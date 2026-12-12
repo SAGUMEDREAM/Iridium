@@ -8,10 +8,9 @@ import { Dialog } from "@base-ui/react/dialog";
 import { ChevronLeft } from "lucide-react";
 import { useState } from "react";
 import { useApps } from "../data";
-import { useWindowBack } from "../file-window";
 import { t, useLang } from "../i18n";
 import { useListRow } from "../store";
-import { IconKey, ServerFace } from "../ui";
+import { cn, IconKey, PHONE, ServerFace, useMedia } from "../ui";
 import { Face as ChannelFace, MemberFace } from "./channel/face";
 import { loginID, who } from "../who";
 import type { FileRef } from "../api/types.gen";
@@ -24,15 +23,14 @@ import { chatLogoSize, useChatFace } from "./size";
 /** The window's body: the forward on top of the stack, a forward inside it pushed over it. */
 export default function ForwardPage({ f, at }: { f: Fwd; at?: FwdAt }) {
   useLang();
+  const phone = useMedia(PHONE);
   const [stack, setStack] = useState<Fwd[]>([f]);
   const [back, setBack] = useState(false);
   const top = stack.at(-1)!;
   const out = () => (setBack(true), setStack((s) => s.slice(0, -1)));
-  // The blank over the window, in the phone's layout, the same way back (file-window.tsx).
-  useWindowBack(stack.length > 1 ? out : undefined);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-1 px-3 pointer-coarse:h-13">
+      <header className={cn("flex h-12 shrink-0 items-center gap-1 px-3 pointer-coarse:h-13", phone && "pr-12 pointer-coarse:pr-13")}>
         {stack.length > 1 && (
           <IconKey label={t("nav.back")} onClick={out} className="-ml-1">
             <ChevronLeft size={17} />

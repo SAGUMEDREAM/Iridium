@@ -16,6 +16,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { api } from "../../api/client";
 import type { Session, SessionState, Status } from "../../api/types.gen";
 import { t } from "../../i18n";
+import { setCapsulePulse } from "../../mobilecapsule";
 import { useList } from "../../store";
 import { working } from "../../tree";
 import { errText, toast } from "../../toast";
@@ -118,6 +119,59 @@ export function WorkKey({ id }: { id: string }) {
   const on = ws.length > 0;
   if (open && !on) setOpen(false);
   const now = useNow(open);
+
+  const asking = l
+    ? l.agents.flatMap((a) => {
+        const st = l.stateAt(recordOf(a));
+        const asks = st?.asks ?? [];
+        if (asks.length) return asks.map((ask) => ({ who: a.nick || a.name, kind: ask.kind }));
+        return st?.status === "waiting" ? [{ who: a.nick || a.name, kind: "permission" }] : [];
+      })
+    : [];
+  const primary = l && ws[0];
+  const primaryRec = primary ? recordOf(primary.a) : "";
+  const primaryMsg = primary && l ? writingOf(l.msgs, primaryRec) : undefined;
+  const primaryStage = primary && l
+    ? primary.phase === "reply"
+      ? stageWord(stageOf(l.stateAt(primaryRec)?.status, primaryMsg))
+      : t("bar.back", { n: primary.running })
+    : "";
+  const primaryStatus: Status = primary && l
+    ? primary.phase === "reply"
+      ? ((l.stateAt(primaryRec)?.status as Status) ?? (primary.a.status as Status))
+      : "running"
+    : "running";
+  const primarySteps = primary && primary.phase === "reply" ? (primaryMsg?.work?.steps || 0) : 0;
+  const primaryWho = primary ? primary.a.nick || primary.a.name : "";
+  const primaryMore = ws.length > 1 ? ws.length - 1 : 0;
+  const jumpRef = useRef<(() => void) | undefined>(undefined);
+  jumpRef.current = primaryMsg && l ? () => l.jump(primaryMsg.n) : undefined;
+  const askKind = asking[0]?.kind;
+  const askLabel = askKind === "plan" ? t("need.ask.plan") : askKind === "question" ? t("need.ask.question") : t("bar.need");
+  const askWho = asking[0]?.who ?? "";
+
+  useEffect(() => {
+    if (!asking.length && !primary) {
+      setCapsulePulse(id, null);
+      return;
+    }
+    setCapsulePulse(id, {
+      asks: asking.length ? { count: asking.length, who: askWho, label: askLabel, jump: () => jumpRef.current?.() } : undefined,
+      work: primary
+        ? {
+            status: primaryStatus,
+            who: primaryWho,
+            stage: primaryStage,
+            steps: primarySteps || undefined,
+            more: primaryMore || undefined,
+            jump: () => jumpRef.current?.(),
+          }
+        : undefined,
+    });
+  }, [id, asking.length, askWho, askLabel, !!primary, primaryStatus, primaryWho, primaryStage, primarySteps, primaryMore]);
+
+  useEffect(() => () => setCapsulePulse(id, null), [id]);
+
   if (!l || !on) return null;
   const { shown: faces } = folded(ws, phone ? 2 : 3);
   const label = t("bar.label");

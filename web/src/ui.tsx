@@ -208,20 +208,42 @@ function held(row: HTMLElement, from: { x: number; y: number }, id: number, onMo
   addEventListener("pointercancel", up);
 }
 
+/** Two-step in-place confirmation (docs/前端设计规范.md "确认在原处"): the first press arms for 4 s,
+ *  the second runs; blur, a changed resetKey, or disarm resets it. When skip is true (e.g. a
+ *  non-destructive restore), the first press runs immediately. */
+export function useSure(run: () => void, skip = false, resetKey?: unknown) {
+  const [armed, setArmed] = useState(false);
+  const [seenKey, setSeenKey] = useState(resetKey);
+  if (!Object.is(resetKey, seenKey)) {
+    setSeenKey(resetKey);
+    if (armed) setArmed(false);
+  }
+  useEffect(() => {
+    if (!armed) return;
+    const id = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(id);
+  }, [armed]);
+  const disarm = useCallback(() => setArmed(false), []);
+  const press = () => {
+    if (skip || armed) {
+      setArmed(false);
+      run();
+    } else {
+      setArmed(true);
+    }
+  };
+  return { armed, disarm, press };
+}
+
 /** A key that takes something away for good: pressed once it turns red and its name becomes
  *  sure, only a second press does it (docs/前端设计规范.md "确认在原处"); left alone a moment, or the
  *  focus gone, it is as it was. No × anywhere: its sign is the caller's (a bin). The red is said
  *  over the key's own grey (text-err!): by the sheet's order alone the grey won, and the armed
  *  key was never red. */
 export function SureKey({ label, sure, run, className, children }: { label: string; sure: string; run: () => void; className?: string; children: ReactNode }) {
-  const [armed, setArmed] = useState(false);
-  useEffect(() => {
-    if (!armed) return;
-    const t = setTimeout(() => setArmed(false), 4000);
-    return () => clearTimeout(t);
-  }, [armed]);
+  const { armed, disarm, press } = useSure(run);
   return (
-    <IconKey label={armed ? sure : label} onClick={() => (armed ? (setArmed(false), run()) : setArmed(true))} onBlur={() => setArmed(false)} className={cn(className, armed && "g-picked text-err! hover:text-err!")}>
+    <IconKey label={armed ? sure : label} onClick={press} onBlur={disarm} className={cn(className, armed && "g-picked text-err! hover:text-err!")}>
       {children}
     </IconKey>
   );

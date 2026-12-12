@@ -33,7 +33,7 @@ import { hueColor, useHues } from "./hues";
 import { keptQuery, canUseHost, useApps } from "./data";
 import { useUsageAt, type UsageAt } from "./route";
 import { useCarriedPick, useListRow } from "./store";
-import { agentName, AGENTS, Avatar, cn, keep, kept, Logo, PeerFace, PopSurface, ServerFace, Tip, tokens } from "./ui";
+import { agentName, AGENTS, Avatar, cn, keep, kept, Logo, PeerFace, PHONE, PopSurface, ServerFace, Tip, tokens, useMedia } from "./ui";
 import { byVia, grouped, groupOf, IRIDIUM } from "./usagevia";
 import { Pills } from "./pills";
 import { quotaQ, quotaRead, useQuota, useRefreshQuota } from "./quota";
@@ -652,34 +652,47 @@ export function UsagePage() {
       })()}
     </section>
   );
+  const phone = useMedia(PHONE);
   // Only once it has been a moment: a quick answer shows no spinner flashing.
   const fetching = (q.isFetching || (heat && hq.isFetching)) && u && <span className="g-fade mr-1.5 grid [animation-delay:200ms]"><LoaderCircle size={14} className="animate-spin text-ink-4" /></span>;
   return (
     <div ref={root} className="flex min-h-0 flex-1 flex-col">
       {/* The title's line as the file browser's; the page's two choices on it with the room, else
-          on a line of their own under it, as plain words and marks (the user, 2026-11-08). No
-          close key (kumo, 2026-12-06: a press beside the window shuts it): narrow, the line only
-          for another computer's name, the turning mark on the choices' line. */}
+          on a line of their own under it, as plain words and marks (the user, 2026-11-08). */}
       <Dialog.Title className="sr-only">{place ? `${t("usage.title")} · ${place}` : t("usage.title")}</Dialog.Title>
-      {(wide || place || scopes) && (
-        <header className="flex h-12 shrink-0 items-center gap-1 px-3 pointer-coarse:h-13">
+      {(wide || place || scopes || phone) && (
+        <header className={cn("flex h-12 shrink-0 items-center gap-1 px-3 pointer-coarse:h-13", phone && "pr-12 pointer-coarse:pr-13")}>
           {/* No title at its top left (kumo, 2026-11-27): the window says what it is; another
-              computer's, its name in its place; with another Iridium linked, the scopes. */}
-          {scopes}
-          <span className="min-w-0 flex-1 truncate text-sm text-ink-3">{place}</span>
-          {wide && fetching}
-          {wide && (
-            <div className="flex items-center gap-4">
+              computer's, its name in its place; with another Iridium linked, the scopes. On PHONE
+              without scopes or place, the ranges take the top-left lane opposite the × close key. */}
+          {phone && !wide && !place && !scopes ? (
+            <>
               <Ranges value={days} onChange={(n) => (capture(), setDays(n), setDay(null))} />
-              <Harnesses on={(a) => !hidden.has(a)} onToggle={(a) => (capture(), toggleHarness(a))} onOnly={(a) => (capture(), onlyHarness(a))} />
-            </div>
+              <span className="flex min-w-0 flex-1 justify-end">{fetching}</span>
+            </>
+          ) : (
+            <>
+              {scopes}
+              <span className="min-w-0 flex-1 truncate text-sm text-ink-3">{place}</span>
+              {wide && fetching}
+              {wide && (
+                <div className="flex items-center gap-4">
+                  <Ranges value={days} onChange={(n) => (capture(), setDays(n), setDay(null))} />
+                  <Harnesses on={(a) => !hidden.has(a)} onToggle={(a) => (capture(), toggleHarness(a))} onOnly={(a) => (capture(), onlyHarness(a))} />
+                </div>
+              )}
+            </>
           )}
         </header>
       )}
       {!wide && (
-        <div className={cn("flex h-9 shrink-0 items-center gap-2 px-3", !place && !scopes && "mt-3")}>
-          <Ranges value={days} onChange={(n) => (capture(), setDays(n), setDay(null))} />
-          <span className="flex min-w-0 flex-1 justify-center">{fetching}</span>
+        <div className={cn("flex min-h-9 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-3", !place && !scopes && !phone && "mt-3", phone && !place && !scopes && "-mt-1")}>
+          {!(phone && !place && !scopes) && (
+            <>
+              <Ranges value={days} onChange={(n) => (capture(), setDays(n), setDay(null))} />
+              <span className="flex min-w-0 flex-1 justify-center">{fetching}</span>
+            </>
+          )}
           <Harnesses on={(a) => !hidden.has(a)} onToggle={(a) => (capture(), toggleHarness(a))} onOnly={(a) => (capture(), onlyHarness(a))} />
         </div>
       )}

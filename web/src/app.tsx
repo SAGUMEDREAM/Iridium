@@ -21,6 +21,7 @@ import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
 import { agentsQ, canUseHost, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
 import { FileWindow } from "./file-window";
+import { MobileCapsule } from "./mobilecapsule";
 import { FileBrowserHandle, loadFileBrowser, warmFileBrowser } from "./filebrowser-trigger";
 import { t, useLang } from "./i18n";
 import { onAppTheme, painted } from "./irapp";
@@ -609,6 +610,7 @@ export function App() {
         {filesWindow}
         {usageWindow}
         {settingsWindow}
+        <MobileCapsule under={under} onConfirm={onConfirm} />
         <Toast.Portal>
           <Toast.Viewport className={cn("fixed top-15 left-1/2 z-60 flex w-[min(calc(400px*var(--s)),calc(100vw-24px))] -translate-x-1/2 flex-col items-center gap-2 outline-none")}>
             <ToastList onJump={(id) => openChat(id)} />

@@ -24,7 +24,7 @@ import { NodeGroupMark } from "./nodebadge";
 import { MenuItems, type MenuItem } from "./sidebar";
 import { errText, toast } from "./toast";
 import { mayShell, openShell, termAhead } from "./tty/open";
-import { cn, IconKey, Tip, useLongPress, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
+import { cn, IconKey, PHONE, Tip, useLongPress, useMedia, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
 import { useRowHeight, useViewport, virtualRows } from "./virtual";
 
 const preview = () => import("./chat/preview");
@@ -205,9 +205,10 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
     }
   }, [previewOpen]);
 
+  const phone = useMedia(PHONE);
   return (
     <>
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-edge px-3 pointer-coarse:h-13">
+      <header className={cn("flex h-12 shrink-0 items-center gap-2 border-b border-edge px-3 pointer-coarse:h-13", phone && "pr-12 pointer-coarse:pr-13")}>
         {file && <IconKey label={t("browse.toFolder")} className="@min-[620px]:hidden" onClick={() => setSelected(null)}><ArrowLeft size={17} /></IconKey>}
         {/* Its name an icon, the one of the key that opens it (kumo, 2026-11-25); said to a reader. */}
         <Title className="m-0 flex min-w-0 flex-1 items-center text-sm font-semibold">

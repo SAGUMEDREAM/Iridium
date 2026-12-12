@@ -1,5 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog";
-import { Archive, ArchiveRestore, ChevronRight, Hash, Search } from "lucide-react";
+import { ChevronRight, Hash, Search } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { api } from "./api/client";
 import { useQuery } from "./api/query";
@@ -9,8 +9,8 @@ import { managedQ } from "./agentsopen";
 import { AgentFace } from "./chat/channel/members";
 import { Marked } from "./colors";
 import { useNode } from "./nodebadge";
-import { useWindowBack } from "./file-window";
 import { t, useLang } from "./i18n";
+import { AgentBatchActions, setCapsuleBatch, useCapsuleMounted, type CapsuleBatch } from "./mobilecapsule";
 import { change } from "./pending";
 import { openChat } from "./route";
 import { getCarried, useCarried, useList } from "./store";
@@ -110,7 +110,6 @@ export function AgentsBoard({ me, close }: { me: Me; close: () => void }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const anchor = useRef<string | undefined>(undefined);
-  const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   const { box, view, reset: scrollTop } = useViewport();
   const [focused, setFocused] = useState("");
@@ -144,21 +143,17 @@ export function AgentsBoard({ me, close }: { me: Me; close: () => void }) {
   const reset = () => {
     setPicked(new Set());
     anchor.current = undefined;
-    setSure(false);
   };
   const cancel = () => { reset(); setMulti(false); };
-  useWindowBack(selecting && (multi || selected.length) ? cancel : undefined);
   const pick = (id: string, range: boolean) => {
     if (busy) return;
     setPicked(pickRange(order, picked, id, range ? anchor.current : undefined));
     if (!range || !anchor.current) anchor.current = id;
-    setSure(false);
   };
   const pickBatch = (ids: string[]) => {
     if (busy || !ids.length) return;
     setPicked((prev) => toggleBatch(prev, ids));
     anchor.current = undefined;
-    setSure(false);
   };
   const toggleFold = (groupKey: string) => {
     setFolded((prev) => {
@@ -171,8 +166,6 @@ export function AgentsBoard({ me, close }: { me: Me; close: () => void }) {
 
   async function apply() {
     if (busy || !selected.length) return;
-    if (!archived && !sure) return setSure(true);
-    setSure(false);
     setBusy(true);
     const ids = affected.map((a) => a.id);
     try {
@@ -187,9 +180,36 @@ export function AgentsBoard({ me, close }: { me: Me; close: () => void }) {
     }
   }
   const visit = (id: string) => { close(); openChat(id); };
+  const capsuleMounted = useCapsuleMounted();
+  const capsuleTakeover = phone && capsuleMounted;
+  const selectionKey = selected.join("\n");
+
+  const batchFns = useRef({ apply: () => {}, cancel: () => {} });
+  batchFns.current = {
+    apply: () => void apply(),
+    cancel: reset,
+  };
+
+  const batch: CapsuleBatch = useMemo(() => ({
+    selectionKey,
+    picked: selected.length,
+    affected: affected.length,
+    channels: channels.size,
+    archived,
+    busy,
+    cancel: () => batchFns.current.cancel(),
+    apply: () => batchFns.current.apply(),
+  }), [selectionKey, selected.length, affected.length, channels.size, archived, busy]);
+
+  useEffect(() => {
+    setCapsuleBatch(capsuleTakeover && selected.length > 0 ? batch : null);
+  }, [capsuleTakeover, selected.length, batch]);
+
+  useEffect(() => () => setCapsuleBatch(null), []);
+
   return (
-    <div className={cn("flex min-h-0 flex-1 flex-col", phone ? "px-4 pt-4" : "px-9 pt-7")}>
-      <div className="flex shrink-0 items-center gap-3">
+    <div className={cn("flex min-h-0 flex-1 flex-col", phone ? "px-4 pt-3" : "px-9 pt-7")}>
+      <div className={cn("flex shrink-0 items-center gap-3", phone && "pr-10 pointer-coarse:pr-11")}>
         <Dialog.Title className="mr-auto text-[22px] leading-9 font-semibold tracking-tight">{t("managed.title")}</Dialog.Title>
         {phone && <button type="button" disabled={busy} className={key} onClick={multi ? cancel : () => setMulti(true)}>{multi ? t("me.cancel") : t("msg.pick")}</button>}
       </div>
@@ -275,19 +295,7 @@ export function AgentsBoard({ me, close }: { me: Me; close: () => void }) {
           );
         })}
       </div>
-      {selected.length > 0 && (
-        <div data-agent-actions="" className="flex min-h-16 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 py-2 text-sm">
-          <span aria-live="polite" className="mr-auto text-ink-2 tabular-nums">{t("managed.picked", { n: selected.length })}</span>
-          <button type="button" className={key} onClick={reset} disabled={busy}>{t("me.cancel")}</button>
-          <button type="button" disabled={busy} onBlur={() => setSure(false)} onClick={apply}
-            className={cn(key, "g-picked flex items-center justify-center gap-2", sure && "text-err! hover:text-err!", phone && "w-full")}>
-            {archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
-            {busy ? t(archived ? "managed.restoring" : "managed.archiving") :
-              archived ? t("menu.unarchive") : sure ? t("managed.confirm", { n: affected.length }) : t("managed.archive")}
-            {sure && <span className="text-xs font-normal">{t("managed.impact", { n: channels.size })}</span>}
-          </button>
-        </div>
-      )}
+      {selected.length > 0 && !capsuleTakeover && <AgentBatchActions batch={batch} phone={phone} />}
     </div>
   );
 }

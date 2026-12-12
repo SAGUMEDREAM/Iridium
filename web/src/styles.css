@@ -252,6 +252,11 @@
 .page-head {
   background: linear-gradient(var(--paper) calc(100% - 1.25rem), transparent);
 }
+@media (max-width: 640px) {
+  .win .page-head {
+    padding-right: calc(52px * var(--s-ui));
+  }
+}
 /* The page's own size again within another (the role cards in the settings' 角色: a card's
    measures are the roles' page's, its insides must not grow with the settings). */
 .ui-scope {
@@ -385,14 +390,15 @@ body {
     --win-x: max(24px, 3vw);
     --win-y: max(32px, 5dvh);
     --win-vh: 100dvh;
+    --win-foot: 0px;
     position: fixed;
     left: calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right)) / 2);
-    top: calc(50% + (env(safe-area-inset-top) - env(safe-area-inset-bottom)) / 2);
+    top: calc(50% + (env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--win-foot)) / 2);
     translate: -50% -50%;
     width: var(--win-w);
     height: var(--win-h);
     max-width: calc(100vw - 2 * var(--win-x) - env(safe-area-inset-left) - env(safe-area-inset-right));
-    max-height: calc(var(--win-vh) - 2 * var(--win-y) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height: calc(var(--win-vh) - 2 * var(--win-y) - var(--win-foot) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
   .win[data-win="s"] {
     --win-w: calc(560px * var(--s));
@@ -414,16 +420,63 @@ body {
   .win[data-win="fit"] {
     height: auto;
   }
-  /* The phone's layout (ui.tsx PHONE): every kind one size, across all but the side gaps. */
+  /* The phone's layout (ui.tsx PHONE): every kind one size, across all but the side gaps, keeping
+     bottom clearance above the bottom dynamic capsule (mobilecapsule.tsx) and right clearance in
+     sticky settings page headers for the window's explicit top-right close key. */
   @media (max-width: 519px), (max-width: 767px) and (max-aspect-ratio: 4/5) {
     .win {
       --win-x: 12px;
-      --win-y: max(16px, 3dvh);
+      --win-y: max(14px, 2.5dvh);
+      --win-foot: calc(56px * var(--s-ui));
     }
     .win[data-win] {
       --win-w: 100vw;
       --win-h: calc(640px * var(--s));
     }
+  }
+}
+
+/* Mobile bottom dynamic capsule (mobilecapsule.tsx): sits in the bottom safe-area slot while a
+   large window is open on PHONE, animating only transform and opacity on the compositor with
+   --ease-spring, and falling back to a calm opacity fade under prefers-reduced-motion. */
+.mobile-capsule {
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+  bottom: max(12px, calc(env(safe-area-inset-bottom) + 6px));
+  transition:
+    transform var(--dur-2) var(--ease-spring),
+    opacity var(--dur-2) var(--ease-out);
+}
+@starting-style {
+  .mobile-capsule {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+}
+.mobile-capsule[data-ending-style] {
+  opacity: 0;
+  transform: translateY(8px) scale(0.96);
+  pointer-events: none;
+  transition-duration: var(--dur-1);
+  transition-timing-function: var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mobile-capsule {
+    transition: opacity var(--dur-1) var(--ease-out);
+  }
+  @starting-style {
+    .mobile-capsule {
+      opacity: 0;
+      transform: none;
+    }
+  }
+  .mobile-capsule[data-ending-style] {
+    transform: none;
+  }
+  .mobile-capsule .g-pop,
+  .mobile-capsule .row-lamp,
+  .mobile-capsule .row-lamp::after {
+    animation: none;
   }
 }
 @media (forced-colors: active) {

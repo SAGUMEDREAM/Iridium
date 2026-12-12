@@ -123,7 +123,7 @@ function TermPage({ tabs, x, phone, down, onDown }: { tabs: Term[]; x: Term; pho
     );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className={cn("flex shrink-0 items-center gap-1 pr-3", phone ? "h-11 pl-1" : "h-12 pl-2 pointer-coarse:h-13")}>
+      <header className={cn("flex shrink-0 items-center gap-1 pr-3", phone ? "h-12 pr-12 pl-1 pointer-coarse:h-13 pointer-coarse:pr-13" : "h-12 pl-2 pointer-coarse:h-13")}>
         <Dialog.Title className="sr-only">{termName(x)}</Dialog.Title>
         <TermTabs tabs={tabs} at={x.id} phone={phone} />
         <IconKey label={t("tty.new")} disabled={!may} onClick={() => void openShell(x.computer ?? "", x.cwd || undefined)} className="size-7 pointer-coarse:size-8">

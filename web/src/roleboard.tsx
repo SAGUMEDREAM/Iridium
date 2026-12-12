@@ -31,7 +31,6 @@ import { CardEffortLine, CardRunsLine, EffortFoot, ModelList, pickedKey, presetN
 import { Choose } from "./choose";
 import { agentsQ } from "./data";
 import { asDataURL, FacePick } from "./facepick";
-import { useWindowBack } from "./file-window";
 import { BRAND, CARD_COLOURS, CARD_GAP, cardTint, useHueNumbers } from "./hues";
 import { t, useLang } from "./i18n";
 import { HostPersonas, PersonaEditor } from "./persona";
@@ -68,7 +67,6 @@ export function RoleBoard() {
     setDir(view === "" ? "back" : "fwd");
     setWas(view);
   }
-  useWindowBack(view ? () => showRole("") : undefined);
   // The kinds: those this Iridium has, and any a role is of; in the agents' order.
   const kinds = AGENTS.filter((k) => infos.some((a) => a.agent === k && !a.missing) || roles.some((r) => r.agent === k));
   // Each its face's colour, a mark's its agent's, only nudged apart from one alike (the hand's).
@@ -140,7 +138,7 @@ function Cards({ roles, kinds, hueOf, kindName }: { roles: Role[]; kinds: Agent[
   const glide = "absolute top-0 left-0 transition-transform duration-(--dur-4) ease-(--ease-spring)";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <h2 className={cn("m-0 flex shrink-0 items-baseline gap-3 leading-8 font-semibold tracking-[0.01em]", phone ? "px-5 pt-5 text-[22px]" : "px-10 pt-9 text-[24px]")}>
+      <h2 className={cn("m-0 flex shrink-0 items-baseline gap-3 leading-8 font-semibold tracking-[0.01em]", phone ? "pt-4 pr-13 pl-5 text-[22px]" : "px-10 pt-9 text-[24px]")}>
         {t("role.title")}
         <span className="text-[15px] font-normal text-ink-3 tabular-nums">{roles.length || ""}</span>
       </h2>
@@ -292,7 +290,13 @@ function Page({ card, head, children }: { card: ReactNode; head: ReactNode; chil
   if (phone)
     return (
       <div className="no-bar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-        <div className="flex flex-col px-5 pt-5 pb-8">
+        <div className="page-head sticky top-0 z-10 flex h-12 items-center pr-12 pl-2 pointer-coarse:h-13">
+          <button type="button" onClick={() => showRole("")} className="g-press flex h-8 items-center gap-0.5 rounded-md pr-2.5 pl-1 text-[14px] text-ink-3 hover:g-picked hover:text-ink pointer-coarse:h-10">
+            <ChevronLeft size={17} />
+            {t("role.title")}
+          </button>
+        </div>
+        <div className="flex flex-col px-5 pt-1 pb-8">
           {head}
           {children}
         </div>

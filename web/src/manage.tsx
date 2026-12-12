@@ -28,7 +28,6 @@ import {
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { grantSummary, LinkRoster, linkAccessQ, MachineMaster, MachineRoster } from "./machineroster";
 import { ask } from "./irapp";
-import { useWindowBack } from "./file-window";
 import { install, useInstall } from "./install";
 import { api } from "./api/client";
 import type { Agent, App, Computer, ExecAgent, Joined, Login, MachineGrant, Need, PendingInvite, ServerLink } from "./api/types.gen";
@@ -337,7 +336,6 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   useEffect(() => void (cur !== "requests" && secretNow()?.at === NEED_HERE && showSecret(null)), [cur]);
   useEffect(() => () => void (secretNow()?.at === NEED_HERE && showSecret(null)), []);
   const canBack = wide ? at.length > 1 : at.length > 0;
-  useWindowBack(canBack ? goBack : undefined);
   const nav = { open, back: canBack ? goBack : undefined };
   const pane = (
     <div key={at.join(" ")} className={cn("flex min-h-0 flex-1 flex-col", (at.length > 1 || back || (!wide && at.length > 0)) && "g-slide")} data-dir={back ? "back" : undefined}>
@@ -359,7 +357,7 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
       ) : at.length > 0 ? (
         pane
       ) : (
-        <div data-settings-overview="" className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pt-3">
+        <div data-settings-overview="" className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pt-12">
           {list}
         </div>
       )}

@@ -1,9 +1,8 @@
-// No close key (×) in any window or viewer (kumo, 2026-12-06; docs/前端设计规范.md "不放 ×"): the
-// windows over the page (file-window.tsx: the usage, the settings, a file's preview, a forward, a
-// record, a terminal) shut by a press beside them, on a computer and in the phone's layout alike; a
-// press in them, or one begun in them and let go beside, does not. In the phone's layout the blank
-// over the window is the way back: the settings' detail to its list, then shut. A picture: its
-// download only.
+// Window close rule (docs/前端设计规范.md "不放 ×"): on a computer, the centered windows
+// (file-window.tsx: the usage, the settings, a file's preview, a forward, a record, a terminal)
+// have no × close key and shut by a press beside them or Esc; in the phone's layout (PHONE),
+// large windows render an explicit top-right × close key while subpages step back with their own
+// top-left ‹ back key, and anchored popovers / picture viewers keep zero × keys.
 import { Dialog } from "@base-ui/react/dialog";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
