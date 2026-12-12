@@ -6,7 +6,7 @@
 import type { Asked, AskAnswer, ChannelMessage } from "../../api/client";
 import { type Agent, type ChannelAgent, type ChannelMember, type Device, type FileRef, type Queued as QueuedInput, type Session, type Status, SystemID, type Trigger, type Ask } from "../../api/types.gen";
 import { blockOf } from "../../satori";
-import { fencedAt } from "../codeparts";
+import { fencedAt, inlineCodeSpans, type InlineCodeSpan } from "../codeparts";
 import { seeMath } from "../mathload";
 import { onOf, recvOf } from "./scripts";
 import { agentID, appPrefix, isAgent, loginID, selfNode, who } from "../../who";
@@ -310,11 +310,9 @@ export function nickSpans(text: string, nicks: string[]): { from: number; to: nu
     const t = line.trim();
     if (fenced(start) || t.startsWith(">")) continue;
     const low = line.toLowerCase();
-    let code = false;
+    const codes = inlineCodeSpans(line);
     for (let i = 0; i < line.length; i++) {
-      const c = line[i];
-      if (c === "`") code = !code;
-      if (code || c !== "@") continue;
+      if (line[i] !== "@" || inInlineCode(codes, i)) continue;
       const before = [...line.slice(Math.max(0, i - 2), i)].at(-1);
       if (before !== undefined && (NICK_RUNE.test(before) || before === "@" || before === "/" || before === ".")) continue;
       const hit = names.find(([w]) => {
@@ -330,14 +328,77 @@ export function nickSpans(text: string, nicks: string[]): { from: number; to: nu
   return out;
 }
 
+const inInlineCode = (codes: readonly InlineCodeSpan[], at: number) => codes.some((c) => at >= c.from && at < c.to);
+const CODE_SEQ_EDGE = /^[ \t]*$/;
+const CODE_SEQ_SEP = /^(?:[ \t]+|[ \t]*(?:\/|\+|&|,|，|、|-|–|—|~|～|\.\.|和|与|及)[ \t]*)$/;
+
+/** Recognizes a single "#n" message number at index i on line (1 <= n, no leading 0), enforcing
+ *  character boundaries, joined ranges after the previous message number (last: "/", "-", ".."),
+ *  and URL / Markdown link text exclusions. Shared by refSpans and inline-code sequence spans. */
+function seqAt(line: string, i: number, last: number): { to: number; seq: number } | undefined {
+  if (line[i] !== "#") return undefined;
+  const digits = /^[1-9]\d*/.exec(line.slice(i + 1));
+  if (!digits) return undefined;
+  const to = i + 1 + digits[0].length;
+  const after = line[to];
+  if (after !== undefined && (/[\p{L}\p{N}_]/u.test(after) || (after === "." && /\d/.test(line[to + 1] ?? "")))) return undefined;
+  const before = line[i - 1];
+  // "/", "-", ".." immediately between two message numbers ("#130/#147", "#1471-#1502", "#10..#20").
+  const joined = last >= 0 && /^(?:\/|-|\.\.)$/.test(line.slice(last, i));
+  if (before !== undefined && !joined && /[\p{L}\p{N}_#&/:=?.\-]/u.test(before)) return undefined;
+  const token = line.slice(0, i).split(/\s/).at(-1) ?? "";
+  if (/:\/\/|^www\./i.test(token)) return undefined;
+  const head = line.slice(0, i);
+  if ((head.match(/\[/g)?.length ?? 0) > (head.match(/\]/g)?.length ?? 0)) return undefined;
+  return { to, seq: Number(digits[0]) };
+}
+
+/** Recognizes message-reference spans inside a single-line inline code span when its entire content
+ *  consists solely of "#n" tokens (via seqAt) separated by whitespace/delimiters. */
+function codeSeqSpans(code: string, end: number): { from: number; to: number; seq: number }[] {
+  if (!(end > 0) || !code.includes("#") || code.includes("\n")) return [];
+  const raw: { from: number; to: number; seq: number }[] = [];
+  let last = -1;
+  for (let i = 0; i < code.length; i++) {
+    const hit = seqAt(code, i, last);
+    if (!hit) continue;
+    raw.push({ from: i, to: hit.to, seq: hit.seq });
+    last = hit.to;
+    i = hit.to - 1;
+  }
+  if (!raw.length) return [];
+  if (!CODE_SEQ_EDGE.test(code.slice(0, raw[0]!.from))) return [];
+  if (!CODE_SEQ_EDGE.test(code.slice(raw.at(-1)!.to))) return [];
+  for (let k = 1; k < raw.length; k++) {
+    if (!CODE_SEQ_SEP.test(code.slice(raw[k - 1]!.to, raw[k]!.from))) return [];
+  }
+  return raw.filter((h) => h.seq <= end);
+}
+
+/** Splits an inline code span that exclusively wraps message numbers (e.g. "#123", "#97 / #100",
+ *  "#1471–#1502") into plain separators and in-range sequence numbers (1 <= n <= end). */
+export function codeSeqParts(code: string, end: number): (string | { seq: number })[] | null {
+  const spans = codeSeqSpans(code, end);
+  if (!spans.length) return null;
+  const parts: (string | { seq: number })[] = [];
+  let at = 0;
+  for (const s of spans) {
+    if (s.from > at) parts.push(code.slice(at, s.from));
+    parts.push({ seq: s.seq });
+    at = s.to;
+  }
+  if (at < code.length) parts.push(code.slice(at));
+  return parts;
+}
+
 /** Where words name a message of the channel by its number (kumo, 2026-11-26: "#462" goes to
  *  it): "#n" standing by itself, 1 <= n <= end, no leading 0. Not in code (a fenced block, an
- *  inline span), an address (a token with "://" or "www."), a Markdown link's words, an HTML
+ *  inline span unless inlineCode is set), an address (a token with "://" or "www."), a Markdown link's words, an HTML
  *  entity (&#123;), a colour or a unit (#333a, #12px: a letter or digit after it), a heading
  *  ("# 123": a space after #), nor a pull request's (owner/repo#123: a letter before it). A bare
  *  "#n" is always a message's, after "PR" too (kumo, 2026-12-01: a PR is written owner/repo#123
  *  or as its address, prSpans; the agents are told so). */
-export function refSpans(text: string, end: number): { from: number; to: number; seq: number }[] {
+export function refSpans(text: string, end: number, inlineCode = false): { from: number; to: number; seq: number }[] {
   if (!(end > 0) || !text.includes("#")) return [];
   const out: { from: number; to: number; seq: number }[] = [];
   const fenced = fencedAt(text);
@@ -346,31 +407,23 @@ export function refSpans(text: string, end: number): { from: number; to: number;
     const start = at;
     at += line.length + 1;
     if (fenced(start)) continue;
-    let code = false;
-    // Where the last one taken ended.
+    const codes = inlineCodeSpans(line);
+    // Where the last one taken ended (line-relative).
     let last = -1;
     for (let i = 0; i < line.length; i++) {
-      const c = line[i];
-      if (c === "`") code = !code;
-      if (code || c !== "#") continue;
-      const digits = /^[1-9]\d*/.exec(line.slice(i + 1));
-      if (!digits) continue;
-      const to = i + 1 + digits[0].length;
-      const after = line[to];
-      if (after !== undefined && (/[\p{L}\p{N}_]/u.test(after) || (after === "." && /\d/.test(line[to + 1] ?? "")))) continue;
-      const before = line[i - 1];
-      // A "/" only between two numbers ("#130/#147"); else a path's or an address's.
-      const slash = before === "/" && last === start + i - 1;
-      if (before !== undefined && !slash && /[\p{L}\p{N}_#&/:=?.\-]/u.test(before)) continue;
-      const token = line.slice(0, i).split(/\s/).at(-1) ?? "";
-      if (/:\/\/|^www\./i.test(token)) continue;
-      const head = line.slice(0, i);
-      if ((head.match(/\[/g)?.length ?? 0) > (head.match(/\]/g)?.length ?? 0)) continue;
-      const seq = Number(digits[0]);
-      if (seq > end) continue;
-      out.push({ from: start + i, to: start + to, seq });
-      last = start + to;
-      i = to - 1;
+      if (line[i] !== "#" || inInlineCode(codes, i)) continue;
+      const hit = seqAt(line, i, last);
+      if (!hit) continue;
+      last = hit.to;
+      if (hit.seq <= end) out.push({ from: start + i, to: start + hit.to, seq: hit.seq });
+      i = hit.to - 1;
+    }
+    if (inlineCode) {
+      for (const c of codes) {
+        for (const h of codeSeqSpans(line.slice(c.innerFrom, c.innerTo), end)) {
+          out.push({ from: start + c.innerFrom + h.from, to: start + c.innerFrom + h.to, seq: h.seq });
+        }
+      }
     }
   }
   return out;
@@ -387,12 +440,13 @@ export function prSpans(text: string): { from: number; to: number; owner: string
     const start = at;
     at += line.length + 1;
     if (fenced(start)) continue;
+    const codes = inlineCodeSpans(line);
     for (const m of line.matchAll(/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9_.-]{1,100})#([1-9]\d*)(?![\p{L}\p{N}_])/gu)) {
       const i = m.index!;
       if (m[2] === "." || m[2] === ".." || /\.git$/i.test(m[2]!)) continue;
       const head = line.slice(0, i);
       if (i > 0 && /[\p{L}\p{N}_./:@#-]/u.test(line[i - 1]!)) continue;
-      if ((head.match(/`/g)?.length ?? 0) % 2) continue;
+      if (inInlineCode(codes, i)) continue;
       if ((head.match(/\[/g)?.length ?? 0) > (head.match(/\]/g)?.length ?? 0)) continue;
       out.push({ from: start + i, to: start + i + m[0].length, owner: m[1]!, repo: m[2]!, n: Number(m[3]) });
     }
@@ -411,7 +465,7 @@ export const seqOfURL = (url: unknown) => {
 export function nickParts(text: string, nicks: string[], end = 0): (string | { nick: string } | { seq: number })[] {
   const out: (string | { nick: string } | { seq: number })[] = [];
   let at = 0;
-  const spans = [...nickSpans(text, nicks), ...refSpans(text, end)].sort((a, b) => a.from - b.from);
+  const spans = [...nickSpans(text, nicks), ...refSpans(text, end, true)].sort((a, b) => a.from - b.from);
   for (const s of spans) {
     if (s.from < at) continue;
     if (s.from > at) out.push(text.slice(at, s.from));
