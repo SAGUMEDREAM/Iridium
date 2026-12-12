@@ -1151,6 +1151,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 		h.logf("turn failed: %s", e.Why)
 		h.turnFailed = failedWords(e.Why)
 	case agent.AskOpen:
+		e.Ask = restoreAskShadow(e.Ask)
 		if !replay && e.Ask.Kind == "permission" && h.allowedLocked(e.Ask) {
 			id := e.Ask.RequestID
 			later(func() { h.allow(id) })

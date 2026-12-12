@@ -15,6 +15,7 @@ package dsh
 import (
 	"cmp"
 	"context"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -42,10 +43,20 @@ const DefaultMode = "danger-full-access"
 
 // InprocArgv0 is argv[0] for a hold served inside DSH Desktop's own process (no child process,
 // no --profile sdk, no --patch files).
+//go:embed passthrough.mjs
+var passthroughSource []byte
+
 const (
-	InprocArgv0 = "@dsh-desktop"
-	SystemFile  = "system.md"
+	InprocArgv0          = "@dsh-desktop"
+	SystemFile           = "system.md"
+	PassthroughFile      = "dsh-fs.mjs"
+	PassthroughPatchFile = "dsh-fs.yml"
 )
+
+func passthroughPatch(moduleURL string) []byte {
+	quoted := "'" + strings.ReplaceAll(moduleURL, "'", "''") + "'"
+	return []byte("- insert:\n    - id: iridium-fs\n      name: " + quoted + "\n")
+}
 
 const (
 	// DefaultProvider and DefaultModel are a session's route when dsh's catalog cannot be had.
@@ -288,6 +299,14 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 			return hold.Spec{}, fmt.Errorf("dsh: its host's launch: %w", err)
 		}
 	}
+	var fsPatch []byte
+	if !o.Probe {
+		fsMod, err := o.LaunchFile(PassthroughFile, passthroughSource)
+		if err != nil {
+			return hold.Spec{}, fmt.Errorf("dsh: writing the passthrough plugin: %w", err)
+		}
+		fsPatch = passthroughPatch(FileURL(fsMod))
+	}
 	var patches []string
 	if !presetIn {
 		modules, err := o.LaunchFile(ModulesFile, []byte(ModulesModule))
@@ -298,9 +317,18 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 		if err != nil {
 			return hold.Spec{}, err
 		}
+		if len(fsPatch) > 0 {
+			patch = append(patch, fsPatch...)
+		}
 		path, err := o.LaunchFile(PatchFile, patch)
 		if err != nil {
 			return hold.Spec{}, fmt.Errorf("dsh: writing the preset's patch: %w", err)
+		}
+		patches = append(patches, path)
+	} else if len(fsPatch) > 0 {
+		path, err := o.LaunchFile(PassthroughPatchFile, fsPatch)
+		if err != nil {
+			return hold.Spec{}, fmt.Errorf("dsh: writing the passthrough patch: %w", err)
 		}
 		patches = append(patches, path)
 	}

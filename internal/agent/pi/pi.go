@@ -25,8 +25,14 @@ import (
 //go:embed approval.ts
 var approvalSource []byte
 
+//go:embed passthrough.ts
+var passthroughSource []byte
+
 // ExtensionFile is the approval extension's name, written beside the session's system prompt.
 const ExtensionFile = "iridium-approval.ts"
+
+// PassthroughFile is the remote single-file passthrough extension's name.
+const PassthroughFile = "iridium-fs.ts"
 
 // MaxLine: longer output lines are skipped with a protocol error.
 const MaxLine = 64 << 20
@@ -203,6 +209,13 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 			return hold.Spec{}, err
 		}
 		argv = append(argv, "-e", ext)
+	}
+	if !o.Probe && o.SystemPromptFile != "" {
+		fsExt, err := o.LaunchFile(PassthroughFile, passthroughSource)
+		if err != nil {
+			return hold.Spec{}, err
+		}
+		argv = append(argv, "-e", fsExt)
 	}
 	d.mu.Lock()
 	d.spawned, d.mode = true, mode

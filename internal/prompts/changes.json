@@ -15,5 +15,6 @@
   {"id": 14, "version": "0.2.123", "section": "ir", "reason": "Iridium 0.2.123: a place is written <computer>@<node>:<path>, a node's host host@<node>; a relative path goes from your working folder on the machine you run on, from the home elsewhere; ir sh <computer>@<node>[:dir]"},
   {"id": 15, "version": "0.3.0", "section": "rules", "reason": "Use the member’s platform to distinguish people or agents with the same name. An empty platform selects this node."},
   {"id": 16, "version": "0.3.0", "section": "rules", "reason": "Your turn's output is your message in the work channel; message.create is for another channel."},
-  {"id": 17, "version": "0.3.0", "section": "ir", "reason": "POST internal/recall searches your channels' messages."}
+  {"id": 17, "version": "0.3.0", "section": "ir", "reason": "POST internal/recall searches your channels' messages."},
+  {"id": 18, "version": "0.3.0", "section": "ir", "reason": "Remote single-file read/edit/write tools (or ir_read/ir_edit/ir_write) accept /@ir/<place-without-colon> virtual paths."}
 ]

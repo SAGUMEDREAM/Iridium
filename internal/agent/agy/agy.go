@@ -38,6 +38,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/hold"
+	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
 
@@ -90,6 +91,8 @@ type Options struct {
 type open struct {
 	cwd, session, prompt string
 	history              bool // session/load: the history comes again, to be recorded
+	files                bool
+	mcpEnv               []map[string]string
 }
 
 type rpcError struct {
@@ -271,7 +274,10 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 		}
 		prompt = string(b)
 	}
-	w := &open{cwd: o.Cwd, prompt: prompt}
+	env = agent.SetEnv(env, "AGY_CLI_DISABLE_AUTO_UPDATE", "1")
+	usageEnv := slices.Clone(env)
+	env = agent.SetEnv(env, "IRIDIUM_SESSION", o.Session)
+	w := &open{cwd: o.Cwd, prompt: prompt, files: !o.Probe && o.Session != "", mcpEnv: mcpEnvOf(env)}
 	if o.Resume {
 		w.session, w.history = o.AgentSession, o.History
 	}
@@ -279,12 +285,8 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 	d.mu.Lock()
 	d.want, d.mode = w, mode
 	d.pick.model, d.pick.effort = model, cmp.Or(effort, o.Effort)
+	d.usage, d.usageEnv = argv, usageEnv
 	d.mu.Unlock()
-	env = agent.SetEnv(env, "AGY_CLI_DISABLE_AUTO_UPDATE", "1")
-	d.mu.Lock()
-	d.usage, d.usageEnv = argv, env
-	d.mu.Unlock()
-	env = agent.SetEnv(env, "IRIDIUM_SESSION", o.Session)
 	return hold.Spec{Argv: append(argv, "acp"), Env: env, Cwd: o.Cwd}, nil
 }
 
@@ -411,7 +413,20 @@ func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 		d.mu.Lock()
 		d.version = hello.Info.Version
 		d.mu.Unlock()
-		params := map[string]any{"cwd": w.cwd, "mcpServers": []any{}}
+		mcpServers := []any{}
+		if w.files {
+			envList := w.mcpEnv
+			if envList == nil {
+				envList = []map[string]string{}
+			}
+			mcpServers = append(mcpServers, map[string]any{
+				"name":    "ir_files",
+				"command": "ir",
+				"args":    []string{"_file", "mcp"},
+				"env":     envList,
+			})
+		}
+		params := map[string]any{"cwd": w.cwd, "mcpServers": mcpServers}
 		switch {
 		case w.session != "" && w.history:
 			d.mu.Lock()
@@ -1495,4 +1510,14 @@ func (d *Driver) move(s agent.State, input string) {
 		d.EmitLocked(agent.TurnStart{Input: input})
 	}
 	d.EmitLocked(agent.StateChange{State: s})
+}
+
+func mcpEnvOf(env []string) []map[string]string {
+	out := []map[string]string{}
+	for _, k := range passthrough.EnvVars {
+		if v := agent.GetEnv(env, k); v != "" {
+			out = append(out, map[string]string{"name": k, "value": v})
+		}
+	}
+	return out
 }

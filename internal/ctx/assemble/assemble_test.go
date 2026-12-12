@@ -114,3 +114,20 @@ func TestAuthorPlatformRenderAndParse(t *testing.T) {
 		t.Errorf("ms[2]: %+v", ms[2])
 	}
 }
+
+func TestSystemPromptRemoteFilePassthrough(t *testing.T) {
+	t.Parallel()
+	withIR := System(Self{Session: "s1", Name: "agent", IR: true}).String()
+	for _, want := range []string{"/@ir/<place-without-colon>", "ir_read/ir_edit/ir_write"} {
+		if !strings.Contains(withIR, want) {
+			t.Errorf("system prompt missing %q:\n%s", want, withIR)
+		}
+	}
+	if strings.Contains(withIR, "测试期") {
+		t.Errorf("system prompt should not contain fallback caveat:\n%s", withIR)
+	}
+	noIR := System(Self{Session: "s1", Name: "agent", IR: false}).String()
+	if strings.Contains(noIR, "/@ir/") {
+		t.Errorf("system prompt without IR unexpectedly includes /@ir/")
+	}
+}

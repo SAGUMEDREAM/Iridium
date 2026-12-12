@@ -651,6 +651,7 @@ var fileTools = map[string]string{"Read": "file_path", "Edit": "file_path", "Mul
 // subjectOf is what a rule's pattern is matched against: a command, a file path; "" for other
 // tools, which only a rule without a pattern allows.
 func subjectOf(a api.Ask) string {
+	a = restoreAskShadow(a)
 	in, _ := a.Input.(map[string]any)
 	if a.Tool == "Bash" {
 		s, _ := in["command"].(string)

@@ -85,6 +85,22 @@ func New(o Options) *Driver {
 // titleRule lets hosted session id name itself, and nothing else of the channel.
 func titleRule(id string) string { return "Bash(ir api channel.update channel_id=" + id + ":*)" }
 
+// passthroughHooks maps /@ir/<place> single-file Read/Edit/Write/NotebookEdit calls through
+// ir _claude-hook and rejects /@ir/... misuse in Bash/Grep/Glob.
+func passthroughHooks() map[string]any {
+	entry := func(matcher, phase string) []map[string]any {
+		return []map[string]any{{
+			"matcher": matcher,
+			"hooks":   []map[string]any{{"type": "command", "command": "ir _claude-hook " + phase}},
+		}}
+	}
+	return map[string]any{
+		"PreToolUse":         entry("Read|Edit|Write|NotebookEdit|Bash|Grep|Glob", "pre"),
+		"PostToolUse":        entry("Edit|Write|NotebookEdit", "post"),
+		"PostToolUseFailure": entry("Edit|Write|NotebookEdit", "fail"),
+	}
+}
+
 // Spawn gives the holder's spec. Never --bare: it skips the subscription login. No
 // --setting-sources: the user's settings, plugins, skills, MCP servers and hooks load as in a
 // terminal. --allow-dangerously-skip-permissions does not change the starting mode; it only lets
@@ -124,6 +140,7 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 		settings["disableAllHooks"] = true
 	} else if o.Session != "" {
 		settings["permissions"] = map[string]any{"allow": []string{titleRule(o.Session)}}
+		settings["hooks"] = passthroughHooks()
 	}
 	if o.Ultracode != nil {
 		// Not --effort ultracode, which pins xhigh; false too, over the user's own settings.

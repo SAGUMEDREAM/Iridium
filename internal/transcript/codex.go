@@ -106,8 +106,8 @@ func codexBlocks(off int64, raw []byte, max int, sources Sources) []api.Block {
 		return nil
 	}
 	call := func(name string, input any, result string, failed bool, images ...api.Image) {
-		b, _ := json.MarshalIndent(input, "", "  ")
-		in, n := clip(string(b), max)
+		b, _ := json.Marshal(input)
+		in, n := formatToolInput(b, max)
 		add(api.Block{Kind: api.BlockKindTool, ID: it.ID, Name: name, Input: in, Length: n})
 		text, m := clip(result, max)
 		add(api.Block{Kind: api.BlockKindResult, ID: it.ID, Text: text, Length: m, Error: failed, Images: images})
