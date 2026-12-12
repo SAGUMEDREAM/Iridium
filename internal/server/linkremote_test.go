@@ -17,8 +17,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -960,198 +961,388 @@ func TestLinkRemoteAgentStatePreservesRunningNode(t *testing.T) {
 	}
 }
 
-type slowPagesLinkClient struct {
+// A peer can consistently be slower than the interactive deadline. Its last
+// successful page signals the test, not a change to the peer's latency.
+type listPeer struct {
 	serverlink.Client
-	mu      sync.Mutex
-	delay   time.Duration
-	failErr error
-	pages   int
-	rows    []satori.Channel
+	app              string
+	online           bool
+	only             int64
+	delay            time.Duration
+	fail             error
+	channels, guilds atomic.Int32
+	done             chan string
+	beforeReply      func()
 }
 
-func (c *slowPagesLinkClient) configure(delay time.Duration) {
-	c.mu.Lock()
-	c.delay = delay
-	c.failErr = nil
-	c.pages = 0
-	c.rows = nil
-	c.mu.Unlock()
-}
+func (p *listPeer) Of(app string) (string, bool) { return app, app == p.app }
+func (p *listPeer) Online(id string) bool        { return p.online && id == p.app }
 
-func (c *slowPagesLinkClient) failWith(err error) {
-	c.mu.Lock()
-	c.delay = 0
-	c.failErr = err
-	c.pages = 0
-	c.rows = nil
-	c.mu.Unlock()
-}
-
-func (c *slowPagesLinkClient) stats() (pages, rows int) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.pages, len(c.rows)
-}
-
-func (c *slowPagesLinkClient) Call(ctx context.Context, id string, as serverlink.Login, method string, body []byte) (json.RawMessage, error) {
-	c.mu.Lock()
-	delay := c.delay
-	failErr := c.failErr
-	c.mu.Unlock()
-	if method == "channel.list" && failErr != nil {
-		c.mu.Lock()
-		c.pages++
-		c.mu.Unlock()
-		return nil, failErr
+func (p *listPeer) Call(ctx context.Context, id string, as serverlink.Login, method string, body []byte) (json.RawMessage, error) {
+	if method == "channel.list" {
+		p.channels.Add(1)
+	} else {
+		p.guilds.Add(1)
 	}
-	if method != "channel.list" || delay <= 0 {
-		return c.Client.Call(ctx, id, as, method, body)
+	if p.fail != nil {
+		return nil, p.fail
 	}
-	var req struct {
-		Next string `json:"next"`
+	var q struct {
+		Next string
+		Data struct{ All bool } `json:"_data"`
 	}
-	_ = json.Unmarshal(body, &req)
-	idx := 0
-	if req.Next != "" {
-		n, err := strconv.Atoi(req.Next)
-		if err != nil {
-			return nil, fmt.Errorf("bad next cursor %q: %w", req.Next, err)
-		}
-		idx = n
-	}
-	c.mu.Lock()
-	c.pages++
-	rows := c.rows
-	c.mu.Unlock()
-	if idx == 0 || rows == nil {
-		raw, err := c.Client.Call(ctx, id, as, method, body)
-		if err != nil {
+	if len(body) > 0 {
+		if err := json.Unmarshal(body, &q); err != nil {
 			return nil, err
 		}
-		var full satori.List[satori.Channel]
-		if err := json.Unmarshal(raw, &full); err != nil {
-			return nil, err
-		}
-		rows = full.Data
-		c.mu.Lock()
-		c.rows = rows
-		c.mu.Unlock()
 	}
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
-	case <-time.After(delay):
+	case <-time.After(p.delay):
 	}
-	page := satori.List[satori.Channel]{}
-	if idx < len(rows) {
-		page.Data = rows[idx : idx+1]
-		if idx+1 < len(rows) {
-			page.Next = strconv.Itoa(idx + 1)
-		}
+	group, next := int64(1), "second"
+	if q.Next != "" {
+		group, next = 2, ""
 	}
-	out, err := json.Marshal(page)
-	if err != nil {
-		return nil, err
+	if p.only != 0 {
+		group, next = p.only, ""
 	}
-	return out, nil
+	if next == "" && p.beforeReply != nil {
+		p.beforeReply()
+	}
+	if next == "" && p.done != nil {
+		p.done <- method
+	}
+	gid := strconv.FormatInt(group, 10)
+	switch method {
+	case "channel.list":
+		row := satori.Channel{ID: "ch" + gid, Data: &api.Session{Workspace: group, Archived: q.Data.All}, Audience: &satori.Audience{Guild: group}}
+		return json.Marshal(satori.List[satori.Channel]{Data: []satori.Channel{row}, Next: next})
+	case "guild.list":
+		return json.Marshal(satori.List[satori.Guild]{Data: []satori.Guild{{ID: gid, Name: "group" + gid, Data: &api.Workspace{ID: group}}}, Next: next})
+	default:
+		return nil, fmt.Errorf("unexpected method %q", method)
+	}
 }
 
-// Each page of a linked node's channel.list gets its own remoteWait budget so multi-page lists
-// whose sum exceeds remoteWait still return online, while a single stalled page still degrades to
-// cached offline rows.
-func TestLinkRemoteChannelsPerPageTimeout(t *testing.T) {
-	t.Parallel()
-	b, a := start(t), startWith(t, withDiscover(t))
-	slow := &slowPagesLinkClient{Client: b.s.linkc}
-	b.s.linkc = slow
-	_, node := pairBoth(t, a, b)
-
-	g, err := a.s.st.CreateWorkspace("g", a.work+"/g")
+func setupListPeer(t *testing.T) (*Server, *listPeer, satori.Caller) {
+	t.Helper()
+	s, _, _ := setup(t)
+	synctest.Wait()
+	info, _, err := s.gate().CreateApp("slow", linkAppType)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var wantIDs []string
-	for _, name := range []string{"p1", "p2", "p3"} {
-		var made satori.Channel
-		a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": name}, "_data": map[string]any{"cwd": atHost(a.work)}}, &made)
-		a.s.st.Assign(made.ID, g, true)
-		wantIDs = append(wantIDs, node+"/"+made.ID)
-	}
-	link := a.s.links.List()[0]
-	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+link.ID, api.ServerLinkPatch{Groups: &[]int64{g}}, nil)
+	p := &listPeer{Client: s.linkc, app: info.ID, online: true}
+	s.linkc = p
+	login := s.meID()
+	s.far.Remote(p.app).OnAccess(api.LinkAccess{On: true, All: true, Users: []api.MachineMember{{Who: s.personID(login), Bash: true}}})
+	return s, p, satori.Caller{App: s.self, Login: login}
+}
 
-	// Warm B's remote channel cache first so any timeout fallback is visibly offline.
-	var warm satori.List[satori.Channel]
-	b.wantSat(200, "web", "channel.list", nil, &warm)
-	for _, id := range wantIDs {
-		i := slices.IndexFunc(warm.Data, func(c satori.Channel) bool { return c.ID == id })
-		if i < 0 || warm.Data[i].Data == nil || warm.Data[i].Data.Offline {
-			t.Fatalf("warmup missing online %s: %+v", id, warm.Data)
+func TestRemoteSlowRecovery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, peer, c := setupListPeer(t)
+		b := satoriBackend{s}
+		check := func(offline bool) {
+			t.Helper()
+			rows := b.RemoteChannels(t.Context(), c, false)
+			if len(rows) != 2 {
+				t.Fatalf("channels: %+v", rows)
+			}
+			for i, row := range rows {
+				if row.ID != fmt.Sprintf("%s/ch%d", peer.app, i+1) || row.Data == nil || row.Data.Offline != offline || row.Audience != nil {
+					t.Fatalf("channel %s, want offline=%v: %+v", row.ID, offline, row.Data)
+				}
+			}
+		}
+		check(false)
+		if gs := b.RemoteGuilds(t.Context(), c); len(gs) != 2 || gs[0].Data.Offline {
+			t.Fatal("missing online groups")
+		}
+		peer.online = false
+		check(true)
+		peer.online = true
+		peer.delay = 3200 * time.Millisecond
+		peer.done = make(chan string, 4)
+		seq := s.channelsSeq.Load()
+		check(true)
+		check(true)
+		if peer.channels.Load() != 3 {
+			t.Fatalf("repeated timeout while retrying: %v", peer.channels.Load())
+		}
+		wait := func(method string) {
+			t.Helper()
+			select {
+			case got := <-peer.done:
+				if got != method {
+					t.Fatalf("retry of %s fetched %s", method, got)
+				}
+			case <-time.After(time.Minute):
+				t.Fatalf("3.2s peer never completed the background listing: %s", method)
+			}
+			synctest.Wait()
+			if s.channelsSeq.Load() <= seq || string(s.hub.Get("channels")) != strconv.FormatInt(s.channelsSeq.Load(), 10) {
+				t.Fatal("online snapshot did not notify pages")
+			}
+			seq = s.channelsSeq.Load()
+		}
+		wait("channel.list")
+		if gs := b.RemoteGuilds(t.Context(), c); len(gs) != 2 || !gs[0].Data.Offline {
+			t.Fatal("channel refresh marked stalled groups as live")
+		}
+		wait("guild.list")
+		for range 4 {
+			check(false)
+			if gs := b.RemoteGuilds(t.Context(), c); len(gs) != 2 || gs[1].Data.Offline {
+				t.Fatal("groups still offline after recovery")
+			}
+		}
+		// Two warm pages, one timeout and two retry pages per list.
+		if peer.channels.Load() != 5 || peer.guilds.Load() != 5 {
+			t.Fatalf("four local pages triggered more reads: channels=%d guilds=%d", peer.channels.Load(), peer.guilds.Load())
+		}
+	})
+}
+
+func TestLinkRemoteChannelsPerPageTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, p, c := setupListPeer(t)
+		b := satoriBackend{s}
+		// The two pages take longer together than one interactive request.
+		p.delay = 1600 * time.Millisecond
+		for range 4 {
+			ch := b.RemoteChannels(t.Context(), c, false)
+			gs := b.RemoteGuilds(t.Context(), c)
+			if len(ch) != 2 || len(gs) != 2 || ch[1].Data.Offline || gs[1].Data.Offline {
+				t.Fatalf("incomplete live lists: %v, %v", ch, gs)
+			}
+		}
+		if p.channels.Load() != 2 || p.guilds.Load() != 2 {
+			t.Fatalf("repeated live reads: channels=%d guilds=%d", p.channels.Load(), p.guilds.Load())
+		}
+		// An archived listing cannot stand in for a sidebar listing.
+		if ch := b.RemoteChannels(t.Context(), c, true); len(ch) != 2 || !ch[0].Data.Archived {
+			t.Fatal("archive reused the sidebar")
+		}
+		if ch := b.RemoteChannels(t.Context(), c, false); len(ch) != 2 || ch[0].Data.Archived || p.channels.Load() != 4 {
+			t.Fatal("archive replaced the sidebar")
+		}
+
+		// A rejection is final. The next caller must be free to try again.
+		p.online = false
+		b.RemoteChannels(t.Context(), c, false)
+		p.online = true
+		p.fail = &satori.Error{Status: 403, Code: "forbidden"}
+		b.RemoteChannels(t.Context(), c, false)
+		p.fail = nil
+		if ch := b.RemoteChannels(t.Context(), c, false); len(ch) != 2 || ch[0].Data.Offline || p.channels.Load() != 7 {
+			t.Fatalf("refusal left a pending retry: channels=%d guilds=%d", p.channels.Load(), p.guilds.Load())
+		}
+	})
+}
+
+// A list is complete only for the login that fetched it. Its order must
+// survive a second login merging different rows into the offline copy.
+func TestRemoteListAccess(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, p, c := setupListPeer(t)
+		b := satoriBackend{s}
+		other, err := s.gate().CreateWebLogin("reader")
+		if err != nil {
+			t.Fatal(err)
+		}
+		guest := satori.Caller{App: s.self, Login: other.ID}
+		access := s.far.Remote(p.app).OnAccess
+		set := func(group int64) {
+			access(api.LinkAccess{On: true, All: true, Users: []api.MachineMember{
+				{Who: s.personID(c.Login), Bash: true},
+				{Who: s.personID(guest.Login), Guilds: []int64{group}},
+			}})
+		}
+		set(2)
+		check := func(who satori.Caller, ids ...int64) {
+			t.Helper()
+			rows := b.RemoteChannels(t.Context(), who, false)
+			guilds := b.RemoteGuilds(t.Context(), who)
+			if len(rows) != len(ids) || len(guilds) != len(ids) {
+				t.Fatalf("wanted groups %v: channels %v, guilds %v", ids, rows, guilds)
+			}
+			for i, id := range ids {
+				if rows[i].Data.Workspace != id || guilds[i].Data.ID != id || rows[i].Data.Offline || guilds[i].Data.Offline {
+					t.Fatalf("wrong view for %s: %v, %v", who.Login, rows, guilds)
+				}
+			}
+		}
+		p.only = 2
+		check(guest, 2)
+		p.only = 0
+		check(c, 1, 2)
+		check(c, 1, 2)
+		check(guest, 2)
+		if p.channels.Load() != 3 || p.guilds.Load() != 3 {
+			t.Fatalf("lists shared across logins or not retained: channels=%d guilds=%d", p.channels.Load(), p.guilds.Load())
+		}
+		set(1)
+		p.only = 1
+		check(guest, 1)
+		if p.channels.Load() != 4 || p.guilds.Load() != 4 {
+			t.Fatalf("grant update did not trigger a new listing: channels=%d guilds=%d", p.channels.Load(), p.guilds.Load())
+		}
+		access(api.LinkAccess{On: false})
+		check(guest)
+	})
+}
+
+// A grant can be revoked while a page is on the wire. The old response
+// must not resurrect the listing, even in the copy used after a restart.
+func TestRemoteListRevokedInFlight(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, p, c := setupListPeer(t)
+		b := satoriBackend{s}
+		access := s.far.Remote(p.app).OnAccess
+		p.beforeReply = func() { access(api.LinkAccess{}) }
+		if rows := b.RemoteChannels(t.Context(), c, false); len(rows) > 0 {
+			t.Fatalf("revoked rows: %+v", rows)
+		}
+		p.online = false
+		s.remotes.forget(p.app)
+		access(api.LinkAccess{On: true, All: true, Users: []api.MachineMember{{Who: s.personID(c.Login), Bash: true}}})
+		if rows := b.RemoteChannels(t.Context(), c, false); len(rows) > 0 {
+			t.Fatal("late reply reached the offline cache")
+		}
+	})
+}
+
+// A successful write must be visible on the very next read, even if the
+// peer's event stream has not yet delivered the change.
+func TestRemoteListAfterWrite(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	b.s.linkc.OnEvent(nil)
+	node, room, _ := remoteRoom(t, a, b)
+	id := node + "/" + room
+	check := func(want string) {
+		t.Helper()
+		var page satori.List[satori.Channel]
+		b.wantSat(200, "web", "channel.list", nil, &page)
+		i := slices.IndexFunc(page.Data, func(ch satori.Channel) bool { return ch.ID == id })
+		if i < 0 || page.Data[i].Name != want || page.Data[i].Data == nil || page.Data[i].Data.Offline {
+			t.Errorf("next list should show %q online: %+v", want, page.Data)
 		}
 	}
+	check("room")
+	b.wantSat(200, "web", "channel.update", map[string]any{"channel_id": id, "data": map[string]string{"name": "via Satori"}}, nil)
+	check("via Satori")
+	b.want(200, "web", "PATCH", "/v1/internal/channels/"+url.PathEscape(id), api.ProfilePatch{Name: ptr("via HTTP")}, nil)
+	check("via HTTP")
+}
 
-	// 3 pages * (remoteWait/2) > remoteWait total, but every page finishes within remoteWait.
-	slow.configure(remoteWait / 2)
-	var cl satori.List[satori.Channel]
-	b.wantSat(200, "web", "channel.list", nil, &cl)
-	if got, total := slow.stats(); total < len(wantIDs) || got != total {
-		t.Fatalf("paged channel.list calls = %d, total rows = %d (want >= %d and equal)", got, total, len(wantIDs))
-	}
-	for _, id := range wantIDs {
-		i := slices.IndexFunc(cl.Data, func(c satori.Channel) bool { return c.ID == id })
-		if i < 0 || cl.Data[i].Data == nil || cl.Data[i].Data.Offline {
-			t.Fatalf("multi-page channel %s should be online, got: %+v", id, cl.Data)
+// A page closing during the first read cannot turn another page's list
+// offline. The remaining readers still share a single complete listing.
+func TestRemoteListReaderCanceled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, p, c := setupListPeer(t)
+		b := satoriBackend{s}
+		p.delay = 100 * time.Millisecond
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go b.RemoteChannels(ctx, c, false)
+		synctest.Wait()
+		const readers = 3
+		results := make(chan []satori.Channel, readers)
+		for range readers {
+			go func() { results <- b.RemoteChannels(t.Context(), c, false) }()
 		}
-	}
+		synctest.Wait()
+		if p.channels.Load() != 1 {
+			t.Fatalf("expected one pending read, got %d", p.channels.Load())
+		}
+		cancel()
+		for range readers {
+			rows := <-results
+			if len(rows) != 2 || rows[0].Data.Offline || rows[1].Data.Offline {
+				t.Fatalf("canceled leader left a reader offline: %+v", rows)
+			}
+		}
+		if n := p.channels.Load(); n != 3 {
+			t.Fatalf("one cancellation and two pages: got %d calls", n)
+		}
+	})
+}
 
-	// A single page exceeding remoteWait still falls back cleanly to cached offline rows,
-	// and schedules a server-side background refresh that advances the "channels" carried state.
-	seqBefore := b.s.channelsSeq.Load()
-	slow.configure(remoteWait + 200*time.Millisecond)
-	var stalled satori.List[satori.Channel]
-	b.wantSat(200, "web", "channel.list", nil, &stalled)
-	for _, id := range wantIDs {
-		i := slices.IndexFunc(stalled.Data, func(c satori.Channel) bool { return c.ID == id })
-		if i < 0 || stalled.Data[i].Data == nil || !stalled.Data[i].Data.Offline {
-			t.Fatalf("single-page timeout for %s should degrade to offline cache, got: %+v", id, stalled.Data)
+// Expiry schedules a refresh. Readers can keep using their last complete
+// rows, still online, until the peer supplies the new list.
+func TestRemoteListExpired(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, p, c := setupListPeer(t)
+		b := satoriBackend{s}
+		read := func() [2]int64 {
+			ch := b.RemoteChannels(t.Context(), c, false)
+			gs := b.RemoteGuilds(t.Context(), c)
+			var pair [2]int64
+			if len(ch) == 1 && ch[0].Data != nil && !ch[0].Data.Offline {
+				pair[0] = ch[0].Data.Workspace
+			}
+			if len(gs) == 1 && gs[0].Data != nil && !gs[0].Data.Offline {
+				pair[1] = gs[0].Data.ID
+			}
+			return pair
 		}
-	}
-
-	// Once the online peer answers again, the server background refresh succeeds on its own and
-	// bumps the hub's "channels" carried state so connected pages re-read the online rows.
-	slow.configure(0)
-	deadline := time.Now().Add(4 * time.Second)
-	for b.s.channelsSeq.Load() <= seqBefore {
-		if time.Now().After(deadline) {
-			t.Fatalf("server did not refresh online peer and advance channels state after timeout fallback (seq=%d)", seqBefore)
+		p.only = 1
+		if got := read(); got != [2]int64{1, 1} {
+			t.Fatalf("first lists: %v", got)
 		}
-		time.Sleep(25 * time.Millisecond)
-	}
-	seqAfter := b.s.channelsSeq.Load()
-	if got := string(b.s.hub.Get("channels")); got != strconv.FormatInt(seqAfter, 10) {
-		t.Fatalf("hub channels state = %q, want %d", got, seqAfter)
-	}
-	var healed satori.List[satori.Channel]
-	b.wantSat(200, "web", "channel.list", nil, &healed)
-	for _, id := range wantIDs {
-		i := slices.IndexFunc(healed.Data, func(c satori.Channel) bool { return c.ID == id })
-		if i < 0 || healed.Data[i].Data == nil || healed.Data[i].Data.Offline {
-			t.Fatalf("channel %s should be online after background refresh, got: %+v", id, healed.Data)
+		time.Sleep(remoteFresh + time.Millisecond) // virtual clock
+		p.only = 2
+		p.delay = 3200 * time.Millisecond
+		p.done = make(chan string, 2)
+		seq := s.channelsSeq.Load()
+		start := time.Now()
+		const readers = 4
+		results := make(chan [2]int64, readers)
+		for range readers {
+			go func() { results <- read() }()
 		}
-	}
-
-	// A peer 403 refusal is not retryable: it must not schedule a background refresh loop.
-	slow.failWith(&satori.Error{Status: 403, Code: "forbidden", Message: "denied"})
-	var refused satori.List[satori.Channel]
-	b.wantSat(200, "web", "channel.list", nil, &refused)
-	b.s.remotes.mu.Lock()
-	_, active := b.s.remotes.refreshing[node]
-	b.s.remotes.mu.Unlock()
-	if active {
-		t.Fatalf("403 refusal must not schedule background refresh for %s", node)
-	}
-	time.Sleep(remoteRetryBase + 200*time.Millisecond)
-	if got, _ := slow.stats(); got != 1 {
-		t.Fatalf("403 refusal triggered %d channel.list calls, want 1 (no background retry)", got)
-	}
+		for range readers {
+			got := <-results
+			if elapsed := time.Since(start); elapsed != 0 {
+				t.Fatalf("expired lists blocked for %v", elapsed)
+			}
+			if got != [2]int64{1, 1} {
+				t.Fatalf("lost online rows during refresh: %v", got)
+			}
+		}
+		synctest.Wait()
+		// One request per list is in flight, in addition to the initial read.
+		if p.channels.Load() != 2 || p.guilds.Load() != 2 {
+			t.Fatalf("expected one refresh per list: channels=%d guilds=%d", p.channels.Load(), p.guilds.Load())
+		}
+		for range 2 {
+			select {
+			case <-p.done:
+			case <-time.After(time.Minute):
+				t.Fatal("slow refresh did not finish")
+			}
+		}
+		synctest.Wait()
+		if s.channelsSeq.Load() <= seq {
+			t.Fatal("no notification after revalidation")
+		}
+		if got := read(); got != [2]int64{2, 2} || p.channels.Load() != 2 || p.guilds.Load() != 2 {
+			t.Fatalf("refreshed lists: %v, channels=%d guilds=%d", got, p.channels.Load(), p.guilds.Load())
+		}
+		// A permanent refusal ends reuse. A later read must contact the peer.
+		time.Sleep(remoteFresh + time.Millisecond)
+		p.fail = &satori.Error{Status: 403, Code: "forbidden"}
+		if got := read(); got != [2]int64{2, 2} {
+			t.Fatalf("revalidation blocked the existing view: %v", got)
+		}
+		synctest.Wait()
+		p.fail, p.done, p.delay, p.only = nil, nil, 0, 1
+		if got := read(); got != [2]int64{1, 1} {
+			t.Fatalf("reused a view after refusal: %v", got)
+		}
+	})
 }

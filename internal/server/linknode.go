@@ -360,7 +360,8 @@ func (s *Server) nodeSent(w http.ResponseWriter, r *http.Request, app, path stri
 		path += "?" + q.Encode()
 	}
 	var in []byte
-	if r.Body != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
+	write := r.Method != http.MethodGet && r.Method != http.MethodHead
+	if r.Body != nil && write {
 		var err error
 		// As large as a face's (avatarBody, in base64).
 		if in, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 6<<20)); err != nil {
@@ -399,6 +400,9 @@ func (s *Server) nodeSent(w http.ResponseWriter, r *http.Request, app, path stri
 		return
 	}
 	ok := resp.StatusCode >= 200 && resp.StatusCode < 300
+	if ok && write {
+		s.invalidateRemoteViews(app, nil)
+	}
 	if ok && fix != nil && json.Valid(raw) {
 		raw = fix(n, raw)
 	}

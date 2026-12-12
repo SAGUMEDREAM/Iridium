@@ -42,7 +42,7 @@ func (s *Server) wireSessions() {
 					s.logf("server: offered agents: %v", err)
 				}
 			}
-			s.receivedAccess.Store(rm.App, a)
+			s.receiveLinkAccess(rm.App, a)
 			s.watching.again(rm.App)
 			s.atsChanged()
 			s.unreadSoon()
