@@ -135,10 +135,10 @@ export function MachineRoster({ machine, incoming, grant }: { machine: string; i
   const save = useAccessWrite(machine);
   if (!me) return null;
   const full = (l: Login) => me.node + "/" + l.id;
-  const master = incoming ? incoming.master : people.find((l) => l.master)?.id;
+  const master = incoming ? undefined : people.find((l) => l.master)?.id;
   const mine = incoming ? grant : me;
-  const owns = incoming ? master === me.id : !!me.master;
-  const manages = owns || !!mine?.admin;
+  const owns = incoming ? false : !!me.master;
+  const manages = incoming ? false : owns || !!mine?.admin;
   const mayBash = owns || !!mine?.bash;
   const groups = incoming?.folders?.filter((g) => mayBash || mine?.guilds?.includes(g.id));
   const wildcard = me.node + "/*";

@@ -28,7 +28,7 @@ func TestUpgradeLinkAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	l, ok := s.links.Get("peerlink")
-	if !ok || !l.On || l.Master != "" || !l.Shares(w.groupA) {
+	if !ok || !l.On || !l.Shares(w.groupA) {
 		t.Fatal("old group lost")
 	}
 	a, err := s.st.AccessList("link:peerlink")
@@ -63,7 +63,7 @@ func TestLinkScopeChanges(t *testing.T) {
 	}
 	who := b.s.personID(b.s.meID())
 	user := gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: b.s.meID()}
-	if snap := get(); !snap.On || snap.Master != "" || !slices.ContainsFunc(snap.Users, func(x api.MachineMember) bool { return x.Who == b.s.self+"/*" && x.Bash }) {
+	if snap := get(); !snap.On || !slices.ContainsFunc(snap.Users, func(x api.MachineMember) bool { return x.Who == b.s.self+"/*" && x.Bash }) {
 		t.Fatal("missing migrated grant")
 	}
 	all := true
@@ -83,21 +83,19 @@ func TestLinkScopeChanges(t *testing.T) {
 	if lk, _ := a.s.links.Get(id); !lk.Shares(g) || len(lk.Groups) != 0 {
 		t.Fatal("new workspace excluded")
 	}
-	a.want(200, "socket", "PUT", "/v1/internal/machines/link:"+id+"/master", api.SetMaster{Who: who}, nil)
+	a.want(400, "socket", "PUT", "/v1/internal/machines/link:"+id+"/master", api.SetMaster{Who: who}, nil)
 	if err := a.s.st.DropAccess("link:" + id); err != nil {
 		t.Fatal(err)
 	}
+	a.want(200, "socket", "PUT", grantPath("link:"+id, who), api.MachineGrant{Bash: true}, nil)
 	cli := gate.HostIdentity
 	cli.Login = b.s.meID()
 	if _, err := rm.Choices(gate.NewContext(t.Context(), cli), "codex"); err != nil {
 		t.Fatalf("signed-in CLI: %v", err)
 	}
-	if err := a.s.st.ChangeAccess("link:"+id, b.s.self+"/*", "", &store.Access{Bash: true}); err != nil {
-		t.Fatal(err)
-	}
 	for _, on := range []bool{false, true} {
 		a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+id, api.ServerLinkPatch{On: &on}, nil)
-		if snap := get(); snap.On != on || snap.Master != who || !snap.All || len(snap.Users) != 1 {
+		if snap := get(); snap.On != on || !snap.All || len(snap.Users) != 1 || snap.Users[0].Who != who {
 			t.Fatal("switch discarded state")
 		}
 		if a.s.can(user, "link:"+id).Bash != on {
@@ -106,7 +104,7 @@ func TestLinkScopeChanges(t *testing.T) {
 		for until := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			if v, ok := b.s.receivedAccess.Load(a.s.self); ok {
 				got := v.(api.LinkAccess)
-				if got.Master == who && got.All && got.On == on {
+				if got.All && got.On == on && len(got.Users) == 1 && got.Users[0].Who == who {
 					break
 				}
 			}

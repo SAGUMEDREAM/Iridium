@@ -310,7 +310,7 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
     ) : app ? (
       <AppDetail key={app.id} a={app} logins={appLogins(app.id)} />
     ) : link ? (
-      <LinkDetail key={link.id} l={link} peer={peerOf(link, data?.apps)} theirs={link.app ? appLogins(link.app).filter((x) => !peerOf(link, data?.apps)?.shares?.includes(x.id)) : []} />
+      <LinkDetail key={link.id} l={link} peer={peerOf(link, data?.apps)} />
     ) : computer ? (
       <ComputerDetail key={computer.id} a={computer} />
     ) : null;
@@ -1462,7 +1462,7 @@ function LinkState({ l, peer }: { l: ServerLink; peer?: App }) {
 /** A Link out to another Iridium: its address; while it pairs, the code to read to who allows it
  *  there, and once that ended without a TOKEN, 重试; the agents offered there, each as its login
  *  stands there; its removal at the foot (the channels kept here stay). */
-export function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; theirs: Login[] }) {
+export function LinkDetail({ l, peer }: { l: ServerLink; peer?: App }) {
   const bash = useMe().data?.bash;
   const qc = useQueryClient();
   // The name it asks by there, changed before it asks again (taken there, say).
@@ -1527,7 +1527,6 @@ export function LinkDetail({ l, peer, theirs }: { l: ServerLink; peer?: App; the
             <Switch label={t("machines.on")} on={scope.on} onChange={(on) => patch({ on })} />
           </Field>
         )}
-        {!l.pairing && l.app && <MachineMaster machine={"link:" + l.id} node={l.app} current={l.master} name={l.masterName} candidates={theirs} />}
         <Unfold open={ended}>
           <Field label={t("manage.pairing")}>
             <LinkState l={l} peer={peer} />

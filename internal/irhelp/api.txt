@@ -219,10 +219,10 @@ GET internal/link/sessions - -> WebSocket  an Iridium linked serves the sessions
 PUT internal/me/device {device} -> {device}  own device: computer|laptop|phone|none
 PUT internal/apps/{id}/profile {name?, avatar?, removeAvatar?} -> EndpointInfo  an app's name, avatar; not a guest (a computer's: its owner too)
 PUT internal/apps/{id}/device {device} -> {device}  a browser's or the host's device (an app has none); not a guest
-GET internal/machines/{m}/access - -> MachineAccess the grants for host, a Computer app ID, or <node>/link (members see their own grant)
+GET internal/machines/{m}/access - -> MachineAccess the grants for host, a Computer app ID, or link:<ID> (members see their own grant)
 PUT internal/machines/{m}/access/{who} {admin?, bash?, guilds?} -> MachineMember give a login <node>/<login> rights on this machine, replacing its previous grant
 DELETE internal/machines/{m}/access/{who} - -> {ok} remove a grant, in person
-PUT internal/machines/{m}/master {who} -> {ok} assign the Master of host (from this machine), link:<ID> or a Computer
+PUT internal/machines/{m}/master {who} -> {ok} assign the Master of host (from this machine) or a Computer (rejected for link:*)
 PUT internal/apps/{id}/sync {on} -> Settings  同步更新 with linked Iridium {id} on or off, on both sides (asked of it first; on: 409 not reached, neither changed; off: this side's half anyway); not a guest
 PUT internal/apps/{id}/owner {login?, clear?} -> {ok}  whose computer it is: login (a person of this node, id or name), else the caller's own; clear: nobody's; person only (a guest: its own computer, to nobody)
 GET internal/joined - -> Joined[]  this computer as a computer of other Iridiums: each one's address, whether connected, else what its join last said (配对码 ABC-DEF: a person there checks it and allows); not a guest  view=host,connected,status
@@ -250,7 +250,7 @@ GET internal/needs - -> Needs  waiting for a person; person only  view=pending.i
 GET internal/needs/{id}?wait - -> NeedState  how a need went; wait up to 60 s
 POST internal/needs/{id} {allow, value?, forSession?, offered?, groups?, bash?, admin?, guilds?, channels?} -> NeedReply  allow or deny; person only (a guest: a new computer's pairing, its own then)
 GET internal/link/confirm?code - -> LinkConfirmation review a private Link request as the receiving login
-POST internal/link/confirm {code, back?} -> {ok} confirm a Link as its receiving Master
+POST internal/link/confirm {code, back?} -> {ok} confirm a Link and receive bash access on the provider
 POST internal/pair {name, type?, os?, arch?, program?, shell?, noShell?, agentShell?, home?, machineId?, joinCode?} -> {code, request}  ask to pair, by a name no app here has (taken: 409 name_taken at once, nothing asked: ask by another); joinCode (POST internal/computers/code): a computer, its maker's at once, no card (used, expired or wrong: 403 bad_code)
 POST internal/pair/back {token} -> {ok}  another Iridium, allowed here with something offered to it in turn, hands over the TOKEN this one links back to it with; that Iridium's own TOKEN only
 GET internal/pair/{request} - -> {status, token?}  pairing outcome; token given once

@@ -22,7 +22,7 @@ async function load() {
   if (!res.ok) throw new Error(res.status === 403 ? "请先登录" : "确认地址无效或已过期");
   const request = await res.json();
   document.querySelector("#by").textContent = request.name + " · " + (request.by.name || request.by.id);
-  document.querySelector("#account").textContent = "Master · " + request.login;
+  document.querySelector("#account").textContent = "登录 · " + request.login;
   const edit = request.back && request.admin;
   if (edit) {
     form.querySelector("fieldset").hidden = false;

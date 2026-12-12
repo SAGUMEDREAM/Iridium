@@ -7,6 +7,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // The private code identifies a single confirmation. Only the initiator
@@ -80,7 +81,7 @@ func (s *Server) confirmLink(w http.ResponseWriter, r *http.Request) {
 	back := pairBack{url: v.pair.Back, at: time.Now(), receive: true}
 	var logins []api.PairLogin
 	if scope != nil {
-		back.master = v.by.ID
+		back.who = v.by.ID
 		if s.panel(c) && !req.Later {
 			a := api.NeedAnswer{Offered: scope.Offered, Groups: scope.Groups, All: scope.All}
 			l, _, err := s.backOffer(nd, a)
@@ -124,8 +125,13 @@ func (s *Server) allowReturn(n api.Need, a api.NeedAnswer) error {
 	if !ok {
 		return serverlink.ErrBad
 	}
-	if err := s.links.AllowReturn(n.ReturnLink, n.ReturnMaster, scope); err != nil {
+	if err := s.links.AllowReturn(n.ReturnLink, scope); err != nil {
 		return err
+	}
+	if n.ReturnWho != "" {
+		if err := s.st.ChangeAccess("link:"+n.ReturnLink, n.ReturnWho, "", &store.Access{Bash: true}); err != nil {
+			return err
+		}
 	}
 	s.publishLinkAccess(n.ReturnLink)
 	return nil

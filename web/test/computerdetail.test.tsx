@@ -135,7 +135,7 @@ describe("a computer's page", () => {
     expect(share).toHaveBeenCalledExactlyOnceWith("mac", OTHER.id, { bash: true });
   });
 
-  test("an incoming Link's Master edits its roster independently of a computer with the same name", async () => {
+  test("an incoming Link shows its received summary as read-only independently of a computer with the same name", async () => {
     as(OWNER);
     const incoming: App = {
       id: "east",
@@ -143,11 +143,10 @@ describe("a computer's page", () => {
       type: "iridium",
       online: true,
       usedToday: 0,
-      linkGrant: { admin: true, bash: true },
-      received: { on: true, master: OWNER.id, users: [], offered: [], all: true, groups: [] },
+      linkGrant: { admin: false, bash: true },
+      received: { on: true, users: [{ who: OWNER.id, admin: false, bash: true }], offered: [], all: true, groups: [] },
     };
     queryClient.setQueryData(["apps"], { apps: [MAC, incoming], logins: [loginOf(OWNER), loginOf(OTHER)], invites: [] });
-    const grant = vi.spyOn(api, "setAccess").mockResolvedValue({ who: OTHER.id, admin: false, bash: true });
     const el = await draw(
       <Dialog.Root open>
         <SettingsWindow tab="machines" theme="auto" setTheme={() => {}} />
@@ -160,12 +159,7 @@ describe("a computer's page", () => {
     await act(async () => peer.click());
     expect(peer.matches('[aria-current="true"],[aria-selected="true"]')).toBe(true);
     expect(el.querySelector(`[aria-label="${t("nav.back")}"]`)).toBeNull();
-    const pick = el.querySelector<HTMLButtonElement>(`button[aria-label="${t("machines.addUser")}"]`)!;
-    await act(async () => pick.click());
-    await act(async () => keyOf(document.body, OTHER.name)!.click());
-    await act(async () => el.querySelector<HTMLElement>(`[role="switch"][aria-label="${t("access.bash")}"]`)!.click());
-    await act(async () => keyOf(el, t("manage.save"))!.click());
-    expect(grant).toHaveBeenCalledExactlyOnceWith("east/link", OTHER.id, expect.objectContaining({ bash: true }));
+    expect(el.querySelector(`button[aria-label="${t("machines.addUser")}"]`)).toBeNull();
   });
 
   test("its folders: one taken off (not its last), or all of them again", async () => {

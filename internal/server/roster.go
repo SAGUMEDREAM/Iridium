@@ -3,7 +3,6 @@ package server
 import (
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -20,8 +19,8 @@ func accessMember(who string, a store.Access) api.MachineMember {
 	return api.MachineMember{Who: who, Admin: a.Admin, Bash: a.Bash, Guilds: a.Guilds}
 }
 
-// The roster is always edited on the node giving access. For a Link that
-// node chooses the Master and only the receiving node manages the users.
+// The roster is always edited on the node giving access. Links have no
+// Master; the provider manages each outgoing Link's access roster directly.
 type roster struct {
 	store.MachineAccess
 	machine, node string
@@ -36,28 +35,6 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		forbid(w, errApprove)
 		return
 	}
-	if ref, ok := strings.CutSuffix(m, "/link"); ok {
-		// Forward a local person's login, even when they have no bash here.
-		// The other end resolves the Link from the authenticated connection.
-		if !c.Web() {
-			forbid(w, access.ErrManage)
-			return
-		}
-		app, err := s.nodeRef(ref)
-		if err != nil || app == "" {
-			placeError(w, errNoNode)
-			return
-		}
-		route := "/v1/internal/machines/link/access"
-		if setMaster {
-			route = "/v1/internal/machines/link/master"
-		}
-		if who := r.PathValue("who"); who != "" {
-			route += "/" + url.PathEscape(who)
-		}
-		s.nodeSent(w, r, app, route, nil, nil)
-		return
-	}
 	// Keep authorization and the write together. Never hold the lock across a network hop.
 	if writing {
 		s.accessMu.Lock()
@@ -65,16 +42,13 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	target := roster{machine: m, node: s.self}
 	switch {
-	case m == "link":
-		l, ok := s.linkOf(c)
-		if !ok || l.ReceiveOnly || !ident.IsPerson(c.ID()) || c.Login == "" {
+	case strings.HasPrefix(m, "link:"):
+		if !s.panel(c) {
 			forbid(w, access.ErrManage)
 			return
 		}
-		target.machine, target.node, target.link = "link:"+l.ID, c.App, &l
-	case strings.HasPrefix(m, "link:"):
-		if !s.panel(c) || !setMaster {
-			forbid(w, access.ErrManage)
+		if setMaster {
+			fail(w, 400, "a Link has no Master")
 			return
 		}
 		l, ok := s.links.Outgoing(strings.TrimPrefix(m, "link:"))
@@ -98,9 +72,6 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target.MachineAccess = list
-	if target.link != nil {
-		target.Master = target.link.Master
-	}
 	if setMaster {
 		s.setMaster(w, r, c, target)
 		return
@@ -108,7 +79,10 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	who := c.ID()
 	own := target.Master != "" && who == target.Master
 	grant, member := target.Users[who]
-	if target.link == nil {
+	if target.link != nil {
+		own = c.Host() || s.hostMaster(who)
+		grant = s.can(c.Identity, store.Host)
+	} else {
 		grant = s.can(c.Identity, m)
 	}
 	if !writing {
@@ -217,11 +191,6 @@ func (s *Server) setMaster(w http.ResponseWriter, r *http.Request, c caller, t r
 			forbid(w, access.ErrManage)
 			return
 		}
-	case t.link != nil:
-		if !s.panel(c) {
-			forbid(w, access.ErrManage)
-			return
-		}
 	case !s.panel(c) && !s.ownComputer(c, t.machine):
 		forbid(w, access.ErrManage)
 		return
@@ -248,14 +217,6 @@ func (s *Server) setMaster(w http.ResponseWriter, r *http.Request, c caller, t r
 			return
 		}
 		err = s.st.SetHostMaster(who)
-	case t.link != nil:
-		if who == "" {
-			fail(w, 400, "name a Link login")
-			return
-		}
-		if err = s.links.SetMaster(t.link.ID, who); err == nil {
-			err = s.st.ChangeAccess(t.machine, who, "", nil)
-		}
 	default:
 		info, ok := s.gate().Endpoint(t.machine)
 		if !ok {

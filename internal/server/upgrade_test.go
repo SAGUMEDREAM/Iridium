@@ -722,3 +722,46 @@ func TestUpgradeDropMemories(t *testing.T) {
 		t.Fatalf("memories table still present: count=%d err=%v", n, err)
 	}
 }
+
+
+// 0.3.0-drop-link-master migrates any legacy non-empty Master in links.json into
+// access(machine="link:"+id, who=master, bash=1) and strips Master fields from links.json.
+func TestUpgradeDropLinkMaster(t *testing.T) {
+	t.Parallel()
+	s, cfg, _ := setup(t)
+	linksPath := filepath.Join(cfg.StateDir, "links.json")
+	raw := `{"links":[
+  {"id":"lnk1","on":true,"name":"Beta","url":"https://beta.example.com","token":"tok1","app":"peer111111111111","master":"peer111111111111/alice","masterName":"Alice","offered":[]},
+  {"id":"lnk2","on":true,"name":"Gamma","url":"https://gamma.example.com","token":"tok2","app":"peer222222222222","offered":[]}
+]}`
+	if err := os.WriteFile(linksPath, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.links.Restart()
+	if err := s.st.Keep(upgradePrefix+"0.3.0-drop-link-master", ""); err != nil {
+		t.Fatal(err)
+	}
+	s.upgrade(gatedUpgrades)
+	if s.st.Kept(upgradePrefix+"0.3.0-drop-link-master") == "" {
+		t.Fatal("0.3.0-drop-link-master did not complete")
+	}
+	got, err := s.st.AccessList("link:lnk1")
+	if err != nil || !got.Users["peer111111111111/alice"].Bash || got.Users["peer111111111111/alice"].Admin {
+		t.Fatalf("lnk1 migrated access = %+v (err=%v)", got, err)
+	}
+	got2, err := s.st.AccessList("link:lnk2")
+	if err != nil || len(got2.Users) != 0 {
+		t.Fatalf("lnk2 unexpected access = %+v (err=%v)", got2, err)
+	}
+	after, err := os.ReadFile(linksPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(after), `"master"`) || strings.Contains(string(after), `"masterName"`) {
+		t.Fatalf("links.json still contains legacy master fields: %s", after)
+	}
+	// Second run is idempotent.
+	if err := s.upgradeDropLinkMaster(); err != nil {
+		t.Fatalf("second upgradeDropLinkMaster: %v", err)
+	}
+}

@@ -70,7 +70,7 @@ afterEach(() => {
 describe("a Link's 共享", () => {
   test("none shared at first: the groups' line under the kinds, every group offered unchecked; picked, sent at once", async () => {
     const patch = vi.spyOn(api, "patchLink").mockResolvedValue({ ...LINK, groups: [1] });
-    const el = await draw(<LinkDetail l={LINK} peer={BEE} theirs={[]} />);
+    const el = await draw(<LinkDetail l={LINK} peer={BEE} />);
     // Folded away under 共享, as the kinds are.
     expect(sharedKey(el)!.getAttribute("aria-expanded")).toBe("false");
     await click(sharedKey(el));
@@ -99,10 +99,3 @@ describe("another Iridium's pairing card", () => {
   });
 });
 
-test("a Link can only offer people as Master", async () => {
-  const theirs = ["kumo", "agent:work", "claude", "helper~abcdef", "script:daily"].map((id) => ({ app: BEE.id, id, name: id, online: true, usedToday: 0 }));
-  const el = await draw(<LinkDetail l={LINK} peer={BEE} theirs={theirs} />);
-  await click([...el.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Master")));
-  await click(el.querySelector(`button[aria-label="${t("machines.login")}"]`));
-  expect([...document.body.querySelectorAll('[role="menuitem"]')].map((row) => row.textContent)).toEqual(["kumo"]);
-});

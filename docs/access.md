@@ -2,7 +2,7 @@
 
 ## 词
 
-- **机器**按接入记录区分。本机、每条单向 Link 和每台 Computer 各有自己的 Master 和名单。
+- **机器**按接入记录区分。本机和每台 Computer 各有唯一的 Master（界面称“机主”）和名单；每条单向 Link 不设 Master，由提供方管理员直接维护名单。
 - **单向 Link** 由 A 把本机的部分能力给 B。记录和名单保存在 A，由 A 判权。拨号方向取决于哪一方有公网地址。
 - **Computer** 是私人单向机器。沿用电脑连接，`offered = []`，不运行 Agent，只提供已开放的 shell、文件和文件夹。
 - **Master** 是机器唯一的主人，拥有该机器范围内的全部权限。其余成员是 user。
@@ -13,7 +13,7 @@
 | 机器 | `machine` | Master | 能力范围 |
 |---|---|---|---|
 | 本机 | `host` | `meta` 的 `master` | 本机全部能力 |
-| 单向 Link | `link:<ID>` | Link 记录的 `master` | `offered` 和 `groups` |
+| 单向 Link | `link:<ID>` | 无（提供方管理员直管） | `offered` 和 `groups` |
 | Computer | 原 `apps.id` | `apps.owner` 对应的本机登录 | 电脑已开放的 shell 和目录 |
 
 `link:<ID>` 使用 Link 记录的 ID。Computer 直接使用原电脑应用 ID。同一设备同时接入两者时，分别授权和撤权，主人或名称相同也不合并。
@@ -37,10 +37,10 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力。给出的 Agent
 2. Master 在范围内直接通过。其余登录按这台机器的名单判断，`bash` 包含范围内所有组的权限。单有 `admin` 不能使用 shell，单有 `bash` 不能管理名单。
 3. 本机允许按频道单独点名。由此取得的组权限只在该频道生效。“全体成员”和“本机所有人”不算点名。
 
-- 本机入口对 `host` 保留原权限。指定本机 Master、初始化与本机登录、直接设置公网地址、删凭据和原本机专属操作仍限本机入口。网页的公网向导与关闭按钮也向本机 Master 和 `admin` 开放。
+- 本机入口对 `host` 保留原权限。指定本机 Master、初始化与本机登录、直接设置公网地址、删凭据和原本机专属操作仍限本机入口。全新实例通过本机 `setup-token` 注册首个账号且本机尚无 Master 时，自动成为本机 Master（升级实例仍留空待指定）。网页的公网向导与关闭按钮也向本机 Master 和 `admin` 开放。
 - `admin` 管成员与设备、邀请、公网向导、连接列表和 Link 配置。邀请、登录与非电脑应用配对请求由管理员本人审批。
 - `bash` 允许查看全部用量和 Agent、管理应用与凭据、操作 GitHub、设置、更新和本机对外接入。机器、应用、凭据及工具与计划请求由有 `bash` 的人审批。只有 `admin` 时只看自己的用量、管理自己邀请的 Agent。
-- 无主 Computer 认领后才能用。升级后未指定 Master 的 Link 继续按原名单提供服务。
+- 无主 Computer 认领后才能用。单向 Link 不设 Master，按提供方维护的 `link:<ID>` 名单提供服务。
 - Link 的“对面所有人”只包含对面有 `bash` 的登录。只有组权限的登录须单独点名。
 - 本机入口、Master 和本机 `admin` 能在连接列表里查看、断开连接或认领无主 Computer。已有主人的电脑只能由现任主人本人转让或清空归属。其他登录只看得见自己能用的电脑。
 - Agent 回合的可用电脑、终端、文件和文件夹统一查目标 Computer 的名单。只有该机 Master 和获该机 `bash` 的登录能用。其余登录看不到私人目录，直接访问返回 403。同设备的 Link 不自动获得使用权。
@@ -51,30 +51,30 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力。给出的 Agent
 
 - `GET /v1/internal/machines/{m}/access` 读取名单。Master 和 `admin` 可读全部，其他成员只读自己的一行。
 - `PUT /v1/internal/machines/{m}/access/{who} {admin?, bash?, guilds?}` 修改权限，`DELETE …/{who}` 撤权。
-- `PUT /v1/internal/machines/{m}/master {who}` 指定 Master。Computer 沿用原主人身份，原 `PUT internal/apps/{id}/users` 的共享操作改走机器名单。
+- `PUT /v1/internal/machines/{m}/master {who}` 指定 `host` 或 Computer 的 Master（对 `link:*` 返回 400 拒绝）。Computer 沿用原主人身份，原 `PUT internal/apps/{id}/users` 的共享操作改走机器名单。
 - `POST internal/invites` 用 `{bash | guilds, admin}` 指定权限。移除 `PUT …/logins/{login}/guest`。`GET internal/me` 的 `guest` 换成 `admin`、`bash`。
-- 对面的 Master 和 `admin` 用同一路径管理 Link 名单，机器写作 `<节点>/link`，转给提供方判权。
+- 提供方 A 的管理员直接用 `link:<ID>` 管理发出 Link 的名单，不提供跨节点 `<节点>/link` 写转发。
 
 ## 单向 Link
 
 ### 谁管
 
-- 给的一方 A 的 `admin` 负责创建、删除、开关、选择给出的 Agent 和组、指定或更换 Master。
-- 收的一方 B 的 Master 和该 Link 的 `admin` 管名单。B 的本机 `admin` 能看见连接、断开连接。
+- 给的一方 A 的本机机主或 `admin` 直接负责创建、删除、开关、选择给出的 Agent 和组，以及维护 `link:<ID>` 成员名单（非机主 `admin` 不可授予超出自身范围的权限）。
+- 收的一方 B 仅读取推送过来的只读授权摘要。B 的本机 `admin` 可查看摘要、管理同步更新或断开连接。
 
 ### 新配对
 
-1. A 的 `admin` 填 B 的地址，向 B 发 `POST internal/pair`，带 `v: 2` 和发起人的 `by`（`<A>/<登录>` 和名字）。
+1. A 的 `admin` 填 B 的地址发起创建（`name`、`as` 均可选，默认使用双方节点名），向 B 发 `POST internal/pair`，带 `v: 2` 和发起人的 `by`（`<A>/<登录>` 和名字）。
 2. B 返回配对码和确认地址 `<B>/_ir/link?code=…`（`confirm`）。A 只给发起人看，B 的“请求”里不显示。
-3. 发起人在 B 登录确认，该登录成为 Master。B 用 A 的节点 ID 建立应用，已有的沿用。
-4. A 轮询 `GET internal/pair/{request}`，拿到 TOKEN、B 的节点 ID 和 `master {id, name}` 后直接开通，显示 Master 的名字。
+3. 发起人在 B 登录确认。B 用 A 的节点 ID 建立应用（已有的沿用），并回传本节点名与确认登录。
+4. A 轮询 `GET internal/pair/{request}`，拿到 TOKEN、B 的节点 ID、B 的节点名和确认登录信息后直接开通，并立即将该确认登录写入 A 侧 `link:<ID>` 名单（`bash=1`）。
 5. 桌面应用同时持有两边登录时自动完成第 3 步。CLI 打印确认地址。
 
 ### 一次建两条
 
-- 第 1 步可带 `back {all | groups, offered}` 申请 B 也给 A。
-- 在 B 确认的登录有本机 `admin` 时，可在同一页调整回程范围并确认。B 创建给 A 的 Link，Master 取 `by`。
-- 确认者没有本机 `admin` 时，先开通 A 给 B 的 Link。回程进入 B 的“请求”，待 B 的 `admin` 批准后再建。
+- 第 1 步可带 `back {all | groups, offered}` 申请双向连接，请求 B 也给 A。
+- 在 B 确认的登录有本机 `admin` 时，可在同一页调整回程范围并确认。B 创建给 A 的 Link，并将发起人 `by` 写入该回程 Link 的名单（`bash=1`）。
+- 确认者没有本机 `admin` 时，先开通 A 给 B 的 Link。回程进入 B 的“请求”，待 B 的 `admin` 批准后开通并将 `by` 写入名单（`bash=1`）。
 - 两条记录共用连接，开关和名单各自独立。
 
 ### 使用权限
@@ -96,14 +96,14 @@ A 给 B 后，A 上对该 Link 有 `bash` 的登录可以进入 B 上有 A 的 A
 
 ## 设置与撤权
 
-- 打开设置，在左栏最下面的“机器”分组直接选择本机、私人电脑、发出或收到的 Link。同名的连接分行管理。点最后一行“添加机器”，选 Link 或私人电脑。
-- 发出方在详情中选择 Agent、共享组或整台，设置开关和 Master。收到方的 Master 或管理员在这条 Link 的成员名单中调整权限。
+- 打开设置，同一对端节点合并为单页 Link：上方“我共享给 `<对端>`”由提供方直接管理开关、Agent、共享范围与 `link:<ID>` 名单，下方“`<对端>` 共享给本机”展示只读授权摘要与同步更新。
+- 接入电脑与 Link 各自独立授权和撤权，名称相同也不合并。
 - 撤权时中断失去权限的回合，关闭相应终端及连接，清除该登录留下的命令和定时唤醒。保留 Agent、其他人的配置和仍有授权的范围。旧定时唤醒未记录设置人时，不猜归属。
 
 ## 新旧并存
 
 - 不做版本握手。A 升级后立即按名单判权。旧版 B 可能仍显示无权使用的入口，请求会被 A 拒绝。B 升级后隐藏这些入口。
-- 新配对要求 B 支持 `v: 2`。旧版 B 沿用原配对流程，在“请求”里批准。A 创建的 Link 暂无 Master，由 A 的 `admin` 从 B 的登录中指定。
+- 新配对要求 B 支持 `v: 2`。旧版 B 沿用原配对流程，在“请求”里批准；A 在名单为空时默认写入 `<B节点>/*`（`bash=1`），随后由 A 的 `admin` 按需收紧名单。
 - 旧版 B 批准配对时勾选“提供给对方的 Agent”建立的回连，仍作为 B 给 A 的独立 Link 接收。
 
 ## 升级
@@ -114,9 +114,9 @@ A 给 B 后，A 上对该 Link 有 `bash` 的登录可以进入 B 上有 A 的 A
    - `guest=0` 的本机登录获得 `host` 的 `admin=1, bash=1`。`guest=1` 的组权限取自 `login_guilds`。
    - 逐条核对 `login_channels`，缺少本人时补入频道成员。升级后仍能进入这些频道，权限只在相应频道生效。
    - 迁移后删除 `logins.guest`、`login_guilds`、`login_channels` 和旧访客缓存。本机 Master 留空，由本机入口用 `ir master <登录>` 或在本机窗口指定。
-2. 单向 Link（`0.3.0-link-access`）
-   - 每条原记录保留 `offered` 和 `groups`，设置 `on=true`。在 `link:<ID>` 的名单中给 `<对面节点>/*` 写入 `bash=1`。
-   - 原有双向连接按两个方向分别迁移，未完成的回连继续交付。Master 留空，由给的一方的 `admin` 指定。
+2. 单向 Link（`0.3.0-link-access`、`0.3.0-drop-link-master`）
+   - `0.3.0-link-access`：每条原记录保留 `offered` 和 `groups`，设置 `on=true`，并在 `link:<ID>` 名单中给 `<对面节点>/*` 写入 `bash=1`。原有双向连接按两个方向分别迁移，未完成的回连继续交付。
+   - `0.3.0-drop-link-master`：将 `links.json` 中残余的非空 `master` 写入 `access`（`machine='link:<ID>'`、`who=<master>`、`bash=1`），随后重写 `links.json` 清除 `master` / `masterName` 字段。
 3. Computer
    - 每台 Computer 原地升级，保留应用 ID、TOKEN 和原有连接配置，无需重新配对。Master 取 `apps.owner` 对应的本机登录，保留 `ownerManual:<应用 ID>` 的手动归属设置。原来没有主人的电脑保留空值，认领前无人可用。
    - 默认仅主人使用。从 `meta` 的 `computerUsers:<应用 ID>` 读取明确共享的本机登录 ID，逐个写入 `access`。`machine` 为原应用 ID，`who` 为 `<本机节点>/<登录 ID>`，`bash=1`、`admin=0`、`guilds=[]`。不写主人或通配项。写入与删除对应旧键在同一事务内完成，重跑不重复授权。

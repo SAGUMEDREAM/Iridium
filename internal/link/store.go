@@ -61,8 +61,6 @@ type Link struct {
 
 	On         bool    `json:"on"`
 	All        bool    `json:"all,omitempty"`
-	Master     string  `json:"master,omitempty"`
-	MasterName string  `json:"masterName,omitempty"`
 	ID         string  `json:"id"`
 	Name       string  `json:"name"`
 	URL        string  `json:"url"`
@@ -186,20 +184,49 @@ type file struct {
 	Links []Link `json:"links"`
 }
 
-// load reads the links kept at path; none there, none.
-func load(path string) ([]Link, error) {
+// load reads the links kept at path; none there, none. It also captures any legacy
+// master fields once for the 0.3.0-drop-link-master upgrade before any save rewrites the file.
+func load(path string) ([]Link, map[string]string, bool, error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, nil, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
 	var f file
 	if err := json.Unmarshal(b, &f); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, nil, false, fmt.Errorf("%s: %w", path, err)
 	}
-	return f.Links, nil
+	masters, dirty := readLegacyMasters(b)
+	return f.Links, masters, dirty, nil
+}
+
+func readLegacyMasters(b []byte) (map[string]string, bool) {
+	var raw struct {
+		Links []struct {
+			ID         string `json:"id"`
+			Master     string `json:"master"`
+			MasterName string `json:"masterName"`
+		} `json:"links"`
+	}
+	if json.Unmarshal(b, &raw) != nil {
+		return nil, false
+	}
+	var masters map[string]string
+	dirty := false
+	for _, l := range raw.Links {
+		if l.Master != "" || l.MasterName != "" {
+			dirty = true
+		}
+		if who := strings.TrimSpace(l.Master); l.ID != "" && who != "" {
+			if masters == nil {
+				masters = map[string]string{}
+			}
+			masters[l.ID] = who
+		}
+	}
+	return masters, dirty
 }
 
 // UpgradeOffers makes the offers kept before 0.2.114 as Check makes them (byKind) and keeps them
@@ -262,7 +289,7 @@ func save(path string, ls []Link) error {
 func (l Link) view() View {
 	// Offered is a list where nothing is offered too: never null to a page (v0.2.98: a link with
 	// none drew its page blank).
-	v := View{On: l.On, All: l.All, ID: l.ID, Master: l.Master, MasterName: l.MasterName, Name: l.Name, URL: l.URL, App: l.App, As: l.As, Offered: []OfferState{}, Groups: append([]int64{}, l.Groups...)}
+	v := View{On: l.On, All: l.All, ID: l.ID, Name: l.Name, URL: l.URL, App: l.App, As: l.As, Offered: []OfferState{}, Groups: append([]int64{}, l.Groups...)}
 	if l.Token == "" {
 		v.Pairing = "asking"
 		if p := l.Pair; p != nil {

@@ -86,6 +86,7 @@ var gatedUpgrades = []upgradeStep{
 	{"0.3.0-access", (*Server).upgradeAccess},
 	{"0.3.0-access-invites", func(s *Server) error { return s.st.UpgradeInviteAccess() }},
 	{"0.3.0-link-access", (*Server).upgradeLinkAccess},
+	{"0.3.0-drop-link-master", (*Server).upgradeDropLinkMaster},
 }
 
 // upgrade runs each step of list not yet done, in order.
@@ -1125,9 +1126,27 @@ func (s *Server) upgradeLinkAccess() error {
 	}
 	defer file.Close()
 	for _, l := range s.links.List() {
-		if _, err := fmt.Fprintf(file, "link:%s on=%t Master=%q bash=%s/*\n", l.ID, l.On, l.Master, l.App); err != nil {
+		if _, err := fmt.Fprintf(file, "link:%s on=%t bash=%s/*\n", l.ID, l.On, l.App); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// upgradeDropLinkMaster moves any legacy non-empty Master in links.json into the
+// Link's access roster (bash=1) and rewrites links.json without Master fields.
+func (s *Server) upgradeDropLinkMaster() error {
+	if s.links == nil {
+		return nil
+	}
+	n, err := s.links.DropMasters(func(id, who string) error {
+		return s.st.ChangeAccess("link:"+id, who, "", &store.Access{Bash: true})
+	})
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		s.logf("server: upgrade: %d Link Masters moved to access roster", n)
 	}
 	return nil
 }

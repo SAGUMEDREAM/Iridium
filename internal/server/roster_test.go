@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/webapp"
 )
 
 func TestHostRoster(t *testing.T) {
@@ -92,49 +94,66 @@ func TestLinkRoster(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Link")
 	}
-	master := b.addGuest("receiver")
+	hostAdminOnly := a.addGuest("adminonly")
+	hostFull := a.addPanel("full")
+	if err := a.s.setHostAccess(hostAdminOnly, store.Access{Admin: true}); err != nil {
+		t.Fatal(err)
+	}
 	reader := b.addGuest("reader")
 	localAdmin := b.addPanel("localAdmin")
-	key := a.s.self + "/link"
-	base := "/v1/internal/machines/" + url.PathEscape(key)
-	path := grantPath(key, b.s.personID(reader))
+	machine := "link:" + link
+	base := "/v1/internal/machines/" + url.PathEscape(machine)
+	path := grantPath(machine, b.s.personID(reader))
 	grant := api.MachineGrant{Bash: true}
-	call := func(login, method, path string, body, out any, want int) {
+	callB := func(login, method, path string, body, out any, want int) {
 		t.Helper()
 		if code := b.asLogin(b.s.webToken, login, method, path, body, out); code != want {
-			t.Fatalf("%s %s by %s: %d, want %d", method, path, login, code, want)
+			t.Fatalf("B %s %s by %s: %d, want %d", method, path, login, code, want)
 		}
 	}
-	designate := "/v1/internal/machines/link:" + link + "/master"
-	a.want(422, "socket", "PUT", designate, api.SetMaster{Who: a.s.personID(master)}, nil)
-	for _, invalid := range []string{"agent:session", "claude"} {
-		a.want(422, "socket", "PUT", designate, api.SetMaster{Who: b.s.self + "/" + invalid}, nil)
+	callA := func(login, method, path string, body, out any, want int) {
+		t.Helper()
+		if code := a.asLogin(a.s.webToken, login, method, path, body, out); code != want {
+			t.Fatalf("A %s %s by %s: %d, want %d", method, path, login, code, want)
+		}
 	}
-	a.want(200, "socket", "PUT", designate, api.SetMaster{Who: b.s.personID(master)}, nil)
-	call(localAdmin, "PUT", base+"/master", api.SetMaster{Who: b.s.personID(localAdmin)}, nil, 403)
-	call(localAdmin, "PUT", path, grant, nil, 403)
-	call(master, "PUT", grantPath(key, b.s.personID(localAdmin)), api.MachineGrant{Admin: true}, nil, 200)
-	call(localAdmin, "PUT", path, grant, nil, 403)
-	call(localAdmin, "DELETE", grantPath(key, b.s.personID(localAdmin)), nil, nil, 403)
-	call(master, "DELETE", grantPath(key, b.s.personID(localAdmin)), nil, nil, 200)
-	call(master, "PUT", grantPath(key, a.s.personID(reader)), grant, nil, 422)
+	// Links have no Master: PUT /machines/link:*/master is rejected.
+	designate := "/v1/internal/machines/link:" + link + "/master"
+	a.want(400, "socket", "PUT", designate, api.SetMaster{Who: b.s.personID(reader)}, nil)
+	callA(hostFull, "PUT", designate, api.SetMaster{Who: b.s.personID(reader)}, nil, 400)
+	// Cross-node <node>/link roster forwarding is removed.
+	legacyKey := a.s.self + "/link"
+	legacyBase := "/v1/internal/machines/" + url.PathEscape(legacyKey)
+	callB(localAdmin, "GET", legacyBase+"/access", nil, nil, 422)
+	callB(localAdmin, "PUT", grantPath(legacyKey, b.s.personID(reader)), grant, nil, 422)
+	callB(localAdmin, "DELETE", grantPath(legacyKey, b.s.personID(reader)), nil, nil, 422)
+	callB(localAdmin, "PUT", legacyBase+"/master", api.SetMaster{Who: b.s.personID(localAdmin)}, nil, 422)
+	// Admin-only host user cannot escalate to bash on a Link.
+	callA(hostAdminOnly, "PUT", path, grant, nil, 403)
+	// Invalid target logins on link:<ID> are rejected.
+	callA(hostFull, "PUT", grantPath(machine, a.s.personID(hostFull)), grant, nil, 422)
+	for _, invalid := range []string{"agent:session", "claude"} {
+		callA(hostFull, "PUT", grantPath(machine, b.s.self+"/"+invalid), grant, nil, 422)
+	}
+	// Wildcard cannot be given admin.
+	a.want(403, "socket", "PUT", grantPath(machine, b.s.self+"/*"), api.MachineGrant{Admin: true}, nil)
 	group, err := a.s.st.CreateWorkspace("limited", a.work+"/limited")
 	if err != nil {
 		t.Fatal(err)
 	}
 	specific := api.MachineGrant{Guilds: []int64{group}}
-	call(master, "PUT", path, specific, nil, 403)
+	callA(hostFull, "PUT", path, specific, nil, 403)
 	if err := a.s.links.SetGroups(link, []int64{group}); err != nil {
 		t.Fatal(err)
 	}
-	call(master, "PUT", path, specific, nil, 200)
-	// The settings window receives the scope with the connection list. A
-	// group member sees their own grant and no machine actions or other users.
+	callA(hostFull, "PUT", path, specific, nil, 200)
+	// The receiving node gets the read-only LinkAccess snapshot over WatchAccess:
+	// a restricted member sees only its own grant; a local admin sees the full read-only summary.
 	waitApp := func(login string, test func(api.App) bool) {
 		t.Helper()
 		for end := time.Now().Add(5 * time.Second); ; time.Sleep(25 * time.Millisecond) {
 			var apps api.Apps
-			call(login, "GET", "/v1/internal/apps", nil, &apps, 200)
+			callB(login, "GET", "/v1/internal/apps", nil, &apps, 200)
 			if slices.ContainsFunc(apps.Apps, func(x api.App) bool { return x.ID == a.s.self && test(x) }) {
 				return
 			}
@@ -145,36 +164,73 @@ func TestLinkRoster(t *testing.T) {
 	}
 	waitApp(reader, func(app api.App) bool {
 		r := app.Received
-		return app.LinkGrant != nil && !app.LinkGrant.Bash && slices.Equal(app.LinkGrant.Guilds, []int64{group}) && !app.Far && len(app.Shares) == 0 && r != nil && r.Master == "" && len(r.Users) == 1 && r.Users[0].Who == b.s.personID(reader) && len(r.Folders) == 1 && r.Folders[0].ID == group
+		return app.LinkGrant != nil && !app.LinkGrant.Bash && slices.Equal(app.LinkGrant.Guilds, []int64{group}) && !app.Far && len(app.Shares) == 0 && r != nil && len(r.Users) == 1 && r.Users[0].Who == b.s.personID(reader) && len(r.Folders) == 1 && r.Folders[0].ID == group
 	})
-	waitApp(master, func(app api.App) bool {
-		return app.LinkGrant != nil && app.LinkGrant.Admin && app.LinkGrant.Bash && app.Received != nil && app.Received.Master == b.s.personID(master) && len(app.Received.Users) == 2 && app.Far
+	waitApp(localAdmin, func(app api.App) bool {
+		return app.LinkGrant != nil && app.LinkGrant.Bash && app.Received != nil && len(app.Received.Users) == 2 && app.Far
 	})
-	call(master, "PUT", path, grant, nil, 200)
-	call(master, "PUT", grantPath(key, b.s.self+"/*"), specific, nil, 200)
+	callA(hostFull, "PUT", path, grant, nil, 200)
+	callA(hostFull, "PUT", grantPath(machine, b.s.self+"/*"), specific, nil, 200)
 	waitApp(localAdmin, func(app api.App) bool {
 		return app.LinkGrant != nil && !app.LinkGrant.Bash && slices.Equal(app.LinkGrant.Guilds, []int64{group})
 	})
-	call(master, "PUT", grantPath(key, b.s.self+"/*"), grant, nil, 200)
+	callA(hostFull, "PUT", grantPath(machine, b.s.self+"/*"), grant, nil, 200)
 	var list api.MachineAccess
-	call(master, "GET", base+"/access", nil, &list, 200)
-	if list.Master != b.s.personID(master) || len(list.Users) != 2 {
+	callA(hostFull, "GET", base+"/access", nil, &list, 200)
+	if list.Master != "" || len(list.Users) != 2 {
 		t.Fatalf("Link roster: %+v", list)
 	}
-	call(reader, "GET", base+"/access", nil, &list, 200)
-	if len(list.Users) != 1 || !list.Users[0].Bash || list.Users[0].Who != b.s.personID(reader) {
-		t.Fatalf("reader: %+v", list)
+	callA(hostFull, "DELETE", path, nil, nil, 200)
+	callA(hostFull, "GET", base+"/access", nil, &list, 200)
+	if len(list.Users) != 1 || list.Users[0].Who != b.s.self+"/*" {
+		t.Fatalf("Link roster after delete: %+v", list)
 	}
-	call(master, "DELETE", path, nil, nil, 200)
-	call(reader, "GET", base+"/access", nil, nil, 403)
-	a.want(403, "socket", "PUT", grantPath("link:"+link, b.s.personID(reader)), grant, nil)
-	// The peer can never relay this request through a second Link.
-	peer, ok := a.s.links.Get(link)
+	// Peer TOKEN cannot edit or query A's machine roster directly.
+	peer, ok := b.s.links.ByApp(a.s.self)
 	if !ok {
-		t.Fatal("missing connection")
+		t.Fatal("missing reverse connection")
 	}
-	if code := b.asLogin(peer.Token, reader, "GET", base+"/access", nil, nil); code != 403 {
-		t.Fatalf("forwarding one more hop: %d", code)
+	if code := a.asLogin(peer.Token, reader, "GET", "/v1/internal/machines/link/access", nil, nil); code != 403 {
+		t.Fatalf("peer direct m=link: %d", code)
+	}
+}
+
+func TestSetupInviteAutoMaster(t *testing.T) {
+	l := start(t)
+	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
+	// Fresh node with no host Master: first login via setup-token automatically becomes host Master.
+	first, err := l.s.gate().CreateWebLogin("founder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.s.joined(webapp.Joined{Endpoint: first, Setup: true})
+	var me api.Me
+	if code := l.asLogin(l.s.webToken, first.ID, "GET", "/v1/internal/me", nil, &me); code != 200 || !me.Master || !me.Admin || !me.Bash {
+		t.Fatalf("first setup login: %d master=%v admin=%v bash=%v", code, me.Master, me.Admin, me.Bash)
+	}
+	list, err := l.s.st.AccessList("host")
+	if _, dup := list.Users[l.s.personID(first.ID)]; err != nil || list.Master != l.s.personID(first.ID) || dup {
+		t.Fatalf("host access after setup: %+v err=%v", list, err)
+	}
+	// When host Master is already set, another Setup join does not overwrite it.
+	second, err := l.s.gate().CreateWebLogin("second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.s.joined(webapp.Joined{Endpoint: second, Setup: true})
+	list, err = l.s.st.AccessList("host")
+	if err != nil || list.Master != l.s.personID(first.ID) || !list.Users[l.s.personID(second.ID)].Admin || !list.Users[l.s.personID(second.ID)].Bash {
+		t.Fatalf("host Master overwritten: %+v err=%v", list, err)
+	}
+	// Normal invite never grants host Master.
+	var inv api.Invite
+	if code := l.asLogin(l.s.webToken, first.ID, "POST", "/v1/internal/invites", api.NewInvite{Name: "guest", Bash: true}, &inv); code != 200 {
+		t.Fatalf("invite: %d", code)
+	}
+	b := enter(l, inv.URL)
+	me = api.Me{}
+	if code := b.do("GET", "/v1/internal/me", nil, &me); code != 200 || me.Master || !me.Bash {
+		t.Fatalf("normal invite: %d master=%v bash=%v", code, me.Master, me.Bash)
 	}
 }
 

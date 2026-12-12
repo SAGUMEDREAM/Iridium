@@ -14,6 +14,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -58,7 +59,9 @@ var (
 
 // Manager runs the links kept at a path: each its event stream from B, from Start till Close.
 type Manager struct {
-	InitAccess func(Link) error
+	InitAccess func(Link, string) error
+	// OnAccess runs after a link is initialized with access grants, with m.mu unlocked.
+	OnAccess func(string)
 
 	path  string
 	local Local
@@ -67,7 +70,9 @@ type Manager struct {
 
 	backMu sync.Mutex // serializes issuing and saving the reverse TOKEN before sending it
 	mu     sync.Mutex
-	links  []Link
+	links         []Link
+	legacyMasters map[string]string
+	legacyDirty   bool
 	status map[string]*status // by link: how it stands now (not kept)
 	faces  map[string]string  // by link and whose: the face last carried over (its hash; not kept)
 	run    map[string]func()  // by link: stops its runner
@@ -106,8 +111,8 @@ func New(path string, local Local, logf func(string, ...any)) (*Manager, error) 
 	if logf == nil {
 		logf = log.Printf
 	}
-	ls, err := load(path)
-	m := &Manager{path: path, local: local, logf: logf, links: ls, status: map[string]*status{}, faces: map[string]string{}, run: map[string]func(){}}
+	ls, legacyMasters, legacyDirty, err := load(path)
+	m := &Manager{path: path, local: local, logf: logf, links: ls, legacyMasters: legacyMasters, legacyDirty: legacyDirty, status: map[string]*status{}, faces: map[string]string{}, run: map[string]func(){}}
 	m.tr = m.transport()
 	m.hc = &http.Client{Timeout: 30 * time.Second, Transport: m.tr}
 	return m, err
@@ -144,9 +149,9 @@ func (m *Manager) Close() {
 // the links go; each dials B anew and resumes from the event it had last.
 func (m *Manager) Restart() {
 	m.Close()
-	if ls, err := load(m.path); err == nil && m.path != "" {
+	if ls, masters, dirty, err := load(m.path); err == nil && m.path != "" {
 		m.mu.Lock()
-		m.links = ls
+		m.links, m.legacyMasters, m.legacyDirty = ls, masters, dirty
 		m.mu.Unlock()
 	}
 	m.Start()
@@ -192,7 +197,7 @@ func (m *Manager) Add(l Link) (View, error) {
 	if l.All {
 		l.Groups = nil
 	}
-	if err := m.initialize(l); err != nil {
+	if err := m.initialize(l, ""); err != nil {
 		return View{}, err
 	}
 	m.mu.Lock()
@@ -233,6 +238,9 @@ func (m *Manager) Add(l Link) (View, error) {
 	m.mu.Unlock()
 	if m.OnTokens != nil {
 		m.OnTokens()
+	}
+	if m.OnAccess != nil && !l.ReceiveOnly && l.App != "" && l.Token != "" {
+		m.OnAccess(l.ID)
 	}
 	return l.view(), nil
 }
@@ -349,11 +357,11 @@ func (m *Manager) SetGroups(id string, gs []int64) error {
 	return m.SetScope(id, api.ServerLinkPatch{Groups: &gs})
 }
 
-func (m *Manager) initialize(l Link) error {
-	if l.ReceiveOnly || l.App == "" || l.Token == "" || l.Master != "" || m.InitAccess == nil {
+func (m *Manager) initialize(l Link, who string) error {
+	if l.ReceiveOnly || l.App == "" || l.Token == "" || m.InitAccess == nil {
 		return nil
 	}
-	return m.InitAccess(l)
+	return m.InitAccess(l, who)
 }
 
 func (m *Manager) UpgradeAccess() error {
@@ -365,11 +373,51 @@ func (m *Manager) UpgradeAccess() error {
 			continue
 		}
 		l.On = true
-		if err := m.initialize(*l); err != nil {
+		if err := m.initialize(*l, ""); err != nil {
 			return err
 		}
 	}
 	return save(m.path, m.links)
+}
+
+// DropMasters migrates any legacy "master" entries from links.json via grant,
+// then rewrites links.json without the removed master/masterName fields.
+func (m *Manager) DropMasters(grant func(id, who string) error) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	masters := map[string]string{}
+	for id, who := range m.legacyMasters {
+		masters[id] = who
+	}
+	dirty := m.legacyDirty
+	if m.path != "" {
+		if b, err := os.ReadFile(m.path); err == nil {
+			diskMasters, diskDirty := readLegacyMasters(b)
+			if diskDirty {
+				dirty = true
+			}
+			for id, who := range diskMasters {
+				masters[id] = who
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return 0, err
+		}
+	}
+	migrated := 0
+	for id, who := range masters {
+		if grant != nil {
+			if err := grant(id, who); err != nil {
+				return migrated, err
+			}
+		}
+		migrated++
+	}
+	m.legacyMasters = nil
+	m.legacyDirty = false
+	if !dirty {
+		return 0, nil
+	}
+	return migrated, save(m.path, m.links)
 }
 
 // Outgoing excludes transports used only to reach an incoming Link.
@@ -408,15 +456,11 @@ func (m *Manager) SetScope(id string, p api.ServerLinkPatch) error {
 	})
 }
 
-func (m *Manager) AllowReturn(id, master string, scope Link) error {
+func (m *Manager) AllowReturn(id string, scope Link) error {
 	return m.edit(id, func(l *Link) {
 		l.ReceiveOnly = false
-		l.Master, l.On, l.All, l.Groups, l.Offered = master, true, scope.All, scope.Groups, scope.Offered
+		l.On, l.All, l.Groups, l.Offered = true, scope.All, scope.Groups, scope.Offered
 	})
-}
-
-func (m *Manager) SetMaster(id, who string) error {
-	return m.edit(id, func(l *Link) { l.Master, l.MasterName = who, "" })
 }
 
 func (m *Manager) edit(id string, change func(*Link)) error {
@@ -451,6 +495,10 @@ func (m *Manager) get(id string) (Link, bool) {
 
 // change changes link id by f and keeps it (keep: written to the file now).
 func (m *Manager) change(id string, keep bool, f func(l *Link)) bool {
+	return m.changeInit(id, keep, "", f)
+}
+
+func (m *Manager) changeInit(id string, keep bool, who string, f func(l *Link)) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := range m.links {
@@ -459,7 +507,7 @@ func (m *Manager) change(id string, keep bool, f func(l *Link)) bool {
 			ready := l.App != "" && l.Token != ""
 			f(&m.links[i])
 			if !ready {
-				if err := m.initialize(m.links[i]); err != nil {
+				if err := m.initialize(m.links[i], who); err != nil {
 					m.links[i] = l
 					m.logf("link access: %v", err)
 					return false
@@ -676,11 +724,12 @@ func (m *Manager) pairAfter(ctx context.Context, l Link) error {
 		if st.Token == "" {
 			return errors.New("B allowed the pairing and gave no TOKEN")
 		}
-		m.change(l.ID, true, func(l *Link) {
+		confirmer := ""
+		if st.Master != nil {
+			confirmer = st.Master.ID
+		}
+		initialized := m.changeInit(l.ID, true, confirmer, func(l *Link) {
 			l.Token, l.Pair, l.Back = st.Token, nil, st.Back
-			if st.Master != nil {
-				l.Master, l.MasterName = st.Master.ID, st.Master.Name
-			}
 			l.Requested = nil
 			// B's own name, not its address's host; one named here as it was made, or B an app
 			// here already, keeps the name it has.
@@ -693,6 +742,9 @@ func (m *Manager) pairAfter(ctx context.Context, l Link) error {
 				l.App = st.Node
 			}
 		})
+		if initialized && m.OnAccess != nil {
+			m.OnAccess(l.ID)
+		}
 		m.changed()
 		if m.OnTokens != nil {
 			m.OnTokens()

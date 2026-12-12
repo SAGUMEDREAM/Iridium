@@ -118,11 +118,7 @@ func TestRevokeLinkTurn(t *testing.T) {
 		t.Fatal("no link")
 	}
 	r.call(r.kumo)
-	master := r.b.addPanel("master")
-	r.a.want(200, "socket", "PUT", "/v1/internal/machines/link:"+link.ID+"/master", api.SetMaster{Who: r.b.s.personID(master)}, nil)
-	if code := r.b.asLogin(r.b.s.webToken, master, "DELETE", grantPath(r.a.s.self+"/link", r.b.s.self+"/*"), nil, nil); code != 200 {
-		t.Fatalf("wildcard removal: %d", code)
-	}
+	r.a.want(200, "socket", "DELETE", grantPath("link:"+link.ID, r.b.s.self+"/*"), nil, nil)
 	for end := time.Now().Add(4 * time.Second); r.seen(true); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("linked turn survived wildcard removal")
@@ -138,18 +134,14 @@ func TestRevokeLinkTurn(t *testing.T) {
 func TestRevokeLimitedLink(t *testing.T) {
 	a, b := start(t), start(t)
 	node, ch, _ := remoteRoom(t, a, b)
-	master := b.addPanel("master")
 	other := b.addPanel("other")
 	user := b.addGuest("limited")
 	link, ok := a.s.links.Of(b.s.self)
 	if !ok {
 		t.Fatal("no link")
 	}
-	a.want(200, "socket", "PUT", "/v1/internal/machines/link:"+link+"/master", api.SetMaster{Who: b.s.personID(master)}, nil)
-	path := grantPath(node+"/link", b.s.personID(user))
-	if code := b.asLogin(b.s.webToken, master, "PUT", path, api.MachineGrant{Bash: true}, nil); code != 200 {
-		t.Fatalf("grant: %d", code)
-	}
+	path := grantPath("link:"+link, b.s.personID(user))
+	a.want(200, "socket", "PUT", path, api.MachineGrant{Bash: true}, nil)
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if g, ok := b.s.receivedGrant(caller{Identity: b.s.webWho(user, "limited")}, node); ok && g.Bash {
 			break
@@ -180,9 +172,7 @@ func TestRevokeLimitedLink(t *testing.T) {
 		t.Fatalf("send: %d", code)
 	}
 	a.running(sid)
-	if code := b.asLogin(b.s.webToken, master, "DELETE", path, nil, nil); code != 200 {
-		t.Fatalf("revoke: %d", code)
-	}
+	a.want(200, "socket", "DELETE", path, nil, nil)
 	if a.s.terms.Get(opened.ID) != nil {
 		t.Error("restricted terminal survived revocation")
 	}

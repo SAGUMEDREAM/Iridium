@@ -654,6 +654,20 @@ func (s *Server) makeInvite(name string, slot inviteSlot) (*api.Invite, error) {
 func (s *Server) joined(j webapp.Joined) {
 	slot := readSlot(j.Perms)
 	if j.Setup {
+		who := s.personID(j.Endpoint.ID)
+		s.accessMu.Lock()
+		m, err := s.st.AccessList(store.Host)
+		if err == nil && m.Master == "" {
+			err = s.st.SetHostMaster(who)
+			s.accessMu.Unlock()
+			if err != nil {
+				s.logf("server: first master %s: %v", who, err)
+				return
+			}
+			s.accessUpdated(store.Host, who)
+			return
+		}
+		s.accessMu.Unlock()
 		slot = inviteSlot{Access: store.Access{Admin: true, Bash: true}}
 	}
 	var chs []string

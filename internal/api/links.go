@@ -6,8 +6,6 @@ type ServerLink struct {
 	Confirm    string            `json:"confirm,omitempty"`
 	On         bool              `json:"on"`
 	All        bool              `json:"all,omitempty"`
-	Master     string            `json:"master,omitempty"`
-	MasterName string            `json:"masterName,omitempty"`
 	ID         string            `json:"id"`
 	Name       string            `json:"name"`
 	URL        string            `json:"url"`
@@ -75,7 +73,6 @@ type LinkAccess struct {
 	On      bool            `json:"on"`
 	All     bool            `json:"all"`
 	Groups  []int64         `json:"groups"`
-	Master  string          `json:"master"`
 	Users   []MachineMember `json:"users"`
 }
 

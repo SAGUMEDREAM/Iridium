@@ -457,7 +457,7 @@ const (
 type Need struct {
 	ReturnLink   string     `json:"returnLink,omitempty"`
 	ReturnScope  *LinkScope `json:"returnScope,omitempty"`
-	ReturnMaster string     `json:"returnMaster,omitempty"`
+	ReturnWho string     `json:"returnWho,omitempty"`
 	ID           string     `json:"id"`
 	Kind         NeedKind   `json:"kind"`
 	// Name: the invite's name; secret_set: the secret's; app_join: the name the app asks for;

@@ -1409,7 +1409,7 @@ export const NeedAsk: NeedKind = "ask";
 export interface Need {
   returnLink?: string;
   returnScope?: LinkScope;
-  returnMaster?: string;
+  returnWho?: string;
   id: string;
   kind: NeedKind;
   /**
@@ -2806,8 +2806,6 @@ export interface ServerLink {
   confirm?: string;
   on: boolean;
   all?: boolean;
-  master?: string;
-  masterName?: string;
   id: string;
   name: string;
   url: string;
@@ -2893,7 +2891,6 @@ export interface LinkAccess {
   on: boolean;
   all: boolean;
   groups: number /* int64 */[];
-  master: string;
   users: MachineMember[];
 }
 export interface LinkScope {

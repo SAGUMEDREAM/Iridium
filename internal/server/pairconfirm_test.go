@@ -71,9 +71,11 @@ func TestPrivateLinkPair(t *testing.T) {
 			for {
 				l, ok := b.s.links.ByApp(a.s.self)
 				if ok {
-					if read(source).Master != b.s.personID(receiver) {
-						t.Fatal("wrong first Master")
+					fwd, err := a.s.st.AccessList("link:" + made.ID)
+					if err != nil || len(fwd.Users) != 1 || !fwd.Users[b.s.personID(receiver)].Bash {
+						t.Fatalf("confirming user not granted bash on provider: %+v err=%v", fwd, err)
 					}
+					a.want(400, "socket", "PUT", "/v1/internal/machines/link:"+made.ID+"/master", api.SetMaster{Who: b.s.personID(receiver)}, nil)
 					if !tc.admin {
 						var links []api.ServerLink
 						b.want(200, "socket", "GET", "/v1/internal/serverlinks", nil, &links)
@@ -82,7 +84,7 @@ func TestPrivateLinkPair(t *testing.T) {
 						}
 						b.want(422, "socket", "PATCH", "/v1/internal/serverlinks/"+l.ID, api.ServerLinkPatch{On: ptr(true)}, nil)
 						b.want(422, "socket", "POST", "/v1/internal/serverlinks/"+l.ID+"/pair", nil, nil)
-						b.want(422, "socket", "PUT", "/v1/internal/machines/link:"+l.ID+"/master", api.SetMaster{Who: a.s.personID(source)}, nil)
+						b.want(400, "socket", "PUT", "/v1/internal/machines/link:"+l.ID+"/master", api.SetMaster{Who: a.s.personID(source)}, nil)
 					}
 					if !tc.admin && l.On {
 						t.Fatal("unapproved return")
@@ -95,8 +97,14 @@ func TestPrivateLinkPair(t *testing.T) {
 						b.want(200, "socket", "POST", "/v1/internal/needs/"+ns[0].ID, api.NeedAnswer{Allow: true, All: true}, nil)
 						l, _ = b.s.links.Get(l.ID)
 					}
-					if tc.back && (!l.On || l.Master != a.s.personID(source) || l.All == tc.admin) {
-						t.Fatal("wrong return grant")
+					if tc.back {
+						if !l.On || l.All == tc.admin {
+							t.Fatal("wrong return scope")
+						}
+						ret, err := b.s.st.AccessList("link:" + l.ID)
+						if err != nil || !ret.Users[a.s.personID(source)].Bash {
+							t.Fatalf("initiator not granted bash on return Link: %+v err=%v", ret, err)
+						}
 					}
 					break
 				}
@@ -110,5 +118,63 @@ func TestPrivateLinkPair(t *testing.T) {
 				testReturnVisit(t, a, b, made.ID, source, receiver)
 			}
 		})
+	}
+}
+
+
+func TestPrivateLinkPairAutoNames(t *testing.T) {
+	a, b := start(t), start(t)
+	a.s.linkOrigin = a.base
+	if err := a.s.st.Keep(serverNameKey, "Alpha"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.s.st.Keep(serverNameKey, "Beta"); err != nil {
+		t.Fatal(err)
+	}
+	source := a.addPanel("sender")
+	receiver := b.addGuest("reader")
+	// Both name and as omitted: handshake synchronizes peer node names automatically.
+	req := api.NewServerLink{V: 2, URL: b.base, Offered: []api.ServerLinkOffer{{Agent: api.AgentClaude}}}
+	var made api.ServerLink
+	if code := a.asLogin(a.s.webToken, source, "POST", "/v1/internal/serverlinks", req, &made); code != 200 {
+		t.Fatalf("start: %d", code)
+	}
+	read := func() api.ServerLink {
+		var list []api.ServerLink
+		if code := a.asLogin(a.s.webToken, source, "GET", "/v1/internal/serverlinks", nil, &list); code != 200 || len(list) != 1 {
+			t.Fatalf("links: %d", code)
+		}
+		return list[0]
+	}
+	until := time.Now().Add(15 * time.Second)
+	for made.Confirm == "" {
+		if time.Now().After(until) || made.Pairing == "refused" {
+			t.Fatalf("no confirmation: %s %s", made.Pairing, made.Error)
+		}
+		made = read()
+		time.Sleep(20 * time.Millisecond)
+	}
+	if code := b.asLogin(b.s.webToken, receiver, "POST", "/v1/internal/link/confirm", api.ConfirmLink{Code: made.Code}, nil); code != 200 {
+		t.Fatalf("confirm: %d", code)
+	}
+	for {
+		cur := read()
+		if cur.App == b.s.self && cur.Pairing == "" {
+			if cur.Name != "Beta" {
+				t.Fatalf("auto peer name on A = %q, want Beta", cur.Name)
+			}
+			if info, ok := b.s.gate().Endpoint(a.s.self); !ok || info.Name != "Alpha" {
+				t.Fatalf("auto peer name on B = %q (ok=%v), want Alpha", info.Name, ok)
+			}
+			fwd, err := a.s.st.AccessList("link:" + made.ID)
+			if err != nil || len(fwd.Users) != 1 || !fwd.Users[b.s.personID(receiver)].Bash {
+				t.Fatalf("confirming user grant = %+v err=%v", fwd, err)
+			}
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatalf("timeout waiting for pairing: %+v", cur)
+		}
+		time.Sleep(25 * time.Millisecond)
 	}
 }

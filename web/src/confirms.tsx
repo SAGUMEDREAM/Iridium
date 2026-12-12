@@ -457,7 +457,7 @@ function PairCard({ c }: { c: Need }) {
         icon={<ConfirmIcon c={c} size={16} />}
         title={confirmTitle(c)}
         tag={computer ? machineLine(c) : m?.program || m?.type || t("term.channel")}
-        summary={c.returnLink ? `${t("link.back")} · ${c.returnMaster}` : t("confirm.pairCode", { code: c.code ?? "" })}
+        summary={c.returnLink ? `${t("link.back")} · ${c.returnWho}` : t("confirm.pairCode", { code: c.code ?? "" })}
         open={open}
         setOpen={setOpen}
         keys={

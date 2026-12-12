@@ -36,9 +36,6 @@ func (s *Server) linkGrant(l serverlink.Link, id gate.Identity, wildcard bool) s
 	if !l.On || !id.Node || id.App != l.App || !ident.IsPerson(id.ID()) {
 		return store.Access{}
 	}
-	if l.Master == id.ID() {
-		return store.Access{Admin: true, Bash: true}
-	}
 	m, err := s.st.AccessList("link:" + l.ID)
 	if err != nil {
 		return store.Access{}
@@ -62,9 +59,6 @@ func (s *Server) receivedGrant(c caller, app string) (store.Access, bool) {
 	if !a.On {
 		return store.Access{}, true
 	}
-	if a.Master != "" && a.Master == c.ID() {
-		return store.Access{Bash: true, Admin: true}, true
-	}
 	var wildcard store.Access
 	for _, u := range a.Users {
 		g := store.Access{Admin: u.Admin, Bash: u.Bash, Guilds: u.Guilds}
@@ -83,7 +77,7 @@ func (s *Server) linkAccess(l serverlink.Link) (api.LinkAccess, error) {
 	if err != nil {
 		return api.LinkAccess{}, err
 	}
-	out := api.LinkAccess{On: l.On, Master: l.Master, All: l.All, Groups: l.Groups, Users: []api.MachineMember{}}
+	out := api.LinkAccess{On: l.On, All: l.All, Groups: l.Groups, Users: []api.MachineMember{}}
 	out.Offered = []string{}
 	for _, o := range l.Offered {
 		out.Offered = append(out.Offered, o.Login)
@@ -299,11 +293,11 @@ func (s *Server) receivedView(c caller, a *api.App) {
 	if !c.Web() && !c.Host() {
 		return
 	}
-	if !grant.Admin && !grant.Bash && len(grant.Guilds) == 0 && access.Master != c.ID() {
+	full := s.panel(c) || grant.Admin
+	if !full && !grant.Bash && len(grant.Guilds) == 0 {
 		return
 	}
-	if !grant.Admin && access.Master != c.ID() {
-		access.Master = ""
+	if !full {
 		access.Users = []api.MachineMember{accessMember(c.ID(), grant)}
 		if !grant.Bash {
 			access.Offered = nil
