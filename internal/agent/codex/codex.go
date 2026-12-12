@@ -797,19 +797,14 @@ func (d *Driver) SetEffort(ctx context.Context, level string) error {
 		return err
 	}
 	d.mu.Lock()
-	name := d.pick.model
-	if name == "" {
-		name = d.model
-	}
+	name := cmp.Or(d.pick.model, d.model, "default")
 	d.mu.Unlock()
-	if name != "" {
-		models, err := d.listModels(ctx)
-		if err != nil {
-			return err
-		}
-		if m, ok := findModel(models, name); ok && len(m.Efforts) > 0 && !m.takes(level) {
-			return fmt.Errorf("codex: %s takes no effort %q", m.ID, level)
-		}
+	models, err := d.listModels(ctx)
+	if err != nil {
+		return err
+	}
+	if m, ok := findModel(models, name); ok && len(m.Efforts) > 0 && !m.takes(level) {
+		return fmt.Errorf("codex: %s takes no effort %q", m.ID, level)
 	}
 	d.mu.Lock()
 	d.pick.effort = level

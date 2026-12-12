@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/testagent"
 )
 
 var bg = context.Background()
@@ -24,6 +26,59 @@ func (r *rig) inLog(id string) string {
 }
 
 func said(s *api.SessionState, text string) bool { return s.Last != nil && s.Last.Text == text }
+
+// Only the second model in this account offers persistent. A change of model must
+// change which levels can be selected, including a switch back to the default.
+func TestCodexModelEffort(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, nil)
+	file := filepath.Join(filepath.Dir(r.cfg.Programs["codex"]), testagent.CodexModels)
+	if err := os.WriteFile(file, []byte("gpt-6.2-astra\ngpt-6.3-astra:persistent\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	id, err := r.m.Create(ctx, api.NewSession{Agent: api.AgentCodex, Cwd: r.cwd, Model: "gpt-6.3-astra", Effort: "persistent"}, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := r.waitState(id, "Codex models", func(s *api.SessionState) bool { return len(s.Models) > 0 })
+	if st.EffortNow != "persistent" {
+		t.Fatalf("started at %q", st.EffortNow)
+	}
+	for _, model := range []string{"gpt-6.2-astra", ""} {
+		if err := r.m.SetModel(ctx, id, model); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.m.SetEffort(ctx, id, "persistent"); !errors.Is(err, ErrBadRequest) {
+			t.Fatalf("model %q: expected rejection of persistent, got %v", model, err)
+		}
+	}
+	if err := r.m.SetModel(ctx, id, "gpt-6.3-astra"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.m.SetEffort(ctx, id, "persistent"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.m.Send(ctx, id, "hello", "web"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "Codex turn/start", func() bool {
+		for line := range strings.Lines(r.inLog(id)) {
+			_, frame, _ := strings.Cut(line, " ")
+			var msg struct {
+				Method string
+				Params struct{ Model, Effort string }
+			}
+			if json.Unmarshal([]byte(frame), &msg) == nil && msg.Method == "turn/start" {
+				if msg.Params.Model != "gpt-6.3-astra" || msg.Params.Effort != "persistent" {
+					t.Fatalf("turn/start: %+v", msg.Params)
+				}
+				return true
+			}
+		}
+		return false
+	})
+}
 
 // A message sent while a turn runs waits for it, then goes as the next turn; one can be steered
 // into the running turn, edited or deleted meanwhile.
