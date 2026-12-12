@@ -227,9 +227,9 @@ test("the machine group ends with Add, and only host admins and bash users see t
         <SettingsWindow theme="auto" setTheme={() => {}} />
       </Dialog.Root>,
     );
-    const group = el.querySelector(`section[aria-label="${t("machines.title")}"]`)!;
+    const group = el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)!;
     const names = [...group.querySelectorAll("[aria-label]")].map((x) => x.getAttribute("aria-label"));
-    expect(names).toEqual(me.admin || me.bash ? [t("app.local"), t("machines.add")] : [t("machines.add")]);
+    expect(names).toEqual(me.admin || me.bash ? [t("app.local"), t("manage.addComputer")] : [t("manage.addComputer")]);
   }
 });
 

@@ -121,9 +121,9 @@ describe("a computer's page", () => {
     queryClient.setQueryData(["apps"], { apps: [{ ...MAC, users: [hidden] }, unrelated], logins: [loginOf(OWNER), loginOf(OTHER), { ...loginOf(ADMIN), app: "another-app" }], invites: [] });
     const share = vi.spyOn(api, "setAccess").mockResolvedValue({ who: OTHER.id, admin: false, bash: true });
     const el = await draw(<Dialog.Root open><SettingsWindow tab="computers" theme="auto" setTheme={() => {}} /></Dialog.Root>);
-    const row = el.querySelector<HTMLElement>(`[aria-label="${MAC.name} · ${t("machines.private")}"]`)!;
+    const row = el.querySelector<HTMLElement>(`[aria-label="${MAC.name}"]`)!;
     expect(row.matches('[aria-current="true"],[aria-selected="true"]')).toBe(true);
-    expect(el.querySelectorAll(`[aria-label="${MAC.name} · ${t("machines.private")}"]`)).toHaveLength(1);
+    expect(el.querySelectorAll(`[aria-label="${MAC.name}"]`)).toHaveLength(1);
     expect(el.querySelector(`[aria-label="${t("nav.back")}"]`)).toBeNull();
     await act(async () => sharedLine(el)!.click());
     const rows = [...document.body.querySelectorAll<HTMLButtonElement>('[role="group"] button[role="checkbox"]')];
@@ -152,10 +152,10 @@ describe("a computer's page", () => {
         <SettingsWindow tab="machines" theme="auto" setTheme={() => {}} />
       </Dialog.Root>,
     );
-    const group = el.querySelector(`section[aria-label="${t("machines.title")}"]`)!;
-    const rows = [...group.querySelectorAll<HTMLElement>("[aria-label]")].filter((r) => r.getAttribute("aria-label")?.startsWith(MAC.name));
-    expect(rows).toHaveLength(2);
-    const peer = rows.find((r) => r.getAttribute("aria-label")?.includes(t("machines.in")))!;
+    const compGroup = el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)!;
+    const linkGroup = el.querySelector('section[aria-label="Link"]')!;
+    expect(compGroup.querySelector(`[aria-label="${MAC.name}"]`)).not.toBeNull();
+    const peer = linkGroup.querySelector<HTMLElement>(`[aria-label="${MAC.name}"]`)!;
     await act(async () => peer.click());
     expect(peer.matches('[aria-current="true"],[aria-selected="true"]')).toBe(true);
     expect(el.querySelector(`[aria-label="${t("nav.back")}"]`)).toBeNull();

@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { queryClient } from "../src/api/client";
 import type { App, ServerLink } from "../src/api/types.gen";
 import { FileWindow } from "../src/file-window";
+import { t } from "../src/i18n";
 import { SettingsWindow } from "../src/manage";
 import { PHONE } from "../src/ui";
 
@@ -32,7 +33,7 @@ function draw(node: ReactNode) {
 }
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 const text = () => document.querySelector<HTMLElement>('[role="dialog"]')?.textContent ?? "";
-const rowOf = (name: string) => [...document.querySelectorAll<HTMLElement>("section [aria-label]")].find((r) => r.getAttribute("aria-label")?.startsWith(name + " · "));
+const rowOf = (name: string) => document.querySelector<HTMLElement>(`section[aria-label="Link"] [aria-label="${name}"]`);
 
 beforeEach(() => {
   queryClient.clear();
@@ -42,6 +43,7 @@ beforeEach(() => {
   queryClient.setQueryData(["secrets"], { secrets: [] });
   queryClient.setQueryData(["quota"], []);
   queryClient.setQueryData(["joincode"], { code: "ABCD", expiresAt: Date.now() + 600_000 });
+  queryClient.setQueryData(["workspaces"], []);
   queryClient.setQueryData(["apps"], { apps: APPS, logins: [], invites: [], links: [KUMO, JEB] });
   vi.stubGlobal("fetch", async () => new Response("{}", { status: 404, headers: { "content-type": "application/json" } }));
 });
@@ -64,9 +66,16 @@ for (const phone of [false, true])
         </Dialog.Root>,
       );
       await flush();
-      // The old route now selects the first machine.
+      // The old route selects the first Link.
       expect(text()).toContain(KUMO.url);
       expect(text()).not.toContain(JEB.url);
+      if (phone) {
+        // Mobile layout shows full-width detail with back key; go back to overview first.
+        expect(rowOf("jeb_")).toBeNull();
+        const backBtn = document.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.back")}"]`)!;
+        await act(async () => backBtn.click());
+        await flush();
+      }
       await act(async () => rowOf("jeb_")!.click());
       await flush();
       expect(text()).toContain(JEB.url);

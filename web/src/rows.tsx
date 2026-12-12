@@ -68,13 +68,13 @@ export const FIELD_LINE = "g-press relative flex min-h-11 min-w-0 items-center g
 export function Field({ label, children, onClick, open, extra }: { label: ReactNode; children: ReactNode; onClick?: () => void; open?: boolean; extra?: Record<string, unknown> }) {
   const body = (
     <>
-      <span className="min-w-0 max-w-[60%] shrink-0 truncate text-sm">{label}</span>
+      <span className="shrink-0 whitespace-nowrap text-sm">{label}</span>
       <span className="flex min-w-0 flex-1 items-center justify-end gap-2 overflow-hidden text-sm text-ink-2">{children}</span>
       {onClick && <ChevronRight size={15} className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-2) ease-(--ease-out)", open && "rotate-90")} />}
     </>
   );
   return onClick ? (
-    <button type="button" onClick={onClick} aria-expanded={open} className={FIELD_LINE} {...extra}>
+    <button type="button" onClick={onClick} aria-expanded={open} className={cn(FIELD_LINE, "w-full")} {...extra}>
       {body}
     </button>
   ) : (

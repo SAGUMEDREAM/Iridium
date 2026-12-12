@@ -48,7 +48,6 @@ const pick = async (el: HTMLElement, names: string[]) => {
   for (const n of names) await click(rowOf(n));
   await click(keyOf(document.body, t("guest.pick")));
 };
-const sharedKey = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find((b) => b.textContent === t("manage.shared"));
 
 beforeEach(() => {
   queryClient.clear();
@@ -71,9 +70,7 @@ describe("a Link's 共享", () => {
   test("none shared at first: the groups' line under the kinds, every group offered unchecked; picked, sent at once", async () => {
     const patch = vi.spyOn(api, "patchLink").mockResolvedValue({ ...LINK, groups: [1] });
     const el = await draw(<LinkDetail l={LINK} peer={BEE} />);
-    // Folded away under 共享, as the kinds are.
-    expect(sharedKey(el)!.getAttribute("aria-expanded")).toBe("false");
-    await click(sharedKey(el));
+    // Shown directly while sharing is enabled (no nested 共享 fold).
     expect(line(el)!.textContent).toBe(`${t("guest.folders")}${t("manage.none")}`);
     await click(line(el));
     // Groups alone: no channel by itself.

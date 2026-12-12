@@ -74,12 +74,11 @@ const HAD: [unknown[], unknown][] = [
   [["joincode"], { code: "ABCD", expiresAt: Date.now() + 600_000 }],
 ];
 
-describe("设置 in the phone's layout (kumo, 2026-12-08: a rail beside the page, each key an icon over its name)", () => {
+describe("设置 in the phone's layout (full-width overview -> drill-down detail)", () => {
   beforeEach(() => (layout(true), had()));
 
-  /** A key of the rail, by its name. */
-  const rail = (name: string) => document.querySelector<HTMLElement>(`button[aria-label="${name}"]`);
-  const open = async (el: HTMLElement | null) => {
+  const row = (name: string) => document.querySelector<HTMLElement>(`[aria-label="${name}"]`);
+  const press = async (el: HTMLElement | null) => {
     await act(async () => el!.click());
     await flush();
   };
@@ -94,12 +93,13 @@ describe("设置 in the phone's layout (kumo, 2026-12-08: a rail beside the page
     // Nothing waits now; the request answered here gave a link.
     await act(async () => showSecret({ invite: { id: "inv1", url: "https://ir.example/_ir/join/abc", expiresAt: Date.now() + 600_000 }, at: "settings:requests" }));
     await flush();
-    expect(rail(t("manage.requests"))).not.toBeNull();
     expect(popup()!.textContent ?? "").toContain("https://ir.example/_ir/join/abc");
     expect(popup()!.querySelector(`[aria-label="${t("msg.copy")}"]`)).not.toBeNull();
-    await open(rail(t("settings.looks")));
+    // Returning to full-width overview leaves the requests page and clears the one-shot secret.
+    await press(document.querySelector<HTMLElement>(`button[aria-label="${t("nav.back")}"]`));
     expect(secretNow()).toBeNull();
-    expect(rail(t("manage.requests"))).toBeNull();
+    expect(document.querySelector("[data-settings-overview]")).not.toBeNull();
+    expect(row(t("manage.requests"))).toBeNull();
   });
 
 });
