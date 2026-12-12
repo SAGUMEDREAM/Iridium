@@ -46,7 +46,7 @@ function over(list: Session[]): Session[] {
 
 /** Whether s is the row c stands in for, listed (the list may come before the answer that names
  *  it): new since c began, a channel, in its folder. */
-const isIt = (c: Change, s: Session) => !!c.before && c.add!.id.startsWith(MAKING) && !c.before.has(s.id) && !!s.channel && s.cwd === c.add!.cwd && (s.computer ?? "") === (c.add!.computer ?? "");
+const isIt = (c: Change, s: Session) => !!c.before && c.add!.id.startsWith(MAKING) && !c.before.has(s.id) && !!s.channel && (!c.add!.cwd && c.add!.workspace ? s.workspace === c.add!.workspace : s.cwd === c.add!.cwd) && (s.computer ?? "") === (c.add!.computer ?? "");
 
 /** Whether list has what c did: each row changed as c says (or gone), the one made there. */
 function has(list: Session[], c: Change): boolean {

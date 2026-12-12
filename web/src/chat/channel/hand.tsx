@@ -17,6 +17,7 @@
 // A card's colour is a role's own (Role.color), else its face's: a picture's main colour, an
 // agent's mark's (hues.ts BRAND), else one its key gives; only nudged apart from one alike
 // (CARD_GAP; kumo, 2026-12-08). Pressed with a pointer, the composer keeps the keys: Enter sends the cards picked.
+import { WorkingDirectory } from "../../directory";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
 import { Check, Pencil, Plus } from "lucide-react";
@@ -404,7 +405,12 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
       className={cn("pointer-events-none absolute inset-x-0 z-1 flex flex-col items-center justify-center transition-opacity duration-(--dur-3) ease-(--ease-out)", !room && "top-0", phone ? (room ? "" : "pt-[30vh]") : "pt-[2vh]", !show && "opacity-0")}
       style={room ? { bottom, height: room.h, paddingTop: phone ? room.top : undefined } : { bottom }}
     >
-      {/* Only the I and the r in the page's ink (kumo, 2026-12-07: in every language as written). */}
+      {show && !far && (!picked.length || pickedLocal.length > 0) && (
+          <div className="pointer-events-auto mb-2 flex max-w-[80%] shrink-0 justify-center">
+            <WorkingDirectory id={channel} chip="hand" />
+          </div>
+        )}
+        {/* Only the I and the r in the page's ink (kumo, 2026-12-07: in every language as written). */}
       <p className={cn("m-0 px-4 text-center tracking-[0.01em] text-ink-4", phone ? "mb-2 text-[calc(19px*var(--s))]" : "mb-10 text-[calc(26px*var(--s))]")}>
         <b className="font-bold text-ink">I</b>nvite any harness, <b className="font-bold text-ink">r</b>un anywhere.
       </p>

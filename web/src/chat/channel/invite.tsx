@@ -8,6 +8,7 @@
 // The agent joins the channel as a session of its own, ready. The same kind may be added again.
 // Beside Iridium's own at the top, each Iridium linked (FarRows): what it shares here, added as
 // one of this Iridium's agents is (docs/link.md "无转发").
+import { WorkingDirectory } from "../../directory";
 import { Tall } from "../../create";
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
@@ -205,6 +206,7 @@ export function AddAgents({ id, wake, setWake, done, tabs = [] }: { id: string; 
           </div>
         ) : (
           <div className="flex min-w-0 flex-col">
+            {!isFar(id) && !addingAt(id) && <WorkingDirectory id={id} chip="invite" />}
             {shown.map((r, i) => (
               <RoleRow
                 key={r.id}

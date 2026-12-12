@@ -80,6 +80,7 @@ export async function newChannelThere(node: string, guild: number): Promise<stri
 /** Where a folder as the list writes it ("<machine>:<path>" at another) is: the path there and
  *  its machine; null (and said) when its machine is gone or not connected. */
 function whereOf(path: string, ms: Machine[]): { cwd: string; machine?: string } | null {
+  if (!path) return { cwd: "" };
   const r = agentsAt(path, ms);
   if (r === "gone") return toast(t("new.gone"), { error: true }), null;
   if (r === "here") return { cwd: path };
@@ -121,7 +122,7 @@ export function useNewHere(w: Pick<Workspace, "id" | "path">, opened: (id: strin
     const path = there ? there.path : w.path;
     return { machine: there?.m.id, path, within: path, workspace: w.id };
   };
-  const browse = () => void (whereOf(w.path, machines) && sub?.(place()));
+  const browse = () => void (w.path && whereOf(w.path, machines) && sub?.(place()));
   return { busy, here, browse, place };
 }
 

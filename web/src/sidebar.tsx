@@ -6,7 +6,7 @@
 // of a turn, it ends with how long ago it was. 归档 folded at the bottom, its bin where a group's
 // folder is. A group's row: its name a size up, a faint "+" at its end for a new session there. A
 // row's menu (right click, long-press): pin, rename, stop, archive, and at its foot the colour tags
-// (colors.tsx); a group's: rename, its path. The mouse resting
+// (colors.tsx); a group's: edit the group, copy its path when bound. The mouse resting
 // on a row fetches its chat ahead.
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
@@ -22,7 +22,7 @@ import type { Agent, App, ChannelAgent, Color, Guilds, Me, Need, Session, Side }
 import { freshTaken, NO_GUILDS, placesOf, useFresh, withGroupOrder, withMark, type Places } from "./guilds";
 import { colorVar, Marked, sessionTags, TagDots, useFolderColors, type Tags } from "./colors";
 import { ahead, behind, mayWarm } from "./chats";
-import { ahead as prefetch } from "./prefetch";
+import { ahead as prefetch, useAhead } from "./prefetch";
 import { warmUp } from "./warm";
 import { BUSY, WORKING } from "./agentslist";
 import { t, useLang } from "./i18n";
@@ -48,7 +48,7 @@ import { PLACE_DRAG, SESSION_DRAG } from "./chat/refs";
 import { atOf, badge, isQuiet, markAllRead, markRead, onUnread, setQuiet, unreadOf, useAt, useQuiet, useUnread } from "./unread";
 import { Face, FaceStack, type StackMember } from "./chat/channel/face";
 import { MachineFace, OwnerBadge, remoteOf, shownPath, useAway, useMachine, type Machine } from "./machines";
-import { FolderMark, GroupKey } from "./groupcard";
+import { FolderMark, GroupEdit, GroupKey } from "./groupcard";
 import { getCarried, setCarried, useCarried, useLink, useList, useListed } from "./store";
 import { channelLamp, isMulti } from "./chat/channel/lib";
 import { useVoiceItem, VoiceDock, VoiceMark } from "./voice/dock";
@@ -648,7 +648,8 @@ export function Sidebar(p: Props) {
           away={away}
           syncing={syncing}
           scratch={!!w.scratch}
-          folderGone={!!w.gone}
+          avatar={w.avatar}
+          folderGone={!!w.root && !!w.gone}
           makes={makes(w)}
           id={w.id}
           name={w.name}
@@ -659,7 +660,7 @@ export function Sidebar(p: Props) {
           prepare={() => prepare(nextRow(w))}
           onToggle={() => (open && p.foldBack(wKeys), p.toggle(w.key))}
           foldBack={foldBackOf(wKeys)}
-          newSub={full && w.id !== 0 && !w.node && !gone(w.root) && !off ? () => setPlusOpen(w.key) : undefined}
+          newSub={full && w.root && w.id !== 0 && !w.node && !gone(w.root) && !off ? () => setPlusOpen(w.key) : undefined}
           wkey={w.key}
           place={placeGroup}
           // Not its count: the "+" that opens a session here, at the row's end (the user,
@@ -889,7 +890,12 @@ export function HeadKeys(p: Pick<Props, "files" | "searching" | "onSearch" | "pa
   const everyone = useList();
   const activeComputer = p.selected ? everyone?.find((s) => s.id === p.selected)?.computer : undefined;
   const termTarget = sidebarTermTarget(apps, activeComputer, me);
+  const [creating, setCreating] = useState(false);
+  const plus = useRef<HTMLButtonElement>(null);
+  const canCreate = canUseHost(me);
+  useAhead(canCreate ? GroupEdit.ahead : undefined, [canCreate]);
   const warm = () => {
+    if (canCreate) GroupEdit.ahead();
     p.panelsCode();
     if (p.files) warmFileBrowser({ machine: p.files.machine, path: p.files.path });
     if (termTarget !== null) termAhead();
@@ -907,6 +913,7 @@ export function HeadKeys(p: Pick<Props, "files" | "searching" | "onSearch" | "pa
             render={
               <button
                 type="button"
+                ref={plus}
                 aria-label={t("nav.new")}
                 data-search-key=""
                 className={cn(
@@ -922,6 +929,12 @@ export function HeadKeys(p: Pick<Props, "files" | "searching" | "onSearch" | "pa
         <MenuPortal>
           <Menu.Positioner side="bottom" align="end" sideOffset={4} collisionPadding={8} className="z-50">
             <Menu.Popup className="g-unfold glass thick float min-w-44 rounded-lg p-1.5 text-ink outline-none">
+              {canCreate && (
+                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={() => setCreating(true)} {...prefetch(GroupEdit.ahead)}>
+                  <FolderPlus size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
+                  <span>{t("group.new")}</span>
+                </Menu.Item>
+              )}
               <Menu.Item nativeButton render={<button type="button" data-search-key="" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={p.onSearch}>
                 <Search size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
                 <span>{t("nav.search")}</span>
@@ -943,6 +956,13 @@ export function HeadKeys(p: Pick<Props, "files" | "searching" | "onSearch" | "pa
           </Menu.Positioner>
         </MenuPortal>
       </Menu.Root>
+      {canCreate && (
+        <Popover.Root open={creating} onOpenChange={setCreating}>
+          <PopSurface anchor={plus.current} side="bottom" align="end" className="w-[min(320px,calc(100vw-16px))] overflow-hidden p-0">
+            <Suspense fallback={null}><GroupEdit done={() => setCreating(false)} /></Suspense>
+          </PopSurface>
+        </Popover.Root>
+      )}
     </span>
   );
 }
@@ -1275,10 +1295,10 @@ function DropLine({ list }: { list: RefObject<HTMLDivElement | null> }) {
 }
 
 /** A group's row, at the top; its menu (right click, long-press): its sessions archived, as a
- *  folder's (the user, 2026-11-08: a group is a folder now), rename, its path copied, open or
+ *  folder's (the user, 2026-11-08), edit the group, copy its path when bound, open or
  *  folded. No 显示方式 and no 按子文件夹拆开 (kumo, 2026-12-01): groups are one level, the
  *  folders in one drawn in it. 未归类 itself (id 0): its sessions archived. */
-function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, away, syncing, scratch, folderGone, makes, open, prepare, onToggle, foldBack, newSub, end, wkey, place }: { flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; node?: NodeInfo; away?: boolean; syncing?: boolean; scratch?: boolean; folderGone?: boolean; makes: boolean; open: boolean; prepare: () => void; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; place: (key: string, target: string, edge: Edge) => void }) {
+function WsRow({ avatar, flip, id, name, root, sessions, hung, machine, remote, node, away, syncing, scratch, folderGone, makes, open, prepare, onToggle, foldBack, newSub, end, wkey, place }: { avatar?: string; flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; node?: NodeInfo; away?: boolean; syncing?: boolean; scratch?: boolean; folderGone?: boolean; makes: boolean; open: boolean; prepare: () => void; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; place: (key: string, target: string, edge: Edge) => void }) {
   // Dragged among all the groups' rows.
   const lane = "";
   const machines = useMachines();
@@ -1292,6 +1312,7 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, aw
   // Where it is not connected: its node, or its computer (away).
   const off = node ? !node.online : !!away;
   const [at, setAt] = useMenuAt();
+  const [editing, setEditing] = useState(false);
   const [renaming, setRenaming] = useState(false);
   // Just made from this page (guilds.ts makeGroup): in sight, then named in place, its folder's
   // name given and selected (kumo + Mio, 2026-12-08); Enter keeps what is typed, Esc the name.
@@ -1315,7 +1336,8 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, aw
   // Its colour tag, as a folder's (its folder's mark): here only, a colour going on a folder of
   // this machine (kumo, 2026-11-26).
   const color = useFolderColors()[root];
-  const tags: Tags | undefined = real && !remote ? { value: color, set: (c) => void api.markFolder(root, { color: c as Color }).catch(failed) } : undefined;
+  const tags: Tags | undefined = real && root && !remote ? { value: color, set: (c) => void api.markFolder(root, { color: c as Color }).catch(failed) } : undefined;
+  const mark = <FolderMark avatar={avatar} name={name} open={open} remote={!!remote} m={machine} color={color} off={away} className="text-ink-2" />;
   const items = [
     ...(id > 0 && !node ? [voice] : []),
     // Those hung under its sessions go with them (the server's cascade): counted, not sent. The way
@@ -1328,8 +1350,8 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, aw
     ...(newSub ? [{ icon: <FolderPlus size={15} />, label: t("new.subFolder"), run: newSub }] : []),
     ...(real
       ? [
-          ...(scratch ? [] : [{ icon: <Pencil size={15} />, label: t("menu.rename"), run: () => setRenaming(true) }]),
-          { icon: <Copy size={15} />, label: t("menu.copyPath"), run: () => void navigator.clipboard.writeText(shownPath(root, machines).real).then(() => toast(t("toast.copied")), failed) },
+          ...(scratch ? [] : [{ icon: <Pencil size={15} />, label: t("group.edit"), run: () => setEditing(true), ahead: GroupEdit.ahead }]),
+          ...(root ? [{ icon: <Copy size={15} />, label: t("menu.copyPath"), run: () => void navigator.clipboard.writeText(shownPath(root, machines).real).then(() => toast(t("toast.copied")), failed) }] : []),
         ]
       : []),
   ];
@@ -1366,12 +1388,12 @@ function WsRow({ flip, id, name, root, sessions, hung, machine, remote, node, aw
         // card popping out of it (groupcard.tsx; kumo, 2026-12-08).
         icon={
           id !== 0 && !node ? (
-            <GroupKey g={{ id, name, root, m: machine, host, sessions, gone: folderGone, color, makes, browses: full }}>
-              <WsMark open={open} remote={!!remote} m={machine} color={color} off={away} />
+            <GroupKey editing={editing} setEditing={setEditing} g={{ id, name, root, avatar, editable: real && !scratch, m: machine, host, sessions, gone: folderGone, color, makes, browses: full }}>
+              {mark}
             </GroupKey>
           ) : (
             <NodeGroupMark node={node}>
-              <WsMark open={open} remote={!!remote} m={machine} color={color} />
+              {mark}
             </NodeGroupMark>
           )
         }
@@ -1423,10 +1445,6 @@ function FolderLabel({ path }: { path: string }) {
   const sp = shownPath(path, useMachines());
   // At another machine: its path there; the group's mark says which.
   return <span className={jeb(path)}>{sp.m ? sp.label : tilde(path)}</span>;
-}
-
-function WsMark({ open, remote, m, color, off }: { open: boolean; remote: boolean; m?: Machine; color?: Color; off?: boolean }) {
-  return <FolderMark open={open} remote={remote} m={m} color={color} off={off} className="text-ink-2" />;
 }
 
 /** A group at another computer, away while that computer is not connected (its group's offline, or

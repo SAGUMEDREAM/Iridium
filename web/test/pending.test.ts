@@ -46,6 +46,19 @@ describe("pending", () => {
     expect(list()[0]!.name).toBe("old");
   });
 
+  test("the guild identifies a pending channel before the server chooses its scratch directory", async () => {
+    bring([]);
+    let finish!: (id: string) => void;
+    const pending = making({ ...row(""), channel: true, workspace: 7, cwd: "" }, () => new Promise((resolve) => (finish = resolve)));
+    const other = row("other", { channel: true, workspace: 8 });
+    bring([other]);
+    expect(list()).toHaveLength(2);
+    bring([other, row("room", { channel: true, workspace: 7, cwd: "/home/me/Iridium" })]);
+    expect(list().map((s) => s.id)).toEqual(["other", "room"]);
+    finish("room");
+    await pending;
+  });
+
   // kumo, 2026-11-26: the "+" pressed, nothing for a second or more.
   test("made: its row at once, under its id once made, one row when the list has it", async () => {
     bring([row("a", { updatedAt: 1 })]);

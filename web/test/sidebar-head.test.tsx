@@ -76,22 +76,22 @@ describe("HeadKeys + menu", () => {
 
     await act(async () => trigger.click());
     const items = [...document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
-    expect(items.map((el) => el.textContent?.replace("⌘K", "").trim())).toEqual([t("nav.search"), t("browse.title"), t("tty.title")]);
-    expect(items[0]!.hasAttribute("data-search-key")).toBe(true);
-    expect(items[1]!.hasAttribute("data-search-key")).toBe(false);
+    expect(items.map((el) => el.textContent?.replace("⌘K", "").trim())).toEqual([t("group.new"), t("nav.search"), t("browse.title"), t("tty.title")]);
+    expect(items[1]!.hasAttribute("data-search-key")).toBe(true);
     expect(items[2]!.hasAttribute("data-search-key")).toBe(false);
-    const hint = items[0]!.querySelector("[aria-hidden=true]:last-child");
+    expect(items[3]!.hasAttribute("data-search-key")).toBe(false);
+    const hint = items[1]!.querySelector("[aria-hidden=true]:last-child");
     expect(hint?.textContent).toBe("⌘K");
 
-    await act(async () => items[0]!.click());
+    await act(async () => items[1]!.click());
     expect(onSearch).toHaveBeenCalledTimes(1);
 
     await act(async () => trigger.click());
-    await act(async () => document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")[1]!.click());
+    await act(async () => document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")[2]!.click());
     expect(onFiles).toHaveBeenCalledTimes(1);
 
     await act(async () => trigger.click());
-    await act(async () => document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")[2]!.click());
+    await act(async () => document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")[3]!.click());
     expect(termSpy).toHaveBeenCalledWith("box-1");
 
     await act(async () => root.unmount());
@@ -99,7 +99,7 @@ describe("HeadKeys + menu", () => {
   });
 
   test("omits Files when disallowed and Terminal when no computer allows shells", async () => {
-    queryClient.setQueryData(["me"], { ...ME_SHELL, local: false, shell: false });
+    queryClient.setQueryData(["me"], { ...ME_SHELL, local: false, bash: false, shell: false });
     queryClient.setQueryData(["apps"], { apps: [HOST_APP], logins: [], invites: [] });
     vi.spyOn(api, "apps").mockResolvedValue({ apps: [HOST_APP], logins: [], invites: [] });
     const host = document.createElement("div");

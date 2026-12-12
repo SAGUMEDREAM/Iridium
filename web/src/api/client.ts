@@ -33,6 +33,7 @@ import type {
   HostPersona,
   SendReply,
   SessionPatch,
+  ChannelPatch,
   SessionState,
   SetDevice,
   SetMode,
@@ -319,8 +320,8 @@ function channelPatch(id: string, p: SessionPatch) {
 
 /** p as PATCH internal/sessions/{id} takes it: its fields alone. */
 function sessionPatch(p: SessionPatch): SessionPatch {
-  const { name, pinned, archived, workspace, color, order, detach } = p;
-  return Object.fromEntries(Object.entries({ name, pinned, archived, workspace, color, order, detach }).filter(([, v]) => v !== undefined)) as SessionPatch;
+  const { name, cwd, pinned, archived, workspace, color, order, detach } = p;
+  return Object.fromEntries(Object.entries({ name, cwd, pinned, archived, workspace, color, order, detach }).filter(([, v]) => v !== undefined)) as SessionPatch;
 }
 
 /** A session's first screen (GET …/first, docs/api.md): its state, its record's newest page and
@@ -437,7 +438,7 @@ export const api = {
   /** An agent's card changed; channel: where it is said. */
   patchMemberCard: (who: string, p: ProfilePatch, channel?: string) => write<Card>("PATCH", `/v1/internal/members/${enc(who)}${channel ? `?channel=${enc(channel)}` : ""}`, p),
   channelProfile: (id: string) => get<Card>(`/v1/internal/channels/${enc(id)}/profile`),
-  patchChannel: (id: string, p: ProfilePatch) => write<Card>("PATCH", `/v1/internal/channels/${enc(id)}`, p),
+  patchChannel: (id: string, p: ChannelPatch) => write<Card>("PATCH", `/v1/internal/channels/${enc(id)}`, p),
   self: () => get<Self>("/v1/internal/self"),
   /** The channels this login favoured, in its order; put: the whole list. */
   favorites: () => get<Favorites>("/v1/internal/favorites"),
@@ -566,6 +567,7 @@ export const api = {
   /** A folder group renamed, moved among the groups (position, 0 first), or taken apart at its
    *  folder (split: its subfolders groups of their own). */
   patchGuild: (id: number, p: GuildPatch) => writeAgain<{ ok: boolean }>("PATCH", `/v1/internal/guilds/${id}`, p),
+  guildAvatar: (id: number, image: Blob | null) => write<{ ok: boolean }>(image ? "PUT" : "DELETE", "/v1/internal/guilds/" + id + "/avatar", image ?? undefined),
   setGuildOrder: (keys: string[]) => writeAgain<{ ok: boolean }>("PUT", "/v1/internal/guilds/order", { keys }),
   /** A folder group made by hand: its folder a place (api.place), there now; answers the group. */
   newGuild: (g: NewGuild) => write<Workspace>("POST", "/v1/internal/guilds", g),

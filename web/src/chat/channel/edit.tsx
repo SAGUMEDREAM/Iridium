@@ -5,6 +5,8 @@
 // 2026-11-16). Each is saved as it is changed. The face itself changes the face (docs/前端设计规范.md "点头像就是换头像"): a picture
 // chosen, cropped round as this panel's own avatar is (profile.tsx Crop). Yours (a person's):
 // SelfEdit, this panel's own profile (profile.tsx), in the same frame.
+import { isFar } from "../../node";
+import { WorkingDirectory } from "../../directory";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
 import { Menu } from "@base-ui/react/menu";
@@ -158,6 +160,7 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
             save={(v) => save(agent ? { name: v } : { name: v.trim() })}
             explain={memberError}
           />
+          {!isFar(channel) && <WorkingDirectory id={agent ?? channel} agent={!!agent} />}
           {agent && <PersonaRow value={p.persona} open={() => setPersona(true)} />}
           {/* The face: a picture, cropped as the face's, or none. */}
           <FacePick

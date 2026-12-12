@@ -5,8 +5,8 @@
 // (that computer, connected or not, its system; 本机 here), its path written as a place
 // (电脑名:路径) to copy, how many channels are in it and at work, and 打开文件夹 / 新频道.
 import { Popover } from "@base-ui/react/popover";
-import { Copy, Folder, FolderOpen, Plus } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { Copy, Folder, FolderOpen, Pencil, Plus } from "lucide-react";
+import { Suspense, useRef, useState, type ReactNode } from "react";
 import type { Color, Session } from "./api/types.gen";
 import { systems } from "./apps";
 import { channelLamp } from "./chat/channel/lib";
@@ -19,13 +19,14 @@ import { LINK_COLOR, MachineFace, OwnerBadge, shownPath, useLink, type Machine }
 import { atNode, createAt, formatPlace } from "./places";
 import { openChat } from "./route";
 import { errText, toast } from "./toast";
-import { cn, lampOf, PopSurface, Tip } from "./ui";
+import { lazyAhead } from "./prefetch";
+import { Avatar, cn, lampOf, PopSurface, Tip } from "./ui";
 
 /** A folder shut or open: both drawn, cross-faded (motion.css "swap"); tagged, in its colour and
  *  faintly filled with it. At another computer (remote), its owner's face on its lower right
  *  (OwnerBadge; m: that computer, none when it is no more known), greyed while it is off. */
-export function FolderMark({ open, color, remote, m, off, size = 15, className }: { open: boolean; color?: Color; remote?: boolean; m?: Machine; off?: boolean; size?: number; className?: string }) {
-  const mark = (
+export function FolderMark({ open, color, remote, m, off, size = 15, className, avatar, name }: { avatar?: string; name?: string; open: boolean; color?: Color; remote?: boolean; m?: Machine; off?: boolean; size?: number; className?: string }) {
+  const mark = avatar ? <Avatar src={avatar} name={name} size={18} className="face-c" /> : (
     <span
       data-on={open || undefined}
       className={cn("g-swap transition-colors duration-(--dur-2)", color ? "[&_svg]:[fill:color-mix(in_oklch,currentColor_24%,transparent)]" : (className ?? "text-ink-3"))}
@@ -47,7 +48,9 @@ export function FolderMark({ open, color, remote, m, off, size = 15, className }
 
 /** A group as its card needs it: id, name, its folder as stored (root: "<computer>:<path>" at
  *  another), its computer (m, none here), its sessions, its folder gone. */
-export type CardGroup = { id: number; name: string; root: string; m?: Machine; host?: Machine; sessions: Session[]; gone?: boolean; color?: Color; makes: boolean; browses: boolean };
+export type CardGroup = { avatar?: string; editable?: boolean; id: number; name: string; root: string; m?: Machine; host?: Machine; sessions: Session[]; gone?: boolean; color?: Color; makes: boolean; browses: boolean };
+
+export const GroupEdit = lazyAhead(() => import("./groupedit").then((m) => m.GroupEdit));
 
 /** At work: a channel's own lamp or any of its agents' (sidebar.tsx SessionRow's). */
 const BUSY = new Set(["running", "compacting", "starting"]);
@@ -55,12 +58,16 @@ const BUSY = new Set(["running", "compacting", "starting"]);
 /** The group's mark as a key (a real button, its own; the row's press still folds the row): its
  *  card pops out of it (PopSurface, as a face's card). Nothing it shows is fetched: it is all the
  *  list's; what its keys open (the file browser) is warmed as the key is pointed at or pressed. */
-export function GroupKey({ g, children }: { g: CardGroup; children: ReactNode }) {
+export function GroupKey({ g, editing, setEditing, children }: { g: CardGroup; editing: boolean; setEditing: (v:boolean) => void; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const key = useRef<HTMLButtonElement>(null);
   // What its + does (create.tsx), kept here: a channel being made stays so as the card shuts.
   const made = useNewHere({ id: g.id, path: g.root }, (id) => openChat(id), createAt);
-  const warm = () => g.browses && warmFileBrowser(made.place());
+  const warm = () => {
+    if (g.browses && g.root) warmFileBrowser(made.place());
+    if (g.editable) GroupEdit.ahead();
+  };
+  const close = () => { setEditing(false); setOpen(false); };
   // Its computer's link, watched as long as the row is there (a computer gone a moment is not
   // said gone, machines.tsx useLate): the card says it as it opens. This server's always on.
   const link = useLink(g.m ?? HERE);
@@ -69,7 +76,7 @@ export function GroupKey({ g, children }: { g: CardGroup; children: ReactNode })
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
   return (
     <span className="grid" onClick={stop} onKeyDown={stop} onPointerDown={stop} onContextMenu={stop} onDoubleClick={stop}>
-      <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Root open={open || editing} onOpenChange={(next) => next ? setOpen(true) : close()}>
         <Popover.Trigger
           render={
             <button ref={key} type="button" aria-label={t("group.infoOf", { name: g.name })} onPointerEnter={warm} onFocus={warm} onPointerDown={warm} className="g-press -m-1 grid place-items-center rounded-sm p-1 outline-none focus-visible:g-picked">
@@ -77,8 +84,14 @@ export function GroupKey({ g, children }: { g: CardGroup; children: ReactNode })
             </button>
           }
         />
-        <PopSurface anchor={key.current} className={CARD_POP}>
-          <GroupCard g={g} made={made} link={link} done={() => setOpen(false)} />
+        <PopSurface anchor={key.current} className={CARD_POP} style={g.root && g.editable ? { width: "min(calc(368px * var(--s)), calc(100vw - 16px))" } : undefined}>
+          {editing && g.editable ? (
+            <Suspense fallback={null}>
+              <GroupEdit group={g} done={open ? () => setEditing(false) : close} back={open ? () => setEditing(false) : undefined} />
+            </Suspense>
+          ) : (
+            <GroupCard g={g} made={made} link={link} done={close} edit={() => setEditing(true)} />
+          )}
         </PopSurface>
       </Popover.Root>
     </span>
@@ -86,7 +99,7 @@ export function GroupKey({ g, children }: { g: CardGroup; children: ReactNode })
 }
 
 /** The group's card (ProfileCard). */
-export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnType<typeof useNewHere>; link: ReturnType<typeof useLink>; done: () => void }) {
+export function GroupCard({ g, made, link, done, edit }: { edit: () => void; g: CardGroup; made: ReturnType<typeof useNewHere>; link: ReturnType<typeof useLink>; done: () => void }) {
   const { busy, here, place } = made;
   const away = link === "away";
   // Each agent's lamp as the row carries it (ChannelAgent.status: lit for this channel alone).
@@ -98,13 +111,14 @@ export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnT
   const copy = () => void navigator.clipboard.writeText(path).then(() => toast(t("toast.copied")), (e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
   const keys: CardKey[] = [
     // The file browser at its folder (not kept in it, as 新建子文件夹 is); a channel made there in it.
-    ...(g.browses ? [{ key: "open", icon: <FolderOpen size={15} />, label: t("group.openFolder"), run: () => (done(), createAt({ ...place(), within: undefined })), ahead: () => warmFileBrowser(place()) }] : []),
+    ...(g.editable ? [{ key: "edit", icon: <Pencil size={15} />, label: t("group.edit"), run: edit, ahead: GroupEdit.ahead }] : []),
+    ...(g.browses && g.root ? [{ key: "open", icon: <FolderOpen size={15} />, label: t("group.openFolder"), run: () => (done(), createAt({ ...place(), within: undefined })), ahead: () => warmFileBrowser(place()) }] : []),
     ...(g.makes ? [{ key: "new", icon: <Plus size={15} />, label: t("group.newChannel"), run: () => (done(), void here()), disabled: busy || away || g.gone, solid: true }] : []),
   ];
   return (
     <ProfileCard
       channel
-      face={<GroupFace color={g.color} m={g.m} off={away} />}
+      face={<GroupFace g={g} off={away} />}
       name={g.name}
       sub={
         g.m ? (
@@ -129,7 +143,7 @@ export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnT
       }
       more={
         <div className="flex flex-col gap-1 px-2 pt-2">
-          <p className="m-0 font-mono text-xs leading-5 text-ink-2 select-text [overflow-wrap:anywhere]">
+          {g.root && <p className="m-0 font-mono text-xs leading-5 text-ink-2 select-text [overflow-wrap:anywhere]">
             {path}
             {/* At its end, on its last line, quiet (kumo, 2026-12-08). */}
             <Tip label={t("menu.copyPath")}>
@@ -138,7 +152,7 @@ export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnT
               </button>
             </Tip>
             {g.gone && <>{" "}<span className="inline-block font-sans whitespace-nowrap text-ink-4">{t("row.gone")}</span></>}
-          </p>
+          </p>}
           <span className="flex gap-3 text-xs leading-5 text-ink-3">
             <span>{t("group.channels", { n: g.sessions.length })}</span>
             {working > 0 && <span>{t("group.working", { n: working })}</span>}
@@ -155,10 +169,11 @@ const HERE = { id: "", name: "", online: true, os: "", home: "", sep: "/", agent
 /** The card's face: the folder large, in the group's colour, faintly filled (as FolderMark draws a
  *  tagged one; untagged, in ink); at another computer its owner's face on its lower right, ringed
  *  in the card's ground. */
-function GroupFace({ color, m, off }: { color?: Color; m?: Machine; off?: boolean }) {
+function GroupFace({ g, off }: { g: CardGroup; off?: boolean }) {
+  const { color, m } = g;
   return (
     <span className="relative grid" style={{ color: color ? colorVar(color) : "var(--ink-2)" }}>
-      <Folder size={44} strokeWidth={1.5} className="[fill:color-mix(in_oklch,currentColor_18%,transparent)]" aria-hidden />
+      {g.avatar ? <Avatar src={g.avatar} name={g.name} size={44} className="face-c" /> : <Folder size={44} strokeWidth={1.5} className="[fill:color-mix(in_oklch,currentColor_18%,transparent)]" aria-hidden />}
       {m && <OwnerBadge m={m} size={20} off={off} />}
     </span>
   );

@@ -37,7 +37,7 @@ export type Row = { kind: "session"; s: Session } | { kind: "folder"; f: Folder 
  *  scratch: a computer's scratch folder's (Workspace.scratch): 临时, last, folded at first.
  *  node: another Iridium's (a remote workspace, docs/node.md "Link 共享"), its app's ID (node.ts nodeOf).
  *  offline: its node or computer not connected (Workspace.offline). */
-export type WsNode = { key: string; id: number; name: string; root: string; rows: Row[]; count: number; machine?: string; only?: boolean; scratch?: boolean; node?: string; offline?: boolean; gone?: boolean };
+export type WsNode = { avatar?: string; key: string; id: number; name: string; root: string; rows: Row[]; count: number; machine?: string; only?: boolean; scratch?: boolean; node?: string; offline?: boolean; gone?: boolean };
 
 /** The groups as the page names them: a computer's scratch folder's (~/Iridium, where an agent
  *  started with no folder chosen works; Workspace.scratch) is scratch ("临时"), at another computer
@@ -268,13 +268,13 @@ export function buildTree(all: Session[], workspaces: Workspace[], unsorted: str
     const ws = workspaces.some((w) => w.id === s.workspace) ? s.workspace! : 0;
     byWs.set(ws, [...(byWs.get(ws) ?? []), s]);
   }
-  const node = (key: string, id: number, name: string, root: string, sessions: Session[], only?: boolean, scratch?: boolean, at?: string, gone?: boolean, offline?: boolean): WsNode => {
+  const node = (key: string, id: number, name: string, root: string, sessions: Session[], only?: boolean, scratch?: boolean, at?: string, gone?: boolean, offline?: boolean, avatar?: string): WsNode => {
     const machine = id ? machineOf(root) : undefined;
     const folders = new Map<string, Folder>();
     const rows: Row[] = [];
     for (const s of sessions) {
       const p = groupPath(s);
-      const r = under(p, root) ? rel(p, root) : p;
+      const r = id && !root ? "" : under(p, root) ? rel(p, root) : p;
       if (r === "") {
         rows.push({ kind: "session", s });
         continue;
@@ -305,14 +305,12 @@ export function buildTree(all: Session[], workspaces: Workspace[], unsorted: str
     const sub = arrange(top);
     const folder = (f: Folder): Row => ({ kind: "folder", f });
     // Pinned folders above the sessions at the root, the rest under them.
-    return { key, id, name, root, rows: [...sub.filter((f) => f.pinned).map(folder), ...rows, ...sub.filter((f) => !f.pinned).map(folder)], count: sessions.length, ...(machine ? { machine } : {}), ...(only ? { only } : {}), ...(scratch ? { scratch } : {}), ...(at ? { node: at } : {}), ...(gone ? { gone } : {}), ...(offline ? { offline } : {}) };
+    return { key, id, name, root, ...(avatar ? { avatar } : {}), rows: [...sub.filter((f) => f.pinned).map(folder), ...rows, ...sub.filter((f) => !f.pinned).map(folder)], count: sessions.length, ...(machine ? { machine } : {}), ...(only ? { only } : {}), ...(scratch ? { scratch } : {}), ...(at ? { node: at } : {}), ...(gone ? { gone } : {}), ...(offline ? { offline } : {}) };
   };
-  // A group is a folder sessions are in (the user, 2026-11-08): one with none shown is not listed,
-  // but one just made by hand from this page (madeByHand; kumo + Mio, 2026-12-08), there to be
-  // named and used before any channel is in it. One row a group, wherever its sessions run
-  // (2026-11-10: no group listed at two machines).
-  const byHand = (w: Workspace) => !!w.id && !nodeOf(w) && madeByHand.has(w.id);
-  const nodes = workspaces.filter((w) => byWs.get(w.id)?.length || byHand(w)).map((w) => node(`w${w.id}`, w.id, w.name, w.path, byWs.get(w.id) ?? [], w.only, w.scratch, nodeOf(w), w.gone, w.offline));
+  // An unbound group has no folder to rediscover it from. Keep it even when empty.
+  // Empty folder groups stay visible when made by hand on this page.
+  const byHand = (w: Workspace) => !!w.id && !nodeOf(w) && (!w.path || madeByHand.has(w.id));
+  const nodes = workspaces.filter((w) => byWs.get(w.id)?.length || byHand(w)).map((w) => node(`w${w.id}`, w.id, w.name, w.path, byWs.get(w.id) ?? [], w.only, w.scratch, nodeOf(w), w.gone, w.offline, w.avatar));
   // 未归类 has no root: its folders are grouped under the directory all its sessions share, and shown
   // by their whole path (~ for the home directory, not its bare name). One, this machine's: one of
   // another machine's in it only as a person opened it (2026-11-10).
@@ -335,8 +333,8 @@ export function buildTree(all: Session[], workspaces: Workspace[], unsorted: str
   // Out of their place: the workspace and the folder in it, or the directory's name in none.
   for (const s of archived) {
     const p = groupPath(s);
-    const w = workspaces.find((w) => w.id === s.workspace && under(p, w.path));
-    const r = w && rel(p, w.path);
+    const w = workspaces.find((w) => w.id === s.workspace && (!w.path || under(p, w.path)));
+    const r = w?.path && rel(p, w.path);
     where.set(s.id, w ? (r ? `${w.name}/${r}` : w.name) : (p.split("/").filter(Boolean).pop() ?? p));
   }
   const hung = new Map([...st.hung].filter(([at]) => st.rows.has(at)));
@@ -351,7 +349,7 @@ export function buildTree(all: Session[], workspaces: Workspace[], unsorted: str
 export function groupHolding(nodes: WsNode[], path: string): WsNode | undefined {
   let best: WsNode | undefined;
   for (const w of nodes) {
-    if (w.id === 0 || !(w.root === path || (!w.only && under(path, w.root)))) continue;
+    if (!w.root || w.id === 0 || !(w.root === path || (!w.only && under(path, w.root)))) continue;
     if (!best || w.root.length > best.root.length) best = w;
   }
   return best;
@@ -436,7 +434,7 @@ export function withNodes(t: Tree, guilds: readonly Workspace[], channels: reado
     if (!node) return [];
     const ss = channels.filter((s) => (s.node || s.id.slice(0, s.id.indexOf("/"))) === node && s.workspace === g.id && !s.archived && !s.subagent).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.order || b.updatedAt) - (a.order || a.updatedAt));
     if (!ss.length) return [];
-    return [{ key: nodeGroupKey(node, g.id), id: g.id, name: g.name, root: "", rows: ss.map((s): Row => ({ kind: "session", s })), count: ss.length, node, ...(g.offline ? { offline: true } : {}) }];
+    return [{ key: nodeGroupKey(node, g.id), id: g.id, name: g.name, root: "", ...(g.avatar ? { avatar: g.avatar } : {}), rows: ss.map((s): Row => ({ kind: "session", s })), count: ss.length, node, ...(g.offline ? { offline: true } : {}) }];
   });
   if (!groups.length) return t;
   const order = places?.groups ?? [];
