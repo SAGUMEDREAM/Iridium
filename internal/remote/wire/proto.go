@@ -468,3 +468,12 @@ type DeniedEvent struct {
 	What string `json:"what"`
 	By   string `json:"by,omitempty"`
 }
+
+// CommitParams is fs.commit. A separate method makes an older executor
+// reject a conditional write instead of treating it as an unconditional one.
+type CommitParams struct {
+	Path  string   `json:"path"`
+	Base  string   `json:"base"`
+	Data  []byte   `json:"data"`
+	Scope []string `json:"scope,omitempty"`
+}

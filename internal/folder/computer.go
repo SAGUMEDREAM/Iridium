@@ -287,3 +287,10 @@ func PagePath(hi *wire.Hello, p string) string {
 	}
 	return p
 }
+
+func (c *computer) Commit(ctx context.Context, path, base string, data []byte) error {
+	if err := c.writes(); err != nil {
+		return err
+	}
+	return c.call(ctx, "fs.commit", wire.CommitParams{Path: path, Base: base, Data: data, Scope: c.scope}, nil)
+}

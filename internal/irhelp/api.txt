@@ -178,6 +178,8 @@ POST internal/uploads/{upload}/complete {sha256} -> Upload  verify and finish; f
 DELETE internal/uploads/{upload} - -> {ok}  cancel an upload
 POST internal/sessions/{id}/attach {path} -> FileRef  attach a local file to the session; socket only
 POST internal/cli {args, cwd} -> ndjson  ir of a session at another computer, by its TOKEN; not on the socket
+POST internal/files/tool {path, base?, data?} -> {data?, missing?}  single file in a session: /@ir/<computer>@<node>/<path>; omit base to read, use new or the SHA-256 last read to commit base64 data, up to 4 MiB
+PUT internal/files/commit?path&base - -> -  body: one file committed against its previous SHA-256 or new; as files/stat
 GET internal/files/stat?path - -> DirEntry  what is at path, a place at a computer here: for another Iridium's agent's ir in a turn called here, sent on from there (its ir cp), as the person the turn is for; not on the socket
 GET internal/files/read?path&offset&length - -> bytes  up to 4 MB of the file at path from offset; as files/stat
 PUT internal/files/write?path&size - -> -  body: a new file at path of size bytes, never over one; as files/stat

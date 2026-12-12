@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/kumoSleeping/iridium/internal/passthrough"
+	"github.com/kumoSleeping/iridium/internal/place"
 )
 
 // File is a file the agent changed with an editing tool: Add lines written, Del lines taken out.
@@ -40,13 +43,15 @@ type Activity struct {
 
 // At is a with its files written as at place ("<place>:<path>"): what an agent at another
 // machine changed is there, not here. "" leaves it as it is.
-func (a Activity) At(place string) Activity {
-	if place == "" || len(a.Files) == 0 {
+func (a Activity) At(at string) Activity {
+	if at == "" || len(a.Files) == 0 {
 		return a
 	}
 	files := make([]File, len(a.Files))
 	for i, f := range a.Files {
-		f.Path = place + ":" + f.Path
+		if _, _, whole := place.Split(f.Path); !whole {
+			f.Path = at + ":" + f.Path
+		}
 		files[i] = f
 	}
 	a.Files = files
@@ -70,6 +75,7 @@ type Call struct {
 // kinds: a tool's name, lower case, to what it does. The harnesses name the same things
 // differently (Claude Code: Bash, Edit; Codex: shell, apply_patch; pi and dsh: bash, edit).
 var kinds = map[string]string{
+	"ir_read": "read", "ir_edit": "edit", "ir_write": "write",
 	"bash": "bash", "shell": "bash", "exec_command": "bash", "local_shell": "bash", "shell_command": "bash", "exec": "bash", "container.exec": "bash", "bashoutput": "bash", "unified_exec": "bash",
 	"read": "read", "grep": "read", "glob": "read", "ls": "read", "find": "read", "read_file": "read", "list_dir": "read", "grep_files": "read", "view_image": "read", "notebookread": "read",
 	"edit": "edit", "multiedit": "edit", "write": "write", "notebookedit": "edit", "str_replace": "edit", "write_file": "write", "create": "write",
@@ -94,7 +100,15 @@ func (a *Activity) Add(c Call) {
 		}
 		return ""
 	}
-	switch kinds[strings.ToLower(c.Name)] {
+	name := strings.ToLower(c.Name)
+	// Only Iridium's file tools have the same meaning through MCP. Other
+	// servers can expose unrelated tools named read, edit or write.
+	if strings.HasPrefix(name, "mcp__") {
+		if i := strings.LastIndex(name, "__ir_"); i >= 0 {
+			name = name[i+2:]
+		}
+	}
+	switch kinds[name] {
 	case "bash":
 		a.Bash++
 		if c.Failed {
@@ -133,7 +147,7 @@ func (a *Activity) Add(c Call) {
 		a.Agents++
 	case "edit":
 		path := str("file_path", "path", "notebook_path")
-		add, del := lines(str("new_string", "newText", "new_str", "new_source")), lines(str("old_string", "oldText", "old_str"))
+		add, del := lines(str("new_string", "newText", "new_str", "new_source", "new_text")), lines(str("old_string", "oldText", "old_str", "old_text"))
 		if edits, ok := in["edits"].([]any); ok {
 			for _, e := range edits {
 				if m, ok := e.(map[string]any); ok {
@@ -149,7 +163,7 @@ func (a *Activity) Add(c Call) {
 		}
 		a.file(path, add, del, c.Failed)
 	case "write":
-		a.file(str("file_path", "path"), lines(str("content", "file_text")), 0, c.Failed)
+		a.file(str("file_path", "path"), lines(str("content", "file_text", "text")), 0, c.Failed)
 	case "patch":
 		patch := str("input", "patch")
 		if patch == "" {
@@ -171,6 +185,10 @@ func (a *Activity) file(path string, add, del int, failed bool) {
 	}
 	if path == "" {
 		path = "?"
+	} else if passthrough.IsVirtual(path) {
+		if p, err := passthrough.Place(path); err == nil {
+			path = p
+		}
 	}
 	for i := range a.Files {
 		if a.Files[i].Path == path {

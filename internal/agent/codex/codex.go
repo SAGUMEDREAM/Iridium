@@ -22,6 +22,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/hold"
+	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
 
@@ -91,6 +92,7 @@ type Options struct {
 // open is what a process just spawned opens: a thread to resume, or a new one.
 type open struct {
 	cwd, thread, instructions string
+	files                     bool
 }
 
 type rpcError struct {
@@ -250,7 +252,7 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 		}
 		instructions = string(b)
 	}
-	w := &open{cwd: o.Cwd, instructions: instructions}
+	w := &open{cwd: o.Cwd, instructions: instructions, files: !o.Probe && o.Session != ""}
 	if o.Resume {
 		w.thread = o.AgentSession
 	}
@@ -333,6 +335,14 @@ func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 			}
 		}
 		params := map[string]any{"cwd": w.cwd, "approvalPolicy": policy(d.mode), "sandbox": "danger-full-access", "developerInstructions": w.instructions}
+		// Dynamic tools persist on threads created with them, but thread/resume
+		// cannot add them to an existing thread. MCP config works for both.
+		if w.files {
+			params["config"] = map[string]any{"mcp_servers": map[string]any{
+				"ir_files": map[string]any{"command": "ir", "args": []string{"_file", "mcp"},
+					"env_vars": passthrough.EnvVars},
+			}}
+		}
 		if d.pick.model != "" {
 			params["model"] = d.pick.model
 		}

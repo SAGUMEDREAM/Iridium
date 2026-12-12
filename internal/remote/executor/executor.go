@@ -29,6 +29,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/kumoSleeping/iridium/internal/machineid"
+	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 )
@@ -447,14 +448,14 @@ func bad(format string, a ...any) error {
 
 func (e *Executor) handle(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	var p struct {
-		Hold, Path, Line, Cwd, SHA256 string
-		Upload                        string
-		Seq, From, Offset, Length     int64
-		Head                          int
-		Argv, Env, Scope              []string
-		StopGraceMS                   int `json:"stopGraceMs"`
-		Data                          []byte
-		Replace                       bool
+		Hold, Path, Line, Cwd, SHA256, Base string
+		Upload                              string
+		Seq, From, Offset, Length           int64
+		Head                                int
+		Argv, Env, Scope                    []string
+		StopGraceMS                         int `json:"stopGraceMs"`
+		Data                                []byte
+		Replace                             bool
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, bad("%v", err)
@@ -520,6 +521,16 @@ func (e *Executor) handle(ctx context.Context, method string, params json.RawMes
 		return e.browse(p.Path, p.Scope)
 	case "fs.read", "fs.read.browser":
 		return e.read(p.Path, p.Offset, p.Length, read)
+	case "fs.commit":
+		path, err := e.writable(p.Path, p.Scope)
+		if err != nil {
+			return nil, err
+		}
+		err = passthrough.Commit(path, p.Base, p.Data)
+		if errors.Is(err, passthrough.ErrChanged) {
+			return nil, &wire.Error{Code: wire.CodeExists, Message: err.Error()}
+		}
+		return struct{}{}, err
 	case "fs.write":
 		return struct{}{}, e.write(p.Path, p.Data, p.SHA256, p.Replace, p.Scope)
 	case "fs.write.part":

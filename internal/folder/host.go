@@ -9,6 +9,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
+	"github.com/kumoSleeping/iridium/internal/passthrough"
 )
 
 // Host is this computer's files, every path through the files service's guard.
@@ -141,4 +142,15 @@ func (h host) Mkdir(_ context.Context, path string) error {
 		return err
 	}
 	return os.Mkdir(p, 0o755)
+}
+
+func (h host) Commit(ctx context.Context, path, base string, data []byte) error {
+	if h.browser {
+		return errReadOnly
+	}
+	p, err := h.real(path)
+	if err != nil {
+		return err
+	}
+	return passthrough.Commit(p, base, data)
 }

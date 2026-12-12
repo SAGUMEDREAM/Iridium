@@ -226,6 +226,12 @@ func (h *harness) act(probe map[string]any) {
 		if p["cwd"] != "/w" || p["sandbox"] != "danger-full-access" || p["developerInstructions"] != prompt || !reflect.DeepEqual(p["approvalPolicy"], policyJSON(h.d.mode)) {
 			h.t.Errorf("%s: %v", method, p)
 		}
+		config, _ := p["config"].(map[string]any)
+		servers, _ := config["mcp_servers"].(map[string]any)
+		files, _ := servers["ir_files"].(map[string]any)
+		if files["command"] != "ir" || !reflect.DeepEqual(files["args"], []any{"_file", "mcp"}) {
+			h.t.Errorf("%s: missing remote file tools", method)
+		}
 		if method == "thread/resume" && (p["threadId"] != pp["threadId"] || p["excludeTurns"] != true) {
 			h.t.Errorf("resume: %v", p)
 		}

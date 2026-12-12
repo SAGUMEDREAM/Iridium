@@ -161,3 +161,8 @@ func callerRefused(w http.ResponseWriter, err error) bool {
 	_, _ = w.Write(a.body)
 	return true
 }
+
+func (x callerFiles) FolderCommit(ctx context.Context, path, base string, data []byte) error {
+	_, err := x.do(ctx, http.MethodPut, "files/commit", path, url.Values{"base": {base}}, bytes.NewReader(data), int64(len(data)))
+	return err
+}

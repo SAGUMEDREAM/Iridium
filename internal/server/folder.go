@@ -271,3 +271,7 @@ func readAll(ctx context.Context, fold folder.Folder, path string, limit int64) 
 	defer f.Close()
 	return io.ReadAll(io.LimitReader(f, limit+1))
 }
+
+func (n nodeAt) FolderCommit(ctx context.Context, path, base string, data []byte) error {
+	return n.Far.FolderCommit(ctx, n.on(path), base, data)
+}

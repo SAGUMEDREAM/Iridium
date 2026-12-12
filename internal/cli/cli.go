@@ -16,10 +16,18 @@ import (
 // Help is ir --help (irhelp.Help).
 const Help = irhelp.Help
 
+// These commands consume local stdin, including when the session is hosted elsewhere.
+var localTools = map[string]func([]string) int{}
+
 // Main runs ir with args, giving the exit code.
 // At another machine, or in an in-process agent session (IRIDIUM_URL/IRIDIUM_TOKEN or a host
 // agent's scoped equivalent such as DSH_IRIDIUM_*), ir goes to that Iridium over HTTP (remote.go).
 func Main(args []string) int {
+	if len(args) > 0 {
+		if cmd := localTools[args[0]]; cmd != nil {
+			return cmd(args[1:])
+		}
+	}
 	if url, tok := agents.ForwardEnv(os.Getenv); url != "" && tok != "" {
 		return ForwardAt(url, tok, args, os.Stdout, os.Stderr)
 	}
