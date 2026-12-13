@@ -363,26 +363,7 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
   // Asked anew as the list changes; the faces walking are not set back by it (Climbers keeps them).
   const online = sums?.online;
   const walkers = useMemo(() => walkersOf(list ?? [], faces, roles, online ?? [], seed), [list, faces, roles, online, seed]);
-  // The line's colour, turning slowly through soft hues (waveHue), synced to :root so the
-  // overlay MobileCapsule dock keeps the exact same live wave tint without snapping to black.
   const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = root.current;
-    if (!el) return;
-    let raf = 0, last = -1e9;
-    const sync = () => {
-      const h = waveHue(Date.now() / 1000).toFixed(2);
-      el.style.setProperty("--wave-h", h);
-      document.documentElement.style.setProperty("--wave-h", h);
-    };
-    sync();
-    const step = (t: number) => {
-      if (t - last > 100) ((last = t), sync());
-      raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, []);
 
   // The bar's form by the room it has, not the screen's (kumo, 2026-12-07: a narrow pane cut it
   // at both ends): the full one when its keys fit the bar, else pictures and numbers alone, as on
@@ -464,7 +445,7 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
 
   return (
     // data-sky: the top of the room a face thrown may fly in (climbers.tsx).
-    <div ref={root} data-sky style={{ "--wave-h": waveHue(Date.now() / 1000).toFixed(2) } as React.CSSProperties} className={cn("relative flex h-full min-h-0 w-full flex-col items-center overflow-hidden [--wave-a:oklch(0.76_0.08_var(--wave-h))] [--wave-b:oklch(0.82_0.065_calc(var(--wave-h)_+_28))] dark:[--wave-a:oklch(0.78_0.08_var(--wave-h))] dark:[--wave-b:oklch(0.84_0.065_calc(var(--wave-h)_+_28))] [--wave-deep:oklch(0.56_0.1_var(--wave-h))] dark:[--wave-deep:oklch(0.58_0.1_var(--wave-h))]", !portrait && "justify-center gap-10")}>
+    <div ref={root} data-sky className={cn("relative flex h-full min-h-0 w-full flex-col items-center overflow-hidden [--wave-a:oklch(0.76_0.08_var(--wave-h))] [--wave-b:oklch(0.82_0.065_calc(var(--wave-h)_+_28))] dark:[--wave-a:oklch(0.78_0.08_var(--wave-h))] dark:[--wave-b:oklch(0.84_0.065_calc(var(--wave-h)_+_28))] [--wave-deep:oklch(0.56_0.1_var(--wave-h))] dark:[--wave-deep:oklch(0.58_0.1_var(--wave-h))]", !portrait && "justify-center gap-10")}>
       {portrait ? (
         <>
           {/* The line and the number in the room above the foot, a little below its middle, nearer
@@ -487,20 +468,7 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
   );
 }
 
-/** The line's soft hues (oklch), in the order it turns through them: there and back along the
- *  arc teal, blue, lavender, rose, peach, so no step passes through green (kumo, 2026-12-07: 不要绿). */
-const HUES = [200, 238, 285, 335, 410];
-const ROUND = [...HUES, ...HUES.slice(1, -1).reverse()];
-/** Each hue held this long (s), drifting a little, then over to the next in MOVE (s). */
-const HOLD = 16, MOVE = 7;
-/** The line's hue at time t (s): held a while, drifting slowly (a tenth of the way), then going
- *  over a little quicker to the next, eased in and out. Hues past 360 are turned round by oklch. */
-export function waveHue(t: number): number {
-  const all = HOLD + MOVE, n = Math.floor(t / all), u = t / all - n, i = ((n % ROUND.length) + ROUND.length) % ROUND.length;
-  const a = ROUND[i]!, b = ROUND[(i + 1) % ROUND.length]!;
-  const k = Math.max(0, Math.min(1, (u * all - HOLD) / MOVE)), e = k * k * (3 - 2 * k);
-  return a + (b - a) * (0.1 * u + 0.9 * e);
-}
+export { waveHue } from "../wavehue";
 
 /** Who may walk the line, in the order they are preferred, never two of one picture (kumo,
  *  2026-12-08): the logins online first (the home summary's, the most lately seen first, at most

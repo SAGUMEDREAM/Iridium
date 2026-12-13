@@ -43,6 +43,7 @@ import { LinkDot } from "./link";
 import { PhoneIrKey } from "./irkey";
 import { allReadItem, InboxKey, InboxList, MenuItems, SideKey, Sidebar } from "./sidebar";
 import { keepShut, shutKept } from "./sideshut";
+import { useWaveHue } from "./wavehue";
 import { useConfirms, useList } from "./store";
 import { follow, opened } from "./stream";
 import { ToastList, toasts } from "./toast";
@@ -250,6 +251,7 @@ function useExpanded(ws: Workspace[] | null | undefined) {
 
 export function App() {
   useLang();
+  useWaveHue();
   const phone = useMedia(PHONE);
   // The settings' steps out of the address with the sidebar shown (route.ts quietDialog).
   quietDialog(!phone);
