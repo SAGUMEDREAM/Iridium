@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -80,6 +81,10 @@ func (s *Server) roleBy(ref string) (store.Role, bool) {
 func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	q := r.URL.Query()
+	if q.Get("used") == "recent" {
+		reply(w, http.StatusOK, s.recentKindUses(r.Context(), s.memberOf(c)))
+		return
+	}
 	if q.Get("used") == "kinds" {
 		uses, err := s.st.RoleUses(s.memberOf(c))
 		if err != nil {
@@ -655,3 +660,195 @@ func (s *Server) carded(c caller, id string, req api.NewSession) error {
 
 // cardCaller is the context's key for who asked for a session being made (carded).
 type cardCaller struct{}
+
+const kindUsePrefix = "kinduse:"
+
+func kindUseKey(who, node string, agent api.Agent, model string) string {
+	scope := cmp.Or(node, "local")
+	slot := cmp.Or(model, "default")
+	return kindUsePrefix + who + ":" + scope + ":" + string(agent) + ":" + slot
+}
+
+// noteKindUse keeps a person's last-used non-role launch configuration (model, effort, preset,
+// start key, avatar) keyed by (who, node, agent, model) so the empty channel's hand restores
+// exact settings instead of falling back to the agent's default model (kumo, 2026-12-13).
+func (s *Server) noteKindUse(who string, u api.KindUse) bool {
+	if who == "" || u.Agent == "" {
+		return false
+	}
+	if u.Model == "default" {
+		u.Model = ""
+	}
+	if u.Used == 0 {
+		u.Used = time.Now().UnixMilli()
+	}
+	if u.Avatar == "" && u.Node == "" && u.Model != "" {
+		u.Avatar = s.modelFaceURL(u.Agent, u.Model)
+	}
+	key := kindUseKey(who, u.Node, u.Agent, u.Model)
+	if prev := s.st.Kept(key); prev != "" && u.Avatar == "" {
+		var old api.KindUse
+		if json.Unmarshal([]byte(prev), &old) == nil && old.Avatar != "" {
+			u.Avatar = old.Avatar
+		}
+	}
+	b, err := json.Marshal(u)
+	if err != nil {
+		return false
+	}
+	if err := s.st.Keep(key, string(b)); err != nil {
+		s.logf("server: kind use %s: %v", key, err)
+		return false
+	}
+	return true
+}
+
+// recentKindUses returns a person's recent non-role agent launch configurations, combining
+// explicitly saved snapshots with a backfill from existing local and linked-node sessions opened
+// by that person (so models, efforts and avatars used before this snapshot existed are restored).
+func (s *Server) recentKindUses(ctx context.Context, who string) []api.KindUse {
+	if who == "" {
+		return []api.KindUse{}
+	}
+	byKey := map[string]api.KindUse{}
+	merge := func(u api.KindUse) {
+		if u.Agent == "" {
+			return
+		}
+		if u.Model == "default" {
+			u.Model = ""
+		}
+		k := kindUseKey(who, u.Node, u.Agent, u.Model)
+		if cur, ok := byKey[k]; ok {
+			if u.Used > cur.Used {
+				if u.Avatar == "" {
+					u.Avatar = cur.Avatar
+				}
+				if u.Effort == "" {
+					u.Effort = cur.Effort
+				}
+				if u.Preset == "" {
+					u.Preset = cur.Preset
+				}
+				if u.Attach == "" {
+					u.Attach = cur.Attach
+				}
+				byKey[k] = u
+			} else {
+				if cur.Avatar == "" && u.Avatar != "" {
+					cur.Avatar = u.Avatar
+					byKey[k] = cur
+				}
+			}
+			return
+		}
+		byKey[k] = u
+	}
+
+	if kept, err := s.st.KeptUnder(kindUsePrefix + who + ":"); err == nil {
+		for _, raw := range kept {
+			var u api.KindUse
+			if json.Unmarshal([]byte(raw), &u) == nil && u.Agent != "" {
+				if u.Avatar == "" && u.Node == "" && u.Model != "" {
+					u.Avatar = s.modelFaceURL(u.Agent, u.Model)
+				}
+				merge(u)
+			}
+		}
+	}
+
+	// Backfill from existing local sessions opened by this person (skip role-shaped sessions with
+	// a custom persona so roles do not duplicate as bare kind cards).
+	owned := func(id string) bool {
+		op, ok := s.openerOf(id)
+		return ok && s.memberOf(caller{Identity: op}) == who
+	}
+
+	if list, err := s.m.List(ctx); err == nil {
+		for _, x := range list {
+			if x.Channel || x.Subagent || x.Node != "" || x.Agent == "" || !owned(x.ID) {
+				continue
+			}
+			if s.st.Profile(store.ChannelProfileKey(x.ID)).Persona != "" {
+				continue
+			}
+			st, err := s.ss.State(x.ID)
+			if err != nil || st == nil {
+				continue
+			}
+			model := cmp.Or(st.Pick, st.Model)
+			if !api.KnownModel(model) {
+				model = ""
+			}
+			avatar := s.AgentAvatar(x.ID)
+			if avatar == "" && model != "" {
+				avatar = s.modelFaceURL(x.Agent, model)
+			}
+			merge(api.KindUse{
+				Agent:  x.Agent,
+				Model:  model,
+				Effort: cmp.Or(st.Effort, st.EffortNow),
+				Preset: st.Preset,
+				Avatar: avatar,
+				Used:   max(x.CreatedAt, x.UpdatedAt),
+			})
+		}
+	}
+
+	// Backfill from existing linked-node (far) sessions opened by this person.
+	if farRows, err := s.st.KeptUnder(farPrefix); err == nil {
+		for k, raw := range farRows {
+			id, ok := strings.CutPrefix(k, farPrefix)
+			if !ok || id == "" || !owned(id) {
+				continue
+			}
+			var row farRow
+			if json.Unmarshal([]byte(raw), &row) != nil || row.App == "" || row.Login == "" || row.Role != "" {
+				continue
+			}
+			var st *api.SessionState
+			if live, ok := s.far.FarLast(id); ok && live != nil {
+				st = live
+			} else if saved := s.st.Kept(farStatePrefix + id); saved != "" {
+				var cp api.SessionState
+				if json.Unmarshal([]byte(saved), &cp) == nil {
+					st = &cp
+				}
+			}
+			if st == nil || st.Channel || st.Subagent {
+				continue
+			}
+			model := cmp.Or(st.Pick, st.Model)
+			if !api.KnownModel(model) {
+				model = ""
+			}
+			merge(api.KindUse{
+				Node:   row.App,
+				Agent:  api.Agent(row.Login),
+				Model:  model,
+				Effort: cmp.Or(st.Effort, st.EffortNow),
+				Preset: st.Preset,
+				Avatar: sessionFaceURL(st),
+				Used:   max(st.CreatedAt, st.UpdatedAt),
+			})
+		}
+	}
+
+	out := make([]api.KindUse, 0, len(byKey))
+	for _, u := range byKey {
+		out = append(out, u)
+	}
+	slices.SortFunc(out, func(a, b api.KindUse) int {
+		if b.Used != a.Used {
+			return cmp.Compare(b.Used, a.Used)
+		}
+		if a.Node != b.Node {
+			return cmp.Compare(a.Node, b.Node)
+		}
+		if a.Agent != b.Agent {
+			return cmp.Compare(a.Agent, b.Agent)
+		}
+		return cmp.Compare(a.Model, b.Model)
+	})
+	return out
+}

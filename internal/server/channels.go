@@ -76,6 +76,7 @@ func (s *Server) channelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/ats", s.atsGet)
 	mux.HandleFunc("GET /v1/internal/side", s.sideGet)
 	mux.HandleFunc("GET /v1/internal/agents/{agent}/choices", s.nonGuestOr(s.readsChoices, s.agentChoices))
+	mux.HandleFunc("GET /v1/internal/agents/{agent}/avatar", s.nonGuestOr(s.readsChoices, s.agentModelFace))
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/injections", s.steers(s.injections))
 	s.profileRoutes(mux)
 }
@@ -965,6 +966,17 @@ func (s *Server) agentChoices(w http.ResponseWriter, r *http.Request) {
 	if err == nil && m.Node != "" {
 		if err = s.linkMember(m); err == nil {
 			out, err = s.far.Remote(m.App).Choices(r.Context(), m.Login)
+			if err == nil {
+				for i := range out.Models {
+					if strings.HasPrefix(out.Models[i].Avatar, "/v1/internal/agents/") {
+						sep := "?"
+						if strings.Contains(out.Models[i].Avatar, "?") {
+							sep = "&"
+						}
+						out.Models[i].Avatar += sep + "node=" + url.QueryEscape(m.App)
+					}
+				}
+			}
 		}
 	} else if err == nil {
 		out, err = s.choicesOf(r.Context(), c, kind, r.URL.Query().Get("probe") == "1")
@@ -1036,6 +1048,40 @@ func (s *Server) choicesOf(ctx context.Context, c caller, kind api.Agent, probe 
 	return out, nil
 }
 
+// modelFaceURL returns the URL for the saved model-level face (m:<agent>:<model>) of kind + model
+// when one exists on this node.
+func (s *Server) modelFaceURL(kind api.Agent, candidates ...string) string {
+	for _, cand := range candidates {
+		if cand == "" || cand == "default" {
+			continue
+		}
+		if _, v, ok := s.face("", "m:"+string(kind)+":"+cand); ok {
+			return "/v1/internal/agents/" + url.PathEscape(string(kind)) + "/avatar?model=" + url.QueryEscape(cand) + "&v=" + v
+		}
+	}
+	return ""
+}
+
+// agentModelFace serves the model-level avatar kept under m:<agent>:<model> (local or proxied
+// from a linked node when ?node= is set).
+func (s *Server) agentModelFace(w http.ResponseWriter, r *http.Request) {
+	kind := api.Agent(r.PathValue("agent"))
+	if s.nodeAsk(w, r, "/v1/internal/agents/"+url.PathEscape(string(kind))+"/avatar") {
+		return
+	}
+	model := strings.TrimSpace(r.URL.Query().Get("model"))
+	if kind == "" || model == "" || model == "default" {
+		refuse(w, http.StatusNotFound, "not_found", "no avatar")
+		return
+	}
+	img, v, ok := s.face("", "m:"+string(kind)+":"+model)
+	if !ok {
+		refuse(w, http.StatusNotFound, "not_found", "no avatar")
+		return
+	}
+	serveFace(w, r, img, v)
+}
+
 // nameChoices makes out say which model a new session of kind at machine runs when given none:
 // the one its models mark Default (kept ones from before may still list "default": NamedModels);
 // an agent that names none: Ran, the model its kind last ran there, a row added for one not
@@ -1043,7 +1089,14 @@ func (s *Server) choicesOf(ctx context.Context, c caller, kind api.Agent, probe 
 // else by its value.
 func (s *Server) nameChoices(out *api.AgentChoices, kind api.Agent, machine string) {
 	out.Models = api.NamedModels(out.Models)
-	defer s.pickedEfforts(out, kind, machine)
+	defer func() {
+		s.pickedEfforts(out, kind, machine)
+		for i := range out.Models {
+			if out.Models[i].Avatar == "" {
+				out.Models[i].Avatar = s.modelFaceURL(kind, out.Models[i].Value, out.Models[i].Resolved)
+			}
+		}
+	}()
 	if _, ok := api.DefaultModel(out.Models); ok {
 		return
 	}

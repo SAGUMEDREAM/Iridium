@@ -2308,6 +2308,20 @@ export interface Model {
    * of its own: NamedModels marks the model it resolves to).
    */
   default?: boolean;
+  /**
+   * Avatar: model-level face URL (m:<agent>:<model>) when one has been saved for this model.
+   */
+  avatar?: string;
+}
+export interface KindUse {
+  node?: string;
+  agent: Agent;
+  model?: string;
+  effort?: string;
+  preset?: string;
+  attach?: string;
+  avatar?: string;
+  used: number /* int64 */;
 }
 /**
  * Attached is a piece of a session's page that something attached (docs/next/plugin.md): Satori

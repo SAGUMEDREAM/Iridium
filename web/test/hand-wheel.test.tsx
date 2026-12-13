@@ -243,3 +243,74 @@ test("bottom drill-down bar switches recommended -> server roles -> agent model 
     globalThis.ResizeObserver = RO;
   }
 });
+
+test("Hand recommended wheel restores recent non-role model, effort and avatar", async () => {
+  const RO = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  try {
+    queryClient.setQueryData(["me"], { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, admin: true, bash: true, usedToday: 0 });
+    queryClient.setQueryData(["apps"], {
+      ownName: "Kumo-2",
+      apps: [
+        { id: "self", name: "Kumo-2", host: true, online: true },
+        { id: "n1", name: "starfx", type: "iridium", online: true, far: true, shares: ["agy"], linkGrant: { bash: true } },
+      ],
+      logins: [
+        { app: "n1", id: "agy", name: "Antigravity", online: true, approvedAt: 1, usedToday: 0 },
+      ],
+      invites: [],
+    });
+    queryClient.setQueryData(["agents"], [{ agent: "claude", name: "Claude" }]);
+    queryClient.setQueryData(["roles", 0], []);
+    queryClient.setQueryData(["roles", 0, "at", "n1"], []);
+    queryClient.setQueryData(["roles", 0, "used", "kinds"], {});
+    queryClient.setQueryData(["roles", 0, "used", "kinds"], { "n1/agy": 5000 });
+    queryClient.setQueryData(["roles", 0, "used", "recent"], [
+      {
+        node: "n1",
+        agent: "agy",
+        model: "carbon",
+        effort: "high",
+        avatar: "/v1/internal/agents/agy/avatar?model=carbon&node=n1&v=v1",
+        used: 9000,
+      },
+    ]);
+    queryClient.setQueryData(["agent-choices", "agy", "", "n1", "agy"], {
+      efforts: ["low", "high"],
+      models: [
+        { value: "hydrogen", name: "Gemini 4 Hydrogen", default: true, efforts: ["low", "high"] },
+        { value: "carbon", name: "Carbon", avatar: "/v1/internal/agents/agy/avatar?model=carbon&node=n1&v=v1", efforts: ["low", "high"] },
+      ],
+    });
+    setCarried("list", [{ id: "ch-recent", title: "", cwd: "/home/kumo/Iridium", updatedAt: 1, agent: "claude", status: "idle", hosted: false, live: false, channel: true } as never]);
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Hand channel="ch-recent" show bottom={80} />
+        </QueryClientProvider>,
+      );
+    });
+
+    const cards = [...host.querySelectorAll<HTMLButtonElement>("[data-card-pick]")];
+    expect(cards.length).toBeGreaterThan(0);
+    // Restored Carbon card comes first ahead of bare default Antigravity.
+    expect(cards[0]!.getAttribute("aria-label")).toBe("Carbon");
+    const firstCard = cards[0]!.closest("div")!;
+    expect(firstCard.textContent).toMatch(/High|高/);
+    const img = firstCard.querySelector("img");
+    expect(img?.getAttribute("src")).toBe("/v1/internal/agents/agy/avatar?model=carbon&node=n1&v=v1");
+
+    act(() => cards[0]!.click());
+    const picked = takePicks("ch-recent");
+    expect(picked).toHaveLength(1);
+    expect(picked[0]!.body).toMatchObject({ node: "n1", agent: "agy", model: "carbon", effort: "high" });
+  } finally {
+    dropPicks("ch-recent");
+    globalThis.ResizeObserver = RO;
+  }
+});

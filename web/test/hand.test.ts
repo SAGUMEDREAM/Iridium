@@ -137,3 +137,34 @@ test("agentModelCards expands all known models into cards with preset/attach ove
   expect(cards[0]!.body).toEqual({ node: "n1", agent: "agy", preset: "ptc" });
   expect(cards[2]!.body).toEqual({ node: "n1", agent: "agy", model: "carbon", preset: "ptc" });
 });
+
+test("handOf restores recent non-role model, effort, preset and avatar ahead of bare default kind", () => {
+  const cards = handOf(
+    [role("r1", "claude", 10)],
+    ["claude"],
+    () => undefined,
+    name,
+    8,
+    {
+      far: [{ id: "n1", name: "starfx", roles: [], kinds: ["agy"] }],
+      farKindsUsed: { "n1/agy": 80 },
+      recent: [
+        {
+          node: "n1",
+          agent: "agy",
+          model: "carbon",
+          effort: "high",
+          avatar: "/v1/internal/agents/agy/avatar?model=carbon&node=n1",
+          used: 90,
+        },
+      ],
+    },
+  );
+  // Restored carbon card ranks first with exact model, effort and avatar; bare far:n1:kind:agy
+  // is demoted to the unused tail instead of showing default Gemini 4 Hydrogen ahead of r1.
+  expect(cards[0]!.key).toBe("far:n1:kind:agy:carbon");
+  expect(cards[0]!.avatar).toBe("/v1/internal/agents/agy/avatar?model=carbon&node=n1");
+  expect(cards[0]!.body).toEqual({ node: "n1", agent: "agy", model: "carbon", effort: "high" });
+  expect(cards[1]!.key).toBe("role:r1");
+  expect(cards.at(-1)!.key).toBe("far:n1:kind:agy");
+});

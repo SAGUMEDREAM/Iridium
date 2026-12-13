@@ -28,7 +28,7 @@ import type {
   NewInvite,
   NewSession,
   NewUpload,
-  Role,
+  KindUse, Role,
   RolePatch,
   NewRole,
   HostPersona,
@@ -425,6 +425,8 @@ export const api = {
   },
   /** When the caller last started each linked node's agent kind ("<node>/<agent>" -> ms). */
   farKindsUsed: () => get<Record<string, number>>("/v1/internal/roles?used=kinds"),
+  /** Recent non-role agent launch snapshots (local and linked nodes) with exact model/effort/preset/attach/avatar. */
+  recentKindsUsed: () => get<KindUse[]>("/v1/internal/roles?used=recent"),
   patchRole: (id: string, p: RolePatch) => write<Role>("PATCH", `/v1/internal/roles/${enc(id)}`, p),
   /** A role made from what is given (the roles page's + card, roleboard.tsx): its name and agent at least. */
   newRole: (p: Omit<NewRole, "id" | "session" | "over">) => write<Role>("POST", "/v1/internal/roles", p),

@@ -708,6 +708,20 @@ func (s *Server) create(ctx context.Context, c caller, req api.NewSession) (stri
 		if err := s.st.SetOpener(id, c.ID()); err != nil {
 			s.logf("server: opener of %s: %v", id, err)
 		}
+		if err == nil && req.Role == "" && req.Agent != "" {
+			if who, ok := s.userOf(c, req.Caller); ok && who != "" {
+				if s.noteKindUse(who, api.KindUse{
+					Agent:  req.Agent,
+					Model:  req.Model,
+					Effort: req.Effort,
+					Preset: req.Preset,
+					Attach: req.Attach,
+					Avatar: s.AgentAvatar(id),
+				}) {
+					s.hub.Set("roles", s.rolesSeq.Add(1))
+				}
+			}
+		}
 	}
 	if err != nil && id == "" {
 		return "", &createError{err}
