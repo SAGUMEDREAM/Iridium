@@ -505,7 +505,7 @@ agent 调 `ir invite`、`ir secret set` 时秘密不进它的对话：变成一�
 | `POST /v1/internal/github/device` | → `GitHubDevice`：开始设备码绑定（自己的）；面板或本机 |
 | `GET /v1/internal/github/pull/{owner}/{repo}/{number}` | → `GitHubPull`：频道里点到的 PR 的卡片，用看的人自己绑的账号读（不用别人的）；没绑 204；只给人 |
 | `POST /v1/internal/github/device/{id}` | → `GitHubDeviceState`：`waiting`、`done`（带绑定）、`expired`、`denied`；早于间隔不去问 GitHub |
-| `DELETE /v1/internal/github[/{member}]` | 解绑，默认自己的；面板或本机。别人的只有非访客 |
+| `DELETE /v1/internal/github[/{member}]` | 面板或本机省略 `member` 时解绑自己的账号。非访客可用完整成员 ID `<node>/<login>` 解绑他人的账号。 |
 | `GET /v1/internal/github/token?user=` | `GitHubToken`：只给代理的 `ir`（有会话）或本机 `ir`；没绑 204。`user` 指别人的，只在非访客的回合里给，否则 403 |
 
 ## 公网入口

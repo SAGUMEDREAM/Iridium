@@ -137,6 +137,30 @@ describe("a login's host access in 管理", () => {
     const other = await draw(<LoginDetail l={mika} />);
     expect(toggle(other)).not.toBeNull();
   });
+
+  test("a non-guest sees and unbinds the selected member's GitHub account", async () => {
+    as(FULL);
+    queryClient.setQueryData(["apps"], { apps: [{ id: "home", web: true }], logins: [mika], invites: [] });
+    queryClient.setQueryData(["github"], {
+      bindings: [
+        { member: "peer/m1", id: 17, login: "another-account", at: 1 },
+        { member: "home/m1", id: 42, login: "octocat", at: 2 },
+      ],
+    });
+    const unbind = vi.spyOn(api, "unbindGitHub").mockResolvedValue({ ok: true });
+    vi.spyOn(api, "github").mockResolvedValue({ bindings: [] });
+
+    const own = await draw(<LoginDetail l={{ ...mika, id: "k1", name: "kumo" }} />);
+    expect(line(own, "GitHub")?.textContent).toContain(t("manage.unbound"));
+    const other = await draw(<LoginDetail l={mika} />);
+    const github = line(other, "GitHub");
+    expect(github?.textContent).toContain("@octocat");
+    await click(github);
+    expect(other.querySelector('a[href="https://github.com/octocat"]')).not.toBeNull();
+    await click(other.querySelector(`button[aria-label="${t("github.unbind")}"]`));
+    await click(other.querySelector(`button[aria-label="${t("github.unbindSure")}"]`));
+    expect(unbind).toHaveBeenCalledExactlyOnceWith("home/m1");
+  });
 });
 
 test("only a Master may appoint admins, independently of host use", async () => {

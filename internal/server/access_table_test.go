@@ -671,7 +671,7 @@ func (w *accessWorld) fill(k byte, method, p string, t target, r accessRow) stri
 			return "nosuch"
 		case "{member}":
 			if strings.HasPrefix(p, "internal/github/") {
-				return "local"
+				return w.l.s.personID(w.l.s.meID())
 			}
 			if strings.Contains("HMS", string(k)) && method != "PATCH" || method == "DELETE" {
 				return ident.AgentOf(w.l.s.self, "nobody") // not to take C's agent, or A's, out

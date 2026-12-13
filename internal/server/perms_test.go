@@ -314,15 +314,23 @@ func TestNonGuestOnly(t *testing.T) {
 		t.Errorf("the host's turn: %+v", got)
 	}
 
-	// Another's GitHub unbound: one not a guest only.
-	if code := l.asLogin(web, info.ID, "DELETE", "/v1/internal/github/local", nil, nil); code != 403 {
-		t.Errorf("a guest unbinds another's: %d", code)
-	}
+	// Another's binding, addressed by the full member ID through either kind of client.
+	member := l.s.personID(l.s.meID())
+	l.want(404, "socket", "DELETE", "/v1/internal/github/", nil, nil)
 	if code := l.asLogin(web, info.ID, "DELETE", "/v1/internal/github", nil, nil); code != 200 {
 		t.Errorf("its own (none): %d", code)
 	}
-	if code := l.asLogin(web, kumo, "DELETE", "/v1/internal/github/local", nil, nil); code != 200 {
-		t.Errorf("a login not a guest unbinds another's: %d", code)
+	for _, id := range []string{member, url.PathEscape(member)} {
+		l.want(200, "socket", "PUT", "/v1/internal/github", api.SetGitHub{Token: tok}, nil)
+		path := "/v1/internal/github/" + id
+		if code := l.asLogin(web, info.ID, "DELETE", path, nil, nil); code != 403 {
+			t.Errorf("a guest unbinds another's: %d", code)
+		}
+		l.want(200, agent, "GET", "/v1/internal/github/token", nil, nil)
+		if code := l.asLogin(web, kumo, "DELETE", path, nil, nil); code != 200 {
+			t.Errorf("a login not a guest unbinds another's: %d", code)
+		}
+		l.want(204, agent, "GET", "/v1/internal/github/token", nil, nil)
 	}
 }
 
