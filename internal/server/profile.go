@@ -326,6 +326,9 @@ func (s *Server) agentProfile(ctx context.Context, id string) api.Profile {
 // channelProfile is the card of channel ch: its name and its own face.
 func (s *Server) channelProfile(ch string) api.Profile {
 	out := api.Profile{ID: ch, Kind: api.CardKindChannel, Name: s.channelName(ch)}
+	if c, ok := s.ch.Channel(ch); ok {
+		out.Need = c.Need
+	}
 	if _, v, ok := s.channelFace(ch); ok {
 		out.Avatar = "/v1/internal/channels/" + ch + "/avatar?of=channel&v=" + v
 	}
@@ -611,6 +614,16 @@ func (s *Server) patchChannel(ctx context.Context, c caller, ch string, p api.Ch
 	if change.Cwd != nil || change.Name != nil {
 		if err := s.patchAs(ctx, c, ch, change); err != nil {
 			return err
+		}
+	}
+	if p.Need != nil {
+		need := head(*p.Need, 200)
+		changed, err := s.ch.SetNeed(ch, need)
+		if err != nil {
+			return err
+		}
+		if changed {
+			s.listSoon()
 		}
 	}
 	key := store.ChannelProfileKey(ch)

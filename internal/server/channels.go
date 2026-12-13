@@ -634,7 +634,7 @@ func (s *Server) channelRow(id string) (api.Session, bool) {
 
 func (s *Server) rowOf(c store.Channel) api.Session {
 	row := api.Session{ID: c.ID, Cwd: c.Cwd, Computer: c.Machine, Title: c.Name, Status: api.StatusIdle, Channel: true,
-		UpdatedAt: max(c.Created, s.st.ChannelTouched(c.ID))}
+		Needs: c.Need, UpdatedAt: max(c.Created, s.st.ChannelTouched(c.ID))}
 	row.Grantable = s.grantable(c.ID) // the guest route's own test (guest.go)
 	// Its last words under its name in the list, as a session's are (kumo, 2026-11-16: an
 	// agent's reply there was not shown): who said them, what.
@@ -691,6 +691,15 @@ func (s *Server) channelListChanged(m channel.Message) {
 // channelAdded: message m was just written to its channel. Someone's words in a channel listed
 // with them make the list again, shortly: m's writer may hold a session's lock.
 func (s *Server) channelAdded(m channel.Message) {
+	// A person replying clears the channel's "needs you" mark; if the next turn stops unfinished,
+	// the agent marks the new blocker again.
+	if m.Kind == channel.KindUser {
+		if c, ok := s.ch.Channel(m.Channel); ok && c.Need != "" {
+			if _, err := s.ch.SetNeed(m.Channel, ""); err != nil {
+				s.logf("channel %s: clear need: %v", m.Channel, err)
+			}
+		}
+	}
 	// Words in a channel dragged to its place: it holds that place no longer, it goes up by them
 	// (kumo, 2026-12-06: a row dragged once stayed below the newer ones for good).
 	if (m.Kind == channel.KindUser || m.Kind == channel.KindSaid) && s.st.Overlay(m.Channel).Order != 0 {

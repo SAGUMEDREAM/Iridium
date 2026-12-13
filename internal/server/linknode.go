@@ -438,6 +438,20 @@ func (s *Server) nodeChannel(w http.ResponseWriter, r *http.Request, sub string)
 		var p map[string]any
 		if sub == "profile" || sub == "" {
 			if json.Unmarshal(raw, &p) == nil && p["kind"] == "channel" && p["id"] == ch {
+				if r.Method == http.MethodPatch && sub == "" {
+					need, _ := p["need"].(string)
+					fullID := n.app + "/" + ch
+					s.remotes.update(s, app, func(rn *remoteNode) {
+						for i := range rn.Channels {
+							if rn.Channels[i].ID == fullID && rn.Channels[i].Data != nil {
+								d := *rn.Channels[i].Data
+								d.Needs = need
+								rn.Channels[i].Data = &d
+								return
+							}
+						}
+					})
+				}
 				p["id"] = n.app + "/" + ch
 				delete(p, "session")
 				raw, _ = json.Marshal(p)

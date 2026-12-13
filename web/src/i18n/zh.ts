@@ -136,6 +136,7 @@ export const zh = {
   "menu.unfavoriteAllSure": "确认全部取消",
   "menu.openHere": "打开",
   "menu.openWindow": "在新窗口打开",
+  "menu.markDone": "标为已完成",
   "menu.markRead": "标为已读",
   "menu.allRead": "全部已读",
   "menu.allReadSure": "确认全部已读",

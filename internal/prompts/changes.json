@@ -16,5 +16,7 @@
   {"id": 15, "version": "0.3.0", "section": "rules", "reason": "Use the member’s platform to distinguish people or agents with the same name. An empty platform selects this node."},
   {"id": 16, "version": "0.3.0", "section": "rules", "reason": "Your turn's output is your message in the work channel; message.create is for another channel."},
   {"id": 17, "version": "0.3.0", "section": "ir", "reason": "POST internal/recall searches your channels' messages."},
-  {"id": 18, "version": "0.3.0", "section": "ir", "reason": "A place is written /@ir/<computer>@<node>/<path> without colons (~/x home; ./x relative to your working folder on your computer, home elsewhere), taken by ir routes, ir sh/cp, and single-file read/edit/write."}
+  {"id": 18, "version": "0.3.0", "section": "ir", "reason": "A place is written /@ir/<computer>@<node>/<path> without colons (~/x home; ./x relative to your working folder on your computer, home elsewhere), taken by ir routes, ir sh/cp, and single-file read/edit/write."},
+  {"id": 19, "version": "0.3.0", "section": "rules", "reason": "Before stopping with a request unfinished (question, decision, blocker, or something saved with no next step yet), mark the channel as needing the user with one short line; skip when done."},
+  {"id": 20, "version": "0.3.0", "section": "ir", "reason": "PATCH internal/channels/<id> need=\"<one short line>\" marks a channel as needing the user (cleared when they reply or mark it done)."}
 ]

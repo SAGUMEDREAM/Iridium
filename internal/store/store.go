@@ -632,6 +632,9 @@ var schema = []string{
     INSERT INTO assignments SELECT session, workspace, manual, at FROM assignments85;
     DROP TABLE assignments85;
     DROP TABLE workspaces85;`,
+	// 87: one-line "needs you" note set on a channel when an agent stops before a request is finished;
+	// cleared when a person replies or marks it done.
+	`ALTER TABLE channels ADD COLUMN need TEXT NOT NULL DEFAULT '';`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

@@ -10,7 +10,7 @@
 // on a row fetches its chat ahead.
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
-import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, CheckCheck, Inbox, ChevronRight, Contact, Copy, Ellipsis, FolderOpen, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, SquareTerminal, FolderPlus } from "lucide-react";
+import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, Inbox, ChevronRight, Contact, Copy, Ellipsis, FolderOpen, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, SquareTerminal, FolderPlus } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle } from "./confirmname";
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { tellSidebarW } from "./irapp";
@@ -1779,7 +1779,7 @@ function CrossRow({ row, srv, lane, place, view, done }: { row: SideRow; srv: Si
         sub={
           <>
             {row.at && <span className="text-err">{t(row.at === "all" ? "row.atAll" : "row.atMe")} </span>}
-            {last}
+            {row.needs ? <span className="text-need">{row.needs}</span> : last}
           </>
         }
         face
@@ -2028,7 +2028,23 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
           )
         }
         end={end}
-        sub={said ? said.line : at ? <><span className="text-err">{t(at.everyone ? "row.atAll" : "row.atMe")}</span>{line ? ` ${line}` : ""}</> : line}
+        sub={
+          said ? (
+            said.line
+          ) : s.channel && s.needs ? (
+            <>
+              {at && <span className="text-err">{t(at.everyone ? "row.atAll" : "row.atMe")} </span>}
+              <span className="text-need">{s.needs}</span>
+            </>
+          ) : at ? (
+            <>
+              <span className="text-err">{t(at.everyone ? "row.atAll" : "row.atMe")}</span>
+              {line ? ` ${line}` : ""}
+            </>
+          ) : (
+            line
+          )
+        }
         face
         dim={dim}
         option={option}
@@ -2077,11 +2093,13 @@ export function sessionActions(s: Session, rename: () => void, full = true): { i
       () => done && toast(done),
       (e) => toast(t("err.action"), { error: true, description: errText(e) }),
     );
+  const markDone = s.channel && s.needs ? [{ icon: <Check size={15} />, label: t("menu.markDone"), run: run(() => api.patchChannel(s.id, { need: "" })) }] : [];
   // A node's channel (noderows.ts): as one here, what is changed of it changed there as this
   // login's there, a guest of it (docs/link.md "对方 agent 的操作"), its refusal told: archived,
   // 收藏 (this login's own), pinned, 标为已读, 免打扰, renamed, its ID.
   if (isFar(s.id))
     return [
+      ...markDone,
       { icon: <Archive size={15} />, label: t("menu.archive"), run: run(() => patchSessions(s.id, { archived: true }), t("toast.archived")) },
       isFavorite(s.id) ? { icon: <BookmarkMinus size={15} />, label: t("menu.unfavorite"), run: () => setFavorite(s.id, false) } : { icon: <Bookmark size={15} />, label: t("menu.favorite"), run: () => setFavorite(s.id, true) },
       s.pinned ? { icon: <PinOff size={15} />, label: t("menu.unpin"), run: run(() => patchSessions(s.id, { pinned: false })) } : { icon: <Pin size={15} />, label: t("menu.pin"), run: run(() => patchSessions(s.id, { pinned: true })) },
@@ -2094,6 +2112,7 @@ export function sessionActions(s: Session, rename: () => void, full = true): { i
   // channel's pin and name, the ID; not its archiving (one not a guest may be in it).
   if (!full)
     return [
+      ...markDone,
       ...(!s.archived || isFavorite(s.id) ? [isFavorite(s.id) ? { icon: <BookmarkMinus size={15} />, label: t("menu.unfavorite"), run: () => setFavorite(s.id, false) } : { icon: <Bookmark size={15} />, label: t("menu.favorite"), run: () => setFavorite(s.id, true) }] : []),
       ...(s.archived ? [] : [s.pinned ? { icon: <PinOff size={15} />, label: t("menu.unpin"), run: run(() => patchSessions(s.id, { pinned: false })) } : { icon: <Pin size={15} />, label: t("menu.pin"), run: run(() => patchSessions(s.id, { pinned: true })) }]),
       ...(unreadOf(s.id) > 0 || atOf(s.id) ? [{ icon: <CheckCheck size={15} />, label: t("menu.markRead"), run: run(() => markRead(s.id)) }] : []),
@@ -2104,6 +2123,7 @@ export function sessionActions(s: Session, rename: () => void, full = true): { i
   // Archive first, the one most used (the user, 2026-11-06). One archived for its folder gone
   // (docs/channels.md "路径不存在"): 重新检查 in its place; back, it leaves the archive by itself.
   return [
+    ...markDone,
     s.gone
       ? { icon: <RotateCw size={15} />, label: t("channel.recheck"), run: () => void recheck(s) }
       : s.archived

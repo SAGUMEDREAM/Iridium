@@ -149,8 +149,8 @@ type Session struct {
 	// Done: a subagent that has finished (Claude: its transcript ends with its final answer, or it was stopped); the
 	// sidebar shows a subagent only while it works.
 	Done bool `json:"done,omitempty"`
-	// Needs: elsewhere, and its agent waits on you there (Claude: an ask or a question open in its
-	// terminal), what for in the agent's words; the lamp is amber.
+	// Needs: a one-line note saying why this row waits on you (a channel marked by an agent, or an
+	// elsewhere session with an open ask in its terminal); the lamp is amber.
 	Needs string `json:"needs,omitempty"`
 	// Workflow: the run a workflow's agent is of (Claude's subagents/workflows/<run>/), the
 	// workflow's name and the agent's phase in it, as far as they are known.
@@ -173,9 +173,9 @@ type Session struct {
 	Loose bool `json:"loose,omitempty"`
 }
 
-// Lamp is s's lamp alone (web/src/ui.tsx lampOf): elsewhere and asked there, waiting.
+// Lamp is s's lamp alone (web/src/ui.tsx lampOf): elsewhere or a channel with a need waits.
 func (s Session) Lamp() Status {
-	if s.Status == StatusElsewhere && s.Needs != "" {
+	if (s.Status == StatusElsewhere || s.Channel) && s.Needs != "" {
 		return StatusWaiting
 	}
 	return s.Status

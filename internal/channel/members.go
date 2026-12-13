@@ -347,6 +347,20 @@ func (s *Service) Update(id string, name *string, by string, cwd *string) error 
 	return s.st.PutChannel(c)
 }
 
+// SetNeed sets or clears a channel's one-line "needs you" note.
+func (s *Service) SetNeed(id, need string) (bool, error) {
+	c, ok := s.Channel(id)
+	if !ok {
+		return false, ErrChannel
+	}
+	if c.Need == need {
+		return false, nil
+	}
+	c.Need = need
+	defer s.changed()
+	return true, s.st.PutChannel(c)
+}
+
 // Remove takes a channel away, its members with it; what was said in it stays.
 func (s *Service) Remove(id string) error {
 	if _, ok := s.Channel(id); !ok {

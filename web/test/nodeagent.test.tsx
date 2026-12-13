@@ -434,6 +434,15 @@ describe("a node's channel", () => {
     ]);
   });
 
+  test("channel with need offers mark done and clears it via channel PATCH", async () => {
+    const row = { id: "c1", title: "room", agent: "", cwd: "", status: "idle", hosted: false, live: false, updatedAt: 1, channel: true, needs: "confirm deploy" } as unknown as Session;
+    const done = sessionActions(row, () => {}).find((x) => x.label === t("menu.markDone"));
+    expect(done).toBeTruthy();
+    await act(async () => done!.run());
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    expect(sent.find((x) => x.url.endsWith("/internal/channels/c1"))?.body).toEqual({ need: "" });
+  });
+
 });
 
 /** What hook f gives, drawn once and read as it changes. */

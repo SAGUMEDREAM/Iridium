@@ -136,6 +136,7 @@ export const en: Dict = {
   "menu.unfavoriteAllSure": "Remove all?",
   "menu.openHere": "Open",
   "menu.openWindow": "Open in new window",
+  "menu.markDone": "Mark as done",
   "menu.markRead": "Mark as read",
   "menu.allRead": "Mark all read",
   "menu.allReadSure": "Confirm mark all read",

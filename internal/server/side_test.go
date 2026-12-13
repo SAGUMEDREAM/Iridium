@@ -315,3 +315,64 @@ func TestCloseWaitsForSide(t *testing.T) {
 		<-closed
 	})
 }
+
+// An agent can mark a channel as needing the user with one short line before stopping;
+// the channel enters side.Needs with an amber lamp, and clears either when marked done
+// with need="" or when a person sends a new message.
+func TestChannelNeedLifecycle(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "hello"})
+	l.waitReply("web", ch, "ok: hello")
+	ag := l.agentOf(ch)
+
+	var prof api.Profile
+	l.want(200, "agent-in:"+ag, "PATCH", "/v1/internal/channels/"+ch, map[string]string{"need": "  confirm\nmigration  "}, &prof)
+	if prof.Need != "confirm migration" {
+		t.Fatalf("profile need = %q, want %q", prof.Need, "confirm migration")
+	}
+
+	waitSide := func(wantNeed string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			var side api.Side
+			l.want(200, "web", "GET", "/v1/internal/side", nil, &side)
+			var found *api.SideRow
+			for i := range side.Needs {
+				if side.Needs[i].ID == ch {
+					found = &side.Needs[i]
+					break
+				}
+			}
+			if wantNeed == "" && found == nil {
+				return
+			}
+			if wantNeed != "" && found != nil && found.Needs == wantNeed && found.Asked && found.Mine && found.Lamp == api.StatusWaiting {
+				return
+			}
+			time.Sleep(30 * time.Millisecond)
+		}
+		var side api.Side
+		l.want(200, "web", "GET", "/v1/internal/side", nil, &side)
+		t.Fatalf("side.Needs want %q for %s, got %+v", wantNeed, ch, side.Needs)
+	}
+	waitSide("confirm migration")
+
+	// Manual mark-done clears the need.
+	prof = api.Profile{}
+	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch, map[string]string{"need": ""}, &prof)
+	if prof.Need != "" {
+		t.Fatalf("after clear, need = %q", prof.Need)
+	}
+	waitSide("")
+
+	// Re-mark, then a person's reply clears it automatically.
+	prof = api.Profile{}
+	l.want(200, "agent-in:"+ag, "PATCH", "/v1/internal/channels/"+ch, map[string]string{"need": "waiting for API key"}, &prof)
+	waitSide("waiting for API key")
+
+	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "here is the key"}, nil)
+	l.waitReply("web", ch, "ok: here is the key")
+	waitSide("")
+}

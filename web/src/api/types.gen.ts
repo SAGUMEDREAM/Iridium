@@ -181,8 +181,8 @@ export interface Session {
    */
   done?: boolean;
   /**
-   * Needs: elsewhere, and its agent waits on you there (Claude: an ask or a question open in its
-   * terminal), what for in the agent's words; the lamp is amber.
+   * Needs: a one-line note saying why this row waits on you (a channel marked by an agent, or an
+   * elsewhere session with an open ask in its terminal); the lamp is amber.
    */
   needs?: string;
   /**
@@ -2313,6 +2313,11 @@ export interface Model {
    */
   avatar?: string;
 }
+/**
+ * KindUse is a person's last-used non-role launch configuration for an agent (local or at a
+ * linked node) and model, used to restore exact model, thinking effort, preset, start key and
+ * avatar in the empty channel's hand (kumo, 2026-12-13).
+ */
 export interface KindUse {
   node?: string;
   agent: Agent;
@@ -2983,6 +2988,7 @@ export interface Profile {
   agent?: Agent;
   model?: string;
   status?: Status;
+  need?: string;
   /**
    * Mine: the caller may change it.
    */
@@ -3002,10 +3008,11 @@ export interface ProfilePatch {
   color?: Color;
 }
 /**
- * ChannelPatch changes the channel card or its working directory.
+ * ChannelPatch changes the channel card, its working directory, or its one-line "needs you" note.
  */
 export interface ChannelPatch extends ProfilePatch {
   cwd?: string;
+  need?: string;
 }
 /**
  * PersonaMax is how many characters a persona may have.
@@ -3558,6 +3565,10 @@ export interface SideRow {
    * Other visible requests stay in the inbox without keeping a folded group open.
    */
   mine?: boolean;
+  /**
+   * Needs: a channel's one-line "needs you" note, if set.
+   */
+  needs?: string;
   /**
    * Last: the last thing said, as the list has it.
    */

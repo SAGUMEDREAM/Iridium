@@ -31,6 +31,7 @@ type Profile struct {
 	Agent     Agent  `json:"agent,omitempty"`
 	Model     string `json:"model,omitempty"`
 	Status    Status `json:"status,omitempty"`
+	Need      string `json:"need,omitempty"`
 	// Mine: the caller may change it.
 	Mine bool `json:"mine,omitempty"`
 }
@@ -47,10 +48,11 @@ type ProfilePatch struct {
 	Color   *Color  `json:"color,omitempty"`
 }
 
-// ChannelPatch changes the channel card or its working directory.
+// ChannelPatch changes the channel card, its working directory, or its one-line "needs you" note.
 type ChannelPatch struct {
 	ProfilePatch `tstype:",extends"`
 	Cwd          *string `json:"cwd,omitempty"`
+	Need         *string `json:"need,omitempty"`
 }
 
 // PersonaMax is how many characters a persona may have.

@@ -73,6 +73,8 @@ type SideRow struct {
 	// Mine: this Needs row is for a turn the caller started or an unread direct mention.
 	// Other visible requests stay in the inbox without keeping a folded group open.
 	Mine bool `json:"mine,omitempty"`
+	// Needs: a channel's one-line "needs you" note, if set.
+	Needs string `json:"needs,omitempty"`
 	// Last: the last thing said, as the list has it.
 	Last      *LastSaid `json:"last,omitempty"`
 	UpdatedAt int64     `json:"updatedAt"`
