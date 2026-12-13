@@ -33,7 +33,6 @@ import { useApps } from "./data";
 import { selfNode } from "./who";
 import { t, useLang } from "./i18n";
 import { Code } from "./chat/hl";
-import { Segmented } from "./me";
 import { Crop } from "./profile";
 import { Disc, ItemRow } from "./itemrow";
 import { Group } from "./rows";
@@ -128,13 +127,10 @@ export function connectLine(os: JoinOS, at: string, code: string): string {
 export const joinCodeQ = { queryKey: ["joincode"], queryFn: () => api.joinCode(), staleTime: 8 * 60_000, refetchInterval: 8 * 60_000, gcTime: 8 * 60_000 };
 export const joinCodeAhead = () => void queryClient.prefetchQuery(joinCodeQ);
 
-/** Personal computer script connector: one single-user command per OS (sh+python3 or PowerShell
- *  with ConPTY), automatically stopping legacy `iridium computer` processes. */
+/** Personal computer script connector: single-user commands for macOS/Linux and Windows shown
+ *  together on one page, automatically stopping legacy `iridium computer` processes. */
 export function AddComputer({ onBack }: { onBack?: () => void }) {
   const qc = useQueryClient();
-  const [os, setOs] = useState<JoinOS>(
-    /Win/.test(navigator.platform) ? "win" : "unix",
-  );
   const at = location.origin;
   const code = useQuery(joinCodeQ).data?.code ?? "";
   // A computer came (or went): the code may be spent, a new one for the next.
@@ -144,27 +140,20 @@ export function AddComputer({ onBack }: { onBack?: () => void }) {
     if (was.current !== undefined && n !== undefined && n !== was.current) void qc.invalidateQueries({ queryKey: ["joincode"] });
     was.current = n;
   }, [n, qc]);
-  const system = (v: JoinOS, label: string) => ({
-    v,
-    label,
-    icon: <span className="px-1 text-xs">{label}</span>,
-  });
-  const line = connectLine(os, at, code);
+  const unixLine = connectLine("unix", at, code);
+  const winLine = connectLine("win", at, code);
   const body = (
-    <>
-      <Segmented
-        label={t("apps.system")}
-        value={os}
-        onChange={(v) => setOs(v as JoinOS)}
-        items={[system("unix", "macOS / Linux"), system("win", "Windows")]}
-      />
-      <Group title={t("apps.connectScript")} action={<CopyKey text={line} />}>
-        <Line text={line} lang={os === "win" ? "powershell" : "sh"} />
-        <p className="m-0 pt-2 text-xs leading-5 text-ink-3">{t("apps.connectHint")}</p>
+    <div className="flex flex-col gap-5 px-2 pt-1 pb-2">
+      <Group title="macOS / Linux" action={<CopyKey text={unixLine} />}>
+        <Line text={unixLine} lang="sh" />
       </Group>
-    </>
+      <Group title="Windows" action={<CopyKey text={winLine} />}>
+        <Line text={winLine} lang="powershell" />
+      </Group>
+      <p className="m-0 text-xs leading-5 text-ink-3">{t("apps.connectHint")}</p>
+    </div>
   );
-  if (!onBack) return <div className="flex flex-col gap-5 px-2 pt-1 pb-2">{body}</div>;
+  if (!onBack) return body;
   return (
     <Page title={t("apps.addComputer")} onBack={onBack} backLabel={t("manage.computers")}>
       {body}
