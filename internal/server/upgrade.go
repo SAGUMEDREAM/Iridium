@@ -90,6 +90,7 @@ var gatedUpgrades = []upgradeStep{
 	{"0.3.0-ir-places", (*Server).upgradeIrPlaces},
 	{"0.3.0-host-master", (*Server).upgradeHostMaster},
 	{"0.3.0-personal-computers", (*Server).upgradePersonalComputers},
+	{"0.3.0-unbind-computer-groups", (*Server).upgradeUnbindComputerGroups},
 }
 
 // upgrade runs each step of list not yet done, in order.
@@ -1268,5 +1269,61 @@ func (s *Server) upgradePersonalComputers() error {
 	if deleted > 0 || unshared > 0 {
 		s.logf("server: upgrade: deleted %d unowned computers, cleared %d shared computer grants", deleted, unshared)
 	}
+	return nil
+}
+
+// upgradeUnbindComputerGroups converts any legacy computer-bound folder groups
+// ("<computer>:<path>") into ordinary unbound groups (path ""), preserving their
+// names, avatars, order, and assigned channels while clearing remote computer
+// attributes from those groups and their channels (pointing migrated remote
+// channels at this host's scratch folder).
+func (s *Server) upgradeUnbindComputerGroups() error {
+	ws, err := s.st.Workspaces()
+	if err != nil {
+		return err
+	}
+	at := map[int64]bool{}
+	for _, w := range ws {
+		if place.FromKey(w.Path).App != "" {
+			at[w.ID] = true
+		}
+	}
+	if len(at) == 0 {
+		return nil
+	}
+	empty := ""
+	for id := range at {
+		if err := s.st.UpdateWorkspace(id, nil, &empty); err != nil {
+			return err
+		}
+	}
+	assigned, err := s.st.Assignments()
+	if err != nil {
+		return err
+	}
+	var scratch string
+	var moved []string
+	for _, c := range s.ch.Channels() {
+		if !at[assigned[c.ID].Workspace] || c.Machine == "" {
+			continue
+		}
+		if scratch == "" {
+			if dir, err := s.scratchAt(context.Background(), ""); err == nil {
+				scratch = dir
+			}
+		}
+		dir := scratch
+		if err := s.ch.Update(c.ID, nil, "", &dir); err != nil {
+			return err
+		}
+		moved = append(moved, c.ID)
+	}
+	if s.Discover != nil {
+		s.Discover.Changed()
+	}
+	if len(moved) > 0 {
+		s.m.Refresh(moved)
+	}
+	s.logf("server: upgrade: %d computer-bound groups converted to unbound groups (%d channels updated)", len(at), len(moved))
 	return nil
 }

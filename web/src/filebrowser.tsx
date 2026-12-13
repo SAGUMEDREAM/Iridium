@@ -185,13 +185,13 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
     setSelected(name);
   }, []);
   const copyChatLink = (path: string) => void copyText(placeMention({ machine, path }, machines));
-  // A folder made a group (guilds.ts makeGroup; kumo + Mio, 2026-12-08), here or at a computer
-  // (not at another Iridium: its groups are its own): the window shut, its row named in the list.
+  // A folder made a group (guilds.ts makeGroup; kumo + Mio, 2026-12-08), here only (not at
+  // another computer or another Iridium): the window shut, its row named in the list.
   const handle = useContext(FileBrowserHandle);
-  const group = (path: string) => void makeGroup({ machine: machine || undefined, path: nativeAt(computer, path) }).then((g) => g && handle?.close());
+  const group = (path: string) => void makeGroup({ path: nativeAt(computer, path) }).then((g) => g && handle?.close());
   // A folder's chat link names its machine too; an absolute path is plain, as that machine writes it.
   const copyActions = (path: string, directory: boolean): MenuItem[] => [
-    ...(directory && !node ? [{ icon: <Group size={15} />, label: t("group.make"), run: () => group(path) }] : []),
+    ...(directory && !node && !machine ? [{ icon: <Group size={15} />, label: t("group.make"), run: () => group(path) }] : []),
     ...(directory ? [{ icon: <Link2 size={15} />, label: t("browse.copyChatLink"), run: () => copyChatLink(path) }] : []),
     { icon: <Copy size={15} />, label: t("browse.copyAbsolutePath"), run: () => void copyText(nativeAt(computer, path)) },
   ];

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/ident"
@@ -65,11 +64,12 @@ func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, g)
 }
 
-// guildPath validates the same place on creation and rebinding.
+// guildPath validates the same place on creation and rebinding. A group on this
+// Iridium is either unbound ("") or bound to a folder on this host.
 func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) (string, bool) {
 	c := callerOf(r)
 	if path == "" {
-		if err := s.groupsAt(c, ""); err != nil {
+		if err := s.needNonGuest(c); err != nil {
 			s.error(w, err)
 			return "", false
 		}
@@ -80,22 +80,22 @@ func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) 
 		return "", false
 	}
 	at, _, err := s.placeOf(c, path)
-	computer := at.ID
-	if err == nil && computer != "" {
-		if at.Kind == placeNode {
+	if err == nil && at.Kind != placeHere {
+		if at.Kind == placeNode || at.Kind == placeCaller {
 			refuse(w, http.StatusForbidden, "outside", "another Iridium's folders are grouped there")
 			return "", false
 		}
-		computer, err = s.computerRef(computer)
+		refuse(w, http.StatusForbidden, "outside", "a group can only bind to a folder on this computer")
+		return "", false
 	}
 	if err == nil {
-		err = s.groupsAt(c, computer)
+		err = s.needNonGuest(c)
 	}
 	if err != nil {
 		s.error(w, err)
 		return "", false
 	}
-	fold, err := s.folder(r.Context(), caller{}, localAt(computer))
+	fold, err := s.folder(r.Context(), caller{}, localAt(""))
 	if err != nil {
 		s.error(w, err)
 		return "", false
@@ -122,25 +122,7 @@ func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) 
 		fail(w, http.StatusBadRequest, "not a folder: "+p)
 		return "", false
 	}
-	return place.Key(place.Place{App: computer, Path: p}), true
-}
-
-// groupsAt: c may make a folder group at computer ("" here) (createGuild).
-func (s *Server) groupsAt(c caller, computer string) error {
-	if computer == "" {
-		if !s.nonGuest(c) {
-			return access.ErrManage
-		}
-		return nil
-	}
-	info, ok := s.computerInfo(computer)
-	if !ok {
-		return s.needNonGuest(c)
-	}
-	if webPerson(c) && c.Login == info.Owner {
-		return nil
-	}
-	return &access.Denied{Reason: "a folder group at a computer is made by its owner"}
+	return place.Key(place.Place{Path: p}), true
 }
 
 // adoptInto puts in group ws the rows in none, not put there by hand, whose folder it is the
@@ -191,13 +173,8 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	if req.Path != nil {
-		current, e := s.st.Workspace(id)
-		if e != nil {
+		if _, e := s.st.Workspace(id); e != nil {
 			s.discoverError(w, e)
-			return
-		}
-		if e := s.groupsAt(callerOf(r), place.FromKey(current.Path).App); e != nil {
-			s.error(w, e)
 			return
 		}
 		path, ok := s.guildPath(w, r, *req.Path)
