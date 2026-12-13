@@ -21,7 +21,7 @@ import { keepPicBitmap } from "../../piccache";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
 import { Check, Folder, Pencil, Plus } from "lucide-react";
-import { useCallback, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
@@ -393,7 +393,7 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   const cw = phone ? 140 : 164;
   const ch = phone ? 196 : 232;
   const n = cards.length; // the + card is the n-th
-  const fan = fanOf(n + 1, w, cw);
+  const fan = useMemo(() => fanOf(n + 1, w, cw), [n, w, cw]);
   const strip = useRef<HTMLDivElement>(null);
   const slots = useRef<(HTMLDivElement | null)[]>([]);
   // Update each card's live wheel angle & vertical arc drop directly on DOM elements so the
@@ -410,14 +410,17 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
       node.style.setProperty("--y", `${p.y.toFixed(2)}px`);
     }
   }, [fan, n, w]);
-  // At first and as the width changes: start at rest (left edge when overflowing, centered when
-  // fitting) and sync the wheel angles immediately.
+  // Reset scroll position ONLY on initial mount or viewport width change — never on hover/pick
+  // re-renders (which would otherwise slam scrollLeft back to 0 mid-scroll).
   useLayoutEffect(() => {
     const el = strip.current;
     if (!el || !w) return;
     el.scrollTo({ left: fan.rest, behavior: "instant" });
+  }, [fan.rest, w, there]);
+  // Keep wheel angles aligned after layout/card-count updates without touching scrollLeft.
+  useLayoutEffect(() => {
     syncWheel();
-  }, [fan.rest, w, there, syncWheel]);
+  }, [syncWheel, there]);
   /** Card i pressed on a strip that scrolls: spin it smoothly toward the center of the wheel. */
   const toward = (i: number) => strip.current?.scrollTo({ left: Math.max(0, Math.min(fan.track - w, fan.slot(i).x + cw / 2 - w / 2)), behavior: "smooth" });
   if (!there) return null;
@@ -464,8 +467,8 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
       >
         <div className={cn("relative h-full", phone && !fan.overflow && "g-drift")} style={{ width: fan.track, "--drift-amp": "6px" } as CSSProperties}>
           {cards.map((c, i) => (
-            <div key={c.key} ref={(el) => { slots.current[i] = el; }} style={slotAt(i)} className={WHEEL_SLOT}>
-              <CardKey c={c} channel={channel} at={where} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} phone={phone} near={() => setNear(c.node ? null : c)} press={(as, pointer) => show && (setNear(c.node ? null : c), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} retune={(as) => repick(channel, as)} />
+            <div key={c.key} ref={(el) => { slots.current[i] = el; }} style={slotAt(i)} className={cn("group", WHEEL_SLOT)}>
+              <CardKey c={c} channel={channel} at={where} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} phone={phone} near={() => setNear((prev) => (c.node ? (prev === null ? prev : null) : prev?.key === c.key ? prev : c))} press={(as, pointer) => show && (setNear(c.node ? null : c), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} retune={(as) => repick(channel, as)} />
             </div>
           ))}
           <div ref={(el) => { slots.current[n] = el; }} style={slotAt(n)} className={WHEEL_SLOT}>
@@ -594,7 +597,7 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
         // Picked: pulled straight up out of the hand along its tilt (pull), in its place and its
         // order, its shadow a little deeper; let go, back down the same way (kumo, 2026-12-08).
         MOVE,
-        on ? "shadow-[0_8px_20px_rgba(0,0,0,0.18),0_0_0_0.5px_var(--edge)]" : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] hover:[--lift:8px]",
+        on ? "shadow-[0_8px_20px_rgba(0,0,0,0.18),0_0_0_0.5px_var(--edge)]" : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] group-hover:[--lift:8px]",
       )}
     >
       <button
