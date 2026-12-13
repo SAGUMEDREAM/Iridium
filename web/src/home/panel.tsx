@@ -13,31 +13,20 @@ import { agentName, Avatar, cn, Logo, PHONE, useMedia } from "../ui";
 import { MachineFace } from "../machines";
 import { useRunning } from "./data";
 import { RunRow } from "./home";
-import { ChangelogList } from "./version";
 
-export type Kind = "run" | "status" | "quota" | "log";
+export type Kind = "run" | "status" | "quota";
 
-const NAME = { run: "home.running", status: "home.status", quota: "home.quota", log: "home.changelog" } as const;
+const NAME = { run: "home.running", status: "home.status", quota: "home.quota" } as const;
 
 /** A row of a panel: pressed, where it leads. */
 const ROW = "g-press flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:g-picked";
 const HEAD = "mt-3 mb-1 flex items-center justify-between px-2 text-xs text-ink-3 first:mt-0";
 
 export function HomePanel({ kind, done }: { kind: Kind; done: () => void }) {
-  const ui = useLang();
+  useLang();
   const phone = useMedia(PHONE);
   const [q, setQ] = useState("");
   const has = (...s: (string | undefined)[]) => !q.trim() || s.join(" ").toLowerCase().includes(q.trim().toLowerCase());
-  // The history (kumo, 2026-12-08): no search, no language keys; the page's language, large.
-  if (kind === "log")
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className={cn("px-6 pt-4 pb-1 text-lg font-semibold", phone && "pr-13")}>{t("home.history")}</div>
-        <div className="no-bar min-h-0 flex-1 overflow-y-auto px-6 pb-8">
-          <ChangelogList lang={ui} />
-        </div>
-      </div>
-    );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className={cn("flex items-center gap-2 px-4 pt-3.5 pb-2", phone && "pr-13")}>
