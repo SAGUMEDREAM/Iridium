@@ -10,9 +10,9 @@ import { ChevronRight, FoldVertical, Image as ImageIcon, Plug } from "lucide-rea
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type MouseEvent, type ReactNode, type RefObject } from "react";
 import type { Block, SessionState } from "../api/types.gen";
 import { useHostAccess } from "../data";
-import { ahead, useAhead } from "../prefetch";
+import { ahead, settled, useAhead } from "../prefetch";
 import { toast } from "../toast";
-import { heldStep, readStep } from "./recordopen";
+import { heldStep, readStep, waitOpen } from "./recordopen";
 import { CAN_ALL, type Can } from "../who";
 import { useCarriedPick, useListRow } from "../store";
 import { t, useLang } from "../i18n";
@@ -211,8 +211,8 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   // (Told).
   const [unread, setUnread] = useState(false);
   const limit = work && end === undefined ? Math.max(steps, 1) : undefined;
-  // The line and its expanded list read the same summaries. Opening,
-  // filtering or restoring the list never fetches a step's body.
+  // The line and its expanded list read the same summaries. Opening or filtering the list
+  // fetches no step body; once idle, only a single-step button or list rows in view are prefetched.
   useEffect(() => {
     if (!opens || from === undefined) return;
     if (whole && !running) return;
@@ -293,27 +293,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   useEffect(() => () => { intent.current++; }, [channel, n, session, from, opens]);
   const isBrief = () => from !== undefined && spanBrief(session, from);
   const load = (step: Step) => readStep(session, step, isBrief());
-  // Idle prefetch for visible step triggers (a single-step WorkLine button, or rows of an open StepList)
-  // so touch screens with no hover open StepCard whole on frame 1 (AGENTS.md UI rules).
-  const warmSeq = useRef(0);
-  useEffect(() => () => { warmSeq.current++; }, [open, opens, session, from]);
-  useAhead(
-    opens && one
-      ? () => void load(one).catch(() => {})
-      : open && all?.length
-        ? () => {
-            const run = ++warmSeq.current;
-            const visible = only ? all.filter((s) => isOnly(s, only)) : all;
-            void (async () => {
-              for (const s of visible) {
-                if (warmSeq.current !== run) break;
-                await load(s).catch(() => {});
-              }
-            })();
-          }
-        : undefined,
-    [opens, open, session, from, one?.at, one?.result?.at, all?.length, all?.at(-1)?.result?.at, only?.name, only?.cmd, only?.failed],
-  );
+  useAhead(opens && one ? () => void load(one).catch(() => {}) : undefined, [opens, session, from, one?.at, one?.result?.at]);
   const stepKey = (step: Step) => ({
     ...ahead(() => { if (opens) void load(step).catch(() => {}); }),
     "aria-haspopup": "dialog" as const,
@@ -331,8 +311,15 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
       };
       const ready = heldStep(session, step, isBrief());
       if (ready) return show(ready);
-      void load(step).then(
-        (full) => show(full),
+      const full = load(step);
+      void waitOpen(full).then(
+        (r) => {
+          if (r.done) return show(r.value);
+          show(step);
+          void full.then(show, () => {
+            if (id === intent.current) toast(t("err.whole"), { error: true });
+          });
+        },
         () => {
           if (id === intent.current) toast(t("err.whole"), { error: true });
         },
@@ -478,7 +465,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
         {running && (thinking && !steps ? <Elapsed key="think" since={thinking} /> : !!steps && !!work?.at && <Elapsed since={work.at} />)}
         {running && may && can.stop && <StopKey session={session} esc={esc} />}
       </div>
-      {opens && <StepList reveal={reveal} session={session} cwd={cwd} steps={all} live={thinksOn ? (work?.thought ?? "") : undefined} held={heldLast} only={only} open={open} reserve={work && work.steps > 0 && !whole && !unread ? work.steps : 0} card={card} setCard={setCard} stepKey={stepKey} shut={() => toggle()} />}
+      {opens && <StepList reveal={reveal} session={session} cwd={cwd} steps={all} live={thinksOn ? (work?.thought ?? "") : undefined} held={heldLast} only={only} open={open} reserve={work && work.steps > 0 && !whole && !unread ? work.steps : 0} card={card} setCard={setCard} stepKey={stepKey} warm={load} shut={() => toggle()} />}
     </div>
   );
 }
@@ -564,11 +551,65 @@ const aside = (el: Element) => ({
 
 /** The steps under a line, opened in place: a row each, all of them, none scrolled in the list
  *  itself. A row pressed: its card out of the row; pressed again, or a press elsewhere, puts it away. */
-function StepList({ reveal, session, cwd, steps, live, held, only, open, reserve, card, setCard, stepKey, shut }: { reveal: RefObject<HTMLDivElement | null>; session: string; cwd?: string; steps?: Step[]; live?: string; held?: string; only: Only | null; open: boolean; reserve: number; card: Card | null; setCard: (c: Card | null) => void; stepKey: (step: Step) => ButtonHTMLAttributes<HTMLButtonElement>; shut: () => void }) {
+function StepList({ reveal, session, cwd, steps, live, held, only, open, reserve, card, setCard, stepKey, warm, shut }: { reveal: RefObject<HTMLDivElement | null>; session: string; cwd?: string; steps?: Step[]; live?: string; held?: string; only: Only | null; open: boolean; reserve: number; card: Card | null; setCard: (c: Card | null) => void; stepKey: (step: Step) => ButtonHTMLAttributes<HTMLButtonElement>; warm?: (step: Step) => Promise<unknown>; shut: () => void }) {
   const list = useMemo(() => (only ? steps?.filter((s) => isOnly(s, only)) : steps) ?? [], [steps, only]);
   const missing = !only && reserve > list.length ? reserve - list.length : 0;
   // Made as it is first opened.
   const ever = useEver(open);
+  const warmNow = useRef(warm);
+  warmNow.current = warm;
+  const byAt = useRef(new Map<string, Step>());
+  byAt.current = new Map(list.map((s) => [s.at, s]));
+  // Prefetch only rows intersecting the viewport once idle so a 200-step list never bursts 200 fetches.
+  useEffect(() => {
+    const root = reveal.current;
+    if (!open || !ever || !warmNow.current || !root || typeof IntersectionObserver === "undefined") return;
+    let active = true;
+    let idleId = 0;
+    const queue: string[] = [];
+    const queued = new Set<string>();
+    let draining = false;
+    const cancel = () => {
+      if (typeof cancelIdleCallback === "function") cancelIdleCallback(idleId);
+      else clearTimeout(idleId);
+    };
+    const pump = () => {
+      if (!active || draining || !queue.length) return;
+      draining = true;
+      void settled().then(() => {
+        if (!active) return;
+        const run = () => {
+          if (!active) return;
+          const at = queue.shift();
+          const s = at ? byAt.current.get(at) : undefined;
+          const p = s && warmNow.current ? warmNow.current(s).catch(() => {}) : Promise.resolve();
+          void p.finally(() => {
+            draining = false;
+            if (active && queue.length) pump();
+          });
+        };
+        idleId = typeof requestIdleCallback === "function" ? requestIdleCallback(run, { timeout: 1_000 }) : window.setTimeout(run, 100);
+      });
+    };
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        const at = (e.target as HTMLElement).dataset.stepRow;
+        io.unobserve(e.target);
+        if (at && !queued.has(at)) {
+          queued.add(at);
+          queue.push(at);
+        }
+      }
+      if (queue.length) pump();
+    });
+    root.querySelectorAll<HTMLElement>("[data-step-row]").forEach((el) => io.observe(el));
+    return () => {
+      active = false;
+      cancel();
+      io.disconnect();
+    };
+  }, [open, ever, list]);
   // Opened already as it is first drawn (kept open): there at once, not opening under the eyes.
   const [snap, setSnap] = useState(open);
   useEffect(() => {

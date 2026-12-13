@@ -353,29 +353,115 @@ test("single-step WorkLine prefetches its detail when idle so a touch tap opens 
   expect(document.querySelector("[role=dialog]")?.textContent).toContain("hello from idle prefetch");
   act(() => btn.click());
 
-  // Multi-step folded line: 0 detail fetches while folded; opening it prefetches visible rows on idle.
+  // Multi-step folded line: 0 detail fetches while folded; opening it prefetches ONLY viewport-intersecting rows on idle.
+  const observed: Element[] = [];
+  let ioCb: ((entries: Array<{ target: Element; isIntersecting: boolean }>) => void) | undefined;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(cb: (entries: Array<{ target: Element; isIntersecting: boolean }>) => void) {
+        ioCb = cb;
+      }
+      observe(el: Element) {
+        observed.push(el);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const fetchedIds: string[] = [];
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+    const req = JSON.parse(String(init.body));
+    fetchedIds.push(String(req.message_id));
+    const resAt = `${parseInt(req.message_id) + 1}.0`;
+    return Response.json({
+      id: req.message_id,
+      content: `<iridium:tool name="Bash" id="t1"><iridium:input>{"command":"echo hi"}</iridium:input><iridium:result at="${resAt}">hello from idle prefetch</iridium:result></iridium:tool>`,
+    });
+  });
   seedSpans([
     {
       session: "s-two",
       from: 30,
-      to: 50,
+      to: 60,
       brief: true,
       blocks: [
         { at: "32.0", kind: "tool", id: "a", name: "Bash", input: '{"command":"echo one"}', result: { at: "33.0", text: "" } },
         { at: "34.0", kind: "tool", id: "b", name: "Bash", input: '{"command":"echo two"}', result: { at: "35.0", text: "" } },
+        { at: "36.0", kind: "tool", id: "c", name: "Bash", input: '{"command":"echo offscreen"}', result: { at: "37.0", text: "" } },
       ],
     },
   ]);
-  const multi = draw(<WorkLine channel="c-two" n={5} session="s-two" work={{ steps: 2, tool: "Bash", running: false, from: 30, to: 50, ms: 500 }} may />);
+  const multi = draw(<WorkLine channel="c-two" n={5} session="s-two" work={{ steps: 3, tool: "Bash", running: false, from: 30, to: 60, ms: 500 }} may />);
   await drainIdle();
-  expect(detailFetches).toBe(1); // still 1: folded multi-step row does not fetch bodies
+  expect(fetchedIds).toEqual([]); // folded multi-step row does not fetch bodies
 
   act(() => multi.querySelector("button")!.click());
+  expect(observed).toHaveLength(3);
+  // Simulate rows 0 and 1 inside viewport, row 2 off-screen.
+  act(() => {
+    ioCb?.([
+      { target: observed[0]!, isIntersecting: true },
+      { target: observed[1]!, isIntersecting: true },
+      { target: observed[2]!, isIntersecting: false },
+    ]);
+  });
   await drainIdle();
-  expect(detailFetches).toBe(3);
+  expect(fetchedIds).toEqual(["32.0", "34.0"]); // off-screen 36.0 was NOT fetched!
   const secondRow = multi.querySelectorAll<HTMLButtonElement>("[data-step-row]")[1]!;
   act(() => secondRow.click());
   expect(document.querySelector("[role=dialog]")?.textContent).toContain("hello from idle prefetch");
+});
+
+test("cold step click shares OPEN_WAIT=1000ms policy: waits past 400ms without empty flash, opens fallback on >1s stall", async () => {
+  vi.useFakeTimers();
+  try {
+    knowMe({ id: "home/a", app: "home", login: "a" });
+    seedSpans([
+      {
+        session: "s-slow",
+        from: 10,
+        to: 20,
+        brief: true,
+        blocks: [{ at: "12.0", kind: "tool", id: "t-slow", name: "Bash", input: '{"command":"sleep 2"}', result: { at: "13.0", text: "" } }],
+      },
+    ]);
+    let resolveFetch!: (r: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      () =>
+        new Promise<Response>((r) => {
+          resolveFetch = r;
+        }),
+    );
+
+    const host = draw(<WorkLine channel="c-slow" n={7} session="s-slow" work={{ steps: 1, tool: "Bash", running: false, from: 10, to: 20, ms: 500 }} may />);
+    act(() => host.querySelector("button")!.click());
+
+    // At 500ms (past the old 400ms empty-card flash), still waiting cleanly for full data.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+
+    // Past 1000ms (OPEN_WAIT, matching showRecord), card opens so click is never dead-dropped on a severe stall, then fills on arrival.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(550);
+    });
+    expect(document.querySelector("[role=dialog]")).not.toBeNull();
+
+    await act(async () => {
+      resolveFetch(
+        Response.json({
+          id: "12.0",
+          content: '<iridium:tool name="Bash" id="t-slow"><iridium:input>{"command":"sleep 2"}</iridium:input><iridium:result at="13.0">stalled output arrived</iridium:result></iridium:tool>',
+        }),
+      );
+    });
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("stalled output arrived");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("remote Codex edit renders edit icon, channel-relative path, and +N −M without MCP prefixes", () => {

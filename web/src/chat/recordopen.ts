@@ -120,8 +120,19 @@ export function recordAhead(id: string): Promise<void> {
   return p;
 }
 
-/** How long a press waits for what is still coming before the window opens without it. */
-const WAIT = 1_000;
+/** How long a press waits for what is still coming before the window or card opens without it. */
+export const OPEN_WAIT = 1_000;
+
+/** Races work against OPEN_WAIT so popups and windows share one opening policy. */
+export function waitOpen<T>(work: Promise<T>): Promise<{ done: true; value: T } | { done: false }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    work.then((value) => ({ done: true as const, value })),
+    new Promise<{ done: false }>((resolve) => {
+      timer = setTimeout(() => resolve({ done: false }), OPEN_WAIT);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
 
 /** The record open, or opening: the session, its name as the key's place calls it. */
 export type Shown = { id: string; name?: string };
@@ -134,7 +145,7 @@ const tell = () => heard.forEach((f) => f());
  *  place calls it (an agent's nick, a subagent's task). */
 export function showRecord(id: string, name?: string): void {
   const n = ++asked;
-  void Promise.race([recordAhead(id), new Promise((r) => setTimeout(r, WAIT))]).then(() => {
+  void waitOpen(recordAhead(id)).then(() => {
     if (n !== asked) return;
     shown = { id, ...(name ? { name } : {}) };
     tell();
