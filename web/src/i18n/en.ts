@@ -1042,6 +1042,8 @@ export const en: Dict = {
   "apps.joinLine": "Without ir",
   "apps.joinProxy": "Download through here",
   "apps.joinHasIr": "With ir already",
+  "apps.connectScript": "Connect script",
+  "apps.connectHint": "Locked to your account only; stops any running legacy iridium computer process automatically",
   "apps.deleteComputer": "Remove computer",
   "grant.shellTitle": "Commands off at {name}",
   "grant.pathTitle": "Folder not open at {name}",
