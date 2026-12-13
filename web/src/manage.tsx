@@ -310,7 +310,7 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
 
   // Mobile left floating frosted icon rail: instant single-thumb switching without overview drill-down.
   const rail = (
-    <nav data-settings-rail="" aria-label={t("nav.me")} className="glass thick float no-bar flex w-12 shrink-0 flex-col items-center gap-0.5 overflow-y-auto rounded-[22px] px-1 py-2">
+    <nav data-settings-rail="" aria-label={t("nav.me")} className="glass thick float no-bar flex w-12 shrink-0 flex-col items-center gap-0.5 overflow-y-auto rounded-(--phone-dock-radius) px-1 py-2">
       <RailKey label={me?.name ?? t("nav.me")} icon={<Avatar src={me?.avatar} name={me?.name ?? ""} size={28} pattern={me?.id} />} on={lit === "me"} onClick={() => pick("me")} />
       {(manages || bash) && (
         <>
@@ -440,12 +440,14 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
         <div
           data-settings-mobile=""
           className={cn(
-            "flex min-h-0 flex-1 items-stretch gap-2",
-            fullPage ? "px-2.5 pt-[max(10px,env(safe-area-inset-top))] pb-[calc(68px+max(10px,env(safe-area-inset-bottom)))]" : "p-2",
+            "flex min-h-0 flex-1 items-stretch gap-2 overscroll-contain",
+            fullPage
+              ? "pt-[max(12px,calc(env(safe-area-inset-top)+8px))] pr-(--phone-dock-r-x) pb-(--phone-stage-foot) pl-(--phone-dock-x)"
+              : "p-2",
           )}
         >
           {rail}
-          <div data-settings-card="" className="float flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[22px] bg-paper">
+          <div data-settings-card="" className="float flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-(--phone-dock-radius) bg-paper">
             {pane}
           </div>
         </div>

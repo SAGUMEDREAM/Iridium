@@ -709,6 +709,7 @@ function SettingsSurface({
           <SettingsWindow fullPage tab={tab} theme={theme} setTheme={setTheme} onClose={onClose} />
         </Suspense>
       </div>
+      <div aria-hidden className="phone-stage-veil z-46" />
       <div ref={setHost} data-base-ui-portal="" className="contents" />
     </>
   );
