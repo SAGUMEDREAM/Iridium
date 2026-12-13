@@ -134,3 +134,40 @@ test("pick mode locks computer switcher, replaces New here with Choose this fold
   act(() => button(document, t("browse.chooseHere")).click());
   expect(picked).toEqual([{ machine: "", path: "/top" }]);
 });
+
+test("directory menu offers New group only on this host, not on another computer", async () => {
+  const mac = { id: "mac1", name: "kumo-mac", type: "computer", online: true, usedToday: 0, computer: { os: "darwin", home: "/Users/kumo", sep: "/", agents: [], seenAt: 0 } };
+  const local = draw("/top", { "/top": [entry("proj", "dir")] }, [mac]);
+  await act(async () => void button(local.list, "proj").dispatchEvent(new MouseEvent("contextmenu", { button: 2, bubbles: true, cancelable: true })));
+  expect([...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent?.trim())).toContain(t("group.make"));
+
+  act(() => root.unmount());
+  host.remove();
+  queryClient.clear();
+
+  const listing: DirListing = { path: "/Users/kumo", open: true, entries: [entry("proj", "dir")] };
+  vi.spyOn(api, "browseFiles").mockResolvedValue(listing);
+  queryClient.setQueryData(["me"], LOCAL_ME);
+  queryClient.setQueryData(["apps"], { apps: [mac] });
+  queryClient.setQueryData(["browse-files", "mac1", "/Users/kumo"], listing);
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  act(() =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <Dialog.Root open>
+          <FileWindow>
+            <FileBrowser machine="mac1" path="/Users/kumo" />
+          </FileWindow>
+        </Dialog.Root>
+      </QueryClientProvider>,
+    ),
+  );
+  const remoteList = document.querySelector<HTMLUListElement>("ul[role=list]")!;
+  Object.defineProperty(remoteList.parentElement!, "clientHeight", { value: 360 });
+  await act(async () => void button(remoteList, "proj").dispatchEvent(new MouseEvent("contextmenu", { button: 2, bubbles: true, cancelable: true })));
+  const items = [...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent?.trim());
+  expect(items).not.toContain(t("group.make"));
+  expect(items).toContain(t("browse.copyChatLink"));
+});

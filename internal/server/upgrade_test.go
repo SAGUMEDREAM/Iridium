@@ -772,3 +772,242 @@ func TestUpgradeDropLinkMaster(t *testing.T) {
 		t.Fatalf("second upgradeDropLinkMaster: %v", err)
 	}
 }
+
+// 0.3.0-host-master assigns the earliest registered non-guest admin login as host Master when none
+// is set yet, leaving an existing Master untouched.
+func TestUpgradeHostMaster(t *testing.T) {
+	t.Parallel()
+	b := start(t)
+	for _, e := range b.s.gate().Access().Endpoints {
+		if e.Kind == gate.KindPanel {
+			if err := b.s.st.ChangeAccess(store.Host, b.s.personID(e.ID), "", &store.Access{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	_ = b.addGuest("guest-first")
+	first := b.addPanel("alice")
+	second := b.addPanel("bob")
+	if got, err := b.s.st.AccessList(store.Host); err != nil || got.Master != "" {
+		t.Fatalf("initial host access = %+v (err=%v)", got, err)
+	}
+	if err := b.s.st.Keep(upgradePrefix+"0.3.0-host-master", ""); err != nil {
+		t.Fatal(err)
+	}
+	b.s.upgrade(gatedUpgrades)
+	if b.s.st.Kept(upgradePrefix+"0.3.0-host-master") == "" {
+		t.Fatal("0.3.0-host-master did not complete")
+	}
+	got, err := b.s.st.AccessList(store.Host)
+	want := b.s.personID(first)
+	if err != nil || got.Master != want {
+		t.Fatalf("upgraded host Master = %q, want %q (err=%v)", got.Master, want, err)
+	}
+	other := b.s.personID(second)
+	if err := b.s.st.SetHostMaster(other); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.s.upgradeHostMaster(); err != nil {
+		t.Fatalf("second upgradeHostMaster: %v", err)
+	}
+	if got, err := b.s.st.AccessList(store.Host); err != nil || got.Master != other {
+		t.Fatalf("existing host Master overwritten: %q, want %q (err=%v)", got.Master, other, err)
+	}
+}
+
+// 0.3.0-personal-computers deletes unowned or orphaned personal computers and strips any legacy
+// shared access rows on owned personal computers, leaving non-computer apps and links untouched.
+func TestUpgradePersonalComputers(t *testing.T) {
+	t.Parallel()
+	b := start(t)
+	g := b.s.gate()
+
+	alice := b.addPanel("alice")
+	bob := b.addPanel("bob")
+
+	// (a) Unowned computer -> deleted.
+	unowned, _, err := g.CreateApp("unowned-pc", api.TypeComputer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// (b) Computer whose owner login was later deleted -> deleted on upgrade.
+	charlie := b.addPanel("charlie")
+	orphaned, _, err := g.CreateApp("orphan-pc", api.TypeComputer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.SetOwner(orphaned.ID, charlie); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Revoke(charlie); err != nil {
+		t.Fatal(err)
+	}
+	// (c) Owned computer with valid owner + legacy shared access row -> kept, shares cleared.
+	owned, _, err := g.CreateApp("alice-mac", api.TypeComputer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.SetOwner(owned.ID, alice); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.s.st.ChangeAccess(owned.ID, b.s.personID(bob), b.s.personID(alice), &store.Access{Bash: true}); err != nil {
+		t.Fatal(err)
+	}
+	// (d) Non-computer bot and Link apps -> untouched.
+	bot, _, err := g.CreateApp("my-bot", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, _, err := g.CreateApp("east", linkAppType)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := b.s.st.Keep(upgradePrefix+"0.3.0-personal-computers", ""); err != nil {
+		t.Fatal(err)
+	}
+	b.s.upgrade(gatedUpgrades)
+	if b.s.st.Kept(upgradePrefix+"0.3.0-personal-computers") == "" {
+		t.Fatal("0.3.0-personal-computers did not complete")
+	}
+
+	if _, ok := g.Endpoint(unowned.ID); ok {
+		t.Errorf("unowned computer %s still exists", unowned.ID)
+	}
+	if _, ok := g.Endpoint(orphaned.ID); ok {
+		t.Errorf("orphaned computer %s still exists", orphaned.ID)
+	}
+	if info, ok := g.Endpoint(owned.ID); !ok || info.Owner != alice {
+		t.Errorf("owned computer = %+v (ok=%v), want owner %q", info, ok, alice)
+	}
+	if list, err := b.s.st.AccessList(owned.ID); err != nil || len(list.Users) != 0 {
+		t.Errorf("owned computer shared access not cleared: %+v (err=%v)", list, err)
+	}
+	if _, ok := g.Endpoint(bot.ID); !ok {
+		t.Errorf("bot app %s was deleted", bot.ID)
+	}
+	if _, ok := g.Endpoint(peer.ID); !ok {
+		t.Errorf("link app %s was deleted", peer.ID)
+	}
+
+	// Idempotent second run.
+	if err := b.s.upgradePersonalComputers(); err != nil {
+		t.Fatalf("second upgradePersonalComputers: %v", err)
+	}
+	if info, ok := g.Endpoint(owned.ID); !ok || info.Owner != alice {
+		t.Errorf("owned computer after second run = %+v (ok=%v)", info, ok)
+	}
+}
+
+// 0.3.0-unbind-computer-groups turns legacy computer-bound folder groups into
+// ordinary unbound groups (keeping name, avatar, and channels) while clearing
+// remote computer attributes on those groups and their channels.
+func TestUpgradeUnbindComputerGroups(t *testing.T) {
+	t.Parallel()
+	b := startWith(t, withStartedDiscover(t))
+	st := b.s.st
+
+	remoteG, err := st.CreateWorkspace("nicokara-atlas", "mac123:/Users/kumo/nicokara-atlas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	localDir := filepath.Join(b.work, "local-proj")
+	if err := os.MkdirAll(localDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	localG, err := st.CreateWorkspace("local-proj", localDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Put a custom avatar on the computer-bound group to verify it survives.
+	if err := st.PutAvatar(store.GuildAvatarKey(remoteG), []byte("png"), "v1"); err != nil {
+		t.Fatal(err)
+	}
+	// Remote channel inside the computer-bound group.
+	chRemote := session.NewChannelID()
+	if err := b.s.ch.Create(store.Channel{ID: chRemote, Name: "chat-1", Cwd: "/Users/kumo/nicokara-atlas", Machine: "mac123"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Show("", chRemote); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Assign(chRemote, remoteG, true); err != nil {
+		t.Fatal(err)
+	}
+	// Local channel already inside the computer-bound group keeps its local cwd.
+	chLocalInRemote := session.NewChannelID()
+	if err := b.s.ch.Create(store.Channel{ID: chLocalInRemote, Name: "local-in-remote", Cwd: localDir}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Show("", chLocalInRemote); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Assign(chLocalInRemote, remoteG, true); err != nil {
+		t.Fatal(err)
+	}
+	// Remote channel NOT in a computer-bound group (ungrouped) is left untouched.
+	chLoose := session.NewChannelID()
+	if err := b.s.ch.Create(store.Channel{ID: chLoose, Name: "loose", Cwd: "/Users/kumo/other", Machine: "mac123"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Show("", chLoose); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := st.Keep(upgradePrefix+"0.3.0-unbind-computer-groups", ""); err != nil {
+		t.Fatal(err)
+	}
+	b.s.upgrade(gatedUpgrades)
+
+	// The computer-bound group is now an ordinary unbound group with name and avatar intact.
+	g, err := st.Workspace(remoteG)
+	if err != nil {
+		t.Fatalf("remoteG: %v", err)
+	}
+	if g.Name != "nicokara-atlas" || g.Path != "" {
+		t.Fatalf("remoteG after upgrade = %+v, want name nicokara-atlas and empty path", g)
+	}
+	if _, _, ok, err := st.Avatar(store.GuildAvatarKey(remoteG)); err != nil || !ok {
+		t.Fatalf("remoteG avatar lost: ok=%v err=%v", ok, err)
+	}
+	// Discover exposes zero remote attributes on it.
+	ws, err := b.s.Discover.Workspaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotRemote api.Workspace
+	for _, w := range ws {
+		if w.ID == remoteG {
+			gotRemote = w
+		}
+	}
+	if gotRemote.ID != remoteG || gotRemote.Name != "nicokara-atlas" || gotRemote.Path != "" || gotRemote.Computer != "" || gotRemote.ComputerName != "" || gotRemote.Folder != "" || gotRemote.Offline {
+		t.Fatalf("discover workspace = %+v, want clean unbound local group", gotRemote)
+	}
+	// The local group is untouched.
+	lg, err := st.Workspace(localG)
+	if err != nil || lg.Path != localDir {
+		t.Fatalf("localG = %+v %v, want %q", lg, err, localDir)
+	}
+	// Remote channel in remoteG stays in remoteG, loses Machine, and points at host scratch folder.
+	scratch := filepath.Join(b.s.Home, api.ScratchDir)
+	if c, ok := b.s.ch.Channel(chRemote); !ok || c.Machine != "" || c.Cwd != scratch || c.Name != "chat-1" {
+		t.Fatalf("chRemote = %+v (ok=%v), want local scratch %q", c, ok, scratch)
+	}
+	if o := st.Overlay(chRemote); o.Workspace != remoteG {
+		t.Fatalf("chRemote workspace = %d, want %d", o.Workspace, remoteG)
+	}
+	// Local channel in remoteG stays in remoteG and keeps its local cwd.
+	if c, ok := b.s.ch.Channel(chLocalInRemote); !ok || c.Machine != "" || c.Cwd != localDir {
+		t.Fatalf("chLocalInRemote = %+v (ok=%v), want local %q", c, ok, localDir)
+	}
+	// Ungrouped remote channel is untouched.
+	if c, ok := b.s.ch.Channel(chLoose); !ok || c.Machine != "mac123" || c.Cwd != "/Users/kumo/other" {
+		t.Fatalf("chLoose = %+v (ok=%v), want untouched remote", c, ok)
+	}
+	// Creating a new channel in the migrated group defaults to the host scratch folder (~/Iridium).
+	newCh := b.create(200, "web", api.NewSession{Workspace: remoteG})
+	if stCh, err := b.s.m.State(newCh); err != nil || stCh.Workspace != remoteG || stCh.Computer != "" || stCh.Cwd != scratch {
+		t.Fatalf("new channel in migrated group = %+v %v, want workspace=%d computer=\"\" cwd=%q", stCh, err, remoteG, scratch)
+	}
+}

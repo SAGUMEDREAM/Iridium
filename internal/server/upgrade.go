@@ -88,6 +88,9 @@ var gatedUpgrades = []upgradeStep{
 	{"0.3.0-link-access", (*Server).upgradeLinkAccess},
 	{"0.3.0-drop-link-master", (*Server).upgradeDropLinkMaster},
 	{"0.3.0-ir-places", (*Server).upgradeIrPlaces},
+	{"0.3.0-host-master", (*Server).upgradeHostMaster},
+	{"0.3.0-personal-computers", (*Server).upgradePersonalComputers},
+	{"0.3.0-unbind-computer-groups", (*Server).upgradeUnbindComputerGroups},
 }
 
 // upgrade runs each step of list not yet done, in order.
@@ -1201,5 +1204,126 @@ func (s *Server) upgradeDropLinkMaster() error {
 	if n > 0 {
 		s.logf("server: upgrade: %d Link Masters moved to access roster", n)
 	}
+	return nil
+}
+
+// upgradeHostMaster assigns the earliest registered non-guest admin login as host Master on
+// upgraded instances where no host Master is set yet.
+func (s *Server) upgradeHostMaster() error {
+	host, err := s.st.AccessList(store.Host)
+	if err != nil || host.Master != "" {
+		return err
+	}
+	var best gate.EndpointInfo
+	found := false
+	for _, e := range s.gate().Access().Endpoints {
+		if e.Kind != gate.KindPanel {
+			continue
+		}
+		a := host.Users[s.personID(e.ID)]
+		if !a.Admin || !a.Bash {
+			continue
+		}
+		if !found || e.CreatedAt.Before(best.CreatedAt) || (e.CreatedAt.Equal(best.CreatedAt) && e.ID < best.ID) {
+			best = e
+			found = true
+		}
+	}
+	if !found {
+		return nil
+	}
+	who := s.personID(best.ID)
+	if err := s.st.SetHostMaster(who); err != nil {
+		return err
+	}
+	s.logf("server: upgrade: default host Master %s (%s)", best.Name, who)
+	return nil
+}
+
+// upgradePersonalComputers locks remaining computers strictly to their single owner: any computer
+// without a valid panel login owner is deleted, and any shared access rows on owned computers are
+// removed.
+func (s *Server) upgradePersonalComputers() error {
+	deleted, unshared := 0, 0
+	for _, e := range s.gate().Access().Endpoints {
+		if !s.isComputer(e) {
+			continue
+		}
+		o, ok := s.gate().Endpoint(e.Owner)
+		if e.Owner == "" || !ok || o.Kind != gate.KindPanel {
+			if err := s.gate().Revoke(e.ID); err != nil {
+				return err
+			}
+			_ = s.st.DropAccess(e.ID)
+			_ = s.st.ForgetMachine(e.ID)
+			deleted++
+			continue
+		}
+		if m, err := s.st.AccessList(e.ID); err == nil && len(m.Users) > 0 {
+			if err := s.st.DropAccess(e.ID); err != nil {
+				return err
+			}
+			unshared += len(m.Users)
+		}
+	}
+	if deleted > 0 || unshared > 0 {
+		s.logf("server: upgrade: deleted %d unowned computers, cleared %d shared computer grants", deleted, unshared)
+	}
+	return nil
+}
+
+// upgradeUnbindComputerGroups converts any legacy computer-bound folder groups
+// ("<computer>:<path>") into ordinary unbound groups (path ""), preserving their
+// names, avatars, order, and assigned channels while clearing remote computer
+// attributes from those groups and their channels (pointing migrated remote
+// channels at this host's scratch folder).
+func (s *Server) upgradeUnbindComputerGroups() error {
+	ws, err := s.st.Workspaces()
+	if err != nil {
+		return err
+	}
+	at := map[int64]bool{}
+	for _, w := range ws {
+		if place.FromKey(w.Path).App != "" {
+			at[w.ID] = true
+		}
+	}
+	if len(at) == 0 {
+		return nil
+	}
+	empty := ""
+	for id := range at {
+		if err := s.st.UpdateWorkspace(id, nil, &empty); err != nil {
+			return err
+		}
+	}
+	assigned, err := s.st.Assignments()
+	if err != nil {
+		return err
+	}
+	var scratch string
+	var moved []string
+	for _, c := range s.ch.Channels() {
+		if !at[assigned[c.ID].Workspace] || c.Machine == "" {
+			continue
+		}
+		if scratch == "" {
+			if dir, err := s.scratchAt(context.Background(), ""); err == nil {
+				scratch = dir
+			}
+		}
+		dir := scratch
+		if err := s.ch.Update(c.ID, nil, "", &dir); err != nil {
+			return err
+		}
+		moved = append(moved, c.ID)
+	}
+	if s.Discover != nil {
+		s.Discover.Changed()
+	}
+	if len(moved) > 0 {
+		s.m.Refresh(moved)
+	}
+	s.logf("server: upgrade: %d computer-bound groups converted to unbound groups (%d channels updated)", len(at), len(moved))
 	return nil
 }
