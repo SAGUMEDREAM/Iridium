@@ -44,38 +44,116 @@ func (s *Server) facesSoon() {
 	})
 }
 
-// facesOnList works the faces out again as the list has other channels in it than before
-// (one made, one taken over): theirs are new to the state, published at once so a newly joined
-// role never draws under ?v=n<count> for 100ms before its own ?v=<hash> arrives.
+// sessionFaceIn writes session id's face version(s) into dst from src (one source of truth for
+// publishSessionFace, facesOnList, and facesOf). Returns false if id has no session state.
+func (s *Server) sessionFaceIn(dst map[string]string, src faceSrc, id string) bool {
+	st, err := s.ss.State(id)
+	if err != nil {
+		return false
+	}
+	// An agent's, as its state says where it runs; a channel's, here.
+	v := st.Face
+	if st.Channel {
+		_, v, _ = avatarIn(src, id, st)
+	}
+	dst[id] = v
+	if st.Channel {
+		_, cv, _ := s.channelFaceIn(src, id)
+		dst["c:"+id] = cv
+	}
+	return true
+}
+
+// facesOnList updates "faces" incrementally for sessions added to or removed from the list
+// without re-reading existing sessions on every list tick.
 func (s *Server) facesOnList(l []api.Session) {
-	var b strings.Builder
+	now := make(map[string]bool, len(l))
 	for _, x := range l {
 		if x.Hosted || x.Channel {
-			b.WriteString(x.ID)
-			b.WriteByte(' ')
+			now[x.ID] = true
 		}
 	}
 	s.faceMu.Lock()
-	same := s.faceIDs == b.String()
-	s.faceIDs = b.String()
+	var cur map[string]string
+	if raw := s.hub.Get(facesKey); len(raw) > 0 {
+		_ = json.Unmarshal(raw, &cur)
+	}
+	var added []string
+	for id := range now {
+		delete(s.faceEarly, id)
+		if _, ok := cur[id]; !ok {
+			added = append(added, id)
+		}
+	}
+	var removed []string
+	for id := range s.faceListed {
+		if !now[id] {
+			if _, early := s.faceEarly[id]; !early {
+				removed = append(removed, id)
+			}
+		}
+	}
+	s.faceListed = now
 	s.faceMu.Unlock()
-	if !same {
-		s.hub.Set(facesKey, s.facesOf(l))
+	if len(added) == 0 && len(removed) == 0 {
+		return
+	}
+	var src faceSrc
+	if len(added) > 0 {
+		src = s.knownFaces()
+	}
+	patch := map[string]string{}
+	for _, id := range added {
+		s.sessionFaceIn(patch, src, id)
+	}
+	s.faceMu.Lock()
+	var next map[string]string
+	if raw := s.hub.Get(facesKey); len(raw) > 0 {
+		_ = json.Unmarshal(raw, &next)
+	}
+	if next == nil {
+		next = map[string]string{}
+	}
+	changed := false
+	for _, id := range removed {
+		if !s.faceListed[id] {
+			if _, early := s.faceEarly[id]; !early {
+				if _, ok := next[id]; ok {
+					delete(next, id)
+					changed = true
+				}
+				if _, ok := next["c:"+id]; ok {
+					delete(next, "c:"+id)
+					changed = true
+				}
+			}
+		}
+	}
+	for k, v := range patch {
+		if old, ok := next[k]; !ok || old != v {
+			next[k] = v
+			changed = true
+		}
+	}
+	s.faceMu.Unlock()
+	if changed {
+		s.hub.Set(facesKey, next)
 	}
 }
 
-// publishSessionFace puts session id's current face version into "faces" at once so Satori join
-// and work events arriving ahead of the throttled session list already carry ?v=<hash>.
+// publishSessionFace puts session id's face version into "faces" immediately on join and holds id
+// in faceEarly until the throttled session list includes it, so neither Satori join/work events
+// nor an intervening facesSoon rebuild can drop id back to ?v=n<count>.
 func (s *Server) publishSessionFace(id string) {
-	st, err := s.ss.State(id)
-	if err != nil {
+	patch := map[string]string{}
+	if !s.sessionFaceIn(patch, s.knownFaces(), id) {
 		return
 	}
-	v := st.Face
-	if st.Channel {
-		_, v, _ = avatarIn(s.knownFaces(), id, st)
-	}
 	s.faceMu.Lock()
+	if s.faceEarly == nil {
+		s.faceEarly = map[string]struct{}{}
+	}
+	s.faceEarly[id] = struct{}{}
 	var cur map[string]string
 	if raw := s.hub.Get(facesKey); len(raw) > 0 {
 		_ = json.Unmarshal(raw, &cur)
@@ -83,13 +161,15 @@ func (s *Server) publishSessionFace(id string) {
 	if cur == nil {
 		cur = map[string]string{}
 	}
-	old, had := cur[id]
-	same := had && old == v
-	if !same {
-		cur[id] = v
+	changed := false
+	for k, v := range patch {
+		if old, ok := cur[k]; !ok || old != v {
+			cur[k] = v
+			changed = true
+		}
 	}
 	s.faceMu.Unlock()
-	if !same {
+	if changed {
 		s.hub.Set(facesKey, cur)
 	}
 }
@@ -97,32 +177,36 @@ func (s *Server) publishSessionFace(id string) {
 // facesNow is the state "faces" as it is now.
 func (s *Server) facesNow() map[string]string {
 	var l []api.Session
-	if json.Unmarshal(s.hub.Get("list"), &l) != nil {
-		return map[string]string{}
-	}
+	_ = json.Unmarshal(s.hub.Get("list"), &l)
 	return s.facesOf(l)
 }
 
 func (s *Server) facesOf(l []api.Session) map[string]string {
 	out := map[string]string{}
 	src := s.knownFaces()
+	seen := make(map[string]bool, len(l))
 	for _, x := range l {
 		if !x.Hosted && !x.Channel {
 			continue
 		}
-		st, err := s.ss.State(x.ID)
-		if err != nil {
-			continue
+		seen[x.ID] = true
+		s.sessionFaceIn(out, src, x.ID)
+	}
+	s.faceMu.Lock()
+	var early []string
+	for id := range s.faceEarly {
+		if seen[id] {
+			delete(s.faceEarly, id)
+		} else {
+			early = append(early, id)
 		}
-		// An agent's, as its state says where it runs; a channel's, here.
-		v := st.Face
-		if x.Channel {
-			_, v, _ = avatarIn(src, x.ID, st)
-		}
-		out[x.ID] = v
-		if x.Channel {
-			_, v, _ = s.channelFaceIn(src, x.ID)
-			out["c:"+x.ID] = v
+	}
+	s.faceMu.Unlock()
+	for _, id := range early {
+		if !s.sessionFaceIn(out, src, id) {
+			s.faceMu.Lock()
+			delete(s.faceEarly, id)
+			s.faceMu.Unlock()
 		}
 	}
 	return out

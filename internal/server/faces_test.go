@@ -104,6 +104,7 @@ func TestRoleJoinPublishesFaceSynchronously(t *testing.T) {
 	var role api.Role
 	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Name: "Mr_Jun", Agent: api.AgentClaude, Avatar: "🦊"}, &role)
 	ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
+	l.s.m.SettleList()
 
 	var ms api.ChannelMembers
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Role: role.ID}, &ms)
@@ -117,26 +118,38 @@ func TestRoleJoinPublishesFaceSynchronously(t *testing.T) {
 		t.Fatalf("no agent session in %+v", ms.Members)
 	}
 	wantVer := "g" + shortHash("🦊")
-	wantURL := agentFaceURL(sid, wantVer)
 
-	// Immediately on return (without sleeping 100ms for facesSoon), both "faces" and the channel's
-	// list row must carry the role's custom avatar version.
+	// 1. Immediately on return (before throttled list settles), faces[sid] has the custom avatar version.
 	var faces map[string]string
 	_ = json.Unmarshal(l.s.hub.Get(facesKey), &faces)
 	if faces[sid] != wantVer {
 		t.Fatalf("faces[%s] = %q immediately after join, want %q", sid, faces[sid], wantVer)
 	}
+
+	// 2. Race check: if facesSoon fires before the 150ms throttled list includes sid, facesNow must NOT drop sid.
+	l.s.hub.Set(facesKey, l.s.facesNow())
+	faces = nil
+	_ = json.Unmarshal(l.s.hub.Get(facesKey), &faces)
+	if faces[sid] != wantVer {
+		t.Fatalf("faces[%s] = %q after intervening facesNow rebuild on stale list, want %q", sid, faces[sid], wantVer)
+	}
+
+	// 3. Once the list settles and the hub subscriber runs facesOnList, sid stays in faces and faceEarly drains to 0.
 	l.s.m.SettleList()
-	var rows []api.Session
-	_ = json.Unmarshal(l.s.hub.Get("list"), &rows)
-	var chRow *api.Session
-	for i := range rows {
-		if rows[i].ID == ch {
-			chRow = &rows[i]
+	for deadline := time.Now().Add(time.Second); ; time.Sleep(5 * time.Millisecond) {
+		l.s.faceMu.Lock()
+		earlyLeft := len(l.s.faceEarly)
+		l.s.faceMu.Unlock()
+		if earlyLeft == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("faceEarly still holds %d entries after SettleList, want 0", earlyLeft)
 		}
 	}
-	if chRow == nil || len(chRow.Agents) != 1 || chRow.Agents[0].Avatar != wantURL {
-		t.Fatalf("channel list row agents = %+v, want avatar %q", chRow, wantURL)
+	faces = nil
+	_ = json.Unmarshal(l.s.hub.Get(facesKey), &faces)
+	if faces[sid] != wantVer {
+		t.Fatalf("faces[%s] = %q after SettleList, want %q", sid, faces[sid], wantVer)
 	}
 }
-

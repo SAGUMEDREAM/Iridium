@@ -85,8 +85,6 @@ func (s *Server) channelRoutes(mux *http.ServeMux) {
 func (s *Server) channelOf(id string) (agents []api.ChannelAgent, in []string) {
 	if _, is := s.ch.Channel(id); is {
 		ms, _ := s.ch.Named(id)
-		var faces knownFaces
-		haveFaces := false
 		for _, m := range ms {
 			if m.Agent() {
 				a := api.ChannelAgent{Session: m.Session, Nick: m.Shown()}
@@ -94,13 +92,6 @@ func (s *Server) channelOf(id string) (agents []api.ChannelAgent, in []string) {
 				if st, _ := s.far.FarLast(m.Session); st != nil {
 					a.ShowSession(st.Session, id)
 					a.Avatar = sessionFaceURL(st)
-				} else {
-					if !haveFaces {
-						faces, haveFaces = s.knownFaces(), true
-					}
-					if _, v, ok := avatarIn(faces, m.Session, nil); ok && v != "" {
-						a.Avatar = agentFaceURL(m.Session, v)
-					}
 				}
 				agents = append(agents, a)
 			}
