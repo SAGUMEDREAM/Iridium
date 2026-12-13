@@ -1962,7 +1962,7 @@ func (s *Server) injections(w http.ResponseWriter, r *http.Request) {
 // sendChannel says req in channel ch as c and gives it to the agents it wakes (relay.Post): c
 // sees the channel and is one of its people; a person needs the right to use each agent the
 // message names (wakeCheck).
-func (s *Server) sendChannel(ctx context.Context, c caller, from, ch string, req api.Send) (api.SendReply, error) {
+func (s *Server) sendChannel(ctx context.Context, c caller, from, ch string, req api.Send, beforeWake func()) (api.SendReply, error) {
 	st, err := s.ss.State(ch)
 	if err != nil {
 		return api.SendReply{}, err
@@ -1983,7 +1983,7 @@ func (s *Server) sendChannel(ctx context.Context, c caller, from, ch string, req
 	}
 	return s.relay.Post(ctx, relay.Post{Channel: ch, Text: req.Text, Given: text, Images: images, Files: s.files.Refs(ch, req.Attachments),
 		ID: req.ID, Quote: req.Quote, From: from, User: u, Member: s.readerOf(c), Session: c.session, By: c.ID(),
-		Origin: s.originFor(c, c.session), Device: s.deviceOfCaller(c), May: func(t string) error { return s.wakeCheck(c, ch, t) }})
+		Origin: s.originFor(c, c.session), Device: s.deviceOfCaller(c), May: func(t string) error { return s.wakeCheck(c, ch, t) }, BeforeWake: beforeWake})
 }
 
 // channelName is what channel ch goes by: its name, else its title. Asked for a block of a page

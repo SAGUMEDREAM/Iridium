@@ -807,7 +807,7 @@ func (e fileErr) Unwrap() error        { return e.err }
 func (e fileErr) Is(target error) bool { return target == errFiles }
 
 // sendAs sends req into session id as c, from (the source tag): what Satori's message.create does. /clear starts the session anew.
-func (s *Server) sendAs(ctx context.Context, c caller, from, id string, req api.Send) (api.SendReply, error) {
+func (s *Server) sendAs(ctx context.Context, c caller, from, id string, req api.Send, beforeWake ...func()) (api.SendReply, error) {
 	// A script's ir speaks as the script; a script's command goes to the script, not to an agent
 	// (scripts.go).
 	if c.script != "" {
@@ -837,7 +837,11 @@ func (s *Server) sendAs(ctx context.Context, c caller, from, id string, req api.
 		req.Text = cmd
 		return s.command(ctx, c, from, id, to, req)
 	}
-	return s.sendChannel(ctx, c, from, id, req)
+	var hook func()
+	if len(beforeWake) > 0 {
+		hook = beforeWake[0]
+	}
+	return s.sendChannel(ctx, c, from, id, req, hook)
 }
 
 // command gives session to its own command (relay.Command), said in channel ch as c: not written

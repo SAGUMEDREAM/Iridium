@@ -7,9 +7,10 @@
 // card (input, output, diff) from that row. Which lines are open is kept in this browser.
 import { Popover } from "@base-ui/react/popover";
 import { ChevronRight, FoldVertical, Image as ImageIcon, Plug } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
 import type { Block, SessionState } from "../api/types.gen";
 import { useHostAccess } from "../data";
+import { motion } from "../motion";
 import { ahead, useAhead } from "../prefetch";
 import { toast } from "../toast";
 import { heldStep, readStep, waitOpen } from "./recordopen";
@@ -20,6 +21,7 @@ import { cn, keep, kept, PopSurface, useEver } from "../ui";
 import { useAway, Where } from "./away";
 import type { AwayPlace } from "./awayof";
 import type { Did, Work } from "./channel/lib";
+import { rememberedWorkRows, rememberWorkRows } from "./channel/rowheights";
 import { cmdOfCall, isShell, type Cmd } from "./cmd";
 import { bgLaunch, diffSum, foldLine, kindOf, runCmds, type Step } from "./fold";
 import { StopKey } from "./live";
@@ -27,8 +29,16 @@ import { Pictures } from "./pictures";
 import { DiffStat, KindIcon, lasted, overIt, overRow, ROW, STEP_POP, STEP_POP_MAX, StepCard, StepLine, ThinkingLine, tok, took, tookOf, type Over } from "./said";
 export { overRow, STEP_POP, type Over };
 import { allStepsOf, readSteps, spanBlocks, spanBrief, spanSub, spanWhole, stepsOf } from "./spans";
+import { expandDown } from "./stick";
 
 export { allStepsOf, readSteps, stepsOf };
+
+/** Reveal transition duration scaled by row count: short lists stay at --move (220ms),
+ *  while very long tool lists open and close at a readable pace (capped at 600ms). */
+export function revealDuration(rows: number, base = 220): number {
+  if (rows <= 6) return base;
+  return Math.min(600, Math.round(base + 48 * (Math.sqrt(rows) - Math.sqrt(6))));
+}
 
 /** A compaction as one of the line's steps (kumo, 2026-11-26: a tool's row with its icon, each
  *  agent's own, not a rule across the channel): going on, the seconds so far, counted from when it
@@ -223,6 +233,10 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   }, [opens, open, session, from, steps, running, end, thinking, whole]);
   const recorded = useMemo(() => (end === undefined ? blocks : blocks?.filter((b) => parseInt(b.at) < end)), [blocks, end]);
   const all = useMemo(() => (recorded ? allStepsOf(recorded, running, limit) : undefined), [recorded, running, limit]);
+  useEffect(() => {
+    if (!running && all && (whole || all.length > 0)) rememberWorkRows(channel, n, all.length);
+  }, [channel, n, running, whole, all?.length]);
+  const rememberedRows = !whole && !unread ? rememberedWorkRows(channel, n) : undefined;
   const runs = useMemo(() => (all ? foldLine(all) : []), [all]);
   // Its thinking after its first step, held till the record has it (otae-c, 2026-12-07: the key
   // went as a stretch ended and came back a moment later, read from the record, a jerk): each
@@ -351,8 +365,12 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   const compacted = useMemo(() => (recorded ?? []).filter((b) => b.kind === "system" && b.event === "compact"), [recorded]);
   const parts = did && !work ? didParts(did) : [];
   if (!rec || (unread && !running && !blocks?.length)) return <Told away={away} work={work} parts={parts} did={!!did} writing={writing} reached={reached} stopKey={may && can.stop && <StopKey session={session} esc={esc} stop={stop} />} />;
-  // An older message's span read and nothing in it: no line.
-  if (!work && !parts.length && !runs.length) return null;
+  // An older message's span read and nothing in it: no line; if remembered non-empty while still
+  // loading, hold its single header row so late span hydration does not shift rows below it.
+  if (!work && !parts.length && !runs.length) {
+    if (span && !whole && !unread && (rememberedRows ?? 0) > 0) return <div data-work-placeholder="" aria-hidden="true" className="h-7 shrink-0 pointer-coarse:h-9" />;
+    return null;
+  }
   /** Opened or put away; to: narrowed to that sort (pressed again while it is: put away; another
    *  while open: narrowed to that one instead, still open). */
   const toggle = (to: Only | null = null) => {
@@ -360,6 +378,9 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
     intent.current++;
     setCard((c) => c && { ...c, open: false });
     const stays = open && to && !sameOnly(to, only);
+    // Expanding from the header grows downward below the pointer instead of pushing the header
+    // off-screen, so clicking twice in place toggles cleanly (kumo, 2026-12-13).
+    if (!open && !stays) expandDown(reveal.current?.closest<HTMLElement>('[role="log"]') ?? null);
     // Keep the same rows until the fold has closed.
     if (!open || stays) setOnly(to);
     if (!stays) setOpen(channel, n, !open);
@@ -472,7 +493,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
         {running && (thinking && !steps ? <Elapsed key="think" since={thinking} /> : !!steps && !!work?.at && <Elapsed since={work.at} />)}
         {running && may && can.stop && <StopKey session={session} esc={esc} />}
       </div>
-      {opens && <StepList reveal={reveal} session={session} cwd={cwd} steps={all} live={thinksOn ? (work?.thought ?? "") : undefined} held={heldLast} only={only} open={open} reserve={work && work.steps > 0 && !whole && !unread ? work.steps : 0} card={card} setCard={setCard} stepKey={stepKey} warm={load} shut={() => toggle()} />}
+      {opens && <StepList reveal={reveal} session={session} cwd={cwd} steps={all} live={thinksOn ? (work?.thought ?? "") : undefined} held={heldLast} only={only} open={open} reserve={!whole && !unread ? Math.max(work?.steps ?? 0, rememberedRows ?? 0) : 0} card={card} setCard={setCard} stepKey={stepKey} warm={load} shut={() => toggle()} />}
     </div>
   );
 }
@@ -612,9 +633,12 @@ function StepList({ reveal, session, cwd, steps, live, held, only, open, reserve
     const f = requestAnimationFrame(() => setSnap(false));
     return () => cancelAnimationFrame(f);
   }, [snap]);
+  const liveRow = (live ?? held) !== undefined && (!only || only.name === "") ? 1 : 0;
+  const rowCount = list.length + missing + liveRow + 1;
+  const revealStyle = snap ? undefined : ({ "--reveal-dur": `${revealDuration(rowCount, motion.move())}ms` } as CSSProperties);
   return (
     <>
-      <div ref={reveal} inert={!open || undefined} aria-hidden={!open || undefined} className={cn("g-reveal", snap && "g-snap")} data-open={open ? "" : undefined}>
+      <div ref={reveal} inert={!open || undefined} aria-hidden={!open || undefined} style={revealStyle} className={cn("g-reveal", snap && "g-snap")} data-open={open ? "" : undefined}>
         <div className="min-h-0 min-w-0 overflow-hidden">
           {ever && (
             <div className="ml-0.75 flex min-w-0 flex-col overflow-hidden pl-3 shadow-[inset_1px_0_0_var(--edge)]">

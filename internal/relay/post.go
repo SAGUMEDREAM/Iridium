@@ -51,6 +51,10 @@ type Post struct {
 	Device  string
 	// May: its sayer may wake agent (named, subscribed).
 	May func(agent string) error
+	// BeforeWake runs after the message is written to the channel and before routing/delivery,
+	// so agents invited alongside words (message.create _data.members) land after the message
+	// and are still woken by it.
+	BeforeWake func()
 }
 
 // Post says p in its channel and gives it to the agents it wakes. An agent speaking with ir is
@@ -126,19 +130,30 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	if sender != "" {
 		who.Member = ident.AgentOf(r.st.Node(), sender)
 	}
-	routed, named, texts, limit := r.Wakes(text, who, lk, list)
-	if limit != 0 {
-		return api.SendReply{}, errTooFar(limit)
-	}
 	var wake []string
-	for _, t := range routed {
-		if err := p.May(t); err != nil && sender == "" {
-			if slices.Contains(named, t) {
-				return api.SendReply{}, err
-			}
-			continue
+	var texts map[string][]api.Trigger
+	route := func() error {
+		routed, named, ts, limit := r.Wakes(text, who, lk, list)
+		if limit != 0 {
+			return errTooFar(limit)
 		}
-		wake = append(wake, t)
+		texts = ts
+		wake = wake[:0]
+		for _, t := range routed {
+			if err := p.May(t); err != nil && sender == "" {
+				if slices.Contains(named, t) {
+					return err
+				}
+				continue
+			}
+			wake = append(wake, t)
+		}
+		return nil
+	}
+	if p.BeforeWake == nil {
+		if err := route(); err != nil {
+			return api.SendReply{}, err
+		}
 	}
 	id := p.ID
 	if id == "" {
@@ -173,6 +188,13 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		// An agent's words reach the others under the name it goes by, as routeSaid gives them,
 		// not its ir's tag (a session's id: kumo, 2026-11-16).
 		from = session.From(api.SystemID, "@"+r.log.ShownIn(ch, sender))
+	}
+	if p.BeforeWake != nil {
+		p.BeforeWake()
+		list, _ = r.Agents(ch)
+		if err := route(); err != nil {
+			return api.SendReply{}, err
+		}
 	}
 	out := api.SendReply{Input: id, Seq: seq, Said: true, Unseen: unseen}
 	var firstErr error

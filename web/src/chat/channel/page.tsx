@@ -45,7 +45,7 @@ import { Stick, toEnd } from "../stick";
 import { EntryJump, useEntryUnread } from "./entryjump";
 import { justMade } from "./adding";
 import { Hand } from "./hand";
-import { WorkLine } from "../work";
+import { isOpen, WorkLine } from "../work";
 import { agentRow, askQueue, atWords, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Did, type Msg, type Work, eventParts, eventBy, eventSelf, isEvent, personName, type EventWords } from "./lib";
 import { channelLog } from "./log";
 import { doneBefore, openAsks, readMarks, type Group, type Person } from "./rows";
@@ -54,7 +54,7 @@ import { appsNamed, useRecvLabel } from "./recv";
 import { fromOf, wakesFor } from "./scripts";
 import { betweenAgents, linesOf, oldRead } from "./folds";
 import { Foldable } from "../longwords";
-import { foldsOnce, useReadTo } from "../foldstate";
+import { foldOf, foldsOnce, useReadTo } from "../foldstate";
 import { around, goTo, seqEl } from "./jump";
 import { onSeek, takeSeek } from "./seek";
 import { LazyRows } from "./lazyrows";
@@ -610,7 +610,19 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   else if (!compactSince.current) compactSince.current = Date.now();
   // The conversation grew at its end: a message come, a bubble, the last message written on.
   const last = log.msgs.at(-1);
-  const grew = `${log.end} ${sent.length} ${last?.text.length ?? 0}`;
+  const grew = `${log.end} ${sent.length} ${last?.text.length ?? 0} ${last?.work?.running ? last.work.steps : 0}`;
+  const lastSentTime = sent.reduce<number | undefined>((maxT, x) => (x.made !== undefined ? (maxT !== undefined ? Math.max(maxT, x.made) : x.made) : maxT), undefined);
+  const rowSig = useCallback(
+    (g: Group<Sent>) =>
+      `${g.key}|${g.mark ?? ""}|${g.bare ? 1 : 0}|${g.lines
+        .map((l) =>
+          l.m
+            ? `${l.key}:${l.m.text.length}:${l.m.files.length}:${l.m.work?.steps ?? 0}:${l.m.work?.running ? 1 : 0}:${isOpen(id, l.m.n) ? 1 : 0}:${foldOf(id, `m${l.m.n}`) ?? ""}:${l.m.edited ?? 0}:${l.m.ask ? 1 : 0}`
+            : l.key,
+        )
+        .join(",")}`,
+    [id],
+  );
   const padTop = 64; // the bar's 48px, a gap
   // What the rows call, the latest of it behind functions that stay the same, and the agents and
   // their strips as what they say: a group is drawn again for its own change alone, not for each
@@ -671,7 +683,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
             {/* What is picked: a plate under each run of it (pickplates.tsx). */}
             {picked && <PickPlates picked={picked} />}
             {!hold && (
-              <LazyRows owner={log} rows={groups} same={sameRow} place={entry.place} leaving={goes} className="relative flex min-w-0 flex-col">
+              <LazyRows owner={log} channel={id} rows={groups} same={sameRow} sig={rowSig} place={entry.place} leaving={goes} className="relative flex min-w-0 flex-col">
                 {(g) => (
                  <>
                   {g.mark !== undefined && <TimeMark at={g.mark} />}
@@ -688,7 +700,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
               </div>
             )}
             {/* One being added (joining.tsx): 正在邀请, till its 已加入 line is here. */}
-            {!hold && <JoiningRows channel={id} msgs={log.msgs} />}
+            {!hold && <JoiningRows channel={id} msgs={log.msgs} lastTime={lastSentTime} />}
           </div>
         </Stick>
         {!hold && log.loaded && entryUnread.at !== undefined && entryUnread.unread !== undefined && (
@@ -1391,7 +1403,7 @@ function EventLine({ m, also = [], channel }: { m: Msg; also?: Msg[]; channel: s
   const apps = appsNamed(d?.apps ?? []);
   return (
     <Line>
-      {parts.map((p, i) => (typeof p === "string" ? p : "by" in p ? <ActorLink key={i} a={m.author} name={p.by} /> : "nick" in p ? [p.nick, ...also.map((x) => x.event?.nick ?? "")].map((nick, j) => (j ? [t("channel.event.sep"), <NickLink key={`${i}.${j}`} nick={nick} />] : <NickLink key={i} nick={nick} />)) : "recv" in p ? whole(p.recv) : "on" in p ? onWhole(p.on) : "approvers" in p ? (p.approvers.length ? whole(p.approvers) : t("channel.approveDefault")) : p.people.map((x) => personName(x, apps, d?.logins ?? [])).join(t("channel.event.sep"))))}
+      {parts.map((p, i) => (typeof p === "string" ? p : "by" in p ? <ActorLink key={i} a={m.author} name={p.by} /> : "nick" in p ? [{ nick: p.nick, member: m.event?.member }, ...also.map((x) => ({ nick: x.event?.nick ?? "", member: x.event?.member }))].map((item, j) => (j ? [t("channel.event.sep"), <NickLink key={`${i}.${j}`} nick={item.nick} member={item.member} />] : <NickLink key={i} nick={item.nick} member={item.member} />)) : "recv" in p ? whole(p.recv) : "on" in p ? onWhole(p.on) : "approvers" in p ? (p.approvers.length ? whole(p.approvers) : t("channel.approveDefault")) : p.people.map((x) => personName(x, apps, d?.logins ?? [])).join(t("channel.event.sep"))))}
     </Line>
   );
 }

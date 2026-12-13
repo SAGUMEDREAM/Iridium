@@ -12,7 +12,7 @@ import { ahead } from "../../prefetch";
 import { PopSurface } from "../../ui";
 import { cardAhead } from "./gate";
 import { Face, MemberPic } from "./face";
-import { agentID, localSession } from "../../who";
+import { agentID, localSession, who } from "../../who";
 import { Worded } from "../mention";
 import { fromSatori } from "../refs";
 import { ALL_AGENTS, ALL_MEMBERS, nickParts, userOf, type AgentRow, type Author } from "./lib";
@@ -56,10 +56,10 @@ export const namesOf = (agents: AgentRow[], people: AgentRow[]) => [...agents.ma
 
 const LINK = "inline-flex max-w-full items-baseline gap-1 rounded-sm align-baseline text-ink";
 
-export function NickLink({ nick }: { nick: string }) {
+export function NickLink({ nick, member }: { nick: string; member?: string }) {
   const ch = useContext(Nicks);
   const w = nick.toLowerCase();
-  const all = w === ALL_MEMBERS.toLowerCase() ? Users : w === ALL_AGENTS.toLowerCase() ? Bot : undefined;
+  const all = !member ? (w === ALL_MEMBERS.toLowerCase() ? Users : w === ALL_AGENTS.toLowerCase() ? Bot : undefined) : undefined;
   if (ch && all) {
     const Mark = all;
     return (
@@ -70,7 +70,17 @@ export function NickLink({ nick }: { nick: string }) {
       </span>
     );
   }
-  const m = ch && (ch.agents.find((x) => x.nick.toLowerCase() === w) ?? ch.people.find((x) => x.nick.toLowerCase() === w));
+  const byMember = (x: AgentRow) => {
+    if (!member) return false;
+    if (x.member === member) return true;
+    const parsed = who(member);
+    return parsed.kind === "agent" && !!parsed.session && x.session === parsed.session && (!parsed.node || !x.node || parsed.node === x.node);
+  };
+  const m =
+    ch &&
+    ((member && (ch.agents.find(byMember) ?? ch.people.find(byMember))) ||
+      ch.agents.find((x) => x.nick.toLowerCase() === w) ||
+      ch.people.find((x) => x.nick.toLowerCase() === w));
   if (!ch || !m) return <>@{nick}</>;
   return <MemberLink m={m} at />;
 }

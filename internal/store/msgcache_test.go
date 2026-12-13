@@ -98,4 +98,23 @@ func TestChannelTouchedIgnoresEvents(t *testing.T) {
 	if got := s.ChannelTouched(ch); got != 2000 {
 		t.Fatalf("event message bumped ChannelTouched: got %d, want 2000", got)
 	}
+	if _, _, err := s.AddChannelMessage(ChannelMessage{Channel: ch, Author: "a", Name: "a", Kind: "work", Text: "", At: 12000}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ChannelTouched(ch); got != 2000 {
+		t.Fatalf("work message bumped ChannelTouched: got %d, want 2000", got)
+	}
+	seq, _, err := s.AddChannelMessage(ChannelMessage{Channel: ch, Author: "u", Name: "u", Kind: "user", Text: "recalled", At: 15000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ChannelTouched(ch); got != 15000 {
+		t.Fatalf("user message did not bump ChannelTouched: got %d, want 15000", got)
+	}
+	if ok, err := s.RecallChannelMessage(ch, seq, "u"); err != nil || !ok {
+		t.Fatalf("recall: %v %v", ok, err)
+	}
+	if got := s.ChannelTouched(ch); got != 2000 {
+		t.Fatalf("recalled message kept ChannelTouched bumped: got %d, want 2000", got)
+	}
 }

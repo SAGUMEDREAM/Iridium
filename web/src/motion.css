@@ -218,7 +218,7 @@
 .g-reveal {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows var(--move) var(--ease-out);
+  transition: grid-template-rows var(--reveal-dur, var(--move)) var(--ease-out);
 }
 .g-reveal[data-open] {
   grid-template-rows: 1fr;
@@ -233,7 +233,7 @@
 .g-reveal > * {
   min-height: 0;
   --reveal-cut: 18px;
-  transition: --reveal-cut var(--move) var(--ease-out);
+  transition: --reveal-cut var(--reveal-dur, var(--move)) var(--ease-out);
 }
 /* The mask only while shut or opening: one left on what is open has every open list a layer of
    its own, painted again for each change in it (WebKit). */
@@ -242,7 +242,7 @@
 }
 .g-reveal[data-open] > * {
   --reveal-cut: 0px;
-  animation: g-reveal-cut var(--move) linear;
+  animation: g-reveal-cut var(--reveal-dur, var(--move)) linear;
 }
 @keyframes g-reveal-cut {
   from,

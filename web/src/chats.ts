@@ -666,6 +666,13 @@ export function firstScreen(id: string, it: Chat = chatOf(id), init?: RequestIni
         },
         () => {},
       ),
+      api.reads(id).then(
+        (r) => {
+          if (init?.signal?.aborted || getCarried(`reads:${id}`)) return;
+          setCarried(`reads:${id}`, r);
+        },
+        () => {},
+      ),
     ])
       .then(() => {
         if (!init?.signal?.aborted) {

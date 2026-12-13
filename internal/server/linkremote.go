@@ -202,7 +202,7 @@ func (s *Server) linkForOf(member string) (linkFor, bool) {
 // own name, no suffix (kumo, 2026-12-11: its node tells it apart); its @ wake the channel's
 // agents as a person's words do. Its agent ("agent:<session>") is held to what it has read (o.Seen). Its
 // files (refs): uploaded into ch (by that Iridium: linkuploads.go), no file link.
-func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, text string, refs []string, o satori.SendOpts) (api.SendReply, error) {
+func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, text string, refs []string, o satori.SendOpts, beforeWake func()) (api.SendReply, error) {
 	for _, r := range refs {
 		if files.IsLink(r) {
 			return api.SendReply{}, fmt.Errorf("%w: attachment %s: a file link is not sent from another Iridium; upload the file into the channel", session.ErrBadRequest, r)
@@ -260,7 +260,7 @@ func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, 
 		From: from,
 		User: satori.User{ID: member, Name: name}, Member: member, By: c.App,
 		Origin: origin,
-		May:    func(string) error { return nil }}) // shared with it: its people and agents wake those here
+		May:    func(string) error { return nil }, BeforeWake: beforeWake}) // shared with it: its people and agents wake those here
 	if err == nil && agent {
 		r.Unseen = sharedLines(missed)
 	}

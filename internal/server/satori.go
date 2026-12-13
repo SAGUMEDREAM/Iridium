@@ -416,29 +416,32 @@ func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text strin
 	}
 	// Another Iridium's person or agent, in a channel shared with it (linkremote.go): its words;
 	// agents brought in with them by a person alone, as a guest of the channel brings them in
-	// (bringIn; docs/link.md "对方 agent 的操作").
-	if l, ok := s.linkOf(cl); ok {
-		if o.Members != nil {
-			if err := s.bringIn(ctx, cl, id, *o.Members, o.ID); err != nil {
-				return satori.SendResult{}, err
-			}
-		}
-		return s.linkPost(ctx, cl, l, id, text, refs, o)
-	}
+	// (bringIn; docs/link.md "对方 agent 的操作"). Validate _data.members upfront, then write the
+	// message first and invite the agents right after so the message arrives before the join line
+	// and still wakes the newly invited agents (kumo, 2026-12-13).
+	var beforeWake func()
 	if o.Members != nil {
-		if err := s.bringIn(ctx, cl, id, *o.Members, o.ID); err != nil {
+		st, err := s.validateBringIn(cl, id, *o.Members)
+		if err != nil {
 			return satori.SendResult{}, err
 		}
+		if st != nil {
+			setup := *o.Members
+			beforeWake = func() { s.doBringIn(ctx, cl, id, st, setup, o.ID) }
+		}
+	}
+	if l, ok := s.linkOf(cl); ok {
+		return s.linkPost(ctx, cl, l, id, text, refs, o, beforeWake)
 	}
 	req := api.Send{Text: text, Attachments: refs, Caller: o.Caller, ID: o.ID, Quote: o.Quote}
 	if _, ok := c.Self.(caller); ok {
-		return s.sendAs(ctx, cl, s.fromOf(cl, o.Caller), id, req)
+		return s.sendAs(ctx, cl, s.fromOf(cl, o.Caller), id, req, beforeWake)
 	}
 	from := s.loginFrom(c.App, c.Login, sourceTag(c))
 	if cl.Host() || cl.Web() {
 		from = s.fromOf(cl, o.Caller)
 	}
-	return s.sendAs(ctx, cl, from, id, req)
+	return s.sendAs(ctx, cl, from, id, req, beforeWake)
 }
 
 func (b satoriBackend) Answer(ctx context.Context, c satori.Caller, a api.CardAnswer) error {
@@ -700,50 +703,55 @@ func (b satoriBackend) UserOf(id string) (satori.User, bool) {
 	return u, true
 }
 
-// bringIn puts setup's agents in channel ch before words sent with them are said there
-// (message.create's _data.members; kumo, 2026-12-07): each as POST …/members adds one, its line
-// said and guild-member-added told; one that cannot be started is said not to be in it, as a
-// channel made with it says (addOthers), and the words still go. What wakes one not said (on), as
-// the + panel has it: the channel's first agent in, the words of the one who brought it in
-// (makerOn); another, @ alone. The words are never changed to call one (kumo, 2026-12-08: "@pi 你好"
-// for "你好"): the first hears them by its on; another wakes only where they @ it. People are not
-// changed here (PUT …/people). The words' input id sent again (the page trying again) brings none
-// in twice.
-func (s *Server) bringIn(ctx context.Context, c caller, ch string, setup api.ChannelSetup, input string) error {
+// validateBringIn checks setup and permissions for message.create's _data.members before the
+// message is written; returns the channel state when there are agents to invite (nil if empty).
+func (s *Server) validateBringIn(c caller, ch string, setup api.ChannelSetup) (*api.SessionState, error) {
 	if len(setup.People) > 0 || setup.Nick != "" || len(setup.On) > 0 {
-		return fmt.Errorf("%w: message.create's _data.members takes agents only; people: PUT internal/channels/{id}/people", session.ErrBadRequest)
+		return nil, fmt.Errorf("%w: message.create's _data.members takes agents only; people: PUT internal/channels/{id}/people", session.ErrBadRequest)
 	}
 	if len(setup.Agents) == 0 {
-		return nil
+		return nil, nil
 	}
 	st, err := s.ss.State(ch)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if _, is := s.ch.Channel(ch); !is {
-		return fmt.Errorf("%w: %s is no channel", session.ErrBadRequest, ch)
+		return nil, fmt.Errorf("%w: %s is no channel", session.ErrBadRequest, ch)
 	}
 	if err := s.managesChannel(c, ch); err != nil {
-		return err
+		return nil, err
 	}
 	if !s.nonGuest(c) {
 		if !s.guestActs(c, ch) {
-			return errGuest
+			return nil, errGuest
 		}
 		for _, a := range setup.Agents {
 			if err := guestMember(a); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
 	for _, a := range setup.Agents {
 		if a.Nick != "" && !deliver.NickSyntax(a.Nick) {
-			return fmt.Errorf("%w: %w", session.ErrBadRequest, channel.ErrNick)
+			return nil, fmt.Errorf("%w: %w", session.ErrBadRequest, channel.ErrNick)
 		}
 	}
+	return st, nil
+}
+
+// doBringIn puts setup's agents into channel ch right after the words sent with them are written
+// (message.create's _data.members; kumo, 2026-12-13): each as POST …/members adds one, its line
+// said and guild-member-added told; one that cannot be started is said not to be in it, as a
+// channel made with it says (addOthers), and the words still go. What wakes one not said (on), as
+// the + panel has it: the channel's first agent in, the words of the one who brought it in
+// (makerOn); another, @ alone. The words are never changed to call one (kumo, 2026-12-08: "@pi 你好"
+// for "你好"): the first hears them by its on; another wakes only where they @ it. The words'
+// input id sent again (the page trying again) brings none in twice.
+func (s *Server) doBringIn(ctx context.Context, c caller, ch string, st *api.SessionState, setup api.ChannelSetup, input string) {
 	if input != "" {
 		if _, again := s.broughtIn.LoadOrStore(input, true); again {
-			return nil
+			return
 		}
 	}
 	lead := len(s.ch.Agents(ch)) == 0
@@ -764,5 +772,4 @@ func (s *Server) bringIn(ctx context.Context, c caller, ch string, setup api.Cha
 		lead = false
 	}
 	s.membersChanged()
-	return nil
 }

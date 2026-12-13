@@ -94,7 +94,10 @@ export function inviteOnly(ch: string, cards: Card[]) {
  *  in (joining.tsx); the send refused, they go. */
 export function sentWith(ch: string, cards: Card[], sent: Promise<unknown>) {
   for (const c of cards) joining(ch, c.name, sent.then(() => "", () => null));
-  void sent.then(() => void queryClient.invalidateQueries({ queryKey: ["roles"] }), () => undeal(ch));
+  void sent.then(
+    () => (void queryClient.invalidateQueries({ queryKey: ["members", ch] }), void queryClient.invalidateQueries({ queryKey: ["roles"] })),
+    () => undeal(ch),
+  );
 }
 
 /** The fewest cards a hand has, as far as the agents and their models go. */

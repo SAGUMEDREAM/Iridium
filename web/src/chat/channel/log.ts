@@ -46,8 +46,6 @@ export class ChannelLog {
   readonly wrote = new Set<number>();
   /** The messages that came by an event since they were last drawn: each comes in once. */
   readonly born = new Set<number>();
-  /** Sent with agents to bring in, not answered yet: not drawn (send). */
-  private readonly bringing = new Set<Sent>();
   private coming: Promise<void> | undefined;
   private again = false;
   /** Where to read on from, when an event's message came further on than the next number: the
@@ -233,15 +231,9 @@ export class ChannelLog {
     return added.length > 0;
   }
 
-  /** What was sent from this page: its bubble under what the page has now. One that brings
-   *  agents in (Sent.members) is drawn only once the server answered: it is said after they
-   *  joined, so its bubble goes under their lines, not over them (kumo, 2026-12-08); till then
-   *  正在邀请 says they are coming (joining.tsx). */
+  /** What was sent from this page: its bubble under what the page has now (also when bringing
+   *  agents in with the words: the words land first, the invite lines follow under them). */
   send(s: Sent) {
-    if (s.members?.length) {
-      this.bringing.add(s);
-      return;
-    }
     this.placeAt(s);
     this.sent.push(s);
     this.version++;
@@ -250,10 +242,6 @@ export class ChannelLog {
   /** The server answered what was sent (its number, or why it failed): its message may be held
    *  already. A failed one is shown even if it was taken for come. */
   answered(s: Sent) {
-    if (this.bringing.delete(s)) {
-      this.placeAt(s);
-      if (!bubbleMsg(s, this.msgs)) this.sent.push(s);
-    }
     if (s.failed !== undefined && !this.sent.includes(s)) this.sent.push(s);
     this.settle();
     this.version++;
