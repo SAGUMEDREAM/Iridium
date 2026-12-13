@@ -129,18 +129,17 @@ kumo 2026-12-08：agent 不用自己查这个人有哪些电脑、是什么系�
 
 两层，和话的两层对应：
 
-- 会话的账：系统提示到哪次改动（`prompts/changes.json`）、名字、颜色、角色模型模式、角色说明和记忆的哈希、叫起次数、待办提过几次、等着下次说的提醒、等额度恢复接着做的那次叫起（`Back`）、上一个回合的工作频道（`Work`）、没说过的压缩（`Compacted`）、给过谁电脑的那一行（`Computers`，按人记哈希）。
+- 会话的账：进程启动时的系统提示哈希（`BaseSystem`、`BasePersona`）、当前未压缩上下文里已给过的 `<update>` 哈希（`ToldUpdate`）、名字、颜色、角色模型模式、角色说明哈希、叫起次数、待办提过几次、等着下次说的提醒、等额度恢复接着做的那次叫起（`Back`）、上一个回合的工作频道（`Work`）、没说过的压缩（`Compacted`）、给过谁电脑的那一行（`Computers`，按人记哈希）。
 - 频道的账（每个频道一份）：给到哪个进程、给过的成员表（哈希和表外的人）、频道名、文件夹组、叫起次数、待办提过几次。读到第几条是成员自己的（`channel_members.seen`），不在账上，压缩、重启也不动。
 
-存在库里（`ledgers` 表，迁移 69）。升级时已有的会话各记一份“系统提示是旧的”的账：第一次叫起收到全部 `<changed>`，成员表重给。之后新开的会话没有账，第一次叫起时记下，不说 `<changed>`。
-
-每次送 2、3、5 前拿账和现在比，只给不同的。
+存在库里（`ledgers` 表，迁移 69）。每次送 2、3、5 前拿账和现在比，只给不同的。
 
 | 来源 | 情况 | 结果 |
 | --- | --- | --- |
-| 系统 | 版本更新，提示改了 | 只给进程还拿着旧提示的（一直在跑的；续接时不重读提示的 Codex、agy）。`<iridium><changed reason>` 一行：只说和它有关的那条，原因取自仓库里改提示时写的一句，写成改了什么；改了的几节照现在的写在 `<prompt-now>` 里，注明只作参考：不回答、不引用、不概括（整节当话给时，Codex 把 `ir` 用法说回频道，2026-12-09）。驱动有开发者通道的不放进用户这一轮：Codex 用 `thread/inject_items` 作为 developer 消息（没有这个方法的旧 Codex 照放在这一轮）。Claude、pi、dsh 起进程（含续接）都重读提示，不用说 |
-| 系统 | 进程重启 | 系统提示重给；频道的账按进程号作废（账上记着给的是哪个进程，和现在的不同就当没给过，通知晚到也不怕）。Codex、agy 例外：续接的会话沿用开头那份系统提示（Codex 的 `developerInstructions`、agy 只在 `session/new` 给），改了的靠 `<changed>` 和 `<prompt-now>`（`agents.Info.KeepsPrompt`） |
-| 系统 | 上下文压缩 | 频道的账清掉（系统提示挂在进程上，压缩不动它）；下一份输入的 `<iridium>` 说一行工作频道；电脑那行按人重给 |
+| 系统 | 版本更新，提示改了 | 只给进程还拿着旧提示的（一直在跑的；续接时不重读提示的 Codex、agy）：`BaseSystem != 当前` 且 `ToldUpdate != 当前` 时，送一份精简的 `<update reason="updated">` 覆盖核心规则（工作频道、透传路径、`need`、`<at>`）。Codex 用 `thread/inject_items` 作为 developer 消息（旧 Codex 照放进这一轮）。Claude、pi、dsh 起进程（含续接）都重读提示，不送 |
+| 系统 | 版本更新，工具挂载改了 | `proc.json` 记启动时的驱动工具指纹（`ToolsHash`：hooks / MCP / extension / allow 规则）。进程空闲过 `givenFor` 后由 `reapOnce` 静默停掉，下次消息自动续接拉起新进程挂上新工具 |
+| 系统 | 进程重启 | 系统提示重给；频道的账按进程号作废（账上记着给的是哪个进程，和现在的不同就当没给过，通知晚到也不怕）。Codex、agy 例外：续接的会话沿用开头那份系统提示（Codex 的 `developerInstructions`、agy 只在 `session/new` 给），`BaseSystem` 保持旧值，靠 `<update>` 补齐（`agents.Info.KeepsPrompt`） |
+| 系统 | 上下文压缩 | 频道的账、`ToldUpdate` 和 `Computers` 清掉；下一份输入用同一份 `<update reason="compacted">` 重申工作频道、透传、`need`、`<at>`（`KeepsPrompt` 会话若中途改过角色，一并重补 `<role>`） |
 | 系统 | 这个回合的人的电脑变了 | 他的下一份输入的 `<iridium>` 里重给那一行 |
 | 系统 | 新回合的工作频道和上一个回合的不同 | `<iridium>` 里一行，带旧频道的 ID |
 | 人为 | 它的角色、模型、模式、记忆被人改了 | `<iridium><changed>` |
@@ -151,7 +150,7 @@ kumo 2026-12-08：agent 不用自己查这个人有哪些电脑、是什么系�
 | 人为 | 频道改名 | `<channel name named-by>` 是新的 |
 | 自己 | 自己改名字、颜色、角色说明，自己记的记忆 | 记到账上，不再告诉它 |
 
-压缩：四种 agent 压缩时 Ir 都收到 `NoticeCompacted`；Claude 的摘要在它的记录里读得到，只拿来统计压缩后还剩多少，不拿来判断。
+压缩：五种 agent 压缩时 Ir 都收到 `NoticeCompacted`（agy 除手动 `/compact` 外，按 `usage_update` 高水位骤降识别自动压缩；Codex 兼收 `thread/compacted` 兜底）；Claude 的摘要在它的记录里读得到，只拿来统计压缩后还剩多少，不拿来判断。
 
 ### 依赖注入
 

@@ -70,7 +70,11 @@ func (r *Relay) quotaNotice(n session.Notice) {
 		if !ok {
 			return
 		}
-		l = snapshot(f, ledger.Session{Prompt: assemble.Latest()})
+		l = snapshot(f, ledger.Session{
+			BaseSystem:  assemble.SystemHash(f.Self),
+			BasePersona: assemble.Hash(f.Self.Persona),
+			ToldUpdate:  assemble.UpdateHash(f.Self),
+		})
 	}
 	l.Back = &ledger.Back{Channel: c.Channel, Seq: c.Seq, Input: c.Input, At: n.Resets}
 	r.putLedger(id, l)

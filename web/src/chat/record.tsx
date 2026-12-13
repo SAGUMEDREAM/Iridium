@@ -112,11 +112,11 @@ export function RecordBody({ id, r, asGiven, plain, left, top, bottom, onJump }:
   const cwd = s.cwd ?? row?.cwd ?? "";
   const running = shown.flatMap((b) => (b.kind === "running" ? [b.tool] : []));
   const rawRows = shown.filter((b) => b.kind !== "running");
-  // Deduplicate Codex <prompt-now> developer blocks when the next user block's matched injection
-  // already carries the exact same <prompt-now> text.
+  // Deduplicate Codex <update> / historical <prompt-now> developer blocks when the next user
+  // block's matched injection already carries the exact same text.
   const rows = asGiven
     ? rawRows.filter((b, i) => {
-        if (b.kind !== "system" || b.event !== "iridium" || !b.text?.startsWith("<prompt-now ")) return true;
+        if (b.kind !== "system" || b.event !== "iridium" || (!b.text?.startsWith("<update ") && !b.text?.startsWith("<prompt-now "))) return true;
         const next = rawRows[i + 1];
         const nextRec = next && next.kind === "user" ? givenAt(next) : undefined;
         return !nextRec?.text.includes(b.text);

@@ -5,6 +5,7 @@ import "testing"
 func TestParseFramed(t *testing.T) {
 	in := Of(
 		IridiumPart(Iridium{
+			Update:    UpdateBlock(Update{Reason: "updated", Agent: "claude", IR: true, Channel: "dev", ChannelID: "c1"}),
 			TodoName:  true,
 			Computers: "kumo's computers: host@Kumo-2 (Linux)",
 			Events:    []string{"hello event"},
@@ -26,7 +27,7 @@ func TestParseFramed(t *testing.T) {
 	if got[0].Kind != KindIridium || got[1].Kind != KindChannel {
 		t.Fatalf("kinds: %+v", got)
 	}
-	wantIridium := []string{"todo", "computers", "events"}
+	wantIridium := []string{"prompt", "todo", "computers", "events"}
 	if len(got[0].Sections) != len(wantIridium) {
 		t.Fatalf("iridium sections: %+v", got[0].Sections)
 	}

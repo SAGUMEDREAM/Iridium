@@ -328,13 +328,17 @@ func parseIridiumBlock(block, body string) PartSize {
 				}
 				changed = append(changed, strings.Join(buf, "\n"))
 			}
-		case strings.HasPrefix(l, "<prompt-now"):
+		case strings.HasPrefix(l, "<update "), strings.HasPrefix(l, "<prompt-now"):
+			closeTag := "</update>"
+			if strings.HasPrefix(l, "<prompt-now") {
+				closeTag = "</prompt-now>"
+			}
 			buf := []string{l}
-			if !strings.Contains(l, "</prompt-now>") {
+			if !strings.Contains(l, closeTag) {
 				for i+1 < len(lines) {
 					i++
 					buf = append(buf, lines[i])
-					if strings.Contains(lines[i], "</prompt-now>") {
+					if strings.Contains(lines[i], closeTag) {
 						break
 					}
 				}

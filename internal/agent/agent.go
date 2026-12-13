@@ -5,6 +5,8 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"regexp"
 	"strings"
@@ -442,3 +444,13 @@ func GetEnv(env []string, k string) string {
 
 // ErrNoProgram: the agent's program is not there, as for a few seconds while it updates itself.
 var ErrNoProgram = errors.New("agent program not found")
+
+// HashBytes returns a short 12-hex-digit fingerprint of parts (used for driver tool contracts).
+func HashBytes(parts ...[]byte) string {
+	h := sha256.New()
+	for _, p := range parts {
+		h.Write(p)
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil)[:6])
+}

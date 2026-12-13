@@ -609,9 +609,16 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 	}
 	// What it was told of itself (none in a ledger of before: what it had is not known). Its name
 	// in one of before names were its own (namesSince) was another thing: no change.
-	if had && l.Prompt < namesSince {
+	if had && l.BaseSystem == "" && l.Prompt < namesSince {
 		l.Name = f.Self.Name
 	}
+	if had && l.BasePersona == "" && l.Persona != "" {
+		l.BasePersona = l.Persona
+	}
+	sysHash := assemble.SystemHash(f.Self)
+	updHash := assemble.UpdateHash(f.Self)
+	personaHash := assemble.Hash(f.Self.Persona)
+	personaChanged := false
 	if had && !fresh {
 		s := f.Self
 		if s.Dir != "" && l.Dir != "" && s.Dir != l.Dir {
@@ -628,8 +635,9 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 		if f.Mode != l.Mode && f.Mode != "" && l.Mode != "" {
 			w.Changed = append(w.Changed, assemble.ChangedMode(f.Mode))
 		}
-		if assemble.Hash(s.Persona) != l.Persona {
+		if personaHash != l.Persona {
 			w.Changed = append(w.Changed, assemble.ChangedPersona(s))
+			personaChanged = true
 		}
 	}
 	// Its colour, which no system prompt gives: told however it starts. None in a ledger of before
@@ -639,15 +647,34 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 	}
 	color := f.Color
 	l.Color = &color
-	// The system prompt changed since it was given its own (a release): the reasons of
-	// its changes, and the sections as they are now (its process holds the older ones: a
-	// process started since was given them, l.Prompt then Latest). One kept before the ledger was is told all of them once.
-	if l.Prompt < assemble.Latest() && !fresh {
-		w.Changed = append(w.Changed, assemble.ChangedSince(f.Self, l.Prompt)...)
-		w.Prompt = assemble.PromptNow(f.Self, l.Prompt)
+	compacted := l.Compacted
+	// Re-inject <role> after compaction if the persona was edited since the process's system prompt
+	// was created (KeepsPrompt sessions keep their initial system prompt across resumes).
+	if compacted > 0 && !fresh && !personaChanged && f.Self.Persona != "" && l.BasePersona != personaHash {
+		w.Changed = append(w.Changed, assemble.ChangedPersona(f.Self))
+	}
+	// Unified <update> digest: injected after compaction, or once when the process's base system
+	// prompt differs from the current release and this digest is not yet live in its context.
+	chName, chID := "", ""
+	if work.Channel != "" {
+		chName = r.channelName(work.Channel)
+		chID = r.idAt(work.Channel, work.Node)
+	}
+	ir := f.Self.IR && r.host.HasIR(to)
+	switch {
+	case compacted > 0:
+		w.Update = assemble.UpdateBlock(assemble.Update{Reason: "compacted", Agent: f.Self.Agent, IR: ir, Channel: chName, ChannelID: chID})
+		l.ToldUpdate = updHash
+	case !fresh && l.BaseSystem != sysHash && l.ToldUpdate != updHash:
+		w.Update = assemble.UpdateBlock(assemble.Update{Reason: "updated", Agent: f.Self.Agent, IR: ir, Channel: chName, ChannelID: chID})
+		l.ToldUpdate = updHash
+	}
+	if fresh {
+		l.BaseSystem = sysHash
+		l.BasePersona = personaHash
+		l.ToldUpdate = updHash
 	}
 	l = snapshot(f, l)
-	l.Prompt = assemble.Latest()
 	// A name and a colour to choose, where it lacks either (asked together, at one cadence).
 	if call {
 		l.Calls++
@@ -666,22 +693,13 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 			l.NameAt = 0
 		}
 	}
-	// Its work channel, where it may take it for one to post in with message.create (agents
-	// posted their replies there twice): after a compaction, the first input of a turn; a turn
-	// whose channel is another than its last's (none for its first turn). Only to one with ir.
+	// A turn whose work channel changed from its previous turn's (none for its first turn).
 	var mine []string
-	compacted := 0
-	if work.Channel != "" {
-		ir := r.host.HasIR(to)
-		if compacted = l.Compacted; compacted > 0 && ir {
-			mine = append(mine, assemble.Compacted(r.channelName(work.Channel)))
+	if work.Channel != "" && work.New {
+		if l.Work != "" && l.Work != work.Channel && ir {
+			mine = append(mine, assemble.WorkMoved(chName, r.channelName(l.Work), r.idAt(l.Work, work.Node)))
 		}
-		if work.New {
-			if l.Work != "" && l.Work != work.Channel && ir {
-				mine = append(mine, assemble.WorkMoved(r.channelName(work.Channel), r.channelName(l.Work), r.idAt(l.Work, work.Node)))
-			}
-			l.Work = work.Channel
-		}
+		l.Work = work.Channel
 	}
 	// The computers of the person the input is for, that it need not look them up (kumo,
 	// 2026-12-08): once for each person, again after a compaction or where they changed.
@@ -708,10 +726,11 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 		// kept since these words were made: told next time.
 		if cur, ok := r.ledger.SessionLedger(to); ok {
 			l.Back = cur.Back
-			// Compacted again meanwhile: told next time, the computers too.
+			// Compacted again meanwhile: told next time, the computers and update digest too.
 			l.Compacted = max(0, cur.Compacted-compacted)
 			if l.Compacted > 0 {
 				l.Computers = nil
+				l.ToldUpdate = ""
 			}
 			for _, n := range cur.Notes {
 				if !slices.Contains(told, n) {
@@ -874,14 +893,16 @@ func (r *Relay) started(n session.Notice) {
 	if n.Kept {
 		return // its first system prompt holds: told what changed since, at its next call
 	}
-	l.Prompt = assemble.Latest()
+	l.BaseSystem = assemble.SystemHash(f.Self)
+	l.BasePersona = assemble.Hash(f.Self.Persona)
+	l.ToldUpdate = assemble.UpdateHash(f.Self)
 	if err := r.ledger.PutSessionLedger(n.Session, snapshot(f, l)); err != nil {
 		r.logf("relay: keeping the ledger of %s: %v", n.Session, err)
 	}
 }
 
-// compacted: session id's context was compacted, one this Iridium runs (ownHome): its next input
-// says where its output goes (ownWords). One with no ledger yet was never told anything.
+// compacted: session id's context was compacted, one this Iridium runs (ownHome): clears the
+// live update digest and computers cache so the next input re-injects <update> (ownWords).
 func (r *Relay) compacted(id string) {
 	r.lmu.Lock()
 	defer r.lmu.Unlock()
@@ -890,6 +911,7 @@ func (r *Relay) compacted(id string) {
 		return
 	}
 	l.Compacted++
+	l.ToldUpdate = ""
 	l.Computers = nil
 	if err := r.ledger.PutSessionLedger(id, l); err != nil {
 		r.logf("relay: keeping the ledger of %s: %v", id, err)
@@ -1003,7 +1025,11 @@ func (r *Relay) LinkedRecord(id string, call session.Call, text string, person *
 		} else if parsed, ok := assemble.ParseFramed(text); ok {
 			parts = append(parts, parsed...)
 		} else {
-			parts = append(parts, assemble.Input(text).Record().Parts...)
+			parts = append(parts, assemble.PartSize{
+				Kind:     assemble.KindMessage,
+				Sections: []assemble.SectionSize{{Name: "words", Chars: assemble.Chars(text)}},
+				Chars:    assemble.Chars(text),
+			})
 		}
 	}
 	var kind assemble.Kind

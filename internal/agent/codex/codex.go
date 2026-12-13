@@ -190,10 +190,16 @@ type Driver struct {
 	// subs: the threads of this conversation's subagents (theirs too), each true while it works.
 	subs map[string]bool
 	// compact: a /compact went out; the next turn is its own. compactTurn: that turn's id.
-	compact     bool
-	compactTurn string
-	compactDone chan struct{}
-	compactAt   int // the context before a compaction item
+	compact       bool
+	compactTurn   string
+	compactDone   chan struct{}
+	compactAt     int  // the context before a compaction item
+	compactedTurn bool // emitted Compacted in the current turn (dedups item vs thread/compacted)
+}
+
+// ToolsHash fingerprints the MCP passthrough server contract attached at thread start/resume.
+func ToolsHash() string {
+	return agent.HashBytes([]byte(passthrough.Server), []byte("ir _file mcp"), []byte(strings.Join(passthrough.EnvVars, ",")))
 }
 
 func New(o Options) *Driver {
@@ -472,7 +478,7 @@ func (d *Driver) resetLocked() {
 	if d.compactDone != nil {
 		close(d.compactDone)
 	}
-	d.compact, d.compactTurn, d.compactDone = false, "", nil
+	d.compact, d.compactTurn, d.compactDone, d.compactedTurn = false, "", nil, false
 	d.readyErr = nil
 	d.thread, d.model, d.effort, d.version = "", "", "", ""
 	d.models, d.usage, d.asks = nil, nil, nil
@@ -1092,6 +1098,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 			return nil
 		}
 		d.turn = t.ID
+		d.compactedTurn = false
 		if d.compact && d.compactTurn == "" {
 			d.compactTurn = t.ID
 		}
@@ -1139,6 +1146,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 			if d.usage != nil {
 				c.After = d.usage.Last.Total
 			}
+			d.compactedTurn = true
 			d.EmitLocked(c)
 			if d.state == agent.Compacting {
 				d.move(agent.Running, "")
@@ -1180,12 +1188,24 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		}
 	case "account/rateLimits/updated":
 		d.rated(p.RateLimits)
+	case "thread/compacted":
+		if !d.compactedTurn {
+			c := agent.Compacted{Before: d.compactAt}
+			if d.usage != nil {
+				c.After = d.usage.Last.Total
+			}
+			d.compactedTurn = true
+			d.EmitLocked(c)
+			if d.state == agent.Compacting {
+				d.move(agent.Running, "")
+			}
+		}
 	case "turn/completed":
 		d.completed(p.Turn)
 	case "thread/status/changed", "thread/started", "configWarning", "remoteControl/status/changed", "account/updated",
 		"mcpServer/startupStatus/updated", "deprecationNotice", "turn/moderationMetadata", "thread/goal/cleared",
 		"hook/started", "hook/completed", "thread/settings/updated", "turn/diff/updated", "thread/queue/changed",
-		"thread/name/updated", "skills/changed", "turn/plan/updated", "thread/compacted":
+		"thread/name/updated", "skills/changed", "turn/plan/updated":
 	default:
 		d.Note(m.Method)
 	}
@@ -1479,7 +1499,7 @@ func (d *Driver) completed(raw json.RawMessage) {
 		d.EmitLocked(u)
 	}
 	d.run = agent.Tokens{}
-	d.turn, d.starting = "", false
+	d.turn, d.starting, d.compactedTurn = "", false, false
 	if compact {
 		d.endCompactLocked()
 	}

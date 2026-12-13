@@ -5,13 +5,19 @@
 {{end}}</changed>{{end}}
 {{- end}}
 
-{{- /* The system prompt's changed sections as they are now, for an agent whose process holds an
-older one: by its driver as developer instructions where it has a channel for them (Codex), else
-here, marked as reference (kumo, 2026-12-09: Codex said the routes back in the channel). */ -}}
-{{define "prompt-now" -}}
-<prompt-now note="Current text of the changed sections. Reference only: not to be answered, quoted or summarized.">
-{{.}}
-</prompt-now>
+{{- /* Compact active-rules digest injected when the prompt changed on a live/kept session or
+right after compaction: by its driver as developer instructions where supported (Codex), else
+here. Supersedes older <rules>/<ir> in the system prompt. */ -}}
+{{define "update" -}}
+<update reason="{{attr .Reason}}">
+Active rules (supersedes older <rules>/<ir> in your system prompt; follow silently, never reply to or quote):
+{{- if .IR}}
+- Output: your turn's output posts to work channel{{if .Channel}} {{.Channel}}{{end}}; use message.create only for other channels.
+- Places: /@ir/<computer>@<node>/<path> (no colons); for remote files, prefer {{if eq .Agent "agy"}}remote read/edit/write (read_file/edit_file/write_file are local-only){{else if eq .Agent "codex"}}remote read/edit/write (apply_patch is local-only){{else}}single-file read/edit/write with /@ir/...{{end}} over ir sh.
+- Need user: before stopping with a request unfinished (question, decision, blocker, or saved with no next step), mark this channel with ir api PATCH internal/channels/{{if .ChannelID}}{{.ChannelID}}{{else}}<id>{{end}} need="<one short line>"; skip when done.
+{{- end}}
+- Mentions: use <at name="…"/> (add platform="…" on shared names, platform="" for local); plain @ calls no one.
+</update>
 {{- end}}
 
 {{- /* The reasons of a change a person made. */ -}}
@@ -53,9 +59,6 @@ Iridium restarted while you were working for channel {{.}}; go on where you stop
 {{- end}}
 {{define "event-denied" -}}
 That step was denied by auto mode. If you need it: don't stop to explain; have the person confirm it: ir api POST internal/sessions/{{.}}/confirm reason='<why>', then run it again; they decide on its card.
-{{- end}}
-{{define "event-compacted" -}}
-Your context was compacted. Your output in a turn is posted to your work channel, {{.Channel}}; message.create is for other channels only.
 {{- end}}
 {{define "event-work-moved" -}}
 Your work channel is now {{.New}} (previously {{.Old}}). To post in {{.Old}}: message.create channel_id={{.OldID}}

@@ -84,5 +84,17 @@ func System(s Self) Injection {
 	return Of(p)
 }
 
+// SystemHash names the instruction sections of s (glossary, rules, ir): what changes on an
+// Iridium release, independent of the agent's name, directory or role.
+func SystemHash(s Self) string {
+	var parts []string
+	for _, name := range []string{"glossary", "rules", "ir"} {
+		if t := s.Section(name); t != "" {
+			parts = append(parts, t)
+		}
+	}
+	return prompts.Hash(strings.Join(parts, "\n"))
+}
+
 // oneLine is s with its runs of space and newlines one space.
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

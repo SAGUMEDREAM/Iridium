@@ -11,9 +11,9 @@ import (
 // chooses them (the ledger); here they are written.
 type Iridium struct {
 	Changed []Changed
-	// Prompt: the system prompt's changed sections as they are now (PromptNow), "" none: for an
-	// agent whose process holds an older system prompt (a <changed> says only why).
-	Prompt string
+	// Update: compact active-rules <update> digest (UpdateBlock), "" none: sent when the process
+	// holds an older system prompt or right after compaction.
+	Update string
 	// The naming prompt includes the active names here and free suggestions.
 	TodoName, TodoColor      bool
 	Taken, Suggestions, Free []string
@@ -22,6 +22,15 @@ type Iridium struct {
 	Computers string
 	// Events: lines of what happened (Event), in order.
 	Events []string
+}
+
+// Update is the data for the compact <update> digest template (iridium.tmpl update).
+type Update struct {
+	Reason    string
+	Agent     string
+	IR        bool
+	Channel   string
+	ChannelID string
 }
 
 // Todo is what the to-do of a name and a colour is written of (iridium.tmpl todo-name).
@@ -39,11 +48,11 @@ type Changed struct {
 
 // Empty: nothing to say.
 func (w Iridium) Empty() bool {
-	return len(w.Changed) == 0 && w.Prompt == "" && !w.TodoName && !w.TodoColor && w.Computers == "" && len(w.Events) == 0
+	return len(w.Changed) == 0 && w.Update == "" && !w.TodoName && !w.TodoColor && w.Computers == "" && len(w.Events) == 0
 }
 
-// IridiumPart is w written: <iridium> with its sections changed, todo and events; an empty part
-// for nothing to say.
+// IridiumPart is w written: <iridium> with its sections changed, prompt, todo and events; an empty
+// part for nothing to say.
 func IridiumPart(w Iridium) Part {
 	if w.Empty() {
 		return Part{Kind: KindIridium}
@@ -54,8 +63,8 @@ func IridiumPart(w Iridium) Part {
 		changed = append(changed, prompts.Must("changed", c))
 	}
 	p.Sections = append(p.Sections, Section{Name: "changed", Text: strings.Join(changed, "\n")})
-	if w.Prompt != "" {
-		p.Sections = append(p.Sections, Section{Name: "prompt", Text: prompts.Must("prompt-now", w.Prompt)})
+	if w.Update != "" {
+		p.Sections = append(p.Sections, Section{Name: "prompt", Text: w.Update})
 	}
 	if w.TodoName || w.TodoColor {
 		t := Todo{Name: w.TodoName, Color: w.TodoColor, Free: w.Free}
@@ -96,24 +105,6 @@ func ComputersLine(person string, cs []Computer) string {
 		}
 	}
 	return prompts.Must("computers", map[string]any{"Person": person, "List": list})
-}
-
-// PromptChanged is what tells a session the system prompt's section changed since it was given
-// one: the reasons of its changes (prompts/changes.json), one <changed> a section. The reasons
-// alone, each what changed: the section again whole, in the user's turn, was taken for a message
-// and its tool instructions said back in the channel (Codex; kumo, 2026-12-09).
-func PromptChanged(cs []prompts.Change) []Changed {
-	var out []Changed
-	at := map[string]int{}
-	for _, c := range cs {
-		if i, ok := at[c.Section]; ok {
-			out[i].Reason += "; " + c.Reason
-			continue
-		}
-		at[c.Section] = len(out)
-		out = append(out, Changed{Reason: c.Reason})
-	}
-	return out
 }
 
 // The changes a person made, as a <changed> tells them: why, and the section now where it has one.
@@ -168,59 +159,42 @@ type Approval struct {
 // ApproveRequest is the concise event sent to an agent designated as a permission approver.
 func ApproveRequest(a Approval) string { return prompts.Must("event-approve", a) }
 
-// Latest is the number of the system prompt's last change (prompts/changes.json): what one made
-// now has.
-func Latest() int { return prompts.Latest() }
+// UpdateBlock renders the compact <update> digest for reason ("updated" or "compacted").
+func UpdateBlock(u Update) string { return prompts.Must("update", u) }
 
-// ChangedSince are the changes of the system prompt of s after change n, its sections it has.
-func ChangedSince(s Self, n int) []Changed { return PromptChanged(prompts.Since(n, s.Has)) }
-
-// PromptNow is the sections of the system prompt of s changed after change n, as they are now,
-// in the system prompt's order ("" none): what an agent whose process holds the older one lacks.
-func PromptNow(s Self, n int) string {
-	changed := map[string]bool{}
-	for _, c := range prompts.Since(n, s.Has) {
-		changed[c.Section] = true
-	}
-	var out []string
-	for _, name := range SystemSections {
-		if t := s.Section(name); changed[name] && t != "" {
-			out = append(out, t)
-		}
-	}
-	return strings.Join(out, "\n")
+// UpdateHash names the active-rules <update> digest for s, independent of reason and channel.
+func UpdateHash(s Self) string {
+	return prompts.Hash(UpdateBlock(Update{Agent: s.Agent, IR: s.IR}))
 }
 
-const promptOpen, promptClose = "<prompt-now ", "</prompt-now>"
+const updateOpen, updateClose = "<update ", "</update>"
 
-// TakePrompt takes the system prompt's sections (Iridium's <prompt-now>) out of in, for a driver
-// that gives them as the agent's developer instructions rather than in the user's turn: them,
-// the block whole ("" none), and in without it. The same block wherever in came from (a channel's
-// call, another Iridium's), as text.
+// TakePrompt takes Iridium's <update> block out of in, for a driver that gives it as developer
+// instructions rather than in the user's turn (Codex): the block whole ("" none), and in without
+// it. If removing the block leaves an empty <iridium> wrapper, that wrapper is stripped too; if
+// nothing else remains in the input, the block stays in the turn.
 func TakePrompt(in Injection) (prompt string, rest Injection) {
 	text := in.String()
-	i := strings.Index(text, "\n"+promptOpen)
+	i := strings.Index(text, "\n"+updateOpen)
 	if !strings.HasPrefix(text, "<iridium>\n") || i < 0 {
 		return "", in
 	}
-	j := strings.Index(text[i:], "\n"+promptClose+"\n")
+	j := strings.Index(text[i:], "\n"+updateClose+"\n")
 	if j < 0 {
 		return "", in
 	}
-	j += i + len("\n"+promptClose)
-	return text[i+1 : j], Input(text[:i] + text[j:])
+	j += i + len("\n"+updateClose)
+	rem := text[:i] + text[j:]
+	if rem == "<iridium>\n</iridium>" {
+		return "", in
+	}
+	rem = strings.TrimPrefix(rem, "<iridium>\n</iridium>\n")
+	return text[i+1 : j], Input(rem)
 }
 
 // AutoDenied is the event told an agent (session id) whose step its auto mode denied: a person may
 // confirm it (POST internal/sessions/<id>/confirm), rather than the agent stopping to explain.
 func AutoDenied(id string) string { return prompts.Must("event-denied", id) }
-
-// Compacted is the event told an agent at its first input after its context was compacted: its
-// output in a turn is posted to its work channel (channel, its name), message.create is for the
-// others (agents posted their replies there twice).
-func Compacted(channel string) string {
-	return prompts.Must("event-compacted", map[string]string{"Channel": channel})
-}
 
 // WorkMoved is the event told an agent whose turn's work channel (now, its name) is another than
 // its last turn's (old, its name; oldID, its id): how to post there.

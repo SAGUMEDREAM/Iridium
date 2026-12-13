@@ -34,6 +34,9 @@ const ExtensionFile = "iridium-approval.ts"
 // PassthroughFile is the remote single-file passthrough extension's name.
 const PassthroughFile = "iridium-fs.ts"
 
+// ToolsHash fingerprints the embedded extensions loaded at launch.
+func ToolsHash() string { return agent.HashBytes(approvalSource, passthroughSource) }
+
 // MaxLine: longer output lines are skipped with a protocol error.
 const MaxLine = 64 << 20
 

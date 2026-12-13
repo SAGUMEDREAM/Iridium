@@ -99,6 +99,7 @@ type procMeta struct {
 	InStart  int64  `json:"inStart,omitempty"`
 	Started  int64  `json:"started"`
 	Via      string `json:"via,omitempty"`
+	Tools    string `json:"tools,omitempty"`
 }
 
 // Hosted is one session Iridium hosts.
@@ -141,6 +142,7 @@ type Hosted struct {
 	pick       string
 	in         *hold.Input
 	proc       int
+	procTools  string
 	live       bool
 	starting   bool
 	stopAsked  bool
@@ -479,7 +481,8 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 		return err
 	}
 	_ = os.Remove(filepath.Join(h.dir, fileStop))
-	pm := procMeta{Proc: proc, OutStart: hold.OutSize(h.dir), InStart: hold.InSize(h.dir), Started: time.Now().UnixMilli(), Via: via}
+	tools := agents.ToolsHash(h.meta.Agent)
+	pm := procMeta{Proc: proc, OutStart: hold.OutSize(h.dir), InStart: hold.InSize(h.dir), Started: time.Now().UnixMilli(), Via: via, Tools: tools}
 	if err := writeJSON(filepath.Join(h.dir, fileProc), pm); err != nil {
 		return err
 	}
@@ -500,7 +503,7 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 	}
 	ready := make(chan struct{})
 	h.mu.Lock()
-	h.in, h.live, h.lastActive, h.stopAsked, h.ready = in, true, time.Now(), false, ready
+	h.in, h.procTools, h.live, h.lastActive, h.stopAsked, h.ready = in, tools, true, time.Now(), false, ready
 	h.stopAt, h.stopStep = time.Time{}, 0
 	h.shownAt = h.lastActive
 	h.mu.Unlock()
@@ -571,7 +574,7 @@ func (h *Hosted) adopt() error {
 		inRep = hold.OpenInReplay(h.dir, pm.InStart, hold.InSize(h.dir), pm.OutStart)
 	}
 	h.mu.Lock()
-	h.in, h.live, h.lastActive, h.ready = in, true, active, ready
+	h.in, h.procTools, h.live, h.lastActive, h.ready = in, pm.Tools, true, active, ready
 	h.shownAt = shown
 	h.mu.Unlock()
 	h.drv.Attach(in.WriteLine, pm.Proc)
@@ -952,6 +955,20 @@ func (h *Hosted) idleSince() (bool, time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.caught.Load() && h.idleLocked(), h.lastActive
+}
+
+// toolsStale reports whether a live, idle process was started with an outdated driver tool
+// contract (hooks, MCP servers, extensions, or static allow rules) and has been idle long enough
+// to stop cleanly so the next turn resumes with the current contract.
+func (h *Hosted) toolsStale() bool {
+	want := agents.ToolsHash(h.meta.Agent)
+	if want == "" {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.caught.Load() && h.idleLocked() && len(h.queue) == 0 &&
+		h.procTools != want && time.Since(h.givenAt) >= givenFor && time.Since(h.lastActive) >= givenFor
 }
 
 func (h *Hosted) idleLocked() bool {

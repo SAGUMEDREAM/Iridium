@@ -107,7 +107,7 @@ func codexBlocks(off int64, raw []byte, max int, sources Sources) []api.Block {
 				}
 			}
 			text := strings.TrimSpace(strings.Join(out, "\n\n"))
-			if strings.HasPrefix(text, "<prompt-now ") {
+			if strings.HasPrefix(text, "<update ") || strings.HasPrefix(text, "<prompt-now ") {
 				add(api.Block{Kind: api.BlockKindSystem, Event: api.SystemEventIridium, Text: text})
 				return blocks
 			}

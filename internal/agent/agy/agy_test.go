@@ -1088,6 +1088,34 @@ func TestCompact(t *testing.T) {
 	}
 }
 
+// Auto-compaction in agy emits no dedicated ACP event; a sharp live drop from a high usage_update
+// baseline records and emits Compacted, while a model switch resets the baseline so it does not.
+func TestAutoCompact(t *testing.T) {
+	r := newRig(t)
+	r.open("")
+	r.feed(upd(`{"sessionUpdate":"usage_update","used":120000,"size":1048576}`))
+	r.take()
+	// Minor drop does not trigger.
+	r.feed(upd(`{"sessionUpdate":"usage_update","used":90000,"size":1048576}`))
+	if c := find[agent.Compacted](r.take()); len(c) != 0 {
+		t.Fatalf("minor drop triggered compaction: %+v", c)
+	}
+	// >=40% drop from >=50k triggers Compacted.
+	r.feed(upd(`{"sessionUpdate":"usage_update","used":30000,"size":1048576}`))
+	evs := r.take()
+	if c := find[agent.Compacted](evs); len(c) != 1 || c[0].Before != 90000 || c[0].After != 30000 {
+		t.Fatalf("auto-compaction = %+v, want before=90000 after=30000", c)
+	}
+	// Model switch clears the baseline so a lower usage_update afterwards is not mistaken for compaction.
+	r.feed(upd(`{"sessionUpdate":"usage_update","used":150000,"size":1048576}`))
+	r.take()
+	r.feed(upd(`{"sessionUpdate":"config_option_update","configOptions":[{"id":"model","currentValue":"other-model","options":[{"value":"other-model","name":"Other"}]}]}`))
+	r.feed(upd(`{"sessionUpdate":"usage_update","used":20000,"size":1048576}`))
+	if c := find[agent.Compacted](r.take()); len(c) != 0 {
+		t.Fatalf("model switch falsely triggered compaction: %+v", c)
+	}
+}
+
 // When a second prompt is queued while the first is still running, current agy finishes the first
 // prompt with its own per-prompt usage before running the second. Both prompts' usage must be
 // emitted rather than dropping the earlier prompt's usage when outstanding is still non-empty.

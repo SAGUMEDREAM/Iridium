@@ -378,11 +378,11 @@ func TestAcrossIridiums(t *testing.T) {
 	if got, _ := g.r.Linked("a", c9, in, nil, true); got != in {
 		t.Errorf("told twice: %q", got)
 	}
-	// Compacted, then called in c8: told where its turn's output goes, by the channels' names
-	// (their IDs here node-l1's), c9 as l1's ir names it.
+	// Compacted, then called in c8: gets <update reason="compacted"> naming work channel c8
+	// (and c8 as l1's ir names it), plus work-moved pointing back to c9.
 	g.notice("a", "", session.Notice{Kind: session.NoticeCompacted})
 	got, _ = g.r.Linked("a", session.Call{Ir: "l1", Channel: "c8", Kind: session.CallWords}, in, nil, true)
-	if !strings.Contains(got, "posted to your work channel, room node-l1/c8;") || !strings.Contains(got, "To post in room node-l1/c9: message.create channel_id=c9\n") {
+	if !strings.Contains(got, `<update reason="compacted">`) || !strings.Contains(got, "work channel room node-l1/c8;") || !strings.Contains(got, "internal/channels/c8") || !strings.Contains(got, "To post in room node-l1/c9: message.create channel_id=c9\n") {
 		t.Errorf("its work channel: %q", got)
 	}
 	// A turn it began itself is the one's that drives it, this one (Whose): l1's call waits for
@@ -579,35 +579,34 @@ func TestCwdFromOldLedger(t *testing.T) {
 	}
 }
 
-// A release changed the system prompt (docs/inputs.md "账"): an agent whose process holds the
-// older one (running on, or resumed by a driver that keeps its first: Kept) is told why in one
-// line and given the sections as they are now, marked reference; one whose process started since
-// was given them with its system prompt, and is told nothing.
+// A release changed the system prompt (docs/inputs.md "账"): an agent whose process holds an
+// older base system prompt (running on, or resumed by a driver that keeps its first: Kept) gets
+// the compact <update reason="updated"> digest once; one whose process started anew reads the
+// current system prompt and gets nothing; after compaction, <update reason="compacted"> is
+// re-injected (along with <role> if the persona changed since process start).
 func TestPromptChanged(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 0, "a")
 	f := g.withFacts("a")
 	g.call("c1", "a", "one")
-	previous := assemble.Latest() - 1
-	changed := assemble.PromptNow(f.self["a"].Self, previous)
 	behind := func() {
 		g.r.Lock("a")()
 		l, ok := g.r.ledger.SessionLedger("a")
 		if !ok {
 			t.Fatal("missing session ledger")
 		}
-		l.Prompt = previous
+		l.BaseSystem = "older-sys"
+		l.ToldUpdate = "older-upd"
 		if err := g.r.ledger.PutSessionLedger("a", l); err != nil {
 			t.Fatal(err)
 		}
 	}
-	told := func(got string) bool {
-		// The section the latest change is of, given whole (prompts/changes.json).
-		return strings.Contains(got, "\"></changed>\n<prompt-now note=") && changed != "" && strings.Contains(got, changed) && strings.Contains(got, "\n</prompt-now>\n")
+	told := func(got, reason string) bool {
+		return strings.Contains(got, `<update reason="`+reason+`">`) && strings.Contains(got, "\n</update>\n") && strings.Contains(got, "internal/channels/c1")
 	}
-	// Running on.
+	// Running on with outdated base prompt.
 	behind()
-	if got := g.call("c1", "a", "two"); !told(got) {
+	if got := g.call("c1", "a", "two"); !told(got, "updated") {
 		t.Errorf("running on:\n%s", got)
 	}
 	if got := g.call("c1", "a", "three"); strings.Contains(got, "<iridium>") {
@@ -616,14 +615,27 @@ func TestPromptChanged(t *testing.T) {
 	// Started anew, its system prompt read again (Claude, pi, dsh).
 	behind()
 	g.notice("a", "", session.Notice{Kind: session.NoticeStarted})
-	if got := g.call("c1", "a", "four"); strings.Contains(got, "<changed") || strings.Contains(got, "<prompt-now") {
+	if got := g.call("c1", "a", "four"); strings.Contains(got, "<update ") {
 		t.Errorf("started anew:\n%s", got)
 	}
-	// Resumed keeping its first (Codex, agy).
+	// Resumed keeping its first (Codex, agy): still gets <update reason="updated">.
 	behind()
 	g.notice("a", "", session.Notice{Kind: session.NoticeStarted, Kept: true})
-	if got := g.call("c1", "a", "five"); !told(got) {
+	if got := g.call("c1", "a", "five"); !told(got, "updated") {
 		t.Errorf("kept:\n%s", got)
+	}
+	// After compaction: <update reason="compacted"> is re-injected even though ToldUpdate was
+	// already current; an edited persona on a Kept session is also restored.
+	s := f.self["a"]
+	s.Self.Persona = "strict reviewer"
+	f.self["a"] = s
+	g.call("c1", "a", "six") // persona change delivered once
+	g.notice("a", "", session.Notice{Kind: session.NoticeCompacted})
+	if got := g.call("c1", "a", "seven"); !told(got, "compacted") || !strings.Contains(got, "<role>\nstrict reviewer\n</role>") {
+		t.Errorf("after compaction:\n%s", got)
+	}
+	if got := g.call("c1", "a", "eight"); strings.Contains(got, "<update ") {
+		t.Errorf("compacted update repeated:\n%s", got)
 	}
 }
 

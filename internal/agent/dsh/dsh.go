@@ -53,6 +53,9 @@ const (
 	PassthroughPatchFile = "dsh-fs.yml"
 )
 
+// ToolsHash fingerprints the embedded passthrough module loaded at launch.
+func ToolsHash() string { return agent.HashBytes(passthroughSource) }
+
 func passthroughPatch(moduleURL string) []byte {
 	quoted := "'" + strings.ReplaceAll(moduleURL, "'", "''") + "'"
 	return []byte("- insert:\n    - id: iridium-fs\n      name: " + quoted + "\n")

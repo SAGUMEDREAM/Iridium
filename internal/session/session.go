@@ -1171,6 +1171,13 @@ func (m *Manager) reapOnce() {
 			h.pressStop(m.ctx)
 			continue
 		}
+		if h.toolsStale() {
+			m.o.Logf("session %s: agent tools outdated, stopping idle process to refresh on next turn", h.id)
+			if err := h.stop(m.ctx); err != nil {
+				m.o.Logf("session %s: %v", h.id, err)
+			}
+			continue
+		}
 		if idle, since := h.idleSince(); after > 0 && idle && time.Since(since) > after {
 			m.o.Logf("session %s: idle since %s, stopping its agent", h.id, since.Format(time.TimeOnly))
 			if err := h.stop(m.ctx); err != nil {

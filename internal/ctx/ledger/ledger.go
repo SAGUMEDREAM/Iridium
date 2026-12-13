@@ -5,12 +5,23 @@
 // restart through their holders, and so does what they were told.
 package ledger
 
-// Session is a session's ledger: what its system prompt had (Prompt: the last change of
-// prompts/changes.json in it), what it was last told of itself, how often it was asked for a name
-// and a colour.
+// Session is a session's ledger: the system-prompt hash its process started with (BaseSystem),
+// the <update> digest hash currently live in its uncompacted context (ToldUpdate), the persona
+// hash in its system prompt (BasePersona), what it was last told of itself, and how often it was
+// asked for a name and a colour.
 type Session struct {
-	Dir    string `json:"cwd,omitempty"`
-	Prompt int    `json:"prompt"`
+	Dir string `json:"cwd,omitempty"`
+	// BaseSystem is the hash of the instruction sections in the session's process system prompt
+	// (refreshed on non-KeepsPrompt restarts; pinned for KeepsPrompt drivers).
+	// ToldUpdate is the hash of the <update> digest live in the uncompacted context (cleared on
+	// compaction so the next turn re-injects <update>).
+	// BasePersona is the persona hash in the process system prompt, so KeepsPrompt sessions whose
+	// role changed later get <role> re-injected after compaction.
+	BaseSystem  string `json:"baseSystem,omitempty"`
+	ToldUpdate  string `json:"toldUpdate,omitempty"`
+	BasePersona string `json:"basePersona,omitempty"`
+	// Prompt is the legacy integer prompt revision kept only for pre-0.2.113 name compatibility.
+	Prompt int `json:"prompt,omitempty"`
 	// What it knows of itself: its name, model, mode; the hash of its persona as given.
 	// (A role's name was kept as "role" before 0.2.113: a session is no role's now.)
 	Name    string `json:"name,omitempty"`

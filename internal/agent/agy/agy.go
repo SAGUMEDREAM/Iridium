@@ -48,6 +48,15 @@ const MaxLine = 64 << 20
 // Version is what Iridium tells agy it is (clientInfo).
 const Version = "0.1.0"
 
+// autoCompactMin is the minimum prior context (tokens) before a sharp usage_update drop is
+// treated as an automatic compaction (agy ACP emits no explicit auto-compaction event).
+const autoCompactMin = 50000
+
+// ToolsHash fingerprints the MCP passthrough server contract attached at session open/resume.
+func ToolsHash() string {
+	return agent.HashBytes([]byte(passthrough.Server), []byte("ir _file mcp"), []byte(strings.Join(passthrough.EnvVars, ",")))
+}
+
 // Modes: auto (agy's default, every ask allowed by the driver), then agy's own.
 var Modes = []string{"auto", "default", "accept-edits", "plan"}
 
@@ -1430,7 +1439,13 @@ func (d *Driver) update(raw json.RawMessage, replay bool) {
 			d.withdrawFor(u.ToolCallID) // allowed: no longer asked
 		}
 	case "usage_update":
+		prev := d.context
 		d.context, d.window = u.Used, u.Size
+		if live && d.compacting.id == "" && prev >= autoCompactMin && u.Used > 0 && u.Used*10 <= prev*6 {
+			d.record(transcript.Entry{Kind: string(api.BlockKindSystem), Event: string(api.SystemEventCompact),
+				Compact: &api.Compaction{Before: prev, After: u.Used}})
+			d.EmitLocked(agent.Compacted{Before: prev, After: u.Used})
+		}
 	case "session_info_update":
 		if u.Title != "" && u.Title != d.title {
 			d.title = u.Title
@@ -1444,6 +1459,9 @@ func (d *Driver) update(raw json.RawMessage, replay bool) {
 	case "config_option_update":
 		model, effort := d.model, d.effort
 		d.configLocked(u.Config)
+		if d.model != model {
+			d.context = 0 // model switch may change token counting; never treat as auto-compaction
+		}
 		if d.model != model || d.effort != effort {
 			d.EmitLocked(agent.Started{Session: d.session, Model: d.model, Effort: d.effort})
 		}

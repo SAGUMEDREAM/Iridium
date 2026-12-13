@@ -73,13 +73,35 @@ func TestMessagesBack(t *testing.T) {
 func TestComputers(t *testing.T) {
 	t.Parallel()
 	line := ComputersLine("kumo", []Computer{{Name: "host", OS: "linux"}, {Name: "kumodeMacBoo", OS: "darwin"}, {Name: "kumo-win", OS: "windows", Offline: true}, {Name: "box"}})
-	got := Of(IridiumPart(Iridium{Computers: line, Events: []string{Compacted("ir 问题")}})).String()
-	want := "<iridium>\nkumo's computers: host (Linux), kumodeMacBoo (macOS), kumo-win (Windows, not connected), box\nYour context was compacted."
+	got := Of(IridiumPart(Iridium{Computers: line, Events: []string{Resumed("ir 问题")}})).String()
+	want := "<iridium>\nkumo's computers: host (Linux), kumodeMacBoo (macOS), kumo-win (Windows, not connected), box\nIridium restarted"
 	if !strings.HasPrefix(got, want) {
 		t.Errorf("got:\n%s", got)
 	}
 	if got := ComputersLine("a<b", nil); got != "a&lt;b has no computer joined here." {
 		t.Errorf("none: %q", got)
+	}
+}
+
+func TestUpdateAndTakePrompt(t *testing.T) {
+	t.Parallel()
+	upd := UpdateBlock(Update{Reason: "compacted", Agent: "agy", IR: true, Channel: "dev", ChannelID: "c1"})
+	if !strings.Contains(upd, `<update reason="compacted">`) || !strings.Contains(upd, "remote read/edit/write") || !strings.Contains(upd, "internal/channels/c1") {
+		t.Fatalf("unexpected update block:\n%s", upd)
+	}
+	// Alone inside <iridium> before <channel>: empty <iridium> wrapper is stripped cleanly.
+	in := Of(IridiumPart(Iridium{Update: upd}), ChannelPart(Channel{ID: "c1", Msgs: []Msg{{Seq: 1, Author: "kumo", Body: "hi"}}}))
+	prompt, rest := TakePrompt(in)
+	if prompt != upd {
+		t.Fatalf("prompt:\n%s\nwant:\n%s", prompt, upd)
+	}
+	if strings.Contains(rest.String(), "<iridium>") || !strings.HasPrefix(rest.String(), `<channel id="c1">`) {
+		t.Fatalf("rest should strip empty <iridium>:\n%s", rest.String())
+	}
+	// Alone with nothing after <iridium>: kept in the turn so the turn is never empty.
+	alone := Of(IridiumPart(Iridium{Update: upd}))
+	if p, r := TakePrompt(alone); p != "" || r.String() != alone.String() {
+		t.Fatalf("alone should stay in turn: p=%q r=%q", p, r.String())
 	}
 }
 
