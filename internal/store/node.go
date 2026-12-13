@@ -76,7 +76,7 @@ func (s *Store) rewriteID(old, next string, skip map[string]bool) (map[string]in
 	defer s.accessChanged()
 	defer s.facesChanged()
 	rows := map[string]int64{}
-	if err := s.Tx(func(tx *sql.Tx) error { return renameID(tx, old, next, skip, rows) }); err != nil {
+	if err := s.Tx(func(tx *sql.Tx) error { return s.renameID(tx, old, next, skip, rows, false) }); err != nil {
 		return nil, err
 	}
 	s.msgs.changedAll()
@@ -90,8 +90,20 @@ var notIDs = map[string]bool{"name": true, "nick": true, "text": true, "intro": 
 	"record": true}
 
 // renameID rewrites old to next across all ID columns, meta/profiles/avatars keys, and message
-// <at id> tags in tx, skipping any "table.column" in skip.
-func renameID(tx *sql.Tx, old, next string, skip map[string]bool, rows map[string]int64) error {
+// <at id> tags in tx, skipping any "table.column" in skip. A dry run rolls back the key changes
+// without opening secrets.
+func (s *Store) renameID(tx *sql.Tx, old, next string, skip map[string]bool, rows map[string]int64, dry bool) error {
+	renameFn := func(id string) string {
+		if rest, ok := strings.CutPrefix(id, old); ok && (rest == "" || rest[0] == '/') {
+			return next + rest
+		}
+		return id
+	}
+	if !dry {
+		if err := s.resealMovedGitHubs(tx, renameFn); err != nil {
+			return err
+		}
+	}
 	tables, err := strs(tx, `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'channel_fts%' ORDER BY name`)
 	if err != nil {
 		return err
@@ -105,6 +117,11 @@ func renameID(tx *sql.Tx, old, next string, skip map[string]bool, rows map[strin
 			if notIDs[c] || skip[t+"."+c] {
 				continue
 			}
+			// A GitHub binding's fields describe the external account, not an Iridium identity.
+			jsonWhere := `instr("%[2]s", '"' || ?1 || '"') > 0 OR instr("%[2]s", '"' || ?1 || '/') > 0`
+			if t == "meta" && c == "value" {
+				jsonWhere = `key NOT GLOB 'github:*' AND (` + jsonWhere + `)`
+			}
 			// Whole values and "<old>/…": where the row is there under next already (a rename
 			// run again, or a row written under old meanwhile), next's stays and old's goes.
 			for _, q := range []string{
@@ -113,7 +130,7 @@ func renameID(tx *sql.Tx, old, next string, skip map[string]bool, rows map[strin
 				`DELETE FROM "%[1]s" WHERE "%[2]s" = ?1 OR substr("%[2]s", 1, length(?1) + 1) = ?1 || '/'`,
 				// JSON that names it as a value ("app":"<old>", a member "<old>/…").
 				`UPDATE "%[1]s" SET "%[2]s" = replace(replace("%[2]s", '"' || ?1 || '"', '"' || ?2 || '"'), '"' || ?1 || '/', '"' || ?2 || '/')
-					WHERE instr("%[2]s", '"' || ?1 || '"') > 0 OR instr("%[2]s", '"' || ?1 || '/') > 0`,
+					WHERE ` + jsonWhere,
 			} {
 				res, err := tx.Exec(fmt.Sprintf(q, t, c), old, next)
 				if err != nil {
@@ -143,13 +160,7 @@ func renameID(tx *sql.Tx, old, next string, skip map[string]bool, rows map[strin
 		}
 	}
 	// What was said: its <at id> of old, or of one of old's ("<old>/…").
-	n, err := rewriteMessages(tx, `instr(text, '<at id="' || ?1 || '"') > 0 OR instr(text, '<at id="' || ?1 || '/') > 0`, []any{old},
-		func(id string) string {
-			if rest, ok := strings.CutPrefix(id, old); ok && (rest == "" || rest[0] == '/') {
-				return next + rest
-			}
-			return id
-		}, nil)
+	n, err := rewriteMessages(tx, `instr(text, '<at id="' || ?1 || '"') > 0 OR instr(text, '<at id="' || ?1 || '/') > 0`, []any{old}, renameFn, nil)
 	if err != nil {
 		return fmt.Errorf("channel_messages.text: %w", err)
 	}
@@ -251,7 +262,7 @@ func (s *Store) nodeIDsTx(self string, rep *NodeIDsReport, dry bool) (int64, err
 		}
 	}
 	renamed := map[string]int64{}
-	if err := renameID(tx, oldWebApp, self, nil, renamed); err != nil {
+	if err := s.renameID(tx, oldWebApp, self, nil, renamed, dry); err != nil {
 		return 0, err
 	}
 	for k, n := range renamed {
@@ -296,6 +307,11 @@ func (s *Store) nodeIDsTx(self string, rep *NodeIDsReport, dry bool) (int64, err
 	// Keys that name one: a person's card ("u:<member>"), a bot login's face ("login:<app>/<login>"),
 	// the usage names and faces, a GitHub binding ("github:<id>"), an archived member
 	// ("archived:<channel>/<member>").
+	if !dry {
+		if err := s.resealMovedGitHubs(tx, func(member string) string { return w.id(member, true) }); err != nil {
+			return 0, err
+		}
+	}
 	for _, t := range []string{"profiles", "avatars", "meta"} {
 		n, err := rewriteKeys(tx, t, w.key)
 		if err != nil {
@@ -874,7 +890,7 @@ func (s *Store) RenameLeftovers() (map[string]string, error) {
 				continue
 			}
 			for n := range nodes {
-				if err := renameID(tx, old, n, nil, map[string]int64{}); err != nil {
+				if err := s.renameID(tx, old, n, nil, map[string]int64{}, false); err != nil {
 					return err
 				}
 				out[old] = n

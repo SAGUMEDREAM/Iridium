@@ -98,7 +98,7 @@ var all = []Info{
 		Agent: api.AgentCodex, Name: "Codex",
 		Caps: agent.Caps{
 			Modes: codex.Modes, DefaultMode: codex.DefaultMode, ModeSwitch: "next turn", Quota: true,
-			Efforts: []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultra"}, Effort: true,
+			ModelEfforts: true, Effort: true,
 		},
 		OwnID: true, KeepsPrompt: true,
 		New: func(emit func(agent.Event), logf func(string, ...any)) agent.Driver {

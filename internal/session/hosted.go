@@ -234,6 +234,11 @@ type Hosted struct {
 	hadTurn  bool // the agent has the running turn: its end is told when the process ends
 	turnSeen bool // a turn began since this process started
 
+	// idleSaid: its launcher was last told the agent idles between turns (tellIdle), since
+	// idleAt; givenAt: when it was last given a message (writeLine).
+	idleSaid        bool
+	idleAt, givenAt time.Time
+
 	// endUntold: the agent went idle, the end of its turn not yet told (its TurnEnd is the next
 	// event). heldTaken: inputs given meanwhile, which that turn never took: told taken
 	// (NoticeTaken) after its end, as the turn they begin is the next (a channel's message given
@@ -647,6 +652,7 @@ func (h *Hosted) loop(proc int, outStart, replay int64) {
 		if !caught && readOK && tail.Offset() >= replay {
 			caught = true
 			h.caught.Store(true)
+			h.tellIdle()
 			h.mu.Lock()
 			idle := h.live && h.turn == agent.Idle
 			h.mu.Unlock()
@@ -734,7 +740,10 @@ func (h *Hosted) exited(proc int, e *hold.Exit) {
 func (h *Hosted) ended(e *hold.Exit, boot bool) {
 	_, err := os.Stat(filepath.Join(h.dir, fileStop))
 	h.mu.Lock()
-	asked := h.stopAsked || err == nil
+	// Ended with its executor (an update's restart there) while told idle, and given nothing
+	// since: nothing was cut, no crash; the next message starts it again.
+	idleEnd := e != nil && e.From == "holder" && h.idleSaid && h.idleAt.After(h.givenAt)
+	asked := h.stopAsked || err == nil || idleEnd
 	h.live, h.starting, h.stopAsked = false, false, false
 	hadTasks := len(h.tasks) > 0
 	h.turn, h.asks, h.tasks = agent.Idle, nil, nil
@@ -903,6 +912,31 @@ func (h *Hosted) waitingLocked() []string {
 		out = append(out, q.ID)
 	}
 	return out
+}
+
+// givenFor: a message given counts the agent at work this long, whatever it says (tellIdle).
+const givenFor = 30 * time.Second
+
+// tellIdle tells a launcher that takes it (an executor's, remote.Launcher) whether the agent
+// idles between turns, as it changes: caught up, running, no turn, no ask, no task of its own,
+// not starting, and given no message within givenFor (which its turn may not have begun yet).
+// Ending it then loses nothing, and its executor need not wait for it to restart into an update.
+func (h *Hosted) tellIdle() {
+	l, ok := h.launcher().(interface{ Idle(unit string, idle bool) })
+	if !ok {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	idle := h.caught.Load() && h.idleLocked() && time.Since(h.givenAt) >= givenFor
+	if idle == h.idleSaid {
+		return
+	}
+	h.idleSaid = idle
+	if idle {
+		h.idleAt = time.Now()
+	}
+	l.Idle(h.unit, idle) // under h.mu: told in the order it changed
 }
 
 // idleSince: whether the agent runs with nothing to do, and since when.
@@ -1098,6 +1132,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 			h.endUntold = true // its TurnEnd comes next
 		case e.State != agent.Idle:
 			h.takenLocked(note)
+			h.givenAt = time.Time{} // what it was given, it took: idle again at its turn's end
 		}
 		h.turn = e.State
 		if !replay {
@@ -1583,6 +1618,7 @@ func (h *Hosted) state(o store.Overlay, archived bool) api.SessionState {
 }
 
 func (h *Hosted) publish() {
+	h.tellIdle()
 	h.pubMu.Lock()
 	s := h.state(h.m.o.Store.Overlay(h.id), !h.shown())
 	h.m.o.Hub.Set("session:"+h.id, s)

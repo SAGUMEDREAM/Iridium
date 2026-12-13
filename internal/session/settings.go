@@ -737,12 +737,17 @@ func (h *Hosted) efforts() []string {
 		}
 	}
 	for _, m := range models {
-		if m.Value == now {
-			if m.NoEffort && len(m.Efforts) == 0 {
-				return []string{}
-			}
-			return m.Efforts // pi's that does not reason: off alone
+		match := m.Default
+		if now != "" && now != "default" {
+			match = m.Value == now || m.Resolved == now
 		}
+		if !match {
+			continue
+		}
+		if m.NoEffort && len(m.Efforts) == 0 {
+			return []string{}
+		}
+		return m.Efforts // pi's that does not reason: off alone
 	}
 	return nil
 }

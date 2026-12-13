@@ -1158,6 +1158,9 @@ func (d *Driver) response(f *frame, replay bool) {
 	} else {
 		last = s.Usage != nil || s.StopReason != "end_turn"
 	}
+	if u := s.Usage; u != nil {
+		d.EmitLocked(agent.TurnUsage{Tokens: agent.Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}, Context: d.context})
+	}
 	if !last {
 		if compacted && d.state == agent.Compacting {
 			d.move(agent.Running, "") // one sent while it compacted runs now
@@ -1171,9 +1174,6 @@ func (d *Driver) response(f *frame, replay bool) {
 		return
 	}
 	d.sealLocked()
-	if u := s.Usage; u != nil {
-		d.EmitLocked(agent.TurnUsage{Tokens: agent.Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}, Context: d.context})
-	}
 	if s.StopReason == "cancelled" {
 		d.record(transcript.Entry{Kind: string(api.BlockKindSystem), Event: string(api.SystemEventInterrupted), Text: "Interrupted"})
 	}

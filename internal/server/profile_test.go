@@ -7,6 +7,34 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 )
 
+// A role can be saved before the Codex account that will run it has listed its models.
+func TestCodexRoleEffort(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	// This test has no avatar readers. Keep role edits from scheduling an asynchronous
+	// face refresh that can outlive the test's store.
+	l.s.faceMu.Lock()
+	l.s.faceDue = true
+	l.s.faceMu.Unlock()
+
+	const path = "/v1/internal/roles"
+	var role api.Role
+	l.want(200, "web", "POST", path, api.NewRole{Role: api.Role{
+		Name: "Astra", Agent: api.AgentCodex, Model: "gpt-6.3-astra", Effort: "persistent",
+	}}, &role)
+	if role.Effort != "persistent" {
+		t.Fatalf("created role: %+v", role)
+	}
+	for _, level := range []string{"future-level", "persistent"} {
+		l.want(200, "web", "PATCH", path+"/"+role.ID, api.RolePatch{Effort: &level}, nil)
+		var roles []api.Role
+		l.want(200, "web", "GET", path, nil, &roles)
+		if len(roles) != 1 || roles[0].Effort != level {
+			t.Fatalf("saved roles: %+v, want effort %q", roles, level)
+		}
+	}
+}
+
 // Recall and roles (docs/channels.md "角色"): channel message search works via POST internal/recall,
 // memory routes are gone (404), and a role's persona/avatar card copies cleanly onto sessions
 // started from it while remaining independent thereafter.

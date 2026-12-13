@@ -993,3 +993,46 @@ func TestCompact(t *testing.T) {
 		t.Errorf("StateChange %+v", st)
 	}
 }
+
+// When a second prompt is queued while the first is still running, current agy finishes the first
+// prompt with its own per-prompt usage before running the second. Both prompts' usage must be
+// emitted rather than dropping the earlier prompt's usage when outstanding is still non-empty.
+func TestQueuedPromptUsage(t *testing.T) {
+	r := newRig(t)
+	r.open("")
+	r.take()
+
+	send(t, r.d, "in-1", "first")
+	r.next("session/prompt")
+	send(t, r.d, "in-2", "second")
+	r.next("session/prompt")
+	r.take()
+
+	r.feed(
+		upd(`{"sessionUpdate":"usage_update","used":1200,"size":1048576}`),
+		upd(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"part1"}}`),
+		`{"jsonrpc":"2.0","result":{"stopReason":"end_turn","usage":{"inputTokens":100,"outputTokens":20,"cachedReadTokens":500}},"id":"in-1"}`,
+	)
+	evs := r.take()
+	if r.d.State() != agent.Running || len(find[agent.TurnEnd](evs)) != 0 {
+		t.Fatalf("after in-1 with in-2 queued: state=%v turnEnds=%v", r.d.State(), find[agent.TurnEnd](evs))
+	}
+	u1 := find[agent.TurnUsage](evs)
+	if len(u1) != 1 || u1[0].Tokens != (agent.Tokens{Input: 100, Output: 20, CacheRead: 500}) || u1[0].Context != 1200 {
+		t.Fatalf("first TurnUsage = %+v", u1)
+	}
+
+	r.feed(
+		upd(`{"sessionUpdate":"usage_update","used":1500,"size":1048576}`),
+		upd(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"part2"}}`),
+		`{"jsonrpc":"2.0","result":{"stopReason":"end_turn","usage":{"inputTokens":30,"outputTokens":10,"cachedReadTokens":200}},"id":"in-2"}`,
+	)
+	evs = r.take()
+	if r.d.State() != agent.Idle || len(find[agent.TurnEnd](evs)) != 1 {
+		t.Fatalf("after in-2: state=%v turnEnds=%v", r.d.State(), find[agent.TurnEnd](evs))
+	}
+	u2 := find[agent.TurnUsage](evs)
+	if len(u2) != 1 || u2[0].Tokens != (agent.Tokens{Input: 30, Output: 10, CacheRead: 200}) || u2[0].Context != 1500 {
+		t.Fatalf("second TurnUsage = %+v", u2)
+	}
+}

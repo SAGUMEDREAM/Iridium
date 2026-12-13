@@ -49,10 +49,10 @@ const RANGES = [1, 7, 30] as const;
  *  wherever it ran (scope=used), or 本机 Agent, the turns run here (the server's default). */
 type UsageScope = "agents" | "used";
 const SCOPES: readonly UsageScope[] = ["used", "agents"];
-/** The scope the page draws: the one last chosen on this device (chosen), where the page is
- *  everyone's here and a node is among the apps; else the turns run here. */
-const scopeOf = (at: UsageAt | undefined, apps: Apps | null | undefined, chosen: string | null): UsageScope =>
-  chosen === "used" && !at?.node && !at?.session && !!apps?.apps.some((a) => a.type === NODE_TYPE) ? "used" : "agents";
+/** The scope the page draws: the one last chosen on this device (chosen), defaulting to 本机使用
+ *  where the page is everyone's here and a node is among the apps; else the turns run here. */
+export const scopeOf = (at: UsageAt | undefined, apps: Apps | null | undefined, chosen: string | null): UsageScope =>
+  chosen !== "agents" && !at?.node && !at?.session && !!apps?.apps.some((a) => a.type === NODE_TYPE) ? "used" : "agents";
 
 /** The last days' usage. The last answer stays while another range loads. */
 export const usageQ = (days: number, at: UsageAt = {}, scope: UsageScope = "agents") => ({ queryKey: ["usage", days, at.node ?? "", at.session ?? "", scope], staleTime: 30_000, ...keptQuery(`usage:${days}:${at.node ?? ""}${at.session ? `:${at.session}` : ""}${scope === "used" ? ":used" : ""}`, () => api.usage(days, undefined, days === 1 ? "hour" : undefined, at.node, at.session, scope)) });
@@ -376,7 +376,7 @@ export function UsagePage() {
   const where = useUsageAt();
   const place = usePlaceName(where);
   const apps = useApps().data;
-  const [chosen, setScope] = useKept<UsageScope>("usage.scope", SCOPES, "agents");
+  const [chosen, setScope] = useKept<UsageScope>("usage.scope", SCOPES, "used");
   const scope = scopeOf(where, apps, chosen);
   // Two scopes to choose from: everyone's here, with another Iridium linked.
   const scoped = scopeOf(where, apps, "used") === "used";

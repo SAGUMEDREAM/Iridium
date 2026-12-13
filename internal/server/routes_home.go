@@ -4,10 +4,9 @@ import (
 	"cmp"
 	"net/http"
 	"slices"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 )
 
 // home is GET /v1/internal/home (api.Home): the home page's numbers for every caller, whatever
@@ -16,7 +15,7 @@ import (
 // usage, quota, apps and update routes have them. And the logins online, by name and face alone.
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	out := api.Home{Days: []api.HomeDay{}, Quota: []api.HomeWindow{}, Version: s.updateState().Current}
-	u, err := s.usageOf(7, "", time.Local, store.UsageOf{})
+	u, err := s.usedUsage(r.Context(), sessions.UsageAsk{Days: 7, Offset: localOffset()})
 	if err != nil {
 		s.fault(w, err)
 		return

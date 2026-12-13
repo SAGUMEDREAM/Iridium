@@ -67,9 +67,10 @@ type Options struct {
 	// machineid.Hash().
 	MachineID string
 	// NoRun: it says no run in its caps, as an older executor (tests). NoWritePart: no
-	// fs.write.part, as one from before it (tests).
+	// fs.write.part, as one from before it (tests). NoIdle: no holds.idle (tests).
 	NoRun       bool
 	NoWritePart bool
+	NoIdle      bool
 	// NoTerm: it says no term in its caps, as one from before terminals (tests).
 	NoTerm bool
 	// NoRunPS: it says no run.ps in its caps, as one from before ir ps (tests).
@@ -81,7 +82,10 @@ type Options struct {
 	// process ends, as an executor before v0.2.90 did (tests: the Iridium takes the rest itself,
 	// relay.go unhold).
 	HoldLongLines bool
-	Env           []string // nil: os.Environ(); the hello gives it without secrets (helloEnv)
+	// WrittenBusy: how long a hold written to counts at work whatever its Iridium said of it
+	// (Busy); 0: writtenBusy (tests make it shorter).
+	WrittenBusy time.Duration
+	Env         []string // nil: os.Environ(); the hello gives it without secrets (helloEnv)
 	Program       string   // what the hello says it is; "": iridium-executor
 	// IR: an ir program (this binary) for the agents started with their session's own TOKEN: linked
 	// as <State>/bin/ir, first on their PATH (docs/exec.md "远端的 ir"). "": none.
@@ -119,6 +123,9 @@ type Executor struct {
 	roots []string
 	told  map[Denial]time.Time // Denied, by when it was last told
 	asked sync.Mutex           // one question at its terminal at a time
+	// idle: the holds the Iridium says idle between turns (holds.idle), on this connection;
+	// nil: it said nothing on it (an older one, or none yet): every live hold is at work (Busy).
+	idle map[string]bool
 }
 
 func New(o Options) (*Executor, error) {
@@ -238,6 +245,8 @@ func (e *Executor) session(ctx context.Context) error {
 		if e.up == c {
 			e.up = nil
 		}
+		// What the Iridium said of its holds holds while it can say otherwise.
+		e.idle = nil
 		for _, h := range e.holds {
 			h.untail(c)
 		}
@@ -291,6 +300,9 @@ func (e *Executor) Close() {
 	}
 	e.mu.Unlock()
 	for _, h := range hs {
+		h.mu.Lock()
+		h.closing = true
+		h.mu.Unlock()
 		h.stop(true)
 	}
 	for _, cmd := range cmds {
@@ -350,6 +362,9 @@ func (e *Executor) hello() wire.Hello {
 	}
 	if !e.o.NoWritePart {
 		caps = append(caps, wire.CapWritePart)
+	}
+	if !e.o.NoIdle {
+		caps = append(caps, wire.CapIdle)
 	}
 	caps = append(caps, wire.CapWriteScope)
 	e.mu.Lock()
@@ -583,6 +598,10 @@ type holder struct {
 	kick   chan struct{}
 	ended  chan struct{}
 	grace  time.Duration
+	// written: when a line was last written to it; closing: it ends with the executor (Close),
+	// its exit from "holder".
+	written time.Time
+	closing bool
 }
 
 func (e *Executor) holder(id string) *holder {
@@ -676,7 +695,14 @@ func (e *Executor) start(id string, spec spec) (any, error) {
 	h.mu.Unlock()
 	go func() {
 		err := cmd.Wait()
-		h.finish(exitOf(cmd.ProcessState, err))
+		x := exitOf(cmd.ProcessState, err)
+		h.mu.Lock()
+		if h.closing {
+			// Ended by the executor's own end (docs/exec.md "进程"), not of itself.
+			x = wire.Exit{From: "holder"}
+		}
+		h.mu.Unlock()
+		h.finish(x)
 	}()
 	return map[string]int{"pid": cmd.Process.Pid}, nil
 }
@@ -725,7 +751,7 @@ func (h *holder) write(seq int64, line string) (any, error) {
 	if _, err := io.WriteString(h.stdin, line+"\n"); err != nil {
 		return nil, err
 	}
-	h.inSeq = seq
+	h.inSeq, h.written = seq, time.Now()
 	_ = os.WriteFile(filepath.Join(h.dir, "in.seq"), []byte(strconv.FormatInt(seq, 10)), 0o600)
 	return map[string]int64{"outSize": fileSize(filepath.Join(h.dir, fileOut))}, nil
 }

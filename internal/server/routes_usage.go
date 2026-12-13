@@ -249,6 +249,9 @@ func (s *Server) withFar(ctx context.Context, out *api.Usage, apps []string, ask
 	got := make([]*api.Usage, len(apps))
 	var wg sync.WaitGroup
 	for i, app := range apps {
+		if s.far == nil {
+			continue
+		}
 		rm := s.far.Remote(app)
 		if !rm.Online() || may != nil && !may(rm) {
 			continue

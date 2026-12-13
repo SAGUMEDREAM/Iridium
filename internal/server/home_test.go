@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -83,5 +84,33 @@ func TestHomeSums(t *testing.T) {
 	}
 	if strings.Contains(raw, w.guest) || strings.Contains(raw, w.l.work) || strings.Contains(raw, w.a) {
 		t.Fatalf("names the guest, a path or a session: %s", raw)
+	}
+}
+
+// Home's 7-day tokens match scope=used: B's own people's turns on a linked Iridium A are included,
+// while A's people's turns run on B are excluded.
+func TestHomeIncludesFarUsage(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	_ = pairLink(t, a, b)
+	me := b.s.personID(b.s.meID())
+	now := time.Now().UnixMilli()
+	for _, x := range []struct {
+		st *store.Store
+		u  store.Usage
+	}{
+		{b.s.st, store.Usage{At: now, Terminal: me, Session: "b-local", Agent: "claude", Model: "m1", Input: 10, Output: 5}},
+		{a.s.st, store.Usage{At: now, Terminal: me, Via: b.s.self, Session: "a-for-b", Agent: "agy", Model: "m2", Input: 100, Output: 50, CacheRead: 200}},
+		{b.s.st, store.Usage{At: now, Terminal: a.s.self + "/someone", Via: a.s.self, Session: "b-for-a", Agent: "claude", Model: "m3", Input: 999}},
+	} {
+		if err := x.st.AddUsage(x.u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var h api.Home
+	b.want(200, "web", "GET", "/v1/internal/home", nil, &h)
+	const want int64 = 10 + 5 + 100 + 50 + 200
+	if len(h.Days) != 7 || h.Days[6].Tokens != want {
+		t.Fatalf("home today tokens = %+v, want %d", h.Days, want)
 	}
 }
