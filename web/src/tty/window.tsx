@@ -16,7 +16,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Plus, Square, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, LoaderCircle, Plus, Square, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api/client";
 import type { Term } from "../api/types.gen";
@@ -27,13 +27,14 @@ import { reduced, useGlide } from "../motion";
 import { useLeaving } from "../moves";
 import { errText, toast } from "../toast";
 import { cn, fine, IconKey, PHONE, SureKey, useMedia } from "../ui";
-import { byStart, closeTab, currentTab, forgetTerm, hideTerm, isTab, mayShell, openShell, pickTerm, termExited, termName, termState, useSelectedTerm, useTabFrom, useTerms } from "./open";
+import { byStart, closeTab, currentTab, forgetTerm, hideTerm, isTab, mayShell, openShell, pickTerm, termExited, termName, termState, useSelectedTerm, useTabFrom, useTermOpening, useTerms } from "./open";
 
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 
 /** The window, shut till a terminal is shown; what it showed kept as it shuts. */
 export default function TermWindow() {
   const selected = useSelectedTerm();
+  const opening = useTermOpening();
   const id = selected?.id ?? null;
   const terms = useTerms();
   const from = useTabFrom();
@@ -60,7 +61,7 @@ export default function TermWindow() {
   const lastAtRef = useRef<Term | undefined>(undefined);
   if (at) lastAtRef.current = at;
   else if (!tabs.length) lastAtRef.current = undefined;
-  const open = !!id && !!at;
+  const open = (!!id && !!at) || opening;
   // On PHONE, keep the live xterm view mounted while hidden so hopping Terminal <-> Usage <-> Files
   // shows the exact screen buffer on frame 0 without reconnecting or flashing blank.
   const pageAt = at ?? (phone && lastAtRef.current ? tabs.find((t) => t.id === lastAtRef.current!.id) ?? tabs[0] : undefined);
@@ -83,7 +84,17 @@ export default function TermWindow() {
       <FileWindow keepMounted={phone && !!pageAt} className="[--win-vh:100svh]">
         {/* Presses in it are its own: not the page's under it in React's tree. */}
         <div className="contents" onClick={stop} onDoubleClick={stop} onContextMenu={stop} onPointerDown={stop} onMouseDown={stop} onTouchStart={stop}>
-          {pageAt && <TermPage tabs={tabs} x={pageAt} active={open} phone={phone} down={down.has(pageAt.id)} onDown={onDown} />}
+          {pageAt ? (
+            <TermPage tabs={tabs} x={pageAt} active={!!id && !!at} phone={phone} down={down.has(pageAt.id)} onDown={onDown} />
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <Dialog.Title className="sr-only">{t("tty.title")}</Dialog.Title>
+              <div role="status" className="m-auto flex items-center gap-2 text-sm text-ink-3">
+                <LoaderCircle size={15} className="animate-spin" aria-hidden />
+                <span>{t("msg.loading")}</span>
+              </div>
+            </div>
+          )}
         </div>
       </FileWindow>
     </Dialog.Root>

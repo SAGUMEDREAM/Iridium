@@ -22,7 +22,7 @@ import { motion } from "./motion";
 import { createAt } from "./places";
 import { needTab, openUsage, useRoute, type Route } from "./route";
 import { useConfirms, useList } from "./store";
-import { cachedTermAt, hideTerm, openTermAt, useShownTerm } from "./tty/open";
+import { hideTerm, openTermAt, useTermOpen } from "./tty/open";
 import { agentName, cn, Lamp, lampOf, PHONE, sessionStatusText, useMedia, usePresence, useSure } from "./ui";
 
 export const SWIPE_CLOSE_PX = 36;
@@ -170,15 +170,15 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, sheetView =
   const hostWin = topOpen ?? (phone ? [...wins].reverse().find((w) => w.host) : undefined);
   const onHome = under.name === "home";
 
-  // Hold the opaque dock cleanly above Sheet (z-45 over z-40) throughout Sheet's 220ms slide-down
-  // on both Home and Chat so Sheet never slides over the composer/home bar and the bar never blinks out.
+  // Hold the opaque dock cleanly above Sheet (z-45 over z-40) throughout Sheet's slide-down on
+  // Home (where Home's dock is z-0); on Chat the composer sits at z-41 and takes over immediately.
   const [sheetHold, setSheetHold] = useState(false);
   const prevSheetRef = useRef(sheetOpen);
   const sheetHoldTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     const wasOpen = prevSheetRef.current;
     prevSheetRef.current = sheetOpen;
-    if (sheetOpen || topOpen || !phone) {
+    if (sheetOpen || topOpen || !phone || !onHome) {
       clearTimeout(sheetHoldTimer.current);
       if (sheetHold) setSheetHold(false);
       return;
@@ -188,7 +188,7 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, sheetView =
       clearTimeout(sheetHoldTimer.current);
       sheetHoldTimer.current = setTimeout(() => setSheetHold(false), motion.dur(3) + 20);
     }
-  }, [sheetOpen, topOpen, phone]);
+  }, [sheetOpen, topOpen, phone, onHome]);
   useEffect(() => () => clearTimeout(sheetHoldTimer.current), []);
 
   // Hold wantOpen across direct dock-to-dock overlay swaps (Sheet <-> Usage <-> Terminal <-> Files)
@@ -215,7 +215,7 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, sheetView =
   const list = useList();
   const confirms = useConfirms();
   const { shut, shell, sums, version, newer } = useHomeDock();
-  const shownTerm = useShownTerm();
+  const termOpen = useTermOpen();
 
   const openId = under.name === "chat" ? under.id : null;
   const session = openId ? list?.find((s) => s.id === openId) : undefined;
@@ -406,7 +406,7 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, sheetView =
     ? "files"
     : r.name === "usage"
       ? "usage"
-      : shownTerm
+      : termOpen
         ? "term"
         : sheetOpen && !topOpen && sheetView === "sessions"
           ? "sheet"
@@ -551,23 +551,15 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, sheetView =
           onTerm={
             shell
               ? () => {
-                  if (shownTerm) {
+                  if (termOpen) {
                     hideTerm();
                     return;
                   }
                   const prev = openWindows();
-                  const hadSheet = sheetOpen;
                   startSwap();
-                  if (cachedTermAt("")) {
-                    void openTermAt("");
-                    if (hadSheet) onSheet?.();
-                    closeWindows(prev);
-                  } else {
-                    void openTermAt("").then(() => {
-                      if (hadSheet && sheetRef.current.open) sheetRef.current.toggle?.();
-                      closeWindows(prev);
-                    });
-                  }
+                  void openTermAt("");
+                  if (sheetOpen) onSheet?.();
+                  closeWindows(prev);
                 }
               : undefined
           }

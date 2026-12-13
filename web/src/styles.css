@@ -25,6 +25,7 @@
   --phone-dock-gap: 8px;
   --phone-dock-radius: calc(20px * var(--s));
   --phone-stage-foot: calc(var(--phone-dock-bottom) + var(--phone-dock-h) + var(--phone-dock-gap));
+  --phone-panel-h: max(320px, 65dvh);
   --wave-h: 238;
   --wave-a: oklch(0.76 0.08 var(--wave-h));
   --wave-deep: oklch(0.56 0.1 var(--wave-h));
@@ -492,9 +493,9 @@ body {
   .win[data-win="fit"] {
     height: auto;
   }
-  /* The phone's layout (ui.tsx PHONE): flush edge-to-edge bottom sheet geometry matching
-     .phone-sheet so Usage, Terminal, and File Manager sit seamlessly as native bottom sheets
-     with reserved paper floor under the floating dock (no side/bottom gaps or stacked cards). */
+  /* The phone's layout (ui.tsx PHONE): flush edge-to-edge bottom sheet geometry sharing the
+     exact unified --phone-panel-h height (min 50dvh, draggable up to top bar) with .phone-sheet
+     so Sessions, Inbox, Usage, Terminal, and File Manager never jump height when switching. */
   @media (max-width: 519px), (max-width: 767px) and (max-aspect-ratio: 4/5) {
     .win {
       --win-top: max(12px, calc(env(safe-area-inset-top) + 8px));
@@ -505,12 +506,14 @@ body {
       translate: none;
       width: auto;
       max-width: none;
-      height: min(calc(720px * var(--s)), calc(var(--win-vh) - var(--win-top)));
+      min-height: max(320px, 50dvh);
+      height: min(var(--phone-panel-h), calc(var(--win-vh) - var(--win-top)));
       max-height: calc(var(--win-vh) - var(--win-top));
       overscroll-behavior: contain;
     }
     .win[data-win="fit"] {
       height: auto;
+      min-height: 0;
     }
   }
 }
@@ -558,6 +561,21 @@ body {
 }
 .phone-stage-veil[data-ending-style]:not([data-dock-steady]) {
   opacity: 0;
+}
+
+/* Single shared phone stage backdrop (z-38): stays steady across all Sheet / Usage / Terminal /
+   Files transitions so switching bottom panels never flashes the background dark/light. */
+.phone-stage-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 38;
+  pointer-events: none;
+  background: color-mix(in oklch, var(--ink) 6%, transparent);
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+.phone-stage-backdrop[data-open] {
+  opacity: 1;
 }
 
 /* Phone bottom sheet (sessions & settings): flush against left, right, and bottom edges with

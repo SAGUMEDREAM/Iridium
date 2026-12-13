@@ -33,9 +33,11 @@ const SNAP = 28; // px from its first height (or the window's top) where, let go
 // DEAD at least), or FLICK of it on a quick flick up. A long press first is choosing words: not a swipe.
 const LOG = { DEAD: 32, RESIST: 0.7, OPEN: 0.4, FLICK: 0.22, MIN: 160, SPEED: 0.8, HOLD: 400 };
 const SETTLED = 120; // ms its height is still before the chat is told it
-/** Its first height, but the one as tall as what it holds. */
-const FIRST = { half: "max(320px, 50dvh)", tall: "85dvh", full: "100dvh" } as const;
-const firstPx = { half: () => Math.max(320, innerHeight / 2), tall: () => innerHeight * 0.85, full: () => innerHeight };
+/** Its first height, but the one as tall as what it holds. Unified with --phone-panel-h so
+ *  Sheet (Sessions/Inbox/Search) and PHONE FileWindow (Usage/Terminal/Files) keep one steady top edge. */
+const FIRST = { half: "max(320px, 65dvh)", tall: "85dvh", full: "100dvh" } as const;
+const firstPx = { half: () => Math.max(320, innerHeight * 0.65), tall: () => innerHeight * 0.85, full: () => innerHeight };
+const minPhonePx = () => Math.max(320, innerHeight * 0.5);
 
 /** Whether a swipe up from x brings the foot's sheet: it began in the window's left quarter. */
 export const atLeft = (x: number) => x < innerWidth / 4;
@@ -238,9 +240,10 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
           noSelect(true);
           getSelection()?.removeAllRanges();
         }
-        // Up to the chat's top bar, not over it; near it, at it (kumo, 2026-11-25).
+        // Up to the chat's top bar, not over it; down no shorter than half-screen on the main phone sheet.
         const most = roof();
-        tall = Math.max(Math.min(LOW, first), Math.min(most, from.h - dy));
+        const floor = now.current.name === "phone" ? Math.min(most, minPhonePx()) : Math.min(LOW, first);
+        tall = Math.max(floor, Math.min(most, from.h - dy));
         if (tall >= most - SNAP) tall = most;
         setLive(tall);
         return true;
@@ -352,9 +355,15 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
   }, []);
 
   const out = drag ?? (open ? 1 : 0);
-  // As tall as it was left, else its first height; searching, at least most of the window.
-  const left = grown ? `${grown * 100}dvh` : size === "fit" ? undefined : FIRST[size];
-  const height = size === "full" ? FIRST.full : live !== null ? live : raised ? `max(${FIRST.tall}, ${left ?? "0px"})` : left;
+  // As tall as it was left (at least half-screen on the main phone sheet), else its first height;
+  // keep one steady height across Sessions / Inbox / Search / Usage / Terminal / Files.
+  const left = grown ? `max(50dvh, ${grown * 100}dvh)` : size === "fit" ? undefined : FIRST[size];
+  const height = size === "full" ? FIRST.full : live !== null ? live : name === "phone" ? left : raised ? `max(${FIRST.tall}, ${left ?? "0px"})` : left;
+  useLayoutEffect(() => {
+    if (name !== "phone" || typeof document === "undefined") return;
+    const val = typeof height === "number" ? `${height}px` : height ?? FIRST.half;
+    document.documentElement.style.setProperty("--phone-panel-h", val);
+  }, [name, height]);
   const fixed = size !== "fit" || grown > 0 || live !== null;
   return (
     <div

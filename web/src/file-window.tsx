@@ -243,7 +243,7 @@ export function FileWindow({ size = "m", keepMounted, className, children, onKey
         data-window-shade=""
         className={cn(
           "fixed inset-0 z-50 overflow-hidden overscroll-contain transition-opacity duration-(--dur-2) data-closed:pointer-events-none data-closed:z-49 data-ending-style:z-49 data-ending-style:opacity-0 data-starting-style:opacity-0 [&[hidden]]:hidden!",
-          phone ? "bg-ink/[0.04]" : "bg-paper/70 backdrop-blur-sm",
+          phone ? "bg-transparent" : "bg-paper/70 backdrop-blur-sm",
         )}
       />
       <Dialog.Popup ref={setPopup} onKeyDown={onKeyDown} data-win={size} className={cn("win g-unfold z-50 flex flex-col text-ink outline-none data-closed:pointer-events-none data-closed:z-49 data-ending-style:z-49 [&[hidden]]:hidden!", className)}>

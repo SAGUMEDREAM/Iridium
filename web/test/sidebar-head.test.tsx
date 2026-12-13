@@ -69,33 +69,36 @@ describe("HeadKeys + menu", () => {
       ),
     );
 
-    const searchBtn = host.querySelector<HTMLButtonElement>("[data-search-key]")!;
-    const plusBtn = host.querySelector<HTMLButtonElement>("[data-plus-key]")!;
-    expect(searchBtn).not.toBeNull();
-    expect(plusBtn).not.toBeNull();
-
-    await act(async () => searchBtn.click());
-    expect(onSearch).toHaveBeenCalledTimes(1);
-
-    await act(async () => plusBtn.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
+    const trigger = host.querySelector<HTMLButtonElement>("[data-search-key]")!;
+    expect(trigger).not.toBeNull();
+    await act(async () => trigger.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
     expect(panelsCode).toHaveBeenCalled();
 
-    await act(async () => plusBtn.click());
+    await act(async () => trigger.click());
     const items = [...document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
-    expect(items.map((el) => el.textContent?.trim())).toEqual([t("group.add"), t("browse.title"), t("tty.title")]);
+    expect(items.map((el) => el.textContent?.replace("⌘K", "").trim())).toEqual([t("group.new"), t("nav.search"), t("browse.title"), t("tty.title")]);
+    expect(items[1]!.hasAttribute("data-search-key")).toBe(true);
+    expect(items[2]!.hasAttribute("data-search-key")).toBe(false);
+    expect(items[3]!.hasAttribute("data-search-key")).toBe(false);
+    const hint = items[1]!.querySelector("[aria-hidden=true]:last-child");
+    expect(hint?.textContent).toBe("⌘K");
 
     await act(async () => items[1]!.click());
+    expect(onSearch).toHaveBeenCalledTimes(1);
+
+    await act(async () => trigger.click());
+    await act(async () => document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")[2]!.click());
     expect(onFiles).toHaveBeenCalledTimes(1);
 
-    await act(async () => plusBtn.click());
-    await act(async () => document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")[2]!.click());
+    await act(async () => trigger.click());
+    await act(async () => document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")[3]!.click());
     expect(termSpy).toHaveBeenCalledWith("box-1");
 
     await act(async () => root.unmount());
     host.remove();
   });
 
-  test("omits + menu when neither group creation, Files, nor Terminal is allowed while keeping Search", async () => {
+  test("omits Files and Terminal when neither is allowed while keeping Search inside + menu", async () => {
     queryClient.setQueryData(["me"], { ...ME_SHELL, local: false, bash: false, shell: false });
     queryClient.setQueryData(["apps"], { apps: [HOST_APP], logins: [], invites: [] });
     vi.spyOn(api, "apps").mockResolvedValue({ apps: [HOST_APP], logins: [], invites: [] });
@@ -121,10 +124,12 @@ describe("HeadKeys + menu", () => {
       ),
     );
 
-    const searchBtn = host.querySelector<HTMLButtonElement>("[data-search-key]")!;
-    expect(searchBtn).not.toBeNull();
-    expect(host.querySelector("[data-plus-key]")).toBeNull();
-    await act(async () => searchBtn.click());
+    const trigger = host.querySelector<HTMLButtonElement>("[data-search-key]")!;
+    expect(trigger).not.toBeNull();
+    await act(async () => trigger.click());
+    const items = [...document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
+    expect(items.map((el) => el.textContent?.replace("⌘K", "").trim())).toEqual([t("nav.search")]);
+    await act(async () => items[0]!.click());
     expect(onSearch).toHaveBeenCalledTimes(1);
 
     await act(async () => root.unmount());

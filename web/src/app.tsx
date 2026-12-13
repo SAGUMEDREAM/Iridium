@@ -20,7 +20,7 @@ import { NewHere } from "./create";
 import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
 import { agentsQ, canUseHost, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
-import { beginDockSwap, closeWindows, FileWindow, openWindows } from "./file-window";
+import { beginDockSwap, closeWindows, FileWindow, openWindows, useActiveWindows } from "./file-window";
 import { ChangelogMount } from "./home/version";
 import { MobileCapsule } from "./mobilecapsule";
 import type { DockExtras } from "./mobiledock";
@@ -51,7 +51,7 @@ import { SESSION_DROP } from "./chat/refs";
 import { welcomeDue } from "./welcomedue";
 import { reloadAgain } from "./upgrade";
 import { Bars, cn, kept, keep, params, PHONE, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
-import { loadTermWindow, termsQ, useShownTerm } from "./tty/open";
+import { loadTermWindow, termsQ, useTermOpen } from "./tty/open";
 import { watchUnread } from "./unread";
 import { tellRail } from "./railstatus";
 import { useOver } from "./keepover";
@@ -141,7 +141,7 @@ function GameMount() {
 // A terminal's window (tty/window.tsx): loaded as one is first opened, xterm.js with it.
 const TermWindow = lazy(() => loadTermWindow() as Promise<{ default: ComponentType }>);
 function TermMount() {
-  const ever = useEver(!!useShownTerm());
+  const ever = useEver(useTermOpen());
   return ever && (
     <Suspense fallback={null}>
       <TermWindow />
@@ -664,6 +664,9 @@ export function App() {
     </Dialog.Root>
   );
 
+  const activeWins = useActiveWindows();
+  const phoneBackdropOpen = phone && (sheetIsOut || activeWins.some((w) => !w.closing));
+
   return (
     <Toast.Provider toastManager={toasts}>
       <Tooltip.Provider delay={450} closeDelay={60}>
@@ -672,6 +675,7 @@ export function App() {
         <div className="flex h-full overflow-hidden" data-still={params.get("still") === "1" || undefined}>
           {!phone && sidebar}
           {main}
+          {phone && <div aria-hidden data-open={phoneBackdropOpen ? "" : undefined} className="phone-stage-backdrop" />}
           {phone && (
             <Sheet
               open={sheetIsOut}
@@ -774,7 +778,7 @@ function SettingsSurface({
       {...presence.attrs}
       data-settings-surface=""
       inert={!open || undefined}
-      className="settings-backdrop fixed inset-0 z-40 flex h-full bg-paper text-ink outline-none"
+      className="settings-backdrop fixed inset-0 z-46 flex h-full bg-paper text-ink outline-none"
     >
       <Suspense fallback={<Waiting />}>
         <SettingsWindow fullPage tab={tab} theme={theme} setTheme={setTheme} onClose={onClose} />

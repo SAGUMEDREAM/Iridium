@@ -884,7 +884,7 @@ export function sidebarTermTarget(apps: readonly App[] | undefined, computer: st
 
 /** Inbox and the consolidated + menu (Jump to / Files / Terminal) at the right of the list's head;
  *  on a phone, of the sheet's (app.tsx), the settings and the usage at its left. */
-export function PlusKey(p: Pick<Props, "files" | "panelsCode" | "selected"> & { dock?: boolean }) {
+export function PlusKey(p: Pick<Props, "files" | "panelsCode" | "selected"> & { dock?: boolean; searching?: boolean; onSearch?: () => void }) {
   const apps = useApps().data?.apps;
   const me = useMe().data;
   const everyone = useList();
@@ -900,7 +900,7 @@ export function PlusKey(p: Pick<Props, "files" | "panelsCode" | "selected"> & { 
     if (p.files) warmFileBrowser({ machine: p.files.machine, path: p.files.path });
     if (termTarget !== null) termAhead();
   };
-  const hasPlus = canCreate || !!p.files || termTarget !== null;
+  const hasPlus = canCreate || !!p.files || termTarget !== null || !!p.onSearch;
   if (!hasPlus) return null;
   return (
     <>
@@ -916,11 +916,15 @@ export function PlusKey(p: Pick<Props, "files" | "panelsCode" | "selected"> & { 
                 ref={plus}
                 aria-label={t("nav.new")}
                 data-plus-key=""
+                data-search-key={p.onSearch ? "" : undefined}
                 data-dock-key={p.dock ? "plus" : undefined}
                 className={
                   p.dock
                     ? "g-press relative flex h-8 min-w-8 shrink-0 items-center justify-center rounded-lg px-2 text-ink-2 outline-none transition-colors duration-(--dur-1) hover:text-ink data-popup-open:g-picked data-popup-open:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:h-9 pointer-coarse:min-w-9"
-                    : "g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink data-popup-open:g-picked data-popup-open:text-ink pointer-coarse:size-10"
+                    : cn(
+                        "g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink data-popup-open:g-picked data-popup-open:text-ink pointer-coarse:size-10",
+                        p.searching && "g-picked text-ink",
+                      )
                 }
               />
             }
@@ -934,7 +938,14 @@ export function PlusKey(p: Pick<Props, "files" | "panelsCode" | "selected"> & { 
               {canCreate && (
                 <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={() => setCreating(true)} {...prefetch(GroupEdit.ahead)}>
                   <FolderPlus size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
-                  <span>{t("group.add")}</span>
+                  <span>{t("group.new")}</span>
+                </Menu.Item>
+              )}
+              {p.onSearch && (
+                <Menu.Item nativeButton render={<button type="button" data-search-key="" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={p.onSearch}>
+                  <Search size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
+                  <span>{t("nav.search")}</span>
+                  <span aria-hidden="true" className="ml-auto pl-3 text-xs text-ink-3">{t("nav.searchKey")}</span>
                 </Menu.Item>
               )}
               {p.files && (
@@ -968,23 +979,7 @@ export function HeadKeys(p: Pick<Props, "files" | "searching" | "onSearch" | "pa
   return (
     <span className="flex shrink-0 items-center gap-0.5">
       <InboxKey selected={p.selected} onSelect={p.onSelect} onConfirm={p.onConfirm} chatCode={p.chatCode} />
-      <Tip label={`${t("nav.search")} ${t("nav.searchKey")}`}>
-        {/* data-search-key: a press on it is not one outside the search, which would close it first. */}
-        <button
-          type="button"
-          aria-label={t("nav.search")}
-          aria-pressed={p.searching}
-          data-search-key=""
-          onClick={p.onSearch}
-          className={cn(
-            "g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink pointer-coarse:size-10",
-            p.searching && "g-picked text-ink",
-          )}
-        >
-          <Search size={16} aria-hidden="true" />
-        </button>
-      </Tip>
-      <PlusKey files={p.files} panelsCode={p.panelsCode} selected={p.selected} />
+      <PlusKey files={p.files} searching={p.searching} onSearch={p.onSearch} panelsCode={p.panelsCode} selected={p.selected} />
     </span>
   );
 }

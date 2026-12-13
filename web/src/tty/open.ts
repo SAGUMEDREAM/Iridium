@@ -50,6 +50,7 @@ export const termAhead = () => void Promise.all([loadTermWindow(), queryClient.p
 // The window owns its selection. A shell can disappear from the server list
 // before its socket delivers the last output and exit status.
 let shown: Term | null = null;
+let opening = false;
 let asked = 0;
 const heard = new Set<() => void>();
 const tell = () => heard.forEach((f) => f());
@@ -139,6 +140,7 @@ export async function showTerm(id: string, source: "step" | "row" = "step"): Pro
 /** Show an existing tab without reopening its terminal. */
 export function pickTerm(x: Term): void {
   asked++;
+  opening = false;
   shown = x;
   tell();
 }
@@ -146,7 +148,8 @@ export function pickTerm(x: Term): void {
 /** Puts the window away; the terminal runs on. */
 export function hideTerm(): void {
   asked++;
-  if (!shown) return;
+  if (!shown && !opening) return;
+  opening = false;
   shown = null;
   from = null;
   tell();
@@ -155,6 +158,8 @@ export function hideTerm(): void {
 /** The terminal the window shows, null with none. */
 export const useShownTerm = () => useSyncExternalStore(hear, () => shown?.id ?? null);
 export const useSelectedTerm = () => useSyncExternalStore(hear, () => shown);
+export const useTermOpening = () => useSyncExternalStore(hear, () => opening);
+export const useTermOpen = () => useSyncExternalStore(hear, () => !!shown || opening);
 
 /** Whether who looks (me) may open a shell at app a's computer: Iridium's own, as the server says
  *  it (Me.shell: its own rule, not one drawn after it here); another, its owner or one it is shared
@@ -169,14 +174,24 @@ export function mayShell(a: App, me?: Me | null): boolean {
 /** A new shell at computer ("": Iridium's own), opened in the window (its tab picked), in folder
  *  cwd (none: the home there). A terminal is of its computer and who opened it, never of a channel. */
 export async function openShell(computer: string, cwd?: string): Promise<void> {
+  const n = ++asked;
+  if (!shown && !opening) {
+    opening = true;
+    tell();
+  }
   try {
     await loadTermWindow();
     // A usual window's size till the page says its own, as it draws.
     // The list asked again with it: the window's other tabs as they are now.
     const [made] = await Promise.all([api.termNew({ ...(computer ? { computer } : {}), ...(cwd ? { cwd } : {}), cols: 100, rows: 30 }), queryClient.fetchQuery({ ...termsQ, staleTime: 0 }).catch(() => {})]);
     queryClient.setQueryData<Term[]>(["terms"], (l) => [...(l ?? []).filter((x) => x.id !== made.id), made]);
+    if (n !== asked) return;
     pickTerm(made);
   } catch (e) {
+    if (n === asked && opening) {
+      opening = false;
+      tell();
+    }
     toast(t("tty.failed"), { error: true, description: errText(e) });
   }
 }
@@ -200,6 +215,10 @@ export async function openTermAt(computer: string): Promise<void> {
     return;
   }
   const n = ++asked;
+  if (!opening) {
+    opening = true;
+    tell();
+  }
   try {
     const [, list] = await Promise.all([loadTermWindow(), queryClient.fetchQuery({ ...termsQ, staleTime: 0 })]);
     if (n !== asked) return;
@@ -208,6 +227,7 @@ export async function openTermAt(computer: string): Promise<void> {
   } catch {
     /* said as the new one does not open, if it does not */
   }
+  if (n !== asked) return;
   return openShell(computer);
 }
 
