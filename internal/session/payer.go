@@ -236,6 +236,9 @@ func (h *Hosted) recordUsage(e agent.TurnUsage, base *agent.Usage, from, login, 
 			rows = append(rows, row{name, d.Tokens, &cost})
 		}
 	} else if e.Tokens != (agent.Tokens{}) {
+		if model == "" && h.m.o.Store != nil {
+			model = h.m.o.Store.LastModel(h.id)
+		}
 		rows = append(rows, row{model, e.Tokens, e.CostUSD})
 	}
 	if len(rows) == 0 {

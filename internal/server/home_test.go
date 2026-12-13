@@ -113,4 +113,41 @@ func TestHomeIncludesFarUsage(t *testing.T) {
 	if len(h.Days) != 7 || h.Days[6].Tokens != want {
 		t.Fatalf("home today tokens = %+v, want %d", h.Days, want)
 	}
+
+	// PeerUsage stays allowed even when A removes B's wildcard Bash grant (per-person grant only)
+	// or disables the Link switch (one-way / turned off): B can always read its own usage on A
+	// without A showing up as missing.
+	id, ok := a.s.links.Of(b.s.self)
+	if !ok {
+		t.Fatal("no Link from A to B")
+	}
+	if err := a.s.st.DropAccess("link:" + id); err != nil {
+		t.Fatal(err)
+	}
+	a.want(200, "socket", "PUT", grantPath("link:"+id, me), api.MachineGrant{Bash: true}, nil)
+	for _, on := range []bool{true, false} {
+		a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+id, api.ServerLinkPatch{On: &on}, nil)
+		var u api.Usage
+		b.want(200, "socket", "GET", "/v1/internal/usage?scope=used&days=7", nil, &u)
+		if len(u.Missing) != 0 {
+			t.Fatalf("on=%v: scope=used missing %v", on, u.Missing)
+		}
+		var h2 api.Home
+		b.want(200, "socket", "GET", "/v1/internal/home", nil, &h2)
+		if len(h2.Days) != 7 || h2.Days[6].Tokens != want {
+			t.Fatalf("on=%v: home today tokens = %+v, want %d", on, h2.Days, want)
+		}
+	}
+
+	// Optional timezone offset buckets home days by the caller's clock, matching /v1/internal/usage.
+	b.want(400, "web", "GET", "/v1/internal/home?offset=99999", nil, nil)
+	var hWest, hEast api.Home
+	b.want(200, "web", "GET", "/v1/internal/home?offset=-39600", nil, &hWest)
+	b.want(200, "web", "GET", "/v1/internal/home?offset=50400", nil, &hEast)
+	if wantW := time.Now().In(time.FixedZone("", -39600)).Format(time.DateOnly); len(hWest.Days) != 7 || hWest.Days[6].Day != wantW {
+		t.Fatalf("offset -11h: %+v, want today %s", hWest.Days, wantW)
+	}
+	if wantE := time.Now().In(time.FixedZone("", 50400)).Format(time.DateOnly); len(hEast.Days) != 7 || hEast.Days[6].Day != wantE {
+		t.Fatalf("offset +14h: %+v, want today %s", hEast.Days, wantE)
+	}
 }

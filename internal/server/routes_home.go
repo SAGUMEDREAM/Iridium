@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"net/http"
 	"slices"
+	"strconv"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/sessions"
@@ -14,8 +15,17 @@ import (
 // quota windows' use, how many computers and logins are online, the version; sums only, as the
 // usage, quota, apps and update routes have them. And the logins online, by name and face alone.
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
+	offset := localOffset()
+	if v := r.URL.Query().Get("offset"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < -maxOffset || n > maxOffset {
+			fail(w, http.StatusBadRequest, "offset is seconds east of UTC, -50400 to 50400")
+			return
+		}
+		offset = n
+	}
 	out := api.Home{Days: []api.HomeDay{}, Quota: []api.HomeWindow{}, Version: s.updateState().Current}
-	u, err := s.usedUsage(r.Context(), sessions.UsageAsk{Days: 7, Offset: localOffset()})
+	u, err := s.usedUsage(r.Context(), sessions.UsageAsk{Days: 7, Offset: offset})
 	if err != nil {
 		s.fault(w, err)
 		return
