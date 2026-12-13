@@ -535,7 +535,7 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   const was = useRef(busyN);
   useEffect(() => {
     if (busyN < was.current) {
-      void queryClient.invalidateQueries({ queryKey: usageQ(7).queryKey });
+      void queryClient.invalidateQueries({ queryKey: ["usage"] });
       void queryClient.invalidateQueries({ queryKey: homeQ.queryKey });
     }
     was.current = busyN;
