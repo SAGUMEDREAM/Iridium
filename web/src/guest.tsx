@@ -1,18 +1,21 @@
 import { Popover } from "@base-ui/react/popover";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronRight, FolderOpen } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "./api/client";
-import type { Login, MachineGrant, Session, Workspace } from "./api/types.gen";
+import type { Color, Login, MachineGrant, Session, Workspace } from "./api/types.gen";
 import { Face } from "./chat/channel/face";
+import { useFolderColors } from "./colors";
+import { useMachines, useMe, useWorkspaces } from "./data";
+import { FolderMark } from "./groupcard";
+import type { FolderColors } from "./guilds";
 import { t } from "./i18n";
-import { Field, Unfold } from "./rows";
-import { useList } from "./store";
-import { useMe, useWorkspaces } from "./data";
+import type { Machine } from "./machines";
 import { usePlaces } from "./reorder";
-import { buildTree } from "./tree";
-import { FIELD_LINE } from "./rows";
+import { Field, FIELD_LINE, Unfold } from "./rows";
+import { useList } from "./store";
 import { errText, toast } from "./toast";
+import { buildTree, machineOf } from "./tree";
 import { cn, Logo, MENU_ITEM, PopSurface, Switch, titleOf } from "./ui";
 
 /** A channel a guest may be given: as the server's list marks it (Session.grantable, the guest
@@ -78,11 +81,11 @@ function ChannelMark({ s, size }: { s: Session; size: number }) {
  *  taken off). */
 export type Grant = { id: string; name: string; face: ReactNode; gone?: boolean };
 
-/** A folder group's mark, as the sidebar's group row has it. */
-function FolderMark() {
+/** A folder group's mark, reusing the sidebar's FolderMark (custom avatar, folder colour, remote badge). */
+function GroupMark({ w }: { w?: Pick<Shown, "avatar" | "name" | "color" | "remote" | "m" | "off"> }) {
   return (
-    <span className="grid size-4.5 shrink-0 place-items-center text-ink-2">
-      <FolderOpen size={15} />
+    <span className="grid size-4.5 shrink-0 place-items-center">
+      <FolderMark open={false} avatar={w?.avatar} name={w?.name} color={w?.color} remote={w?.remote} m={w?.m} off={w?.off} className="text-ink-2" />
     </span>
   );
 }
@@ -92,29 +95,57 @@ function FolderMark() {
  *  only while given: taken off, they are not offered again. */
 export function folderGrants(groups: Shown[], list: Session[], given: Given): Grant[] {
   // A group given before and not drawn now (emptied, gone): still there, to be taken off.
-  const gone = given.guilds.filter((g) => !groups.some((w) => w.id === g)).map((g) => ({ id: `g:${g}`, name: String(g), face: <FolderMark />, gone: true }));
-  const gs = [...groups.map((w) => ({ id: `g:${w.id}`, name: w.name, face: <FolderMark /> })), ...gone];
+  const gone = given.guilds.filter((g) => !groups.some((w) => w.id === g)).map((g) => ({ id: `g:${g}`, name: String(g), face: <GroupMark />, gone: true }));
+  const gs = [...groups.map((w) => ({ id: `g:${w.id}`, name: w.name, face: <GroupMark w={w} /> })), ...gone];
   const chs = given.channels.map((id) => {
     const s = list.find((x) => x.id === id);
-    return { id: `c:${id}`, name: s ? titleOf(s) : id, face: s ? <ChannelMark s={s} size={18} /> : <FolderMark />, gone: !s || !grantable(s) || !!s.archived };
+    return { id: `c:${id}`, name: s ? titleOf(s) : id, face: s ? <ChannelMark s={s} size={18} /> : <GroupMark />, gone: !s || !grantable(s) || !!s.archived };
   });
   return [...gs, ...chs];
 }
 
-/** A folder group as the sidebar draws it: its id and its name there. */
-export type Shown = { id: number; name: string };
+/** A folder group as the sidebar draws it: its id, name, avatar, folder colour and remote computer badge. */
+export type Shown = { id: number; name: string; avatar?: string; color?: Color; remote?: boolean; m?: Machine; off?: boolean };
+
+/** Map a group (sidebar WsNode or carried Workspace) into the picker's Shown shape. */
+export function shownGroup(
+  g: { id: number; name: string; root?: string; avatar?: string; machine?: string; offline?: boolean },
+  colors: FolderColors = {},
+  machines: readonly Machine[] = [],
+): Shown {
+  const root = g.root ?? "";
+  const color = root ? colors[root] : undefined;
+  const machine = g.machine ?? (root ? machineOf(root) : undefined);
+  const m = machine ? machines.find((x) => x.id === machine) : undefined;
+  const off = !!machine && (!!g.offline || (!!m && !m.online));
+  return {
+    id: g.id,
+    name: g.name,
+    ...(g.avatar ? { avatar: g.avatar } : {}),
+    ...(color ? { color } : {}),
+    ...(machine ? { remote: true, m, off } : {}),
+  };
+}
 
 /** The folder groups the sidebar lists, in its order and by its names (kumo, 2026-12-07: not
  *  every group ever made); the pickers offer these. */
-export function shownGroups(list: Session[], ws: Workspace[], places: ReturnType<typeof usePlaces>): Shown[] {
-  return buildTree(list, ws, "", Date.now(), new Map(), places).workspaces.flatMap((n) => (n.id !== 0 ? [{ id: n.id, name: n.name }] : []));
+export function shownGroups(
+  list: Session[],
+  ws: Workspace[],
+  places: ReturnType<typeof usePlaces>,
+  colors: FolderColors = {},
+  machines: readonly Machine[] = [],
+): Shown[] {
+  return buildTree(list, ws, "", Date.now(), new Map(), places).workspaces.flatMap((n) => (n.id !== 0 ? [shownGroup(n, colors, machines)] : []));
 }
 
 function useShownGroups(): Shown[] {
   const list = useList() ?? [];
   const ws = useWorkspaces().data ?? [];
   const places = usePlaces();
-  return useMemo(() => shownGroups(list, ws, places), [list, ws, places]);
+  const colors = useFolderColors();
+  const machines = useMachines();
+  return useMemo(() => shownGroups(list, ws, places, colors, machines), [list, ws, places, colors, machines]);
 }
 
 /** Picked rows' ids, from what is given and back. */

@@ -83,6 +83,25 @@ describe("a Link's 共享", () => {
     expect(linkLine(el)!.textContent).toBe(`${t("link.groups")}proj`);
   });
 
+  test("group rows show custom group avatar and folder colour tags via FolderMark", async () => {
+    setCarried("guilds", {
+      guilds: [
+        { id: 1, name: "proj", path: "/w", avatar: "/v1/internal/guilds/1/avatar?v=1" },
+        { id: 2, name: "side", path: "/s" },
+      ],
+      folders: [{ path: "/s", color: "blue" }],
+    });
+    const el = await draw(<LinkDetail l={LINK} peer={BEE} />);
+    await click(linkLine(el));
+
+    const projRow = rowOf("proj")!;
+    const sideRow = rowOf("side")!;
+    expect(projRow.querySelector<HTMLImageElement>("img")?.getAttribute("src")).toBe("/v1/internal/guilds/1/avatar?v=1");
+    expect(sideRow.querySelector("img")).toBeNull();
+    expect(sideRow.querySelector<HTMLElement>(".g-swap")?.style.color).toBe("var(--tag-blue)");
+    expect(sideRow.querySelector(".lucide-folder")).toBeTruthy();
+  });
+
 });
 
 describe("another Iridium's pairing card", () => {

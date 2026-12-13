@@ -9,13 +9,14 @@ import { ofWeb } from "./apps";
 import { isSeat } from "./chat/channel/setup";
 import { who } from "./who";
 import { MainKey, SecondKey } from "./card";
-import { useApps, useMe } from "./data";
-import { AccessFields, GroupPicker } from "./guest";
+import { useFolderColors } from "./colors";
+import { useApps, useMachines, useMe } from "./data";
+import { AccessFields, GroupPicker, shownGroup } from "./guest";
+import { useGuilds } from "./guilds";
 import { t } from "./i18n";
 import { Pills } from "./pills";
 import { FIELD_LINE, Field, Unfold } from "./rows";
 import { errText, toast } from "./toast";
-import { useCarried } from "./store";
 import { AGENTS, cn, MENU_ITEM, MenuPortal, SureKey, Switch } from "./ui";
 
 const box = "g-field no-ring h-9 min-w-0 flex-1 rounded-md px-2 text-sm";
@@ -343,7 +344,9 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
   const machine = "link:" + link.id;
   const node = link.app ?? "";
   const { data } = useQuery({ ...linkAccessQ(link.id), enabled: !!node && !link.pairing });
-  const guildsData = useCarried<{ guilds: { id: number; name: string }[] }>("guilds");
+  const guilds = useGuilds();
+  const colors = useFolderColors();
+  const machines = useMachines();
   const [editing, setEditing] = useState("");
   const [draft, setDraft] = useState<MachineGrant>({});
   const [input, setInput] = useState("");
@@ -353,7 +356,7 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
   const owns = !!me.local || !!me.master;
   const manages = owns || !!me.admin;
   const mayBash = owns || !!me.bash;
-  const allGuilds = (guildsData?.guilds ?? []).map((g) => ({ id: g.id, name: g.name }));
+  const allGuilds = (guilds?.guilds ?? []).map((g) => shownGroup({ ...g, root: g.path }, colors, machines));
   const allowedGroups = (link.all ? allGuilds : allGuilds.filter((g) => link.groups?.includes(g.id))).filter((g) => mayBash || me.guilds?.includes(g.id));
   const users = data?.users ?? [];
   const wildcard = node + "/*";
