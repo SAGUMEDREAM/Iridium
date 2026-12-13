@@ -21,7 +21,7 @@ import { Menu } from "@base-ui/react/menu";
 import { keepPicBitmap } from "../../piccache";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
-import { Check, Folder, Pencil, Plus, Trash2 } from "lucide-react";
+import { Check, ChevronLeft, Folder, Pencil, Plus, Server, Trash2 } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role, Session } from "../../api/types.gen";
@@ -37,18 +37,19 @@ import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried, useList, useListRow, useSession } from "../../store";
 import { MenuItems, type MenuItem } from "../../sidebar";
-import { agentName, AGENTS, cn, fine, Logo, MenuPortal, PHONE, tilde, useLongPress, useMedia, useMenuAt, usePointAnchor } from "../../ui";
+import { agentName, AGENTS, cn, fine, Logo, MenuPortal, PeerFace, PHONE, tilde, useLongPress, useMedia, useMenuAt, usePointAnchor } from "../../ui";
 import { type At, choicesQ, draftDefault, draftEffort, HERE, knownModel, notePicked, pickedEffort } from "../choices";
-import { CardEffortLine, CardRunsLine, pickedKey, presetName } from "../meters";
+import { CardEffortLine, CardRunsLine, featKeys, nextPick, pickedKey, presetName, startKeys } from "../meters";
 import { addingAt, pressAdd } from "./adding";
 import { farAt, farKind, farShared, wakeOn } from "./invite";
+import { defaultFirst } from "./pick";
 import { joining } from "./joining";
 import { repick, toggle, undeal, useDealt, usePicks } from "./picks";
 import { memberError } from "./key";
 
 /** A card: what it shows, and who it brings in (a role, or a kind with its default model or, model
  *  set, with that one: its name). */
-export type Card = { key: string; name: string; agent: Agent; avatar?: string; role?: Role; model?: string; node?: { id: string; name: string }; body: NewMember };
+export type Card = { key: string; name: string; agent: Agent; avatar?: string; role?: Role; model?: string; sub?: string; node?: { id: string; name: string }; body: NewMember };
 
 /** Online linked node's roles and shared kinds offered to a local empty channel's hand. */
 export type FarNodeHand = { id: string; name: string; roles: readonly Role[]; kinds: readonly Agent[] };
@@ -215,8 +216,95 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
   return out.slice(0, most);
 }
 
-/** The cards (handOf), fewer on a phone: the kinds' choices asked for only while they may be wanted. */
-function useCards(phone: boolean, channel: string, at: At): Card[] {
+/** Drill-down path controlled by the bottom ribbon under the fan wheel (kumo, 2026-12-13):
+ *  - recommended: default mixed recommendation hand (existing behavior);
+ *  - server: all role cards of the selected server (local host "" or a linked node id);
+ *  - agent: all selectable model cards of the selected agent kind on that server. */
+export type HandDrill =
+  | { level: "recommended" }
+  | { level: "server"; node: string }
+  | { level: "agent"; node: string; agent: Agent };
+
+export type ServerChip = { id: string; name: string; avatar?: string; kinds: readonly Agent[]; roles: readonly Role[] };
+
+/** Build the role-card deck for a selected server (all its roles sorted by recency; falls back to
+ *  its available agent kinds when the server has no roles yet so the wheel is never empty). */
+export function serverRoleCards(server: ServerChip, name: (k: Agent) => string): Card[] {
+  const shared = new Set(server.kinds);
+  const isNode = server.id !== "";
+  const nodeInfo = isNode ? { id: server.id, name: server.name } : undefined;
+  const roles = [...server.roles]
+    .filter((r) => !isNode || shared.has(r.agent))
+    .sort((a, b) => (b.used ?? 0) - (a.used ?? 0));
+  if (roles.length > 0) {
+    return roles.map((r) => ({
+      key: isNode ? `far:${server.id}:role:${r.id}` : `role:${r.id}`,
+      name: r.name,
+      agent: r.agent,
+      avatar: r.avatar,
+      role: r,
+      node: nodeInfo,
+      body: isNode ? { node: server.id, agent: r.agent, role: r.id } : { role: r.id },
+    }));
+  }
+  return server.kinds.map((k) => ({
+    key: isNode ? `far:${server.id}:kind:${k}` : `kind:${k}`,
+    name: name(k),
+    agent: k,
+    node: nodeInfo,
+    body: isNode ? { node: server.id, agent: k } : { agent: k },
+  }));
+}
+
+/** Build the selectable model-card deck for a chosen agent kind on a server. Each model becomes a
+ *  first-class card with its own effort slider and working directory picker. */
+export function agentModelCards(
+  agent: Agent,
+  asked: AgentChoices | undefined,
+  name: (k: Agent) => string,
+  nodeInfo?: { id: string; name: string },
+  opts?: { preset?: string; attach?: string },
+): Card[] {
+  const ordered = defaultFirst(asked?.models ?? [], draftDefault(asked).def).filter((m) => knownModel(m.value));
+  const extra = {
+    ...(opts?.preset ? { preset: opts.preset } : {}),
+    ...(opts?.attach ? { attach: opts.attach } : {}),
+  };
+  if (ordered.length === 0) {
+    return [
+      {
+        key: nodeInfo ? `far:${nodeInfo.id}:kind:${agent}` : `kind:${agent}`,
+        name: name(agent),
+        agent,
+        node: nodeInfo,
+        body: { ...(nodeInfo ? { node: nodeInfo.id } : {}), agent, ...extra },
+      },
+    ];
+  }
+  return ordered.map((m) => ({
+    key: nodeInfo
+      ? m.default
+        ? `far:${nodeInfo.id}:kind:${agent}`
+        : `far:${nodeInfo.id}:kind:${agent}:${m.value}`
+      : m.default
+        ? `kind:${agent}`
+        : `kind:${agent}:${m.value}`,
+    name: m.name,
+    agent,
+    model: m.name,
+    sub: m.group || (m.default ? t("effort.default") : ""),
+    node: nodeInfo,
+    body: {
+      ...(nodeInfo ? { node: nodeInfo.id } : {}),
+      agent,
+      ...(m.default ? {} : { model: m.value }),
+      ...extra,
+    },
+  }));
+}
+
+/** The cards and drill-down server/agent metadata for the empty channel's hand. */
+function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, preset: string, attach: string) {
   const far = isFar(channel);
   const me = useMe().data;
   const full = manages(me);
@@ -227,8 +315,10 @@ function useCards(phone: boolean, channel: string, at: At): Card[] {
   // The kinds detected, the one this person started last first.
   const used = kindsUsed(useList(), me?.id);
   const kinds = AGENTS.filter((k) => (info ?? []).some((a) => a.agent === k && !a.missing)).sort((a, b) => (used.get(b) ?? 0) - (used.get(a) ?? 0));
+  const kindName = (k: Agent) => (info ?? []).find((a) => a.agent === k)?.name || agentName(k);
   // Local channel for managers: also mix in online linked Iridiums' offered roles and shared kinds.
   const appsData = useApps().data;
+  const localHost = appsData?.ownName || appsData?.apps?.find((a) => a.host)?.name || t("group.here");
   const farNodes = !far && full ? (appsData?.apps ?? []).filter((a) => a.type === "iridium" && a.online && a.far) : [];
   const farRoleResults = useQueries({
     queries: farNodes.map((a) => ({ ...farRolesQ(a.id, undefined, rolesVer), placeholderData: keepPreviousData })),
@@ -241,6 +331,18 @@ function useCards(phone: boolean, channel: string, at: At): Card[] {
     roles: farRoleResults[i]?.data ?? [],
     kinds: farShared(a, logins).map(farKind).filter((k): k is Agent => !!k),
   }));
+  const servers: ServerChip[] = [];
+  if (!far && (roles.length > 0 || kinds.length > 0)) {
+    servers.push({ id: "", name: localHost, kinds, roles });
+  }
+  for (let i = 0; i < farNodes.length; i++) {
+    const a = farNodes[i]!;
+    const f = farHand[i]!;
+    const shared = new Set(f.kinds);
+    if (f.kinds.length > 0 || f.roles.some((r) => shared.has(r.agent))) {
+      servers.push({ id: a.id, name: a.name, avatar: a.avatar, kinds: f.kinds, roles: f.roles });
+    }
+  }
   const farCount = farHand.reduce((n, f) => {
     const shared = new Set(f.kinds);
     return n + f.kinds.length + f.roles.filter((r) => shared.has(r.agent)).length;
@@ -248,14 +350,31 @@ function useCards(phone: boolean, channel: string, at: At): Card[] {
   const few = roles.length + kinds.length + farCount < LEAST;
   // One query a kind, the kinds a fixed list: as many hooks at each draw.
   const asked = AGENTS.map((k) => useQuery({ ...choicesQ(k, at), enabled: few && kinds.includes(k) }).data);
-  return handOf(
+  const drillAt: At = drill.level === "agent" && drill.node ? farAt(drill.node, drill.agent) : at;
+  const drillChoices = useQuery({
+    ...choicesQ(drill.level === "agent" ? drill.agent : "claude", drillAt),
+    enabled: drill.level === "agent",
+  }).data;
+
+  const recommended = handOf(
     roles,
     kinds,
     (k) => (few ? asked[AGENTS.indexOf(k)] : undefined),
-    (k) => (info ?? []).find((a) => a.agent === k)?.name || agentName(k),
+    kindName,
     phone ? MOST_PHONE : MOST,
     far ? undefined : { used, far: farHand, farKindsUsed },
   );
+
+  let cards: Card[] = recommended;
+  const activeServer = drill.level === "recommended" ? undefined : servers.find((s) => s.id === drill.node);
+  if (drill.level === "server" && activeServer) {
+    cards = serverRoleCards(activeServer, kindName);
+  } else if (drill.level === "agent") {
+    const nodeInfo = drill.node && activeServer ? { id: activeServer.id, name: activeServer.name } : undefined;
+    cards = agentModelCards(drill.agent, drillChoices, kindName, nodeInfo, { preset, attach });
+  }
+
+  return { cards, servers, kinds, kindName, activeServer, drillChoices, far };
 }
 
 /** Wheel geometry for a card centered at cx when the viewport center is at vx along a large
@@ -360,11 +479,35 @@ function useSteadyRoom(el: RefObject<HTMLDivElement | null>, there: boolean): Ro
 
 /** The hand, over the composer (bottom: its height), while show; it fades as it goes. */
 export function Hand({ channel, show: blank, bottom }: { channel: string; show: boolean; bottom: number }) {
-  useLang();
+  const lang = useLang();
+  const qc = useQueryClient();
   const phone = useMedia(PHONE);
   const far = isFar(channel);
   const where: At = far ? { channel } : HERE;
-  const cards = useCards(phone, channel, where);
+  const [drill, setDrill] = useState<HandDrill>({ level: "recommended" });
+  const [drillPreset, setDrillPreset] = useState("");
+  const [drillAttach, setDrillAttach] = useState("");
+  const { cards, servers, kinds: localKinds, kindName, activeServer, drillChoices } = useHandData(phone, channel, where, drill, drillPreset, drillAttach);
+  // If a previously selected server goes offline/disappears, gracefully return to recommended.
+  if (drill.level !== "recommended" && !far && !activeServer) {
+    setDrill({ level: "recommended" });
+  }
+  const drillKey = drill.level === "recommended" ? "rec" : drill.level === "server" ? `srv:${drill.node}` : `agt:${drill.node}:${drill.agent}`;
+  const enterServer = (node: string) => {
+    setDrillPreset("");
+    setDrillAttach("");
+    setDrill({ level: "server", node });
+  };
+  const enterAgent = (node: string, agent: Agent) => {
+    setDrillPreset("");
+    setDrillAttach("");
+    setDrill({ level: "agent", node, agent });
+  };
+  const backToRecommended = () => {
+    setDrillPreset("");
+    setDrillAttach("");
+    setDrill({ level: "recommended" });
+  };
   const picked = usePicks(channel);
   const dealtHere = useDealt(channel);
   // None in a channel made at another Iridium's folder (addingAt): its agents are that node's,
@@ -396,8 +539,10 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   const room = useSteadyRoom(roomRef, there);
   const cw = phone ? 140 : 164;
   const ch = phone ? 180 : 212;
-  const n = cards.length; // the + card is the n-th
-  const fan = useMemo(() => fanOf(n + 1, w, cw), [n, w, cw]);
+  const n = cards.length;
+  const showMore = drill.level !== "agent";
+  const totalSlots = showMore ? n + 1 : n;
+  const fan = useMemo(() => fanOf(totalSlots, w, cw), [totalSlots, w, cw]);
   const strip = useRef<HTMLDivElement>(null);
   const slots = useRef<(HTMLDivElement | null)[]>([]);
   const wheelRaf = useRef(0);
@@ -408,13 +553,13 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
     const el = strip.current;
     if (!el || !w) return;
     const sl = el.scrollLeft;
-    for (let i = 0; i <= n; i++) {
+    for (let i = 0; i < totalSlots; i++) {
       const node = slots.current[i];
       if (!node) continue;
       const p = fan.slot(i, sl);
       node.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) rotate(${p.r.toFixed(2)}deg)`;
     }
-  }, [fan, n, w]);
+  }, [fan, totalSlots, w]);
   const onStripScroll = useCallback(() => {
     scrollingUntil.current = performance.now() + 140;
     if (wheelRaf.current) return;
@@ -449,17 +594,17 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, [fan.track, w, there]);
-  // Reset scroll position ONLY on initial mount or viewport width change — never on hover/pick
-  // re-renders (which would otherwise slam scrollLeft back to 0 mid-scroll).
+  // Reset scroll position ONLY on initial mount, viewport width change, or explicit drill-down
+  // transition — never on hover/pick re-renders (which would otherwise slam scrollLeft back to 0).
   useLayoutEffect(() => {
     const el = strip.current;
     if (!el || !w) return;
     el.scrollTo({ left: fan.rest, behavior: "instant" });
-  }, [fan.rest, w, there]);
-  // Keep wheel angles aligned synchronously after layout/card-count updates without touching scrollLeft.
+  }, [fan.rest, w, there, drillKey]);
+  // Keep wheel angles aligned synchronously after layout/card-count/drill updates without touching scrollLeft.
   useLayoutEffect(() => {
     syncWheel();
-  }, [syncWheel, there]);
+  }, [syncWheel, there, drillKey]);
   /** Card i pressed on a strip that scrolls: spin it smoothly toward the center of the wheel. */
   const toward = (i: number) => strip.current?.scrollTo({ left: Math.max(0, Math.min(fan.track - w, fan.slot(i).x + cw / 2 - w / 2)), behavior: "smooth" });
   if (!there) return null;
@@ -468,7 +613,7 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   const edge = wheelArc(w, w / 2, fan.radius, fan.maxDeg);
   const low = Math.max(
     edge.y + (cw / 2) * Math.sin((Math.abs(edge.r) * Math.PI) / 180),
-    ...Array.from({ length: n + 1 }, (_, i) => fan.slot(i)).map((p) => p.y + (cw / 2) * Math.sin((Math.abs(p.r) * Math.PI) / 180)),
+    ...Array.from({ length: totalSlots }, (_, i) => fan.slot(i)).map((p) => p.y + (cw / 2) * Math.sin((Math.abs(p.r) * Math.PI) / 180)),
   );
   const foot = (phone ? 10 : 18) + Math.min(low, phone ? 36 : 48);
   // React owns only static positioning on the slot; transform is updated exclusively by syncWheel.
@@ -486,11 +631,11 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
     <div
       ref={box}
       onTransitionEnd={(e) => e.target === e.currentTarget && !show && setThere(false)}
-      className={cn("pointer-events-none absolute inset-x-0 z-1 flex flex-col items-center justify-center transition-opacity duration-(--dur-3) ease-(--ease-out)", !room && "top-0", phone ? (room ? "" : "pt-[26vh]") : "pt-[2vh]", !show && "opacity-0")}
-      style={room ? { bottom, height: room.h, paddingTop: phone ? Math.round(room.top * 0.85) : undefined } : { bottom }}
+      className={cn("pointer-events-none absolute inset-x-0 z-1 flex flex-col items-center justify-center transition-opacity duration-(--dur-3) ease-(--ease-out)", !room && "top-0", phone ? (room ? "" : "pt-[20vh]") : "pt-[2vh]", !show && "opacity-0")}
+      style={room ? { bottom, height: room.h, paddingTop: phone ? Math.round(room.top * 0.65) : undefined } : { bottom }}
     >
       {/* Only the I and the r in the page's ink (kumo, 2026-12-07: in every language as written). */}
-      <p className={cn("m-0 px-4 text-center tracking-[0.01em] text-ink-4", phone ? "mb-2 text-[calc(19px*var(--s))]" : "mb-10 text-[calc(26px*var(--s))]")}>
+      <p className={cn("m-0 px-4 text-center tracking-[0.01em] text-ink-4", phone ? "mb-2 text-[calc(19px*var(--s))]" : "mb-8 text-[calc(26px*var(--s))]")}>
         <b className="font-bold text-ink">I</b>nvite any harness, <b className="font-bold text-ink">r</b>un anywhere.
       </p>
       {/* A large fan-shaped wheel strip that scrolls sideways where the fan does not fit (native
@@ -500,19 +645,39 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
         ref={strip}
         onScroll={onStripScroll}
         className="no-bar pointer-events-auto w-full shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden overscroll-x-contain"
-        style={{ height: ch + foot + (phone ? 18 : 26), marginTop: phone ? 0 : 12 }}
+        style={{ height: ch + foot + (phone ? 18 : 26), marginTop: phone ? 0 : 8 }}
       >
-        <div className={cn("relative h-full overflow-hidden", phone && !fan.overflow && "g-drift")} style={{ width: fan.track, "--drift-amp": "6px" } as CSSProperties}>
+        <div key={drillKey} className={cn("g-fade relative h-full overflow-hidden", phone && !fan.overflow && "g-drift")} style={{ width: fan.track, "--drift-amp": "6px" } as CSSProperties}>
           {cards.map((c, i) => (
             <div key={c.key} ref={(el) => { slots.current[i] = el; }} style={slotBox(i)} className={cn("group", WHEEL_SLOT)}>
               <CardKey c={c} channel={channel} at={where} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} phone={phone} near={() => hoverCard(c)} press={(as, pointer) => show && (setNear(c.node ? null : c), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} retune={(as) => repick(channel, as)} />
             </div>
           ))}
-          <div ref={(el) => { slots.current[n] = el; }} style={slotBox(n)} className={WHEEL_SLOT}>
-            <MoreCard phone={phone} channel={channel} near={near && !near.node && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
-          </div>
+          {showMore && (
+            <div ref={(el) => { slots.current[n] = el; }} style={slotBox(n)} className={WHEEL_SLOT}>
+              <MoreCard phone={phone} channel={channel} near={near && !near.node && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
+            </div>
+          )}
         </div>
       </div>
+      <HandDrillBar
+        drill={drill}
+        far={far}
+        servers={servers}
+        localKinds={localKinds}
+        activeServer={activeServer}
+        kindName={kindName}
+        choices={drillChoices}
+        preset={drillPreset}
+        attach={drillAttach}
+        lang={lang}
+        onRecommended={backToRecommended}
+        onServer={enterServer}
+        onAgent={enterAgent}
+        onPrefetchAgent={(node, agent) => void qc.prefetchQuery(choicesQ(agent, node ? farAt(node, agent) : where))}
+        onPreset={setDrillPreset}
+        onAttach={setDrillAttach}
+      />
     </div>
     </>
   );
@@ -633,10 +798,11 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
   ];
   const lp = useLongPress((pt) => { if (menuItems.length > 0) setMenuAt(pt); }, { suppressTouchClick: true });
   const entry = value ? models?.models.find((m) => m.value === value || m.resolved === value) : def;
-  // A role's dsh mode and the key it starts with (UltraCode), beside its model and its effort.
-  const preset = c.role?.preset ?? "";
+  // A role's (or model card's) dsh mode and start key (UltraCode), beside its model and effort.
+  const preset = c.role?.preset ?? c.body.preset ?? "";
   const mode = preset ? presetName(preset, models?.presets?.presets.find((p) => p.id === preset)) : "";
-  const key = pickedKey(models?.attached, lang, c.role?.attach ?? "", preset || models?.presets?.default || "");
+  const key = pickedKey(models?.attached, lang, c.role?.attach ?? c.body.attach ?? "", preset || models?.presets?.default || "");
+  const runsText = c.sub !== undefined ? c.sub : model && knownModel(model) ? model : "";
   // Its own colour (Role.color), else its hue's. Mixed in sRGB: in OKLCH the paper's hue (0)
   // would pull the wash toward red.
   const tint = cardTint(hue, c.role?.color);
@@ -707,7 +873,7 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
         <Logo agent={c.agent} size={11} className="shrink-0" />
         <span className="truncate">{agentName(c.agent)}</span>
       </small>
-      <CardRunsLine text={model && knownModel(model) ? model : ""} more={mode} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
+      <CardRunsLine text={runsText} more={mode} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
       <CardEffortLine level={effort} levels={entry?.efforts ?? models?.efforts} name={(l) => effortName(l, entry)} set={setEffort} mark={key} small={phone} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
       {canPickDir ? (
         <button
@@ -774,5 +940,184 @@ function MoreCard({ phone, channel, near, hue }: { phone: boolean; channel: stri
         </span>
       </button>}
     </div>
+  );
+}
+
+const DRILL_CHIP = "g-press flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-edge bg-paper/90 px-3 text-[12.5px] font-medium text-ink-2 shadow-[0_1px_4px_rgba(0,0,0,0.06)] outline-none transition-colors hover:border-ink/20 hover:bg-paper hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:h-9";
+const DRILL_BACK = "g-press flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-fill-2 px-2.5 text-[12.5px] font-medium text-ink outline-none transition-colors hover:bg-fill-3 focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:h-9";
+
+/** Dynamic drill-down path bar placed right underneath the fan wheel (kumo, 2026-12-13):
+ *  - Level 0 (recommended): server chips (local host + online linked nodes);
+ *  - Level 1 (server): back chip to recommended + available agent kinds on that server;
+ *  - Level 2 (agent): breadcrumb back to recommended / server + optional preset & start-key pills. */
+function HandDrillBar({
+  drill,
+  far,
+  servers,
+  localKinds,
+  activeServer,
+  kindName,
+  choices,
+  preset,
+  attach,
+  lang,
+  onRecommended,
+  onServer,
+  onAgent,
+  onPrefetchAgent,
+  onPreset,
+  onAttach,
+}: {
+  drill: HandDrill;
+  far: boolean;
+  servers: readonly ServerChip[];
+  localKinds: readonly Agent[];
+  activeServer?: ServerChip;
+  kindName: (k: Agent) => string;
+  choices?: AgentChoices;
+  preset: string;
+  attach: string;
+  lang: string;
+  onRecommended: () => void;
+  onServer: (node: string) => void;
+  onAgent: (node: string, agent: Agent) => void;
+  onPrefetchAgent: (node: string, agent: Agent) => void;
+  onPreset: (p: string) => void;
+  onAttach: (a: string) => void;
+}) {
+  const presets = choices?.presets?.presets ?? [];
+  const activePreset = preset || choices?.presets?.default || presets[0]?.id || "";
+  const start = startKeys(choices?.attached, "effort", lang, attach, activePreset, (id) => id);
+  const { feat, featKey, featTag } = featKeys(start.keys, () => {
+    const next = nextPick(start.keys);
+    if (next !== undefined) onAttach(next);
+  });
+
+  // Hide only if there are literally no servers or agents to browse.
+  if (!far && servers.length === 0) return null;
+  if (far && localKinds.length === 0) return null;
+
+  return (
+    <nav
+      aria-label={t("hand.recommended")}
+      data-hand-drill={drill.level}
+      className="pointer-events-auto mt-1 flex h-11 w-full shrink-0 items-center justify-center px-3"
+    >
+      <div className="no-bar flex max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain px-1 py-1">
+        {drill.level === "recommended" &&
+          (!far
+            ? servers.map((s) => (
+                <button
+                  key={s.id || "local"}
+                  type="button"
+                  data-drill-server={s.id || "local"}
+                  onClick={() => onServer(s.id)}
+                  className={DRILL_CHIP}
+                >
+                  {s.id ? (
+                    <PeerFace src={s.avatar} size={16} id={s.id} name={s.name} />
+                  ) : (
+                    <Server size={13} className="shrink-0 text-ink-3" aria-hidden />
+                  )}
+                  <span className="max-w-32 truncate">{s.name}</span>
+                </button>
+              ))
+            : localKinds.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  data-drill-agent={k}
+                  onPointerEnter={() => onPrefetchAgent("", k)}
+                  onPointerDown={() => onPrefetchAgent("", k)}
+                  onClick={() => onAgent("", k)}
+                  className={DRILL_CHIP}
+                >
+                  <Logo agent={k} size={14} className="shrink-0" />
+                  <span className="truncate">{kindName(k)}</span>
+                </button>
+              )))}
+
+        {drill.level === "server" && activeServer && (
+          <>
+            <button type="button" data-drill-back="recommended" onClick={onRecommended} className={DRILL_BACK}>
+              <ChevronLeft size={14} className="shrink-0 text-ink-3" aria-hidden />
+              {activeServer.id ? (
+                <PeerFace src={activeServer.avatar} size={16} id={activeServer.id} name={activeServer.name} />
+              ) : (
+                <Server size={13} className="shrink-0 text-ink-3" aria-hidden />
+              )}
+              <span className="max-w-28 truncate">{activeServer.name}</span>
+            </button>
+            {activeServer.kinds.length > 0 && <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-edge" />}
+            {activeServer.kinds.map((k) => (
+              <button
+                key={k}
+                type="button"
+                data-drill-agent={k}
+                onPointerEnter={() => onPrefetchAgent(activeServer.id, k)}
+                onPointerDown={() => onPrefetchAgent(activeServer.id, k)}
+                onClick={() => onAgent(activeServer.id, k)}
+                className={DRILL_CHIP}
+              >
+                <Logo agent={k} size={14} className="shrink-0" />
+                <span className="truncate">{kindName(k)}</span>
+              </button>
+            ))}
+          </>
+        )}
+
+        {drill.level === "agent" && (
+          <>
+            <button type="button" data-drill-back="recommended" onClick={onRecommended} className={DRILL_BACK}>
+              <ChevronLeft size={14} className="shrink-0 text-ink-3" aria-hidden />
+              <span>{t("hand.recommended")}</span>
+            </button>
+            {!far && activeServer && (
+              <button type="button" data-drill-back="server" onClick={() => onServer(activeServer.id)} className={DRILL_BACK}>
+                {activeServer.id ? (
+                  <PeerFace src={activeServer.avatar} size={16} id={activeServer.id} name={activeServer.name} />
+                ) : (
+                  <Server size={13} className="shrink-0 text-ink-3" aria-hidden />
+                )}
+                <span className="max-w-24 truncate">{activeServer.name}</span>
+              </button>
+            )}
+            <span className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-ink/15 bg-paper px-3 text-[12.5px] font-semibold text-ink pointer-coarse:h-9">
+              <Logo agent={drill.agent} size={14} className="shrink-0" />
+              <span className="truncate">{kindName(drill.agent)}</span>
+            </span>
+            {presets.length > 1 && (
+              <>
+                <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-edge" />
+                {presets.map((pr) => {
+                  const on = pr.id === activePreset;
+                  return (
+                    <button
+                      key={pr.id}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => {
+                        const next = pr.id === choices?.presets?.default ? "" : pr.id;
+                        onPreset(next);
+                        if (attach && !startKeys(choices?.attached, "effort", lang, attach, pr.id, (id) => id).fits) onAttach("");
+                      }}
+                      className={cn(DRILL_CHIP, on && "border-ink/25 bg-fill-2 text-ink")}
+                    >
+                      {presetName(pr.id, pr)}
+                    </button>
+                  );
+                })}
+              </>
+            )}
+            {feat && featKey && (
+              <span className="flex shrink-0 items-center gap-1 pl-0.5">
+                {featKey}
+                {featTag}
+              </span>
+            )}
+          </>
+        )}
+      </div>
+    </nav>
   );
 }

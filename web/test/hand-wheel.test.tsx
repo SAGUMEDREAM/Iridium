@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import { t } from "../src/i18n";
 import { Hand } from "../src/chat/channel/hand";
+import { dropPicks, takePicks } from "../src/chat/channel/picks";
 import { setCarried } from "../src/store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -156,6 +157,89 @@ test("right-clicking a role card opens context menu with two-step Delete role", 
     });
     expect(del).toHaveBeenCalledWith("r1");
   } finally {
+    globalThis.ResizeObserver = RO;
+  }
+});
+
+test("bottom drill-down bar switches recommended -> server roles -> agent model cards while keeping picks across levels", async () => {
+  const RO = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    cb: ResizeObserverCallback;
+    constructor(cb: ResizeObserverCallback) { this.cb = cb; }
+    observe(el: Element) {
+      Object.defineProperty(el, "clientWidth", { configurable: true, get: () => 390 });
+      this.cb([], this as unknown as ResizeObserver);
+    }
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+
+  try {
+    dropPicks("ch-drill");
+    queryClient.setQueryData(["me"], { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, admin: true, bash: true, usedToday: 0 });
+    queryClient.setQueryData(["apps"], {
+      ownName: "Kumo-2",
+      apps: [
+        { id: "h1", name: "Kumo-2", host: true, online: true, usedToday: 0 },
+        { id: "n1", name: "starfx", type: "iridium", online: true, far: true, shares: ["agy"], usedToday: 0 },
+      ],
+      logins: [
+        { app: "n1", id: "agy", name: "Antigravity", online: true, approvedAt: 1, usedToday: 0 },
+      ],
+      invites: [],
+    });
+    queryClient.setQueryData(["agents"], [{ agent: "claude", name: "Claude" }]);
+    queryClient.setQueryData(["roles", 0], [{ id: "r-local", name: "LocalRole", agent: "claude", used: 30 }]);
+    queryClient.setQueryData(["roles", 0, "at", "n1"], [{ id: "r-far", name: "Naimao", agent: "agy", used: 40 }]);
+    queryClient.setQueryData(["roles", 0, "used", "kinds"], {});
+    queryClient.setQueryData(["agent-choices", "agy", "", "n1", "agy"], {
+      efforts: ["low", "high"],
+      models: [
+        { value: "hydrogen", name: "Gemini 4 Hydrogen", default: true, efforts: ["low", "high"] },
+        { value: "carbon", name: "Carbon", efforts: ["low", "high"] },
+      ],
+    });
+    setCarried("list", [{ id: "ch-drill", title: "", cwd: "/home/kumo/Iridium", updatedAt: 1, agent: "claude", status: "idle", hosted: false, live: false, channel: true } as never]);
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Hand channel="ch-drill" show bottom={80} />
+        </QueryClientProvider>,
+      );
+    });
+
+    // Level 0: Recommended + server chips (Kumo-2, starfx)
+    const nav = () => host.querySelector<HTMLElement>("[data-hand-drill]")!;
+    expect(nav().getAttribute("data-hand-drill")).toBe("recommended");
+    const starfxBtn = host.querySelector<HTMLButtonElement>('[data-drill-server="n1"]')!;
+    expect(starfxBtn).not.toBeNull();
+    expect(starfxBtn.textContent).toContain("starfx");
+
+    // Level 1: Click starfx -> wheel shows starfx's role cards (Naimao), bottom shows starfx's agents (Antigravity)
+    act(() => starfxBtn.click());
+    expect(nav().getAttribute("data-hand-drill")).toBe("server");
+    const cardLabels = () => [...host.querySelectorAll<HTMLButtonElement>("[data-card-pick]")].map((b) => b.getAttribute("aria-label"));
+    expect(cardLabels()).toEqual(["Naimao"]);
+
+    // Level 2: Click Antigravity -> wheel shows Antigravity's model cards (Gemini 4 Hydrogen, Carbon)
+    const agyBtn = host.querySelector<HTMLButtonElement>('[data-drill-agent="agy"]')!;
+    expect(agyBtn).not.toBeNull();
+    act(() => agyBtn.click());
+    expect(nav().getAttribute("data-hand-drill")).toBe("agent");
+    expect(cardLabels()).toEqual(["Gemini 4 Hydrogen", "Carbon"]);
+
+    // Pick Carbon, then navigate back to Recommended: Carbon stays picked!
+    const carbonCard = host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Carbon"]')!;
+    act(() => carbonCard.click());
+    act(() => host.querySelector<HTMLButtonElement>('[data-drill-back="recommended"]')!.click());
+    expect(nav().getAttribute("data-hand-drill")).toBe("recommended");
+
+    const picked = takePicks("ch-drill");
+    expect(picked).toHaveLength(1);
+    expect(picked[0]!.body).toMatchObject({ node: "n1", agent: "agy", model: "carbon" });
+  } finally {
+    dropPicks("ch-drill");
     globalThis.ResizeObserver = RO;
   }
 });
