@@ -898,16 +898,14 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
           : undefined
       }
       onPointerEnter={(e) => e.pointerType === "mouse" && near()}
-      style={{
-        "--tint": tint,
-        backgroundColor: on ? `color-mix(in srgb, ${tint} 7%, var(--paper))` : undefined,
-        boxShadow: on ? `0 8px 22px color-mix(in srgb, ${tint} 28%, transparent), 0 0 0 2px ${tint}` : undefined,
-      } as CSSProperties}
+      style={{ "--tint": tint } as CSSProperties}
       className={cn(
         "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink select-none has-[>[data-card-pick]:focus-visible]:ring-2 has-[>[data-card-pick]:focus-visible]:ring-ink/30 [&>:not(button)]:pointer-events-none",
         phone ? "h-45 w-35 p-3" : "h-53 w-41 p-3.5",
         CARD_TRANS,
-        !on && "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] group-hover:shadow-[0_6px_18px_rgba(0,0,0,0.14),0_0_0_1px_color-mix(in_srgb,var(--tint)_45%,var(--edge))]",
+        on
+          ? "shadow-[0_6px_16px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]"
+          : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] group-hover:shadow-[0_6px_16px_rgba(0,0,0,0.14),0_0_0_0.5px_var(--edge)]",
       )}
     >
       <button
@@ -923,8 +921,8 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
         className="absolute inset-0 rounded-[16px] outline-none"
       />
       {/* The band ends above the name: the face may cross its edge, the words never (kumo, 2026-12-08).
-          Hover brightens the band softly; picking fills it solid and lights the tinted rim + check badge
-          without lifting the card off the wheel arc (kumo, 2026-12-13). */}
+          Hover brightens the band softly; picking deepens it solid and shows the check badge without
+          lifting, glowing, or tinting the border (kumo, 2026-12-13). */}
       <span
         aria-hidden
         className={cn(

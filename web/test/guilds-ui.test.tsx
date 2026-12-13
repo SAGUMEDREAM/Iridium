@@ -134,6 +134,25 @@ test("a folder becomes a group with inline naming, and neither menu nor card off
   expect(infoBtn.querySelector(".lucide-server")).toBeNull();
   await act(async () => infoBtn.click());
   expect(document.body.textContent).not.toContain(t("group.edit"));
+  // Local non-scratch group card supports inline rename, avatar editing, and folder editing.
+  await act(async () => document.body.querySelector<HTMLButtonElement>(`button[aria-label="${t("menu.rename")}"]`)!.click());
+  const cardInput = document.body.querySelector<HTMLInputElement>(`input[aria-label="${t("group.name")}"]`)!;
+  const setVal = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setVal.call(cardInput, "Renamed");
+    cardInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => void cardInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  expect(patch).toHaveBeenLastCalledWith(folder.id, { name: "Renamed" });
+  expect(document.body.querySelector<HTMLButtonElement>(`button[aria-label="${t("profile.avatarChange")}"]`)).toBeTruthy();
+  const rebindBtn = document.body.querySelector<HTMLButtonElement>(`button[aria-label="${t("group.rebind")}"]`)!;
+  expect(rebindBtn).toBeTruthy();
+  await act(async () => rebindBtn.click());
+  await act(async () => await Promise.resolve());
+  const unbindBtn = document.body.querySelector<HTMLButtonElement>(`button[aria-label="${t("group.unbind")}"]`)!;
+  expect(unbindBtn).toBeTruthy();
+  await act(async () => unbindBtn.click());
+  expect(patch).toHaveBeenLastCalledWith(folder.id, { path: "" });
 });
 
 test("remote group opens its card with node badge, and folded group with peeking rows shows more count", async () => {
@@ -195,12 +214,82 @@ test("remote group opens its card with node badge, and folded group with peeking
   expect(document.body.textContent).toContain("Otae");
   expect(document.body.textContent).toContain(t("group.newChannel"));
   expect(document.body.textContent).not.toContain(t("group.edit"));
+  expect(document.body.querySelector(`button[aria-label="${t("profile.avatarChange")}"]`)).toBeNull();
+  expect(document.body.querySelector(`button[aria-label="${t("menu.rename")}"]`)).toBeNull();
+  expect(document.body.querySelector(`button[aria-label="${t("group.rebind")}"]`)).toBeNull();
   // Folded group with 1 peeking row and 2 hidden rows shows "还有 2 个" and toggles open on click.
   const moreRow = host.querySelector<HTMLElement>('[data-flip="more:wotae/49"]')!;
   expect(moreRow).toBeTruthy();
   expect(moreRow.textContent).toContain(t("nav.more", { n: 2 }));
   await act(async () => moreRow.click());
   expect(toggle).toHaveBeenCalledWith("wotae/49");
+});
+
+test("new group picks a coloured folder and submits the chosen colour", async () => {
+  const created = { id: 12, name: "Palette", path: "", color: "green" as const };
+  const make = vi.spyOn(api, "newGuild").mockResolvedValue(created);
+  const done = vi.fn();
+  await draw(<GroupEdit mobile done={done} />);
+  const greenBtn = host.querySelector<HTMLButtonElement>('button[data-color-option="green"]')!;
+  expect(greenBtn).toBeTruthy();
+  await act(async () => greenBtn.click());
+  const nameInput = host.querySelector<HTMLInputElement>("input[required]")!;
+  const setVal = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setVal.call(nameInput, "Palette");
+    nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => host.querySelector("form")!.requestSubmit());
+  expect(make).toHaveBeenCalledWith({ name: "Palette", color: "green" });
+  expect(done).toHaveBeenCalledOnce();
+});
+
+test("group card avatar removal works for host users and stays read-only for guests", async () => {
+  const withFace = { id: 7, name: "Research", path: "/work/project", avatar: "/v1/internal/guilds/7/avatar?v=1" };
+  vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [] });
+  vi.spyOn(api, "favorites").mockResolvedValue({ channels: [] });
+  const avatar = vi.spyOn(api, "guildAvatar").mockResolvedValue({ ok: true });
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ _data: { ...withFace, avatar: "" } })));
+  setCarried("guilds", { guilds: [withFace], folders: [], order: ["w7"] });
+  const tree = buildTree([room], [withFace], "");
+  const renderSidebar = () =>
+    draw(
+      <Sidebar
+        tree={tree}
+        expanded={() => true}
+        toggle={vi.fn()}
+        more={() => 0}
+        showMore={vi.fn()}
+        foldBack={vi.fn()}
+        selected=""
+        onSelect={vi.fn()}
+        phone={false}
+        searching={false}
+        search={null}
+        onSearch={vi.fn()}
+        confirms={[]}
+        onConfirm={vi.fn()}
+        wsPlus={(_w, el) => el}
+        me={null}
+        chatCode={vi.fn()}
+        panelsCode={vi.fn()}
+      />,
+    );
+  await renderSidebar();
+  const row = host.querySelector<HTMLElement>('[data-flip="w:w7"]')!;
+  await act(async () => row.querySelector<HTMLButtonElement>(`button[aria-label="${t("group.infoOf", { name: withFace.name })}"]`)!.click());
+  const removeBtn = [...document.body.querySelectorAll("button")].find((b) => b.textContent === t("group.removeFace"))!;
+  expect(removeBtn).toBeTruthy();
+  await act(async () => removeBtn.click());
+  expect(avatar).toHaveBeenCalledExactlyOnceWith(withFace.id, null);
+
+  const guest = { id: "home/guest", node: "home", name: "Guest", login: "guest", app: "home", bash: false };
+  queryClient.setQueryData(["me"], guest);
+  vi.spyOn(api, "me").mockResolvedValue(guest as never);
+  await renderSidebar();
+  expect(document.body.querySelector(`button[aria-label="${t("profile.avatarChange")}"]`)).toBeNull();
+  expect(document.body.querySelector(`button[aria-label="${t("menu.rename")}"]`)).toBeNull();
+  expect(document.body.querySelector(`button[aria-label="${t("group.rebind")}"]`)).toBeNull();
 });
 
 test("unlinking a folder sends an explicit empty path and leaves the name alone", async () => {

@@ -1,213 +1,309 @@
-import { Camera, ChevronRight, Folder, FolderOpen, X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { api, queryClient } from "./api/client";
-import { useQuery } from "./api/query";
+import { Camera, Folder } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { api } from "./api/client";
+import type { Color } from "./api/types.gen";
 import { Frame } from "./chat/channel/edit";
-import { foldersQ } from "./data";
+import { wheelArc } from "./chat/channel/hand";
+import { COLORS, colorVar } from "./colors";
 import { DirectoryRow } from "./directory";
 import type { CardGroup } from "./groupcard";
 import { createGroup, groupWhy, refreshGroup } from "./guilds";
 import { t } from "./i18n";
 import { Crop } from "./profile";
-import { errText, toast } from "./toast";
-import { ahead } from "./prefetch";
-import { cn, fine, IconKey, tilde } from "./ui";
+import { toast } from "./toast";
+import { cn, fine, Tip } from "./ui";
 
-/** Group avatar button: shows the custom image when set, otherwise a clean Folder icon
- *  (never a fallback character like "新") on both desktop and mobile. */
-function GroupFaceKey({
-  src,
-  size,
-  onClick,
-  badge,
+const randomColor = (): Color => COLORS[Math.floor(Math.random() * COLORS.length)]!;
+
+/** Translucent, swipeable (touch) and clickable (desktop) fan deck of coloured folders, modelled on
+ *  the empty-channel card wheel: starts on a randomly chosen colour for new groups, scrolls with
+ *  native scroll-snap and rAF arc geometry, and keeps a camera trigger at the centre corner for
+ *  uploading a custom picture. */
+function ColorFolderDeck({
+  value,
+  onChange,
+  onUpload,
+  mobile,
 }: {
-  src?: string;
-  size: number;
-  onClick: () => void;
-  badge?: boolean;
+  value: Color;
+  onChange: (next: Color) => void;
+  onUpload: () => void;
+  mobile: boolean;
 }) {
-  return (
-    <button
-      type="button"
-      aria-label={t("profile.avatarChange")}
-      onClick={onClick}
-      data-group-face={src ? "image" : "folder"}
-      style={{ width: size, height: size }}
-      className="g-press group relative grid shrink-0 place-items-center rounded-full bg-fill text-ink-2 ring-1 ring-edge outline-none transition-colors duration-(--dur-1) hover:g-picked hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25"
-    >
-      {src ? (
-        <img src={src} alt="" className="size-full rounded-full object-cover" />
-      ) : (
-        <Folder size={Math.round(size * 0.44)} strokeWidth={1.7} aria-hidden="true" />
-      )}
-      {badge && (
-        <span
-          aria-hidden="true"
-          className="absolute -right-0.5 -bottom-0.5 grid size-6 place-items-center rounded-full bg-paper text-ink-2 shadow-xs ring-1 ring-edge"
-        >
-          <Camera size={12} strokeWidth={1.9} />
-        </span>
-      )}
-    </button>
-  );
-}
+  const scroller = useRef<HTMLDivElement>(null);
+  const items = useRef<(HTMLDivElement | null)[]>([]);
+  const raf = useRef(0);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const valueRef = useRef(value);
+  valueRef.current = value;
 
-/** Touch-friendly local folder picker rendered inside the mobile Create Group page. */
-function MobileDirectorySection({
-  path,
-  onPick,
-  onClear,
-}: {
-  path: string;
-  onPick: (next: string) => void;
-  onClear: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [dir, visit] = useState(path || "~");
-  const [typed, setTyped] = useState(path || "~");
-  const [error, fail] = useState("");
-  const [busy, setBusy] = useState(false);
-  const id = useId();
-  const q = useQuery({ ...foldersQ(dir), enabled: open, meta: { inside: true } });
-  const f = q.data;
-  const prefix = f?.path.replace(/\/?$/, "/") ?? "";
-  const label = t(path ? "group.rebind" : "group.bind");
+  const tile = mobile ? 66 : 52;
+  const gap = mobile ? 10 : 8;
+  const pitch = tile + gap;
+  const radius = mobile ? 520 : 620;
+  const maxDeg = mobile ? 13 : 10;
 
-  const warm = () => void queryClient.prefetchQuery(foldersQ(path || "~"));
-  const go = (next: string) => {
-    fail("");
-    setTyped(next);
-    visit(next);
-  };
-  const choose = async (target = typed.trim()) => {
-    if (busy || !target) return;
-    setBusy(true);
-    try {
-      const folder = await queryClient.fetchQuery(foldersQ(target));
-      onPick(folder.path);
-      setTyped(folder.path);
-      visit(folder.path);
-      setOpen(false);
-    } catch (e) {
-      fail(errText(e));
-    } finally {
-      setBusy(false);
+  const syncArc = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const vx = el.scrollLeft + el.clientWidth / 2;
+    for (let i = 0; i < COLORS.length; i++) {
+      const node = items.current[i];
+      if (!node) continue;
+      const cx = node.offsetLeft + node.offsetWidth / 2;
+      const dx = cx - vx;
+      const { r, y } = wheelArc(cx, vx, radius, maxDeg);
+      const dist = Math.min(1.5, Math.abs(dx) / pitch);
+      const scale = 1 - Math.min(1, dist) * 0.16;
+      const opacity = 1 - Math.min(1, dist) * 0.34;
+      node.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0) rotate(${r.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+      node.style.opacity = opacity.toFixed(3);
     }
+  }, [maxDeg, pitch, radius]);
+
+  const scrollToColor = useCallback(
+    (c: Color, behavior: ScrollBehavior) => {
+      const el = scroller.current;
+      const idx = COLORS.indexOf(c);
+      const node = idx >= 0 ? items.current[idx] : null;
+      if (!el || !node) return;
+      const left = node.offsetLeft + node.offsetWidth / 2 - el.clientWidth / 2;
+      if (typeof el.scrollTo === "function") el.scrollTo({ left: Math.max(0, left), behavior });
+      else el.scrollLeft = Math.max(0, left);
+    },
+    [],
+  );
+
+  // Start centred on the initial (random for new groups) colour without flashing from index 0.
+  useLayoutEffect(() => {
+    scrollToColor(valueRef.current, "auto");
+    syncArc();
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      scrollToColor(valueRef.current, "auto");
+      syncArc();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [scrollToColor, syncArc]);
+
+  // Sync active colour when scroll snap settles: native scrollsnapchange where supported,
+  // with nearest-centre scroll settle fallback for browsers without Scroll Snap Events.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const pickNearest = () => {
+      const vx = el.scrollLeft + el.clientWidth / 2;
+      let best: Color | null = null;
+      let bestDist = Infinity;
+      for (let i = 0; i < COLORS.length; i++) {
+        const node = items.current[i];
+        if (!node) continue;
+        const d = Math.abs(node.offsetLeft + node.offsetWidth / 2 - vx);
+        if (d < bestDist) {
+          bestDist = d;
+          best = COLORS[i]!;
+        }
+      }
+      if (best && best !== valueRef.current) onChangeRef.current(best);
+    };
+
+    const hasSnapEvent = typeof HTMLElement !== "undefined" && "onscrollsnapchange" in HTMLElement.prototype;
+    const onSnapChange = (e: Event) => {
+      const target = (e as Event & { snapTargetInline?: HTMLElement | null }).snapTargetInline;
+      const c = target?.dataset.folderColor as Color | undefined;
+      if (c && COLORS.includes(c) && c !== valueRef.current) onChangeRef.current(c);
+    };
+    const onScroll = () => {
+      if (!raf.current) {
+        raf.current = requestAnimationFrame(() => {
+          raf.current = 0;
+          syncArc();
+        });
+      }
+      if (!hasSnapEvent) {
+        clearTimeout(settleTimer.current);
+        settleTimer.current = setTimeout(pickNearest, 90);
+      }
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    if (hasSnapEvent) el.addEventListener("scrollsnapchange", onSnapChange);
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      if (hasSnapEvent) el.removeEventListener("scrollsnapchange", onSnapChange);
+      if (raf.current) cancelAnimationFrame(raf.current);
+      clearTimeout(settleTimer.current);
+    };
+  }, [syncArc]);
+
+  const choose = (c: Color) => {
+    onChange(c);
+    scrollToColor(c, "smooth");
+  };
+
+  const step = (delta: number) => {
+    const idx = COLORS.indexOf(value);
+    const next = COLORS[(idx + delta + COLORS.length) % COLORS.length]!;
+    choose(next);
   };
 
   return (
-    <div className="overflow-hidden rounded-2xl bg-fill/55 ring-1 ring-edge/70">
-      <div className="flex min-h-12 items-center gap-2 px-3.5 py-2">
-        <button
-          type="button"
-          aria-label={path ? `${label} · ${path}` : label}
-          aria-expanded={open}
-          aria-controls={id}
-          {...ahead(warm)}
-          onClick={() => {
-            if (!open) {
-              const start = path || "~";
-              visit(start);
-              setTyped(start);
-              fail("");
+    <div
+      role="region"
+      aria-roledescription="carousel"
+      aria-label={t("color.tags")}
+      data-color-deck=""
+      className="relative flex w-full flex-col items-center select-none"
+    >
+      <span className="sr-only" aria-live="polite">
+        {t(`color.${value}`)}
+      </span>
+      <div className="relative w-full">
+        {/* Soft horizontal edge fade so neighbouring folders dissolve into the paper cleanly. */}
+        <div
+          ref={scroller}
+          tabIndex={0}
+          aria-label={t("color.tags")}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft") {
+              e.preventDefault();
+              step(-1);
+            } else if (e.key === "ArrowRight") {
+              e.preventDefault();
+              step(1);
             }
-            setOpen((v) => !v);
           }}
-          className="g-press flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none"
-        >
-          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-paper text-ink-2 ring-1 ring-edge/80">
-            {open ? <FolderOpen size={16} aria-hidden="true" /> : <Folder size={16} aria-hidden="true" />}
-          </span>
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="text-sm font-medium text-ink">{label}</span>
-            <span dir="auto" className="truncate text-xs text-ink-3">
-              {path ? tilde(path) : "~/Iridium"}
-            </span>
-          </span>
-          <ChevronRight
-            size={15}
-            aria-hidden="true"
-            className={cn("shrink-0 text-ink-3 transition-transform duration-(--dur-1)", open && "rotate-90")}
-          />
-        </button>
-        {path && (
-          <IconKey label={t("group.unbind")} onClick={onClear}>
-            <X size={15} />
-          </IconKey>
-        )}
-      </div>
-
-      {open && (
-        <div id={id} className="g-slide flex flex-col gap-2.5 border-t border-edge/70 px-3.5 py-3">
-          <div className="flex items-center gap-2">
-            <input
-              aria-label={t("pick.typePath")}
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              disabled={busy}
-              value={typed}
-              onChange={(e) => (setTyped(e.target.value), fail(""))}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (typed.trim()) go(typed.trim());
-                }
-              }}
-              className="g-field no-ring h-11 min-w-0 flex-1 rounded-xl bg-paper px-3 text-md text-ink"
-            />
-            <button
-              type="button"
-              disabled={busy || !typed.trim()}
-              onClick={() => void choose()}
-              className="g-press h-11 shrink-0 rounded-xl bg-ink px-4 text-sm font-medium text-on-ink disabled:opacity-40"
-            >
-              {t("pick.choose")}
-            </button>
-          </div>
-          <div className="no-bar flex max-h-[min(360px,45dvh)] min-h-44 flex-col gap-0.5 overflow-y-auto rounded-xl bg-paper p-1.5 ring-1 ring-edge/70">
-            {f?.parent && (
-              <button
-                type="button"
-                onClick={() => go(f.parent!)}
-                className="g-press flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-left text-base text-ink-2 hover:g-picked"
-              >
-                <FolderOpen size={16} aria-hidden="true" className="shrink-0 text-ink-3" />
-                <span className="truncate">{t("group.up")}</span>
-              </button>
-            )}
-            {(f?.folders ?? []).map((name) => {
-              const next = prefix + name;
-              return (
-                <button
-                  key={next}
-                  type="button"
-                  onClick={() => go(next)}
-                  className="g-press flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-left text-base text-ink hover:g-picked"
-                >
-                  <Folder size={16} aria-hidden="true" className="shrink-0 text-ink-3" />
-                  <span className="min-w-0 flex-1 truncate">{name}</span>
-                  <ChevronRight size={15} aria-hidden="true" className="shrink-0 text-ink-4" />
-                </button>
-              );
-            })}
-            {!q.isPending && !f?.parent && !(f?.folders?.length) && (
-              <p className="m-0 px-2.5 py-2 text-xs text-ink-3">{tilde(f?.path ?? dir)}</p>
-            )}
-          </div>
-          {(error || q.error) && (
-            <p role="alert" className="m-0 text-xs text-err [overflow-wrap:anywhere]">
-              {error || errText(q.error)}
-            </p>
+          onWheel={(e) => {
+            const el = scroller.current;
+            if (!el || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+            e.preventDefault();
+            el.scrollLeft += e.deltaY;
+          }}
+          style={{
+            paddingInline: `calc(50% - ${tile / 2}px)`,
+            maskImage: "linear-gradient(to right, transparent, #000 14%, #000 86%, transparent)",
+            WebkitMaskImage: "linear-gradient(to right, transparent, #000 14%, #000 86%, transparent)",
+          }}
+          className={cn(
+            "no-bar flex w-full snap-x snap-mandatory items-center overflow-x-auto overflow-y-hidden touch-pan-x overscroll-x-contain outline-none focus-visible:ring-2 focus-visible:ring-ink/20",
+            mobile ? "gap-2.5 py-4" : "gap-2 py-3",
           )}
+        >
+          {COLORS.map((c, i) => {
+            const active = c === value;
+            const tint = colorVar(c);
+            return (
+              <div
+                key={c}
+                ref={(el) => {
+                  items.current[i] = el;
+                }}
+                role="group"
+                aria-roledescription="slide"
+                aria-label={`${i + 1} / ${COLORS.length}`}
+                data-folder-color={c}
+                className="shrink-0 snap-center will-change-transform"
+              >
+                <button
+                  type="button"
+                  aria-label={t(`color.${c}`)}
+                  aria-pressed={active}
+                  data-group-face={active ? "folder" : undefined}
+                  data-color-option={c}
+                  onClick={() => choose(c)}
+                  style={
+                    {
+                      width: tile,
+                      height: tile,
+                      color: tint,
+                      background: active
+                        ? `color-mix(in oklch, ${tint} 11%, var(--paper))`
+                        : `color-mix(in oklch, ${tint} 5%, transparent)`,
+                      boxShadow: active ? "var(--picked-shadow)" : "inset 0 0 0 0.5px var(--edge)",
+                    } as CSSProperties
+                  }
+                  className={cn(
+                    "g-press relative grid cursor-pointer place-items-center rounded-face outline-none transition-[background-color,box-shadow] duration-(--dur-2) focus-visible:ring-2 focus-visible:ring-ink/25",
+                  )}
+                >
+                  <Folder
+                    size={mobile ? 30 : 24}
+                    strokeWidth={1.65}
+                    aria-hidden="true"
+                    className="[fill:color-mix(in_oklch,currentColor_24%,transparent)]"
+                  />
+                </button>
+              </div>
+            );
+          })}
         </div>
-      )}
+
+        {/* Translucent camera trigger anchored cleanly to the centre folder's lower-right edge. */}
+        <Tip label={t("profile.avatarChange")}>
+          <button
+            type="button"
+            aria-label={t("profile.avatarChange")}
+            onClick={onUpload}
+            style={{
+              left: `calc(50% + ${Math.round(tile / 2) - 10}px)`,
+              bottom: mobile ? 12 : 8,
+            }}
+            className="g-press g-disc absolute z-10 grid size-7 cursor-pointer place-items-center rounded-full text-ink-2 outline-none transition-colors duration-(--dur-1) hover:g-picked hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25"
+          >
+            <Camera size={13} strokeWidth={1.9} aria-hidden="true" />
+          </button>
+        </Tip>
+      </div>
     </div>
   );
 }
 
-/** A new group and a card being edited share a draft, including the cropped picture. */
+/** Custom image preview shown once the person uploads and crops a picture; translucent paper disc
+ *  with hairline (never a grey fill) and camera badge to change it. */
+function CustomFacePreview({
+  src,
+  size,
+  onUpload,
+  onRemove,
+}: {
+  src: string;
+  size: number;
+  onUpload: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="flex flex-col items-center gap-2 py-2">
+      <button
+        type="button"
+        aria-label={t("profile.avatarChange")}
+        onClick={onUpload}
+        data-group-face="image"
+        style={{ width: size, height: size }}
+        className="g-press g-disc relative grid shrink-0 cursor-pointer place-items-center rounded-face outline-none focus-visible:ring-2 focus-visible:ring-ink/25"
+      >
+        <img src={src} alt="" className="size-full rounded-face object-cover" />
+        <span
+          aria-hidden="true"
+          className="g-disc absolute -right-1 -bottom-1 grid size-7 place-items-center rounded-full text-ink-2"
+        >
+          <Camera size={13} strokeWidth={1.9} />
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={onRemove}
+        className="g-press cursor-pointer rounded-full px-3 py-1 text-xs text-ink-3 hover:g-picked hover:text-ink"
+      >
+        {t("group.removeFace")}
+      </button>
+    </div>
+  );
+}
+
+/** A new group and a card being edited share a draft, including the cropped picture and folder colour. */
 export function GroupEdit({
   group,
   done,
@@ -221,6 +317,7 @@ export function GroupEdit({
 }) {
   const [name, setName] = useState(group?.name ?? "");
   const [dir, setDir] = useState(group?.root ?? "");
+  const [color, setColor] = useState<Color | undefined>(() => (group ? group.color : randomColor()));
   const [image, setImage] = useState<Blob | null>();
   const [preview, setPreview] = useState<string>();
   const [picture, setPicture] = useState<string>();
@@ -242,6 +339,8 @@ export function GroupEdit({
     };
   }, [image]);
   const src = image === undefined ? group?.avatar : preview;
+  const activeColor: Color = color ?? COLORS[0]!;
+
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (saving) return;
@@ -255,9 +354,14 @@ export function GroupEdit({
     setError("");
     try {
       const path = dir === group?.root ? undefined : dir ? await api.place(undefined, dir) : "";
-      const g = group ?? (await createGroup({ name: title, ...(path ? { path } : {}) }));
-      if (group && (title !== group.name || path !== undefined)) {
-        await api.patchGuild(g.id, { ...(title !== group.name ? { name: title } : {}), path });
+      const colorChanged = group ? color !== group.color : false;
+      const g = group ?? (await createGroup({ name: title, ...(path ? { path } : {}), ...(color ? { color } : {}) }));
+      if (group && (title !== group.name || path !== undefined || colorChanged)) {
+        await api.patchGuild(g.id, {
+          ...(title !== group.name ? { name: title } : {}),
+          ...(path !== undefined ? { path } : {}),
+          ...(colorChanged ? { color: color ?? ("" as Color) } : {}),
+        });
       }
       if (image !== undefined && (image || group?.avatar)) {
         try {
@@ -306,45 +410,40 @@ export function GroupEdit({
 
   if (mobile) {
     return (
-      <form onSubmit={save} data-group-mobile="" className="flex min-h-0 flex-1 flex-col">
+      <form onSubmit={save} data-group-mobile="" className="face-c flex min-h-0 flex-1 flex-col">
         {fileInput}
         <header className="flex shrink-0 items-center px-4 pt-1 pb-2 pr-12">
           <h2 className="m-0 text-md font-semibold text-ink">{t(group ? "group.edit" : "group.new")}</h2>
         </header>
-        <div className="no-bar flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 pt-1 pb-4">
-          <div className="flex flex-col items-center gap-3 rounded-2xl bg-fill/55 px-4 py-5 ring-1 ring-edge/70">
-            <GroupFaceKey src={src} size={64} badge onClick={() => file.current?.click()} />
-            {src && (
-              <button
-                type="button"
-                onClick={() => setImage(null)}
-                className="g-press rounded-full px-3 py-1 text-xs text-ink-3 hover:g-picked hover:text-ink"
-              >
-                {t("group.removeFace")}
-              </button>
-            )}
-            <label className="flex w-full flex-col gap-1.5 text-xs text-ink-3">
-              <span>{t("group.name")}</span>
-              <input
-                ref={field}
-                required
-                maxLength={80}
-                placeholder={t("group.name")}
-                className="no-ring g-field h-11 w-full rounded-xl bg-paper px-3.5 text-md text-ink placeholder:text-ink-4"
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setError("");
-                }}
-              />
-            </label>
-          </div>
+        <div className="no-bar flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-1 pb-4">
+          {src ? (
+            <CustomFacePreview src={src} size={68} onUpload={() => file.current?.click()} onRemove={() => setImage(null)} />
+          ) : (
+            <ColorFolderDeck value={activeColor} onChange={setColor} onUpload={() => file.current?.click()} mobile />
+          )}
+
+          <label className="flex w-full flex-col gap-1.5 text-xs text-ink-3">
+            <span className="px-0.5">{t("group.name")}</span>
+            <input
+              ref={field}
+              required
+              maxLength={80}
+              placeholder={t("group.name")}
+              className="no-ring g-field h-11 w-full rounded-xl px-3.5 text-md text-ink placeholder:text-ink-4"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setError("");
+              }}
+            />
+          </label>
 
           {!group?.m && (
-            <MobileDirectorySection
+            <DirectoryRow
+              card
               path={dir}
-              onPick={(next) => setDir(next)}
-              onClear={() => setDir("")}
+              save={async (next) => setDir(next)}
+              unbind={() => setDir("")}
             />
           )}
 
@@ -360,7 +459,7 @@ export function GroupEdit({
             disabled={saving}
             type="submit"
             className={cn(
-              "g-press min-h-11 w-full rounded-xl bg-ink px-4 text-base font-medium text-on-ink",
+              "g-press min-h-11 w-full cursor-pointer rounded-xl bg-ink px-4 text-base font-medium text-on-ink",
               saving && "opacity-50",
             )}
           >
@@ -373,35 +472,29 @@ export function GroupEdit({
 
   return (
     <Frame title={t(group ? "group.edit" : "group.new")} back={back}>
-      <form onSubmit={save} className="flex min-w-0 flex-col gap-2 pt-1">
-        <div className="face-c flex items-center gap-3">
-          {fileInput}
-          <GroupFaceKey src={src} size={48} onClick={() => file.current?.click()} />
-          <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-ink-3">
-            {t("group.name")}
-            <input
-              ref={field}
-              autoFocus={!group && fine()}
-              required
-              maxLength={80}
-              className="no-ring g-field h-9 w-full rounded-md px-2.5 text-base text-ink pointer-coarse:h-11 pointer-coarse:text-md"
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                setError("");
-              }}
-            />
-          </label>
-        </div>
-        {src && (
-          <button
-            className="g-press self-start rounded-md px-1.5 py-1 text-xs text-ink-3 hover:g-picked pointer-coarse:min-h-11"
-            type="button"
-            onClick={() => setImage(null)}
-          >
-            {t("group.removeFace")}
-          </button>
+      <form onSubmit={save} className="face-c flex min-w-0 flex-col gap-2.5 pt-1">
+        {fileInput}
+        {src ? (
+          <CustomFacePreview src={src} size={56} onUpload={() => file.current?.click()} onRemove={() => setImage(null)} />
+        ) : (
+          <ColorFolderDeck value={activeColor} onChange={setColor} onUpload={() => file.current?.click()} mobile={false} />
         )}
+        <label className="flex min-w-0 flex-col gap-1 text-xs text-ink-3">
+          <span>{t("group.name")}</span>
+          <input
+            ref={field}
+            autoFocus={!group && fine()}
+            required
+            maxLength={80}
+            placeholder={t("group.name")}
+            className="no-ring g-field h-9 w-full rounded-lg px-2.5 text-base text-ink placeholder:text-ink-4 pointer-coarse:h-11 pointer-coarse:text-md"
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              setError("");
+            }}
+          />
+        </label>
         {!group?.m && <DirectoryRow path={dir} save={async (path) => setDir(path)} unbind={() => setDir("")} />}
         {error && (
           <p className="m-0 text-xs text-err [overflow-wrap:anywhere]" role="alert">
@@ -411,7 +504,7 @@ export function GroupEdit({
         <button
           disabled={saving}
           type="submit"
-          className={cn("g-press min-h-9 self-end rounded-lg bg-ink px-4 text-sm font-medium text-on-ink pointer-coarse:min-h-11", saving && "opacity-50")}
+          className={cn("g-press min-h-9 cursor-pointer self-end rounded-lg bg-ink px-4 text-sm font-medium text-on-ink pointer-coarse:min-h-11", saving && "opacity-50")}
         >
           {t(group ? "group.save" : "group.create")}
         </button>

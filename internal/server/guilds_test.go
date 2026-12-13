@@ -197,12 +197,18 @@ func TestLogicalGuild(t *testing.T) {
 	const groups = "/v1/internal/guilds"
 	var g, other api.Workspace
 	l.want(400, "web", "POST", groups, api.NewGuild{}, nil)
-	l.want(200, "web", "POST", groups, api.NewGuild{Name: "one"}, &g)
+	l.want(400, "web", "POST", groups, api.NewGuild{Name: "bad", Color: "neon"}, nil)
+	l.want(200, "web", "POST", groups, api.NewGuild{Name: "one", Color: api.ColorBlue}, &g)
 	l.want(200, "web", "POST", groups, api.NewGuild{Name: "two"}, &other)
 	id := strconv.FormatInt(g.ID, 10)
 	path := groups + "/" + id
-	if g.ID == other.ID || g.Path != "" {
+	if g.ID == other.ID || g.Path != "" || g.Color != api.ColorBlue {
 		t.Fatalf("unbound: %+v %+v", g, other)
+	}
+	l.want(400, "web", "PATCH", path, api.GuildPatch{Color: new(api.Color("neon"))}, nil)
+	l.want(200, "web", "PATCH", path, api.GuildPatch{Color: new(api.ColorGreen)}, nil)
+	if row, err := l.s.st.Workspace(g.ID); err != nil || row.Color != string(api.ColorGreen) {
+		t.Fatalf("color patch: %+v %v", row, err)
 	}
 	channel := func(want string) string {
 		t.Helper()

@@ -82,7 +82,7 @@ func (s *Store) Move(session string, workspace int64) error {
 // Workspace is the workspace of id, or ErrNoWorkspace.
 func (s *Store) Workspace(id int64) (Workspace, error) {
 	w := Workspace{ID: id}
-	err := s.db.QueryRow(`SELECT name, path FROM workspaces WHERE id = ?`, id).Scan(&w.Name, &w.Path)
+	err := s.db.QueryRow(`SELECT name, path, flat, color FROM workspaces WHERE id = ?`, id).Scan(&w.Name, &w.Path, &w.Flat, &w.Color)
 	if errors.Is(err, sql.ErrNoRows) {
 		return w, ErrNoWorkspace
 	}
@@ -111,6 +111,27 @@ func (s *Store) UpdateWorkspace(id int64, name, path *string) error {
 		return ErrNoWorkspace
 	}
 	return nil
+}
+
+// SetWorkspaceColor stores a group's colour tag ("" clears it).
+func (s *Store) SetWorkspaceColor(id int64, color string) error {
+	r, err := s.db.Exec(`UPDATE workspaces SET color = ? WHERE id = ?`, color, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		return ErrNoWorkspace
+	}
+	return nil
+}
+
+// SetWorkspaceColorByPath keeps a bound group's colour in sync when its folder mark changes.
+func (s *Store) SetWorkspaceColorByPath(path, color string) error {
+	if path == "" {
+		return nil
+	}
+	_, err := s.db.Exec(`UPDATE workspaces SET color = ? WHERE path = ?`, color, path)
+	return err
 }
 
 func GuildAvatarKey(id int64) string { return "guild:" + strconv.FormatInt(id, 10) }

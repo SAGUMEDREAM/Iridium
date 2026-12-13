@@ -109,12 +109,12 @@ export type Shown = { id: number; name: string; avatar?: string; color?: Color; 
 
 /** Map a group (sidebar WsNode or carried Workspace) into the picker's Shown shape. */
 export function shownGroup(
-  g: { id: number; name: string; root?: string; avatar?: string; machine?: string; offline?: boolean },
+  g: { id: number; name: string; root?: string; avatar?: string; color?: Color; machine?: string; offline?: boolean },
   colors: FolderColors = {},
   machines: readonly Machine[] = [],
 ): Shown {
   const root = g.root ?? "";
-  const color = root ? colors[root] : undefined;
+  const color = g.color || (root ? colors[root] : undefined);
   const machine = g.machine ?? (root ? machineOf(root) : undefined);
   const m = machine ? machines.find((x) => x.id === machine) : undefined;
   const off = !!machine && (!!g.offline || (!!m && !m.online));

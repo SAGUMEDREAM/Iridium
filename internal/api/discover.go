@@ -3,6 +3,7 @@ package api
 // Workspace is a guild, optionally bound to a folder. A session's Workspace 0 means ungrouped.
 type Workspace struct {
 	Avatar string `json:"avatar,omitempty"`
+	Color  Color  `json:"color,omitempty"`
 	ID     int64  `json:"id"`
 	Name   string `json:"name"`
 	// Path: its folder as stored: a path here, "<computer's app ID>:<path with />" at a computer.
@@ -72,8 +73,9 @@ type FolderPatch struct {
 
 // NewGuild needs a name or a folder. A folder supplies its name when Name is omitted.
 type NewGuild struct {
-	Path string `json:"path,omitempty"`
-	Name string `json:"name,omitempty"`
+	Path  string `json:"path,omitempty"`
+	Name  string `json:"name,omitempty"`
+	Color Color  `json:"color,omitempty"`
 }
 
 // GuildPatch changes a folder group (PATCH /v1/internal/guilds/{id}); a field left out stays.
@@ -82,6 +84,7 @@ type GuildPatch struct {
 	// Path binds a folder. An empty path unbinds it without moving any channels.
 	Path     *string `json:"path,omitempty"`
 	Name     *string `json:"name,omitempty"`
+	Color    *Color  `json:"color,omitempty"`
 	Position *int    `json:"position,omitempty"`
 }
 

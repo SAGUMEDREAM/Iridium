@@ -707,6 +707,7 @@ export function Sidebar(p: Props) {
           syncing={syncing}
           scratch={!!w.scratch}
           avatar={w.avatar}
+          groupColor={w.color}
           folderGone={!!w.root && !!w.gone}
           makes={makes(w)}
           id={w.id}
@@ -1484,7 +1485,7 @@ function DropLine({ list }: { list: RefObject<HTMLDivElement | null> }) {
  *  folder's (the user, 2026-11-08), edit the group, copy its path when bound, open or
  *  folded. No 显示方式 and no 按子文件夹拆开 (kumo, 2026-12-01): groups are one level, the
  *  folders in one drawn in it. 未归类 itself (id 0): its sessions archived. */
-function WsRow({ avatar, flip, id, name, root, sessions, hung, machine, remote, node, away, syncing, scratch, folderGone, makes, open, prepare, onToggle, foldBack, newSub, end, wkey, place }: { avatar?: string; flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; node?: NodeInfo; away?: boolean; syncing?: boolean; scratch?: boolean; folderGone?: boolean; makes: boolean; open: boolean; prepare: () => void; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; place: (key: string, target: string, edge: Edge) => void }) {
+function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machine, remote, node, away, syncing, scratch, folderGone, makes, open, prepare, onToggle, foldBack, newSub, end, wkey, place }: { avatar?: string; groupColor?: Color; flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; node?: NodeInfo; away?: boolean; syncing?: boolean; scratch?: boolean; folderGone?: boolean; makes: boolean; open: boolean; prepare: () => void; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; place: (key: string, target: string, edge: Edge) => void }) {
   // Dragged among all the groups' rows.
   const lane = "";
   const machines = useMachines();
@@ -1518,10 +1519,10 @@ function WsRow({ avatar, flip, id, name, root, sessions, hung, machine, remote, 
   const failed = (e: unknown) => toast(t("err.action"), { error: true, description: errText(e) });
   // The group's voice, its way in (kumo, 2026-11-16).
   const voice = useVoiceItem(id);
-  // Its colour tag, as a folder's (its folder's mark): here only, a colour going on a folder of
-  // this machine (kumo, 2026-11-26).
-  const color = useFolderColors()[root];
-  const tags: Tags | undefined = real && root && !remote ? { value: color, set: (c) => void api.markFolder(root, { color: c as Color }).catch(failed) } : undefined;
+  // Its colour tag: directly on the group (works for unbound groups too), falling back to its folder's mark.
+  const folderColors = useFolderColors();
+  const color = groupColor || (root ? folderColors[root] : undefined);
+  const tags: Tags | undefined = real && !remote ? { value: color, set: (c) => void api.patchGuild(id, { color: c as Color }).catch(failed) } : undefined;
   const mark = <FolderMark server={id !== 0 && !!node} avatar={avatar} name={name} open={open} remote={!!remote} m={machine} color={color} off={away} className="text-ink-2" />;
   const items = [
     ...(id > 0 && !node ? [voice] : []),
@@ -1570,7 +1571,7 @@ function WsRow({ avatar, flip, id, name, root, sessions, hung, machine, remote, 
         // own, its card popping out of it (groupcard.tsx; kumo, 2026-12-08 & 2026-12-13).
         icon={
           id !== 0 ? (
-            <GroupKey g={{ id, name, root, avatar, m: machine, host, node, sessions, gone: folderGone, color, makes, browses: full }}>
+            <GroupKey g={{ id, name, root, avatar, editable: real && !scratch, m: machine, host, node, sessions, gone: folderGone, color, makes, browses: full }}>
               <NodeGroupMark node={node}>{mark}</NodeGroupMark>
             </GroupKey>
           ) : (

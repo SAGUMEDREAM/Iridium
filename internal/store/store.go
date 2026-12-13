@@ -638,6 +638,8 @@ var schema = []string{
 	// 88: scoped need-user recipients (JSON []string of member IDs) and channel seq at last mark.
 	`ALTER TABLE channels ADD COLUMN need_for TEXT NOT NULL DEFAULT '';
     ALTER TABLE channels ADD COLUMN need_seq INTEGER NOT NULL DEFAULT 0;`,
+	// 89: colour tag stored directly on a group so unbound and newly created groups keep their colour.
+	`ALTER TABLE workspaces ADD COLUMN color TEXT NOT NULL DEFAULT '';`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
@@ -938,7 +940,8 @@ type Workspace struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
 	// Flat: split (SplitWorkspace): it holds only the sessions right in its folder.
-	Flat bool `json:"flat,omitempty"`
+	Flat  bool   `json:"flat,omitempty"`
+	Color string `json:"color,omitempty"`
 }
 
 func (s *Store) AddWorkspace(name, path string) (int64, error) {
@@ -950,7 +953,7 @@ func (s *Store) AddWorkspace(name, path string) (int64, error) {
 }
 
 func (s *Store) Workspaces() ([]Workspace, error) {
-	rows, err := s.db.Query(`SELECT id, name, path, flat FROM workspaces ORDER BY sort, id`)
+	rows, err := s.db.Query(`SELECT id, name, path, flat, color FROM workspaces ORDER BY sort, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -958,7 +961,7 @@ func (s *Store) Workspaces() ([]Workspace, error) {
 	var out []Workspace
 	for rows.Next() {
 		var w Workspace
-		if err := rows.Scan(&w.ID, &w.Name, &w.Path, &w.Flat); err != nil {
+		if err := rows.Scan(&w.ID, &w.Name, &w.Path, &w.Flat, &w.Color); err != nil {
 			return nil, err
 		}
 		out = append(out, w)

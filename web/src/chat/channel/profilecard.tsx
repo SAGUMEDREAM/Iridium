@@ -3,6 +3,7 @@
 // own, kumo 2026-11-25), the face on
 // the banner's lower edge, then what it is called, what it runs as and its state, its intro (a
 // person's signature), its keys.
+import { Camera } from "lucide-react";
 import { FaceGlow } from "../../glow";
 import type { Color } from "../../api/types.gen";
 import { useQueryClient } from "@tanstack/react-query";
@@ -10,7 +11,7 @@ import { useQuery } from "../../api/query";
 import { useEffect, useRef, type ReactNode } from "react";
 import { ahead, useAhead } from "../../prefetch";
 import { useCarried } from "../../store";
-import { cn } from "../../ui";
+import { cn, FaceChangeOver, Tip } from "../../ui";
 import { cardQ } from "./gate";
 
 /** The popover a card is in: no padding of its own (the banner goes edge to edge). */
@@ -35,14 +36,19 @@ export function useCard(who: string) {
  *  the card into draws, fetched as the card opens and as the key is pointed at (prefetch.ts). */
 export type CardKey = { icon: ReactNode; label: string; run: () => void; disabled?: boolean; tone?: string; key?: string; ahead?: () => void; solid?: boolean };
 
+/** Inline face editor on a card: clicking the foreground face changes it while keeping FaceGlow static. */
+export type FaceEdit = { label: string; onClick: () => void; extra?: ReactNode };
+
 /** channel: a channel's card, its face and ring the channels' shape (faceshape.ts). face: 56
- *  across, round; glow: its colours blurred over the banner (false: a face of none, as a
+ *  across, round; faceEdit: makes the foreground face clickable to change the avatar (with
+ *  FaceChangeOver on hover/focus) and optional extra action beside it; glow: its colours blurred
+ *  over the banner (false: a face of none, as a
  *  command's, whose glow would be a grey haze: the band's colour alone, FaceGlow). title: the name
  *  as drawn, where it is more than its words (an agent's under its colour's stroke); color: its
  *  colour tag, the banner's colour (FaceGlow). sub: the line under the name (what an agent runs as, a person's
  *  app); state: the line after it (an agent's lamp and state). more: what else it shows, before
  *  its keys; after: under that (a script's runs, script.tsx); its keys always last, at the bottom (kumo, 2026-12-08). */
-export function ProfileCard({ channel, face, glow = true, name, title, color, sub, state, note, keys, more, after }: { channel?: boolean; face: ReactNode; glow?: boolean; name: string; title?: ReactNode; color?: Color; sub?: ReactNode; state?: ReactNode; note?: string; keys: CardKey[]; more?: ReactNode; after?: ReactNode }) {
+export function ProfileCard({ channel, face, faceEdit, glow = true, name, title, color, sub, state, note, keys, more, after }: { channel?: boolean; face: ReactNode; faceEdit?: FaceEdit; glow?: boolean; name: string; title?: ReactNode; color?: Color; sub?: ReactNode; state?: ReactNode; note?: string; keys: CardKey[]; more?: ReactNode; after?: ReactNode }) {
   const aheads = keys.flatMap((k) => (k.ahead ? [k.ahead] : []));
   useAhead(aheads.length ? () => aheads.forEach((f) => f()) : undefined, [aheads.length]);
   return (
@@ -54,8 +60,33 @@ export function ProfileCard({ channel, face, glow = true, name, title, color, su
       </div>
       <div className="flex flex-col px-3.5 pb-3.5">
         {/* On the banner's lower edge, ringed in the card's ground. The words under it set in as far as the rows below (ROW's px-2; kumo, 2026-12-08). */}
-        <span className="relative -mt-8 grid size-15.5 shrink-0 place-items-center rounded-face bg-paper shadow-[0_1px_3px_var(--edge)]">{face}</span>
-        {title ? <span className="mt-2 flex px-2 text-md leading-6 font-semibold">{title}</span> : <span className="mt-2 px-2 text-md leading-6 font-semibold [overflow-wrap:anywhere]">{name}</span>}
+        {faceEdit ? (
+          <div className="relative -mt-8 flex items-end justify-between gap-2">
+            <Tip label={faceEdit.label}>
+              <button
+                type="button"
+                aria-label={faceEdit.label}
+                onClick={faceEdit.onClick}
+                className="group g-press relative grid size-15.5 shrink-0 cursor-pointer place-items-center rounded-face bg-paper shadow-[0_1px_3px_var(--edge)] outline-none focus-visible:ring-2 focus-visible:ring-ink/25"
+              >
+                <span className="relative grid size-14 place-items-center overflow-hidden rounded-face">
+                  {face}
+                  <FaceChangeOver size={56} />
+                </span>
+                <span
+                  aria-hidden
+                  className="g-disc pointer-events-none absolute -right-0.5 -bottom-0.5 hidden size-5 place-items-center rounded-full text-ink-2 pointer-coarse:grid"
+                >
+                  <Camera size={11} strokeWidth={2} />
+                </span>
+              </button>
+            </Tip>
+            {faceEdit.extra}
+          </div>
+        ) : (
+          <span className="relative -mt-8 grid size-15.5 shrink-0 place-items-center rounded-face bg-paper shadow-[0_1px_3px_var(--edge)]">{face}</span>
+        )}
+        {title ? <span className="mt-2 flex min-w-0 px-2 text-md leading-6 font-semibold">{title}</span> : <span className="mt-2 px-2 text-md leading-6 font-semibold [overflow-wrap:anywhere]">{name}</span>}
         {(sub || state) && (
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 px-2 text-xs leading-5 text-ink-3">
             {sub && <span className="min-w-0 truncate">{sub}</span>}

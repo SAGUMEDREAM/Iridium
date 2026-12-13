@@ -21,9 +21,8 @@
 // session in it (Session.own) not archived; a session one started (ir new, Session.launcher) hangs
 // under the topmost listed one it came from, a whole session, listed always (docs/exec.md
 // "远端工作区", the user, 2026-11-10). One 未归类, this machine's.
-import type { Workspace } from "./api/types.gen";
+import type { Color, Session, Workspace } from "./api/types.gen";
 import type { Places } from "./guilds";
-import type { Session } from "./api/types.gen";
 import { isDrive } from "./places";
 import { nodeOf } from "./node";
 
@@ -37,7 +36,7 @@ export type Row = { kind: "session"; s: Session } | { kind: "folder"; f: Folder 
  *  scratch: a computer's scratch folder's (Workspace.scratch): 临时, last, folded at first.
  *  node: another Iridium's (a remote workspace, docs/node.md "Link 共享"), its app's ID (node.ts nodeOf).
  *  offline: its node or computer not connected (Workspace.offline). */
-export type WsNode = { avatar?: string; key: string; id: number; name: string; root: string; rows: Row[]; count: number; machine?: string; only?: boolean; scratch?: boolean; node?: string; offline?: boolean; gone?: boolean };
+export type WsNode = { avatar?: string; color?: Color; key: string; id: number; name: string; root: string; rows: Row[]; count: number; machine?: string; only?: boolean; scratch?: boolean; node?: string; offline?: boolean; gone?: boolean };
 
 /** The groups as the page names them: a computer's scratch folder's (~/Iridium, where an agent
  *  started with no folder chosen works; Workspace.scratch) is scratch ("临时"), at another computer
@@ -268,7 +267,7 @@ export function buildTree(all: Session[], workspaces: Workspace[], unsorted: str
     const ws = workspaces.some((w) => w.id === s.workspace) ? s.workspace! : 0;
     byWs.set(ws, [...(byWs.get(ws) ?? []), s]);
   }
-  const node = (key: string, id: number, name: string, root: string, sessions: Session[], only?: boolean, scratch?: boolean, at?: string, gone?: boolean, offline?: boolean, avatar?: string): WsNode => {
+  const node = (key: string, id: number, name: string, root: string, sessions: Session[], only?: boolean, scratch?: boolean, at?: string, gone?: boolean, offline?: boolean, avatar?: string, color?: Color): WsNode => {
     const machine = id ? machineOf(root) : undefined;
     const folders = new Map<string, Folder>();
     const rows: Row[] = [];
@@ -305,12 +304,12 @@ export function buildTree(all: Session[], workspaces: Workspace[], unsorted: str
     const sub = arrange(top);
     const folder = (f: Folder): Row => ({ kind: "folder", f });
     // Pinned folders above the sessions at the root, the rest under them.
-    return { key, id, name, root, ...(avatar ? { avatar } : {}), rows: [...sub.filter((f) => f.pinned).map(folder), ...rows, ...sub.filter((f) => !f.pinned).map(folder)], count: sessions.length, ...(machine ? { machine } : {}), ...(only ? { only } : {}), ...(scratch ? { scratch } : {}), ...(at ? { node: at } : {}), ...(gone ? { gone } : {}), ...(offline ? { offline } : {}) };
+    return { key, id, name, root, ...(avatar ? { avatar } : {}), ...(color ? { color } : {}), rows: [...sub.filter((f) => f.pinned).map(folder), ...rows, ...sub.filter((f) => !f.pinned).map(folder)], count: sessions.length, ...(machine ? { machine } : {}), ...(only ? { only } : {}), ...(scratch ? { scratch } : {}), ...(at ? { node: at } : {}), ...(gone ? { gone } : {}), ...(offline ? { offline } : {}) };
   };
   // An unbound group has no folder to rediscover it from. Keep it even when empty.
   // Empty folder groups stay visible when made by hand on this page.
   const byHand = (w: Workspace) => !!w.id && !nodeOf(w) && (!w.path || madeByHand.has(w.id));
-  const nodes = workspaces.filter((w) => byWs.get(w.id)?.length || byHand(w)).map((w) => node(`w${w.id}`, w.id, w.name, w.path, byWs.get(w.id) ?? [], w.only, w.scratch, nodeOf(w), w.gone, w.offline, w.avatar));
+  const nodes = workspaces.filter((w) => byWs.get(w.id)?.length || byHand(w)).map((w) => node(`w${w.id}`, w.id, w.name, w.path, byWs.get(w.id) ?? [], w.only, w.scratch, nodeOf(w), w.gone, w.offline, w.avatar, w.color));
   // 未归类 has no root: its folders are grouped under the directory all its sessions share, and shown
   // by their whole path (~ for the home directory, not its bare name). One, this machine's: one of
   // another machine's in it only as a person opened it (2026-11-10).
@@ -434,7 +433,7 @@ export function withNodes(t: Tree, guilds: readonly Workspace[], channels: reado
     if (!node) return [];
     const ss = channels.filter((s) => (s.node || s.id.slice(0, s.id.indexOf("/"))) === node && s.workspace === g.id && !s.archived && !s.subagent).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.order || b.updatedAt) - (a.order || a.updatedAt));
     if (!ss.length) return [];
-    return [{ key: nodeGroupKey(node, g.id), id: g.id, name: g.name, root: "", ...(g.avatar ? { avatar: g.avatar } : {}), rows: ss.map((s): Row => ({ kind: "session", s })), count: ss.length, node, ...(g.offline ? { offline: true } : {}) }];
+    return [{ key: nodeGroupKey(node, g.id), id: g.id, name: g.name, root: "", ...(g.avatar ? { avatar: g.avatar } : {}), ...(g.color ? { color: g.color } : {}), rows: ss.map((s): Row => ({ kind: "session", s })), count: ss.length, node, ...(g.offline ? { offline: true } : {}) }];
   });
   if (!groups.length) return t;
   const order = places?.groups ?? [];

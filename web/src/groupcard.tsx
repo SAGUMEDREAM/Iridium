@@ -5,8 +5,9 @@
 // (that computer, connected or not, its system; 本机 here), its path written as a place
 // (电脑名:路径) to copy, how many channels are in it and at work, and 打开文件夹 / 新频道.
 import { Popover } from "@base-ui/react/popover";
-import { Copy, Folder, FolderOpen, Plus, Server } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { Copy, Folder, FolderOpen, PencilLine, Plus, Server } from "lucide-react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { api } from "./api/client";
 import type { Color, Session } from "./api/types.gen";
 import { systems } from "./apps";
 import { channelLamp } from "./chat/channel/lib";
@@ -14,11 +15,13 @@ import { CARD_POP, ProfileCard, type CardKey } from "./chat/channel/profilecard"
 import { colorVar } from "./colors";
 import { useNewHere } from "./create";
 import { warmFileBrowser } from "./filebrowser-trigger";
+import { groupWhy, refreshGroup } from "./guilds";
 import { t } from "./i18n";
 import { LINK_COLOR, MachineFace, OwnerBadge, shownPath, useLink, type Machine } from "./machines";
 import type { NodeInfo } from "./node";
 import { NodeBadge, oldText } from "./nodebadge";
 import { atNode, createAt, formatPlace } from "./places";
+import { Crop } from "./profile";
 import { openChat } from "./route";
 import { errText, toast } from "./toast";
 import { lazyAhead } from "./prefetch";
@@ -59,9 +62,10 @@ export function FolderMark({ open, color, remote, m, off, size = 15, className, 
 
 /** A group as its card needs it: id, name, its folder as stored (root: "<computer>:<path>" at
  *  another), its computer (m, none here), its linked node (node, none here), its sessions, its folder gone. */
-export type CardGroup = { avatar?: string; id: number; name: string; root: string; m?: Machine; host?: Machine; node?: NodeInfo; sessions: Session[]; gone?: boolean; color?: Color; makes: boolean; browses: boolean };
+export type CardGroup = { avatar?: string; editable?: boolean; id: number; name: string; root: string; m?: Machine; host?: Machine; node?: NodeInfo; sessions: Session[]; gone?: boolean; color?: Color; makes: boolean; browses: boolean };
 
 export const GroupEdit = lazyAhead(() => import("./groupedit").then((m) => m.GroupEdit));
+const DirectoryRow = lazyAhead(() => import("./directory").then((m) => m.DirectoryRow));
 
 /** At work: a channel's own lamp or any of its agents' (sidebar.tsx SessionRow's). */
 const BUSY = new Set(["running", "compacting", "starting"]);
@@ -76,6 +80,7 @@ export function GroupKey({ g, children }: { g: CardGroup; children: ReactNode })
   const made = useNewHere({ id: g.id, path: g.root, node: g.node?.id }, (id) => openChat(id), createAt);
   const warm = () => {
     if (g.browses && g.root && !g.node) warmFileBrowser(made.place());
+    if (g.editable && !g.node && !g.m) DirectoryRow.ahead();
   };
   const close = () => setOpen(false);
   // Its computer's link, watched as long as the row is there (a computer gone a moment is not
@@ -105,6 +110,60 @@ export function GroupKey({ g, children }: { g: CardGroup; children: ReactNode })
 /** The group's card (ProfileCard). */
 export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnType<typeof useNewHere>; link: ReturnType<typeof useLink>; done: () => void }) {
   const { busy, here, place } = made;
+  const editable = !!g.editable && !g.node;
+  const [picture, setPicture] = useState<string>();
+  const [savingAvatar, setSavingAvatar] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [draft, setDraft] = useState(g.name);
+  const [savingName, setSavingName] = useState(false);
+  const [editingDir, setEditingDir] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  const nameGuard = useRef<"idle" | "saving" | "cancelled">("idle");
+  useEffect(
+    () => () => {
+      if (picture) URL.revokeObjectURL(picture);
+    },
+    [picture],
+  );
+  const saveAvatar = async (blob: Blob | null) => {
+    if (savingAvatar) return;
+    setSavingAvatar(true);
+    try {
+      await api.guildAvatar(g.id, blob);
+      await refreshGroup(g.id).catch(() => {});
+      setPicture(undefined);
+    } catch (e) {
+      toast(t("me.avatar"), { error: true, description: groupWhy(e) });
+    } finally {
+      setSavingAvatar(false);
+    }
+  };
+  const saveName = async () => {
+    if (nameGuard.current !== "idle") return;
+    const next = draft.trim();
+    if (!next || next === g.name) {
+      setRenaming(false);
+      return;
+    }
+    nameGuard.current = "saving";
+    setSavingName(true);
+    try {
+      await api.patchGuild(g.id, { name: next });
+      await refreshGroup(g.id).catch(() => {});
+      setRenaming(false);
+    } catch (e) {
+      toast(t("err.rename"), { error: true, description: groupWhy(e) });
+      nameGuard.current = "idle";
+    } finally {
+      setSavingName(false);
+    }
+  };
+  const saveDir = async (next: string) => {
+    const p = next ? await api.place(undefined, next) : "";
+    await api.patchGuild(g.id, { path: p });
+    await refreshGroup(g.id).catch(() => {});
+    setEditingDir(false);
+  };
   const away = g.node ? !g.node.online : link === "away";
   // Each agent's lamp as the row carries it (ChannelAgent.status: lit for this channel alone).
   const working = g.sessions.filter((s) => BUSY.has(channelLamp(lampOf(s), (s.agents ?? []).flatMap((a) => (a.status ? [a.status] : []))))).length;
@@ -118,71 +177,184 @@ export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnT
     ...(g.browses && g.root && !g.node ? [{ key: "open", icon: <FolderOpen size={15} />, label: t("group.openFolder"), run: () => (done(), createAt({ ...place(), within: undefined })), ahead: () => warmFileBrowser(place()) }] : []),
     ...(g.makes ? [{ key: "new", icon: <Plus size={15} />, label: t("group.newChannel"), run: () => (done(), void here()), disabled: busy || away || g.gone, solid: true }] : []),
   ];
+  if (editable && picture) {
+    return (
+      <div className="g-slide face-c p-3.5">
+        <Crop src={picture} onCancel={() => setPicture(undefined)} onDone={(blob) => void saveAvatar(blob)} />
+      </div>
+    );
+  }
   return (
-    <ProfileCard
-      channel
-      face={<GroupFace g={g} off={away} />}
-      name={g.name}
-      sub={
-        g.node ? (
-          <span className="inline-flex max-w-full items-center gap-1.5 align-top">
-            <span className={cn("inline-flex shrink-0", away && "opacity-50 grayscale")}>
-              <PeerFace src={g.node.face} size={14} id={g.node.id} name={g.node.name} />
+    <>
+      {editable && (
+        <input
+          hidden
+          ref={file}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) setPicture(URL.createObjectURL(f));
+          }}
+        />
+      )}
+      <ProfileCard
+        channel
+        color={g.color}
+        face={<GroupFace g={g} off={away} />}
+        faceEdit={
+          editable
+            ? {
+                label: t("profile.avatarChange"),
+                onClick: () => file.current?.click(),
+                extra: g.avatar ? (
+                  <button
+                    type="button"
+                    disabled={savingAvatar}
+                    onClick={() => void saveAvatar(null)}
+                    className="g-press mb-0.5 cursor-pointer rounded-md px-1.5 py-0.5 text-xs text-ink-3 hover:g-picked hover:text-ink disabled:opacity-50"
+                  >
+                    {t("group.removeFace")}
+                  </button>
+                ) : undefined,
+              }
+            : undefined
+        }
+        name={g.name}
+        title={
+          editable ? (
+            renaming ? (
+              <input
+                autoFocus
+                aria-label={t("group.name")}
+                value={draft}
+                maxLength={80}
+                disabled={savingName}
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => setDraft(e.target.value)}
+                onBlur={() => void saveName()}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void saveName();
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    nameGuard.current = "cancelled";
+                    setRenaming(false);
+                  }
+                }}
+                className="no-ring g-field h-7 w-full min-w-0 rounded-md px-1.5 text-md font-semibold text-ink"
+              />
+            ) : (
+              <button
+                type="button"
+                aria-label={t("menu.rename")}
+                onClick={() => {
+                  nameGuard.current = "idle";
+                  setDraft(g.name);
+                  setRenaming(true);
+                }}
+                className="group g-press -mx-1.5 flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-left outline-none hover:g-picked focus-visible:g-picked"
+              >
+                <span className="min-w-0 [overflow-wrap:anywhere]">{g.name}</span>
+                <PencilLine size={13} aria-hidden className="shrink-0 text-ink-3 opacity-55 transition-opacity duration-(--dur-1) group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-100" />
+              </button>
+            )
+          ) : undefined
+        }
+        sub={
+          g.node ? (
+            <span className="inline-flex max-w-full items-center gap-1.5 align-top">
+              <span className={cn("inline-flex shrink-0", away && "opacity-50 grayscale")}>
+                <PeerFace src={g.node.face} size={14} id={g.node.id} name={g.node.name} />
+              </span>
+              <span className="truncate">{g.node.name}</span>
             </span>
-            <span className="truncate">{g.node.name}</span>
-          </span>
-        ) : g.m ? (
-          <span className="inline-flex max-w-full items-center gap-1.5 align-top">
-            <MachineFace m={g.m} size={14} className={cn(away && "opacity-50 grayscale")} />
-            <span className="truncate">{g.m.name}</span>
-          </span>
-        ) : (
-          t("group.here")
-        )
-      }
-      state={
-        g.node ? (
-          <>
-            <span className="size-1.5 shrink-0 rounded-full" style={{ background: LINK_COLOR[g.node.online ? "on" : "away"] }} aria-hidden />
-            <span>{g.node.online ? t("group.connected") : t("status.offline")}</span>
-            {g.node.old && <span className="text-err">{oldText(g.node.old)}</span>}
-          </>
-        ) : (
-          <>
-            {g.m && (
-              <>
-                <span className="size-1.5 shrink-0 rounded-full" style={{ background: LINK_COLOR[link] }} aria-hidden />
-                <span>{away ? t("status.offline") : g.m.online ? t("group.connected") : t("machine.reconnecting")}</span>
-              </>
+          ) : g.m ? (
+            <span className="inline-flex max-w-full items-center gap-1.5 align-top">
+              <MachineFace m={g.m} size={14} className={cn(away && "opacity-50 grayscale")} />
+              <span className="truncate">{g.m.name}</span>
+            </span>
+          ) : (
+            t("group.here")
+          )
+        }
+        state={
+          g.node ? (
+            <>
+              <span className="size-1.5 shrink-0 rounded-full" style={{ background: LINK_COLOR[g.node.online ? "on" : "away"] }} aria-hidden />
+              <span>{g.node.online ? t("group.connected") : t("status.offline")}</span>
+              {g.node.old && <span className="text-err">{oldText(g.node.old)}</span>}
+            </>
+          ) : (
+            <>
+              {g.m && (
+                <>
+                  <span className="size-1.5 shrink-0 rounded-full" style={{ background: LINK_COLOR[link] }} aria-hidden />
+                  <span>{away ? t("status.offline") : g.m.online ? t("group.connected") : t("machine.reconnecting")}</span>
+                </>
+              )}
+              {at?.os && <span className={cn(g.m && "ml-1")}>{systems[at.os] ?? at.os}</span>}
+            </>
+          )
+        }
+        more={
+          <div className="flex flex-col gap-1 px-2 pt-2">
+            {g.root && !g.node && (
+              <div className="flex items-start gap-1">
+                <p className="m-0 min-w-0 flex-1 font-mono text-xs leading-5 text-ink-2 select-text break-all">
+                  {path}
+                  {g.gone && <>{" "}<span className="inline-block font-sans whitespace-nowrap text-ink-4">{t("row.gone")}</span></>}
+                </p>
+                {/* Quiet action buttons kept outside the text line box so pointer-coarse touch targets never stretch wrapped line spacing. */}
+                <span className="flex shrink-0 items-center gap-0.5">
+                  <Tip label={t("menu.copyPath")}>
+                    <button type="button" aria-label={t("menu.copyPath")} onClick={copy} className="g-press -my-0.5 grid size-5 shrink-0 cursor-pointer place-items-center rounded-sm text-ink-4 hover:text-ink-2 pointer-coarse:-my-1 pointer-coarse:size-7">
+                      <Copy size={12} />
+                    </button>
+                  </Tip>
+                  {editable && !g.m && (
+                    <Tip label={t("group.rebind")}>
+                      <button
+                        type="button"
+                        aria-label={t("group.rebind")}
+                        aria-expanded={editingDir}
+                        onClick={() => setEditingDir((v) => !v)}
+                        className={cn(
+                          "g-press -my-0.5 grid size-5 shrink-0 cursor-pointer place-items-center rounded-sm text-ink-4 hover:text-ink-2 pointer-coarse:-my-1 pointer-coarse:size-7",
+                          editingDir && "text-ink-2",
+                        )}
+                      >
+                        <PencilLine size={12} />
+                      </button>
+                    </Tip>
+                  )}
+                </span>
+              </div>
             )}
-            {at?.os && <span className={cn(g.m && "ml-1")}>{systems[at.os] ?? at.os}</span>}
-          </>
-        )
-      }
-      more={
-        <div className="flex flex-col gap-1 px-2 pt-2">
-          {g.root && !g.node && (
-            <div className="flex items-start gap-1">
-              <p className="m-0 min-w-0 flex-1 font-mono text-xs leading-5 text-ink-2 select-text break-all">
-                {path}
-                {g.gone && <>{" "}<span className="inline-block font-sans whitespace-nowrap text-ink-4">{t("row.gone")}</span></>}
-              </p>
-              {/* Quiet copy button kept outside the text line box so pointer-coarse touch targets never stretch wrapped line spacing. */}
-              <Tip label={t("menu.copyPath")}>
-                <button type="button" aria-label={t("menu.copyPath")} onClick={copy} className="g-press -my-0.5 grid size-5 shrink-0 place-items-center rounded-sm text-ink-4 hover:text-ink-2 pointer-coarse:-my-1 pointer-coarse:size-7">
-                  <Copy size={12} />
-                </button>
-              </Tip>
-            </div>
-          )}
-          <span className="flex gap-3 text-xs leading-5 text-ink-3">
-            <span>{t("group.channels", { n: g.sessions.length })}</span>
-            {working > 0 && <span>{t("group.working", { n: working })}</span>}
-          </span>
-        </div>
-      }
-      keys={keys}
-    />
+            {editable && !g.m && (g.root ? editingDir : true) && (
+              <Suspense fallback={null}>
+                <DirectoryRow
+                  key={g.root || "unbound"}
+                  defaultOpen={!!g.root}
+                  path={g.root}
+                  save={saveDir}
+                  unbind={() => void saveDir("").catch((e: unknown) => toast(t("err.action"), { error: true, description: groupWhy(e) }))}
+                />
+              </Suspense>
+            )}
+            <span className="flex gap-3 text-xs leading-5 text-ink-3">
+              <span>{t("group.channels", { n: g.sessions.length })}</span>
+              {working > 0 && <span>{t("group.working", { n: working })}</span>}
+            </span>
+          </div>
+        }
+        keys={keys}
+      />
+    </>
   );
 }
 

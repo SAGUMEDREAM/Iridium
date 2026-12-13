@@ -2441,6 +2441,7 @@ export interface CardAnswer {
  */
 export interface Workspace {
   avatar?: string;
+  color?: Color;
   id: number /* int64 */;
   name: string;
   /**
@@ -2532,6 +2533,7 @@ export interface FolderPatch {
 export interface NewGuild {
   path?: string;
   name?: string;
+  color?: Color;
 }
 /**
  * GuildPatch changes a folder group (PATCH /v1/internal/guilds/{id}); a field left out stays.
@@ -2543,6 +2545,7 @@ export interface GuildPatch {
    */
   path?: string;
   name?: string;
+  color?: Color;
   position?: number /* int */;
 }
 /**

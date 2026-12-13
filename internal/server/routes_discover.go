@@ -53,7 +53,7 @@ func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	g, err := s.Discover.CreateWorkspace(path, req.Name)
+	g, err := s.Discover.CreateWorkspace(path, req.Name, req.Color)
 	if err != nil {
 		s.discoverError(w, err)
 		return
@@ -188,6 +188,9 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 		if err == nil && req.Path != nil && *req.Path != "" {
 			s.adoptInto(r.Context(), id)
 		}
+	}
+	if err == nil && req.Color != nil {
+		err = s.Discover.SetWorkspaceColor(id, *req.Color)
 	}
 	if err == nil && req.Position != nil {
 		err = s.Discover.MoveGroup(id, *req.Position)
