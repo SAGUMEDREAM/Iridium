@@ -69,8 +69,8 @@ for (const phone of [false, true])
       expect(text()).toContain(KUMO.url);
       expect(text()).not.toContain(JEB.url);
       if (phone) {
-        const sheetToggle = document.querySelector<HTMLButtonElement>(".page-head button[aria-pressed]")!;
-        await act(async () => sheetToggle.click());
+        const backBtn = document.querySelector<HTMLButtonElement>(".page-head button")!;
+        await act(async () => backBtn.click());
         await flush();
       }
       await act(async () => rowOf("jeb_")!.click());

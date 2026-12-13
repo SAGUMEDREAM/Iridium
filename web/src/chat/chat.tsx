@@ -123,24 +123,23 @@ export const Bar = memo(function Bar({ s, onSheet, onSide, onBack, recordOnly, i
   return (
     <header ref={bar} data-app-drag className="g-turn-stay vt-bar glass absolute inset-x-0 top-0 z-20 shadow-[0_0.5px_0_var(--edge)]">
       <div className={cn("flex h-12 items-center pointer-coarse:h-13", onSheet ? "gap-0.5 px-1.5" : "gap-1 pr-2 pl-2")}>
-        <div className={cn("flex min-w-0 flex-1 items-center", onSheet ? "gap-1.5 pl-0.5" : "gap-2.5 pl-2")}>
+        <div className={cn("flex min-w-0 flex-1 items-center", onSheet ? "gap-1" : "gap-2.5 pl-2")}>
           {onBack && (
             <button type="button" aria-label={t("nav.back")} onClick={onBack} className="g-press -ml-1 grid size-8 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink pointer-coarse:size-10">
               <ArrowLeft size={17} />
             </button>
           )}
+          {/* A phone's [Ir]: locked to the exact same 14px left inset as Home's [Ir] (px-1.5 + ml-0.5 + p-1.5)
+              so switching between Home and any Chat keeps the Ir mark pixel-stationary. */}
+          {onSheet && !onBack && <PhoneIrKey home={false} className="ml-0.5 grid shrink-0 place-items-center p-1.5" />}
           {s && (
             <>
-              {/* A phone's [Ir]: home, as 返回首页 (kumo, 2026-12-08; irkey.tsx). */}
-              {onSheet && !onBack && <PhoneIrKey home={false} className={cn("-m-1 grid place-items-center p-1", late)} />}
               {/* A computer's with the sidebar shut (kumo, 2026-11-26): [Ir] as on a phone, where the
                   sidebar's head has it (both 16px in, a 48px strip), so it stays put as it is pressed. */}
               {!onSheet && !onBack && onSide && <SideKey label={t("nav.unshut")} onClick={onSide} />}
-              {!onSheet && (
-                <Tip label={stack ? stack.map((a) => a.nick).join(" · ") : `${agentName(one?.agent ?? s.agent)} · ${sessionStatusText(s)}`} side="bottom">
-                  <FaceKey s={s} stack={stack} one={one} className={late} />
-                </Tip>
-              )}
+              <Tip label={stack ? stack.map((a) => a.nick).join(" · ") : `${agentName(one?.agent ?? s.agent)} · ${sessionStatusText(s)}`} side="bottom">
+                <FaceKey s={s} stack={stack} one={one} compact={!!onSheet} className={late} />
+              </Tip>
               {renaming ? (
                 <span className="min-w-0 flex-1">
                   <Rename s={s} done={() => setRenaming(false)} className="h-7 font-semibold" />
@@ -149,11 +148,6 @@ export const Bar = memo(function Bar({ s, onSheet, onSide, onBack, recordOnly, i
                 <h1 className={cn("m-0 min-w-0 truncate text-base font-semibold", late, untitled(s) ? "text-ink-3" : jeb(titleOf(s)))} onDoubleClick={() => setRenaming(true)}>
                   {titleOf(s)}
                 </h1>
-              )}
-              {onSheet && (
-                <Tip label={stack ? stack.map((a) => a.nick).join(" · ") : `${agentName(one?.agent ?? s.agent)} · ${sessionStatusText(s)}`} side="bottom">
-                  <FaceKey s={s} stack={stack} one={one} compact className={late} />
-                </Tip>
               )}
             </>
           )}

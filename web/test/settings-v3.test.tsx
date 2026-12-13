@@ -124,7 +124,7 @@ afterEach(() => {
 });
 
 describe("Settings v3 (S2)", () => {
-  test("phone layout uses full-screen page + bottom-popping Settings Sheet with dock switcher and subpage back", async () => {
+  test("phone layout flips in place between Settings overview list and detail pages inside the unified bottom panel", async () => {
     vi.stubGlobal("matchMedia", (q: string) => ({
       matches: q === PHONE,
       media: q,
@@ -137,28 +137,29 @@ describe("Settings v3 (S2)", () => {
     }));
     const el = await draw(<SettingsWindow theme="auto" setTheme={() => {}} />);
 
-    // Renders full-screen page + bottom Sheet (open by default without a tab) using the unified dock (no custom data-settings-dock).
-    expect(el.querySelector("[data-settings-sheet]")).not.toBeNull();
+    // Renders root overview list directly inside the panel (no nested Sheet or custom dock).
+    expect(el.querySelector("[data-settings-sheet]")).toBeNull();
     expect(el.querySelector("[data-settings-dock]")).toBeNull();
     expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
     expect(el.textContent).not.toContain("私人电脑");
     expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).not.toBeNull();
 
-    // Tap a Link row in the bottom Sheet -> switches full-screen page and closes the Sheet.
+    // Tap a Link row -> flips to Link detail inside the same panel with ‹ back key.
     const peerBtn = el.querySelector<HTMLElement>('section[aria-label="Link"] [aria-label="StarFX-GServ"]')!;
     await click(peerBtn);
     expect(el.textContent).toContain(t("link.sharingTo", { name: "StarFX-GServ" }));
-    const toggleBtn = () => el.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.sidebar")}"]`)!;
-    expect(toggleBtn().getAttribute("aria-pressed")).toBe("false");
+    const backBtn = () => el.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.back")}"]`)!;
+    expect(backBtn()).not.toBeNull();
 
-    // Reopen bottom Sheet via header sidebar toggle -> switch to Members -> drill into member detail -> back.
-    await click(toggleBtn());
-    expect(toggleBtn().getAttribute("aria-pressed")).toBe("true");
-    await click(el.querySelector<HTMLElement>(`[data-settings-sheet] [aria-label="${t("manage.members")}"]`)!);
+    // Back returns to overview list -> open Members -> drill into member detail -> back twice to list.
+    await click(backBtn());
+    expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
+    await click(el.querySelector<HTMLElement>(`[aria-label="${t("manage.members")}"]`)!);
     await click(el.querySelector<HTMLElement>(`[data-flip="item:l:k1"]`)!);
-    const backBtn = el.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.back")}"]`)!;
-    expect(backBtn).not.toBeNull();
-    await click(backBtn);
+    expect(backBtn()).not.toBeNull();
+    await click(backBtn());
+    expect(backBtn()).not.toBeNull();
+    await click(backBtn());
     expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
   });
 

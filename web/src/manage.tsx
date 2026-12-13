@@ -24,7 +24,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { agentsAhead } from "./agentsopen";
 import { linkGrantSummary, LinkRoster, linkAccessQ, MachineMaster, MachineRoster } from "./machineroster";
 import { ask } from "./irapp";
@@ -57,11 +56,10 @@ import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
 import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
-import { Bars, agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PHONE, ServerFace, SureKey, Switch, Tip, useMedia } from "./ui";
+import { agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PHONE, ServerFace, SureKey, Switch, Tip, useMedia } from "./ui";
 import { useQuery } from "./api/query";
 import { AccessFields, GrantPicker, LinkGroupPicker, LoginAccess } from "./guest";
 import { Row as ListRow } from "./sidebar";
-import { GRIP, Sheet } from "./sheet";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
 import { ahead as cacheAhead } from "./device/state";
@@ -105,45 +103,30 @@ function useWide() {
 }
 
 /** How a page opens another (a list's item, a form) and goes back: its back key in its head (Head);
- *  none on a page the sidebar or rail shows at its first level. */
-const Nav = createContext<{ open: (x: string) => void; back?: () => void; close?: () => void; compact?: boolean; toggleSheet?: () => void; sheetOpen?: boolean }>({ open: () => {} });
+ *  none on a page the desktop sidebar shows at its first level. */
+const Nav = createContext<{ open: (x: string) => void; back?: () => void; close?: () => void; compact?: boolean }>({ open: () => {} });
 
-/** tab: the page the route asks for (none: 你). fullPage: mounted directly in the app shell (no
- *  FileWindow box) so desktop shares the sidebar+main-pane skeleton and mobile shares the unified
- *  bottom Sheet + permanent bottom dock. */
+/** tab: the page the route asks for (none: 你 on desktop, overview list on mobile). fullPage:
+ *  mounted directly in the desktop app shell (sidebar + paper pane). On mobile, Settings lives
+ *  inside the shared bottom FileWindow and flips between the overview list and subpages in place
+ *  while the conversation stays live behind it. */
 export function SettingsWindow({
   tab,
   theme,
   setTheme,
   onClose,
   fullPage = false,
-  sheetOpen: controlledSheetOpen,
-  onSheetOpenChange,
-  canPull = true,
 }: {
   tab?: SettingsTab;
   theme: ThemePref;
   setTheme: (v: ThemePref) => void;
   onClose?: () => void;
   fullPage?: boolean;
-  sheetOpen?: boolean;
-  onSheetOpenChange?: (o: boolean) => void;
-  canPull?: boolean;
 }) {
   useLang();
   const [root, wide] = useWide();
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const toggleGroup = (key: string) => setFolded((prev) => ({ ...prev, [key]: !prev[key] }));
-  // On mobile, mirror the session page: full-screen page + bottom-popping Settings Sheet.
-  // Opens automatically when entering Settings without a specific tab; closed when jumping to a tab.
-  const [ownSheetOpen, setOwnSheetOpen] = useState(() => !tab);
-  const sheetOpen = controlledSheetOpen ?? ownSheetOpen;
-  const setSheetOpen = (next: boolean | ((prev: boolean) => boolean)) => {
-    const val = typeof next === "function" ? next(sheetOpen) : next;
-    if (onSheetOpenChange) onSheetOpenChange(val);
-    else setOwnSheetOpen(val);
-  };
-  const [, setSheetH] = useState(0);
   const q = useApps();
   const data = q.data;
   const me = useMe().data;
@@ -217,15 +200,13 @@ export function SettingsWindow({
   };
   const [path, setPath] = useState<string[] | null>(null);
   const [was, setWas] = useState(tab);
-  if (tab !== was) (setWas(tab), setPath(null), setSheetOpen(!tab));
+  if (tab !== was) (setWas(tab), setPath(null));
   const asked = path ?? pathOf(tab);
-  // Desktop always shows a default page beside the sidebar; on mobile fullPage, entering Settings
-  // without a specific tab shows ONLY the Settings category Sheet over the current Home/Chat page
-  // (never stacking a second full-screen MeDetail behind the Sheet) until the user picks an item.
-  const hasPage = wide || !fullPage || asked.length > 0;
-  const at = asked.length ? asked : ["me"];
+  // Desktop shows a default page beside the sidebar; mobile starts at the overview list inside
+  // the bottom panel and pushes/flips into the selected page in place.
+  const at = wide ? (asked.length ? asked : ["me"]) : asked;
   const cur = at[at.length - 1] ?? "";
-  const lit = hasPage ? (at[0] ?? "") : "";
+  const lit = at[0] ?? "";
   const [k, id] = /^[a-z]:/.test(cur) ? [cur.slice(0, 1), cur.slice(2)] : [cur, ""];
   const login = k === "l" ? logins.find((l) => l.id === id) : undefined;
   const invite = k === "i" ? invites.find((i) => i.id === id) : undefined;
@@ -235,6 +216,8 @@ export function SettingsWindow({
   if (path?.length && id && data && !login && !invite && !app && !link && !computer) {
     if (path.length > 1) {
       setPath(path.slice(0, -1));
+    } else if (!wide) {
+      setPath([]);
     } else {
       // Never fall back to "me" after deleting a top-level computer/Link (avoids landing on SignOut).
       const nextComputer = computerRows.find((r) => r.key !== NEW_COMPUTER && r.key !== cur)?.key;
@@ -245,7 +228,7 @@ export function SettingsWindow({
   } else if (path?.length && me && !tops.includes(path[0])) setPath([]);
 
   const [back, setBack] = useState(false);
-  const pick = (x: string) => (setBack(false), setPath([x]), !wide && setSheetOpen(false));
+  const pick = (x: string) => (setBack(false), setPath([x]));
   const open = (x: string) => (setBack(false), setPath([...at, x]));
   const made = (x?: string) => (setBack(false), setPath(x ? [...at.slice(0, -1), x] : at.slice(0, -1)));
   const goBack = () => (setBack(true), setPath(at.slice(0, -1)));
@@ -394,52 +377,21 @@ export function SettingsWindow({
 
   useEffect(() => void (cur !== "requests" && secretNow()?.at === NEED_HERE && showSecret(null)), [cur]);
   useEffect(() => () => void (secretNow()?.at === NEED_HERE && showSecret(null)), []);
-  // On mobile fullPage, closing the initial category Sheet before picking a page exits Settings.
-  useEffect(() => {
-    if (!fullPage || wide || asked.length > 0 || sheetOpen) return;
-    onClose?.();
-  }, [fullPage, wide, asked.length, sheetOpen, onClose]);
-  const canBack = at.length > 1;
+  const canBack = wide ? at.length > 1 : at.length > 0;
   const nav = {
     open,
-    back: canBack ? goBack : !wide && fullPage ? onClose : undefined,
+    back: canBack ? goBack : undefined,
     compact: !wide,
-    toggleSheet: !wide ? () => setSheetOpen((o) => !o) : undefined,
-    sheetOpen: !wide ? sheetOpen : undefined,
   };
-  const mobileSheet = (
-    <Sheet
-      open={sheetOpen}
-      setOpen={setSheetOpen}
-      size="half"
-      name="phone"
-      head={GRIP + 34}
-      from={() => canPull}
-      label={t("nav.me")}
-      onHeight={setSheetH}
-    >
-      <div data-settings-sheet="" className="absolute inset-0 flex flex-col">
-        <div className="flex h-[34px] shrink-0 items-end justify-between px-3.5">
-          <span className="pb-1 text-xs font-medium text-ink-3">{t("nav.me")}</span>
-          {onClose && (
-            <button type="button" onClick={onClose} className="g-press -mr-1 pb-1 text-xs text-ink-3 hover:text-ink">
-              {t("nav.back")}
-            </button>
-          )}
-        </div>
-        <div className="no-bar relative min-h-0 flex-1 overflow-y-auto px-2 pb-4">{list}</div>
-      </div>
-    </Sheet>
-  );
   const fullHeight = cur === "managed";
   const pane = (
-    <div key={at.join(" ")} className={cn("flex min-h-0 flex-1 flex-col", (at.length > 1 || back) && "g-slide")} data-dir={back ? "back" : undefined}>
+    <div key={at.join(" ")} className={cn("flex min-h-0 flex-1 flex-col", (at.length > (wide ? 1 : 0) || back) && "g-slide")} data-dir={back ? "back" : undefined}>
       <Nav.Provider value={nav}>
         <div
           className={cn(
             "no-bar flex min-h-0 flex-1 flex-col",
             fullHeight ? "overflow-hidden" : "overflow-y-auto",
-            wide ? (fullHeight ? "px-6 pb-4" : "px-6 pb-10") : fullHeight ? "px-4 pb-[calc(var(--phone-stage-foot)+8px)]" : "px-4 pb-[calc(var(--phone-stage-foot)+20px)]",
+            wide ? (fullHeight ? "px-6 pb-4" : "px-6 pb-10") : fullHeight ? "px-4 pb-2" : "px-4 pb-6",
           )}
         >
           <div className={cn("mx-auto flex w-full flex-1 flex-col", fullHeight && "min-h-0", wide ? "max-w-[680px]" : "max-w-150")}>{page}</div>
@@ -448,7 +400,7 @@ export function SettingsWindow({
     </div>
   );
   return (
-    <div ref={root} className={cn("settings-scope relative flex min-h-0 flex-1 flex-col", hasPage ? "pointer-events-auto bg-paper" : "pointer-events-none")}>
+    <div ref={root} className="settings-scope relative flex min-h-0 flex-1 flex-col bg-paper">
       {fullPage ? <h1 className="sr-only">{t("nav.me")}</h1> : <Dialog.Title className="sr-only">{t("nav.me")}</Dialog.Title>}
       {wide ? (
         fullPage ? (
@@ -497,14 +449,21 @@ export function SettingsWindow({
             {pane}
           </div>
         )
-      ) : (
+      ) : at.length === 0 ? (
         <div
+          key="list"
           data-settings-mobile=""
-          className={cn("relative flex min-h-0 flex-1 flex-col", hasPage ? "pointer-events-auto bg-paper" : "pointer-events-none")}
-          onClickCapture={hasPage && sheetOpen ? (e) => !(e.target as Element).closest?.("[data-settings-sheet], [data-mobile-capsule], .page-head") && setSheetOpen(false) : undefined}
+          data-dir={back ? "back" : undefined}
+          className={cn("flex min-h-0 flex-1 flex-col bg-paper", back && "g-slide")}
         >
-          {hasPage && pane}
-          {fullPage && typeof document !== "undefined" ? createPortal(mobileSheet, document.body) : mobileSheet}
+          <div className="page-head sticky top-0 z-10 flex min-h-12 shrink-0 items-center px-4 pr-12 pointer-coarse:min-h-13 pointer-coarse:pr-13">
+            <span className="text-base font-semibold text-ink">{t("nav.me")}</span>
+          </div>
+          <div className="no-bar min-h-0 flex-1 overflow-y-auto px-2 pb-4">{list}</div>
+        </div>
+      ) : (
+        <div data-settings-mobile="" className="flex min-h-0 flex-1 flex-col bg-paper">
+          {pane}
         </div>
       )}
     </div>
@@ -886,7 +845,7 @@ function Head({ name, figures, keys, avatar }: { name: ReactNode; figures?: Reac
     <div
       className={cn(
         "page-head sticky top-0 z-10 flex items-center gap-2.5",
-        nav.compact ? "-mx-4 min-h-13 px-4 pt-2.5 pb-2.5" : "-mx-6 min-h-14 px-6 pt-3 pb-2.5",
+        nav.compact ? "-mx-4 min-h-12 px-4 pr-12 pt-2 pb-2 pointer-coarse:min-h-13 pointer-coarse:pr-13" : "-mx-6 min-h-14 px-6 pt-3 pb-2.5",
       )}
     >
       {nav.back && (
@@ -899,16 +858,6 @@ function Head({ name, figures, keys, avatar }: { name: ReactNode; figures?: Reac
         <div className="flex min-w-0 items-center gap-2">
           <span className={cn("min-w-0 flex-1 leading-tight font-semibold break-words", nav.compact ? "text-base" : "text-[18px]")}>{name}</span>
           {keys}
-          {nav.compact && nav.toggleSheet && (
-            <IconKey
-              label={t("nav.sidebar")}
-              aria-pressed={!!nav.sheetOpen}
-              onClick={nav.toggleSheet}
-              className={cn("-mr-1 size-8 shrink-0 text-ink-2", nav.sheetOpen && "g-picked text-ink")}
-            >
-              <Bars size={17} />
-            </IconKey>
-          )}
         </div>
         {figures && <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-3 tabular-nums">{figures}</div>}
       </div>

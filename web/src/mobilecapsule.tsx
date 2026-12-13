@@ -14,7 +14,6 @@ import { MobileDockBar, useHomeDock, type DockActive, type DockExtras } from "./
 import { motion } from "./motion";
 import { createAt } from "./places";
 import { openUsage, useRoute, type Route } from "./route";
-import { PULL } from "./sheet";
 import { useList } from "./store";
 import { hideTerm, openTermAt, useTermOpen } from "./tty/open";
 import { cn, PHONE, useMedia, usePresence, useSure } from "./ui";
@@ -105,17 +104,13 @@ export type MobileCapsuleProps = {
   sheetOpen?: boolean;
   sheetView?: "sessions" | "inbox";
   onSheet?: () => void;
-  inSettings?: boolean;
-  settingsSheetOpen?: boolean;
-  onToggleSettingsSheet?: () => void;
-  onCloseSettingsSheet?: () => void;
   filesOpen?: boolean;
   onOpenFiles?: () => void;
   onCloseFiles?: () => void;
   dockExtras?: DockExtras;
 };
 
-export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false, sheetView = "sessions", onSheet, inSettings = false, settingsSheetOpen = false, onToggleSettingsSheet, onCloseSettingsSheet, filesOpen = false, onOpenFiles, onCloseFiles, dockExtras }: MobileCapsuleProps) {
+export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false, sheetView = "sessions", onSheet, filesOpen = false, onOpenFiles, onCloseFiles, dockExtras }: MobileCapsuleProps) {
   useLang();
   const phone = useMedia(PHONE);
 
@@ -157,13 +152,13 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
   }, []);
   useEffect(() => () => clearTimeout(swapHoldTimer.current), []);
 
-  const wantOpen = !!topOpen || (phone && (inSettings || sheetOpen || sheetHold || swapHold));
+  const wantOpen = !!topOpen || (phone && (sheetOpen || sheetHold || swapHold));
   const presence = usePresence(wantOpen);
   const wasShownRef = useRef(false);
   useEffect(() => {
     wasShownRef.current = presence.shown;
   }, [presence.shown]);
-  const steady = onHome || inSettings || swapHold || sheetHold || (wantOpen && wasShownRef.current);
+  const steady = onHome || swapHold || sheetHold || (wantOpen && wasShownRef.current);
 
   const r = useRoute();
   const list = useList();
@@ -184,8 +179,8 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
 
   const winRef = useRef<ActiveWindow | undefined>(topOpen);
   winRef.current = topOpen;
-  const sheetRef = useRef({ open: sheetOpen, toggle: onSheet, settingsOpen: settingsSheetOpen, closeSettings: onCloseSettingsSheet });
-  sheetRef.current = { open: sheetOpen, toggle: onSheet, settingsOpen: settingsSheetOpen, closeSettings: onCloseSettingsSheet };
+  const sheetRef = useRef({ open: sheetOpen, toggle: onSheet });
+  sheetRef.current = { open: sheetOpen, toggle: onSheet };
 
   // Clean up any active drag listeners and post-drag timers if the capsule unmounts.
   const dragCleanup = useRef<(() => void) | null>(null);
@@ -199,7 +194,7 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     const win = winRef.current;
-    const sheetDismiss = !win && ((sheetRef.current.open && !!sheetRef.current.toggle) || (sheetRef.current.settingsOpen && !!sheetRef.current.closeSettings));
+    const sheetDismiss = !win && sheetRef.current.open && !!sheetRef.current.toggle;
     if (!win && !sheetDismiss) return;
     dragCleanup.current?.();
 
@@ -277,10 +272,7 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
 
       const cap = capsuleEl.current;
       if (!win) {
-        if (ev.type !== "pointercancel" && down >= SWIPE_CLOSE_PX) {
-          if (sheetRef.current.open) sheetRef.current.toggle?.();
-          else if (sheetRef.current.settingsOpen) sheetRef.current.closeSettings?.();
-        }
+        if (ev.type !== "pointercancel" && down >= SWIPE_CLOSE_PX) sheetRef.current.toggle?.();
       } else {
         const shouldClose = ev.type !== "pointercancel" && up >= SWIPE_CLOSE_PX;
         if (!shouldClose) {
@@ -345,145 +337,128 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
     ? "files"
     : r.name === "usage"
       ? "usage"
-      : termOpen
-        ? "term"
-        : sheetOpen && !topOpen && sheetView === "sessions"
-          ? "sheet"
-          : inSettings && !topOpen && !sheetOpen
-            ? "settings"
+      : r.name === "settings"
+        ? "settings"
+        : termOpen
+          ? "term"
+          : sheetOpen && !topOpen && sheetView === "sessions"
+            ? "sheet"
             : null;
 
   const dock = (
     <div key="dock" data-capsule-state="idle" className="flex min-w-0 flex-1 items-stretch">
       <MobileDockBar
-          active={activeDock}
-          homeTint={onHome && !inSettings}
-          quota={sums?.quota}
-          inbox={dockExtras?.inbox}
-          searching={dockExtras?.searching}
-          onSearch={
-            dockExtras?.onSearch
-              ? () => {
-                  if (topOpen || settingsSheetOpen) {
-                    const prev = openWindows();
-                    startSwap();
-                    dockExtras.onSearch?.();
-                    if (settingsSheetOpen) onCloseSettingsSheet?.();
-                    closeWindows(prev);
-                    return;
-                  }
+        active={activeDock}
+        homeTint={onHome}
+        quota={sums?.quota}
+        inbox={dockExtras?.inbox}
+        searching={dockExtras?.searching}
+        onSearch={
+          dockExtras?.onSearch
+            ? () => {
+                if (topOpen) {
+                  const prev = openWindows();
+                  startSwap();
                   dockExtras.onSearch?.();
+                  closeWindows(prev);
+                  return;
                 }
-              : undefined
-          }
-          onSettings={
-            dockExtras?.onSettings
-              ? () => {
-                  if (inSettings) {
-                    if (topOpen) {
-                      startSwap();
-                      closeAllWindows();
-                    } else if (sheetOpen) {
-                      startSwap();
-                      onSheet?.();
-                    } else {
-                      onToggleSettingsSheet?.();
-                    }
-                    return;
-                  }
-                  if (sheetOpen || topOpen) startSwap();
-                  if (sheetOpen) onSheet?.();
-                  if (topOpen) closeAllWindows();
-                  dockExtras.onSettings?.();
+                dockExtras.onSearch?.();
+              }
+            : undefined
+        }
+        onSettings={
+          dockExtras?.onSettings
+            ? () => {
+                if (r.name === "settings") {
+                  closeTop();
+                  return;
                 }
-              : undefined
-          }
-          onSettingsAhead={dockExtras?.onSettingsAhead}
-          onList={
-            onSheet
-              ? () => {
-                  if (topOpen || settingsSheetOpen) {
-                    const prev = openWindows();
-                    startSwap();
-                    onSheet();
-                    if (settingsSheetOpen) onCloseSettingsSheet?.();
-                    closeWindows(prev);
-                    return;
-                  }
+                const prev = openWindows();
+                startSwap();
+                dockExtras.onSettings?.();
+                if (sheetOpen) onSheet?.();
+                closeWindows(prev);
+              }
+            : undefined
+        }
+        onSettingsAhead={dockExtras?.onSettingsAhead}
+        onList={
+          onSheet
+            ? () => {
+                if (topOpen) {
+                  const prev = openWindows();
+                  startSwap();
                   onSheet();
-                }
-              : undefined
-          }
-          onQuota={() => {
-            if (r.name === "usage") {
-              closeTop();
-              return;
-            }
-            const prev = openWindows();
-            startSwap();
-            openUsage();
-            if (sheetOpen) onSheet?.();
-            if (settingsSheetOpen) onCloseSettingsSheet?.();
-            closeWindows(prev);
-          }}
-          onTerm={
-            shell
-              ? () => {
-                  if (termOpen) {
-                    hideTerm();
-                    return;
-                  }
-                  const prev = openWindows();
-                  startSwap();
-                  void openTermAt("");
-                  if (sheetOpen) onSheet?.();
-                  if (settingsSheetOpen) onCloseSettingsSheet?.();
                   closeWindows(prev);
+                  return;
                 }
-              : undefined
+                onSheet();
+              }
+            : undefined
+        }
+        onQuota={() => {
+          if (r.name === "usage") {
+            closeTop();
+            return;
           }
-          onFiles={
-            !shut
-              ? () => {
-                  if (filesOpen) {
-                    (onCloseFiles ?? closeTop)();
-                    return;
-                  }
-                  const prev = openWindows();
-                  startSwap();
-                  if (onOpenFiles) onOpenFiles();
-                  else createAt({ path: "" });
-                  if (sheetOpen) onSheet?.();
-                  if (settingsSheetOpen) onCloseSettingsSheet?.();
-                  closeWindows(prev);
+          const prev = openWindows();
+          startSwap();
+          openUsage();
+          if (sheetOpen) onSheet?.();
+          closeWindows(prev);
+        }}
+        onTerm={
+          shell
+            ? () => {
+                if (termOpen) {
+                  hideTerm();
+                  return;
                 }
-              : undefined
-          }
-          onFilesAhead={() => warmFileBrowser({ machine: session?.computer ?? "", path: session?.cwd ?? "" })}
-          onGame={() => {
-            if (sheetOpen) onSheet?.();
-            if (settingsSheetOpen) onCloseSettingsSheet?.();
-            if (topOpen) closeAllWindows();
-            openGame();
-          }}
-          version={version}
-          newer={newer}
-          onHistory={() => {
-            if (sheetOpen) onSheet?.();
-            if (settingsSheetOpen) onCloseSettingsSheet?.();
-            if (topOpen) closeAllWindows();
-          }}
+                const prev = openWindows();
+                startSwap();
+                void openTermAt("");
+                if (sheetOpen) onSheet?.();
+                closeWindows(prev);
+              }
+            : undefined
+        }
+        onFiles={
+          !shut
+            ? () => {
+                if (filesOpen) {
+                  (onCloseFiles ?? closeTop)();
+                  return;
+                }
+                const prev = openWindows();
+                startSwap();
+                if (onOpenFiles) onOpenFiles();
+                else createAt({ path: "" });
+                if (sheetOpen) onSheet?.();
+                closeWindows(prev);
+              }
+            : undefined
+        }
+        onFilesAhead={() => warmFileBrowser({ machine: session?.computer ?? "", path: session?.cwd ?? "" })}
+        onGame={() => {
+          if (sheetOpen) onSheet?.();
+          if (topOpen) closeAllWindows();
+          openGame();
+        }}
+        version={version}
+        newer={newer}
+        onHistory={() => {
+          if (sheetOpen) onSheet?.();
+          if (topOpen) closeAllWindows();
+        }}
       />
     </div>
   );
-
-  const canPullSettings = inSettings && !topOpen && !sheetOpen && !settingsSheetOpen;
 
   return createPortal(
     <div
       ref={setRefs}
       {...presence.attrs}
-      {...(canPullSettings ? { [PULL]: "" } : undefined)}
       data-mobile-capsule=""
       data-dock-steady={steady ? "" : undefined}
       inert={!wantOpen || undefined}
