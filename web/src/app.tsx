@@ -23,13 +23,14 @@ import { agentsQ, canUseHost, NO_ME, type Me, secretsQ, selfQ, useApps, useGuest
 import { FileWindow } from "./file-window";
 import { ChangelogMount } from "./home/version";
 import { MobileCapsule } from "./mobilecapsule";
+import type { DockExtras } from "./mobiledock";
 import { FileBrowserHandle, loadFileBrowser, warmFileBrowser } from "./filebrowser-trigger";
 import { t, useLang } from "./i18n";
 import { onAppTheme, painted } from "./irapp";
 import { PageMenu } from "./pagemenu";
 import { applyTheme, initialTheme, keepTheme, keepThemeHere, MeKey, useTellLang, type ThemePref } from "./me";
 import { movesAhead, pageTurn, usePaced } from "./motion";
-import { ahead, prefetch, settled } from "./prefetch";
+import { prefetch, settled } from "./prefetch";
 import { rolesBoardAhead } from "./roles";
 import { AgentsMount, agentsItem } from "./agentsopen";
 import { closeRoles, openRoles, roleShown, showRole, useRolesOpen } from "./rolesopen";
@@ -38,7 +39,7 @@ import { back as stepBack, go, onTurn, needTab, openChat, openSettings, openUsag
 import { atLeft, GRIP, Sheet } from "./sheet";
 import { LinkDot } from "./link";
 import { PhoneIrKey } from "./irkey";
-import { allReadItem, HeadKeys, InboxKey, MenuItems, SideKey, Sidebar } from "./sidebar";
+import { allReadItem, InboxKey, MenuItems, PlusKey, SideKey, Sidebar } from "./sidebar";
 import { keepShut, shutKept } from "./sideshut";
 import { useConfirms, useList } from "./store";
 import { follow, opened } from "./stream";
@@ -49,7 +50,7 @@ import { usePlaces } from "./reorder";
 import { SESSION_DROP } from "./chat/refs";
 import { welcomeDue } from "./welcomedue";
 import { reloadAgain } from "./upgrade";
-import { Bars, cn, IconKey, kept, keep, params, PHONE, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
+import { Bars, cn, kept, keep, params, PHONE, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
 import { loadTermWindow, termsQ, useShownTerm } from "./tty/open";
 import { watchUnread } from "./unread";
 import { tellRail } from "./railstatus";
@@ -148,9 +149,8 @@ function TermMount() {
   );
 }
 const FileBrowser = part(() => loadFileBrowser().then((m) => m.default));
-/** The phone sheet's head, px: the row of the sessions' keys, all of it a handle that sizes it. */
-// Its keys' row, low, no line under it (kumo, 2026-12-02): the keys keep a finger's size, over its edges.
-const SHEET_HEAD = 34;
+/** The phone sheet's top drag zone, px: its header controls moved into the permanent bottom dock. */
+const SHEET_HEAD = 28;
 const Jump = part(() => import("./jump").then((m) => m.Jump));
 export const loadChat = ChatPage.load;
 // The address names a chat: its code and its first screen are asked for now, ahead of the first
@@ -484,6 +484,24 @@ export function App() {
   const onConfirm = (c: Need) => (c.session && list?.some((s) => s.id === c.session) ? openChat(c.session) : openSettings(needTab(c.kind)));
   // A phone's 待办 in the chat's bar too (otae-c, 2026-12-08): drawn again only as what it opens changes.
   const barInbox = useMemo(() => <InboxKey selected={open ?? ""} onSelect={onSelect} onConfirm={onConfirm} chatCode={chatCode} />, [open, list]);
+  const onDockSearch = useCallback(() => {
+    if (sheetNow.current) {
+      setJumping((j) => !j);
+    } else {
+      setSheetOut(true);
+      setJumping(true);
+    }
+  }, []);
+  const dockExtras: DockExtras | undefined = phone
+    ? {
+        inbox: <InboxKey dock selected={open ?? ""} onSelect={onSelect} onConfirm={onConfirm} chatCode={chatCode} />,
+        plus: <PlusKey dock files={files} panelsCode={loadPanels} selected={open ?? ""} />,
+        searching: jumping,
+        onSearch: onDockSearch,
+        onSettings: onMe,
+        onSettingsAhead: loadPanels,
+      }
+    : undefined;
   const sidebar = (
     <Sidebar
       tree={tree}
@@ -525,7 +543,7 @@ export function App() {
           {under.name === "chat" ? (
             <ChatPage key={`${under.id}:${under.record ? "r" : "c"}`} id={under.id} record={under.record} sheet={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} inbox={phone ? barInbox : undefined} />
           ) : (
-            <Empty onSheet={phone ? onSheet : undefined} listOut={phone && sheetIsOut} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} />
+            <Empty onSheet={phone ? onSheet : undefined} listOut={phone && sheetIsOut} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} dockExtras={dockExtras} />
           )}
         </Suspense>
       </FileBrowserHandle.Provider>
@@ -619,25 +637,10 @@ export function App() {
           {main}
           {phone && (
             <Sheet open={sheetIsOut} setOpen={setSheet} size="half" raised={jumping} name="phone" head={GRIP + SHEET_HEAD} from={() => r.name !== "settings"} onPull={(x) => setPulled(atLeft(x) ? "me" : "sessions")} label={t("nav.sessions")} onHeight={setSheetH}>
-              {/* Its head: the sessions' keys at the right; dragged, it sizes the sheet (kumo,
-                  2026-12-01: the one tab, 会话, gone, and the room it took). The list's rows end
-                  4px further right: its "+" in line with theirs (the user, 2026-11-08). At its
-                  left, a phone's alone (kumo, 2026-12-05), the settings and the usage: each the
-                  window the chat's ⋯ opens, the sheet put away as it comes. */}
+              {/* Header buttons (Inbox, Search, Plus, Settings, Usage) live in the horizontally
+                  scrollable permanent bottom dock; keep a clean top inset as the drag-resize zone. */}
               <div className="absolute inset-0 flex flex-col">
-                <div className="flex shrink-0 items-end justify-between px-3" style={{ height: SHEET_HEAD }}>
-                  <span className="-mb-1 -ml-1 flex gap-0.5">
-                    <IconKey label={t("nav.me")} className="text-ink-3" {...ahead(loadPanels)} onClick={() => (setSheet(false), onMe())}>
-                      <Settings size={17} />
-                    </IconKey>
-                    <IconKey label={t("usage.title")} className="text-ink-3" {...ahead(usageAhead)} onClick={() => (setSheet(false), openUsage())}>
-                      <BarChart3 size={17} />
-                    </IconKey>
-                  </span>
-                  <span className="-mr-1 -mb-1 flex">
-                    <HeadKeys files={files} searching={jumping} onSearch={() => setJumping((j) => !j)} panelsCode={loadPanels} selected={open ?? ""} onSelect={onSelect} onConfirm={onConfirm} chatCode={chatCode} />
-                  </span>
-                </div>
+                <div className="h-3 shrink-0" aria-hidden />
                 <div className="relative min-h-0 flex-1 overflow-hidden">{sidebar}</div>
               </div>
             </Sheet>
@@ -655,6 +658,7 @@ export function App() {
           filesOpen={filesOpen}
           onOpenFiles={files?.open}
           onCloseFiles={() => filesHandle.close()}
+          dockExtras={dockExtras}
         />
         <Toast.Portal>
           <Toast.Viewport className={cn("fixed top-15 left-1/2 z-60 flex w-[min(calc(400px*var(--s)),calc(100vw-24px))] -translate-x-1/2 flex-col items-center gap-2 outline-none")}>
@@ -716,7 +720,7 @@ function SettingsSurface({
 
 /** The main pane with nothing open: the home page (home/home.tsx; kumo, 2026-12-07: no code
  *  band, no box), under the bar a chat has. */
-function Empty({ onSheet, listOut, onMe, onSide }: { onSheet?: () => void; listOut?: boolean; onMe?: () => void; onSide?: () => void }) {
+function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () => void; listOut?: boolean; onMe?: () => void; onSide?: () => void; dockExtras?: DockExtras }) {
   // What ⋯ has with no chat open (kumo, 2026-11-25): the list, the settings, the usage (its 额度
   // too); the roles (a non-guest's).
   const full = useHostAccess();
@@ -726,7 +730,7 @@ function Empty({ onSheet, listOut, onMe, onSide }: { onSheet?: () => void; listO
     // shoved up as the list came); the sheet's foot key at the home's foot (home.tsx onList).
     <div className="relative flex h-full flex-col pt-12 pointer-coarse:pt-13">
       <Suspense fallback={null}>
-        <Home onList={onSheet} />
+        <Home onList={onSheet} dockExtras={dockExtras} />
       </Suspense>
       {/* The desktop app's keys where a chat's top bar has them (appkey.tsx); nothing in a browser.
           The strip they are in drags the window. A header, as a chat's bar is: a press on it is no

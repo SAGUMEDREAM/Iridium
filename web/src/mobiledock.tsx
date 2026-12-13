@@ -1,7 +1,9 @@
 // Shared mobile permanent bottom dock controls and home-dock data hook used by both Home and
 // MobileCapsule so Home, Sheet, and FileWindow overlays keep identical geometry, icons, and
-// behavior (compact quota, Terminal, File Manager, Game, VersionKey).
-import { Gauge } from "lucide-react";
+// behavior (pinned [≡], horizontally scrollable priority strip: Inbox, Search, Plus, compact
+// Quota/Usage, Terminal, File Manager, Settings, and low-priority Game + VersionKey at the tail).
+import { Gauge, Search, Settings } from "lucide-react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Agent, HomeWindow } from "./api/types.gen";
 import { barRows, quotaTone } from "./chat/meters";
 import { useApps, useHostAccess, useMe, useUpdate, versionShown } from "./data";
@@ -110,7 +112,17 @@ export type DockActive = "sheet" | "usage" | "files" | "term" | null;
 const DOCK_KEY =
   "group g-press relative flex min-h-10 min-w-9 shrink-0 items-center justify-center rounded-full px-2 text-ink-2 outline-none transition-colors duration-(--dur-1) hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:min-h-11 pointer-coarse:min-w-10";
 
-export type MobileDockProps = {
+/** Sheet/header tools unified into the horizontally scrollable mobile bottom dock. */
+export type DockExtras = {
+  inbox?: ReactNode;
+  plus?: ReactNode;
+  searching?: boolean;
+  onSearch?: () => void;
+  onSettings?: () => void;
+  onSettingsAhead?: () => void;
+};
+
+export type MobileDockProps = DockExtras & {
   active?: DockActive;
   homeTint?: boolean;
   quota?: readonly HomeWindow[];
@@ -126,11 +138,18 @@ export type MobileDockProps = {
 };
 
 /** Single-row permanent mobile bottom dock interior:
- *  [≡ Sessions] | [Compact Quota] [Terminal >_] [File Manager] [Game] [VersionKey] */
+ *  Pinned [≡ Sessions] | horizontally scrollable priority strip:
+ *  [Inbox] [Search] [Plus] [Compact Quota/Usage] [Terminal >_] [File Manager] [Settings] [Game] [VersionKey] */
 export function MobileDockBar({
   active = null,
   homeTint = false,
   quota,
+  inbox,
+  plus,
+  searching = false,
+  onSearch,
+  onSettings,
+  onSettingsAhead,
   onList,
   onQuota,
   onFiles,
@@ -143,6 +162,28 @@ export function MobileDockBar({
 }: MobileDockProps) {
   useLang();
   const listActive = active === "sheet";
+  const railRef = useRef<HTMLDivElement | null>(null);
+  const [ends, setEnds] = useState({ back: false, on: false });
+  const syncEdges = useCallback(() => {
+    const r = railRef.current;
+    if (!r) return;
+    const back = r.scrollLeft > 1;
+    const on = r.scrollLeft < r.scrollWidth - r.clientWidth - 1;
+    setEnds((e) => (e.back === back && e.on === on ? e : { back, on }));
+  }, []);
+  useLayoutEffect(() => {
+    const r = railRef.current;
+    if (!r) return;
+    syncEdges();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(syncEdges);
+    ro.observe(r);
+    for (const c of r.children) ro.observe(c);
+    return () => ro.disconnect();
+  }, [syncEdges, !!inbox, !!plus, !!onSearch, !!onSettings, !!onTerm, !!onFiles, version]);
+  const fade = (side: string, on: boolean) => (on ? `linear-gradient(to ${side}, transparent, #000 18px)` : "linear-gradient(#000,#000)");
+  const mask = ends.back || ends.on ? `${fade("right", ends.back)}, ${fade("left", ends.on)}` : undefined;
+
   return (
     <div data-mobile-dock="" className="flex min-w-0 flex-1 items-stretch">
       {onList && (
@@ -165,7 +206,33 @@ export function MobileDockBar({
           <Bars size={20} />
         </button>
       )}
-      <div className="flex min-w-0 flex-1 items-center justify-around gap-0.5 px-1">
+      <div
+        ref={railRef}
+        data-dock-rail=""
+        onScroll={syncEdges}
+        onWheel={(e) => {
+          const r = railRef.current;
+          if (r && Math.abs(e.deltaY) > Math.abs(e.deltaX)) r.scrollLeft += e.deltaY;
+        }}
+        style={mask ? { maskImage: mask, WebkitMaskImage: mask, maskComposite: "intersect" } : undefined}
+        className="no-bar flex min-w-0 flex-1 items-center justify-between gap-0.5 overflow-x-auto overflow-y-hidden px-1 touch-pan-x"
+      >
+        {inbox}
+        {onSearch && (
+          <button
+            type="button"
+            data-dock-key="search"
+            data-search-key=""
+            aria-label={t("nav.search")}
+            aria-pressed={searching}
+            title={t("nav.search")}
+            onClick={onSearch}
+            className={cn(DOCK_KEY, searching && "g-picked text-ink")}
+          >
+            <Search size={17} strokeWidth={1.7} aria-hidden="true" />
+          </button>
+        )}
+        {plus}
         <button
           type="button"
           data-dock-key="quota"
@@ -210,6 +277,21 @@ export function MobileDockBar({
             className={cn(DOCK_KEY, active === "files" && "g-picked text-ink")}
           >
             <DockFolderIcon />
+          </button>
+        )}
+        {onSettings && (
+          <button
+            type="button"
+            data-dock-key="settings"
+            aria-label={t("nav.me")}
+            title={t("nav.me")}
+            onClick={onSettings}
+            onPointerEnter={onSettingsAhead}
+            onPointerDown={onSettingsAhead}
+            onFocus={onSettingsAhead}
+            className={DOCK_KEY}
+          >
+            <Settings size={17} strokeWidth={1.7} aria-hidden="true" />
           </button>
         )}
         <button

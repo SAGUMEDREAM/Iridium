@@ -536,4 +536,46 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(document.querySelector("[role='dialog']")?.textContent).toContain("统一底栏");
     act(() => closeChangelog());
   });
+
+  test("horizontally scrollable bottom dock integrates Sheet header controls ahead of low-priority game/version", () => {
+    stubMedia({ phone: true });
+    queryClient.setQueryData(["me"], { ...ME, local: true, shell: true });
+    queryClient.setQueryData(["apps"], { apps: [{ id: "h1", name: "host", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
+    let searched = 0;
+    let openedSettings = 0;
+    let sheetCloses = 0;
+    draw(
+      <MobileCapsule
+        under={{ name: "home" }}
+        onConfirm={() => {}}
+        sheetOpen
+        onSheet={() => { sheetCloses++; }}
+        dockExtras={{
+          inbox: <button type="button" data-dock-key="inbox">inbox</button>,
+          plus: <button type="button" data-dock-key="plus">+</button>,
+          searching: false,
+          onSearch: () => { searched++; },
+          onSettings: () => { openedSettings++; },
+        }}
+      />,
+    );
+
+    const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
+    const rail = cap.querySelector<HTMLElement>("[data-dock-rail]")!;
+    expect(rail).not.toBeNull();
+    expect(rail.className).toContain("overflow-x-auto");
+    // [≡] stays pinned outside the horizontal scroller.
+    expect(rail.querySelector("[data-dock-key='sheet']")).toBeNull();
+    expect(cap.querySelector("[data-dock-key='sheet']")).not.toBeNull();
+
+    const keys = [...rail.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
+    expect(keys).toEqual(["inbox", "search", "plus", "quota", "term", "files", "settings", "game", "version"]);
+
+    act(() => rail.querySelector<HTMLButtonElement>("[data-dock-key='search']")!.click());
+    expect(searched).toBe(1);
+
+    act(() => rail.querySelector<HTMLButtonElement>("[data-dock-key='settings']")!.click());
+    expect(openedSettings).toBe(1);
+    expect(sheetCloses).toBe(1);
+  });
 });

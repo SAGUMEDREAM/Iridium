@@ -884,7 +884,7 @@ export function sidebarTermTarget(apps: readonly App[] | undefined, computer: st
 
 /** Inbox and the consolidated + menu (Jump to / Files / Terminal) at the right of the list's head;
  *  on a phone, of the sheet's (app.tsx), the settings and the usage at its left. */
-export function HeadKeys(p: Pick<Props, "files" | "searching" | "onSearch" | "panelsCode" | "selected" | "onSelect" | "onConfirm" | "chatCode">) {
+export function PlusKey(p: Pick<Props, "files" | "panelsCode" | "selected"> & { dock?: boolean }) {
   const apps = useApps().data?.apps;
   const me = useMe().data;
   const everyone = useList();
@@ -901,6 +901,70 @@ export function HeadKeys(p: Pick<Props, "files" | "searching" | "onSearch" | "pa
     if (termTarget !== null) termAhead();
   };
   const hasPlus = canCreate || !!p.files || termTarget !== null;
+  if (!hasPlus) return null;
+  return (
+    <>
+      <Menu.Root>
+        <Tip label={t("nav.new")}>
+          <Menu.Trigger
+            onPointerEnter={warm}
+            onPointerDown={warm}
+            onFocus={warm}
+            render={
+              <button
+                type="button"
+                ref={plus}
+                aria-label={t("nav.new")}
+                data-plus-key=""
+                data-dock-key={p.dock ? "plus" : undefined}
+                className={
+                  p.dock
+                    ? "g-press relative flex min-h-10 min-w-9 shrink-0 items-center justify-center rounded-full px-2 text-ink-2 outline-none transition-colors duration-(--dur-1) hover:text-ink data-popup-open:g-picked data-popup-open:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:min-h-11 pointer-coarse:min-w-10"
+                    : "g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink data-popup-open:g-picked data-popup-open:text-ink pointer-coarse:size-10"
+                }
+              />
+            }
+          >
+            <Plus size={p.dock ? 18 : 17} aria-hidden="true" />
+          </Menu.Trigger>
+        </Tip>
+        <MenuPortal>
+          <Menu.Positioner side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} sideOffset={p.dock ? 8 : 4} collisionPadding={8} className={p.dock ? "z-60" : "z-50"}>
+            <Menu.Popup className="g-unfold glass thick float min-w-40 rounded-lg p-1.5 text-ink outline-none">
+              {canCreate && (
+                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={() => setCreating(true)} {...prefetch(GroupEdit.ahead)}>
+                  <FolderPlus size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
+                  <span>{t("group.add")}</span>
+                </Menu.Item>
+              )}
+              {p.files && (
+                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={p.files.open}>
+                  <FolderOpen size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
+                  <span>{t("browse.title")}</span>
+                </Menu.Item>
+              )}
+              {termTarget !== null && (
+                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={() => void openTermAt(termTarget)}>
+                  <SquareTerminal size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
+                  <span>{t("tty.title")}</span>
+                </Menu.Item>
+              )}
+            </Menu.Popup>
+          </Menu.Positioner>
+        </MenuPortal>
+      </Menu.Root>
+      {canCreate && (
+        <Popover.Root open={creating} onOpenChange={setCreating}>
+          <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(320px,calc(100vw-16px))] overflow-hidden p-0">
+            <Suspense fallback={null}><GroupEdit done={() => setCreating(false)} /></Suspense>
+          </PopSurface>
+        </Popover.Root>
+      )}
+    </>
+  );
+}
+
+export function HeadKeys(p: Pick<Props, "files" | "searching" | "onSearch" | "panelsCode" | "selected" | "onSelect" | "onConfirm" | "chatCode">) {
   return (
     <span className="flex shrink-0 items-center gap-0.5">
       <InboxKey selected={p.selected} onSelect={p.onSelect} onConfirm={p.onConfirm} chatCode={p.chatCode} />
@@ -920,59 +984,7 @@ export function HeadKeys(p: Pick<Props, "files" | "searching" | "onSearch" | "pa
           <Search size={16} aria-hidden="true" />
         </button>
       </Tip>
-      {hasPlus && (
-        <Menu.Root>
-          <Tip label={t("nav.new")}>
-            <Menu.Trigger
-              onPointerEnter={warm}
-              onPointerDown={warm}
-              onFocus={warm}
-              render={
-                <button
-                  type="button"
-                  ref={plus}
-                  aria-label={t("nav.new")}
-                  data-plus-key=""
-                  className="g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink data-popup-open:g-picked data-popup-open:text-ink pointer-coarse:size-10"
-                />
-              }
-            >
-              <Plus size={17} aria-hidden="true" />
-            </Menu.Trigger>
-          </Tip>
-          <MenuPortal>
-            <Menu.Positioner side="bottom" align="end" sideOffset={4} collisionPadding={8} className="z-50">
-              <Menu.Popup className="g-unfold glass thick float min-w-40 rounded-lg p-1.5 text-ink outline-none">
-                {canCreate && (
-                  <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={() => setCreating(true)} {...prefetch(GroupEdit.ahead)}>
-                    <FolderPlus size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
-                    <span>{t("group.add")}</span>
-                  </Menu.Item>
-                )}
-                {p.files && (
-                  <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={p.files.open}>
-                    <FolderOpen size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
-                    <span>{t("browse.title")}</span>
-                  </Menu.Item>
-                )}
-                {termTarget !== null && (
-                  <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={() => void openTermAt(termTarget)}>
-                    <SquareTerminal size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
-                    <span>{t("tty.title")}</span>
-                  </Menu.Item>
-                )}
-              </Menu.Popup>
-            </Menu.Positioner>
-          </MenuPortal>
-        </Menu.Root>
-      )}
-      {canCreate && (
-        <Popover.Root open={creating} onOpenChange={setCreating}>
-          <PopSurface anchor={plus.current} side="bottom" align="end" className="w-[min(320px,calc(100vw-16px))] overflow-hidden p-0">
-            <Suspense fallback={null}><GroupEdit done={() => setCreating(false)} /></Suspense>
-          </PopSurface>
-        </Popover.Root>
-      )}
+      <PlusKey files={p.files} panelsCode={p.panelsCode} selected={p.selected} />
     </span>
   );
 }
@@ -994,7 +1006,7 @@ function setLoose(l: Need[]) {
  *  parts: 需要你 (the confirmations of no row first), 已完成 (unread, last said by me), 运行中;
  *  this Iridium's rows as its server works them out (the carried "side", the one the app reads of
  *  the others), the others' after theirs. All of it comes with the page: whole as it opens. */
-export function InboxKey(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | "chatCode">) {
+export function InboxKey(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | "chatCode"> & { dock?: boolean }) {
   useLang();
   const [open, setOpen] = useState(false);
   // The tray's 待办 pressed (side.ts onInboxAsked).
@@ -1030,8 +1042,21 @@ export function InboxKey(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Tip label={label}>
-        <Popover.Trigger render={<button type="button" aria-label={label} className="g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink data-popup-open:g-picked data-popup-open:text-ink pointer-coarse:size-10" />}>
-          <Inbox size={17} aria-hidden="true" />
+        <Popover.Trigger
+          render={
+            <button
+              type="button"
+              aria-label={label}
+              data-dock-key={p.dock ? "inbox" : undefined}
+              className={
+                p.dock
+                  ? "g-press relative flex min-h-10 min-w-9 shrink-0 items-center justify-center rounded-full px-2 text-ink-2 outline-none transition-colors duration-(--dur-1) hover:text-ink data-popup-open:g-picked data-popup-open:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:min-h-11 pointer-coarse:min-w-10"
+                  : "g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink data-popup-open:g-picked data-popup-open:text-ink pointer-coarse:size-10"
+              }
+            />
+          }
+        >
+          <Inbox size={p.dock ? 18 : 17} aria-hidden="true" />
           {(n > 0 || doneN > 0) && (
             <span className={cn("g-pop absolute top-0.5 right-0 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[length:calc(10px*var(--s))] leading-none font-semibold tabular-nums", n ? "bg-need" : "bg-ink-2 text-on-ink")} style={{ color: n ? "rgb(255 255 255 / 0.92)" : undefined, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
               {badge(n || doneN)}
@@ -1039,7 +1064,13 @@ export function InboxKey(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | 
           )}
         </Popover.Trigger>
       </Tip>
-      <PopSurface align="end" className="no-bar flex max-h-[min(calc(560px*var(--s)),var(--available-height))] w-[min(calc(340px*var(--s)),calc(100vw-16px))] flex-col overflow-y-auto px-1.5 pb-1.5">
+      <PopSurface
+        side={p.dock ? "top" : "bottom"}
+        align={p.dock ? "center" : "end"}
+        sideOffset={p.dock ? 8 : 8}
+        positionerClassName={p.dock ? "z-60" : undefined}
+        className="no-bar flex max-h-[min(calc(560px*var(--s)),var(--available-height))] w-[min(calc(340px*var(--s)),calc(100vw-16px))] flex-col overflow-y-auto px-1.5 pb-1.5"
+      >
         {/* A row pressed, whatever it opens (a chat, a session's record, a confirmation): put away. */}
         <div role="tree" aria-label={t("nav.inbox")} className="flex flex-col" onClickCapture={(e) => (e.target as Element).closest("[data-flip]") && close()}>
         {loose.length + needs.length + xNeeds.length + xAsks.length > 0 && <InboxPart tone="bg-need" label={t("inbox.needs")} />}

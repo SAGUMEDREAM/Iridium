@@ -127,7 +127,7 @@ export function VersionKey({ version, phone, big, newer, onHistory }: { version:
           {version || "—"}
         </b>
       </Popover.Trigger>
-      <PopSurface side="top" align="end" sideOffset={10} className="z-60 flex w-[min(calc(340px*var(--s)),calc(100vw-16px))] flex-col p-1.5">
+      <PopSurface side="top" align="end" sideOffset={10} positionerClassName="z-60" className="flex w-[min(calc(340px*var(--s)),calc(100vw-16px))] flex-col p-1.5">
         <div className="px-2.5 pt-1.5 pb-1 text-xs text-ink-3 tabular-nums">{r ? r.version : version}</div>
         <div className="no-bar max-h-[min(calc(320px*var(--s)),50dvh)] overflow-y-auto px-2.5 pb-1.5">{r ? <LogLines r={r} /> : <p className="m-0 py-3 text-sm text-ink-3">{t("home.nothing")}</p>}</div>
         <button

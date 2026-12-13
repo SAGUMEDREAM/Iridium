@@ -17,7 +17,7 @@ import { beginDockSwap, closeAllWindows, closeWindows, openWindows, useActiveWin
 import { warmFileBrowser } from "./filebrowser-trigger";
 import { openGame } from "./game/open";
 import { t, useLang } from "./i18n";
-import { MobileDockBar, useHomeDock, type DockActive } from "./mobiledock";
+import { MobileDockBar, useHomeDock, type DockActive, type DockExtras } from "./mobiledock";
 import { motion } from "./motion";
 import { createAt } from "./places";
 import { needTab, openUsage, useRoute, type Route } from "./route";
@@ -149,9 +149,10 @@ export type MobileCapsuleProps = {
   filesOpen?: boolean;
   onOpenFiles?: () => void;
   onCloseFiles?: () => void;
+  dockExtras?: DockExtras;
 };
 
-export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, filesOpen = false, onOpenFiles, onCloseFiles }: MobileCapsuleProps) {
+export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, filesOpen = false, onOpenFiles, onCloseFiles, dockExtras }: MobileCapsuleProps) {
   useLang();
   const phone = useMedia(PHONE);
   useEffect(() => {
@@ -498,6 +499,33 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, fi
           active={activeDock}
           homeTint={showHomeTint}
           quota={sums?.quota}
+          inbox={dockExtras?.inbox}
+          plus={dockExtras?.plus}
+          searching={dockExtras?.searching}
+          onSearch={
+            dockExtras?.onSearch
+              ? () => {
+                  if (topOpen) {
+                    const prev = openWindows();
+                    startSwap();
+                    dockExtras.onSearch?.();
+                    closeWindows(prev);
+                    return;
+                  }
+                  dockExtras.onSearch?.();
+                }
+              : undefined
+          }
+          onSettings={
+            dockExtras?.onSettings
+              ? () => {
+                  if (sheetOpen) onSheet?.();
+                  if (topOpen) closeAllWindows();
+                  dockExtras.onSettings?.();
+                }
+              : undefined
+          }
+          onSettingsAhead={dockExtras?.onSettingsAhead}
           onList={
             onSheet
               ? () => {

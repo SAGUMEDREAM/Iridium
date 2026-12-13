@@ -27,7 +27,7 @@ import { useCarried, useList } from "../store";
 import { who } from "../who";
 import { useRoles } from "../roles";
 import { agentName, cn, keep, kept, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
-import { CompactQuota, DockFolderIcon, DockPadIcon, DockPromptIcon, MobileDockBar, quotaByAgent, useHomeDock } from "../mobiledock";
+import { CompactQuota, DockFolderIcon, DockPadIcon, DockPromptIcon, MobileDockBar, quotaByAgent, useHomeDock, type DockExtras } from "../mobiledock";
 import { usageAhead, usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
 import { MiniBars } from "../chat/meters";
@@ -314,7 +314,7 @@ function QuotaGroups({ wins, small, big }: { wins: HomeWindow[] | undefined; sma
 
 /** onList: the portrait layout's (a phone's, a narrow window's): its sessions' sheet brought out,
  *  by a key at the foot's left and a swipe up on the foot. */
-export function Home({ onList }: { onList?: () => void } = {}) {
+export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?: DockExtras } = {}) {
   const portrait = !!onList;
   useLang();
   const phone = useMedia(PHONE);
@@ -412,6 +412,7 @@ export function Home({ onList }: { onList?: () => void } = {}) {
     // File Manager, Game, and Version without horizontal paging.
     <div ref={cap} className={cn("relative flex w-full max-w-full items-stretch overflow-hidden", SHELL, SHELL_LINE, "rest")}>
       <MobileDockBar
+        {...dockExtras}
         homeTint
         quota={sums?.quota}
         onList={onList}
