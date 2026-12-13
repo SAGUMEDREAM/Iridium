@@ -235,8 +235,13 @@ func (u *ui) sideStream(ctx context.Context, address string) error {
 		u.side.sides[address] = sideAt{Side: st.Value, Up: true}
 		u.side.Unlock()
 		u.sideFaces(address, st.Value)
+		u.sideAlerts(address, st.Value)
 		u.sideTell()
 		u.todoTell()
+		u.railRefresh()
+		if cfg, err := loadConfig(); err == nil {
+			u.refreshTrayPanel(cfg)
+		}
 	}
 }
 
@@ -540,7 +545,9 @@ func favReorder(have, ids []string) []string {
 
 // openRow shows address at row id: its page in the main window, if it has one, told to go there
 // and to show view (the sidebar's 收件箱 or 收藏, where it was pressed); else opened there.
-func (u *ui) openRow(address, id, view string) {
+func (u *ui) openRow(address, id, view string) { u.openRowAt(address, id, view, 0) }
+
+func (u *ui) openRowAt(address, id, view string, seq int64) {
 	away := u.awayWindow(address) != nil
 	u.mu.Lock()
 	var p *mygo.Page
@@ -549,10 +556,18 @@ func (u *ui) openRow(address, id, view string) {
 	}
 	u.mu.Unlock()
 	if p == nil {
-		u.showServer(address, chatLink(address, id))
+		link := chatLink(address, id)
+		if seq > 0 {
+			link += fmt.Sprintf("?at=%d", seq)
+		}
+		u.showServer(address, link)
 		return
 	}
-	u.showServerThen(address, "", func(p *mygo.Page) { reply(p, map[string]any{"goto": id, "view": view}) })
+	msg := map[string]any{"goto": id, "view": view}
+	if seq > 0 {
+		msg["seq"] = seq
+	}
+	u.showServerThen(address, "", func(p *mygo.Page) { reply(p, msg) })
 }
 
 // favEdit changes the caller's favorites at address (its page's cookies): what it has, then

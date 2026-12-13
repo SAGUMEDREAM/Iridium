@@ -65,10 +65,10 @@ export const useSettings = () => useQuery({ queryKey: ["settings"], staleTime: 6
  *  (v0.2.121-dev.4+g1a2b: 0.2.121; b.1a2b3c4). */
 export const versionShown = (v: string) => v.replace(/^v/, "").replace(/\+.*$/, "").replace(/-dev(\.\d+)*$/, "");
 
-export function useUpdate(): { data: UpdateState | null | undefined } {
+export function useUpdate(): { data: UpdateState | null | undefined; isPending: boolean } {
   const carried = useUpdateState();
   const q = useQuery({ queryKey: ["update"], queryFn: orNone(api.update), staleTime: 3_600_000, enabled: carried === undefined });
-  return { data: carried ?? q.data };
+  return { data: carried ?? q.data, isPending: carried === undefined && q.isPending };
 }
 /** The home folder, as the folder picker resolves ~: a non-guest's (folders are theirs alone). */
 export const useHome = () => useQuery({ ...foldersQ("~"), enabled: canUseHost(useMe().data), select: (f) => (setHome(f.path), f.path) });

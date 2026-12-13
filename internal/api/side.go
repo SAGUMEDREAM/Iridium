@@ -15,6 +15,42 @@ type Side struct {
 	Running []SideRow `json:"running"`
 	// Favs: the caller's favorites, in its order.
 	Favs []SideRow `json:"favs"`
+	// Unread contains other unread rows outside Needs and Done.
+	Unread []SideRow `json:"unread,omitempty"`
+	// Requests are the decisions offered to this login, including those that require opening a form.
+	Requests []SideRequest `json:"requests,omitempty"`
+	Mentions []SideMention `json:"mentions,omitempty"`
+	Badge    *SideBadge    `json:"badge,omitempty"`
+}
+
+type SideMention struct {
+	Channel string `json:"channel"`
+	Seq     int64  `json:"seq"`
+	Sender  string `json:"sender,omitempty"`
+	Text    string `json:"text,omitempty"`
+}
+
+// SideRequest describes a decision offered to this login without coupling to any client UI.
+// Allow and Deny are the exact single-use options offered by its card, empty for interactive requests.
+type SideRequest struct {
+	ID        string   `json:"id"`
+	Kind      NeedKind `json:"kind"`
+	Session   string   `json:"session,omitempty"`
+	Channel   string   `json:"channel,omitempty"`
+	Name      string   `json:"name,omitempty"`
+	Agent     string   `json:"agent,omitempty"`
+	Summary   string   `json:"summary,omitempty"`
+	Allow     string   `json:"allow,omitempty"`
+	Deny      string   `json:"deny,omitempty"`
+	CreatedAt int64    `json:"createdAt,omitempty"`
+}
+
+// SideBadge covers all visible sessions, including unread or running sessions outside the lists above.
+type SideBadge struct {
+	Approvals int  `json:"approvals,omitempty"`
+	Mention   bool `json:"mention,omitempty"`
+	Running   bool `json:"running,omitempty"`
+	Unread    bool `json:"unread,omitempty"`
 }
 
 // SideRow is a row of Side as a sidebar draws it.

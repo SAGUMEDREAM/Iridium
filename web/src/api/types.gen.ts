@@ -1282,6 +1282,8 @@ export interface Apps {
  * it. ID is the one its usage and rules are kept by.
  */
 export interface Me {
+  canBindPasskey?: boolean; // this person may register a credential at the public origin
+  welcome?: boolean;
   id: string;
   name: string;
   app: string;
@@ -1775,6 +1777,7 @@ export interface PublicFlow {
    * Local is where a reverse proxy or a tunnel of one's own sends requests (Method url).
    */
   local?: string;
+  url?: string;
 }
 /**
  * PublicStep is one step: cloudflared, login, host, tunnel, check.
@@ -3454,6 +3457,47 @@ export interface Side {
    * Favs: the caller's favorites, in its order.
    */
   favs: SideRow[];
+  /**
+   * Unread contains other unread rows outside Needs and Done.
+   */
+  unread?: SideRow[];
+  /**
+   * Requests are the decisions offered to this login, including those that require opening a form.
+   */
+  requests?: SideRequest[];
+  mentions?: SideMention[];
+  badge?: SideBadge;
+}
+export interface SideMention {
+  channel: string;
+  seq: number /* int64 */;
+  sender?: string;
+  text?: string;
+}
+/**
+ * SideRequest describes a decision offered to this login without coupling to any client UI.
+ * Allow and Deny are the exact single-use options offered by its card, empty for interactive requests.
+ */
+export interface SideRequest {
+  id: string;
+  kind: NeedKind;
+  session?: string;
+  channel?: string;
+  name?: string;
+  agent?: string;
+  summary?: string;
+  allow?: string;
+  deny?: string;
+  createdAt?: number /* int64 */;
+}
+/**
+ * SideBadge covers all visible sessions, including unread or running sessions outside the lists above.
+ */
+export interface SideBadge {
+  approvals?: number /* int */;
+  mention?: boolean;
+  running?: boolean;
+  unread?: boolean;
 }
 /**
  * SideRow is a row of Side as a sidebar draws it.
@@ -3622,6 +3666,10 @@ export interface UpdateState {
   size?: number /* int64 */;
   got?: number /* int64 */;
   checkedAt?: number /* int64 */; // ms
+  /**
+   * AppSizes holds the byte sizes of desktop app installers from the latest release, by asset name.
+   */
+  appSizes?: { [key: string]: number /* int64 */};
   /**
    * Phase: idle, checking, downloading, restarting or failed (Error says why).
    */

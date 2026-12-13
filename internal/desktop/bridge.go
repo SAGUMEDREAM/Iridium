@@ -40,6 +40,15 @@ func (b *bridge) Invoke(ctx context.Context, msg string) {
 	b.u.message(p, msg, originOf(p.URL()), b.logf)
 }
 
+// Paste reads text from the OS clipboard for app-owned pages (and as a fallback on server pages).
+func (b *bridge) Paste(ctx context.Context) (string, error) {
+	p := mygo.CallerPage(ctx)
+	if p == nil {
+		return "", fmt.Errorf("no page")
+	}
+	return mygo.Clipboard.ReadText(), nil
+}
+
 // originOf is scheme://host[:port] of a page's URL; "": none.
 func originOf(raw string) string {
 	p, err := url.Parse(raw)
@@ -174,14 +183,24 @@ func (u *ui) menuBar() *mygo.Menu {
 		{Label: say("缩小"), Accelerator: "CmdOrCtrl+-", Click: click(func() { u.zoomAll(-1, nil) })},
 		{Label: say("实际大小"), Accelerator: "CmdOrCtrl+0", Click: click(func() { u.zoomAll(0, nil) })},
 	}
-	// The rail's (mainwin.go): ⌘1–⌘9 its first nine (not hidden: GTK runs no hidden item's key);
-	// ⌘, 设置 (the app's). Ctrl+Tab and Ctrl+Shift+Tab are the pages' (railKeysJS): GTK keeps them.
+	// The rail's (mainwin.go): ⌘1–⌘9 (or ⌥1–⌥9 / off, per Shortcuts.Digits);
+	// ⌘, 设置 (the app's). Prev/next server shortcuts are handled in pages (shortcuts.js).
+	c, _ := loadConfig()
+	digits := c.Shortcuts.effective().Digits
 	servers := []*item{}
-	for i := range 9 {
-		servers = append(servers, &item{Label: fmt.Sprintf(say("第 %d 台"), i+1), Accelerator: fmt.Sprintf("CmdOrCtrl+%d", i+1),
-			Click: click(func() { go u.railPick(i) })})
+	if digits != "off" {
+		mod := "CmdOrCtrl"
+		if digits == "alt" {
+			mod = "Alt"
+		}
+		for i := range 9 {
+			servers = append(servers, &item{Label: fmt.Sprintf(say("第 %d 台"), i+1), Accelerator: fmt.Sprintf("%s+%d", mod, i+1),
+				Click: click(func() { go u.railPick(i) })})
+		}
 	}
-	view = append(view, mygo.Separator(), &item{Label: say("服务器"), Submenu: servers})
+	if len(servers) > 0 {
+		view = append(view, mygo.Separator(), &item{Label: say("服务器"), Submenu: servers})
+	}
 	if runtime.GOOS != "darwin" {
 		file := []*item{
 			{Label: say("客户端设置"), Accelerator: "CmdOrCtrl+,", Click: click(func() { go u.showHome("local") })},

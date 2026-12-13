@@ -46,7 +46,7 @@ import { AddItemRow, Disc, ItemRow } from "./itemrow";
 import { BetaSwitch, SyncSwitch, SignOut, UpdateItem } from "./system";
 import { GitHubFold, GitHubWho, githubQ } from "./github";
 import { t, useLang } from "./i18n";
-import { PublicLine, usePublic } from "./publicaccess";
+import { PublicAccessView, PublicLine, publicQ, usePublic } from "./publicaccess";
 import { Field, SureFoot, Unfold } from "./rows";
 import { ahead, useAhead } from "./prefetch";
 import { back as stepBack, type SettingsTab } from "./route";
@@ -274,6 +274,7 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
             icon(Server, "ir"),
             "Iridium",
             bash && update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
+            me?.local && me?.admin ? () => void qc.prefetchQuery(publicQ) : undefined,
           )}
           {bash && row("roles", icon(IdCard, "roles"), t("role.title"), n(roles.length), rolesBoardAhead)}
           {bash && row("agents", icon(Cpu, "agents"), "Agent", n(kinds.filter((x) => !x.missing).length))}
@@ -800,9 +801,10 @@ function InstallRow() {
 }
 
 /** The Iridium this page talks to: its face (pressed, changed), its version and the update, Beta
- *  更新 (betas offered too), 公网访问 read only (ir public turns it on or off). */
+ *  更新 (betas offered too), and 公网访问 (unfolding inline for direct local/LAN admins). */
 function IrPage() {
   const me = useMe().data;
+  const [pubOpen, setPubOpen] = useState(false);
   const irFace = useFacePick((b) => api.serverFace(b), t("apps.serverFace"));
   return (
     <div className="flex flex-col">
@@ -831,10 +833,15 @@ function IrPage() {
             <BetaSwitch />
           </>
         )}
-        {me?.admin && (
-          <Field label={t("public.title")}>
-            <PublicLine />
-          </Field>
+        {me?.local && me?.admin && (
+          <>
+            <Field label={t("public.title")} onClick={() => setPubOpen((v) => !v)} open={pubOpen}>
+              <PublicLine copy={false} />
+            </Field>
+            <Unfold open={pubOpen} bleed>
+              <PublicAccessView />
+            </Unfold>
+          </>
         )}
       </Block>
     </div>

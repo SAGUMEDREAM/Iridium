@@ -211,6 +211,7 @@ GET internal/github/pull/{owner}/{repo}/{number} - -> GitHubPull  a pull request
 
 # apps (admin)
 GET internal/me - -> Me  the caller: app, login, local (this machine's window, ir, page; login: the person it is logged in as, none: it speaks nowhere), web, admin, bash
+POST internal/me/welcome - -> {ok}  mark first-run onboarding completed for the calling login
 POST internal/local/login {login?, name?, avatar?, window?} -> {login, name, device, token?}  this machine's own ir or page logs in as a person (a device's login of theirs, listed and removed among theirs): login (id or name), else the one named name (a new one so named if none), else the one not a guest there is (409 several: name one); ir gets the token (ir login keeps it; window: the desktop app's, for its window), the page a cookie; this machine's own, in person only
 GET internal/local/login - -> {login, name, device}  the login this machine's own ir or page came by; 404 none
 DELETE internal/local/login - -> {ok}  that login goes (ir logout)

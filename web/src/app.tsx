@@ -35,6 +35,7 @@ import { rolesBoardAhead } from "./roles";
 import { AgentsMount, agentsItem } from "./agentsopen";
 import { closeRoles, openRoles, roleShown, showRole, useRolesOpen } from "./rolesopen";
 import { quotaQ } from "./quota";
+import { publicQ } from "./publicaccess";
 import { back as stepBack, go, onTurn, needTab, openChat, openSettings, openUsage, over, quietDialog, route, useRoute, type Route, type SettingsTab } from "./route";
 import { atLeft, GRIP, Sheet } from "./sheet";
 import { LinkDot } from "./link";
@@ -48,7 +49,6 @@ import { buildTree, flat, guestTree, FOLD_STEP, scratchKeys, withNodes } from ".
 import { useNodeRows } from "./noderows";
 import { usePlaces } from "./reorder";
 import { SESSION_DROP } from "./chat/refs";
-import { welcomeDue } from "./welcomedue";
 import { reloadAgain } from "./upgrade";
 import { Bars, cn, kept, keep, params, PHONE, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
 import { loadTermWindow, termsQ, useTermOpen } from "./tty/open";
@@ -118,16 +118,16 @@ function RolesMount() {
 }
 // The ⋯ menu's Game, over the pane (game/overlay.tsx): loaded as it is first opened.
 const GameLayer = lazy(() => import("./game/overlay"));
-// The welcome (welcome.tsx): a login just made on this device, over the whole window, its code
-// fetched only then.
+// The welcome (welcome.tsx): server-driven onboarding for a newly created login.
 const Welcome = lazy(() => import("./welcome"));
 function WelcomeMount() {
-  const [on, setOn] = useState(welcomeDue);
-  return on && (
+  const due = !!useMe().data?.welcome;
+  const [dismissed, setDismissed] = useState(false);
+  return due && !dismissed ? (
     <Suspense fallback={<div className="fixed inset-0 z-[60] bg-paper" />}>
-      <Welcome gone={() => setOn(false)} />
+      <Welcome gone={() => setDismissed(true)} />
     </Suspense>
-  );
+  ) : null;
 }
 // The home page (home/home.tsx): its own part of the code, asked for as the pane with nothing open is drawn.
 const Home = lazy(() => import("./home/home").then((m) => ({ default: m.Home })));
@@ -166,15 +166,17 @@ export const loadChat = ChatPage.load;
  *  pointer on their key. */
 const loadPanels = () => {
   for (const p of [SettingsPanel, SettingsWindow, UsagePage, Jump]) void p.load().catch(() => {});
+  const me = queryClient.getQueryData<Me>(["me"]);
   // The quota, which the window's kinds of agent show (a non-guest's).
-  if (canUseHost(queryClient.getQueryData<Me>(["me"]))) void queryClient.prefetchQuery(quotaQ);
+  if (canUseHost(me)) void queryClient.prefetchQuery(quotaQ);
+  if (me?.local && me?.admin) void queryClient.prefetchQuery(publicQ);
   // The cache's figures, which the window's 这个浏览器 shows.
   void import("./device/state").then((m) => m.ahead());
   void queryClient.prefetchQuery(agentsQ);
   void queryClient.prefetchQuery({ ...selfQ, staleTime: 30_000 });
   // The credentials' rows too: their page slid in empty and filled after. This machine's own way
   // in alone (docs/api.md "身份": GET secrets).
-  if (canUseHost(queryClient.getQueryData<Me>(["me"]))) void queryClient.prefetchQuery(secretsQ);
+  if (canUseHost(me)) void queryClient.prefetchQuery(secretsQ);
 };
 /** The usage's key pointed at or pressed: its code, and the figures it first draws. */
 const usageAhead = () => (loadPanels(), void import("./usage").then((m) => m.usageAhead()).catch(() => {}));

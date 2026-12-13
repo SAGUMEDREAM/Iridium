@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"fmt"
 	"runtime"
 	"strconv"
@@ -44,16 +45,18 @@ type trayPanelState struct {
 	localOn     bool
 	localStatus string
 	localURL    string
-	publicURL   string
+	dnd         bool
 	todo        int
+	requests    []trayRequest
 	servers     []trayServerRow
 }
 
 var trayFly struct {
 	sync.Mutex
-	win      *mygo.Window
-	state    trayPanelState
-	copiedAt time.Time
+	win    *mygo.Window
+	state  trayPanelState
+	busy   requestKey
+	failed requestKey
 }
 
 var (
@@ -81,9 +84,11 @@ func (u *ui) buildTrayPanel(c Config) trayPanelState {
 		pal = railNight
 	}
 	st := trayPanelState{
-		pal:     pal,
-		version: version.Short(version.Version),
-		todo:    u.todoN(),
+		pal:      pal,
+		version:  version.Short(version.Version),
+		dnd:      c.DoNotDisturb,
+		todo:     u.todoN(),
+		requests: u.allRequests(c),
 	}
 	if u.upd != nil {
 		st.update = u.upd.view()
@@ -98,9 +103,6 @@ func (u *ui) buildTrayPanel(c Config) trayPanelState {
 			if st.localStatus == "" {
 				st.localStatus = localRunning
 			}
-		}
-		if st.localOn {
-			st.publicURL = publicAddress()
 		}
 	} else {
 		st.localStatus = "已停止"
@@ -272,11 +274,10 @@ func runTrayAction(fn func()) {
 	}()
 }
 
-// trayPanelView renders the 320px four-section status dashboard.
+// trayPanelView renders the 320px status dashboard with native approval cards.
 func (u *ui) trayPanelView(c *mui.Context) {
 	trayFly.Lock()
-	st := trayFly.state
-	copied := time.Since(trayFly.copiedAt) < 1500*time.Millisecond
+	st, busy, failed := trayFly.state, trayFly.busy, trayFly.failed
 	trayFly.Unlock()
 	p := st.pal
 	c.SetTheme(p.theme())
@@ -360,39 +361,87 @@ func (u *ui) trayPanelView(c *mui.Context) {
 				}
 			})
 
-			if st.publicURL != "" {
-				pub := mui.Row(c).Height(26).PaddingX(8).Radius(6).Background(p.fill).AlignItems(mui.Center).Gap(6).Cursor(mui.CursorPointer)
-				if pub.Hovered() {
-					pub.Background(p.fill2)
+			// DND toggle row
+			mui.Row(c).AlignItems(mui.Center).Gap(6).Children(func() {
+				dot := p.ink3
+				if st.dnd {
+					dot = p.plus
 				}
-				pub.Children(func() {
-					mui.Text(c, hostOf(st.publicURL)).FontSize(11).TextColor(p.ink2).NoWrap().Shrink(1)
+				dndBtn := mui.Row(c).Height(24).PaddingX(8).Radius(6).AlignItems(mui.Center).Gap(6).Cursor(mui.CursorPointer)
+				if dndBtn.Hovered() {
+					dndBtn.Background(p.picked)
+				}
+				dndBtn.Children(func() {
+					mui.Box(c).Size(6.5, 6.5).Radius(3.5).Background(dot).Shrink(0)
+					mui.Text(c, say("勿扰模式")).FontSize(11).TextColor(p.ink2)
+				})
+				if dndBtn.Clicked() {
+					next := !st.dnd
+					go u.setDND(next)
+				}
+			})
+		})
+
+		// 1.5 Native pending approval cards (up to 2 shown inline)
+		if len(st.requests) > 0 {
+			mui.Column(c.Key("approvals")).Background(p.paper).Radius(10).Border(1, p.edge).Padding(8).Gap(6).Children(func() {
+				mui.Row(c).PaddingX(4).AlignItems(mui.Center).Children(func() {
+					mui.Text(c, say("待审批")).FontSize(11).TextColor(p.ink3)
 					mui.Spacer(c).Grow(1)
-					if copied {
-						mui.Icon(c, iconTrayCheck).Size(12, 12).TextColor(p.plus)
-						mui.Text(c, say("已复制")).FontSize(11).TextColor(p.plus)
-					} else {
-						mui.Icon(c, iconTrayCopy).Size(12, 12).TextColor(p.ink3)
-						mui.Text(c, say("复制公网地址")).FontSize(11).TextColor(p.ink3)
+					if n := len(st.requests) - 2; n > 0 {
+						mui.Text(c, fmt.Sprintf(say("还有 %d 条"), n)).FontSize(11).TextColor(p.ink3)
 					}
 				})
-				if pub.Clicked() {
-					addr := st.publicURL
-					mygo.Clipboard.WriteText(addr)
-					trayFly.Lock()
-					trayFly.copiedAt = time.Now()
-					w := trayFly.win
-					trayFly.Unlock()
-					if w != nil {
-						w.Invalidate()
-						go func() {
-							time.Sleep(1600 * time.Millisecond)
-							w.Invalidate()
-						}()
-					}
+				for _, req := range st.requests[:min(2, len(st.requests))] {
+					req := req
+					key := requestKey{req.address, req.ID}
+					isBusy := busy != (requestKey{})
+					mui.Column(c.Key(key)).Padding(8).Radius(8).Border(1, p.edge).Gap(6).Children(func() {
+						mui.Row(c).AlignItems(mui.Center).Gap(6).Children(func() {
+							mui.Box(c).Size(6.5, 6.5).Radius(3.5).Background(p.warn).Shrink(0)
+							mui.Text(c, cmp.Or(req.Name, req.Agent, req.server)).FontSize(12).Bold().SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+							mui.Text(c, req.server).FontSize(10).TextColor(p.ink3).NoWrap()
+						})
+						if d := req.description(); d != "" {
+							mui.Text(c, d).FontSize(11.5).TextColor(p.ink2).SingleLine().Ellipsis("…")
+						}
+						mui.Row(c).AlignItems(mui.Center).Gap(6).Children(func() {
+							viewLabel := say("查看 ›")
+							if req.Allow == "" {
+								viewLabel = say("去处理 ›")
+							}
+							vBtn := mui.ButtonBase(c.Key("view")).Height(24).PaddingX(6).Radius(6).Center().Label(viewLabel)
+							if vBtn.Hovered() {
+								vBtn.Background(p.picked)
+							}
+							vBtn.Children(func() { mui.Text(c, viewLabel).FontSize(11).TextColor(p.ink3) })
+							if vBtn.Clicked() {
+								runTrayAction(func() { u.openRequest(req) })
+							}
+							mui.Spacer(c).Grow(1)
+							if failed == key {
+								mui.Text(c, say("操作失败")).FontSize(10.5).TextColor(p.err)
+							}
+							if req.Allow != "" {
+								deny := mui.ButtonBase(c.Key("deny")).Height(24).PaddingX(9).Radius(6).Center().Label(say("拒绝")).Disabled(isBusy)
+								if deny.Hovered() {
+									deny.Background(p.picked)
+								}
+								deny.Children(func() { mui.Text(c, say("拒绝")).FontSize(11).TextColor(p.ink3) })
+								if !isBusy && deny.Clicked() {
+									u.trayDecide(req, false)
+								}
+								allow := mui.ButtonBase(c.Key("allow")).Height(24).PaddingX(10).Radius(6).Center().Background(p.picked).Border(1, p.edge).Label(say("批准")).Disabled(isBusy)
+								allow.Children(func() { mui.Text(c, say("批准")).FontSize(11).Bold().TextColor(p.ink) })
+								if !isBusy && allow.Clicked() {
+									u.trayDecide(req, true)
+								}
+							}
+						})
+					})
 				}
-			}
-		})
+			})
+		}
 
 		// 2. Todo banner card
 		if st.todo > 0 {
@@ -528,5 +577,31 @@ func (u *ui) trayPanelView(c *mui.Context) {
 				}
 			}
 		})
+	})
+}
+
+func (u *ui) trayDecide(r trayRequest, allow bool) {
+	key := requestKey{r.address, r.ID}
+	trayFly.Lock()
+	if trayFly.busy != (requestKey{}) {
+		trayFly.Unlock()
+		return
+	}
+	trayFly.busy, trayFly.failed = key, requestKey{}
+	w := trayFly.win
+	trayFly.Unlock()
+	if w != nil {
+		w.Invalidate()
+	}
+	u.decideRequest(r, allow, func(err error) {
+		trayFly.Lock()
+		trayFly.busy = requestKey{}
+		if err != nil {
+			trayFly.failed = key
+		}
+		trayFly.Unlock()
+		if cfg, e := loadConfig(); e == nil {
+			u.refreshTrayPanel(cfg)
+		}
 	})
 }

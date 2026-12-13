@@ -95,31 +95,15 @@ func (s *Server) approvalsOf(c caller, ss api.Session, asks []api.Ask) []api.App
 		if a.Kind != "permission" {
 			continue
 		}
-		if s.mayAnswerAsk(c, ss.ID, a.RequestID) != nil {
+		esc, routed := s.routedAsk(c, ss.ID, a.RequestID, approvers, configured, me)
+		if !routed {
 			continue
-		}
-		o, hasOrigin := s.askOriginOf(ss.ID, a.RequestID)
-		originMatch := hasOrigin && o.App == c.App && o.Login == c.Login
-		esc, escalated := s.escalatedOf(ss.ID, a.RequestID)
-		if !configured {
-			// Default: told to the one whose turn raised it alone (origin.go).
-			if !originMatch {
-				continue
-			}
-		} else {
-			personHit := me != "" && approverMatchesPerson(approvers, me)
-			if !personHit && !(escalated && originMatch) {
-				continue
-			}
 		}
 		if a.Card == nil {
 			a.Card = session.CardOf(ss.ID, a)
 		}
 		ask := a
-		if escalated {
-			x := esc
-			ask.Escalated = &x
-		}
+		ask.Escalated = esc
 		chID, chName := "", ""
 		if chs := s.askScopeChannels(ss.ID); len(chs) > 0 {
 			chID = chs[0]
@@ -139,6 +123,31 @@ func (s *Server) approvalsOf(c caller, ss api.Session, asks []api.Ask) []api.App
 		})
 	}
 	return out
+}
+
+// routedAsk applies the same recipient and answer checks to the approvals endpoint and the side feed.
+func (s *Server) routedAsk(c caller, sessionID, requestID string, approvers []string, configured bool, me string) (*api.AskEscalated, bool) {
+	if s.mayAnswerAsk(c, sessionID, requestID) != nil {
+		return nil, false
+	}
+	o, hasOrigin := s.askOriginOf(sessionID, requestID)
+	originMatch := hasOrigin && o.App == c.App && o.Login == c.Login
+	esc, escalated := s.escalatedOf(sessionID, requestID)
+	if !configured {
+		if !originMatch {
+			return nil, false
+		}
+	} else {
+		personHit := me != "" && approverMatchesPerson(approvers, me)
+		if !personHit && !(escalated && originMatch) {
+			return nil, false
+		}
+	}
+	if escalated {
+		x := esc
+		return &x, true
+	}
+	return nil, true
 }
 
 // approverMatchesPerson reports whether person member ID me matches any non-agent entry in

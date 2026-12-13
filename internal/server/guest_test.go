@@ -729,8 +729,9 @@ func TestGuestChangeOpenStream(t *testing.T) {
 	if err := s.setHostAccess(w.guest, store.Access{Admin: true, Bash: true}); err != nil {
 		t.Fatal(err)
 	}
+	// Web admin via public.origin gains full channel list but still cannot watch host-only "public".
 	seen("made not a guest", func(l []api.Session, p string) bool {
-		return has(l, w.b) && has(l, w.helperB) && !strings.HasPrefix(p, "ignored")
+		return has(l, w.b) && has(l, w.helperB) && p == "ignored:forbidden"
 	})
 	if err := s.ch.SetPeople(w.a, []string{s.self + "/*"}); err != nil {
 		t.Fatal(err)

@@ -353,9 +353,11 @@ type Apps struct {
 // own window, ir and page logged in as a person; HostID for them as no one); Login: the login of
 // it. ID is the one its usage and rules are kept by.
 type Me struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	App  string `json:"app"`
+	CanBindPasskey bool   `json:"canBindPasskey,omitempty"` // this person may register a credential at the public origin
+	Welcome        bool   `json:"welcome,omitempty"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	App            string `json:"app"`
 	// Node: this Iridium's node ID (docs/node.md "身份"): its people "<node>/<login>", its agents
 	// "<node>/agent:<session>"; the app of its people's logins.
 	Node   string `json:"node"`
@@ -735,6 +737,7 @@ type PublicFlow struct {
 	Domain string `json:"domain,omitempty"`
 	// Local is where a reverse proxy or a tunnel of one's own sends requests (Method url).
 	Local string `json:"local,omitempty"`
+	URL   string `json:"url,omitempty"`
 }
 
 // PublicStep is one step: cloudflared, login, host, tunnel, check.

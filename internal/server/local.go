@@ -124,6 +124,7 @@ func (s *Server) newPerson(names ...string) (gate.EndpointInfo, error) {
 		if err := s.setHostAccess(info.ID, store.Access{Admin: true, Bash: true}); err != nil {
 			return info, err
 		}
+		_ = s.st.SetWelcomePending(info.ID)
 		return info, nil
 	}
 }

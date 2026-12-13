@@ -385,7 +385,7 @@ func (s *Server) checkSend(c caller, id string) error {
 // mayWatch checks the states an event stream asks for. It has answered when false.
 func (s *Server) mayWatch(w http.ResponseWriter, c caller, keys []string) bool {
 	for _, k := range keys {
-		if k == "public" && !s.panel(c) || k == "needs" && !s.watchesNeeds(c) {
+		if k == "public" && !s.localPanel(c) || k == "needs" && !s.watchesNeeds(c) {
 			return forbid(w, errors.New("only a person (a login of this node) or the host sees what waits for one"))
 		}
 	}
@@ -447,8 +447,21 @@ func (s *Server) loginOf(info gate.EndpointInfo) api.Login {
 // meOf is the caller as GET /v1/internal/me has it.
 func (s *Server) meOf(c caller, info gate.EndpointInfo) api.Me {
 	id := c.Identity
-	m := api.Me{ID: c.ID(), Name: info.Name, App: id.App, Node: s.self, Login: id.Login, Avatar: info.Avatar,
-		Local: id.Host(), Web: id.Web() && !id.Host(), UsedToday: s.usedToday(c.ID()), Public: s.web().Public()}
+	w := s.web()
+	m := api.Me{
+		CanBindPasskey: w != nil && w.CanBindPasskey() && c.person() && id.Login != "",
+		Welcome:        id.Login != "" && s.st.WelcomePending(id.Login),
+		ID:             c.ID(),
+		Name:           info.Name,
+		App:            id.App,
+		Node:           s.self,
+		Login:          id.Login,
+		Avatar:         info.Avatar,
+		Local:          id.Host(),
+		Web:            id.Web() && !id.Host(),
+		UsedToday:      s.usedToday(c.ID()),
+		Public:         w != nil && w.Public(),
+	}
 	if id.Host() || id.Web() {
 		m.Device = s.deviceOf(info.ID) // an app has none (k_glossary "电脑")
 	}

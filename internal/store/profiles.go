@@ -195,6 +195,31 @@ func (s *Store) ClearChannelAts(channel, reader string, seq int64) (bool, error)
 	return n > 0, nil
 }
 
+type Mention struct {
+	Channel, Name, Text string
+	Seq                 int64
+}
+
+// UnreadMentions returns the sender and words of each marked unread mention for reader.
+func (s *Store) UnreadMentions(reader string) ([]Mention, error) {
+	rows, err := s.db.Query(`SELECT a.channel, a.seq, m.name, m.text
+		FROM channel_ats a JOIN channel_messages m ON m.channel = a.channel AND m.seq = a.seq
+		WHERE a.reader = ? AND m.gone = 0 ORDER BY a.channel, a.seq`, reader)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Mention
+	for rows.Next() {
+		var m Mention
+		if err := rows.Scan(&m.Channel, &m.Seq, &m.Name, &m.Text); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // ChannelAts are what names reader and it has not read, in every channel.
 func (s *Store) ChannelAts(reader string) ([]ChannelAt, error) {
 	rows, err := s.db.Query(`SELECT channel, reader, seq, everyone FROM channel_ats WHERE reader = ?`, reader)
