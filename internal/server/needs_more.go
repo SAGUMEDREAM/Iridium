@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
@@ -61,9 +62,30 @@ func (s *Server) askNeeds() []api.Need {
 			c := ask.Card
 			at := cmp.Or(s.more.askSeen[c.ID], now)
 			seen[c.ID] = at
+			origin := a.From
+			if o, ok := s.askOriginOf(a.Session.ID, ask.RequestID); ok && s.isRealInitiator(o) {
+				switch {
+				case o.Host():
+					origin = gate.HostID
+				case o.Login != "":
+					origin = s.loginID(o.App, o.Login)
+				case o.App != "":
+					origin = o.App
+				}
+			} else if inits := s.turnInitiators(a.Session.ID); len(inits) > 0 {
+				o := inits[0]
+				switch {
+				case o.Host():
+					origin = gate.HostID
+				case o.Login != "":
+					origin = s.loginID(o.App, o.Login)
+				case o.App != "":
+					origin = o.App
+				}
+			}
 			out = append(out, api.Need{
 				ID: c.ID, Kind: api.NeedAsk, Name: s.askerName(a.Session), Asker: string(a.Session.Agent),
-				Session: a.Session.ID, CreatedAt: at, Card: c, Origin: a.From,
+				Session: a.Session.ID, CreatedAt: at, Card: c, Origin: origin,
 			})
 		}
 	}

@@ -62,6 +62,9 @@ func (h relayHost) NoteInput(id, input string, o gate.Identity)          { h.s.n
 func (h relayHost) CallBy(c session.Call, o *gate.Identity) session.Call { return h.s.callBy(c, o) }
 
 func (h relayHost) SaidOrigin(id string) (gate.Identity, bool) { return h.s.saidOrigin(id) }
+func (h relayHost) OriginOfInput(id, input string) (gate.Identity, bool) {
+	return h.s.inputOrigin(id, input)
+}
 
 func (h relayHost) JoinedOrigin(id string, o gate.Identity) gate.Identity {
 	return h.s.joinedOrigin(id, o)

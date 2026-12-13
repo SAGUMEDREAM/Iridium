@@ -44,6 +44,10 @@ type origins struct {
 	last map[string]gate.Identity
 	// ended: by session, whose its turn that ended last was: what its agent wrote in it is of that.
 	ended map[string]gate.Identity
+	// endedInputs: by session, the input IDs of the turn that ended last, so all real human
+	// initiators stay traceable even after NoticeTurnEnd (including multi-user turns where lesser
+	// collapsed ended to unknownOrigin).
+	endedInputs map[string][]string
 }
 
 // turnOf is a turn going on.
@@ -170,7 +174,7 @@ func (s *Server) unnoteInput(input string) {
 func (o *origins) init() {
 	if o.turn == nil {
 		o.turn, o.pending, o.inputs = map[string]*turnOf{}, map[string][]string{}, map[string]noted{}
-		o.last, o.ended = map[string]gate.Identity{}, map[string]gate.Identity{}
+		o.last, o.ended, o.endedInputs = map[string]gate.Identity{}, map[string]gate.Identity{}, map[string][]string{}
 	}
 }
 
@@ -212,10 +216,17 @@ func (s *Server) originNotice(n session.Notice) {
 		o, ok := s.originNow(id, true)
 		s.turns.mu.Lock()
 		s.turns.init()
+		var lastInputs []string
+		if live := s.turns.turn[id]; live != nil {
+			lastInputs = slices.Clone(live.inputs)
+		}
 		delete(s.turns.turn, id)
 		delete(s.turns.pending, id)
 		if ok {
 			s.turns.ended[id] = o
+		}
+		if len(lastInputs) > 0 {
+			s.turns.endedInputs[id] = lastInputs
 		}
 		s.turns.mu.Unlock()
 		s.keepOrigin(originKey(id), nil)
@@ -469,6 +480,171 @@ func (s *Server) saidOrigin(id string) (gate.Identity, bool) {
 		return o, true
 	}
 	return s.originOf(id)
+}
+
+// isRealInitiator reports whether o identifies a real caller/person rather than unknownOrigin
+// or a bare linked-node app without a login (such as farSelf).
+func (s *Server) isRealInitiator(o gate.Identity) bool {
+	if o.App == "" || o.Login == unknownOrigin {
+		return false
+	}
+	if o.Login == "" && s.isNodeApp(o.App) {
+		return false
+	}
+	return true
+}
+
+// inputOrigin resolves the turn initiator of input (or session's most recent turn/input) for
+// Iridium-driven continuations (goOn: mark-required nudge, quota-back, restart resume) so the
+// resumed turn keeps the same human initiator chain.
+func (s *Server) inputOrigin(id, input string) (gate.Identity, bool) {
+	s.turns.mu.Lock()
+	var candidates []gate.Identity
+	if input != "" {
+		if n, ok := s.turns.inputs[input]; ok {
+			candidates = append(candidates, n.o)
+		}
+	}
+	if o, ok := s.turns.ended[id]; ok {
+		candidates = append(candidates, o)
+	}
+	for _, in := range s.turns.endedInputs[id] {
+		if n, ok := s.turns.inputs[in]; ok {
+			candidates = append(candidates, n.o)
+		}
+	}
+	if o, ok := s.turns.last[id]; ok {
+		candidates = append(candidates, o)
+	}
+	s.turns.mu.Unlock()
+	for _, o := range candidates {
+		if s.isRealInitiator(o) {
+			return o, true
+		}
+	}
+	if o, ok := s.keptOriginOf(lastOriginKey(id)); ok && s.isRealInitiator(o) {
+		return o, true
+	}
+	if whose := s.remoteHolder(id); whose != "" && s.st != nil {
+		if login := s.st.LastLogin(id, whose); login != "" {
+			return s.identity(whose, login, cmp.Or(s.st.Kept(usageNameKey(api.Sender(whose, login))), login)), true
+		}
+	}
+	return gate.Identity{}, false
+}
+
+// turnInitiators returns every real initiator associated with session id's current (or most
+// recently ended) turn, walking up subagent Parent / dispatched Launcher chains when id has
+// none of its own. Unlike originOf (which collapses multiple inputs via lesser for fail-closed
+// permissions), this preserves every real human initiator and never returns unknownOrigin.
+func (s *Server) turnInitiators(id string) []gate.Identity {
+	var out []gate.Identity
+	seen := map[string]bool{}
+	add := func(o gate.Identity) {
+		if !s.isRealInitiator(o) {
+			return
+		}
+		key := o.App + "\x00" + o.Login
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, o)
+	}
+	cur := id
+	for range 16 {
+		if cur == "" {
+			break
+		}
+		s.turns.mu.Lock()
+		var base *gate.Identity
+		var inputs []string
+		if live := s.turns.turn[cur]; live != nil {
+			base = live.base
+			inputs = append(inputs, live.inputs...)
+		}
+		inputs = append(inputs, s.turns.pending[cur]...)
+		for _, in := range inputs {
+			if n, ok := s.turns.inputs[in]; ok {
+				add(n.o)
+			}
+		}
+		ended, hasEnded := s.turns.ended[cur]
+		endedIns := slices.Clone(s.turns.endedInputs[cur])
+		var endedFromInputs []gate.Identity
+		for _, in := range endedIns {
+			if n, ok := s.turns.inputs[in]; ok {
+				endedFromInputs = append(endedFromInputs, n.o)
+			}
+		}
+		last, hasLast := s.turns.last[cur]
+		s.turns.mu.Unlock()
+
+		if base != nil {
+			add(*base)
+		}
+		if len(out) > 0 {
+			return out
+		}
+		if k, ok := s.keptOriginOf(originKey(cur)); ok {
+			add(k)
+			if len(out) > 0 {
+				return out
+			}
+		}
+		for _, o := range endedFromInputs {
+			add(o)
+		}
+		if hasEnded {
+			add(ended)
+		}
+		if len(out) > 0 {
+			return out
+		}
+		if hasLast {
+			add(last)
+			if len(out) > 0 {
+				return out
+			}
+		}
+		if o, ok := s.keptOriginOf(lastOriginKey(cur)); ok {
+			add(o)
+			if len(out) > 0 {
+				return out
+			}
+		}
+		if whose := s.remoteHolder(cur); whose != "" && s.st != nil {
+			if login := s.st.LastLogin(cur, whose); login != "" {
+				add(s.identity(whose, login, cmp.Or(s.st.Kept(usageNameKey(api.Sender(whose, login))), login)))
+				if len(out) > 0 {
+					return out
+				}
+			}
+		}
+		next := ""
+		if s.ss != nil {
+			if st, err := s.ss.State(cur); err == nil {
+				if st.Subagent && st.Parent != "" {
+					next = st.Parent
+				} else if st.Launcher != "" && !st.Own {
+					next = st.Launcher
+				}
+			}
+		}
+		if next == "" {
+			if sp := s.spawnedOf(cur); sp != nil && sp.By != "" {
+				next = sp.By
+			}
+		}
+		if next == "" || next == cur {
+			break
+		}
+		cur = next
+	}
+	if op, ok := s.openerOf(id); ok {
+		add(op)
+	}
+	return out
 }
 
 // joinedOrigin is whose session id's turn going on is once an input of o's joins it: the lesser

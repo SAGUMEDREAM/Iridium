@@ -197,7 +197,7 @@ func (r *Relay) cutShort(id string, c route.Call) bool {
 // neither is known, or Iridium sent it: then counted as the turn it goes on with was (its
 // payer), else to its opener, else Iridium's own (payerOf). Who, Name: theirs too (Host.CallBy), for
 // another Iridium that runs it.
-func (r *Relay) callerOf(id string, c route.Call, after string) session.Call {
+func (r *Relay) callerOf(id string, c route.Call, after string, origin *gate.Identity) session.Call {
 	call := session.Call{Channel: c.Channel, Seq: c.Seq, From: FromIridium}
 	terminal, login, tag, ok := "", "", "", false
 	if after != "" {
@@ -207,6 +207,9 @@ func (r *Relay) callerOf(id string, c route.Call, after string) session.Call {
 		terminal, login, tag, ok = r.st.LastSource(id)
 	}
 	if !ok || iridiums(terminal) {
+		if origin != nil {
+			return r.host.CallBy(call, origin)
+		}
 		if p := r.st.Payer(after); after != "" && p != "" {
 			call.Who = p
 			return call

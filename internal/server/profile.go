@@ -47,9 +47,29 @@ func (s *Server) profileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/members/{who...}", s.memberCardGet)
 	mux.HandleFunc("PATCH /v1/internal/members/{who...}", s.nonGuestOr(s.itselfOrLinked("who"), s.memberCardPatch))
 	mux.HandleFunc("GET /v1/internal/channels/{id}/profile", s.channelProfileGet)
-	mux.HandleFunc("PATCH /v1/internal/channels/{id}", s.nonGuestOr(s.guestHereOr(s.itself("id")), s.channelProfilePatch))
+	mux.HandleFunc("PATCH /v1/internal/channels/{id}", s.nonGuestOr(func(c caller, r *http.Request) bool {
+		return s.guestHere(c, r) || s.itself("id")(c, r) || s.needOnlyInChannel(c, r)
+	}, s.channelProfilePatch))
 	mux.HandleFunc("POST /v1/internal/recall", s.recall)
 	s.roleRoutes(mux)
+}
+
+// needOnlyInChannel reports whether r is a need-only channel PATCH ({"need": ...}) by a member
+// of the channel (including an agent working on a single-channel guest's turn, or that guest
+// marking the channel done). Any other field stays behind nonGuestOr / guestHere.
+func (s *Server) needOnlyInChannel(c caller, r *http.Request) bool {
+	if _, _, remote := s.remoteID(r.PathValue("id")); remote {
+		return false
+	}
+	var raw map[string]json.RawMessage
+	if !peekJSON(r, &raw) || len(raw) != 1 {
+		return false
+	}
+	if _, ok := raw["need"]; !ok {
+		return false
+	}
+	ch, err := s.channelArg(c, r.PathValue("id"))
+	return err == nil && s.inChannel(c, ch) == nil
 }
 
 // hereOf is the channel c's agent is working for (called there, and a member of it); "" none.

@@ -129,11 +129,14 @@ type Host interface {
 	TriggerWords(on []api.Trigger) string
 	OnText(ts []api.Trigger) string
 	// NoteInput notes whose an input given to session is; UnnoteInput forgets it; SaidOrigin is
-	// whose turn session's agent writes in now; CallBy is call c with whose it is (origin o: its
-	// Who and Name), so another Iridium that runs the session counts its use to them.
+	// whose turn session's agent writes in now; OriginOfInput resolves the human initiator of a
+	// previous input (or session's last turn) for Iridium-driven continuations (goOn); CallBy is
+	// call c with whose it is (origin o: its Who and Name), so another Iridium that runs the
+	// session counts its use to them.
 	NoteInput(session, input string, o gate.Identity)
 	UnnoteInput(input string)
 	SaidOrigin(session string) (gate.Identity, bool)
+	OriginOfInput(session, input string) (gate.Identity, bool)
 	// JoinedOrigin is whose session's turn going on is once an input of o's joins it (the
 	// lesser, as ir acts in it); none going on, o's: the turn it begins.
 	JoinedOrigin(session string, o gate.Identity) gate.Identity

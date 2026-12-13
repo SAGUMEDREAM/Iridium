@@ -9,6 +9,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -576,6 +577,125 @@ func TestChannelTurnMarkEnforcement(t *testing.T) {
 	}
 	if nudges != 1 {
 		t.Fatalf("nudge count = %d, want 1 (only for unmarked turn)", nudges)
+	}
+}
+
+// Need-user traces the turn initiator chain across agent-to-agent handoffs (even across channels
+// where the initiator never spoke), across Stop Gate continuations (goOn/tell), across multi-guest
+// turns (never leaking unknownOrigin), and populates NeedAsk.Origin from the real initiator.
+func TestNeedInitiatorChain(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	alice := l.addPanel("alice")
+	aliceID := l.s.personID(alice)
+
+	// 1. Multi-hop cross-channel chain: Alice speaks in ch1 -> wakes agA -> agA messages agB in ch2
+	//    (where Alice never spoke) -> agB marks need on ch2 -> NeedFor traces back to Alice.
+	var made1, made2 struct{ ID string }
+	if code := asWeb(l, alice, "POST", "/v1/channel.create", map[string]any{
+		"_data": map[string]any{"agent": api.AgentClaude, "cwd": atHost(l.work), "text": "start chain"},
+	}, &made1); code != 200 {
+		t.Fatalf("create ch1: %d", code)
+	}
+	ch1 := made1.ID
+	l.waitReply("web", ch1, "ok: start chain")
+	agA := l.agentOf(ch1)
+
+	if code := asWeb(l, alice, "POST", "/v1/channel.create", map[string]any{
+		"_data": map[string]any{"agent": api.AgentClaude, "cwd": atHost(l.work)},
+	}, &made2); code != 200 {
+		t.Fatalf("create ch2: %d", code)
+	}
+	ch2 := made2.ID
+	agB := l.agentOf(ch2)
+
+	// agA (acting in Alice's turn) joins ch2 and messages agB in ch2 via <at>.
+	l.want(200, "agent-in:"+agA, "POST", "/v1/internal/channels/"+ch2+"/members", map[string]any{"session": agA}, nil)
+	atB := `<at name="` + l.s.ch.ShownIn(ch2, agB) + `"/>`
+	l.wantSat(200, "agent-in:"+agA, "message.create", map[string]any{
+		"channel_id": ch2,
+		"content":    atB + " handoff work",
+	}, nil)
+	l.waitReply("web", ch2, "ok: "+atB+" handoff work")
+
+	var prof api.Profile
+	l.want(200, "agent-in:"+agB, "PATCH", "/v1/internal/channels/"+ch2, map[string]string{"need": "confirm handoff"}, &prof)
+	if !slices.Equal(prof.NeedFor, []string{aliceID}) {
+		t.Fatalf("cross-channel handoff NeedFor = %v, want [%s]", prof.NeedFor, aliceID)
+	}
+
+	// 2. Multi-hop NeedAsk.Origin: agA (in Alice's turn) wakes agB with ASK -> Need.Origin is Alice, not "iridium".
+	l.wantSat(200, "agent-in:"+agA, "message.create", map[string]any{
+		"channel_id": ch2,
+		"content":    atB + " please ASK",
+	}, nil)
+	var ask api.Need
+	for end := time.Now().Add(10 * time.Second); ask.ID == "" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		var ns api.Needs
+		l.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns)
+		for _, n := range ns.Pending {
+			if n.Kind == api.NeedAsk && n.Session == agB {
+				ask = n
+			}
+		}
+	}
+	if ask.ID == "" {
+		t.Fatal("expected pending ask from agB")
+	}
+	if ask.Origin != aliceID {
+		t.Fatalf("multi-hop NeedAsk.Origin = %q, want %q", ask.Origin, aliceID)
+	}
+	l.answer("socket", api.CardAnswer{Card: ask.ID, Option: "allow"})
+	l.waitReply("web", ch2, "ok: "+atB+" please ASK")
+
+	// 3. Multi-guest turn: two guests join one turn -> originOf collapses to unknownOrigin for
+	//    permissions, but needRecipients preserves both guests and NEVER leaks unknownOrigin.
+	g1 := l.addGuest("guest1")
+	g2 := l.addGuest("guest2")
+	g1ID := l.s.personID(g1)
+	g2ID := l.s.personID(g2)
+	if err := l.s.ch.SetPeople(ch2, append(l.s.ch.People(ch2), g1ID, g2ID)); err != nil {
+		t.Fatal(err)
+	}
+	l.s.noteInput(agB, "in-g1", l.s.webWho(g1, "guest1"))
+	l.s.noteInput(agB, "in-g2", l.s.webWho(g2, "guest2"))
+	l.s.originNotice(session.Notice{Session: agB, Kind: session.NoticeTurnStart, Input: "in-g1"})
+	l.s.originNotice(session.Notice{Session: agB, Kind: session.NoticeTaken, Text: "in-g2"})
+	// Verify permission origin is fail-closed unknownOrigin while needRecipients keeps both guests.
+	if o, ok := l.s.originOf(agB); !ok || o.Login != unknownOrigin {
+		t.Fatalf("originOf(agB) = %+v, want unknownOrigin", o)
+	}
+	got := l.s.needRecipients(caller{agent: true, session: agB}, ch2, l.s.ch.End(ch2))
+	if !slices.Contains(got, g1ID) || !slices.Contains(got, g2ID) {
+		t.Fatalf("multi-guest needRecipients = %v, want both %s and %s", got, g1ID, g2ID)
+	}
+	for _, m := range got {
+		if containsStr(m, unknownOrigin) {
+			t.Fatalf("needRecipients leaked unknownOrigin: %v", got)
+		}
+	}
+	l.s.originNotice(session.Notice{Session: agB, Kind: session.NoticeTurnEnd})
+
+	// 4. Stop Gate continuation (goOn/tell): even in a guest channel, mark-required nudge preserves
+	//    the original human initiator via NoteInput instead of falling back to unknownOrigin.
+	l.s.relay.RequireTurnMark = true
+	if code := asWeb(l, g1, "POST", "/v1/message.create", map[string]any{
+		"channel_id": ch2,
+		"content":    "@" + l.s.ch.ShownIn(ch2, agB) + " guest unmarked turn",
+	}, nil); code != 200 {
+		t.Fatalf("g1 send: %d", code)
+	}
+	l.waitReply("web", ch2, "guest unmarked turn")
+	l.waitReply("web", ch2, "stopped without marking its status")
+	prof = api.Profile{}
+	l.want(200, "agent-in:"+agB, "PATCH", "/v1/internal/channels/"+ch2, map[string]string{"need": "guest confirm"}, &prof)
+	if !slices.Contains(prof.NeedFor, g1ID) {
+		t.Fatalf("after Stop Gate nudge NeedFor = %v, want %s", prof.NeedFor, g1ID)
+	}
+	for _, m := range prof.NeedFor {
+		if containsStr(m, unknownOrigin) {
+			t.Fatalf("after Stop Gate nudge NeedFor leaked unknownOrigin: %v", prof.NeedFor)
+		}
 	}
 }
 

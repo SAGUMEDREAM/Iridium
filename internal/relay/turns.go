@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -268,13 +269,26 @@ func (r *Relay) tell(ctx context.Context, to string, c *route.Call, after string
 		from = r.host.CallBy(from, &p)
 	}
 	var made route.Call
+	var notedOrigin bool
 	if c != nil {
 		c.Session, c.Input, c.Line = to, id, r.endOf(to)
 		var err error
 		if made, err = r.route.Add(*c); err != nil {
 			r.logf("relay: channel %s: keeping the call of %s: %v", c.Channel, to, err)
 		}
-		from = r.callerOf(to, *c, after)
+		origin, hasOrigin := r.host.OriginOfInput(to, after)
+		if !hasOrigin && c.Seq > 0 {
+			if m, ok := r.log.Get(c.Channel, c.Seq); ok {
+				origin, hasOrigin = r.host.Person(m.Author)
+			}
+		}
+		var origPtr *gate.Identity
+		if hasOrigin {
+			origPtr = &origin
+			r.host.NoteInput(to, id, origin)
+			notedOrigin = true
+		}
+		from = r.callerOf(to, *c, after, origPtr)
 	}
 	in, text := h.give(w, session.CallTell, &from)
 	if rec, err := json.Marshal(in.Record()); err == nil {
@@ -285,6 +299,9 @@ func (r *Relay) tell(ctx context.Context, to string, c *route.Call, after string
 	if _, _, err := r.ss.SendAs(ctx, to, id, text.String(), from, true); err != nil {
 		if made.ID != 0 {
 			r.route.Drop(made)
+		}
+		if notedOrigin {
+			r.host.UnnoteInput(id)
 		}
 		_ = r.st.RemoveInjection(to, id)
 		return err

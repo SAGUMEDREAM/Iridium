@@ -43,7 +43,7 @@ import { change, clearChannelNeed, isMaking, MAKING, patchSessions, wasFlip } fr
 import { clearFavorites, inOpenFavorites, isFavorite, placeFavorite, setFavorite, setFavoritesColor, setFavoritesName, useFavorites, useFavoritesColor, useFavoritesName } from "./favorites";
 import type { SideRow } from "./api/types.gen";
 import { PLACE_DRAG, SESSION_DRAG } from "./chat/refs";
-import { atOf, badge, isQuiet, markAllRead, markRead, onUnread, setQuiet, unreadOf, useAt, useQuiet, useUnread } from "./unread";
+import { atOf, badge, isQuiet, markAllRead, markRead, setQuiet, unreadOf, useAt, useQuiet, useUnread } from "./unread";
 import { Face, FaceStack, type StackMember } from "./chat/channel/face";
 import { MachineFace, OwnerBadge, remoteOf, shownPath, useAway, useMachine, type Machine } from "./machines";
 import { FolderMark, GroupEdit, GroupKey } from "./groupcard";
@@ -166,16 +166,6 @@ function Divider({ width, setWidth }: { width: number; setWidth: (w: number) => 
 const FAV = "fav";
 const FAV_HEAD = "fav-head";
 
-/** Needs includes requests other people started and this login may answer. Only its own work
- *  and direct mentions keep a row visible. Running and done are personal already. */
-function foldActivity(side?: Side) {
-  const rows = new Map<string, "active" | "done" | "other">();
-  for (const r of side?.needs ?? []) rows.set(r.id, r.mine || (!r.asked && r.at === "me") ? "active" : "other");
-  for (const r of side?.running ?? []) rows.set(r.id, "active");
-  for (const r of side?.done ?? []) rows.set(r.id, "done");
-  return rows;
-}
-
 export function Sidebar(p: Props) {
   const machines = useMachines();
   // A guest's list is its groups and folders as a non-guest's, its channels given one by one flat
@@ -214,10 +204,12 @@ export function Sidebar(p: Props) {
   // session launched are not rows (kumo, 2026-11-15): theirs, and one of them waiting on you,
   // light the launcher's.
   // A session in a channel (tree.ts member) is not a row either: theirs light the channel's.
+  const me = useMe().data;
+  const viewer = me ? (me.login ? me.id : me.app ? `${me.app}/*` : undefined) : undefined;
   const hungAt = new Map([...[...p.tree.hung].flatMap(([at, ss]) => ss.map((s) => [s.id, at] as const)), ...p.tree.member]);
   const listed = new Set([...p.tree.workspaces.flatMap((w) => w.rows.flatMap((r) => (r.kind === "session" ? [r.s.id] : folderSessions(r.f).map((s) => s.id)))), ...hungAt.keys()]);
   const asked = new Set(p.confirms.flatMap((c) => (c.session && listed.has(c.session) ? [hungAt.get(c.session) ?? c.session] : [])));
-  for (const [at, ss] of p.tree.hung) if (ss.some((s) => lampOf(s) === "waiting")) asked.add(at);
+  for (const [at, ss] of p.tree.hung) if (ss.some((s) => lampOf(s, viewer) === "waiting")) asked.add(at);
   const loose = p.confirms.filter((c) => !c.session || !listed.has(c.session));
   useEffect(() => setLoose(loose));
   const last = p.tree.top.at(-1);
@@ -225,27 +217,10 @@ export function Sidebar(p: Props) {
   const shown = (w: WsNode) => (p.expanded(w.key) || (!full && w.id === 0)) && w.rows.length > 0;
   const lastOpen = last ? shown(last) : false;
   // A folder, or a group's root, with many sessions: the first few and a row for the rest (tree.ts
-  // foldRest), opened by hand; one open, pinned, at work or waiting on you shown wherever it is.
+  // foldRest), opened by hand; only the single session open on this page stays visible under a fold.
   const everyone = useList();
-  const side = useCarried<Side>("side");
-  const activity = useMemo(() => foldActivity(side), [side]);
-  const lingers = useRef(new Set<string>());
-  const [, unreadMoved] = useState(0);
-  useEffect(() => onUnread(() => unreadMoved((n) => n + 1)), []);
-  const active = new Set<string>();
-  for (const [id, state] of activity) if (state === "active") active.add(id);
-  // The page can count an unread reply before the server has a read position. Keep that
-  // previous turn until read. A newly visible request from another turn never starts a linger.
-  for (const id of lingers.current) {
-    if (side && listed.has(id) && !activity.has(id) && unreadOf(id) > 0) active.add(id);
-  }
-  useLayoutEffect(() => { lingers.current = active; });
   const makingNow = isMaking();
-  const peeks = (s: Session) => {
-    // Linked nodes share global session status, but their unread mention is personal (remoteAts).
-    const mention = isFar(s.id) ? atOf(s.id) : undefined;
-    return s.id.startsWith(MAKING) || (!makingNow && s.id === p.selected) || active.has(s.id) || activity.get(s.id) === "done" || (!!mention && !mention.everyone);
-  };
+  const peeks = (s: Session) => s.id.startsWith(MAKING) || (!makingNow && s.id === p.selected);
   const stays = (s: Session) => !!s.pinned || peeks(s);
   const roots = (w: WsNode) => w.rows.flatMap((r) => (r.kind === "session" ? [r.s] : []));
   const tops = (w: WsNode) => w.rows.flatMap((r) => (r.kind === "folder" ? [r.f] : []));
@@ -295,8 +270,8 @@ export function Sidebar(p: Props) {
     if (!fits && favPinned) l.scrollTop = 0;
   });
   // Five shown, the rest folded under "还有 N 个" as a folder's are (FOLD_SHOW, opened FOLD_STEP
-  // a press). The open one and those at work or waiting on me stay shown, as in a folder.
-  const favRows = favs.map((s) => ({ k: `fav:${s.id}`, stays: stays(s), peeks: peeks(s), s }));
+  // a press). Only the single open session stays shown when folded.
+  const favRows = favs.map((s) => ({ k: `fav:${s.id}`, stays: peeks(s), peeks: peeks(s), s }));
   const favMore = p.more(FAV);
   const favCut = (n: number) => {
     if (favRows.length <= n + 1) return { shown: favRows, rest: 0 };

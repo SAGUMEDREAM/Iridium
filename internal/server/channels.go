@@ -802,12 +802,15 @@ func (s *Server) needMemberNorm(author string) string {
 }
 
 // needRecipients computes who should receive the amber "needs you" mark on channel ch:
-// the turn trigger (or human caller) plus all people who spoke in ch after afterSeq.
+// the turn initiator chain (or human caller) plus all people who spoke in ch after afterSeq.
 func (s *Server) needRecipients(c caller, ch string, afterSeq int64) []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(m string) {
-		if m == "" || seen[m] {
+		if m == "" || seen[m] || strings.HasSuffix(m, "/"+unknownOrigin) {
+			return
+		}
+		if app, ok := strings.CutSuffix(m, "/*"); ok && s.isNodeApp(app) {
 			return
 		}
 		if _, isAgent := s.sessionOf(m); isAgent || ident.KindOf(m) == ident.Agent || ident.KindOf(m) == ident.Script {
@@ -816,14 +819,40 @@ func (s *Server) needRecipients(c caller, ch string, afterSeq int64) []string {
 		seen[m] = true
 		out = append(out, m)
 	}
-	if me := cmp.Or(c.session, c.Session); me != "" {
-		if o, ok := s.originOf(me); ok {
-			add(s.memberOf(caller{Identity: o}))
-		} else if !c.bare() {
-			add(s.memberOf(c))
+	addID := func(o gate.Identity) {
+		if !s.isRealInitiator(o) {
+			return
 		}
-	} else if !c.bare() {
-		add(s.memberOf(c))
+		add(s.memberOf(caller{Identity: o}))
+	}
+	if me := cmp.Or(c.session, c.Session); me != "" {
+		for _, o := range s.turnInitiators(me) {
+			addID(o)
+		}
+		if c.linkFor != "" {
+			add(s.needMemberNorm(c.linkFor))
+		}
+		if len(out) == 0 && !c.bare() {
+			addID(c.Identity)
+		}
+		if len(out) == 0 && s.relay != nil {
+			if lk := s.relay.Chain.Of(ch, me); lk.Origin != "" {
+				add(s.needMemberNorm(lk.Origin))
+			}
+		}
+	} else {
+		if c.linkFor != "" {
+			add(s.needMemberNorm(c.linkFor))
+		}
+		if !c.bare() {
+			if m := s.memberOf(c); ident.KindOf(m) == ident.Agent {
+				if f, ok := s.linkForOf(m); ok && f.ID != "" {
+					add(s.needMemberNorm(f.ID))
+				}
+			} else {
+				addID(c.Identity)
+			}
+		}
 	}
 	if speakers, err := s.st.ChannelUserSpeakersAfter(ch, afterSeq); err == nil {
 		for _, a := range speakers {

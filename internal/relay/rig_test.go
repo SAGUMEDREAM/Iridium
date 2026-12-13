@@ -287,7 +287,8 @@ func (h *fakeHost) Opener(id string) (gate.Identity, bool) {
 	o, ok := h.openers[id]
 	return o, ok
 }
-func (h *fakeHost) SaidOrigin(string) (gate.Identity, bool) { return gate.Identity{}, false }
+func (h *fakeHost) SaidOrigin(string) (gate.Identity, bool)            { return gate.Identity{}, false }
+func (h *fakeHost) OriginOfInput(string, string) (gate.Identity, bool) { return gate.Identity{}, false }
 func (h *fakeHost) JoinedOrigin(id string, o gate.Identity) gate.Identity {
 	h.mu.Lock()
 	defer h.mu.Unlock()

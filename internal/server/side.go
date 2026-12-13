@@ -291,15 +291,26 @@ func (t sideTree) lamps(member string) (lamps map[string]api.Status, workers map
 	return out, workers
 }
 
-// turnBy is whose turn session id is at work in: its own turn's (originOf); a subagent's is the
-// session's that started it, up to the first with a turn.
+// turnBy is whose turn session id is at work in: its own turn's (originOf); a subagent's or
+// dispatched session's is the session's that started it, up to the first with a turn.
 func (s *Server) turnBy(id string, byID map[string]api.Session) (gate.Identity, bool) {
 	for range 16 {
 		x, ok := byID[id]
-		if !ok || !x.Subagent || x.Parent == "" || x.Parent == id {
+		if !ok {
 			return s.originOf(id)
 		}
-		id = x.Parent
+		if x.Subagent && x.Parent != "" && x.Parent != id {
+			id = x.Parent
+			continue
+		}
+		if x.Launcher != "" && !x.Own && x.Launcher != id {
+			if o, ok := s.originOf(id); ok && s.isRealInitiator(o) {
+				return o, true
+			}
+			id = x.Launcher
+			continue
+		}
+		return s.originOf(id)
 	}
 	return gate.Identity{}, false
 }
@@ -313,6 +324,17 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 	owned := func(o gate.Identity, ok bool) bool {
 		return ok && s.memberOf(caller{Identity: o}) == p.member
 	}
+	ownedByTurn := func(id string) bool {
+		if owned(s.turnBy(id, in.byID)) {
+			return true
+		}
+		for _, o := range s.turnInitiators(id) {
+			if owned(o, true) {
+				return true
+			}
+		}
+		return false
+	}
 	// A concrete request has its own origin, which can differ from the session's current turn.
 	hasAsk := map[string]bool{}
 	for _, n := range in.needs {
@@ -325,7 +347,7 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 			if hasAsk[id] && in.byID[id].Lamp() == api.StatusWaiting {
 				continue
 			}
-			if owned(s.turnBy(id, in.byID)) {
+			if ownedByTurn(id) {
 				return true
 			}
 		}
@@ -334,14 +356,14 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 	unread := s.unreadIn(p, mapOf(in.list))
 	ats := s.atsOf(p)
 	seen := func(id string) bool { return t.rows[id] && s.seenBy(c, in.byID[id]) }
-	origin := func(n api.Need) (gate.Identity, bool) {
+	originOwned := func(n api.Need) bool {
 		if n.Kind == api.NeedAsk {
 			request := strings.TrimPrefix(n.ID, "ask:"+n.Session+":")
 			if o, ok := s.askOriginOf(n.Session, request); ok {
-				return o, true
+				return owned(o, true)
 			}
 		}
-		return s.turnBy(n.Session, in.byID)
+		return ownedByTurn(n.Session)
 	}
 	// An entry for each row with a visible request; true if any of them is mine.
 	asked := map[string]bool{}
@@ -352,7 +374,7 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 			out.Requests = append(out.Requests, s.sideRequest(c, n, t))
 		}
 		if at := t.top(n.Session); n.Session != "" && at != "" && seen(at) {
-			asked[at] = asked[at] || owned(origin(n))
+			asked[at] = asked[at] || originOwned(n)
 		} else {
 			out.Asks++
 		}

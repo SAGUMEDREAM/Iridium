@@ -379,7 +379,7 @@ export function commonDir(paths: string[]): string {
 
 /** How many sessions a folder, or a group's root, shows while the rest are folded (the user,
  *  2026-11-09): with more, the first so many as listed (the latest, pinned first) and a row for the
- *  rest, opened by hand. One kept (pinned, open, at work, waiting on you) is shown wherever it is.
+ *  rest, opened by hand. One kept (pinned or the currently open session) is shown wherever it is.
  *  Not one folded alone: a row for one would hide nothing. */
 export const FOLD_SHOW = 5;
 export function foldRest(ss: Session[], kept: (s: Session) => boolean, n = FOLD_SHOW): { shown: Session[]; rest: number } {
