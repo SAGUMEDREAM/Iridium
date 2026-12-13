@@ -427,14 +427,17 @@ export function MobileDockBar({
           onClick={onList}
           className={cn(
             "g-press grid w-13 shrink-0 place-items-center rounded-l-(--phone-dock-radius) outline-none transition-colors duration-(--dur-1) focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset",
-            homeTint
-              ? "bg-(--wave-deep) text-[#fff]"
-              : listActive
-                ? "border-r border-edge g-picked text-ink"
-                : "border-r border-edge text-ink-2 hover:g-picked hover:text-ink",
+            homeTint ? "bg-(--wave-deep) text-[#fff]" : listActive ? "text-ink" : "text-ink-2 hover:text-ink",
           )}
         >
-          <Bars size={20} />
+          <span
+            className={cn(
+              "grid size-8 place-items-center rounded-lg transition-colors duration-(--dur-1) pointer-coarse:size-9",
+              !homeTint && (listActive ? "g-picked" : "hover:g-picked"),
+            )}
+          >
+            <Bars size={20} />
+          </span>
         </button>
       )}
       <DockPager items={items} />
