@@ -125,6 +125,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/channels/{id}/scripts/{name}/run": {who: "HMS"},
 	"GET internal/agents/managed":                    {who: "HMDSGN"},
 	"POST internal/agents/archive":                   {who: "HMDSGN"},
+	"POST internal/channels/archive":                 {who: "HMS"},
 	"GET internal/agents/{agent}/choices":            {who: "HMDSGNAL"},
 	"GET internal/agents":                            {who: "HMDSGNAPLKR"},
 	"GET internal/members/{who}":                     {who: "HMSGAPLKR"},

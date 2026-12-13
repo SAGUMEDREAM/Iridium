@@ -1,4 +1,4 @@
-import type { ManagedAgent, Status } from "./api/types.gen";
+import type { ManagedAgent, Session, Status, Workspace } from "./api/types.gen";
 
 export const BUSY = new Set<Status>(["running", "compacting", "starting"]);
 export const WORKING = new Set<Status>([...BUSY, "waiting"]);
@@ -9,7 +9,29 @@ const two = (n: number) => String(n).padStart(2, "0");
 export const dateOf = (d: Date) => [d.getFullYear(), two(d.getMonth() + 1), two(d.getDate())].join("-");
 export const timeOf = (d: Date) => two(d.getHours()) + ":" + two(d.getMinutes());
 
-export type AgentGroup = { key: string; rows: ManagedAgent[] };
+export type ItemGroup<T extends { id: string } = ManagedAgent> = { key: string; rows: T[] };
+export type AgentGroup = ItemGroup<ManagedAgent>;
+
+export type ManagedChannelItem = {
+  id: string;
+  name: string;
+  folder: string;
+  updatedAt: number;
+  archived: boolean;
+  pinned: boolean;
+  status: Status;
+  color?: Session["color"];
+  agents: number;
+  preview: string;
+};
+
+function dateGroupKey(updatedAt: number, today: number, now: Date): string {
+  if (!updatedAt) return "undated";
+  const date = new Date(updatedAt);
+  const age = today - day(date);
+  return age <= 0 ? "today" : age === 1 ? "yesterday"
+    : age < 7 ? dateOf(date) : date.getFullYear() === now.getFullYear() ? dateOf(date).slice(0, 7) : String(date.getFullYear());
+}
 
 export function agentGroups(agents: ManagedAgent[], archived: boolean, search: string, now: Date): AgentGroup[] {
   const q = search.trim().toLowerCase();
@@ -25,15 +47,116 @@ export function agentGroups(agents: ManagedAgent[], archived: boolean, search: s
       running.push(a);
       continue;
     }
-    const date = new Date(a.updatedAt);
-    const age = today - day(date);
-    const key = !a.updatedAt ? "undated" : age <= 0 ? "today" : age === 1 ? "yesterday"
-      : age < 7 ? dateOf(date) : date.getFullYear() === now.getFullYear() ? dateOf(date).slice(0, 7) : String(date.getFullYear());
+    const key = dateGroupKey(a.updatedAt, today, now);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(a);
   }
   const out = Array.from(groups, ([key, rows]) => ({ key, rows }));
   if (running.length) out.unshift({ key: "working", rows: running });
+  return out;
+}
+
+export function channelItems(sessions: readonly Session[], workspaces: readonly Workspace[]): ManagedChannelItem[] {
+  const wsName = new Map(workspaces.map((w) => [w.id, w.name]));
+  const out: ManagedChannelItem[] = [];
+  for (const s of sessions) {
+    if (!s.channel || s.node) continue;
+    const folder = (s.workspace && wsName.get(s.workspace)) || s.cwd?.split("/").filter(Boolean).pop() || "";
+    out.push({
+      id: s.id,
+      name: s.name || s.title || "",
+      folder,
+      updatedAt: s.updatedAt,
+      archived: !!s.archived,
+      pinned: !!s.pinned,
+      status: s.status,
+      color: s.color,
+      agents: s.agents?.length ?? 0,
+      preview: s.last?.text ?? "",
+    });
+  }
+  return out;
+}
+
+export function channelGroups(items: readonly ManagedChannelItem[], archived: boolean, search: string, now: Date): ItemGroup<ManagedChannelItem>[] {
+  const q = search.trim().toLowerCase();
+  const groups = new Map<string, ManagedChannelItem[]>();
+  const today = day(now);
+  const rows = items.filter((c) => c.archived === archived && (!q ||
+    [c.name, c.folder, c.preview, c.id].some((x) => x?.toLowerCase().includes(q))));
+  rows.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+  const running: ManagedChannelItem[] = [];
+  for (const c of rows) {
+    if (!archived && WORKING.has(c.status)) {
+      running.push(c);
+      continue;
+    }
+    const key = dateGroupKey(c.updatedAt, today, now);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(c);
+  }
+  const out = Array.from(groups, ([key, rows]) => ({ key, rows }));
+  if (running.length) out.unshift({ key: "working", rows: running });
+  return out;
+}
+
+/** Splits selected agent IDs into channel-coherent chunks so agents sharing a channel are
+ *  submitted together (allowing the server to auto-archive emptied channels cleanly). */
+export function chunkAgents(selected: readonly string[], rows: readonly ManagedAgent[], maxChunk = 40): string[][] {
+  if (selected.length <= maxChunk) return selected.length ? [[...selected]] : [];
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const picked = new Set(selected);
+  const byChannel = new Map<string, string[]>();
+  for (const id of selected) {
+    for (const ch of byId.get(id)?.in ?? []) {
+      const list = byChannel.get(ch.id);
+      if (list) list.push(id);
+      else byChannel.set(ch.id, [id]);
+    }
+  }
+  const seen = new Set<string>();
+  const components: string[][] = [];
+  for (const id of selected) {
+    if (seen.has(id)) continue;
+    const comp: string[] = [];
+    const queue = [id];
+    seen.add(id);
+    while (queue.length) {
+      const cur = queue.shift()!;
+      comp.push(cur);
+      for (const ch of byId.get(cur)?.in ?? []) {
+        for (const peer of byChannel.get(ch.id) ?? []) {
+          if (picked.has(peer) && !seen.has(peer)) {
+            seen.add(peer);
+            queue.push(peer);
+          }
+        }
+      }
+    }
+    components.push(comp);
+  }
+  const chunks: string[][] = [];
+  let cur: string[] = [];
+  for (const comp of components) {
+    if (cur.length > 0 && cur.length + comp.length > maxChunk) {
+      chunks.push(cur);
+      cur = [];
+    }
+    cur.push(...comp);
+    if (cur.length >= maxChunk) {
+      chunks.push(cur);
+      cur = [];
+    }
+  }
+  if (cur.length) chunks.push(cur);
+  return chunks;
+}
+
+/** Splits IDs into fixed-size chunks for progress reporting on large selections. */
+export function chunkIds(ids: readonly string[], maxChunk = 50): string[][] {
+  if (ids.length <= maxChunk) return ids.length ? [[...ids]] : [];
+  const out: string[][] = [];
+  for (let i = 0; i < ids.length; i += maxChunk) out.push(ids.slice(i, i + maxChunk));
   return out;
 }
 
@@ -63,11 +186,12 @@ export function affectedAgents(rows: ManagedAgent[], picked: Set<string>, archiv
   return rows.filter((r) => seen.has(r.id) && !!r.archived === archived);
 }
 
-export type AgentSection = AgentGroup & { top: number; height: number; folded: boolean };
+export type ItemSection<T extends { id: string } = ManagedAgent> = ItemGroup<T> & { top: number; height: number; folded: boolean };
+export type AgentSection = ItemSection<ManagedAgent>;
 
 /** Virtual layout offsets for groups; folded groups keep their sticky header but collapse their
  *  list body height to 0 while remaining in the overall selection order. */
-export function agentSections(groups: readonly AgentGroup[], folded: ReadonlySet<string>, headHeight: number, rowHeight: number): AgentSection[] {
+export function agentSections<T extends { id: string }>(groups: readonly ItemGroup<T>[], folded: ReadonlySet<string>, headHeight: number, rowHeight: number): ItemSection<T>[] {
   let offset = 0;
   return groups.map((g) => {
     const isFolded = folded.has(g.key);
@@ -87,16 +211,16 @@ export function toggleBatch(picked: ReadonlySet<string>, target: readonly string
   return next;
 }
 
-/** All agent IDs from groupKey through the end of groups (empty for "working"). */
-export function olderFromGroup(groups: readonly AgentGroup[], groupKey: string): string[] {
+/** All row IDs from groupKey through the end of groups (empty for "working"). */
+export function olderFromGroup<T extends { id: string }>(groups: readonly ItemGroup<T>[], groupKey: string): string[] {
   if (groupKey === "working") return [];
   const idx = groups.findIndex((g) => g.key === groupKey);
   if (idx < 0) return [];
   return groups.slice(idx).flatMap((g) => g.rows.map((a) => a.id));
 }
 
-/** All agent IDs from row id through the end of groups (empty for rows in "working"). */
-export function olderFromRow(groups: readonly AgentGroup[], id: string): string[] {
+/** All row IDs from row id through the end of groups (empty for rows in "working"). */
+export function olderFromRow<T extends { id: string }>(groups: readonly ItemGroup<T>[], id: string): string[] {
   for (let i = 0; i < groups.length; i++) {
     const g = groups[i]!;
     const at = g.rows.findIndex((a) => a.id === id);
@@ -112,7 +236,7 @@ export function olderFromRow(groups: readonly AgentGroup[], id: string): string[
 
 /** Non-working row IDs whose entire suffix through the end of groups is currently picked.
  *  Scans backward from the tail and stops at the first unpicked row. */
-export function olderPickedSet(groups: readonly AgentGroup[], picked: ReadonlySet<string>): Set<string> {
+export function olderPickedSet<T extends { id: string }>(groups: readonly ItemGroup<T>[], picked: ReadonlySet<string>): Set<string> {
   const out = new Set<string>();
   for (let i = groups.length - 1; i >= 0; i--) {
     const g = groups[i]!;

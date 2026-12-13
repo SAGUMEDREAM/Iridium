@@ -2218,6 +2218,13 @@ export interface ArchiveAgents {
   sessions: string[];
   archived?: boolean;
 }
+/**
+ * ArchiveChannels archives or restores a selection of channels in one batch.
+ */
+export interface ArchiveChannels {
+  channels: string[];
+  archived?: boolean;
+}
 
 //////////
 // source: control.go

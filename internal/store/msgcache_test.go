@@ -78,3 +78,24 @@ func TestNewestMessagesAfterEachWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestChannelTouchedIgnoresEvents(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	const ch = "c-ev"
+	if _, _, err := s.AddChannelMessage(ChannelMessage{Channel: ch, Author: "u", Name: "u", Kind: "user", Text: "hi", At: 2000}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ChannelTouched(ch); got != 2000 {
+		t.Fatalf("touched %d, want 2000", got)
+	}
+	if _, _, err := s.AddChannelMessage(ChannelMessage{Channel: ch, Author: "u", Name: "u", Kind: "event", Text: "left", At: 9000}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ChannelTouched(ch); got != 2000 {
+		t.Fatalf("event message bumped ChannelTouched: got %d, want 2000", got)
+	}
+}
