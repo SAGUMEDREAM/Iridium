@@ -138,7 +138,7 @@ function MobileDirectorySection({
       </div>
 
       {open && (
-        <div id={id} className="g-slide flex flex-col gap-2 border-t border-edge/70 px-3.5 py-3">
+        <div id={id} className="g-slide flex flex-col gap-2.5 border-t border-edge/70 px-3.5 py-3">
           <div className="flex items-center gap-2">
             <input
               aria-label={t("pick.typePath")}
@@ -155,25 +155,25 @@ function MobileDirectorySection({
                   if (typed.trim()) go(typed.trim());
                 }
               }}
-              className="g-field no-ring h-10 min-w-0 flex-1 rounded-xl bg-paper px-3 text-md text-ink"
+              className="g-field no-ring h-11 min-w-0 flex-1 rounded-xl bg-paper px-3 text-md text-ink"
             />
             <button
               type="button"
               disabled={busy || !typed.trim()}
               onClick={() => void choose()}
-              className="g-press h-10 shrink-0 rounded-xl bg-ink px-3.5 text-sm font-medium text-on-ink disabled:opacity-40"
+              className="g-press h-11 shrink-0 rounded-xl bg-ink px-4 text-sm font-medium text-on-ink disabled:opacity-40"
             >
               {t("pick.choose")}
             </button>
           </div>
-          <div className="no-bar flex max-h-44 flex-col gap-0.5 overflow-y-auto rounded-xl bg-paper p-1 ring-1 ring-edge/70">
+          <div className="no-bar flex max-h-[min(360px,45dvh)] min-h-44 flex-col gap-0.5 overflow-y-auto rounded-xl bg-paper p-1.5 ring-1 ring-edge/70">
             {f?.parent && (
               <button
                 type="button"
                 onClick={() => go(f.parent!)}
-                className="g-press flex min-h-10 items-center gap-2 rounded-lg px-2.5 text-left text-sm text-ink-2 hover:g-picked"
+                className="g-press flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-left text-base text-ink-2 hover:g-picked"
               >
-                <FolderOpen size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
+                <FolderOpen size={16} aria-hidden="true" className="shrink-0 text-ink-3" />
                 <span className="truncate">{t("group.up")}</span>
               </button>
             )}
@@ -184,11 +184,11 @@ function MobileDirectorySection({
                   key={next}
                   type="button"
                   onClick={() => go(next)}
-                  className="g-press flex min-h-10 items-center gap-2 rounded-lg px-2.5 text-left text-sm text-ink hover:g-picked"
+                  className="g-press flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 text-left text-base text-ink hover:g-picked"
                 >
-                  <Folder size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
+                  <Folder size={16} aria-hidden="true" className="shrink-0 text-ink-3" />
                   <span className="min-w-0 flex-1 truncate">{name}</span>
-                  <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-ink-4" />
+                  <ChevronRight size={15} aria-hidden="true" className="shrink-0 text-ink-4" />
                 </button>
               );
             })}

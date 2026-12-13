@@ -1070,7 +1070,7 @@ export function PlusKey(p: Pick<Props, "files" | "panelsCode" | "selected"> & { 
       </Menu.Root>
       {canCreate && (
         <Popover.Root open={creating} onOpenChange={setCreating}>
-          <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(320px,calc(100vw-16px))] overflow-hidden p-0">
+          <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(380px,calc(100vw-16px))] overflow-hidden p-0">
             <Suspense fallback={null}><GroupEdit done={() => setCreating(false)} /></Suspense>
           </PopSurface>
         </Popover.Root>

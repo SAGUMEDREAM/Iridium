@@ -1,8 +1,7 @@
-import { Folder, FolderOpen, Unlink } from "lucide-react";
+import { ChevronRight, Folder, FolderOpen, Unlink } from "lucide-react";
 import { useId, useState } from "react";
 import { api, queryClient } from "./api/client";
 import { useQuery } from "./api/query";
-import { Choose } from "./choose";
 import { foldersQ, useHostAccess } from "./data";
 import { t } from "./i18n";
 import { isFar } from "./node";
@@ -23,11 +22,7 @@ function DirectoryPicker({ path, pick }: { path: string; pick: (path: string) =>
   const [busy, setBusy] = useState(false);
   const q = useQuery({ ...foldersQ(dir), meta: { inside: true } });
   const f = q.data;
-  const prefix = f?.path.replace(/\/?$/, "/");
-  const options = [
-    ...(f?.parent ? [{ value: f.parent, label: t("group.up") }] : []),
-    ...(f?.folders ?? []).map((name) => ({ value: prefix + name, label: name })),
-  ];
+  const prefix = f?.path.replace(/\/?$/, "/") ?? "";
   const go = (next: string) => {
     fail("");
     setTyped(next);
@@ -47,36 +42,60 @@ function DirectoryPicker({ path, pick }: { path: string; pick: (path: string) =>
     }
   };
   return (
-    <div className="g-slide grid min-w-0 gap-2 py-1.5">
-      <input
-        aria-label={t("pick.typePath")}
-        autoCorrect="off"
-        autoCapitalize="none"
-        spellCheck={false}
-        className="g-field no-ring h-9 min-w-0 rounded-md px-2 text-base pointer-coarse:h-11"
-        disabled={busy}
-        value={typed}
-        onChange={(e) => (setTyped(e.target.value), fail(""))}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            e.stopPropagation();
-            if (typed.trim()) go(typed.trim());
-          }
-        }}
-      />
-      <div className="flex items-center justify-between gap-2">
-        <Choose
-          label={t("group.browse")}
-          value=""
-          options={[{ value: "", label: t("group.browse"), disabled: true }, ...options]}
-          disabled={!options.length || busy}
-          onChange={go}
-          className="min-w-0 flex-1 pointer-coarse:h-11"
+    <div className="g-slide flex min-w-0 flex-col gap-2 py-1.5">
+      <div className="flex items-center gap-1.5">
+        <input
+          aria-label={t("pick.typePath")}
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          className="g-field no-ring h-9 min-w-0 flex-1 rounded-md px-2.5 text-base pointer-coarse:h-11"
+          disabled={busy}
+          value={typed}
+          onChange={(e) => (setTyped(e.target.value), fail(""))}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              e.stopPropagation();
+              if (typed.trim()) go(typed.trim());
+            }
+          }}
         />
-        <button type="button" className={cn(key, "shrink-0 px-2 font-medium")} disabled={busy || !typed.trim()} onClick={() => void choose()}>
+        <button type="button" className={cn(key, "h-9 shrink-0 rounded-md bg-ink px-3 font-medium text-on-ink hover:bg-ink/85 disabled:opacity-40 pointer-coarse:h-11")} disabled={busy || !typed.trim()} onClick={() => void choose()}>
           {t("pick.choose")}
         </button>
+      </div>
+      <div className="no-bar flex max-h-60 min-h-24 flex-col gap-0.5 overflow-y-auto rounded-lg bg-fill/55 p-1 ring-1 ring-edge/70">
+        {f?.parent && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => go(f.parent!)}
+            className="g-press flex min-h-8 items-center gap-2 rounded-md px-2 text-left text-sm text-ink-2 hover:g-picked pointer-coarse:min-h-10"
+          >
+            <FolderOpen size={15} aria-hidden className="shrink-0 text-ink-3" />
+            <span className="truncate">{t("group.up")}</span>
+          </button>
+        )}
+        {(f?.folders ?? []).map((name) => {
+          const next = prefix + name;
+          return (
+            <button
+              key={next}
+              type="button"
+              disabled={busy}
+              onClick={() => go(next)}
+              className="g-press flex min-h-8 items-center gap-2 rounded-md px-2 text-left text-sm text-ink hover:g-picked pointer-coarse:min-h-10"
+            >
+              <Folder size={15} aria-hidden className="shrink-0 text-ink-3" />
+              <span className="min-w-0 flex-1 truncate">{name}</span>
+              <ChevronRight size={14} aria-hidden className="shrink-0 text-ink-4" />
+            </button>
+          );
+        })}
+        {!q.isPending && !f?.parent && !(f?.folders?.length) && (
+          <p className="m-0 px-2 py-1.5 text-xs text-ink-3">{tilde(f?.path ?? dir)}</p>
+        )}
       </div>
       {(error || q.error) && (
         <p role="alert" className="m-0 text-xs text-err [overflow-wrap:anywhere]">

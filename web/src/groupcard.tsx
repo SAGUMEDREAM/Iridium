@@ -161,16 +161,20 @@ export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnT
       }
       more={
         <div className="flex flex-col gap-1 px-2 pt-2">
-          {g.root && !g.node && <p className="m-0 font-mono text-xs leading-5 text-ink-2 select-text [overflow-wrap:anywhere]">
-            {path}
-            {/* At its end, on its last line, quiet (kumo, 2026-12-08). */}
-            <Tip label={t("menu.copyPath")}>
-              <button type="button" aria-label={t("menu.copyPath")} onClick={copy} className="g-press ml-1 inline-grid size-5 translate-y-[3px] place-items-center rounded-sm align-baseline text-ink-4 hover:text-ink-2 pointer-coarse:size-7">
-                <Copy size={12} />
-              </button>
-            </Tip>
-            {g.gone && <>{" "}<span className="inline-block font-sans whitespace-nowrap text-ink-4">{t("row.gone")}</span></>}
-          </p>}
+          {g.root && !g.node && (
+            <div className="flex items-start gap-1">
+              <p className="m-0 min-w-0 flex-1 font-mono text-xs leading-5 text-ink-2 select-text break-all">
+                {path}
+                {g.gone && <>{" "}<span className="inline-block font-sans whitespace-nowrap text-ink-4">{t("row.gone")}</span></>}
+              </p>
+              {/* Quiet copy button kept outside the text line box so pointer-coarse touch targets never stretch wrapped line spacing. */}
+              <Tip label={t("menu.copyPath")}>
+                <button type="button" aria-label={t("menu.copyPath")} onClick={copy} className="g-press -my-0.5 grid size-5 shrink-0 place-items-center rounded-sm text-ink-4 hover:text-ink-2 pointer-coarse:-my-1 pointer-coarse:size-7">
+                  <Copy size={12} />
+                </button>
+              </Tip>
+            </div>
+          )}
           <span className="flex gap-3 text-xs leading-5 text-ink-3">
             <span>{t("group.channels", { n: g.sessions.length })}</span>
             {working > 0 && <span>{t("group.working", { n: working })}</span>}
