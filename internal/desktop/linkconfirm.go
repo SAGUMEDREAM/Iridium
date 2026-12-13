@@ -62,6 +62,10 @@ func confirmDesktopLink(cfg Config, source, id string, pageCookies func(string) 
 		if !call(target, "/v1/internal/link/confirm?code="+url.QueryEscape(l.Code), nil, &preview) || preview.By.ID != me.ID {
 			return
 		}
+		// Two-way Link confirmation by an admin requires explicit scope selection on the target.
+		if preview.Back != nil && preview.Admin {
+			return
+		}
 		// Returning machine capabilities always requires a decision on the target.
 		call(target, "/v1/internal/link/confirm", api.ConfirmLink{Code: l.Code, Later: true}, nil)
 		return

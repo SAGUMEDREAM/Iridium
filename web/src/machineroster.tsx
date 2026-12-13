@@ -10,8 +10,9 @@ import { isSeat } from "./chat/channel/setup";
 import { who } from "./who";
 import { MainKey, SecondKey } from "./card";
 import { useApps, useMe } from "./data";
-import { AccessFields } from "./guest";
+import { AccessFields, GroupPicker } from "./guest";
 import { t } from "./i18n";
+import { Pills } from "./pills";
 import { FIELD_LINE, Field, Unfold } from "./rows";
 import { errText, toast } from "./toast";
 import { useCarried } from "./store";
@@ -128,9 +129,83 @@ export function MachineMaster({ machine, node, current, name, candidates, clear 
   );
 }
 
-/** Concise human-readable rights summary shared across host and Link rosters. */
+/** Concise human-readable rights summary for host machine rosters. */
 export function grantSummary(r: MachineGrant) {
   return [r.admin ? t("access.admin") : "", r.bash ? t("access.bash") : r.guilds?.length ? t("guest.folders") + " · " + r.guilds.length : ""].filter(Boolean).join(" · ");
+}
+
+/** Human-readable two-tier rights summary for Link rosters: Full share vs Groups only. */
+export function linkGrantSummary(r: MachineGrant) {
+  if (r.bash) return t("link.grantFull");
+  if (r.guilds?.length) return `${t("link.grantGroups")} · ${r.guilds.length}`;
+  return "";
+}
+
+function LinkGrantEditor({
+  who,
+  existing,
+  draft,
+  setDraft,
+  canBash,
+  groups,
+  busy,
+  onSave,
+  onRemove,
+}: {
+  who: string;
+  existing: boolean;
+  draft: MachineGrant;
+  setDraft: (g: MachineGrant) => void;
+  canBash: boolean;
+  groups: { id: number; name: string }[];
+  busy: boolean;
+  onSave: () => void;
+  onRemove: () => void;
+}) {
+  const tier: "full" | "groups" = draft.bash ? "full" : "groups";
+  const pickTier = (next: "full" | "groups") => {
+    if (next === "full") {
+      setDraft({ bash: true, guilds: undefined });
+    } else {
+      const initial = draft.guilds?.length ? draft.guilds : groups.length === 1 ? [groups[0]!.id] : [];
+      setDraft({ bash: false, guilds: initial });
+    }
+  };
+  const hasRight = !!(draft.bash || draft.guilds?.length);
+  return (
+    <div className="px-2">
+      {canBash && (
+        <Field label={t("link.grantScope")}>
+          <Pills
+            label={t("link.grantScope")}
+            value={tier}
+            onChange={pickTier}
+            options={[
+              { value: "full", label: t("link.grantFull") },
+              ...(groups.length > 0 || !canBash ? [{ value: "groups" as const, label: t("link.grantGroups") }] : []),
+            ]}
+          />
+        </Field>
+      )}
+      {tier === "groups" && (
+        <GroupPicker
+          options={groups}
+          picked={draft.guilds ?? []}
+          set={(guilds) => setDraft({ bash: false, guilds })}
+        />
+      )}
+      <div className="flex min-h-12 items-center justify-end gap-2">
+        {existing && (
+          <SureKey className="size-9" label={t("machines.remove")} sure={t("term.revokeSure")} run={onRemove}>
+            <Trash2 size={15} />
+          </SureKey>
+        )}
+        <MainKey busy={busy} disabled={!who || !hasRight} onClick={onSave}>
+          {t("manage.save")}
+        </MainKey>
+      </div>
+    </div>
+  );
 }
 
 function GrantEditor({
@@ -291,7 +366,7 @@ export function LinkRoster({ link, peerName, candidates }: { link: ServerLink; p
 
   const openEditor = (who: string, g: MachineGrant = {}) => {
     setEditing(who);
-    setDraft({ admin: g.admin, bash: g.bash, guilds: g.guilds });
+    setDraft({ bash: !!g.bash, guilds: g.bash ? undefined : g.guilds });
   };
   const toggleWildcard = (on: boolean) => {
     if (!manages) return;
@@ -313,23 +388,25 @@ export function LinkRoster({ link, peerName, candidates }: { link: ServerLink; p
   const validNew = !!targetWho && targetWho.startsWith(node + "/") && targetWho !== wildcard && !memberRows.some((r) => r.who === targetWho) && isPersonLogin(node, targetWho.slice(node.length + 1));
 
   const renderEditor = (who: string, existing: boolean) => (
-    <GrantEditor
+    <LinkGrantEditor
       who={who}
       existing={existing}
       draft={draft}
       setDraft={setDraft}
-      canAdmin={owns && who !== wildcard}
       canBash={mayBash}
       groups={allowedGroups}
       busy={save.isPending}
       onRemove={() => save.mutate(() => api.revokeAccess(machine, who), { onSuccess: () => setEditing("") })}
       onSave={() =>
-        save.mutate(() => api.setAccess(machine, who, draft), {
-          onSuccess: () => {
-            setEditing("");
-            setInput("");
+        save.mutate(
+          () => api.setAccess(machine, who, draft.bash ? { bash: true } : { bash: false, guilds: draft.guilds }),
+          {
+            onSuccess: () => {
+              setEditing("");
+              setInput("");
+            },
           },
-        })
+        )
       }
     />
   );
@@ -338,22 +415,34 @@ export function LinkRoster({ link, peerName, candidates }: { link: ServerLink; p
     <section className="py-2" aria-label={t("link.whoUses")}>
       <div className="px-2 py-1 text-xs text-ink-3">{t("link.whoUses")}</div>
       <Field label={t("link.peerEveryone", { node: peerName })}>
+        {wild && manages && (allowedGroups.length > 0 || !mayBash) ? (
+          <button
+            type="button"
+            onClick={() => openEditor(editing === wildcard ? "" : wildcard, wild)}
+            aria-expanded={editing === wildcard}
+            className="g-press truncate rounded-md px-1.5 py-0.5 text-xs text-ink-3 outline-none hover:g-picked hover:text-ink"
+          >
+            {linkGrantSummary(wild)}
+          </button>
+        ) : (
+          wild && <span className="truncate text-ink-3">{linkGrantSummary(wild)}</span>
+        )}
         {manages ? (
           <Switch label={t("link.peerEveryone", { node: peerName })} on={!!wild} onChange={toggleWildcard} />
         ) : (
-          <span className={wild ? "" : "text-ink-3"}>{wild ? t("manage.on") : t("manage.off")}</span>
+          !wild && <span className="text-ink-3">{t("manage.off")}</span>
         )}
       </Field>
-      {wild && manages && !mayBash && (
+      {wild && manages && (
         <Unfold open={editing === wildcard}>{renderEditor(wildcard, true)}</Unfold>
       )}
       {memberRows.map((r) => {
-        const editable = manages && (owns || !r.admin);
+        const editable = manages;
         const selected = editing === r.who;
         return (
           <div key={r.who}>
             <Field label={label(r.who)} onClick={editable ? () => openEditor(selected ? "" : r.who, r) : undefined} open={selected}>
-              <span className="truncate text-ink-3">{grantSummary(r)}</span>
+              <span className="truncate text-ink-3">{linkGrantSummary(r)}</span>
             </Field>
             {selected && editable && renderEditor(r.who, true)}
           </div>

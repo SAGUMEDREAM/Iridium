@@ -17,12 +17,16 @@
 <form hidden method="post" aria-labelledby="heading">
 <p id="by"></p>
 <p id="account"></p>
-<fieldset hidden>
-<legend>回程</legend>
-<label><input type="checkbox" name="all">整台</label>
-<fieldset id="groups"><legend>文件夹组</legend></fieldset>
+<div id="back-wrap" class="section" hidden>
+<label class="toggle"><input type="checkbox" id="share-back" name="shareBack"><span>同时共享本机给对方</span></label>
+<fieldset id="back-scope" hidden>
 <fieldset id="agents"><legend>Agent</legend></fieldset>
+<div class="group-scope">
+<label><input type="checkbox" name="all"><span>全部群组</span></label>
+<fieldset id="groups"><legend>指定群组</legend></fieldset>
+</div>
 </fieldset>
+</div>
 <button type="submit" class="btn">确认连接</button>
 </form>
 </section>
