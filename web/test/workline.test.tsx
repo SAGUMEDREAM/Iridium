@@ -464,6 +464,62 @@ test("cold step click shares OPEN_WAIT=1000ms policy: waits past 400ms without e
   }
 });
 
+test("pressing outside a stalled StepCard closes it and a late response does not reopen it", async () => {
+  vi.useFakeTimers();
+  try {
+    knowMe({ id: "home/a", app: "home", login: "a" });
+    seedSpans([
+      {
+        session: "s-dismissed",
+        from: 10,
+        to: 20,
+        brief: true,
+        blocks: [{ at: "12.0", kind: "tool", id: "t-late", name: "Bash", input: '{"command":"sleep 3"}', result: { at: "13.0", text: "" } }],
+      },
+    ]);
+    let resolveFetch!: (r: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      () =>
+        new Promise<Response>((r) => {
+          resolveFetch = r;
+        }),
+    );
+
+    const host = draw(<WorkLine channel="c-dismissed" n={8} session="s-dismissed" work={{ steps: 1, tool: "Bash", running: false, from: 10, to: 20, ms: 500 }} may />);
+    const btn = host.querySelector("button")!;
+    act(() => btn.click());
+
+    // After OPEN_WAIT (1000ms), fallback card opens.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_050);
+    });
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector("[role=dialog][data-open]")).not.toBeNull();
+
+    // User presses outside to dismiss the card before the late answer returns.
+    act(() => {
+      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    });
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector("[role=dialog][data-open]")).toBeNull();
+
+    // Late answer arrives: must NOT reopen the closed card!
+    await act(async () => {
+      resolveFetch(
+        Response.json({
+          id: "12.0",
+          content: '<iridium:tool name="Bash" id="t-late"><iridium:input>{"command":"sleep 3"}</iridium:input><iridium:result at="13.0">late text</iridium:result></iridium:tool>',
+        }),
+      );
+    });
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector("[role=dialog][data-open]")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("remote Codex edit renders edit icon, channel-relative path, and +N −M without MCP prefixes", () => {
   knowMe({ id: "home/a", app: "home", login: "a" });
   setCarried("list", [{ id: "c-remote", cwd: "/home/iridium/kumo/Iridium", channel: true }]);
