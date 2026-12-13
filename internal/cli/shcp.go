@@ -70,8 +70,8 @@ var (
 
 const cpUsage = `usage: ir cp <from>... <to>
   a file or a folder copied, or several into the folder <to> (made if not there): each
-  /@ir/<computer>@<node>/<path> (/@ir/host@<node>/<path> a node's host; Windows drive C: as /C/;
-  ~ or ~/x the home), either way between computers
+  /@ir/<computer>@<node>/<path> (/@ir/host@<node>/<path> a node's host; Windows C: as /C/;
+  ~ or ~/x the home; ./x from your working folder on your computer, the home elsewhere), either way between computers
   (POST internal/files/copy). A folder is made again file by file, links left out; nothing there
   is written over. One file here to here: run again to resume
 `

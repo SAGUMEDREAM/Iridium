@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
+	"github.com/kumoSleeping/iridium/internal/place"
 )
 
 // Far is what another Iridium linked here gives of its files, read and written as files here
@@ -58,6 +59,9 @@ func (n *node) Computer() string { return n.computer }
 func (n *node) Native(p string) string {
 	if p == "" && len(n.roots) > 0 {
 		return n.roots[0]
+	}
+	if len(n.roots) > 0 && strings.HasPrefix(n.roots[0], "/") {
+		p = place.UnixPath(p)
 	}
 	return p
 }

@@ -5,11 +5,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
+	"github.com/kumoSleeping/iridium/internal/place"
 )
 
 // Host is this computer's files, every path through the files service's guard.
@@ -24,6 +26,9 @@ type host struct {
 func (host) App() string { return "" }
 
 func (host) Native(p string) string {
+	if runtime.GOOS != "windows" {
+		p = place.UnixPath(p)
+	}
 	switch {
 	case p == "~" || strings.HasPrefix(p, "~/"):
 		home, err := os.UserHomeDir()

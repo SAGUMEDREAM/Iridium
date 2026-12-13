@@ -12,6 +12,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 )
@@ -271,6 +272,9 @@ func NativePath(hi *wire.Hello, p string) string {
 	case strings.HasPrefix(p, "~/"):
 		p = strings.TrimSuffix(hi.Home, hi.Sep) + "/" + p[2:]
 	}
+	if hi.Sep != `\` {
+		p = place.UnixPath(p)
+	}
 	if hi.Sep == `\` {
 		p = strings.ReplaceAll(p, "/", `\`)
 		if len(p) == 2 && p[1] == ':' {
@@ -282,6 +286,9 @@ func NativePath(hi *wire.Hello, p string) string {
 
 // PagePath is the computer's path p as the page writes it: '/'-separated.
 func PagePath(hi *wire.Hello, p string) string {
+	if hi.Sep != `\` {
+		p = place.UnixPath(p)
+	}
 	if hi.Sep == `\` {
 		return strings.ReplaceAll(p, `\`, "/")
 	}

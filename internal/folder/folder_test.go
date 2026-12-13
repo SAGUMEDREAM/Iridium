@@ -261,6 +261,8 @@ func TestComputerPaths(t *testing.T) {
 		{win, "D:/x", `D:\x`, `D:\`},
 		{unix, "", "/Users/kumo", "/Users"},
 		{unix, "/Users", "/Users", "/"},
+		{unix, "A:/b", "/A/b", "/A"},
+		{unix, "A:/", "/A", "/"},
 		{unix, "/", "/", ""},
 	} {
 		f := folder.Computer(nil, c.hi)

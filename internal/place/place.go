@@ -170,3 +170,16 @@ func FromKey(k string) Place {
 func IsDrive(s string) bool {
 	return len(s) >= 2 && s[1] == ':' && (s[0]|0x20 >= 'a' && s[0]|0x20 <= 'z') && (len(s) == 2 || s[2] == '/' || s[2] == '\\')
 }
+
+// UnixPath restores a single-uppercase-letter root directory ("/A/b", "/A") that Split decoded as
+// a lexical drive ("A:/b", "A:/") when the target machine is not Windows.
+func UnixPath(p string) string {
+	if IsDrive(p) {
+		rest := strings.TrimLeft(p[2:], `/\`)
+		if rest == "" {
+			return "/" + p[:1]
+		}
+		return "/" + p[:1] + "/" + rest
+	}
+	return p
+}

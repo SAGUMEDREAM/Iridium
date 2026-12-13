@@ -111,6 +111,9 @@ func (s *Server) where(ctx context.Context, c caller, req *api.NewSession) error
 		req.Computer, req.Cwd = machine, dir
 		return nil
 	}
+	if m.Sep != `\` {
+		dir = place.UnixPath(dir)
+	}
 	switch {
 	case (dir == "." || dir == "") && own:
 		dir = bcwd
