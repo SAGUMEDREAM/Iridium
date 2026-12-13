@@ -11,6 +11,7 @@ import type {
   AgentInfo,
   ManagedAgent,
   ArchiveAgents,
+  ArchiveChannels,
   AllowRule,
   ApplyUpdate,
   CardAnswer,
@@ -541,7 +542,8 @@ export const api = {
   meta: () => request("/v1/meta", { method: "POST" }),
   /** channel: another Iridium's ("<node>/<id>"): the kinds it has, to add one there. */
   managedAgents: () => get<ManagedAgent[]>("/v1/internal/agents/managed"),
-  archiveAgents: (sessions: string[], archived: boolean) => write<{ ok: boolean }>("POST", "/v1/internal/agents/archive", { sessions, archived } satisfies ArchiveAgents),
+  archiveAgents: (sessions: string[], archived: boolean) => write<{ ok: boolean; channels?: string[] }>("POST", "/v1/internal/agents/archive", { sessions, archived } satisfies ArchiveAgents),
+  archiveChannels: (channels: string[], archived: boolean) => write<{ ok: boolean }>("POST", "/v1/internal/channels/archive", { channels, archived } satisfies ArchiveChannels),
   agents: (channel?: string) => get<AgentInfo[]>(`/v1/internal/agents${channel ? `?channel=${enc(channel)}` : ""}`),
   /** What each release changed, built in (docs/changelog.md), the latest first. */
   changelog: () => get<Release[]>("/v1/internal/changelog"),

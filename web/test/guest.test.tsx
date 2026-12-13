@@ -99,7 +99,8 @@ for (const bash of [false, true]) {
     );
     expect(label(t("manage.members"))(document.body)).toBe(!bash);
     expect(label(t("role.title"))(document.body)).toBe(bash);
-    expect(label("Agent")(document.body)).toBe(bash);
+    expect(label("Harness")(document.body)).toBe(bash);
+    expect(label(t("channels.title"))(document.body)).toBe(bash);
   });
 }
 
@@ -276,11 +277,11 @@ describe("a guest of a channel acts there as a member", () => {
     });
 });
 
-describe("设置's Agent page; 角色 a page of the cards read only (kumo, 2026-12-08)", () => {
-  test("a guest: no Agent line", async () => {
+describe("设置's Harness page; 角色 a page of the cards read only (kumo, 2026-12-08)", () => {
+  test("a guest: no Harness line", async () => {
     as(GUEST);
     await draw(<Dialog.Root open><SettingsWindow theme="auto" setTheme={() => {}} /></Dialog.Root>);
-    expect(document.querySelector('button[aria-label="Agent"]')).toBeNull();
+    expect(document.querySelector('button[aria-label="Harness"]')).toBeNull();
   });
   test("a guest: no 角色", async () => {
     as(GUEST);

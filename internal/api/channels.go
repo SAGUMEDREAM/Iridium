@@ -342,3 +342,9 @@ type ArchiveAgents struct {
 	Sessions []string `json:"sessions"`
 	Archived *bool    `json:"archived"`
 }
+
+// ArchiveChannels archives or restores a selection of channels in one batch.
+type ArchiveChannels struct {
+	Channels []string `json:"channels"`
+	Archived *bool    `json:"archived"`
+}

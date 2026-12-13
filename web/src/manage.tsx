@@ -13,6 +13,7 @@ import {
   Inbox,
   KeyRound,
   Link2,
+  MessagesSquare,
   Monitor,
   Palette,
   PencilLine,
@@ -77,8 +78,9 @@ const HERE = "manage";
  *  you; 外观, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 电脑, 凭据; then 成员, Bot, Link.
  *  What a page lists, opened, is a page of its own: "l:" a login, "i:" an invite, "p:" an app,
  *  "k:" a Link out to another Iridium, "c:" a computer, or a form making one (NEW_*). */
-type Top = "me" | "looks" | "cache" | "ir" | "roles" | "agents" | "managed" | "requests" | "machines" | "secrets" | "members" | "apps";
+type Top = "me" | "looks" | "cache" | "ir" | "roles" | "agents" | "managed" | "channels" | "requests" | "machines" | "secrets" | "members" | "apps";
 const AgentsBoardLazy = lazy(() => import("./agentsboard").then((m) => ({ default: m.AgentsBoard })));
+const ChannelsBoardLazy = lazy(() => import("./agentsboard").then((m) => ({ default: m.ChannelsBoard })));
 const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
 const NEW_APP = "new:app";
@@ -165,7 +167,7 @@ export function SettingsWindow({
     tops.push("apps");
     if (needs.length || held) tops.push("requests");
   }
-  if (bash) tops.push("roles", "agents", "secrets");
+  if (bash) tops.push("roles", "agents", "channels", "secrets");
   if (manages) tops.push("members");
 
   const computerRows: { key: string; name: string; icon: LucideIcon; sub?: string }[] = [];
@@ -291,8 +293,9 @@ export function SettingsWindow({
               me?.local && me?.admin ? () => void qc.prefetchQuery(publicQ) : undefined,
             )}
           {bash && row("roles", icon(IdCard, "roles"), t("role.title"), n(roles.length), rolesBoardAhead)}
-          {bash && row("agents", icon(Cpu, "agents"), "Agent", n(kinds.filter((x) => !x.missing).length))}
+          {bash && row("agents", icon(Cpu, "agents"), "Harness", n(kinds.filter((x) => !x.missing).length))}
           {me && row("managed", icon(Bot, "managed"), t("managed.title"), undefined, agentsAhead)}
+          {bash && row("channels", icon(MessagesSquare, "channels"), t("channels.title"))}
         </Group>
       )}
       <Group>
@@ -343,6 +346,8 @@ export function SettingsWindow({
       <AgentsPage computers={all} />
     ) : cur === "managed" ? (
       <ManagedAgentsPage close={onClose} />
+    ) : cur === "channels" ? (
+      <ManagedChannelsPage close={onClose} />
     ) : cur === "requests" ? (
       <RequestsList needs={needs} />
     ) : cur === "secrets" ? (
@@ -383,7 +388,7 @@ export function SettingsWindow({
     back: canBack ? goBack : undefined,
     compact: !wide,
   };
-  const fullHeight = cur === "managed";
+  const fullHeight = cur === "managed" || cur === "channels";
   const pane = (
     <div key={at.join(" ")} className={cn("flex min-h-0 flex-1 flex-col", (at.length > (wide ? 1 : 0) || back) && "g-slide")} data-dir={back ? "back" : undefined}>
       <Nav.Provider value={nav}>
@@ -479,6 +484,7 @@ const TONES: Record<Exclude<Top, "me">, string> = {
   machines: tone(230),
   agents: tone(295),
   managed: tone(275),
+  channels: tone(205),
   looks: tone(75),
   cache: tone(190),
   requests: tone(35, 0.15),
@@ -585,7 +591,7 @@ function AgentsPage({ computers }: { computers: App[] }) {
     );
   return (
     <div className="flex flex-col">
-      <Head name="Agent" />
+      <Head name="Harness" />
       {me?.bash && s && (
         <Block>
           <Field label={t("manage.idle")}>
@@ -747,6 +753,19 @@ function ManagedAgentsPage({ close }: { close?: () => void }) {
         me={me}
         close={() => close?.()}
         header={(multiBtn) => <Head name={t("managed.title")} keys={multiBtn} />}
+      />
+    </Suspense>
+  );
+}
+
+/** 群组管理 embedded directly in Settings (agentsboard.tsx), reusing Agent 管理's batch archive UX. */
+function ManagedChannelsPage({ close }: { close?: () => void }) {
+  return (
+    <Suspense fallback={<div className="flex min-h-0 flex-1 flex-col"><Head name={t("channels.title")} /><p className="py-10 text-center text-sm text-ink-3">{t("msg.loading")}</p></div>}>
+      <ChannelsBoardLazy
+        embedded
+        close={() => close?.()}
+        header={(multiBtn) => <Head name={t("channels.title")} keys={multiBtn} />}
       />
     </Suspense>
   );

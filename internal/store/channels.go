@@ -1038,14 +1038,14 @@ func (s *Store) Channels() ([]Channel, error) {
 	return out, rows.Err()
 }
 
-// ChannelTouched is when channel's last message was said (ms); 0 if it has none.
+// ChannelTouched is when channel's last non-event message was said (ms); 0 if it has none.
 func (s *Store) ChannelTouched(channel string) int64 {
 	if at, ok := s.msgs.getAt(channel); ok {
 		return at
 	}
 	all, gen := s.msgs.version(channel)
 	var at int64
-	if err := s.db.QueryRow(`SELECT COALESCE(MAX(at), 0) FROM channel_messages WHERE channel = ?`, channel).Scan(&at); err == nil {
+	if err := s.db.QueryRow(`SELECT COALESCE(MAX(at), 0) FROM channel_messages WHERE channel = ? AND kind != 'event'`, channel).Scan(&at); err == nil {
 		s.msgs.putAt(channel, all, gen, at)
 	}
 	return at

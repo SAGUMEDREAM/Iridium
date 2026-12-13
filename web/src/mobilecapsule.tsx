@@ -36,6 +36,8 @@ export type CapsuleBatch = {
   channels: number;
   archived: boolean;
   busy: boolean;
+  progress?: { done: number; total: number };
+  archiveLabel?: string;
   cancel: () => void;
   apply: () => void;
 };
@@ -52,6 +54,11 @@ export function AgentBatchActions({ batch, capsule, phone }: { batch: CapsuleBat
   const btn = capsule
     ? "g-press min-h-10 shrink-0 rounded-full px-3 text-sm font-medium"
     : "g-press h-10 shrink-0 rounded-lg px-3 text-[15px] font-medium pointer-coarse:h-11";
+  const pct = batch.progress && batch.progress.total > 0 ? Math.min(100, Math.round((batch.progress.done / batch.progress.total) * 100)) : 0;
+  const busyText =
+    batch.progress && batch.progress.total > 0
+      ? `${t(batch.archived ? "managed.restoring" : "managed.archiving")} ${batch.progress.done}/${batch.progress.total}`
+      : t(batch.archived ? "managed.restoring" : "managed.archiving");
   return (
     <div
       data-agent-actions=""
@@ -59,39 +66,56 @@ export function AgentBatchActions({ batch, capsule, phone }: { batch: CapsuleBat
       className={
         capsule
           ? "g-pop flex min-w-0 flex-1 items-center gap-1.5 px-2.5 py-1"
-          : "flex min-h-16 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 py-2 text-sm"
+          : "flex min-h-16 shrink-0 flex-col justify-center gap-1.5 py-2 text-sm"
       }
     >
-      <span aria-live="polite" className={cn("mr-auto min-w-0 truncate text-ink-2 tabular-nums", capsule && "pl-1.5 text-sm font-medium")}>
-        {t("managed.picked", { n: batch.picked })}
-      </span>
-      <button type="button" disabled={batch.busy} onClick={batch.cancel} className={cn(btn, "text-ink-2 hover:g-picked hover:text-ink disabled:opacity-40")}>
-        {t("me.cancel")}
-      </button>
-      <button
-        type="button"
-        disabled={batch.busy}
-        onBlur={disarm}
-        onClick={press}
-        className={cn(
-          btn,
-          "g-picked flex items-center justify-center text-ink disabled:opacity-40",
-          capsule ? "max-w-[62%] gap-1.5 px-3.5" : cn("gap-2", phone && "w-full"),
-          armed && "text-err! hover:text-err!",
-        )}
-      >
-        {batch.archived ? <ArchiveRestore size={capsule ? 15 : 16} aria-hidden className="shrink-0" /> : <Archive size={capsule ? 15 : 16} aria-hidden className="shrink-0" />}
-        <span className="truncate">
-          {batch.busy
-            ? t(batch.archived ? "managed.restoring" : "managed.archiving")
-            : batch.archived
-              ? t("menu.unarchive")
-              : armed
-                ? t("managed.confirm", { n: batch.affected })
-                : t("managed.archive")}
+      {batch.busy && !capsule && (
+        <div
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={batch.progress?.total ?? 100}
+          aria-valuenow={batch.progress?.done ?? 0}
+          aria-label={busyText}
+          className="h-1 w-full overflow-hidden rounded-full bg-edge"
+        >
+          <div
+            className={cn("h-full rounded-full bg-ink transition-[width] duration-200 ease-out", !batch.progress?.done && "animate-pulse")}
+            style={{ width: `${Math.max(pct, batch.progress?.done ? pct : 12)}%` }}
+          />
+        </div>
+      )}
+      <div className={cn("flex min-w-0 items-center", capsule ? "flex-1 gap-1.5" : "flex-wrap gap-x-3 gap-y-2")}>
+        <span aria-live="polite" className={cn("mr-auto min-w-0 truncate text-ink-2 tabular-nums", capsule && "pl-1.5 text-sm font-medium")}>
+          {t("managed.picked", { n: batch.picked })}
         </span>
-        {armed && batch.channels > 0 && <span className="shrink-0 text-xs font-normal">{t("managed.impact", { n: batch.channels })}</span>}
-      </button>
+        <button type="button" disabled={batch.busy} onClick={batch.cancel} className={cn(btn, "text-ink-2 hover:g-picked hover:text-ink disabled:opacity-40")}>
+          {t("me.cancel")}
+        </button>
+        <button
+          type="button"
+          disabled={batch.busy}
+          onBlur={disarm}
+          onClick={press}
+          className={cn(
+            btn,
+            "g-picked flex items-center justify-center text-ink disabled:opacity-40",
+            capsule ? "max-w-[62%] gap-1.5 px-3.5" : cn("gap-2", phone && "w-full"),
+            armed && "text-err! hover:text-err!",
+          )}
+        >
+          {batch.archived ? <ArchiveRestore size={capsule ? 15 : 16} aria-hidden className="shrink-0" /> : <Archive size={capsule ? 15 : 16} aria-hidden className="shrink-0" />}
+          <span className="truncate tabular-nums">
+            {batch.busy
+              ? busyText
+              : batch.archived
+                ? t("menu.unarchive")
+                : armed
+                  ? t("managed.confirm", { n: batch.affected })
+                  : (batch.archiveLabel ?? t("managed.archive"))}
+          </span>
+          {armed && !batch.busy && batch.channels > 0 && <span className="shrink-0 text-xs font-normal">{t("managed.impact", { n: batch.channels })}</span>}
+        </button>
+      </div>
     </div>
   );
 }

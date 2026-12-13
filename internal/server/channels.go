@@ -57,6 +57,7 @@ func (s *Server) channelRoutes(mux *http.ServeMux) {
 	s.scriptRoutes(mux)
 	mux.HandleFunc("GET /v1/internal/agents/managed", s.masked(s.managedAgents))
 	mux.HandleFunc("POST /v1/internal/agents/archive", s.archiveAgents)
+	mux.HandleFunc("POST /v1/internal/channels/archive", s.nonGuestOnly(s.archiveChannels))
 	mux.HandleFunc("GET /v1/internal/channels/{id}/members", s.membersGet)
 	// A guest acting in the channel as a member: its agents (guestcan.go).
 	mux.HandleFunc("POST /v1/internal/channels/{id}/members", s.nonGuestOr(s.guestHereOr(s.launching), s.memberAdd))
@@ -1862,7 +1863,7 @@ func (s *Server) memberRemove(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.removeAgents(r.Context(), c, []string{id}, ch, archive); err != nil {
+	if _, err := s.removeAgents(r.Context(), c, []string{id}, ch, archive); err != nil {
 		s.memberFault(w, err)
 		return
 	}
