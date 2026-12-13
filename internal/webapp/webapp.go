@@ -297,6 +297,9 @@ func (w *Web) Close() error {
 // Public reports whether a public origin is configured: the web layer is on.
 func (w *Web) Public() bool { return w.public }
 
+// CanBindPasskey reports that the public origin has an active WebAuthn relying party.
+func (w *Web) CanBindPasskey() bool { return w.public && w.wa != nil }
+
 // Origin is the public origin ("https://ir.example.com"), "" with the web layer off.
 func (w *Web) Origin() string { return w.origin }
 
@@ -413,30 +416,27 @@ func (w *Web) Handler(core, app http.Handler) http.Handler {
 		// on this machine) even when the public origin is the only host.
 		token := hasBearer(r)
 		if p := r.URL.Query().Get("probe"); p != "" && r.URL.Path == "/_ir/health" && w.cfg.Probe != nil && w.cfg.Probe(p) {
-			// Outside: not what this machine's own window would send (loopback or its own address,
-			// no proxy's headers). A tunnel that makes requests look so would let the internet in
-			// as this machine: the check refuses it (docs/public.md "外网检查").
-			writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "probe": p, "outside": !localWindow(r) && !ownAddress(r)})
+			// Outside: not what this machine's own window or a direct private LAN peer would send
+			// (loopback, own address, or private IP without proxy headers). A tunnel or LAN proxy
+			// that omits forwarding headers would make outside traffic look direct: the check
+			// refuses it (docs/public.md "外网检查").
+			writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "probe": p, "outside": !localWindow(r) && !ownAddress(r) && !privateDirect(r)})
 			return
 		}
-		// Looks like this machine's own window: to loopback, or to its own address, from there,
-		// passed on by no proxy. Anyone may write that through a forwarder that keeps the Host and
-		// adds no header (otae-c, 2026-12-01): with a public origin it is this machine's only with
-		// its cookie too (localwindow.go); the code for the cookie is had there alone.
-		looksLocal := localWindow(r) || ownAddress(r)
+		// Direct unproxied local/private access: loopback, own address, or private LAN/Tailscale IP
+		// without proxy headers. Stays on serveLocal even after public.origin is enabled so local
+		// and LAN browsers remain connected right after turning public access on (to bind a passkey
+		// or manage public access) without hitting 421 bad_host or needing a CLI link.
+		looksLocal := localWindow(r) || ownAddress(r) || privateDirect(r)
 		if looksLocal && r.URL.Path == LocalPath {
 			w.localExchange(rw, r)
 			return
 		}
 		if w.public && !token && looksLocal {
-			if w.hasLocalCookie(r) {
-				w.serveLocal(rw, r, site)
-			} else {
-				w.notLocal(rw, r, site)
-			}
+			w.serveLocal(rw, r, site)
 			return
 		}
-		if !w.hostAllowed(r.Host) && !(token && loopbackName(hostOnly(r.Host))) && !(!w.public && ownAddress(r)) {
+		if !w.hostAllowed(r.Host) && !(token && loopbackName(hostOnly(r.Host))) && !(!w.public && (ownAddress(r) || privateDirect(r))) {
 			writeJSON(rw, http.StatusMisdirectedRequest, apiError{"bad_host"})
 			return
 		}
@@ -487,6 +487,35 @@ func (w *Web) Handler(core, app http.Handler) http.Handler {
 			w.unauthenticated(rw, r)
 		}
 	})
+}
+
+// isPrivateAddr reports whether ip is loopback, RFC1918/ULA private, link-local unicast, or
+// Tailscale CGNAT (100.64.0.0/10).
+var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
+
+func isPrivateAddr(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || cgnatPrefix.Contains(ip)
+}
+
+// privateDirect reports an unproxied request between private/LAN/Tailscale IP addresses (so
+// Linux LAN/Tailscale browsers can configure the host directly before and after public.origin is
+// enabled without 421 bad_host, while DNS rebinding via domain names and proxied requests stay
+// blocked).
+func privateDirect(r *http.Request) bool {
+	if proxied(r) {
+		return false
+	}
+	want, err := netip.ParseAddr(strings.Trim(hostOnly(r.Host), "[]"))
+	if err != nil || !isPrivateAddr(want) {
+		return false
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	from, err := netip.ParseAddr(host)
+	return err == nil && isPrivateAddr(from)
 }
 
 // ownAddress: a request to an IP address of this machine's, from that same address, that no proxy

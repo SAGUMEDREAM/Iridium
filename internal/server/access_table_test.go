@@ -242,6 +242,7 @@ var accessTable = map[string]accessRow{
 
 	// Apps, logins, needs.
 	"GET internal/me":                {who: "HMDSGNAPLKR"},
+	"POST internal/me/welcome":       {who: "HMDSGN"},
 	"POST internal/local/login":      {who: "H", body: `{"login":"nobody"}`}, // this machine's own way in, in person
 	"GET internal/local/login":       {who: "H"},
 	"DELETE internal/local/login":    {who: "H", skip: true}, // it would log the socket out
@@ -283,12 +284,12 @@ var accessTable = map[string]accessRow{
 	"GET internal/pair/{request}":                     {who: "HMDSGNAPLKR"},
 	"GET internal/settings":                           {who: "HMS"},
 	"PUT internal/settings":                           {who: "HMS", skip: true},
-	"GET internal/public":                             {who: "HMD"},
+	"GET internal/public":                             {who: "H"},
 	"PUT internal/public":                             {who: "H", skip: true},
-	"DELETE internal/public":                          {who: "HMD"}, // a person in person; no flow here: 409 past the guard
-	"POST internal/public/flow":                       {who: "HMD", body: `{"method":"url","url":"https://x.example"}`},
-	"POST internal/public/flow/answer":                {who: "HMD", body: `{"host":"x"}`},
-	"POST internal/public/flow/retry":                 {who: "HMD"},
+	"DELETE internal/public":                          {who: "H"}, // local/LAN host admin only; no flow here: 409 past the guard
+	"POST internal/public/flow":                       {who: "H", body: `{"method":"url","url":"https://x.example"}`},
+	"POST internal/public/flow/answer":                {who: "H", body: `{"host":"x"}`},
+	"POST internal/public/flow/retry":                 {who: "H"},
 	"POST internal/public/tunnel":                     {who: "H"}, // the host's own ir; no tunnel here: 409
 	"POST internal/public/local":                      {who: "H"}, // this machine's cookie: the socket in person, never over the network
 	"GET internal/serverlinks":                        {who: "HMD"},
@@ -308,6 +309,7 @@ var accessTable = map[string]accessRow{
 
 	// Passkeys are bound by the login itself in person.
 	"GET internal/apps/{app}/logins/{login}/passkeys":                  {who: "HMDSGN", own: true},
+	"POST internal/apps/{app}/logins/{login}/passkeys/link":            {who: "MDSGN", own: true},
 	"POST internal/apps/{app}/logins/{login}/passkeys/options":         {who: "MDSGN", own: true},
 	"POST internal/apps/{app}/logins/{login}/passkeys":                 {who: "MDSGN", own: true, body: `{"flow":"nosuch","response":{}}`},
 	"PUT internal/apps/{app}/logins/{login}/passkeys/{passkey}/device": {who: "HMDSGN", own: true, body: `{"device":""}`},
@@ -326,6 +328,7 @@ var accessTable = map[string]accessRow{
 // them not).
 var passkeyRoutes = []string{
 	"GET internal/apps/{app}/logins/{login}/passkeys",
+	"POST internal/apps/{app}/logins/{login}/passkeys/link",
 	"POST internal/apps/{app}/logins/{login}/passkeys/options",
 	"POST internal/apps/{app}/logins/{login}/passkeys",
 	"PUT internal/apps/{app}/logins/{login}/passkeys/{passkey}/device",

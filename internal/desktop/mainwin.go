@@ -97,12 +97,13 @@ func (u *ui) mainWindow() *mainWin {
 		_ = w.SetIcon(u.icon)
 	}
 	m.win = w
+	u.watchDock(w)
 	view := "add"
 	if len(c.Servers) == 0 {
 		view = "who"
 	}
 	m.view = view
-	hv, err := w.NewWebView(mygo.WebViewOptions{URL: themed("/#" + view), Page: pageOptions("", railKeysJS, c.Zoom)})
+	hv, err := w.NewWebView(mygo.WebViewOptions{URL: themed("/#" + view), Page: pageOptions("", railKeys(c), c.Zoom)})
 	if err != nil {
 		appLog()("main window: %v", err)
 		w.Close()
@@ -355,7 +356,7 @@ func (u *ui) newPane(p *pane, w *mygo.Window, address, link string) error {
 		// shown at night (otae-c, 2026-12-07).
 		BackgroundColor: paperOf(c),
 		// Trusted: this pane's Iridium, no other (Wails took any origin's message and looked).
-		Page: pageOptions(originOf(address), css(pageCSS)+pageJS+railKeysJS, c.Zoom),
+		Page: pageOptions(originOf(address), css(pageCSS)+pageJS+railKeys(c), c.Zoom),
 	})
 	if err != nil {
 		return err

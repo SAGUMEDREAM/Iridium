@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"os/user"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -45,7 +44,8 @@ type ui struct {
 	cookieWatch sync.Once  // the window's cookie looked at again while the app runs (recookie)
 
 	upd         *selfUpdate                 // the app's own update (selfupdate.go)
-	approving   approvalQueue               // approvals waiting their turn (approve.go)
+	approving   approvalQueue               // native corner approvals (approve.go)
+	mentions    mentionHistory              // native mention notification watermarks (mentions.go)
 	side        sideState                   // cross-server inbox/favorites state (side.go)
 	todo        trayTodoState               // tray todo badge count and icon state (traytodo.go)
 	pageCookies func(address string) string // nil: defaultPageCookies (mygo.Cookies.List)
@@ -100,6 +100,7 @@ func gui(o Options) int {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return 0
 	}
+	mygo.App.OnNotificationClick(func(id string) { go u.openNotification(id) })
 	mygo.App.OnSecondInstance(func([]string, string) { go u.show() })
 	// The last window closed: the app stays, in the tray (a listener keeps it from quitting).
 	mygo.App.OnWindowAllClosed(func() {})
@@ -156,6 +157,11 @@ func gui(o Options) int {
 		}
 	})
 	mygo.App.WhenReady(func() {
+		if cfg, _ := loadConfig(); cfg.Shortcuts.Global != "" {
+			if err := mygo.GlobalShortcut.Register(cfg.Shortcuts.Global, func() { go u.show() }); err != nil {
+				logf("global shortcut: %v", err)
+			}
+		}
 		go u.startWindows()
 		// A screen taken away: the windows on it come back to the main one.
 		mygo.Screen.OnDisplaysChanged(func() { go u.keepOnScreen() })
@@ -427,7 +433,7 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		return
 	}
 	logf("message %s from %q", verb, origin)
-	if name := u.nameOf(p); server != "" && name != "control" && name != "ask" && name != approveName && name != homeName {
+	if name := u.nameOf(p); server != "" && name != "control" && name != "ask" && name != homeName {
 		u.mu.Lock()
 		{
 			if u.shows == nil {
@@ -476,15 +482,8 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		u.sideAsk(server, arg)
 	case "status":
 		// What the rail shows of it (web/src/railstatus.ts): running, asks, unread.
+		// Approvals are handled natively via background side.Requests (side.go -> sideAlerts).
 		var l railLamps
-		// What waits on your yes or no there (approve.go), said with them; not from the window
-		// of them itself.
-		var waits struct {
-			Approvals []string `json:"approvals"`
-		}
-		if json.Unmarshal([]byte(arg), &waits) == nil && u.nameOf(p) != approveName {
-			u.approvalsSaid(server, waits.Approvals)
-		}
 		if json.Unmarshal([]byte(arg), &l) == nil {
 			u.mu.Lock()
 			if u.lamps == nil {
@@ -496,6 +495,25 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			if changed {
 				u.railRefresh()
 			}
+		}
+	case "bind-browser":
+		// Server page requests opening a one-time passkey enrollment link in the system browser.
+		go func() {
+			if originOf(arg) == "" {
+				reply(p, map[string]bool{"bindOpen": false})
+				return
+			}
+			if err := mygo.Shell.OpenExternal(arg); err != nil {
+				appLog()("bind-browser: %v", err)
+				reply(p, map[string]bool{"bindOpen": false})
+			}
+		}()
+	case "bound":
+		// Passkey bound via system browser: nothing extra required in client config.
+	case "open":
+		// Server page requests opening an external HTTPS URL (e.g. Cloudflare login link) in the system browser.
+		if strings.HasPrefix(arg, "https://") || strings.HasPrefix(arg, "http://") {
+			go func() { _ = mygo.Shell.OpenExternal(arg) }()
 		}
 	case "theme":
 		// The day or night chosen on an Iridium's page (auto: the system's), the app's own pages
@@ -715,15 +733,21 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 		} else {
 			go u.checkUpdate(p, func() map[string]any { c, _ := loadConfig(); return state(c) })
 		}
-	case "beta":
-		// 此电脑 › Beta 更新: this computer's Iridium's (setLocalBeta), the app's own update with it,
-		// looked for again at once.
+	case "shortcuts":
+		go u.setShortcut(p, arg)
+	case "reminders":
+		go u.reminders(p, arg)
+	case "dnd":
 		go func() {
-			if err := setLocalBeta(arg == "on"); err != nil {
-				appLog()("app: beta: %v", err)
-			}
-			u.checkUpdate(p, func() map[string]any { c, _ := loadConfig(); return state(c) })
+			u.setDND(arg == "on")
+			c, _ := loadConfig()
+			reply(p, state(c))
 		}()
+	case "hidedock":
+		if c, err := updateConfig(func(c *Config) { c.HideDock = arg == "on" }); err == nil {
+			go u.syncDock()
+			reply(p, state(c))
+		}
 	case "open":
 		// An Iridium's row pressed: it is shown.
 		go u.switchTo(arg)
@@ -830,30 +854,15 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 		c, _ := loadConfig()
 		reply(p, state(c))
 		u.redraw()
-	case "public":
-		// 公网访问 (docs/public.md "桌面应用"): this computer's page, 管理 › Iridium with it unfolded.
-		go u.showPublic()
-	case "enter":
-		// The first page's 进入: who this is, then this computer's own Iridium, started and shown.
-		var me Me
-		if json.Unmarshal([]byte(arg), &me) == nil && len(me.Avatar) < 1<<20 && (me.Avatar == "" || strings.HasPrefix(me.Avatar, "data:image/")) {
-			me.Name = strings.TrimSpace(me.Name)
-			me.Avatar = smallFace(me.Avatar)
-			_, _ = updateConfig(func(c *Config) { c.Me = me })
-		}
+	case "enter-local":
+		// First-launch browser-shell entry: start and open this computer's own Iridium;
+		// account setup and onboarding happen inside the server's web page.
 		if err := u.useLocal(appLog()); err != nil {
 			reply(p, map[string]string{"error": err.Error()})
 			return
 		}
 		c, _ := loadConfig()
 		reply(p, state(c))
-	case "me":
-		// The first page's name and face, kept as typed and chosen.
-		var me Me
-		if json.Unmarshal([]byte(arg), &me) == nil && len(me.Avatar) < 1<<20 && (me.Avatar == "" || strings.HasPrefix(me.Avatar, "data:image/")) {
-			me.Avatar = smallFace(me.Avatar)
-			_, _ = updateConfig(func(c *Config) { c.Me = me })
-		}
 	case "login":
 		go u.login(p, arg)
 	}
@@ -911,11 +920,7 @@ func (u *ui) login(p *mygo.Page, arg string) {
 	}
 	open := mygo.Shell.OpenExternal
 	if invite != "" {
-		me := c.Me.Name
-		if me == "" {
-			cu, _ := user.Current()
-			me = ownName(cu)
-		}
+		me := ""
 		// An issued link needs no passkey (since 2026-12-02): the window opens it itself, no
 		// browser (kumo, 2026-12-07); an Iridium from before that does not offer it, the browser.
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -979,7 +984,8 @@ func (u *ui) pageState(c Config) map[string]any {
 		}
 		e := map[string]any{"url": s.URL, "host": hostOf(s.URL), "loggedIn": s.LoggedIn, "name": s.Name, "title": s.Title, "avatar": s.Avatar, "face": s.Face,
 			"joined": !s.Off && !s.Local, "shell": !s.NoShell, "roots": roots, "said": rec.Joins[s.URL],
-			"computer": s.computerName(), "nameNote": notes[s.URL], "alwaysAllow": s.AlwaysAllow}
+			"computer": s.computerName(), "nameNote": notes[s.URL], "alwaysAllow": s.AlwaysAllow,
+			"approvalReminder": s.ApprovalReminder, "mentionReminder": s.MentionReminder}
 		if l, ok := rec.Links[s.URL]; ok {
 			e["link"] = l // none: not joined yet, or no runtime; the row says 连接中
 		}
@@ -991,11 +997,10 @@ func (u *ui) pageState(c Config) map[string]any {
 		}
 		list = append(list, e)
 	}
-	cu, _ := user.Current()
 	return u.upd.view().fields(map[string]any{"os": runtime.GOOS, "servers": list, "current": c.current(), "theme": c.Theme, "hasLocal": c.local() != nil,
-		"me": c.Me, "sysName": ownName(cu), "server": c.serverOn(), "public": publicOn(),
-		"publicAddress": publicAddress(), "hideLocal": c.HideLocal, "hostName": join.MachineName(),
-		"fun": c.Fun, "lang": c.Lang, "zoom": zoomOf(c), "version": version.Short(version.Version), "beta": localBeta()})
+		"server": c.serverOn(), "hideLocal": c.HideLocal, "hideDock": c.HideDock, "dnd": c.DoNotDisturb,
+		"shortcuts": c.Shortcuts.effective(), "hostName": join.MachineName(),
+		"fun": c.Fun, "lang": c.Lang, "zoom": zoomOf(c), "version": version.Short(version.Version)})
 }
 
 // checkUpdate looks for the app's update now (检查更新), page p told what came of it: its state
@@ -1039,7 +1044,7 @@ func (u *ui) hello(c Config, server string) map[string]any {
 		title = s.Title
 	}
 	return u.upd.view().fields(map[string]any{"app": "ir-app", "version": version.Short(version.Version), "name": name, "servers": list, "hasLocal": c.local() != nil, "server": !c.NoServer,
-		"public": publicOn(), "title": title, "os": runtime.GOOS,
+		"title": title, "os": runtime.GOOS,
 		// The app's own key is the rail's (mainwin.go): the page draws none (web/src/appkey.tsx).
 		"rail": true})
 }

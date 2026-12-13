@@ -1,10 +1,10 @@
 // The app's own page (docs/app.md "应用页面"; kumo, 2026-11-22), a small upright window, an
 // ordinary one. One part shown at a time; the one leaving fades out, then the one coming fades in.
-//  - who (the first start): a face, a name, 开始: this computer's own Iridium.
+//  - add (the first start): connect to an existing server, or open this computer's own Iridium.
 //  - 设置 (the rail's gear; Neon-ir #266, otae-c 2026-12-07): 此电脑 and 授权操作 (each Iridium logged
 //    in to) at the left, the one chosen at the right; narrow, one at a time.
 //  - 此电脑: 外观 and 🎮, 语言, 缩放 (the app's, every Iridium's page the same), 本机服务, 服务器栏显示
-//    此电脑, 公网访问, 更新.
+//    此电脑, 更新.
 //  - one Iridium's: 授权操作, 名字 (this computer's there), 命令行, 自动允许请求, 文件夹, 移除服务器.
 // A part is drawn once its state is there, never before.
 import {
@@ -12,7 +12,6 @@ import {
   CircleArrowUp,
   ChevronLeft,
   ChevronRight,
-  Copy,
   PencilLine,
   EyeOff,
   FolderPlus,
@@ -27,18 +26,18 @@ import {
   Sun,
   Ticket,
   Trash2,
-  UserRound,
 } from "lucide-react";
 import { Menu } from "@base-ui/react/menu";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Crop } from "../crop";
-import { cn, MENU_ITEM, FaceChangeOver, IconKey, IrMark, SureKey, Switch, Tip, useMedia, usePointAnchor, MenuPortal } from "../ui";
+import { Choice } from "../choice";
+import { cn, MENU_ITEM, IconKey, IrMark, SureKey, Switch, Tip, useMedia, usePointAnchor, MenuPortal } from "../ui";
 import { Segmented } from "../segmented";
 import { ask, clipboardKeys, followTheme, onAnswer, whenReady } from "./bridge";
 import { useWords, w } from "./words";
 import { Fold, useFolding } from "./fold";
 import { WinKeyPair } from "../winkey";
 import { busyAfter, ranOut, waitFor, type Stage } from "./busy";
+import { KeySettings, type Shortcuts } from "./shortcuts";
 
 type Link = { up: boolean; rtt?: number; since: string };
 type Server = {
@@ -59,25 +58,24 @@ type Server = {
   computer?: string; // this computer's name there (what it pairs by): its own, else the host name
   nameNote?: string; // a rename there refused: 已被占用, 不能用
   alwaysAllow?: boolean; // 自动允许请求: what it asks for here allowed, not asked
+  approvalReminder?: string; // popup | badge | silent
+  mentionReminder?: string; // notification | badge | silent
 };
-type Me = { name?: string; avatar?: string };
 type State = {
   os?: string; // the app's system: darwin, windows, linux
   servers: Server[];
   current?: string; // the Iridium the window in front shows
-  me?: Me;
-  sysName?: string;
   server?: boolean;
-  public?: boolean;
-  publicAddress?: string;
   hideLocal?: boolean; // 此电脑 hidden here (the tray's 此电脑 › 隐藏)
+  hideDock?: boolean; // macOS: hide Dock icon when all windows closed
+  dnd?: boolean; // global do-not-disturb
+  shortcuts?: Shortcuts;
   hostName?: string; // this computer's host name: a name at an Iridium that has none of its own
   update?: string; // the app's update ready, for a restart (selfupdate.go); "": none
   updatePct?: number; // it downloading: how far
   updateError?: string; // its download, or putting it in place, failed
   updating?: boolean; // its restart pressed: being put in place
   notice?: string; // what a look for an update came to: 已是最新
-  beta?: boolean; // this computer's Iridium's Beta 更新 (config update.beta), the app's own update with it
   theme?: string; // the app's: dark, light, auto ("" none chosen: auto)
   fun?: boolean; // 风味装饰, the app's
   lang?: string; // the pages' language, the app's; "": each its own
@@ -140,7 +138,6 @@ export function Login() {
     partOf(location.hash.replace(/^#/, "")),
   );
   const [full, setFull] = useState(false); // the window maximised or full screen
-  const [me, setMe] = useState<Me>({});
   const [busy, setBusy] = useState(""); // a server being logged in to; "+" one typed; "local"
   // How far the wait is (busy.ts): it ends by its time if nothing answers it.
   const [stage, setStage] = useState<Stage>("asked");
@@ -174,7 +171,6 @@ export function Login() {
           const of = n?.server ? s.servers.find((x) => x.url === n.server) : undefined;
           return n?.server && (!of || of.loggedIn) ? null : n;
         });
-        if (s.me) setMe((m) => ({ ...s.me, ...m }));
         setPart((p) => p ?? (s.servers.length === 0 ? "who" : "add"));
       }
       const server = typeof d.server === "string" ? d.server : undefined;
@@ -225,7 +221,6 @@ export function Login() {
     if (!ask("ir:login:" + to))
       (setBusy(""), setNote({ text: w("无法连接应用"), error: true }));
   };
-  const keepMe = (m: Me) => (setMe(m), ask("ir:me:" + JSON.stringify(m)));
   const inSettings = !!part && part !== "who" && part !== "add";
   const backServer = inSettings ? backServerOf(st) : null;
   const backLabel = backServer
@@ -315,11 +310,7 @@ export function Login() {
                 )}
               >
                 {part === "who" ? (
-                  <Who
-                    me={me}
-                    setMe={setMe}
-                    keepMe={keepMe}
-                    sysName={st.sysName ?? ""}
+                  <FirstLaunch
                     entering={
                       busy === "local" ||
                       st.servers.some((s) => s.local && s.status === "启动中")
@@ -329,18 +320,9 @@ export function Login() {
                       setBusy("local");
                       setStage("asked");
                       setNote(null);
-                      ask(
-                        "ir:enter:" +
-                          JSON.stringify({
-                            ...me,
-                            name: me.name?.trim() || st.sysName,
-                          }),
-                      );
+                      ask("ir:enter-local");
                     }}
-                    more={() => (
-                      keepMe({ ...me, name: me.name?.trim() ?? "" }),
-                      go("add")
-                    )}
+                    more={() => go("add")}
                   />
                 ) : part === "local" ? (
                   <Nav st={st} open={go} />
@@ -389,128 +371,34 @@ function Swap({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
-function Who({
-  me,
-  setMe,
-  keepMe,
-  sysName,
+/** First launch with no servers configured: pure browser-shell choice between opening this
+ *  computer's own Iridium (where the server web page handles account creation & onboarding) or
+ *  connecting to an existing server. */
+function FirstLaunch({
   entering,
   note,
   enter,
   more,
 }: {
-  me: Me;
-  setMe: (m: Me) => void;
-  keepMe: (m: Me) => void;
-  sysName: string;
   entering: boolean;
   note: Note | null;
   enter: () => void;
   more: () => void;
 }) {
-  const [picture, setPicture] = useState<string | null>(null);
-  const file = useRef<HTMLInputElement>(null);
-  const drop = () =>
-    setPicture((old) => (old && URL.revokeObjectURL(old), null));
   return (
-    <>
-      <div className="flex flex-col items-center gap-4 pb-6">
-        <button
-          type="button"
-          aria-label={w("头像")}
-          onClick={() => file.current?.click()}
-          className="group g-press relative grid size-22 place-items-center overflow-hidden rounded-full g-disc text-ink-3"
-        >
-          {me.avatar ? (
-            <img
-              src={me.avatar}
-              alt=""
-              draggable={false}
-              className="size-full object-cover"
-            />
-          ) : (
-            <UserRound size={44} strokeWidth={1.5} />
-          )}
-          <FaceChangeOver size={88} />
-        </button>
-        <input
-          ref={file}
-          type="file"
-          accept="image/*"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f)
-              setPicture(
-                (old) => (
-                  old && URL.revokeObjectURL(old),
-                  URL.createObjectURL(f)
-                ),
-              );
-            e.target.value = "";
-          }}
-        />
-        <Fold state={picture ? "in" : "out"}>
-          {picture && (
-            <Crop
-              src={picture}
-              onCancel={drop}
-              labels={{ zoom: w("缩放"), cancel: w("取消"), done: w("完成") }}
-              onDone={(blob) => {
-                const r = new FileReader();
-                r.onload = () => (
-                  keepMe({ ...me, avatar: String(r.result) }),
-                  drop()
-                );
-                r.readAsDataURL(blob);
-              }}
-            />
-          )}
-        </Fold>
-        <form
-          className="flex w-full flex-col gap-2"
-          onSubmit={(e) => (e.preventDefault(), !entering && enter())}
-        >
-          <input
-            value={me.name ?? ""}
-            onChange={(e) => setMe({ ...me, name: e.target.value })}
-            onBlur={() => keepMe(me)}
-            onKeyDown={(e) =>
-              clipboardKeys(e, (v) => setMe({ ...me, name: v }))
-            }
-            placeholder={sysName || w("名字")}
-            aria-label={w("名字")}
-            spellCheck={false}
-            autoComplete="name"
-            className="h-10 rounded-lg g-field px-3 text-center text-sm outline-none select-text placeholder:text-ink-3"
-          />
-          <button
-            type="submit"
-            disabled={entering}
-            className="g-press flex h-10 items-center justify-center gap-2 rounded-lg bg-ink text-sm font-medium text-paper disabled:opacity-80"
-          >
-            {entering && <LoaderCircle size={15} className="animate-spin" />}
-            {w("开始")}
-          </button>
-        </form>
-        <Fold state={note && !note.server ? "in" : "out"}>
-          <p
-            className={cn(
-              "m-0 text-center text-xs",
-              note?.error ? "text-err" : "text-ink-3",
-            )}
-          >
-            {note?.text}
-          </p>
-        </Fold>
+    <div className="flex flex-col items-center gap-6 py-4 text-center">
+      <div className="g-picked grid size-16 place-items-center rounded-2xl text-ink">
+        <IrMark size={30} />
       </div>
-      <Row
-        icon={<Plus size={16} />}
-        title={w("添加服务器")}
-        onClick={more}
-        end={<ChevronRight size={16} className="text-ink-3" />}
+      <h1 className="m-0 text-[20px] font-semibold tracking-tight text-ink">Iridium</h1>
+      <Choice
+        no={{ children: w("连接已有服务器"), onClick: more, disabled: entering }}
+        go={{ children: w("打开本机"), onClick: enter, busy: entering }}
       />
-    </>
+      <Fold state={note && !note.server ? "in" : "out"}>
+        <p className={cn("m-0 text-center text-xs", note?.error ? "text-err" : "text-ink-3")}>{note?.text}</p>
+      </Fold>
+    </div>
   );
 }
 
@@ -702,9 +590,8 @@ function Servers({
 
       {mode === "local" && <Heading>{w("此电脑")}</Heading>}
       <Fold state={mode === "local" ? "in" : "out"}>
-        {/* 此电脑 (kumo, 2026-11-22): one row. Its lamp and state, the public address after it; at
-          its right two keys, no switches: 公网访问 (lit when on) and run or stop. Stopping, and
-          closing the public address, are pressed twice (docs/前端设计规范.md "确认在原处"). */}
+        {/* 此电脑 (kumo, 2026-11-22): one row. Its lamp and state; at its right run or stop.
+          Stopping is pressed twice (docs/前端设计规范.md "确认在原处"). */}
         <Row
           icon={
             <span className="grid size-9 place-items-center rounded-full g-disc text-ink-2">
@@ -729,26 +616,12 @@ function Servers({
                   }
                 />
                 {w(on ? (local?.status ?? "运行中") : "已停止")}
-                {on && st.public && st.publicAddress
-                    ? " · " + st.publicAddress.replace(/^https?:\/\//, "")
-                    : ""}
               </>
             )
           }
           onClick={local && on ? () => ask("ir:open:" + local.url) : undefined}
           end={
             <>
-              {/* 公网访问 (docs/public.md "桌面应用"): lit when on; pressed, this computer's page
-                  at 管理 › Iridium with it unfolded, where it is turned on or off. */}
-              {on && (
-                <IconKey
-                  label={w("公网访问")}
-                  onClick={() => ask("ir:public:show")}
-                  className={st.public ? "text-plus hover:text-plus" : "text-ink-4"}
-                >
-                  <Globe size={16} />
-                </IconKey>
-              )}
               {on ? (
                 <SureKey
                   label={w("停止")}
@@ -977,7 +850,10 @@ function AddField({
           aria-label={w("连接")}
           disabled={!v}
           onMouseDown={(e) => e.preventDefault()}
-          className="g-press grid size-9 shrink-0 place-items-center rounded-lg bg-ink text-paper transition-opacity disabled:opacity-25"
+          className={cn(
+            "g-press grid size-9 shrink-0 place-items-center rounded-lg transition-opacity",
+            v ? "g-picked text-ink" : "text-ink-3 opacity-45",
+          )}
         >
           <ArrowRight size={16} />
         </button>
@@ -1276,7 +1152,7 @@ function WordKey({ label, sure, run, danger }: { label: string; sure?: string; r
       onBlur={() => setArmed(false)}
       className={cn(
         "g-press h-7 rounded-md px-2.5 text-sm",
-        danger || armed ? "text-err hover:g-picked" : "bg-fill text-ink-2 hover:text-ink",
+        danger || armed ? "text-err hover:g-picked" : "text-ink-2 hover:g-picked hover:text-ink",
       )}
     >
       {armed ? sure : label}
@@ -1310,15 +1186,14 @@ function PageHead({ icon, title, sub, back }: { icon?: ReactNode; title: ReactNo
 }
 
 /** 此电脑 (Neon-ir #266): the app's own settings (外观 and 🎮, 语言: every Iridium's page in it the
- *  same; 缩放), this computer's Iridium (本机服务, in the rail or not, 公网访问), Beta 更新 (this
- *  computer's Iridium's, which the app's own update follows; kumo #595) and 更新. */
+ *  same; 缩放), this computer's Iridium (本机服务, in the rail or not) and 更新. */
 function HerePage({ st, note, back }: { st: State; note: Note | null; back?: () => void }) {
   const local = st.servers.find((s) => s.local);
   const on = !!local && st.server !== false;
   const status = on ? (local?.status ?? "运行中") : "已停止";
   const theme = st.theme === "dark" || st.theme === "light" ? st.theme : "auto";
   const lang = st.lang === "zh" || st.lang === "en" ? st.lang : navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en";
-  const address = st.publicAddress?.replace(/^https?:\/\//, "");
+  const shortcuts: Shortcuts = st.shortcuts ?? { previous: "Ctrl+Shift+Tab", next: "Ctrl+Tab", digits: "primary" };
   // 检查更新 pressed: 检查中 till the app answers (its state again: 已是最新, or what it found).
   const [looking, setLooking] = useState(false);
   useEffect(() => setLooking(false), [st]);
@@ -1338,7 +1213,6 @@ function HerePage({ st, note, back }: { st: State; note: Note | null; back?: () 
           ]}
         />
       </SetRow>
-      {/* A row of its own with a switch, as the pages' settings have it (kumo, 2ab1faa6). */}
       <SetRow label={w("风味装饰")}>
         <Switch on={!!st.fun} onChange={(v) => ask("ir:fun:" + (v ? "1" : "0"))} label={w("风味装饰")} />
       </SetRow>
@@ -1353,6 +1227,25 @@ function HerePage({ st, note, back }: { st: State; note: Note | null; back?: () 
           ]}
         />
       </SetRow>
+      <SetRow label={w("缩放")}>
+        <IconKey label={w("缩小")} onClick={() => ask("ir:zoom:out")}>
+          <Minus size={15} />
+        </IconKey>
+        <button type="button" aria-label={w("实际大小")} onClick={() => ask("ir:zoom:reset")} className="g-press w-11 rounded-md text-center text-sm text-ink-2 tabular-nums hover:text-ink">
+          {Math.round((st.zoom ?? 1) * 100)}%
+        </button>
+        <IconKey label={w("放大")} onClick={() => ask("ir:zoom:in")}>
+          <Plus size={15} />
+        </IconKey>
+      </SetRow>
+      <SetRow label={w("勿扰模式")}>
+        <Switch label={w("勿扰模式")} on={!!st.dnd} onChange={(v) => ask("ir:dnd:" + (v ? "on" : "off"))} />
+      </SetRow>
+      {st.os === "darwin" && (
+        <SetRow label={w("关闭窗口时隐藏程序坞图标")}>
+          <Switch label={w("关闭窗口时隐藏程序坞图标")} on={!!st.hideDock} onChange={(v) => ask("ir:hidedock:" + (v ? "on" : "off"))} />
+        </SetRow>
+      )}
       <SetRow label={w("本机服务")} sub={mine ? <span className={mine.error ? "text-err" : undefined}>{w(mine.text)}</span> : undefined}>
         <span className="text-sm text-ink-2">
           <Lamp color={!on ? DOT.none : status === "运行中" ? DOT.on : DOT.slow} />
@@ -1365,41 +1258,8 @@ function HerePage({ st, note, back }: { st: State; note: Note | null; back?: () 
           <Switch label={w("服务器栏显示此电脑")} on={!st.hideLocal} onChange={(v) => ask("ir:hidelocal:" + (v ? "off" : "on"))} />
         </SetRow>
       )}
-      {/* 公网访问 (docs/public.md "桌面应用"): its address, copied as pressed; turned on or off by
-          ir public; its details on this computer's page. */}
-      {on && (
-        <SetRow label={w("公网访问")}>
-          {st.public && address ? (
-            <>
-              <span className="max-w-48 truncate font-mono text-xs text-ink-2">{address}</span>
-              <IconKey label={w("复制地址")} onClick={() => ask("ir:copy:" + st.publicAddress)}>
-                <Copy size={14} />
-              </IconKey>
-            </>
-          ) : (
-            <span className="text-sm text-ink-3">{w("未开启")}</span>
-          )}
-          <IconKey label={w("详情")} onClick={() => ask("ir:public:show")}>
-            <Globe size={15} />
-          </IconKey>
-        </SetRow>
-      )}
-      <SetRow label={w("缩放")}>
-        <IconKey label={w("缩小")} onClick={() => ask("ir:zoom:out")}>
-          <Minus size={15} />
-        </IconKey>
-        <button type="button" aria-label={w("实际大小")} onClick={() => ask("ir:zoom:reset")} className="g-press w-11 rounded-md text-center text-sm text-ink-2 tabular-nums hover:text-ink">
-          {Math.round((st.zoom ?? 1) * 100)}%
-        </button>
-        <IconKey label={w("放大")} onClick={() => ask("ir:zoom:in")}>
-          <Plus size={15} />
-        </IconKey>
-      </SetRow>
-      {/* Turned, the app looks for its update again at once (检查中 till it answers). */}
-      <SetRow label={w("Beta 更新")}>
-        <Switch label={w("Beta 更新")} on={!!st.beta} onChange={(v) => (setLooking(true), ask("ir:beta:" + (v ? "on" : "off")))} />
-      </SetRow>
-      {/* 检查更新 a key that looks so (otae-c #1113: 已是最新 was pressed to look, and nobody knew). */}
+      <Heading className="mt-3">{w("快捷键")}</Heading>
+      <KeySettings keys={shortcuts} mac={st.os === "darwin"} />
       <SetRow label={w("更新")} sub={st.version && <span className="tabular-nums">Iridium App {st.version}</span>}>
         {st.updating ? (
           <span className="flex items-center gap-1.5 text-sm text-ink-3 tabular-nums">
@@ -1466,6 +1326,32 @@ function ServerPage({
           </span>
         </SetRow>
       )}
+      <Heading className="mt-2">{w("提醒")}</Heading>
+      <SetRow label={w("审批提醒")}>
+        <Segmented
+          label={w("审批提醒")}
+          value={s.approvalReminder || "popup"}
+          onChange={(v) => ask("ir:reminders:" + JSON.stringify({ url: s.url, kind: "approval", value: v }))}
+          items={[
+            { v: "popup", label: w("弹窗"), icon: <span className="text-xs">{w("弹窗")}</span> },
+            { v: "badge", label: w("仅角标"), icon: <span className="text-xs">{w("仅角标")}</span> },
+            { v: "silent", label: w("静默"), icon: <span className="text-xs">{w("静默")}</span> },
+          ]}
+        />
+      </SetRow>
+      <SetRow label={w("提及提醒")}>
+        <Segmented
+          label={w("提及提醒")}
+          value={s.mentionReminder || "notification"}
+          onChange={(v) => ask("ir:reminders:" + JSON.stringify({ url: s.url, kind: "mention", value: v }))}
+          items={[
+            { v: "notification", label: w("通知"), icon: <span className="text-xs">{w("通知")}</span> },
+            { v: "badge", label: w("仅角标"), icon: <span className="text-xs">{w("仅角标")}</span> },
+            { v: "silent", label: w("静默"), icon: <span className="text-xs">{w("静默")}</span> },
+          ]}
+        />
+      </SetRow>
+      <Heading className="mt-3">{w("授权操作")}</Heading>
       <SetRow label={w("授权操作")} sub={w("允许在这台电脑上操作")}>
         <Switch label={w("授权操作")} on={!!s.joined} onChange={(v) => terms({ joined: v })} />
       </SetRow>

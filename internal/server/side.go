@@ -13,6 +13,8 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/satori"
+	"github.com/kumoSleeping/iridium/internal/transcript"
 )
 
 // The carried state "side" (api.Side): every login's 收件箱 and 收藏 as rows, by its member, a
@@ -114,7 +116,7 @@ func (s *Server) sideGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func emptySide() api.Side {
-	return api.Side{Needs: []api.SideRow{}, Done: []api.SideRow{}, Running: []api.SideRow{}, Favs: []api.SideRow{}}
+	return api.Side{Requests: []api.SideRequest{}, Needs: []api.SideRow{}, Done: []api.SideRow{}, Running: []api.SideRow{}, Favs: []api.SideRow{}}
 }
 
 // sideInput is what every login's Side is made of alike.
@@ -122,6 +124,7 @@ type sideInput struct {
 	list  []api.Session
 	byID  map[string]api.Session
 	needs []api.Need
+	far   []api.SessionState
 	faces map[string]string
 	ws    map[int64]string // workspaces' names
 }
@@ -130,6 +133,9 @@ func (s *Server) sideInput() sideInput {
 	in := sideInput{list: s.m.Listed(), byID: map[string]api.Session{}, faces: s.facesNow(), ws: map[int64]string{}}
 	for _, x := range in.list {
 		in.byID[x.ID] = x
+	}
+	if s.far != nil {
+		in.far = s.far.FarStates()
 	}
 	var n api.Needs
 	if json.Unmarshal(s.hub.Get("needs"), &n) == nil {
@@ -315,11 +321,44 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 	}
 	// An entry for each row with a visible request; true if any of them is mine.
 	asked := map[string]bool{}
-	for _, n := range s.needsFor(c, in.needs) {
+	requests := s.needsFor(c, in.needs)
+	out.Badge = &api.SideBadge{}
+	for _, n := range requests {
+		if s.offerSideRequest(c, n) {
+			out.Requests = append(out.Requests, s.sideRequest(c, n, t))
+		}
 		if at := t.top(n.Session); n.Session != "" && at != "" && seen(at) {
 			asked[at] = asked[at] || owned(origin(n))
 		} else {
 			out.Asks++
+		}
+	}
+	for _, ss := range in.far {
+		if ss.Offline || len(ss.Asks) == 0 {
+			continue
+		}
+		for _, a := range s.approvalsOf(c, ss.Session, ss.Asks) {
+			card := a.Ask.Card
+			n := api.Need{ID: card.ID, Kind: api.NeedAsk, Session: a.Session, Name: a.Name, Asker: string(a.Agent), Card: card}
+			r := s.sideRequest(c, n, t)
+			if r.Channel == "" {
+				r.Channel = a.Session
+			}
+			out.Requests = append(out.Requests, r)
+		}
+	}
+	out.Badge.Approvals = len(out.Requests)
+	if len(ats) != 0 {
+		ms, err := s.st.UnreadMentions(p.member)
+		if err != nil {
+			s.logf("side mentions: %v", err)
+		}
+		for _, m := range ms {
+			if _, ok := ats[m.Channel]; !ok || !seen(m.Channel) || m.Seq <= unread[m.Channel].Read {
+				continue
+			}
+			text := transcript.FilesAsWords(satori.AtWords(satori.ForwardWords(m.Text), s.ch.Shown))
+			out.Mentions = append(out.Mentions, api.SideMention{Channel: m.Channel, Seq: m.Seq, Sender: m.Name, Text: head(strings.Join(strings.Fields(text), " "), 160)})
 		}
 	}
 	row := func(id string) api.SideRow { return s.sideRow(p, in, id, lamps[id], unread, ats) }
@@ -332,7 +371,11 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 		u := unread[x.ID]
 		// A message unread names me (not one to everyone): 需要你 too (otae-c #1042).
 		a, at := ats[x.ID]
-		atMe := at && !a.Everyone && u.Read < a.Seq
+		mentioned := at && u.Read < a.Seq
+		out.Badge.Mention = out.Badge.Mention || mentioned
+		out.Badge.Unread = out.Badge.Unread || u.N > 0
+		out.Badge.Running = out.Badge.Running || working[l]
+		atMe := mentioned && !a.Everyone
 		myAsk, hasRequest := asked[x.ID]
 		waiting := hasRequest || l == api.StatusWaiting
 		switch {
@@ -348,11 +391,15 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 		case u.Mine && u.N > 0:
 			done = append(done, row(x.ID))
 		}
+		if !waiting && !atMe && (mentioned || u.N > 0) && (working[l] || !u.Mine) {
+			out.Unread = append(out.Unread, row(x.ID))
+		}
 	}
 	recent := func(a, b api.SideRow) int { return cmp.Compare(b.UpdatedAt, a.UpdatedAt) }
 	slices.SortStableFunc(needs, recent)
 	slices.SortStableFunc(done, recent)
 	slices.SortStableFunc(going, recent)
+	slices.SortStableFunc(out.Unread, recent)
 	out.Needs, out.Done, out.Running = append(out.Needs, needs...), append(out.Done, done...), append(out.Running, going...)
 	if favs, err := s.st.Favorites(p.member); err == nil {
 		for _, id := range favs {
@@ -362,6 +409,90 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 		}
 	}
 	return out
+}
+
+func (s *Server) offerSideRequest(c caller, n api.Need) bool {
+	if n.Card == nil {
+		return true
+	}
+	approvers, configured := s.askApproversFor(n.Session)
+	request := strings.TrimPrefix(n.ID, "ask:"+n.Session+":")
+	_, routed := s.routedAsk(c, n.Session, request, approvers, configured, s.memberOf(c))
+	return routed
+}
+
+func (s *Server) sideRequest(c caller, n api.Need, t sideTree) api.SideRequest {
+	ch := t.top(n.Session)
+	if n.Kind == api.NeedAsk && (ch == "" || ch == n.Session) {
+		for _, id := range s.askScopeChannels(n.Session) {
+			if s.seesID(c, id) {
+				ch = id
+				break
+			}
+		}
+	}
+	entry := t.in.byID[ch]
+	name := cmp.Or(entry.Name, entry.Title)
+	if name == "" && ch != "" && s.ch != nil {
+		if info, found := s.ch.Channel(ch); found {
+			name = info.Name
+		}
+	}
+
+	r := api.SideRequest{ID: n.ID, Kind: n.Kind, Session: n.Session, Channel: ch, Agent: n.Asker,
+		Name: cmp.Or(name, n.Name), CreatedAt: n.CreatedAt}
+	if n.Card == nil {
+		r.Summary = n.Name
+		if n.Kind == api.NeedLoginJoin || n.Kind == api.NeedComputerLeave {
+			r.Allow, r.Deny = "allow", "deny"
+		}
+		return r
+	}
+	card := n.Card
+	r.Agent = cmp.Or(n.Name, n.Asker)
+	words := card.Summary
+	if card.Kind == "permission" && card.Title != "" {
+		words = append([]string{card.Title}, words...)
+	}
+	r.Summary = head(strings.Join(strings.Fields(strings.Join(words, " ")), " "), 180)
+	r.Allow, r.Deny = quickOptions(card)
+	return r
+}
+
+func quickOptions(c *api.Card) (string, string) {
+	if len(c.Multi) != 0 {
+		return "", ""
+	}
+	yes, no := "allow", "deny"
+	switch c.Kind {
+	case "plan":
+		yes, no = "approve", "reject"
+	case "permission":
+	default:
+		return "", ""
+	}
+	haveYes, haveNo := false, false
+	for _, o := range c.Options {
+		if o.Group != 0 {
+			return "", ""
+		}
+		switch o.ID {
+		case yes:
+			haveYes = true
+		case no:
+			haveNo = true
+		case "always":
+			if c.Kind != "permission" {
+				return "", ""
+			}
+		default:
+			return "", ""
+		}
+	}
+	if !haveYes || !haveNo {
+		return "", ""
+	}
+	return yes, no
 }
 
 func mapOf(l []api.Session) map[string]api.Session {

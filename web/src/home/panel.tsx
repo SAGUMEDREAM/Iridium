@@ -3,7 +3,7 @@
 // opens (the home page drew from it).
 import { useState, type ReactNode } from "react";
 import { useQuery } from "../api/query";
-import { agentsQ, useApps, useMachines, useUpdate, isComputer } from "../data";
+import { agentsQ, useApps, useMachines, useMe, useUpdate, isComputer } from "../data";
 import { t, useLang } from "../i18n";
 import { QuotaDetail } from "../chat/meters";
 import { quotaRead, useQuota } from "../quota";
@@ -59,6 +59,7 @@ function Runs({ has, done }: { has: Has; done: () => void }) {
 }
 
 function Status({ has, done }: { has: Has; done: () => void }) {
+  const me = useMe().data;
   const d = useApps().data;
   const machines = useMachines(true).filter((m) => has(m.name, m.os));
   const logins = (d?.logins ?? []).filter((l) => (l.approvedAt ?? 1) > 0 && has(l.name));
@@ -105,12 +106,14 @@ function Status({ has, done }: { has: Has; done: () => void }) {
       {has(t("home.stat.public"), t("home.stat.version")) && (
         <>
           <div className={HEAD}>{t("home.access")}</div>
-          <div className={cn(ROW, "hover:bg-transparent")}>
-            <span className="min-w-0 flex-1">{t("home.stat.public")}</span>
-            <span className="flex min-w-0 items-center gap-2 text-xs text-ink-3">
-              <PublicLine />
-            </span>
-          </div>
+          {me?.local && me?.admin && (
+            <div className={cn(ROW, "hover:bg-transparent")}>
+              <span className="min-w-0 flex-1">{t("home.stat.public")}</span>
+              <span className="flex min-w-0 items-center gap-2 text-xs text-ink-3">
+                <PublicLine />
+              </span>
+            </div>
+          )}
           <div className={cn(ROW, "hover:bg-transparent")}>
             <span className="min-w-0 flex-1">{t("home.stat.version")}</span>
             <span className="shrink-0 text-xs text-ink-3 tabular-nums">{[up?.current, up?.available && up.latest ? `→ ${up.latest}` : ""].filter(Boolean).join(" ")}</span>

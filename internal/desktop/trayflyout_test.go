@@ -1,19 +1,12 @@
 package desktop
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
+
+	"github.com/kumoSleeping/iridium/internal/api"
 )
 
 func TestBuildTrayPanelAndFlyoutOpts(t *testing.T) {
-	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"public":{"origin":"https://ir.example.com"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("IRIDIUM_CONFIG", cfgPath)
-
 	c := Config{
 		Theme:   "light",
 		Current: "https://b.example",
@@ -27,12 +20,19 @@ func TestBuildTrayPanelAndFlyoutOpts(t *testing.T) {
 		lamps: map[string]railLamps{
 			"https://b.example": {Running: true, Asks: 2, Unread: true},
 		},
-		side: sideState{sides: map[string]sideAt{"https://b.example": {Up: true}}},
+		side: sideState{sides: map[string]sideAt{
+			"https://b.example": {
+				Up: true,
+				Side: api.Side{
+					Requests: []api.SideRequest{{ID: "ask:s1:r1", Kind: api.NeedAsk, Name: "dev", Summary: "Run tests", Allow: "allow", Deny: "deny"}},
+				},
+			},
+		}},
 		todo: trayTodoState{n: 3},
 	}
 	st := u.buildTrayPanel(c)
-	if !st.localOn || st.publicURL != "https://ir.example.com" || st.todo != 3 {
-		t.Fatalf("header/todo state: localOn=%v pub=%q todo=%d", st.localOn, st.publicURL, st.todo)
+	if !st.localOn || st.todo != 3 || len(st.requests) != 1 || st.requests[0].ID != "ask:s1:r1" {
+		t.Fatalf("header/todo/requests state: localOn=%v todo=%d requests=%+v", st.localOn, st.todo, st.requests)
 	}
 	if len(st.servers) != 3 {
 		t.Fatalf("servers count: %d", len(st.servers))
@@ -43,8 +43,8 @@ func TestBuildTrayPanelAndFlyoutOpts(t *testing.T) {
 
 	c.NoServer = true
 	stopped := u.buildTrayPanel(c)
-	if stopped.localOn || stopped.publicURL != "" || stopped.localStatus != "已停止" {
-		t.Fatalf("stopped local state: localOn=%v pub=%q status=%q", stopped.localOn, stopped.publicURL, stopped.localStatus)
+	if stopped.localOn || stopped.localStatus != "已停止" {
+		t.Fatalf("stopped local state: localOn=%v status=%q", stopped.localOn, stopped.localStatus)
 	}
 
 	opts := trayFlyoutOpts(nil, nil)

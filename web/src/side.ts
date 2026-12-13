@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from "react";
 import type { Side, SideRow } from "./api/types.gen";
 import { ahead, aheadDone, behind } from "./chats";
+import { seek } from "./chat/channel/seek";
 import { ask, settleAfter } from "./irapp";
 import { openChat } from "./route";
 
@@ -19,7 +20,7 @@ const subs = new Set<() => void>();
 const sub = (f: () => void) => (subs.add(f), () => void subs.delete(f));
 
 window.addEventListener("ir-app", (e) => {
-  const d = (e as CustomEvent).detail as { side?: Sides; goto?: string; view?: string; ahead?: string; press?: boolean; behind?: boolean; inbox?: boolean };
+  const d = (e as CustomEvent).detail as { side?: Sides; goto?: string; view?: string; seq?: number; ahead?: string; press?: boolean; behind?: boolean; inbox?: boolean };
   // The tray's 待办 pressed (internal/desktop/traytodo.go): 待办 opened here.
   if (d.inbox) {
     inboxAsked = true;
@@ -36,6 +37,7 @@ window.addEventListener("ir-app", (e) => {
   // A row of this Iridium pressed in another's page: shown here, in the view it was pressed in.
   if (typeof d.goto === "string" && d.goto) {
     if (d.view) window.dispatchEvent(new CustomEvent("ir-side-view", { detail: d.view }));
+    if (typeof d.seq === "number" && d.seq > 0) seek(d.goto, d.seq);
     // Shown once its chat is drawn whole (irapp.ts settle), not before and then filled in.
     settleAfter(aheadDone(d.goto));
     openChat(d.goto);

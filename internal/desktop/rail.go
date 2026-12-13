@@ -173,6 +173,12 @@ func (u *ui) railRefresh() {
 			if railDark(c) {
 				rail.pal = railNight
 			}
+			u.side.Lock()
+			sides := map[string]sideAt{}
+			for k, v := range u.side.sides {
+				sides[k] = v
+			}
+			u.side.Unlock()
 			for _, a := range u.railOrder(c) {
 				s := c.server(a)
 				it := railItem{url: a, label: s.label(), local: s.Local, loggedIn: s.LoggedIn || s.Local && loopback(s.URL), face: faceImage(s.Face)}
@@ -187,6 +193,17 @@ func (u *ui) railRefresh() {
 				it.away, it.awayFront = ok, front
 				if l, ok := lamps[a]; ok && it.loggedIn {
 					it.running, it.asks, it.unread = l.Running, max(l.Asks, 0), l.Unread
+				}
+				if at, ok := sides[a]; ok && at.Up && it.loggedIn && at.Side.Badge != nil {
+					b := at.Side.Badge
+					it.running = it.running || b.Running
+					it.unread = it.unread || b.Unread || (b.Mention && s.MentionReminder != "silent")
+					if s.ApprovalReminder != "silent" {
+						it.asks = max(it.asks, b.Approvals)
+					}
+				}
+				if s.ApprovalReminder == "silent" {
+					it.asks = 0
 				}
 				rail.items = append(rail.items, it)
 			}

@@ -42,6 +42,7 @@ import { Assistant, Attached, clock, Compaction, EditedMark, Letter, Line, markD
 import { ShellRuns } from "../shell";
 import { chatLogoSize, useChatFace } from "../size";
 import { Stick, toEnd } from "../stick";
+import { EntryJump, useEntryUnread } from "./entryjump";
 import { justMade } from "./adding";
 import { Hand, HandDirectoryBar } from "./hand";
 import { WorkLine } from "../work";
@@ -68,7 +69,7 @@ import { FolderGone, NotJoined } from "./key";
 import { Face as ChannelFace, MemberFace } from "./face";
 import { AgentFace } from "./members";
 import { PersonCard, PersonMenu, useNamed } from "./person";
-import { ActorLink, NickLink, Nicks, NickWords, SeqRefs, type Seqs } from "./nick";
+import { ActorLink, nickBy, NickLink, Nicks, NickWords, SeqRefs, type Seqs } from "./nick";
 import { useRecalled } from "../reactions";
 import { lendWork, unlendWork } from "./workkey";
 import { useOver } from "../../keepover";
@@ -118,6 +119,7 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
   else if (had.current && !lost) setLost(true);
   if (real && lost) setLost(false);
   const [entry] = useState(() => channelLog(id));
+  const entryUnread = useEntryUnread(id);
   const log = entry.log;
   const [, redraw] = useState(0);
   const changed = () => redraw((n) => n + 1);
@@ -677,6 +679,19 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
             {!hold && <JoiningRows channel={id} msgs={log.msgs} />}
           </div>
         </Stick>
+        {!hold && log.loaded && entryUnread.at !== undefined && entryUnread.unread !== undefined && (
+          <EntryJump
+            id={id}
+            entry={entryUnread}
+            msgs={log.msgs}
+            groups={groups}
+            mine={(m) => m.author.kind === "person" && mine(m.author)}
+            scroller={scroller}
+            jump={jump}
+            nameOf={nameOf}
+            preview={(m) => plain(fromSatori(quoteText(m), (member) => nickBy(nicks, member)))}
+          />
+        )}
         {bar(s)}
         <div ref={stack} data-chat-composer-stack="" {...{ [PULL]: "" }} data-asking={asking || undefined} data-covered={sheet > 0 || undefined} data-sunk={(sheet > 0 && stackH > sheet - 16) || undefined} inert={sheet > 0} className={cn("g-turn-stay g-sink vt-stack phone-dock-inset absolute inset-x-0 bottom-0 px-2.5 sm:px-5", phone && sheet === 0 ? "z-41" : "z-10")}>
           <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[calc(44px+var(--phone-dock-bottom))] bg-[linear-gradient(to_bottom,transparent,var(--paper)_14px)]" />

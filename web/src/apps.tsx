@@ -498,6 +498,8 @@ const day = (ms: number) => {
 /** A login's passkeys, asked for ahead by whatever shows their count. */
 export const passkeysQ = (id: string) => ({ queryKey: ["passkeys", id], queryFn: () => api.passkeys(id) });
 
+import { usePasskeyFlow } from "./passkeyflow";
+
 /** A login's passkeys and the links waiting for a new device; add: a link for one more. */
 export function usePasskeys(login: Login) {
   const qc = useQueryClient();
@@ -506,17 +508,15 @@ export function usePasskeys(login: Login) {
     void qc.invalidateQueries({ queryKey: ["passkeys", login.id] });
     void qc.invalidateQueries({ queryKey: ["apps"] });
   };
-  // Bound on this device (passkeybind.ts): the login's own page alone.
-  const add = async () => {
-    try {
-      await (await import("./passkeybind")).bindPasskeyHere(login.id);
+  const flow = usePasskeyFlow(
+    login.id,
+    () => {
       toast(t("passkey.bound"));
       changed();
-    } catch (e) {
-      toast(t("passkey.add"), { error: true, description: errText(e) });
-    }
-  };
-  return { q, changed, add };
+    },
+    { onError: (description) => toast(t("passkey.add"), { error: true, description }) },
+  );
+  return { q, changed, add: flow.bind, busy: flow.busy, waiting: flow.waiting };
 }
 
 /** The rows of a login's passkeys (a new device's link is the devices', devices.tsx). */

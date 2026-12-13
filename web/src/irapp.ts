@@ -31,7 +31,6 @@ export type AppState = {
   updating?: boolean; // its restart pressed: being put in place (updatePct while fetched again)
   hasLocal?: boolean; // this computer's own Iridium is in the list
   server?: boolean; // this computer's own Iridium is on (ir server on|off)
-  public?: boolean; // it is on the internet (公网访问)
   title?: string; // this Iridium's name in the app (its windows' titles); "": Iridium
   os?: string; // the app's system: darwin, windows, linux
   rail?: boolean; // the app's own key is its window's rail (internal/desktop/rail.go): none here

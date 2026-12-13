@@ -27,6 +27,7 @@ import (
 // person) and public.origin. An app comes by pairing (pairing.go), or made by hand (appmake.go).
 func (s *Server) appRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/me", s.me)
+	mux.HandleFunc("POST /v1/internal/me/welcome", s.finishWelcome)
 	mux.HandleFunc("POST /v1/internal/local/login", s.localLogin)
 	mux.HandleFunc("GET /v1/internal/local/login", s.localLoginNow)
 	mux.HandleFunc("DELETE /v1/internal/local/login", s.localLogout)
@@ -79,7 +80,7 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/quota", s.nonGuestOnly(func(w http.ResponseWriter, r *http.Request) { reply(w, http.StatusOK, s.m.Quota()) }))
 	mux.HandleFunc("POST /v1/internal/quota/refresh", s.nonGuestOnly(s.quotaRefresh))
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/quota", s.manageOrGuest(s.sessionQuota))
-	mux.HandleFunc("GET /v1/internal/public", s.manage(s.publicState))
+	mux.HandleFunc("GET /v1/internal/public", s.localManage(s.publicState))
 	// Opening or closing the web layer: a person's ir at the host only (decision 3), never a login.
 	mux.HandleFunc("PUT /v1/internal/public", func(w http.ResponseWriter, r *http.Request) {
 		if !callerOf(r).machine() {
@@ -88,8 +89,9 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 		}
 		s.setPublic(w, r)
 	})
-	// Turning the public address on, step by step (public.Flow, docs/public.md): a person only.
-	mux.HandleFunc("POST /v1/internal/public/flow", s.admin(func(w http.ResponseWriter, r *http.Request) {
+	// Turning the public address on, step by step (public.Flow, docs/public.md): a direct local/LAN
+	// host admin or host CLI only, never an external login arriving via public.origin.
+	mux.HandleFunc("POST /v1/internal/public/flow", s.localAdmin(func(w http.ResponseWriter, r *http.Request) {
 		var req api.StartPublic
 		if !readJSON(w, r, &req) || !s.hasFlow(w) {
 			return
@@ -100,7 +102,7 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 		}
 		s.publicState(w, r)
 	}))
-	mux.HandleFunc("POST /v1/internal/public/flow/answer", s.admin(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/internal/public/flow/answer", s.localAdmin(func(w http.ResponseWriter, r *http.Request) {
 		var req api.PublicAnswer
 		if !readJSON(w, r, &req) || !s.hasFlow(w) {
 			return
@@ -111,7 +113,7 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 		}
 		s.publicState(w, r)
 	}))
-	mux.HandleFunc("POST /v1/internal/public/flow/retry", s.admin(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/internal/public/flow/retry", s.localAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if !s.hasFlow(w) {
 			return
 		}
@@ -121,7 +123,7 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 		}
 		s.publicState(w, r)
 	}))
-	mux.HandleFunc("DELETE /v1/internal/public", s.admin(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("DELETE /v1/internal/public", s.localAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if !s.hasFlow(w) {
 			return
 		}
@@ -225,6 +227,47 @@ func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
 		}
 		h(w, r)
 	}
+}
+
+// localPanel reports whether c is a host admin in person arriving directly at this machine (local
+// or private LAN browser, or host socket), never an external session arriving through public.origin.
+func (s *Server) localPanel(c caller) bool { return c.Host() && s.panel(c) }
+
+// localAdmin limits host-level configuration (such as public access) to direct local/LAN admins.
+func (s *Server) localAdmin(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.localPanel(callerOf(r)) {
+			forbid(w, errors.New("only a local host admin may change this"))
+			return
+		}
+		h(w, r)
+	}
+}
+
+// localManage allows direct local/LAN admins and host-socket managers (including local agents on a
+// manager's turn) to read host-level state, while blocking external public.origin logins.
+func (s *Server) localManage(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c := callerOf(r)
+		if !(c.Host() || c.socket) || !s.manager(c) {
+			forbid(w, errors.New("only a local host manager may read this"))
+			return
+		}
+		h(w, r)
+	}
+}
+
+func (s *Server) finishWelcome(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	if !c.person() || c.Login == "" {
+		forbid(w, errors.New("only a logged-in person finishes onboarding"))
+		return
+	}
+	if err := s.st.ClearWelcomePending(c.Login); err != nil {
+		s.error(w, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 var errApprove = errors.New("this request needs an authorized person")
@@ -652,6 +695,7 @@ func (s *Server) makeInvite(name string, slot inviteSlot) (*api.Invite, error) {
 // channels (the first-run link's: not a guest). Its row was made a guest; till this is done it
 // sees nothing. A channel gone since the invite was made is not given.
 func (s *Server) joined(j webapp.Joined) {
+	_ = s.st.SetWelcomePending(j.Endpoint.ID)
 	slot := readSlot(j.Perms)
 	if j.Setup {
 		who := s.personID(j.Endpoint.ID)
