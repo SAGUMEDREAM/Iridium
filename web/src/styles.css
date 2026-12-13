@@ -528,8 +528,8 @@ body {
   }
 }
 
-/* Subtle paper stage veil behind the phone bottom dock and the 8px seam under an open Sheet or
-   FileWindow, keeping the breathing seam crisp without leaking underlying chat text. */
+/* Subtle paper stage veil behind the phone bottom dock under an open FileWindow, synced with
+   dock presence so it never bleaches out the home dock during Sheet open/close. */
 .phone-stage-veil {
   position: fixed;
   inset-inline: 0;
@@ -542,6 +542,18 @@ body {
     color-mix(in srgb, var(--paper) 88%, transparent) 14px,
     var(--paper) 28px
   );
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+.phone-stage-veil[data-dock-steady] {
+  transition: none;
+}
+@starting-style {
+  .phone-stage-veil:not([data-dock-steady]) {
+    opacity: 0;
+  }
+}
+.phone-stage-veil[data-ending-style]:not([data-dock-steady]) {
+  opacity: 0;
 }
 
 /* Phone bottom sheet (sessions & settings): flush against left, right, and bottom edges with
@@ -556,9 +568,23 @@ body {
   overscroll-behavior: contain;
 }
 
+/* Seamless cross-overlay switching on PHONE: keep the backdrop solid and skip scale-bounce
+   pumping when hopping directly between dock panels (Sheet / Usage / Terminal / Files). */
+@media (max-width: 519px), (max-width: 767px) and (max-aspect-ratio: 4/5) {
+  :root[data-dock-swap] [data-window-shade]:not([data-ending-style]) {
+    opacity: 1;
+    transition: none;
+  }
+  :root[data-dock-swap] .win.g-unfold {
+    transform: none !important;
+    transition: opacity 90ms var(--ease-out) !important;
+  }
+}
+
 /* Mobile permanent bottom dock (mobilecapsule.tsx): shares the exact geometry tokens of the chat
    composer and home bar so opening a sheet or window never shifts its width, height, or edges.
-   Only opacity crossfades (no scale/translate jump) to keep the dock frame rock-steady. */
+   Only opacity crossfades when entering from a chat composer; stays rock-steady (data-dock-steady)
+   on Home and during direct overlay switches. */
 .mobile-capsule {
   left: var(--phone-dock-x);
   right: var(--phone-dock-r-x);
@@ -567,12 +593,15 @@ body {
   border-radius: var(--phone-dock-radius);
   transition: opacity var(--dur-1) var(--ease-out);
 }
+.mobile-capsule[data-dock-steady] {
+  transition: none;
+}
 @starting-style {
-  .mobile-capsule {
+  .mobile-capsule:not([data-dock-steady]) {
     opacity: 0;
   }
 }
-.mobile-capsule[data-ending-style] {
+.mobile-capsule[data-ending-style]:not([data-dock-steady]) {
   opacity: 0;
   pointer-events: none;
   transition-duration: var(--dur-1);

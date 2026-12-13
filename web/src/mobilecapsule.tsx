@@ -10,18 +10,19 @@
 //   State C: Damped 1:1 vertical swipe-up (>= 36px) to smoothly dismiss the active FileWindow
 //            (or swipe-down on the dock to close the open sessions Sheet).
 import { Archive, ArchiveRestore, ChevronUp } from "lucide-react";
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import type { Need, Status } from "./api/types.gen";
-import { closeAllWindows, useActiveWindows, type ActiveWindow } from "./file-window";
+import { beginDockSwap, closeAllWindows, closeWindows, openWindows, useActiveWindows, type ActiveWindow } from "./file-window";
 import { warmFileBrowser } from "./filebrowser-trigger";
 import { openGame } from "./game/open";
 import { t, useLang } from "./i18n";
 import { MobileDockBar, useHomeDock, type DockActive } from "./mobiledock";
+import { motion } from "./motion";
 import { createAt } from "./places";
 import { needTab, openUsage, useRoute, type Route } from "./route";
 import { useConfirms, useList } from "./store";
-import { hideTerm, openTermAt, useShownTerm } from "./tty/open";
+import { cachedTermAt, hideTerm, openTermAt, useShownTerm } from "./tty/open";
 import { agentName, cn, Lamp, lampOf, PHONE, sessionStatusText, useMedia, usePresence, useSure } from "./ui";
 
 export const SWIPE_CLOSE_PX = 36;
@@ -165,8 +166,51 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, fi
   const wins = useActiveWindows();
   const topOpen = phone ? [...wins].reverse().find((w) => w.popup && w.host && !w.closing) : undefined;
   const hostWin = topOpen ?? (phone ? [...wins].reverse().find((w) => w.host) : undefined);
-  const wantOpen = !!topOpen || (phone && sheetOpen);
+  const onHome = under.name === "home";
+
+  // Hold the dock cleanly above Sheet (z-45 over z-40) throughout Sheet's 220ms slide-down on
+  // Home so Sheet never slides over Home's z-0 dock, then hand off imperceptibly to Home's dock.
+  const [sheetHold, setSheetHold] = useState(false);
+  const [holdHue, setHoldHue] = useState<string>("");
+  const prevSheetRef = useRef(sheetOpen);
+  const sheetHoldTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    const wasOpen = prevSheetRef.current;
+    prevSheetRef.current = sheetOpen;
+    if (sheetOpen || topOpen || !phone || !onHome) {
+      clearTimeout(sheetHoldTimer.current);
+      if (sheetHold) setSheetHold(false);
+      return;
+    }
+    if (wasOpen) {
+      const h = document.querySelector<HTMLElement>("[data-sky]")?.style.getPropertyValue("--wave-h").trim() ?? "";
+      setHoldHue(h);
+      setSheetHold(true);
+      clearTimeout(sheetHoldTimer.current);
+      sheetHoldTimer.current = setTimeout(() => setSheetHold(false), motion.dur(3) + 20);
+    }
+  }, [sheetOpen, topOpen, phone, onHome]);
+  useEffect(() => () => clearTimeout(sheetHoldTimer.current), []);
+
+  // Hold wantOpen across direct dock-to-dock overlay swaps (Sheet <-> Usage <-> Terminal <-> Files)
+  // so the dock never dips into data-ending-style or blinks across portal handoffs.
+  const [swapHold, setSwapHold] = useState(false);
+  const swapHoldTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const startSwap = useCallback(() => {
+    beginDockSwap(260);
+    setSwapHold(true);
+    clearTimeout(swapHoldTimer.current);
+    swapHoldTimer.current = setTimeout(() => setSwapHold(false), 220);
+  }, []);
+  useEffect(() => () => clearTimeout(swapHoldTimer.current), []);
+
+  const wantOpen = !!topOpen || (phone && (sheetOpen || sheetHold || swapHold));
   const presence = usePresence(wantOpen);
+  const wasShownRef = useRef(false);
+  useEffect(() => {
+    wasShownRef.current = presence.shown;
+  }, [presence.shown]);
+  const steady = onHome || swapHold || sheetHold || (wantOpen && wasShownRef.current);
 
   const r = useRoute();
   const list = useList();
@@ -447,15 +491,23 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, fi
       );
     }
 
+    const showHomeTint = onHome && !topOpen && !sheetOpen && sheetHold;
     return (
       <div key="dock" data-capsule-state="idle" className="flex min-w-0 flex-1 items-stretch">
         <MobileDockBar
           active={activeDock}
+          homeTint={showHomeTint}
           quota={sums?.quota}
           onList={
             onSheet
               ? () => {
-                  if (topOpen) closeAllWindows();
+                  if (topOpen) {
+                    const prev = openWindows();
+                    startSwap();
+                    onSheet();
+                    closeWindows(prev);
+                    return;
+                  }
                   onSheet();
                 }
               : undefined
@@ -465,9 +517,11 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, fi
               closeTop();
               return;
             }
-            if (sheetOpen) onSheet?.();
-            if (topOpen) closeAllWindows();
+            const prev = openWindows();
+            startSwap();
             openUsage();
+            if (sheetOpen) onSheet?.();
+            closeWindows(prev);
           }}
           onTerm={
             shell
@@ -476,9 +530,19 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, fi
                     hideTerm();
                     return;
                   }
-                  if (sheetOpen) onSheet?.();
-                  if (topOpen) closeAllWindows();
-                  void openTermAt("");
+                  const prev = openWindows();
+                  const hadSheet = sheetOpen;
+                  startSwap();
+                  if (cachedTermAt("")) {
+                    void openTermAt("");
+                    if (hadSheet) onSheet?.();
+                    closeWindows(prev);
+                  } else {
+                    void openTermAt("").then(() => {
+                      if (hadSheet && sheetRef.current.open) sheetRef.current.toggle?.();
+                      closeWindows(prev);
+                    });
+                  }
                 }
               : undefined
           }
@@ -489,10 +553,12 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, fi
                     (onCloseFiles ?? closeTop)();
                     return;
                   }
-                  if (sheetOpen) onSheet?.();
-                  if (topOpen) closeAllWindows();
+                  const prev = openWindows();
+                  startSwap();
                   if (onOpenFiles) onOpenFiles();
                   else createAt({ path: "" });
+                  if (sheetOpen) onSheet?.();
+                  closeWindows(prev);
                 }
               : undefined
           }
@@ -513,14 +579,28 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, fi
     );
   };
 
+  const dockStyle =
+    onHome && !topOpen && !sheetOpen && sheetHold && holdHue
+      ? ({ "--wave-h": holdHue, "--wave-deep": `oklch(${document.documentElement.dataset.theme === "dark" ? "0.58" : "0.56"} 0.1 ${holdHue})` } as CSSProperties)
+      : undefined;
+
   return createPortal(
     <>
-      <div aria-hidden className={cn("phone-stage-veil", inWindow ? "z-54" : "z-39")} />
+      {inWindow && (
+        <div
+          aria-hidden
+          {...presence.attrs}
+          data-dock-steady={steady ? "" : undefined}
+          className="phone-stage-veil z-54"
+        />
+      )}
       <div
         ref={setRefs}
         {...presence.attrs}
         data-mobile-capsule=""
+        data-dock-steady={steady ? "" : undefined}
         inert={!wantOpen || undefined}
+        style={dockStyle}
         onPointerDown={onPointerDown}
         className={cn(
           "mobile-capsule glass thick float fixed flex items-stretch overflow-hidden text-sm text-ink select-none touch-pan-x [-webkit-touch-callout:none]",

@@ -181,10 +181,24 @@ export async function openShell(computer: string, cwd?: string): Promise<void> {
   }
 }
 
+/** Latest running pinned human shell at computer from the local terms cache, if already known. */
+export function cachedTermAt(computer: string): Term | undefined {
+  const list = queryClient.getQueryData<Term[]>(["terms"]);
+  return list
+    ?.filter((x) => !x.ended && !x.line && !x.session && (x.computer ?? "") === computer && x.pinned)
+    .sort((a, b) => b.started - a.started)[0];
+}
+
 /** The home's terminal key: the window on the latest person's shell still running at computer
  *  ("": Iridium's own) that is in the window's row (pinned); none, a new shell there (kumo, 2026-12-07: a
  *  new one at each press piled up). The row's + makes another. */
 export async function openTermAt(computer: string): Promise<void> {
+  const cached = cachedTermAt(computer);
+  if (cached) {
+    pickTerm(cached);
+    void Promise.all([loadTermWindow(), queryClient.invalidateQueries({ queryKey: ["terms"] })]).catch(() => {});
+    return;
+  }
   const n = ++asked;
   try {
     const [, list] = await Promise.all([loadTermWindow(), queryClient.fetchQuery({ ...termsQ, staleTime: 0 })]);

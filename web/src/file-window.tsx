@@ -36,12 +36,33 @@ const getWindows = () => windows;
 /** Subscribes to the stack of portal-mounted FileWindow instances (topmost opened last). */
 export const useActiveWindows = () => useSyncExternalStore(subscribeWindows, getWindows, getWindows);
 
-/** Closes every currently open FileWindow through its canonical Dialog.Close path. */
-export function closeAllWindows() {
-  for (let i = windows.length - 1; i >= 0; i--) {
-    const w = windows[i]!;
+/** Snapshot of currently open (non-closing) windows, used when swapping directly to another panel. */
+export const openWindows = (): ActiveWindow[] => windows.filter((w) => !w.closing);
+
+/** Closes a specific list of previously captured windows. */
+export function closeWindows(list: readonly ActiveWindow[]) {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const w = list[i]!;
     if (!w.closing) w.close();
   }
+}
+
+/** Closes every currently open FileWindow through its canonical Dialog.Close path. */
+export function closeAllWindows() {
+  closeWindows(windows);
+}
+
+let swapTimer: ReturnType<typeof setTimeout> | undefined;
+/** Marks a direct PHONE dock swap (Sheet / Usage / Terminal / Files) so the incoming panel
+ *  replaces the outgoing one cleanly without backdrop flash or scale-bounce pumping. */
+export function beginDockSwap(ms = 260) {
+  if (typeof document === "undefined") return;
+  document.documentElement.setAttribute("data-dock-swap", "");
+  clearTimeout(swapTimer);
+  swapTimer = setTimeout(() => {
+    document.documentElement.removeAttribute("data-dock-swap");
+    swapTimer = undefined;
+  }, ms);
 }
 
 /** Registers a non-Dialog floating overlay (such as the mobile three-piece Settings stage) into
@@ -123,8 +144,8 @@ export function useFloatingWindow(active: boolean, onClose: () => void) {
 export type WindowSize = "s" | "m" | "l" | "n" | "fit";
 
 /** Centered dialog shell for a file preview, the file browser and the windows like it; callers set
- *  its kind and layout. */
-export function FileWindow({ size = "m", className, children, onKeyDown }: { size?: WindowSize; className?: string; children: ReactNode; onKeyDown?: KeyboardEventHandler<HTMLDivElement> }) {
+ *  its kind and layout. keepMounted preserves rendered panel DOM while hidden for instant switching. */
+export function FileWindow({ size = "m", keepMounted, className, children, onKeyDown }: { size?: WindowSize; keepMounted?: boolean; className?: string; children: ReactNode; onKeyDown?: KeyboardEventHandler<HTMLDivElement> }) {
   const phone = useMedia(PHONE);
   const closeBtn = useRef<HTMLButtonElement | null>(null);
   const moRef = useRef<MutationObserver | null>(null);
@@ -154,8 +175,8 @@ export function FileWindow({ size = "m", className, children, onKeyDown }: { siz
     if (windows.includes(cur)) bumpWindows();
   }, []);
 
-  // Only register in the active window stack while DialogPortal has actually mounted Dialog.Popup
-  // (closed Dialog.Root siblings keep FileWindow mounted in React, with their portals unmounted).
+  // Only register in the active window stack while Dialog.Popup is actually visible (closed
+  // Dialog.Root siblings and hidden keepMounted portals stay out of the active stack).
   const setPopup = useCallback((el: HTMLDivElement | null) => {
     const cur = entryRef.current!;
     if (cur.popup === el) return;
@@ -163,18 +184,31 @@ export function FileWindow({ size = "m", className, children, onKeyDown }: { siz
     moRef.current = null;
     cur.popup = el;
     if (el) {
-      cur.closing = el.hasAttribute("data-closed") || el.hasAttribute("data-ending-style");
-      windows = [...windows.filter((w) => w !== cur), cur];
-      const mo = new MutationObserver(() => {
-        const shut = el.hasAttribute("data-closed") || el.hasAttribute("data-ending-style");
-        if (shut !== cur.closing) {
-          cur.closing = shut;
-          if (windows.includes(cur)) bumpWindows();
+      const sync = () => {
+        const hidden = el.hidden;
+        if (hidden) {
+          cur.closing = false;
+          if (windows.includes(cur)) {
+            windows = windows.filter((w) => w !== cur);
+            winSubs.forEach((f) => f());
+          }
+          return;
         }
-      });
-      mo.observe(el, { attributes: true, attributeFilter: ["data-closed", "data-ending-style"] });
+        const shut = el.hasAttribute("data-closed") || el.hasAttribute("data-ending-style");
+        const had = windows.includes(cur);
+        if (!had) {
+          cur.closing = shut;
+          windows = [...windows, cur];
+          winSubs.forEach((f) => f());
+        } else if (shut !== cur.closing) {
+          cur.closing = shut;
+          bumpWindows();
+        }
+      };
+      sync();
+      const mo = new MutationObserver(sync);
+      mo.observe(el, { attributes: true, attributeFilter: ["data-closed", "data-ending-style", "hidden"] });
       moRef.current = mo;
-      winSubs.forEach((f) => f());
     } else {
       cur.closing = false;
       if (windows.includes(cur)) {
@@ -203,9 +237,9 @@ export function FileWindow({ size = "m", className, children, onKeyDown }: { siz
   );
 
   return (
-    <DialogPortal>
-      <Dialog.Backdrop ref={setBackdrop} data-window-shade="" className="fixed inset-0 z-50 overflow-hidden overscroll-contain bg-paper/70 backdrop-blur-sm transition-opacity duration-(--dur-2) data-ending-style:opacity-0 data-starting-style:opacity-0" />
-      <Dialog.Popup ref={setPopup} onKeyDown={onKeyDown} data-win={size} className={cn("win g-unfold z-50 flex flex-col text-ink outline-none", className)}>
+    <DialogPortal keepMounted={keepMounted}>
+      <Dialog.Backdrop ref={setBackdrop} data-window-shade="" className="fixed inset-0 z-50 overflow-hidden overscroll-contain bg-paper/70 backdrop-blur-sm transition-opacity duration-(--dur-2) data-closed:pointer-events-none data-closed:z-49 data-ending-style:z-49 data-ending-style:opacity-0 data-starting-style:opacity-0 [&[hidden]]:hidden!" />
+      <Dialog.Popup ref={setPopup} onKeyDown={onKeyDown} data-win={size} className={cn("win g-unfold z-50 flex flex-col text-ink outline-none data-closed:pointer-events-none data-closed:z-49 data-ending-style:z-49 [&[hidden]]:hidden!", className)}>
         <div className={cn("relative flex min-h-0 flex-1 flex-col overflow-hidden bg-paper shadow-(--shadow-float)", phone ? "rounded-(--phone-dock-radius)" : "rounded-xl")}>
           {children}
           {/* Kept last inside the window so opening focus still lands on the content's own first control. */}

@@ -419,6 +419,8 @@ export function App() {
   const [filesHandle] = useState(() => Dialog.createHandle<BrowseAt>());
   const [filesRound, setFilesRound] = useState(0);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [filesEver, setFilesEver] = useState(false);
+  const lastFilesPayload = useRef<BrowseAt | undefined>(undefined);
   // The file browser and what is made from it (在此新建) are a non-guest's (docs/api.md
   // "身份"): a guest has neither key nor window.
   const filesAllowed = full;
@@ -432,23 +434,50 @@ export function App() {
     void settled().then(() => current && mayPrefetch() && warmFileBrowser({ machine: filesMachine, path: filesPath }));
     return () => { current = false; };
   }, [filesAllowed, filesMachine, filesPath]);
+  // On touch / PHONE layouts there is no hover prefetch before a dock tap: warm Usage data and
+  // the Terminal chunk once idle so switching Sheet <-> Usage <-> Terminal <-> Files never flashes.
+  useEffect(() => {
+    if (!phone) return;
+    let current = true;
+    void settled().then(() => {
+      if (!current || !mayPrefetch()) return;
+      usageAhead();
+      void loadTermWindow().catch(() => {});
+    });
+    return () => { current = false; };
+  }, [phone]);
   const files = filesAllowed
     ? { machine: filesMachine, path: filesPath, open: () => filesHandle.openWithPayload({ machine: filesMachine, path: filesPath }) }
     : undefined;
   const filesWindow = filesAllowed ? (
-    <Dialog.Root handle={filesHandle} onOpenChange={(on) => { setFilesOpen(on); if (on) setFilesRound((round) => round + 1); }}>
-      {({ payload }) => payload && (
-        <FileWindow className="@container">
-          <Suspense fallback={
-            <>
-              <Dialog.Title className="sr-only">{t("browse.title")}</Dialog.Title>
-              <p role="status" className="m-auto text-sm text-ink-3">{t("msg.loading")}</p>
-            </>
-          }>
-            <FileBrowser key={filesRound} machine={payload.machine ?? ""} path={payload.path} within={payload.within} workspace={payload.workspace} />
-          </Suspense>
-        </FileWindow>
-      )}
+    <Dialog.Root
+      handle={filesHandle}
+      onOpenChange={(on) => {
+        setFilesOpen(on);
+        if (on) {
+          setFilesEver(true);
+          if (!phone) setFilesRound((round) => round + 1);
+        }
+      }}
+    >
+      {({ payload }) => {
+        if (payload) lastFilesPayload.current = payload;
+        const active = payload ?? (phone && filesEver ? lastFilesPayload.current : undefined);
+        if (!active) return null;
+        const browserKey = phone ? `${active.machine ?? ""}\0${active.path}\0${active.within ?? ""}\0${active.workspace ?? ""}` : filesRound;
+        return (
+          <FileWindow keepMounted={phone && filesEver} className="@container">
+            <Suspense fallback={
+              <>
+                <Dialog.Title className="sr-only">{t("browse.title")}</Dialog.Title>
+                <p role="status" className="m-auto text-sm text-ink-3">{t("msg.loading")}</p>
+              </>
+            }>
+              <FileBrowser key={browserKey} machine={active.machine ?? ""} path={active.path} within={active.within} workspace={active.workspace} />
+            </Suspense>
+          </FileWindow>
+        );
+      }}
     </Dialog.Root>
   ) : undefined;
   // A confirmation pressed (in 待办): at its session, else the settings' page it is of.
@@ -525,9 +554,11 @@ export function App() {
   // layout as tall as it is there. One height whatever is chosen in it, room enough, more scrolling
   // within (kumo, 2026-11-25: never taller or shorter for a choice). Closed, the step that opened it
   // is gone back.
+  const [usageEver, setUsageEver] = useState(false);
+  if (r.name === "usage" && !usageEver) setUsageEver(true);
   const usageWindow = (
     <Dialog.Root open={r.name === "usage"} onOpenChange={(o) => !o && route().name === "usage" && stepBack()}>
-      <FileWindow className="@container">
+      <FileWindow keepMounted={phone && usageEver} className="@container">
         <Suspense fallback={<Waiting />}>
           <UsagePage />
         </Suspense>

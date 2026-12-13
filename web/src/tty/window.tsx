@@ -57,6 +57,13 @@ export default function TermWindow() {
   }
   tabs.sort(byStart);
   const at = currentTab(tabs, id, selected ?? undefined);
+  const lastAtRef = useRef<Term | undefined>(undefined);
+  if (at) lastAtRef.current = at;
+  else if (!tabs.length) lastAtRef.current = undefined;
+  const open = !!id && !!at;
+  // On PHONE, keep the live xterm view mounted while hidden so hopping Terminal <-> Usage <-> Files
+  // shows the exact screen buffer on frame 0 without reconnecting or flashing blank.
+  const pageAt = at ?? (phone && lastAtRef.current ? tabs.find((t) => t.id === lastAtRef.current!.id) ?? tabs[0] : undefined);
   useLayoutEffect(() => {
     if (!id || id === at?.id) return;
     if (at) pickTerm(at);
@@ -64,7 +71,7 @@ export default function TermWindow() {
   }, [id, at]);
   return (
     <Dialog.Root
-      open={!!id && !!at}
+      open={open}
       onOpenChange={(o, d) => {
         if (o) return;
         // Escape goes to the program (vi, a prompt), never shuts its window.
@@ -73,10 +80,10 @@ export default function TermWindow() {
       }}
     >
       {/* By the small viewport: a phone browser's bar sliding in or out does not resize it. */}
-      <FileWindow className="[--win-vh:100svh]">
+      <FileWindow keepMounted={phone && !!pageAt} className="[--win-vh:100svh]">
         {/* Presses in it are its own: not the page's under it in React's tree. */}
         <div className="contents" onClick={stop} onDoubleClick={stop} onContextMenu={stop} onPointerDown={stop} onMouseDown={stop} onTouchStart={stop}>
-          {at && <TermPage tabs={tabs} x={at} phone={phone} down={down.has(at.id)} onDown={onDown} />}
+          {pageAt && <TermPage tabs={tabs} x={pageAt} active={open} phone={phone} down={down.has(pageAt.id)} onDown={onDown} />}
         </div>
       </FileWindow>
     </Dialog.Root>
@@ -84,7 +91,7 @@ export default function TermWindow() {
 }
 
 /** Its body: the row of tabs with the head of the one shown, the terminals. */
-function TermPage({ tabs, x, phone, down, onDown }: { tabs: Term[]; x: Term; phone: boolean; down: boolean; onDown: (id: string, down: boolean) => void }) {
+function TermPage({ tabs, x, active, phone, down, onDown }: { tabs: Term[]; x: Term; active: boolean; phone: boolean; down: boolean; onDown: (id: string, down: boolean) => void }) {
   useLang();
   const me = useMe().data;
   const app = useApps().data?.apps.find((a) => (x.computer ? a.id === x.computer && !a.host : a.host));
@@ -140,8 +147,8 @@ function TermPage({ tabs, x, phone, down, onDown }: { tabs: Term[]; x: Term; pho
       </header>
       <div className="relative min-h-0 flex-1">
         {drawn.map((v) => (
-          <div key={v.id} aria-hidden={v.id !== seen || undefined} className={cn("absolute inset-0 flex flex-col", v.id !== seen && "pointer-events-none invisible")}>
-            <TermView x={v} on={v.id === seen} onDown={onDown} onDrew={drew} />
+          <div key={v.id} aria-hidden={!active || v.id !== seen || undefined} className={cn("absolute inset-0 flex flex-col", v.id !== seen && "pointer-events-none invisible")}>
+            <TermView x={v} on={active && v.id === seen} onDown={onDown} onDrew={drew} />
           </div>
         ))}
       </div>

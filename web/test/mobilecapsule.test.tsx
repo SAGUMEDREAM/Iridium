@@ -106,6 +106,7 @@ afterEach(() => {
   setCapsulePulse("ch1", null);
   setCapsuleBatch(null);
   showRole("");
+  document.documentElement.removeAttribute("data-dock-swap");
   document.body.innerHTML = "";
 });
 
@@ -400,7 +401,9 @@ describe("MobileCapsule States A, B, and C", () => {
 
     const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
     expect(cap).not.toBeNull();
-    expect(document.querySelector(".phone-stage-veil")).not.toBeNull();
+    // Flush Sheet owns a full paper floor to bottom:0, so no stage veil may paint over Home's dock.
+    expect(document.querySelector(".phone-stage-veil")).toBeNull();
+    expect(cap.hasAttribute("data-dock-steady")).toBe(true);
     const sheetBtn = cap.querySelector<HTMLButtonElement>("[data-dock-key='sheet']")!;
     expect(sheetBtn.getAttribute("aria-pressed")).toBe("true");
     expect(cap.querySelector("[data-dock-key='quota']")).not.toBeNull();
@@ -413,11 +416,47 @@ describe("MobileCapsule States A, B, and C", () => {
     act(() => filesBtn.click());
     expect(openedFiles).toBe(1);
     expect(sheetCloses).toBe(1);
+    expect(document.documentElement.hasAttribute("data-dock-swap")).toBe(true);
 
     pointer(cap, "pointerdown", 180, 760);
     pointer(window, "pointermove", 180, 804);
     pointer(window, "pointerup", 180, 804);
     expect(sheetCloses).toBe(2);
+  });
+
+  test("FileWindow keepMounted preserves panel DOM while hidden and excludes it from active dock host", async () => {
+    stubMedia({ phone: true });
+    let toggle!: (v: boolean) => void;
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      toggle = setOpen;
+      return (
+        <>
+          <Dialog.Root open={open} onOpenChange={setOpen}>
+            <FileWindow keepMounted>
+              <Dialog.Title>常驻窗口</Dialog.Title>
+              <div data-kept-body="">ready</div>
+            </FileWindow>
+          </Dialog.Root>
+          <MobileCapsule under={{ name: "home" }} onConfirm={() => {}} />
+        </>
+      );
+    }
+    draw(<Harness />);
+
+    expect(document.querySelector("[data-kept-body]")?.textContent).toBe("ready");
+    expect(document.querySelector(".phone-stage-veil")).not.toBeNull();
+    expect(document.querySelector("[data-mobile-capsule]")?.hasAttribute("data-dock-steady")).toBe(true);
+
+    await act(async () => {
+      toggle(false);
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    // Panel DOM stays mounted (closed/hidden) for instant reopen without remount flash.
+    expect(document.querySelector("[data-kept-body]")?.textContent).toBe("ready");
+    const popup = document.querySelector<HTMLElement>("[role='dialog']")!;
+    expect(popup.hasAttribute("data-closed") || popup.hidden).toBe(true);
+    expect(document.querySelector("[data-mobile-capsule]")).toBeNull();
   });
 
   test("compactQuotaBars merges multi-agent windows into two rows via barRows", () => {
