@@ -147,8 +147,8 @@ function TermMount() {
   );
 }
 const FileBrowser = part(() => loadFileBrowser().then((m) => m.default));
-/** The phone sheet's top drag zone, px: its header controls moved into the permanent bottom dock. */
-const SHEET_HEAD = 36;
+/** The phone sheet's top drag zone, px: covers the 28px handle strip plus top breathing room. */
+const SHEET_HEAD = 56;
 const Jump = part(() => import("./jump").then((m) => m.Jump));
 export const loadChat = ChatPage.load;
 // The address names a chat: its code and its first screen are asked for now, ahead of the first
@@ -704,10 +704,8 @@ export function App() {
               label={sheetView === "inbox" ? t("nav.inbox") : t("nav.sessions")}
               onHeight={setSheetH}
             >
-              {/* Header buttons (Inbox, Search, Plus, Settings, Usage) live in the horizontally
-                  scrollable permanent bottom dock; keep a clean top inset as the drag-resize zone. */}
+              {/* Top drag handle is rendered by Sheet itself; body holds Inbox or Sidebar directly. */}
               <div className="absolute inset-0 flex flex-col">
-                <div className="h-3 shrink-0" aria-hidden />
                 <div className="relative min-h-0 flex-1 overflow-hidden">
                   {sheetView === "inbox" ? (
                     <InboxList

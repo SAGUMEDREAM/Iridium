@@ -11,7 +11,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { useCallback, useEffect, useRef, useSyncExternalStore, type KeyboardEventHandler, type ReactNode } from "react";
 import { t } from "./i18n";
-import { usePhonePanelDrag } from "./sheet";
+import { PhoneDragHandle, usePhonePanelDrag } from "./sheet";
 import { cn, DialogPortal, IconKey, PHONE, useMedia } from "./ui";
 
 /** Mounted FileWindow portal instance tracked for MobileCapsule hosting and swipe-up dismissal. */
@@ -250,24 +250,27 @@ export function FileWindow({ size = "m", keepMounted, className, children, onKey
           phone ? "bg-transparent" : "bg-paper/70 backdrop-blur-sm",
         )}
       />
-      <Dialog.Popup ref={setPopup} onKeyDown={onKeyDown} data-win={size} className={cn("win g-unfold z-50 flex flex-col text-ink outline-none data-closed:pointer-events-none data-closed:z-39 data-ending-style:z-39 [&[hidden]]:hidden!", className)}>
+      <Dialog.Popup ref={setPopup} onKeyDown={onKeyDown} data-win={size} className={cn("win g-unfold group/win z-50 flex flex-col text-ink outline-none data-closed:pointer-events-none data-closed:z-39 data-ending-style:z-39 [&[hidden]]:hidden!", className)}>
         <div
           className={cn(
             "relative flex min-h-0 flex-1 flex-col overflow-hidden bg-paper",
             phone ? "rounded-t-(--radius-xl) border-t-[0.5px] border-edge pb-(--phone-stage-foot)" : "rounded-xl shadow-(--shadow-float)",
           )}
         >
-          {children}
-          {/* Kept last inside the window so opening focus still lands on the content's own first control. */}
-          <Dialog.Close
-            ref={closeBtn}
-            data-window-close=""
-            render={
-              <IconKey label={t("nav.close")} className="absolute top-2 right-2 z-20 pointer-coarse:top-1.5 pointer-coarse:right-1.5">
-                <X size={17} />
-              </IconKey>
-            }
-          />
+          {phone && size !== "fit" && <PhoneDragHandle />}
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            {children}
+            {/* Kept last inside the window so opening focus still lands on the content's own first control. */}
+            <Dialog.Close
+              ref={closeBtn}
+              data-window-close=""
+              render={
+                <IconKey label={t("nav.close")} className="absolute top-2 right-2 z-20 pointer-coarse:top-1.5 pointer-coarse:right-1.5">
+                  <X size={17} />
+                </IconKey>
+              }
+            />
+          </div>
         </div>
       </Dialog.Popup>
       {phone && <div ref={setHost} data-base-ui-portal="" className="contents" />}
