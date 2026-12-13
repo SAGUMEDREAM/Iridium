@@ -45,7 +45,8 @@ func (s *Server) facesSoon() {
 }
 
 // facesOnList works the faces out again as the list has other channels in it than before
-// (one made, one taken over): theirs are new to the state.
+// (one made, one taken over): theirs are new to the state, published at once so a newly joined
+// role never draws under ?v=n<count> for 100ms before its own ?v=<hash> arrives.
 func (s *Server) facesOnList(l []api.Session) {
 	var b strings.Builder
 	for _, x := range l {
@@ -59,17 +60,51 @@ func (s *Server) facesOnList(l []api.Session) {
 	s.faceIDs = b.String()
 	s.faceMu.Unlock()
 	if !same {
-		s.facesSoon()
+		s.hub.Set(facesKey, s.facesOf(l))
+	}
+}
+
+// publishSessionFace puts session id's current face version into "faces" at once so Satori join
+// and work events arriving ahead of the throttled session list already carry ?v=<hash>.
+func (s *Server) publishSessionFace(id string) {
+	st, err := s.ss.State(id)
+	if err != nil {
+		return
+	}
+	v := st.Face
+	if st.Channel {
+		_, v, _ = avatarIn(s.knownFaces(), id, st)
+	}
+	s.faceMu.Lock()
+	var cur map[string]string
+	if raw := s.hub.Get(facesKey); len(raw) > 0 {
+		_ = json.Unmarshal(raw, &cur)
+	}
+	if cur == nil {
+		cur = map[string]string{}
+	}
+	old, had := cur[id]
+	same := had && old == v
+	if !same {
+		cur[id] = v
+	}
+	s.faceMu.Unlock()
+	if !same {
+		s.hub.Set(facesKey, cur)
 	}
 }
 
 // facesNow is the state "faces" as it is now.
 func (s *Server) facesNow() map[string]string {
-	out := map[string]string{}
 	var l []api.Session
 	if json.Unmarshal(s.hub.Get("list"), &l) != nil {
-		return out
+		return map[string]string{}
 	}
+	return s.facesOf(l)
+}
+
+func (s *Server) facesOf(l []api.Session) map[string]string {
+	out := map[string]string{}
 	src := s.knownFaces()
 	for _, x := range l {
 		if !x.Hosted && !x.Channel {

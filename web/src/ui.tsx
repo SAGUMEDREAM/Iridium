@@ -1,6 +1,7 @@
 // Shared pieces (from the style sample, web/sample): tooltips that also open on long-press, the
 // popover shell, icon keys, agent logos with their status lamp, terminal avatars, switches.
 import { seedHue } from "./hues";
+import { keepPicBitmap, keptPicAny, keptPicExact, KeptBitmap } from "./piccache";
 import { PatternFace } from "./pattern";
 import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
@@ -690,7 +691,26 @@ export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabe
         // The host is Iridium itself: its mark, never a letter (the owner, 2026-11-15).
         <IrMark size={size} className="text-ink" />
       ) : src && broken !== src ? (
-        <img src={src} alt="" draggable={false} onError={() => setBroken(src)} className="size-full rounded-face object-cover" style={{ boxShadow: "inset 0 0 0 0.5px var(--edge)" }} />
+        (() => {
+          const exact = keptPicExact(src, size);
+          const cached = exact ?? keptPicAny(src, size);
+          return (
+            <>
+              {cached && <KeptBitmap b={cached} className="[box-shadow:inset_0_0_0_0.5px_var(--edge)]" />}
+              {!exact && (
+                <img
+                  src={src}
+                  alt=""
+                  draggable={false}
+                  onLoad={(e) => keepPicBitmap(e.currentTarget, src, size)}
+                  onError={() => setBroken(src)}
+                  className={cn("size-full rounded-face object-cover", cached && "opacity-0")}
+                  style={{ boxShadow: "inset 0 0 0 0.5px var(--edge)" }}
+                />
+              )}
+            </>
+          );
+        })()
       ) : pattern ? (
         // None of its own: a face made from the seed, not a letter (kumo, 2026-11-27).
         <PatternFace seed={pattern} size={size} />

@@ -97,3 +97,46 @@ func TestFacesKeptForGood(t *testing.T) {
 		t.Errorf("the host sees no faces")
 	}
 }
+
+func TestRoleJoinPublishesFaceSynchronously(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	var role api.Role
+	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Name: "Mr_Jun", Agent: api.AgentClaude, Avatar: "🦊"}, &role)
+	ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
+
+	var ms api.ChannelMembers
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Role: role.ID}, &ms)
+	var sid string
+	for _, m := range ms.Members {
+		if m.Session != "" {
+			sid = m.Session
+		}
+	}
+	if sid == "" {
+		t.Fatalf("no agent session in %+v", ms.Members)
+	}
+	wantVer := "g" + shortHash("🦊")
+	wantURL := agentFaceURL(sid, wantVer)
+
+	// Immediately on return (without sleeping 100ms for facesSoon), both "faces" and the channel's
+	// list row must carry the role's custom avatar version.
+	var faces map[string]string
+	_ = json.Unmarshal(l.s.hub.Get(facesKey), &faces)
+	if faces[sid] != wantVer {
+		t.Fatalf("faces[%s] = %q immediately after join, want %q", sid, faces[sid], wantVer)
+	}
+	l.s.m.SettleList()
+	var rows []api.Session
+	_ = json.Unmarshal(l.s.hub.Get("list"), &rows)
+	var chRow *api.Session
+	for i := range rows {
+		if rows[i].ID == ch {
+			chRow = &rows[i]
+		}
+	}
+	if chRow == nil || len(chRow.Agents) != 1 || chRow.Agents[0].Avatar != wantURL {
+		t.Fatalf("channel list row agents = %+v, want avatar %q", chRow, wantURL)
+	}
+}
+

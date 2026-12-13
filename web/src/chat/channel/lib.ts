@@ -269,7 +269,7 @@ export function msgOf(m: ChannelMessage): Msg | undefined {
   const author: Author = script
     ? { kind: "script", name: script }
     : u && w?.kind === "agent" && !m._data?.far
-      ? { kind: "agent", session: w.session!, nick: m.member?.nick || u.name || "", name: u._data?.runs ?? (w.node ? "" : (u.name ?? "")), ...(w.node ? { node: w.node, ...(u.avatar ? { avatar: u.avatar } : {}), ...(u._data?.agent ? { agent: u._data.agent as Agent } : {}) } : {}) }
+      ? { kind: "agent", session: w.session!, nick: m.member?.nick || u.name || "", name: u._data?.runs ?? (w.node ? "" : (u.name ?? "")), ...(u.avatar ? { avatar: u.avatar } : {}), ...(w.node ? { node: w.node, ...(u._data?.agent ? { agent: u._data.agent as Agent } : {}) } : {}) }
       : !u || !w || w.kind === "system"
         ? { kind: "none" }
         : { kind: "person", id: u.id, name: u.name ?? "", ...(m._data?.device ? { device: m._data.device } : {}), ...(w.node ? { node: w.node, ...(u.avatar ? { avatar: u.avatar } : {}) } : {}) };
