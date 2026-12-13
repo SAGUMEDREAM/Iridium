@@ -212,8 +212,12 @@ func (s *Server) atsOf(p person) api.ChannelAts {
 			if !s.remoteVisible(c, app, ch) {
 				delete(out, ch)
 			}
-		} else if !s.nonGuest(c) && !s.seesID(c, ch) {
-			delete(out, ch)
+		} else if !s.nonGuest(c) {
+			// A Link access update is handled on its reader. Checking a channel
+			// must not fetch the last speaker's state through the same reader.
+			if _, ok := s.ch.Channel(ch); !ok || !s.seenBy(c, api.Session{ID: ch, Channel: true}) {
+				delete(out, ch)
+			}
 		}
 	}
 	return out

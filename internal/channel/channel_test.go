@@ -64,6 +64,36 @@ func rig(t *testing.T) (*Service, *records, *store.Store) {
 	return s, r, st
 }
 
+// Building a channel preview must work even when the peer cannot answer
+// session requests, including before its first snapshot arrives.
+type noSessionReads struct {
+	Sessions
+	t *testing.T
+}
+
+func (r noSessionReads) State(id string) (*api.SessionState, error) {
+	r.t.Errorf("unexpected live session lookup for %s", id)
+	return nil, errors.New("peer unavailable")
+}
+
+func TestRemoteAgentNames(t *testing.T) {
+	t.Parallel()
+	s := New(nil, noSessionReads{t: t}, t.Logf)
+	var snapshot *api.SessionState
+	s.Far = func(string) (*api.SessionState, bool) { return snapshot, true }
+	if got := s.Shown("remote"); got != "agent" {
+		t.Fatalf("before the first snapshot: %q", got)
+	}
+	snapshot = &api.SessionState{Session: api.Session{ID: "remote", Agent: api.AgentClaude}, Model: "Opus 5.5"}
+	if got := s.Shown("remote"); got != "Opus 5.5" {
+		t.Fatalf("unnamed agent: %q", got)
+	}
+	snapshot.AgentName = "Ren"
+	if got := s.Shown("remote"); got != "Ren" {
+		t.Fatalf("named agent: %q", got)
+	}
+}
+
 func texts(ms []Message) string {
 	out := ""
 	for _, m := range ms {

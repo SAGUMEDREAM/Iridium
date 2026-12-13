@@ -630,7 +630,7 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 
 // linkAgentName is the name session's agent goes by at another Iridium: its login's there.
 func (s *Server) linkAgentName(session string) string {
-	return cmp.Or(s.ch.Name(session), s.ch.Display(session), "agent")
+	return s.ch.Shown(session)
 }
 
 // fromNode is raw, what Iridium app answered to method (or an event of its, "event"), its ids
