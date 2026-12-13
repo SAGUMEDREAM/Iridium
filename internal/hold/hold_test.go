@@ -331,6 +331,50 @@ func TestRestartFromSavedOffset(t *testing.T) {
 	}
 }
 
+func TestInReplay(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, hold.FileInLog)
+	content := "0 {\"id\":\"old\"}\n10 {\"id\":\"p1\"}\n25 {\"id\":\"p2\"}\n25 {\"id\":\"p3\"}\n"
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if sz := hold.InSize(dir); sz != int64(len(content)) {
+		t.Fatalf("InSize = %d, want %d", sz, len(content))
+	}
+	// Filter by fromOut=10 and cap endIn before the last line.
+	endIn := int64(len("0 {\"id\":\"old\"}\n10 {\"id\":\"p1\"}\n25 {\"id\":\"p2\"}\n"))
+	ir := hold.OpenInReplay(dir, 0, endIn, 10)
+	if ir == nil {
+		t.Fatal("OpenInReplay returned nil")
+	}
+	defer ir.Close()
+	var got []string
+	ir.DrainTo(9, func(b []byte) { got = append(got, string(b)) })
+	if len(got) != 0 {
+		t.Fatalf("drained before offset 10: %q", got)
+	}
+	ir.DrainTo(10, func(b []byte) { got = append(got, string(b)) })
+	if len(got) != 1 || got[0] != `{"id":"p1"}` {
+		t.Fatalf("at offset 10: %q", got)
+	}
+	ir.DrainTo(25, func(b []byte) { got = append(got, string(b)) })
+	if len(got) != 2 || got[1] != `{"id":"p2"}` {
+		t.Fatalf("at offset 25: %q", got)
+	}
+	// fromIn skips earlier process entries even with fromOut=0.
+	fromIn := int64(len("0 {\"id\":\"old\"}\n10 {\"id\":\"p1\"}\n"))
+	ir2 := hold.OpenInReplay(dir, fromIn, hold.InSize(dir), 0)
+	if ir2 == nil {
+		t.Fatal("OpenInReplay with fromIn returned nil")
+	}
+	defer ir2.Close()
+	var got2 []string
+	ir2.DrainTo(100, func(b []byte) { got2 = append(got2, string(b)) })
+	if len(got2) != 2 || got2[0] != `{"id":"p2"}` || got2[1] != `{"id":"p3"}` {
+		t.Fatalf("with fromIn: %q", got2)
+	}
+}
+
 // The holder under a supervisor of its own (macOS's launcher), as under systemd.
 func TestDetached(t *testing.T) {
 	testUnits(t, &platform.Detached{Dir: t.TempDir()})

@@ -96,6 +96,7 @@ type seenMeta struct {
 type procMeta struct {
 	Proc     int    `json:"proc"`
 	OutStart int64  `json:"outStart"`
+	InStart  int64  `json:"inStart,omitempty"`
 	Started  int64  `json:"started"`
 	Via      string `json:"via,omitempty"`
 }
@@ -478,7 +479,7 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 		return err
 	}
 	_ = os.Remove(filepath.Join(h.dir, fileStop))
-	pm := procMeta{Proc: proc, OutStart: hold.OutSize(h.dir), Started: time.Now().UnixMilli(), Via: via}
+	pm := procMeta{Proc: proc, OutStart: hold.OutSize(h.dir), InStart: hold.InSize(h.dir), Started: time.Now().UnixMilli(), Via: via}
 	if err := writeJSON(filepath.Join(h.dir, fileProc), pm); err != nil {
 		return err
 	}
@@ -506,7 +507,7 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 	h.drv.Attach(in.WriteLine, proc)
 	h.caught.Store(true)
 	m.wg.Add(1)
-	go h.loop(proc, pm.OutStart, pm.OutStart)
+	go h.loop(proc, pm.OutStart, pm.OutStart, nil)
 	go h.attached(ready)
 	h.logf("started (%s, process %d)", map[bool]string{true: "resumed", false: "new"}[o.Resume], proc)
 	// Its context begins again from the system prompt (docs/inputs.md "账"): the channels' ledgers
@@ -565,13 +566,17 @@ func (h *Hosted) adopt() error {
 			active = time.UnixMilli(seen.LastActive)
 		}
 	}
+	var inRep *hold.InReplay
+	if info, ok := agents.Get(h.meta.Agent); ok && info.Caps.ReplayInput {
+		inRep = hold.OpenInReplay(h.dir, pm.InStart, hold.InSize(h.dir), pm.OutStart)
+	}
 	h.mu.Lock()
 	h.in, h.live, h.lastActive, h.ready = in, true, active, ready
 	h.shownAt = shown
 	h.mu.Unlock()
 	h.drv.Attach(in.WriteLine, pm.Proc)
 	h.m.wg.Add(1)
-	go h.loop(pm.Proc, pm.OutStart, replay)
+	go h.loop(pm.Proc, pm.OutStart, replay, inRep)
 	go h.attached(ready)
 	h.logf("taken up (process %d)", pm.Proc)
 	return nil
@@ -600,14 +605,16 @@ func (h *Hosted) attached(ready chan struct{}) {
 
 // loop feeds the agent's output to the driver as it comes, from outStart; lines before replay
 // an earlier daemon saw. It ends with the process.
-func (h *Hosted) loop(proc int, outStart, replay int64) {
+func (h *Hosted) loop(proc int, outStart, replay int64, inRep *hold.InReplay) {
 	defer h.m.wg.Done()
+	defer inRep.Close()
 	tail := hold.NewTail(filepath.Join(h.dir, hold.FileOutLog), outStart, agents.MaxLine)
 	defer tail.Close()
 	feed := func() (int, bool) {
 		n := 0
 		err := tail.ReadLines(func(l hold.Line) {
 			n++
+			inRep.DrainTo(l.Off, h.drv.ReplayInput)
 			if l.Data == nil {
 				h.logf("skipping a line of %d bytes at %d", l.Len, l.Off)
 				return
@@ -621,6 +628,7 @@ func (h *Hosted) loop(proc int, outStart, replay int64) {
 			h.fed.Store(l.Off + l.Len)
 			h.drv.Feed(l.Data, l.Off < replay)
 		})
+		inRep.DrainTo(tail.Offset(), h.drv.ReplayInput)
 		h.replaying.Store(false)
 		if err != nil {
 			h.logf("reading out.log: %v", err)

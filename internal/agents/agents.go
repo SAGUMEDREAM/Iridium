@@ -152,7 +152,7 @@ var all = []Info{
 		Agent: api.AgentAgy, Name: "Antigravity",
 		Caps: agent.Caps{
 			Modes: agy.Modes, DefaultMode: agy.DefaultMode, ModeSwitch: "now", Efforts: agy.Efforts, ModelEfforts: true,
-			Quota: true, Effort: true,
+			Quota: true, Effort: true, ReplayInput: true,
 		},
 		OwnID: true, OwnRecord: true, ModelNamed: true, KeepsPrompt: true,
 		New: func(emit func(agent.Event), logf func(string, ...any)) agent.Driver {

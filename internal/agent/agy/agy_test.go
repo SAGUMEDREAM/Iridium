@@ -579,6 +579,100 @@ func TestTakenUp(t *testing.T) {
 	}
 }
 
+// Live 2026-12-13: a process taken up mid-turn whose earlier prompt was not in outstanding is
+// steered by this daemon; agy 1.5.17 answers the earlier prompt with stopReason end_turn AND
+// usage populated. Because the new prompt is still in outstanding, the earlier prompt's answer
+// must not end the turn prematurely or split the in-progress message/thought.
+func TestTakenUpSteerWithUsageDoesNotEndTurn(t *testing.T) {
+	r := newRig(t)
+	r.d.Attach(r.write, 3)
+	for _, l := range []string{
+		`{"jsonrpc":"2.0","result":` + openedJSON + `,"id":"ir-aa-2"}`,
+		upd(`{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"thinking part 1 "}}`),
+	} {
+		r.d.Feed([]byte(l), true)
+	}
+	r.take()
+	if r.d.State() != agent.Running {
+		t.Fatalf("state %s", r.d.State())
+	}
+	send(t, r.d, "in-2", "steer after restart")
+	r.next("session/prompt")
+	r.take()
+
+	// Earlier daemon's prompt answers end_turn WITH usage as agy 1.5.17 takes in-2.
+	r.feed(`{"jsonrpc":"2.0","result":{"stopReason":"end_turn","usage":{"inputTokens":100,"outputTokens":20}},"id":"old-1"}`)
+	evs := r.take()
+	if r.d.State() != agent.Running {
+		t.Fatalf("earlier prompt's answer ended the turn while in-2 was outstanding: state=%s", r.d.State())
+	}
+	if te := find[agent.TurnEnd](evs); len(te) != 0 {
+		t.Fatalf("unexpected premature TurnEnd: %+v", te)
+	}
+	if rs := records(evs); len(rs) != 0 {
+		t.Fatalf("thought split prematurely: %+v", rs)
+	}
+	if u := find[agent.TurnUsage](evs); len(u) != 1 || u[0].Tokens.Input != 100 {
+		t.Fatalf("TurnUsage %+v", u)
+	}
+
+	// The thought finishes, then in-2 is recorded, then the reply arrives and in-2 finishes.
+	r.feed(
+		upd(`{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"part 2"}}`),
+		upd(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"got it"}}`),
+		`{"jsonrpc":"2.0","result":{"stopReason":"end_turn","usage":{"inputTokens":50,"outputTokens":10}},"id":"in-2"}`,
+	)
+	evs = r.take()
+	if r.d.State() != agent.Idle {
+		t.Fatalf("state %s, want idle", r.d.State())
+	}
+	if te := find[agent.TurnEnd](evs); len(te) != 1 || te[0].Reply != "got it" {
+		t.Fatalf("TurnEnd %+v", te)
+	}
+	var kinds []string
+	for _, e := range records(evs) {
+		kinds = append(kinds, e.Kind+":"+e.Text)
+	}
+	if want := []string{"thinking:thinking part 1 part 2", "user:steer after restart", "assistant:got it"}; !slices.Equal(kinds, want) {
+		t.Fatalf("records %q, want %q", kinds, want)
+	}
+}
+
+// When two prompts were sent by an earlier daemon before a restart, ReplayInput restores both
+// ids into outstanding so the first prompt's end_turn (even with usage, as in agy 1.5.17) does
+// not end the turn before the second finishes.
+func TestTakenUpReplayInputTwoPrompts(t *testing.T) {
+	r := newRig(t)
+	r.d.Attach(r.write, 3)
+	r.d.Feed([]byte(`{"jsonrpc":"2.0","result":`+openedJSON+`,"id":"ir-aa-2"}`), true)
+	r.d.ReplayInput([]byte(`{"jsonrpc":"2.0","id":"old-1","method":"session/prompt","params":{"sessionId":"` + sid + `","prompt":[{"type":"text","text":"one"}]}}`))
+	r.d.Feed([]byte(upd(`{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"working"}}`)), true)
+	r.d.ReplayInput([]byte(`{"jsonrpc":"2.0","id":"old-2","method":"session/prompt","params":{"sessionId":"` + sid + `","prompt":[{"type":"text","text":"two"}]}}`))
+	r.take()
+
+	// After restart: old-1 returns end_turn WITH usage; old-2 is still outstanding.
+	r.feed(`{"jsonrpc":"2.0","result":{"stopReason":"end_turn","usage":{"inputTokens":100,"outputTokens":10}},"id":"old-1"}`)
+	evs := r.take()
+	if r.d.State() != agent.Running {
+		t.Fatalf("old-1 ended the turn while old-2 was still outstanding: state=%s", r.d.State())
+	}
+	if te := find[agent.TurnEnd](evs); len(te) != 0 {
+		t.Fatalf("unexpected TurnEnd: %+v", te)
+	}
+
+	r.feed(
+		upd(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"done"}}`),
+		`{"jsonrpc":"2.0","result":{"stopReason":"end_turn","usage":{"inputTokens":20,"outputTokens":5}},"id":"old-2"}`,
+	)
+	evs = r.take()
+	if r.d.State() != agent.Idle {
+		t.Fatalf("state %s, want idle", r.d.State())
+	}
+	if te := find[agent.TurnEnd](evs); len(te) != 1 || te[0].Reply != "done" {
+		t.Fatalf("TurnEnd %+v", te)
+	}
+}
+
 func TestSignedOut(t *testing.T) {
 	r := newRig(t)
 	prog := filepath.Join(t.TempDir(), "agy")

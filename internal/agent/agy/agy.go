@@ -1078,9 +1078,31 @@ type stopped struct {
 	} `json:"usage"`
 }
 
+// ReplayInput restores session/prompt request ids an earlier daemon wrote to stdin before
+// out.log at or after their offset is replayed, so responses to those prompts are matched in
+// outstanding instead of falling back to the heuristic for unknown ids.
+func (d *Driver) ReplayInput(line []byte) {
+	var f struct {
+		ID     json.RawMessage `json:"id"`
+		Method string          `json:"method"`
+	}
+	if json.Unmarshal(line, &f) != nil || f.Method != "session/prompt" || len(f.ID) == 0 {
+		return
+	}
+	id := idText(f.ID)
+	if id == "" {
+		return
+	}
+	d.mu.Lock()
+	if !slices.Contains(d.outstanding, id) {
+		d.outstanding = append(d.outstanding, id)
+	}
+	d.mu.Unlock()
+}
+
 // response: an answer to a request. A prompt's ends the turn when it answers the last prompt sent;
-// one of an earlier daemon's (a process taken up) when it carries usage or is not end_turn (agy
-// answers a prompt another joined at once, end_turn without usage).
+// one of an earlier daemon's whose id was not restored from in.log ends the turn only when no
+// prompt sent since is still outstanding and it carries usage or is not end_turn.
 func (d *Driver) response(f *frame, replay bool) {
 	id := idText(f.ID)
 	if ch, ok := d.pending[id]; ok {
@@ -1119,7 +1141,9 @@ func (d *Driver) response(f *frame, replay bool) {
 			// A prompt refused: it never joins the conversation.
 			d.outstanding = slices.Delete(d.outstanding, i, i+1)
 			d.take1(id)
-			d.EmitLocked(agent.ProtocolError{Reason: "unexpected", Detail: "agy refused a message: " + f.Error.Message})
+			if !replay {
+				d.EmitLocked(agent.ProtocolError{Reason: "unexpected", Detail: "agy refused a message: " + f.Error.Message})
+			}
 			if len(d.outstanding) == 0 && d.starting && d.state == agent.Idle {
 				d.starting = false
 			}
@@ -1156,7 +1180,7 @@ func (d *Driver) response(f *frame, replay bool) {
 		d.outstanding = slices.Delete(d.outstanding, i, i+1)
 		last = len(d.outstanding) == 0
 	} else {
-		last = s.Usage != nil || s.StopReason != "end_turn"
+		last = len(d.outstanding) == 0 && (s.Usage != nil || s.StopReason != "end_turn")
 	}
 	if u := s.Usage; u != nil {
 		d.EmitLocked(agent.TurnUsage{Tokens: agent.Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}, Context: d.context})
@@ -1167,9 +1191,11 @@ func (d *Driver) response(f *frame, replay bool) {
 		}
 		// One joined the turn (agy 1.5.10 says no more of it). It comes in where what is being
 		// written ends (sealLocked), at once if nothing is.
-		d.due++
-		if d.text.Len() == 0 && d.thought.Len() == 0 {
-			d.sealLocked()
+		if !replay && len(d.joined) > d.due {
+			d.due++
+			if d.text.Len() == 0 && d.thought.Len() == 0 {
+				d.sealLocked()
+			}
 		}
 		return
 	}

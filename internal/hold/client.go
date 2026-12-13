@@ -1,6 +1,7 @@
 package hold
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -70,6 +71,111 @@ func OutSize(dir string) int64 {
 		return 0
 	}
 	return st.Size()
+}
+
+// InSize is in.log's length, 0 if there is none.
+func InSize(dir string) int64 {
+	st, err := os.Stat(filepath.Join(dir, FileInLog))
+	if err != nil {
+		return 0
+	}
+	return st.Size()
+}
+
+// InReplay streams lines recorded in in.log by an earlier daemon (from fromIn to endIn, with
+// recorded out.log offset >= fromOut), yielding each before output at or after its out.log
+// offset is replayed. Not safe for concurrent use.
+type InReplay struct {
+	f       *os.File
+	r       *bufio.Reader
+	fromOut int64
+	have    bool
+	outOff  int64
+	data    []byte
+}
+
+// OpenInReplay opens in.log in dir for lines written between byte offsets [fromIn, endIn) whose
+// recorded out.log offset is at least fromOut. Returns nil if there are no matching lines.
+func OpenInReplay(dir string, fromIn, endIn, fromOut int64) *InReplay {
+	if endIn <= fromIn {
+		return nil
+	}
+	f, err := os.Open(filepath.Join(dir, FileInLog))
+	if err != nil {
+		return nil
+	}
+	if fromIn > 0 {
+		if _, err := f.Seek(fromIn, io.SeekStart); err != nil {
+			_ = f.Close()
+			return nil
+		}
+	}
+	ir := &InReplay{
+		f:       f,
+		r:       bufio.NewReaderSize(io.LimitReader(f, endIn-fromIn), 64<<10),
+		fromOut: fromOut,
+	}
+	ir.advance()
+	if !ir.have {
+		ir.Close()
+		return nil
+	}
+	return ir
+}
+
+func (ir *InReplay) advance() {
+	ir.have, ir.data = false, nil
+	for {
+		line, err := ir.r.ReadBytes('\n')
+		if len(line) == 0 || line[len(line)-1] != '\n' {
+			return
+		}
+		line = bytes.TrimSuffix(line, []byte{'\n'})
+		sp := bytes.IndexByte(line, ' ')
+		if sp <= 0 {
+			if err != nil {
+				return
+			}
+			continue
+		}
+		off, parseErr := strconv.ParseInt(string(line[:sp]), 10, 64)
+		if parseErr != nil || off < ir.fromOut {
+			if err != nil {
+				return
+			}
+			continue
+		}
+		ir.have = true
+		ir.outOff = off
+		ir.data = line[sp+1:]
+		return
+	}
+}
+
+// DrainTo calls fn for every recorded input line whose out.log offset is <= outOff.
+func (ir *InReplay) DrainTo(outOff int64, fn func([]byte)) {
+	if ir == nil {
+		return
+	}
+	for ir.have && ir.outOff <= outOff {
+		fn(ir.data)
+		ir.advance()
+	}
+	if !ir.have {
+		ir.Close()
+	}
+}
+
+// Close releases the underlying file.
+func (ir *InReplay) Close() {
+	if ir == nil || ir.f == nil {
+		return
+	}
+	_ = ir.f.Close()
+	ir.f = nil
+	ir.r = nil
+	ir.have = false
+	ir.data = nil
 }
 
 // ErrNoHolder: no holder has the input pipe open, so nothing written would reach an agent.

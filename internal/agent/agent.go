@@ -135,6 +135,9 @@ type Driver interface {
 	// Feed is one whole line of the attached process's output. replay: an earlier daemon saw it;
 	// it only brings state back and is never answered.
 	Feed(line []byte, replay bool)
+	// ReplayInput is one whole line an earlier daemon wrote to the attached process's stdin
+	// (Caps.ReplayInput), delivered before output at or after its recorded out.log offset.
+	ReplayInput(line []byte)
 	// Detach: the process ended. Requests waiting on it fail.
 	Detach()
 	Send(ctx context.Context, m Message) error
