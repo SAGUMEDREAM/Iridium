@@ -204,9 +204,9 @@ export function FileWindow({ size = "m", className, children, onKeyDown }: { siz
 
   return (
     <DialogPortal>
-      <Dialog.Backdrop ref={setBackdrop} data-window-shade="" className="fixed inset-0 z-50 bg-paper/70 backdrop-blur-sm transition-opacity duration-(--dur-2) data-ending-style:opacity-0 data-starting-style:opacity-0" />
+      <Dialog.Backdrop ref={setBackdrop} data-window-shade="" className="fixed inset-0 z-50 overflow-hidden overscroll-contain bg-paper/70 backdrop-blur-sm transition-opacity duration-(--dur-2) data-ending-style:opacity-0 data-starting-style:opacity-0" />
       <Dialog.Popup ref={setPopup} onKeyDown={onKeyDown} data-win={size} className={cn("win g-unfold z-50 flex flex-col text-ink outline-none", className)}>
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-paper shadow-(--shadow-float)">
+        <div className={cn("relative flex min-h-0 flex-1 flex-col overflow-hidden bg-paper shadow-(--shadow-float)", phone ? "rounded-(--phone-dock-radius)" : "rounded-xl")}>
           {children}
           {/* Kept last inside the window so opening focus still lands on the content's own first control. */}
           {phone && (

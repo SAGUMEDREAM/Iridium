@@ -43,7 +43,7 @@ import { ShellRuns } from "../shell";
 import { chatLogoSize, useChatFace } from "../size";
 import { Stick, toEnd } from "../stick";
 import { justMade } from "./adding";
-import { Hand } from "./hand";
+import { Hand, HandDirectoryBar } from "./hand";
 import { WorkLine } from "../work";
 import { agentRow, askQueue, atWords, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Did, type Msg, type Work, eventParts, eventBy, eventSelf, isEvent, personName, type EventWords } from "./lib";
 import { channelLog } from "./log";
@@ -676,8 +676,8 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
           </div>
         </Stick>
         {bar(s)}
-        <div ref={stack} data-chat-composer-stack="" {...{ [PULL]: "" }} data-asking={asking || undefined} data-covered={sheet > 0 || undefined} data-sunk={(sheet > 0 && stackH > sheet - 16) || undefined} inert={sheet > 0} className="g-turn-stay g-sink vt-stack absolute inset-x-0 bottom-0 z-10 px-2.5 pb-[max(14px,calc(env(safe-area-inset-bottom)+6px))] sm:px-5">
-          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[calc(44px+max(14px,calc(env(safe-area-inset-bottom)+6px)))] bg-[linear-gradient(to_bottom,transparent,var(--paper)_14px)]" />
+        <div ref={stack} data-chat-composer-stack="" {...{ [PULL]: "" }} data-asking={asking || undefined} data-covered={sheet > 0 || undefined} data-sunk={(sheet > 0 && stackH > sheet - 16) || undefined} inert={sheet > 0} className="g-turn-stay g-sink vt-stack phone-dock-inset absolute inset-x-0 bottom-0 z-10 px-2.5 sm:px-5">
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[calc(44px+var(--phone-dock-bottom))] bg-[linear-gradient(to_bottom,transparent,var(--paper)_14px)]" />
           {/* data-pick-host: its rows give way to 选择文字's bar while words are picked (chat/picktext.tsx). */}
           <div data-pick-host className="chat-scope relative mx-auto max-w-(--chat-w)">
             <ShellRuns s={s} />
@@ -690,6 +690,9 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
               ) : null;
             })}
             <AskQueue agents={agents} states={agents.map((a) => stateAt(a.session))} asks={asks} cwd={s.cwd} off={!may} />
+            {may && !s.gone && !picked && (
+              <HandDirectoryBar channel={id} show={!hold && !sent.length && !agents.length && !farAgents.length && (log.loaded ? !log.msgs.length : justMade(id))} />
+            )}
             {!may ? (
               <NotJoined />
             ) : s.gone ? (

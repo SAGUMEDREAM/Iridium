@@ -17,6 +17,9 @@ import { api, queryClient } from "../src/api/client";
 import type { ManagedAgent, Me, Need } from "../src/api/types.gen";
 import { FileWindow } from "../src/file-window";
 import { setLang, t } from "../src/i18n";
+import { HandDirectoryBar } from "../src/chat/channel/hand";
+import { toggle, undeal } from "../src/chat/channel/picks";
+import { compactQuotaPeaks } from "../src/mobiledock";
 import { MobileCapsule, setCapsuleBatch, setCapsulePulse } from "../src/mobilecapsule";
 import { RoleBoard } from "../src/roleboard";
 import { showRole } from "../src/rolesopen";
@@ -371,5 +374,85 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(Number(popup.style.opacity)).toBeLessThan(1);
     pointer(window, "pointerup", 180, 756);
     expect(closed).toBe(1);
+  });
+
+  test("renders permanent useful dock controls while Sheet is open and supports swipe-down dismissal", () => {
+    stubMedia({ phone: true });
+    queryClient.setQueryData(["me"], { ...ME, local: true, shell: true });
+    queryClient.setQueryData(["apps"], { apps: [{ id: "h1", name: "host", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
+    let sheetCloses = 0;
+    let openedFiles = 0;
+    draw(
+      <MobileCapsule
+        under={{ name: "home" }}
+        onConfirm={() => {}}
+        sheetOpen
+        onSheet={() => { sheetCloses++; }}
+        onOpenFiles={() => { openedFiles++; }}
+      />,
+    );
+
+    const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
+    expect(cap).not.toBeNull();
+    expect(document.querySelector(".phone-stage-veil")).not.toBeNull();
+    const sheetBtn = cap.querySelector<HTMLButtonElement>("[data-dock-key='sheet']")!;
+    expect(sheetBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(cap.querySelector("[data-dock-key='quota']")).not.toBeNull();
+    expect(cap.querySelector("[data-dock-key='term']")).not.toBeNull();
+    const filesBtn = cap.querySelector<HTMLButtonElement>("[data-dock-key='files']")!;
+    expect(filesBtn.getAttribute("aria-label")).toBe(t("home.files"));
+
+    act(() => filesBtn.click());
+    expect(openedFiles).toBe(1);
+    expect(sheetCloses).toBe(1);
+
+    pointer(cap, "pointerdown", 180, 760);
+    pointer(window, "pointermove", 180, 804);
+    pointer(window, "pointerup", 180, 804);
+    expect(sheetCloses).toBe(2);
+  });
+
+  test("compactQuotaPeaks collapses multi-agent short and weekly windows into two peak values", () => {
+    expect(compactQuotaPeaks(undefined)).toEqual([null, null]);
+    expect(
+      compactQuotaPeaks([
+        { agent: "claude", group: "session", percent: 18 },
+        { agent: "claude", group: "weekly", percent: 51 },
+        { agent: "codex", group: "five_hour", percent: 64 },
+        { agent: "codex", group: "seven_day", percent: 30 },
+      ]),
+    ).toEqual([64, 51]);
+  });
+
+  test("HandDirectoryBar stays mounted with fixed slot when picking a remote-node role card (zero layout shift)", () => {
+    stubMedia({ phone: true });
+    queryClient.setQueryData(["me"], { ...ME, local: true });
+    setCarried("list", [
+      { id: "ch-empty", title: "", cwd: "/home/iridium/kumo/Iridium", updatedAt: 1, agent: "claude", status: "idle", hosted: false, live: false, channel: true } as never,
+    ]);
+    undeal("ch-empty");
+
+    draw(<HandDirectoryBar channel="ch-empty" show />);
+    const slot = () => document.querySelector<HTMLElement>("[data-hand-dir]");
+    expect(slot()).not.toBeNull();
+    expect(slot()!.hasAttribute("data-remote-only")).toBe(false);
+    expect(slot()!.querySelector("button")?.disabled).toBe(false);
+
+    // Picking a remote-node (Link) role card keeps the slot mounted and mutes it in place instead of unmounting.
+    act(() => {
+      toggle("ch-empty", {
+        key: "far:n1:kind:agy",
+        name: "Toki",
+        agent: "agy",
+        node: { id: "n1", name: "starfx" },
+        body: { node: "n1", agent: "agy" },
+      });
+    });
+    expect(slot()).not.toBeNull();
+    expect(slot()!.hasAttribute("data-remote-only")).toBe(true);
+    expect(slot()!.querySelector("button")?.disabled).toBe(true);
+    expect(slot()!.textContent).toContain(t("group.cwdRemote"));
+
+    undeal("ch-empty");
   });
 });

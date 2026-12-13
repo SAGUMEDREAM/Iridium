@@ -30,7 +30,8 @@ import { openUsage } from "../route";
 import { useCarried, useList } from "../store";
 import { who } from "../who";
 import { useRoles } from "../roles";
-import { agentName, AGENTS, Bars, cn, keep, kept, PopSurface, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
+import { agentName, AGENTS, cn, keep, kept, PopSurface, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
+import { CompactQuota, DockFolderIcon, DockPromptIcon, MobileDockBar } from "../mobiledock";
 import { usageAhead, usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
 import { MiniBars } from "../chat/meters";
@@ -312,79 +313,6 @@ export function pagesOf(widths: number[], last: number, room: number): number[][
   return out.filter((p) => p.length);
 }
 
-const MIN_GAP = 6;
-
-function Pager({ items }: { items: PagerItem[] }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [pages, setPages] = useState<number[][]>(() => [items.map((_, i) => i)]);
-  // The gap between keys: page one's, spread to fill it; every page uses it, laid from the left
-  // (kumo, 2026-12-08: later pages neither spread nor centred).
-  const [gap, setGap] = useState(8);
-  // The line under the keys: its lit part as long as the share seen, where the scroll is, moved
-  // with the finger (set on the element, no draw each frame).
-  const thumb = useRef<HTMLElement>(null);
-  const follow = () => {
-    const el = box.current, th = thumb.current;
-    if (!el || !th || !el.scrollWidth) return;
-    th.style.width = `${(el.clientWidth / el.scrollWidth) * 100}%`;
-    th.style.left = `${(el.scrollLeft / el.scrollWidth) * 100}%`;
-  };
-  useLayoutEffect(follow);
-  const names = items.map((x) => x.k).join();
-  const itemsNow = useRef(items);
-  itemsNow.current = items;
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const fit = () => {
-      const room = el.clientWidth;
-      if (room <= 0) return;
-      const width = new Map<string, number>();
-      el.querySelectorAll<HTMLElement>("[data-key]").forEach((n) => (ro.observe(n), width.set(n.dataset.key!, n.offsetWidth)));
-      const list = itemsNow.current;
-      const ws = list.map((x) => width.get(x.k) ?? 44);
-      // At least MIN_GAP between keys and before the first.
-      const out = pagesOf(ws.map((w) => w + MIN_GAP), list.findIndex((x) => x.last), room - MIN_GAP);
-      const one = out[0] ?? [];
-      setGap(Math.max(MIN_GAP, Math.floor((room - one.reduce((n, i) => n + ws[i]!, 0)) / (one.length + 1))));
-      setPages((was) => (JSON.stringify(was) === JSON.stringify(out) ? was : out));
-      follow();
-    };
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    fit();
-    return () => ro.disconnect();
-  }, [names]);
-  // Every item drawn: one not yet on a page (just come) on the last till the pages are worked out.
-  const placed = new Set(pages.flat());
-  const shown = pages.map((pg) => pg.filter((i) => items[i])).filter((pg) => pg.length);
-  const loose = items.map((_, i) => i).filter((i) => !placed.has(i));
-  if (loose.length) shown.length ? shown[shown.length - 1]!.push(...loose) : shown.push(loose);
-  return (
-    <div className="relative flex min-w-0 flex-1">
-      <div ref={box} onScroll={follow} onWheel={(e) => Math.abs(e.deltaY) > Math.abs(e.deltaX) && (e.currentTarget.scrollLeft += e.deltaY)} className="no-bar flex min-w-0 flex-1 touch-pan-x snap-x snap-mandatory overflow-x-auto overscroll-x-contain">
-        {shown.map((pg, p) => (
-          <div key={p} className="flex w-full shrink-0 snap-start items-center" style={{ gap, paddingLeft: gap }}>
-            {pg.map((i) => (
-              <span key={items[i]!.k} data-key={items[i]!.k} className="flex shrink-0 [&>button]:min-h-11 [&>button]:min-w-11 [&>button]:justify-center [&>button]:before:hidden!">
-                {items[i]!.el}
-              </span>
-            ))}
-          </div>
-        ))}
-      </div>
-      {/* More than a page: a thin line along the bar's foot under the keys, a faint track and its
-          lit part in the line's colour (kumo, 2026-12-08: B); its right end short of the bar's
-          rounded corner. */}
-      {shown.length > 1 && (
-        <span aria-hidden className="pointer-events-none absolute right-[calc(22px*var(--s))] bottom-1 left-2 h-0.5 rounded-full bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]">
-          <i ref={thumb} className="absolute inset-y-0 rounded-full bg-(--wave-a)" />
-        </span>
-      )}
-    </div>
-  );
-}
-
 /** When the home last asked for a newer release (this browser), and how often it may. */
 const UPDATE_AT = "ir:homeUpdateAt", UPDATE_EVERY = 10 * 60_000;
 
@@ -475,20 +403,6 @@ function Pad({ small, big }: { small?: boolean; big?: boolean }) {
     </svg>
   );
 }
-
-/** The terminal's picture: a prompt, ">_", drawn as the folder is (its size, stroke and colour), so
- *  the three keys' pictures read as one set (kumo, 2026-12-08: the boxed glyph was too big). */
-const Prompt = ({ big }: { big?: boolean }) => (
-  <svg viewBox="0 0 24 24" className={cn("fill-none stroke-ink-2 transition-[stroke] duration-(--dur-1) group-hover:stroke-ink", big ? "size-[21px]" : "size-[18px]")} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="M5 7.5l4.5 4.5L5 16.5M12.5 17h6.5" />
-  </svg>
-);
-
-const Folder = ({ big }: { big?: boolean }) => (
-  <svg viewBox="0 0 24 24" className={cn("fill-none stroke-ink-2 transition-[stroke] duration-(--dur-1) group-hover:stroke-ink", big ? "size-[21px]" : "size-[18px]")} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="M4 7h6l2 2h8v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />
-  </svg>
-);
 
 /** onList: the portrait layout's (a phone's, a narrow window's): its sessions' sheet brought out,
  *  by a key at the foot's left and a swipe up on the foot. */
@@ -603,25 +517,28 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   const keyList: PagerItem[] = [
     // 进行中 not drawn for now (kumo, 2026-12-07); its panel (show("run")) stays. 电脑 and 在线 not
     // drawn (kumo, 2026-12-07, 12-08: the people online walk the line); their panel stays.
-    // Portrait: each agent's group a key of its own, so the pages may part them (kumo, 2026-12-08).
-    ...(portrait && quotaByAgent(sums?.quota).length
-      ? quotaByAgent(sums?.quota).map(([a, ws]) => ({ k: `quota:${a}`, el: <Seg phone big={false} open={toUsage} ahead={() => usageAhead()} name={`${t("home.quota")} ${agentName(a)}`} pic={<QuotaGroup agent={a} wins={ws} small />} /> }))
-      : [{ k: "quota", el: <Seg phone={tight} big={big} open={toUsage} ahead={() => usageAhead()} name={t("home.quota")} pic={<QuotaGroups wins={sums?.quota} small={tight} big={big} />} /> }]),
-    ...(!shut ? [{ k: "files", el: <Seg phone={tight} big={big} open={() => createAt({ path: "" })} name={t("home.files")} pic={<Folder big={big} />} /> }] : []),
-    ...(shell ? [{ k: "term", el: <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<Prompt big={big} />} /> }] : []),
+    { k: "quota", el: <Seg phone={tight} big={big} open={toUsage} ahead={() => usageAhead()} name={t("home.quota")} pic={tight ? <CompactQuota wins={sums?.quota} small /> : <QuotaGroups wins={sums?.quota} small={tight} big={big} />} /> },
+    ...(shell ? [{ k: "term", el: <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<DockPromptIcon big={big} />} /> }] : []),
+    ...(!shut ? [{ k: "files", el: <Seg phone={tight} big={big} open={() => createAt({ path: "" })} name={t("home.files")} pic={<DockFolderIcon big={big} />} /> }] : []),
     { k: "game", el: <Seg phone={tight} big={big} bare open={openGame} name={t("game.open")} pic={<Pad small={tight} big={big} />} /> },
     // The version last, the game before it (kumo, 2026-12-08).
     { k: "version", last: true, el: <VersionKey version={version} phone={tight} big={big} newer={!!up?.available} history={() => show("log")} /> },
   ];
   const keys = keyList.map((x) => <Fragment key={x.k}>{x.el}</Fragment>);
   const bar = portrait ? (
-    // Portrait: the pane's foot, where and as large as a chat's composer. At its left, a block in
-    // the line's colour with three white bars: the sessions' sheet (kumo, 2026-12-08); the others spread evenly over the rest, each a finger's size, no gap left at one end.
+    // Portrait: permanent bottom dock sharing exact geometry with the chat composer and overlay
+    // MobileCapsule. Compact clickable quota leaves immediate first-screen room for Terminal and
+    // File Manager without horizontal paging.
     <div ref={cap} className={cn("relative flex w-full max-w-full items-stretch overflow-hidden", SHELL, SHELL_LINE, "rest")}>
-      <button type="button" aria-label={t("nav.sidebar")} title={t("nav.sidebar")} onClick={onList} className="g-press grid w-14 shrink-0 place-items-center rounded-l-[calc(20px*var(--s))] bg-(--wave-deep) text-[#fff] outline-none focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset">
-        <Bars size={20} />
-      </button>
-      <Pager items={keyList} />
+      <MobileDockBar
+        homeTint
+        quota={sums?.quota}
+        onList={onList}
+        onQuota={toUsage}
+        onTerm={shell ? () => void openTermAt("") : undefined}
+        onFiles={!shut ? () => createAt({ path: "" }) : undefined}
+        right={<VersionKey version={version} phone big={false} newer={!!up?.available} history={() => show("log")} />}
+      />
     </div>
   ) : (
     // A computer: a capsule floating under the line (kumo, 2026-12-08: the composer's place there
@@ -660,7 +577,7 @@ export function Home({ onList }: { onList?: () => void } = {}) {
           <div className="flex min-h-0 w-full flex-1 flex-col justify-center pt-[12dvh]">{top}</div>
           {/* The foot as a chat's composer stands: its inset, its box (chat/channel/page.tsx); a
               swipe up on it brings the sessions' sheet, as on a composer (sheet.tsx PULL). */}
-          <div {...{ [PULL]: "" }} className="w-full shrink-0 px-2.5 pb-[max(14px,calc(env(safe-area-inset-bottom)+6px))] sm:px-5">
+          <div {...{ [PULL]: "" }} className="phone-dock-inset w-full shrink-0 px-2.5 sm:px-5">
             <div className="chat-scope mx-auto max-w-(--chat-w)">{bar}</div>
           </div>
         </>

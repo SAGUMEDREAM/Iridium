@@ -15,6 +15,16 @@
   /* The conversation's column and its composer: wide enough not to leave the sides empty on a
      wide screen (the user, 2026-11-13; it was 760px). */
   --chat-w: 1280px;
+  /* Single source of truth for the phone bottom dock, chat composer, Sheet, and FileWindow
+     alignment: exact same horizontal edges, bottom clearance, height, and concentric radius so the
+     bottom bar never changes width, height, or position across home, chat, sheet, and windows. */
+  --phone-dock-x: max(10px, env(safe-area-inset-left));
+  --phone-dock-r-x: max(10px, env(safe-area-inset-right));
+  --phone-dock-bottom: max(14px, calc(env(safe-area-inset-bottom) + 6px));
+  --phone-dock-h: 48px;
+  --phone-dock-gap: 8px;
+  --phone-dock-radius: calc(20px * var(--s));
+  --phone-stage-foot: calc(var(--phone-dock-bottom) + var(--phone-dock-h) + var(--phone-dock-gap));
   --paper: oklch(0.993 0 0);
   --ink: oklch(0.22 0 0);
   --ink-2: oklch(0.46 0 0);
@@ -477,42 +487,91 @@ body {
   .win[data-win="fit"] {
     height: auto;
   }
-  /* The phone's layout (ui.tsx PHONE): every kind one size, across all but the side gaps, keeping
-     bottom clearance above the bottom dynamic capsule (mobilecapsule.tsx) and right clearance in
-     sticky settings page headers for the window's explicit top-right close key. */
+  /* The phone's layout (ui.tsx PHONE): every kind shares the dock's exact horizontal edges and
+     sits an exact 8px breathing seam above the bottom dock, with concentric corners and scroll
+     containment. */
   @media (max-width: 519px), (max-width: 767px) and (max-aspect-ratio: 4/5) {
     .win {
-      --win-x: 12px;
-      --win-y: max(14px, 2.5dvh);
-      --win-foot: calc(56px * var(--s-ui));
+      --win-x: 10px;
+      --win-top: max(12px, calc(env(safe-area-inset-top) + 8px));
+      left: var(--phone-dock-x);
+      right: var(--phone-dock-r-x);
+      top: auto;
+      bottom: var(--phone-stage-foot);
+      translate: none;
+      width: auto;
+      max-width: none;
+      height: min(calc(680px * var(--s)), calc(var(--win-vh) - var(--win-top) - var(--phone-stage-foot)));
+      max-height: calc(var(--win-vh) - var(--win-top) - var(--phone-stage-foot));
+      overscroll-behavior: contain;
     }
-    .win[data-win] {
-      --win-w: 100vw;
-      --win-h: calc(640px * var(--s));
+    .win[data-win="fit"] {
+      height: auto;
     }
   }
 }
 
-/* Mobile bottom dynamic capsule (mobilecapsule.tsx): sits in the bottom safe-area slot while a
-   large window is open on PHONE, animating only transform and opacity on the compositor with
-   --ease-spring, and falling back to a calm opacity fade under prefers-reduced-motion. */
+@media (pointer: coarse) {
+  :root {
+    --phone-dock-h: 56px;
+  }
+}
+
+/* Unlayered so it overrides responsive px utilities (e.g. sm:px-5 on 640–767px portrait PHONE). */
+.phone-dock-inset {
+  padding-bottom: var(--phone-dock-bottom);
+}
+@media (max-width: 519px), (max-width: 767px) and (max-aspect-ratio: 4/5) {
+  .phone-dock-inset {
+    padding-left: var(--phone-dock-x);
+    padding-right: var(--phone-dock-r-x);
+  }
+}
+
+/* Subtle paper stage veil behind the phone bottom dock and the 8px seam under an open Sheet or
+   FileWindow, keeping the breathing seam crisp without leaking underlying chat text. */
+.phone-stage-veil {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  height: calc(var(--phone-stage-foot) + 6px);
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    color-mix(in srgb, var(--paper) 88%, transparent) 14px,
+    var(--paper) 28px
+  );
+}
+
+/* Phone sessions sheet: coaxial with the bottom dock, concentric corners, anchored 8px above it. */
+.phone-sheet {
+  left: var(--phone-dock-x);
+  right: var(--phone-dock-r-x);
+  bottom: var(--phone-stage-foot);
+  border-radius: var(--phone-dock-radius);
+  max-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - var(--phone-stage-foot));
+  overscroll-behavior: contain;
+}
+
+/* Mobile permanent bottom dock (mobilecapsule.tsx): shares the exact geometry tokens of the chat
+   composer and home bar so opening a sheet or window never shifts its width, height, or edges.
+   Only opacity crossfades (no scale/translate jump) to keep the dock frame rock-steady. */
 .mobile-capsule {
-  left: max(10px, env(safe-area-inset-left));
-  right: max(10px, env(safe-area-inset-right));
-  bottom: max(12px, calc(env(safe-area-inset-bottom) + 6px));
-  transition:
-    transform var(--dur-2) var(--ease-spring),
-    opacity var(--dur-2) var(--ease-out);
+  left: var(--phone-dock-x);
+  right: var(--phone-dock-r-x);
+  bottom: var(--phone-dock-bottom);
+  min-height: var(--phone-dock-h);
+  border-radius: var(--phone-dock-radius);
+  transition: opacity var(--dur-1) var(--ease-out);
 }
 @starting-style {
   .mobile-capsule {
     opacity: 0;
-    transform: translateY(10px) scale(0.96);
   }
 }
 .mobile-capsule[data-ending-style] {
   opacity: 0;
-  transform: translateY(8px) scale(0.96);
   pointer-events: none;
   transition-duration: var(--dur-1);
   transition-timing-function: var(--ease-out);
@@ -520,15 +579,6 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .mobile-capsule {
     transition: opacity var(--dur-1) var(--ease-out);
-  }
-  @starting-style {
-    .mobile-capsule {
-      opacity: 0;
-      transform: none;
-    }
-  }
-  .mobile-capsule[data-ending-style] {
-    transform: none;
   }
   .mobile-capsule .g-pop,
   .mobile-capsule .row-lamp,

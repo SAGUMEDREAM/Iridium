@@ -417,6 +417,7 @@ export function App() {
   // browser on each open, even if reopened mid-exit.
   const [filesHandle] = useState(() => Dialog.createHandle<BrowseAt>());
   const [filesRound, setFilesRound] = useState(0);
+  const [filesOpen, setFilesOpen] = useState(false);
   // The file browser and what is made from it (在此新建) are a non-guest's (docs/api.md
   // "身份"): a guest has neither key nor window.
   const filesAllowed = full;
@@ -434,7 +435,7 @@ export function App() {
     ? { machine: filesMachine, path: filesPath, open: () => filesHandle.openWithPayload({ machine: filesMachine, path: filesPath }) }
     : undefined;
   const filesWindow = filesAllowed ? (
-    <Dialog.Root handle={filesHandle} onOpenChange={(on) => { if (on) setFilesRound((round) => round + 1); }}>
+    <Dialog.Root handle={filesHandle} onOpenChange={(on) => { setFilesOpen(on); if (on) setFilesRound((round) => round + 1); }}>
       {({ payload }) => payload && (
         <FileWindow className="@container">
           <Suspense fallback={
@@ -614,7 +615,15 @@ export function App() {
         {filesWindow}
         {usageWindow}
         {settingsWindow}
-        <MobileCapsule under={under} onConfirm={onConfirm} />
+        <MobileCapsule
+          under={under}
+          onConfirm={onConfirm}
+          sheetOpen={sheetIsOut}
+          onSheet={onSheet}
+          filesOpen={filesOpen}
+          onOpenFiles={files?.open}
+          onCloseFiles={() => filesHandle.close()}
+        />
         <Toast.Portal>
           <Toast.Viewport className={cn("fixed top-15 left-1/2 z-60 flex w-[min(calc(400px*var(--s)),calc(100vw-24px))] -translate-x-1/2 flex-col items-center gap-2 outline-none")}>
             <ToastList onJump={(id) => openChat(id)} />

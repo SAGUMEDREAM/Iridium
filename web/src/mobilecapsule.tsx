@@ -1,21 +1,28 @@
-// Mobile bottom dynamic capsule (PHONE layout only): sits in the bottom safe-area slot while any
-// FileWindow is open, reusing .glass.thick.float and compositor-only transform/opacity spring
-// transitions (respecting prefers-reduced-motion).
+// Mobile permanent bottom dock (PHONE layout only): shares the exact geometry tokens of the chat
+// composer and home bar (styles.css --phone-dock-*) so opening the sessions Sheet or any
+// FileWindow never changes the bottom bar's width, height, position, or corners.
 //
 // Three coordinated capabilities:
-//   State A: Live channel pulse (working agent stage + step count) or pending approval jump,
-//            falling back to a calm return bar when idle.
+//   State A: Permanent useful home dock ([≡], compact Quota, Terminal, File Manager, return/version)
+//            at rest, elevating to live channel pulse or pending approval jump when active.
 //   State B: AgentsBoard mobile multi-select takeover with SureKey-equivalent two-step in-place
 //            archive confirmation (eliminating the redundant internal 64px footer on PHONE).
-//   State C: Damped 1:1 vertical swipe-up (>= 36px) to smoothly dismiss the active FileWindow.
+//   State C: Damped 1:1 vertical swipe-up (>= 36px) to smoothly dismiss the active FileWindow
+//            (or swipe-down on the dock to close the open sessions Sheet).
 import { Archive, ArchiveRestore, ChevronUp } from "lucide-react";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { Need, Status } from "./api/types.gen";
+import { useApps, useHostAccess, useMe, useUpdate, versionShown } from "./data";
 import { closeAllWindows, useActiveWindows, type ActiveWindow } from "./file-window";
+import { warmFileBrowser } from "./filebrowser-trigger";
+import { useChangelog, useHomeSums } from "./home/data";
 import { t, useLang } from "./i18n";
-import { needTab, useRoute, type Route } from "./route";
+import { MobileDockBar, type DockActive } from "./mobiledock";
+import { createAt } from "./places";
+import { needTab, openSettings, openUsage, useRoute, type Route } from "./route";
 import { useConfirms, useList } from "./store";
+import { hideTerm, mayShell, openTermAt, useShownTerm } from "./tty/open";
 import { agentName, cn, Lamp, lampOf, PHONE, sessionStatusText, titleOf, useMedia, usePresence, useSure } from "./ui";
 
 export const SWIPE_CLOSE_PX = 36;
@@ -94,7 +101,7 @@ export function AgentBatchActions({ batch, capsule, phone }: { batch: CapsuleBat
       data-capsule-state={capsule ? "batch" : undefined}
       className={
         capsule
-          ? "g-pop flex min-w-0 flex-1 items-center gap-1.5"
+          ? "g-pop flex min-w-0 flex-1 items-center gap-1.5 px-2.5 py-1"
           : "flex min-h-16 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 py-2 text-sm"
       }
     >
@@ -134,7 +141,17 @@ export function AgentBatchActions({ batch, capsule, phone }: { batch: CapsuleBat
 
 const prefersReducedMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function MobileCapsule({ under, onConfirm }: { under: Route; onConfirm: (c: Need) => void }) {
+export type MobileCapsuleProps = {
+  under: Route;
+  onConfirm: (c: Need) => void;
+  sheetOpen?: boolean;
+  onSheet?: () => void;
+  filesOpen?: boolean;
+  onOpenFiles?: () => void;
+  onCloseFiles?: () => void;
+};
+
+export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, filesOpen = false, onOpenFiles, onCloseFiles }: MobileCapsuleProps) {
   useLang();
   const phone = useMedia(PHONE);
   useEffect(() => {
@@ -149,11 +166,24 @@ export function MobileCapsule({ under, onConfirm }: { under: Route; onConfirm: (
   const wins = useActiveWindows();
   const topOpen = phone ? [...wins].reverse().find((w) => w.popup && w.host && !w.closing) : undefined;
   const hostWin = topOpen ?? (phone ? [...wins].reverse().find((w) => w.host) : undefined);
-  const presence = usePresence(!!topOpen);
+  const wantOpen = !!topOpen || (phone && sheetOpen);
+  const presence = usePresence(wantOpen);
 
   const r = useRoute();
   const list = useList();
   const confirms = useConfirms();
+  const full = useHostAccess();
+  const me = useMe().data;
+  const apps = useApps().data?.apps;
+  const hostApp = apps?.find((a) => a.host);
+  const shell = hostApp ? mayShell(hostApp, me) : !!me?.shell;
+  const shut = !!me && !full;
+  const sums = useHomeSums();
+  const logs = useChangelog();
+  const up = useUpdate().data;
+  const version = versionShown(up?.current ?? sums?.version ?? logs[0]?.version ?? "");
+  const shownTerm = useShownTerm();
+
   const openId = under.name === "chat" ? under.id : null;
   const session = openId ? list?.find((s) => s.id === openId) : undefined;
   const pulse = useCapsulePulse(openId);
@@ -170,6 +200,8 @@ export function MobileCapsule({ under, onConfirm }: { under: Route; onConfirm: (
 
   const winRef = useRef<ActiveWindow | undefined>(topOpen);
   winRef.current = topOpen;
+  const sheetRef = useRef({ open: sheetOpen, toggle: onSheet });
+  sheetRef.current = { open: sheetOpen, toggle: onSheet };
 
   // Clean up any active drag listeners and post-drag timers if the capsule unmounts.
   const dragCleanup = useRef<(() => void) | null>(null);
@@ -183,7 +215,8 @@ export function MobileCapsule({ under, onConfirm }: { under: Route; onConfirm: (
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     const win = winRef.current;
-    if (!win) return;
+    const sheetDismiss = !win && sheetRef.current.open && !!sheetRef.current.toggle;
+    if (!win && !sheetDismiss) return;
     dragCleanup.current?.();
 
     const startX = e.clientX;
@@ -191,10 +224,11 @@ export function MobileCapsule({ under, onConfirm }: { under: Route; onConfirm: (
     const pointerId = e.pointerId;
     let moved = false;
     let up = 0;
+    let down = 0;
 
     const resetInline = (clearTransform: boolean) => {
-      const popup = win.popup;
-      const backdrop = win.backdrop;
+      const popup = win?.popup;
+      const backdrop = win?.backdrop;
       const cap = capsuleEl.current;
       popup?.style.removeProperty("transition");
       if (backdrop) backdrop.style.transition = "";
@@ -217,14 +251,19 @@ export function MobileCapsule({ under, onConfirm }: { under: Route; onConfirm: (
       const dy = ev.clientY - startY;
       if (!moved) {
         if (Math.hypot(dx, dy) < DRAG_SLOP_PX) return;
-        // Lock only to upward vertical swipes; horizontal or downward gestures abort cleanly.
-        if (Math.abs(dx) > Math.abs(dy) || dy >= 0) {
+        // FileWindow: upward swipe dismisses; Sheet-only dock: downward swipe dismisses Sheet.
+        if (Math.abs(dx) > Math.abs(dy) || (win ? dy >= 0 : dy <= 0)) {
           off();
           return;
         }
         moved = true;
       }
       if (ev.cancelable) ev.preventDefault();
+
+      if (!win) {
+        down = Math.max(0, dy);
+        return;
+      }
 
       up = Math.max(0, -dy);
       const lift = dampedUp(up);
@@ -243,7 +282,7 @@ export function MobileCapsule({ under, onConfirm }: { under: Route; onConfirm: (
       }
       if (cap && !calm) {
         cap.style.transition = "none";
-        cap.style.transform = `translateY(${-Math.min(12, lift * 0.25)}px)`;
+        cap.style.transform = `translateY(${-Math.min(8, lift * 0.18)}px)`;
       }
     };
 
@@ -253,29 +292,33 @@ export function MobileCapsule({ under, onConfirm }: { under: Route; onConfirm: (
       if (!moved) return;
 
       const cap = capsuleEl.current;
-      const shouldClose = ev.type !== "pointercancel" && up >= SWIPE_CLOSE_PX;
-      if (!shouldClose) {
-        resetInline(true);
+      if (!win) {
+        if (ev.type !== "pointercancel" && down >= SWIPE_CLOSE_PX) sheetRef.current.toggle?.();
       } else {
-        const calm = prefersReducedMotion();
-        const lift = dampedUp(up);
-        resetInline(false);
-        if (win.popup) {
-          if (!calm) win.popup.style.transform = `translateY(${-Math.max(lift + 16, SWIPE_CLOSE_PX)}px) scale(0.96)`;
-          win.popup.style.opacity = "0";
+        const shouldClose = ev.type !== "pointercancel" && up >= SWIPE_CLOSE_PX;
+        if (!shouldClose) {
+          resetInline(true);
+        } else {
+          const calm = prefersReducedMotion();
+          const lift = dampedUp(up);
+          resetInline(false);
+          if (win.popup) {
+            if (!calm) win.popup.style.transform = `translateY(${-Math.max(lift + 16, SWIPE_CLOSE_PX)}px) scale(0.96)`;
+            win.popup.style.opacity = "0";
+          }
+          if (win.backdrop) win.backdrop.style.opacity = "0";
+          win.close();
+          // Safety reset if the dialog's onOpenChange canceled dismissal.
+          const clearSafety = () => {
+            clearTimeout(safetyId);
+            postCleanups.current.delete(clearSafety);
+          };
+          const safetyId = setTimeout(() => {
+            postCleanups.current.delete(clearSafety);
+            if (win.popup?.isConnected && !win.closing) resetInline(true);
+          }, 260);
+          postCleanups.current.add(clearSafety);
         }
-        if (win.backdrop) win.backdrop.style.opacity = "0";
-        win.close();
-        // Safety reset if the dialog's onOpenChange canceled dismissal.
-        const clearSafety = () => {
-          clearTimeout(safetyId);
-          postCleanups.current.delete(clearSafety);
-        };
-        const safetyId = setTimeout(() => {
-          postCleanups.current.delete(clearSafety);
-          if (win.popup?.isConnected && !win.closing) resetInline(true);
-        }, 260);
-        postCleanups.current.add(clearSafety);
       }
 
       // Swallow any trailing synthetic click originating inside the capsule after a drag.
@@ -306,9 +349,11 @@ export function MobileCapsule({ under, onConfirm }: { under: Route; onConfirm: (
     addEventListener("pointercancel", finish);
   };
 
-  if (!phone || !presence.shown || !hostWin?.host) return null;
+  const portalTarget = hostWin?.host ?? (presence.shown ? document.body : null);
+  const inWindow = !!hostWin?.host;
+  if (!phone || !presence.shown || !portalTarget) return null;
 
-  // Resolve State A priority: 1) Pending approval/ask -> 2) Active channel work pulse -> 3) Idle return.
+  // Resolve State A priority: 1) Pending approval/ask -> 2) Active channel work pulse -> 3) Permanent useful dock.
   const localNeed = openId ? confirms.find((c) => c.session === openId) : undefined;
   const globalNeed = confirms.find((c) => {
     if (c.session && list?.some((s) => s.id === c.session)) return true;
@@ -323,9 +368,19 @@ export function MobileCapsule({ under, onConfirm }: { under: Route; onConfirm: (
     ? list?.find((s) => (s.id === openId || s.parent === openId) && (s.status === "running" || s.status === "compacting" || s.status === "starting"))
     : undefined;
 
+  const closeTop = () => winRef.current?.close();
+  const activeDock: DockActive = filesOpen
+    ? "files"
+    : r.name === "usage"
+      ? "usage"
+      : shownTerm
+        ? "term"
+        : sheetOpen && !topOpen
+          ? "sheet"
+          : null;
+
   const renderStateA = () => {
-    const closeTop = () => winRef.current?.close();
-    if (pulse?.asks) {
+    if (topOpen && pulse?.asks) {
       const { count, who, label, jump } = pulse.asks;
       const summary = count > 1 ? t("side.asks", { n: count }) : `${who} · ${label || t("bar.need")}`;
       return (
@@ -334,7 +389,7 @@ export function MobileCapsule({ under, onConfirm }: { under: Route; onConfirm: (
           type="button"
           data-capsule-state="approval"
           onClick={() => (closeTop(), jump?.())}
-          className="g-pop g-press flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-full px-1.5 text-left outline-none"
+          className="g-pop g-press flex min-h-10 min-w-0 flex-1 items-center gap-2.5 px-3 py-1 text-left outline-none"
         >
           <Lamp status="waiting" />
           <span className="min-w-0 flex-1 truncate font-medium text-ink">{summary}</span>
@@ -344,7 +399,7 @@ export function MobileCapsule({ under, onConfirm }: { under: Route; onConfirm: (
     }
 
     const activeNeed = localNeed ?? globalNeed;
-    if (activeNeed || waitingSession) {
+    if (topOpen && (activeNeed || waitingSession)) {
       const summary = activeNeed
         ? confirms.length > 1
           ? t("side.asks", { n: confirms.length })
@@ -366,7 +421,7 @@ export function MobileCapsule({ under, onConfirm }: { under: Route; onConfirm: (
           type="button"
           data-capsule-state="approval"
           onClick={jumpToNeed}
-          className="g-pop g-press flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-full px-1.5 text-left outline-none"
+          className="g-pop g-press flex min-h-10 min-w-0 flex-1 items-center gap-2.5 px-3 py-1 text-left outline-none"
         >
           <Lamp status="waiting" />
           <span className="min-w-0 flex-1 truncate font-medium text-ink">{summary}</span>
@@ -383,7 +438,7 @@ export function MobileCapsule({ under, onConfirm }: { under: Route; onConfirm: (
         }
       : undefined);
 
-    if (work) {
+    if (topOpen && work) {
       const detail = [work.stage, work.steps ? t("bar.steps", { n: work.steps }) : ""].filter(Boolean).join(" · ");
       return (
         <button
@@ -391,7 +446,7 @@ export function MobileCapsule({ under, onConfirm }: { under: Route; onConfirm: (
           type="button"
           data-capsule-state="pulse"
           onClick={() => (closeTop(), work.jump?.())}
-          className="g-pop g-press flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-full px-1.5 text-left outline-none"
+          className="g-pop g-press flex min-h-10 min-w-0 flex-1 items-center gap-2 px-3 py-1 text-left outline-none"
         >
           <Lamp status={work.status} />
           <span className="max-w-[42%] shrink-0 truncate font-medium text-ink">{work.who}</span>
@@ -402,33 +457,92 @@ export function MobileCapsule({ under, onConfirm }: { under: Route; onConfirm: (
       );
     }
 
-    const backText = under.name === "chat" ? (session ? titleOf(session) : t("chat.log")) : t("nav.home");
+    const backText = under.name === "chat" ? (session ? titleOf(session) : t("chat.log")) : undefined;
     return (
-      <button
-        key="idle"
-        type="button"
-        data-capsule-state="idle"
-        onClick={closeTop}
-        className="g-pop g-press flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-full px-1.5 text-left outline-none"
-      >
-        <ChevronUp size={16} aria-hidden className="shrink-0 text-ink-3" />
-        {under.name === "chat" && <span className="shrink-0 text-ink-3">{t("nav.back")}</span>}
-        <span className={cn("min-w-0 flex-1 truncate font-medium", under.name === "chat" ? "text-ink" : "text-ink-2")}>{backText}</span>
-      </button>
+      <div key="dock" data-capsule-state="idle" className="flex min-w-0 flex-1 items-stretch">
+        <MobileDockBar
+          active={activeDock}
+          quota={sums?.quota}
+          onList={
+            onSheet
+              ? () => {
+                  if (topOpen) closeAllWindows();
+                  onSheet();
+                }
+              : undefined
+          }
+          onQuota={() => {
+            if (r.name === "usage") {
+              closeTop();
+              return;
+            }
+            if (sheetOpen) onSheet?.();
+            if (topOpen) closeAllWindows();
+            openUsage();
+          }}
+          onTerm={
+            shell
+              ? () => {
+                  if (shownTerm) {
+                    hideTerm();
+                    return;
+                  }
+                  if (sheetOpen) onSheet?.();
+                  if (topOpen) closeAllWindows();
+                  void openTermAt("");
+                }
+              : undefined
+          }
+          onFiles={
+            !shut
+              ? () => {
+                  if (filesOpen) {
+                    (onCloseFiles ?? closeTop)();
+                    return;
+                  }
+                  if (sheetOpen) onSheet?.();
+                  if (topOpen) closeAllWindows();
+                  if (onOpenFiles) onOpenFiles();
+                  else createAt({ path: "" });
+                }
+              : undefined
+          }
+          onFilesAhead={() => warmFileBrowser({ machine: session?.computer ?? "", path: session?.cwd ?? "" })}
+          returnLabel={topOpen && under.name === "chat" ? backText : undefined}
+          onReturn={topOpen && under.name === "chat" ? closeTop : undefined}
+          version={!topOpen || under.name !== "chat" ? version : undefined}
+          newer={!!up?.available}
+          onVersion={() => {
+            if (r.name === "settings" && r.tab === "ir") {
+              closeTop();
+              return;
+            }
+            if (sheetOpen) onSheet?.();
+            if (topOpen) closeAllWindows();
+            openSettings("ir");
+          }}
+        />
+      </div>
     );
   };
 
   return createPortal(
-    <div
-      ref={setRefs}
-      {...presence.attrs}
-      data-mobile-capsule=""
-      inert={!topOpen || undefined}
-      onPointerDown={onPointerDown}
-      className="mobile-capsule glass thick float fixed z-55 flex min-h-12 items-center gap-2 rounded-[calc(20px*var(--s))] px-2.5 py-1 text-sm text-ink select-none touch-pan-x [-webkit-touch-callout:none]"
-    >
-      {batch ? <AgentBatchActions key="batch" batch={batch} capsule /> : renderStateA()}
-    </div>,
-    hostWin.host,
+    <>
+      <div aria-hidden className={cn("phone-stage-veil", inWindow ? "z-54" : "z-39")} />
+      <div
+        ref={setRefs}
+        {...presence.attrs}
+        data-mobile-capsule=""
+        inert={!wantOpen || undefined}
+        onPointerDown={onPointerDown}
+        className={cn(
+          "mobile-capsule glass thick float fixed flex items-stretch overflow-hidden text-sm text-ink select-none touch-pan-x [-webkit-touch-callout:none]",
+          inWindow ? "z-55" : "z-45",
+        )}
+      >
+        {batch && topOpen ? <AgentBatchActions key="batch" batch={batch} capsule /> : renderStateA()}
+      </div>
+    </>,
+    portalTarget,
   );
 }

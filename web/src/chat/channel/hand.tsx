@@ -25,14 +25,14 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject }
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
-import { agentsAt, manages, useApps, useMe } from "../../data";
+import { agentsAt, manages, useApps, useHostAccess, useMe } from "../../data";
 import { farNode, isFar } from "../../node";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
 import { effortName, farKindsUsedQ, farRolesQ, roleModel, rolesBoardAhead, useRoles } from "../../roles";
 import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
-import { useCarried, useList } from "../../store";
+import { useCarried, useList, useListRow, useSession } from "../../store";
 import { agentName, AGENTS, cn, fine, Logo, PHONE, useMedia } from "../../ui";
 import { type At, choicesQ, draftDefault, draftEffort, HERE, knownModel, notePicked, pickedEffort } from "../choices";
 import { CardEffortLine, CardRunsLine, pickedKey, presetName } from "../meters";
@@ -405,12 +405,7 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
       className={cn("pointer-events-none absolute inset-x-0 z-1 flex flex-col items-center justify-center transition-opacity duration-(--dur-3) ease-(--ease-out)", !room && "top-0", phone ? (room ? "" : "pt-[30vh]") : "pt-[2vh]", !show && "opacity-0")}
       style={room ? { bottom, height: room.h, paddingTop: phone ? room.top : undefined } : { bottom }}
     >
-      {show && !far && (!picked.length || pickedLocal.length > 0) && (
-          <div className="pointer-events-auto mb-2 flex max-w-[80%] shrink-0 justify-center">
-            <WorkingDirectory id={channel} chip="hand" />
-          </div>
-        )}
-        {/* Only the I and the r in the page's ink (kumo, 2026-12-07: in every language as written). */}
+      {/* Only the I and the r in the page's ink (kumo, 2026-12-07: in every language as written). */}
       <p className={cn("m-0 px-4 text-center tracking-[0.01em] text-ink-4", phone ? "mb-2 text-[calc(19px*var(--s))]" : "mb-10 text-[calc(26px*var(--s))]")}>
         <b className="font-bold text-ink">I</b>nvite any harness, <b className="font-bold text-ink">r</b>un anywhere.
       </p>
@@ -433,6 +428,27 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
       </div>
     </div>
     </>
+  );
+}
+
+/** Fixed-height working directory bar placed directly above the empty-channel composer: stays
+ *  mounted across all card selections (softly muted when only remote-node cards are picked) so
+ *  picking or unpicking role cards never shifts the headline or card fan vertically. */
+export function HandDirectoryBar({ channel, show: blank }: { channel: string; show: boolean }) {
+  useLang();
+  const full = useHostAccess();
+  const row = useListRow(channel);
+  const state = useSession(channel);
+  const session = row ?? state;
+  const picked = usePicks(channel);
+  const dealtHere = useDealt(channel);
+  const eligible = blank && !dealtHere && !addingAt(channel) && full && !!session && !isFar(channel) && !session.node && !session.computer;
+  if (!eligible) return null;
+  const remoteOnly = picked.length > 0 && picked.every((c) => !!c.node);
+  return (
+    <div data-hand-dir="" data-remote-only={remoteOnly || undefined} className="mb-1.5 flex h-9 items-center justify-center px-1">
+      <WorkingDirectory id={channel} chip="hand" disabled={remoteOnly} note={remoteOnly ? t("group.cwdRemote") : undefined} />
+    </div>
   );
 }
 

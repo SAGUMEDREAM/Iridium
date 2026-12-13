@@ -900,62 +900,72 @@ export function HeadKeys(p: Pick<Props, "files" | "searching" | "onSearch" | "pa
     if (p.files) warmFileBrowser({ machine: p.files.machine, path: p.files.path });
     if (termTarget !== null) termAhead();
   };
+  const hasPlus = canCreate || !!p.files || termTarget !== null;
   return (
     <span className="flex shrink-0 items-center gap-0.5">
       <InboxKey selected={p.selected} onSelect={p.onSelect} onConfirm={p.onConfirm} chatCode={p.chatCode} />
-      <Menu.Root>
-        <Tip label={t("nav.new")}>
-          {/* data-search-key: a press on it is not one outside the search, which would close it first. */}
-          <Menu.Trigger
-            onPointerEnter={warm}
-            onPointerDown={warm}
-            onFocus={warm}
-            render={
-              <button
-                type="button"
-                ref={plus}
-                aria-label={t("nav.new")}
-                data-search-key=""
-                className={cn(
-                  "g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink data-popup-open:g-picked data-popup-open:text-ink pointer-coarse:size-10",
-                  p.searching && "g-picked text-ink",
+      <Tip label={`${t("nav.search")} ${t("nav.searchKey")}`}>
+        {/* data-search-key: a press on it is not one outside the search, which would close it first. */}
+        <button
+          type="button"
+          aria-label={t("nav.search")}
+          aria-pressed={p.searching}
+          data-search-key=""
+          onClick={p.onSearch}
+          className={cn(
+            "g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink pointer-coarse:size-10",
+            p.searching && "g-picked text-ink",
+          )}
+        >
+          <Search size={16} aria-hidden="true" />
+        </button>
+      </Tip>
+      {hasPlus && (
+        <Menu.Root>
+          <Tip label={t("nav.new")}>
+            <Menu.Trigger
+              onPointerEnter={warm}
+              onPointerDown={warm}
+              onFocus={warm}
+              render={
+                <button
+                  type="button"
+                  ref={plus}
+                  aria-label={t("nav.new")}
+                  data-plus-key=""
+                  className="g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink data-popup-open:g-picked data-popup-open:text-ink pointer-coarse:size-10"
+                />
+              }
+            >
+              <Plus size={17} aria-hidden="true" />
+            </Menu.Trigger>
+          </Tip>
+          <MenuPortal>
+            <Menu.Positioner side="bottom" align="end" sideOffset={4} collisionPadding={8} className="z-50">
+              <Menu.Popup className="g-unfold glass thick float min-w-40 rounded-lg p-1.5 text-ink outline-none">
+                {canCreate && (
+                  <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={() => setCreating(true)} {...prefetch(GroupEdit.ahead)}>
+                    <FolderPlus size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
+                    <span>{t("group.add")}</span>
+                  </Menu.Item>
                 )}
-              />
-            }
-          >
-            <Plus size={17} aria-hidden="true" />
-          </Menu.Trigger>
-        </Tip>
-        <MenuPortal>
-          <Menu.Positioner side="bottom" align="end" sideOffset={4} collisionPadding={8} className="z-50">
-            <Menu.Popup className="g-unfold glass thick float min-w-44 rounded-lg p-1.5 text-ink outline-none">
-              {canCreate && (
-                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={() => setCreating(true)} {...prefetch(GroupEdit.ahead)}>
-                  <FolderPlus size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
-                  <span>{t("group.new")}</span>
-                </Menu.Item>
-              )}
-              <Menu.Item nativeButton render={<button type="button" data-search-key="" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={p.onSearch}>
-                <Search size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
-                <span>{t("nav.search")}</span>
-                <span aria-hidden="true" className="ml-auto pl-3 text-xs text-ink-3">{t("nav.searchKey")}</span>
-              </Menu.Item>
-              {p.files && (
-                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={p.files.open}>
-                  <FolderOpen size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
-                  <span>{t("browse.title")}</span>
-                </Menu.Item>
-              )}
-              {termTarget !== null && (
-                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={() => void openTermAt(termTarget)}>
-                  <SquareTerminal size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
-                  <span>{t("tty.title")}</span>
-                </Menu.Item>
-              )}
-            </Menu.Popup>
-          </Menu.Positioner>
-        </MenuPortal>
-      </Menu.Root>
+                {p.files && (
+                  <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={p.files.open}>
+                    <FolderOpen size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
+                    <span>{t("browse.title")}</span>
+                  </Menu.Item>
+                )}
+                {termTarget !== null && (
+                  <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={() => void openTermAt(termTarget)}>
+                    <SquareTerminal size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
+                    <span>{t("tty.title")}</span>
+                  </Menu.Item>
+                )}
+              </Menu.Popup>
+            </Menu.Positioner>
+          </MenuPortal>
+        </Menu.Root>
+      )}
       {canCreate && (
         <Popover.Root open={creating} onOpenChange={setCreating}>
           <PopSurface anchor={plus.current} side="bottom" align="end" className="w-[min(320px,calc(100vw-16px))] overflow-hidden p-0">

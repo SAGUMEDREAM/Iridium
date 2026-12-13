@@ -69,39 +69,37 @@ describe("HeadKeys + menu", () => {
       ),
     );
 
-    const trigger = host.querySelector<HTMLButtonElement>("[data-search-key]")!;
-    expect(trigger).not.toBeNull();
-    await act(async () => trigger.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
-    expect(panelsCode).toHaveBeenCalled();
+    const searchBtn = host.querySelector<HTMLButtonElement>("[data-search-key]")!;
+    const plusBtn = host.querySelector<HTMLButtonElement>("[data-plus-key]")!;
+    expect(searchBtn).not.toBeNull();
+    expect(plusBtn).not.toBeNull();
 
-    await act(async () => trigger.click());
-    const items = [...document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
-    expect(items.map((el) => el.textContent?.replace("⌘K", "").trim())).toEqual([t("group.new"), t("nav.search"), t("browse.title"), t("tty.title")]);
-    expect(items[1]!.hasAttribute("data-search-key")).toBe(true);
-    expect(items[2]!.hasAttribute("data-search-key")).toBe(false);
-    expect(items[3]!.hasAttribute("data-search-key")).toBe(false);
-    const hint = items[1]!.querySelector("[aria-hidden=true]:last-child");
-    expect(hint?.textContent).toBe("⌘K");
-
-    await act(async () => items[1]!.click());
+    await act(async () => searchBtn.click());
     expect(onSearch).toHaveBeenCalledTimes(1);
 
-    await act(async () => trigger.click());
-    await act(async () => document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")[2]!.click());
+    await act(async () => plusBtn.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
+    expect(panelsCode).toHaveBeenCalled();
+
+    await act(async () => plusBtn.click());
+    const items = [...document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
+    expect(items.map((el) => el.textContent?.trim())).toEqual([t("group.add"), t("browse.title"), t("tty.title")]);
+
+    await act(async () => items[1]!.click());
     expect(onFiles).toHaveBeenCalledTimes(1);
 
-    await act(async () => trigger.click());
-    await act(async () => document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")[3]!.click());
+    await act(async () => plusBtn.click());
+    await act(async () => document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")[2]!.click());
     expect(termSpy).toHaveBeenCalledWith("box-1");
 
     await act(async () => root.unmount());
     host.remove();
   });
 
-  test("omits Files when disallowed and Terminal when no computer allows shells", async () => {
+  test("omits + menu when neither group creation, Files, nor Terminal is allowed while keeping Search", async () => {
     queryClient.setQueryData(["me"], { ...ME_SHELL, local: false, bash: false, shell: false });
     queryClient.setQueryData(["apps"], { apps: [HOST_APP], logins: [], invites: [] });
     vi.spyOn(api, "apps").mockResolvedValue({ apps: [HOST_APP], logins: [], invites: [] });
+    const onSearch = vi.fn();
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
@@ -111,7 +109,7 @@ describe("HeadKeys + menu", () => {
           <Tooltip.Provider>
             <HeadKeys
               searching={false}
-              onSearch={() => {}}
+              onSearch={onSearch}
               panelsCode={() => {}}
               selected=""
               onSelect={() => {}}
@@ -123,10 +121,11 @@ describe("HeadKeys + menu", () => {
       ),
     );
 
-    const trigger = host.querySelector<HTMLButtonElement>("[data-search-key]")!;
-    await act(async () => trigger.click());
-    const items = [...document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
-    expect(items.map((el) => el.textContent?.replace("⌘K", "").trim())).toEqual([t("nav.search")]);
+    const searchBtn = host.querySelector<HTMLButtonElement>("[data-search-key]")!;
+    expect(searchBtn).not.toBeNull();
+    expect(host.querySelector("[data-plus-key]")).toBeNull();
+    await act(async () => searchBtn.click());
+    expect(onSearch).toHaveBeenCalledTimes(1);
 
     await act(async () => root.unmount());
     host.remove();
