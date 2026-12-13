@@ -640,10 +640,17 @@ var schema = []string{
     ALTER TABLE channels ADD COLUMN need_seq INTEGER NOT NULL DEFAULT 0;`,
 	// 89: colour tag stored directly on a group so unbound and newly created groups keep their colour.
 	`ALTER TABLE workspaces ADD COLUMN color TEXT NOT NULL DEFAULT '';`,
+	// 90: scoped name pool for automatic agent naming (universal, agent-specific, or model-specific).
+	`CREATE TABLE name_pool (
+        name TEXT PRIMARY KEY COLLATE NOCASE,
+        scopes TEXT NOT NULL DEFAULT '[]',
+        created_at INTEGER NOT NULL DEFAULT 0,
+        used_ever INTEGER NOT NULL DEFAULT 0
+    );`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
-var steps = map[int]func(*sql.Tx) error{35: indexChannelMessages, 37: nicksOfSessions, 60: copiesSaidElsewhere, 64: eventsOfNow, 65: callsOfMeta, 69: ledgersOfBefore, 73: onTrimmed}
+var steps = map[int]func(*sql.Tx) error{35: indexChannelMessages, 37: nicksOfSessions, 60: copiesSaidElsewhere, 64: eventsOfNow, 65: callsOfMeta, 69: ledgersOfBefore, 73: onTrimmed, 90: seedNamePool}
 
 type Store struct {
 	access accessLists

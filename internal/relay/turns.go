@@ -151,7 +151,7 @@ func (r *Relay) stretch(m channel.Message, turn string) channel.Message {
 // explicitly mark the channel status (need="" or need="...") is sent back once to mark it.
 func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 	done := map[string]bool{}
-	marked, passed := r.takeTurnMarks(id)
+	marked, passed, usedTool := r.takeTurnMarks(id)
 	// Stopped by someone: said so, by whom, not as a silence (kumo, 2026-11-28).
 	var by any
 	stopped := false
@@ -166,7 +166,7 @@ func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 		}
 		if c.Spoke {
 			_ = r.takeMarkAwaiting(id, c.Channel)
-			if nudge == nil && !busyAfter && !stopped && r.RequireTurnMark && r.host.HasIR(id) && !c.React && c.Seq > 0 && !marked[c.Channel] && !passed[c.Channel] {
+			if nudge == nil && !busyAfter && !stopped && r.RequireTurnMark && usedTool && !c.React && c.Seq > 0 && !marked[c.Channel] && !passed[c.Channel] {
 				if m, ok := r.log.Get(c.Channel, c.Seq); ok && m.Kind == channel.KindUser {
 					why := cmp.Or(errorWords(r.host.Mask(r.halts.why(id))), r.turnError(id))
 					if why == "" && !r.otherAgentWorking(c.Channel, id) {
@@ -616,7 +616,18 @@ func (r *Relay) recoverReply(c route.Call, end int64) bool {
 	if !ok {
 		return false
 	}
-	if r.saidThere(c.Channel, c.Session, text) {
+	clean, status := satori.ExtractStatus(text)
+	if status.Has {
+		r.MarkChannelState(c.Session, c.Channel)
+		r.host.ApplyTurnStatus(c.Channel, c.Session, status.Need, status.To)
+	}
+	if strings.TrimSpace(clean) == "" {
+		if c.Held {
+			r.route.Recovered(c, to)
+		}
+		return true
+	}
+	if r.saidThere(c.Channel, c.Session, clean) {
 		if c.Held {
 			r.route.Recovered(c, to)
 		}
@@ -627,7 +638,7 @@ func (r *Relay) recoverReply(c route.Call, end int64) bool {
 	if !c.Held {
 		from = r.route.Spoke(c.Session, "", c.Channel, to)
 	}
-	if m, ok := r.out.Said(c.Channel, c.Session, text, "", channel.Data{Final: true, From: from, To: to}); ok {
+	if m, ok := r.out.Said(c.Channel, c.Session, clean, "", channel.Data{Final: true, From: from, To: to}); ok {
 		if c.Held {
 			r.route.Recovered(c, to)
 		}

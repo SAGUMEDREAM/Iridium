@@ -36,11 +36,12 @@ func Main(args []string) int {
 
 // commands are ir's commands by name. Each gets its arguments after the name.
 var commands = map[string]func(e *env, args []string) int{
-	"api": cmdAPI, // api.go: the API as it is
-	"sh":  cmdSh,  // shcp.go: a command line at a computer (ir api's shell, short)
-	"cmd": cmdCmd, // shcp.go: a command line at a Windows computer, by cmd.exe
-	"ps":  cmdPs,  // shcp.go: a command line at a Windows computer, by PowerShell
-	"cp":  cmdCp,  // shcp.go: a file copied (ir api's files/copy, short)
+	"api":   cmdAPI,   // api.go: the API as it is
+	"utils": cmdUtils, // utils.go: maintenance tools (name pool, etc.)
+	"sh":    cmdSh,    // shcp.go: a command line at a computer (ir api's shell, short)
+	"cmd":   cmdCmd,   // shcp.go: a command line at a Windows computer, by cmd.exe
+	"ps":    cmdPs,    // shcp.go: a command line at a Windows computer, by PowerShell
+	"cp":    cmdCp,    // shcp.go: a file copied (ir api's files/copy, short)
 }
 
 func run(args []string, stdout, stderr io.Writer) int {

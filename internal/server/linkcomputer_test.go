@@ -530,7 +530,7 @@ func TestFarGreetingComputers(t *testing.T) {
 			t.Errorf("changed the payer of the greeting: %q", got)
 		}
 		head, _, ok := strings.Cut(given, "</iridium>")
-		if !ok || strings.Count(head, "<iridium>") != 1 || !strings.Contains(head, "<todo>") || !strings.Contains(head, "kumo invited you") ||
+		if !ok || strings.Count(head, "<iridium>") != 1 || !strings.Contains(head, "kumo invited you") ||
 			!strings.Contains(head, "kumo's computers: host@Bravo") || strings.Contains(head, "box@Bravo") != (owner == r.kumo) {
 			t.Errorf("inviter owns box=%t: %s", owner == r.kumo, head)
 		}

@@ -286,6 +286,9 @@ var accessTable = map[string]accessRow{
 	"GET internal/pair/{request}":                     {who: "HMDSGNAPLKR"},
 	"GET internal/settings":                           {who: "HMS"},
 	"PUT internal/settings":                           {who: "HMS", skip: true},
+	"GET internal/utils/names":                        {who: "HMS"},
+	"POST internal/utils/names":                       {who: "HMS", body: `{"names":["TestPoolName"]}`},
+	"DELETE internal/utils/names":                     {who: "HMS", body: `{"names":["TestPoolName"]}`},
 	"GET internal/public":                             {who: "H"},
 	"PUT internal/public":                             {who: "H", skip: true},
 	"DELETE internal/public":                          {who: "H"}, // local/LAN host admin only; no flow here: 409 past the guard

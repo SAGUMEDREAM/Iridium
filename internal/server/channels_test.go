@@ -248,7 +248,7 @@ func TestChannelOfSeveral(t *testing.T) {
 	}
 	got := p.Blocks[0].Text
 	for _, want := range []string{`<channel id="` + ch + `">`, `<member name="claude2" id="` + ident.AgentOf(l.s.self, second) + `"/>`, `<member name="claude" id="` + ident.AgentOf(l.s.self, first) + `"/>`,
-		`<message id="1"><author name="` + meName + `"/>first</message>`, `<author name="claude"/>ok: #1: first</message>`, `>plain words</message>`,
+		`<message id="1"><author name="` + meName + `" id="` + ms.Me + `"/>first</message>`, `<author name="claude"/>ok: #1: first</message>`, `>plain words</message>`,
 		fmt.Sprintf(`<message id="%d"><author name="`+meName+`"/>now <at name="claude2"/> look</message>`+"\n</channel>", r.Seq)} {
 		if !strings.Contains(got, want) {
 			t.Errorf("given without %q:\n%s", want, got)
@@ -1132,10 +1132,8 @@ func TestContinueArchived(t *testing.T) {
 		t.Fatalf("first call: %d", code)
 	}
 	given := l.givenWith(id, "welcome back")
-	_, todo, ok := strings.Cut(given, "<todo>")
-	todo, _, end := strings.Cut(todo, "</todo>")
-	if !ok || !end || !strings.Contains(todo, "name=<name>") {
-		t.Fatalf("no name request on first call: %q", todo)
+	if strings.Contains(given, "name=<name>") {
+		t.Fatalf("unexpected self-naming todo on first call: %q", given)
 	}
 }
 
@@ -1186,16 +1184,17 @@ func TestChannelForwardFiles(t *testing.T) {
 	}
 }
 
-// An agent has no name till it chooses one (kumo, 2026-12-06): none from its role, shown by its
-// model's meanwhile. A rejected name leaves it unnamed.
+// New channel agents automatically draw distinct names and colours from the node's name pool
+// (never the role's name), and never receive a self-naming <todo>. Explicit renames still
+// enforce uniqueness.
 func TestNoNameTillChosen(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	l.s.ch.GiveName = nil // as Iridium is: no name given
+	l.s.ch.GiveName = nil // production behaviour: automatic draw from name_pool
 	var made satori.Channel
 	l.wantSat(200, "web", "channel.create", map[string]any{"_data": map[string]any{"cwd": atHost(l.work)}}, &made)
 	ch := made.ID
-	// Two of one role: no name, its role's neither.
+	// Two of one role: each gets a distinct auto-drawn pool name, never the role's name.
 	var role api.Role
 	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "克劳德大小姐", Agent: api.AgentClaude}}, &role)
 	var ms api.ChannelMembers
@@ -1211,71 +1210,43 @@ func TestNoNameTillChosen(t *testing.T) {
 		t.Fatalf("members: %+v", ms.Members)
 	}
 	a, b := agents[0], agents[1]
-	if a.Nick != "" || b.Nick != "" || a.Shown == "" || a.Shown == role.Name || b.Shown == "" || b.Shown == role.Name || l.s.ch.Name(a.Session) != "" {
-		t.Fatalf("no names: %+v %+v", a, b)
-	}
-	// Called by its user id, as the page writes it: it is given the words, asked to choose a name
-	// and a colour (one the other has not: b is red), and to name the channel.
-	if err := l.s.st.SetColor(b.Session, "red"); err != nil {
-		t.Fatal(err)
+	if a.Nick == "" || b.Nick == "" || a.Nick == b.Nick || a.Nick == role.Name || b.Nick == role.Name || l.s.ch.Name(a.Session) == "" {
+		t.Fatalf("auto pool names: %+v %+v", a, b)
 	}
 	words := `<at id="` + ident.AgentOf(l.s.self, a.Session) + `"/> hello`
 	if code, _ := l.send("web", ch, api.Send{Text: words}); code != 200 {
 		t.Fatalf("send: %d", code)
 	}
 	l.waitSaid("web", a.Session, "hello")
-	given := l.givenWith(a.Session, `<message id="3"><author name="`+meName+`"/>`)
-	_, todo, found := strings.Cut(given, "<todo>")
-	todo, _, end := strings.Cut(todo, "</todo>")
-	if !found || !end || !strings.Contains(todo, meName) || !strings.Contains(todo, "name=<name>") ||
-		!strings.Contains(todo, "color=<colour>") || !strings.Contains(given, `id="`+ident.AgentOf(l.s.self, b.Session)+`"/>`) {
+	given := l.givenWith(a.Session, `<message id="3"><author name="`+meName+`" id="`)
+	if strings.Contains(given, "name=<name>") || !strings.Contains(given, `id="`+ident.AgentOf(l.s.self, b.Session)+`"/>`) {
 		t.Errorf("first call: %s", given)
 	}
-	l.want(200, "agent-in:"+a.Session, "PATCH", "/v1/internal/self", map[string]any{"name": "Rin"}, nil)
+	l.want(200, "agent-in:"+a.Session, "PATCH", "/v1/internal/self", map[string]any{"name": "UniqueRin"}, nil)
+	bOrig := l.s.ch.Name(b.Session)
 	var refused map[string]any
-	for _, name := range []string{"rin", meName, "全体Agent"} {
+	for _, name := range []string{"uniquerin", meName, "全体Agent"} {
 		l.want(409, "agent-in:"+b.Session, "PATCH", "/v1/internal/self", map[string]any{"name": name}, &refused)
-		if refused["code"] != "nick_taken" || l.s.ch.Name(b.Session) != "" {
+		if refused["code"] != "nick_taken" || l.s.ch.Name(b.Session) != bOrig {
 			t.Fatalf("conflict %q: %v, name %q", name, refused, l.s.ch.Name(b.Session))
 		}
 	}
-	l.want(200, "agent-in:"+b.Session, "PATCH", "/v1/internal/self", map[string]any{"name": "Mio"}, nil)
-	// Its first name: the line of its joining says it, no line of a rename (kumo, 2026-12-07).
-	joins := 0
-	if all, err := l.s.ch.List(ch, 0, -1, 100); err != nil {
-		t.Fatal(err)
-	} else {
-		for _, m := range all {
-			e := m.D.Event
-			if e == nil {
-				continue
-			}
-			if e.Type == "rename" {
-				t.Errorf("a first name told as a rename: %s", m.Text)
-			}
-			if e.Type == "join" && (e.Member == ident.AgentOf(l.s.self, a.Session) && e.Nick == "Rin" || e.Member == ident.AgentOf(l.s.self, b.Session) && e.Nick == "Mio") {
-				joins++
-			}
-		}
-	}
-	if joins != 2 {
-		t.Errorf("the join lines name them by %d of 2 names", joins)
-	}
-	l.want(409, "agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp("RIN")}, nil)
+	l.want(200, "agent-in:"+b.Session, "PATCH", "/v1/internal/self", map[string]any{"name": "UniqueMio"}, nil)
+	l.want(409, "agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp("UNIQUERIN")}, nil)
 	// Nor one a person goes by: the owner's name.
 	if code := l.do("agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp(meName)}, &refused); code != 409 {
 		t.Errorf("a person's name: %d %v", code, refused)
 	}
-	l.want(200, "agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp("Kai")}, nil)
+	l.want(200, "agent-in:"+b.Session, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp("UniqueKai")}, nil)
 	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/members", nil, &ms)
 	calls := map[string]string{}
 	for _, m := range ms.Members {
 		calls[m.Session] = m.Nick
 	}
-	if calls[a.Session] != "Rin" || calls[b.Session] != "Kai" || l.s.ch.Name(b.Session) != "Mio" {
+	if calls[a.Session] != "UniqueRin" || calls[b.Session] != "UniqueKai" || l.s.ch.Name(b.Session) != "UniqueMio" {
 		t.Errorf("names there: %v", calls)
 	}
-	name := "Kai"
+	name := "UniqueKai"
 	// @ its name calls it, a command too.
 	if to, cmd, ok := l.s.relay.Command(ch, "@"+name+" /compact", true); to != b.Session || cmd != "/compact" || !ok {
 		t.Errorf("a command by its name: %q %q %v", to, cmd, ok)

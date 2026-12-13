@@ -539,19 +539,48 @@ func TestChannelNeedFirstMarkSkipsOlderRound(t *testing.T) {
 	}
 }
 
-// When RequireTurnMark is enabled, stopping after replying to a person without marking need=""
-// or need="..." sends a single mark-required nudge back to the agent; marking beforehand skips it.
+// When RequireTurnMark is enabled, stopping after a tool-using reply to a person without marking
+// status (<iridium:done/> or <iridium:need>) sends a single mark-required nudge; pure text turns
+// without tool calls pass unmarked, and explicitly marked turns skip the nudge.
 func TestChannelTurnMarkEnforcement(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	l.s.relay.RequireTurnMark = true
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "unmarked turn"})
-	l.waitReply("web", ch, "ok: unmarked turn")
-	// Unmarked reply should trigger one mark-required nudge (testagent echoes it back).
+	// 1) Pure text turn without tools passes unmarked without nudging.
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "plain chat"})
+	l.waitReply("web", ch, "ok: plain chat")
+	time.Sleep(150 * time.Millisecond)
+	if ms, err := l.s.ch.List(ch, 0, 0, 50); err != nil {
+		t.Fatal(err)
+	} else {
+		for _, m := range ms {
+			if m.Kind == "said" && containsStr(m.Text, "stopped without marking its status") {
+				t.Fatalf("no-tool turn should not be nudged: %q", m.Text)
+			}
+		}
+	}
+
+	// 2) Tool-using turn without status tag triggers one mark-required nudge.
+	ag := l.agentOf(ch)
+	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "unmarked tool turn ASK"}, nil)
+	var ask api.Need
+	for end := time.Now().Add(10 * time.Second); ask.ID == "" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		var ns api.Needs
+		l.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns)
+		for _, n := range ns.Pending {
+			if n.Kind == api.NeedAsk && n.Session == ag {
+				ask = n
+			}
+		}
+	}
+	if ask.ID == "" {
+		t.Fatal("expected pending ask for unmarked tool turn")
+	}
+	l.answer("socket", api.CardAnswer{Card: ask.ID, Option: "allow"})
+	l.waitReply("web", ch, "ok: unmarked tool turn ASK")
 	l.waitReply("web", ch, "stopped without marking its status")
 
-	// Next message: hold the agent mid-turn, explicitly mark need="" during the turn, then let it finish.
-	ag := l.agentOf(ch)
+	// 3) Next message: hold the agent mid-turn, explicitly mark during the turn, then let it finish.
 	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "marked turn HOLD"}, nil)
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -676,16 +705,31 @@ func TestNeedInitiatorChain(t *testing.T) {
 	}
 	l.s.originNotice(session.Notice{Session: agB, Kind: session.NoticeTurnEnd})
 
-	// 4. Stop Gate continuation (goOn/tell): even in a guest channel, mark-required nudge preserves
-	//    the original human initiator via NoteInput instead of falling back to unknownOrigin.
+	// 4. Stop Gate continuation (goOn/tell): in a guest channel, a tool-using turn without a
+	//    status tag triggers the mark-required nudge and preserves the original human initiator
+	//    via NoteInput instead of falling back to unknownOrigin.
 	l.s.relay.RequireTurnMark = true
 	if code := asWeb(l, g1, "POST", "/v1/message.create", map[string]any{
 		"channel_id": ch2,
-		"content":    "@" + l.s.ch.ShownIn(ch2, agB) + " guest unmarked turn",
+		"content":    "@" + l.s.ch.ShownIn(ch2, agB) + " guest unmarked turn ASK",
 	}, nil); code != 200 {
 		t.Fatalf("g1 send: %d", code)
 	}
-	l.waitReply("web", ch2, "guest unmarked turn")
+	var ask2 api.Need
+	for end := time.Now().Add(10 * time.Second); ask2.ID == "" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		var ns api.Needs
+		l.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns)
+		for _, n := range ns.Pending {
+			if n.Kind == api.NeedAsk && n.Session == agB {
+				ask2 = n
+			}
+		}
+	}
+	if ask2.ID == "" {
+		t.Fatal("expected pending ask from agB for guest tool turn")
+	}
+	l.answer("socket", api.CardAnswer{Card: ask2.ID, Option: "allow"})
+	l.waitReply("web", ch2, "guest unmarked turn ASK")
 	l.waitReply("web", ch2, "stopped without marking its status")
 	prof = api.Profile{}
 	l.want(200, "agent-in:"+agB, "PATCH", "/v1/internal/channels/"+ch2, map[string]string{"need": "guest confirm"}, &prof)

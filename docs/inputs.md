@@ -247,3 +247,11 @@ Satori 层（Identity、Channels、Records）
 - 纯文本 @ 的提醒只给本机跑的会话。
 - 表情：`<message><author/><quote id/>表情</message>`，没有 id。
 - 转给网页的合并转发（`block.list`）里，消息照旧写成字：`<at>` 写成 `@名字`，引用不带。
+
+## 2026-12-14 精简与扩展
+
+- **自动命名池（`ir utils names`）**：新频道 agent 由服务端按 **模型专属（`agent/model`）→ Agent（`agent`）→ 通用（`*`）** 优先级自动抽名与配色，不再在首轮下发自起名 `<todo>` 与全节点已占名单；库存低（`<= 5`）时在 `<iridium>` 提醒询问是否扩充库或归档旧 agent。网页设置 › 名称库以图鉴形式展示（在用 / 已解锁 / `???` 未解锁，可切明文管理）。
+- **成员表与内联作者 ID**：`<members>` 只列频道里的 agent；人类/非 agent 发言者首次在当前上下文说话时在 `<author name="…" id="…"/>` 内联带一次 `id`，不再因新人发言重发整张成员表。
+- **系统提示精简**：`<glossary>` 合并进 `<rules>`；`<ir>` 路由清单收敛为 `ir api help <route|topic>` 主题索引与 `ir utils` 按需提示；用户未绑定电脑时省略电脑行。
+- **频道状态 Satori 扩展元素**：agent 在回复正文末尾（代码块外）写 `<iridium:done/>` 或 `<iridium:need [to="…"]>一句话</iridium:need>`，服务端解析剥离后更新频道 `need`（纯标签不发空消息）；未调工具的纯文字回合漏标放行，调过工具却漏标才打回一次。
+

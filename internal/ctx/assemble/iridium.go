@@ -7,16 +7,13 @@ import (
 )
 
 // Iridium is what Iridium's words (<iridium>) say to a session's agent this time (docs/inputs.md
-// "三种话"): what changed since its ledger, what it is to do, what happened. The middle layer
+// "三种话"): what changed since its ledger, what happened. The middle layer
 // chooses them (the ledger); here they are written.
 type Iridium struct {
 	Changed []Changed
 	// Update: compact active-rules <update> digest (UpdateBlock), "" none: sent when the process
 	// holds an older system prompt or right after compaction.
 	Update string
-	// The naming prompt includes the active names here and free suggestions.
-	TodoName, TodoColor      bool
-	Taken, Suggestions, Free []string
 	// Computers: the line of the computers the person this turn is for may use (ComputersLine;
 	// "" none to tell).
 	Computers string
@@ -33,12 +30,6 @@ type Update struct {
 	ChannelID string
 }
 
-// Todo is what the to-do of a name and a colour is written of (iridium.tmpl todo-name).
-type Todo struct {
-	Name, Color              bool
-	Taken, Suggestions, Free []string
-}
-
 // Changed is a change told: why (one formal line), and what it is now ("" none).
 type Changed struct {
 	Cwd    string
@@ -48,10 +39,10 @@ type Changed struct {
 
 // Empty: nothing to say.
 func (w Iridium) Empty() bool {
-	return len(w.Changed) == 0 && w.Update == "" && !w.TodoName && !w.TodoColor && w.Computers == "" && len(w.Events) == 0
+	return len(w.Changed) == 0 && w.Update == "" && w.Computers == "" && len(w.Events) == 0
 }
 
-// IridiumPart is w written: <iridium> with its sections changed, prompt, todo and events; an empty
+// IridiumPart is w written: <iridium> with its sections changed, prompt, computers and events; an empty
 // part for nothing to say.
 func IridiumPart(w Iridium) Part {
 	if w.Empty() {
@@ -65,13 +56,6 @@ func IridiumPart(w Iridium) Part {
 	p.Sections = append(p.Sections, Section{Name: "changed", Text: strings.Join(changed, "\n")})
 	if w.Update != "" {
 		p.Sections = append(p.Sections, Section{Name: "prompt", Text: w.Update})
-	}
-	if w.TodoName || w.TodoColor {
-		t := Todo{Name: w.TodoName, Color: w.TodoColor, Free: w.Free}
-		if w.TodoName {
-			t.Taken, t.Suggestions = w.Taken, w.Suggestions
-		}
-		p.Sections = append(p.Sections, Section{Name: "todo", Text: prompts.Must("todo-name", t)})
 	}
 	p.Sections = append(p.Sections, Section{Name: "computers", Text: w.Computers})
 	p.Sections = append(p.Sections, Section{Name: "events", Text: strings.Join(w.Events, "\n")})
@@ -87,8 +71,11 @@ type Computer struct {
 
 // ComputersLine is the line in <iridium> of the computers person (their name) may use, so that
 // the agent need not look them up (kumo, 2026-12-08): each by its name, its system, whether it is
-// not connected; none, said so.
+// not connected; empty when cs is empty.
 func ComputersLine(person string, cs []Computer) string {
+	if len(cs) == 0 {
+		return ""
+	}
 	var list []string
 	for _, c := range cs {
 		var about []string
@@ -142,9 +129,14 @@ func PlainAt(channel string, names []string) string {
 }
 
 // MarkRequired is the event sent back to an agent whose turn in a work channel ended without
-// explicitly marking the channel as done (need="") or needing the user (need="...").
+// explicitly marking the channel status via <iridium:done/> or <iridium:need>.
 func MarkRequired(channelID, channelName string) string {
 	return prompts.Must("event-mark-required", map[string]string{"ID": channelID, "Name": channelName})
+}
+
+// NamePoolLow notifies an agent that the node's automatic name pool is running low.
+func NamePoolLow(left int, scope string) string {
+	return prompts.Must("event-name-pool-low", map[string]any{"Left": left, "Scope": scope})
 }
 
 // Greet is the event told an agent just added to a channel, by (its inviter's name; "" none):

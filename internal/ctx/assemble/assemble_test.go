@@ -78,15 +78,15 @@ func TestComputers(t *testing.T) {
 	if !strings.HasPrefix(got, want) {
 		t.Errorf("got:\n%s", got)
 	}
-	if got := ComputersLine("a<b", nil); got != "a&lt;b has no computer joined here." {
-		t.Errorf("none: %q", got)
+	if got := ComputersLine("a<b", nil); got != "" {
+		t.Errorf("none should be omitted: %q", got)
 	}
 }
 
 func TestUpdateAndTakePrompt(t *testing.T) {
 	t.Parallel()
 	upd := UpdateBlock(Update{Reason: "compacted", Agent: "agy", IR: true, Channel: "dev", ChannelID: "c1"})
-	if !strings.Contains(upd, `<update reason="compacted">`) || !strings.Contains(upd, "remote read/edit/write") || !strings.Contains(upd, "internal/channels/c1") {
+	if !strings.Contains(upd, `<update reason="compacted">`) || !strings.Contains(upd, "remote read/edit/write") || !strings.Contains(upd, "<iridium:done/>") {
 		t.Fatalf("unexpected update block:\n%s", upd)
 	}
 	// Alone inside <iridium> before <channel>: empty <iridium> wrapper is stripped cleanly.

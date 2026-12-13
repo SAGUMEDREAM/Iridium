@@ -644,25 +644,8 @@ func (s *Server) patchChannel(ctx context.Context, c caller, ch string, p api.Ch
 		if me := cmp.Or(c.session, c.Session); me != "" {
 			s.relay.MarkChannelState(me, ch)
 		}
-		need := head(*p.Need, 200)
-		var needFor []string
-		if need != "" {
-			var prevSeq int64
-			if chInfo, ok := s.ch.Channel(ch); ok {
-				prevSeq = chInfo.NeedSeq
-			}
-			if prevSeq == 0 {
-				prevSeq = s.st.ChannelLastSaidBeforeLastUser(ch)
-			}
-			needFor = s.needRecipients(c, ch, prevSeq)
-		}
-		endSeq := s.ch.End(ch)
-		changed, err := s.ch.SetNeed(ch, need, needFor, &endSeq)
-		if err != nil {
+		if err := s.setChannelNeed(c, ch, *p.Need, ""); err != nil {
 			return err
-		}
-		if changed {
-			s.publishNeedNow()
 		}
 	}
 	key := store.ChannelProfileKey(ch)
@@ -695,6 +678,58 @@ func (s *Server) patchChannel(ctx context.Context, c caller, ch string, p api.Ch
 // patchPerson changes c's own card: nothing is changed of it here now (its name and its face are
 // the gate's: the profile page; no background, kumo 2026-11-25), only who may is said. A person
 // has no colour: an agent's is its session's.
+func (s *Server) setChannelNeed(c caller, ch, rawNeed, to string) error {
+	need := head(rawNeed, 200)
+	var needFor []string
+	if need != "" {
+		if to != "" {
+			if target := s.resolveNeedTarget(to); target != "" {
+				needFor = []string{target}
+			}
+		}
+		if len(needFor) == 0 {
+			var prevSeq int64
+			if chInfo, ok := s.ch.Channel(ch); ok {
+				prevSeq = chInfo.NeedSeq
+			}
+			if prevSeq == 0 {
+				prevSeq = s.st.ChannelLastSaidBeforeLastUser(ch)
+			}
+			needFor = s.needRecipients(c, ch, prevSeq)
+		}
+	}
+	endSeq := s.ch.End(ch)
+	changed, err := s.ch.SetNeed(ch, need, needFor, &endSeq)
+	if err != nil {
+		return err
+	}
+	if changed {
+		s.publishNeedNow()
+	}
+	return nil
+}
+
+// resolveNeedTarget matches an optional <iridium:need to="..."/> target against approved people.
+func (s *Server) resolveNeedTarget(to string) string {
+	to = strings.TrimSpace(to)
+	if to == "" {
+		return ""
+	}
+	for _, p := range s.persons() {
+		if strings.EqualFold(p.member, to) || strings.EqualFold(p.name, to) || strings.EqualFold(p.login, to) {
+			return p.member
+		}
+	}
+	return ""
+}
+
+// applyTurnStatus applies an inline Satori <iridium:done/> or <iridium:need> tag emitted in ch.
+func (s *Server) applyTurnStatus(ch, session, need, to string) {
+	if err := s.setChannelNeed(caller{session: session}, ch, need, to); err != nil {
+		s.logf("channel %s: apply turn status: %v", ch, err)
+	}
+}
+
 func (s *Server) patchPerson(c caller, p api.ProfilePatch) error {
 	if c.byAgent() {
 		return &access.Denied{Reason: "a person's card is the person's own to change"}

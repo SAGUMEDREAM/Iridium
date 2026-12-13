@@ -86,15 +86,11 @@ func New(o Options) *Driver {
 // titleRule lets hosted session id name itself, and nothing else of the channel.
 func titleRule(id string) string { return "Bash(ir api channel.update channel_id=" + id + ":*)" }
 
-// needRule lets a hosted session mark channel need status in Claude auto mode without the
-// classifier rejecting it when the user did not explicitly ask for the command.
-const needRule = "Bash(ir api PATCH internal/channels/* need=*)"
-
 // ToolsHash fingerprints the launch-time hooks and static permission rules so idle holders
 // started with an older contract are quietly stopped and resumed with the current one.
 func ToolsHash() string {
 	b, _ := json.Marshal(passthroughHooks())
-	return agent.HashBytes(b, []byte(needRule))
+	return agent.HashBytes(b)
 }
 
 // passthroughHooks maps /@ir/<place> single-file Read/Edit/Write/NotebookEdit calls through
@@ -151,7 +147,7 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 		// Asked for its models alone: the user's hooks (SessionStart's among them) not run for it.
 		settings["disableAllHooks"] = true
 	} else if o.Session != "" {
-		settings["permissions"] = map[string]any{"allow": []string{titleRule(o.Session), needRule}}
+		settings["permissions"] = map[string]any{"allow": []string{titleRule(o.Session)}}
 		settings["hooks"] = passthroughHooks()
 	}
 	if o.Ultracode != nil {

@@ -26,7 +26,7 @@ type Self struct {
 }
 
 // SystemSections are the system prompt's sections, in order.
-var SystemSections = []string{"self", "glossary", "rules", "ir", "role"}
+var SystemSections = []string{"self", "rules", "ir", "role"}
 
 // Has: the system prompt of s has section name.
 func (s Self) Has(name string) bool {
@@ -84,11 +84,11 @@ func System(s Self) Injection {
 	return Of(p)
 }
 
-// SystemHash names the instruction sections of s (glossary, rules, ir): what changes on an
+// SystemHash names the instruction sections of s (rules, ir): what changes on an
 // Iridium release, independent of the agent's name, directory or role.
 func SystemHash(s Self) string {
 	var parts []string
-	for _, name := range []string{"glossary", "rules", "ir"} {
+	for _, name := range []string{"rules", "ir"} {
 		if t := s.Section(name); t != "" {
 			parts = append(parts, t)
 		}

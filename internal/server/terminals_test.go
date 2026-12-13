@@ -255,13 +255,14 @@ func TestAppsAndClaude(t *testing.T) {
 	// is on the agent's record of that turn, and the agent reads it as the message's author.
 	agent := l.agentOf(its)
 	page := l.page("web", agent)
-	hello := regexp.MustCompile(`<message id="\d+"><author name="mybot" platform="mybot"/>hello</message>\n</channel>$`)
+	mybotID := regexp.QuoteMeta(l.s.loginID(own.App.ID, "main"))
+	hello := regexp.MustCompile(`<message id="\d+"><author name="mybot" platform="mybot" id="` + mybotID + `"/>hello</message>\n</channel>$`)
 	if i := slices.IndexFunc(page.Blocks, func(b api.Block) bool { return b.Kind == "user" && hello.MatchString(b.Text) }); i < 0 || page.Blocks[i].From != "mybot" ||
 		api.Sender(page.Blocks[i].FromTerminal, page.Blocks[i].FromLogin) != l.s.loginID(own.App.ID, "main") {
 		t.Fatalf("blocks: %+v", page.Blocks)
 	}
 	inLog, _ := os.ReadFile(filepath.Join(l.cfg.StatePath(), "hold", agent, "in.log"))
-	if !regexp.MustCompile(`\\u003cauthor name=\\"mybot\\" platform=\\"mybot\\"/\\u003ehello`).Match(inLog) {
+	if !regexp.MustCompile(`\\u003cauthor name=\\"mybot\\" platform=\\"mybot\\" id=\\"` + mybotID + `\\"/\\u003ehello`).Match(inLog) {
 		t.Errorf("the agent did not see the tag: %s", inLog)
 	}
 	st := l.s.st

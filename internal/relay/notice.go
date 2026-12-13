@@ -175,6 +175,7 @@ func (r *Relay) handle(n session.Notice) {
 	case session.NoticeTool:
 		// The channel's work lists transcript rows, not subcalls made inside a row's tool.
 		if n.ToolParent == "" {
+			r.noteUsedTool(n.Session)
 			st := r.turnOf(n.Session, n.Turn, origin)
 			// Words its agent never told whole (their message lost on the way) are as written
 			// once it calls a tool: said, never left being written over the work that follows.

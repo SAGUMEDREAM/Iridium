@@ -635,11 +635,12 @@ func (s *Server) carded(c caller, id string, req api.NewSession) error {
 			}
 		}
 	}
-	// No name unless one is asked for: it has none till it chooses one (docs/channels.md "称呼").
 	if nick != "" {
 		if err := s.ch.SetName(id, nick); err != nil {
 			return err
 		}
+	} else if req.ForChannel && s.ch.GiveName == nil {
+		s.assignPoolNameAndColor(id, req)
 	}
 	if req.Persona == "" && req.Avatar == "" {
 		return nil

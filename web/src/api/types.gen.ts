@@ -2967,6 +2967,66 @@ export interface LinkConfirmation {
 }
 
 //////////
+// source: namepool.go
+
+/**
+ * NamePoolEntry is one entry in the node's automatic naming pool (Pokédex).
+ */
+export interface NamePoolEntry {
+  name: string;
+  scopes?: string[];
+  usedEver?: boolean;
+  active?: boolean;
+  session?: string;
+  agent?: Agent;
+  model?: string;
+  color?: Color;
+  createdAt?: number /* int64 */;
+}
+/**
+ * NamePool is GET /v1/internal/utils/names.
+ */
+export interface NamePool {
+  entries: NamePoolEntry[];
+  total: number /* int */;
+  active: number /* int */;
+  free: number /* int */;
+}
+/**
+ * NamePoolAdd is POST /v1/internal/utils/names: either a flat list with optional scopes,
+ * or a scoped map {"*": [...], "claude": [...], "agy/gemini-*": [...]}.
+ */
+export interface NamePoolAdd {
+  names?: string[];
+  scopes?: string[];
+  groups?: { [key: string]: string[]};
+}
+/**
+ * NamePoolAddResult is the response of POST /v1/internal/utils/names.
+ */
+export interface NamePoolAddResult {
+  added: number /* int */;
+  updated: number /* int */;
+  invalid?: string[];
+  total: number /* int */;
+  free: number /* int */;
+}
+/**
+ * NamePoolRemove is DELETE /v1/internal/utils/names.
+ */
+export interface NamePoolRemove {
+  names: string[];
+}
+/**
+ * NamePoolRemoveResult is the response of DELETE /v1/internal/utils/names.
+ */
+export interface NamePoolRemoveResult {
+  removed: number /* int */;
+  total: number /* int */;
+  free: number /* int */;
+}
+
+//////////
 // source: profile.go
 
 export const CardKindAgent = "agent";

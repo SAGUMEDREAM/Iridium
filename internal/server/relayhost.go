@@ -28,6 +28,9 @@ func (h relayHost) UnnoteInput(input string)             { h.s.unnoteInput(input
 func (h relayHost) Spawned(id string) *api.Spawned       { return h.s.spawnedOf(id) }
 func (h relayHost) TellIn(id, ch string) bool            { return h.s.tellIn(id, ch) }
 func (h relayHost) ReadsChanged(ch string)               { h.s.readsChanged(ch) }
+func (h relayHost) ApplyTurnStatus(ch, session, need, to string) {
+	h.s.applyTurnStatus(ch, session, need, to)
+}
 
 // HasIR: session id's agent has an ir that reaches this Iridium: one hosted here, or one another
 // Iridium runs that sends its ir on here in the turns this one calls (sessions.TakesIr).

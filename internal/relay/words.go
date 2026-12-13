@@ -38,7 +38,6 @@ type Facts interface {
 	// Session is what session's agent is told of itself, for the session's ledger to be held to;
 	// false: not known here (another Iridium runs it).
 	Session(session string) (SessionFacts, bool)
-	TakenNames() []string
 	// AgentColors are the colours of channel ch's agents that have one, by session; false: ch is
 	// not known here (another Iridium's).
 	AgentColors(ch string) (map[string]string, bool)
@@ -78,7 +77,6 @@ func (f logFacts) ChannelName(ch string) (string, assemble.Member) {
 }
 func (f logFacts) Guild(string) (assemble.Guild, bool)          { return assemble.Guild{}, false }
 func (f logFacts) Session(string) (SessionFacts, bool)          { return SessionFacts{}, false }
-func (f logFacts) TakenNames() []string                         { return nil }
 func (f logFacts) AgentColors(string) (map[string]string, bool) { return nil, false }
 func (f logFacts) Computers(string, gate.Identity) (string, []assemble.Computer, bool) {
 	return "", nil, false
@@ -434,7 +432,7 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 				*o.Files = append(*o.Files, m.D.Files...)
 			}
 		}
-		msgs = append(msgs, assemble.Msg{Seq: m.Seq, Author: who, Platform: r.Platform(m.Author), Quote: m.D.Quote, Body: agentWords(body, person, t)})
+		msgs = append(msgs, assemble.Msg{Seq: m.Seq, Author: who, Platform: r.Platform(m.Author), From: m.Author, Quote: m.D.Quote, Body: agentWords(body, person, t)})
 		if m.At < me.Joined {
 			continue
 		}
@@ -468,38 +466,38 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 		return c, cl, upTo, count, named, nil
 	}
 	cl.Calls++
-	// The members table and the channel's name: where the ledger lacks them or they changed.
-	// The calling message's author too (the others' are in already).
-	if m := o.Calling; m != nil && m.From != "" && t.byID[m.From].ID == "" {
-		t.add(assemble.Member{Name: m.Author, ID: m.From})
-	}
-	// Given again where the facts' rows changed, or an author not among them (a person of
-	// everyone's row) speaks for the first time; those given before stay in it.
+	// The members table lists only this channel's agents (given once, or when agents change).
+	// Human and other non-agent speakers carry id="..." inline on their first <author> tag
+	// in this uncompacted context (tracked in cl.Extra), never triggering a full table resend.
 	if !had {
 		cl.Extra = nil
 	}
-	h, fresh := hashMembers(t.rows[:base]), false
-	for _, m := range t.rows[base:] {
-		if _, ok := cl.Extra[m.ID]; !ok {
-			fresh = true
+	var agentRows []assemble.Member
+	agentSet := map[string]bool{}
+	for _, m := range t.rows[:base] {
+		if ident.KindOf(m.ID) == ident.Agent {
+			agentRows = append(agentRows, m)
+			agentSet[m.ID] = true
 		}
 	}
-	if !had || cl.Members != h || fresh {
-		rows := slices.Clone(t.rows)
-		for _, id := range slices.Sorted(maps.Keys(cl.Extra)) {
-			if t.byID[id].ID == "" {
-				rows = append(rows, assemble.Member{Name: cl.Extra[id], ID: id, Platform: r.Platform(id)})
-			}
-		}
-		if cl.Extra == nil {
-			cl.Extra = map[string]string{}
-		}
-		for _, m := range t.rows[base:] {
-			cl.Extra[m.ID] = m.Name
-		}
-		c.Members, cl.Members = rows, h
+	h := hashMembers(agentRows)
+	if !had || cl.Members != h {
+		c.Members, cl.Members = agentRows, h
 		if c.Members == nil {
 			c.Members = []assemble.Member{}
+		}
+	}
+	for i := range c.Msgs {
+		m := &c.Msgs[i]
+		if m.Event != nil || m.From == "" || agentSet[m.From] {
+			continue
+		}
+		if cl.Extra[m.From] != m.Author {
+			m.AuthorID = m.From
+			if cl.Extra == nil {
+				cl.Extra = map[string]string{}
+			}
+			cl.Extra[m.From] = m.Author
 		}
 	}
 	if name, by := r.facts.ChannelName(ch); name != "" && name != ch && (!had || cl.Name != name) {
@@ -675,23 +673,8 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 		l.ToldUpdate = updHash
 	}
 	l = snapshot(f, l)
-	// A name and a colour to choose, where it lacks either (asked together, at one cadence).
 	if call {
 		l.Calls++
-		if (f.Self.Name == "" || f.Color == "") && f.Self.IR {
-			if ledger.Due(l.NameAt, l.Calls) {
-				w.TodoName, w.TodoColor, l.NameAt = f.Self.Name == "", f.Color == "", l.Calls
-				if w.TodoName {
-					w.Taken = r.facts.TakenNames()
-					w.Suggestions = channel.PickNames(w.Taken, 6)
-				}
-				if w.TodoColor {
-					w.Free = r.freeColors(to, work.Channel)
-				}
-			}
-		} else {
-			l.NameAt = 0
-		}
 	}
 	// A turn whose work channel changed from its previous turn's (none for its first turn).
 	var mine []string
@@ -703,10 +686,16 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 	}
 	// The computers of the person the input is for, that it need not look them up (kumo,
 	// 2026-12-08): once for each person, again after a compaction or where they changed.
+	// Omitted when the person has no computers joined here.
 	if p := work.For; p != nil {
 		if who, cs, ok := r.facts.Computers(to, *p); ok {
 			line := assemble.ComputersLine(who, cs)
-			if h := assemble.Hash(line); l.Computers[p.ID()] != h {
+			if line == "" {
+				if _, had := l.Computers[p.ID()]; had {
+					l.Computers = maps.Clone(l.Computers)
+					delete(l.Computers, p.ID())
+				}
+			} else if h := assemble.Hash(line); l.Computers[p.ID()] != h {
 				w.Computers = line
 				l.Computers = maps.Clone(l.Computers)
 				if l.Computers == nil {
@@ -742,37 +731,6 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 			r.logf("relay: keeping the ledger of %s: %v", to, err)
 		}
 	}
-}
-
-// freeColors are the colours session to may choose, in their order: those no agent of channel ch
-// but to has; all of them where ch is not known (none given, another Iridium's) or every one is
-// taken.
-func (r *Relay) freeColors(to, ch string) []string {
-	all := make([]string, len(api.Colors))
-	for i, c := range api.Colors {
-		all[i] = string(c)
-	}
-	if ch == "" {
-		return all
-	}
-	taken, ok := r.facts.AgentColors(ch)
-	if !ok {
-		return all
-	}
-	used := map[string]bool{}
-	for id, c := range taken {
-		used[c] = used[c] || id != to
-	}
-	var out []string
-	for _, c := range all {
-		if !used[c] {
-			out = append(out, c)
-		}
-	}
-	if len(out) == 0 {
-		return all
-	}
-	return out
 }
 
 // procOf is the number of session's agent process the words given now reach: the one running,

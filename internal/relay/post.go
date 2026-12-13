@@ -75,6 +75,17 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	unseen := ""
 	var given int64 // how far the sender has been given the channel
 	text, words := p.Text, p.Given
+	if clean, status := satori.ExtractStatus(text); status.Has {
+		text = clean
+		words, _ = satori.ExtractStatus(words)
+		if sender != "" {
+			r.MarkChannelState(sender, ch)
+		}
+		r.host.ApplyTurnStatus(ch, sender, status.Need, status.To)
+		if strings.TrimSpace(text) == "" && len(p.Files) == 0 && len(p.Images) == 0 {
+			return api.SendReply{}, nil
+		}
+	}
 	if strings.Contains(text, "<at") {
 		t := r.tableOfCh(ch)
 		if err := t.checkAts(text, sender != ""); err != nil {

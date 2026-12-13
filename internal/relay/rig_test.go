@@ -247,7 +247,8 @@ type fakeHost struct {
 	people []string
 	// turns: whose each session's turn going on is (JoinedOrigin: it stays theirs); none, the
 	// input's.
-	turns map[string]gate.Identity
+	turns    map[string]gate.Identity
+	statuses []string
 }
 
 func (h *fakeHost) HasIR(string) bool                 { return true }
@@ -303,7 +304,12 @@ func (h *fakeHost) NamesPerson(text string) bool {
 }
 func (h *fakeHost) Spawned(string) *api.Spawned { return nil }
 func (h *fakeHost) TellIn(string, string) bool  { return true }
-func (h *fakeHost) ReadsChanged(string)         {}
+func (h *fakeHost) ReadsChanged(string)                  {}
+func (h *fakeHost) ApplyTurnStatus(ch, sess, need, to string) {
+	h.mu.Lock()
+	h.statuses = append(h.statuses, fmt.Sprintf("%s|%s|%s|%s", ch, sess, need, to))
+	h.mu.Unlock()
+}
 func (h *fakeHost) Heard(ch string, seq int64, _, member, _ string, _ Link) {
 	h.mu.Lock()
 	h.heard = append(h.heard, fmt.Sprintf("%s %d %s", ch, seq, member))

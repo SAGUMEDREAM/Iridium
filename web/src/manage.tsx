@@ -22,12 +22,14 @@ import {
   Plus,
   RefreshCw,
   Server,
+  Sparkles,
   Trash2,
   Users,
   type LucideIcon,
 } from "lucide-react";
 import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { agentsAhead } from "./agentsopen";
+import { namePoolAhead } from "./namepoolopen";
 import { WinKeys } from "./appkey";
 import { AppServerDetail, AppSettingsPage } from "./appsettings";
 import { linkGrantSummary, LinkRoster, linkAccessQ, MachineRoster } from "./machineroster";
@@ -82,8 +84,9 @@ const HERE = "manage";
  *  you; 外观, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 电脑, 凭据; then 成员, Bot, Link.
  *  What a page lists, opened, is a page of its own: "l:" a login, "i:" an invite, "p:" an app,
  *  "k:" a Link out to another Iridium, "c:" a computer, or a form making one (NEW_*). */
-type Top = "me" | "looks" | "cache" | "app" | "ir" | "roles" | "agents" | "managed" | "requests" | "machines" | "secrets" | "members" | "apps";
+type Top = "me" | "looks" | "cache" | "app" | "ir" | "roles" | "names" | "agents" | "managed" | "requests" | "machines" | "secrets" | "members" | "apps";
 const AgentsBoardLazy = lazy(() => import("./agentsboard").then((m) => ({ default: m.AgentsBoard })));
+const NamePoolBoardLazy = lazy(() => import("./namepool").then((m) => ({ default: m.NamePoolBoard })));
 const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
 const NEW_APP = "new:app";
@@ -172,7 +175,7 @@ export function SettingsWindow({
     tops.push("apps");
     if (needs.length || held) tops.push("requests");
   }
-  if (bash) tops.push("roles", "agents", "secrets");
+  if (bash) tops.push("roles", "names", "agents", "secrets");
   if (manages) tops.push("members");
 
   // Merge outgoing and incoming Links for the same peer node into a single entry with a directional
@@ -323,6 +326,7 @@ export function SettingsWindow({
               me?.local && me?.admin ? () => void qc.prefetchQuery(publicQ) : undefined,
             )}
           {bash && row("roles", icon(IdCard, "roles"), t("role.title"), n(roles.length), rolesBoardAhead)}
+          {bash && row("names", icon(Sparkles, "names"), t("names.title"), undefined, namePoolAhead)}
           {bash && row("agents", icon(Cpu, "agents"), "Harness", n(kinds.filter((x) => !x.missing).length))}
           {me && row("managed", icon(Bot, "managed"), t("managed.title"), undefined, agentsAhead)}
         </Group>
@@ -393,6 +397,8 @@ export function SettingsWindow({
       <IrPage />
     ) : cur === "roles" ? (
       <RolesPage />
+    ) : cur === "names" ? (
+      <NamePoolPage close={onClose} />
     ) : cur === "agents" ? (
       <AgentsPage computers={all} />
     ) : cur === "managed" ? (
@@ -539,6 +545,7 @@ const tone = (h: number, c = 0.12) => `oklch(0.66 ${c} ${h})`;
 const TONES: Record<Exclude<Top, "me">, string> = {
   ir: tone(255, 0.06),
   roles: tone(10),
+  names: tone(45),
   machines: tone(230),
   agents: tone(295),
   managed: tone(275),
@@ -796,6 +803,17 @@ function CachePage() {
           <CacheRows />
         </div>
       </Block>
+    </div>
+  );
+}
+
+function NamePoolPage({ close }: { close?: () => void }) {
+  return (
+    <div className="flex flex-col">
+      <Head name={t("names.title")} />
+      <Suspense fallback={<p className="py-10 text-center text-sm text-ink-3">{t("msg.loading")}</p>}>
+        <NamePoolBoardLazy close={close} />
+      </Suspense>
     </div>
   );
 }

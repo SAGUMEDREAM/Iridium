@@ -146,8 +146,6 @@ func (f relayFacts) Session(id string) (relay.SessionFacts, bool) {
 	return relay.SessionFacts{Self: s.selfText(id), Model: st.Model, Mode: st.Mode, Color: s.st.Overlay(id).Color}, true
 }
 
-func (f relayFacts) TakenNames() []string { return f.s.ch.TakenNames() }
-
 // AgentColors are the colours of channel ch's agents that have one (their sessions' colour tags),
 // by session; false: no channel ch here.
 func (f relayFacts) AgentColors(ch string) (map[string]string, bool) {

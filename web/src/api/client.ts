@@ -19,6 +19,11 @@ import type {
   NeedAnswer,
   NeedReply,
   Needs,
+  NamePool,
+  NamePoolAdd,
+  NamePoolAddResult,
+  NamePoolRemove,
+  NamePoolRemoveResult,
   FolderReply,
   Folders,
   Invite,
@@ -779,6 +784,11 @@ export const api = {
   secrets: () => get<Secrets>("/v1/internal/secrets"),
   putSecret: (name: string, s: SetSecret) => write<SecretInfo>("PUT", `/v1/internal/secrets/${enc(name)}`, s),
   deleteSecret: (name: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/secrets/${enc(name)}`),
+
+  // --- automatic agent name pool (ir utils names) ---
+  namePool: () => get<NamePool>("/v1/internal/utils/names"),
+  addNamePool: (body: NamePoolAdd) => write<NamePoolAddResult>("POST", "/v1/internal/utils/names", body),
+  removeNamePool: (names: string[]) => write<NamePoolRemoveResult>("DELETE", "/v1/internal/utils/names", { names } satisfies NamePoolRemove),
 
   // --- GitHub (docs/api.md "GitHub"): a login's account; never its token back ---
   github: () => get<GitHubList>("/v1/internal/github"),
