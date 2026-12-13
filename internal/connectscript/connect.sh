@@ -4,16 +4,31 @@
 # Automatically stops any running legacy `iridium computer` processes/services first.
 #
 # Usage:
-#   curl -fsSL '<origin>/connect.sh' | sh -s -- '<origin>' '<code>'
+#   curl -fsSL '<origin>/connect.sh' | sh -s -- '<origin>' '<code>' [--no-service]
 set -eu
 
 default_origin='{{ORIGIN}}'
-origin="${1:-$default_origin}"
-code="${2:-}"
+service=1
+origin=""
+code=""
+for arg in "$@"; do
+	case "$arg" in
+	--no-service|--foreground) service=0 ;;
+	--service) service=1 ;;
+	*)
+		if [ -z "$origin" ]; then
+			origin="$arg"
+		elif [ -z "$code" ]; then
+			code="$arg"
+		fi
+		;;
+	esac
+done
+[ -z "$origin" ] && origin="$default_origin"
 origin=$(printf '%s' "$origin" | sed 's:/*$::')
 
 if [ -z "$origin" ] || [ -z "$code" ]; then
-	echo "用法: curl -fsSL '${default_origin}/connect.sh' | sh -s -- '<地址>' '<接入码>'" >&2
+	echo "用法: curl -fsSL '${default_origin}/connect.sh' | sh -s -- '<地址>' '<接入码>' [--no-service]" >&2
 	exit 2
 fi
 
@@ -66,10 +81,36 @@ cfg=$(python3 "$agent" pair "$origin" "$code")
 key=$(basename "$cfg" .json)
 py=$(command -v python3)
 
-# Stop any prior script agent for this server before starting the new one.
+# Stop any prior script agent/service for this server before starting the new one.
 if [ -f "$state_dir/${key}.pid" ]; then
 	old_pid=$(cat "$state_dir/${key}.pid" 2>/dev/null || true)
 	[ -n "$old_pid" ] && kill "$old_pid" >/dev/null 2>&1 || true
+	rm -f "$state_dir/${key}.pid" 2>/dev/null || true
+fi
+case "$(uname -s)" in
+Linux)
+	if command -v systemctl >/dev/null 2>&1; then
+		unit="iridium-connect-${key}.service"
+		systemctl --user stop "$unit" >/dev/null 2>&1 || true
+		if [ "$service" -eq 0 ]; then
+			systemctl --user disable "$unit" >/dev/null 2>&1 || true
+			rm -f "$HOME/.config/systemd/user/$unit" 2>/dev/null || true
+			systemctl --user daemon-reload >/dev/null 2>&1 || true
+		fi
+	fi
+	;;
+Darwin)
+	plist="$HOME/Library/LaunchAgents/ltd.kumo.iridium-connect.${key}.plist"
+	if [ -e "$plist" ]; then
+		launchctl unload "$plist" >/dev/null 2>&1 || true
+		[ "$service" -eq 0 ] && rm -f "$plist" 2>/dev/null || true
+	fi
+	;;
+esac
+
+if [ "$service" -eq 0 ]; then
+	echo "已配对完成，正在前台运行连接（不注册为后台服务；按 Ctrl+C 停止）..."
+	exec "$py" "$agent" run "$cfg"
 fi
 
 case "$(uname -s)" in

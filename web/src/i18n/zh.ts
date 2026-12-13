@@ -1049,6 +1049,8 @@ export const zh = {
   "apps.joinHasIr": "已装 ir",
   "apps.connectScript": "连接脚本",
   "apps.connectHint": "仅绑定当前账号使用，运行后会自动停止旧版 iridium 电脑连接进程",
+  "apps.registerService": "注册为后台服务",
+  "apps.registerServiceHint": "登录时自动启动；关闭后仅在当前终端前台运行",
   "apps.deleteComputer": "删除电脑",
   "grant.shellTitle": "{name} 未开命令行",
   "grant.pathTitle": "{name} 未开放这个文件夹",

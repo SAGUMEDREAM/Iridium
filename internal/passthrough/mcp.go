@@ -41,7 +41,7 @@ type object = map[string]any
 func tools() []object {
 	field := func(kind string) object { return object{"type": kind} }
 	spec := func(name, description string, props object, required ...string) object {
-		props["file_path"] = object{"type": "string", "description": "/@ir/<computer>@<node>/<path>"}
+		props["file_path"] = object{"type": "string", "description": "/@ir/<computer>@<node>/<path> (works for both personal computers and linked node hosts host@<node>)"}
 		return object{"name": name, "description": description, "inputSchema": object{
 			"type": "object", "additionalProperties": false, "properties": props, "required": append([]string{"file_path"}, required...),
 		}}

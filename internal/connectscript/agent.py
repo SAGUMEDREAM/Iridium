@@ -4,7 +4,7 @@
 Speaks the Iridium executor WebSocket JSON protocol (wire v1):
   - hello handshake
   - fs.stat / fs.stat.browser / fs.list / fs.list.browser / fs.read / fs.read.browser
-  - fs.write / fs.write.part / fs.write.done / fs.write.drop / fs.mkdir
+  - fs.commit / fs.write / fs.write.part / fs.write.done / fs.write.drop / fs.mkdir
   - run / run.stop (with run.out & run.exit events)
   - term.open / term.in / term.resize / term.close / term.list / term.attach (real PTY)
   - grant (shell / roots)
@@ -447,6 +447,7 @@ class Agent:
         self.roots = list(cfg.get("roots") or [])
         self.ws = None
         self.lock = threading.Lock()
+        self.commit_locks = [threading.Lock() for _ in range(64)]
         self.runs = {}
         self.terms = {}
         self.parts = {}
@@ -559,6 +560,85 @@ class Agent:
         except OSError as exc:
             raise map_os_error(exc)
         return {"data": base64.b64encode(data).decode("ascii")}
+
+    def handle_commit(self, params):
+        p = self.resolve_path(params.get("path", ""), params.get("scope"), write=True)
+        raw = base64.b64decode(params.get("data") or "")
+        if len(raw) > MAX_READ:
+            raise WireError("failed", f"single-file tools support up to {MAX_READ} bytes; use ir cp")
+        base = params.get("base") or ""
+        changed_msg = "remote file changed; read it again before editing"
+        if base != "new" and not re.fullmatch(r"[0-9a-fA-F]{64}", base):
+            raise WireError("exists", changed_msg)
+        parent = os.path.dirname(p)
+        if base == "new":
+            try:
+                os.makedirs(parent, exist_ok=True)
+            except OSError as exc:
+                raise map_os_error(exc)
+        elif not os.path.isdir(parent):
+            raise WireError("exists", changed_msg)
+        try:
+            fd, tmp = tempfile.mkstemp(dir=parent, prefix=".ir-tool-")
+        except OSError as exc:
+            raise map_os_error(exc)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(raw)
+            mu = self.commit_locks[hashlib.sha256(p.encode("utf-8")).digest()[0] % 64]
+            with mu:
+                if base == "new":
+                    try:
+                        os.link(tmp, p)
+                    except FileExistsError:
+                        raise WireError("exists", changed_msg)
+                    except OSError as exc:
+                        if exc.errno in (errno.EPERM, errno.EOPNOTSUPP, errno.EXDEV):
+                            try:
+                                out_fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+                            except FileExistsError:
+                                raise WireError("exists", changed_msg)
+                            with os.fdopen(out_fd, "wb") as out_f:
+                                out_f.write(raw)
+                        else:
+                            raise
+                    return {}
+                try:
+                    st = os.lstat(p)
+                except FileNotFoundError:
+                    raise WireError("exists", changed_msg)
+                if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_READ:
+                    raise WireError("exists", changed_msg)
+                os.chmod(tmp, stat.S_IMODE(st.st_mode))
+                h = hashlib.sha256()
+                with open(p, "rb") as f:
+                    h.update(f.read(MAX_READ + 1))
+                if h.hexdigest() != base.lower():
+                    raise WireError("exists", changed_msg)
+                try:
+                    now = os.lstat(p)
+                except FileNotFoundError:
+                    raise WireError("exists", changed_msg)
+                if (
+                    now.st_ino != st.st_ino
+                    or now.st_dev != st.st_dev
+                    or now.st_size != st.st_size
+                    or now.st_mtime_ns != st.st_mtime_ns
+                ):
+                    raise WireError("exists", changed_msg)
+                os.replace(tmp, p)
+                tmp = None
+        except WireError:
+            raise
+        except OSError as exc:
+            raise map_os_error(exc)
+        finally:
+            if tmp:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+        return {}
 
     def handle_write(self, params):
         p = self.resolve_path(params.get("path", ""), params.get("scope"), write=True)
@@ -819,6 +899,8 @@ class Agent:
             return self.handle_list(params, browser=True)
         if method in ("fs.read", "fs.read.browser"):
             return self.handle_read(params)
+        if method == "fs.commit":
+            return self.handle_commit(params)
         if method == "fs.write":
             return self.handle_write(params)
         if method == "fs.write.part":

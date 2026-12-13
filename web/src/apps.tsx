@@ -35,9 +35,9 @@ import { t, useLang } from "./i18n";
 import { Code } from "./chat/hl";
 import { Crop } from "./profile";
 import { Disc, ItemRow } from "./itemrow";
-import { Group } from "./rows";
+import { Group, Item } from "./rows";
 import { errText, nameError, toast, toasts } from "./toast";
-import { AGENTS as AGENT_MARKS, ago, CopyKey, IconKey, own, Tip, useLongPress, useMenuAt, usePointAnchor, fine, SureKey, MenuPortal, MENU_ROW } from "./ui";
+import { AGENTS as AGENT_MARKS, ago, CopyKey, IconKey, own, Switch, Tip, useLongPress, useMenuAt, usePointAnchor, fine, SureKey, MenuPortal, MENU_ROW } from "./ui";
 import { MenuItems, type MenuItem } from "./sidebar";
 
 export const systems: Record<string, string> = {
@@ -113,12 +113,13 @@ export function irLine(os: JoinOS, at: string, code: string, proxy = false): str
 }
 
 /** Single-user native script line (connect.sh on macOS/Linux, connect.ps1 on Windows). */
-export function connectLine(os: JoinOS, at: string, code: string): string {
+export function connectLine(os: JoinOS, at: string, code: string, service = true): string {
   const base = at.replace(/\/+$/, "");
   const url = os === "win" ? `${base}/connect.ps1` : `${base}/connect.sh`;
+  const flag = service ? "" : " --no-service";
   return os === "win"
-    ? `powershell -c "& ([scriptblock]::Create((irm ${word(os, url)}))) ${word(os, base)} ${word(os, code)}"`
-    : `curl -fsSL ${word(os, url)} | sh -s -- ${word(os, base)} ${word(os, code)}`;
+    ? `powershell -c "& ([scriptblock]::Create((irm ${word(os, url)}))) ${word(os, base)} ${word(os, code)}${flag}"`
+    : `curl -fsSL ${word(os, url)} | sh -s -- ${word(os, base)} ${word(os, code)}${flag}`;
 }
 
 /** A join code of this Iridium for the caller (POST /v1/internal/computers/code): asked for
@@ -128,9 +129,10 @@ export const joinCodeQ = { queryKey: ["joincode"], queryFn: () => api.joinCode()
 export const joinCodeAhead = () => void queryClient.prefetchQuery(joinCodeQ);
 
 /** Personal computer script connector: single-user commands for macOS/Linux and Windows shown
- *  together on one page, automatically stopping legacy `iridium computer` processes. */
+ *  together on one page, with an option to register as a background startup service. */
 export function AddComputer({ onBack }: { onBack?: () => void }) {
   const qc = useQueryClient();
+  const [service, setService] = useState(true);
   const at = location.origin;
   const code = useQuery(joinCodeQ).data?.code ?? "";
   // A computer came (or went): the code may be spent, a new one for the next.
@@ -140,10 +142,13 @@ export function AddComputer({ onBack }: { onBack?: () => void }) {
     if (was.current !== undefined && n !== undefined && n !== was.current) void qc.invalidateQueries({ queryKey: ["joincode"] });
     was.current = n;
   }, [n, qc]);
-  const unixLine = connectLine("unix", at, code);
-  const winLine = connectLine("win", at, code);
+  const unixLine = connectLine("unix", at, code, service);
+  const winLine = connectLine("win", at, code, service);
   const body = (
     <div className="flex flex-col gap-5 px-2 pt-1 pb-2">
+      <Item label={t("apps.registerService")} hint={t("apps.registerServiceHint")}>
+        <Switch on={service} onChange={setService} label={t("apps.registerService")} />
+      </Item>
       <Group title="macOS / Linux" action={<CopyKey text={unixLine} />}>
         <Line text={unixLine} lang="sh" />
       </Group>

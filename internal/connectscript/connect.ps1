@@ -1,16 +1,62 @@
-# Connects this Windows personal computer to Iridium using a native PowerShell script
-# (.NET ClientWebSocket + kernel32 ConPTY interactive terminal, files, cmd/PowerShell runs)
+# Connects this Windows personal computer to Iridium using a native PowerShell + C# script
+# (.NET ClientWebSocket + kernel32 ConPTY interactive terminal, files, fs.commit, cmd/PowerShell runs)
 # locked to the issuing user. Automatically stops legacy `iridium.exe computer` processes/tasks.
+# ASCII only (irm and PowerShell 5.1 may read scripts using any system code page).
 #
 # Usage:
 #   powershell -c "& ([scriptblock]::Create((irm '<origin>/connect.ps1'))) '<origin>' '<code>'"
+#   powershell -c "& ([scriptblock]::Create((irm '<origin>/connect.ps1'))) '<origin>' '<code>' --no-service"
 param(
   [string]$Origin = '{{ORIGIN}}',
   [string]$Code = '',
   [string]$Mode = 'install',
-  [string]$ConfigPath = ''
+  [string]$ConfigPath = '',
+  [switch]$NoService,
+  [Parameter(ValueFromRemainingArguments = $true)]
+  [string[]]$ExtraArgs
 )
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch {}
+
+if ($Mode -eq '--no-service' -or $Mode -eq '--foreground') {
+  $NoService = $true
+  $Mode = 'install'
+} elseif ($Mode -eq '--service') {
+  $NoService = $false
+  $Mode = 'install'
+}
+if ($ExtraArgs) {
+  foreach ($a in $ExtraArgs) {
+    if ($a -eq '--no-service' -or $a -eq '--foreground' -or $a -eq '-NoService') { $NoService = $true }
+    elseif ($a -eq '--service') { $NoService = $false }
+  }
+}
+
+$UserAgent = 'iridium-connect/1'
+
+function Get-StateDir {
+  $d = Join-Path $env:LOCALAPPDATA 'iridium-connect'
+  New-Item -ItemType Directory -Force -Path $d | Out-Null
+  return $d
+}
+
+function Get-ShortHash([string]$Text) {
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  try {
+    $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Text))
+    return ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant().Substring(0, 12)
+  } finally {
+    $sha.Dispose()
+  }
+}
+
+function Escape-Xml([string]$Text) {
+  if ($null -eq $Text) { return '' }
+  return [System.Security.SecurityElement]::Escape($Text)
+}
 
 function Stop-LegacyIr {
   try {
@@ -21,19 +67,257 @@ function Stop-LegacyIr {
   } catch {}
   try {
     Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-      $_.CommandLine -and ($_.CommandLine -match '(?i)(^|[\s\\/"])iridium(\.exe)?[\s"]+computer(\s|$)' -or $_.CommandLine -match '(?i)(^|[\s\\/"])ir(\.exe)?[\s"]+computer(\s|$)')
+      $_.CommandLine -and (
+        $_.CommandLine -match '(?i)(^|[\s\\/"])iridium(\.exe)?[\s"]+computer(\s|$)' -or
+        $_.CommandLine -match '(?i)(^|[\s\\/"])ir(\.exe)?[\s"]+computer(\s|$)' -or
+        $_.CommandLine -match '(?i)(^|[\s\\/"])iridium(\.exe)?[\s"]+join(\s|$)' -or
+        $_.CommandLine -match '(?i)(^|[\s\\/"])ir(\.exe)?[\s"]+join(\s|$)'
+      )
     } | ForEach-Object {
       Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
     }
   } catch {}
 }
 
-$ConPtySource = @'
+function Stop-PriorConnect([string]$Key, [bool]$DeleteTask) {
+  $taskName = "IridiumConnect-$Key"
+  try { & schtasks.exe /End /TN $taskName 2>$null | Out-Null } catch {}
+  if ($DeleteTask) {
+    try { & schtasks.exe /Delete /TN $taskName /F 2>$null | Out-Null } catch {}
+  }
+  try {
+    $pat = [Regex]::Escape("$Key.json")
+    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+      $_.ProcessId -ne $PID -and $_.CommandLine -and
+      $_.CommandLine -match '(?i)iridium-connect' -and
+      $_.CommandLine -match $pat
+    } | ForEach-Object {
+      Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+  } catch {}
+}
+
+$AgentSource = @'
 using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Net.WebSockets;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
+
+public static class IrJson {
+    public static object Parse(string s) {
+        if (s == null) return null;
+        int i = 0;
+        object v = ParseVal(s, ref i);
+        return v;
+    }
+
+    static void SkipWs(string s, ref int i) {
+        while (i < s.Length) {
+            char c = s[i];
+            if (c == ' ' || c == '\t' || c == '\r' || c == '\n') i++;
+            else break;
+        }
+    }
+
+    static object ParseVal(string s, ref int i) {
+        SkipWs(s, ref i);
+        if (i >= s.Length) throw new FormatException("unexpected end of json");
+        char c = s[i];
+        if (c == '{') return ParseObj(s, ref i);
+        if (c == '[') return ParseArr(s, ref i);
+        if (c == '"') return ParseStr(s, ref i);
+        if (c == 't') { Expect(s, ref i, "true"); return true; }
+        if (c == 'f') { Expect(s, ref i, "false"); return false; }
+        if (c == 'n') { Expect(s, ref i, "null"); return null; }
+        if (c == '-' || (c >= '0' && c <= '9')) return ParseNum(s, ref i);
+        throw new FormatException("invalid json char at " + i);
+    }
+
+    static void Expect(string s, ref int i, string lit) {
+        if (i + lit.Length > s.Length || string.CompareOrdinal(s, i, lit, 0, lit.Length) != 0)
+            throw new FormatException("expected " + lit);
+        i += lit.Length;
+    }
+
+    static Dictionary<string, object> ParseObj(string s, ref int i) {
+        var d = new Dictionary<string, object>(StringComparer.Ordinal);
+        i++; // '{'
+        SkipWs(s, ref i);
+        if (i < s.Length && s[i] == '}') { i++; return d; }
+        while (true) {
+            SkipWs(s, ref i);
+            string k = ParseStr(s, ref i);
+            SkipWs(s, ref i);
+            if (i >= s.Length || s[i] != ':') throw new FormatException("expected ':'");
+            i++;
+            object v = ParseVal(s, ref i);
+            d[k] = v;
+            SkipWs(s, ref i);
+            if (i >= s.Length) throw new FormatException("unterminated object");
+            if (s[i] == '}') { i++; return d; }
+            if (s[i] != ',') throw new FormatException("expected ',' or '}'");
+            i++;
+        }
+    }
+
+    static List<object> ParseArr(string s, ref int i) {
+        var list = new List<object>();
+        i++; // '['
+        SkipWs(s, ref i);
+        if (i < s.Length && s[i] == ']') { i++; return list; }
+        while (true) {
+            list.Add(ParseVal(s, ref i));
+            SkipWs(s, ref i);
+            if (i >= s.Length) throw new FormatException("unterminated array");
+            if (s[i] == ']') { i++; return list; }
+            if (s[i] != ',') throw new FormatException("expected ',' or ']'");
+            i++;
+        }
+    }
+
+    static string ParseStr(string s, ref int i) {
+        if (i >= s.Length || s[i] != '"') throw new FormatException("expected string");
+        i++;
+        var sb = new StringBuilder();
+        while (i < s.Length) {
+            char c = s[i++];
+            if (c == '"') return sb.ToString();
+            if (c != '\\') { sb.Append(c); continue; }
+            if (i >= s.Length) throw new FormatException("unterminated escape");
+            char e = s[i++];
+            switch (e) {
+                case '"': sb.Append('"'); break;
+                case '\\': sb.Append('\\'); break;
+                case '/': sb.Append('/'); break;
+                case 'b': sb.Append('\b'); break;
+                case 'f': sb.Append('\f'); break;
+                case 'n': sb.Append('\n'); break;
+                case 'r': sb.Append('\r'); break;
+                case 't': sb.Append('\t'); break;
+                case 'u':
+                    if (i + 4 > s.Length) throw new FormatException("short unicode escape");
+                    int code = Convert.ToInt32(s.Substring(i, 4), 16);
+                    i += 4;
+                    sb.Append((char)code);
+                    break;
+                default:
+                    throw new FormatException("invalid escape: \\" + e);
+            }
+        }
+        throw new FormatException("unterminated string");
+    }
+
+    static object ParseNum(string s, ref int i) {
+        int start = i;
+        bool isFloat = false;
+        if (s[i] == '-') i++;
+        while (i < s.Length && s[i] >= '0' && s[i] <= '9') i++;
+        if (i < s.Length && s[i] == '.') {
+            isFloat = true;
+            i++;
+            while (i < s.Length && s[i] >= '0' && s[i] <= '9') i++;
+        }
+        if (i < s.Length && (s[i] == 'e' || s[i] == 'E')) {
+            isFloat = true;
+            i++;
+            if (i < s.Length && (s[i] == '+' || s[i] == '-')) i++;
+            while (i < s.Length && s[i] >= '0' && s[i] <= '9') i++;
+        }
+        string tok = s.Substring(start, i - start);
+        if (!isFloat) {
+            long lv;
+            if (long.TryParse(tok, NumberStyles.Integer, CultureInfo.InvariantCulture, out lv)) return lv;
+        }
+        double dv;
+        if (double.TryParse(tok, NumberStyles.Float, CultureInfo.InvariantCulture, out dv)) return dv;
+        throw new FormatException("invalid number: " + tok);
+    }
+
+    public static string Stringify(object v) {
+        var sb = new StringBuilder();
+        WriteVal(sb, v);
+        return sb.ToString();
+    }
+
+    static void WriteVal(StringBuilder sb, object v) {
+        if (v == null) { sb.Append("null"); return; }
+        if (v is bool) { sb.Append((bool)v ? "true" : "false"); return; }
+        if (v is string) { WriteStr(sb, (string)v); return; }
+        if (v is int || v is long || v is short || v is byte || v is sbyte || v is ushort || v is uint) {
+            sb.Append(Convert.ToInt64(v, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture));
+            return;
+        }
+        if (v is ulong) {
+            sb.Append(((ulong)v).ToString(CultureInfo.InvariantCulture));
+            return;
+        }
+        if (v is double || v is float || v is decimal) {
+            sb.Append(Convert.ToDouble(v, CultureInfo.InvariantCulture).ToString("R", CultureInfo.InvariantCulture));
+            return;
+        }
+        var dict = v as IDictionary;
+        if (dict != null) {
+            sb.Append('{');
+            bool first = true;
+            foreach (DictionaryEntry de in dict) {
+                if (!first) sb.Append(',');
+                first = false;
+                WriteStr(sb, Convert.ToString(de.Key, CultureInfo.InvariantCulture));
+                sb.Append(':');
+                WriteVal(sb, de.Value);
+            }
+            sb.Append('}');
+            return;
+        }
+        var seq = v as IEnumerable;
+        if (seq != null) {
+            sb.Append('[');
+            bool first = true;
+            foreach (object item in seq) {
+                if (!first) sb.Append(',');
+                first = false;
+                WriteVal(sb, item);
+            }
+            sb.Append(']');
+            return;
+        }
+        WriteStr(sb, Convert.ToString(v, CultureInfo.InvariantCulture));
+    }
+
+    static void WriteStr(StringBuilder sb, string s) {
+        sb.Append('"');
+        for (int i = 0; i < s.Length; i++) {
+            char c = s[i];
+            switch (c) {
+                case '"': sb.Append("\\\""); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\b': sb.Append("\\b"); break;
+                case '\f': sb.Append("\\f"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default:
+                    if (c < 0x20) {
+                        sb.Append("\\u");
+                        sb.Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                    } else {
+                        sb.Append(c);
+                    }
+                    break;
+            }
+        }
+        sb.Append('"');
+    }
+}
 
 public sealed class IrConPty : IDisposable {
     const uint EXTENDED_STARTUPINFO_PRESENT = 0x00080000;
@@ -114,7 +398,7 @@ public sealed class IrConPty : IDisposable {
         SafeFileHandle inRead, outWrite;
         if (!CreatePipe(out inRead, out p._inWrite, ref sa, 0)) throw new IOException("CreatePipe(in) failed");
         if (!CreatePipe(out p._outRead, out outWrite, ref sa, 0)) throw new IOException("CreatePipe(out) failed");
-        var hr = CreatePseudoConsole(new COORD { X = cols, Y = rows }, inRead, outWrite, 0, out p._hpc);
+        int hr = CreatePseudoConsole(new COORD { X = cols, Y = rows }, inRead, outWrite, 0, out p._hpc);
         inRead.Dispose();
         outWrite.Dispose();
         if (hr != 0) throw new IOException("CreatePseudoConsole failed: 0x" + hr.ToString("X"));
@@ -169,342 +453,1121 @@ public sealed class IrConPty : IDisposable {
         if (_hProcess != IntPtr.Zero) { CloseHandle(_hProcess); _hProcess = IntPtr.Zero; }
     }
 }
+
+public sealed class IrConnectAgent {
+    const int MaxRead = 4 * 1024 * 1024;
+    const int TermRingMax = 256 * 1024;
+    const long TermExitedTtlMs = 600000L;
+    const string SecretPlaceholder = "(secret kept at the executor)";
+    const string ChangedMsg = "remote file changed; read it again before editing";
+    const uint MOVEFILE_REPLACE_EXISTING = 0x1;
+    const uint MOVEFILE_WRITE_THROUGH = 0x8;
+    const int ERROR_FILE_EXISTS = 80;
+    const int ERROR_ALREADY_EXISTS = 183;
+    static readonly DateTime UnixEpoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    static readonly string[] SecretSubstrs = new string[] {
+        "KEY", "TOKEN", "SECRET", "PASSW", "CREDENTIAL", "COOKIE", "AUTH", "SESSION", "PRIVATE"
+    };
+    static readonly string[] SecretPrefixes = new string[] {
+        "DEEPSEEK_", "ANTHROPIC_", "OPENAI_", "AWS_", "AZURE_", "GOOGLE_", "GH_", "GITHUB_", "NPM_", "HF_"
+    };
+    static readonly HashSet<string> StripEnv = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+        "IRIDIUM_SESSION", "IRIDIUM_SOCKET", "IRIDIUM_CONFIG", "IRIDIUM_URL", "IRIDIUM_TOKEN"
+    };
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool MoveFileExW(string lpExistingFileName, string lpNewFileName, uint dwFlags);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool CreateHardLinkW(string lpFileName, string lpExistingFileName, IntPtr lpSecurityAttributes);
+
+    sealed class WireEx : Exception {
+        public readonly string Code;
+        public WireEx(string code, string message) : base(message) { Code = code; }
+    }
+
+    sealed class TermEntry {
+        public string Id;
+        public IrConPty Con;
+        public Dictionary<string, object> Params;
+        public long Started;
+        public readonly object Lock = new object();
+        public readonly List<byte> Buf = new List<byte>();
+        public long Base;
+        public long End;
+        public Dictionary<string, object> Exit;
+        public long ExitedAt;
+        public bool Attached;
+    }
+
+    readonly string _cfgPath;
+    readonly string _url;
+    readonly string _token;
+    readonly string _name;
+    readonly string _home;
+    readonly string _stateDir;
+    bool _shellOn;
+    List<string> _roots;
+    readonly object _cfgLock = new object();
+    readonly object _wsLock = new object();
+    ClientWebSocket _ws;
+    SemaphoreSlim _sendLock;
+    readonly object _runsLock = new object();
+    readonly Dictionary<string, Process> _runs = new Dictionary<string, Process>(StringComparer.Ordinal);
+    readonly object _termsLock = new object();
+    readonly Dictionary<string, TermEntry> _terms = new Dictionary<string, TermEntry>(StringComparer.Ordinal);
+    readonly object _partsLock = new object();
+    readonly Dictionary<string, string> _parts = new Dictionary<string, string>(StringComparer.Ordinal);
+    readonly object[] _commitLocks;
+
+    IrConnectAgent(string cfgPath, Dictionary<string, object> cfg) {
+        _cfgPath = cfgPath;
+        _url = GetStr(cfg, "url").TrimEnd('/');
+        _token = GetStr(cfg, "token");
+        _name = GetStr(cfg, "name");
+        _shellOn = GetBool(cfg, "shell", true);
+        _roots = GetStrList(cfg, "roots");
+        _home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        _stateDir = Path.GetDirectoryName(cfgPath) ?? _home;
+        _commitLocks = new object[64];
+        for (int i = 0; i < 64; i++) _commitLocks[i] = new object();
+    }
+
+    public static void RunLoop(string cfgPath) {
+        string raw = File.ReadAllText(cfgPath, Encoding.UTF8);
+        var cfg = IrJson.Parse(raw) as Dictionary<string, object>;
+        if (cfg == null) throw new InvalidOperationException("invalid config json");
+        var agent = new IrConnectAgent(cfgPath, cfg);
+        agent.Loop();
+    }
+
+    static long NowMs() {
+        return (long)(DateTime.UtcNow - UnixEpoch).TotalMilliseconds;
+    }
+
+    static long ToUnixMs(DateTime dt) {
+        return (long)(dt.ToUniversalTime() - UnixEpoch).TotalMilliseconds;
+    }
+
+    static string GetStr(Dictionary<string, object> d, string key) {
+        if (d == null) return "";
+        object v;
+        if (!d.TryGetValue(key, out v) || v == null) return "";
+        return Convert.ToString(v, CultureInfo.InvariantCulture) ?? "";
+    }
+
+    static long GetLong(Dictionary<string, object> d, string key, long defVal) {
+        if (d == null) return defVal;
+        object v;
+        if (!d.TryGetValue(key, out v) || v == null) return defVal;
+        try { return Convert.ToInt64(v, CultureInfo.InvariantCulture); } catch { return defVal; }
+    }
+
+    static bool GetBool(Dictionary<string, object> d, string key, bool defVal) {
+        if (d == null) return defVal;
+        object v;
+        if (!d.TryGetValue(key, out v) || v == null) return defVal;
+        if (v is bool) return (bool)v;
+        return defVal;
+    }
+
+    static bool HasKey(Dictionary<string, object> d, string key) {
+        if (d == null) return false;
+        object v;
+        return d.TryGetValue(key, out v) && v != null;
+    }
+
+    static List<string> GetStrList(Dictionary<string, object> d, string key) {
+        var res = new List<string>();
+        if (d == null) return res;
+        object v;
+        if (!d.TryGetValue(key, out v) || v == null) return res;
+        var list = v as IEnumerable;
+        if (list == null || v is string) return res;
+        foreach (object item in list) {
+            if (item != null) {
+                string s = Convert.ToString(item, CultureInfo.InvariantCulture);
+                if (!string.IsNullOrEmpty(s)) res.Add(s);
+            }
+        }
+        return res;
+    }
+
+    static string HexSha256(byte[] data, int offset, int count) {
+        using (var sha = SHA256.Create()) {
+            byte[] hash = sha.ComputeHash(data, offset, count);
+            return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
+        }
+    }
+
+    static string HexSha256File(string path, int limit) {
+        using (var sha = SHA256.Create())
+        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) {
+            byte[] buf = new byte[65536];
+            int left = limit;
+            while (true) {
+                int toRead = limit > 0 ? Math.Min(buf.Length, left) : buf.Length;
+                if (limit > 0 && toRead <= 0) break;
+                int n = fs.Read(buf, 0, toRead);
+                if (n <= 0) break;
+                sha.TransformBlock(buf, 0, n, null, 0);
+                if (limit > 0) left -= n;
+            }
+            sha.TransformFinalBlock(new byte[0], 0, 0);
+            return BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
+        }
+    }
+
+    static bool IsHex(string s, int minLen, int maxLen) {
+        if (s == null || s.Length < minLen || s.Length > maxLen) return false;
+        for (int i = 0; i < s.Length; i++) {
+            char c = s[i];
+            bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    static bool IsWithin(string fullPath, string rootPath) {
+        string fp = Path.GetFullPath(fullPath).TrimEnd('\\');
+        string rf = Path.GetFullPath(rootPath).TrimEnd('\\');
+        if (fp.Equals(rf, StringComparison.OrdinalIgnoreCase)) return true;
+        return fp.StartsWith(rf + "\\", StringComparison.OrdinalIgnoreCase);
+    }
+
+    string ResolvePath(string raw, List<string> scope) {
+        string p;
+        if (string.IsNullOrEmpty(raw)) {
+            p = _home;
+        } else if (raw == "~" || raw.StartsWith("~/") || raw.StartsWith("~\\")) {
+            string tail = raw.Length > 1 ? raw.Substring(1).TrimStart('/', '\\') : "";
+            p = string.IsNullOrEmpty(tail) ? _home : Path.Combine(_home, tail);
+        } else if (!Path.IsPathRooted(raw)) {
+            p = Path.Combine(_home, raw);
+        } else {
+            p = raw;
+        }
+        string full = Path.GetFullPath(p);
+        List<string> allowed;
+        lock (_cfgLock) {
+            allowed = new List<string>(_roots);
+        }
+        if (scope != null && scope.Count > 0) {
+            if (allowed.Count == 0) {
+                allowed = new List<string>(scope);
+            } else {
+                var narrowed = new List<string>();
+                for (int i = 0; i < scope.Count; i++) {
+                    string s = scope[i];
+                    for (int j = 0; j < allowed.Count; j++) {
+                        if (IsWithin(s, allowed[j])) { narrowed.Add(s); break; }
+                    }
+                }
+                if (narrowed.Count == 0) throw new WireEx("denied", "path outside allowed roots");
+                allowed = narrowed;
+            }
+        }
+        if (allowed.Count > 0) {
+            bool ok = false;
+            for (int i = 0; i < allowed.Count; i++) {
+                if (IsWithin(full, allowed[i])) { ok = true; break; }
+            }
+            if (!ok) throw new WireEx("denied", "path outside allowed roots: " + full);
+        }
+        return full;
+    }
+
+    static List<string> ScrubEnv() {
+        var list = new List<string>();
+        foreach (DictionaryEntry de in Environment.GetEnvironmentVariables()) {
+            string k = Convert.ToString(de.Key, CultureInfo.InvariantCulture);
+            string v = Convert.ToString(de.Value, CultureInfo.InvariantCulture);
+            if (string.IsNullOrEmpty(k) || StripEnv.Contains(k)) continue;
+            string ku = k.ToUpperInvariant();
+            bool secret = false;
+            for (int i = 0; i < SecretSubstrs.Length; i++) {
+                if (ku.IndexOf(SecretSubstrs[i], StringComparison.Ordinal) >= 0) { secret = true; break; }
+            }
+            if (!secret) {
+                for (int i = 0; i < SecretPrefixes.Length; i++) {
+                    if (ku.StartsWith(SecretPrefixes[i], StringComparison.Ordinal)) { secret = true; break; }
+                }
+            }
+            list.Add(k + "=" + (secret ? SecretPlaceholder : v));
+        }
+        return list;
+    }
+
+    static void ApplyEnv(ProcessStartInfo psi, List<string> envList) {
+        if (envList == null || envList.Count == 0) return;
+        var cur = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (DictionaryEntry de in Environment.GetEnvironmentVariables()) {
+            string k = Convert.ToString(de.Key, CultureInfo.InvariantCulture);
+            string v = Convert.ToString(de.Value, CultureInfo.InvariantCulture);
+            if (!string.IsNullOrEmpty(k)) cur[k] = v ?? "";
+        }
+        psi.EnvironmentVariables.Clear();
+        for (int i = 0; i < envList.Count; i++) {
+            string item = envList[i];
+            int eq = item.IndexOf('=');
+            if (eq <= 0) continue;
+            string k = item.Substring(0, eq);
+            string v = item.Substring(eq + 1);
+            if (v == SecretPlaceholder) {
+                string real;
+                if (cur.TryGetValue(k, out real)) psi.EnvironmentVariables[k] = real;
+            } else {
+                psi.EnvironmentVariables[k] = v;
+            }
+        }
+    }
+
+    static string FindPowerShell() {
+        string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
+        string[] dirs = pathEnv.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < dirs.Length; i++) {
+            try {
+                string cand = Path.Combine(dirs[i].Trim(), "pwsh.exe");
+                if (File.Exists(cand)) return cand;
+            } catch {}
+        }
+        return "powershell.exe";
+    }
+
+    static string BuildPowerShellCommand(string line) {
+        const string prelude = "try{[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false}catch{};" +
+            "$OutputEncoding=New-Object Text.UTF8Encoding $false;$ProgressPreference='SilentlyContinue';" +
+            "if($PSStyle){$PSStyle.OutputRendering='PlainText'}\n";
+        const string coda = "\nif(-not $?){if($LASTEXITCODE){exit $LASTEXITCODE};exit 1}";
+        string script = prelude + (line ?? "") + coda;
+        string b64 = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+        return "&([ScriptBlock]::Create([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('" + b64 + "'))))";
+    }
+
+    void SendJson(ClientWebSocket ws, SemaphoreSlim sendLock, object obj) {
+        if (ws == null || sendLock == null) return;
+        byte[] buf = Encoding.UTF8.GetBytes(IrJson.Stringify(obj));
+        sendLock.Wait();
+        try {
+            if (ws.State == WebSocketState.Open) {
+                ws.SendAsync(new ArraySegment<byte>(buf), WebSocketMessageType.Text, true, CancellationToken.None).GetAwaiter().GetResult();
+            }
+        } catch {}
+        finally {
+            try { sendLock.Release(); } catch {}
+        }
+    }
+
+    void Emit(string ev, object paramObj) {
+        ClientWebSocket ws;
+        SemaphoreSlim sendLock;
+        lock (_wsLock) {
+            ws = _ws;
+            sendLock = _sendLock;
+        }
+        if (ws != null && sendLock != null) {
+            var frame = new Dictionary<string, object>(StringComparer.Ordinal);
+            frame["event"] = ev;
+            frame["params"] = paramObj;
+            SendJson(ws, sendLock, frame);
+        }
+    }
+
+    static string BuildArch() {
+        if (!Environment.Is64BitOperatingSystem) return "386";
+        string pa = (Environment.GetEnvironmentVariable("PROCESSOR_ARCHITEW6432") ?? "") + " " +
+            (Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") ?? "");
+        if (pa.IndexOf("ARM", StringComparison.OrdinalIgnoreCase) >= 0) return "arm64";
+        return "amd64";
+    }
+
+    static bool IsAuthError(Exception ex) {
+        while (ex != null) {
+            if (ex.Message != null && ex.Message.IndexOf("401", StringComparison.Ordinal) >= 0) return true;
+            ex = ex.InnerException;
+        }
+        return false;
+    }
+
+    void Loop() {
+        string wsUrl = (_url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            ? "wss://" + _url.Substring(8)
+            : (_url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                ? "ws://" + _url.Substring(7)
+                : _url)) + "/v1/internal/exec";
+        int waitSec = 1;
+        while (true) {
+            DateTime started = DateTime.UtcNow;
+            try {
+                RunSession(wsUrl);
+            } catch (Exception ex) {
+                if (IsAuthError(ex)) break;
+            }
+            if ((DateTime.UtcNow - started).TotalSeconds > 60.0) waitSec = 1;
+            Thread.Sleep(waitSec * 1000);
+            waitSec = Math.Min(waitSec * 2, 30);
+        }
+    }
+
+    void RunSession(string wsUrl) {
+        using (var ws = new ClientWebSocket())
+        using (var sendLock = new SemaphoreSlim(1, 1)) {
+            ws.Options.SetRequestHeader("Authorization", "Bearer " + _token);
+            try { ws.Options.SetRequestHeader("User-Agent", "iridium-connect/1"); } catch {}
+            ws.ConnectAsync(new Uri(wsUrl), CancellationToken.None).GetAwaiter().GetResult();
+            lock (_wsLock) {
+                _ws = ws;
+                _sendLock = sendLock;
+            }
+            try {
+                bool shellVal;
+                List<string> rootsCopy;
+                lock (_cfgLock) {
+                    shellVal = _shellOn;
+                    rootsCopy = new List<string>(_roots);
+                }
+                var helloParams = new Dictionary<string, object>(StringComparer.Ordinal);
+                helloParams["protocol"] = 1;
+                helloParams["program"] = "ir-script 1";
+                helloParams["os"] = "windows";
+                helloParams["arch"] = BuildArch();
+                helloParams["home"] = _home;
+                helloParams["sep"] = "\\";
+                helloParams["scratch"] = _stateDir;
+                helloParams["env"] = ScrubEnv();
+                helloParams["agents"] = new List<object>();
+                helloParams["holds"] = new List<object>();
+                helloParams["shell"] = shellVal;
+                helloParams["roots"] = rootsCopy;
+                helloParams["caps"] = new List<object> {
+                    "run", "run.ps", "term", "grant", "grant.only", "fs.write.part", "fs.write.scope"
+                };
+                var hello = new Dictionary<string, object>(StringComparer.Ordinal);
+                hello["id"] = 1;
+                hello["method"] = "hello";
+                hello["params"] = helloParams;
+                SendJson(ws, sendLock, hello);
+
+                byte[] rxBuf = new byte[65536];
+                while (ws.State == WebSocketState.Open) {
+                    string text;
+                    using (var ms = new MemoryStream()) {
+                        WebSocketReceiveResult res;
+                        do {
+                            res = ws.ReceiveAsync(new ArraySegment<byte>(rxBuf), CancellationToken.None).GetAwaiter().GetResult();
+                            if (res.MessageType == WebSocketMessageType.Close) return;
+                            if (res.Count > 0) ms.Write(rxBuf, 0, res.Count);
+                        } while (!res.EndOfMessage);
+                        text = Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+                    }
+                    var frame = IrJson.Parse(text) as Dictionary<string, object>;
+                    if (frame == null) continue;
+                    string method = GetStr(frame, "method");
+                    if (string.IsNullOrEmpty(method)) continue;
+                    object idObj = null;
+                    frame.TryGetValue("id", out idObj);
+                    object rawParams = null;
+                    frame.TryGetValue("params", out rawParams);
+                    var pDict = rawParams as Dictionary<string, object>;
+                    if (pDict == null) pDict = new Dictionary<string, object>(StringComparer.Ordinal);
+                    ClientWebSocket capWs = ws;
+                    SemaphoreSlim capLock = sendLock;
+                    object capId = idObj;
+                    string capMethod = method;
+                    Dictionary<string, object> capParams = pDict;
+                    Task.Run(delegate { ServeRequest(capWs, capLock, capId, capMethod, capParams); });
+                }
+            } finally {
+                lock (_wsLock) {
+                    if (ReferenceEquals(_ws, ws)) {
+                        _ws = null;
+                        _sendLock = null;
+                    }
+                }
+                StopAllRuns();
+            }
+        }
+    }
+
+    void StopAllRuns() {
+        List<Process> procs;
+        lock (_runsLock) {
+            procs = new List<Process>(_runs.Values);
+            _runs.Clear();
+        }
+        for (int i = 0; i < procs.Count; i++) KillProcessTree(procs[i]);
+    }
+
+    static void KillProcessTree(Process proc) {
+        if (proc == null) return;
+        try {
+            if (proc.HasExited) return;
+            int pid = proc.Id;
+            try {
+                var tk = new ProcessStartInfo("taskkill.exe", "/F /T /PID " + pid.ToString(CultureInfo.InvariantCulture));
+                tk.UseShellExecute = false;
+                tk.CreateNoWindow = true;
+                using (var p = Process.Start(tk)) {
+                    if (p != null) p.WaitForExit(5000);
+                }
+            } catch {}
+            try { if (!proc.HasExited) proc.Kill(); } catch {}
+        } catch {}
+    }
+
+    void ServeRequest(ClientWebSocket ws, SemaphoreSlim sendLock, object idObj, string method, Dictionary<string, object> p) {
+        try {
+            object result = Dispatch(method, p);
+            var reply = new Dictionary<string, object>(StringComparer.Ordinal);
+            reply["id"] = idObj;
+            reply["result"] = result ?? new Dictionary<string, object>(StringComparer.Ordinal);
+            SendJson(ws, sendLock, reply);
+        } catch (Exception ex) {
+            string code = "failed";
+            var wex = ex as WireEx;
+            if (wex != null) {
+                code = wex.Code;
+            } else if (ex is FileNotFoundException || ex is DirectoryNotFoundException) {
+                code = "not_found";
+            } else if (ex is UnauthorizedAccessException) {
+                code = "no_permission";
+            } else if (ex is NotSupportedException) {
+                code = "unsupported";
+            } else if (ex is ArgumentException) {
+                code = "bad_request";
+            }
+            var errObj = new Dictionary<string, object>(StringComparer.Ordinal);
+            errObj["code"] = code;
+            errObj["message"] = ex.Message ?? code;
+            var reply = new Dictionary<string, object>(StringComparer.Ordinal);
+            reply["id"] = idObj;
+            reply["error"] = errObj;
+            SendJson(ws, sendLock, reply);
+        }
+    }
+
+    object Dispatch(string method, Dictionary<string, object> p) {
+        switch (method) {
+            case "fs.stat":
+            case "fs.stat.browser":
+                return HandleStat(p);
+            case "fs.list":
+                return HandleList(p, false);
+            case "fs.list.browser":
+                return HandleList(p, true);
+            case "fs.read":
+            case "fs.read.browser":
+                return HandleRead(p);
+            case "fs.commit":
+                return HandleCommit(p);
+            case "fs.write":
+                return HandleWrite(p);
+            case "fs.write.part":
+                return HandleWritePart(p);
+            case "fs.write.done":
+                return HandleWriteDone(p);
+            case "fs.write.drop":
+                return HandleWriteDrop(p);
+            case "fs.mkdir":
+                return HandleMkdir(p);
+            case "run":
+                return HandleRun(p);
+            case "run.stop":
+                return HandleRunStop(p);
+            case "term.open":
+                return HandleTermOpen(p);
+            case "term.in":
+                return HandleTermIn(p);
+            case "term.resize":
+                return HandleTermResize(p);
+            case "term.close":
+                return HandleTermClose(p);
+            case "term.list":
+                return HandleTermList();
+            case "term.attach":
+                return HandleTermAttach(p);
+            case "grant":
+                return HandleGrant(p);
+            default:
+                throw new WireEx("unsupported", "unsupported: " + method);
+        }
+    }
+
+    object HandleStat(Dictionary<string, object> p) {
+        string fp = ResolvePath(GetStr(p, "path"), GetStrList(p, "scope"));
+        bool isDir = Directory.Exists(fp);
+        bool isFile = !isDir && File.Exists(fp);
+        if (!isDir && !isFile) throw new WireEx("not_found", "not found: " + fp);
+        var res = new Dictionary<string, object>(StringComparer.Ordinal);
+        if (isDir) {
+            var di = new DirectoryInfo(fp);
+            res["size"] = 0L;
+            res["mtime"] = ToUnixMs(di.LastWriteTimeUtc);
+            res["type"] = "dir";
+        } else {
+            var fi = new FileInfo(fp);
+            res["size"] = fi.Length;
+            res["mtime"] = ToUnixMs(fi.LastWriteTimeUtc);
+            res["type"] = "file";
+            long head = GetLong(p, "head", 0);
+            if (head > 0) {
+                int take = (int)Math.Min(head, Math.Min(fi.Length, (long)MaxRead));
+                byte[] hb = new byte[take];
+                int got = 0;
+                using (var fs = new FileStream(fp, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) {
+                    while (got < take) {
+                        int n = fs.Read(hb, got, take - got);
+                        if (n <= 0) break;
+                        got += n;
+                    }
+                }
+                res["head"] = HexSha256(hb, 0, got);
+            }
+        }
+        return res;
+    }
+
+    object HandleList(Dictionary<string, object> p, bool browser) {
+        string fp = ResolvePath(GetStr(p, "path"), GetStrList(p, "scope"));
+        if (!Directory.Exists(fp)) throw new WireEx("not_found", "not found: " + fp);
+        var di = new DirectoryInfo(fp);
+        FileSystemInfo[] items = di.GetFileSystemInfos();
+        Array.Sort(items, delegate(FileSystemInfo a, FileSystemInfo b) {
+            return StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
+        });
+        var entries = new List<object>(items.Length);
+        for (int i = 0; i < items.Length; i++) {
+            FileSystemInfo it = items[i];
+            bool isDir = (it.Attributes & FileAttributes.Directory) != 0;
+            long sz = 0;
+            if (!isDir) {
+                var fi = it as FileInfo;
+                if (fi != null) {
+                    try { sz = fi.Length; } catch { sz = 0; }
+                }
+            }
+            var row = new Dictionary<string, object>(StringComparer.Ordinal);
+            row["name"] = it.Name;
+            row["size"] = sz;
+            row["mtime"] = ToUnixMs(it.LastWriteTimeUtc);
+            row["type"] = isDir ? "dir" : "file";
+            entries.Add(row);
+        }
+        var res = new Dictionary<string, object>(StringComparer.Ordinal);
+        res["entries"] = entries;
+        if (browser) res["open"] = true;
+        return res;
+    }
+
+    object HandleRead(Dictionary<string, object> p) {
+        string fp = ResolvePath(GetStr(p, "path"), GetStrList(p, "scope"));
+        if (!File.Exists(fp)) throw new WireEx("not_found", "not found: " + fp);
+        long off = Math.Max(0L, GetLong(p, "offset", 0L));
+        long reqLen = GetLong(p, "length", MaxRead);
+        int len = (reqLen > 0 && reqLen <= MaxRead) ? (int)reqLen : MaxRead;
+        byte[] buf = new byte[len];
+        int total = 0;
+        using (var fs = new FileStream(fp, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) {
+            if (off > 0) fs.Seek(off, SeekOrigin.Begin);
+            while (total < len) {
+                int n = fs.Read(buf, total, len - total);
+                if (n <= 0) break;
+                total += n;
+            }
+        }
+        var res = new Dictionary<string, object>(StringComparer.Ordinal);
+        res["data"] = total > 0 ? Convert.ToBase64String(buf, 0, total) : "";
+        return res;
+    }
+
+    static void EnsureParentDir(string fp) {
+        string parent = Path.GetDirectoryName(fp);
+        if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent)) {
+            Directory.CreateDirectory(parent);
+        }
+    }
+
+    static void AtomicMoveReplace(string src, string dst) {
+        if (!MoveFileExW(src, dst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            int err = Marshal.GetLastWin32Error();
+            throw new IOException("MoveFileExW failed: " + err);
+        }
+    }
+
+    object HandleCommit(Dictionary<string, object> p) {
+        string fp = ResolvePath(GetStr(p, "path"), GetStrList(p, "scope"));
+        byte[] data = Convert.FromBase64String(GetStr(p, "data"));
+        if (data.Length > MaxRead) {
+            throw new WireEx("failed", "single-file tools support up to " + MaxRead + " bytes; use ir cp");
+        }
+        string baseHash = GetStr(p, "base");
+        bool isNew = baseHash == "new";
+        if (!isNew && !IsHex(baseHash, 64, 64)) {
+            throw new WireEx("exists", ChangedMsg);
+        }
+        string parent = Path.GetDirectoryName(fp);
+        if (string.IsNullOrEmpty(parent)) throw new WireEx("bad_request", "invalid target path");
+        if (isNew) {
+            if (!Directory.Exists(parent)) Directory.CreateDirectory(parent);
+        } else if (!Directory.Exists(parent)) {
+            throw new WireEx("exists", ChangedMsg);
+        }
+
+        string tmpPath = Path.Combine(parent, ".ir-tool-" + Guid.NewGuid().ToString("N"));
+        try {
+            File.WriteAllBytes(tmpPath, data);
+            byte[] keyHash;
+            using (var sha = SHA256.Create()) {
+                keyHash = sha.ComputeHash(Encoding.UTF8.GetBytes(fp.ToLowerInvariant()));
+            }
+            lock (_commitLocks[keyHash[0] % 64]) {
+                if (isNew) {
+                    if (CreateHardLinkW(fp, tmpPath, IntPtr.Zero)) {
+                        return new Dictionary<string, object>(StringComparer.Ordinal);
+                    }
+                    int err = Marshal.GetLastWin32Error();
+                    if (err == ERROR_FILE_EXISTS || err == ERROR_ALREADY_EXISTS) {
+                        throw new WireEx("exists", ChangedMsg);
+                    }
+                    try {
+                        using (var fs = new FileStream(fp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+                            if (data.Length > 0) fs.Write(data, 0, data.Length);
+                        }
+                        return new Dictionary<string, object>(StringComparer.Ordinal);
+                    } catch (IOException) {
+                        if (File.Exists(fp) || Directory.Exists(fp)) {
+                            throw new WireEx("exists", ChangedMsg);
+                        }
+                        throw;
+                    }
+                }
+                if (!File.Exists(fp)) throw new WireEx("exists", ChangedMsg);
+                FileAttributes attrs = File.GetAttributes(fp);
+                if ((attrs & FileAttributes.Directory) != 0 || (attrs & FileAttributes.ReparsePoint) != 0) {
+                    throw new WireEx("exists", ChangedMsg);
+                }
+                var fi = new FileInfo(fp);
+                if (fi.Length > MaxRead) throw new WireEx("exists", ChangedMsg);
+                string curHash = HexSha256File(fp, MaxRead + 1);
+                if (!curHash.Equals(baseHash, StringComparison.OrdinalIgnoreCase)) {
+                    throw new WireEx("exists", ChangedMsg);
+                }
+                var fi2 = new FileInfo(fp);
+                if (!fi2.Exists || fi2.Length != fi.Length || fi2.LastWriteTimeUtc != fi.LastWriteTimeUtc) {
+                    throw new WireEx("exists", ChangedMsg);
+                }
+                AtomicMoveReplace(tmpPath, fp);
+                tmpPath = null;
+                return new Dictionary<string, object>(StringComparer.Ordinal);
+            }
+        } finally {
+            if (tmpPath != null) {
+                try { File.Delete(tmpPath); } catch {}
+            }
+        }
+    }
+
+    object HandleWrite(Dictionary<string, object> p) {
+        string fp = ResolvePath(GetStr(p, "path"), GetStrList(p, "scope"));
+        bool replace = GetBool(p, "replace", false);
+        if (!replace && (File.Exists(fp) || Directory.Exists(fp))) {
+            throw new WireEx("exists", "exists: " + fp);
+        }
+        byte[] bytes = Convert.FromBase64String(GetStr(p, "data"));
+        string want = GetStr(p, "sha256");
+        if (!string.IsNullOrEmpty(want)) {
+            string got = HexSha256(bytes, 0, bytes.Length);
+            if (!got.Equals(want, StringComparison.OrdinalIgnoreCase)) {
+                throw new WireEx("bad_request", "sha256 mismatch");
+            }
+        }
+        EnsureParentDir(fp);
+        string parent = Path.GetDirectoryName(fp);
+        string tmp = Path.Combine(parent, ".ir-tmp-" + Guid.NewGuid().ToString("N"));
+        try {
+            File.WriteAllBytes(tmp, bytes);
+            AtomicMoveReplace(tmp, fp);
+            tmp = null;
+        } finally {
+            if (tmp != null) { try { File.Delete(tmp); } catch {} }
+        }
+        return new Dictionary<string, object>(StringComparer.Ordinal);
+    }
+
+    object HandleWritePart(Dictionary<string, object> p) {
+        string fp = ResolvePath(GetStr(p, "path"), GetStrList(p, "scope"));
+        string uid = GetStr(p, "upload");
+        if (!IsHex(uid, 16, 64)) throw new WireEx("bad_request", "invalid upload id");
+        EnsureParentDir(fp);
+        string part = Path.Combine(Path.GetDirectoryName(fp), ".ir-part-" + uid);
+        byte[] bytes = Convert.FromBase64String(GetStr(p, "data"));
+        long off = GetLong(p, "offset", 0L);
+        FileMode mode = (off == 0) ? FileMode.Create : FileMode.OpenOrCreate;
+        using (var fs = new FileStream(part, mode, FileAccess.Write, FileShare.None)) {
+            if (off > 0) fs.Seek(off, SeekOrigin.Begin);
+            if (bytes.Length > 0) fs.Write(bytes, 0, bytes.Length);
+        }
+        lock (_partsLock) {
+            _parts[uid] = part;
+        }
+        return new Dictionary<string, object>(StringComparer.Ordinal);
+    }
+
+    object HandleWriteDone(Dictionary<string, object> p) {
+        string fp = ResolvePath(GetStr(p, "path"), GetStrList(p, "scope"));
+        string uid = GetStr(p, "upload");
+        string part = null;
+        lock (_partsLock) {
+            if (_parts.TryGetValue(uid, out part)) _parts.Remove(uid);
+        }
+        if (string.IsNullOrEmpty(part)) {
+            part = Path.Combine(Path.GetDirectoryName(fp), ".ir-part-" + uid);
+        }
+        if (!File.Exists(part)) throw new WireEx("not_found", "part not found");
+        string want = GetStr(p, "sha256");
+        if (!string.IsNullOrEmpty(want)) {
+            string got = HexSha256File(part, 0);
+            if (!got.Equals(want, StringComparison.OrdinalIgnoreCase)) {
+                try { File.Delete(part); } catch {}
+                throw new WireEx("bad_request", "sha256 mismatch");
+            }
+        }
+        bool replace = GetBool(p, "replace", false);
+        if (!replace && (File.Exists(fp) || Directory.Exists(fp))) {
+            try { File.Delete(part); } catch {}
+            throw new WireEx("exists", "exists: " + fp);
+        }
+        AtomicMoveReplace(part, fp);
+        return new Dictionary<string, object>(StringComparer.Ordinal);
+    }
+
+    object HandleWriteDrop(Dictionary<string, object> p) {
+        string uid = GetStr(p, "upload");
+        string part = null;
+        lock (_partsLock) {
+            if (_parts.TryGetValue(uid, out part)) _parts.Remove(uid);
+        }
+        if (!string.IsNullOrEmpty(part)) {
+            try { File.Delete(part); } catch {}
+        }
+        return new Dictionary<string, object>(StringComparer.Ordinal);
+    }
+
+    object HandleMkdir(Dictionary<string, object> p) {
+        string fp = ResolvePath(GetStr(p, "path"), GetStrList(p, "scope"));
+        Directory.CreateDirectory(fp);
+        return new Dictionary<string, object>(StringComparer.Ordinal);
+    }
+
+    void PumpStream(Stream stream, string rid, bool isErr) {
+        byte[] buf = new byte[8192];
+        char[] chars = new char[8192];
+        Decoder dec = Encoding.UTF8.GetDecoder();
+        try {
+            while (true) {
+                int n = stream.Read(buf, 0, buf.Length);
+                if (n <= 0) break;
+                int cn = dec.GetChars(buf, 0, n, chars, 0, false);
+                if (cn > 0) {
+                    var ev = new Dictionary<string, object>(StringComparer.Ordinal);
+                    ev["run"] = rid;
+                    ev["data"] = new string(chars, 0, cn);
+                    if (isErr) ev["err"] = true;
+                    Emit("run.out", ev);
+                }
+            }
+            int tail = dec.GetChars(buf, 0, 0, chars, 0, true);
+            if (tail > 0) {
+                var ev = new Dictionary<string, object>(StringComparer.Ordinal);
+                ev["run"] = rid;
+                ev["data"] = new string(chars, 0, tail);
+                if (isErr) ev["err"] = true;
+                Emit("run.out", ev);
+            }
+        } catch {}
+    }
+
+    object HandleRun(Dictionary<string, object> p) {
+        bool shellAllowed;
+        lock (_cfgLock) { shellAllowed = _shellOn; }
+        if (!shellAllowed) throw new WireEx("denied", "shell execution disabled on this computer");
+        string rid = GetStr(p, "run");
+        string line = GetStr(p, "line");
+        string shell = GetStr(p, "shell");
+        string cwd = ResolvePath(GetStr(p, "cwd"), null);
+        if (!Directory.Exists(cwd)) throw new WireEx("not_found", "no such directory: " + cwd);
+
+        var psi = new ProcessStartInfo();
+        if (shell.Equals("ps", StringComparison.OrdinalIgnoreCase)) {
+            psi.FileName = FindPowerShell();
+            psi.Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -Command " + BuildPowerShellCommand(line);
+        } else {
+            psi.FileName = "cmd.exe";
+            psi.Arguments = "/d /s /c \"" + line + "\"";
+        }
+        psi.WorkingDirectory = cwd;
+        psi.RedirectStandardOutput = true;
+        psi.RedirectStandardError = true;
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        ApplyEnv(psi, GetStrList(p, "env"));
+
+        Process proc;
+        try {
+            proc = Process.Start(psi);
+        } catch (Exception ex) {
+            var ev = new Dictionary<string, object>(StringComparer.Ordinal);
+            ev["run"] = rid;
+            ev["code"] = 127;
+            ev["error"] = ex.Message;
+            Emit("run.exit", ev);
+            return new Dictionary<string, object>(StringComparer.Ordinal);
+        }
+        lock (_runsLock) { _runs[rid] = proc; }
+        Task.Run(delegate {
+            try {
+                Task tOut = Task.Run(delegate { PumpStream(proc.StandardOutput.BaseStream, rid, false); });
+                Task tErr = Task.Run(delegate { PumpStream(proc.StandardError.BaseStream, rid, true); });
+                Task.WaitAll(tOut, tErr);
+                proc.WaitForExit();
+                int rc = proc.ExitCode;
+                lock (_runsLock) { _runs.Remove(rid); }
+                var ev = new Dictionary<string, object>(StringComparer.Ordinal);
+                ev["run"] = rid;
+                ev["code"] = rc;
+                Emit("run.exit", ev);
+            } catch (Exception ex) {
+                lock (_runsLock) { _runs.Remove(rid); }
+                var ev = new Dictionary<string, object>(StringComparer.Ordinal);
+                ev["run"] = rid;
+                ev["code"] = 1;
+                ev["error"] = ex.Message;
+                Emit("run.exit", ev);
+            } finally {
+                try { proc.Dispose(); } catch {}
+            }
+        });
+        return new Dictionary<string, object>(StringComparer.Ordinal);
+    }
+
+    object HandleRunStop(Dictionary<string, object> p) {
+        string rid = GetStr(p, "run");
+        Process proc = null;
+        lock (_runsLock) { _runs.TryGetValue(rid, out proc); }
+        if (proc != null) KillProcessTree(proc);
+        return new Dictionary<string, object>(StringComparer.Ordinal);
+    }
+
+    void PruneTerms() {
+        long now = NowMs();
+        lock (_termsLock) {
+            var stale = new List<string>();
+            foreach (var kv in _terms) {
+                if (kv.Value.ExitedAt > 0 && now - kv.Value.ExitedAt > TermExitedTtlMs) stale.Add(kv.Key);
+            }
+            for (int i = 0; i < stale.Count; i++) _terms.Remove(stale[i]);
+        }
+    }
+
+    object HandleTermOpen(Dictionary<string, object> p) {
+        bool shellAllowed;
+        lock (_cfgLock) { shellAllowed = _shellOn; }
+        if (!shellAllowed) throw new WireEx("denied", "shell execution disabled on this computer");
+        PruneTerms();
+        string tid = GetStr(p, "term");
+        if (string.IsNullOrEmpty(tid)) throw new WireEx("bad_request", "missing term id");
+        string cwd = ResolvePath(GetStr(p, "cwd"), null);
+        if (!Directory.Exists(cwd)) throw new WireEx("not_found", "no such directory: " + cwd);
+        short cols = (short)Math.Max(1L, GetLong(p, "cols", 80L));
+        short rows = (short)Math.Max(1L, GetLong(p, "rows", 24L));
+        string line = GetStr(p, "line");
+        string psExe = FindPowerShell();
+        string cmdLine = string.IsNullOrEmpty(line) ? (psExe + " -NoLogo") : (psExe + " -NoLogo -Command " + line);
+        IrConPty con = IrConPty.Start(cmdLine, cwd, cols, rows);
+
+        var pCopy = new Dictionary<string, object>(p, StringComparer.Ordinal);
+        pCopy["cwd"] = cwd;
+        pCopy["cols"] = (int)cols;
+        pCopy["rows"] = (int)rows;
+        var entry = new TermEntry {
+            Id = tid,
+            Con = con,
+            Params = pCopy,
+            Started = NowMs(),
+            Attached = true
+        };
+        lock (_termsLock) { _terms[tid] = entry; }
+
+        Task.Run(delegate {
+            byte[] buf = new byte[16384];
+            try {
+                while (true) {
+                    int n = con.OutputStream.Read(buf, 0, buf.Length);
+                    if (n <= 0) break;
+                    long at;
+                    bool emitNow;
+                    lock (entry.Lock) {
+                        at = entry.End;
+                        for (int i = 0; i < n; i++) entry.Buf.Add(buf[i]);
+                        entry.End = at + n;
+                        if (entry.Buf.Count > TermRingMax) {
+                            int drop = entry.Buf.Count - TermRingMax;
+                            entry.Buf.RemoveRange(0, drop);
+                            entry.Base += drop;
+                        }
+                        emitNow = entry.Attached;
+                    }
+                    if (emitNow) {
+                        var ev = new Dictionary<string, object>(StringComparer.Ordinal);
+                        ev["term"] = tid;
+                        ev["at"] = at;
+                        ev["data"] = Convert.ToBase64String(buf, 0, n);
+                        Emit("term.out", ev);
+                    }
+                }
+            } catch {}
+            int rc = con.WaitExit();
+            var exitInfo = new Dictionary<string, object>(StringComparer.Ordinal);
+            exitInfo["term"] = tid;
+            exitInfo["code"] = rc;
+            bool emitExit;
+            lock (entry.Lock) {
+                entry.Exit = exitInfo;
+                entry.ExitedAt = NowMs();
+                emitExit = entry.Attached;
+            }
+            if (emitExit) Emit("term.exit", exitInfo);
+            con.Dispose();
+        });
+        return new Dictionary<string, object>(StringComparer.Ordinal);
+    }
+
+    object HandleTermIn(Dictionary<string, object> p) {
+        string tid = GetStr(p, "term");
+        TermEntry entry;
+        lock (_termsLock) { if (!_terms.TryGetValue(tid, out entry)) entry = null; }
+        if (entry == null) throw new WireEx("not_found", "no such term: " + tid);
+        byte[] bytes = Convert.FromBase64String(GetStr(p, "data"));
+        if (bytes.Length > 0) {
+            entry.Con.InputStream.Write(bytes, 0, bytes.Length);
+            entry.Con.InputStream.Flush();
+        }
+        return new Dictionary<string, object>(StringComparer.Ordinal);
+    }
+
+    object HandleTermResize(Dictionary<string, object> p) {
+        string tid = GetStr(p, "term");
+        TermEntry entry;
+        lock (_termsLock) { if (!_terms.TryGetValue(tid, out entry)) entry = null; }
+        if (entry == null) throw new WireEx("not_found", "no such term: " + tid);
+        entry.Con.Resize((short)GetLong(p, "cols", 0L), (short)GetLong(p, "rows", 0L));
+        return new Dictionary<string, object>(StringComparer.Ordinal);
+    }
+
+    object HandleTermClose(Dictionary<string, object> p) {
+        string tid = GetStr(p, "term");
+        TermEntry entry;
+        lock (_termsLock) { if (!_terms.TryGetValue(tid, out entry)) entry = null; }
+        if (entry != null) entry.Con.Kill();
+        return new Dictionary<string, object>(StringComparer.Ordinal);
+    }
+
+    object HandleTermList() {
+        PruneTerms();
+        var list = new List<object>();
+        lock (_termsLock) {
+            foreach (TermEntry e in _terms.Values) {
+                lock (e.Lock) {
+                    var st = new Dictionary<string, object>(e.Params, StringComparer.Ordinal);
+                    st["term"] = e.Id;
+                    st["started"] = e.Started;
+                    st["base"] = e.Base;
+                    st["end"] = e.End;
+                    if (e.Exit != null) st["exit"] = e.Exit;
+                    list.Add(st);
+                }
+            }
+        }
+        var res = new Dictionary<string, object>(StringComparer.Ordinal);
+        res["terms"] = list;
+        return res;
+    }
+
+    object HandleTermAttach(Dictionary<string, object> p) {
+        string tid = GetStr(p, "term");
+        TermEntry entry;
+        lock (_termsLock) { if (!_terms.TryGetValue(tid, out entry)) entry = null; }
+        if (entry == null) throw new WireEx("not_found", "no such term: " + tid);
+        long fromReq = Math.Max(0L, GetLong(p, "from", 0L));
+        long start;
+        byte[] chunk = null;
+        Dictionary<string, object> exitInfo;
+        lock (entry.Lock) {
+            entry.Attached = true;
+            start = Math.Max(fromReq, entry.Base);
+            if (start < entry.End) {
+                int idx = (int)(start - entry.Base);
+                int cnt = (int)(entry.End - start);
+                chunk = entry.Buf.GetRange(idx, cnt).ToArray();
+            }
+            exitInfo = entry.Exit;
+        }
+        if (chunk != null && chunk.Length > 0) {
+            var ev = new Dictionary<string, object>(StringComparer.Ordinal);
+            ev["term"] = tid;
+            ev["at"] = start;
+            ev["data"] = Convert.ToBase64String(chunk);
+            Emit("term.out", ev);
+        }
+        if (exitInfo != null) Emit("term.exit", exitInfo);
+        return new Dictionary<string, object>(StringComparer.Ordinal);
+    }
+
+    object HandleGrant(Dictionary<string, object> p) {
+        bool shellVal;
+        List<string> rootsCopy;
+        lock (_cfgLock) {
+            if (HasKey(p, "shell")) _shellOn = GetBool(p, "shell", _shellOn);
+            bool only = GetBool(p, "only", false);
+            List<string> given = GetStrList(p, "roots");
+            if (only) {
+                _roots = given;
+            } else if (given.Count > 0) {
+                for (int i = 0; i < given.Count; i++) {
+                    bool found = false;
+                    for (int j = 0; j < _roots.Count; j++) {
+                        if (_roots[j].Equals(given[i], StringComparison.OrdinalIgnoreCase)) { found = true; break; }
+                    }
+                    if (!found) _roots.Add(given[i]);
+                }
+            }
+            shellVal = _shellOn;
+            rootsCopy = new List<string>(_roots);
+            try {
+                var cfg = new Dictionary<string, object>(StringComparer.Ordinal);
+                cfg["url"] = _url;
+                cfg["token"] = _token;
+                cfg["name"] = _name;
+                cfg["shell"] = shellVal;
+                cfg["roots"] = rootsCopy;
+                string tmp = _cfgPath + ".tmp";
+                File.WriteAllText(tmp, IrJson.Stringify(cfg), new UTF8Encoding(false));
+                AtomicMoveReplace(tmp, _cfgPath);
+            } catch {}
+        }
+        var res = new Dictionary<string, object>(StringComparer.Ordinal);
+        res["shell"] = shellVal;
+        res["roots"] = rootsCopy;
+        return res;
+    }
+}
 '@
 
-function Get-StateDir {
-  $d = Join-Path $env:LOCALAPPDATA 'iridium-connect'
-  New-Item -ItemType Directory -Force -Path $d | Out-Null
-  return $d
-}
-
-function Get-ShortHash([string]$Text) {
-  $sha = [System.Security.Cryptography.SHA256]::Create()
-  $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Text))
-  return ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLower().Substring(0, 12)
-}
-
-function Resolve-UserPath([string]$Raw, [string[]]$Roots, [string[]]$Scope) {
-  $homeDir = $env:USERPROFILE
-  if ([string]::IsNullOrEmpty($Raw)) { $p = $homeDir }
-  elseif ($Raw -eq '~' -or $Raw.StartsWith('~/') -or $Raw.StartsWith('~\')) { $p = Join-Path $homeDir $Raw.Substring(1).TrimStart('/','\') }
-  elseif (-not [System.IO.Path]::IsPathRooted($Raw)) { $p = Join-Path $homeDir $Raw }
-  else { $p = $Raw }
-  $full = [System.IO.Path]::GetFullPath($p)
-  $allowed = @()
-  if ($Roots) { $allowed = $Roots }
-  if ($Scope -and $Scope.Count -gt 0) {
-    if ($allowed.Count -eq 0) { $allowed = $Scope }
-    else { $allowed = @($Scope | Where-Object { $s = [System.IO.Path]::GetFullPath($_); ($allowed | Where-Object { $s.StartsWith([System.IO.Path]::GetFullPath($_), [System.StringComparison]::OrdinalIgnoreCase) }).Count -gt 0 }) }
-  }
-  if ($allowed.Count -gt 0) {
-    $ok = $false
-    foreach ($r in $allowed) {
-      $rf = [System.IO.Path]::GetFullPath($r).TrimEnd('\')
-      if ($full.Equals($rf, [System.StringComparison]::OrdinalIgnoreCase) -or $full.StartsWith($rf + '\', [System.StringComparison]::OrdinalIgnoreCase)) { $ok = $true; break }
-    }
-    if (-not $ok) { throw [System.UnauthorizedAccessException]::new("denied: path outside allowed roots") }
-  }
-  return $full
-}
-
 function Invoke-AgentLoop([string]$CfgFile) {
-  Add-Type -TypeDefinition $ConPtySource -Language CSharp -ErrorAction SilentlyContinue | Out-Null
-  $cfg = Get-Content -Raw -Encoding UTF8 $CfgFile | ConvertFrom-Json
-  $state = @{
-    shell = [bool]$cfg.shell
-    roots = @($cfg.roots)
-    runs  = [System.Collections.Hashtable]::Synchronized(@{})
-    terms = [System.Collections.Hashtable]::Synchronized(@{})
-    parts = [System.Collections.Hashtable]::Synchronized(@{})
+  if (-not ('IrConnectAgent' -as [type])) {
+    Add-Type -TypeDefinition $AgentSource -Language CSharp -ErrorAction Stop | Out-Null
   }
-  $wsUrl = ($cfg.url.TrimEnd('/') -replace '^http', 'ws') + '/v1/internal/exec'
-  $wait = 1
-
-  while ($true) {
-    $startedAt = [DateTime]::UtcNow
-    $ws = [System.Net.WebSockets.ClientWebSocket]::new()
-    $ws.Options.SetRequestHeader('Authorization', 'Bearer ' + $cfg.token)
-    $sendLock = [System.Threading.SemaphoreSlim]::new(1, 1)
-
-    $sendJson = {
-      param($obj)
-      $txt = $obj | ConvertTo-Json -Depth 12 -Compress
-      $buf = [System.Text.Encoding]::UTF8.GetBytes($txt)
-      $sendLock.Wait()
-      try {
-        if ($ws.State -eq [System.Net.WebSockets.WebSocketState]::Open) {
-          $ws.SendAsync([ArraySegment[byte]]::new($buf), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, [System.Threading.CancellationToken]::None).GetAwaiter().GetResult()
-        }
-      } finally { $sendLock.Release() }
-    }
-
-    try {
-      $ws.ConnectAsync([Uri]$wsUrl, [System.Threading.CancellationToken]::None).GetAwaiter().GetResult()
-      $arch = if ([Environment]::Is64BitOperatingSystem) { if ($env:PROCESSOR_ARCHITECTURE -match 'ARM') { 'arm64' } else { 'amd64' } } else { '386' }
-      $envList = @()
-      Get-ChildItem Env: | ForEach-Object {
-        $ku = $_.Name.ToUpper()
-        if ($ku -in @('IRIDIUM_SESSION','IRIDIUM_SOCKET','IRIDIUM_CONFIG','IRIDIUM_URL','IRIDIUM_TOKEN')) { return }
-        if ($ku -match 'KEY|TOKEN|SECRET|PASSW|CREDENTIAL|COOKIE|AUTH|SESSION|PRIVATE' -or $ku -match '^(DEEPSEEK|ANTHROPIC|OPENAI|AWS|AZURE|GOOGLE|GH|GITHUB|NPM|HF)_') {
-          $envList += "$($_.Name)=(secret kept at the executor)"
-        } else {
-          $envList += "$($_.Name)=$($_.Value)"
-        }
-      }
-      & $sendJson @{
-        id = 1; method = 'hello'; params = @{
-          protocol = 1; program = 'ir-script 1'; os = 'windows'; arch = $arch
-          home = $env:USERPROFILE; sep = '\'; scratch = (Get-StateDir)
-          env = $envList; agents = @(); holds = @()
-          shell = $state.shell; roots = $state.roots
-          caps = @('run', 'run.ps', 'term', 'grant', 'grant.only', 'fs.write.part', 'fs.write.scope')
-        }
-      }
-
-      $rxBuf = New-Object byte[] 65536
-      while ($ws.State -eq [System.Net.WebSockets.WebSocketState]::Open) {
-        $ms = [System.IO.MemoryStream]::new()
-        do {
-          $res = $ws.ReceiveAsync([ArraySegment[byte]]::new($rxBuf), [System.Threading.CancellationToken]::None).GetAwaiter().GetResult()
-          if ($res.MessageType -eq [System.Net.WebSockets.WebSocketMessageType]::Close) { throw [System.IO.EndOfStreamException]::new('closed') }
-          $ms.Write($rxBuf, 0, $res.Count)
-        } while (-not $res.EndOfMessage)
-        $frame = [System.Text.Encoding]::UTF8.GetString($ms.ToArray()) | ConvertFrom-Json
-        if (-not $frame.method) { continue }
-        $id = $frame.id
-        $method = $frame.method
-        $p = $frame.params
-        try {
-          $result = @{}
-          switch ($method) {
-            { $_ -in 'fs.stat','fs.stat.browser' } {
-              $fp = Resolve-UserPath $p.path $state.roots $p.scope
-              if (-not (Test-Path -LiteralPath $fp)) { throw [System.IO.FileNotFoundException]::new("not found: $fp") }
-              $it = Get-Item -LiteralPath $fp -Force
-              $typ = if ($it.PSIsContainer) { 'dir' } else { 'file' }
-              $sz = if ($it.PSIsContainer) { 0 } else { [int64]$it.Length }
-              $mt = [int64]([DateTimeOffset]$it.LastWriteTimeUtc).ToUnixTimeMilliseconds()
-              $result = @{ size = $sz; mtime = $mt; type = $typ }
-              if ($p.head -gt 0 -and -not $it.PSIsContainer) {
-                $fs = [System.IO.File]::OpenRead($fp)
-                try {
-                  $hb = New-Object byte[] ([Math]::Min([int]$p.head, $sz))
-                  $n = $fs.Read($hb, 0, $hb.Length)
-                  $sha = [System.Security.Cryptography.SHA256]::Create()
-                  $result.head = ([BitConverter]::ToString($sha.ComputeHash($hb, 0, $n)) -replace '-', '').ToLower()
-                } finally { $fs.Dispose() }
-              }
-            }
-            { $_ -in 'fs.list','fs.list.browser' } {
-              $fp = Resolve-UserPath $p.path $state.roots $p.scope
-              $entries = @()
-              Get-ChildItem -LiteralPath $fp -Force -ErrorAction Stop | Sort-Object Name | ForEach-Object {
-                $entries += @{
-                  name = $_.Name
-                  size = if ($_.PSIsContainer) { 0 } else { [int64]$_.Length }
-                  mtime = [int64]([DateTimeOffset]$_.LastWriteTimeUtc).ToUnixTimeMilliseconds()
-                  type = if ($_.PSIsContainer) { 'dir' } else { 'file' }
-                }
-              }
-              $result = if ($method -eq 'fs.list.browser') { @{ entries = $entries; open = $true } } else { @{ entries = $entries } }
-            }
-            { $_ -in 'fs.read','fs.read.browser' } {
-              $fp = Resolve-UserPath $p.path $state.roots $p.scope
-              $off = [Math]::Max([int64]0, [int64]$p.offset)
-              $len = if ($p.length -gt 0 -and $p.length -le 4194304) { [int]$p.length } else { 4194304 }
-              $fs = [System.IO.File]::OpenRead($fp)
-              try {
-                if ($off -gt 0) { $fs.Seek($off, [System.IO.SeekOrigin]::Begin) | Out-Null }
-                $buf = New-Object byte[] $len
-                $n = $fs.Read($buf, 0, $len)
-                $slice = if ($n -eq $len) { $buf } else { $buf[0..($n - 1)] }
-                $result = @{ data = if ($n -gt 0) { [Convert]::ToBase64String($slice) } else { '' } }
-              } finally { $fs.Dispose() }
-            }
-            'fs.write' {
-              $fp = Resolve-UserPath $p.path $state.roots $p.scope
-              if (-not $p.replace -and (Test-Path -LiteralPath $fp)) { throw [System.IO.IOException]::new("exists: $fp") }
-              $bytes = [Convert]::FromBase64String([string]$p.data)
-              if ($p.sha256) {
-                $sha = [System.Security.Cryptography.SHA256]::Create()
-                $got = ([BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').ToLower()
-                if ($got -ne $p.sha256.ToLower()) { throw [System.ArgumentException]::new('sha256 mismatch') }
-              }
-              New-Item -ItemType Directory -Force -Path ([System.IO.Path]::GetDirectoryName($fp)) | Out-Null
-              [System.IO.File]::WriteAllBytes($fp, $bytes)
-            }
-            'fs.write.part' {
-              $fp = Resolve-UserPath $p.path $state.roots $p.scope
-              $uid = [string]$p.upload
-              $part = Join-Path ([System.IO.Path]::GetDirectoryName($fp)) (".ir-part-$uid")
-              New-Item -ItemType Directory -Force -Path ([System.IO.Path]::GetDirectoryName($fp)) | Out-Null
-              $bytes = [Convert]::FromBase64String([string]$p.data)
-              $mode = if ([int64]$p.offset -eq 0) { [System.IO.FileMode]::Create } else { [System.IO.FileMode]::OpenOrCreate }
-              $fs = [System.IO.File]::Open($part, $mode, [System.IO.FileAccess]::Write)
-              try {
-                if ([int64]$p.offset -gt 0) { $fs.Seek([int64]$p.offset, [System.IO.SeekOrigin]::Begin) | Out-Null }
-                $fs.Write($bytes, 0, $bytes.Length)
-              } finally { $fs.Dispose() }
-              $state.parts[$uid] = $part
-            }
-            'fs.write.done' {
-              $fp = Resolve-UserPath $p.path $state.roots $p.scope
-              $uid = [string]$p.upload
-              $part = if ($state.parts.ContainsKey($uid)) { $state.parts[$uid] } else { Join-Path ([System.IO.Path]::GetDirectoryName($fp)) (".ir-part-$uid") }
-              $state.parts.Remove($uid)
-              if (-not (Test-Path -LiteralPath $part)) { throw [System.IO.FileNotFoundException]::new('part not found') }
-              if ($p.sha256) {
-                $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $part).Hash.ToLower()
-                if ($got -ne $p.sha256.ToLower()) { Remove-Item -LiteralPath $part -Force; throw [System.ArgumentException]::new('sha256 mismatch') }
-              }
-              if (-not $p.replace -and (Test-Path -LiteralPath $fp)) { Remove-Item -LiteralPath $part -Force; throw [System.IO.IOException]::new("exists: $fp") }
-              Move-Item -LiteralPath $part -Destination $fp -Force
-            }
-            'fs.write.drop' {
-              $uid = [string]$p.upload
-              if ($state.parts.ContainsKey($uid)) { Remove-Item -LiteralPath $state.parts[$uid] -Force -ErrorAction SilentlyContinue; $state.parts.Remove($uid) }
-            }
-            'fs.mkdir' {
-              $fp = Resolve-UserPath $p.path $state.roots $p.scope
-              New-Item -ItemType Directory -Force -Path $fp | Out-Null
-            }
-            'run' {
-              if (-not $state.shell) { throw [System.UnauthorizedAccessException]::new('denied: shell disabled') }
-              $cwd = Resolve-UserPath $p.cwd $state.roots $null
-              $psi = [System.Diagnostics.ProcessStartInfo]::new()
-              if ($p.shell -eq 'ps') {
-                $psi.FileName = 'powershell.exe'
-                $psi.Arguments = '-NoLogo -NoProfile -NonInteractive -Command ' + $p.line
-              } else {
-                $psi.FileName = 'cmd.exe'
-                $psi.Arguments = '/c ' + $p.line
-              }
-              $psi.WorkingDirectory = $cwd
-              $psi.RedirectStandardOutput = $true
-              $psi.RedirectStandardError = $true
-              $psi.UseShellExecute = $false
-              $psi.CreateNoWindow = $true
-              $proc = [System.Diagnostics.Process]::Start($psi)
-              $rid = [string]$p.run
-              $state.runs[$rid] = $proc
-              [System.Threading.Tasks.Task]::Run([Action]{
-                $out = $proc.StandardOutput.ReadToEnd()
-                $err = $proc.StandardError.ReadToEnd()
-                $proc.WaitForExit()
-                $state.runs.Remove($rid)
-                if ($out) { & $sendJson @{ event = 'run.out'; params = @{ run = $rid; data = $out; err = $false } } }
-                if ($err) { & $sendJson @{ event = 'run.out'; params = @{ run = $rid; data = $err; err = $true } } }
-                & $sendJson @{ event = 'run.exit'; params = @{ run = $rid; code = $proc.ExitCode } }
-              }) | Out-Null
-            }
-            'run.stop' {
-              $rid = [string]$p.run
-              if ($state.runs.ContainsKey($rid)) { try { $state.runs[$rid].Kill() } catch {} }
-            }
-            'term.open' {
-              if (-not $state.shell) { throw [System.UnauthorizedAccessException]::new('denied: shell disabled') }
-              $tid = [string]$p.term
-              $cwd = Resolve-UserPath $p.cwd $state.roots $null
-              $cols = if ($p.cols -gt 0) { [int16]$p.cols } else { [int16]80 }
-              $rows = if ($p.rows -gt 0) { [int16]$p.rows } else { [int16]24 }
-              $cmdLine = if ($p.line) { "powershell.exe -NoLogo -Command $($p.line)" } else { 'powershell.exe -NoLogo' }
-              $con = [IrConPty]::Start($cmdLine, $cwd, $cols, $rows)
-              $entry = [System.Collections.Hashtable]::Synchronized(@{
-                id = $tid; con = $con; params = $p; started = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-                buf = [System.Collections.Generic.List[byte]]::new(); base = [int64]0; end = [int64]0; exit = $null
-              })
-              $state.terms[$tid] = $entry
-              [System.Threading.Tasks.Task]::Run([Action]{
-                $b = New-Object byte[] 16384
-                try {
-                  while ($true) {
-                    $n = $con.OutputStream.Read($b, 0, $b.Length)
-                    if ($n -le 0) { break }
-                    $chunk = $b[0..($n - 1)]
-                    $at = $entry.end
-                    $entry.buf.AddRange($chunk)
-                    $entry.end = $at + $n
-                    if ($entry.buf.Count -gt 262144) {
-                      $drop = $entry.buf.Count - 262144
-                      $entry.buf.RemoveRange(0, $drop)
-                      $entry.base = $entry.base + $drop
-                    }
-                    & $sendJson @{ event = 'term.out'; params = @{ term = $tid; at = $at; data = [Convert]::ToBase64String($chunk) } }
-                  }
-                } catch {}
-                $rc = $con.WaitExit()
-                $entry.exit = @{ term = $tid; code = $rc }
-                & $sendJson @{ event = 'term.exit'; params = $entry.exit }
-                $con.Dispose()
-              }) | Out-Null
-            }
-            'term.in' {
-              $tid = [string]$p.term
-              if (-not $state.terms.ContainsKey($tid)) { throw [System.IO.FileNotFoundException]::new('no such term') }
-              $bytes = [Convert]::FromBase64String([string]$p.data)
-              $s = $state.terms[$tid].con.InputStream
-              $s.Write($bytes, 0, $bytes.Length); $s.Flush()
-            }
-            'term.resize' {
-              $tid = [string]$p.term
-              if (-not $state.terms.ContainsKey($tid)) { throw [System.IO.FileNotFoundException]::new('no such term') }
-              $state.terms[$tid].con.Resize([int16]$p.cols, [int16]$p.rows)
-            }
-            'term.close' {
-              $tid = [string]$p.term
-              if ($state.terms.ContainsKey($tid)) { $state.terms[$tid].con.Kill() }
-            }
-            'term.list' {
-              $list = @()
-              foreach ($e in $state.terms.Values) {
-                $st = @{ term = $e.id; cols = $e.params.cols; rows = $e.params.rows; cwd = $e.params.cwd; started = $e.started; base = $e.base; end = $e.end }
-                if ($e.exit) { $st.exit = $e.exit }
-                $list += $st
-              }
-              $result = @{ terms = $list }
-            }
-            'term.attach' {
-              $tid = [string]$p.term
-              if (-not $state.terms.ContainsKey($tid)) { throw [System.IO.FileNotFoundException]::new('no such term') }
-              $e = $state.terms[$tid]
-              $from = [Math]::Max([int64]$p.from, [int64]$e.base)
-              if ($from -lt $e.end) {
-                $slice = $e.buf.GetRange([int]($from - $e.base), [int]($e.end - $from)).ToArray()
-                & $sendJson @{ event = 'term.out'; params = @{ term = $tid; at = $from; data = [Convert]::ToBase64String($slice) } }
-              }
-              if ($e.exit) { & $sendJson @{ event = 'term.exit'; params = $e.exit } }
-            }
-            'grant' {
-              if ($null -ne $p.shell) { $state.shell = [bool]$p.shell }
-              if ($p.only) { $state.roots = @($p.roots) } elseif ($p.roots) { $state.roots = @($state.roots + $p.roots | Select-Object -Unique) }
-              $cfg.shell = $state.shell; $cfg.roots = $state.roots
-              $cfg | ConvertTo-Json -Depth 6 | Set-Content -Encoding UTF8 $CfgFile
-              $result = @{ shell = $state.shell; roots = $state.roots }
-            }
-            default { throw [System.NotSupportedException]::new("unsupported: $method") }
-          }
-          & $sendJson @{ id = $id; result = $result }
-        } catch {
-          $code = 'failed'
-          if ($_ -is [System.Management.Automation.ErrorRecord]) { $ex = $_.Exception } else { $ex = $_ }
-          if ($ex -is [System.IO.FileNotFoundException] -or $ex -is [System.IO.DirectoryNotFoundException]) { $code = 'not_found' }
-          elseif ($ex -is [System.UnauthorizedAccessException]) { $code = if ($ex.Message -like 'denied*') { 'denied' } else { 'no_permission' } }
-          elseif ($ex -is [System.NotSupportedException]) { $code = 'unsupported' }
-          elseif ($ex -is [System.ArgumentException]) { $code = 'bad_request' }
-          elseif ($ex.Message -like 'exists*') { $code = 'exists' }
-          & $sendJson @{ id = $id; error = @{ code = $code; message = $ex.Message } }
-        }
-      }
-    } catch {
-      if ($_.Exception.Message -match '401') { break }
-    } finally {
-      $ws.Dispose()
-      $sendLock.Dispose()
-    }
-    if (([DateTime]::UtcNow - $startedAt).TotalSeconds -gt 60) { $wait = 1 }
-    Start-Sleep -Seconds $wait
-    $wait = [Math]::Min($wait * 2, 30)
-  }
+  [IrConnectAgent]::RunLoop($CfgFile)
 }
 
 if ($Mode -eq 'run') {
@@ -514,60 +1577,130 @@ if ($Mode -eq 'run') {
 
 $Origin = $Origin.TrimEnd('/')
 if (-not $Origin -or -not $Code) {
-  Write-Error "用法: powershell -c `"& ([scriptblock]::Create((irm '$Origin/connect.ps1'))) '<地址>' '<接入码>'`""
+  Write-Error "Usage: powershell -c `"& ([scriptblock]::Create((irm '$Origin/connect.ps1'))) '<origin>' '<code>' [--no-service]`""
   exit 2
 }
 
-Write-Host '正在停止旧版 iridium 电脑连接进程（如有）...'
+Write-Host 'Stopping legacy iridium computer processes (if any)...'
 Stop-LegacyIr
 
 $stateDir = Get-StateDir
+$key = Get-ShortHash $Origin
+Stop-PriorConnect $key ([bool]$NoService)
+
 $agentPath = Join-Path $stateDir 'connect.ps1'
-Invoke-WebRequest -UseBasicParsing -Uri "$Origin/connect.ps1" -OutFile $agentPath
+Invoke-WebRequest -UseBasicParsing -UserAgent $UserAgent -Uri "$Origin/connect.ps1" -OutFile $agentPath
 
 $baseName = ($env:COMPUTERNAME -replace '[^A-Za-z0-9_-]', '')
 if ($baseName.Length -gt 12) { $baseName = $baseName.Substring(0, 12) }
 if (-not $baseName) { $baseName = 'windows' }
-$arch = if ([Environment]::Is64BitOperatingSystem) { if ($env:PROCESSOR_ARCHITECTURE -match 'ARM') { 'arm64' } else { 'amd64' } } else { '386' }
+$arch = if ([Environment]::Is64BitOperatingSystem) {
+  if (@($env:PROCESSOR_ARCHITEW6432, $env:PROCESSOR_ARCHITECTURE) -contains 'ARM64') { 'arm64' } else { 'amd64' }
+} else { '386' }
 
 $reqId = $null
 $chosen = $baseName
 for ($i = 0; $i -lt 10; $i++) {
   $cand = if ($i -eq 0) { $baseName } else { ($baseName.Substring(0, [Math]::Min(9, $baseName.Length))) + "-$($i + 1)" }
   try {
-    $resp = Invoke-RestMethod -Method Post -Uri "$Origin/v1/internal/pair" -ContentType 'application/json' -Body (@{
+    $resp = Invoke-RestMethod -Method Post -UserAgent $UserAgent -Uri "$Origin/v1/internal/pair" -ContentType 'application/json' -Body (@{
       name = $cand; os = 'windows'; arch = $arch; program = 'ir-script 1'; shell = $true; joinCode = $Code
-    } | ConvertTo-Json)
+    } | ConvertTo-Json -Compress)
     if ($resp.request) { $reqId = $resp.request; $chosen = $cand; break }
   } catch {
-    if ($_.Exception.Response.StatusCode.value__ -eq 409) { continue }
+    if ($_.Exception.Response -and $_.Exception.Response.StatusCode.value__ -eq 409) { continue }
     throw
   }
 }
-if (-not $reqId) { throw '配对失败' }
+if (-not $reqId) { throw 'Pairing failed' }
 
 $token = ''
 for ($i = 0; $i -lt 100; $i++) {
-  $st = Invoke-RestMethod -Method Get -Uri "$Origin/v1/internal/pair/$reqId"
+  $st = Invoke-RestMethod -Method Get -UserAgent $UserAgent -Uri "$Origin/v1/internal/pair/$reqId"
   if ($st.status -eq 'allowed' -and $st.token) { $token = $st.token; break }
-  if ($st.status -in @('denied','expired')) { throw "配对未完成: $($st.status)" }
+  if ($st.status -in @('denied', 'expired')) { throw "Pairing not completed: $($st.status)" }
   Start-Sleep -Milliseconds 300
 }
-if (-not $token) { throw '配对超时' }
+if (-not $token) { throw 'Pairing timed out' }
 
-$key = Get-ShortHash $Origin
 $cfgFile = Join-Path $stateDir "$key.json"
-@{ url = $Origin; token = $token; name = $chosen; shell = $true; roots = @() } | ConvertTo-Json | Set-Content -Encoding UTF8 $cfgFile
+$cfgJson = @{ url = $Origin; token = $token; name = $chosen; shell = $true; roots = @() } | ConvertTo-Json -Compress
+[System.IO.File]::WriteAllText($cfgFile, $cfgJson, (New-Object System.Text.UTF8Encoding($false)))
+
+if ($NoService) {
+  Write-Host "Paired as $chosen. Running in foreground (no background service registered; press Ctrl+C to stop)..."
+  Invoke-AgentLoop $cfgFile
+  exit 0
+}
 
 $taskName = "IridiumConnect-$key"
 $argStr = "-WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File `"$agentPath`" -Mode run -ConfigPath `"$cfgFile`""
+$userId = if ($env:USERDOMAIN) { "$env:USERDOMAIN\$env:USERNAME" } else { $env:USERNAME }
+$xmlFile = Join-Path $stateDir "$key-task.xml"
+$taskXml = @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>Iridium personal computer connector ($(Escape-Xml $Origin))</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <UserId>$(Escape-Xml $userId)</UserId>
+    </LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>$(Escape-Xml $userId)</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>7</Priority>
+    <RestartOnFailure>
+      <Interval>PT1M</Interval>
+      <Count>999</Count>
+    </RestartOnFailure>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>powershell.exe</Command>
+      <Arguments>$(Escape-Xml $argStr)</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+"@
+[System.IO.File]::WriteAllText($xmlFile, ($taskXml -replace "`r?`n", "`r`n"), (New-Object System.Text.UnicodeEncoding($false, $true)))
+
+$registered = $false
 try {
-  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argStr
-  $trigger = New-ScheduledTaskTrigger -AtLogOn
-  Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Force | Out-Null
-  Start-ScheduledTask -TaskName $taskName
-  Write-Host "已通过计划任务启动并保持后台连接 ($taskName)。"
-} catch {
+  & schtasks.exe /Create /TN $taskName /XML $xmlFile /F 2>$null | Out-Null
+  if ($LASTEXITCODE -eq 0) {
+    & schtasks.exe /Run /TN $taskName 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+      $registered = $true
+      Write-Host "Started and registered background logon task ($taskName)."
+    }
+  }
+} catch {}
+
+if (-not $registered) {
   Start-Process -WindowStyle Hidden -FilePath 'powershell.exe' -ArgumentList $argStr
-  Write-Host '已在后台启动连接。'
+  Write-Host "Started in background (task registration unavailable)."
 }

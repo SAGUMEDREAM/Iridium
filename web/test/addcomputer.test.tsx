@@ -51,5 +51,15 @@ describe("AddComputer", () => {
     const blocks = [...el.querySelectorAll("pre")].map((p) => p.textContent);
     expect(blocks).toEqual([unix, win]);
     expect(el.textContent).toContain(t("apps.connectHint"));
+
+    const sw = el.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${t("apps.registerService")}"]`);
+    expect(sw).not.toBeNull();
+    expect(sw!.getAttribute("aria-checked")).toBe("true");
+    await act(async () => sw!.click());
+    expect(sw!.getAttribute("aria-checked")).toBe("false");
+    expect([...el.querySelectorAll("pre")].map((p) => p.textContent)).toEqual([
+      connectLine("unix", at, "ABCD-1234", false),
+      connectLine("win", at, "ABCD-1234", false),
+    ]);
   });
 });

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/connectscript"
+	"github.com/kumoSleeping/iridium/internal/folder"
+	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 )
@@ -21,11 +23,21 @@ func TestServeScripts(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		path string
-		want string
+		want []string
 	}{
-		{"/connect.sh", "stop_legacy_ir"},
-		{"/connect.py", "PtyTerm"},
-		{"/connect.ps1", "CreatePseudoConsole"},
+		{"/connect.sh", []string{"stop_legacy_ir", "--no-service"}},
+		{"/connect.py", []string{"PtyTerm", "fs.commit"}},
+		{"/connect.ps1", []string{
+			"CreatePseudoConsole",
+			"IrConnectAgent",
+			"IrJson",
+			"fs.commit",
+			"--no-service",
+			"LeastPrivilege",
+			"ExecutionTimeLimit",
+			"Tls12",
+			"iridium-connect/1",
+		}},
 	} {
 		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
 		rec := httptest.NewRecorder()
@@ -33,11 +45,26 @@ func TestServeScripts(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: status = %d", tc.path, rec.Code)
 		}
-		if !strings.Contains(rec.Body.String(), tc.want) {
-			t.Fatalf("%s: missing %q", tc.path, tc.want)
+		body := rec.Body.String()
+		for _, w := range tc.want {
+			if !strings.Contains(body, w) {
+				t.Fatalf("%s: missing %q", tc.path, w)
+			}
 		}
-		if tc.path != "/connect.py" && !strings.Contains(rec.Body.String(), "https://ir.example.com") {
+		if tc.path != "/connect.py" && !strings.Contains(body, "https://ir.example.com") {
 			t.Fatalf("%s: origin not substituted", tc.path)
+		}
+		if tc.path == "/connect.ps1" {
+			// Windows PowerShell 5.1 reads UTF-8 without BOM using the system ANSI code page.
+			for i := 0; i < len(body); i++ {
+				if body[i] >= 0x80 {
+					t.Fatalf("/connect.ps1: non-ASCII byte 0x%02x at offset %d", body[i], i)
+				}
+			}
+			// Guard against the PowerShell ThreadPool Runspace crash regression.
+			if strings.Contains(body, "Task]::Run([Action]") {
+				t.Fatalf("/connect.ps1: must not run PowerShell scriptblocks on .NET ThreadPool")
+			}
 		}
 	}
 }
@@ -131,6 +158,27 @@ func TestPythonAgentLive(t *testing.T) {
 	got, err := mc.ReadFile(ctx, target, 100)
 	if err != nil || string(got) != "hello-script" {
 		t.Fatalf("read: %q err=%v", string(got), err)
+	}
+
+	// Verify passthrough fs.commit (new file with parent creation, conflict on existing, CAS edit, stale conflict).
+	fold := folder.Computer(mc, hi)
+	nested := filepath.Join(sub, "deep", "note.txt")
+	if err := fold.Commit(ctx, nested, passthrough.NewFile, []byte("v1")); err != nil {
+		t.Fatalf("commit new: %v", err)
+	}
+	if err := fold.Commit(ctx, nested, passthrough.NewFile, []byte("v1-dup")); !wire.IsCode(err, wire.CodeExists) {
+		t.Fatalf("commit new duplicate: got %v, want exists", err)
+	}
+	v1Hash := passthrough.Hash([]byte("v1"))
+	if err := fold.Commit(ctx, nested, v1Hash, []byte("v2")); err != nil {
+		t.Fatalf("commit edit: %v", err)
+	}
+	if err := fold.Commit(ctx, nested, v1Hash, []byte("v3-stale")); !wire.IsCode(err, wire.CodeExists) {
+		t.Fatalf("commit stale hash: got %v, want exists", err)
+	}
+	got2, err := mc.ReadFile(ctx, nested, 100)
+	if err != nil || string(got2) != "v2" {
+		t.Fatalf("read after commit: %q err=%v", string(got2), err)
 	}
 
 	// Verify run command execution.

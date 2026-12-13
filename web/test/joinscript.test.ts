@@ -15,5 +15,7 @@ describe("connectLine", () => {
   it("serves native /connect.sh on Unix and /connect.ps1 on Windows", () => {
     expect(connectLine("unix", at, "ABCD-1234")).toBe(`curl -fsSL ${at}/connect.sh | sh -s -- ${at} ABCD-1234`);
     expect(connectLine("win", at, "ABCD-1234")).toBe(`powershell -c "& ([scriptblock]::Create((irm ${at}/connect.ps1))) ${at} ABCD-1234"`);
+    expect(connectLine("unix", at, "ABCD-1234", false)).toBe(`curl -fsSL ${at}/connect.sh | sh -s -- ${at} ABCD-1234 --no-service`);
+    expect(connectLine("win", at, "ABCD-1234", false)).toBe(`powershell -c "& ([scriptblock]::Create((irm ${at}/connect.ps1))) ${at} ABCD-1234 --no-service"`);
   });
 });
