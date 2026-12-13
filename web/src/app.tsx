@@ -8,8 +8,10 @@
 // they are opened, or the page is idle: the first screen stays light.
 import { AppKey, AppName, AppTell, WinKeys } from "./appkey";
 import { Dialog } from "@base-ui/react/dialog";
+import { Menu } from "@base-ui/react/menu";
 import { Toast } from "@base-ui/react/toast";
 import { Tooltip } from "@base-ui/react/tooltip";
+import { BarChart3, Ellipsis, Gamepad2, IdCard, Settings } from "lucide-react";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { queryClient } from "./api/client";
 import type { Need, Workspace } from "./api/types.gen";
@@ -17,7 +19,7 @@ import { firstScreen, mayPrefetch} from "./chats";
 import { NewHere } from "./create";
 import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
-import { agentsQ, canUseHost, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
+import { agentsQ, canUseHost, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
 import { beginDockSwap, closeWindows, FileWindow, openWindows } from "./file-window";
 import { ChangelogMount } from "./home/version";
 import { MobileCapsule } from "./mobilecapsule";
@@ -31,15 +33,15 @@ import { applyTheme, initialTheme, keepTheme, keepThemeHere, MeKey, useTellLang,
 import { movesAhead, pageTurn, usePaced } from "./motion";
 import { prefetch, settled } from "./prefetch";
 import { rolesBoardAhead } from "./roles";
-import { AgentsMount } from "./agentsopen";
-import { closeRoles, roleShown, showRole, useRolesOpen } from "./rolesopen";
+import { AgentsMount, agentsItem } from "./agentsopen";
+import { closeRoles, openRoles, roleShown, showRole, useRolesOpen } from "./rolesopen";
 import { quotaQ } from "./quota";
 import { publicQ } from "./publicaccess";
-import { back as stepBack, go, onTurn, needTab, openChat, openSettings, over, quietDialog, route, useRoute, type Route, type SettingsTab } from "./route";
+import { back as stepBack, go, onTurn, needTab, openChat, openSettings, openUsage, over, quietDialog, route, useRoute, type Route, type SettingsTab } from "./route";
 import { atLeft, GRIP, Sheet } from "./sheet";
 import { LinkDot } from "./link";
 import { PhoneIrKey } from "./irkey";
-import { InboxKey, InboxList, SideKey, Sidebar } from "./sidebar";
+import { allReadItem, InboxKey, InboxList, MenuItems, SideKey, Sidebar } from "./sidebar";
 import { keepShut, shutKept } from "./sideshut";
 import { useConfirms, useList } from "./store";
 import { follow, opened } from "./stream";
@@ -49,12 +51,12 @@ import { useNodeRows } from "./noderows";
 import { usePlaces } from "./reorder";
 import { SESSION_DROP } from "./chat/refs";
 import { reloadAgain } from "./upgrade";
-import { cn, kept, keep, params, PHONE, useEver, useMedia, useMinute, usePresence, DialogPortal } from "./ui";
+import { cn, kept, keep, params, PHONE, Tip, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
 import { loadTermWindow, termsQ, useTermOpen } from "./tty/open";
 import { watchUnread } from "./unread";
 import { tellRail } from "./railstatus";
 import { useOver } from "./keepover";
-import { useGameOpen } from "./game/open";
+import { openGame, useGameOpen } from "./game/open";
 
 /** A part that comes only as it is opened, or the page is idle. Once its code came it is drawn
  *  straight, not through lazy, whose first draw shows the fallback even with the code at hand
@@ -860,7 +862,18 @@ function SettingsSurface({
 
 /** The main pane with nothing open: the home page (home/home.tsx; kumo, 2026-12-07: no code
  *  band, no box), under the bar a chat has. */
-function Empty({ onSheet, listOut, onSide, dockExtras }: { onSheet?: () => void; listOut?: boolean; onMe?: () => void; onSide?: () => void; dockExtras?: DockExtras }) {
+function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () => void; listOut?: boolean; onMe?: () => void; onSide?: () => void; dockExtras?: DockExtras }) {
+  // What ⋯ has on desktop with no chat open: settings (when sidebar is shut), usage (its 额度 too),
+  // agents, roles (a non-guest's), mark all read, and the game.
+  const full = useHostAccess();
+  const lead = [
+    ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []),
+    { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() },
+    agentsItem(),
+    ...(full ? [{ icon: <IdCard size={15} />, label: t("role.title"), run: () => openRoles() }] : []),
+    allReadItem(),
+    { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame },
+  ];
   return (
     // The phone's sheet comes over the home page, which stays where it is (kumo, 2026-12-08: it was
     // shoved up as the list came); the sheet's foot key at the home's foot (home.tsx onList).
@@ -880,6 +893,8 @@ function Empty({ onSheet, listOut, onSide, dockExtras }: { onSheet?: () => void;
             <span className="text-base font-semibold">Iridium</span>
           </PhoneIrKey>
         )}
+        {/* The link, as after a chat's name; ⋯ stays desktop-only now that the mobile dock owns
+            all navigation controls. */}
         {onSheet && <LinkDot className="mr-auto shrink-0" />}
         {/* A computer's with the sidebar shut: its head's, in a phone's order (kumo, 2026-11-26). */}
         {onSide && (
@@ -888,6 +903,24 @@ function Empty({ onSheet, listOut, onSide, dockExtras }: { onSheet?: () => void;
             <AppName />
             <LinkDot className="shrink-0" />
           </div>
+        )}
+        {!onSheet && (
+          <Menu.Root>
+            <Tip label={t("top.more")} side="bottom">
+              <Menu.Trigger
+                render={
+                  <button type="button" aria-label={t("top.more")} className="g-press grid size-8 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:size-10">
+                    <Ellipsis size={17} />
+                  </button>
+                }
+              />
+            </Tip>
+            <MenuPortal>
+              <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
+                <MenuItems lead={lead} items={[]} className="min-w-56" />
+              </Menu.Positioner>
+            </MenuPortal>
+          </Menu.Root>
         )}
         <AppKey />
         <WinKeys />

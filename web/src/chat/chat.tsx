@@ -1,23 +1,29 @@
 // The chat pane: a channel (0, 1, or several agents) is drawn by ChannelPage, backed by its log
 // alone. A session is no chat: its address (a subagent's, one elsewhere, ?record=1, an old link)
 // is its record, read-only (TranscriptView).
+import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, BarChart3, Ellipsis, Gamepad2, House, IdCard, Settings } from "lucide-react";
 import { memo, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { AppKey, WinKeys } from "../appkey";
 import { chatOf } from "../chats";
 import type { Session } from "../api/types.gen";
+import { useHostAccess } from "../data";
 import { t, useLang } from "../i18n";
 import { LinkDot } from "../link";
-import { back as goBack, openChat } from "../route";
-import { Rename, SideKey } from "../sidebar";
+import { back as goBack, go, openChat, openUsage } from "../route";
+import { openRoles } from "../rolesopen";
+import { agentsItem } from "../agentsopen";
+import { allReadItem, MenuItems, Rename, sessionActions, SideKey } from "../sidebar";
+import { sessionTags } from "../colors";
 import { PhoneIrKey } from "../irkey";
 import { useList, useSession } from "../store";
 import { isFar } from "../node";
 import { useNodeRow } from "../noderows";
 import { jeb } from "../fun";
-import { agentName, cn, lampOf, LogoLamp, PopSurface, sessionStatusText, Tip, titleOf, untitled } from "../ui";
+import { agentName, cn, lampOf, LogoLamp, MenuPortal, PopSurface, sessionStatusText, Tip, titleOf, untitled } from "../ui";
 import { VoiceDock } from "../voice/dock";
+import { openGame } from "../game/open";
 import { ChannelCard } from "./channel/channelcard";
 import { profileQ } from "./channel/gate";
 import { useAhead } from "../prefetch";
@@ -107,8 +113,9 @@ function TranscriptView({ id, sheet = 0 }: { id: string; sheet?: number }) {
   );
 }
 
-/** The top bar: optional back button (TranscriptView), the channel/agent face, the name, and members. */
-export const Bar = memo(function Bar({ s, onSheet, onSide, onBack, recordOnly, inbox }: { s?: Session; onSheet?: () => void; onMe?: () => void; onSide?: () => void; onBack?: () => void; recordOnly?: boolean; inbox?: ReactNode }) {
+/** The top bar: optional back button (TranscriptView), the channel/agent face, the name, members
+ *  and more. */
+export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordOnly, inbox }: { s?: Session; onSheet?: () => void; onMe?: () => void; onSide?: () => void; onBack?: () => void; recordOnly?: boolean; inbox?: ReactNode }) {
   const list = useList();
   const far = !!s && isFar(s.id);
   // A node's channel: its agents' faces come from its row (ChannelAgent.avatar), never local list IDs.
@@ -130,6 +137,21 @@ export const Bar = memo(function Bar({ s, onSheet, onSide, onBack, recordOnly, i
   if (!firstId.current && s) firstId.current = s.id;
   const late = cold.current && s?.id === firstId.current ? "g-fade" : "";
   const bar = useRef<HTMLElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  // A guest sees only the channels it is in, where it adds agents and renames as a member does
+  // (docs/api.md "身份"); its row's menu is its own (sessionActions).
+  const full = useHostAccess();
+  // 返回首页 first (kumo, 2026-12-08); no 新建会话 here (kumo, 2026-12-05).
+  const lead = [
+    { icon: <House size={15} />, label: t("nav.home"), run: () => go({ name: "home" }) },
+    ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []),
+    { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() },
+    agentsItem(),
+    ...(full ? [{ icon: <IdCard size={15} />, label: t("role.title"), run: () => openRoles() }] : []),
+    allReadItem(),
+    { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame },
+  ];
+  const acts = s ? [...sessionActions(s, () => setRenamingId(s.id), full)] : [];
   return (
     <header ref={bar} data-app-drag className="glass absolute inset-x-0 top-0 z-20 shadow-[0_0.5px_0_var(--edge)]">
       <div className={cn("flex h-12 items-center pointer-coarse:h-13", onSheet ? "gap-0.5 px-1.5" : "gap-1 pr-2 pl-2")}>
@@ -173,9 +195,30 @@ export const Bar = memo(function Bar({ s, onSheet, onSide, onBack, recordOnly, i
         {onSheet && <VoiceDock side="bottom" />}
         {s && !recordOnly && <TopRight id={s.id} />}
         {!s && !onSheet && <span aria-hidden className="size-8 shrink-0 pointer-coarse:size-10" />}
-        {/* A phone's 待办 (otae-c, 2026-12-08): anchored at top-right now that ⋯ is removed. */}
+        {/* A phone's 待办 (otae-c, 2026-12-08): anchored at top-right now that ⋯ is gone on phone. */}
         {inbox && <span className={cn("grid shrink-0", late)}>{inbox}</span>}
-        {s && <EditAt id={s.id} anchor={bar} />}
+        {s && !onSheet && (
+          <span className="relative grid">
+            <Menu.Root>
+              <Tip label={t("top.more")} side="bottom">
+                <Menu.Trigger
+                  render={
+                    <button ref={more} type="button" aria-label={t("top.more")} className={cn("g-press grid size-8 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:size-10", late)}>
+                      <Ellipsis size={17} />
+                    </button>
+                  }
+                />
+              </Tip>
+              <MenuPortal>
+                <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
+                  <MenuItems lead={lead} items={acts} tags={sessionTags(s, full)} className="min-w-56" paged />
+                </Menu.Positioner>
+              </MenuPortal>
+            </Menu.Root>
+            <EditAt id={s.id} anchor={more} />
+          </span>
+        )}
+        {s && onSheet && <EditAt id={s.id} anchor={bar} />}
         <AppKey />
         <WinKeys />
       </div>
