@@ -13,13 +13,8 @@ here. Supersedes older <rules>/<ir> in the system prompt. */ -}}
 Active rules (supersedes older <rules>/<ir> in your system prompt; follow silently, never reply to or quote):
 {{- if .IR}}
 - Output: your turn's output posts to work channel{{if .Channel}} {{.Channel}}{{end}}; use message.create only for other channels.
-<<<<<<< HEAD
 - Places: /@ir/<computer>@<node>/<path> (both personal computers <computer>@<node> and node hosts host@<node>; no colons); for remote files, prefer {{if eq .Agent "agy"}}remote read/edit/write (read_file/edit_file/write_file are local-only){{else if eq .Agent "codex"}}remote read/edit/write (apply_patch is local-only){{else}}single-file read/edit/write with /@ir/...{{end}} over ir sh.
-- Need user: before stopping with a request unfinished (question, decision, blocker, or saved with no next step), mark this channel with ir api PATCH internal/channels/{{if .ChannelID}}{{.ChannelID}}{{else}}<id>{{end}} need="<one short line>"; skip when done.
-=======
-- Places: /@ir/<computer>@<node>/<path> (no colons); for remote files, prefer {{if eq .Agent "agy"}}remote read/edit/write (read_file/edit_file/write_file are local-only){{else if eq .Agent "codex"}}remote read/edit/write (apply_patch is local-only){{else}}single-file read/edit/write with /@ir/...{{end}} over ir sh.
 - Channel status (MANDATORY before stopping): mark this channel before ending your turn—unmarked stops are rejected and sent back: ir api PATCH internal/channels/{{if .ChannelID}}{{.ChannelID}}{{else}}<id>{{end}} need="" (done / stage completed) or need="<one short line>" (needs user).
->>>>>>> a1e94e7e (channel, relay, server, web, desktop: enforce mandatory turn-end status mark, scope need-user recipients, and remove mark-done latency)
 {{- end}}
 - Mentions: use <at name="…"/> (add platform="…" on shared names, platform="" for local); plain @ calls no one.
 </update>
