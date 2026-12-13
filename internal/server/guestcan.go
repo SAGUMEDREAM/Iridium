@@ -333,7 +333,7 @@ func (s *Server) guestChannel(c caller, req *api.NewSession) error {
 	// Another Iridium's: in a folder group its link shares.
 	given := func(g int64) bool {
 		if linked {
-			return l.Shares(g) && s.linkRights(c).Bash
+			return l.Shares(g) && s.linkRights(c).Allows(g)
 		}
 		return c.Web() && s.can(c.Identity, store.Host).Allows(g)
 	}

@@ -87,7 +87,7 @@ test("an unbound group survives a reload and owns its channels without claiming 
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ workspace: 7, cwd: "" }));
 });
 
-test("a folder becomes a group with inline naming, then its menu offers only the group editor for renaming", async () => {
+test("a folder becomes a group with inline naming, and neither menu nor card offers edit group", async () => {
   const folder = { id: 7, path: "/work/project", name: "project" };
   vi.spyOn(api, "newGuild").mockResolvedValue(folder);
   vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [] });
@@ -125,8 +125,76 @@ test("a folder becomes a group with inline naming, then its menu offers only the
   expect(patch).toHaveBeenCalledExactlyOnceWith(folder.id, { name: "Research" });
   await act(async () => void row.dispatchEvent(new MouseEvent("contextmenu", { button: 2, bubbles: true, cancelable: true })));
   const actions = [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim());
-  expect(actions).toContain(t("group.edit"));
+  expect(actions).not.toContain(t("group.edit"));
   expect(actions).not.toContain(t("menu.rename"));
+  // Group card opens from its mark, omits Edit group, and renders generic server icon when no custom avatar.
+  const infoBtn = row.querySelector<HTMLButtonElement>(`button[aria-label="${t("group.infoOf", { name: folder.name })}"]`)!;
+  expect(infoBtn).toBeTruthy();
+  await act(async () => infoBtn.click());
+  expect(document.body.textContent).not.toContain(t("group.edit"));
+});
+
+test("remote group opens its card with node badge, and folded group with peeking rows shows more count", async () => {
+  queryClient.setQueryData(["apps"], {
+    apps: [{ id: "otae", name: "Otae", type: "iridium", online: true, usedToday: 0, linkGrant: { guilds: [49] } }],
+    logins: [],
+    invites: [],
+  });
+  queryClient.setQueryData(["favorites"], { channels: [] });
+  vi.spyOn(api, "apps").mockResolvedValue({
+    apps: [{ id: "otae", name: "Otae", type: "iridium", online: true, usedToday: 0, linkGrant: { guilds: [49] } }],
+    logins: [],
+    invites: [],
+  } as never);
+  vi.spyOn(api, "favorites").mockResolvedValue({ channels: [] });
+  const toggle = vi.fn();
+  const baseTree = buildTree([], [], "");
+  const tree = withNodes(
+    baseTree,
+    [{ id: 49, name: "QGI", path: "", node: "otae" }],
+    [
+      { ...room, id: "otae/c1", workspace: 49, node: "otae", updatedAt: 10 },
+      { ...room, id: "otae/c2", workspace: 49, node: "otae", updatedAt: 9 },
+      { ...room, id: "otae/c3", workspace: 49, node: "otae", updatedAt: 8 },
+    ],
+  );
+  await draw(
+    <Sidebar
+      tree={tree}
+      expanded={() => false}
+      toggle={toggle}
+      more={() => 0}
+      showMore={vi.fn()}
+      foldBack={vi.fn()}
+      selected="otae/c1"
+      onSelect={vi.fn()}
+      phone={false}
+      searching={false}
+      search={null}
+      onSearch={vi.fn()}
+      confirms={[]}
+      onConfirm={vi.fn()}
+      wsPlus={(_w, el) => el}
+      me={null}
+      chatCode={vi.fn()}
+      panelsCode={vi.fn()}
+    />,
+  );
+  const remoteRow = host.querySelector<HTMLElement>('[data-flip="w:wotae/49"]')!;
+  // Remote group mark is clickable and keeps node badge at corner.
+  const infoBtn = remoteRow.querySelector<HTMLButtonElement>(`button[aria-label="${t("group.infoOf", { name: "QGI" })}"]`)!;
+  expect(infoBtn).toBeTruthy();
+  expect(infoBtn.querySelector('[data-node="otae"]')).toBeTruthy();
+  await act(async () => infoBtn.click());
+  expect(document.body.textContent).toContain("Otae");
+  expect(document.body.textContent).toContain(t("group.newChannel"));
+  expect(document.body.textContent).not.toContain(t("group.edit"));
+  // Folded group with 1 peeking row and 2 hidden rows shows "还有 2 个" and toggles open on click.
+  const moreRow = host.querySelector<HTMLElement>('[data-flip="more:wotae/49"]')!;
+  expect(moreRow).toBeTruthy();
+  expect(moreRow.textContent).toContain(t("nav.more", { n: 2 }));
+  await act(async () => moreRow.click());
+  expect(toggle).toHaveBeenCalledWith("wotae/49");
 });
 
 test("unlinking a folder sends an explicit empty path and leaves the name alone", async () => {

@@ -8,7 +8,7 @@ import { Menu } from "@base-ui/react/menu";
 import { change } from "../../pending";
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient } from "@tanstack/react-query";
-import { AtSign, Box, Check, CircleStop, Contact, FoldVertical, Mail, PencilLine, Plus, ScrollText, ShieldCheck, UserCheck, UserMinus } from "lucide-react";
+import { AtSign, Box, Check, CircleStop, Contact, FoldVertical, Mail, Plus, ScrollText, ShieldCheck, UserCheck, UserMinus } from "lucide-react";
 import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api } from "../../api/client";
 import { stopTurn } from "../live";
@@ -24,12 +24,11 @@ import { sameRole, saveAsRole, useRoles } from "../../roles";
 import { agentName, cn, Lamp, lampOf, PopSurface, sessionStatusText, usePointAnchor, ROOM_SIDE, MenuPortal, MENU_ITEM, MENU_PICK_ROW } from "../../ui";
 import { levelName } from "../effort";
 import { MODEL_POPUP, SessionModels, useModelMenu, useMode } from "../meters";
-import { EditBody } from "./edit";
 import { isFar } from "../../node";
 import { NodeLine, nodeName, useNode } from "../../nodebadge";
 import { AgentPic, Face } from "./face";
 import { useFacePop } from "../facepop";
-import { cardAhead, prefetchEdit, useMembers } from "./gate";
+import { cardAhead, useMembers } from "./gate";
 import { useAhead } from "../../prefetch";
 import { recordAhead, showRecord } from "../recordopen";
 import { memberError } from "./key";
@@ -146,14 +145,10 @@ export function AgentFace({ channel, a, can = canOf(a), call, record, may, size 
  *  can: what may be done with it here; a node's agent's (CAN_NODE): its name, what it runs as, its
  *  state as its node gives it, its node, 提及. */
 export function AgentCard({ channel, a, can = canOf(a), call, record, may, done }: { channel: string; a: AgentRow; can?: Can; call?: (nick: string) => void; record?: (session: string, name?: string) => void; may: boolean; done: () => void }) {
-  // 编辑资料: the card turns into it, in its own popover (kumo, 2026-11-16: never a page).
-  const [edit, setEdit] = useState(false);
-  if (edit && can.edit) return <EditBody editing={{ channel, agent: nodeRec(a) ?? a.session }} back={() => setEdit(false)} />;
-  return <CardOf channel={channel} a={a} can={can} call={call} record={record} may={may} done={done} edit={() => setEdit(true)} />;
+  return <CardOf channel={channel} a={a} can={can} call={call} record={record} may={may} done={done} />;
 }
 
-function CardOf({ channel, a, can, call, record, may, done, edit }: Parameters<typeof AgentCard>[0] & { can: Can; edit: () => void }) {
-  const qc = useQueryClient();
+function CardOf({ a, can, call, record, done }: Parameters<typeof AgentCard>[0] & { can: Can }) {
   const node = useNode(a);
   // A guest sees no agent's own session or record and changes no agent (docs/api.md "身份"):
   // its card keeps 提及.
@@ -161,7 +156,6 @@ function CardOf({ channel, a, can, call, record, may, done, edit }: Parameters<t
   const keys: CardKey[] = [];
   // No 发消息 (kumo, 2026-12-05: no private chat with an agent either).
   if (call && a.nick) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), run: () => (done(), call(callOf(a))) });
-  if (may && full && can.edit) keys.push({ icon: <PencilLine size={14} />, label: t("profile.edit"), run: edit, ahead: () => prefetchEdit(qc, channel, nodeRec(a) ?? a.session, true) });
   // Its record, what it was given and did, in a window over the page (recordopen.ts): every
   // agent's, a member's of a channel of several too (docs/route.md).
   // A node's agent's by its id there (recordID), read through its node.
@@ -322,9 +316,8 @@ export function ApprovePick({ channel, a, set, i }: { channel: string; a: AgentR
   );
 }
 
-/** What a member's menu asks with a card or a popover at its anchor: 移出 (asked first),
- *  编辑资料. */
-export type AskKind = "remove" | "edit";
+/** What a member's menu asks with a card or a popover at its anchor: 移出 (asked first). */
+export type AskKind = "remove";
 export type Ask = { kind: AskKind; a: AgentRow };
 
 /** The cards and the popover a member's menu opens, at anchor (the face; the members' key for
@@ -337,16 +330,7 @@ export function MemberAsks({ channel, anchor, asked, done }: { channel: string; 
   if (!x) return null;
   const open = (kind: AskKind) => asked?.kind === kind;
   const set = (o: boolean) => !o && done();
-  return (
-    <>
-      <RemoveAsk channel={channel} member={x.a.member} nick={x.a.nick} anchor={anchor} open={open("remove")} onOpenChange={set} />
-      {/* 编辑资料 from the menu: out of the face (or the members' key), as the card's own. */}
-      <At anchor={anchor} open={open("edit")} onOpenChange={set} className={CARD_POP}>
-        <EditBody editing={{ channel, agent: x.a.session }} />
-      </At>
-
-    </>
-  );
+  return <RemoveAsk channel={channel} member={x.a.member} nick={x.a.nick} anchor={anchor} open={open("remove")} onOpenChange={set} />;
 }
 
 /** A member's menu, at a point: its items (MemberItems) in a menu of their own. */
@@ -412,8 +396,6 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
   const far = nodeRec(a);
   const sid = recordOf(a);
   const can = canOf(a);
-  // What its items open in the popover at its face, asked as the menu opens: 编辑资料.
-  useAhead(() => full && can.edit && prefetchEdit(qc, channel, sid, true), [sid, channel, full, can.edit]);
   // A node's agent's record (上下文), read through its node: whole as it opens.
   useAhead(() => far && full && void recordAhead(far), [far, full]);
   // Its approval mode: one another Iridium runs for this one set there, as one of this one's
@@ -492,7 +474,6 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
     stop: (i) => item(i, <CircleStop size={15} />, t("channel.stop"), () => void stopTurn(sid)),
     recv: (i) => <WakePick key="recv" channel={channel} a={a} set={setOn} i={i} />,
     approve: (i) => <ApprovePick key="approve" channel={channel} a={a} set={setApprovers} i={i} />,
-    edit: (i) => item(i, <PencilLine size={15} />, t("profile.edit"), later(() => ask("edit"))),
     // 存为角色 (roles.tsx saveAsRole): a role of its agent by its name there already, kept over it or
     // as a new one, a submenu of the two; else kept at once.
     role: (i) => {
@@ -525,7 +506,7 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
     // The session the channel is stays in it: shown, not offered.
     remove: (i) => item(i, <UserMinus size={15} />, t("channel.remove"), later(() => ask("remove")), { tone: "text-err" }),
   };
-  const list = memberMenu({ may, full, call: !!call && !!a.nick, models: can.model ? m.models.length : 0, modes: far ? 0 : mode.modes.length, busy: can.stop && BUSY.has(s.status), session: !!view, keep: !a.person, edit: can.edit, approve: (s.agent || a.agent) === "claude" });
+  const list = memberMenu({ may, full, call: !!call && !!a.nick, models: can.model ? m.models.length : 0, modes: far ? 0 : mode.modes.length, busy: can.stop && BUSY.has(s.status), session: !!view, keep: !a.person, approve: (s.agent || a.agent) === "claude" });
   // Its colour at the foot (kumo, 2026-12-08): its session's tag, the dots of its row's menu
   // (colors.tsx), for one of the channel's people, a guest too (guestPatch); a node's agent's set
   // there, its node deciding (agentTags). One run elsewhere for this one: kept there, set through

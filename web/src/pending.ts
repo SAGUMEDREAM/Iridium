@@ -117,24 +117,40 @@ export const isMaking = () => makingActive > 0;
 /** Previous temporary flip key ("s:making:N") that settled into flip ("s:<id>"), if any. */
 export const wasFlip = (flip: string) => bornFrom.get(flip);
 
+/** Allocate a temporary making id and track in-flight creation across both local and remote rows. */
+export function beginMaking() {
+  const tempId = `${MAKING}${++made}`;
+  makingActive++;
+  let ended = false;
+  return {
+    tempId,
+    finish(id: string | null) {
+      if (ended) return;
+      ended = true;
+      makingActive = Math.max(0, makingActive - 1);
+      if (id) {
+        bornFrom.set(`s:${id}`, `s:${tempId}`);
+        if (bornFrom.size > 100) bornFrom.delete(bornFrom.keys().next().value!);
+      }
+    },
+  };
+}
+
 /** A row being made (row: what it will look like), standing in the list at once; make makes it
  *  and gives its id (null: not made, said already). Made: the row stands under that id till the
  *  list has it. Not made: gone. */
 export async function making(row: Omit<Session, "id">, make: () => Promise<string | null>): Promise<string | null> {
   const was = baseList() ?? [];
-  const tempId = `${MAKING}${++made}`;
+  const { tempId, finish } = beginMaking();
   const c: Change = { ids: new Set(), patch: {}, add: { ...row, id: tempId } as Session, before: new Set(was.map((s) => s.id)), done: false };
   changes.add(c);
-  makingActive++;
   redraw();
   let id: string | null = null;
   try {
     id = await make();
   } finally {
-    makingActive = Math.max(0, makingActive - 1);
+    finish(id);
     if (id) {
-      bornFrom.set(`s:${id}`, `s:${tempId}`);
-      if (bornFrom.size > 100) bornFrom.delete(bornFrom.keys().next().value!);
       c.add = { ...c.add!, id };
       settle(c);
     } else {

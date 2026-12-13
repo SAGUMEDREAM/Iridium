@@ -2,16 +2,14 @@
 // face pressed opens it, as an agent's does (members.tsx Card). Their face and name; and 提及,
 // "@name" in the composer.
 import { Menu } from "@base-ui/react/menu";
-import { AtSign, PencilLine } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { AtSign } from "lucide-react";
+import { useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { t } from "../../i18n";
-import { isComputer, selfQ, useApps } from "../../data";
-import { useQueryClient } from "@tanstack/react-query";
+import { isComputer, useApps } from "../../data";
 import type { ChannelMembers } from "../../api/types.gen";
 import { Avatar, cn, usePointAnchor, ROOM_SIDE, MenuPortal } from "../../ui";
 import { appPrefix, who } from "../../who";
 import { ITEM, POPUP } from "./invite";
-import { SelfEdit } from "./edit";
 import { AgentCard } from "./members";
 import { userOf, type AgentRow } from "./lib";
 import { lendActs } from "./menu";
@@ -22,18 +20,12 @@ import { isFar } from "../../node";
 import { NodeLine, nodeName, useNode } from "../../nodebadge";
 
 /** user: their Satori user id (a login's, an app's login's); app: the app they came by. The one card (profilecard.tsx): their
- *  background, face, name, signature; 编辑资料 on one's own, this panel's profile in place
- *  (edit.tsx SelfEdit). */
+ *  background, face, name, signature. */
 export function PersonCard({ user, name, avatar, app, call }: { user: string; name: string; avatar?: string; app?: string; call?: (name: string) => void }) {
-  // 编辑资料 of one's own: the card turns into it in place (kumo, 2026-11-16: no settings page).
-  const [edit, setEdit] = useState(false);
   const card = useCard(user);
-  const qc = useQueryClient();
   const keys: CardKey[] = [];
   if (call) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), run: () => call(name) });
-  if (card?.mine) keys.push({ icon: <PencilLine size={14} />, label: t("profile.edit"), run: () => setEdit(true), ahead: () => void qc.prefetchQuery({ ...selfQ, staleTime: 30_000 }) });
   const node = useNode(user);
-  if (edit) return <SelfEdit back={() => setEdit(false)} />;
   const shown = nodeName(name, node);
   return <ProfileCard face={<Avatar src={avatar ?? card?.avatar} name={name} size={56} />} name={shown} sub={node ? undefined : app} more={<NodeLine node={node} />} keys={keys} />;
 }

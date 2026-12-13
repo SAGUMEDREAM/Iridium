@@ -9,7 +9,7 @@ import type { Agent, Session, Workspace } from "./api/types.gen";
 import { making } from "./pending";
 import { api, queryClient, sat } from "./api/client";
 import { seedMadeChannel } from "./chats";
-import { nodeRowsQ } from "./noderows";
+import { makingNode, nodeRowsQ, seedNodeChannel } from "./noderows";
 import { askAdd, keepList, madeHere, type AddAt } from "./chat/channel/adding";
 import { useMachines } from "./data";
 import { t } from "./i18n";
@@ -65,14 +65,20 @@ export async function newChannelAt(cwd: string, machine?: string, workspace?: nu
 
 /** A channel made in group guild of node (another Iridium's, noderows.ts) with no agent yet, as
  *  its guest makes one there: in the group's folder, its id "<node>/<id>" (docs/link.md "对方 agent
- *  的操作"); the node's rows read again so it is there as it opens. null (and said): not made. */
+ *  的操作"); seeds the returned row immediately and refreshes node rows in the background so
+ *  opening does not block on every linked node. null (and said): not made. */
 export async function newChannelThere(node: string, guild: number): Promise<string | null> {
   try {
-    const ch = await sat<{ id: string }>("channel.create", { guild_id: `${node}/${guild}` });
+    const ch = await sat<{ id: string; _data?: Session }>("channel.create", { guild_id: `${node}/${guild}` });
     keepList(ch.id);
     seedMadeChannel(ch.id);
     madeHere(ch.id);
-    await queryClient.fetchQuery({ ...nodeRowsQ, staleTime: 0 }).catch(() => {});
+    const now = Date.now();
+    const row: Session = ch._data
+      ? { ...ch._data, id: ch._data.id || ch.id, node, workspace: ch._data.workspace || guild }
+      : ({ id: ch.id, agent: "" as Agent, cwd: "", workspace: guild, node, channel: true, status: "idle", hosted: false, live: false, updatedAt: now, createdAt: now } as Session);
+    seedNodeChannel(row);
+    void queryClient.fetchQuery({ ...nodeRowsQ, staleTime: 0 }).catch(() => {});
     return ch.id;
   } catch (e) {
     toast(t("err.newSession"), { error: true, description: errText(e) });
@@ -98,13 +104,25 @@ export async function newChannel(path: string, ms: Machine[], workspace?: number
 }
 
 /** What a group's or a folder's "+" does (NewHere), for its card too (groupcard.tsx): here, a
- *  channel made in its folder and opened (opened); browse, the file browser opened in its folder and
- *  kept in it (sub). */
-export function useNewHere(w: Pick<Workspace, "id" | "path">, opened: (id: string) => void, sub?: (at: BrowseAt) => void) {
+ *  channel made in its folder (or remote node's group) and opened (opened); browse, the file
+ *  browser opened in its folder and kept in it (sub). */
+export function useNewHere(w: Pick<Workspace, "id" | "path" | "node">, opened: (id: string) => void, sub?: (at: BrowseAt) => void) {
   const machines = useMachines();
   const [busy, setBusy] = useState(false);
   const here = async () => {
     if (busy) return;
+    if (w.node) {
+      setBusy(true);
+      try {
+        const now = Date.now();
+        const row = { agent: "" as Agent, cwd: "", workspace: w.id || undefined, node: w.node, channel: true, status: "idle", hosted: false, live: false, updatedAt: now, createdAt: now } as Omit<Session, "id">;
+        const id = await makingNode(row, () => newChannelThere(w.node!, w.id));
+        if (id) opened(id);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const at = whereOf(w.path, machines);
     if (!at) return;
     setBusy(true);
@@ -125,14 +143,14 @@ export function useNewHere(w: Pick<Workspace, "id" | "path">, opened: (id: strin
     const path = there ? there.path : w.path;
     return { machine: there?.m.id, path, within: path, workspace: w.id };
   };
-  const browse = () => void (w.path && whereOf(w.path, machines) && sub?.(place()));
+  const browse = () => void (!w.node && w.path && whereOf(w.path, machines) && sub?.(place()));
   return { busy, here, browse, place };
 }
 
 /** The "+" of a group's or a folder's row. Pressed: a channel there, opened (opened). At the right
  *  button, or open set by the row's menu: 新建子文件夹, the file browser opened in the row's
  *  folder and kept in it (sub; kumo, 2026-11-25): a folder there gone into or made, 在此新建. */
-export function NewHere({ w, trigger, open, setOpen, opened, sub }: { w: Workspace; trigger: ReactElement; open: boolean; setOpen: (o: boolean) => void; opened: (id: string) => void; sub?: (at: BrowseAt) => void }) {
+export function NewHere({ w, trigger, open, setOpen, opened, sub }: { w: Pick<Workspace, "id" | "name" | "path" | "node">; trigger: ReactElement; open: boolean; setOpen: (o: boolean) => void; opened: (id: string) => void; sub?: (at: BrowseAt) => void }) {
   const { busy, here, browse } = useNewHere(w, opened, sub);
   // The row's menu asks by open: answered at once, nothing of this key's stays open.
   useEffect(() => {

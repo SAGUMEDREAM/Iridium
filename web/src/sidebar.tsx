@@ -16,7 +16,6 @@ import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect
 import { tellSidebarW } from "./irapp";
 import { api } from "./api/client";
 import { openChat } from "./route";
-import { newChannelThere } from "./create";
 import { recordAhead, showRecord } from "./chat/recordopen";
 import type { Agent, App, ChannelAgent, Color, Guilds, Me, Need, Session, Side } from "./api/types.gen";
 import { freshTaken, NO_GUILDS, placesOf, useFresh, withGroupOrder, withMark, type Places } from "./guilds";
@@ -184,13 +183,18 @@ export function Sidebar(p: Props) {
   // (app.tsx, tree.ts guestTree); nothing dragged into a new place (docs/api.md "身份"). Its
   // "+" makes a channel in a group given to it, of this computer (makes).
   const full = useHostAccess();
-  // Nothing made in a node's group (docs/node.md "目标"): its channels are made there.
-  // A node's group: a channel made there as its guest makes one (create.tsx newChannelThere).
-  const makes = (w: WsNode) => (w.node ? full && w.id > 0 : full || (w.id > 0 && !w.machine));
   // Another Iridium's groups (noderows.ts, tree.ts withNodes): their node, its badge on the
   // group's mark; not connected, the group greyed, 已断开 after its name. What is made, moved or
   // changed there is done there (docs/link.md "对方 agent 的操作").
   const apps = useApps().data?.apps;
+  // A node's group: a channel made there when granted bash or that group (create.tsx useNewHere).
+  const makes = (w: WsNode) => {
+    if (!w.node) return full || (w.id > 0 && !w.machine);
+    if (w.id <= 0) return false;
+    const grant = apps?.find((a) => a.id === w.node)?.linkGrant;
+    if (grant === undefined) return full;
+    return !!grant.bash || !!grant.guilds?.includes(w.id);
+  };
   saidNow = useSaidLine();
   const list = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(() => clampWidth(appWidth() || Number(kept(WIDTH_KEY)) || WIDTH.start));
@@ -322,10 +326,12 @@ export function Sidebar(p: Props) {
   };
   const favFold = { ...favCut(FOLD_SHOW + favMore), less: favMore > 0 && favCut(FOLD_SHOW + favMore).rest === 0 && favCut(FOLD_SHOW).rest > 0 };
   const shownFavs = favOpen ? favFold.shown : favRows.filter((x) => x.peeks);
-  const favShape = favRows.length ? `${favOpen}:${shownFavs.map((x) => x.k).join(",")}${favOpen ? `+${favFold.rest}${favFold.less ? "-" : ""}` : ""}` : "";
+  const favRest = favOpen ? favFold.rest : shownFavs.length > 0 ? favRows.length - shownFavs.length : 0;
+  const favShape = favRows.length ? `${favOpen}:${shownFavs.map((x) => x.k).join(",")}${favRest ? `+${favRest}` : ""}${favOpen && favFold.less ? "-" : ""}` : "";
 
   // Rendering, warming and the order used for motion share the same rows. A closed head
-  // shows only its peeks, including those from deeper folders. Its children have no rows.
+  // shows only its peeks (plus "还有 N 个" when more rows are hidden underneath), reusing the same
+  // folded path as an open section so expanding does not mount/unmount rows.
   type Section = WsNode | FolderNode;
   const sections = new Map<string, ReturnType<typeof foldMore>>();
   const children = (g: Section) => ("rows" in g ? tops(g) : g.children);
@@ -335,7 +341,9 @@ export function Sidebar(p: Props) {
     const flat = !full && "rows" in g && g.id === 0;
     if (flat || !p.expanded(g.key)) {
       const all = "rows" in g ? g.rows.flatMap((r) => (r.kind === "session" ? [r.s] : folderSessions(r.f))) : folderSessions(g);
-      sections.set(g.key, { shown: flat ? all : all.filter(peeks), rest: 0, less: false });
+      const shown = flat ? all : all.filter(peeks);
+      const rest = !flat && shown.length > 0 ? all.length - shown.length : 0;
+      sections.set(g.key, { shown, rest, less: false });
       return;
     }
     sections.set(g.key, slice(g));
@@ -524,6 +532,7 @@ export function Sidebar(p: Props) {
   // FOLD_STEP more a press, "收起" at its right once some are open; all open, "收起" in its place.
   const folded = (g: Section, depth: number, draw: (s: Session) => ReactNode) => {
     const key = g.key;
+    const isOpen = p.expanded(key);
     const f = sections.get(key)!;
     return (
       <>
@@ -534,13 +543,13 @@ export function Sidebar(p: Props) {
             depth={depth}
             flip={`more:${key}`}
             expanded={!f.rest}
-            prepare={() => prepare(nextRow(g, true))}
-            onClick={() => (f.rest ? p.showMore(key) : p.foldBack([key]))}
+            prepare={() => prepare(nextRow(g, isOpen))}
+            onClick={() => (f.rest ? (isOpen ? p.showMore(key) : p.toggle(key)) : p.foldBack([key]))}
             icon={<Ellipsis size={15} className="text-ink-3" />}
             label={<span className="text-ink-3">{f.rest ? t("nav.more", { n: f.rest }) : t("nav.less")}</span>}
             // Opened some, more still under it: 收起 at its right too (kumo, 2026-12-03).
             end={
-              f.rest > 0 && p.more(key) > 0 ? (
+              isOpen && f.rest > 0 && p.more(key) > 0 ? (
                 <button type="button" onClick={(e) => (e.stopPropagation(), p.foldBack([key]))} onKeyDown={(e) => e.stopPropagation()} className="g-press -mr-1 cursor-pointer rounded-md px-1.5 py-0.5 text-xs text-ink-3 hover:text-ink">
                   {t("nav.less")}
                 </button>
@@ -574,11 +583,6 @@ export function Sidebar(p: Props) {
             </button>
           </span>
         </Tip>
-      ) : target.node ? (
-        // A node's group: a channel made there and opened (create.tsx newChannelThere).
-        <button type="button" onClick={(e) => (e.stopPropagation(), void newChannelThere(target.node!, target.id).then((id) => id && openChat(id)))} aria-label={t("nav.newHere", { ws: name })} className={plusKey(shown)}>
-          <Plus size={15} />
-        </button>
       ) : (
         p.wsPlus(
           target,
@@ -625,14 +629,9 @@ export function Sidebar(p: Props) {
             // (the user, 2026-11-06).
             plus={makes(w) && !gone(f.path) && plusOf({ ...w, key: f.key, root: f.path }, f.key, f.name, fOpen)}
           />
-          {!fOpen && sections.get(f.key)!.shown.map((s) => row(s, at + 1, !!w.machine || !!w.node))}
-          {fOpen && (
-            <>
-              {f.children.flatMap((c) => (c.pinned ? [folderEl(c, f.key, level + 1)] : []))}
-              {folded(f, at + 1, (s) => row(s, at + 1, !!w.machine || !!w.node, undefined, laneOf(f.key), full && first && f.children.length > 0 ? dropMark({ kind: "s", id: first.id, lane: f.key }) : undefined, away))}
-              {f.children.flatMap((c) => (c.pinned ? [] : [folderEl(c, f.key, level + 1)]))}
-            </>
-          )}
+          {fOpen && f.children.flatMap((c) => (c.pinned ? [folderEl(c, f.key, level + 1)] : []))}
+          {folded(f, at + 1, (s) => row(s, at + 1, !!w.machine || !!w.node, undefined, fOpen ? laneOf(f.key) : undefined, fOpen && full && first && f.children.length > 0 ? dropMark({ kind: "s", id: first.id, lane: f.key }) : undefined, away))}
+          {fOpen && f.children.flatMap((c) => (c.pinned ? [] : [folderEl(c, f.key, level + 1)]))}
         </div>
       );
     };
@@ -677,9 +676,8 @@ export function Sidebar(p: Props) {
             )
           }
         />
-        {!open && sections.get(w.key)!.shown.map((s) => row(s, base, !!w.machine || !!w.node))}
         {open && w.rows.flatMap((r) => (r.kind === "folder" && r.f.pinned ? [folderEl(r.f, w.key, base)] : []))}
-        {open && folded(w, base, (s) => row(s, base, !!w.machine || !!w.node, undefined, laneOf(w.key), full && firstRoot ? dropMark({ kind: "s", id: firstRoot.id, lane: w.key }) : undefined, away))}
+        {folded(w, base, (s) => row(s, base, !!w.machine || !!w.node, undefined, open ? laneOf(w.key) : undefined, open && full && firstRoot ? dropMark({ kind: "s", id: firstRoot.id, lane: w.key }) : undefined, away))}
         {open && w.rows.flatMap((r) => (r.kind === "folder" && !r.f.pinned ? [folderEl(r.f, w.key, base)] : []))}
       </>
     );
@@ -733,7 +731,7 @@ export function Sidebar(p: Props) {
     ) : "r" in x && x.r ? (
       <CrossRow key={x.k} row={x.r} srv={x.x} lane={`fav:${x.x.url}`} place={placeCross(x.x)} />
     ) : null;
-  const favMoreShown = favOpen && (favFold.rest > 0 || favFold.less);
+  const favMoreShown = favRest > 0 || (favOpen && favFold.less);
   // 收藏's part: over the list, or (unpinned, otae-c #882) the list's first, scrolling with it.
   const favPart = (favs.length > 0 || otherFavs) && (
       <div ref={favBlock} data-held={(favPinned && favFits) || undefined} className={cn("-mx-2 flex flex-col px-2", favPinned && favFits && "sticky top-0 z-[5] bg-[var(--row-bg,var(--paper))]")}>
@@ -748,13 +746,13 @@ export function Sidebar(p: Props) {
                 key={`more:${FAV}`}
                 depth={0}
                 flip={`more:${FAV}`}
-                expanded={!favFold.rest}
+                expanded={!favRest}
                 prepare={nextFav}
-                onClick={() => (favFold.rest ? p.showMore(FAV) : p.foldBack([FAV]))}
+                onClick={() => (favRest ? (favOpen ? p.showMore(FAV) : p.toggle(FAV)) : p.foldBack([FAV]))}
                 icon={<Ellipsis size={15} className="text-ink-3" />}
-                label={<span className="text-ink-3">{favFold.rest ? t("nav.more", { n: favFold.rest }) : t("nav.less")}</span>}
+                label={<span className="text-ink-3">{favRest ? t("nav.more", { n: favRest }) : t("nav.less")}</span>}
                 end={
-                  favFold.rest > 0 && favMore > 0 ? (
+                  favOpen && favFold.rest > 0 && favMore > 0 ? (
                     <button type="button" onClick={(e) => (e.stopPropagation(), p.foldBack([FAV]))} onKeyDown={(e) => e.stopPropagation()} className="g-press -mr-1 cursor-pointer rounded-md px-1.5 py-0.5 text-xs text-ink-3 hover:text-ink">
                       {t("nav.less")}
                     </button>
@@ -1394,7 +1392,6 @@ function WsRow({ avatar, flip, id, name, root, sessions, hung, machine, remote, 
   // Where it is not connected: its node, or its computer (away).
   const off = node ? !node.online : !!away;
   const [at, setAt] = useMenuAt();
-  const [editing, setEditing] = useState(false);
   const [renaming, setRenaming] = useState(false);
   // Just made from this page (guilds.ts makeGroup): in sight, then named in place, its folder's
   // name given and selected (kumo + Mio, 2026-12-08); Enter keeps what is typed, Esc the name.
@@ -1419,7 +1416,7 @@ function WsRow({ avatar, flip, id, name, root, sessions, hung, machine, remote, 
   // this machine (kumo, 2026-11-26).
   const color = useFolderColors()[root];
   const tags: Tags | undefined = real && root && !remote ? { value: color, set: (c) => void api.markFolder(root, { color: c as Color }).catch(failed) } : undefined;
-  const mark = <FolderMark avatar={avatar} name={name} open={open} remote={!!remote} m={machine} color={color} off={away} className="text-ink-2" />;
+  const mark = <FolderMark group={id !== 0} avatar={avatar} name={name} open={open} remote={!!remote} m={machine} color={color} off={away} className="text-ink-2" />;
   const items = [
     ...(id > 0 && !node ? [voice] : []),
     // Those hung under its sessions go with them (the server's cascade): counted, not sent. The way
@@ -1430,11 +1427,8 @@ function WsRow({ avatar, flip, id, name, root, sessions, hung, machine, remote, 
     // What was opened of its folded sessions, folded again (the user, 2026-11-22).
     ...(foldBack ? [{ icon: <ListCollapse size={15} />, label: t("menu.foldSessions"), run: foldBack }] : []),
     ...(newSub ? [{ icon: <FolderPlus size={15} />, label: t("new.subFolder"), run: newSub }] : []),
-    ...(real
-      ? [
-          ...(scratch ? [] : [{ icon: <Pencil size={15} />, label: t("group.edit"), run: () => setEditing(true), ahead: GroupEdit.ahead }]),
-          ...(root ? [{ icon: <Copy size={15} />, label: t("menu.copyPath"), run: () => void navigator.clipboard.writeText(shownPath(root, machines).real).then(() => toast(t("toast.copied")), failed) }] : []),
-        ]
+    ...(real && root
+      ? [{ icon: <Copy size={15} />, label: t("menu.copyPath"), run: () => void navigator.clipboard.writeText(shownPath(root, machines).real).then(() => toast(t("toast.copied")), failed) }]
       : []),
   ];
   menu.current = items.length > 0 || !!tags;
@@ -1466,12 +1460,12 @@ function WsRow({ avatar, flip, id, name, root, sessions, hung, machine, remote, 
         prepare={prepare}
         // Its folder at the far left, its name a size up.
         reveal
-        // A group of this Iridium's (not 未归类, not a node's): its folder a key of its own, its
-        // card popping out of it (groupcard.tsx; kumo, 2026-12-08).
+        // Any real group (this Iridium's or a linked node's, not 未归类): its mark is a key of its
+        // own, its card popping out of it (groupcard.tsx; kumo, 2026-12-08 & 2026-12-13).
         icon={
-          id !== 0 && !node ? (
-            <GroupKey editing={editing} setEditing={setEditing} g={{ id, name, root, avatar, editable: real && !scratch, m: machine, host, sessions, gone: folderGone, color, makes, browses: full }}>
-              {mark}
+          id !== 0 ? (
+            <GroupKey g={{ id, name, root, avatar, m: machine, host, node, sessions, gone: folderGone, color, makes, browses: full }}>
+              <NodeGroupMark node={node}>{mark}</NodeGroupMark>
             </GroupKey>
           ) : (
             <NodeGroupMark node={node}>

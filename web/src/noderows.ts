@@ -9,6 +9,7 @@ import { useQuery } from "./api/query";
 import type { Session, Workspace } from "./api/types.gen";
 import { keptQuery, canUseHost, useApps, useMe } from "./data";
 import { isFar, NODE_TYPE } from "./node";
+import { beginMaking } from "./pending";
 import { settled } from "./prefetch";
 import { useCarried } from "./store";
 import { events, type SatoriEvent } from "./stream";
@@ -142,6 +143,36 @@ export function readSoon(wait = READ_EVERY) {
  *  the groups read again. */
 export function heard(e: SatoriEvent) {
   if (isFar(e.channel?.id) ? !(e.type === "message-updated" && e.message?._data?.writing) : !e.channel && isFar(e.guild?.id) && e.type.startsWith("guild-")) readSoon();
+}
+
+/** Optimistically insert a created remote channel into the cached node rows so it renders at once. */
+export function seedNodeChannel(row: Session) {
+  queryClient.setQueryData<NodeRows>(nodeRowsQ.queryKey, (was) => {
+    const base = was ?? NO_NODE_ROWS;
+    return { ...base, channels: [row, ...base.channels.filter((c) => c.id !== row.id)] };
+  });
+}
+
+/** A remote channel being made in a node's group: stands in nodeRowsQ at once under a temporary
+ *  MAKING id (shared with pending.ts beginMaking for FLIP continuity), settles into the real id
+ *  once channel.create answers, and drops on failure. */
+export async function makingNode(row: Omit<Session, "id">, make: () => Promise<string | null>): Promise<string | null> {
+  const { tempId, finish } = beginMaking();
+  const temp = { ...row, id: tempId } as Session;
+  seedNodeChannel(temp);
+  let id: string | null = null;
+  try {
+    id = await make();
+  } finally {
+    finish(id);
+    queryClient.setQueryData<NodeRows>(nodeRowsQ.queryKey, (was) => {
+      if (!was) return was;
+      const rest = was.channels.filter((c) => c.id !== tempId);
+      if (id && !rest.some((c) => c.id === id)) return { ...was, channels: [{ ...row, id } as Session, ...rest] };
+      return { ...was, channels: rest };
+    });
+  }
+  return id;
 }
 
 /** Read once the page is idle (useNodeRows), a non-guest's. */
