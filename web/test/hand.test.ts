@@ -3,7 +3,7 @@
 // than three, a kind again with another of its models.
 import { expect, test } from "vitest";
 import type { Agent, AgentChoices, Role, Session } from "../src/api/types.gen";
-import { fanOf, handOf, kindsUsed, wheelArc } from "../src/chat/channel/hand";
+import { agentModelCards, fanOf, handOf, kindsUsed, serverRoleCards, wheelArc } from "../src/chat/channel/hand";
 
 const role = (id: string, agent: Agent, used?: number, model?: string): Role => ({ id, name: id, agent, used, model });
 const name = (k: Agent) => k;
@@ -103,4 +103,37 @@ test("fanOf keeps >80% of every card uncovered, overflows right from rest=0, and
   // wheelArc clamps extreme angles gracefully.
   expect(wheelArc(10000, 0, 1100, 11).r).toBe(11);
   expect(wheelArc(-10000, 0, 1100, 11).r).toBe(-11);
+});
+
+test("serverRoleCards lists all shared roles sorted by recent use and falls back to kinds when empty", () => {
+  const farRoles = serverRoleCards(
+    {
+      id: "n1",
+      name: "starfx",
+      kinds: ["agy"],
+      roles: [role("r-old", "agy", 10), role("r-hot", "agy", 50), role("r-unshared", "claude", 99)],
+    },
+    name,
+  );
+  expect(keys(farRoles)).toEqual(["far:n1:role:r-hot", "far:n1:role:r-old"]);
+  expect(farRoles[0]!.body).toEqual({ node: "n1", agent: "agy", role: "r-hot" });
+
+  const fallback = serverRoleCards({ id: "", name: "Kumo-2", kinds: ["claude", "codex"], roles: [] }, name);
+  expect(keys(fallback)).toEqual(["kind:claude", "kind:codex"]);
+});
+
+test("agentModelCards expands all known models into cards with preset/attach overrides", () => {
+  const choices: AgentChoices = {
+    efforts: ["low", "high"],
+    models: [
+      { value: "hydrogen", name: "Gemini 4 Hydrogen", default: true },
+      { value: "neon", name: "Gemini 4 Neon" },
+      { value: "carbon", name: "Carbon" },
+    ],
+  };
+  const cards = agentModelCards("agy", choices, name, { id: "n1", name: "starfx" }, { preset: "ptc" });
+  expect(cards.map((c) => c.name)).toEqual(["Gemini 4 Hydrogen", "Gemini 4 Neon", "Carbon"]);
+  expect(cards.map((c) => c.key)).toEqual(["far:n1:kind:agy", "far:n1:kind:agy:neon", "far:n1:kind:agy:carbon"]);
+  expect(cards[0]!.body).toEqual({ node: "n1", agent: "agy", preset: "ptc" });
+  expect(cards[2]!.body).toEqual({ node: "n1", agent: "agy", model: "carbon", preset: "ptc" });
 });
