@@ -577,7 +577,7 @@ export function App() {
       <FileBrowserHandle.Provider value={filesAllowed ? filesHandle : null}>
         <Suspense fallback={<Waiting />}>
           {under.name === "chat" ? (
-            <ChatPage key={`${under.id}:${under.record ? "r" : "c"}`} id={under.id} record={under.record} sheet={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} inbox={phone ? barInbox : undefined} />
+            <ChatPage id={under.id} record={under.record} sheet={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} inbox={phone ? barInbox : undefined} />
           ) : (
             <Empty onSheet={phone ? onSheet : undefined} listOut={phone && sheetIsOut} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} dockExtras={dockExtras} />
           )}

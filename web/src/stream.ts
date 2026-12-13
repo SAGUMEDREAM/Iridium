@@ -69,6 +69,8 @@ export const keysFor = (s: string | null, more: string[] = []) => [...new Set([.
  *  it, so the page stops watching it till it is touched again). */
 export const AWAY_AFTER = 15 * 60_000;
 let away = false;
+/** Whether the user has gone idle (AWAY_AFTER without interaction). */
+export const isAway = () => away;
 /** Whether the stream carries key now. */
 export const carries = (key: string) => keysFor(session, extra).includes(key);
 /** Satori's event stream, at this page's own address. */

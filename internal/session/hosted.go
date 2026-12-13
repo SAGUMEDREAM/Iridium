@@ -1269,7 +1269,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 			})
 		}
 	case agent.TurnUsage:
-		base, from, login, model, input := h.base, h.turnFrom, h.turnLogin, h.model, h.turnInput
+		base, from, login, model, input := h.base, h.turnFrom, h.turnLogin, cmp.Or(h.model, h.meta.Model), h.turnInput
 		if e.Total != nil {
 			h.base = e.Total
 		}

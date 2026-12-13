@@ -12,11 +12,13 @@
 // too, its turn at work (kumo, 2026-12-07).
 import { Menu } from "@base-ui/react/menu";
 import { Bot, ChevronRight, ListChecks, LocateFixed, Square, SquareTerminal } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "../../api/client";
-import type { Session, SessionState, Status } from "../../api/types.gen";
+import type { ChannelMembers, Session, SessionState, Status } from "../../api/types.gen";
 import { t } from "../../i18n";
 import { setCapsulePulse } from "../../mobilecapsule";
+import { isFar } from "../../node";
+import { useNodeRow } from "../../noderows";
 import { useList } from "../../store";
 import { working } from "../../tree";
 import { errText, toast } from "../../toast";
@@ -26,10 +28,12 @@ import { stopTurn } from "../live";
 import { recordAhead, showRecord } from "../recordopen";
 import { subName } from "../subwork";
 import { MemberFace } from "./face";
+import { mayAct, useFarAgents, useStates } from "./gate";
+import { heldLog } from "./log";
+import { seek } from "./seek";
 import { recordOf, selfNode } from "../../who";
 import { ITEM, POPUP } from "./invite";
-import type { AgentRow, Msg } from "./lib";
-import { worksFor } from "./lib";
+import { agentRow, worksFor, type AgentRow, type Msg } from "./lib";
 import { clockOf, DONE_FOR, folded, looseSubs, phaseOf, settle, settling, stageOf, subOf, taskKind, workers, writingOf, type Stage, type Shown, type Worker } from "./workstate";
 
 /** What the channel's page lends the key while its conversation is drawn: its agents (a node's
@@ -110,14 +114,49 @@ function useWorkers(id: string, l: WorkLent | undefined, list: Session[] | undef
 }
 
 /** The key, left of the members' key, and its panel. */
-export function WorkKey({ id }: { id: string }) {
-  const l = useLent(id);
+export function WorkKey({ id, members }: { id: string; members?: ChannelMembers }) {
+  const lentDirect = useLent(id);
   const list = useList();
   const phone = useMedia(PHONE);
+  // Synchronous Frame-0 fallback when switching channels before ChannelPage's layout effect lends
+  // its live view: keeps WorkKey and its green lamp stable across switches without unmounting.
+  const far = isFar(id);
+  const farRow = useNodeRow(far ? id : undefined);
+  const row = list?.find((x) => x.id === id) ?? farRow;
+  const seedAgents = useMemo(() => {
+    if (lentDirect) return [];
+    const fromMembers = (members?.members ?? []).flatMap((m) => (m.session ? [{ session: m.session, agent: m.agent, nick: m.shown || m.nick }] : []));
+    if (fromMembers.length) return fromMembers;
+    return far ? [] : (row?.agents ?? []);
+  }, [lentDirect, members, row, far]);
+  const sessions = useMemo(() => seedAgents.map((a) => a.session), [seedAgents]);
+  const states = useStates(sessions);
+  const { rows: farAgents, recs: farRecs, states: farStates } = useFarAgents(id, lentDirect ? undefined : members);
+  const fallback = useMemo<WorkLent | undefined>(() => {
+    if (lentDirect) return undefined;
+    const agents = far
+      ? farAgents
+      : seedAgents.map((a, i) => agentRow(a.session, members?.members.find((x) => x.session === a.session), states[i], list?.find((x) => x.id === a.session), a));
+    if (!agents.length) return undefined;
+    const stateAt = (rec: string) => {
+      const i = sessions.indexOf(rec);
+      if (i >= 0) return states[i];
+      const j = farRecs.indexOf(rec);
+      return j >= 0 ? farStates[j] : undefined;
+    };
+    const msgs = heldLog(id)?.msgs ?? [];
+    return { agents, stateAt, msgs, jump: (n) => seek(id, n), may: mayAct(members), solo: agents.length === 1 };
+  }, [lentDirect, far, farAgents, farRecs, farStates, seedAgents, members, states, list, sessions, id]);
+  const l = lentDirect ?? fallback;
   const { ws, since } = useWorkers(id, l, list);
-  const [open, setOpen] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
   const on = ws.length > 0;
-  if (open && !on) setOpen(false);
+  const open = on && openId === id;
+  const prevId = useRef(id);
+  const switched = prevId.current !== id;
+  useLayoutEffect(() => {
+    prevId.current = id;
+  }, [id]);
   const now = useNow(open);
 
   const asking = l
@@ -176,7 +215,7 @@ export function WorkKey({ id }: { id: string }) {
   const { shown: faces } = folded(ws, phone ? 2 : 3);
   const label = t("bar.label");
   return (
-    <Menu.Root open={open} onOpenChange={setOpen}>
+    <Menu.Root open={open} onOpenChange={(v) => setOpenId(v ? id : null)}>
       <Tip label={label} side="bottom">
         <Menu.Trigger
           render={
@@ -184,7 +223,8 @@ export function WorkKey({ id }: { id: string }) {
               type="button"
               aria-label={`${label} ${ws.length}`}
               className={cn(
-                "g-fade g-press flex h-8 items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:h-10",
+                !switched && "g-fade",
+                "g-press flex h-8 items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:h-10",
                 phone ? "gap-0.5 px-1" : "gap-1 px-2",
               )}
             >
@@ -200,7 +240,7 @@ export function WorkKey({ id }: { id: string }) {
                         after the count, not grey): its turn's status; only background, at work.
                         One of another Iridium's has its node's badge there: the lamp at its upper right. */}
                     <span className={cn("absolute -right-0.5 grid scale-75 rounded-full bg-paper p-px", w.a.node && w.a.node !== selfNode() ? "-top-0.5" : "-bottom-0.5")}>
-                      <Lamp status={w.phase === "reply" ? (w.a.status as Status) : "running"} />
+                      <Lamp status={w.phase === "reply" ? (w.a.status as Status) : "running"} still />
                     </span>
                   </span>
                 ))}

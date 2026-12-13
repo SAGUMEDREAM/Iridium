@@ -546,7 +546,7 @@ export const api = {
   /** What each release changed, built in (docs/changelog.md), the latest first. */
   changelog: () => get<Release[]>("/v1/internal/changelog"),
   /** GET /v1/internal/home: the home page's sums, every caller's (a guest's too). */
-  home: () => get<Home>("/v1/internal/home"),
+  home: () => get<Home>(`/v1/internal/home?offset=${-new Date().getTimezoneOffset() * 60 || 0}`),
 
   // --- workspaces, folders, the session overlay ---
   /** This Iridium's folder groups: Satori's guild.list, each guild's own in its _data (Loose has none). */

@@ -584,7 +584,7 @@ export function since(it: Chat, visit = false): void {
 const whole = new Set<string>();
 /** Whether channel id's page has all of its first screen: its channel's log (or its record for a
  *  transcript-only session). */
-export const isWhole = (id: string) => whole.has(id) && (!!heldLog(id) || !!peekChat(id)?.log.loaded);
+export const isWhole = (id: string) => !!heldLog(id) || (whole.has(id) && !!peekChat(id)?.log.loaded);
 
 /** Seeds a brand-new empty channel just created on this page so ChannelPage and pageTurn render
  *  its Hand and composer whole on frame 0 without waiting on IndexedDB or GET /sessions/{id}/first. */

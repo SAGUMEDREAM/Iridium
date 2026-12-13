@@ -74,7 +74,7 @@ test("newChannelAt keeps sidebar scroll in workspace 0 and draws Hand on frame 0
     root.render(
       <QueryClientProvider client={queryClient}>
         <Tooltip.Provider>
-          <ChannelPage id="ch-brand-new" bar={() => null} record={() => {}} />
+          <ChannelPage id="ch-brand-new" record={() => {}} />
         </Tooltip.Provider>
       </QueryClientProvider>,
     );

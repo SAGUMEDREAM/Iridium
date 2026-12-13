@@ -15,7 +15,7 @@ import { t, useLang } from "../../i18n";
 import { prefetchRoles } from "../../roles";
 import { useCarried, useList, useSession } from "../../store";
 import { HERE } from "../choices";
-import { carries } from "../../stream";
+import { isAway } from "../../stream";
 import { errText, toast } from "../../toast";
 import { change } from "../../pending";
 import { agentName, Avatar, cn, PeerFace, Tip, MenuPortal } from "../../ui";
@@ -161,12 +161,12 @@ export function TopRight({ id }: { id: string }) {
   const plusAhead = { onPointerEnter: () => (ahead(), intend()), onPointerDown: () => (ahead(), intend()), onFocus: () => (ahead(), intend()) };
   const keyAhead = useAhead(ahead, [id, kinds.join(" "), members?.members.length, apps?.logins?.length]);
   // Who is looking, the one looking counted in from the first draw (kumo, 2026-11-26): as the page
-  // comes back its own viewing is not told yet, the key not the bare icon meanwhile. The owner's
-  // too, this machine's own page as well (docs/node.md "所有者").
+  // comes back or switches channels its own viewing is not told by the stream yet, the key not the
+  // bare icon meanwhile. The owner's too, this machine's own page as well (docs/node.md "所有者").
   const told = useCarried<Viewer[]>(`viewers:${id}`) ?? [];
   const meRow = useMe().data;
-  const mine = members?.me;
-  const viewers = mine && meRow && carries(`viewers:${id}`) && !told.some((v) => v.member === mine) ? [{ member: mine, name: meRow.name, pages: 1, since: Date.now() }, ...told] : told;
+  const mine = members?.me ?? (far ? undefined : meRow?.id || undefined);
+  const viewers = mine && meRow && !isAway() && !told.some((v) => v.member === mine) ? [{ member: mine, name: meRow.name, pages: 1, since: Date.now() }, ...told] : told;
   // What an agent's menu asks with from the list (清空, 移出, 注入记录): the cards the face's
   // menu asks with, under the members' key.
   const key = useRef<HTMLButtonElement>(null);
@@ -182,6 +182,17 @@ export function TopRight({ id }: { id: string }) {
   const phone = usePaged();
   const [listOpen, setListOpen] = useState(false);
   const [inviteFirst, setInviteFirst] = useState(false);
+  // TopRight stays mounted inside the persistent top bar across channel switches: clear open
+  // popovers synchronously when switching to another channel.
+  const [forId, setForId] = useState(id);
+  if (forId !== id) {
+    setForId(id);
+    if (asked) setAsked(null);
+    if (script) setScript(null);
+    if (adding) setAdding(false);
+    if (listOpen) setListOpen(false);
+    if (inviteFirst) setInviteFirst(false);
+  }
   useEffect(() => {
     const take = () => may && takeAdd(id) && (ahead(), intend(), phone ? (setInviteFirst(true), setListOpen(true)) : setAdding(true));
     take();
@@ -192,9 +203,9 @@ export function TopRight({ id }: { id: string }) {
   // Asked for as the bar is drawn: the list and each card open whole (a non-guest's).
   useScripts(id);
   return (
-    <span className={cn("g-fade flex shrink-0 items-center", phone ? "gap-0" : "gap-0.5")}>
+    <span className={cn("flex shrink-0 items-center", phone ? "gap-0" : "gap-0.5")}>
       {/* Who works, a key left of the members' (kumo + Neon, 2026-11-26). */}
-      <WorkKey id={id} />
+      <WorkKey id={id} members={members} />
       {/* Each kind's models asked for once idle and as the key is pointed at, pressed or opened,
           for 邀请's menus to pop at once (pick.tsx). */}
       <Menu.Root open={listOpen} onOpenChange={(open) => (setListOpen(open), open ? ahead() : setInviteFirst(false))}>
