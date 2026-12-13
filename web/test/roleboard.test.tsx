@@ -9,7 +9,7 @@ import { api, queryClient } from "../src/api/client";
 import type { AgentChoices, AgentInfo, Role } from "../src/api/types.gen";
 import { setLang, t } from "../src/i18n";
 import { RoleBoard } from "../src/roleboard";
-import { picked } from "../src/roles";
+import { farKindsUsedQ, farRolesQ, picked } from "../src/roles";
 import { closeRoles, showRole } from "../src/rolesopen";
 
 /** This machine's own page, logged in as a person (docs/node.md "本机"). */
@@ -97,6 +97,23 @@ test("a role's page: the start picker's parts, its key pressed saved as the role
   expect(host.textContent).not.toContain(t("composer.preset"));
   await act(async () => key.click());
   expect(patched).toHaveBeenCalledWith("r1", { attach: "claude.ultracode" });
+});
+
+test("editing a local avatar leaves recent launches and a linked node's role intact", async () => {
+  choices();
+  const used = farKindsUsedQ(0).queryKey;
+  const linked = farRolesQ("other").queryKey;
+  queryClient.setQueryData(used, { "other/claude": 123 });
+  queryClient.setQueryData(linked, roles);
+  queryClient.setQueryData(["roles", 0], [{ ...roles[0]!, avatar: "/old-face" }]);
+  const saved = roles[0]!;
+  vi.spyOn(api, "patchRole").mockResolvedValue(saved);
+  const host = draw(<RoleBoard />);
+  act(() => showRole("r1"));
+  await act(async () => host.querySelector<HTMLButtonElement>(`button[aria-label="${t("profile.remove")}"]`)!.click());
+  expect(queryClient.getQueryData<Role[]>(["roles", 0])?.[0]).toEqual(saved);
+  expect(queryClient.getQueryData(linked)).toEqual(roles);
+  expect(queryClient.getQueryData(used)).toEqual({ "other/claude": 123 });
 });
 
 test("a dsh role: its modes, the default saved as none; no slider, no key", async () => {

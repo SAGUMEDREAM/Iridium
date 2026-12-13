@@ -849,11 +849,10 @@ export function featKeys(keys: AttachedKey[], press: (next: AttachedKey, want: R
 export function useModelMenu(s: LiveSession, at: At = HERE) {
   const lang = useLang();
   const qc = useQueryClient();
-  // A model just picked: the row shown, and what was sent for it ("": the agent's own).
-  const [want, setWant] = useState<{ value: string; sent: string } | null>(null);
+  const [want, setWant] = useState<string | null>(null);
   // A key pressed shows at once, till the session says it is so (or the press failed).
   const [pressWant, setPressWant] = useState<Record<string, boolean>>({});
-  if (want !== null && ((s.pick ?? "") === want.sent || s.model === want.value)) setWant(null);
+  if (want !== null && ((s.pick ?? "") === want || s.model === want)) setWant(null);
   // Its agent has not said its models yet (not started): those a session of its kind there said
   // last, the one it will run among them.
   const said = !!s.models?.length;
@@ -871,14 +870,13 @@ export function useModelMenu(s: LiveSession, at: At = HERE) {
     return !x || x.pressed === pressWant[p];
   });
   if (reached.length) setPressWant((m) => Object.fromEntries(Object.entries(m).filter(([p]) => !reached.includes(p))));
-  const v = modelView(said || !asked?.models.length ? s : { ...s, models: asked.models, efforts: s.efforts ?? asked.efforts, ran: asked.ran }, want?.value);
+  const v = modelView(said || !asked?.models.length ? s : { ...s, models: asked.models, efforts: s.efforts ?? asked.efforts, ran: asked.ran }, want);
   const { models, levels, level } = v;
   // Not known yet: the agent's name alone, till it says its model.
   const label = v.name || agentName(s.agent);
   const pickModel = async (model: string) => {
-    // The agent's own default is set as none: it stays the agent's to resolve.
-    const sent = models.find((m) => m.value === model)?.default ? "" : model;
-    setWant({ value: model, sent });
+    const sent = model === "default" ? "" : model;
+    setWant(sent);
     try {
       await api.model(s.id, sent);
       again();

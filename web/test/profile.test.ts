@@ -10,11 +10,15 @@ describe("an agent's menu", () => {
   test("one who only reads: nothing", () => {
     expect(keys({ ...all, may: false, call: false })).toEqual([]);
   });
-  test("approval routing: non-guest Claude only, and edit profile is omitted from member menu", () => {
+  test("only members with profile access can edit an agent", () => {
+    expect(keys({ ...all, full: true, edit: true })).toContain("edit");
+    expect(keys({ ...all, full: false, edit: true })).not.toContain("edit");
+    expect(keys({ ...all, full: true, edit: false })).not.toContain("edit");
+  });
+  test("approval routing: non-guest Claude only", () => {
     expect(keys({ ...all, full: true, approve: true })).toContain("approve");
     expect(keys({ ...all, full: false, approve: true })).not.toContain("approve");
     expect(keys({ ...all, full: true, approve: false })).not.toContain("approve");
-    expect(keys({ ...all, full: true }) as string[]).not.toContain("edit");
   });
 });
 

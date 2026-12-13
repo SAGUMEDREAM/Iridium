@@ -134,7 +134,7 @@ test("agentModelCards expands all known models into cards with preset/attach ove
   const cards = agentModelCards("agy", choices, name, { id: "n1", name: "starfx" }, { preset: "ptc" });
   expect(cards.map((c) => c.name)).toEqual(["Gemini 4 Hydrogen", "Gemini 4 Neon", "Carbon"]);
   expect(cards.map((c) => c.key)).toEqual(["far:n1:kind:agy", "far:n1:kind:agy:neon", "far:n1:kind:agy:carbon"]);
-  expect(cards[0]!.body).toEqual({ node: "n1", agent: "agy", preset: "ptc" });
+  expect(cards[0]!.body).toEqual({ node: "n1", agent: "agy", model: "hydrogen", preset: "ptc" });
   expect(cards[2]!.body).toEqual({ node: "n1", agent: "agy", model: "carbon", preset: "ptc" });
 });
 

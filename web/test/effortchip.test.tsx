@@ -85,7 +85,7 @@ test("the hand: a tap on the chip sets the level there; a picked card is picked 
   expect(queryClient.getQueryData<AgentChoices>(["agent-choices", "claude", ""])!.picked).toEqual({ opus: "medium" });
   act(() => void chipOf(card).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
   expect(chipOf(card).getAttribute("aria-valuetext")).toBe(t("effort.high"));
-  expect(takePicks("c2").map((c) => c.body)).toEqual([{ agent: "claude", effort: "high" }]);
+  expect(takePicks("c2").map((c) => c.body)).toEqual([{ agent: "claude", model: "opus", effort: "high" }]);
 });
 
 test("the board: a card's chip dragged saves the role's effort at once, put back if refused", async () => {

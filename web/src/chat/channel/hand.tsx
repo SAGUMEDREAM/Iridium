@@ -32,7 +32,7 @@ import { farNode, isFar, nodeIn } from "../../node";
 import { nodeArg } from "../../places";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
-import { effortName, farKindsUsedQ, farRolesQ, recentKindsQ, roleModel, rolesBoardAhead, useRoles } from "../../roles";
+import { effortName, localRoleLists, farKindsUsedQ, farRolesQ, recentKindsQ, roleModel, rolesBoardAhead, useRoles } from "../../roles";
 import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried, useList, useListRow, useSession } from "../../store";
@@ -358,7 +358,7 @@ export function agentModelCards(
     body: {
       ...(nodeInfo ? { node: nodeInfo.id } : {}),
       agent,
-      ...(m.default ? {} : { model: m.value }),
+      model: m.value,
       ...extra,
     },
   }));
@@ -794,7 +794,7 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
   // effort (c.body.effort), else the level last picked for its model.
   const effort = draftEffort(models, value, over || c.role?.effort || c.body.effort || pickedEffort(models, value));
   const withState = (level: string, cwdPlace?: string): Card => {
-    const pickedModel = !c.role && c.body.model && entry && knownModel(entry.value) ? entry.value : c.body.model;
+    const pickedModel = !c.role && entry && knownModel(entry.value) ? entry.value : c.body.model;
     const body: NewMember = { ...c.body, ...(pickedModel ? { model: pickedModel } : {}), ...(level ? { effort: level } : {}), ...(cwdPlace ? { cwd: cwdPlace } : {}) };
     return { ...c, name: title, avatar, body };
   };
@@ -849,7 +849,7 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
     try {
       await api.deleteRole(roleId);
       if (on) toggle(channel, c);
-      qc.setQueriesData<Role[]>({ queryKey: ["roles"] }, (old) => old?.filter((r) => r.id !== roleId));
+      qc.setQueriesData<Role[]>(localRoleLists, (old) => old?.filter((r) => r.id !== roleId));
     } catch (e) {
       toast(t("err.action"), { error: true, description: errText(e) });
     }

@@ -35,7 +35,7 @@ import { BRAND, CARD_COLOURS, CARD_GAP, cardTint, useHueNumbers } from "./hues";
 import { t, useLang } from "./i18n";
 import { HostPersonas, PersonaEditor } from "./persona";
 import { Crop } from "./profile";
-import { effortName, useRoles } from "./roles";
+import { effortName, localRoleLists, useRoles } from "./roles";
 import { showRole, useRoleShown } from "./rolesopen";
 import { SureFoot, Unfold } from "./rows";
 import { errText, toast } from "./toast";
@@ -251,7 +251,7 @@ function RoleCardKey({ role, hue, small, under, press, more }: { role: Role; hue
   const runs = useRuns(role);
   const [menuAt, setMenuAt] = useMenuAt();
   const anchor = usePointAnchor(menuAt);
-  const put = (p: Partial<Role> | Role) => qc.setQueriesData<Role[]>({ queryKey: ["roles"] }, (old) => old?.map((r) => (r.id === role.id ? { ...r, ...p } : r)));
+  const put = (p: Partial<Role> | Role) => qc.setQueriesData<Role[]>(localRoleLists, (old) => old?.map((r) => (r.id === role.id ? { ...r, ...p } : r)));
   const setEffort = async (effort: string) => {
     const was = role.effort ?? "";
     put({ effort });
@@ -265,7 +265,7 @@ function RoleCardKey({ role, hue, small, under, press, more }: { role: Role; hue
   const remove = async () => {
     try {
       await api.deleteRole(role.id);
-      qc.setQueriesData<Role[]>({ queryKey: ["roles"] }, (old) => old?.filter((r) => r.id !== role.id));
+      qc.setQueriesData<Role[]>(localRoleLists, (old) => old?.filter((r) => r.id !== role.id));
     } catch (e) {
       toast(t("err.action"), { error: true, description: errText(e) });
     }
@@ -517,7 +517,7 @@ function Editor({ role, hue }: { role: Role; hue: number }) {
     try {
       const got = await api.patchRole(role.id, p);
       // Shown at once; the list is asked again as the change is carried (roles.tsx useRoles).
-      qc.setQueriesData<Role[]>({ queryKey: ["roles"] }, (old) => old?.map((r) => (r.id === got.id ? got : r)));
+      qc.setQueriesData<Role[]>(localRoleLists, (old) => old?.map((r) => (r.id === got.id ? got : r)));
       return true;
     } catch (e) {
       toast(t("err.action"), { error: true, description: refused(e) });
@@ -528,7 +528,7 @@ function Editor({ role, hue }: { role: Role; hue: number }) {
     try {
       await api.deleteRole(role.id);
       showRole("");
-      qc.setQueriesData<Role[]>({ queryKey: ["roles"] }, (old) => old?.filter((r) => r.id !== role.id));
+      qc.setQueriesData<Role[]>(localRoleLists, (old) => old?.filter((r) => r.id !== role.id));
     } catch (e) {
       toast(t("err.action"), { error: true, description: errText(e) });
     }
@@ -645,7 +645,7 @@ function Maker({ first, roles, kinds, kindName }: { first: Agent; roles: Role[];
     try {
       const level = draftEffort(asked, model, effort);
       const r = await api.newRole({ name: name.trim(), agent, ...(model && { model }), ...(level && { effort: level }), ...(preset && { preset }), ...(attach && { attach }), ...(color && { color }), ...(persona.trim() ? { persona: persona.trim() } : {}) });
-      qc.setQueriesData<Role[]>({ queryKey: ["roles"] }, (old) => (old ? [...old.filter((x) => x.id !== r.id), r] : old));
+      qc.setQueriesData<Role[]>(localRoleLists, (old) => (old ? [...old.filter((x) => x.id !== r.id), r] : old));
       showRole(r.id);
     } catch (e) {
       toast(t("err.action"), { error: true, description: refused(e) });

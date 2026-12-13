@@ -31,6 +31,13 @@ export function useRoles(node?: string, channel?: string): Role[] {
   return (full && q.data) || NONE;
 }
 
+// Only local role lists are Role[] owned here. The same prefix also covers linked
+// nodes and recent launches, including a map of last-used timestamps.
+export const localRoleLists = {
+  queryKey: ["roles"],
+  predicate: ({ queryKey }: { queryKey: readonly unknown[] }) => queryKey.length === 2 && typeof queryKey[1] === "number",
+};
+
 /** The roles as asked for, by the carried "roles" count. */
 const rolesQ = (v: number) => ({ queryKey: ["roles", v], staleTime: 30_000, ...keptQuery("roles", () => api.roles().catch((e) => (missing(e) ? [] : Promise.reject(e)))) });
 /** A node's roles, by its app's ID (and channel when read through another node's channel). */
@@ -71,7 +78,7 @@ const NONE: Role[] = [];
 export async function saveAsRole(session: string, over?: string): Promise<Role | undefined> {
   try {
     const r = await api.roleOf(session, over);
-    queryClient.setQueriesData<Role[]>({ queryKey: ["roles"] }, (old) => (Array.isArray(old) ? (old.some((x) => x.id === r.id) ? old.map((x) => (x.id === r.id ? r : x)) : [...old, r]) : old));
+    queryClient.setQueriesData<Role[]>(localRoleLists, (old) => (Array.isArray(old) ? (old.some((x) => x.id === r.id) ? old.map((x) => (x.id === r.id ? r : x)) : [...old, r]) : old));
     void queryClient.invalidateQueries({ queryKey: ["roles"] });
     toast(t("profile.roleSaved"), { description: r.name, open: () => openRoles(r.id) });
     return r;
