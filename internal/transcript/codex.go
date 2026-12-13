@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/passthrough"
 )
 
 // Codex is codex-cli's rollout format (Rhodium §6.4, §7.7; 0.162.1–0.165.0): one
@@ -180,7 +181,11 @@ func codexBlocks(off int64, raw []byte, max int, sources Sources) []api.Block {
 		if out == "" && len(it.Error) > 0 && string(it.Error) != "null" {
 			out = string(it.Error)
 		}
-		call("mcp__"+it.Server+"__"+it.Tool, args, out, failed || isErr, images...)
+		name := "mcp__" + it.Server + "__" + it.Tool
+		if n, ok := passthrough.ServerTool(it.Server, it.Tool); ok {
+			name = n
+		}
+		call(name, args, out, failed || isErr, images...)
 	case "ImageView":
 		// The picture is not on this line: the output of the script that viewed it has it
 		// (codexShown). Its type by its name, till it is read.

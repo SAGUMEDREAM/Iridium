@@ -8,20 +8,54 @@ import (
 	"strings"
 )
 
+// Server is the internal stdio tool provider key used by drivers without native file hooks.
+// Driver and transcript intake strip its host prefix via ServerTool / CanonicalTool so UI and
+// records always see plain read, edit, and write.
+const Server = "files"
+
+// ServerTool maps an internal passthrough server+tool pair back to canonical "read", "edit", or "write".
+func ServerTool(server, tool string) (string, bool) {
+	if server == Server && isFileOp(tool) {
+		return tool, true
+	}
+	return "", false
+}
+
+// CanonicalTool strips a host-prefixed internal passthrough tool name (mcp__files__* or mcp_files_*)
+// back to canonical "read", "edit", or "write".
+func CanonicalTool(name string) (string, bool) {
+	for _, pre := range []string{"mcp__" + Server + "__", "mcp_" + Server + "_"} {
+		if tool, ok := strings.CutPrefix(name, pre); ok && isFileOp(tool) {
+			return tool, true
+		}
+	}
+	return "", false
+}
+
+func isFileOp(tool string) bool {
+	return tool == "read" || tool == "edit" || tool == "write"
+}
+
 type object = map[string]any
 
 func tools() []object {
 	field := func(kind string) object { return object{"type": kind} }
 	spec := func(name, description string, props object, required ...string) object {
-		props["path"] = object{"type": "string", "description": "Absolute /@ir/<computer>@<node>/<path> for a single file"}
+		props["file_path"] = object{"type": "string", "description": "Single-file place path /@ir/<computer>@<node>/<path>"}
 		return object{"name": name, "description": description, "inputSchema": object{
-			"type": "object", "additionalProperties": false, "properties": props, "required": append([]string{"path"}, required...),
+			"type": "object", "additionalProperties": false, "properties": props, "required": append([]string{"file_path"}, required...),
 		}}
 	}
 	return []object{
-		spec("ir_read", "Read remote text or an image. Optional offset is the first line (1-based), limit is a line count.", object{"offset": field("integer"), "limit": field("integer")}),
-		spec("ir_edit", "Replace an exact string in a previously read remote text file. Requires one match unless replace_all is set.", object{"old_text": field("string"), "new_text": field("string"), "replace_all": field("boolean")}, "old_text", "new_text"),
-		spec("ir_write", "Write remote text. Read existing files first. If the file changed, read it again.", object{"text": field("string")}, "text"),
+		spec("read",
+			"Read a single remote file (text or image) at /@ir/<computer>@<node>/<path>.\n1. file_path must start with /@ir/<computer>@<node>/.\n2. Optional offset is the 1-based start line; limit is the maximum number of lines to read.\n3. Directory listing and search are not supported; use ir sh <place> -- ... instead.",
+			object{"offset": field("integer"), "limit": field("integer")}),
+		spec("edit",
+			"Perform an exact string replacement in a single remote file at /@ir/<computer>@<node>/<path>.\n1. Read the file first in this session before editing; concurrent external changes are rejected so unseen edits are never overwritten.\n2. old_string must match existing file text character-for-character, including leading whitespace and indentation.\n3. Fails if old_string matches multiple locations unless replace_all is true; include enough surrounding context to make old_string unique.",
+			object{"old_string": field("string"), "new_string": field("string"), "replace_all": field("boolean")}, "old_string", "new_string"),
+		spec("write",
+			"Create a new file or overwrite an existing remote file at /@ir/<computer>@<node>/<path>.\n1. Read existing files first before overwriting; prefer edit for partial changes.\n2. Parent directories are created automatically.",
+			object{"content": field("string")}, "content"),
 	}
 }
 
@@ -35,7 +69,7 @@ type rpcRequest struct {
 	} `json:"params"`
 }
 
-// Serve is the stdio MCP adapter shared by drivers without native file hooks.
+// Serve is the stdio adapter shared by drivers without native file hooks.
 func Serve(in io.Reader, out io.Writer, run func(Request) (Result, error)) error {
 	sc := bufio.NewScanner(in)
 	sc.Buffer(nil, 8<<20)
@@ -79,16 +113,32 @@ func Serve(in io.Reader, out io.Writer, run func(Request) (Result, error)) error
 	return sc.Err()
 }
 
+type mcpArgs struct {
+	FilePath string  `json:"file_path"`
+	Content  *string `json:"content,omitempty"`
+	Old      string  `json:"old_string,omitempty"`
+	New      *string `json:"new_string,omitempty"`
+	All      bool    `json:"replace_all,omitempty"`
+	Offset   int     `json:"offset,omitempty"`
+	Limit    int     `json:"limit,omitempty"`
+}
+
 func call(req rpcRequest, run func(Request) (Result, error)) (Result, error) {
-	var args Request
-	switch req.Params.Name {
-	case "ir_read", "ir_edit", "ir_write":
-	default:
+	if !isFileOp(req.Params.Name) {
 		return Result{}, errors.New("unknown file tool")
 	}
-	if err := json.Unmarshal(req.Params.Args, &args); err != nil {
+	var a mcpArgs
+	if err := json.Unmarshal(req.Params.Args, &a); err != nil {
 		return Result{}, err
 	}
-	args.Op = strings.TrimPrefix(req.Params.Name, "ir_")
-	return run(args)
+	return run(Request{
+		Op:     req.Params.Name,
+		Path:   a.FilePath,
+		Text:   a.Content,
+		Old:    a.Old,
+		New:    a.New,
+		All:    a.All,
+		Offset: a.Offset,
+		Limit:  a.Limit,
+	})
 }

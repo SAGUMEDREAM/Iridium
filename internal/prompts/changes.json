@@ -16,5 +16,5 @@
   {"id": 15, "version": "0.3.0", "section": "rules", "reason": "Use the member’s platform to distinguish people or agents with the same name. An empty platform selects this node."},
   {"id": 16, "version": "0.3.0", "section": "rules", "reason": "Your turn's output is your message in the work channel; message.create is for another channel."},
   {"id": 17, "version": "0.3.0", "section": "ir", "reason": "POST internal/recall searches your channels' messages."},
-  {"id": 18, "version": "0.3.0", "section": "ir", "reason": "Remote single-file read/edit/write tools (or ir_read/ir_edit/ir_write) accept /@ir/<place-without-colon> virtual paths."}
+  {"id": 18, "version": "0.3.0", "section": "ir", "reason": "A place is written /@ir/<computer>@<node>/<path> without colons across ir routes, ir cp, ir sh, and single-file read/edit/write tools."}
 ]

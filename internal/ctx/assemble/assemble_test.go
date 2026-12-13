@@ -117,14 +117,24 @@ func TestAuthorPlatformRenderAndParse(t *testing.T) {
 
 func TestSystemPromptRemoteFilePassthrough(t *testing.T) {
 	t.Parallel()
-	withIR := System(Self{Session: "s1", Name: "agent", IR: true}).String()
-	for _, want := range []string{"/@ir/<place-without-colon>", "ir_read/ir_edit/ir_write"} {
-		if !strings.Contains(withIR, want) {
-			t.Errorf("system prompt missing %q:\n%s", want, withIR)
-		}
+	claude := System(Self{Session: "s1", Name: "agent", Agent: "claude", IR: true}).String()
+	if !strings.Contains(claude, "/@ir/<computer>@<node>/<path>") || !strings.Contains(claude, "single-file read/edit/write tools") {
+		t.Errorf("claude prompt:\n%s", claude)
 	}
-	if strings.Contains(withIR, "测试期") {
-		t.Errorf("system prompt should not contain fallback caveat:\n%s", withIR)
+	agy := System(Self{Session: "s1", Name: "agent", Agent: "agy", IR: true}).String()
+	if !strings.Contains(agy, "local read_file/edit_file/write_file are local-disk only") || !strings.Contains(agy, "remote read/edit/write tools") {
+		t.Errorf("agy prompt:\n%s", agy)
+	}
+	codex := System(Self{Session: "s1", Name: "agent", Agent: "codex", IR: true}).String()
+	if !strings.Contains(codex, "apply_patch is local-disk only") || !strings.Contains(codex, "remote read/edit/write tools") {
+		t.Errorf("codex prompt:\n%s", codex)
+	}
+	for _, s := range []string{claude, agy, codex} {
+		for _, bad := range []string{"ir_read", "mcp", "<computer>@<node>:<path>"} {
+			if strings.Contains(strings.ToLower(s), bad) {
+				t.Errorf("prompt unexpectedly contains %q:\n%s", bad, s)
+			}
+		}
 	}
 	noIR := System(Self{Session: "s1", Name: "agent", IR: false}).String()
 	if strings.Contains(noIR, "/@ir/") {

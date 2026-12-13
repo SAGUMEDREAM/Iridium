@@ -228,7 +228,7 @@ func (h *harness) act(probe map[string]any) {
 		}
 		config, _ := p["config"].(map[string]any)
 		servers, _ := config["mcp_servers"].(map[string]any)
-		files, _ := servers["ir_files"].(map[string]any)
+		files, _ := servers["files"].(map[string]any)
 		if files["command"] != "ir" || !reflect.DeepEqual(files["args"], []any{"_file", "mcp"}) {
 			h.t.Errorf("%s: missing remote file tools", method)
 		}

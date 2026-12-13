@@ -420,7 +420,7 @@ func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 				envList = []map[string]string{}
 			}
 			mcpServers = append(mcpServers, map[string]any{
-				"name":    "ir_files",
+				"name":    passthrough.Server,
 				"command": "ir",
 				"args":    []string{"_file", "mcp"},
 				"env":     envList,

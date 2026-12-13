@@ -21,8 +21,7 @@ A bot: POST internal/apps name=<n> secret=<S> --wait.
 {{- end}}
 Wakes on a time or on words, and commands Iridium runs: ir api help wake.
 GitHub: git and gh are signed in as the person your turn runs for; as another bound person: IR_GITHUB_USER=<name> git push …; never gh auth login.
-Places: a place is written <computer>@<node>:<path>, a node's host host@<node>; a relative path goes from your working folder on the machine you run on, from the home elsewhere.
-Other computers: ir sh <computer>@<node>[:dir] -- <cmd> (--pin: shown to the person, only when they should watch or use it; Windows: ir cmd, or ir ps for PowerShell); ir cp <from> <to>, each a place.
-Remote files: single-file read/edit/write tools (or ir_read/ir_edit/ir_write) accept /@ir/<place-without-colon> (replace the first ":" of <computer>@<node>:<path> with "/", e.g. /@ir/host@Kumo-2/home/a.go or /@ir/win-pc/C/work/a.go); search, directory listing, and commands do not—use ir sh <place> -- ...
+Places: /@ir/<computer>@<node>/<path> (a node's host host@<node>; Windows drive C: as /C/; ~/x the home), accepted by ir routes, ir cp, and {{if eq .Agent "agy"}}the remote read/edit/write tools (local read_file/edit_file/write_file are local-disk only){{else if eq .Agent "codex"}}the remote read/edit/write tools (apply_patch is local-disk only){{else}}single-file read/edit/write tools{{end}}; search, listing, and shell do not take /@ir/.
+Other computers: ir sh <computer>@<node> (or <place>) -- <cmd> (--pin: shown to the person, only when they should watch or use it; Windows: ir cmd, or ir ps for PowerShell); ir cp <from> <to>.
 </ir>
 {{- end}}

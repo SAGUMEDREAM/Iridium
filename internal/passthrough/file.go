@@ -32,9 +32,9 @@ type Request struct {
 	Mode   string  `json:"mode,omitempty"`
 	Path   string  `json:"path"`
 	Shadow string  `json:"shadow,omitempty"`
-	Text   *string `json:"text,omitempty"`
-	Old    string  `json:"old_text,omitempty"`
-	New    *string `json:"new_text,omitempty"`
+	Text   *string `json:"content,omitempty"`
+	Old    string  `json:"old_string,omitempty"`
+	New    *string `json:"new_string,omitempty"`
 	All    bool    `json:"replace_all,omitempty"`
 	Offset int     `json:"offset,omitempty"`
 	Limit  int     `json:"limit,omitempty"`
@@ -198,14 +198,14 @@ func (e Engine) Run(req Request) (Result, error) {
 		return out, save(hash)
 	case "edit":
 		if req.Old == "" || req.New == nil {
-			return out, errors.New("edit requires old_text and new_text")
+			return out, errors.New("edit requires old_string and new_string")
 		}
 		if !utf8.Valid(current.Data) || bytes.IndexByte(current.Data, 0) >= 0 {
 			return out, errors.New("cannot edit a binary file")
 		}
 		n := bytes.Count(current.Data, []byte(req.Old))
 		if n == 0 || n > 1 && !req.All {
-			return out, fmt.Errorf("old_text matched %d times; supply a unique match or replace_all", n)
+			return out, fmt.Errorf("old_string matched %d times; supply a unique match or replace_all", n)
 		}
 		if int64(len(current.Data))+int64(n)*int64(len(*req.New)-len(req.Old)) > MaxFile {
 			return out, ErrLarge
@@ -213,7 +213,7 @@ func (e Engine) Run(req Request) (Result, error) {
 		return push(bytes.ReplaceAll(current.Data, []byte(req.Old), []byte(*req.New)), hash)
 	default:
 		if req.Text == nil {
-			return out, errors.New("write requires text")
+			return out, errors.New("write requires content")
 		}
 		return push([]byte(*req.Text), hash)
 	}
