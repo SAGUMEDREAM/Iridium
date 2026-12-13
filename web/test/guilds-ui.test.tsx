@@ -187,7 +187,10 @@ test("remote group opens its card with node badge, and folded group with peeking
   const infoBtn = remoteRow.querySelector<HTMLButtonElement>(`button[aria-label="${t("group.infoOf", { name: "QGI" })}"]`)!;
   expect(infoBtn).toBeTruthy();
   expect(infoBtn.querySelector(".lucide-server")).toBeTruthy();
-  expect(infoBtn.querySelector('[data-node="otae"]')).toBeTruthy();
+  expect(infoBtn.className).toContain("cursor-pointer");
+  const nodeAvatar = infoBtn.querySelector<HTMLElement>('[data-node="otae"]')!;
+  expect(nodeAvatar).toBeTruthy();
+  expect(nodeAvatar.className).not.toContain("absolute");
   await act(async () => infoBtn.click());
   expect(document.body.textContent).toContain("Otae");
   expect(document.body.textContent).toContain(t("group.newChannel"));

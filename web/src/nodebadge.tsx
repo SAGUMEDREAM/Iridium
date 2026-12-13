@@ -79,13 +79,24 @@ export function NodeLine({ node }: { node?: NodeInfo }) {
 /** A node's connection refused as of another version (NodeInfo.old), in a word. */
 export const oldText = (old: string) => t(old === "here" ? "link.oldHere" : "link.oldPeer");
 
-/** A group's mark (its folder) with its node's badge, of a group of another Iridium's. */
+/** A group's mark (its server/folder icon) paired flush inline with its node's avatar, for a
+ *  group of another Iridium's (kumo, 2026-12-13: side-by-side at full height instead of a tiny
+ *  bottom-right corner badge). */
 export function NodeGroupMark({ node, children }: { node?: NodeInfo; children: ReactNode }) {
   if (!node) return <>{children}</>;
   return (
-    <span className="relative grid">
+    <span className="inline-flex shrink-0 items-center gap-1.5">
       {children}
-      <NodeBadge node={node} size={9} />
+      <Tip label={node.name}>
+        <span
+          role="img"
+          aria-label={node.name}
+          data-node={node.id}
+          className={cn("inline-grid shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !node.online && "opacity-50 grayscale")}
+        >
+          <PeerFace src={node.face} size={16} id={node.id} name={node.name} />
+        </span>
+      </Tip>
     </span>
   );
 }

@@ -89,7 +89,7 @@ export function GroupKey({ g, children }: { g: CardGroup; children: ReactNode })
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger
           render={
-            <button ref={key} type="button" aria-label={t("group.infoOf", { name: g.name })} onPointerEnter={warm} onFocus={warm} onPointerDown={warm} className="g-press -m-1 grid place-items-center rounded-sm p-1 outline-none focus-visible:g-picked focus-visible:ring-2 focus-visible:ring-ink/25">
+            <button ref={key} type="button" aria-label={t("group.infoOf", { name: g.name })} onPointerEnter={warm} onFocus={warm} onPointerDown={warm} className="g-press -m-1 grid cursor-pointer place-items-center rounded-sm p-1 outline-none hover:g-picked focus-visible:g-picked focus-visible:ring-2 focus-visible:ring-ink/25">
               {children}
             </button>
           }

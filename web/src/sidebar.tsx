@@ -1309,7 +1309,7 @@ export function Row({ depth, flip, chevron, expanded, prepare, icon, label, end,
       {...extra}
     >
       {!top && !bare && <Chevron state={chevron} onClick={onChevron} />}
-      {icon && <span className={cn("grid shrink-0 place-items-center", face ? "mr-2.5 size-9" : top ? "mr-2 w-4.5" : "mr-2 w-4", !face && two && "h-5 pointer-coarse:h-5.75")}>{icon}</span>}
+      {icon && <span className={cn("grid shrink-0 place-items-center", face ? "mr-2.5 size-9" : top ? "mr-2 min-w-4.5" : "mr-2 min-w-4", !face && two && "h-5 pointer-coarse:h-5.75")}>{icon}</span>}
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center">
           <span
