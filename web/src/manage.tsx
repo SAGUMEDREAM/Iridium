@@ -202,8 +202,17 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
   const app = k === "p" ? data?.apps?.find((a) => a.id === id) : undefined;
   const link = k === "k" ? links.find((l) => l.id === id) : undefined;
   const computer = k === "c" ? computers.find((a) => a.id === id) : undefined;
-  if (path?.length && id && data && !login && !invite && !app && !link && !computer) setPath(path.slice(0, -1));
-  else if (path?.length && me && !tops.includes(path[0])) setPath([]);
+  if (path?.length && id && data && !login && !invite && !app && !link && !computer) {
+    if (path.length > 1) {
+      setPath(path.slice(0, -1));
+    } else {
+      // Never fall back to "me" after deleting a top-level computer/Link (avoids landing on SignOut).
+      const nextComputer = computerRows.find((r) => r.key !== NEW_COMPUTER && r.key !== cur)?.key;
+      const nextLink = linkRows.find((r) => r.key !== NEW_LINK && r.key !== cur)?.key;
+      const fallback = k === "c" ? (nextComputer ?? "looks") : k === "k" || k === "p" ? (nextLink ?? nextComputer ?? "looks") : "looks";
+      setPath([fallback]);
+    }
+  } else if (path?.length && me && !tops.includes(path[0])) setPath([]);
 
   const [back, setBack] = useState(false);
   const pick = (x: string) => (setBack(false), setPath([x]), !wide && setSheetOpen(false));
@@ -883,12 +892,12 @@ function MeDetail({ own, computers, add }: { own?: Login; computers: App[]; add:
   const got = useMe().data;
   const me = got ?? NO_ME;
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="flex flex-col">
       {own ? <LoginDetail key={own.id} l={own} computers={computers} add={add} /> : <Head name={me.name} />}
-      {/* 退出登录 at its foot, as an account's sign out is (kumo, 2026-12-08). */}
+      {/* Keep SignOut out of the bottom-right foot danger zone so rapid clicks never hit it by accident. */}
       {got && (!got.local || !!got.login) && (
-        <div className="mt-auto flex flex-col pt-6">
-          <SignOut local={got.local} row />
+        <div className="flex justify-start pt-4">
+          <SignOut local={got.local} />
         </div>
       )}
     </div>

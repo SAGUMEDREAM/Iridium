@@ -271,4 +271,28 @@ describe("Settings v3 (S2)", () => {
     expect(el.textContent).toContain("Iridium 开发");
     expect(el.querySelector(`button[role="switch"][aria-label="${t("machines.on")}"]`)).toBeNull();
   });
+
+  test("deleting a computer works in two immediate clicks without 1s lock and never falls back to MeDetail/SignOut", async () => {
+    const revoke = vi.spyOn(api, "revoke").mockResolvedValue({} as never);
+    const el = await draw(<SettingsWindow theme="auto" setTheme={() => {}} />);
+
+    await click(el.querySelector<HTMLElement>(`section[aria-label="${t("manage.connectedComputers")}"] [aria-label="kumodeMac"]`)!);
+    const delBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("apps.deleteComputer"))!;
+    expect(delBtn).toBeTruthy();
+
+    // First click arms immediately with no 1s aria-disabled lock.
+    await click(delBtn);
+    expect(delBtn.getAttribute("aria-disabled")).toBeNull();
+    expect(delBtn.textContent?.trim()).toBe(t("term.revokeSure"));
+
+    // Second immediate click executes revoke.
+    await click(delBtn);
+    expect(revoke).toHaveBeenCalledWith("mac");
+
+    // Once the computer is removed from apps, settings lands on the remaining computer (not "me"/SignOut).
+    act(() => queryClient.setQueryData(["apps"], { apps: [HOST, PEER], logins: LOGINS, invites: [], links: [OUT_LINK] }));
+    await flush();
+    expect(el.textContent).not.toContain(t("me.logout"));
+    expect(el.textContent).toContain("Iridium");
+  });
 });
