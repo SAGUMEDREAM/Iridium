@@ -29,7 +29,7 @@ import { quotaKey, quotaRead, refreshQuota, useQuota, useReading, windowFor, win
 
 const k = (n: number) => (n >= 100_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`);
 
-type CtxKind = "free" | "reserve" | "mcp" | "memory" | "agents" | "tools" | "system" | "messages" | "other";
+type CtxKind = "free" | "reserve" | "mcp" | "memory" | "agents" | "skills" | "tools" | "system" | "messages" | "other";
 /** What a category is, by the names Claude gives. */
 function ctxKind(c: ContextCategory): CtxKind {
   const n = `${c.id} ${c.name}`.toLowerCase();
@@ -38,6 +38,7 @@ function ctxKind(c: ContextCategory): CtxKind {
   if (n.includes("mcp")) return "mcp";
   if (n.includes("memory")) return "memory";
   if (n.includes("agent")) return "agents";
+  if (n.includes("skill")) return "skills";
   if (n.includes("tool")) return "tools";
   if (n.includes("system")) return "system";
   if (n.includes("message")) return "messages";
@@ -60,6 +61,7 @@ const TONE: Record<Exclude<CtxKind, "free" | "reserve">, string> = {
   mcp: "var(--ctx-2)",
   memory: "var(--ctx-3)",
   agents: "var(--ctx-4)",
+  skills: "var(--ctx-4)",
   other: "var(--ctx-5)",
 };
 const HATCH = "repeating-linear-gradient(135deg, var(--ink-4) 0 1.5px, transparent 1.5px 4px)";
@@ -188,9 +190,10 @@ export function ContextRing({ session, summary, tokens, open, onOpenChange, comp
   );
 }
 
-/** The context's breakdown, as the ring's popover says it: how full, the parts, the cache. */
+/** The context's breakdown, as the ring's popover says it: how full, the parts, deferred tools, the cache. */
 export function ContextDetail({ c, tokens }: { c: Context; tokens?: InputTokens }) {
   const parts = ctxParts(c);
+  const deferred = (c.categories ?? []).filter((x) => x.kind === "deferred" && x.tokens > 0);
   const hit = hitRate(tokens);
   return (
     <>
@@ -199,6 +202,16 @@ export function ContextDetail({ c, tokens }: { c: Context; tokens?: InputTokens 
         <span className="text-xs text-ink-3 tabular-nums">{t("ctx.used", { used: k(c.used), total: k(c.max ?? 0) })}</span>
       </div>
       {parts.length > 1 && <Meter parts={parts} label={k} />}
+      {deferred.length > 0 && (
+        <ul className="m-0 mt-2 grid list-none gap-1 border-t border-(--edge) pt-2 p-0">
+          {deferred.map((x) => (
+            <li key={x.id || x.name} className="flex items-center gap-2 text-xs text-ink-3">
+              <span className="flex-1">{x.id.includes("tool") || x.name.toLowerCase().includes("tool") ? t("ctx.deferredTools") : x.name}</span>
+              <span className="tabular-nums">{k(x.tokens)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {/* The cache: a section as the context's above it, its title and rate, a bar of what was
           read from the cache, written to it, and neither, a line each (the user, 2026-11-12:
           not a footnote under a rule). */}

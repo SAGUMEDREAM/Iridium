@@ -657,9 +657,10 @@ export const Assistant = memo(function Assistant({ b, session, draft, plainNicks
 /** What the agent was given, as it was given (the 上下文 window; kumo, 2026-12-06): one block of
  *  its text, whoever it came from, no face, no bubble; its files under it; its size last, where
  *  what was given is kept (rec). */
-function GivenText({ text, rec, files, session }: { text: string; rec?: GivenRec; files?: FileRef[] | null; session: string }) {
+export function GivenText({ text, rec, files, session, label }: { text: string; rec?: GivenRec; files?: FileRef[] | null; session: string; label?: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-2 shadow-[inset_1px_0_0_var(--edge)] px-3.5 py-2.5">
+      {label && <div className="text-xs font-medium text-ink-3">{label}</div>}
       {text && <p className="m-0 text-sm leading-6 whitespace-pre-wrap text-ink-2 [overflow-wrap:anywhere]">{text}</p>}
       {files?.map((f) => <Attached key={f.ref} session={session} f={f} />)}
       {rec && <GivenSize rec={rec} />}
@@ -672,7 +673,7 @@ const charsText = (n: number) => t("given.chars", { n: n.toLocaleString("en-US")
 
 /** The parts and sections the window names (docs/inputs.md "记账"); another (a fragment of a
  *  record kept before 0.2.112) as it is. */
-const GIVEN_NAMES = new Set(["system", "iridium", "channel", "message", "tool-result", "self", "glossary", "rules", "ir", "role", "memory", "changed", "todo", "computers", "events", "members", "more", "messages", "text", "tag", "words"]);
+const GIVEN_NAMES = new Set(["system", "iridium", "channel", "message", "tool-result", "self", "glossary", "rules", "ir", "role", "memory", "changed", "prompt", "todo", "computers", "events", "guild", "members", "more", "messages", "text", "tag", "words", "denied", "behind", "work-channel"]);
 export const givenName = (name: string) => (GIVEN_NAMES.has(name) ? t(`given.${name}` as Key) : undefined);
 
 /** What a thing given costs (docs/inputs.md "记账"): its characters, small and quiet under it;
@@ -765,7 +766,13 @@ export function Said({ b, session, cwd, source, onJump, card, menu, left, given:
         </Copyable>
       );
     case "system":
-      if (b.event === "iridium") return <Line icon={<RotateCcw size={12} />}>{b.text}</Line>;
+      if (b.event === "iridium") {
+        if (plain) {
+          const rec = givenAs?.(b);
+          return <GivenText text={rec?.text ?? b.text ?? ""} rec={rec} files={b.files} session={session} />;
+        }
+        return <Line icon={<RotateCcw size={12} />}>{b.text}</Line>;
+      }
       if (b.event === "compact") return <Compaction b={b} />;
       // A background task ended (a workflow, a background agent): its summary as Claude Code
       // says it; a subagent's, what it handed back (dispatched.tsx).

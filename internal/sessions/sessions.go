@@ -77,6 +77,7 @@ type Sessions interface {
 	SetMode(ctx context.Context, id, mode string) error
 	Rules(ctx context.Context, id string) ([]api.AllowRule, error)
 	ClearRules(ctx context.Context, id string) error
+	Injections(ctx context.Context, id string) ([]api.Injection, error)
 	Shell(ctx context.Context, id, line, cwd string) (api.ShellStarted, error)
 	ShellRead(ctx context.Context, id, run string, from int64) (api.ShellOutput, error)
 	ShellStop(ctx context.Context, id, run string) error

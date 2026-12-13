@@ -151,6 +151,9 @@ func (f *fake) ClearRules(ctx context.Context, id string) error {
 	f.rules = nil
 	return nil
 }
+func (f *fake) Injections(ctx context.Context, id string) ([]api.Injection, error) {
+	return nil, nil
+}
 func (f *fake) Shell(ctx context.Context, id, line, cwd string) (api.ShellStarted, error) {
 	return api.ShellStarted{Run: "sh-1", Cwd: cwd}, nil
 }

@@ -1,6 +1,9 @@
 package session
 
-import "github.com/kumoSleeping/iridium/internal/api"
+import (
+	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+)
 
 // Call is what woke a session's turn, given with what is sent to it (Manager.SendAs,
 // sessions.Sessions.SendAs): the Iridium the call came from (Ir: "" this one; on the Iridium that
@@ -33,8 +36,9 @@ type Call struct {
 	ComputersFor *CallPerson        `json:"computersFor,omitempty"`
 	Computers    []api.CallComputer `json:"computers,omitempty"`
 
-	Kind   string   `json:"kind,omitempty"`
-	Events []string `json:"events,omitempty"`
+	Kind   string              `json:"kind,omitempty"`
+	Events []string            `json:"events,omitempty"`
+	Parts  []assemble.PartSize `json:"parts,omitempty"`
 }
 
 // CallPerson identifies whose computers the prompt describes. It grants no access.

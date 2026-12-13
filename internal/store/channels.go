@@ -1077,20 +1077,13 @@ type Injection struct {
 	Record  string
 }
 
-// InjectionsKept is how many a session keeps: the latest.
-const InjectionsKept = 200
-
-// AddInjection keeps in; the session's oldest beyond InjectionsKept go.
+// AddInjection keeps in; all injections of a session are kept without a row-count cap.
 func (s *Store) AddInjection(in Injection) error {
 	if in.At == 0 {
 		in.At = now()
 	}
-	if _, err := s.db.Exec(`INSERT INTO injections (session, channel, input, seq, at, record) VALUES (?, ?, ?, ?, ?, ?)`,
-		in.Session, in.Channel, in.Input, in.Seq, in.At, in.Record); err != nil {
-		return err
-	}
-	_, err := s.db.Exec(`DELETE FROM injections WHERE session = ? AND id <= (SELECT id FROM injections WHERE session = ? ORDER BY id DESC LIMIT 1 OFFSET ?)`,
-		in.Session, in.Session, InjectionsKept)
+	_, err := s.db.Exec(`INSERT INTO injections (session, channel, input, seq, at, record) VALUES (?, ?, ?, ?, ?, ?)`,
+		in.Session, in.Channel, in.Input, in.Seq, in.At, in.Record)
 	return err
 }
 
@@ -1124,10 +1117,15 @@ func (s *Store) InjectionChannel(session, input string) (string, bool) {
 }
 
 func (s *Store) Injections(session string, limit int) ([]Injection, error) {
-	if limit <= 0 || limit > InjectionsKept {
-		limit = InjectionsKept
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if limit > 0 {
+		rows, err = s.db.Query(`SELECT id, session, channel, input, seq, at, record FROM injections WHERE session = ? ORDER BY id DESC LIMIT ?`, session, limit)
+	} else {
+		rows, err = s.db.Query(`SELECT id, session, channel, input, seq, at, record FROM injections WHERE session = ? ORDER BY id DESC`, session)
 	}
-	rows, err := s.db.Query(`SELECT id, session, channel, input, seq, at, record FROM injections WHERE session = ? ORDER BY id DESC LIMIT ?`, session, limit)
 	if err != nil {
 		return nil, err
 	}

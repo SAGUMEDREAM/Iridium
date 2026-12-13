@@ -30,8 +30,10 @@ type codexLine struct {
 	Timestamp string `json:"timestamp"`
 	Type      string `json:"type"`
 	Payload   struct {
-		Type string          `json:"type"`
-		Item json.RawMessage `json:"item"`
+		Type    string          `json:"type"`
+		Role    string          `json:"role"`
+		Content json.RawMessage `json:"content"`
+		Item    json.RawMessage `json:"item"`
 	} `json:"payload"`
 }
 
@@ -81,9 +83,6 @@ func codexBlocks(off int64, raw []byte, max int, sources Sources) []api.Block {
 		text, n := clip(string(raw), max)
 		return []api.Block{{At: fmt.Sprintf("%d.0", off), Kind: api.BlockKindSystem, Event: api.SystemEventUnreadable, Text: text, Length: n}}
 	}
-	if l.Type != "event_msg" {
-		return nil
-	}
 	var blocks []api.Block
 	var t int64
 	if ts, err := time.Parse(time.RFC3339Nano, l.Timestamp); err == nil {
@@ -93,6 +92,30 @@ func codexBlocks(off int64, raw []byte, max int, sources Sources) []api.Block {
 		b.At = fmt.Sprintf("%d.%d", off, len(blocks))
 		b.Time = t
 		blocks = append(blocks, b)
+	}
+	if l.Type == "response_item" {
+		if l.Payload.Type == "message" && l.Payload.Role == "developer" {
+			var parts []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			}
+			_ = json.Unmarshal(l.Payload.Content, &parts)
+			var out []string
+			for _, p := range parts {
+				if (p.Type == "input_text" || p.Type == "text") && p.Text != "" {
+					out = append(out, p.Text)
+				}
+			}
+			text := strings.TrimSpace(strings.Join(out, "\n\n"))
+			if strings.HasPrefix(text, "<prompt-now ") {
+				add(api.Block{Kind: api.BlockKindSystem, Event: api.SystemEventIridium, Text: text})
+				return blocks
+			}
+		}
+		return nil
+	}
+	if l.Type != "event_msg" {
+		return nil
 	}
 	switch l.Payload.Type {
 	case "turn_aborted":

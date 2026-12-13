@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/harness"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -359,6 +360,9 @@ func (m *Manager) Answer(ctx context.Context, id string, a api.Answer) error {
 	step := m.AskKind(id, a.RequestID) == "permission"
 	if err := h.drv.Answer(ctx, a); err != nil {
 		return err
+	}
+	if step && !a.Allow {
+		m.given(id, "", assemble.Denied(a.Message))
 	}
 	if step {
 		h.releaseStep()

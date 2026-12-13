@@ -257,3 +257,169 @@ func Denied(message string) Injection {
 	}
 	return Of(words(KindToolResult, "denied", prompts.Must("denied", nil)))
 }
+
+// ParseFramed splits a framed <iridium>/<channel> text back into PartSize entries with section
+// character counts, for records received as plain text across an older Link.
+func ParseFramed(text string) ([]PartSize, bool) {
+	rest := strings.TrimSpace(text)
+	if !Framed(rest) {
+		return nil, false
+	}
+	var parts []PartSize
+	for rest != "" {
+		switch {
+		case strings.HasPrefix(rest, "<iridium>\n") || rest == "<iridium>\n</iridium>":
+			end := strings.Index(rest, "</iridium>")
+			if end < 0 {
+				return nil, false
+			}
+			block := rest[:end+len("</iridium>")]
+			body := strings.TrimPrefix(block, "<iridium>\n")
+			body = strings.TrimSuffix(body, "</iridium>")
+			body = strings.TrimSuffix(body, "\n")
+			parts = append(parts, parseIridiumBlock(block, body))
+			rest = strings.TrimPrefix(rest[end+len("</iridium>"):], "\n")
+		case strings.HasPrefix(rest, "<channel "):
+			end := strings.Index(rest, "</channel>")
+			if end < 0 {
+				return nil, false
+			}
+			block := rest[:end+len("</channel>")]
+			nl := strings.IndexByte(block, '\n')
+			if nl < 0 {
+				return nil, false
+			}
+			body := strings.TrimSuffix(block[nl+1:], "</channel>")
+			body = strings.TrimSuffix(body, "\n")
+			parts = append(parts, parseChannelBlock(block, body))
+			rest = strings.TrimPrefix(rest[end+len("</channel>"):], "\n")
+		default:
+			if len(parts) == 0 {
+				return nil, false
+			}
+			parts = append(parts, PartSize{Kind: KindMessage, Sections: []SectionSize{{Name: "words", Chars: Chars(rest)}}, Chars: Chars(rest)})
+			rest = ""
+		}
+	}
+	return parts, len(parts) > 0
+}
+
+func parseIridiumBlock(block, body string) PartSize {
+	p := PartSize{Kind: KindIridium, Chars: Chars(block)}
+	var changed, prompt, todo, computers, events []string
+	lines := strings.Split(body, "\n")
+	for i := 0; i < len(lines); i++ {
+		l := lines[i]
+		if l == "" {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(l, "<changed"):
+			if strings.Contains(l, "</changed>") || strings.HasSuffix(l, "/>") {
+				changed = append(changed, l)
+			} else {
+				buf := []string{l}
+				for i+1 < len(lines) {
+					i++
+					buf = append(buf, lines[i])
+					if strings.Contains(lines[i], "</changed>") {
+						break
+					}
+				}
+				changed = append(changed, strings.Join(buf, "\n"))
+			}
+		case strings.HasPrefix(l, "<prompt-now"):
+			buf := []string{l}
+			if !strings.Contains(l, "</prompt-now>") {
+				for i+1 < len(lines) {
+					i++
+					buf = append(buf, lines[i])
+					if strings.Contains(lines[i], "</prompt-now>") {
+						break
+					}
+				}
+			}
+			prompt = append(prompt, strings.Join(buf, "\n"))
+		case strings.HasPrefix(l, "<todo>"):
+			buf := []string{l}
+			if !strings.Contains(l, "</todo>") {
+				for i+1 < len(lines) {
+					i++
+					buf = append(buf, lines[i])
+					if strings.Contains(lines[i], "</todo>") {
+						break
+					}
+				}
+			}
+			todo = append(todo, strings.Join(buf, "\n"))
+		case strings.Contains(l, "'s computers: ") || strings.HasPrefix(l, "computers: "):
+			computers = append(computers, l)
+		default:
+			events = append(events, l)
+		}
+	}
+	add := func(name string, xs []string) {
+		if len(xs) > 0 {
+			p.Sections = append(p.Sections, SectionSize{Name: name, Chars: Chars(strings.Join(xs, "\n"))})
+		}
+	}
+	add("changed", changed)
+	add("prompt", prompt)
+	add("todo", todo)
+	add("computers", computers)
+	add("events", events)
+	return p
+}
+
+func parseChannelBlock(block, body string) PartSize {
+	p := PartSize{Kind: KindChannel, Chars: Chars(block)}
+	var guild, members, todo, more, messages []string
+	lines := strings.Split(body, "\n")
+	for i := 0; i < len(lines); i++ {
+		l := lines[i]
+		if l == "" {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(l, "<guild ") && len(messages) == 0:
+			guild = append(guild, l)
+		case l == "<members>" && len(messages) == 0:
+			buf := []string{l}
+			for i+1 < len(lines) {
+				i++
+				buf = append(buf, lines[i])
+				if lines[i] == "</members>" {
+					break
+				}
+			}
+			members = append(members, strings.Join(buf, "\n"))
+		case strings.HasPrefix(l, "<todo>") && len(messages) == 0:
+			buf := []string{l}
+			if !strings.Contains(l, "</todo>") {
+				for i+1 < len(lines) {
+					i++
+					buf = append(buf, lines[i])
+					if strings.Contains(lines[i], "</todo>") {
+						break
+					}
+				}
+			}
+			todo = append(todo, strings.Join(buf, "\n"))
+		case strings.HasPrefix(l, "<more ") && len(messages) == 0:
+			more = append(more, l)
+		default:
+			messages = append(messages, l)
+		}
+	}
+	add := func(name string, xs []string) {
+		if len(xs) > 0 {
+			p.Sections = append(p.Sections, SectionSize{Name: name, Chars: Chars(strings.Join(xs, "\n"))})
+		}
+	}
+	add("guild", guild)
+	add("members", members)
+	add("todo", todo)
+	add("more", more)
+	add("messages", messages)
+	return p
+}

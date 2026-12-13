@@ -16,8 +16,8 @@ import type { Step } from "./fold";
 /** What a session was given (given.ts), asked as its record's last block given to it is:
  *  again as a message comes to it. */
 export const injectionsQ = (id: string, lastIn: string) => ({ queryKey: ["injections", id, lastIn], queryFn: () => api.injections(id), retry: false, staleTime: 10_000 });
-/** The id of the last block its agent was given (a message's input). */
-export const lastIn = (blocks: readonly Block[]) => blocks.findLast((b) => b.kind === "user")?.id ?? "";
+/** The id of the last block its agent was given (a user or Iridium system input). */
+export const lastIn = (blocks: readonly Block[]) => blocks.findLast((b) => b.kind === "user" || (b.kind === "system" && b.event === "iridium" && !!b.id))?.id ?? "";
 
 /** The records read for the window, the least lately opened going past KEPT: apart from the
  *  chats the pages keep (chats.ts chatOf), whose room a member's record read ahead does not

@@ -264,6 +264,9 @@ func (r *Router) Rules(ctx context.Context, id string) ([]api.AllowRule, error) 
 func (r *Router) ClearRules(ctx context.Context, id string) error {
 	return r.at(id).ClearRules(ctx, id)
 }
+func (r *Router) Injections(ctx context.Context, id string) ([]api.Injection, error) {
+	return r.at(id).Injections(ctx, id)
+}
 func (r *Router) Shell(ctx context.Context, id, line, cwd string) (api.ShellStarted, error) {
 	return r.at(id).Shell(ctx, id, line, cwd)
 }

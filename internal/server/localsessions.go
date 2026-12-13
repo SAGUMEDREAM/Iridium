@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -192,10 +193,23 @@ func (l localSessions) sendLinked(ctx context.Context, id, want, text string, ca
 		o.Login = strings.TrimPrefix(p.ID, o.App+"/")
 		o.Name = p.Name
 	}
-	text, keep := s.relay.Linked(id, call, text, &o, steer)
+	text, rec, keep := s.relay.LinkedRecord(id, call, text, &o, steer)
+	addedInj := false
+	if rec != nil {
+		if b, err := json.Marshal(rec); err == nil {
+			if err := s.st.AddInjection(store.Injection{Session: id, Input: want, Seq: call.Seq, Record: string(b)}); err == nil {
+				addedInj = true
+			}
+		}
+	}
 	input, queued, err := l.Manager.SendAs(ctx, id, want, text, call, steer, images...)
-	if err != nil && c.ID != 0 {
-		s.route.Drop(c)
+	if err != nil {
+		if c.ID != 0 {
+			s.route.Drop(c)
+		}
+		if addedInj {
+			_ = s.st.RemoveInjection(id, want)
+		}
 	}
 	if err == nil {
 		keep()
@@ -269,6 +283,17 @@ func (l localSessions) Rules(_ context.Context, id string) ([]api.AllowRule, err
 }
 func (l localSessions) ClearRules(_ context.Context, id string) error {
 	return l.Manager.ClearRules(id)
+}
+func (l localSessions) Injections(_ context.Context, id string) ([]api.Injection, error) {
+	rows, err := l.s.st.Injections(id, 0)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.Injection, 0, len(rows))
+	for _, in := range rows {
+		out = append(out, api.Injection{ID: in.ID, Channel: in.Channel, Seq: in.Seq, Input: in.Input, At: in.At, Record: json.RawMessage(in.Record)})
+	}
+	return out, nil
 }
 
 // ShellRead, ShellStop: of run, as the manager has it (its id random, as GET internal/shell/{run}

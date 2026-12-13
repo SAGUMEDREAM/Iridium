@@ -968,6 +968,10 @@ func (r *Remote) Rules(ctx context.Context, id string) (l []api.AllowRule, err e
 func (r *Remote) ClearRules(ctx context.Context, id string) error {
 	return r.call(ctx, "ClearRules", nil, id)
 }
+func (r *Remote) Injections(ctx context.Context, id string) (l []api.Injection, err error) {
+	err = r.call(ctx, "Injections", []any{&l}, id)
+	return
+}
 
 // Shell: its run named as this Iridium names it (farRun), so that what it writes is asked of
 // that Iridium by it (Router.FarRun, ShellRead).

@@ -28,7 +28,7 @@ var PeerMay = map[string]bool{
 	"Answer": true, "AnswerCard": true, "Press": true,
 	"SetModel": true, "SetEffort": true, "SetPreset": true, "SetUltracode": true,
 	// What works here works the same across a Link.
-	"SetMode": true, "Rules": true, "ClearRules": true, "Shell": true, "ShellRead": true, "ShellStop": true,
+	"SetMode": true, "Rules": true, "ClearRules": true, "Injections": true, "Shell": true, "ShellRead": true, "ShellStop": true,
 	"PatchAgent": true, "Card": true, "Face": true,
 }
 

@@ -968,8 +968,15 @@ func (r *Relay) Whose(id, turn, input string) string {
 // else it begins the next. A call of no Kind (a person's own words to the session) as it is.
 // Keep keeps the ledger once it was given.
 func (r *Relay) Linked(id string, call session.Call, text string, person *gate.Identity, steer bool) (string, func()) {
+	full, _, keep := r.LinkedRecord(id, call, text, person, steer)
+	return full, keep
+}
+
+// LinkedRecord is Linked along with its structured assemble.Record so the host node keeps the
+// per-part and per-section sizes of both its own <iridium> words and the caller's <channel> words.
+func (r *Relay) LinkedRecord(id string, call session.Call, text string, person *gate.Identity, steer bool) (string, *assemble.Record, func()) {
 	if call.Kind == "" {
-		return text, func() {}
+		return text, nil, func() {}
 	}
 	node, words := r.host.IrNode(call.Ir), call.Kind == session.CallWords
 	work := workAt{Channel: r.workNow(id), Node: node}
@@ -980,9 +987,29 @@ func (r *Relay) Linked(id string, call session.Call, text string, person *gate.I
 		work.For = person
 	}
 	w, keep := r.home(id).words(id, words, work, call.Events)
-	own := assemble.Of(r.compose.Iridium(w)).String()
-	if own == "" || text == "" {
-		return own + text, keep
+	ownIn := assemble.Of(r.compose.Iridium(w))
+	own := ownIn.String()
+	full := own + text
+	if own != "" && text != "" {
+		full = own + "\n" + text
 	}
-	return own + "\n" + text, keep
+	var parts []assemble.PartSize
+	if own != "" {
+		parts = append(parts, ownIn.Record().Parts...)
+	}
+	if text != "" {
+		if len(call.Parts) > 0 {
+			parts = append(parts, call.Parts...)
+		} else if parsed, ok := assemble.ParseFramed(text); ok {
+			parts = append(parts, parsed...)
+		} else {
+			parts = append(parts, assemble.Input(text).Record().Parts...)
+		}
+	}
+	var kind assemble.Kind
+	if len(parts) > 0 {
+		kind = parts[0].Kind
+	}
+	rec := &assemble.Record{Kind: kind, Parts: parts, Chars: assemble.Chars(full), Text: full}
+	return full, rec, keep
 }

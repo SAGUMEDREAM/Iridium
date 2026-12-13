@@ -20,6 +20,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
@@ -1938,23 +1939,141 @@ func (s *Server) memberRemove(w http.ResponseWriter, r *http.Request) {
 }
 
 // injections is all a session keeps of what it was given (store.InjectionsKept, newest first):
-// the page shows each of its record's blocks as it was given (web/src/chat/given.ts).
+// the page shows each of its record's blocks as it was given (web/src/chat/given.ts). For a
+// session hosted on another linked Iridium (s.far), remote injections (system prompt, host-side
+// <iridium> additions, remote events) are fetched and merged with local channel records.
 func (s *Server) injections(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.st.Injections(r.PathValue("id"), 0)
+	id := r.PathValue("id")
+	rows, err := s.st.Injections(id, 0)
 	if err != nil {
 		s.fault(w, err)
 		return
 	}
+	local := make([]api.Injection, 0, len(rows))
+	for _, in := range rows {
+		local = append(local, normalizeInjection(api.Injection{ID: in.ID, Channel: in.Channel, Seq: in.Seq, Input: in.Input, At: in.At, Record: json.RawMessage(in.Record)}))
+	}
+	all := local
+	if s.far != nil && s.far.Far(id) != "" {
+		if remote, err := s.ss.Injections(r.Context(), id); err == nil && len(remote) > 0 {
+			all = mergeInjections(local, remote)
+		}
+	}
 	out := []api.Injection{}
 	c := callerOf(r)
-	for _, in := range rows {
-		// A guest: what it was given in the channels the guest acts in (guestcan.go).
-		if !s.nonGuest(c) && c.session != r.PathValue("id") && !s.guestActs(c, in.Channel) {
+	for _, in := range all {
+		// A guest: system prompt of a session it may steer, plus what it was given in channels the
+		// guest acts in (guestcan.go).
+		if !s.nonGuest(c) && c.session != id && !isSystemInjection(in.Record) && !s.guestActs(c, in.Channel) {
 			continue
 		}
-		out = append(out, api.Injection{ID: in.ID, Channel: in.Channel, Seq: in.Seq, Input: in.Input, At: in.At, Record: json.RawMessage(in.Record)})
+		out = append(out, in)
 	}
 	reply(w, http.StatusOK, out)
+}
+
+func isSystemInjection(raw json.RawMessage) bool {
+	var r struct {
+		Kind assemble.Kind `json:"kind"`
+	}
+	return json.Unmarshal(raw, &r) == nil && r.Kind == assemble.KindSystem
+}
+
+func isFlattenedMessage(r assemble.Record) bool {
+	return len(r.Parts) == 0 || (len(r.Parts) == 1 && r.Parts[0].Kind == assemble.KindMessage)
+}
+
+func normalizeInjection(in api.Injection) api.Injection {
+	var r assemble.Record
+	if json.Unmarshal(in.Record, &r) != nil || r.Text == "" {
+		return in
+	}
+	if isFlattenedMessage(r) && assemble.Framed(r.Text) {
+		if parts, ok := assemble.ParseFramed(r.Text); ok {
+			r.Kind = parts[0].Kind
+			r.Parts = parts
+			r.Chars = assemble.Chars(r.Text)
+			if b, err := json.Marshal(r); err == nil {
+				in.Record = b
+			}
+		}
+	}
+	return in
+}
+
+func mergeInjections(local, remote []api.Injection) []api.Injection {
+	localByInput := make(map[string]api.Injection, len(local))
+	merged := make([]api.Injection, 0, len(local)+len(remote))
+	for _, in := range local {
+		if in.Input != "" {
+			if _, exists := localByInput[in.Input]; !exists {
+				localByInput[in.Input] = in
+			}
+		} else {
+			merged = append(merged, in)
+		}
+	}
+	seenInput := make(map[string]bool, len(localByInput))
+	for _, rin := range remote {
+		rin = normalizeInjection(rin)
+		if rin.Input != "" {
+			if lin, ok := localByInput[rin.Input]; ok {
+				seenInput[rin.Input] = true
+				merged = append(merged, mergeInjectionPair(lin, rin))
+				continue
+			}
+		}
+		merged = append(merged, rin)
+	}
+	for _, lin := range local {
+		if lin.Input != "" && !seenInput[lin.Input] {
+			merged = append(merged, lin)
+		}
+	}
+	slices.SortStableFunc(merged, func(a, b api.Injection) int {
+		if c := cmp.Compare(b.At, a.At); c != 0 {
+			return c
+		}
+		return cmp.Compare(b.ID, a.ID)
+	})
+	return merged
+}
+
+func mergeInjectionPair(local, remote api.Injection) api.Injection {
+	out := local
+	out.Channel = cmp.Or(local.Channel, remote.Channel)
+	out.Seq = cmp.Or(local.Seq, remote.Seq)
+	out.At = cmp.Or(local.At, remote.At)
+	var lrec, rrec assemble.Record
+	lerr := json.Unmarshal(local.Record, &lrec)
+	rerr := json.Unmarshal(remote.Record, &rrec)
+	if rerr != nil || rrec.Text == "" {
+		return out
+	}
+	rec := rrec
+	rec.Chars = assemble.Chars(rec.Text)
+	if lerr == nil && len(lrec.Parts) > 0 {
+		// Prefer remote structured parts; if remote was flattened (older peer), combine parsed
+		// remote structure with local channel parts when available.
+		if isFlattenedMessage(rec) {
+			if parsed, ok := assemble.ParseFramed(rec.Text); ok {
+				rec.Parts = parsed
+				rec.Kind = parsed[0].Kind
+			} else if rec.Text == lrec.Text {
+				rec.Parts = lrec.Parts
+				rec.Kind = lrec.Kind
+			}
+		}
+		if len(rec.Parts) > 0 && rec.Parts[len(rec.Parts)-1].Kind == assemble.KindChannel &&
+			lrec.Parts[len(lrec.Parts)-1].Kind == assemble.KindChannel &&
+			len(lrec.Parts[len(lrec.Parts)-1].Sections) > len(rec.Parts[len(rec.Parts)-1].Sections) {
+			rec.Parts[len(rec.Parts)-1] = lrec.Parts[len(lrec.Parts)-1]
+		}
+	}
+	if b, err := json.Marshal(rec); err == nil {
+		out.Record = b
+	}
+	return out
 }
 
 // ---- where a message goes ----
