@@ -748,9 +748,6 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 	if c.session != "" && s.ch != nil {
 		by = cmp.Or(s.ch.Shown(c.session), by)
 	}
-	if s.systemOf(computer) != "windows" {
-		cwd = place.UnixPath(cwd)
-	}
 	in := term.Info{ID: s.terms.NewID(), Computer: computer, Line: line, Cwd: cwd, By: by, Opener: s.opener(c), Limited: c.Limited, Session: c.session}
 	// An agent's (its command line, its shell): nothing pages in it.
 	agent := line != "" || s.agentAsks(c)
@@ -992,9 +989,6 @@ func (s *Server) runPlain(w http.ResponseWriter, r *http.Request, computer strin
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), total)
 	defer cancel()
-	if s.systemOf(computer) != "windows" {
-		req.Cwd = place.UnixPath(req.Cwd)
-	}
 	run, err := s.m.RunLine(ctx, computer, req.With, req.Line, req.Cwd)
 	if err != nil {
 		s.termError(w, r, computer, err)

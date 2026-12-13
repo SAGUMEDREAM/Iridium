@@ -32,12 +32,12 @@
     {
       "in": "/@ir/Win PC/C/Users/k",
       "name": "Win PC",
-      "path": "C:/Users/k"
+      "path": "/C/Users/k"
     },
     {
       "in": "/@ir/Win PC/C/",
       "name": "Win PC",
-      "path": "C:/"
+      "path": "/C/"
     },
     {
       "in": "/@ir/host/~/ir",
@@ -65,7 +65,7 @@
     {
       "in": "/@ir/m/C/x",
       "name": "m",
-      "path": "C:/x"
+      "path": "/C/x"
     },
     {
       "in": "/abs:path",

@@ -100,7 +100,6 @@ export function splitPlace(s: string): { name: string; path: string } | null {
   if (i < 0) return { name, path: "" };
   const tail = rest.slice(i + 1);
   if (tail === "~" || tail.startsWith("~/") || tail === "." || tail.startsWith("./")) return { name, path: tail };
-  if (/^[A-Z](\/|$)/.test(tail)) return { name, path: tail.length === 1 ? `${tail}:/` : `${tail[0]}:${tail.slice(1)}` };
   return { name, path: `/${tail}` };
 }
 

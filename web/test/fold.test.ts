@@ -170,7 +170,7 @@ describe("an ir call's words (在哪干活)", () => {
   test("ir cp: from, to; each side a place as written, one not whole its words alone", () => {
     setOwnNode("Kumo-2");
     expect(cpOfCall(bash("ir cp /@ir/host@Kumo-2/./a.txt /@ir/kumo-mac@Kumo-2/~/"))).toEqual({ from: { at: "host@Kumo-2", path: "./a.txt" }, to: { at: "kumo-mac@Kumo-2", computer: "kumo-mac", path: "~/" } });
-    expect(cpOfCall(bash("ir cp '/@ir/otae-2@Kumo-2/C/Code/x.log' /@ir/host@otae/tmp/x.log"))).toEqual({ from: { at: "otae-2@Kumo-2", computer: "otae-2", path: "C:/Code/x.log" }, to: { at: "host@otae", node: "otae", path: "/tmp/x.log" } });
+    expect(cpOfCall(bash("ir cp '/@ir/otae-2@Kumo-2/C/Code/x.log' /@ir/host@otae/tmp/x.log"))).toEqual({ from: { at: "otae-2@Kumo-2", computer: "otae-2", path: "/C/Code/x.log" }, to: { at: "host@otae", node: "otae", path: "/tmp/x.log" } });
     expect(cpOfCall(bash("ir cp ./a:b ~/c"))).toEqual({ from: { path: "./a:b" }, to: { path: "~/c" } });
     expect(cpOfCall(bash("ir cp /@ir/小机@Kumo-2/~/a.txt 'C:\\x'"))).toEqual({ from: { at: "小机@Kumo-2", computer: "小机", path: "~/a.txt" }, to: { path: "C:\\x" } });
     expect(cpOfCall(bash("ir cp a"))).toBeUndefined();

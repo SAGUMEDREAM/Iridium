@@ -14,7 +14,7 @@ setOwnNode("Kumo-2");
 describe("place mentions", () => {
   test("a folder at the host, at a computer and at another Iridium, as links", () => {
     expect(mentions("看 [ir](ir:folder//@ir/host@Kumo-2/home/otae/ir) 吧")).toEqual(["看 ", { kind: "place", name: "ir", at: "host@Kumo-2", path: "/home/otae/ir", text: "[ir](ir:folder//@ir/host@Kumo-2/home/otae/ir)" }, " 吧"]);
-    expect(mentions("[Ds_Benchmark](ir:folder//@ir/otae-2@kumo-2/C/Code/Ds_Benchmark)")).toEqual([{ kind: "place", name: "Ds_Benchmark", at: "otae-2@kumo-2", machine: "otae-2", path: "C:/Code/Ds_Benchmark", text: "[Ds_Benchmark](ir:folder//@ir/otae-2@kumo-2/C/Code/Ds_Benchmark)" }]);
+    expect(mentions("[Ds_Benchmark](ir:folder//@ir/otae-2@kumo-2/C/Code/Ds_Benchmark)")).toEqual([{ kind: "place", name: "Ds_Benchmark", at: "otae-2@kumo-2", machine: "otae-2", path: "/C/Code/Ds_Benchmark", text: "[Ds_Benchmark](ir:folder//@ir/otae-2@kumo-2/C/Code/Ds_Benchmark)" }]);
     expect(mentions("[srv](ir:folder//@ir/host@otae/srv)")).toEqual([{ kind: "place", name: "srv", at: "host@otae", node: "otae", path: "/srv", text: "[srv](ir:folder//@ir/host@otae/srv)" }]);
     expect(mentions("[pc](ir:folder//@ir/pc@otae/a)")[0]).toMatchObject({ kind: "place", machine: "pc", node: "otae", path: "/a" });
   });
@@ -24,13 +24,13 @@ describe("place mentions", () => {
   test("placesIn: each once", () => {
     expect(placesIn("[ir](ir:folder//@ir/host@Kumo-2/home/otae/ir) [Ds](ir:folder//@ir/OTAE-2@Kumo-2/C/Ds) [Ds](ir:folder//@ir/otae-2@Kumo-2/C/Ds)")).toEqual([
       { at: "host@Kumo-2", path: "/home/otae/ir", name: "ir" },
-      { at: "OTAE-2@Kumo-2", path: "C:/Ds", name: "Ds" },
+      { at: "OTAE-2@Kumo-2", path: "/C/Ds", name: "Ds" },
     ]);
   });
   test("sent as a link, read back as the page's place", () => {
     expect(placeMention({ path: "/home/otae/ir", name: "ir" }, [win])).toBe("[ir](ir:folder//@ir/host@Kumo-2/home/otae/ir)");
     expect(placeMention({ machine: "m1", path: "C:/Code/Ds_Benchmark", name: "Ds_Benchmark" }, [win])).toBe("[Ds_Benchmark](ir:folder//@ir/otae-2@Kumo-2/C/Code/Ds_Benchmark)");
-    expect(placeOf({ machine: "OTAE-2", path: "C:/Code/Ds" }, [win])).toEqual({ machine: "m1", path: "C:/Code/Ds" });
+    expect(placeOf({ machine: "OTAE-2", path: "/C/Code/Ds" }, [win])).toEqual({ machine: "m1", path: "C:/Code/Ds" });
     expect(placeOf({ machine: "gone", path: "/x" }, [win])).toBeUndefined();
     expect(placeOf({ node: "otae", path: "/x" }, [win])).toBeUndefined();
     expect(placeOf({ path: "/x" }, [win])).toEqual({ path: "/x" });
@@ -38,7 +38,7 @@ describe("place mentions", () => {
   test("a name with brackets, or too long: said so it reads back", () => {
     for (const name of ["My [big] app", "a」b", "x".repeat(300)]) {
       const said = placeMention({ machine: "m1", path: "C:/Code/big dir", name }, [win]);
-      expect(mentions(`${said} hi`)[0]).toMatchObject({ kind: "place", machine: "otae-2", path: "C:/Code/big dir" });
+      expect(mentions(`${said} hi`)[0]).toMatchObject({ kind: "place", machine: "otae-2", path: "/C/Code/big dir" });
       const here = placeMention({ path: "/w/big", name }, [win]);
       expect(mentions(`${here} hi`)[0]).toMatchObject({ kind: "place", path: "/w/big" });
     }

@@ -93,17 +93,10 @@ func Split(s string) (name, p string, ok bool) {
 	if !slash {
 		return name, "", true
 	}
-	switch {
-	case tail == "~" || strings.HasPrefix(tail, "~/") || tail == "." || strings.HasPrefix(tail, "./"):
+	if tail == "~" || strings.HasPrefix(tail, "~/") || tail == "." || strings.HasPrefix(tail, "./") {
 		return name, tail, true
-	case len(tail) >= 1 && tail[0] >= 'A' && tail[0] <= 'Z' && (len(tail) == 1 || tail[1] == '/'):
-		if len(tail) == 1 {
-			return name, tail + ":/", true
-		}
-		return name, tail[:1] + ":" + tail[1:], true
-	default:
-		return name, "/" + tail, true
 	}
+	return name, "/" + tail, true
 }
 
 // Place is a place resolved: App, its app's ID ("" the host); Path, as written there.
@@ -171,15 +164,3 @@ func IsDrive(s string) bool {
 	return len(s) >= 2 && s[1] == ':' && (s[0]|0x20 >= 'a' && s[0]|0x20 <= 'z') && (len(s) == 2 || s[2] == '/' || s[2] == '\\')
 }
 
-// UnixPath restores a single-uppercase-letter root directory ("/A/b", "/A") that Split decoded as
-// a lexical drive ("A:/b", "A:/") when the target machine is not Windows.
-func UnixPath(p string) string {
-	if IsDrive(p) {
-		rest := strings.TrimLeft(p[2:], `/\`)
-		if rest == "" {
-			return "/" + p[:1]
-		}
-		return "/" + p[:1] + "/" + rest
-	}
-	return p
-}

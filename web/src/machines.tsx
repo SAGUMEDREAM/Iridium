@@ -29,6 +29,13 @@ export const atMachine = (m: Machine, path: string) => `${m.id}:${path}`;
 /** A machine's home, '/'-separated as the page writes its paths. */
 export const homeAt = (m: Machine) => (m.sep === "\\" ? m.home.replaceAll("\\", "/") : m.home);
 
+/** A split place path at machine m as the page writes it ('/'-separated, Windows "/C/..." as "C:/..."). */
+export function pathAtMachine(m: Pick<Machine, "sep">, raw: string): string {
+  if (m.sep !== "\\") return raw;
+  const p = raw.replaceAll("\\", "/");
+  return /^\/[A-Za-z](\/|$)/.test(p) ? (p.length === 2 ? `${p[1]}:/` : `${p[1]}:${p.slice(2)}`) : p;
+}
+
 /** "<machine>:<path>" split: the machine and the page's path there; undefined for this machine's. */
 export function pageAt(path: string, ms: Machine[]): { m: Machine; path: string } | undefined {
   const m = ms.find((x) => path.startsWith(`${x.id}:`));

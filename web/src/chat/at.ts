@@ -4,7 +4,7 @@
 // nothing, notifies no one, grants nothing.
 import type { Session, Workspace } from "../api/types.gen";
 import type { Machine } from "../machines";
-import { homeAt } from "../machines";
+import { homeAt, pathAtMachine } from "../machines";
 import { atNode, cutAt, joinPlace, splitPlace, type Place } from "../places";
 import { listedRemote, machineOf, remotePath, standing } from "../tree";
 import { tilde } from "../ui";
@@ -132,7 +132,7 @@ export function atPath(q: string, machines: Machine[], home?: string): AtPath | 
     else {
       m = machines.find((x) => x.id === name) ?? machines.find((x) => x.name.toLowerCase() === name.toLowerCase());
       if (!m) return null;
-      rest = placed.path.replaceAll("\\", "/");
+      rest = pathAtMachine(m, placed.path);
     }
   } else if (q.startsWith("/") || q.startsWith("~")) rest = q;
   else return null;
