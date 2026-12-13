@@ -8,7 +8,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Popover } from "@base-ui/react/popover";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, useState, type ReactNode } from "react";
+import { act, useRef, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AgentsBoard } from "../src/agentsboard";
@@ -20,6 +20,7 @@ import { setLang, t } from "../src/i18n";
 import { ChangelogMount, closeChangelog } from "../src/home/version";
 import { compactQuotaBars, pagesOf } from "../src/mobiledock";
 import { MobileCapsule, setCapsuleBatch, setCapsulePulse } from "../src/mobilecapsule";
+import { PhoneDragHandle, usePhonePanelDrag } from "../src/sheet";
 import { RoleBoard } from "../src/roleboard";
 import { showRole } from "../src/rolesopen";
 import { setCarried } from "../src/store";
@@ -610,5 +611,83 @@ describe("MobileCapsule States A, B, and C", () => {
 
     act(() => backBtn.click());
     expect(backed).toBe(1);
+  });
+
+  test("flushes layout synchronously while transition:none is active on phone panel drag release", () => {
+    function Panel() {
+      const ref = useRef<HTMLDivElement | null>(null);
+      usePhonePanelDrag(ref, true);
+      return (
+        <div ref={ref} data-testid="win" className="win g-unfold">
+          <PhoneDragHandle />
+          <div>settings</div>
+        </div>
+      );
+    }
+    draw(<Panel />);
+
+    const popup = document.querySelector<HTMLDivElement>("[data-testid='win']")!;
+    const handle = popup.querySelector<HTMLDivElement>("[data-phone-handle]")!;
+    popup.getBoundingClientRect = () =>
+      ({ top: 280, bottom: 800, left: 0, right: 390, width: 390, height: 520, x: 0, y: 280, toJSON() {} }) as DOMRect;
+
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(16);
+      return 1;
+    });
+    const order: string[] = [];
+    const origRemoveProp = popup.style.removeProperty.bind(popup.style);
+    const removeSpy = vi.spyOn(popup.style, "removeProperty").mockImplementation((prop: string) => {
+      if (prop === "transition") {
+        order.push(`removeTransition:transform=${popup.style.transform || "none"}:sizing=${popup.hasAttribute("data-sizing")}`);
+      }
+      return origRemoveProp(prop);
+    });
+    let flushSeen = false;
+    Object.defineProperty(popup, "offsetHeight", {
+      configurable: true,
+      get() {
+        if (popup.style.getPropertyValue("transition") === "none" && popup.style.transform === "") {
+          flushSeen = true;
+          order.push("flushWithTransitionNone");
+        }
+        return 520;
+      },
+    });
+
+    const pEvt = (type: string, clientY: number) =>
+      Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+        pointerType: "mouse",
+        button: 0,
+        clientX: 180,
+        clientY,
+      });
+
+    try {
+      act(() => {
+        handle.dispatchEvent(pEvt("pointerdown", 290));
+        window.dispatchEvent(pEvt("pointermove", 190));
+      });
+      expect(popup.hasAttribute("data-sizing")).toBe(true);
+      expect(popup.style.getPropertyValue("transition")).toBe("none");
+      expect(popup.style.transform).toContain("translate3d(");
+
+      act(() => {
+        window.dispatchEvent(pEvt("pointerup", 190));
+      });
+      expect(flushSeen).toBe(true);
+      expect(popup.hasAttribute("data-sizing")).toBe(false);
+      expect(popup.style.transform).toBe("");
+      expect(popup.style.height).toBe("");
+      expect(popup.style.getPropertyValue("transition")).toBe("");
+      expect(order[0]).toBe("flushWithTransitionNone");
+      expect(order[1]).toBe("removeTransition:transform=none:sizing=false");
+      expect(document.documentElement.style.getPropertyValue("--phone-panel-h")).toContain("dvh");
+    } finally {
+      rafSpy.mockRestore();
+      removeSpy.mockRestore();
+      document.documentElement.style.removeProperty("--phone-panel-h");
+      localStorage.removeItem("sheetH.phone");
+    }
   });
 });

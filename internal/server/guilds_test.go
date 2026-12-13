@@ -133,45 +133,37 @@ func TestCreateGuild(t *testing.T) {
 	if code := kumo.do("PUT", grantPath(mac, guest.ID), api.MachineGrant{Bash: true}, nil); code != 400 {
 		t.Fatalf("sharing: %d, want 400", code)
 	}
-	for who, b := range map[string]*browser{"another login": otae, "a guest": pad} {
+	// A folder group can only bind to a folder on this host, never to another computer
+	// (even by that computer's owner or via PATCH rebinding).
+	for who, b := range map[string]*browser{"owner": kumo, "another login": otae, "a guest": pad} {
 		if code := b.do("POST", route, api.NewGuild{Path: atComputer("mac", there)}, nil); code != 403 {
 			t.Errorf("at mac, by %s: %d, want 403", who, code)
 		}
 	}
-	if code := kumo.do("POST", route, api.NewGuild{Path: atComputer("mac", filepath.ToSlash(filepath.Join(home, "none")))}, nil); code != 422 {
-		t.Errorf("no such folder at mac: %d, want 422", code)
-	}
-	g = api.Workspace{}
-	if code := kumo.do("POST", route, api.NewGuild{Path: atComputer("mac", there+"/")}, &g); code != 200 {
-		t.Fatalf("at mac, by its owner: %d", code)
-	}
-	if g.Path != mac+":"+there || g.Computer != mac || g.ComputerName != "mac" || g.Folder != there || g.Name != "app" {
-		t.Errorf("made at mac: %+v", g)
-	}
-	if ws := l.s.st.Overlay(ch).Workspace; ws != g.ID {
-		t.Errorf("the channel there: in %d, want %d", ws, g.ID)
-	}
-	// This machine's ir, logged in as another than its owner: refused (kumo #4790).
 	if code := l.do("socket", "POST", route, api.NewGuild{Path: atComputer("mac", other), Name: "其他"}, nil); code != 403 {
-		t.Errorf("at mac, by this machine's ir as another: %d, want 403", code)
+		t.Errorf("at mac, by host socket: %d, want 403", code)
+	}
+	// Rebinding an existing group to another computer is also refused.
+	bad := atComputer("mac", there)
+	if code := kumo.do("PATCH", route+"/"+strconv.FormatInt(g.ID, 10), api.GuildPatch{Path: &bad}, nil); code != 403 {
+		t.Errorf("rebind to mac: %d, want 403", code)
 	}
 	ws, err := l.s.Discover.Workspaces()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ws) != 3 {
+	if len(ws) != 2 {
 		t.Errorf("groups: %+v", ws)
 	}
 
-	// Not connected: 409 offline.
 	stop()
 	for deadline := time.Now().Add(10 * time.Second); online(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("mac never went")
 		}
 	}
-	if code := kumo.do("POST", route, api.NewGuild{Path: atComputer("mac", home)}, nil); code != 409 {
-		t.Errorf("at mac, offline: %d, want 409", code)
+	if code := kumo.do("POST", route, api.NewGuild{Path: atComputer("mac", home)}, nil); code != 403 {
+		t.Errorf("at mac, offline: %d, want 403", code)
 	}
 }
 
