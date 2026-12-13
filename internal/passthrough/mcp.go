@@ -11,7 +11,7 @@ import (
 // Server is the internal stdio tool provider key used by drivers without native file hooks.
 // Driver and transcript intake strip its host prefix via ServerTool / CanonicalTool so UI and
 // records always see plain read, edit, and write.
-const Server = "files"
+const Server = "ir"
 
 // ServerTool maps an internal passthrough server+tool pair back to canonical "read", "edit", or "write".
 func ServerTool(server, tool string) (string, bool) {
@@ -21,7 +21,7 @@ func ServerTool(server, tool string) (string, bool) {
 	return "", false
 }
 
-// CanonicalTool strips a host-prefixed internal passthrough tool name (mcp__files__* or mcp_files_*)
+// CanonicalTool strips a host-prefixed internal passthrough tool name (mcp__ir__* or mcp_ir_*)
 // back to canonical "read", "edit", or "write".
 func CanonicalTool(name string) (string, bool) {
 	for _, pre := range []string{"mcp__" + Server + "__", "mcp_" + Server + "_"} {

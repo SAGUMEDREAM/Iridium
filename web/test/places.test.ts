@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { nativeAt } from "../src/chat/at";
+import { pathAtMachine } from "../src/machines";
 import { atNode, cutAt, formatPlace, knowApps, nodeArg, placeArg, placePath, setOwnNode, splitPlace } from "../src/places";
 
 // The cases internal/place is tested by too.
@@ -9,6 +11,7 @@ type Cases = {
   split: { in: string; name?: string; path: string }[];
   format: { app: string; path: string; out: string }[];
   key: { app: string; path: string; key: string; back?: string }[];
+  machine: { sep: string; home: string; in: string; page: string; native: string }[];
 };
 const c: Cases = JSON.parse(readFileSync(join(import.meta.dirname, "../../internal/place/testdata/places.json"), "utf8"));
 
@@ -39,4 +42,13 @@ test("a prefix cut: the host and this node none", () => {
   expect(cutAt("HOST@otae")).toEqual({ node: "otae" });
   expect(cutAt("pc@otae")).toEqual({ computer: "pc", node: "otae" });
   for (const p of ["pc", "@otae", "@", "pc@"]) expect(cutAt(p)).toBeNull();
+});
+
+test("machine drive conversion matches Go remote.Native cases", () => {
+  expect(c.machine.length).toBeGreaterThan(0);
+  for (const x of c.machine) {
+    const page = pathAtMachine({ sep: x.sep }, x.in);
+    expect(page).toBe(x.page);
+    expect(nativeAt({ sep: x.sep }, page)).toBe(x.native);
+  }
 });

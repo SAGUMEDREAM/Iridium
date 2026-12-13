@@ -179,5 +179,49 @@
       "path": "C:/x",
       "key": "m:C:/x"
     }
+  ],
+  "machine": [
+    {
+      "sep": "\\",
+      "home": "C:\\Users\\k",
+      "in": "/C/x",
+      "page": "C:/x",
+      "native": "C:\\x"
+    },
+    {
+      "sep": "\\",
+      "home": "C:\\Users\\k",
+      "in": "/C",
+      "page": "C:/",
+      "native": "C:\\"
+    },
+    {
+      "sep": "\\",
+      "home": "C:\\Users\\k",
+      "in": "/C/",
+      "page": "C:/",
+      "native": "C:\\"
+    },
+    {
+      "sep": "\\",
+      "home": "C:\\Users\\k",
+      "in": "/c/Users/k",
+      "page": "c:/Users/k",
+      "native": "c:\\Users\\k"
+    },
+    {
+      "sep": "/",
+      "home": "/home/k",
+      "in": "/A/b",
+      "page": "/A/b",
+      "native": "/A/b"
+    },
+    {
+      "sep": "/",
+      "home": "/home/k",
+      "in": "/C",
+      "page": "/C",
+      "native": "/C"
+    }
   ]
 }

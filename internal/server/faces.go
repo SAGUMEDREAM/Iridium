@@ -63,12 +63,6 @@ func (s *Server) facesOnList(l []api.Session) {
 	}
 }
 
-// publishSessionFace publishes "faces" immediately after an agent joins a channel so Satori join
-// and work events arriving ahead of the throttled session list already carry ?v=<hash>.
-func (s *Server) publishSessionFace() {
-	s.hub.Set(facesKey, s.facesNow())
-}
-
 // facesNow is the state "faces" as it is now: every hosted session or channel in the list, plus
 // every local agent member of any channel (which may not have entered the throttled list yet).
 func (s *Server) facesNow() map[string]string {
