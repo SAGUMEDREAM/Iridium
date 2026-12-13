@@ -32,6 +32,7 @@ import (
 
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
+	"github.com/kumoSleeping/iridium/internal/connectscript"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/joinscript"
 )
@@ -387,11 +388,12 @@ func hasBearer(r *http.Request) bool {
 	return len(v) > 7 && strings.EqualFold(v[:7], "bearer ")
 }
 
-// toCore: the path is the core's (the API, Satori, avatars, the install script and the release
-// archives), not the page's files.
+// toCore: the path is the core's (the API, Satori, avatars, the install/connect scripts and the
+// release archives), not the page's files.
 func toCore(p string) bool {
 	return p == "/v1" || strings.HasPrefix(p, "/v1/") ||
-		strings.HasPrefix(p, gate.AvatarPrefix) || joinscript.Path(p) || joinscript.BinaryPath(p)
+		strings.HasPrefix(p, gate.AvatarPrefix) ||
+		joinscript.Path(p) || joinscript.BinaryPath(p) || connectscript.Path(p)
 }
 
 // Handler is the web layer in front of core (the gate-wrapped API) and app (the page's files). See the

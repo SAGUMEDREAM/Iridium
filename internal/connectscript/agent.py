@@ -161,6 +161,7 @@ class WSClient:
         req = (
             f"GET {path} HTTP/1.1\r\n"
             f"Host: {host_hdr}\r\n"
+            f"User-Agent: iridium-connect/1\r\n"
             f"Upgrade: websocket\r\n"
             f"Connection: Upgrade\r\n"
             f"Sec-WebSocket-Key: {key}\r\n"
@@ -915,7 +916,9 @@ class Agent:
 
 def http_json(url, payload=None):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    headers = {"Content-Type": "application/json"} if data is not None else {}
+    headers = {"User-Agent": "iridium-connect/1"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data is not None else "GET")
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
