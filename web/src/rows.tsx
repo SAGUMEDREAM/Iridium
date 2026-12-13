@@ -63,7 +63,7 @@ export function Item({ label, hint, children, below }: { label: ReactNode; hint?
  *  is the column's width, its edges on the hairlines and the small titles, never out past them;
  *  its words in it by px-2, a line with no press too, so the names stand in one column (kumo,
  *  2026-12-03, said five times). No name carries an icon: none of the lines beside it has one. */
-export const FIELD_LINE = "g-press relative flex min-h-11 min-w-0 items-center gap-3 rounded-md px-2 text-left hover:g-picked-row";
+export const FIELD_LINE = "g-press relative flex min-h-10 min-w-0 items-center gap-3 rounded-md px-2.5 text-left hover:g-picked-row pointer-coarse:min-h-11";
 /** extra: the line's own props besides (a press's fetches ahead, prefetch.ts ahead). */
 export function Field({ label, children, onClick, open, extra }: { label: ReactNode; children: ReactNode; onClick?: () => void; open?: boolean; extra?: Record<string, unknown> }) {
   const body = (
@@ -78,7 +78,7 @@ export function Field({ label, children, onClick, open, extra }: { label: ReactN
       {body}
     </button>
   ) : (
-    <div className="flex min-h-11 min-w-0 items-center gap-3 px-2">{body}</div>
+    <div className="flex min-h-10 min-w-0 items-center gap-3 px-2.5 pointer-coarse:min-h-11">{body}</div>
   );
 }
 

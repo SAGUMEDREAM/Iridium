@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { queryClient } from "../src/api/client";
 import type { App, ServerLink } from "../src/api/types.gen";
 import { FileWindow } from "../src/file-window";
-import { t } from "../src/i18n";
 import { SettingsWindow } from "../src/manage";
 import { PHONE } from "../src/ui";
 
@@ -66,16 +65,9 @@ for (const phone of [false, true])
         </Dialog.Root>,
       );
       await flush();
-      // The old route selects the first Link.
+      // The old route selects the first Link; the second is immediately reachable in the sidebar/rail.
       expect(text()).toContain(KUMO.url);
       expect(text()).not.toContain(JEB.url);
-      if (phone) {
-        // Mobile layout shows full-width detail with back key; go back to overview first.
-        expect(rowOf("jeb_")).toBeNull();
-        const backBtn = document.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.back")}"]`)!;
-        await act(async () => backBtn.click());
-        await flush();
-      }
       await act(async () => rowOf("jeb_")!.click());
       await flush();
       expect(text()).toContain(JEB.url);

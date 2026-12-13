@@ -242,19 +242,76 @@
 .chat-input {
   --s: var(--s-body);
 }
-/* The settings window (manage.tsx; kumo, 2026-12-08: one size up): its lines, icons and pages a
-   step larger than the page's, its words (13px at 1) the size of the message words (15px). */
+/* The settings window (manage.tsx): matches the rest of the UI at 1x scale instead of oversizing
+   text/spacing, keeping desktop and mobile density crisp and consistent with the sidebar/chat. */
 .settings-scope {
-  --s: calc(var(--s-ui) * 15 / 13);
+  --s: var(--s-ui);
+}
+/* Pure-paper hairline group container for settings blocks (no-grey compliant: paper on paper with
+   a 0.5px edge hairline and subtle lift). */
+.settings-group {
+  border-radius: 13px;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 0.5px var(--edge), 0 1px 2px oklch(0 0 0 / 0.025);
+}
+.settings-group:empty {
+  display: none;
 }
 /* A settings page's head (manage.tsx Head): kept at the pane's top, the page scrolling under it;
    its foot, the room under its line, fades the page out (kumo, 2026-12-08: no line). */
 .page-head {
   background: linear-gradient(var(--paper) calc(100% - 1.25rem), transparent);
 }
-@media (max-width: 640px) {
-  .win .page-head {
-    padding-right: calc(52px * var(--s-ui));
+/* Mobile full-screen floating settings stage: rises out from behind the anchored z-55 bottom
+   capsule bar, animating only transform and opacity on the compositor. */
+.settings-stage {
+  transition:
+    transform var(--dur-2) var(--ease-spring),
+    opacity var(--dur-2) var(--ease-out);
+}
+@starting-style {
+  .settings-stage {
+    opacity: 0;
+    transform: translateY(24px) scale(0.985);
+  }
+}
+.settings-stage[data-ending-style] {
+  opacity: 0;
+  transform: translateY(20px) scale(0.985);
+  pointer-events: none;
+  transition-duration: var(--dur-1);
+}
+.settings-backdrop {
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+@starting-style {
+  .settings-backdrop {
+    opacity: 0;
+  }
+}
+.settings-backdrop[data-ending-style] {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--dur-1);
+}
+/* Smoothly lower and fade the mobile chat composer into the anchored bottom bar slot when a
+   full-pane mobile floating overlay is open, preserving multi-line drafts underneath. */
+:root:has([data-settings-mobile-open]) [data-chat-composer-stack] {
+  opacity: 0;
+  transform: translateY(10px) scale(0.98);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-stage {
+    transition: opacity var(--dur-1) var(--ease-out);
+  }
+  @starting-style {
+    .settings-stage {
+      transform: none;
+    }
+  }
+  .settings-stage[data-ending-style] {
+    transform: none;
   }
 }
 /* The page's own size again within another (the role cards in the settings' 角色: a card's

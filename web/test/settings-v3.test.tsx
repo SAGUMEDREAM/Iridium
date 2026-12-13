@@ -124,7 +124,7 @@ afterEach(() => {
 });
 
 describe("Settings v3 (S2)", () => {
-  test("phone layout uses full-width overview -> drill-down detail with back navigation and no 66px rail", async () => {
+  test("phone layout uses floating side rail + floating center card with instant switching and subpage back", async () => {
     vi.stubGlobal("matchMedia", (q: string) => ({
       matches: q === PHONE,
       media: q,
@@ -137,23 +137,26 @@ describe("Settings v3 (S2)", () => {
     }));
     const el = await draw(<SettingsWindow theme="auto" setTheme={() => {}} />);
 
-    // Starts on full-width overview, no back button, no detail pane beside it.
-    expect(el.querySelector("[data-settings-overview]")).not.toBeNull();
+    // Renders floating side rail beside floating center card, defaulting to "me" with no back button.
+    expect(el.querySelector("[data-settings-rail]")).not.toBeNull();
+    expect(el.querySelector("[data-settings-card]")).not.toBeNull();
     expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
     expect(el.textContent).not.toContain("私人电脑");
     expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).not.toBeNull();
 
-    // Tap a Link row -> pushes full-width detail with back key, hides overview.
-    const peerRow = el.querySelector<HTMLElement>('section[aria-label="Link"] [aria-label="StarFX-GServ"]')!;
-    await click(peerRow);
-    expect(el.querySelector("[data-settings-overview]")).toBeNull();
-    const backBtn = el.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.back")}"]`)!;
-    expect(backBtn).not.toBeNull();
+    // Tap a Link icon in the floating side rail -> switches center card immediately without drill-down.
+    const peerBtn = el.querySelector<HTMLElement>('section[aria-label="Link"] [aria-label="StarFX-GServ"]')!;
+    await click(peerBtn);
+    expect(el.querySelector("[data-settings-rail]")).not.toBeNull();
     expect(el.textContent).toContain(t("link.sharingTo", { name: "StarFX-GServ" }));
 
-    // Tap back -> returns to full-width overview.
+    // Switch to Members and drill into a member detail -> shows subpage back button, tapping returns to Members.
+    await click(el.querySelector<HTMLElement>(`[data-settings-rail] [aria-label="${t("manage.members")}"]`)!);
+    await click(el.querySelector<HTMLElement>(`[data-settings-card] [data-flip="item:l:k1"]`)!);
+    const backBtn = el.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.back")}"]`)!;
+    expect(backBtn).not.toBeNull();
     await click(backBtn);
-    expect(el.querySelector("[data-settings-overview]")).not.toBeNull();
+    expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
   });
 
   test("Field labels never truncate and Head merges avatar inline without a separate avatar row", async () => {

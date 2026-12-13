@@ -20,7 +20,7 @@ import { NewHere } from "./create";
 import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
 import { agentsQ, canUseHost, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
-import { FileWindow } from "./file-window";
+import { FileWindow, useFloatingWindow } from "./file-window";
 import { MobileCapsule } from "./mobilecapsule";
 import { FileBrowserHandle, loadFileBrowser, warmFileBrowser } from "./filebrowser-trigger";
 import { t, useLang } from "./i18n";
@@ -48,7 +48,7 @@ import { usePlaces } from "./reorder";
 import { SESSION_DROP } from "./chat/refs";
 import { welcomeDue } from "./welcomedue";
 import { reloadAgain } from "./upgrade";
-import { Bars, cn, IconKey, kept, keep, params, PHONE, useEver, useMedia, useMinute, DialogPortal, MenuPortal } from "./ui";
+import { Bars, cn, IconKey, kept, keep, params, PHONE, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
 import { loadTermWindow, termsQ, useShownTerm } from "./tty/open";
 import { watchUnread } from "./unread";
 import { tellRail } from "./railstatus";
@@ -531,16 +531,20 @@ export function App() {
       </FileWindow>
     </Dialog.Root>
   );
-  // The settings: the usage's window, as tall (kumo, 2026-11-27; one with 管理, 2026-12-07).
+  // Settings shares the main workspace shell on desktop (no modal container) and uses the
+  // floating side-rail + center-card + bottom-bar pass-through stage on mobile.
+  const closeSettings = useCallback(() => {
+    if (route().name === "settings") stepBack();
+  }, []);
   const settingsWindow = (
-    <Dialog.Root open={r.name === "settings"} onOpenChange={(o) => !o && route().name === "settings" && stepBack()}>
-      {/* As tall as the roles', slimmer (kumo, 2026-12-08). */}
-      <FileWindow size="n" className="@container">
-        <Suspense fallback={<Waiting />}>
-          <SettingsWindow tab={r.name === "settings" ? r.tab : tabWas.current} theme={theme} setTheme={setThemeKept} />
-        </Suspense>
-      </FileWindow>
-    </Dialog.Root>
+    <SettingsSurface
+      open={r.name === "settings"}
+      phone={phone}
+      tab={r.name === "settings" ? r.tab : tabWas.current}
+      theme={theme}
+      setTheme={setThemeKept}
+      onClose={closeSettings}
+    />
   );
   const settings = !phone && (
     <Dialog.Root
@@ -618,6 +622,84 @@ export function App() {
         </Toast.Portal>
       </Tooltip.Provider>
     </Toast.Provider>
+  );
+}
+
+/** Full-pane Settings surface: desktop shares the main sidebar + paper pane layout (no modal
+ *  container); mobile mounts a blurred backdrop + floating side-rail/center-card stage rising from
+ *  behind the anchored MobileCapsule bottom bar. */
+function SettingsSurface({
+  open,
+  phone,
+  tab,
+  theme,
+  setTheme,
+  onClose,
+}: {
+  open: boolean;
+  phone: boolean;
+  tab?: SettingsTab;
+  theme: ThemePref;
+  setTheme: (v: ThemePref) => void;
+  onClose: () => void;
+}) {
+  const presence = usePresence(open);
+  const { setHost, setPopup, setBackdrop } = useFloatingWindow(phone && open, onClose);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector('[role="menu"], [role="listbox"], [role="dialog"]')) return;
+      e.preventDefault();
+      closeRef.current();
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [open]);
+
+  if (!presence.shown) return null;
+
+  if (!phone) {
+    return (
+      <div
+        ref={presence.ref}
+        {...presence.attrs}
+        data-settings-surface=""
+        inert={!open || undefined}
+        className="settings-backdrop fixed inset-0 z-40 flex h-full bg-paper text-ink outline-none"
+      >
+        <Suspense fallback={<Waiting />}>
+          <SettingsWindow fullPage tab={tab} theme={theme} setTheme={setTheme} onClose={onClose} />
+        </Suspense>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div
+        ref={setBackdrop}
+        {...presence.attrs}
+        data-window-shade=""
+        data-settings-mobile-open={open ? "" : undefined}
+        onClick={onClose}
+        className="settings-backdrop fixed inset-0 z-40 bg-paper/72 backdrop-blur-md"
+      />
+      <div
+        ref={(el) => (presence.ref(el), setPopup(el))}
+        {...presence.attrs}
+        inert={!open || undefined}
+        className="settings-stage fixed inset-0 z-45 flex flex-col text-ink outline-none"
+      >
+        <Suspense fallback={<Waiting />}>
+          <SettingsWindow fullPage tab={tab} theme={theme} setTheme={setTheme} onClose={onClose} />
+        </Suspense>
+      </div>
+      <div ref={setHost} data-base-ui-portal="" className="contents" />
+    </>
   );
 }
 

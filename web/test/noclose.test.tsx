@@ -73,7 +73,7 @@ const HAD: [unknown[], unknown][] = [
   [["joincode"], { code: "ABCD", expiresAt: Date.now() + 600_000 }],
 ];
 
-describe("设置 in the phone's layout (full-width overview -> drill-down detail)", () => {
+describe("设置 in the phone's layout (floating side rail + floating center card)", () => {
   beforeEach(() => (layout(true), had()));
 
   const row = (name: string) => document.querySelector<HTMLElement>(`[aria-label="${name}"]`);
@@ -94,10 +94,10 @@ describe("设置 in the phone's layout (full-width overview -> drill-down detail
     await flush();
     expect(popup()!.textContent ?? "").toContain("https://ir.example/_ir/join/abc");
     expect(popup()!.querySelector(`[aria-label="${t("msg.copy")}"]`)).not.toBeNull();
-    // Returning to full-width overview leaves the requests page and clears the one-shot secret.
-    await press(document.querySelector<HTMLElement>(`button[aria-label="${t("nav.back")}"]`));
+    // Switching away in the floating side rail leaves the requests page and clears the one-shot secret.
+    await press(row(t("settings.looks")));
     expect(secretNow()).toBeNull();
-    expect(document.querySelector("[data-settings-overview]")).not.toBeNull();
+    expect(document.querySelector("[data-settings-rail]")).not.toBeNull();
     expect(row(t("manage.requests"))).toBeNull();
   });
 

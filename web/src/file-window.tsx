@@ -44,6 +44,78 @@ export function closeAllWindows() {
   }
 }
 
+/** Registers a non-Dialog floating overlay (such as the mobile three-piece Settings stage) into
+ *  the ActiveWindow stack so MobileCapsule hosts above it and provides 1:1 upward swipe dismissal. */
+export function useFloatingWindow(active: boolean, onClose: () => void) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const entryRef = useRef<ActiveWindow | null>(null);
+  if (!entryRef.current) {
+    entryRef.current = {
+      id: nextWinId++,
+      host: null,
+      popup: null,
+      backdrop: null,
+      closing: false,
+      close: () => {
+        const cur = entryRef.current;
+        if (!cur || cur.closing) return;
+        cur.closing = true;
+        bumpWindows();
+        closeRef.current();
+      },
+    };
+  }
+
+  useEffect(() => {
+    const cur = entryRef.current!;
+    cur.closing = !active;
+    if (active) {
+      if (!windows.includes(cur)) windows = [...windows, cur];
+      bumpWindows();
+    } else if (windows.includes(cur)) {
+      bumpWindows();
+    }
+  }, [active]);
+
+  const setHost = useCallback((el: HTMLDivElement | null) => {
+    const cur = entryRef.current!;
+    if (cur.host === el) return;
+    cur.host = el;
+    if (windows.includes(cur)) bumpWindows();
+  }, []);
+
+  const setPopup = useCallback((el: HTMLDivElement | null) => {
+    const cur = entryRef.current!;
+    if (cur.popup === el) return;
+    cur.popup = el;
+    if (el) {
+      if (!windows.includes(cur)) windows = [...windows, cur];
+      bumpWindows();
+    } else if (windows.includes(cur)) {
+      windows = windows.filter((w) => w !== cur);
+      winSubs.forEach((f) => f());
+    }
+  }, []);
+
+  const setBackdrop = useCallback((el: HTMLDivElement | null) => {
+    entryRef.current!.backdrop = el;
+  }, []);
+
+  useEffect(
+    () => () => {
+      const cur = entryRef.current;
+      if (cur && windows.includes(cur)) {
+        windows = windows.filter((w) => w !== cur);
+        winSubs.forEach((f) => f());
+      }
+    },
+    [],
+  );
+
+  return { setHost, setPopup, setBackdrop };
+}
+
 /** A large window's size, its kind (styles.css .win): s a board or home panel, m (the default) the
  *  file browser and the windows like it, l the roles, n the settings (upright: narrower, taller), fit
  *  m's width as tall as its content. Width and height are the kind's alone, never a caller's: every one keeps its gap to the

@@ -23,6 +23,7 @@ import {
   SquarePlus,
   Trash2,
   Users,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
@@ -103,13 +104,17 @@ function useWide() {
 }
 
 /** How a page opens another (a list's item, a form) and goes back: its back key in its head (Head);
- *  none on a page the sidebar shows at its first level. */
-const Nav = createContext<{ open: (x: string) => void; back?: () => void }>({ open: () => {} });
+ *  none on a page the sidebar or rail shows at its first level. */
+const Nav = createContext<{ open: (x: string) => void; back?: () => void; close?: () => void; compact?: boolean }>({ open: () => {} });
 
-/** tab: the page the route asks for (none: the list; on a wide window, 你). */
-export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; theme: ThemePref; setTheme: (v: ThemePref) => void }) {
+/** tab: the page the route asks for (none: 你). fullPage: mounted directly in the app shell (no
+ *  FileWindow box) so desktop shares the sidebar+main-pane skeleton and mobile uses the floating
+ *  side-rail + center-card + bottom-capsule architecture. */
+export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false }: { tab?: SettingsTab; theme: ThemePref; setTheme: (v: ThemePref) => void; onClose?: () => void; fullPage?: boolean }) {
   useLang();
   const [root, wide] = useWide();
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
+  const toggleGroup = (key: string) => setFolded((prev) => ({ ...prev, [key]: !prev[key] }));
   const q = useApps();
   const data = q.data;
   const me = useMe().data;
@@ -182,9 +187,9 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   const [was, setWas] = useState(tab);
   if (tab !== was) (setWas(tab), setPath(null));
   const asked = path ?? pathOf(tab);
-  // Desktop shows "me" by default when nothing is selected; narrow/phone shows the full-width
-  // overview list when asked is empty and pushes full-width detail pages on tap.
-  const at = asked.length ? asked : wide ? ["me"] : [];
+  // Both desktop (sidebar + paper pane) and mobile (floating side rail + floating center card)
+  // always show the active page immediately, defaulting to "me" when nothing else is selected.
+  const at = asked.length ? asked : ["me"];
   const cur = at[at.length - 1] ?? "";
   const lit = at[0] ?? "";
   const [k, id] = /^[a-z]:/.test(cur) ? [cur.slice(0, 1), cur.slice(2)] : [cur, ""];
@@ -203,11 +208,11 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
   const goBack = () => (setBack(true), setPath(at.slice(0, -1)));
   const n = (v: number) => (v ? String(v) : "");
 
-  const row = (x: string, icon: ReactNode, item: string | { name: string; sub?: string }, value?: ReactNode, more?: () => void) => {
+  const row = (x: string, iconEl: ReactNode, item: string | { name: string; sub?: string }, value?: ReactNode, more?: () => void) => {
     const label = typeof item === "string" ? item : item.name;
     const sub = typeof item === "string" ? undefined : item.sub;
-    const selected = wide && lit === x;
-    const props = { icon, onClick: () => pick(x), extra: x === NEW_COMPUTER ? addAhead : more ? ahead(more) : undefined };
+    const selected = lit === x;
+    const props = { icon: iconEl, onClick: () => pick(x), extra: x === NEW_COMPUTER ? addAhead : more ? ahead(more) : undefined };
     const aria = sub ? label + " · " + sub : label;
     return (
       <ListRow
@@ -220,10 +225,9 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
         label={<span className="min-w-0 truncate">{label}</span>}
         sub={sub}
         end={
-          (value || !wide) && (
+          value && (
             <span className="flex shrink-0 items-center gap-1.5 pr-1 text-xs text-ink-3 tabular-nums">
               {value}
-              {!wide && <ChevronRight size={15} className="text-ink-4" aria-hidden />}
             </span>
           )
         }
@@ -232,7 +236,18 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
     );
   };
 
-  const icon = (I: LucideIcon, x: Exclude<Top, "me">) => <I size={16} className="shrink-0" style={{ color: TONES[x] }} />;
+  const railItem = (x: string, iconEl: ReactNode, item: string | { name: string; sub?: string }, mark?: "err" | "need", more?: () => void) => {
+    const label = typeof item === "string" ? item : item.name;
+    const sub = typeof item === "string" ? undefined : item.sub;
+    const aria = sub ? label + " · " + sub : label;
+    const extra = x === NEW_COMPUTER ? addAhead : more ? ahead(more) : undefined;
+    return <RailKey key={x} label={aria} icon={iconEl} on={lit === x} mark={mark} onClick={() => pick(x)} extra={extra} />;
+  };
+
+  const icon = (I: LucideIcon, x: Exclude<Top, "me">) => <I size={15} className="shrink-0" style={{ color: TONES[x] }} />;
+  const railIcon = (I: LucideIcon, x: Exclude<Top, "me">) => <I size={16} className="shrink-0" style={{ color: TONES[x] }} />;
+
+  // Desktop sidebar navigation tree: mirrors the session sidebar's collapsible groups + rows.
   const list = (
     <div className="flex flex-col pb-4">
       <Group first>
@@ -241,10 +256,9 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
           bare
           flip="settings:me"
           face
-          icon={<Avatar src={me?.avatar} name={me?.name ?? ""} size={FACE} pattern={me?.id} />}
-          label={<span className="min-w-0 truncate">{me?.name}</span>}
-          end={!wide && <ChevronRight size={15} className="pr-1 text-ink-4" aria-hidden />}
-          selected={wide && lit === "me"}
+          icon={<Avatar src={me?.avatar} name={me?.name ?? ""} size={32} pattern={me?.id} />}
+          label={<span className="min-w-0 truncate font-medium">{me?.name}</span>}
+          selected={lit === "me"}
           onClick={() => pick("me")}
         />
       </Group>
@@ -272,7 +286,7 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
               "requests",
               icon(Inbox, "requests"),
               t("manage.requests"),
-              needs.length > 0 && <span className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-need px-1 text-[11px] font-medium text-on-ink">{needs.length}</span>,
+              needs.length > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10.5px] font-medium text-on-ink">{needs.length}</span>,
             )}
           {bash && row("secrets", icon(KeyRound, "secrets"), t("manage.secrets"), n(secrets?.length ?? 0))}
         </Group>
@@ -283,9 +297,60 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
           {row("apps", icon(Bot, "apps"), t("settings.apps"), n(apps.length))}
         </Group>
       )}
-      <Group title={t("manage.connectedComputers")}>{computerRows.map((m) => row(m.key, icon(m.icon, "machines"), m))}</Group>
-      {linkRows.length > 0 && <Group title="Link">{linkRows.map((m) => row(m.key, icon(m.icon, "machines"), m, undefined, m.prefetch))}</Group>}
+      <Group title={t("manage.connectedComputers")} open={!folded.computers} onToggle={() => toggleGroup("computers")}>
+        {computerRows.map((m) => row(m.key, icon(m.icon, "machines"), m))}
+      </Group>
+      {linkRows.length > 0 && (
+        <Group title="Link" open={!folded.links} onToggle={() => toggleGroup("links")}>
+          {linkRows.map((m) => row(m.key, icon(m.icon, "machines"), m, undefined, m.prefetch))}
+        </Group>
+      )}
     </div>
+  );
+
+  // Mobile left floating frosted icon rail: instant single-thumb switching without overview drill-down.
+  const rail = (
+    <nav data-settings-rail="" aria-label={t("nav.me")} className="glass thick float no-bar flex w-12 shrink-0 flex-col items-center gap-0.5 overflow-y-auto rounded-[22px] px-1 py-2">
+      <RailKey label={me?.name ?? t("nav.me")} icon={<Avatar src={me?.avatar} name={me?.name ?? ""} size={28} pattern={me?.id} />} on={lit === "me"} onClick={() => pick("me")} />
+      {(manages || bash) && (
+        <>
+          <RailSep />
+          {railItem("ir", railIcon(Server, "ir"), "Iridium", bash && update?.available ? "err" : undefined)}
+          {bash && railItem("roles", railIcon(IdCard, "roles"), t("role.title"), undefined, rolesBoardAhead)}
+          {bash && railItem("agents", railIcon(Cpu, "agents"), "Agent")}
+        </>
+      )}
+      <RailSep />
+      {railItem("looks", railIcon(Palette, "looks"), t("settings.looks"))}
+      {railItem("cache", railIcon(HardDrive, "cache"), t("cache.title"), undefined, cacheAhead)}
+      <InstallRow rail />
+      {(bash || (manages && (needs.length > 0 || held))) && (
+        <>
+          <RailSep />
+          {(needs.length > 0 || held) && railItem("requests", railIcon(Inbox, "requests"), t("manage.requests"), needs.length > 0 ? "need" : undefined)}
+          {bash && railItem("secrets", railIcon(KeyRound, "secrets"), t("manage.secrets"))}
+        </>
+      )}
+      {(manages || bash) && (
+        <>
+          <RailSep />
+          {manages && railItem("members", railIcon(Users, "members"), t("manage.members"))}
+          {railItem("apps", railIcon(Bot, "apps"), t("settings.apps"))}
+        </>
+      )}
+      <RailSep />
+      <section aria-label={t("manage.connectedComputers")} className="flex flex-col items-center gap-0.5">
+        {computerRows.map((m) => railItem(m.key, railIcon(m.icon, "machines"), m))}
+      </section>
+      {linkRows.length > 0 && (
+        <>
+          <RailSep />
+          <section aria-label="Link" className="flex flex-col items-center gap-0.5">
+            {linkRows.map((m) => railItem(m.key, railIcon(m.icon, "machines"), m, undefined, m.prefetch))}
+          </section>
+        </>
+      )}
+    </nav>
   );
 
   const page =
@@ -335,34 +400,79 @@ export function SettingsWindow({ tab, theme, setTheme }: { tab?: SettingsTab; th
 
   useEffect(() => void (cur !== "requests" && secretNow()?.at === NEED_HERE && showSecret(null)), [cur]);
   useEffect(() => () => void (secretNow()?.at === NEED_HERE && showSecret(null)), []);
-  const canBack = wide ? at.length > 1 : at.length > 0;
-  const nav = { open, back: canBack ? goBack : undefined };
+  const canBack = at.length > 1;
+  const nav = { open, back: canBack ? goBack : undefined, close: !wide ? onClose : undefined, compact: !wide };
   const pane = (
-    <div key={at.join(" ")} className={cn("flex min-h-0 flex-1 flex-col", (at.length > 1 || back || (!wide && at.length > 0)) && "g-slide")} data-dir={back ? "back" : undefined}>
+    <div key={at.join(" ")} className={cn("flex min-h-0 flex-1 flex-col", (at.length > 1 || back) && "g-slide")} data-dir={back ? "back" : undefined}>
       <Nav.Provider value={nav}>
-        <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-6">
-          <div className="mx-auto flex w-full max-w-150 flex-1 flex-col">{page}</div>
+        <div className={cn("no-bar flex min-h-0 flex-1 flex-col overflow-y-auto", wide ? "px-6 pb-10" : "px-3.5 pb-6")}>
+          <div className={cn("mx-auto flex w-full flex-1 flex-col", wide ? "max-w-[680px]" : "max-w-150")}>{page}</div>
         </div>
       </Nav.Provider>
     </div>
   );
   return (
     <div ref={root} className="settings-scope relative flex min-h-0 flex-1 flex-col">
-      <Dialog.Title className="sr-only">{t("nav.me")}</Dialog.Title>
+      {fullPage ? <h1 className="sr-only">{t("nav.me")}</h1> : <Dialog.Title className="sr-only">{t("nav.me")}</Dialog.Title>}
       {wide ? (
-        <div className="grid min-h-0 flex-1 grid-cols-[calc(200px*var(--s))_minmax(0,1fr)]">
-          <div className="no-bar flex min-h-0 flex-col overflow-y-auto border-r border-rail-edge bg-rail px-2 pt-3">{list}</div>
-          {pane}
-        </div>
-      ) : at.length > 0 ? (
-        pane
+        fullPage ? (
+          <div data-settings-desktop="" className="flex min-h-0 flex-1 bg-paper">
+            <aside className="relative flex w-[max(236px,min(var(--sidebar-w,272px),320px))] shrink-0 flex-col border-r border-rail-edge bg-rail select-none [--row-bg:var(--rail)]">
+              <div data-app-drag className="flex h-12 shrink-0 items-center gap-1.5 px-2.5">
+                {onClose && (
+                  <IconKey label={t("nav.back")} onClick={onClose} className="size-8 shrink-0">
+                    <ChevronLeft size={17} />
+                  </IconKey>
+                )}
+                <span className="min-w-0 truncate text-sm font-semibold text-ink">{t("nav.me")}</span>
+              </div>
+              <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-1">{list}</div>
+            </aside>
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-paper">{pane}</div>
+          </div>
+        ) : (
+          <div className="grid min-h-0 flex-1 grid-cols-[204px_minmax(0,1fr)]">
+            <div className="no-bar flex min-h-0 flex-col overflow-y-auto border-r border-rail-edge bg-rail px-2 pt-3 [--row-bg:var(--rail)]">{list}</div>
+            {pane}
+          </div>
+        )
       ) : (
-        <div data-settings-overview="" className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pt-12">
-          {list}
+        <div
+          data-settings-mobile=""
+          className={cn(
+            "flex min-h-0 flex-1 items-stretch gap-2",
+            fullPage ? "px-2.5 pt-[max(10px,env(safe-area-inset-top))] pb-[calc(68px+max(10px,env(safe-area-inset-bottom)))]" : "p-2",
+          )}
+        >
+          {rail}
+          <div data-settings-card="" className="float flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[22px] bg-paper">
+            {pane}
+          </div>
         </div>
       )}
     </div>
   );
+}
+
+/** A compact icon button in the mobile floating side rail. */
+function RailKey({ label, icon, on, mark, onClick, extra }: { label: string; icon: ReactNode; on: boolean; mark?: "err" | "need"; onClick?: () => void; extra?: Record<string, unknown> }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-current={on || undefined}
+      onClick={onClick}
+      {...extra}
+      className={cn("g-press relative grid size-9.5 shrink-0 place-items-center rounded-[14px] text-ink-2", on ? "g-picked text-ink" : "hover:g-picked")}
+    >
+      {icon}
+      {mark && <span className={cn("absolute top-1.5 right-1.5 size-1.75 rounded-full shadow-[0_0_0_1.5px_var(--paper)]", mark === "err" ? "bg-err" : "bg-need")} aria-hidden />}
+    </button>
+  );
+}
+
+function RailSep() {
+  return <span aria-hidden className="my-1 h-px w-4.5 shrink-0 bg-edge" />;
 }
 
 /** The lines' icons' colours: calm, apart from each other, as readable on paper as on the dark
@@ -381,12 +491,27 @@ const TONES: Record<Exclude<Top, "me">, string> = {
   apps: tone(275),
 };
 
-/** The final group names the machines in the settings sidebar. */
-function Group({ first, title, children }: { first?: boolean; title?: string; children: ReactNode }) {
+/** A group in the settings sidebar: matches the session sidebar's collapsible groups when titled,
+ *  or uses a quiet hairline separator between untitled blocks. */
+function Group({ first, title, open = true, onToggle, children }: { first?: boolean; title?: string; open?: boolean; onToggle?: () => void; children: ReactNode }) {
   return (
-    <section aria-label={title} className={cn("flex flex-col", !first && "pt-4")}>
-      {title && <span className="mb-1 px-2 text-[length:calc(11px*var(--s))] leading-4 text-ink-4">{title}</span>}
-      {children}
+    <section aria-label={title} className="flex flex-col">
+      {!first && <div aria-hidden className="mx-2 my-1.5 h-px bg-edge opacity-70" />}
+      {title &&
+        (onToggle ? (
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={open}
+            className="g-press mb-0.5 flex h-6 items-center gap-1 rounded-md px-2 text-left text-[11px] font-medium text-ink-3 hover:text-ink-2"
+          >
+            <ChevronRight size={11} className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-2) ease-(--ease-out)", open && "rotate-90")} />
+            <span className="min-w-0 truncate">{title}</span>
+          </button>
+        ) : (
+          <span className="mb-1 px-2 text-[11px] font-medium leading-4 text-ink-4">{title}</span>
+        ))}
+      {open && children}
     </section>
   );
 }
@@ -618,12 +743,13 @@ function CachePage() {
 /** 安装为应用 (install.ts), a line of the list where the page may be installed, doing it at once:
  *  the browser's own prompt; where the browser keeps it in its own menu (iOS, Safari on a Mac),
  *  that menu's name at its right, nothing to press. */
-function InstallRow() {
+function InstallRow({ rail }: { rail?: boolean }) {
   const how = useInstall();
   if (!how) return null;
   const phone = matchMedia("(pointer: coarse)").matches;
   const label = t(how === "key" ? (phone ? "settings.install" : "settings.installApp") : how === "ios" ? "settings.install" : "settings.installDock");
   const glyph = phone ? <SquarePlus size={16} className="shrink-0 text-ink-2" /> : <MonitorDown size={16} className="shrink-0 text-ink-2" />;
+  if (rail) return <RailKey label={label} icon={glyph} on={false} onClick={how === "key" ? () => void install() : undefined} />;
   return (
     <ListRow
       depth={0}
@@ -702,7 +828,12 @@ function Seen({ online, at }: { online: boolean; at: number }) {
 function Head({ name, figures, keys, avatar }: { name: ReactNode; figures?: ReactNode; keys?: ReactNode; avatar?: ReactNode }) {
   const nav = useContext(Nav);
   return (
-    <div className="page-head sticky top-0 z-10 -mx-4 flex min-h-17 items-center gap-3 px-4 pt-1 pb-3">
+    <div
+      className={cn(
+        "sticky top-0 z-10 flex items-center gap-2.5",
+        nav.compact ? "-mx-3.5 min-h-12 border-b border-edge/60 bg-paper/95 px-3.5 py-2 backdrop-blur-md" : "page-head -mx-6 min-h-14 px-6 pt-3 pb-2.5",
+      )}
+    >
       {nav.back && (
         <IconKey label={t("nav.back")} onClick={nav.back} className="-ml-1.5 size-8 shrink-0">
           <ChevronLeft size={17} />
@@ -711,8 +842,13 @@ function Head({ name, figures, keys, avatar }: { name: ReactNode; figures?: Reac
       {avatar && <span className="grid shrink-0 place-items-center">{avatar}</span>}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="min-w-0 flex-1 text-[length:calc(22px*var(--s))] leading-tight font-semibold break-words">{name}</span>
+          <span className={cn("min-w-0 flex-1 leading-tight font-semibold break-words", nav.compact ? "text-base" : "text-[18px]")}>{name}</span>
           {keys}
+          {nav.close && (
+            <IconKey label={t("nav.close")} onClick={nav.close} data-window-close="" className="-mr-1 size-8 shrink-0">
+              <X size={16} />
+            </IconKey>
+          )}
         </div>
         {figures && <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-3 tabular-nums">{figures}</div>}
       </div>
@@ -720,12 +856,12 @@ function Head({ name, figures, keys, avatar }: { name: ReactNode; figures?: Reac
   );
 }
 
-/** A block of fields: apart from the next by its room alone, no line between (kumo, 2026-12-05). */
+/** A block of fields in a crisp pure-paper hairline container (no-grey compliant). */
 function Block({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <section className="flex flex-col py-2">
-      {title && <span className="pt-1 text-[length:calc(11px*var(--s))] leading-4 text-ink-4">{title}</span>}
-      {children}
+      {title && <span className="px-2 pb-1.5 text-[11px] font-medium leading-4 text-ink-3">{title}</span>}
+      <div className="settings-group flex flex-col px-1 py-0.5">{children}</div>
     </section>
   );
 }
