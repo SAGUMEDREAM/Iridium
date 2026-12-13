@@ -55,6 +55,7 @@ import { usePx } from "./chat/size";
 import { badgeSize, isFar, nodeIn, nodeOf, type NodeInfo } from "./node";
 import { useNodeRows } from "./noderows";
 import { NodeGroupMark, NodeGroupState, NodeOn, useNode } from "./nodebadge";
+import { closeAnySwipe, SwipeRow, type SwipeAction } from "./swipe";
 
 const STEP = 18;
 /** The deepest a folder is drawn in: those deeper are drawn as deep, the sidebar being narrow. */
@@ -497,6 +498,7 @@ export function Sidebar(p: Props) {
     pickAnchor.current = undefined;
   }, []);
   const startPick = useCallback((s: Session) => {
+    closeAnySwipe(true);
     setPickArchived(!!s.archived);
     setPicked(new Set([s.id]));
     pickAnchor.current = s.id;
@@ -579,6 +581,7 @@ export function Sidebar(p: Props) {
         pickDisabled={picking && !canPick(s, pickArchived)}
         onTogglePick={togglePick}
         onStartPick={startPick}
+        swipe={p.phone}
       />
     </Fragment>
   );
@@ -790,6 +793,7 @@ export function Sidebar(p: Props) {
       pickDisabled={picking && !canPick(x.s, pickArchived)}
       onTogglePick={togglePick}
       onStartPick={startPick}
+      swipe={p.phone}
     />
   );
   const favMoreShown = favRest > 0 || (favOpen && favFold.less);
@@ -1103,14 +1107,18 @@ function useInboxData() {
 /** Inbox list body shared between the desktop PopSurface and the mobile bottom Sheet. */
 export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | "chatCode"> & { close: () => void; sheet?: boolean }) {
   const { loose, needs, otherNeeds, askedNow, done, going, n, unreadDone, lit } = useInboxData();
-  const row = (s: Session, asked = false) => <SessionRow key={`in:${s.id}`} s={s} depth={0} flip={`in:${s.id}`} selected={p.selected === s.id} onSelect={p.onSelect} chatCode={p.chatCode} asked={asked} kidsAt={lit.has(s.id)} />;
+  const row = (s: Session, asked = false) => <SessionRow key={`in:${s.id}`} s={s} depth={0} flip={`in:${s.id}`} selected={p.selected === s.id} onSelect={p.onSelect} chatCode={p.chatCode} asked={asked} kidsAt={lit.has(s.id)} swipe={!!p.sheet} />;
   const readAll = () => void Promise.all(unreadDone.map((s) => markRead(s.id))).catch((e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
   return (
     <div
       role="tree"
       aria-label={t("nav.inbox")}
       className={cn("flex flex-col", p.sheet && "no-bar h-full overflow-y-auto px-2 pb-2")}
-      onClickCapture={(e) => (e.target as Element).closest("[data-flip]") && p.close()}
+      onClickCapture={(e) => {
+        const el = e.target as Element;
+        if (el.closest("[data-swipe-actions], [data-swipe-open]")) return;
+        if (el.closest("[data-flip]")) p.close();
+      }}
     >
       {loose.length + needs.length > 0 && <InboxPart tone="bg-need" label={t("inbox.needs")} />}
       {loose.map((c) => (
@@ -1302,7 +1310,7 @@ function Chevron({ state, onClick }: { state?: "open" | "closed"; onClick?: () =
 
 type RowProps = {
   depth: number;
-  flip: string;
+  flip?: string;
   chevron?: "open" | "closed";
   /** Open or not, for a row whose icon says it (a folder, the archive) and has no chevron. */
   expanded?: boolean;
@@ -1796,7 +1804,7 @@ function RowFace({ s, group, one, unread, quiet, wine }: { s: Session; group?: S
  *  sheet turned drew every row, its menu and its tip, again (the user, 2026-11-08). */
 /** said: a message of it the search found (jump.tsx), under its name and at its time in place
  *  of the last said. */
-export const SessionRow = memo(function SessionRow({ s, where, depth, flip, selected, onSelect, chatCode, kidsAt, asked, machineShown, lane, anyLane, place, pinLine, pinFolder, option, said, groupOff, picking, picked, pickDisabled, onTogglePick, onStartPick }: { s: Session; where?: string; depth: number; flip: string; selected: boolean; onSelect: (id: string) => void; chatCode: () => void; kidsAt?: boolean; asked?: boolean; machineShown?: boolean; lane?: string; anyLane?: boolean; place?: (id: string, target: Session, edge: Edge, lane: string) => void; pinLine?: string; pinFolder?: (path: string, lane: string) => void; option?: string; said?: { line: ReactNode; at: number }; groupOff?: boolean; picking?: boolean; picked?: boolean; pickDisabled?: boolean; onTogglePick?: (id: string, shift: boolean) => void; onStartPick?: (s: Session) => void }) {
+export const SessionRow = memo(function SessionRow({ s, where, depth, flip, selected, onSelect, chatCode, kidsAt, asked, machineShown, lane, anyLane, place, pinLine, pinFolder, option, said, groupOff, picking, picked, pickDisabled, onTogglePick, onStartPick, swipe }: { s: Session; where?: string; depth: number; flip: string; selected: boolean; onSelect: (id: string) => void; chatCode: () => void; kidsAt?: boolean; asked?: boolean; machineShown?: boolean; lane?: string; anyLane?: boolean; place?: (id: string, target: Session, edge: Edge, lane: string) => void; pinLine?: string; pinFolder?: (path: string, lane: string) => void; option?: string; said?: { line: ReactNode; at: number }; groupOff?: boolean; picking?: boolean; picked?: boolean; pickDisabled?: boolean; onTogglePick?: (id: string, shift: boolean) => void; onStartPick?: (s: Session) => void; swipe?: boolean }) {
   useLang();
   const machines = useMachines();
   const unread = useUnread(s.id);
@@ -1855,7 +1863,7 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
   const rest = useRef<number | undefined>(undefined);
   // Held and moved: dragged among those beside it, as with a mouse (reorder.ts touchDrag); one out
   // of its place (a search's, another Iridium's channel) only to a chat, to be named there.
-  const lp = useLongPress((p) => !picking && setMenuAt({ x: p.x, y: p.y }), { onHeldMove: !renaming && !picking ? (row, from, pid) => (setMenuAt(null), touchDrag({ kind: "s", id: s.id, lane: lane && place && !far ? lane : AWAY }, row, from, pid)) : undefined });
+  const lp = useLongPress((p) => !picking && (closeAnySwipe(), setMenuAt({ x: p.x, y: p.y })), { onHeldMove: !renaming && !picking ? (row, from, pid) => (closeAnySwipe(true), setMenuAt(null), touchDrag({ kind: "s", id: s.id, lane: lane && place && !far ? lane : AWAY }, row, from, pid)) : undefined });
   // A session is no chat (kumo, 2026-12-06): pressed, its record in the window over the page
   // (上下文, recordopen.ts), fetched ahead as a channel's chat is.
   const record = !s.channel && !s.subagent;
@@ -1878,6 +1886,7 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
     onContextMenu: (e: React.MouseEvent) => {
       if (picking || lp.onContextMenu(e) || !own(e)) return;
       e.preventDefault();
+      closeAnySwipe();
       setMenuAt({ x: e.clientX, y: e.clientY });
     },
   };
@@ -1956,86 +1965,97 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
       {picked && <Check size={11} strokeWidth={3} />}
     </span>
   ) : undefined;
+  const swipeOn = !!swipe && !picking && !renaming && !option && !s.id.startsWith(MAKING);
+  const swipeActs = swipeOn ? sessionSwipeActions(s, { full, unread, at: !!at }) : [];
+  const rowEl = (
+    <Row
+      depth={depth}
+      flip={swipeActs.length ? undefined : flip}
+      selected={picking ? !!picked : selected}
+      // One being made (pending.ts making): nothing to open yet.
+      onClick={(e) => {
+        if (picking) {
+          if (!pickDisabled) onTogglePick?.(s.id, e.shiftKey);
+          return;
+        }
+        if (!renaming && !s.id.startsWith(MAKING)) (record ? showRecord(s.id, title) : onSelect(s.id));
+      }}
+      faded={(picking && pickDisabled) || s.archived || farOff || groupOff}
+      aria={`${title}, ${told}${s.color ? `, ${t("color.tagged", { color: t(`color.${s.color}`) })}` : ""}${unread ? `, ${t("status.unreadCount", { n: badge(unread) })}` : ""}${at ? `, ${t(at.everyone ? "row.atAll" : "row.atMe")}` : ""}${quiet ? `, ${t("menu.quiet")}` : ""}`}
+      lead={pickBox}
+      icon={
+        <Tip label={[multi ? multi.map((a, i) => `${agentName(members?.[i]?.agent ?? a.agent ?? s.agent)} ${a.nick ?? ""}`.trim()).join(", ") : agentName(one?.agent ?? s.agent), machine?.name, s.subagent && t("row.subagent"), away ? t("status.offline") : status !== "idle" && told].filter(Boolean).join(" · ")} side="bottom">
+          <span className="relative grid">
+            <RowFace s={s} group={multi?.map(faceOf)} one={one} unread={unread} quiet={(quiet && !at) || !!s.archived} wine={status === "compacting"} />
+            {/* At another computer (out of its group): its owner's face on the corner (kumo, 2026-12-08). */}
+            {remote && <OwnerBadge m={machine} size={badgeSize(36)} />}
+            {/* Another Iridium's: its node's badge; a session it runs for this one only out of its
+                group (its group's row says it there), a channel of its in its group too. */}
+            {(!machineShown || far) && !s.subagent && (nodeOf(s) || far) && <NodeOn of={s} size={36} />}
+            {/* A subagent: no word for it, a small agent badge on the logo's corner (the user, 2026-11-06). */}
+            {s.subagent && (
+              <span role="img" aria-label={t("row.subagent")} className="absolute -right-0.5 -bottom-0.5 grid size-3.25 place-items-center rounded-full text-ink-2" style={{ background: "var(--row-bg, var(--paper))" }}>
+                <Bot size={9} strokeWidth={2.5} />
+              </span>
+            )}
+          </span>
+        </Tip>
+      }
+      label={
+        renaming ? (
+          <Rename s={s} done={() => setRenaming(false)} />
+        ) : (
+          <span className="flex min-w-0 items-baseline">
+            <Marked color={s.color}>{untitled(s) ? <span className="text-ink-3">{title}</span> : <span className={jeb(title)}>{title}</span>}</Marked>
+            {/* Its folder gone (docs/channels.md "路径不存在"): said faintly after its name. */}
+            {s.gone && <span className="ml-1.5 shrink-0 text-xs font-normal text-ink-4">{t("row.gone")}</span>}
+            {/* Lifted to the middle of the name's glyphs (the user, 2026-11-10). */}
+            {remote && machine && <MachineFace m={machine} size={14} className={cn("ml-1.5 -translate-y-[1.5px] self-center", !machine.online && "opacity-50 grayscale")} />}
+            {where && (
+              <Tip label={tilde(s.cwd)} side="bottom">
+                <span className="ml-1.5 max-w-[35%] shrink-0 truncate text-xs font-normal text-ink-3">{where.startsWith("/") ? tilde(where) : shownPath(where, machines).label}</span>
+              </Tip>
+            )}
+          </span>
+        )
+      }
+      end={end}
+      sub={
+        said ? (
+          said.line
+        ) : s.channel && s.needs ? (
+          <>
+            {at && <span className="text-err">{t(at.everyone ? "row.atAll" : "row.atMe")} </span>}
+            {myNeed ? (
+              <span className="text-need">{s.needs}</span>
+            ) : (
+              <span className="text-ink-3">{s.needsNames?.length ? t("status.needsWho", { who: s.needsNames.join("、"), text: s.needs }) : s.needs}</span>
+            )}
+          </>
+        ) : at ? (
+          <>
+            <span className="text-err">{t(at.everyone ? "row.atAll" : "row.atMe")}</span>
+            {line ? ` ${line}` : ""}
+          </>
+        ) : (
+          line
+        )
+      }
+      face
+      dim={dim}
+      option={option}
+      extra={{ ...lp, ...hover, ...drag, onClickCapture: lp.onClickCapture }}
+    />
+  );
   return (
     <>
-      <Row
-        depth={depth}
-        flip={flip}
-        selected={picking ? !!picked : selected}
-        // One being made (pending.ts making): nothing to open yet.
-        onClick={(e) => {
-          if (picking) {
-            if (!pickDisabled) onTogglePick?.(s.id, e.shiftKey);
-            return;
-          }
-          if (!renaming && !s.id.startsWith(MAKING)) (record ? showRecord(s.id, title) : onSelect(s.id));
-        }}
-        faded={(picking && pickDisabled) || s.archived || farOff || groupOff}
-        aria={`${title}, ${told}${s.color ? `, ${t("color.tagged", { color: t(`color.${s.color}`) })}` : ""}${unread ? `, ${t("status.unreadCount", { n: badge(unread) })}` : ""}${at ? `, ${t(at.everyone ? "row.atAll" : "row.atMe")}` : ""}${quiet ? `, ${t("menu.quiet")}` : ""}`}
-        lead={pickBox}
-        icon={
-          <Tip label={[multi ? multi.map((a, i) => `${agentName(members?.[i]?.agent ?? a.agent ?? s.agent)} ${a.nick ?? ""}`.trim()).join(", ") : agentName(one?.agent ?? s.agent), machine?.name, s.subagent && t("row.subagent"), away ? t("status.offline") : status !== "idle" && told].filter(Boolean).join(" · ")} side="bottom">
-            <span className="relative grid">
-              <RowFace s={s} group={multi?.map(faceOf)} one={one} unread={unread} quiet={(quiet && !at) || !!s.archived} wine={status === "compacting"} />
-              {/* At another computer (out of its group): its owner's face on the corner (kumo, 2026-12-08). */}
-              {remote && <OwnerBadge m={machine} size={badgeSize(36)} />}
-              {/* Another Iridium's: its node's badge; a session it runs for this one only out of its
-                  group (its group's row says it there), a channel of its in its group too. */}
-              {(!machineShown || far) && !s.subagent && (nodeOf(s) || far) && <NodeOn of={s} size={36} />}
-              {/* A subagent: no word for it, a small agent badge on the logo's corner (the user, 2026-11-06). */}
-              {s.subagent && (
-                <span role="img" aria-label={t("row.subagent")} className="absolute -right-0.5 -bottom-0.5 grid size-3.25 place-items-center rounded-full text-ink-2" style={{ background: "var(--row-bg, var(--paper))" }}>
-                  <Bot size={9} strokeWidth={2.5} />
-                </span>
-              )}
-            </span>
-          </Tip>
-        }
-        label={
-          renaming ? (
-            <Rename s={s} done={() => setRenaming(false)} />
-          ) : (
-            <span className="flex min-w-0 items-baseline">
-              <Marked color={s.color}>{untitled(s) ? <span className="text-ink-3">{title}</span> : <span className={jeb(title)}>{title}</span>}</Marked>
-              {/* Its folder gone (docs/channels.md "路径不存在"): said faintly after its name. */}
-              {s.gone && <span className="ml-1.5 shrink-0 text-xs font-normal text-ink-4">{t("row.gone")}</span>}
-              {/* Lifted to the middle of the name's glyphs (the user, 2026-11-10). */}
-              {remote && machine && <MachineFace m={machine} size={14} className={cn("ml-1.5 -translate-y-[1.5px] self-center", !machine.online && "opacity-50 grayscale")} />}
-              {where && (
-                <Tip label={tilde(s.cwd)} side="bottom">
-                  <span className="ml-1.5 max-w-[35%] shrink-0 truncate text-xs font-normal text-ink-3">{where.startsWith("/") ? tilde(where) : shownPath(where, machines).label}</span>
-                </Tip>
-              )}
-            </span>
-          )
-        }
-        end={end}
-        sub={
-          said ? (
-            said.line
-          ) : s.channel && s.needs ? (
-            <>
-              {at && <span className="text-err">{t(at.everyone ? "row.atAll" : "row.atMe")} </span>}
-              {myNeed ? (
-                <span className="text-need">{s.needs}</span>
-              ) : (
-                <span className="text-ink-3">{s.needsNames?.length ? t("status.needsWho", { who: s.needsNames.join("、"), text: s.needs }) : s.needs}</span>
-              )}
-            </>
-          ) : at ? (
-            <>
-              <span className="text-err">{t(at.everyone ? "row.atAll" : "row.atMe")}</span>
-              {line ? ` ${line}` : ""}
-            </>
-          ) : (
-            line
-          )
-        }
-        face
-        dim={dim}
-        option={option}
-        extra={{ ...lp, ...hover, ...drag, onClickCapture: lp.onClickCapture }}
-      />
+      {swipeActs.length > 0 ? (
+        <SwipeRow flip={flip} label={title} actions={swipeActs}>
+          {rowEl}
+        </SwipeRow>
+      ) : (
+        rowEl
+      )}
       {menuEver && <SessionMenu s={s} at={menuAt} close={() => setMenuAt(null)} rename={() => setRenaming(true)} onPick={onStartPick && !picking ? () => onStartPick(s) : undefined} />}
     </>
   );
@@ -2133,6 +2153,43 @@ export function sessionActions(s: Session, rename: () => void, full = true, onPi
     { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => navigator.clipboard.writeText(s.id), t("toast.copied")) },
     ...(s.live && WORKING.has(s.status) ? [{ icon: <Square size={14} />, label: t("menu.stop"), run: run(() => api.stop(s.id), t("toast.stopped")) }] : []),
   ];
+}
+
+/** Mobile left-swipe actions for a session row: one contextual status action on the left
+ *  (mark done > mark read > pin/unpin) and archive/restore at the trailing edge. Shares the
+ *  same action functions and permission rules as sessionActions. */
+export function sessionSwipeActions(s: Session, opts: { full: boolean; unread: number; at: boolean }): SwipeAction[] {
+  const run = (f: () => Promise<unknown>, done?: string) => () =>
+    void f().then(
+      () => done && toast(done),
+      (e) => toast(t("err.action"), { error: true, description: errText(e) }),
+    );
+  const acts: SwipeAction[] = [];
+  if (!s.archived) {
+    if (s.channel && s.needs) {
+      acts.push({ key: "done", icon: <Check size={16} strokeWidth={2.25} />, label: t("menu.markDone"), tone: "done", run: run(() => clearChannelNeed(s.id)) });
+    } else if (opts.unread > 0 || opts.at) {
+      acts.push({ key: "read", icon: <CheckCheck size={16} strokeWidth={2.2} />, label: t("menu.markRead"), tone: "read", run: run(() => markRead(s.id)) });
+    } else {
+      acts.push(
+        s.pinned
+          ? { key: "unpin", icon: <PinOff size={16} />, label: t("menu.unpin"), tone: "pin", run: run(() => patchSessions(s.id, { pinned: false })) }
+          : { key: "pin", icon: <Pin size={16} />, label: t("menu.pin"), tone: "pin", run: run(() => patchSessions(s.id, { pinned: true })) },
+      );
+    }
+  }
+  if (isFar(s.id)) {
+    acts.push({ key: "archive", icon: <Archive size={16} />, label: t("menu.archive"), tone: "archive", run: run(() => patchSessions(s.id, { archived: true }), t("toast.archived")) });
+  } else if (opts.full) {
+    if (s.gone) {
+      acts.push({ key: "recheck", icon: <RotateCw size={16} />, label: t("channel.recheck"), tone: "pin", run: () => void recheck(s) });
+    } else if (s.archived) {
+      acts.push({ key: "unarchive", icon: <ArchiveRestore size={16} />, label: t("menu.unarchive"), tone: "restore", run: run(() => patchSessions(s.id, { archived: false }), t("toast.restored")) });
+    } else {
+      acts.push({ key: "archive", icon: <Archive size={16} />, label: t("menu.archive"), tone: "archive", run: run(() => patchSessions(s.id, { archived: true }), t("toast.archived")) });
+    }
+  }
+  return acts;
 }
 
 /** 重新检查: the folder of s looked at again now; still gone, said so. */

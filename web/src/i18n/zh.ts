@@ -149,6 +149,7 @@ export const zh = {
   "menu.archive": "归档",
   "menu.archiveSure": "确认归档",
   "menu.unarchive": "恢复",
+  "swipe.actions": "{name} 快捷操作",
   "menu.copyId": "复制会话 ID",
   "menu.continueInChannel": "在新频道里继续",
   "menu.stop": "停掉 agent",

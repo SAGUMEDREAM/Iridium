@@ -111,6 +111,14 @@
   --series-6: #008300;
   --series-7: #6250d6;
   --series-8: #e34948;
+
+  /* Mobile swipe-to-reveal row action tones (swipe.tsx): WCAG AA contrast with white ink. */
+  --swipe-done: oklch(0.54 0.14 150);
+  --swipe-read: oklch(0.54 0.15 250);
+  --swipe-pin: oklch(0.48 0.025 255);
+  --swipe-archive: oklch(0.58 0.16 42);
+  --swipe-restore: var(--swipe-done);
+  --swipe-ink: oklch(0.99 0 0);
 }
 
 [data-theme="dark"] {
@@ -167,6 +175,13 @@
   --ctx-3: oklch(0.66 0 0);
   --ctx-4: oklch(0.55 0 0);
   --ctx-5: oklch(0.45 0 0);
+
+  --swipe-done: oklch(0.50 0.14 150);
+  --swipe-read: oklch(0.51 0.14 250);
+  --swipe-pin: oklch(0.42 0.02 255);
+  --swipe-archive: oklch(0.54 0.15 42);
+  --swipe-restore: var(--swipe-done);
+  --swipe-ink: oklch(0.98 0 0);
 }
 
 @theme {
@@ -1395,5 +1410,42 @@ html[data-slicing="1"] * {
     align-items: center;
     padding-left: 0.875rem;
     background: linear-gradient(to right, transparent, var(--paper) 12px);
+  }
+}
+
+/* Mobile session row swipe-to-reveal (swipe.tsx): native CSS Scroll Snap with a full-width row
+   column and auto-sized trailing action buttons; `overscroll-behavior: chain` chains excess
+   scroll into the parent list without rubber-banding the revealed action strip. */
+.swipe-reveal {
+  display: grid;
+  grid-template-columns: 100% max-content;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior: auto;
+  overscroll-behavior: chain;
+}
+@supports not (scrollbar-width: none) {
+  .swipe-reveal::-webkit-scrollbar {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .swipe-reveal {
+    scroll-behavior: smooth;
+  }
+}
+.swipe-reveal-content {
+  min-width: 0;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+.swipe-reveal-panel {
+  scroll-snap-align: end;
+  scroll-snap-stop: always;
+}
+@media (forced-colors: active) {
+  .swipe-reveal-panel button {
+    border: 1px solid ButtonBorder;
   }
 }

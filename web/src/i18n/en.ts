@@ -149,6 +149,7 @@ export const en: Dict = {
   "menu.archive": "Archive",
   "menu.archiveSure": "Confirm archive",
   "menu.unarchive": "Restore",
+  "swipe.actions": "Actions for {name}",
   "menu.copyId": "Copy session ID",
   "menu.continueInChannel": "Continue in a new channel",
   "menu.stop": "Stop the agent",
