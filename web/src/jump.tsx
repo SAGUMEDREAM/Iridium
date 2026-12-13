@@ -329,7 +329,7 @@ export function Jump({ close, tree, open, chatCode }: { close: () => void; tree?
   };
 
   return (
-    <div ref={root} role="search" onMouseDown={(e) => e.target instanceof HTMLInputElement || e.preventDefault()} className="g-stagger flex min-h-0 flex-1 flex-col text-ink">
+    <div ref={root} role="search" onMouseDown={(e) => e.target instanceof HTMLInputElement || e.preventDefault()} className="flex min-h-0 flex-1 flex-col text-ink">
       <label className="g-picked mx-2 flex h-9 shrink-0 items-center gap-2 rounded-md px-2.5 pointer-coarse:h-10" style={{ "--i": 0 } as CSSProperties}>
         <Search size={15} className="shrink-0 text-ink-3" />
         <input

@@ -590,16 +590,27 @@ body {
   overscroll-behavior: contain;
 }
 
-/* Seamless cross-overlay switching on PHONE: keep the backdrop solid and skip scale-bounce
-   pumping when hopping directly between dock panels (Sheet / Usage / Terminal / Files). */
+/* Seamless cross-overlay switching on PHONE: disable Sheet slide-up/down, disable FileWindow
+   scale/fade bounce, and drop outgoing panels cleanly so switching between Sessions, Inbox,
+   Search, Usage, Terminal, and File Manager swaps strictly in place with zero upward slide. */
 @media (max-width: 519px), (max-width: 767px) and (max-aspect-ratio: 4/5) {
   :root[data-dock-swap] [data-window-shade]:not([data-ending-style]) {
     opacity: 1;
     transition: none;
   }
+  :root[data-dock-swap] .phone-sheet.g-sheet {
+    transition: none !important;
+  }
   :root[data-dock-swap] .win.g-unfold {
     transform: none !important;
-    transition: opacity 90ms var(--ease-out) !important;
+    transition: none !important;
+  }
+  :root[data-dock-swap] .win.g-unfold:is([data-closed], [data-ending-style]) {
+    opacity: 0 !important;
+  }
+  :root[data-dock-swap] :is(.phone-sheet, .win) .g-stagger > * {
+    transform: none !important;
+    transition: none !important;
   }
 }
 

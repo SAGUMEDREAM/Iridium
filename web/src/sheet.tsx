@@ -103,7 +103,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
   // down by the difference and slid up; shorter, it slides down as tall as it was, and is made
   // shorter once it is there, out of sight under the window's foot. Not as the keyboard changes
   // what dvh is: that would start it again each frame.
-  const sizeIs = `${size} ${!!raised} ${live === null ? grown : "drag"}`;
+  const sizeIs = `${size} ${name === "phone" ? false : !!raised} ${live === null ? grown : "drag"}`;
   const [sized, setSized] = useState(sizeIs);
   const glideFrom = useRef<number | null>(null);
   if (sizeIs !== sized) {
