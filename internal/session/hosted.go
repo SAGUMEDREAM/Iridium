@@ -425,7 +425,7 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 	}
 	prompt := filepath.Join(h.dir, filePrompt)
 	self := m.self(h.id)
-	self.Session, self.Lang, self.Dir, self.Auto = h.id, m.tuned().Lang, h.meta.Cwd, h.meta.Agent == api.AgentClaude
+	self.Session, self.Lang, self.Dir, self.Agent, self.Auto = h.id, m.tuned().Lang, h.meta.Cwd, string(h.meta.Agent), h.meta.Agent == api.AgentClaude
 	if self.OS == "" && !self.Remote {
 		self.OS = runtime.GOOS
 	}

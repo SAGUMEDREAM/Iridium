@@ -5,9 +5,12 @@
 // (全体成员, 全体Agent) a mark and the words, no key. One form, in a person's words and in an
 // agent's Markdown (chat/markdown.tsx, by the link lib.ts linkNicks makes of it).
 import { Popover } from "@base-ui/react/popover";
+import { useQueryClient } from "@tanstack/react-query";
 import { Bot, Users } from "lucide-react";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+import { ahead } from "../../prefetch";
 import { PopSurface } from "../../ui";
+import { cardAhead } from "./gate";
 import { Face, MemberPic } from "./face";
 import { agentID, localSession } from "../../who";
 import { Worded } from "../mention";
@@ -95,6 +98,7 @@ export function ActorLink({ a, name }: { a: Author; name: string }) {
  *  before it), an agent's colour a stroke over them (colors.tsx Marked); pressed, its card. */
 function MemberLink({ m, at }: { m: AgentRow; at?: boolean }) {
   const ch = useContext(Nicks);
+  const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const key = useRef<HTMLButtonElement>(null);
   const color = useAgentColor(m);
@@ -103,12 +107,12 @@ function MemberLink({ m, at }: { m: AgentRow; at?: boolean }) {
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         render={
-          <button ref={key} type="button" className={`${LINK} underline decoration-ink-4 underline-offset-2 hover:decoration-ink-2`}>
+          <button ref={key} type="button" {...ahead(() => cardAhead(qc, m.member))} className={`${LINK} underline decoration-ink-4 underline-offset-2 hover:decoration-ink-2`}>
             <Marked color={color} wrap>
               {at && <span className="mr-0.5 text-ink-3">@</span>}
               {m.nick}
             </Marked>
-            <span className="self-center">{localSession(m) === undefined ? <MemberPic member={m.member} name={m.nick} avatar={m.avatar} agent={m.agent || undefined} node={m.node} size={14} /> : <Face id={m.session} agent={m.agent} size={14} />}</span>
+            <span className="self-center">{localSession(m) === undefined ? <MemberPic member={m.member} name={m.nick} avatar={m.avatar} agent={m.agent || undefined} node={m.node} size={14} /> : <Face id={m.session} agent={m.agent} src={m.avatar} size={14} />}</span>
           </button>
         }
       />

@@ -41,7 +41,7 @@ func TestCheckoutConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if display, ok := DisplayShadow(r.Shadow); !ok || display != "host@A:/work/a.txt" {
+	if display, ok := DisplayShadow(r.Shadow); !ok || display != "/@ir/host@A/work/a.txt" {
 		t.Fatal(display)
 	}
 	st, err := os.Stat(r.Shadow)
@@ -100,7 +100,7 @@ func TestCheckoutConflict(t *testing.T) {
 func TestSingleFileTools(t *testing.T) {
 	e, file := fixture(t)
 	const path = "/@ir/pc@A/C/work/test.txt"
-	if got, err := Place(path); err != nil || got != "pc@A:C:/work/test.txt" {
+	if got, err := Place(path); err != nil || got != "/@ir/pc@A/C/work/test.txt" {
 		t.Fatalf("drive path %q: %v", got, err)
 	}
 	for _, bad := range []string{"/local", "/@ir/pc@A/../home/x", "/@ir/pc@A/", "/@ir/pc@A/C/../a", "/@ir/@/x"} {

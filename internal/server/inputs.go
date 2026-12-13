@@ -223,7 +223,7 @@ func (s *Server) selfText(id string) assemble.Self {
 	out := assemble.Self{Session: id, ID: ident.AgentOf(s.self, id), Name: s.ch.Name(id), Ir: s.ownName(),
 		Machine: hostName, Persona: p.Persona, IR: s.m.HasIR(id)}
 	if st, err := s.m.State(id); err == nil {
-		out.Dir = st.Cwd
+		out.Dir, out.Agent = st.Cwd, string(st.Agent)
 		if st.Computer == "" {
 			return out
 		}

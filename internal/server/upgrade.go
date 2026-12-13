@@ -87,6 +87,7 @@ var gatedUpgrades = []upgradeStep{
 	{"0.3.0-access-invites", func(s *Server) error { return s.st.UpgradeInviteAccess() }},
 	{"0.3.0-link-access", (*Server).upgradeLinkAccess},
 	{"0.3.0-drop-link-master", (*Server).upgradeDropLinkMaster},
+	{"0.3.0-ir-places", (*Server).upgradeIrPlaces},
 }
 
 // upgrade runs each step of list not yet done, in order.
@@ -804,6 +805,18 @@ var folderRef = regexp.MustCompile(`(<ir:folder/)([^<>\n]+)>|(ir:folder/)([^\s()
 // name are this node's host, host@<this one>; a node's name alone, or @<node>, that node's host,
 // host@<node>; a computer's name or ID alone, or <computer>@, a computer here, <computer>@<this
 // one>. What is stored as a key (a group's folder: <app ID>:<path>) has no names.
+func oldColonSplit(s string) (name, path string, ok bool) {
+	i := strings.IndexByte(s, ':')
+	if i <= 0 || place.IsDrive(s) {
+		return "", s, false
+	}
+	name = s[:i]
+	if strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, "~") {
+		return "", s, false
+	}
+	return name, s[i+1:], true
+}
+
 func (s *Server) upgradeAtPlaces() error {
 	ms, err := s.st.MessagesWithText("ir:folder/")
 	if err != nil {
@@ -811,7 +824,10 @@ func (s *Server) upgradeAtPlaces() error {
 	}
 	own := s.ownName()
 	whole := func(where string) string {
-		name, path, ok := place.Split(where)
+		if strings.HasPrefix(where, place.Prefix) {
+			return where
+		}
+		name, path, ok := oldColonSplit(where)
 		if !ok || place.IsDrive(where) {
 			return place.At("", own) + ":" + where
 		}
@@ -847,6 +863,43 @@ func (s *Server) upgradeAtPlaces() error {
 		fixed++
 	}
 	s.logf("server: upgrade: %d messages' places written <computer>@<node>:<path>", fixed)
+	return nil
+}
+
+// upgradeIrPlaces rewrites legacy ir:folder/<computer>@<node>:<path> links in stored messages to
+// the colon-free ir:folder//@ir/<computer>@<node>/<path> form.
+func (s *Server) upgradeIrPlaces() error {
+	ms, err := s.st.MessagesWithText("ir:folder/")
+	if err != nil {
+		return err
+	}
+	convert := func(where string) string {
+		if strings.HasPrefix(where, place.Prefix) {
+			return where
+		}
+		if name, path, ok := oldColonSplit(where); ok {
+			return place.Join(name, path)
+		}
+		return where
+	}
+	fixed := 0
+	for _, m := range ms {
+		text := folderRef.ReplaceAllStringFunc(m.Text, func(ref string) string {
+			sub := folderRef.FindStringSubmatch(ref)
+			if sub[1] != "" {
+				return sub[1] + convert(sub[2]) + ">"
+			}
+			return sub[3] + convert(sub[4])
+		})
+		if text == m.Text {
+			continue
+		}
+		if err := s.st.SetChannelMessageText(m.Channel, m.Seq, text); err != nil {
+			return err
+		}
+		fixed++
+	}
+	s.logf("server: upgrade: %d messages' places written /@ir/<computer>@<node>/<path>", fixed)
 	return nil
 }
 

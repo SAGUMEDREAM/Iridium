@@ -18,6 +18,7 @@
 // agent's mark's (hues.ts BRAND), else one its key gives; only nudged apart from one alike
 // (CARD_GAP; kumo, 2026-12-08). Pressed with a pointer, the composer keeps the keys: Enter sends the cards picked.
 import { WorkingDirectory } from "../../directory";
+import { keepPicBitmap } from "../../piccache";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
 import { Check, Pencil, Plus } from "lucide-react";
@@ -545,7 +546,7 @@ function CardKey({ c, at, hue, on, style, phone, near, press, retune }: { c: Car
         <Check size={12} strokeWidth={3} />
       </span>
       <span className={cn("relative mb-auto grid place-items-center overflow-hidden rounded-face bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", phone ? "size-12" : "size-14")}>
-        {c.avatar ? <img src={c.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={c.agent} size={phone ? 26 : 30} />}
+        {c.avatar ? <img src={c.avatar} alt="" draggable={false} onLoad={(e) => keepPicBitmap(e.currentTarget, c.avatar!, phone ? 48 : 56)} className="size-full object-cover" /> : <Logo agent={c.agent} size={phone ? 26 : 30} />}
       </span>
       <span className="relative block shrink-0 truncate text-[15px] leading-5 font-semibold">{c.name}</span>
       <small className="relative mt-0.5 flex min-w-0 items-center gap-1 text-[11.5px] leading-4 text-ink-3">
@@ -575,7 +576,7 @@ function MoreCard({ style, phone, channel, near, hue }: { style: CSSProperties; 
           {near && (
             <>
               <span className="grid size-5 shrink-0 place-items-center overflow-hidden rounded-face bg-paper shadow-[0_0_0_0.5px_var(--edge)]">
-                {near.avatar ? <img src={near.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={near.agent} size={11} />}
+                {near.avatar ? <img src={near.avatar} alt="" draggable={false} onLoad={(e) => keepPicBitmap(e.currentTarget, near.avatar!, 20)} className="size-full object-cover" /> : <Logo agent={near.agent} size={11} />}
               </span>
               <span className="min-w-0 flex-1 truncate text-left text-[11.5px] font-semibold">{near.name}</span>
               <Pencil size={11} className="shrink-0 text-ink-3" />

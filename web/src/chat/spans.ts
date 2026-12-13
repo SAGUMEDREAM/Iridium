@@ -33,7 +33,10 @@ export const spanSub = (f: () => void) => (spanSubs.add(f), () => void spanSubs.
 export const onSpans = (f: () => void) => (savedSubs.add(f), () => void savedSubs.delete(f));
 export const spanKey = (session: string, from: number) => `${session} ${from}`;
 export const spanBlocks = (session: string, from: number): Block[] | undefined => spans.get(spanKey(session, from))?.blocks;
-export const spanWhole = (session: string, from: number) => !!spans.get(spanKey(session, from))?.whole;
+export const spanWhole = (session: string, from: number, to?: number) => {
+  const sp = spans.get(spanKey(session, from));
+  return !!sp?.whole && (to === undefined || sp.to === to);
+};
 export const spanBrief = (session: string, from: number) => !!spans.get(spanKey(session, from))?.brief;
 export const spansVersion = () => spanVer;
 
@@ -57,10 +60,15 @@ export function readSteps(session: string, from: number, to?: number, want?: num
   it.coming = (async () => {
     do {
       const at = it.next;
+      const toAtStart = it.to;
       const wasWhole = it.whole;
       const p = await api.messages(session, { after: at, brief: true }, { priority: "low" } as RequestInit);
       if (p.end <= at) {
-        if (!it.whole) {
+        // Turn finished while this poll was in flight: read once more with the final boundary known.
+        if (toAtStart === undefined && it.to !== undefined && it.to > p.end) continue;
+        // While a turn is still running (toAtStart === undefined), p.end <= at only means the record
+        // has not flushed its next block yet — never seal the span whole prematurely.
+        if (toAtStart !== undefined && !it.whole) {
           it.whole = true;
           changed = true;
           told();
@@ -199,7 +207,7 @@ export function allStepsOf(blocks: Block[], running: boolean, limit?: number): S
   return out;
 }
 
-type SpanRef = { author: { kind: string; session?: string; node?: string }; work?: { from: number }; src?: { session: string; from?: number } };
+type SpanRef = { author: { kind: string; session?: string; node?: string }; work?: { from: number; steps?: number }; src?: { session: string; from?: number } };
 
 /** Collects minimal brief spans referenced by a channel's messages, for device/chats.ts to persist. */
 export function collectSpans(msgs: readonly SpanRef[]): KeptSpan[] {
@@ -207,16 +215,16 @@ export function collectSpans(msgs: readonly SpanRef[]): KeptSpan[] {
   const out: KeptSpan[] = [];
   for (const m of msgs) {
     const qualify = (s: string | undefined) => (s && m.author.kind === "agent" && m.author.node ? `${m.author.node}/${s}` : s);
-    const refs: { session: string; from: number }[] = [];
+    const refs: { session: string; from: number; hasWorkSteps: boolean }[] = [];
     if (m.work) {
       const s = qualify(m.author.kind === "agent" ? m.author.session : m.src?.session);
-      if (s) refs.push({ session: s, from: m.work.from });
+      if (s) refs.push({ session: s, from: m.work.from, hasWorkSteps: (m.work.steps ?? 0) > 0 });
     }
     if (m.src?.from !== undefined) {
       const s = qualify(m.src.session);
-      if (s) refs.push({ session: s, from: m.src.from });
+      if (s) refs.push({ session: s, from: m.src.from, hasWorkSteps: false });
     }
-    for (const { session, from } of refs) {
+    for (const { session, from, hasWorkSteps } of refs) {
       const k = spanKey(session, from);
       if (seen.has(k)) continue;
       seen.add(k);
@@ -224,7 +232,7 @@ export function collectSpans(msgs: readonly SpanRef[]): KeptSpan[] {
       if (!sp) continue;
       const blocks = briefBlocks(sp.blocks);
       const ended = sp.whole && sp.to !== undefined && sp.to > from;
-      if (!blocks.length && !ended) continue;
+      if (!blocks.length && (!ended || hasWorkSteps)) continue;
       out.push({ session, from, ...(sp.to !== undefined ? { to: sp.to } : {}), next: sp.next, whole: sp.whole, brief: true, blocks });
     }
   }

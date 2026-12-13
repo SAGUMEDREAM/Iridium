@@ -733,7 +733,7 @@ func TestFarAgentChannelLookup(t *testing.T) {
 	newRoom := func(name string) string {
 		t.Helper()
 		var room satori.Channel
-		r.b.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]string{"name": name}, "_data": map[string]string{"cwd": place.At("", r.b.s.ownName()) + ":" + r.b.work}}, &room)
+		r.b.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]string{"name": name}, "_data": map[string]string{"cwd": place.Join(place.At("", r.b.s.ownName()), r.b.work)}}, &room)
 		return room.ID
 	}
 	room, private := newRoom("second"), newRoom("private")

@@ -41,7 +41,7 @@ type Activity struct {
 	First int64 `json:"first,omitempty"`
 }
 
-// At is a with its files written as at place ("<place>:<path>"): what an agent at another
+// At is a with its files written as at place ("/@ir/<place>/<path>"): what an agent at another
 // machine changed is there, not here. "" leaves it as it is.
 func (a Activity) At(at string) Activity {
 	if at == "" || len(a.Files) == 0 {
@@ -50,7 +50,7 @@ func (a Activity) At(at string) Activity {
 	files := make([]File, len(a.Files))
 	for i, f := range a.Files {
 		if _, _, whole := place.Split(f.Path); !whole {
-			f.Path = at + ":" + f.Path
+			f.Path = place.Join(at, f.Path)
 		}
 		files[i] = f
 	}
@@ -75,7 +75,6 @@ type Call struct {
 // kinds: a tool's name, lower case, to what it does. The harnesses name the same things
 // differently (Claude Code: Bash, Edit; Codex: shell, apply_patch; pi and dsh: bash, edit).
 var kinds = map[string]string{
-	"ir_read": "read", "ir_edit": "edit", "ir_write": "write",
 	"bash": "bash", "shell": "bash", "exec_command": "bash", "local_shell": "bash", "shell_command": "bash", "exec": "bash", "container.exec": "bash", "bashoutput": "bash", "unified_exec": "bash",
 	"read": "read", "grep": "read", "glob": "read", "ls": "read", "find": "read", "read_file": "read", "list_dir": "read", "grep_files": "read", "view_image": "read", "notebookread": "read",
 	"edit": "edit", "multiedit": "edit", "write": "write", "notebookedit": "edit", "str_replace": "edit", "write_file": "write", "create": "write",
@@ -101,13 +100,6 @@ func (a *Activity) Add(c Call) {
 		return ""
 	}
 	name := strings.ToLower(c.Name)
-	// Only Iridium's file tools have the same meaning through MCP. Other
-	// servers can expose unrelated tools named read, edit or write.
-	if strings.HasPrefix(name, "mcp__") {
-		if i := strings.LastIndex(name, "__ir_"); i >= 0 {
-			name = name[i+2:]
-		}
-	}
 	switch kinds[name] {
 	case "bash":
 		a.Bash++
@@ -147,7 +139,7 @@ func (a *Activity) Add(c Call) {
 		a.Agents++
 	case "edit":
 		path := str("file_path", "path", "notebook_path")
-		add, del := lines(str("new_string", "newText", "new_str", "new_source", "new_text")), lines(str("old_string", "oldText", "old_str", "old_text"))
+		add, del := lines(str("new_string", "newText", "new_str", "new_source")), lines(str("old_string", "oldText", "old_str"))
 		if edits, ok := in["edits"].([]any); ok {
 			for _, e := range edits {
 				if m, ok := e.(map[string]any); ok {

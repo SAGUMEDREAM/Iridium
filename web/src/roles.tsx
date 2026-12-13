@@ -37,13 +37,15 @@ const rolesQ = (v: number) => ({ queryKey: ["roles", v], staleTime: 30_000, ...k
 export const farRolesQ = (node: string, channel?: string, v = 0) => ({
   queryKey: channel ? ["roles", "at", channel, node] : ["roles", v, "at", node],
   staleTime: 30_000,
-  queryFn: () => api.roles(node, channel).catch((e) => (missing(e) ? [] : Promise.reject(e))),
+  ...(channel
+    ? { queryFn: () => api.roles(node, channel).catch((e) => (missing(e) ? [] : Promise.reject(e))) }
+    : keptQuery(`roles:at:${node}`, () => api.roles(node).catch((e) => (missing(e) ? [] : Promise.reject(e))))),
 });
 /** Caller's last-used timestamps for linked nodes' agent kinds ("<node>/<agent>" -> ms). */
 export const farKindsUsedQ = (v: number) => ({
   queryKey: ["roles", v, "used", "kinds"],
   staleTime: 30_000,
-  queryFn: () => api.farKindsUsed().catch((e) => (missing(e) ? {} : Promise.reject(e))),
+  ...keptQuery("roles:used:kinds", () => api.farKindsUsed().catch((e) => (missing(e) ? {} : Promise.reject(e)))),
 });
 
 /** The roles asked for ahead (kumo, 2026-11-16: a row that comes after the "+" opened pushes

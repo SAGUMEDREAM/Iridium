@@ -80,7 +80,7 @@ func (x linkShare) out(path string) string {
 	if x.name == "" {
 		return filepath.ToSlash(path)
 	}
-	return x.at + ":" + x.fold.Page(path)
+	return place.Join(x.at, x.fold.Page(path))
 }
 
 // at is the folder B reads and writes and path as a whole path there.

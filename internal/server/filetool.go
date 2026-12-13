@@ -32,7 +32,7 @@ func (s *Server) fileTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if name, p, ok := place.Split(path); ok && !strings.Contains(name, "@") {
-		path = place.At(name, s.ownName()) + ":" + p
+		path = place.Join(place.At(name, s.ownName()), p)
 	}
 	fold, p := s.folderPlace(w, r, path)
 	if fold == nil {

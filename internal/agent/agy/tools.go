@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/kumoSleeping/iridium/internal/passthrough"
 )
 
 // names are agy's tools by the names the page knows (Claude's, pi's): seen in agy 1.5.9's
@@ -56,6 +58,8 @@ var aliases = []struct {
 func toolOf(u *update) (string, any) {
 	name := u.Name
 	if n, ok := names[name]; ok {
+		name = n
+	} else if n, ok := passthrough.CanonicalTool(name); ok {
 		name = n
 	}
 	if name == "" {

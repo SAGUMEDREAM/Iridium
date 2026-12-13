@@ -415,7 +415,10 @@ func (b satoriBackend) Forward(ctx context.Context, c satori.Caller, node, metho
 	s, cl := b.s, b.s.callerAs(c)
 	app, err := s.nodeRef(node)
 	if err == nil && app == "" {
-		err = fmt.Errorf("%w: %s is this one", errNoNode, node)
+		return nil, fmt.Errorf("%w: %s is this one", errNoNode, node)
+	}
+	if err != nil && (s.nonGuest(cl) || s.calledAt(cl) != "" || s.isLinkCaller(cl) || s.viaLink(cl)) {
+		return nil, err
 	}
 	if err := s.readsShared(cl, app); err != nil {
 		return nil, err

@@ -49,7 +49,7 @@ type farRig struct {
 func newFarRig(t *testing.T) *farRig { return newFarRigAt(t, start(t)) }
 
 // atA is path p at A's host, written whole, as A's agent writes it.
-func (r *farRig) atA(p string) string { return place.At("", r.a.s.ownName()) + ":" + p }
+func (r *farRig) atA(p string) string { return place.Join(place.At("", r.a.s.ownName()), p) }
 
 // newFarRigAt is newFarRig with a as A.
 func newFarRigAt(t *testing.T, a *live) *farRig {
@@ -71,7 +71,7 @@ func newFarRigAt(t *testing.T, a *live) *farRig {
 		t.Fatal(err)
 	}
 	rm := pairLink(t, a, b)
-	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: place.At("", b.s.ownName()) + ":" + b.work, Text: "first"})
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: place.Join(place.At("", b.s.ownName()), b.work), Text: "first"})
 	b.waitReply("web", ch, "ok: first")
 	var ms api.ChannelMembers
 	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: rm.App, Agent: "claude", Nick: "helper"}, &ms)
@@ -142,7 +142,7 @@ func (r *farRig) sh(line string) (int, string) {
 }
 
 func (r *farRig) link(p string) (int, string) {
-	return r.ir("POST", "/v1/internal/links", api.AttachPath{Path: "box@Bee:" + p})
+	return r.ir("POST", "/v1/internal/links", api.AttachPath{Path: place.Join("box@Bee", p)})
 }
 
 // grants are B's computer_grant needs.
@@ -302,7 +302,7 @@ func TestFarAgentCallersFiles(t *testing.T) {
 		b, _ := json.Marshal(apps)
 		return code, computers(string(b))
 	}
-	listing := "/v1/internal/files?path=" + url.QueryEscape("box@Bee:"+r.g.root)
+	listing := "/v1/internal/files?path=" + url.QueryEscape(place.Join("box@Bee", r.g.root))
 	read := func(p string) string {
 		b, _ := os.ReadFile(p)
 		return string(b)
@@ -330,21 +330,21 @@ func TestFarAgentCallersFiles(t *testing.T) {
 		t.Fatalf("the owner's turn, box listed: %d %s", code, raw)
 	}
 	// Asked by the name A gives B, answered by B's own: the one name B has in the turn.
-	if !strings.HasPrefix(l.Path, "box@Bravo:") {
+	if !strings.HasPrefix(l.Path, "/@ir/box@Bravo/") {
 		t.Fatalf("the listing's path: %q", l.Path)
 	}
-	if code, raw := cp("box@Bee:"+filepath.Join(r.g.root, "note.txt"), r.atA(here)); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(here, "note.txt")) != "hello from box" {
+	if code, raw := cp(place.Join("box@Bee", filepath.Join(r.g.root, "note.txt")), r.atA(here)); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(here, "note.txt")) != "hello from box" {
 		t.Fatalf("the owner's turn, ir cp from box: %d %s", code, raw)
 	}
-	if code, raw := cp(r.atA(filepath.Join(here, "up.txt")), "box@Bee:"+r.g.root); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(r.g.root, "up.txt")) != "from A" {
+	if code, raw := cp(r.atA(filepath.Join(here, "up.txt")), place.Join("box@Bee", r.g.root)); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(r.g.root, "up.txt")) != "from A" {
 		t.Fatalf("the owner's turn, ir cp to box: %d %s", code, raw)
 	}
 	r.done(r.kumo)
 	r.call(r.kumo)
-	if code, raw := cp("box@Bee:"+filepath.Join(r.g.root, "dir"), r.atA(here)); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(here, "dir", "sub", "a.txt")) != "deep" {
+	if code, raw := cp(place.Join("box@Bee", filepath.Join(r.g.root, "dir")), r.atA(here)); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(here, "dir", "sub", "a.txt")) != "deep" {
 		t.Fatalf("the owner's turn, a folder from box: %d %s", code, raw)
 	}
-	if code, raw := cp("box@Bee:"+r.secret, r.atA(here)); code != http.StatusForbidden || !strings.Contains(raw, "not under the folders") {
+	if code, raw := cp(place.Join("box@Bee", r.secret), r.atA(here)); code != http.StatusForbidden || !strings.Contains(raw, "not under the folders") {
 		t.Fatalf("the owner's turn, ir cp from outside: %d %s", code, raw)
 	}
 	ns := r.grants()
@@ -372,10 +372,10 @@ func TestFarAgentCallersFiles(t *testing.T) {
 		if code, raw := r.ir("GET", listing, nil); code != http.StatusForbidden {
 			t.Fatalf("%s's turn, box listed: %d %s", who, code, raw)
 		}
-		if code, raw := cp("box@Bee:"+filepath.Join(r.g.root, "note.txt"), r.atA(filepath.Join(here, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, "used by its owner") {
+		if code, raw := cp(place.Join("box@Bee", filepath.Join(r.g.root, "note.txt")), r.atA(filepath.Join(here, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, "used by its owner") {
 			t.Fatalf("%s's turn, ir cp from box: %d %s", who, code, raw)
 		}
-		if code, raw := cp(r.atA(filepath.Join(here, "up.txt")), "box@Bee:"+filepath.Join(r.g.root, "theirs.txt")); code != http.StatusForbidden || !strings.Contains(raw, "used by its owner") {
+		if code, raw := cp(r.atA(filepath.Join(here, "up.txt")), place.Join("box@Bee", filepath.Join(r.g.root, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, "used by its owner") {
 			t.Fatalf("%s's turn, ir cp to box: %d %s", who, code, raw)
 		}
 		if ns := r.grants(); len(ns) != 0 {
@@ -437,7 +437,7 @@ func TestFarTurnBothSides(t *testing.T) {
 			t.Fatalf("%s's turn, ir sh B's host: %d %s", who, code, raw)
 		}
 		_ = os.Remove(filepath.Join(hereDir, "b.txt"))
-		if code, raw := cp("host@Bee:"+filepath.Join(r.b.work, "b.txt"), r.atA(hereDir)); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(hereDir, "b.txt")) != "from B's host" {
+		if code, raw := cp(place.Join("host@Bee", filepath.Join(r.b.work, "b.txt")), r.atA(hereDir)); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(hereDir, "b.txt")) != "from B's host" {
 			t.Fatalf("%s's turn, ir cp from B's host: %d %s", who, code, raw)
 		}
 		// A's computers: their owners', not this turn's.
@@ -445,7 +445,7 @@ func TestFarTurnBothSides(t *testing.T) {
 			if code, raw := run(place.At(name, a.s.ownName()), "", "true"); code != http.StatusForbidden || !strings.Contains(raw, "Yours to use") {
 				t.Fatalf("%s's turn, ir sh %s: %d %s", who, name, code, raw)
 			}
-			if code, raw := cp(place.At(name, a.s.ownName())+":/tmp/x", r.atA(hereDir)); code != http.StatusForbidden {
+			if code, raw := cp(place.Join(place.At(name, a.s.ownName()), "/tmp/x"), r.atA(hereDir)); code != http.StatusForbidden {
 				t.Fatalf("%s's turn, ir cp from %s: %d %s", who, name, code, raw)
 			}
 		}
@@ -457,7 +457,7 @@ func TestFarTurnBothSides(t *testing.T) {
 	if code, raw := r.sh("cat note.txt"); code != 200 || !strings.Contains(raw, "hello from box") || !ranAt(r.b, r.g.id) {
 		t.Fatalf("ir sh box (B's): %d %s", code, raw)
 	}
-	if code, raw := cp(r.atA(filepath.Join(hereDir, "up.txt")), "box@Bee:"+r.g.root); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(r.g.root, "up.txt")) != "from A" {
+	if code, raw := cp(r.atA(filepath.Join(hereDir, "up.txt")), place.Join("box@Bee", r.g.root)); code != 200 || strings.Contains(raw, `"error"`) || read(filepath.Join(r.g.root, "up.txt")) != "from A" {
 		t.Fatalf("ir cp to B's box: %d %s", code, raw)
 	}
 	code, raw := r.ir("GET", "/v1/internal/apps", nil)
@@ -507,7 +507,7 @@ func TestFarGreetingComputers(t *testing.T) {
 		// Give each greeting its own history. HOLD is the last message the
 		// fake agent reads, keeping the greeting active until done below.
 		var room satori.Channel
-		b.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]string{"name": "greetings"}, "_data": map[string]string{"cwd": place.At("", b.s.ownName()) + ":" + b.work}}, &room)
+		b.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]string{"name": "greetings"}, "_data": map[string]string{"cwd": place.Join(place.At("", b.s.ownName()), b.work)}}, &room)
 		if code, _ := b.send("web", room.ID, api.Send{Text: "HOLD"}); code != 200 {
 			t.Fatalf("history: HTTP %d", code)
 		}
@@ -572,7 +572,7 @@ func TestFarTurnToldNotAsked(t *testing.T) {
 	call, _ := a.s.route.WorkChannel(r.far)
 	// The one list: what kumo's turn of an agent B runs is told at B, with B's host before it.
 	who, _ := r.b.s.gate().Endpoint(r.kumo)
-	own := r.b.agentOf(r.b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: place.At("", r.b.s.ownName()) + ":" + r.b.work}))
+	own := r.b.agentOf(r.b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: place.Join(place.At("", r.b.s.ownName()), r.b.work)}))
 	_, local, _ := relayFacts{r.b.s}.Computers(own, r.b.s.gate().IdentityOf(who))
 	_, far, _ := a.s.farComputersFor(r.far, call.Ir, gate.Identity{})
 	if len(local) == 0 || len(far) == 0 || far[0].Name != "host@Bravo" || !slices.Equal(far[1:], local) {
@@ -672,7 +672,7 @@ func TestFarChannelMemberLamp(t *testing.T) {
 	t.Parallel()
 	r := newFarRig(t)
 	var other api.ChannelMembers
-	ch := r.b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: place.At("", r.b.s.ownName()) + ":" + r.b.work, Text: "second"})
+	ch := r.b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: place.Join(place.At("", r.b.s.ownName()), r.b.work), Text: "second"})
 	r.b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Session: r.far}, &other)
 	check := func(running bool) {
 		t.Helper()
@@ -1691,7 +1691,7 @@ func TestMultiNodeHoldRefCountAndTeammateMigration(t *testing.T) {
 	r.b.send("web", r.ch, api.Send{Text: "@mate warmup"})
 	r.b.waitSaid("web", r.ch, "ok: #", "warmup")
 
-	otherCh := r.b.create(200, "web", api.NewSession{Cwd: place.At("", r.b.s.ownName()) + ":" + r.b.work})
+	otherCh := r.b.create(200, "web", api.NewSession{Cwd: place.Join(place.At("", r.b.s.ownName()), r.b.work)})
 	var otherMS api.ChannelMembers
 	r.b.want(200, "web", "POST", "/v1/internal/channels/"+otherCh+"/members", api.NewMember{Node: r.a.s.self, Agent: "claude", Nick: "outsider"}, &otherMS)
 	iOut := slices.IndexFunc(otherMS.Members, func(m api.ChannelMember) bool { return m.Shown == "outsider" })

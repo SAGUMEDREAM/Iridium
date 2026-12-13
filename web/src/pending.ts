@@ -60,8 +60,10 @@ function has(list: Session[], c: Change): boolean {
 /** A field's value as the server says it: "", false and nothing are all its absence. */
 const none = (v: unknown) => (v === "" || v === false || v == null ? undefined : v);
 
+const baseList = () => server ?? getCarried<Session[]>("list")?.filter((s) => !s.id.startsWith(MAKING));
+
 const redraw = () => {
-  const base = server ?? getCarried<Session[]>("list");
+  const base = baseList();
   if (base) setCarried("list", over(base));
 };
 
@@ -107,20 +109,32 @@ export const patchSessions = (ids: string | string[], patch: SessionPatch & Part
   });
 
 let made = 0;
+let makingActive = 0;
+const bornFrom = new Map<string, string>();
+
+/** Whether a new row is currently being created in flight (making). */
+export const isMaking = () => makingActive > 0;
+/** Previous temporary flip key ("s:making:N") that settled into flip ("s:<id>"), if any. */
+export const wasFlip = (flip: string) => bornFrom.get(flip);
 
 /** A row being made (row: what it will look like), standing in the list at once; make makes it
  *  and gives its id (null: not made, said already). Made: the row stands under that id till the
  *  list has it. Not made: gone. */
 export async function making(row: Omit<Session, "id">, make: () => Promise<string | null>): Promise<string | null> {
-  const was = server ?? getCarried<Session[]>("list") ?? [];
-  const c: Change = { ids: new Set(), patch: {}, add: { ...row, id: `${MAKING}${++made}` } as Session, before: new Set(was.map((s) => s.id)), done: false };
+  const was = baseList() ?? [];
+  const tempId = `${MAKING}${++made}`;
+  const c: Change = { ids: new Set(), patch: {}, add: { ...row, id: tempId } as Session, before: new Set(was.map((s) => s.id)), done: false };
   changes.add(c);
+  makingActive++;
   redraw();
   let id: string | null = null;
   try {
     id = await make();
   } finally {
+    makingActive = Math.max(0, makingActive - 1);
     if (id) {
+      bornFrom.set(`s:${id}`, `s:${tempId}`);
+      if (bornFrom.size > 100) bornFrom.delete(bornFrom.keys().next().value!);
       c.add = { ...c.add!, id };
       settle(c);
     } else {
@@ -134,5 +148,7 @@ export async function making(row: Omit<Session, "id">, make: () => Promise<strin
 /** For the tests: nothing pending, no list known. */
 export function reset() {
   changes.clear();
+  makingActive = 0;
+  bornFrom.clear();
   server = undefined;
 }
