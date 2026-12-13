@@ -597,6 +597,9 @@ body {
     transform: none !important;
     transition: none !important;
   }
+  :is(.phone-sheet, .win)[data-sizing] {
+    transition: none !important;
+  }
 }
 
 /* Mobile permanent bottom dock (mobilecapsule.tsx): shares the exact geometry tokens of the chat

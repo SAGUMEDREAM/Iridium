@@ -49,6 +49,40 @@ export function commitPhonePanelHeight(ratio: number) {
   }
 }
 
+/** Shared top ceiling (px) for every draggable mobile bottom panel (.phone-sheet and .win). */
+function phonePanelRoof(el?: HTMLElement | null): number {
+  const bar = document.querySelector("main header")?.getBoundingClientRect().bottom ?? 0;
+  let cap = innerHeight - bar;
+  if (el) {
+    const cssMax = Number.parseFloat(getComputedStyle(el).maxHeight);
+    if (Number.isFinite(cssMax) && cssMax > 0) cap = Math.min(cap, cssMax);
+  }
+  return Math.max(minPhonePx(), cap);
+}
+
+/** Enters GPU-composited resize mode on any mobile bottom panel (.phone-sheet or .win). */
+function beginPhonePanelSizing(el: HTMLElement, most: number, fromH: number) {
+  el.setAttribute("data-sizing", "");
+  el.style.setProperty("transition", "none", "important");
+  el.style.willChange = "transform";
+  el.style.height = `${most}px`;
+  el.style.maxHeight = `${most}px`;
+  el.style.transform = `translate3d(0, ${most - fromH}px, 0)`;
+}
+
+/** Leaves GPU-composited resize mode cleanly without ever replaying .g-unfold / .g-sheet
+ *  bottom slide-up transitions: resets styles while transition:none !important is still active,
+ *  forces a synchronous style/layout flush, and only then re-enables transitions. */
+function finishPhonePanelSizing(el: HTMLElement, reset: () => void) {
+  el.style.setProperty("transition", "none", "important");
+  reset();
+  el.style.willChange = "";
+  void el.offsetHeight;
+  getComputedStyle(el).transform;
+  el.removeAttribute("data-sizing");
+  el.style.removeProperty("transition");
+}
+
 const WIN_DRAG_HEAD = 76; // top drag-resize zone on PHONE FileWindow (28px handle + 48px header)
 
 /** Centered pill drag handle along the top of every mobile bottom panel (Sheet & FileWindow).
@@ -82,7 +116,7 @@ export function usePhonePanelDrag(popupRef: RefObject<HTMLDivElement | null>, en
     let pressed = false;
     let raf = 0;
 
-    const roof = () => innerHeight - (document.querySelector("main header")?.getBoundingClientRect().bottom ?? 0);
+    const roof = (el?: HTMLElement | null) => phonePanelRoof(el);
     const noSelect = (on: boolean) => {
       const s = document.documentElement.style;
       s.userSelect = on ? "none" : "";
@@ -125,16 +159,11 @@ export function usePhonePanelDrag(popupRef: RefObject<HTMLDivElement | null>, en
         const popup = popupRef.current;
         if (!popup) return false;
         mine = true;
-        most = Math.max(minPhonePx(), roof());
+        most = roof(popup);
         floor = Math.min(most, minPhonePx());
         noSelect(true);
         getSelection()?.removeAllRanges();
-        popup.setAttribute("data-sizing", "");
-        popup.style.setProperty("transition", "none", "important");
-        popup.style.willChange = "transform";
-        popup.style.height = `${most}px`;
-        popup.style.maxHeight = `${most}px`;
-        popup.style.transform = `translate3d(0, ${most - from.h}px, 0)`;
+        beginPhonePanelSizing(popup, most, from.h);
       }
       tall = Math.max(floor, Math.min(most, from.h - dy));
       if (tall >= most - SNAP) tall = most;
@@ -152,12 +181,11 @@ export function usePhonePanelDrag(popupRef: RefObject<HTMLDivElement | null>, en
         const g = Math.abs(tall - first) <= SNAP ? 0 : tall / innerHeight;
         commitPhonePanelHeight(g);
         if (popup) {
-          popup.removeAttribute("data-sizing");
-          popup.style.height = "";
-          popup.style.maxHeight = "";
-          popup.style.transform = "";
-          popup.style.willChange = "";
-          requestAnimationFrame(() => popup.style.removeProperty("transition"));
+          finishPhonePanelSizing(popup, () => {
+            popup.style.height = "";
+            popup.style.maxHeight = "";
+            popup.style.transform = "";
+          });
         }
         noSelect(false);
         swallowClick(500);
@@ -252,13 +280,17 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
   const [drag, setDrag] = useState<number | null>(null);
   // As tall as it was left, a share of the window (0: its first height), and its px while sized.
   const [grown, setGrown] = useState(() => Math.min(1, Number(kept(KEPT + name)) || 0));
+  const skipGlide = useRef(false);
   useEffect(() => {
+    const onSync = (g: number) => {
+      skipGlide.current = true;
+      setGrown(g);
+    };
     const all = told.get(name) ?? new Set();
     told.set(name, all);
-    all.add(setGrown);
-    return () => void all.delete(setGrown);
+    all.add(onSync);
+    return () => void all.delete(onSync);
   }, [name]);
-  const skipGlide = useRef(false);
   // Left taller than the chat's top bar allows (up to the window's top, before 2026-11-25): as
   // tall as it may be, as it comes out.
   useEffect(() => {
@@ -438,15 +470,11 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
           const el = panel.current;
           if (!el) return false;
           mine = true;
-          most = Math.max(now.current.name === "phone" ? minPhonePx() : LOW, roof());
+          most = now.current.name === "phone" ? phonePanelRoof(el) : Math.max(LOW, roof());
           floor = now.current.name === "phone" ? Math.min(most, minPhonePx()) : Math.min(LOW, first);
           noSelect(true);
           getSelection()?.removeAllRanges();
-          el.setAttribute("data-sizing", "");
-          el.style.setProperty("transition", "none", "important");
-          el.style.willChange = "transform";
-          el.style.height = `${most}px`;
-          el.style.transform = `translate3d(0, ${most - from.h}px, 0)`;
+          beginPhonePanelSizing(el, most, from.h);
         }
         tall = Math.max(floor, Math.min(most, from.h - dy));
         if (tall >= most - SNAP) tall = most;
@@ -499,11 +527,11 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
             keep(KEPT + now.current.name, g ? String(g) : null);
           }
           if (el) {
-            el.removeAttribute("data-sizing");
-            el.style.willChange = "";
-            el.style.height = g ? `max(50dvh, ${g * 100}dvh)` : now.current.size === "fit" ? "" : FIRST[now.current.size];
-            el.style.transform = "translateY(calc(0% + 0px))";
-            requestAnimationFrame(() => el.style.removeProperty("transition"));
+            finishPhonePanelSizing(el, () => {
+              el.style.maxHeight = "";
+              el.style.height = g ? `max(50dvh, ${g * 100}dvh)` : now.current.size === "fit" ? "" : FIRST[now.current.size];
+              el.style.transform = "translateY(calc(0% + 0px))";
+            });
           }
         }
         noSelect(false);
