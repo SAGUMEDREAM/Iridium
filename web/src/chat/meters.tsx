@@ -25,7 +25,7 @@ import { farNode, isFar } from "../node";
 import { EffortSlider, levelName, noteLevelNames } from "./effort";
 import { hasMark, ModeMark, modeName } from "../modes";
 import { openUsage } from "../route";
-import { quotaKey, quotaRead, refreshQuota, useQuota, useReading, windowFor, windowName } from "../quota";
+import { currentWindows, quotaKey, quotaRead, refreshQuota, useQuota, useReading, windowFor, windowName } from "../quota";
 
 const k = (n: number) => (n >= 100_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`);
 
@@ -281,10 +281,9 @@ function resetIn(at: number | undefined, lang: string): string {
 
 const STALE = 15 * 60_000;
 
-/** What a window says under its bar: when it resets; one kept from an earlier read (cached: the
- *  last read lacked it) when that read was, or 已重置 once its reset time passed. */
+/** Show the reset status and, for a window missing from the last read, its read time. */
 export function windowNote(w: QuotaWindow, lang: string, now = Date.now()): string {
-  if (w.cached && w.resetsAt && w.resetsAt <= now) return t("quota.wasReset");
+  if (w.resetsAt && w.resetsAt <= now) return t("quota.wasReset");
   const time = resetIn(w.resetsAt, lang);
   const parts = time ? [t("quota.resets", { time })] : [];
   if (w.cached && w.at) parts.push(t("quota.readAt", { time: resetIn(w.at, lang) }));
@@ -454,7 +453,7 @@ export function QuotaBars({ agent, machine, session, live, using, open, onOpenCh
   const usageAhead = () => void (quota && usage && import("../usage").then((m) => m.usageAhead({ session })).catch(() => {}));
   const hold = { ...lp, onPointerDown: (e: PointerEvent) => (refresh(), usageAhead(), lp.onPointerDown(e)), onPointerEnter: refresh, onFocus: refresh, onContextMenu: (e: MouseEvent) => (e.preventDefault(), toUsage()) };
   const q: AgentQuota | undefined = session ? quota?.agents[0] : machine ? undefined : quota?.agents.filter((a) => a.agent === agent).sort((a, b) => b.at - a.at)[0];
-  const windows = (q?.windows ?? []).filter((w) => windowFor(w, using)); // all shown: no setting hides one (the user, 2026-11-06)
+  const windows = (q ? currentWindows(q) : []).filter((w) => windowFor(w, using)); // all shown: no setting hides one (the user, 2026-11-06)
   // dsh has no windows but money: its balance where the bars would be (the user, 2026-11-08).
   const balance = q?.balance ?? [];
   if (compact && (!q || (!windows.length && !balance.length))) return null;

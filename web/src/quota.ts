@@ -92,12 +92,22 @@ export function useRefreshQuota(has: readonly { agent: string }[] | undefined) {
 /** Forgets what was asked (tests). */
 export const forgetRefreshes = () => reads.clear();
 
+/** A cached response can cross a reset while the next read is pending. Apply
+ *  the same reset as SettleQuota without changing the query cache. */
+export function currentWindows(q: AgentQuota, now = Date.now()): QuotaWindow[] {
+  const windows = q.windows ?? [];
+  if (!windows.some((w) => w.resetsAt && w.resetsAt <= now)) return windows;
+  return windows.flatMap((w) => {
+    if (!w.resetsAt || w.resetsAt > now) return [w];
+    return q.planType || q.plan ? [{ ...w, percent: 0 }] : [];
+  });
+}
+
 /** The accounts read with something to show, in the agents' order (AGENTS), the newest read of
  *  one agent's accounts first. */
 export const quotaRead = (q: Quota | undefined): AgentQuota[] =>
   (q?.agents ?? [])
-    // One with a balance alone (dsh) has no windows at all: none, not null.
-    .map((a) => (a.windows ? a : { ...a, windows: [] }))
+    .map((a) => ({ ...a, windows: currentWindows(a) }))
     .filter((a) => a.windows.length > 0 || (a.balance?.length ?? 0) > 0)
     .sort((a, b) => AGENTS.indexOf(a.agent) - AGENTS.indexOf(b.agent) || b.at - a.at);
 

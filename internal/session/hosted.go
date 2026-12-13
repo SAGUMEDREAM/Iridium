@@ -187,7 +187,6 @@ type Hosted struct {
 	toolDraft  string        // the tool call draft draftN is being written as, if one is
 	toolName   string        // its tool's name
 	ready      chan struct{} // closed once the process said its use so far (attached)
-	base       *agent.Usage  // the session's use as of the last result, for each turn's share
 	file       *transcript.File
 	recordUsed time.Time // last transcript access, independent of sidebar and agent activity
 	end        int64
@@ -585,8 +584,8 @@ func (h *Hosted) adopt() error {
 	return nil
 }
 
-// attached reads the quota windows and the session's use so far, which each turn's share is
-// counted from; then ready closes. Claude answers it right after initialize, before any turn.
+// Wait for the initial quota read before the first input. Claude also learns the
+// session's starting totals from that response as it reads the output log.
 func (h *Hosted) attached(ready chan struct{}) {
 	defer close(ready)
 	ctx, cancel := context.WithTimeout(h.m.ctx, 10*time.Second)
@@ -596,11 +595,6 @@ func (h *Hosted) attached(ready chan struct{}) {
 		go h.refreshQuota() // a balance instead (dsh), not waited for
 		return
 	}
-	h.mu.Lock()
-	if h.base == nil {
-		h.base = u
-	}
-	h.mu.Unlock()
 	if len(u.Windows) > 0 {
 		h.setQuota(u, nil)
 	}
@@ -767,7 +761,7 @@ func (h *Hosted) ended(e *hold.Exit, boot bool) {
 	// What the process applied went with it: the next one is asked again.
 	h.applied, h.appliedRead = agent.Applied{}, false
 	// The next process says the session's use so far when it attaches.
-	h.newSession, h.base = false, nil
+	h.newSession = false
 	hadTurn := h.hadTurn
 	h.hadTurn = false
 	var taken []Notice
@@ -1294,13 +1288,14 @@ func (h *Hosted) onEvent(e agent.Event) {
 			})
 		}
 	case agent.TurnUsage:
-		base, from, login, model, input := h.base, h.turnFrom, h.turnLogin, cmp.Or(h.model, h.meta.Model), h.turnInput
-		if e.Total != nil {
-			h.base = e.Total
+		from, login, model, input := h.turnFrom, h.turnLogin, cmp.Or(h.model, h.meta.Model), h.turnInput
+		if h.newSession && e.Before == nil {
+			e.Before = &agent.Usage{}
 		}
+		h.newSession = false
 		h.mu.Unlock()
 		if !replay {
-			h.recordUsage(e, base, from, login, model, input)
+			h.recordUsage(e, from, login, model, input)
 		}
 		return
 	case agent.QuotaHit:

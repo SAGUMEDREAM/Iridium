@@ -435,7 +435,7 @@ func Claude() int {
 						map[string]any{"value": "haiku", "resolvedModel": "fake-haiku", "displayName": "Haiku"}}, "commands": []any{map[string]any{"name": "compact", "description": "Compact the conversation", "argumentHint": "<instructions>"}},
 						"account": map[string]any{"email": "user@example.com", "subscriptionType": "Claude Pro"}}}})
 			case "get_usage":
-				answer(id, map[string]any{"session": map[string]any{"total_cost_usd": cost, "model_usage": usage()}, "rate_limits": map[string]any{"limits": []any{map[string]any{"group": "session", "percent": 10, "resets_at": "2026-01-01T00:00:00Z"}}}})
+				answer(id, map[string]any{"session": map[string]any{"total_cost_usd": cost, "model_usage": usage()}, "rate_limits": map[string]any{"limits": []any{map[string]any{"group": "session", "percent": 10, "resets_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}}}})
 			case "get_context_usage":
 				answer(id, map[string]any{"totalTokens": 100, "maxTokens": 1000, "categories": []any{map[string]any{"id": "messages", "name": "Messages", "tokens": 100, "kind": "used"}}})
 			case "get_settings":

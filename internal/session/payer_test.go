@@ -181,7 +181,7 @@ func TestRecordUsageFallbackModel(t *testing.T) {
 	r.m.mu.Lock()
 	h := r.m.hosted[id]
 	r.m.mu.Unlock()
-	h.recordUsage(agent.TurnUsage{Tokens: agent.Tokens{Input: 10, Output: 5}}, nil, "kumo", "", "", "")
+	h.recordUsage(agent.TurnUsage{Tokens: agent.Tokens{Input: 10, Output: 5}}, "kumo", "", "", "")
 	u := r.usageOf(2)
 	if u[1].Model != "gpt-6.2-astra" {
 		t.Fatalf("fallback model = %q, want gpt-6.2-astra", u[1].Model)

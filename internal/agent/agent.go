@@ -241,12 +241,13 @@ type (
 		// Account, Plan: the login the agent runs under (Claude: e-mail, subscriptionType).
 		Account, Plan string
 	}
-	// TurnUsage is one turn's tokens, and the session's running totals as the agent counts them.
+	// TurnUsage is one turn's tokens and, where known, the session totals before and after it.
 	// CostUSD: the turn's own cost, where the agent prices each answer but keeps no totals by
 	// model (pi); nil if not known.
 	TurnUsage struct {
 		Tokens  Tokens
 		Context int // tokens the last request carried
+		Before  *Usage
 		Total   *Usage
 		CostUSD *float64
 	}
