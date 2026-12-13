@@ -42,7 +42,9 @@ import { squeeze } from "./squeeze";
 import { squeezable } from "./squeeze-fit";
 import { findSecretish } from "./secretish";
 import { ALL_AGENTS, ALL_MEMBERS, atNamesKey, callOf, insertNick, insertWords, matchAgents, startsAt, type AgentRow } from "./channel/lib";
+import { AgentPic, Face } from "./channel/face";
 import { NickList } from "./channel/nicklist";
+import { localSession } from "../who";
 import { SaveSecret } from "./savesecret";
 import { clipFrom, FWD_TYPE, sendForm } from "./fwdclip";
 import { fwdLink, hasFwd } from "./fwdlink";
@@ -176,6 +178,9 @@ type Props = {
   solo?: LiveSession;
   /** The channel's agents, which @ lists and calls by nick. */
   nicks?: AgentRow[];
+  /** Agents configured to automatically wake when the current user speaks: drawn as a quiet
+   *  visual hint (`→ [avatar] Name, ...`) inside the empty box, never sent as text. */
+  listeners?: AgentRow[];
   /** The message being answered (Satori's <quote>): shown over the words, sent with them;
    *  unquote: put it away (Esc, or once sent). edit: it is one's own being changed (编辑): the
    *  words go to onEdit as its new words, the draft before them back in the box after. */
@@ -193,7 +198,7 @@ const everyoneRows = (): AgentRow[] => [
   { session: "", member: "agent:*", agent: "" as Agent, nick: ALL_AGENTS, name: t("channel.atAgents"), status: "idle", on: [] },
 ];
 
-export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s, solo, turn, onSent, onSentDone, cycleMode, openModel, openMode, openUsage, openContext, tools, nicks, quote, unquote, onEdit, people }, ref) {
+export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s, solo, turn, onSent, onSentDone, cycleMode, openModel, openMode, openUsage, openContext, tools, nicks, listeners, quote, unquote, onEdit, people }, ref) {
   const hasSolo = !!solo;
   const multi = (nicks?.length ?? 0) > 1;
   // The quote as last shown: its row keeps its words while it shuts.
@@ -696,6 +701,35 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
             box's own letters clear over it. */}
         <div className="min-w-0 flex-1 py-[1.5px] pointer-coarse:py-[5.5px]">
         <div className="chat-input relative">
+        {!text && !composing && !!listeners?.length && (
+          <div
+            aria-hidden
+            data-composer-listeners=""
+            className={cn(
+              BOX,
+              "pointer-events-none absolute inset-0 flex items-center gap-1 overflow-hidden whitespace-nowrap text-ink-3 select-none [mask-image:linear-gradient(to_right,#000_calc(100%-16px),transparent)]",
+            )}
+          >
+            <span className="shrink-0 text-ink-4">→</span>
+            {listeners.map((a, i) => {
+              const local = localSession(a);
+              const label = a.nick || a.name;
+              return (
+                <span key={a.member} className="inline-flex shrink-0 items-center gap-1">
+                  {i > 0 && <span className="-ml-0.5 text-ink-4">,</span>}
+                  <span className="inline-flex shrink-0 opacity-75">
+                    {local !== undefined ? (
+                      <Face id={local} agent={a.agent} size={16} logo={11} src={a.avatar} />
+                    ) : (
+                      <AgentPic member={a.member} avatar={a.avatar} agent={a.agent || undefined} size={16} logo={11} />
+                    )}
+                  </span>
+                  <span>{label}</span>
+                </span>
+              );
+            })}
+          </div>
+        )}
         {marked && <MentionMarks text={text} box={box} className={BOX} names={names} />}
         <textarea
           ref={box}

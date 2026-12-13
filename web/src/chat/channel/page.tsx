@@ -51,6 +51,7 @@ import { channelLog } from "./log";
 import { doneBefore, openAsks, readMarks, type Group, type Person } from "./rows";
 import { lendActs } from "./menu";
 import { appsNamed, useRecvLabel } from "./recv";
+import { fromOf, wakesFor } from "./scripts";
 import { betweenAgents, linesOf, oldRead } from "./folds";
 import { Foldable } from "../longwords";
 import { foldsOnce, useReadTo } from "../foldstate";
@@ -160,6 +161,18 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
   const { rows: farAgents, recs: farRecs, states: farStates } = useFarAgents(id, members);
   const farSolo = farAgents.length === 1 ? farStates[0] : undefined;
   const soloState = solo ? states[0] : farSolo;
+  // Agents configured to automatically wake when the current user speaks (shown as quiet visual
+  // hint inside the empty composer: `→ [avatar] Name, ...`).
+  const listeners = useMemo(() => {
+    const seen = new Set<string>();
+    const out: AgentRow[] = [];
+    for (const a of [...agents, ...farAgents]) {
+      if (seen.has(a.member)) continue;
+      seen.add(a.member);
+      if (wakesFor(fromOf(a.on), members?.me)) out.push(a);
+    }
+    return out;
+  }, [agents, farAgents, members?.me]);
 
   // The stream carries the agents' states too, as far as it has room; the rest are asked for as
   // the list says they changed.
@@ -719,6 +732,7 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
                 s={s}
                 solo={soloState}
                 agents={agents}
+                listeners={listeners}
                 people={peopleRows}
                 quote={quote ? { n: quote.n, who: nameOf(quote), text: plain(quoteText(quote)), ...(editing ? { edit: true } : {}) } : undefined}
                 unquote={() => (setQuote(null), setEditing(false))}
@@ -744,7 +758,7 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
 
 /** The channel's composer, wired to the sole agent's /mode, /model, /usage, Shift+Tab and Esc when
  *  the channel has exactly one agent. */
-function ChannelComposer({ composer, s, solo: sole, agents, people, quote, unquote, onEdit, onSent, onSentDone, modelOpen, setModelOpen, modeOpen, setModeOpen }: { composer: React.RefObject<ComposerHandle | null>; s: LiveSession; solo?: LiveSession; agents: AgentRow[]; people: AgentRow[]; quote?: { n: number; who: string; text: string; edit?: boolean }; unquote: () => void; onEdit: (n: number, words: string) => Promise<void>; onSent: (x: Sent) => void; onSentDone: (x: Sent) => void; modelOpen: boolean; setModelOpen: (o: boolean) => void; modeOpen: boolean; setModeOpen: (o: boolean) => void }) {
+function ChannelComposer({ composer, s, solo: sole, agents, listeners, people, quote, unquote, onEdit, onSent, onSentDone, modelOpen, setModelOpen, modeOpen, setModeOpen }: { composer: React.RefObject<ComposerHandle | null>; s: LiveSession; solo?: LiveSession; agents: AgentRow[]; listeners?: AgentRow[]; people: AgentRow[]; quote?: { n: number; who: string; text: string; edit?: boolean }; unquote: () => void; onEdit: (n: number, words: string) => Promise<void>; onSent: (x: Sent) => void; onSentDone: (x: Sent) => void; modelOpen: boolean; setModelOpen: (o: boolean) => void; modeOpen: boolean; setModeOpen: (o: boolean) => void }) {
   // The sole agent's own commands, keys and model, mode and effort: one of the channel's people's,
   // a guest's too, from what it is shown of the agent (docs/api.md "身份"; its modes no bypass).
   const solo = sole;
@@ -756,6 +770,7 @@ function ChannelComposer({ composer, s, solo: sole, agents, people, quote, unquo
       solo={solo}
       turn={!!solo && turning(solo) && solo.status !== "starting"}
       nicks={agents}
+      listeners={listeners}
       people={people}
       quote={quote}
       unquote={unquote}
