@@ -31,7 +31,12 @@ func BriefPage(p api.MessagePage, mask func(string) string) api.MessagePage {
 			}
 		case api.BlockKindResult:
 			x.ID, x.Error, x.Images = b.ID, b.Error, briefImages(b.Images)
-		case api.BlockKindThinking, api.BlockKindAssistant:
+		case api.BlockKindThinking:
+			if strings.TrimSpace(b.Text) != "" {
+				// Mask before clipping: a truncated credential cannot be matched later.
+				x.Text = briefThinking(mask(b.Text))
+			}
+		case api.BlockKindAssistant:
 			if strings.TrimSpace(b.Text) != "" {
 				x.Text = "…"
 			}
@@ -40,6 +45,19 @@ func BriefPage(p api.MessagePage, mask func(string) string) api.MessagePage {
 	}
 	p.Blocks, p.Brief = out, true
 	return p
+}
+
+// briefThinking keeps one masked line of thinking prose for step rows without
+// shipping full thinking bodies.
+func briefThinking(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if s == "" {
+		return "…"
+	}
+	if len([]rune(s)) > 160 {
+		return clipRunes(s, 159) + "…"
+	}
+	return s
 }
 
 // Keep the layout and image indices without retaining pixels or private

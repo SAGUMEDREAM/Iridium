@@ -1203,7 +1203,7 @@ func TestFoldersPlacesAndQueue(t *testing.T) {
 func TestBlockListBrief(t *testing.T) {
 	r := newRig(t)
 	r.f.addSession("s1", 0)
-	r.f.addBlock("s1", api.Block{Kind: api.BlockKindThinking, Text: "private thought"})
+	r.f.addBlock("s1", api.Block{Kind: api.BlockKindThinking, Text: "**Check** SECRET\n" + strings.Repeat("x", 200)})
 	r.f.addBlock("s1", api.Block{Kind: api.BlockKindTool, ID: "c", Name: "Bash", Input: `{"command":"echo SECRET"}`, Result: &api.Result{At: "20.0", Error: true, Text: "private output"}})
 	req := map[string]any{"channel_id": "s1", "_data": map[string]bool{"brief": true}}
 	var p BidiList[Message]
@@ -1211,7 +1211,8 @@ func TestBlockListBrief(t *testing.T) {
 		t.Fatalf("brief response: %d %+v", code, p)
 	}
 	x := p.XData.Blocks[1]
-	if p.XData.Blocks[0].Text != "…" || !strings.Contains(x.Input, "echo ******") || x.Result == nil || !x.Result.Error || x.Result.Text != "" {
+	th := p.XData.Blocks[0].Text
+	if !strings.HasPrefix(th, "**Check** ****** ") || !strings.HasSuffix(th, "…") || len([]rune(th)) > 160 || !strings.Contains(x.Input, "echo ******") || x.Result == nil || !x.Result.Error || x.Result.Text != "" {
 		t.Fatalf("brief bodies: %+v", p.XData.Blocks)
 	}
 	r.f.mu.Lock()

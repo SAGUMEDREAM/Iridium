@@ -220,7 +220,7 @@ func TestBriefWork(t *testing.T) {
 	blocks = append(blocks, api.Block{At: "4.1", Kind: api.BlockKindSystem, Event: api.SystemEventCompact, Compact: &api.Compaction{Before: 50, After: 12}, Text: "private context"})
 	p := satori.BriefPage(api.MessagePage{Blocks: blocks}, strings.TrimSpace)
 	work := briefSpan(p.Blocks, "", new(int64(0)), 5, 0)
-	if len(work) != 3 || work[0].Text != "…" || work[2].Compact == nil || work[2].Compact.After != 12 || work[2].Text != "" {
+	if len(work) != 3 || work[0].Text != "private thought" || work[2].Compact == nil || work[2].Compact.After != 12 || work[2].Text != "" {
 		t.Fatalf("brief thinking: %+v", work)
 	}
 	eb := work[1]

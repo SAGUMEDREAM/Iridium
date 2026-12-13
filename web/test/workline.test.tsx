@@ -122,7 +122,7 @@ test("folded work opens and filters synchronously without fetching details; a ro
     if (path.endsWith("block.list")) {
       reads.push(req._data?.brief ? "brief" : "full");
       return Response.json({ data: [], _data: { start: 10, end: 20, brief: true, blocks: [
-        { at: "10.0", kind: "thinking", text: "…" },
+        { at: "10.0", kind: "thinking", text: "short preview" },
         { at: "12.0", kind: "tool", id: "tool", name: "Bash", input: '{"command":"short"}', result: { at: "13.0", text: "" } },
       ] } });
     }
@@ -165,7 +165,7 @@ test("folded work opens and filters synchronously without fetching details; a ro
   expect(document.querySelector("[role=dialog]")?.textContent).toContain("whole thought");
   expect(reads).toEqual(["brief", "10.0"]);
   const kept = collectSpans([{ author: { kind: "agent", session: "s-brief" }, work: { from: 10 } }]);
-  expect(kept[0]!.blocks[0]!.text).toBe("…");
+  expect(kept[0]!.blocks[0]!.text).toBe("short preview");
   expect(kept[0]!.blocks[1]!.result!.text).toBe("");
 });
 

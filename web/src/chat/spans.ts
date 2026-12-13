@@ -127,13 +127,20 @@ function briefInputClient(b: Block): string | undefined {
   return JSON.stringify(out);
 }
 
-/** Minimal rendering copy of blocks for device cache (no full tool outputs, file bodies or thinking prose). */
+function briefThinkingClient(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return "…";
+  const r = [...clean];
+  return r.length > 160 ? `${r.slice(0, 159).join("")}…` : clean;
+}
+
+/** Minimal rendering copy of blocks for device cache (no full tool outputs, file bodies or long thinking prose). */
 export function briefBlocks(blocks: readonly Block[]): Block[] {
   const results = new Map(blocks.flatMap((b) => (b.kind === "result" && b.id ? [[b.id, b] as const] : [])));
   const out: Block[] = [];
   for (const b of blocks) {
     if (b.kind === "thinking") {
-      if (b.text?.trim()) out.push({ at: b.at, kind: "thinking", ...(b.time ? { time: b.time } : {}), text: "…" });
+      if (b.text?.trim()) out.push({ at: b.at, kind: "thinking", ...(b.time ? { time: b.time } : {}), text: briefThinkingClient(b.text) });
       continue;
     }
     // A compaction in it is kept, small: the line says it with its steps (work.tsx).
