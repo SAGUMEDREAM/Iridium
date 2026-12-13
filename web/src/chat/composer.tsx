@@ -23,6 +23,7 @@ import { MARK_FOR, press } from "./bsattach";
 import { ScriptFace, useScripts } from "./channel/script";
 import { runShell, shellLine, useShellable } from "./shell";
 import { api, missing } from "../api/client";
+import { optimisticClearNeed } from "../pending";
 import type { Sent } from "../chats";
 import { t } from "../i18n";
 import { errText, toast } from "../toast";
@@ -565,7 +566,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     // quota stays your bubble, a clock by it (chats.ts waiting).
     onSent(sent);
     try {
-      const going = api.send(s.id, words, files.map((f) => f.ref), sent.input, sent.quote, content, sent.members);
+      const sendMsg = () => api.send(s.id, words, files.map((f) => f.ref), sent.input, sent.quote, content, sent.members);
+      const going = s.channel && s.needs && !/^\/\S/.test(words) ? optimisticClearNeed(s.id, sendMsg, (r) => !r.command) : sendMsg();
       sentWith(s.id, cards, going);
       const r = await going;
       sent.input = r.input || sent.input;

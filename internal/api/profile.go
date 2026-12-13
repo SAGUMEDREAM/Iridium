@@ -31,7 +31,9 @@ type Profile struct {
 	Agent     Agent  `json:"agent,omitempty"`
 	Model     string `json:"model,omitempty"`
 	Status    Status `json:"status,omitempty"`
-	Need      string `json:"need,omitempty"`
+	Need      string   `json:"need,omitempty"`
+	NeedFor   []string `json:"needFor,omitempty"`
+	NeedNames []string `json:"needNames,omitempty"`
 	// Mine: the caller may change it.
 	Mine bool `json:"mine,omitempty"`
 }

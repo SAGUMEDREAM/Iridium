@@ -39,7 +39,12 @@ func (u *ui) todoCount() int {
 	defer u.side.Unlock()
 	n := 0
 	for _, s := range u.side.sides {
-		n += s.Side.Asks + len(s.Side.Needs)
+		n += s.Side.Asks
+		for _, r := range s.Side.Needs {
+			if r.Asked || r.Mine || r.At == "me" {
+				n++
+			}
+		}
 	}
 	return n
 }

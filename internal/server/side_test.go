@@ -422,3 +422,168 @@ func TestChannelNeedLifecycle(t *testing.T) {
 	l.waitReply("web", ch, "ok: here is the key")
 	waitSide("")
 }
+
+// Scoped channel need-user: only the turn trigger and people who spoke since the previous mark
+// get the amber lamp (Asked/Mine); uninvolved viewers still see the row in side.Needs without
+// amber lamp or badge count, along with NeedsNames showing who is needed.
+func TestChannelNeedScopedRecipients(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	alice := l.addPanel("alice")
+	bob := l.addPanel("bob")
+	carol := l.addPanel("carol")
+
+	// Alice starts the channel; Bob chimes in; Carol stays silent.
+	var made struct{ ID string }
+	if code := asWeb(l, alice, "POST", "/v1/channel.create", map[string]any{
+		"_data": map[string]any{"agent": api.AgentClaude, "cwd": atHost(l.work), "text": "start work"},
+	}, &made); code != 200 {
+		t.Fatalf("create: %d", code)
+	}
+	ch := made.ID
+	l.waitReply("web", ch, "ok: start work")
+	ag := l.agentOf(ch)
+
+	if code := asWeb(l, bob, "POST", "/v1/message.create", map[string]any{"channel_id": ch, "content": "also check staging"}, nil); code != 200 {
+		t.Fatalf("bob send: %d", code)
+	}
+	// Agent marks need: should target Alice (spoke after seq 0) and Bob (trigger + spoke after seq 0), NOT Carol.
+	var prof api.Profile
+	l.want(200, "agent-in:"+ag, "PATCH", "/v1/internal/channels/"+ch, map[string]string{"need": "confirm deploy"}, &prof)
+	aliceID, bobID, carolID := l.s.personID(alice), l.s.personID(bob), l.s.personID(carol)
+	if !slices.Contains(prof.NeedFor, aliceID) || !slices.Contains(prof.NeedFor, bobID) || slices.Contains(prof.NeedFor, carolID) {
+		t.Fatalf("NeedFor = %v, want alice+bob only", prof.NeedFor)
+	}
+	if !slices.Contains(prof.NeedNames, "alice") || !slices.Contains(prof.NeedNames, "bob") {
+		t.Fatalf("NeedNames = %v, want alice and bob", prof.NeedNames)
+	}
+
+	rowFor := func(login string) *api.SideRow {
+		var side api.Side
+		if code := asWeb(l, login, "GET", "/v1/internal/side", nil, &side); code != 200 {
+			t.Fatalf("side %s: %d", login, code)
+		}
+		for i := range side.Needs {
+			if side.Needs[i].ID == ch {
+				return &side.Needs[i]
+			}
+		}
+		return nil
+	}
+	for _, target := range []string{alice, bob} {
+		r := rowFor(target)
+		if r == nil || !r.Asked || !r.Mine || r.Lamp != api.StatusWaiting || r.Needs != "confirm deploy" {
+			t.Fatalf("%s side row = %+v, want waiting/asked/mine", target, r)
+		}
+	}
+	cr := rowFor(carol)
+	if cr == nil || cr.Asked || cr.Mine || cr.Lamp == api.StatusWaiting || cr.Needs != "confirm deploy" || len(cr.NeedsNames) < 2 {
+		t.Fatalf("carol side row = %+v, want visible non-amber non-mine with NeedsNames", cr)
+	}
+
+	// Explicit mark-done advances NeedSeq so next stage starts clean.
+	l.want(200, "agent-in:"+ag, "PATCH", "/v1/internal/channels/"+ch, map[string]string{"need": ""}, nil)
+
+	// Stage 2: Carol alone speaks and triggers agent, then agent marks need -> ONLY Carol is targeted.
+	if code := asWeb(l, carol, "POST", "/v1/message.create", map[string]any{"channel_id": ch, "content": "@" + l.s.ch.ShownIn(ch, ag) + " stage 2"}, nil); code != 200 {
+		t.Fatalf("carol send: %d", code)
+	}
+	l.waitReply("web", ch, "stage 2")
+	prof = api.Profile{}
+	l.want(200, "agent-in:"+ag, "PATCH", "/v1/internal/channels/"+ch, map[string]string{"need": "need carol input"}, &prof)
+	if !slices.Equal(prof.NeedFor, []string{carolID}) {
+		t.Fatalf("stage 2 NeedFor = %v, want [%s]", prof.NeedFor, carolID)
+	}
+	if cr := rowFor(carol); cr == nil || !cr.Asked || !cr.Mine || cr.Lamp != api.StatusWaiting {
+		t.Fatalf("carol stage 2 row = %+v, want waiting/asked/mine", cr)
+	}
+	if ar := rowFor(alice); ar == nil || ar.Asked || ar.Mine || ar.Lamp == api.StatusWaiting {
+		t.Fatalf("alice stage 2 row = %+v, want non-amber non-mine", ar)
+	}
+}
+
+// On an existing channel that has never been marked before (need_seq == 0), the first need-user
+// mark uses the previous agent reply before the latest user message as its baseline so historical
+// speakers from older rounds are not pulled into NeedFor.
+func TestChannelNeedFirstMarkSkipsOlderRound(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	alice := l.addPanel("alice")
+	bob := l.addPanel("bob")
+
+	var made struct{ ID string }
+	if code := asWeb(l, alice, "POST", "/v1/channel.create", map[string]any{
+		"_data": map[string]any{"agent": api.AgentClaude, "cwd": atHost(l.work), "text": "older round from alice"},
+	}, &made); code != 200 {
+		t.Fatalf("create: %d", code)
+	}
+	ch := made.ID
+	l.waitReply("web", ch, "ok: older round from alice")
+	ag := l.agentOf(ch)
+
+	// Later, Bob starts a new round while the channel still has need_seq == 0.
+	if code := asWeb(l, bob, "POST", "/v1/message.create", map[string]any{
+		"channel_id": ch,
+		"content":    "@" + l.s.ch.ShownIn(ch, ag) + " bob new round",
+	}, nil); code != 200 {
+		t.Fatalf("bob send: %d", code)
+	}
+	l.waitReply("web", ch, "bob new round")
+
+	var prof api.Profile
+	l.want(200, "agent-in:"+ag, "PATCH", "/v1/internal/channels/"+ch, map[string]string{"need": "need bob only"}, &prof)
+	bobID := l.s.personID(bob)
+	if !slices.Equal(prof.NeedFor, []string{bobID}) {
+		t.Fatalf("first-mark NeedFor = %v, want [%s] (excluding alice from older round)", prof.NeedFor, bobID)
+	}
+}
+
+// When RequireTurnMark is enabled, stopping after replying to a person without marking need=""
+// or need="..." sends a single mark-required nudge back to the agent; marking beforehand skips it.
+func TestChannelTurnMarkEnforcement(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	l.s.relay.RequireTurnMark = true
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "unmarked turn"})
+	l.waitReply("web", ch, "ok: unmarked turn")
+	// Unmarked reply should trigger one mark-required nudge (testagent echoes it back).
+	l.waitReply("web", ch, "stopped without marking its status")
+
+	// Next message: hold the agent mid-turn, explicitly mark need="" during the turn, then let it finish.
+	ag := l.agentOf(ch)
+	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "marked turn HOLD"}, nil)
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if st, err := l.s.ss.State(ag); err == nil && st.Status == api.StatusRunning {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	l.s.relay.Settled(time.Second)
+	l.want(200, "agent-in:"+ag, "PATCH", "/v1/internal/channels/"+ch, map[string]string{"need": ""}, nil)
+	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "release"}, nil)
+	l.waitReply("web", ch, "ok: marked turn HOLD")
+	time.Sleep(150 * time.Millisecond)
+	ms, err := l.s.ch.List(ch, 0, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nudges := 0
+	for _, m := range ms {
+		if m.Kind == "said" && len(m.Text) > 0 && containsStr(m.Text, "stopped without marking its status") {
+			nudges++
+		}
+	}
+	if nudges != 1 {
+		t.Fatalf("nudge count = %d, want 1 (only for unmarked turn)", nudges)
+	}
+}
+
+func containsStr(s, sub string) bool {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return true
+		}
+	}
+	return false
+}

@@ -634,8 +634,12 @@ func (s *Server) channelRow(id string) (api.Session, bool) {
 }
 
 func (s *Server) rowOf(c store.Channel) api.Session {
+	var needNames []string
+	if c.Need != "" && len(c.NeedFor) > 0 {
+		needNames = s.needNamesOf(c.ID, c.NeedFor)
+	}
 	row := api.Session{ID: c.ID, Cwd: c.Cwd, Computer: c.Machine, Title: c.Name, Status: api.StatusIdle, Channel: true,
-		Needs: c.Need, UpdatedAt: max(c.Created, s.st.ChannelTouched(c.ID))}
+		Needs: c.Need, NeedsFor: c.NeedFor, NeedsNames: needNames, UpdatedAt: max(c.Created, s.st.ChannelTouched(c.ID))}
 	row.Grantable = s.grantable(c.ID) // the guest route's own test (guest.go)
 	// Its last words under its name in the list, as a session's are (kumo, 2026-11-16: an
 	// agent's reply there was not shown): who said them, what.
@@ -692,12 +696,17 @@ func (s *Server) channelListChanged(m channel.Message) {
 // channelAdded: message m was just written to its channel. Someone's words in a channel listed
 // with them make the list again, shortly: m's writer may hold a session's lock.
 func (s *Server) channelAdded(m channel.Message) {
-	// A person replying clears the channel's "needs you" mark; if the next turn stops unfinished,
-	// the agent marks the new blocker again.
+	// A person replying clears the channel's "needs you" mark and any pending turn-mark nudge;
+	// if the next turn stops unfinished, the agent marks the new blocker again.
+	clearedNeed := false
 	if m.Kind == channel.KindUser {
+		s.relay.ClearChannelNudge(m.Channel)
 		if c, ok := s.ch.Channel(m.Channel); ok && c.Need != "" {
-			if _, err := s.ch.SetNeed(m.Channel, ""); err != nil {
+			changed, err := s.ch.SetNeed(m.Channel, "", nil, nil)
+			if err != nil {
 				s.logf("channel %s: clear need: %v", m.Channel, err)
+			} else if changed {
+				clearedNeed = true
 			}
 		}
 	}
@@ -708,11 +717,42 @@ func (s *Server) channelAdded(m channel.Message) {
 			s.logf("channel %s: %v", m.Channel, err)
 		}
 	}
-	s.channelListChanged(m)
+	if clearedNeed {
+		go s.publishNeedNow()
+		s.unreadSoon()
+	} else {
+		s.channelListChanged(m)
+	}
 	// A line of the channel's own: the subscriptions waiting for it (subscribe.go).
 	if m.Kind == channel.KindEvent && eventKinds(m.D.Event) != nil {
 		go s.eventHeard(m)
 	}
+}
+
+// listNow publishes the session list immediately, cancelling any pending listSoon debounce timer.
+func (s *Server) listNow() {
+	s.listMu.Lock()
+	if s.closed.Load() {
+		s.listMu.Unlock()
+		return
+	}
+	if s.listTimer != nil {
+		s.listTimer.Stop()
+		s.listTimer = nil
+	}
+	s.listNotifying = true
+	s.listMu.Unlock()
+	s.m.PublishList()
+	s.listMu.Lock()
+	s.listNotifying = false
+	s.listMu.Unlock()
+}
+
+// publishNeedNow settles the freshly published list and immediately refreshes "side".
+func (s *Server) publishNeedNow() {
+	s.listNow()
+	s.m.SettleList()
+	s.sideNow()
 }
 
 // listSoon makes the list of sessions again in a moment, once for all asked for meanwhile.
@@ -748,6 +788,95 @@ func (s *Server) listPending() bool {
 
 // listDelay: how long listSoon gathers.
 const listDelay = 200 * time.Millisecond
+
+// needMemberNorm converts a channel_messages.author value into the member ID format used by
+// side.go / memberOf (e.g. "host" -> "host/*", "<node>/<login>" unchanged).
+func (s *Server) needMemberNorm(author string) string {
+	if author == "" {
+		return ""
+	}
+	if strings.Contains(author, "/") {
+		return author
+	}
+	return s.appMember(author)
+}
+
+// needRecipients computes who should receive the amber "needs you" mark on channel ch:
+// the turn trigger (or human caller) plus all people who spoke in ch after afterSeq.
+func (s *Server) needRecipients(c caller, ch string, afterSeq int64) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(m string) {
+		if m == "" || seen[m] {
+			return
+		}
+		if _, isAgent := s.sessionOf(m); isAgent || ident.KindOf(m) == ident.Agent || ident.KindOf(m) == ident.Script {
+			return
+		}
+		seen[m] = true
+		out = append(out, m)
+	}
+	if me := cmp.Or(c.session, c.Session); me != "" {
+		if o, ok := s.originOf(me); ok {
+			add(s.memberOf(caller{Identity: o}))
+		} else if !c.bare() {
+			add(s.memberOf(c))
+		}
+	} else if !c.bare() {
+		add(s.memberOf(c))
+	}
+	if speakers, err := s.st.ChannelUserSpeakersAfter(ch, afterSeq); err == nil {
+		for _, a := range speakers {
+			add(s.needMemberNorm(a))
+		}
+	}
+	return out
+}
+
+// needNamesOf resolves human display names for member IDs in NeedFor.
+func (s *Server) needNamesOf(ch string, members []string) []string {
+	if len(members) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(members))
+	seen := map[string]bool{}
+	for _, m := range members {
+		name := ""
+		if app, ok := strings.CutSuffix(m, "/*"); ok {
+			name = s.Tag(app)
+		} else {
+			if s.gate() != nil {
+				if p, ok := s.personProfile(m); ok && p.Name != "" {
+					name = p.Name
+				} else if app, login, ok := s.appLoginOf(m); ok {
+					if app == s.self {
+						if p, ok := s.personProfile(login); ok && p.Name != "" {
+							name = p.Name
+						}
+					}
+					if name == "" {
+						name = s.shownName(app, login, "")
+					}
+				}
+			}
+			if name == "" {
+				name = s.st.ChannelAuthorName(ch, m)
+			}
+			if name == "" {
+				if _, login, ok := s.appLoginOf(m); ok && login != "" {
+					name = login
+				} else {
+					name = m
+				}
+			}
+		}
+		if name != "" && !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	return out
+}
 
 // createChannel makes a channel as c (channel.create with no agent): in
 // req.Cwd, with the people and agents req.Members names; then req.Text, its first words, said

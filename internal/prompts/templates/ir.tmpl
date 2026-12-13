@@ -13,7 +13,7 @@ Routes, e.g. ir api help message.list, sessions/<id>, self, terms/run (their fie
 - files/copy POST; links POST; folders GET/POST; guilds/<id> PATCH
 - secrets GET, secrets/<name> PUT; usage, quota, github GET
 Recall: POST internal/recall q='<words>': search your channels' messages.
-Need user: PATCH internal/channels/<id> need="<one short line>" (cleared when they reply or mark it done).
+Channel status (required before stopping): PATCH internal/channels/<id> need="" (done / stage completed) or need="<one short line>" (needs user; cleared when a person replies or marks it done).
 Stop a turn: POST internal/sessions/<id or name>/interrupt: your own with nothing to add; another agent's only if it loops or does harm, saying why.
 Files: POST internal/links path=<place>, then embed ![caption](ir:<id>); a self-contained .html runs there as a live diagram.
 {{- if not .Remote}}

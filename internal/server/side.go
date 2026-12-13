@@ -30,6 +30,17 @@ const sideDelay = 300 * time.Millisecond
 // sideOf are the states the rows are made of.
 var sideOf = []string{"list", "unread", "ats", "needs", "favorites", facesKey}
 
+// sideNow wakes watchSide to recompute and publish "side" without waiting for sideDelay.
+func (s *Server) sideNow() {
+	if s.closed.Load() || s.sideUrgent == nil {
+		return
+	}
+	select {
+	case s.sideUrgent <- struct{}{}:
+	default:
+	}
+}
+
 // watchSide works "side" out as long as ctx lasts, as its states move.
 func (s *Server) watchSide(ctx context.Context) {
 	sub := s.hub.Subscribe(sideOf)
@@ -45,15 +56,28 @@ func (s *Server) watchSide(ctx context.Context) {
 		}, func() error { return nil }, func() {})
 	})
 	for {
+		urgent := false
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.sideUrgent:
+			urgent = true
 		case <-moved:
 		}
+		if !urgent {
+			timer := time.NewTimer(sideDelay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-s.sideUrgent:
+				timer.Stop()
+			case <-timer.C:
+			}
+		}
 		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(sideDelay):
+		case <-moved:
+		default:
 		}
 		s.hub.Set(sideKey, s.sideAll())
 	}
@@ -216,12 +240,12 @@ func (t sideTree) top(id string) string {
 // lamps are each row's lamp (web/src/chat/channel/lib.ts channelLamp): one of those under it
 // waiting, waiting; its own at work; one of its agents at work for it, or one under it at work,
 // running; else its own. workers: by row, the sessions at work that light it (its own among them).
-func (t sideTree) lamps() (lamps map[string]api.Status, workers map[string][]string) {
+func (t sideTree) lamps(member string) (lamps map[string]api.Status, workers map[string][]string) {
 	under := map[string][]api.Status{}
 	workers = map[string][]string{}
 	for id := range t.rows {
 		row := t.in.byID[id]
-		if l := row.Lamp(); working[l] || l == api.StatusWaiting {
+		if l := row.LampFor(member); working[l] || l == api.StatusWaiting {
 			workers[id] = append(workers[id], id)
 		}
 		for _, a := range row.Agents {
@@ -245,7 +269,7 @@ func (t sideTree) lamps() (lamps map[string]api.Status, workers map[string][]str
 		if at == "" {
 			continue
 		}
-		l := x.Lamp()
+		l := x.LampFor(member)
 		under[at] = append(under[at], l)
 		if working[l] || l == api.StatusWaiting {
 			workers[at] = append(workers[at], x.ID)
@@ -253,7 +277,7 @@ func (t sideTree) lamps() (lamps map[string]api.Status, workers map[string][]str
 	}
 	out := map[string]api.Status{}
 	for id := range t.rows {
-		own := t.in.byID[id].Lamp()
+		own := t.in.byID[id].LampFor(member)
 		l := own
 		switch {
 		case own == api.StatusWaiting || slices.Contains(under[id], api.StatusWaiting):
@@ -285,7 +309,7 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 	out := emptySide()
 	c := s.personCaller(p)
 	t := newSideTree(in)
-	lamps, workers := t.lamps()
+	lamps, workers := t.lamps(p.member)
 	owned := func(o gate.Identity, ok bool) bool {
 		return ok && s.memberOf(caller{Identity: o}) == p.member
 	}
@@ -378,7 +402,9 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 		atMe := mentioned && !a.Everyone
 		myAsk, hasRequest := asked[x.ID]
 		waiting := hasRequest || l == api.StatusWaiting
-		needMine := x.Channel && x.Needs != "" && (u.Mine || !anothers(x, p, in.byID))
+		needForMe := x.NeedsTarget(p.member)
+		needMine := needForMe && (len(x.NeedsFor) > 0 || u.Mine || !anothers(x, p, in.byID))
+		needOther := x.Channel && x.Needs != "" && !needForMe
 		switch {
 		case waiting || atMe:
 			r := row(x.ID)
@@ -388,9 +414,14 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 		case working[l]:
 			if workingForMe(x.ID) {
 				going = append(going, row(x.ID))
+			} else if needOther {
+				needs = append(needs, row(x.ID))
 			}
 		case u.Mine && u.N > 0:
 			done = append(done, row(x.ID))
+		case needOther:
+			// Visible inside Inbox without amber lamp, badge count, or keeping folded groups open.
+			needs = append(needs, row(x.ID))
 		}
 		if !waiting && !atMe && (mentioned || u.N > 0) && (working[l] || !u.Mine) {
 			out.Unread = append(out.Unread, row(x.ID))
@@ -507,7 +538,7 @@ func mapOf(l []api.Session) map[string]api.Session {
 // sideRow is row id as p's sidebar draws it.
 func (s *Server) sideRow(p person, in sideInput, id string, lamp api.Status, unread api.ChannelUnreads, ats api.ChannelAts) api.SideRow {
 	x := in.byID[id]
-	r := api.SideRow{ID: id, Title: cmp.Or(x.Name, x.Title), Agent: x.Agent, Lamp: lamp, Unread: unread[id].N, Last: x.Last, UpdatedAt: x.UpdatedAt, Color: x.Color, Needs: x.Needs}
+	r := api.SideRow{ID: id, Title: cmp.Or(x.Name, x.Title), Agent: x.Agent, Lamp: lamp, Unread: unread[id].N, Last: x.Last, UpdatedAt: x.UpdatedAt, Color: x.Color, Needs: x.Needs, NeedsNames: x.NeedsNames}
 	r.Untitled = r.Title == ""
 	r.Quiet = anothers(x, p, in.byID)
 	if a, ok := ats[id]; ok {

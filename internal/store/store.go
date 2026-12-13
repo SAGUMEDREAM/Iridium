@@ -635,6 +635,9 @@ var schema = []string{
 	// 87: one-line "needs you" note set on a channel when an agent stops before a request is finished;
 	// cleared when a person replies or marks it done.
 	`ALTER TABLE channels ADD COLUMN need TEXT NOT NULL DEFAULT '';`,
+	// 88: scoped need-user recipients (JSON []string of member IDs) and channel seq at last mark.
+	`ALTER TABLE channels ADD COLUMN need_for TEXT NOT NULL DEFAULT '';
+    ALTER TABLE channels ADD COLUMN need_seq INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

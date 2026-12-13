@@ -347,18 +347,33 @@ func (s *Service) Update(id string, name *string, by string, cwd *string) error 
 	return s.st.PutChannel(c)
 }
 
-// SetNeed sets or clears a channel's one-line "needs you" note.
-func (s *Service) SetNeed(id, need string) (bool, error) {
+// SetNeed sets or clears a channel's one-line "needs you" note and its scoped target members.
+// When needSeq is non-nil, c.NeedSeq is updated; pass nil on user-reply auto-clear to preserve it.
+func (s *Service) SetNeed(id, need string, needFor []string, needSeq *int64) (bool, error) {
 	c, ok := s.Channel(id)
 	if !ok {
 		return false, ErrChannel
 	}
-	if c.Need == need {
+	if need == "" {
+		needFor = nil
+	} else {
+		needFor = slices.Clone(needFor)
+	}
+	nextSeq := c.NeedSeq
+	if needSeq != nil {
+		nextSeq = *needSeq
+	}
+	visibleChanged := c.Need != need || !slices.Equal(c.NeedFor, needFor)
+	if !visibleChanged && c.NeedSeq == nextSeq {
 		return false, nil
 	}
 	c.Need = need
-	defer s.changed()
-	return true, s.st.PutChannel(c)
+	c.NeedFor = needFor
+	c.NeedSeq = nextSeq
+	if visibleChanged {
+		defer s.changed()
+	}
+	return visibleChanged, s.st.PutChannel(c)
 }
 
 // Remove takes a channel away, its members with it; what was said in it stays.

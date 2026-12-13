@@ -383,6 +383,7 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 	if len(wake) == 0 {
 		return
 	}
+	r.notePassedOn(sender, m.Channel)
 	from := session.From(api.SystemID, "@"+by[sender].Shown())
 	// Its turn goes on for whom the sender's turn it was said in was for.
 	o, ok := r.host.SaidOrigin(sender)

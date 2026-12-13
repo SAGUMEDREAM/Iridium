@@ -149,9 +149,14 @@ type Session struct {
 	// Done: a subagent that has finished (Claude: its transcript ends with its final answer, or it was stopped); the
 	// sidebar shows a subagent only while it works.
 	Done bool `json:"done,omitempty"`
-	// Needs: a one-line note saying why this row waits on you (a channel marked by an agent, or an
-	// elsewhere session with an open ask in its terminal); the lamp is amber.
+	// Needs: a one-line note saying why this row waits on someone (a channel marked by an agent, or an
+	// elsewhere session with an open ask in its terminal).
 	Needs string `json:"needs,omitempty"`
+	// NeedsFor: member IDs whom a channel's Needs targets (the turn trigger + people who spoke since
+	// the previous mark); empty means unscoped (everyone, or an elsewhere session).
+	NeedsFor []string `json:"needsFor,omitempty"`
+	// NeedsNames: display names of NeedsFor, so non-targets see who is needed without turning amber.
+	NeedsNames []string `json:"needsNames,omitempty"`
 	// Workflow: the run a workflow's agent is of (Claude's subagents/workflows/<run>/), the
 	// workflow's name and the agent's phase in it, as far as they are known.
 	Workflow  *SessionWorkflow `json:"workflow,omitempty"`
@@ -173,9 +178,43 @@ type Session struct {
 	Loose bool `json:"loose,omitempty"`
 }
 
-// Lamp is s's lamp alone (web/src/ui.tsx lampOf): elsewhere or a channel with a need waits.
+// NeedsTarget reports whether member is targeted by s's channel need (true when unscoped).
+func (s Session) NeedsTarget(member string) bool {
+	if !s.Channel || s.Needs == "" {
+		return false
+	}
+	if len(s.NeedsFor) == 0 {
+		return true
+	}
+	if member == "" {
+		return false
+	}
+	for _, id := range s.NeedsFor {
+		if id == member {
+			return true
+		}
+	}
+	return false
+}
+
+// LampFor is s's lamp as member sees it (web/src/ui.tsx lampOf): elsewhere with a need waits;
+// a channel with a need waits only when member is among its targets.
+func (s Session) LampFor(member string) Status {
+	if s.Status == StatusElsewhere && s.Needs != "" {
+		return StatusWaiting
+	}
+	if s.NeedsTarget(member) {
+		return StatusWaiting
+	}
+	return s.Status
+}
+
+// Lamp is s's lamp alone without a viewer: elsewhere with a need, or an unscoped channel need.
 func (s Session) Lamp() Status {
-	if (s.Status == StatusElsewhere || s.Channel) && s.Needs != "" {
+	if s.Status == StatusElsewhere && s.Needs != "" {
+		return StatusWaiting
+	}
+	if s.Channel && s.Needs != "" && len(s.NeedsFor) == 0 {
 		return StatusWaiting
 	}
 	return s.Status

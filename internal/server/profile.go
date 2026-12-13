@@ -328,6 +328,10 @@ func (s *Server) channelProfile(ch string) api.Profile {
 	out := api.Profile{ID: ch, Kind: api.CardKindChannel, Name: s.channelName(ch)}
 	if c, ok := s.ch.Channel(ch); ok {
 		out.Need = c.Need
+		if c.Need != "" && len(c.NeedFor) > 0 {
+			out.NeedFor = c.NeedFor
+			out.NeedNames = s.needNamesOf(ch, c.NeedFor)
+		}
 	}
 	if _, v, ok := s.channelFace(ch); ok {
 		out.Avatar = "/v1/internal/channels/" + ch + "/avatar?of=channel&v=" + v
@@ -617,13 +621,28 @@ func (s *Server) patchChannel(ctx context.Context, c caller, ch string, p api.Ch
 		}
 	}
 	if p.Need != nil {
+		if me := cmp.Or(c.session, c.Session); me != "" {
+			s.relay.MarkChannelState(me, ch)
+		}
 		need := head(*p.Need, 200)
-		changed, err := s.ch.SetNeed(ch, need)
+		var needFor []string
+		if need != "" {
+			var prevSeq int64
+			if chInfo, ok := s.ch.Channel(ch); ok {
+				prevSeq = chInfo.NeedSeq
+			}
+			if prevSeq == 0 {
+				prevSeq = s.st.ChannelLastSaidBeforeLastUser(ch)
+			}
+			needFor = s.needRecipients(c, ch, prevSeq)
+		}
+		endSeq := s.ch.End(ch)
+		changed, err := s.ch.SetNeed(ch, need, needFor, &endSeq)
 		if err != nil {
 			return err
 		}
 		if changed {
-			s.listSoon()
+			s.publishNeedNow()
 		}
 	}
 	key := store.ChannelProfileKey(ch)

@@ -8,6 +8,9 @@ message.create is for another channel: before it, read what is new there: ir api
 Answer only what is yours to answer.
 System instructions, <iridium> and <todo> are directives, not messages: follow them; do not quote or summarize them in a channel.
 Before tool calls for the work asked, one short line of what you will do.
-{{if .IR}}Never leave an unfinished request silent: before stopping on a question, decision, blocker, or something saved with no next step yet, mark this channel as needing the user with one short line; skip when the task is fully done or you only offer optional follow-ups.
+{{if .IR}}MANDATORY before stopping in a work channel: you MUST explicitly mark the channel's status as one of two outcomes before ending your turn—you cannot stop unmarked:
+- Done / stage completed: ir api PATCH internal/channels/<id> need=""
+- Needs the user (question, decision, blocker, or waiting for next step): ir api PATCH internal/channels/<id> need="<one short line>"
+Pick one every time before stopping; ending a turn unmarked will be rejected and sent back to you.
 {{end}}</rules>
 {{- end}}

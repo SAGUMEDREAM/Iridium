@@ -146,11 +146,15 @@ export function speakAs(platform: string, user: string) {
 /** The one looking's ID whole, as /me says it (Me.id: "<node>/<login>", a bot's login's
  *  "<node>/<app>/<login>"); "" till it has, or with no login. */
 let meID = "";
+/** Current viewer's member ID ("<node>/<login>" or "<app>/*"), matching server memberOf. */
+let meMemberID = "";
 /** Who the page is, as /me says it: whom it speaks as, and its ID. */
 export function knowMe(me: Pick<Me, "id" | "app" | "login">) {
   speakAs(me.app, me.login || me.app);
   meID = me.login ? me.id : "";
+  meMemberID = me.login ? me.id : me.app ? `${me.app}/*` : "";
 }
+export const currentMemberID = () => meMemberID;
 export const speaker = () => ({ ...who });
 
 /** fetch, saying the request is the page's own (and, to /v1, which login speaks). Tests replace

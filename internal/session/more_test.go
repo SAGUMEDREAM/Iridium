@@ -470,6 +470,32 @@ func TestSpeaksOnly(t *testing.T) {
 	}
 }
 
+func TestMarksNeedOnly(t *testing.T) {
+	t.Parallel()
+	in := func(ch string) bool { return ch == "c1" || ch == "nodeA/c2" }
+	for cmd, want := range map[string]bool{
+		`ir api PATCH internal/channels/c1 need=""`:                       true,
+		`ir api PATCH internal/channels/c1 need=`:                         true,
+		`ir api PATCH internal/channels/c1 need="confirm deploy"`:         true,
+		`ir api PATCH internal/channels/c1 need='等确认方案'`:             true,
+		`ir api PATCH internal/channels/nodeA/c2 need="check"`:            true,
+		`ir api PATCH internal/channels/other need=""`:                    false,
+		`ir api PATCH internal/channels/c1 name="x"`:                      false,
+		`ir api PATCH internal/channels/c1 need="ok" name="x"`:            false,
+		`ir api POST internal/channels/c1 need=""`:                        false,
+		`ir api PATCH internal/channels/c1 need="" && rm -rf /`:           false,
+		`ir api PATCH internal/channels/c1 need="$(whoami)"`:              false,
+		`ir api PATCH internal/channels/c1/members need=""`:               false,
+	} {
+		if got := marksNeedOnly(api.Ask{Kind: "permission", Tool: "Bash", Input: map[string]any{"command": cmd}}, in); got != want {
+			t.Errorf("%q: got %v, want %v", cmd, got, want)
+		}
+	}
+	if marksNeedOnly(api.Ask{Kind: "question", Input: map[string]any{"command": `ir api PATCH internal/channels/c1 need=""`}}, in) {
+		t.Error("question should not match marksNeedOnly")
+	}
+}
+
 // Reacting to a message of a channel the agent is in is never asked about either (docs/channels.md
 // "表情"): one command, its channel, its message's number and one emoji, nothing else.
 func TestReactsOnly(t *testing.T) {

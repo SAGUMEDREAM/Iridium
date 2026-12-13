@@ -4,8 +4,8 @@
 // stream; one dropped comes back, and its first states bring the page up to date. Drafts, the
 // agent's words as it writes them, go to the open chat alone.
 import { api, type SatoriUser } from "./api/client";
-import { MaxWatch, type DraftEvent, type NodeRows, type Session, type StateEvent } from "./api/types.gen";
-import { fromServer, fromServerNodeRows } from "./pending";
+import { MaxWatch, type DraftEvent, type NodeRows, type Session, type Side, type StateEvent } from "./api/types.gen";
+import { fromServer, fromServerNodeRows, fromServerSide } from "./pending";
 import { getCarried, setCarried, sharedRows, type Link } from "./store";
 
 /** Told each draft event. */
@@ -106,6 +106,8 @@ function onState(e: StateEvent, raw: string) {
       ? fromServer(sharedRows(e.value as Session[]))
       : e.key === "noderows" && e.value && typeof e.value === "object"
       ? fromServerNodeRows(e.value as NodeRows)
+      : e.key === "side" && e.value && typeof e.value === "object"
+      ? fromServerSide(e.value as Side)
       : e.value,
   );
 }

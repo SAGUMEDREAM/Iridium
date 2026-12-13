@@ -77,6 +77,8 @@ func setupWith(t *testing.T, edit func(*session.Options)) (*Server, config.Confi
 	os.MkdirAll(srv.Home, 0o700)
 	// The tests call agents by numbered names (claude2): Iridium gives none (testNames).
 	srv.ch.GiveName = testNames(srv)
+	// Testagent echoes replies without calling ir api PATCH need=...; dedicated tests opt in.
+	srv.relay.RequireTurnMark = false
 	t.Cleanup(srv.Close)
 	// This machine's own ways in logged in as a person, as ir login and the page's 登录 do.
 	logInHere(t, srv)

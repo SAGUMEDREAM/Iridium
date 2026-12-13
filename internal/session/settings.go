@@ -429,7 +429,30 @@ func (h *Hosted) allow(id string) {
 
 func (h *Hosted) allowedLocked(a api.Ask) bool {
 	in := func(ch string) bool { return h.m.member(h.id, ch) }
-	return renamesOnly(a, in) || looksUpOnly(a) || speaksOnly(a, in) || reactsOnly(a, in) || slices.ContainsFunc(h.rules, func(r store.AllowRule) bool { return ruleMatches(r, a) })
+	return renamesOnly(a, in) || looksUpOnly(a) || speaksOnly(a, in) || reactsOnly(a, in) || marksNeedOnly(a, in) || slices.ContainsFunc(h.rules, func(r store.AllowRule) bool { return ruleMatches(r, a) })
+}
+
+// marksNeedOnly: a shell call that only marks a channel's turn-end state (need="" for done/stage
+// completed or need="<one short line>" for needs-user) in a channel the agent is a member of:
+// never asked about.
+func marksNeedOnly(a api.Ask, in func(channel string) bool) bool {
+	input, _ := a.Input.(map[string]any)
+	s, _ := input["command"].(string)
+	if s == "" {
+		s, _ = input["cmd"].(string)
+	}
+	if a.Kind != "permission" {
+		return false
+	}
+	f, ok := shellWords(strings.TrimSpace(s))
+	if !ok || len(f) != 5 || f[0] != "ir" || f[1] != "api" || f[2] != "PATCH" {
+		return false
+	}
+	ch, ok := strings.CutPrefix(f[3], "internal/channels/")
+	if !ok || ch == "" || strings.HasSuffix(ch, "/") || !in(ch) {
+		return false
+	}
+	return strings.HasPrefix(f[4], "need=")
 }
 
 // renamesOnly: a shell call that only names a channel it is a member of (in: ir api

@@ -181,10 +181,19 @@ export interface Session {
    */
   done?: boolean;
   /**
-   * Needs: a one-line note saying why this row waits on you (a channel marked by an agent, or an
-   * elsewhere session with an open ask in its terminal); the lamp is amber.
+   * Needs: a one-line note saying why this row waits on someone (a channel marked by an agent, or an
+   * elsewhere session with an open ask in its terminal).
    */
   needs?: string;
+  /**
+   * NeedsFor: member IDs whom a channel's Needs targets (the turn trigger + people who spoke since
+   * the previous mark); empty means unscoped (everyone, or an elsewhere session).
+   */
+  needsFor?: string[];
+  /**
+   * NeedsNames: display names of NeedsFor, so non-targets see who is needed without turning amber.
+   */
+  needsNames?: string[];
   /**
    * Workflow: the run a workflow's agent is of (Claude's subagents/workflows/<run>/), the
    * workflow's name and the agent's phase in it, as far as they are known.
@@ -2989,6 +2998,8 @@ export interface Profile {
   model?: string;
   status?: Status;
   need?: string;
+  needFor?: string[];
+  needNames?: string[];
   /**
    * Mine: the caller may change it.
    */
@@ -3569,6 +3580,10 @@ export interface SideRow {
    * Needs: a channel's one-line "needs you" note, if set.
    */
   needs?: string;
+  /**
+   * NeedsNames: display names of the people a channel's Needs targets (for non-targets: "需要 xxx").
+   */
+  needsNames?: string[];
   /**
    * Last: the last thing said, as the list has it.
    */

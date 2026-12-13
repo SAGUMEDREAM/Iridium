@@ -1009,6 +1009,10 @@ type Channel struct {
 	NamedBy string
 	// Need: one-line "needs you" note when an agent stopped with a request unfinished; "" none.
 	Need string
+	// NeedFor: member IDs whom Need targets (trigger + speakers since the previous mark); empty unscoped.
+	NeedFor []string
+	// NeedSeq: channel end seq at the last explicit mark/done; kept across user-reply auto-clear.
+	NeedSeq int64
 }
 
 // PutChannel writes c, in place of the one with its id.
@@ -1016,15 +1020,21 @@ func (s *Store) PutChannel(c Channel) error {
 	if c.Created == 0 {
 		c.Created = now()
 	}
-	_, err := s.db.Exec(`INSERT INTO channels (id, name, cwd, machine, creator, created_at, named_by, need) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET name = excluded.name, cwd = excluded.cwd, machine = excluded.machine, named_by = excluded.named_by, need = excluded.need`,
-		c.ID, c.Name, c.Cwd, c.Machine, c.Creator, c.Created, c.NamedBy, c.Need)
+	needFor := ""
+	if len(c.NeedFor) > 0 {
+		if b, err := json.Marshal(c.NeedFor); err == nil {
+			needFor = string(b)
+		}
+	}
+	_, err := s.db.Exec(`INSERT INTO channels (id, name, cwd, machine, creator, created_at, named_by, need, need_for, need_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET name = excluded.name, cwd = excluded.cwd, machine = excluded.machine, named_by = excluded.named_by, need = excluded.need, need_for = excluded.need_for, need_seq = excluded.need_seq`,
+		c.ID, c.Name, c.Cwd, c.Machine, c.Creator, c.Created, c.NamedBy, c.Need, needFor, c.NeedSeq)
 	return err
 }
 
 // Channels are the channels of their own, oldest first.
 func (s *Store) Channels() ([]Channel, error) {
-	rows, err := s.db.Query(`SELECT id, name, cwd, machine, creator, created_at, named_by, need FROM channels ORDER BY created_at, rowid`)
+	rows, err := s.db.Query(`SELECT id, name, cwd, machine, creator, created_at, named_by, need, need_for, need_seq FROM channels ORDER BY created_at, rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -1032,12 +1042,59 @@ func (s *Store) Channels() ([]Channel, error) {
 	var out []Channel
 	for rows.Next() {
 		var c Channel
-		if err := rows.Scan(&c.ID, &c.Name, &c.Cwd, &c.Machine, &c.Creator, &c.Created, &c.NamedBy, &c.Need); err != nil {
+		var needFor string
+		if err := rows.Scan(&c.ID, &c.Name, &c.Cwd, &c.Machine, &c.Creator, &c.Created, &c.NamedBy, &c.Need, &needFor, &c.NeedSeq); err != nil {
 			return nil, err
+		}
+		if needFor != "" {
+			_ = json.Unmarshal([]byte(needFor), &c.NeedFor)
 		}
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// ChannelUserSpeakersAfter returns distinct non-recalled person authors who spoke in channel
+// after afterSeq, in chronological order.
+func (s *Store) ChannelUserSpeakersAfter(channel string, afterSeq int64) ([]string, error) {
+	rows, err := s.db.Query(`SELECT author FROM channel_messages WHERE channel = ? AND seq > ? AND kind = 'user' AND gone = 0 AND author != '' ORDER BY seq ASC`, channel, afterSeq)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	var out []string
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			return nil, err
+		}
+		if !seen[a] {
+			seen[a] = true
+			out = append(out, a)
+		}
+	}
+	return out, rows.Err()
+}
+
+// ChannelLastSaidBeforeLastUser returns the seq of the latest non-recalled agent reply strictly
+// before the latest non-recalled person message in channel (0 if none). Used as the baseline on
+// an existing channel whose need_seq has never been initialized so historical speakers from older
+// rounds are not pulled into the first need-user mark.
+func (s *Store) ChannelLastSaidBeforeLastUser(channel string) int64 {
+	var seq int64
+	_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM channel_messages
+		WHERE channel = ? AND kind = 'said' AND gone = 0
+		  AND seq < (SELECT COALESCE(MAX(seq), 0) FROM channel_messages WHERE channel = ? AND kind = 'user' AND gone = 0)`,
+		channel, channel).Scan(&seq)
+	return seq
+}
+
+// ChannelAuthorName returns the most recent display name recorded for author in channel, if any.
+func (s *Store) ChannelAuthorName(channel, author string) string {
+	var name string
+	_ = s.db.QueryRow(`SELECT name FROM channel_messages WHERE channel = ? AND author = ? AND name != '' ORDER BY seq DESC LIMIT 1`, channel, author).Scan(&name)
+	return name
 }
 
 // ChannelTouched is when channel's last real (non-event, non-work, non-recalled) message was said

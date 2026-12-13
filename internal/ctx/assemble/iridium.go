@@ -141,6 +141,12 @@ func PlainAt(channel string, names []string) string {
 	return prompts.Must("event-plain-at", map[string]string{"Channel": channel, "Names": strings.Join(names, ", ")})
 }
 
+// MarkRequired is the event sent back to an agent whose turn in a work channel ended without
+// explicitly marking the channel as done (need="") or needing the user (need="...").
+func MarkRequired(channelID, channelName string) string {
+	return prompts.Must("event-mark-required", map[string]string{"ID": channelID, "Name": channelName})
+}
+
 // Greet is the event told an agent just added to a channel, by (its inviter's name; "" none):
 // to greet those there, saying who it is (kumo, 2026-11-16).
 func Greet(by string) string { return prompts.Must("event-greet", map[string]string{"By": by}) }

@@ -1685,6 +1685,10 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 				}
 				if kind != channel.KindUser {
 					d.Last.Role = "assistant"
+				} else {
+					d.Needs = ""
+					d.NeedsFor = nil
+					d.NeedsNames = nil
 				}
 				d.UpdatedAt = max(d.UpdatedAt, m.CreatedAt)
 				n.Channels[i].Data = &d

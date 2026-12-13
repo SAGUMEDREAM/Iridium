@@ -75,6 +75,8 @@ type SideRow struct {
 	Mine bool `json:"mine,omitempty"`
 	// Needs: a channel's one-line "needs you" note, if set.
 	Needs string `json:"needs,omitempty"`
+	// NeedsNames: display names of the people a channel's Needs targets (for non-targets: "需要 xxx").
+	NeedsNames []string `json:"needsNames,omitempty"`
 	// Last: the last thing said, as the list has it.
 	Last      *LastSaid `json:"last,omitempty"`
 	UpdatedAt int64     `json:"updatedAt"`

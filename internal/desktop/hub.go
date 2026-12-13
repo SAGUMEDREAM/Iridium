@@ -233,6 +233,10 @@ func (u *ui) hubAsk(p *mygo.Page, raw string) {
 		if a.ID != "" {
 			go u.markChannelRead(a.Server, a.ID)
 		}
+	case "done":
+		if a.ID != "" {
+			go u.markChannelDone(a.Server, a.ID)
+		}
 	case "drop":
 		if a.ID != "" {
 			go u.favEdit(a.Server, func(have []string) []string {

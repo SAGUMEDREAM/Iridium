@@ -100,8 +100,8 @@ func (o *outbox) store(e entry, logf func(string, ...any)) {
 // ---- channels ----
 
 type chanSeen struct {
-	name, guild string
-	shown       bool
+	name, guild, needs, needsFor string
+	shown                        bool
 }
 
 type channels struct {
@@ -120,7 +120,7 @@ func (s *Service) Sessions(l []api.Session) {
 	now := make(map[string]chanSeen, len(l))
 	for _, ss := range l {
 		c := channelOf(ss)
-		now[ss.ID] = chanSeen{name: c.Name, guild: guildID(ss), shown: shownChannel(ss)} // each row, each list: no read of the groups (2026-12-05)
+		now[ss.ID] = chanSeen{name: c.Name, guild: guildID(ss), needs: ss.Needs, needsFor: strings.Join(ss.NeedsFor, ","), shown: shownChannel(ss)} // each row, each list: no read of the groups (2026-12-05)
 	}
 	if s.ch.ready {
 		for _, ss := range l {
@@ -131,7 +131,7 @@ func (s *Service) Sessions(l []api.Session) {
 				s.emit(ss, Event{Type: "channel-added"}, nil, "")
 			case !n.shown && had && was.shown:
 				s.emit(ss, Event{Type: "channel-removed"}, nil, "")
-			case n.shown && (was.name != n.name || was.guild != n.guild):
+			case n.shown && (was.name != n.name || was.guild != n.guild || was.needs != n.needs || was.needsFor != n.needsFor):
 				s.emit(ss, Event{Type: "channel-updated"}, nil, "")
 			}
 		}

@@ -162,3 +162,24 @@ func TestSideInstancesIsolated(t *testing.T) {
 		t.Fatalf("sidePayload leaked across instances: u1=%+v u2=%+v", p1[0], p2[0])
 	}
 }
+
+func TestTodoCountSkipsNonTargetChannelNeeds(t *testing.T) {
+	u := &ui{
+		side: sideState{sides: map[string]sideAt{
+			"https://a.example": {
+				Up: true,
+				Side: api.Side{
+					Asks: 1,
+					Needs: []api.SideRow{
+						{ID: "c1", Needs: "confirm", Asked: true, Mine: true, Lamp: api.StatusWaiting},
+						{ID: "c2", Needs: "for someone else", Asked: false, Mine: false, Lamp: api.StatusIdle},
+						{ID: "c3", At: "me", Mine: true, Lamp: api.StatusIdle},
+					},
+				},
+			},
+		}},
+	}
+	if got := u.todoCount(); got != 3 {
+		t.Fatalf("todoCount() = %d, want 3 (1 ask + c1 + c3, skipping c2)", got)
+	}
+}

@@ -5,6 +5,7 @@ import { Menu } from "@base-ui/react/menu";
 import {
   Bookmark,
   BookmarkMinus,
+  Check,
   CheckCheck,
   ChevronRight,
   Copy,
@@ -31,6 +32,9 @@ type SideRow = {
   quiet?: boolean;
   at?: string;
   asked?: boolean;
+  mine?: boolean;
+  needs?: string;
+  needsNames?: string[];
   updatedAt: number;
   last?: SideLast;
 };
@@ -243,7 +247,17 @@ function HubRow({
               </span>
             ) : null}
           </span>
-          <span className="truncate text-xs text-ink-3">{last || srv.title}</span>
+          <span className="truncate text-xs text-ink-3">
+            {row.needs ? (
+              asked ? (
+                <span className="text-need">{row.needs}</span>
+              ) : (
+                <span>{row.needsNames?.length ? w("需要 {who}：{text}", { who: row.needsNames.join("、"), text: row.needs }) : row.needs}</span>
+              )
+            ) : (
+              last || srv.title
+            )}
+          </span>
         </span>
       </button>
       {kind === "favorites" && (
@@ -304,7 +318,10 @@ export function Hub() {
       .flatMap((srv) => (srv.side?.[part] ?? []).map((row) => ({ row, srv })))
       .sort((a, b) => b.row.updatedAt - a.row.updatedAt);
 
-  const needs = collect("needs");
+  const isMyNeed = (r: SideRow) => !!(r.asked || r.mine || r.at === "me");
+  const allNeeds = collect("needs");
+  const needs = allNeeds.filter((e) => isMyNeed(e.row));
+  const otherNeeds = allNeeds.filter((e) => !isMyNeed(e.row));
   const asks = activeServers.filter((srv) => (srv.side?.asks ?? 0) > 0);
   const done = collect("done");
   const running = collect("running");
@@ -313,7 +330,7 @@ export function Hub() {
   );
 
   // Totals across all servers for the tab badges.
-  const allTodo = servers.reduce((n, s) => n + (s.side?.asks ?? 0) + (s.side?.needs?.length ?? 0), 0);
+  const allTodo = servers.reduce((n, s) => n + (s.side?.asks ?? 0) + (s.side?.needs?.filter(isMyNeed).length ?? 0), 0);
   const allDoneUnread = servers.reduce((n, s) => n + (s.side?.done?.filter((r) => (r.unread ?? 0) > 0).length ?? 0), 0);
   const allFavs = servers.reduce((n, s) => n + (s.side?.favs?.length ?? 0), 0);
   const unreadDone = done.filter((e) => (e.row.unread ?? 0) > 0);
@@ -397,7 +414,7 @@ export function Hub() {
             {w("全部")}
           </button>
           {servers.map((srv) => {
-            const srvTodo = (srv.side?.asks ?? 0) + (srv.side?.needs?.length ?? 0);
+            const srvTodo = (srv.side?.asks ?? 0) + (srv.side?.needs?.filter(isMyNeed).length ?? 0);
             const active = filter === srv.url;
             return (
               <button
@@ -420,7 +437,7 @@ export function Hub() {
 
       <main className="no-bar min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         {tab === "inbox" ? (
-          needs.length === 0 && asks.length === 0 && done.length === 0 && running.length === 0 ? (
+          needs.length === 0 && otherNeeds.length === 0 && asks.length === 0 && done.length === 0 && running.length === 0 ? (
             <p className="m-0 py-14 text-center text-sm text-ink-4">{w("暂无待办")}</p>
           ) : (
             <div role="tree" aria-label={w("待办")} className="flex flex-col">
@@ -455,6 +472,19 @@ export function Hub() {
                   </span>
                   <Lamp status="waiting" />
                 </button>
+              ))}
+
+              {otherNeeds.length > 0 && <SectionHead tone="bg-ink-4" label={w("需要他人")} />}
+              {otherNeeds.map((e) => (
+                <HubRow
+                  key={`need-other:${e.srv.url}#${e.row.id}`}
+                  row={e.row}
+                  srv={e.srv}
+                  kind="inbox"
+                  now={now}
+                  asked={false}
+                  onContextMenu={openMenu(e, "inbox")}
+                />
               ))}
 
               {done.length > 0 && (
@@ -552,6 +582,36 @@ export function Hub() {
                     <Copy size={15} className="text-ink-3" />
                     <span>{w("在新窗口打开")}</span>
                   </Menu.Item>
+                  {menuAt.entry.row.needs && (
+                    <Menu.Item
+                      className={MENU_ITEM}
+                      onClick={() => {
+                        const { srv, row } = menuAt.entry;
+                        setMenuAt(null);
+                        setSt((prev) => ({
+                          ...prev,
+                          servers: prev.servers.map((s) => {
+                            if (s.url !== srv.url || !s.side) return s;
+                            const drop = (list?: SideRow[]) => list?.map((r) => (r.id === row.id ? { ...r, needs: undefined, needsNames: undefined } : r));
+                            return {
+                              ...s,
+                              side: {
+                                ...s.side,
+                                needs: s.side.needs?.filter((r) => r.id !== row.id || r.at === "me").map((r) => (r.id === row.id ? { ...r, needs: undefined, needsNames: undefined, asked: undefined } : r)),
+                                favs: drop(s.side.favs),
+                                done: drop(s.side.done),
+                                running: drop(s.side.running),
+                              },
+                            };
+                          }),
+                        }));
+                        hubAsk({ op: "done", server: srv.url, id: row.id });
+                      }}
+                    >
+                      <Check size={15} className="text-ink-3" />
+                      <span>{w("标为已完成")}</span>
+                    </Menu.Item>
+                  )}
                   {(menuAt.entry.row.unread ?? 0) > 0 && (
                     <Menu.Item
                       className={MENU_ITEM}

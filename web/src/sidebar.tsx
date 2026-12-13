@@ -37,9 +37,9 @@ import { errText, toast } from "./toast";
 import { saveAsRole } from "./roles";
 import { canUseHost, useApps, useMachines, useMe, useSaidLine, useHostAccess, useUpdate } from "./data";
 import { jeb } from "./fun";
-import { agentName, ago, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, own, sessionStatusText, statusText, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, PopSurface } from "./ui";
+import { agentName, ago, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needForMe, own, sessionStatusText, statusText, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, PopSurface } from "./ui";
 import { AppName } from "./appkey";
-import { change, isMaking, MAKING, patchSessions, wasFlip } from "./pending";
+import { change, clearChannelNeed, isMaking, MAKING, patchSessions, wasFlip } from "./pending";
 import { clearFavorites, inOpenFavorites, isFavorite, placeFavorite, setFavorite, setFavoritesColor, setFavoritesName, useFavorites, useFavoritesColor, useFavoritesName } from "./favorites";
 import type { SideRow } from "./api/types.gen";
 import { PLACE_DRAG, SESSION_DRAG } from "./chat/refs";
@@ -1101,6 +1101,8 @@ function setLoose(l: Need[]) {
 }
 
 /** Shared Inbox data hook used by both desktop popover InboxKey and mobile bottom-sheet InboxList. */
+const isMyNeedRow = (r: SideRow) => !!(r.asked || r.mine || r.at === "me");
+
 function useInboxData() {
   useLang();
   const own = useCarried<Side>("side");
@@ -1108,21 +1110,23 @@ function useInboxData() {
   const everyone = useList();
   const byId = new Map((everyone ?? []).map((s) => [s.id, s] as const));
   const here = (rows?: SideRow[] | null) => (rows ?? []).flatMap((r) => byId.get(r.id) ?? []);
-  const needs = here(own?.needs);
+  const allNeeds = own?.needs ?? [];
+  const needs = here(allNeeds.filter(isMyNeedRow));
+  const otherNeeds = here(allNeeds.filter((r) => !isMyNeedRow(r)));
   // In 需要你 for an @ alone (otae-c #1042): its lamp its own, not lit amber.
-  const askedNow = new Set((own?.needs ?? []).flatMap((r) => (r.asked ? [r.id] : [])));
+  const askedNow = new Set(allNeeds.flatMap((r) => (r.asked ? [r.id] : [])));
   const done = here(own?.done);
   const going = here(own?.running);
   const n = (own ? own.asks ?? 0 : loose.length) + needs.length;
   const doneN = done.length;
   const unreadDone = done.filter((s) => unreadOf(s.id) > 0);
   const lit = new Set((own?.running ?? []).flatMap((r) => (r.lamp === "running" ? [r.id] : [])));
-  return { loose, needs, askedNow, done, going, n, doneN, unreadDone, lit };
+  return { loose, needs, otherNeeds, askedNow, done, going, n, doneN, unreadDone, lit };
 }
 
 /** Inbox list body shared between the desktop PopSurface and the mobile bottom Sheet. */
 export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | "chatCode"> & { close: () => void; sheet?: boolean }) {
-  const { loose, needs, askedNow, done, going, n, unreadDone, lit } = useInboxData();
+  const { loose, needs, otherNeeds, askedNow, done, going, n, unreadDone, lit } = useInboxData();
   const row = (s: Session, asked = false) => <SessionRow key={`in:${s.id}`} s={s} depth={0} flip={`in:${s.id}`} selected={p.selected === s.id} onSelect={p.onSelect} chatCode={p.chatCode} asked={asked} kidsAt={lit.has(s.id)} />;
   const readAll = () => void Promise.all(unreadDone.map((s) => markRead(s.id))).catch((e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
   return (
@@ -1152,6 +1156,8 @@ export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" |
         />
       ))}
       {needs.map((s) => row(s, askedNow.has(s.id)))}
+      {otherNeeds.length > 0 && <InboxPart tone="bg-ink-4" label={t("inbox.needsOther")} />}
+      {otherNeeds.map((s) => row(s, false))}
       {done.length > 0 && (
         <InboxPart
           tone="bg-ink-4"
@@ -1170,7 +1176,7 @@ export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" |
       {done.map((s) => row(s))}
       {going.length > 0 && <InboxPart tone="bg-run" label={t("inbox.running")} />}
       {going.map((s) => row(s))}
-      {!n && !done.length && !going.length && <p className="m-0 px-2 py-6 text-center text-sm text-ink-4">{t("inbox.empty")}</p>}
+      {!n && !otherNeeds.length && !done.length && !going.length && <p className="m-0 px-2 py-6 text-center text-sm text-ink-4">{t("inbox.empty")}</p>}
     </div>
   );
 }
@@ -1839,9 +1845,13 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
   // A channel's agents at work, or a session's subagents (no rows of their own, kumo 2026-11-15):
   // its lamp says so: each agent only where its turn is for, as the row carries it
   // (ChannelAgent.status), this Iridium's and another's alike.
-  const base = channelLamp(lampOf(s), [...(ags ?? []).flatMap((a) => (a.status ? [a.status] : [])), ...(kidsAt ? (["running"] as const) : [])]);
+  const me = useMe().data;
+  const viewer = me ? (me.login ? me.id : me.app ? `${me.app}/*` : undefined) : undefined;
+  const myNeed = needForMe(s, viewer);
+  const ownLamp = lampOf(s, viewer);
+  const base = channelLamp(ownLamp, [...(ags ?? []).flatMap((a) => (a.status ? [a.status] : [])), ...(kidsAt ? (["running"] as const) : [])]);
   const status = asked && !BUSY.has(base) ? "waiting" : base;
-  const told = status !== base ? statusText("waiting") : base !== lampOf(s) ? statusText(base) : sessionStatusText(s);
+  const told = status !== base ? statusText("waiting") : base !== ownLamp ? statusText(base) : sessionStatusText(s, viewer);
   // How long ago it was last active (its turn ended, it was last written to), but in a turn. Unread,
   // it is in ink: no grey dot for it (the user, 2026-11-06).
   const fresh = unread > 0 && (!quiet || !!at) && status === "idle";
@@ -2030,7 +2040,11 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
           ) : s.channel && s.needs ? (
             <>
               {at && <span className="text-err">{t(at.everyone ? "row.atAll" : "row.atMe")} </span>}
-              <span className="text-need">{s.needs}</span>
+              {myNeed ? (
+                <span className="text-need">{s.needs}</span>
+              ) : (
+                <span className="text-ink-3">{s.needsNames?.length ? t("status.needsWho", { who: s.needsNames.join("、"), text: s.needs }) : s.needs}</span>
+              )}
             </>
           ) : at ? (
             <>
@@ -2089,7 +2103,7 @@ export function sessionActions(s: Session, rename: () => void, full = true, onPi
       () => done && toast(done),
       (e) => toast(t("err.action"), { error: true, description: errText(e) }),
     );
-  const markDone = s.channel && s.needs ? [{ icon: <Check size={15} />, label: t("menu.markDone"), run: run(() => api.patchChannel(s.id, { need: "" })) }] : [];
+  const markDone = s.channel && s.needs ? [{ icon: <Check size={15} />, label: t("menu.markDone"), run: run(() => clearChannelNeed(s.id)) }] : [];
   const pickItem = onPick && !s.gone && !s.id.startsWith(MAKING) ? [{ icon: <ListChecks size={15} />, label: t("msg.pick"), run: onPick }] : [];
   // A node's channel (noderows.ts): as one here, what is changed of it changed there as this
   // login's there, a guest of it (docs/link.md "对方 agent 的操作"), its refusal told: archived,

@@ -202,6 +202,8 @@ type Server struct {
 	listMu        sync.Mutex
 	listTimer     *time.Timer
 	listNotifying bool
+	// sideUrgent wakes watchSide immediately (e.g., need-user status toggled).
+	sideUrgent chan struct{}
 	// unreadDue: the unread is to be told again shortly (unreadSoon, unread.go).
 	unreadDue atomic.Bool
 	// closed: Close was called; what was to be told later is not (unreadSoon).
@@ -242,7 +244,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	if logf == nil {
 		logf = log.Printf
 	}
-	s := &Server{linkFeed: hub.New(), cfg: cfg, m: m, hub: h, st: m.Store(), logf: logf, terms: term.NewRegistry()}
+	s := &Server{linkFeed: hub.New(), cfg: cfg, m: m, hub: h, st: m.Store(), logf: logf, terms: term.NewRegistry(), sideUrgent: make(chan struct{}, 1)}
 	s.self = s.st.Node()
 	s.used.Store(time.Now().UnixMilli())
 	s.ir = linkIr{s: s, hello: &sync.Map{}}
@@ -298,6 +300,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	// and on the way back what an agent writes, written where its turn was called.
 	s.relay = relay.New(relay.Deps{Log: s.ch, Sessions: s.ss, Route: s.route, Store: s.st, Events: s.sat, Host: relayHost{s},
 		Facts: relayFacts{s}, Ledger: s.st, Composer: relay.Assembler{}, Logf: logf})
+	s.relay.RequireTurnMark = true
 	m.SetChannelOf(s.channelOf)
 	m.SetSpawned(s.spawnedOf)
 	m.SetChannels(s.channelRows, s.channelRow)

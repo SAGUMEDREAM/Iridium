@@ -4,7 +4,7 @@
 // changed again. Undone, and said, only if the server refused it. A row being made (the "+")
 // stands in its place at once, under the id it will have once the server has made it.
 import { api } from "./api/client";
-import type { NodeRows, Session, SessionPatch } from "./api/types.gen";
+import type { NodeRows, Session, SessionPatch, Side, SideRow } from "./api/types.gen";
 import { sortList } from "./reorder";
 import { isFar } from "./node";
 import { getCarried, setCarried } from "./store";
@@ -33,6 +33,8 @@ let version = 0;
 let server: Session[] | undefined;
 /** The remote node rows as the server last gave them over the stream. */
 let serverNodes: NodeRows | undefined;
+/** The side inbox/favorites snapshot as the server last gave it over the stream. */
+let serverSide: Side | undefined;
 
 /** Subscribe to pending change updates (used by fallback remote-row readers). */
 export function onPending(fn: () => void): () => void {
@@ -78,6 +80,57 @@ export function overNodeRows(nr: NodeRows): NodeRows {
   return touched ? { ...nr, channels } : nr;
 }
 
+/** Side inbox/favorites with pending channel need clears drawn over it. */
+export function overSide(side: Side): Side {
+  if (!changes.size) return side;
+  const cleared = new Set<string>();
+  for (const c of changes) {
+    if ("needs" in c.patch && none(c.patch.needs) === undefined) {
+      for (const id of c.ids) cleared.add(id);
+    }
+  }
+  if (!cleared.size) return side;
+  const hasReq = new Set((side.requests ?? []).map((q) => q.channel).filter(Boolean));
+  let touched = false;
+  const strip = (rows: SideRow[]): SideRow[] => {
+    if (!rows.length) return rows;
+    let changed = false;
+    const out = rows.map((r) => {
+      if (!cleared.has(r.id) || !r.needs) return r;
+      changed = true;
+      const next: SideRow = { ...r, needs: undefined, needsNames: undefined };
+      if (next.lamp === "waiting" && !hasReq.has(r.id)) next.lamp = "idle";
+      return next;
+    });
+    if (changed) touched = true;
+    return changed ? out : rows;
+  };
+  let needs = side.needs;
+  if (needs?.length) {
+    let changed = false;
+    const out: SideRow[] = [];
+    for (const r of needs) {
+      if (!cleared.has(r.id) || !r.needs) {
+        out.push(r);
+        continue;
+      }
+      changed = true;
+      if (r.at === "me" || hasReq.has(r.id)) {
+        out.push({ ...r, needs: undefined, needsNames: undefined, asked: hasReq.has(r.id) || undefined, lamp: hasReq.has(r.id) ? r.lamp : "idle" });
+      }
+    }
+    if (changed) {
+      touched = true;
+      needs = out;
+    }
+  }
+  const favs = strip(side.favs);
+  const done = strip(side.done);
+  const running = strip(side.running);
+  const unread = side.unread ? strip(side.unread) : side.unread;
+  return touched ? { ...side, needs, favs, done, running, unread } : side;
+}
+
 /** Whether s is the row c stands in for, listed (the list may come before the answer that names
  *  it): new since c began, a channel, in its folder. */
 const isIt = (c: Change, s: Session) => !!c.before && c.add!.id.startsWith(MAKING) && !c.before.has(s.id) && !!s.channel && (!c.add!.cwd && c.add!.workspace ? s.workspace === c.add!.workspace : s.cwd === c.add!.cwd) && (s.computer ?? "") === (c.add!.computer ?? "");
@@ -91,12 +144,19 @@ function hasIds(list: Session[], ids: string[], patch: Partial<Session>): boolea
 }
 
 /** Whether c has landed in the latest server snapshot(s) covering its target rows. */
+function sideSettled(side: Side, ids: string[], patch: Partial<Session>): boolean {
+  if (!("needs" in patch) || none(patch.needs) !== undefined) return true;
+  const hasNeed = (rows?: SideRow[]) => !!rows?.some((r) => ids.includes(r.id) && !!r.needs);
+  return !hasNeed(side.needs) && !hasNeed(side.favs);
+}
+
 function settledIn(c: Change): boolean {
   if (c.add) return !!server && server.some((s) => s.id === c.add!.id);
   const localIds: string[] = [];
   const farIds: string[] = [];
   for (const id of c.ids) (isFar(id) ? farIds : localIds).push(id);
   if (localIds.length && (!server || !hasIds(server, localIds, c.patch))) return false;
+  if (localIds.length && serverSide && !sideSettled(serverSide, localIds, c.patch)) return false;
   if (farIds.length && (!serverNodes || !hasIds(serverNodes.channels, farIds, c.patch))) return false;
   return localIds.length > 0 || farIds.length > 0;
 }
@@ -106,6 +166,7 @@ const none = (v: unknown) => (v === "" || v === false || v == null ? undefined :
 
 const baseList = () => server ?? getCarried<Session[]>("list")?.filter((s) => !s.id.startsWith(MAKING));
 const baseNodes = () => serverNodes ?? getCarried<NodeRows>("noderows");
+const baseSide = () => serverSide ?? getCarried<Side>("side");
 
 const redraw = () => {
   version++;
@@ -113,6 +174,8 @@ const redraw = () => {
   if (base) setCarried("list", over(base));
   const nodes = baseNodes();
   if (nodes) setCarried("noderows", overNodeRows(nodes));
+  const side = baseSide();
+  if (side) setCarried("side", overSide(side));
   listeners.forEach((f) => f());
 };
 
@@ -129,6 +192,13 @@ export function fromServerNodeRows(nr: NodeRows): NodeRows {
   serverNodes = norm;
   for (const c of changes) if (c.done && settledIn(c)) changes.delete(c);
   return overNodeRows(norm);
+}
+
+/** The side inbox/favorites snapshot the stream brought: settled need clears dropped, pending kept. */
+export function fromServerSide(side: Side): Side {
+  serverSide = side;
+  for (const c of changes) if (c.done && settledIn(c)) changes.delete(c);
+  return overSide(side);
 }
 
 function settle(c: Change) {
@@ -164,6 +234,32 @@ export const patchSessions = (ids: string | string[], patch: SessionPatch & Part
     // A node's channel (node.ts isFar): channel.update, done there.
     return Promise.all([ids].flat().map((id) => api.patch(id, patch, isFar(id) || !!rows.find((s) => s.id === id)?.channel)));
   });
+
+const CLEAR_NEED: Partial<Session> = { needs: "", needsFor: undefined, needsNames: undefined };
+
+/** Clear a channel's need-user mark optimistically across list, noderows, and side inbox. */
+export const clearChannelNeed = (id: string) => change(id, CLEAR_NEED, () => api.patchChannel(id, { need: "" }));
+
+/** Optimistically clear a channel's need-user mark while sending a reply; rolls back if keep(out) is false or send fails. */
+export async function optimisticClearNeed<T>(id: string, send: () => Promise<T>, keep?: (out: T) => boolean): Promise<T> {
+  const c: Change = { ids: new Set([id]), patch: CLEAR_NEED, done: false };
+  changes.add(c);
+  redraw();
+  try {
+    const out = await send();
+    if (keep && !keep(out)) {
+      changes.delete(c);
+      redraw();
+    } else {
+      settle(c);
+    }
+    return out;
+  } catch (e) {
+    changes.delete(c);
+    redraw();
+    throw e;
+  }
+}
 
 let made = 0;
 let makingActive = 0;
@@ -225,5 +321,6 @@ export function reset() {
   bornFrom.clear();
   server = undefined;
   serverNodes = undefined;
+  serverSide = undefined;
   version = 0;
 }

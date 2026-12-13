@@ -9,6 +9,7 @@ import { Popover } from "@base-ui/react/popover";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { Bot, Camera, Check, Copy, Monitor, Puzzle, ScrollText, UsersRound, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { currentMemberID } from "./api/client";
 import { InPopup } from "./api/inpopup";
 import type { Agent, Status } from "./api/types.gen";
 import { t } from "./i18n";
@@ -590,11 +591,18 @@ const STATUS_KEY = {
   idle: "status.idle",
 } as const;
 export const statusText = (s: Status) => t(STATUS_KEY[s] ?? "status.idle");
-/** The lamp a session shows: a channel with a need or a session elsewhere waiting on you is amber. */
-export const lampOf = (s: { status: Status; needs?: string; channel?: boolean }): Status => ((s.status === "elsewhere" || s.channel) && s.needs ? "waiting" : s.status);
-/** What a session's lamp says: elsewhere and waiting, that it waits on you there; a channel with a need, that it needs you. */
-export const sessionStatusText = (s: { status: Status; needs?: string; channel?: boolean }) =>
-  s.status === "elsewhere" && s.needs ? t("status.needsElsewhere") : s.channel && s.needs ? t("status.needs") : statusText(s.status);
+/** Whether a channel's need-user mark targets the current viewer (true when unscoped). */
+export const needForMe = (s: { channel?: boolean; needs?: string; needsFor?: string[] }, member = currentMemberID()): boolean => {
+  if (!s.channel || !s.needs) return false;
+  if (!s.needsFor?.length) return true;
+  return !!member && s.needsFor.includes(member);
+};
+/** The lamp a session shows: a session elsewhere waiting on you, or a channel whose need targets you, is amber. */
+export const lampOf = (s: { status: Status; needs?: string; needsFor?: string[]; channel?: boolean }, member?: string): Status =>
+  (s.status === "elsewhere" && s.needs) || needForMe(s, member) ? "waiting" : s.status;
+/** What a session's lamp says: elsewhere and waiting, that it waits on you there; a channel needing you, that it needs you. */
+export const sessionStatusText = (s: { status: Status; needs?: string; needsFor?: string[]; channel?: boolean }, member?: string) =>
+  s.status === "elsewhere" && s.needs ? t("status.needsElsewhere") : needForMe(s, member) ? t("status.needs") : statusText(s.status);
 /** The lamp's look: waiting shows as needs (amber). */
 const LAMP: Record<Status, string> = { running: "running", compacting: "compacting", waiting: "needs", error: "error", starting: "starting", elsewhere: "elsewhere", idle: "idle" };
 

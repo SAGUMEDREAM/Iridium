@@ -440,17 +440,39 @@ func (s *Server) nodeChannel(w http.ResponseWriter, r *http.Request, sub string)
 			if json.Unmarshal(raw, &p) == nil && p["kind"] == "channel" && p["id"] == ch {
 				if r.Method == http.MethodPatch && sub == "" {
 					need, _ := p["need"].(string)
+					var needFor, needNames []string
+					if arr, ok := p["needFor"].([]any); ok {
+						for _, v := range arr {
+							if str, ok := v.(string); ok {
+								needFor = append(needFor, str)
+							}
+						}
+					}
+					if arr, ok := p["needNames"].([]any); ok {
+						for _, v := range arr {
+							if str, ok := v.(string); ok {
+								needNames = append(needNames, str)
+							}
+						}
+					}
 					fullID := n.app + "/" + ch
+					updated := false
 					s.remotes.update(s, app, func(rn *remoteNode) {
 						for i := range rn.Channels {
 							if rn.Channels[i].ID == fullID && rn.Channels[i].Data != nil {
 								d := *rn.Channels[i].Data
 								d.Needs = need
+								d.NeedsFor = needFor
+								d.NeedsNames = needNames
 								rn.Channels[i].Data = &d
+								updated = true
 								return
 							}
 						}
 					})
+					if updated {
+						s.publishNodeRows()
+					}
 				}
 				p["id"] = n.app + "/" + ch
 				delete(p, "session")

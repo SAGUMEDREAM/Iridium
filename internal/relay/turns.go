@@ -28,7 +28,7 @@ func (r *Relay) turnBegan(id string) {
 	unlock := r.Chain.lock(id)
 	over := r.route.CloseOld(id)
 	unlock()
-	r.closeCalls(id, over)
+	r.closeCalls(id, over, true)
 	r.halts.over(id)
 }
 
@@ -47,14 +47,15 @@ func (r *Relay) turnEnded(id, turn string, background bool) {
 	unlock := r.Chain.lock(id)
 	over, wait := r.route.Ended(id, turn, running, background)
 	unlock()
-	r.closeCalls(id, over)
+	waiting := r.route.Queued(id)
+	r.closeCalls(id, over, wait || len(waiting) > 0)
 	if wait {
 		r.sweepLater(id)
 	}
 	// A call that waited for this turn (another channel's, deliverAs): its own turn now, whether
 	// this one ended by itself or was stopped. A stop pauses what waits in the queue; it was of
 	// this turn, not of the message that waited behind it.
-	if waiting := r.route.Queued(id); len(waiting) > 0 {
+	if len(waiting) > 0 {
 		go func() {
 			if err := r.ss.Requeue(context.Background(), id, waiting); err != nil {
 				r.logf("relay: %s: the calls that waited for its turn: %v", id, err)
@@ -113,7 +114,7 @@ func (r *Relay) sweepHeld(id string) {
 	unlock := r.Chain.lock(id)
 	over := r.route.Sweep(id, running)
 	unlock()
-	r.closeCalls(id, over)
+	r.closeCalls(id, over, true)
 }
 
 // routeOf is the channel what session id's agent writes in turn is written in:
@@ -145,24 +146,49 @@ func (r *Relay) stretch(m channel.Message, turn string) channel.Message {
 
 // closeCalls closes calls over of session id, whose turn ended (turnEnded): each it said nothing
 // for is told in its channel; one whose turn was stopped (by a person, another agent) as stopped,
-// not as said nothing.
-func (r *Relay) closeCalls(id string, over []route.Call) {
+// not as said nothing. When RequireTurnMark is set, a completed reply to a person that did not
+// explicitly mark the channel status (need="" or need="...") is sent back once to mark it.
+func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 	done := map[string]bool{}
+	marked, passed := r.takeTurnMarks(id)
 	// Stopped by someone: said so, by whom, not as a silence (kumo, 2026-11-28).
 	var by any
 	stopped := false
 	if len(over) > 0 {
 		by, stopped = r.stoppedBy.LoadAndDelete(id)
 	}
-	for _, c := range over {
-		if c.Spoke || c.Ir != "" || done[c.Channel] || !r.log.In(c.Channel, id) {
+	var nudge *route.Call
+	for i := range over {
+		c := over[i]
+		if c.Ir != "" || !r.log.In(c.Channel, id) {
+			continue
+		}
+		if c.Spoke {
+			_ = r.takeMarkAwaiting(id, c.Channel)
+			if nudge == nil && !busyAfter && !stopped && r.RequireTurnMark && r.host.HasIR(id) && !c.React && c.Seq > 0 && !marked[c.Channel] && !passed[c.Channel] {
+				if m, ok := r.log.Get(c.Channel, c.Seq); ok && m.Kind == channel.KindUser {
+					why := cmp.Or(errorWords(r.host.Mask(r.halts.why(id))), r.turnError(id))
+					if why == "" && !r.otherAgentWorking(c.Channel, id) {
+						cc := c
+						nudge = &cc
+					}
+				}
+			}
+			continue
+		}
+		if done[c.Channel] {
 			continue
 		}
 		done[c.Channel] = true
+		wasAwaiting := r.takeMarkAwaiting(id, c.Channel)
 		nick := r.log.ShownIn(c.Channel, id)
 		// Its turn ended in an error (no balance left, a key refused): the channel is told why
 		// (kumo, 2026-11-15: not a bare 无回复), as its agent told it, or its record has it.
 		why, words := cmp.Or(errorWords(r.host.Mask(r.halts.why(id))), r.turnError(id)), ""
+		// Mark-nudge turn completed by running PATCH without repeating a reply: stay silent.
+		if !stopped && why == "" && wasAwaiting && marked[c.Channel] {
+			continue
+		}
 		// Called by another agent and nothing to say: nothing is told either (kumo, 2026-11-16);
 		// only one a person called, one stopped, or one whose turn failed, leaves its line.
 		if !stopped && why == "" && (c.React || r.agentSaid(c.Channel, c.Seq)) {
@@ -186,6 +212,21 @@ func (r *Relay) closeCalls(id string, over []route.Call) {
 			r.tellSilent(sp.By, id, nick, c)
 		}
 	}
+	if nudge != nil && r.tryStartMarkNudge(id, nudge.Channel, nudge.Seq) {
+		chName := cmp.Or(r.host.ChannelName(nudge.Channel), nudge.Channel)
+		ev := assemble.MarkRequired(nudge.Channel, chName)
+		c := *nudge
+		go r.goOn(id, c.Channel, c.Seq, c.Input, ev)
+	}
+}
+
+func (r *Relay) otherAgentWorking(ch, me string) bool {
+	for _, a := range r.log.Agents(ch) {
+		if a != me && r.workNow(a) == ch {
+			return true
+		}
+	}
+	return false
 }
 
 // tellSilent tells session by, which started session id for c's channel, that id said nothing
@@ -496,7 +537,7 @@ func (r *Relay) ObserveState(st api.SessionState) {
 		over := r.route.CloseOld(id)
 		r.answers.add(id, func() {
 			r.recoverReply(held, end)
-			r.closeCalls(id, over)
+			r.closeCalls(id, over, true)
 		})
 	}
 	if r.route.Lapsed(id, running) {
@@ -540,7 +581,7 @@ func (r *Relay) missed(id string, end int64) {
 		if resume {
 			over = slices.DeleteFunc(over, func(o route.Call) bool { return o.Channel == c.Channel })
 		}
-		r.closeCalls(id, over)
+		r.closeCalls(id, over, true)
 		if resume {
 			r.logf("relay: channel %s: %s cut short at #%d by a restart, woken to go on", c.Channel, id, c.Seq)
 			go r.goOn(id, c.Channel, c.Seq, c.Input, assemble.Resumed(cmp.Or(r.host.ChannelName(c.Channel), c.Channel)))

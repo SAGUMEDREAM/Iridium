@@ -491,3 +491,23 @@ func (u *ui) markChannelRead(address, id string) {
 	}
 	res.Body.Close()
 }
+
+// markChannelDone clears channel id's need-user mark on address using that server's cookies.
+func (u *ui) markChannelDone(address, id string) {
+	ck := u.cookies(address)
+	req, err := http.NewRequest(http.MethodPatch, address+"/v1/internal/channels/"+url.PathEscape(id), strings.NewReader(`{"need":""}`))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Origin", address)
+	req.Header.Set("Content-Type", "application/json")
+	if ck != "" {
+		req.Header.Set("Cookie", ck)
+	}
+	res, err := faceClient.Do(req)
+	if err != nil {
+		appLog()("side %s done %s: %v", address, id, err)
+		return
+	}
+	res.Body.Close()
+}
