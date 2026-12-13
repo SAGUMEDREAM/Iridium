@@ -20,7 +20,7 @@ import { setLang, t } from "../src/i18n";
 import { HandDirectoryBar } from "../src/chat/channel/hand";
 import { toggle, undeal } from "../src/chat/channel/picks";
 import { ChangelogMount, closeChangelog } from "../src/home/version";
-import { compactQuotaBars } from "../src/mobiledock";
+import { compactQuotaBars, pagesOf } from "../src/mobiledock";
 import { MobileCapsule, setCapsuleBatch, setCapsulePulse } from "../src/mobilecapsule";
 import { RoleBoard } from "../src/roleboard";
 import { showRole } from "../src/rolesopen";
@@ -563,10 +563,12 @@ describe("MobileCapsule States A, B, and C", () => {
     const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
     const rail = cap.querySelector<HTMLElement>("[data-dock-rail]")!;
     expect(rail).not.toBeNull();
+    expect(rail.className).toContain("snap-x");
     expect(rail.className).toContain("overflow-x-auto");
-    // [≡] stays pinned outside the horizontal scroller.
+    // [≡] stays pinned outside the horizontal snap pager.
     expect(rail.querySelector("[data-dock-key='sheet']")).toBeNull();
     expect(cap.querySelector("[data-dock-key='sheet']")).not.toBeNull();
+    expect(pagesOf([46, 46, 46, 62, 46, 46, 46, 46, 64], -1, 300)).toEqual([[0, 1, 2, 3, 4, 5], [6, 7, 8]]);
 
     const keys = [...rail.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
     expect(keys).toEqual(["inbox", "search", "plus", "quota", "term", "files", "settings", "game", "version"]);

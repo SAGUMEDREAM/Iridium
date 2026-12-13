@@ -3,7 +3,7 @@
 // behavior (pinned [≡], horizontally scrollable priority strip: Inbox, Search, Plus, compact
 // Quota/Usage, Terminal, File Manager, Settings, and low-priority Game + VersionKey at the tail).
 import { Gauge, Search, Settings } from "lucide-react";
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Agent, HomeWindow } from "./api/types.gen";
 import { barRows, quotaTone } from "./chat/meters";
 import { useApps, useHostAccess, useMe, useUpdate, versionShown } from "./data";
@@ -137,9 +137,108 @@ export type MobileDockProps = DockExtras & {
   onHistory?: () => void;
 };
 
+/** A key of the portrait dock's horizontal snap pages: last, optionally kept at the right end of page one. */
+type PagerItem = { k: string; el: ReactNode; last?: boolean };
+
+/** Splits portrait dock keys into width-fitted horizontal snap pages (kumo, 2026-12-08):
+ *  optional `last` pinned at the right end of page one, filling before it in priority order;
+ *  remaining lower-priority keys spill onto subsequent pages in order. */
+export function pagesOf(widths: number[], last: number, room: number): number[][] {
+  const order = widths.map((_, i) => i).filter((i) => i !== last);
+  const first: number[] = [];
+  let used = last >= 0 ? widths[last]! : 0, i = 0;
+  for (; i < order.length && used + widths[order[i]!]! <= room; i++) ((used += widths[order[i]!]!), first.push(order[i]!));
+  const out = [[...first, ...(last >= 0 ? [last] : [])]];
+  let page: number[] = [];
+  used = 0;
+  for (; i < order.length; i++) {
+    const w = widths[order[i]!]!;
+    if (page.length && used + w > room) ((out.push(page), (page = []), (used = 0)));
+    page.push(order[i]!);
+    used += w;
+  }
+  if (page.length) out.push(page);
+  return out.filter((p) => p.length);
+}
+
+const MIN_GAP = 6;
+
+/** Horizontal snap-paginated rail for the portrait bottom dock (restored from home.tsx Pager):
+ *  page one spreads evenly across the bar, subsequent pages reuse the same gap left-aligned,
+ *  and a thin progress track along the foot tracks scroll position 1:1 with the finger. */
+function DockPager({ items }: { items: PagerItem[] }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [pages, setPages] = useState<number[][]>(() => [items.map((_, i) => i)]);
+  const [gap, setGap] = useState(8);
+  const thumb = useRef<HTMLElement>(null);
+  const follow = () => {
+    const el = box.current, th = thumb.current;
+    if (!el || !th || !el.scrollWidth) return;
+    th.style.width = `${(el.clientWidth / el.scrollWidth) * 100}%`;
+    th.style.left = `${(el.scrollLeft / el.scrollWidth) * 100}%`;
+  };
+  useLayoutEffect(follow);
+  const names = items.map((x) => x.k).join();
+  const itemsNow = useRef(items);
+  itemsNow.current = items;
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => {
+      const room = el.clientWidth;
+      if (room <= 0) return;
+      const width = new Map<string, number>();
+      el.querySelectorAll<HTMLElement>("[data-key]").forEach((n) => (ro?.observe(n), width.set(n.dataset.key!, n.offsetWidth)));
+      const list = itemsNow.current;
+      const ws = list.map((x) => width.get(x.k) ?? 40);
+      const out = pagesOf(ws.map((w) => w + MIN_GAP), list.findIndex((x) => x.last), room - MIN_GAP);
+      const one = out[0] ?? [];
+      setGap(Math.max(MIN_GAP, Math.floor((room - one.reduce((n, i) => n + ws[i]!, 0)) / (one.length + 1))));
+      setPages((was) => (JSON.stringify(was) === JSON.stringify(out) ? was : out));
+      follow();
+    };
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
+    ro?.observe(el);
+    fit();
+    return () => ro?.disconnect();
+  }, [names]);
+
+  const placed = new Set(pages.flat());
+  const shown = pages.map((pg) => pg.filter((i) => items[i])).filter((pg) => pg.length);
+  const loose = items.map((_, i) => i).filter((i) => !placed.has(i));
+  if (loose.length) shown.length ? shown[shown.length - 1]!.push(...loose) : shown.push(loose);
+
+  return (
+    <div className="relative flex min-w-0 flex-1">
+      <div
+        ref={box}
+        data-dock-rail=""
+        onScroll={follow}
+        onWheel={(e) => Math.abs(e.deltaY) > Math.abs(e.deltaX) && (e.currentTarget.scrollLeft += e.deltaY)}
+        className="no-bar flex min-w-0 flex-1 touch-pan-x snap-x snap-mandatory overflow-x-auto overscroll-x-contain"
+      >
+        {shown.map((pg, p) => (
+          <div key={p} data-dock-page={p} className="flex w-full shrink-0 snap-start items-center" style={{ gap, paddingLeft: gap }}>
+            {pg.map((i) => (
+              <span key={items[i]!.k} data-key={items[i]!.k} className="flex shrink-0 items-center [&>button]:before:hidden!">
+                {items[i]!.el}
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
+      {shown.length > 1 && (
+        <span aria-hidden data-dock-pager-track="" className="pointer-events-none absolute right-[calc(22px*var(--s))] bottom-1 left-2 h-0.5 rounded-full bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]">
+          <i ref={thumb} className="absolute inset-y-0 rounded-full bg-(--wave-a,var(--ink-4))" />
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** Single-row permanent mobile bottom dock interior:
- *  Pinned [≡ Sessions] | horizontally scrollable priority strip:
- *  [Inbox] [Search] [Plus] [Compact Quota/Usage] [Terminal >_] [File Manager] [Settings] [Game] [VersionKey] */
+ *  Pinned [≡ Sessions] | horizontal snap-paginated priority rail (DockPager):
+ *  [Inbox] [Search] [Plus] [Compact Quota/Usage] [Terminal >_] [File Manager] [Settings] -> [Game] [VersionKey] */
 export function MobileDockBar({
   active = null,
   homeTint = false,
@@ -162,27 +261,128 @@ export function MobileDockBar({
 }: MobileDockProps) {
   useLang();
   const listActive = active === "sheet";
-  const railRef = useRef<HTMLDivElement | null>(null);
-  const [ends, setEnds] = useState({ back: false, on: false });
-  const syncEdges = useCallback(() => {
-    const r = railRef.current;
-    if (!r) return;
-    const back = r.scrollLeft > 1;
-    const on = r.scrollLeft < r.scrollWidth - r.clientWidth - 1;
-    setEnds((e) => (e.back === back && e.on === on ? e : { back, on }));
-  }, []);
-  useLayoutEffect(() => {
-    const r = railRef.current;
-    if (!r) return;
-    syncEdges();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(syncEdges);
-    ro.observe(r);
-    for (const c of r.children) ro.observe(c);
-    return () => ro.disconnect();
-  }, [syncEdges, !!inbox, !!plus, !!onSearch, !!onSettings, !!onTerm, !!onFiles, version]);
-  const fade = (side: string, on: boolean) => (on ? `linear-gradient(to ${side}, transparent, #000 18px)` : "linear-gradient(#000,#000)");
-  const mask = ends.back || ends.on ? `${fade("right", ends.back)}, ${fade("left", ends.on)}` : undefined;
+  const items: PagerItem[] = [];
+  if (inbox) items.push({ k: "inbox", el: inbox });
+  if (onSearch) {
+    items.push({
+      k: "search",
+      el: (
+        <button
+          type="button"
+          data-dock-key="search"
+          data-search-key=""
+          aria-label={t("nav.search")}
+          aria-pressed={searching}
+          title={t("nav.search")}
+          onClick={onSearch}
+          className={cn(DOCK_KEY, searching && "g-picked text-ink")}
+        >
+          <Search size={17} strokeWidth={1.7} aria-hidden="true" />
+        </button>
+      ),
+    });
+  }
+  if (plus) items.push({ k: "plus", el: plus });
+  items.push({
+    k: "quota",
+    el: (
+      <button
+        type="button"
+        data-dock-key="quota"
+        aria-label={t("home.quota")}
+        aria-pressed={active === "usage"}
+        title={t("home.quota")}
+        onClick={onQuota}
+        onPointerEnter={() => usageAhead()}
+        onPointerDown={() => usageAhead()}
+        onFocus={() => usageAhead()}
+        className={cn(DOCK_KEY, active === "usage" && "g-picked text-ink")}
+      >
+        <CompactQuota wins={quota} small />
+      </button>
+    ),
+  });
+  if (onTerm) {
+    items.push({
+      k: "term",
+      el: (
+        <button
+          type="button"
+          data-dock-key="term"
+          aria-label={t("tty.title")}
+          aria-pressed={active === "term"}
+          title={t("tty.title")}
+          onClick={onTerm}
+          onPointerEnter={termAhead}
+          onPointerDown={termAhead}
+          onFocus={termAhead}
+          className={cn(DOCK_KEY, active === "term" && "g-picked text-ink")}
+        >
+          <DockPromptIcon />
+        </button>
+      ),
+    });
+  }
+  if (onFiles) {
+    items.push({
+      k: "files",
+      el: (
+        <button
+          type="button"
+          data-dock-key="files"
+          aria-label={t("home.files")}
+          aria-pressed={active === "files"}
+          title={t("home.files")}
+          onClick={onFiles}
+          onPointerEnter={onFilesAhead}
+          onPointerDown={onFilesAhead}
+          onFocus={onFilesAhead}
+          className={cn(DOCK_KEY, active === "files" && "g-picked text-ink")}
+        >
+          <DockFolderIcon />
+        </button>
+      ),
+    });
+  }
+  if (onSettings) {
+    items.push({
+      k: "settings",
+      el: (
+        <button
+          type="button"
+          data-dock-key="settings"
+          aria-label={t("nav.me")}
+          title={t("nav.me")}
+          onClick={onSettings}
+          onPointerEnter={onSettingsAhead}
+          onPointerDown={onSettingsAhead}
+          onFocus={onSettingsAhead}
+          className={DOCK_KEY}
+        >
+          <Settings size={17} strokeWidth={1.7} aria-hidden="true" />
+        </button>
+      ),
+    });
+  }
+  items.push({
+    k: "game",
+    el: (
+      <button
+        type="button"
+        data-dock-key="game"
+        aria-label={t("game.open")}
+        title={t("game.open")}
+        onClick={onGame}
+        className={DOCK_KEY}
+      >
+        <DockPadIcon small />
+      </button>
+    ),
+  });
+  items.push({
+    k: "version",
+    el: <VersionKey version={version} phone big={false} newer={newer} onHistory={onHistory} />,
+  });
 
   return (
     <div data-mobile-dock="" className="flex min-w-0 flex-1 items-stretch">
@@ -206,106 +406,7 @@ export function MobileDockBar({
           <Bars size={20} />
         </button>
       )}
-      <div
-        ref={railRef}
-        data-dock-rail=""
-        onScroll={syncEdges}
-        onWheel={(e) => {
-          const r = railRef.current;
-          if (r && Math.abs(e.deltaY) > Math.abs(e.deltaX)) r.scrollLeft += e.deltaY;
-        }}
-        style={mask ? { maskImage: mask, WebkitMaskImage: mask, maskComposite: "intersect" } : undefined}
-        className="no-bar flex min-w-0 flex-1 items-center justify-between gap-0.5 overflow-x-auto overflow-y-hidden px-1 touch-pan-x"
-      >
-        {inbox}
-        {onSearch && (
-          <button
-            type="button"
-            data-dock-key="search"
-            data-search-key=""
-            aria-label={t("nav.search")}
-            aria-pressed={searching}
-            title={t("nav.search")}
-            onClick={onSearch}
-            className={cn(DOCK_KEY, searching && "g-picked text-ink")}
-          >
-            <Search size={17} strokeWidth={1.7} aria-hidden="true" />
-          </button>
-        )}
-        {plus}
-        <button
-          type="button"
-          data-dock-key="quota"
-          aria-label={t("home.quota")}
-          aria-pressed={active === "usage"}
-          title={t("home.quota")}
-          onClick={onQuota}
-          onPointerEnter={() => usageAhead()}
-          onPointerDown={() => usageAhead()}
-          onFocus={() => usageAhead()}
-          className={cn(DOCK_KEY, active === "usage" && "g-picked text-ink")}
-        >
-          <CompactQuota wins={quota} small />
-        </button>
-        {onTerm && (
-          <button
-            type="button"
-            data-dock-key="term"
-            aria-label={t("tty.title")}
-            aria-pressed={active === "term"}
-            title={t("tty.title")}
-            onClick={onTerm}
-            onPointerEnter={termAhead}
-            onPointerDown={termAhead}
-            onFocus={termAhead}
-            className={cn(DOCK_KEY, active === "term" && "g-picked text-ink")}
-          >
-            <DockPromptIcon />
-          </button>
-        )}
-        {onFiles && (
-          <button
-            type="button"
-            data-dock-key="files"
-            aria-label={t("home.files")}
-            aria-pressed={active === "files"}
-            title={t("home.files")}
-            onClick={onFiles}
-            onPointerEnter={onFilesAhead}
-            onPointerDown={onFilesAhead}
-            onFocus={onFilesAhead}
-            className={cn(DOCK_KEY, active === "files" && "g-picked text-ink")}
-          >
-            <DockFolderIcon />
-          </button>
-        )}
-        {onSettings && (
-          <button
-            type="button"
-            data-dock-key="settings"
-            aria-label={t("nav.me")}
-            title={t("nav.me")}
-            onClick={onSettings}
-            onPointerEnter={onSettingsAhead}
-            onPointerDown={onSettingsAhead}
-            onFocus={onSettingsAhead}
-            className={DOCK_KEY}
-          >
-            <Settings size={17} strokeWidth={1.7} aria-hidden="true" />
-          </button>
-        )}
-        <button
-          type="button"
-          data-dock-key="game"
-          aria-label={t("game.open")}
-          title={t("game.open")}
-          onClick={onGame}
-          className={DOCK_KEY}
-        >
-          <DockPadIcon small />
-        </button>
-        <VersionKey version={version} phone big={false} newer={newer} onHistory={onHistory} />
-      </div>
+      <DockPager items={items} />
     </div>
   );
 }

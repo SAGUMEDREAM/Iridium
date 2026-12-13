@@ -27,7 +27,7 @@ import { useCarried, useList } from "../store";
 import { who } from "../who";
 import { useRoles } from "../roles";
 import { agentName, cn, keep, kept, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
-import { CompactQuota, DockFolderIcon, DockPadIcon, DockPromptIcon, MobileDockBar, quotaByAgent, useHomeDock, type DockExtras } from "../mobiledock";
+import { CompactQuota, DockFolderIcon, DockPadIcon, DockPromptIcon, MobileDockBar, pagesOf, quotaByAgent, useHomeDock, type DockExtras } from "../mobiledock";
 import { usageAhead, usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
 import { MiniBars } from "../chat/meters";
@@ -39,7 +39,7 @@ import { Climbers, type Walker } from "./climbers";
 import { homeQ, useRunning, type Running } from "./data";
 import { LogLines, VersionKey } from "./version";
 
-export { LogLines };
+export { LogLines, pagesOf };
 
 /** The line's height, and how far its top and foot keep from the edge. */
 // The foot leaves room under a day of none: the stroke, today's dot and its glow whole (kumo,
