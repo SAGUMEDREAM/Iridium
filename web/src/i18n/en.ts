@@ -3,7 +3,7 @@ import type { Dict } from "./zh";
 export const en: Dict = {
   "nav.new": "New",
   "nav.newSession": "New session",
-  "nav.search": "Jump to",
+  "nav.search": "Search channels",
   "nav.searchKey": "⌘K",
   "nav.needsYou": "Needs you",
   "nav.newHere": "New session in {ws}",

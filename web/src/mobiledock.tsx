@@ -2,7 +2,7 @@
 // MobileCapsule so Home, Sheet, and FileWindow overlays keep identical geometry, icons, and
 // behavior (pinned [≡], horizontally scrollable priority strip: Inbox, Search, Plus, compact
 // Quota/Usage, Terminal, File Manager, Settings, and low-priority Game + VersionKey at the tail).
-import { Gauge, Search, Settings } from "lucide-react";
+import { Gauge, Plus, Search, Settings } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Agent, HomeWindow } from "./api/types.gen";
 import { barRows, quotaTone } from "./chat/meters";
@@ -140,7 +140,7 @@ export const DockPadIcon = ({ small, big }: { small?: boolean; big?: boolean }) 
   );
 };
 
-export type DockActive = "sheet" | "usage" | "files" | "term" | "settings" | null;
+export type DockActive = "sheet" | "newGroup" | "usage" | "files" | "term" | "settings" | null;
 
 const DOCK_KEY =
   "group g-press relative flex h-8 min-w-8 shrink-0 items-center justify-center rounded-lg px-2 text-ink-2 outline-none transition-colors duration-(--dur-1) hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:h-9 pointer-coarse:min-w-9";
@@ -157,6 +157,9 @@ export type DockSearch = {
 /** Sheet/header tools unified into the horizontally scrollable mobile bottom dock. */
 export type DockExtras = {
   inbox?: ReactNode;
+  newGroupOpen?: boolean;
+  onNewGroup?: () => void;
+  onNewGroupAhead?: () => void;
   searching?: boolean;
   searchState?: DockSearch;
   onSearch?: () => void;
@@ -282,13 +285,15 @@ const PINNED_GRADIENT =
   "g-press relative grid w-13 shrink-0 place-items-center rounded-l-(--phone-dock-radius) bg-[linear-gradient(135deg,var(--wave-a),var(--wave-deep))] text-[#fff] outline-none transition-[filter,opacity] duration-(--dur-1) focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset";
 
 /** Single-row permanent mobile bottom dock interior:
- *  - Home (`homeTint`): Pinned gradient [≡ Sessions] | [Inbox] [Terminal] [Settings] [Quota] [Search] [Files] [Game] [Version]
- *  - Pulled up from Chat (`!homeTint`): Pinned gradient [⚙ Settings] | [Inbox] [Terminal] [≡ Sessions] [Quota] [Search] [Files] [Game] [Version] */
+ *  - Home (`homeTint`): Pinned gradient [≡ Sessions] | [+ New Group] [Inbox] [Terminal] [Settings] [Quota] [Search] [Files] [Game] [Version]
+ *  - Pulled up from Chat (`!homeTint`): Pinned gradient [⚙ Settings] | [+ New Group] [Inbox] [Terminal] [Quota] [Search] [Files] [Game] [Version] */
 export function MobileDockBar({
   active = null,
   homeTint = false,
   quota,
   inbox,
+  onNewGroup,
+  onNewGroupAhead,
   searching = false,
   onSearch,
   onSettings,
@@ -307,6 +312,27 @@ export function MobileDockBar({
   const listActive = active === "sheet";
   const pinSettings = !homeTint && !!onSettings;
   const items: PagerItem[] = [];
+  if (onNewGroup) {
+    items.push({
+      k: "new-group",
+      el: (
+        <button
+          type="button"
+          data-dock-key="new-group"
+          aria-label={t("group.new")}
+          aria-pressed={active === "newGroup"}
+          title={t("group.new")}
+          onClick={onNewGroup}
+          onPointerEnter={onNewGroupAhead}
+          onPointerDown={onNewGroupAhead}
+          onFocus={onNewGroupAhead}
+          className={cn(DOCK_KEY, active === "newGroup" && "g-picked text-ink")}
+        >
+          <Plus size={18} strokeWidth={2} aria-hidden="true" />
+        </button>
+      ),
+    });
+  }
   if (inbox) items.push({ k: "inbox", el: inbox });
   if (onTerm) {
     items.push({
@@ -329,26 +355,7 @@ export function MobileDockBar({
       ),
     });
   }
-  if (pinSettings) {
-    if (onList) {
-      items.push({
-        k: "sheet",
-        el: (
-          <button
-            type="button"
-            data-dock-key="sheet"
-            aria-label={t("nav.sidebar")}
-            aria-pressed={listActive}
-            title={t("nav.sidebar")}
-            onClick={onList}
-            className={cn(DOCK_KEY, listActive && "g-picked text-ink")}
-          >
-            <Bars size={18} />
-          </button>
-        ),
-      });
-    }
-  } else if (onSettings) {
+  if (!pinSettings && onSettings) {
     items.push({
       k: "settings",
       el: (

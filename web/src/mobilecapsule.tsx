@@ -128,13 +128,14 @@ export type MobileCapsuleProps = {
   sheetOpen?: boolean;
   sheetView?: "sessions" | "inbox";
   onSheet?: () => void;
+  onCloseSheet?: () => void;
   filesOpen?: boolean;
   onOpenFiles?: () => void;
   onCloseFiles?: () => void;
   dockExtras?: DockExtras;
 };
 
-export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false, sheetView = "sessions", onSheet, filesOpen = false, onOpenFiles, onCloseFiles, dockExtras }: MobileCapsuleProps) {
+export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false, sheetView = "sessions", onSheet, onCloseSheet, filesOpen = false, onOpenFiles, onCloseFiles, dockExtras }: MobileCapsuleProps) {
   useLang();
   const phone = useMedia(PHONE);
 
@@ -203,8 +204,8 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
 
   const winRef = useRef<ActiveWindow | undefined>(topOpen);
   winRef.current = topOpen;
-  const sheetRef = useRef({ open: sheetOpen, toggle: onSheet });
-  sheetRef.current = { open: sheetOpen, toggle: onSheet };
+  const sheetRef = useRef({ open: sheetOpen, view: sheetView, toggle: onSheet, close: onCloseSheet });
+  sheetRef.current = { open: sheetOpen, view: sheetView, toggle: onSheet, close: onCloseSheet };
 
   // Clean up any active drag listeners and post-drag timers if the capsule unmounts.
   const dragCleanup = useRef<(() => void) | null>(null);
@@ -248,44 +249,62 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
       }
     };
 
+    let dir: "up" | "down" | null = null;
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
       const dx = ev.clientX - startX;
       const dy = ev.clientY - startY;
       if (!moved) {
         if (Math.hypot(dx, dy) < DRAG_SLOP_PX) return;
-        // FileWindow: upward swipe dismisses; Sheet-only dock: downward swipe dismisses Sheet.
-        if (Math.abs(dx) > Math.abs(dy) || (win ? dy >= 0 : dy <= 0)) {
+        // Both vertical directions work on the mobile bottom capsule:
+        // - Over a FileWindow: swipe-up returns to the Sessions list (or dismisses if no Sheet);
+        //   swipe-down dismisses back to Chat/Home.
+        // - Over a Sheet: swipe-up returns Inbox -> Sessions or toggles Sessions closed;
+        //   swipe-down closes Sheet back to Chat/Home.
+        if (Math.abs(dx) > Math.abs(dy)) {
           off();
           return;
         }
+        dir = dy < 0 ? "up" : "down";
         moved = true;
       }
       if (ev.cancelable) ev.preventDefault();
 
-      if (!win) {
-        down = Math.max(0, dy);
-        return;
-      }
-
-      up = Math.max(0, -dy);
-      const lift = dampedUp(up);
       const calm = prefersReducedMotion();
-      const popup = win.popup;
-      const backdrop = win.backdrop;
       const cap = capsuleEl.current;
-      if (popup) {
-        popup.style.setProperty("transition", "none", "important");
-        popup.style.opacity = String(Math.max(0.35, 1 - up / 220));
-        if (!calm) popup.style.transform = `translateY(${-lift}px) scale(${Math.max(0.95, 1 - up / 1400)})`;
-      }
-      if (backdrop) {
-        backdrop.style.transition = "none";
-        backdrop.style.opacity = String(Math.max(0.15, 1 - up / 180));
-      }
-      if (cap && !calm) {
-        cap.style.transition = "none";
-        cap.style.transform = `translateY(${-Math.min(8, lift * 0.18)}px)`;
+      if (dir === "up") {
+        up = Math.max(0, -dy);
+        down = 0;
+        const lift = dampedUp(up);
+        if (win && !sheetRef.current.toggle) {
+          const popup = win.popup;
+          const backdrop = win.backdrop;
+          if (popup) {
+            popup.style.setProperty("transition", "none", "important");
+            popup.style.opacity = String(Math.max(0.35, 1 - up / 220));
+            if (!calm) popup.style.transform = `translateY(${-lift}px) scale(${Math.max(0.95, 1 - up / 1400)})`;
+          }
+          if (backdrop) {
+            backdrop.style.transition = "none";
+            backdrop.style.opacity = String(Math.max(0.15, 1 - up / 180));
+          }
+        }
+        if (cap && !calm) {
+          cap.style.transition = "none";
+          cap.style.transform = `translateY(${-Math.min(8, lift * 0.18)}px)`;
+        }
+      } else {
+        down = Math.max(0, dy);
+        up = 0;
+        const drop = dampedUp(down);
+        if (win?.popup && !calm) {
+          win.popup.style.setProperty("transition", "none", "important");
+          win.popup.style.transform = `translateY(${drop}px)`;
+        }
+        if (cap && !calm) {
+          cap.style.transition = "none";
+          cap.style.transform = `translateY(${Math.min(8, drop * 0.18)}px)`;
+        }
       }
     };
 
@@ -295,12 +314,27 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
       if (!moved) return;
 
       const cap = capsuleEl.current;
+      const ok = ev.type !== "pointercancel";
       if (!win) {
-        if (ev.type !== "pointercancel" && down >= SWIPE_CLOSE_PX) sheetRef.current.toggle?.();
-      } else {
-        const shouldClose = ev.type !== "pointercancel" && up >= SWIPE_CLOSE_PX;
-        if (!shouldClose) {
+        resetInline(true);
+        if (ok && dir === "up" && up >= SWIPE_CLOSE_PX) {
+          // From Inbox: switches to Sessions list; from Sessions list: closes back to Chat/Home.
+          sheetRef.current.toggle?.();
+        } else if (ok && dir === "down" && down >= SWIPE_CLOSE_PX) {
+          (sheetRef.current.close ?? sheetRef.current.toggle)?.();
+        }
+      } else if (dir === "up") {
+        const shouldAct = ok && up >= SWIPE_CLOSE_PX;
+        if (!shouldAct) {
           resetInline(true);
+        } else if (sheetRef.current.toggle) {
+          // Swipe-up from any FileWindow (Settings / Usage / Terminal / Files / New Group)
+          // seamlessly switches back to the Sessions list sheet in place.
+          resetInline(true);
+          const prev = openWindows();
+          startSwap();
+          if (!sheetRef.current.open || sheetRef.current.view !== "sessions") sheetRef.current.toggle();
+          closeWindows(prev);
         } else {
           const calm = prefersReducedMotion();
           const lift = dampedUp(up);
@@ -322,6 +356,10 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
           }, 260);
           postCleanups.current.add(clearSafety);
         }
+      } else {
+        const shouldClose = ok && down >= SWIPE_CLOSE_PX;
+        resetInline(true);
+        if (shouldClose) win.close();
       }
 
       // Swallow any trailing synthetic click originating inside the capsule after a drag.
@@ -357,17 +395,29 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
   if (!phone || !presence.shown || !portalTarget) return null;
 
   const closeTop = () => winRef.current?.close();
+  const returnToList = (fallbackClose: () => void) => {
+    if (!onSheet) {
+      fallbackClose();
+      return;
+    }
+    const prev = openWindows();
+    startSwap();
+    if (!sheetOpen || sheetView !== "sessions") onSheet();
+    closeWindows(prev);
+  };
   const activeDock: DockActive = filesOpen
     ? "files"
-    : r.name === "usage"
-      ? "usage"
-      : r.name === "settings"
-        ? "settings"
-        : termOpen
-          ? "term"
-          : sheetOpen && !topOpen && sheetView === "sessions"
-            ? "sheet"
-            : null;
+    : dockExtras?.newGroupOpen
+      ? "newGroup"
+      : r.name === "usage"
+        ? "usage"
+        : r.name === "settings"
+          ? "settings"
+          : termOpen
+            ? "term"
+            : sheetOpen && !topOpen && sheetView === "sessions"
+              ? "sheet"
+              : null;
 
   const dock = (
     <div key="dock" data-capsule-state="idle" className="flex min-w-0 flex-1 items-stretch">
@@ -376,6 +426,22 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
         homeTint={onHome}
         quota={sums?.quota}
         inbox={dockExtras?.inbox}
+        onNewGroup={
+          dockExtras?.onNewGroup
+            ? () => {
+                if (dockExtras.newGroupOpen) {
+                  returnToList(closeTop);
+                  return;
+                }
+                const prev = openWindows();
+                startSwap();
+                dockExtras.onNewGroup?.();
+                if (sheetOpen) onSheet?.();
+                closeWindows(prev);
+              }
+            : undefined
+        }
+        onNewGroupAhead={dockExtras?.onNewGroupAhead}
         searching={dockExtras?.searching}
         onSearch={
           dockExtras?.onSearch
@@ -395,7 +461,7 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
           dockExtras?.onSettings
             ? () => {
                 if (r.name === "settings") {
-                  closeTop();
+                  returnToList(closeTop);
                   return;
                 }
                 const prev = openWindows();
@@ -423,7 +489,7 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
         }
         onQuota={() => {
           if (r.name === "usage") {
-            closeTop();
+            returnToList(closeTop);
             return;
           }
           const prev = openWindows();
@@ -436,7 +502,7 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
           shell
             ? () => {
                 if (termOpen) {
-                  hideTerm();
+                  returnToList(hideTerm);
                   return;
                 }
                 const prev = openWindows();
@@ -451,7 +517,7 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
           !shut
             ? () => {
                 if (filesOpen) {
-                  (onCloseFiles ?? closeTop)();
+                  returnToList(onCloseFiles ?? closeTop);
                   return;
                 }
                 const prev = openWindows();

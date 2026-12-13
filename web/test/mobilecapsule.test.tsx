@@ -19,6 +19,7 @@ import { FileWindow } from "../src/file-window";
 import { setLang, t } from "../src/i18n";
 import { ChangelogMount, closeChangelog } from "../src/home/version";
 import { compactQuotaBars, pagesOf } from "../src/mobiledock";
+import { GroupEdit } from "../src/groupedit";
 import { MobileCapsule, setCapsuleBatch, setCapsulePulse } from "../src/mobilecapsule";
 import { PhoneDragHandle, usePhonePanelDrag } from "../src/sheet";
 import { RoleBoard } from "../src/roleboard";
@@ -524,11 +525,12 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(sheetCloses).toBe(1);
   });
 
-  test("pulled up from a Chat, bottom dock pins gradient Settings on the left and keeps list key in rail", () => {
+  test("pulled up from a Chat, bottom dock pins gradient Settings on the left, drops sheet bars, and puts + new group first", () => {
     stubMedia({ phone: true });
     queryClient.setQueryData(["me"], { ...ME, local: true, shell: true });
     queryClient.setQueryData(["apps"], { apps: [{ id: "h1", name: "host", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
     let openedSettings = 0;
+    let openedNewGroup = 0;
     let sheetCloses = 0;
     draw(
       <MobileCapsule
@@ -538,6 +540,7 @@ describe("MobileCapsule States A, B, and C", () => {
         onSheet={() => { sheetCloses++; }}
         dockExtras={{
           inbox: <button type="button" data-dock-key="inbox">inbox</button>,
+          onNewGroup: () => { openedNewGroup++; },
           onSearch: () => {},
           onSettings: () => { openedSettings++; },
         }}
@@ -548,17 +551,38 @@ describe("MobileCapsule States A, B, and C", () => {
     const rail = cap.querySelector<HTMLElement>("[data-dock-rail]")!;
     // Settings is pinned outside the rail with the same wave gradient as Home.
     expect(rail.querySelector("[data-dock-key='settings']")).toBeNull();
+    expect(rail.querySelector("[data-dock-key='sheet']")).toBeNull();
     const pinnedSettings = cap.querySelector<HTMLButtonElement>("[data-dock-key='settings']")!;
     expect(pinnedSettings).not.toBeNull();
     expect(pinnedSettings.className).toContain("var(--wave-deep)");
     expect(cap.querySelector("[data-dock-seam]")).not.toBeNull();
 
     const keys = [...rail.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
-    expect(keys).toEqual(["inbox", "term", "sheet", "quota", "search", "files", "game", "version"]);
+    expect(keys).toEqual(["new-group", "inbox", "term", "quota", "search", "files", "game", "version"]);
+
+    act(() => rail.querySelector<HTMLButtonElement>("[data-dock-key='new-group']")!.click());
+    expect(openedNewGroup).toBe(1);
+    expect(sheetCloses).toBe(1);
 
     act(() => pinnedSettings.click());
     expect(openedSettings).toBe(1);
-    expect(sheetCloses).toBe(1);
+    expect(sheetCloses).toBe(2);
+  });
+
+  test("renders folder icon (never a fallback character) as default group avatar on desktop and mobile", () => {
+    draw(<GroupEdit done={() => {}} />);
+    const desktopFace = document.querySelector<HTMLButtonElement>('[data-group-face="folder"]')!;
+    expect(desktopFace).not.toBeNull();
+    expect(desktopFace.textContent).toBe("");
+    expect(desktopFace.querySelector("svg")).not.toBeNull();
+
+    draw(<GroupEdit mobile done={() => {}} />);
+    const mobileForm = document.querySelector<HTMLElement>("[data-group-mobile]")!;
+    expect(mobileForm).not.toBeNull();
+    const mobileFace = mobileForm.querySelector<HTMLButtonElement>('[data-group-face="folder"]')!;
+    expect(mobileFace).not.toBeNull();
+    expect(mobileFace.textContent).toBe("");
+    expect(mobileFace.querySelector("svg")).not.toBeNull();
   });
 
   test("in search mode, MobileCapsule transforms into a composer-style search bar with back and send keys", () => {
@@ -611,6 +635,75 @@ describe("MobileCapsule States A, B, and C", () => {
 
     act(() => backBtn.click());
     expect(backed).toBe(1);
+  });
+
+  test("swipe-up and re-tapping active dock key return to Sessions list; swipe-up again in list mode closes Sheet", () => {
+    stubMedia({ phone: true });
+    let closedWin = 0;
+    let openedList = 0;
+    let closedSheet = 0;
+    function WinHarness() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <Dialog.Root open={open} onOpenChange={(o) => { setOpen(o); if (!o) closedWin++; }}>
+            <FileWindow>
+              <Dialog.Title>新建群组</Dialog.Title>
+            </FileWindow>
+          </Dialog.Root>
+          <MobileCapsule
+            under={{ name: "chat", id: "ch1" }}
+            onConfirm={() => {}}
+            sheetOpen={false}
+            onSheet={() => { openedList++; }}
+            onCloseSheet={() => { closedSheet++; }}
+            dockExtras={{ newGroupOpen: open, onNewGroup: () => {}, onSettings: () => {} }}
+          />
+        </>
+      );
+    }
+    draw(<WinHarness />);
+    const winCap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
+    // Re-tapping active + New Group key falls back to Sessions list instead of closing to Chat.
+    act(() => winCap.querySelector<HTMLButtonElement>("[data-dock-key='new-group']")!.click());
+    expect(openedList).toBe(1);
+    expect(closedWin).toBe(1);
+
+    // Swipe-up from an active FileWindow also falls back to Sessions list.
+    draw(<WinHarness />);
+    const winCap2 = [...document.querySelectorAll<HTMLElement>("[data-mobile-capsule]")].at(-1)!;
+    pointer(winCap2, "pointerdown", 180, 800);
+    pointer(window, "pointermove", 180, 750);
+    pointer(window, "pointerup", 180, 750);
+    expect(openedList).toBe(2);
+    expect(closedWin).toBe(2);
+  });
+
+  test("in list mode (Sheet open, no FileWindow), swiping UP again or DOWN closes the list sheet", () => {
+    stubMedia({ phone: true });
+    let listToggles = 0;
+    let closedSheet = 0;
+    draw(
+      <MobileCapsule
+        under={{ name: "chat", id: "ch1" }}
+        onConfirm={() => {}}
+        sheetOpen
+        sheetView="sessions"
+        onSheet={() => { listToggles++; }}
+        onCloseSheet={() => { closedSheet++; }}
+      />,
+    );
+    const listCap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
+    pointer(listCap, "pointerdown", 180, 800);
+    pointer(window, "pointermove", 180, 750);
+    pointer(window, "pointerup", 180, 750);
+    expect(listToggles).toBe(1);
+
+    // Swiping DOWN in list mode also closes via onCloseSheet.
+    pointer(listCap, "pointerdown", 180, 760);
+    pointer(window, "pointermove", 180, 810);
+    pointer(window, "pointerup", 180, 810);
+    expect(closedSheet).toBe(1);
   });
 
   test("flushes layout synchronously while transition:none is active on phone panel drag release", () => {

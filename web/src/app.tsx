@@ -93,6 +93,7 @@ const RecordWindow = part(() => import("./chat/recordwindow").then((m) => m.Reco
 const SettingsPanel = part(() => import("./settings").then((m) => m.SettingsPanel));
 const SettingsWindow = part(() => import("./manage").then((m) => m.SettingsWindow));
 const UsagePage = part(() => import("./usage").then((m) => m.UsagePage));
+const GroupEdit = part(() => import("./groupedit").then((m) => m.GroupEdit));
 // The roles' page (roleboard.tsx; kumo, 2026-12-08), from the ⋯ menus' 角色, the empty channel's
 // + card and openSettings("roles"): a large window. Esc on a role is back to the cards; on the
 // cards, shut.
@@ -430,7 +431,7 @@ export function App() {
       return;
     }
     if (sheetNow.current && sheetViewNow.current === "inbox") {
-      sheetNowFn.current(false);
+      setSheetView("sessions");
       return;
     }
     setSheetView("inbox");
@@ -533,9 +534,18 @@ export function App() {
       setJumping(true);
     }
   }, []);
+  const [newGroupOpen, setNewGroupOpen] = useState(false);
+  const [newGroupRound, setNewGroupRound] = useState(0);
+  const onNewGroup = useCallback(() => {
+    setNewGroupRound((n) => n + 1);
+    setNewGroupOpen(true);
+  }, []);
   const dockExtras: DockExtras | undefined = phone
     ? {
         inbox: <InboxKey dock selected={open ?? ""} onSelect={onSelect} onConfirm={onConfirm} chatCode={chatCode} active={inboxActive} onToggleSheet={onInboxSheet} />,
+        newGroupOpen,
+        onNewGroup: full ? onNewGroup : undefined,
+        onNewGroupAhead: full ? () => void GroupEdit.load().catch(() => {}) : undefined,
         searching: jumping,
         searchState: {
           query: jumpQuery,
@@ -670,6 +680,23 @@ export function App() {
       onClose={closeSettings}
     />
   );
+  const newGroupWindow = phone && full && (
+    <Dialog.Root open={newGroupOpen} onOpenChange={(o) => !o && setNewGroupOpen(false)}>
+      <FileWindow className="@container">
+        <Suspense fallback={<Waiting />}>
+          <GroupEdit
+            key={newGroupRound}
+            mobile
+            done={() => {
+              beginDockSwap();
+              setNewGroupOpen(false);
+              setSheetOut(true);
+            }}
+          />
+        </Suspense>
+      </FileWindow>
+    </Dialog.Root>
+  );
   const settings = !phone && (
     <Dialog.Root
       open={panel}
@@ -716,7 +743,7 @@ export function App() {
               raised={jumping}
               name="phone"
               head={GRIP + SHEET_HEAD}
-              from={() => r.name !== "settings"}
+              from={() => true}
               onPull={(x) => {
                 setSheetView("sessions");
                 setPulled(atLeft(x) ? "me" : "sessions");
@@ -748,12 +775,14 @@ export function App() {
         {filesWindow}
         {usageWindow}
         {settingsWindow}
+        {newGroupWindow}
         <MobileCapsule
           under={under}
           onConfirm={onConfirm}
           sheetOpen={sheetIsOut}
           sheetView={sheetView}
           onSheet={onSheet}
+          onCloseSheet={() => setSheet(false)}
           filesOpen={filesOpen}
           onOpenFiles={files?.open}
           onCloseFiles={() => filesHandle.close()}

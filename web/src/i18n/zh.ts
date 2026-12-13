@@ -3,7 +3,7 @@
 export const zh = {
   "nav.new": "新建",
   "nav.newSession": "新会话",
-  "nav.search": "跳转",
+  "nav.search": "搜索频道",
   "nav.searchKey": "⌘K",
   "nav.needsYou": "需要你",
   "nav.newHere": "在 {ws} 开新会话",
