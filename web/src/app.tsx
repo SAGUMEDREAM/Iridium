@@ -493,7 +493,7 @@ export function App() {
         setFilesOpen(on);
         if (on) {
           setFilesEver(true);
-          if (!phone) setFilesRound((round) => round + 1);
+          setFilesRound((round) => round + 1);
         }
       }}
     >
@@ -501,7 +501,7 @@ export function App() {
         if (payload) lastFilesPayload.current = payload;
         const active = payload ?? (phone && filesEver ? lastFilesPayload.current : undefined);
         if (!active) return null;
-        const browserKey = phone ? `${active.machine ?? ""}\0${active.path}\0${active.within ?? ""}\0${active.workspace ?? ""}` : filesRound;
+        const browserKey = phone && !active.pick ? `${active.machine ?? ""}\0${active.path}\0${active.within ?? ""}\0${active.workspace ?? ""}` : filesRound;
         return (
           <FileWindow keepMounted={phone && filesEver} className="@container">
             <Suspense fallback={
@@ -510,7 +510,7 @@ export function App() {
                 <p role="status" className="m-auto text-sm text-ink-3">{t("msg.loading")}</p>
               </>
             }>
-              <FileBrowser key={browserKey} machine={active.machine ?? ""} path={active.path} within={active.within} workspace={active.workspace} />
+              <FileBrowser key={browserKey} machine={active.machine ?? ""} path={active.path} within={active.within} workspace={active.workspace} pick={active.pick} />
             </Suspense>
           </FileWindow>
         );

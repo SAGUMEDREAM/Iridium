@@ -17,23 +17,24 @@
 // A card's colour is a role's own (Role.color), else its face's: a picture's main colour, an
 // agent's mark's (hues.ts BRAND), else one its key gives; only nudged apart from one alike
 // (CARD_GAP; kumo, 2026-12-08). Pressed with a pointer, the composer keeps the keys: Enter sends the cards picked.
-import { WorkingDirectory } from "../../directory";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
-import { Check, Pencil, Plus } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { Check, Folder, Pencil, Plus } from "lucide-react";
+import { useCallback, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
 import { agentsAt, manages, useApps, useHostAccess, useMe } from "../../data";
-import { farNode, isFar } from "../../node";
+import { FileBrowserHandle } from "../../filebrowser-trigger";
+import { farNode, isFar, nodeIn } from "../../node";
+import { nodeArg } from "../../places";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
 import { effortName, farKindsUsedQ, farRolesQ, roleModel, rolesBoardAhead, useRoles } from "../../roles";
 import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried, useList, useListRow, useSession } from "../../store";
-import { agentName, AGENTS, cn, fine, Logo, PHONE, useMedia } from "../../ui";
+import { agentName, AGENTS, cn, fine, Logo, PHONE, tilde, useMedia } from "../../ui";
 import { type At, choicesQ, draftDefault, draftEffort, HERE, knownModel, notePicked, pickedEffort } from "../choices";
 import { CardEffortLine, CardRunsLine, pickedKey, presetName } from "../meters";
 import { addingAt, pressAdd } from "./adding";
@@ -254,22 +255,39 @@ function useCards(phone: boolean, channel: string, at: At): Card[] {
   );
 }
 
-/** The fan of all cards (the + card the last), cw wide each, on a strip at least w wide (kumo,
- *  2026-12-08: the phone's as the computer's): as far apart as fits, a card less its edge at most
- *  and 45% of one at least (more: a strip wider than the pane, scrolled); each turned and dropped
- *  by how far it is from the middle. track, the strip's width; rest, where it is scrolled to at
- *  rest, the fan centred; slot(i): x its left, r its turn, y its drop. Exported for its test. */
+/** Wheel geometry for a card centered at cx when the viewport center is at vx along a large
+ *  fan-shaped wheel of radius R: returns live tilt angle (deg) and circular-arc drop (px). */
+export function wheelArc(cx: number, vx: number, radius: number) {
+  const dx = cx - vx;
+  const r = Math.max(-18, Math.min(18, (dx / radius) * (180 / Math.PI)));
+  const rad = (r * Math.PI) / 180;
+  const y = radius * (1 - Math.cos(rad));
+  return { r, y };
+}
+
+/** The fan-wheel layout of all cards (the + card last), cw wide each, in a viewport w wide
+ *  (kumo, 2026-12-13): keeps at least 86% of each card uncovered (> 80% visible area even with
+ *  tilt). When all cards fit in w, centers the fan; when they overflow, starts from the left
+ *  (rest = 0) so the extra cards curve off the right edge and rotate upright into center as the
+ *  user scrolls horizontally. Exported for its test. */
 export function fanOf(all: number, w: number, cw: number) {
-  const pad = 24;
+  const pad = w < 520 ? 16 : 24;
   const n = Math.max(1, all - 1);
-  const pitch = all > 1 ? Math.min(cw - 16, Math.max(cw * 0.45, (w - 2 * pad - cw) / n)) : 0;
-  const turn = Math.min(5, 36 / n);
+  const minPitch = cw * 0.86;
+  const maxPitch = cw * 0.94;
+  const pitch = all > 1 ? Math.min(maxPitch, Math.max(minPitch, (w - 2 * pad - cw) / n)) : 0;
   const span = pitch * (all - 1) + cw;
+  const overflow = span + 2 * pad > w;
   const track = Math.max(w, span + 2 * pad);
-  const x0 = (track - span) / 2;
-  const mid = (all - 1) / 2;
-  const slot = (i: number) => ({ x: x0 + i * pitch, r: (i - mid) * turn, y: (i - mid) ** 2 * turn * 0.8 });
-  return { track, rest: (track - w) / 2, slot };
+  const x0 = overflow ? pad : (track - span) / 2;
+  const radius = Math.max(w < 520 ? 720 : 1500, w < 520 ? w * 1.9 : w * 2.1);
+  const slot = (i: number, scrollLeft = 0) => {
+    const x = x0 + i * pitch;
+    const vx = overflow ? scrollLeft + w / 2 : track / 2;
+    const { r, y } = wheelArc(x + cw / 2, vx, radius);
+    return { x, r, y };
+  };
+  return { track, rest: 0, pitch, radius, overflow, slot };
 }
 
 /** The room over the composer (h), and what 30vh is (top: a phone's hand starts there), at a
@@ -371,27 +389,50 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   // the room had, its foot on the composer, so the keyboard and the composer push it up whole.
   const roomRef = useRef<HTMLDivElement>(null);
   const room = useSteadyRoom(roomRef, there);
-  const cw = phone ? 120 : 152;
-  const ch = phone ? 168 : 208;
-  const fan = fanOf(cards.length + 1, w, cw);
-  // At first and as the width changes: the fan centred, at once.
+  const cw = phone ? 140 : 164;
+  const ch = phone ? 196 : 232;
+  const n = cards.length; // the + card is the n-th
+  const fan = fanOf(n + 1, w, cw);
   const strip = useRef<HTMLDivElement>(null);
+  const slots = useRef<(HTMLDivElement | null)[]>([]);
+  // Update each card's live wheel angle & vertical arc drop directly on DOM elements so the
+  // large fan wheel tracks scrolling 1:1 without React re-renders.
+  const syncWheel = useCallback(() => {
+    const el = strip.current;
+    if (!el || !w) return;
+    const sl = el.scrollLeft;
+    for (let i = 0; i <= n; i++) {
+      const node = slots.current[i];
+      if (!node) continue;
+      const p = fan.slot(i, sl);
+      node.style.setProperty("--r", `${p.r.toFixed(2)}deg`);
+      node.style.setProperty("--y", `${p.y.toFixed(2)}px`);
+    }
+  }, [fan, n, w]);
+  // At first and as the width changes: start at rest (left edge when overflowing, centered when
+  // fitting) and sync the wheel angles immediately.
   useLayoutEffect(() => {
     const el = strip.current;
-    if (el && w) el.scrollTo({ left: fan.rest, behavior: "instant" });
-  }, [fan.rest, w, there]);
-  /** Card i pressed on a strip that scrolls: it toward the middle, smoothly. */
+    if (!el || !w) return;
+    el.scrollTo({ left: fan.rest, behavior: "instant" });
+    syncWheel();
+  }, [fan.rest, w, there, syncWheel]);
+  /** Card i pressed on a strip that scrolls: spin it smoothly toward the center of the wheel. */
   const toward = (i: number) => strip.current?.scrollTo({ left: Math.max(0, Math.min(fan.track - w, fan.slot(i).x + cw / 2 - w / 2)), behavior: "smooth" });
   if (!there) return null;
-  const n = cards.length; // the + card is the n-th
-  // How far the ends hang below the middle (their drop and their turned corner): room kept
-  // under them.
-  const low = Math.max(0, ...Array.from({ length: n + 1 }, (_, i) => fan.slot(i)).map((p) => p.y + (cw / 2) * Math.sin((Math.abs(p.r) * Math.PI) / 180)));
-  const foot = (phone ? 12 : 20) + low;
-  // Each in its place and its order, always (a picked one pulled up out of it: CardKey).
-  const at = (i: number): CSSProperties => {
-    const p = fan.slot(i);
-    return { position: "absolute", left: 0, bottom: foot, zIndex: i + 1, "--x": `${p.x}px`, "--r": `${p.r}deg`, "--y": `${p.y}px` } as CSSProperties;
+  // Keep enough vertical room under the wheel arc so cards curving into view at viewport edges
+  // never clip their lower corners.
+  const edge = wheelArc(w, w / 2, fan.radius);
+  const low = Math.max(
+    edge.y + (cw / 2) * Math.sin((Math.abs(edge.r) * Math.PI) / 180),
+    ...Array.from({ length: n + 1 }, (_, i) => fan.slot(i)).map((p) => p.y + (cw / 2) * Math.sin((Math.abs(p.r) * Math.PI) / 180)),
+  );
+  const foot = (phone ? 10 : 18) + Math.min(low, phone ? 44 : 58);
+  // Outer slot holds the live wheel position/rotation (zero transition lag while scrolling);
+  // inner card handles smooth hover/pick lift along its own tilt.
+  const slotAt = (i: number): CSSProperties => {
+    const p = fan.slot(i, strip.current?.scrollLeft ?? 0);
+    return { position: "absolute", left: 0, bottom: foot, zIndex: i + 1, "--x": `${p.x}px`, "--r": `${p.r.toFixed(2)}deg`, "--y": `${p.y.toFixed(2)}px` } as CSSProperties;
   };
   return (
     <>
@@ -402,59 +443,37 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
     <div
       ref={box}
       onTransitionEnd={(e) => e.target === e.currentTarget && !show && setThere(false)}
-      className={cn("pointer-events-none absolute inset-x-0 z-1 flex flex-col items-center justify-center transition-opacity duration-(--dur-3) ease-(--ease-out)", !room && "top-0", phone ? (room ? "" : "pt-[30vh]") : "pt-[2vh]", !show && "opacity-0")}
-      style={room ? { bottom, height: room.h, paddingTop: phone ? room.top : undefined } : { bottom }}
+      className={cn("pointer-events-none absolute inset-x-0 z-1 flex flex-col items-center justify-center transition-opacity duration-(--dur-3) ease-(--ease-out)", !room && "top-0", phone ? (room ? "" : "pt-[26vh]") : "pt-[2vh]", !show && "opacity-0")}
+      style={room ? { bottom, height: room.h, paddingTop: phone ? Math.round(room.top * 0.85) : undefined } : { bottom }}
     >
       {/* Only the I and the r in the page's ink (kumo, 2026-12-07: in every language as written). */}
       <p className={cn("m-0 px-4 text-center tracking-[0.01em] text-ink-4", phone ? "mb-2 text-[calc(19px*var(--s))]" : "mb-10 text-[calc(26px*var(--s))]")}>
         <b className="font-bold text-ink">I</b>nvite any harness, <b className="font-bold text-ink">r</b>un anywhere.
       </p>
-      {/* A strip that scrolls sideways where the fan does not fit (a finger's momentum, a mouse's
-          wheel); a phone's fan sways slowly (motion.css g-drift). */}
+      {/* A large fan-shaped wheel strip that scrolls sideways where the fan does not fit (a
+          finger's momentum, a mouse's wheel); cards curve around the wheel as it turns. */}
       <div
         ref={strip}
+        onScroll={syncWheel}
         className="no-bar pointer-events-auto w-full shrink-0 overflow-x-auto overflow-y-hidden overscroll-x-contain"
         // On a computer the room a pulled card needs over the 60px the hand had is taken from the
         // gap under the line, the hand where it was (kumo, 2026-12-08).
         style={{ height: ch + foot + pull(phone) + 20, marginTop: phone ? 0 : 60 - (pull(phone) + 20) }}
         onWheel={(e) => fan.track > w && Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.currentTarget.scrollBy({ left: e.deltaY })}
       >
-        <div className={cn("relative h-full", phone && "g-drift")} style={{ width: fan.track, "--drift-amp": "6px" } as CSSProperties}>
+        <div className={cn("relative h-full", phone && !fan.overflow && "g-drift")} style={{ width: fan.track, "--drift-amp": "6px" } as CSSProperties}>
           {cards.map((c, i) => (
-            <CardKey key={c.key} c={c} at={where} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} style={at(i)} phone={phone} near={() => setNear(c.node ? null : c)} press={(as, pointer) => show && (setNear(c.node ? null : c), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} retune={(as) => repick(channel, as)} />
+            <div key={c.key} ref={(el) => { slots.current[i] = el; }} style={slotAt(i)} className={WHEEL_SLOT}>
+              <CardKey c={c} channel={channel} at={where} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} phone={phone} near={() => setNear(c.node ? null : c)} press={(as, pointer) => show && (setNear(c.node ? null : c), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} retune={(as) => repick(channel, as)} />
+            </div>
           ))}
-          <MoreCard style={at(n)} phone={phone} channel={channel} near={near && !near.node && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
+          <div ref={(el) => { slots.current[n] = el; }} style={slotAt(n)} className={WHEEL_SLOT}>
+            <MoreCard phone={phone} channel={channel} near={near && !near.node && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
+          </div>
         </div>
       </div>
     </div>
     </>
-  );
-}
-
-/** Fixed-height working directory slot placed directly above the empty-channel composer: while the
- *  empty-channel hand is shown, the slot always keeps its fixed height (becoming invisible rather
- *  than unmounting when session data is still loading, the channel is bound elsewhere, or only
- *  remote-node cards are picked) so picking role cards never shifts the headline or card fan. */
-export function HandDirectoryBar({ channel, show: blank }: { channel: string; show: boolean }) {
-  useLang();
-  const full = useHostAccess();
-  const row = useListRow(channel);
-  const state = useSession(channel);
-  const session = row ?? state;
-  const picked = usePicks(channel);
-  const dealtHere = useDealt(channel);
-  if (!blank || dealtHere || addingAt(channel)) return null;
-  const remoteOnly = picked.length > 0 && picked.every((c) => !!c.node);
-  const active = full && !!session && !isFar(channel) && !session.node && !session.computer && !remoteOnly;
-  return (
-    <div
-      data-hand-dir=""
-      data-hidden={!active || undefined}
-      aria-hidden={!active || undefined}
-      className={cn("mb-1.5 flex h-9 items-center justify-center px-1", !active && "pointer-events-none invisible")}
-    >
-      <WorkingDirectory id={channel} chip="hand" />
-    </div>
   );
 }
 
@@ -465,9 +484,10 @@ function keysToComposer(ch: string) {
   document.querySelector<HTMLElement>(`[data-keep="composer:${CSS.escape(ch)}"]`)?.focus({ preventScroll: true });
 }
 
-/** A card's place along the fan, its turn, its drop, raised (and a picked one a little larger) as
- *  it is pointed at or picked, in one ease. */
-const FANNED = "[transform:translateX(var(--x,0px))_rotate(var(--r,0deg))_translateY(calc(var(--y,0px)-var(--lift,0px)))]";
+/** A card's live place on the fan wheel (instant with scroll, no transition lag). */
+const WHEEL_SLOT = "[transform:translateX(var(--x,0px))_translateY(var(--y,0px))_rotate(var(--r,0deg))]";
+/** Smooth lift straight up along the card's wheel angle when hovered or picked. */
+const LIFTED = "[transform:translateY(calc(-1*var(--lift,0px)))]";
 /** How far a picked card is pulled up out of the hand, along its tilt: a third of a card, a little
  *  less on a phone. */
 const pull = (phone: boolean) => (phone ? 46 : 68);
@@ -476,15 +496,24 @@ const pull = (phone: boolean) => (phone ? 46 : 68);
 const MOVE = "transition-[transform,box-shadow,color] duration-(--dur-3) ease-(--ease-out)";
 
 
-/** A role's card (or a kind's): face, name, what runs it, its persona's first line, on the paper
- *  under a band of its colour. Picked: the band deepens (its colour whole, gone over to it as an
- *  animation, no gradient once there), raised a little, ticked; the rest as it was (kumo,
- *  2026-12-07). */
-function CardKey({ c, at, hue, on, style, phone, near, press, retune }: { c: Card; at: At; hue: number; on: boolean; style: CSSProperties; phone: boolean; near: () => void; press: (as: Card, pointer: boolean) => void; retune: (as: Card) => void }) {
+/** A role's card (or a kind's): face, name, what runs it, its working host/folder (clickable to
+ *  open the file browser and change where this card starts), and its persona's first line, on the
+ *  paper under a band of its colour. Picked: the band deepens (its colour whole, gone over to it
+ *  as an animation, no gradient once there), raised a little, ticked; the rest as it was (kumo,
+ *  2026-12-07). Exported for its test. */
+export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }: { c: Card; channel: string; at: At; hue: number; on: boolean; phone: boolean; near: () => void; press: (as: Card, pointer: boolean) => void; retune: (as: Card) => void }) {
   const lang = useLang();
   const qc = useQueryClient();
+  const appsData = useApps().data;
+  const full = useHostAccess();
+  const filesHandle = useContext(FileBrowserHandle);
+  const channelRow = useListRow(channel);
+  const channelState = useSession(channel);
+  const channelSession = channelRow ?? channelState;
   // The level set on its chip (kumo, 2026-12-08: the chip dragged): what this card starts at.
   const [over, setOver] = useState("");
+  // Per-card working directory picked from the file browser (kumo, 2026-12-13).
+  const [pickedDir, setPickedDir] = useState<{ display: string; place: string } | null>(null);
   const cardAt = c.node ? farAt(c.node.id, c.agent) : at;
   const models = useQuery(choicesQ(c.agent, cardAt)).data;
   // What runs it, a line each: the agent, its model, its effort; no "·" between (kumo,
@@ -495,13 +524,52 @@ function CardKey({ c, at, hue, on, style, phone, near, press, retune }: { c: Car
   // The effort it starts at: a role's own (kumo, 2026-12-08), else as the + panel's, the level
   // last picked for its model; none, the agent's own, not said.
   const effort = draftEffort(models, value, over || c.role?.effort || pickedEffort(models, value));
-  const withEffort = (level: string): Card => (level ? { ...c, body: { ...c.body, effort: level } } : c);
+  const withState = (level: string, cwdPlace?: string): Card => {
+    const body: NewMember = { ...c.body, ...(level ? { effort: level } : {}), ...(cwdPlace ? { cwd: cwdPlace } : {}) };
+    return { ...c, body };
+  };
   // A level set on its chip: the start of this card only (a role is not saved); a kind's, also the
   // level last picked for its model, as the + panel keeps it. Picked already: picked as it is now.
   const setEffort = (level: string) => {
     setOver(level);
     if (!c.role && !c.node) notePicked(qc, c.agent, value, level);
-    if (on) retune(withEffort(level));
+    if (on) retune(withState(level, pickedDir?.place));
+  };
+  const farChannel = isFar(channel);
+  const localHost = appsData?.ownName || appsData?.apps?.find((a) => a.host)?.name || t("group.here");
+  const hostName = c.node
+    ? c.node.name
+    : farChannel
+      ? nodeIn(farNode(channel)!, appsData?.apps).name
+      : localHost;
+  const defaultDir = c.node
+    ? (addingAt(channel)?.node === c.node.id ? addingAt(channel)!.cwd : "")
+    : farChannel
+      ? (channelSession?.cwd ?? "")
+      : (channelSession && !channelSession.computer && !channelSession.node && channelSession.cwd) || "~/Iridium";
+  const rawDir = pickedDir?.display ?? defaultDir;
+  const locationText = rawDir ? `${hostName}:${tilde(rawDir)}` : hostName;
+  const fullLocation = rawDir ? `${hostName}:${rawDir}` : hostName;
+  const nodeApp = c.node ? appsData?.apps?.find((a) => a.id === c.node!.id) : undefined;
+  const canPickDir =
+    full &&
+    !!filesHandle &&
+    (c.node ? !!nodeApp && nodeApp.online && (!nodeApp.linkGrant || nodeApp.linkGrant.bash) : !farChannel);
+  const openDirPicker = () => {
+    if (!canPickDir || !filesHandle) return;
+    filesHandle.openWithPayload({
+      machine: c.node?.id ?? "",
+      path: rawDir,
+      pick: {
+        lockMachine: true,
+        label: `${c.name} · ${t("group.cwd")}`,
+        onPick: async ({ path: nextPath }) => {
+          const place = c.node ? nodeArg(c.node.id, nextPath) : await api.place(undefined, nextPath);
+          setPickedDir({ display: nextPath, place });
+          if (on) retune(withState(effort, place));
+        },
+      },
+    });
   };
   const entry = value ? models?.models.find((m) => m.value === value || m.resolved === value) : def;
   // A role's dsh mode and the key it starts with (UltraCode), beside its model and its effort.
@@ -514,14 +582,14 @@ function CardKey({ c, at, hue, on, style, phone, near, press, retune }: { c: Car
   const tint = cardTint(hue, c.role?.color);
   return (
     // The card's press is a key over the whole of it, under its words (which let a pointer through
-    // to it), so the effort's chip, a slider of its own over it, is not inside a button.
+    // to it), so the effort's chip and the working-directory button sit cleanly above it.
     <div
       onPointerEnter={near}
-      style={on ? { ...style, "--lift": `${pull(phone)}px` } as CSSProperties : style}
+      style={on ? { "--lift": `${pull(phone)}px` } as CSSProperties : undefined}
       className={cn(
-        "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper p-3.5 text-left text-ink select-none has-[>button:focus-visible]:ring-2 has-[>button:focus-visible]:ring-ink/30 [&>:not(button)]:pointer-events-none",
-        phone ? "h-42 w-30" : "h-52 w-38",
-        FANNED,
+        "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink select-none has-[>[data-card-pick]:focus-visible]:ring-2 has-[>[data-card-pick]:focus-visible]:ring-ink/30 [&>:not(button)]:pointer-events-none",
+        phone ? "h-49 w-35 p-3" : "h-58 w-41 p-3.5",
+        LIFTED,
         // Picked: pulled straight up out of the hand along its tilt (pull), in its place and its
         // order, its shadow a little deeper; let go, back down the same way (kumo, 2026-12-08).
         MOVE,
@@ -530,31 +598,58 @@ function CardKey({ c, at, hue, on, style, phone, near, press, retune }: { c: Car
     >
       <button
         type="button"
+        data-card-pick=""
         aria-pressed={on}
         aria-label={c.name}
         onFocus={near}
         // A pointer's press leaves the keys where they were (the composer: Enter sends the cards),
         // and gives them to the composer if they were nowhere; a key's (Space, Enter) picks.
         onMouseDown={(e) => fine() && e.preventDefault()}
-        onClick={(e) => press(withEffort(effort), e.detail > 0)}
+        onClick={(e) => press(withState(effort, pickedDir?.place), e.detail > 0)}
         className="absolute inset-0 rounded-[16px] outline-none"
       />
       {/* The band ends above the name: the face may cross its edge, the words never (kumo, 2026-12-08). */}
-      <span aria-hidden className={cn("absolute inset-x-0 top-0 transition-[background-color] duration-(--dur-3) ease-(--ease-out)", phone ? "h-13.5" : "h-[42%]")} style={{ backgroundColor: on ? tint : `color-mix(in srgb, ${tint} 22%, var(--paper))` }} />
+      <span aria-hidden className={cn("absolute inset-x-0 top-0 transition-[background-color] duration-(--dur-3) ease-(--ease-out)", phone ? "h-12.5" : "h-[34%]")} style={{ backgroundColor: on ? tint : `color-mix(in srgb, ${tint} 22%, var(--paper))` }} />
       <span className={cn("absolute top-3 right-3 grid size-5 place-items-center rounded-full bg-[#fff] text-[#111] transition-opacity duration-(--dur-2)", on ? "opacity-100" : "opacity-0")}>
         <Check size={12} strokeWidth={3} />
       </span>
-      <span className={cn("relative mb-auto grid place-items-center overflow-hidden rounded-face bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", phone ? "size-12" : "size-14")}>
-        {c.avatar ? <img src={c.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={c.agent} size={phone ? 26 : 30} />}
+      <span className={cn("relative mb-auto grid place-items-center overflow-hidden rounded-face bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", phone ? "size-11" : "size-13")}>
+        {c.avatar ? <img src={c.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={c.agent} size={phone ? 24 : 28} />}
       </span>
-      <span className="relative block shrink-0 truncate text-[15px] leading-5 font-semibold">{c.name}</span>
+      <span className={cn("relative block shrink-0 truncate font-semibold", phone ? "text-[14px] leading-4.5" : "text-[15px] leading-5")}>{c.name}</span>
       <small className="relative mt-0.5 flex min-w-0 items-center gap-1 text-[11.5px] leading-4 text-ink-3">
         <Logo agent={c.agent} size={11} className="shrink-0" />
-        <span className="truncate">{c.node ? `${c.node.name}/${agentName(c.agent)}` : agentName(c.agent)}</span>
+        <span className="truncate">{agentName(c.agent)}</span>
       </small>
       <CardRunsLine text={model && knownModel(model) ? model : ""} more={mode} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
       <CardEffortLine level={effort} levels={entry?.efforts ?? models?.efforts} name={(l) => effortName(l, entry)} set={setEffort} mark={key} small={phone} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
-      <small className="relative mt-1 block min-h-4 truncate text-[11px] leading-4 text-ink-4">{intro}</small>
+      {canPickDir ? (
+        <button
+          type="button"
+          data-card-dir=""
+          aria-label={`${t("group.cwd")} · ${locationText}`}
+          title={`${t("group.cwd")} · ${fullLocation}`}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            openDirPicker();
+          }}
+          className="g-press relative mt-0.5 -mx-1 flex max-w-[calc(100%+0.5rem)] min-w-0 cursor-pointer items-center gap-1 rounded-md px-1 py-0.5 text-left text-[11px] leading-4 text-ink-3 outline-none hover:g-picked hover:text-ink focus-visible:ring-1 focus-visible:ring-ink/30"
+        >
+          <Folder size={11} className="shrink-0" aria-hidden />
+          <span dir="auto" className="min-w-0 truncate">{locationText}</span>
+        </button>
+      ) : (
+        <small
+          data-card-dir=""
+          title={fullLocation}
+          className="relative mt-0.5 flex min-w-0 items-center gap-1 py-0.5 text-[11px] leading-4 text-ink-3"
+        >
+          <Folder size={11} className="shrink-0" aria-hidden />
+          <span dir="auto" className="min-w-0 truncate">{locationText}</span>
+        </small>
+      )}
+      <small className="relative mt-0.5 block min-h-4 truncate text-[11px] leading-4 text-ink-4">{intro}</small>
     </div>
   );
 }
@@ -562,9 +657,9 @@ function CardKey({ c, at, hue, on, style, phone, near, press, retune }: { c: Car
 /** The last card: most of it the + panel's key (as the bar's +), washed in the green of an agent
  *  at work; its foot the roles' page: 编辑角色卡, or, once a card was pointed at or pressed, that
  *  card small (its face and name in its colour), to edit (kumo, 2026-12-07). */
-function MoreCard({ style, phone, channel, near, hue }: { style: CSSProperties; phone: boolean; channel: string; near: Card | null; hue: number }) {
+function MoreCard({ phone, channel, near, hue }: { phone: boolean; channel: string; near: Card | null; hue: number }) {
   return (
-    <div style={style} className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-ink-3 shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]", phone ? "h-42 w-30" : "h-52 w-38", FANNED, MOVE)}>
+    <div className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-ink-3 shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]", phone ? "h-49 w-35" : "h-58 w-41", LIFTED, MOVE)}>
       <button type="button" aria-label={t("hand.add")} onClick={() => pressAdd(channel)} className="g-press grid flex-1 place-items-center bg-[color-mix(in_srgb,var(--run)_16%,var(--paper))] text-[color-mix(in_srgb,var(--run)_80%,var(--ink))] outline-none transition-[background-color] duration-(--dur-2) hover:bg-[color-mix(in_srgb,var(--run)_26%,var(--paper))]">
         <Plus size={phone ? 44 : 56} strokeWidth={1.2} />
       </button>

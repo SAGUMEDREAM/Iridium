@@ -107,3 +107,30 @@ test("no shell key where none may be opened", () => {
   expect(() => button(document, t("tty.new"))).toThrow();
   button(document, t("browse.newHere"));
 });
+
+test("pick mode locks computer switcher, replaces New here with Choose this folder, and invokes onPick", () => {
+  const picked: { machine: string; path: string }[] = [];
+  const listing: DirListing = { path: "/top", open: true, entries: [] };
+  vi.spyOn(api, "browseFiles").mockResolvedValue(listing);
+  queryClient.setQueryData(["me"], LOCAL_ME);
+  queryClient.setQueryData(["apps"], { apps: [] });
+  queryClient.setQueryData(folderKey("/top"), listing);
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  act(() =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <Dialog.Root open>
+          <FileWindow>
+            <FileBrowser machine="" path="/top" pick={{ lockMachine: true, onPick: (p) => void picked.push(p) }} />
+          </FileWindow>
+        </Dialog.Root>
+      </QueryClientProvider>,
+    ),
+  );
+  expect(() => button(document, t("browse.newHere"))).toThrow();
+  expect(() => button(document, t("device.computer"))).toThrow();
+  act(() => button(document, t("browse.chooseHere")).click());
+  expect(picked).toEqual([{ machine: "", path: "/top" }]);
+});
