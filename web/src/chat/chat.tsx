@@ -139,8 +139,8 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
   const acts = s ? [...sessionActions(s, () => setRenaming(true), full)] : [];
   return (
     <header data-app-drag className="g-turn-stay vt-bar glass absolute inset-x-0 top-0 z-20 shadow-[0_0.5px_0_var(--edge)]">
-      <div className="flex h-12 items-center gap-1 pr-2 pl-2 pointer-coarse:h-13">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5 pl-2">
+      <div className={cn("flex h-12 items-center pointer-coarse:h-13", onSheet ? "gap-0.5 px-1.5" : "gap-1 pr-2 pl-2")}>
+        <div className={cn("flex min-w-0 flex-1 items-center", onSheet ? "gap-1.5 pl-0.5" : "gap-2.5 pl-2")}>
           {onBack && (
             <button type="button" aria-label={t("nav.back")} onClick={onBack} className="g-press -ml-1 grid size-8 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink pointer-coarse:size-10">
               <ArrowLeft size={17} />
@@ -149,19 +149,19 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
           {s && (
             <>
               {/* A phone's [Ir]: home, as 返回首页 (kumo, 2026-12-08; irkey.tsx). */}
-              {onSheet && !onBack && <PhoneIrKey home={false} className={cn("-m-2 grid place-items-center p-2", late)} />}
+              {onSheet && !onBack && <PhoneIrKey home={false} className={cn("-m-1 grid place-items-center p-1", late)} />}
               {/* A computer's with the sidebar shut (kumo, 2026-11-26): [Ir] as on a phone, where the
                   sidebar's head has it (both 16px in, a 48px strip), so it stays put as it is pressed. */}
               {!onSheet && !onBack && onSide && <SideKey label={t("nav.unshut")} onClick={onSide} />}
               <Tip label={stack ? stack.map((a) => a.nick).join(" · ") : `${agentName(one?.agent ?? s.agent)} · ${sessionStatusText(s)}`} side="bottom">
-                <FaceKey s={s} stack={stack} one={one} className={late} />
+                <FaceKey s={s} stack={stack} one={one} compact={!!onSheet} className={late} />
               </Tip>
               {renaming ? (
                 <span className="min-w-0 flex-1">
                   <Rename s={s} done={() => setRenaming(false)} className="h-7 font-semibold" />
                 </span>
               ) : (
-                <h1 className={cn("m-0 min-w-0 truncate text-base font-semibold", late, untitled(s) ? "text-ink-3" : jeb(titleOf(s)))} onDoubleClick={() => setRenaming(true)}>
+                <h1 className={cn("m-0 min-w-0 truncate text-base font-semibold", onSheet && "flex-1", late, untitled(s) ? "text-ink-3" : jeb(titleOf(s)))} onDoubleClick={() => setRenaming(true)}>
                   {titleOf(s)}
                 </h1>
               )}
@@ -176,16 +176,16 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
             </span>
           )}
         </div>
+        {onSheet && <VoiceDock side="bottom" />}
         {s && !recordOnly && (
           <Suspense fallback={null}>
             <TopRight id={s.id} />
           </Suspense>
         )}
-        {!s && <span aria-hidden className="size-8 shrink-0 pointer-coarse:size-10" />}
-        {onSheet && <VoiceDock side="bottom" />}
-        {/* A phone's 待办 (otae-c, 2026-12-08): its popover from the chat's bar, the sheet left shut. */}
-        {inbox && <span className={cn("grid", late)}>{inbox}</span>}
-        {s && (
+        {!s && !onSheet && <span aria-hidden className="size-8 shrink-0 pointer-coarse:size-10" />}
+        {/* A phone's 待办 (otae-c, 2026-12-08): anchored at top-right now that ⋯ is gone on phone. */}
+        {inbox && <span className={cn("grid shrink-0", late)}>{inbox}</span>}
+        {s && !onSheet && (
           <span className="relative grid">
             <Menu.Root>
               <Tip label={t("top.more")} side="bottom">
@@ -229,7 +229,7 @@ function EditAt({ id, anchor }: { id: string; anchor: React.RefObject<HTMLElemen
 
 /** The channel's face before the title, pressed: its card in a popover out of the face. Without
  *  a face of its own, its agents' (one's, or several stacked). */
-export function FaceKey({ s, stack, one, className, ...rest }: { s: Session; stack?: StackMember[]; one?: StackMember } & ComponentProps<"button">) {
+export function FaceKey({ s, stack, one, compact, className, ...rest }: { s: Session; stack?: StackMember[]; one?: StackMember; compact?: boolean } & ComponentProps<"button">) {
   const px = usePx("ui");
   const [open, setOpen] = useState(false);
   // Its card's profile asked ahead (idle, pointed at, pressed): the card whole as it opens.
@@ -249,7 +249,7 @@ export function FaceKey({ s, stack, one, className, ...rest }: { s: Session; sta
             onFocus={(e) => (get(), rest.onFocus?.(e))}
             type="button"
             aria-label={titleOf(s)}
-            className={cn("face-c g-press -m-1 grid place-items-center rounded-face p-1 hover:g-picked data-popup-open:g-picked", className)}>
+            className={cn("face-c g-press grid shrink-0 place-items-center rounded-face hover:g-picked data-popup-open:g-picked", compact ? "-m-0.5 p-0.5" : "-m-1 p-1", className)}>
             {face}
           </button>
         }

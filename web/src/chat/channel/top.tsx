@@ -192,7 +192,7 @@ export function TopRight({ id }: { id: string }) {
   // Asked for as the bar is drawn: the list and each card open whole (a non-guest's).
   useScripts(id);
   return (
-    <span className="g-fade flex shrink-0 items-center gap-0.5">
+    <span className={cn("g-fade flex shrink-0 items-center", phone ? "gap-0" : "gap-0.5")}>
       {/* Who works, a key left of the members' (kumo + Neon, 2026-11-26). */}
       <WorkKey id={id} />
       {/* Each kind's models asked for once idle and as the key is pointed at, pressed or opened,
@@ -201,15 +201,28 @@ export function TopRight({ id }: { id: string }) {
         <Tip label={t("channel.ready")} side="bottom">
           <Menu.Trigger
             render={
-              <button ref={key} type="button" aria-label={t("channel.ready")} {...keyAhead} className="g-press flex h-8 items-center gap-1 rounded-md px-2 text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:h-10">
+              <button
+                ref={key}
+                type="button"
+                aria-label={t("channel.ready")}
+                {...keyAhead}
+                className={cn(
+                  "g-press flex h-8 items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:h-10",
+                  phone ? "gap-0.5 px-1" : "gap-1 px-2",
+                )}
+              >
                 {/* Who is looking, their faces in place of the icon and how many they are: one key,
                     not two side by side; the members' count said nothing (kumo, 2026-11-25). The
                     names at the menu's head. */}
                 {viewers.length ? (
                   <span className="flex items-center">
                     {viewers.slice(0, 3).map((v, i) => (
-                      <span key={v.member} className="grid rounded-face ring-2 ring-paper" style={{ marginLeft: i ? -5 : 0, zIndex: 3 - i }}>
-                        <MemberFace member={v.member} name={v.name} size={18} />
+                      <span
+                        key={v.member}
+                        className={cn("grid rounded-face ring-paper", phone ? "ring-[1.5px]" : "ring-2")}
+                        style={{ marginLeft: i ? (phone ? -7 : -5) : 0, zIndex: 3 - i }}
+                      >
+                        <MemberFace member={v.member} name={v.name} size={phone ? 17 : 18} />
                       </span>
                     ))}
                   </span>

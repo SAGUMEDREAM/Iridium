@@ -736,16 +736,16 @@ function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () =>
           The strip they are in drags the window. A header, as a chat's bar is: a press on it is no
           tap on the page that puts the phone's sheet away (main's onClickCapture), else the [Ir]
           pressed with the sheet out put it away and brought it back at once. */}
-      <header data-app-drag className="absolute inset-x-0 top-0 z-2 flex h-12 items-center justify-end pr-2 pointer-coarse:h-13">
+      <header data-app-drag className={cn("absolute inset-x-0 top-0 z-2 flex h-12 items-center justify-end pointer-coarse:h-13", onSheet ? "px-1.5" : "pr-2")}>
         {/* A phone's [Ir], where a chat's bar has it: here the sheet, as a swipe up on the foot;
             pressed again while it is out, it is put away (irkey.tsx; in a chat it goes home). */}
         {onSheet && (
-          <PhoneIrKey home listOut={listOut} onList={onSheet} className="mr-1.5 ml-2 flex items-center gap-2.5 p-2">
+          <PhoneIrKey home listOut={listOut} onList={onSheet} className="mr-1 ml-0.5 flex items-center gap-2 p-1.5">
             <span className="text-base font-semibold">Iridium</span>
           </PhoneIrKey>
         )}
-        {/* The link, as after a chat's name; ⋯ where a chat's bar has it, a computer's too (kumo,
-            2026-11-25: its top bar's right was empty). */}
+        {/* The link, as after a chat's name; ⋯ stays desktop-only now that the mobile dock owns
+            all navigation controls. */}
         {onSheet && <LinkDot className="mr-auto shrink-0" />}
         {/* A computer's with the sidebar shut: its head's, in a phone's order (kumo, 2026-11-26). */}
         {onSide && (
@@ -755,7 +755,7 @@ function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () =>
             <LinkDot className="shrink-0" />
           </div>
         )}
-        {(
+        {!onSheet && (
           <Menu.Root>
             <Menu.Trigger render={<button type="button" aria-label={t("top.more")} className="g-press grid size-8 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:size-10" />}>
               <Ellipsis size={17} />

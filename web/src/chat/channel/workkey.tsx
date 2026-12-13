@@ -180,11 +180,22 @@ export function WorkKey({ id }: { id: string }) {
       <Tip label={label} side="bottom">
         <Menu.Trigger
           render={
-            <button type="button" aria-label={`${label} ${ws.length}`} className="g-fade g-press flex h-8 items-center gap-1 rounded-md px-2 text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:h-10">
+            <button
+              type="button"
+              aria-label={`${label} ${ws.length}`}
+              className={cn(
+                "g-fade g-press flex h-8 items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:h-10",
+                phone ? "gap-0.5 px-1" : "gap-1 px-2",
+              )}
+            >
               <span className="flex items-center">
                 {faces.map((w, i) => (
-                  <span key={recordOf(w.a)} className="relative grid rounded-face ring-2 ring-paper" style={{ marginLeft: i ? -5 : 0, zIndex: 3 - i }}>
-                    <MemberFace member={w.a.member} name={w.a.nick || w.a.name} avatar={w.a.avatar} agent={w.a.agent} node={w.a.node} size={18} />
+                  <span
+                    key={recordOf(w.a)}
+                    className={cn("relative grid rounded-face ring-paper", phone ? "ring-[1.5px]" : "ring-2")}
+                    style={{ marginLeft: i ? (phone ? -7 : -5) : 0, zIndex: 3 - i }}
+                  >
+                    <MemberFace member={w.a.member} name={w.a.nick || w.a.name} avatar={w.a.avatar} agent={w.a.agent} node={w.a.node} size={phone ? 17 : 18} />
                     {/* Its lamp on the face's lower right, as a face's anywhere (kumo, 2026-11-26: not
                         after the count, not grey): its turn's status; only background, at work.
                         One of another Iridium's has its node's badge there: the lamp at its upper right. */}
