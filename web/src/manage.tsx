@@ -476,21 +476,21 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
           <div
             data-settings-dock=""
             {...{ [PULL]: "" }}
-            className="mobile-capsule glass thick float fixed z-50 flex items-center gap-1.5 px-2 py-1 text-sm text-ink select-none"
+            className="mobile-capsule float fixed z-50 flex items-center gap-1.5 bg-paper px-2 py-1 text-sm text-ink select-none"
           >
             <button
               type="button"
               aria-label={t("nav.sidebar")}
               aria-pressed={sheetOpen}
               onClick={() => setSheetOpen((o) => !o)}
-              className={cn("g-press grid size-9 shrink-0 place-items-center rounded-full text-ink-2 pointer-coarse:size-10", sheetOpen ? "g-picked text-ink" : "hover:g-picked")}
+              className={cn("g-press grid size-8 shrink-0 place-items-center rounded-lg text-ink-2 pointer-coarse:size-9", sheetOpen ? "g-picked text-ink" : "hover:g-picked")}
             >
               <Bars size={17} />
             </button>
             <button
               type="button"
               onClick={() => setSheetOpen((o) => !o)}
-              className="g-press flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-full px-2 text-left text-sm font-medium text-ink pointer-coarse:min-h-10"
+              className="g-press flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left text-sm font-medium text-ink pointer-coarse:min-h-9"
             >
               <span className="min-w-0 truncate">{currentTitle}</span>
             </button>

@@ -170,15 +170,15 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, sheetView =
   const hostWin = topOpen ?? (phone ? [...wins].reverse().find((w) => w.host) : undefined);
   const onHome = under.name === "home";
 
-  // Hold the dock cleanly above Sheet (z-45 over z-40) throughout Sheet's 220ms slide-down on
-  // Home so Sheet never slides over Home's z-0 dock, then hand off imperceptibly to Home's dock.
+  // Hold the opaque dock cleanly above Sheet (z-45 over z-40) throughout Sheet's 220ms slide-down
+  // on both Home and Chat so Sheet never slides over the composer/home bar and the bar never blinks out.
   const [sheetHold, setSheetHold] = useState(false);
   const prevSheetRef = useRef(sheetOpen);
   const sheetHoldTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     const wasOpen = prevSheetRef.current;
     prevSheetRef.current = sheetOpen;
-    if (sheetOpen || topOpen || !phone || !onHome) {
+    if (sheetOpen || topOpen || !phone) {
       clearTimeout(sheetHoldTimer.current);
       if (sheetHold) setSheetHold(false);
       return;
@@ -188,7 +188,7 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, sheetView =
       clearTimeout(sheetHoldTimer.current);
       sheetHoldTimer.current = setTimeout(() => setSheetHold(false), motion.dur(3) + 20);
     }
-  }, [sheetOpen, topOpen, phone, onHome]);
+  }, [sheetOpen, topOpen, phone]);
   useEffect(() => () => clearTimeout(sheetHoldTimer.current), []);
 
   // Hold wantOpen across direct dock-to-dock overlay swaps (Sheet <-> Usage <-> Terminal <-> Files)
@@ -613,7 +613,7 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, sheetView =
       inert={!wantOpen || undefined}
       onPointerDown={onPointerDown}
       className={cn(
-        "mobile-capsule glass thick float fixed flex items-stretch overflow-hidden text-sm text-ink select-none touch-pan-x [-webkit-touch-callout:none]",
+        "mobile-capsule float fixed flex items-stretch overflow-hidden bg-paper text-sm text-ink select-none touch-pan-x [-webkit-touch-callout:none]",
         inWindow ? "z-55" : "z-45",
       )}
     >
