@@ -5,9 +5,10 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { queryClient, sat } from "./api/client";
 import { useQuery } from "./api/query";
 import type { NodeRows, Session, Workspace } from "./api/types.gen";
-import { keptQuery, canUseHost, useApps, useMe } from "./data";
+import { keepQuery, keptQuery, canUseHost, useApps, useMe } from "./data";
+import { nodeRowsFromDevice } from "./device/first";
 import { isFar, NODE_TYPE } from "./node";
-import { beginMaking, onPending, overNodeRows, pendingVersion } from "./pending";
+import { beginMaking, MAKING, onPending, overNodeRows, pendingVersion } from "./pending";
 import { settled } from "./prefetch";
 import { getCarried, setCarried, useCarried } from "./store";
 import { events, type SatoriEvent } from "./stream";
@@ -102,7 +103,8 @@ export const nodeRowOf = (id: string | null | undefined): Session | undefined =>
 };
 
 /** Whether the rows were read from the server here once (not only kept from before). */
-export const nodeRowsRead = () => getCarried<NodeRows>("noderows") !== undefined || (queryClient.getQueryState(nodeRowsQ.queryKey)?.dataUpdatedAt ?? 0) > 0;
+export const nodeRowsRead = () =>
+  (!nodeRowsFromDevice() && getCarried<NodeRows>("noderows") !== undefined) || (queryClient.getQueryState(nodeRowsQ.queryKey)?.dataUpdatedAt ?? 0) > 0;
 
 /** How long after an event the rows are read again, at most: the events of a reply being written
  *  come many a second. */
@@ -146,11 +148,36 @@ export function readSoon(wait = READ_EVERY) {
   }, wait);
 }
 
+function persistNodeRows(rows: NodeRows): NodeRows {
+  return keepQuery("noderows", {
+    ...rows,
+    channels: rows.channels.filter((c) => !c.id.startsWith(MAKING)),
+  });
+}
+
 /** An event of a node's channel: its row (last words, time) read again; not each piece of a reply
  *  still being written. One of a node's group (guild-added, -updated: renamed, moved; -removed):
  *  the groups read again. */
 export function heard(e: SatoriEvent) {
-  if (isFar(e.channel?.id) ? !(e.type === "message-updated" && e.message?._data?.writing) : !e.channel && isFar(e.guild?.id) && e.type.startsWith("guild-")) readSoon();
+  const chId = e.channel?.id;
+  if (isFar(chId)) {
+    if (e.type === "message-updated" && e.message?._data?.writing) return;
+    if (e.type === "message-created" && chId) {
+      const at = e.message?.created_at || Date.now();
+      queryClient.setQueryData<NodeRows>(nodeRowsQ.queryKey, (was) => {
+        if (!was || !was.channels.some((c) => c.id === chId)) return was;
+        const next = {
+          ...was,
+          channels: was.channels.map((c) => (c.id === chId && at > c.updatedAt ? { ...c, updatedAt: at } : c)),
+        };
+        persistNodeRows(next);
+        return next;
+      });
+    }
+    readSoon();
+    return;
+  }
+  if (!e.channel && isFar(e.guild?.id) && e.type.startsWith("guild-")) readSoon();
 }
 
 function updateNodeChannels(fn: (channels: Session[]) => Session[]) {
@@ -160,7 +187,9 @@ function updateNodeChannels(fn: (channels: Session[]) => Session[]) {
   }
   queryClient.setQueryData<NodeRows>(nodeRowsQ.queryKey, (was) => {
     const base = was ?? NO_NODE_ROWS;
-    return { ...base, channels: fn(base.channels) };
+    const next = { ...base, channels: fn(base.channels) };
+    persistNodeRows(next);
+    return next;
   });
 }
 

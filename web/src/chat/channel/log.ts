@@ -18,6 +18,11 @@ const read = (ms: ChannelMessage[]) => ms.map(msgOf).filter((m): m is Msg => !!m
 /** What an event did to a message. */
 export type Told = "message-created" | "message-updated" | "message-deleted";
 
+/** Listeners notified whenever a channel's settled server messages change (device/chats.ts). */
+const channelLogSubs = new Set<(id: string) => void>();
+export const onChannelLog = (fn: (id: string) => void) => (channelLogSubs.add(fn), () => void channelLogSubs.delete(fn));
+const tellChannelLog = (id: string) => channelLogSubs.forEach((fn) => fn(id));
+
 /** The bubbles sent after the same message, in the order sent (Sent.place). */
 let placeN = 0;
 
@@ -82,7 +87,9 @@ export class ChannelLog {
   /** Message n taken back: out, for good. */
   drop(n: number) {
     this.recalled.add(n);
+    const v = this.version;
     this.put([]);
+    if (this.loaded && !this.restored && this.version !== v) tellChannelLog(this.id);
   }
 
   /** How many times the server's page brought messages past this device's copy: said while the
@@ -121,6 +128,7 @@ export class ChannelLog {
       this.put(next, since);
       if ((was && this.end > was) || (last && tail(this.msgs.find((m) => m.n === last.n)) !== lastWas)) this.late++;
       this.came = Date.now();
+      tellChannelLog(this.id);
       return;
     }
     const first = this.msgs[0]?.n;
@@ -129,6 +137,7 @@ export class ChannelLog {
     this.loaded = true;
     this.put(read(p.data), since);
     this.came = Date.now();
+    tellChannelLog(this.id);
   }
 
   /** How many events have been told: given to take for a reading asked for now. */
@@ -155,6 +164,7 @@ export class ChannelLog {
       return this.coming;
     }
     const run = async () => {
+      const wasV = this.version;
       do {
         this.again = false;
         if (!this.loaded) {
@@ -179,6 +189,7 @@ export class ChannelLog {
         }
       } while (this.again);
       this.came = Date.now();
+      if (!this.restored && this.version !== wasV) tellChannelLog(this.id);
     };
     this.coming = run().finally(() => (this.coming = undefined));
     return this.coming;
@@ -202,6 +213,7 @@ export class ChannelLog {
     if (told === "message-created") this.born.add(it.n);
     const end = this.end;
     this.put([it]);
+    if (!this.restored && !it.writing) tellChannelLog(this.id);
     if (it.n <= end + 1) return;
     this.gap = Math.min(this.gap ?? end, end);
     void this.newer().catch(() => {});
@@ -306,10 +318,9 @@ export type Kept = { log: ChannelLog; place: Place };
 
 /** The channels seen lately, so going back to one draws it at once. */
 const kept = new Map<string, Kept>();
-// More than the chats warmed (warm.ts: ten a workspace, each of several agents with its log), or
-// going on to warm them let go of the channel just written in (kumo, 2026-11-23: a message sent,
-// another chat opened and this one again, the message was gone, then came back with a jump).
-const KEPT = 32;
+// Well above WARM_MAX (warm.ts: 30) so background warming of visible sidebar rows never evicts
+// channels you actually visited from memory (kumo, 2026-11-23, 2026-12-13).
+export const KEPT = 128;
 
 /** The log of channel id if it is held and its newest page has come. */
 export const heldLog = (id: string) => (kept.get(id)?.log.loaded ? kept.get(id)!.log : undefined);

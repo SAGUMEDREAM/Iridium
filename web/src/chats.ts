@@ -386,7 +386,7 @@ export class Messages {
 }
 
 /** How many blocks the chats seen lately hold in all, at most (Rhodium #415). */
-export const KEPT_BLOCKS = 2000;
+export const KEPT_BLOCKS = 4000;
 
 /** A session's chat as kept: its conversation, its scroll place as it was left. */
 /** place.from, n: the first turn drawn (its key) and how many from the end, when not all are
@@ -398,6 +398,19 @@ const newChat = (id: string, get?: Get): Chat => ({ log: new Messages(id, get), 
 const kept = new Map<string, Chat>();
 /** The one chat fetched ahead last, till its visit takes it: apart from those seen lately. */
 let early: { id: string; it: Chat; stop: AbortController } | undefined;
+
+function keepChat(id: string, it: Chat) {
+  kept.delete(id);
+  kept.set(id, it);
+  let all = 0;
+  for (const c of kept.values()) all += c.log.blocks.length;
+  for (const [k, c] of kept) {
+    if (all <= KEPT_BLOCKS || c === it) break;
+    all -= c.log.blocks.length;
+    kept.delete(k);
+    whole.delete(k);
+  }
+}
 
 /** The chat of session id, as last seen if kept; kept now, the least lately seen going once the
  *  blocks are over KEPT_BLOCKS, never this one. */
@@ -415,16 +428,7 @@ export function chatOf(id: string): Chat {
     it.log.back = true;
   }
   it ??= newChat(id);
-  kept.delete(id);
-  kept.set(id, it);
-  let all = 0;
-  for (const c of kept.values()) all += c.log.blocks.length;
-  for (const [k, c] of kept) {
-    if (all <= KEPT_BLOCKS || c === it) break;
-    all -= c.log.blocks.length;
-    kept.delete(k);
-    whole.delete(k);
-  }
+  keepChat(id, it);
   return it;
 }
 
@@ -642,11 +646,16 @@ export function firstScreen(id: string, it: Chat = chatOf(id), init?: RequestIni
   const key = `session:${id}`;
   const was = getCarried<SessionState>(key);
   const log = it.log;
-  // A node's channel (docs/node.md "目标"): no first screen of Iridium's own there, nor a copy
-  // on this device; its newest messages and its members by Satori, which goes to the node.
+  // A node's channel (docs/node.md "目标"): restored from this device's copy on frame 0 while
+  // Satori refreshes its newest messages and members from the node in parallel.
   if (isFar(id)) {
-    p = Promise.all([
-      channelLog(id).log.newer().catch(() => {}),
+    const chLog = channelLog(id).log;
+    const since = chLog.mark();
+    const net = Promise.all([
+      (chLog.loaded && !chLog.restored
+        ? chLog.newer()
+        : api.channelMessages(id, {}).then((pg) => void (!init?.signal?.aborted && chLog.take(pg, since)))
+      ).catch(() => {}),
       // Its agents' states and quotas with them: their faces' lamps, the bars after their names,
       // drawn with the rest.
       api.members(id).then(
@@ -657,8 +666,28 @@ export function firstScreen(id: string, it: Chat = chatOf(id), init?: RequestIni
         },
         () => {},
       ),
-    ]).then(() => void (init?.signal?.aborted || whole.add(id)));
-    p = p.finally(() => {
+    ])
+      .then(() => {
+        if (!init?.signal?.aborted) {
+          whole.add(id);
+          copyLater(id);
+        }
+      })
+      .finally(() => {
+        if (firstLive.get(id) === net) firstLive.delete(id);
+      });
+    firstLive.set(id, net);
+    p = (
+      typeof indexedDB === "undefined"
+        ? net
+        : fromDevice(id, it).then((hit) => {
+            if (hit && !init?.signal?.aborted) {
+              whole.add(id);
+              return;
+            }
+            return net;
+          })
+    ).finally(() => {
       firsts.delete(id);
       if (it.coming === p) it.coming = undefined;
     });
@@ -769,12 +798,12 @@ function putFirst(id: string, f: First, log: Messages): void {
   if (f.reads && !getCarried(`reads:${id}`)) setCarried(`reads:${id}`, f.reads);
 }
 
-/** Watches the list for turns that end: tells turnEnded. */
+/** Watches the list for turns that end: tells turnEnded for visible rows and chats already cached in memory. */
 export function watchTurns(list: Session[], was: Map<string, string>, open: string | null, visible: ReadonlySet<string>) {
   for (const s of list) {
     const before = was.get(s.id);
     was.set(s.id, s.status);
-    if ((before === "running" || before === "compacting") && (s.status === "idle" || s.status === "waiting") && visible.has(s.id)) turnEnded(s.id, open);
+    if ((before === "running" || before === "compacting") && (s.status === "idle" || s.status === "waiting") && (visible.has(s.id) || kept.has(s.id) || !!heldLog(s.id))) turnEnded(s.id, open);
   }
 }
 
@@ -794,13 +823,13 @@ let pumping = false;
 /** The chats warmed now, first first (for tests). */
 export const warmed = () => [...warm.keys()];
 
-/** Stop warming rows hidden by a fold immediately, before the next idle pick. */
+/** Stop warming rows hidden by a fold immediately, before the next idle pick. (Channels whose
+ *  log already landed stay whole via heldLog in channel/log.ts.) */
 export function coolExcept(want: ReadonlySet<string> | ReadonlyMap<string, number>): void {
   for (const [id, w] of warm) {
     if (want.has(id)) continue;
     w.stop.abort();
     warm.delete(id);
-    // Its first screen goes with it: not drawn as whole from nothing.
     if (!kept.has(id)) whole.delete(id);
   }
 }

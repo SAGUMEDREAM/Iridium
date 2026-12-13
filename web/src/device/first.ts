@@ -19,11 +19,14 @@ const chatsKept = () => {
   }
 };
 
-// The list as put back, till the stream's own takes its place.
+// The list and remote node rows as put back, till the stream's own take their place.
 let restored: unknown;
+let restoredNodeRows: unknown;
 /** Whether the sessions' list is still this device's, not yet the server's: what reads a turn
  *  ending from it (unread, turns' ends, chats let go) waits for the server's. */
 export const listFromDevice = () => restored !== undefined && getCarried("list") === restored;
+/** Whether carried "noderows" is still this device's restored copy, not yet from the server stream. */
+export const nodeRowsFromDevice = () => restoredNodeRows !== undefined && getCarried("noderows") === restoredNodeRows;
 
 /** Puts back what was kept, before the page is first drawn; a state already there is left. */
 export function restore() {
@@ -34,25 +37,58 @@ export function restore() {
     if (!kept) return;
     for (const k of chatsKept() ? [...FACES, ...ROWS] : FACES) if (kept[k] !== undefined && getCarried(k) === undefined) setCarried(k, kept[k]);
     if (getCarried("list") === kept.list) restored = kept.list;
+    if (getCarried("noderows") === kept.noderows) restoredNodeRows = kept.noderows;
   } catch {
     // Not readable (private mode, a broken entry): drawn from the stream as before.
   }
 }
 
-/** How long to wait before persisting changes while the page stays open: pagehide and
- *  visibilitychange flush immediately, so active streaming does not rewrite SQLite every 2s. */
-const SAVE_DELAY = 30_000;
+/** How long to wait before persisting sidebar state (docs/plan.md "本机缓存": 2s after changes,
+ *  and immediately on pagehide / beforeunload / visibilitychange). */
+export const SAVE_DELAY = 2_000;
+/** Sidebar rows truncate last.text to a single line: cap the stored preview so hundreds of
+ *  sessions with long prompts never overflow localStorage's 5 MB quota and drop faces/rows. */
+const MAX_LAST_TEXT = 200;
+
+function slimList(list: unknown): unknown {
+  if (!Array.isArray(list)) return list;
+  let trimmed = false;
+  const next = list.map((item) => {
+    if (!item || typeof item !== "object") return item;
+    const last = (item as { last?: { text?: unknown } }).last;
+    if (!last || typeof last.text !== "string" || last.text.length <= MAX_LAST_TEXT) return item;
+    trimmed = true;
+    return { ...item, last: { ...last, text: last.text.slice(0, MAX_LAST_TEXT) } };
+  });
+  return trimmed ? next : list;
+}
+
+function slimNodeRows(nr: unknown): unknown {
+  if (!nr || typeof nr !== "object") return nr;
+  const channels = (nr as { channels?: unknown }).channels;
+  const slim = slimList(channels);
+  return slim === channels ? nr : { ...(nr as Record<string, unknown>), channels: slim };
+}
+
 let due: ReturnType<typeof setTimeout> | undefined;
 let lastSaved: string | undefined;
 // Let go (forgetFirst): nothing written again till the page is loaded anew.
 let gone = false;
+export function flushFirst() {
+  if (due !== undefined) {
+    clearTimeout(due);
+    due = undefined;
+  }
+  save();
+}
 function save() {
   due = undefined;
   if (gone) return;
+  const keepRows = chatsKept();
   const out: Record<string, unknown> = {};
-  for (const k of chatsKept() ? [...FACES, ...ROWS] : FACES) {
+  for (const k of keepRows ? [...FACES, ...ROWS] : FACES) {
     const v = getCarried(k);
-    if (v !== undefined) out[k] = v;
+    if (v !== undefined) out[k] = k === "list" ? slimList(v) : k === "noderows" ? slimNodeRows(v) : v;
   }
   let raw: string;
   try {
@@ -65,19 +101,27 @@ function save() {
     localStorage.setItem(KEY, raw);
     lastSaved = raw;
   } catch {
-    // Full or refused: the next start waits for the stream.
+    // Quota tight: still persist faces and guilds so sidebar avatars and group order never drop.
+    if (!keepRows || (out.list === undefined && out.noderows === undefined)) return;
+    try {
+      const { list: _list, noderows: _nr, ...essential } = out;
+      const fallback = JSON.stringify(essential);
+      localStorage.setItem(KEY, fallback);
+      lastSaved = fallback;
+    } catch {}
   }
 }
 
-/** Keeps them as they change: written a little after (not at each of a turn's many), and as the
- *  page hides. */
+/** Keeps them as they change: written 2s after (not at each of a turn's many), and as the
+ *  page hides or unloads. */
 export function watch() {
   const keys = new Set([...FACES, ...ROWS]);
   onCarried((k) => {
     if (keys.has(k) && due === undefined) due = setTimeout(save, SAVE_DELAY);
   });
-  addEventListener("pagehide", () => due !== undefined && (clearTimeout(due), save()));
-  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && due !== undefined && (clearTimeout(due), save()));
+  addEventListener("pagehide", () => due !== undefined && flushFirst());
+  addEventListener("beforeunload", () => due !== undefined && flushFirst());
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && due !== undefined && flushFirst());
 }
 
 /** Whether the sessions are kept too (the 缓存 page's 在本机保存会话内容); off, they are let go. */

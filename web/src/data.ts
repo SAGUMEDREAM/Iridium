@@ -100,6 +100,9 @@ function keep<T>(key: string, v: T): T {
 /** A query kept in this browser too (kumo, 2026-11-27: 管理 and the usage drew empty, then filled
  *  as their answers came): drawn at once from the copy the page before kept, asked afresh at once
  *  all the same, the answer kept again. name: its place in the store. */
+export function keepQuery<T>(name: string, v: T): T {
+  return keep(`ir:q1:${name}`, v);
+}
 export function keptQuery<T>(name: string, fn: () => Promise<T>) {
   const key = `ir:q1:${name}`;
   return {

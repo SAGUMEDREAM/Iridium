@@ -336,6 +336,11 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 	}
 	if who, ok := s.userOf(c, ""); ok && who != "" {
 		changed := false
+		if err := s.st.RoleUsed(who, "far:"+req.App+"/kind:"+req.Login); err != nil {
+			s.logf("server: far kind %s/%s used: %v", req.App, req.Login, err)
+		} else {
+			changed = true
+		}
 		if start.Role != "" {
 			if roleID := s.farRoleID(ctx, c, req.App, start.Role); roleID != "" {
 				if err := s.st.RoleUsed(who, "far:"+req.App+"/role:"+roleID); err != nil {
@@ -345,11 +350,6 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 				}
 			}
 		} else {
-			if err := s.st.RoleUsed(who, "far:"+req.App+"/kind:"+req.Login); err != nil {
-				s.logf("server: far kind %s/%s used: %v", req.App, req.Login, err)
-			} else {
-				changed = true
-			}
 			var avatar string
 			if st, ok := s.far.FarLast(id); ok && st != nil {
 				avatar = sessionFaceURL(st)
