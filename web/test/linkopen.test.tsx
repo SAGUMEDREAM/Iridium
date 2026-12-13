@@ -65,9 +65,14 @@ for (const phone of [false, true])
         </Dialog.Root>,
       );
       await flush();
-      // The old route selects the first Link; the second is immediately reachable in the sidebar/rail.
+      // The old route selects the first Link; the second is reachable in the sidebar (or bottom Sheet on phone).
       expect(text()).toContain(KUMO.url);
       expect(text()).not.toContain(JEB.url);
+      if (phone) {
+        const dockToggle = document.querySelector<HTMLButtonElement>("[data-settings-dock] button[aria-pressed]")!;
+        await act(async () => dockToggle.click());
+        await flush();
+      }
       await act(async () => rowOf("jeb_")!.click());
       await flush();
       expect(text()).toContain(JEB.url);

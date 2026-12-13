@@ -20,7 +20,7 @@ import { NewHere } from "./create";
 import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
 import { agentsQ, canUseHost, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
-import { FileWindow, useFloatingWindow } from "./file-window";
+import { FileWindow } from "./file-window";
 import { ChangelogMount } from "./home/version";
 import { MobileCapsule } from "./mobilecapsule";
 import { FileBrowserHandle, loadFileBrowser, warmFileBrowser } from "./filebrowser-trigger";
@@ -542,7 +542,6 @@ export function App() {
   const settingsWindow = (
     <SettingsSurface
       open={r.name === "settings"}
-      phone={phone}
       tab={r.name === "settings" ? r.tab : tabWas.current}
       theme={theme}
       setTheme={setThemeKept}
@@ -588,7 +587,7 @@ export function App() {
           {!phone && sidebar}
           {main}
           {phone && (
-            <Sheet open={sheetIsOut} setOpen={setSheet} size="half" raised={jumping} name="phone" head={GRIP + SHEET_HEAD} from={() => true} onPull={(x) => setPulled(atLeft(x) ? "me" : "sessions")} label={t("nav.sessions")} onHeight={setSheetH}>
+            <Sheet open={sheetIsOut} setOpen={setSheet} size="half" raised={jumping} name="phone" head={GRIP + SHEET_HEAD} from={() => r.name !== "settings"} onPull={(x) => setPulled(atLeft(x) ? "me" : "sessions")} label={t("nav.sessions")} onHeight={setSheetH}>
               {/* Its head: the sessions' keys at the right; dragged, it sizes the sheet (kumo,
                   2026-12-01: the one tab, 会话, gone, and the room it took). The list's rows end
                   4px further right: its "+" in line with theirs (the user, 2026-11-08). At its
@@ -636,26 +635,22 @@ export function App() {
   );
 }
 
-/** Full-pane Settings surface: desktop shares the main sidebar + paper pane layout (no modal
- *  container); mobile mounts a blurred backdrop + floating side-rail/center-card stage rising from
- *  behind the anchored MobileCapsule bottom bar. */
+/** Full-pane Settings surface: mirrors the main workspace on both desktop (left sidebar + right
+ *  paper pane) and mobile (full-screen paper pane + bottom-popping Settings Sheet + bottom dock). */
 function SettingsSurface({
   open,
-  phone,
   tab,
   theme,
   setTheme,
   onClose,
 }: {
   open: boolean;
-  phone: boolean;
   tab?: SettingsTab;
   theme: ThemePref;
   setTheme: (v: ThemePref) => void;
   onClose: () => void;
 }) {
   const presence = usePresence(open);
-  const { setHost, setPopup, setBackdrop } = useFloatingWindow(phone && open, onClose);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -673,45 +668,18 @@ function SettingsSurface({
 
   if (!presence.shown) return null;
 
-  if (!phone) {
-    return (
-      <div
-        ref={presence.ref}
-        {...presence.attrs}
-        data-settings-surface=""
-        inert={!open || undefined}
-        className="settings-backdrop fixed inset-0 z-40 flex h-full bg-paper text-ink outline-none"
-      >
-        <Suspense fallback={<Waiting />}>
-          <SettingsWindow fullPage tab={tab} theme={theme} setTheme={setTheme} onClose={onClose} />
-        </Suspense>
-      </div>
-    );
-  }
-
   return (
-    <>
-      <div
-        ref={setBackdrop}
-        {...presence.attrs}
-        data-window-shade=""
-        data-settings-mobile-open={open ? "" : undefined}
-        onClick={onClose}
-        className="settings-backdrop fixed inset-0 z-40 bg-paper/72 backdrop-blur-md"
-      />
-      <div
-        ref={(el) => (presence.ref(el), setPopup(el))}
-        {...presence.attrs}
-        inert={!open || undefined}
-        className="settings-stage fixed inset-0 z-45 flex flex-col text-ink outline-none"
-      >
-        <Suspense fallback={<Waiting />}>
-          <SettingsWindow fullPage tab={tab} theme={theme} setTheme={setTheme} onClose={onClose} />
-        </Suspense>
-      </div>
-      <div aria-hidden className="phone-stage-veil z-46" />
-      <div ref={setHost} data-base-ui-portal="" className="contents" />
-    </>
+    <div
+      ref={presence.ref}
+      {...presence.attrs}
+      data-settings-surface=""
+      inert={!open || undefined}
+      className="settings-backdrop fixed inset-0 z-40 flex h-full bg-paper text-ink outline-none"
+    >
+      <Suspense fallback={<Waiting />}>
+        <SettingsWindow fullPage tab={tab} theme={theme} setTheme={setTheme} onClose={onClose} />
+      </Suspense>
+    </div>
   );
 }
 

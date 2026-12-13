@@ -23,7 +23,6 @@ import {
   SquarePlus,
   Trash2,
   Users,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
@@ -58,10 +57,11 @@ import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
 import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
-import { agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PHONE, ServerFace, SureKey, Switch, Tip, useMedia } from "./ui";
+import { Bars, agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PHONE, ServerFace, SureKey, Switch, Tip, useMedia } from "./ui";
 import { useQuery } from "./api/query";
 import { AccessFields, GrantPicker, GroupPicker, LoginAccess } from "./guest";
 import { Row as ListRow } from "./sidebar";
+import { GRIP, PULL, Sheet } from "./sheet";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
 import { ahead as cacheAhead } from "./device/state";
@@ -115,6 +115,10 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
   const [root, wide] = useWide();
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const toggleGroup = (key: string) => setFolded((prev) => ({ ...prev, [key]: !prev[key] }));
+  // On mobile, mirror the session page: full-screen page + bottom-popping Settings Sheet.
+  // Opens automatically when entering Settings without a specific tab; closed when jumping to a tab.
+  const [sheetOpen, setSheetOpen] = useState(() => !tab);
+  const [, setSheetH] = useState(0);
   const q = useApps();
   const data = q.data;
   const me = useMe().data;
@@ -185,9 +189,9 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
   };
   const [path, setPath] = useState<string[] | null>(null);
   const [was, setWas] = useState(tab);
-  if (tab !== was) (setWas(tab), setPath(null));
+  if (tab !== was) (setWas(tab), setPath(null), setSheetOpen(!tab));
   const asked = path ?? pathOf(tab);
-  // Both desktop (sidebar + paper pane) and mobile (floating side rail + floating center card)
+  // Desktop (left sidebar + right paper pane) and mobile (full-screen paper pane + bottom Sheet)
   // always show the active page immediately, defaulting to "me" when nothing else is selected.
   const at = asked.length ? asked : ["me"];
   const cur = at[at.length - 1] ?? "";
@@ -202,7 +206,7 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
   else if (path?.length && me && !tops.includes(path[0])) setPath([]);
 
   const [back, setBack] = useState(false);
-  const pick = (x: string) => (setBack(false), setPath([x]));
+  const pick = (x: string) => (setBack(false), setPath([x]), !wide && setSheetOpen(false));
   const open = (x: string) => (setBack(false), setPath([...at, x]));
   const made = (x?: string) => (setBack(false), setPath(x ? [...at.slice(0, -1), x] : at.slice(0, -1)));
   const goBack = () => (setBack(true), setPath(at.slice(0, -1)));
@@ -236,18 +240,10 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
     );
   };
 
-  const railItem = (x: string, iconEl: ReactNode, item: string | { name: string; sub?: string }, mark?: "err" | "need", more?: () => void) => {
-    const label = typeof item === "string" ? item : item.name;
-    const sub = typeof item === "string" ? undefined : item.sub;
-    const aria = sub ? label + " · " + sub : label;
-    const extra = x === NEW_COMPUTER ? addAhead : more ? ahead(more) : undefined;
-    return <RailKey key={x} label={aria} icon={iconEl} on={lit === x} mark={mark} onClick={() => pick(x)} extra={extra} />;
-  };
-
   const icon = (I: LucideIcon, x: Exclude<Top, "me">) => <I size={15} className="shrink-0" style={{ color: TONES[x] }} />;
-  const railIcon = (I: LucideIcon, x: Exclude<Top, "me">) => <I size={16} className="shrink-0" style={{ color: TONES[x] }} />;
 
-  // Desktop sidebar navigation tree: mirrors the session sidebar's collapsible groups + rows.
+  // Shared navigation tree: desktop left sidebar and mobile bottom-popping Sheet render the exact
+  // same collapsible groups and rows as the session sidebar.
   const list = (
     <div className="flex flex-col pb-4">
       <Group first>
@@ -308,50 +304,28 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
     </div>
   );
 
-  // Mobile left floating frosted icon rail: instant single-thumb switching without overview drill-down.
-  const rail = (
-    <nav data-settings-rail="" aria-label={t("nav.me")} className="glass thick float no-bar flex w-12 shrink-0 flex-col items-center gap-0.5 overflow-y-auto rounded-(--phone-dock-radius) px-1 py-2">
-      <RailKey label={me?.name ?? t("nav.me")} icon={<Avatar src={me?.avatar} name={me?.name ?? ""} size={28} pattern={me?.id} />} on={lit === "me"} onClick={() => pick("me")} />
-      {(manages || bash) && (
-        <>
-          <RailSep />
-          {railItem("ir", railIcon(Server, "ir"), "Iridium", bash && update?.available ? "err" : undefined)}
-          {bash && railItem("roles", railIcon(IdCard, "roles"), t("role.title"), undefined, rolesBoardAhead)}
-          {bash && railItem("agents", railIcon(Cpu, "agents"), "Agent")}
-        </>
-      )}
-      <RailSep />
-      {railItem("looks", railIcon(Palette, "looks"), t("settings.looks"))}
-      {railItem("cache", railIcon(HardDrive, "cache"), t("cache.title"), undefined, cacheAhead)}
-      <InstallRow rail />
-      {(bash || (manages && (needs.length > 0 || held))) && (
-        <>
-          <RailSep />
-          {(needs.length > 0 || held) && railItem("requests", railIcon(Inbox, "requests"), t("manage.requests"), needs.length > 0 ? "need" : undefined)}
-          {bash && railItem("secrets", railIcon(KeyRound, "secrets"), t("manage.secrets"))}
-        </>
-      )}
-      {(manages || bash) && (
-        <>
-          <RailSep />
-          {manages && railItem("members", railIcon(Users, "members"), t("manage.members"))}
-          {railItem("apps", railIcon(Bot, "apps"), t("settings.apps"))}
-        </>
-      )}
-      <RailSep />
-      <section aria-label={t("manage.connectedComputers")} className="flex flex-col items-center gap-0.5">
-        {computerRows.map((m) => railItem(m.key, railIcon(m.icon, "machines"), m))}
-      </section>
-      {linkRows.length > 0 && (
-        <>
-          <RailSep />
-          <section aria-label="Link" className="flex flex-col items-center gap-0.5">
-            {linkRows.map((m) => railItem(m.key, railIcon(m.icon, "machines"), m, undefined, m.prefetch))}
-          </section>
-        </>
-      )}
-    </nav>
-  );
+  const currentTitle =
+    lit === "me"
+      ? me?.name || t("nav.me")
+      : lit === "looks"
+        ? t("settings.looks")
+        : lit === "cache"
+          ? t("cache.title")
+          : lit === "ir"
+            ? "Iridium"
+            : lit === "roles"
+              ? t("role.title")
+              : lit === "agents"
+                ? "Agent"
+                : lit === "requests"
+                  ? t("manage.requests")
+                  : lit === "secrets"
+                    ? t("manage.secrets")
+                    : lit === "members"
+                      ? t("manage.members")
+                      : lit === "apps"
+                        ? t("settings.apps")
+                        : computerRows.find((m) => m.key === lit)?.name ?? linkRows.find((m) => m.key === lit)?.name ?? t("nav.me");
 
   const page =
     cur === "me" ? (
@@ -401,18 +375,18 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
   useEffect(() => void (cur !== "requests" && secretNow()?.at === NEED_HERE && showSecret(null)), [cur]);
   useEffect(() => () => void (secretNow()?.at === NEED_HERE && showSecret(null)), []);
   const canBack = at.length > 1;
-  const nav = { open, back: canBack ? goBack : undefined, close: !wide ? onClose : undefined, compact: !wide };
+  const nav = { open, back: canBack ? goBack : !wide && fullPage ? onClose : undefined, compact: !wide };
   const pane = (
     <div key={at.join(" ")} className={cn("flex min-h-0 flex-1 flex-col", (at.length > 1 || back) && "g-slide")} data-dir={back ? "back" : undefined}>
       <Nav.Provider value={nav}>
-        <div className={cn("no-bar flex min-h-0 flex-1 flex-col overflow-y-auto", wide ? "px-6 pb-10" : "px-3.5 pb-6")}>
+        <div className={cn("no-bar flex min-h-0 flex-1 flex-col overflow-y-auto", wide ? "px-6 pb-10" : "px-4 pb-[calc(var(--phone-stage-foot)+20px)]")}>
           <div className={cn("mx-auto flex w-full flex-1 flex-col", wide ? "max-w-[680px]" : "max-w-150")}>{page}</div>
         </div>
       </Nav.Provider>
     </div>
   );
   return (
-    <div ref={root} className="settings-scope relative flex min-h-0 flex-1 flex-col">
+    <div ref={root} className="settings-scope relative flex min-h-0 flex-1 flex-col bg-paper">
       {fullPage ? <h1 className="sr-only">{t("nav.me")}</h1> : <Dialog.Title className="sr-only">{t("nav.me")}</Dialog.Title>}
       {wide ? (
         fullPage ? (
@@ -439,42 +413,70 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
       ) : (
         <div
           data-settings-mobile=""
-          className={cn(
-            "flex min-h-0 flex-1 items-stretch gap-2 overscroll-contain",
-            fullPage
-              ? "pt-[max(12px,calc(env(safe-area-inset-top)+8px))] pr-(--phone-dock-r-x) pb-(--phone-stage-foot) pl-(--phone-dock-x)"
-              : "p-2",
-          )}
+          className="relative flex min-h-0 flex-1 flex-col bg-paper"
+          onClickCapture={sheetOpen ? (e) => !(e.target as Element).closest?.("[data-settings-sheet], [data-settings-dock], .page-head") && setSheetOpen(false) : undefined}
         >
-          {rail}
-          <div data-settings-card="" className="float flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-(--phone-dock-radius) bg-paper">
-            {pane}
+          {pane}
+          <Sheet
+            open={sheetOpen}
+            setOpen={setSheetOpen}
+            size="half"
+            name="settings-phone"
+            head={GRIP + 34}
+            from={() => true}
+            label={t("nav.me")}
+            onHeight={setSheetH}
+          >
+            <div data-settings-sheet="" className="absolute inset-0 flex flex-col">
+              <div className="flex h-[34px] shrink-0 items-end justify-between px-3.5">
+                <span className="pb-1 text-xs font-medium text-ink-3">{t("nav.me")}</span>
+                {onClose && (
+                  <button type="button" onClick={onClose} className="g-press -mr-1 pb-1 text-xs text-ink-3 hover:text-ink">
+                    {t("nav.back")}
+                  </button>
+                )}
+              </div>
+              <div className="no-bar relative min-h-0 flex-1 overflow-y-auto px-2 pb-4">{list}</div>
+            </div>
+          </Sheet>
+          <div aria-hidden className="phone-stage-veil z-45" />
+          <div
+            data-settings-dock=""
+            {...{ [PULL]: "" }}
+            className="mobile-capsule glass thick float fixed z-50 flex items-center gap-1.5 px-2 py-1 text-sm text-ink select-none"
+          >
+            <button
+              type="button"
+              aria-label={t("nav.sidebar")}
+              aria-pressed={sheetOpen}
+              onClick={() => setSheetOpen((o) => !o)}
+              className={cn("g-press grid size-9 shrink-0 place-items-center rounded-full text-ink-2 pointer-coarse:size-10", sheetOpen ? "g-picked text-ink" : "hover:g-picked")}
+            >
+              <Bars size={17} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSheetOpen((o) => !o)}
+              className="g-press flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-full px-2 text-left text-sm font-medium text-ink pointer-coarse:min-h-10"
+            >
+              <span className="min-w-0 truncate">{currentTitle}</span>
+            </button>
+            {onClose && (
+              <button
+                type="button"
+                aria-label={t("nav.back")}
+                onClick={onClose}
+                className="g-press flex h-9 shrink-0 items-center gap-0.5 rounded-full px-3 text-xs font-medium text-ink-2 hover:g-picked hover:text-ink pointer-coarse:h-10"
+              >
+                <ChevronLeft size={15} className="-ml-0.5 shrink-0" />
+                {t("nav.back")}
+              </button>
+            )}
           </div>
         </div>
       )}
     </div>
   );
-}
-
-/** A compact icon button in the mobile floating side rail. */
-function RailKey({ label, icon, on, mark, onClick, extra }: { label: string; icon: ReactNode; on: boolean; mark?: "err" | "need"; onClick?: () => void; extra?: Record<string, unknown> }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      aria-current={on || undefined}
-      onClick={onClick}
-      {...extra}
-      className={cn("g-press relative grid size-9.5 shrink-0 place-items-center rounded-[14px] text-ink-2", on ? "g-picked text-ink" : "hover:g-picked")}
-    >
-      {icon}
-      {mark && <span className={cn("absolute top-1.5 right-1.5 size-1.75 rounded-full shadow-[0_0_0_1.5px_var(--paper)]", mark === "err" ? "bg-err" : "bg-need")} aria-hidden />}
-    </button>
-  );
-}
-
-function RailSep() {
-  return <span aria-hidden className="my-1 h-px w-4.5 shrink-0 bg-edge" />;
 }
 
 /** The lines' icons' colours: calm, apart from each other, as readable on paper as on the dark
@@ -745,13 +747,12 @@ function CachePage() {
 /** 安装为应用 (install.ts), a line of the list where the page may be installed, doing it at once:
  *  the browser's own prompt; where the browser keeps it in its own menu (iOS, Safari on a Mac),
  *  that menu's name at its right, nothing to press. */
-function InstallRow({ rail }: { rail?: boolean }) {
+function InstallRow() {
   const how = useInstall();
   if (!how) return null;
   const phone = matchMedia("(pointer: coarse)").matches;
   const label = t(how === "key" ? (phone ? "settings.install" : "settings.installApp") : how === "ios" ? "settings.install" : "settings.installDock");
   const glyph = phone ? <SquarePlus size={16} className="shrink-0 text-ink-2" /> : <MonitorDown size={16} className="shrink-0 text-ink-2" />;
-  if (rail) return <RailKey label={label} icon={glyph} on={false} onClick={how === "key" ? () => void install() : undefined} />;
   return (
     <ListRow
       depth={0}
@@ -832,8 +833,8 @@ function Head({ name, figures, keys, avatar }: { name: ReactNode; figures?: Reac
   return (
     <div
       className={cn(
-        "sticky top-0 z-10 flex items-center gap-2.5",
-        nav.compact ? "-mx-3.5 min-h-12 border-b border-edge/60 bg-paper/95 px-3.5 py-2 backdrop-blur-md" : "page-head -mx-6 min-h-14 px-6 pt-3 pb-2.5",
+        "page-head sticky top-0 z-10 flex items-center gap-2.5",
+        nav.compact ? "-mx-4 min-h-13 px-4 pt-2.5 pb-2.5" : "-mx-6 min-h-14 px-6 pt-3 pb-2.5",
       )}
     >
       {nav.back && (
@@ -846,11 +847,6 @@ function Head({ name, figures, keys, avatar }: { name: ReactNode; figures?: Reac
         <div className="flex min-w-0 items-center gap-2">
           <span className={cn("min-w-0 flex-1 leading-tight font-semibold break-words", nav.compact ? "text-base" : "text-[18px]")}>{name}</span>
           {keys}
-          {nav.close && (
-            <IconKey label={t("nav.close")} onClick={nav.close} data-window-close="" className="-mr-1 size-8 shrink-0">
-              <X size={16} />
-            </IconKey>
-          )}
         </div>
         {figures && <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-3 tabular-nums">{figures}</div>}
       </div>

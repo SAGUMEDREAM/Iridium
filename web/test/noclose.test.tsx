@@ -94,10 +94,11 @@ describe("设置 in the phone's layout (floating side rail + floating center car
     await flush();
     expect(popup()!.textContent ?? "").toContain("https://ir.example/_ir/join/abc");
     expect(popup()!.querySelector(`[aria-label="${t("msg.copy")}"]`)).not.toBeNull();
-    // Switching away in the floating side rail leaves the requests page and clears the one-shot secret.
+    // Opening the bottom Settings Sheet and switching away clears the one-shot secret and hides 请求.
+    await press(document.querySelector<HTMLElement>(`[data-settings-dock] button[aria-label="${t("nav.sidebar")}"]`));
     await press(row(t("settings.looks")));
     expect(secretNow()).toBeNull();
-    expect(document.querySelector("[data-settings-rail]")).not.toBeNull();
+    expect(document.querySelector("[data-settings-sheet]")).not.toBeNull();
     expect(row(t("manage.requests"))).toBeNull();
   });
 
