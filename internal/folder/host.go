@@ -10,6 +10,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
+	"github.com/kumoSleeping/iridium/internal/remote"
 )
 
 // Host is this computer's files, every path through the files service's guard.
@@ -24,14 +25,13 @@ type host struct {
 func (host) App() string { return "" }
 
 func (host) Native(p string) string {
-	switch {
-	case p == "~" || strings.HasPrefix(p, "~/"):
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return p
+	if p != "" {
+		home, _ := os.UserHomeDir()
+		if home != "" || (p != "~" && !strings.HasPrefix(p, "~/")) {
+			p = remote.Native(string(filepath.Separator), home, p)
 		}
-		return filepath.Join(home, p[1:])
-	case filepath.IsAbs(p):
+	}
+	if filepath.IsAbs(p) {
 		return filepath.Clean(p)
 	}
 	return p

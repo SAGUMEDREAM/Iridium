@@ -585,6 +585,35 @@ const whole = new Set<string>();
 /** Whether channel id's page has all of its first screen: its channel's log (or its record for a
  *  transcript-only session). */
 export const isWhole = (id: string) => whole.has(id) && (!!heldLog(id) || !!peekChat(id)?.log.loaded);
+
+/** Seeds a brand-new empty channel just created on this page so ChannelPage and pageTurn render
+ *  its Hand and composer whole on frame 0 without waiting on IndexedDB or GET /sessions/{id}/first. */
+export function seedMadeChannel(id: string, row?: { cwd?: string; computer?: string; workspace?: number }): void {
+  chatOf(id);
+  channelLog(id).log.take({ data: [], start: 0, end: 0, more: false });
+  whole.add(id);
+  if (!isFar(id) && !getCarried(`session:${id}`)) {
+    const now = Date.now();
+    setCarried(`session:${id}`, {
+      id,
+      agent: "" as SessionState["agent"],
+      cwd: row?.cwd ?? "",
+      ...(row?.computer ? { computer: row.computer } : {}),
+      ...(row?.workspace ? { workspace: row.workspace } : {}),
+      channel: true,
+      status: "idle",
+      hosted: false,
+      live: false,
+      updatedAt: now,
+      createdAt: now,
+      asks: [],
+      tasks: [],
+      queue: [],
+      end: 0,
+      proc: -1,
+    } as SessionState);
+  }
+}
 const firsts = new Map<string, Promise<void>>();
 /** Channels with an api.first() request in flight (including post-fromDevice background refresh). */
 const firstLive = new Map<string, Promise<void>>();

@@ -589,6 +589,16 @@ func (s *Service) Channels() []store.Channel {
 // Of are the channels session's agent is a member of, in the order it joined them.
 func (s *Service) Of(session string) []string { return s.members().of[session] }
 
+// AgentSessions are every session whose agent is a member of any channel.
+func (s *Service) AgentSessions() []string {
+	ix := s.members()
+	out := make([]string, 0, len(ix.of))
+	for id := range ix.of {
+		out = append(out, id)
+	}
+	return out
+}
+
 // In: session's agent is a member of channel (its row agent:<session> there).
 func (s *Service) In(channel, session string) bool {
 	return session != "" && slices.Contains(s.Of(session), channel)

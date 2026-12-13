@@ -574,7 +574,7 @@ export const api = {
   /** A folder marked: its colour tag ("" off), pinned, where it was dragged (reorder.ts): channel.update of its channel. */
   markFolder: (path: string, p: FolderPatch) => sat<object>("channel.update", { channel_id: folderChannel(path), _data: p }, true),
   /** machine: a computer (its ID; none: the host); its paths '/'-separated. Asked and answered as
-   *  places ("<computer>@<node>:<path>", docs/node.md "名字"); given back as paths there. */
+   *  places ("/@ir/<computer>@<node>/<path>", docs/node.md "名字"); given back as paths there. */
   folders: async (path: string, machine?: string) => {
     await knowOwnNode();
     const f = await get<Folders>(`/v1/internal/folders?path=${enc(placeArg(machine, path))}`);

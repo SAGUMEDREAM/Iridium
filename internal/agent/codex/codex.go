@@ -106,8 +106,8 @@ type reply struct {
 }
 
 type tool struct {
-	id, name string
-	input    any
+	id, server, name string
+	input            any
 }
 
 type pendingAsk struct {
@@ -339,7 +339,7 @@ func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 		// cannot add them to an existing thread. MCP config works for both.
 		if w.files {
 			params["config"] = map[string]any{"mcp_servers": map[string]any{
-				"ir_files": map[string]any{"command": "ir", "args": []string{"_file", "mcp"},
+				passthrough.Server: map[string]any{"command": "ir", "args": []string{"_file", "mcp"},
 					"env_vars": passthrough.EnvVars},
 			}}
 		}
@@ -1116,7 +1116,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 			d.move(agent.Compacting, "")
 		default:
 			if name, input, ok := toolOf(it); ok {
-				d.tools[it.ID] = tool{it.ID, name, input}
+				d.tools[it.ID] = tool{it.ID, it.Server, name, input}
 				d.EmitLocked(agent.ToolStart{ID: it.ID, Name: name, Input: input})
 			}
 		}
@@ -1322,7 +1322,7 @@ func (d *Driver) toAsk(m *message, p map[string]any) (api.Ask, bool) {
 		server := str("serverName")
 		a.Tool, a.Input = "mcp__"+server, meta["tool_params"]
 		for _, t := range d.tools {
-			if strings.HasPrefix(t.name, "mcp__"+server+"__") {
+			if t.server == server {
 				a.Tool, a.Input, a.ToolUseID = t.name, t.input, t.id
 			}
 		}
@@ -1536,6 +1536,9 @@ func toolOf(it item) (string, any, bool) {
 	case "imageGeneration":
 		return "image_gen", map[string]any{}, true
 	case "mcpToolCall":
+		if n, ok := passthrough.ServerTool(it.Server, it.Tool); ok {
+			return n, args, true
+		}
 		return "mcp__" + it.Server + "__" + it.Tool, args, true
 	case "dynamicToolCall":
 		return it.Tool, args, true

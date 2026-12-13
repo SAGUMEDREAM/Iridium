@@ -4,10 +4,12 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { queryClient, knowMe } from "../src/api/client";
 import { t } from "../src/i18n";
 import { isOpen, WorkLine } from "../src/chat/work";
+import { settled } from "../src/prefetch";
+import { setCarried } from "../src/store";
 import { recordChat, readStep } from "../src/chat/recordopen";
 import { allStepsOf, readSteps, collectSpans, resetSpans, restoreSpans, seedSpans } from "../src/chat/spans";
 
@@ -17,6 +19,7 @@ const LOCAL_ME = { id: "home/o1", name: "kumo", app: "home", node: "home", login
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const roots: ReturnType<typeof createRoot>[] = [];
+let idleQueue: IdleRequestCallback[] = [];
 function draw(node: ReactNode): HTMLDivElement {
   const host = document.createElement("div");
   document.body.append(host);
@@ -25,8 +28,18 @@ function draw(node: ReactNode): HTMLDivElement {
   act(() => root.render(<QueryClientProvider client={queryClient}>{node}</QueryClientProvider>));
   return host;
 }
+beforeAll(async () => {
+  vi.stubGlobal("requestIdleCallback", (cb: IdleRequestCallback) => (cb({ didTimeout: false, timeRemaining: () => 50 }), 1));
+  await settled();
+  vi.unstubAllGlobals();
+});
 // The host: non-guest, its agents' records read (a guest's line does not open).
-beforeEach(() => void queryClient.setQueryData(["me"], LOCAL_ME));
+beforeEach(() => {
+  idleQueue = [];
+  vi.stubGlobal("requestIdleCallback", (cb: IdleRequestCallback) => (idleQueue.push(cb), idleQueue.length));
+  vi.stubGlobal("cancelIdleCallback", () => {});
+  queryClient.setQueryData(["me"], LOCAL_ME);
+});
 afterEach(() => {
   for (const r of roots.splice(0)) act(() => r.unmount());
   vi.unstubAllGlobals();
@@ -234,3 +247,313 @@ test("a clipped result and a cached record share positions only within their own
   expect(west.result?.text).toBe("another node");
   expect(reads).toEqual(["east/steps/6.0", "west/steps/4.0"]);
 });
+
+test("live work polling before the tool block flushes does not poison whole or leave the completed row blank", async () => {
+  knowMe({ id: "home/a", app: "home", login: "a" });
+  let flushed = false;
+  let releaseStale!: () => void;
+  const staleGate = new Promise<void>((r) => {
+    releaseStale = r;
+  });
+  let calls = 0;
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+    const req = JSON.parse(String(init.body));
+    const after = Number(req.next);
+    calls++;
+    // 1. Live turn at from=325: user prompt at 603..175253 is on disk, tool block at 175253 is not flushed yet.
+    if (!flushed) {
+      if (after === 325) {
+        return Response.json({
+          data: [],
+          _data: { start: 325, end: 175253, brief: true, blocks: [{ at: "603.0", kind: "user", text: "" }] },
+        });
+      }
+      // Second poll at 175253 starts before the tool flushes; hold it once to also exercise turn-end arriving mid-flight.
+      if (calls === 3) await staleGate;
+      return Response.json({ data: [], _data: { start: 175253, end: 175253, brief: true, blocks: [] } });
+    }
+    return Response.json({
+      data: [],
+      _data: {
+        start: 175253,
+        end: 197824,
+        brief: true,
+        blocks: [{ at: "175253.0", kind: "tool", id: "t1", name: "Bash", input: '{"command":"ir api PATCH internal/self name=Mr_Jun"}', result: { at: "177253.0", text: "" } }],
+      },
+    });
+  });
+
+  const rootHost = document.createElement("div");
+  document.body.append(rootHost);
+  const root = createRoot(rootHost);
+  roots.push(root);
+
+  // Live Satori event arrives with steps=1 before the JSONL record flushed 175253.0.
+  act(() => root.render(<QueryClientProvider client={queryClient}><WorkLine channel="c-live" n={4} session="s-mrjun" work={{ steps: 1, tool: "Bash", running: true, from: 325, at: 1000 }} may /></QueryClientProvider>));
+  await act(async () => {});
+
+  // Another live tick triggers a poll while the turn finishes mid-flight (to=197824).
+  act(() => root.render(<QueryClientProvider client={queryClient}><WorkLine channel="c-live" n={4} session="s-mrjun" work={{ steps: 1, tool: "Bash", running: true, thinking: 1200, from: 325, at: 1000 }} may /></QueryClientProvider>));
+  await Promise.resolve();
+  flushed = true;
+  act(() => root.render(<QueryClientProvider client={queryClient}><WorkLine channel="c-live" n={4} session="s-mrjun" work={{ steps: 1, tool: "Bash", running: false, from: 325, to: 197824, ms: 2712 }} may /></QueryClientProvider>));
+  releaseStale();
+  await act(async () => {});
+  await act(async () => {});
+
+  expect(rootHost.textContent).toContain("ir api PATCH internal/self name=Mr_Jun");
+  const kept = collectSpans([{ author: { kind: "agent", session: "s-mrjun" }, work: { from: 325, steps: 1 } }]);
+  expect(kept).toHaveLength(1);
+  expect(kept[0]!.blocks).toHaveLength(1);
+});
+
+test("single-step WorkLine prefetches its detail when idle so a touch tap opens a complete StepCard on frame 1", async () => {
+  knowMe({ id: "home/a", app: "home", login: "a" });
+
+  seedSpans([
+    {
+      session: "s-one",
+      from: 10,
+      to: 20,
+      brief: true,
+      blocks: [{ at: "12.0", kind: "tool", id: "t1", name: "Bash", input: '{"command":"echo hi"}', result: { at: "13.0", text: "" } }],
+    },
+  ]);
+
+  let detailFetches = 0;
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+    const req = JSON.parse(String(init.body));
+    detailFetches++;
+    const resAt = `${parseInt(req.message_id) + 1}.0`;
+    return Response.json({
+      id: req.message_id,
+      content: `<iridium:tool name="Bash" id="t1"><iridium:input>{"command":"echo hi"}</iridium:input><iridium:result at="${resAt}">hello from idle prefetch</iridium:result></iridium:tool>`,
+    });
+  });
+
+  const drainIdle = async () => {
+    await act(async () => {
+      await settled();
+    });
+    while (idleQueue.length) {
+      const batch = idleQueue.splice(0);
+      await act(async () => {
+        for (const cb of batch) cb({ didTimeout: false, timeRemaining: () => 50 });
+      });
+    }
+  };
+
+  const host = draw(<WorkLine channel="c-one" n={4} session="s-one" work={{ steps: 1, tool: "Bash", running: false, from: 10, to: 20, ms: 500 }} may />);
+  await drainIdle();
+  expect(detailFetches).toBe(1);
+
+  // Touch tap: click alone with no prior pointerenter/focus opens the popover synchronously with full result text.
+  const btn = host.querySelector("button")!;
+  act(() => btn.click());
+  expect(document.querySelector("[role=dialog]")?.textContent).toContain("hello from idle prefetch");
+  act(() => btn.click());
+
+  // Multi-step folded line: 0 detail fetches while folded; opening it prefetches ONLY viewport-intersecting rows on idle.
+  const observed: Element[] = [];
+  let ioCb: ((entries: Array<{ target: Element; isIntersecting: boolean }>) => void) | undefined;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(cb: (entries: Array<{ target: Element; isIntersecting: boolean }>) => void) {
+        ioCb = cb;
+      }
+      observe(el: Element) {
+        observed.push(el);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const fetchedIds: string[] = [];
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+    const req = JSON.parse(String(init.body));
+    fetchedIds.push(String(req.message_id));
+    const resAt = `${parseInt(req.message_id) + 1}.0`;
+    return Response.json({
+      id: req.message_id,
+      content: `<iridium:tool name="Bash" id="t1"><iridium:input>{"command":"echo hi"}</iridium:input><iridium:result at="${resAt}">hello from idle prefetch</iridium:result></iridium:tool>`,
+    });
+  });
+  seedSpans([
+    {
+      session: "s-two",
+      from: 30,
+      to: 60,
+      brief: true,
+      blocks: [
+        { at: "32.0", kind: "tool", id: "a", name: "Bash", input: '{"command":"echo one"}', result: { at: "33.0", text: "" } },
+        { at: "34.0", kind: "tool", id: "b", name: "Bash", input: '{"command":"echo two"}', result: { at: "35.0", text: "" } },
+        { at: "36.0", kind: "tool", id: "c", name: "Bash", input: '{"command":"echo offscreen"}', result: { at: "37.0", text: "" } },
+      ],
+    },
+  ]);
+  const multi = draw(<WorkLine channel="c-two" n={5} session="s-two" work={{ steps: 3, tool: "Bash", running: false, from: 30, to: 60, ms: 500 }} may />);
+  await drainIdle();
+  expect(fetchedIds).toEqual([]); // folded multi-step row does not fetch bodies
+
+  act(() => multi.querySelector("button")!.click());
+  expect(observed).toHaveLength(3);
+  // Simulate rows 0 and 1 inside viewport, row 2 off-screen.
+  act(() => {
+    ioCb?.([
+      { target: observed[0]!, isIntersecting: true },
+      { target: observed[1]!, isIntersecting: true },
+      { target: observed[2]!, isIntersecting: false },
+    ]);
+  });
+  await drainIdle();
+  expect(fetchedIds).toEqual(["32.0", "34.0"]); // off-screen 36.0 was NOT fetched!
+  const secondRow = multi.querySelectorAll<HTMLButtonElement>("[data-step-row]")[1]!;
+  act(() => secondRow.click());
+  expect(document.querySelector("[role=dialog]")?.textContent).toContain("hello from idle prefetch");
+});
+
+test("cold step click shares OPEN_WAIT=1000ms policy: waits past 400ms without empty flash, opens fallback on >1s stall", async () => {
+  vi.useFakeTimers();
+  try {
+    knowMe({ id: "home/a", app: "home", login: "a" });
+    seedSpans([
+      {
+        session: "s-slow",
+        from: 10,
+        to: 20,
+        brief: true,
+        blocks: [{ at: "12.0", kind: "tool", id: "t-slow", name: "Bash", input: '{"command":"sleep 2"}', result: { at: "13.0", text: "" } }],
+      },
+    ]);
+    let resolveFetch!: (r: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      () =>
+        new Promise<Response>((r) => {
+          resolveFetch = r;
+        }),
+    );
+
+    const host = draw(<WorkLine channel="c-slow" n={7} session="s-slow" work={{ steps: 1, tool: "Bash", running: false, from: 10, to: 20, ms: 500 }} may />);
+    act(() => host.querySelector("button")!.click());
+
+    // At 500ms (past the old 400ms empty-card flash), still waiting cleanly for full data.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+
+    // Past 1000ms (OPEN_WAIT, matching showRecord), card opens so click is never dead-dropped on a severe stall, then fills on arrival.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(550);
+    });
+    expect(document.querySelector("[role=dialog]")).not.toBeNull();
+
+    await act(async () => {
+      resolveFetch(
+        Response.json({
+          id: "12.0",
+          content: '<iridium:tool name="Bash" id="t-slow"><iridium:input>{"command":"sleep 2"}</iridium:input><iridium:result at="13.0">stalled output arrived</iridium:result></iridium:tool>',
+        }),
+      );
+    });
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("stalled output arrived");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("pressing outside a stalled StepCard closes it and a late response does not reopen it", async () => {
+  vi.useFakeTimers();
+  try {
+    knowMe({ id: "home/a", app: "home", login: "a" });
+    seedSpans([
+      {
+        session: "s-dismissed",
+        from: 10,
+        to: 20,
+        brief: true,
+        blocks: [{ at: "12.0", kind: "tool", id: "t-late", name: "Bash", input: '{"command":"sleep 3"}', result: { at: "13.0", text: "" } }],
+      },
+    ]);
+    let resolveFetch!: (r: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      () =>
+        new Promise<Response>((r) => {
+          resolveFetch = r;
+        }),
+    );
+
+    const host = draw(<WorkLine channel="c-dismissed" n={8} session="s-dismissed" work={{ steps: 1, tool: "Bash", running: false, from: 10, to: 20, ms: 500 }} may />);
+    const btn = host.querySelector("button")!;
+    act(() => btn.click());
+
+    // After OPEN_WAIT (1000ms), fallback card opens.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_050);
+    });
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector("[role=dialog][data-open]")).not.toBeNull();
+
+    // User presses outside to dismiss the card before the late answer returns.
+    act(() => {
+      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    });
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector("[role=dialog][data-open]")).toBeNull();
+
+    // Late answer arrives: must NOT reopen the closed card!
+    await act(async () => {
+      resolveFetch(
+        Response.json({
+          id: "12.0",
+          content: '<iridium:tool name="Bash" id="t-late"><iridium:input>{"command":"sleep 3"}</iridium:input><iridium:result at="13.0">late text</iridium:result></iridium:tool>',
+        }),
+      );
+    });
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector("[role=dialog][data-open]")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("remote Codex edit renders edit icon, channel-relative path, and +N −M without MCP prefixes", () => {
+  knowMe({ id: "home/a", app: "home", login: "a" });
+  setCarried("list", [{ id: "c-remote", cwd: "/home/iridium/kumo/Iridium", channel: true }]);
+  seedSpans([
+    {
+      session: "s-codex",
+      from: 10,
+      to: 20,
+      blocks: [
+        {
+          at: "12.0",
+          kind: "tool",
+          id: "e1",
+          name: "edit",
+          input: JSON.stringify({
+            file_path: "/@ir/host@Kumo-2/home/iridium/kumo/Iridium/web/src/chat/fold.ts",
+            old_string: "old line",
+            new_string: "new line 1\nnew line 2",
+          }),
+          result: { at: "13.0", text: "Saved" },
+        },
+      ],
+    },
+  ]);
+
+  const host = draw(<WorkLine channel="c-remote" n={6} session="s-codex" work={{ steps: 1, tool: "edit", running: false, from: 10, to: 20, ms: 400 }} may />);
+  expect(host.querySelector(".lucide-file-pen")).not.toBeNull();
+  expect(host.querySelector(".lucide-server")).toBeNull();
+  expect(host.textContent).toContain("edit");
+  expect(host.textContent).toContain("web/src/chat/fold.ts");
+  expect(host.textContent).not.toContain("/@ir/");
+  expect(host.textContent).not.toContain("mcp");
+  expect(host.textContent).toContain("+2");
+  expect(host.textContent).toContain("−1");
+});
+
+

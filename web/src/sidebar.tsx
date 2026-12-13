@@ -40,7 +40,7 @@ import { canUseHost, useApps, useMachines, useMe, useSaidLine, useHostAccess, us
 import { jeb } from "./fun";
 import { agentName, ago, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, own, sessionStatusText, statusText, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, PopSurface } from "./ui";
 import { AppName } from "./appkey";
-import { MAKING, patchSessions } from "./pending";
+import { isMaking, MAKING, patchSessions, wasFlip } from "./pending";
 import { clearFavorites, favoriteAt, inOpenFavorites, isFavorite, placeFavorite, setFavorite, setFavoritesColor, setFavoritesName, useFavorites, useFavoritesColor, useFavoritesName } from "./favorites";
 import type { SideRow } from "./api/types.gen";
 import { crossAhead, crossAway, crossBehind, crossDrop, crossOf, crossOpen, crossOrder, crossShow, onInboxAsked, others, takeInbox, useSides, type CrossRowOf, type SideServer } from "./side";
@@ -237,10 +237,11 @@ export function Sidebar(p: Props) {
     if (side && listed.has(id) && !activity.has(id) && unreadOf(id) > 0) active.add(id);
   }
   useLayoutEffect(() => { lingers.current = active; });
+  const makingNow = isMaking();
   const peeks = (s: Session) => {
     // Linked nodes share global session status, but their unread mention is personal (remoteAts).
     const mention = isFar(s.id) ? atOf(s.id) : undefined;
-    return s.id === p.selected || active.has(s.id) || activity.get(s.id) === "done" || (!!mention && !mention.everyone);
+    return s.id.startsWith(MAKING) || (!makingNow && s.id === p.selected) || active.has(s.id) || activity.get(s.id) === "done" || (!!mention && !mention.everyone);
   };
   const stays = (s: Session) => !!s.pinned || peeks(s);
   const roots = (w: WsNode) => w.rows.flatMap((r) => (r.kind === "session" ? [r.s] : []));
@@ -496,7 +497,7 @@ export function Sidebar(p: Props) {
   // lane: the rows it may be dragged among (reorder.ts), none out of its place.
   // pinLine: at a group's root, a folder dropped on it is pinned, the line at the top of the first.
   const row = (s: Session, depth: number, shown = false, flip = `s:${s.id}`, lane?: string, pinLine?: string, off = false) => (
-    <Fragment key={flip}>
+    <Fragment key={wasFlip(flip) ?? flip}>
       <SessionRow
         s={s}
         where={p.tree.where.get(s.id)}

@@ -206,7 +206,7 @@ function irOf(command: string): { sub: string; args: string[] } | undefined {
   return undefined;
 }
 
-/** One side of an ir cp: a place, "<computer>@<node>:<path>" (places.ts splitPlace, any script:
+/** One side of an ir cp: a place, "/@ir/<computer>@<node>/<path>" (places.ts splitPlace, any script:
  *  docs/node.md "名字"): at, its prefix as written; computer, its computer (none: the host); node,
  *  another Iridium it is at; its path as there written. One not whole, its words alone (path). */
 export type CpSide = { at?: string; computer?: string; node?: string; path: string };

@@ -571,5 +571,5 @@ func atHost(p string) string { return atComputer("", p) }
 
 // atComputer is path p at computer name of the test's Iridium, written whole.
 func atComputer(name, p string) string {
-	return place.At(name, irjoin.MachineName()) + ":" + p
+	return place.Join(place.At(name, irjoin.MachineName()), p)
 }

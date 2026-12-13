@@ -29,7 +29,7 @@ import { isFar } from "../../node";
 import { NodeLine, nodeName, useNode } from "../../nodebadge";
 import { AgentPic, Face } from "./face";
 import { useFacePop } from "../facepop";
-import { prefetchEdit, useMembers } from "./gate";
+import { cardAhead, prefetchEdit, useMembers } from "./gate";
 import { useAhead } from "../../prefetch";
 import { recordAhead, showRecord } from "../recordopen";
 import { memberError } from "./key";
@@ -88,11 +88,18 @@ function useStatus(a: AgentRow): AgentRow["status"] | undefined {
  *  lamp as its state there says, its card, its menu (what is done to it done there). Its state
  *  asked again as it is pointed at: its card and its menu whole as they open. */
 export function AgentFace({ channel, a, can = canOf(a), call, record, may, size = 28 }: { channel: string; a: AgentRow; can?: Can; call?: (nick: string) => void; record?: (session: string, name?: string) => void; may: boolean; size?: number }) {
+  const qc = useQueryClient();
   const [asked, setAsked] = useState<Ask | null>(null);
   const node = useNode(a);
   const status = useStatus(a) ?? a.status;
   const rec = nodeRec(a);
-  const seen = useAhead(rec ? () => void nodeStateAhead(rec) : undefined, [rec]);
+  const seen = useAhead(
+    () => {
+      cardAhead(qc, a.member);
+      if (rec) void nodeStateAhead(rec);
+    },
+    [qc, a.member, rec],
+  );
   // Its card and its menu, one open at a time (facepop.ts).
   const pop = useFacePop({ ahead: seen });
   const shownNick = nodeName(a.nick, node);

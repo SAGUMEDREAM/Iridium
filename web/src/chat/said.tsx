@@ -36,7 +36,7 @@ import { openSettings } from "../route";
 import { Files, isLink, Picture, previews, SentFile, shownAs } from "./files";
 import { Pictures } from "./pictures";
 import { cmdOfCall, cpOfCall, isShell, newOfCall, type Cmd, type CpSide } from "./cmd";
-import { argOf, bgLaunch, diffSum, foldLine, foldSaid, foldSpan, inputOf, kindOf, runCmds, unifiedDiff, type Diff, type Kind, type Shown, type Step, type Tool } from "./fold";
+import { argOf, bgLaunch, diffSum, foldLine, foldSaid, foldSpan, inputOf, kindOf, runCmds, sideText, unifiedDiff, type Diff, type Kind, type Shown, type Step, type Tool } from "./fold";
 import { Code } from "./hl";
 import { Markdown, Streamed } from "./markdown";
 import { chatLogoSize, useChatFace, usePx } from "./size";
@@ -1186,7 +1186,7 @@ function CpArg({ from, to }: { from: CpSide; to: CpSide }) {
     return (
       <span className="flex min-w-0 shrink items-center gap-1">
         {m && <MachineFace m={m} size={px(12)} className={cn(!m.online && "opacity-50 grayscale")} />}
-        <span className="min-w-0 truncate">{x.at ? `${x.at}:${x.path}` : tilde(x.path)}</span>
+        <span className="min-w-0 truncate">{x.at ? sideText(x) : tilde(x.path)}</span>
       </span>
     );
   };

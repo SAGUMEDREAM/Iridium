@@ -23,17 +23,18 @@ var EnvVars = []string{
 
 func IsVirtual(p string) bool { return strings.HasPrefix(p, Prefix) }
 
-// Place converts a virtual path without ever cleaning traversal into another place.
+// Place validates a single-file /@ir/<computer>@<node>/<path> virtual path without ever cleaning
+// traversal into another place, returning the canonical /@ir/... place string.
 func Place(p string) (string, error) {
 	rest, ok := strings.CutPrefix(p, Prefix)
 	at, file, slash := strings.Cut(rest, "/")
-	if !ok || !slash || at == "" || file == "" || strings.ContainsAny(rest, "\\:\x00\r\n") || path.Clean(p) != p || strings.Count(at, "@") > 1 || strings.HasSuffix(at, "@") || strings.HasPrefix(at, "@") || strings.HasPrefix(at, "~") {
-		return "", errors.New("expected /@ir/<computer>@<node>/<absolute file path> without ..")
+	if !ok || !slash || at == "" || file == "" || file == "~" || file == "." || strings.ContainsAny(rest, "\\:\x00\r\n") || path.Clean(p) != p || strings.Count(at, "@") > 1 || strings.HasSuffix(at, "@") || strings.HasPrefix(at, "@") || strings.HasPrefix(at, "~") {
+		return "", errors.New("expected /@ir/<computer>@<node>/<file path> without ..")
 	}
-	if len(file) > 2 && file[0] >= 'A' && file[0] <= 'Z' && file[1] == '/' {
-		return at + ":" + file[:1] + ":" + file[1:], nil
+	if len(file) == 1 && file[0] >= 'A' && file[0] <= 'Z' {
+		return "", errors.New("expected /@ir/<computer>@<node>/<file path> without ..")
 	}
-	return at + ":/" + file, nil
+	return p, nil
 }
 
 func Hash(data []byte) string {
@@ -57,10 +58,5 @@ func Virtual(shadow string) (string, bool) {
 }
 
 func DisplayShadow(shadow string) (string, bool) {
-	p, ok := Virtual(shadow)
-	if !ok {
-		return "", false
-	}
-	at, err := Place(p)
-	return at, err == nil
+	return Virtual(shadow)
 }

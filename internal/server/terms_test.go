@@ -464,7 +464,7 @@ func TestPlaceForms(t *testing.T) {
 	if sc.Running || sc.Exit == nil || *sc.Exit != 0 {
 		t.Fatalf("ir sh host@%s: %+v", own, sc)
 	}
-	l.want(200, "socket", "GET", "/v1/internal/files?path="+url.QueryEscape("host@"+own+":"+l.work), nil, nil)
+	l.want(200, "socket", "GET", "/v1/internal/files?path="+url.QueryEscape(atHost(l.work)), nil, nil)
 	refused := func(method, path string, body any, says string) {
 		t.Helper()
 		var e api.Error
@@ -474,14 +474,14 @@ func TestPlaceForms(t *testing.T) {
 	}
 	// Each written in full (kumo #4457, #4483): one not whole says the whole one.
 	for computer, says := range map[string]string{
-		"host":           "as host@" + own + ":<path>",
-		"主机":             "as host@" + own + ":<path>",
-		"@":              "as host@" + own + ":<path>",
-		own:              "as host@" + own + ":<path>",
-		"主机@" + own:      "as host@" + own + ":<path>",
-		"otae":           "as host@otae:<path>",
-		"@otae":          "as host@otae:<path>",
-		"pc":             "as pc@" + own + ":<path>",
+		"host":           "as /@ir/host@" + own + "/<path>",
+		"主机":             "as /@ir/host@" + own + "/<path>",
+		"@":              "as /@ir/host@" + own + "/<path>",
+		own:              "as /@ir/host@" + own + "/<path>",
+		"主机@" + own:      "as /@ir/host@" + own + "/<path>",
+		"otae":           "as /@ir/host@otae/<path>",
+		"@otae":          "as /@ir/host@otae/<path>",
+		"pc":             "as /@ir/pc@" + own + "/<path>",
 		"pc@host":        "no such node: host",
 		"pc@otae":        "its owner's turns at otae only",
 		"host@otae":      "no such node",
@@ -489,14 +489,14 @@ func TestPlaceForms(t *testing.T) {
 	} {
 		refused("POST", "/v1/internal/terms/run", api.TermRun{Computer: computer, Line: "true"}, says)
 	}
-	refused("POST", "/v1/internal/terms/run", api.TermRun{Cwd: l.work, Line: "true"}, "as host@"+own+":<path>")
+	refused("POST", "/v1/internal/terms/run", api.TermRun{Cwd: l.work, Line: "true"}, "as /@ir/host@"+own+"/<path>")
 	for p, says := range map[string]string{
-		l.work:      "as host@" + own + ":<path>",
-		"~/x":       "as host@" + own + ":<path>",
-		"host:/x":   "as host@" + own + ":<path>",
-		"@:/x":      "as host@" + own + ":<path>",
-		"otae:/srv": "as host@otae:<path>",
-		"主机:/x":     "as host@" + own + ":<path>",
+		l.work:          "as /@ir/host@" + own + "/<path>",
+		"~/x":           "as /@ir/host@" + own + "/<path>",
+		"/@ir/host/x":   "as /@ir/host@" + own + "/<path>",
+		"/@ir/@/x":      "as /@ir/host@" + own + "/<path>",
+		"/@ir/otae/srv": "as /@ir/host@otae/<path>",
+		"/@ir/主机/x":     "as /@ir/host@" + own + "/<path>",
 	} {
 		refused("GET", "/v1/internal/files?path="+url.QueryEscape(p), nil, says)
 	}

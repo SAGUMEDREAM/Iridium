@@ -10,11 +10,11 @@ import { ChevronRight, FoldVertical, Image as ImageIcon, Plug } from "lucide-rea
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type MouseEvent, type ReactNode, type RefObject } from "react";
 import type { Block, SessionState } from "../api/types.gen";
 import { useHostAccess } from "../data";
-import { ahead } from "../prefetch";
+import { ahead, useAhead } from "../prefetch";
 import { toast } from "../toast";
-import { readStep } from "./recordopen";
+import { heldStep, readStep, waitOpen } from "./recordopen";
 import { CAN_ALL, type Can } from "../who";
-import { useCarriedPick } from "../store";
+import { useCarriedPick, useListRow } from "../store";
 import { t, useLang } from "../i18n";
 import { cn, keep, kept, PopSurface, useEver } from "../ui";
 import { useAway, Where } from "./away";
@@ -64,7 +64,7 @@ const sameOnly = (a: Only | null, b: Only | null) => !!a && !!b && a.name === b.
 const isOnly = (s: Step, o: Only | null) => !o || (o.name === "" ? s.kind === "thinking" : s.kind === "tool" && s.name === o.name && (!o.sorted || (cmdOfCall(s) === o.cmd && !!s.result?.error === !!o.failed)));
 
 const useSpan = (session: string | null, from: number | undefined): Block[] | undefined => useSyncExternalStore(spanSub, () => (from === undefined || !session ? undefined : spanBlocks(session, from)));
-const useSpanWhole = (session: string | null, from: number | undefined): boolean => useSyncExternalStore(spanSub, () => (from === undefined || !session ? false : spanWhole(session, from)));
+const useSpanWhole = (session: string | null, from: number | undefined, to?: number): boolean => useSyncExternalStore(spanSub, () => (from === undefined || !session ? false : spanWhole(session, from, to)));
 
 // --- which lines are open, kept in this browser ---
 
@@ -172,6 +172,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   useLang();
   // Its session where its record is here; none else (nothing read or kept by it).
   const rec = can.open ? session : null;
+  const cwd = useListRow(channel)?.cwd;
   const listedAway = useAway(channel, rec);
   const away = givenAway ?? listedAway;
   const from = work ? work.from : span?.from;
@@ -189,8 +190,11 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   // Nothing to open till it has done a step: before that it only says it is being reached (kumo, 2026-11-24).
   const opens = !!rec && full && from !== undefined && (steps > 0 || !!span);
   const open = useOpen(channel, n) && opens;
+  // Once the record's end is known, use it instead of the live tool count, which can differ
+  // from what was recorded. This also bounds steps already cached while the work was live.
+  const end = !running && to !== undefined && from !== undefined && to > from ? to : undefined;
   const blocks = useSpan(rec, from);
-  const whole = useSpanWhole(rec, from);
+  const whole = useSpanWhole(rec, from, end);
   const [card, setCard] = useState<Card | null>(null);
   const [only, setOnly] = useState<Only | null>(null);
   // Before its first step: being reached for its first REACH ms, thinking after (kumo, 2026-11-24).
@@ -202,16 +206,13 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
     return () => clearTimeout(id);
   }, [reached, began, work?.running, work?.steps]);
   const reveal = useRef<HTMLDivElement>(null);
-  // Once the record's end is known, use it instead of the live tool count, which can differ
-  // from what was recorded. This also bounds steps already cached while the work was live.
-  const end = !running && to !== undefined && from !== undefined && to > from ? to : undefined;
   // Its record not read (a node's that does not give it: an older one, gone, offline) and none
   // of it here, its work done: the line what its message says, as one whose record is not here
   // (Told).
   const [unread, setUnread] = useState(false);
   const limit = work && end === undefined ? Math.max(steps, 1) : undefined;
-  // The line and its expanded list read the same summaries. Opening,
-  // filtering or restoring the list never fetches a step's body.
+  // The line and its expanded list read the same summaries. Opening or filtering the list
+  // fetches no step body; once idle, only a single-step button or list rows in view are prefetched.
   useEffect(() => {
     if (!opens || from === undefined) return;
     if (whole && !running) return;
@@ -219,7 +220,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
     void readSteps(session, from, end, work && end === undefined ? steps : undefined)
       .catch(() => { if (active) setUnread(true); });
     return () => { active = false; };
-  }, [opens, session, from, steps, running, end, thinking, whole]);
+  }, [opens, open, session, from, steps, running, end, thinking, whole]);
   const recorded = useMemo(() => (end === undefined ? blocks : blocks?.filter((b) => parseInt(b.at) < end)), [blocks, end]);
   const all = useMemo(() => (recorded ? allStepsOf(recorded, running, limit) : undefined), [recorded, running, limit]);
   const runs = useMemo(() => (all ? foldLine(all) : []), [all]);
@@ -290,7 +291,9 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   }, [card?.open, card?.step.at, card?.el]);
   const intent = useRef(0);
   useEffect(() => () => { intent.current++; }, [channel, n, session, from, opens]);
-  const load = (step: Step) => readStep(session, step, from !== undefined && spanBrief(session, from));
+  const isBrief = () => from !== undefined && spanBrief(session, from);
+  const load = (step: Step) => readStep(session, step, isBrief());
+  useAhead(opens && one ? () => void load(one).catch(() => {}) : undefined, [opens, session, from, one?.at, one?.result?.at]);
   const stepKey = (step: Step) => ({
     ...ahead(() => { if (opens) void load(step).catch(() => {}); }),
     "aria-haspopup": "dialog" as const,
@@ -303,24 +306,28 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
       clearTimeout(wasOnTimer.current);
       if (close) return setCard(card && { ...card, open: false });
       const el = event.currentTarget;
-      // Give this step alone up to 400 ms. A late answer can fill an
+      // Give this step alone up to OPEN_WAIT ms. A late answer can fill an
       // open card, but cannot bring it back after the user moved on.
       const show = (s: Step) => {
         if (id === intent.current && el.isConnected) setCard({ step: s, el, open: true, over: overRow(el) });
       };
-      let waiting = true;
-      const timer = setTimeout(() => {
-        waiting = false;
-        show(step);
-      }, 400);
-      void load(step).then(
-        (full) => {
-          clearTimeout(timer);
-          if (waiting) show(full);
-          else if (id === intent.current) setCard((c) => c?.open && c.el === el ? { ...c, step: full } : c);
+      const ready = heldStep(session, step, isBrief());
+      if (ready) return show(ready);
+      const full = load(step);
+      void waitOpen(full).then(
+        (r) => {
+          if (r.done) return show(r.value);
+          show(step);
+          void full.then(
+            (late) => {
+              if (id === intent.current) setCard((c) => (c?.open && c.el === el ? { ...c, step: late } : c));
+            },
+            () => {
+              if (id === intent.current) toast(t("err.whole"), { error: true });
+            },
+          );
         },
         () => {
-          clearTimeout(timer);
           if (id === intent.current) toast(t("err.whole"), { error: true });
         },
       );
@@ -374,9 +381,9 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
         >
           {opens && !one && <ChevronRight size={13} aria-hidden className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-2)", open && "rotate-90")} />}
           {away && <Where place={away} short />}
-          {one && <StepLine s={one} />}
+          {one && <StepLine s={one} cwd={cwd} />}
           {work ? (
-            running && (
+            running ? (
               <>
                 {/* No lamp of its own (its face has one): before its first step a plug being
                     reached, the thinking chip once it thinks; then its sorts as when it is done,
@@ -400,6 +407,13 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
                   </span>
                 )}
               </>
+            ) : (
+              !!steps && !runs.length && (
+                <span className="flex min-w-0 items-center gap-1.5 tabular-nums">
+                  {work.tool && <KindIcon kind={kindOf(work.tool)} shell={isShell(work.tool)} />}
+                  <span className="shrink-0">{t("work.steps", { n: steps })}</span>
+                </span>
+              )
             )
           ) : (
             !runs.length && (
@@ -458,7 +472,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
         {running && (thinking && !steps ? <Elapsed key="think" since={thinking} /> : !!steps && !!work?.at && <Elapsed since={work.at} />)}
         {running && may && can.stop && <StopKey session={session} esc={esc} />}
       </div>
-      {opens && <StepList reveal={reveal} session={session} steps={all} live={thinksOn ? (work?.thought ?? "") : undefined} held={heldLast} only={only} open={open} reserve={work && work.steps > 0 && !whole && !unread ? work.steps : 0} card={card} setCard={setCard} stepKey={stepKey} shut={() => toggle()} />}
+      {opens && <StepList reveal={reveal} session={session} cwd={cwd} steps={all} live={thinksOn ? (work?.thought ?? "") : undefined} held={heldLast} only={only} open={open} reserve={work && work.steps > 0 && !whole && !unread ? work.steps : 0} card={card} setCard={setCard} stepKey={stepKey} warm={load} shut={() => toggle()} />}
     </div>
   );
 }
@@ -544,11 +558,53 @@ const aside = (el: Element) => ({
 
 /** The steps under a line, opened in place: a row each, all of them, none scrolled in the list
  *  itself. A row pressed: its card out of the row; pressed again, or a press elsewhere, puts it away. */
-function StepList({ reveal, session, steps, live, held, only, open, reserve, card, setCard, stepKey, shut }: { reveal: RefObject<HTMLDivElement | null>; session: string; steps?: Step[]; live?: string; held?: string; only: Only | null; open: boolean; reserve: number; card: Card | null; setCard: (c: Card | null) => void; stepKey: (step: Step) => ButtonHTMLAttributes<HTMLButtonElement>; shut: () => void }) {
+function StepList({ reveal, session, cwd, steps, live, held, only, open, reserve, card, setCard, stepKey, warm, shut }: { reveal: RefObject<HTMLDivElement | null>; session: string; cwd?: string; steps?: Step[]; live?: string; held?: string; only: Only | null; open: boolean; reserve: number; card: Card | null; setCard: (c: Card | null) => void; stepKey: (step: Step) => ButtonHTMLAttributes<HTMLButtonElement>; warm?: (step: Step) => Promise<unknown>; shut: () => void }) {
   const list = useMemo(() => (only ? steps?.filter((s) => isOnly(s, only)) : steps) ?? [], [steps, only]);
   const missing = !only && reserve > list.length ? reserve - list.length : 0;
   // Made as it is first opened.
   const ever = useEver(open);
+  const byAt = useRef(new Map<string, Step>());
+  byAt.current = new Map(list.map((s) => [s.at, s]));
+  const inView = useRef<string[]>([]);
+  const warmed = useRef(new Set<string>());
+  const [warmTick, setWarmTick] = useState(0);
+  useEffect(() => {
+    warmed.current.clear();
+    inView.current = [];
+  }, [session]);
+  useEffect(() => {
+    const root = reveal.current;
+    if (!open || !ever || !warm || !root || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver((entries) => {
+      let added = false;
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        const at = (e.target as HTMLElement).dataset.stepRow;
+        io.unobserve(e.target);
+        if (at && !warmed.current.has(at)) {
+          warmed.current.add(at);
+          inView.current.push(at);
+          added = true;
+        }
+      }
+      if (added) setWarmTick((n) => n + 1);
+    });
+    root.querySelectorAll<HTMLElement>("[data-step-row]").forEach((el) => {
+      if (!warmed.current.has(el.dataset.stepRow ?? "")) io.observe(el);
+    });
+    return () => io.disconnect();
+  }, [open, ever, list.length, only?.name, only?.cmd, only?.failed]);
+  useAhead(
+    open && warmTick
+      ? () => {
+          for (const at of inView.current.splice(0)) {
+            const s = byAt.current.get(at);
+            if (s) void warm?.(s).catch(() => {});
+          }
+        }
+      : undefined,
+    [open, warmTick],
+  );
   // Opened already as it is first drawn (kept open): there at once, not opening under the eyes.
   const [snap, setSnap] = useState(open);
   useEffect(() => {
@@ -563,7 +619,7 @@ function StepList({ reveal, session, steps, live, held, only, open, reserve, car
           {ever && (
             <div className="ml-0.75 flex min-w-0 flex-col overflow-hidden pl-3 shadow-[inset_1px_0_0_var(--edge)]">
               {list.map((s) => (
-                <WorkStep key={s.at} session={session} step={s} button={stepKey(s)} />
+                <WorkStep key={s.at} session={session} cwd={cwd} step={s} button={stepKey(s)} />
               ))}
               {missing > 0 && (
                 <div aria-busy="true" aria-hidden="true" inert className="flex min-w-0 flex-col">
@@ -609,13 +665,13 @@ function StepList({ reveal, session, steps, live, held, only, open, reserve, car
 
 /** Image dimensions come with the summary. Only load the pixels on
  *  demand, using the result's own position, even for a cross-page result. */
-function WorkStep({ step, session, button }: { step: Step; session: string; button: ButtonHTMLAttributes<HTMLButtonElement> }) {
+function WorkStep({ step, session, cwd, button }: { step: Step; session: string; cwd?: string; button: ButtonHTMLAttributes<HTMLButtonElement> }) {
   const [show, setShow] = useState(false);
   const pictures = !!step.result?.images?.length;
   const ms = tookOf(step);
   const row = (
     <button type="button" {...button} className={cn(ROW, pictures ? "min-w-0 flex-1" : "w-full shrink-0", "text-left outline-none select-none focus-visible:text-ink-2", button["aria-expanded"] && "text-ink")}>
-      <StepLine s={step} />
+      <StepLine s={step} cwd={cwd} />
       {ms !== undefined && <span className="ml-auto shrink-0 pl-2 text-xs text-ink-4 tabular-nums">{lasted(ms)}</span>}
     </button>
   );

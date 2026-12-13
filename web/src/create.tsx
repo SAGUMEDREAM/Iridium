@@ -8,6 +8,7 @@ import { cloneElement, useEffect, useLayoutEffect, useRef, useState, type MouseE
 import type { Agent, Session, Workspace } from "./api/types.gen";
 import { making } from "./pending";
 import { api, queryClient, sat } from "./api/client";
+import { seedMadeChannel } from "./chats";
 import { nodeRowsQ } from "./noderows";
 import { askAdd, keepList, madeHere, type AddAt } from "./chat/channel/adding";
 import { useMachines } from "./data";
@@ -51,7 +52,8 @@ export async function newChannelAt(cwd: string, machine?: string, workspace?: nu
     // Every new chat is a channel: no agent of its own, its agents members of it. No folder: the
     // host's scratch folder.
     const { id } = await api.create({ agent: "" as Agent, cwd: cwd || machine ? await api.place(machine, cwd) : "", ...(workspace ? { workspace } : {}) });
-    if (workspace) keepList(id);
+    keepList(id);
+    seedMadeChannel(id, { cwd, computer: machine, workspace });
     if (at) askAdd(id, at);
     else madeHere(id);
     return id;
@@ -68,6 +70,7 @@ export async function newChannelThere(node: string, guild: number): Promise<stri
   try {
     const ch = await sat<{ id: string }>("channel.create", { guild_id: `${node}/${guild}` });
     keepList(ch.id);
+    seedMadeChannel(ch.id);
     madeHere(ch.id);
     await queryClient.fetchQuery({ ...nodeRowsQ, staleTime: 0 }).catch(() => {});
     return ch.id;

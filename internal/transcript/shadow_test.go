@@ -39,13 +39,13 @@ func TestShadowRestore(t *testing.T) {
 		t.Fatalf("blocks: %+v", page.Blocks)
 	}
 	b := page.Blocks[0]
-	if !strings.Contains(b.Input, `"file_path": "host@Kumo-2:/home/iridium/a.go"`) {
+	if !strings.Contains(b.Input, `"file_path": "/@ir/host@Kumo-2/home/iridium/a.go"`) {
 		t.Fatalf("input not restored: %s", b.Input[:min(len(b.Input), 200)])
 	}
 	if strings.Contains(b.Input, "/ir-shadow/") {
 		t.Fatalf("shadow leaked in input: %s", b.Input[:min(len(b.Input), 200)])
 	}
-	if b.Result == nil || b.Result.Text != "Wrote host@Kumo-2:/home/iridium/a.go and win-pc:C:/work/b.go." {
+	if b.Result == nil || b.Result.Text != "Wrote /@ir/host@Kumo-2/home/iridium/a.go and /@ir/win-pc/C/work/b.go." {
 		t.Fatalf("result not restored: %+v", b.Result)
 	}
 

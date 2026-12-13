@@ -15,8 +15,8 @@ func TestFileMCP(t *testing.T) {
 {"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":3,"method":"tools/list"}
-{"jsonrpc":"2.0","id":"pic","method":"tools/call","params":{"name":"ir_read","arguments":{"path":"/@ir/pc@A/a.png","op":"write"}}}
-{"jsonrpc":"2.0","id":"edit","method":"tools/call","params":{"name":"ir_edit","arguments":{"path":"/@ir/pc@A/a","old_text":"one","new_text":""}}}
+{"jsonrpc":"2.0","id":"pic","method":"tools/call","params":{"name":"read","arguments":{"file_path":"/@ir/pc@A/a.png","op":"write"}}}
+{"jsonrpc":"2.0","id":"edit","method":"tools/call","params":{"name":"edit","arguments":{"file_path":"/@ir/pc@A/a","old_string":"one","new_string":""}}}
 `)
 	err := Serve(in, &out, func(r Request) (Result, error) {
 		switch r.Op {

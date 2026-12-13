@@ -83,7 +83,7 @@ func TestCLIAtMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A path with no place: not whole, said as at its own computer.
-	if _, _, errs, exit := run(tok, "cp", filepath.Join(l.work, "a.txt"), filepath.Join(l.work, "b.txt")); exit == 0 || !strings.Contains(errs, "as "+atRef("pc")+":<path>") {
+	if _, _, errs, exit := run(tok, "cp", filepath.Join(l.work, "a.txt"), filepath.Join(l.work, "b.txt")); exit == 0 || !strings.Contains(errs, "as /@ir/"+atRef("pc")+"/<path>") {
 		t.Errorf("ir cp from there, no prefix: at its own computer, not here: %d %q", exit, errs)
 	}
 	if _, out, errs, exit := run(tok, "cp", atHost(filepath.Join(l.work, "a.txt")), atHost(filepath.Join(l.work, "b.txt"))); exit != 0 {
