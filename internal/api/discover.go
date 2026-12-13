@@ -43,6 +43,13 @@ type Guilds struct {
 	Order   []string     `json:"order,omitempty"`
 }
 
+// NodeRows is the carried state "noderows": the folder groups and channels that linked Iridiums
+// share with this viewer, filtered to what the viewer may see.
+type NodeRows struct {
+	Guilds   []Workspace `json:"guilds"`
+	Channels []Session   `json:"channels"`
+}
+
 // FolderMark is what was put on a folder by hand, by its path as grouped (Session's cwd, or
 // "<machine>:<cwd>"): its colour tag; pinned first in its group; Order, the key it was dragged to
 // among those in its group (as Session.Order), else it goes by its latest session's activity.

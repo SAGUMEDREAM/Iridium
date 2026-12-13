@@ -4,7 +4,7 @@
 // changed again. Undone, and said, only if the server refused it. A row being made (the "+")
 // stands in its place at once, under the id it will have once the server has made it.
 import { api } from "./api/client";
-import type { Session, SessionPatch } from "./api/types.gen";
+import type { NodeRows, Session, SessionPatch } from "./api/types.gen";
 import { sortList } from "./reorder";
 import { isFar } from "./node";
 import { getCarried, setCarried } from "./store";
@@ -27,8 +27,21 @@ export const LATE = 10_000;
 export const MAKING = "making:";
 
 const changes = new Set<Change>();
+const listeners = new Set<() => void>();
+let version = 0;
 /** The list as the server last gave it. */
 let server: Session[] | undefined;
+/** The remote node rows as the server last gave them over the stream. */
+let serverNodes: NodeRows | undefined;
+
+/** Subscribe to pending change updates (used by fallback remote-row readers). */
+export function onPending(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+}
+
+/** Monotonic counter bumped on every pending overlay mutation. */
+export const pendingVersion = () => version;
 
 /** list with the changes made here over it. */
 function over(list: Session[]): Session[] {
@@ -44,39 +57,83 @@ function over(list: Session[]): Session[] {
   return moved ? sortList(out) : out;
 }
 
+/** Remote node rows with the remote channel changes made here drawn over them. */
+export function overNodeRows(nr: NodeRows): NodeRows {
+  if (!changes.size || !nr.channels.length) return nr;
+  let touched = false;
+  let channels = nr.channels;
+  for (const c of changes) {
+    if (!c.ids.size) continue;
+    let hit = false;
+    for (const s of channels) {
+      if (c.ids.has(s.id)) {
+        hit = true;
+        break;
+      }
+    }
+    if (!hit) continue;
+    touched = true;
+    channels = channels.map((s) => (c.ids.has(s.id) ? { ...s, ...c.patch } : s));
+  }
+  return touched ? { ...nr, channels } : nr;
+}
+
 /** Whether s is the row c stands in for, listed (the list may come before the answer that names
  *  it): new since c began, a channel, in its folder. */
 const isIt = (c: Change, s: Session) => !!c.before && c.add!.id.startsWith(MAKING) && !c.before.has(s.id) && !!s.channel && (!c.add!.cwd && c.add!.workspace ? s.workspace === c.add!.workspace : s.cwd === c.add!.cwd) && (s.computer ?? "") === (c.add!.computer ?? "");
 
-/** Whether list has what c did: each row changed as c says (or gone), the one made there. */
-function has(list: Session[], c: Change): boolean {
-  if (c.add) return list.some((s) => s.id === c.add!.id);
-  return [...c.ids].every((id) => {
+/** Whether list has the patched state for every id in ids (or the row is gone, e.g. archived). */
+function hasIds(list: Session[], ids: string[], patch: Partial<Session>): boolean {
+  return ids.every((id) => {
     const s = list.find((x) => x.id === id);
-    return !s || Object.entries(c.patch).every(([k, v]) => none(s[k as keyof Session]) === none(v));
+    return !s || Object.entries(patch).every(([k, v]) => none(s[k as keyof Session]) === none(v));
   });
+}
+
+/** Whether c has landed in the latest server snapshot(s) covering its target rows. */
+function settledIn(c: Change): boolean {
+  if (c.add) return !!server && server.some((s) => s.id === c.add!.id);
+  const localIds: string[] = [];
+  const farIds: string[] = [];
+  for (const id of c.ids) (isFar(id) ? farIds : localIds).push(id);
+  if (localIds.length && (!server || !hasIds(server, localIds, c.patch))) return false;
+  if (farIds.length && (!serverNodes || !hasIds(serverNodes.channels, farIds, c.patch))) return false;
+  return localIds.length > 0 || farIds.length > 0;
 }
 
 /** A field's value as the server says it: "", false and nothing are all its absence. */
 const none = (v: unknown) => (v === "" || v === false || v == null ? undefined : v);
 
 const baseList = () => server ?? getCarried<Session[]>("list")?.filter((s) => !s.id.startsWith(MAKING));
+const baseNodes = () => serverNodes ?? getCarried<NodeRows>("noderows");
 
 const redraw = () => {
+  version++;
   const base = baseList();
   if (base) setCarried("list", over(base));
+  const nodes = baseNodes();
+  if (nodes) setCarried("noderows", overNodeRows(nodes));
+  listeners.forEach((f) => f());
 };
 
 /** The list the stream brought: the changes it has dropped, the rest drawn over it. */
 export function fromServer(list: Session[]): Session[] {
   server = list;
-  for (const c of changes) if (c.done && has(list, c)) changes.delete(c);
+  for (const c of changes) if (c.done && settledIn(c)) changes.delete(c);
   return over(list);
+}
+
+/** The remote node rows the stream brought: settled remote changes dropped, pending ones kept over it. */
+export function fromServerNodeRows(nr: NodeRows): NodeRows {
+  const norm: NodeRows = { guilds: nr.guilds ?? [], channels: nr.channels ?? [] };
+  serverNodes = norm;
+  for (const c of changes) if (c.done && settledIn(c)) changes.delete(c);
+  return overNodeRows(norm);
 }
 
 function settle(c: Change) {
   c.done = true;
-  if (server && has(server, c)) changes.delete(c);
+  if (settledIn(c)) changes.delete(c);
   else setTimeout(() => changes.delete(c) && redraw(), LATE);
   redraw();
 }
@@ -167,4 +224,6 @@ export function reset() {
   makingActive = 0;
   bornFrom.clear();
   server = undefined;
+  serverNodes = undefined;
+  version = 0;
 }

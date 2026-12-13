@@ -13,6 +13,7 @@ import { t } from "../src/i18n";
 import { zh } from "../src/i18n/zh";
 import { NodeGroupState } from "../src/nodebadge";
 import { nodeRowsQ, READ_EVERY, readNodeRows, useNodeRows, type NodeRows } from "../src/noderows";
+import { fromServer, fromServerNodeRows, patchSessions, reset as resetPending } from "../src/pending";
 import { setCarried } from "../src/store";
 import { newChannelThere } from "../src/create";
 import { buildTree, flat, nodeGroupKey, withNodes } from "../src/tree";
@@ -41,7 +42,10 @@ afterEach(() => {
   notifyManager.setScheduler((cb) => setTimeout(cb, 0));
   vi.useRealTimers();
   queryClient.clear();
+  resetPending();
   setCarried("channels", undefined);
+  setCarried("noderows", undefined);
+  setCarried("list", undefined);
   localStorage.clear();
   document.body.innerHTML = "";
 });
@@ -294,5 +298,85 @@ describe("online node with offline snapshot", () => {
 
     const readyBox = renderState({ id: "bee", name: "Bee", online: true }, false);
     expect(readyBox.textContent).toBe("");
+  });
+
+  test("carried noderows render without HTTP fallback and patchSessions archives remote channels optimistically", async () => {
+    knowMe(K1);
+    queryClient.setQueryData(["me"], K1);
+    queryClient.setQueryData(["apps"], { apps: [app("bee", true)], logins: [], invites: [] });
+    setCarried("list", local);
+    setCarried("noderows", fromServerNodeRows(BEE));
+
+    let resolvePatch!: () => void;
+    let rejectPatch!: (e: Error) => void;
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      calls.push(url);
+      if (url.endsWith("/channel.update")) {
+        await new Promise<void>((res, rej) => {
+          resolvePatch = res;
+          rejectPatch = rej;
+        });
+        return json({});
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+
+    function ListProbe() {
+      const nr = useNodeRows();
+      const tr = withNodes(buildTree(local, ws, "未归类", 0, new Map()), nr.guilds, nr.channels);
+      const ids = tr.top.find((w) => w.key === nodeGroupKey("bee", 1))?.rows.map((r) => (r.kind === "session" ? r.s.id : "")) ?? [];
+      return <div data-ids={ids.join(",")} />;
+    }
+
+    const box = document.createElement("div");
+    document.body.append(box);
+    const root = createRoot(box);
+    roots.push(root);
+    act(() => root.render(<QueryClientProvider client={queryClient}><ListProbe /></QueryClientProvider>));
+
+    // Rendered immediately from carried "noderows" with zero guild.list/channel.list fetches.
+    expect(box.firstElementChild?.getAttribute("data-ids")).toBe("bee/c2,bee/c1");
+    expect(calls).toEqual([]);
+
+    // Archiving bee/c1 removes it from the sidebar synchronously before channel.update resolves.
+    let pending!: Promise<unknown>;
+    act(() => {
+      pending = patchSessions("bee/c1", { archived: true });
+    });
+    expect(box.firstElementChild?.getAttribute("data-ids")).toBe("bee/c2");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(calls).toEqual(["/v1/channel.update"]);
+
+    // Unrelated local list updates must not drop the pending remote archive overlay.
+    act(() => {
+      setCarried("list", fromServer(local));
+    });
+    expect(box.firstElementChild?.getAttribute("data-ids")).toBe("bee/c2");
+
+    // Once channel.update resolves and SSE delivers the updated noderows without bee/c1, it stays gone.
+    resolvePatch();
+    await act(async () => {
+      await pending;
+      setCarried("noderows", fromServerNodeRows({ guilds: BEE.guilds, channels: BEE.channels.filter((c) => c.id !== "bee/c1") }));
+    });
+    expect(box.firstElementChild?.getAttribute("data-ids")).toBe("bee/c2");
+
+    // A rejected remote archive rolls back immediately.
+    let failed!: Promise<unknown>;
+    act(() => {
+      failed = patchSessions("bee/c2", { archived: true });
+    });
+    expect(box.firstElementChild?.getAttribute("data-ids")).toBe("");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    rejectPatch(new Error("forbidden"));
+    await act(async () => {
+      await failed.catch(() => {});
+    });
+    expect(box.firstElementChild?.getAttribute("data-ids")).toBe("bee/c2");
   });
 });

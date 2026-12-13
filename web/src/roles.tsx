@@ -47,6 +47,13 @@ export const farKindsUsedQ = (v: number) => ({
   staleTime: 30_000,
   ...keptQuery("roles:used:kinds", () => api.farKindsUsed().catch((e) => (missing(e) ? {} : Promise.reject(e)))),
 });
+/** Caller's recent non-role launch snapshots (local & linked nodes) with exact model, effort,
+ *  preset, start key and avatar. */
+export const recentKindsQ = (v: number) => ({
+  queryKey: ["roles", v, "used", "recent"],
+  staleTime: 30_000,
+  ...keptQuery("roles:used:recent", () => api.recentKindsUsed().catch((e) => (missing(e) ? [] : Promise.reject(e)))),
+});
 
 /** The roles asked for ahead (kumo, 2026-11-16: a row that comes after the "+" opened pushes
  *  the popover; docs/前端设计规范.md "后到的不撑开"): once the page is idle, and as the "+"

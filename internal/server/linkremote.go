@@ -431,8 +431,10 @@ func (b satoriBackend) Forward(ctx context.Context, c satori.Caller, node, metho
 		return nil, err
 	}
 	// The caller may list again before the corresponding Link event arrives.
-	if (strings.HasPrefix(method, "channel.") || strings.HasPrefix(method, "guild.")) &&
-		!strings.HasSuffix(method, ".get") && !strings.HasSuffix(method, ".list") {
+	wrote := (strings.HasPrefix(method, "channel.") || strings.HasPrefix(method, "guild.")) &&
+		!strings.HasSuffix(method, ".get") && !strings.HasSuffix(method, ".list")
+	if wrote {
+		s.applyRemoteWrite(app, method, body)
 		s.invalidateRemoteViews(app, nil)
 	}
 	// Direct requests for one channel or one group do not replace the
@@ -444,7 +446,11 @@ func (b satoriBackend) Forward(ctx context.Context, c satori.Caller, node, metho
 			return nil, err
 		}
 		rows := []satori.Channel{ch}
-		s.acceptChannels(app, rows, false, false)
+		s.acceptChannels(app, rows, method == "channel.create", false)
+		if wrote {
+			s.publishNodeRows()
+			s.warmRemoteWatchers(app)
+		}
 		return json.Marshal(rows[0])
 	case "channel.list":
 		var page satori.List[satori.Channel]
@@ -453,6 +459,10 @@ func (b satoriBackend) Forward(ctx context.Context, c satori.Caller, node, metho
 		}
 		s.acceptChannels(app, page.Data, false, false)
 		return json.Marshal(page)
+	}
+	if wrote {
+		s.publishNodeRows()
+		s.warmRemoteWatchers(app)
 	}
 	return out, nil
 }
@@ -930,6 +940,129 @@ func (s *Server) listKey(cl caller, app, method string) remoteListKey {
 	return remoteListKey{method: method, who: who, session: cl.session, limited: limited, returns: !limited && s.offersTo(app)}
 }
 
+const nodeRowsKey = "noderows"
+
+// nodeWatchers tracks active SSE callers watching "noderows" so the server can proactively
+// prewarm linked node lists on connect, access changes, writes, and structural events.
+type nodeWatchers struct {
+	mu      sync.Mutex
+	next    uint64
+	callers map[uint64]caller
+}
+
+func (w *nodeWatchers) add(c caller) func() {
+	w.mu.Lock()
+	if w.callers == nil {
+		w.callers = map[uint64]caller{}
+	}
+	w.next++
+	id := w.next
+	w.callers[id] = c
+	w.mu.Unlock()
+	return func() {
+		w.mu.Lock()
+		delete(w.callers, id)
+		w.mu.Unlock()
+	}
+}
+
+func (w *nodeWatchers) snapshot() []caller {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.callers) == 0 {
+		return nil
+	}
+	out := make([]caller, 0, len(w.callers))
+	for _, c := range w.callers {
+		out = append(out, c)
+	}
+	return out
+}
+
+func (s *Server) peerGone(app string) <-chan struct{} {
+	if s.links == nil {
+		return nil
+	}
+	return s.links.PeerGone(app)
+}
+
+func (s *Server) publishNodeRows() {
+	if s.hub != nil && !s.closed.Load() {
+		s.hub.Set(nodeRowsKey, s.nodeRowsSeq.Add(1))
+	}
+}
+
+// applyRemoteWrite updates the cached remote channel slice immediately after a successful
+// forwarded write so SSE "noderows" reflects archive/rename/pin/delete without waiting for a
+// full peer re-listing.
+func (s *Server) applyRemoteWrite(app, method string, body []byte) {
+	switch method {
+	case "channel.delete":
+		var req struct {
+			ChannelID string `json:"channel_id"`
+		}
+		if json.Unmarshal(body, &req) != nil || req.ChannelID == "" {
+			return
+		}
+		ch := app + "/" + req.ChannelID
+		s.remotes.update(s, app, func(n *remoteNode) {
+			n.Channels = slices.DeleteFunc(n.Channels, func(c satori.Channel) bool { return c.ID == ch })
+			delete(n.Said, ch)
+			delete(n.Audiences, ch)
+		})
+	case "channel.update":
+		var req struct {
+			ChannelID string `json:"channel_id"`
+			Data      struct {
+				Name *string `json:"name"`
+			} `json:"data"`
+			Extra *api.SessionPatch `json:"_data"`
+		}
+		if json.Unmarshal(body, &req) != nil || req.ChannelID == "" {
+			return
+		}
+		ch := app + "/" + req.ChannelID
+		s.remotes.update(s, app, func(n *remoteNode) {
+			if req.Extra != nil && req.Extra.Archived != nil && *req.Extra.Archived {
+				n.Channels = slices.DeleteFunc(n.Channels, func(c satori.Channel) bool { return c.ID == ch })
+				delete(n.Said, ch)
+				delete(n.Audiences, ch)
+				return
+			}
+			for i := range n.Channels {
+				if n.Channels[i].ID != ch || n.Channels[i].Data == nil {
+					continue
+				}
+				d := *n.Channels[i].Data
+				if req.Data.Name != nil {
+					n.Channels[i].Name = *req.Data.Name
+					d.Name = *req.Data.Name
+				}
+				if req.Extra != nil {
+					if req.Extra.Name != nil {
+						n.Channels[i].Name = *req.Extra.Name
+						d.Name = *req.Extra.Name
+					}
+					if req.Extra.Pinned != nil {
+						d.Pinned = *req.Extra.Pinned
+					}
+					if req.Extra.Order != nil {
+						d.Order = *req.Extra.Order
+					}
+					if req.Extra.Color != nil {
+						d.Color = *req.Extra.Color
+					}
+					if req.Extra.Workspace != nil {
+						d.Workspace = *req.Extra.Workspace
+					}
+				}
+				n.Channels[i].Data = &d
+				return
+			}
+		})
+	}
+}
+
 // Only a cold view waits for the peer. Expiry starts a background refresh
 // while readers keep using the last complete listing. Only readers without
 // a complete listing fall back to the offline rows while retrying.
@@ -949,9 +1082,9 @@ func remoteRows[T any](s *Server, ctx context.Context, cl caller, app string, on
 			return nil, false
 		}
 		n = r.node(s, app)
-		conn = s.links.PeerGone(app)
+		conn = s.peerGone(app)
 		if !online || n.conn != conn {
-			n.conn, n.views = conn, nil
+			n.conn, n.views, n.synced = conn, nil, nil
 		}
 		v := n.views[key]
 		if all || v == nil || v.reading == nil {
@@ -973,9 +1106,11 @@ func remoteRows[T any](s *Server, ctx context.Context, cl caller, app string, on
 		defer r.mu.Unlock()
 		rows := table(n)
 		if v := n.views[key]; !all && v != nil && !v.until.IsZero() {
-			out := make([]T, len(v.order))
-			for i, j := range v.order {
-				out[i] = rows[j]
+			out := make([]T, 0, len(v.order))
+			for _, j := range v.order {
+				if j >= 0 && j < len(rows) {
+					out = append(out, rows[j])
+				}
 			}
 			return out, true
 		}
@@ -1017,18 +1152,22 @@ func remoteRows[T any](s *Server, ctx context.Context, cl caller, app string, on
 				return err
 			}
 			r.update(s, app, func(current *remoteNode) {
-				if current.views[key] != v || s.links.PeerGone(app) != conn || key != s.listKey(cl, app, method) {
+				if current.views[key] != v || s.peerGone(app) != conn || key != s.listKey(cl, app, method) {
 					err = serverlink.ErrNoLink
 					return
 				}
 				v.order = accept(current, rows)
 				v.until = time.Now().Add(remoteFresh)
+				if current.synced == nil {
+					current.synced = map[remoteListKey]bool{}
+				}
+				current.synced[key] = true
 			})
 			return err
 		}
 		if !v.until.IsZero() {
 			if s.lctx != nil {
-				s.refreshRemoteSoon(app, cl, key, v, read)
+				s.refreshRemoteSoon(app, cl, key, v, 0, read)
 			}
 			return cached()
 		}
@@ -1041,31 +1180,31 @@ func remoteRows[T any](s *Server, ctx context.Context, cl caller, app string, on
 			if attempt > 0 || ctx.Err() != nil || r.closed || r.nodes[app] != n || n.views[key] != nil {
 				return cached()
 			}
-			if s.links.PeerGone(app) != conn || s.readsShared(cl, app) != nil {
+			if s.peerGone(app) != conn || s.readsShared(cl, app) != nil {
 				return cached()
 			}
 			continue
 		}
 		if err != nil {
 			if ctx.Err() == nil && retryableRemoteErr(err) && !r.closed && s.lctx != nil {
-				s.refreshRemoteSoon(app, cl, key, v, read)
+				s.refreshRemoteSoon(app, cl, key, v, remoteRetryBase, read)
 			} else {
 				delete(n.views, key)
 			}
+			return cached()
 		}
-		return cached()
+		out, live := cached()
+		s.publishNodeRows()
+		return out, live
 	}
 }
 
 // Called under remotes.mu. The refresh belongs to the server, not to
 // the page that timed out. Publish once the fresh rows can be read.
-func (s *Server) refreshRemoteSoon(app string, cl caller, key remoteListKey, v *remoteView, read func(context.Context, time.Duration) error) {
+func (s *Server) refreshRemoteSoon(app string, cl caller, key remoteListKey, v *remoteView, initialDelay time.Duration, read func(context.Context, time.Duration) error) {
 	r := &s.remotes
 	v.refreshing = true
-	var delay time.Duration
-	if v.until.IsZero() {
-		delay = remoteRetryBase // only a failed foreground request needs backoff
-	}
+	delay := initialDelay
 	r.wg.Go(func() {
 		updated := false
 		defer func() {
@@ -1086,7 +1225,7 @@ func (s *Server) refreshRemoteSoon(app string, cl caller, key remoteListKey, v *
 			}
 			r.mu.Lock()
 			n := r.nodes[app]
-			current := n != nil && n.views[key] == v && n.conn == s.links.PeerGone(app)
+			current := n != nil && n.views[key] == v && n.conn == s.peerGone(app)
 			r.mu.Unlock()
 			if !current || !s.nodeOnline(app) || s.readsShared(cl, app) != nil || key != s.listKey(cl, app, key.method) {
 				return
@@ -1100,9 +1239,171 @@ func (s *Server) refreshRemoteSoon(app string, cl caller, key remoteListKey, v *
 			}
 			updated = true
 			s.hub.Set("channels", s.channelsSeq.Add(1))
+			s.publishNodeRows()
 			return
 		}
 	})
+}
+
+func warmRemoteMethod[T any](s *Server, cl caller, app, method string, accept func(*remoteNode, []T) []int) {
+	if s.lctx == nil || s.linkc == nil || !s.nodeOnline(app) || s.readsShared(cl, app) != nil {
+		return
+	}
+	r := &s.remotes
+	key := s.listKey(cl, app, method)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return
+	}
+	conn := s.peerGone(app)
+	n := r.node(s, app)
+	if n.conn != conn {
+		n.conn, n.views, n.synced = conn, nil, nil
+	}
+	v := n.views[key]
+	if v != nil && (v.reading != nil || v.refreshing || time.Now().Before(v.until)) {
+		return
+	}
+	if v == nil {
+		if n.views == nil {
+			n.views = make(map[remoteListKey]*remoteView)
+		}
+		v = &remoteView{}
+		n.views[key] = v
+	}
+	read := func(ctx context.Context, wait time.Duration) error {
+		rows, err := fetchRemoteList[T](s, ctx, cl, app, method, false, wait)
+		if err != nil {
+			return err
+		}
+		r.update(s, app, func(current *remoteNode) {
+			if current.views[key] != v || s.peerGone(app) != conn || key != s.listKey(cl, app, method) {
+				err = serverlink.ErrNoLink
+				return
+			}
+			v.order = accept(current, rows)
+			v.until = time.Now().Add(remoteFresh)
+			if current.synced == nil {
+				current.synced = map[remoteListKey]bool{}
+			}
+			current.synced[key] = true
+		})
+		return err
+	}
+	s.refreshRemoteSoon(app, cl, key, v, 0, read)
+}
+
+// warmRemoteFor schedules immediate non-blocking background refreshes of guild.list and
+// channel.list for caller cl on linked node app whenever its cached views are cold or expired.
+func (s *Server) warmRemoteFor(app string, cl caller) {
+	if s.lctx == nil || s.linkc == nil || (!cl.Web() && !cl.Host()) {
+		return
+	}
+	warmRemoteMethod(s, cl, app, "guild.list", func(n *remoteNode, rows []satori.Guild) []int {
+		return mergeRemote(&n.Guilds, rows, func(g satori.Guild) string { return g.ID })
+	})
+	warmRemoteMethod(s, cl, app, "channel.list", func(n *remoteNode, rows []satori.Channel) []int {
+		return n.acceptChannels(rows, true, s.nonGuest(cl) && s.offersTo(app))
+	})
+}
+
+// warmRemoteWatchers proactively prewarms app for every active SSE "noderows" watcher,
+// deduplicated by reader scope.
+func (s *Server) warmRemoteWatchers(app string) {
+	if s.lctx == nil || s.linkc == nil || !s.nodeOnline(app) {
+		return
+	}
+	watchers := s.nodeWatch.snapshot()
+	if len(watchers) == 0 {
+		return
+	}
+	seen := make(map[remoteListKey]bool, len(watchers))
+	for _, cl := range watchers {
+		if s.readsShared(cl, app) != nil {
+			continue
+		}
+		key := s.listKey(cl, app, "channel.list")
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		s.warmRemoteFor(app, cl)
+	}
+}
+
+func cachedRemoteView[T any](s *Server, cl caller, app string, online bool, now time.Time, method string, table func(*remoteNode) []T) (rows []T, live, warm bool) {
+	r := &s.remotes
+	key := s.listKey(cl, app, method)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil, false, false
+	}
+	n := r.node(s, app)
+	conn := s.peerGone(app)
+	if !online || n.conn != conn {
+		n.conn, n.views, n.synced = conn, nil, nil
+	}
+	all := table(n)
+	if v := n.views[key]; online && v != nil && !v.until.IsZero() {
+		out := make([]T, 0, len(v.order))
+		for _, j := range v.order {
+			if j >= 0 && j < len(all) {
+				out = append(out, all[j])
+			}
+		}
+		return out, true, now.Before(v.until)
+	}
+	live = online && n.conn == conn && n.synced[key]
+	return slices.Clone(all), live, false
+}
+
+// nodeRowsFor builds the carried SSE state "noderows" for caller c strictly from the server's
+// in-memory remote caches (never blocking on peer RPC). Cold or expired views for online peers
+// trigger an immediate background refresh that publishes again as soon as it lands.
+func (s *Server) nodeRowsFor(c caller) []byte {
+	out := api.NodeRows{Guilds: []api.Workspace{}, Channels: []api.Session{}}
+	if s.linkc == nil || (!c.Web() && !c.Host()) {
+		b, _ := json.Marshal(out)
+		return b
+	}
+	now := time.Now()
+	for _, app := range s.nodeApps() {
+		if s.readsShared(c, app) != nil {
+			continue
+		}
+		online := s.nodeOnline(app)
+		gs, gLive, gWarm := cachedRemoteView(s, c, app, online, now, "guild.list", func(n *remoteNode) []satori.Guild { return n.Guilds })
+		cs, cLive, cWarm := cachedRemoteView(s, c, app, online, now, "channel.list", func(n *remoteNode) []satori.Channel { return n.Channels })
+		if online && (!gWarm || !cWarm) {
+			s.warmRemoteFor(app, c)
+		}
+		for _, g := range gs {
+			if g.Data == nil || !s.seesRemote(c, app, satori.Audience{Guild: s.cachedGuild(app, g.Data.ID)}) {
+				continue
+			}
+			w := *g.Data
+			if w.Name == "" {
+				w.Name = g.Name
+			}
+			w.Offline = !gLive
+			out.Guilds = append(out.Guilds, w)
+		}
+		for _, ch := range cs {
+			if ch.Data == nil || !s.remoteVisible(c, app, ch.ID) {
+				continue
+			}
+			row := *ch.Data
+			if row.ID == "" {
+				row.ID = ch.ID
+			}
+			row.Offline = !cLive
+			out.Channels = append(out.Channels, row)
+		}
+	}
+	b, _ := json.Marshal(out)
+	return b
 }
 
 // RemoteChannels and RemoteGuilds still check the current audience on every
@@ -1192,6 +1493,7 @@ type remoteNode struct {
 	// A live view belongs to one connection. Restarted nodes always revalidate.
 	conn      <-chan struct{}
 	views     map[remoteListKey]*remoteView
+	synced    map[remoteListKey]bool
 	Audiences map[string]satori.Audience `json:"audiences,omitempty"`
 	Channels  []satori.Channel           `json:"channels,omitempty"`
 	Guilds    []satori.Guild             `json:"guilds,omitempty"`
@@ -1203,6 +1505,8 @@ type remoteNode struct {
 func (s *Server) receiveLinkAccess(app string, a api.LinkAccess) {
 	s.invalidateRemoteViews(app, &a)
 	s.hub.Set("channels", s.channelsSeq.Add(1))
+	s.publishNodeRows()
+	s.warmRemoteWatchers(app)
 }
 
 // Drop all readers' live views, including unfinished reads, but keep the
@@ -1244,6 +1548,11 @@ func (r *remotes) update(s *Server, app string, f func(n *remoteNode)) {
 	was, _ := json.Marshal(n)
 	f(n)
 	if now, _ := json.Marshal(n); !bytes.Equal(was, now) && s.st != nil {
+		if g := s.gate(); g != nil {
+			if _, ok := g.Endpoint(app); !ok {
+				return
+			}
+		}
 		if err := s.st.Keep("remote:"+app, string(now)); err != nil {
 			s.logf("server: what %s shares: %v", app, err)
 		}
@@ -1294,17 +1603,46 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 	// Words, whole: a person's, an agent's (said, as it is told: progress, its turn's last reply).
 	said := m != nil && here.Type != "message-deleted" && !writing && slices.Contains([]string{channel.KindUser, channel.KindSaid, "progress", "reply"}, kind)
 	words := false
+	structural := false
 	var seq int64
 	s.remotes.update(s, app, func(n *remoteNode) {
 		if strings.HasPrefix(here.Type, "channel-") || strings.HasPrefix(here.Type, "guild-member-") ||
 			here.Type == "message-deleted" || here.Audience != nil && n.Audiences[ch] != *here.Audience {
 			n.invalidate("channel.list")
+			structural = true
 		}
 		if here.Type == "channel-removed" {
 			n.Channels = slices.DeleteFunc(n.Channels, func(c satori.Channel) bool { return c.ID == ch })
 			delete(n.Said, ch)
 			delete(n.Audiences, ch)
 			return
+		}
+		if here.Type == "channel-updated" && here.Channel != nil {
+			for i := range n.Channels {
+				if n.Channels[i].ID == ch {
+					if here.Channel.Name != "" {
+						n.Channels[i].Name = here.Channel.Name
+						if n.Channels[i].Data != nil {
+							d := *n.Channels[i].Data
+							d.Name = here.Channel.Name
+							n.Channels[i].Data = &d
+						}
+					}
+					if here.Channel.Data != nil {
+						d := *here.Channel.Data
+						if d.ID == "" {
+							d.ID = ch
+						}
+						if d.Last == nil && n.Channels[i].Data != nil {
+							d.Last = n.Channels[i].Data.Last
+						}
+						n.Channels[i].Data = &d
+					}
+					break
+				}
+			}
+		} else if here.Type == "channel-added" && here.Channel != nil && here.Channel.Data != nil {
+			mergeRemote(&n.Channels, []satori.Channel{*here.Channel}, func(c satori.Channel) string { return c.ID })
 		}
 		n.rememberAudience(ch, here.Audience)
 		here.Audience = nil
@@ -1358,6 +1696,12 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 		s.unreadSoon()
 		s.hub.Set("channels", s.channelsSeq.Add(1))
 	}
+	if structural {
+		s.publishNodeRows()
+		s.warmRemoteWatchers(app)
+	} else if words {
+		s.publishNodeRows()
+	}
 	if live {
 		s.sat.PutLive(ch, here, here.Type == "message-updated")
 		if words {
@@ -1399,6 +1743,8 @@ func (s *Server) remoteGuildEvent(app string, ev satori.Event) {
 			n.Guilds = append(n.Guilds, g)
 		}
 	})
+	s.publishNodeRows()
+	s.warmRemoteWatchers(app)
 	s.sat.Put(g.ID, here)
 }
 

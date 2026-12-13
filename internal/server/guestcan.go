@@ -163,6 +163,10 @@ func (s *Server) readsChoices(c caller, r *http.Request) bool {
 // runs for it (linkPeer.Owns; docs/link.md "Link 互信"; its guests get nothing of a link, which
 // that Iridium holds back). The one check of it.
 func (s *Server) nonGuestAt(c caller, id string) bool {
+	return s.nonGuestAtGuild(c, id, func() (int64, bool) { return s.guildOf(id) })
+}
+
+func (s *Server) nonGuestAtGuild(c caller, id string, guild func() (int64, bool)) bool {
 	if s.nonGuest(c) {
 		return true
 	}
@@ -171,7 +175,7 @@ func (s *Server) nonGuestAt(c caller, id string) bool {
 		return false
 	}
 	if _, is := s.ch.Channel(id); is {
-		g, found := s.guildOf(id)
+		g, found := guild()
 		return found && l.Shares(g)
 	}
 	return s.linkRecord(l, id) || linkPeer{s: s, l: l}.Drives(id)

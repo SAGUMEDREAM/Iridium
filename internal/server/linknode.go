@@ -402,6 +402,8 @@ func (s *Server) nodeSent(w http.ResponseWriter, r *http.Request, app, path stri
 	ok := resp.StatusCode >= 200 && resp.StatusCode < 300
 	if ok && write {
 		s.invalidateRemoteViews(app, nil)
+		s.publishNodeRows()
+		s.warmRemoteWatchers(app)
 	}
 	if ok && fix != nil && json.Valid(raw) {
 		raw = fix(n, raw)

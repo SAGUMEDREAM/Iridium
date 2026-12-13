@@ -1346,3 +1346,71 @@ func TestRemoteListExpired(t *testing.T) {
 		}
 	})
 }
+
+// Carried "noderows" stays non-blocking on SSE, proactively prewarms active watchers,
+// respects grant revocations immediately, and reflects archived remote channels in place
+// without flipping the live group back to offline.
+func TestNodeRowsSSEPrewarmAndArchive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, p, c := setupListPeer(t)
+		cl := s.callerAs(c)
+		p.delay = 200 * time.Millisecond
+		p.done = make(chan string, 4)
+
+		unwatch := s.nodeWatch.add(cl)
+		defer unwatch()
+
+		readNR := func() api.NodeRows {
+			t.Helper()
+			var nr api.NodeRows
+			if err := json.Unmarshal(s.nodeRowsFor(cl), &nr); err != nil {
+				t.Fatalf("unmarshal noderows: %v", err)
+			}
+			return nr
+		}
+
+		// Cold read returns immediately (0ms) and triggers immediate background prewarm.
+		t0 := time.Now()
+		cold := readNR()
+		if elapsed := time.Since(t0); elapsed != 0 {
+			t.Fatalf("nodeRowsFor blocked for %v", elapsed)
+		}
+		if len(cold.Guilds) != 0 || len(cold.Channels) != 0 {
+			t.Fatalf("expected empty cold rows, got %+v", cold)
+		}
+
+		for range 2 {
+			select {
+			case <-p.done:
+			case <-time.After(time.Minute):
+				t.Fatal("prewarm did not finish")
+			}
+		}
+		synctest.Wait()
+
+		warm := readNR()
+		if len(warm.Guilds) != 2 || len(warm.Channels) != 2 || warm.Guilds[0].Offline || warm.Channels[0].Offline {
+			t.Fatalf("expected live prewarmed noderows, got %+v", warm)
+		}
+
+		// Archiving a remote channel via applyRemoteWrite + invalidateRemoteViews drops it in place
+		// while keeping remaining rows live (no offline/syncing flash).
+		body, _ := json.Marshal(map[string]any{"channel_id": "ch1", "_data": map[string]any{"archived": true}})
+		s.applyRemoteWrite(p.app, "channel.update", body)
+		s.invalidateRemoteViews(p.app, nil)
+		afterArchive := readNR()
+		if len(afterArchive.Channels) != 1 || afterArchive.Channels[0].ID != p.app+"/ch2" || afterArchive.Channels[0].Offline {
+			t.Fatalf("expected ch1 removed live in place, got %+v", afterArchive.Channels)
+		}
+
+		// Revoking access immediately filters out the revoked guild and its channels.
+		s.receiveLinkAccess(p.app, api.LinkAccess{On: true, Groups: []int64{2}, Users: []api.MachineMember{{Who: s.personID(c.Login), Guilds: []int64{2}}}})
+		revoked := readNR()
+		if len(revoked.Guilds) != 1 || revoked.Guilds[0].ID != 2 {
+			t.Fatalf("expected only guild 2 after scope shrink, got %+v", revoked.Guilds)
+		}
+		if len(revoked.Channels) != 1 || revoked.Channels[0].ID != p.app+"/ch2" {
+			t.Fatalf("expected only ch2 after scope shrink, got %+v", revoked.Channels)
+		}
+	})
+}

@@ -35,6 +35,7 @@ type farRow struct {
 	App   string    `json:"app"`
 	Login string    `json:"login"`
 	Kind  api.Agent `json:"kind,omitempty"`
+	Role  string    `json:"role,omitempty"`
 	// Pending: that Iridium is yet to be asked to carry it on (Open with it as Resume), as the
 	// next time it connects: one this Iridium had before (revived, or of the kind it had for
 	// another Iridium's agent before 0.2.108), or one to be asked its ID there (upgradeFarIDs).
@@ -326,7 +327,7 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 	if err != nil {
 		return "", err
 	}
-	if err := s.keepFar(id, farRow{App: req.App, Login: req.Login}); err != nil {
+	if err := s.keepFar(id, farRow{App: req.App, Login: req.Login, Role: start.Role}); err != nil {
 		return "", err
 	}
 	if err := s.st.SetOpener(id, c.ID()); err != nil {
@@ -335,11 +336,6 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 	}
 	if who, ok := s.userOf(c, ""); ok && who != "" {
 		changed := false
-		if err := s.st.RoleUsed(who, "far:"+req.App+"/kind:"+req.Login); err != nil {
-			s.logf("server: far kind %s/%s used: %v", req.App, req.Login, err)
-		} else {
-			changed = true
-		}
 		if start.Role != "" {
 			if roleID := s.farRoleID(ctx, c, req.App, start.Role); roleID != "" {
 				if err := s.st.RoleUsed(who, "far:"+req.App+"/role:"+roleID); err != nil {
@@ -347,6 +343,27 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 				} else {
 					changed = true
 				}
+			}
+		} else {
+			if err := s.st.RoleUsed(who, "far:"+req.App+"/kind:"+req.Login); err != nil {
+				s.logf("server: far kind %s/%s used: %v", req.App, req.Login, err)
+			} else {
+				changed = true
+			}
+			var avatar string
+			if st, ok := s.far.FarLast(id); ok && st != nil {
+				avatar = sessionFaceURL(st)
+			}
+			if s.noteKindUse(who, api.KindUse{
+				Node:   req.App,
+				Agent:  api.Agent(req.Login),
+				Model:  start.Model,
+				Effort: start.Effort,
+				Preset: start.Preset,
+				Attach: start.Attach,
+				Avatar: avatar,
+			}) {
+				changed = true
 			}
 		}
 		if changed {
