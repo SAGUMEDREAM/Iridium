@@ -504,6 +504,10 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, fi
           }}
           version={version}
           newer={newer}
+          onHistory={() => {
+            if (sheetOpen) onSheet?.();
+            if (topOpen) closeAllWindows();
+          }}
         />
       </div>
     );

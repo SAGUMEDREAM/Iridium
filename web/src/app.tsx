@@ -21,6 +21,7 @@ import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
 import { agentsQ, canUseHost, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
 import { FileWindow, useFloatingWindow } from "./file-window";
+import { ChangelogMount } from "./home/version";
 import { MobileCapsule } from "./mobilecapsule";
 import { FileBrowserHandle, loadFileBrowser, warmFileBrowser } from "./filebrowser-trigger";
 import { t, useLang } from "./i18n";
@@ -504,6 +505,7 @@ export function App() {
       <AgentsMount />
       <WelcomeMount />
       <TermMount />
+      <ChangelogMount />
       <Suspense fallback={null}>
         <RecordWindow />
       </Suspense>

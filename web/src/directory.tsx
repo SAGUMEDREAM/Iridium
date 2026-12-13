@@ -89,11 +89,10 @@ function DirectoryPicker({ path, pick }: { path: string; pick: (path: string) =>
 }
 
 /** A group can drop the binding. A channel or agent always has a working directory. */
-export function DirectoryRow({ path, save, unbind, chip, disabled }: { path: string; save: (dir: string) => Promise<void>; unbind?: () => void; chip?: "hand" | "invite"; disabled?: boolean }) {
+export function DirectoryRow({ path, save, unbind, chip }: { path: string; save: (dir: string) => Promise<void>; unbind?: () => void; chip?: "hand" | "invite" }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const label = unbind ? t(path ? "group.rebind" : "group.bind") : t("group.cwd");
-  const isOpen = open && !disabled;
   const pick = async (next: string) => {
     await save(next);
     setOpen(false);
@@ -101,22 +100,12 @@ export function DirectoryRow({ path, save, unbind, chip, disabled }: { path: str
   const trigger = (
     <button
       type="button"
-      disabled={disabled}
       aria-label={path ? label + " · " + path : label}
-      className={cn(
-        key,
-        "text-ink-2",
-        chip === "hand"
-          ? "h-8 min-h-8 max-w-full rounded-full px-2.5 text-xs pointer-coarse:min-h-8"
-          : chip
-            ? "max-w-full rounded-full px-2 text-xs"
-            : "-mx-1.5 flex-1 px-1.5",
-        isOpen && "g-picked",
-      )}
-      {...ahead(() => !disabled && warm(path))}
-      {...(chip !== "hand" && { "aria-expanded": isOpen, "aria-controls": id, onClick: () => !disabled && setOpen(!open) })}
+      className={cn(key, "text-ink-2", chip ? "max-w-full rounded-full px-2 text-xs" : "-mx-1.5 flex-1 px-1.5", open && "g-picked")}
+      {...ahead(() => warm(path))}
+      {...(chip !== "hand" && { "aria-expanded": open, "aria-controls": id, onClick: () => setOpen(!open) })}
     >
-      {isOpen ? <FolderOpen aria-hidden size={15} className="shrink-0" /> : <Folder aria-hidden size={15} className="shrink-0" />}
+      {open ? <FolderOpen aria-hidden size={15} /> : <Folder aria-hidden size={15} />}
       {!chip && <span className="shrink-0">{label}</span>}
       {path && (
         <span dir="auto" className={cn("min-w-0 truncate text-ink-3", !chip && "ml-auto")}>
@@ -127,9 +116,9 @@ export function DirectoryRow({ path, save, unbind, chip, disabled }: { path: str
   );
   if (chip === "hand")
     return (
-      <Popover.Root open={isOpen} onOpenChange={(next) => !disabled && setOpen(next)}>
+      <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger render={trigger} />
-        <PopSurface side="top" align="center" sideOffset={8} className="w-[min(300px,calc(100vw-16px))] p-3">
+        <PopSurface side="top" align="center" className="w-[min(300px,calc(100vw-16px))] p-3">
           <DirectoryPicker path={path} pick={pick} />
         </PopSurface>
       </Popover.Root>
@@ -144,12 +133,12 @@ export function DirectoryRow({ path, save, unbind, chip, disabled }: { path: str
           </IconKey>
         )}
       </div>
-      <div id={id}>{isOpen && <DirectoryPicker path={path} pick={pick} />}</div>
+      <div id={id}>{open && <DirectoryPicker path={path} pick={pick} />}</div>
     </div>
   );
 }
 
-export function WorkingDirectory({ id, agent, chip, disabled }: { id: string; agent?: boolean; chip?: "hand" | "invite"; disabled?: boolean }) {
+export function WorkingDirectory({ id, agent, chip }: { id: string; agent?: boolean; chip?: "hand" | "invite" }) {
   const full = useHostAccess();
   const row = useListRow(id);
   const state = useSession(id);
@@ -160,5 +149,5 @@ export function WorkingDirectory({ id, agent, chip, disabled }: { id: string; ag
     await change(id, { cwd }, () => (agent ? api.patch(id, { cwd: path }, false) : api.patchChannel(id, { cwd: path })));
     for (const channel of agent ? session.in ?? [] : [id]) void queryClient.invalidateQueries({ queryKey: ["members", channel] });
   };
-  return <DirectoryRow path={session.cwd || "~/Iridium"} save={save} chip={chip} disabled={disabled} />;
+  return <DirectoryRow path={session.cwd || "~/Iridium"} save={save} chip={chip} />;
 }

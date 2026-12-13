@@ -14,13 +14,11 @@
 // right and the number counts up; as a turn ends the usage is asked again, the number and today's
 // point going over to the new value; pointed at, the line shows that day's tokens. The capsule
 // itself keeps still: no segment turns or changes its length (kumo, 2026-12-07).
-import { Dialog } from "@base-ui/react/dialog";
 import { useQuery } from "../api/query";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, queryClient } from "../api/client";
 import { reduced } from "../motion";
 import { HomeOnlineMax, type Agent, type HomeLogin, type HomeWindow, type Role, type Session } from "../api/types.gen";
-import { FileWindow } from "../file-window";
 import { t, useLang, type Lang } from "../i18n";
 import { createAt } from "../places";
 import { useQuota } from "../quota";
@@ -39,7 +37,6 @@ import { openGame } from "../game/open";
 import { useFun } from "../fun";
 import { Climbers, type Walker } from "./climbers";
 import { homeQ, useRunning, type Running } from "./data";
-import { HomePanel, type Kind } from "./panel";
 import { LogLines, VersionKey } from "./version";
 
 export { LogLines };
@@ -322,9 +319,6 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   useLang();
   const phone = useMedia(PHONE);
   const { full, shut, shell, sums, up, version, newer } = useHomeDock();
-  const [open, setOpen] = useState<Kind | null>(null);
-  const [kind, setKind] = useState<Kind>("run");
-  const show = (k: Kind) => (setKind(k), setOpen(k));
   const list = useList();
   const running = useRunning();
   // The numbers drawn are the home route's sums, every login's (kumo, 2026-12-07: a guest sees
@@ -427,7 +421,6 @@ export function Home({ onList }: { onList?: () => void } = {}) {
         onGame={openGame}
         version={version}
         newer={newer}
-        onHistory={() => show("log")}
       />
     </div>
   ) : (
@@ -438,7 +431,7 @@ export function Home({ onList }: { onList?: () => void } = {}) {
       {shell && <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<DockPromptIcon big={big} />} />}
       {!shut && <Seg phone={tight} big={big} open={() => createAt({ path: "" })} name={t("home.files")} pic={<DockFolderIcon big={big} />} />}
       <Seg phone={tight} big={big} bare open={openGame} name={t("game.open")} pic={<DockPadIcon small={tight} big={big} />} />
-      <VersionKey version={version} phone={tight} big={big} newer={newer} history={() => show("log")} />
+      <VersionKey version={version} phone={tight} big={big} newer={newer} />
     </div>
   );
 
@@ -482,11 +475,6 @@ export function Home({ onList }: { onList?: () => void } = {}) {
           <div className="-my-4 flex w-full min-w-0 justify-center px-4 py-4">{bar}</div>
         </>
       )}
-      <Dialog.Root open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
-        <FileWindow size="s" className="@container">
-          <HomePanel kind={kind} done={() => setOpen(null)} />
-        </FileWindow>
-      </Dialog.Root>
     </div>
   );
 }

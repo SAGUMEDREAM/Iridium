@@ -453,7 +453,7 @@ export function HandDirectoryBar({ channel, show: blank }: { channel: string; sh
       aria-hidden={!active || undefined}
       className={cn("mb-1.5 flex h-9 items-center justify-center px-1", !active && "pointer-events-none invisible")}
     >
-      <WorkingDirectory id={channel} chip="hand" disabled={!active} />
+      <WorkingDirectory id={channel} chip="hand" />
     </div>
   );
 }

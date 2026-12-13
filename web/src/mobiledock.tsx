@@ -222,7 +222,7 @@ export function MobileDockBar({
         >
           <DockPadIcon small />
         </button>
-        <VersionKey version={version} phone big={false} newer={newer} history={onHistory} />
+        <VersionKey version={version} phone big={false} newer={newer} onHistory={onHistory} />
       </div>
     </div>
   );

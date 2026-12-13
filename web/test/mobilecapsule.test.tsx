@@ -19,6 +19,7 @@ import { FileWindow } from "../src/file-window";
 import { setLang, t } from "../src/i18n";
 import { HandDirectoryBar } from "../src/chat/channel/hand";
 import { toggle, undeal } from "../src/chat/channel/picks";
+import { ChangelogMount, closeChangelog } from "../src/home/version";
 import { compactQuotaBars } from "../src/mobiledock";
 import { MobileCapsule, setCapsuleBatch, setCapsulePulse } from "../src/mobilecapsule";
 import { RoleBoard } from "../src/roleboard";
@@ -452,7 +453,7 @@ describe("MobileCapsule States A, B, and C", () => {
     });
     expect(slot()).not.toBeNull();
     expect(slot()!.hasAttribute("data-hidden")).toBe(false);
-    expect(slot()!.querySelector("button")?.disabled).toBe(false);
+    expect(slot()!.className).not.toContain("invisible");
 
     // Picking a remote-node (Link) role card keeps the slot mounted and invisible with no explanatory copy.
     act(() => {
@@ -467,8 +468,33 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(slot()).not.toBeNull();
     expect(slot()!.hasAttribute("data-hidden")).toBe(true);
     expect(slot()!.className).toContain("invisible");
-    expect(slot()!.querySelector("button")?.disabled).toBe(true);
 
     undeal("ch-empty");
+  });
+
+  test("clicking 历史 in MobileCapsule VersionKey opens the shared ChangelogMount window", () => {
+    stubMedia({ phone: true });
+    closeChangelog();
+    queryClient.setQueryData(["changelog"], [{ version: "0.3.0", zh: [{ kind: "added", text: "统一底栏" }], en: [{ kind: "added", text: "Unified dock" }] }]);
+    queryClient.setQueryData(["home"], { version: "0.3.0", days: [], online: [], quota: [] });
+    let sheetCloses = 0;
+
+    draw(
+      <>
+        <ChangelogMount />
+        <MobileCapsule under={{ name: "home" }} onConfirm={() => {}} sheetOpen onSheet={() => { sheetCloses++; }} />
+      </>,
+    );
+
+    const verBtn = document.querySelector<HTMLButtonElement>("[data-mobile-capsule] [data-dock-key='version']")!;
+    expect(verBtn).not.toBeNull();
+    act(() => verBtn.click());
+    const histBtn = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === t("home.history"))!;
+    expect(histBtn).not.toBeNull();
+    act(() => histBtn.click());
+
+    expect(sheetCloses).toBe(1);
+    expect(document.querySelector("[role='dialog']")?.textContent).toContain("统一底栏");
+    act(() => closeChangelog());
   });
 });
