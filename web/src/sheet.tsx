@@ -508,7 +508,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       aria-label={label}
       inert={!open && drag === null}
       className={cn(
-        "phone-sheet g-sheet vt-drawer group/sheet fixed z-40 flex flex-col overflow-hidden bg-paper pb-(--phone-stage-foot) [-webkit-touch-callout:none]",
+        "phone-sheet g-sheet group/sheet fixed z-40 flex flex-col overflow-hidden bg-paper pb-(--phone-stage-foot) [-webkit-touch-callout:none]",
         // Up to the window's top: under the status bar, its corners square and top hairline dropped.
         (size === "full" || (live === null && grown >= 0.99)) && "rounded-t-none border-t-0 pt-[env(safe-area-inset-top)]",
         drag !== null && "[transition:none]",

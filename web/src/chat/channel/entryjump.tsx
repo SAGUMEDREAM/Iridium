@@ -81,13 +81,12 @@ export function EntryJump({ id, entry, msgs, groups, mine, scroller, jump, previ
         setPicked(choice.current);
       } else if (choice.current && !above(choice.current)) dismiss();
     };
-    const frame = requestAnimationFrame(measure);
+    measure();
     el.addEventListener("scroll", measure, { passive: true });
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     if (el.firstElementChild) observer.observe(el.firstElementChild);
     return () => {
-      cancelAnimationFrame(frame);
       observer.disconnect();
       el.removeEventListener("scroll", measure);
     };

@@ -1907,7 +1907,7 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
       lp.onPointerMove(e);
       if (e.pointerType !== "mouse") return;
       clearTimeout(rest.current);
-      rest.current = window.setTimeout(() => (record ? void recordAhead(s.id) : (chatCode(), ahead(s.id))), 100);
+      rest.current = window.setTimeout(() => (record ? void recordAhead(s.id) : (chatCode(), ahead(s.id))), 40);
     },
     onPointerLeave: () => (clearTimeout(rest.current), behind()),
     onPointerDown: (e: React.PointerEvent) => {

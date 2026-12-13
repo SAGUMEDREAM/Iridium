@@ -3,7 +3,7 @@
 // is its record, read-only (TranscriptView).
 import { Popover } from "@base-ui/react/popover";
 import { ArrowLeft } from "lucide-react";
-import { lazy, memo, Suspense, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { memo, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { AppKey, WinKeys } from "../appkey";
 import { chatOf } from "../chats";
 import type { Session } from "../api/types.gen";
@@ -28,13 +28,10 @@ import { Face, FaceStack, type StackMember } from "./channel/face";
 import { isMulti } from "./channel/lib";
 import { ChannelPage } from "./channel/page";
 import { CARD_POP } from "./channel/profilecard";
+import { TopRight } from "./channel/top";
 import { RecordBody, useRecord } from "./record";
 import { showRecord } from "./recordopen";
 import { usePx } from "./size";
-
-// Top bar's channel controls, loaded lazily: the viewers/members keys at the bar's right
-// (TopRight). ⋯ has no 编辑资料 (kumo, 2026-12-08).
-const TopRight = lazy(() => import("./channel/top").then((m) => ({ default: m.TopRight })));
 
 /** sheet: on a phone, the sidebar's sheet is out this tall (sheet.tsx): the bottom stack sinks out
  *  under it. record: true opens the read-only TranscriptView for this session (its address,
@@ -47,16 +44,25 @@ export function ChatPage({ id, record, sheet = 0, onSheet, onMe, onSide, inbox }
   const s = real ?? row;
   // Only a channel is a chat (kumo, 2026-12-06): a session's address (one kept from before,
   // ir:session/<id>), a subagent's, one running elsewhere is its record, read-only.
-  if (record || (s && !s.channel)) {
-    return <TranscriptView key="record" id={id} sheet={sheet} onSheet={onSheet} onMe={onMe} onSide={onSide} onBack={record ? goBack : undefined} inbox={inbox} />;
-  }
-  return <ChannelPage key="channel" id={id} sheet={sheet} record={showRecord} bar={(cur) => <Bar s={cur} onSheet={onSheet} onMe={onMe} onSide={onSide} inbox={inbox} />} />;
+  // Keep Bar mounted across chat-to-chat switches so its frosted glass layer and top-right controls
+  // never tear down or flash while only the keyed conversation body swaps underneath.
+  const recordOnly = !!(record || (s && !s.channel));
+  return (
+    <div className="relative h-full overflow-clip">
+      {recordOnly ? (
+        <TranscriptView key={`record:${id}`} id={id} sheet={sheet} />
+      ) : (
+        <ChannelPage key={`channel:${id}`} id={id} sheet={sheet} record={showRecord} />
+      )}
+      <Bar s={s} onSheet={onSheet} onMe={onMe} onSide={onSide} onBack={record ? goBack : undefined} recordOnly={recordOnly} inbox={inbox} />
+    </div>
+  );
 }
 
 /** Minimal read-only transcript viewer for subagents, external (elsewhere) sessions, and inspecting
  *  an agent's raw session record (?record=1). Never touches channelLog or merging. Its record as
  *  the record's window draws it (record.tsx). */
-function TranscriptView({ id, sheet = 0, onSheet, onMe, onSide, onBack, inbox }: { id: string; sheet?: number; onSheet?: () => void; onMe?: () => void; onSide?: () => void; onBack?: () => void; inbox?: ReactNode }) {
+function TranscriptView({ id, sheet = 0 }: { id: string; sheet?: number }) {
   useLang();
   const [chat] = useState(() => chatOf(id));
   const r = useRecord(id, chat);
@@ -66,7 +72,6 @@ function TranscriptView({ id, sheet = 0, onSheet, onMe, onSide, onBack, inbox }:
     const gone = lost && list !== undefined && !row;
     return (
       <div className="relative h-full">
-        <Bar s={row} onSheet={onSheet} onMe={onMe} onSide={onSide} onBack={onBack} inbox={inbox} recordOnly />
         {gone && <p className="g-fade m-0 pt-24 text-center text-sm text-ink-3">{t("chat.gone")}</p>}
       </div>
     );
@@ -79,9 +84,8 @@ function TranscriptView({ id, sheet = 0, onSheet, onMe, onSide, onBack, inbox }:
   return (
     <div className="relative h-full">
       <RecordBody id={id} r={{ ...r, s }} top={64} bottom={bottomH} onJump={openChat} />
-      <Bar s={s} onSheet={onSheet} onMe={onMe} onSide={onSide} onBack={onBack} inbox={inbox} recordOnly />
       {hasFooter && (
-        <div inert={sheet > 0} className="g-turn-stay g-sink vt-stack absolute inset-x-0 bottom-0 z-10 px-2.5 pb-[max(14px,calc(env(safe-area-inset-bottom)+6px))] sm:px-5">
+        <div inert={sheet > 0} className="g-sink absolute inset-x-0 bottom-0 z-10 px-2.5 pb-[max(14px,calc(env(safe-area-inset-bottom)+6px))] sm:px-5">
           <div data-pick-host className="chat-scope relative mx-auto max-w-(--chat-w)">
             {s.subagent ? (
               <div className="glass float rest flex h-12 items-center justify-center gap-1 rounded-[calc(20px*var(--s))] text-sm text-ink-3">
@@ -117,11 +121,17 @@ export const Bar = memo(function Bar({ s, onSheet, onSide, onBack, recordOnly, i
   });
   const stack = s && of && isMulti(of) ? of.agents!.map(faceOf) : undefined;
   const one = s && of?.agents?.length === 1 ? faceOf(of.agents[0]!) : undefined;
-  const [renaming, setRenaming] = useState(false);
-  const late = useRef(!s).current ? "g-fade" : "";
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const renaming = !!s && renamingId === s.id;
+  // Fade in only on a cold load when the first session arrives after the bar mounted empty; never
+  // fade when switching between sessions.
+  const cold = useRef(!s);
+  const firstId = useRef<string | undefined>(undefined);
+  if (!firstId.current && s) firstId.current = s.id;
+  const late = cold.current && s?.id === firstId.current ? "g-fade" : "";
   const bar = useRef<HTMLElement>(null);
   return (
-    <header ref={bar} data-app-drag className="g-turn-stay vt-bar glass absolute inset-x-0 top-0 z-20 shadow-[0_0.5px_0_var(--edge)]">
+    <header ref={bar} data-app-drag className="glass absolute inset-x-0 top-0 z-20 shadow-[0_0.5px_0_var(--edge)]">
       <div className={cn("flex h-12 items-center pointer-coarse:h-13", onSheet ? "gap-0.5 px-1.5" : "gap-1 pr-2 pl-2")}>
         <div className={cn("flex min-w-0 flex-1 items-center", onSheet ? "gap-1" : "gap-2.5 pl-2")}>
           {onBack && (
@@ -142,10 +152,10 @@ export const Bar = memo(function Bar({ s, onSheet, onSide, onBack, recordOnly, i
               </Tip>
               {renaming ? (
                 <span className="min-w-0 flex-1">
-                  <Rename s={s} done={() => setRenaming(false)} className="h-7 font-semibold" />
+                  <Rename s={s} done={() => setRenamingId(null)} className="h-7 font-semibold" />
                 </span>
               ) : (
-                <h1 className={cn("m-0 min-w-0 truncate text-base font-semibold", late, untitled(s) ? "text-ink-3" : jeb(titleOf(s)))} onDoubleClick={() => setRenaming(true)}>
+                <h1 className={cn("m-0 min-w-0 truncate text-base font-semibold", late, untitled(s) ? "text-ink-3" : jeb(titleOf(s)))} onDoubleClick={() => setRenamingId(s.id)}>
                   {titleOf(s)}
                 </h1>
               )}
@@ -161,11 +171,7 @@ export const Bar = memo(function Bar({ s, onSheet, onSide, onBack, recordOnly, i
           )}
         </div>
         {onSheet && <VoiceDock side="bottom" />}
-        {s && !recordOnly && (
-          <Suspense fallback={null}>
-            <TopRight id={s.id} />
-          </Suspense>
-        )}
+        {s && !recordOnly && <TopRight id={s.id} />}
         {!s && !onSheet && <span aria-hidden className="size-8 shrink-0 pointer-coarse:size-10" />}
         {/* A phone's 待办 (otae-c, 2026-12-08): anchored at top-right now that ⋯ is removed. */}
         {inbox && <span className={cn("grid shrink-0", late)}>{inbox}</span>}
@@ -195,15 +201,21 @@ function EditAt({ id, anchor }: { id: string; anchor: React.RefObject<HTMLElemen
  *  a face of its own, its agents' (one's, or several stacked). */
 export function FaceKey({ s, stack, one, compact, className, ...rest }: { s: Session; stack?: StackMember[]; one?: StackMember; compact?: boolean } & ComponentProps<"button">) {
   const px = usePx("ui");
-  const [open, setOpen] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const open = openId === s.id;
+  const prevId = useRef(s.id);
+  const switched = prevId.current !== s.id;
+  useLayoutEffect(() => {
+    prevId.current = s.id;
+  }, [s.id]);
   // Its card's profile asked ahead (idle, pointed at, pressed): the card whole as it opens.
   const qc = useQueryClient();
   const get = () => void qc.prefetchQuery({ ...profileQ(s.id), staleTime: 5_000 });
   useAhead(get, [s.id]);
   const fallback = stack ? <FaceStack members={stack} size={px(18)} /> : one ? <Face id={one.id} agent={one.agent} src={one.src} size={px(18)} /> : undefined;
-  const face = <LogoLamp agent={one?.agent ?? s.agent} status={lampOf(s)} size={px(18)} mark={<Face key={s.id} id={s.id} agent={one?.agent ?? s.agent} size={px(18)} channel none={fallback} />} />;
+  const face = <LogoLamp agent={one?.agent ?? s.agent} status={lampOf(s)} size={px(18)} still={switched} mark={<Face key={s.id} id={s.id} agent={one?.agent ?? s.agent} size={px(18)} channel none={fallback} />} />;
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root open={open} onOpenChange={(o) => setOpenId(o ? s.id : null)}>
       <Popover.Trigger
         render={
           <button

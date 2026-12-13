@@ -90,8 +90,8 @@ let lastStackH = 120;
 
 const ghostOf = (row: Session): LiveSession => ({ ...row, asks: [], tasks: [], queue: [], end: 0, proc: -1 });
 
-/** bar: the chat's top bar (chat.tsx Bar). record: opens a session's read-only TranscriptView. */
-export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?: number; bar: (s: Session | undefined) => ReactNode; record: (session: string, name?: string) => void }) {
+/** record: opens a session's read-only TranscriptView. */
+export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: number; record: (session: string, name?: string) => void }) {
   useLang();
   const phone = useMedia(PHONE);
   const [whole, setWhole] = useState(() => isWhole(id));
@@ -500,12 +500,12 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
     go();
     return onSeek(go);
   }, [id, hold, log.loaded]);
-  // Who works, lent to the top bar's work key (workkey.tsx) at each draw, once the conversation is:
-  // its agents, a node's channel's its node's (their states by stateAt, as their records are).
-  // Stopping a turn is one of the channel's people's, a guest's too (docs/api.md "身份").
+  // Who works, lent to the top bar's work key (workkey.tsx) before paint at each draw: its agents,
+  // a node's channel's its node's (their states by stateAt, as their records are). Stopping a turn
+  // is one of the channel's people's, a guest's too (docs/api.md "身份").
   const workers = isFar(id) ? farAgents : agents;
-  useEffect(() => void (!hold && lendWork(id, { agents: workers, stateAt, msgs: log.msgs, jump, may, solo: workers.length === 1 })));
-  useEffect(() => () => unlendWork(id), [id]);
+  useLayoutEffect(() => void lendWork(id, { agents: workers, stateAt, msgs: log.msgs, jump, may, solo: workers.length === 1 }));
+  useLayoutEffect(() => () => unlendWork(id), [id]);
   // A bubble of what was sent from here, not yet its message. A command ("@nick /compact": no
   // message of the channel) its agent keeps for the turn's end may be taken back while it waits.
   const pending = (x: Sent, bare: boolean) => (
@@ -639,7 +639,6 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
     const gone = isFar(id) ? nodeRowsRead() && !row : lost && list !== undefined && !row;
     return (
       <div className="relative h-full">
-        {bar(row)}
         {gone && <p className="g-fade m-0 pt-24 text-center text-sm text-ink-3">{t("chat.gone")}</p>}
       </div>
     );
@@ -692,8 +691,7 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
             preview={(m) => plain(fromSatori(quoteText(m), (member) => nickBy(nicks, member)))}
           />
         )}
-        {bar(s)}
-        <div ref={stack} data-chat-composer-stack="" {...{ [PULL]: "" }} data-asking={asking || undefined} data-covered={sheet > 0 || undefined} data-sunk={(sheet > 0 && stackH > sheet - 16) || undefined} inert={sheet > 0} className={cn("g-turn-stay g-sink vt-stack phone-dock-inset absolute inset-x-0 bottom-0 px-2.5 sm:px-5", phone && sheet === 0 ? "z-41" : "z-10")}>
+        <div ref={stack} data-chat-composer-stack="" {...{ [PULL]: "" }} data-asking={asking || undefined} data-covered={sheet > 0 || undefined} data-sunk={(sheet > 0 && stackH > sheet - 16) || undefined} inert={sheet > 0} className={cn("g-sink phone-dock-inset absolute inset-x-0 bottom-0 px-2.5 sm:px-5", phone && sheet === 0 ? "z-41" : "z-10")}>
           <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[calc(44px+var(--phone-dock-bottom))] bg-[linear-gradient(to_bottom,transparent,var(--paper)_14px)]" />
           {/* data-pick-host: its rows give way to 选择文字's bar while words are picked (chat/picktext.tsx). */}
           <div data-pick-host className="chat-scope relative mx-auto max-w-(--chat-w)">
