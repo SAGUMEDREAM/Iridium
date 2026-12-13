@@ -41,6 +41,7 @@ const click = async (el: Element | null | undefined) => {
 const keyOf = (el: HTMLElement, words: string) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === words);
 // The groups' line (guest.tsx GrantPicker) and its popover's rows, in the page's portal.
 const line = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith(t("guest.folders")));
+const linkLine = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === t("link.groups"));
 const rows = () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="group"] button[role="checkbox"]')];
 const rowOf = (name: string) => rows().find((b) => b.textContent?.includes(name));
 const pick = async (el: HTMLElement, names: string[]) => {
@@ -67,19 +68,19 @@ afterEach(() => {
 });
 
 describe("a Link's 共享", () => {
-  test("none shared at first: the groups' line under the kinds, every group offered unchecked; picked, sent at once", async () => {
-    const patch = vi.spyOn(api, "patchLink").mockResolvedValue({ ...LINK, groups: [1] });
+  test("none shared at first: the groups' line under the kinds, All + every group offered unchecked; picked, sent at once", async () => {
+    const patch = vi.spyOn(api, "patchLink").mockResolvedValue({ ...LINK, all: false, groups: [1] });
     const el = await draw(<LinkDetail l={LINK} peer={BEE} />);
-    // Shown directly while sharing is enabled (no nested 共享 fold).
-    expect(line(el)!.textContent).toBe(`${t("guest.folders")}${t("manage.none")}`);
-    await click(line(el));
-    // Groups alone: no channel by itself.
-    expect(rows().map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["proj", "false"], ["side", "false"]]);
+    // Shown directly via unified single-row LinkGroupPicker.
+    expect(linkLine(el)!.textContent).toBe(`${t("link.groups")}${t("link.groupsNone")}`);
+    await click(linkLine(el));
+    // All groups option first, followed by individual folder groups (no standalone channels).
+    expect(rows().map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([[t("link.all"), "false"], ["proj", "false"], ["side", "false"]]);
     await click(rowOf("proj"));
     expect(patch).not.toHaveBeenCalled();
     await click(keyOf(document.body, t("guest.pick")));
-    expect(patch).toHaveBeenLastCalledWith("l1", { groups: [1] });
-    expect(line(el)!.textContent).toBe(`${t("guest.folders")}proj`);
+    expect(patch).toHaveBeenLastCalledWith("l1", { all: false, groups: [1] });
+    expect(linkLine(el)!.textContent).toBe(`${t("link.groups")}proj`);
   });
 
 });
