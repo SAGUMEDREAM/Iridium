@@ -25,6 +25,9 @@
   --phone-dock-gap: 8px;
   --phone-dock-radius: calc(20px * var(--s));
   --phone-stage-foot: calc(var(--phone-dock-bottom) + var(--phone-dock-h) + var(--phone-dock-gap));
+  --wave-h: 238;
+  --wave-a: oklch(0.76 0.08 var(--wave-h));
+  --wave-deep: oklch(0.56 0.1 var(--wave-h));
   --paper: oklch(0.993 0 0);
   --ink: oklch(0.22 0 0);
   --ink-2: oklch(0.46 0 0);
@@ -111,6 +114,8 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
+  --wave-a: oklch(0.78 0.08 var(--wave-h));
+  --wave-deep: oklch(0.58 0.1 var(--wave-h));
   --series-1: #3987e5;
   --series-2: #d95926;
   --series-3: #199e70;
@@ -487,22 +492,21 @@ body {
   .win[data-win="fit"] {
     height: auto;
   }
-  /* The phone's layout (ui.tsx PHONE): every kind shares the dock's exact horizontal edges and
-     sits an exact 8px breathing seam above the bottom dock, with concentric corners and scroll
-     containment. */
+  /* The phone's layout (ui.tsx PHONE): flush edge-to-edge bottom sheet geometry matching
+     .phone-sheet so Usage, Terminal, and File Manager sit seamlessly as native bottom sheets
+     with reserved paper floor under the floating dock (no side/bottom gaps or stacked cards). */
   @media (max-width: 519px), (max-width: 767px) and (max-aspect-ratio: 4/5) {
     .win {
-      --win-x: 10px;
       --win-top: max(12px, calc(env(safe-area-inset-top) + 8px));
-      left: var(--phone-dock-x);
-      right: var(--phone-dock-r-x);
+      left: 0;
+      right: 0;
       top: auto;
-      bottom: var(--phone-stage-foot);
+      bottom: 0;
       translate: none;
       width: auto;
       max-width: none;
-      height: min(calc(680px * var(--s)), calc(var(--win-vh) - var(--win-top) - var(--phone-stage-foot)));
-      max-height: calc(var(--win-vh) - var(--win-top) - var(--phone-stage-foot));
+      height: min(calc(720px * var(--s)), calc(var(--win-vh) - var(--win-top)));
+      max-height: calc(var(--win-vh) - var(--win-top));
       overscroll-behavior: contain;
     }
     .win[data-win="fit"] {

@@ -363,14 +363,21 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
   // Asked anew as the list changes; the faces walking are not set back by it (Climbers keeps them).
   const online = sums?.online;
   const walkers = useMemo(() => walkersOf(list ?? [], faces, roles, online ?? [], seed), [list, faces, roles, online, seed]);
-  // The line's colour, turning slowly through soft hues (waveHue).
+  // The line's colour, turning slowly through soft hues (waveHue), synced to :root so the
+  // overlay MobileCapsule dock keeps the exact same live wave tint without snapping to black.
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = root.current;
     if (!el) return;
     let raf = 0, last = -1e9;
+    const sync = () => {
+      const h = waveHue(Date.now() / 1000).toFixed(2);
+      el.style.setProperty("--wave-h", h);
+      document.documentElement.style.setProperty("--wave-h", h);
+    };
+    sync();
     const step = (t: number) => {
-      if (t - last > 100) ((last = t), el.style.setProperty("--wave-h", waveHue(Date.now() / 1000).toFixed(2)));
+      if (t - last > 100) ((last = t), sync());
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);

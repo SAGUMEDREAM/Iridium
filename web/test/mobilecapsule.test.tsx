@@ -445,7 +445,7 @@ describe("MobileCapsule States A, B, and C", () => {
     draw(<Harness />);
 
     expect(document.querySelector("[data-kept-body]")?.textContent).toBe("ready");
-    expect(document.querySelector(".phone-stage-veil")).not.toBeNull();
+    expect(document.querySelector(".phone-stage-veil")).toBeNull();
     expect(document.querySelector("[data-mobile-capsule]")?.hasAttribute("data-dock-steady")).toBe(true);
 
     await act(async () => {
@@ -571,7 +571,8 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(pagesOf([46, 46, 46, 62, 46, 46, 46, 46, 64], -1, 300)).toEqual([[0, 1, 2, 3, 4, 5], [6, 7, 8]]);
 
     const keys = [...rail.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
-    expect(keys).toEqual(["inbox", "search", "plus", "quota", "term", "files", "settings", "game", "version"]);
+    expect(keys).toEqual(["plus", "inbox", "search", "quota", "term", "files", "settings", "game", "version"]);
+    expect(cap.querySelector<HTMLElement>("[data-dock-key='sheet']")?.className).toContain("bg-(--wave-deep)");
 
     act(() => rail.querySelector<HTMLButtonElement>("[data-dock-key='search']")!.click());
     expect(searched).toBe(1);

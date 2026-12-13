@@ -3,7 +3,7 @@
 // behavior (pinned [≡], horizontally scrollable priority strip: Inbox, Search, Plus, compact
 // Quota/Usage, Terminal, File Manager, Settings, and low-priority Game + VersionKey at the tail).
 import { Gauge, Search, Settings } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Agent, HomeWindow } from "./api/types.gen";
 import { barRows, quotaTone } from "./chat/meters";
 import { useApps, useHostAccess, useMe, useUpdate, versionShown } from "./data";
@@ -11,8 +11,9 @@ import { openGame } from "./game/open";
 import { useChangelog, useHomeSums } from "./home/data";
 import { VersionKey } from "./home/version";
 import { t, useLang } from "./i18n";
+import { reduced } from "./motion";
 import { mayShell, termAhead } from "./tty/open";
-import { AGENTS, Bars, cn } from "./ui";
+import { AGENTS, Bars, cn, Logo } from "./ui";
 import { usageAhead } from "./usage";
 
 /** Shared data hook for the Home capsule and MobileCapsule so shell/guest/version/quota state is
@@ -56,12 +57,44 @@ export function compactQuotaBars(wins: readonly HomeWindow[] | undefined): [numb
   return [peak(rows[0]), peak(rows[1])];
 }
 
-/** Single compact quota indicator (gauge icon + two summary tracks using meters.tsx barRows/quotaTone). */
+/** Extracts two summary bar percentages (short-term row 0, long-term row 1) for a single agent's windows. */
+function agentQuotaBars(ws: HomeWindow[]): [number | null, number | null] {
+  const [r0, r1] = barRows(ws);
+  const peak = (xs: readonly HomeWindow[] | undefined) => (xs?.length ? Math.round(Math.max(...xs.map((w) => w.percent))) : null);
+  return [peak(r0), peak(r1)];
+}
+
+const QUOTA_ROTATE_MS = 4500;
+
+/** Compact quota indicator: starts from a random logged-in agent and calmly rotates through each
+ *  agent's Logo + its own two-row quota tracks over time (falling back to Gauge when none). */
 export function CompactQuota({ wins, small = true }: { wins: readonly HomeWindow[] | undefined; small?: boolean }) {
-  const bars = compactQuotaBars(wins);
+  const groups = quotaByAgent(wins);
+  const [step, setStep] = useState(() => Math.floor(Math.random() * 1024));
+  const count = groups.length;
+  useEffect(() => {
+    if (count <= 1 || reduced()) return;
+    const id = window.setInterval(() => setStep((n) => n + 1), QUOTA_ROTATE_MS);
+    return () => window.clearInterval(id);
+  }, [count]);
+
+  const current = count ? groups[step % count] : undefined;
+  const bars = current ? agentQuotaBars(current[1]) : compactQuotaBars(wins);
+
   return (
     <span className="flex items-center gap-1.5">
-      <Gauge size={small ? 16 : 18} strokeWidth={1.6} aria-hidden className="shrink-0 text-ink-2 transition-colors duration-(--dur-1) group-hover:text-ink" />
+      <span
+        key={current ? current[0] : "none"}
+        data-quota-agent={current ? current[0] : undefined}
+        className="g-fade grid shrink-0 place-items-center"
+        style={{ width: small ? 16 : 18, height: small ? 16 : 18 }}
+      >
+        {current ? (
+          <Logo agent={current[0]} size={small ? 15 : 17} />
+        ) : (
+          <Gauge size={small ? 16 : 18} strokeWidth={1.6} aria-hidden className="text-ink-2 transition-colors duration-(--dur-1) group-hover:text-ink" />
+        )}
+      </span>
       <span className="flex flex-col justify-center" style={{ width: small ? 20 : 26, gap: 3 }}>
         {bars.map((pct, i) => (
           <span key={i} className="relative block h-[3px] w-full overflow-hidden rounded-full bg-fill-2">
@@ -238,7 +271,7 @@ function DockPager({ items }: { items: PagerItem[] }) {
 
 /** Single-row permanent mobile bottom dock interior:
  *  Pinned [≡ Sessions] | horizontal snap-paginated priority rail (DockPager):
- *  [Inbox] [Search] [Plus] [Compact Quota/Usage] [Terminal >_] [File Manager] [Settings] -> [Game] [VersionKey] */
+ *  [Plus] [Inbox] [Search] [Compact Quota/Usage] [Terminal >_] [File Manager] [Settings] -> [Game] [VersionKey] */
 export function MobileDockBar({
   active = null,
   homeTint = false,
@@ -262,6 +295,7 @@ export function MobileDockBar({
   useLang();
   const listActive = active === "sheet";
   const items: PagerItem[] = [];
+  if (plus) items.push({ k: "plus", el: plus });
   if (inbox) items.push({ k: "inbox", el: inbox });
   if (onSearch) {
     items.push({
@@ -282,7 +316,6 @@ export function MobileDockBar({
       ),
     });
   }
-  if (plus) items.push({ k: "plus", el: plus });
   items.push({
     k: "quota",
     el: (
@@ -399,7 +432,7 @@ export function MobileDockBar({
             homeTint
               ? "bg-(--wave-deep) text-[#fff]"
               : listActive
-                ? "bg-ink text-on-ink"
+                ? "border-r border-edge g-picked text-ink"
                 : "border-r border-edge text-ink-2 hover:g-picked hover:text-ink",
           )}
         >

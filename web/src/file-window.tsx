@@ -238,9 +238,21 @@ export function FileWindow({ size = "m", keepMounted, className, children, onKey
 
   return (
     <DialogPortal keepMounted={keepMounted}>
-      <Dialog.Backdrop ref={setBackdrop} data-window-shade="" className="fixed inset-0 z-50 overflow-hidden overscroll-contain bg-paper/70 backdrop-blur-sm transition-opacity duration-(--dur-2) data-closed:pointer-events-none data-closed:z-49 data-ending-style:z-49 data-ending-style:opacity-0 data-starting-style:opacity-0 [&[hidden]]:hidden!" />
+      <Dialog.Backdrop
+        ref={setBackdrop}
+        data-window-shade=""
+        className={cn(
+          "fixed inset-0 z-50 overflow-hidden overscroll-contain transition-opacity duration-(--dur-2) data-closed:pointer-events-none data-closed:z-49 data-ending-style:z-49 data-ending-style:opacity-0 data-starting-style:opacity-0 [&[hidden]]:hidden!",
+          phone ? "bg-ink/[0.04]" : "bg-paper/70 backdrop-blur-sm",
+        )}
+      />
       <Dialog.Popup ref={setPopup} onKeyDown={onKeyDown} data-win={size} className={cn("win g-unfold z-50 flex flex-col text-ink outline-none data-closed:pointer-events-none data-closed:z-49 data-ending-style:z-49 [&[hidden]]:hidden!", className)}>
-        <div className={cn("relative flex min-h-0 flex-1 flex-col overflow-hidden bg-paper shadow-(--shadow-float)", phone ? "rounded-(--phone-dock-radius)" : "rounded-xl")}>
+        <div
+          className={cn(
+            "relative flex min-h-0 flex-1 flex-col overflow-hidden bg-paper",
+            phone ? "rounded-t-(--radius-xl) border-t-[0.5px] border-edge pb-(--phone-stage-foot)" : "rounded-xl shadow-(--shadow-float)",
+          )}
+        >
           {children}
           {/* Kept last inside the window so opening focus still lands on the content's own first control. */}
           {phone && (

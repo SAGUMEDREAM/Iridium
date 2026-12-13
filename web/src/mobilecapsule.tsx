@@ -10,7 +10,7 @@
 //   State C: Damped 1:1 vertical swipe-up (>= 36px) to smoothly dismiss the active FileWindow
 //            (or swipe-down on the dock to close the open sessions Sheet).
 import { Archive, ArchiveRestore, ChevronUp } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { Need, Status } from "./api/types.gen";
 import { beginDockSwap, closeAllWindows, closeWindows, openWindows, useActiveWindows, type ActiveWindow } from "./file-window";
@@ -172,7 +172,6 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, fi
   // Hold the dock cleanly above Sheet (z-45 over z-40) throughout Sheet's 220ms slide-down on
   // Home so Sheet never slides over Home's z-0 dock, then hand off imperceptibly to Home's dock.
   const [sheetHold, setSheetHold] = useState(false);
-  const [holdHue, setHoldHue] = useState<string>("");
   const prevSheetRef = useRef(sheetOpen);
   const sheetHoldTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
@@ -184,8 +183,6 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, fi
       return;
     }
     if (wasOpen) {
-      const h = document.querySelector<HTMLElement>("[data-sky]")?.style.getPropertyValue("--wave-h").trim() ?? "";
-      setHoldHue(h);
       setSheetHold(true);
       clearTimeout(sheetHoldTimer.current);
       sheetHoldTimer.current = setTimeout(() => setSheetHold(false), motion.dur(3) + 20);
@@ -492,12 +489,11 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, fi
       );
     }
 
-    const showHomeTint = onHome && !topOpen && !sheetOpen && sheetHold;
     return (
       <div key="dock" data-capsule-state="idle" className="flex min-w-0 flex-1 items-stretch">
         <MobileDockBar
           active={activeDock}
-          homeTint={showHomeTint}
+          homeTint={onHome}
           quota={sums?.quota}
           inbox={dockExtras?.inbox}
           plus={dockExtras?.plus}
@@ -607,37 +603,21 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, fi
     );
   };
 
-  const dockStyle =
-    onHome && !topOpen && !sheetOpen && sheetHold && holdHue
-      ? ({ "--wave-h": holdHue, "--wave-deep": `oklch(${document.documentElement.dataset.theme === "dark" ? "0.58" : "0.56"} 0.1 ${holdHue})` } as CSSProperties)
-      : undefined;
-
   return createPortal(
-    <>
-      {inWindow && (
-        <div
-          aria-hidden
-          {...presence.attrs}
-          data-dock-steady={steady ? "" : undefined}
-          className="phone-stage-veil z-54"
-        />
+    <div
+      ref={setRefs}
+      {...presence.attrs}
+      data-mobile-capsule=""
+      data-dock-steady={steady ? "" : undefined}
+      inert={!wantOpen || undefined}
+      onPointerDown={onPointerDown}
+      className={cn(
+        "mobile-capsule glass thick float fixed flex items-stretch overflow-hidden text-sm text-ink select-none touch-pan-x [-webkit-touch-callout:none]",
+        inWindow ? "z-55" : "z-45",
       )}
-      <div
-        ref={setRefs}
-        {...presence.attrs}
-        data-mobile-capsule=""
-        data-dock-steady={steady ? "" : undefined}
-        inert={!wantOpen || undefined}
-        style={dockStyle}
-        onPointerDown={onPointerDown}
-        className={cn(
-          "mobile-capsule glass thick float fixed flex items-stretch overflow-hidden text-sm text-ink select-none touch-pan-x [-webkit-touch-callout:none]",
-          inWindow ? "z-55" : "z-45",
-        )}
-      >
-        {batch && topOpen ? <AgentBatchActions key="batch" batch={batch} capsule /> : renderStateA()}
-      </div>
-    </>,
+    >
+      {batch && topOpen ? <AgentBatchActions key="batch" batch={batch} capsule /> : renderStateA()}
+    </div>,
     portalTarget,
   );
 }
