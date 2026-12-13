@@ -1001,16 +1001,9 @@ function setLoose(l: Need[]) {
   looseSubs.forEach((f) => f());
 }
 
-/** 待办 (otae-c #729, #815): requests counted in amber, otherwise unread completions in grey,
- *  here and at the app's other Iridiums. Pressed, a popover of its
- *  parts: 需要你 (the confirmations of no row first), 已完成 (unread, last said by me), 运行中;
- *  this Iridium's rows as its server works them out (the carried "side", the one the app reads of
- *  the others), the others' after theirs. All of it comes with the page: whole as it opens. */
-export function InboxKey(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | "chatCode"> & { dock?: boolean }) {
+/** Shared Inbox data hook used by both desktop popover InboxKey and mobile bottom-sheet InboxList. */
+function useInboxData() {
   useLang();
-  const [open, setOpen] = useState(false);
-  // The tray's 待办 pressed (side.ts onInboxAsked).
-  useEffect(() => onInboxAsked(() => takeInbox() && setOpen(true)), []);
   const own = useCarried<Side>("side");
   const sides = useSides();
   const loose = useLoose();
@@ -1030,95 +1023,147 @@ export function InboxKey(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | 
   const n = (own ? own.asks ?? 0 : loose.length) + needs.length + xNeeds.length + xAsks.reduce((m, x) => m + (x.side?.asks ?? 0), 0);
   const doneN = done.length + xDone.filter(({ row }) => row.unread !== 0).length;
   const unreadDone = done.filter((s) => unreadOf(s.id) > 0);
-  const close = () => setOpen(false);
-  const pick = p.onSelect;
+  const lit = new Set((own?.running ?? []).flatMap((r) => (r.lamp === "running" ? [r.id] : [])));
+  return { loose, needs, askedNow, done, going, xNeeds, xDone, xGoing, xAsks, n, doneN, unreadDone, lit };
+}
+
+/** Inbox list body shared between the desktop PopSurface and the mobile bottom Sheet. */
+export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | "chatCode"> & { close: () => void; sheet?: boolean }) {
+  const { loose, needs, askedNow, done, going, xNeeds, xDone, xGoing, xAsks, n, unreadDone, lit } = useInboxData();
+  const row = (s: Session, asked = false) => <SessionRow key={`in:${s.id}`} s={s} depth={0} flip={`in:${s.id}`} selected={p.selected === s.id} onSelect={p.onSelect} chatCode={p.chatCode} asked={asked} kidsAt={lit.has(s.id)} />;
+  const cross = (c: CrossRowOf) => <CrossRow key={`in:${c.srv.url}#${c.row.id}`} row={c.row} srv={c.srv} view="inbox" done={p.close} />;
+  const readAll = () => void Promise.all(unreadDone.map((s) => markRead(s.id))).catch((e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
+  return (
+    <div
+      role="tree"
+      aria-label={t("nav.inbox")}
+      className={cn("flex flex-col", p.sheet && "no-bar h-full overflow-y-auto px-2 pb-2")}
+      onClickCapture={(e) => (e.target as Element).closest("[data-flip]") && p.close()}
+    >
+      {loose.length + needs.length + xNeeds.length + xAsks.length > 0 && <InboxPart tone="bg-need" label={t("inbox.needs")} />}
+      {loose.map((c) => (
+        <Row
+          key={`in:c:${c.id}`}
+          depth={0}
+          face
+          flip={`in:c:${c.id}`}
+          onClick={() => (p.close(), p.onConfirm(c))}
+          icon={
+            <span className="grid size-9 place-items-center rounded-full bg-[color-mix(in_oklch,var(--need)_14%,transparent)] text-need">
+              <ConfirmIcon c={c} size={17} />
+            </span>
+          }
+          label={<span className="truncate">{confirmTitle(c)}</span>}
+          sub={confirmName(c) || undefined}
+          end={<Lamp status="waiting" />}
+          aria={`${confirmTitle(c)} ${confirmName(c) ?? ""}, ${t("status.needs")}`}
+        />
+      ))}
+      {needs.map((s) => row(s, askedNow.has(s.id)))}
+      {xNeeds.map(cross)}
+      {xAsks.map((x) => (
+        <ServerHead key={`in:asks:${x.url}`} srv={x} note={t("side.asks", { n: x.side?.asks ?? 0 })} />
+      ))}
+      {done.length + xDone.length > 0 && (
+        <InboxPart
+          tone="bg-ink-4"
+          label={t("inbox.done")}
+          end={
+            unreadDone.length > 0 && (
+              <Tip label={t("inbox.read")}>
+                <button type="button" aria-label={t("inbox.read")} onClick={readAll} className="g-press -my-1 grid size-6 place-items-center rounded-md text-ink-3 hover:text-ink">
+                  <CheckCheck size={15} />
+                </button>
+              </Tip>
+            )
+          }
+        />
+      )}
+      {done.map((s) => row(s))}
+      {xDone.map(cross)}
+      {going.length + xGoing.length > 0 && <InboxPart tone="bg-run" label={t("inbox.running")} />}
+      {going.map((s) => row(s))}
+      {xGoing.map(cross)}
+      {!n && !done.length && !going.length && !xDone.length && !xGoing.length && <p className="m-0 px-2 py-6 text-center text-sm text-ink-4">{t("inbox.empty")}</p>}
+    </div>
+  );
+}
+
+/** 待办 (otae-c #729, #815): requests counted in amber, otherwise unread completions in grey,
+ *  here and at the app's other Iridiums. On desktop, opens a PopSurface popover; on mobile
+ *  (when onToggleSheet is provided), slides up the unified bottom Sheet and bottom dock instead. */
+export function InboxKey(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | "chatCode"> & { dock?: boolean; active?: boolean; onToggleSheet?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const { n, doneN } = useInboxData();
   const inbox = t("nav.inbox");
   const label = n ? `${inbox}, ${badge(n)}` : doneN ? `${inbox}, ${t("inbox.done")} ${badge(doneN)}` : inbox;
-  // Lit as the server has its row (its subagents', its launched ones' work): SideRow.lamp.
-  const lit = new Set((own?.running ?? []).flatMap((r) => (r.lamp === "running" ? [r.id] : [])));
-  const row = (s: Session, asked = false) => <SessionRow key={`in:${s.id}`} s={s} depth={0} flip={`in:${s.id}`} selected={p.selected === s.id} onSelect={pick} chatCode={p.chatCode} asked={asked} kidsAt={lit.has(s.id)} />;
-  const cross = (c: CrossRowOf) => <CrossRow key={`in:${c.srv.url}#${c.row.id}`} row={c.row} srv={c.srv} view="inbox" done={close} />;
-  const readAll = () => void Promise.all(unreadDone.map((s) => markRead(s.id))).catch((e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
+  const toggleRef = useRef(p.onToggleSheet);
+  toggleRef.current = p.onToggleSheet;
+  // The tray's 待办 pressed (side.ts onInboxAsked).
+  useEffect(
+    () =>
+      onInboxAsked(() => {
+        if (!takeInbox()) return;
+        if (toggleRef.current) toggleRef.current();
+        else setOpen(true);
+      }),
+    [],
+  );
+
+  const btnClass = p.dock
+    ? cn(
+        "g-press relative flex min-h-10 min-w-9 shrink-0 items-center justify-center rounded-full px-2 text-ink-2 outline-none transition-colors duration-(--dur-1) hover:text-ink data-popup-open:g-picked data-popup-open:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:min-h-11 pointer-coarse:min-w-10",
+        p.active && "g-picked text-ink",
+      )
+    : cn(
+        "g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink data-popup-open:g-picked data-popup-open:text-ink pointer-coarse:size-9",
+        p.active && "g-picked text-ink",
+      );
+
+  const inner = (
+    <>
+      <Inbox size={p.dock ? 18 : 17} aria-hidden="true" />
+      {(n > 0 || doneN > 0) && (
+        <span className={cn("g-pop absolute top-0.5 right-0 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[length:calc(10px*var(--s))] leading-none font-semibold tabular-nums", n ? "bg-need" : "bg-ink-2 text-on-ink")} style={{ color: n ? "rgb(255 255 255 / 0.92)" : undefined, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
+          {badge(n || doneN)}
+        </span>
+      )}
+    </>
+  );
+
+  if (p.onToggleSheet) {
+    return (
+      <Tip label={label}>
+        <button
+          type="button"
+          aria-label={label}
+          aria-pressed={!!p.active}
+          data-dock-key={p.dock ? "inbox" : undefined}
+          onClick={p.onToggleSheet}
+          className={btnClass}
+        >
+          {inner}
+        </button>
+      </Tip>
+    );
+  }
+
+  const close = () => setOpen(false);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Tip label={label}>
-        <Popover.Trigger
-          render={
-            <button
-              type="button"
-              aria-label={label}
-              data-dock-key={p.dock ? "inbox" : undefined}
-              className={
-                p.dock
-                  ? "g-press relative flex min-h-10 min-w-9 shrink-0 items-center justify-center rounded-full px-2 text-ink-2 outline-none transition-colors duration-(--dur-1) hover:text-ink data-popup-open:g-picked data-popup-open:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:min-h-11 pointer-coarse:min-w-10"
-                  : "g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink data-popup-open:g-picked data-popup-open:text-ink pointer-coarse:size-10"
-              }
-            />
-          }
-        >
-          <Inbox size={p.dock ? 18 : 17} aria-hidden="true" />
-          {(n > 0 || doneN > 0) && (
-            <span className={cn("g-pop absolute top-0.5 right-0 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[length:calc(10px*var(--s))] leading-none font-semibold tabular-nums", n ? "bg-need" : "bg-ink-2 text-on-ink")} style={{ color: n ? "rgb(255 255 255 / 0.92)" : undefined, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
-              {badge(n || doneN)}
-            </span>
-          )}
+        <Popover.Trigger render={<button type="button" aria-label={label} data-dock-key={p.dock ? "inbox" : undefined} className={btnClass} />}>
+          {inner}
         </Popover.Trigger>
       </Tip>
       <PopSurface
         side={p.dock ? "top" : "bottom"}
         align={p.dock ? "center" : "end"}
-        sideOffset={p.dock ? 8 : 8}
+        sideOffset={8}
         positionerClassName={p.dock ? "z-60" : undefined}
         className="no-bar flex max-h-[min(calc(560px*var(--s)),var(--available-height))] w-[min(calc(340px*var(--s)),calc(100vw-16px))] flex-col overflow-y-auto px-1.5 pb-1.5"
       >
-        {/* A row pressed, whatever it opens (a chat, a session's record, a confirmation): put away. */}
-        <div role="tree" aria-label={t("nav.inbox")} className="flex flex-col" onClickCapture={(e) => (e.target as Element).closest("[data-flip]") && close()}>
-        {loose.length + needs.length + xNeeds.length + xAsks.length > 0 && <InboxPart tone="bg-need" label={t("inbox.needs")} />}
-        {loose.map((c) => (
-          <Row
-            key={`in:c:${c.id}`}
-            depth={0}
-            face
-            flip={`in:c:${c.id}`}
-            onClick={() => (close(), p.onConfirm(c))}
-            icon={
-              <span className="grid size-9 place-items-center rounded-full bg-[color-mix(in_oklch,var(--need)_14%,transparent)] text-need">
-                <ConfirmIcon c={c} size={17} />
-              </span>
-            }
-            label={<span className="truncate">{confirmTitle(c)}</span>}
-            sub={confirmName(c) || undefined}
-            end={<Lamp status="waiting" />}
-            aria={`${confirmTitle(c)} ${confirmName(c) ?? ""}, ${t("status.needs")}`}
-          />
-        ))}
-        {needs.map((s) => row(s, askedNow.has(s.id)))}
-        {xNeeds.map(cross)}
-        {xAsks.map((x) => (
-          <ServerHead key={`in:asks:${x.url}`} srv={x} note={t("side.asks", { n: x.side?.asks ?? 0 })} />
-        ))}
-        {done.length + xDone.length > 0 && (
-          <InboxPart
-            tone="bg-ink-4"
-            label={t("inbox.done")}
-            end={
-              unreadDone.length > 0 && (
-                <Tip label={t("inbox.read")}>
-                  <button type="button" aria-label={t("inbox.read")} onClick={readAll} className="g-press -my-1 grid size-6 place-items-center rounded-md text-ink-3 hover:text-ink">
-                    <CheckCheck size={15} />
-                  </button>
-                </Tip>
-              )
-            }
-          />
-        )}
-        {done.map((s) => row(s))}
-        {xDone.map(cross)}
-        {going.length + xGoing.length > 0 && <InboxPart tone="bg-run" label={t("inbox.running")} />}
-        {going.map((s) => row(s))}
-        {xGoing.map(cross)}
-        {!n && !done.length && !going.length && !xDone.length && !xGoing.length && <p className="m-0 px-2 py-6 text-center text-sm text-ink-4">{t("inbox.empty")}</p>}
-        </div>
+        <InboxList selected={p.selected} onSelect={p.onSelect} onConfirm={p.onConfirm} chatCode={p.chatCode} close={close} />
       </PopSurface>
     </Popover.Root>
   );

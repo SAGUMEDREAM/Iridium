@@ -20,7 +20,7 @@ import { NewHere } from "./create";
 import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
 import { agentsQ, canUseHost, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
-import { FileWindow } from "./file-window";
+import { beginDockSwap, closeWindows, FileWindow, openWindows } from "./file-window";
 import { ChangelogMount } from "./home/version";
 import { MobileCapsule } from "./mobilecapsule";
 import type { DockExtras } from "./mobiledock";
@@ -39,7 +39,7 @@ import { back as stepBack, go, onTurn, needTab, openChat, openSettings, openUsag
 import { atLeft, GRIP, Sheet } from "./sheet";
 import { LinkDot } from "./link";
 import { PhoneIrKey } from "./irkey";
-import { allReadItem, InboxKey, MenuItems, PlusKey, SideKey, Sidebar } from "./sidebar";
+import { allReadItem, InboxKey, InboxList, MenuItems, PlusKey, SideKey, Sidebar } from "./sidebar";
 import { keepShut, shutKept } from "./sideshut";
 import { useConfirms, useList } from "./store";
 import { follow, opened } from "./stream";
@@ -395,13 +395,44 @@ export function App() {
   }, [tree, open]);
   const sheetNow = useRef(sheetIsOut);
   sheetNow.current = sheetIsOut;
+  const [sheetView, setSheetView] = useState<"sessions" | "inbox">("sessions");
+  const sheetViewNow = useRef(sheetView);
+  sheetViewNow.current = sheetView;
   const setThemeKept = useCallback((v: ThemePref) => (setTheme(v), keepTheme(v)), []);
   // The chat's keys to the phone's sheet, the same each draw (the chat is drawn again only as its
   // props change).
   const sheetNowFn = useRef(setSheet);
   sheetNowFn.current = setSheet;
-  // The home's [Ir] and the foot's list key: pressed again while it is out, it is put away.
-  const onSheet = useCallback(() => sheetNowFn.current(!sheetNow.current), []);
+  // The home's [Ir] and the foot's list key: switches from Inbox back to Sessions in place when
+  // Inbox is open, otherwise opens/closes the Sessions sheet.
+  const onSheet = useCallback(() => {
+    if (sheetNow.current && sheetViewNow.current === "inbox") {
+      setSheetView("sessions");
+      return;
+    }
+    if (!sheetNow.current) setSheetView("sessions");
+    sheetNowFn.current(!sheetNow.current);
+  }, []);
+  // Mobile Inbox trigger shared by top-right Chat Inbox and bottom dock Inbox: slides up the
+  // unified bottom Sheet on the Inbox view and transitions the bottom bar into the permanent dock.
+  const onInboxSheet = useCallback(() => {
+    const prev = openWindows();
+    if (prev.length) {
+      beginDockSwap(260);
+      setSheetView("inbox");
+      setJumping(false);
+      sheetNowFn.current(true);
+      closeWindows(prev);
+      return;
+    }
+    if (sheetNow.current && sheetViewNow.current === "inbox") {
+      sheetNowFn.current(false);
+      return;
+    }
+    setSheetView("inbox");
+    setJumping(false);
+    if (!sheetNow.current) sheetNowFn.current(true);
+  }, []);
   // The ⋯ menu's 设置 and the phone's key: the settings window (kumo, 2026-12-07).
   const onMe = useCallback(() => openSettings(), []);
   // The rows' own, the same each draw: a row is drawn again only as it changes (sidebar.tsx).
@@ -482,10 +513,16 @@ export function App() {
   ) : undefined;
   // A confirmation pressed (in 待办): at its session, else the settings' page it is of.
   const onConfirm = (c: Need) => (c.session && list?.some((s) => s.id === c.session) ? openChat(c.session) : openSettings(needTab(c.kind)));
-  // A phone's 待办 in the chat's bar too (otae-c, 2026-12-08): drawn again only as what it opens changes.
-  const barInbox = useMemo(() => <InboxKey selected={open ?? ""} onSelect={onSelect} onConfirm={onConfirm} chatCode={chatCode} />, [open, list]);
+  // A phone's 待办 in the chat's top bar triggers the unified bottom Sheet & dock transition
+  // (instead of a top-right dropdown popover), matching swipe-up from the bottom bar.
+  const inboxActive = sheetIsOut && sheetView === "inbox";
+  const barInbox = useMemo(
+    () => <InboxKey selected={open ?? ""} onSelect={onSelect} onConfirm={onConfirm} chatCode={chatCode} active={inboxActive} onToggleSheet={onInboxSheet} />,
+    [open, list, inboxActive, onInboxSheet],
+  );
   const onDockSearch = useCallback(() => {
-    if (sheetNow.current) {
+    setSheetView("sessions");
+    if (sheetNow.current && sheetViewNow.current === "sessions") {
       setJumping((j) => !j);
     } else {
       setSheetOut(true);
@@ -494,7 +531,7 @@ export function App() {
   }, []);
   const dockExtras: DockExtras | undefined = phone
     ? {
-        inbox: <InboxKey dock selected={open ?? ""} onSelect={onSelect} onConfirm={onConfirm} chatCode={chatCode} />,
+        inbox: <InboxKey dock selected={open ?? ""} onSelect={onSelect} onConfirm={onConfirm} chatCode={chatCode} active={inboxActive} onToggleSheet={onInboxSheet} />,
         plus: <PlusKey dock files={files} panelsCode={loadPanels} selected={open ?? ""} />,
         searching: jumping,
         onSearch: onDockSearch,
@@ -636,12 +673,39 @@ export function App() {
           {!phone && sidebar}
           {main}
           {phone && (
-            <Sheet open={sheetIsOut} setOpen={setSheet} size="half" raised={jumping} name="phone" head={GRIP + SHEET_HEAD} from={() => r.name !== "settings"} onPull={(x) => setPulled(atLeft(x) ? "me" : "sessions")} label={t("nav.sessions")} onHeight={setSheetH}>
+            <Sheet
+              open={sheetIsOut}
+              setOpen={setSheet}
+              size="half"
+              raised={jumping}
+              name="phone"
+              head={GRIP + SHEET_HEAD}
+              from={() => r.name !== "settings"}
+              onPull={(x) => {
+                setSheetView("sessions");
+                setPulled(atLeft(x) ? "me" : "sessions");
+              }}
+              label={sheetView === "inbox" ? t("nav.inbox") : t("nav.sessions")}
+              onHeight={setSheetH}
+            >
               {/* Header buttons (Inbox, Search, Plus, Settings, Usage) live in the horizontally
                   scrollable permanent bottom dock; keep a clean top inset as the drag-resize zone. */}
               <div className="absolute inset-0 flex flex-col">
                 <div className="h-3 shrink-0" aria-hidden />
-                <div className="relative min-h-0 flex-1 overflow-hidden">{sidebar}</div>
+                <div className="relative min-h-0 flex-1 overflow-hidden">
+                  {sheetView === "inbox" ? (
+                    <InboxList
+                      sheet
+                      selected={open ?? ""}
+                      onSelect={onSelect}
+                      onConfirm={onConfirm}
+                      chatCode={chatCode}
+                      close={() => setSheet(false)}
+                    />
+                  ) : (
+                    sidebar
+                  )}
+                </div>
               </div>
             </Sheet>
           )}
@@ -654,6 +718,7 @@ export function App() {
           under={under}
           onConfirm={onConfirm}
           sheetOpen={sheetIsOut}
+          sheetView={sheetView}
           onSheet={onSheet}
           filesOpen={filesOpen}
           onOpenFiles={files?.open}

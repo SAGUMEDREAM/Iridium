@@ -153,17 +153,24 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
               {/* A computer's with the sidebar shut (kumo, 2026-11-26): [Ir] as on a phone, where the
                   sidebar's head has it (both 16px in, a 48px strip), so it stays put as it is pressed. */}
               {!onSheet && !onBack && onSide && <SideKey label={t("nav.unshut")} onClick={onSide} />}
-              <Tip label={stack ? stack.map((a) => a.nick).join(" · ") : `${agentName(one?.agent ?? s.agent)} · ${sessionStatusText(s)}`} side="bottom">
-                <FaceKey s={s} stack={stack} one={one} compact={!!onSheet} className={late} />
-              </Tip>
+              {!onSheet && (
+                <Tip label={stack ? stack.map((a) => a.nick).join(" · ") : `${agentName(one?.agent ?? s.agent)} · ${sessionStatusText(s)}`} side="bottom">
+                  <FaceKey s={s} stack={stack} one={one} className={late} />
+                </Tip>
+              )}
               {renaming ? (
                 <span className="min-w-0 flex-1">
                   <Rename s={s} done={() => setRenaming(false)} className="h-7 font-semibold" />
                 </span>
               ) : (
-                <h1 className={cn("m-0 min-w-0 truncate text-base font-semibold", onSheet && "flex-1", late, untitled(s) ? "text-ink-3" : jeb(titleOf(s)))} onDoubleClick={() => setRenaming(true)}>
+                <h1 className={cn("m-0 min-w-0 truncate text-base font-semibold", late, untitled(s) ? "text-ink-3" : jeb(titleOf(s)))} onDoubleClick={() => setRenaming(true)}>
                   {titleOf(s)}
                 </h1>
+              )}
+              {onSheet && (
+                <Tip label={stack ? stack.map((a) => a.nick).join(" · ") : `${agentName(one?.agent ?? s.agent)} · ${sessionStatusText(s)}`} side="bottom">
+                  <FaceKey s={s} stack={stack} one={one} compact className={late} />
+                </Tip>
               )}
             </>
           )}

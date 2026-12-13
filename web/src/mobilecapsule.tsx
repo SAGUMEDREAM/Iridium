@@ -145,6 +145,7 @@ export type MobileCapsuleProps = {
   under: Route;
   onConfirm: (c: Need) => void;
   sheetOpen?: boolean;
+  sheetView?: "sessions" | "inbox";
   onSheet?: () => void;
   filesOpen?: boolean;
   onOpenFiles?: () => void;
@@ -152,7 +153,7 @@ export type MobileCapsuleProps = {
   dockExtras?: DockExtras;
 };
 
-export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, filesOpen = false, onOpenFiles, onCloseFiles, dockExtras }: MobileCapsuleProps) {
+export function MobileCapsule({ under, onConfirm, sheetOpen = false, sheetView = "sessions", onSheet, filesOpen = false, onOpenFiles, onCloseFiles, dockExtras }: MobileCapsuleProps) {
   useLang();
   const phone = useMedia(PHONE);
   useEffect(() => {
@@ -407,7 +408,7 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, fi
       ? "usage"
       : shownTerm
         ? "term"
-        : sheetOpen && !topOpen
+        : sheetOpen && !topOpen && sheetView === "sessions"
           ? "sheet"
           : null;
 
