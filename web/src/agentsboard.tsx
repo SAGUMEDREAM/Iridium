@@ -1,6 +1,6 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { ChevronRight, Hash, Search } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "./api/client";
 import { useQuery } from "./api/query";
 import type { ManagedAgent, Me } from "./api/types.gen";
@@ -98,7 +98,7 @@ function AgentLine({ row, index, total, group, today, selected, olderPicked, pic
   );
 }
 
-export function AgentsBoard({ me, close }: { me: Me; close: () => void }) {
+export function AgentsBoard({ me, close, embedded = false, header }: { me: Me; close: () => void; embedded?: boolean; header?: (multiBtn: ReactNode) => ReactNode }) {
   useLang();
   const phone = useMedia(PHONE);
   const coarse = useMedia("(pointer: coarse)");
@@ -207,12 +207,27 @@ export function AgentsBoard({ me, close }: { me: Me; close: () => void }) {
 
   useEffect(() => () => setCapsuleBatch(null), []);
 
+  const multiBtn = phone ? (
+    <button type="button" disabled={busy} className={key} onClick={multi ? cancel : () => setMulti(true)}>
+      {multi ? t("me.cancel") : t("msg.pick")}
+    </button>
+  ) : null;
+
   return (
-    <div className={cn("flex min-h-0 flex-1 flex-col", phone ? "px-4 pt-3" : "px-9 pt-7")}>
-      <div className="flex shrink-0 items-center gap-3 pr-10 pointer-coarse:pr-11">
-        <Dialog.Title className="mr-auto text-[22px] leading-9 font-semibold tracking-tight">{t("managed.title")}</Dialog.Title>
-        {phone && <button type="button" disabled={busy} className={key} onClick={multi ? cancel : () => setMulti(true)}>{multi ? t("me.cancel") : t("msg.pick")}</button>}
-      </div>
+    <div className={cn("flex min-h-0 flex-1 flex-col", embedded ? "" : phone ? "px-4 pt-3" : "px-9 pt-7")}>
+      {embedded ? (
+        header ? header(multiBtn) : (
+          <div className="flex shrink-0 items-center gap-3">
+            <h2 className="mr-auto text-[18px] leading-8 font-semibold tracking-tight">{t("managed.title")}</h2>
+            {multiBtn}
+          </div>
+        )
+      ) : (
+        <div className="flex shrink-0 items-center gap-3 pr-10 pointer-coarse:pr-11">
+          <Dialog.Title className="mr-auto text-[22px] leading-9 font-semibold tracking-tight">{t("managed.title")}</Dialog.Title>
+          {multiBtn}
+        </div>
+      )}
       <div className={cn("flex shrink-0 gap-2 pt-3 pb-2", phone ? "flex-col" : "items-center justify-between")}>
         <div className="flex items-center gap-1">
           {[false, true].map((isArchive) => (

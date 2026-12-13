@@ -27,7 +27,7 @@ function show(me?: Me) {
   subs.forEach((f) => f());
 }
 
-function agentsAhead() {
+export function agentsAhead() {
   const me = queryClient.getQueryData<Me>(["me"]);
   if (!me?.id || document.hidden) return;
   void load().catch(() => {});

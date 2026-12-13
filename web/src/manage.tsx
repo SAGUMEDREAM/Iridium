@@ -14,19 +14,18 @@ import {
   KeyRound,
   Link2,
   Monitor,
-  MonitorDown,
   Palette,
   PencilLine,
   Plus,
   RefreshCw,
   Server,
-  SquarePlus,
   Trash2,
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { agentsAhead } from "./agentsopen";
 import { linkGrantSummary, LinkRoster, linkAccessQ, MachineMaster, MachineRoster } from "./machineroster";
 import { ask } from "./irapp";
 import { install, useInstall } from "./install";
@@ -80,7 +79,8 @@ const HERE = "manage";
  *  you; 外观, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 电脑, 凭据; then 成员, Bot, Link.
  *  What a page lists, opened, is a page of its own: "l:" a login, "i:" an invite, "p:" an app,
  *  "k:" a Link out to another Iridium, "c:" a computer, or a form making one (NEW_*). */
-type Top = "me" | "looks" | "cache" | "ir" | "roles" | "agents" | "requests" | "machines" | "secrets" | "members" | "apps";
+type Top = "me" | "looks" | "cache" | "ir" | "roles" | "agents" | "managed" | "requests" | "machines" | "secrets" | "members" | "apps";
+const AgentsBoardLazy = lazy(() => import("./agentsboard").then((m) => ({ default: m.AgentsBoard })));
 const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
 const NEW_APP = "new:app";
@@ -173,10 +173,13 @@ export function SettingsWindow({
   const roles = useRoles();
   const kinds = useAgents().data ?? [];
   const held = useSecret()?.at === NEED_HERE;
+  const installHow = useInstall();
 
   const tops: string[] = ["me", "looks", "cache"];
+  if (manages || bash || !!installHow) tops.push("ir");
+  if (me) tops.push("managed");
   if (bash || manages) {
-    tops.push("ir", "apps");
+    tops.push("apps");
     if (needs.length || held) tops.push("requests");
   }
   if (bash) tops.push("roles", "agents", "secrets");
@@ -294,23 +297,24 @@ export function SettingsWindow({
           onClick={() => pick("me")}
         />
       </Group>
-      {(manages || bash) && (
+      {(manages || bash || !!installHow || !!me) && (
         <Group>
-          {row(
-            "ir",
-            icon(Server, "ir"),
-            "Iridium",
-            bash && update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
-            me?.local && me?.admin ? () => void qc.prefetchQuery(publicQ) : undefined,
-          )}
+          {(manages || bash || !!installHow) &&
+            row(
+              "ir",
+              icon(Server, "ir"),
+              "Iridium",
+              bash && update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
+              me?.local && me?.admin ? () => void qc.prefetchQuery(publicQ) : undefined,
+            )}
           {bash && row("roles", icon(IdCard, "roles"), t("role.title"), n(roles.length), rolesBoardAhead)}
           {bash && row("agents", icon(Cpu, "agents"), "Agent", n(kinds.filter((x) => !x.missing).length))}
+          {me && row("managed", icon(Bot, "managed"), t("managed.title"), undefined, agentsAhead)}
         </Group>
       )}
       <Group>
         {row("looks", icon(Palette, "looks"), t("settings.looks"))}
         {row("cache", icon(HardDrive, "cache"), t("cache.title"), <CacheTotal />, cacheAhead)}
-        <InstallRow />
       </Group>
       {(bash || (manages && (needs.length > 0 || held))) && (
         <Group>
@@ -354,6 +358,8 @@ export function SettingsWindow({
       <RolesPage />
     ) : cur === "agents" ? (
       <AgentsPage computers={all} />
+    ) : cur === "managed" ? (
+      <ManagedAgentsPage close={onClose} />
     ) : cur === "requests" ? (
       <RequestsList needs={needs} />
     ) : cur === "secrets" ? (
@@ -425,11 +431,18 @@ export function SettingsWindow({
       </div>
     </Sheet>
   );
+  const fullHeight = cur === "managed";
   const pane = (
     <div key={at.join(" ")} className={cn("flex min-h-0 flex-1 flex-col", (at.length > 1 || back) && "g-slide")} data-dir={back ? "back" : undefined}>
       <Nav.Provider value={nav}>
-        <div className={cn("no-bar flex min-h-0 flex-1 flex-col overflow-y-auto", wide ? "px-6 pb-10" : "px-4 pb-[calc(var(--phone-stage-foot)+20px)]")}>
-          <div className={cn("mx-auto flex w-full flex-1 flex-col", wide ? "max-w-[680px]" : "max-w-150")}>{page}</div>
+        <div
+          className={cn(
+            "no-bar flex min-h-0 flex-1 flex-col",
+            fullHeight ? "overflow-hidden" : "overflow-y-auto",
+            wide ? (fullHeight ? "px-6 pb-4" : "px-6 pb-10") : fullHeight ? "px-4 pb-[calc(var(--phone-stage-foot)+8px)]" : "px-4 pb-[calc(var(--phone-stage-foot)+20px)]",
+          )}
+        >
+          <div className={cn("mx-auto flex w-full flex-1 flex-col", fullHeight && "min-h-0", wide ? "max-w-[680px]" : "max-w-150")}>{page}</div>
         </div>
       </Nav.Provider>
     </div>
@@ -506,6 +519,7 @@ const TONES: Record<Exclude<Top, "me">, string> = {
   roles: tone(10),
   machines: tone(230),
   agents: tone(295),
+  managed: tone(275),
   looks: tone(75),
   cache: tone(190),
   requests: tone(35, 0.15),
@@ -763,30 +777,42 @@ function CachePage() {
   );
 }
 
-/** 安装为应用 (install.ts), a line of the list where the page may be installed, doing it at once:
- *  the browser's own prompt; where the browser keeps it in its own menu (iOS, Safari on a Mac),
- *  that menu's name at its right, nothing to press. */
-function InstallRow() {
+/** Agent 管理 embedded directly in Settings (agentsboard.tsx), sharing the unified Settings Head. */
+function ManagedAgentsPage({ close }: { close?: () => void }) {
+  const me = useMe().data;
+  if (!me) return null;
+  return (
+    <Suspense fallback={<div className="flex min-h-0 flex-1 flex-col"><Head name={t("managed.title")} /><p className="py-10 text-center text-sm text-ink-3">{t("msg.loading")}</p></div>}>
+      <AgentsBoardLazy
+        embedded
+        me={me}
+        close={() => close?.()}
+        header={(multiBtn) => <Head name={t("managed.title")} keys={multiBtn} />}
+      />
+    </Suspense>
+  );
+}
+
+/** 安装为应用 (install.ts), merged into the Iridium settings page: triggers the browser's install
+ *  prompt directly when supported, or shows the browser's Add-to-Home-Screen / Dock hint. */
+function InstallField() {
   const how = useInstall();
   if (!how) return null;
-  const phone = matchMedia("(pointer: coarse)").matches;
+  const phone = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
   const label = t(how === "key" ? (phone ? "settings.install" : "settings.installApp") : how === "ios" ? "settings.install" : "settings.installDock");
-  const glyph = phone ? <SquarePlus size={16} className="shrink-0 text-ink-2" /> : <MonitorDown size={16} className="shrink-0 text-ink-2" />;
+  if (how === "key") {
+    return <Field label={label} onClick={() => void install()}>{null}</Field>;
+  }
   return (
-    <ListRow
-      depth={0}
-      bare
-      flip="settings:install"
-      icon={glyph}
-      label={<span className="min-w-0 truncate">{label}</span>}
-      end={how !== "key" && <span className="shrink-0 pr-1 text-xs text-ink-3">{t(how === "ios" ? "settings.installIos" : "settings.installMac")}</span>}
-      onClick={how === "key" ? () => void install() : undefined}
-    />
+    <Field label={label}>
+      <span className="text-xs text-ink-3">{t(how === "ios" ? "settings.installIos" : "settings.installMac")}</span>
+    </Field>
   );
 }
 
 /** The Iridium this page talks to: its face (pressed, changed), its version and the update, Beta
- *  更新 (betas offered too), and 公网访问 (unfolding inline for direct local/LAN admins). */
+ *  更新 (betas offered too), 公网访问 (unfolding inline for direct local/LAN admins), and
+ *  添加到主屏幕 / 安装为应用 when installable. */
 function IrPage() {
   const me = useMe().data;
   const [pubOpen, setPubOpen] = useState(false);
@@ -828,6 +854,7 @@ function IrPage() {
             </Unfold>
           </>
         )}
+        <InstallField />
       </Block>
     </div>
   );
