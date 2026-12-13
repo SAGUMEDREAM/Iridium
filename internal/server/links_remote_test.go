@@ -145,10 +145,11 @@ func TestFarAgentLink(t *testing.T) {
 	for _, x := range a.s.links.Tokens() {
 		tok = x
 	}
-	if code := b.doWith(tok, "POST", "/v1/internal/links", map[string]string{"path": "host@east:" + pic}, nil, http.Header{HeaderSession: {far}}); code == 200 {
+	if code := b.doWith(tok, "POST", "/v1/internal/links", map[string]string{"path": "/@ir/host@east/" + strings.TrimPrefix(pic, "/")}, nil, http.Header{HeaderSession: {far}}); code == 200 {
 		t.Fatalf("a path at A, asked of B: %d", code)
 	}
 	if code := b.do("web", "POST", "/v1/internal/links", map[string]string{"ref": ref}, nil); code == 200 {
 		t.Fatal("a ref from the page")
 	}
 }
+

@@ -118,7 +118,7 @@ func TestCreateGuild(t *testing.T) {
 		}
 	}
 	// A channel made there before any group: in none.
-	ch, err := l.s.create(context.Background(), caller{Identity: l.s.webWho(me.Login, "")}, api.NewSession{Cwd: "mac@" + l.s.ownName() + ":" + there})
+	ch, err := l.s.create(context.Background(), caller{Identity: l.s.webWho(me.Login, "")}, api.NewSession{Cwd: atComputer("mac", there)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,15 +133,15 @@ func TestCreateGuild(t *testing.T) {
 		t.Fatalf("sharing: %d", code)
 	}
 	for who, b := range map[string]*browser{"another login": otae, "a shared guest": pad} {
-		if code := b.do("POST", route, api.NewGuild{Path: atRef("mac") + ":" + there}, nil); code != 403 {
+		if code := b.do("POST", route, api.NewGuild{Path: atComputer("mac", there)}, nil); code != 403 {
 			t.Errorf("at mac, by %s: %d, want 403", who, code)
 		}
 	}
-	if code := kumo.do("POST", route, api.NewGuild{Path: atRef("mac") + ":" + filepath.ToSlash(filepath.Join(home, "none"))}, nil); code != 422 {
+	if code := kumo.do("POST", route, api.NewGuild{Path: atComputer("mac", filepath.ToSlash(filepath.Join(home, "none")))}, nil); code != 422 {
 		t.Errorf("no such folder at mac: %d, want 422", code)
 	}
 	g = api.Workspace{}
-	if code := kumo.do("POST", route, api.NewGuild{Path: atRef("mac") + ":" + there + "/"}, &g); code != 200 {
+	if code := kumo.do("POST", route, api.NewGuild{Path: atComputer("mac", there+"/")}, &g); code != 200 {
 		t.Fatalf("at mac, by its owner: %d", code)
 	}
 	if g.Path != mac+":"+there || g.Computer != mac || g.ComputerName != "mac" || g.Folder != there || g.Name != "app" {
@@ -151,7 +151,7 @@ func TestCreateGuild(t *testing.T) {
 		t.Errorf("the channel there: in %d, want %d", ws, g.ID)
 	}
 	// This machine's ir, logged in as another than its owner: refused (kumo #4790).
-	if code := l.do("socket", "POST", route, api.NewGuild{Path: atRef("mac") + ":" + other, Name: "其他"}, nil); code != 403 {
+	if code := l.do("socket", "POST", route, api.NewGuild{Path: atComputer("mac", other), Name: "其他"}, nil); code != 403 {
 		t.Errorf("at mac, by this machine's ir as another: %d, want 403", code)
 	}
 	ws, err := l.s.Discover.Workspaces()
@@ -169,7 +169,7 @@ func TestCreateGuild(t *testing.T) {
 			t.Fatal("mac never went")
 		}
 	}
-	if code := kumo.do("POST", route, api.NewGuild{Path: atRef("mac") + ":" + home}, nil); code != 409 {
+	if code := kumo.do("POST", route, api.NewGuild{Path: atComputer("mac", home)}, nil); code != 409 {
 		t.Errorf("at mac, offline: %d, want 409", code)
 	}
 }

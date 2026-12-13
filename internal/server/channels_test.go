@@ -617,7 +617,7 @@ func TestRemoteBareChannelOwn(t *testing.T) {
 	}
 	l.mine(pc.ID)
 	agent := l.agentOf(l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)}))
-	body := createBody(api.NewSession{Cwd: "remote-pc@" + l.s.ownName() + ":" + l.work})
+	body := createBody(api.NewSession{Cwd: atComputer("remote-pc", l.work)})
 	for _, c := range []struct {
 		as  string
 		own bool

@@ -158,6 +158,6 @@ test("working directory writes only to the selected local channel or hosted agen
     await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === t("pick.choose"))!.click());
     const url = "/v1/internal/" + (session.channel ? "channels" : "sessions") + "/" + session.id;
     const call = fetch.mock.calls.find(([path, req]) => path === url && req.method === "PATCH");
-    expect(JSON.parse(String(call?.[1].body))).toEqual({ cwd: "host@Home:/next" });
+    expect(JSON.parse(String(call?.[1].body))).toEqual({ cwd: "/@ir/host@Home/next" });
   }
 });

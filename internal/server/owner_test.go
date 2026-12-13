@@ -400,9 +400,9 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 		method, path string
 		body         any
 	}{
-		{"GET", "/v1/internal/folders?path=" + url.QueryEscape(atRef(mac)+":~"), nil},
-		{"GET", "/v1/internal/web/files?path=" + url.QueryEscape(atRef(mac)+":"), nil},
-		{"POST", "/v1/internal/folders", api.NewFolder{Path: atRef(mac) + ":~", Name: "made"}},
+		{"GET", "/v1/internal/folders?path=" + url.QueryEscape(atComputer(mac, "~")), nil},
+		{"GET", "/v1/internal/web/files?path=" + url.QueryEscape(atComputer(mac, "")), nil},
+		{"POST", "/v1/internal/folders", api.NewFolder{Path: atComputer(mac, "~"), Name: "made"}},
 	}
 	// A command line there (ir sh, a terminal): its owner's, not another login's. This machine's
 	// own ir (kumo #4790): logged in nowhere, refused, told to log in; logged in, as that person,
@@ -453,7 +453,7 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	if err := l.s.usesComputer(web(other.Login, true), mac); err == nil {
 		t.Fatal("an agent of another's turn uses it")
 	}
-	req := api.NewSession{Agent: api.AgentClaude, Cwd: mac + "@" + l.s.ownName() + ":~"}
+	req := api.NewSession{Agent: api.AgentClaude, Cwd: atComputer(mac, "~")}
 	if err := l.s.where(context.Background(), web(other.Login, false), &req); err == nil {
 		t.Fatal("another places a session there")
 	}
@@ -489,10 +489,10 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	if code := kumo.do("PUT", "/v1/internal/apps/"+mac+"/owner", api.SetOwner{Login: guest.Login}, nil); code != 200 {
 		t.Fatalf("owner transfer: %d", code)
 	}
-	if code := pad.do("GET", "/v1/internal/folders?path="+url.QueryEscape(atRef(mac)+":~"), nil, nil); code != 200 {
+	if code := pad.do("GET", "/v1/internal/folders?path="+url.QueryEscape(atComputer(mac, "~")), nil, nil); code != 200 {
 		t.Fatalf("a guest's own, by the guest: %d", code)
 	}
-	if code := kumo.do("GET", "/v1/internal/folders?path="+url.QueryEscape(atRef(mac)+":~"), nil, nil); code != 403 {
+	if code := kumo.do("GET", "/v1/internal/folders?path="+url.QueryEscape(atComputer(mac, "~")), nil, nil); code != 403 {
 		t.Fatalf("a guest's own, by another: %d", code)
 	}
 	if err := l.s.usesComputer(web(guest.Login, true), mac); err != nil {
@@ -510,10 +510,10 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	if code := pad.do("PUT", "/v1/internal/apps/"+mac+"/owner", api.SetOwner{Clear: true}, nil); code != 200 {
 		t.Fatalf("owner transfer: %d", code)
 	}
-	if code := otae.do("GET", "/v1/internal/folders?path="+url.QueryEscape(atRef(mac)+":~"), nil, nil); code != 403 {
+	if code := otae.do("GET", "/v1/internal/folders?path="+url.QueryEscape(atComputer(mac, "~")), nil, nil); code != 403 {
 		t.Fatalf("nobody's, by one not a guest: %d", code)
 	}
-	if code := pad.do("GET", "/v1/internal/folders?path="+url.QueryEscape(atRef(mac)+":~"), nil, nil); code != 403 {
+	if code := pad.do("GET", "/v1/internal/folders?path="+url.QueryEscape(atComputer(mac, "~")), nil, nil); code != 403 {
 		t.Fatalf("nobody's, by a guest: %d", code)
 	}
 }

@@ -22,7 +22,7 @@ func TestCardAndSubjectRestoreShadow(t *testing.T) {
 	}
 
 	card := CardOf("s1", ask)
-	if len(card.Summary) == 0 || card.Summary[0] != "host@Kumo-2:/home/iridium/app.go" {
+	if len(card.Summary) == 0 || card.Summary[0] != "/@ir/host@Kumo-2/home/iridium/app.go" {
 		t.Fatalf("card summary: %+v", card.Summary)
 	}
 	for _, s := range card.Summary {
@@ -30,7 +30,7 @@ func TestCardAndSubjectRestoreShadow(t *testing.T) {
 			t.Fatalf("shadow leaked in card summary: %q", s)
 		}
 	}
-	if got := subjectOf(ask); got != "host@Kumo-2:/home/iridium/app.go" {
+	if got := subjectOf(ask); got != "/@ir/host@Kumo-2/home/iridium/app.go" {
 		t.Fatalf("subjectOf: %q", got)
 	}
 	// Crucial: original driver input map must NOT be mutated (Claude Answer needs shadow updatedInput).

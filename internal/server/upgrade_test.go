@@ -587,6 +587,13 @@ func TestUpgradeAtPlaces(t *testing.T) {
 	if m, _, err := b.s.st.ChannelMessage(ch, seq); err != nil || m.Text != want {
 		t.Fatalf("got %q %v\nwant %q", m.Text, err, want)
 	}
+	wantIr := "[ir](ir:folder//@ir/host@" + own + "/~/ir) [x](ir:folder//@ir/host@" + own + "/x) [o](ir:folder//@ir/host@otae/srv) [m](ir:folder//@ir/mac@" + own + "/Users/k) [p](ir:folder//@ir/host@" + own + "/home/k) [s](<ir:folder//@ir/host@" + own + "/a b>) " +
+		"[a](ir:folder//@ir/host@" + own + "/y) [b](ir:folder//@ir/host@otae/z) [c](ir:folder//@ir/mac@otae/w) [d](ir:folder//@ir/host@" + own + "/C/win) host:/plain"
+	_ = b.s.st.Keep(upgradePrefix+"0.3.0-ir-places", "")
+	b.s.upgrade(gatedUpgrades)
+	if m, _, err := b.s.st.ChannelMessage(ch, seq); err != nil || m.Text != wantIr {
+		t.Fatalf("0.3.0-ir-places got %q %v\nwant %q", m.Text, err, wantIr)
+	}
 }
 
 // A computer paired before its type was kept (its hello alone marks it) is given the type

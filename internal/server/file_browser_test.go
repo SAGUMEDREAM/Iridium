@@ -125,7 +125,7 @@ func TestFileBrowserScope(t *testing.T) {
 	l.s.fileRoutes(mux, false)
 	req := func(t *testing.T, route, machine, path string, want int) *httptest.ResponseRecorder {
 		t.Helper()
-		path = atRef(machine) + ":" + path
+		path = atComputer(machine, path)
 		raw := "/v1/internal/web/files" + route + "?" + url.Values{"path": {path}}.Encode()
 		r := httptest.NewRequest(http.MethodGet, raw, nil)
 		if route == "/content" {
@@ -145,7 +145,7 @@ func TestFileBrowserScope(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
 			t.Fatalf("listing at %q: %v", machine, err)
 		}
-		want := atRef(machine) + ":" + dir // answered as a place (<computer>@<node>:<path>)
+		want := atComputer(machine, dir) // answered as a place (/@ir/<computer>@<node>/<path>)
 		if !list.Open || filepath.FromSlash(list.Path) != want || len(list.Entries) != 1 || list.Entries[0].Name != name {
 			t.Fatalf("folder at %q: %+v, want %s with %s", machine, list, dir, name)
 		}

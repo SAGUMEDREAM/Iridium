@@ -3,7 +3,7 @@
 // in inline code).
 import { codeFences, codeParts } from "./codeparts";
 import { type Agent, type Device, type Session, SourceIridium } from "../api/types.gen";
-import { cutAt, splitPlace } from "../places";
+import { cutAt, joinPlace, splitPlace } from "../places";
 import { titleOf } from "../ui";
 import { LINK } from "./gallery-lib";
 
@@ -114,8 +114,8 @@ const SID_ONLY = new RegExp(`^${LINK_SID}$`);
 
 /** A session or a place named in words (docs/plan.md "@", 2026-11-12): a link of Iridium's in the
  *  words where it was put, the same written by you and by an agent. A session [title](ir:session/<id>),
- *  its id or the start of one; a place [name](ir:folder/<computer>@<node>:<path>)
- *  (ir:folder/host@Kumo-2:/home/otae/ir, ir:folder/otae-2@Kumo-2:C:\Code\Ds), the path as that
+ *  its id or the start of one; a place [name](ir:folder//@ir/<computer>@<node>/<path>)
+ *  (ir:folder//@ir/host@Kumo-2/home/otae/ir, ir:folder//@ir/otae-2@Kumo-2/C/Code/Ds), the path as that
  *  computer writes it, <…> round it when it has a space or a bracket. A place's at: its prefix as
  *  written; machine: its computer at this node (none: the host); node: another Iridium it is at.
  *  agent: a session's agent where known without the list (an ir new step's). text: the link as
@@ -164,7 +164,7 @@ export const sessionLink = (title: string, id: string) => `[${sayable(title)}](i
 /** How words name a place: by its prefix (at: "<computer>@<node>", atNode) and its path as that
  *  computer writes it. */
 export function placeLink(name: string, path: string, at: string): string {
-  const url = `ir:folder/${`${at}:${path}`.replace(/[<>\n]/g, "")}`;
+  const url = `ir:folder/${joinPlace(at, path).replace(/[<>\n]/g, "")}`;
   return `[${sayable(name) || "/"}](${/[\s()]/.test(url) ? `<${url}>` : url})`;
 }
 

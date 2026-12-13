@@ -105,7 +105,7 @@ export function GroupCard({ g, made, link, done, edit }: { edit: () => void; g: 
   // Each agent's lamp as the row carries it (ChannelAgent.status: lit for this channel alone).
   const working = g.sessions.filter((s) => BUSY.has(channelLamp(lampOf(s), (s.agents ?? []).flatMap((a) => (a.status ? [a.status] : []))))).length;
   const at = g.m ?? g.host;
-  // The path as a place is written (places.ts formatPlace): "<computer>@<node>:<path>".
+  // The path as a place is written (places.ts formatPlace): "/@ir/<computer>@<node>/<path>".
   const sp = shownPath(g.root, g.m ? [g.m] : []);
   const path = formatPlace({ machine: g.m?.id, path: sp.real }, (id) => (id && g.m?.name ? atNode(g.m.name) : undefined));
   const copy = () => void navigator.clipboard.writeText(path).then(() => toast(t("toast.copied")), (e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));

@@ -1,9 +1,9 @@
 # Errors: {code, message}.
 # {id}, channel_id: an id, or its unique start; your session's id and your channel's are in your context. person only: not an agent.
-# A path or folder (a place) is written <computer>@<node>:<path>, a node's host host@<node>:<path> (this Iridium's name: GET internal/apps ownName; the others linked here: GET internal/nodes); a computer by its name or id. Another Iridium's host: the folders of the folder groups it shares with this one, read only (in a turn its person called, its host, and <computer>@<node>:<path> a computer of that person's there). A relative path goes from your working folder on the machine you run on, from the home elsewhere; ~ and ~/x the home. Names unknown: 422 no_such_computer or no_such_node; not connected: 409 offline.
+# A path or folder (a place) is written /@ir/<computer>@<node>/<path>, a node's host /@ir/host@<node>/<path> (this Iridium's name: GET internal/apps ownName; the others linked here: GET internal/nodes); Windows drive C: as /C/; a computer by its name or id. Another Iridium's host: the folders of the folder groups it shares with this one, read only (in a turn its person called, its host, and /@ir/<computer>@<node>/<path> a computer of that person's there). ~ and ~/x the home; ./x relative (from your working folder on the machine you run on, from the home elsewhere). Names unknown: 422 no_such_computer or no_such_node; not connected: 409 offline.
 
 # common
-channel.create {_data.agent?, _data.cwd, _data.text?, _data.model?, _data.mode?, _data.effort?, _data.preset?, _data.attach?, _data.role?, _data.nick?, _data.persona?, _data.avatar?, data.name?, data.parent_id?, guild_id?} -> Channel  make a channel (a row in the list), with _data.agent that agent started in it as its first member; its id is the channel's, not the agent's session's; you are in it, as whoever makes a group is; _data.cwd=<computer>@<node>:. your folder. Another agent to work with in this chat: invite it instead (POST internal/channels/{id}/members)
+channel.create {_data.agent?, _data.cwd, _data.text?, _data.model?, _data.mode?, _data.effort?, _data.preset?, _data.attach?, _data.role?, _data.nick?, _data.persona?, _data.avatar?, data.name?, data.parent_id?, guild_id?} -> Channel  make a channel (a row in the list), with _data.agent that agent started in it as its first member; its id is the channel's, not the agent's session's; you are in it, as whoever makes a group is; _data.cwd=/@ir/<computer>@<node>/. your folder. Another agent to work with in this chat: invite it instead (POST internal/channels/{id}/members)
   data.parent_id: the session it hangs under on the page (its launcher). Not given: the session your ir runs in, so one you start is your child: listed under you, archived with you. To start one of its own: PATCH internal/sessions/<its session> detach:=true after.
   _data.cwd: a place; at a computer, a channel with no agent only: agents run on this Iridium's host.
   guild_id: a folder group's id (guild.list); not given: the deepest group holding its folder, else a new one of its folder.
@@ -158,7 +158,7 @@ GET internal/shell/{run}?from - -> {data, next, done, code?, signal?, err?}  out
 DELETE internal/shell/{run} - -> {ok}  stop a command line
 
 # groups and folders
-GET internal/folders?path - -> Folders  subfolders; path a place (its home: <computer>@<node>:), path and parent answered so  view=path,parent,folders
+GET internal/folders?path - -> Folders  subfolders; path a place (its home: /@ir/<computer>@<node>), path and parent answered so  view=path,parent,folders
 POST internal/folders {path, name} -> {path}  make a folder; path a place
 PUT internal/computers/local/{agent}/config {sync?, path?} -> ComputerAgentState  an agent's settings on Iridium's own computer (sync new sessions, manual path)
 GET internal/external/sessions?q&limit - -> ExternalSession[]  search unsynced sessions in external host apps on demand
