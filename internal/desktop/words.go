@@ -27,6 +27,8 @@ var enWords = map[string]string{
 	"已断开":        "Disconnected",
 	"打开 Iridium": "Open Iridium",
 	"待办":         "Inbox",
+	"收件箱与收藏":     "Inbox & Favorites",
+	"收件箱与收藏…":    "Inbox & Favorites…",
 	"添加服务器":      "Add server",
 	"添加服务器…":     "Add server…",
 	"退出":         "Quit",

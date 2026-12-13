@@ -40,9 +40,8 @@ import { jeb } from "./fun";
 import { agentName, ago, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, own, sessionStatusText, statusText, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, PopSurface } from "./ui";
 import { AppName } from "./appkey";
 import { isMaking, MAKING, patchSessions, wasFlip } from "./pending";
-import { clearFavorites, favoriteAt, inOpenFavorites, isFavorite, placeFavorite, setFavorite, setFavoritesColor, setFavoritesName, useFavorites, useFavoritesColor, useFavoritesName } from "./favorites";
+import { clearFavorites, inOpenFavorites, isFavorite, placeFavorite, setFavorite, setFavoritesColor, setFavoritesName, useFavorites, useFavoritesColor, useFavoritesName } from "./favorites";
 import type { SideRow } from "./api/types.gen";
-import { crossAhead, crossAway, crossBehind, crossDrop, crossOf, crossOpen, crossOrder, crossShow, onInboxAsked, others, takeInbox, useSides, type CrossRowOf, type SideServer } from "./side";
 import { PLACE_DRAG, SESSION_DRAG } from "./chat/refs";
 import { atOf, badge, isQuiet, markAllRead, markRead, onUnread, setQuiet, unreadOf, useAt, useQuiet, useUnread } from "./unread";
 import { Face, FaceStack, type StackMember } from "./chat/channel/face";
@@ -269,15 +268,6 @@ export function Sidebar(p: Props) {
     const s = everyone?.find((x) => x.id === id) ?? farRows.find((x) => x.id === id);
     return s && !s.archived && !s.subagent ? [s] : [];
   });
-  // In the desktop app, the other Iridiums' 收藏 (side.ts), as the app reads them from each.
-  const sides = useSides();
-  const otherFavs = others(sides).some((x) => (x.side?.favs.length ?? 0) > 0);
-  // A row of another Iridium's group dropped among them: that Iridium's order, by the app.
-  const placeCross = (srv: SideServer) => (dragged: string, target: string, edge: Edge) => {
-    const ids = (srv.side?.favs ?? []).map((r) => `${srv.url}#${r.id}`);
-    if (!ids.includes(dragged)) return;
-    void crossOrder(srv.url, favoriteAt(ids, dragged, target, edge).map((k) => k.slice(srv.url.length + 1)));
-  };
   const favOpen = p.expanded(FAV);
   // 收藏 held over the list (pinned, as at first) or scrolling with it: its head's pin, on hover
   // where a folder's "+" is (otae-c #882), kept on this device.
@@ -304,20 +294,9 @@ export function Sidebar(p: Props) {
     setFavFits(fits);
     if (!fits && favPinned) l.scrollTop = 0;
   });
-  // Five shown, the rest folded under "还有 N 个" as a folder's are (otae-c #886; FOLD_SHOW, opened
-  // FOLD_STEP a press): this one's first, then the other Iridiums'. The open one and those at
-  // work or waiting on me stay shown, as in a folder.
-  const favRows = [
-    ...favs.map((s) => ({ k: `fav:${s.id}`, stays: stays(s), peeks: peeks(s), s })),
-    ...others(sides).flatMap((x) => {
-      const rows = foldActivity(x.side);
-      return (x.side?.favs ?? []).map((r) => {
-        const state = rows.get(r.id);
-        const peek = state === "active" || state === "done";
-        return { k: `fav:${x.url}#${r.id}`, stays: peek, peeks: peek, x, r };
-      });
-    }),
-  ];
+  // Five shown, the rest folded under "还有 N 个" as a folder's are (FOLD_SHOW, opened FOLD_STEP
+  // a press). The open one and those at work or waiting on me stay shown, as in a folder.
+  const favRows = favs.map((s) => ({ k: `fav:${s.id}`, stays: stays(s), peeks: peeks(s), s }));
   const favMore = p.more(FAV);
   const favCut = (n: number) => {
     if (favRows.length <= n + 1) return { shown: favRows, rest: 0 };
@@ -410,9 +389,7 @@ export function Sidebar(p: Props) {
     void patchSessions(id, { order: at.order, ...(at.pinned !== !!s.pinned ? { pinned: at.pinned } : {}) }).catch((e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
   }, []);
   // Among my favorites: one of them moved, or one from anywhere put there.
-  // Another Iridium's row (its key "<url>#<id>", CrossRow) is not one of this one's: dropped among
-  // these, it stays where it was, not put here by a key no session has.
-  const placeFav = useCallback((id: string, target: Session, edge: Edge) => void (!crossKey(id) && placeFavorite(id, target.id, edge)), []);
+  const placeFav = useCallback((id: string, target: Session, edge: Edge) => void placeFavorite(id, target.id, edge), []);
   // A folder put (dragged, pinned): shown so at once, then told the server.
   const putFolder = useCallback((path: string, at: (was: Places) => { order?: number; pinned?: boolean }) => {
     const was = getCarried<Guilds>("guilds") ?? NO_GUILDS;
@@ -712,28 +689,26 @@ export function Sidebar(p: Props) {
     </div>
   );
 
-  const favRow = (x: (typeof favRows)[number]) =>
-    "s" in x && x.s ? (
-      <SessionRow
-        key={x.k}
-        s={x.s}
-        depth={0}
-        flip={x.k}
-        selected={p.selected === x.s.id}
-        onSelect={p.onSelect}
-        chatCode={p.chatCode}
-        kidsAt={!!p.tree.kids.get(x.s.id)?.length || !!p.tree.runs.get(x.s.id)?.length}
-        asked={asked.has(x.s.id)}
-        lane={FAV}
-        anyLane
-        place={placeFav}
-      />
-    ) : "r" in x && x.r ? (
-      <CrossRow key={x.k} row={x.r} srv={x.x} lane={`fav:${x.x.url}`} place={placeCross(x.x)} />
-    ) : null;
+  const favRow = (x: (typeof favRows)[number]) => (
+    <SessionRow
+      key={x.k}
+      s={x.s}
+      depth={0}
+      flip={x.k}
+      selected={p.selected === x.s.id}
+      onSelect={p.onSelect}
+      chatCode={p.chatCode}
+      kidsAt={!!p.tree.kids.get(x.s.id)?.length || !!p.tree.runs.get(x.s.id)?.length}
+      asked={asked.has(x.s.id)}
+      lane={FAV}
+      anyLane
+      place={placeFav}
+    />
+  );
   const favMoreShown = favRest > 0 || (favOpen && favFold.less);
-  // 收藏's part: over the list, or (unpinned, otae-c #882) the list's first, scrolling with it.
-  const favPart = (favs.length > 0 || otherFavs) && (
+  // 收藏's part: hidden completely when empty (no favorites on this server); otherwise shown at
+  // the top of the list (pinned or scrolling with it).
+  const favPart = favs.length > 0 && (
       <div ref={favBlock} data-held={(favPinned && favFits) || undefined} className={cn("-mx-2 flex flex-col px-2", favPinned && favFits && "sticky top-0 z-[5] bg-[var(--row-bg,var(--paper))]")}>
         <div className="shrink-0 pt-1">
           <FavHead open={favOpen} prepare={nextFav} onToggle={() => p.toggle(FAV)} first={favs[0]?.id ?? ""} pinned={favPinned} onPin={pinFavs} />
@@ -806,7 +781,7 @@ export function Sidebar(p: Props) {
             )}
           </div>
         )}
-        {!p.tree.top.length && !favs.length && !otherFavs && <Empty />}
+        {!p.tree.top.length && !favs.length && <Empty />}
       </div>
       {!p.noFoot && <Foot me={p.me} />}
     </aside>
@@ -999,7 +974,6 @@ function setLoose(l: Need[]) {
 function useInboxData() {
   useLang();
   const own = useCarried<Side>("side");
-  const sides = useSides();
   const loose = useLoose();
   const everyone = useList();
   const byId = new Map((everyone ?? []).map((s) => [s.id, s] as const));
@@ -1009,23 +983,17 @@ function useInboxData() {
   const askedNow = new Set((own?.needs ?? []).flatMap((r) => (r.asked ? [r.id] : [])));
   const done = here(own?.done);
   const going = here(own?.running);
-  const xNeeds = crossOf(sides, "needs");
-  const xDone = crossOf(sides, "done");
-  const xGoing = crossOf(sides, "running");
-  const xAsks = others(sides).filter((x) => (x.side?.asks ?? 0) > 0);
-  // Its asks of no row as the server counts them (as the others'), the page's own till it has.
-  const n = (own ? own.asks ?? 0 : loose.length) + needs.length + xNeeds.length + xAsks.reduce((m, x) => m + (x.side?.asks ?? 0), 0);
-  const doneN = done.length + xDone.filter(({ row }) => row.unread !== 0).length;
+  const n = (own ? own.asks ?? 0 : loose.length) + needs.length;
+  const doneN = done.length;
   const unreadDone = done.filter((s) => unreadOf(s.id) > 0);
   const lit = new Set((own?.running ?? []).flatMap((r) => (r.lamp === "running" ? [r.id] : [])));
-  return { loose, needs, askedNow, done, going, xNeeds, xDone, xGoing, xAsks, n, doneN, unreadDone, lit };
+  return { loose, needs, askedNow, done, going, n, doneN, unreadDone, lit };
 }
 
 /** Inbox list body shared between the desktop PopSurface and the mobile bottom Sheet. */
 export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | "chatCode"> & { close: () => void; sheet?: boolean }) {
-  const { loose, needs, askedNow, done, going, xNeeds, xDone, xGoing, xAsks, n, unreadDone, lit } = useInboxData();
+  const { loose, needs, askedNow, done, going, n, unreadDone, lit } = useInboxData();
   const row = (s: Session, asked = false) => <SessionRow key={`in:${s.id}`} s={s} depth={0} flip={`in:${s.id}`} selected={p.selected === s.id} onSelect={p.onSelect} chatCode={p.chatCode} asked={asked} kidsAt={lit.has(s.id)} />;
-  const cross = (c: CrossRowOf) => <CrossRow key={`in:${c.srv.url}#${c.row.id}`} row={c.row} srv={c.srv} view="inbox" done={p.close} />;
   const readAll = () => void Promise.all(unreadDone.map((s) => markRead(s.id))).catch((e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
   return (
     <div
@@ -1034,7 +1002,7 @@ export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" |
       className={cn("flex flex-col", p.sheet && "no-bar h-full overflow-y-auto px-2 pb-2")}
       onClickCapture={(e) => (e.target as Element).closest("[data-flip]") && p.close()}
     >
-      {loose.length + needs.length + xNeeds.length + xAsks.length > 0 && <InboxPart tone="bg-need" label={t("inbox.needs")} />}
+      {loose.length + needs.length > 0 && <InboxPart tone="bg-need" label={t("inbox.needs")} />}
       {loose.map((c) => (
         <Row
           key={`in:c:${c.id}`}
@@ -1054,11 +1022,7 @@ export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" |
         />
       ))}
       {needs.map((s) => row(s, askedNow.has(s.id)))}
-      {xNeeds.map(cross)}
-      {xAsks.map((x) => (
-        <ServerHead key={`in:asks:${x.url}`} srv={x} note={t("side.asks", { n: x.side?.asks ?? 0 })} />
-      ))}
-      {done.length + xDone.length > 0 && (
+      {done.length > 0 && (
         <InboxPart
           tone="bg-ink-4"
           label={t("inbox.done")}
@@ -1074,35 +1038,21 @@ export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" |
         />
       )}
       {done.map((s) => row(s))}
-      {xDone.map(cross)}
-      {going.length + xGoing.length > 0 && <InboxPart tone="bg-run" label={t("inbox.running")} />}
+      {going.length > 0 && <InboxPart tone="bg-run" label={t("inbox.running")} />}
       {going.map((s) => row(s))}
-      {xGoing.map(cross)}
-      {!n && !done.length && !going.length && !xDone.length && !xGoing.length && <p className="m-0 px-2 py-6 text-center text-sm text-ink-4">{t("inbox.empty")}</p>}
+      {!n && !done.length && !going.length && <p className="m-0 px-2 py-6 text-center text-sm text-ink-4">{t("inbox.empty")}</p>}
     </div>
   );
 }
 
-/** 待办 (otae-c #729, #815): requests counted in amber, otherwise unread completions in grey,
- *  here and at the app's other Iridiums. On desktop, opens a PopSurface popover; on mobile
- *  (when onToggleSheet is provided), slides up the unified bottom Sheet and bottom dock instead. */
+/** 待办 (otae-c #729, #815): requests counted in amber, otherwise unread completions in grey.
+ *  On desktop, opens a PopSurface popover; on mobile (when onToggleSheet is provided), slides up
+ *  the unified bottom Sheet and bottom dock instead. */
 export function InboxKey(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | "chatCode"> & { dock?: boolean; active?: boolean; onToggleSheet?: () => void }) {
   const [open, setOpen] = useState(false);
   const { n, doneN } = useInboxData();
   const inbox = t("nav.inbox");
   const label = n ? `${inbox}, ${badge(n)}` : doneN ? `${inbox}, ${t("inbox.done")} ${badge(doneN)}` : inbox;
-  const toggleRef = useRef(p.onToggleSheet);
-  toggleRef.current = p.onToggleSheet;
-  // The tray's 待办 pressed (side.ts onInboxAsked).
-  useEffect(
-    () =>
-      onInboxAsked(() => {
-        if (!takeInbox()) return;
-        if (toggleRef.current) toggleRef.current();
-        else setOpen(true);
-      }),
-    [],
-  );
 
   const btnClass = p.dock
     ? cn(
@@ -1573,7 +1523,7 @@ function FavHead({ open, prepare, onToggle, first, pinned, onPin }: { open: bool
           ...lp,
           onContextMenu: (e: React.MouseEvent) => !lp.onContextMenu(e) && own(e) && (e.preventDefault(), setAt({ x: e.clientX, y: e.clientY })),
           onClickCapture: lp.onClickCapture,
-          ...dropTarget("ws", FAV, FAV_HEAD, () => {}, { kind: "s", lane: ANY, line: dropMark({ kind: "ws", id: FAV, lane: FAV_HEAD }), edge: "bottom", drop: (d) => void (!crossKey(d.id) && placeFavorite(d.id, first, "top")) }),
+          ...dropTarget("ws", FAV, FAV_HEAD, () => {}, { kind: "s", lane: ANY, line: dropMark({ kind: "ws", id: FAV, lane: FAV_HEAD }), edge: "bottom", drop: (d) => void placeFavorite(d.id, first, "top") }),
         }}
       />
       <Menu.Root open={at !== null} onOpenChange={(o) => !o && setAt(null)}>
@@ -1682,154 +1632,6 @@ function RowFace({ s, group, one, unread, quiet, wine }: { s: Session; group?: S
         </span>
       )}
     </span>
-  );
-}
-
-/** Another Iridium's face, as a machine's is after a row's name (MachineFace): its own, else its
- *  name's first letter. */
-function ServerFace({ srv, size = 14, className }: { srv: { title: string; face?: string; local?: boolean }; size?: number; className?: string }) {
-  return srv.face ? (
-    <img src={srv.face} alt="" width={size} height={size} className={cn("shrink-0 rounded-full object-cover", className)} />
-  ) : (
-    <span className={cn("grid shrink-0 place-items-center rounded-full g-disc text-[length:calc(9px*var(--s))] leading-none font-semibold text-ink-2", className)} style={{ width: size, height: size }}>
-      {srv.local ? "Ir" : [...srv.title][0]?.toUpperCase()}
-    </span>
-  );
-}
-
-/** Whether a dragged row's id is another Iridium's (CrossRow's "<url>#<id>"). */
-const crossKey = (id: string) => id.includes("#");
-
-/** A row of another Iridium (side.ts), as a session's row is drawn (SessionRow): its face
- *  (fetched by the app) or its agent's mark, its unread count on it, its Iridium's face at its
- *  foot (otae-c #821: no head over each Iridium's), its name, who said what last, its time or its
- *  lamp. Pressed, that Iridium is shown at it (in the view it was pressed in, inbox: 待办's); its
- *  menu: 打开, 在新窗口打开, 取消收藏 (a favorite's). Dragged among its Iridium's, it moves there
- *  (lane: theirs). */
-function CrossRow({ row, srv, lane, place, view, done }: { row: SideRow; srv: SideServer; lane?: string; place?: (dragged: string, target: string, edge: Edge) => void; view?: "inbox"; done?: () => void }) {
-  useLang();
-  const now = useMinute();
-  const [menuAt, setMenuAt] = useMenuAt();
-  const anchor = usePointAnchor(menuAt);
-  const k = `${srv.url}#${row.id}`;
-  const busy = BUSY.has(row.lamp);
-  const unread = row.unread ?? 0;
-  const fresh = unread > 0 && (!row.quiet || !!row.at) && row.lamp === "idle";
-  const when = row.updatedAt > 0 && <span className={cn("text-xs whitespace-nowrap tabular-nums", fresh ? "font-medium text-ink" : "text-ink-4")}>{ago(row.updatedAt, now, true)}</span>;
-  const dim = useDragged("s", k);
-  const open = () => (void crossOpen(srv.url, row.id, view), done?.());
-  // Its chat fetched ahead in its Iridium's page, as this one's rows are (side.ts crossAhead): the
-  // switch there then shows it whole at once (otae-c #558: pressed, it came in steps).
-  const rest = useRef<number | undefined>(undefined);
-  useEffect(() => () => clearTimeout(rest.current), []);
-  const hover = {
-    onPointerMove: (e: React.PointerEvent) => {
-      if (e.pointerType !== "mouse") return;
-      clearTimeout(rest.current);
-      rest.current = window.setTimeout(() => crossAhead(srv.url, row.id), 100);
-    },
-    onPointerLeave: () => (clearTimeout(rest.current), crossBehind(srv.url)),
-    onPointerDown: () => (clearTimeout(rest.current), crossAhead(srv.url, row.id, true)),
-  };
-  const items: MenuItem[] = [
-    { icon: <ChevronRight size={15} />, label: t("menu.openHere"), run: open },
-    { icon: <Copy size={15} />, label: t("menu.openWindow"), run: () => void crossAway(srv.url, row.id) },
-    ...(view ? [] : [{ icon: <BookmarkMinus size={15} />, label: t("menu.unfavorite"), run: () => void crossDrop(srv.url, row.id) }]),
-  ];
-  const last = row.last ? (row.last.role === "user" ? row.last.text : `${row.last.nick || agentName(row.agent as Agent)}: ${row.last.text}`) : "";
-  const face = row.face ? (
-    <img src={row.face} alt="" draggable={false} className="size-9 rounded-face object-cover" />
-  ) : row.faces?.length ? (
-    <span className="relative block size-9 shrink-0">
-      {row.faces.slice(0, 2).map((f, i) => (
-        <span key={i} className={cn("absolute grid size-6 place-items-center overflow-hidden rounded-face bg-fill", i ? "right-0 bottom-0" : "top-0 left-0")} style={{ boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
-          {f ? <img src={f} alt="" draggable={false} className="size-6 object-cover" /> : <Logo agent={(row.agents?.[i] ?? row.agent) as Agent} size={15} />}
-        </span>
-      ))}
-    </span>
-  ) : (
-    <Logo agent={row.agent as Agent} size={20} />
-  );
-  return (
-    <>
-      <Row
-        depth={0}
-        flip={`${view ? "in" : "fav"}:${k}`}
-        selected={false}
-        onClick={open}
-        aria={`${row.title || t("session.new")}, ${srv.title}${unread ? `, ${t("status.unreadCount", { n: badge(unread) })}` : ""}`}
-        icon={
-          <span className={cn("face-c relative grid size-9 place-items-center rounded-face", !row.faces?.length && "g-disc")}>
-            {face}
-            {unread > 0 && (
-              <span
-                className={cn("g-pop absolute -top-1 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[length:calc(10px*var(--s))] leading-none font-semibold tabular-nums", row.quiet && !row.at ? "bg-ink-4" : "bg-err")}
-                style={{ color: "rgb(255 255 255 / 0.92)", boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}
-              >
-                {badge(unread)}
-              </span>
-            )}
-            <span className="absolute -right-1 -bottom-1 grid rounded-full" style={{ boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
-              <ServerFace srv={srv} size={14} />
-            </span>
-          </span>
-        }
-        label={<Marked color={row.color}>{row.untitled ? <span className="text-ink-3">{t("session.new")}</span> : <span className={jeb(row.title)}>{row.title}</span>}</Marked>}
-        end={busy || row.lamp !== "idle" ? <Lamp status={row.lamp} /> : when || undefined}
-        sub={
-          <>
-            {row.at && <span className="text-err">{t(row.at === "all" ? "row.atAll" : "row.atMe")} </span>}
-            {row.needs ? <span className="text-need">{row.needs}</span> : last}
-          </>
-        }
-        face
-        dim={dim}
-        extra={{
-          ...hover,
-          onContextMenu: (e: React.MouseEvent) => {
-            if (!own(e)) return;
-            e.preventDefault();
-            setMenuAt({ x: e.clientX, y: e.clientY });
-          },
-          ...(lane && place
-            ? {
-                draggable: fine(),
-                onDragStart: (e: React.DragEvent) => {
-                  e.dataTransfer.setData("text/plain", row.title);
-                  e.dataTransfer.effectAllowed = "move";
-                  startDrag({ kind: "s", id: k, lane }, e.currentTarget as HTMLElement);
-                },
-                onDragEnd: endDrag,
-                ...dropTarget("s", k, lane, (d: Dragged, edge) => place(d.id, k, edge)),
-              }
-            : {}),
-        }}
-      />
-      <Menu.Root open={menuAt !== null} onOpenChange={(o) => !o && setMenuAt(null)}>
-        <MenuPortal>
-          <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
-            <MenuItems items={items} />
-          </Menu.Positioner>
-        </MenuPortal>
-      </Menu.Root>
-    </>
-  );
-}
-
-/** Another Iridium's head over its rows in 收藏 (and its asks of no row in 收件箱): its face and
- *  name; not logged in to, or its stream down, said at its right, faded. Pressed, it is shown. */
-function ServerHead({ srv, note, count }: { srv: SideServer; note?: string; count?: number }) {
-  const off = srv.out || !srv.up;
-  return (
-    <Row
-      depth={0}
-      head
-      flip={`srv:${srv.url}`}
-      onClick={() => void crossShow(srv.url)}
-      icon={<ServerFace srv={srv} size={16} />}
-      label={<span className={cn("text-sm", off ? "text-ink-4" : "text-ink-2")}>{srv.title}</span>}
-      end={note ? <span className="text-xs text-ink-4">{note}</span> : count ? <Count n={count} /> : srv.out ? <span className="text-xs text-ink-4">{t("side.out")}</span> : !srv.up ? <span className="text-xs text-ink-4">{t("side.down")}</span> : undefined}
-    />
   );
 }
 

@@ -303,15 +303,9 @@ func (u *ui) showPane(m *mainWin, address string, p *pane) {
 	m.win.Focus()
 	p.view.Load().Focus()
 	u.redraw()
-	// What it was told while hidden it did not take (otae-c #513: another Iridium's favorites came
-	// while this page was hidden; shown, it had none): the sides again, now it is shown; this page
-	// alone, the others as they were (#558).
-	u.sideFresh(p.page())
-	u.sideTell()
 }
 
-// showHome shows the app's own page in the main window, at part view (who, add, local,
-// grant:<address>).
+// showHome shows the app's own page in the main window, at part view (who, add).
 func (u *ui) showHome(view string) {
 	m := u.mainWindow()
 	if m == nil {
@@ -646,6 +640,11 @@ func (u *ui) paintPaper() {
 	var vs []*mygo.WebView
 	if u.main != nil {
 		if v := u.main.home.view.Load(); v != nil {
+			vs = append(vs, v)
+		}
+	}
+	if u.hub != nil {
+		if v := u.hub.view.Load(); v != nil {
 			vs = append(vs, v)
 		}
 	}

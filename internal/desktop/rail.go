@@ -58,12 +58,14 @@ type railLamps struct {
 
 // railState is the rail as drawn: its Iridiums, which is shown, and the colors.
 type railState struct {
-	items []railItem
-	line  int    // the line after this many (this computer's); 0: none
-	shown string // the Iridium shown; "": the app's own page
-	view  string // the app's own page's part, shown
-	pal   railPalette
-	zoom  float32 // the pages': the gear kept level with their sidebar's foot
+	items   []railItem
+	line    int    // the line after this many (this computer's); 0: none
+	shown   string // the Iridium shown; "": the app's own page
+	view    string // the app's own page's part, shown
+	hubOpen bool   // the standalone Inbox & Favorites window is open
+	todo    int    // total pending todo items across all servers
+	pal     railPalette
+	zoom    float32 // the pages': the gear kept level with their sidebar's foot
 }
 
 // railEdit is a name being given in the rail (改名), main thread only.
@@ -169,7 +171,7 @@ func (u *ui) railRefresh() {
 		u.mu.Unlock()
 		var rail *railState
 		if len(c.Servers) > 0 {
-			rail = &railState{shown: shown, view: view, pal: railDay}
+			rail = &railState{shown: shown, view: view, hubOpen: u.hubOpen(), todo: u.todoN(), pal: railDay}
 			if railDark(c) {
 				rail.pal = railNight
 			}
@@ -615,7 +617,8 @@ func (m *mainWin) railView(c *mui.Context, u *ui, r *railState) {
 		}
 		m.railKey(c.Key("add"), u, r, iconPlus, say("添加服务器"), "add")
 		mui.Spacer(c).Grow(1)
-		m.railKey(c.Key("local"), u, r, iconSettings, say("客户端设置"), "local")
+		m.railHubKey(c.Key("hub"), u, r)
+		m.railActionKey(c.Key("settings"), r, iconSettings, say("客户端设置"), false, func() { go u.openAppSettings("") })
 	})
 	mui.Box(c).Width(1).Background(p.edge)
 }
@@ -726,7 +729,7 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 		}
 		menu.Separator()
 		if menu.Item(say("授权操作")).Disabled(it.local || !it.loggedIn).Chosen() {
-			go u.showHome("grant:" + url)
+			go u.openAppSettings(url)
 		}
 		if menu.Item(say("改名")).Chosen() {
 			m.edit = railEdit{url: url, open: true, text: strings.TrimSuffix(it.label, " · "+say("未登录"))}
@@ -772,10 +775,15 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 // Ctrl+Shift+Tab the one before (ir:rail:next, prev). GTK keeps Ctrl+Tab from a menu's keys.
 const railKeysJS = `addEventListener("keydown",function(e){if(e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key==="Tab"){e.preventDefault();e.stopPropagation();var w=window._wails;if(w&&w.invoke)w.invoke("ir:rail:"+(e.shiftKey?"prev":"next"))}},true);`
 
-// railKey draws one of the rail's keys for the app's own page: + (添加服务器), 设置.
+// railKey draws a rail key that opens a view of the app's own page (+ 添加服务器).
 func (m *mainWin) railKey(c *mui.Context, u *ui, r *railState, icon *mui.SVG, label, view string) {
+	on := r.shown == "" && r.view == view
+	m.railActionKey(c, r, icon, label, on, func() { go u.showHome(view) })
+}
+
+// railActionKey draws a rail button with tooltip and click action.
+func (m *mainWin) railActionKey(c *mui.Context, r *railState, icon *mui.SVG, label string, on bool, run func()) {
 	p := r.pal
-	on := r.shown == "" && (r.view == view || view == "local" && strings.HasPrefix(r.view, "grant:"))
 	slot := mui.Box(c).Size(railW, railSlot)
 	hover := slot.Hovered()
 	radius := slot.Animate("r", map[bool]float32{true: 12, false: railIcon / 2}[on || hover], 140*time.Millisecond)
@@ -796,7 +804,46 @@ func (m *mainWin) railKey(c *mui.Context, u *ui, r *railState, icon *mui.SVG, la
 	railTip(c, slot, label, p)
 	slot.Label(label).Cursor(mui.CursorPointer)
 	if slot.Clicked() {
-		go u.showHome(view)
+		run()
+	}
+}
+
+// railHubKey draws the rail button for the standalone mixed Inbox & Favorites window, with an
+// amber badge when pending todo items exist across servers.
+func (m *mainWin) railHubKey(c *mui.Context, u *ui, r *railState) {
+	p := r.pal
+	on := r.hubOpen
+	slot := mui.Box(c).Size(railW, railSlot)
+	hover := slot.Hovered()
+	radius := slot.Animate("r", map[bool]float32{true: 12, false: railIcon / 2}[on || hover], 140*time.Millisecond)
+	left := float32(railW-railIcon) / 2
+	top := float32(railSlot-railIcon) / 2
+	slot.Children(func() {
+		key := mui.Column(c).Absolute().Left(left).Top(top).Size(railIcon, railIcon).Radius(radius).
+			AlignItems(mui.Center).Justify(mui.Center).TextColor(p.ink2)
+		switch {
+		case on:
+			railPickedSurface(key, p)
+			key.TextColor(p.ink)
+		case hover:
+			key.Background(p.fill).TextColor(p.ink)
+		}
+		key.Children(func() { mui.Icon(c, coverInbox).Size(18, 18) })
+		if r.todo > 0 {
+			n := "9+"
+			if r.todo < 10 {
+				n = string(rune('0' + r.todo))
+			}
+			mui.Column(c).Absolute().Left(left+railIcon-12).Top(top+railIcon-12).MinWidth(17).Height(17).Radius(9).
+				PaddingX(4).Background(p.warn).Border(2.5, p.bg).AlignItems(mui.Center).Justify(mui.Center).
+				Children(func() { mui.Text(c, n).FontSize(10).Bold().TextColor(mui.Hex("#ffffff")) })
+		}
+	})
+	label := say("收件箱与收藏")
+	railTip(c, slot, label, p)
+	slot.Label(label).Cursor(mui.CursorPointer)
+	if slot.Clicked() {
+		go u.openHub("")
 	}
 }
 
@@ -819,7 +866,7 @@ func (u *ui) syncFaces() {
 	c, _ := loadConfig()
 	if _, changed := refreshFaces(c); changed {
 		u.railRefresh()
-		u.sideTell()
+		u.hubRefresh()
 		u.redraw()
 	}
 }
@@ -891,17 +938,7 @@ func (u *ui) hideLocal(on bool) {
 // stayed as it was beside a rail of the new one (otae-c, 2026-12-03). {"theme"} alone: a page
 // from before this does nothing with it (web/src/irapp.ts).
 func (u *ui) tellTheme(from *mygo.Page, theme string) {
-	u.mu.Lock()
-	var ps []*mygo.Page
-	for _, p := range u.panes {
-		if p.view.Load() != nil {
-			if pg := p.page(); pg != from {
-				ps = append(ps, pg)
-			}
-		}
-	}
-	u.mu.Unlock()
-	for _, p := range ps {
+	for _, p := range u.everyPage(from) {
 		reply(p, map[string]string{"theme": theme})
 	}
 }

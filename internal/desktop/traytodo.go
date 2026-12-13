@@ -8,9 +8,6 @@ import (
 	"image/png"
 	"math"
 	"sync"
-	"time"
-
-	"github.com/egoist/mygo"
 )
 
 // The tray's 待办 (otae-c #1146, #1148): while something needs me at any of the Iridiums the app
@@ -21,10 +18,9 @@ import (
 type trayTodoState struct {
 	sync.Mutex
 	n      int
-	base   []byte               // the tray's icon without the dot
-	tmpl   bool                 // base is a template (the menu bar's, a Mac's): the dot its colour, tinted with it
-	dotted bool                 // the icon has the dot
-	due    map[string]time.Time // 待办 to be opened at an Iridium's page once it greets (openInbox)
+	base   []byte // the tray's icon without the dot
+	tmpl   bool   // base is a template (the menu bar's, a Mac's): the dot its colour, tinted with it
+	dotted bool   // the icon has the dot
 }
 
 // todoAmber is --need (web/src/styles.css), oklch(0.78 0.15 72).
@@ -131,57 +127,7 @@ func dotted(icon []byte, mono bool) []byte {
 	return buf.Bytes()
 }
 
-// openInbox shows the main window with 待办 open: on the Iridium it shows, else the one it would
-// open on. A page loaded only now is told once it greets (todoGreeted).
+// openInbox opens the standalone Inbox/Favorites window at the Inbox view.
 func (u *ui) openInbox() {
-	u.mu.Lock()
-	m := u.main
-	at := ""
-	if m != nil {
-		at = m.shown
-	}
-	u.mu.Unlock()
-	if at == "" {
-		c, _ := loadConfig()
-		at = c.current()
-		if s := c.server(at); s == nil || c.HideLocal && s.Local || c.away(at) != nil {
-			at = ""
-			for _, a := range u.railOrder(c) {
-				if c.away(a) == nil {
-					at = a
-					break
-				}
-			}
-		}
-	}
-	if at == "" {
-		u.show()
-		return
-	}
-	u.todo.Lock()
-	if u.todo.due == nil {
-		u.todo.due = map[string]time.Time{}
-	}
-	u.todo.due[at] = time.Now()
-	u.todo.Unlock()
-	u.showServerThen(at, "", func(p *mygo.Page) {
-		if pn := u.paneOf(p); pn != nil && pn.loading.Load() {
-			return // told as it greets
-		}
-		u.todo.Lock()
-		delete(u.todo.due, at)
-		u.todo.Unlock()
-		reply(p, map[string]any{"inbox": true})
-	})
-}
-
-// todoGreeted: address's page has loaded (ir:hello): 待办 opened there if it was asked for lately.
-func (u *ui) todoGreeted(p *mygo.Page, address string) {
-	u.todo.Lock()
-	at, ok := u.todo.due[address]
-	delete(u.todo.due, address)
-	u.todo.Unlock()
-	if ok && time.Since(at) < 30*time.Second {
-		reply(p, map[string]any{"inbox": true})
-	}
+	u.openHub("inbox")
 }

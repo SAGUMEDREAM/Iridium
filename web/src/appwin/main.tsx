@@ -6,6 +6,7 @@ import { textPaste } from "../editmenu";
 import { FieldMenu } from "../fieldmenu";
 import "../styles.css";
 import { AskPanel } from "./ask";
+import { Hub } from "./hub";
 import { Login } from "./login";
 import { useWords, w } from "./words";
 
@@ -27,6 +28,6 @@ function AppEditMenu() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AppEditMenu />
-    {location.hash === "#ask" ? <AskPanel /> : <Login />}
+    {location.hash === "#ask" ? <AskPanel /> : location.hash === "#hub" || location.hash.startsWith("#hub:") ? <Hub /> : <Login />}
   </StrictMode>,
 );

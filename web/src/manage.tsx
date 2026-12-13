@@ -17,6 +17,7 @@ import {
   KeyRound,
   Link2,
   MessagesSquare,
+  MonitorSmartphone,
   Palette,
   PencilLine,
   Plus,
@@ -28,8 +29,10 @@ import {
 } from "lucide-react";
 import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { agentsAhead } from "./agentsopen";
+import { WinKeys } from "./appkey";
+import { AppServerDetail, AppSettingsPage } from "./appsettings";
 import { linkGrantSummary, LinkRoster, linkAccessQ, MachineRoster } from "./machineroster";
-import { ask } from "./irapp";
+import { ask, onAppSettingsOpen, takeAppSettingsTarget, tellFun, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { api } from "./api/client";
 import type { Agent, App, Computer, ExecAgent, Joined, Login, MachineGrant, Need, PendingInvite, ServerLink } from "./api/types.gen";
@@ -80,7 +83,7 @@ const HERE = "manage";
  *  you; 外观, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 电脑, 凭据; then 成员, Bot, Link.
  *  What a page lists, opened, is a page of its own: "l:" a login, "i:" an invite, "p:" an app,
  *  "k:" a Link out to another Iridium, "c:" a computer, or a form making one (NEW_*). */
-type Top = "me" | "looks" | "cache" | "ir" | "roles" | "agents" | "managed" | "channels" | "requests" | "machines" | "secrets" | "members" | "apps";
+type Top = "me" | "looks" | "cache" | "app" | "ir" | "roles" | "agents" | "managed" | "channels" | "requests" | "machines" | "secrets" | "members" | "apps";
 const AgentsBoardLazy = lazy(() => import("./agentsboard").then((m) => ({ default: m.AgentsBoard })));
 const ChannelsBoardLazy = lazy(() => import("./agentsboard").then((m) => ({ default: m.ChannelsBoard })));
 const NEW_INVITE = "new:invite";
@@ -134,6 +137,7 @@ export function SettingsWindow({
   const q = useApps();
   const data = q.data;
   const me = useMe().data;
+  const appState = useApp();
   const manages = managesApps(me);
   const bash = !!me?.bash;
   const needs = useConfirms();
@@ -163,6 +167,7 @@ export function SettingsWindow({
   const installHow = useInstall();
 
   const tops: string[] = ["me", "looks", "cache"];
+  if (appState) tops.push("app");
   if (manages || bash || !!installHow) tops.push("ir");
   if (me) tops.push("managed");
   if (bash || manages) {
@@ -207,9 +212,29 @@ export function SettingsWindow({
     if (x === "links") return linkRows[0] ? [linkRows[0].key] : [];
     return x && tops.includes(x) ? [x] : [];
   };
-  const [path, setPath] = useState<string[] | null>(null);
+  const [path, setPath] = useState<string[] | null>(() => {
+    const intent = takeAppSettingsTarget();
+    if (intent?.tab === "app" && appState) {
+      return intent.server ? ["app", "d:" + encodeURIComponent(intent.server)] : ["app"];
+    }
+    return null;
+  });
   const [was, setWas] = useState(tab);
   if (tab !== was) (setWas(tab), setPath(null));
+  useEffect(
+    () =>
+      onAppSettingsOpen((intent) => {
+        // Consume the pending target so a remount does not replay it.
+        takeAppSettingsTarget();
+        setBack(false);
+        if (intent.tab === "app") {
+          setPath(intent.server ? ["app", "d:" + encodeURIComponent(intent.server)] : ["app"]);
+        } else if (intent.tab) {
+          setPath([intent.tab]);
+        }
+      }),
+    [],
+  );
   const asked = path ?? pathOf(tab);
   // Desktop shows a default page beside the sidebar; mobile starts at the overview list inside
   // the bottom panel and pushes/flips into the selected page in place.
@@ -222,7 +247,8 @@ export function SettingsWindow({
   const app = k === "p" ? data?.apps?.find((a) => a.id === id) : undefined;
   const link = k === "k" ? links.find((l) => l.id === id) : undefined;
   const computer = k === "c" ? computers.find((a) => a.id === id) : undefined;
-  if (path?.length && id && data && !login && !invite && !app && !link && !computer) {
+  const desktopServer = k === "d" && appState ? appState.servers.find((s) => s.url === decodeURIComponent(id)) : undefined;
+  if (path?.length && id && data && !login && !invite && !app && !link && !computer && !desktopServer) {
     if (path.length > 1) {
       setPath(path.slice(0, -1));
     } else if (!wide) {
@@ -307,6 +333,13 @@ export function SettingsWindow({
       <Group>
         {row("looks", icon(Palette, "looks"), t("settings.looks"))}
         {row("cache", icon(HardDrive, "cache"), t("cache.title"), <CacheTotal />, cacheAhead)}
+        {appState &&
+          row(
+            "app",
+            icon(MonitorSmartphone, "app"),
+            t("app.settings"),
+            appState.update ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
+          )}
       </Group>
       {(bash || (manages && (needs.length > 0 || held))) && (
         <Group>
@@ -357,6 +390,8 @@ export function SettingsWindow({
       <LooksPage theme={theme} setTheme={setTheme} />
     ) : cur === "cache" ? (
       <CachePage />
+    ) : cur === "app" && appState ? (
+      <AppSettingsPage app={appState} openServer={(url) => open("d:" + encodeURIComponent(url))} Head={Head} Block={Block} />
     ) : cur === "ir" ? (
       <IrPage />
     ) : cur === "roles" ? (
@@ -397,6 +432,8 @@ export function SettingsWindow({
       <LinkDetail key={link.id} l={link} peer={peerOf(link, data?.apps)} peerLogins={link.app ? appLogins(link.app) : []} />
     ) : computer ? (
       <ComputerDetail key={computer.id} a={computer} />
+    ) : desktopServer && appState ? (
+      <AppServerDetail key={desktopServer.url} app={appState} s={desktopServer} gone={() => made()} Head={Head} Block={Block} />
     ) : null;
 
   useEffect(() => void (cur !== "requests" && secretNow()?.at === NEED_HERE && showSecret(null)), [cur]);
@@ -465,7 +502,14 @@ export function SettingsWindow({
                 </div>
               )}
             </aside>
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-paper">{pane}</div>
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
+              {appState?.os && (
+                <div data-app-drag className="flex h-12 shrink-0 items-center justify-end pr-2">
+                  <WinKeys />
+                </div>
+              )}
+              {pane}
+            </div>
           </div>
         ) : (
           <div className="grid min-h-0 flex-1 grid-cols-[204px_minmax(0,1fr)]">
@@ -506,6 +550,7 @@ const TONES: Record<Exclude<Top, "me">, string> = {
   channels: tone(205),
   looks: tone(75),
   cache: tone(190),
+  app: tone(220, 0.11),
   requests: tone(35, 0.15),
   secrets: tone(115, 0.09),
   members: tone(150),
@@ -550,7 +595,7 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
           <ThemeSwitch theme={theme} setTheme={setTheme} />
         </Field>
         <Field label={t("me.fun")}>
-          <Switch on={fun} onChange={setFun} label={t("me.fun")} />
+          <Switch on={fun} onChange={(v) => (setFun(v), tellFun(v))} label={t("me.fun")} />
         </Field>
         <Field label={t("me.lang")}>
           <LangSwitch lang={lang} />

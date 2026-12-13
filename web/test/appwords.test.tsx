@@ -1,5 +1,5 @@
-// The app's own pages in the app's language (otae-c #462: 设置 stayed Chinese in English): the
-// state's lang, or one changed elsewhere, and they are drawn in it.
+// The app's own pages in the app's language (ask, who, add, hub): they follow app.json lang
+// without importing the main-app i18n bundle.
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vitest";
@@ -10,7 +10,7 @@ import { useWords, w } from "../src/appwin/words";
 
 function Row() {
   useWords();
-  return <p>{w("外观")} · {w("已连接 {n} ms", { n: 32 })} · {w("QGI IR")}</p>;
+  return <p>{w("添加服务器")} · {w("{n} 条请求", { n: 3 })} · {w("QGI IR")}</p>;
 }
 
 test("the app's pages follow the app's language", async () => {
@@ -19,10 +19,11 @@ test("the app's pages follow the app's language", async () => {
   const tell = (detail: unknown) => window.dispatchEvent(new CustomEvent("ir-app", { detail }));
   await act(async () => tell({ lang: "zh" }));
   await act(async () => createRoot(host).render(<Row />));
-  expect(host.textContent).toBe("外观 · 已连接 32 ms · QGI IR");
+  expect(host.textContent).toBe("添加服务器 · 3 条请求 · QGI IR");
   await act(async () => tell({ lang: "en" }));
-  expect(host.textContent).toBe("Appearance · Connected 32 ms · QGI IR");
+  expect(host.textContent).toBe("Add server · 3 requests · QGI IR");
   expect(localStorage.getItem("ir-app-lang")).toBe("en");
+  host.remove();
 });
 
 test("login window keys follow appwin words without main-app i18n", async () => {

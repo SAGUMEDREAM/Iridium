@@ -203,7 +203,8 @@ func (u *ui) menuBar() *mygo.Menu {
 	}
 	if runtime.GOOS != "darwin" {
 		file := []*item{
-			{Label: say("客户端设置"), Accelerator: "CmdOrCtrl+,", Click: click(func() { go u.showHome("local") })},
+			{Label: say("客户端设置"), Accelerator: "CmdOrCtrl+,", Click: click(func() { go u.openAppSettings("") })},
+			{Label: say("收件箱与收藏"), Accelerator: "CmdOrCtrl+Shift+I", Click: click(func() { go u.openHub("") })},
 			{Label: say("添加服务器…"), Accelerator: "CmdOrCtrl+N", Click: click(func() { go u.showHome("add") })},
 			closeItem,
 		}
@@ -213,11 +214,12 @@ func (u *ui) menuBar() *mygo.Menu {
 	return mygo.NewMenu([]*item{
 		{Label: "Iridium", Submenu: []*item{
 			{Role: mygo.RoleAbout}, mygo.Separator(),
-			{Label: say("客户端设置…"), Accelerator: "CmdOrCtrl+,", Click: click(func() { go u.showHome("local") })}, mygo.Separator(),
+			{Label: say("客户端设置…"), Accelerator: "CmdOrCtrl+,", Click: click(func() { go u.openAppSettings("") })}, mygo.Separator(),
 			{Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide}, mygo.Separator(),
 			{Role: mygo.RoleQuit},
 		}},
 		{Label: say("文件"), Submenu: []*item{
+			{Label: say("收件箱与收藏"), Accelerator: "CmdOrCtrl+Shift+I", Click: click(func() { go u.openHub("") })},
 			{Label: say("添加服务器…"), Accelerator: "CmdOrCtrl+N", Click: click(func() { go u.showHome("add") })},
 			closeItem,
 		}},

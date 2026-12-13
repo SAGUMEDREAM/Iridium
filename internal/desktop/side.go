@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -19,12 +20,10 @@ import (
 	"github.com/kumoSleeping/iridium/internal/satori"
 )
 
-// 收件箱 and 收藏 across the Iridiums (docs/app.md "跨服"; otae-c, 2026-12-06/07): the app reads
-// each Iridium's own (the carried state "side", api.Side) over its event stream, as its page
-// would, with that page's cookies, whether its page was ever opened or not; the faces in it it
-// fetches once each (their URLs carry their versions) and keeps small, as data: URLs. Every page
-// of the app is given all of them (sidePayload), and draws the others' beside its own, a group
-// each, in the rail's order. No page carries another's: nothing goes through a page.
+// Background detection of 收件箱 and 收藏 across the Iridiums: the app reads each Iridium's own
+// carried state "side" (api.Side) over its event stream with that page's cookies, fetches row
+// faces once each as small data: URLs, drives native alerts/tray todo/rail badges, and feeds the
+// standalone Inbox/Favorites hub window (hub.go). Nothing is injected into server web pages.
 
 // sideState is what a ui instance has of each Iridium's side.
 type sideState struct {
@@ -35,8 +34,6 @@ type sideState struct {
 	asked map[string]bool   // faces being fetched
 	// failed: when a face's fetch last failed: asked again after faceRetry, not at every side.
 	failed map[string]time.Time
-	due    bool                  // a telling gathered
-	told   map[*mygo.Page]string // what each page was given last (sideTell)
 }
 
 type sideAt struct {
@@ -49,9 +46,6 @@ func (s *sideState) init() {
 	if s.runs == nil {
 		s.runs, s.sides, s.faces, s.asked = map[string]context.CancelFunc{}, map[string]sideAt{}, map[string]string{}, map[string]bool{}
 		s.failed = map[string]time.Time{}
-	}
-	if s.told == nil {
-		s.told = map[*mygo.Page]string{}
 	}
 }
 
@@ -94,7 +88,7 @@ func (u *ui) sideSync() {
 	if quitting {
 		return
 	}
-	u.sideTell()
+	u.hubRefresh()
 	u.todoTell()
 }
 
@@ -125,7 +119,7 @@ func (u *ui) sideRun(ctx context.Context, address string) {
 		if ctx.Err() != nil {
 			return
 		}
-		u.sideTell()
+		u.hubRefresh()
 		if time.Since(began) > time.Minute {
 			wait = time.Second
 		}
@@ -236,7 +230,7 @@ func (u *ui) sideStream(ctx context.Context, address string) error {
 		u.side.Unlock()
 		u.sideFaces(address, st.Value)
 		u.sideAlerts(address, st.Value)
-		u.sideTell()
+		u.hubRefresh()
 		u.todoTell()
 		u.railRefresh()
 		if cfg, err := loadConfig(); err == nil {
@@ -286,7 +280,7 @@ func (u *ui) sideFaces(address string, s api.Side) {
 			delete(u.side.asked, x)
 			u.side.Unlock()
 		}
-		u.sideTell()
+		u.hubRefresh()
 	}()
 }
 
@@ -327,73 +321,7 @@ func fetchFace(raw, cookie string) string {
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(img)
 }
 
-// sideFresh: p takes the sides again at the next sideTell, the same or not (shown again: what it
-// was told while hidden it may not have taken).
-func (u *ui) sideFresh(p *mygo.Page) {
-	u.side.Lock()
-	u.side.init()
-	delete(u.side.told, p)
-	u.side.Unlock()
-}
-
-// sideTell gives every page the sides as they are now, a moment later (several at once, once).
-func (u *ui) sideTell() {
-	u.side.Lock()
-	if u.side.due {
-		u.side.Unlock()
-		return
-	}
-	u.side.due = true
-	u.side.Unlock()
-	time.AfterFunc(150*time.Millisecond, func() {
-		u.side.Lock()
-		u.side.due = false
-		u.side.Unlock()
-		c, _ := loadConfig()
-		u.mu.Lock()
-		type to struct {
-			p      *mygo.Page
-			server string
-		}
-		var all []to
-		for _, p := range u.panes {
-			if p.view.Load() != nil {
-				all = append(all, to{p.page(), u.shows[p.name]})
-			}
-		}
-		u.mu.Unlock()
-		payload := u.sidePayload(c, u.railOrder(c))
-		u.side.Lock()
-		u.side.init()
-		for p := range u.side.told {
-			if !slices.ContainsFunc(all, func(t to) bool { return t.p == p }) {
-				delete(u.side.told, p) // closed
-			}
-		}
-		u.side.Unlock()
-		for _, t := range all {
-			if t.server == "" {
-				continue
-			}
-			msg := map[string]any{"side": map[string]any{"self": t.server, "servers": payload}}
-			// The same as it was given last: not again (every page drew its sidebar again as one
-			// was switched to, the one coming in too: otae-c #558).
-			b, _ := json.Marshal(msg)
-			u.side.Lock()
-			u.side.init()
-			same := u.side.told[t.p] == string(b)
-			if !same {
-				u.side.told[t.p] = string(b)
-			}
-			u.side.Unlock()
-			if !same {
-				reply(t.p, msg)
-			}
-		}
-	})
-}
-
-// sideServer is an Iridium's side as a page is given it.
+// sideServer is an Iridium's side as the standalone hub window reads it.
 type sideServer struct {
 	URL   string    `json:"url"`
 	Title string    `json:"title"`
@@ -451,72 +379,6 @@ func (s *sideState) withFaces(addr string, rows []api.SideRow) []api.SideRow {
 		out[i] = r
 	}
 	return out
-}
-
-// sideAsk is what a page asks of a row of another Iridium (ir:side): {op, server, id, ids}. open:
-// that Iridium shown, at the row (in its page, not loaded again, when it is open); away: in its
-// window of its own; drop: off its favorites; order: its favorites in this order (ids, those
-// shown; the rest kept where they are).
-func (u *ui) sideAsk(fromServer, raw string) {
-	var a struct {
-		Op, Server, ID, View string
-		IDs                  []string
-		Press                bool
-	}
-	if json.Unmarshal([]byte(raw), &a) != nil {
-		return
-	}
-	if a.Server == "" {
-		a.Server = fromServer
-	}
-	if a.Server == "" {
-		return
-	}
-	c, _ := loadConfig()
-	if c.server(a.Server) == nil {
-		return
-	}
-	switch a.Op {
-	case "open":
-		if a.ID != "" {
-			go u.openRow(a.Server, a.ID, a.View)
-		}
-	case "ahead", "behind":
-		// A row of it rested on or pressed in another's page: its chat fetched ahead in its own,
-		// in the main window, loaded (web/src/side.ts crossAhead).
-		u.mu.Lock()
-		var p *mygo.Page
-		if m := u.main; m != nil && m.panes[a.Server] != nil && !m.panes[a.Server].loading.Load() && m.panes[a.Server].view.Load() != nil {
-			p = m.panes[a.Server].page()
-		}
-		u.mu.Unlock()
-		if p == nil || u.awayWindow(a.Server) != nil {
-			return
-		}
-		if a.Op == "behind" {
-			reply(p, map[string]any{"behind": true})
-		} else if a.ID != "" {
-			reply(p, map[string]any{"ahead": a.ID, "press": a.Press})
-		}
-	case "show":
-		go u.showServer(a.Server, "")
-	case "away":
-		if a.ID != "" {
-			go u.openAwayAt(a.Server, chatLink(a.Server, a.ID))
-		}
-	case "drop":
-		go u.favEdit(a.Server, func(have []string) []string {
-			out := []string{}
-			for _, id := range have {
-				if id != a.ID {
-					out = append(out, id)
-				}
-			}
-			return out
-		})
-	case "order":
-		go u.favEdit(a.Server, func(have []string) []string { return favReorder(have, a.IDs) })
-	}
 }
 
 // favReorder is have with the ones of ids among them put in ids' order, in the places those held.
@@ -609,13 +471,23 @@ func (u *ui) favEdit(address string, edit func([]string) []string) {
 	}
 }
 
-// oldFavAsk is ir:fav of a page from before side.go (favorites told through the pages): open is
-// as a row pressed now (openRow), away and drop as before.
-func (u *ui) oldFavAsk(raw string) {
-	var a struct{ Op, Server, ID string }
-	if json.Unmarshal([]byte(raw), &a) != nil {
+// markChannelRead marks channel id on address read to its end using that server's cookies.
+func (u *ui) markChannelRead(address, id string) {
+	ck := u.cookies(address)
+	body, _ := json.Marshal(api.Read{Seq: 1 << 40})
+	req, err := http.NewRequest(http.MethodPost, address+"/v1/internal/channels/"+url.PathEscape(id)+"/read", strings.NewReader(string(body)))
+	if err != nil {
 		return
 	}
-	b, _ := json.Marshal(map[string]string{"op": a.Op, "server": a.Server, "id": a.ID})
-	u.sideAsk("", string(b))
+	req.Header.Set("Origin", address)
+	req.Header.Set("Content-Type", "application/json")
+	if ck != "" {
+		req.Header.Set("Cookie", ck)
+	}
+	res, err := faceClient.Do(req)
+	if err != nil {
+		appLog()("side %s read %s: %v", address, id, err)
+		return
+	}
+	res.Body.Close()
 }

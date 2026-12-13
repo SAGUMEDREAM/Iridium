@@ -83,6 +83,7 @@ type Config struct {
 	LoginItemGone bool    `json:"loginItemGone,omitempty"`
 	Zoom          float64 `json:"zoom,omitempty"` // the window's, as last set (⌘= ⌘- ⌘0); 0: 1
 	Frame         Frame   `json:"frame,omitzero"` // the main window's place and size, as last left
+	HubFrame      Frame   `json:"hubFrame,omitzero"` // the standalone inbox/favorites window's place and size
 	// Away: the Iridiums in windows of their own (mainwin.go), opened again at the next start.
 	Away []Away `json:"away,omitempty"`
 	// Imported: the Iridiums a service of before had joined on its command line (--join), put in

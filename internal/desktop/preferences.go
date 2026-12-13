@@ -112,7 +112,7 @@ func (u *ui) setShortcut(p *mygo.Page, arg string) {
 	for _, page := range u.everyPage(nil) {
 		reply(page, map[string]any{"shortcuts": next})
 	}
-	reply(p, u.pageState(updated))
+	u.tellAppState(updated)
 }
 
 func (u *ui) reminders(p *mygo.Page, arg string) {
@@ -140,7 +140,7 @@ func (u *ui) reminders(p *mygo.Page, arg string) {
 		u.applyReminderPolicy(c)
 		u.railRefresh()
 		u.drawMenu(c)
-		reply(p, u.pageState(c))
+		u.tellAppState(c)
 	}
 }
 

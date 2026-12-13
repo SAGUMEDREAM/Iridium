@@ -55,6 +55,9 @@ func (u *ui) paneIn(w *mygo.Window) *pane {
 		}
 		return m.home
 	}
+	if u.hub != nil && u.hub.win == w {
+		return u.hub
+	}
 	for _, p := range u.panes {
 		if p.win == w {
 			return p
@@ -84,6 +87,9 @@ func (u *ui) everyPane() []*pane {
 	var ps []*pane
 	if u.main != nil && u.main.home != nil {
 		ps = append(ps, u.main.home)
+	}
+	if u.hub != nil {
+		ps = append(ps, u.hub)
 	}
 	ps = append(ps, u.panes...)
 	return ps

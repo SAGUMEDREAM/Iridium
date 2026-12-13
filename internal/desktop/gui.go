@@ -53,6 +53,7 @@ type ui struct {
 	mu        sync.Mutex
 	waiting   bool                  // this computer's Iridium is waited for: shown once it runs
 	main      *mainWin              // the main window (mainwin.go); nil: closed
+	hub       *pane                 // standalone mixed Inbox & Favorites window (hub.go); nil: closed
 	wins      []*mygo.Window        // the windows (the main one, Iridiums' own), the one in front (win) among them
 	panes     []*pane               // the Iridiums' pages in them (pane.go)
 	shows     map[string]string     // each pane's (by name) Iridium, as its page says
@@ -63,6 +64,17 @@ type ui struct {
 	toldReady bool      // the Iridiums' pages told an update is ready (updateChanged)
 	quitting  bool      // the app quits: its windows of their own are opened again at the next start
 	facesAt   time.Time // when the faces were fetched last (syncFacesSoon)
+
+	hubMu       sync.Mutex
+	hubDue      bool
+	settingsMu  sync.Mutex
+	settingsDue map[string]settingsIntent
+}
+
+type settingsIntent struct {
+	tab    string
+	server string
+	at     time.Time
 }
 
 func gui(o Options) int {
@@ -469,17 +481,18 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 	case "win":
 		u.winKey(p, arg)
 	case "title":
-		// The name this window's Iridium goes by here, the app's alone (kumo, 2026-11-22): the
-		// windows' titles (the task bar's), the picker's row. "": Iridium again.
-		u.retitle(server, arg)
+		// The name an Iridium goes by here, the app's alone (kumo, 2026-11-22): JSON {url,title}
+		// from App Settings or plain string for this server's own top bar.
+		if strings.HasPrefix(arg, "{") {
+			var t struct{ URL, Title string }
+			if json.Unmarshal([]byte(arg), &t) == nil && t.URL != "" {
+				u.retitle(t.URL, t.Title)
+			}
+		} else {
+			u.retitle(server, arg)
+		}
 		c, _ := loadConfig()
-		reply(p, u.hello(c, server))
-	case "fav":
-		// A favorite of another Iridium pressed in a page from before side.go: shown there.
-		u.oldFavAsk(arg)
-	case "side":
-		// A row of an Iridium's 收件箱, 收藏, or approval popup (side.go).
-		u.sideAsk(server, arg)
+		u.tellAppState(c)
 	case "status":
 		// What the rail shows of it (web/src/railstatus.ts): running, asks, unread.
 		// Approvals are handled natively via background side.Requests (side.go -> sideAlerts).
@@ -551,9 +564,6 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		// it was told while hidden and did not take (otae-c #156, #450).
 		c, _ := loadConfig()
 		reply(p, map[string]any{"look": lookOf(c)})
-		// The sides too, told while it was hidden (otae-c #513).
-		u.sideFresh(p)
-		u.sideTell()
 	case "me":
 		// Who the window is there, for the app's own page.
 		var me struct{ Name, Avatar string }
@@ -566,8 +576,8 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			u.redraw()
 		}
 	case "home":
-		// The app's key of a page that does not know of the rail (one from before): 本机与授权.
-		go u.showHome("local")
+		// Legacy app button on older pages: open App Settings in the web settings surface.
+		go u.openAppSettings("")
 	case "needlogin":
 		// The Iridium's login page, in the app: the app's own instead (its passkey is in the browser).
 		// Its window is given up (a window shows an Iridium's page only); the picker logs in, at
@@ -586,9 +596,7 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		// arg: what the page can do ("joincode" from every Iridium since v0.2.96; one before it
 		// paired by a card there, set here, none is left).
 		reply(p, u.hello(c, server))
-		u.sideFresh(p) // loaded (again): it has none
-		u.sideTell()
-		u.todoGreeted(p, server)
+		u.settingsGreeted(p, server)
 	case "joincode":
 		// The page, logged in there, got its login a join code (POST internal/computers/code):
 		// this computer comes in as that login's own, nobody asked (kumo, 2026-12-04). The code is
@@ -620,15 +628,12 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			reply(p, h)
 		}
 	case "remove":
-		if arg == server {
-			return // not the one the page is on: from another's
-		}
 		stopLogin(arg)
 		if c, err := updateConfig(func(c *Config) { c.remove(arg) }); err == nil {
 			u.joins.Sync(c)
 			u.gone(arg)
 			u.redraw()
-			reply(p, u.hello(c, server))
+			u.tellAppState(c)
 		}
 	case "set":
 		go u.set(p, server, arg)
@@ -648,157 +653,43 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		// This computer's own Iridium on or off (ir server): the runtime follows the settings.
 		if err := SetServer(arg == "on"); err == nil && arg == "on" {
 			if c, _ := loadConfig(); c.local() != nil {
+				if st, _ := u.here.get(); st != localRunning {
+					u.here.set(localStarting, nil)
+				}
 				go u.startLocal(c.local().URL, logf)
 			}
 		}
 		c, _ := loadConfig()
-		reply(p, u.hello(c, server))
-	}
-}
-
-// local answers the app's own page (web/src/appwin): the Iridiums in the list, with who the
-// window is at those logged in to; opening one, logging in to one from the browser (an address
-// typed is checked to be an Iridium and put in the list first), removing one.
-func (u *ui) local(p *mygo.Page, verb, arg string) {
-	state := u.pageState
-	switch verb {
-	case "askstate":
-		st := askState()
-		c, _ := loadConfig()
-		st["theme"] = c.Theme
-		reply(p, st)
-	case "answer":
-		answerAsk(arg)
+		u.tellAppState(c)
+		u.redraw()
 	case "hidelocal":
-		// 此电脑 out of the list (its row's 隐藏) or back (添加服务器's key; kumo, 2026-11-23), as
-		// the tray's 此电脑 › 隐藏. Nothing of it starts or stops.
 		u.hideLocal(arg == "on")
 		c, _ := loadConfig()
-		reply(p, state(c))
-	case "title":
-		// An Iridium's name in this app, from the picker (any Iridium, of any version).
-		var t struct{ URL, Title string }
-		if json.Unmarshal([]byte(arg), &t) == nil && t.URL != "" {
-			u.retitle(t.URL, t.Title)
-		}
-		c, _ := loadConfig()
-		reply(p, state(c))
-	case "win":
-		u.winKey(p, arg)
-	case "theme", "fun", "lang":
-		// The app's settings (外观, 🎮, 语言): kept, every Iridium's page told.
-		if verb == "theme" {
-			if arg == "dark" || arg == "light" || arg == "auto" {
-				_, _ = updateConfig(func(c *Config) { c.Theme = arg })
-				u.railRefresh()
-				go u.tellTheme(nil, arg)
-				go u.paintPaper()
-			}
-		} else {
-			u.setLook(nil, verb, arg)
-		}
-		c, _ := loadConfig()
-		reply(p, state(c))
+		u.tellAppState(c)
 	case "zoom":
-		// 缩放: every page of the app's, one step larger or smaller, or as it was.
 		step := 0
 		if arg == "in" {
 			step = 1
 		} else if arg == "out" {
 			step = -1
 		}
-		u.zoomAll(step, func() { c, _ := loadConfig(); reply(p, state(c)) })
-	case "clipboard":
-		// Its text field's ⌘V (web/src/appwin/bridge.ts): this page only, the app's own.
-		text := mygo.Clipboard.ReadText()
-		reply(p, map[string]string{"clipboard": text})
-	case "copy":
-		mygo.Clipboard.WriteText(arg)
-	case "hello":
-		c, _ := loadConfig()
-		reply(p, state(c))
-		// The list opened: a newer release looked for (not again for a while), told as it comes.
-		go u.upd.check(false)
-		// The Iridiums' faces, fetched afresh; the list and rail drawn again if one changed.
+		u.zoomAll(step, func() { c, _ := loadConfig(); u.tellAppState(c) })
+	case "dnd":
 		go func() {
-			if c, changed := refreshFaces(c); changed {
-				reply(p, state(c))
-				u.railRefresh()
-				u.sideTell()
-			}
+			u.setDND(arg == "on")
+			c, _ := loadConfig()
+			u.tellAppState(c)
 		}()
-	case "update":
-		if arg == "restart" {
-			u.upd.restart()
-		} else {
-			go u.checkUpdate(p, func() map[string]any { c, _ := loadConfig(); return state(c) })
+	case "hidedock":
+		if c, err := updateConfig(func(c *Config) { c.HideDock = arg == "on" }); err == nil {
+			go u.syncDock()
+			u.tellAppState(c)
 		}
 	case "shortcuts":
 		go u.setShortcut(p, arg)
 	case "reminders":
 		go u.reminders(p, arg)
-	case "dnd":
-		go func() {
-			u.setDND(arg == "on")
-			c, _ := loadConfig()
-			reply(p, state(c))
-		}()
-	case "hidedock":
-		if c, err := updateConfig(func(c *Config) { c.HideDock = arg == "on" }); err == nil {
-			go u.syncDock()
-			reply(p, state(c))
-		}
-	case "open":
-		// An Iridium's row pressed: it is shown.
-		go u.switchTo(arg)
-	case "local":
-		if err := u.useLocal(appLog()); err != nil {
-			reply(p, map[string]string{"error": err.Error()})
-			return
-		}
-		c, _ := loadConfig()
-		reply(p, state(c))
-	case "remove":
-		stopLogin(arg)
-		if c, err := updateConfig(func(c *Config) { c.remove(arg) }); err == nil {
-			u.joins.Sync(c)
-			u.gone(arg)
-			u.redraw()
-			reply(p, state(c))
-		}
-	case "terms":
-		// This computer for one Iridium, from the app's own page: the person's own hand, so
-		// widening needs no dialog here (kumo, 2026-11-22); the page shows it again.
-		var t terms
-		if json.Unmarshal([]byte(arg), &t) != nil || t.URL == "" {
-			return
-		}
-		_, _ = updateConfig(func(c *Config) {
-			s := c.server(t.URL)
-			if s == nil || s.Local {
-				return
-			}
-			if t.Joined != nil {
-				s.Off = !*t.Joined
-			}
-			if t.Shell != nil {
-				s.NoShell = !*t.Shell
-			}
-			if t.Roots != nil {
-				s.Roots = t.Roots
-			}
-			if t.All {
-				s.Roots = nil
-			}
-			if t.AlwaysAllow != nil {
-				s.AlwaysAllow = *t.AlwaysAllow
-			}
-		})
-		c, _ := loadConfig()
-		reply(p, state(c))
 	case "computer":
-		// This computer's name at one Iridium, from the app's own page: what it pairs by there,
-		// or, paired, renamed there (RenameAt). Refused there: said on its row, kept as it was.
 		var n struct{ URL, Name string }
 		if json.Unmarshal([]byte(arg), &n) != nil || n.URL == "" {
 			return
@@ -823,37 +714,78 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 			}
 			u.mu.Unlock()
 			c, _ := loadConfig()
-			reply(p, state(c))
+			u.tellAppState(c)
 		}()
-	case "pickroot":
-		go func() {
-			dir, err := pickFolder("允许 " + hostOf(arg) + " 访问的文件夹")
-			if err == nil && dir != "" {
-				_, _ = updateConfig(func(c *Config) {
-					if s := c.server(arg); s != nil && !slices.Contains(s.Roots, dir) {
-						s.Roots = append(s.Roots, dir)
-					}
-				})
-			}
-			c, _ := loadConfig()
-			reply(p, state(c))
-		}()
-	case "server":
-		// 此电脑's switch: this computer's Iridium started or stopped, and no more (kumo,
-		// 2026-11-22: it took the window away); its row pressed shows it.
-		if err := SetServer(arg == "on"); err != nil {
-			reply(p, map[string]string{"error": err.Error()})
-		} else if arg == "on" {
-			if c, _ := loadConfig(); c.local() != nil {
-				if st, _ := u.here.get(); st != localRunning {
-					u.here.set(localStarting, nil)
-				}
-				go u.startLocal(c.local().URL, appLog())
-			}
+	}
+}
+
+// local answers the app's own pages (web/src/appwin: who, add, ask, hub).
+func (u *ui) local(p *mygo.Page, verb, arg string) {
+	state := u.pageState
+	switch verb {
+	case "askstate":
+		st := askState()
+		c, _ := loadConfig()
+		st["theme"] = c.Theme
+		reply(p, st)
+	case "answer":
+		answerAsk(arg)
+	case "hub":
+		u.hubAsk(p, arg)
+	case "hidelocal":
+		// AddField's "添加此电脑" key brings this computer back into the rail.
+		u.hideLocal(arg == "on")
+		c, _ := loadConfig()
+		reply(p, state(c))
+	case "title":
+		var t struct{ URL, Title string }
+		if json.Unmarshal([]byte(arg), &t) == nil && t.URL != "" {
+			u.retitle(t.URL, t.Title)
 		}
 		c, _ := loadConfig()
 		reply(p, state(c))
-		u.redraw()
+	case "win":
+		u.winKey(p, arg)
+	case "clipboard":
+		// Its text field's ⌘V (web/src/appwin/bridge.ts): this page only, the app's own.
+		text := mygo.Clipboard.ReadText()
+		reply(p, map[string]string{"clipboard": text})
+	case "copy":
+		mygo.Clipboard.WriteText(arg)
+	case "hello":
+		c, _ := loadConfig()
+		reply(p, state(c))
+		go u.upd.check(false)
+		go func() {
+			if c, changed := refreshFaces(c); changed {
+				reply(p, state(c))
+				u.railRefresh()
+				u.hubRefresh()
+			}
+		}()
+	case "update":
+		if arg == "restart" {
+			u.upd.restart()
+		} else {
+			go u.checkUpdate(p, func() map[string]any { c, _ := loadConfig(); return state(c) })
+		}
+	case "open":
+		go u.switchTo(arg)
+	case "local":
+		if err := u.useLocal(appLog()); err != nil {
+			reply(p, map[string]string{"error": err.Error()})
+			return
+		}
+		c, _ := loadConfig()
+		reply(p, state(c))
+	case "remove":
+		stopLogin(arg)
+		if c, err := updateConfig(func(c *Config) { c.remove(arg) }); err == nil {
+			u.joins.Sync(c)
+			u.gone(arg)
+			u.redraw()
+			reply(p, state(c))
+		}
 	case "enter-local":
 		// First-launch browser-shell entry: start and open this computer's own Iridium;
 		// account setup and onboarding happen inside the server's web page.
@@ -1014,13 +946,17 @@ func (u *ui) checkUpdate(p *mygo.Page, st func() map[string]any) {
 	reply(p, h)
 }
 
-// hello is what an Iridium's page learns of the app: that it is in it, and the Iridiums in its
-// list (the window's switcher, which the page draws in its top bar).
+// hello is what an Iridium's page learns of the app: that it is in it, the Iridiums in its
+// list, and the desktop app's settings state for the injected App Settings page.
 func (u *ui) hello(c Config, server string) map[string]any {
 	name := join.MachineName()
 	if s := c.server(server); s != nil && !s.Local {
 		name = s.computerName()
 	}
+	rec, _ := RuntimeRecord()
+	u.mu.Lock()
+	notes := maps.Clone(u.nameNote)
+	u.mu.Unlock()
 	// Each Iridium in the list, with this computer as joined to it: its state, what it may do here.
 	list := []map[string]any{}
 	for _, s := range c.Servers {
@@ -1028,25 +964,189 @@ func (u *ui) hello(c Config, server string) map[string]any {
 		if s.Local {
 			status = u.localStatus()
 		} else if !s.Off {
-			status = brief(u.joins.Status(s.URL))
+			if u.joins != nil {
+				status = brief(u.joins.Status(s.URL))
+			} else {
+				status = brief(rec.Joins[s.URL])
+			}
 		}
 		roots := s.Roots
 		if roots == nil {
 			roots = []string{}
 		}
-		list = append(list, map[string]any{"url": s.URL, "host": hostOf(s.URL), "current": s.URL == server, "local": s.Local,
+		loggedIn := s.LoggedIn || (s.Local && loopback(s.URL))
+		e := map[string]any{
+			"url": s.URL, "host": hostOf(s.URL), "current": s.URL == server, "local": s.Local,
+			"loggedIn": loggedIn, "title": s.Title, "name": s.Name, "avatar": s.Avatar, "face": s.Face,
 			"joined": !s.Off && !s.Local, "status": status, "shell": !s.NoShell, "roots": roots,
+			"said": rec.Joins[s.URL], "computer": s.computerName(), "nameNote": notes[s.URL],
+			"alwaysAllow": s.AlwaysAllow, "approvalReminder": s.ApprovalReminder, "mentionReminder": s.MentionReminder,
 			// wants: its join is on with nothing to come in by; its page gets it a join code.
-			"wants": wantsCode(s)})
+			"wants": wantsCode(s),
+		}
+		if l, ok := rec.Links[s.URL]; ok {
+			e["link"] = l
+		}
+		list = append(list, e)
 	}
 	title := ""
 	if s := c.server(server); s != nil {
 		title = s.Title
 	}
-	return u.upd.view().fields(map[string]any{"app": "ir-app", "version": version.Short(version.Version), "name": name, "servers": list, "hasLocal": c.local() != nil, "server": !c.NoServer,
+	out := map[string]any{
+		"app": "ir-app", "version": version.Short(version.Version), "name": name, "hostName": join.MachineName(),
+		"servers": list, "hasLocal": c.local() != nil, "server": c.serverOn(),
+		"hideLocal": c.HideLocal, "hideDock": c.HideDock, "dnd": c.DoNotDisturb,
+		"zoom": zoomOf(c), "shortcuts": c.Shortcuts.effective(),
 		"title": title, "os": runtime.GOOS,
 		// The app's own key is the rail's (mainwin.go): the page draws none (web/src/appkey.tsx).
-		"rail": true})
+		"rail": true,
+	}
+	if u.upd != nil {
+		return u.upd.view().fields(out)
+	}
+	return out
+}
+
+// tellAppState pushes the latest desktop App Settings state to every open server web page.
+func (u *ui) tellAppState(c Config) {
+	u.mu.Lock()
+	type target struct {
+		p      *mygo.Page
+		server string
+	}
+	var targets []target
+	for _, pn := range u.panes {
+		if pn.view.Load() != nil {
+			if srv := u.shows[pn.name]; srv != "" {
+				targets = append(targets, target{pn.page(), srv})
+			}
+		}
+	}
+	u.mu.Unlock()
+	for _, t := range targets {
+		reply(t.p, u.hello(c, t.server))
+	}
+}
+
+// settingsTargetServer picks the best server pane to host the popped-up web Settings surface.
+func (u *ui) settingsTargetServer(c Config, preferred string) string {
+	ready := func(a string) bool {
+		s := c.server(a)
+		return s != nil && (s.LoggedIn || s.Local && loopback(s.URL))
+	}
+	// Prefer the currently focused window's server when already viewing one.
+	if w := mygo.FocusedWindow(); w != nil {
+		u.mu.Lock()
+		var active string
+		if u.main != nil && u.main.win == w && u.main.shown != "" {
+			active = u.main.shown
+		} else {
+			for _, pn := range u.panes {
+				if pn.win == w {
+					active = u.shows[pn.name]
+					break
+				}
+			}
+		}
+		u.mu.Unlock()
+		if ready(active) {
+			return active
+		}
+	}
+	u.mu.Lock()
+	shown := ""
+	if u.main != nil {
+		shown = u.main.shown
+	}
+	u.mu.Unlock()
+	if ready(shown) {
+		return shown
+	}
+	if preferred != "" && ready(preferred) {
+		return preferred
+	}
+	if cur := c.current(); ready(cur) {
+		return cur
+	}
+	for _, a := range u.railOrder(c) {
+		if ready(a) {
+			return a
+		}
+	}
+	for _, s := range c.Servers {
+		if ready(s.URL) {
+			return s.URL
+		}
+	}
+	return ""
+}
+
+// openAppSettings pops up the web Settings page on the active server and navigates straight to
+// the injected App Settings page (optionally drilling into targetServer's detail page).
+func (u *ui) openAppSettings(targetServer string) {
+	c, _ := loadConfig()
+	host := u.settingsTargetServer(c, targetServer)
+	if host == "" {
+		if len(c.Servers) == 0 {
+			u.showHome("who")
+		} else {
+			u.showHome("add")
+		}
+		return
+	}
+	u.openServerSettings(host, "app", targetServer)
+}
+
+// openServerSettings brings address forward and tells its web page to open Settings at tab
+// (and optional app-settings server subpage).
+func (u *ui) openServerSettings(address, tab, targetServer string) {
+	intent := map[string]any{"tab": tab}
+	if targetServer != "" {
+		intent["server"] = targetServer
+	}
+	payload := map[string]any{"openSettings": intent}
+
+	if w := u.awayWindow(address); w != nil {
+		if p := u.pageIn(w); p != nil {
+			reply(p, payload)
+		}
+		w.Show()
+		w.Focus()
+		return
+	}
+	u.settingsMu.Lock()
+	if u.settingsDue == nil {
+		u.settingsDue = map[string]settingsIntent{}
+	}
+	u.settingsDue[address] = settingsIntent{tab: tab, server: targetServer, at: time.Now()}
+	u.settingsMu.Unlock()
+
+	u.showServerThen(address, "", func(p *mygo.Page) {
+		if pn := u.paneOf(p); pn != nil && pn.loading.Load() {
+			return // delivered as soon as ir:hello arrives
+		}
+		u.settingsMu.Lock()
+		delete(u.settingsDue, address)
+		u.settingsMu.Unlock()
+		reply(p, payload)
+	})
+}
+
+// settingsGreeted delivers a pending openSettings intent once address's web page sends ir:hello.
+func (u *ui) settingsGreeted(p *mygo.Page, address string) {
+	u.settingsMu.Lock()
+	it, ok := u.settingsDue[address]
+	delete(u.settingsDue, address)
+	u.settingsMu.Unlock()
+	if !ok || time.Since(it.at) >= 30*time.Second {
+		return
+	}
+	intent := map[string]any{"tab": it.tab}
+	if it.server != "" {
+		intent["server"] = it.server
+	}
+	reply(p, map[string]any{"openSettings": intent})
 }
 
 // terms are what a page may ask to change of this computer for its Iridium: narrowing is done at
@@ -1086,6 +1186,9 @@ func (u *ui) set(p *mygo.Page, server, arg string) {
 	if t.All && len(s.Roots) > 0 {
 		wider = append(wider, "允许 "+hostOf(server)+" 访问这台电脑的全部文件夹")
 	}
+	if t.AlwaysAllow != nil && *t.AlwaysAllow && !s.AlwaysAllow {
+		wider = append(wider, "以后自动允许 "+hostOf(server)+" 的全部请求")
+	}
 	if t.Roots != nil {
 		// Only folders it had: a page cannot name a new one.
 		for _, r := range t.Roots {
@@ -1123,13 +1226,16 @@ func (u *ui) set(p *mygo.Page, server, arg string) {
 		if t.All {
 			s.Roots = nil
 		}
+		if t.AlwaysAllow != nil {
+			s.AlwaysAllow = *t.AlwaysAllow
+		}
 	})
 	if err != nil {
 		return
 	}
 	u.joins.Sync(c)
 	u.redraw()
-	reply(p, u.hello(c, page))
+	u.tellAppState(c)
 }
 
 // pickRoot: a folder for server, chosen by the person here in this computer's own picker (the
@@ -1148,7 +1254,7 @@ func (u *ui) pickRoot(p *mygo.Page, server, page string) {
 		return
 	}
 	u.joins.Sync(c)
-	reply(p, u.hello(c, page))
+	u.tellAppState(c)
 }
 
 // add checks that address is an Iridium, then (asked by a page, with this computer's dialog)
@@ -1187,13 +1293,16 @@ func (u *ui) switchTo(address string) {
 	}
 	if s.Local {
 		if st, _ := u.here.get(); st != localRunning {
-			// Not running yet: 本机与授权 says so, and it is shown once it runs.
+			// Not running yet: start it in the background and switch to it once up.
 			_, _ = updateConfig(func(c *Config) { c.Current = address; c.NoServer = false })
 			u.mu.Lock()
 			u.waiting = true
+			hasShown := u.main != nil && u.main.shown != ""
 			u.mu.Unlock()
 			u.here.set(localStarting, nil)
-			u.showHome("local")
+			if !hasShown {
+				u.showHome("who")
+			}
 			go u.startLocal(address, appLog())
 			return
 		}
@@ -1266,6 +1375,8 @@ func (u *ui) redraw() {
 		c, _ := loadConfig()
 		st := u.pageState(c)
 		reply(u.homePage(), st)
+		u.tellAppState(c)
+		u.hubRefresh()
 		u.railRefresh()
 		u.sideSync()
 		u.codeWanted()
@@ -1303,7 +1414,8 @@ func (u *ui) drawMenu(c Config) {
 	}
 	m = append(m,
 		&item{Label: say("打开 Iridium"), Click: click(func() { go u.show() })},
-		&item{Label: say("客户端设置…"), Click: click(func() { go u.showHome("local") })},
+		&item{Label: say("收件箱与收藏…"), Click: click(func() { go u.openHub("") })},
+		&item{Label: say("客户端设置…"), Click: click(func() { go u.openAppSettings("") })},
 	)
 	switch v := u.upd.view(); v.Phase {
 	case "ready":
@@ -1394,7 +1506,7 @@ func (u *ui) probe() {
 		case "picker", "add":
 			u.showHome("add")
 		case "local":
-			u.showHome("local")
+			u.openAppSettings("")
 		case "open":
 			c, _ := loadConfig()
 			u.switchTo(c.current())
