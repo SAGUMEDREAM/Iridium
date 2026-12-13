@@ -127,9 +127,11 @@ test("a folder becomes a group with inline naming, and neither menu nor card off
   const actions = [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim());
   expect(actions).not.toContain(t("group.edit"));
   expect(actions).not.toContain(t("menu.rename"));
-  // Group card opens from its mark, omits Edit group, and renders generic server icon when no custom avatar.
+  // Local group card opens from its mark, omits Edit group, and keeps the default folder icon when no custom avatar.
   const infoBtn = row.querySelector<HTMLButtonElement>(`button[aria-label="${t("group.infoOf", { name: folder.name })}"]`)!;
   expect(infoBtn).toBeTruthy();
+  expect(infoBtn.querySelector(".lucide-folder")).toBeTruthy();
+  expect(infoBtn.querySelector(".lucide-server")).toBeNull();
   await act(async () => infoBtn.click());
   expect(document.body.textContent).not.toContain(t("group.edit"));
 });
@@ -181,9 +183,10 @@ test("remote group opens its card with node badge, and folded group with peeking
     />,
   );
   const remoteRow = host.querySelector<HTMLElement>('[data-flip="w:wotae/49"]')!;
-  // Remote group mark is clickable and keeps node badge at corner.
+  // Remote group mark is clickable, uses the generic server icon, and keeps node badge at corner.
   const infoBtn = remoteRow.querySelector<HTMLButtonElement>(`button[aria-label="${t("group.infoOf", { name: "QGI" })}"]`)!;
   expect(infoBtn).toBeTruthy();
+  expect(infoBtn.querySelector(".lucide-server")).toBeTruthy();
   expect(infoBtn.querySelector('[data-node="otae"]')).toBeTruthy();
   await act(async () => infoBtn.click());
   expect(document.body.textContent).toContain("Otae");

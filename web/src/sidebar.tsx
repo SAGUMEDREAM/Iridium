@@ -1416,7 +1416,7 @@ function WsRow({ avatar, flip, id, name, root, sessions, hung, machine, remote, 
   // this machine (kumo, 2026-11-26).
   const color = useFolderColors()[root];
   const tags: Tags | undefined = real && root && !remote ? { value: color, set: (c) => void api.markFolder(root, { color: c as Color }).catch(failed) } : undefined;
-  const mark = <FolderMark group={id !== 0} avatar={avatar} name={name} open={open} remote={!!remote} m={machine} color={color} off={away} className="text-ink-2" />;
+  const mark = <FolderMark server={id !== 0 && !!node} avatar={avatar} name={name} open={open} remote={!!remote} m={machine} color={color} off={away} className="text-ink-2" />;
   const items = [
     ...(id > 0 && !node ? [voice] : []),
     // Those hung under its sessions go with them (the server's cascade): counted, not sent. The way

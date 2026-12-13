@@ -24,12 +24,12 @@ import { errText, toast } from "./toast";
 import { lazyAhead } from "./prefetch";
 import { Avatar, cn, lampOf, PeerFace, PopSurface, Tip } from "./ui";
 
-/** A group's or folder's mark: custom group avatar when set, generic server icon for groups
- *  (kumo, 2026-12-13), or shut/open folder for sub-folders. Tagged, in its colour and faintly
- *  filled with it. At another computer (remote), its owner's face on its lower right
- *  (OwnerBadge; m: that computer, none when it is no more known), greyed while it is off. */
-export function FolderMark({ open, color, remote, m, off, size = 15, className, avatar, name, group }: { avatar?: string; name?: string; group?: boolean; open: boolean; color?: Color; remote?: boolean; m?: Machine; off?: boolean; size?: number; className?: string }) {
-  const mark = avatar ? <Avatar src={avatar} name={name} size={18} className="face-c" /> : group ? (
+/** A group's or folder's mark: custom group avatar when set, generic server icon for remote node
+ *  groups (kumo, 2026-12-13), or shut/open folder for local groups and sub-folders. Tagged, in its
+ *  colour and faintly filled with it. At another computer (remote), its owner's face on its lower
+ *  right (OwnerBadge; m: that computer, none when it is no more known), greyed while it is off. */
+export function FolderMark({ open, color, remote, m, off, size = 15, className, avatar, name, server }: { avatar?: string; name?: string; server?: boolean; open: boolean; color?: Color; remote?: boolean; m?: Machine; off?: boolean; size?: number; className?: string }) {
+  const mark = avatar ? <Avatar src={avatar} name={name} size={18} className="face-c" /> : server ? (
     <span
       className={cn("grid place-items-center transition-colors duration-(--dur-2)", color ? "[&_svg]:[fill:color-mix(in_oklch,currentColor_24%,transparent)]" : (className ?? "text-ink-3"))}
       style={color ? { color: colorVar(color) } : undefined}
@@ -184,14 +184,20 @@ export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnT
 
 const HERE = { id: "", name: "", online: true, os: "", home: "", sep: "/", agents: [], seenAt: 0 } satisfies Machine;
 
-/** The card's face: the group's avatar or generic server icon, in the group's colour, faintly
- *  filled (as FolderMark draws a tagged one; untagged, in ink); at another node or computer its
- *  badge on its lower right, ringed in the card's ground. */
+/** The card's face: the group's avatar, generic server icon for remote node groups, or folder for
+ *  local groups, in the group's colour, faintly filled (as FolderMark draws a tagged one; untagged,
+ *  in ink); at another node or computer its badge on its lower right, ringed in the card's ground. */
 function GroupFace({ g, off }: { g: CardGroup; off?: boolean }) {
   const { color, m, node } = g;
   return (
     <span className="relative grid" style={{ color: color ? colorVar(color) : "var(--ink-2)" }}>
-      {g.avatar ? <Avatar src={g.avatar} name={g.name} size={44} className="face-c" /> : <Server size={44} strokeWidth={1.5} className="[fill:color-mix(in_oklch,currentColor_18%,transparent)]" aria-hidden />}
+      {g.avatar ? (
+        <Avatar src={g.avatar} name={g.name} size={44} className="face-c" />
+      ) : node ? (
+        <Server size={44} strokeWidth={1.5} className="[fill:color-mix(in_oklch,currentColor_18%,transparent)]" aria-hidden />
+      ) : (
+        <Folder size={44} strokeWidth={1.5} className="[fill:color-mix(in_oklch,currentColor_18%,transparent)]" aria-hidden />
+      )}
       {node ? <NodeBadge node={node} size={20} /> : m && <OwnerBadge m={m} size={20} off={off} />}
     </span>
   );
