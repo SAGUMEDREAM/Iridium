@@ -401,24 +401,38 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
         fullPage ? (
           <div data-settings-desktop="" className="flex min-h-0 flex-1 bg-paper">
             <aside className="relative flex w-[max(220px,var(--sidebar-w,292px))] shrink-0 flex-col border-r border-rail-edge bg-rail select-none [--row-bg:var(--rail)]">
-              <div data-app-drag className="flex h-12 shrink-0 items-center gap-1.5 px-3">
+              <div data-app-drag className="flex h-12 shrink-0 items-center gap-1.5 px-2.5">
+                {onClose && (
+                  <IconKey label={t("nav.back")} onClick={onClose} className="size-8 shrink-0">
+                    <ChevronLeft size={17} />
+                  </IconKey>
+                )}
                 <span className="min-w-0 truncate text-sm font-semibold text-ink">{t("nav.me")}</span>
               </div>
               <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-1">{list}</div>
               {onClose && (
                 <div className="flex h-14 shrink-0 items-center px-2 pointer-coarse:h-16">
-                  <button
-                    type="button"
-                    data-settings-return=""
-                    aria-label={t("nav.back")}
-                    onClick={onClose}
-                    className="g-press flex h-11 w-full min-w-0 items-center gap-2.5 rounded-full pr-3 pl-1.5 text-left hover:g-picked pointer-coarse:h-12 pointer-coarse:pl-2"
-                  >
-                    <span className="g-disc grid size-8 shrink-0 place-items-center rounded-full text-ink-2">
-                      <ChevronLeft size={16} />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-md text-ink">{t("nav.back")}</span>
-                  </button>
+                  <div className="relative flex w-full min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => pick("me")}
+                      className={cn(
+                        "g-press flex h-11 w-full min-w-0 items-center gap-2.5 rounded-full pr-11 pl-1.5 text-left pointer-coarse:h-12 pointer-coarse:pl-2",
+                        lit === "me" ? "g-picked" : "hover:g-picked",
+                      )}
+                    >
+                      <Avatar src={me?.avatar} name={me?.name ?? ""} size={32} pattern={me?.id} />
+                      <span className="min-w-0 flex-1 truncate text-md text-ink">{me?.name}</span>
+                    </button>
+                    <IconKey
+                      label={t("nav.back")}
+                      onClick={onClose}
+                      data-settings-return=""
+                      className="absolute top-1/2 right-1.5 size-8 -translate-y-1/2 text-ink-3 hover:text-ink pointer-coarse:size-9"
+                    >
+                      <ChevronLeft size={17} />
+                    </IconKey>
+                  </div>
                 </div>
               )}
             </aside>
