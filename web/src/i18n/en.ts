@@ -33,7 +33,6 @@ export const en: Dict = {
   "group.rebind": "Change folder",
   "group.unbind": "Unlink folder",
   "group.cwd": "Working directory",
-  "group.cwdRemote": "Uses remote node directory",
   "group.create": "Create",
   "group.save": "Save",
   "group.required": "Enter a group name",

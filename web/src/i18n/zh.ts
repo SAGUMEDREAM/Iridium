@@ -33,7 +33,6 @@ export const zh = {
   "group.rebind": "更换目录",
   "group.unbind": "解绑目录",
   "group.cwd": "工作目录",
-  "group.cwdRemote": "跟随对方节点目录",
   "group.create": "创建",
   "group.save": "保存",
   "group.required": "请输入群组名称",

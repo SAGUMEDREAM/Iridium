@@ -431,9 +431,10 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   );
 }
 
-/** Fixed-height working directory bar placed directly above the empty-channel composer: stays
- *  mounted across all card selections (softly muted when only remote-node cards are picked) so
- *  picking or unpicking role cards never shifts the headline or card fan vertically. */
+/** Fixed-height working directory slot placed directly above the empty-channel composer: while the
+ *  empty-channel hand is shown, the slot always keeps its fixed height (becoming invisible rather
+ *  than unmounting when session data is still loading, the channel is bound elsewhere, or only
+ *  remote-node cards are picked) so picking role cards never shifts the headline or card fan. */
 export function HandDirectoryBar({ channel, show: blank }: { channel: string; show: boolean }) {
   useLang();
   const full = useHostAccess();
@@ -442,12 +443,17 @@ export function HandDirectoryBar({ channel, show: blank }: { channel: string; sh
   const session = row ?? state;
   const picked = usePicks(channel);
   const dealtHere = useDealt(channel);
-  const eligible = blank && !dealtHere && !addingAt(channel) && full && !!session && !isFar(channel) && !session.node && !session.computer;
-  if (!eligible) return null;
+  if (!blank || dealtHere || addingAt(channel)) return null;
   const remoteOnly = picked.length > 0 && picked.every((c) => !!c.node);
+  const active = full && !!session && !isFar(channel) && !session.node && !session.computer && !remoteOnly;
   return (
-    <div data-hand-dir="" data-remote-only={remoteOnly || undefined} className="mb-1.5 flex h-9 items-center justify-center px-1">
-      <WorkingDirectory id={channel} chip="hand" disabled={remoteOnly} note={remoteOnly ? t("group.cwdRemote") : undefined} />
+    <div
+      data-hand-dir=""
+      data-hidden={!active || undefined}
+      aria-hidden={!active || undefined}
+      className={cn("mb-1.5 flex h-9 items-center justify-center px-1", !active && "pointer-events-none invisible")}
+    >
+      <WorkingDirectory id={channel} chip="hand" disabled={!active} />
     </div>
   );
 }

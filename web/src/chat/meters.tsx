@@ -284,7 +284,7 @@ const windowLabel = (agent: Agent, w: QuotaWindow, lang: string) =>
   `${windowName(agent, w)} ${Math.round(w.percent)}%${w.cached ? ` (${windowNote(w, lang)})` : ""}`;
 
 /** A window's fill and text tones: red full, amber nearly full. */
-const quotaTone = (pct: number) => (pct >= 95 ? ["bg-err", "text-err"] : pct >= 80 ? ["bg-need", "text-need"] : ["bg-ink-3", "text-ink-3"]) as [string, string];
+export const quotaTone = (pct: number) => (pct >= 95 ? ["bg-err", "text-err"] : pct >= 80 ? ["bg-need", "text-need"] : ["bg-ink-3", "text-ink-3"]) as [string, string];
 
 /** The agent's quota bars, after the model key in the row under the composer; clicked, each window
  *  in a popover as Claude Code's /usage: its name, a wide bar, the percent and when it resets

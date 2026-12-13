@@ -1,39 +1,62 @@
-// Shared mobile permanent bottom dock controls (used by both Home portrait bar and MobileCapsule)
-// so Home, Sheet, and FileWindow overlays keep identical geometry, icons, and useful tools.
-import { ArrowUp, ChevronUp, Gauge } from "lucide-react";
-import type { ReactNode } from "react";
-import type { HomeWindow } from "./api/types.gen";
+// Shared mobile permanent bottom dock controls and home-dock data hook used by both Home and
+// MobileCapsule so Home, Sheet, and FileWindow overlays keep identical geometry, icons, and
+// behavior (compact quota, Terminal, File Manager, Game, VersionKey).
+import { Gauge } from "lucide-react";
+import type { Agent, HomeWindow } from "./api/types.gen";
+import { barRows, quotaTone } from "./chat/meters";
+import { useApps, useHostAccess, useMe, useUpdate, versionShown } from "./data";
+import { openGame } from "./game/open";
+import { useChangelog, useHomeSums } from "./home/data";
+import { VersionKey } from "./home/version";
 import { t, useLang } from "./i18n";
-import { termAhead } from "./tty/open";
-import { Bars, cn } from "./ui";
+import { mayShell, termAhead } from "./tty/open";
+import { AGENTS, Bars, cn } from "./ui";
 import { usageAhead } from "./usage";
 
-/** Shared quota bar tone matching meters.tsx: red >= 95%, amber >= 80%, neutral ink otherwise. */
-const quotaTone = (pct: number) => (pct >= 95 ? "bg-err" : pct >= 80 ? "bg-need" : "bg-ink-3");
-
-/** Collapses all logged-in agents' quota windows into two peak bars (short-term + weekly/long-term)
- *  so the mobile home bar and bottom dock show one compact clickable meter instead of crowding out
- *  Terminal and File Manager. */
-export function compactQuotaPeaks(wins: readonly HomeWindow[] | undefined): [number | null, number | null] {
-  if (!wins?.length) return [null, null];
-  const short: number[] = [];
-  const long: number[] = [];
-  for (const w of wins) {
-    const g = (w.group ?? "").toLowerCase();
-    if (g.includes("week") || g.includes("7") || g.includes("month") || g.includes("long")) long.push(w.percent);
-    else short.push(w.percent);
-  }
-  const maxOf = (xs: number[]) => (xs.length ? Math.round(Math.max(...xs)) : null);
-  const s = maxOf(short);
-  const l = maxOf(long);
-  if (s === null && l !== null) return [l, null];
-  return [s, l];
+/** Shared data hook for the Home capsule and MobileCapsule so shell/guest/version/quota state is
+ *  derived in one place. */
+export function useHomeDock() {
+  const full = useHostAccess();
+  const me = useMe().data;
+  const shut = !!me && !full;
+  const host = useApps().data?.apps.find((a) => a.host);
+  const shell = host ? mayShell(host, me) : !!me?.shell;
+  const sums = useHomeSums();
+  const logs = useChangelog();
+  const up = useUpdate().data;
+  const version = versionShown(up?.current ?? sums?.version ?? logs[0]?.version ?? "");
+  return { full, me, shut, shell, sums, logs, up, version, newer: !!up?.available };
 }
 
-/** Single compact quota indicator (gauge icon + two tiny summary tracks). */
+/** The windows read by agent, in the agents' order. */
+export function quotaByAgent(wins: readonly HomeWindow[] | undefined): [Agent, HomeWindow[]][] {
+  const by = new Map<Agent, HomeWindow[]>();
+  for (const w of wins ?? []) {
+    const l = by.get(w.agent) ?? [];
+    if (!l.some((x) => x.group === w.group && (x.model ?? "") === (w.model ?? ""))) l.push(w);
+    by.set(w.agent, l);
+  }
+  return [...by.entries()].sort(([a], [b]) => AGENTS.indexOf(a) - AGENTS.indexOf(b));
+}
+
+/** Merges every logged-in agent's windows into two rows via meters.tsx barRows (short-term row 0,
+ *  long-term row 1), taking the highest utilization in each row. */
+export function compactQuotaBars(wins: readonly HomeWindow[] | undefined): [number | null, number | null] {
+  const groups = quotaByAgent(wins);
+  if (!groups.length) return [null, null];
+  const rows: [number[], number[]] = [[], []];
+  for (const [, ws] of groups) {
+    const [r0, r1] = barRows(ws);
+    if (r0?.length) rows[0].push(...r0.map((w) => w.percent));
+    if (r1?.length) rows[1].push(...r1.map((w) => w.percent));
+  }
+  const peak = (xs: number[]) => (xs.length ? Math.round(Math.max(...xs)) : null);
+  return [peak(rows[0]), peak(rows[1])];
+}
+
+/** Single compact quota indicator (gauge icon + two summary tracks using meters.tsx barRows/quotaTone). */
 export function CompactQuota({ wins, small = true }: { wins: readonly HomeWindow[] | undefined; small?: boolean }) {
-  const [top, bottom] = compactQuotaPeaks(wins);
-  const bars = [top, bottom];
+  const bars = compactQuotaBars(wins);
   return (
     <span className="flex items-center gap-1.5">
       <Gauge size={small ? 16 : 18} strokeWidth={1.6} aria-hidden className="shrink-0 text-ink-2 transition-colors duration-(--dur-1) group-hover:text-ink" />
@@ -42,7 +65,7 @@ export function CompactQuota({ wins, small = true }: { wins: readonly HomeWindow
           <span key={i} className="relative block h-[3px] w-full overflow-hidden rounded-full bg-fill-2">
             {pct !== null && (
               <span
-                className={cn("absolute inset-y-0 left-0 w-full origin-left rounded-full transition-transform duration-(--dur-3)", quotaTone(pct))}
+                className={cn("absolute inset-y-0 left-0 w-full origin-left rounded-full transition-transform duration-(--dur-3)", quotaTone(pct)[0])}
                 style={{ transform: `scaleX(${Math.min(100, Math.max(0, pct)) / 100})` }}
               />
             )}
@@ -67,9 +90,25 @@ export const DockFolderIcon = ({ big }: { big?: boolean }) => (
   </svg>
 );
 
+/** The game's segment's picture: a small handheld pad drawn in ink, a cross on the left and two
+ *  round buttons on the right; pointed at, its buttons light softly in the line's colour. */
+export const DockPadIcon = ({ small, big }: { small?: boolean; big?: boolean }) => {
+  const w = small ? 22 : big ? 30 : 26;
+  return (
+    <svg viewBox="0 0 26 16" width={w} height={(w * 16) / 26} className="shrink-0" aria-hidden>
+      <path d="M7 1.5h12a6 6 0 0 1 5.6 8.2l-1 2.6a2.8 2.8 0 0 1-4.6.9L16.6 11H9.4l-2.4 2.2a2.8 2.8 0 0 1-4.6-.9l-1-2.6A6 6 0 0 1 7 1.5z" fill="none" strokeWidth={1.4} strokeLinejoin="round" className="stroke-ink-2 transition-[stroke] duration-(--dur-1) group-hover:stroke-ink" />
+      <path d="M7 4.8v4.4M4.8 7h4.4" strokeWidth={1.4} strokeLinecap="round" className="stroke-ink-2 transition-[stroke] duration-(--dur-1) group-hover:stroke-ink" />
+      {[[17.6, 7.8], [20.2, 5.4]].map(([cx, cy]) => (
+        <circle key={cx} cx={cx} cy={cy} r={1.25} className="fill-ink-2 transition-[fill,opacity] duration-300 ease-out group-hover:fill-(--wave-a) group-focus-visible:fill-(--wave-a)" />
+      ))}
+    </svg>
+  );
+};
+
 export type DockActive = "sheet" | "usage" | "files" | "term" | null;
 
-const DOCK_KEY = "group g-press relative flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-full px-2.5 text-ink-2 outline-none transition-colors duration-(--dur-1) hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+const DOCK_KEY =
+  "group g-press relative flex min-h-10 min-w-9 shrink-0 items-center justify-center rounded-full px-2 text-ink-2 outline-none transition-colors duration-(--dur-1) hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:min-h-11 pointer-coarse:min-w-10";
 
 export type MobileDockProps = {
   active?: DockActive;
@@ -80,19 +119,14 @@ export type MobileDockProps = {
   onFiles?: () => void;
   onFilesAhead?: () => void;
   onTerm?: () => void;
-  /** Compact right-hand control (Home's version popover, or return/version chip in overlay dock). */
-  right?: ReactNode;
-  /** Optional return-to-chat button shown on the right when a window overlays an active chat. */
-  returnLabel?: string;
-  onReturn?: () => void;
-  /** Optional compact version badge when right/onReturn are omitted. */
-  version?: string;
+  onGame?: () => void;
+  version: string;
   newer?: boolean;
-  onVersion?: () => void;
+  onHistory?: () => void;
 };
 
 /** Single-row permanent mobile bottom dock interior:
- *  [≡ Sessions] | [Compact Quota] [Terminal >_] [File Manager] [Version / Return] */
+ *  [≡ Sessions] | [Compact Quota] [Terminal >_] [File Manager] [Game] [VersionKey] */
 export function MobileDockBar({
   active = null,
   homeTint = false,
@@ -102,12 +136,10 @@ export function MobileDockBar({
   onFiles,
   onFilesAhead,
   onTerm,
-  right,
-  returnLabel,
-  onReturn,
+  onGame = openGame,
   version,
   newer,
-  onVersion,
+  onHistory,
 }: MobileDockProps) {
   useLang();
   const listActive = active === "sheet";
@@ -122,7 +154,7 @@ export function MobileDockBar({
           title={t("nav.sidebar")}
           onClick={onList}
           className={cn(
-            "g-press grid w-14 shrink-0 place-items-center rounded-l-(--phone-dock-radius) outline-none transition-colors duration-(--dur-1) focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset",
+            "g-press grid w-13 shrink-0 place-items-center rounded-l-(--phone-dock-radius) outline-none transition-colors duration-(--dur-1) focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset",
             homeTint
               ? "bg-(--wave-deep) text-[#fff]"
               : listActive
@@ -133,7 +165,7 @@ export function MobileDockBar({
           <Bars size={20} />
         </button>
       )}
-      <div className="flex min-w-0 flex-1 items-center justify-around gap-0.5 px-1.5">
+      <div className="flex min-w-0 flex-1 items-center justify-around gap-0.5 px-1">
         <button
           type="button"
           data-dock-key="quota"
@@ -180,31 +212,17 @@ export function MobileDockBar({
             <DockFolderIcon />
           </button>
         )}
-        {right ?? (onReturn ? (
-          <button
-            type="button"
-            data-dock-key="return"
-            aria-label={returnLabel ? `${t("nav.back")} ${returnLabel}` : t("nav.back")}
-            title={returnLabel || t("nav.back")}
-            onClick={onReturn}
-            className="g-press g-picked flex min-h-9 max-w-28 min-w-0 shrink items-center gap-1 rounded-full px-2.5 text-xs font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:min-h-10"
-          >
-            <ChevronUp size={14} aria-hidden className="shrink-0 text-ink-3" />
-            <span className="truncate">{returnLabel || t("nav.back")}</span>
-          </button>
-        ) : version ? (
-          <button
-            type="button"
-            data-dock-key="version"
-            aria-label={version}
-            title={version}
-            onClick={onVersion}
-            className="g-press g-picked flex h-7 shrink-0 items-center justify-center gap-0.5 rounded-md px-2 text-[11px] font-semibold text-ink tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ink/25"
-          >
-            {newer && <ArrowUp aria-hidden size={11} strokeWidth={2.4} className="-ml-0.5 shrink-0 text-[oklch(0.58_0.12_255)] dark:text-[oklch(0.74_0.1_255)]" />}
-            {version}
-          </button>
-        ) : null)}
+        <button
+          type="button"
+          data-dock-key="game"
+          aria-label={t("game.open")}
+          title={t("game.open")}
+          onClick={onGame}
+          className={DOCK_KEY}
+        >
+          <DockPadIcon small />
+        </button>
+        <VersionKey version={version} phone big={false} newer={newer} history={onHistory} />
       </div>
     </div>
   );

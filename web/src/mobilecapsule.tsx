@@ -3,7 +3,7 @@
 // FileWindow never changes the bottom bar's width, height, position, or corners.
 //
 // Three coordinated capabilities:
-//   State A: Permanent useful home dock ([≡], compact Quota, Terminal, File Manager, return/version)
+//   State A: Permanent home dock ([≡], compact Quota, Terminal, File Manager, Game, VersionKey)
 //            at rest, elevating to live channel pulse or pending approval jump when active.
 //   State B: AgentsBoard mobile multi-select takeover with SureKey-equivalent two-step in-place
 //            archive confirmation (eliminating the redundant internal 64px footer on PHONE).
@@ -13,17 +13,16 @@ import { Archive, ArchiveRestore, ChevronUp } from "lucide-react";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { Need, Status } from "./api/types.gen";
-import { useApps, useHostAccess, useMe, useUpdate, versionShown } from "./data";
 import { closeAllWindows, useActiveWindows, type ActiveWindow } from "./file-window";
 import { warmFileBrowser } from "./filebrowser-trigger";
-import { useChangelog, useHomeSums } from "./home/data";
+import { openGame } from "./game/open";
 import { t, useLang } from "./i18n";
-import { MobileDockBar, type DockActive } from "./mobiledock";
+import { MobileDockBar, useHomeDock, type DockActive } from "./mobiledock";
 import { createAt } from "./places";
-import { needTab, openSettings, openUsage, useRoute, type Route } from "./route";
+import { needTab, openUsage, useRoute, type Route } from "./route";
 import { useConfirms, useList } from "./store";
-import { hideTerm, mayShell, openTermAt, useShownTerm } from "./tty/open";
-import { agentName, cn, Lamp, lampOf, PHONE, sessionStatusText, titleOf, useMedia, usePresence, useSure } from "./ui";
+import { hideTerm, openTermAt, useShownTerm } from "./tty/open";
+import { agentName, cn, Lamp, lampOf, PHONE, sessionStatusText, useMedia, usePresence, useSure } from "./ui";
 
 export const SWIPE_CLOSE_PX = 36;
 const DRAG_SLOP_PX = 6;
@@ -172,16 +171,7 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, fi
   const r = useRoute();
   const list = useList();
   const confirms = useConfirms();
-  const full = useHostAccess();
-  const me = useMe().data;
-  const apps = useApps().data?.apps;
-  const hostApp = apps?.find((a) => a.host);
-  const shell = hostApp ? mayShell(hostApp, me) : !!me?.shell;
-  const shut = !!me && !full;
-  const sums = useHomeSums();
-  const logs = useChangelog();
-  const up = useUpdate().data;
-  const version = versionShown(up?.current ?? sums?.version ?? logs[0]?.version ?? "");
+  const { shut, shell, sums, version, newer } = useHomeDock();
   const shownTerm = useShownTerm();
 
   const openId = under.name === "chat" ? under.id : null;
@@ -353,7 +343,7 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, fi
   const inWindow = !!hostWin?.host;
   if (!phone || !presence.shown || !portalTarget) return null;
 
-  // Resolve State A priority: 1) Pending approval/ask -> 2) Active channel work pulse -> 3) Permanent useful dock.
+  // Resolve State A priority: 1) Pending approval/ask -> 2) Active channel work pulse -> 3) Permanent home dock.
   const localNeed = openId ? confirms.find((c) => c.session === openId) : undefined;
   const globalNeed = confirms.find((c) => {
     if (c.session && list?.some((s) => s.id === c.session)) return true;
@@ -457,7 +447,6 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, fi
       );
     }
 
-    const backText = under.name === "chat" ? (session ? titleOf(session) : t("chat.log")) : undefined;
     return (
       <div key="dock" data-capsule-state="idle" className="flex min-w-0 flex-1 items-stretch">
         <MobileDockBar
@@ -508,19 +497,13 @@ export function MobileCapsule({ under, onConfirm, sheetOpen = false, onSheet, fi
               : undefined
           }
           onFilesAhead={() => warmFileBrowser({ machine: session?.computer ?? "", path: session?.cwd ?? "" })}
-          returnLabel={topOpen && under.name === "chat" ? backText : undefined}
-          onReturn={topOpen && under.name === "chat" ? closeTop : undefined}
-          version={!topOpen || under.name !== "chat" ? version : undefined}
-          newer={!!up?.available}
-          onVersion={() => {
-            if (r.name === "settings" && r.tab === "ir") {
-              closeTop();
-              return;
-            }
+          onGame={() => {
             if (sheetOpen) onSheet?.();
             if (topOpen) closeAllWindows();
-            openSettings("ir");
+            openGame();
           }}
+          version={version}
+          newer={newer}
         />
       </div>
     );

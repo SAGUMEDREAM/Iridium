@@ -19,7 +19,7 @@ import { FileWindow } from "../src/file-window";
 import { setLang, t } from "../src/i18n";
 import { HandDirectoryBar } from "../src/chat/channel/hand";
 import { toggle, undeal } from "../src/chat/channel/picks";
-import { compactQuotaPeaks } from "../src/mobiledock";
+import { compactQuotaBars } from "../src/mobiledock";
 import { MobileCapsule, setCapsuleBatch, setCapsulePulse } from "../src/mobilecapsule";
 import { RoleBoard } from "../src/roleboard";
 import { showRole } from "../src/rolesopen";
@@ -217,10 +217,15 @@ describe("MobileCapsule States A, B, and C", () => {
     }
     draw(<Harness />);
 
-    // 1. Idle return state
+    // 1. Idle state shows permanent home dock controls (quota, game, version — no dead return stick)
     const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
     expect(cap).not.toBeNull();
-    expect(cap.querySelector("[data-capsule-state='idle']")?.textContent).toContain("Link 单向与名单 0.3.0");
+    const idle = cap.querySelector("[data-capsule-state='idle']")!;
+    expect(idle).not.toBeNull();
+    expect(idle.querySelector("[data-dock-key='quota']")).not.toBeNull();
+    expect(idle.querySelector("[data-dock-key='game']")).not.toBeNull();
+    expect(idle.querySelector("[data-dock-key='version']")).not.toBeNull();
+    expect(idle.querySelector("[data-dock-key='return']")).toBeNull();
 
     // 2. Live channel pulse (working agent + stage + steps)
     let jumped = 0;
@@ -399,6 +404,8 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(sheetBtn.getAttribute("aria-pressed")).toBe("true");
     expect(cap.querySelector("[data-dock-key='quota']")).not.toBeNull();
     expect(cap.querySelector("[data-dock-key='term']")).not.toBeNull();
+    expect(cap.querySelector("[data-dock-key='game']")).not.toBeNull();
+    expect(cap.querySelector("[data-dock-key='version']")).not.toBeNull();
     const filesBtn = cap.querySelector<HTMLButtonElement>("[data-dock-key='files']")!;
     expect(filesBtn.getAttribute("aria-label")).toBe(t("home.files"));
 
@@ -412,10 +419,10 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(sheetCloses).toBe(2);
   });
 
-  test("compactQuotaPeaks collapses multi-agent short and weekly windows into two peak values", () => {
-    expect(compactQuotaPeaks(undefined)).toEqual([null, null]);
+  test("compactQuotaBars merges multi-agent windows into two rows via barRows", () => {
+    expect(compactQuotaBars(undefined)).toEqual([null, null]);
     expect(
-      compactQuotaPeaks([
+      compactQuotaBars([
         { agent: "claude", group: "session", percent: 18 },
         { agent: "claude", group: "weekly", percent: 51 },
         { agent: "codex", group: "five_hour", percent: 64 },
@@ -424,21 +431,30 @@ describe("MobileCapsule States A, B, and C", () => {
     ).toEqual([64, 51]);
   });
 
-  test("HandDirectoryBar stays mounted with fixed slot when picking a remote-node role card (zero layout shift)", () => {
+  test("HandDirectoryBar keeps its fixed-height slot mounted across loading and remote-node card picks", () => {
     stubMedia({ phone: true });
     queryClient.setQueryData(["me"], { ...ME, local: true });
-    setCarried("list", [
-      { id: "ch-empty", title: "", cwd: "/home/iridium/kumo/Iridium", updatedAt: 1, agent: "claude", status: "idle", hosted: false, live: false, channel: true } as never,
-    ]);
+    setCarried("list", []);
     undeal("ch-empty");
 
+    // Before session arrives, the fixed-height slot stays mounted and invisible instead of returning null.
     draw(<HandDirectoryBar channel="ch-empty" show />);
     const slot = () => document.querySelector<HTMLElement>("[data-hand-dir]");
     expect(slot()).not.toBeNull();
-    expect(slot()!.hasAttribute("data-remote-only")).toBe(false);
+    expect(slot()!.hasAttribute("data-hidden")).toBe(true);
+    expect(slot()!.className).toContain("invisible");
+
+    // Once session loads, the slot becomes visible at the exact same height.
+    act(() => {
+      setCarried("list", [
+        { id: "ch-empty", title: "", cwd: "/home/iridium/kumo/Iridium", updatedAt: 1, agent: "claude", status: "idle", hosted: false, live: false, channel: true } as never,
+      ]);
+    });
+    expect(slot()).not.toBeNull();
+    expect(slot()!.hasAttribute("data-hidden")).toBe(false);
     expect(slot()!.querySelector("button")?.disabled).toBe(false);
 
-    // Picking a remote-node (Link) role card keeps the slot mounted and mutes it in place instead of unmounting.
+    // Picking a remote-node (Link) role card keeps the slot mounted and invisible with no explanatory copy.
     act(() => {
       toggle("ch-empty", {
         key: "far:n1:kind:agy",
@@ -449,9 +465,9 @@ describe("MobileCapsule States A, B, and C", () => {
       });
     });
     expect(slot()).not.toBeNull();
-    expect(slot()!.hasAttribute("data-remote-only")).toBe(true);
+    expect(slot()!.hasAttribute("data-hidden")).toBe(true);
+    expect(slot()!.className).toContain("invisible");
     expect(slot()!.querySelector("button")?.disabled).toBe(true);
-    expect(slot()!.textContent).toContain(t("group.cwdRemote"));
 
     undeal("ch-empty");
   });

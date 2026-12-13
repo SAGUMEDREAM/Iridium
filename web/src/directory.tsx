@@ -89,7 +89,7 @@ function DirectoryPicker({ path, pick }: { path: string; pick: (path: string) =>
 }
 
 /** A group can drop the binding. A channel or agent always has a working directory. */
-export function DirectoryRow({ path, save, unbind, chip, disabled, note }: { path: string; save: (dir: string) => Promise<void>; unbind?: () => void; chip?: "hand" | "invite"; disabled?: boolean; note?: string }) {
+export function DirectoryRow({ path, save, unbind, chip, disabled }: { path: string; save: (dir: string) => Promise<void>; unbind?: () => void; chip?: "hand" | "invite"; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const label = unbind ? t(path ? "group.rebind" : "group.bind") : t("group.cwd");
@@ -98,31 +98,29 @@ export function DirectoryRow({ path, save, unbind, chip, disabled, note }: { pat
     await save(next);
     setOpen(false);
   };
-  const shown = note || (path ? tilde(path) : "");
   const trigger = (
     <button
       type="button"
       disabled={disabled}
-      aria-label={shown ? label + " · " + shown : label}
+      aria-label={path ? label + " · " + path : label}
       className={cn(
         key,
-        "text-ink-2 transition-opacity duration-(--dur-2)",
+        "text-ink-2",
         chip === "hand"
           ? "h-8 min-h-8 max-w-full rounded-full px-2.5 text-xs pointer-coarse:min-h-8"
           : chip
             ? "max-w-full rounded-full px-2 text-xs"
             : "-mx-1.5 flex-1 px-1.5",
         isOpen && "g-picked",
-        disabled && "pointer-events-none opacity-45",
       )}
       {...ahead(() => !disabled && warm(path))}
       {...(chip !== "hand" && { "aria-expanded": isOpen, "aria-controls": id, onClick: () => !disabled && setOpen(!open) })}
     >
       {isOpen ? <FolderOpen aria-hidden size={15} className="shrink-0" /> : <Folder aria-hidden size={15} className="shrink-0" />}
       {!chip && <span className="shrink-0">{label}</span>}
-      {shown && (
+      {path && (
         <span dir="auto" className={cn("min-w-0 truncate text-ink-3", !chip && "ml-auto")}>
-          {shown}
+          {tilde(path)}
         </span>
       )}
     </button>
@@ -151,7 +149,7 @@ export function DirectoryRow({ path, save, unbind, chip, disabled, note }: { pat
   );
 }
 
-export function WorkingDirectory({ id, agent, chip, disabled, note }: { id: string; agent?: boolean; chip?: "hand" | "invite"; disabled?: boolean; note?: string }) {
+export function WorkingDirectory({ id, agent, chip, disabled }: { id: string; agent?: boolean; chip?: "hand" | "invite"; disabled?: boolean }) {
   const full = useHostAccess();
   const row = useListRow(id);
   const state = useSession(id);
@@ -162,5 +160,5 @@ export function WorkingDirectory({ id, agent, chip, disabled, note }: { id: stri
     await change(id, { cwd }, () => (agent ? api.patch(id, { cwd: path }, false) : api.patchChannel(id, { cwd: path })));
     for (const channel of agent ? session.in ?? [] : [id]) void queryClient.invalidateQueries({ queryKey: ["members", channel] });
   };
-  return <DirectoryRow path={session.cwd || "~/Iridium"} save={save} chip={chip} disabled={disabled} note={note} />;
+  return <DirectoryRow path={session.cwd || "~/Iridium"} save={save} chip={chip} disabled={disabled} />;
 }

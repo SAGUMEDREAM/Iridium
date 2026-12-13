@@ -4,15 +4,16 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "../api/query";
 import { agentsQ, useApps, useMachines, useUpdate, isComputer } from "../data";
-import { t, useLang, type Lang } from "../i18n";
+import { t, useLang } from "../i18n";
 import { QuotaDetail } from "../chat/meters";
 import { quotaRead, useQuota } from "../quota";
 import { openChat, openSettings, needTab } from "../route";
 import { PublicLine } from "../publicaccess";
 import { agentName, Avatar, cn, Logo, PHONE, useMedia } from "../ui";
 import { MachineFace } from "../machines";
-import { useChangelog, useRunning } from "./data";
-import { LogLines, RunRow } from "./home";
+import { useRunning } from "./data";
+import { RunRow } from "./home";
+import { ChangelogList } from "./version";
 
 export type Kind = "run" | "status" | "quota" | "log";
 
@@ -33,7 +34,7 @@ export function HomePanel({ kind, done }: { kind: Kind; done: () => void }) {
       <div className="flex min-h-0 flex-1 flex-col">
         <div className={cn("px-6 pt-4 pb-1 text-lg font-semibold", phone && "pr-13")}>{t("home.history")}</div>
         <div className="no-bar min-h-0 flex-1 overflow-y-auto px-6 pb-8">
-          <Logs lang={ui} />
+          <ChangelogList lang={ui} />
         </div>
       </div>
     );
@@ -146,23 +147,6 @@ function Quotas({ has }: { has: Has }) {
           </div>
           <QuotaDetail q={q} windows={q.windows} live />
         </div>
-      ))}
-    </>
-  ) : (
-    <None />
-  );
-}
-
-/** Every version, the latest first: its number a heading, its changes a calm list under it. */
-function Logs({ lang }: { lang: Lang }) {
-  const all = useChangelog();
-  return all.length ? (
-    <>
-      {all.map((r) => (
-        <section key={r.version} className="mt-7 first:mt-4">
-          <h3 className="m-0 mb-3 text-md font-semibold tabular-nums">{r.version}</h3>
-          <LogLines r={r} l={lang} big />
-        </section>
       ))}
     </>
   ) : (

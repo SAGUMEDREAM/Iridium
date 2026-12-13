@@ -641,6 +641,7 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
       </div>
     );
   }
+  const emptyHand = !hold && !sent.length && !agents.length && !farAgents.length && (log.loaded ? !log.msgs.length : justMade(id));
   return (
     <Nicks.Provider value={nicks}>
      <Picking.Provider value={pickValue}>
@@ -649,7 +650,7 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
       <div ref={pane} className="relative h-full" onDragOver={(e) => files(e) || session(e) || place(e)} onDrop={drop}>
        {/* A forward pressed opens as a page over all of it (forwardcard.tsx). */}
         {/* No agent and nothing said yet: the hand of roles to invite, over the composer (hand.tsx). */}
-        <Hand channel={id} show={!hold && !sent.length && !agents.length && !farAgents.length && (log.loaded ? !log.msgs.length : justMade(id))} bottom={stackH} />
+        <Hand channel={id} show={emptyHand} bottom={stackH} />
         <Stick key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} draw={changed} place={entry.place} keep={id} openAt={openAt} late={log.late} onFollow={setAtEnd} bottom={stackH} quiet={asking} style={{ paddingTop: padTop, paddingBottom: stackH + 20 }}>
           <div data-column className="chat-scope relative isolate mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 [--depart-gap:1.25rem] sm:px-6">
             {/* What is picked: a plate under each run of it (pickplates.tsx). */}
@@ -690,9 +691,7 @@ export function ChannelPage({ id, sheet = 0, bar, record }: { id: string; sheet?
               ) : null;
             })}
             <AskQueue agents={agents} states={agents.map((a) => stateAt(a.session))} asks={asks} cwd={s.cwd} off={!may} />
-            {may && !s.gone && !picked && (
-              <HandDirectoryBar channel={id} show={!hold && !sent.length && !agents.length && !farAgents.length && (log.loaded ? !log.msgs.length : justMade(id))} />
-            )}
+            {may && !s.gone && !picked && <HandDirectoryBar channel={id} show={emptyHand} />}
             {!may ? (
               <NotJoined />
             ) : s.gone ? (

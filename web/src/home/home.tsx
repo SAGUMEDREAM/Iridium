@@ -15,35 +15,34 @@
 // point going over to the new value; pointed at, the line shows that day's tokens. The capsule
 // itself keeps still: no segment turns or changes its length (kumo, 2026-12-07).
 import { Dialog } from "@base-ui/react/dialog";
-import { Popover } from "@base-ui/react/popover";
 import { useQuery } from "../api/query";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, queryClient } from "../api/client";
 import { reduced } from "../motion";
-import { HomeOnlineMax, type Agent, type HomeLogin, type HomeWindow, type Release, type Role, type Session } from "../api/types.gen";
-import { useApps, useHostAccess, useUpdate, versionShown } from "../data";
+import { HomeOnlineMax, type Agent, type HomeLogin, type HomeWindow, type Role, type Session } from "../api/types.gen";
 import { FileWindow } from "../file-window";
-import { t, tIn, useLang, type Lang } from "../i18n";
+import { t, useLang, type Lang } from "../i18n";
 import { createAt } from "../places";
 import { useQuota } from "../quota";
 import { openUsage } from "../route";
 import { useCarried, useList } from "../store";
 import { who } from "../who";
 import { useRoles } from "../roles";
-import { agentName, AGENTS, cn, keep, kept, PopSurface, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
-import { CompactQuota, DockFolderIcon, DockPromptIcon, MobileDockBar } from "../mobiledock";
+import { agentName, cn, keep, kept, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
+import { CompactQuota, DockFolderIcon, DockPadIcon, DockPromptIcon, MobileDockBar, quotaByAgent, useHomeDock } from "../mobiledock";
 import { usageAhead, usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
 import { MiniBars } from "../chat/meters";
-import { mayShell, openTermAt, termAhead } from "../tty/open";
-import { ArrowUp } from "lucide-react";
+import { openTermAt, termAhead } from "../tty/open";
 import { PULL } from "../sheet";
-import { useMe } from "../data";
 import { openGame } from "../game/open";
 import { useFun } from "../fun";
 import { Climbers, type Walker } from "./climbers";
-import { homeQ, useChangelog, useHomeSums, useRunning, type Running } from "./data";
+import { homeQ, useRunning, type Running } from "./data";
 import { HomePanel, type Kind } from "./panel";
+import { LogLines, VersionKey } from "./version";
+
+export { LogLines };
 
 /** The line's height, and how far its top and foot keep from the edge. */
 // The foot leaves room under a day of none: the stroke, today's dot and its glow whole (kumo,
@@ -287,80 +286,8 @@ function Seg({ open, pic, n, nw, name, phone, bare, ahead, big }: { open: () => 
   );
 }
 
-/** A key of the portrait bar's pages: last, kept at the right end of page one. */
-type PagerItem = { k: string; el: React.ReactNode; last?: boolean };
-
-/** The portrait bar's keys right of its list key (kumo, 2026-12-08): page one the key marked last
- *  at its right end (the version) and, before it, as many of the others in their order as fit
- *  (the quota's groups first); the rest, in order, on the next pages. A sideways swipe turns the
- *  page with a snap (the list key stays); a thin line along the bar's foot, its lit part the
- *  share seen and where, says there is more. A swipe up still brings the sessions' sheet (sheet.tsx): the pages pan sideways only. */
-export function pagesOf(widths: number[], last: number, room: number): number[][] {
-  const order = widths.map((_, i) => i).filter((i) => i !== last);
-  const first: number[] = [];
-  let used = last >= 0 ? widths[last]! : 0, i = 0;
-  for (; i < order.length && used + widths[order[i]!]! <= room; i++) ((used += widths[order[i]!]!), first.push(order[i]!));
-  const out = [[...first, ...(last >= 0 ? [last] : [])]];
-  let page: number[] = [];
-  used = 0;
-  for (; i < order.length; i++) {
-    const w = widths[order[i]!]!;
-    if (page.length && used + w > room) ((out.push(page), (page = []), (used = 0)));
-    page.push(order[i]!);
-    used += w;
-  }
-  if (page.length) out.push(page);
-  return out.filter((p) => p.length);
-}
-
 /** When the home last asked for a newer release (this browser), and how often it may. */
 const UPDATE_AT = "ir:homeUpdateAt", UPDATE_EVERY = 10 * 60_000;
-
-/** The version badge's segment, the capsule's last (kumo, 2026-12-08): pressed, a small popover
- *  out of it with this version's changes (the page's language), whole as it opens (the changelog is
- *  built in, asked for as the page opens); at its foot 历史, the big window with every version. */
-function VersionKey({ version, phone, big, newer, history }: { version: string; phone?: boolean; big?: boolean; newer?: boolean; history: () => void }) {
-  const logs = useChangelog();
-  // A beta (0.2.123-beta) has no changelog of its own (docs/changelog.md): its release's once
-  // there, else the newest.
-  const r = logs.find((x) => x.version === version.replace(/-.*$/, "")) ?? logs[0];
-  const [open, setOpen] = useState(false);
-  return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger aria-label={`${t("home.changelog")} ${version}`} title={t("home.changelog")} render={<button type="button" className={cn(SEG_LOOK, big && "py-2.5", phone ? "gap-1 px-1.5" : big ? "gap-3 px-3" : "gap-2.5 px-2.5")} />}>
-        {/* A small piece as the sidebar's chosen row is drawn (g-picked: its paper, edge and soft
-            shadow; kumo, 2026-12-08), no dot; a newer release known, a small arrow up before the
-            number, in the changes' blue. */}
-        <b className={cn("g-picked flex min-w-[48px] items-center justify-center gap-0.5 rounded-md font-semibold text-ink tabular-nums transition-[translate,box-shadow] duration-(--dur-2) ease-(--ease-out) group-hover:-translate-y-px group-hover:shadow-[0_0_0_0.5px_var(--edge),0_3px_8px_rgba(0,0,0,0.1)] group-data-popup-open:-translate-y-px", big ? "h-7 px-2.5 text-[12px]" : "h-6 px-2 text-[11px]")}>
-          {newer && <ArrowUp aria-hidden size={big ? 12 : 11} strokeWidth={2.4} className="-ml-0.5 shrink-0 text-[oklch(0.58_0.12_255)] dark:text-[oklch(0.74_0.1_255)]" />}
-          {version || "—"}
-        </b>
-      </Popover.Trigger>
-      <PopSurface side="top" align="end" sideOffset={10} className="flex w-[min(calc(340px*var(--s)),calc(100vw-16px))] flex-col p-1.5">
-        <div className="px-2.5 pt-1.5 pb-1 text-xs text-ink-3 tabular-nums">{r ? r.version : version}</div>
-        <div className="no-bar max-h-[min(calc(320px*var(--s)),50dvh)] overflow-y-auto px-2.5 pb-1.5">{r ? <LogLines r={r} /> : <p className="m-0 py-3 text-sm text-ink-3">{t("home.nothing")}</p>}</div>
-        <button type="button" onClick={() => (setOpen(false), history())} className="g-press mt-0.5 self-end rounded-md px-2.5 py-1.5 text-right text-sm text-ink-2 outline-none hover:g-picked hover:text-ink">
-          {t("home.history")}
-        </button>
-      </PopSurface>
-    </Popover.Root>
-  );
-}
-
-/** The quota windows read, an agent's each: its logo and its small bars (MiniBars, two rows for
- *  every agent, as on an agent member's row, a little larger), every agent at once, no percent. A
- *  group as wide whatever its values; none read yet: "—" as wide as one group. An agent's
- *  windows are those of the account it is logged in to (the home route gives that one alone). */
-/** The windows read by agent, in the agents' order. */
-function quotaByAgent(wins: HomeWindow[] | undefined): [Agent, HomeWindow[]][] {
-  const by = new Map<Agent, HomeWindow[]>();
-  for (const w of wins ?? []) {
-    const l = by.get(w.agent) ?? [];
-    if (!l.some((x) => x.group === w.group && (x.model ?? "") === (w.model ?? ""))) l.push(w);
-    by.set(w.agent, l);
-  }
-  return [...by.entries()].sort(([a], [b]) => AGENTS.indexOf(a) - AGENTS.indexOf(b));
-}
 
 const quotaSize = (small?: boolean, big?: boolean) => ({ logo: small ? 13 : big ? 17 : 15, width: small ? 22 : big ? 46 : 40, bar: small ? 3 : 4 });
 
@@ -388,34 +315,13 @@ function QuotaGroups({ wins, small, big }: { wins: HomeWindow[] | undefined; sma
   );
 }
 
-/** The game's segment's picture: a small handheld pad drawn in ink, a cross on the left and two
- *  round buttons on the right; pointed at, its buttons light softly in the line's colour. As wide
- *  whatever happens, so the capsule keeps its length. */
-function Pad({ small, big }: { small?: boolean; big?: boolean }) {
-  const w = small ? 22 : big ? 30 : 26;
-  return (
-    <svg viewBox="0 0 26 16" width={w} height={(w * 16) / 26} className="shrink-0" aria-hidden>
-      <path d="M7 1.5h12a6 6 0 0 1 5.6 8.2l-1 2.6a2.8 2.8 0 0 1-4.6.9L16.6 11H9.4l-2.4 2.2a2.8 2.8 0 0 1-4.6-.9l-1-2.6A6 6 0 0 1 7 1.5z" fill="none" strokeWidth={1.4} strokeLinejoin="round" className="stroke-ink-2 transition-[stroke] duration-(--dur-1) group-hover:stroke-ink" />
-      <path d="M7 4.8v4.4M4.8 7h4.4" strokeWidth={1.4} strokeLinecap="round" className="stroke-ink-2 transition-[stroke] duration-(--dur-1) group-hover:stroke-ink" />
-      {[[17.6, 7.8], [20.2, 5.4]].map(([cx, cy]) => (
-        <circle key={cx} cx={cx} cy={cy} r={1.25} className="fill-ink-2 transition-[fill,opacity] duration-300 ease-out group-hover:fill-(--wave-a) group-focus-visible:fill-(--wave-a)" />
-      ))}
-    </svg>
-  );
-}
-
 /** onList: the portrait layout's (a phone's, a narrow window's): its sessions' sheet brought out,
  *  by a key at the foot's left and a swipe up on the foot. */
 export function Home({ onList }: { onList?: () => void } = {}) {
   const portrait = !!onList;
   useLang();
   const phone = useMedia(PHONE);
-  const full = useHostAccess();
-  // Known not to manage (a guest): 文件 is not drawn (the file browser is not its). Not known yet:
-  // drawn all the same, the values "—" till they come, so the capsule is as long from its first
-  // draw (kumo, 2026-12-07: refreshed, the bar widened as they came).
-  const meNow = useMe().data;
-  const shut = !!meNow && !full;
+  const { full, shut, shell, sums, up, version, newer } = useHomeDock();
   const [open, setOpen] = useState<Kind | null>(null);
   const [kind, setKind] = useState<Kind>("run");
   const show = (k: Kind) => (setKind(k), setOpen(k));
@@ -424,13 +330,10 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   // The numbers drawn are the home route's sums, every login's (kumo, 2026-12-07: a guest sees
   // them too); the full quota and usage, one that manages', asked ahead for the panels and the
   // usage window they open.
-  const sums = useHomeSums();
   useQuota();
   useQuery({ ...usageQ(7), enabled: full });
   // Everyone's tokens (kumo, 2026-12-08: no 只看我).
   const days = (sums?.days ?? []).map((d) => ({ day: d.day, n: d.tokens }));
-  const logs = useChangelog();
-  const up = useUpdate().data;
   // Come to, the home asks once whether a newer release is out, as the settings' update row does
   // (one that manages, a source known), at most once in UPDATE_EVERY (kumo, 2026-12-08); one found
   // is the version badge's mark.
@@ -441,9 +344,6 @@ export function Home({ onList }: { onList?: () => void } = {}) {
     keep(UPDATE_AT, String(Date.now()));
     void api.checkUpdate().catch(() => {}); // quiet: the settings' row says it failed
   }, [mayLook]);
-  // A shell at this computer, for one who may open it (as the file browser's key, filebrowser.tsx).
-  const host = useApps().data?.apps.find((a) => a.host);
-  const shell = !!host && mayShell(host, meNow);
   // A turn ended (fewer at work): the usage asked again, its new values gone over to.
   const busyN = running.filter((r) => r.s && r.s.status !== "waiting").length;
   const was = useRef(busyN);
@@ -460,7 +360,6 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   // Installed just now, no usage yet: the capsule alone (everyone's, whichever is shown).
   const first = list !== undefined && list.length === 0 && week === 0;
   const waveShown = !first && days.length > 1;
-  const version = versionShown(up?.current ?? sums?.version ?? logs[0]?.version ?? "");
   // With 风味装饰 (kumo, 2026-12-08: off, none), the people online walk the line, then faces of
   // agents and roles (climbers.tsx, walkersOf).
   const fun = useFun();
@@ -513,22 +412,10 @@ export function Home({ onList }: { onList?: () => void } = {}) {
   // The 额度 keys open the usage window, whose 额度 has every agent's (kumo, 2026-12-08: no board
   // of its own); its first figures asked for as they are pointed at.
   const toUsage = () => openUsage();
-  // The keys, each by a name of its own (the portrait bar pages them: Pager).
-  const keyList: PagerItem[] = [
-    // 进行中 not drawn for now (kumo, 2026-12-07); its panel (show("run")) stays. 电脑 and 在线 not
-    // drawn (kumo, 2026-12-07, 12-08: the people online walk the line); their panel stays.
-    { k: "quota", el: <Seg phone={tight} big={big} open={toUsage} ahead={() => usageAhead()} name={t("home.quota")} pic={tight ? <CompactQuota wins={sums?.quota} small /> : <QuotaGroups wins={sums?.quota} small={tight} big={big} />} /> },
-    ...(shell ? [{ k: "term", el: <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<DockPromptIcon big={big} />} /> }] : []),
-    ...(!shut ? [{ k: "files", el: <Seg phone={tight} big={big} open={() => createAt({ path: "" })} name={t("home.files")} pic={<DockFolderIcon big={big} />} /> }] : []),
-    { k: "game", el: <Seg phone={tight} big={big} bare open={openGame} name={t("game.open")} pic={<Pad small={tight} big={big} />} /> },
-    // The version last, the game before it (kumo, 2026-12-08).
-    { k: "version", last: true, el: <VersionKey version={version} phone={tight} big={big} newer={!!up?.available} history={() => show("log")} /> },
-  ];
-  const keys = keyList.map((x) => <Fragment key={x.k}>{x.el}</Fragment>);
   const bar = portrait ? (
     // Portrait: permanent bottom dock sharing exact geometry with the chat composer and overlay
-    // MobileCapsule. Compact clickable quota leaves immediate first-screen room for Terminal and
-    // File Manager without horizontal paging.
+    // MobileCapsule. Compact clickable quota leaves immediate first-screen room for Terminal,
+    // File Manager, Game, and Version without horizontal paging.
     <div ref={cap} className={cn("relative flex w-full max-w-full items-stretch overflow-hidden", SHELL, SHELL_LINE, "rest")}>
       <MobileDockBar
         homeTint
@@ -537,14 +424,21 @@ export function Home({ onList }: { onList?: () => void } = {}) {
         onQuota={toUsage}
         onTerm={shell ? () => void openTermAt("") : undefined}
         onFiles={!shut ? () => createAt({ path: "" }) : undefined}
-        right={<VersionKey version={version} phone big={false} newer={!!up?.available} history={() => show("log")} />}
+        onGame={openGame}
+        version={version}
+        newer={newer}
+        onHistory={() => show("log")}
       />
     </div>
   ) : (
     // A computer: a capsule floating under the line (kumo, 2026-12-08: the composer's place there
     // 完全不行).
     <div ref={cap} className={cn("no-bar flex max-w-full items-center overflow-x-auto rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", tight ? "p-1" : "p-2")}>
-      {keys}
+      <Seg phone={tight} big={big} open={toUsage} ahead={() => usageAhead()} name={t("home.quota")} pic={tight ? <CompactQuota wins={sums?.quota} small /> : <QuotaGroups wins={sums?.quota} small={tight} big={big} />} />
+      {shell && <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<DockPromptIcon big={big} />} />}
+      {!shut && <Seg phone={tight} big={big} open={() => createAt({ path: "" })} name={t("home.files")} pic={<DockFolderIcon big={big} />} />}
+      <Seg phone={tight} big={big} bare open={openGame} name={t("game.open")} pic={<DockPadIcon small={tight} big={big} />} />
+      <VersionKey version={version} phone={tight} big={big} newer={newer} history={() => show("log")} />
     </div>
   );
 
@@ -660,31 +554,5 @@ export function RunRow({ r, onOpen }: { r: Running; onOpen?: () => void }) {
       <span className="min-w-0 flex-1 truncate text-ink-3">{[where, what].filter(Boolean).join(" ")}</span>
       <span className={cn("shrink-0 text-xs", waits ? "text-need" : "text-ink-3")}>{waits ? t("home.confirm") : t("home.working")}</span>
     </span>
-  );
-}
-
-/** A kind of change, its word's colour: added green, changed blue, fixed amber, removed red. */
-const KIND_TONE: Record<string, string> = { added: "text-(--run)", changed: "text-[oklch(0.58_0.12_255)] dark:text-[oklch(0.74_0.1_255)]", fixed: "text-need", removed: "text-err" };
-
-/** A version's first n entries, each with its kind as a small coloured word; big: as large as a
- *  chat's words, spaced wider (the history's window). */
-export function LogLines({ r, n, l, one, big }: { r: Release; n?: number; l?: Lang; one?: boolean; big?: boolean }) {
-  const ui = useLang();
-  const lang = l ?? ui;
-  const list = (lang === "en" ? r.en : r.zh).slice(0, n);
-  return (
-    <ul className={cn("m-0 flex list-none flex-col p-0", big ? "chat-body-text gap-2.5 text-md" : "gap-1.5 text-sm")}>
-      {/* Every version's first line (kumo, 2026-12-09): it is still in early testing. Drawn here,
-          not written into each version's file. */}
-      <li className="flex min-w-0 items-baseline gap-2.5 font-medium text-need">
-        <span className={cn("min-w-0 flex-1", one && "truncate")}>{tIn(lang, "home.early")}</span>
-      </li>
-      {list.map((e, i) => (
-        <li key={i} className="flex min-w-0 items-baseline gap-2.5">
-          <span className={cn("shrink-0 font-medium", big ? "text-sm" : "text-xs", lang === "en" ? (big ? "w-17" : "w-14") : big ? "w-8" : "w-7", KIND_TONE[e.kind] ?? "text-ink-3")}>{tIn(lang, `home.kind.${e.kind}` as "home.kind.added")}</span>
-          <span className={cn("min-w-0 flex-1", one && "truncate")}>{e.text}</span>
-        </li>
-      ))}
-    </ul>
   );
 }
