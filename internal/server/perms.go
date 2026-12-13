@@ -372,7 +372,7 @@ func (s *Server) seenBy(c caller, st api.Session) bool {
 		}
 		return st.Workspace, s.grantable(st.ID)
 	}
-	return s.nonGuestAt(c, st.ID) || s.enters(c, st.ID, guild) || s.fellow(c, st.ID) || c.record != "" && c.record == st.ID
+	return s.nonGuestAtGuild(c, st.ID, guild) || s.enters(c, st.ID, guild) || s.fellow(c, st.ID) || c.record != "" && c.record == st.ID
 }
 
 // fellow: c is a session's agent, and id is itself, a channel it is a member of or the session of

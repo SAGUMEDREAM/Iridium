@@ -35,12 +35,28 @@ func (s *Server) publishedSessions(ctx context.Context) ([]api.Session, error) {
 }
 
 // sessionRows returns read-only rows. For group grants the workspace in each
-// row participates in access control; read those assignments with the list.
+// row participates in access control; overlay current workspace assignments on
+// the published snapshot instead of rescanning discovery and transcripts.
 func (s *Server) sessionRows(ctx context.Context, c caller) ([]api.Session, error) {
-	if s.isLinkCaller(c) || c.Web() && len(s.can(c.Identity, store.Host).Guilds) != 0 {
+	rows, err := s.publishedSessions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !s.isLinkCaller(c) && !(c.Web() && len(s.can(c.Identity, store.Host).Guilds) != 0) {
+		return rows, nil
+	}
+	if s.st == nil {
 		return s.m.List(ctx)
 	}
-	return s.publishedSessions(ctx)
+	over, err := s.st.Overlays()
+	if err != nil {
+		return s.m.List(ctx)
+	}
+	out := slices.Clone(rows)
+	for i := range out {
+		out[i].Workspace = over[out[i].ID].Workspace
+	}
+	return out, nil
 }
 
 func matchSessionPrefix(arg string, list []api.Session, allow func(api.Session) bool) (string, bool, error) {

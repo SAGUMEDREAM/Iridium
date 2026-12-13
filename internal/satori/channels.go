@@ -249,6 +249,14 @@ func (s *Service) channelList(ctx context.Context, c Caller, body []byte) (any, 
 	if err := decode(body, &req); err != nil {
 		return nil, err
 	}
+	at := 0
+	if req.Next != "" {
+		n, err := strconv.Atoi(req.Next)
+		if err != nil || n < 0 {
+			return nil, bad("next")
+		}
+		at = n
+	}
 	l, err := s.visible(ctx, c, req.Data.All)
 	if err != nil {
 		return nil, err
@@ -262,23 +270,42 @@ func (s *Service) channelList(ctx context.Context, c Caller, body []byte) (any, 
 			in = append(in, ss)
 		}
 	}
-	// The folders first, then the channels in them.
-	chans := s.folders(in)
-	for _, ss := range in {
-		chans = append(chans, s.channelFull(c, ss))
-	}
-	// Those other Iridiums share, after these.
-	if r, ok := s.b.(Remotes); ok && req.GuildID == "" {
-		chans = append(chans, r.RemoteChannels(ctx, c, req.Data.All)...)
-	}
-	if req.GuildID != "" && len(chans) == 0 && !s.guildThere(c, req.GuildID) {
+	// The folders first, then the channels in them. Build full channel payloads only for
+	// rows landing in the requested page, and only query linked peers when the page reaches them.
+	folders := s.folders(in)
+	localTotal := len(folders) + len(in)
+	if req.GuildID != "" && localTotal == 0 && !s.guildThere(c, req.GuildID) {
 		return nil, refuse(http.StatusUnprocessableEntity, "no_such_guild", "no guild "+req.GuildID)
 	}
-	p, next, err := page(chans, req.Next)
-	if err != nil {
-		return nil, err
+	var remote []Channel
+	if r, ok := s.b.(Remotes); ok && req.GuildID == "" && at+pageSize >= localTotal {
+		remote = r.RemoteChannels(ctx, c, req.Data.All)
 	}
-	return List[Channel]{Data: nonNil(p), Next: next}, nil
+	total := localTotal + len(remote)
+	at = min(at, total)
+	end := min(at+pageSize, total)
+	p := make([]Channel, 0, end-at)
+	if at < len(folders) {
+		fEnd := min(end, len(folders))
+		p = append(p, folders[at:fEnd]...)
+	}
+	if end > len(folders) && at < localTotal {
+		inStart := max(0, at-len(folders))
+		inEnd := min(len(in), end-len(folders))
+		for _, ss := range in[inStart:inEnd] {
+			p = append(p, s.channelFull(c, ss))
+		}
+	}
+	if end > localTotal {
+		rStart := max(0, at-localTotal)
+		rEnd := min(len(remote), end-localTotal)
+		p = append(p, remote[rStart:rEnd]...)
+	}
+	tok := ""
+	if end < total {
+		tok = strconv.Itoa(end)
+	}
+	return List[Channel]{Data: nonNil(p), Next: tok}, nil
 }
 
 func nonNil[T any](l []T) []T {

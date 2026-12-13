@@ -231,6 +231,9 @@ func (s *Server) newWeb(origin string) (*webapp.Web, error) {
 // nothing of them.
 func (s *Server) terminalsChanged() {
 	s.hub.Set("terminals", s.terminalsSeq.Add(1))
+	if s.linkc != nil {
+		s.publishNodeRows()
+	}
 }
 
 // revoked forgets a revoked app's or login's web sessions and its machine. An executor's

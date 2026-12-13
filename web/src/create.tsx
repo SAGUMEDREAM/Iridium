@@ -10,6 +10,7 @@ import { making } from "./pending";
 import { api, queryClient, sat } from "./api/client";
 import { seedMadeChannel } from "./chats";
 import { makingNode, nodeRowsQ, seedNodeChannel } from "./noderows";
+import { getCarried } from "./store";
 import { askAdd, keepList, madeHere, type AddAt } from "./chat/channel/adding";
 import { useMachines } from "./data";
 import { t } from "./i18n";
@@ -78,7 +79,7 @@ export async function newChannelThere(node: string, guild: number): Promise<stri
       ? { ...ch._data, id: ch._data.id || ch.id, node, workspace: ch._data.workspace || guild }
       : ({ id: ch.id, agent: "" as Agent, cwd: "", workspace: guild, node, channel: true, status: "idle", hosted: false, live: false, updatedAt: now, createdAt: now } as Session);
     seedNodeChannel(row);
-    void queryClient.fetchQuery({ ...nodeRowsQ, staleTime: 0 }).catch(() => {});
+    if (getCarried("noderows") === undefined) void queryClient.fetchQuery({ ...nodeRowsQ, staleTime: 0 }).catch(() => {});
     return ch.id;
   } catch (e) {
     toast(t("err.newSession"), { error: true, description: errText(e) });

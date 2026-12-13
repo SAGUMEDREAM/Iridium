@@ -61,7 +61,11 @@ func (s *Server) wireSessions() {
 			s.stood(rm.App, &h, nil)
 			return s.peerNode(rm.App, h.Node)
 		}
-		rm.OnConnect = func() { s.openPending(rm) }
+		rm.OnConnect = func() {
+			s.openPending(rm)
+			s.publishNodeRows()
+			s.warmRemoteWatchers(rm.App)
+		}
 		rm.OnState = func(key string, v json.RawMessage) {
 			kind, id, _ := strings.Cut(key, ":")
 			s.farSaved.updates.RLock()

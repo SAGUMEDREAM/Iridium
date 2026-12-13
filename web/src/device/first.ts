@@ -9,7 +9,7 @@ import { getCarried, onCarried, setCarried } from "../store";
 const KEY = "ir-first";
 const CHATS = "ir-first-chats";
 const FACES = ["faces", "avatars"];
-const ROWS = ["list", "guilds"];
+const ROWS = ["list", "guilds", "noderows"];
 
 const chatsKept = () => {
   try {

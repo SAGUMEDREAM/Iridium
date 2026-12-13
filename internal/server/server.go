@@ -180,6 +180,10 @@ type Server struct {
 	edits   recalls // the channels a message was changed in by its sender (reactions.go editedFor)
 	// channelsSeq: the state "channels", up by one at each change of a channel's members.
 	channelsSeq atomic.Int64
+	// nodeRowsSeq: the state "noderows", bumped whenever cached remote node rows change.
+	nodeRowsSeq atomic.Int64
+	// nodeWatch tracks active SSE callers watching "noderows" for proactive background prewarming.
+	nodeWatch nodeWatchers
 	// scripts: the channels' scripts running and waiting (scripts.go); scriptsSeq, the state
 	// "scripts", up by one at each change of a script or a run of one.
 	scripts    scriptRuns
@@ -245,6 +249,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.wireSessions()
 	s.files = newFiles(cfg, s.ss, m.Visualizations, logf)
 	h.Set("terms", 0)
+	h.Set(nodeRowsKey, 0)
 	s.route = route.New(s.st)
 	s.route.Home = s.homeOf
 	s.route.Logf = logf
@@ -978,7 +983,7 @@ func stopperName(s *Server, session string, c ...caller) string {
 	return ""
 }
 
-var stateKey = regexp.MustCompile(`^(list|guilds|needs|update|terminals|machines|voice|channels|avatars|faces|ats|unread|roles|favorites|side|cards|scripts|public|terms|(session|context|reads|viewers):[0-9a-zA-Z_-]{1,128})$`)
+var stateKey = regexp.MustCompile(`^(list|guilds|noderows|needs|update|terminals|machines|voice|channels|avatars|faces|ats|unread|roles|favorites|side|cards|scripts|public|terms|(session|context|reads|viewers):[0-9a-zA-Z_-]{1,128})$`)
 
 // stateKeys splits the states a WATCH asks for into those it carries and those it leaves
 // out (unknown, or not this caller's: needs are a person's or the host's; pairing,
@@ -1005,10 +1010,15 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 	var sub *hub.Sub
 	var keys []string
 	viewing := map[string]func(){}
+	var unwatchNodes func()
 	reset := func() {
 		if sub != nil {
 			sub.Close()
 			sub = nil
+		}
+		if unwatchNodes != nil {
+			unwatchNodes()
+			unwatchNodes = nil
 		}
 		for k, leave := range viewing {
 			leave()
@@ -1050,6 +1060,14 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 			if ch, ok := strings.CutPrefix(k, "viewers:"); ok && viewing[k] == nil && !c.byAgent() && s.seesID(c, ch) {
 				viewing[k] = s.viewing(c, ch)
 			}
+		}
+		if slices.Contains(carried, nodeRowsKey) && (c.Web() || c.Host()) {
+			if unwatchNodes == nil {
+				unwatchNodes = s.nodeWatch.add(c)
+			}
+		} else if unwatchNodes != nil {
+			unwatchNodes()
+			unwatchNodes = nil
 		}
 		if sub == nil {
 			sub = s.hub.Subscribe(nil)
