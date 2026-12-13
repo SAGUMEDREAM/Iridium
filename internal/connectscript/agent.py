@@ -1013,9 +1013,9 @@ def http_json(url, payload=None):
             return exc.code, {"message": body}
 
 
-def cmd_pair(origin, code, name=None):
+def cmd_pair(origin, code, name=None, shell=True):
     origin = origin.rstrip("/")
-    base_name = name or default_name()
+    base_name = re.sub(r"[^A-Za-z0-9_-]", "", (name or "").strip())[:12] or default_name()
     chosen = base_name
     req_id = None
     for i in range(10):
@@ -1025,7 +1025,7 @@ def cmd_pair(origin, code, name=None):
             "os": norm_os(),
             "arch": norm_arch(),
             "program": "ir-script 1",
-            "shell": True,
+            "shell": bool(shell),
             "joinCode": code,
         })
         if status == 200 and body.get("request"):
@@ -1051,7 +1051,7 @@ def cmd_pair(origin, code, name=None):
         raise SystemExit("配对超时")
     key = hashlib.sha256(origin.encode("utf-8")).hexdigest()[:12]
     cfg_path = os.path.join(state_dir(), f"{key}.json")
-    cfg = {"url": origin, "token": token, "name": chosen, "shell": True, "roots": []}
+    cfg = {"url": origin, "token": token, "name": chosen, "shell": bool(shell), "roots": []}
     with open(cfg_path, "w", encoding="utf-8") as f:
         json.dump(cfg, f)
     os.chmod(cfg_path, 0o600)
@@ -1060,12 +1060,29 @@ def cmd_pair(origin, code, name=None):
 
 def main():
     if len(sys.argv) < 2:
-        raise SystemExit("usage: agent.py pair <origin> <code> [name] | agent.py run <cfg.json>")
+        raise SystemExit("usage: agent.py pair <origin> <code> [--no-shell] [--name <name>] | agent.py run <cfg.json>")
     cmd = sys.argv[1]
     if cmd == "pair":
         if len(sys.argv) < 4:
-            raise SystemExit("usage: agent.py pair <origin> <code> [name]")
-        cmd_pair(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)
+            raise SystemExit("usage: agent.py pair <origin> <code> [--no-shell] [--name <name>]")
+        name = None
+        shell = True
+        i = 4
+        while i < len(sys.argv):
+            arg = sys.argv[i]
+            if arg == "--no-shell":
+                shell = False
+            elif arg == "--shell":
+                shell = True
+            elif arg == "--name" and i + 1 < len(sys.argv):
+                i += 1
+                name = sys.argv[i]
+            elif arg.startswith("--name="):
+                name = arg.split("=", 1)[1]
+            elif name is None:
+                name = arg
+            i += 1
+        cmd_pair(sys.argv[2], sys.argv[3], name=name, shell=shell)
         return
     if cmd == "run":
         if len(sys.argv) < 3:

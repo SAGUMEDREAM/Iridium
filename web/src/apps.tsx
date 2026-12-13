@@ -35,7 +35,7 @@ import { t, useLang } from "./i18n";
 import { Code } from "./chat/hl";
 import { Crop } from "./profile";
 import { Disc, ItemRow } from "./itemrow";
-import { Group, Item } from "./rows";
+import { Field } from "./rows";
 import { errText, nameError, toast, toasts } from "./toast";
 import { AGENTS as AGENT_MARKS, ago, CopyKey, IconKey, own, Switch, Tip, useLongPress, useMenuAt, usePointAnchor, fine, SureKey, MenuPortal, MENU_ROW } from "./ui";
 import { MenuItems, type MenuItem } from "./sidebar";
@@ -112,14 +112,31 @@ export function irLine(os: JoinOS, at: string, code: string, proxy = false): str
   return ["ir", ...joinArgs(at, code, proxy)].map((w) => word(os, w)).join(" ");
 }
 
+export type ConnectOptions = {
+  service?: boolean;
+  shell?: boolean;
+  name?: string;
+};
+
 /** Single-user native script line (connect.sh on macOS/Linux, connect.ps1 on Windows). */
-export function connectLine(os: JoinOS, at: string, code: string, service = true): string {
+export function connectLine(
+  os: JoinOS,
+  at: string,
+  code: string,
+  opts: boolean | ConnectOptions = true,
+): string {
+  const o: ConnectOptions = typeof opts === "boolean" ? { service: opts } : opts;
   const base = at.replace(/\/+$/, "");
   const url = os === "win" ? `${base}/connect.ps1` : `${base}/connect.sh`;
-  const flag = service ? "" : " --no-service";
+  const extras: string[] = [];
+  if (o.service === false) extras.push("--no-service");
+  if (o.shell === false) extras.push("--no-shell");
+  const name = o.name?.trim();
+  if (name) extras.push("--name", word(os, name));
+  const tail = extras.length ? " " + extras.join(" ") : "";
   return os === "win"
-    ? `powershell -c "& ([scriptblock]::Create((irm ${word(os, url)}))) ${word(os, base)} ${word(os, code)}${flag}"`
-    : `curl -fsSL ${word(os, url)} | sh -s -- ${word(os, base)} ${word(os, code)}${flag}`;
+    ? `powershell -c "& ([scriptblock]::Create((irm ${word(os, url)}))) ${word(os, base)} ${word(os, code)}${tail}"`
+    : `curl -fsSL ${word(os, url)} | sh -s -- ${word(os, base)} ${word(os, code)}${tail}`;
 }
 
 /** A join code of this Iridium for the caller (POST /v1/internal/computers/code): asked for
@@ -128,11 +145,13 @@ export function connectLine(os: JoinOS, at: string, code: string, service = true
 export const joinCodeQ = { queryKey: ["joincode"], queryFn: () => api.joinCode(), staleTime: 8 * 60_000, refetchInterval: 8 * 60_000, gcTime: 8 * 60_000 };
 export const joinCodeAhead = () => void queryClient.prefetchQuery(joinCodeQ);
 
-/** Personal computer script connector: single-user commands for macOS/Linux and Windows shown
- *  together on one page, with an option to register as a background startup service. */
+/** Personal computer script connector: configurable options and single-user commands for
+ *  macOS/Linux and Windows rendered together in settings-group cards on one page. */
 export function AddComputer({ onBack }: { onBack?: () => void }) {
   const qc = useQueryClient();
   const [service, setService] = useState(true);
+  const [shell, setShell] = useState(true);
+  const [name, setName] = useState("");
   const at = location.origin;
   const code = useQuery(joinCodeQ).data?.code ?? "";
   // A computer came (or went): the code may be spent, a new one for the next.
@@ -142,35 +161,69 @@ export function AddComputer({ onBack }: { onBack?: () => void }) {
     if (was.current !== undefined && n !== undefined && n !== was.current) void qc.invalidateQueries({ queryKey: ["joincode"] });
     was.current = n;
   }, [n, qc]);
-  const unixLine = connectLine("unix", at, code, service);
-  const winLine = connectLine("win", at, code, service);
+  const opts: ConnectOptions = { service, shell, name };
+  const unixLine = connectLine("unix", at, code, opts);
+  const winLine = connectLine("win", at, code, opts);
   const body = (
-    <div className="flex flex-col gap-5 px-2 pt-1 pb-2">
-      <Item label={t("apps.registerService")} hint={t("apps.registerServiceHint")}>
-        <Switch on={service} onChange={setService} label={t("apps.registerService")} />
-      </Item>
-      <Group title="macOS / Linux" action={<CopyKey text={unixLine} />}>
-        <Line text={unixLine} lang="sh" />
-      </Group>
-      <Group title="Windows" action={<CopyKey text={winLine} />}>
-        <Line text={winLine} lang="powershell" />
-      </Group>
-      <p className="m-0 text-xs leading-5 text-ink-3">{t("apps.connectHint")}</p>
+    <div className="flex flex-col">
+      <section className="flex flex-col py-2">
+        <span className="px-2 pb-1.5 text-[11px] font-medium leading-4 text-ink-3">{t("apps.options")}</span>
+        <div className="settings-group flex flex-col px-1 py-0.5">
+          <Field label={t("apps.registerService")}>
+            <Switch on={service} onChange={setService} label={t("apps.registerService")} />
+          </Field>
+          <Field label={t("apps.shell")}>
+            <Switch on={shell} onChange={setShell} label={t("apps.shell")} />
+          </Field>
+          <Field label={t("term.name")}>
+            <input
+              type="text"
+              value={name}
+              maxLength={12}
+              placeholder={t("apps.namePlaceholder")}
+              onChange={(e) => setName(e.target.value)}
+              aria-label={t("term.name")}
+              className="no-ring h-8 w-full max-w-44 min-w-0 rounded-md g-field px-2.5 text-sm text-ink placeholder:text-ink-3"
+            />
+          </Field>
+        </div>
+        <p className="m-0 px-2 pt-1.5 text-xs leading-5 text-ink-3">
+          {service ? t("apps.registerServiceOn") : t("apps.registerServiceOff")}
+        </p>
+      </section>
+
+      <section className="flex flex-col py-2">
+        <span className="px-2 pb-1.5 text-[11px] font-medium leading-4 text-ink-3">{t("apps.connectScript")}</span>
+        <div className="flex flex-col gap-3">
+          <div className="settings-group flex flex-col px-1 py-0.5">
+            <Field label="macOS / Linux">
+              <CopyKey text={unixLine} />
+            </Field>
+            <Line text={unixLine} lang="sh" />
+          </div>
+          <div className="settings-group flex flex-col px-1 py-0.5">
+            <Field label="Windows">
+              <CopyKey text={winLine} />
+            </Field>
+            <Line text={winLine} lang="powershell" />
+          </div>
+        </div>
+        <p className="m-0 px-2 pt-1.5 text-xs leading-5 text-ink-3">{t("apps.connectHint")}</p>
+      </section>
     </div>
   );
   if (!onBack) return body;
   return (
     <Page title={t("apps.addComputer")} onBack={onBack} backLabel={t("manage.computers")}>
-      {body}
+      <div className="px-2">{body}</div>
     </Page>
   );
 }
 
-/** A command on one line, scrolled to its end: where the lines differ (the flags, the address). */
+/** A command block inside a settings-group card, wrapped so the full line stays readable. */
 function Line({ text, lang }: { text: string; lang: string }) {
-  // The whole line, wrapped where it does not fit (kumo, 2026-12-08: only its tail was in sight).
   return (
-    <pre className="m-0 shadow-[inset_1px_0_0_var(--edge)] px-3 py-2 text-[length:calc(13px*var(--s))] break-all whitespace-pre-wrap">
+    <pre className="m-0 px-2.5 pt-0.5 pb-2.5 font-mono text-[length:calc(12.5px*var(--s))] leading-5 break-all whitespace-pre-wrap select-all text-ink">
       <code>
         <Code text={text} lang={lang} />
       </code>

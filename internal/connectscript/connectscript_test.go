@@ -25,14 +25,16 @@ func TestServeScripts(t *testing.T) {
 		path string
 		want []string
 	}{
-		{"/connect.sh", []string{"stop_legacy_ir", "--no-service"}},
-		{"/connect.py", []string{"PtyTerm", "fs.commit"}},
+		{"/connect.sh", []string{"stop_legacy_ir", "--no-service", "--no-shell", "--name"}},
+		{"/connect.py", []string{"PtyTerm", "fs.commit", "--no-shell", "--name"}},
 		{"/connect.ps1", []string{
 			"CreatePseudoConsole",
 			"IrConnectAgent",
 			"IrJson",
 			"fs.commit",
 			"--no-service",
+			"--no-shell",
+			"--name",
 			"LeastPrivilege",
 			"ExecutionTimeLimit",
 			"Tls12",
@@ -221,7 +223,14 @@ func TestPythonAgentLive(t *testing.T) {
 			if ex.Code == nil || *ex.Code != 0 {
 				t.Fatalf("term exit = %+v", ex)
 			}
-			goto donePty
+			for {
+				select {
+				case s := <-sink.out:
+					ptyOut.WriteString(s)
+				default:
+					goto donePty
+				}
+			}
 		case <-ctx.Done():
 			t.Fatalf("timeout waiting for PTY exit; out=%q", ptyOut.String())
 		}

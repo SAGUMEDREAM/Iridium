@@ -4,14 +4,15 @@
 # ASCII only (irm and PowerShell 5.1 may read scripts using any system code page).
 #
 # Usage:
-#   powershell -c "& ([scriptblock]::Create((irm '<origin>/connect.ps1'))) '<origin>' '<code>'"
-#   powershell -c "& ([scriptblock]::Create((irm '<origin>/connect.ps1'))) '<origin>' '<code>' --no-service"
+#   powershell -c "& ([scriptblock]::Create((irm '<origin>/connect.ps1'))) '<origin>' '<code>' [--no-service] [--no-shell] [--name '<name>']"
 param(
   [string]$Origin = '{{ORIGIN}}',
   [string]$Code = '',
   [string]$Mode = 'install',
   [string]$ConfigPath = '',
   [switch]$NoService,
+  [switch]$NoShell,
+  [string]$Name = '',
   [Parameter(ValueFromRemainingArguments = $true)]
   [string[]]$ExtraArgs
 )
@@ -21,17 +22,25 @@ try {
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 } catch {}
 
-if ($Mode -eq '--no-service' -or $Mode -eq '--foreground') {
-  $NoService = $true
-  $Mode = 'install'
-} elseif ($Mode -eq '--service') {
-  $NoService = $false
-  $Mode = 'install'
-}
-if ($ExtraArgs) {
-  foreach ($a in $ExtraArgs) {
-    if ($a -eq '--no-service' -or $a -eq '--foreground' -or $a -eq '-NoService') { $NoService = $true }
-    elseif ($a -eq '--service') { $NoService = $false }
+if ($Mode -ne 'run') {
+  $flagTokens = @()
+  if ($Mode -and $Mode -ne 'install') {
+    $flagTokens += $Mode
+    $Mode = 'install'
+    if ($ConfigPath) {
+      $flagTokens += $ConfigPath
+      $ConfigPath = ''
+    }
+  }
+  if ($ExtraArgs) { $flagTokens += $ExtraArgs }
+  for ($fi = 0; $fi -lt $flagTokens.Count; $fi++) {
+    $tok = $flagTokens[$fi]
+    if ($tok -eq '--no-service' -or $tok -eq '--foreground' -or $tok -eq '-NoService') { $NoService = $true }
+    elseif ($tok -eq '--service') { $NoService = $false }
+    elseif ($tok -eq '--no-shell' -or $tok -eq '-NoShell') { $NoShell = $true }
+    elseif ($tok -eq '--shell') { $NoShell = $false }
+    elseif ($tok -eq '--name' -and ($fi + 1) -lt $flagTokens.Count) { $fi++; $Name = $flagTokens[$fi] }
+    elseif ($tok -like '--name=*') { $Name = $tok.Substring(7) }
   }
 }
 
@@ -1591,9 +1600,11 @@ Stop-PriorConnect $key ([bool]$NoService)
 $agentPath = Join-Path $stateDir 'connect.ps1'
 Invoke-WebRequest -UseBasicParsing -UserAgent $UserAgent -Uri "$Origin/connect.ps1" -OutFile $agentPath
 
-$baseName = ($env:COMPUTERNAME -replace '[^A-Za-z0-9_-]', '')
+$rawName = if ($Name) { $Name } else { $env:COMPUTERNAME }
+$baseName = ($rawName -replace '[^A-Za-z0-9_-]', '')
 if ($baseName.Length -gt 12) { $baseName = $baseName.Substring(0, 12) }
 if (-not $baseName) { $baseName = 'windows' }
+$shellEnabled = -not $NoShell
 $arch = if ([Environment]::Is64BitOperatingSystem) {
   if (@($env:PROCESSOR_ARCHITEW6432, $env:PROCESSOR_ARCHITECTURE) -contains 'ARM64') { 'arm64' } else { 'amd64' }
 } else { '386' }
@@ -1604,7 +1615,7 @@ for ($i = 0; $i -lt 10; $i++) {
   $cand = if ($i -eq 0) { $baseName } else { ($baseName.Substring(0, [Math]::Min(9, $baseName.Length))) + "-$($i + 1)" }
   try {
     $resp = Invoke-RestMethod -Method Post -UserAgent $UserAgent -Uri "$Origin/v1/internal/pair" -ContentType 'application/json' -Body (@{
-      name = $cand; os = 'windows'; arch = $arch; program = 'ir-script 1'; shell = $true; joinCode = $Code
+      name = $cand; os = 'windows'; arch = $arch; program = 'ir-script 1'; shell = $shellEnabled; joinCode = $Code
     } | ConvertTo-Json -Compress)
     if ($resp.request) { $reqId = $resp.request; $chosen = $cand; break }
   } catch {
@@ -1624,7 +1635,7 @@ for ($i = 0; $i -lt 100; $i++) {
 if (-not $token) { throw 'Pairing timed out' }
 
 $cfgFile = Join-Path $stateDir "$key.json"
-$cfgJson = @{ url = $Origin; token = $token; name = $chosen; shell = $true; roots = @() } | ConvertTo-Json -Compress
+$cfgJson = @{ url = $Origin; token = $token; name = $chosen; shell = $shellEnabled; roots = @() } | ConvertTo-Json -Compress
 [System.IO.File]::WriteAllText($cfgFile, $cfgJson, (New-Object System.Text.UTF8Encoding($false)))
 
 if ($NoService) {

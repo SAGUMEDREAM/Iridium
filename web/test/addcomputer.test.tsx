@@ -39,27 +39,36 @@ afterEach(() => {
 });
 
 describe("AddComputer", () => {
-  test("renders macOS / Linux and Windows connect scripts together on one page without an OS switcher", async () => {
+  test("renders options card and both OS connect script cards on one page without an OS switcher", async () => {
     const el = await draw(<AddComputer />);
     const at = location.origin;
     const unix = connectLine("unix", at, "ABCD-1234");
     const win = connectLine("win", at, "ABCD-1234");
 
     expect(el.querySelector('[role="radiogroup"]')).toBeNull();
-    const headings = [...el.querySelectorAll("h2")].map((h) => h.textContent?.trim());
-    expect(headings).toEqual(["macOS / Linux", "Windows"]);
-    const blocks = [...el.querySelectorAll("pre")].map((p) => p.textContent);
-    expect(blocks).toEqual([unix, win]);
+    expect(el.querySelectorAll(".settings-group").length).toBe(3);
+    expect(el.textContent).toContain("macOS / Linux");
+    expect(el.textContent).toContain("Windows");
+    expect([...el.querySelectorAll("pre")].map((p) => p.textContent)).toEqual([unix, win]);
     expect(el.textContent).toContain(t("apps.connectHint"));
 
-    const sw = el.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${t("apps.registerService")}"]`);
-    expect(sw).not.toBeNull();
-    expect(sw!.getAttribute("aria-checked")).toBe("true");
-    await act(async () => sw!.click());
-    expect(sw!.getAttribute("aria-checked")).toBe("false");
+    const serviceSw = el.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${t("apps.registerService")}"]`);
+    const shellSw = el.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${t("apps.shell")}"]`);
+    const nameInput = el.querySelector<HTMLInputElement>(`input[aria-label="${t("term.name")}"]`);
+    expect(serviceSw).not.toBeNull();
+    expect(shellSw).not.toBeNull();
+    expect(nameInput).not.toBeNull();
+
+    await act(async () => serviceSw!.click());
+    await act(async () => shellSw!.click());
+    await act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setValue.call(nameInput!, "Studio");
+      nameInput!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     expect([...el.querySelectorAll("pre")].map((p) => p.textContent)).toEqual([
-      connectLine("unix", at, "ABCD-1234", false),
-      connectLine("win", at, "ABCD-1234", false),
+      connectLine("unix", at, "ABCD-1234", { service: false, shell: false, name: "Studio" }),
+      connectLine("win", at, "ABCD-1234", { service: false, shell: false, name: "Studio" }),
     ]);
   });
 });

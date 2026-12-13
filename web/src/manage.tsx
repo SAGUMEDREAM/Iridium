@@ -990,14 +990,12 @@ function AddComputerRow({ id }: { id: string }) {
   return <AddItemRow id={id} label={t("manage.addComputer")} onClick={() => nav.open(NEW_COMPUTER)} extra={codeAhead} />;
 }
 
-/** 添加电脑's page: all OS connect commands on one page. */
+/** 添加电脑's page: options and all OS connect commands on one page. */
 function AddComputerPage() {
   return (
     <div className="flex flex-col">
       <Head name={t("manage.addComputer")} />
-      <div className="-mx-2">
-        <AddComputer />
-      </div>
+      <AddComputer />
     </div>
   );
 }

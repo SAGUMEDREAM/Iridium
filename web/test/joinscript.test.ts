@@ -17,5 +17,11 @@ describe("connectLine", () => {
     expect(connectLine("win", at, "ABCD-1234")).toBe(`powershell -c "& ([scriptblock]::Create((irm ${at}/connect.ps1))) ${at} ABCD-1234"`);
     expect(connectLine("unix", at, "ABCD-1234", false)).toBe(`curl -fsSL ${at}/connect.sh | sh -s -- ${at} ABCD-1234 --no-service`);
     expect(connectLine("win", at, "ABCD-1234", false)).toBe(`powershell -c "& ([scriptblock]::Create((irm ${at}/connect.ps1))) ${at} ABCD-1234 --no-service"`);
+    expect(connectLine("unix", at, "ABCD-1234", { service: false, shell: false, name: "MyBox" })).toBe(
+      `curl -fsSL ${at}/connect.sh | sh -s -- ${at} ABCD-1234 --no-service --no-shell --name MyBox`,
+    );
+    expect(connectLine("win", at, "ABCD-1234", { service: true, shell: false, name: "MyBox" })).toBe(
+      `powershell -c "& ([scriptblock]::Create((irm ${at}/connect.ps1))) ${at} ABCD-1234 --no-shell --name MyBox"`,
+    );
   });
 });
