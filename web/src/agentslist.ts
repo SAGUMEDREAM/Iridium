@@ -1,4 +1,4 @@
-import type { ManagedAgent, Session, Status, Workspace } from "./api/types.gen";
+import type { ManagedAgent, Status } from "./api/types.gen";
 
 export const BUSY = new Set<Status>(["running", "compacting", "starting"]);
 export const WORKING = new Set<Status>([...BUSY, "waiting"]);
@@ -11,19 +11,6 @@ export const timeOf = (d: Date) => two(d.getHours()) + ":" + two(d.getMinutes())
 
 export type ItemGroup<T extends { id: string } = ManagedAgent> = { key: string; rows: T[] };
 export type AgentGroup = ItemGroup<ManagedAgent>;
-
-export type ManagedChannelItem = {
-  id: string;
-  name: string;
-  folder: string;
-  updatedAt: number;
-  archived: boolean;
-  pinned: boolean;
-  status: Status;
-  color?: Session["color"];
-  agents: number;
-  preview: string;
-};
 
 function dateGroupKey(updatedAt: number, today: number, now: Date): string {
   if (!updatedAt) return "undated";
@@ -50,50 +37,6 @@ export function agentGroups(agents: ManagedAgent[], archived: boolean, search: s
     const key = dateGroupKey(a.updatedAt, today, now);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(a);
-  }
-  const out = Array.from(groups, ([key, rows]) => ({ key, rows }));
-  if (running.length) out.unshift({ key: "working", rows: running });
-  return out;
-}
-
-export function channelItems(sessions: readonly Session[], workspaces: readonly Workspace[]): ManagedChannelItem[] {
-  const wsName = new Map(workspaces.map((w) => [w.id, w.name]));
-  const out: ManagedChannelItem[] = [];
-  for (const s of sessions) {
-    if (!s.channel || s.node) continue;
-    const folder = (s.workspace && wsName.get(s.workspace)) || s.cwd?.split("/").filter(Boolean).pop() || "";
-    out.push({
-      id: s.id,
-      name: s.name || s.title || "",
-      folder,
-      updatedAt: s.updatedAt,
-      archived: !!s.archived,
-      pinned: !!s.pinned,
-      status: s.status,
-      color: s.color,
-      agents: s.agents?.length ?? 0,
-      preview: s.last?.text ?? "",
-    });
-  }
-  return out;
-}
-
-export function channelGroups(items: readonly ManagedChannelItem[], archived: boolean, search: string, now: Date): ItemGroup<ManagedChannelItem>[] {
-  const q = search.trim().toLowerCase();
-  const groups = new Map<string, ManagedChannelItem[]>();
-  const today = day(now);
-  const rows = items.filter((c) => c.archived === archived && (!q ||
-    [c.name, c.folder, c.preview, c.id].some((x) => x?.toLowerCase().includes(q))));
-  rows.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
-  const running: ManagedChannelItem[] = [];
-  for (const c of rows) {
-    if (!archived && WORKING.has(c.status)) {
-      running.push(c);
-      continue;
-    }
-    const key = dateGroupKey(c.updatedAt, today, now);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key)!.push(c);
   }
   const out = Array.from(groups, ([key, rows]) => ({ key, rows }));
   if (running.length) out.unshift({ key: "working", rows: running });

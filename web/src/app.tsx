@@ -243,7 +243,7 @@ function useExpanded(ws: Workspace[] | null | undefined) {
       return n;
     });
   const more = (k: string) => opened[k] ?? 0;
-  const showMore = (k: string) => setMore((o) => ({ ...o, [k]: (o[k] ?? 0) + FOLD_STEP }));
+  const showMore = (k: string, by = FOLD_STEP) => setMore((o) => ({ ...o, [k]: (o[k] ?? 0) + by }));
   const foldBack = (keys: string[]) => setMore((o) => (keys.some((k) => o[k]) ? Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k))) : o));
   return { expanded, toggle, more, showMore, foldBack };
 }

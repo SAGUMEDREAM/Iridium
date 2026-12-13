@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { Session, Side, SideRow } from "../src/api/types.gen";
 import { aheadDone, warmTo } from "../src/chats";
+import { t } from "../src/i18n";
 import { setCarried } from "../src/store";
 import { watchUnread } from "../src/unread";
 import { Sidebar } from "../src/sidebar";
@@ -280,5 +281,63 @@ describe("sidebar fold resets expanded sessions", () => {
     w.stop();
     setCarried("list", undefined);
     setCarried("unread", undefined);
+  });
+
+  test("right-clicking '... N more' offers Expand all, and right-clicking a channel enters multi-select batch archive", async () => {
+    queryClient.setQueryData(["me"], { id: "u1", name: "kumo", app: "", node: "", admin: true, bash: true, usedToday: 0, public: false });
+    const sessions = Array.from({ length: 12 }, (_, i) => ({ ...ses(`c${i}`, "/w", 100 - i), title: `Chan ${i}` }));
+    setCarried("list", sessions);
+    const tree = buildTree(sessions, [{ id: 1, name: "proj", path: "/w" }], "未归类", 0);
+    const showMore = vi.fn();
+    const onSelect = vi.fn();
+    const archiveSpy = vi.spyOn(api, "archiveChannels").mockResolvedValue({ ok: true });
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Tooltip.Provider>
+            <Sidebar tree={tree} expanded={() => true} toggle={() => {}} more={() => 0} showMore={showMore} foldBack={() => {}} selected="" onSelect={onSelect} phone={false} searching={false} search={null} onSearch={() => {}} confirms={[]} onConfirm={() => {}} wsPlus={(_w, el) => el} me={null} chatCode={() => {}} panelsCode={() => {}} />
+          </Tooltip.Provider>
+        </QueryClientProvider>,
+      ),
+    );
+
+    // 1. Right-click "... N more" -> Expand all opens all remaining rows of the section.
+    const moreRow = host.querySelector<HTMLElement>('[data-flip="more:w1"]')!;
+    expect(moreRow).toBeTruthy();
+    await act(async () => void moreRow.dispatchEvent(new MouseEvent("contextmenu", { button: 2, bubbles: true, cancelable: true })));
+    const expandItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes(t("menu.expandAll")));
+    expect(expandItem).toBeTruthy();
+    await act(async () => expandItem!.click());
+    expect(showMore).toHaveBeenCalledWith("w1", 12);
+
+    // 2. Right-click a channel -> Select enters multi-select mode, Shift-click selects range, Archive batches via archiveChannels.
+    const c0 = host.querySelector<HTMLElement>('[data-flip="s:c0"]')!;
+    const c2 = host.querySelector<HTMLElement>('[data-flip="s:c2"]')!;
+    await act(async () => void c0.dispatchEvent(new MouseEvent("contextmenu", { button: 2, bubbles: true, cancelable: true })));
+    const pickItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes(t("msg.pick")));
+    expect(pickItem).toBeTruthy();
+    await act(async () => pickItem!.click());
+
+    const bar = () => host.querySelector<HTMLElement>("[data-sidebar-pick]");
+    expect(bar()?.textContent).toContain(t("managed.picked", { n: 1 }));
+    // Shift-click c2 selects c0, c1, c2 without navigating.
+    await act(async () => void c2.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })));
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(bar()?.textContent).toContain(t("managed.picked", { n: 3 }));
+
+    const archiveBtn = [...bar()!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("menu.archive")))!;
+    await act(async () => archiveBtn.click());
+    expect(archiveSpy).toHaveBeenCalledWith(["c0", "c1", "c2"], true);
+    expect(bar()).toBeNull();
+
+    await act(async () => root.unmount());
+    host.remove();
+    archiveSpy.mockRestore();
+    setCarried("list", undefined);
+    queryClient.clear();
   });
 });

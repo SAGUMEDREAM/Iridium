@@ -5,13 +5,12 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { AgentsBoard, ChannelsBoard } from "../src/agentsboard";
+import { AgentsBoard } from "../src/agentsboard";
 import { chunkAgents } from "../src/agentslist";
 import { managedQ } from "../src/agentsopen";
 import { api, queryClient } from "../src/api/client";
-import type { ManagedAgent, Me, Session } from "../src/api/types.gen";
+import type { ManagedAgent, Me } from "../src/api/types.gen";
 import { setLang, t } from "../src/i18n";
-import { setCarried } from "../src/store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -235,34 +234,6 @@ describe("AgentsBoard UX", () => {
     expect(bar?.getAttribute("aria-valuenow")).toBe("0");
 
     await act(async () => { resolveArchive(); });
-    expect(host.querySelector("[data-agent-actions]")).toBeNull();
-  });
-
-  test("ChannelsBoard reuses time groups, pick-older, and batch archives channels via archiveChannels", async () => {
-    const now = new Date();
-    const baseToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0).getTime();
-    const sessions: Session[] = [
-      { id: "ch1", agent: "" as Session["agent"], channel: true, title: "Recent Chat", status: "idle", cwd: "/w/Iridium", workspace: 1, updatedAt: baseToday - 1000, hosted: false, live: false },
-      { id: "ch2", agent: "" as Session["agent"], channel: true, title: "Old Chat", status: "idle", cwd: "/w/Iridium", workspace: 1, updatedAt: new Date("2024-06-01T10:00").getTime(), hosted: false, live: false },
-      { id: "ag1", agent: "claude", channel: false, title: "Agent Session", status: "idle", cwd: "/w/Iridium", workspace: 1, updatedAt: baseToday - 500, hosted: true, live: false },
-      { id: "ch-arch", agent: "" as Session["agent"], channel: true, title: "Archived Chat", status: "idle", cwd: "/w/Iridium", workspace: 1, updatedAt: baseToday - 2000, archived: true, hosted: false, live: false },
-    ];
-    setCarried("list", sessions);
-    queryClient.setQueryData(["workspaces"], [{ id: 1, name: "Iridium 开发", path: "/w/Iridium" }]);
-    const spy = vi.spyOn(api, "archiveChannels").mockResolvedValue({ ok: true });
-
-    const host = draw(<ChannelsBoard close={() => {}} />);
-    expect(host.textContent).toContain("Recent Chat");
-    expect(host.textContent).toContain("Old Chat");
-    expect(host.textContent).not.toContain("Agent Session");
-    expect(host.textContent).not.toContain("Archived Chat");
-
-    click(host.querySelector(`button[aria-label="${t("managed.pickOlder")} Recent Chat"]`)!);
-    const actionBtn = () => [...host.querySelectorAll<HTMLButtonElement>("[data-agent-actions] button")].at(-1)!;
-    click(actionBtn());
-    expect(actionBtn().textContent).toContain(t("managed.confirm", { n: 2 }));
-    await act(async () => { actionBtn().click(); });
-    expect(spy).toHaveBeenCalledWith(["ch1", "ch2"], true);
     expect(host.querySelector("[data-agent-actions]")).toBeNull();
   });
 });

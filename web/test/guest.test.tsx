@@ -100,7 +100,7 @@ for (const bash of [false, true]) {
     expect(label(t("manage.members"))(document.body)).toBe(!bash);
     expect(label(t("role.title"))(document.body)).toBe(bash);
     expect(label("Harness")(document.body)).toBe(bash);
-    expect(label(t("channels.title"))(document.body)).toBe(bash);
+    expect(label("群组管理")(document.body)).toBe(false);
   });
 }
 

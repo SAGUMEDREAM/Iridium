@@ -37,7 +37,6 @@ export type CapsuleBatch = {
   archived: boolean;
   busy: boolean;
   progress?: { done: number; total: number };
-  archiveLabel?: string;
   cancel: () => void;
   apply: () => void;
 };
@@ -111,7 +110,7 @@ export function AgentBatchActions({ batch, capsule, phone }: { batch: CapsuleBat
                 ? t("menu.unarchive")
                 : armed
                   ? t("managed.confirm", { n: batch.affected })
-                  : (batch.archiveLabel ?? t("managed.archive"))}
+                  : t("managed.archive")}
           </span>
           {armed && !batch.busy && batch.channels > 0 && <span className="shrink-0 text-xs font-normal">{t("managed.impact", { n: batch.channels })}</span>}
         </button>

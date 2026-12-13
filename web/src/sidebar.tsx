@@ -10,7 +10,7 @@
 // on a row fetches its chat ahead.
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
-import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, Inbox, ChevronRight, Contact, Copy, Ellipsis, FolderOpen, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, SquareTerminal, FolderPlus } from "lucide-react";
+import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, Inbox, ChevronRight, Contact, Copy, Ellipsis, FolderOpen, ListChecks, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, SquareTerminal, FolderPlus, UnfoldVertical } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle } from "./confirmname";
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { tellSidebarW } from "./irapp";
@@ -23,7 +23,7 @@ import { colorVar, Marked, sessionTags, TagDots, useFolderColors, type Tags } fr
 import { ahead, behind, mayWarm } from "./chats";
 import { ahead as prefetch, useAhead } from "./prefetch";
 import { warmUp } from "./warm";
-import { BUSY, WORKING } from "./agentslist";
+import { BUSY, chunkIds, pickRange, WORKING } from "./agentslist";
 import { t, useLang } from "./i18n";
 import { motion, useMoves } from "./motion";
 import { allFolders, folderSessions, foldersHolding, FOLD_SHOW, FOLD_STEP, foldMore, groupHolding, machineOf, remotePath, type Folder as FolderNode, type Tree, type WsNode } from "./tree";
@@ -39,7 +39,7 @@ import { canUseHost, useApps, useMachines, useMe, useSaidLine, useHostAccess, us
 import { jeb } from "./fun";
 import { agentName, ago, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, own, sessionStatusText, statusText, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, PopSurface } from "./ui";
 import { AppName } from "./appkey";
-import { isMaking, MAKING, patchSessions, wasFlip } from "./pending";
+import { change, isMaking, MAKING, patchSessions, wasFlip } from "./pending";
 import { clearFavorites, inOpenFavorites, isFavorite, placeFavorite, setFavorite, setFavoritesColor, setFavoritesName, useFavorites, useFavoritesColor, useFavoritesName } from "./favorites";
 import type { SideRow } from "./api/types.gen";
 import { PLACE_DRAG, SESSION_DRAG } from "./chat/refs";
@@ -68,7 +68,7 @@ type Props = {
   toggle: (key: string) => void;
   /** How many of a folder's folded sessions were opened beyond the first few (app.tsx useExpanded). */
   more: (key: string) => number;
-  showMore: (key: string) => void;
+  showMore: (key: string, by?: number) => void;
   foldBack: (keys: string[]) => void;
   selected: string;
   onSelect: (id: string) => void;
@@ -476,6 +476,106 @@ export function Sidebar(p: Props) {
     if (listKept(p.selected)) return;
     toRow(`s:${p.selected}`);
   }, [p.selected, selListed, p.searching]);
+  // Multi-select mode entered from a channel's context menu to batch archive/restore channels.
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [pickArchived, setPickArchived] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const pickAnchor = useRef<string | undefined>(undefined);
+  const picking = picked !== null;
+  const canPick = useCallback(
+    (s: Session, archived: boolean) =>
+      !s.id.startsWith(MAKING) && !s.gone && !!s.archived === archived && (archived ? full && !isFar(s.id) : full || isFar(s.id)),
+    [full],
+  );
+  const pickOrder = useMemo(() => {
+    if (!picking) return [] as string[];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const add = (s: Session) => {
+      if (canPick(s, pickArchived) && !seen.has(s.id)) {
+        seen.add(s.id);
+        out.push(s.id);
+      }
+    };
+    if (pickArchived) {
+      if (archOpen) p.tree.archived.slice(0, archShown).forEach(add);
+    } else {
+      shownFavs.forEach((x) => "s" in x && x.s && add(x.s));
+      for (const f of sections.values()) f.shown.forEach(add);
+    }
+    return out;
+  }, [picking, pickArchived, canPick, archOpen, archShown, p.tree.archived, shape]);
+  const pickOrderRef = useRef(pickOrder);
+  pickOrderRef.current = pickOrder;
+  const pickableIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!picking) return ids;
+    for (const s of everyone ?? []) if (canPick(s, pickArchived)) ids.add(s.id);
+    for (const s of farRows) if (canPick(s, pickArchived)) ids.add(s.id);
+    for (const s of p.tree.archived) if (canPick(s, pickArchived)) ids.add(s.id);
+    for (const id of pickOrder) ids.add(id);
+    return ids;
+  }, [picking, pickArchived, canPick, everyone, farRows, p.tree.archived, pickOrder]);
+  const pickedIds = useMemo(() => (picked ? [...picked].filter((id) => pickableIds.has(id)) : []), [picked, pickableIds]);
+  const stopPick = useCallback(() => {
+    setPicked(null);
+    pickAnchor.current = undefined;
+  }, []);
+  const startPick = useCallback((s: Session) => {
+    setPickArchived(!!s.archived);
+    setPicked(new Set([s.id]));
+    pickAnchor.current = s.id;
+  }, []);
+  const togglePick = useCallback((id: string, shift: boolean) => {
+    setPicked((prev) => {
+      if (!prev) return prev;
+      const order = pickOrderRef.current;
+      if (order.includes(id)) {
+        const next = pickRange(order, prev, id, shift ? pickAnchor.current : undefined);
+        if (!shift || !pickAnchor.current) pickAnchor.current = id;
+        return next;
+      }
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      pickAnchor.current = id;
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    if (p.searching && picking) stopPick();
+  }, [p.searching, picking, stopPick]);
+  useEffect(() => {
+    if (!picking) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !archiving) {
+        e.preventDefault();
+        stopPick();
+      }
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [picking, archiving, stopPick]);
+  async function archivePicked() {
+    if (!pickedIds.length || archiving) return;
+    setArchiving(true);
+    const toArchived = !pickArchived;
+    const local = pickedIds.filter((id) => !isFar(id));
+    const far = pickedIds.filter((id) => isFar(id));
+    try {
+      await change(pickedIds, { archived: toArchived }, async () => {
+        for (const chunk of chunkIds(local)) await api.archiveChannels(chunk, toArchived);
+        if (far.length) await Promise.all(far.map((id) => api.patch(id, { archived: toArchived }, true)));
+      });
+      toast(t(toArchived ? "toast.archived" : "toast.restored"));
+      stopPick();
+    } catch (e) {
+      toast(t("err.action"), { error: true, description: errText(e) });
+    } finally {
+      setArchiving(false);
+    }
+  }
+
   // A session's row (its subagents have none: kumo, 2026-11-15). The sessions it started (ir new)
   // are not rows (kumo, 2026-11-15), nor the agents of its channel: those in its members key.
   // shown: its machine is said by the group above it (no cloud on its logo, no face after its name).
@@ -499,6 +599,11 @@ export function Sidebar(p: Props) {
         pinLine={pinLine}
         pinFolder={pinFolderAt}
         groupOff={off}
+        picking={picking}
+        picked={picking && !!picked?.has(s.id)}
+        pickDisabled={picking && !canPick(s, pickArchived)}
+        onTogglePick={togglePick}
+        onStartPick={startPick}
       />
     </Fragment>
   );
@@ -511,18 +616,19 @@ export function Sidebar(p: Props) {
     const key = g.key;
     const isOpen = p.expanded(key);
     const f = sections.get(key)!;
+    const allCount = ("rows" in g ? roots(g) : g.sessions).length;
     return (
       <>
         {f.shown.map(draw)}
         {(f.rest > 0 || f.less) && (
-          <Row
+          <MoreRow
             key={`more:${key}`}
             depth={depth}
             flip={`more:${key}`}
             expanded={!f.rest}
             prepare={() => prepare(nextRow(g, isOpen))}
             onClick={() => (f.rest ? (isOpen ? p.showMore(key) : p.toggle(key)) : p.foldBack([key]))}
-            icon={<Ellipsis size={15} className="text-ink-3" />}
+            onExpandAll={f.rest > 0 ? () => { if (!isOpen) p.toggle(key); p.showMore(key, allCount); } : undefined}
             label={<span className="text-ink-3">{f.rest ? t("nav.more", { n: f.rest }) : t("nav.less")}</span>}
             // Opened some, more still under it: 收起 at its right too (kumo, 2026-12-03).
             end={
@@ -703,6 +809,11 @@ export function Sidebar(p: Props) {
       lane={FAV}
       anyLane
       place={placeFav}
+      picking={picking}
+      picked={picking && !!picked?.has(x.s.id)}
+      pickDisabled={picking && !canPick(x.s, pickArchived)}
+      onTogglePick={togglePick}
+      onStartPick={startPick}
     />
   );
   const favMoreShown = favRest > 0 || (favOpen && favFold.less);
@@ -717,14 +828,14 @@ export function Sidebar(p: Props) {
           <div role="group" aria-label={t("nav.favorites")} className="pb-1.5">
             {shownFavs.map(favRow)}
             {favMoreShown && (
-              <Row
+              <MoreRow
                 key={`more:${FAV}`}
                 depth={0}
                 flip={`more:${FAV}`}
                 expanded={!favRest}
                 prepare={nextFav}
                 onClick={() => (favRest ? (favOpen ? p.showMore(FAV) : p.toggle(FAV)) : p.foldBack([FAV]))}
-                icon={<Ellipsis size={15} className="text-ink-3" />}
+                onExpandAll={favRest > 0 ? () => { if (!favOpen) p.toggle(FAV); p.showMore(FAV, favRows.length); } : undefined}
                 label={<span className="text-ink-3">{favRest ? t("nav.more", { n: favRest }) : t("nav.less")}</span>}
                 end={
                   favOpen && favFold.rest > 0 && favMore > 0 ? (
@@ -770,12 +881,12 @@ export function Sidebar(p: Props) {
             <Row depth={0} flip="archive" head expanded={p.expanded("archive")} onClick={() => p.toggle("archive")} icon={<TrashLid open={p.expanded("archive")} />} label={<span className="text-ink-2">{t("nav.archive")}</span>} end={<Count n={p.tree.archived.length} faint />} />
             {archOpen && p.tree.archived.slice(0, archShown).map((s) => row(s, 0))}
             {archOpen && p.tree.archived.length > archShown && (
-              <Row
+              <MoreRow
                 key="more:archive"
                 depth={0}
                 flip="more:archive"
                 onClick={() => setArchShown((n) => n + ARCHIVE_STEP)}
-                icon={<Ellipsis size={15} className="text-ink-3" />}
+                onExpandAll={() => setArchShown(p.tree.archived.length)}
                 label={<span className="text-ink-3">{t("nav.more", { n: p.tree.archived.length - archShown })}</span>}
               />
             )}
@@ -783,7 +894,26 @@ export function Sidebar(p: Props) {
         )}
         {!p.tree.top.length && !favs.length && <Empty />}
       </div>
-      {!p.noFoot && <Foot me={p.me} />}
+      {picking ? (
+        <div data-sidebar-pick="" className="flex h-14 shrink-0 items-center gap-1 border-t border-edge px-2 pointer-coarse:h-16">
+          <span className="min-w-0 flex-1 truncate px-1.5 text-sm text-ink-2 tabular-nums">{t("managed.picked", { n: pickedIds.length })}</span>
+          <button
+            type="button"
+            disabled={!pickedIds.length || archiving}
+            data-disabled={!pickedIds.length || archiving || undefined}
+            onClick={() => void archivePicked()}
+            className={cn(MENU_ITEM, "w-fit font-medium")}
+          >
+            <span className="text-ink-2">{pickArchived ? <ArchiveRestore size={15} /> : <Archive size={15} />}</span>
+            {t(pickArchived ? "menu.unarchive" : "menu.archive")}
+          </button>
+          <button type="button" disabled={archiving} onClick={stopPick} className={cn(MENU_ITEM, "w-fit")}>
+            {t("me.cancel")}
+          </button>
+        </div>
+      ) : (
+        !p.noFoot && <Foot me={p.me} />
+      )}
     </aside>
   );
   if (p.phone) return aside;
@@ -1195,11 +1325,12 @@ type RowProps = {
   /** Open or not, for a row whose icon says it (a folder, the archive) and has no chevron. */
   expanded?: boolean;
   prepare?: () => void;
+  lead?: ReactNode;
   icon?: ReactNode;
   label: ReactNode;
   end?: ReactNode;
   selected?: boolean;
-  onClick?: () => void;
+  onClick?: (e: React.MouseEvent) => void;
   aria?: string;
   extra?: Record<string, unknown>;
   faded?: boolean;
@@ -1223,7 +1354,7 @@ type RowProps = {
   bare?: boolean;
 };
 
-export function Row({ depth, flip, chevron, expanded, prepare, icon, label, end, selected, onClick, aria, extra, faded, sub, reveal, head, dim, onChevron, face, option, bare }: RowProps) {
+export function Row({ depth, flip, chevron, expanded, prepare, lead, icon, label, end, selected, onClick, aria, extra, faded, sub, reveal, head, dim, onChevron, face, option, bare }: RowProps) {
   const two = sub !== undefined;
   const top = reveal || head;
   const before = !expanded && prepare ? prefetch(prepare) : undefined;
@@ -1242,7 +1373,7 @@ export function Row({ depth, flip, chevron, expanded, prepare, icon, label, end,
       onClick={onClick}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return;
-        if (e.key === "Enter" || e.key === " ") (e.preventDefault(), onClick?.());
+        if (e.key === "Enter" || e.key === " ") (e.preventDefault(), onClick?.(e as unknown as React.MouseEvent));
         else if (onChevron && ((e.key === "ArrowRight" && chevron === "closed") || (e.key === "ArrowLeft" && chevron === "open"))) (e.preventDefault(), onChevron());
       }}
       className={cn(
@@ -1259,6 +1390,7 @@ export function Row({ depth, flip, chevron, expanded, prepare, icon, label, end,
       {...extra}
     >
       {!top && !bare && <Chevron state={chevron} onClick={onChevron} />}
+      {lead && <span className="mr-2 grid shrink-0 place-items-center">{lead}</span>}
       {icon && <span className={cn("grid shrink-0 place-items-center", face ? "mr-2.5 size-9" : top ? "mr-2 min-w-4.5" : "mr-2 min-w-4", !face && two && "h-5 pointer-coarse:h-5.75")}>{icon}</span>}
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center">
@@ -1280,6 +1412,49 @@ export function Row({ depth, flip, chevron, expanded, prepare, icon, label, end,
           line (kumo, 2026-12-02: pressed where they looked to be, the row was hit). */}
       {end && bare && <span className="-my-1 ml-2 flex shrink-0 items-center self-center">{end}</span>}
     </div>
+  );
+}
+
+/** A sidebar "... N more" / "Show less" row; right-click or long-press offers Expand all when hidden rows remain. */
+function MoreRow({ depth, flip, expanded, prepare, onClick, onExpandAll, label, end }: { depth: number; flip: string; expanded?: boolean; prepare?: () => void; onClick: () => void; onExpandAll?: () => void; label: ReactNode; end?: ReactNode }) {
+  const [at, setAt] = useMenuAt();
+  const menuEver = useEver(at !== null);
+  const anchor = usePointAnchor(at);
+  const lp = useLongPress((p) => onExpandAll && setAt({ x: p.x, y: p.y }));
+  const extra = onExpandAll
+    ? {
+        ...lp,
+        onClickCapture: lp.onClickCapture,
+        onContextMenu: (e: React.MouseEvent) => {
+          if (lp.onContextMenu(e) || !own(e)) return;
+          e.preventDefault();
+          setAt({ x: e.clientX, y: e.clientY });
+        },
+      }
+    : undefined;
+  return (
+    <>
+      <Row
+        depth={depth}
+        flip={flip}
+        expanded={expanded}
+        prepare={prepare}
+        onClick={onClick}
+        icon={<Ellipsis size={15} className="text-ink-3" />}
+        label={label}
+        end={end}
+        extra={extra}
+      />
+      {menuEver && onExpandAll && (
+        <Menu.Root open={at !== null} onOpenChange={(o) => !o && setAt(null)}>
+          <MenuPortal>
+            <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
+              <MenuItems items={[{ icon: <UnfoldVertical size={15} />, label: t("menu.expandAll"), run: onExpandAll }]} />
+            </Menu.Positioner>
+          </MenuPortal>
+        </Menu.Root>
+      )}
+    </>
   );
 }
 
@@ -1639,7 +1814,7 @@ function RowFace({ s, group, one, unread, quiet, wine }: { s: Session; group?: S
  *  sheet turned drew every row, its menu and its tip, again (the user, 2026-11-08). */
 /** said: a message of it the search found (jump.tsx), under its name and at its time in place
  *  of the last said. */
-export const SessionRow = memo(function SessionRow({ s, where, depth, flip, selected, onSelect, chatCode, kidsAt, asked, machineShown, lane, anyLane, place, pinLine, pinFolder, option, said, groupOff }: { s: Session; where?: string; depth: number; flip: string; selected: boolean; onSelect: (id: string) => void; chatCode: () => void; kidsAt?: boolean; asked?: boolean; machineShown?: boolean; lane?: string; anyLane?: boolean; place?: (id: string, target: Session, edge: Edge, lane: string) => void; pinLine?: string; pinFolder?: (path: string, lane: string) => void; option?: string; said?: { line: ReactNode; at: number }; groupOff?: boolean }) {
+export const SessionRow = memo(function SessionRow({ s, where, depth, flip, selected, onSelect, chatCode, kidsAt, asked, machineShown, lane, anyLane, place, pinLine, pinFolder, option, said, groupOff, picking, picked, pickDisabled, onTogglePick, onStartPick }: { s: Session; where?: string; depth: number; flip: string; selected: boolean; onSelect: (id: string) => void; chatCode: () => void; kidsAt?: boolean; asked?: boolean; machineShown?: boolean; lane?: string; anyLane?: boolean; place?: (id: string, target: Session, edge: Edge, lane: string) => void; pinLine?: string; pinFolder?: (path: string, lane: string) => void; option?: string; said?: { line: ReactNode; at: number }; groupOff?: boolean; picking?: boolean; picked?: boolean; pickDisabled?: boolean; onTogglePick?: (id: string, shift: boolean) => void; onStartPick?: (s: Session) => void }) {
   useLang();
   const machines = useMachines();
   const unread = useUnread(s.id);
@@ -1694,27 +1869,28 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
   const rest = useRef<number | undefined>(undefined);
   // Held and moved: dragged among those beside it, as with a mouse (reorder.ts touchDrag); one out
   // of its place (a search's, another Iridium's channel) only to a chat, to be named there.
-  const lp = useLongPress((p) => setMenuAt({ x: p.x, y: p.y }), { onHeldMove: !renaming ? (row, from, pid) => (setMenuAt(null), touchDrag({ kind: "s", id: s.id, lane: lane && place && !far ? lane : AWAY }, row, from, pid)) : undefined });
+  const lp = useLongPress((p) => !picking && setMenuAt({ x: p.x, y: p.y }), { onHeldMove: !renaming && !picking ? (row, from, pid) => (setMenuAt(null), touchDrag({ kind: "s", id: s.id, lane: lane && place && !far ? lane : AWAY }, row, from, pid)) : undefined });
   // A session is no chat (kumo, 2026-12-06): pressed, its record in the window over the page
   // (上下文, recordopen.ts), fetched ahead as a channel's chat is.
   const record = !s.channel && !s.subagent;
   const hover = {
     onPointerMove: (e: React.PointerEvent) => {
       lp.onPointerMove(e);
-      if (e.pointerType !== "mouse") return;
+      if (picking || e.pointerType !== "mouse") return;
       clearTimeout(rest.current);
       rest.current = window.setTimeout(() => (record ? void recordAhead(s.id) : (chatCode(), ahead(s.id))), 40);
     },
     onPointerLeave: () => (clearTimeout(rest.current), behind()),
     onPointerDown: (e: React.PointerEvent) => {
       lp.onPointerDown(e);
+      if (picking) return;
       if (record) return void recordAhead(s.id);
       chatCode();
       // A finger may be scrolling the list: only the chat's code, not this row's messages.
       if (e.pointerType === "mouse") ahead(s.id, true);
     },
     onContextMenu: (e: React.MouseEvent) => {
-      if (lp.onContextMenu(e) || !own(e)) return;
+      if (picking || lp.onContextMenu(e) || !own(e)) return;
       e.preventDefault();
       setMenuAt({ x: e.clientX, y: e.clientY });
     },
@@ -1726,7 +1902,7 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
   // A node's channel: moved among its group's as one here, its place told its node (channel.update,
   // the node's to allow: docs/link.md "对方 agent 的操作").
   const farNode = useNode(far ? s : undefined);
-  const drag = !renaming
+  const drag = !renaming && !picking
     ? {
         draggable: fine(),
         onDragStart: (e: React.DragEvent) => {
@@ -1750,7 +1926,7 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
     );
   };
   const full = useHostAccess();
-  const mark = s.archived && full && !s.gone ? (
+  const mark = s.archived && full && !s.gone && !picking ? (
     <IconKey label={t("menu.unarchive")} onClick={restore} className="-mr-1 size-6 text-ink-3 pointer-coarse:size-8">
       <ArchiveRestore size={14} />
     </IconKey>
@@ -1783,16 +1959,34 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
       {!busy && (away ? <span className="row-lamp g-pop" data-s="offline" role="img" aria-label={t("status.offline")} /> : <Lamp status={status} />)}
     </span>
   ) : undefined;
+  const pickBox = picking && !pickDisabled ? (
+    <span
+      aria-hidden
+      className={cn(
+        "grid size-4 shrink-0 place-items-center rounded-[5px] border transition-colors duration-(--dur-1) pointer-coarse:size-4.5",
+        picked ? "border-ink bg-ink text-on-ink" : "border-ink-4",
+      )}
+    >
+      {picked && <Check size={11} strokeWidth={3} />}
+    </span>
+  ) : undefined;
   return (
     <>
       <Row
         depth={depth}
         flip={flip}
-        selected={selected}
+        selected={picking ? !!picked : selected}
         // One being made (pending.ts making): nothing to open yet.
-        onClick={() => !renaming && !s.id.startsWith(MAKING) && (record ? showRecord(s.id, title) : onSelect(s.id))}
-        faded={s.archived || farOff || groupOff}
+        onClick={(e) => {
+          if (picking) {
+            if (!pickDisabled) onTogglePick?.(s.id, e.shiftKey);
+            return;
+          }
+          if (!renaming && !s.id.startsWith(MAKING)) (record ? showRecord(s.id, title) : onSelect(s.id));
+        }}
+        faded={(picking && pickDisabled) || s.archived || farOff || groupOff}
         aria={`${title}, ${told}${s.color ? `, ${t("color.tagged", { color: t(`color.${s.color}`) })}` : ""}${unread ? `, ${t("status.unreadCount", { n: badge(unread) })}` : ""}${at ? `, ${t(at.everyone ? "row.atAll" : "row.atMe")}` : ""}${quiet ? `, ${t("menu.quiet")}` : ""}`}
+        lead={pickBox}
         icon={
           <Tip label={[multi ? multi.map((a, i) => `${agentName(members?.[i]?.agent ?? a.agent ?? s.agent)} ${a.nick ?? ""}`.trim()).join(", ") : agentName(one?.agent ?? s.agent), machine?.name, s.subagent && t("row.subagent"), away ? t("status.offline") : status !== "idle" && told].filter(Boolean).join(" · ")} side="bottom">
             <span className="relative grid">
@@ -1852,7 +2046,7 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
         option={option}
         extra={{ ...lp, ...hover, ...drag, onClickCapture: lp.onClickCapture }}
       />
-      {menuEver && <SessionMenu s={s} at={menuAt} close={() => setMenuAt(null)} rename={() => setRenaming(true)} />}
+      {menuEver && <SessionMenu s={s} at={menuAt} close={() => setMenuAt(null)} rename={() => setRenaming(true)} onPick={onStartPick && !picking ? () => onStartPick(s) : undefined} />}
     </>
   );
 });
@@ -1889,13 +2083,14 @@ export function Rename({ s, done, className }: { s: Session; done: () => void; c
 
 /** A session's actions: pin, rename, stop its agent while it works, archive; restore an archived
  *  one. */
-export function sessionActions(s: Session, rename: () => void, full = true): { icon: ReactNode; label: string; run: () => void }[] {
+export function sessionActions(s: Session, rename: () => void, full = true, onPick?: () => void): { icon: ReactNode; label: string; run: () => void }[] {
   const run = (f: () => Promise<unknown>, done?: string) => () =>
     void f().then(
       () => done && toast(done),
       (e) => toast(t("err.action"), { error: true, description: errText(e) }),
     );
   const markDone = s.channel && s.needs ? [{ icon: <Check size={15} />, label: t("menu.markDone"), run: run(() => api.patchChannel(s.id, { need: "" })) }] : [];
+  const pickItem = onPick && !s.gone && !s.id.startsWith(MAKING) ? [{ icon: <ListChecks size={15} />, label: t("msg.pick"), run: onPick }] : [];
   // A node's channel (noderows.ts): as one here, what is changed of it changed there as this
   // login's there, a guest of it (docs/link.md "对方 agent 的操作"), its refusal told: archived,
   // 收藏 (this login's own), pinned, 标为已读, 免打扰, renamed, its ID.
@@ -1903,6 +2098,7 @@ export function sessionActions(s: Session, rename: () => void, full = true): { i
     return [
       ...markDone,
       { icon: <Archive size={15} />, label: t("menu.archive"), run: run(() => patchSessions(s.id, { archived: true }), t("toast.archived")) },
+      ...pickItem,
       isFavorite(s.id) ? { icon: <BookmarkMinus size={15} />, label: t("menu.unfavorite"), run: () => setFavorite(s.id, false) } : { icon: <Bookmark size={15} />, label: t("menu.favorite"), run: () => setFavorite(s.id, true) },
       s.pinned ? { icon: <PinOff size={15} />, label: t("menu.unpin"), run: run(() => patchSessions(s.id, { pinned: false })) } : { icon: <Pin size={15} />, label: t("menu.pin"), run: run(() => patchSessions(s.id, { pinned: true })) },
       ...(unreadOf(s.id) > 0 || atOf(s.id) ? [{ icon: <CheckCheck size={15} />, label: t("menu.markRead"), run: run(() => markRead(s.id)) }] : []),
@@ -1931,6 +2127,7 @@ export function sessionActions(s: Session, rename: () => void, full = true): { i
       : s.archived
       ? { icon: <ArchiveRestore size={15} />, label: t("menu.unarchive"), run: run(() => patchSessions(s.id, { archived: false })) }
       : { icon: <Archive size={15} />, label: t("menu.archive"), run: run(() => patchSessions(s.id, { archived: true }), t("toast.archived")) },
+    ...pickItem,
     // 收藏 (favorites.ts): one not archived, or one favoured to take it off.
     ...(!s.archived || isFavorite(s.id) ? [isFavorite(s.id) ? { icon: <BookmarkMinus size={15} />, label: t("menu.unfavorite"), run: () => setFavorite(s.id, false) } : { icon: <Bookmark size={15} />, label: t("menu.favorite"), run: () => setFavorite(s.id, true) }] : []),
     s.pinned ? { icon: <PinOff size={15} />, label: t("menu.unpin"), run: run(() => patchSessions(s.id, { pinned: false })) } : { icon: <Pin size={15} />, label: t("menu.pin"), run: run(() => patchSessions(s.id, { pinned: true })) },
@@ -2048,9 +2245,9 @@ function FolderRow({ f, depth, label, hung, open, prepare, onToggle, foldBack, n
   );
 }
 
-function SessionMenu({ s, at, close, rename }: { s: Session; at: { x: number; y: number } | null; close: () => void; rename: () => void }) {
+function SessionMenu({ s, at, close, rename, onPick }: { s: Session; at: { x: number; y: number } | null; close: () => void; rename: () => void; onPick?: () => void }) {
   const full = useHostAccess();
-  const items = sessionActions(s, rename, full);
+  const items = sessionActions(s, rename, full, onPick);
   const anchor = usePointAnchor(at);
   return (
     <Menu.Root open={at !== null} onOpenChange={(o) => !o && close()}>
