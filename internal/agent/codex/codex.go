@@ -106,8 +106,8 @@ type reply struct {
 }
 
 type tool struct {
-	id, name string
-	input    any
+	id, server, name string
+	input            any
 }
 
 type pendingAsk struct {
@@ -1116,7 +1116,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 			d.move(agent.Compacting, "")
 		default:
 			if name, input, ok := toolOf(it); ok {
-				d.tools[it.ID] = tool{it.ID, name, input}
+				d.tools[it.ID] = tool{it.ID, it.Server, name, input}
 				d.EmitLocked(agent.ToolStart{ID: it.ID, Name: name, Input: input})
 			}
 		}
@@ -1322,7 +1322,7 @@ func (d *Driver) toAsk(m *message, p map[string]any) (api.Ask, bool) {
 		server := str("serverName")
 		a.Tool, a.Input = "mcp__"+server, meta["tool_params"]
 		for _, t := range d.tools {
-			if _, ok := passthrough.ServerTool(server, t.name); ok || strings.HasPrefix(t.name, "mcp__"+server+"__") {
+			if t.server == server {
 				a.Tool, a.Input, a.ToolUseID = t.name, t.input, t.id
 			}
 		}

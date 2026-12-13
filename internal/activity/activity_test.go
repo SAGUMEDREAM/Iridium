@@ -70,13 +70,13 @@ func TestRemoteFileActivity(t *testing.T) {
 	var a Activity
 	for _, c := range []Call{
 		{Name: "read", Input: `{"file_path":"/@ir/host@A/tmp/x"}`},
-		{Name: "mcp__files__read", Input: `{"file_path":"/@ir/host@A/tmp/y"}`},
+		{Name: "Read", Input: `{"file_path":"/@ir/host@A/tmp/y"}`},
 		{Name: "edit", Input: `{"file_path":"/@ir/host@A/tmp/x","old_string":"a\nb","new_string":"x"}`},
-		{Name: "mcp__files__write", Input: `{"file_path":"/@ir/host@A/tmp/x","content":"a\nb\n"}`},
+		{Name: "write", Input: `{"file_path":"/@ir/host@A/tmp/x","content":"a\nb\n"}`},
 		{Name: "Edit", Input: `{"file_path":"/@ir/host@A/tmp/x","old_string":"one","new_string":""}`},
 		{Name: "Write", Input: `{"path":"C:\\work\\file","content":"line"}`},
 		{Name: "mcp__other__write", Input: `{"path":"unrelated","content":"skip"}`},
-		{Name: "mcp__files__edit", Input: `{"file_path":"/@ir/host@A/tmp/z","new_string":"failed"}`, Failed: true},
+		{Name: "edit", Input: `{"file_path":"/@ir/host@A/tmp/z","new_string":"failed"}`, Failed: true},
 	} {
 		a.Add(c)
 	}

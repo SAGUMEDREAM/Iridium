@@ -100,9 +100,6 @@ func (a *Activity) Add(c Call) {
 		return ""
 	}
 	name := strings.ToLower(c.Name)
-	if n, ok := passthrough.CanonicalTool(name); ok {
-		name = n
-	}
 	switch kinds[name] {
 	case "bash":
 		a.Bash++

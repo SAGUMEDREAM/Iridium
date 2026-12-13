@@ -41,20 +41,20 @@ type object = map[string]any
 func tools() []object {
 	field := func(kind string) object { return object{"type": kind} }
 	spec := func(name, description string, props object, required ...string) object {
-		props["file_path"] = object{"type": "string", "description": "Single-file place path /@ir/<computer>@<node>/<path>"}
+		props["file_path"] = object{"type": "string", "description": "/@ir/<computer>@<node>/<path>"}
 		return object{"name": name, "description": description, "inputSchema": object{
 			"type": "object", "additionalProperties": false, "properties": props, "required": append([]string{"file_path"}, required...),
 		}}
 	}
 	return []object{
 		spec("read",
-			"Read a single remote file (text or image) at /@ir/<computer>@<node>/<path>.\n1. file_path must start with /@ir/<computer>@<node>/.\n2. Optional offset is the 1-based start line; limit is the maximum number of lines to read.\n3. Directory listing and search are not supported; use ir sh <place> -- ... instead.",
+			"Read a remote text or image file (1-based line offset and line limit optional).",
 			object{"offset": field("integer"), "limit": field("integer")}),
 		spec("edit",
-			"Perform an exact string replacement in a single remote file at /@ir/<computer>@<node>/<path>.\n1. Read the file first in this session before editing; concurrent external changes are rejected so unseen edits are never overwritten.\n2. old_string must match existing file text character-for-character, including leading whitespace and indentation.\n3. Fails if old_string matches multiple locations unless replace_all is true; include enough surrounding context to make old_string unique.",
+			"Replace exact old_string with new_string in a remote file read earlier (must match uniquely unless replace_all is true).",
 			object{"old_string": field("string"), "new_string": field("string"), "replace_all": field("boolean")}, "old_string", "new_string"),
 		spec("write",
-			"Create a new file or overwrite an existing remote file at /@ir/<computer>@<node>/<path>.\n1. Read existing files first before overwriting; prefer edit for partial changes.\n2. Parent directories are created automatically.",
+			"Create or overwrite a remote file (read existing files first; parent directories are created).",
 			object{"content": field("string")}, "content"),
 	}
 }

@@ -118,15 +118,15 @@ func TestAuthorPlatformRenderAndParse(t *testing.T) {
 func TestSystemPromptRemoteFilePassthrough(t *testing.T) {
 	t.Parallel()
 	claude := System(Self{Session: "s1", Name: "agent", Agent: "claude", IR: true}).String()
-	if !strings.Contains(claude, "/@ir/<computer>@<node>/<path>") || !strings.Contains(claude, "single-file read/edit/write tools") {
+	if !strings.Contains(claude, "/@ir/<computer>@<node>/<path>") || !strings.Contains(claude, "single-file read/edit/write") {
 		t.Errorf("claude prompt:\n%s", claude)
 	}
 	agy := System(Self{Session: "s1", Name: "agent", Agent: "agy", IR: true}).String()
-	if !strings.Contains(agy, "local read_file/edit_file/write_file are local-disk only") || !strings.Contains(agy, "remote read/edit/write tools") {
+	if !strings.Contains(agy, "read_file/edit_file/write_file are local-disk only") || !strings.Contains(agy, "remote read/edit/write") {
 		t.Errorf("agy prompt:\n%s", agy)
 	}
 	codex := System(Self{Session: "s1", Name: "agent", Agent: "codex", IR: true}).String()
-	if !strings.Contains(codex, "apply_patch is local-disk only") || !strings.Contains(codex, "remote read/edit/write tools") {
+	if !strings.Contains(codex, "apply_patch is local-disk only") || !strings.Contains(codex, "remote read/edit/write") {
 		t.Errorf("codex prompt:\n%s", codex)
 	}
 	for _, s := range []string{claude, agy, codex} {
