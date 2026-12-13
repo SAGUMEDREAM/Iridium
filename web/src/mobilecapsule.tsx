@@ -11,7 +11,6 @@ import { warmFileBrowser } from "./filebrowser-trigger";
 import { openGame } from "./game/open";
 import { t, useLang } from "./i18n";
 import { MobileDockBar, useHomeDock, type DockActive, type DockExtras } from "./mobiledock";
-import { motion } from "./motion";
 import { createAt } from "./places";
 import { openUsage, useRoute, type Route } from "./route";
 import { useList } from "./store";
@@ -143,27 +142,6 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
   const hostWin = topOpen ?? (phone ? [...wins].reverse().find((w) => w.host) : undefined);
   const onHome = under.name === "home";
 
-  // Hold the opaque dock cleanly above Sheet (z-45 over z-40) throughout Sheet's slide-down on
-  // Home (where Home's dock is z-0); on Chat the composer sits at z-41 and takes over immediately.
-  const [sheetHold, setSheetHold] = useState(false);
-  const prevSheetRef = useRef(sheetOpen);
-  const sheetHoldTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => {
-    const wasOpen = prevSheetRef.current;
-    prevSheetRef.current = sheetOpen;
-    if (sheetOpen || topOpen || !phone || !onHome) {
-      clearTimeout(sheetHoldTimer.current);
-      if (sheetHold) setSheetHold(false);
-      return;
-    }
-    if (wasOpen) {
-      setSheetHold(true);
-      clearTimeout(sheetHoldTimer.current);
-      sheetHoldTimer.current = setTimeout(() => setSheetHold(false), motion.dur(3) + 20);
-    }
-  }, [sheetOpen, topOpen, phone, onHome]);
-  useEffect(() => () => clearTimeout(sheetHoldTimer.current), []);
-
   // Hold wantOpen across direct dock-to-dock overlay swaps (Sheet <-> Usage <-> Terminal <-> Files)
   // so the dock never dips into data-ending-style or blinks across portal handoffs.
   const [swapHold, setSwapHold] = useState(false);
@@ -176,13 +154,13 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
   }, []);
   useEffect(() => () => clearTimeout(swapHoldTimer.current), []);
 
-  const wantOpen = !!topOpen || (phone && (sheetOpen || sheetHold || swapHold));
+  const wantOpen = !!topOpen || (phone && (sheetOpen || swapHold));
   const presence = usePresence(wantOpen);
   const wasShownRef = useRef(false);
   useEffect(() => {
     wasShownRef.current = presence.shown;
   }, [presence.shown]);
-  const steady = onHome || swapHold || sheetHold || (wantOpen && wasShownRef.current);
+  const steady = onHome || swapHold || (wantOpen && wasShownRef.current);
 
   const r = useRoute();
   const list = useList();
@@ -232,13 +210,8 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
     const resetInline = (clearTransform: boolean) => {
       const popup = win?.popup;
       const backdrop = win?.backdrop;
-      const cap = capsuleEl.current;
       popup?.style.removeProperty("transition");
       if (backdrop) backdrop.style.transition = "";
-      if (cap) {
-        cap.style.transition = "";
-        cap.style.transform = "";
-      }
       if (clearTransform) {
         if (popup) {
           popup.style.transform = "";
@@ -270,7 +243,8 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
       if (ev.cancelable) ev.preventDefault();
 
       const calm = prefersReducedMotion();
-      const cap = capsuleEl.current;
+      // The bottom dock itself stays strictly stationary during vertical swipes; only the
+      // overlying FileWindow (when applicable) tracks gesture feedback.
       if (dir === "up") {
         up = Math.max(0, -dy);
         down = 0;
@@ -288,10 +262,6 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
             backdrop.style.opacity = String(Math.max(0.15, 1 - up / 180));
           }
         }
-        if (cap && !calm) {
-          cap.style.transition = "none";
-          cap.style.transform = `translateY(${-Math.min(8, lift * 0.18)}px)`;
-        }
       } else {
         down = Math.max(0, dy);
         up = 0;
@@ -299,10 +269,6 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
         if (win?.popup && !calm) {
           win.popup.style.setProperty("transition", "none", "important");
           win.popup.style.transform = `translateY(${drop}px)`;
-        }
-        if (cap && !calm) {
-          cap.style.transition = "none";
-          cap.style.transform = `translateY(${Math.min(8, drop * 0.18)}px)`;
         }
       }
     };

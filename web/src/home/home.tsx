@@ -26,7 +26,7 @@ import { openUsage } from "../route";
 import { useCarried, useList } from "../store";
 import { who } from "../who";
 import { useRoles } from "../roles";
-import { agentName, cn, keep, kept, SHELL, SHELL_LINE, Logo, PHONE, tokens, useMedia } from "../ui";
+import { agentName, cn, keep, kept, Logo, PHONE, tokens, useMedia } from "../ui";
 import { CompactQuota, DockFolderIcon, DockPadIcon, DockPromptIcon, MobileDockBar, pagesOf, quotaByAgent, useHomeDock, type DockExtras } from "../mobiledock";
 import { usageAhead, usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
@@ -395,10 +395,9 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
   // of its own); its first figures asked for as they are pointed at.
   const toUsage = () => openUsage();
   const bar = portrait ? (
-    // Portrait: permanent bottom dock sharing exact geometry with the chat composer and overlay
-    // MobileCapsule. Compact clickable quota leaves immediate first-screen room for Terminal,
-    // File Manager, Game, and Version without horizontal paging.
-    <div ref={cap} className={cn("relative flex w-full max-w-full items-stretch overflow-hidden", SHELL, SHELL_LINE, "rest")}>
+    // Portrait: permanent bottom dock sharing exact geometry, opaque bg-paper, and float shadow
+    // with overlay MobileCapsule so swiping up to open Sheet never bleeds through or blinks.
+    <div ref={cap} className="float relative flex min-h-(--phone-dock-h) w-full max-w-full items-stretch overflow-hidden rounded-(--phone-dock-radius) bg-paper text-sm text-ink select-none touch-pan-x [-webkit-touch-callout:none]">
       <MobileDockBar
         {...dockExtras}
         homeTint
@@ -451,9 +450,9 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
           {/* The line and the number in the room above the foot, a little below its middle, nearer
               the bar (kumo, 2026-12-08). */}
           <div className="flex min-h-0 w-full flex-1 flex-col justify-center pt-[12dvh]">{top}</div>
-          {/* The foot as a chat's composer stands: its inset, its box (chat/channel/page.tsx); a
-              swipe up on it brings the sessions' sheet, as on a composer (sheet.tsx PULL). */}
-          <div {...{ [PULL]: "" }} className="phone-dock-inset w-full shrink-0 px-2.5 sm:px-5">
+          {/* The foot as a chat's composer stands (z-41 above Sheet z-40, below MobileCapsule z-45):
+              a swipe up on it pulls Sheet up cleanly behind this dock without ever covering it. */}
+          <div {...{ [PULL]: "" }} className="phone-dock-inset relative z-41 w-full shrink-0 px-2.5 sm:px-5">
             <div className="chat-scope mx-auto max-w-(--chat-w)">{bar}</div>
           </div>
         </>

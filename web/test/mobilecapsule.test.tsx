@@ -18,7 +18,8 @@ import type { ManagedAgent, Me, Need } from "../src/api/types.gen";
 import { FileWindow } from "../src/file-window";
 import { setLang, t } from "../src/i18n";
 import { ChangelogMount, closeChangelog } from "../src/home/version";
-import { compactQuotaBars, pagesOf } from "../src/mobiledock";
+import { Home } from "../src/home/home";
+import { CompactQuota, compactQuotaBars, pagesOf } from "../src/mobiledock";
 import { GroupEdit } from "../src/groupedit";
 import { MobileCapsule, setCapsuleBatch, setCapsulePulse } from "../src/mobilecapsule";
 import { PhoneDragHandle, usePhonePanelDrag } from "../src/sheet";
@@ -322,17 +323,20 @@ describe("MobileCapsule States A, B, and C", () => {
     const popup = document.querySelector<HTMLElement>("[role='dialog']")!;
     const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
 
-    // 1. Sub-threshold upward drag (24px < 36px) tracks 1:1 during move and springs back on release.
+    // 1. Sub-threshold upward drag (24px < 36px) tracks 1:1 on popup while keeping dock stationary.
     pointer(cap, "pointerdown", 180, 800);
     pointer(window, "pointermove", 180, 776);
     expect(popup.style.transform).toContain("translateY(-24px)");
+    expect(cap.style.transform).toBe("");
     pointer(window, "pointerup", 180, 776);
     expect(closed).toBe(0);
     expect(popup.style.transform).toBe("");
+    expect(cap.style.transform).toBe("");
 
-    // 2. Threshold upward drag (40px >= 36px) dismisses the active FileWindow.
+    // 2. Threshold upward drag (40px >= 36px) dismisses the active FileWindow without moving dock.
     pointer(cap, "pointerdown", 180, 800);
     pointer(window, "pointermove", 180, 760);
+    expect(cap.style.transform).toBe("");
     pointer(window, "pointerup", 180, 760);
     expect(closed).toBe(1);
   });
@@ -679,7 +683,7 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(closedWin).toBe(2);
   });
 
-  test("in list mode (Sheet open, no FileWindow), swiping UP again or DOWN closes the list sheet", () => {
+  test("in list mode (Sheet open, no FileWindow), swiping UP again or DOWN closes the list sheet without ever moving the bottom dock", () => {
     stubMedia({ phone: true });
     let listToggles = 0;
     let closedSheet = 0;
@@ -696,14 +700,45 @@ describe("MobileCapsule States A, B, and C", () => {
     const listCap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
     pointer(listCap, "pointerdown", 180, 800);
     pointer(window, "pointermove", 180, 750);
+    expect(listCap.style.transform).toBe("");
     pointer(window, "pointerup", 180, 750);
+    expect(listCap.style.transform).toBe("");
     expect(listToggles).toBe(1);
 
-    // Swiping DOWN in list mode also closes via onCloseSheet.
+    // Swiping DOWN in list mode also closes via onCloseSheet while keeping the dock stationary.
     pointer(listCap, "pointerdown", 180, 760);
     pointer(window, "pointermove", 180, 810);
+    expect(listCap.style.transform).toBe("");
     pointer(window, "pointerup", 180, 810);
+    expect(listCap.style.transform).toBe("");
     expect(closedSheet).toBe(1);
+  });
+
+  test("Home portrait bottom dock sits above Sheet (z-41 opaque) and shares CompactQuota agent without mount fade", () => {
+    stubMedia({ phone: true });
+    const wins = [
+      { agent: "claude" as const, group: "session", percent: 25 },
+      { agent: "codex" as const, group: "five_hour", percent: 60 },
+    ];
+    queryClient.setQueryData(["home"], { version: "0.3.0", days: [], online: [], quota: wins });
+
+    draw(
+      <>
+        <Home onList={() => {}} />
+        <CompactQuota wins={wins} small />
+      </>,
+    );
+
+    const pull = document.querySelector<HTMLElement>("[data-sheet-pull]")!;
+    expect(pull).not.toBeNull();
+    expect(pull.className).toContain("z-41");
+    expect(pull.firstElementChild?.firstElementChild?.className).toContain("bg-paper");
+
+    const quotas = [...document.querySelectorAll<HTMLElement>("[data-quota-agent]")];
+    expect(quotas.length).toBe(2);
+    expect(quotas[0]!.getAttribute("data-quota-agent")).toBe(quotas[1]!.getAttribute("data-quota-agent"));
+    expect(quotas[0]!.className).not.toContain("g-fade");
+    expect(quotas[1]!.className).not.toContain("g-fade");
   });
 
   test("flushes layout synchronously while transition:none is active on phone panel drag release", () => {

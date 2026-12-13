@@ -3,7 +3,7 @@
 // behavior (pinned [≡], horizontally scrollable priority strip: Inbox, Search, Plus, compact
 // Quota/Usage, Terminal, File Manager, Settings, and low-priority Game + VersionKey at the tail).
 import { Gauge, Plus, Search, Settings } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Agent, HomeWindow } from "./api/types.gen";
 import { barRows, quotaTone } from "./chat/meters";
 import { useApps, useHostAccess, useMe, useUpdate, versionShown } from "./data";
@@ -65,28 +65,50 @@ function agentQuotaBars(ws: HomeWindow[]): [number | null, number | null] {
 }
 
 const QUOTA_ROTATE_MS = 4500;
+let quotaStep = Math.floor(Math.random() * 1024);
+const quotaSubs = new Set<() => void>();
+let quotaTimer: number | undefined;
+const subscribeQuotaStep = (fn: () => void) => {
+  quotaSubs.add(fn);
+  if (quotaSubs.size === 1 && typeof window !== "undefined" && !reduced()) {
+    quotaTimer = window.setInterval(() => {
+      quotaStep += 1;
+      quotaSubs.forEach((f) => f());
+    }, QUOTA_ROTATE_MS);
+  }
+  return () => {
+    quotaSubs.delete(fn);
+    if (!quotaSubs.size && quotaTimer !== undefined) {
+      window.clearInterval(quotaTimer);
+      quotaTimer = undefined;
+    }
+  };
+};
+const getQuotaStep = () => quotaStep;
 
 /** Compact quota indicator: starts from a random logged-in agent and calmly rotates through each
- *  agent's Logo + its own two-row quota tracks over time (falling back to Gauge when none). */
+ *  agent's Logo + its own two-row quota tracks in lockstep across Home and MobileCapsule. */
 export function CompactQuota({ wins, small = true }: { wins: readonly HomeWindow[] | undefined; small?: boolean }) {
   const groups = quotaByAgent(wins);
-  const [step, setStep] = useState(() => Math.floor(Math.random() * 1024));
+  const step = useSyncExternalStore(subscribeQuotaStep, getQuotaStep, getQuotaStep);
   const count = groups.length;
-  useEffect(() => {
-    if (count <= 1 || reduced()) return;
-    const id = window.setInterval(() => setStep((n) => n + 1), QUOTA_ROTATE_MS);
-    return () => window.clearInterval(id);
-  }, [count]);
 
   const current = count ? groups[step % count] : undefined;
+  const agentKey = current ? current[0] : "none";
+  const prevKey = useRef(agentKey);
+  const fade = useRef(false);
+  if (prevKey.current !== agentKey) {
+    prevKey.current = agentKey;
+    fade.current = true;
+  }
   const bars = current ? agentQuotaBars(current[1]) : compactQuotaBars(wins);
 
   return (
     <span className="flex items-center gap-1.5">
       <span
-        key={current ? current[0] : "none"}
+        key={agentKey}
         data-quota-agent={current ? current[0] : undefined}
-        className="g-fade grid shrink-0 place-items-center"
+        className={cn(fade.current && "g-fade", "grid shrink-0 place-items-center")}
         style={{ width: small ? 16 : 18, height: small ? 16 : 18 }}
       >
         {current ? (
@@ -207,6 +229,7 @@ export function pagesOf(widths: number[], last: number, room: number): number[][
 }
 
 const MIN_GAP = 6;
+const dockScroll = new Map<string, number>();
 
 /** Horizontal snap-paginated rail for the portrait bottom dock (restored from home.tsx Pager):
  *  page one spreads evenly across the bar, subsequent pages reuse the same gap left-aligned,
@@ -216,14 +239,23 @@ function DockPager({ items }: { items: PagerItem[] }) {
   const [pages, setPages] = useState<number[][]>(() => [items.map((_, i) => i)]);
   const [gap, setGap] = useState(8);
   const thumb = useRef<HTMLElement>(null);
+  const names = items.map((x) => x.k).join();
+  const restored = useRef<string | null>(null);
   const follow = () => {
     const el = box.current, th = thumb.current;
     if (!el || !th || !el.scrollWidth) return;
     th.style.width = `${(el.clientWidth / el.scrollWidth) * 100}%`;
     th.style.left = `${(el.scrollLeft / el.scrollWidth) * 100}%`;
   };
-  useLayoutEffect(follow);
-  const names = items.map((x) => x.k).join();
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el && restored.current !== names && el.scrollWidth > el.clientWidth) {
+      const saved = dockScroll.get(names);
+      if (saved) el.scrollLeft = saved;
+      restored.current = names;
+    }
+    follow();
+  });
   const itemsNow = useRef(items);
   itemsNow.current = items;
   useLayoutEffect(() => {
@@ -258,7 +290,10 @@ function DockPager({ items }: { items: PagerItem[] }) {
       <div
         ref={box}
         data-dock-rail=""
-        onScroll={follow}
+        onScroll={() => {
+          if (box.current) dockScroll.set(names, box.current.scrollLeft);
+          follow();
+        }}
         onWheel={(e) => Math.abs(e.deltaY) > Math.abs(e.deltaX) && (e.currentTarget.scrollLeft += e.deltaY)}
         className="no-bar flex min-w-0 flex-1 touch-pan-x snap-x snap-mandatory overflow-x-auto overscroll-x-contain"
       >
