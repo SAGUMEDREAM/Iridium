@@ -202,7 +202,7 @@ const introOf = (persona?: string) => persona?.split("\n").find((l) => l.trim())
  *  mode after it), its effort (the mark of the key it starts with after it), its persona's first line, a line each, kept as tall when empty. big: the editor's, larger;
  *  face: its face a key (pressed, a picture chosen for it). */
 /** setEffort: its effort's chip a slider, a level let go of on it saved as the role's. */
-function RoleCard({ name, faint, agent, avatar, tint, runs, intro, big, little, face, setEffort }: { name: string; faint?: boolean; agent: Agent; avatar?: string; tint: string; runs: ReturnType<typeof useRuns>; intro: string; big?: boolean; little?: boolean; face?: { label: string; run: () => void }; setEffort?: (level: string) => void }) {
+function RoleCard({ name, faint, agent, avatar, tint, runs, big, little, face, setEffort }: { name: string; faint?: boolean; agent: Agent; avatar?: string; tint: string; runs: ReturnType<typeof useRuns>; intro?: string; big?: boolean; little?: boolean; face?: { label: string; run: () => void }; setEffort?: (level: string) => void }) {
   const disc = cn("relative mb-auto grid shrink-0 place-items-center overflow-hidden rounded-face bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", big ? "size-20" : little ? "size-10" : "size-14");
   const pic = avatar ? <img src={avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={agent} size={big ? 42 : little ? 22 : 30} />;
   const small = big ? "text-[13px] leading-5" : little ? "text-[11px] leading-4" : "text-[11.5px] leading-4";
@@ -223,7 +223,6 @@ function RoleCard({ name, faint, agent, avatar, tint, runs, intro, big, little, 
       </small>
       <CardRunsLine text={runs.model} more={runs.mode} className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")} />
       <CardEffortLine level={runs.level} levels={runs.levels} name={runs.name} set={setEffort} mark={runs.key} small={little} className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")} />
-      <small className={cn("relative mt-1 block truncate text-ink-4", big ? "min-h-5 text-[12.5px] leading-5" : little ? "min-h-4 text-[10.5px] leading-4" : "min-h-4 text-[11px] leading-4")}>{intro}</small>
     </>
   );
 }

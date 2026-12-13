@@ -21,7 +21,7 @@ import { keepPicBitmap } from "../../piccache";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
 import { Check, Folder, Pencil, Plus } from "lucide-react";
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
@@ -258,9 +258,9 @@ function useCards(phone: boolean, channel: string, at: At): Card[] {
 
 /** Wheel geometry for a card centered at cx when the viewport center is at vx along a large
  *  fan-shaped wheel of radius R: returns live tilt angle (deg) and circular-arc drop (px). */
-export function wheelArc(cx: number, vx: number, radius: number) {
+export function wheelArc(cx: number, vx: number, radius: number, maxDeg = 12) {
   const dx = cx - vx;
-  const r = Math.max(-18, Math.min(18, (dx / radius) * (180 / Math.PI)));
+  const r = Math.max(-maxDeg, Math.min(maxDeg, (dx / radius) * (180 / Math.PI)));
   const rad = (r * Math.PI) / 180;
   const y = radius * (1 - Math.cos(rad));
   return { r, y };
@@ -272,7 +272,8 @@ export function wheelArc(cx: number, vx: number, radius: number) {
  *  (rest = 0) so the extra cards curve off the right edge and rotate upright into center as the
  *  user scrolls horizontally. Exported for its test. */
 export function fanOf(all: number, w: number, cw: number) {
-  const pad = w < 520 ? 16 : 24;
+  const narrow = w < 520;
+  const pad = narrow ? 20 : 32;
   const n = Math.max(1, all - 1);
   const minPitch = cw * 0.86;
   const maxPitch = cw * 0.94;
@@ -281,14 +282,15 @@ export function fanOf(all: number, w: number, cw: number) {
   const overflow = span + 2 * pad > w;
   const track = Math.max(w, span + 2 * pad);
   const x0 = overflow ? pad : (track - span) / 2;
-  const radius = Math.max(w < 520 ? 720 : 1500, w < 520 ? w * 1.9 : w * 2.1);
+  const radius = Math.max(narrow ? 1100 : 1800, narrow ? w * 2.8 : w * 2.4);
+  const maxDeg = narrow ? 11 : 12;
   const slot = (i: number, scrollLeft = 0) => {
     const x = x0 + i * pitch;
     const vx = overflow ? scrollLeft + w / 2 : track / 2;
-    const { r, y } = wheelArc(x + cw / 2, vx, radius);
+    const { r, y } = wheelArc(x + cw / 2, vx, radius, maxDeg);
     return { x, r, y };
   };
-  return { track, rest: 0, pitch, radius, overflow, slot };
+  return { track, rest: 0, pitch, radius, maxDeg, overflow, slot };
 }
 
 /** The room over the composer (h), and what 30vh is (top: a phone's hand starts there), at a
@@ -391,13 +393,15 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   const roomRef = useRef<HTMLDivElement>(null);
   const room = useSteadyRoom(roomRef, there);
   const cw = phone ? 140 : 164;
-  const ch = phone ? 196 : 232;
+  const ch = phone ? 180 : 212;
   const n = cards.length; // the + card is the n-th
   const fan = useMemo(() => fanOf(n + 1, w, cw), [n, w, cw]);
   const strip = useRef<HTMLDivElement>(null);
   const slots = useRef<(HTMLDivElement | null)[]>([]);
-  // Update each card's live wheel angle & vertical arc drop directly on DOM elements so the
-  // large fan wheel tracks scrolling 1:1 without React re-renders.
+  const wheelRaf = useRef(0);
+  const scrollingUntil = useRef(0);
+  // Apply each card's live GPU transform directly to its slot element (never via React inline
+  // style) so re-renders never overwrite or fight live wheel rotation during momentum scrolls.
   const syncWheel = useCallback(() => {
     const el = strip.current;
     if (!el || !w) return;
@@ -406,10 +410,43 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
       const node = slots.current[i];
       if (!node) continue;
       const p = fan.slot(i, sl);
-      node.style.setProperty("--r", `${p.r.toFixed(2)}deg`);
-      node.style.setProperty("--y", `${p.y.toFixed(2)}px`);
+      node.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) rotate(${p.r.toFixed(2)}deg)`;
     }
   }, [fan, n, w]);
+  const onStripScroll = useCallback(() => {
+    scrollingUntil.current = performance.now() + 140;
+    if (wheelRaf.current) return;
+    wheelRaf.current = requestAnimationFrame(() => {
+      wheelRaf.current = 0;
+      syncWheel();
+    });
+  }, [syncWheel]);
+  useEffect(() => () => {
+    if (wheelRaf.current) cancelAnimationFrame(wheelRaf.current);
+  }, []);
+  // Non-passive wheel listener: lets macOS trackpad horizontal swipes (deltaX) run natively at
+  // 120Hz with full momentum, while cleanly turning pure vertical mouse/trackpad scroll into
+  // horizontal wheel rotation without vertical overscroll bounce.
+  useEffect(() => {
+    const el = strip.current;
+    if (!el || !there) return;
+    const onWheel = (e: WheelEvent) => {
+      if (fan.track <= w) return;
+      const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? w : 1;
+      const dx = e.deltaX * scale;
+      const dy = e.deltaY * scale;
+      // Native horizontal scroll (Mac trackpad two-finger swipe, tilt wheel, diagonal swipe).
+      if (Math.abs(dx) > 0 && Math.abs(dy) <= Math.abs(dx) * 2.5) return;
+      if (dy === 0) return;
+      const max = el.scrollWidth - el.clientWidth;
+      if (max <= 0) return;
+      if ((dy < 0 && el.scrollLeft <= 0) || (dy > 0 && el.scrollLeft >= max - 1)) return;
+      e.preventDefault();
+      el.scrollLeft += dy;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [fan.track, w, there]);
   // Reset scroll position ONLY on initial mount or viewport width change — never on hover/pick
   // re-renders (which would otherwise slam scrollLeft back to 0 mid-scroll).
   useLayoutEffect(() => {
@@ -417,7 +454,7 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
     if (!el || !w) return;
     el.scrollTo({ left: fan.rest, behavior: "instant" });
   }, [fan.rest, w, there]);
-  // Keep wheel angles aligned after layout/card-count updates without touching scrollLeft.
+  // Keep wheel angles aligned synchronously after layout/card-count updates without touching scrollLeft.
   useLayoutEffect(() => {
     syncWheel();
   }, [syncWheel, there]);
@@ -426,17 +463,17 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   if (!there) return null;
   // Keep enough vertical room under the wheel arc so cards curving into view at viewport edges
   // never clip their lower corners.
-  const edge = wheelArc(w, w / 2, fan.radius);
+  const edge = wheelArc(w, w / 2, fan.radius, fan.maxDeg);
   const low = Math.max(
     edge.y + (cw / 2) * Math.sin((Math.abs(edge.r) * Math.PI) / 180),
     ...Array.from({ length: n + 1 }, (_, i) => fan.slot(i)).map((p) => p.y + (cw / 2) * Math.sin((Math.abs(p.r) * Math.PI) / 180)),
   );
-  const foot = (phone ? 10 : 18) + Math.min(low, phone ? 44 : 58);
-  // Outer slot holds the live wheel position/rotation (zero transition lag while scrolling);
-  // inner card handles smooth hover/pick lift along its own tilt.
-  const slotAt = (i: number): CSSProperties => {
-    const p = fan.slot(i, strip.current?.scrollLeft ?? 0);
-    return { position: "absolute", left: 0, bottom: foot, zIndex: i + 1, "--x": `${p.x}px`, "--r": `${p.r.toFixed(2)}deg`, "--y": `${p.y.toFixed(2)}px` } as CSSProperties;
+  const foot = (phone ? 10 : 18) + Math.min(low, phone ? 36 : 48);
+  // React owns only static positioning on the slot; transform is updated exclusively by syncWheel.
+  const slotBox = (i: number): CSSProperties => ({ position: "absolute", left: 0, bottom: foot, zIndex: i + 1 });
+  const hoverCard = (c: Card) => {
+    if (performance.now() < scrollingUntil.current) return;
+    setNear((prev) => (c.node ? (prev === null ? prev : null) : prev?.key === c.key ? prev : c));
   };
   return (
     <>
@@ -454,24 +491,24 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
       <p className={cn("m-0 px-4 text-center tracking-[0.01em] text-ink-4", phone ? "mb-2 text-[calc(19px*var(--s))]" : "mb-10 text-[calc(26px*var(--s))]")}>
         <b className="font-bold text-ink">I</b>nvite any harness, <b className="font-bold text-ink">r</b>un anywhere.
       </p>
-      {/* A large fan-shaped wheel strip that scrolls sideways where the fan does not fit (a
-          finger's momentum, a mouse's wheel); cards curve around the wheel as it turns. */}
+      {/* A large fan-shaped wheel strip that scrolls sideways where the fan does not fit (native
+          Mac horizontal trackpad, vertical mouse wheel, touch swipe); cards curve smoothly along
+          the wheel arc without mutating scrollWidth. */}
       <div
         ref={strip}
-        onScroll={syncWheel}
-        className="no-bar pointer-events-auto w-full shrink-0 overflow-x-auto overflow-y-hidden overscroll-x-contain"
+        onScroll={onStripScroll}
+        className="no-bar pointer-events-auto w-full shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden overscroll-x-contain"
         // On a computer the room a pulled card needs over the 60px the hand had is taken from the
         // gap under the line, the hand where it was (kumo, 2026-12-08).
         style={{ height: ch + foot + pull(phone) + 20, marginTop: phone ? 0 : 60 - (pull(phone) + 20) }}
-        onWheel={(e) => fan.track > w && Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.currentTarget.scrollBy({ left: e.deltaY })}
       >
-        <div className={cn("relative h-full", phone && !fan.overflow && "g-drift")} style={{ width: fan.track, "--drift-amp": "6px" } as CSSProperties}>
+        <div className={cn("relative h-full overflow-hidden", phone && !fan.overflow && "g-drift")} style={{ width: fan.track, "--drift-amp": "6px" } as CSSProperties}>
           {cards.map((c, i) => (
-            <div key={c.key} ref={(el) => { slots.current[i] = el; }} style={slotAt(i)} className={cn("group", WHEEL_SLOT)}>
-              <CardKey c={c} channel={channel} at={where} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} phone={phone} near={() => setNear((prev) => (c.node ? (prev === null ? prev : null) : prev?.key === c.key ? prev : c))} press={(as, pointer) => show && (setNear(c.node ? null : c), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} retune={(as) => repick(channel, as)} />
+            <div key={c.key} ref={(el) => { slots.current[i] = el; }} style={slotBox(i)} className={cn("group", WHEEL_SLOT)}>
+              <CardKey c={c} channel={channel} at={where} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} phone={phone} near={() => hoverCard(c)} press={(as, pointer) => show && (setNear(c.node ? null : c), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} retune={(as) => repick(channel, as)} />
             </div>
           ))}
-          <div ref={(el) => { slots.current[n] = el; }} style={slotAt(n)} className={WHEEL_SLOT}>
+          <div ref={(el) => { slots.current[n] = el; }} style={slotBox(n)} className={WHEEL_SLOT}>
             <MoreCard phone={phone} channel={channel} near={near && !near.node && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
           </div>
         </div>
@@ -488,8 +525,8 @@ function keysToComposer(ch: string) {
   document.querySelector<HTMLElement>(`[data-keep="composer:${CSS.escape(ch)}"]`)?.focus({ preventScroll: true });
 }
 
-/** A card's live place on the fan wheel (instant with scroll, no transition lag). */
-const WHEEL_SLOT = "[transform:translateX(var(--x,0px))_translateY(var(--y,0px))_rotate(var(--r,0deg))]";
+/** A card's live GPU-composited slot on the fan wheel (transform written via rAF in syncWheel). */
+const WHEEL_SLOT = "will-change-transform";
 /** Smooth lift straight up along the card's wheel angle when hovered or picked. */
 const LIFTED = "[transform:translateY(calc(-1*var(--lift,0px)))]";
 /** How far a picked card is pulled up out of the hand, along its tilt: a third of a card, a little
@@ -580,7 +617,6 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
   const preset = c.role?.preset ?? "";
   const mode = preset ? presetName(preset, models?.presets?.presets.find((p) => p.id === preset)) : "";
   const key = pickedKey(models?.attached, lang, c.role?.attach ?? "", preset || models?.presets?.default || "");
-  const intro = c.role?.persona?.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "") ?? "";
   // Its own colour (Role.color), else its hue's. Mixed in sRGB: in OKLCH the paper's hue (0)
   // would pull the wash toward red.
   const tint = cardTint(hue, c.role?.color);
@@ -588,11 +624,11 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
     // The card's press is a key over the whole of it, under its words (which let a pointer through
     // to it), so the effort's chip and the working-directory button sit cleanly above it.
     <div
-      onPointerEnter={near}
+      onPointerEnter={(e) => e.pointerType === "mouse" && near()}
       style={on ? { "--lift": `${pull(phone)}px` } as CSSProperties : undefined}
       className={cn(
         "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink select-none has-[>[data-card-pick]:focus-visible]:ring-2 has-[>[data-card-pick]:focus-visible]:ring-ink/30 [&>:not(button)]:pointer-events-none",
-        phone ? "h-49 w-35 p-3" : "h-58 w-41 p-3.5",
+        phone ? "h-45 w-35 p-3" : "h-53 w-41 p-3.5",
         LIFTED,
         // Picked: pulled straight up out of the hand along its tilt (pull), in its place and its
         // order, its shadow a little deeper; let go, back down the same way (kumo, 2026-12-08).
@@ -653,7 +689,6 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
           <span dir="auto" className="min-w-0 truncate">{locationText}</span>
         </small>
       )}
-      <small className="relative mt-0.5 block min-h-4 truncate text-[11px] leading-4 text-ink-4">{intro}</small>
     </div>
   );
 }
@@ -663,7 +698,7 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
  *  card small (its face and name in its colour), to edit (kumo, 2026-12-07). */
 function MoreCard({ phone, channel, near, hue }: { phone: boolean; channel: string; near: Card | null; hue: number }) {
   return (
-    <div className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-ink-3 shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]", phone ? "h-49 w-35" : "h-58 w-41", LIFTED, MOVE)}>
+    <div className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-ink-3 shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]", phone ? "h-45 w-35" : "h-53 w-41", LIFTED, MOVE)}>
       <button type="button" aria-label={t("hand.add")} onClick={() => pressAdd(channel)} className="g-press grid flex-1 place-items-center bg-[color-mix(in_srgb,var(--run)_16%,var(--paper))] text-[color-mix(in_srgb,var(--run)_80%,var(--ink))] outline-none transition-[background-color] duration-(--dur-2) hover:bg-[color-mix(in_srgb,var(--run)_26%,var(--paper))]">
         <Plus size={phone ? 44 : 56} strokeWidth={1.2} />
       </button>

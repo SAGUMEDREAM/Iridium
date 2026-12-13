@@ -25,9 +25,9 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-test("hovering a card after scrolling the fan wheel never resets scrollLeft", async () => {
+test("omits persona prompt text on cards, preserves Mac horizontal wheel, converts vertical wheel, and never resets scrollLeft on hover", async () => {
   const RO = globalThis.ResizeObserver;
-  let width = 390;
+  const width = 390;
   globalThis.ResizeObserver = class {
     cb: ResizeObserverCallback;
     constructor(cb: ResizeObserverCallback) {
@@ -50,7 +50,7 @@ test("hovering a card after scrolling the fan wheel never resets scrollLeft", as
       { agent: "pi", name: "Pi" },
     ]);
     queryClient.setQueryData(["roles", 0], [
-      { id: "r1", name: "RoleA", agent: "claude", used: 30 },
+      { id: "r1", name: "RoleA", agent: "claude", used: 30, persona: "你负责监督整个项目" },
       { id: "r2", name: "RoleB", agent: "codex", used: 20 },
       { id: "r3", name: "RoleC", agent: "pi", used: 10 },
     ]);
@@ -64,13 +64,30 @@ test("hovering a card after scrolling the fan wheel never resets scrollLeft", as
       );
     });
 
+    // Persona prompt line must not appear on the card face.
+    expect(host.textContent).not.toContain("你负责监督");
+
     const strip = host.querySelector<HTMLDivElement>(".overflow-x-auto")!;
     expect(strip).not.toBeNull();
+    Object.defineProperty(strip, "scrollWidth", { configurable: true, value: 900 });
+    Object.defineProperty(strip, "clientWidth", { configurable: true, value: 390 });
+
     const scrollSpy = vi.spyOn(strip, "scrollTo").mockImplementation((opts?: ScrollToOptions | number) => {
       if (typeof opts === "object" && opts && typeof opts.left === "number") strip.scrollLeft = opts.left;
     });
 
-    // Simulate user scrolling right along the wheel, then hovering multiple cards.
+    // Mac trackpad horizontal swipe (deltaX present) is left to native scrolling (not prevented).
+    const macHoriz = new WheelEvent("wheel", { deltaX: 24, deltaY: 6, cancelable: true });
+    strip.dispatchEvent(macHoriz);
+    expect(macHoriz.defaultPrevented).toBe(false);
+
+    // Pure vertical mouse wheel is prevented and smoothly moves scrollLeft horizontally.
+    const mouseVert = new WheelEvent("wheel", { deltaX: 0, deltaY: 120, cancelable: true });
+    strip.dispatchEvent(mouseVert);
+    expect(mouseVert.defaultPrevented).toBe(true);
+    expect(strip.scrollLeft).toBe(120);
+
+    // Simulate scrolling further and hovering cards with mouse: scrollLeft never resets.
     strip.scrollLeft = 220;
     act(() => strip.dispatchEvent(new Event("scroll")));
     scrollSpy.mockClear();
@@ -78,10 +95,10 @@ test("hovering a card after scrolling the fan wheel never resets scrollLeft", as
     const cards = host.querySelectorAll<HTMLButtonElement>("[data-card-pick]");
     expect(cards.length).toBeGreaterThanOrEqual(3);
     act(() => {
-      cards[1]!.parentElement!.dispatchEvent(new PointerEvent("pointerenter", { bubbles: true }));
+      cards[1]!.parentElement!.dispatchEvent(new PointerEvent("pointerenter", { bubbles: true, pointerType: "mouse" }));
     });
     act(() => {
-      cards[2]!.parentElement!.dispatchEvent(new PointerEvent("pointerenter", { bubbles: true }));
+      cards[2]!.parentElement!.dispatchEvent(new PointerEvent("pointerenter", { bubbles: true, pointerType: "mouse" }));
     });
 
     expect(scrollSpy).not.toHaveBeenCalled();
