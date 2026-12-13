@@ -810,6 +810,8 @@ export const en: Dict = {
   "new.noAgent": "No agent",
   "new.noAgents": "No agents available",
   "browse.newHere": "New here",
+  "browse.chooseHere": "Choose this folder",
+  "browse.chooseFolder": "Choose working directory",
   "new.subFolder": "New subfolder",
   "new.bot": "Satori Bot",
   "new.start": "Start",

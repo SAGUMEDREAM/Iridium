@@ -3,7 +3,7 @@
 // than three, a kind again with another of its models.
 import { expect, test } from "vitest";
 import type { Agent, AgentChoices, Role, Session } from "../src/api/types.gen";
-import { handOf, kindsUsed, } from "../src/chat/channel/hand";
+import { fanOf, handOf, kindsUsed, wheelArc } from "../src/chat/channel/hand";
 
 const role = (id: string, agent: Agent, used?: number, model?: string): Role => ({ id, name: id, agent, used, model });
 const name = (k: Agent) => k;
@@ -73,4 +73,34 @@ test("mixes local and linked node roles and kinds by recent use, then roles befo
   expect(cards[0]!.node).toEqual({ id: "n1", name: "otae" });
   expect(cards[2]!.body).toEqual({ node: "n1", agent: "dsh" });
   expect(cards[2]!.node).toEqual({ id: "n1", name: "otae" });
+});
+
+test("fanOf keeps >80% of every card uncovered, overflows right from rest=0, and rotates along a wheel on scroll", () => {
+  const phone = fanOf(6, 390, 140);
+  expect(phone.pitch / 140).toBeGreaterThanOrEqual(0.86);
+  expect(phone.overflow).toBe(true);
+  expect(phone.rest).toBe(0);
+  expect(phone.track).toBeGreaterThan(390);
+  // First card starts near the left edge; later cards overflow past the right edge.
+  expect(phone.slot(0, 0).x).toBe(16);
+  expect(phone.slot(5, 0).x + 140).toBeGreaterThan(390);
+  // Rotating the wheel by scrolling brings card 3 upright to the center of the arc.
+  const c3Center = phone.slot(3, 0).x + 70;
+  const scrollToC3 = c3Center - 390 / 2;
+  const before = phone.slot(3, 0);
+  const centered = phone.slot(3, scrollToC3);
+  expect(before.r).toBeGreaterThan(10);
+  expect(Math.abs(centered.r)).toBeLessThan(0.01);
+  expect(centered.y).toBeCloseTo(0, 5);
+
+  // When all cards fit on a wide screen, the fan stays centered and symmetric.
+  const desk = fanOf(4, 1200, 164);
+  expect(desk.overflow).toBe(false);
+  expect(desk.pitch / 164).toBeGreaterThanOrEqual(0.86);
+  expect(desk.slot(0).r).toBeCloseTo(-desk.slot(3).r, 4);
+  expect(desk.slot(0).y).toBeCloseTo(desk.slot(3).y, 4);
+
+  // wheelArc clamps extreme angles gracefully.
+  expect(wheelArc(10000, 0, 720).r).toBe(18);
+  expect(wheelArc(-10000, 0, 720).r).toBe(-18);
 });

@@ -6,9 +6,17 @@ import { NODE_TYPE } from "./node";
 
 /** machine: its ID, none for this machine; path: '/'-separated, as the page writes paths. */
 export type Place = { machine?: string; path: string };
+/** Folder-picker mode for the file browser: locks to the target computer/node when lockMachine is
+ *  set, replaces 在此新建 with a confirm button, and invokes onPick with the chosen folder. */
+export type BrowsePick = {
+  lockMachine?: boolean;
+  label?: string;
+  onPick: (picked: { machine: string; path: string }) => void | Promise<void>;
+};
 /** A place the file browser opens at. within: the folder it does not leave (a group's, for a
- *  subfolder made in it), its computer kept; workspace: the group a channel made there goes in. */
-export type BrowseAt = Place & { within?: string; workspace?: number };
+ *  subfolder made in it), its computer kept; workspace: the group a channel made there goes in;
+ *  pick: select an existing or newly created folder instead of creating a channel. */
+export type BrowseAt = Place & { within?: string; workspace?: number; pick?: BrowsePick };
 
 const opens = new Set<(p: Place) => void>();
 const creates = new Set<(p: BrowseAt) => void>();

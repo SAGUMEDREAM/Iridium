@@ -810,6 +810,8 @@ export const zh = {
   "new.noAgent": "不带 agent",
   "new.noAgents": "无可用的 agent",
   "browse.newHere": "在此新建",
+  "browse.chooseHere": "选择此目录",
+  "browse.chooseFolder": "选择工作目录",
   "new.subFolder": "新建子文件夹",
   "new.bot": "Satori Bot",
   "new.start": "开始",

@@ -17,8 +17,6 @@ import { api, queryClient } from "../src/api/client";
 import type { ManagedAgent, Me, Need } from "../src/api/types.gen";
 import { FileWindow } from "../src/file-window";
 import { setLang, t } from "../src/i18n";
-import { HandDirectoryBar } from "../src/chat/channel/hand";
-import { toggle, undeal } from "../src/chat/channel/picks";
 import { ChangelogMount, closeChangelog } from "../src/home/version";
 import { compactQuotaBars, pagesOf } from "../src/mobiledock";
 import { MobileCapsule, setCapsuleBatch, setCapsulePulse } from "../src/mobilecapsule";
@@ -452,46 +450,6 @@ describe("MobileCapsule States A, B, and C", () => {
         { agent: "codex", group: "seven_day", percent: 30 },
       ]),
     ).toEqual([64, 51]);
-  });
-
-  test("HandDirectoryBar keeps its fixed-height slot mounted across loading and remote-node card picks", () => {
-    stubMedia({ phone: true });
-    queryClient.setQueryData(["me"], { ...ME, local: true });
-    setCarried("list", []);
-    undeal("ch-empty");
-
-    // Before session arrives, the fixed-height slot stays mounted and invisible instead of returning null.
-    draw(<HandDirectoryBar channel="ch-empty" show />);
-    const slot = () => document.querySelector<HTMLElement>("[data-hand-dir]");
-    expect(slot()).not.toBeNull();
-    expect(slot()!.hasAttribute("data-hidden")).toBe(true);
-    expect(slot()!.className).toContain("invisible");
-
-    // Once session loads, the slot becomes visible at the exact same height.
-    act(() => {
-      setCarried("list", [
-        { id: "ch-empty", title: "", cwd: "/home/iridium/kumo/Iridium", updatedAt: 1, agent: "claude", status: "idle", hosted: false, live: false, channel: true } as never,
-      ]);
-    });
-    expect(slot()).not.toBeNull();
-    expect(slot()!.hasAttribute("data-hidden")).toBe(false);
-    expect(slot()!.className).not.toContain("invisible");
-
-    // Picking a remote-node (Link) role card keeps the slot mounted and invisible with no explanatory copy.
-    act(() => {
-      toggle("ch-empty", {
-        key: "far:n1:kind:agy",
-        name: "Toki",
-        agent: "agy",
-        node: { id: "n1", name: "starfx" },
-        body: { node: "n1", agent: "agy" },
-      });
-    });
-    expect(slot()).not.toBeNull();
-    expect(slot()!.hasAttribute("data-hidden")).toBe(true);
-    expect(slot()!.className).toContain("invisible");
-
-    undeal("ch-empty");
   });
 
   test("clicking 历史 in MobileCapsule VersionKey opens the shared ChangelogMount window", () => {

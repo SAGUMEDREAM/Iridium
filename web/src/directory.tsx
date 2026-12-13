@@ -1,4 +1,3 @@
-import { Popover } from "@base-ui/react/popover";
 import { Folder, FolderOpen, Unlink } from "lucide-react";
 import { useId, useState } from "react";
 import { api, queryClient } from "./api/client";
@@ -11,7 +10,7 @@ import { change } from "./pending";
 import { ahead } from "./prefetch";
 import { useListRow, useSession } from "./store";
 import { errText } from "./toast";
-import { cn, IconKey, PopSurface, tilde } from "./ui";
+import { cn, IconKey, tilde } from "./ui";
 
 const key = "g-press flex min-h-8 min-w-0 items-center gap-1.5 rounded-md text-sm hover:g-picked pointer-coarse:min-h-11";
 const warm = (path: string) => void queryClient.prefetchQuery(foldersQ(path || "~"));
@@ -89,7 +88,7 @@ function DirectoryPicker({ path, pick }: { path: string; pick: (path: string) =>
 }
 
 /** A group can drop the binding. A channel or agent always has a working directory. */
-export function DirectoryRow({ path, save, unbind, chip }: { path: string; save: (dir: string) => Promise<void>; unbind?: () => void; chip?: "hand" | "invite" }) {
+export function DirectoryRow({ path, save, unbind }: { path: string; save: (dir: string) => Promise<void>; unbind?: () => void }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const label = unbind ? t(path ? "group.rebind" : "group.bind") : t("group.cwd");
@@ -101,28 +100,21 @@ export function DirectoryRow({ path, save, unbind, chip }: { path: string; save:
     <button
       type="button"
       aria-label={path ? label + " · " + path : label}
-      className={cn(key, "text-ink-2", chip ? "max-w-full rounded-full px-2 text-xs" : "-mx-1.5 flex-1 px-1.5", open && "g-picked")}
+      className={cn(key, "-mx-1.5 flex-1 px-1.5 text-ink-2", open && "g-picked")}
       {...ahead(() => warm(path))}
-      {...(chip !== "hand" && { "aria-expanded": open, "aria-controls": id, onClick: () => setOpen(!open) })}
+      aria-expanded={open}
+      aria-controls={id}
+      onClick={() => setOpen(!open)}
     >
       {open ? <FolderOpen aria-hidden size={15} /> : <Folder aria-hidden size={15} />}
-      {!chip && <span className="shrink-0">{label}</span>}
+      <span className="shrink-0">{label}</span>
       {path && (
-        <span dir="auto" className={cn("min-w-0 truncate text-ink-3", !chip && "ml-auto")}>
+        <span dir="auto" className="ml-auto min-w-0 truncate text-ink-3">
           {tilde(path)}
         </span>
       )}
     </button>
   );
-  if (chip === "hand")
-    return (
-      <Popover.Root open={open} onOpenChange={setOpen}>
-        <Popover.Trigger render={trigger} />
-        <PopSurface side="top" align="center" className="w-[min(300px,calc(100vw-16px))] p-3">
-          <DirectoryPicker path={path} pick={pick} />
-        </PopSurface>
-      </Popover.Root>
-    );
   return (
     <div className="min-w-0 py-1">
       <div className="flex min-w-0 items-center gap-1.5">
@@ -138,7 +130,7 @@ export function DirectoryRow({ path, save, unbind, chip }: { path: string; save:
   );
 }
 
-export function WorkingDirectory({ id, agent, chip }: { id: string; agent?: boolean; chip?: "hand" | "invite" }) {
+export function WorkingDirectory({ id, agent }: { id: string; agent?: boolean }) {
   const full = useHostAccess();
   const row = useListRow(id);
   const state = useSession(id);
@@ -149,5 +141,5 @@ export function WorkingDirectory({ id, agent, chip }: { id: string; agent?: bool
     await change(id, { cwd }, () => (agent ? api.patch(id, { cwd: path }, false) : api.patchChannel(id, { cwd: path })));
     for (const channel of agent ? session.in ?? [] : [id]) void queryClient.invalidateQueries({ queryKey: ["members", channel] });
   };
-  return <DirectoryRow path={session.cwd || "~/Iridium"} save={save} chip={chip} />;
+  return <DirectoryRow path={session.cwd || "~/Iridium"} save={save} />;
 }
