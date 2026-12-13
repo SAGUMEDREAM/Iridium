@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
+	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
@@ -153,3 +154,14 @@ func TestFarAgentLink(t *testing.T) {
 	}
 }
 
+
+func TestForwardOwnNodeRefusedAsNoSuchNode(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	guest := l.addGuest("visitor")
+	var e satori.Error
+	code := l.satAs(guest, "message.list", map[string]any{"channel_id": l.s.ownName() + "/ch-1"}, &e)
+	if code == http.StatusForbidden || !strings.Contains(e.Message, "is this one") {
+		t.Fatalf("Forward(%s/ch-1) = %d %+v, want no_such_node 'is this one'", l.s.ownName(), code, e)
+	}
+}
