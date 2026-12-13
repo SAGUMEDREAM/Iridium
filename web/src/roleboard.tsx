@@ -18,7 +18,7 @@
 // rolesBoardAhead).
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronLeft, Plus } from "lucide-react";
+import { ChevronDown, ChevronLeft, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "./api/client";
 import { useQuery } from "./api/query";
@@ -39,7 +39,8 @@ import { effortName, useRoles } from "./roles";
 import { showRole, useRoleShown } from "./rolesopen";
 import { SureFoot, Unfold } from "./rows";
 import { errText, toast } from "./toast";
-import { agentName, AGENTS, ago, cn, fine, Logo, MenuPortal, PHONE, useMedia, useMinute } from "./ui";
+import { MenuItems, type MenuItem } from "./sidebar";
+import { agentName, AGENTS, ago, cn, fine, Logo, MenuPortal, PHONE, useLongPress, useMedia, useMenuAt, useMinute, usePointAnchor } from "./ui";
 
 const POPUP = "g-unfold glass thick float rounded-lg p-1.5 text-ink outline-none";
 /** Where the strip was scrolled to as a card was opened: there again when it is come back to. */
@@ -248,6 +249,8 @@ const LIFT_UNDER = "has-[>button:focus-visible]:-translate-y-1 has-[>button:focu
 function RoleCardKey({ role, hue, small, under, press, more }: { role: Role; hue: number; small?: boolean; under: number; press?: () => void; more?: Ahead }) {
   const qc = useQueryClient();
   const runs = useRuns(role);
+  const [menuAt, setMenuAt] = useMenuAt();
+  const anchor = usePointAnchor(menuAt);
   const put = (p: Partial<Role> | Role) => qc.setQueriesData<Role[]>({ queryKey: ["roles"] }, (old) => old?.map((r) => (r.id === role.id ? { ...r, ...p } : r)));
   const setEffort = async (effort: string) => {
     const was = role.effort ?? "";
@@ -259,11 +262,43 @@ function RoleCardKey({ role, hue, small, under, press, more }: { role: Role; hue
       toast(t("err.action"), { error: true, description: refused(e) });
     }
   };
+  const remove = async () => {
+    try {
+      await api.deleteRole(role.id);
+      qc.setQueriesData<Role[]>({ queryKey: ["roles"] }, (old) => old?.filter((r) => r.id !== role.id));
+    } catch (e) {
+      toast(t("err.action"), { error: true, description: errText(e) });
+    }
+  };
+  const menuItems: MenuItem[] = [
+    { icon: <Pencil size={15} />, label: t("hand.edit"), run: press ?? (() => showRole(role.id)) },
+    { icon: <Trash2 size={15} />, label: t("role.delete"), sure: t("role.deleteSure"), run: () => void remove() },
+  ];
+  const lp = useLongPress(setMenuAt, { suppressTouchClick: true });
   return (
-    <div {...more} className={cn(LIFT, LIFT_UNDER, "size-full", small ? "p-3" : "p-3.5")} style={{ paddingRight: under + (small ? 0 : 8) }}>
-      <button type="button" aria-label={role.name} onClick={press ?? (() => showRole(role.id))} className="absolute inset-0 rounded-[16px] outline-none" />
-      <RoleCard name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} runs={runs} intro={introOf(role.persona)} little={small} setEffort={(l) => void setEffort(l)} />
-    </div>
+    <>
+      <div
+        {...more}
+        {...lp}
+        onContextMenu={(e) => {
+          if (lp.onContextMenu(e)) return;
+          e.preventDefault();
+          setMenuAt({ x: e.clientX, y: e.clientY });
+        }}
+        className={cn(LIFT, LIFT_UNDER, "size-full", small ? "p-3" : "p-3.5")}
+        style={{ paddingRight: under + (small ? 0 : 8) }}
+      >
+        <button type="button" aria-label={role.name} onClick={press ?? (() => showRole(role.id))} className="absolute inset-0 rounded-[16px] outline-none" />
+        <RoleCard name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} runs={runs} intro={introOf(role.persona)} little={small} setEffort={(l) => void setEffort(l)} />
+      </div>
+      <Menu.Root open={!!menuAt} onOpenChange={(open) => !open && setMenuAt(null)}>
+        <MenuPortal>
+          <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
+            <MenuItems items={menuItems} label={role.name} />
+          </Menu.Positioner>
+        </MenuPortal>
+      </Menu.Root>
+    </>
   );
 }
 

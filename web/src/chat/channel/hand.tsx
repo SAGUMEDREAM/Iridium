@@ -17,10 +17,11 @@
 // A card's colour is a role's own (Role.color), else its face's: a picture's main colour, an
 // agent's mark's (hues.ts BRAND), else one its key gives; only nudged apart from one alike
 // (CARD_GAP; kumo, 2026-12-08). Pressed with a pointer, the composer keeps the keys: Enter sends the cards picked.
+import { Menu } from "@base-ui/react/menu";
 import { keepPicBitmap } from "../../piccache";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
-import { Check, Folder, Pencil, Plus } from "lucide-react";
+import { Check, Folder, Pencil, Plus, Trash2 } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NewMember, Role, Session } from "../../api/types.gen";
@@ -35,7 +36,8 @@ import { effortName, farKindsUsedQ, farRolesQ, roleModel, rolesBoardAhead, useRo
 import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried, useList, useListRow, useSession } from "../../store";
-import { agentName, AGENTS, cn, fine, Logo, PHONE, tilde, useMedia } from "../../ui";
+import { MenuItems, type MenuItem } from "../../sidebar";
+import { agentName, AGENTS, cn, fine, Logo, MenuPortal, PHONE, tilde, useLongPress, useMedia, useMenuAt, usePointAnchor } from "../../ui";
 import { type At, choicesQ, draftDefault, draftEffort, HERE, knownModel, notePicked, pickedEffort } from "../choices";
 import { CardEffortLine, CardRunsLine, pickedKey, presetName } from "../meters";
 import { addingAt, pressAdd } from "./adding";
@@ -498,9 +500,7 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
         ref={strip}
         onScroll={onStripScroll}
         className="no-bar pointer-events-auto w-full shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden overscroll-x-contain"
-        // On a computer the room a pulled card needs over the 60px the hand had is taken from the
-        // gap under the line, the hand where it was (kumo, 2026-12-08).
-        style={{ height: ch + foot + pull(phone) + 20, marginTop: phone ? 0 : 60 - (pull(phone) + 20) }}
+        style={{ height: ch + foot + (phone ? 18 : 26), marginTop: phone ? 0 : 12 }}
       >
         <div className={cn("relative h-full overflow-hidden", phone && !fan.overflow && "g-drift")} style={{ width: fan.track, "--drift-amp": "6px" } as CSSProperties}>
           {cards.map((c, i) => (
@@ -527,14 +527,8 @@ function keysToComposer(ch: string) {
 
 /** A card's live GPU-composited slot on the fan wheel (transform written via rAF in syncWheel). */
 const WHEEL_SLOT = "will-change-transform";
-/** Smooth lift straight up along the card's wheel angle when hovered or picked. */
-const LIFTED = "[transform:translateY(calc(-1*var(--lift,0px)))]";
-/** How far a picked card is pulled up out of the hand, along its tilt: a third of a card, a little
- *  less on a phone. */
-const pull = (phone: boolean) => (phone ? 46 : 68);
-
-/** Its moves in one ease. */
-const MOVE = "transition-[transform,box-shadow,color] duration-(--dur-3) ease-(--ease-out)";
+/** Smooth visual feedback transitions (color, shadow, ring) without vertical movement. */
+const CARD_TRANS = "transition-[background-color,box-shadow,color] duration-(--dur-2) ease-(--ease-out)";
 
 
 /** A role's card (or a kind's): face, name, what runs it, its working host/folder (clickable to
@@ -612,6 +606,32 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
       },
     });
   };
+  const [menuAt, setMenuAt] = useMenuAt();
+  const anchor = usePointAnchor(menuAt);
+  const removeRole = async () => {
+    if (!c.role) return;
+    const roleId = c.role.id;
+    try {
+      await api.deleteRole(roleId);
+      if (on) toggle(channel, c);
+      qc.setQueriesData<Role[]>({ queryKey: ["roles"] }, (old) => old?.filter((r) => r.id !== roleId));
+    } catch (e) {
+      toast(t("err.action"), { error: true, description: errText(e) });
+    }
+  };
+  const menuItems: MenuItem[] = [
+    ...(canPickDir ? [{ icon: <Folder size={15} />, label: t("group.rebind"), run: openDirPicker }] : []),
+    ...(full && !farChannel && !c.node && c.role
+      ? [
+          { icon: <Pencil size={15} />, label: t("hand.edit"), ahead: rolesBoardAhead, run: () => openRoles(c.role!.id) },
+          { icon: <Trash2 size={15} />, label: t("role.delete"), sure: t("role.deleteSure"), run: () => void removeRole() },
+        ]
+      : []),
+    ...(full && !farChannel && !c.node && !c.role
+      ? [{ icon: <Plus size={15} />, label: t("role.new"), ahead: rolesBoardAhead, run: () => openRoles(`new:${c.agent}`) }]
+      : []),
+  ];
+  const lp = useLongPress((pt) => { if (menuItems.length > 0) setMenuAt(pt); }, { suppressTouchClick: true });
   const entry = value ? models?.models.find((m) => m.value === value || m.resolved === value) : def;
   // A role's dsh mode and the key it starts with (UltraCode), beside its model and its effort.
   const preset = c.role?.preset ?? "";
@@ -623,17 +643,29 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
   return (
     // The card's press is a key over the whole of it, under its words (which let a pointer through
     // to it), so the effort's chip and the working-directory button sit cleanly above it.
+    <>
     <div
+      {...(menuItems.length > 0 ? lp : {})}
+      onContextMenu={
+        menuItems.length > 0
+          ? (e) => {
+              if (lp.onContextMenu(e)) return;
+              e.preventDefault();
+              setMenuAt({ x: e.clientX, y: e.clientY });
+            }
+          : undefined
+      }
       onPointerEnter={(e) => e.pointerType === "mouse" && near()}
-      style={on ? { "--lift": `${pull(phone)}px` } as CSSProperties : undefined}
+      style={{
+        "--tint": tint,
+        backgroundColor: on ? `color-mix(in srgb, ${tint} 7%, var(--paper))` : undefined,
+        boxShadow: on ? `0 8px 22px color-mix(in srgb, ${tint} 28%, transparent), 0 0 0 2px ${tint}` : undefined,
+      } as CSSProperties}
       className={cn(
         "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink select-none has-[>[data-card-pick]:focus-visible]:ring-2 has-[>[data-card-pick]:focus-visible]:ring-ink/30 [&>:not(button)]:pointer-events-none",
         phone ? "h-45 w-35 p-3" : "h-53 w-41 p-3.5",
-        LIFTED,
-        // Picked: pulled straight up out of the hand along its tilt (pull), in its place and its
-        // order, its shadow a little deeper; let go, back down the same way (kumo, 2026-12-08).
-        MOVE,
-        on ? "shadow-[0_8px_20px_rgba(0,0,0,0.18),0_0_0_0.5px_var(--edge)]" : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] [--lift:0px] group-hover:[--lift:8px]",
+        CARD_TRANS,
+        !on && "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] group-hover:shadow-[0_6px_18px_rgba(0,0,0,0.14),0_0_0_1px_color-mix(in_srgb,var(--tint)_45%,var(--edge))]",
       )}
     >
       <button
@@ -648,10 +680,24 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
         onClick={(e) => press(withState(effort, pickedDir?.place), e.detail > 0)}
         className="absolute inset-0 rounded-[16px] outline-none"
       />
-      {/* The band ends above the name: the face may cross its edge, the words never (kumo, 2026-12-08). */}
-      <span aria-hidden className={cn("absolute inset-x-0 top-0 transition-[background-color] duration-(--dur-3) ease-(--ease-out)", phone ? "h-12.5" : "h-[34%]")} style={{ backgroundColor: on ? tint : `color-mix(in srgb, ${tint} 22%, var(--paper))` }} />
-      <span className={cn("absolute top-3 right-3 grid size-5 place-items-center rounded-full bg-[#fff] text-[#111] transition-opacity duration-(--dur-2)", on ? "opacity-100" : "opacity-0")}>
-        <Check size={12} strokeWidth={3} />
+      {/* The band ends above the name: the face may cross its edge, the words never (kumo, 2026-12-08).
+          Hover brightens the band softly; picking fills it solid and lights the tinted rim + check badge
+          without lifting the card off the wheel arc (kumo, 2026-12-13). */}
+      <span
+        aria-hidden
+        className={cn(
+          "absolute inset-x-0 top-0 transition-[background-color] duration-(--dur-2) ease-(--ease-out)",
+          phone ? "h-12.5" : "h-[34%]",
+          on ? "bg-(--tint)" : "bg-[color-mix(in_srgb,var(--tint)_22%,var(--paper))] group-hover:bg-[color-mix(in_srgb,var(--tint)_36%,var(--paper))]",
+        )}
+      />
+      <span
+        className={cn(
+          "absolute top-3 right-3 grid size-5.5 place-items-center rounded-full bg-[#fff] text-[#111] shadow-sm transition-[opacity,transform] duration-(--dur-2) ease-(--ease-out)",
+          on ? "scale-100 opacity-100" : "scale-75 opacity-0",
+        )}
+      >
+        <Check size={13} strokeWidth={3} />
       </span>
       <span className={cn("relative mb-auto grid place-items-center overflow-hidden rounded-face bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", phone ? "size-11" : "size-13")}>
         {c.avatar ? <img src={c.avatar} alt="" draggable={false} onLoad={(e) => keepPicBitmap(e.currentTarget, c.avatar!, phone ? 44 : 52)} className="size-full object-cover" /> : <Logo agent={c.agent} size={phone ? 24 : 28} />}
@@ -690,6 +736,16 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
         </small>
       )}
     </div>
+    {menuItems.length > 0 && (
+      <Menu.Root open={!!menuAt} onOpenChange={(open) => !open && setMenuAt(null)}>
+        <MenuPortal>
+          <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
+            <MenuItems items={menuItems} label={c.name} />
+          </Menu.Positioner>
+        </MenuPortal>
+      </Menu.Root>
+    )}
+    </>
   );
 }
 
@@ -698,7 +754,7 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
  *  card small (its face and name in its colour), to edit (kumo, 2026-12-07). */
 function MoreCard({ phone, channel, near, hue }: { phone: boolean; channel: string; near: Card | null; hue: number }) {
   return (
-    <div className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-ink-3 shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]", phone ? "h-45 w-35" : "h-53 w-41", LIFTED, MOVE)}>
+    <div className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-ink-3 shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]", phone ? "h-45 w-35" : "h-53 w-41", CARD_TRANS)}>
       <button type="button" aria-label={t("hand.add")} onClick={() => pressAdd(channel)} className="g-press grid flex-1 place-items-center bg-[color-mix(in_srgb,var(--run)_16%,var(--paper))] text-[color-mix(in_srgb,var(--run)_80%,var(--ink))] outline-none transition-[background-color] duration-(--dur-2) hover:bg-[color-mix(in_srgb,var(--run)_26%,var(--paper))]">
         <Plus size={phone ? 44 : 56} strokeWidth={1.2} />
       </button>

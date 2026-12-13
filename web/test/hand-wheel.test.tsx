@@ -2,7 +2,8 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { queryClient } from "../src/api/client";
+import { api, queryClient } from "../src/api/client";
+import { t } from "../src/i18n";
 import { Hand } from "../src/chat/channel/hand";
 import { setCarried } from "../src/store";
 
@@ -103,6 +104,57 @@ test("omits persona prompt text on cards, preserves Mac horizontal wheel, conver
 
     expect(scrollSpy).not.toHaveBeenCalled();
     expect(strip.scrollLeft).toBe(220);
+  } finally {
+    globalThis.ResizeObserver = RO;
+  }
+});
+
+test("right-clicking a role card opens context menu with two-step Delete role", async () => {
+  const RO = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    cb: ResizeObserverCallback;
+    constructor(cb: ResizeObserverCallback) { this.cb = cb; }
+    observe(el: Element) {
+      Object.defineProperty(el, "clientWidth", { configurable: true, get: () => 900 });
+      this.cb([], this as unknown as ResizeObserver);
+    }
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+
+  try {
+    queryClient.setQueryData(["me"], { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, admin: true, bash: true, usedToday: 0 });
+    queryClient.setQueryData(["apps"], { ownName: "Kumo-2", apps: [{ id: "h1", name: "Kumo-2", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
+    queryClient.setQueryData(["agents"], [{ agent: "claude", name: "Claude" }]);
+    queryClient.setQueryData(["roles", 0], [{ id: "r1", name: "RoleA", agent: "claude", used: 30 }]);
+    setCarried("list", [{ id: "ch1", title: "", cwd: "/home/kumo/Iridium", updatedAt: 1, agent: "claude", status: "idle", hosted: false, live: false, channel: true } as never]);
+    const del = vi.spyOn(api, "deleteRole").mockResolvedValue({ ok: true });
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Hand channel="ch1" show bottom={80} />
+        </QueryClientProvider>,
+      );
+    });
+
+    const card = host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="RoleA"]')!;
+    expect(card).not.toBeNull();
+    act(() => {
+      card.parentElement!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 120, clientY: 160 }));
+    });
+
+    const delItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes(t("role.delete")))!;
+    expect(delItem).toBeDefined();
+    // First click arms confirmation; second click deletes.
+    act(() => delItem.click());
+    expect(del).not.toHaveBeenCalled();
+    const confirmItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes(t("role.deleteSure")))!;
+    expect(confirmItem).toBeDefined();
+    await act(async () => {
+      confirmItem.click();
+    });
+    expect(del).toHaveBeenCalledWith("r1");
   } finally {
     globalThis.ResizeObserver = RO;
   }
