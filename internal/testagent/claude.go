@@ -54,7 +54,7 @@ const (
 // the fake Claude through a link named claude. ok false: run the tests.
 func Main() (code int, ok bool) {
 	if filepath.Base(os.Args[0]) == "claude" {
-		return Claude(), true
+		return Claude(nil), true
 	}
 	if filepath.Base(os.Args[0]) == "codex" {
 		return Codex(), true
@@ -146,7 +146,7 @@ var bgReport = func() time.Duration {
 	return 500 * time.Millisecond
 }()
 
-func Claude() int {
+func Claude(markDone func(channel, reply string)) int {
 	session := ""
 	for _, a := range os.Args[1:] {
 		if v, ok := strings.CutPrefix(a, "--session-id="); ok {
@@ -265,7 +265,13 @@ func Claude() int {
 	finish := func(f map[string]any, steered []map[string]any) {
 		// "(say nothing)" in the first line of what it was given: a turn that ends with no words.
 		if first, _, _ := strings.Cut(unprefixed(textOf(f)), "\n"); !strings.Contains(first, "(say nothing)") {
-			assistant("ok: " + unprefixed(textOf(f)))
+			reply := "ok: " + unprefixed(textOf(f))
+			assistant(reply)
+			if markDone != nil {
+				if ch := assemble.ChannelOf(textOf(f)); ch != "" {
+					markDone(ch, reply)
+				}
+			}
 		}
 		for _, s := range steered {
 			assistant("ok: " + unprefixed(textOf(s)))

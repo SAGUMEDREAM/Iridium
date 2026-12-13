@@ -74,6 +74,7 @@ func (r *restartRig) up() (*live, func()) {
 		t.Fatal(err)
 	}
 	srv = New(r.cfg, m, h, t.Logf)
+	srv.relay.RequireTurnMark = false // The restart fixture echoes messages without calling ir, as in start.
 	srv.ch.GiveName = testNames(srv)
 	logInHere(t, srv)
 	tcp, unix, err := srv.Listen()
