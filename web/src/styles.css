@@ -530,6 +530,21 @@ body {
       height: auto;
       min-height: 0;
     }
+    .win[data-maximized] {
+      --win-top: 0px;
+      top: 0;
+      height: 100dvh;
+      max-height: 100dvh;
+    }
+    /* Make room for the compact restore button beside the close button inside maximized headers. */
+    .win[data-maximized] :is(header, .page-head) {
+      padding-right: 4.75rem;
+    }
+    @media (pointer: coarse) {
+      .win[data-maximized] :is(header, .page-head) {
+        padding-right: 5.25rem;
+      }
+    }
   }
 }
 
@@ -588,6 +603,19 @@ body {
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   max-height: 100dvh;
   overscroll-behavior: contain;
+}
+.phone-sheet[data-maximized] {
+  top: 0;
+  height: 100dvh;
+  max-height: 100dvh;
+  border-top: 0;
+  border-radius: 0;
+}
+/* Keep the top-most header row's trailing icon clear of the tucked top-right restore button
+   when maximized flush to the top, without adding any extra header bar height. */
+.phone-sheet[data-maximized] [data-phone-top-pad="row"] > [role="treeitem"]:first-child,
+.phone-sheet[data-maximized] [data-phone-top-pad="part"] {
+  padding-right: 2.5rem;
 }
 
 /* Seamless cross-overlay switching on PHONE: disable Sheet slide-up/down, disable FileWindow
@@ -1420,6 +1448,7 @@ html[data-slicing="1"] * {
   display: grid;
   grid-template-columns: 100% max-content;
   overflow-x: auto;
+  overflow-y: hidden;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
   overscroll-behavior: auto;

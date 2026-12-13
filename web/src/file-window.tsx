@@ -11,7 +11,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { useCallback, useEffect, useRef, useSyncExternalStore, type KeyboardEventHandler, type ReactNode } from "react";
 import { t } from "./i18n";
-import { PhoneDragHandle, usePhonePanelDrag } from "./sheet";
+import { PhoneDragHandle, PhoneRestoreKey, setPhonePanelMaximized, usePhonePanelDrag, usePhonePanelMaximized } from "./sheet";
 import { cn, DialogPortal, IconKey, PHONE, useMedia } from "./ui";
 
 /** Mounted FileWindow portal instance tracked for MobileCapsule hosting and swipe-up dismissal. */
@@ -148,10 +148,13 @@ export type WindowSize = "s" | "m" | "l" | "n" | "fit";
  *  its kind and layout. keepMounted preserves rendered panel DOM while hidden for instant switching. */
 export function FileWindow({ size = "m", keepMounted, className, children, onKeyDown }: { size?: WindowSize; keepMounted?: boolean; className?: string; children: ReactNode; onKeyDown?: KeyboardEventHandler<HTMLDivElement> }) {
   const phone = useMedia(PHONE);
+  const phoneMax = usePhonePanelMaximized();
+  const canMax = phone && size !== "fit";
+  const maximized = canMax && phoneMax;
   const closeBtn = useRef<HTMLButtonElement | null>(null);
   const popupEl = useRef<HTMLDivElement | null>(null);
   const moRef = useRef<MutationObserver | null>(null);
-  usePhonePanelDrag(popupEl, phone && size !== "fit");
+  usePhonePanelDrag(popupEl, canMax && !maximized);
 
   const entryRef = useRef<ActiveWindow | null>(null);
   if (!entryRef.current) {
@@ -250,26 +253,45 @@ export function FileWindow({ size = "m", keepMounted, className, children, onKey
           phone ? "bg-transparent" : "bg-paper/70 backdrop-blur-sm",
         )}
       />
-      <Dialog.Popup ref={setPopup} onKeyDown={onKeyDown} data-win={size} className={cn("win g-unfold group/win z-50 flex flex-col text-ink outline-none data-closed:pointer-events-none data-closed:z-39 data-ending-style:z-39 [&[hidden]]:hidden!", className)}>
+      <Dialog.Popup ref={setPopup} onKeyDown={onKeyDown} data-win={size} data-maximized={maximized || undefined} className={cn("win g-unfold group/win z-50 flex flex-col text-ink outline-none data-closed:pointer-events-none data-closed:z-39 data-ending-style:z-39 [&[hidden]]:hidden!", className)}>
         <div
           className={cn(
             "relative flex min-h-0 flex-1 flex-col overflow-hidden bg-paper",
-            phone ? "rounded-t-(--radius-xl) border-t-[0.5px] border-edge pb-(--phone-stage-foot)" : "rounded-xl shadow-(--shadow-float)",
+            phone
+              ? maximized
+                ? "rounded-none border-t-0 pt-[env(safe-area-inset-top)] pb-(--phone-stage-foot)"
+                : "rounded-t-(--radius-xl) border-t-[0.5px] border-edge pb-(--phone-stage-foot)"
+              : "rounded-xl shadow-(--shadow-float)",
           )}
         >
-          {phone && size !== "fit" && <PhoneDragHandle />}
+          {canMax && !maximized && <PhoneDragHandle onExpand={() => setPhonePanelMaximized(true)} />}
           <div className="relative flex min-h-0 flex-1 flex-col">
             {children}
             {/* Kept last inside the window so opening focus still lands on the content's own first control. */}
-            <Dialog.Close
-              ref={closeBtn}
-              data-window-close=""
-              render={
-                <IconKey label={t("nav.close")} className="absolute top-2 right-2 z-20 pointer-coarse:top-1.5 pointer-coarse:right-1.5">
-                  <X size={17} />
-                </IconKey>
-              }
-            />
+            {maximized ? (
+              <div className="absolute top-2 right-2 z-20 flex items-center gap-0.5 pointer-coarse:top-1.5 pointer-coarse:right-1.5">
+                <PhoneRestoreKey onRestore={() => setPhonePanelMaximized(false)} />
+                <Dialog.Close
+                  ref={closeBtn}
+                  data-window-close=""
+                  render={
+                    <IconKey label={t("nav.close")}>
+                      <X size={17} />
+                    </IconKey>
+                  }
+                />
+              </div>
+            ) : (
+              <Dialog.Close
+                ref={closeBtn}
+                data-window-close=""
+                render={
+                  <IconKey label={t("nav.close")} className="absolute top-2 right-2 z-20 pointer-coarse:top-1.5 pointer-coarse:right-1.5">
+                    <X size={17} />
+                  </IconKey>
+                }
+              />
+            )}
           </div>
         </div>
       </Dialog.Popup>

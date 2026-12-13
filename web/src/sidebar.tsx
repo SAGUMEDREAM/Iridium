@@ -750,7 +750,7 @@ export function Sidebar(p: Props) {
     const prev = ws[i - 1];
     const apart = prev ? shown(prev) : false;
     return (
-      <div key={w.key} className={apart ? "mt-4" : "mt-1"} role="group">
+      <div key={w.key} data-phone-top-pad={i === 0 && favs.length === 0 ? "row" : undefined} className={apart ? "mt-4" : "mt-1"} role="group">
         {/* A guest's channels given one by one: rows alone, no group's (tree.ts guestTree). */}
         {!full && w.id === 0 ? sections.get(w.key)!.shown.map((s) => row(s, 0)) : <GroupAway w={w}>{(away) => groupBody(w, away)}</GroupAway>}
       </div>
@@ -801,7 +801,7 @@ export function Sidebar(p: Props) {
   // the top of the list (pinned or scrolling with it).
   const favPart = favs.length > 0 && (
       <div ref={favBlock} data-held={(favPinned && favFits) || undefined} className={cn("-mx-2 flex flex-col px-2", favPinned && favFits && "sticky top-0 z-[5] bg-[var(--row-bg,var(--paper))]")}>
-        <div className="shrink-0 pt-1">
+        <div className="shrink-0 pt-1" data-phone-top-pad="row">
           <FavHead open={favOpen} prepare={nextFav} onToggle={() => p.toggle(FAV)} first={favs[0]?.id ?? ""} pinned={favPinned} onPin={pinFavs} />
         </div>
         {(shownFavs.length > 0 || favMoreShown) && (
@@ -1146,6 +1146,7 @@ export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" |
         <InboxPart
           tone="bg-ink-4"
           label={t("inbox.done")}
+          top={loose.length + needs.length === 0 && otherNeeds.length === 0}
           end={
             unreadDone.length > 0 && (
               <Tip label={t("inbox.read")}>
@@ -1234,9 +1235,9 @@ export function InboxKey(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | 
 }
 
 /** A part of 待办: its dot, its name, a key at its right. */
-function InboxPart({ tone, label, end }: { tone: string; label: string; end?: ReactNode }) {
+function InboxPart({ tone, label, end, top }: { tone: string; label: string; end?: ReactNode; top?: boolean }) {
   return (
-    <div className="flex h-8 items-center gap-1.5 px-2 pt-2 text-xs text-ink-3">
+    <div data-phone-top-pad={top ? "part" : undefined} className="flex h-8 items-center gap-1.5 px-2 pt-2 text-xs text-ink-3">
       <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", tone)} />
       {label}
       {end && <span className="ml-auto flex">{end}</span>}
