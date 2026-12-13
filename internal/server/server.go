@@ -191,8 +191,7 @@ type Server struct {
 	faceMu   sync.Mutex
 	faceSeen map[string]string
 	faceDue  bool
-	faceListed map[string]bool     // hosted/channel IDs present in the last list (faces.go facesOnList)
-	faceEarly  map[string]struct{} // newly published session IDs not yet visible in the throttled list
+	faceIDs  string // the hosted channels in the list, as last seen (faces.go facesOnList)
 	// cardsSeq: the state "cards", up by one at each change of a card (its name, face).
 	cardsSeq atomic.Int64
 	// listMu guards listTimer and listNotifying for listSoon/listPending.

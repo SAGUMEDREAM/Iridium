@@ -126,7 +126,7 @@ func TestRoleJoinPublishesFaceSynchronously(t *testing.T) {
 		t.Fatalf("faces[%s] = %q immediately after join, want %q", sid, faces[sid], wantVer)
 	}
 
-	// 2. Race check: if facesSoon fires before the 150ms throttled list includes sid, facesNow must NOT drop sid.
+	// 2. Race check: if facesSoon fires before the throttled list includes sid, facesNow still finds sid via channel membership.
 	l.s.hub.Set(facesKey, l.s.facesNow())
 	faces = nil
 	_ = json.Unmarshal(l.s.hub.Get(facesKey), &faces)
@@ -134,19 +134,8 @@ func TestRoleJoinPublishesFaceSynchronously(t *testing.T) {
 		t.Fatalf("faces[%s] = %q after intervening facesNow rebuild on stale list, want %q", sid, faces[sid], wantVer)
 	}
 
-	// 3. Once the list settles and the hub subscriber runs facesOnList, sid stays in faces and faceEarly drains to 0.
+	// 3. After SettleList, faces[sid] remains intact.
 	l.s.m.SettleList()
-	for deadline := time.Now().Add(time.Second); ; time.Sleep(5 * time.Millisecond) {
-		l.s.faceMu.Lock()
-		earlyLeft := len(l.s.faceEarly)
-		l.s.faceMu.Unlock()
-		if earlyLeft == 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("faceEarly still holds %d entries after SettleList, want 0", earlyLeft)
-		}
-	}
 	faces = nil
 	_ = json.Unmarshal(l.s.hub.Get(facesKey), &faces)
 	if faces[sid] != wantVer {

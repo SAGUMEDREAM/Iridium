@@ -585,7 +585,7 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 		return "", err
 	}
 	s.logf("server: channel %s: %s joined as @%s (%s)", ch, id, s.ch.ShownIn(ch, id), m.Triggers)
-	s.publishSessionFace(id)
+	s.publishSessionFace()
 	s.m.Refresh([]string{ch, id})
 	s.sat.AgentJoined(ch, id)
 	return id, nil
