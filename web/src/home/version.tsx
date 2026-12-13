@@ -7,7 +7,7 @@ import { useState, useSyncExternalStore } from "react";
 import type { Release } from "../api/types.gen";
 import { FileWindow } from "../file-window";
 import { t, tIn, useLang, type Lang } from "../i18n";
-import { cn, PHONE, PopSurface, useMedia } from "../ui";
+import { cn, PopSurface } from "../ui";
 import { useChangelog } from "./data";
 
 let historyOpen = false;
@@ -85,12 +85,11 @@ export function ChangelogList({ lang }: { lang?: Lang }) {
 export function ChangelogMount() {
   useLang();
   const open = useChangelogOpen();
-  const phone = useMedia(PHONE);
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && closeChangelog()}>
       <FileWindow size="s" className="@container">
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className={cn("px-6 pt-4 pb-1 text-lg font-semibold", phone && "pr-13")}>{t("home.history")}</div>
+          <div className="px-6 pt-4 pb-1 pr-13 text-lg font-semibold">{t("home.history")}</div>
           <div className="no-bar min-h-0 flex-1 overflow-y-auto px-6 pb-8">
             <ChangelogList />
           </div>

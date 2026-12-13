@@ -11,6 +11,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { useCallback, useEffect, useRef, useSyncExternalStore, type KeyboardEventHandler, type ReactNode } from "react";
 import { t } from "./i18n";
+import { usePhonePanelDrag } from "./sheet";
 import { cn, DialogPortal, IconKey, PHONE, useMedia } from "./ui";
 
 /** Mounted FileWindow portal instance tracked for MobileCapsule hosting and swipe-up dismissal. */
@@ -148,7 +149,9 @@ export type WindowSize = "s" | "m" | "l" | "n" | "fit";
 export function FileWindow({ size = "m", keepMounted, className, children, onKeyDown }: { size?: WindowSize; keepMounted?: boolean; className?: string; children: ReactNode; onKeyDown?: KeyboardEventHandler<HTMLDivElement> }) {
   const phone = useMedia(PHONE);
   const closeBtn = useRef<HTMLButtonElement | null>(null);
+  const popupEl = useRef<HTMLDivElement | null>(null);
   const moRef = useRef<MutationObserver | null>(null);
+  usePhonePanelDrag(popupEl, phone && size !== "fit");
 
   const entryRef = useRef<ActiveWindow | null>(null);
   if (!entryRef.current) {
@@ -178,6 +181,7 @@ export function FileWindow({ size = "m", keepMounted, className, children, onKey
   // Only register in the active window stack while Dialog.Popup is actually visible (closed
   // Dialog.Root siblings and hidden keepMounted portals stay out of the active stack).
   const setPopup = useCallback((el: HTMLDivElement | null) => {
+    popupEl.current = el;
     const cur = entryRef.current!;
     if (cur.popup === el) return;
     moRef.current?.disconnect();
@@ -255,17 +259,15 @@ export function FileWindow({ size = "m", keepMounted, className, children, onKey
         >
           {children}
           {/* Kept last inside the window so opening focus still lands on the content's own first control. */}
-          {phone && (
-            <Dialog.Close
-              ref={closeBtn}
-              data-window-close=""
-              render={
-                <IconKey label={t("nav.close")} className="absolute top-2 right-2 z-20 pointer-coarse:top-1.5 pointer-coarse:right-1.5">
-                  <X size={17} />
-                </IconKey>
-              }
-            />
-          )}
+          <Dialog.Close
+            ref={closeBtn}
+            data-window-close=""
+            render={
+              <IconKey label={t("nav.close")} className="absolute top-2 right-2 z-20 pointer-coarse:top-1.5 pointer-coarse:right-1.5">
+                <X size={17} />
+              </IconKey>
+            }
+          />
         </div>
       </Dialog.Popup>
       {phone && <div ref={setHost} data-base-ui-portal="" className="contents" />}

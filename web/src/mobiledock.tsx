@@ -140,7 +140,7 @@ export const DockPadIcon = ({ small, big }: { small?: boolean; big?: boolean }) 
   );
 };
 
-export type DockActive = "sheet" | "usage" | "files" | "term" | null;
+export type DockActive = "sheet" | "usage" | "files" | "term" | "settings" | null;
 
 const DOCK_KEY =
   "group g-press relative flex h-8 min-w-8 shrink-0 items-center justify-center rounded-lg px-2 text-ink-2 outline-none transition-colors duration-(--dur-1) hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:h-9 pointer-coarse:min-w-9";
@@ -148,7 +148,6 @@ const DOCK_KEY =
 /** Sheet/header tools unified into the horizontally scrollable mobile bottom dock. */
 export type DockExtras = {
   inbox?: ReactNode;
-  plus?: ReactNode;
   searching?: boolean;
   onSearch?: () => void;
   onSettings?: () => void;
@@ -271,13 +270,12 @@ function DockPager({ items }: { items: PagerItem[] }) {
 
 /** Single-row permanent mobile bottom dock interior:
  *  Pinned [≡ Sessions] | horizontal snap-paginated priority rail (DockPager):
- *  [Plus] [Inbox] [Search] [Compact Quota/Usage] [Terminal >_] [File Manager] [Settings] -> [Game] [VersionKey] */
+ *  [Inbox] [Terminal >_] [Settings] [Compact Quota/Usage] [Search] [File Manager] [Game] [VersionKey] */
 export function MobileDockBar({
   active = null,
   homeTint = false,
   quota,
   inbox,
-  plus,
   searching = false,
   onSearch,
   onSettings,
@@ -295,23 +293,45 @@ export function MobileDockBar({
   useLang();
   const listActive = active === "sheet";
   const items: PagerItem[] = [];
-  if (plus) items.push({ k: "plus", el: plus });
   if (inbox) items.push({ k: "inbox", el: inbox });
-  if (onSearch) {
+  if (onTerm) {
     items.push({
-      k: "search",
+      k: "term",
       el: (
         <button
           type="button"
-          data-dock-key="search"
-          data-search-key=""
-          aria-label={t("nav.search")}
-          aria-pressed={searching}
-          title={t("nav.search")}
-          onClick={onSearch}
-          className={cn(DOCK_KEY, searching && "g-picked text-ink")}
+          data-dock-key="term"
+          aria-label={t("tty.title")}
+          aria-pressed={active === "term"}
+          title={t("tty.title")}
+          onClick={onTerm}
+          onPointerEnter={termAhead}
+          onPointerDown={termAhead}
+          onFocus={termAhead}
+          className={cn(DOCK_KEY, active === "term" && "g-picked text-ink")}
         >
-          <Search size={17} strokeWidth={1.7} aria-hidden="true" />
+          <DockPromptIcon />
+        </button>
+      ),
+    });
+  }
+  if (onSettings) {
+    items.push({
+      k: "settings",
+      el: (
+        <button
+          type="button"
+          data-dock-key="settings"
+          aria-label={t("nav.me")}
+          aria-pressed={active === "settings"}
+          title={t("nav.me")}
+          onClick={onSettings}
+          onPointerEnter={onSettingsAhead}
+          onPointerDown={onSettingsAhead}
+          onFocus={onSettingsAhead}
+          className={cn(DOCK_KEY, active === "settings" && "g-picked text-ink")}
+        >
+          <Settings size={17} strokeWidth={1.7} aria-hidden="true" />
         </button>
       ),
     });
@@ -335,23 +355,21 @@ export function MobileDockBar({
       </button>
     ),
   });
-  if (onTerm) {
+  if (onSearch) {
     items.push({
-      k: "term",
+      k: "search",
       el: (
         <button
           type="button"
-          data-dock-key="term"
-          aria-label={t("tty.title")}
-          aria-pressed={active === "term"}
-          title={t("tty.title")}
-          onClick={onTerm}
-          onPointerEnter={termAhead}
-          onPointerDown={termAhead}
-          onFocus={termAhead}
-          className={cn(DOCK_KEY, active === "term" && "g-picked text-ink")}
+          data-dock-key="search"
+          data-search-key=""
+          aria-label={t("nav.search")}
+          aria-pressed={searching}
+          title={t("nav.search")}
+          onClick={onSearch}
+          className={cn(DOCK_KEY, searching && "g-picked text-ink")}
         >
-          <DockPromptIcon />
+          <Search size={17} strokeWidth={1.7} aria-hidden="true" />
         </button>
       ),
     });
@@ -373,26 +391,6 @@ export function MobileDockBar({
           className={cn(DOCK_KEY, active === "files" && "g-picked text-ink")}
         >
           <DockFolderIcon />
-        </button>
-      ),
-    });
-  }
-  if (onSettings) {
-    items.push({
-      k: "settings",
-      el: (
-        <button
-          type="button"
-          data-dock-key="settings"
-          aria-label={t("nav.me")}
-          title={t("nav.me")}
-          onClick={onSettings}
-          onPointerEnter={onSettingsAhead}
-          onPointerDown={onSettingsAhead}
-          onFocus={onSettingsAhead}
-          className={DOCK_KEY}
-        >
-          <Settings size={17} strokeWidth={1.7} aria-hidden="true" />
         </button>
       ),
     });

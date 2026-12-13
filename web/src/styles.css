@@ -563,21 +563,6 @@ body {
   opacity: 0;
 }
 
-/* Single shared phone stage backdrop (z-38): stays steady across all Sheet / Usage / Terminal /
-   Files transitions so switching bottom panels never flashes the background dark/light. */
-.phone-stage-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 38;
-  pointer-events: none;
-  background: color-mix(in oklch, var(--ink) 6%, transparent);
-  opacity: 0;
-  transition: opacity var(--dur-2) var(--ease-out);
-}
-.phone-stage-backdrop[data-open] {
-  opacity: 1;
-}
-
 /* Phone bottom sheet (sessions & settings): flush against left, right, and bottom edges with
    only a crisp top hairline; reserves room inside for the floating bottom bar. */
 .phone-sheet {

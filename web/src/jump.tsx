@@ -210,7 +210,7 @@ function Hit({ h, s, q, picked, onPick, chatCode }: { h: RecallHit; s?: Session;
 }
 
 /** tree: the sidebar's order (none: the list's own). */
-export function Jump({ close, tree, open, chatCode }: { close: () => void; tree?: Tree; open: string | null; chatCode: () => void }) {
+export function Jump({ close, tree, open, chatCode, phone }: { close: () => void; tree?: Tree; open: string | null; chatCode: () => void; phone?: boolean }) {
   const all = useList();
   const [typed, setTyped] = useOver("jump", "");
   const [pick, setPick] = useState(0);
@@ -328,43 +328,47 @@ export function Jump({ close, tree, open, chatCode }: { close: () => void; tree?
     }
   };
 
+  const searchBox = (
+    <label className={cn("g-picked flex h-9 shrink-0 items-center gap-2 rounded-md px-2.5 pointer-coarse:h-10", phone ? "rounded-lg" : "mx-2")} style={{ "--i": 0 } as CSSProperties}>
+      <Search size={15} className="shrink-0 text-ink-3" />
+      <input
+        autoFocus
+        role="combobox"
+        aria-expanded={count > 0}
+        aria-controls="jump-list"
+        aria-activedescendant={picked?.key}
+        aria-label={t("nav.search")}
+        data-keep="jump"
+        value={typed}
+        onChange={(e) => {
+          setTyped(e.target.value);
+          setPick(0);
+          results.reset();
+        }}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+          if (by && count) {
+            const i = (sel + by + count) % count;
+            setPick(i);
+            results.reveal(i);
+          } else if (e.key === "Enter" && picked?.is === "session") go(picked.s.id);
+          else if (e.key === "Enter" && picked?.is === "ext") void adopt(picked.s);
+          else if (e.key === "Enter" && picked?.is === "hit") goSaid(picked.h);
+          else if (e.key === "Escape") (e.stopPropagation(), close());
+          else if (e.key !== "Tab") return;
+          e.preventDefault();
+        }}
+        className="no-ring h-full min-w-0 flex-1 bg-transparent text-base pointer-coarse:text-md"
+      />
+    </label>
+  );
+
   return (
     <div ref={root} role="search" onMouseDown={(e) => e.target instanceof HTMLInputElement || e.preventDefault()} className="flex min-h-0 flex-1 flex-col text-ink">
-      <label className="g-picked mx-2 flex h-9 shrink-0 items-center gap-2 rounded-md px-2.5 pointer-coarse:h-10" style={{ "--i": 0 } as CSSProperties}>
-        <Search size={15} className="shrink-0 text-ink-3" />
-        <input
-          autoFocus
-          role="combobox"
-          aria-expanded={count > 0}
-          aria-controls="jump-list"
-          aria-activedescendant={picked?.key}
-          aria-label={t("nav.search")}
-          data-keep="jump"
-          value={typed}
-          onChange={(e) => {
-            setTyped(e.target.value);
-            setPick(0);
-            results.reset();
-          }}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-            if (by && count) {
-              const i = (sel + by + count) % count;
-              setPick(i);
-              results.reveal(i);
-            } else if (e.key === "Enter" && picked?.is === "session") go(picked.s.id);
-            else if (e.key === "Enter" && picked?.is === "ext") void adopt(picked.s);
-            else if (e.key === "Enter" && picked?.is === "hit") goSaid(picked.h);
-            else if (e.key === "Escape") (e.stopPropagation(), close());
-            else if (e.key !== "Tab") return;
-            e.preventDefault();
-          }}
-          className="no-ring h-full min-w-0 flex-1 bg-transparent text-base pointer-coarse:text-md"
-        />
-      </label>
+      {!phone && searchBox}
       {/* Empty till something is typed: nothing drawn under the box, nothing asked. */}
-      <div ref={box} id="jump-list" role="listbox" aria-label={t("nav.search")} className="no-bar relative mt-1.5 min-h-0 flex-1 overflow-y-auto px-2 pb-3 [overflow-anchor:none]">
+      <div ref={box} id="jump-list" role="listbox" aria-label={t("nav.search")} className={cn("no-bar relative min-h-0 flex-1 overflow-y-auto px-2 [overflow-anchor:none]", phone ? "pt-1 pb-2" : "mt-1.5 pb-3")}>
         <div role="none" className="relative" style={{ minHeight: results.height }}>
           {results.rows.map(({ item: x, leaving }) => {
             const option = "at" in x;
@@ -391,6 +395,7 @@ export function Jump({ close, tree, open, chatCode }: { close: () => void; tree?
         </div>
         {!said.end && <div ref={end} aria-hidden className="h-px" />}
       </div>
+      {phone && <div className="shrink-0 border-t border-edge px-2 py-2">{searchBox}</div>}
     </div>
   );
 }

@@ -20,7 +20,7 @@ import { NewHere } from "./create";
 import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
 import { agentsQ, canUseHost, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
-import { beginDockSwap, closeWindows, FileWindow, openWindows, useActiveWindows } from "./file-window";
+import { beginDockSwap, closeWindows, FileWindow, openWindows } from "./file-window";
 import { ChangelogMount } from "./home/version";
 import { MobileCapsule } from "./mobilecapsule";
 import type { DockExtras } from "./mobiledock";
@@ -39,7 +39,7 @@ import { back as stepBack, go, onTurn, needTab, openChat, openSettings, openUsag
 import { atLeft, GRIP, Sheet } from "./sheet";
 import { LinkDot } from "./link";
 import { PhoneIrKey } from "./irkey";
-import { allReadItem, InboxKey, InboxList, MenuItems, PlusKey, SideKey, Sidebar } from "./sidebar";
+import { allReadItem, InboxKey, InboxList, MenuItems, SideKey, Sidebar } from "./sidebar";
 import { keepShut, shutKept } from "./sideshut";
 import { useConfirms, useList } from "./store";
 import { follow, opened } from "./stream";
@@ -150,7 +150,7 @@ function TermMount() {
 }
 const FileBrowser = part(() => loadFileBrowser().then((m) => m.default));
 /** The phone sheet's top drag zone, px: its header controls moved into the permanent bottom dock. */
-const SHEET_HEAD = 28;
+const SHEET_HEAD = 36;
 const Jump = part(() => import("./jump").then((m) => m.Jump));
 export const loadChat = ChatPage.load;
 // The address names a chat: its code and its first screen are asked for now, ahead of the first
@@ -254,6 +254,9 @@ export function App() {
   // Come to with nothing open, a phone shows the home pane first, the sheet down (kumo, 2026-11-25).
   const [sheetOut, setSheetOut] = useState(false);
   const [sheetH, setSheetH] = useState(0);
+  const [settingsSheetOpen, setSettingsSheetOpen] = useState(false);
+  const settingsSheetNow = useRef(settingsSheetOpen);
+  settingsSheetNow.current = settingsSheetOpen;
   const systemDark = useMedia("(prefers-color-scheme: dark)");
   const [theme, setTheme] = useState<ThemePref>(initialTheme);
   useEffect(() => applyTheme(theme, systemDark), [theme, systemDark]);
@@ -417,8 +420,9 @@ export function App() {
   // unified bottom Sheet on the Inbox view and transitions the bottom bar into the permanent dock.
   const onInboxSheet = useCallback(() => {
     const prev = openWindows();
-    if (prev.length) {
+    if (prev.length || settingsSheetNow.current) {
       beginDockSwap(260);
+      setSettingsSheetOpen(false);
       setSheetView("inbox");
       setJumping(false);
       sheetNowFn.current(true);
@@ -532,7 +536,6 @@ export function App() {
   const dockExtras: DockExtras | undefined = phone
     ? {
         inbox: <InboxKey dock selected={open ?? ""} onSelect={onSelect} onConfirm={onConfirm} chatCode={chatCode} active={inboxActive} onToggleSheet={onInboxSheet} />,
-        plus: <PlusKey dock files={files} panelsCode={loadPanels} selected={open ?? ""} />,
         searching: jumping,
         onSearch: onDockSearch,
         onSettings: onMe,
@@ -554,7 +557,7 @@ export function App() {
       searching={jumping}
       search={
         <Suspense>
-          <Jump close={() => setJumping(false)} tree={tree} open={open} chatCode={chatCode} />
+          <Jump phone={phone} close={() => setJumping(false)} tree={tree} open={open} chatCode={chatCode} />
         </Suspense>
       }
       onSearch={() => setJumping((j) => !j)}
@@ -572,13 +575,24 @@ export function App() {
   );
 
   const main = (
-    // On a phone a tap on the chat puts the sheet away, the composer back (the user, 2026-11-06);
-    // not one on its top bar: its ⋯ opens over the sheet (the user, 2026-11-06).
-    <main className={cn("relative h-full min-w-0 flex-1 bg-paper", !phone && "g-turn")} onClickCapture={phone && sheetOut ? (e) => !(e.target as Element).closest?.("header") && setSheet(false) : undefined}>
+    // On a phone a tap on the chat/home puts any open bottom sheet away (the user, 2026-11-06);
+    // not one on its top bar.
+    <main
+      className={cn("relative h-full min-w-0 flex-1 bg-paper", !phone && "g-turn")}
+      onClickCapture={
+        phone && (sheetOut || (r.name === "settings" && settingsSheetOpen))
+          ? (e) => {
+              if ((e.target as Element).closest?.("header")) return;
+              if (sheetOut) setSheet(false);
+              if (r.name === "settings" && settingsSheetOpen) setSettingsSheetOpen(false);
+            }
+          : undefined
+      }
+    >
       <FileBrowserHandle.Provider value={filesAllowed ? filesHandle : null}>
         <Suspense fallback={<Waiting />}>
           {under.name === "chat" ? (
-            <ChatPage key={`${under.id}:${under.record ? "r" : "c"}`} id={under.id} record={under.record} sheet={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} inbox={phone ? barInbox : undefined} />
+            <ChatPage key={`${under.id}:${under.record ? "r" : "c"}`} id={under.id} record={under.record} sheet={r.name === "settings" ? Math.max(1, below) : below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} inbox={phone ? barInbox : undefined} />
           ) : (
             <Empty onSheet={phone ? onSheet : undefined} listOut={phone && sheetIsOut} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} dockExtras={dockExtras} />
           )}
@@ -620,18 +634,30 @@ export function App() {
       </FileWindow>
     </Dialog.Root>
   );
+  // Sync mobile Settings Sheet default when entering Settings (open without a tab, closed with a tab).
+  const settingsRouteKey = r.name === "settings" ? `settings:${r.tab ?? ""}` : "";
+  const [settingsRouteWas, setSettingsRouteWas] = useState(settingsRouteKey);
+  if (settingsRouteKey !== settingsRouteWas) {
+    setSettingsRouteWas(settingsRouteKey);
+    if (r.name === "settings") setSettingsSheetOpen(!r.tab);
+    else setSettingsSheetOpen(false);
+  }
   // Settings shares the main workspace shell on desktop (no modal container) and uses the
-  // floating side-rail + center-card + bottom-bar pass-through stage on mobile.
+  // unified bottom Sheet + permanent bottom dock on mobile.
   const closeSettings = useCallback(() => {
     if (route().name === "settings") stepBack();
   }, []);
   const settingsWindow = (
     <SettingsSurface
       open={r.name === "settings"}
+      phone={phone}
       tab={r.name === "settings" ? r.tab : tabWas.current}
       theme={theme}
       setTheme={setThemeKept}
       onClose={closeSettings}
+      sheetOpen={r.name === "settings" && settingsSheetOpen}
+      onSheetOpenChange={setSettingsSheetOpen}
+      canPull={!sheetIsOut}
     />
   );
   const settings = !phone && (
@@ -664,9 +690,6 @@ export function App() {
     </Dialog.Root>
   );
 
-  const activeWins = useActiveWindows();
-  const phoneBackdropOpen = phone && (sheetIsOut || activeWins.some((w) => !w.closing));
-
   return (
     <Toast.Provider toastManager={toasts}>
       <Tooltip.Provider delay={450} closeDelay={60}>
@@ -675,7 +698,6 @@ export function App() {
         <div className="flex h-full overflow-hidden" data-still={params.get("still") === "1" || undefined}>
           {!phone && sidebar}
           {main}
-          {phone && <div aria-hidden data-open={phoneBackdropOpen ? "" : undefined} className="phone-stage-backdrop" />}
           {phone && (
             <Sheet
               open={sheetIsOut}
@@ -724,6 +746,10 @@ export function App() {
           sheetOpen={sheetIsOut}
           sheetView={sheetView}
           onSheet={onSheet}
+          inSettings={r.name === "settings"}
+          settingsSheetOpen={r.name === "settings" && settingsSheetOpen}
+          onToggleSettingsSheet={() => setSettingsSheetOpen((o) => !o)}
+          onCloseSettingsSheet={() => setSettingsSheetOpen(false)}
           filesOpen={filesOpen}
           onOpenFiles={files?.open}
           onCloseFiles={() => filesHandle.close()}
@@ -743,20 +769,34 @@ export function App() {
  *  paper pane) and mobile (full-screen paper pane + bottom-popping Settings Sheet + bottom dock). */
 function SettingsSurface({
   open,
+  phone,
   tab,
   theme,
   setTheme,
   onClose,
+  sheetOpen,
+  onSheetOpenChange,
+  canPull,
 }: {
   open: boolean;
+  phone: boolean;
   tab?: SettingsTab;
   theme: ThemePref;
   setTheme: (v: ThemePref) => void;
   onClose: () => void;
+  sheetOpen: boolean;
+  onSheetOpenChange: (o: boolean) => void;
+  canPull: boolean;
 }) {
   const presence = usePresence(open);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const [round, setRound] = useState(0);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setRound((n) => n + 1);
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -778,10 +818,20 @@ function SettingsSurface({
       {...presence.attrs}
       data-settings-surface=""
       inert={!open || undefined}
-      className="settings-backdrop fixed inset-0 z-46 flex h-full bg-paper text-ink outline-none"
+      className={cn("settings-backdrop fixed inset-0 z-36 flex h-full text-ink outline-none", phone ? "pointer-events-none" : "bg-paper")}
     >
       <Suspense fallback={<Waiting />}>
-        <SettingsWindow fullPage tab={tab} theme={theme} setTheme={setTheme} onClose={onClose} />
+        <SettingsWindow
+          key={round}
+          fullPage
+          tab={tab}
+          theme={theme}
+          setTheme={setTheme}
+          onClose={onClose}
+          sheetOpen={sheetOpen}
+          onSheetOpenChange={onSheetOpenChange}
+          canPull={canPull}
+        />
       </Suspense>
     </div>
   );

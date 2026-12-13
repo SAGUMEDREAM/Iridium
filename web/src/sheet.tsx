@@ -8,7 +8,7 @@
 // keyboard. Its head, the row of its keys (no grip drawn, kumo 2026-11-25), dragged up or down sizes it at
 // once, no hold first, from LOW up to the chat's top bar, what it holds scrolling, with no bar; it
 // stays so on this device. Let go near its first height, it goes back to that.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { motion } from "./motion";
 import { cn, keep, kept } from "./ui";
 
@@ -38,6 +38,142 @@ const SETTLED = 120; // ms its height is still before the chat is told it
 const FIRST = { half: "max(320px, 65dvh)", tall: "85dvh", full: "100dvh" } as const;
 const firstPx = { half: () => Math.max(320, innerHeight * 0.65), tall: () => innerHeight * 0.85, full: () => innerHeight };
 const minPhonePx = () => Math.max(320, innerHeight * 0.5);
+
+/** Syncs a committed phone panel height ratio (0 = default 65dvh) across Sheet and --phone-panel-h. */
+export function commitPhonePanelHeight(ratio: number) {
+  told.get("phone")?.forEach((f) => f(ratio));
+  keep(KEPT + "phone", ratio ? String(ratio) : null);
+  if (typeof document !== "undefined") {
+    const val = ratio ? `max(50dvh, ${ratio * 100}dvh)` : FIRST.half;
+    document.documentElement.style.setProperty("--phone-panel-h", val);
+  }
+}
+
+const WIN_DRAG_HEAD = 56; // top drag-resize zone on PHONE FileWindow (px)
+
+/** Attaches 1:1 vertical drag-resizing along the top bar of any PHONE FileWindow (.win), sharing
+ *  bounds, snap-back, persistence, and --phone-panel-h with Sheet so every bottom panel can be
+ *  resized identically and stays height-synced. */
+export function usePhonePanelDrag(popupRef: RefObject<HTMLDivElement | null>, enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return;
+    let from: { x: number; y: number; h: number } | null = null;
+    let mine = false;
+    let tall = 0;
+    let first = 0;
+    let pressed = false;
+
+    const roof = () => innerHeight - (document.querySelector("main header")?.getBoundingClientRect().bottom ?? 0);
+    const noSelect = (on: boolean) => {
+      const s = document.documentElement.style;
+      s.userSelect = on ? "none" : "";
+      s.setProperty("-webkit-user-select", on ? "none" : "");
+    };
+    const noClick = (e: MouseEvent) => (e.stopPropagation(), e.preventDefault());
+    const swallowClick = (ms: number) => {
+      addEventListener("click", noClick, { capture: true, once: true });
+      setTimeout(() => removeEventListener("click", noClick, true), ms);
+    };
+
+    const begin = (x: number, y: number, el: Element | null) => {
+      const popup = popupRef.current;
+      if (!popup || popup.hidden || popup.hasAttribute("data-closed") || popup.hasAttribute("data-ending-style")) return;
+      if (!el?.closest || !popup.contains(el)) return;
+      const box = popup.getBoundingClientRect();
+      if (y - box.top > WIN_DRAG_HEAD) return;
+      if (el.closest(`${OWN_MOVES}, input, textarea, [data-window-close]`)) return;
+      from = { x, y, h: popup.offsetHeight || firstPx.half() };
+      mine = false;
+      first = firstPx.half();
+    };
+
+    const step = (x: number, y: number) => {
+      if (!from) return false;
+      const dy = y - from.y;
+      if (!mine) {
+        const dx = Math.abs(x - from.x);
+        if (Math.max(Math.abs(dy), dx) < 6) return false;
+        if (dx > Math.abs(dy)) {
+          from = null;
+          return false;
+        }
+        mine = true;
+        noSelect(true);
+        getSelection()?.removeAllRanges();
+        if (popupRef.current) popupRef.current.style.transition = "none";
+      }
+      const most = Math.max(minPhonePx(), roof());
+      const floor = Math.min(most, minPhonePx());
+      tall = Math.max(floor, Math.min(most, from.h - dy));
+      if (tall >= most - SNAP) tall = most;
+      document.documentElement.style.setProperty("--phone-panel-h", `${tall}px`);
+      return true;
+    };
+
+    const end = () => {
+      if (from && mine) {
+        if (popupRef.current) popupRef.current.style.transition = "";
+        const g = Math.abs(tall - first) <= SNAP ? 0 : tall / innerHeight;
+        commitPhonePanelHeight(g);
+        noSelect(false);
+        swallowClick(500);
+      }
+      from = null;
+      mine = false;
+    };
+
+    const start = (e: TouchEvent) => {
+      const p = e.touches[0];
+      if (e.touches.length !== 1 || !p) return;
+      begin(p.clientX, p.clientY, e.target as Element | null);
+    };
+    const move = (e: TouchEvent) => {
+      const p = e.touches[0];
+      if (p && step(p.clientX, p.clientY) && e.cancelable) e.preventDefault();
+    };
+    const mdown = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      begin(e.clientX, e.clientY, e.target as Element | null);
+      pressed = !!from;
+    };
+    const mmove = (e: PointerEvent) => {
+      if (!pressed) return;
+      if (step(e.clientX, e.clientY)) {
+        e.preventDefault();
+        getSelection()?.removeAllRanges();
+        noSelect(true);
+      } else if (!from) pressed = false;
+    };
+    const mup = () => {
+      if (!pressed) return;
+      pressed = false;
+      noSelect(false);
+      end();
+    };
+
+    addEventListener("touchstart", start, { passive: true });
+    addEventListener("touchmove", move, { passive: false });
+    addEventListener("touchend", end);
+    addEventListener("touchcancel", end);
+    addEventListener("pointerdown", mdown);
+    addEventListener("pointermove", mmove);
+    addEventListener("pointerup", mup);
+    addEventListener("pointercancel", mup);
+    return () => {
+      removeEventListener("touchstart", start);
+      removeEventListener("touchmove", move);
+      removeEventListener("touchend", end);
+      removeEventListener("touchcancel", end);
+      removeEventListener("pointerdown", mdown);
+      removeEventListener("pointermove", mmove);
+      removeEventListener("pointerup", mup);
+      removeEventListener("pointercancel", mup);
+      removeEventListener("click", noClick, true);
+      if (popupRef.current) popupRef.current.style.transition = "";
+      noSelect(false);
+    };
+  }, [popupRef, enabled]);
+}
 
 /** Whether a swipe up from x brings the foot's sheet: it began in the window's left quarter. */
 export const atLeft = (x: number) => x < innerWidth / 4;

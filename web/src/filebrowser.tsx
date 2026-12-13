@@ -206,28 +206,56 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
   }, [previewOpen]);
 
   const phone = useMedia(PHONE);
+  const folderTools = (
+    <>
+      <IconKey label={t("pick.newFolder")} disabled={!canCreate} onClick={() => setNaming((n) => (n === null ? "" : null))}><FolderPlus size={15} /></IconKey>
+      <IconKey label={t("top.reload")} onClick={() => void folders.refetch()}><RefreshCw size={15} /></IconKey>
+      <IconKey label={t("browse.copyChatLink")} disabled={!folders.data?.path} onClick={() => copyChatLink(dir)}><Link2 size={15} /></IconKey>
+    </>
+  );
   return (
     <>
-      <header className={cn("flex h-12 shrink-0 items-center gap-2 border-b border-edge px-3 pointer-coarse:h-13", phone && "pr-12 pointer-coarse:pr-13")}>
+      <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-edge px-3 pr-12 pointer-coarse:h-13 pointer-coarse:pr-13">
         {file && <IconKey label={t("browse.toFolder")} className="@min-[620px]:hidden" onClick={() => setSelected(null)}><ArrowLeft size={17} /></IconKey>}
-        {/* Its name an icon, the one of the key that opens it (kumo, 2026-11-25); said to a reader. */}
-        <Title className="m-0 flex min-w-0 flex-1 items-center text-sm font-semibold">
-          {within ? t("new.subFolder") : <span className="sr-only">{t("browse.title")}</span>}
-        </Title>
-        {!within && <Choose
-          label={t("device.computer")}
-          options={computers}
-          value={machine}
-          onChange={(id) => visit("", id)}
-          className="pointer-coarse:h-10"
-        />}
+        {phone ? (
+          <>
+            {within ? (
+              <Title className="m-0 flex min-w-0 flex-1 items-center text-sm font-semibold">{t("new.subFolder")}</Title>
+            ) : (
+              <>
+                <Title className="sr-only">{t("browse.title")}</Title>
+                <Choose
+                  label={t("device.computer")}
+                  options={computers}
+                  value={machine}
+                  onChange={(id) => visit("", id)}
+                  className="max-w-[50%] pointer-coarse:h-10"
+                />
+                <span className="flex-1" aria-hidden />
+              </>
+            )}
+            {!file && <div className="flex shrink-0 items-center gap-0.5">{folderTools}</div>}
+          </>
+        ) : (
+          <>
+            {/* Its name an icon, the one of the key that opens it (kumo, 2026-11-25); said to a reader. */}
+            <Title className="m-0 flex min-w-0 flex-1 items-center text-sm font-semibold">
+              {within ? t("new.subFolder") : <span className="sr-only">{t("browse.title")}</span>}
+            </Title>
+            {!within && <Choose
+              label={t("device.computer")}
+              options={computers}
+              value={machine}
+              onChange={(id) => visit("", id)}
+              className="pointer-coarse:h-10"
+            />}
+          </>
+        )}
       </header>
       <div className={cn("shrink-0 items-center gap-1 border-b border-edge px-2 py-1", file ? "hidden @min-[620px]:flex" : "flex")}>
         <IconKey label={t("browse.start")} onClick={() => visit(root ?? "")}><House size={15} /></IconKey>
         <PathBar dir={dir} machine={machine} typed={typed} onType={setTyped} onVisit={visit} inside={inside} />
-        <IconKey label={t("pick.newFolder")} disabled={!canCreate} onClick={() => setNaming((n) => (n === null ? "" : null))}><FolderPlus size={15} /></IconKey>
-        <IconKey label={t("top.reload")} onClick={() => void folders.refetch()}><RefreshCw size={15} /></IconKey>
-        <IconKey label={t("browse.copyChatLink")} disabled={!folders.data?.path} onClick={() => copyChatLink(dir)}><Link2 size={15} /></IconKey>
+        {!phone && folderTools}
       </div>
       <div className="relative flex min-h-0 flex-1">
         {/* Pull the focus ring inside the pane so the dialog's overflow-hidden rounded edge does not clip it. */}

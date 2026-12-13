@@ -137,9 +137,9 @@ describe("Settings v3 (S2)", () => {
     }));
     const el = await draw(<SettingsWindow theme="auto" setTheme={() => {}} />);
 
-    // Renders full-screen page + bottom Sheet (open by default without a tab) + bottom dock bar.
+    // Renders full-screen page + bottom Sheet (open by default without a tab) using the unified dock (no custom data-settings-dock).
     expect(el.querySelector("[data-settings-sheet]")).not.toBeNull();
-    expect(el.querySelector("[data-settings-dock]")).not.toBeNull();
+    expect(el.querySelector("[data-settings-dock]")).toBeNull();
     expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
     expect(el.textContent).not.toContain("私人电脑");
     expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).not.toBeNull();
@@ -148,12 +148,12 @@ describe("Settings v3 (S2)", () => {
     const peerBtn = el.querySelector<HTMLElement>('section[aria-label="Link"] [aria-label="StarFX-GServ"]')!;
     await click(peerBtn);
     expect(el.textContent).toContain(t("link.sharingTo", { name: "StarFX-GServ" }));
-    const toggleBtn = el.querySelector<HTMLButtonElement>(`[data-settings-dock] button[aria-label="${t("nav.sidebar")}"]`)!;
-    expect(toggleBtn.getAttribute("aria-pressed")).toBe("false");
+    const toggleBtn = () => el.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.sidebar")}"]`)!;
+    expect(toggleBtn().getAttribute("aria-pressed")).toBe("false");
 
-    // Reopen bottom Sheet via dock toggle -> switch to Members -> drill into member detail -> back.
-    await click(toggleBtn);
-    expect(toggleBtn.getAttribute("aria-pressed")).toBe("true");
+    // Reopen bottom Sheet via header sidebar toggle -> switch to Members -> drill into member detail -> back.
+    await click(toggleBtn());
+    expect(toggleBtn().getAttribute("aria-pressed")).toBe("true");
     await click(el.querySelector<HTMLElement>(`[data-settings-sheet] [aria-label="${t("manage.members")}"]`)!);
     await click(el.querySelector<HTMLElement>(`[data-flip="item:l:k1"]`)!);
     const backBtn = el.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.back")}"]`)!;

@@ -11,7 +11,7 @@ import { Copyable } from "./copyable";
 import type { FileRef } from "../api/types.gen";
 import { FileWindow } from "../file-window";
 import { t } from "../i18n";
-import { cn, IconKey, PHONE, Tip, useMedia } from "../ui";
+import { cn, IconKey, Tip } from "../ui";
 import { LonePicture, spaceShuts, useGallery } from "./gallery";
 import { HTMLPreview } from "./html-preview";
 import { wantDiagrams } from "./diagram";
@@ -175,7 +175,6 @@ export function Zoom({ full, name, children }: { full: string; name: string; chi
  *  to download. */
 export function Preview({ kind, name, view, href, className, label, tip, children }: { kind: PreviewKind; name: string; view: string; href: string; className?: string; label?: string; tip?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const phone = useMedia(PHONE);
   const tipped = (key: ReactElement) => (tip ? <Tip label={tip}>{key}</Tip> : key);
   if (kind === "pdf")
     return tipped(
@@ -191,7 +190,7 @@ export function Preview({ kind, name, view, href, className, label, tip, childre
         </Dialog.Trigger>,
       )}
       <FileWindow size="fit" onKeyDown={spaceShuts(() => setOpen(false))}>
-        <div className={cn("flex h-12 shrink-0 items-center gap-2 border-b border-edge pl-4 pointer-coarse:h-13", phone ? "pr-12 pointer-coarse:pr-13" : "pr-2")}>
+        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-edge pr-12 pl-4 pointer-coarse:h-13 pointer-coarse:pr-13">
           <Dialog.Title className="min-w-0 flex-1 truncate text-sm font-medium">{name}</Dialog.Title>
           <Tip label={t("msg.download")}>
             <a href={href} download={name} aria-label={t("msg.download")} className="g-press grid size-8 place-items-center rounded-full text-ink-2 hover:g-picked hover:text-ink">

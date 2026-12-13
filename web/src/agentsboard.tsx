@@ -209,7 +209,7 @@ export function AgentsBoard({ me, close }: { me: Me; close: () => void }) {
 
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", phone ? "px-4 pt-3" : "px-9 pt-7")}>
-      <div className={cn("flex shrink-0 items-center gap-3", phone && "pr-10 pointer-coarse:pr-11")}>
+      <div className="flex shrink-0 items-center gap-3 pr-10 pointer-coarse:pr-11">
         <Dialog.Title className="mr-auto text-[22px] leading-9 font-semibold tracking-tight">{t("managed.title")}</Dialog.Title>
         {phone && <button type="button" disabled={busy} className={key} onClick={multi ? cancel : () => setMulti(true)}>{multi ? t("me.cancel") : t("msg.pick")}</button>}
       </div>

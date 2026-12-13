@@ -9,7 +9,7 @@ import { QuotaDetail } from "../chat/meters";
 import { quotaRead, useQuota } from "../quota";
 import { openChat, openSettings, needTab } from "../route";
 import { PublicLine } from "../publicaccess";
-import { agentName, Avatar, cn, Logo, PHONE, useMedia } from "../ui";
+import { agentName, Avatar, cn, Logo } from "../ui";
 import { MachineFace } from "../machines";
 import { useRunning } from "./data";
 import { RunRow } from "./home";
@@ -24,12 +24,11 @@ const HEAD = "mt-3 mb-1 flex items-center justify-between px-2 text-xs text-ink-
 
 export function HomePanel({ kind, done }: { kind: Kind; done: () => void }) {
   useLang();
-  const phone = useMedia(PHONE);
   const [q, setQ] = useState("");
   const has = (...s: (string | undefined)[]) => !q.trim() || s.join(" ").toLowerCase().includes(q.trim().toLowerCase());
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className={cn("flex items-center gap-2 px-4 pt-3.5 pb-2", phone && "pr-13")}>
+      <div className="flex items-center gap-2 px-4 pt-3.5 pb-2 pr-13">
         <span className="min-w-0 flex-1 truncate font-semibold">{t(NAME[kind])}</span>
       </div>
       <input aria-label={t("home.search")} value={q} onChange={(e) => setQ(e.target.value)} className="no-ring mx-4 mb-2 h-8 rounded-lg g-field px-3 text-sm outline-none" />

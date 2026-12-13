@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import { FileWindow } from "../file-window";
 import { t, useLang } from "../i18n";
 import { onMove, openChat } from "../route";
-import { cn, PHONE, titleOf, useMedia } from "../ui";
+import { titleOf } from "../ui";
 import { Face } from "./channel/face";
 import { RecordBody, useRecord } from "./record";
 import { hideRecord, recordChat, useShownRecord, type Shown } from "./recordopen";
@@ -42,7 +42,6 @@ export function RecordWindow() {
 /** Its body: the head, the line, the record. */
 export function RecordPage({ at }: { at: Shown }) {
   useLang();
-  const phone = useMedia(PHONE);
   const [chat] = useState(() => recordChat(at.id));
   const r = useRecord(at.id, chat, true);
   const { s, row, list, lost } = r;
@@ -51,7 +50,7 @@ export function RecordPage({ at }: { at: Shown }) {
   const name = at.name || (row ? (sub ? subName(row) : titleOf(row)) : "");
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className={cn("flex h-12 shrink-0 items-center gap-1 px-3 pointer-coarse:h-13", phone && "pr-12 pointer-coarse:pr-13")}>
+      <header className="flex h-12 shrink-0 items-center gap-1 px-3 pr-12 pointer-coarse:h-13 pointer-coarse:pr-13">
         <Dialog.Title className="flex min-w-0 flex-1 items-center gap-2 px-1 text-sm font-medium text-ink-2">
           {sub ? <SubFace agent={agent} size={18} /> : <Face id={at.id} agent={agent} size={18} />}
           <span className="min-w-0 truncate">{name}</span>

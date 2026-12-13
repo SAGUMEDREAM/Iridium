@@ -135,7 +135,7 @@ describe("FileWindow × close rule and subpage back navigation", () => {
     expect(closed).toBe(1);
   });
 
-  test("desktop FileWindow and PopSurface render zero × close buttons", () => {
+  test("desktop FileWindow renders top-right × while PopSurface keeps zero × close buttons", () => {
     stubMedia({ phone: false });
     draw(
       <>
@@ -151,9 +151,9 @@ describe("FileWindow × close rule and subpage back navigation", () => {
       </>,
     );
 
-    expect(document.querySelector("[data-window-close]")).toBeNull();
+    expect(document.querySelectorAll("[data-window-close]")).toHaveLength(1);
     expect(document.querySelector("[data-window-top]")).toBeNull();
-    expect(document.querySelector(`button[aria-label="${t("nav.close")}"]`)).toBeNull();
+    expect(document.querySelectorAll(`button[aria-label="${t("nav.close")}"]`)).toHaveLength(1);
   });
 
   test("PHONE PopSurface also keeps zero × close buttons, while RoleBoard child detail keeps top-left ‹ back", () => {
@@ -189,11 +189,8 @@ describe("FileWindow × close rule and subpage back navigation", () => {
 });
 
 describe("MobileCapsule States A, B, and C", () => {
-  test("State A transitions between idle return, live channel pulse, and pending approval jump", () => {
+  test("fixed dock stays unchanged across FileWindow, live channel work, and pending approvals", () => {
     stubMedia({ phone: true });
-    let closed = 0;
-    const confirmed: Need[] = [];
-
     function Harness() {
       const [open, setOpen] = useState(true);
       return (
@@ -203,7 +200,7 @@ describe("MobileCapsule States A, B, and C", () => {
               <Dialog.Title>未打开的前置窗口</Dialog.Title>
             </FileWindow>
           </Dialog.Root>
-          <Dialog.Root open={open} onOpenChange={(o) => { setOpen(o); if (!o) closed++; }}>
+          <Dialog.Root open={open} onOpenChange={setOpen}>
             <FileWindow>
               <Dialog.Title>用量</Dialog.Title>
             </FileWindow>
@@ -213,52 +210,38 @@ describe("MobileCapsule States A, B, and C", () => {
               <Dialog.Title>未打开的后置窗口</Dialog.Title>
             </FileWindow>
           </Dialog.Root>
-          <MobileCapsule under={{ name: "chat", id: "ch1" }} onConfirm={(c) => confirmed.push(c)} />
+          <MobileCapsule under={{ name: "chat", id: "ch1" }} onConfirm={() => {}} />
         </>
       );
     }
     draw(<Harness />);
 
-    // 1. Idle state shows permanent home dock controls (quota, game, version — no dead return stick)
     const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
     expect(cap).not.toBeNull();
-    const idle = cap.querySelector("[data-capsule-state='idle']")!;
-    expect(idle).not.toBeNull();
-    expect(idle.querySelector("[data-dock-key='quota']")).not.toBeNull();
-    expect(idle.querySelector("[data-dock-key='game']")).not.toBeNull();
-    expect(idle.querySelector("[data-dock-key='version']")).not.toBeNull();
-    expect(idle.querySelector("[data-dock-key='return']")).toBeNull();
+    expect(cap.querySelector("[data-capsule-state='idle']")).not.toBeNull();
+    expect(cap.querySelector("[data-dock-key='quota']")).not.toBeNull();
+    expect(cap.querySelector("[data-dock-key='game']")).not.toBeNull();
+    expect(cap.querySelector("[data-dock-key='version']")).not.toBeNull();
+    expect(cap.querySelector("[data-dock-key='return']")).toBeNull();
 
-    // 2. Live channel pulse (working agent + stage + steps)
-    let jumped = 0;
+    // Channel pulse and pending approvals never hijack the fixed bottom dock.
     act(() => {
       setCapsulePulse("ch1", {
-        work: { status: "running", who: "主程_Riku", stage: "思考中", steps: 3, jump: () => { jumped++; } },
+        work: { status: "running", who: "主程_Riku", stage: "思考中", steps: 3 },
       });
     });
-    const pulseBtn = cap.querySelector<HTMLButtonElement>("[data-capsule-state='pulse']")!;
-    expect(pulseBtn).not.toBeNull();
-    expect(pulseBtn.textContent).toContain("主程_Riku");
-    expect(pulseBtn.textContent).toContain("思考中 · 3 步");
-    expect(pulseBtn.querySelector(".row-lamp[data-s='running']")).not.toBeNull();
+    expect(cap.querySelector("[data-capsule-state='pulse']")).toBeNull();
+    expect(cap.querySelector("[data-capsule-state='idle']")).not.toBeNull();
 
-    // 3. Pending approval takes priority over work pulse
     const need: Need = { id: "n1", kind: "app_join", name: "Otae-1 请求接入", asker: "Otae-1", createdAt: 1, expiresAt: 999999 };
     act(() => {
       setCarried("needs", { pending: [need] });
     });
-    const askBtn = cap.querySelector<HTMLButtonElement>("[data-capsule-state='approval']")!;
-    expect(askBtn).not.toBeNull();
-    expect(askBtn.textContent).toContain("Otae-1 请求接入");
-    expect(askBtn.querySelector(".row-lamp[data-s='needs']")).not.toBeNull();
-
-    act(() => askBtn.click());
-    expect(confirmed).toEqual([need]);
-    expect(closed).toBe(1);
-    expect(jumped).toBe(0);
+    expect(cap.querySelector("[data-capsule-state='approval']")).toBeNull();
+    expect(cap.querySelector("[data-capsule-state='idle']")).not.toBeNull();
   });
 
-  test("State B takes over AgentsBoard phone multi-select bar with SureKey two-step confirmation and blur disarm", async () => {
+  test("AgentsBoard keeps inline multi-select footer with SureKey confirmation while MobileCapsule stays fixed", async () => {
     stubMedia({ phone: true });
     queryClient.setQueryData(managedQ(ME).queryKey, makeAgents());
     vi.spyOn(api, "managedAgents").mockResolvedValue(makeAgents());
@@ -284,13 +267,14 @@ describe("MobileCapsule States A, B, and C", () => {
     const olderBtn = dialog.querySelector<HTMLButtonElement>(`button[aria-label="${t("managed.pickOlder")} TodayTwo"]`)!;
     act(() => olderBtn.click());
 
-    // Internal AgentsBoard footer is suppressed; MobileCapsule renders [data-agent-actions].
-    expect(dialog.querySelector("[data-agent-actions]")).toBeNull();
-    const actions = cap.querySelector<HTMLElement>("[data-agent-actions]")!;
+    // MobileCapsule stays on the fixed dock; AgentsBoard renders its own inline [data-agent-actions].
+    expect(cap.querySelector("[data-agent-actions]")).toBeNull();
+    expect(cap.querySelector("[data-capsule-state='idle']")).not.toBeNull();
+    const actions = dialog.querySelector<HTMLElement>("[data-agent-actions]")!;
     expect(actions).not.toBeNull();
     expect(actions.textContent).toContain(t("managed.picked", { n: 2 }));
 
-    const archiveBtn = () => [...cap.querySelectorAll<HTMLButtonElement>("[data-agent-actions] button")].at(-1)!;
+    const archiveBtn = () => [...dialog.querySelectorAll<HTMLButtonElement>("[data-agent-actions] button")].at(-1)!;
     expect(archiveBtn().textContent).toContain(t("managed.archive"));
 
     // First click arms confirmation in place without calling API.
@@ -307,14 +291,13 @@ describe("MobileCapsule States A, B, and C", () => {
     });
     expect(archiveBtn().textContent).toContain(t("managed.archive"));
 
-    // Re-arm and confirm on second press -> executes archiveAgents and returns capsule to State A.
+    // Re-arm and confirm on second press -> executes archiveAgents cleanly.
     act(() => archiveBtn().click());
     expect(archiveBtn().textContent).toContain(t("managed.confirm", { n: 2 }));
     await act(async () => {
       archiveBtn().click();
     });
     expect(archiveSpy).toHaveBeenCalledWith(["t2", "old1"], true);
-    expect(cap.querySelector("[data-agent-actions]")).toBeNull();
     expect(cap.querySelector("[data-capsule-state='idle']")).not.toBeNull();
   });
 
@@ -537,7 +520,7 @@ describe("MobileCapsule States A, B, and C", () => {
     act(() => closeChangelog());
   });
 
-  test("horizontally scrollable bottom dock integrates Sheet header controls ahead of low-priority game/version", () => {
+  test("horizontally scrollable bottom dock prioritizes Inbox, Terminal, Settings, Quota ahead of Search, Files, Game, Version without Plus", () => {
     stubMedia({ phone: true });
     queryClient.setQueryData(["me"], { ...ME, local: true, shell: true });
     queryClient.setQueryData(["apps"], { apps: [{ id: "h1", name: "host", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
@@ -552,7 +535,6 @@ describe("MobileCapsule States A, B, and C", () => {
         onSheet={() => { sheetCloses++; }}
         dockExtras={{
           inbox: <button type="button" data-dock-key="inbox">inbox</button>,
-          plus: <button type="button" data-dock-key="plus">+</button>,
           searching: false,
           onSearch: () => { searched++; },
           onSettings: () => { openedSettings++; },
@@ -568,10 +550,10 @@ describe("MobileCapsule States A, B, and C", () => {
     // [≡] stays pinned outside the horizontal snap pager.
     expect(rail.querySelector("[data-dock-key='sheet']")).toBeNull();
     expect(cap.querySelector("[data-dock-key='sheet']")).not.toBeNull();
-    expect(pagesOf([46, 46, 46, 62, 46, 46, 46, 46, 64], -1, 300)).toEqual([[0, 1, 2, 3, 4, 5], [6, 7, 8]]);
+    expect(pagesOf([46, 46, 46, 62, 46, 46, 46, 64], -1, 300)).toEqual([[0, 1, 2, 3, 4, 5], [6, 7]]);
 
     const keys = [...rail.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
-    expect(keys).toEqual(["plus", "inbox", "search", "quota", "term", "files", "settings", "game", "version"]);
+    expect(keys).toEqual(["inbox", "term", "settings", "quota", "search", "files", "game", "version"]);
     expect(cap.querySelector<HTMLElement>("[data-dock-key='sheet']")?.className).toContain("bg-(--wave-deep)");
 
     act(() => rail.querySelector<HTMLButtonElement>("[data-dock-key='search']")!.click());

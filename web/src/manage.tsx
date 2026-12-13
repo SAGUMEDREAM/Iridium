@@ -26,6 +26,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { linkGrantSummary, LinkRoster, linkAccessQ, MachineMaster, MachineRoster } from "./machineroster";
 import { ask } from "./irapp";
 import { install, useInstall } from "./install";
@@ -61,7 +62,7 @@ import { Bars, agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, f
 import { useQuery } from "./api/query";
 import { AccessFields, GrantPicker, LinkGroupPicker, LoginAccess } from "./guest";
 import { Row as ListRow } from "./sidebar";
-import { GRIP, PULL, Sheet } from "./sheet";
+import { GRIP, Sheet } from "./sheet";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
 import { ahead as cacheAhead } from "./device/state";
@@ -105,19 +106,43 @@ function useWide() {
 
 /** How a page opens another (a list's item, a form) and goes back: its back key in its head (Head);
  *  none on a page the sidebar or rail shows at its first level. */
-const Nav = createContext<{ open: (x: string) => void; back?: () => void; close?: () => void; compact?: boolean }>({ open: () => {} });
+const Nav = createContext<{ open: (x: string) => void; back?: () => void; close?: () => void; compact?: boolean; toggleSheet?: () => void; sheetOpen?: boolean }>({ open: () => {} });
 
 /** tab: the page the route asks for (none: 你). fullPage: mounted directly in the app shell (no
- *  FileWindow box) so desktop shares the sidebar+main-pane skeleton and mobile uses the floating
- *  side-rail + center-card + bottom-capsule architecture. */
-export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false }: { tab?: SettingsTab; theme: ThemePref; setTheme: (v: ThemePref) => void; onClose?: () => void; fullPage?: boolean }) {
+ *  FileWindow box) so desktop shares the sidebar+main-pane skeleton and mobile shares the unified
+ *  bottom Sheet + permanent bottom dock. */
+export function SettingsWindow({
+  tab,
+  theme,
+  setTheme,
+  onClose,
+  fullPage = false,
+  sheetOpen: controlledSheetOpen,
+  onSheetOpenChange,
+  canPull = true,
+}: {
+  tab?: SettingsTab;
+  theme: ThemePref;
+  setTheme: (v: ThemePref) => void;
+  onClose?: () => void;
+  fullPage?: boolean;
+  sheetOpen?: boolean;
+  onSheetOpenChange?: (o: boolean) => void;
+  canPull?: boolean;
+}) {
   useLang();
   const [root, wide] = useWide();
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const toggleGroup = (key: string) => setFolded((prev) => ({ ...prev, [key]: !prev[key] }));
   // On mobile, mirror the session page: full-screen page + bottom-popping Settings Sheet.
   // Opens automatically when entering Settings without a specific tab; closed when jumping to a tab.
-  const [sheetOpen, setSheetOpen] = useState(() => !tab);
+  const [ownSheetOpen, setOwnSheetOpen] = useState(() => !tab);
+  const sheetOpen = controlledSheetOpen ?? ownSheetOpen;
+  const setSheetOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const val = typeof next === "function" ? next(sheetOpen) : next;
+    if (onSheetOpenChange) onSheetOpenChange(val);
+    else setOwnSheetOpen(val);
+  };
   const [, setSheetH] = useState(0);
   const q = useApps();
   const data = q.data;
@@ -191,11 +216,13 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
   const [was, setWas] = useState(tab);
   if (tab !== was) (setWas(tab), setPath(null), setSheetOpen(!tab));
   const asked = path ?? pathOf(tab);
-  // Desktop (left sidebar + right paper pane) and mobile (full-screen paper pane + bottom Sheet)
-  // always show the active page immediately, defaulting to "me" when nothing else is selected.
+  // Desktop always shows a default page beside the sidebar; on mobile fullPage, entering Settings
+  // without a specific tab shows ONLY the Settings category Sheet over the current Home/Chat page
+  // (never stacking a second full-screen MeDetail behind the Sheet) until the user picks an item.
+  const hasPage = wide || !fullPage || asked.length > 0;
   const at = asked.length ? asked : ["me"];
   const cur = at[at.length - 1] ?? "";
-  const lit = at[0] ?? "";
+  const lit = hasPage ? (at[0] ?? "") : "";
   const [k, id] = /^[a-z]:/.test(cur) ? [cur.slice(0, 1), cur.slice(2)] : [cur, ""];
   const login = k === "l" ? logins.find((l) => l.id === id) : undefined;
   const invite = k === "i" ? invites.find((i) => i.id === id) : undefined;
@@ -313,29 +340,6 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
     </div>
   );
 
-  const currentTitle =
-    lit === "me"
-      ? me?.name || t("nav.me")
-      : lit === "looks"
-        ? t("settings.looks")
-        : lit === "cache"
-          ? t("cache.title")
-          : lit === "ir"
-            ? "Iridium"
-            : lit === "roles"
-              ? t("role.title")
-              : lit === "agents"
-                ? "Agent"
-                : lit === "requests"
-                  ? t("manage.requests")
-                  : lit === "secrets"
-                    ? t("manage.secrets")
-                    : lit === "members"
-                      ? t("manage.members")
-                      : lit === "apps"
-                        ? t("settings.apps")
-                        : computerRows.find((m) => m.key === lit)?.name ?? linkRows.find((m) => m.key === lit)?.name ?? t("nav.me");
-
   const page =
     cur === "me" ? (
       <MeDetail own={own} computers={own && !manages && !bash ? computers : []} add={!!own && !manages && !bash} />
@@ -383,8 +387,43 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
 
   useEffect(() => void (cur !== "requests" && secretNow()?.at === NEED_HERE && showSecret(null)), [cur]);
   useEffect(() => () => void (secretNow()?.at === NEED_HERE && showSecret(null)), []);
+  // On mobile fullPage, closing the initial category Sheet before picking a page exits Settings.
+  useEffect(() => {
+    if (!fullPage || wide || asked.length > 0 || sheetOpen) return;
+    onClose?.();
+  }, [fullPage, wide, asked.length, sheetOpen, onClose]);
   const canBack = at.length > 1;
-  const nav = { open, back: canBack ? goBack : !wide && fullPage ? onClose : undefined, compact: !wide };
+  const nav = {
+    open,
+    back: canBack ? goBack : !wide && fullPage ? onClose : undefined,
+    compact: !wide,
+    toggleSheet: !wide ? () => setSheetOpen((o) => !o) : undefined,
+    sheetOpen: !wide ? sheetOpen : undefined,
+  };
+  const mobileSheet = (
+    <Sheet
+      open={sheetOpen}
+      setOpen={setSheetOpen}
+      size="half"
+      name="phone"
+      head={GRIP + 34}
+      from={() => canPull}
+      label={t("nav.me")}
+      onHeight={setSheetH}
+    >
+      <div data-settings-sheet="" className="absolute inset-0 flex flex-col">
+        <div className="flex h-[34px] shrink-0 items-end justify-between px-3.5">
+          <span className="pb-1 text-xs font-medium text-ink-3">{t("nav.me")}</span>
+          {onClose && (
+            <button type="button" onClick={onClose} className="g-press -mr-1 pb-1 text-xs text-ink-3 hover:text-ink">
+              {t("nav.back")}
+            </button>
+          )}
+        </div>
+        <div className="no-bar relative min-h-0 flex-1 overflow-y-auto px-2 pb-4">{list}</div>
+      </div>
+    </Sheet>
+  );
   const pane = (
     <div key={at.join(" ")} className={cn("flex min-h-0 flex-1 flex-col", (at.length > 1 || back) && "g-slide")} data-dir={back ? "back" : undefined}>
       <Nav.Provider value={nav}>
@@ -395,7 +434,7 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
     </div>
   );
   return (
-    <div ref={root} className="settings-scope relative flex min-h-0 flex-1 flex-col bg-paper">
+    <div ref={root} className={cn("settings-scope relative flex min-h-0 flex-1 flex-col", hasPage ? "pointer-events-auto bg-paper" : "pointer-events-none")}>
       {fullPage ? <h1 className="sr-only">{t("nav.me")}</h1> : <Dialog.Title className="sr-only">{t("nav.me")}</Dialog.Title>}
       {wide ? (
         fullPage ? (
@@ -447,65 +486,11 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
       ) : (
         <div
           data-settings-mobile=""
-          className="relative flex min-h-0 flex-1 flex-col bg-paper"
-          onClickCapture={sheetOpen ? (e) => !(e.target as Element).closest?.("[data-settings-sheet], [data-settings-dock], .page-head") && setSheetOpen(false) : undefined}
+          className={cn("relative flex min-h-0 flex-1 flex-col", hasPage ? "pointer-events-auto bg-paper" : "pointer-events-none")}
+          onClickCapture={hasPage && sheetOpen ? (e) => !(e.target as Element).closest?.("[data-settings-sheet], [data-mobile-capsule], .page-head") && setSheetOpen(false) : undefined}
         >
-          {pane}
-          <Sheet
-            open={sheetOpen}
-            setOpen={setSheetOpen}
-            size="half"
-            name="settings-phone"
-            head={GRIP + 34}
-            from={() => true}
-            label={t("nav.me")}
-            onHeight={setSheetH}
-          >
-            <div data-settings-sheet="" className="absolute inset-0 flex flex-col">
-              <div className="flex h-[34px] shrink-0 items-end justify-between px-3.5">
-                <span className="pb-1 text-xs font-medium text-ink-3">{t("nav.me")}</span>
-                {onClose && (
-                  <button type="button" onClick={onClose} className="g-press -mr-1 pb-1 text-xs text-ink-3 hover:text-ink">
-                    {t("nav.back")}
-                  </button>
-                )}
-              </div>
-              <div className="no-bar relative min-h-0 flex-1 overflow-y-auto px-2 pb-4">{list}</div>
-            </div>
-          </Sheet>
-          <div
-            data-settings-dock=""
-            {...{ [PULL]: "" }}
-            className="mobile-capsule float fixed z-50 flex items-center gap-1.5 bg-paper px-2 py-1 text-sm text-ink select-none"
-          >
-            <button
-              type="button"
-              aria-label={t("nav.sidebar")}
-              aria-pressed={sheetOpen}
-              onClick={() => setSheetOpen((o) => !o)}
-              className={cn("g-press grid size-8 shrink-0 place-items-center rounded-lg text-ink-2 pointer-coarse:size-9", sheetOpen ? "g-picked text-ink" : "hover:g-picked")}
-            >
-              <Bars size={17} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setSheetOpen((o) => !o)}
-              className="g-press flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left text-sm font-medium text-ink pointer-coarse:min-h-9"
-            >
-              <span className="min-w-0 truncate">{currentTitle}</span>
-            </button>
-            {onClose && (
-              <button
-                type="button"
-                aria-label={t("nav.back")}
-                onClick={onClose}
-                className="g-press flex h-9 shrink-0 items-center gap-0.5 rounded-full px-3 text-xs font-medium text-ink-2 hover:g-picked hover:text-ink pointer-coarse:h-10"
-              >
-                <ChevronLeft size={15} className="-ml-0.5 shrink-0" />
-                {t("nav.back")}
-              </button>
-            )}
-          </div>
+          {hasPage && pane}
+          {fullPage && typeof document !== "undefined" ? createPortal(mobileSheet, document.body) : mobileSheet}
         </div>
       )}
     </div>
@@ -880,6 +865,16 @@ function Head({ name, figures, keys, avatar }: { name: ReactNode; figures?: Reac
         <div className="flex min-w-0 items-center gap-2">
           <span className={cn("min-w-0 flex-1 leading-tight font-semibold break-words", nav.compact ? "text-base" : "text-[18px]")}>{name}</span>
           {keys}
+          {nav.compact && nav.toggleSheet && (
+            <IconKey
+              label={t("nav.sidebar")}
+              aria-pressed={!!nav.sheetOpen}
+              onClick={nav.toggleSheet}
+              className={cn("-mr-1 size-8 shrink-0 text-ink-2", nav.sheetOpen && "g-picked text-ink")}
+            >
+              <Bars size={17} />
+            </IconKey>
+          )}
         </div>
         {figures && <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-3 tabular-nums">{figures}</div>}
       </div>
