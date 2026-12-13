@@ -3,7 +3,7 @@
 // behavior (pinned [≡], horizontally scrollable priority strip: Inbox, Search, Plus, compact
 // Quota/Usage, Terminal, File Manager, Settings, and low-priority Game + VersionKey at the tail).
 import { Gauge, Search, Settings } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Agent, HomeWindow } from "./api/types.gen";
 import { barRows, quotaTone } from "./chat/meters";
 import { useApps, useHostAccess, useMe, useUpdate, versionShown } from "./data";
@@ -145,10 +145,20 @@ export type DockActive = "sheet" | "usage" | "files" | "term" | "settings" | nul
 const DOCK_KEY =
   "group g-press relative flex h-8 min-w-8 shrink-0 items-center justify-center rounded-lg px-2 text-ink-2 outline-none transition-colors duration-(--dur-1) hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:h-9 pointer-coarse:min-w-9";
 
+/** Mobile dock search bar state: turns the entire bottom capsule into a composer-style search bar. */
+export type DockSearch = {
+  query: string;
+  onChange: (v: string) => void;
+  onBack: () => void;
+  onSubmit: () => void;
+  onKeyDown: (e: ReactKeyboardEvent<HTMLInputElement>) => void;
+};
+
 /** Sheet/header tools unified into the horizontally scrollable mobile bottom dock. */
 export type DockExtras = {
   inbox?: ReactNode;
   searching?: boolean;
+  searchState?: DockSearch;
   onSearch?: () => void;
   onSettings?: () => void;
   onSettingsAhead?: () => void;
@@ -268,9 +278,12 @@ function DockPager({ items }: { items: PagerItem[] }) {
   );
 }
 
+const PINNED_GRADIENT =
+  "g-press relative grid w-13 shrink-0 place-items-center rounded-l-(--phone-dock-radius) bg-[linear-gradient(135deg,var(--wave-a),var(--wave-deep))] text-[#fff] outline-none transition-[filter,opacity] duration-(--dur-1) focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset";
+
 /** Single-row permanent mobile bottom dock interior:
- *  Pinned [≡ Sessions] | horizontal snap-paginated priority rail (DockPager):
- *  [Inbox] [Terminal >_] [Settings] [Compact Quota/Usage] [Search] [File Manager] [Game] [VersionKey] */
+ *  - Home (`homeTint`): Pinned gradient [≡ Sessions] | [Inbox] [Terminal] [Settings] [Quota] [Search] [Files] [Game] [Version]
+ *  - Pulled up from Chat (`!homeTint`): Pinned gradient [⚙ Settings] | [Inbox] [Terminal] [≡ Sessions] [Quota] [Search] [Files] [Game] [Version] */
 export function MobileDockBar({
   active = null,
   homeTint = false,
@@ -292,6 +305,7 @@ export function MobileDockBar({
 }: MobileDockProps) {
   useLang();
   const listActive = active === "sheet";
+  const pinSettings = !homeTint && !!onSettings;
   const items: PagerItem[] = [];
   if (inbox) items.push({ k: "inbox", el: inbox });
   if (onTerm) {
@@ -315,7 +329,26 @@ export function MobileDockBar({
       ),
     });
   }
-  if (onSettings) {
+  if (pinSettings) {
+    if (onList) {
+      items.push({
+        k: "sheet",
+        el: (
+          <button
+            type="button"
+            data-dock-key="sheet"
+            aria-label={t("nav.sidebar")}
+            aria-pressed={listActive}
+            title={t("nav.sidebar")}
+            onClick={onList}
+            className={cn(DOCK_KEY, listActive && "g-picked text-ink")}
+          >
+            <Bars size={18} />
+          </button>
+        ),
+      });
+    }
+  } else if (onSettings) {
     items.push({
       k: "settings",
       el: (
@@ -415,30 +448,46 @@ export function MobileDockBar({
     el: <VersionKey version={version} phone big={false} newer={newer} onHistory={onHistory} />,
   });
 
+  const hasPinned = pinSettings || !!onList;
+
   return (
     <div data-mobile-dock="" className="flex min-w-0 flex-1 items-stretch">
-      {onList && (
+      {pinSettings ? (
         <button
           type="button"
-          data-dock-key="sheet"
-          aria-label={t("nav.sidebar")}
-          aria-pressed={listActive}
-          title={t("nav.sidebar")}
-          onClick={onList}
-          className={cn(
-            "g-press grid w-13 shrink-0 place-items-center rounded-l-(--phone-dock-radius) outline-none transition-colors duration-(--dur-1) focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset",
-            homeTint ? "bg-(--wave-deep) text-[#fff]" : listActive ? "text-ink" : "text-ink-2 hover:text-ink",
-          )}
+          data-dock-key="settings"
+          aria-label={t("nav.me")}
+          aria-pressed={active === "settings"}
+          title={t("nav.me")}
+          onClick={onSettings}
+          onPointerEnter={onSettingsAhead}
+          onPointerDown={onSettingsAhead}
+          onFocus={onSettingsAhead}
+          className={cn(PINNED_GRADIENT, active === "settings" && "brightness-95")}
         >
-          <span
-            className={cn(
-              "grid size-8 place-items-center rounded-lg transition-colors duration-(--dur-1) pointer-coarse:size-9",
-              !homeTint && (listActive ? "g-picked" : "hover:g-picked"),
-            )}
+          <Settings size={19} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+      ) : (
+        onList && (
+          <button
+            type="button"
+            data-dock-key="sheet"
+            aria-label={t("nav.sidebar")}
+            aria-pressed={listActive}
+            title={t("nav.sidebar")}
+            onClick={onList}
+            className={cn(PINNED_GRADIENT, listActive && "brightness-95")}
           >
             <Bars size={20} />
-          </span>
-        </button>
+          </button>
+        )
+      )}
+      {hasPinned && (
+        <span
+          aria-hidden
+          data-dock-seam=""
+          className="pointer-events-none relative w-1.5 shrink-0 bg-[linear-gradient(to_right,color-mix(in_srgb,var(--wave-deep)_16%,transparent),transparent)]"
+        />
       )}
       <DockPager items={items} />
     </div>

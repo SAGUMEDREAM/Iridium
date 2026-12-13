@@ -2,7 +2,7 @@
 // composer and home bar (styles.css --phone-dock-*) so opening any sheet, settings page, or
 // FileWindow never changes the bottom bar's width, height, position, corners, or controls.
 // Strictly two mobile bottom states exist: the chat composer, or this fixed unified dock.
-import { Archive, ArchiveRestore } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, ArrowUp } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Need, Status } from "./api/types.gen";
@@ -16,7 +16,7 @@ import { createAt } from "./places";
 import { openUsage, useRoute, type Route } from "./route";
 import { useList } from "./store";
 import { hideTerm, openTermAt, useTermOpen } from "./tty/open";
-import { cn, PHONE, useMedia, usePresence, useSure } from "./ui";
+import { cn, IconKey, PHONE, useMedia, usePresence, useSure } from "./ui";
 
 export const SWIPE_CLOSE_PX = 36;
 const DRAG_SLOP_PX = 6;
@@ -479,6 +479,36 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
     </div>
   );
 
+  const searchBar =
+    sheetOpen && !topOpen && dockExtras?.searching && dockExtras.searchState ? (
+      <div key="search" data-capsule-state="search" data-dock-search="" className="flex min-w-0 flex-1 items-center gap-0.5 px-2 py-1">
+        <IconKey label={t("nav.back")} onClick={dockExtras.searchState.onBack}>
+          <ArrowLeft size={17} />
+        </IconKey>
+        <input
+          autoFocus
+          role="combobox"
+          aria-controls="jump-list"
+          aria-label={t("nav.search")}
+          placeholder={t("nav.search")}
+          data-keep="jump"
+          value={dockExtras.searchState.query}
+          onChange={(e) => dockExtras.searchState!.onChange(e.target.value)}
+          onKeyDown={dockExtras.searchState.onKeyDown}
+          className="no-ring h-full min-w-0 flex-1 bg-transparent px-1 text-base text-ink placeholder:text-ink-3 pointer-coarse:text-md"
+        />
+        <button
+          type="button"
+          aria-label={t("nav.search")}
+          disabled={!dockExtras.searchState.query.trim()}
+          onClick={dockExtras.searchState.onSubmit}
+          className="g-press grid size-8 shrink-0 place-items-center rounded-full bg-ink text-paper disabled:opacity-20 pointer-coarse:size-9"
+        >
+          <ArrowUp size={16} strokeWidth={2.2} />
+        </button>
+      </div>
+    ) : null;
+
   return createPortal(
     <div
       ref={setRefs}
@@ -492,7 +522,7 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
         inWindow ? "z-55" : "z-45",
       )}
     >
-      {dock}
+      {searchBar ?? dock}
     </div>,
     portalTarget,
   );

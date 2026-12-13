@@ -22,6 +22,7 @@ import { beginDockSwap, closeWindows, FileWindow, openWindows } from "./file-win
 import { ChangelogMount } from "./home/version";
 import { MobileCapsule } from "./mobilecapsule";
 import type { DockExtras } from "./mobiledock";
+import type { JumpBridge } from "./jump";
 import { FileBrowserHandle, loadFileBrowser, warmFileBrowser } from "./filebrowser-trigger";
 import { t, useLang } from "./i18n";
 import { onAppTheme, painted } from "./irapp";
@@ -344,6 +345,7 @@ export function App() {
   const setSheet = (o: boolean) => {
     setPulled(null);
     setSheetOut(o);
+    if (!o) setJumping(false);
   };
 
   // Chat to chat on a computer, the main pane swaps quickly, drifting the way the sidebar lists them.
@@ -370,6 +372,8 @@ export function App() {
   // The jump box, in the sidebar (the user, 2026-11-06); on a phone ⌘K brings the sheet out too, and
   // ⌘\ brings it out or puts it away; on a computer with the sidebar shut, it opens it.
   const [jumping, setJumping] = useOver("jumping", params.get("open") === "jump");
+  const [jumpQuery, setJumpQuery] = useOver("jump", "");
+  const jumpBridge = useRef<JumpBridge | null>(null);
   const jumpingNow = useRef(jumping);
   jumpingNow.current = jumping;
   useEffect(() => {
@@ -533,6 +537,13 @@ export function App() {
     ? {
         inbox: <InboxKey dock selected={open ?? ""} onSelect={onSelect} onConfirm={onConfirm} chatCode={chatCode} active={inboxActive} onToggleSheet={onInboxSheet} />,
         searching: jumping,
+        searchState: {
+          query: jumpQuery,
+          onChange: setJumpQuery,
+          onBack: () => setJumping(false),
+          onSubmit: () => jumpBridge.current?.submit(),
+          onKeyDown: (e) => jumpBridge.current?.keyDown(e),
+        },
         onSearch: onDockSearch,
         onSettings: onMe,
         onSettingsAhead: loadPanels,
@@ -553,7 +564,16 @@ export function App() {
       searching={jumping}
       search={
         <Suspense>
-          <Jump phone={phone} close={() => setJumping(false)} tree={tree} open={open} chatCode={chatCode} />
+          <Jump
+            phone={phone}
+            query={phone ? jumpQuery : undefined}
+            onQuery={phone ? setJumpQuery : undefined}
+            bridgeRef={phone ? jumpBridge : undefined}
+            close={() => setJumping(false)}
+            tree={tree}
+            open={open}
+            chatCode={chatCode}
+          />
         </Suspense>
       }
       onSearch={() => setJumping((j) => !j)}

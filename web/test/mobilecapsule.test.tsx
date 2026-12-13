@@ -512,7 +512,8 @@ describe("MobileCapsule States A, B, and C", () => {
 
     const keys = [...rail.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
     expect(keys).toEqual(["inbox", "term", "settings", "quota", "search", "files", "game", "version"]);
-    expect(cap.querySelector<HTMLElement>("[data-dock-key='sheet']")?.className).toContain("bg-(--wave-deep)");
+    expect(cap.querySelector<HTMLElement>("[data-dock-key='sheet']")?.className).toContain("var(--wave-deep)");
+    expect(cap.querySelector("[data-dock-seam]")).not.toBeNull();
 
     act(() => rail.querySelector<HTMLButtonElement>("[data-dock-key='search']")!.click());
     expect(searched).toBe(1);
@@ -520,5 +521,94 @@ describe("MobileCapsule States A, B, and C", () => {
     act(() => rail.querySelector<HTMLButtonElement>("[data-dock-key='settings']")!.click());
     expect(openedSettings).toBe(1);
     expect(sheetCloses).toBe(1);
+  });
+
+  test("pulled up from a Chat, bottom dock pins gradient Settings on the left and keeps list key in rail", () => {
+    stubMedia({ phone: true });
+    queryClient.setQueryData(["me"], { ...ME, local: true, shell: true });
+    queryClient.setQueryData(["apps"], { apps: [{ id: "h1", name: "host", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
+    let openedSettings = 0;
+    let sheetCloses = 0;
+    draw(
+      <MobileCapsule
+        under={{ name: "chat", id: "ch1" }}
+        onConfirm={() => {}}
+        sheetOpen
+        onSheet={() => { sheetCloses++; }}
+        dockExtras={{
+          inbox: <button type="button" data-dock-key="inbox">inbox</button>,
+          onSearch: () => {},
+          onSettings: () => { openedSettings++; },
+        }}
+      />,
+    );
+
+    const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
+    const rail = cap.querySelector<HTMLElement>("[data-dock-rail]")!;
+    // Settings is pinned outside the rail with the same wave gradient as Home.
+    expect(rail.querySelector("[data-dock-key='settings']")).toBeNull();
+    const pinnedSettings = cap.querySelector<HTMLButtonElement>("[data-dock-key='settings']")!;
+    expect(pinnedSettings).not.toBeNull();
+    expect(pinnedSettings.className).toContain("var(--wave-deep)");
+    expect(cap.querySelector("[data-dock-seam]")).not.toBeNull();
+
+    const keys = [...rail.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
+    expect(keys).toEqual(["inbox", "term", "sheet", "quota", "search", "files", "game", "version"]);
+
+    act(() => pinnedSettings.click());
+    expect(openedSettings).toBe(1);
+    expect(sheetCloses).toBe(1);
+  });
+
+  test("in search mode, MobileCapsule transforms into a composer-style search bar with back and send keys", () => {
+    stubMedia({ phone: true });
+    let backed = 0;
+    let submitted = 0;
+    function Harness() {
+      const [q, setQ] = useState("");
+      return (
+        <MobileCapsule
+          under={{ name: "chat", id: "ch1" }}
+          onConfirm={() => {}}
+          sheetOpen
+          onSheet={() => {}}
+          dockExtras={{
+            searching: true,
+            searchState: {
+              query: q,
+              onChange: setQ,
+              onBack: () => { backed++; },
+              onSubmit: () => { submitted++; },
+              onKeyDown: () => {},
+            },
+            onSearch: () => {},
+            onSettings: () => {},
+          }}
+        />
+      );
+    }
+    draw(<Harness />);
+
+    const bar = document.querySelector<HTMLElement>("[data-dock-search]")!;
+    expect(bar).not.toBeNull();
+    expect(document.querySelector("[data-dock-rail]")).toBeNull();
+
+    const backBtn = bar.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.back")}"]`)!;
+    const sendBtn = bar.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.search")}"]`)!;
+    const input = bar.querySelector<HTMLInputElement>("input")!;
+    expect(sendBtn.disabled).toBe(true);
+
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setter.call(input, "iridium");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(sendBtn.disabled).toBe(false);
+
+    act(() => sendBtn.click());
+    expect(submitted).toBe(1);
+
+    act(() => backBtn.click());
+    expect(backed).toBe(1);
   });
 });
