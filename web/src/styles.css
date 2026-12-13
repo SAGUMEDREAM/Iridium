@@ -544,13 +544,15 @@ body {
   );
 }
 
-/* Phone sessions sheet: coaxial with the bottom dock, concentric corners, anchored 8px above it. */
+/* Phone bottom sheet (sessions & settings): flush against left, right, and bottom edges with
+   only a crisp top hairline; reserves room inside for the floating bottom bar. */
 .phone-sheet {
-  left: var(--phone-dock-x);
-  right: var(--phone-dock-r-x);
-  bottom: var(--phone-stage-foot);
-  border-radius: var(--phone-dock-radius);
-  max-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - var(--phone-stage-foot));
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-top: 0.5px solid var(--edge);
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  max-height: 100dvh;
   overscroll-behavior: contain;
 }
 

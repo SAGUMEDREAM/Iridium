@@ -391,16 +391,27 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
       {wide ? (
         fullPage ? (
           <div data-settings-desktop="" className="flex min-h-0 flex-1 bg-paper">
-            <aside className="relative flex w-[max(236px,min(var(--sidebar-w,272px),320px))] shrink-0 flex-col border-r border-rail-edge bg-rail select-none [--row-bg:var(--rail)]">
-              <div data-app-drag className="flex h-12 shrink-0 items-center gap-1.5 px-2.5">
-                {onClose && (
-                  <IconKey label={t("nav.back")} onClick={onClose} className="size-8 shrink-0">
-                    <ChevronLeft size={17} />
-                  </IconKey>
-                )}
+            <aside className="relative flex w-[max(220px,var(--sidebar-w,292px))] shrink-0 flex-col border-r border-rail-edge bg-rail select-none [--row-bg:var(--rail)]">
+              <div data-app-drag className="flex h-12 shrink-0 items-center gap-1.5 px-3">
                 <span className="min-w-0 truncate text-sm font-semibold text-ink">{t("nav.me")}</span>
               </div>
               <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-1">{list}</div>
+              {onClose && (
+                <div className="flex h-14 shrink-0 items-center px-2 pointer-coarse:h-16">
+                  <button
+                    type="button"
+                    data-settings-return=""
+                    aria-label={t("nav.back")}
+                    onClick={onClose}
+                    className="g-press flex h-11 w-full min-w-0 items-center gap-2.5 rounded-full pr-3 pl-1.5 text-left hover:g-picked pointer-coarse:h-12 pointer-coarse:pl-2"
+                  >
+                    <span className="g-disc grid size-8 shrink-0 place-items-center rounded-full text-ink-2">
+                      <ChevronLeft size={16} />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-md text-ink">{t("nav.back")}</span>
+                  </button>
+                </div>
+              )}
             </aside>
             <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-paper">{pane}</div>
           </div>
@@ -439,7 +450,6 @@ export function SettingsWindow({ tab, theme, setTheme, onClose, fullPage = false
               <div className="no-bar relative min-h-0 flex-1 overflow-y-auto px-2 pb-4">{list}</div>
             </div>
           </Sheet>
-          <div aria-hidden className="phone-stage-veil z-45" />
           <div
             data-settings-dock=""
             {...{ [PULL]: "" }}

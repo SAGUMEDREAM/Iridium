@@ -108,7 +108,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
     setSized(sizeIs);
     // Where its top is seen now, as px above the window's foot (a glide under way, from there).
     const box = live === null && open ? panel.current?.getBoundingClientRect() : undefined;
-    glideFrom.current = box ? box.height : null;
+    glideFrom.current = box ? innerHeight - box.top : null;
   }
   useLayoutEffect(() => {
     const el = panel.current;
@@ -160,14 +160,8 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
     let travel = 0; // from the conversation: px the finger went up past LOG.DEAD
     let last = { y: 0, t: 0, v: 0 };
     const height = () => panel.current?.offsetHeight || innerHeight / 2;
-    // How tall it may be made: up to the chat's top bar's lower edge, keeping the 8px seam above the dock.
-    const dockFoot = () => {
-      const el = panel.current;
-      if (!el) return 78;
-      const b = parseFloat(getComputedStyle(el).bottom);
-      return Number.isFinite(b) ? b : 78;
-    };
-    const roof = () => Math.max(LOW, innerHeight - (document.querySelector("main header")?.getBoundingClientRect().bottom ?? 0) - dockFoot() - 8);
+    // How tall it may be made: up to the chat's top bar's lower edge (none: the window's top).
+    const roof = () => innerHeight - (document.querySelector("main header")?.getBoundingClientRect().bottom ?? 0);
     // As tall as what it holds: its grip, its foot and what is in its body.
     const fits = () => {
       const el = panel.current;
@@ -369,13 +363,14 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       aria-label={label}
       inert={!open && drag === null}
       className={cn(
-        "phone-sheet g-sheet vt-drawer group/sheet fixed z-40 flex flex-col overflow-hidden bg-paper shadow-[var(--shadow-float)] [-webkit-touch-callout:none]",
+        "phone-sheet g-sheet vt-drawer group/sheet fixed z-40 flex flex-col overflow-hidden bg-paper pb-(--phone-stage-foot) [-webkit-touch-callout:none]",
+        // Up to the window's top: under the status bar, its corners square and top hairline dropped.
+        (size === "full" || (live === null && grown >= 0.99)) && "rounded-t-none border-t-0 pt-[env(safe-area-inset-top)]",
         drag !== null && "[transition:none]",
-        out === 0 && "shadow-none",
       )}
-      // Shut, translated cleanly past the bottom dock and its shadow.
+      // Shut, past its own height.
       data-sizing={armed || undefined}
-      style={{ transform: `translateY(calc(${1 - out} * (100% + var(--phone-stage-foot) + 24px)))`, height }}
+      style={{ transform: `translateY(calc(${(1 - out) * 100}% + ${(1 - out) * 20}px))`, height }}
     >
       {/* What it holds scrolls, with no bar; as tall as it, the one sized to fit. */}
       <div ref={body} className={cn("relative min-h-0", fixed && "flex-1", size === "fit" && "no-bar overflow-y-auto overscroll-contain")}>
