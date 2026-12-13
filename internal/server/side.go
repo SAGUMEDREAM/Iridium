@@ -523,19 +523,60 @@ func (s *Server) sideRow(p person, in sideInput, id string, lamp api.Status, unr
 		r.Agent = cmp.Or(kind(x.Agents[0]), r.Agent)
 	}
 	if r.Face == "" && len(x.Agents) > 1 {
-		for _, a := range x.Agents[:2] {
-			r.Agents = append(r.Agents, kind(a))
+		seen := map[string]bool{}
+		for _, a := range x.Agents {
+			ag := kind(a)
+			var face, key string
 			if v := in.faces[a.Session]; v != "" {
-				r.Faces = append(r.Faces, "/v1/internal/channels/"+url.PathEscape(a.Session)+"/avatar?v="+v)
+				face = "/v1/internal/channels/" + url.PathEscape(a.Session) + "/avatar?v=" + v
+				key = "v:" + v
 			} else if a.Avatar != "" {
-				r.Faces = append(r.Faces, a.Avatar)
+				face = a.Avatar
+				key = sideFaceToken(a.Avatar)
+			} else if _, known := in.faces[a.Session]; known || len(in.faces) == 0 {
+				key = "logo:" + string(ag)
 			} else {
-				r.Faces = append(r.Faces, "")
+				key = "id:" + a.Session
+			}
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			r.Agents = append(r.Agents, ag)
+			r.Faces = append(r.Faces, face)
+			if len(r.Faces) >= 4 {
+				break
 			}
 		}
 	}
 	r.Where = in.ws[x.Workspace]
 	return r
+}
+
+// sideFaceToken extracts an immutable content-hash token ("v:<hash>") from a face URL when its
+// ?v= query parameter carries one (matching web/src/piccache.tsx picToken), else returns raw.
+func sideFaceToken(raw string) string {
+	u, err := url.Parse(raw)
+	if err == nil {
+		if v := u.Query().Get("v"); isFaceHash(v) {
+			return "v:" + v
+		}
+	}
+	return raw
+}
+
+func isFaceHash(v string) bool {
+	s := strings.TrimPrefix(v, "g")
+	if len(s) < 12 {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
 }
 
 // faceURL is where row x's face is had, as its row draws it (web/src/sidebar.tsx RowFace): its

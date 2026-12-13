@@ -4,7 +4,8 @@
 import { useState, useSyncExternalStore, type ReactNode, type SyntheticEvent } from "react";
 import type { Agent } from "../../api/types.gen";
 import { useApps } from "../../data";
-import { hasPicCame, keepPicBitmap, keptPicAny, keptPicExact, KeptBitmap, notePicCame } from "../../piccache";
+import { stackShadow, stackSlots, type StackSlot } from "../../facestack";
+import { hasPicCame, keepPicBitmap, keptPicAny, keptPicExact, KeptBitmap, notePicCame, picToken } from "../../piccache";
 import { useCarried } from "../../store";
 import { opened } from "../../stream";
 import { appPrefix, loginID, who } from "../../who";
@@ -203,23 +204,65 @@ export function AgentPic({ member, avatar, agent, size, logo }: { member: string
  *  known otherwise (Face's src: one another Iridium runs, a node's channel's, as its row gives it). */
 export type StackMember = { id: string; agent: Agent; src?: string };
 
+/** Identity key of a stack member's effective face, used to deduplicate identical avatars
+ *  (same content-addressed image/glyph version, same explicit URL, or same fallback agent logo). */
+export function stackFaceKey(m: StackMember, faces?: Record<string, string>): string {
+  if (m.src !== undefined) {
+    return m.src ? picToken(m.src) : `logo:${m.agent}`;
+  }
+  const own = faces?.[m.id];
+  if (own === "") return `logo:${m.agent}`;
+  if (own !== undefined) return `v:${own}`;
+  return `id:${m.id}`;
+}
+
+/** First up to `limit` members with distinct effective faces, preserving order. */
+export function stackDistinct(members: StackMember[], faces?: Record<string, string>, limit = 4): StackMember[] {
+  const seen = new Set<string>();
+  const out: StackMember[] = [];
+  for (const m of members) {
+    const k = stackFaceKey(m, faces);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(m);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+export { stackShadow, stackSlots, type StackSlot };
+
 /** A channel of several agents with no face of its own (kumo's channels: the user, 2026-11-16):
- *  its first two agents' own faces (their models'), one at the top left, one at the bottom right
- *  over it, in a box size across; one alone, its face. */
+ *  up to four agents with distinct faces (1 full, 2 diagonal, 3–4 tilted organic cluster) in a box
+ *  size across. */
 export function FaceStack({ members, size }: { members: StackMember[]; size: number }) {
-  const [a, b] = members;
-  if (!a) return null;
-  if (!b) return <Face id={a.id} agent={a.agent} src={a.src} size={size} logo={Math.round(size * 0.57)} />;
-  const each = Math.round(size * 0.66);
-  const disc = (m: typeof a, at: string) => (
-    <span className={cn("absolute grid place-items-center rounded-face bg-disc", at)} style={{ width: each, height: each, boxShadow: "inset 0 0 0 0.5px var(--disc-edge), 0 0 0 1.5px var(--row-bg, var(--paper))" }}>
-      <Face id={m.id} agent={m.agent} src={m.src} size={each} logo={Math.round(each * 0.62)} />
-    </span>
-  );
+  const faces = useCarried<Record<string, string>>("faces");
+  const shown = stackDistinct(members, faces, 4);
+  if (!shown.length) return null;
+  if (shown.length === 1) {
+    const a = shown[0]!;
+    return (
+      <span className="g-disc grid shrink-0 place-items-center rounded-face" style={{ width: size, height: size }}>
+        <Face id={a.id} agent={a.agent} src={a.src} size={size} logo={Math.round(size * 0.57)} />
+      </span>
+    );
+  }
+  const slots = stackSlots(shown.length, size);
+  const shadow = stackShadow(size);
   return (
     <span className="relative block shrink-0" style={{ width: size, height: size }}>
-      {disc(a, "top-0 left-0")}
-      {disc(b, "right-0 bottom-0")}
+      {shown.map((m, i) => {
+        const slot = slots[i]!;
+        return (
+          <span
+            key={`${m.id}:${i}`}
+            className="absolute grid place-items-center rounded-face bg-disc"
+            style={{ left: slot.left, top: slot.top, width: slot.size, height: slot.size, boxShadow: shadow }}
+          >
+            <Face id={m.id} agent={m.agent} src={m.src} size={slot.size} logo={Math.round(slot.size * 0.62)} />
+          </span>
+        );
+      })}
     </span>
   );
 }

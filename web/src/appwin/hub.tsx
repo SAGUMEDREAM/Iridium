@@ -12,6 +12,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { stackShadow, stackSlots } from "../facestack";
 import { cn, MENU_ITEM, MenuPortal, SureKey, Tip, usePointAnchor } from "../ui";
 import { WinKeyPair } from "../winkey";
 import { ask, followTheme, onAnswer, whenReady } from "./bridge";
@@ -161,24 +162,40 @@ function HubRow({
         ? `${row.last.nick}: ${row.last.text}`
         : row.last.text
     : "";
+  const hubFaces = row.faces?.slice(0, 4);
   const face = row.face ? (
     <img src={row.face} alt="" draggable={false} className="size-9 rounded-face object-cover" />
-  ) : row.faces?.length ? (
-    <span className="relative block size-9 shrink-0">
-      {row.faces.slice(0, 2).map((f, i) => (
-        <span
-          key={i}
-          className={cn("absolute grid size-6 place-items-center overflow-hidden rounded-face bg-fill", i ? "right-0 bottom-0" : "top-0 left-0")}
-          style={{ boxShadow: "0 0 0 1.5px var(--paper)" }}
-        >
-          {f ? (
-            <img src={f} alt="" draggable={false} className="size-6 object-cover" />
-          ) : (
-            <span className="text-[10px] font-semibold text-ink-2">{[...(row.title || "?")][0]?.toUpperCase()}</span>
-          )}
+  ) : hubFaces?.length === 1 ? (
+    hubFaces[0] ? (
+      <img src={hubFaces[0]} alt="" draggable={false} className="size-9 rounded-face object-cover" />
+    ) : (
+      <span className="text-sm font-semibold text-ink-2">{[...(row.title || "?")][0]?.toUpperCase()}</span>
+    )
+  ) : hubFaces?.length ? (
+    (() => {
+      const slots = stackSlots(hubFaces.length, 36);
+      const shadow = stackShadow(36);
+      return (
+        <span className="relative block size-9 shrink-0">
+          {hubFaces.map((f, i) => {
+            const slot = slots[i]!;
+            return (
+              <span
+                key={i}
+                className="absolute grid place-items-center overflow-hidden rounded-face bg-fill"
+                style={{ left: slot.left, top: slot.top, width: slot.size, height: slot.size, boxShadow: shadow }}
+              >
+                {f ? (
+                  <img src={f} alt="" draggable={false} className="size-full object-cover" />
+                ) : (
+                  <span className="text-[10px] font-semibold text-ink-2">{[...(row.title || "?")][0]?.toUpperCase()}</span>
+                )}
+              </span>
+            );
+          })}
         </span>
-      ))}
-    </span>
+      );
+    })()
   ) : (
     <span className="text-sm font-semibold text-ink-2">{[...(row.title || "?")][0]?.toUpperCase()}</span>
   );
@@ -194,7 +211,7 @@ function HubRow({
         onClick={() => hubAsk({ op: "open", server: srv.url, id: row.id })}
         className="g-press flex min-w-0 flex-1 items-center gap-3 py-1.5 pl-2 text-left"
       >
-        <span className={cn("relative grid size-9 shrink-0 place-items-center rounded-face", !row.faces?.length && "g-disc")}>
+        <span className={cn("relative grid size-9 shrink-0 place-items-center rounded-face", (!hubFaces?.length || hubFaces.length === 1) && "g-disc")}>
           {face}
           {unread > 0 && (
             <span

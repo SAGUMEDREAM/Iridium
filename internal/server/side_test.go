@@ -226,6 +226,52 @@ func TestSideRowAgents(t *testing.T) {
 	}
 }
 
+func TestSideRowDistinctFaces(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	p := l.s.personOf(caller{Identity: gate.HostIdentity, socket: true})
+	list := []api.Session{
+		{
+			ID:      "many",
+			Channel: true,
+			Agents: []api.ChannelAgent{
+				{Session: "s1", Agent: api.AgentClaude},
+				{Session: "s2", Agent: api.AgentClaude}, // same hash as s1
+				{Session: "r1", Agent: api.AgentClaude, Avatar: "/v1/internal/nodes/otae/avatar?src=%2Fx&v=4033c90a495b"}, // same hash as s1
+				{Session: "s3", Agent: api.AgentCodex}, // no face -> logo:codex
+				{Session: "s4", Agent: api.AgentCodex}, // dup logo:codex
+				{Session: "s5", Agent: api.AgentAgy},
+				{Session: "s6", Agent: api.AgentPi},
+				{Session: "s7", Agent: api.AgentClaude}, // 5th distinct -> capped at 4
+			},
+		},
+	}
+	in := sideInput{
+		list: list,
+		byID: mapOf(list),
+		faces: map[string]string{
+			"s1": "4033c90a495b",
+			"s2": "4033c90a495b",
+			"s3": "",
+			"s4": "",
+			"s5": "aabbccddeeff",
+			"s6": "112233445566",
+			"s7": "77889900aabb",
+		},
+	}
+	r := l.s.sideRow(p, in, "many", api.StatusIdle, nil, nil)
+	wantAgents := []api.Agent{api.AgentClaude, api.AgentCodex, api.AgentAgy, api.AgentPi}
+	wantFaces := []string{
+		"/v1/internal/channels/s1/avatar?v=4033c90a495b",
+		"",
+		"/v1/internal/channels/s5/avatar?v=aabbccddeeff",
+		"/v1/internal/channels/s6/avatar?v=112233445566",
+	}
+	if !slices.Equal(r.Agents, wantAgents) || !slices.Equal(r.Faces, wantFaces) {
+		t.Fatalf("got agents=%v faces=%v, want agents=%v faces=%v", r.Agents, r.Faces, wantAgents, wantFaces)
+	}
+}
+
 // A visible request keeps a folded channel only for its origin. A second agent can keep
 // the same channel for someone else without making it appear twice in their inbox.
 func TestSideWaitingOwners(t *testing.T) {
