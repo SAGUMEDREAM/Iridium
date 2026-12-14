@@ -11,7 +11,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { useCallback, useEffect, useRef, useSyncExternalStore, type KeyboardEventHandler, type ReactNode } from "react";
 import { t } from "./i18n";
-import { PhoneDragHandle, PhoneRestoreKey, setPhonePanelMaximized, usePhonePanelDrag, usePhonePanelMaximized, usePhoneScrollFollow } from "./sheet";
+import { PhoneDragHandle, usePhonePanelDrag, usePhonePanelMaximized, usePhonePanelPull } from "./sheet";
 import { cn, DialogPortal, IconKey, PHONE, useMedia } from "./ui";
 
 /** Mounted FileWindow portal instance tracked for MobileCapsule hosting and swipe-up dismissal. */
@@ -243,9 +243,7 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
     [],
   );
 
-  const contentRef = useRef<HTMLDivElement>(null);
-  const maxBtnRef = useRef<HTMLSpanElement>(null);
-  usePhoneScrollFollow(contentRef, maxBtnRef, canMax, maximized);
+  const { revealed, gestures } = usePhonePanelPull(maximized);
 
   return (
     <DialogPortal keepMounted={keepMounted}>
@@ -260,6 +258,7 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
       />
       <Dialog.Popup ref={setPopup} onKeyDown={onKeyDown} data-win={size} data-maximized={maximized || undefined} className={cn("win g-unfold group/win flex flex-col text-ink outline-none data-closed:pointer-events-none data-closed:z-39 data-ending-style:z-39 [&[hidden]]:hidden!", above ? "z-70" : "z-50", className)}>
         <div
+          {...gestures}
           className={cn(
             "relative flex min-h-0 flex-1 flex-col overflow-hidden bg-paper",
             phone
@@ -269,15 +268,10 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
               : "rounded-xl shadow-(--shadow-float)",
           )}
         >
-          {canMax && !maximized && <PhoneDragHandle onExpand={() => setPhonePanelMaximized(true)} expandRef={maxBtnRef} />}
-          <div ref={contentRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          {canMax && (!maximized || revealed) && <PhoneDragHandle maximized={maximized} />}
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
             {children}
             {/* Kept last inside the window so opening focus still lands on the content's own first control. */}
-            {maximized && (
-              <span ref={maxBtnRef} className="absolute top-2.5 right-10.5 z-20 will-change-transform pointer-coarse:top-3 pointer-coarse:right-12">
-                <PhoneRestoreKey onRestore={() => setPhonePanelMaximized(false)} />
-              </span>
-            )}
             <Dialog.Close
               ref={closeBtn}
               data-window-close=""

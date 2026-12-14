@@ -5,11 +5,10 @@
 // brings it out, the Ir pressed again puts it away; Esc does too; a swipe up on a composer or the
 // home's foot brings it (PULL). A chat bar's Ir goes home (irkey.tsx; kumo, 2026-12-08).
 // With no chat open it stays out, the whole window. While searching it stands taller, for the
-// keyboard. Its head, the row of its keys (no grip drawn, kumo 2026-11-25), dragged up or down sizes it at
+// keyboard. Dragging its grip or the row below it up or down sizes it at
 // once, no hold first, from LOW up to the chat's top bar, what it holds scrolling, with no bar; it
 // stays so on this device. Let go near its first height, it goes back to that.
 import { waveTint } from "./wavehue";
-import { Maximize2, Minimize2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { t } from "./i18n";
 import { motion } from "./motion";
@@ -108,134 +107,96 @@ function finishPhonePanelSizing(el: HTMLElement, reset: () => void) {
   el.style.removeProperty("transition");
 }
 
-const WIN_DRAG_HEAD = 76; // top drag-resize zone on PHONE FileWindow (28px handle + 48px header)
+const WIN_DRAG_HEAD = 76; // 28px handle + 48px header
+const PULL_GRIP = 28; // one handle height
 
-/** Moves a mobile panel's expand/restore button upward 1:1 with the panel's vertical scroll so
- *  it scrolls naturally with content instead of staying pinned at the top edge. */
-export function usePhoneScrollFollow(
-  rootRef: RefObject<HTMLElement | null>,
-  targetRef: RefObject<HTMLElement | null>,
-  enabled: boolean,
-  key?: unknown,
-) {
-  useLayoutEffect(() => {
-    const root = rootRef.current;
-    const target = targetRef.current;
-    if (!enabled || !root || !target) {
-      if (target) {
-        target.style.transform = "";
-        target.style.pointerEvents = "";
+/** In fullscreen a pull from the top reveals the grip. Only a new pull on the
+ *  grip can restore the saved height, so a long scroll cannot do both. */
+export function usePhonePanelPull(maximized: boolean) {
+  const [revealed, setRevealed] = useState(false);
+  const start = useRef<{ x: number; y: number; grip: boolean } | null>(null);
+  useEffect(() => {
+    start.current = null;
+    setRevealed(false);
+  }, [maximized]);
+
+  function begin(panel: HTMLElement, target: EventTarget, x: number, y: number) {
+    start.current = null;
+    if (!(target instanceof Element) || !panel.contains(target)) return;
+    const grip = !!target.closest("[data-phone-handle]");
+    if (!grip) {
+      if (y - panel.getBoundingClientRect().top > WIN_DRAG_HEAD || target.closest(`${OWN_MOVES}, input, textarea, [data-window-close]`)) return;
+      for (let el: Element | null = target; el && el !== panel; el = el.parentElement) {
+        if (el.scrollTop > 0) return;
       }
-      return;
     }
-
-    let active: HTMLElement | null = null;
-    const hidden = (el: HTMLElement) => !el.isConnected || el.hidden || !!el.closest("[hidden]");
-    const apply = (y: number) => {
-      const top = Math.max(0, y);
-      target.style.transform = top > 0 ? `translate3d(0, ${-top}px, 0)` : "";
-      const limit = (target.offsetHeight || 28) + 12;
-      target.style.pointerEvents = top >= limit ? "none" : "";
-    };
-    const findScrolled = (): HTMLElement | null => {
-      if (root.scrollTop > 0 && !hidden(root)) return root;
-      for (const el of root.querySelectorAll<HTMLElement>("*")) {
-        if (el.scrollTop > 0 && !hidden(el)) return el;
-      }
-      return null;
-    };
-    const sync = () => {
-      if (active && !hidden(active)) {
-        apply(active.scrollTop);
-        return;
-      }
-      active = findScrolled();
-      apply(active ? active.scrollTop : 0);
-    };
-    const onScroll = (e: Event) => {
-      const el = e.target;
-      if (!(el instanceof HTMLElement)) return;
-      if (el.scrollTop > 0) {
-        active = el;
-        apply(el.scrollTop);
-      } else if (el === active) {
-        apply(0);
-      }
-    };
-
-    sync();
-    root.addEventListener("scroll", onScroll, { capture: true, passive: true });
-    const mo =
-      typeof MutationObserver !== "undefined"
-        ? new MutationObserver(() => {
-            if (active && hidden(active)) {
-              active = null;
-              sync();
-            } else if (!active) {
-              sync();
-            }
-          })
-        : null;
-    mo?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
-    return () => {
-      root.removeEventListener("scroll", onScroll, true);
-      mo?.disconnect();
-      target.style.transform = "";
-      target.style.pointerEvents = "";
-    };
-  }, [rootRef, targetRef, enabled, key]);
+    start.current = { x, y, grip };
+  }
+  function pull(x: number, y: number, released: boolean) {
+    const from = start.current;
+    if (released) start.current = null;
+    if (!from) return;
+    const dy = y - from.y;
+    if (Math.abs(dy) < PULL_GRIP || Math.abs(dy) <= Math.abs(x - from.x)) return;
+    if (!released && (from.grip || dy < 0)) return;
+    start.current = null;
+    if (dy < 0) setRevealed(false);
+    else if (from.grip) setPhonePanelMaximized(false);
+    else setRevealed(true);
+  }
+  const cancel = () => { start.current = null; };
+  const gestures: React.HTMLAttributes<HTMLDivElement> = maximized ? {
+    onTouchStartCapture(e) {
+      const p = e.touches[0];
+      if (e.touches.length !== 1 || !p) return cancel();
+      begin(e.currentTarget, e.target, p.clientX, p.clientY);
+    },
+    onTouchMoveCapture(e) {
+      const p = e.touches[0];
+      if (p) pull(p.clientX, p.clientY, false);
+    },
+    onTouchEndCapture(e) {
+      const p = e.changedTouches[0];
+      if (p) pull(p.clientX, p.clientY, true);
+    },
+    onTouchCancelCapture: cancel,
+    onPointerDownCapture(e) {
+      if (e.pointerType === "mouse" && e.button === 0) begin(e.currentTarget, e.target, e.clientX, e.clientY);
+    },
+    onPointerMoveCapture(e) {
+      if (e.pointerType === "mouse" && e.buttons === 1) pull(e.clientX, e.clientY, false);
+    },
+    onPointerUpCapture(e) {
+      if (e.pointerType === "mouse") pull(e.clientX, e.clientY, true);
+    },
+  } : {};
+  return { revealed, gestures };
 }
 
-/** Centered pill drag handle along the top of every mobile bottom panel (Sheet & FileWindow).
- *  Uses inline [touch-action:none] (not .touch-none) so vertical drag works smoothly without
- *  triggering browser pull-to-refresh or OWN_MOVES exclusion. Optional onExpand puts a compact
- *  expand button at the right end of the handle strip. */
-export function PhoneDragHandle({ onExpand, expandRef }: { onExpand?: () => void; expandRef?: RefObject<HTMLSpanElement | null> }) {
-  return (
-    <div
-      ref={waveTint}
-      data-phone-handle=""
-      className="relative flex h-7 shrink-0 cursor-grab items-center justify-center overflow-hidden [touch-action:none] select-none active:cursor-grabbing"
-    >
-      <span aria-hidden className="h-1.5 w-11 rounded-full bg-[linear-gradient(90deg,var(--wave-a),var(--wave-deep))] opacity-75 transition-[opacity,transform] duration-(--dur-1) group-data-[sizing]/sheet:scale-x-115 group-data-[sizing]/sheet:opacity-100 group-data-[sizing]/win:scale-x-115 group-data-[sizing]/win:opacity-100" />
-      {onExpand && (
-        <span ref={expandRef} className="absolute top-0 right-1.5 flex h-full items-center will-change-transform">
-          <button
-            type="button"
-            data-phone-max="expand"
-            aria-label={t("panel.expand")}
-            onClick={(e) => {
-              e.stopPropagation();
-              onExpand();
-            }}
-            className="g-press grid size-7 cursor-pointer place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink"
-          >
-            <Maximize2 size={14} strokeWidth={2} aria-hidden />
-          </button>
-        </span>
-      )}
-    </div>
-  );
-}
-
-/** Compact restore button tucked into the top-right corner of a maximized mobile panel so the
- *  panel sits flush against the top edge without a drag handle bar. */
-export function PhoneRestoreKey({ onRestore, className }: { onRestore: () => void; className?: string }) {
+export function PhoneDragHandle({ maximized = false }: { maximized?: boolean }) {
+  const lastTap = useRef<number | null>(null);
   return (
     <button
       type="button"
-      data-phone-max="restore"
-      aria-label={t("panel.restore")}
+      ref={waveTint}
+      data-phone-handle=""
+      aria-label={t(maximized ? "panel.restore" : "panel.expand")}
       onClick={(e) => {
-        e.stopPropagation();
-        onRestore();
+        // Keyboard activation is a single click. Touch browsers may send two
+        // separate clicks without a dblclick, even with touch-action disabled.
+        if (e.detail === 0) return setPhonePanelMaximized(!maximized);
+        if (maximized) return;
+        if (lastTap.current !== null && e.timeStamp - lastTap.current <= 350) {
+          lastTap.current = null;
+          setPhonePanelMaximized(true);
+        } else lastTap.current = e.timeStamp;
       }}
       className={cn(
-        "g-press grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink",
-        className,
+        "relative flex h-7 w-full shrink-0 cursor-grab items-center justify-center overflow-hidden [touch-action:none] select-none active:cursor-grabbing",
+        maximized && "transition-[height] duration-(--dur-2) starting:h-0",
       )}
     >
-      <Minimize2 size={14} strokeWidth={2} aria-hidden />
+      <span aria-hidden className="h-1.5 w-11 rounded-full bg-[linear-gradient(90deg,var(--wave-a),var(--wave-deep))] opacity-75 transition-[opacity,transform] duration-(--dur-1) group-data-[sizing]/sheet:scale-x-115 group-data-[sizing]/sheet:opacity-100 group-data-[sizing]/win:scale-x-115 group-data-[sizing]/win:opacity-100" />
     </button>
   );
 }
@@ -280,7 +241,7 @@ export function usePhonePanelDrag(popupRef: RefObject<HTMLDivElement | null>, en
       if (!el?.closest || !popup.contains(el)) return;
       const box = popup.getBoundingClientRect();
       if (y - box.top > WIN_DRAG_HEAD) return;
-      if (el.closest(`${OWN_MOVES}, input, textarea, [data-window-close], [data-phone-max]`)) return;
+      if (el.closest(`${OWN_MOVES}, input, textarea, [data-window-close]`)) return;
       from = { x, y, h: popup.offsetHeight || firstPx.half() };
       mine = false;
       first = firstPx.half();
@@ -582,7 +543,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
         return;
       }
       const box = panel.current?.getBoundingClientRect();
-      if (!box || !panel.current!.contains(el) || y - box.top > (now.current.head || HEAD) || el.closest(`${OWN_MOVES}, input, textarea, [data-phone-max]`)) return;
+      if (!box || !panel.current!.contains(el) || y - box.top > (now.current.head || HEAD) || el.closest(`${OWN_MOVES}, input, textarea`)) return;
       if (now.current.size === "full" || now.current.maximized) return;
       from = { x, y, t, open, h: height(), log: false, box: false };
       mine = false;
@@ -755,11 +716,11 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
     document.documentElement.style.setProperty("--phone-panel-h", left ?? FIRST.half);
   }, [name, left]);
   const fixed = size !== "fit" || grown > 0 || maximized;
-  const maxBtn = useRef<HTMLSpanElement>(null);
-  usePhoneScrollFollow(body, maxBtn, name === "phone" && size !== "full", `${maximized}:${open}`);
+  const { revealed, gestures } = usePhonePanelPull(open && maximized);
   return (
     <div
       ref={panel}
+      {...gestures}
       role="region"
       aria-label={label}
       data-maximized={maximized || undefined}
@@ -773,18 +734,10 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       // Shut, past its own height.
       style={{ transform: `translateY(calc(${(1 - out) * 100}% + ${(1 - out) * 20}px))`, height }}
     >
-      {name === "phone" && size !== "full" && !maximized && <PhoneDragHandle onExpand={() => setPhonePanelMaximized(true)} expandRef={maxBtn} />}
+      {name === "phone" && size !== "full" && (!maximized || revealed) && <PhoneDragHandle maximized={maximized} />}
       {/* What it holds scrolls, with no bar; as tall as it, the one sized to fit. */}
       <div ref={body} className={cn("relative min-h-0", fixed && "flex-1", size === "fit" ? "no-bar overflow-y-auto overscroll-contain" : "overflow-hidden")}>
         {children}
-        {maximized && (
-          <span ref={maxBtn} className="absolute top-1.5 right-2 z-20 will-change-transform">
-            <PhoneRestoreKey
-              onRestore={() => setPhonePanelMaximized(false)}
-              className="bg-paper/85 backdrop-blur-sm"
-            />
-          </span>
-        )}
       </div>
     </div>
   );
