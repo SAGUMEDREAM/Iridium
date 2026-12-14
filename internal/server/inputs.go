@@ -87,7 +87,12 @@ func (f relayFacts) Guild(ch string) (assemble.Guild, bool) {
 	}
 	if id != 0 {
 		if w, err := s.st.Workspace(id); err == nil {
-			return assemble.Guild{ID: strconv.FormatInt(w.ID, 10), Name: w.Name, Folder: cmp.Or(own, place.Format(place.FromKey(w.Path), name))}, true
+			bound := place.FromKey(w.Path)
+			folder := cmp.Or(own, place.Format(bound, name))
+			if bound.App != "" && s.isNodeApp(bound.App) && bound.Path != "" {
+				folder = place.Format(bound, name)
+			}
+			return assemble.Guild{ID: strconv.FormatInt(w.ID, 10), Name: w.Name, Folder: folder}, true
 		}
 	}
 	if own == "" {

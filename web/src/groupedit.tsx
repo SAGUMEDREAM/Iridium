@@ -5,10 +5,13 @@ import type { Color } from "./api/types.gen";
 import { Frame } from "./chat/channel/edit";
 import { wheelArc } from "./chat/channel/hand";
 import { COLORS, colorVar } from "./colors";
-import { DirectoryRow } from "./directory";
+import { useApps } from "./data";
+import { DirectoryRow, splitDirKey } from "./directory";
 import type { CardGroup } from "./groupcard";
 import { createGroup, groupWhy, refreshGroup } from "./guilds";
 import { t } from "./i18n";
+import { NODE_TYPE } from "./node";
+import { nodeArg } from "./places";
 import { Crop } from "./profile";
 import { toast } from "./toast";
 import { cn, fine, Tip } from "./ui";
@@ -338,6 +341,7 @@ export function GroupEdit({
       if (url) URL.revokeObjectURL(url);
     };
   }, [image]);
+  const apps = useApps().data?.apps ?? [];
   const src = image === undefined ? group?.avatar : preview;
   const activeColor: Color = color ?? COLORS[0]!;
 
@@ -353,7 +357,13 @@ export function GroupEdit({
     setSaving(true);
     setError("");
     try {
-      const path = dir === group?.root ? undefined : dir ? await api.place(undefined, dir) : "";
+      const toPlace = async (raw: string): Promise<string> => {
+        if (!raw) return "";
+        const { machine, path: dirPath } = splitDirKey(raw);
+        if (machine && apps.some((a) => a.id === machine && a.type === NODE_TYPE)) return nodeArg(machine, dirPath);
+        return api.place(machine || undefined, dirPath);
+      };
+      const path = dir === group?.root ? undefined : await toPlace(dir);
       const colorChanged = group ? color !== group.color : false;
       const g = group ?? (await createGroup({ name: title, ...(path ? { path } : {}), ...(color ? { color } : {}) }));
       if (group && (title !== group.name || path !== undefined || colorChanged)) {
@@ -438,14 +448,12 @@ export function GroupEdit({
             />
           </label>
 
-          {!group?.m && (
-            <DirectoryRow
-              card
-              path={dir}
-              save={async (next) => setDir(next)}
-              unbind={() => setDir("")}
-            />
-          )}
+          <DirectoryRow
+            card
+            path={dir}
+            save={async (next) => setDir(next)}
+            unbind={() => setDir("")}
+          />
 
           {error && (
             <p className="m-0 px-1 text-xs text-err [overflow-wrap:anywhere]" role="alert">
@@ -495,7 +503,7 @@ export function GroupEdit({
             }}
           />
         </label>
-        {!group?.m && <DirectoryRow path={dir} save={async (path) => setDir(path)} unbind={() => setDir("")} />}
+        <DirectoryRow path={dir} save={async (path) => setDir(path)} unbind={() => setDir("")} />
         {error && (
           <p className="m-0 text-xs text-err [overflow-wrap:anywhere]" role="alert">
             {error}

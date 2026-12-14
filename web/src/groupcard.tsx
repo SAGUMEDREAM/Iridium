@@ -6,7 +6,7 @@
 // (电脑名:路径) to copy, how many channels are in it and at work, and 打开文件夹 / 新频道.
 import { Popover } from "@base-ui/react/popover";
 import { Copy, Folder, FolderOpen, PencilLine, Plus, Server } from "lucide-react";
-import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api/client";
 import type { Color, Session } from "./api/types.gen";
 import { systems } from "./apps";
@@ -14,13 +14,16 @@ import { channelLamp } from "./chat/channel/lib";
 import { CARD_POP, ProfileCard, type CardKey } from "./chat/channel/profilecard";
 import { colorVar } from "./colors";
 import { useNewHere } from "./create";
-import { warmFileBrowser } from "./filebrowser-trigger";
+import { useApps } from "./data";
+import { splitDirKey } from "./directory";
+import { openWindows } from "./file-window";
+import { FileBrowserHandle, warmFileBrowser } from "./filebrowser-trigger";
 import { groupWhy, refreshGroup } from "./guilds";
 import { t } from "./i18n";
 import { LINK_COLOR, MachineFace, OwnerBadge, shownPath, useLink, type Machine } from "./machines";
-import type { NodeInfo } from "./node";
+import { NODE_TYPE, type NodeInfo } from "./node";
 import { NodeBadge, oldText } from "./nodebadge";
-import { atNode, createAt, formatPlace } from "./places";
+import { atNode, createAt, formatPlace, nodeArg } from "./places";
 import { Crop } from "./profile";
 import { openChat } from "./route";
 import { errText, toast } from "./toast";
@@ -91,7 +94,7 @@ export function GroupKey({ g, children }: { g: CardGroup; children: ReactNode })
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
   return (
     <span className="grid" onClick={stop} onKeyDown={stop} onPointerDown={stop} onContextMenu={stop} onDoubleClick={stop}>
-      <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Root open={open} onOpenChange={(o) => { if (!o && openWindows().length > 0) return; setOpen(o); }}>
         <Popover.Trigger
           render={
             <button ref={key} type="button" aria-label={t("group.infoOf", { name: g.name })} onPointerEnter={warm} onFocus={warm} onPointerDown={warm} className="g-press -m-1 grid cursor-pointer place-items-center rounded-sm p-1 outline-none hover:g-picked focus-visible:g-picked focus-visible:ring-2 focus-visible:ring-ink/25">
@@ -110,6 +113,8 @@ export function GroupKey({ g, children }: { g: CardGroup; children: ReactNode })
 /** The group's card (ProfileCard). */
 export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnType<typeof useNewHere>; link: ReturnType<typeof useLink>; done: () => void }) {
   const { busy, here, place } = made;
+  const filesHandle = useContext(FileBrowserHandle);
+  const apps = useApps().data?.apps ?? [];
   const editable = !!g.editable && !g.node;
   const [picture, setPicture] = useState<string>();
   const [savingAvatar, setSavingAvatar] = useState(false);
@@ -159,10 +164,32 @@ export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnT
     }
   };
   const saveDir = async (next: string) => {
-    const p = next ? await api.place(undefined, next) : "";
+    let p = "";
+    if (next) {
+      const { machine, path: dirPath } = splitDirKey(next);
+      p = machine && apps.some((a) => a.id === machine && a.type === NODE_TYPE) ? nodeArg(machine, dirPath) : await api.place(machine || undefined, dirPath);
+    }
     await api.patchGuild(g.id, { path: p });
     await refreshGroup(g.id).catch(() => {});
     setEditingDir(false);
+  };
+  const openGlobalDir = () => {
+    if (!filesHandle) return;
+    const cur = splitDirKey(g.root);
+    filesHandle.openWithPayload({
+      machine: cur.machine,
+      path: cur.path,
+      pick: {
+        label: t(g.root ? "group.rebind" : "group.bind"),
+        onPick: async ({ machine, path: nextPath }) => {
+          try {
+            await saveDir(machine ? `${machine}:${nextPath}` : nextPath);
+          } catch (e: unknown) {
+            toast(t("err.action"), { error: true, description: groupWhy(e) });
+          }
+        },
+      },
+    });
   };
   const away = g.node ? !g.node.online : link === "away";
   // Each agent's lamp as the row carries it (ChannelAgent.status: lit for this channel alone).
@@ -316,16 +343,16 @@ export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnT
                       <Copy size={12} />
                     </button>
                   </Tip>
-                  {editable && !g.m && (
+                  {editable && (
                     <Tip label={t("group.rebind")}>
                       <button
                         type="button"
                         aria-label={t("group.rebind")}
-                        aria-expanded={editingDir}
-                        onClick={() => setEditingDir((v) => !v)}
+                        aria-expanded={filesHandle ? undefined : editingDir}
+                        onClick={() => (filesHandle ? openGlobalDir() : setEditingDir((v) => !v))}
                         className={cn(
                           "g-press -my-0.5 grid size-5 shrink-0 cursor-pointer place-items-center rounded-sm text-ink-4 hover:text-ink-2 pointer-coarse:-my-1 pointer-coarse:size-7",
-                          editingDir && "text-ink-2",
+                          !filesHandle && editingDir && "text-ink-2",
                         )}
                       >
                         <PencilLine size={12} />
@@ -335,7 +362,7 @@ export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnT
                 </span>
               </div>
             )}
-            {editable && !g.m && (g.root ? editingDir : true) && (
+            {editable && (g.root ? (!filesHandle && editingDir) : true) && (
               <Suspense fallback={null}>
                 <DirectoryRow
                   key={g.root || "unbound"}

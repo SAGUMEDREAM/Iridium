@@ -135,6 +135,8 @@ type Index struct {
 
 	// computerNames: each computer's name by its app ID (SetNames).
 	computerNames atomic.Pointer[func(id string) string]
+	// nodeOnline: whether a linked node ID is online (SetOnline), for groups bound to a Link folder.
+	nodeOnline atomic.Pointer[func(id string) bool]
 
 	namesMu sync.Mutex
 	names   map[string]string // Codex's thread names

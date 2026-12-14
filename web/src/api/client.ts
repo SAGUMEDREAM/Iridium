@@ -442,6 +442,15 @@ export const api = {
   farKindsUsed: () => get<Record<string, number>>("/v1/internal/roles?used=kinds"),
   /** Recent non-role agent launch snapshots (local and linked nodes) with exact model/effort/preset/attach/avatar. */
   recentKindsUsed: () => get<KindUse[]>("/v1/internal/roles?used=recent"),
+  /** Remove/hide a non-role or linked-node role card from the caller's empty-channel hand. */
+  deleteKindUse: (p: { node?: string; agent?: Agent; model?: string; role?: string }) => {
+    const q = new URLSearchParams();
+    if (p.node) q.set("node", p.node);
+    if (p.agent) q.set("agent", p.agent);
+    if (p.model) q.set("model", p.model);
+    if (p.role) q.set("role", p.role);
+    return write<{ ok: boolean }>("DELETE", `/v1/internal/roles?${q.toString()}`);
+  },
   patchRole: (id: string, p: RolePatch, node?: string) => write<Role>("PATCH", `/v1/internal/roles/${enc(id)}${node ? `?node=${enc(node)}` : ""}`, p),
   /** A role made from what is given (the roles page's + card, roleboard.tsx): its name and agent at least. */
   newRole: (p: Omit<NewRole, "id" | "session" | "over">, node?: string) => write<Role>("POST", `/v1/internal/roles${node ? `?node=${enc(node)}` : ""}`, p),

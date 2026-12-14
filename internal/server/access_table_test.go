@@ -140,6 +140,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/roles":                             {who: "HMDSGNALK"},
 	"POST internal/roles":                            {who: "HMDSL"},
 	"PATCH internal/roles/{id}":                      {who: "HMDSL", nf: true},
+	"DELETE internal/roles":                          {who: "HMS"},
 	"DELETE internal/roles/{id}":                     {who: "HMDSL", nf: true},
 	"GET internal/roles/{id}/avatar":                 {who: "HMDSGNAPLKR", nf: true},
 	"GET internal/personas":                          {who: "HMDSGNALK"},

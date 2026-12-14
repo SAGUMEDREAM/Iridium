@@ -2355,6 +2355,8 @@ export interface KindUse {
   preset?: string;
   attach?: string;
   avatar?: string;
+  role?: string;
+  hidden?: boolean;
   used: number /* int64 */;
 }
 /**

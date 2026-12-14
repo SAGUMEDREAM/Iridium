@@ -538,10 +538,13 @@ func (s *Server) ServeOn(ctx context.Context, f *Front) error {
 	go s.files.Janitor(ctx)
 	s.startCLIUsage(ctx)
 	if s.Discover != nil {
-		// A group at a computer says the computer's name (api.Workspace.ComputerName).
+		// A group at a computer or linked node says its name and online state.
 		s.Discover.SetNames(func(id string) string {
 			info, _ := s.gate().Endpoint(id)
 			return info.Name
+		})
+		s.Discover.SetOnline(func(id string) bool {
+			return s.isNodeApp(id) && s.nodeOnline(id)
 		})
 	}
 	if f.h[0].Load() == nil {
@@ -671,11 +674,19 @@ func (s *Server) create(ctx context.Context, c caller, req api.NewSession) (stri
 			return "", err
 		}
 		dir := place.FromKey(g.Path)
-		req.Computer, req.Cwd = cmp.Or(dir.App, gate.HostID), dir.Path
-		if req.Cwd == "" {
+		if dir.App != "" && s.isNodeApp(dir.App) {
+			req.Computer = gate.HostID
 			req.Cwd, err = s.scratchAt(ctx, "")
 			if err != nil {
 				return "", err
+			}
+		} else {
+			req.Computer, req.Cwd = cmp.Or(dir.App, gate.HostID), dir.Path
+			if req.Cwd == "" {
+				req.Cwd, err = s.scratchAt(ctx, "")
+				if err != nil {
+					return "", err
+				}
 			}
 		}
 	}

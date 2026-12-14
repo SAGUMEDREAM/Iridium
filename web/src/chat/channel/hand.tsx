@@ -32,7 +32,7 @@ import { farNode, isFar, nodeIn } from "../../node";
 import { nodeArg } from "../../places";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
-import { effortName, localRoleLists, farKindsUsedQ, farRolesQ, recentKindsQ, roleModel, rolesBoardAhead, useRoles } from "../../roles";
+import { effortName, localRoleLists, farKindsUsedQ, farRolesQ, recentKindLists, recentKindsQ, roleModel, rolesBoardAhead, useRoles } from "../../roles";
 import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried, useList, useListRow, useSession } from "../../store";
@@ -60,6 +60,8 @@ export type HandMore = {
   far?: readonly FarNodeHand[];
   farKindsUsed?: Readonly<Record<string, number>>;
   recent?: readonly KindUse[];
+  /** Optional model catalog lookup for resolving default/alias models on local ("") or linked nodes. */
+  choices?: (k: Agent, node?: string) => AgentChoices | undefined;
 };
 
 /** What wakes card i of those brought in at once, as the + panel has it: the channel's first
@@ -144,16 +146,101 @@ function othersOf(asked: AgentChoices | undefined, taken: Set<string>): Model[] 
  *  (MOST, a phone's MOST_PHONE). Exported for its test. */
 export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => AgentChoices | undefined, name: (k: Agent) => string, most = MOST, extra?: HandMore): Card[] {
   type Entry = { card: Card; used: number; isRole: boolean; isFar: boolean; order: number };
+  const choicesFor = (k: Agent, node = "") => extra?.choices?.(k, node || undefined) ?? (!node ? asked(k) : undefined);
+  const normModel = (v?: string) => {
+    const s = (v ?? "").trim();
+    return s === "default" ? "" : s;
+  };
+  const canonicalModel = (k: Agent, node: string, v?: string) => {
+    const raw = normModel(v);
+    const ch = choicesFor(k, node);
+    if (ch) {
+      if (!raw) return draftDefault(ch).def?.value ?? "";
+      const m = ch.models.find((x) => x.value === raw || x.resolved === raw || x.name === raw);
+      if (m) return m.value;
+    }
+    return raw;
+  };
+  const modelSlotKey = (node: string, k: Agent, v?: string) => `${node}\0${k}\0${canonicalModel(k, node, v)}`;
+  const rawSlotKey = (node: string, k: Agent, v?: string) => `${node}\0${k}\0${normModel(v)}`;
+
+  const activeRecent: KindUse[] = [];
+  const hiddenRoles = new Map<string, number>();
+  const hiddenModels = new Map<string, number>();
+  const markHidden = (map: Map<string, number>, key: string, at: number) => {
+    const prev = map.get(key);
+    if (prev === undefined || at > prev) map.set(key, at);
+  };
+  for (const u of extra?.recent ?? []) {
+    if (!u.hidden) {
+      activeRecent.push(u);
+      continue;
+    }
+    const at = u.used ?? 0;
+    const node = u.node ?? "";
+    if (u.role) {
+      markHidden(hiddenRoles, `${node}\0${u.role}`, at);
+    } else if (u.agent) {
+      markHidden(hiddenModels, modelSlotKey(node, u.agent, u.model), at);
+      markHidden(hiddenModels, rawSlotKey(node, u.agent, u.model), at);
+    }
+  }
+  const isHiddenRole = (node: string, roleId: string, used: number) => {
+    const at = hiddenRoles.get(`${node}\0${roleId}`);
+    return at !== undefined && at >= used;
+  };
+  const isHiddenModel = (node: string, k: Agent, model: string, used: number) => {
+    const cAt = hiddenModels.get(modelSlotKey(node, k, model));
+    if (cAt !== undefined && cAt >= used) return true;
+    const rAt = hiddenModels.get(rawSlotKey(node, k, model));
+    return rAt !== undefined && rAt >= used;
+  };
+
   const entries: Entry[] = [];
+  // Persona-less roles differ from a plain model only by name/avatar; prefer the role card and
+  // suppress the duplicate plain model card for the same (node, agent, model) (kumo, 2026-12-14).
+  const plainRoleByModel = new Map<string, Entry>();
+  const registerPlainRole = (node: string, r: Role, entry: Entry) => {
+    if (r.persona?.trim()) return;
+    const key = modelSlotKey(node, r.agent, r.model);
+    const prev = plainRoleByModel.get(key);
+    if (!prev || entry.used > prev.used) plainRoleByModel.set(key, entry);
+  };
   let order = 0;
   for (const r of roles) {
-    entries.push({
+    const entry: Entry = {
       card: { key: `role:${r.id}`, name: r.name, agent: r.agent, avatar: r.avatar, role: r, body: { role: r.id } },
       used: r.used ?? 0,
       isRole: true,
       isFar: false,
       order: order++,
-    });
+    };
+    entries.push(entry);
+    registerPlainRole("", r, entry);
+  }
+  for (const n of extra?.far ?? []) {
+    const shared = new Set(n.kinds);
+    for (const r of n.roles) {
+      if (!shared.has(r.agent)) continue;
+      if (isHiddenRole(n.id, r.id, r.used ?? 0)) continue;
+      const entry: Entry = {
+        card: {
+          key: `far:${n.id}:role:${r.id}`,
+          name: r.name,
+          agent: r.agent,
+          avatar: r.avatar,
+          role: r,
+          node: { id: n.id, name: n.name },
+          body: { node: n.id, agent: r.agent, role: r.id },
+        },
+        used: r.used ?? 0,
+        isRole: true,
+        isFar: true,
+        order: order++,
+      };
+      entries.push(entry);
+      registerPlainRole(n.id, r, entry);
+    }
   }
   // Restore exact recent non-role launch configs (model, effort, preset, start key, avatar) per
   // (node, agent, model) instead of collapsing them into a bare default-model agent card.
@@ -161,17 +248,26 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
   const farById = new Map((extra?.far ?? []).map((f) => [f.id, { node: f, shared: new Set(f.kinds) }]));
   const seenKeys = new Set<string>();
   const recentScoped = new Set<string>();
-  for (const u of extra?.recent ?? []) {
+  for (const u of activeRecent) {
     const isFar = !!u.node;
+    const nodeId = u.node ?? "";
     let nodeInfo: { id: string; name: string } | undefined;
     if (isFar) {
-      const f = farById.get(u.node!);
+      const f = farById.get(nodeId);
       if (!f || !f.shared.has(u.agent)) continue;
       nodeInfo = { id: f.node.id, name: f.node.name };
     } else if (!localKindSet.has(u.agent)) {
       continue;
     }
     const model = u.model && knownModel(u.model) ? u.model : "";
+    const used = u.used ?? 0;
+    if (isHiddenModel(nodeId, u.agent, model, used)) continue;
+    const plainRole = plainRoleByModel.get(modelSlotKey(nodeId, u.agent, model));
+    if (plainRole) {
+      plainRole.used = Math.max(plainRole.used, used);
+      recentScoped.add(`${nodeId}/${u.agent}`);
+      continue;
+    }
     const key = isFar
       ? model
         ? `far:${u.node}:kind:${u.agent}:${model}`
@@ -181,7 +277,7 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
         : `kind:${u.agent}`;
     if (seenKeys.has(key)) continue;
     seenKeys.add(key);
-    recentScoped.add(`${u.node ?? ""}/${u.agent}`);
+    recentScoped.add(`${nodeId}/${u.agent}`);
     entries.push({
       card: {
         key,
@@ -199,7 +295,7 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
           ...(u.attach ? { attach: u.attach } : {}),
         },
       },
-      used: u.used ?? 0,
+      used,
       isRole: false,
       isFar,
       order: order++,
@@ -208,39 +304,34 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
   for (const k of kinds) {
     const key = `kind:${k}`;
     if (seenKeys.has(key)) continue;
+    // If a specific recent model config was restored for this kind, keep the bare default card
+    // at the unused tail so it does not compete with the restored model card.
+    const used = recentScoped.has(`/${k}`) ? 0 : (extra?.used?.get(k) ?? 0);
+    if (isHiddenModel("", k, "", used)) continue;
+    const plainRole = plainRoleByModel.get(modelSlotKey("", k, ""));
+    if (plainRole) {
+      plainRole.used = Math.max(plainRole.used, used);
+      continue;
+    }
     entries.push({
       card: { key, name: name(k), agent: k, body: { agent: k } },
-      // If a specific recent model config was restored for this kind, keep the bare default card
-      // at the unused tail so it does not compete with the restored model card.
-      used: recentScoped.has(`/${k}`) ? 0 : (extra?.used?.get(k) ?? 0),
+      used,
       isRole: false,
       isFar: false,
       order: order++,
     });
   }
   for (const n of extra?.far ?? []) {
-    const shared = new Set(n.kinds);
-    for (const r of n.roles) {
-      if (!shared.has(r.agent)) continue;
-      entries.push({
-        card: {
-          key: `far:${n.id}:role:${r.id}`,
-          name: r.name,
-          agent: r.agent,
-          avatar: r.avatar,
-          role: r,
-          node: { id: n.id, name: n.name },
-          body: { node: n.id, agent: r.agent, role: r.id },
-        },
-        used: r.used ?? 0,
-        isRole: true,
-        isFar: true,
-        order: order++,
-      });
-    }
     for (const k of n.kinds) {
       const key = `far:${n.id}:kind:${k}`;
       if (seenKeys.has(key)) continue;
+      const used = recentScoped.has(`${n.id}/${k}`) ? 0 : (extra?.farKindsUsed?.[`${n.id}/${k}`] ?? 0);
+      if (isHiddenModel(n.id, k, "", used)) continue;
+      const plainRole = plainRoleByModel.get(modelSlotKey(n.id, k, ""));
+      if (plainRole) {
+        plainRole.used = Math.max(plainRole.used, used);
+        continue;
+      }
       entries.push({
         card: {
           key,
@@ -249,7 +340,7 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
           node: { id: n.id, name: n.name },
           body: { node: n.id, agent: k },
         },
-        used: recentScoped.has(`${n.id}/${k}`) ? 0 : (extra?.farKindsUsed?.[`${n.id}/${k}`] ?? 0),
+        used,
         isRole: false,
         isFar: true,
         order: order++,
@@ -267,7 +358,23 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
     return a.order - b.order;
   });
   const out: Card[] = entries.map((e) => e.card);
-  const more = kinds.map((k) => othersOf(asked(k), new Set(roles.filter((r) => r.agent === k && r.model).map((r) => r.model!))));
+  const more = kinds.map((k) => {
+    const taken = new Set<string>();
+    for (const r of roles) {
+      if (r.agent !== k) continue;
+      const raw = normModel(r.model);
+      if (raw) taken.add(raw);
+      const canon = canonicalModel(k, "", r.model);
+      if (canon) taken.add(canon);
+    }
+    for (const c of out) {
+      if (c.node || c.role || c.agent !== k || !c.body.model) continue;
+      taken.add(c.body.model);
+      const canon = canonicalModel(k, "", c.body.model);
+      if (canon) taken.add(canon);
+    }
+    return othersOf(choicesFor(k), taken).filter((m) => !isHiddenModel("", k, m.value, 0));
+  });
   for (let i = 0; out.length < LEAST && more.some((m) => i < m.length); i++)
     kinds.forEach((k, n) => {
       const m = more[n]![i];
@@ -412,6 +519,33 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
   const few = roles.length + kinds.length + farCount < LEAST;
   // One query a kind, the kinds a fixed list: as many hooks at each draw.
   const asked = AGENTS.map((k) => useQuery({ ...choicesQ(k, at), enabled: few && kinds.includes(k) }).data);
+  // Also read model catalogs for (node, agent) pairs that have a persona-less role or hidden card
+  // so default/alias models resolve cleanly when deduplicating or filtering in handOf.
+  const catalogKeys: { node: string; agent: Agent }[] = [];
+  const seenCatalog = new Set<string>();
+  const addCatalog = (node: string, agent: Agent) => {
+    const k = `${node}\0${agent}`;
+    if (seenCatalog.has(k)) return;
+    seenCatalog.add(k);
+    catalogKeys.push({ node, agent });
+  };
+  for (const r of roles) if (!r.persona?.trim()) addCatalog("", r.agent);
+  for (const f of farHand) {
+    const shared = new Set(f.kinds);
+    for (const r of f.roles) if (shared.has(r.agent) && !r.persona?.trim()) addCatalog(f.id, r.agent);
+  }
+  for (const u of recent ?? []) if (u.hidden && !u.role && u.agent) addCatalog(u.node ?? "", u.agent);
+  const catalogResults = useQueries({
+    queries: catalogKeys.map(({ node, agent }) => ({
+      ...choicesQ(agent, node ? farAt(node, agent) : at),
+      placeholderData: keepPreviousData,
+    })),
+  });
+  const catalogByKey = new Map<string, AgentChoices>();
+  catalogKeys.forEach(({ node, agent }, i) => {
+    const data = catalogResults[i]?.data;
+    if (data) catalogByKey.set(`${node}\0${agent}`, data);
+  });
   const drillAt: At = drill.level === "agent" && drill.node ? farAt(drill.node, drill.agent) : at;
   const drillChoices = useQuery({
     ...choicesQ(drill.level === "agent" ? drill.agent : "claude", drillAt),
@@ -424,7 +558,15 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
     (k) => (few ? asked[AGENTS.indexOf(k)] : undefined),
     kindName,
     phone ? MOST_PHONE : MOST,
-    far ? undefined : { used, far: farHand, farKindsUsed, recent },
+    far
+      ? { choices: (k) => catalogByKey.get(`\0${k}`) ?? (few ? asked[AGENTS.indexOf(k)] : undefined) }
+      : {
+          used,
+          far: farHand,
+          farKindsUsed,
+          recent,
+          choices: (k, node) => catalogByKey.get(`${node ?? ""}\0${k}`) ?? (!node && few ? asked[AGENTS.indexOf(k)] : undefined),
+        },
   );
 
   let cards: Card[] = recommended;
@@ -716,7 +858,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
         <div key={drillKey} className={cn("g-fade relative h-full overflow-hidden", phone && !fan.overflow && "g-drift")} style={{ width: fan.track, "--drift-amp": "6px" } as CSSProperties}>
           {cards.map((c, i) => (
             <div key={c.key} ref={(el) => { slots.current[i] = el; }} style={slotBox(i)} className={cn("group", WHEEL_SLOT)}>
-              <CardKey c={c} channel={channel} at={where} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} phone={phone} near={() => hoverCard(c)} press={(as, pointer) => show && (setNear(c.node ? null : c), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} retune={(as) => repick(channel, as)} />
+              <CardKey c={c} channel={channel} at={where} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} phone={phone} inRecommended={drill.level === "recommended"} near={() => hoverCard(c)} press={(as, pointer) => show && (setNear(c.node ? null : c), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} retune={(as) => repick(channel, as)} />
             </div>
           ))}
           {showMore && (
@@ -767,7 +909,7 @@ const CARD_TRANS = "transition-[background-color,box-shadow,color] duration-(--d
  *  paper under a band of its colour. Picked: the band deepens (its colour whole, gone over to it
  *  as an animation, no gradient once there), raised a little, ticked; the rest as it was (kumo,
  *  2026-12-07). Exported for its test. */
-export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }: { c: Card; channel: string; at: At; hue: number; on: boolean; phone: boolean; near: () => void; press: (as: Card, pointer: boolean) => void; retune: (as: Card) => void }) {
+export function CardKey({ c, channel, at, hue, on, phone, inRecommended = false, near, press, retune }: { c: Card; channel: string; at: At; hue: number; on: boolean; phone: boolean; inRecommended?: boolean; near: () => void; press: (as: Card, pointer: boolean) => void; retune: (as: Card) => void }) {
   const lang = useLang();
   const qc = useQueryClient();
   const appsData = useApps().data;
@@ -858,6 +1000,37 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
       toast(t("err.action"), { error: true, description: errText(e) });
     }
   };
+  const dismissCard = async () => {
+    const node = c.node?.id;
+    const roleId = c.role?.id;
+    const modelVal = roleId ? undefined : (c.body.model || undefined);
+    const now = Date.now();
+    if (on) toggle(channel, c);
+    qc.setQueriesData<KindUse[]>(recentKindLists, (old) => {
+      const base = (old ?? []).filter((u) => {
+        if (roleId) return !(u.hidden && (u.node ?? "") === (node ?? "") && u.role === roleId);
+        return !((u.node ?? "") === (node ?? "") && u.agent === c.agent && (u.model ?? "") === (modelVal ?? ""));
+      });
+      return [
+        ...base,
+        {
+          ...(node ? { node } : {}),
+          agent: c.agent,
+          ...(modelVal ? { model: modelVal } : {}),
+          ...(roleId ? { role: roleId } : {}),
+          hidden: true,
+          used: now,
+        },
+      ];
+    });
+    try {
+      await api.deleteKindUse({ node, agent: c.agent, model: modelVal, role: roleId });
+    } catch (e) {
+      toast(t("err.action"), { error: true, description: errText(e) });
+      void qc.invalidateQueries({ queryKey: ["roles"] });
+    }
+  };
+  const canDismiss = full && !farChannel && inRecommended && (!!c.node || !c.role);
   const menuItems: MenuItem[] = [
     ...(canPickDir ? [{ icon: <Folder size={15} />, label: t("group.rebind"), run: openDirPicker }] : []),
     ...(full && !farChannel && !c.node && c.role
@@ -869,6 +1042,7 @@ export function CardKey({ c, channel, at, hue, on, phone, near, press, retune }:
     ...(full && !farChannel && !c.node && !c.role
       ? [{ icon: <Plus size={15} />, label: t("role.new"), ahead: rolesBoardAhead, run: () => openRoles(`new:${c.agent}`) }]
       : []),
+    ...(canDismiss ? [{ icon: <Trash2 size={15} />, label: t("hand.delete"), run: () => void dismissCard() }] : []),
   ];
   const lp = useLongPress((pt) => { if (menuItems.length > 0) setMenuAt(pt); }, { suppressTouchClick: true });
   // A role's (or model card's) dsh mode and start key (UltraCode), beside its model and effort.

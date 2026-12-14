@@ -333,8 +333,11 @@ func (x *Index) goneGroup(gone map[store.GoneFolder]int64, path string) bool {
 	return p.App == "" || x.connected(p.App)
 }
 
-// connected: computer id is connected now; none with no executors to know (no hub).
+// connected: computer or linked node id is connected now.
 func (x *Index) connected(id string) bool {
+	if f := x.nodeOnline.Load(); f != nil && (*f)(id) {
+		return true
+	}
 	if x.hub == nil {
 		return false
 	}
@@ -344,6 +347,11 @@ func (x *Index) connected(id string) bool {
 	}
 	_, ok := mc.Hello()
 	return ok
+}
+
+// SetOnline tells the index whether a linked node ID is online (for groups bound to a Link folder).
+func (x *Index) SetOnline(f func(id string) bool) {
+	x.nodeOnline.Store(&f)
 }
 
 // workspace is group w as the API gives it: at another computer, that computer, its name and

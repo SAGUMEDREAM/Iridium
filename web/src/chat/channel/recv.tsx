@@ -8,7 +8,7 @@ import type { App, ChannelApp, ChannelLogin, Trigger } from "../../api/types.gen
 import { useApps } from "../../data";
 import { t } from "../../i18n";
 import { NODE_TYPE } from "../../node";
-import { agentName, Avatar, PeerFace } from "../../ui";
+import { agentName, AGENTS, Avatar, PeerFace } from "../../ui";
 import { Face, MemberFace } from "./face";
 import { useMembers } from "./gate";
 import { personName } from "./lib";
@@ -34,17 +34,22 @@ export type RecvSplit = { webLogins: RecvLogin[]; apps: RecvAppEntry[] };
 export function splitRecvPeople(apps: ChannelApp[], logins: ChannelLogin[]): RecvSplit {
   const webLogins: RecvLogin[] = [];
   const outApps: RecvAppEntry[] = [];
+  const isLinkPerson = (id: string) => !!id && !id.startsWith("agent:") && !id.startsWith("script:") && !(AGENTS as readonly string[]).includes(id);
   for (const a of apps) {
-    const appLogins = logins.filter((l) => l.app === a.id).map((l) => ({ entry: l.member, name: l.name, avatar: l.avatar, node: l.node }));
+    const raw = logins.filter((l) => l.app === a.id);
+    const filtered = a.type === NODE_TYPE ? raw.filter((l) => isLinkPerson(l.id)) : raw;
+    const appLogins = filtered.map((l) => ({ entry: l.member, name: l.name, avatar: l.avatar, node: l.node }));
     if (a.web) {
       webLogins.push(...appLogins);
       continue;
     }
     const app = { id: a.id, name: a.name, avatar: a.avatar, type: a.type };
-    // Another Iridium (a Link, docs/node.md): one row, its name, all who speak from it
-    // ("<node>/*": its people's words come as "<node>/<login>"; kumo, 2026-12-08).
-    if (a.type === NODE_TYPE) outApps.push({ ...app, node: true, direct: a.member, logins: [] });
-    else if (appLogins.length <= 1) outApps.push({ ...app, direct: a.whole ? a.member : appLogins[0]!.entry, logins: [] });
+    // Another Iridium (a Link, docs/node.md): unfolds its known users under the Link's row (plus
+    // 全体成员 for "<node>/*") so an agent can target a specific user on that Link (kumo, 2026-12-14).
+    if (a.type === NODE_TYPE) {
+      if (appLogins.length > 0) outApps.push({ ...app, node: true, all: a.whole ? a.member : undefined, logins: appLogins });
+      else outApps.push({ ...app, node: true, direct: a.member, logins: [] });
+    } else if (appLogins.length <= 1) outApps.push({ ...app, direct: a.whole ? a.member : appLogins[0]!.entry, logins: [] });
     else outApps.push({ ...app, all: a.whole ? a.member : undefined, logins: appLogins });
   }
   return { webLogins, apps: outApps };
@@ -151,6 +156,11 @@ export function useRecvName(channel: string): (entry: string) => string {
     if (session !== undefined) {
       const m = members?.members.find((x) => x.member === entry);
       return `@${m?.shown || m?.nick || (m?.agent ? agentName(m.agent) : session.slice(0, 8))}`;
+    }
+    const memberLogin = members?.logins.find((l) => l.member === entry);
+    if (memberLogin) {
+      const linkApp = members?.apps.find((a) => a.id === memberLogin.app && a.type === NODE_TYPE);
+      if (linkApp) return `${linkApp.name}/${memberLogin.name}`;
     }
     return personName(entry, apps, d?.logins ?? []);
   };

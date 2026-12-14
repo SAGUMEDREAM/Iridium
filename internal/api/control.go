@@ -80,6 +80,8 @@ type KindUse struct {
 	Preset string `json:"preset,omitempty"`
 	Attach string `json:"attach,omitempty"`
 	Avatar string `json:"avatar,omitempty"`
+	Role   string `json:"role,omitempty"`
+	Hidden bool   `json:"hidden,omitempty"`
 	Used   int64  `json:"used"`
 }
 

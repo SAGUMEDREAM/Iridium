@@ -65,7 +65,8 @@ func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 }
 
 // guildPath validates the same place on creation and rebinding. A group on this
-// Iridium is either unbound ("") or bound to a folder on this host.
+// Iridium may be unbound (""), or bound to a folder on this host, a connected
+// computer the caller may use, or a linked Iridium sharing that folder (kumo, 2026-12-14).
 func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) (string, bool) {
 	c := callerOf(r)
 	if path == "" {
@@ -80,22 +81,41 @@ func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) 
 		return "", false
 	}
 	at, _, err := s.placeOf(c, path)
-	if err == nil && at.Kind != placeHere {
-		if at.Kind == placeNode || at.Kind == placeCaller {
-			refuse(w, http.StatusForbidden, "outside", "another Iridium's folders are grouped there")
-			return "", false
-		}
-		refuse(w, http.StatusForbidden, "outside", "a group can only bind to a folder on this computer")
-		return "", false
-	}
-	if err == nil {
-		err = s.needNonGuest(c)
-	}
 	if err != nil {
 		s.error(w, err)
 		return "", false
 	}
-	fold, err := s.folder(r.Context(), caller{}, localAt(""))
+	if err := s.needNonGuest(c); err != nil {
+		s.error(w, err)
+		return "", false
+	}
+	var targetApp string
+	switch at.Kind {
+	case placeHere:
+		at = localAt("")
+	case placeComputer:
+		computer, err := s.computerRef(at.ID)
+		if err != nil {
+			s.error(w, err)
+			return "", false
+		}
+		if err := s.usesComputer(c, computer); err != nil {
+			s.error(w, err)
+			return "", false
+		}
+		targetApp = computer
+		at = localAt(computer)
+	case placeNode:
+		if err := s.readsShared(c, at.ID); err != nil {
+			forbid(w, err)
+			return "", false
+		}
+		targetApp = at.ID
+	default:
+		refuse(w, http.StatusForbidden, "outside", "another Iridium's folders are grouped there")
+		return "", false
+	}
+	fold, err := s.folder(r.Context(), c, at)
 	if err != nil {
 		s.error(w, err)
 		return "", false
@@ -122,7 +142,7 @@ func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) 
 		fail(w, http.StatusBadRequest, "not a folder: "+p)
 		return "", false
 	}
-	return place.Key(place.Place{Path: p}), true
+	return place.Key(place.Place{App: targetApp, Path: p}), true
 }
 
 // adoptInto puts in group ws the rows in none, not put there by hand, whose folder it is the
@@ -361,7 +381,10 @@ func (s *Server) patch(ctx context.Context, id string, req api.SessionPatch) err
 		}
 	}
 	req.Detach = nil
-	if ch, is := s.ch.Channel(id); is && (req.Name != nil || req.Cwd != nil) {
+	ch, isChannel := s.ch.Channel(id)
+	movedTo := req.Workspace
+	explicitCwd := req.Cwd != nil
+	if isChannel && (req.Name != nil || req.Cwd != nil) {
 		// An agent's title for it, as a session's is taken: one line, without the quotes around it.
 		if req.ByAgent && req.Name != nil {
 			*req.Name = transcript.CleanName(*req.Name)
@@ -402,7 +425,31 @@ func (s *Server) patch(ctx context.Context, id string, req api.SessionPatch) err
 	if s.Discover == nil {
 		return managerErr{errNotIndexed}
 	}
-	return s.Discover.Patch(id, req)
+	if err := s.Discover.Patch(id, req); err != nil {
+		return err
+	}
+	// Moving a local channel into another group updates the channel's own default directory for
+	// newly added local agents, while leaving all existing agents in the channel untouched (kumo,
+	// 2026-12-14).
+	if isChannel && movedTo != nil && *movedTo > 0 && !explicitCwd && ch.Machine == "" {
+		if ws, err := s.st.Workspace(*movedTo); err == nil {
+			dir := place.FromKey(ws.Path)
+			var nextCwd string
+			if dir.App == "" && dir.Path != "" {
+				nextCwd = dir.Path
+			} else {
+				nextCwd, _ = s.scratchAt(ctx, "")
+			}
+			if nextCwd != "" && nextCwd != ch.Cwd {
+				if err := s.ch.Update(id, nil, "", &nextCwd); err != nil {
+					s.logf("server: channel %s move cwd: %v", id, err)
+				} else {
+					s.m.Refresh([]string{id})
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Server) discoverDone(w http.ResponseWriter, err error) {

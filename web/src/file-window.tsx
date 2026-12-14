@@ -146,7 +146,7 @@ export type WindowSize = "s" | "m" | "l" | "n" | "fit";
 
 /** Centered dialog shell for a file preview, the file browser and the windows like it; callers set
  *  its kind and layout. keepMounted preserves rendered panel DOM while hidden for instant switching. */
-export function FileWindow({ size = "m", keepMounted, className, children, onKeyDown }: { size?: WindowSize; keepMounted?: boolean; className?: string; children: ReactNode; onKeyDown?: KeyboardEventHandler<HTMLDivElement> }) {
+export function FileWindow({ size = "m", keepMounted, above, className, children, onKeyDown }: { size?: WindowSize; keepMounted?: boolean; above?: boolean; className?: string; children: ReactNode; onKeyDown?: KeyboardEventHandler<HTMLDivElement> }) {
   const phone = useMedia(PHONE);
   const phoneMax = usePhonePanelMaximized();
   const canMax = phone && size !== "fit";
@@ -249,11 +249,12 @@ export function FileWindow({ size = "m", keepMounted, className, children, onKey
         ref={setBackdrop}
         data-window-shade=""
         className={cn(
-          "fixed inset-0 z-50 overflow-hidden overscroll-contain transition-opacity duration-(--dur-2) data-closed:pointer-events-none data-closed:z-39 data-ending-style:z-39 data-ending-style:opacity-0 data-starting-style:opacity-0 [&[hidden]]:hidden!",
+          "fixed inset-0 overflow-hidden overscroll-contain transition-opacity duration-(--dur-2) data-closed:pointer-events-none data-closed:z-39 data-ending-style:z-39 data-ending-style:opacity-0 data-starting-style:opacity-0 [&[hidden]]:hidden!",
+          above ? "z-70" : "z-50",
           phone ? "bg-transparent" : "bg-paper/70 backdrop-blur-sm",
         )}
       />
-      <Dialog.Popup ref={setPopup} onKeyDown={onKeyDown} data-win={size} data-maximized={maximized || undefined} className={cn("win g-unfold group/win z-50 flex flex-col text-ink outline-none data-closed:pointer-events-none data-closed:z-39 data-ending-style:z-39 [&[hidden]]:hidden!", className)}>
+      <Dialog.Popup ref={setPopup} onKeyDown={onKeyDown} data-win={size} data-maximized={maximized || undefined} className={cn("win g-unfold group/win flex flex-col text-ink outline-none data-closed:pointer-events-none data-closed:z-39 data-ending-style:z-39 [&[hidden]]:hidden!", above ? "z-70" : "z-50", className)}>
         <div
           className={cn(
             "relative flex min-h-0 flex-1 flex-col overflow-hidden bg-paper",

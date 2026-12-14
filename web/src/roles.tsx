@@ -37,6 +37,10 @@ export const localRoleLists = {
   queryKey: ["roles"],
   predicate: ({ queryKey }: { queryKey: readonly unknown[] }) => queryKey.length === 2 && typeof queryKey[1] === "number",
 };
+export const recentKindLists = {
+  queryKey: ["roles"],
+  predicate: ({ queryKey }: { queryKey: readonly unknown[] }) => queryKey.length === 4 && queryKey[2] === "used" && queryKey[3] === "recent",
+};
 
 /** Cache filter matching either local role lists (node="") or a specific linked node's role list. */
 export const roleListsFor = (node?: string) =>

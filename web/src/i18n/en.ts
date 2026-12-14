@@ -507,6 +507,7 @@ export const en: Dict = {
   "home.nothing": "No results",
   "hand.add": "Add",
   "hand.edit": "Edit role cards",
+  "hand.delete": "Remove",
   "hand.recommended": "Recommended",
   "channel.event.leave": "{nick} removed",
   "channel.event.leaveSelf": "{nick} left",

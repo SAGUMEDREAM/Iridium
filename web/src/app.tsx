@@ -486,7 +486,7 @@ export function App() {
         if (!active) return null;
         const browserKey = phone && !active.pick ? `${active.machine ?? ""}\0${active.path}\0${active.within ?? ""}\0${active.workspace ?? ""}` : filesRound;
         return (
-          <FileWindow keepMounted={phone && filesEver} className="@container">
+          <FileWindow keepMounted={phone && filesEver} above={!!active.pick} className="@container">
             <Suspense fallback={
               <>
                 <Dialog.Title className="sr-only">{t("browse.title")}</Dialog.Title>
@@ -588,15 +588,13 @@ export function App() {
     // On a phone a tap on the chat/home puts the sheet away (the user, 2026-11-06);
     // not one on its top bar.
     <main className={cn("relative h-full min-w-0 flex-1 bg-paper", !phone && "g-turn")} onClickCapture={phone && sheetOut ? (e) => !(e.target as Element).closest?.("header") && setSheet(false) : undefined}>
-      <FileBrowserHandle.Provider value={filesAllowed ? filesHandle : null}>
-        <Suspense fallback={<Waiting />}>
-          {under.name === "chat" ? (
-            <ChatPage id={under.id} record={under.record} sheet={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} inbox={phone ? barInbox : undefined} />
-          ) : (
-            <Empty onSheet={phone ? onSheet : undefined} listOut={phone && sheetIsOut} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} dockExtras={dockExtras} />
-          )}
-        </Suspense>
-      </FileBrowserHandle.Provider>
+      <Suspense fallback={<Waiting />}>
+        {under.name === "chat" ? (
+          <ChatPage id={under.id} record={under.record} sheet={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} inbox={phone ? barInbox : undefined} />
+        ) : (
+          <Empty onSheet={phone ? onSheet : undefined} listOut={phone && sheetIsOut} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} dockExtras={dockExtras} />
+        )}
+      </Suspense>
       <GameMount />
       <AgentsMount />
       <WelcomeMount />
@@ -674,7 +672,7 @@ export function App() {
     />
   );
   const newGroupWindow = phone && full && (
-    <Dialog.Root open={newGroupOpen} onOpenChange={(o) => !o && setNewGroupOpen(false)}>
+    <Dialog.Root open={newGroupOpen} onOpenChange={(o) => { if (!o && filesOpen) return; setNewGroupOpen(o); }}>
       <FileWindow className="@container">
         <Suspense fallback={<Waiting />}>
           <GroupEdit
@@ -723,6 +721,7 @@ export function App() {
   return (
     <Toast.Provider toastManager={toasts}>
       <Tooltip.Provider delay={450} closeDelay={60}>
+        <FileBrowserHandle.Provider value={filesAllowed ? filesHandle : null}>
         <AppTell />
         <PageMenu />
         <div className="flex h-full overflow-hidden" data-still={params.get("still") === "1" || undefined}>
@@ -786,6 +785,7 @@ export function App() {
             <ToastList onJump={(id) => openChat(id)} />
           </Toast.Viewport>
         </Toast.Portal>
+        </FileBrowserHandle.Provider>
       </Tooltip.Provider>
     </Toast.Provider>
   );

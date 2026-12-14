@@ -142,7 +142,7 @@ describe("唤醒 of a channel of another Iridium (kumo #5108)", () => {
     expect(shape(g)).toEqual({
       main: [`* ${EVERYONE()}`, "otae/u1 kumo", "otae/u2 otae", "otae/u3 WindowsSov8", "otae/agent:a2 @Mio", "otae/agent:a3 @Rin", "home/agent:s9 @Sora"],
       apps: [
-        { name: "kumo", direct: "home/*", all: undefined, logins: [] },
+        { name: "kumo", direct: undefined, all: "home/*", logins: ["home/me1 kumo"] },
         { name: "QQ", direct: undefined, all: "otae/qq/*", logins: ["otae/qq/1 kumo_QQ", "otae/qq/2 otae_QQ"] },
         { name: "Koishi", direct: "otae/koishi/k1", all: undefined, logins: [] },
         { name: "Webhook", direct: "otae/hook/*", all: undefined, logins: [] },
@@ -191,10 +191,10 @@ describe("唤醒 of a channel of another Iridium (kumo #5108)", () => {
     // Told apart by text prefix: the person of otae is "otae/kumo", the Link is "kumo", with no corner node badges on member faces.
     expect(document.querySelector(`[data-wake="otae/u1"] [data-node]`)).toBeNull();
     expect(document.querySelector(`[data-wake="home/*"] [data-node]`)).toBeNull();
-    // QQ: one row, ticked as one of its logins is, its logins under it once pressed.
+    // Both Link "kumo" (has user kumo) and Bot "QQ" (has two logins) unfold in place.
     const fold = document.querySelector<HTMLElement>('[data-fold="qq"]')!;
     const head = fold.querySelector<HTMLElement>("[aria-expanded]")!;
-    expect(document.querySelectorAll("[data-fold]")).toHaveLength(1);
+    expect(document.querySelectorAll("[data-fold]")).toHaveLength(2);
     expect(label(head)).toBe("QQ");
     expect(head.getAttribute("aria-expanded")).toBe("false");
     expect(head.dataset.on).toBeDefined();

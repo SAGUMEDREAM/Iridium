@@ -18,7 +18,7 @@ import { showRole } from "../src/rolesopen";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const LOCAL_ME = { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, public: false, admin: true, bash: true, usedToday: 0 };
-const roles: Role[] = [{ id: "r1", name: "Tester", agent: "claude", model: "opus" }];
+const roles: Role[] = [{ id: "r1", name: "Tester", agent: "claude", model: "opus", persona: "test" }];
 const claude: AgentChoices = {
   models: [{ value: "opus", name: "Opus", default: true, efforts: ["low", "medium", "high"] }],
   efforts: ["low", "medium", "high"],

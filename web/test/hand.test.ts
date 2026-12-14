@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 import type { Agent, AgentChoices, Role, Session } from "../src/api/types.gen";
 import { agentModelCards, fanOf, handOf, kindsUsed, serverRoleCards, wheelArc } from "../src/chat/channel/hand";
 
-const role = (id: string, agent: Agent, used?: number, model?: string): Role => ({ id, name: id, agent, used, model });
+const role = (id: string, agent: Agent, used?: number, model?: string, persona?: string): Role => ({ id, name: id, agent, used, model, persona });
 const name = (k: Agent) => k;
 const keys = (cards: { key: string }[]) => cards.map((c) => c.key);
 
@@ -38,7 +38,7 @@ test("the kinds this person started, the last first; none of a channel, a subage
 
 test("mixes local and linked node roles and kinds by recent use, then roles before kinds and local before linked", () => {
   const cards = handOf(
-    [role("loc-old", "claude", 10), role("loc-new", "claude", 0)],
+    [role("loc-old", "claude", 10, undefined, "p"), role("loc-new", "claude", 0, undefined, "p")],
     ["claude", "codex"],
     () => undefined,
     name,
@@ -49,7 +49,7 @@ test("mixes local and linked node roles and kinds by recent use, then roles befo
         {
           id: "n1",
           name: "otae",
-          roles: [role("far-hot", "claude", 50), role("far-unshared", "pi", 99), role("far-idle", "claude", 0)],
+          roles: [role("far-hot", "claude", 50, undefined, "p"), role("far-unshared", "pi", 99, undefined, "p"), role("far-idle", "claude", 0, undefined, "p")],
           kinds: ["claude", "dsh"],
         },
       ],
@@ -167,4 +167,82 @@ test("handOf restores recent non-role model, effort, preset and avatar ahead of 
   expect(cards[0]!.body).toEqual({ node: "n1", agent: "agy", model: "carbon", effort: "high" });
   expect(cards[1]!.key).toBe("role:r1");
   expect(cards.at(-1)!.key).toBe("far:n1:kind:agy");
+});
+
+test("handOf prefers persona-less role cards over duplicate plain model cards, while keeping roles with personas separate", () => {
+  const agyChoices: AgentChoices = {
+    efforts: ["low", "high"],
+    models: [
+      { value: "MODEL_H", name: "Gemini 4 Hydrogen", default: true },
+      { value: "MODEL_N", name: "Gemini 4 Neon", resolved: "gemini-4-neon" },
+    ],
+  };
+  const cards = handOf(
+    [role("local-plain", "claude", 5)],
+    ["claude", "codex"],
+    () => undefined,
+    name,
+    8,
+    {
+      used: new Map([["claude", 40]]),
+      far: [
+        {
+          id: "n1",
+          name: "starfx",
+          roles: [
+            // Persona-less role matching Gemini 4 Neon via alias/value: suppresses plain MODEL_N card and lifts recency.
+            role("koito", "agy", 10, "MODEL_N"),
+            // Role WITH persona on Hydrogen: must NOT suppress plain Hydrogen card.
+            role("reviewer", "agy", 5, "MODEL_H", "Review code strictly."),
+          ],
+          kinds: ["agy", "codex"],
+        },
+      ],
+      recent: [
+        { node: "n1", agent: "agy", model: "gemini-4-neon", effort: "high", used: 100 },
+        { node: "n1", agent: "codex", used: 90 },
+        { node: "n1", agent: "agy", model: "MODEL_H", effort: "medium", used: 20 },
+      ],
+      choices: (k, node) => (node === "n1" && k === "agy" ? agyChoices : undefined),
+    },
+  );
+  // koito inherits the 100 recency from the suppressed plain gemini-4-neon launch; plain MODEL_N is gone.
+  expect(cards[0]!.key).toBe("far:n1:role:koito");
+  expect(cards[1]!.key).toBe("far:n1:kind:codex");
+  // Local bare kind:claude is suppressed by persona-less local-plain role, which inherits claude's recency (40).
+  expect(cards[2]!.key).toBe("role:local-plain");
+  expect(keys(cards)).not.toContain("far:n1:kind:agy:gemini-4-neon");
+  expect(keys(cards)).not.toContain("kind:claude");
+  // Hydrogen has a role WITH a persona, so both the plain MODEL_H card and the persona role stay.
+  expect(keys(cards)).toContain("far:n1:kind:agy:MODEL_H");
+  expect(keys(cards)).toContain("far:n1:role:reviewer");
+});
+
+test("handOf filters hidden non-role and far-role tombstones unless launched more recently", () => {
+  const agyChoices: AgentChoices = {
+    efforts: [],
+    models: [{ value: "MODEL_H", name: "Gemini 4 Hydrogen", default: true }, { value: "MODEL_N", name: "Gemini 4 Neon" }],
+  };
+  const cards = handOf(
+    [],
+    ["claude", "codex"],
+    () => undefined,
+    name,
+    8,
+    {
+      far: [{ id: "n1", name: "starfx", roles: [role("r-hide", "agy", 50, "MODEL_N", "p")], kinds: ["agy", "codex"] }],
+      recent: [
+        { node: "n1", agent: "agy", model: "MODEL_N", used: 80 },
+        { node: "n1", agent: "agy", model: "MODEL_N", hidden: true, used: 100 },
+        { node: "n1", agent: "agy", model: "MODEL_H", hidden: true, used: 100 },
+        { node: "n1", agent: "agy", role: "r-hide", hidden: true, used: 100 },
+        { agent: "codex", hidden: true, used: 100 },
+        // Re-launched AFTER being hidden: must reappear.
+        { node: "n1", agent: "codex", used: 200 },
+        { node: "n1", agent: "codex", hidden: true, used: 100 },
+      ],
+      choices: (k, node) => (node === "n1" && k === "agy" ? agyChoices : undefined),
+    },
+  );
+  expect(keys(cards)).toEqual(["far:n1:kind:codex", "kind:claude"]);
 });

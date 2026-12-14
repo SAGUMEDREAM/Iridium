@@ -39,6 +39,7 @@ func (s *Server) roleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/roles", s.nonGuestOr(s.readsChoices, s.rolesGet))
 	mux.HandleFunc("POST /v1/internal/roles", s.nodeGuard(rolesRoot, nodeJSON, errRoleAgent, s.canAdmin, s.rolePost))
 	mux.HandleFunc("PATCH /v1/internal/roles/{id}", s.nodeGuard(rolePath, nodeJSON, errRoleAgent, s.canAdmin, s.rolePatch))
+	mux.HandleFunc("DELETE /v1/internal/roles", s.nonGuestOnly(s.roleUseDelete))
 	mux.HandleFunc("DELETE /v1/internal/roles/{id}", s.nodeGuard(rolePath, nil, errRoleAgent, s.canAdmin, s.roleDelete))
 	mux.HandleFunc("GET /v1/internal/roles/{id}/avatar", s.roleFace)
 	mux.HandleFunc("GET /v1/internal/personas", s.nonGuestOr(s.readsChoices, s.personasGet))
@@ -681,12 +682,25 @@ func (s *Server) carded(c caller, id string, req api.NewSession) error {
 // cardCaller is the context's key for who asked for a session being made (carded).
 type cardCaller struct{}
 
-const kindUsePrefix = "kinduse:"
+const (
+	kindUsePrefix  = "kinduse:"
+	kindHidePrefix = "kindhide:"
+)
 
 func kindUseKey(who, node string, agent api.Agent, model string) string {
 	scope := cmp.Or(node, "local")
 	slot := cmp.Or(model, "default")
 	return kindUsePrefix + who + ":" + scope + ":" + string(agent) + ":" + slot
+}
+
+func kindHideKey(who, node string, agent api.Agent, model string) string {
+	scope := cmp.Or(node, "local")
+	slot := cmp.Or(model, "default")
+	return kindHidePrefix + who + ":" + scope + ":" + string(agent) + ":" + slot
+}
+
+func roleHideKey(who, node, role string) string {
+	return kindHidePrefix + who + ":" + node + ":role:" + role
 }
 
 // noteKindUse keeps a person's last-used non-role launch configuration (model, effort, preset,
@@ -705,6 +719,7 @@ func (s *Server) noteKindUse(who string, u api.KindUse) bool {
 	if u.Avatar == "" && u.Node == "" && u.Model != "" {
 		u.Avatar = s.modelFaceURL(u.Agent, u.Model)
 	}
+	_ = s.st.ForgetKept(kindHideKey(who, u.Node, u.Agent, u.Model))
 	key := kindUseKey(who, u.Node, u.Agent, u.Model)
 	if prev := s.st.Kept(key); prev != "" && u.Avatar == "" {
 		var old api.KindUse
@@ -723,13 +738,85 @@ func (s *Server) noteKindUse(who string, u api.KindUse) bool {
 	return true
 }
 
+// roleUseDelete removes a non-role launch card or hides a linked-node role card from the caller's
+// empty-channel hand (kumo, 2026-12-14). Historical session backfill skips hidden entries until the
+// caller explicitly launches that configuration again.
+func (s *Server) roleUseDelete(w http.ResponseWriter, r *http.Request) {
+	who := s.memberOf(callerOf(r))
+	if who == "" {
+		refuse(w, http.StatusBadRequest, "bad_request", "no caller")
+		return
+	}
+	q := r.URL.Query()
+	node := strings.TrimSpace(q.Get("node"))
+	agent := api.Agent(strings.TrimSpace(q.Get("agent")))
+	model := strings.TrimSpace(q.Get("model"))
+	if model == "default" {
+		model = ""
+	}
+	role := strings.TrimSpace(q.Get("role"))
+	now := time.Now().UnixMilli()
+
+	var hideKey string
+	var marker api.KindUse
+	if role != "" {
+		if node == "" {
+			refuse(w, http.StatusBadRequest, "bad_request", "node required for role hide")
+			return
+		}
+		hideKey = roleHideKey(who, node, role)
+		marker = api.KindUse{Node: node, Agent: agent, Role: role, Hidden: true, Used: now}
+	} else {
+		if agent == "" {
+			refuse(w, http.StatusBadRequest, "bad_request", "agent or role required")
+			return
+		}
+		if err := s.st.ForgetKept(kindUseKey(who, node, agent, model)); err != nil {
+			s.fault(w, err)
+			return
+		}
+		hideKey = kindHideKey(who, node, agent, model)
+		marker = api.KindUse{Node: node, Agent: agent, Model: model, Hidden: true, Used: now}
+	}
+	b, err := json.Marshal(marker)
+	if err != nil {
+		s.fault(w, err)
+		return
+	}
+	if err := s.st.Keep(hideKey, string(b)); err != nil {
+		s.fault(w, err)
+		return
+	}
+	s.rolesChanged()
+	reply(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 // recentKindUses returns a person's recent non-role agent launch configurations, combining
 // explicitly saved snapshots with a backfill from existing local and linked-node sessions opened
-// by that person (so models, efforts and avatars used before this snapshot existed are restored).
+// by that person (so models, efforts and avatars used before this snapshot existed are restored),
+// followed by Hidden tombstones for cards explicitly removed from the recommended hand.
 func (s *Server) recentKindUses(ctx context.Context, who string) []api.KindUse {
 	if who == "" {
 		return []api.KindUse{}
 	}
+	hiddenKinds := map[string]bool{}
+	var hiddenList []api.KindUse
+	if kept, err := s.st.KeptUnder(kindHidePrefix + who + ":"); err == nil {
+		for _, raw := range kept {
+			var u api.KindUse
+			if json.Unmarshal([]byte(raw), &u) != nil || !u.Hidden {
+				continue
+			}
+			if u.Model == "default" {
+				u.Model = ""
+			}
+			if u.Role == "" && u.Agent != "" {
+				hiddenKinds[kindUseKey(who, u.Node, u.Agent, u.Model)] = true
+			}
+			hiddenList = append(hiddenList, u)
+		}
+	}
+
 	byKey := map[string]api.KindUse{}
 	merge := func(u api.KindUse) {
 		if u.Agent == "" {
@@ -739,6 +826,9 @@ func (s *Server) recentKindUses(ctx context.Context, who string) []api.KindUse {
 			u.Model = ""
 		}
 		k := kindUseKey(who, u.Node, u.Agent, u.Model)
+		if hiddenKinds[k] {
+			return
+		}
 		if cur, ok := byKey[k]; ok {
 			if u.Used > cur.Used {
 				if u.Avatar == "" {
@@ -854,7 +944,7 @@ func (s *Server) recentKindUses(ctx context.Context, who string) []api.KindUse {
 		}
 	}
 
-	out := make([]api.KindUse, 0, len(byKey))
+	out := make([]api.KindUse, 0, len(byKey)+len(hiddenList))
 	for _, u := range byKey {
 		out = append(out, u)
 	}
@@ -870,5 +960,17 @@ func (s *Server) recentKindUses(ctx context.Context, who string) []api.KindUse {
 		}
 		return cmp.Compare(a.Model, b.Model)
 	})
-	return out
+	slices.SortFunc(hiddenList, func(a, b api.KindUse) int {
+		if a.Node != b.Node {
+			return cmp.Compare(a.Node, b.Node)
+		}
+		if a.Agent != b.Agent {
+			return cmp.Compare(a.Agent, b.Agent)
+		}
+		if a.Role != b.Role {
+			return cmp.Compare(a.Role, b.Role)
+		}
+		return cmp.Compare(a.Model, b.Model)
+	})
+	return append(out, hiddenList...)
 }

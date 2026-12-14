@@ -345,6 +345,7 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 		}
 		if start.Role != "" {
 			if roleID := s.farRoleID(ctx, c, req.App, start.Role); roleID != "" {
+				_ = s.st.ForgetKept(roleHideKey(who, req.App, roleID))
 				if err := s.st.RoleUsed(who, "far:"+req.App+"/role:"+roleID); err != nil {
 					s.logf("server: far role %s/%s used: %v", req.App, roleID, err)
 				} else {

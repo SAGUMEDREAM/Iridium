@@ -38,14 +38,27 @@ describe("splitRecvPeople", () => {
   });
 });
 
-// A Link (another Iridium, an app of type iridium) is one row of its own, all of it: its people's
-// words come as "<node>/<login>" (kumo, 2026-12-08: no Satori page).
+// A Link (another Iridium, an app of type iridium) unfolds its known human users under its row
+// (plus 全体成员 for "<node>/*") so an agent can target a specific Link user; agent kinds and
+// sessions are filtered out, and a Link with no known users stays a single direct row.
 describe("splitRecvPeople: a Link", () => {
-  const apps = [web(), app("otae", "otae", { type: "iridium", member: "otae/*" }), app("koishi", "Koishi")];
-  const logins = [login("otae", "u1", "otae-kumo", { member: "otae/u1" }), login("otae", "u2", "otae-b", { member: "otae/u2" }), login("koishi", "k1", "BotA")];
-  test("everyone: the Link whole by its name, a Bot of one login by its own", () => {
+  const apps = [
+    web(),
+    app("otae", "otae", { type: "iridium", member: "otae/*" }),
+    app("empty", "empty", { type: "iridium", member: "empty/*" }),
+    app("koishi", "Koishi"),
+  ];
+  const logins = [
+    login("otae", "u1", "otae-kumo", { member: "otae/u1" }),
+    login("otae", "u2", "otae-b", { member: "otae/u2" }),
+    login("otae", "claude", "Claude", { member: "otae/claude" }),
+    login("otae", "agent:s1", "Sara", { member: "otae/agent:s1" }),
+    login("koishi", "k1", "BotA"),
+  ];
+  test("unfolds known Link users while filtering agent logins, and keeps empty Links direct", () => {
     expect(rows(splitRecvPeople(apps, logins))).toEqual([
-      { id: "otae", name: "otae", node: true, direct: "otae/*", all: undefined, logins: [] },
+      { id: "otae", name: "otae", node: true, direct: undefined, all: "otae/*", logins: ["otae/u1 otae-kumo", "otae/u2 otae-b"] },
+      { id: "empty", name: "empty", node: true, direct: "empty/*", all: undefined, logins: [] },
       { id: "koishi", name: "Koishi", node: false, direct: "home/koishi/*", all: undefined, logins: [] },
     ]);
   });
@@ -73,7 +86,7 @@ describe("splitRecvPeople: a channel of another Iridium", () => {
     const r = splitRecvPeople(apps, logins);
     expect(r.webLogins).toEqual([{ entry: "otae/u1", name: "otae", avatar: undefined, node: "otae" }]);
     expect(rows(r)).toEqual([
-      { id: "home", name: "kumo", node: true, direct: "home/*", all: undefined, logins: [] },
+      { id: "home", name: "kumo", node: true, direct: undefined, all: "home/*", logins: ["home/u9 kumo"] },
       { id: "qq", name: "QQ", node: false, direct: undefined, all: "otae/qq/*", logins: ["otae/qq/1 kumo_QQ", "otae/qq/2 otae_QQ"] },
       { id: "hook", name: "Webhook", node: false, direct: "otae/hook/*", all: undefined, logins: [] },
     ]);

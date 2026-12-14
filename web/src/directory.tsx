@@ -1,10 +1,12 @@
 import { ChevronRight, Folder, FolderOpen, House, Unlink } from "lucide-react";
-import { useId, useState } from "react";
+import { useContext, useId, useState } from "react";
 import { api, queryClient } from "./api/client";
 import { useQuery } from "./api/query";
-import { foldersQ, useHostAccess } from "./data";
+import { foldersQ, useApps, useHostAccess } from "./data";
+import { FileBrowserHandle, warmFileBrowser } from "./filebrowser-trigger";
 import { t } from "./i18n";
 import { isFar } from "./node";
+import { isDrive } from "./places";
 import { change } from "./pending";
 import { ahead } from "./prefetch";
 import { useListRow, useSession } from "./store";
@@ -13,6 +15,14 @@ import { cn, IconKey, tilde } from "./ui";
 
 const key = "g-press flex min-h-8 min-w-0 items-center gap-1.5 rounded-md text-sm hover:g-picked pointer-coarse:min-h-11";
 const warm = (path: string) => void queryClient.prefetchQuery(foldersQ(path || "~"));
+
+/** Split a stored group/folder place key ("<id>:<path>" or local "<path>") into machine/node ID and path. */
+export function splitDirKey(raw: string): { machine: string; path: string } {
+  if (!raw) return { machine: "", path: "" };
+  const i = raw.indexOf(":");
+  if (i > 1 && !isDrive(raw)) return { machine: raw.slice(0, i), path: raw.slice(i + 1) };
+  return { machine: "", path: raw };
+}
 
 /** Split a resolved path into clickable breadcrumb segments (collapsing ~ when shown). */
 function trailOf(raw: string): { label: string; path: string }[] {
@@ -199,9 +209,30 @@ export function DirectoryRow({
   defaultOpen?: boolean;
   card?: boolean;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const filesHandle = useContext(FileBrowserHandle);
+  const apps = useApps().data?.apps ?? [];
+  const useGlobal = !!unbind && !!filesHandle;
+  const [open, setOpen] = useState(useGlobal ? false : defaultOpen);
   const id = useId();
   const label = unbind ? t(path ? "group.rebind" : "group.bind") : t("group.cwd");
+  const cur = splitDirKey(path);
+  const targetName = cur.machine
+    ? (apps.find((a) => a.id === cur.machine)?.name ?? cur.machine)
+    : "";
+  const shownDir = path ? (targetName ? `${targetName}:${tilde(cur.path)}` : tilde(cur.path)) : "";
+  const openGlobal = () => {
+    if (!filesHandle) return;
+    filesHandle.openWithPayload({
+      machine: cur.machine,
+      path: cur.path,
+      pick: {
+        label,
+        onPick: async ({ machine, path: nextPath }) => {
+          await save(machine ? `${machine}:${nextPath}` : nextPath);
+        },
+      },
+    });
+  };
   const pick = async (next: string) => {
     await save(next);
     setOpen(false);
@@ -213,11 +244,11 @@ export function DirectoryRow({
         <div className="flex min-h-11 items-center gap-2">
           <button
             type="button"
-            aria-label={path ? `${label} · ${path}` : label}
-            aria-expanded={open}
-            aria-controls={id}
-            {...ahead(() => warm(path))}
-            onClick={() => setOpen((v) => !v)}
+            aria-label={shownDir ? `${label} · ${shownDir}` : label}
+            aria-expanded={useGlobal ? undefined : open}
+            aria-controls={useGlobal ? undefined : id}
+            {...ahead(() => (useGlobal ? warmFileBrowser({ machine: cur.machine, path: cur.path }) : warm(path)))}
+            onClick={() => (useGlobal ? openGlobal() : setOpen((v) => !v))}
             className="g-press -mx-1.5 flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-1 text-left outline-none hover:g-picked"
           >
             <span className="g-disc grid size-8 shrink-0 place-items-center rounded-lg text-ink-2">
@@ -226,13 +257,13 @@ export function DirectoryRow({
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="text-sm font-medium text-ink">{label}</span>
               <span dir="auto" className="truncate font-mono text-xs text-ink-3">
-                {path ? tilde(path) : t("manage.unbound")}
+                {shownDir || t("manage.unbound")}
               </span>
             </span>
             <ChevronRight
               size={15}
               aria-hidden
-              className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-1)", open && "rotate-90")}
+              className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-1)", !useGlobal && open && "rotate-90")}
             />
           </button>
           {unbind && path && (
@@ -241,7 +272,7 @@ export function DirectoryRow({
             </IconKey>
           )}
         </div>
-        <div id={id}>{open && <DirectoryPicker path={path} pick={pick} tall />}</div>
+        {!useGlobal && <div id={id}>{open && <DirectoryPicker path={path} pick={pick} tall />}</div>}
       </div>
     );
   }
@@ -249,18 +280,18 @@ export function DirectoryRow({
   const trigger = (
     <button
       type="button"
-      aria-label={path ? label + " · " + path : label}
-      className={cn(key, "-mx-1.5 flex-1 cursor-pointer px-1.5 text-ink-2", open && "g-picked")}
-      {...ahead(() => warm(path))}
-      aria-expanded={open}
-      aria-controls={id}
-      onClick={() => setOpen(!open)}
+      aria-label={shownDir ? label + " · " + shownDir : label}
+      className={cn(key, "-mx-1.5 flex-1 cursor-pointer px-1.5 text-ink-2", !useGlobal && open && "g-picked")}
+      {...ahead(() => (useGlobal ? warmFileBrowser({ machine: cur.machine, path: cur.path }) : warm(path)))}
+      aria-expanded={useGlobal ? undefined : open}
+      aria-controls={useGlobal ? undefined : id}
+      onClick={() => (useGlobal ? openGlobal() : setOpen(!open))}
     >
       {open ? <FolderOpen aria-hidden size={15} /> : <Folder aria-hidden size={15} />}
       <span className="shrink-0">{label}</span>
-      {path ? (
+      {shownDir ? (
         <span dir="auto" className="ml-auto min-w-0 truncate font-mono text-xs text-ink-3">
-          {tilde(path)}
+          {shownDir}
         </span>
       ) : (
         <span className="ml-auto text-xs text-ink-4">{t("manage.unbound")}</span>
@@ -277,7 +308,7 @@ export function DirectoryRow({
           </IconKey>
         )}
       </div>
-      <div id={id}>{open && <DirectoryPicker path={path} pick={pick} />}</div>
+      {!useGlobal && <div id={id}>{open && <DirectoryPicker path={path} pick={pick} />}</div>}
     </div>
   );
 }

@@ -24,7 +24,7 @@ export type Edge = "top" | "bottom";
 export type Over = { at: string; line: string; edge: Edge };
 /** A drop a row takes of another kind, or from another lane (lane ANY: from any), and the row
  *  whose top it lands at (dropMark), or its foot (edge). */
-export type Also = { kind: Dragged["kind"]; lane: string; drop: (d: Dragged) => void; line: string; edge?: Edge };
+export type Also = { kind: Dragged["kind"]; lane: string; drop: (d: Dragged) => void; line: string; edge?: Edge; accept?: (d: Dragged) => boolean };
 /** An Also's lane: what is dragged from any lane. */
 export const ANY = "*";
 /** The lane of a row dragged only to a chat, to be named there (a search's row, another Iridium's
@@ -90,13 +90,21 @@ const targets = new Map<string, Target>();
 /** What a row takes to be dropped on: by one of its kind and lane (any lane: anyLane, a
  *  favourite's, taking a session from anywhere), not itself; also, by one of another kind (a folder
  *  on a session at its group's root). */
-export function dropTarget(kind: Dragged["kind"], id: string, lane: string, drop: (d: Dragged, edge: Edge) => void, also?: Also, anyLane = false) {
+export function dropTarget(
+  kind: Dragged["kind"],
+  id: string,
+  lane: string,
+  drop: (d: Dragged, edge: Edge) => void,
+  also?: Also,
+  anyLane: boolean | ((d: Dragged) => boolean) = false,
+) {
   const at = dropMark({ kind, id, lane });
   const t: Target = {
     pick: () => {
       const d = dragged;
-      if (d?.kind === kind && (d.lane === lane || (anyLane && d.lane !== AWAY)) && d.id !== id) return "own";
-      if (also && d?.kind === also.kind && (d.lane === also.lane || (also.lane === ANY && d.lane !== AWAY))) return "also";
+      const allowOther = !!d && (typeof anyLane === "function" ? anyLane(d) : anyLane);
+      if (d?.kind === kind && (d.lane === lane || (allowOther && d.lane !== AWAY)) && d.id !== id) return "own";
+      if (also && d?.kind === also.kind && (d.lane === also.lane || (also.lane === ANY && d.lane !== AWAY)) && (!also.accept || also.accept(d))) return "also";
       return null;
     },
     aim: (how, r, y) => (how === "also" ? { at, line: also!.line, edge: also!.edge ?? "top" } : { at, line: at, edge: y < r.top + r.height / 2 ? "top" : "bottom" }),

@@ -133,9 +133,8 @@ func TestCreateGuild(t *testing.T) {
 	if code := kumo.do("PUT", grantPath(mac, guest.ID), api.MachineGrant{Bash: true}, nil); code != 400 {
 		t.Fatalf("sharing: %d, want 400", code)
 	}
-	// A folder group can only bind to a folder on this host, never to another computer
-	// (even by that computer's owner or via PATCH rebinding).
-	for who, b := range map[string]*browser{"owner": kumo, "another login": otae, "a guest": pad} {
+	// Another login or guest cannot bind a group to kumo's personal computer; kumo (owner) can.
+	for who, b := range map[string]*browser{"another login": otae, "a guest": pad} {
 		if code := b.do("POST", route, api.NewGuild{Path: atComputer("mac", there)}, nil); code != 403 {
 			t.Errorf("at mac, by %s: %d, want 403", who, code)
 		}
@@ -143,16 +142,24 @@ func TestCreateGuild(t *testing.T) {
 	if code := l.do("socket", "POST", route, api.NewGuild{Path: atComputer("mac", other), Name: "其他"}, nil); code != 403 {
 		t.Errorf("at mac, by host socket: %d, want 403", code)
 	}
-	// Rebinding an existing group to another computer is also refused.
-	bad := atComputer("mac", there)
-	if code := kumo.do("PATCH", route+"/"+strconv.FormatInt(g.ID, 10), api.GuildPatch{Path: &bad}, nil); code != 403 {
-		t.Errorf("rebind to mac: %d, want 403", code)
+	if code := kumo.do("POST", route, api.NewGuild{Path: atComputer("mac", filepath.ToSlash(filepath.Join(home, "none")))}, nil); code != 422 {
+		t.Errorf("no such folder at mac: %d, want 422", code)
+	}
+	g = api.Workspace{}
+	if code := kumo.do("POST", route, api.NewGuild{Path: atComputer("mac", there+"/")}, &g); code != 200 {
+		t.Fatalf("at mac, by its owner: %d", code)
+	}
+	if g.Path != mac+":"+there || g.Computer != mac || g.ComputerName != "mac" || g.Folder != there || g.Name != "app" {
+		t.Errorf("made at mac: %+v", g)
+	}
+	if ws := l.s.st.Overlay(ch).Workspace; ws != g.ID {
+		t.Errorf("the channel there: in %d, want %d", ws, g.ID)
 	}
 	ws, err := l.s.Discover.Workspaces()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ws) != 2 {
+	if len(ws) != 3 {
 		t.Errorf("groups: %+v", ws)
 	}
 
@@ -162,8 +169,8 @@ func TestCreateGuild(t *testing.T) {
 			t.Fatal("mac never went")
 		}
 	}
-	if code := kumo.do("POST", route, api.NewGuild{Path: atComputer("mac", home)}, nil); code != 403 {
-		t.Errorf("at mac, offline: %d, want 403", code)
+	if code := kumo.do("POST", route, api.NewGuild{Path: atComputer("mac", home)}, nil); code != 409 {
+		t.Errorf("at mac, offline: %d, want 409", code)
 	}
 }
 
@@ -274,4 +281,56 @@ func TestLogicalGuild(t *testing.T) {
 		t.Fatal("avatar still visible")
 	}
 	l.want(404, "web", "GET", path+"/avatar", nil, nil)
+}
+
+func TestChannelMoveUpdatesNewAgentCwdOnly(t *testing.T) {
+	t.Parallel()
+	l := startWith(t, func(s *Server, _ config.Config, _ string) {
+		s.Discover = discover.New(discover.Options{Store: s.st, Logf: t.Logf})
+	})
+	dirA := t.TempDir()
+	dirB := t.TempDir()
+	var gA, gB api.Workspace
+	l.want(200, "web", "POST", "/v1/internal/guilds", api.NewGuild{Name: "A", Path: atHost(dirA)}, &gA)
+	l.want(200, "web", "POST", "/v1/internal/guilds", api.NewGuild{Name: "B", Path: atHost(dirB)}, &gB)
+
+	ch := l.create(200, "web", api.NewSession{Workspace: gA.ID})
+	var ms api.ChannelMembers
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
+	var oldAgent string
+	for _, m := range ms.Members {
+		if m.Session != "" {
+			oldAgent = m.Session
+		}
+	}
+	if oldAgent == "" {
+		t.Fatalf("expected 1 agent in channel, got %+v", ms.Members)
+	}
+	if st, ok := l.s.m.Where(oldAgent); !ok || st.Cwd != dirA {
+		t.Fatalf("old agent cwd = %q, want %q", st.Cwd, dirA)
+	}
+
+	// Move channel to group B: channel's default cwd follows B, existing agent stays in A.
+	l.wantSat(200, "web", "channel.update", patchBody(ch, api.SessionPatch{Workspace: &gB.ID}), nil)
+	if row, ok := l.s.ch.Channel(ch); !ok || row.Cwd != dirB {
+		t.Fatalf("moved channel cwd = %q, want %q", row.Cwd, dirB)
+	}
+	if st, ok := l.s.m.Where(oldAgent); !ok || st.Cwd != dirA {
+		t.Fatalf("existing agent cwd changed to %q, want %q", st.Cwd, dirA)
+	}
+
+	// Adding a new local agent defaults to group B's folder.
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentCodex}, &ms)
+	var newAgent string
+	for _, m := range ms.Members {
+		if m.Session != "" && m.Session != oldAgent {
+			newAgent = m.Session
+		}
+	}
+	if newAgent == "" {
+		t.Fatalf("expected second agent in %+v", ms.Members)
+	}
+	if st, ok := l.s.m.Where(newAgent); !ok || st.Cwd != dirB {
+		t.Fatalf("new agent cwd = %q, want %q", st.Cwd, dirB)
+	}
 }

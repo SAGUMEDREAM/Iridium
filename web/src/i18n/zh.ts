@@ -507,6 +507,7 @@ export const zh = {
   "home.nothing": "无结果",
   "hand.add": "添加",
   "hand.edit": "编辑角色卡",
+  "hand.delete": "删除",
   "hand.recommended": "推荐",
   "channel.event.leave": "{nick} 已移出",
   "channel.event.leaveSelf": "{nick} 已退出",

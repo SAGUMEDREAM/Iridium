@@ -28,6 +28,7 @@ import { t, useLang } from "./i18n";
 import { motion, useMoves } from "./motion";
 import { allFolders, folderSessions, foldersHolding, FOLD_SHOW, FOLD_STEP, foldMore, groupHolding, machineOf, remotePath, type Folder as FolderNode, type Tree, type WsNode } from "./tree";
 import { createAt, onOpenPlace, type Place } from "./places";
+import { openWindows } from "./file-window";
 import { FileBrowserTrigger, warmFileBrowser } from "./filebrowser-trigger";
 import { mayShell, openTermAt, termAhead } from "./tty/open";
 import { listKept } from "./chat/channel/adding";
@@ -367,18 +368,45 @@ export function Sidebar(p: Props) {
   // group's root or folder, and the groups, as last drawn. The page shows the new order at once.
   const lanes = useRef(new Map<string, Session[]>());
   lanes.current = new Map(p.tree.workspaces.flatMap((w) => [[w.key, roots(w)] as const, ...allFolders(tops(w)).map((f) => [f.key, f.sessions] as const)]));
+  const allById = useRef(new Map<string, Session>());
+  allById.current = new Map(Array.from(lanes.current.values()).flat().map((s) => [s.id, s]));
+  const wsOfLane = useRef(new Map<string, number>());
+  wsOfLane.current = new Map(
+    p.tree.workspaces.flatMap((w) =>
+      w.id > 0 && !w.node
+        ? [[w.key, w.id] as const, ...allFolders(tops(w)).map((f) => [f.key, w.id] as const)]
+        : [],
+    ),
+  );
   // A folder's siblings: those of its group's root, or of the folder it is in, by that one's key.
   const folderLanes = useRef(new Map<string, FolderNode[]>());
   folderLanes.current = new Map(p.tree.workspaces.flatMap((w) => [[w.key, tops(w)] as const, ...allFolders(tops(w)).map((f) => [f.key, f.children] as const)]));
   // The groups' rows, all machines', as listed (未归类 not among them).
   const groupKeys = useRef<string[]>([]);
   groupKeys.current = p.tree.workspaces.flatMap((w) => (w.id !== 0 && !w.scratch ? [w.key] : []));
+  const canMoveChannel = useCallback((d: Dragged) => {
+    const s = allById.current.get(d.id);
+    return !!s && !!s.channel && !s.node;
+  }, []);
   const place = useCallback((id: string, target: Session, edge: Edge, lane: string) => {
     const sibs = lanes.current.get(lane) ?? [];
-    const s = sibs.find((x) => x.id === id);
-    if (!s) return;
-    const at = placeSession(sibs, s, target, edge);
-    void patchSessions(id, { order: at.order, ...(at.pinned !== !!s.pinned ? { pinned: at.pinned } : {}) }).catch((e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
+    const same = sibs.find((x) => x.id === id);
+    if (same) {
+      const at = placeSession(sibs, same, target, edge);
+      void patchSessions(id, { order: at.order, ...(at.pinned !== !!same.pinned ? { pinned: at.pinned } : {}) }).catch((e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
+      return;
+    }
+    const dragged = allById.current.get(id);
+    const targetWs = wsOfLane.current.get(lane);
+    if (!dragged || !dragged.channel || dragged.node || !targetWs) return;
+    const at = placeSession(sibs, dragged, target, edge);
+    void patchSessions(id, { workspace: targetWs, order: at.order, ...(at.pinned !== !!dragged.pinned ? { pinned: at.pinned } : {}) }).catch((e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
+  }, []);
+  const dropIntoGroup = useCallback((id: string, w: WsNode) => {
+    const dragged = allById.current.get(id);
+    if (!dragged || !dragged.channel || dragged.node || w.id <= 0 || w.node || dragged.workspace === w.id) return;
+    void patchSessions(id, { workspace: w.id, ...(dragged.pinned ? { pinned: false } : {}) }).catch((e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
+    if (!now.current.expanded(w.key)) now.current.toggle(w.key);
   }, []);
   // Among my favorites: one of them moved, or one from anywhere put there.
   const placeFav = useCallback((id: string, target: Session, edge: Edge) => void placeFavorite(id, target.id, edge), []);
@@ -574,7 +602,7 @@ export function Sidebar(p: Props) {
   // shown: its machine is said by the group above it (no cloud on its logo, no face after its name).
   // lane: the rows it may be dragged among (reorder.ts), none out of its place.
   // pinLine: at a group's root, a folder dropped on it is pinned, the line at the top of the first.
-  const row = (s: Session, depth: number, shown = false, flip = `s:${s.id}`, lane?: string, pinLine?: string, off = false) => (
+  const row = (s: Session, depth: number, shown = false, flip = `s:${s.id}`, lane?: string, pinLine?: string, off = false, acceptOther?: boolean | ((d: Dragged) => boolean)) => (
     <Fragment key={wasFlip(flip) ?? flip}>
       <SessionRow
         s={s}
@@ -588,6 +616,7 @@ export function Sidebar(p: Props) {
         asked={asked.has(s.id)}
         machineShown={shown}
         lane={lane}
+        anyLane={acceptOther}
         place={place}
         pinLine={pinLine}
         pinFolder={pinFolderAt}
@@ -707,7 +736,7 @@ export function Sidebar(p: Props) {
             plus={makes(w) && !gone(f.path) && plusOf({ ...w, key: f.key, root: f.path }, f.key, f.name, fOpen)}
           />
           {fOpen && f.children.flatMap((c) => (c.pinned ? [folderEl(c, f.key, level + 1)] : []))}
-          {folded(f, at + 1, (s) => row(s, at + 1, !!w.machine || !!w.node, undefined, fOpen ? laneOf(f.key) : undefined, fOpen && full && first && f.children.length > 0 ? dropMark({ kind: "s", id: first.id, lane: f.key }) : undefined, away))}
+          {folded(f, at + 1, (s) => row(s, at + 1, !!w.machine || !!w.node, undefined, fOpen ? laneOf(f.key) : undefined, fOpen && full && first && f.children.length > 0 ? dropMark({ kind: "s", id: first.id, lane: f.key }) : undefined, away, full && w.id > 0 && !w.node ? canMoveChannel : false))}
           {fOpen && f.children.flatMap((c) => (c.pinned ? [] : [folderEl(c, f.key, level + 1)]))}
         </div>
       );
@@ -741,6 +770,8 @@ export function Sidebar(p: Props) {
           newSub={full && w.root && w.id !== 0 && !w.node && !gone(w.root) && !off ? () => setPlusOpen(w.key) : undefined}
           wkey={w.key}
           place={placeGroup}
+          onDropChannel={full && w.id > 0 && !w.node ? (id) => dropIntoGroup(id, w) : undefined}
+          acceptChannel={full && w.id > 0 && !w.node ? (d) => canMoveChannel(d) && allById.current.get(d.id)?.workspace !== w.id : undefined}
           // Not its count: the "+" that opens a session here, at the row's end (the user,
           // 2026-11-06), seen while the group is open or the row hovered (plusKey).
           end={
@@ -755,7 +786,7 @@ export function Sidebar(p: Props) {
           }
         />
         {open && w.rows.flatMap((r) => (r.kind === "folder" && r.f.pinned ? [folderEl(r.f, w.key, base)] : []))}
-        {folded(w, base, (s) => row(s, base, !!w.machine || !!w.node, undefined, open ? laneOf(w.key) : undefined, open && full && firstRoot ? dropMark({ kind: "s", id: firstRoot.id, lane: w.key }) : undefined, away))}
+        {folded(w, base, (s) => row(s, base, !!w.machine || !!w.node, undefined, open ? laneOf(w.key) : undefined, open && full && firstRoot ? dropMark({ kind: "s", id: firstRoot.id, lane: w.key }) : undefined, away, full && w.id > 0 && !w.node ? canMoveChannel : false))}
         {open && w.rows.flatMap((r) => (r.kind === "folder" && !r.f.pinned ? [folderEl(r.f, w.key, base)] : []))}
       </>
     );
@@ -1065,7 +1096,7 @@ export function PlusKey(p: Pick<Props, "files" | "panelsCode" | "selected"> & { 
         </MenuPortal>
       </Menu.Root>
       {canCreate && (
-        <Popover.Root open={creating} onOpenChange={setCreating}>
+        <Popover.Root open={creating} onOpenChange={(o) => { if (!o && openWindows().length > 0) return; setCreating(o); }}>
           <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(380px,calc(100vw-16px))] overflow-hidden p-0">
             <Suspense fallback={null}><GroupEdit done={() => setCreating(false)} /></Suspense>
           </PopSurface>
@@ -1520,7 +1551,7 @@ function DropLine({ list }: { list: RefObject<HTMLDivElement | null> }) {
  *  folder's (the user, 2026-11-08), edit the group, copy its path when bound, open or
  *  folded. No 显示方式 and no 按子文件夹拆开 (kumo, 2026-12-01): groups are one level, the
  *  folders in one drawn in it. 未归类 itself (id 0): its sessions archived. */
-function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machine, remote, node, away, syncing, scratch, folderGone, makes, open, prepare, onToggle, foldBack, newSub, end, wkey, place }: { avatar?: string; groupColor?: Color; flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; node?: NodeInfo; away?: boolean; syncing?: boolean; scratch?: boolean; folderGone?: boolean; makes: boolean; open: boolean; prepare: () => void; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; place: (key: string, target: string, edge: Edge) => void }) {
+function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machine, remote, node, away, syncing, scratch, folderGone, makes, open, prepare, onToggle, foldBack, newSub, end, wkey, place, onDropChannel, acceptChannel }: { avatar?: string; groupColor?: Color; flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; node?: NodeInfo; away?: boolean; syncing?: boolean; scratch?: boolean; folderGone?: boolean; makes: boolean; open: boolean; prepare: () => void; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; place: (key: string, target: string, edge: Edge) => void; onDropChannel?: (id: string) => void; acceptChannel?: (d: Dragged) => boolean }) {
   // Dragged among all the groups' rows.
   const lane = "";
   const machines = useMachines();
@@ -1576,6 +1607,9 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
   menu.current = items.length > 0 || !!tags;
   // Dragged among the groups' rows, by its key (tree.ts WsNode.key).
   const dim = useDragged("ws", wkey);
+  const alsoChannel = onDropChannel
+    ? { kind: "s" as const, lane: ANY, line: dropMark({ kind: "ws", id: wkey, lane }), edge: "bottom" as const, accept: acceptChannel, drop: (d: Dragged) => onDropChannel(d.id) }
+    : undefined;
   const dragging = movable
     ? {
         draggable: fine(),
@@ -1587,9 +1621,11 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
           startDrag({ kind: "ws", id: wkey, lane }, e.currentTarget as HTMLElement);
         },
         onDragEnd: endDrag,
-        ...dropTarget("ws", wkey, lane, (d, edge) => place(d.id, wkey, edge)),
+        ...dropTarget("ws", wkey, lane, (d, edge) => place(d.id, wkey, edge), alsoChannel),
       }
-    : {};
+    : alsoChannel
+      ? dropTarget("ws", wkey, "no-ws", () => {}, { ...alsoChannel, line: dropMark({ kind: "ws", id: wkey, lane: "no-ws" }) })
+      : {};
   // Its "+" popover is a portal, but React events bubble through it: a press in it must not fold
   // the workspace (the user's, 2026-11-05: only you fold or unfold).
   return (
@@ -1831,7 +1867,7 @@ function RowFace({ s, group, one, unread, quiet, wine }: { s: Session; group?: S
  *  sheet turned drew every row, its menu and its tip, again (the user, 2026-11-08). */
 /** said: a message of it the search found (jump.tsx), under its name and at its time in place
  *  of the last said. */
-export const SessionRow = memo(function SessionRow({ s, where, depth, flip, selected, onSelect, chatCode, kidsAt, asked, machineShown, lane, anyLane, place, pinLine, pinFolder, option, said, groupOff, picking, picked, pickDisabled, onTogglePick, onStartPick, swipe }: { s: Session; where?: string; depth: number; flip: string; selected: boolean; onSelect: (id: string) => void; chatCode: () => void; kidsAt?: boolean; asked?: boolean; machineShown?: boolean; lane?: string; anyLane?: boolean; place?: (id: string, target: Session, edge: Edge, lane: string) => void; pinLine?: string; pinFolder?: (path: string, lane: string) => void; option?: string; said?: { line: ReactNode; at: number }; groupOff?: boolean; picking?: boolean; picked?: boolean; pickDisabled?: boolean; onTogglePick?: (id: string, shift: boolean) => void; onStartPick?: (s: Session) => void; swipe?: boolean }) {
+export const SessionRow = memo(function SessionRow({ s, where, depth, flip, selected, onSelect, chatCode, kidsAt, asked, machineShown, lane, anyLane, place, pinLine, pinFolder, option, said, groupOff, picking, picked, pickDisabled, onTogglePick, onStartPick, swipe }: { s: Session; where?: string; depth: number; flip: string; selected: boolean; onSelect: (id: string) => void; chatCode: () => void; kidsAt?: boolean; asked?: boolean; machineShown?: boolean; lane?: string; anyLane?: boolean | ((d: Dragged) => boolean); place?: (id: string, target: Session, edge: Edge, lane: string) => void; pinLine?: string; pinFolder?: (path: string, lane: string) => void; option?: string; said?: { line: ReactNode; at: number }; groupOff?: boolean; picking?: boolean; picked?: boolean; pickDisabled?: boolean; onTogglePick?: (id: string, shift: boolean) => void; onStartPick?: (s: Session) => void; swipe?: boolean }) {
   useLang();
   const machines = useMachines();
   const unread = useUnread(s.id);
@@ -2490,4 +2526,4 @@ function Empty() {
 /** A group's or a folder's "+": seen while it is open, or while its row is hovered (a mouse only;
  *  kumo, 2026-11-16); kept while its popover is. Unseen, it takes no press, its place kept. */
 const plusKey = (open: boolean) =>
-  cn("g-press -mr-1 grid size-6 place-items-center rounded-sm text-ink-3 group-hover:text-ink-2 hover:g-picked data-popup-open:g-picked data-popup-open:text-ink-2 pointer-coarse:size-8", !open && "invisible group-hover:visible data-popup-open:visible");
+  cn("g-press -mr-1 grid size-6 cursor-pointer place-items-center rounded-sm text-ink-3 transition-colors duration-(--dur-1) group-hover:text-ink-2 hover:text-ink data-popup-open:text-ink focus-visible:ring-1 focus-visible:ring-ink/25 pointer-coarse:size-8", !open && "invisible group-hover:visible data-popup-open:visible");

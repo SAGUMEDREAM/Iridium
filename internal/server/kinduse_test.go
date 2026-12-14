@@ -129,4 +129,47 @@ func TestKindUseRecentAndModelAvatar(t *testing.T) {
 	if recent[2].Node != "" || recent[2].Agent != api.AgentDsh || recent[2].Model != "pro" || recent[2].Effort != "high" || recent[2].Preset != "ptc" {
 		t.Fatalf("unexpected recent[2]: %+v", recent[2])
 	}
+
+	// Deleting a backfilled linked-node KindUse removes it and suppresses backfill via a hidden tombstone.
+	l.want(200, "web", "DELETE", "/v1/internal/roles?node=starfx&agent=agy&model=neon", nil, nil)
+	// Deleting a saved KindUse also removes it and records a hidden tombstone.
+	l.want(200, "web", "DELETE", "/v1/internal/roles?node=starfx&agent=agy&model=carbon", nil, nil)
+	// Hiding a linked-node role card records a role tombstone.
+	l.want(200, "web", "DELETE", "/v1/internal/roles?node=starfx&agent=agy&role=naimao", nil, nil)
+
+	var afterDelete []api.KindUse
+	l.want(200, "web", "GET", "/v1/internal/roles?used=recent", nil, &afterDelete)
+	var active, hidden []api.KindUse
+	for _, u := range afterDelete {
+		if u.Hidden {
+			hidden = append(hidden, u)
+		} else {
+			active = append(active, u)
+		}
+	}
+	if len(active) != 1 || active[0].Agent != api.AgentDsh || active[0].Model != "pro" {
+		t.Fatalf("expected only local dsh/pro active after deletes, got %+v", active)
+	}
+	if len(hidden) != 3 {
+		t.Fatalf("expected 3 hidden tombstones, got %+v", hidden)
+	}
+
+	// Re-launching carbon explicitly clears its hide tombstone and restores it.
+	if !l.s.noteKindUse(who, api.KindUse{Node: "starfx", Agent: api.Agent("agy"), Model: "carbon", Effort: "medium", Used: 3000}) {
+		t.Fatal("noteKindUse restore failed")
+	}
+	var afterRestore []api.KindUse
+	l.want(200, "web", "GET", "/v1/internal/roles?used=recent", nil, &afterRestore)
+	foundCarbon := false
+	for _, u := range afterRestore {
+		if u.Node == "starfx" && u.Model == "carbon" {
+			if u.Hidden {
+				t.Fatalf("carbon tombstone should have been cleared: %+v", afterRestore)
+			}
+			foundCarbon = true
+		}
+	}
+	if !foundCarbon {
+		t.Fatalf("expected restored carbon entry in %+v", afterRestore)
+	}
 }

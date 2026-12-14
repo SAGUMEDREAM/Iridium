@@ -317,6 +317,11 @@ func (s *Server) peopleOf(ch string) ([]api.ChannelApp, []api.ChannelLogin, erro
 		whole, n := s.has(ch, a.ID, "") || shared, len(logins)
 		for _, l := range all.Logins {
 			if l.App == a.ID && (shared || s.has(ch, a.ID, l.ID)) {
+				// Under a Link app, logins also include shared agent kinds and peer agent sessions;
+				// keep only peer people so Wake/Approve sub-lists target real Link users.
+				if a.Type == linkAppType && (strings.HasPrefix(l.ID, "agent:") || strings.HasPrefix(l.ID, "script:") || api.Agent(l.ID).Known()) {
+					continue
+				}
 				logins = append(logins, api.ChannelLogin{App: a.ID, ID: l.ID, Name: l.Name, Avatar: l.Avatar, Member: s.loginID(a.ID, l.ID)})
 			}
 		}
