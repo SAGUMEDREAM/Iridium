@@ -67,12 +67,13 @@ export function folded(blocks: Block[], atWork = true): Shown[] {
 export const startsAgent = (t: { name?: string; input?: string }): boolean => STARTS.has((t.name ?? "").toLowerCase()) || opensSession(t);
 const STARTS = new Set(["agent", "task", "workflow", "spawn_agent"]);
 
-export type Kind = "read" | "search" | "web" | "edit" | "command" | "agent" | "todo" | "ask" | "mcp" | "other" | "thinking";
+export type Kind = "read" | "image" | "search" | "web" | "edit" | "command" | "agent" | "todo" | "ask" | "mcp" | "other" | "thinking";
 
 const NAMES: Record<string, Kind> = {
   read: "read",
   notebookread: "read",
-  view_image: "read",
+  view_image: "image",
+  read_image: "image",
   edit: "edit",
   multiedit: "edit",
   write: "edit",
@@ -106,7 +107,21 @@ const NAMES: Record<string, Kind> = {
 
 /** A call's kind by its name; an MCP server's tools are mcp. */
 export const kindOf = (name = ""): Kind => (name.startsWith("mcp__") ? "mcp" : (NAMES[name.toLowerCase()] ?? "other"));
-export const kindOfStep = (s: Step): Kind => (s.kind === "thinking" ? "thinking" : kindOf(s.name));
+
+/** Whether a call reads a picture: a picture-reading tool by name, or a read call whose path is a
+ *  picture (or whose result gave pictures). */
+export function isImageRead(t: { name?: string; input?: string; result?: { images?: unknown[] } }): boolean {
+  const k = kindOf(t.name);
+  if (k === "image") return true;
+  if (k !== "read") return false;
+  if (t.result?.images?.length) return true;
+  const i = inputOf(t.input);
+  return ["file_path", "path"].some((key) => typeof i[key] === "string" && PICTURE.test(i[key]));
+}
+
+/** A call's kind, with a read of a picture classified apart as "image". */
+export const kindOfCall = (t: { name?: string; input?: string; result?: { images?: unknown[] } }): Kind => (isImageRead(t) ? "image" : kindOf(t.name));
+export const kindOfStep = (s: Step): Kind => (s.kind === "thinking" ? "thinking" : kindOfCall(s));
 
 /** The input as an object; one cut short (Block.length) is read for its first string fields. */
 export function inputOf(input = ""): Record<string, unknown> {
@@ -277,16 +292,18 @@ export function foldLine(steps: Step[]): Run[] {
 
 /** The sorts of shell command the calls by this name in a fold run, each once with how many, in the
  *  order first run: one when they all run the same sort (or none, another tool's), else an icon
- *  each, ×n by it for more than one ("🔍×2 📄 Bash ×3", the user, 2026-11-09). The failed ones
- *  a group of their own, its icon red (the user, 2026-11-13: pulled out, nothing else red). */
-export function runCmds(steps: Step[], name: string): { cmd: Cmd | undefined; n: number; failed: boolean }[] {
-  const out: { cmd: Cmd | undefined; n: number; failed: boolean }[] = [];
+ *  each, ×n by it for more than one ("🔍×2 📄 Bash ×3", the user, 2026-11-09). Picture reads are
+ *  separated from text reads; the failed ones a group of their own, its icon red (the user,
+ *  2026-11-13: pulled out, nothing else red). */
+export function runCmds(steps: Step[], name: string): { cmd: Cmd | undefined; image?: true; n: number; failed: boolean }[] {
+  const out: { cmd: Cmd | undefined; image?: true; n: number; failed: boolean }[] = [];
   for (const s of steps) {
     if (s.kind !== "tool" || s.name !== name) continue;
     const cmd = cmdOfCall(s);
+    const image = isImageRead(s);
     const failed = !!s.result?.error;
-    let g = out.find((x) => x.cmd === cmd && x.failed === failed);
-    if (!g) out.push((g = { cmd, n: 0, failed }));
+    let g = out.find((x) => x.cmd === cmd && !!x.image === image && x.failed === failed);
+    if (!g) out.push((g = image ? { cmd, image: true, n: 0, failed } : { cmd, n: 0, failed }));
     g.n++;
   }
   return out;
@@ -300,7 +317,7 @@ export function pictureName(t: { name?: string; input?: string }, mime?: string)
   const path = ["file_path", "path"].map((k) => i[k]).find((v): v is string => typeof v === "string" && PICTURE.test(v));
   return (path ? path.split(/[\\/]/).pop()!.replace(PICTURE, "") : t.name || "picture") + "." + ext;
 }
-const PICTURE = /\.(png|jpe?g|gif|webp)$/i;
+const PICTURE = /\.(png|jpe?g|gif|webp|bmp|avif)$/i;
 
 /** All the lines a fold's runs changed; undefined for none. */
 export const diffSum = (runs: Run[]): Diff | undefined => runs.reduce<Diff | undefined>((a, r) => (r.diff ? plus(a, r.diff) : a), undefined);

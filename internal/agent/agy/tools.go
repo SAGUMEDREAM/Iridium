@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -126,6 +127,41 @@ const pictureMax = 8 << 20
 // pictureTypes are the pictures by the end of their name, as the model is given them.
 var pictureTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 
+var pictureMIMEs = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
+
+// imagesOf extracts image content blocks directly from an ACP tool_call_update, if present.
+func imagesOf(u *update) json.RawMessage {
+	if len(u.Content) == 0 {
+		return nil
+	}
+	var pieces []piece
+	if json.Unmarshal(u.Content, &pieces) != nil {
+		return nil
+	}
+	var imgs []map[string]string
+	take := func(c piece) {
+		if c.Type == "image" && c.Data != "" {
+			imgs = append(imgs, map[string]string{"type": "image", "data": c.Data, "mimeType": c.MimeType})
+		}
+	}
+	for _, p := range pieces {
+		switch p.Type {
+		case "content":
+			var c piece
+			if json.Unmarshal(p.Content, &c) == nil {
+				take(c)
+			}
+		case "image":
+			take(p)
+		}
+	}
+	if len(imgs) == 0 {
+		return nil
+	}
+	b, _ := json.Marshal(imgs)
+	return b
+}
+
 // readTextMax caps the raw file size read for a text read_file result, and readLinesMax /
 // readBytesMax mirror agy's read_file window (800 lines, 46 KiB).
 const (
@@ -136,7 +172,7 @@ const (
 
 // ACP may give only a path. Snapshot it on a live completion, including
 // after a daemon restart. Replaying a call must never read today's file.
-func readResult(u *update, t tool, text string) (string, json.RawMessage) {
+func readResult(u *update, t tool, text, session string) (string, json.RawMessage) {
 	if u.Status != "completed" || (u.ToolKind != "read" && t.name != "read") {
 		return text, nil
 	}
@@ -164,15 +200,26 @@ func readResult(u *update, t tool, text string) (string, json.RawMessage) {
 	if path == "" {
 		path = cmp.Or(file(last), file(in))
 	}
+	if path == "" {
+		return text, nil
+	}
+	diskPath := path
+	if passthrough.IsVirtual(path) {
+		shadow, ok := passthrough.Shadow(session, path)
+		if !ok {
+			return text, nil
+		}
+		diskPath = shadow
+	}
 	mime := pictureTypes[strings.ToLower(filepath.Ext(path))]
-	if path == "" || (mime == "" && text != "") {
+	if mime == "" && text != "" {
 		return text, nil
 	}
 	limit := readTextMax
 	if mime != "" {
 		limit = pictureMax
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(diskPath)
 	if err != nil {
 		return text, nil
 	}
@@ -181,18 +228,34 @@ func readResult(u *update, t tool, text string) (string, json.RawMessage) {
 	if err != nil || len(data) == 0 || len(data) > limit {
 		return text, nil
 	}
+	if mime == "" {
+		if ct := http.DetectContentType(data); pictureMIMEs[ct] {
+			mime = ct
+		}
+	}
 	if mime != "" {
 		b, _ := json.Marshal([]map[string]string{{"type": "image", "data": base64.StdEncoding.EncodeToString(data), "mimeType": mime}})
 		return text, b
 	}
-	line := func(k string) int {
-		v, ok := last[k].(float64)
-		if !ok {
-			v, _ = in[k].(float64)
+	num := func(ks ...string) int {
+		for _, k := range ks {
+			if v, ok := last[k].(float64); ok {
+				return max(0, int(v))
+			}
+			if v, ok := in[k].(float64); ok {
+				return max(0, int(v))
+			}
 		}
-		return max(0, int(v))
+		return 0
 	}
-	return readText(data, line("StartLine"), line("EndLine")), nil
+	startLine := num("StartLine", "offset")
+	endLine := num("EndLine")
+	if endLine == 0 {
+		if lim := num("limit"); lim > 0 {
+			endLine = max(1, startLine) + lim - 1
+		}
+	}
+	return readText(data, startLine, endLine), nil
 }
 
 func readText(data []byte, startLine, endLine int) string {

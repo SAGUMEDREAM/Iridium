@@ -57,7 +57,7 @@ type Info struct {
 	// session goes by its model's name alone, not after the agent's (satori.SessionName).
 	ModelNamed bool
 	// New creates the driver for this agent.
-	New func(emit func(agent.Event), logf func(string, ...any)) agent.Driver
+	New func(session string, emit func(agent.Event), logf func(string, ...any)) agent.Driver
 	// ToolsHash fingerprints the launch-time hooks/MCP/extensions contract so idle holders
 	// started with an older contract are stopped and resumed with the current one.
 	ToolsHash func() string
@@ -90,7 +90,7 @@ var all = []Info{
 			Efforts: []string{"low", "medium", "high", "xhigh", "max"},
 			Effort:  true, Ultracode: true, Applied: true, StopTask: true,
 		},
-		New: func(emit func(agent.Event), logf func(string, ...any)) agent.Driver {
+		New: func(_ string, emit func(agent.Event), logf func(string, ...any)) agent.Driver {
 			return claude.New(claude.Options{Emit: emit, Logf: logf})
 		},
 		ToolsHash: claude.ToolsHash,
@@ -106,7 +106,7 @@ var all = []Info{
 			ModelEfforts: true, Effort: true,
 		},
 		OwnID: true, KeepsPrompt: true,
-		New: func(emit func(agent.Event), logf func(string, ...any)) agent.Driver {
+		New: func(_ string, emit func(agent.Event), logf func(string, ...any)) agent.Driver {
 			return codex.New(codex.Options{Emit: emit, Logf: logf})
 		},
 		ToolsHash: codex.ToolsHash,
@@ -127,7 +127,7 @@ var all = []Info{
 			Modes: pi.Modes, DefaultMode: pi.DefaultMode, ModeSwitch: "restart", Efforts: pi.Levels, ModelEfforts: true,
 			Effort: true,
 		},
-		New: func(emit func(agent.Event), logf func(string, ...any)) agent.Driver {
+		New: func(_ string, emit func(agent.Event), logf func(string, ...any)) agent.Driver {
 			return pi.New(pi.Options{Emit: emit, Logf: logf})
 		},
 		ToolsHash: pi.ToolsHash,
@@ -145,7 +145,7 @@ var all = []Info{
 			Effort: true, Balance: true,
 		},
 		Presets: true,
-		New: func(emit func(agent.Event), logf func(string, ...any)) agent.Driver {
+		New: func(_ string, emit func(agent.Event), logf func(string, ...any)) agent.Driver {
 			return dsh.New(dsh.Options{Emit: emit, Logf: logf})
 		},
 		ToolsHash: dsh.ToolsHash,
@@ -163,8 +163,8 @@ var all = []Info{
 			Quota: true, Effort: true, ReplayInput: true,
 		},
 		OwnID: true, OwnRecord: true, ModelNamed: true, KeepsPrompt: true,
-		New: func(emit func(agent.Event), logf func(string, ...any)) agent.Driver {
-			return agy.New(agy.Options{Emit: emit, Logf: logf})
+		New: func(session string, emit func(agent.Event), logf func(string, ...any)) agent.Driver {
+			return agy.New(agy.Options{Session: session, Emit: emit, Logf: logf})
 		},
 		ToolsHash: agy.ToolsHash,
 		Find: func(w Where) (string, error) {
@@ -276,7 +276,7 @@ func CapsOf(a api.Agent) agent.Caps {
 }
 
 // NewDriver is agent a's driver; Claude's for one not registered.
-func NewDriver(a api.Agent, emit func(agent.Event), logf func(string, ...any)) agent.Driver {
+func NewDriver(a api.Agent, session string, emit func(agent.Event), logf func(string, ...any)) agent.Driver {
 	if logf == nil {
 		logf = log.Printf
 	}
@@ -284,7 +284,7 @@ func NewDriver(a api.Agent, emit func(agent.Event), logf func(string, ...any)) a
 	if !ok {
 		i, _ = Get(api.AgentClaude)
 	}
-	return i.New(emit, logf)
+	return i.New(session, emit, logf)
 }
 
 // ModelName is the name Iridium gives an agent started as no role (docs/channels.md "称呼"):

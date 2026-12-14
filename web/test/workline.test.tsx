@@ -248,6 +248,29 @@ test("a clipped result and a cached record share positions only within their own
   expect(reads).toEqual(["east/steps/6.0", "west/steps/4.0"]);
 });
 
+test("mixed text and image reads separate into distinct summary icons and filter independently", () => {
+  knowMe({ id: "home/a", app: "home", login: "a" });
+  const session = "img-filter";
+  seedSpans([{ session, from: 10, to: 16, brief: true, blocks: [
+    { at: "10.0", kind: "tool", name: "read", id: "t1", input: '{"file_path":"/@ir/host@Kumo-2/tmp/AGENTS.md"}', result: { at: "11.0", text: "" } },
+    { at: "12.0", kind: "tool", name: "read", id: "t2", input: '{"file_path":"/@ir/host@Kumo-2/tmp/zh.png"}', result: { at: "13.0", text: "", images: [{ mime: "image/png", w: 2, h: 1 }] } },
+    { at: "14.0", kind: "tool", name: "read", id: "t3", input: '{"file_path":"/@ir/host@Kumo-2/tmp/README.md"}', result: { at: "15.0", text: "" } },
+  ] }]);
+  const host = draw(<WorkLine channel="img-kind" n={3} session={session} work={{ steps: 3, running: false, from: 10, to: 16 }} may />);
+  const filters = host.querySelectorAll<HTMLButtonElement>("button[aria-pressed]");
+  expect(filters).toHaveLength(2);
+  expect(filters[0]!.textContent).toContain("×2");
+  expect(filters[1]!.textContent).toBe("");
+  act(() => filters[1]!.click());
+  const imgRows = [...host.querySelectorAll("[data-step-row]")].map((el) => el.textContent);
+  expect(imgRows).toHaveLength(1);
+  expect(imgRows[0]).toContain("zh.png");
+  act(() => filters[0]!.click());
+  const textRows = [...host.querySelectorAll("[data-step-row]")].map((el) => el.textContent);
+  expect(textRows).toHaveLength(2);
+  expect(textRows.join(" ")).not.toContain("zh.png");
+});
+
 test("live work polling before the tool block flushes does not poison whole or leave the completed row blank", async () => {
   knowMe({ id: "home/a", app: "home", login: "a" });
   let flushed = false;

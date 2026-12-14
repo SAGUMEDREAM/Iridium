@@ -3,7 +3,7 @@ import { partialInput } from "../src/chat/partial";
 import { describe, expect, test } from "vitest";
 import type { Block } from "../src/api/types.gen";
 import { cmdOf, cmdOfCall, cpOfCall, newOfCall, renameOnly } from "../src/chat/cmd";
-import { argOf, diffOf, diffSum, diffText, folded, selfStopped, foldKey, foldLine, foldSpan, lineDiff, runCmds, unifiedDiff, type Step } from "../src/chat/fold";
+import { argOf, diffOf, diffSum, diffText, folded, selfStopped, foldKey, foldLine, foldSpan, kindOfCall, lineDiff, runCmds, unifiedDiff, type Step } from "../src/chat/fold";
 import { setOwnNode } from "../src/places";
 
 const call = (name: string, input: unknown, more: Partial<Omit<Block, "kind">> = {}): Step => ({ at: `${name}.${Math.random()}`, kind: "tool", name, input: typeof input === "string" ? input : JSON.stringify(input), result: { at: "r", text: "ok" }, ...more });
@@ -152,6 +152,16 @@ describe("a shell call's sort", () => {
     expect(runCmds([call("Bash", { command: "ir send a x" }), call("Bash", { command: "git status" }), call("Bash", { command: "ir send a x" })], "Bash")).toEqual([{ cmd: "ir-send", n: 2, failed: false }, { cmd: "git-status", n: 1, failed: false }]);
     expect(runCmds([call("Bash", { command: "ir send a x" }), call("Bash", { command: "frobnicate" })], "Bash")).toEqual([{ cmd: "ir-send", n: 1, failed: false }, { cmd: undefined, n: 1, failed: false }]);
     expect(runCmds([call("Read", { file_path: "/a" }), call("Read", { file_path: "/b" })], "Read")).toEqual([{ cmd: undefined, n: 2, failed: false }]);
+    expect(runCmds([call("read", { file_path: "/@ir/host@Kumo-2/tmp/AGENTS.md" }), call("read", { file_path: "/@ir/host@Kumo-2/tmp/zh.png" }), call("read", { file_path: "/@ir/host@Kumo-2/tmp/en.jpg" })], "read")).toEqual([
+      { cmd: undefined, n: 1, failed: false },
+      { cmd: undefined, image: true, n: 2, failed: false },
+    ]);
+    expect(kindOfCall(call("read", { file_path: "/@ir/host@Kumo-2/tmp/zh.png" }))).toBe("image");
+    expect(kindOfCall(call("read", { file_path: "/tmp/noext" }, { result: { at: "r", text: "", images: [{ mime: "image/png" }] } }))).toBe("image");
+    expect(kindOfCall(call("view_image", { path: "/a" }))).toBe("image");
+    expect(kindOfCall(call("read_image", { path: "/a" }))).toBe("image");
+    expect(kindOfCall(call("read", { file_path: "/tmp/AGENTS.md" }))).toBe("read");
+    expect(kindOfCall(call("write", { file_path: "/tmp/zh.png", content: "" }))).toBe("edit");
     expect(runCmds([call("Bash", { command: "cat a" }, { result: { at: "r", text: "no", error: true } }), call("Bash", { command: "cat b" })], "Bash")).toEqual([{ cmd: "read", n: 1, failed: true }, { cmd: "read", n: 1, failed: false }]);
   });
 });

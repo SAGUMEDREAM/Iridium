@@ -140,6 +140,13 @@ func TestSingleFileTools(t *testing.T) {
 	if err != nil || !strings.HasPrefix(r.Image, "data:image/png;base64,") {
 		t.Fatalf("image: %+v %v", r, err)
 	}
+	shadow, ok := Shadow(e.Session, path)
+	if !ok {
+		t.Fatal("missing shadow path")
+	}
+	if got, err := os.ReadFile(shadow); err != nil || string(got) != "\x89PNG\r\n\x1a\n" {
+		t.Fatalf("read shadow: %q %v", got, err)
+	}
 }
 
 // Readers of the same revision must not both win a concurrent write.

@@ -54,7 +54,7 @@ const autoCompactMin = 50000
 
 // ToolsHash fingerprints the MCP passthrough server contract attached at session open/resume.
 func ToolsHash() string {
-	return agent.HashBytes([]byte(passthrough.Server), []byte("ir _file mcp"), []byte(strings.Join(passthrough.EnvVars, ",")))
+	return agent.HashBytes([]byte(passthrough.Server), []byte("ir _file mcp"), []byte(strings.Join(passthrough.EnvVars, ",")), []byte("read-shadow-v1"))
 }
 
 // Modes: auto (agy's default, every ask allowed by the driver), then agy's own.
@@ -87,6 +87,8 @@ var (
 
 type Options struct {
 	Emit func(agent.Event)
+	// Session is Iridium's session ID, used to locate remote passthrough shadows across restarts.
+	Session string
 	// IDPrefix starts every request id the driver makes; default "ir-" and a random part. A
 	// prompt's id is its input's, so its answer names the input after a restart.
 	IDPrefix string
@@ -134,7 +136,8 @@ type Driver struct {
 	agent.Base
 	agent.Emitter
 
-	home string
+	home      string
+	irSession string
 
 	mu       sync.Mutex
 	w        agent.Writer
@@ -215,7 +218,7 @@ func New(o Options) *Driver {
 			o.Home = filepath.Join(h, ".gemini", "antigravity-cli")
 		}
 	}
-	d := &Driver{home: o.Home, mode: DefaultMode}
+	d := &Driver{home: o.Home, irSession: o.Session, mode: DefaultMode}
 	d.Init(&d.mu, "agy", o.Emit, o.IDPrefix, o.Logf)
 	d.reset()
 	return d
@@ -293,6 +296,7 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 	model, effort := SplitEffort(o.Model)
 	d.mu.Lock()
 	d.want, d.mode = w, mode
+	d.irSession = cmp.Or(o.Session, d.irSession)
 	d.pick.model, d.pick.effort = model, cmp.Or(effort, o.Effort)
 	d.usage, d.usageEnv = argv, usageEnv
 	d.mu.Unlock()
@@ -1331,14 +1335,16 @@ type update struct {
 	Mode   string         `json:"currentModeId"`
 }
 
-// piece is one content block: text, or a diff of a file.
+// piece is one content block: text, image, or a diff of a file.
 type piece struct {
-	Type    string          `json:"type"`
-	Text    string          `json:"text"`
-	Content json.RawMessage `json:"content"`
-	Path    string          `json:"path"`
-	OldText *string         `json:"oldText"`
-	NewText string          `json:"newText"`
+	Type     string          `json:"type"`
+	Text     string          `json:"text"`
+	Data     string          `json:"data"`
+	MimeType string          `json:"mimeType"`
+	Content  json.RawMessage `json:"content"`
+	Path     string          `json:"path"`
+	OldText  *string         `json:"oldText"`
+	NewText  string          `json:"newText"`
 }
 
 func (d *Driver) update(raw json.RawMessage, replay bool) {
@@ -1427,9 +1433,9 @@ func (d *Driver) update(raw json.RawMessage, replay bool) {
 			delete(d.tools, u.ToolCallID)
 			d.withdrawFor(u.ToolCallID)
 			text := resultOf(u)
-			var pic json.RawMessage
-			if live {
-				text, pic = readResult(u, t, text)
+			pic := imagesOf(u)
+			if live && pic == nil {
+				text, pic = readResult(u, t, text, d.irSession)
 			}
 			d.record(transcript.Entry{Kind: string(api.BlockKindResult), ID: u.ToolCallID, Text: text, Error: u.Status == "failed", Content: pic})
 			if !d.loading {

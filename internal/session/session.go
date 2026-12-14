@@ -1294,8 +1294,8 @@ func (m *Manager) githubEnv(env []string) []string {
 // caps is what the session's driver can do (agents.CapsOf).
 func (h *Hosted) caps() agent.Caps { return agents.CapsOf(h.meta.Agent) }
 
-func (m *Manager) newDriver(a api.Agent, emit func(agent.Event)) agent.Driver {
-	return agents.NewDriver(a, emit, m.o.Logf)
+func (m *Manager) newDriver(a api.Agent, session string, emit func(agent.Event)) agent.Driver {
+	return agents.NewDriver(a, session, emit, m.o.Logf)
 }
 
 func newUUID() string {

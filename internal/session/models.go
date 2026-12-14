@@ -217,7 +217,7 @@ func (m *Manager) probeAsk(ctx context.Context, a api.Agent, info agents.Info, t
 	launcher := m.o.Launcher
 	o.Cwd, _ = os.UserHomeDir()
 	said := make(chan agent.Hello, 1)
-	drv := m.newDriver(a, func(e agent.Event) {
+	drv := m.newDriver(a, "", func(e agent.Event) {
 		if h, ok := e.(agent.Hello); ok {
 			select {
 			case said <- h:

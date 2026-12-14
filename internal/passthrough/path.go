@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -40,6 +41,19 @@ func Place(p string) (string, error) {
 func Hash(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+// Shadow returns the local shadow path for a session's remote virtual path.
+func Shadow(session, p string) (string, bool) {
+	if session == "" {
+		return "", false
+	}
+	canon, err := Place(p)
+	if err != nil {
+		return "", false
+	}
+	dir := filepath.Join(os.TempDir(), "ir-shadow", Hash([]byte(session)), Hash([]byte(canon)))
+	return filepath.Join(dir, filepath.FromSlash(canon)), true
 }
 
 // Virtual works without opening the file: a transcript may outlive the shadow.

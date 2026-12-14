@@ -99,7 +99,7 @@ func TestCaps(t *testing.T) {
 		if c.Effort && len(c.Efforts) == 0 && !c.ModelEfforts {
 			t.Errorf("%s: an effort to set, but none named", i.Agent)
 		}
-		d := i.New(func(agent.Event) {}, func(string, ...any) {})
+		d := i.New("", func(agent.Event) {}, func(string, ...any) {})
 		refuses := func(name string, err error) {
 			if !errors.Is(err, agent.ErrUnsupported) {
 				t.Errorf("%s: %s not declared, but the driver says %v", i.Agent, name, err)

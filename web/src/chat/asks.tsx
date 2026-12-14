@@ -169,7 +169,7 @@ function titleOf(a: Ask): string {
   if (a.kind === "plan") return t("ask.plan");
   if (a.kind === "question") return t("ask.question");
   const k = kindOf(a.tool);
-  return k === "command" ? t("ask.runCommand") : k === "edit" ? t("ask.edit") : k === "web" ? t("ask.web") : k === "read" || k === "search" ? t("ask.read") : t("ask.useTool");
+  return k === "command" ? t("ask.runCommand") : k === "edit" ? t("ask.edit") : k === "web" ? t("ask.web") : k === "read" || k === "image" || k === "search" ? t("ask.read") : t("ask.useTool");
 }
 
 /** An approval or a plan: allow (with "always" for approvals) or deny, a reason in the details. */

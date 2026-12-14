@@ -18,6 +18,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
 
@@ -923,7 +924,7 @@ func TestPictureOfRead(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hi"), 0o600)
 	read := func(status, kind, path string) json.RawMessage {
 		u := &update{Status: status, ToolKind: kind, RawInput: json.RawMessage(`{"Path":"` + path + `"}`)}
-		_, pic := readResult(u, tool{}, "")
+		_, pic := readResult(u, tool{}, "", "")
 		return pic
 	}
 	got := read("completed", "read", png)
@@ -941,8 +942,68 @@ func TestPictureOfRead(t *testing.T) {
 	u.Locations = append(u.Locations, struct {
 		Path string `json:"path"`
 	}{png})
-	if _, pic := readResult(u, tool{}, ""); pic == nil {
+	if _, pic := readResult(u, tool{}, "", ""); pic == nil {
 		t.Errorf("by its location: none")
+	}
+}
+
+// Remote passthrough reads (mcp_ir_read with /@ir/...) omit output content in ACP updates;
+// readResult resolves the session's passthrough shadow for both pictures and text slices,
+// and direct ACP image content blocks are kept without touching disk.
+func TestRemotePassthroughReadImageAndText(t *testing.T) {
+	tmp := t.TempDir()
+	for _, k := range []string{"TMPDIR", "TEMP", "TMP"} {
+		t.Setenv(k, tmp)
+	}
+	const session = "sess-remote-read"
+	const imgPath = "/@ir/host@Kumo-2/tmp/zh.png"
+	const txtPath = "/@ir/host@Kumo-2/tmp/notes.md"
+	pngBytes := []byte("\x89PNG\r\n\x1a\nremote")
+	txtBytes := []byte("alpha\nbeta\ngamma\n")
+
+	eng := passthrough.Engine{Session: session, Exchange: func(req passthrough.FileRequest) (passthrough.FileReply, error) {
+		if req.Path == imgPath {
+			return passthrough.FileReply{Data: pngBytes}, nil
+		}
+		return passthrough.FileReply{Data: txtBytes}, nil
+	}}
+	if _, err := eng.Run(passthrough.Request{Op: "read", Path: imgPath}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.Run(passthrough.Request{Op: "read", Path: txtPath, Offset: 2, Limit: 1}); err != nil {
+		t.Fatal(err)
+	}
+
+	var events []agent.Event
+	d := New(Options{Session: session, Emit: func(e agent.Event) { events = append(events, e) }})
+	d.Attach(func([]byte) error { return nil }, 1)
+
+	d.Feed([]byte(upd(fmt.Sprintf(`{"sessionUpdate":"tool_call","toolCallId":"img1","name":"mcp_ir_read","kind":"other","rawInput":{"file_path":%q,"toolSummary":"View image"}}`, imgPath))), false)
+	d.Feed([]byte(upd(fmt.Sprintf(`{"sessionUpdate":"tool_call_update","toolCallId":"img1","name":"mcp_ir_read","status":"completed","kind":"other","rawInput":{"file_path":%q,"toolSummary":"View image"}}`, imgPath))), false)
+	d.Feed([]byte(upd(fmt.Sprintf(`{"sessionUpdate":"tool_call","toolCallId":"txt1","name":"mcp_ir_read","kind":"other","rawInput":{"file_path":%q,"offset":2,"limit":1}}`, txtPath))), false)
+	d.Feed([]byte(upd(fmt.Sprintf(`{"sessionUpdate":"tool_call_update","toolCallId":"txt1","name":"mcp_ir_read","status":"completed","kind":"other","rawInput":{"file_path":%q,"offset":2,"limit":1}}`, txtPath))), false)
+	d.Feed([]byte(upd(`{"sessionUpdate":"tool_call","toolCallId":"acp1","name":"mcp_ir_read","kind":"other","rawInput":{"file_path":"/@ir/host@Kumo-2/tmp/missing.png"}}`)), false)
+	d.Feed([]byte(upd(`{"sessionUpdate":"tool_call_update","toolCallId":"acp1","status":"completed","content":[{"type":"content","content":{"type":"image","data":"YQ==","mimeType":"image/png"}}]}`)), false)
+
+	recs := records(events)
+	var byID = map[string]transcript.Entry{}
+	for _, rec := range recs {
+		if rec.Kind == string(api.BlockKindResult) {
+			byID[rec.ID] = rec
+		}
+	}
+	raw, _ := json.Marshal(byID["img1"])
+	imgBlocks := transcript.Own(0, raw, -1, nil)
+	if len(imgBlocks) != 1 || len(imgBlocks[0].Images) != 1 || imgBlocks[0].Images[0].Data != base64.StdEncoding.EncodeToString(pngBytes) {
+		t.Fatalf("remote image result = %+v", imgBlocks)
+	}
+	if byID["txt1"].Text != "2: beta" {
+		t.Fatalf("remote text slice = %q, want %q", byID["txt1"].Text, "2: beta")
+	}
+	raw2, _ := json.Marshal(byID["acp1"])
+	acpBlocks := transcript.Own(0, raw2, -1, nil)
+	if len(acpBlocks) != 1 || len(acpBlocks[0].Images) != 1 || acpBlocks[0].Images[0].Data != "YQ==" {
+		t.Fatalf("inline ACP image = %+v", acpBlocks)
 	}
 }
 
@@ -955,7 +1016,7 @@ func TestReadTextOf(t *testing.T) {
 
 	// Sliced read with StartLine/EndLine (as agy read_file passes).
 	u := &update{Status: "completed", ToolKind: "read", RawInput: json.RawMessage(`{"Path":"` + src + `","StartLine":3,"EndLine":4}`)}
-	got, _ := readResult(u, tool{name: "read"}, "")
+	got, _ := readResult(u, tool{name: "read"}, "", "")
 	want := "3: func main() {\n4: \tprintln(\"hi\")"
 	if got != want {
 		t.Fatalf("read slice = %q, want %q", got, want)
@@ -966,15 +1027,15 @@ func TestReadTextOf(t *testing.T) {
 	u2.Locations = append(u2.Locations, struct {
 		Path string `json:"path"`
 	}{src})
-	if full, _ := readResult(u2, tool{name: "read"}, ""); !strings.HasPrefix(full, "1: package main\n") || !strings.HasSuffix(full, "5: }") {
+	if full, _ := readResult(u2, tool{name: "read"}, "", ""); !strings.HasPrefix(full, "1: package main\n") || !strings.HasSuffix(full, "5: }") {
 		t.Fatalf("full read = %q", full)
 	}
 
 	// Binary or failed read returns empty.
-	if b, _ := readResult(&update{Status: "completed", ToolKind: "read", RawInput: json.RawMessage(`{"Path":"` + bin + `"}`)}, tool{name: "read"}, ""); b != "" {
+	if b, _ := readResult(&update{Status: "completed", ToolKind: "read", RawInput: json.RawMessage(`{"Path":"` + bin + `"}`)}, tool{name: "read"}, "", ""); b != "" {
 		t.Fatalf("binary file should return empty, got %q", b)
 	}
-	if f, _ := readResult(&update{Status: "failed", ToolKind: "read", RawInput: json.RawMessage(`{"Path":"` + src + `"}`)}, tool{name: "read"}, ""); f != "" {
+	if f, _ := readResult(&update{Status: "failed", ToolKind: "read", RawInput: json.RawMessage(`{"Path":"` + src + `"}`)}, tool{name: "read"}, "", ""); f != "" {
 		t.Fatalf("failed read should return empty, got %q", f)
 	}
 }

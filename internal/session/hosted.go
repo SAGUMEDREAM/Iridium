@@ -280,7 +280,7 @@ func ranAs(model, last string) bool {
 
 func (m *Manager) newHosted(mt meta) *Hosted {
 	h := &Hosted{m: m, meta: mt, id: mt.ID, dir: filepath.Join(m.holdRoot(), mt.ID), unit: m.o.UnitPrefix + mt.ID, model: mt.Model, mode: mt.Mode, lastActive: time.UnixMilli(mt.Created), shownAt: time.UnixMilli(mt.Created), turn: agent.Idle}
-	h.drv = m.newDriver(mt.Agent, h.onEvent)
+	h.drv = m.newDriver(mt.Agent, mt.ID, h.onEvent)
 	h.qimages = map[string][]agent.Image{}
 	h.loadQueue()
 	if st, err := m.o.Store.Settings(mt.ID); err == nil {

@@ -69,8 +69,11 @@ func (e Engine) Run(req Request) (Result, error) {
 	if _, err := Place(req.Path); err != nil {
 		return out, err
 	}
+	shadow, ok := Shadow(e.Session, req.Path)
+	if !ok {
+		return out, errors.New("invalid shadow path")
+	}
 	dir := filepath.Join(os.TempDir(), "ir-shadow", Hash([]byte(e.Session)), Hash([]byte(req.Path)))
-	shadow := filepath.Join(dir, filepath.FromSlash(req.Path))
 	if finish && req.Shadow != shadow {
 		return out, errors.New("shadow belongs to another session")
 	}
@@ -193,6 +196,9 @@ func (e Engine) Run(req Request) (Result, error) {
 	case "read":
 		out, err = render(current.Data, req.Offset, req.Limit)
 		if err != nil {
+			return out, err
+		}
+		if err := refresh(shadow, current); err != nil {
 			return out, err
 		}
 		return out, save(hash)
