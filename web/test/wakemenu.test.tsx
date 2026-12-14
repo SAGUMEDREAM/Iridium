@@ -3,8 +3,9 @@
 // logins of otae's pages, a QQ Bot of two logins (kumo_QQ, otae_QQ), a Bot of one login (Koishi), a
 // Bot taken whole (Webhook) and this Iridium itself, otae's Link, named "kumo" as a person there
 // is; its agents otae's own and one this Iridium runs. The rows are those otae's own page draws
-// for the same channel: 全体成员, the people, the agents (@), then each app once by its own name,
-// QQ's logins folded under it, never a row titled by a login. Drawn from the members' answer in
+// for the same channel: the agents (@), the people (the one looking first; no 全体成员, kumo,
+// 2026-12-15), then each app once by its own name, QQ's logins folded under it, never a row
+// titled by a login. Drawn from the members' answer in
 // both, ids as the server gives them here (linknode.go nodeIDs.members).
 import { Menu } from "@base-ui/react/menu";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -113,10 +114,10 @@ async function draw(node: ReactNode) {
 }
 
 /** The groups of channel's 唤醒 in the menu of the agent whose member is skip. */
-async function groupsOf(channel: string, skip: string): Promise<RecvGroups> {
+async function groupsOf(channel: string, skip: string, wake = true): Promise<RecvGroups> {
   let got: RecvGroups | undefined;
   function Probe() {
-    got = useRecvGroups(channel, skip);
+    got = useRecvGroups(channel, skip, wake);
     return null;
   }
   await draw(<Probe />);
@@ -137,10 +138,10 @@ const there = (e: string) => SEAT[e] ?? e;
 const EVERYONE = () => t("channel.recvEveryone");
 
 describe("唤醒 of a channel of another Iridium (kumo #5108)", () => {
-  test("全体成员, the people, the agents, then each app once by its own name; QQ's logins under QQ", async () => {
+  test("the agents, the people, then each app once by its own name; QQ's logins under QQ", async () => {
     const g = await groupsOf(FAR, "otae/agent:a1");
     expect(shape(g)).toEqual({
-      main: [`* ${EVERYONE()}`, "otae/u1 kumo", "otae/u2 otae", "otae/u3 WindowsSov8", "otae/agent:a2 @Mio", "otae/agent:a3 @Rin", "home/agent:s9 @Sora"],
+      main: ["otae/agent:a2 @Mio", "otae/agent:a3 @Rin", "home/agent:s9 @Sora", "otae/u1 kumo", "otae/u2 otae", "otae/u3 WindowsSov8"],
       apps: [
         { name: "kumo", direct: undefined, all: "home/*", logins: ["home/me1 kumo"] },
         { name: "QQ", direct: undefined, all: "otae/qq/*", logins: ["otae/qq/1 kumo_QQ", "otae/qq/2 otae_QQ"] },
@@ -159,15 +160,18 @@ describe("唤醒 of a channel of another Iridium (kumo #5108)", () => {
   });
 
   test("the same rows as its own Iridium's page has for it", async () => {
-    const here = shape(await groupsOf(FAR, "otae/agent:a1"), there);
-    const home = shape(await groupsOf(LOCAL, "otae/agent:a1"));
+    const here = shape(await groupsOf(FAR, "otae/agent:a1", false), there);
+    const home = shape(await groupsOf(LOCAL, "otae/agent:a1", false));
     expect(here).toEqual(home);
     expect(home.apps.map((a) => a.name)).toEqual(["kumo", "QQ", "Koishi", "Webhook"]);
+    expect(home.main[0]).toBe(`* ${EVERYONE()}`);
+    // 唤醒 there: the one looking (otae) first among the people.
+    expect(shape(await groupsOf(LOCAL, "otae/agent:a1")).main).toEqual(["otae/agent:a2 @Mio", "otae/agent:a3 @Rin", "otae/agent:x9 @Sora", "otae/u2 otae", "otae/u1 kumo", "otae/u3 WindowsSov8"]);
   });
 
   test("drawn: the rows in order, QQ one row that unfolds to its two logins", async () => {
     function List() {
-      const { main, apps } = useRecvGroups(FAR, "otae/agent:a1");
+      const { main, apps } = useRecvGroups(FAR, "otae/agent:a1", true);
       return (
         <Menu.Root open>
           <Menu.Portal>
@@ -186,7 +190,7 @@ describe("唤醒 of a channel of another Iridium (kumo #5108)", () => {
     // Each by its name (its face may be a letter).
     const label = (x: Element) => x.querySelector(":scope > span.truncate")?.textContent ?? "";
     const seen = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter((x) => !x.closest("[inert]")).map(label);
-    const top = [t("on.at"), EVERYONE(), "otae/kumo", "otae/otae", "otae/WindowsSov8", "@otae/Mio", "@otae/Rin", "@Sora", "kumo", "QQ", "Koishi", "Webhook"];
+    const top = ["@otae/Mio", "@otae/Rin", "@Sora", "otae/kumo", "otae/otae", "otae/WindowsSov8", "kumo", "QQ", "Koishi", "Webhook"];
     expect(seen()).toEqual(top);
     // Told apart by text prefix: the person of otae is "otae/kumo", the Link is "kumo", with no corner node badges on member faces.
     expect(document.querySelector(`[data-wake="otae/u1"] [data-node]`)).toBeNull();
@@ -200,7 +204,7 @@ describe("唤醒 of a channel of another Iridium (kumo #5108)", () => {
     expect(head.dataset.on).toBeDefined();
     await act(async () => head.click());
     expect(head.getAttribute("aria-expanded")).toBe("true");
-    expect(seen()).toEqual([...top.slice(0, 10), t("channel.everyone"), "kumo_QQ", "otae_QQ", ...top.slice(10)]);
+    expect(seen()).toEqual([...top.slice(0, 8), t("channel.everyone"), "kumo_QQ", "otae_QQ", ...top.slice(8)]);
     expect([...fold.querySelectorAll<HTMLElement>("[data-wake]")].map((x) => `${x.dataset.wake}${x.dataset.on !== undefined ? " on" : ""}`)).toEqual(["otae/qq/*", "otae/qq/1", "otae/qq/2 on"]);
   });
 });

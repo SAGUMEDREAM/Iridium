@@ -343,7 +343,13 @@ describe("a node's agent's menu (docs/link.md \"谁\"; kumo, 2026-12-08: 远端�
     }) as typeof fetch;
     setCarried("session:otae/k1", state("otae/k1", { node: "otae" }));
     setCarried("session:s1", state("s1"));
-    client.setQueryData(["members", "otae/c1"], { channel: "otae/c1", joined: true, members: [{ member: "otae/agent:k1", name: "Kaede", node: "otae", agent: "claude", on: [] }] });
+    client.setQueryData(["members", "otae/c1"], {
+      channel: "otae/c1",
+      joined: true,
+      members: [{ member: "otae/agent:k1", name: "Kaede", node: "otae", agent: "claude", on: [] }],
+      apps: [{ id: "otae", name: "otae", web: true, member: "otae/*", whole: true }],
+      logins: [{ app: "otae", id: "u1", name: "otae", member: "otae/u1", node: "otae" }],
+    });
     client.setQueryData(["members", "c1"], { channel: "c1", joined: true, members: [{ member: "home/agent:s1", session: "s1", agent: "claude", nick: "Mio", on: [] }] });
     client.setQueryData(["agents"], []);
     client.setQueryData(["roles", 0], []);
@@ -397,18 +403,18 @@ describe("a node's agent's menu (docs/link.md \"谁\"; kumo, 2026-12-08: 远端�
     await act(async () => haiku!.click());
     await act(async () => new Promise((r) => setTimeout(r, 30)));
     expect(sent.find((x) => x.url.endsWith("/model"))).toMatchObject({ method: "PUT", url: "/v1/internal/sessions/otae%2Fk1/model", body: { model: "haiku" } });
-    // What wakes it: every person's words, set there.
+    // What wakes it: a person's words, set there.
     document.body.querySelectorAll("[role=menu]").forEach((m) => m.remove());
     const again = await open();
     await act(async () => item(again, t("channel.recv")).click());
     await act(async () => new Promise((r) => setTimeout(r, 30)));
-    const all = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((x) => x.textContent === t("channel.recvEveryone"));
+    const all = document.querySelector<HTMLElement>('[role=menuitem][data-wake="otae/u1"]');
     expect(all).toBeTruthy();
     await act(async () => all!.click());
     await act(async () => new Promise((r) => setTimeout(r, 30)));
     const patch = sent.find((x) => x.method === "PATCH");
     expect(patch?.url).toBe("/v1/internal/channels/otae%2Fc1/members/otae%2Fagent%3Ak1");
-    expect(JSON.stringify(patch?.body)).toContain('"from":["*"]');
+    expect(JSON.stringify(patch?.body)).toContain('"from":["otae/u1"]');
     // Out and archived (移出并归档, as one here; whether it may, otae's to say): asked first, then done there.
     await act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     await act(async () => void (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));

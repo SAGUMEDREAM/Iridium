@@ -357,10 +357,10 @@ function Pick({ icon, label, now, value, options, set, i }: { icon: ReactNode; l
 }
 
 /** 唤醒 (docs/channels.md "唤醒"): whose words wake it, a list of rows (wakelist.tsx WakeList):
- *  被 @ 时, 全体成员, the people, the other agents, each Bot and Link by its name. The rest of
- *  what wakes it is in 编辑资料 (onedit.tsx). */
+ *  the other agents, the people (the one looking first), each Bot and Link by its name. The rest
+ *  of what wakes it is in 编辑资料 (onedit.tsx). */
 function WakePick({ channel, a, set, i }: { channel: string; a: AgentRow; set: (on: Trigger[]) => void; i: number }) {
-  const { main, apps } = useRecvGroups(channel, a.member);
+  const { main, apps } = useRecvGroups(channel, a.member, true);
   const name = useRecvName(channel);
   // As its channel's members have it now (a node's agent's row is drawn from its message).
   const m = useMembers(channel)?.members.find((x) => x.member === a.member);

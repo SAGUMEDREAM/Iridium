@@ -1,7 +1,9 @@
 // Quick-action buttons (<button type="send|secret">) and wait/handoff status footer
-// (<at ... wait="..."/>) attached directly below an agent's reply.
+// (<at ... wait="..."/>) attached directly below an agent's reply. Handed to an agent (its to,
+// docs/channels.md "唤醒"): one line "→ face name" each, nothing for a person to press or tick;
+// greyed, the name struck, 未唤醒, where it was not woken.
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, CornerDownRight, LoaderCircle, LockKeyhole } from "lucide-react";
+import { ArrowRight, Check, CornerDownRight, LoaderCircle, LockKeyhole } from "lucide-react";
 import { useState } from "react";
 import { api, type ReplyButton, type WaitNote, type WaitWho } from "../../api/client";
 import type { ChannelMembers, Color } from "../../api/types.gen";
@@ -18,7 +20,7 @@ import { MemberFace } from "./face";
 import { nickSpans, type AgentRow } from "./lib";
 import { fromOf, wakesFor } from "./scripts";
 
-function WaitTargetTag({ target, agents }: { target: WaitWho; agents: AgentRow[] }) {
+function WaitTargetTag({ target, agents, asleep }: { target: WaitWho; agents: AgentRow[]; asleep?: boolean }) {
   const isAgentTarget = target.kind === "agent";
   const matched = isAgentTarget && target.id ? agents.find((a) => a.member === target.id) : undefined;
   const parsed = target.id ? who(target.id) : undefined;
@@ -36,16 +38,20 @@ function WaitTargetTag({ target, agents }: { target: WaitWho; agents: AgentRow[]
   return (
     <span className="inline-flex min-w-0 items-center gap-1">
       {target.id && (
-        <MemberFace
-          member={target.id}
-          name={label}
-          agent={matched?.agent}
-          node={matched?.node ?? parsed?.node}
-          avatar={target.avatar}
-          size={14}
-        />
+        <span className={cn("inline-flex shrink-0", asleep && "opacity-45")}>
+          <MemberFace
+            member={target.id}
+            name={label}
+            agent={matched?.agent}
+            node={matched?.node ?? parsed?.node}
+            avatar={target.avatar}
+            size={14}
+          />
+        </span>
       )}
-      {isAgentTarget && color ? (
+      {asleep ? (
+        <span className="truncate font-medium text-ink-4 line-through">{label}</span>
+      ) : isAgentTarget && color ? (
         <Marked color={color} className="truncate font-medium">
           {label}
         </Marked>
@@ -83,17 +89,20 @@ export function ReplyActions({
   const [savingSecret, setSavingSecret] = useState(false);
   const [storedSecrets, setStoredSecrets] = useState<Record<number, boolean>>({});
 
-  const list = buttons ?? [];
+  const targets = wait?.targets ?? [];
+  const toAgents = targets.filter((x) => x.kind === "agent");
+  const people = targets.filter((x) => x.kind !== "agent");
+  // Handed to agents alone: nothing here for a person to press.
+  const hasPersonTarget = targets.length === 0 || people.length > 0;
+  const list = hasPersonTarget ? (buttons ?? []) : [];
   if (!wait && !list.length) return null;
 
   const viewer = me.data?.id;
-  const targets = wait?.targets ?? [];
-  const hasPersonTarget = targets.length === 0 || targets.some((x) => x.kind !== "agent");
   const waitActive = !!wait && active && !!row?.needs && hasPersonTarget;
   const forMe =
     waitActive &&
     (needForMe(row, viewer) ||
-      (!!viewer && targets.some((x) => x.kind !== "agent" && x.id === viewer)));
+      (!!viewer && people.some((x) => x.id === viewer)));
 
   // Read the current subscription at click time. A linked agent may have
   // no local session row, so address the button's author by full member ID.
@@ -301,7 +310,7 @@ export function ReplyActions({
         </form>
       )}
 
-      {wait && (
+      {wait && hasPersonTarget && (
         <div
           data-wait-footer=""
           className="group/wait flex min-w-0 items-center gap-1.5 text-xs leading-snug text-ink-3"
@@ -309,9 +318,9 @@ export function ReplyActions({
           <CornerDownRight size={12} className="shrink-0 text-ink-4" aria-hidden />
           {forMe ? (
             <span className="shrink-0 font-medium text-ink-2">{t("reply.you")}</span>
-          ) : targets.length > 0 ? (
+          ) : people.length > 0 ? (
             <span className="inline-flex min-w-0 shrink-0 items-center gap-1">
-              {targets.slice(0, 3).map((wt, i) => (
+              {people.slice(0, 3).map((wt, i) => (
                 <span key={`${wt.id ?? wt.name}-${i}`} className="inline-flex min-w-0 items-center gap-1">
                   {i > 0 && <span className="text-ink-4">、</span>}
                   <WaitTargetTag target={wt} agents={agents} />
@@ -340,6 +349,21 @@ export function ReplyActions({
           )}
         </div>
       )}
+      {toAgents.map((wt, i) => {
+        const asleep = wt.woken === false;
+        return (
+          <div
+            key={`${wt.id ?? wt.name}-${i}`}
+            data-to-agent=""
+            data-asleep={asleep || undefined}
+            className={cn("flex min-w-0 items-center gap-1.5 text-xs leading-snug", asleep ? "text-ink-4" : "text-ink-3")}
+          >
+            <ArrowRight size={12} className="shrink-0 text-ink-4" aria-hidden />
+            <WaitTargetTag target={wt} agents={agents} asleep={asleep} />
+            {asleep && <span className="shrink-0">{t("reply.notWoken")}</span>}
+          </div>
+        );
+      })}
     </div>
   );
 }
