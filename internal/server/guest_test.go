@@ -497,19 +497,8 @@ func TestGuestStream(t *testing.T) {
 	keys := []string{"list", "session:" + w.a, "session:" + w.b, "session:" + w.helperA, "session:" + w.helperB, "context:" + w.helperA, "reads:" + w.b, "viewers:" + w.b, "needs", "faces", "ats", "unread", "public", "session:nosuch"}
 	// Its place in A and in B (as before it lost B), and the non-guest's in B. The words wake no
 	// agent there (each woken by its maker's words): the only draft is the one for B below.
-	none := []api.Trigger{}
+	w.wakeNone(t, w.a, w.b)
 	for _, ch := range []string{w.a, w.b} {
-		ms, err := s.ch.Named(ch)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, m := range ms {
-			if m.Agent() {
-				if _, err := s.ch.Change(ch, m.Member, nil, &none, nil); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
 		if code := w.sat('H', "message.create", map[string]any{"channel_id": ch, "content": "one"}, nil); code != 200 {
 			t.Fatalf("said: %d", code)
 		}
@@ -625,6 +614,8 @@ func TestGuestEvents(t *testing.T) {
 			t.Fatal("no ask")
 		}
 	}
+	// "for A" wakes no agent of A (each woken by its maker's words): A's log holds the words alone.
+	w.wakeNone(t, w.a)
 	w.sat('H', "message.create", map[string]any{"channel_id": w.a, "content": "for A"}, nil)
 	for {
 		ev := ws.event(func(satori.Event) bool { return true })
@@ -891,5 +882,25 @@ func TestComputerDenialRespectsOwnerVisibility(t *testing.T) {
 	}
 	if err := s.usesComputer(caller{Identity: s.noOne(), agent: true}, pc); err == nil || !strings.Contains(err.Error(), "no one's") || strings.Contains(err.Error(), unknownOrigin) {
 		t.Fatalf("unknown turn: %v", err)
+	}
+}
+
+// wakeNone empties the wake lists of the agents in the channels given, so a test's own words there
+// wake none of them.
+func (w *accessWorld) wakeNone(t *testing.T, chs ...string) {
+	t.Helper()
+	none := []api.Trigger{}
+	for _, ch := range chs {
+		ms, err := w.l.s.ch.Named(ch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range ms {
+			if m.Agent() {
+				if _, err := w.l.s.ch.Change(ch, m.Member, nil, &none, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 	}
 }
