@@ -495,8 +495,21 @@ func TestGuestStream(t *testing.T) {
 	s := w.l.s
 	c := w.guestCaller()
 	keys := []string{"list", "session:" + w.a, "session:" + w.b, "session:" + w.helperA, "session:" + w.helperB, "context:" + w.helperA, "reads:" + w.b, "viewers:" + w.b, "needs", "faces", "ats", "unread", "public", "session:nosuch"}
-	// Its place in A and in B (as before it lost B), and the non-guest's in B.
+	// Its place in A and in B (as before it lost B), and the non-guest's in B. The words wake no
+	// agent there (each woken by its maker's words): the only draft is the one for B below.
+	none := []api.Trigger{}
 	for _, ch := range []string{w.a, w.b} {
+		ms, err := s.ch.Named(ch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range ms {
+			if m.Agent() {
+				if _, err := s.ch.Change(ch, m.Member, nil, &none, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 		if code := w.sat('H', "message.create", map[string]any{"channel_id": ch, "content": "one"}, nil); code != 200 {
 			t.Fatalf("said: %d", code)
 		}
