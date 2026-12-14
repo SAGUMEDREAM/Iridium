@@ -1859,6 +1859,22 @@ function HandDrillBar({
     if (next !== undefined) onAttach(next);
   });
 
+  // A server's kinds, a chip each: pressed, that kind's models there.
+  const kindChips = (server: ServerChip) =>
+    server.kinds.map((k) => (
+      <button
+        key={k}
+        type="button"
+        data-drill-agent={k}
+        onPointerEnter={() => onPrefetchAgent(server.id, k)}
+        onPointerDown={() => onPrefetchAgent(server.id, k)}
+        onClick={() => onAgent(server.id, k)}
+        className={DRILL_CHIP}
+      >
+        <Logo agent={k} size={14} className="shrink-0" />
+        <span className="truncate">{kindName(k)}</span>
+      </button>
+    ));
   // One server alone: its kinds straight away, no row of servers (none to choose among).
   const only = servers.length === 1 ? servers[0] : undefined;
   // Hide only if there are literally no servers or agents to browse.
@@ -1873,20 +1889,7 @@ function HandDrillBar({
       <div className="no-bar flex max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain px-1 py-1">
         {drill.level === "recommended" &&
           (only
-            ? only.kinds.map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  data-drill-agent={k}
-                  onPointerEnter={() => onPrefetchAgent(only.id, k)}
-                  onPointerDown={() => onPrefetchAgent(only.id, k)}
-                  onClick={() => onAgent(only.id, k)}
-                  className={DRILL_CHIP}
-                >
-                  <Logo agent={k} size={14} className="shrink-0" />
-                  <span className="truncate">{kindName(k)}</span>
-                </button>
-              ))
+            ? kindChips(only)
             : servers.map((s) => (
                 <button
                   key={s.id || "local"}
@@ -1916,20 +1919,7 @@ function HandDrillBar({
               <span className="max-w-28 truncate">{activeServer.name}</span>
             </button>
             {activeServer.kinds.length > 0 && <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-edge" />}
-            {activeServer.kinds.map((k) => (
-              <button
-                key={k}
-                type="button"
-                data-drill-agent={k}
-                onPointerEnter={() => onPrefetchAgent(activeServer.id, k)}
-                onPointerDown={() => onPrefetchAgent(activeServer.id, k)}
-                onClick={() => onAgent(activeServer.id, k)}
-                className={DRILL_CHIP}
-              >
-                <Logo agent={k} size={14} className="shrink-0" />
-                <span className="truncate">{kindName(k)}</span>
-              </button>
-            ))}
+            {kindChips(activeServer)}
           </>
         )}
 
