@@ -33,7 +33,7 @@ import { isSeat } from "./setup";
 import { useMembers } from "./gate";
 import { memberError } from "./key";
 import { Deeper, POPUP, usePages } from "./pages";
-import { choicesQ, draftDefault, draftEffort, draftName, HERE, notePicked, pickedEffort, intendChoices, type At } from "../choices";
+import { choicesQ, draftDefault, draftEffort, draftName, HERE, pickedEffort, intendChoices, type At } from "../choices";
 import { ahead } from "../../prefetch";
 import { PagedRow } from "../../pagedrow";
 import { CARD_POP, ProfileCard } from "./profilecard";
@@ -115,7 +115,7 @@ export function useAdd(id: string, wake?: Wake, done?: () => void) {
   };
   /** who: the name said while it joins (a role's; a kind's own by default). cwd: optional place override. */
   const add = (agent: Agent, model: string, effort: string, preset = "", as?: RoleAs, m?: Machine, attach = "", who?: string, cwd?: string) =>
-    put(who ?? agentName(agent), as ? `role:${as.role}` : m ? `${m.id}/${agent}` : agent, { ...(as ?? { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}) }), ...(attach ? { attach } : {}), ...(cwd ? { cwd } : {}) }, () => !as && notePicked(qc, agent, model, effort));
+    put(who ?? agentName(agent), as ? `role:${as.role}` : m ? `${m.id}/${agent}` : agent, { ...(as ?? { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}) }), ...(attach ? { attach } : {}), ...(cwd ? { cwd } : {}) });
   /** An agent another Iridium runs (docs/link.md "无转发"): login, what app shares here, with the
    *  model and effort picked of that Iridium's (Kind); its name its own to choose, as a local
    *  one's (docs/channels.md "称呼"); who: the name said while it joins (add's). as: as a role of
@@ -243,9 +243,8 @@ function RoleRow({ role, at, i, off, busy, add, wake, setWake }: { role: Role; a
   const pages = usePages();
   const held = useHeld();
   const asked = useQuery(choicesQ(role.agent, at)).data;
-  // Its own effort (kumo, 2026-12-08), else as the + panel's: the level last picked for its model
-  // (as the empty channel's hand starts it). Its mode and key: the role's, filled in by the server.
-  const effort = draftEffort(asked, role.model ?? "", role.effort || pickedEffort(asked, role.model ?? ""));
+  // The model's last pick takes precedence over the role's saved level.
+  const effort = draftEffort(asked, role.model ?? "", pickedEffort(asked, role.model ?? "") || role.effort || "");
   const shown = effort ? picked(role, { effort }) : role;
   const addRole = () => add(effort);
   const style = { "--i": i } as CSSProperties;

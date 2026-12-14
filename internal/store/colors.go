@@ -29,8 +29,7 @@ func (s *Store) setColor(table, key, at, color string) error {
 		_, err := s.db.Exec(`DELETE FROM `+table+` WHERE `+key+` = ?`, at)
 		return err
 	}
-	_, err := s.db.Exec(`INSERT INTO `+table+` (`+key+`, color) VALUES (?, ?) ON CONFLICT (`+key+`) DO UPDATE SET color = excluded.color`, at, color)
-	return err
+	return s.upsert(`INSERT INTO `+table+` (`+key+`, color) VALUES (?, ?) ON CONFLICT (`+key+`) DO UPDATE SET color = excluded.color`, at, color)
 }
 
 // KeepColors drops obsolete presets, preserving custom tags.

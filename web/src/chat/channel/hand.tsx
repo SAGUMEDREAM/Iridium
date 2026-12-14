@@ -1292,8 +1292,6 @@ export function CardKey({
   const channelRow = useListRow(channel);
   const channelState = useSession(channel);
   const channelSession = channelRow ?? channelState;
-  // The level set on its chip (kumo, 2026-12-08: the chip dragged): what this card starts at.
-  const [over, setOver] = useState("");
   // Per-card working directory picked from the file browser (kumo, 2026-12-13).
   const [pickedDir, setPickedDir] = useState<{ display: string; place: string } | null>(null);
   // Per-card avatar overridden directly from the avatar disc (kumo, 2026-12-14).
@@ -1321,9 +1319,7 @@ export function CardKey({
       : (c.model ?? (def && knownModel(def.value) ? def.name : ""));
   const title = !c.role && c.body.model && entry && knownModel(entry.value) ? entry.name : c.name;
   const avatar = pickedAvatar || pickedCard?.avatar || c.avatar || entry?.avatar;
-  // The effort it starts at: a role's own (kumo, 2026-12-08), a restored recent launch's exact
-  // effort (c.body.effort), else the level last picked for its model.
-  const effort = draftEffort(models, value, over || c.role?.effort || c.body.effort || pickedEffort(models, value));
+  const effort = draftEffort(models, value, pickedEffort(models, value) || c.role?.effort || c.body.effort || "");
   const withState = (level: string, cwdPlace?: string, nextAvatar?: string): Card => {
     const pickedModel = !c.role && entry && knownModel(entry.value) ? entry.value : c.body.model;
     const av = nextAvatar ?? pickedAvatar ?? pickedCard?.body.avatar ?? c.body.avatar;
@@ -1338,11 +1334,8 @@ export function CardKey({
     };
     return { ...c, name: title, avatar: nextAvatar ?? avatar, body };
   };
-  // A level set on its chip: the start of this card only (a role is not saved); a kind's, also the
-  // level last picked for its model, as the + panel keeps it. Picked already: picked as it is now.
   const setEffort = (level: string) => {
-    setOver(level);
-    if (!c.role && !c.node) notePicked(qc, c.agent, value, level);
+    notePicked(qc, c.agent, value, level, models);
     if (on) retune(withState(level, pickedDir?.place));
   };
   const farChannel = isFar(channel);

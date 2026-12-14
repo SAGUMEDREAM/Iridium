@@ -18,7 +18,7 @@ import { t, useLang } from "../i18n";
 import { useCarriedPick, useContextState } from "../store";
 import { errText, toast } from "../toast";
 import { agentName, ago, buzz, cn, Logo, PHONE, PopSurface, Tip, tokens as tok, useLongPress, useMedia, useMinute, MenuPortal, MENU_LABEL, MENU_PICK, MENU_PICK_ROW } from "../ui";
-import { choicesQ, HERE, notePicked, type At } from "./choices";
+import { choicesQ, HERE, notePicked, rememberedLevel, type At } from "./choices";
 import { recordAhead, showRecord } from "./recordopen";
 import { nodeStateAhead } from "../chats";
 import { farNode, isFar } from "../node";
@@ -853,8 +853,11 @@ export function useModelMenu(s: LiveSession, at: At = HERE) {
   if (want !== null && ((s.pick ?? "") === want || s.model === want)) setWant(null);
   // Its agent has not said its models yet (not started): those a session of its kind there said
   // last, the one it will run among them.
-  const said = !!s.models?.length;
-  const asked = useQuery({ ...choicesQ(s.agent, at), enabled: !said }).data;
+  const node = s.node || farNode(s.id);
+  const where = node && !isFar(at.channel) ? { ...at, node, login: s.agent } : at;
+  const current = modelView(s, want);
+  const needsCatalog = !s.models?.length || (!current.cur?.noEffort && !current.levels.length);
+  const asked = useQuery({ ...choicesQ(s.agent, where), enabled: needsCatalog }).data;
   // A node's agent's state is its node's (chats.ts nodeStateAhead): asked again once it is set.
   const again = () => void (isFar(s.id) && nodeStateAhead(s.id, true));
   const info = useAgent(s.agent);
@@ -868,7 +871,17 @@ export function useModelMenu(s: LiveSession, at: At = HERE) {
     return !x || x.pressed === pressWant[p];
   });
   if (reached.length) setPressWant((m) => Object.fromEntries(Object.entries(m).filter(([p]) => !reached.includes(p))));
-  const v = modelView(said || !asked?.models.length ? s : { ...s, models: asked.models, efforts: s.efforts ?? asked.efforts, ran: asked.ran }, want);
+  // A linked session may carry model IDs alone. Use its own node's catalog
+  // for capabilities, keeping any restrictions on the session's model list.
+  const catalog = needsCatalog && asked?.models.length ? asked : undefined;
+  let v = current;
+  if (catalog) {
+    const available = s.models?.length ? current.models.map((m) => {
+      const entry = catalog.models.find((x) => x.value === m.value || x.resolved === m.value);
+      return entry && !m.noEffort && !m.efforts?.length ? { ...entry, ...m, efforts: entry.efforts } : m;
+    }) : catalog.models;
+    v = modelView({ ...s, models: available, efforts: s.efforts?.length ? s.efforts : catalog.efforts, ran: catalog.ran }, want);
+  }
   const { models, levels, level } = v;
   // Not known yet: the agent's name alone, till it says its model.
   const label = v.name || agentName(s.agent);
@@ -877,6 +890,11 @@ export function useModelMenu(s: LiveSession, at: At = HERE) {
     setWant(sent);
     try {
       await api.model(s.id, sent);
+      const next = modelView({ ...s, models, efforts: s.efforts?.length ? s.efforts : catalog?.efforts }, sent);
+      const remembered = rememberedLevel(next.cur?.resolved || next.value);
+      if (remembered && next.levels.includes(remembered)) {
+        await api.effort(s.id, remembered).catch((e) => toast(t("err.effort"), { error: true, description: errText(e) }));
+      }
       again();
     } catch (e) {
       setWant(null);
@@ -889,7 +907,7 @@ export function useModelMenu(s: LiveSession, at: At = HERE) {
       again();
       // The next of its model started with it too (kumo, 2026-11-27: set high here, a new Claude
       // came at medium): not only one picked as it was added; its model's alone (otae, 2026-11-30).
-      notePicked(qc, s.agent, s.model || s.pick || "", effort);
+      notePicked(qc, s.agent, v.cur?.resolved || v.value || s.model || s.pick || "", effort);
       return true;
     } catch (e) {
       toast(t("err.effort"), { error: true, description: errText(e) });

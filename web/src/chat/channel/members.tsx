@@ -9,7 +9,7 @@ import { change } from "../../pending";
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
-import { AtSign, Box, Check, CircleStop, Contact, FoldVertical, Mail, Plus, ScrollText, ShieldCheck, UserCheck, UserMinus } from "lucide-react";
+import { AtSign, Box, Check, ChevronRight, CircleStop, Contact, FoldVertical, Mail, Plus, ScrollText, ShieldCheck, UserCheck, UserMinus } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api } from "../../api/client";
 import { stopTurn } from "../live";
@@ -19,7 +19,6 @@ import { WorkingDirectory } from "../../directory";
 import { asDataURL } from "../../facepick";
 import { t, useLang } from "../../i18n";
 import { ModeMark, modeName } from "../../modes";
-import { PersonaEditor, PersonaRow } from "../../persona";
 import { Crop } from "../../profile";
 import { getCarried, setCarried, useList, useListRow, useSession, useRowField, useCarriedPick } from "../../store";
 import { errText, toast } from "../../toast";
@@ -31,6 +30,7 @@ import { levelName } from "../effort";
 import { MODEL_POPUP, SessionModels, useModelMenu, useMode } from "../meters";
 import { Frame } from "./edit";
 import { isFar } from "../../node";
+import { prefetchChoices } from "../choices";
 import { NodeLine, nodeName, useNode } from "../../nodebadge";
 import { AgentPic, Face } from "./face";
 import { useFacePop } from "../facepop";
@@ -105,10 +105,14 @@ export function AgentFace({ channel, a, can = canOf(a), call, record, may, size 
   const seen = useAhead(
     () => {
       cardAhead(qc, a.member);
-      if (rec) void nodeStateAhead(rec);
+      if (rec) {
+        void nodeStateAhead(rec);
+        const node = who(a.member).node;
+        if (a.agent && can.model) prefetchChoices(qc, [a.agent], isFar(channel) ? { channel } : { node, login: a.agent });
+      }
       if (may && full && can.edit) prefetchEdit(qc, channel, rec ?? a.session, true);
     },
-    [qc, a.member, a.session, channel, rec, may, full, can.edit],
+    [qc, a.member, a.session, a.agent, channel, rec, may, full, can.edit, can.model],
   );
   // Its card and its menu, one open at a time (facepop.ts).
   const pop = useFacePop({ ahead: seen });
@@ -152,7 +156,7 @@ export function AgentFace({ channel, a, can = canOf(a), call, record, may, size 
 /** An agent's card (the user, 2026-11-13, as QQ's; the one card, profilecard.tsx): its
  *  background, its face, nick, what it runs as, its state; not its context or usage, which have
  *  their own keys after its model's name (docs/前端设计规范.md "一样东西一个地方").
- *  Editable agents support inline avatar, name, working directory, and persona editing directly on
+ *  Editable agents support inline avatar, name and working directory editing directly on
  *  the card (same pattern as GroupCard; no 编辑资料 button or menu item). Keys: 提及 and 上下文. */
 export function AgentCard({ channel, a, can = canOf(a), call, record, may, done }: { channel: string; a: AgentRow; can?: Can; call?: (nick: string) => void; record?: (session: string, name?: string) => void; may: boolean; done: () => void }) {
   const qc = useQueryClient();
@@ -174,7 +178,7 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
   const profile = q.data;
   const [picture, setPicture] = useState<string>();
   const [savingAvatar, setSavingAvatar] = useState(false);
-  const [persona, setPersona] = useState(false);
+  const [viewRole, setViewRole] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   useEffect(
     () => () => {
@@ -218,7 +222,7 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
   const rawName = a.nick || (here ? agentName(a.agent) : a.name || kind || a.member);
   const name = nodeName(rawName, node);
   const color = useAgentColor(a);
-  const hasAvatar = profile ? Boolean(profile.avatar) : Boolean(a.avatar);
+  const role = profile?.persona?.trim() && profile.role?.trim();
 
   if (editable && picture) {
     return (
@@ -227,10 +231,10 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
       </div>
     );
   }
-  if (editable && persona) {
+  if (viewRole && role) {
     return (
-      <Frame back={() => setPersona(false)} title={t("profile.persona")}>
-        <PersonaEditor value={profile?.persona} save={(v) => save({ persona: v })} />
+      <Frame back={() => setViewRole(false)} title={role}>
+        <div className="max-h-72 overflow-auto px-2 py-1 text-sm leading-6 whitespace-pre-wrap text-ink-2 [overflow-wrap:anywhere]">{profile?.persona}</div>
       </Frame>
     );
   }
@@ -260,16 +264,6 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
             ? {
                 label: t("profile.avatarChange"),
                 onClick: () => file.current?.click(),
-                extra: hasAvatar ? (
-                  <button
-                    type="button"
-                    disabled={savingAvatar}
-                    onClick={() => void saveAvatar("")}
-                    className="g-press mb-0.5 cursor-pointer rounded-md px-1.5 py-0.5 text-xs text-ink-3 hover:g-picked hover:text-ink disabled:opacity-50"
-                  >
-                    {t("group.removeFace")}
-                  </button>
-                ) : undefined,
               }
             : undefined
         }
@@ -309,13 +303,17 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
         }
         more={
           <>
-            <NodeLine node={node} />
-            {editable && (
-              <div className="flex flex-col px-2 pt-1">
-                {!isFar(channel) && <WorkingDirectory id={rec} agent />}
-                <PersonaRow value={profile?.persona} open={() => setPersona(true)} className="min-h-8 py-0.5 text-xs" />
-              </div>
-            )}
+            <div className="flex min-w-0 flex-col px-2">
+              <NodeLine node={node} />
+              {editable && !isFar(channel) && <WorkingDirectory id={rec} agent />}
+              {role && (
+                <button type="button" onClick={() => setViewRole(true)} className="g-press mt-1 flex min-h-8 cursor-pointer items-center gap-2 rounded-md text-xs hover:g-picked">
+                  {t("profile.role")}
+                  <span className="ml-auto truncate text-ink-3">{role}</span>
+                  <ChevronRight size={14} className="shrink-0 text-ink-3" />
+                </button>
+              )}
+            </div>
           </>
         }
         keys={keys}
@@ -524,7 +522,7 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
   // (docs/link.md "会话接口"); a node's channel's agent's, not here.
   const mode = useMode(s);
   // A node's agent's models, where it has said none, as its node says (its channel's).
-  const m = useModelMenu(s, far ? { channel } : undefined);
+  const m = useModelMenu(s, far && (isFar(channel) || !full) ? { channel } : undefined);
   // The members as the answer has them; a node's channel's asked again (api.ts farMembers: its
   // rows are its node's, drawn from Satori's).
   const membersNow = (ms: ChannelMembers) => (isFar(channel) ? void qc.invalidateQueries({ queryKey: ["members", channel] }) : qc.setQueryData<ChannelMembers>(["members", channel], ms));

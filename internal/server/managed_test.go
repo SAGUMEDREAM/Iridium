@@ -167,6 +167,23 @@ func TestArchiveChannelMembers(t *testing.T) {
 	patch := func(ch string, on bool) {
 		l.wantSat(200, "web", "channel.update", patchBody(ch, api.SessionPatch{Archived: &on}), nil)
 	}
+	rows, err := s.m.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var preview []string
+	for _, row := range rows {
+		if row.ID == a || row.ID == b {
+			for _, agent := range row.Agents {
+				if agent.ArchiveWith {
+					preview = append(preview, agent.Session)
+				}
+			}
+		}
+	}
+	if !slices.Equal(preview, []string{own}) {
+		t.Fatalf("single-channel archive previews: %v, want only %s", preview, own)
+	}
 	patch(b, true)
 	if st, err := s.ss.State(shared); err != nil || st.Archived || !st.Live || len(s.ch.Of(shared)) != 2 {
 		t.Fatalf("shared agent: %+v %v", st, err)

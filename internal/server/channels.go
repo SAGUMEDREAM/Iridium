@@ -1017,8 +1017,24 @@ func (s *Server) markSpawned(list []api.Session) {
 		s.logf("server: reading session origins: %v", err)
 		return
 	}
+	archived := make(map[string]bool)
 	for i := range list {
 		list[i].Spawned = parseSpawned(kept[spawnedKey(list[i].ID)])
+		if list[i].Archived {
+			archived[list[i].ID] = true
+		}
+	}
+	shared, err := s.sharedAgents()
+	if err != nil {
+		s.logf("server: reading shared agents: %v", err)
+		return
+	}
+	shown := func(id string) bool { return !archived[id] }
+	for _, row := range list {
+		for j, a := range row.Agents {
+			sp := parseSpawned(kept[spawnedKey(a.Session)])
+			row.Agents[j].ArchiveWith = followsArchive(sp, row.ID, shared[a.Session], s.ch.Of(a.Session), nil, shown)
+		}
 	}
 }
 

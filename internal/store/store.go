@@ -18,7 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 )
@@ -831,10 +831,33 @@ func (s *Store) migrate() error {
 	})
 }
 
+// Retry lock acquisition once after SQLite's busy timeout. Only use this for
+// a single idempotent write or BEGIN, never a transaction body or a peer RPC.
+func retryBusy(write func() error) error {
+	err := write()
+	var e *sqlite.Error
+	if errors.As(err, &e) && e.Code()&0xff == 5 { // SQLITE_BUSY
+		return write()
+	}
+	return err
+}
+
+func (s *Store) upsert(query string, args ...any) error {
+	return retryBusy(func() error {
+		_, err := s.db.Exec(query, args...)
+		return err
+	})
+}
+
 // Tx runs f in a BEGIN IMMEDIATE transaction: it takes the write lock at once, so two writers
 // never deadlock upgrading a read.
 func (s *Store) Tx(f func(*sql.Tx) error) error {
-	tx, err := s.db.BeginTx(context.Background(), nil)
+	var tx *sql.Tx
+	err := retryBusy(func() error {
+		var err error
+		tx, err = s.db.BeginTx(context.Background(), nil)
+		return err
+	})
 	if err != nil {
 		return err
 	}
@@ -1055,10 +1078,9 @@ func (s *Store) SetSettings(session string, st Settings) error {
 	if st.Ultracode != nil {
 		ultra = *st.Ultracode
 	}
-	_, err := s.db.Exec(`INSERT INTO session_settings (session, idle_reap, model, mode, effort, ultracode, preset) VALUES (?, ?, ?, ?, ?, ?, ?)
+	return s.upsert(`INSERT INTO session_settings (session, idle_reap, model, mode, effort, ultracode, preset) VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (session) DO UPDATE SET idle_reap = excluded.idle_reap, model = excluded.model, mode = excluded.mode, effort = excluded.effort, ultracode = excluded.ultracode, preset = excluded.preset`,
 		session, reap, nullable(st.Model), nullable(st.Mode), nullable(st.Effort), ultra, nullable(st.Preset))
-	return err
 }
 
 // UpdateSettings reads a session's settings, changes them with f and writes them back.

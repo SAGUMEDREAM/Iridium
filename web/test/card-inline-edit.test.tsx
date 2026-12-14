@@ -73,11 +73,6 @@ test("AgentCard edits avatar and name inline without 编辑资料 button and sta
   await act(async () => void input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
   expect(patch).toHaveBeenCalledWith("home/agent:s1", { name: "Shiro" }, "ch1");
 
-  const removeBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === t("group.removeFace"))!;
-  expect(removeBtn).toBeTruthy();
-  await act(async () => removeBtn.click());
-  expect(patch).toHaveBeenLastCalledWith("home/agent:s1", { avatar: "" }, "ch1");
-
   // Guest user sees the agent card read-only.
   queryClient.setQueryData(["me"], guest);
   vi.spyOn(api, "me").mockResolvedValue(guest as never);

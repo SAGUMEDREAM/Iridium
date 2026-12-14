@@ -215,17 +215,9 @@ func (s *Server) archiveChannelSet(ctx context.Context, c caller, channels []str
 	if err != nil {
 		return err
 	}
-	held, err := s.st.KeptUnder(session.HeldKey)
+	shared, err := s.sharedAgents()
 	if err != nil {
 		return err
-	}
-	shared := make(map[string]bool)
-	for key, value := range held {
-		if id, _, ok := session.ParseHeldKey(key); ok {
-			if _, valid := session.ParseHeldValue(value); valid {
-				shared[id] = true
-			}
-		}
 	}
 	selected := make(map[string]bool, len(channels))
 	for _, ch := range channels {
@@ -235,17 +227,11 @@ func (s *Server) archiveChannelSet(ctx context.Context, c caller, channels []str
 	leave := map[string][]string{}
 	for _, ch := range channels {
 		for _, id := range s.ch.Agents(ch) {
-			if sp := s.spawnedOf(id); sp == nil || sp.Channel != ch {
-				continue
-			}
 			chs := s.ch.Of(id)
-			if slices.ContainsFunc(chs, func(other string) bool {
+			if !followsArchive(s.spawnedOf(id), ch, shared[id], chs, selected, func(other string) bool {
 				row, ok := vis.Row("", other)
-				return !selected[other] && (!ok || row.Shown)
+				return !ok || row.Shown
 			}) {
-				continue
-			}
-			if shared[id] {
 				continue
 			}
 			roots = append(roots, id)
@@ -456,4 +442,26 @@ func (s *Server) leaveAgent(c caller, ch, id string, archive, announce bool) err
 		s.tellMembers(c, ch, fmt.Sprintf("@%s 离开了频道", was.Shown()), channel.Event{Type: "leave", Member: member, Nick: was.Shown()})
 	}
 	return nil
+}
+
+func (s *Server) sharedAgents() (map[string]bool, error) {
+	held, err := s.st.KeptUnder(session.HeldKey)
+	if err != nil {
+		return nil, err
+	}
+	shared := make(map[string]bool)
+	for key, value := range held {
+		if id, _, ok := session.ParseHeldKey(key); ok {
+			if _, valid := session.ParseHeldValue(value); valid {
+				shared[id] = true
+			}
+		}
+	}
+	return shared, nil
+}
+
+func followsArchive(sp *api.Spawned, ch string, shared bool, channels []string, selected map[string]bool, shown func(string) bool) bool {
+	return sp != nil && sp.Channel == ch && !shared && !slices.ContainsFunc(channels, func(other string) bool {
+		return other != ch && !selected[other] && shown(other)
+	})
 }

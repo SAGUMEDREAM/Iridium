@@ -36,6 +36,7 @@ function draw(node: ReactNode): HTMLDivElement {
 
 beforeEach(() => {
   setLang("zh");
+  localStorage.clear();
   queryClient.clear();
   queryClient.setQueryData(["me"], LOCAL_ME);
   queryClient.setQueryData(["roles", 0], roles);

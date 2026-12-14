@@ -93,6 +93,13 @@ describe("remembered starting effort", () => {
     notePicked(qc, "claude", "opus", "low");
     expect([pickedEffort(qc.getQueryData(any), "opus"), pickedEffort(qc.getQueryData(ch), "opus"), pickedEffort(qc.getQueryData(other), "opus")]).toEqual(["low", "low", ""]);
   });
+  test("a draft pick survives fresh catalogs, including a peer's different alias and default", () => {
+    notePicked(new QueryClient(), "claude", "", "high", asked);
+    const peer = { ...asked, models: [{ value: "alias", name: "Opus", resolved: "claude-opus-5-5" }, { value: "sonnet", name: "Sonnet", default: true }], picked: { alias: "low" } };
+    expect(pickedEffort(peer, "alias")).toBe("high");
+    expect(pickedEffort(peer, "")).toBe("");
+    expect(pickedEffort({ ...peer, efforts: ["low", "medium"] }, "alias")).toBe("");
+  });
   test("sent only when the target model takes that level", () => {
     expect(draftEffort(asked, "", "high")).toBe("high");
     expect(draftEffort(asked, "claude-opus-5-5", "xhigh")).toBe("xhigh");

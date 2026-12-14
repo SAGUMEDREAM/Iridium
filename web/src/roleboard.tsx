@@ -10,7 +10,7 @@ import { PersonaMax, type Agent, type HostPersona, type Role, type RolePatch } f
 import { MainKey } from "./card";
 import { PresetList, useDraft, type Draft } from "./chat/channel/pick";
 import { validNick } from "./chat/channel/lib";
-import { choicesQ, draftDefault, draftEffort, HERE, knownModel, pickedEffort, type At } from "./chat/choices";
+import { choicesQ, draftDefault, draftEffort, HERE, knownModel, notePicked, pickedEffort, type At } from "./chat/choices";
 import { CardEffortLine, CardRunsLine, EffortFoot, ModelList, pickedKey, presetName } from "./chat/meters";
 import { Choose } from "./choose";
 import { ColorDots } from "./colors";
@@ -154,7 +154,7 @@ function useRuns({
   const asked = useQuery(choicesQ(agent, at)).data;
   const entry = model ? asked?.models.find((m) => m.value === model || m.resolved === model) : draftDefault(asked).def;
   const name = entry ? (knownModel(entry.value) ? entry.name : "") : knownModel(model) ? model : "";
-  const level = draftEffort(asked, model, effort || pickedEffort(asked, model));
+  const level = draftEffort(asked, model, pickedEffort(asked, model) || effort);
   const mode = preset
     ? presetName(
         preset,
@@ -164,7 +164,7 @@ function useRuns({
   const key = pickedKey(asked?.attached, lang, attach, preset || asked?.presets?.default || "");
   const levels = entry?.efforts ?? asked?.efforts;
   // None set nor picked before: the agent's own default, not known (Claude does not say it): 默认.
-  return { model: name, mode, level, levels, name: (l: string) => effortName(l, entry), key };
+  return { asked, model: name, mode, level, levels, name: (l: string) => effortName(l, entry), key };
 }
 
 /** A persona's first line, as a card shows it (a heading's # gone). */
@@ -276,6 +276,7 @@ function RoleCardKey({ role, hue, small, under, node, readOnly }: { role: Role; 
     put({ effort });
     try {
       put(await (node ? api.patchRole(role.id, { effort }, node) : api.patchRole(role.id, { effort })));
+      notePicked(qc, role.agent, role.model ?? "", effort, runs.asked);
     } catch (e) {
       put({ effort: was });
       toast(t("err.action"), { error: true, description: refused(e) });
@@ -643,11 +644,10 @@ function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; ki
               className="h-9 max-w-64 text-[15px]"
             />
           </Line>
-          {/* Its effort as a start of it runs at (useRuns): its own, else the level last picked for its model. */}
           <Picks
             agent={role.agent}
             model={role.model ?? ""}
-            effort={role.effort || pickedEffort(asked, role.model ?? "")}
+            effort={pickedEffort(asked, role.model ?? "") || role.effort || ""}
             loose={!role.effort}
             preset={role.preset ?? ""}
             attach={role.attach ?? ""}
@@ -795,12 +795,12 @@ function Maker({ first, roles, kinds, kindName, node }: { first: Agent; roles: R
       <Picks
         agent={agent}
         model={model}
-        effort={effort || pickedEffort(asked, model)}
+        effort={pickedEffort(asked, model) || effort}
         loose={!effort}
         preset={preset}
         attach={attach}
         node={node}
-        set={(p) => setDraft((d) => ({ ...d, ...p, ...(p.model !== undefined ? { effort: draftEffort(asked, p.model, d.effort ?? "") } : {}) }))}
+        set={(p) => setDraft((d) => ({ ...d, ...p, ...(p.model !== undefined ? { effort: pickedEffort(asked, p.model) } : {}) }))}
       />
       <ColourPick value={color} set={setColor} />
       <Part>

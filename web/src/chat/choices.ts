@@ -15,7 +15,7 @@ import { agentName } from "../ui";
  *  of that Iridium (docs/link.md "会话接口"), whatever kind it is drawn as. */
 export type At = { channel?: string; node?: string; login?: string };
 /** The agent asked: the shared login for another Iridium's. */
-const askOf = (agent: Agent, at: At) => (at.node ? ((at.login ?? "") as Agent) : agent);
+const askOf = (agent: Agent, at: At) => (at.node ? ((at.login ?? agent) as Agent) : agent);
 /** Asked by no channel. */
 export const HERE: At = {};
 
@@ -25,21 +25,38 @@ const keyOf = (agent: Agent, at: At) => `ir:choices2:${askOf(agent, at)}::${at.c
  *  new one given none runs (draftDefault). */
 const entryOf = (asked: AgentChoices, model: string) => (model ? (asked.models.find((x) => x.value === model) ?? asked.models.find((x) => x.resolved === model)) : draftDefault(asked).def);
 
-/** The level last picked for model where asked was asked (AgentChoices.picked: per model, otae,
- *  2026-11-30: Fable set to medium made every later Opus start at medium); "" none, the agent's
- *  own goes. */
-export function pickedEffort(asked: AgentChoices | undefined, model: string): string {
-  const m = asked && entryOf(asked, model);
-  return (m && asked.picked?.[m.value]) || "";
+// A deliberate pick follows the resolved model across cards, roles and nodes.
+// The agent's reported running level and the role's defaults never write here.
+const effortKey = (model: string) => "ir:effort:" + model;
+export function rememberedLevel(model: string): string {
+  try {
+    return knownModel(model) ? localStorage.getItem(effortKey(model)) || "" : "";
+  } catch {
+    return "";
+  }
 }
 
-/** level picked for agent's model (a session's, one added with it): its kind's choices say it at
- *  once, whoever asked them; the server keeps it as the session runs it. */
-export function notePicked(qc: QueryClient, agent: Agent, model: string, level: string) {
+export function pickedEffort(asked: AgentChoices | undefined, model: string): string {
+  const m = asked && entryOf(asked, model);
+  const level = rememberedLevel(m?.resolved || m?.value || model) || (m && asked.picked?.[m.value]) || "";
+  return draftEffort(asked, model, level);
+}
+
+export function notePicked(qc: QueryClient, agent: Agent, model: string, level: string, source?: AgentChoices) {
   if (!level) return;
+  const entry = source && entryOf(source, model);
+  const id = entry?.resolved || entry?.value || model;
+  if (knownModel(id)) {
+    try {
+      localStorage.setItem(effortKey(id), level);
+    } catch {
+      // The current page's query cache still carries the pick.
+    }
+  }
   qc.setQueriesData<AgentChoices>({ queryKey: ["agent-choices", agent] }, (old) => {
-    const m = old && entryOf(old, model);
-    return old && m && old.picked?.[m.value] !== level ? { ...old, picked: { ...old.picked, [m.value]: level } } : old;
+    const m = old && entryOf(old, id);
+    if (!old || !m || !draftEffort(old, m.value, level)) return old;
+    return { ...old, picked: { ...old.picked, [m.value]: level } };
   });
 }
 

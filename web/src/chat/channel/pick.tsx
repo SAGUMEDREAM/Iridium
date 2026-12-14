@@ -2,12 +2,13 @@
 // and dsh's presets. They pop at once (kumo, 2026-11-15: not looked up as the menu opens): asked
 // for as the members' menu opens (prefetchChoices), kept in this browser for the next visit, and
 // the server answers with what it kept (../choices.ts).
+import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
 import { Check } from "lucide-react";
 import type { Agent, Model, Preset } from "../../api/types.gen";
 import { t, useLang } from "../../i18n";
 import { cn } from "../../ui";
-import { choicesQ, type At } from "../choices";
+import { choicesQ, notePicked, type At } from "../choices";
 import { featKeys, ModelList, modelView, nextPick, presetName, startKeys } from "../meters";
 
 export { choicesQ, draftDefault, intendChoices, prefetchChoices } from "../choices";
@@ -33,6 +34,7 @@ export type Draft = { model?: string; effort?: string; preset?: string; attach?:
  *  (a role's page saves each, roleboard.tsx): a level not taken, the slider goes back. */
 export function useDraft({ agent, at, model, effort, preset, attach, set }: { agent: Agent; at: At; model: string; effort: string; preset?: string; attach: string; set: (p: Draft) => void | Promise<boolean> }) {
   const lang = useLang();
+  const qc = useQueryClient();
   const asked = useQuery(choicesQ(agent, at)).data;
   const known = asked?.models.length ? asked.models : undefined;
   const v = modelView({ agent, models: known, efforts: asked?.efforts, pick: model, model, effort, ran: asked?.ran });
@@ -52,7 +54,11 @@ export function useDraft({ agent, at, model, effort, preset, attach, set }: { ag
     v,
     models: defaultFirst(v.models, v.def),
     pickModel: (x: string) => void set({ model: x === "default" ? "" : x }),
-    setEffort: async (e: string) => (await set({ effort: e })) !== false,
+    setEffort: async (e: string) => {
+      if ((await set({ effort: e })) === false) return false;
+      notePicked(qc, (at.login || agent) as Agent, v.value, e, asked);
+      return true;
+    },
     presets,
     now,
     setPreset,

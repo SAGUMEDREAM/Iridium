@@ -148,13 +148,14 @@ type Injection struct {
 // in this channel (ShowSession; another node's channel's are drawn by it), and for one another
 // Iridium runs (no row of its own in the list) its face as its state says it.
 type ChannelAgent struct {
-	Session string `json:"session"`
-	Agent   Agent  `json:"agent,omitempty"`
-	Node    string `json:"node,omitempty"` // where the session runs, as on Session
-	Nick    string `json:"nick,omitempty"`
-	Status  Status `json:"status,omitempty"` // empty at rest
-	Avatar  string `json:"avatar,omitempty"`
-	Color   Color  `json:"color,omitempty"`
+	ArchiveWith bool   `json:"archiveWith,omitempty"`
+	Session     string `json:"session"`
+	Agent       Agent  `json:"agent,omitempty"`
+	Node        string `json:"node,omitempty"` // where the session runs, as on Session
+	Nick        string `json:"nick,omitempty"`
+	Status      Status `json:"status,omitempty"` // empty at rest
+	Avatar      string `json:"avatar,omitempty"`
+	Color       Color  `json:"color,omitempty"`
 }
 
 // ShowSession puts on a what its channel shows of its session s: its harness, its colour tag, and

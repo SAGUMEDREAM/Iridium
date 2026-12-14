@@ -2048,6 +2048,7 @@ export interface Injection {
  * Iridium runs (no row of its own in the list) its face as its state says it.
  */
 export interface ChannelAgent {
+  archiveWith?: boolean;
   session: string;
   agent?: Agent;
   node?: string; // where the session runs, as on Session

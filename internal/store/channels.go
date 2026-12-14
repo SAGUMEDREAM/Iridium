@@ -1261,8 +1261,7 @@ func (s *Store) Keep(key, value string) error {
 	if key == "master" {
 		defer s.accessChanged()
 	}
-	_, err := s.db.Exec(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value)
-	return err
+	return s.upsert(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value)
 }
 
 // SettleLiveMessages unmarks every message marked as being written or as carrying work that

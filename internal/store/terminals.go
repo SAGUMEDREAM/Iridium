@@ -62,8 +62,7 @@ const ownerSchema = `ALTER TABLE invites ADD COLUMN owner INTEGER NOT NULL DEFAU
 
 // SetOpener records that terminal opened session.
 func (s *Store) SetOpener(session, terminal string) error {
-	_, err := s.db.Exec(`INSERT INTO openers (session, terminal, at) VALUES (?, ?, ?) ON CONFLICT (session) DO NOTHING`, session, terminal, now())
-	return err
+	return s.upsert(`INSERT INTO openers (session, terminal, at) VALUES (?, ?, ?) ON CONFLICT (session) DO NOTHING`, session, terminal, now())
 }
 
 // Openers is who opened each session Iridium opened, by session id.

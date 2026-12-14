@@ -38,7 +38,7 @@ import { errText, toast } from "./toast";
 import { saveAsRole } from "./roles";
 import { canUseHost, useApps, useMachines, useMe, useSaidLine, useHostAccess, useUpdate } from "./data";
 import { jeb } from "./fun";
-import { agentName, ago, Avatar, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needForMe, own, sessionStatusText, statusText, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, PopSurface } from "./ui";
+import { agentName, ago, Avatar, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needForMe, own, sessionStatusText, statusText, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, MENU_ROW, PopSurface } from "./ui";
 import { AppName } from "./appkey";
 import { change, clearChannelNeed, isMaking, MAKING, patchSessions, wasFlip } from "./pending";
 import { clearFavorites, inOpenFavorites, isFavorite, keepFavoriteRows, keptFavoriteRow, placeFavorite, setFavorite, setFavoritesColor, setFavoritesName, useFavorites, useFavoritesColor, useFavoritesName } from "./favorites";
@@ -2225,7 +2225,7 @@ export function Rename({ s, done, className }: { s: Session; done: () => void; c
 
 /** A session's actions: pin, rename, stop its agent while it works, archive; restore an archived
  *  one. */
-export function sessionActions(s: Session, rename: () => void, full = true, onPick?: () => void): { icon: ReactNode; label: string; run: () => void }[] {
+export function sessionActions(s: Session, rename: () => void, full = true, onPick?: () => void): { icon: ReactNode; label: string; detail?: ReactNode; run: () => void }[] {
   const run = (f: () => Promise<unknown>, done?: string) => () =>
     void f().then(
       () => done && toast(done),
@@ -2260,6 +2260,17 @@ export function sessionActions(s: Session, rename: () => void, full = true, onPi
       ...(s.archived ? [] : [{ icon: <Pencil size={15} />, label: t("menu.rename"), run: rename }]),
       { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => navigator.clipboard.writeText(s.id), t("toast.copied")) },
     ];
+  const following = s.agents?.filter((a) => a.archiveWith);
+  const detail = following?.length ? (
+    <span className="ml-auto flex max-w-56 flex-wrap justify-end gap-1.5">
+      {following.map((a) => (
+        <span key={a.session} className="inline-flex min-w-0 items-center gap-1 text-xs text-ink-3">
+          <Face id={a.session} agent={a.agent ?? s.agent} src={a.avatar} size={16} logo={14} low />
+          <span className="truncate">{a.nick || agentName(a.agent ?? s.agent)}</span>
+        </span>
+      ))}
+    </span>
+  ) : undefined;
   // Archive first, the one most used (the user, 2026-11-06). One archived for its folder gone
   // (docs/channels.md "路径不存在"): 重新检查 in its place; back, it leaves the archive by itself.
   return [
@@ -2268,7 +2279,7 @@ export function sessionActions(s: Session, rename: () => void, full = true, onPi
       ? { icon: <RotateCw size={15} />, label: t("channel.recheck"), run: () => void recheck(s) }
       : s.archived
       ? { icon: <ArchiveRestore size={15} />, label: t("menu.unarchive"), run: run(() => patchSessions(s.id, { archived: false })) }
-      : { icon: <Archive size={15} />, label: t("menu.archive"), run: run(() => patchSessions(s.id, { archived: true }), t("toast.archived")) },
+      : { icon: <Archive size={15} />, label: t("menu.archive"), detail, run: run(() => patchSessions(s.id, { archived: true }), t("toast.archived")) },
     ...pickItem,
     // 收藏 (favorites.ts): one not archived, or one favoured to take it off.
     ...(!s.archived || isFavorite(s.id) ? [isFavorite(s.id) ? { icon: <BookmarkMinus size={15} />, label: t("menu.unfavorite"), run: () => setFavorite(s.id, false) } : { icon: <Bookmark size={15} />, label: t("menu.favorite"), run: () => setFavorite(s.id, true) }] : []),
@@ -2444,7 +2455,7 @@ function SessionMenu({ s, at, close, rename, onPick }: { s: Session; at: { x: nu
  *  pressed, in red, the menu staying open: only a second press runs it (docs/前端设计规范.md
  *  "确认在原处"). No card is opened for it elsewhere: one under its row was out of sight below the
  *  fold for the last row of a list (kumo, 2026-11-19). */
-export type MenuItem = { icon: ReactNode; label: string; ahead?: () => void } & (
+export type MenuItem = { icon: ReactNode; label: string; detail?: ReactNode; ahead?: () => void } & (
   | { run: () => void; sure?: string; href?: never; download?: never }
   | { href: string; download?: string; run?: never; sure?: never }
 );
@@ -2471,13 +2482,14 @@ export function MenuItems({ lead = [], items, tags, children, foot, label, final
     const red = !!it.sure && armed === it.label;
     const props = {
       style: { "--i": i } as CSSProperties,
-      className: cn(MENU_ITEM, red && "text-err"),
+      className: cn(it.detail ? MENU_ROW : MENU_ITEM, red && "text-err"),
       ...(it.ahead ? prefetch(it.ahead) : {}),
     };
     const label = (
       <>
         {it.icon != null && <span className={red ? "text-err" : "text-ink-2"}>{it.icon}</span>}
-        <span className="min-w-0 truncate">{red ? it.sure : it.label}</span>
+        <span className={it.detail ? "shrink-0" : "min-w-0 truncate"}>{red ? it.sure : it.label}</span>
+        {it.detail}
       </>
     );
     if (it.href !== undefined) {

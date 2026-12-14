@@ -526,39 +526,28 @@ export function Letter({ src, text, time, n, onJump, words, quote, card, menu, b
 }
 
 /** A quiet line across the chat: Iridium's own words, an event, an interrupted turn. One line,
- *  cut short where it does not fit; pressed, all of it, its height gliding (docs/前端设计规范.md
- *  "点击，不靠悬停", "要有动画"); pressed again, one line. tail: kept whole at the line's end (a
+ *  cut short where it does not fit; pressed, the same text wraps in place. tail: kept whole at the line's end (a
  *  time). more: other words it opens to, under the line (what the record itself says). */
 export function Line({ icon, children, error, tail, more }: { icon?: ReactNode; children: ReactNode; error?: boolean; tail?: ReactNode; more?: string }) {
   const [open, setOpen] = useState(false);
-  // The whole of it is drawn only once it has been asked for.
-  const [ever, setEver] = useState(false);
   const short = useRef<HTMLSpanElement>(null);
   const press = (e: { target: EventTarget }) => {
     // A name in it pressed opens its own card.
     if (e.target instanceof Element && e.target.closest("button, a")) return;
     const el = short.current;
     if (!open && !more && el && el.scrollWidth <= el.clientWidth) return; // all of it is shown
-    setEver(true);
     setOpen(!open);
   };
   return (
-    <div onClick={press} className={cn("grid justify-items-center py-1 text-xs transition-[grid-template-rows] duration-(--dur-2) ease-(--ease-out)", !open ? "grid-rows-[16px_0fr]" : more ? "grid-rows-[16px_1fr]" : "grid-rows-[0px_1fr]", error ? "text-err" : "text-ink-3")}>
-      <div inert={(open && !more) || undefined} className="flex min-h-0 max-w-full min-w-0 items-center gap-1.5 overflow-hidden">
+    <div onClick={press} className={cn("flex min-w-0 flex-col items-center py-1 text-xs leading-4", error ? "text-err" : "text-ink-3")}>
+      <div className="flex max-w-full min-w-0 items-center gap-1.5">
         {icon}
-        <span ref={short} className="min-w-0 truncate">
+        <span ref={short} className={cn("min-w-0", open && !more ? "text-center whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate")}>
           {children}
         </span>
         {tail}
       </div>
-      <div inert={!open || undefined} aria-hidden={!open || undefined} className="min-h-0 max-w-full overflow-hidden text-center whitespace-pre-wrap [overflow-wrap:anywhere]">
-        {ever && (more ?? (
-          <>
-            {children}
-            {tail}
-          </>
-        ))}
-      </div>
+      {more && open && <div className="max-w-full text-center whitespace-pre-wrap [overflow-wrap:anywhere]">{more}</div>}
     </div>
   );
 }

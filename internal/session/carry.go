@@ -102,7 +102,7 @@ func (m *Manager) SetSpawned(f func([]api.Session)) { m.spawned.Store(&f) }
 // into list.
 func (m *Manager) markChannels(list []api.Session) {
 	if f := m.spawned.Load(); f != nil {
-		(*f)(list)
+		defer (*f)(list)
 	}
 	f := m.chanOf.Load()
 	if f == nil {
