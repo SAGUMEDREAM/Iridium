@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -68,27 +69,27 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 	// sessions.Router says which), for one who manages and sees it.
 	if id := r.URL.Query().Get("session"); id != "" {
 		if !s.nonGuest(c) {
-			forbid(w, errors.New("only this node's people and the host see the usage where a session runs"))
+			s.forbid(w, r, &access.Denied{What: "reading the usage where a session runs", Need: access.NeedBash})
 			return
 		}
 		// Another Iridium's session ("<node>/<session>"): this node's usage at that Iridium.
 		if app, _, remote := s.remoteID(id); remote {
 			if err := s.readsShared(c, app); err != nil {
-				s.error(w, err)
+				s.error(w, r, err)
 				return
 			}
 			if s.far == nil {
-				s.error(w, errOffline)
+				s.error(w, r, errOffline)
 				return
 			}
 			rm := s.far.Remote(app)
 			if !rm.Online() {
-				s.error(w, errOffline)
+				s.error(w, r, errOffline)
 				return
 			}
 			u, err := rm.PeerUsage(r.Context(), sessions.UsageAsk{Days: days, By: by, Offset: offset})
 			if err != nil {
-				s.error(w, err)
+				s.error(w, r, err)
 				return
 			}
 			reply(w, http.StatusOK, u)
@@ -100,7 +101,7 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 		}
 		u, err := s.ss.Usage(r.Context(), id, sessions.UsageAsk{Days: days, By: by, Offset: offset})
 		if err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		reply(w, http.StatusOK, u)
@@ -120,7 +121,7 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !s.ownCard(c, info) && !s.nonGuest(c) {
-			forbid(w, errors.New("only this node's people and the host see another's usage"))
+			s.forbid(w, r, &access.Denied{What: "reading another's usage", Need: access.NeedBash})
 			return
 		}
 		only = []string{s.cardID(info)}
@@ -130,7 +131,7 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 	if ref := r.URL.Query().Get("node"); ref != "" {
 		at, err := s.nodeRef(ref)
 		if err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		keep = func(m string) bool { return m == at }
@@ -157,7 +158,7 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 		out, err = s.usageOf(days, by, loc, of, only...)
 	}
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	// A channel's: the turns other Iridiums ran for it too, its agents there (#1255).
@@ -385,7 +386,7 @@ func (s *Server) usageOf(days int, by string, loc *time.Location, of store.Usage
 func (s *Server) usageMove(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !s.panel(c) {
-		forbid(w, errors.New("only a person who manages moves usage: not an agent's ir"))
+		s.forbid(w, r, &access.Denied{What: "moving usage", Need: access.NeedAdmin})
 		return
 	}
 	var req api.UsageMove
@@ -404,7 +405,7 @@ func (s *Server) usageMove(w http.ResponseWriter, r *http.Request) {
 	}
 	n, err := s.st.UsageMove(req.From, to, req.Opener)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	s.logf("server: usage: %d rows of %q counted to %s (%s)", n, req.From, to, c.ID())
@@ -427,7 +428,7 @@ func (s *Server) sessionQuota(w http.ResponseWriter, r *http.Request) {
 	}
 	q, err := s.ss.Quota(r.Context(), r.PathValue("id"), r.URL.Query().Get("refresh") == "1")
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, q)

@@ -445,7 +445,7 @@ func (s *Server) Handler(local bool) http.Handler {
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/commands", func(w http.ResponseWriter, r *http.Request) {
 		st, err := s.ss.State(r.PathValue("id"))
 		if err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		reply(w, http.StatusOK, st.Commands)
@@ -782,17 +782,17 @@ func (s *Server) sessionsGet(w http.ResponseWriter, r *http.Request) {
 	if only {
 		var err error
 		if node, err = s.nodeRef(r.URL.Query().Get("node")); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		if node != "" {
 			if err := s.readsShared(c, node); err != nil {
-				forbid(w, err)
+				s.forbid(w, r, err)
 				return
 			}
 			out, err := s.farSessions(r.Context(), node)
 			if err != nil {
-				s.error(w, err)
+				s.error(w, r, err)
 				return
 			}
 			reply(w, http.StatusOK, out)
@@ -801,7 +801,7 @@ func (s *Server) sessionsGet(w http.ResponseWriter, r *http.Request) {
 	}
 	l, err := s.sessionRows(r.Context(), c)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	out := []api.Session{}
@@ -823,7 +823,7 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 	}
 	st, err := s.ss.State(r.PathValue("id"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	// An agent of a channel a guest is in: what it sees of it (guestcan.go).
@@ -932,7 +932,7 @@ func (s *Server) recheck(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	gone, err := s.m.Recheck(ctx, r.PathValue("id"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, struct {
@@ -970,7 +970,7 @@ func (s *Server) interrupt(w http.ResponseWriter, r *http.Request) {
 	if err != nil && marked {
 		s.relay.Unmark(id)
 	}
-	s.done(w, err)
+	s.done(w, r, err)
 }
 
 // stopTask stops one background task of a session's agent (api.Task.Stop).
@@ -984,7 +984,7 @@ func (s *Server) stopTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.done(w, err)
+	s.done(w, r, err)
 }
 
 func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
@@ -993,7 +993,7 @@ func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
 	if c := callerOf(r); c.session != id {
 		s.markStopped(c, id)
 	}
-	s.done(w, s.ss.Stop(r.Context(), id))
+	s.done(w, r, s.ss.Stop(r.Context(), id))
 }
 
 // markStopped keeps who stops session id's turn (c, not its own agent), by name, for the lines its
@@ -1179,9 +1179,9 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 	}
 }
 
-func (s *Server) done(w http.ResponseWriter, err error) {
+func (s *Server) done(w http.ResponseWriter, r *http.Request, err error) {
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"ok": true})
@@ -1189,7 +1189,7 @@ func (s *Server) done(w http.ResponseWriter, err error) {
 
 // fault answers with err, knowing the errors of the session settings and the queue; the
 // rest as s.error does.
-func (s *Server) fault(w http.ResponseWriter, err error) {
+func (s *Server) fault(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, session.ErrBadRequest):
 		fail(w, http.StatusBadRequest, err.Error())
@@ -1198,14 +1198,15 @@ func (s *Server) fault(w http.ResponseWriter, err error) {
 	case errors.Is(err, session.ErrGone):
 		fail(w, http.StatusGone, err.Error())
 	default:
-		s.error(w, err)
+		s.error(w, r, err)
 	}
 }
 
-func (s *Server) error(w http.ResponseWriter, err error) {
+func (s *Server) error(w http.ResponseWriter, r *http.Request, err error) {
 	if placeError(w, err) {
 		return
 	}
+	err = s.told(r, err)
 	switch {
 	case errors.Is(err, store.ErrNickTaken):
 		refuse(w, http.StatusConflict, "nick_taken", err.Error())
@@ -1276,7 +1277,7 @@ func (s *Server) execRename(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	info, ok := s.gate().Endpoint(c.App)
 	if c.Login != "" || c.Host() || c.socket || c.session != "" || !ok || !s.isComputer(info) {
-		refuse(w, http.StatusForbidden, "no_permission", "a computer's own TOKEN only")
+		s.forbid(w, r, &access.Denied{What: "renaming a computer", Rule: "a computer renames itself with its own TOKEN"})
 		return
 	}
 	var req struct {
@@ -1292,7 +1293,7 @@ func (s *Server) execRename(w http.ResponseWriter, r *http.Request) {
 	}
 	info, err := s.gate().UpdateProfile(info.ID, gate.Profile{Name: &name})
 	if err != nil {
-		s.nameRefused(w, name, err)
+		s.nameRefused(w, r, name, err)
 		return
 	}
 	s.logf("server: computer %s renamed itself %s", info.ID, info.Name)

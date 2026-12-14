@@ -85,7 +85,7 @@ func (s *Server) nodeAvatarGet(w http.ResponseWriter, r *http.Request) {
 	app, err := s.nodeRef(r.PathValue("node"))
 	c := callerOf(r)
 	if err := s.readsShared(c, app); err != nil && !s.isLinkCaller(c) && !s.manager(c) {
-		forbid(w, err)
+		s.forbid(w, r, err)
 		return
 	}
 	if err == nil && app == "" {
@@ -189,7 +189,7 @@ func (s *Server) nodeFile(w http.ResponseWriter, r *http.Request, sub string) bo
 		return false
 	}
 	if err := s.readsShared(callerOf(r), app); err != nil {
-		forbid(w, err)
+		s.forbid(w, r, err)
 		return true
 	}
 	path := "/v1/internal/sessions/" + url.PathEscape(ch)
@@ -197,7 +197,7 @@ func (s *Server) nodeFile(w http.ResponseWriter, r *http.Request, sub string) bo
 	at, link, cut := strings.Cut(ref, "/")
 	if sub != "image" {
 		if !cut || at != app || !nodeRefOK.MatchString(link) {
-			s.fileError(w, files.ErrNoRef)
+			s.fileError(w, r, files.ErrNoRef)
 			return true
 		}
 		path += "/files/" + link
@@ -220,7 +220,7 @@ func (s *Server) nodeFile(w http.ResponseWriter, r *http.Request, sub string) bo
 		return true
 	}
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return true
 	}
 	defer resp.Body.Close()
@@ -230,7 +230,7 @@ func (s *Server) nodeFile(w http.ResponseWriter, r *http.Request, sub string) bo
 	if sub == "info" && resp.StatusCode == http.StatusOK {
 		var f api.FileRef
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&f); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return true
 		}
 		// As named here.
@@ -267,7 +267,7 @@ func (s *Server) nodeSession(w http.ResponseWriter, r *http.Request, sub string)
 		return false
 	}
 	if err := s.readsShared(callerOf(r), app); err != nil {
-		forbid(w, err)
+		s.forbid(w, r, err)
 		return true
 	}
 	id, linked := s.linkc.Of(app)
@@ -289,19 +289,19 @@ func (s *Server) nodeSession(w http.ResponseWriter, r *http.Request, sub string)
 		return true
 	}
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return true
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return true
 	}
 	if sub == "" && resp.StatusCode == http.StatusOK {
 		var st api.SessionState
 		if err := json.Unmarshal(body, &st); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return true
 		}
 		// As named here: its id, the node it runs on (else the node it came from); nothing of a place there.
@@ -329,7 +329,7 @@ func (s *Server) nodeSession(w http.ResponseWriter, r *http.Request, sub string)
 // made as named here by fix (nil: as it is). Not linked, not connected: as placeError has them.
 func (s *Server) nodeSend(w http.ResponseWriter, r *http.Request, app, path string, body, fix func(n nodeIDs, raw []byte) []byte) {
 	if err := s.readsShared(callerOf(r), app); err != nil {
-		forbid(w, err)
+		s.forbid(w, r, err)
 		return
 	}
 	s.nodeSent(w, r, app, path, body, fix)
@@ -379,7 +379,7 @@ func (s *Server) nodeSent(w http.ResponseWriter, r *http.Request, app, path stri
 	}
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, path, rd)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if in != nil {
@@ -391,7 +391,7 @@ func (s *Server) nodeSent(w http.ResponseWriter, r *http.Request, app, path stri
 		return
 	}
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	defer resp.Body.Close()
@@ -515,7 +515,7 @@ func (s *Server) nodeGuard(path func(*http.Request) string, fix func(nodeIDs, []
 			return
 		}
 		if !allow(c) {
-			forbid(w, access.ErrManage)
+			s.forbid(w, r, access.ErrManage)
 			return
 		}
 		h(w, r)
@@ -702,7 +702,7 @@ func (s *Server) nodeMembersAt(w http.ResponseWriter, r *http.Request, sub strin
 	c := callerOf(r)
 	sid, allowHop, err := s.joinsThere(r, c, sub)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return true
 	}
 	if sid == "" {
@@ -716,7 +716,7 @@ func (s *Server) nodeMembersAt(w http.ResponseWriter, r *http.Request, sub strin
 	had := sid == "" || s.heldBy(app, sid)
 	if !had {
 		if err := s.st.Keep(heldKey(sid, app), s.joinHeldValue(sid)); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return true
 		}
 	}

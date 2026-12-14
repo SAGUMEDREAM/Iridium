@@ -54,13 +54,13 @@ func (s *Server) copyOne(w http.ResponseWriter, r *http.Request, from copyEnd, s
 		fail(w, http.StatusConflict, fmt.Sprintf("%v: %s", files.ErrExists, to.path))
 		return
 	} else if !folder.IsNotExist(err) {
-		s.folderError(w, err)
+		s.folderError(w, r, err)
 		return
 	}
 	if dir := to.fold.Dir(to.path); dir != "" {
 		st, err := to.fold.Stat(ctx, dir)
 		if err != nil && !folder.IsNotExist(err) {
-			s.folderError(w, err)
+			s.folderError(w, r, err)
 			return
 		}
 		if err != nil || st.Type != "dir" {

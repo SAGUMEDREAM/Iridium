@@ -36,7 +36,7 @@ func (s *Server) folders(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	l, err := fold.List(ctx, path)
 	if err != nil {
-		s.pickerError(w, err)
+		s.pickerError(w, r, err)
 		return
 	}
 	c := callerOf(r)
@@ -58,16 +58,16 @@ func (s *Server) pickerAt(w http.ResponseWriter, r *http.Request, path string) (
 	c := callerOf(r)
 	at, p, err := s.placeOf(c, path)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return nil, ""
 	}
 	fold := s.folderAt(w, r, at)
-	if fold == nil || !s.pickerCaller(w, c, fold) {
+	if fold == nil || !s.pickerCaller(w, r, c, fold) {
 		return nil, ""
 	}
 	roots, err := s.pickerRoots(fold)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return nil, ""
 	}
 	if len(roots) > 0 {
@@ -80,7 +80,7 @@ func (s *Server) pickerAt(w http.ResponseWriter, r *http.Request, path string) (
 		}
 	}
 	if p, err = s.pathAt(c, fold, cmp.Or(p, fold.Native(""))); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return nil, ""
 	}
 	return fold, p
@@ -102,12 +102,12 @@ func (s *Server) pickerRoots(fold folder.Folder) ([]string, error) {
 
 // folderAt already checked access to remote folders. The host picker
 // also requires host use for an agent acting on a restricted login.
-func (s *Server) pickerCaller(w http.ResponseWriter, c caller, fold folder.Folder) bool {
+func (s *Server) pickerCaller(w http.ResponseWriter, r *http.Request, c caller, fold folder.Folder) bool {
 	if fold.App() != "" {
 		return true
 	}
 	if err := s.needNonGuest(c); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return false
 	}
 	return true
@@ -166,7 +166,7 @@ func (s *Server) makeFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fold, dir := s.folderPlace(w, r, cmp.Or(req.Path, "~"))
-	if fold == nil || !s.pickerCaller(w, callerOf(r), fold) {
+	if fold == nil || !s.pickerCaller(w, r, callerOf(r), fold) {
 		return
 	}
 	name := strings.TrimSpace(req.Name)
@@ -185,7 +185,7 @@ func (s *Server) makeFolder(w http.ResponseWriter, r *http.Request) {
 		err = fmt.Errorf("%w: not a folder: %s", fs.ErrNotExist, dir)
 	}
 	if err != nil {
-		s.mkdirError(w, err)
+		s.mkdirError(w, r, err)
 		return
 	}
 	// One there is said so: a computer's fs.mkdir makes what is missing, and takes one there.
@@ -195,7 +195,7 @@ func (s *Server) makeFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := fold.Mkdir(ctx, p); err != nil {
-		s.mkdirError(w, err)
+		s.mkdirError(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, api.FolderReply{Path: s.placeOut(callerOf(r), fold, fold.Page(p))})
@@ -211,27 +211,27 @@ func folderName(name string) bool {
 
 // pickerError answers the picker's error at any place: nothing there 422 no_such_path, one the
 // picker may not show 403 outside; else as folderError.
-func (s *Server) pickerError(w http.ResponseWriter, err error) {
+func (s *Server) pickerError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case folder.IsNotExist(err):
 		refuse(w, http.StatusUnprocessableEntity, "no_such_path", err.Error())
 	case errors.Is(err, pathsafe.ErrDenied), errors.Is(err, pathsafe.ErrOutside), errors.Is(err, fs.ErrPermission):
 		refuse(w, http.StatusForbidden, "outside", err.Error())
 	default:
-		s.folderError(w, err)
+		s.folderError(w, r, err)
 	}
 }
 
 // mkdirError answers a new folder's error at any place: one there 409 exists, one the system
 // refuses 403 no_permission; else as pickerError.
-func (s *Server) mkdirError(w http.ResponseWriter, err error) {
+func (s *Server) mkdirError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, fs.ErrExist), wire.IsCode(err, wire.CodeExists):
 		refuse(w, http.StatusConflict, "exists", err.Error())
 	case errors.Is(err, fs.ErrPermission), wire.IsCode(err, wire.CodeNoPermission), refusedThere(err):
 		refuse(w, http.StatusForbidden, "no_permission", err.Error())
 	default:
-		s.pickerError(w, err)
+		s.pickerError(w, r, err)
 	}
 }
 

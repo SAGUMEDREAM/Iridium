@@ -387,7 +387,7 @@ func (s *Server) overWire(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.folderFault(w, err)
+	s.folderFault(w, r, err)
 }
 
 // linkCwd is folder dir, which B asks a session of it opened in (sessions.Open's Cwd): a folder

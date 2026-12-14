@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -92,7 +93,7 @@ func TestNodeHostTerm(t *testing.T) {
 	// agent opens none, there as here.
 	// The words a local agent gets for a shell here; A says the same to the agent's login, asked
 	// by B's TOKEN there.
-	const noShell = "a shell is opened by a person; an agent runs a command line (ir sh)"
+	const noShell = "an agent runs a command line (ir sh)"
 	if code := b.do(own, "POST", "/v1/internal/terms", api.NewTerm{Computer: atRef("")}, &raw); code != 403 || !strings.Contains(raw, noShell) {
 		t.Fatalf("an agent's shell at B: %d %s", code, raw)
 	}
@@ -151,7 +152,7 @@ func TestNodeHostTerm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.s.readsShared(caller{Identity: b.s.webWho(guest.ID, ""), agent: true, session: b.agentOf(ch)}, node) != errSharedGuest {
+	if err := b.s.readsShared(caller{Identity: b.s.webWho(guest.ID, ""), agent: true, session: b.agentOf(ch)}, node); !access.IsDenied(err) {
 		t.Fatal("an agent of a guest's turn reads what A shares")
 	}
 	// A gone: B's own list as fast, waiting on nothing; A's, asked for, is not connected, A not
@@ -229,7 +230,7 @@ func TestNodeHostTermTheirTurn(t *testing.T) {
 	}
 	// A shell: none for an agent, as here.
 	var raw string
-	if code := b.do("agent-in:"+mio, "POST", "/v1/internal/terms", api.NewTerm{Computer: "host@" + b.s.nodeName(whose)}, &raw); code != 403 || !strings.Contains(raw, "a shell is opened by a person; an agent runs a command line (ir sh)") {
+	if code := b.do("agent-in:"+mio, "POST", "/v1/internal/terms", api.NewTerm{Computer: "host@" + b.s.nodeName(whose)}, &raw); code != 403 || !strings.Contains(raw, "an agent runs a command line (ir sh)") {
 		t.Fatalf("its shell at A: %d %s", code, raw)
 	}
 }

@@ -2,7 +2,6 @@ package server
 
 import (
 	"cmp"
-	"fmt"
 	"net/http"
 
 	"github.com/kumoSleeping/iridium/internal/access"
@@ -30,14 +29,14 @@ func (s *Server) ownComputer(c caller, ref string) bool {
 
 // errNotOwner: a computer is its users' alone to use; usesComputer says why not
 // to one.
-var errNotOwner = &access.Denied{Reason: "a computer is used by its owner and the logins it is shared with"}
+var errNotOwner = &access.Denied{What: "using this computer", Need: access.NeedOwner}
 
 // Both file operations and terminal or agent discovery use the target
 // Computer's grant. Being able to manage its connection grants no use.
 func (s *Server) ownerOnly(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.ownComputer(callerOf(r), r.PathValue("id")) {
-			forbid(w, errNotOwner)
+			s.forbid(w, r, errNotOwner)
 			return
 		}
 		h(w, r)
@@ -46,7 +45,7 @@ func (s *Server) ownerOnly(h http.HandlerFunc) http.HandlerFunc {
 
 // errComputerPerson: this machine's own ir, logged in nowhere, speaks as no one: a computer is
 // its person's (kumo #4790).
-var errComputerPerson = &access.Denied{Reason: "a computer is used as one of its people: log in first (ir login)"}
+var errComputerPerson = &access.Denied{What: "using a computer", Need: access.NeedLogin, Rule: "a computer is used as its owner"}
 
 // usesComputer: c may use computer ref (its ID or name): its files and folders, a command line
 // there. A computer has one rule (kumo #4726, #4755, #4790): it is used in a turn of one of its
@@ -72,17 +71,17 @@ func (s *Server) usesComputer(c caller, ref string) error {
 		return errComputerPerson
 	}
 	if info.Owner == "" {
-		return fmt.Errorf("%w: %s has none, and is used by nobody till one claims it", errNotOwner, info.Name)
+		return errNotOwner.Because(info.Name + " has none, and is used by nobody till one claims it")
 	}
 	if c.Login == unknownOrigin {
-		return fmt.Errorf("%w: this turn is no one's", errNotOwner)
+		return errNotOwner.Because("this turn is no one's")
 	}
 	// Its owner by name to one who sees them.
 	who := cmp.Or(c.Name, c.ID())
 	if o, ok := s.gate().Endpoint(info.Owner); ok && s.seesUser(c, s.personID(o.ID)) {
-		return fmt.Errorf("%w: %s is %s's, not shared with %s", errNotOwner, info.Name, o.Name, who)
+		return errNotOwner.Because(info.Name + " is " + o.Name + "'s, not shared with " + who)
 	}
-	return fmt.Errorf("%w: %s is not shared with %s", errNotOwner, info.Name, who)
+	return errNotOwner.Because(info.Name + " is not shared with " + who)
 }
 
 // owns: the request's path value param names a computer c owns.
@@ -94,7 +93,7 @@ func (s *Server) owns(param string) func(c caller, r *http.Request) bool {
 func (s *Server) approverOr(ok func(c caller, r *http.Request) bool, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if c := callerOf(r); !s.panel(c) && !ok(c, r) {
-			forbid(w, errApprove)
+			s.forbid(w, r, errApprove)
 			return
 		}
 		h(w, r)

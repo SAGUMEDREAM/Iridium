@@ -31,7 +31,7 @@ func (s *Server) quota(w http.ResponseWriter, r *http.Request) {
 		return s.ownUsage(terminal)
 	})
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	apps := s.linkedNodes(nil)

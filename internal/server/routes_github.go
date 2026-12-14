@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 )
@@ -24,8 +25,8 @@ import (
 var githubAPI = "https://api.github.com"
 
 var (
-	errGitHubPanel = errors.New("a person binds their own GitHub account, from a panel or the host")
-	errGitHubAgent = errors.New("only an agent's git and gh (ir github) take a token")
+	errGitHubPanel = &access.Denied{What: "binding a GitHub account", Need: access.NeedPerson, Rule: "a person binds their own"}
+	errGitHubAgent = &access.Denied{What: "taking a GitHub token", Rule: "only an agent's git and gh (ir github) take one"}
 )
 
 func (s *Server) githubRoutes(mux *http.ServeMux) {
@@ -67,7 +68,7 @@ func (s *Server) listGitHub(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	all, err := s.st.GitHubs()
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	out := api.GitHubList{Bindings: []api.GitHubBinding{}}
@@ -94,11 +95,11 @@ func (s *Server) listGitHub(w http.ResponseWriter, r *http.Request) {
 func (s *Server) bindGitHub(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !c.person() {
-		forbid(w, errGitHubPanel)
+		s.forbid(w, r, errGitHubPanel)
 		return
 	}
 	if githubMember(c) == "" {
-		s.error(w, errLoginNeeded)
+		s.error(w, r, errLoginNeeded)
 		return
 	}
 	var req api.SetGitHub
@@ -124,7 +125,7 @@ func (s *Server) bindGitHub(w http.ResponseWriter, r *http.Request) {
 func (s *Server) unbindGitHub(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !c.person() {
-		forbid(w, errGitHubPanel)
+		s.forbid(w, r, errGitHubPanel)
 		return
 	}
 	member := r.PathValue("member")
@@ -134,16 +135,16 @@ func (s *Server) unbindGitHub(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if member = githubMember(c); member == "" {
-			s.error(w, errLoginNeeded)
+			s.error(w, r, errLoginNeeded)
 			return
 		}
 	}
 	if member != githubMember(c) && !s.panel(c) {
-		forbid(w, errors.New("only a host admin unbinds another's GitHub"))
+		s.forbid(w, r, &access.Denied{What: "unbinding another's GitHub", Need: access.NeedAdmin})
 		return
 	}
 	if err := s.st.DeleteGitHub(member); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	s.reloadSecrets()
@@ -156,7 +157,7 @@ func (s *Server) unbindGitHub(w http.ResponseWriter, r *http.Request) {
 func (s *Server) githubToken(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if c.session == "" && !c.machine() {
-		forbid(w, errGitHubAgent)
+		s.forbid(w, r, errGitHubAgent)
 		return
 	}
 	own := s.turnMember(c, c.session)
@@ -164,7 +165,7 @@ func (s *Server) githubToken(w http.ResponseWriter, r *http.Request) {
 	if u := strings.TrimSpace(r.URL.Query().Get("user")); u != "" {
 		all, err := s.st.GitHubs()
 		if err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		member = ""
@@ -183,13 +184,13 @@ func (s *Server) githubToken(w http.ResponseWriter, r *http.Request) {
 		}
 		// Another's only for a turn of a non-guest's (docs/api.md "身份").
 		if member != own && !s.nonGuest(c) {
-			forbid(w, errors.New("only a turn of a login not a guest uses another's GitHub"))
+			s.forbid(w, r, &access.Denied{What: "using another's GitHub", Need: access.NeedBash})
 			return
 		}
 	}
 	g, tok, ok, err := s.st.GitHubToken(member)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if !ok {
@@ -251,7 +252,7 @@ func pullName(owner, repo string) bool {
 func (s *Server) githubPull(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !c.person() {
-		forbid(w, errGitHubPanel)
+		s.forbid(w, r, errGitHubPanel)
 		return
 	}
 	owner, repo := r.PathValue("owner"), r.PathValue("repo")
@@ -262,7 +263,7 @@ func (s *Server) githubPull(w http.ResponseWriter, r *http.Request) {
 	}
 	_, tok, ok, err := s.st.GitHubToken(githubMember(c))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if !ok {

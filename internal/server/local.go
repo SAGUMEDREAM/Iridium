@@ -31,7 +31,7 @@ const HeaderLocalLogin = "X-Iridium-Login"
 
 // errLoginNeeded: this machine's own way in, as no one, would speak or act in a channel, or keep
 // what is a person's (403 login_needed).
-var errLoginNeeded = &access.Denied{Reason: "this machine's ir and window speak as no one: log in first (ir login, or 登录 on the page)"}
+var errLoginNeeded = &access.Denied{Need: access.NeedLogin, Rule: "this machine's ir and window speak as no one"}
 
 // errSeveral: a local login asked for no one by name, where several people are (409 several).
 type errSeveral struct{ names []string }
@@ -222,7 +222,7 @@ func (s *Server) localPerson(req api.LocalLogin) (gate.EndpointInfo, error) {
 func (s *Server) localLogin(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !c.Host() || c.byAgent() || c.script != "" {
-		forbid(w, errors.New("only this machine's own window or ir logs in so, in person"))
+		s.forbid(w, r, &access.Denied{What: "logging in at this machine", Need: access.NeedHost, Rule: "in person"})
 		return
 	}
 	var req api.LocalLogin
@@ -243,7 +243,7 @@ func (s *Server) localLogin(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusUnprocessableEntity, api.Error{Code: "bad_name", Message: err.Error(), NameError: bad.Code})
 		return
 	case err != nil:
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	platform := hostName
@@ -252,7 +252,7 @@ func (s *Server) localLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	tok, sess, err := s.web().LocalDevice(info.ID, platform)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	s.logf("server: %s logged in at this machine (%s)", info.Name, platform)
@@ -271,7 +271,7 @@ func (s *Server) localLogin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) localLoginNow(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !c.Host() || c.byAgent() {
-		forbid(w, errors.New("only this machine's own window or ir"))
+		s.forbid(w, r, &access.Denied{What: "reading this machine's login", Need: access.NeedHost, Rule: "in person"})
 		return
 	}
 	if !c.Local || c.web == "" {
@@ -286,12 +286,12 @@ func (s *Server) localLoginNow(w http.ResponseWriter, r *http.Request) {
 func (s *Server) localLogout(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !c.Host() || c.byAgent() || c.script != "" {
-		forbid(w, errors.New("only this machine's own window or ir logs out so, in person"))
+		s.forbid(w, r, &access.Denied{What: "logging out at this machine", Need: access.NeedHost, Rule: "in person"})
 		return
 	}
 	if c.Local && c.web != "" {
 		if err := s.web().LockDevice(c.Login, c.web); err != nil && !errors.Is(err, webapp.ErrNoDevice) {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		s.terminalsChanged()

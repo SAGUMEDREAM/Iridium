@@ -121,7 +121,6 @@ func TestPrivateLinkPair(t *testing.T) {
 	}
 }
 
-
 func TestPrivateLinkPairAutoNames(t *testing.T) {
 	a, b := start(t), start(t)
 	a.s.linkOrigin = a.base

@@ -4,12 +4,12 @@ import (
 	"cmp"
 	"crypto/rand"
 	"encoding/base32"
-	"errors"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -81,7 +81,7 @@ func (j *joinCodes) give(code string, v joinCode) {
 func (s *Server) joinCodeMake(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !c.person() || c.byAgent() {
-		forbid(w, errors.New("a join code is made by a person, in person: a login of this node or at the host"))
+		s.forbid(w, r, &access.Denied{What: "making a join code", Need: access.NeedPerson})
 		return
 	}
 	owner := pairerOf(c)
@@ -91,7 +91,7 @@ func (s *Server) joinCodeMake(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if owner == "" {
-		forbid(w, errors.New("log in as a user first: a personal computer must belong to one user"))
+		s.forbid(w, r, &access.Denied{What: "making a join code", Need: access.NeedLogin, Rule: "a personal computer belongs to one person"})
 		return
 	}
 	now := time.Now()
@@ -106,7 +106,7 @@ func (s *Server) joinCodeMake(w http.ResponseWriter, r *http.Request) {
 // pairByCode pairs computer m at once by its join code (taken out of m), with nobody asked: the
 // code's owner's, a new app by the name it asked by (pairAsk found it free). The request to ask
 // after, as any pairing's.
-func (s *Server) pairByCode(w http.ResponseWriter, m api.PairRequest, source string, now time.Time) {
+func (s *Server) pairByCode(w http.ResponseWriter, r *http.Request, m api.PairRequest, source string, now time.Time) {
 	code := m.JoinCode
 	m.JoinCode = ""
 	if m.OS == "" {
@@ -123,7 +123,7 @@ func (s *Server) pairByCode(w http.ResponseWriter, m api.PairRequest, source str
 	if err != nil {
 		// Nothing made (its name taken meanwhile, as likely as not): the code is not spent.
 		s.joins.give(code, jc)
-		s.nameRefused(w, m.Name, err)
+		s.nameRefused(w, r, m.Name, err)
 		return
 	}
 	req := randHex(16)

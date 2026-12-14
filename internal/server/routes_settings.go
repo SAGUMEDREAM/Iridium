@@ -100,7 +100,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	})
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	// Beta 更新 turned: what is offered looked for again (a beta found with it on is not offered

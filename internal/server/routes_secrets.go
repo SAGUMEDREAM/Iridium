@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -109,7 +110,7 @@ func (s *Server) secretRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /v1/internal/secrets/{name}", s.setSecret)
 	mux.HandleFunc("DELETE /v1/internal/secrets/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if c := callerOf(r); !c.Host() || c.agent {
-			forbid(w, errHostSecrets)
+			s.forbid(w, r, errHostSecrets)
 			return
 		}
 		s.deleteSecret(w, r)
@@ -149,22 +150,22 @@ func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
 	// Credentials are the host's and a non-guest's (docs/api.md "凭据"): to list (an agent's ir in
 	// their turn too) and set; to delete, the host's alone.
 	if c := callerOf(r); !s.nonGuest(c) {
-		forbid(w, errHostSecrets)
+		s.forbid(w, r, errHostSecrets)
 		return
 	}
 	all, err := s.st.Secrets()
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	counts, last, err := s.st.SecretUseCounts()
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	uses, err := s.st.SecretUses("", 50)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	out := api.Secrets{Secrets: []api.SecretInfo{}, Uses: []api.SecretUse{}}
@@ -177,7 +178,7 @@ func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
-var errHostSecrets = errors.New("credentials are the host's and a non-guest's alone")
+var errHostSecrets = &access.Denied{What: "credentials", Need: access.NeedBash}
 
 func validScope(sc api.SecretScope) bool {
 	return sc == "" || sc == api.ScopeAll || sc == api.ScopeWorkspaces
@@ -211,7 +212,7 @@ func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 	old, err := s.st.Secret(name)
 	exists := err == nil
 	if err != nil && !errors.Is(err, store.ErrNoSecret) {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if c.agent {
@@ -227,7 +228,7 @@ func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 	// One not a guest in person as well as the host: one answering an agent's secret_set already
 	// stores a value (the composer's 存, chat/savesecret.tsx, failed on every web login).
 	if !s.nonGuest(c) || c.byAgent() {
-		forbid(w, errHostSecrets)
+		s.forbid(w, r, errHostSecrets)
 		return
 	}
 	if req.Value == "" && !exists {
@@ -258,7 +259,7 @@ func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 		err = s.st.SetSecretMeta(sec)
 	}
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	s.reloadSecrets()
@@ -266,7 +267,7 @@ func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 	if req.Value != "" && req.Session != "" {
 		s.hintStored(c, req.Session, sec, req.Value)
 	}
-	s.replySecret(w, name)
+	s.replySecret(w, r, name)
 }
 
 // hintStored: a credential stored from session id's composer (chat/savesecret.tsx; kumo,
@@ -288,10 +289,10 @@ func (s *Server) hintStored(c caller, id string, sec store.Secret, value string)
 	}
 }
 
-func (s *Server) replySecret(w http.ResponseWriter, name string) {
+func (s *Server) replySecret(w http.ResponseWriter, r *http.Request, name string) {
 	sec, err := s.st.Secret(name)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	counts, last, _ := s.st.SecretUseCounts()
@@ -306,7 +307,7 @@ func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	s.reloadSecrets()
@@ -341,7 +342,7 @@ func (s *Server) knownSession(c caller, session string) bool {
 func (s *Server) useSecrets(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !c.socket {
-		forbid(w, errors.New("only ir run on this machine uses credentials"))
+		s.forbid(w, r, &access.Denied{What: "using credentials", Need: access.NeedHost, Rule: "values never go over the network"})
 		return
 	}
 	var req api.UseSecrets
@@ -380,7 +381,7 @@ func (s *Server) useSecrets(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		if !c.machine() {
@@ -388,7 +389,7 @@ func (s *Server) useSecrets(w http.ResponseWriter, r *http.Request) {
 			case api.ScopeWorkspaces:
 				st, err := s.ss.State(session)
 				if err != nil || !slices.Contains(sec.Workspaces, st.Workspace) {
-					forbid(w, errors.New(n+" is not for this session's workspace"))
+					s.forbid(w, r, &access.Denied{What: "credential " + n, Rule: "it is not for this session's folder group"})
 					return
 				}
 			}
@@ -409,7 +410,7 @@ func (s *Server) useSecrets(w http.ResponseWriter, r *http.Request) {
 	for _, n := range names {
 		v, err := s.st.SecretValue(n)
 		if err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		out.Values[n] = v

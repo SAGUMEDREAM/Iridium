@@ -2,11 +2,11 @@ package server
 
 import (
 	"context"
-	"errors"
 	"math"
 	"net/http"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 )
 
@@ -128,14 +128,14 @@ func (s *Server) unreadGet(w http.ResponseWriter, r *http.Request) {
 func (s *Server) readsPost(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if c.byAgent() {
-		forbid(w, errors.New("an agent has read what it was given: its place is not set by hand"))
+		s.forbid(w, r, &access.Denied{What: "setting an agent's read place", Rule: "an agent has read what it was given"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	list, err := s.m.List(ctx)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	var chs []string
@@ -146,7 +146,7 @@ func (s *Server) readsPost(w http.ResponseWriter, r *http.Request) {
 	}
 	moved, err := s.st.SetChannelReadsToEnd(s.memberOf(c), s.satoriUser(c).Name, chs)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	for _, ch := range moved {

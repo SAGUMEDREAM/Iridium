@@ -55,11 +55,11 @@ func (s *Server) nodeUpload(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	if id == "" || strings.Contains(id, "/") || s.gate() == nil {
-		s.fileError(w, files.ErrNoUpload)
+		s.fileError(w, r, files.ErrNoUpload)
 		return true
 	}
 	if info, found := s.gate().Endpoint(app); !found || !isNode(info) {
-		s.fileError(w, files.ErrNoUpload)
+		s.fileError(w, r, files.ErrNoUpload)
 		return true
 	}
 	path := "/v1/internal/uploads/" + url.PathEscape(id)
@@ -82,7 +82,7 @@ func (s *Server) nodeUpload(w http.ResponseWriter, r *http.Request) bool {
 func (s *Server) forwardNodeUpload(w http.ResponseWriter, r *http.Request, app, path string, rewriteUpload bool) {
 	c := callerOf(r)
 	if err := s.readsShared(c, app); err != nil {
-		forbid(w, err)
+		s.forbid(w, r, err)
 		return
 	}
 	if s.linkc == nil {
@@ -100,7 +100,7 @@ func (s *Server) forwardNodeUpload(w http.ResponseWriter, r *http.Request, app, 
 	}
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, path, body)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if body != nil {
@@ -119,7 +119,7 @@ func (s *Server) forwardNodeUpload(w http.ResponseWriter, r *http.Request, app, 
 		return
 	}
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	defer resp.Body.Close()

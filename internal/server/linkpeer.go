@@ -5,7 +5,6 @@ package server
 // requests on it served as its app's, by the same core the TCP address has.
 
 import (
-	"errors"
 	"net"
 	"net/http"
 
@@ -26,7 +25,7 @@ func (s *Server) linkPeerAccept(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	info, ok := s.gate().Endpoint(c.App)
 	if c.agent || c.App == "" || c.Host() || !ok || info.Kind != gate.KindChannel || info.Type != linkAppType || s.links == nil {
-		forbid(w, errors.New("another Iridium's own TOKEN only"))
+		s.forbid(w, r, errLinkToken)
 		return
 	}
 	ws, err := websocket.Accept(w, r, nil)

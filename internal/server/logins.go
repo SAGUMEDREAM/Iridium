@@ -71,13 +71,13 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 			return
 		}
 		if s.ownAgentLogin(id.App, login) {
-			refuse(w, http.StatusForbidden, "no_permission", errOwnAgent.Reason)
+			s.forbid(w, r, errOwnAgent)
 			return
 		}
 		now := time.Now()
 		l, there, err := s.st.Login(id.App, login)
 		if err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		if there && !l.ApprovedAt.IsZero() {
@@ -92,11 +92,11 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 		// kept so, and through as it.
 		if s.gate().ApprovesLogin(id.App) {
 			if _, err := s.st.AddApprovedLogin(id.App, login, login, now); err != nil {
-				s.error(w, err)
+				s.error(w, r, err)
 				return
 			}
 			if _, err := s.st.ApproveLogin(id.App, login, now); err != nil {
-				s.error(w, err)
+				s.error(w, r, err)
 				return
 			}
 			if !there {
@@ -113,7 +113,7 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 		if !there {
 			added, err := s.st.AddLogin(id.App, login, login, loginsPending, now)
 			if err != nil {
-				s.error(w, err)
+				s.error(w, r, err)
 				return
 			}
 			if !added {

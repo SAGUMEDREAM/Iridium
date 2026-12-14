@@ -38,7 +38,7 @@ func guestAnswers(kind string) bool { return kind == "question" }
 const unknownOrigin = "\x00unknown"
 
 // errGuest: what a guest may not do.
-var errGuest = &access.Denied{Reason: "not for a guest, an app or their agents"}
+var errGuest = &access.Denied{Need: access.NeedBash}
 
 // grantable: channel id may be given to a guest: a channel (not an agent's session, whose state
 // is the agent's record, its work everywhere).
@@ -209,7 +209,7 @@ func (s *Server) launches(c caller, req *api.NewSession) bool {
 // question (guestAnswers), of a turn it started itself, in a channel it sees.
 func (s *Server) mayAnswerAsGuest(c caller, id, request string) error {
 	if c.byAgent() || !guestAnswers(s.ss.AskKind(id, request)) {
-		return &access.Denied{Reason: "a guest answers questions in person; a tool's or a plan's approval is for one not a guest"}
+		return &access.Denied{What: "answering this ask", Need: access.NeedBash, Rule: "without it, a person answers questions in person, not a tool's or a plan's approval"}
 	}
 	if o, ok := s.askOriginOf(id, request); !ok || o.App != c.App || o.Login != c.Login {
 		return errGuest
@@ -275,7 +275,7 @@ func (s *Server) slotOf(c caller, a store.Access, channels []string) (inviteSlot
 	slot.Access = a
 	for _, ch := range channels {
 		if !by.All && !s.entersHere(c, ch) {
-			return slot, access.ErrManage
+			return slot, &access.Denied{What: "inviting to channel " + ch, Need: access.NeedUser, Rule: "or entering that channel"}
 		}
 		if !s.grantable(ch) {
 			return slot, fmt.Errorf("%w: %s: not a channel", session.ErrBadRequest, ch)
@@ -313,10 +313,10 @@ func (s *Server) nonGuestOr(ok func(c caller, r *http.Request) bool, h http.Hand
 	return func(w http.ResponseWriter, r *http.Request) {
 		if c := callerOf(r); !s.nonGuest(c) && (ok == nil || !ok(c, r)) {
 			if s.isLinkCaller(c) && strings.HasPrefix(r.URL.Path, "/v1/internal/channels/") {
-				s.error(w, errNotShared)
+				s.error(w, r, errNotShared)
 				return
 			}
-			s.error(w, errGuest)
+			s.error(w, r, errGuest)
 			return
 		}
 		h(w, r)
@@ -325,7 +325,7 @@ func (s *Server) nonGuestOr(ok func(c caller, r *http.Request) bool, h http.Hand
 
 // errNotShared: another Iridium asked of a channel here its link does not share, or of none (the
 // same words: whether a channel not shared is there is not told; kumo #895, #900).
-var errNotShared = &access.Denied{Reason: "this channel is not shared with your Iridium's Link, or there is none"}
+var errNotShared = &access.Denied{Need: access.NeedShared, Rule: "or there is no such channel"}
 
 // itselfOrLinked: c is the agent the request's path value param names (itself), or another
 // Iridium's and it names an agent of a channel its link shares (nonGuestAt): its card.

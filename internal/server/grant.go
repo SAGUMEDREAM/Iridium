@@ -182,7 +182,7 @@ func (s *Server) postGrant(w http.ResponseWriter, r *http.Request) {
 		err = fmt.Errorf("%w: this Iridium's own computer takes no grant", errNoComputer)
 	}
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	for _, root := range req.Roots {
@@ -215,7 +215,7 @@ func (s *Server) postGrant(w http.ResponseWriter, r *http.Request) {
 	}
 	m := s.computerOf(id)
 	if m == nil {
-		s.error(w, fmt.Errorf("%w: %s", errNoComputer, id))
+		s.error(w, r, fmt.Errorf("%w: %s", errNoComputer, id))
 		return
 	}
 	reply(w, http.StatusOK, m)

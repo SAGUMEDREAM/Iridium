@@ -55,7 +55,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	writing := r.Method != http.MethodGet
 	setMaster := strings.HasSuffix(r.Pattern, "/master")
 	if writing && c.byAgent() {
-		forbid(w, errApprove)
+		s.forbid(w, r, errApprove)
 		return
 	}
 	// Keep authorization and the write together. Never hold the lock across a network hop.
@@ -67,7 +67,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case strings.HasPrefix(m, "link:"):
 		if !s.panel(c) {
-			forbid(w, access.ErrManage)
+			s.forbid(w, r, access.ErrManage)
 			return
 		}
 		if setMaster {
@@ -81,7 +81,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		}
 		target.node, target.link = l.App, &l
 	case !c.Host() && !c.Web():
-		forbid(w, access.ErrManage)
+		s.forbid(w, r, access.ErrManage)
 		return
 	case m != store.Host:
 		if info, ok := s.gate().Endpoint(m); !ok || !s.isComputer(info) {
@@ -91,7 +91,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := s.st.AccessList(target.machine)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	target.MachineAccess = list
@@ -104,7 +104,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	own, grant := s.rosterRole(c, target.machine, target.MachineAccess)
 	if !writing {
 		if !own && !grant.Admin && !member {
-			forbid(w, access.ErrManage)
+			s.forbid(w, r, access.ErrManage)
 			return
 		}
 		out := api.MachineAccess{Users: []api.MachineMember{}}
@@ -122,7 +122,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	user := r.PathValue("who")
 	if !s.canManageAccess(c, target.machine, user, target.MachineAccess) {
-		forbid(w, access.ErrManage)
+		s.forbid(w, r, &access.Denied{What: "changing " + user + "'s role", Need: access.NeedAdmin, Rule: "an Admin changes others' roles, not their own nor the Master's; an Admin[Bash]'s, only an Admin[Bash]"})
 		return
 	}
 	if !s.rosterLogin(target, user, true) {
@@ -140,17 +140,17 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if user == target.node+"/*" && (a.Admin || a.Bash) {
-			forbid(w, access.ErrManage)
+			s.forbid(w, r, &access.Denied{What: "giving Admin to all of an Iridium", Rule: "a row for all of an Iridium gives User or User[Guild] alone"})
 			return
 		}
 		if err := s.checkGrant(&a, grant, own, target.link); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		next = &a
 	}
 	if err := s.st.ChangeAccess(target.machine, user, target.Master, next); err != nil {
-		s.gateDone(w, err)
+		s.gateDone(w, r, err)
 		return
 	}
 	s.accessUpdated(target.machine, user)
@@ -169,7 +169,7 @@ func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *se
 		a.Admin = true
 	}
 	if !master && (a.Bash && !by.Bash || a.Admin && !by.Admin || a.All && !by.All) {
-		return access.ErrManage
+		return &access.Denied{What: "giving a role above your own", Rule: "a role given is at most the giver's own"}
 	}
 	if a.Admin || a.All {
 		a.Guilds = nil
@@ -181,7 +181,7 @@ func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *se
 	}
 	for _, g := range gs {
 		if !master && !by.Allows(g) || l != nil && !l.Shares(g) {
-			return access.ErrManage
+			return &access.Denied{What: "giving a folder group", Rule: "a group given is one the giver has and, on a Link, one it shares"}
 		}
 	}
 	if err := s.checkGroups(gs); err != nil {
@@ -212,7 +212,7 @@ func (s *Server) setMaster(w http.ResponseWriter, r *http.Request, c caller, t r
 		return
 	}
 	if !c.Host() {
-		forbid(w, access.ErrManage)
+		s.forbid(w, r, &access.Denied{What: "setting the Master", Need: access.NeedHost})
 		return
 	}
 	var req api.SetMaster
@@ -234,7 +234,7 @@ func (s *Server) setMaster(w http.ResponseWriter, r *http.Request, c caller, t r
 		return
 	}
 	if err := s.st.SetHostMaster(who); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if t.Master != "" {

@@ -27,7 +27,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	out := api.Home{Days: []api.HomeDay{}, Quota: []api.HomeWindow{}, Version: s.updateState().Current}
 	u, err := s.usedUsage(r.Context(), sessions.UsageAsk{Days: 7, Offset: offset})
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	sum := map[string]int64{}
@@ -46,7 +46,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	}
 	all, err := s.allApps()
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	for _, a := range all.Apps {

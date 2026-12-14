@@ -107,7 +107,7 @@ func (s *Server) fileRoutes(mux *http.ServeMux, local bool) {
 func (s *Server) lookup(w http.ResponseWriter, r *http.Request) (string, bool) {
 	p, err := s.lookupAs(callerOf(r), r.PathValue("id"), r.PathValue("ref"))
 	if err != nil {
-		s.fileError(w, err)
+		s.fileError(w, r, err)
 		return "", false
 	}
 	return p, true
@@ -128,7 +128,7 @@ func (s *Server) farFile(w http.ResponseWriter, r *http.Request, info bool) bool
 	}
 	f, src, err := sessions.ReadFile(r.Context(), s.ss, id, ref)
 	if err != nil {
-		s.fileError(w, err)
+		s.fileError(w, r, err)
 		return true
 	}
 	if info {
@@ -189,7 +189,7 @@ func (s *Server) fileInfo(w http.ResponseWriter, r *http.Request) {
 		info.Sha256, err = s.files.Sum(p)
 	}
 	if err != nil {
-		s.fileError(w, err)
+		s.fileError(w, r, err)
 		return
 	}
 	info.Ref = r.PathValue("ref")
@@ -203,7 +203,7 @@ func (s *Server) uploadCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := s.files.CreateUpload(r.PathValue("id"), req)
 	if err != nil {
-		s.fileError(w, err)
+		s.fileError(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, u)
@@ -212,7 +212,7 @@ func (s *Server) uploadCreate(w http.ResponseWriter, r *http.Request) {
 func (s *Server) uploadGet(w http.ResponseWriter, r *http.Request) {
 	u, err := s.files.UploadState(r.PathValue("upload"))
 	if err != nil {
-		s.fileError(w, err)
+		s.fileError(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, u)
@@ -239,7 +239,7 @@ func (s *Server) uploadPut(w http.ResponseWriter, r *http.Request) {
 			}{u, err.Error()})
 			return
 		}
-		s.fileError(w, err)
+		s.fileError(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, u)
@@ -252,7 +252,7 @@ func (s *Server) uploadComplete(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := s.files.Complete(r.PathValue("upload"), req.Sha256)
 	if err != nil {
-		s.fileError(w, err)
+		s.fileError(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, u)
@@ -260,7 +260,7 @@ func (s *Server) uploadComplete(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) uploadCancel(w http.ResponseWriter, r *http.Request) {
 	if err := s.files.Cancel(r.PathValue("upload")); err != nil {
-		s.fileError(w, err)
+		s.fileError(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"ok": true})
@@ -273,12 +273,12 @@ func (s *Server) attachPath(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := s.hostPath(callerOf(r), req.Path)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	info, err := s.files.Attach(r.PathValue("id"), p)
 	if err != nil {
-		s.fileError(w, err)
+		s.fileError(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, info)
@@ -301,7 +301,7 @@ func (s *Server) linkPath(w http.ResponseWriter, r *http.Request) {
 	}
 	l, err := s.linkPlace(r.Context(), c, req.Path)
 	if err != nil {
-		s.folderFault(w, err)
+		s.folderFault(w, r, err)
 		return
 	}
 	if s.linkThere(w, r, c, l) {
@@ -365,13 +365,13 @@ func (s *Server) linkPlace(ctx context.Context, c caller, p string) (api.FileLin
 
 // folderFault answers an error of a place or of its folder (folderFor, linkPlace, folderWire): a
 // place's as placeError, a computer's or a file's as folderError.
-func (s *Server) folderFault(w http.ResponseWriter, err error) {
+func (s *Server) folderFault(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case placeError(w, err):
 	case errors.Is(err, errNoExecutors):
 		refuse(w, http.StatusUnprocessableEntity, "not_here", err.Error())
 	default:
-		s.folderError(w, err)
+		s.folderError(w, r, err)
 	}
 }
 
@@ -407,12 +407,12 @@ func (s *Server) linkFar(w http.ResponseWriter, r *http.Request, c caller, ref s
 	}
 	f, src, err := sessions.ReadFile(r.Context(), s.ss, c.session, ref)
 	if err != nil {
-		s.fileError(w, err)
+		s.fileError(w, r, err)
 		return
 	}
 	l, err := s.files.LinkFrom(c.session, s.far.Far(c.session)+":ir:"+ref, f.Name, src.Size(), time.UnixMilli(f.Mtime), src)
 	if err != nil {
-		s.fileError(w, err)
+		s.fileError(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, l)
@@ -428,7 +428,7 @@ func (s *Server) listDir(w http.ResponseWriter, r *http.Request) {
 	}
 	l, err := fold.List(r.Context(), p)
 	if err != nil {
-		s.folderError(w, err)
+		s.folderError(w, r, err)
 		return
 	}
 	l.Path = s.placeOut(callerOf(r), fold, l.Path)
@@ -467,13 +467,13 @@ func (s *Server) copyFile(w http.ResponseWriter, r *http.Request) {
 		err = fmt.Errorf("%w: %s", files.ErrNotFile, from.path)
 	}
 	if err != nil {
-		s.folderError(w, err)
+		s.folderError(w, r, err)
 		return
 	}
 	s.copyOne(w, r, from, src, to)
 }
 
-func (s *Server) fileError(w http.ResponseWriter, err error) {
+func (s *Server) fileError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, files.ErrNoRef), errors.Is(err, files.ErrNoUpload), errors.Is(err, os.ErrNotExist), errors.Is(err, session.ErrNotFound):
 		refuse(w, http.StatusUnprocessableEntity, "no_such_file", err.Error())
@@ -493,7 +493,7 @@ func (s *Server) fileError(w http.ResponseWriter, err error) {
 	case errors.Is(err, files.ErrBad), errors.Is(err, files.ErrNotFile), errors.Is(err, pathsafe.ErrRelative):
 		fail(w, http.StatusBadRequest, err.Error())
 	default:
-		s.error(w, err)
+		s.error(w, r, err)
 	}
 }
 

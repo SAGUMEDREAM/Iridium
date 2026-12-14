@@ -241,11 +241,11 @@ func TestFarAgentCallersComputer(t *testing.T) {
 	for _, who := range []string{r.other, r.guest} {
 		r.call(who)
 		code, raw := r.sh("cat note.txt")
-		if code != http.StatusForbidden || !strings.Contains(raw, "used by its owner") {
+		if code != http.StatusForbidden || !strings.Contains(raw, "the computer's owner") {
 			t.Fatalf("%s's turn, ir sh box: %d %s", who, code, raw)
 		}
 		code, raw = r.link(r.secret)
-		if code != http.StatusForbidden || !strings.Contains(raw, "used by its owner") {
+		if code != http.StatusForbidden || !strings.Contains(raw, "the computer's owner") {
 			t.Fatalf("%s's turn, outside: %d %s", who, code, raw)
 		}
 		if ns := r.grants(); len(ns) != 0 {
@@ -379,10 +379,10 @@ func TestFarAgentCallersFiles(t *testing.T) {
 		if code, raw := r.ir("GET", listing, nil); code != http.StatusForbidden {
 			t.Fatalf("%s's turn, box listed: %d %s", who, code, raw)
 		}
-		if code, raw := cp(place.Join("box@Bee", filepath.Join(r.g.root, "note.txt")), r.atA(filepath.Join(here, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, "used by its owner") {
+		if code, raw := cp(place.Join("box@Bee", filepath.Join(r.g.root, "note.txt")), r.atA(filepath.Join(here, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, "the computer's owner") {
 			t.Fatalf("%s's turn, ir cp from box: %d %s", who, code, raw)
 		}
-		if code, raw := cp(r.atA(filepath.Join(here, "up.txt")), place.Join("box@Bee", filepath.Join(r.g.root, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, "used by its owner") {
+		if code, raw := cp(r.atA(filepath.Join(here, "up.txt")), place.Join("box@Bee", filepath.Join(r.g.root, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, "the computer's owner") {
 			t.Fatalf("%s's turn, ir cp to box: %d %s", who, code, raw)
 		}
 		if ns := r.grants(); len(ns) != 0 {
@@ -740,15 +740,15 @@ func TestFarAgentThirdHop(t *testing.T) {
 	room := "/v1/internal/channels/" + url.PathEscape(c.s.self+"/"+made.ID) + "/members"
 	r.call(r.kumo)
 	defer r.done(r.kumo)
-	if code, raw := r.a.irSatori("agent-in:"+r.far, "", "channel.list", map[string]any{"guild_id": c.s.self + "/loose"}, nil); code != 403 || !strings.Contains(raw, errThirdHop.Reason) {
+	if code, raw := r.a.irSatori("agent-in:"+r.far, "", "channel.list", map[string]any{"guild_id": c.s.self + "/loose"}, nil); code != 403 || !strings.Contains(raw, errThirdHop.Rule) {
 		t.Fatalf("no B to C link: %d %s", code, raw)
 	}
 	// Even a readable channel at B cannot mask an unlinked guild in the same request.
 	mixed := map[string]any{"channel_id": r.ch, "guild_id": c.s.self + "/loose"}
-	if code, raw := r.a.irSatori("agent-in:"+r.far, "", "message.list", mixed, nil); code != 403 || !strings.Contains(raw, errThirdHop.Reason) {
+	if code, raw := r.a.irSatori("agent-in:"+r.far, "", "message.list", mixed, nil); code != 403 || !strings.Contains(raw, errThirdHop.Rule) {
 		t.Fatalf("unlinked guild with B's channel: %d %s", code, raw)
 	}
-	if code, raw := r.ir("GET", room, nil); code != 403 || !strings.Contains(raw, errThirdHop.Reason) {
+	if code, raw := r.ir("GET", room, nil); code != 403 || !strings.Contains(raw, errThirdHop.Rule) {
 		t.Fatalf("C's members read in B's turn: %d %s", code, raw)
 	}
 	if code, raw := r.ir("POST", room, api.NewMember{Session: r.far}); code != 200 || !c.s.ch.In(made.ID, r.far) {
@@ -908,7 +908,7 @@ func TestFarChannelAddsLikeHere(t *testing.T) {
 	// Said why (kumo #895): not shared, as of one that is not there.
 	for _, ch := range []string{apart, "nosuch"} {
 		var raw string
-		if code := a.do("web", "POST", "/v1/internal/channels/"+at(ch)+"/members", api.NewMember{Node: c.s.self, Agent: "claude"}, &raw); code != 403 || !strings.Contains(raw, errNotShared.Reason) {
+		if code := a.do("web", "POST", "/v1/internal/channels/"+at(ch)+"/members", api.NewMember{Node: c.s.self, Agent: "claude"}, &raw); code != 403 || !strings.Contains(raw, "folder group shared with") {
 			t.Fatalf("a member into %s: %d %s", ch, code, raw)
 		}
 	}
@@ -1274,8 +1274,8 @@ func TestOwnAgentLoginEntryRefused(t *testing.T) {
 		{"upload", "/v1/upload.create", mw.FormDataContentType(), mp.Bytes()},
 	} {
 		code, raw := callAs(tc.path, tc.ct, tc.body)
-		if code != 403 || !strings.Contains(raw, errOwnAgent.Reason) {
-			t.Errorf("%s as own agent from peer: got %d %s, want 403 %q", tc.name, code, raw, errOwnAgent.Reason)
+		if code != 403 || !strings.Contains(raw, errOwnAgent.Rule) {
+			t.Errorf("%s as own agent from peer: got %d %s, want 403 %q", tc.name, code, raw, errOwnAgent.Rule)
 		}
 	}
 	if _, found, err := r.a.s.st.Login(r.b.s.self, ident.AgentPrefix+r.far); err != nil || found {
@@ -1452,8 +1452,8 @@ func TestLinkedChannelAccess(t *testing.T) {
 		r.call(tc.login)
 		check := func(method string, code int, raw string) {
 			t.Helper()
-			if code != tc.want || strings.Contains(raw, errThirdHop.Reason) {
-				t.Errorf("direct %s: %d, want %d (third hop=%t)", method, code, tc.want, strings.Contains(raw, errThirdHop.Reason))
+			if code != tc.want || strings.Contains(raw, errThirdHop.Rule) {
+				t.Errorf("direct %s: %d, want %d (third hop=%t)", method, code, tc.want, strings.Contains(raw, errThirdHop.Rule))
 			}
 		}
 		as := "agent-in:" + r.far
@@ -1660,7 +1660,7 @@ func TestFarTurnDirectSpeakerAndOwnNodeArg(t *testing.T) {
 			t.Fatalf("GET %s: %d %s", p, code, raw)
 		}
 	}
-	if code, raw := r.ir("GET", "/v1/internal/sessions/"+url.PathEscape(c.s.self+"/"+cCh.ID), nil); code != 403 || !strings.Contains(raw, errThirdHop.Reason) {
+	if code, raw := r.ir("GET", "/v1/internal/sessions/"+url.PathEscape(c.s.self+"/"+cCh.ID), nil); code != 403 || !strings.Contains(raw, errThirdHop.Rule) {
 		t.Fatalf("GET remote C session in B turn: %d %s", code, raw)
 	}
 
@@ -1679,7 +1679,7 @@ func TestFarTurnDirectSpeakerAndOwnNodeArg(t *testing.T) {
 		if code, raw := r.a.irSatori(as, hdrLogin, "message.list", map[string]any{"channel_id": aCh.ID}, &page); code != 200 || len(page.Data) == 0 {
 			t.Fatalf("message.list on A's local channel (headers=%q): %d %s", hdrLogin, code, raw)
 		}
-		if code, raw := r.a.irSatori(as, hdrLogin, "message.list", map[string]any{"channel_id": c.s.self + "/" + cCh.ID}, nil); code != 403 || !strings.Contains(raw, errThirdHop.Reason) {
+		if code, raw := r.a.irSatori(as, hdrLogin, "message.list", map[string]any{"channel_id": c.s.self + "/" + cCh.ID}, nil); code != 403 || !strings.Contains(raw, errThirdHop.Rule) {
 			t.Fatalf("message.list on C's channel (headers=%q): %d %s", hdrLogin, code, raw)
 		}
 	}

@@ -31,9 +31,9 @@ func (s *Server) sessionRoutes(mux *http.ServeMux) {
 	s.shellRoutes(mux)
 }
 
-func (s *Server) settle(w http.ResponseWriter, err error) {
+func (s *Server) settle(w http.ResponseWriter, r *http.Request, err error) {
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"ok": true})
@@ -63,7 +63,7 @@ func (s *Server) sessionPatch(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, store.ErrUserNamed) || errors.Is(err, store.ErrNoWorkspace) {
 			s.discoverError(w, err) // its row's own: 409, 422
 		} else {
-			s.error(w, err)
+			s.error(w, r, err)
 		}
 		return
 	}
@@ -81,7 +81,7 @@ func (s *Server) setModel(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := agentCtx(r)
 	defer cancel()
-	s.settle(w, s.ss.SetModel(ctx, r.PathValue("id"), req.Model))
+	s.settle(w, r, s.ss.SetModel(ctx, r.PathValue("id"), req.Model))
 }
 
 func (s *Server) setMode(w http.ResponseWriter, r *http.Request) {
@@ -92,13 +92,13 @@ func (s *Server) setMode(w http.ResponseWriter, r *http.Request) {
 	// A guest: a mode that asks or is stricter (guestcan.go).
 	if !s.nonGuestAt(callerOf(r), r.PathValue("id")) {
 		if err := s.guestSetMode(r.PathValue("id"), req.Mode); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 	}
 	ctx, cancel := agentCtx(r)
 	defer cancel()
-	s.settle(w, s.ss.SetMode(ctx, r.PathValue("id"), req.Mode))
+	s.settle(w, r, s.ss.SetMode(ctx, r.PathValue("id"), req.Mode))
 }
 
 func (s *Server) setPreset(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +108,7 @@ func (s *Server) setPreset(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := agentCtx(r)
 	defer cancel()
-	s.settle(w, s.ss.SetPreset(ctx, r.PathValue("id"), req.Preset))
+	s.settle(w, r, s.ss.SetPreset(ctx, r.PathValue("id"), req.Preset))
 }
 
 // presets are the agent presets the session may run with: those its agent registers where it runs.
@@ -117,7 +117,7 @@ func (s *Server) presets(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	l, err := s.ss.SessionPresets(ctx, r.PathValue("id"))
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, l)
@@ -130,7 +130,7 @@ func (s *Server) setEffort(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := agentCtx(r)
 	defer cancel()
-	s.settle(w, s.ss.SetEffort(ctx, r.PathValue("id"), req.Effort))
+	s.settle(w, r, s.ss.SetEffort(ctx, r.PathValue("id"), req.Effort))
 }
 
 func (s *Server) setUltracode(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +140,7 @@ func (s *Server) setUltracode(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := agentCtx(r)
 	defer cancel()
-	s.settle(w, s.ss.SetUltracode(ctx, r.PathValue("id"), req.Ultracode))
+	s.settle(w, r, s.ss.SetUltracode(ctx, r.PathValue("id"), req.Ultracode))
 }
 
 // attach puts an app's Satori elements at a place on the session's page (DELETE, or empty content:
@@ -161,7 +161,7 @@ func (s *Server) attach(w http.ResponseWriter, r *http.Request) {
 		}
 		var err error
 		if content, err = session.AttachContent(req.Content); err != nil {
-			s.fault(w, err)
+			s.fault(w, r, err)
 			return
 		}
 	}
@@ -169,19 +169,19 @@ func (s *Server) attach(w http.ResponseWriter, r *http.Request) {
 	if ref, ok := s.m.SessionID(id); ok {
 		id = ref
 	}
-	s.settle(w, s.m.Attach(id, session.FromApp(c.App), r.PathValue("place"), content))
+	s.settle(w, r, s.m.Attach(id, session.FromApp(c.App), r.PathValue("place"), content))
 }
 
 func (s *Server) continueQueue(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := agentCtx(r)
 	defer cancel()
-	s.settle(w, s.ss.Continue(ctx, r.PathValue("id")))
+	s.settle(w, r, s.ss.Continue(ctx, r.PathValue("id")))
 }
 
 func (s *Server) steer(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := agentCtx(r)
 	defer cancel()
-	s.settle(w, s.ss.Steer(ctx, r.PathValue("id"), r.PathValue("input")))
+	s.settle(w, r, s.ss.Steer(ctx, r.PathValue("id"), r.PathValue("input")))
 }
 
 func (s *Server) rules(w http.ResponseWriter, r *http.Request) {
@@ -189,7 +189,7 @@ func (s *Server) rules(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	l, err := s.ss.Rules(ctx, r.PathValue("id"))
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, l)
@@ -198,5 +198,5 @@ func (s *Server) rules(w http.ResponseWriter, r *http.Request) {
 func (s *Server) clearRules(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := agentCtx(r)
 	defer cancel()
-	s.settle(w, s.ss.ClearRules(ctx, r.PathValue("id")))
+	s.settle(w, r, s.ss.ClearRules(ctx, r.PathValue("id")))
 }

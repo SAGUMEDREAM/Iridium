@@ -766,7 +766,6 @@ func TestUpgradeDropMemories(t *testing.T) {
 	}
 }
 
-
 // 0.3.0-drop-link-master migrates any legacy non-empty Master in links.json into
 // access(machine="link:"+id, who=master, bash=1) and strips Master fields from links.json.
 func TestUpgradeDropLinkMaster(t *testing.T) {

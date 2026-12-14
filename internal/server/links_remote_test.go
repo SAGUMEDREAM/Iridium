@@ -154,7 +154,6 @@ func TestFarAgentLink(t *testing.T) {
 	}
 }
 
-
 func TestForwardOwnNodeRefusedAsNoSuchNode(t *testing.T) {
 	t.Parallel()
 	l := start(t)

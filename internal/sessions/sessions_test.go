@@ -119,7 +119,7 @@ func (f *fake) SendIfRunning(ctx context.Context, id, want string, line assemble
 	return true, nil
 }
 func (f *fake) Interrupt(ctx context.Context, id string) error {
-	return &access.Denied{Reason: "not yours"}
+	return access.Told("not yours")
 }
 func (f *fake) Quota(ctx context.Context, id string, refresh bool) (*api.AgentQuota, error) {
 	return &api.AgentQuota{Agent: api.AgentClaude, Account: "a", Live: refresh}, nil

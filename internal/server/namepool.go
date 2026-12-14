@@ -64,7 +64,7 @@ func (s *Server) namePoolView() (api.NamePool, error) {
 func (s *Server) getNamePool(w http.ResponseWriter, r *http.Request) {
 	view, err := s.namePoolView()
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, view)
@@ -92,12 +92,12 @@ func (s *Server) addNamePool(w http.ResponseWriter, r *http.Request) {
 	}
 	added, err := s.st.AddNamePool(names)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	view, err := s.namePoolView()
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, api.NamePoolAddResult{Node: view.Node, Added: added, Invalid: invalid, Total: view.Total, Free: view.Free})
@@ -114,12 +114,12 @@ func (s *Server) removeNamePool(w http.ResponseWriter, r *http.Request) {
 	}
 	removed, builtin, err := s.st.RemoveNamePool(req.Names)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	view, err := s.namePoolView()
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, api.NamePoolRemoveResult{Node: view.Node, Removed: removed, Builtin: builtin, Total: view.Total, Free: view.Free})

@@ -63,7 +63,7 @@ func (s *Server) termsAt(c caller, computer string) error {
 		if s.nonGuest(c) || s.linkRights(c).Bash || s.hostAgent(c, nil) {
 			return nil
 		}
-		return access.ErrManage
+		return &access.Denied{What: "using this Iridium's terminals", Need: access.NeedBash}
 	}
 	return s.usesComputer(c, computer)
 }
@@ -82,7 +82,7 @@ func (s *Server) opener(c caller) string {
 	return c.ID()
 }
 
-var errTermUser = &access.Denied{Reason: "terminals are the host's and people's (and their agents')"}
+var errTermUser = &access.Denied{What: "a terminal", Need: access.NeedBash, Rule: "terminals are the host's and people's, and their agents'"}
 
 // termComputer is where ref names for c (an ID, or a place's prefix: placeID): this node's own, a
 // computer here, or the host of another Iridium linked here, which decides (nodeTermSend; kumo,
@@ -108,7 +108,7 @@ func (s *Server) termComputer(c caller, ref string) (placeAt, error) {
 }
 
 // errTermPage: a shell is a person's; an agent's ir, and another Iridium's agent (agentAsks), open none.
-var errTermPage = &access.Denied{Reason: "a shell is opened by a person; an agent runs a command line (ir sh)"}
+var errTermPage = &access.Denied{What: "opening a shell", Need: access.NeedPerson, Rule: "an agent runs a command line (ir sh)"}
 
 // nodeTermSend sends r, about the terminals at the host of Iridium app (path there), on by this
 // one's link to it (nodeSend), that one deciding as for its host (termsAt). Who asks is who
@@ -221,11 +221,11 @@ func (s *Server) nodeTerm(w http.ResponseWriter, r *http.Request, app, id string
 func (s *Server) nodeTermSocket(w http.ResponseWriter, r *http.Request, app, path string) {
 	c := callerOf(r)
 	if s.agentAsks(c) {
-		forbid(w, errors.New("a terminal's bytes are for a page; an agent reads its screen (ir sh "+r.PathValue("id")+")"))
+		s.forbid(w, r, &access.Denied{What: "a terminal's bytes", Need: access.NeedPerson, Rule: "an agent reads its screen (ir sh " + r.PathValue("id") + ")"})
 		return
 	}
 	if err := s.readsShared(c, app); err != nil {
-		forbid(w, err)
+		s.forbid(w, r, err)
 		return
 	}
 	id, linked := "", false
@@ -317,7 +317,7 @@ func (s *Server) termOf(h func(http.ResponseWriter, *http.Request, *term.Termina
 			return
 		}
 		if !s.termUser(c) && !s.agentHere(c, nil) {
-			forbid(w, errTermUser)
+			s.forbid(w, r, errTermUser)
 			return
 		}
 		t := s.terms.Get(r.PathValue("id"))
@@ -333,7 +333,7 @@ func (s *Server) termOf(h func(http.ResponseWriter, *http.Request, *term.Termina
 func (s *Server) termList(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !s.termUser(c) && !s.agentHere(c, nil) {
-		forbid(w, errTermUser)
+		s.forbid(w, r, errTermUser)
 		return
 	}
 	// ?node: those the caller opened at another Iridium's host, asked there.
@@ -665,7 +665,7 @@ func (s *Server) termError(w http.ResponseWriter, r *http.Request, computer stri
 	case errors.Is(err, errNoComputer):
 		refuse(w, http.StatusUnprocessableEntity, "no_such_computer", err.Error()+". "+s.termPlaces(r.Context(), callerOf(r)))
 	case errors.Is(err, errNotOwner):
-		refuse(w, http.StatusForbidden, "no_permission", err.Error()+". "+s.termPlaces(r.Context(), callerOf(r)))
+		refuse(w, http.StatusForbidden, "no_permission", s.told(r, err).Error()+" "+s.termPlaces(r.Context(), callerOf(r)))
 	case errors.Is(err, errNoTerm):
 		refuse(w, http.StatusUnprocessableEntity, "no_terminal", "no terminal opens at that computer (its Iridium is older): only a command line run to its end, ir sh <computer> -- <command line>")
 	case errors.Is(err, cmdline.ErrWindows):
@@ -689,7 +689,7 @@ func (s *Server) termError(w http.ResponseWriter, r *http.Request, computer stri
 	case errors.As(err, new(*wire.Error)):
 		fail(w, http.StatusBadRequest, err.Error())
 	default:
-		s.error(w, err)
+		s.error(w, r, err)
 	}
 }
 
@@ -1027,7 +1027,7 @@ func (s *Server) runPlain(w http.ResponseWriter, r *http.Request, computer strin
 	for {
 		ev, err := run.Next(ctx)
 		if err != nil && ctx.Err() == nil {
-			s.shellError(w, err)
+			s.shellError(w, r, err)
 			return
 		}
 		if err != nil {
@@ -1100,7 +1100,7 @@ func (ts *termSocks) add(c caller, computer string, end context.CancelFunc) func
 // end; up {"t":"resize","cols","rows"}. A person's alone: an agent reads the screen.
 func (s *Server) termSocket(w http.ResponseWriter, r *http.Request, t *term.Terminal) {
 	if c := callerOf(r); s.agentAsks(c) {
-		forbid(w, errors.New("a terminal's bytes are for a page; an agent reads its screen (ir sh "+t.ID+")"))
+		s.forbid(w, r, &access.Denied{What: "a terminal's bytes", Need: access.NeedPerson, Rule: "an agent reads its screen (ir sh " + t.ID + ")"})
 		return
 	}
 	// The page's own origin only (the default check): a terminal is typed to through this.

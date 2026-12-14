@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/webapp"
@@ -32,7 +33,7 @@ func (s *Server) deviceRoutes(mux *http.ServeMux) {
 }
 
 var (
-	errBind = errors.New("only a person on that login binds it")
+	errBind = &access.Denied{What: "binding this login", Rule: "only the person on that login binds it"}
 )
 
 // managing lets through one not a guest in person or the host (never an agent), with the person
@@ -44,7 +45,7 @@ func (s *Server) managing(h func(w http.ResponseWriter, r *http.Request, login g
 			return
 		}
 		if !s.panel(callerOf(r)) {
-			forbid(w, errApprove)
+			s.forbid(w, r, errApprove)
 			return
 		}
 		h(w, r, info)
@@ -59,7 +60,7 @@ func (s *Server) binding(h func(w http.ResponseWriter, r *http.Request, login ga
 			return
 		}
 		if !s.mayBind(callerOf(r), info.ID) {
-			forbid(w, errBind)
+			s.forbid(w, r, errBind)
 			return
 		}
 		h(w, r, info)
@@ -91,7 +92,7 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request, login gate.
 
 // lockDevice is 删除 (the page's key): the device's login ends now, its open streams with it.
 func (s *Server) lockDevice(w http.ResponseWriter, r *http.Request, login gate.EndpointInfo) {
-	if !s.deviceDone(w, s.web().LockDevice(login.ID, r.PathValue("device"))) {
+	if !s.deviceDone(w, r, s.web().LockDevice(login.ID, r.PathValue("device"))) {
 		return
 	}
 	s.logf("server: %s locked a device of %s", callerOf(r).Name, login.Name)
@@ -100,7 +101,7 @@ func (s *Server) lockDevice(w http.ResponseWriter, r *http.Request, login gate.E
 }
 
 func (s *Server) unlockDevice(w http.ResponseWriter, r *http.Request, login gate.EndpointInfo) {
-	if !s.deviceDone(w, s.web().UnlockRenewal(login.ID, r.PathValue("device"))) {
+	if !s.deviceDone(w, r, s.web().UnlockRenewal(login.ID, r.PathValue("device"))) {
 		return
 	}
 	s.logf("server: %s let a device of %s renew again", callerOf(r).Name, login.Name)
@@ -108,14 +109,14 @@ func (s *Server) unlockDevice(w http.ResponseWriter, r *http.Request, login gate
 	reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-func (s *Server) deviceDone(w http.ResponseWriter, err error) bool {
+func (s *Server) deviceDone(w http.ResponseWriter, r *http.Request, err error) bool {
 	switch {
 	case err == nil:
 		return true
 	case errors.Is(err, webapp.ErrNoDevice):
 		refuse(w, http.StatusUnprocessableEntity, "no_such_device", err.Error())
 	default:
-		s.error(w, err)
+		s.error(w, r, err)
 	}
 	return false
 }
@@ -124,7 +125,7 @@ func (s *Server) deviceDone(w http.ResponseWriter, err error) bool {
 func (s *Server) beginAuthenticator(w http.ResponseWriter, r *http.Request, login gate.EndpointInfo) {
 	secret, uri, err := s.web().BeginTOTP(login.ID)
 	if err != nil {
-		s.gateDone(w, err)
+		s.gateDone(w, r, err)
 		return
 	}
 	out := api.AuthenticatorSetup{Secret: secret, URI: uri, ExpiresAt: ms(time.Now().Add(10 * time.Minute))}
@@ -148,7 +149,7 @@ func (s *Server) confirmAuthenticator(w http.ResponseWriter, r *http.Request, lo
 		refuse(w, http.StatusConflict, "no_pending", err.Error())
 		return
 	case err != nil:
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	s.logf("server: an authenticator bound to %s", login.Name)
@@ -158,7 +159,7 @@ func (s *Server) confirmAuthenticator(w http.ResponseWriter, r *http.Request, lo
 
 func (s *Server) removeAuthenticator(w http.ResponseWriter, r *http.Request, login gate.EndpointInfo) {
 	if err := s.web().RemoveTOTP(login.ID); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	s.logf("server: %s removed the authenticator of %s", callerOf(r).Name, login.Name)
@@ -172,13 +173,13 @@ func (s *Server) removeAuthenticator(w http.ResponseWriter, r *http.Request, log
 func (s *Server) issueFor(w http.ResponseWriter, r *http.Request, req api.NewInvite) {
 	c := callerOf(r)
 	if c.byAgent() {
-		forbid(w, errApprove)
+		s.forbid(w, r, errApprove)
 		return
 	}
 	info, ok := s.gate().Find(req.Login)
 	own := ok && info.Kind == gate.KindPanel && c.Web() && c.Login == info.ID
 	if !own && !s.managesLogin(c, info.ID) {
-		forbid(w, errApprove)
+		s.forbid(w, r, errApprove)
 		return
 	}
 	if !ok || info.Kind != gate.KindPanel {
@@ -186,14 +187,14 @@ func (s *Server) issueFor(w http.ResponseWriter, r *http.Request, req api.NewInv
 		return
 	}
 	if own {
-		s.issued(w, c, info, func() (webapp.InviteLink, error) { return s.web().IssueOwnLink(info.ID, c.web) })
+		s.issued(w, r, c, info, func() (webapp.InviteLink, error) { return s.web().IssueOwnLink(info.ID, c.web) })
 		return
 	}
-	s.issued(w, c, info, func() (webapp.InviteLink, error) { return s.web().IssueLink(info.ID) })
+	s.issued(w, r, c, info, func() (webapp.InviteLink, error) { return s.web().IssueLink(info.ID) })
 }
 
 // issued answers a link issue makes for login.
-func (s *Server) issued(w http.ResponseWriter, c caller, info gate.EndpointInfo, issue func() (webapp.InviteLink, error)) {
+func (s *Server) issued(w http.ResponseWriter, r *http.Request, c caller, info gate.EndpointInfo, issue func() (webapp.InviteLink, error)) {
 	link, err := issue()
 	switch {
 	case errors.Is(err, webapp.ErrAddedDevice), errors.Is(err, webapp.ErrNoDevice):
@@ -204,7 +205,7 @@ func (s *Server) issued(w http.ResponseWriter, c caller, info gate.EndpointInfo,
 		return
 	}
 	if err != nil {
-		s.gateDone(w, err)
+		s.gateDone(w, r, err)
 		return
 	}
 	out := api.Invite{ID: link.ID, Name: info.Name, URL: link.URL, ExpiresAt: ms(link.ExpiresAt)}

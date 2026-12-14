@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/gate"
 )
 
@@ -20,7 +21,7 @@ func (s *Server) serverFaceRoutes(mux *http.ServeMux) {
 func (s *Server) serverFaceGet(w http.ResponseWriter, r *http.Request) {
 	img, v, ok, err := s.st.Avatar(serverFaceKey)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	if !ok {
@@ -32,12 +33,12 @@ func (s *Server) serverFaceGet(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) serverFacePut(w http.ResponseWriter, r *http.Request) {
 	if !s.panel(callerOf(r)) {
-		refuse(w, http.StatusForbidden, "forbidden", "managers only")
+		refuse(w, http.StatusForbidden, "forbidden", s.told(r, &access.Denied{What: "setting this Iridium's face", Need: access.NeedAdmin}).Error())
 		return
 	}
 	if r.Method == http.MethodDelete {
 		if err := s.st.DeleteAvatar(serverFaceKey); err != nil {
-			s.fault(w, err)
+			s.fault(w, r, err)
 			return
 		}
 	} else {
@@ -46,7 +47,7 @@ func (s *Server) serverFacePut(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.st.PutAvatar(serverFaceKey, img, v); err != nil {
-			s.fault(w, err)
+			s.fault(w, r, err)
 			return
 		}
 	}

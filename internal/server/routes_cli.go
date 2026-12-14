@@ -24,7 +24,7 @@ func (s *Server) cliRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/internal/cli", func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
 		if c.session == "" || c.socket {
-			forbid(w, errIRAt)
+			s.forbid(w, r, errIRAt)
 			return
 		}
 		if s.CLI == nil {

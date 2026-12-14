@@ -222,7 +222,7 @@ func (e *Err) err() error {
 	case codeTimeout:
 		return fmt.Errorf("%w (%s)", context.DeadlineExceeded, e.Text)
 	case codeDenied:
-		return &access.Denied{Reason: e.Text}
+		return access.Told(e.Text)
 	case codeBad:
 		return fmt.Errorf("%w: %s", session.ErrBadRequest, e.Text)
 	}

@@ -23,7 +23,7 @@ type linkRequest struct {
 func (s *Server) confirmLink(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !webPerson(c) {
-		forbid(w, errApprove)
+		s.forbid(w, r, errApprove)
 		return
 	}
 	req := api.ConfirmLink{Code: r.URL.Query().Get("code")}
@@ -55,7 +55,7 @@ func (s *Server) confirmLink(w http.ResponseWriter, r *http.Request) {
 		if view.Admin && (view.Back != nil || v.pair.Back != "") {
 			groups, err := s.st.Workspaces()
 			if err != nil {
-				s.error(w, err)
+				s.error(w, r, err)
 				return
 			}
 			for _, g := range groups {
@@ -70,7 +70,7 @@ func (s *Server) confirmLink(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { ps.mu.Lock(); v.busy = false; ps.mu.Unlock() }()
 	if req.Back != nil && (!s.panel(c) || (v.back == nil && v.pair.Back == "")) {
-		forbid(w, errApprove)
+		s.forbid(w, r, errApprove)
 		return
 	}
 	scope := v.back
@@ -100,12 +100,12 @@ func (s *Server) confirmLink(w http.ResponseWriter, r *http.Request) {
 	}
 	// Replacing an existing node credential requires connection management.
 	if _, exists := s.gate().Endpoint(v.pair.Node); exists && !s.panel(c) {
-		forbid(w, errApprove)
+		s.forbid(w, r, errApprove)
 		return
 	}
 	tok, err := s.pairAllowed(nd, c.Login)
 	if err != nil {
-		s.gateDone(w, err)
+		s.gateDone(w, r, err)
 		return
 	}
 	name := s.ownName()

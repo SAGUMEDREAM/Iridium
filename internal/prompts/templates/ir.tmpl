@@ -11,6 +11,7 @@ Safety: never put secrets in chat (ir api help secrets); git/gh run as the turn'
 {{- else}}
 Safety: git/gh run as the turn's user, never gh auth login.
 {{- end}}
+Refused (403): the message says why and who can grant it; tell the person in one sentence what access is needed and from whom, end with the wait tag for them, and do not route around it.
 Places: /@ir/<computer>@<node>/<path> (works for both personal computers <computer>@<node> and linked node hosts host@<node>; Windows C: as /C/; ~/x home; ./x from your working folder on your computer, home elsewhere), taken by ir routes, ir sh/cp, and {{if eq .Agent "agy"}}remote read/edit/write (prefer over ir sh for remote files; read_file/edit_file/write_file are local-disk only){{else if eq .Agent "codex"}}remote read/edit/write (prefer over ir sh for remote files; apply_patch is local-disk only){{else}}single-file read/edit/write (prefer over ir sh for remote files){{end}}; search, listing, and local commands do not take /@ir/.
 Other computers: ir sh <computer>@<node> (or <place>) -- <cmd> (--pin: shown to the person, only when they should watch or use it; Windows: ir cmd, or ir ps for PowerShell); ir cp <from> <to>.
 </ir>

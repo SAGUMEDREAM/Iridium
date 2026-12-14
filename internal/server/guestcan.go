@@ -33,10 +33,10 @@ import (
 var bypassModes = []string{"bypassPermissions", "dontAsk", "danger-full-access"}
 
 // errBypassMode: a guest asked for a mode that asks nobody.
-var errBypassMode = &access.Denied{Reason: "a guest sets only a mode that asks or is stricter, not bypassPermissions, dontAsk or danger-full-access"}
+var errBypassMode = &access.Denied{What: "a mode that asks nobody (bypassPermissions, dontAsk, danger-full-access)", Need: access.NeedBash, Rule: "without it, a mode that asks or is stricter"}
 
 // errNonGuestHere: a guest would archive a channel someone not a guest is in.
-var errNonGuestHere = &access.Denied{Reason: "someone not a guest is in this channel: one not a guest archives it"}
+var errNonGuestHere = &access.Denied{What: "archiving this channel", Need: access.NeedBash, Rule: "someone with it is in the channel"}
 
 // guestActs: c, a non-bash login of this node (admin without bash, user, user[guilds]) in person
 // or an agent of a turn it started, or a login of another Iridium (admin, user, user[guilds] on a
@@ -85,7 +85,7 @@ func (s *Server) inGuestTurn(h http.HandlerFunc) http.HandlerFunc {
 				ch = s.route.Current(id)
 			}
 			if ch != "" && !s.guestActs(c, ch) {
-				forbid(w, &access.Denied{Reason: "a guest stops and steers the turns run for a channel it is in"})
+				s.forbid(w, r, &access.Denied{What: "stopping or steering this turn", Need: access.NeedBash, Rule: "without it, only the turns run for a channel you act in"})
 				return
 			}
 		}
@@ -246,18 +246,27 @@ func (s *Server) joinsItself(c caller, ch string, req api.NewMember) (caller, bo
 	return s.linkAgent(c.Identity, target)
 }
 
-// guestMember checks a new member a non-bash login adds to channel ch (memberAdd, a new channel's):
-// a new agent of this node in the channel's folder. Callers with full user access (allowNode) may
-// also add an agent offered by a linked node (checked via readsShared).
-func guestMember(req api.NewMember) error {
-	return guestMemberFor(false, req)
-}
-
-func guestMemberFor(allowNode bool, req api.NewMember) error {
-	if req.Session != "" || req.Cwd != "" || (!allowNode && req.Node != "") || req.Agent == agents.Link {
-		return &access.Denied{Reason: "a guest adds a new agent of this Iridium, started in the channel's folder"}
+// guestMember checks a new member c, not Admin[Bash] here, adds to a channel (memberAdd, a new
+// channel's): a new agent of this node in the channel's folder; with User here, an agent offered
+// by a linked node too (checked via readsShared).
+func (s *Server) guestMember(c caller, req api.NewMember) error {
+	d := &access.Denied{Need: access.NeedBash, Rule: "without it, a new agent of this Iridium is added, started in the channel's folder"}
+	switch {
+	case req.Session != "":
+		d.What = "adding an existing session to a channel"
+	case req.Cwd != "":
+		d.What = "adding an agent started in a folder of its own"
+	case req.Agent == agents.Link:
+		d.What = "adding a Link agent"
+	case req.Node != "" && !s.hasAll(c):
+		d.What = "adding another Iridium's agent"
+		if c.Web() {
+			d.Need, d.Rule = access.NeedUser, ""
+		}
+	default:
+		return nil
 	}
-	return nil
+	return d
 }
 
 // guestMode checks the mode a guest starts or sets an agent of kind in: none of bypassModes; none
@@ -364,7 +373,7 @@ func (s *Server) guestChannel(c caller, req *api.NewSession) error {
 		return c.Web() && s.can(c.Identity, store.Host).Allows(g)
 	}
 	if req.Workspace == 0 || !given(req.Workspace) {
-		return &access.Denied{Reason: "a guest makes a channel in a folder group given to it (guild_id)"}
+		return &access.Denied{What: "making a channel outside the folder groups given to you", Need: access.NeedGroups, Rule: "name one given (guild_id)"}
 	}
 	g, err := s.st.Workspace(req.Workspace)
 	if err != nil {
@@ -372,17 +381,17 @@ func (s *Server) guestChannel(c caller, req *api.NewSession) error {
 	}
 	gp := place.FromKey(g.Path)
 	if gp.App != "" {
-		return &access.Denied{Reason: "a guest makes a channel in a folder group of this computer"}
+		return &access.Denied{What: "making a channel in a folder group of a computer", Need: access.NeedBash}
 	}
 	if req.Computer != "" || req.Node != "" {
-		return &access.Denied{Reason: "a guest makes a channel in its folder group's folder"}
+		return &access.Denied{What: "making a channel at a computer or another Iridium", Need: access.NeedBash, Rule: "without it, a channel is made in its folder group's folder"}
 	}
 	if req.Members != nil {
 		if len(req.Members.People) > 0 && !linked {
-			return &access.Denied{Reason: "a guest does not set who speaks in a channel"}
+			return &access.Denied{What: "setting who speaks in a new channel", Need: access.NeedBash}
 		}
 		for _, a := range req.Members.Agents {
-			if err := guestMemberFor(s.hasAll(c), a); err != nil {
+			if err := s.guestMember(c, a); err != nil {
 				return err
 			}
 		}
@@ -408,10 +417,10 @@ func (s *Server) guestUnder(ctx context.Context, c caller, req *api.NewSession) 
 		if req.Computer == "" && req.Cwd == dir {
 			return nil
 		}
-		return &access.Denied{Reason: "an unbound group uses the scratch directory"}
+		return &access.Denied{What: "making a channel outside the scratch directory", Need: access.NeedBash, Rule: "without it, an unbound folder group's channel is made in the scratch directory"}
 	}
 	if err != nil || req.Computer != "" || !pathsafe.Within(req.Cwd, g.Path) {
-		return &access.Denied{Reason: "a guest makes a channel in its folder group's folder or one under it"}
+		return &access.Denied{What: "making a channel outside its folder group's folder", Need: access.NeedBash, Rule: "without it, a channel is made in its folder group's folder or one under it"}
 	}
 	return nil
 }

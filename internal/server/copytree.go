@@ -44,7 +44,7 @@ func (s *Server) copyTree(w http.ResponseWriter, r *http.Request, froms []copyEn
 	for _, f := range froms {
 		st, err := f.fold.Stat(ctx, f.path)
 		if err != nil {
-			s.folderError(w, err)
+			s.folderError(w, r, err)
 			return
 		}
 		if st.Type != "file" && st.Type != "dir" {
@@ -57,7 +57,7 @@ func (s *Server) copyTree(w http.ResponseWriter, r *http.Request, froms []copyEn
 	at, err := to.fold.Stat(ctx, to.path)
 	there := err == nil
 	if err != nil && !folder.IsNotExist(err) {
-		s.folderError(w, err)
+		s.folderError(w, r, err)
 		return
 	}
 	if there && at.Type != "dir" {
@@ -84,7 +84,7 @@ func (s *Server) copyTree(w http.ResponseWriter, r *http.Request, froms []copyEn
 				fail(w, http.StatusConflict, "there already: "+dst)
 				return
 			} else if !folder.IsNotExist(err) {
-				s.folderError(w, err)
+				s.folderError(w, r, err)
 				return
 			}
 		}
@@ -100,7 +100,7 @@ func (s *Server) copyTree(w http.ResponseWriter, r *http.Request, froms []copyEn
 			return
 		}
 		if err != nil {
-			s.folderError(w, err)
+			s.folderError(w, r, err)
 			return
 		}
 	}

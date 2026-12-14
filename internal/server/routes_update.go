@@ -19,7 +19,7 @@ func (s *Server) updateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/changelog", func(w http.ResponseWriter, r *http.Request) {
 		all, err := changelog.All()
 		if err != nil {
-			s.fault(w, err)
+			s.fault(w, r, err)
 			return
 		}
 		reply(w, http.StatusOK, all)
