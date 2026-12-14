@@ -321,9 +321,10 @@ type codexViews struct {
 }
 
 type codexRead struct {
-	off  int64
-	path string
-	time int64
+	off    int64
+	verify bool
+	path   string
+	time   int64
 }
 
 // A script's output line, shared by its views until first read. Then each
@@ -371,13 +372,14 @@ func (c *codexViews) step(l codexStepLine, at int64, n int) {
 		c.open[l.call], c.last = l.cell, l.call
 	case codexView:
 		waits, open := c.open[c.last]
-		alone := !c.lost && len(c.open) == 1 && open &&
-			(waits == "" && len(c.running) == 0 || waits != "" && len(c.running) == 1 && c.running[waits])
-		if !alone {
+		if c.lost || !open || len(c.open) != 1 {
 			c.pending, c.last = nil, ""
 			return
 		}
-		c.pending = append(c.pending, codexRead{off: at, path: l.path, time: l.time})
+		// Another cell may have produced this view. Only a verified upload
+		// can identify it in the foreground call's output.
+		alone := waits == "" && len(c.running) == 0 || waits != "" && len(c.running) == 1 && c.running[waits]
+		c.pending = append(c.pending, codexRead{off: at, verify: !alone, path: l.path, time: l.time})
 	case codexOutput:
 		if l.call == c.last {
 			for _, v := range c.pending {
@@ -422,12 +424,12 @@ func (f *File) codexWhere(r io.ReaderAt, e entry) (codexShot, error) {
 	return codexShot{}, ErrNoImage
 }
 
-// One view and one picture identify each other. With several views, match
+// One view and one picture identify each other. With several views or concurrent cells, match
 // recorded image bytes against the original uploads, never by position.
 func (c *codexViews) match(r io.ReaderAt, s codexShot, uploadSum func(string, int64) string) error {
-	multi := len(s.views) > 1
+	verify := len(s.views) > 1 || s.views[0].verify
 	bySum := make(map[string][]int64)
-	if multi && uploadSum != nil {
+	if verify && uploadSum != nil {
 		for _, v := range s.views {
 			if sum := uploadSum(v.path, v.time); sum != "" {
 				bySum[sum] = append(bySum[sum], v.off)
@@ -435,9 +437,9 @@ func (c *codexViews) match(r io.ReaderAt, s codexShot, uploadSum func(string, in
 		}
 	}
 	var images []api.Image
-	if !multi || len(bySum) > 0 {
+	if !verify || len(bySum) > 0 {
 		var err error
-		images, err = s.pictures(r, multi)
+		images, err = s.pictures(r, verify)
 		if err != nil {
 			return err
 		}
@@ -447,7 +449,7 @@ func (c *codexViews) match(r io.ReaderAt, s codexShot, uploadSum func(string, in
 	}
 	for i, img := range images {
 		var offsets []int64
-		if multi {
+		if verify {
 			h := sha256.New()
 			if _, err := io.Copy(h, base64.NewDecoder(base64.StdEncoding, strings.NewReader(img.Data))); err != nil {
 				continue

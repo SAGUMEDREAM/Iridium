@@ -68,7 +68,7 @@ test("pressed: the recorded span determines the rows even if the live tool count
   expect(key.getAttribute("aria-expanded")).toBe("true");
   expect(isOpen("c2", 5)).toBe(true);
   expect(asked[0]).toMatchObject({ channel_id: "s", next: "10", direction: "after" });
-  const rows = [...el.querySelectorAll("[aria-haspopup=dialog]")].map((b) => b.textContent);
+  const rows = [...el.querySelectorAll("[data-step-row]")].map((b) => b.textContent);
   expect(rows).toHaveLength(2); // the call at line 20 is past the work's end
   expect(rows[0]).toContain("go test");
   expect(rows[1]).toContain("Read");
@@ -124,6 +124,7 @@ test("folded work opens and filters synchronously without fetching details; a ro
       return Response.json({ data: [], _data: { start: 10, end: 20, brief: true, blocks: [
         { at: "10.0", kind: "thinking", text: "short preview" },
         { at: "12.0", kind: "tool", id: "tool", name: "Bash", input: '{"command":"short"}', result: { at: "13.0", text: "" } },
+        { at: "14.0", kind: "thinking", text: "second thought" },
       ] } });
     }
     reads.push(req.message_id);
@@ -139,19 +140,19 @@ test("folded work opens and filters synchronously without fetching details; a ro
     button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     button.click();
   };
-  const rows = () => host.querySelectorAll<HTMLButtonElement>("[aria-haspopup=dialog]");
+  const rows = () => host.querySelectorAll<HTMLButtonElement>("[data-step-row]");
   act(() => press(key));
   expect(key.getAttribute("aria-expanded")).toBe("true");
-  expect(rows()).toHaveLength(2);
+  expect(rows()).toHaveLength(3);
   expect(rows()[1]!.textContent).toContain("short");
   const filter = host.querySelector<HTMLButtonElement>("button[aria-pressed]")!;
   act(() => press(filter));
-  expect(rows()).toHaveLength(1);
+  expect(rows()).toHaveLength(2);
   act(() => press(filter));
   expect(key.getAttribute("aria-expanded")).toBe("false");
   expect(rows()).toHaveLength(0);
   act(() => press(key));
-  expect(rows()).toHaveLength(2);
+  expect(rows()).toHaveLength(3);
   // Let any requests scheduled by the group controls start before touching a row.
   await act(async () => {});
   expect(reads).toEqual(["brief"]);
@@ -197,7 +198,7 @@ test("a restored linked read shows the result image inline and in its card", asy
   expect(host.querySelector("img")?.getAttribute("src")).toBe(url);
   expect(host.textContent).toContain(t("msg.unsent"));
   expect(reads).toEqual([]);
-  await act(async () => host.querySelectorAll<HTMLButtonElement>("[aria-haspopup=dialog]")[1]!.click());
+  await act(async () => host.querySelectorAll<HTMLButtonElement>("[data-step-row]")[1]!.click());
   expect(document.querySelector("[role=dialog] img")?.getAttribute("src")).toBe(url);
   expect(reads).toEqual(["east/agent/11.0"]);
 });
@@ -248,24 +249,23 @@ test("a clipped result and a cached record share positions only within their own
   expect(reads).toEqual(["east/steps/6.0", "west/steps/4.0"]);
 });
 
-test("mixed text and image reads separate into distinct summary icons and filter independently", () => {
+test("a lone image read opens its card directly while multiple text reads open a filtered list", () => {
   knowMe({ id: "home/a", app: "home", login: "a" });
   const session = "img-filter";
-  seedSpans([{ session, from: 10, to: 16, brief: true, blocks: [
+  seedSpans([{ session, from: 10, to: 16, brief: false, blocks: [
     { at: "10.0", kind: "tool", name: "read", id: "t1", input: '{"file_path":"/@ir/host@Kumo-2/tmp/AGENTS.md"}', result: { at: "11.0", text: "" } },
     { at: "12.0", kind: "tool", name: "read", id: "t2", input: '{"file_path":"/@ir/host@Kumo-2/tmp/zh.png"}', result: { at: "13.0", text: "", images: [{ mime: "image/png", w: 2, h: 1 }] } },
     { at: "14.0", kind: "tool", name: "read", id: "t3", input: '{"file_path":"/@ir/host@Kumo-2/tmp/README.md"}', result: { at: "15.0", text: "" } },
   ] }]);
   const host = draw(<WorkLine channel="img-kind" n={3} session={session} work={{ steps: 3, running: false, from: 10, to: 16 }} may />);
-  const filters = host.querySelectorAll<HTMLButtonElement>("button[aria-pressed]");
-  expect(filters).toHaveLength(2);
-  expect(filters[0]!.textContent).toContain("×2");
-  expect(filters[1]!.textContent).toBe("");
-  act(() => filters[1]!.click());
-  const imgRows = [...host.querySelectorAll("[data-step-row]")].map((el) => el.textContent);
-  expect(imgRows).toHaveLength(1);
-  expect(imgRows[0]).toContain("zh.png");
-  act(() => filters[0]!.click());
+  const picture = host.querySelector<HTMLButtonElement>("button[aria-haspopup=dialog]")!;
+  act(() => picture.click());
+  expect(isOpen("img-kind", 3)).toBe(false);
+  expect(document.querySelector("[role=dialog] img")?.getAttribute("src")).toContain("at=13.0");
+  act(() => picture.click());
+  expect(picture.getAttribute("aria-expanded")).toBe("false");
+  const files = host.querySelector<HTMLButtonElement>("button[aria-pressed]")!;
+  act(() => files.click());
   const textRows = [...host.querySelectorAll("[data-step-row]")].map((el) => el.textContent);
   expect(textRows).toHaveLength(2);
   expect(textRows.join(" ")).not.toContain("zh.png");

@@ -302,11 +302,11 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   const isBrief = () => from !== undefined && spanBrief(session, from);
   const load = (step: Step) => readStep(session, step, isBrief());
   useAhead(opens && one ? () => void load(one).catch(() => {}) : undefined, [opens, session, from, one?.at, one?.result?.at]);
-  const stepKey = (step: Step) => ({
+  const stepKey = (step: Step, summary = false) => ({
     ...ahead(() => { if (opens) void load(step).catch(() => {}); }),
     "aria-haspopup": "dialog" as const,
     "aria-expanded": !!card?.open && card.step.at === step.at,
-    "data-step-row": step.at,
+    "data-step-row": summary ? undefined : step.at,
     onClick: (event: MouseEvent<HTMLButtonElement>) => {
       const id = ++intent.current;
       const close = (card?.open && card.step.at === step.at) || wasOn.current === step.at;
@@ -376,6 +376,11 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
     // Keep the same rows until the fold has closed.
     if (!open || stays) setOnly(to);
     if (!stays) setOpen(channel, n, !open);
+  };
+  // A single match opens its card at the summary key without changing the fold.
+  const groupKey = (o: Only, count: number) => {
+    const step = opens && count === 1 && all?.find((s) => isOnly(s, o));
+    return step ? stepKey(step, true) : { "aria-pressed": open && sameOnly(o, only), onClick: () => toggle(o) };
   };
   // While closing the steps are inert. A second press at the original
   // footer position belongs to the same fold, even over an inert child.
@@ -468,7 +473,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
                     {groups.map((g, j) => {
                       const o: Only = { name: r.name, sorted: true, ...(g.cmd ? { cmd: g.cmd } : {}), ...(g.image ? { image: true } : {}), ...(g.failed ? { failed: true } : {}) };
                       return (
-                        <button key={j} type="button" onClick={() => toggle(o)} aria-pressed={open && sameOnly(o, only)} className={key(o)}>
+                        <button key={j} type="button" {...groupKey(o, g.n)} className={key(o)}>
                           <KindIcon kind={g.image ? "image" : kindOf(r.name)} cmd={g.cmd} shell={isShell(r.name)} failed={g.failed} />
                           {g.n > 1 && <span className={cn("text-xs tabular-nums", g.failed && "text-err")}>×{g.n}</span>}
                         </button>
@@ -479,7 +484,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
               const o: Only = { name: r.name };
               if (!r.name && thinksOn) return <ThinkingKey key="think" pressed={open && sameOnly(o, only)} className={key(o)} onPress={() => toggle(o)} />;
               return (
-                <button key={r.name} type="button" onClick={() => toggle(o)} aria-pressed={open && sameOnly(o, only)} className={cn(key(o), "gap-1.5")}>
+                <button key={r.name} type="button" {...groupKey(o, r.n)} className={cn(key(o), "gap-1.5")}>
                   <KindIcon kind={r.name ? (groups[0]?.image ? "image" : kindOf(r.name)) : "thinking"} cmd={groups[0]?.cmd} failed={groups[0]?.failed} />
                   <span className="text-ink-2">{r.name || t("msg.thinking")}</span>
                   {r.n > 1 && <span className="text-xs tabular-nums">×{r.n}</span>}

@@ -131,14 +131,14 @@ describe("a node's agent's line opened (CAN_NODE)", () => {
   test("its steps read from its record through its node, by otae/k1; its stop key stops it there; nothing asked by k1 as this one's", async () => {
     const bodies = record();
     const box = await draw(<WorkLine channel="otae/c1" n={7} session="otae/k1" work={{ steps: 2, running: false, tool: "Read", from: 10, to: 20, ms: 900 }} may can={CAN_NODE} />);
-    const key = box.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+    const key = box.querySelector<HTMLButtonElement>("button[aria-expanded]:not([aria-haspopup])")!;
     expect(key.disabled).toBe(false);
     await act(async () => key.click());
     await act(async () => new Promise((r) => setTimeout(r, 20)));
     expect(key.getAttribute("aria-expanded")).toBe("true");
     expect(bodies[0]).toMatchObject({ channel_id: "otae/k1", next: "10", direction: "after" });
     expect(bodies.every((b) => b.channel_id === "otae/k1")).toBe(true);
-    const rows = [...box.querySelectorAll("[aria-haspopup=dialog]")].map((b) => b.textContent);
+    const rows = [...box.querySelectorAll("[data-step-row]")].map((b) => b.textContent);
     expect(rows).toHaveLength(2);
     expect(rows[0]).toContain("go test");
     const running = await draw(<WorkLine channel="otae/c1" n={8} session="otae/k1" work={{ steps: 1, running: true, tool: "Bash", from: 10, at: Date.now() }} may can={CAN_NODE} />);
@@ -162,7 +162,7 @@ describe("a node's agent's line opened (CAN_NODE)", () => {
     await act(async () => new Promise((r) => setTimeout(r, 20)));
     expect(box.textContent?.match(/Kaede/g)).toHaveLength(1);
     // One line, opened: its steps read through otae.
-    const lines = box.querySelectorAll<HTMLButtonElement>("button[aria-expanded]");
+    const lines = box.querySelectorAll<HTMLButtonElement>("button[aria-expanded]:not([aria-haspopup])");
     expect(lines).toHaveLength(1);
     expect(lines[0]!.disabled).toBe(false);
     expect(bodies.length).toBeGreaterThan(0);

@@ -303,6 +303,29 @@ func TestCodexViewsOfUploads(t *testing.T) {
 	}
 }
 
+func TestCodexViewWhileAnotherCellRuns(t *testing.T) {
+	a := pngOf(t, 5, 3, color.Black)
+	b := pngOf(t, 5, 3, color.White)
+	f, views := codexRollout(t, cxCall("bg"), cxSaid("bg", "Script running with cell ID 32\n"),
+		cxCall("first"), cxView("a.png"), cxOut(t, "first", a),
+		cxCall("second"), cxView("other.png"), cxOut(t, "second", b))
+	f.SetUploadSum(func(path string, _ int64) string {
+		if path == "/w/a.png" {
+			return fmt.Sprintf("%x", sha256.Sum256(a))
+		}
+		return ""
+	})
+	if len(views) != 2 {
+		t.Fatalf("views: %d", len(views))
+	}
+	if _, data, err := f.Image(views[0].Result.At, 0); err != nil || !bytes.Equal(data, a) {
+		t.Fatalf("verified upload: %v, %d bytes", err, len(data))
+	}
+	if _, _, err := f.Image(views[1].Result.At, 0); !errors.Is(err, ErrNoImage) {
+		t.Fatalf("unverified view: %v", err)
+	}
+}
+
 func TestPicturesHeadEscaped(t *testing.T) {
 	// A writer may escape base64's slashes: the head is read all the same.
 	b64 := base64.StdEncoding.EncodeToString(pngOf(t, 7, 3, color.White))
