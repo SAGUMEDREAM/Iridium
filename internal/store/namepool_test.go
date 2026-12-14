@@ -1,100 +1,136 @@
 package store
 
 import (
+	"database/sql"
+	"errors"
 	"path/filepath"
-	"regexp"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/deliver"
+	"github.com/kumoSleeping/iridium/internal/gate"
 )
 
-func TestPoolDrawBeforeSuffix(t *testing.T) {
+// The built-in names: about a thousand, each a valid nick, each once (any case).
+func TestBuiltinNames(t *testing.T) {
 	t.Parallel()
-	st, _ := open(t)
-	must(t, st.SetPoolGroup(api.NamePoolGroup{Mode: "off"}))
-	must(t, st.SetPoolGroup(api.NamePoolGroup{Name: "Cast"}))
-	must(t, st.SetPoolGroup(api.NamePoolGroup{Name: "Manual", Mode: "pick"}))
-	_, _, err := st.AddNamePool([]api.NamePoolItem{
-		{Name: "Voice", Group: new("Cast"), Scopes: []string{"claude/opus"}, Color: new(api.ColorRed)},
-		{Name: "Other", Group: new("Cast"), Scopes: []string{"claude/opus"}, Color: new(api.ColorBlue)},
-		{Name: "Lead", Group: new("Manual"), Scopes: []string{"claude/opus"}},
-		{Name: "Any", Group: new("General")},
-	}, nil)
-	must(t, err)
-	draw := func(id string) PoolDraw {
-		t.Helper()
-		_, err := st.Show("claude", id)
-		must(t, err)
-		d, err := st.AssignPoolName(NameRequest{Session: id, Agent: "claude", Model: "opus", AvoidColors: map[api.Color]bool{"red": true}})
-		must(t, err)
-		return d
+	if len(builtinNames) < 950 {
+		t.Fatalf("%d built-in names", len(builtinNames))
 	}
-	for i, want := range []string{"Other", "Voice", "Any"} {
-		if got := draw(want); got.Name != want || got.Remaining != 2-i {
-			t.Fatalf("draw %d = %+v, want %s", i, got, want)
+	seen := map[string]bool{}
+	for _, n := range builtinNames {
+		if !deliver.ValidNick(n) || strings.ContainsAny(n, "-_ ") {
+			t.Errorf("invalid built-in name %q", n)
 		}
-	}
-	if got := draw("abcd-start"); !regexp.MustCompile(`^(Voice|Other)-[0-9a-f]{4}$`).MatchString(got.Name) || got.Remaining != 0 {
-		t.Fatalf("suffix draw: %+v", got)
+		if seen[gate.NameKey(n)] {
+			t.Errorf("built-in name %q twice", n)
+		}
+		seen[gate.NameKey(n)] = true
 	}
 }
 
-func TestNamePoolScopedPriority(t *testing.T) {
+// reserveAllBut gives every built-in name but keep to a role card's agentName.
+func reserveAllBut(t *testing.T, st *Store, keep ...string) {
+	t.Helper()
+	must(t, st.Tx(func(tx *sql.Tx) error {
+		for i, n := range builtinNames {
+			if slices.Contains(keep, n) {
+				continue
+			}
+			if _, err := tx.Exec(`INSERT INTO roles (id, name, agent_name, agent, created_at) VALUES (?, 'Card', ?, '', ?)`, n, n, i); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+}
+
+// A draw gives a free name: none an active agent goes by, none a role card reserves; none free,
+// no name. A nick or a role's agentName another goes by is refused, never suffixed.
+func TestPoolDraw(t *testing.T) {
 	t.Parallel()
-	st, err := Open(filepath.Join(t.TempDir(), "iridium.db"))
-	if err != nil {
-		t.Fatal(err)
+	st, _ := open(t)
+	reserveAllBut(t, st, "Sakura", "Hina")
+	added, err := st.AddNamePool([]string{"Tomori", "Sakura"})
+	must(t, err)
+	if added != 1 {
+		t.Fatalf("added %d, want 1 (Sakura is built in)", added)
 	}
-	t.Cleanup(func() { st.Close() })
-
-	// Seeded starter names exist.
-	all, err := st.NamePool()
-	if err != nil || len(all.Entries) < 50 {
-		t.Fatalf("seeded pool: len=%d err=%v", len(all.Entries), err)
-	}
-	// Clear seeded entries to test exact tier behavior deterministically.
-	var seeded []string
-	for _, e := range all.Entries {
-		seeded = append(seeded, e.Name)
-	}
-	if _, err := st.RemoveNamePool(seeded); err != nil {
-		t.Fatal(err)
-	}
-
-	added, updated, err := st.AddNamePool([]api.NamePoolItem{
-		{Name: "UniOne", Scopes: nil},
-		{Name: "AgyOnly", Scopes: []string{"agy"}},
-		{Name: "GeminiStar", Scopes: []string{"agy/gemini-*"}},
-		{Name: "ClaudeOpus", Scopes: []string{"claude/opus"}},
-	}, nil)
-	if err != nil || added != 4 || updated != 0 {
-		t.Fatalf("add: added=%d updated=%d err=%v", added, updated, err)
-	}
-
-	draw := func(id, agent, model, want string, remaining int) {
+	draw := func(id string, req NameRequest) (PoolDraw, error) {
 		t.Helper()
-		if _, err := st.Show(agent, id); err != nil {
-			t.Fatal(err)
-		}
-		got, err := st.AssignPoolName(NameRequest{Session: id, Agent: agent, Model: model})
-		if err != nil || got.Name != want || got.Remaining != remaining {
-			t.Fatalf("draw %s/%s = %+v, %v; want %q, %d remaining", agent, model, got, err, want, remaining)
-		}
+		_, err := st.Show("claude", id)
+		must(t, err)
+		req.Session = id
+		return st.AssignPoolName(req)
 	}
-	draw("s1", "agy", "gemini-4-neon", "GeminiStar", 2)
-	draw("s2", "agy", "gemini-4-neon", "AgyOnly", 1)
-	draw("s3", "agy", "gemini-4-neon", "UniOne", 0)
-	draw("s4", "claude", "claude-opus-4-6", "ClaudeOpus", 0)
+	var got []string
+	for i, id := range []string{"s1", "s2", "s3"} {
+		d, err := draw(id, NameRequest{})
+		if err != nil || !d.Auto || d.Remaining != 2-i {
+			t.Fatalf("draw %d: %+v %v", i, d, err)
+		}
+		got = append(got, d.Name)
+	}
+	slices.Sort(got)
+	if strings.Join(got, " ") != "Hina Sakura Tomori" {
+		t.Fatalf("drawn %v", got)
+	}
+	if d, err := draw("s4", NameRequest{}); err != nil || d.Name != "" || !d.Auto {
+		t.Fatalf("empty pool: %+v %v", d, err)
+	}
+	if _, err := draw("s5", NameRequest{Nick: "hina"}); !errors.Is(err, ErrNickTaken) {
+		t.Fatalf("taken nick: %v", err)
+	}
+	if _, err := draw("s5", NameRequest{Preferred: "Tomori"}); !errors.Is(err, ErrNickTaken) {
+		t.Fatalf("taken agentName: %v", err)
+	}
+	if d, err := draw("s5", NameRequest{Preferred: "Aika"}); err != nil || d.Name != "Aika" || d.Auto {
+		t.Fatalf("reserved agentName for its role: %+v %v", d, err)
+	}
 
-	// UsedEver is preserved across scope updates.
-	added, updated, err = st.AddNamePool([]api.NamePoolItem{{Name: "GeminiStar", Scopes: []string{"agy"}}}, nil)
-	if err != nil || added != 0 || updated != 1 {
-		t.Fatalf("update: added=%d updated=%d err=%v", added, updated, err)
+	pool, err := st.NamePool()
+	must(t, err)
+	i := slices.IndexFunc(pool, func(e api.NamePoolEntry) bool { return e.Name == "Tomori" })
+	if i < 0 || pool[i].Builtin || !pool[i].UsedEver || pool[i].Reserved != "" {
+		t.Fatalf("Tomori: %+v", pool)
 	}
-	entries, _ := st.NamePool()
-	for _, e := range entries.Entries {
-		if e.Name == "GeminiStar" && (!e.UsedEver || len(e.Scopes) != 1 || e.Scopes[0] != "agy") {
-			t.Fatalf("expected UsedEver preserved & scope updated: %+v", e)
+	removed, builtin, err := st.RemoveNamePool([]string{"tomori", "Sakura"})
+	must(t, err)
+	if removed != 1 || strings.Join(builtin, " ") != "Sakura" {
+		t.Fatalf("remove: %d %v", removed, builtin)
+	}
+}
+
+// Migration 94 takes away the names 90 seeded (built in now) and keeps the ones added; 95 lets
+// role names repeat and keeps agentNames apart.
+func TestMigrateNamePool(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "iridium.db")
+	db := openAt(t, path, 93)
+	for _, q := range []string{
+		`INSERT INTO name_pool (name, scopes, created_at, used_ever) VALUES ('Sakura', '[]', 1, 1), ('Tomori', '["claude"]', 2, 0)`,
+		`INSERT INTO name_pool_groups (name, mode) VALUES ('Band', 'pick')`,
+		`INSERT INTO name_pool_avatars (name, image, version) VALUES ('Tomori', x'00', 'v')`,
+		`INSERT INTO roles (id, name, agent_name, agent, created_at) VALUES ('r1', 'Coder', 'Kaze', 'claude', 1)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(q, err)
 		}
 	}
+	db.Close()
+	st, err := Open(path)
+	must(t, err)
+	t.Cleanup(func() { st.Close() })
+	names, err := strs(st.db, `SELECT name FROM name_pool`)
+	must(t, err)
+	if strings.Join(names, " ") != "Tomori" {
+		t.Fatalf("name_pool after migration: %v", names)
+	}
+	must(t, st.PutRole(Role{ID: "r2", Name: "coder", Agent: "codex"}))
+	if err := st.PutRole(Role{ID: "r3", Name: "Other", AgentName: "kaze"}); !errors.Is(err, ErrAgentName) {
+		t.Fatalf("agentName twice: %v", err)
+	}
+	must(t, st.PutRole(Role{ID: "r3", Name: "Other", AgentName: "Kaze2"}))
 }

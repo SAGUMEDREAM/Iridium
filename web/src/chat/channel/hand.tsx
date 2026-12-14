@@ -22,12 +22,12 @@ import { Menu } from "@base-ui/react/menu";
 import { keepPicBitmap } from "../../piccache";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
-import { Camera, Check, ChevronDown, ChevronLeft, Folder, Pencil, Plus, Server, Trash2 } from "lucide-react";
+import { Camera, Check, ChevronDown, ChevronLeft, Folder, Pencil, Plus, Server, Shuffle, Trash2 } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { api } from "../../api/client";
-import type { Agent, AgentChoices, ChannelMembers, KindUse, Model, NamePool, NamePoolGroup, NewMember, Role, Session } from "../../api/types.gen";
+import type { Agent, AgentChoices, ChannelMembers, KindUse, Model, NamePool, NamePoolEntry, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
-import { colorVar, Marked } from "../../colors";
+import { colorVar } from "../../colors";
 import { agentsAt, canUseAll, manages, useApps, useHostAccess, useMe } from "../../data";
 import { asDataURL, shrink } from "../../facepick";
 import { FileBrowserHandle } from "../../filebrowser-trigger";
@@ -37,7 +37,7 @@ import { nodeArg } from "../../places";
 import { Crop } from "../../profile";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
-import { effortName, localRoleLists, farKindsUsedQ, farRolesQ, recentKindLists, recentKindsQ, roleModel, rolesBoardAhead, useRoles } from "../../roles";
+import { effortName, localRoleLists, farKindsUsedQ, farRolesQ, recentKindLists, recentKindsQ, RoleFace, roleModel, rolesBoardAhead, useRoles } from "../../roles";
 import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried, useList, useListRow, useSession } from "../../store";
@@ -46,7 +46,7 @@ import { agentName, AGENTS, cn, DialogPortal, fine, Logo, MenuPortal, PeerFace, 
 import { type At, choicesQ, draftDefault, draftEffort, HERE, knownModel, notePicked, pickedEffort } from "../choices";
 import { CardEffortLine, CardRunsLine, featKeys, nextPick, pickedKey, presetName, startKeys } from "../meters";
 import { addingAt, pressAdd } from "./adding";
-import { drawHandIdentity, handNameCandidates, handNameGroups, type NameCandidate } from "./handname";
+import { drawHandIdentity, handNameCandidates, moreNames, nameHeld } from "./handname";
 import { farAt, farKind, farShared, wakeOn } from "./invite";
 import { defaultFirst } from "./pick";
 import { joining } from "./joining";
@@ -54,8 +54,9 @@ import { repick, toggle, undeal, useDealt, usePicks } from "./picks";
 import { memberError } from "./key";
 
 /** A card: what it shows, and who it brings in (a role, or a kind with its default model or, model
- *  set, with that one: its name). */
-export type Card = { key: string; name: string; agent: Agent; avatar?: string; role?: Role; model?: string; sub?: string; node?: { id: string; name: string }; body: NewMember };
+ *  set, with that one: its name). generic: a picked kind's card, the generic role card put on it
+ *  (its label, face, colour and persona; body.role its id). */
+export type Card = { key: string; name: string; agent: Agent; avatar?: string; role?: Role; generic?: Role; model?: string; sub?: string; node?: { id: string; name: string }; body: NewMember };
 
 /** Online linked node's roles and shared kinds offered to a local empty channel's hand. */
 export type FarNodeHand = { id: string; name: string; roles: readonly Role[]; kinds: readonly Agent[] };
@@ -213,7 +214,9 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
     if (!prev || entry.used > prev.used) plainRoleByModel.set(key, entry);
   };
   let order = 0;
+  // A generic card (no agent) is no card of the hand: it is put on a kind's card as it is named.
   for (const r of roles) {
+    if (!r.agent) continue;
     const entry: Entry = {
       card: { key: `role:${r.id}`, name: r.name, agent: r.agent, avatar: r.avatar, role: r, body: { role: r.id } },
       used: r.used ?? 0,
@@ -407,7 +410,7 @@ export function serverRoleCards(server: ServerChip, name: (k: Agent) => string):
   const isNode = server.id !== "";
   const nodeInfo = isNode ? { id: server.id, name: server.name } : undefined;
   const roles = [...server.roles]
-    .filter((r) => !isNode || shared.has(r.agent))
+    .filter((r) => (isNode ? shared.has(r.agent) : !!r.agent))
     .sort((a, b) => (b.used ?? 0) - (a.used ?? 0));
   if (roles.length > 0) {
     return roles.map((r) => ({
@@ -485,6 +488,7 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
   const rolesVer = useCarried<number>("roles") ?? 0;
   // A node's channel: that node's roles and kinds (one-hop boundary; docs/link.md "对方 agent 的操作").
   const roles = useRoles(farNode(channel));
+  const bound = roles.filter((r) => r.agent);
   const info = useQuery(agentsAt(channel)).data;
   // The kinds detected, the one this person started last first.
   const used = kindsUsed(useList(), me?.id);
@@ -507,7 +511,7 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
     kinds: farShared(a, logins).map(farKind).filter((k): k is Agent => !!k),
   }));
   const servers: ServerChip[] = [];
-  if (!far && (roles.length > 0 || kinds.length > 0)) {
+  if (!far && (bound.length > 0 || kinds.length > 0)) {
     servers.push({ id: "", name: localHost, kinds, roles });
   }
   for (let i = 0; i < farNodes.length; i++) {
@@ -522,7 +526,7 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
     const shared = new Set(f.kinds);
     return n + f.kinds.length + f.roles.filter((r) => shared.has(r.agent)).length;
   }, 0);
-  const few = roles.length + kinds.length + farCount < LEAST;
+  const few = bound.length + kinds.length + farCount < LEAST;
   // One query a kind, the kinds a fixed list: as many hooks at each draw.
   const asked = AGENTS.map((k) => useQuery({ ...choicesQ(k, at), enabled: few && kinds.includes(k) }).data);
   // Also read model catalogs for (node, agent) pairs that have a persona-less role or hidden card
@@ -535,7 +539,7 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
     seenCatalog.add(k);
     catalogKeys.push({ node, agent });
   };
-  for (const r of roles) if (!r.persona?.trim()) addCatalog("", r.agent);
+  for (const r of bound) if (!r.persona?.trim()) addCatalog("", r.agent);
   for (const f of farHand) {
     const shared = new Set(f.kinds);
     for (const r of f.roles) if (shared.has(r.agent) && !r.persona?.trim()) addCatalog(f.id, r.agent);
@@ -584,7 +588,7 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
     cards = agentModelCards(drill.agent, drillChoices, kindName, nodeInfo, { preset, attach });
   }
 
-  return { cards, servers, kinds, kindName, activeServer, drillChoices, far };
+  return { cards, roles, servers, kinds, kindName, activeServer, drillChoices, far };
 }
 
 /** Wheel geometry for a card centered at cx when the viewport center is at vx along a large
@@ -691,11 +695,15 @@ function useSteadyRoom(el: RefObject<HTMLDivElement | null>, there: boolean): Ro
  *  multiline drafts, attachments, or quotes never shifts or resizes the empty-channel hand. */
 const HAND_BOTTOM = "calc(var(--phone-dock-bottom) + var(--phone-dock-h))";
 
+/** The most names shown in hand at once (another draw: HandNameBar's 换一批). */
+const NAMES = 24;
+
 type NamingState = {
   cardKey: string;
   targetIdx: number;
   node?: string;
-  group: string;
+  /** The draw of names shown (handNameCandidates' seed). */
+  seed: number;
   prefixSlots: { x: number; y: number; r: number }[];
   anchorScrollLeft: number;
 };
@@ -723,7 +731,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const [naming, setNaming] = useState<NamingState | null>(null);
   const [exiting, setExiting] = useState<ExitingCard | null>(null);
   const exitTimer = useRef(0);
-  const { cards, servers, kinds: localKinds, kindName, activeServer, drillChoices } = useHandData(phone, channel, where, drill, drillPreset, drillAttach);
+  const { cards, roles, servers, kinds: localKinds, kindName, activeServer, drillChoices } = useHandData(phone, channel, where, drill, drillPreset, drillAttach);
   // If a previously selected server goes offline/disappears, gracefully return to recommended.
   if (drill.level !== "recommended" && !far && !activeServer) {
     setDrill({ level: "recommended" });
@@ -814,9 +822,8 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const totalSlots = showMore ? n + 1 : n;
   const fan = useMemo(() => fanOf(totalSlots, w, cw), [totalSlots, w, cw]);
 
-  // Naming-mode candidate name cards (priority: pick pools first, then auto mix pools).
+  // Naming: the free names (its own first, then the ones added, then a draw of the built-in ones).
   const namingPool = naming ? poolFor(naming.node) : undefined;
-  const namingGroupMeta = useMemo(() => handNameGroups(namingPool), [namingPool]);
   const otherTakenNames = useMemo(() => {
     const s = new Set<string>();
     if (!naming) return s;
@@ -825,10 +832,15 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     }
     return s;
   }, [naming, picked]);
+  // The card's own reserved name: its role's, or the generic card's put on it.
+  const namingOwn = (namingPicked?.generic ?? namingTarget?.role)?.agentName;
+  const namingNick = namingPicked?.body.nick;
   const namingCandidates = useMemo(
-    () => (naming ? handNameCandidates(namingPool, namingGroupMeta.hasCustom ? naming.group : "__all__", otherTakenNames) : []),
-    [naming, namingPool, namingGroupMeta.hasCustom, otherTakenNames],
+    () => (naming ? handNameCandidates(namingPool, namingOwn, otherTakenNames, namingNick, NAMES, naming.seed) : []),
+    [naming, namingPool, namingOwn, otherTakenNames, namingNick],
   );
+  // A kind's card being named: the generic role cards of where it starts, to put on it.
+  const namingGenerics = namingTarget && !namingTarget.role ? (namingTarget.node ? (servers.find((x) => x.id === namingTarget.node!.id)?.roles ?? []) : roles).filter((r) => !r.agent) : [];
   const prefixCards = naming ? cards.slice(0, Math.min(cards.length, naming.targetIdx + 1)) : cards;
 
   // Track width expands behind the anchored card during naming mode without shifting its x.
@@ -864,7 +876,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
 
   const orderedKeys = useMemo(() => {
     if (naming) {
-      return [...prefixCards.map((c) => c.key), ...namingCandidates.map((nc) => `name:${nc.entry.name}`)];
+      return [...prefixCards.map((c) => c.key), ...namingCandidates.map((e) => `name:${e.name}`)];
     }
     return showMore ? [...cards.map((c) => c.key), "__more__"] : cards.map((c) => c.key);
   }, [naming, prefixCards, namingCandidates, cards, showMore]);
@@ -901,7 +913,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
           node.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) rotate(${p.r.toFixed(2)}deg)`;
         }
         for (let j = 0; j < namingCandidates.length; j++) {
-          const key = `name:${namingCandidates[j]!.entry.name}`;
+          const key = `name:${namingCandidates[j]!.name}`;
           const node = slots.current.get(key);
           if (!node) continue;
           const x = namingLayout.startX + j * namingLayout.pitch;
@@ -1011,21 +1023,39 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       cardKey: c.key,
       targetIdx: idx,
       node,
-      group: "__all__",
+      seed: 0,
       prefixSlots,
       anchorScrollLeft: sl,
     });
   };
 
-  const pickNameCandidate = (cand: NameCandidate) => {
+  const pickNameCandidate = (e: NamePoolEntry) => {
     if (!naming || !namingPicked) return;
-    const nextBody: NewMember = {
-      ...namingPicked.body,
-      nick: cand.entry.name,
-      ...(cand.entry.color ? { color: cand.entry.color } : {}),
-    };
-    repick(channel, { ...namingPicked, body: nextBody });
+    repick(channel, { ...namingPicked, body: { ...namingPicked.body, nick: e.name } });
     setNaming(null);
+  };
+
+  /** A generic role card put on the kind's card being named (or, put on already, taken off): its
+   *  label, face, colour and persona (the start's role), its reserved name while it is free. The
+   *  name of the one taken off, another drawn. */
+  const putGeneric = (g: Role) => {
+    if (!naming || !namingPicked) return;
+    const { role: _, ...body } = namingPicked.body;
+    const off = namingPicked.generic?.id === g.id;
+    const was = namingPicked.generic?.agentName?.toLowerCase();
+    const own = off ? undefined : g.agentName?.trim();
+    const nick =
+      own && !otherTakenNames.has(own.toLowerCase()) && !nameHeld(namingPool, own)
+        ? own
+        : was && body.nick?.toLowerCase() === was
+          ? drawHandIdentity(namingPool, undefined, [...otherTakenNames].map((n) => ({ nick: n }))).nick
+          : body.nick;
+    repick(
+      channel,
+      off
+        ? { ...namingPicked, name: namingTarget?.name ?? namingPicked.name, generic: undefined, body: { ...body, nick } }
+        : { ...namingPicked, name: g.name, generic: g, body: { ...body, role: g.id, nick, ...(g.color ? { color: g.color } : {}) } },
+    );
   };
 
   const pressCard = (as: Card, pointer: boolean, idx: number) => {
@@ -1046,7 +1076,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     } else {
       const nodePool = poolFor(as.node?.id ?? basePoolNode);
       const other = picked.map((p) => ({ nick: p.body.nick, color: p.body.color }));
-      const drawn = drawHandIdentity(nodePool, { agent: as.agent, model: as.body.model || as.role?.model, role: as.role }, other);
+      const drawn = drawHandIdentity(nodePool, as.role, other);
       const locked: Card = {
         ...as,
         body: {
@@ -1172,6 +1202,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
                   on={!!pCard}
                   phone={phone}
                   inRecommended={drill.level === "recommended"}
+                  held={!!c.role?.agentName && nameHeld(poolFor(c.node?.id ?? basePoolNode), c.role.agentName)}
                   near={() => hoverCard(c)}
                   press={(as, pointer) => pressCard(as, pointer, i)}
                   retune={(as) => repick(channel, as)}
@@ -1182,15 +1213,15 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
             );
           })}
           {naming &&
-            namingCandidates.map((cand, j) => {
-              const key = `name:${cand.entry.name}`;
+            namingCandidates.map((e, j) => {
+              const key = `name:${e.name}`;
               return (
                 <div key={key} ref={(el) => setSlotRef(key, el)} style={slotBox(prefixCards.length + j)} className={cn("g-fade", WHEEL_SLOT)}>
                   <NameHandCard
-                    candidate={cand}
-                    current={!!namingPicked?.body.nick && namingPicked.body.nick.toLowerCase() === cand.entry.name.toLowerCase()}
+                    entry={e}
+                    current={!!namingNick && namingNick.toLowerCase() === e.name.toLowerCase()}
                     phone={phone}
-                    onPick={() => pickNameCandidate(cand)}
+                    onPick={() => pickNameCandidate(e)}
                   />
                 </div>
               );
@@ -1204,11 +1235,11 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       </div>
       {naming ? (
         <HandNameBar
-          groups={namingGroupMeta.groups}
-          hasCustom={namingGroupMeta.hasCustom}
-          activeGroup={naming.group}
           onBack={exitNaming}
-          onGroup={(group) => setNaming((cur) => (cur ? { ...cur, group } : null))}
+          onMore={moreNames(namingPool, namingOwn, otherTakenNames, NAMES) ? () => setNaming((cur) => (cur ? { ...cur, seed: cur.seed + 1 } : null)) : undefined}
+          generics={namingGenerics}
+          on={namingPicked?.generic?.id}
+          put={putGeneric}
         />
       ) : (
         <HandDrillBar
@@ -1263,6 +1294,7 @@ export function CardKey({
   on,
   phone,
   inRecommended = false,
+  held = false,
   near,
   press,
   retune,
@@ -1278,6 +1310,8 @@ export function CardKey({
   on: boolean;
   phone: boolean;
   inRecommended?: boolean;
+  /** Its role's reserved name is held by an agent now: 已占用 till it is picked (with another name). */
+  held?: boolean;
   near: () => void;
   press: (as: Card, pointer: boolean) => void;
   retune: (as: Card) => void;
@@ -1317,14 +1351,14 @@ export function CardKey({
     : entry && knownModel(entry.value)
       ? entry.name
       : (c.model ?? (def && knownModel(def.value) ? def.name : ""));
-  const title = !c.role && c.body.model && entry && knownModel(entry.value) ? entry.name : c.name;
-  // The host copies the saved portrait by name. Only an explicit upload belongs in the request.
-  const lockedName = pickedCard?.body.nick?.toLowerCase();
-  const poolNode = c.node?.id ?? (isFar(channel) ? farNode(channel) : undefined);
-  const namePool = lockedName ? qc.getQueryData<NamePool>(namePoolQ(poolNode).queryKey) : undefined;
-  const nameAvatar = namePool?.entries.find((e) => e.name.toLowerCase() === lockedName)?.avatar;
-  const avatar = pickedAvatar || pickedCard?.body.avatar || nameAvatar || c.avatar || entry?.avatar;
-  const effort = draftEffort(models, value, pickedEffort(models, value) || c.role?.effort || c.body.effort || "");
+  // A generic card put on it: its label and face (a picture uploaded on the card still over it).
+  const generic = pickedCard?.generic;
+  const title = generic?.name ?? (!c.role && c.body.model && entry && knownModel(entry.value) ? entry.name : c.name);
+  const avatar = pickedAvatar || pickedCard?.body.avatar || generic?.avatar || c.avatar || entry?.avatar;
+  // The effort it starts at: the one set on this card, else its role's, else the level last picked
+  // for its model, else its last start's, else the agent's default.
+  const [mine, setMine] = useState("");
+  const effort = draftEffort(models, value, mine || c.role?.effort || pickedEffort(models, value) || c.body.effort || "");
   const withState = (level: string, cwdPlace?: string, nextAvatar?: string): Card => {
     const pickedModel = !c.role && entry && knownModel(entry.value) ? entry.value : c.body.model;
     const av = nextAvatar ?? pickedAvatar ?? pickedCard?.body.avatar ?? c.body.avatar;
@@ -1332,14 +1366,16 @@ export function CardKey({
       ...c.body,
       ...(pickedCard?.body.nick ? { nick: pickedCard.body.nick } : {}),
       ...(pickedCard?.body.color ? { color: pickedCard.body.color } : {}),
+      ...(generic ? { role: generic.id } : {}),
       ...(av ? { avatar: av } : {}),
       ...(pickedModel ? { model: pickedModel } : {}),
       ...(level ? { effort: level } : {}),
       ...(cwdPlace ? { cwd: cwdPlace } : {}),
     };
-    return { ...c, name: title, avatar: nextAvatar ?? avatar, body };
+    return { ...c, generic, name: title, avatar: nextAvatar ?? avatar, body };
   };
   const setEffort = (level: string) => {
+    setMine(level);
     notePicked(qc, c.agent, value, level, models);
     if (on) retune(withState(level, pickedDir?.place));
   };
@@ -1546,6 +1582,19 @@ export function CardKey({
           <ChevronDown size={10} className={cn("shrink-0 text-ink-3 transition-transform duration-(--dur-1)", naming && "rotate-180")} aria-hidden />
         </button>
       )}
+      {held && !on && (
+        <span
+          data-card-held=""
+          className={cn(
+            "absolute z-10 flex items-center rounded-full bg-paper/92 text-ink-3 shadow-[0_1px_4px_rgba(0,0,0,0.14),0_0_0_0.5px_var(--edge)]",
+            phone ? "top-7 right-2 h-5 max-w-[76px] px-1.5 text-[10.5px]" : "top-11 right-2.5 h-6 max-w-[84px] px-2 text-[11px]",
+          )}
+        >
+          <span dir="auto" className="min-w-0 truncate">
+            {t("hand.held", { name: c.role!.agentName! })}
+          </span>
+        </span>
+      )}
       <button
         type="button"
         data-card-avatar=""
@@ -1691,23 +1740,11 @@ function nameHue(name: string): number {
   return (h >>> 0) % 360;
 }
 
-/** Candidate name card shown behind the pixel-locked Agent card while swapping its name in-hand. */
-function NameHandCard({
-  candidate,
-  current,
-  phone,
-  onPick,
-}: {
-  candidate: NameCandidate;
-  current: boolean;
-  phone: boolean;
-  onPick: () => void;
-}) {
-  const { entry, group, taken } = candidate;
-  const tint = cardTint(nameHue(entry.name), entry.color);
+/** A name the card being named may take, a card behind it: the name on a band of the colour its
+ *  letters give; 自定 under a name added (not built in); 当前 on the one it has. */
+function NameHandCard({ entry, current, phone, onPick }: { entry: NamePoolEntry; current: boolean; phone: boolean; onPick: () => void }) {
+  const tint = cardTint(nameHue(entry.name));
   const monogram = Array.from(entry.name.trim()).slice(0, 2).join("");
-  const isPickGroup = group.mode === "pick" || entry.random === false;
-  const groupLabel = group.name || t("names.default");
   return (
     <button
       type="button"
@@ -1716,12 +1753,12 @@ function NameHandCard({
       onClick={onPick}
       style={{ "--tint": tint } as CSSProperties}
       className={cn(
-        "group/nc g-press relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30",
+        "group/nc g-press relative flex shrink-0 cursor-pointer flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30",
         phone ? "h-45 w-35 p-3" : "h-53 w-41 p-3.5",
         CARD_TRANS,
         current
-          ? "cursor-pointer shadow-[0_6px_16px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]"
-          : "cursor-pointer shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.15),0_0_0_0.5px_var(--edge)]",
+          ? "shadow-[0_6px_16px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]"
+          : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.15),0_0_0_0.5px_var(--edge)]",
       )}
     >
       <span
@@ -1741,94 +1778,47 @@ function NameHandCard({
       >
         <Check size={phone ? 11 : 13} strokeWidth={3} />
       </span>
-      <span
-        className={cn(
-          "relative mb-auto grid place-items-center overflow-hidden rounded-face bg-paper font-semibold shadow-[0_0_0_0.5px_var(--edge)]",
-          phone ? "size-11 text-[15px]" : "size-13 text-[17px]",
-        )}
-        style={{ color: entry.color ? colorVar(entry.color) : "var(--ink)" }}
-      >
-        {entry.avatar ? <img src={entry.avatar} alt="" loading="lazy" className="size-full object-cover" /> : monogram}
+      <span className={cn("relative mb-auto grid place-items-center overflow-hidden rounded-face bg-paper font-semibold text-ink shadow-[0_0_0_0.5px_var(--edge)]", phone ? "size-11 text-[15px]" : "size-13 text-[17px]")}>
+        {monogram}
       </span>
-      <span className={cn("relative block shrink-0 truncate font-semibold", phone ? "text-[14px] leading-4.5" : "text-[15px] leading-5")}>
-        {entry.color ? <Marked color={entry.color}>{entry.name}</Marked> : entry.name}
-      </span>
-      <small className="relative mt-0.5 block truncate text-[11.5px] leading-4 text-ink-3">{groupLabel}</small>
-      <span className="relative mt-2 flex flex-wrap items-center gap-1">
-        {current ? (
-          <span className="rounded-full bg-fill-2 px-1.5 py-0.5 text-[10.5px] font-medium text-ink">{t("hand.current")}</span>
-        ) : taken ? (
-          <span className="rounded-full bg-fill-2 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-3">{t("hand.taken")}</span>
-        ) : (
-          <span className={cn("rounded-full px-1.5 py-0.5 text-[10.5px] font-medium", isPickGroup ? "bg-[color-mix(in_srgb,var(--tint)_22%,var(--paper))] text-ink" : "bg-fill-2 text-ink-3")}>
-            {t(isPickGroup ? "names.pick" : "names.auto")}
-          </span>
-        )}
+      <span className={cn("relative block shrink-0 truncate font-semibold", phone ? "text-[14px] leading-4.5" : "text-[15px] leading-5")}>{entry.name}</span>
+      <small className="relative mt-0.5 block min-h-4 truncate text-[11.5px] leading-4 text-ink-3">{entry.builtin ? "" : t("names.custom")}</small>
+      <span className="relative mt-2 flex min-h-5 items-center gap-1">
+        {current && <span className="rounded-full bg-fill-2 px-1.5 py-0.5 text-[10.5px] font-medium text-ink">{t("hand.current")}</span>}
       </span>
     </button>
   );
 }
 
-/** The same categories as the profile library, without disabled categories. */
-function HandNameBar({
-  groups,
-  hasCustom,
-  activeGroup,
-  onBack,
-  onGroup,
-}: {
-  groups: readonly NamePoolGroup[];
-  hasCustom: boolean;
-  activeGroup: string;
-  onBack: () => void;
-  onGroup: (group: string) => void;
-}) {
+/** Under the hand while a card is named: back; 换一批 (another draw of the names, where there are
+ *  more than shown); a kind's card's, the generic role cards to put on it (pressed again, taken off). */
+function HandNameBar({ onBack, onMore, generics, on, put }: { onBack: () => void; onMore?: () => void; generics: readonly Role[]; on?: string; put: (g: Role) => void }) {
   return (
-    <div
-      data-hand-name-bar=""
-      className="no-bar pointer-events-auto mt-3 flex max-w-full shrink-0 items-center gap-1.5 overflow-x-auto px-4 py-1"
-    >
+    <div data-hand-name-bar="" className="no-bar pointer-events-auto mt-3 flex max-w-full shrink-0 items-center gap-1.5 overflow-x-auto px-4 py-1">
       <button type="button" data-name-back="" onClick={onBack} className={DRILL_BACK}>
         <ChevronLeft size={14} className="shrink-0" aria-hidden />
         <span>{t("hand.back")}</span>
       </button>
-      {!hasCustom ? (
-        <span
-          data-name-group="__all__"
-          className="flex h-8 shrink-0 items-center rounded-full border border-ink/20 bg-paper px-3 text-[12.5px] font-medium text-ink shadow-[0_1px_4px_rgba(0,0,0,0.08)]"
-        >
-          {t("hand.mixAll")}
-        </span>
-      ) : (
-        <>
-          <button
-            type="button"
-            data-name-group="__all__"
-            aria-pressed={activeGroup === "__all__"}
-            onClick={() => onGroup("__all__")}
-            className={cn(DRILL_CHIP, activeGroup === "__all__" && "border-ink/25 bg-paper text-ink shadow-[0_1px_5px_rgba(0,0,0,0.1)]")}
-          >
-            <span>{t("hand.pickAndMix")}</span>
-          </button>
-          {groups.map((g) => {
-            const on = activeGroup === g.name;
-            const isPick = (g.mode ?? "auto") === "pick";
-            return (
-              <button
-                key={g.name || "__default__"}
-                type="button"
-                data-name-group={g.name}
-                aria-pressed={on}
-                onClick={() => onGroup(g.name)}
-                className={cn(DRILL_CHIP, on && "border-ink/25 bg-paper text-ink shadow-[0_1px_5px_rgba(0,0,0,0.1)]")}
-              >
-                {isPick && <span className="size-1.5 shrink-0 rounded-full bg-ink/55" aria-hidden />}
-                <span>{g.name || t("names.default")}</span>
-              </button>
-            );
-          })}
-        </>
+      {onMore && (
+        <button type="button" data-name-more="" onClick={onMore} className={DRILL_CHIP}>
+          <Shuffle size={13} className="shrink-0" aria-hidden />
+          <span>{t("hand.moreNames")}</span>
+        </button>
       )}
+      {generics.map((g) => (
+        <button
+          key={g.id}
+          type="button"
+          data-generic={g.id}
+          aria-pressed={on === g.id}
+          onClick={() => put(g)}
+          className={cn(DRILL_CHIP, "pl-1.5", on === g.id && "border-ink/25 bg-paper text-ink shadow-[0_1px_5px_rgba(0,0,0,0.1)]")}
+        >
+          <RoleFace role={g} size={20} />
+          <span className="max-w-32 truncate">{g.name}</span>
+          {on === g.id && <Check size={13} strokeWidth={2.5} className="shrink-0" aria-hidden />}
+        </button>
+      ))}
     </div>
   );
 }

@@ -573,6 +573,8 @@ func (b satoriBackend) Fault(err error) (int, string) {
 		return http.StatusConflict, "offline" // another Iridium's channel, that one not reached
 	case errors.Is(err, store.ErrNickTaken):
 		return http.StatusConflict, "nick_taken"
+	case errors.Is(err, errRoleAmbiguous):
+		return http.StatusConflict, "role_ambiguous"
 	case errors.Is(err, relay.ErrNoMention):
 		return http.StatusUnprocessableEntity, "no_such_member" // an agent's <at> of no one
 	case errors.Is(err, session.ErrNotFound):

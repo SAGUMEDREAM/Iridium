@@ -22,7 +22,6 @@ import type {
   NamePool,
   NamePoolAdd,
   NamePoolAddResult,
-  NamePoolGroup,
   NamePoolRemove,
   NamePoolRemoveResult,
   FolderReply,
@@ -805,8 +804,6 @@ export const api = {
 
   // --- automatic agent name pool (ir utils names) ---
   namePool: (node?: string) => get<NamePool>(namesPath(node)),
-  setNamePoolGroup: (group: NamePoolGroup, node?: string) => write<NamePool>("POST", namesPath(node, "/groups"), group),
-  removeNamePoolGroup: (name: string, node?: string) => write<NamePool>("DELETE", namesPath(node, "/groups"), { name }),
   addNamePool: (body: NamePoolAdd, node?: string) => write<NamePoolAddResult>("POST", namesPath(node), body),
   removeNamePool: (names: string[], node?: string) => write<NamePoolRemoveResult>("DELETE", namesPath(node), { names } satisfies NamePoolRemove),
 

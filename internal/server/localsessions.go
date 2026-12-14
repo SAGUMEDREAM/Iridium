@@ -314,9 +314,12 @@ func (l localSessions) PatchAgent(ctx context.Context, id string, p sessions.Age
 	}
 	var roleName, rolePersona string
 	if p.Role != nil && *p.Role != "" {
-		r, ok := s.roleBy(*p.Role)
-		if !ok || l.allowsRole != nil && !l.allowsRole(r) {
+		r, err := s.roleBy(*p.Role)
+		if errors.Is(err, errNoRole) || err == nil && l.allowsRole != nil && !l.allowsRole(r) {
 			return fmt.Errorf("%w: no role %q", session.ErrBadRequest, *p.Role)
+		}
+		if err != nil {
+			return err
 		}
 		roleName, rolePersona = r.Name, s.st.Profile(store.RoleProfileKey(r.ID)).Persona
 	}

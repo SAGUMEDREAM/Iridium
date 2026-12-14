@@ -95,18 +95,67 @@ func TestRecallAndRoles(t *testing.T) {
 	if len(roles) != 1 || role.Name != "claude" || role.Persona != "updated persona" {
 		t.Errorf("kept over: %+v; %+v", role, roles)
 	}
-	// Kept again, new: a name of its own.
+	// Kept again, new: the same label. A label two cards have names neither; an id or an agentName does.
 	var again api.Role
 	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: first}, &again)
-	if again.Name != "claude-2" || again.ID == role.ID {
+	if again.Name != "claude" || again.ID == role.ID {
 		t.Errorf("kept again: %+v", again)
+	}
+	if code := l.createFault(409, "web", api.NewSession{Role: "Claude", Cwd: atHost(l.work)}); code != "role_ambiguous" {
+		t.Errorf("an ambiguous label: %q", code)
+	}
+	var e api.Error
+	l.want(409, "web", "PATCH", "/v1/internal/roles/claude", api.RolePatch{Color: new(api.ColorRed)}, &e)
+	if e.Code != "role_ambiguous" || !strings.Contains(e.Message, role.ID) || !strings.Contains(e.Message, again.ID) {
+		t.Errorf("an ambiguous label: %+v", e)
+	}
+	l.want(200, "web", "PATCH", "/v1/internal/roles/"+again.ID, api.RolePatch{AgentName: new("Kaze")}, nil)
+	l.want(409, "web", "PATCH", "/v1/internal/roles/"+role.ID, api.RolePatch{AgentName: new("kaze")}, &e)
+	if e.Code != "agent_name_taken" {
+		t.Errorf("an agentName twice: %+v", e)
+	}
+	l.want(200, "web", "PATCH", "/v1/internal/roles/kaze", api.RolePatch{Color: new(api.ColorRed)}, &again)
+	if again.Color != api.ColorRed {
+		t.Errorf("by its agentName: %+v", again)
 	}
 	// The card gone, the sessions keep their own persona.
 	l.want(200, "web", "DELETE", "/v1/internal/roles/"+role.ID, nil, nil)
+	l.want(200, "web", "PATCH", "/v1/internal/roles/claude", api.RolePatch{Color: new(api.ColorBlue)}, nil)
 	l.want(200, "agent-in:"+third, "GET", "/v1/internal/self", nil, &p)
 	if p.Persona != "updated persona" {
 		t.Errorf("after role delete: %+v", p)
 	}
 	// No route makes a session a role's, or none's.
 	l.want(404, "web", "DELETE", "/v1/internal/sessions/"+third+"/role", nil, nil)
+}
+
+// A generic role card (no agent) keeps no model or effort; a start as it names the agent, and takes
+// the card's label, persona and agentName. A bound card made generic drops what it ran with.
+func TestGenericRole(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	l.s.ch.GiveName = nil
+	const path = "/v1/internal/roles"
+	var role api.Role
+	l.want(200, "web", "POST", path, api.NewRole{Role: api.Role{Name: "Scout", AgentName: "Kaze", Model: "haiku", Effort: "high", Persona: "look around"}}, &role)
+	if role.Agent != "" || role.Model != "" || role.Effort != "" || role.AgentName != "Kaze" {
+		t.Fatalf("generic card: %+v", role)
+	}
+	var e api.Error
+	l.wantSat(400, "web", "channel.create", createBody(api.NewSession{Role: role.ID, Cwd: atHost(l.work)}), &e)
+	if !strings.Contains(e.Message, "has no agent") {
+		t.Fatalf("no agent: %+v", e)
+	}
+	id := l.agentOf(l.create(200, "web", api.NewSession{Role: "Scout", Agent: api.AgentClaude, Cwd: atHost(l.work)}))
+	self := l.s.selfText(id)
+	if self.Name != "Kaze" || self.Role != "Scout" || self.Persona != "look around" || self.Agent != string(api.AgentClaude) {
+		t.Fatalf("started as the generic card: %+v", self)
+	}
+	var bound api.Role
+	l.want(200, "web", "POST", path, api.NewRole{Role: api.Role{Name: "Coder", Agent: api.AgentCodex, Model: "gpt-6.3-astra", Effort: "high"}}, &bound)
+	var generic api.Role
+	l.want(200, "web", "PATCH", path+"/"+bound.ID, api.RolePatch{Agent: new(api.Agent("")), Model: new("x")}, &generic)
+	if generic.Agent != "" || generic.Model != "" || generic.Effort != "" || generic.Name != "Coder" {
+		t.Fatalf("made generic: %+v", generic)
+	}
 }

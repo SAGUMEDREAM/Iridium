@@ -122,7 +122,7 @@ export function rolesBoardAhead() {
   void queryClient.fetchQuery(agentsQ).then(
     (infos) => {
       const roles = queryClient.getQueryData<Role[]>(["roles", getCarried<number>("roles") ?? 0]) ?? [];
-      const kinds = new Set([...((infos as AgentInfo[] | null) ?? []).filter((a) => !a.missing).map((a) => a.agent), ...roles.map((r) => r.agent)]);
+      const kinds = new Set([...((infos as AgentInfo[] | null) ?? []).filter((a) => !a.missing).map((a) => a.agent), ...roles.map((r) => r.agent).filter(Boolean)]);
       for (const k of kinds) void queryClient.prefetchQuery(choicesQ(k, HERE));
     },
     () => {},

@@ -376,14 +376,14 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 	return id, nil
 }
 
-// farRoleID resolves ref (a peer role ID or name) to its canonical role ID on app.
+// farRoleID resolves ref (a peer role's ID, agentName or label, roleIn) to its ID on app.
 func (s *Server) farRoleID(ctx context.Context, c caller, app, ref string) string {
 	var rs []api.Role
 	if err := s.nodeGet(ctx, c, app, "/v1/internal/roles", &rs); err != nil {
 		return ""
 	}
-	r, ok := roleIn(rs, ref, func(r api.Role) (string, string) { return r.ID, r.Name })
-	if !ok {
+	r, err := roleIn(rs, ref)
+	if err != nil {
 		return ""
 	}
 	return r.ID

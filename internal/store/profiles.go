@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -260,11 +261,13 @@ func (s *Store) SetProfileTold(session, channel, told string) error {
 
 // ---- roles ----
 
-// Role is a card kept to start sessions from: Name is the card's own; its intro, persona, face and
-// background are the profile under RoleProfileKey(ID). Model, Effort and Preset (dsh's) are what
-// its sessions start with unless told otherwise (kumo, 2026-12-08: the effort too); no mode.
-// Attach: the key they start with pressed (api.NewSession.Attach: Claude's UltraCode, a dsh
-// plugin's; "" none). Color: its card's tag. AgentName: a preferred session name.
+// Role is a card kept to start sessions from: Name is its label (职位; cards may share one); its
+// intro, persona, face and background are the profile under RoleProfileKey(ID). AgentName: the
+// name its agents go by, reserved for them (no draw gives it; one card alone keeps it). Agent ""
+// is a generic card: it names no agent, model, effort, preset or key, and goes on an agent picked
+// elsewhere. Model, Effort and Preset (dsh's) are what a bound card's sessions start with unless
+// told otherwise (kumo, 2026-12-08: the effort too); no mode. Attach: the key they start with
+// pressed (api.NewSession.Attach: Claude's UltraCode, a dsh plugin's; "" none). Color: its card's tag.
 type Role struct {
 	ID        string
 	Name      string
@@ -279,10 +282,10 @@ type Role struct {
 	Created   int64
 }
 
-// ErrRoleName: another role has the name.
-var ErrRoleName = errors.New("another role has the name")
+// ErrAgentName: another role card keeps the agentName.
+var ErrAgentName = errors.New("another role card keeps that agentName")
 
-// PutRole writes r, in place of the one with its id; ErrRoleName if another has its name.
+// PutRole writes r, in place of the one with its id; ErrAgentName if another keeps its agentName.
 func (s *Store) PutRole(r Role) error {
 	if r.Created == 0 {
 		r.Created = now()
@@ -292,7 +295,7 @@ func (s *Store) PutRole(r Role) error {
 			effort = excluded.effort, preset = excluded.preset, attach = excluded.attach, color = excluded.color, sort = excluded.sort`,
 		r.ID, r.Name, r.AgentName, r.Agent, r.Model, r.Effort, r.Preset, r.Attach, r.Color, r.Sort, r.Created)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
-		return ErrRoleName
+		return fmt.Errorf("%q: %w", r.AgentName, ErrAgentName)
 	}
 	return err
 }

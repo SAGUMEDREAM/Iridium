@@ -1208,6 +1208,8 @@ func (s *Server) error(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNickTaken):
 		refuse(w, http.StatusConflict, "nick_taken", err.Error())
+	case errors.Is(err, errRoleAmbiguous):
+		refuse(w, http.StatusConflict, "role_ambiguous", err.Error())
 	case errors.Is(err, session.ErrNotFound):
 		refuse(w, http.StatusUnprocessableEntity, "no_such_session", err.Error())
 	case errors.Is(err, transcript.ErrNoBlock):

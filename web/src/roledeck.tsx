@@ -1,4 +1,5 @@
-// Shared card sizes and navigation for the two independent strips in Settings.
+// The roles' page's parts (roleboard.tsx, namepool.tsx): the strip of cards, its heading and
+// filters, the + card, a card's page and its lines.
 import { ChevronLeft, LockKeyhole, Plus } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { t } from "./i18n";
@@ -135,7 +136,7 @@ export function NewCard({ label, small, onClick }: { label: string; small: boole
   );
 }
 
-/** One upload and crop path for both templates and names. */
+/** A card's face: uploaded, cropped, saved. */
 export function usePortrait(avatar: string | undefined, fallback: ReactNode, save: (value: string) => Promise<boolean> | void) {
   const file = useRef<HTMLInputElement>(null);
   const [picture, setPicture] = useState("");
@@ -198,11 +199,11 @@ export function usePortrait(avatar: string | undefined, fallback: ReactNode, sav
   return { editor, face, pending: busy || !!picture };
 }
 
-/** The page of one role, or of one being made. A computer's: back at the top left, the large card
- *  at the left, what it is at its right, the name its first line. A phone's (kumo, 2026-12-08: the
+/** The page of one role, or of one being made (or the names': no card). A computer's: back at the
+ *  top left, the large card at the left, what it is at its right, the name its first line. A phone's (kumo, 2026-12-08: the
  *  large card took half the screen, the name twice): head (a small face and the name as a title)
  *  over one column of the lines; the phone's band over the window is back. */
-export function Page({ card, head, tail, children }: { card: ReactNode; head: ReactNode; tail?: ReactNode; children: ReactNode }) {
+export function Page({ card, head, tail, children }: { card?: ReactNode; head: ReactNode; tail?: ReactNode; children: ReactNode }) {
   const phone = useMedia(PHONE);
   if (phone)
     return (
@@ -238,7 +239,7 @@ export function Page({ card, head, tail, children }: { card: ReactNode; head: Re
         {tail}
       </div>
       <div className="mx-auto flex max-w-[920px] flex-col items-start gap-8 px-6 pt-2 pb-10 @[680px]:flex-row @[840px]:gap-12 @[840px]:px-10">
-        <div className="w-56 shrink-0 @[680px]:sticky @[680px]:top-16 @[840px]:w-60">{card}</div>
+        {card && <div className="w-56 shrink-0 @[680px]:sticky @[680px]:top-16 @[840px]:w-60">{card}</div>}
         <div className="flex w-full min-w-0 flex-1 flex-col">{children}</div>
       </div>
     </div>

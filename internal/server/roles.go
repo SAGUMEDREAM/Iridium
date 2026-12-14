@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -23,12 +22,13 @@ import (
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
-// Roles (docs/channels.md "角色"): an agent, a model, an effort, dsh's preset, a start key
-// (UltraCode) and a card kept to start sessions from (kumo, 2026-12-08: a quick preset for starting
-// an agent); no mode, which is the task's (otae, 2026-11-21). A role is only that shortcut
-// (kumo, 2026-12-06): a session started from one takes copies of its card and its memory, and is
-// independent from then on. AgentName is a preference for new sessions. 存为角色 copies
-// a session's onto a new card or one chosen.
+// Roles (docs/channels.md "角色"): a card kept to start sessions from (a label, a persona, a face, a
+// colour, an agentName its agents go by) and, on a bound card, an agent, a model, an effort, dsh's
+// preset and a start key (UltraCode) (kumo, 2026-12-08: a quick preset for starting an agent); a
+// generic card (no agent) goes on an agent picked elsewhere. No mode, which is the task's (otae,
+// 2026-11-21). A role is only that shortcut (kumo, 2026-12-06): a session started from one takes
+// copies of its card and its memory, and is independent from then on. 存为角色 copies a
+// session's onto a new card or one chosen.
 
 func (s *Server) roleRoutes(mux *http.ServeMux) {
 	// Readers (local users, guild guests, linked peers within offered agents) read roles;
@@ -69,26 +69,72 @@ func (s *Server) roleOut(r store.Role) api.Role {
 	return out
 }
 
-// roleIn finds the role ref names in rs: exact ID first, then case-insensitive Name.
-func roleIn[T any](rs []T, ref string, key func(T) (id, name string)) (T, bool) {
+var (
+	// errNoRole: no role card is the one a ref names.
+	errNoRole = errors.New("no such role")
+	// errRoleAmbiguous: a ref names several role cards by their label (409 role_ambiguous).
+	errRoleAmbiguous = errors.New("matches several role cards")
+)
+
+// roleIn finds the role ref names in rs: its ID; else the one whose agentName it is (one card alone
+// keeps one); else the one whose label it is (any case), errRoleAmbiguous where several have it.
+func roleIn(rs []api.Role, ref string) (api.Role, error) {
 	for _, r := range rs {
-		if id, _ := key(r); id == ref {
-			return r, true
+		if r.ID == ref {
+			return r, nil
 		}
 	}
 	for _, r := range rs {
-		if _, name := key(r); strings.EqualFold(name, ref) {
-			return r, true
+		if r.AgentName != "" && strings.EqualFold(r.AgentName, ref) {
+			return r, nil
 		}
 	}
-	var zero T
-	return zero, false
+	var named []api.Role
+	for _, r := range rs {
+		if strings.EqualFold(r.Name, ref) {
+			named = append(named, r)
+		}
+	}
+	switch len(named) {
+	case 0:
+		return api.Role{}, fmt.Errorf("%w %q (ir api GET internal/roles)", errNoRole, ref)
+	case 1:
+		return named[0], nil
+	}
+	ids := make([]string, len(named))
+	for i, r := range named {
+		ids[i] = r.ID
+		if r.AgentName != "" {
+			ids[i] += " (" + r.AgentName + ")"
+		}
+	}
+	return api.Role{}, fmt.Errorf("role %q %w: %s; use the id", ref, errRoleAmbiguous, strings.Join(ids, ", "))
 }
 
-// roleBy is the role ref names: its id, or its name.
-func (s *Server) roleBy(ref string) (store.Role, bool) {
-	rs, _ := s.st.Roles()
-	return roleIn(rs, ref, func(r store.Role) (string, string) { return r.ID, r.Name })
+// roleBy is the role ref names (roleIn).
+func (s *Server) roleBy(ref string) (store.Role, error) {
+	rs, err := s.st.Roles()
+	if err != nil {
+		return store.Role{}, err
+	}
+	cards := make([]api.Role, len(rs))
+	for i, r := range rs {
+		cards[i] = api.Role{ID: r.ID, Name: r.Name, AgentName: r.AgentName}
+	}
+	r, err := roleIn(cards, ref)
+	if err != nil {
+		return store.Role{}, err
+	}
+	return rs[slices.IndexFunc(rs, func(x store.Role) bool { return x.ID == r.ID })], nil
+}
+
+// roleRefFault answers with what roleBy found wrong.
+func (s *Server) roleRefFault(w http.ResponseWriter, err error) {
+	if errors.Is(err, errNoRole) {
+		refuse(w, http.StatusNotFound, "not_found", err.Error())
+		return
+	}
+	s.error(w, err)
 }
 
 func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
@@ -161,7 +207,7 @@ func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
 	filterOffered := linked && q.Get("channel") == ""
 	out := make([]api.Role, 0, len(rs))
 	for _, x := range rs {
-		if filterOffered && !linkOffersAgent(l, x.Agent) {
+		if filterOffered && x.Agent != "" && !linkOffersAgent(l, x.Agent) {
 			continue
 		}
 		o := s.roleOut(x)
@@ -181,11 +227,12 @@ func roleModelKey(r store.Role) string {
 }
 
 func (s *Server) roleFace(w http.ResponseWriter, r *http.Request) {
-	fallback := ""
-	if role, ok := s.roleBy(r.PathValue("id")); ok {
-		fallback = roleModelKey(role)
+	role, err := s.roleBy(r.PathValue("id"))
+	if err != nil {
+		s.roleRefFault(w, err)
+		return
 	}
-	img, v, ok := s.face(store.RoleProfileKey(r.PathValue("id")), fallback)
+	img, v, ok := s.face(store.RoleProfileKey(role.ID), roleModelKey(role))
 	if !ok {
 		refuse(w, http.StatusNotFound, "not_found", "none")
 		return
@@ -195,8 +242,8 @@ func (s *Server) roleFace(w http.ResponseWriter, r *http.Request) {
 
 // roleFault answers with an error of a role's.
 func (s *Server) roleFault(w http.ResponseWriter, err error) {
-	if errors.Is(err, store.ErrRoleName) {
-		refuse(w, http.StatusConflict, "role_name", err.Error())
+	if errors.Is(err, store.ErrAgentName) {
+		refuse(w, http.StatusConflict, "agent_name_taken", err.Error())
 		return
 	}
 	s.error(w, err)
@@ -227,8 +274,11 @@ func (s *Server) roleFrom(r *store.Role, id string) error {
 // roleRuns says whether role r may keep what it starts with, as a start would take it (session
 // create): an effort its agent has (any where it names none: dsh's are its models'), a preset only
 // for an agent with presets (dsh's own list is asked at the start), a key of its start keys
-// (Manager.CheckPick).
+// (Manager.CheckPick). A generic card starts with nothing of its own.
 func (s *Server) roleRuns(r store.Role) error {
+	if r.Agent == "" {
+		return nil
+	}
 	info, _ := agents.Get(api.Agent(r.Agent))
 	if r.Effort != "" && len(info.Caps.Efforts) > 0 && !slices.Contains(info.Caps.Efforts, r.Effort) {
 		return fmt.Errorf("%w: %s has no effort %q (%s)", session.ErrBadRequest, info.Name, r.Effort, strings.Join(info.Caps.Efforts, ", "))
@@ -281,9 +331,9 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if req.Over != "" {
-			old, ok := s.roleBy(req.Over)
-			if !ok {
-				refuse(w, http.StatusNotFound, "not_found", "no such role")
+			old, err := s.roleBy(req.Over)
+			if err != nil {
+				s.roleRefFault(w, err)
 				return
 			}
 			was = &old
@@ -316,10 +366,10 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 			role.Attach = cmp.Or(role.Attach, was.Attach)
 		}
 		if role.Name == "" && far != nil {
-			role.Name = s.freeRoleName(cmp.Or(roleName(far.name), string(role.Agent)))
+			role.Name = cmp.Or(roleName(far.name), string(role.Agent))
 		}
 		if role.Name == "" {
-			role.Name = s.freeRoleName(cmp.Or(s.ch.Name(id), string(role.Agent)))
+			role.Name = cmp.Or(roleName(s.ch.Name(id)), string(role.Agent))
 		}
 	} else if req.Over != "" {
 		refuse(w, http.StatusBadRequest, "bad_request", "over: with session alone")
@@ -329,11 +379,17 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "bad_request", "invalid agentName")
 		return
 	}
-	if !deliver.ValidNick(role.Name) || role.Agent == "" {
-		refuse(w, http.StatusBadRequest, "bad_request", "name: letters, digits, _ and -, at most 32; agent: which agent it is")
+	if !deliver.ValidNick(role.Name) {
+		refuse(w, http.StatusBadRequest, "bad_request", "name: letters, digits, _ and -, at most 32")
 		return
 	}
-	if l, _, linked := s.turnLink(c); linked && !linkOffersAgent(l, role.Agent) {
+	if role.Agent == "" {
+		role.Model, role.Effort, role.Preset, role.Attach = "", "", "", ""
+	} else if _, ok := agents.Get(api.Agent(role.Agent)); !ok {
+		refuse(w, http.StatusBadRequest, "bad_request", "unknown agent")
+		return
+	}
+	if l, _, linked := s.turnLink(c); linked && role.Agent != "" && !linkOffersAgent(l, role.Agent) {
 		forbid(w, access.ErrManage)
 		return
 	}
@@ -444,19 +500,6 @@ func (s *Server) keepCard(ctx context.Context, id, key string, over bool) error 
 	return s.st.SetProfile(key, prof)
 }
 
-// freeRoleName is name, or name-2 (-3…) where a role has it (any case).
-func (s *Server) freeRoleName(name string) string {
-	rs, _ := s.st.Roles()
-	taken := func(n string) bool {
-		return slices.ContainsFunc(rs, func(r store.Role) bool { return strings.EqualFold(r.Name, n) })
-	}
-	out := name
-	for k := 2; taken(out); k++ {
-		out = name + "-" + strconv.Itoa(k)
-	}
-	return out
-}
-
 // strp is v as a patch's field: nil for none.
 func strp(v string) *string {
 	if v == "" {
@@ -472,12 +515,12 @@ func (s *Server) rolesChanged() {
 
 func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	role, ok := s.roleBy(r.PathValue("id"))
-	if !ok {
-		refuse(w, http.StatusNotFound, "not_found", "no such role")
+	role, err := s.roleBy(r.PathValue("id"))
+	if err != nil {
+		s.roleRefFault(w, err)
 		return
 	}
-	if l, _, linked := s.turnLink(c); linked && !linkOffersAgent(l, role.Agent) {
+	if l, _, linked := s.turnLink(c); linked && role.Agent != "" && !linkOffersAgent(l, role.Agent) {
 		forbid(w, access.ErrManage)
 		return
 	}
@@ -487,15 +530,15 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 	}
 	key := store.RoleProfileKey(role.ID)
 	if p.Agent != nil && string(*p.Agent) != role.Agent {
-		if _, ok := agents.Get(*p.Agent); !ok {
+		if _, ok := agents.Get(*p.Agent); !ok && *p.Agent != "" {
 			refuse(w, http.StatusBadRequest, "bad_request", "unknown agent")
 			return
 		}
-		if l, _, linked := s.turnLink(c); linked && !linkOffersAgent(l, string(*p.Agent)) {
+		if l, _, linked := s.turnLink(c); linked && *p.Agent != "" && !linkOffersAgent(l, string(*p.Agent)) {
 			forbid(w, access.ErrManage)
 			return
 		}
-		// Each agent has its own models, effort levels, presets and launch keys.
+		// Each agent has its own models, effort levels, presets and launch keys; a generic card none.
 		role.Agent = string(*p.Agent)
 		role.Model, role.Effort, role.Preset, role.Attach = "", "", "", ""
 	}
@@ -524,7 +567,7 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 		to   *string
 		from *string
 	}{{&role.Model, p.Model}, {&role.Effort, p.Effort}, {&role.Preset, p.Preset}, {&role.Attach, p.Attach}} {
-		if f.from != nil {
+		if f.from != nil && role.Agent != "" {
 			*f.to = *f.from
 		}
 	}
@@ -573,12 +616,12 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) roleDelete(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	role, ok := s.roleBy(r.PathValue("id"))
-	if !ok {
-		refuse(w, http.StatusNotFound, "not_found", "no such role")
+	role, err := s.roleBy(r.PathValue("id"))
+	if err != nil {
+		s.roleRefFault(w, err)
 		return
 	}
-	if l, _, linked := s.turnLink(c); linked && !linkOffersAgent(l, role.Agent) {
+	if l, _, linked := s.turnLink(c); linked && role.Agent != "" && !linkOffersAgent(l, role.Agent) {
 		forbid(w, access.ErrManage)
 		return
 	}
@@ -590,13 +633,14 @@ func (s *Server) roleDelete(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// asRole fills what req leaves unsaid from the role it names; the role, if it names one. Its
-// effort: req's, else the role's while the start keeps the role's model (another model may have
-// other levels), else the agent's own. Its start key (Attach): req's, else the role's while the
-// agent still has it (a plugin's keys come and go), given as the + panel gives one (create's
-// startPick: Claude's ultracode setting, a dsh pick kept for its launch, dropped there where not
-// for its preset). Its mode: req's or the agent's own (a role keeps none). A model, effort, preset
-// or key given as "-" (api.NoneOfRole): none of the role's, the agent's own (no key).
+// asRole fills what req leaves unsaid from the role it names; the role, if it names one. A generic
+// card (no agent) takes req's agent, model, effort, preset and key alone (req.Agent required). Of a
+// bound card, its effort: req's, else the role's while the start keeps the role's model (another
+// model may have other levels), else the agent's own. Its start key (Attach): req's, else the
+// role's while the agent still has it (a plugin's keys come and go), given as the + panel gives one
+// (create's startPick: Claude's ultracode setting, a dsh pick kept for its launch, dropped there
+// where not for its preset). Its mode: req's or the agent's own (a role keeps none). A model,
+// effort, preset or key given as "-" (api.NoneOfRole): none of the role's, the agent's own (no key).
 func (s *Server) asRole(req *api.NewSession) (*store.Role, error) {
 	none := map[*string]bool{}
 	for _, f := range []*string{&req.Model, &req.Effort, &req.Preset, &req.Attach} {
@@ -607,9 +651,18 @@ func (s *Server) asRole(req *api.NewSession) (*store.Role, error) {
 	if req.Role == "" {
 		return nil, nil
 	}
-	role, ok := s.roleBy(req.Role)
-	if !ok {
-		return nil, fmt.Errorf("%w: no role %q (ir api GET internal/roles)", session.ErrBadRequest, req.Role)
+	role, err := s.roleBy(req.Role)
+	if errors.Is(err, errNoRole) {
+		return nil, fmt.Errorf("%w: %w", session.ErrBadRequest, err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if role.Agent == "" {
+		if req.Agent == "" {
+			return nil, fmt.Errorf("%w: role %s has no agent; give agent (and model)", session.ErrBadRequest, role.Name)
+		}
+		return &role, nil
 	}
 	if req.Agent != "" && string(req.Agent) != role.Agent {
 		return nil, fmt.Errorf("%w: role %s is %s, not %s", session.ErrBadRequest, role.Name, role.Agent, req.Agent)
@@ -645,8 +698,8 @@ func (s *Server) userOf(c caller, via string) (string, bool) {
 }
 
 // carded gives session id, just made and not yet started, the card req asks for: its role's
-// card (copy; the role's name is not its name, docs/channels.md "角色"), then what
-// req itself gives. Its agent's first system prompt has it.
+// card (copy; the role's label is not its name, its agentName is, docs/channels.md "角色"), then
+// what req itself gives. Its agent's first system prompt has it.
 func (s *Server) carded(c caller, id string, req api.NewSession, role *store.Role) error {
 	key := store.ChannelProfileKey(id)
 	var preferred string
@@ -654,11 +707,8 @@ func (s *Server) carded(c caller, id string, req api.NewSession, role *store.Rol
 		preferred = role.AgentName
 		req.Color = cmp.Or(req.Color, api.Color(role.Color))
 	}
-	var portrait store.PoolAvatar
 	if req.ForChannel && (s.ch.GiveName == nil || req.Nick != "" || preferred != "" || req.Color != "") {
-		var err error
-		portrait, err = s.assignPoolNameAndColor(id, req, preferred)
-		if err != nil {
+		if err := s.assignPoolNameAndColor(id, req, preferred); err != nil {
 			return err
 		}
 	} else if req.Nick != "" {
@@ -679,7 +729,7 @@ func (s *Server) carded(c caller, id string, req api.NewSession, role *store.Rol
 			}
 		}
 	}
-	if req.Persona == "" && req.Avatar == "" && len(portrait.Image) == 0 {
+	if req.Persona == "" && req.Avatar == "" {
 		return nil
 	}
 	prof := s.st.Profile(key)
@@ -690,12 +740,7 @@ func (s *Server) carded(c caller, id string, req api.NewSession, role *store.Rol
 		}
 		prof.Persona = v
 	}
-	if req.Avatar == "" && len(portrait.Image) != 0 {
-		if err := s.st.PutAvatar(key, portrait.Image, portrait.Version); err != nil {
-			return err
-		}
-		prof.Avatar = ""
-	} else if _, err := s.setFace(c, key, &prof, strp(req.Avatar), place.Place{App: req.Computer, Path: req.Cwd}, ""); err != nil {
+	if _, err := s.setFace(c, key, &prof, strp(req.Avatar), place.Place{App: req.Computer, Path: req.Cwd}, ""); err != nil {
 		return err
 	}
 	return s.st.SetProfile(key, prof)
@@ -725,6 +770,7 @@ func kindHideKey(who, node string, agent api.Agent, model string) string {
 	return kindHidePrefix + who + ":" + scope + ":" + string(agent) + ":" + slot
 }
 
+// roleHideKey hides role card id of node (another Iridium's) from who's hand.
 func roleHideKey(who, node, role string) string {
 	return kindHidePrefix + who + ":" + node + ":role:" + role
 }

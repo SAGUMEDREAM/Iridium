@@ -54,9 +54,9 @@ If you still need approval or confirmation (e.g. to push or release), use the wa
 {{- end}}
 {{define "event-name-pool-low" -}}
 {{- if .Empty -}}
-Name pool{{if .Node}} on {{.Node}}{{end}} is empty{{if .Scope}} for {{.Scope}}{{end}}: pick a short name for yourself first (ir api PATCH internal/self name=<name>), then briefly explain in one sentence that Iridium normally draws random names for new agents from this pool, and ask whether they want you to fill it in a style or theme they like (ir utils --help{{if .Node}}; use --node {{.Node}}{{end}}) or archive old agents (ir api help agents/archive).
+Name pool{{if .Node}} on {{.Node}}{{end}} has no free name: pick a short name for yourself first (ir api PATCH internal/self name=<name>), then briefly explain in one sentence that Iridium draws random names for new agents from this pool, and ask whether they want you to add names in a style or theme they like (ir utils --help{{if .Node}}; use --node {{.Node}}{{end}}) or archive old agents (ir api help agents/archive).
 {{- else -}}
-Name pool{{if .Node}} on {{.Node}}{{end}} is low ({{.Left}} free{{if .Scope}} for {{.Scope}}{{end}}): briefly explain in one sentence that Iridium draws random names for new agents from this pool, and ask whether they want you to refill it in a style or theme they like (ir utils --help{{if .Node}}; use --node {{.Node}}{{end}}) or archive old agents (ir api help agents/archive).
+Name pool{{if .Node}} on {{.Node}}{{end}} is low ({{.Left}} free): briefly explain in one sentence that Iridium draws random names for new agents from this pool, and ask whether they want you to add names in a style or theme they like (ir utils --help{{if .Node}}; use --node {{.Node}}{{end}}) or archive old agents (ir api help agents/archive).
 {{- end -}}
 {{- end}}
 {{define "event-quota" -}}

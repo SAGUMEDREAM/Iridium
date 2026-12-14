@@ -163,7 +163,8 @@ export function AddAgents({ id, wake, setWake, done, tabs = [] }: { id: string; 
   const has = info?.filter((a) => !a.missing).map((a) => a.agent) ?? [];
   // The rows: the kinds it has, in the kinds' own order.
   const kinds = AGENTS.filter((k) => has.includes(k));
-  const roles = useRoles(farNode(id));
+  // The bound role cards; a generic one (no agent) is put on a kind's card in the empty channel's hand.
+  const roles = useRoles(farNode(id)).filter((r) => r.agent);
   const shown = roles;
   const { busy, add: rawAdd } = useAdd(id, wake, done);
   const add: typeof rawAdd = (agent, model, effort, preset, as, m, attach, who, cwd) =>
@@ -243,8 +244,8 @@ function RoleRow({ role, at, i, off, busy, add, wake, setWake }: { role: Role; a
   const pages = usePages();
   const held = useHeld();
   const asked = useQuery(choicesQ(role.agent, at)).data;
-  // The model's last pick takes precedence over the role's saved level.
-  const effort = draftEffort(asked, role.model ?? "", pickedEffort(asked, role.model ?? "") || role.effort || "");
+  // The role's own level, else the one last picked for its model.
+  const effort = draftEffort(asked, role.model ?? "", role.effort || pickedEffort(asked, role.model ?? ""));
   const shown = effort ? picked(role, { effort }) : role;
   const addRole = () => add(effort);
   const style = { "--i": i } as CSSProperties;
@@ -383,7 +384,7 @@ export function AgentLocationRow({ channel, app, done }: { channel: string; app?
 export function FarRows({ id, app, logins, wake, setWake, done }: { id: string; app: App; logins: Login[]; done?: () => void } & Waking) {
   const ch = isFar(id) ? id : undefined;
   const kinds = farShared(app, logins).filter((l) => !!farKind(l));
-  const roles = useRoles(app.id, ch);
+  const roles = useRoles(app.id, ch).filter((r) => r.agent);
   const farDir = useInviteDir(id, app.id);
   const { busy, add, addFar: rawAddFar } = useAdd(id, wake, done);
   const addFar: typeof rawAddFar = (appId, login, who, model, effort, preset, attach, as, cwd) =>

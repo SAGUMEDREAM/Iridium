@@ -867,15 +867,12 @@ func (s *Store) SetAgentCalled(session, name string) error {
 		if err := s.checkName(tx, ident.AgentOf(s.Node(), session), name); err != nil {
 			return err
 		}
-		return putAgentName(tx, session, name, name)
+		return putAgentName(tx, session, name)
 	})
 }
 
-func putAgentName(tx *sql.Tx, session, name, base string) error {
-	if _, err := tx.Exec(`INSERT INTO agent_names (session, name) VALUES (?, ?) ON CONFLICT (session) DO UPDATE SET name = excluded.name`, session, name); err != nil {
-		return err
-	}
-	_, err := tx.Exec(`UPDATE name_pool SET used_ever = 1 WHERE name = ?`, base)
+func putAgentName(tx *sql.Tx, session, name string) error {
+	_, err := tx.Exec(`INSERT INTO agent_names (session, name) VALUES (?, ?) ON CONFLICT (session) DO UPDATE SET name = excluded.name`, session, name)
 	return err
 }
 

@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -377,8 +378,11 @@ func TestMoveAgentProfile(t *testing.T) {
 	if rs, _ := s.Roles(); len(rs) != 1 || rs[0].Model != "flash" || rs[0].Effort != "high" || rs[0].Preset != "ptc" || rs[0].Attach != "omd.ultra.workflow" {
 		t.Errorf("the role as kept: %+v", rs)
 	}
-	if err := s.PutRole(Role{ID: "r2", Name: "Fish", Agent: "dsh"}); err != ErrRoleName {
+	if err := s.PutRole(Role{ID: "r2", Name: "Fish", AgentName: "Mio"}); err != nil {
 		t.Errorf("two roles of one name: %v", err)
+	}
+	if err := s.PutRole(Role{ID: "r3", Name: "Bird", AgentName: "mio"}); !errors.Is(err, ErrAgentName) {
+		t.Errorf("two roles of one agentName: %v", err)
 	}
 	// A session started as it: its last use noted, each login's own.
 	if u, err := s.RoleUses("p:a/x"); err != nil || len(u) != 0 {

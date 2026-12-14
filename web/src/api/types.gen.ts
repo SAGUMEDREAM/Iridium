@@ -3000,94 +3000,64 @@ export interface LinkConfirmation {
 // source: namepool.go
 
 /**
- * NamePoolGroup is a category in the shared pool. Mode controls automatic selection.
- * The empty string identifies the default group.
- */
-export interface NamePoolGroup {
-  name: string;
-  mode?: string; // auto, pick, off
-  previousName?: string; // rename on update
-}
-/**
- * NamePoolEntry is one name. Color belongs to the name, ActiveColor to its current holder.
+ * NamePoolEntry is one name of the pool: built in (Builtin) or added. Reserved: the name of the
+ * role card that keeps it as its agentName (no draw gives it). UsedEver: an agent went by it
+ * (archived ones too). Active: an agent or login goes by it now; Session, Agent, Model, ActiveColor
+ * and Role (its card's label) say whose.
  */
 export interface NamePoolEntry {
   name: string;
-  group?: string;
-  role?: string;
-  activeColor?: Color;
-  avatar?: string;
-  random: boolean;
-  scopes?: string[];
+  builtin?: boolean;
+  reserved?: string;
   usedEver?: boolean;
   active?: boolean;
   session?: string;
   agent?: Agent;
   model?: string;
-  color?: Color;
-  createdAt?: number /* int64 */;
+  activeColor?: Color;
+  role?: string;
 }
 /**
- * NamePool is GET /v1/internal/utils/names.
+ * NamePool is GET /v1/internal/utils/names. Free: the names a draw may give (not active, not reserved).
  */
 export interface NamePool {
   node?: string;
   entries: NamePoolEntry[];
-  groups: NamePoolGroup[];
   total: number /* int */;
   active: number /* int */;
   free: number /* int */;
 }
 /**
- * NamePoolItem updates just the supplied fields of one name. Use scope "*" for all agents.
- */
-export interface NamePoolItem {
-  previousName?: string;
-  avatar?: string;
-  random?: boolean;
-  name: string;
-  group?: string;
-  color?: Color;
-  scopes?: string[];
-}
-/**
- * NamePoolAdd is POST /v1/internal/utils/names: either a flat list with optional scopes,
- * or a scoped map {"*": [...], "claude": [...], "agy/gemini-*": [...]}.
- * Missing fields keep the existing values. Entries can override defaults per name.
+ * NamePoolAdd is POST /v1/internal/utils/names: names to add.
  */
 export interface NamePoolAdd {
-  avatar?: string;
-  random?: boolean;
-  group?: string;
-  color?: Color;
-  entries?: NamePoolItem[];
-  names?: string[];
-  scopes?: string[];
-  groups?: { [key: string]: string[]};
+  names: string[];
 }
 /**
- * NamePoolAddResult is the response of POST /v1/internal/utils/names.
+ * NamePoolAddResult is the response of POST /v1/internal/utils/names. Invalid: names no agent may
+ * go by, not added.
  */
 export interface NamePoolAddResult {
   node?: string;
   added: number /* int */;
-  updated: number /* int */;
   invalid?: string[];
   total: number /* int */;
   free: number /* int */;
 }
 /**
- * NamePoolRemove is DELETE /v1/internal/utils/names.
+ * NamePoolRemove is DELETE /v1/internal/utils/names: added names to take away (the built-in ones stay).
  */
 export interface NamePoolRemove {
   names: string[];
 }
 /**
- * NamePoolRemoveResult is the response of DELETE /v1/internal/utils/names.
+ * NamePoolRemoveResult is the response of DELETE /v1/internal/utils/names. Builtin: the built-in
+ * names asked for, not removed.
  */
 export interface NamePoolRemoveResult {
   node?: string;
   removed: number /* int */;
+  builtin?: string[];
   total: number /* int */;
   free: number /* int */;
 }
@@ -3271,14 +3241,16 @@ export interface MemberCard extends Profile {
   access?: MemberAccess;
 }
 /**
- * Role is a card kept to start sessions from (docs/channels.md "角色"): its name (its own, never
- * its sessions'), what it runs (Agent, its default Model, Effort and dsh's Preset), its card (Persona, Avatar as
+ * Role is a card kept to start sessions from (docs/channels.md "角色"): its name (a label, never
+ * its sessions'; cards may share one), what it runs (Agent, its default Model, Effort and dsh's
+ * Preset; Agent "": a generic card, none of these, for an agent picked at the start), its card (Persona, Avatar as
  * Profile's; no intro: what it does each of its sessions writes, otae, 2026-11-23). ModelName: the
  * model as shown. Effort: the thinking effort its sessions start at unless the start picks one
  * ("": the agent's own; kumo, 2026-12-08: a role is a quick preset, its effort with it). No mode.
  * Attach: the key its sessions start with pressed, as NewSession.Attach (one button's id of the
  * agent's AgentChoices.attached: Claude's "claude.ultracode", a dsh plugin's; "": none).
- * AgentName: preferred name when free, otherwise draw from the pool. Color: its card's tag. Used: when the caller
+ * AgentName: the name its agents go by, reserved for them (no draw gives it; one card alone keeps
+ * it); "": drawn from the pool. Color: its card's tag. Used: when the caller
  * last started a session as it (ms; its own, kumo, 2026-12-07), 0 never.
  */
 export interface Role {
@@ -3314,8 +3286,8 @@ export interface HostPersona {
 }
 /**
  * NewRole keeps a role (存为角色): from Session (its agent, model, effort, preset, start key and card as they
- * are now: copies; the session is none of the role's), else from the fields given (Name and
- * Agent at least). Over: the role (its ID or name) the session is kept as in place of what it
+ * are now: copies; the session is none of the role's), else from the fields given (Name at least;
+ * no Agent: a generic card). Over: the role (its ID, agentName or a name one card has) the session is kept as in place of what it
  * was (its name kept unless Name is given); "" a new one.
  */
 export interface NewRole extends Role {

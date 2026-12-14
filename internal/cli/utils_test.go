@@ -13,7 +13,6 @@ import (
 
 func TestUtilsNamesCLI(t *testing.T) {
 	t.Parallel()
-	var lastGroup api.NamePoolGroup
 	var lastAdd api.NamePoolAdd
 	var lastRemove api.NamePoolRemove
 	var lastNode string
@@ -28,19 +27,17 @@ func TestUtilsNamesCLI(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(api.NamePool{
 				Node: node, Total: 2, Active: 1, Free: 1,
 				Entries: []api.NamePoolEntry{
-					{Name: "Lumina", Scopes: []string{"agy/gemini-*"}, Active: true, Agent: api.AgentAgy, Model: "gemini-4-neon"},
-					{Name: "Sora", Scopes: nil, UsedEver: false},
+					{Name: "Lumina", Active: true, Agent: api.AgentAgy, Model: "gemini-4-neon"},
+					{Name: "Sora", Builtin: true, UsedEver: true},
+					{Name: "Kaze", Reserved: "Scout"},
 				},
 			})
-		case r.Method == "POST" && r.URL.Path == "/v1/internal/utils/names/groups":
-			_ = json.NewDecoder(r.Body).Decode(&lastGroup)
-			_ = json.NewEncoder(w).Encode(api.NamePool{Groups: []api.NamePoolGroup{lastGroup}})
 		case r.Method == "POST" && r.URL.Path == "/v1/internal/utils/names":
 			_ = json.NewDecoder(r.Body).Decode(&lastAdd)
 			_ = json.NewEncoder(w).Encode(api.NamePoolAddResult{Node: node, Added: 2, Total: 4, Free: 3})
 		case r.Method == "DELETE" && r.URL.Path == "/v1/internal/utils/names":
 			_ = json.NewDecoder(r.Body).Decode(&lastRemove)
-			_ = json.NewEncoder(w).Encode(api.NamePoolRemoveResult{Node: node, Removed: 1, Total: 3, Free: 2})
+			_ = json.NewEncoder(w).Encode(api.NamePoolRemoveResult{Node: node, Removed: 1, Builtin: []string{"Sora"}, Total: 3, Free: 2})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -66,48 +63,34 @@ func TestUtilsNamesCLI(t *testing.T) {
 	if code, out, _ := runCLI("utils", "--help"); code != 0 || !strings.Contains(out, "--node") {
 		t.Fatalf("help: code=%d out=%q", code, out)
 	}
-	// List with --free filter
-	if code, out, errOut := runCLI("utils", "names", "list", "--free"); code != 0 || !strings.Contains(out, "pool (Kumo-2):") || !strings.Contains(out, "Sora") || strings.Contains(out, "Lumina") {
+	// List with --free filter: neither active nor reserved.
+	if code, out, errOut := runCLI("utils", "names", "list", "--free"); code != 0 || !strings.Contains(out, "pool (Kumo-2):") ||
+		!strings.Contains(out, "free (used)") || strings.Contains(out, "Lumina") || strings.Contains(out, "Kaze") {
 		t.Fatalf("list --free: code=%d out=%q err=%q", code, out, errOut)
+	}
+	if code, out, _ := runCLI("utils", "names", "list"); code != 0 || !strings.Contains(out, "reserved by role Scout") || !strings.Contains(out, "active (agy/gemini-4-neon)") {
+		t.Fatalf("list: code=%d out=%q", code, out)
 	}
 	// List with --node before action
 	if code, out, errOut := runCLI("utils", "names", "--node", "StarFX-GServ", "list"); code != 0 || lastNode != "StarFX-GServ" || !strings.Contains(out, "pool (StarFX-GServ):") {
 		t.Fatalf("list --node before action: code=%d node=%q out=%q err=%q", code, lastNode, out, errOut)
 	}
-	// Add with --node and --for scope
-	if code, out, errOut := runCLI("utils", "names", "add", "--node", "StarFX-GServ", "--for", "agy/gemini-*", "Astra", "Vega"); code != 0 || lastNode != "StarFX-GServ" || !strings.Contains(out, "node StarFX-GServ: added 2") {
+	// Add with --node; commas and spaces split names.
+	if code, out, errOut := runCLI("utils", "names", "add", "--node", "StarFX-GServ", "Astra,Vega", "Rin"); code != 0 || lastNode != "StarFX-GServ" || !strings.Contains(out, "node StarFX-GServ: added 2") {
 		t.Fatalf("add: code=%d node=%q out=%q err=%q", code, lastNode, out, errOut)
 	}
-	if len(lastAdd.Names) != 2 || lastAdd.Names[0] != "Astra" || len(lastAdd.Scopes) != 1 || lastAdd.Scopes[0] != "agy/gemini-*" {
+	if strings.Join(lastAdd.Names, " ") != "Astra Vega Rin" {
 		t.Fatalf("add payload: %+v", lastAdd)
 	}
-	// Add with --groups JSON
-	lastAdd = api.NamePoolAdd{}
-	if code, _, errOut := runCLI("utils", "names", "add", "--groups", `{"*":["Mio"],"claude":["Ren"]}`); code != 0 || lastNode != "" {
-		t.Fatalf("add --groups: code=%d node=%q err=%q", code, lastNode, errOut)
+	if code, _, _ := runCLI("utils", "names", "add", "--for", "claude", "Ren"); code == 0 {
+		t.Fatal("add accepted an unknown flag")
 	}
-	if len(lastAdd.Groups["claude"]) != 1 || lastAdd.Groups["claude"][0] != "Ren" {
-		t.Fatalf("groups payload: %+v", lastAdd)
-	}
-	// Inline RGB commas belong to one name. An omitted scope must not reset a previous one.
-	lastAdd = api.NamePoolAdd{}
-	if code, _, stderr := runCLI("utils", "names", "add", "--group", "Band", "--color", "auto", "Tomori:#7BD,Anon:rgb(255, 136, 153)", "Rin"); code != 0 {
-		t.Fatal(stderr)
-	}
-	if lastAdd.Group == nil || *lastAdd.Group != "Band" || lastAdd.Color == nil || *lastAdd.Color != "" || lastAdd.Scopes != nil ||
-		len(lastAdd.Names) != 1 || lastAdd.Names[0] != "Rin" || len(lastAdd.Entries) != 2 ||
-		lastAdd.Entries[0].Color == nil || *lastAdd.Entries[0].Color != "#77bbdd" || lastAdd.Entries[1].Color == nil || *lastAdd.Entries[1].Color != "#ff8899" {
-		t.Fatalf("mixed names: %+v", lastAdd)
-	}
-	if code, _, stderr := runCLI("utils", "names", "group", "set", "Band", "--node", "Link", "--mode", "pick"); code != 0 || lastNode != "Link" ||
-		lastGroup != (api.NamePoolGroup{Name: "Band", Mode: "pick"}) {
-		t.Fatalf("group set: %d %s %+v %s", code, lastNode, lastGroup, stderr)
-	}
-	// Remove with --node
-	if code, out, errOut := runCLI("utils", "names", "remove", "--node", "StarFX-GServ", "Sora"); code != 0 || lastNode != "StarFX-GServ" || !strings.Contains(out, "node StarFX-GServ: removed 1") {
+	// Remove with --node: a built-in name is said not removed.
+	if code, out, errOut := runCLI("utils", "names", "remove", "--node", "StarFX-GServ", "Sora", "Tomori"); code != 0 || lastNode != "StarFX-GServ" ||
+		!strings.Contains(out, "node StarFX-GServ: removed 1") || !strings.Contains(errOut, "built-in, not removed: Sora") {
 		t.Fatalf("remove: code=%d node=%q out=%q err=%q", code, lastNode, out, errOut)
 	}
-	if len(lastRemove.Names) != 1 || lastRemove.Names[0] != "Sora" {
+	if strings.Join(lastRemove.Names, " ") != "Sora Tomori" {
 		t.Fatalf("remove payload: %+v", lastRemove)
 	}
 }

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { NamePool, Role } from "../src/api/types.gen";
 import { Hand, type Card } from "../src/chat/channel/hand";
-import { drawHandIdentity, handNameCandidates, handNameGroups } from "../src/chat/channel/handname";
+import { drawHandIdentity, handNameCandidates, moreNames } from "../src/chat/channel/handname";
 import { HandPickChips } from "../src/chat/channel/handpicks";
 import { dropPicks, takePicks, toggle, usePicks } from "../src/chat/channel/picks";
 import { t } from "../src/i18n";
@@ -49,100 +49,56 @@ function stubRO(width = 960) {
   };
 }
 
-test("drawHandIdentity respects role.agentName, scope priority, pick/off exclusion, color dedup, and suffix fallback", () => {
-  const pool: NamePool = {
-    total: 6,
-    active: 1,
-    free: 5,
-    groups: [
-      { name: "", mode: "auto" },
-      { name: "干员", mode: "pick" },
-      { name: "停用", mode: "off" },
-      { name: "重名", mode: "auto" },
-    ],
-    entries: [
-      { random: true, name: "PickOnly", group: "干员", color: "#c8393e" },
-      { random: true, name: "OffOnly", group: "停用", color: "#2d7ad8" },
-      { random: true, name: "ModelExact", group: "", color: "#1a8f5e", scopes: ["claude/opus*"] },
-      { random: true, name: "AgentMatch", group: "", color: "#b4690e", scopes: ["claude"] },
-      { random: true, name: "Universal", group: "", color: "#7c4dff" },
-      { random: true, name: "Clone", group: "重名", color: "#0088a3", active: true },
-    ],
-  };
+/** A pool of these names (ir utils names), as the server answers it. */
+const poolOf = (entries: { name: string; builtin?: boolean; reserved?: string; active?: boolean }[]) =>
+  ({ entries, total: entries.length, active: entries.filter((e) => e.active).length, free: entries.filter((e) => !e.active).length }) as unknown as NamePool;
 
-  // 1. Role preferred agentName wins when free.
-  const pref = drawHandIdentity(
-    pool,
-    { agent: "claude", model: "opus-4", role: { id: "r1", name: "指挥", agent: "claude", agentName: "PickOnly" } as Role },
-    [],
-  );
-  expect(pref).toEqual({ nick: "PickOnly", color: "#c8393e" });
-
-  // 2. Scope priority: model-specific beats agent-specific and universal; pick/off excluded.
-  const tier0 = drawHandIdentity(pool, { agent: "claude", model: "opus-4" }, []);
-  expect(tier0).toEqual({ nick: "ModelExact", color: "#1a8f5e" });
-
-  // 3. Avoids already-picked names and falls through to agent-specific tier.
-  const tier1 = drawHandIdentity(pool, { agent: "claude", model: "opus-4" }, [{ nick: "ModelExact", color: "#1a8f5e" }]);
-  expect(tier1).toEqual({ nick: "AgentMatch", color: "#b4690e" });
-
-  // Once all eligible bases are taken, model priority applies to repeats.
-  const suffix = drawHandIdentity(
-    pool,
-    { agent: "claude", model: "opus-4" },
-    [
-      { nick: "ModelExact", color: "#1a8f5e" },
-      { nick: "AgentMatch", color: "#b4690e" },
-      { nick: "Universal", color: "#7c4dff" },
-    ],
-  );
-  expect(suffix).toEqual({ nick: "ModelExact", color: "#1a8f5e" });
-  const chosen=drawHandIdentity(pool,{agent:"claude",role:{id:"explicit",name:"Pick",agent:"claude",agentName:"ModelExact"}},[{nick:"ModelExact"}]);
-  expect(chosen.nick).toBe("ModelExact");
-  pool.entries[2]!.random=false;
-  expect(drawHandIdentity(pool, {agent:"claude",model:"opus-4"},[]).nick).toBe("AgentMatch");
+test("drawHandIdentity: a role's reserved name while free, else a free name none reserves", () => {
+  const pool = poolOf([
+    { name: "Aki", builtin: true, reserved: "前端" },
+    { name: "Sora", builtin: true, active: true },
+    { name: "Mina", builtin: true },
+    { name: "Kuro" },
+  ]);
+  const role = { id: "r1", name: "前端", agent: "claude", agentName: "Aki", color: "#c8393e" } as Role;
+  expect(drawHandIdentity(pool, role, [])).toEqual({ nick: "Aki", color: "#c8393e" });
+  // Held by another card picked: a free name instead, never one reserved or held.
+  for (let i = 0; i < 20; i++) expect(["Mina", "Kuro"]).toContain(drawHandIdentity(pool, role, [{ nick: "aki" }]).nick);
+  // Held by an agent now: the same.
+  const held = { ...role, agentName: "Sora" };
+  for (let i = 0; i < 20; i++) expect(["Mina", "Kuro"]).toContain(drawHandIdentity(pool, held, []).nick);
+  // No role: a free name and a preset colour none of the others has.
+  const drawn = drawHandIdentity(pool, undefined, [{ nick: "Mina", color: "red" }]);
+  expect(drawn.nick).toBe("Kuro");
+  expect(drawn.color).toBeTruthy();
+  expect(drawn.color).not.toBe("red");
+  // None free: the role's colour alone.
+  expect(drawHandIdentity(poolOf([{ name: "Sora", active: true }]), role, [{ nick: "Aki" }])).toEqual({ color: "#c8393e" });
 });
 
-test("handNameGroups and handNameCandidates order pick pools before auto pools and exclude off groups", () => {
-  const simple: NamePool = {
-    total: 1,
-    active: 0,
-    free: 1,
-    groups: [{ name: "", mode: "auto" }],
-    entries: [{ random: true, name: "Mina", group: "" }],
-  };
-  expect(handNameGroups(simple).hasCustom).toBe(false);
-
-  const rich: NamePool = {
-    total: 5,
-    active: 1,
-    free: 4,
-    groups: [
-      { name: "", mode: "auto" },
-      { name: "干员", mode: "pick" },
-      { name: "停用", mode: "off" },
-      { name: "副本", mode: "auto" },
-    ],
-    entries: [
-      { random: true, name: "Mina", group: "" },
-      { random: true, name: "Aki", group: "干员", color: "#c8393e" },
-      { random: true, name: "Hidden", group: "停用" },
-      { random: true, name: "Twin", group: "副本", active: true },
-      { random: true, name: "Taken", group: "干员" },
-    ],
-  };
-
-  const meta = handNameGroups(rich);
-  expect(meta.hasCustom).toBe(true);
-  expect(meta.groups.map((g) => g.name)).toEqual(["干员", "副本", ""]);
-
-  const all = handNameCandidates(rich, "__all__", new Set(["taken"]));
-  expect(all.map((c) => [c.entry.name, c.taken])).toEqual([
-    ["Aki", false],
-    ["Taken", true],
-    ["Mina", false],
-    ["Twin", true],
+test("handNameCandidates: none held, none another card reserves; its own name first, then the ones added, then a draw", () => {
+  const pool = poolOf([
+    { name: "Aki", builtin: true, reserved: "前端" },
+    { name: "Sora", builtin: true, active: true },
+    { name: "Mina", builtin: true },
+    { name: "Yuki", builtin: true },
+    { name: "Kuro" },
+    { name: "Taken", builtin: true },
   ]);
+  const names = (own?: string, current?: string, most?: number, seed?: number) => handNameCandidates(pool, own, new Set(["taken"]), current, most, seed).map((e) => e.name);
+  const all = names();
+  expect(all).not.toContain("Aki");
+  expect(all).not.toContain("Sora");
+  expect(all).not.toContain("Taken");
+  expect(all[0]).toBe("Kuro");
+  expect(new Set(all)).toEqual(new Set(["Kuro", "Mina", "Yuki"]));
+  // The card's own reserved name is its.
+  expect(names("aki")).toContain("Aki");
+  // Its name now first.
+  expect(names(undefined, "Yuki")[0]).toBe("Yuki");
+  expect(names(undefined, undefined, 2)).toHaveLength(2);
+  expect(moreNames(pool, undefined, new Set(), 2)).toBe(true);
+  expect(moreNames(pool, undefined, new Set(), 24)).toBe(false);
 });
 
 test("deleting a role card from a full 8-card hand re-syncs transforms for all remaining and replacement cards with exit ghost", async () => {
@@ -203,135 +159,160 @@ test("deleting a role card from a full 8-card hand re-syncs transforms for all r
   }
 });
 
-test("picking a card locks name and color immediately, and clicking name pill swaps in-hand without moving the card", async () => {
+/** This machine's own page, an admin: the hand of channel ch drawn, its roles roles. */
+async function drawHand(ch: string, roles: Role[], pool: NamePool, agents = [{ agent: "claude", name: "Claude" }]) {
+  dropPicks(ch);
+  queryClient.setQueryData(["me"], { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, admin: true, bash: true, usedToday: 0 });
+  queryClient.setQueryData(["apps"], { ownName: "Kumo-2", apps: [{ id: "h1", name: "Kumo-2", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
+  queryClient.setQueryData(["agents"], agents);
+  queryClient.setQueryData(["roles", 0], roles);
+  queryClient.setQueryData(["namepool", ""], pool);
+  setCarried("list", [{ id: ch, title: "", cwd: "/home/kumo/Iridium", updatedAt: 1, agent: "claude", status: "idle", hosted: false, live: false, channel: true } as never]);
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <Hand channel={ch} show />
+      </QueryClientProvider>,
+    );
+  });
+}
+const cardOf = (label: string) => host.querySelector<HTMLButtonElement>(`[data-card-pick][aria-label="${label}"]`)!;
+const nameCards = () => [...host.querySelectorAll<HTMLButtonElement>("[data-name-card]")].map((b) => b.getAttribute("data-name-card"));
+
+test("picking a card gives it a free name at once; its name pill lists the free names in hand, the card not moved", async () => {
   const restoreRO = stubRO(960);
   try {
-    dropPicks("ch-name");
-    queryClient.setQueryData(["me"], { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, admin: true, bash: true, usedToday: 0 });
-    queryClient.setQueryData(["apps"], { ownName: "Kumo-2", apps: [{ id: "h1", name: "Kumo-2", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
-    queryClient.setQueryData(["agents"], [
-      { agent: "claude", name: "Claude" },
-      { agent: "codex", name: "Codex" },
-    ]);
-    queryClient.setQueryData(["roles", 0], [
-      { id: "r1", name: "Opus", agent: "claude", used: 30 },
-      { id: "r2", name: "Fable", agent: "codex", used: 20 },
-      { id: "r3", name: "Sonnet", agent: "claude", used: 10 },
-    ]);
-    queryClient.setQueryData<NamePool>(["namepool", ""], {
-      total: 5,
-      active: 0,
-      free: 5,
-      groups: [
-        { name: "", mode: "auto" },
-        { name: "干员", mode: "pick" },
-        { name: "停用", mode: "off" },
+    await drawHand(
+      "ch-name",
+      [
+        { id: "r1", name: "Opus", agent: "claude", used: 30 },
+        { id: "r2", name: "Fable", agent: "claude", used: 20 },
+        { id: "r3", name: "Front", agent: "claude", agentName: "Aki", used: 10 },
       ],
-      entries: [
-        { random: true, name: "Aki", group: "干员", color: "#c8393e" },
-        { random: true, name: "Sora", group: "干员", color: "#2d7ad8" },
-        { random: true, name: "Mina", group: "", color: "#1a8f5e" },
-        { random: true, name: "Yuki", group: "", color: "#b4690e" },
-        { random: true, name: "Ghost", group: "停用", color: "#666666" },
-      ],
-    });
-    setCarried("list", [{ id: "ch-name", title: "", cwd: "/home/kumo/Iridium", updatedAt: 1, agent: "claude", status: "idle", hosted: false, live: false, channel: true } as never]);
+      poolOf([
+        { name: "Aki", builtin: true, reserved: "Front" },
+        { name: "Sora", builtin: true, active: true },
+        { name: "Mina", builtin: true },
+        { name: "Yuki" },
+      ]),
+    );
+    const opus = cardOf("Opus");
+    act(() => opus.click());
+    const pill = opus.parentElement!.querySelector<HTMLButtonElement>("[data-card-name]")!;
+    expect(["Mina", "Yuki"]).toContain(pill.textContent?.trim());
+    const fable = cardOf("Fable");
+    act(() => fable.click());
+    const fableNick = fable.parentElement!.querySelector("[data-card-name]")!.textContent!.trim();
+    expect(["Mina", "Yuki"]).toContain(fableNick);
+    expect(fableNick).not.toBe(pill.textContent?.trim());
 
-    await act(async () => {
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <Hand channel="ch-name" show />
-        </QueryClientProvider>,
-      );
-    });
-
-    // Pick Opus -> immediately locks Mina or Yuki (auto mix pool only, never "随机" or pick group).
-    const opusPick = host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Opus"]')!;
-    act(() => opusPick.click());
-    const firstPill = opusPick.parentElement!.querySelector<HTMLButtonElement>("[data-card-name]")!;
-    expect(firstPill).not.toBeNull();
-    expect(["Mina", "Yuki"]).toContain(firstPill.textContent?.trim());
-
-    // Pick Fable -> locks the other free auto name without colliding.
-    const fablePick = host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Fable"]')!;
-    act(() => fablePick.click());
-    const secondPill = fablePick.parentElement!.querySelector<HTMLButtonElement>("[data-card-name]")!;
-    expect(["Mina", "Yuki"]).toContain(secondPill.textContent?.trim());
-    expect(secondPill.textContent?.trim()).not.toBe(firstPill.textContent?.trim());
-    const fableNick = secondPill.textContent!.trim();
-
-    // Capture Opus's slot transform before entering naming mode.
-    const opusSlot = opusPick.closest<HTMLDivElement>(".will-change-transform")!;
-    const beforeTransform = opusSlot.style.transform;
-    expect(beforeTransform).toMatch(/^translate3d\(.+\) rotate\(.+deg\)$/);
-
-    // Click Opus's name pill -> Opus stays pixel-locked, cards behind become name candidates (pick first, then auto).
-    act(() => firstPill.click());
-    expect(opusSlot.style.transform).toBe(beforeTransform);
-
-    // Candidate order: Aki, Sora (pick group) before Mina/Yuki (auto group); Ghost (off) absent; Fable's name still selectable.
-    const candButtons = () => [...host.querySelectorAll<HTMLButtonElement>("[data-name-card]")];
-    const candNames = candButtons().map((b) => b.getAttribute("data-name-card"));
-    expect(candNames.slice(0, 2)).toEqual(["Aki", "Sora"]);
-    expect(candNames).not.toContain("Ghost");
-    const takenBtn = host.querySelector<HTMLButtonElement>(`[data-name-card="${fableNick}"]`)!;
-    expect(takenBtn.disabled).toBe(false);
-
-    // Bottom bar morphed to group/mix bar with 返回, 点名 + 混池, and group pills.
+    const slot = opus.closest<HTMLDivElement>(".will-change-transform")!;
+    const before = slot.style.transform;
+    act(() => pill.click());
+    expect(slot.style.transform).toBe(before);
+    // Its own name, none held (Sora), none reserved by another card (Aki), none another card has.
+    expect(nameCards()).toEqual([pill.textContent?.trim()]);
     expect(host.querySelector("[data-hand-name-bar]")).not.toBeNull();
-    const pickGroupBtn = host.querySelector<HTMLButtonElement>('[data-name-group="干员"]')!;
-    act(() => pickGroupBtn.click());
-    expect(candButtons().map((b) => b.getAttribute("data-name-card"))).toEqual(["Aki", "Sora"]);
+    // A role's card: no generic cards to put on it, no other draw (all shown).
+    expect(host.querySelector("[data-generic]")).toBeNull();
+    expect(host.querySelector("[data-name-more]")).toBeNull();
+    act(() => host.querySelector<HTMLButtonElement>("[data-name-back]")!.click());
 
-    // Select Aki -> updates Opus's locked name and color and exits naming mode.
-    act(() => host.querySelector<HTMLButtonElement>('[data-name-card="Aki"]')!.click());
+    // Fable's name let go (its card drawn anew as naming ended): Opus may take it.
+    act(() => cardOf("Fable").click());
+    act(() => pill.click());
+    expect(nameCards()).toContain(fableNick);
+    act(() => host.querySelector<HTMLButtonElement>(`[data-name-card="${fableNick}"]`)!.click());
     expect(host.querySelector("[data-hand-name-bar]")).toBeNull();
-    const picks = takePicks("ch-name");
-    const opusPicked = picks.find((p) => p.name === "Opus")!;
-    expect(opusPicked.body.nick).toBe("Aki");
-    expect(opusPicked.body.color).toBe("#c8393e");
+    const opusPicked = takePicks("ch-name").find((p) => p.name === "Opus")!;
+    expect(opusPicked.body.nick).toBe(fableNick);
   } finally {
     dropPicks("ch-name");
     restoreRO();
   }
 });
 
-test("HandNameBar shows all names when no custom groups exist", async () => {
+test("a card whose reserved name an agent holds: 已占用, and picked, another name", async () => {
   const restoreRO = stubRO(960);
   try {
-    dropPicks("ch-simple");
-    queryClient.setQueryData(["me"], { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, admin: true, bash: true, usedToday: 0 });
-    queryClient.setQueryData(["apps"], { ownName: "Kumo-2", apps: [{ id: "h1", name: "Kumo-2", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
-    queryClient.setQueryData(["agents"], [{ agent: "claude", name: "Claude" }]);
-    queryClient.setQueryData(["roles", 0], [{ id: "r1", name: "Opus", agent: "claude", used: 30 }]);
-    queryClient.setQueryData<NamePool>(["namepool", ""], {
-      total: 2,
-      active: 0,
-      free: 2,
-      groups: [{ name: "", mode: "auto" }],
-      entries: [
-        { random: true, name: "Mina", group: "" },
-        { random: true, name: "Yuki", group: "" },
+    await drawHand(
+      "ch-held",
+      [
+        { id: "r1", name: "Front", agent: "claude", agentName: "Sora", used: 30 },
+        { id: "r2", name: "Back", agent: "claude", agentName: "Aki", used: 20 },
       ],
-    });
-    setCarried("list", [{ id: "ch-simple", title: "", cwd: "/home/kumo/Iridium", updatedAt: 1, agent: "claude", status: "idle", hosted: false, live: false, channel: true } as never]);
-
-    await act(async () => {
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <Hand channel="ch-simple" show />
-        </QueryClientProvider>,
-      );
-    });
-
-    const opusPick = host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Opus"]')!;
-    act(() => opusPick.click());
-    act(() => opusPick.parentElement!.querySelector<HTMLButtonElement>("[data-card-name]")!.click());
-
-    const bar = host.querySelector("[data-hand-name-bar]")!;
-    expect(bar.textContent).toContain(t("hand.mixAll"));
+      poolOf([
+        { name: "Sora", builtin: true, active: true, reserved: "Front" },
+        { name: "Aki", builtin: true, reserved: "Back" },
+        { name: "Mina", builtin: true },
+      ]),
+    );
+    const front = cardOf("Front");
+    expect(front.parentElement!.querySelector("[data-card-held]")?.textContent).toBe(t("hand.held", { name: "Sora" }));
+    expect(cardOf("Back").parentElement!.querySelector("[data-card-held]")).toBeNull();
+    act(() => front.click());
+    expect(front.parentElement!.querySelector("[data-card-held]")).toBeNull();
+    expect(front.parentElement!.querySelector("[data-card-name]")!.textContent?.trim()).toBe("Mina");
+    act(() => cardOf("Back").click());
+    expect(cardOf("Back").parentElement!.querySelector("[data-card-name]")!.textContent?.trim()).toBe("Aki");
+    const picks = takePicks("ch-held");
+    expect(picks.map((p) => p.body)).toEqual([expect.objectContaining({ role: "r1", nick: "Mina" }), expect.objectContaining({ role: "r2", nick: "Aki" })]);
   } finally {
-    dropPicks("ch-simple");
+    dropPicks("ch-held");
+    restoreRO();
+  }
+});
+
+test("generic cards are no cards of the hand: put on a kind's card as it is named, sent as its role with the kind and model", async () => {
+  const restoreRO = stubRO(960);
+  try {
+    await drawHand(
+      "ch-generic",
+      [
+        { id: "g1", name: "Writer", agent: "" as Role["agent"], agentName: "Yuki", color: "#2d7ad8" },
+        { id: "r1", name: "Opus", agent: "claude", persona: "Plans.", used: 30 },
+      ],
+      poolOf([{ name: "Yuki", builtin: true, reserved: "Writer" }, { name: "Mina", builtin: true }]),
+    );
+    const labels = () => [...host.querySelectorAll<HTMLButtonElement>("[data-card-pick]")].map((b) => b.getAttribute("aria-label"));
+    expect(labels()).not.toContain("Writer");
+    const kind = cardOf("Claude");
+    act(() => kind.click());
+    const pill = () => kind.parentElement!.querySelector<HTMLButtonElement>("[data-card-name]")!;
+    expect(pill().textContent?.trim()).toBe("Mina");
+    act(() => pill().click());
+    const generic = host.querySelector<HTMLButtonElement>('[data-generic="g1"]')!;
+    expect(generic.textContent).toContain("Writer");
+    act(() => generic.click());
+    expect(generic.getAttribute("aria-pressed")).toBe("true");
+    // Its label on the card, its reserved name the card's.
+    expect(host.querySelector('[data-card-pick][aria-label="Writer"]')).not.toBeNull();
+    expect(pill().textContent?.trim()).toBe("Yuki");
+    const [card] = takePicks("ch-generic");
+    expect(card!.body).toEqual(expect.objectContaining({ agent: "claude", role: "g1", nick: "Yuki", color: "#2d7ad8" }));
+  } finally {
+    dropPicks("ch-generic");
+    restoreRO();
+  }
+});
+
+test("a card's effort: its own (a role's), else the level last picked for its model", async () => {
+  const restoreRO = stubRO(960);
+  try {
+    const choices = { models: [{ value: "opus", name: "Opus", default: true, efforts: ["low", "high"] }], efforts: ["low", "high"] };
+    queryClient.setQueryData(["agent-choices", "claude", ""], choices);
+    vi.spyOn(api, "agentChoices").mockResolvedValue(choices as never);
+    localStorage.setItem("ir:effort:opus", "high");
+    await drawHand("ch-effort", [{ id: "r1", name: "Quick", agent: "claude", model: "opus", effort: "low", persona: "Fast.", used: 30 }], poolOf([]));
+    const line = (label: string) => cardOf(label).parentElement!.textContent ?? "";
+    expect(line("Quick")).toContain(t("effort.low"));
+    expect(line("Quick")).not.toContain(t("effort.high"));
+    // The kind's card has none of its own: the one last picked.
+    expect(line("Claude")).toContain(t("effort.high"));
+    act(() => cardOf("Quick").click());
+    expect(takePicks("ch-effort")[0]!.body.effort).toBe("low");
+  } finally {
+    dropPicks("ch-effort");
     restoreRO();
   }
 });

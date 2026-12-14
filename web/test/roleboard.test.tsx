@@ -4,10 +4,11 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, queryClient } from "../src/api/client";
+import { api, ApiError, queryClient } from "../src/api/client";
 import type { AgentChoices, AgentInfo, Role } from "../src/api/types.gen";
 import { setLang, t } from "../src/i18n";
 import { SettingsWindow } from "../src/manage";
+import { namePoolQ } from "../src/namepoolopen";
 import { RoleBoard } from "../src/roleboard";
 import { farKindsUsedQ, farRolesQ, picked } from "../src/roles";
 import { openRoles, roleShown, showRole } from "../src/rolesopen";
@@ -202,4 +203,97 @@ test("SettingsWindow embeds the full RoleBoard directly in the roles tab and res
   // Leaving the Roles tab resets the selected role sub-view.
   press(host.querySelector('[data-flip="settings:looks"]')!);
   expect(roleShown()).toBe("");
+});
+
+test("generic cards: under 通用 alone, said 通用, made with no agent", async () => {
+  choices();
+  queryClient.setQueryData(["roles", 0], [...roles, { id: "g1", name: "Writer", agent: "" }]);
+  const made = vi.spyOn(api, "newRole").mockImplementation(async (r) => ({ ...r, id: "g2" }) as Role);
+  const host = draw(<RoleBoard />);
+  const cards = () => [...host.querySelectorAll(".role-card > button")].map((b) => b.getAttribute("aria-label"));
+  expect(cards()).toEqual(["Tester", "Reviewer", "Planner", "Writer"]);
+  press([...host.querySelectorAll("button[aria-pressed]")].find((b) => b.textContent === t("role.generic"))!);
+  expect(cards()).toEqual(["Writer"]);
+  expect(host.querySelector('button[aria-label="Writer"]')!.parentElement!.textContent).toContain(t("role.generic"));
+  // The + under 通用: a generic card, no model nor effort.
+  press([...host.querySelectorAll("button")].find((b) => b.textContent === t("role.new"))!);
+  expect(roleShown()).toBe("new:");
+  expect(host.querySelector(`button[aria-label="${t("role.agent")}"]`)!.textContent).toContain(t("role.unbound"));
+  expect(host.querySelector(`button[aria-label="${t("composer.model")}"]`)).toBeNull();
+  const name = host.querySelector<HTMLInputElement>(`input[aria-label="${t("role.name")}"]`)!;
+  expect(name.value).toBe("");
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Editor");
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === t("role.create"))!.click());
+  expect(made).toHaveBeenCalledWith({ name: "Editor", agent: "" });
+});
+
+test("a reserved name another card has: said under its field, not a toast", async () => {
+  choices();
+  vi.spyOn(api, "newRole").mockRejectedValue(new ApiError(409, "agent name taken", { code: "agent_name_taken" }));
+  const host = draw(<RoleBoard />);
+  act(() => showRole("new:claude"));
+  // Empty: a name drawn at each start.
+  const hint = () => [...host.querySelectorAll("p")].find((p) => p.textContent === t("role.agentNameEmpty")) ?? null;
+  expect(shown(hint())).toBe(true);
+  const reserved = host.querySelector<HTMLInputElement>(`input[aria-label="${t("role.agentName")}"]`)!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(reserved, "Aki");
+    reserved.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(shown(hint())).toBe(false);
+  await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === t("role.create"))!.click());
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(t("role.agentNameTaken"));
+});
+
+test("a role card's effort: its own, not the level last picked for its model", () => {
+  choices();
+  localStorage.setItem("ir:effort:opus", "high");
+  queryClient.setQueryData(["roles", 0], [{ id: "q", name: "Quick", agent: "claude", model: "opus", effort: "low" }]);
+  try {
+    const host = draw(<RoleBoard />);
+    const card = host.querySelector('button[aria-label="Quick"]')!.parentElement!;
+    expect(card.textContent).toContain(t("effort.low"));
+    expect(card.textContent).not.toContain(t("effort.high"));
+  } finally {
+    localStorage.removeItem("ir:effort:opus");
+  }
+});
+
+test("the names: one line of counts, its page every name in use and free, to add and take an added one away", async () => {
+  const pool = (extra: string[]) => ({
+    entries: [{ name: "Aki", builtin: true }, { name: "Sora", builtin: true, active: true }, ...extra.map((name) => ({ name }))],
+    total: 2 + extra.length,
+    active: 1,
+    free: 1 + extra.length,
+  });
+  queryClient.setQueryData(namePoolQ().queryKey, pool(["Kuro"]));
+  const added = vi.spyOn(api, "addNamePool").mockResolvedValue({ added: 1, total: 4, free: 3 } as never);
+  const removed = vi.spyOn(api, "removeNamePool").mockResolvedValue({ removed: 1, total: 2, free: 1 } as never);
+  vi.spyOn(api, "namePool").mockResolvedValue(pool(["Kuro"]) as never);
+  const host = draw(<RoleBoard />);
+  const line = [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith(t("names.pool")))!;
+  expect(line.textContent).toContain(`${t("names.builtin")} 2`);
+  expect(line.textContent).toContain(`${t("names.custom")} 1`);
+  expect(line.textContent).toContain(`${t("names.free")} 2`);
+  press(line);
+  expect(roleShown()).toBe("names");
+  // Every name is listed; only an added one can be taken away.
+  expect(host.textContent).toContain("Kuro");
+  expect(host.textContent).toContain("Aki");
+  expect(host.textContent).toContain("Sora");
+  expect(host.querySelector(`button[aria-label="${t("names.remove", { name: "Aki" })}"]`)).toBeNull();
+  // 添加 unfolds the field.
+  press([...host.querySelectorAll("button")].find((b) => b.getAttribute("aria-expanded") === "false")!);
+  const field = host.querySelector<HTMLInputElement>(`input[aria-label="${t("names.add")}"]`)!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "Mio, Rin");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => [...host.querySelectorAll("button")].filter((b) => b.textContent === t("names.add")).at(-1)!.click());
+  expect(added).toHaveBeenCalledWith({ names: ["Mio", "Rin"] }, undefined);
+  await act(async () => host.querySelector<HTMLButtonElement>(`button[aria-label="${t("names.remove", { name: "Kuro" })}"]`)!.click());
+  expect(removed).toHaveBeenCalledWith(["Kuro"], undefined);
 });

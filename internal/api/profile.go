@@ -161,14 +161,16 @@ type MemberCard struct {
 	Access   *MemberAccess `json:"access,omitempty"`
 }
 
-// Role is a card kept to start sessions from (docs/channels.md "角色"): its name (its own, never
-// its sessions'), what it runs (Agent, its default Model, Effort and dsh's Preset), its card (Persona, Avatar as
+// Role is a card kept to start sessions from (docs/channels.md "角色"): its name (a label, never
+// its sessions'; cards may share one), what it runs (Agent, its default Model, Effort and dsh's
+// Preset; Agent "": a generic card, none of these, for an agent picked at the start), its card (Persona, Avatar as
 // Profile's; no intro: what it does each of its sessions writes, otae, 2026-11-23). ModelName: the
 // model as shown. Effort: the thinking effort its sessions start at unless the start picks one
 // ("": the agent's own; kumo, 2026-12-08: a role is a quick preset, its effort with it). No mode.
 // Attach: the key its sessions start with pressed, as NewSession.Attach (one button's id of the
 // agent's AgentChoices.attached: Claude's "claude.ultracode", a dsh plugin's; "": none).
-// AgentName: preferred name when free, otherwise draw from the pool. Color: its card's tag. Used: when the caller
+// AgentName: the name its agents go by, reserved for them (no draw gives it; one card alone keeps
+// it); "": drawn from the pool. Color: its card's tag. Used: when the caller
 // last started a session as it (ms; its own, kumo, 2026-12-07), 0 never.
 type Role struct {
 	ID        string `json:"id"`
@@ -202,8 +204,8 @@ type HostPersona struct {
 }
 
 // NewRole keeps a role (存为角色): from Session (its agent, model, effort, preset, start key and card as they
-// are now: copies; the session is none of the role's), else from the fields given (Name and
-// Agent at least). Over: the role (its ID or name) the session is kept as in place of what it
+// are now: copies; the session is none of the role's), else from the fields given (Name at least;
+// no Agent: a generic card). Over: the role (its ID, agentName or a name one card has) the session is kept as in place of what it
 // was (its name kept unless Name is given); "" a new one.
 type NewRole struct {
 	Session string `json:"session,omitempty"`

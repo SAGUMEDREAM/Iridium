@@ -673,10 +673,31 @@ var schema = []string{
         image BLOB NOT NULL,
         version TEXT NOT NULL
     );`,
+	// 94: one name pool (docs/channels.md "名字池"): the built-in names (names.json) and the ones
+	// added; no groups, scopes, colours, portraits or draw flags; a name used once is one in
+	// agent_names. The names seeded by 90 are built in now.
+	`DROP TABLE name_pool_avatars;
+    DROP TABLE name_pool_groups;
+    DELETE FROM name_pool WHERE name IN (
+        'Aki', 'Akane', 'Anzu', 'Aoi', 'Aya', 'Botan', 'Chie', 'Chise', 'Ema', 'Emi', 'En', 'Fumi',
+        'Fuyu', 'Hana', 'Haru', 'Hina', 'Hiro', 'Hoshi', 'Iori', 'Itsuki', 'Izumi', 'Jun', 'Kaede',
+        'Kai', 'Kana', 'Kei', 'Ken', 'Kiri', 'Kiyo', 'Koto', 'Kou', 'Kuro', 'Mai', 'Maki', 'Masa',
+        'Mei', 'Mika', 'Mina', 'Mio', 'Mirai', 'Mitsu', 'Momiji', 'Nagi', 'Nao', 'Natsu', 'Nene',
+        'Noa', 'Rei', 'Ren', 'Riku', 'Rin', 'Rina', 'Ritsu', 'Rui', 'Ryo', 'Sakura', 'Saki', 'Sena',
+        'Shima', 'Shin', 'Shun', 'Sora', 'Sumire', 'Taki', 'Tama', 'Tetsu', 'Toki', 'Tsubaki',
+        'Umi', 'Wakaba', 'Yoru', 'Yui', 'Yuki', 'Yuna', 'Zen');
+    ALTER TABLE name_pool DROP COLUMN scopes;
+    ALTER TABLE name_pool DROP COLUMN used_ever;
+    ALTER TABLE name_pool DROP COLUMN color;
+    ALTER TABLE name_pool DROP COLUMN pool_group;
+    ALTER TABLE name_pool DROP COLUMN random;`,
+	// 95: a role card's name may repeat; its agentName (a name reserved for its agents) may not.
+	`DROP INDEX roles_name;
+    CREATE UNIQUE INDEX roles_agent_name ON roles (agent_name COLLATE NOCASE) WHERE agent_name <> '';`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
-var steps = map[int]func(*sql.Tx) error{35: indexChannelMessages, 37: nicksOfSessions, 60: copiesSaidElsewhere, 64: eventsOfNow, 65: callsOfMeta, 69: ledgersOfBefore, 73: onTrimmed, 90: seedNamePool}
+var steps = map[int]func(*sql.Tx) error{35: indexChannelMessages, 37: nicksOfSessions, 60: copiesSaidElsewhere, 64: eventsOfNow, 65: callsOfMeta, 69: ledgersOfBefore, 73: onTrimmed}
 
 type Store struct {
 	access accessLists

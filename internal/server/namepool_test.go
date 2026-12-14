@@ -1,10 +1,8 @@
 package server
 
 import (
-	"encoding/base64"
-	"image"
+	"database/sql"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -16,68 +14,100 @@ import (
 	"github.com/kumoSleeping/iridium/internal/sessions"
 )
 
+// onlyNames leaves keep alone free in l's pool, every other built-in name reserved by a generic
+// role card of its own.
+func onlyNames(t *testing.T, l *live, keep ...string) {
+	t.Helper()
+	var pool api.NamePool
+	l.want(200, "socket", "GET", "/v1/internal/utils/names", nil, &pool)
+	err := l.s.st.Tx(func(tx *sql.Tx) error {
+		for i, e := range pool.Entries {
+			if !e.Builtin || slices.Contains(keep, e.Name) {
+				continue
+			}
+			if _, err := tx.Exec(`INSERT INTO roles (id, name, agent_name, agent, created_at) VALUES (?, 'Held', ?, '', ?)`, "held-"+e.Name, e.Name, i); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// createFault is channel.create of n as as, answered with code: the error's code.
+func (l *live) createFault(code int, as string, n api.NewSession) string {
+	l.t.Helper()
+	var e api.Error
+	l.wantSat(code, as, "channel.create", createBody(n), &e)
+	return e.Code
+}
+
 func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	l := start(t)
 
-	// Initial seeded pool is served via GET /v1/internal/utils/names.
+	// The built-in names are served via GET /v1/internal/utils/names.
 	var pool api.NamePool
 	l.want(200, "socket", "GET", "/v1/internal/utils/names", nil, &pool)
-	if pool.Total < 50 || pool.Free < 50 || pool.Node == "" {
+	if pool.Total < 950 || pool.Free < 950 || pool.Node == "" || !pool.Entries[0].Builtin {
 		t.Fatalf("initial pool: node=%q total=%d free=%d", pool.Node, pool.Total, pool.Free)
 	}
-
-	// Remove all seeded names and add 2 scoped names so drawing triggers low-water warning.
-	all := make([]string, len(pool.Entries))
-	for i, e := range pool.Entries {
-		all[i] = e.Name
-	}
-	var rm api.NamePoolRemoveResult
-	l.want(200, "socket", "DELETE", "/v1/internal/utils/names", api.NamePoolRemove{Names: all}, &rm)
-	if rm.Total != 0 || rm.Node != pool.Node {
-		t.Fatalf("after clear: %+v", rm)
-	}
+	onlyNames(t, l, "Sakura")
 
 	var added api.NamePoolAddResult
-	l.want(200, "socket", "POST", "/v1/internal/utils/names", api.NamePoolAdd{
-		Groups: map[string][]string{
-			"*":            {"FallbackStar"},
-			"claude/haiku": {"HaikuOnly"},
-		},
-	}, &added)
-	if added.Added != 2 || added.Total != 2 || added.Free != 2 || added.Node != pool.Node {
-		t.Fatalf("add groups: %+v", added)
+	l.want(200, "socket", "POST", "/v1/internal/utils/names", api.NamePoolAdd{Names: []string{"FallbackStar", "Sakura", "bad name"}}, &added)
+	if added.Added != 1 || added.Free != 2 || added.Node != pool.Node || !slices.Equal(added.Invalid, []string{"bad name"}) {
+		t.Fatalf("add: %+v", added)
 	}
 
-	// Creating a channel agent draws the model-specific name first and queues a low-pool note.
-	l.s.assignPoolNameAndColor("sess-auto", api.NewSession{Agent: api.AgentClaude, Model: "claude-haiku-4-5", ForChannel: true}, "")
-	if got := l.s.ch.Name("sess-auto"); got != "HaikuOnly" {
-		t.Fatalf("expected model-specific name HaikuOnly, got %q", got)
+	// Creating a channel agent draws a free name and queues a low-pool note.
+	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-auto"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.s.assignPoolNameAndColor("sess-auto", api.NewSession{Agent: api.AgentClaude, ForChannel: true}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.s.ch.Name("sess-auto"); got != "FallbackStar" && got != "Sakura" {
+		t.Fatalf("drawn %q", got)
 	}
 	if got := l.s.st.Overlay("sess-auto").Color; got == "" {
 		t.Fatalf("expected auto-assigned color")
 	}
 	led, ok := l.s.st.SessionLedger("sess-auto")
 	if !ok || !slices.ContainsFunc(led.Notes, func(s string) bool {
-		return strings.Contains(s, "Name pool") && strings.Contains(s, "is low") &&
+		return strings.Contains(s, "Name pool") && strings.Contains(s, "is low (1 free)") &&
 			strings.Contains(s, "style or theme") && strings.Contains(s, "--node "+pool.Node) &&
 			!strings.Contains(s, "PATCH internal/self")
 	}) {
 		t.Fatalf("expected low-pool note on session ledger, got: ok=%v notes=%v", ok, led.Notes)
 	}
 
-	// Clear the remaining names so the pool is completely empty:
-	// the new agent gets no pool name and receives the empty-pool self-naming fallback note.
-	l.want(200, "socket", "DELETE", "/v1/internal/utils/names", api.NamePoolRemove{Names: []string{"FallbackStar", "HaikuOnly"}}, &rm)
-	if rm.Total != 0 {
-		t.Fatalf("after second clear: %+v", rm)
+	// Built-in names stay; the added one goes. With none free the new agent gets no name and the
+	// self-naming note.
+	var rm api.NamePoolRemoveResult
+	l.want(200, "socket", "DELETE", "/v1/internal/utils/names", api.NamePoolRemove{Names: []string{"FallbackStar", "sakura"}}, &rm)
+	if rm.Removed != 1 || !slices.Equal(rm.Builtin, []string{"sakura"}) || rm.Total != pool.Total {
+		t.Fatalf("remove: %+v", rm)
 	}
-	l.s.assignPoolNameAndColor("sess-empty", api.NewSession{Agent: api.AgentClaude, Model: "claude-haiku-4-5", ForChannel: true}, "")
+	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.s.assignPoolNameAndColor("sess-x", api.NewSession{Agent: api.AgentClaude, ForChannel: true}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-empty"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.s.assignPoolNameAndColor("sess-empty", api.NewSession{Agent: api.AgentClaude, ForChannel: true}, ""); err != nil {
+		t.Fatal(err)
+	}
 	if got := l.s.ch.Name("sess-empty"); got != "" {
 		t.Fatalf("expected empty pool to leave agent unnamed for self-naming, got %q", got)
 	}
 	ledEmpty, ok := l.s.st.SessionLedger("sess-empty")
 	if !ok || !slices.ContainsFunc(ledEmpty.Notes, func(s string) bool {
-		return strings.Contains(s, "is empty") &&
+		return strings.Contains(s, "has no free name") &&
 			strings.Contains(s, "PATCH internal/self name=<name>") &&
 			strings.Contains(s, "style or theme") &&
 			strings.Contains(s, "--node "+pool.Node)
@@ -86,45 +116,37 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	}
 }
 
-// A template's preference only applies to a new agent. A role change on a live agent
-// updates the prompt while preserving the chosen name, colour, and the pool card.
+// A role's agentName is its agents' name and no draw's; taken by another, a start is refused
+// (409 nick_taken), as is a nick taken. A role change on a live agent copies the card's label and
+// persona, and keeps the agent's name and colour.
 func TestRolePoolIdentity(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	l.s.ch.GiveName = nil
 	const names = "/v1/internal/utils/names"
 	const roles = "/v1/internal/roles"
-	l.want(200, "web", "POST", names+"/groups", api.NamePoolGroup{Mode: "off"}, nil)
-	l.want(200, "web", "POST", names+"/groups", api.NamePoolGroup{Name: "Band", Mode: "pick"}, nil)
-	l.want(200, "web", "POST", names, api.NamePoolAdd{Entries: []api.NamePoolItem{
-		{Name: "Tomori", Group: new("Band"), Color: new(api.Color("#7BD"))},
-		{Name: "Fallback", Group: new("Work"), Scopes: []string{"claude"}},
-	}}, nil)
-	l.want(200, "web", "POST", names, api.NamePoolAdd{Names: []string{"Fallback"}, Color: new(api.Color("rgb(23, 45, 67)"))}, nil)
+	onlyNames(t, l, "Hina", "Sakura")
 	var role api.Role
-	l.want(200, "web", "POST", roles, api.NewRole{Role: api.Role{Name: "Review", Agent: api.AgentClaude, AgentName: "Tomori", Persona: "review changes"}}, &role)
+	l.want(200, "web", "POST", roles, api.NewRole{Role: api.Role{Name: "Review", Agent: api.AgentClaude, AgentName: "Hina", Color: "#7BD", Persona: "review changes"}}, &role)
 	first := l.agentOf(l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Role: role.ID}))
-	second := l.agentOf(l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Role: role.ID}))
-	a, b := l.s.selfText(first), l.s.selfText(second)
-	if a.Name != "Tomori" || a.Color != "#77bbdd" || !regexp.MustCompile(`^Tomori-[0-9a-f]{4}$`).MatchString(b.Name) || b.Color != "#77bbdd" {
-		t.Fatalf("template and duplicate: %+v, %+v", a, b)
+	a := l.s.selfText(first)
+	if a.Name != "Hina" || a.Color != "#77bbdd" {
+		t.Fatalf("from the role: %+v", a)
 	}
-	if !strings.Contains(a.Section("self"), `name="Tomori" color="#77bbdd" role="Review"`) ||
+	if !strings.Contains(a.Section("self"), `name="Hina" color="#77bbdd" role="Review"`) ||
 		!strings.Contains(a.Section("role"), "<role name=\"Review\">\nreview changes\n</role>") {
 		t.Fatalf("initial prompt: %s %s", a.Section("self"), a.Section("role"))
 	}
-	// A manual name stays available on subsequent launches. An automatic launch skips it.
-	drawn := l.agentOf(l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Agent: api.AgentClaude}))
-	if got := l.s.selfText(drawn); got.Name != "Fallback" || got.Color != "#172d43" {
-		t.Fatalf("draw: %+v", got)
+	if got := l.createFault(409, "web", api.NewSession{Cwd: atHost(l.work), Role: role.ID}); got != "nick_taken" {
+		t.Fatalf("second start of the role: %q", got)
 	}
-	ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
-	members := "/v1/internal/channels/" + ch + "/members"
-	l.want(200, "web", "POST", members, api.NewMember{Role: role.ID, Nick: "Tomori", Color: "#FEc", Avatar: "🧪"}, nil)
-	third := l.agentOf(ch)
-	c := l.s.selfText(third)
-	if c.Name == b.Name || !strings.HasPrefix(c.Name, "Tomori-") || len(c.Name) != len("Tomori-0000") || c.Color != "#ffeecc" {
-		t.Fatalf("explicit choice: %+v", c)
+	if got := l.createFault(409, "web", api.NewSession{Cwd: atHost(l.work), Agent: api.AgentClaude, Nick: "hina"}); got != "nick_taken" {
+		t.Fatalf("taken nick: %q", got)
+	}
+	// A draw skips the reserved name.
+	drawn := l.agentOf(l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Agent: api.AgentClaude}))
+	if got := l.s.selfText(drawn); got.Name != "Sakura" {
+		t.Fatalf("draw: %+v", got)
 	}
 	// Switching to a different template does not import its agent name or colour.
 	ref := "Write"
@@ -134,8 +156,8 @@ func TestRolePoolIdentity(t *testing.T) {
 	if other.Color != "#ff00aa" || other.AgentName != "Other" {
 		t.Fatalf("edited role: %+v", other)
 	}
-	l.want(200, "web", "PATCH", "/v1/internal/members/"+third, api.ProfilePatch{Role: &ref}, nil)
-	if now := l.s.selfText(third); now.Role != ref || now.Persona != "write docs" || now.Name != c.Name || now.Color != c.Color {
+	l.want(200, "web", "PATCH", "/v1/internal/members/"+drawn, api.ProfilePatch{Role: &ref}, nil)
+	if now := l.s.selfText(drawn); now.Role != ref || now.Persona != "write docs" || now.Name != "Sakura" {
 		t.Fatalf("after role change: %+v", now)
 	}
 	l.want(200, "agent-in:"+first, "DELETE", roles+"/"+other.ID, nil, nil)
@@ -144,51 +166,16 @@ func TestRolePoolIdentity(t *testing.T) {
 	}
 	var pool api.NamePool
 	l.want(200, "web", "GET", names, nil, &pool)
-	i := slices.IndexFunc(pool.Entries, func(e api.NamePoolEntry) bool { return e.Name == "Fallback" })
-	if i < 0 {
-		t.Fatal("missing fallback")
+	i := slices.IndexFunc(pool.Entries, func(e api.NamePoolEntry) bool { return e.Name == "Sakura" })
+	j := slices.IndexFunc(pool.Entries, func(e api.NamePoolEntry) bool { return e.Name == "Hina" })
+	if i < 0 || j < 0 {
+		t.Fatal("missing names")
 	}
-	if e := pool.Entries[i]; e.Active || !e.UsedEver || e.Group != "Work" || !slices.Equal(e.Scopes, []string{"claude"}) || e.Color != "#172d43" {
-		t.Fatalf("released card: %+v", e)
+	if e := pool.Entries[i]; e.Active || !e.UsedEver || !e.Builtin || pool.Free != 1 {
+		t.Fatalf("released name: %+v, free %d", e, pool.Free)
 	}
-}
-
-// The library owns its compressed images. Starts copy them so later edits cannot
-// change the identity of a running session, even if the entry is renamed or removed.
-func TestPoolPortraitAndManualChoice(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	l.s.ch.GiveName = nil
-	const path = "/v1/internal/utils/names"
-	l.want(200, "web", "POST", path+"/groups", api.NamePoolGroup{Mode: "off"}, nil)
-	_, _, png := attachedFiles(t, l.work)
-	avatar := "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
-	l.want(200, "web", "POST", path, api.NamePoolAdd{Names: []string{"Solo"}, Group: new("Cast"), Avatar: &avatar, Random: new(false)}, nil)
-	l.want(200, "web", "POST", path, api.NamePoolAdd{Entries: []api.NamePoolItem{{PreviousName: "Solo", Name: "Soloist", Color: new(api.ColorBlue)}}}, nil)
-	var view api.NamePool
-	l.want(200, "web", "POST", path+"/groups", api.NamePoolGroup{PreviousName: "Cast", Name: "Music"}, &view)
-	i := slices.IndexFunc(view.Entries, func(e api.NamePoolEntry) bool { return e.Name == "Soloist" })
-	if i < 0 || view.Entries[i].Group != "Music" || view.Entries[i].Random || view.Entries[i].Avatar == "" {
-		t.Fatal("entry lost on rename")
-	}
-	var imageData string
-	uri := view.Entries[i].Avatar
-	if code := l.do("web", "GET", uri, nil, &imageData); code != 200 {
-		t.Fatalf("avatar status: %d", code)
-	}
-	cfg, _, err := image.DecodeConfig(strings.NewReader(imageData))
-	if err != nil || cfg.Width != 128 || cfg.Height != 128 {
-		t.Fatalf("portrait: %+v %v", cfg, err)
-	}
-	auto := l.agentOf(l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)}))
-	if got := l.s.ch.Name(auto); got != "" {
-		t.Fatalf("automatic selection of manual-only card %q", got)
-	}
-	manual := l.agentOf(l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Nick: "Soloist"}))
-	l.want(200, "web", "DELETE", path, api.NamePoolRemove{Names: []string{"Soloist"}}, nil)
-	l.want(404, "web", "GET", uri, nil, nil)
-	if img, _, ok := l.s.face("c:"+manual, ""); !ok || string(img) != imageData {
-		t.Fatal("session did not retain its portrait")
+	if e := pool.Entries[j]; !e.Active || e.Reserved != "Review" || e.Session != first || e.Role != "Review" {
+		t.Fatalf("reserved name: %+v", e)
 	}
 }
 
@@ -233,16 +220,9 @@ func TestNamePoolCrossNodeRouting(t *testing.T) {
 		return slices.ContainsFunc(p.Entries, func(e api.NamePoolEntry) bool { return e.Name == target })
 	}
 
-	// The group and its entries must reach the same node.
-	var groups api.NamePool
-	a.want(200, "agent-in:"+far, "POST", "/v1/internal/utils/names/groups", api.NamePoolGroup{Name: "Band", Mode: "pick"}, &groups)
-	if groups.Node != wantB || !slices.ContainsFunc(groups.Groups, func(g api.NamePoolGroup) bool { return g.Name == "Band" && g.Mode == "pick" }) {
-		t.Fatalf("group at calling node: %+v", groups.Groups)
-	}
-
 	// 1. Default (no ?node=): agent on A adds to calling node B (no 403!).
 	var addB api.NamePoolAddResult
-	a.want(200, "agent-in:"+far, "POST", "/v1/internal/utils/names", api.NamePoolAdd{Names: []string{"HarukaB"}, Group: new("Band")}, &addB)
+	a.want(200, "agent-in:"+far, "POST", "/v1/internal/utils/names", api.NamePoolAdd{Names: []string{"HarukaB"}}, &addB)
 	if addB.Node != wantB || addB.Added != 1 {
 		t.Fatalf("default cross-node add: %+v (want node %q)", addB, wantB)
 	}
@@ -253,7 +233,7 @@ func TestNamePoolCrossNodeRouting(t *testing.T) {
 	// 2. Explicit ?node=<A>: routes A -> B (toCaller) -> A (nodeSend) and adds to A's pool.
 	qA := "?node=" + url.QueryEscape(b.s.nodeName(nodeA))
 	var addA api.NamePoolAddResult
-	a.want(200, "agent-in:"+far, "POST", "/v1/internal/utils/names"+qA, api.NamePoolAdd{Names: []string{"ChihayaA"}, Avatar: new("🐬")}, &addA)
+	a.want(200, "agent-in:"+far, "POST", "/v1/internal/utils/names"+qA, api.NamePoolAdd{Names: []string{"ChihayaA"}}, &addA)
 	if addA.Node != "NodeA" || addA.Added != 1 {
 		t.Fatalf("targeted cross-node add: %+v", addA)
 	}
@@ -266,12 +246,6 @@ func TestNamePoolCrossNodeRouting(t *testing.T) {
 	b.want(200, "web", "GET", "/v1/internal/utils/names"+qA, nil, &viewA)
 	if viewA.Node != "NodeA" || !slices.ContainsFunc(viewA.Entries, func(e api.NamePoolEntry) bool { return e.Name == "ChihayaA" }) {
 		t.Fatalf("web ?node=A read: node=%q len=%d", viewA.Node, len(viewA.Entries))
-	}
-
-	for _, e := range viewA.Entries {
-		if e.Name == "ChihayaA" && (e.Avatar == "" || b.do("web", "GET", e.Avatar, nil, nil) != 200) {
-			t.Fatalf("linked portrait not accessible: %q", e.Avatar)
-		}
 	}
 
 	// 4. Targeted DELETE via ?node=<A> removes from A's pool.
@@ -295,15 +269,10 @@ func TestPeerCloseReleasesNamePoolAndResumeRestores(t *testing.T) {
 	b, a := start(t), start(t)
 	a.s.ch.GiveName = nil // use production name_pool auto-assignment on A
 
-	// Replace A's seeded pool with a single known name.
-	var pool api.NamePool
-	a.want(200, "socket", "GET", "/v1/internal/utils/names", nil, &pool)
-	all := make([]string, len(pool.Entries))
-	for i, e := range pool.Entries {
-		all[i] = e.Name
-	}
-	a.want(200, "socket", "DELETE", "/v1/internal/utils/names", api.NamePoolRemove{Names: all}, nil)
+	// Leave A's pool a single known name.
+	onlyNames(t, a, "SolePeerName")
 	a.want(200, "socket", "POST", "/v1/internal/utils/names", api.NamePoolAdd{Names: []string{"SolePeerName"}}, nil)
+	var pool api.NamePool
 
 	rm, _ := pairBoth(t, a, b)
 	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})

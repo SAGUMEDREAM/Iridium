@@ -1,8 +1,10 @@
-// Roles and the name pool share one settings page. Both strips keep their scroll offset
-// while a card is open, and a linked node has its own list and permission checks.
+// The role cards' page: one strip of cards (a bound card runs an agent; a generic one, none, is put
+// on a kind's card as it starts), filtered by 全部 / 通用 / a kind; under it the names a card may be
+// given (namepool.tsx). The strip keeps its scroll offset while a card is open, and a linked node
+// has its own list and permission checks.
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, Pencil, Trash2, UsersRound } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "./api/client";
 import { useQuery } from "./api/query";
@@ -17,7 +19,7 @@ import { ColorDots } from "./colors";
 import { agentsQ, useAllAccess } from "./data";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "./hues";
 import { t, useLang } from "./i18n";
-import { NamePoolEditor, NamePoolStrip } from "./namepool";
+import { NamesEditor, NamesKey } from "./namepool";
 import { namePoolQ } from "./namepoolopen";
 import { CardStrip, LIFT, LIFT_UNDER, Line, NewCard, Page, PAPER, slot, stack, DeckHeading, usePortrait } from "./roledeck";
 import { HostPersonas, PersonaEditor } from "./persona";
@@ -32,6 +34,14 @@ const POPUP = "g-unfold glass thick float rounded-lg p-1.5 text-ink outline-none
 /** What a refused change says: a name taken or not one, else the server's words. */
 const refused = (e: unknown) =>
   e instanceof ApiError && e.status === 409 ? t("channel.nickTaken") : e instanceof ApiError && e.status === 400 && /^name:/.test(e.message) ? t("channel.nickBad") : errText(e);
+/** A reserved name another card has reserved (409 agent_name_taken): said under its field. */
+const reservedElsewhere = (e: unknown) => e instanceof ApiError && e.status === 409 && (e.body as { code?: string } | undefined)?.code === "agent_name_taken";
+/** The filter of the generic cards (no agent). */
+const GENERIC = "-";
+/** A generic card's agent: none. */
+const NO_AGENT = "" as Agent;
+/** A card's agent as it is said: its kind's name, a generic card's 通用. */
+const kindLabel = (agent: Agent) => (agent ? agentName(agent) : t("role.generic"));
 
 /** The page: the cards, or one of them whole (rolesopen.ts showRole), sliding from one to the other. */
 export function RoleBoard({
@@ -54,13 +64,8 @@ export function RoleBoard({
   const poolVisible = showPool ?? (node ? !readOnly : localAccess);
   const pool = useQuery({ ...namePoolQ(node), enabled: poolVisible });
   const roleScroll = useRef(0);
-  const poolScroll = useRef(0);
+  // "": all; GENERIC: the generic cards; else a kind's.
   const [kind, setKind] = useState("");
-  const [category, setCategory] = useState("all");
-  const selectCategory = (key: string) => {
-    poolScroll.current = 0;
-    setCategory(key);
-  };
   const small = useMedia(PHONE);
   const short = useMedia("(max-height: 700px)");
   const little = small || short;
@@ -69,10 +74,11 @@ export function RoleBoard({
   const roles = useRoles(node);
   const infos = useQuery(agentsQ).data ?? [];
   const role = roles.find((r) => r.id === at);
+  // "new:" a generic card's, "new:<kind>" a bound one's.
   const fresh = !readOnly && at.startsWith("new:") ? (at.slice(4) as Agent) : null;
   // A role gone meanwhile (deleted here or elsewhere): the cards.
-  const inPool = poolVisible && at.startsWith("pool:");
-  const view = role ? role.id : fresh || inPool ? at : "";
+  const names = poolVisible && at === "names";
+  const view = role ? role.id : fresh !== null || names ? at : "";
   // Back to the cards: from the right as it came; to a card: in from the right.
   // None as it opens: the window unfolding is its coming.
   const [was, setWas] = useState(view);
@@ -91,18 +97,19 @@ export function RoleBoard({
     CARD_GAP,
   );
   const hueOf = (key: string) => hues.get(key) ?? 250;
-  const visible = kind ? roles.filter((r) => r.agent === kind) : roles;
-  const first = creatable.find((k) => k === kind) ?? creatable[0];
-  const make = readOnly ? (createHere ? () => createHere("new:" + (kind || "claude")) : undefined) : first ? () => showRole("new:" + first) : undefined;
+  const visible = kind === GENERIC ? roles.filter((r) => !r.agent) : kind ? roles.filter((r) => r.agent === kind) : roles;
+  // A new card: of the kind filtered, a generic one under 通用 (or where no kind is here).
+  const first = kind === GENERIC ? NO_AGENT : (creatable.find((k) => k === kind) ?? creatable[0] ?? NO_AGENT);
+  const make = readOnly ? (createHere ? () => createHere("new:" + (kind === GENERIC ? "" : kind || "claude")) : undefined) : () => showRole("new:" + first);
   const kindName = (k: Agent) => (!node && infos.find((a) => a.agent === k)?.name) || agentName(k);
   return (
     <div key={`${node ?? ""}:${view}`} data-dir={dir === "back" ? "back" : undefined} className={cn("flex min-h-0 flex-1 flex-col", dir && "g-slide")}>
       {role ? (
         <Editor role={role} hue={hueOf(`role:${role.id}`)} node={node} readOnly={readOnly} kinds={kinds} kindName={kindName} />
-      ) : fresh ? (
-        <Maker first={fresh} roles={roles} kinds={creatable} kindName={kindName} node={node} />
-      ) : inPool ? (
-        <NamePoolEditor at={at.slice(5)} pool={pool.data} node={node} readOnly={readOnly} select={selectCategory} />
+      ) : fresh !== null ? (
+        <Maker first={fresh} kinds={creatable} kindName={kindName} node={node} />
+      ) : names ? (
+        <NamesEditor pool={pool.data} node={node} readOnly={readOnly} />
       ) : (
         <>
           {header ? header(roles.length) : <h2 className="m-0 shrink-0 px-4 pt-4 text-xl font-semibold @[520px]:px-6">{t("role.title")}</h2>}
@@ -121,7 +128,11 @@ export function RoleBoard({
                   roleScroll.current = 0;
                   setKind(v);
                 }}
-                filters={[{ key: "", label: t("names.all") }, ...kinds.map((k) => ({ key: k, label: kindName(k), icon: <Logo agent={k} size={13} /> }))]}
+                filters={[
+                  { key: "", label: t("names.all") },
+                  { key: GENERIC, label: t("role.generic"), icon: <UsersRound size={13} /> },
+                  ...kinds.map((k) => ({ key: k, label: kindName(k), icon: <Logo agent={k} size={13} /> })),
+                ]}
               />
               <CardStrip key={kind} label={t("role.templates")} left={roleScroll}>
                 <NewCard small={little} label={readOnly ? (createHere ? t("role.localCreate") : t("role.locked")) : t("role.new")} onClick={make} />
@@ -134,20 +145,7 @@ export function RoleBoard({
                 </div>
               </CardStrip>
             </section>
-            {poolVisible && (
-              <NamePoolStrip
-                category={category}
-                select={selectCategory}
-                createHere={createHere}
-                left={poolScroll}
-                small={little}
-                pool={pool.data}
-                node={node}
-                readOnly={readOnly}
-                error={pool.error}
-                retry={() => void pool.refetch()}
-              />
-            )}
+            {poolVisible && <NamesKey pool={pool.data} />}
           </div>
         </>
       )}
@@ -158,7 +156,8 @@ export function RoleBoard({
 /** What a card says of what runs it: its model by its kind's name (none set: the agent's
  *  default; none where not known), dsh's mode beside it where one is set; the effort a start of
  *  it is at (its own, else the level last picked for that model; none, the agent's own, not
- *  said), the key it starts with beside it (UltraCode), as the hand's cards say it. */
+ *  said), the key it starts with beside it (UltraCode), as the hand's cards say it. A generic
+ *  card's: none. */
 function useRuns({
   agent,
   model = "",
@@ -176,10 +175,12 @@ function useRuns({
 }) {
   const lang = useLang();
   const at: At = node ? { node } : HERE;
-  const asked = useQuery(choicesQ(agent, at)).data;
+  // A generic card runs nothing: none asked.
+  const asked = useQuery({ ...choicesQ(agent, at), enabled: !!agent }).data;
   const entry = model ? asked?.models.find((m) => m.value === model || m.resolved === model) : draftDefault(asked).def;
   const name = entry ? (knownModel(entry.value) ? entry.name : "") : knownModel(model) ? model : "";
-  const level = draftEffort(asked, model, pickedEffort(asked, model) || effort);
+  // Its own effort, else the level last picked for its model.
+  const level = draftEffort(asked, model, effort || pickedEffort(asked, model));
   const mode = preset
     ? presetName(
         preset,
@@ -268,18 +269,23 @@ function RoleCard({
       </span>
       <small className={cn("relative mt-0.5 flex min-w-0 items-center gap-1 text-ink-3", small)}>
         <Logo agent={agent} size={big ? 13 : 11} className="shrink-0" />
-        <span className="truncate">{agentName(agent)}</span>
+        <span className="truncate">{kindLabel(agent)}</span>
       </small>
+      {/* A generic card's lines kept, empty: every card as tall. */}
       <CardRunsLine text={runs.model} more={runs.mode} className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")} />
-      <CardEffortLine
-        level={runs.level}
-        levels={runs.levels}
-        name={runs.name}
-        set={setEffort}
-        mark={runs.key}
-        small={little}
-        className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")}
-      />
+      {agent ? (
+        <CardEffortLine
+          level={runs.level}
+          levels={runs.levels}
+          name={runs.name}
+          set={setEffort}
+          mark={runs.key}
+          small={little}
+          className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")}
+        />
+      ) : (
+        <CardRunsLine text="" className={cn(small, big ? "min-h-5" : "min-h-4")} />
+      )}
     </>
   );
 }
@@ -397,9 +403,12 @@ function NameIn({
   onChange,
   title,
   optional,
+  focus,
 }: {
   value: string;
   optional?: boolean;
+  /** Told as it is focused (true) and left (false). */
+  focus?: (on: boolean) => void;
   save?: (v: string) => Promise<boolean>;
   enter?: () => void;
   autoFocus?: boolean;
@@ -429,7 +438,8 @@ function NameIn({
       autoFocus={autoFocus}
       placeholder={placeholder}
       onChange={(e) => (setV(e.target.value), onChange?.(e.target.value))}
-      onBlur={(e) => commit(e.currentTarget.value)}
+      onFocus={() => focus?.(true)}
+      onBlur={(e) => (focus?.(false), commit(e.currentTarget.value))}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing || e.keyCode === 229) return;
         if (e.key === "Enter") enter ? enter() : e.currentTarget.blur();
@@ -447,6 +457,34 @@ function NameIn({
         bad && "text-err",
       )}
     />
+  );
+}
+
+/** The reserved name's line (预定名), a hint under it while it is empty or typed in: empty, a name
+ *  drawn at each start; one written, this card's alone. error: another card has it reserved. */
+function ReservedName({ value, save, onChange, enter, error }: { value: string; save?: (v: string) => Promise<boolean>; onChange?: (v: string) => void; enter?: () => void; error?: string }) {
+  const [text, setText] = useState(value);
+  const [was, setWas] = useState(value);
+  if (value !== was) {
+    setWas(value);
+    setText(value);
+  }
+  const [focused, setFocused] = useState(false);
+  const hint = error || (!text.trim() ? t("role.agentNameEmpty") : focused ? t("role.agentNameOnly") : "");
+  // The words kept as it folds away.
+  const last = useRef(hint);
+  if (hint) last.current = hint;
+  return (
+    <>
+      <Line label={t("role.agentName")}>
+        <NameIn optional value={value} save={save} enter={enter} focus={setFocused} onChange={(v) => (setText(v), onChange?.(v))} />
+      </Line>
+      <Unfold open={!!hint}>
+        <p role={error ? "alert" : undefined} className={cn("m-0 -mt-2 pb-2 text-right text-xs", error ? "text-err" : "text-ink-3")}>
+          {last.current}
+        </p>
+      </Unfold>
+    </>
   );
 }
 
@@ -543,7 +581,8 @@ function ColourPick({ value, set }: { value: string; set: (color: string) => voi
   );
 }
 
-/** One role whole: each change saved as it is made, or static read-only when viewing a peer without admin. */
+/** One role whole: each change saved as it is made, or static read-only when viewing a peer without
+ *  admin. Its agent: one of the kinds, or none (不绑定: a generic card, no model nor effort). */
 function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; kinds: Agent[]; kindName: (k: Agent) => string; hue: number; node?: string; readOnly?: boolean }) {
   const qc = useQueryClient();
   const phone = useMedia(PHONE);
@@ -551,16 +590,23 @@ function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; ki
   const runs = useRuns({ ...role, node });
   const at: At = node ? { node } : HERE;
   const lists = roleListsFor(node);
-  const patch = async (p: RolePatch) => {
+  const [nameErr, setNameErr] = useState("");
+  /** p saved; refused, told (own: what says it under its field instead, true if it did). */
+  const patch = async (p: RolePatch, own?: (e: unknown) => boolean) => {
     try {
       const got = await (node ? api.patchRole(role.id, p, node) : api.patchRole(role.id, p));
       // Shown at once; the list is asked again as the change is carried (roles.tsx useRoles).
       qc.setQueriesData<Role[]>(lists, (old) => old?.map((r) => (r.id === got.id ? got : r)));
       return true;
     } catch (e) {
-      toast(t("err.action"), { error: true, description: refused(e) });
+      if (!own?.(e)) toast(t("err.action"), { error: true, description: refused(e) });
       return false;
     }
+  };
+  const saveAgentName = async (agentName: string) => {
+    const ok = await patch({ agentName }, (e) => reservedElsewhere(e) && (setNameErr(t("role.agentNameTaken")), true));
+    if (ok) setNameErr("");
+    return ok;
   };
   const remove = async () => {
     try {
@@ -571,7 +617,7 @@ function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; ki
       toast(t("err.action"), { error: true, description: errText(e) });
     }
   };
-  const asked = useQuery(choicesQ(role.agent, at)).data;
+  const asked = useQuery({ ...choicesQ(role.agent, at), enabled: !!role.agent }).data;
   // Another model: its effort let go of where that model has no such level.
   const pick = ({ model, ...p }: Draft) => patch(model === undefined ? p : { ...p, model, ...(role.effort && !draftEffort(asked, model, role.effort) ? { effort: "" } : {}) });
   const portrait = usePortrait(role.avatar, <Logo agent={role.agent} size={16} />, (avatar) => patch({ avatar }));
@@ -594,7 +640,7 @@ function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; ki
           )}
           <span className="flex items-center gap-1.5 text-[13.5px] text-ink-3">
             <Logo agent={role.agent} size={13} className="shrink-0" />
-            {agentName(role.agent)}
+            {kindLabel(role.agent)}
           </span>
         </Head>
       }
@@ -609,9 +655,14 @@ function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; ki
           <Line label={t("role.agentName")}>
             <span className="truncate">{role.agentName || t("role.drawName")}</span>
           </Line>
-          <Line label={t("composer.model")}>
-            <span className="truncate">{runs.model || t("manage.default")}</span>
+          <Line label={t("role.agent")}>
+            <span className="truncate">{role.agent ? kindName(role.agent) : t("role.unbound")}</span>
           </Line>
+          {role.agent && (
+            <Line label={t("composer.model")}>
+              <span className="truncate">{runs.model || t("manage.default")}</span>
+            </Line>
+          )}
           {runs.level && (
             <Line label={t("composer.effort")}>
               <span>{runs.name(runs.level)}</span>
@@ -640,30 +691,20 @@ function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; ki
               <NameIn key={role.id} value={role.name} save={(name) => patch({ name })} />
             </Line>
           )}
-          <Line label={t("role.agentName")}>
-            <NameIn optional value={role.agentName ?? ""} placeholder={t("role.drawName")} save={(agentName) => patch({ agentName })} />
-          </Line>
-          <Line label={t("role.agent")}>
-            <Choose
-              label={t("role.agent")}
-              value={role.agent}
-              options={kinds.map((k) => ({ value: k, label: kindName(k) }))}
-              onChange={(agent) => {
-                if (agent !== role.agent) void patch({ agent: agent as Agent });
-              }}
-              className="h-9 max-w-64 text-[15px]"
+          <ReservedName key={role.id} value={role.agentName ?? ""} save={saveAgentName} onChange={() => setNameErr("")} error={nameErr} />
+          <AgentPick agent={role.agent} kinds={kinds} kindName={kindName} set={(agent) => void patch({ agent })} />
+          {role.agent && (
+            <Picks
+              agent={role.agent}
+              model={role.model ?? ""}
+              effort={role.effort || pickedEffort(asked, role.model ?? "")}
+              loose={!role.effort}
+              preset={role.preset ?? ""}
+              attach={role.attach ?? ""}
+              node={node}
+              set={pick}
             />
-          </Line>
-          <Picks
-            agent={role.agent}
-            model={role.model ?? ""}
-            effort={pickedEffort(asked, role.model ?? "") || role.effort || ""}
-            loose={!role.effort}
-            preset={role.preset ?? ""}
-            attach={role.attach ?? ""}
-            node={node}
-            set={pick}
-          />
+          )}
           <ColourPick value={role.color ?? ""} set={(color) => void patch({ color })} />
           {portrait.editor}
           <Part>{t("profile.persona")}</Part>
@@ -679,43 +720,55 @@ function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; ki
   );
 }
 
-/** A name for a new role of agent no role has (any case): its agent's name ("Claude"; spaces as
- *  -, else its id), then -2, -3… as the server names one kept from a session (freeRoleName).
- *  Exported for its test. */
-export function freeName(agent: Agent, roles: Pick<Role, "name">[]): string {
-  const named = agentName(agent).trim().replace(/\s+/g, "-");
-  const base = validNick(named) ? named : agent;
-  const taken = (n: string) => roles.some((r) => r.name.toLowerCase() === n.toLowerCase());
-  let out = base;
-  for (let k = 2; taken(out); k++) out = `${base}-${k}`;
-  return out;
+/** What a card runs: 不绑定 (a generic card), or one of the kinds. */
+function AgentPick({ agent, kinds, kindName, set }: { agent: Agent; kinds: Agent[]; kindName: (k: Agent) => string; set: (agent: Agent) => void }) {
+  return (
+    <Line label={t("role.agent")}>
+      <Choose
+        label={t("role.agent")}
+        value={agent}
+        options={[{ value: "", label: t("role.unbound") }, ...kinds.map((k) => ({ value: k, label: kindName(k) }))]}
+        onChange={(a) => a !== agent && set(a as Agent)}
+        className="h-9 max-w-64 text-[15px]"
+      />
+    </Line>
+  );
 }
 
-/** A new role of a kind: its name (filled in, freeName), its kind (one this Iridium has), its
- *  model (the agent's default ticked) and effort, its colour, its 设定 written or a host's taken
- *  (its name where none is changed); 创建 makes it and opens it whole. */
-function Maker({ first, roles, kinds, kindName, node }: { first: Agent; roles: Role[]; kinds: Agent[]; kindName: (k: Agent) => string; node?: string }) {
+/** A new card's name filled in till one is typed: its agent's name ("Claude"; spaces as -, else its
+ *  id); a generic card's, none. Labels may repeat. */
+const nameOf = (agent: Agent) => {
+  if (!agent) return "";
+  const named = agentName(agent).trim().replace(/\s+/g, "-");
+  return validNick(named) ? named : agent;
+};
+
+/** A new card: its label (filled in, nameOf), its reserved name, its agent (none: generic; else
+ *  one this Iridium has) with its model (the agent's default ticked) and effort, its colour, its
+ *  设定 written or a host's taken (its name where none is changed); 创建 makes it and opens it whole. */
+function Maker({ first, kinds, kindName, node }: { first: Agent; kinds: Agent[]; kindName: (k: Agent) => string; node?: string }) {
   const qc = useQueryClient();
   const phone = useMedia(PHONE);
   const at: At = node ? { node } : HERE;
   const lists = roleListsFor(node);
-  const [agent, setAgent] = useState<Agent>(kinds.includes(first) ? first : (kinds[0] ?? first));
+  const [agent, setAgent] = useState<Agent>(!first || kinds.includes(first) ? first : (kinds[0] ?? NO_AGENT));
   // The name filled in till one is typed: another kind's as the kind changes.
   const [typed, setTyped] = useState<string | null>(null);
-  const name = typed ?? freeName(agent, roles);
+  const name = typed ?? nameOf(agent);
   // What it starts with (useDraft's Draft): the agent's own till one is picked.
   const [draft, setDraft] = useState<Draft>({});
   const { model = "", effort = "", preset = "", attach = "" } = draft;
   const [color, setColor] = useState("");
   const [preferred, setPreferred] = useState("");
+  const [nameErr, setNameErr] = useState("");
   const [avatar, setAvatar] = useState("");
   const portrait = usePortrait(avatar, <Logo agent={agent} size={16} />, setAvatar);
   const [persona, setPersona] = useState("");
   const [busy, setBusy] = useState(false);
-  const asked = useQuery(choicesQ(agent, at)).data;
+  const asked = useQuery({ ...choicesQ(agent, at), enabled: !!agent }).data;
   const runs = useRuns({ agent, model, effort, preset, attach, node });
   const bad = name.trim() !== "" && !validNick(name.trim());
-  const ok = kinds.includes(agent) && name.trim() !== "" && !bad && (!preferred.trim() || validNick(preferred.trim())) && !busy && !portrait.pending;
+  const ok = (!agent || kinds.includes(agent)) && name.trim() !== "" && !bad && (!preferred.trim() || validNick(preferred.trim())) && !busy && !portrait.pending;
   const take = (p: HostPersona) => {
     setPersona(p.text.slice(0, PersonaMax));
     if (typed === null && validNick(p.name)) setTyped(p.name);
@@ -724,16 +777,16 @@ function Maker({ first, roles, kinds, kindName, node }: { first: Agent; roles: R
     if (!ok) return;
     setBusy(true);
     try {
-      const level = draftEffort(asked, model, effort);
+      const level = agent ? draftEffort(asked, model, effort) : "";
       const body = {
         name: name.trim(),
         agent,
         ...(avatar && { avatar }),
         ...(preferred.trim() && { agentName: preferred.trim() }),
-        ...(model && { model }),
+        ...(agent && model && { model }),
         ...(level && { effort: level }),
-        ...(preset && { preset }),
-        ...(attach && { attach }),
+        ...(agent && preset && { preset }),
+        ...(agent && attach && { attach }),
         ...(color && { color }),
         ...(persona.trim() ? { persona: persona.trim() } : {}),
       };
@@ -741,7 +794,8 @@ function Maker({ first, roles, kinds, kindName, node }: { first: Agent; roles: R
       qc.setQueriesData<Role[]>(lists, (old) => (old ? [...old.filter((x) => x.id !== r.id), r] : old));
       showRole(r.id);
     } catch (e) {
-      toast(t("err.action"), { error: true, description: refused(e) });
+      if (reservedElsewhere(e)) setNameErr(t("role.agentNameTaken"));
+      else toast(t("err.action"), { error: true, description: refused(e) });
       setBusy(false);
     }
   };
@@ -777,29 +831,21 @@ function Maker({ first, roles, kinds, kindName, node }: { first: Agent; roles: R
           <NameIn value={name} onChange={setTyped} enter={() => void create()} autoFocus={fine()} placeholder={t("role.name")} />
         </Line>
       )}
-      <Line label={t("role.agentName")}>
-        <NameIn optional value={preferred} placeholder={t("role.drawName")} onChange={setPreferred} enter={() => void create()} />
-      </Line>
-      <Line label={t("role.agent")}>
-        <Choose
-          label={t("role.agent")}
-          value={agent}
-          onChange={(a) => (setAgent(a as Agent), setDraft({}))}
-          options={kinds.map((k) => ({ value: k, label: kindName(k) }))}
-          className="h-9 max-w-64 text-[15px]"
-        />
-      </Line>
+      <ReservedName value="" onChange={(v) => (setPreferred(v), setNameErr(""))} enter={() => void create()} error={nameErr} />
+      <AgentPick agent={agent} kinds={kinds} kindName={kindName} set={(a) => (setAgent(a), setDraft({}))} />
       {/* The effort shown as a start of it would run at: the one picked, else the level last picked for its model. */}
-      <Picks
-        agent={agent}
-        model={model}
-        effort={pickedEffort(asked, model) || effort}
-        loose={!effort}
-        preset={preset}
-        attach={attach}
-        node={node}
-        set={(p) => setDraft((d) => ({ ...d, ...p, ...(p.model !== undefined ? { effort: pickedEffort(asked, p.model) } : {}) }))}
-      />
+      {agent && (
+        <Picks
+          agent={agent}
+          model={model}
+          effort={effort || pickedEffort(asked, model)}
+          loose={!effort}
+          preset={preset}
+          attach={attach}
+          node={node}
+          set={(p) => setDraft((d) => ({ ...d, ...p, ...(p.model !== undefined ? { effort: pickedEffort(asked, p.model) } : {}) }))}
+        />
+      )}
       <ColourPick value={color} set={setColor} />
       {portrait.editor}
       <Part>
