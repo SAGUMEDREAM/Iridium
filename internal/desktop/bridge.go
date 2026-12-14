@@ -176,7 +176,7 @@ func (u *ui) menuBar() *mygo.Menu {
 	view := []*item{
 		{Label: say("重新载入"), Accelerator: "CmdOrCtrl+R", Click: on(u.reload)},
 		{Label: say("重新载入"), Accelerator: "F5", Hidden: true, Click: on(u.reload)},
-		{Label: say("开发者工具"), Accelerator: "F12", Hidden: true, Click: on(devTools)},
+		{Label: say("开发者工具"), Accelerator: "F12", Hidden: runtime.GOOS != "darwin", Click: on(devTools)},
 		mygo.Separator(),
 		{Label: say("放大"), Accelerator: "CmdOrCtrl+=", Click: click(func() { u.zoomAll(+1, nil) })},
 		{Label: say("放大"), Accelerator: "CmdOrCtrl+Plus", Hidden: true, Click: click(func() { u.zoomAll(+1, nil) })},

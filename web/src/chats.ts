@@ -748,29 +748,43 @@ export function firstScreen(id: string, it: Chat = chatOf(id), init?: RequestIni
   return p;
 }
 
-/** The pictures of channel id's newest page (their thumbnails, as said.tsx shows them) fetched and
- *  decoded ahead, low, a few: opened, its pictures are there with its words (kumo, 2026-11-23),
- *  from the cache (sw.js) and the browser's memory. */
+/** Warm only the thumbnails shown in chat. Original files and animated GIFs can be
+ *  arbitrarily large. Opening the chat still loads them normally. */
 const PICTURES_AHEAD = 6;
+// Twelve 1024px square RGBA thumbnails are about 48 MiB. Count recent completions
+// too: a fast decode can leave its pixels in WebKit long after the promise settles.
+const RECENT_PICTURES = 12;
 const picturesAsked = new Set<string>();
+const decoding = new Set<string>();
+const decodedAt: number[] = [];
 function picturesAhead(id: string, it: Chat) {
   if (typeof Image === "undefined") return;
-  const urls: string[] = [];
-  const ch = heldLog(id);
-  const items = ch ? ch.msgs.map((m) => ({ session: m.author.kind === "agent" && !m.input ? m.author.session : id, files: m.files })) : it.log.blocks.map((b) => ({ session: id, files: b.files ?? [] }));
-  for (let i = items.length - 1; i >= 0 && urls.length < PICTURES_AHEAD; i--)
-    for (const f of items[i]!.files) {
-      if (f.kind !== "image" || urls.length >= PICTURES_AHEAD) continue;
-      const url = f.thumb && f.mime.split(";")[0] !== "image/gif" ? api.thumbURL(items[i]!.session, f.ref, 1024, f.mtime) : api.fileURL(items[i]!.session, f.ref, false, f.mtime);
-      if (!picturesAsked.has(url)) urls.push(url);
+  const now = performance.now();
+  while (decodedAt.length && now - decodedAt[0]! >= 5000) decodedAt.shift();
+  let left = Math.min(PICTURES_AHEAD, RECENT_PICTURES - decoding.size - decodedAt.length);
+  const msgs = heldLog(id)?.msgs ?? it.log.blocks;
+  for (let i = msgs.length - 1; i >= 0 && left > 0; i--) {
+    const m = msgs[i]!;
+    const session = "author" in m && m.author.kind === "agent" && !m.input ? m.author.session : id;
+    for (const f of m.files ?? []) {
+      if (f.kind !== "image" || !f.thumb || f.mime.split(";")[0] === "image/gif") continue;
+      const url = api.thumbURL(session, f.ref, 1024, f.mtime);
+      if (picturesAsked.has(url) || decoding.has(url)) continue;
+      decoding.add(url);
+      const img = new Image();
+      (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = "low";
+      img.src = url;
+      void img.decode().then(
+        () => {
+          decoding.delete(url);
+          decodedAt.push(performance.now());
+          if (picturesAsked.size >= 500) picturesAsked.delete(picturesAsked.values().next().value!);
+          picturesAsked.add(url);
+        },
+        () => decoding.delete(url),
+      );
+      if (--left === 0) return;
     }
-  for (const url of urls) {
-    if (picturesAsked.size >= 500) picturesAsked.clear();
-    picturesAsked.add(url);
-    const img = new Image();
-    (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = "low";
-    img.src = url;
-    void img.decode().catch(() => picturesAsked.delete(url));
   }
 }
 
