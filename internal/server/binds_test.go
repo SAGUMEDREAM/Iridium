@@ -2,6 +2,7 @@ package server
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +42,20 @@ func TestBindPair(t *testing.T) {
 	pa, _ := a.s.personProfile(bMe)
 	if own, _ := a.s.ownProfile(aMe); pa.Name != own.Name {
 		t.Fatalf("A shows %q for B's login, not A's %q", pa.Name, own.Name)
+	}
+	// B's computer of its login: A's turns of the pair have it, as last read (no network at a
+	// turn's start).
+	pc, _, err := b.s.gate().CreateApp("box", api.TypeComputer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.s.gate().SetOwner(pc.ID, b.s.meID()); err != nil {
+		t.Fatal(err)
+	}
+	a.s.readPairPlaces()
+	o := a.s.webWho(a.s.meID(), meName)
+	if got := a.s.pairComputers(o); len(got) != 1 || !strings.HasPrefix(got[0].Name, "box@") {
+		t.Fatalf("A's turn of the pair: %+v", got)
 	}
 	// Named at A: marked at B too, by A's channel as B keys it; read at A, the mark goes.
 	a.s.tellPair(aMe, "ch1", api.PeerBind{Op: "at", Seq: 3})

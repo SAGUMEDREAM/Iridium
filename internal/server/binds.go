@@ -230,6 +230,7 @@ func (s *Server) publishBinds() {
 // bindsChanged: pair here–there was made, changed or ended: its grants and what shows it.
 func (s *Server) bindsChanged(here, there string) {
 	s.publishBinds()
+	s.pairPlacesSoon()
 	if s.links != nil {
 		if l, ok := s.linkOfWhose(ident.Node(there)); ok {
 			s.accessUpdated("link:"+l.ID, there)
@@ -557,28 +558,95 @@ func (s *Server) tellPair(reader, ch string, m api.PeerBind) {
 	}()
 }
 
-// pairComputers are the computers of o's pair at the other node (o a person here), as that node
-// lists them to o (its computers are o's there: can), each by its place there; none where it is
-// not reached in a moment. ir sh, files and terminals at them go there as o (linkLogin).
+// pairComputers are the computers of o's pair at the other node (o a person here), each by its
+// place there, as last read (pairPlaces): no network at a turn's start. ir sh, files and
+// terminals at them go there as o (linkLogin), whose they are there (can).
 func (s *Server) pairComputers(o gate.Identity) []assemble.Computer {
-	b, ok := s.boundOf(o.ID())
-	if !ok || b.Here != o.ID() {
+	s.pairPCs.mu.Lock()
+	k, ok := s.pairPCs.of[o.ID()]
+	s.pairPCs.mu.Unlock()
+	if !ok {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	var apps api.Apps
-	if err := s.nodeGet(ctx, caller{Identity: o}, b.Peer, "/v1/internal/apps", &apps); err != nil {
-		return nil
-	}
-	_, there, _ := ident.Login(b.There)
+	s.pairPlacesSoon() // read again for the next turn, not waited on
 	var out []assemble.Computer
-	for _, a := range apps.Apps {
-		if a.Computer != nil && !a.Host && a.Owner != nil && a.Owner.ID == there {
-			out = append(out, assemble.Computer{Name: place.At(cmp.Or(a.Name, a.ID), cmp.Or(apps.OwnName, s.nodeName(b.Peer))), OS: a.Computer.OS, Offline: !a.Online})
-		}
+	for _, x := range k.computers {
+		out = append(out, assemble.Computer{Name: place.At(x.Name, k.node), OS: x.OS, Offline: x.Offline})
 	}
 	return out
+}
+
+// pairPlaces keeps, by the login here of each bound pair, its pair's computers at the other node
+// (pairComputers): read there as that node lists them to the login here (GET internal/apps, as
+// callerComputers does; computersOf), in the background as a Link's connection or a pair
+// changes. One read at a time; asked meanwhile, once more.
+type pairPlaces struct {
+	mu          sync.Mutex
+	of          map[string]pairPlacesOf
+	busy, again bool
+}
+
+type pairPlacesOf struct {
+	node      string // the other node's own name, a place there is written with
+	computers []api.CallComputer
+}
+
+func (s *Server) pairPlacesSoon() {
+	s.pairPCs.mu.Lock()
+	if len(s.pairPCs.of) == 0 && !slices.ContainsFunc(s.bindRows(), func(b store.Bind) bool { return b.State == store.BindBound }) {
+		s.pairPCs.mu.Unlock()
+		return
+	}
+	if s.pairPCs.busy {
+		s.pairPCs.again = true
+		s.pairPCs.mu.Unlock()
+		return
+	}
+	s.pairPCs.busy = true
+	s.pairPCs.mu.Unlock()
+	go func() {
+		for {
+			s.readPairPlaces()
+			s.pairPCs.mu.Lock()
+			if !s.pairPCs.again {
+				s.pairPCs.busy = false
+				s.pairPCs.mu.Unlock()
+				return
+			}
+			s.pairPCs.again = false
+			s.pairPCs.mu.Unlock()
+		}
+	}()
+}
+
+// readPairPlaces reads each bound pair's computers there; one not reached keeps what was read.
+func (s *Server) readPairPlaces() {
+	next := map[string]pairPlacesOf{}
+	s.pairPCs.mu.Lock()
+	was := s.pairPCs.of
+	s.pairPCs.mu.Unlock()
+	for _, b := range s.bindRows() {
+		if b.State != store.BindBound {
+			continue
+		}
+		_, here, _ := ident.Login(b.Here)
+		_, there, _ := ident.Login(b.There)
+		o := s.webWho(here, s.loginName(b.Here))
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		var apps api.Apps
+		err := s.nodeGet(ctx, caller{Identity: o}, b.Peer, "/v1/internal/apps", &apps)
+		cancel()
+		if err != nil {
+			if k, ok := was[b.Here]; ok {
+				next[b.Here] = k
+			}
+			continue
+		}
+		next[b.Here] = pairPlacesOf{node: cmp.Or(apps.OwnName, s.nodeName(b.Peer)), computers: computersOf(apps, there)}
+	}
+	s.pairPCs.mu.Lock()
+	s.pairPCs.of = next
+	s.pairPCs.mu.Unlock()
 }
 
 // bindDrops: what tells the pairs ended here (dropsSoon) runs one at a time.

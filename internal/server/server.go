@@ -58,6 +58,7 @@ type Server struct {
 	receivedAccess sync.Map   // app ID to api.LinkAccess
 	accessMu       sync.Mutex // serialize roster authorization and writes on this node
 	drops          bindDrops  // the pairs ended here, told to the other nodes (binds.go)
+	pairPCs        pairPlaces // the bound pairs' computers at the other nodes (binds.go)
 	// personas: the agents' hosts' personas, kept a while (personas.go).
 	personas      personasCache
 	browserRanges browserRangeLog // recently logged 206 range reads (file_browser.go)

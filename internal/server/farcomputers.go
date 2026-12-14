@@ -116,17 +116,30 @@ func (s *Server) callerComputers(ctx context.Context, c caller, ir string) (node
 	}
 	out := []api.CallComputer{{}}
 	for _, a := range apps.Apps {
-		switch {
-		case a.Host:
-			if a.Computer != nil {
-				out[0].OS = a.Computer.OS
-			}
-		case a.Web || a.Computer == nil:
-		case a.Owner != nil && (a.Owner.ID == who.Login || slices.Contains(a.Users, who.Login)):
-			out = append(out, api.CallComputer{Name: cmp.Or(a.Name, a.ID), OS: a.Computer.OS, Offline: !a.Online})
+		if a.Host && a.Computer != nil {
+			out[0].OS = a.Computer.OS
 		}
 	}
-	return apps.OwnName, out, nil
+	return apps.OwnName, append(out, computersOf(apps, who.Login)...), nil
+}
+
+// computersOf are the computers apps (an Iridium's list as it gives it) has of its login: those
+// it owns or is given, by their names there.
+func computersOf(apps api.Apps, login string) []api.CallComputer {
+	var out []api.CallComputer
+	for _, a := range apps.Apps {
+		if a.Host || a.Web || a.Computer == nil && a.Type != api.TypeComputer {
+			continue
+		}
+		if a.Owner != nil && (a.Owner.ID == login || slices.Contains(a.Users, login)) {
+			c := api.CallComputer{Name: cmp.Or(a.Name, a.ID), Offline: !a.Online}
+			if a.Computer != nil {
+				c.OS = a.Computer.OS
+			}
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // callerDo is route at the Iridium link ir is to, as session's agent asks it: its answer's body,
