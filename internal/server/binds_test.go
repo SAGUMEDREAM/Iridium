@@ -1,0 +1,114 @@
+package server
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/store"
+)
+
+// A person of A asks B's to be bound (docs/link.md "账号绑定"): B's login alone has the ask in its
+// 请求, confirms it, and both nodes keep the pair; the looks set at one are the other's too; one
+// side unbinds it on both.
+func TestBindPair(t *testing.T) {
+	a, b := start(t), start(t)
+	pairBoth(t, a, b)
+	aMe, bMe := a.s.personID(a.s.meID()), b.s.personID(b.s.meID())
+	a.want(200, "web", "POST", "/v1/internal/binds", api.NewBind{There: bMe}, nil)
+	if r, ok := a.s.bindRow(aMe, b.s.self); !ok || r.State != store.BindSent || r.There != bMe {
+		t.Fatalf("A's ask: %+v", r)
+	}
+	var needs api.Needs
+	b.want(200, "web", "GET", "/v1/internal/needs", nil, &needs)
+	i := slices.IndexFunc(needs.Pending, func(n api.Need) bool { return n.Kind == api.NeedLinkBind })
+	if i < 0 || needs.Pending[i].Bind == nil || needs.Pending[i].Bind.There != aMe || needs.Pending[i].Bind.Here != bMe {
+		t.Fatalf("B's needs: %+v", needs.Pending)
+	}
+	// Not another login's to see or answer.
+	if b.s.mayHandleNeed(caller{Identity: b.s.webWho(b.addGuest("other"), "other")}, needs.Pending[i]) {
+		t.Fatal("another login may answer the ask")
+	}
+	b.want(200, "web", "POST", "/v1/internal/needs/"+needs.Pending[i].ID, api.NeedAnswer{Allow: true}, nil)
+	for _, l := range []*live{a, b} {
+		if p, ok := l.s.boundOf(aMe); !ok || p.Here != l.s.oneID(bMe) || !l.s.samePerson(aMe, bMe) {
+			t.Fatalf("%s: not bound: %+v", l.s.self, p)
+		}
+	}
+	// One name, one face: A's by default (the asker's), then B's as set at A.
+	pa, _ := a.s.personProfile(bMe)
+	if own, _ := a.s.ownProfile(aMe); pa.Name != own.Name {
+		t.Fatalf("A shows %q for B's login, not A's %q", pa.Name, own.Name)
+	}
+	a.want(200, "web", "PUT", "/v1/internal/binds/looks", api.BindLooks{There: bMe, NameNode: b.s.self}, nil)
+	if p, _ := b.s.boundOf(bMe); p.NameNode != b.s.self || p.FaceNode != a.s.self {
+		t.Fatalf("B's looks: %+v", p)
+	}
+	b.want(204, "web", "DELETE", "/v1/internal/binds?there="+aMe, nil, nil)
+	for _, l := range []*live{a, b} {
+		if _, ok := l.s.boundOf(aMe); ok {
+			t.Fatalf("%s: still bound", l.s.self)
+		}
+	}
+}
+
+// The pair has on each machine the higher grant of its two logins': the host's to the login
+// here, the Link's to the login there (the Master's as Admin[Bash]); unbound, each its own again.
+func TestBindGrants(t *testing.T) {
+	a, b := start(t), start(t)
+	pairBoth(t, a, b)
+	lid, ok := a.s.links.Of(b.s.self)
+	if !ok {
+		t.Fatal("no Link")
+	}
+	l, _ := a.s.links.Get(lid)
+	g := a.addGuest("Gina")
+	there := b.s.personID("h")
+	remote := gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: "h"}
+	if err := a.s.st.ChangeAccess("link:"+lid, there, "", &store.Access{Admin: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.s.can(a.s.webWho(g, "Gina"), store.Host); got.All || got.Admin {
+		t.Fatalf("unbound guest: %+v", got)
+	}
+	bind := store.Bind{Here: a.s.personID(g), Peer: b.s.self, There: there, State: store.BindBound}
+	if err := a.s.st.PutBind(bind); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.s.can(a.s.webWho(g, "Gina"), store.Host); !got.Admin || got.Bash {
+		t.Fatalf("bound guest on the host: %+v", got)
+	}
+	// The Master bound: Admin[Bash] by the Link, its own row only User (the wildcard).
+	if _, err := a.s.st.DropBind(bind.Here, bind.There); err != nil {
+		t.Fatal(err)
+	}
+	other := b.s.personID("x")
+	if got := a.s.linkGrant(l, gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: "x"}, true); got.Admin {
+		t.Fatalf("unbound wildcard: %+v", got)
+	}
+	if err := a.s.st.PutBind(store.Bind{Here: a.s.personID(a.s.meID()), Peer: b.s.self, There: other, State: store.BindBound}); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.s.linkGrant(l, gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: "x"}, true); !got.Bash || !got.Admin {
+		t.Fatalf("bound to the Master: %+v", got)
+	}
+	if got := a.s.linkGrant(l, remote, true); !got.Admin || got.Bash {
+		t.Fatalf("h's own row: %+v", got)
+	}
+	// The Link off: nothing by it.
+	off := false
+	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+lid, api.ServerLinkPatch{On: &off}, nil)
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if l, _ := a.s.links.Get(lid); !l.On {
+			if got := a.s.linkGrant(l, gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: "x"}, true); got.All {
+				t.Fatalf("Link off: %+v", got)
+			}
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("Link not off")
+		}
+	}
+}

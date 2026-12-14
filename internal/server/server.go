@@ -456,6 +456,7 @@ func (s *Server) Handler(local bool) http.Handler {
 	s.settingsRoutes(mux)
 	s.namePoolRoutes(mux)
 	s.peerRoutes(mux)
+	s.bindRoutes(mux)
 	s.syncRoutes(mux)
 	s.sessionRoutes(mux)
 	s.channelRoutes(mux)  // channels.go

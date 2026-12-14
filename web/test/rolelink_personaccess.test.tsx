@@ -145,9 +145,9 @@ test("Settings Members and LoginDetail use immediate-apply AccessPopover includi
   const otaePill = [...el.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent?.trim() === "Otae")!;
   await act(async () => otaePill.click());
 
-  expect(el.textContent).toContain(t("link.defaultRule"));
+  expect(el.textContent).toContain(t("link.peerEveryone", { node: "Otae" }));
   expect(el.textContent).toContain(t("link.authorizedMembers"));
-  expect(el.textContent).toContain(t("link.otherPeerMembers", { node: "Otae" }));
+  expect(el.textContent).toContain(t("link.otherPeerMembers"));
   expect(el.textContent).toContain("otae");
   expect(el.textContent).toContain("rin");
   expect(el.textContent).not.toContain("·");

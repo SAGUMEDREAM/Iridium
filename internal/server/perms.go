@@ -60,7 +60,7 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 	if who == m.Master {
 		return store.Access{Admin: true, Bash: true, All: true}
 	}
-	return m.Users[who]
+	return s.boundHost(who, m.Users[who])
 }
 
 func (s *Server) hostMaster(who string) bool {

@@ -1437,6 +1437,11 @@ export const NeedComputerLeave: NeedKind = "computer_leave";
  */
 export const NeedAsk: NeedKind = "ask";
 /**
+ * NeedLinkBind: a login of a linked node asks the login Need.Login here to be bound to it
+ * (docs/link.md "账号绑定"; Need.Bind); that login alone sees and answers it.
+ */
+export const NeedLinkBind: NeedKind = "link_bind";
+/**
  * Need is what waits for a person (docs/next/k_glossary.md "需要"): an app's or a login's request,
  * or what an agent's ir asked for that only a person may give. It waits in the carried state
  * "needs" till the host or a login of this node not a guest answers it. No secrets.
@@ -1500,6 +1505,10 @@ export interface Need {
    * makes enters unless the answer says other ones.
    */
   channels?: string[];
+  /**
+   * Bind: link_bind, the pair asked.
+   */
+  bind?: BindNeed;
 }
 /**
  * Needs is the carried state "needs" (GET /v1/internal/needs): the pending ones, oldest first, as the
@@ -1850,6 +1859,103 @@ export interface CallComputer {
   name?: string;
   os?: string;
   offline?: boolean;
+}
+
+//////////
+// source: binds.go
+
+/**
+ * BindState: sent, asked there by the login here (待确认); bound.
+ */
+export type BindState = string;
+export const BindSent: BindState = "sent";
+export const BindBound: BindState = "bound";
+/**
+ * Bind is one pair, carried as "binds" (Binds): every caller has the bound ones, a login its own
+ * sent one too. Here "<self>/<login>", There "<peer>/<login>"; Peer the other node (its name here
+ * PeerName); NameNode, FaceNode: whose name and face the pair shows (a node ID of the two), Name
+ * and Avatar that name and face; HereName, ThereName, HereAvatar, ThereAvatar each login's own.
+ */
+export interface Bind {
+  here: string;
+  there: string;
+  peer: string;
+  peerName: string;
+  state: BindState;
+  nameNode?: string;
+  faceNode?: string;
+  name: string;
+  avatar?: string;
+  hereName: string;
+  thereName: string;
+  hereAvatar?: string;
+  thereAvatar?: string;
+}
+/**
+ * Binds is the carried state "binds".
+ */
+export interface Binds {
+  binds: Bind[];
+}
+/**
+ * NewBind is POST /v1/internal/binds: the caller asks There, a login of a linked node, to be bound
+ * to it (asked there, in its 请求).
+ */
+export interface NewBind {
+  there: string;
+}
+/**
+ * BindLooks is PUT /v1/internal/binds/looks: whose name and face the caller's pair with There
+ * shows (a node ID of the two; "" as it is). The same at both nodes.
+ */
+export interface BindLooks {
+  there: string;
+  nameNode?: string;
+  faceNode?: string;
+}
+/**
+ * BindChange is how one login's tier changes on one machine as a pair is bound: the machine's
+ * node name, the login's name, its tier before and after (access.Tier).
+ */
+export interface BindChange {
+  node: string;
+  who: string;
+  from: string;
+  to: string;
+}
+/**
+ * BindNeed is a link_bind need's (Need.Bind): the login there (There, its Name and Avatar, its
+ * node's name Node, its Tier there), the login asked here (Here, HereName, HereAvatar, HereTier),
+ * and each machine whose tier changes.
+ */
+export interface BindNeed {
+  there: string;
+  name: string;
+  avatar?: string;
+  node: string;
+  tier: string;
+  here: string;
+  hereName: string;
+  hereAvatar?: string;
+  hereNode: string;
+  hereTier: string;
+  changes: BindChange[];
+}
+/**
+ * PeerBind is POST /v1/internal/link/binds, between two linked nodes, as the login From of the
+ * calling node (its login there): Op ask (From asks To, a login here, to be bound: Name, Tier at
+ * its node, Changes the tier changes there), yes, no (To answered From's ask), drop (unbound),
+ * looks (NameNode, FaceNode set).
+ */
+export interface PeerBind {
+  op: string;
+  from: string;
+  to: string;
+  name?: string;
+  tier?: string;
+  changes?: BindChange[];
+  nameNode?: string;
+  faceNode?: string;
 }
 
 //////////

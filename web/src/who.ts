@@ -6,8 +6,9 @@
 // ("<node>/<login>"). Never from a row's word (_data.node) nor from the apps. Which node is this
 // one: index.html's <meta name="ir-node">. Channels, groups, sessions, files and apps (ChannelApp.id,
 // Login.app: bare) are not identities (node.ts).
-import { SystemID } from "./api/types.gen";
+import { SystemID, type Bind, type Binds } from "./api/types.gen";
 import { NODE_TYPE, type Placed } from "./node";
+import { getCarried, onCarried, useCarried } from "./store";
 
 /** What an id names: an agent (a session at its Iridium), a person (a login of a node), a bot's
  *  login (app; all of a node's people "<node>/*" or of a bot's logins "<node>/<app>/*", login
@@ -32,10 +33,34 @@ export const selfNode = () => self;
 /** The id x names: x itself, or a row's (a channel's member, a Satori user). */
 const idOf = (x: Placed) => (typeof x === "string" ? x : (x?.member ?? (typeof x?.id === "string" ? x.id : "")) || "");
 
-/** Who x is: an id, or a row with its id (a Satori user, a channel's member). */
+// The bound pairs (docs/link.md "账号绑定"; carried "binds"): a login of this Iridium and one of a
+// linked one, one person: everywhere by the login here (oneID), the name and face the pair chose,
+// no node's badge.
+let pairs = new Map<string, Bind>();
+const readPairs = () => {
+  const m = new Map<string, Bind>();
+  for (const b of getCarried<Binds>("binds")?.binds ?? []) {
+    if (b.state !== "bound") continue;
+    m.set(b.here, b);
+    m.set(b.there, b);
+  }
+  pairs = m;
+};
+onCarried((key) => void (key === "binds" && readPairs()));
+
+/** The bound pair x (an id, a row) is one of. */
+export const pairOf = (x: Placed): Bind | undefined => pairs.get(idOf(x));
+/** The ID the person id is one by here: a bound pair's login here, else id itself. */
+export const oneID = (id: string) => pairs.get(id)?.here ?? id;
+/** The carried pairs (bound ones, and one's own asked one), drawn again as they change. */
+export const useBinds = () => useCarried<Binds>("binds")?.binds ?? NO_BINDS;
+const NO_BINDS: Bind[] = [];
+
+/** Who x is: an id, or a row with its id (a Satori user, a channel's member). A login of a bound
+ *  pair's other node is the login here (its kind, app and login; no node), its id as it is. */
 export function who(x: Placed): Who {
   const id = idOf(x);
-  return { ...read(id), id };
+  return { ...read(oneID(id)), id };
 }
 
 function read(id: string): Omit<Who, "id"> {
@@ -63,7 +88,7 @@ export const isAgent = (id: string) => read(id).kind === "agent";
  *  undefined for bots, apps, agents, scripts, system, or unqualified placeholders. */
 export function personPattern(x: Placed): string | undefined {
   const w = who(x);
-  return w.kind === "person" && w.app && w.login ? w.id : undefined;
+  return w.kind === "person" && w.app && w.login ? oneID(w.id) : undefined;
 }
 
 /** The session of this Iridium's that x names: an agent's of this node (one a node runs for this

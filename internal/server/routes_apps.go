@@ -454,6 +454,12 @@ func (s *Server) allApps() (api.Apps, error) {
 		out.Invites = append(out.Invites, api.PendingInvite{ID: i.ID, Name: i.Name, Setup: i.Setup,
 			CreatedAt: ms(i.CreatedAt), ExpiresAt: ms(i.ExpiresAt)})
 	}
+	// A bound pair's two logins by the name and face it chose (docs/link.md "账号绑定").
+	for i, l := range out.Logins {
+		if b, ok := s.boundOf(l.App + "/" + l.ID); ok {
+			out.Logins[i].Name, out.Logins[i].Avatar = s.bindShown(b)
+		}
+	}
 	return out, nil
 }
 
@@ -753,6 +759,10 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	c := callerOf(r)
+	if strings.HasPrefix(id, "bind:") {
+		s.answerBind(w, r, c, id, a.Allow) // binds.go
+		return
+	}
 	// Check the kind while the request is still available to its authorized audience.
 	cf, ok := s.asks.lookup(id, true)
 	if !s.mayHandleNeed(c, cf) {

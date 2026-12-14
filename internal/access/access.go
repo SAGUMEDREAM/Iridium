@@ -3,7 +3,12 @@
 // is its Perms (agents and folders, internal/server/perms.go).
 package access
 
-import "errors"
+import (
+	"errors"
+	"slices"
+
+	"github.com/kumoSleeping/iridium/internal/api"
+)
 
 // Denied is what a check refuses; the server answers 403.
 type Denied struct{ Reason string }
@@ -18,3 +23,51 @@ func IsDenied(err error) bool {
 
 // ErrManage refuses managing to one that may not.
 var ErrManage = &Denied{"only people (logins of this node) and the host manage this"}
+
+// A bound pair (docs/link.md "账号绑定") is one person on each machine: its grant there is the
+// higher of what that machine gives each of the two logins.
+
+// Grant is a machine's grant to a login (store.Access, api.MachineGrant).
+type Grant = api.MachineGrant
+
+// Higher is one person's grant of the two a machine gives it: each right either gives, the
+// groups of both.
+func Higher(a, b Grant) Grant {
+	out := Grant{Admin: a.Admin || b.Admin, Bash: a.Bash || b.Bash, All: a.All || b.All}
+	if !out.All {
+		out.Guilds = slices.Clone(a.Guilds)
+		for _, g := range b.Guilds {
+			if !slices.Contains(out.Guilds, g) {
+				out.Guilds = append(out.Guilds, g)
+			}
+		}
+		slices.Sort(out.Guilds)
+	}
+	return out
+}
+
+// FromHost is a host grant as a Link roster has it: the Master's is Admin[Bash], the others the
+// same tier (a Link has no Master).
+func FromHost(master bool, g Grant) Grant {
+	if master {
+		return Grant{Admin: true, Bash: true, All: true}
+	}
+	return g
+}
+
+// Tier names a grant's tier as the page does: master, admin_bash, admin, user, guilds, "" none.
+func Tier(master bool, g Grant) string {
+	switch {
+	case master:
+		return "master"
+	case g.Bash:
+		return "admin_bash"
+	case g.Admin:
+		return "admin"
+	case g.All:
+		return "user"
+	case len(g.Guilds) > 0:
+		return "guilds"
+	}
+	return ""
+}

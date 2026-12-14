@@ -1,12 +1,13 @@
 import { Popover } from "@base-ui/react/popover";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowLeftRight, Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { api } from "./api/client";
 import type { Color, Login, MachineGrant, Me, Session, Workspace } from "./api/types.gen";
 import { Face } from "./chat/channel/face";
 import { useFolderColors } from "./colors";
-import { canUseAll, isMaster, useMachines, useMe, useWorkspaces } from "./data";
+import { canUseAll, isMaster, useApps, useMachines, useMe, useWorkspaces } from "./data";
+import { MainKey } from "./card";
 import { FolderMark } from "./groupcard";
 import type { FolderColors } from "./guilds";
 import { t } from "./i18n";
@@ -17,7 +18,7 @@ import { Field, FIELD_LINE, Unfold } from "./rows";
 import { useList } from "./store";
 import { errText, toast } from "./toast";
 import { buildTree, machineOf } from "./tree";
-import { cn, Logo, MENU_ITEM, MENU_PICK_ROW, PopSurface, titleOf } from "./ui";
+import { Avatar, cn, Logo, MENU_ITEM, MENU_PICK_ROW, PopSurface, titleOf } from "./ui";
 
 /** A channel a guest may be given: as the server's list marks it (Session.grantable, the guest
  *  route's own test: a channel of its own, not an agent's session). */
@@ -221,6 +222,8 @@ export function AccessMenu({
   isLink,
   groups,
   busy,
+  tiers = true,
+  bind,
 }: {
   value?: MachineGrant;
   onPick: (g: MachineGrant) => void;
@@ -232,11 +235,15 @@ export function AccessMenu({
   isLink?: boolean;
   groups?: Shown[];
   busy?: boolean;
+  /** Whether the tiers are offered (the caller may set them). */
+  tiers?: boolean;
+  /** A person of a linked node this login may be bound to: 这是我, last, after a line. */
+  bind?: BindTo;
 }) {
   const me = useMe().data;
   const list = useList() ?? [];
   const allGroups = useShownGroups();
-  const [view, setView] = useState<"tiers" | "guilds">("tiers");
+  const [view, setView] = useState<"tiers" | "guilds" | "bind">("tiers");
   const granted = hasGrant(value);
   const current = granted ? tierOf(value) : undefined;
   const resolvedGroups = groups ?? allGroups;
@@ -263,6 +270,8 @@ export function AccessMenu({
     onPick(grantOfTier("guilds", next));
     if (next.length === 0) onDone?.();
   };
+
+  if (view === "bind" && bind) return <BindPage to={bind} onBack={() => setView("tiers")} onDone={onDone} />;
 
   if (view === "guilds") {
     return (
@@ -323,7 +332,7 @@ export function AccessMenu({
         </div>
       )}
       <div role="menu" aria-label={t("access.tier")} className="flex flex-col">
-        {onMaster && !wildcard && (
+        {tiers && onMaster && !wildcard && (
           <button
             type="button"
             role="menuitemradio"
@@ -341,7 +350,7 @@ export function AccessMenu({
             </span>
           </button>
         )}
-        {options.map((opt) => {
+        {tiers && options.map((opt) => {
           const selected = current === opt.value;
           const cap = tierDesc(opt.value, isLink);
           return (
@@ -363,7 +372,7 @@ export function AccessMenu({
             </button>
           );
         })}
-        {granted && !wildcard && (
+        {tiers && granted && !wildcard && (
           <button
             type="button"
             role="menuitem"
@@ -377,6 +386,71 @@ export function AccessMenu({
             <span>{t("machines.remove")}</span>
           </button>
         )}
+        {bind && (
+          <>
+            {tiers && <div role="separator" className="mx-2.5 my-1 border-t border-(--edge)" />}
+            <button type="button" role="menuitem" onClick={() => setView("bind")} className={cn(MENU_ITEM, "w-full text-left hover:g-picked-in focus-visible:g-picked-in")}>
+              <ArrowLeftRight size={14} className="shrink-0 text-ink-3" aria-hidden />
+              <span className="min-w-0 flex-1 truncate">{t("bind.me")}</span>
+              <ChevronRight size={14} className="shrink-0 text-ink-4" aria-hidden />
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A person of a linked node one may be (docs/link.md "账号绑定"): its whole ID, name and face,
+ *  its node's name. */
+export type BindTo = { there: string; name: string; avatar?: string; node: string };
+
+/** 这是我's page (the menu's next page, as 仅限组 is): the two faces, this login's and that one's,
+ *  each its node's name under it; one line of what it does; 发送 asks that login there. */
+function BindPage({ to, onBack, onDone }: { to: BindTo; onBack: () => void; onDone?: () => void }) {
+  const me = useMe().data;
+  const own = useApps().data?.ownName ?? "";
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    try {
+      await api.askBind(to.there);
+      onDone?.();
+    } catch (e) {
+      toast(t("guest.failed"), { error: true, description: errText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const side = (name: string, node: string, avatar?: string, pattern?: string) => (
+    <div className="flex min-w-0 flex-col items-center gap-1 px-1 py-2 text-center">
+      <Avatar src={avatar} name={name} size={40} {...(pattern ? { pattern } : {})} />
+      <span className="max-w-full truncate text-sm font-medium">{name}</span>
+      <span className="max-w-full truncate text-xs text-ink-3">{node}</span>
+    </div>
+  );
+  return (
+    <div className="g-slide flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center gap-1 pb-1">
+        <button
+          type="button"
+          onClick={onBack}
+          className="g-press flex h-7 items-center gap-0.5 rounded-md pr-2 pl-1 text-xs text-ink-3 hover:g-picked-in hover:text-ink pointer-coarse:h-9"
+        >
+          <ChevronLeft size={14} />
+          {t("nav.back")}
+        </button>
+        <span className="min-w-0 flex-1 truncate pr-2 text-right text-xs font-medium text-ink-2">{t("bind.me")}</span>
+      </div>
+      <div className="grid grid-cols-2 gap-1">
+        {side(me?.name ?? "", own, me?.avatar, me?.id)}
+        {side(to.name, to.node, to.avatar, to.there)}
+      </div>
+      <p className="m-0 px-2 py-1 text-xs text-ink-3">{t("bind.note")}</p>
+      <div className="flex justify-end px-1 pt-1 pb-0.5">
+        <MainKey busy={busy} disabled={busy} onClick={() => void send()}>
+          {t("bind.send")}
+        </MainKey>
       </div>
     </div>
   );
@@ -398,10 +472,14 @@ export function AccessPopover({
   defaultOpen,
   onOpenChange,
   onSaved,
+  tiers,
+  bind,
   children,
 }: {
   machine: string;
   who: string;
+  tiers?: boolean;
+  bind?: BindTo;
   value?: MachineGrant;
   allowMaster?: boolean;
   wildcard?: boolean;
@@ -442,6 +520,8 @@ export function AccessPopover({
               isLink={isLink}
               groups={groups}
               busy={busy}
+              {...(tiers !== undefined ? { tiers } : {})}
+              {...(bind ? { bind } : {})}
             />
           )}
         </div>

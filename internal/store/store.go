@@ -673,6 +673,9 @@ var schema = []string{
         image BLOB NOT NULL,
         version TEXT NOT NULL
     );`,
+	// 94: a login of this node bound to one of a linked node (docs/link.md "账号绑定"): one
+	// person on both. sent: asked there; asked: asked here (ask, the request as JSON); bound.
+	bindsSchema,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
@@ -680,6 +683,7 @@ var steps = map[int]func(*sql.Tx) error{35: indexChannelMessages, 37: nicksOfSes
 
 type Store struct {
 	access accessLists
+	binds  bindCache
 	db     *sql.DB
 	// node is this Iridium's node ID, read as it opens (Node).
 	node string

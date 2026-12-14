@@ -1,12 +1,12 @@
 import { useQuery } from "./api/query";
 import { Menu } from "@base-ui/react/menu";
-import { ChevronDown } from "lucide-react";
+import { ArrowUpRight, ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { api } from "./api/client";
 import type { Agent, Login, ServerLink } from "./api/types.gen";
 import { ofWeb } from "./apps";
 import { isSeat } from "./chat/channel/setup";
-import { personPattern, who } from "./who";
+import { personPattern, useBinds, who } from "./who";
 import { useFolderColors } from "./colors";
 import { canUseAll, isMaster, useApps, useMachines, useMe } from "./data";
 import { AccessPopover, canEditAccess, grantOfTier, shownGroup, tierCaps, tierLabel, useAccessWrite, writeAccess } from "./guest";
@@ -152,6 +152,7 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
   const [adding, setAdding] = useState(false);
   const [input, setInput] = useState("");
   const save = useAccessWrite(machine);
+  const binds = useBinds();
   if (!me || !node || link.pairing) return null;
 
   const owns = isMaster(me);
@@ -195,6 +196,27 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
     const names = ids.map((id) => allGuilds.find((g) => g.id === id)?.name).filter(Boolean);
     return names.join("、");
   };
+
+  // 这是我 (docs/link.md "账号绑定"): offered on a person's row while this login has no pair (or
+  // ask) with that node; its ask, the row 待确认, ↗ that node's 请求.
+  const myBind = binds.find((b) => b.here === me.id && b.peer === node);
+  const pendingOf = (id: string) => myBind?.state === "sent" && myBind.there === id;
+  const bindTo = (id: string, name: string, avatar?: string) => (me.web && me.login && !myBind ? { there: id, name, ...(avatar ? { avatar } : {}), node: peerName } : undefined);
+  const requests = link.url ? link.url.replace(/\/+$/, "") + "/#/settings/requests" : "";
+  const pendingKey = (id: string) =>
+    pendingOf(id) &&
+    requests && (
+      <a
+        href={requests}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={t("bind.waiting", { node: peerName })}
+        onClick={(e) => e.stopPropagation()}
+        className="g-press grid size-7 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink"
+      >
+        <ArrowUpRight size={14} aria-hidden />
+      </a>
+    );
 
   const wildRow = (
     <Field label={t("link.peerEveryone", { node: peerName })}>
@@ -241,11 +263,12 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
         line={
           <>
             {person && <Seen online={person.online} at={person.lastSeenAt || person.createdAt || 0} />}
-            <span className="truncate">{cap}</span>
+            <span className="truncate">{pendingOf(r.who) ? t("bind.waiting", { node: peerName }) : cap}</span>
           </>
         }
         end={
           <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-2">
+            {pendingKey(r.who)}
             <span>{tierLabel(r)}</span>
             {editable && <ChevronDown size={14} className={cn("text-ink-4 transition-transform", open && "rotate-180 text-ink-2")} aria-hidden />}
           </span>
@@ -253,9 +276,10 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
         extra={extra}
       />
     );
-    if (!editable) return <div key={r.who}>{row(false)}</div>;
+    const bind = bindTo(r.who, displayName, person?.avatar);
+    if (!editable && !bind) return <div key={r.who}>{row(false)}</div>;
     return (
-      <AccessPopover key={r.who} machine={machine} who={r.who} value={r} isLink groups={allowedGroups} nativeButton={false}>
+      <AccessPopover key={r.who} machine={machine} who={r.who} value={r} isLink groups={allowedGroups} nativeButton={false} tiers={editable} bind={bind}>
         {({ open, triggerProps }) => row(open, { ...triggerProps, role: "treeitem" })}
       </AccessPopover>
     );
@@ -266,7 +290,7 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
       {otherCandidates.map((l) => {
         const id = full(l);
         return (
-          <AccessPopover key={id} machine={machine} who={id} isLink groups={allowedGroups} nativeButton={false}>
+          <AccessPopover key={id} machine={machine} who={id} isLink groups={allowedGroups} nativeButton={false} bind={bindTo(id, l.name, l.avatar)}>
             {({ open, triggerProps }) => (
               <ItemRow
                 id={`ld:${machine}:${id}`}
@@ -276,10 +300,15 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
                 line={
                   <>
                     <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />
-                    <span className="truncate">{wild ? t("link.inheritsRule", { tier: tierLabel(wild) }) : t("link.notGranted")}</span>
+                    <span className="truncate">{pendingOf(id) ? t("bind.waiting", { node: peerName }) : wild ? t("link.inheritsRule") : t("link.notGranted")}</span>
                   </>
                 }
-                end={<span className="shrink-0 text-xs text-ink-3">{t("link.grantMember")}</span>}
+                end={
+                  <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-3">
+                    {pendingKey(id)}
+                    {t("link.grantMember")}
+                  </span>
+                }
                 extra={{ ...triggerProps, role: "treeitem" }}
               />
             )}
@@ -352,14 +381,14 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
   return (
     <div className="flex flex-col" aria-label={t("link.whoUses")}>
       {!link.on && <p className="m-0 px-2.5 pt-2 text-xs text-ink-3">{t("link.pausedRoster")}</p>}
-      <Block title={t("link.defaultRule")} note={scopeSummary}>
+      <Block title={t("link.peerEveryone", { node: peerName })} note={scopeSummary}>
         {wildRow}
       </Block>
       <Block title={t("link.authorizedMembers")}>
         {memberRows.length > 0 ? memberList : <p className="m-0 px-2.5 py-2 text-sm text-ink-3">{t("manage.none")}</p>}
       </Block>
       {manages && (
-        <Block title={t("link.otherPeerMembers", { node: peerName })} note={wild ? t("link.inheritsRule", { tier: tierLabel(wild) }) : t("link.notGranted")}>
+        <Block title={t("link.otherPeerMembers")} note={wild ? t("link.inheritsRule") : t("link.notGranted")}>
           {discoveredList}
           {manualAdd}
         </Block>

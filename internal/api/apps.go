@@ -457,6 +457,9 @@ const (
 	// NeedAsk: a session's question, approval or plan (Card), for whoever may use the session;
 	// answered through the card (POST /v1/internal/button), not POST /v1/internal/needs/{id}.
 	NeedAsk NeedKind = "ask"
+	// NeedLinkBind: a login of a linked node asks the login Need.Login here to be bound to it
+	// (docs/link.md "账号绑定"; Need.Bind); that login alone sees and answers it.
+	NeedLinkBind NeedKind = "link_bind"
 )
 
 // Need is what waits for a person (docs/next/k_glossary.md "需要"): an app's or a login's request,
@@ -503,6 +506,8 @@ type Need struct {
 	// Channels: invite, the channels the asking agent was called in, which a guest it
 	// makes enters unless the answer says other ones.
 	Channels []string `json:"channels,omitempty"`
+	// Bind: link_bind, the pair asked.
+	Bind *BindNeed `json:"bind,omitempty"`
 }
 
 // Needs is the carried state "needs" (GET /v1/internal/needs): the pending ones, oldest first, as the
