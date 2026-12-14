@@ -116,9 +116,14 @@ export function RoleBoard({
               label={t("role.templates")}
               count={visible.length}
               value={kind}
-              onChange={setKind}
+              onChange={(v) => {
+                // Another filter: its cards from the top.
+                roleScroll.current = 0;
+                if (decks.current) decks.current.scrollTop = 0;
+                setKind(v);
+              }}
               filters={[
-                { key: "", label: t("names.all") },
+                { key: "", label: t("role.filterAll") },
                 { key: GENERIC, label: t("role.generic"), icon: <UsersRound size={13} /> },
                 ...kinds.map((k) => ({ key: k, label: kindName(k), icon: <Logo agent={k} size={13} /> })),
               ]}

@@ -273,3 +273,18 @@ test("the cards: in rows that wrap down the page, the + card last; no names' lin
   expect(host.textContent).not.toContain("名称池");
   expect(api.namePool).not.toHaveBeenCalled();
 });
+
+test("another filter: its cards from the top; back from a card, the cards as they were scrolled", () => {
+  const host = draw(<RoleBoard />);
+  const list = () => host.querySelector<HTMLElement>(".role-grid")!.parentElement!;
+  list().scrollTop = 120;
+  list().dispatchEvent(new Event("scroll"));
+  press(host.querySelector('button[aria-label="Tester"]')!);
+  act(() => showRole(""));
+  expect(list().scrollTop).toBe(120);
+  press([...host.querySelectorAll("button")].find((b) => b.textContent === "Codex")!);
+  expect(list().scrollTop).toBe(0);
+  press(host.querySelector('button[aria-label="Planner"]')!);
+  act(() => showRole(""));
+  expect(list().scrollTop).toBe(0);
+});

@@ -12,9 +12,9 @@ import { cn, PHONE, useMedia } from "./ui";
 /** A card's paper: the hand's, its shadow. */
 const SHEET = "relative flex aspect-[152/208] min-w-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink";
 export const PAPER = `${SHEET} shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]`;
-/** A card on the page: a soft shade off its left edge; raised a little as it is pointed at or
- *  focused, in place (transform only). */
-export const LIFT = `${SHEET} outline-none select-none transition-[transform,box-shadow] duration-(--dur-2) ease-(--ease-out) shadow-[-5px_0_12px_-4px_rgba(0,0,0,0.14),0_3px_10px_rgba(0,0,0,0.1),0_0_0_0.5px_var(--edge)] hover:-translate-y-1 hover:shadow-[-6px_0_14px_-4px_rgba(0,0,0,0.16),0_10px_24px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]`;
+/** A card on the page: PAPER's shadow; raised a little as it is pointed at or focused, in place
+ *  (transform only), its shadow deeper. */
+export const LIFT = `${SHEET} outline-none select-none transition-[transform,box-shadow] duration-(--dur-2) ease-(--ease-out) shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] hover:-translate-y-1 hover:shadow-[0_10px_24px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]`;
 /** A card that is a key itself, focused: raised, ringed. */
 export const LIFT_KEY = "focus-visible:-translate-y-1 focus-visible:ring-2 focus-visible:ring-ink/30";
 /** A card whose key is over it (RoleCardKey), that key focused: the same; its words let a pointer
@@ -57,7 +57,7 @@ export function DeckHeading({
       <div
         className="no-bar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overscroll-x-contain py-1"
         role="group"
-        aria-label={label + " " + t("names.group")}
+        aria-label={label + " " + t("role.filters")}
         ref={nav}
         onWheel={(e) => {
           if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;

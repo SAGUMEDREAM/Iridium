@@ -73,7 +73,7 @@ test("drawHandIdentity: a role's reserved name, else a free name none reserves",
   expect(drawHandIdentity(poolOf([{ name: "Sora", active: true }]), { ...role, agentName: undefined }, [{ nick: "Aki" }])).toEqual({ color: "#c8393e" });
 });
 
-test("handNameCandidates: none held, none another card reserves; its own name first, then the ones added, then a draw", () => {
+test("handNameCandidates: none held, none another card reserves; its own name first, then a draw, built-in and added alike", () => {
   const pool = poolOf([
     { name: "Aki", builtin: true, reserved: "前端" },
     { name: "Sora", builtin: true, active: true },
@@ -87,13 +87,14 @@ test("handNameCandidates: none held, none another card reserves; its own name fi
   expect(all).not.toContain("Aki");
   expect(all).not.toContain("Sora");
   expect(all).not.toContain("Taken");
-  expect(all[0]).toBe("Kuro");
   expect(new Set(all)).toEqual(new Set(["Kuro", "Mina", "Yuki"]));
   // The card's own reserved name is its.
   expect(names("aki")).toContain("Aki");
   // Its name now first.
   expect(names(undefined, "Yuki")[0]).toBe("Yuki");
   expect(names(undefined, undefined, 2)).toHaveLength(2);
+  // Another seed, another order; the same seed, the same.
+  expect(names(undefined, undefined, 24, 7)).toEqual(names(undefined, undefined, 24, 7));
   expect(moreNames(pool, undefined, new Set(), 2)).toBe(true);
   expect(moreNames(pool, undefined, new Set(), 24)).toBe(false);
 });
@@ -404,5 +405,45 @@ test("HandPickChips supports inline rename and shared ColorDots recoloring", asy
     expect(finalPicks[0]!.body.color).toBe("blue");
   } finally {
     dropPicks(ch);
+  }
+});
+
+test("a far node's card whose reserved name its agent holds: 已占用 as the hand shows, that node's names asked", async () => {
+  const restoreRO = stubRO(960);
+  const asked = vi.spyOn(api, "namePool").mockImplementation(async (node?: string) =>
+    node === "n1" ? poolOf([{ name: "Nagi", builtin: true, active: true, reserved: "Naimao" }]) : poolOf([{ name: "Mina", builtin: true }]),
+  );
+  try {
+    dropPicks("ch-far-held");
+    queryClient.setQueryData(["me"], { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, admin: true, bash: true, usedToday: 0 });
+    queryClient.setQueryData(["apps"], {
+      ownName: "Kumo-2",
+      apps: [
+        { id: "h1", name: "Kumo-2", host: true, online: true, usedToday: 0 },
+        { id: "n1", name: "starfx", type: "iridium", online: true, far: true, shares: ["agy"], usedToday: 0 },
+      ],
+      logins: [{ app: "n1", id: "agy", name: "Antigravity", online: true, approvedAt: 1, usedToday: 0 }],
+      invites: [],
+    });
+    queryClient.setQueryData(["agents"], [{ agent: "claude", name: "Claude" }]);
+    queryClient.setQueryData(["roles", 0], [{ id: "r-local", name: "LocalRole", agent: "claude", used: 30 }]);
+    queryClient.setQueryData(["roles", 0, "at", "n1"], [{ id: "r-far", name: "Naimao", agent: "agy", agentName: "Nagi", used: 40 }]);
+    queryClient.setQueryData(["roles", 0, "used", "kinds"], {});
+    setCarried("list", [{ id: "ch-far-held", title: "", cwd: "/home/kumo/Iridium", updatedAt: 1, agent: "claude", status: "idle", hosted: false, live: false, channel: true } as never]);
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Hand channel="ch-far-held" show />
+        </QueryClientProvider>,
+      );
+    });
+    await act(async () => {});
+    const far = cardOf("Naimao");
+    expect(far).not.toBeNull();
+    expect(asked).toHaveBeenCalledWith("n1");
+    expect(far.parentElement!.querySelector("[data-card-held]")?.textContent).toBe(t("hand.held", { name: "Nagi" }));
+  } finally {
+    dropPicks("ch-far-held");
+    restoreRO();
   }
 });
