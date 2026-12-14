@@ -1,11 +1,11 @@
 package api
 
-// NamePoolGroup controls when a group is drawn and whether a taken name may be suffixed.
+// NamePoolGroup is a category in the shared pool. Mode controls automatic selection.
 // The empty string identifies the default group.
 type NamePoolGroup struct {
-	Name      string `json:"name"`
-	Mode      string `json:"mode,omitempty"`      // auto, pick, off
-	Duplicate string `json:"duplicate,omitempty"` // unique, suffix
+	Name         string `json:"name"`
+	Mode         string `json:"mode,omitempty"`         // auto, pick, off
+	PreviousName string `json:"previousName,omitempty"` // rename on update
 }
 
 // NamePoolEntry is one name. Color belongs to the name, ActiveColor to its current holder.
@@ -14,6 +14,8 @@ type NamePoolEntry struct {
 	Group       string   `json:"group,omitempty"`
 	Role        string   `json:"role,omitempty"`
 	ActiveColor Color    `json:"activeColor,omitempty"`
+	Avatar      string   `json:"avatar,omitempty"`
+	Random      bool     `json:"random"`
 	Scopes      []string `json:"scopes,omitempty"`
 	UsedEver    bool     `json:"usedEver,omitempty"`
 	Active      bool     `json:"active,omitempty"`
@@ -36,16 +38,21 @@ type NamePool struct {
 
 // NamePoolItem updates just the supplied fields of one name. Use scope "*" for all agents.
 type NamePoolItem struct {
-	Name   string   `json:"name"`
-	Group  *string  `json:"group,omitempty"`
-	Color  *Color   `json:"color,omitempty"`
-	Scopes []string `json:"scopes,omitempty"`
+	PreviousName string   `json:"previousName,omitempty"`
+	Avatar       *string  `json:"avatar,omitempty"`
+	Random       *bool    `json:"random,omitempty"`
+	Name         string   `json:"name"`
+	Group        *string  `json:"group,omitempty"`
+	Color        *Color   `json:"color,omitempty"`
+	Scopes       []string `json:"scopes,omitempty"`
 }
 
 // NamePoolAdd is POST /v1/internal/utils/names: either a flat list with optional scopes,
 // or a scoped map {"*": [...], "claude": [...], "agy/gemini-*": [...]}.
 // Missing fields keep the existing values. Entries can override defaults per name.
 type NamePoolAdd struct {
+	Avatar  *string             `json:"avatar,omitempty"`
+	Random  *bool               `json:"random,omitempty"`
 	Group   *string             `json:"group,omitempty"`
 	Color   *Color              `json:"color,omitempty"`
 	Entries []NamePoolItem      `json:"entries,omitempty"`

@@ -294,6 +294,7 @@ var accessTable = map[string]accessRow{
 	"PUT internal/settings":                           {who: "HMS", skip: true},
 	"POST internal/utils/names/groups":                {who: "HMDSL", body: `{"name":"Cast","mode":"pick"}`},
 	"DELETE internal/utils/names/groups":              {who: "HMDSL", body: `{"name":"Cast"}`},
+	"GET internal/utils/names/{name}/avatar":          {who: "HMDSL", nf: true},
 	"GET internal/utils/names":                        {who: "HMDSL"},
 	"POST internal/utils/names":                       {who: "HMDSL", body: `{"names":["TestPoolName"]}`},
 	"DELETE internal/utils/names":                     {who: "HMDSL", body: `{"names":["TestPoolName"]}`},

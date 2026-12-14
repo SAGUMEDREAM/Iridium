@@ -654,8 +654,11 @@ func (s *Server) carded(c caller, id string, req api.NewSession, role *store.Rol
 		preferred = role.AgentName
 		req.Color = cmp.Or(req.Color, api.Color(role.Color))
 	}
+	var portrait store.PoolAvatar
 	if req.ForChannel && (s.ch.GiveName == nil || req.Nick != "" || preferred != "" || req.Color != "") {
-		if err := s.assignPoolNameAndColor(id, req, preferred); err != nil {
+		var err error
+		portrait, err = s.assignPoolNameAndColor(id, req, preferred)
+		if err != nil {
 			return err
 		}
 	} else if req.Nick != "" {
@@ -676,7 +679,7 @@ func (s *Server) carded(c caller, id string, req api.NewSession, role *store.Rol
 			}
 		}
 	}
-	if req.Persona == "" && req.Avatar == "" {
+	if req.Persona == "" && req.Avatar == "" && len(portrait.Image) == 0 {
 		return nil
 	}
 	prof := s.st.Profile(key)
@@ -687,7 +690,12 @@ func (s *Server) carded(c caller, id string, req api.NewSession, role *store.Rol
 		}
 		prof.Persona = v
 	}
-	if _, err := s.setFace(c, key, &prof, strp(req.Avatar), place.Place{App: req.Computer, Path: req.Cwd}, ""); err != nil {
+	if req.Avatar == "" && len(portrait.Image) != 0 {
+		if err := s.st.PutAvatar(key, portrait.Image, portrait.Version); err != nil {
+			return err
+		}
+		prof.Avatar = ""
+	} else if _, err := s.setFace(c, key, &prof, strp(req.Avatar), place.Place{App: req.Computer, Path: req.Cwd}, ""); err != nil {
 		return err
 	}
 	return s.st.SetProfile(key, prof)

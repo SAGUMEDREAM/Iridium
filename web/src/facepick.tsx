@@ -3,7 +3,7 @@
 // And a line of a card that is typed (Field: what it is called by, its intro).
 // Used by 编辑资料 (chat/channel/edit.tsx) and this panel's own profile (profile.tsx).
 import { ImagePlus, LoaderCircle, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { t } from "./i18n";
 import { errText, toast } from "./toast";
 import { cn, IconKey } from "./ui";
@@ -42,9 +42,10 @@ export const asDataURL = (f: Blob) =>
  *  face: cropped first, as the face itself does). big: its line as a large page's (roleboard.tsx),
  *  its words larger. A picture or none (kumo, 2026-12-08: no emoji, no colour; one kept from
  *  before is drawn as it is). */
-export function FacePick({ label, preview, set, disabled, upload, big }: { label: string; preview: ReactNode; set: (v: string) => Promise<unknown>; disabled?: boolean; upload?: (f: File) => void; big?: boolean }) {
+export function FacePick({ label, preview, set, disabled, upload, big, fileRef }: { fileRef?: RefObject<HTMLInputElement|null>; label: string; preview: ReactNode; set: (v: string) => Promise<unknown>; disabled?: boolean; upload?: (f: File) => void; big?: boolean }) {
   const [busy, setBusy] = useState(false);
-  const file = useRef<HTMLInputElement>(null);
+  const localFile = useRef<HTMLInputElement>(null);
+  const file = fileRef ?? localFile;
   const give = async (v: string) => {
     if (busy) return;
     setBusy(true);

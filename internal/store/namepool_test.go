@@ -12,14 +12,14 @@ func TestPoolDrawBeforeSuffix(t *testing.T) {
 	t.Parallel()
 	st, _ := open(t)
 	must(t, st.SetPoolGroup(api.NamePoolGroup{Mode: "off"}))
-	must(t, st.SetPoolGroup(api.NamePoolGroup{Name: "Cast", Duplicate: "suffix"}))
+	must(t, st.SetPoolGroup(api.NamePoolGroup{Name: "Cast"}))
 	must(t, st.SetPoolGroup(api.NamePoolGroup{Name: "Manual", Mode: "pick"}))
 	_, _, err := st.AddNamePool([]api.NamePoolItem{
 		{Name: "Voice", Group: new("Cast"), Scopes: []string{"claude/opus"}, Color: new(api.ColorRed)},
 		{Name: "Other", Group: new("Cast"), Scopes: []string{"claude/opus"}, Color: new(api.ColorBlue)},
 		{Name: "Lead", Group: new("Manual"), Scopes: []string{"claude/opus"}},
 		{Name: "Any", Group: new("General")},
-	})
+	}, nil)
 	must(t, err)
 	draw := func(id string) PoolDraw {
 		t.Helper()
@@ -66,7 +66,7 @@ func TestNamePoolScopedPriority(t *testing.T) {
 		{Name: "AgyOnly", Scopes: []string{"agy"}},
 		{Name: "GeminiStar", Scopes: []string{"agy/gemini-*"}},
 		{Name: "ClaudeOpus", Scopes: []string{"claude/opus"}},
-	})
+	}, nil)
 	if err != nil || added != 4 || updated != 0 {
 		t.Fatalf("add: added=%d updated=%d err=%v", added, updated, err)
 	}
@@ -87,7 +87,7 @@ func TestNamePoolScopedPriority(t *testing.T) {
 	draw("s4", "claude", "claude-opus-4-6", "ClaudeOpus", 0)
 
 	// UsedEver is preserved across scope updates.
-	added, updated, err = st.AddNamePool([]api.NamePoolItem{{Name: "GeminiStar", Scopes: []string{"agy"}}})
+	added, updated, err = st.AddNamePool([]api.NamePoolItem{{Name: "GeminiStar", Scopes: []string{"agy"}}}, nil)
 	if err != nil || added != 0 || updated != 1 {
 		t.Fatalf("update: added=%d updated=%d err=%v", added, updated, err)
 	}

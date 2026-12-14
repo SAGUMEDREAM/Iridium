@@ -2,8 +2,11 @@ package server
 
 import (
 	"cmp"
+	"encoding/json"
+	"errors"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"strings"
 	"unicode"
 
@@ -12,6 +15,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -21,12 +25,58 @@ const namePoolLowWater = 5
 func (s *Server) namePoolRoutes(mux *http.ServeMux) {
 	poolPath := func(*http.Request) string { return "/v1/internal/utils/names" }
 	canRead := func(c caller) bool { return s.hasAll(c) || s.linkRights(c).All }
-	mux.HandleFunc("GET /v1/internal/utils/names", s.nodeGuard(poolPath, nil, canRead, s.getNamePool))
+	mux.HandleFunc("GET /v1/internal/utils/names", s.nodeGuard(poolPath, poolNodeJSON, canRead, s.getNamePool))
 	mux.HandleFunc("POST /v1/internal/utils/names", s.nodeGuard(poolPath, nil, s.canAdmin, s.addNamePool))
 	mux.HandleFunc("DELETE /v1/internal/utils/names", s.nodeGuard(poolPath, nil, s.canAdmin, s.removeNamePool))
+	avatarPath := func(r *http.Request) string { return poolAvatarPath(r.PathValue("name")) }
+	mux.HandleFunc("GET /v1/internal/utils/names/{name}/avatar", s.nodeGuard(avatarPath, nil, canRead, s.poolAvatar))
 	groups := func(*http.Request) string { return "/v1/internal/utils/names/groups" }
-	mux.HandleFunc("POST /v1/internal/utils/names/groups", s.nodeGuard(groups, nil, s.canAdmin, s.changePoolGroup))
-	mux.HandleFunc("DELETE /v1/internal/utils/names/groups", s.nodeGuard(groups, nil, s.canAdmin, s.changePoolGroup))
+	mux.HandleFunc("POST /v1/internal/utils/names/groups", s.nodeGuard(groups, poolNodeJSON, s.canAdmin, s.changePoolGroup))
+	mux.HandleFunc("DELETE /v1/internal/utils/names/groups", s.nodeGuard(groups, poolNodeJSON, s.canAdmin, s.changePoolGroup))
+}
+
+func poolAvatarPath(name string) string {
+	return "/v1/internal/utils/names/" + url.PathEscape(name) + "/avatar"
+}
+
+// Keep the same per-login pool read check on a linked node's portraits as on its list.
+func poolNodeJSON(n nodeIDs, raw []byte) []byte {
+	var pool map[string]any
+	if json.Unmarshal(raw, &pool) != nil {
+		return raw
+	}
+	entries, _ := pool["entries"].([]any)
+	for _, v := range entries {
+		e, _ := v.(map[string]any)
+		if avatar, _ := e["avatar"].(string); avatar != "" {
+			e["avatar"] = avatar + "&node=" + url.QueryEscape(n.app)
+		}
+	}
+	b, err := json.Marshal(pool)
+	if err != nil {
+		return raw
+	}
+	return b
+}
+
+func (s *Server) poolAvatar(w http.ResponseWriter, r *http.Request) {
+	a, err := s.st.PoolAvatar(r.PathValue("name"))
+	if err != nil {
+		s.poolError(w, err)
+		return
+	}
+	serveFace(w, r, a.Image, a.Version)
+}
+
+func (s *Server) poolError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNoPoolItem):
+		refuse(w, http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, store.ErrPoolConflict):
+		refuse(w, http.StatusConflict, "name_taken", err.Error())
+	default:
+		s.error(w, err)
+	}
 }
 
 func (s *Server) namePoolView() (api.NamePool, error) {
@@ -46,6 +96,9 @@ func (s *Server) namePoolView() (api.NamePool, error) {
 	out.Total = len(out.Entries)
 	for i := range out.Entries {
 		e := &out.Entries[i]
+		if e.Avatar != "" {
+			e.Avatar = poolAvatarPath(e.Name) + "?v=" + url.QueryEscape(e.Avatar)
+		}
 		member, ok := holders[gate.NameKey(e.Name)]
 		if !ok {
 			out.Free++
@@ -80,9 +133,8 @@ func (s *Server) changePoolGroup(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &g) {
 		return
 	}
-	if !validPoolGroup(&g.Name) || (g.Mode != "" && g.Mode != "auto" && g.Mode != "pick" && g.Mode != "off") ||
-		(g.Duplicate != "" && g.Duplicate != "unique" && g.Duplicate != "suffix") {
-		fail(w, http.StatusBadRequest, "invalid group name, mode (auto, pick, off) or duplicate rule (unique, suffix)")
+	if !validPoolGroup(&g.Name) || !validPoolGroup(&g.PreviousName) || (g.Name == "" && g.PreviousName != "") || (g.Mode != "" && g.Mode != "auto" && g.Mode != "pick" && g.Mode != "off") {
+		fail(w, http.StatusBadRequest, "invalid group name or mode (auto, pick, off)")
 		return
 	}
 	var err error
@@ -96,7 +148,7 @@ func (s *Server) changePoolGroup(w http.ResponseWriter, r *http.Request) {
 		err = s.st.SetPoolGroup(g)
 	}
 	if err != nil {
-		s.error(w, err)
+		s.poolError(w, err)
 		return
 	}
 	s.getNamePool(w, r)
@@ -117,6 +169,8 @@ func (s *Server) addNamePool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var items []api.NamePoolItem
+	faces := map[string]store.PoolAvatar{}
+	compressed := map[string]store.PoolAvatar{}
 	var invalid []string
 	for _, name := range req.Names {
 		req.Entries = append(req.Entries, api.NamePoolItem{Name: name})
@@ -140,6 +194,25 @@ func (s *Server) addNamePool(w http.ResponseWriter, r *http.Request) {
 		}
 		item.Group = cmp.Or(item.Group, req.Group)
 		item.Color = cmp.Or(item.Color, req.Color)
+		item.Random = cmp.Or(item.Random, req.Random)
+		item.PreviousName = strings.TrimSpace(item.PreviousName)
+		if v := cmp.Or(item.Avatar, req.Avatar); v != nil {
+			face, ok := compressed[*v]
+			if !ok {
+				avatar, err := s.faceMade(callerOf(r), *v, place.Place{})
+				if err != nil {
+					s.error(w, err)
+					return
+				}
+				if avatar.Glyph != "" {
+					avatar.Image = glyphImage("pool:"+item.Name, avatar.Glyph, gate.AvatarSize, gate.AvatarSize)
+					avatar.Version = "g" + shortHash(avatar.Glyph)
+				}
+				face = store.PoolAvatar{Image: avatar.Image, Version: avatar.Version}
+				compressed[*v] = face
+			}
+			faces[item.Name] = face
+		}
 		if !validPoolGroup(item.Group) {
 			fail(w, http.StatusBadRequest, "invalid group name")
 			return
@@ -157,9 +230,9 @@ func (s *Server) addNamePool(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "names, entries or groups required")
 		return
 	}
-	added, updated, err := s.st.AddNamePool(items)
+	added, updated, err := s.st.AddNamePool(items, faces)
 	if err != nil {
-		s.error(w, err)
+		s.poolError(w, err)
 		return
 	}
 	view, err := s.namePoolView()
@@ -206,29 +279,28 @@ func (s *Server) removeNamePool(w http.ResponseWriter, r *http.Request) {
 
 // assignPoolNameAndColor respects an explicit nick, then the template's preferred name,
 // then the automatic pool. Only an actual draw can trigger a low-pool reminder.
-func (s *Server) assignPoolNameAndColor(id string, req api.NewSession, preferred string) error {
+func (s *Server) assignPoolNameAndColor(id string, req api.NewSession, preferred string) (store.PoolAvatar, error) {
+	var empty store.PoolAvatar
 	if req.Nick != "" && !deliver.NickSyntax(req.Nick) {
-		return channel.ErrNick
+		return empty, channel.ErrNick
 	}
 	if !req.Color.Normalize() {
-		return errColor
+		return empty, errColor
 	}
 	used := req.UsedColors
 	if req.Color != "" {
 		used = nil
 	}
-	draw, err := s.st.AssignPoolName(store.NameRequest{
-		Session: id, Agent: string(req.Agent), Model: req.Model, Nick: req.Nick, Preferred: preferred, AvoidColors: used,
-	})
+	draw, err := s.st.AssignPoolName(store.NameRequest{Session: id, Agent: string(req.Agent), Model: req.Model, Nick: req.Nick, Preferred: preferred, AvoidColors: used})
 	if err != nil {
-		return err
+		return empty, err
 	}
 	color := cmp.Or(req.Color, draw.Color)
 	if color == "" {
 		color = pickFreeColor(used)
 	}
 	if err := s.st.SetColor(id, string(color)); err != nil {
-		return err
+		return empty, err
 	}
 	if draw.Auto && draw.Remaining <= namePoolLowWater && s.relay != nil {
 		scope := string(req.Agent)
@@ -237,7 +309,7 @@ func (s *Server) assignPoolNameAndColor(id string, req api.NewSession, preferred
 		}
 		s.relay.Note(id, assemble.NamePoolLow(s.ownName(), draw.Remaining, scope, draw.Name == ""))
 	}
-	return nil
+	return draw.Avatar, nil
 }
 
 func pickFreeColor(used map[api.Color]bool) api.Color {

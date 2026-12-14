@@ -1,8 +1,7 @@
 // A name's saved colour and scope stay on the card when its current session leaves.
-import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Layers, Pencil, Plus } from "lucide-react";
-import { useMemo, useRef, useState, type RefObject } from "react";
+import { useMemo, useState, type RefObject } from "react";
 import { api } from "./api/client";
 import type { NamePool, NamePoolEntry, NamePoolGroup, NamePoolItem } from "./api/types.gen";
 import { MainKey } from "./card";
@@ -12,12 +11,12 @@ import { Choose } from "./choose";
 import { ColorDots, colorName, colorVar } from "./colors";
 import { t } from "./i18n";
 import { namePoolQ } from "./namepoolopen";
-import { CardStrip, LIFT, LIFT_KEY, Line, NewCard, Page, PAPER, slot, stack, stripTitle } from "./roledeck";
+import { CardStrip, DeckHeading, LIFT, LIFT_KEY, Line, NewCard, Page, PAPER, slot, stack, usePortrait } from "./roledeck";
 import { showRole } from "./rolesopen";
 import { SureFoot } from "./rows";
 import { isPreset, parseHex } from "./tagcolor";
 import { errText, toast } from "./toast";
-import { agentName, cn, fine, Logo, MENU_ITEM, MenuPortal } from "./ui";
+import { agentName, cn, fine, IconKey, Logo, Switch } from "./ui";
 import { recordID } from "./who";
 
 const groupName = (name = "") => name || t("names.default");
@@ -26,17 +25,15 @@ const modes = () => [
   { value: "pick", label: t("names.pick") },
   { value: "off", label: t("names.off") },
 ];
-const rules = () => [
-  { value: "unique", label: t("names.unique") },
-  { value: "suffix", label: t("names.suffix") },
-];
-type BoardProps = { pool?: NamePool; node?: string; readOnly?: boolean };
+type BoardProps = { pool?: NamePool; node?: string; readOnly?: boolean; select: (key: string) => void };
+type CreateHere = (at: string) => void;
 
-function Face({ entry, small, big }: { entry: NamePoolEntry; small?: boolean; big?: boolean }) {
+function Face({ entry, small, big, mode }: { entry: NamePoolEntry; small?: boolean; big?: boolean; mode?: string }) {
   const c = entry.activeColor || entry.color;
   const tint = c ? colorVar(c) : "var(--ink-4)";
   const scope = entry.scopes?.join(", ") || t("names.universal");
-  const detail = entry.active ? entry.role || entry.model || groupName(entry.group) : c ? colorName(c) : t("names.automatic");
+  const state = mode === "off" ? t("names.off") : mode === "pick" || entry.random === false ? t("names.pick") : t("names.auto");
+  const detail = entry.active ? entry.role || entry.model || groupName(entry.group) : state;
   return (
     <>
       <span
@@ -50,7 +47,9 @@ function Face({ entry, small, big }: { entry: NamePoolEntry; small?: boolean; bi
           big ? "size-20 text-3xl" : small ? "size-10 text-lg" : "size-14 text-2xl",
         )}
       >
-        {entry.agent ? (
+        {entry.avatar ? (
+          <img src={entry.avatar} loading="lazy" alt="" className="size-full rounded-face object-cover" />
+        ) : entry.agent ? (
           <Logo agent={entry.agent} size={small ? 22 : big ? 42 : 30} />
         ) : (
           <span style={{ color: `color-mix(in srgb, ${tint} 65%, var(--ink))` }}>{[...entry.name][0]?.toUpperCase()}</span>
@@ -58,7 +57,16 @@ function Face({ entry, small, big }: { entry: NamePoolEntry; small?: boolean; bi
         {entry.active && <span className="absolute right-0 bottom-0 size-2.5 rounded-full bg-run ring-2 ring-paper" aria-label={t("names.active")} />}
       </span>
       <span className={cn("relative truncate font-semibold", big ? "text-xl" : small ? "text-[13.5px]" : "text-[15px]")}>{entry.name}</span>
-      <span className={cn("relative mt-0.5 truncate text-ink-2", big ? "text-sm" : small ? "text-[11px]" : "text-xs")}>{entry.agent ? agentName(entry.agent) : scope}</span>
+      <span className={cn("relative mt-0.5 truncate text-ink-2", big ? "text-sm" : small ? "text-[11px]" : "text-xs")}>
+        {entry.agent ? (
+          <span className="flex items-center gap-1">
+            <Logo agent={entry.agent} size={12} />
+            {agentName(entry.agent)}
+          </span>
+        ) : (
+          entry.group || (entry.scopes?.length ? scope : groupName())
+        )}
+      </span>
       <span className={cn("relative mt-0.5 flex items-center gap-1.5 text-ink-3", big ? "text-sm" : small ? "text-[11px]" : "text-xs")}>
         {c && <span className="size-2 shrink-0 rounded-full ring-1 ring-edge" style={{ background: tint }} />}
         <span className="truncate">{detail}</span>
@@ -67,176 +75,87 @@ function Face({ entry, small, big }: { entry: NamePoolEntry; small?: boolean; bi
   );
 }
 
-function GroupHeading({ group, readOnly, node }: Pick<BoardProps, "node" | "readOnly"> & { group: NamePoolGroup }) {
-  const qc = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  const change = async (patch: Partial<NamePoolGroup>) => {
-    setBusy(true);
-    try {
-      const data = await api.setNamePoolGroup({ name: group.name, ...patch }, node);
-      qc.setQueryData(namePoolQ(node).queryKey, data);
-    } catch (e) {
-      toast(t("err.action"), { error: true, description: errText(e) });
-    } finally {
-      setBusy(false);
-    }
-  };
-  const label = groupName(group.name);
-  const cls = "h-8 pr-0.5 pl-1.5 text-xs font-normal text-ink-3";
-  return (
-    <div className="role-run sticky left-0 flex h-10 w-max items-center gap-0.5 whitespace-nowrap text-sm font-medium">
-      {readOnly ? (
-        <span className="mr-1 max-w-36 truncate">{label}</span>
-      ) : (
-        <button
-          type="button"
-          className="g-press flex h-8 items-center gap-1 rounded-md pr-1 hover:g-picked"
-          aria-label={t("names.editGroup", { name: label })}
-          onClick={() => showRole("pool:group:" + group.name)}
-        >
-          <span className="max-w-28 truncate">{label}</span>
-          <Pencil size={11} className="text-ink-4" />
-        </button>
-      )}
-      {readOnly ? (
-        <span className="text-xs font-normal text-ink-3">
-          {modes().find((o) => o.value === group.mode)?.label} {rules().find((o) => o.value === group.duplicate)?.label}
-        </span>
-      ) : (
-        <>
-          <Choose className={cls} label={label + " " + t("names.mode")} disabled={busy} value={group.mode ?? "auto"} options={modes()} onChange={(mode) => void change({ mode })} />
-          <Choose
-            className={cls}
-            label={label + " " + t("names.duplicate")}
-            disabled={busy}
-            value={group.duplicate ?? "unique"}
-            options={rules()}
-            onChange={(duplicate) => void change({ duplicate })}
-          />
-        </>
-      )}
-    </div>
-  );
-}
-
 export function NamePoolStrip({
   pool,
-  node,
   readOnly,
   small,
   left,
   error,
   retry,
+  category,
+  select,
+  createHere,
 }: BoardProps & {
   small: boolean;
   left: RefObject<number>;
   error: unknown;
   retry: () => void;
+  category: string;
+  createHere?: CreateHere;
 }) {
-  const strip = useRef<HTMLDivElement>(null);
-  const runs = useMemo(() => {
-    const active: NamePoolEntry[] = [];
-    const grouped = new Map<string, NamePoolEntry[]>();
-    for (const e of pool?.entries ?? []) {
-      if (e.active) active.push(e);
-      else {
-        const name = e.group ?? "";
-        if (!grouped.has(name)) grouped.set(name, []);
-        grouped.get(name)!.push(e);
-      }
-    }
-    const list: { group?: NamePoolGroup; entries: NamePoolEntry[] }[] = [];
-    if (active.length) list.push({ entries: active });
-    for (const group of pool?.groups ?? []) list.push({ group, entries: grouped.get(group.name) ?? [] });
-    return list;
-  }, [pool]);
-  const jump = (i: number) => {
-    const el = strip.current?.children[i];
-    el?.scrollIntoView({ block: "nearest", inline: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
-  };
+  const groups = pool?.groups ?? [];
+  const active = groups.find((g) => "group:" + g.name === category);
+  const key = active || category === "active" ? category : "all";
+  const entries = useMemo(() => (pool?.entries ?? []).filter((e) => key === "all" || (key === "active" ? e.active : (e.group ?? "") === active?.name)), [pool, key, active]);
+  const modes = new Map(groups.map((g) => [g.name, g.mode]));
+  const filters = [
+    { key: "all", label: t("names.all") },
+    { key: "active", label: t("names.active"), icon: <span className="size-1.5 rounded-full bg-run" /> },
+    ...groups.map((g) => ({ key: "group:" + g.name, label: groupName(g.name) })),
+  ];
+  const make = readOnly ? createHere && (() => createHere("pool:add:")) : pool ? () => showRole("pool:add:" + (active?.name ?? "")) : undefined;
   return (
     <section className="shrink-0">
-      <h3 className={stripTitle}>
-        {t("names.pool")}
-        {pool && <span className="text-xs font-normal text-ink-3 tabular-nums">{pool.total}</span>}
-        {pool && (
-          <Menu.Root>
-            <Menu.Trigger
-              aria-label={t("names.jump")}
-              title={t("names.jump")}
-              className="g-press grid size-8 place-items-center rounded-md text-ink-3 hover:g-picked data-popup-open:g-picked"
-            >
-              <Layers size={15} />
-            </Menu.Trigger>
-            <MenuPortal>
-              <Menu.Positioner sideOffset={4} collisionPadding={8} className="z-50">
-                <Menu.Popup className="g-unfold glass thick float no-bar max-h-(--available-height) min-w-40 overflow-y-auto rounded-lg p-1.5 text-ink outline-none">
-                  {runs.map(({ group }, i) => (
-                    <Menu.Item key={group ? "g:" + group.name : "active"} className={MENU_ITEM} onClick={() => jump(i)}>
-                      {group ? groupName(group.name) : t("names.active")}
-                    </Menu.Item>
-                  ))}
-                  {!readOnly && (
-                    <Menu.Item className={MENU_ITEM} onClick={() => showRole("pool:new")}>
-                      <Plus size={14} />
-                      {t("names.newGroup")}
-                    </Menu.Item>
-                  )}
-                </Menu.Popup>
-              </Menu.Positioner>
-            </MenuPortal>
-          </Menu.Root>
-        )}
-      </h3>
-      {!pool ? (
-        <div className="flex h-(--card-h) items-center justify-center gap-2 text-sm text-ink-3">
-          {error ? (
-            <button className="g-press" onClick={retry}>
-              {t("msg.retry")}
-            </button>
-          ) : (
-            t("msg.loading")
-          )}
-        </div>
-      ) : (
-        <CardStrip target={strip} label={t("names.pool")} left={left}>
-          {runs.map(({ group, entries }) => (
-            <section
-              key={group ? "g:" + group.name : "active"}
-              aria-label={group ? groupName(group.name) : t("names.active")}
-              className={cn("shrink-0 snap-start transition-opacity duration-(--dur-2)", group?.mode === "off" && "opacity-45 hover:opacity-75 focus-within:opacity-100")}
-            >
-              {group ? (
-                <GroupHeading group={group} readOnly={readOnly} node={node} />
-              ) : (
-                <div className="role-run sticky left-0 flex h-10 w-max items-center gap-2 text-sm font-medium">
-                  <span className="size-2 rounded-full bg-run" />
-                  {t("names.active")}
-                </div>
+      <DeckHeading
+        label={t("names.pool")}
+        count={entries.length}
+        filters={filters}
+        value={key}
+        onChange={select}
+        actions={
+          !readOnly &&
+          pool && (
+            <div className="flex shrink-0 items-center">
+              {active && (
+                <IconKey label={t("names.editGroup", { name: groupName(active.name) })} onClick={() => showRole("pool:group:" + active.name)} className="size-8">
+                  <Pencil size={14} />
+                </IconKey>
               )}
-              <div className={stack}>
-                {entries.map((e) => (
-                  <button
-                    type="button"
-                    key={e.name}
-                    aria-label={e.name}
-                    title={e.name}
-                    onClick={() => showRole("pool:entry:" + e.name)}
-                    className={cn(LIFT, LIFT_KEY, slot, "role-card", small ? "p-2.5" : "p-3.5", "pr-[calc(var(--over)+6px)]")}
-                  >
-                    <Face entry={e} small={small} />
-                  </button>
-                ))}
-                {group && !readOnly && <NewCard label={t("names.newName")} small={small} onClick={() => showRole("pool:add:" + group.name)} />}
-                {group && readOnly && !entries.length && <span className="text-sm text-ink-3">{t("names.empty")}</span>}
-              </div>
-            </section>
-          ))}
-          {!readOnly && (
-            <div className="role-final shrink-0 pt-10">
-              <NewCard label={t("names.newGroup")} small={small} onClick={() => showRole("pool:new")} />
+              <button
+                type="button"
+                aria-label={t("names.newGroup")}
+                title={t("names.newGroup")}
+                onClick={() => showRole("pool:new")}
+                className="g-press flex h-8 items-center gap-1 whitespace-nowrap rounded-lg px-1.5 text-xs text-ink-2 hover:g-picked"
+              >
+                <Plus size={15} />
+                {t("names.group")}
+              </button>
             </div>
-          )}
+          )
+        }
+      />
+      {error && !pool ? (
+        <button className="g-press m-4" onClick={retry}>
+          {t("msg.retry")}
+        </button>
+      ) : (
+        <CardStrip key={key} label={t("names.pool")} left={left}>
+          <NewCard label={readOnly ? (createHere ? t("role.localCreate") : t("role.locked")) : t("names.newName")} small={small} onClick={make} />
+          <div className={stack}>
+            {entries.map((e) => (
+              <button
+                key={e.name}
+                type="button"
+                aria-label={e.name}
+                title={e.name}
+                onClick={() => showRole("pool:entry:" + e.name)}
+                className={cn(LIFT, LIFT_KEY, slot, "role-card", small ? "p-2.5" : "p-3.5", "pr-[calc(var(--over)+6px)]", modes.get(e.group ?? "") === "off" && "opacity-55")}
+              >
+                <Face entry={e} small={small} mode={modes.get(e.group ?? "")} />
+              </button>
+            ))}
+          </div>
         </CardStrip>
       )}
     </section>
@@ -260,20 +179,24 @@ export function parseNames(raw: string) {
 
 const field = "g-field min-h-10 w-full min-w-0 rounded-lg px-3 py-2 text-[15px] placeholder:text-ink-3 focus-visible:outline-2";
 
-function GroupEditor({ pool, node, group }: { pool: NamePool; node?: string; group?: NamePoolGroup }) {
+function GroupEditor({ pool, node, group, select }: BoardProps & { pool: NamePool; group?: NamePoolGroup }) {
   const qc = useQueryClient();
   const [name, setName] = useState(group?.name || "");
   const [mode, setMode] = useState(group?.mode ?? "auto");
-  const [duplicate, setDuplicate] = useState(group?.duplicate ?? "unique");
+  const fixed = group?.name === "";
   const [busy, setBusy] = useState(false);
   const title = group ? groupName(group.name) : t("names.newGroup");
-  const exists = !group && !!name.trim() && (name.trim() === "默认" || pool.groups.some((g) => g.name === name.trim()));
+  const exists = !fixed && !!name.trim() && (name.trim() === "默认" || pool.groups.some((g) => g.name !== group?.name && g.name === name.trim()));
+  const invalid = exists || (!fixed && !name.trim());
   const submit = async (remove: boolean) => {
-    if (busy || exists || (!group && !name.trim())) return;
+    if (busy || (!remove && invalid)) return;
     setBusy(true);
     try {
-      const updated = remove ? await api.removeNamePoolGroup(name, node) : await api.setNamePoolGroup({ name: name.trim(), mode, duplicate }, node);
+      const updated = remove
+        ? await api.removeNamePoolGroup(group!.name, node)
+        : await api.setNamePoolGroup({ name: name.trim(), mode, ...(group?.name && group.name !== name.trim() ? { previousName: group.name } : {}) }, node);
       qc.setQueryData(namePoolQ(node).queryKey, updated);
+      select(remove ? "all" : "group:" + name.trim());
       showRole("");
     } catch (e) {
       toast(t("err.action"), { error: true, description: errText(e) });
@@ -290,7 +213,7 @@ function GroupEditor({ pool, node, group }: { pool: NamePool; node?: string; gro
       }
       head={<h2 className="mb-4 truncate text-xl font-semibold">{title}</h2>}
     >
-      {!group && (
+      {!fixed && (
         <Line label={t("names.groupName")}>
           <input
             className={field}
@@ -313,16 +236,13 @@ function GroupEditor({ pool, node, group }: { pool: NamePool; node?: string; gro
       <Line label={t("names.mode")}>
         <Choose value={mode} label={t("names.mode")} options={modes()} onChange={setMode} />
       </Line>
-      <Line label={t("names.duplicate")}>
-        <Choose value={duplicate} label={t("names.duplicate")} options={rules()} onChange={setDuplicate} />
-      </Line>
       <div className="mt-5 flex items-center justify-end gap-3">
         {group && (
           <button className="g-press rounded-lg px-3 py-2 text-sm hover:g-picked" onClick={() => showRole("pool:add:" + group.name)}>
             {t("names.newName")}
           </button>
         )}
-        <MainKey busy={busy} disabled={exists || (!group && !name.trim())} onClick={() => void submit(false)}>
+        <MainKey busy={busy} disabled={invalid} onClick={() => void submit(false)}>
           {group ? t("manage.save") : t("role.create")}
         </MainKey>
       </div>
@@ -331,7 +251,7 @@ function GroupEditor({ pool, node, group }: { pool: NamePool; node?: string; gro
   );
 }
 
-function EntryEditor({ pool, node, readOnly, entry, group }: BoardProps & { pool: NamePool; entry?: NamePoolEntry; group: string }) {
+function EntryEditor({ pool, node, readOnly, entry, group, select }: BoardProps & { pool: NamePool; entry?: NamePoolEntry; group: string }) {
   const qc = useQueryClient();
   const [raw, setRaw] = useState(entry?.name ?? "");
   const [target, setTarget] = useState(group);
@@ -339,20 +259,43 @@ function EntryEditor({ pool, node, readOnly, entry, group }: BoardProps & { pool
   const [color, setColor] = useState<string | undefined>(entry?.color);
   const [busy, setBusy] = useState(false);
   const [rejected, setRejected] = useState<string[]>([]);
-  const { entries, invalid } = useMemo(() => parseNames(raw), [raw]);
+  const [avatar, setAvatar] = useState<string>();
+  const portrait = usePortrait(avatar ?? entry?.avatar, <span>{[...raw][0] || "+"}</span>, setAvatar);
+  const [random, setRandom] = useState<boolean | undefined>(entry?.random);
+  const mode = pool.groups.find((g) => g.name === target)?.mode ?? "auto";
+  const { entries, invalid } = useMemo(
+    () =>
+      entry
+        ? {
+            entries: validNick(raw.trim()) ? [{ name: raw.trim(), previousName: entry.name } as NamePoolItem] : [],
+            invalid: raw.trim() && !validNick(raw.trim()) ? [raw.trim()] : [],
+          }
+        : parseNames(raw),
+    [raw, entry],
+  );
+  const conflict = !!entry && pool.entries.some((e) => e.name !== entry.name && e.name.toLowerCase() === raw.trim().toLowerCase());
   const errors = [...invalid, ...rejected];
   const title = entry?.name ?? t("names.newName");
   const scopes = scope.split(/[,，、\s]+/).filter(Boolean);
-  const preview: NamePoolEntry = { ...entry, name: entries[0]?.name || title, group: target, color: entries[0]?.color ?? color, scopes, activeColor: undefined };
+  const preview: NamePoolEntry = {
+    ...entry,
+    avatar: avatar ?? entry?.avatar,
+    random: random ?? true,
+    name: entries[0]?.name || title,
+    group: target,
+    color: entries[0]?.color ?? color,
+    scopes,
+    activeColor: undefined,
+  };
   const submit = async (remove: boolean) => {
-    if (busy || (!remove && (!entries.length || errors.length))) return;
+    if (busy || (!remove && (!entries.length || errors.length || conflict || portrait.pending))) return;
     setBusy(true);
     try {
       if (entry && remove) {
         await api.removeNamePool([entry.name], node);
         toast(t("names.removed", { name: entry.name }));
       } else {
-        const result = await api.addNamePool({ group: target, color, entries, scopes: scopes.length ? scopes : entry ? ["*"] : undefined }, node);
+        const result = await api.addNamePool({ group: target, color, avatar, random, entries, scopes: scopes.length ? scopes : entry ? ["*"] : undefined }, node);
         if (result.invalid?.length) {
           setRejected(result.invalid);
           setRaw(result.invalid.join(" "));
@@ -363,6 +306,7 @@ function EntryEditor({ pool, node, readOnly, entry, group }: BoardProps & { pool
         if (result.invalid?.length) return;
       }
       if (remove) await qc.invalidateQueries({ queryKey: namePoolQ(node).queryKey });
+      else if (!entry || (entry.group ?? "") !== target) select("group:" + target);
       showRole("");
     } catch (e) {
       toast(t("err.action"), { error: true, description: errText(e) });
@@ -373,11 +317,31 @@ function EntryEditor({ pool, node, readOnly, entry, group }: BoardProps & { pool
     <Page
       card={
         <div className={cn(PAPER, "p-5")}>
-          <Face entry={preview} big />
+          <Face entry={preview} mode={mode} big />
         </div>
       }
       head={<h2 className="mb-3 truncate text-xl font-semibold">{title}</h2>}
     >
+      {entry && !readOnly && (
+        <Line label={t("names.one")}>
+          <input
+            className={field}
+            aria-label={t("names.one")}
+            value={raw}
+            maxLength={32}
+            aria-invalid={!!errors.length || conflict}
+            onChange={(e) => {
+              setRaw(e.target.value);
+              setRejected([]);
+            }}
+          />
+        </Line>
+      )}
+      {conflict && (
+        <span role="alert" className="text-sm text-err">
+          {t("names.conflict")}
+        </span>
+      )}
       {!entry && (
         <label className="flex flex-col gap-2 pb-2 text-[15px]">
           {t("names.one")}
@@ -411,6 +375,20 @@ function EntryEditor({ pool, node, readOnly, entry, group }: BoardProps & { pool
         )}
       </Line>
       <Line label={t("role.colour")}>{readOnly ? color ? colorName(color) : t("names.automatic") : <ColorDots value={color} onChange={setColor} />}</Line>
+      {readOnly
+        ? entry?.avatar && (
+            <Line label={t("profile.avatar")}>
+              <img src={entry.avatar} alt="" className="size-8 rounded-face" />
+            </Line>
+          )
+        : portrait.editor}
+      <Line label={t("names.random")}>
+        {mode !== "auto" ? (
+          <span className="text-sm text-ink-3">{mode === "off" ? t("names.off") : t("names.pick")}</span>
+        ) : (
+          <Switch label={t("names.random")} on={random ?? true} disabled={readOnly} onChange={setRandom} />
+        )}
+      </Line>
       <Line label={t("names.scope")}>
         {readOnly ? (
           scope || t("names.universal")
@@ -431,7 +409,7 @@ function EntryEditor({ pool, node, readOnly, entry, group }: BoardProps & { pool
       {!readOnly && (
         <div className="mt-4 flex items-end justify-end gap-3">
           {entry && <SureFoot label={t("names.remove", { name: entry.name })} sure={t("role.deleteSure")} run={() => void submit(true)} />}
-          <MainKey busy={busy} disabled={!entries.length || !!errors.length} onClick={() => void submit(false)}>
+          <MainKey busy={busy} disabled={!entries.length || !!errors.length || conflict || portrait.pending} onClick={() => void submit(false)}>
             {entry ? t("manage.save") : t("names.add")}
           </MainKey>
         </div>
@@ -440,13 +418,13 @@ function EntryEditor({ pool, node, readOnly, entry, group }: BoardProps & { pool
   );
 }
 
-export function NamePoolEditor({ pool, node, readOnly, at }: BoardProps & { at: string }) {
-  if (!pool) return null;
+export function NamePoolEditor({ pool, node, readOnly, at, select }: BoardProps & { at: string }) {
+  if (!pool) return <button type="button" className="g-press m-4 self-start" onClick={() => showRole("")}>{t("nav.back")}</button>;
   const entry = at.startsWith("entry:") ? pool.entries.find((e) => e.name === at.slice(6)) : undefined;
   const group = at.startsWith("group:") ? pool.groups.find((g) => g.name === at.slice(6)) : undefined;
-  if ((group || at === "new") && !readOnly) return <GroupEditor pool={pool} node={node} group={group} />;
+  if ((group || at === "new") && !readOnly) return <GroupEditor select={select} pool={pool} node={node} group={group} />;
   if (entry || (at.startsWith("add:") && !readOnly))
-    return <EntryEditor pool={pool} entry={entry} node={node} readOnly={readOnly} group={entry?.group ?? (entry ? "" : at.slice(4))} />;
+    return <EntryEditor select={select} pool={pool} entry={entry} node={node} readOnly={readOnly} group={entry?.group ?? (entry ? "" : at.slice(4))} />;
   return (
     <button type="button" className="g-press m-4 self-start" onClick={() => showRole("")}>
       {t("nav.back")}

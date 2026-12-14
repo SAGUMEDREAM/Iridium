@@ -99,8 +99,8 @@ func TestUtilsNamesCLI(t *testing.T) {
 		lastAdd.Entries[0].Color == nil || *lastAdd.Entries[0].Color != "#77bbdd" || lastAdd.Entries[1].Color == nil || *lastAdd.Entries[1].Color != "#ff8899" {
 		t.Fatalf("mixed names: %+v", lastAdd)
 	}
-	if code, _, stderr := runCLI("utils", "names", "group", "set", "Band", "--node", "Link", "--mode", "pick", "--suffix"); code != 0 || lastNode != "Link" ||
-		lastGroup != (api.NamePoolGroup{Name: "Band", Mode: "pick", Duplicate: "suffix"}) {
+	if code, _, stderr := runCLI("utils", "names", "group", "set", "Band", "--node", "Link", "--mode", "pick"); code != 0 || lastNode != "Link" ||
+		lastGroup != (api.NamePoolGroup{Name: "Band", Mode: "pick"}) {
 		t.Fatalf("group set: %d %s %+v %s", code, lastNode, lastGroup, stderr)
 	}
 	// Remove with --node

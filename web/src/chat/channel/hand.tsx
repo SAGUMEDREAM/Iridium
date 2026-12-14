@@ -29,7 +29,7 @@ import type { Agent, AgentChoices, ChannelMembers, KindUse, Model, NamePool, Nam
 import { queryClient } from "../../api/client";
 import { colorVar, Marked } from "../../colors";
 import { agentsAt, canUseAll, manages, useApps, useHostAccess, useMe } from "../../data";
-import { asDataURL } from "../../facepick";
+import { asDataURL, shrink } from "../../facepick";
 import { FileBrowserHandle } from "../../filebrowser-trigger";
 import { farNode, isFar, nodeIn } from "../../node";
 import { namePoolQ } from "../../namepoolopen";
@@ -826,8 +826,8 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     return s;
   }, [naming, picked]);
   const namingCandidates = useMemo(
-    () => (naming ? handNameCandidates(namingPool, namingGroupMeta.hasCustom ? naming.group : "__all__", otherTakenNames, namingPicked?.body.nick) : []),
-    [naming, namingPool, namingGroupMeta.hasCustom, otherTakenNames, namingPicked?.body.nick],
+    () => (naming ? handNameCandidates(namingPool, namingGroupMeta.hasCustom ? naming.group : "__all__", otherTakenNames) : []),
+    [naming, namingPool, namingGroupMeta.hasCustom, otherTakenNames],
   );
   const prefixCards = naming ? cards.slice(0, Math.min(cards.length, naming.targetIdx + 1)) : cards;
 
@@ -1018,7 +1018,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   };
 
   const pickNameCandidate = (cand: NameCandidate) => {
-    if (!naming || !namingPicked || cand.taken) return;
+    if (!naming || !namingPicked) return;
     const nextBody: NewMember = {
       ...namingPicked.body,
       nick: cand.entry.name,
@@ -1318,7 +1318,12 @@ export function CardKey({
       ? entry.name
       : (c.model ?? (def && knownModel(def.value) ? def.name : ""));
   const title = !c.role && c.body.model && entry && knownModel(entry.value) ? entry.name : c.name;
-  const avatar = pickedAvatar || pickedCard?.avatar || c.avatar || entry?.avatar;
+  // The host copies the saved portrait by name. Only an explicit upload belongs in the request.
+  const lockedName = pickedCard?.body.nick?.toLowerCase();
+  const poolNode = c.node?.id ?? (isFar(channel) ? farNode(channel) : undefined);
+  const namePool = lockedName ? qc.getQueryData<NamePool>(namePoolQ(poolNode).queryKey) : undefined;
+  const nameAvatar = namePool?.entries.find((e) => e.name.toLowerCase() === lockedName)?.avatar;
+  const avatar = pickedAvatar || pickedCard?.body.avatar || nameAvatar || c.avatar || entry?.avatar;
   const effort = draftEffort(models, value, pickedEffort(models, value) || c.role?.effort || c.body.effort || "");
   const withState = (level: string, cwdPlace?: string, nextAvatar?: string): Card => {
     const pickedModel = !c.role && entry && knownModel(entry.value) ? entry.value : c.body.model;
@@ -1628,7 +1633,7 @@ export function CardKey({
               src={cropSrc}
               onCancel={closeCrop}
               onDone={(blob) =>
-                void asDataURL(blob).then(
+                void shrink(blob, 256).then(asDataURL).then(
                   (dataUrl) => {
                     setPickedAvatar(dataUrl);
                     if (on) retune(withState(effort, pickedDir?.place, dataUrl));
@@ -1701,13 +1706,12 @@ function NameHandCard({
   const { entry, group, taken } = candidate;
   const tint = cardTint(nameHue(entry.name), entry.color);
   const monogram = Array.from(entry.name.trim()).slice(0, 2).join("");
-  const isPickGroup = (group.mode ?? "auto") === "pick";
+  const isPickGroup = group.mode === "pick" || entry.random === false;
   const groupLabel = group.name || t("names.default");
   return (
     <button
       type="button"
       data-name-card={entry.name}
-      disabled={taken}
       aria-pressed={current}
       onClick={onPick}
       style={{ "--tint": tint } as CSSProperties}
@@ -1715,11 +1719,9 @@ function NameHandCard({
         "group/nc g-press relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30",
         phone ? "h-45 w-35 p-3" : "h-53 w-41 p-3.5",
         CARD_TRANS,
-        taken
-          ? "cursor-not-allowed opacity-45 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_0_0_0.5px_var(--edge)]"
-          : current
-            ? "cursor-pointer shadow-[0_6px_16px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]"
-            : "cursor-pointer shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.15),0_0_0_0.5px_var(--edge)]",
+        current
+          ? "cursor-pointer shadow-[0_6px_16px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]"
+          : "cursor-pointer shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.15),0_0_0_0.5px_var(--edge)]",
       )}
     >
       <span
@@ -1746,7 +1748,7 @@ function NameHandCard({
         )}
         style={{ color: entry.color ? colorVar(entry.color) : "var(--ink)" }}
       >
-        {monogram}
+        {entry.avatar ? <img src={entry.avatar} alt="" loading="lazy" className="size-full object-cover" /> : monogram}
       </span>
       <span className={cn("relative block shrink-0 truncate font-semibold", phone ? "text-[14px] leading-4.5" : "text-[15px] leading-5")}>
         {entry.color ? <Marked color={entry.color}>{entry.name}</Marked> : entry.name}
@@ -1762,16 +1764,12 @@ function NameHandCard({
             {t(isPickGroup ? "names.pick" : "names.auto")}
           </span>
         )}
-        {group.duplicate === "suffix" && (
-          <span className="rounded-full bg-fill-2 px-1.5 py-0.5 font-mono text-[10px] text-ink-3">-xxxx</span>
-        )}
       </span>
     </button>
   );
 }
 
-/** Bottom bar while swapping a picked card's name in-hand: back button + group/mix pills
- *  (collapsing to a single "混池（全部）" chip when no custom groups exist). */
+/** The same categories as the profile library, without disabled categories. */
 function HandNameBar({
   groups,
   hasCustom,

@@ -1,7 +1,10 @@
 package server
 
 import (
+	"encoding/base64"
+	"image"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -92,7 +95,7 @@ func TestRolePoolIdentity(t *testing.T) {
 	const names = "/v1/internal/utils/names"
 	const roles = "/v1/internal/roles"
 	l.want(200, "web", "POST", names+"/groups", api.NamePoolGroup{Mode: "off"}, nil)
-	l.want(200, "web", "POST", names+"/groups", api.NamePoolGroup{Name: "Band", Mode: "pick", Duplicate: "suffix"}, nil)
+	l.want(200, "web", "POST", names+"/groups", api.NamePoolGroup{Name: "Band", Mode: "pick"}, nil)
 	l.want(200, "web", "POST", names, api.NamePoolAdd{Entries: []api.NamePoolItem{
 		{Name: "Tomori", Group: new("Band"), Color: new(api.Color("#7BD"))},
 		{Name: "Fallback", Group: new("Work"), Scopes: []string{"claude"}},
@@ -103,21 +106,24 @@ func TestRolePoolIdentity(t *testing.T) {
 	first := l.agentOf(l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Role: role.ID}))
 	second := l.agentOf(l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Role: role.ID}))
 	a, b := l.s.selfText(first), l.s.selfText(second)
-	if a.Name != "Tomori" || a.Color != "#77bbdd" || b.Name != "Fallback" || b.Color != "#172d43" {
-		t.Fatalf("template and fallback: %+v, %+v", a, b)
+	if a.Name != "Tomori" || a.Color != "#77bbdd" || !regexp.MustCompile(`^Tomori-[0-9a-f]{4}$`).MatchString(b.Name) || b.Color != "#77bbdd" {
+		t.Fatalf("template and duplicate: %+v, %+v", a, b)
 	}
 	if !strings.Contains(a.Section("self"), `name="Tomori" color="#77bbdd" role="Review"`) ||
 		!strings.Contains(a.Section("role"), "<role name=\"Review\">\nreview changes\n</role>") {
 		t.Fatalf("initial prompt: %s %s", a.Section("self"), a.Section("role"))
 	}
-	// The fallback group is unique, the pick-only group permits an explicit duplicate.
+	// A manual name stays available on subsequent launches. An automatic launch skips it.
+	drawn := l.agentOf(l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Agent: api.AgentClaude}))
+	if got := l.s.selfText(drawn); got.Name != "Fallback" || got.Color != "#172d43" {
+		t.Fatalf("draw: %+v", got)
+	}
 	ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
 	members := "/v1/internal/channels/" + ch + "/members"
-	l.want(409, "web", "POST", members, api.NewMember{Agent: api.AgentClaude, Nick: "fallback"}, nil)
 	l.want(200, "web", "POST", members, api.NewMember{Role: role.ID, Nick: "Tomori", Color: "#FEc", Avatar: "🧪"}, nil)
 	third := l.agentOf(ch)
 	c := l.s.selfText(third)
-	if !strings.HasPrefix(c.Name, "Tomori-") || len(c.Name) != len("Tomori-0000") || c.Color != "#ffeecc" {
+	if c.Name == b.Name || !strings.HasPrefix(c.Name, "Tomori-") || len(c.Name) != len("Tomori-0000") || c.Color != "#ffeecc" {
 		t.Fatalf("explicit choice: %+v", c)
 	}
 	// Switching to a different template does not import its agent name or colour.
@@ -133,7 +139,7 @@ func TestRolePoolIdentity(t *testing.T) {
 		t.Fatalf("after role change: %+v", now)
 	}
 	l.want(200, "agent-in:"+first, "DELETE", roles+"/"+other.ID, nil, nil)
-	if err := l.s.ss.Archive(t.Context(), second, true); err != nil {
+	if err := l.s.ss.Archive(t.Context(), drawn, true); err != nil {
 		t.Fatal(err)
 	}
 	var pool api.NamePool
@@ -144,6 +150,45 @@ func TestRolePoolIdentity(t *testing.T) {
 	}
 	if e := pool.Entries[i]; e.Active || !e.UsedEver || e.Group != "Work" || !slices.Equal(e.Scopes, []string{"claude"}) || e.Color != "#172d43" {
 		t.Fatalf("released card: %+v", e)
+	}
+}
+
+// The library owns its compressed images. Starts copy them so later edits cannot
+// change the identity of a running session, even if the entry is renamed or removed.
+func TestPoolPortraitAndManualChoice(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	l.s.ch.GiveName = nil
+	const path = "/v1/internal/utils/names"
+	l.want(200, "web", "POST", path+"/groups", api.NamePoolGroup{Mode: "off"}, nil)
+	_, _, png := attachedFiles(t, l.work)
+	avatar := "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+	l.want(200, "web", "POST", path, api.NamePoolAdd{Names: []string{"Solo"}, Group: new("Cast"), Avatar: &avatar, Random: new(false)}, nil)
+	l.want(200, "web", "POST", path, api.NamePoolAdd{Entries: []api.NamePoolItem{{PreviousName: "Solo", Name: "Soloist", Color: new(api.ColorBlue)}}}, nil)
+	var view api.NamePool
+	l.want(200, "web", "POST", path+"/groups", api.NamePoolGroup{PreviousName: "Cast", Name: "Music"}, &view)
+	i := slices.IndexFunc(view.Entries, func(e api.NamePoolEntry) bool { return e.Name == "Soloist" })
+	if i < 0 || view.Entries[i].Group != "Music" || view.Entries[i].Random || view.Entries[i].Avatar == "" {
+		t.Fatal("entry lost on rename")
+	}
+	var imageData string
+	uri := view.Entries[i].Avatar
+	if code := l.do("web", "GET", uri, nil, &imageData); code != 200 {
+		t.Fatalf("avatar status: %d", code)
+	}
+	cfg, _, err := image.DecodeConfig(strings.NewReader(imageData))
+	if err != nil || cfg.Width != 128 || cfg.Height != 128 {
+		t.Fatalf("portrait: %+v %v", cfg, err)
+	}
+	auto := l.agentOf(l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)}))
+	if got := l.s.ch.Name(auto); got != "" {
+		t.Fatalf("automatic selection of manual-only card %q", got)
+	}
+	manual := l.agentOf(l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Nick: "Soloist"}))
+	l.want(200, "web", "DELETE", path, api.NamePoolRemove{Names: []string{"Soloist"}}, nil)
+	l.want(404, "web", "GET", uri, nil, nil)
+	if img, _, ok := l.s.face("c:"+manual, ""); !ok || string(img) != imageData {
+		t.Fatal("session did not retain its portrait")
 	}
 }
 
@@ -208,7 +253,7 @@ func TestNamePoolCrossNodeRouting(t *testing.T) {
 	// 2. Explicit ?node=<A>: routes A -> B (toCaller) -> A (nodeSend) and adds to A's pool.
 	qA := "?node=" + url.QueryEscape(b.s.nodeName(nodeA))
 	var addA api.NamePoolAddResult
-	a.want(200, "agent-in:"+far, "POST", "/v1/internal/utils/names"+qA, api.NamePoolAdd{Names: []string{"ChihayaA"}}, &addA)
+	a.want(200, "agent-in:"+far, "POST", "/v1/internal/utils/names"+qA, api.NamePoolAdd{Names: []string{"ChihayaA"}, Avatar: new("🐬")}, &addA)
 	if addA.Node != "NodeA" || addA.Added != 1 {
 		t.Fatalf("targeted cross-node add: %+v", addA)
 	}
@@ -221,6 +266,12 @@ func TestNamePoolCrossNodeRouting(t *testing.T) {
 	b.want(200, "web", "GET", "/v1/internal/utils/names"+qA, nil, &viewA)
 	if viewA.Node != "NodeA" || !slices.ContainsFunc(viewA.Entries, func(e api.NamePoolEntry) bool { return e.Name == "ChihayaA" }) {
 		t.Fatalf("web ?node=A read: node=%q len=%d", viewA.Node, len(viewA.Entries))
+	}
+
+	for _, e := range viewA.Entries {
+		if e.Name == "ChihayaA" && (e.Avatar == "" || b.do("web", "GET", e.Avatar, nil, nil) != 200) {
+			t.Fatalf("linked portrait not accessible: %q", e.Avatar)
+		}
 	}
 
 	// 4. Targeted DELETE via ?node=<A> removes from A's pool.

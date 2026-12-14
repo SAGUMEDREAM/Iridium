@@ -1,6 +1,5 @@
 // Pure helpers for empty-channel hand identity locking and in-hand name pool picking.
-// Mirrors backend store.PoolTier and group mode/duplicate semantics so picked hand cards
-// immediately preview a valid non-colliding agent name and colour before sending.
+// Preview the chosen base name. The hosting node adds a suffix only when it claims the name.
 import type { Agent, Color, NamePool, NamePoolEntry, NamePoolGroup, Role } from "../../api/types.gen";
 import { COLORS } from "../../tagcolor";
 
@@ -9,7 +8,10 @@ const norm = (s?: string) => (s ?? "").trim().toLowerCase();
 function matchModelPattern(pattern: string, model: string): boolean {
   if (!pattern || pattern === "*" || pattern === model) return true;
   if (/[*?[\]]/.test(pattern)) {
-    const escaped = pattern.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
+    const escaped = pattern
+      .replace(/[.+^${}()|\\]/g, "\\$&")
+      .replace(/\*/g, ".*")
+      .replace(/\?/g, ".");
     try {
       return new RegExp(`^${escaped}$`, "i").test(model);
     } catch {
@@ -46,7 +48,7 @@ export function poolTier(scopes: readonly string[] | undefined, agent: string, m
 
 export function poolGroupOf(pool: NamePool | undefined, name = ""): NamePoolGroup {
   const found = pool?.groups?.find((g) => (g.name ?? "") === name);
-  return found ?? { name, mode: "auto", duplicate: "unique" };
+  return found ?? { name, mode: "auto" };
 }
 
 function pickFreePreset(takenColors: ReadonlySet<string>): Color {
@@ -56,7 +58,7 @@ function pickFreePreset(takenColors: ReadonlySet<string>): Color {
 }
 
 /** Immediately locks an available name and colour when picking a hand card.
- *  Respects role.agentName when free, otherwise draws from enabled auto groups in
+ *  A role can explicitly request any name. Otherwise draw an eligible name in
  *  scope-priority order (model > agent > universal), avoiding names and colours already
  *  locked by other picked cards in the same hand. */
 export function drawHandIdentity(
@@ -68,20 +70,10 @@ export function drawHandIdentity(
   const takenColors = new Set(otherPicked.map((p) => norm(p.color)).filter(Boolean));
   const entries = pool?.entries ?? [];
 
-  // 1. Role preferred agentName when available (or suffix-allowed).
   const pref = card.role?.agentName?.trim();
   if (pref) {
-    const key = norm(pref);
-    const match = entries.find((e) => norm(e.name) === key);
-    const grp = match ? poolGroupOf(pool, match.group ?? "") : undefined;
-    const dup = grp?.duplicate === "suffix";
-    const blocked = !dup && (takenNames.has(key) || !!match?.active);
-    if (!blocked) {
-      return {
-        nick: pref,
-        color: card.role?.color || match?.color || pickFreePreset(takenColors),
-      };
-    }
+    const match = entries.find((e) => norm(e.name) === norm(pref));
+    return { nick: pref, color: card.role?.color || match?.color || pickFreePreset(takenColors) };
   }
 
   if (!entries.length) {
@@ -95,12 +87,12 @@ export function drawHandIdentity(
 
   for (const e of entries) {
     const grp = poolGroupOf(pool, e.group ?? "");
-    if ((grp.mode ?? "auto") !== "auto") continue;
+    if ((grp.mode ?? "auto") !== "auto" || e.random === false) continue;
     const tier = poolTier(e.scopes, card.agent, model);
     if (tier < 0 || tier > 2) continue;
     const taken = !!e.active || takenNames.has(norm(e.name));
     if (!taken) freeTiers[tier]!.push(e);
-    else if (grp.duplicate === "suffix") suffixTiers[tier]!.push(e);
+    else suffixTiers[tier]!.push(e);
   }
 
   let bucket: NamePoolEntry[] = [];
@@ -137,8 +129,7 @@ export type NameCandidate = {
   taken: boolean;
 };
 
-/** Active (non-off) name groups for the bottom deck bar when picking a name in-hand.
- *  When no custom groups exist, hasCustom is false so the bar collapses to 混池（全部）. */
+/** Categories available for manual selection. */
 export function handNameGroups(pool: NamePool | undefined): { hasCustom: boolean; groups: NamePoolGroup[] } {
   const groups = (pool?.groups ?? []).filter((g) => (g.mode ?? "auto") !== "off");
   const hasCustom = groups.some((g) => (g.name ?? "") !== "");
@@ -154,25 +145,15 @@ export function handNameGroups(pool: NamePool | undefined): { hasCustom: boolean
   return { hasCustom, groups: sorted };
 }
 
-/** Candidate name cards for in-hand swapping behind the locked card:
- *  - "__all__": priority pick pools first, then auto mix pools (excludes off groups).
- *  - specific group name (including "" for default): entries in that group. */
-export function handNameCandidates(
-  pool: NamePool | undefined,
-  groupFilter: string,
-  otherTakenNames: ReadonlySet<string>,
-  currentNick?: string,
-): NameCandidate[] {
-  const cur = norm(currentNick);
+/** The unfiltered view includes every selectable name, including occupied cards. */
+export function handNameCandidates(pool: NamePool | undefined, groupFilter: string, otherTakenNames: ReadonlySet<string>): NameCandidate[] {
   const list: NameCandidate[] = [];
   for (const entry of pool?.entries ?? []) {
     const grp = poolGroupOf(pool, entry.group ?? "");
     if ((grp.mode ?? "auto") === "off") continue;
     if (groupFilter !== "__all__" && (entry.group ?? "") !== groupFilter) continue;
     const key = norm(entry.name);
-    const isCurrent = !!cur && key === cur;
-    const blocked = (grp.duplicate ?? "unique") !== "suffix" && !isCurrent && (!!entry.active || otherTakenNames.has(key));
-    list.push({ entry, group: grp, taken: blocked });
+    list.push({ entry, group: grp, taken: !!entry.active || otherTakenNames.has(key) });
   }
   list.sort((a, b) => {
     const am = (a.group.mode ?? "auto") === "pick" ? 0 : 1;

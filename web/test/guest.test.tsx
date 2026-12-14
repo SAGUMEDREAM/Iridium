@@ -102,7 +102,7 @@ for (const bash of [false, true]) {
       </Dialog.Root>,
     );
     expect(label(t("manage.members"))(document.body)).toBe(true);
-    expect(label(t("role.board"))(document.body)).toBe(true);
+    expect(label(t("role.title"))(document.body)).toBe(true);
     expect(label("Harness")(document.body)).toBe(bash);
     expect(label(t("manage.secrets"))(document.body)).toBe(bash);
     expect(label("群组管理")(document.body)).toBe(false);

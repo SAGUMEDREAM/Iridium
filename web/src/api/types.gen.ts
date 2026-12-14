@@ -3000,13 +3000,13 @@ export interface LinkConfirmation {
 // source: namepool.go
 
 /**
- * NamePoolGroup controls when a group is drawn and whether a taken name may be suffixed.
+ * NamePoolGroup is a category in the shared pool. Mode controls automatic selection.
  * The empty string identifies the default group.
  */
 export interface NamePoolGroup {
   name: string;
   mode?: string; // auto, pick, off
-  duplicate?: string; // unique, suffix
+  previousName?: string; // rename on update
 }
 /**
  * NamePoolEntry is one name. Color belongs to the name, ActiveColor to its current holder.
@@ -3016,6 +3016,8 @@ export interface NamePoolEntry {
   group?: string;
   role?: string;
   activeColor?: Color;
+  avatar?: string;
+  random: boolean;
   scopes?: string[];
   usedEver?: boolean;
   active?: boolean;
@@ -3040,6 +3042,9 @@ export interface NamePool {
  * NamePoolItem updates just the supplied fields of one name. Use scope "*" for all agents.
  */
 export interface NamePoolItem {
+  previousName?: string;
+  avatar?: string;
+  random?: boolean;
   name: string;
   group?: string;
   color?: Color;
@@ -3051,6 +3056,8 @@ export interface NamePoolItem {
  * Missing fields keep the existing values. Entries can override defaults per name.
  */
 export interface NamePoolAdd {
+  avatar?: string;
+  random?: boolean;
   group?: string;
   color?: Color;
   entries?: NamePoolItem[];

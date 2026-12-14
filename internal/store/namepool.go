@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"path"
@@ -60,7 +61,7 @@ type poolReader interface {
 }
 
 func poolGroups(q poolReader) ([]api.NamePoolGroup, error) {
-	rows, err := q.Query(`SELECT name,mode,duplicate FROM name_pool_groups ORDER BY name COLLATE NOCASE`)
+	rows, err := q.Query(`SELECT name,mode FROM name_pool_groups ORDER BY name COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +69,7 @@ func poolGroups(q poolReader) ([]api.NamePoolGroup, error) {
 	var groups []api.NamePoolGroup
 	for rows.Next() {
 		var g api.NamePoolGroup
-		if err := rows.Scan(&g.Name, &g.Mode, &g.Duplicate); err != nil {
+		if err := rows.Scan(&g.Name, &g.Mode); err != nil {
 			return nil, err
 		}
 		groups = append(groups, g)
@@ -76,12 +77,39 @@ func poolGroups(q poolReader) ([]api.NamePoolGroup, error) {
 	return groups, rows.Err()
 }
 
-// SetPoolGroup creates a group or changes just the given rules.
-func (s *Store) SetPoolGroup(g api.NamePoolGroup) error {
-	_, err := s.db.Exec(`INSERT INTO name_pool_groups(name,mode,duplicate)
-        VALUES (?1,coalesce(nullif(?2,''),'auto'),coalesce(nullif(?3,''),'unique'))
-        ON CONFLICT(name) DO UPDATE SET mode=coalesce(nullif(?2,''),mode), duplicate=coalesce(nullif(?3,''),duplicate)`, g.Name, g.Mode, g.Duplicate)
+var ErrPoolConflict = errors.New("a card or category with that name already exists")
+var ErrNoPoolItem = errors.New("no such name or category")
+
+func renamePoolItem(tx *sql.Tx, table, from, to string) error {
+	res, err := tx.Exec("UPDATE "+table+" SET name=? WHERE name=?", to, from)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return ErrPoolConflict
+		}
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err == nil && n == 0 {
+		return ErrNoPoolItem
+	}
 	return err
+}
+
+// SetPoolGroup moves entries with their category when it is renamed.
+func (s *Store) SetPoolGroup(g api.NamePoolGroup) error {
+	return s.Tx(func(tx *sql.Tx) error {
+		if g.PreviousName != "" && g.PreviousName != g.Name {
+			if err := renamePoolItem(tx, "name_pool_groups", g.PreviousName, g.Name); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`UPDATE name_pool SET pool_group=? WHERE pool_group=?`, g.Name, g.PreviousName); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(`INSERT INTO name_pool_groups(name,mode) VALUES (?1,coalesce(nullif(?2,''),'auto'))
+            ON CONFLICT(name) DO UPDATE SET mode=coalesce(nullif(?2,''),mode)`, g.Name, g.Mode)
+		return err
+	})
 }
 
 // RemovePoolGroup moves its names back to the default group, preserving scope, colour and history.
@@ -105,7 +133,8 @@ func readPool(q poolReader) (api.NamePool, error) {
 	if err != nil {
 		return api.NamePool{}, err
 	}
-	rows, err := q.Query(`SELECT name, scopes, pool_group, color, created_at, used_ever FROM name_pool ORDER BY name`)
+	rows, err := q.Query(`SELECT n.name, n.scopes, n.pool_group, n.color, n.created_at, n.used_ever, n.random, coalesce(a.version,'')
+        FROM name_pool n LEFT JOIN name_pool_avatars a ON a.name=n.name ORDER BY n.name`)
 	if err != nil {
 		return api.NamePool{}, err
 	}
@@ -114,7 +143,7 @@ func readPool(q poolReader) (api.NamePool, error) {
 	for rows.Next() {
 		var e api.NamePoolEntry
 		var raw string
-		if err := rows.Scan(&e.Name, &raw, &e.Group, &e.Color, &e.CreatedAt, &e.UsedEver); err != nil {
+		if err := rows.Scan(&e.Name, &raw, &e.Group, &e.Color, &e.CreatedAt, &e.UsedEver, &e.Random, &e.Avatar); err != nil {
 			return api.NamePool{}, err
 		}
 		if err := json.Unmarshal([]byte(raw), &e.Scopes); err != nil {
@@ -125,11 +154,31 @@ func readPool(q poolReader) (api.NamePool, error) {
 	return out, rows.Err()
 }
 
-// AddNamePool merges supplied fields only. A group named on first use starts as auto/unique.
-func (s *Store) AddNamePool(items []api.NamePoolItem) (added, updated int, err error) {
+// PoolAvatar is a server-compressed image. List requests only read the version.
+type PoolAvatar struct {
+	Image   []byte
+	Version string
+}
+
+func (s *Store) PoolAvatar(name string) (PoolAvatar, error) {
+	var a PoolAvatar
+	err := s.db.QueryRow(`SELECT image,version FROM name_pool_avatars WHERE name=?`, name).Scan(&a.Image, &a.Version)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNoPoolItem
+	}
+	return a, err
+}
+
+// AddNamePool writes names, preferences and compressed portraits in a single transaction.
+func (s *Store) AddNamePool(items []api.NamePoolItem, faces map[string]PoolAvatar) (added, updated int, err error) {
 	ts := now()
 	err = s.Tx(func(tx *sql.Tx) error {
 		for _, item := range items {
+			if item.PreviousName != "" && item.PreviousName != item.Name {
+				if err := renamePoolItem(tx, "name_pool", item.PreviousName, item.Name); err != nil {
+					return err
+				}
+			}
 			if item.Group != nil && *item.Group != "" {
 				if _, err := tx.Exec(`INSERT OR IGNORE INTO name_pool_groups(name) VALUES(?)`, *item.Group); err != nil {
 					return err
@@ -140,21 +189,36 @@ func (s *Store) AddNamePool(items []api.NamePoolItem) (added, updated int, err e
 				b, _ := json.Marshal(append([]string{}, NormalizeScopes(item.Scopes)...))
 				scopes = string(b)
 			}
-			res, err := tx.Exec(`INSERT INTO name_pool(name,created_at,scopes,pool_group,color)
-                VALUES(?,?,coalesce(?,'[]'),coalesce(?,''),coalesce(?,''))
-                ON CONFLICT(name) DO NOTHING`, item.Name, ts, scopes, item.Group, item.Color)
+			res, err := tx.Exec(`INSERT INTO name_pool(name,created_at,scopes,pool_group,color,random)
+                VALUES(?,?,coalesce(?,'[]'),coalesce(?,''),coalesce(?,''),coalesce(?,1))
+                ON CONFLICT(name) DO NOTHING`, item.Name, ts, scopes, item.Group, item.Color, item.Random)
 			if err != nil {
 				return err
 			}
-			if n, _ := res.RowsAffected(); n != 0 {
-				added++
-				continue
-			}
-			if _, err := tx.Exec(`UPDATE name_pool SET name=?1, scopes=coalesce(?2,scopes), pool_group=coalesce(?3,pool_group),
-                color=coalesce(?4,color) WHERE name=?1`, item.Name, scopes, item.Group, item.Color); err != nil {
+			n, err := res.RowsAffected()
+			if err != nil {
 				return err
 			}
-			updated++
+			if n != 0 {
+				added++
+			} else {
+				if _, err := tx.Exec(`UPDATE name_pool SET name=?1,scopes=coalesce(?2,scopes),pool_group=coalesce(?3,pool_group),
+                    color=coalesce(?4,color),random=coalesce(?5,random) WHERE name=?1`, item.Name, scopes, item.Group, item.Color, item.Random); err != nil {
+					return err
+				}
+				updated++
+			}
+			if a, ok := faces[item.Name]; ok {
+				if len(a.Image) == 0 {
+					_, err = tx.Exec(`DELETE FROM name_pool_avatars WHERE name=?`, item.Name)
+				} else {
+					_, err = tx.Exec(`INSERT INTO name_pool_avatars(name,image,version) VALUES(?,?,?)
+                        ON CONFLICT(name) DO UPDATE SET image=excluded.image,version=excluded.version`, item.Name, a.Image, a.Version)
+				}
+				if err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	})
@@ -237,6 +301,7 @@ type NameRequest struct {
 }
 
 type PoolDraw struct {
+	Avatar    PoolAvatar
 	Name      string
 	Color     api.Color
 	Auto      bool
@@ -266,6 +331,9 @@ func (s *Store) AssignPoolName(req NameRequest) (PoolDraw, error) {
 		if err != nil || draw.Name == "" {
 			return err
 		}
+		if err := tx.QueryRow(`SELECT image,version FROM name_pool_avatars WHERE name=?`, base).Scan(&draw.Avatar.Image, &draw.Avatar.Version); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
 		return putAgentName(tx, req.Session, draw.Name, base)
 	})
 	if err == nil && draw.Name != "" {
@@ -281,29 +349,28 @@ func chooseName(pool api.NamePool, req NameRequest, taken map[string]bool, draw 
 		rules[g.Name] = g
 	}
 	name := req.Nick
-	if name == "" && !taken[gate.NameKey(req.Preferred)] {
+	if name == "" {
 		name = req.Preferred
 	}
 	if name != "" {
-		draw.Name = name
-		occupied := taken[gate.NameKey(name)]
-		for _, e := range pool.Entries {
-			if !strings.EqualFold(name, e.Name) {
-				continue
-			}
-			draw.Color = e.Color
-			if occupied && rules[e.Group].Duplicate == "suffix" {
-				draw.Name = suffixedName(req.Session, name, taken, pool.Entries)
-				if draw.Name != "" {
-					return e.Name, nil
-				}
-			}
-			break
-		}
-		if occupied || deliver.Reserved(name) {
+		if !deliver.ValidNick(name) {
 			return "", fmt.Errorf("%q: %w", name, ErrNickTaken)
 		}
-		return name, nil
+		draw.Name = name
+		base := name
+		for _, e := range pool.Entries {
+			if strings.EqualFold(name, e.Name) {
+				base, draw.Color = e.Name, e.Color
+				break
+			}
+		}
+		if taken[gate.NameKey(name)] {
+			draw.Name = suffixedName(req.Session, name, taken, pool.Entries)
+			if draw.Name == "" {
+				return "", ErrNickTaken
+			}
+		}
+		return base, nil
 	}
 
 	draw.Auto = true
@@ -311,7 +378,7 @@ func chooseName(pool api.NamePool, req NameRequest, taken map[string]bool, draw 
 	var buckets [2 * scopes][]api.NamePoolEntry
 	for _, e := range pool.Entries {
 		g := rules[e.Group]
-		if g.Mode != "auto" || !deliver.ValidNick(e.Name) {
+		if !e.Random || g.Mode != "auto" || !deliver.ValidNick(e.Name) {
 			continue
 		}
 		tier := PoolTier(e.Scopes, req.Agent, req.Model)
@@ -319,9 +386,6 @@ func chooseName(pool api.NamePool, req NameRequest, taken map[string]bool, draw 
 			continue
 		}
 		if taken[gate.NameKey(e.Name)] {
-			if g.Duplicate != "suffix" {
-				continue
-			}
 			tier += scopes
 		} else {
 			draw.Remaining++
@@ -348,6 +412,9 @@ func chooseName(pool api.NamePool, req NameRequest, taken map[string]bool, draw 
 		draw.Name, draw.Color = e.Name, e.Color
 		if i >= scopes {
 			draw.Name = suffixedName(req.Session, e.Name, taken, pool.Entries)
+			if draw.Name == "" {
+				return "", ErrNickTaken
+			}
 		} else {
 			draw.Remaining--
 		}

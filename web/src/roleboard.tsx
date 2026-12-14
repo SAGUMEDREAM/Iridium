@@ -15,14 +15,12 @@ import { CardEffortLine, CardRunsLine, EffortFoot, ModelList, pickedKey, presetN
 import { Choose } from "./choose";
 import { ColorDots } from "./colors";
 import { agentsQ, useAllAccess } from "./data";
-import { asDataURL, FacePick } from "./facepick";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "./hues";
 import { t, useLang } from "./i18n";
 import { NamePoolEditor, NamePoolStrip } from "./namepool";
 import { namePoolQ } from "./namepoolopen";
-import { CardStrip, LIFT, LIFT_UNDER, Line, NewCard, Page, PAPER, slot, stack, stripTitle } from "./roledeck";
+import { CardStrip, LIFT, LIFT_UNDER, Line, NewCard, Page, PAPER, slot, stack, DeckHeading, usePortrait } from "./roledeck";
 import { HostPersonas, PersonaEditor } from "./persona";
-import { Crop } from "./profile";
 import { effortName, roleListsFor, useRoles } from "./roles";
 import { showRole, useRoleShown } from "./rolesopen";
 import { SureFoot, Unfold } from "./rows";
@@ -42,12 +40,14 @@ export function RoleBoard({
   readOnly,
   offeredAgents,
   showPool,
+  createHere,
 }: {
   header?: (count: number) => ReactNode;
   node?: string;
   readOnly?: boolean;
   offeredAgents?: Agent[];
   showPool?: boolean;
+  createHere?: (at: string) => void;
 } = {}) {
   useLang();
   const localAccess = useAllAccess();
@@ -55,6 +55,12 @@ export function RoleBoard({
   const pool = useQuery({ ...namePoolQ(node), enabled: poolVisible });
   const roleScroll = useRef(0);
   const poolScroll = useRef(0);
+  const [kind, setKind] = useState("");
+  const [category, setCategory] = useState("all");
+  const selectCategory = (key: string) => {
+    poolScroll.current = 0;
+    setCategory(key);
+  };
   const small = useMedia(PHONE);
   const short = useMedia("(max-height: 700px)");
   const little = small || short;
@@ -85,6 +91,9 @@ export function RoleBoard({
     CARD_GAP,
   );
   const hueOf = (key: string) => hues.get(key) ?? 250;
+  const visible = kind ? roles.filter((r) => r.agent === kind) : roles;
+  const first = creatable.find((k) => k === kind) ?? creatable[0];
+  const make = readOnly ? (createHere ? () => createHere("new:" + (kind || "claude")) : undefined) : first ? () => showRole("new:" + first) : undefined;
   const kindName = (k: Agent) => (!node && infos.find((a) => a.agent === k)?.name) || agentName(k);
   return (
     <div key={`${node ?? ""}:${view}`} data-dir={dir === "back" ? "back" : undefined} className={cn("flex min-h-0 flex-1 flex-col", dir && "g-slide")}>
@@ -93,10 +102,10 @@ export function RoleBoard({
       ) : fresh ? (
         <Maker first={fresh} roles={roles} kinds={creatable} kindName={kindName} node={node} />
       ) : inPool ? (
-        <NamePoolEditor at={at.slice(5)} pool={pool.data} node={node} readOnly={readOnly} />
+        <NamePoolEditor at={at.slice(5)} pool={pool.data} node={node} readOnly={readOnly} select={selectCategory} />
       ) : (
         <>
-          {header ? header(roles.length) : <h2 className="m-0 shrink-0 px-4 pt-4 text-xl font-semibold @[520px]:px-6">{poolVisible ? t("role.board") : t("role.title")}</h2>}
+          {header ? header(roles.length) : <h2 className="m-0 shrink-0 px-4 pt-4 text-xl font-semibold @[520px]:px-6">{t("role.title")}</h2>}
           <div
             className={cn(
               "role-decks no-bar flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pt-2 pb-3",
@@ -104,24 +113,40 @@ export function RoleBoard({
             )}
           >
             <section className="shrink-0">
-              <h3 className={stripTitle}>
-                {t("role.templates")}
-                <span className="text-xs font-normal text-ink-3 tabular-nums">{roles.length}</span>
-              </h3>
-              <CardStrip label={t("role.templates")} left={roleScroll}>
+              <DeckHeading
+                label={t("role.templates")}
+                count={visible.length}
+                value={kind}
+                onChange={(v) => {
+                  roleScroll.current = 0;
+                  setKind(v);
+                }}
+                filters={[{ key: "", label: t("names.all") }, ...kinds.map((k) => ({ key: k, label: kindName(k), icon: <Logo agent={k} size={13} /> }))]}
+              />
+              <CardStrip key={kind} label={t("role.templates")} left={roleScroll}>
+                <NewCard small={little} label={readOnly ? (createHere ? t("role.localCreate") : t("role.locked")) : t("role.new")} onClick={make} />
                 <div className={stack}>
-                  {roles.map((r) => (
+                  {visible.map((r) => (
                     <div className={slot} key={r.id}>
                       <RoleCardKey role={r} hue={hueOf(`role:${r.id}`)} small={little} under={under} node={node} readOnly={readOnly} />
                     </div>
                   ))}
-                  {!readOnly && creatable.length > 0 && <NewCard label={t("role.new")} small={little} onClick={() => showRole(`new:${creatable[0]}`)} />}
-                  {!roles.length && (readOnly || !creatable.length) && <p className="text-sm text-ink-3">{t("manage.none")}</p>}
                 </div>
               </CardStrip>
             </section>
             {poolVisible && (
-              <NamePoolStrip left={poolScroll} small={little} pool={pool.data} node={node} readOnly={readOnly} error={pool.error} retry={() => void pool.refetch()} />
+              <NamePoolStrip
+                category={category}
+                select={selectCategory}
+                createHere={createHere}
+                left={poolScroll}
+                small={little}
+                pool={pool.data}
+                node={node}
+                readOnly={readOnly}
+                error={pool.error}
+                retry={() => void pool.refetch()}
+              />
             )}
           </div>
         </>
@@ -526,9 +551,6 @@ function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; ki
   const runs = useRuns({ ...role, node });
   const at: At = node ? { node } : HERE;
   const lists = roleListsFor(node);
-  // A picture chosen for the face, cropped round under its line as 编辑资料's is.
-  const [picture, setPicture] = useState<string | null>(null);
-  const file = useRef<HTMLInputElement>(null);
   const patch = async (p: RolePatch) => {
     try {
       const got = await (node ? api.patchRole(role.id, p, node) : api.patchRole(role.id, p));
@@ -552,9 +574,8 @@ function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; ki
   const asked = useQuery(choicesQ(role.agent, at)).data;
   // Another model: its effort let go of where that model has no such level.
   const pick = ({ model, ...p }: Draft) => patch(model === undefined ? p : { ...p, model, ...(role.effort && !draftEffort(asked, model, role.effort) ? { effort: "" } : {}) });
-  const drop = () => setPicture((old) => (old && URL.revokeObjectURL(old), null));
-  const upload = (f: File) => setPicture((old) => (old && URL.revokeObjectURL(old), URL.createObjectURL(f)));
-  const face = readOnly ? undefined : { label: t("profile.upload"), run: () => file.current?.click() };
+  const portrait = usePortrait(role.avatar, <Logo agent={role.agent} size={16} />, (avatar) => patch({ avatar }));
+  const face = readOnly ? undefined : portrait.face;
   const tint = cardTint(hue, role.color);
   return (
     <Page
@@ -614,17 +635,6 @@ function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; ki
         </>
       ) : (
         <>
-          <input
-            ref={file}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            hidden
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (f) upload(f);
-            }}
-          />
           {!phone && (
             <Line label={t("role.name")}>
               <NameIn key={role.id} value={role.name} save={(name) => patch({ name })} />
@@ -655,32 +665,7 @@ function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; ki
             set={pick}
           />
           <ColourPick value={role.color ?? ""} set={(color) => void patch({ color })} />
-          <FacePick
-            big
-            label={t("profile.avatar")}
-            preview={
-              <span className="grid size-7 place-items-center overflow-hidden rounded-face bg-paper shadow-[0_0_0_0.5px_var(--edge)]">
-                {role.avatar ? <img src={role.avatar} alt="" className="size-full object-cover" /> : <Logo agent={role.agent} size={16} />}
-              </span>
-            }
-            set={(avatar) => patch({ avatar })}
-            upload={upload}
-          />
-          <Unfold open={!!picture}>
-            {picture && (
-              <div className="flex justify-center py-2">
-                <Crop
-                  src={picture}
-                  onCancel={drop}
-                  onDone={(b) =>
-                    void asDataURL(b)
-                      .then((avatar) => patch({ avatar }))
-                      .then((ok) => ok && drop())
-                  }
-                />
-              </div>
-            )}
-          </Unfold>
+          {portrait.editor}
           <Part>{t("profile.persona")}</Part>
           <PersonaEditor value={role.persona} save={(p) => patch({ persona: p }).then((ok) => ok || Promise.reject(new Error(t("err.action"))))} />
           <div className="h-3" />
@@ -723,12 +708,14 @@ function Maker({ first, roles, kinds, kindName, node }: { first: Agent; roles: R
   const { model = "", effort = "", preset = "", attach = "" } = draft;
   const [color, setColor] = useState("");
   const [preferred, setPreferred] = useState("");
+  const [avatar, setAvatar] = useState("");
+  const portrait = usePortrait(avatar, <Logo agent={agent} size={16} />, setAvatar);
   const [persona, setPersona] = useState("");
   const [busy, setBusy] = useState(false);
   const asked = useQuery(choicesQ(agent, at)).data;
   const runs = useRuns({ agent, model, effort, preset, attach, node });
   const bad = name.trim() !== "" && !validNick(name.trim());
-  const ok = kinds.includes(agent) && name.trim() !== "" && !bad && (!preferred.trim() || validNick(preferred.trim())) && !busy;
+  const ok = kinds.includes(agent) && name.trim() !== "" && !bad && (!preferred.trim() || validNick(preferred.trim())) && !busy && !portrait.pending;
   const take = (p: HostPersona) => {
     setPersona(p.text.slice(0, PersonaMax));
     if (typed === null && validNick(p.name)) setTyped(p.name);
@@ -741,6 +728,7 @@ function Maker({ first, roles, kinds, kindName, node }: { first: Agent; roles: R
       const body = {
         name: name.trim(),
         agent,
+        ...(avatar && { avatar }),
         ...(preferred.trim() && { agentName: preferred.trim() }),
         ...(model && { model }),
         ...(level && { effort: level }),
@@ -763,11 +751,21 @@ function Maker({ first, roles, kinds, kindName, node }: { first: Agent; roles: R
     <Page
       card={
         <div className={cn(PAPER, "p-4")}>
-          <RoleCard big name={name.trim() || t("role.new")} faint={!name.trim()} agent={agent} tint={tint} runs={runs} intro={introOf(persona)} />
+          <RoleCard
+            big
+            name={name.trim() || t("role.new")}
+            faint={!name.trim()}
+            agent={agent}
+            avatar={avatar}
+            face={portrait.face}
+            tint={tint}
+            runs={runs}
+            intro={introOf(persona)}
+          />
         </div>
       }
       head={
-        <Head tint={tint} agent={agent}>
+        <Head tint={tint} agent={agent} avatar={avatar} face={portrait.face}>
           {/* Its agent the line under it chooses. */}
           <NameIn title value={name} onChange={setTyped} enter={() => void create()} placeholder={t("role.name")} />
         </Head>
@@ -803,6 +801,7 @@ function Maker({ first, roles, kinds, kindName, node }: { first: Agent; roles: R
         set={(p) => setDraft((d) => ({ ...d, ...p, ...(p.model !== undefined ? { effort: pickedEffort(asked, p.model) } : {}) }))}
       />
       <ColourPick value={color} set={setColor} />
+      {portrait.editor}
       <Part>
         {t("profile.persona")}
         <span className="min-w-0 flex-1 truncate text-xs text-ink-3">{t("profile.personaHint")}</span>

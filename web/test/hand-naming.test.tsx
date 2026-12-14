@@ -55,18 +55,18 @@ test("drawHandIdentity respects role.agentName, scope priority, pick/off exclusi
     active: 1,
     free: 5,
     groups: [
-      { name: "", mode: "auto", duplicate: "unique" },
-      { name: "干员", mode: "pick", duplicate: "unique" },
-      { name: "停用", mode: "off", duplicate: "unique" },
-      { name: "重名", mode: "auto", duplicate: "suffix" },
+      { name: "", mode: "auto" },
+      { name: "干员", mode: "pick" },
+      { name: "停用", mode: "off" },
+      { name: "重名", mode: "auto" },
     ],
     entries: [
-      { name: "PickOnly", group: "干员", color: "#c8393e" },
-      { name: "OffOnly", group: "停用", color: "#2d7ad8" },
-      { name: "ModelExact", group: "", color: "#1a8f5e", scopes: ["claude/opus*"] },
-      { name: "AgentMatch", group: "", color: "#b4690e", scopes: ["claude"] },
-      { name: "Universal", group: "", color: "#7c4dff" },
-      { name: "Clone", group: "重名", color: "#0088a3", active: true },
+      { random: true, name: "PickOnly", group: "干员", color: "#c8393e" },
+      { random: true, name: "OffOnly", group: "停用", color: "#2d7ad8" },
+      { random: true, name: "ModelExact", group: "", color: "#1a8f5e", scopes: ["claude/opus*"] },
+      { random: true, name: "AgentMatch", group: "", color: "#b4690e", scopes: ["claude"] },
+      { random: true, name: "Universal", group: "", color: "#7c4dff" },
+      { random: true, name: "Clone", group: "重名", color: "#0088a3", active: true },
     ],
   };
 
@@ -86,7 +86,7 @@ test("drawHandIdentity respects role.agentName, scope priority, pick/off exclusi
   const tier1 = drawHandIdentity(pool, { agent: "claude", model: "opus-4" }, [{ nick: "ModelExact", color: "#1a8f5e" }]);
   expect(tier1).toEqual({ nick: "AgentMatch", color: "#b4690e" });
 
-  // 4. Exhausted unique tiers fall back to suffix-allowed auto groups.
+  // Once all eligible bases are taken, model priority applies to repeats.
   const suffix = drawHandIdentity(
     pool,
     { agent: "claude", model: "opus-4" },
@@ -96,7 +96,11 @@ test("drawHandIdentity respects role.agentName, scope priority, pick/off exclusi
       { nick: "Universal", color: "#7c4dff" },
     ],
   );
-  expect(suffix).toEqual({ nick: "Clone", color: "#0088a3" });
+  expect(suffix).toEqual({ nick: "ModelExact", color: "#1a8f5e" });
+  const chosen=drawHandIdentity(pool,{agent:"claude",role:{id:"explicit",name:"Pick",agent:"claude",agentName:"ModelExact"}},[{nick:"ModelExact"}]);
+  expect(chosen.nick).toBe("ModelExact");
+  pool.entries[2]!.random=false;
+  expect(drawHandIdentity(pool, {agent:"claude",model:"opus-4"},[]).nick).toBe("AgentMatch");
 });
 
 test("handNameGroups and handNameCandidates order pick pools before auto pools and exclude off groups", () => {
@@ -104,8 +108,8 @@ test("handNameGroups and handNameCandidates order pick pools before auto pools a
     total: 1,
     active: 0,
     free: 1,
-    groups: [{ name: "", mode: "auto", duplicate: "unique" }],
-    entries: [{ name: "Mina", group: "" }],
+    groups: [{ name: "", mode: "auto" }],
+    entries: [{ random: true, name: "Mina", group: "" }],
   };
   expect(handNameGroups(simple).hasCustom).toBe(false);
 
@@ -114,17 +118,17 @@ test("handNameGroups and handNameCandidates order pick pools before auto pools a
     active: 1,
     free: 4,
     groups: [
-      { name: "", mode: "auto", duplicate: "unique" },
-      { name: "干员", mode: "pick", duplicate: "unique" },
-      { name: "停用", mode: "off", duplicate: "unique" },
-      { name: "副本", mode: "auto", duplicate: "suffix" },
+      { name: "", mode: "auto" },
+      { name: "干员", mode: "pick" },
+      { name: "停用", mode: "off" },
+      { name: "副本", mode: "auto" },
     ],
     entries: [
-      { name: "Mina", group: "" },
-      { name: "Aki", group: "干员", color: "#c8393e" },
-      { name: "Hidden", group: "停用" },
-      { name: "Twin", group: "副本", active: true },
-      { name: "Taken", group: "干员" },
+      { random: true, name: "Mina", group: "" },
+      { random: true, name: "Aki", group: "干员", color: "#c8393e" },
+      { random: true, name: "Hidden", group: "停用" },
+      { random: true, name: "Twin", group: "副本", active: true },
+      { random: true, name: "Taken", group: "干员" },
     ],
   };
 
@@ -132,12 +136,12 @@ test("handNameGroups and handNameCandidates order pick pools before auto pools a
   expect(meta.hasCustom).toBe(true);
   expect(meta.groups.map((g) => g.name)).toEqual(["干员", "副本", ""]);
 
-  const all = handNameCandidates(rich, "__all__", new Set(["taken"]), "Mina");
+  const all = handNameCandidates(rich, "__all__", new Set(["taken"]));
   expect(all.map((c) => [c.entry.name, c.taken])).toEqual([
     ["Aki", false],
     ["Taken", true],
     ["Mina", false],
-    ["Twin", false],
+    ["Twin", true],
   ]);
 });
 
@@ -219,16 +223,16 @@ test("picking a card locks name and color immediately, and clicking name pill sw
       active: 0,
       free: 5,
       groups: [
-        { name: "", mode: "auto", duplicate: "unique" },
-        { name: "干员", mode: "pick", duplicate: "unique" },
-        { name: "停用", mode: "off", duplicate: "unique" },
+        { name: "", mode: "auto" },
+        { name: "干员", mode: "pick" },
+        { name: "停用", mode: "off" },
       ],
       entries: [
-        { name: "Aki", group: "干员", color: "#c8393e" },
-        { name: "Sora", group: "干员", color: "#2d7ad8" },
-        { name: "Mina", group: "", color: "#1a8f5e" },
-        { name: "Yuki", group: "", color: "#b4690e" },
-        { name: "Ghost", group: "停用", color: "#666666" },
+        { random: true, name: "Aki", group: "干员", color: "#c8393e" },
+        { random: true, name: "Sora", group: "干员", color: "#2d7ad8" },
+        { random: true, name: "Mina", group: "", color: "#1a8f5e" },
+        { random: true, name: "Yuki", group: "", color: "#b4690e" },
+        { random: true, name: "Ghost", group: "停用", color: "#666666" },
       ],
     });
     setCarried("list", [{ id: "ch-name", title: "", cwd: "/home/kumo/Iridium", updatedAt: 1, agent: "claude", status: "idle", hosted: false, live: false, channel: true } as never]);
@@ -265,13 +269,13 @@ test("picking a card locks name and color immediately, and clicking name pill sw
     act(() => firstPill.click());
     expect(opusSlot.style.transform).toBe(beforeTransform);
 
-    // Candidate order: Aki, Sora (pick group) before Mina/Yuki (auto group); Ghost (off) absent; Fable's name disabled.
+    // Candidate order: Aki, Sora (pick group) before Mina/Yuki (auto group); Ghost (off) absent; Fable's name still selectable.
     const candButtons = () => [...host.querySelectorAll<HTMLButtonElement>("[data-name-card]")];
     const candNames = candButtons().map((b) => b.getAttribute("data-name-card"));
     expect(candNames.slice(0, 2)).toEqual(["Aki", "Sora"]);
     expect(candNames).not.toContain("Ghost");
     const takenBtn = host.querySelector<HTMLButtonElement>(`[data-name-card="${fableNick}"]`)!;
-    expect(takenBtn.disabled).toBe(true);
+    expect(takenBtn.disabled).toBe(false);
 
     // Bottom bar morphed to group/mix bar with 返回, 点名 + 混池, and group pills.
     expect(host.querySelector("[data-hand-name-bar]")).not.toBeNull();
@@ -292,7 +296,7 @@ test("picking a card locks name and color immediately, and clicking name pill sw
   }
 });
 
-test("HandNameBar collapses to 混池（全部） when no custom groups exist", async () => {
+test("HandNameBar shows all names when no custom groups exist", async () => {
   const restoreRO = stubRO(960);
   try {
     dropPicks("ch-simple");
@@ -304,10 +308,10 @@ test("HandNameBar collapses to 混池（全部） when no custom groups exist", 
       total: 2,
       active: 0,
       free: 2,
-      groups: [{ name: "", mode: "auto", duplicate: "unique" }],
+      groups: [{ name: "", mode: "auto" }],
       entries: [
-        { name: "Mina", group: "" },
-        { name: "Yuki", group: "" },
+        { random: true, name: "Mina", group: "" },
+        { random: true, name: "Yuki", group: "" },
       ],
     });
     setCarried("list", [{ id: "ch-simple", title: "", cwd: "/home/kumo/Iridium", updatedAt: 1, agent: "claude", status: "idle", hosted: false, live: false, channel: true } as never]);

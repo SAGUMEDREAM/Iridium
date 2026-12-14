@@ -17,10 +17,10 @@ import (
 const utilsUsage = `ir utils — maintenance tools (run only when asked or prompted by Iridium)
 
   ir utils names list [--node <name>] [--scope <agent[/model]>] [--group <group>] [--color <color>] [--free] [--json]
-  ir utils names add [--node <name>] [--for <scopes>] [--group <group>] [--color <color>] [--groups <json>] <name[:color]>...
+  ir utils names add [--node <name>] [--for <scopes>] [--group <group>] [--color <color>] [--random|--manual] [--avatar <data>] [--groups <json>] <name[:color]>...
   ir utils names remove [--node <name>] <name>...
   ir utils names group list [--json]
-  ir utils names group set <group> [--mode auto|pick|off] [--unique|--suffix]
+  ir utils names group set <group> [--mode auto|pick|off]
   ir utils names group on|off|remove <group>
 
 All actions accept --node <name> for a linked node (ir api GET internal/nodes).
@@ -28,13 +28,14 @@ Add keeps omitted fields. Use --for '*' for all agents, --group 默认 for the
 default group, --color auto to clear a colour. Colours accept red, orange,
 yellow, green, blue, purple, '#rgb', '#rrggbb' or 'rgb(r,g,b)'.
 Scopes are comma-separated agents or agent/model patterns. --groups takes a
-JSON map of scopes to names. A new group starts in auto/unique mode.
-Only auto groups take part in random draws. Use pick for manual choices.
+JSON map of scopes to names. New names are eligible for random draws by default.
+Only auto groups take part in draws. Use --manual for a single name or pick for a group.
+A repeated launch gets a four-digit hexadecimal suffix.
 Group on selects auto. Removing a group moves its names to the default group.
 
 Examples:
   ir utils names add --group MyGO Tomori:#77bbdd Anon:#ff8899
-  ir utils names group set MyGO --mode pick --unique
+  ir utils names group set MyGO --mode pick
   ir utils names add --node StarFX-GServ --for 'agy/gemini-*' 'Rin:rgb(30,70,90)'
 `
 
@@ -191,6 +192,9 @@ func cmdUtilsNamesList(e *env, node string, args []string) int {
 		} else if item.UsedEver {
 			state = "free (used)"
 		}
+		if !item.Random {
+			state += " (manual)"
+		}
 		if item.Role != "" {
 			state += " " + item.Role
 		}
@@ -234,6 +238,14 @@ func cmdUtilsNamesAdd(e *env, node string, args []string) int {
 				}
 				req.Color = &c
 			}
+		case "--random", "--manual":
+			req.Random = new(args[i] == "--random")
+		case "--avatar":
+			if i+1 >= len(args) {
+				return e.failf("ir utils names add: --avatar needs a value")
+			}
+			i++
+			req.Avatar = &args[i]
 		case "--groups":
 			if i+1 >= len(args) {
 				fmt.Fprintf(e.err, "ir utils names add: --groups needs JSON\n")
@@ -368,7 +380,7 @@ func cmdUtilsNamesGroup(e *env, node string, args []string) int {
 	for i := 1; i < len(args); i++ {
 		arg := args[i]
 		switch arg {
-		case "--node", "--mode", "--duplicate":
+		case "--node", "--mode":
 			if i+1 == len(args) {
 				return e.failf("ir utils names group: %s needs a value", arg)
 			}
@@ -378,11 +390,7 @@ func cmdUtilsNamesGroup(e *env, node string, args []string) int {
 				node = args[i]
 			case "--mode":
 				group.Mode = args[i]
-			case "--duplicate":
-				group.Duplicate = args[i]
 			}
-		case "--unique", "--suffix":
-			group.Duplicate = strings.TrimPrefix(arg, "--")
 		case "--json":
 			asJSON = true
 		default:
@@ -392,7 +400,7 @@ func cmdUtilsNamesGroup(e *env, node string, args []string) int {
 			group.Name, haveName = poolGroupName(arg), true
 		}
 	}
-	if (action == "list") == haveName || action != "set" && (group.Mode != "" || group.Duplicate != "") {
+	if (action == "list") == haveName || action != "set" && group.Mode != "" {
 		return e.failf("ir utils names group: check the group name and options\n%s", utilsUsage)
 	}
 	method := "POST"
@@ -419,7 +427,7 @@ func cmdUtilsNamesGroup(e *env, node string, args []string) int {
 		return exitDone
 	}
 	for _, g := range pool.Groups {
-		fmt.Fprintf(e.out, "  %-18s %-10s %s\n", cmp.Or(g.Name, "默认"), g.Mode, g.Duplicate)
+		fmt.Fprintf(e.out, "  %-18s %s\n", cmp.Or(g.Name, "默认"), g.Mode)
 	}
 	return exitDone
 }

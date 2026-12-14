@@ -1,7 +1,10 @@
 // Shared card sizes and navigation for the two independent strips in Settings.
-import { ChevronLeft, Plus } from "lucide-react";
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { ChevronLeft, LockKeyhole, Plus } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { t } from "./i18n";
+import { asDataURL, FacePick, shrink } from "./facepick";
+import { Crop } from "./profile";
+import { errText, toast } from "./toast";
 import { showRole } from "./rolesopen";
 import { cn, PHONE, useMedia } from "./ui";
 
@@ -18,9 +21,8 @@ export const LIFT_KEY = "focus-visible:-translate-y-1 focus-visible:ring-2 focus
 export const LIFT_UNDER =
   "has-[>button:focus-visible]:-translate-y-1 has-[>button:focus-visible]:ring-2 has-[>button:focus-visible]:ring-ink/30 [&>:not(button)]:pointer-events-none";
 
-export function CardStrip({ label, left, children, target }: { label: string; left: RefObject<number>; children: ReactNode; target?: RefObject<HTMLDivElement | null> }) {
-  const local = useRef<HTMLDivElement>(null);
-  const ref = target ?? local;
+export function CardStrip({ label, left, children }: { label: string; left: RefObject<number>; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const box = ref.current!;
     box.scrollLeft = left.current;
@@ -43,7 +45,7 @@ export function CardStrip({ label, left, children, target }: { label: string; le
       onScroll={(e) => {
         left.current = e.currentTarget.scrollLeft;
       }}
-      className="role-strip no-bar flex shrink-0 items-start gap-9 overflow-x-auto overscroll-x-contain scroll-px-4 px-4 pt-1 pb-5 pointer-coarse:snap-x pointer-coarse:snap-proximity @[520px]:scroll-px-6 @[520px]:px-6"
+      className="role-strip no-bar flex shrink-0 items-start gap-3 overflow-x-auto overscroll-x-contain scroll-px-4 px-4 pt-1 pb-5 pointer-coarse:snap-x pointer-coarse:snap-proximity @[520px]:scroll-px-6 @[520px]:px-6"
     >
       {children}
     </div>
@@ -52,17 +54,148 @@ export function CardStrip({ label, left, children, target }: { label: string; le
 
 export const stack = "flex w-max items-center [&>*+*]:-ml-(--over)";
 export const slot = "h-(--card-h) w-(--card-w) shrink-0 snap-start";
-export const stripTitle = "role-heading m-0 flex min-h-8 shrink-0 items-center gap-2 px-4 text-[15px] font-semibold @[520px]:px-6";
-
-export function NewCard({ label, small, onClick }: { label: string; small: boolean; onClick: () => void }) {
+/** Categories stay visible while the cards scroll beneath them. */
+export function DeckHeading({
+  label,
+  count,
+  filters,
+  value,
+  onChange,
+  actions,
+}: {
+  label: string;
+  count: number;
+  filters: { key: string; label: string; icon?: ReactNode }[];
+  value: string;
+  onChange: (key: string) => void;
+  actions?: ReactNode;
+}) {
+  const nav = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = nav.current;
+    const active = box?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!box || !active) return;
+    const r = active.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    if (r.left < b.left) box.scrollLeft += r.left - b.left;
+    if (r.right > b.right) box.scrollLeft += r.right - b.right;
+  }, [value]);
   return (
-    <button type="button" onClick={onClick} className={cn(LIFT, LIFT_KEY, slot, "text-ink-3")}>
-      <span className="grid flex-1 place-items-center bg-[color-mix(in_srgb,var(--run)_12%,var(--paper))] text-[color-mix(in_srgb,var(--run)_80%,var(--ink))]">
-        <Plus size={small ? 34 : 44} strokeWidth={1.3} />
-      </span>
-      <span className={cn("grid shrink-0 place-items-center whitespace-nowrap", small ? "h-9 text-[12px]" : "h-11 text-[13px]")}>{label}</span>
+    <div className="role-heading flex min-h-10 items-center gap-2 px-4 @[520px]:gap-4 @[520px]:px-6">
+      <h3 className="m-0 flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[14px] font-semibold @[520px]:text-[15px]">
+        {label}
+        <span className="text-xs font-normal text-ink-3 tabular-nums">{count}</span>
+      </h3>
+      <div
+        className="no-bar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overscroll-x-contain py-1"
+        role="group"
+        aria-label={label + " " + t("names.group")}
+        ref={nav}
+        onWheel={(e) => {
+          if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
+        }}
+      >
+        {filters.map((f) => (
+          <button
+            key={f.key}
+            type="button"
+            aria-pressed={value === f.key}
+            onClick={() => onChange(f.key)}
+            className={cn(
+              "g-press flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs whitespace-nowrap outline-offset-[-2px] transition-colors",
+              value === f.key ? "g-picked font-medium text-ink" : "text-ink-3 hover:bg-fill hover:text-ink",
+            )}
+          >
+            {f.icon}
+            {f.label}
+          </button>
+        ))}
+      </div>
+      {actions}
+    </div>
+  );
+}
+
+export function NewCard({ label, small, onClick }: { label: string; small: boolean; onClick?: () => void }) {
+  const Icon = onClick ? Plus : LockKeyhole;
+  return (
+    <button
+      type="button"
+      disabled={!onClick}
+      onClick={onClick}
+      className={cn(
+        LIFT,
+        LIFT_KEY,
+        "h-(--card-h) w-[calc(var(--card-w)*0.74)] shrink-0 snap-start items-center justify-center gap-3 bg-[color-mix(in_srgb,var(--run)_8%,var(--paper))] text-[color-mix(in_srgb,var(--run)_64%,var(--ink))] disabled:bg-fill disabled:text-ink-3",
+      )}
+    >
+      <Icon size={small ? 28 : 34} strokeWidth={1.5} />
+      <span className="max-w-full px-1 text-center text-xs font-medium">{label}</span>
     </button>
   );
+}
+
+/** One upload and crop path for both templates and names. */
+export function usePortrait(avatar: string | undefined, fallback: ReactNode, save: (value: string) => Promise<boolean> | void) {
+  const file = useRef<HTMLInputElement>(null);
+  const [picture, setPicture] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(
+    () => () => {
+      if (picture) URL.revokeObjectURL(picture);
+    },
+    [picture],
+  );
+  const upload = async (f: File) => {
+    setBusy(true);
+    try {
+      setPicture(URL.createObjectURL(await shrink(f)));
+    } catch (e) {
+      toast(t("err.action"), { error: true, description: errText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const commit = async (blob: Blob) => {
+    setBusy(true);
+    try {
+      if ((await save(await asDataURL(blob))) !== false) setPicture("");
+    } catch (e) {
+      toast(t("err.action"), { error: true, description: errText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const face = { label: t("profile.upload"), run: () => file.current?.click() };
+  const editor = (
+    <>
+      <FacePick
+        big
+        fileRef={file}
+        disabled={busy}
+        upload={upload}
+        label={t("profile.avatar")}
+        set={async (v) => save(v)}
+        preview={
+          <button
+            type="button"
+            aria-label={face.label}
+            disabled={busy}
+            onClick={face.run}
+            className="g-press grid size-8 place-items-center overflow-hidden rounded-face bg-paper shadow-[0_0_0_0.5px_var(--edge)]"
+          >
+            {avatar ? <img src={avatar} alt="" className="size-full object-cover" /> : fallback}
+          </button>
+        }
+      />
+      {picture && (
+        <div className="flex justify-center py-2">
+          <Crop key={picture} src={picture} onCancel={() => setPicture("")} onDone={commit} />
+        </div>
+      )}
+    </>
+  );
+  return { editor, face, pending: busy || !!picture };
 }
 
 /** The page of one role, or of one being made. A computer's: back at the top left, the large card

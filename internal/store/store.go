@@ -665,6 +665,14 @@ var schema = []string{
     INSERT INTO name_pool_groups(name) VALUES ('');
     ALTER TABLE name_pool ADD COLUMN color TEXT NOT NULL DEFAULT '';
     ALTER TABLE name_pool ADD COLUMN pool_group TEXT NOT NULL DEFAULT '';`,
+	// 93: one collision rule for every name. Keep category modes and existing scopes.
+	`ALTER TABLE name_pool_groups DROP COLUMN duplicate;
+    ALTER TABLE name_pool ADD COLUMN random INTEGER NOT NULL DEFAULT 1;
+    CREATE TABLE name_pool_avatars (
+        name TEXT PRIMARY KEY COLLATE NOCASE REFERENCES name_pool(name) ON UPDATE CASCADE ON DELETE CASCADE,
+        image BLOB NOT NULL,
+        version TEXT NOT NULL
+    );`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

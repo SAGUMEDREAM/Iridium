@@ -44,6 +44,7 @@ import { SecretsPane } from "./credentials";
 import { canUseAll, isComputer, isMaster, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
+import { Choose } from "./choose";
 import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
 import { AuthenticatorFold, AuthenticatorState, DevicesCount, DevicesFold, devicesQ } from "./devices";
@@ -342,7 +343,7 @@ export function SettingsWindow({
               bash && update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
               me?.local && me?.admin ? () => void qc.prefetchQuery(publicQ) : undefined,
             )}
-          {seesRoles && row("roles", icon(IdCard, "roles"), hasAll ? t("role.board") : t("role.title"), n(roles.length), rolesBoardAhead)}
+          {seesRoles && row("roles", icon(IdCard, "roles"), t("role.title"), n(roles.length), rolesBoardAhead)}
           {bash && row("agents", icon(Cpu, "agents"), "Harness", n(kinds.filter((x) => !x.missing).length))}
           {me && row("managed", icon(Bot, "managed"), t("managed.title"), undefined, agentsAhead)}
         </Group>
@@ -647,6 +648,10 @@ function RolesPage() {
       if (p.linkGrant?.all || p.linkGrant?.admin) namePoolAhead(p.id);
     }
   }, [peers.map((p) => [p.id, p.linkGrant?.all, p.linkGrant?.admin].join(":")).join(","), qc]);
+  const localCreate = peer && me?.admin ? (at: string) => {
+    setNode("");
+    showRole(at);
+  } : undefined;
   const showPool = peer ? !!(peer.linkGrant?.all || peer.linkGrant?.admin) : canUseAll(me);
   const switchNode = (next: string) => {
     showRole("");
@@ -657,22 +662,23 @@ function RolesPage() {
       key={activeNode}
       node={activeNode || undefined}
       showPool={showPool}
+      createHere={localCreate}
       readOnly={readOnly}
       offeredAgents={offeredAgents}
       header={() => (
         <Head
           bleed
           name={
-            <h2 className="m-0 flex items-baseline gap-2.5 text-inherit leading-inherit font-inherit">
-              {showPool ? t("role.board") : t("role.title")}
+            <h2 className="m-0 flex shrink-0 items-baseline gap-2 whitespace-nowrap text-inherit leading-inherit font-inherit">
+              {t("role.title")}
               {readOnly && <span className="text-xs font-normal text-ink-3">{t("role.readOnly")}</span>}
             </h2>
           }
           keys={
             peers.length > 0 ? (
-              <Pills
-                wrap
-                label={t("role.title")}
+              <Choose
+                className="max-w-[min(42vw,220px)] text-[13px]"
+                label={t("role.node")}
                 value={activeNode}
                 onChange={switchNode}
                 options={[{ value: "", label: t("role.local") }, ...peers.map((p) => ({ value: p.id, label: p.name }))]}
