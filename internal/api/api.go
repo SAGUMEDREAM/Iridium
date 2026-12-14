@@ -231,6 +231,9 @@ type LastSaid struct {
 	At           int64  `json:"at,omitempty"`
 	// Nick: of a channel's row, an agent's words: who said them (its nick).
 	Nick string `json:"nick,omitempty"`
+	// Session, Color: of a channel's row, the speaking agent's session ID and colour tag.
+	Session string `json:"session,omitempty"`
+	Color   Color  `json:"color,omitempty"`
 }
 
 // SessionState is the carried state "session:<id>": the open session.

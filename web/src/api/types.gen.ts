@@ -241,6 +241,11 @@ export interface LastSaid {
    * Nick: of a channel's row, an agent's words: who said them (its nick).
    */
   nick?: string;
+  /**
+   * Session, Color: of a channel's row, the speaking agent's session ID and colour tag.
+   */
+  session?: string;
+  color?: Color;
 }
 /**
  * SessionState is the carried state "session:<id>": the open session.
@@ -2037,6 +2042,7 @@ export interface ChannelAgent {
   nick?: string;
   status?: Status; // empty at rest
   avatar?: string;
+  color?: Color;
 }
 /**
  * Spawned is where a session was started for a channel: Channel, the channel; By, the session

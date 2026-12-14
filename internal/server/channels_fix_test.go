@@ -445,3 +445,39 @@ func TestChannelTurnFailedTold(t *testing.T) {
 	l.s.relay.Notice(session.Notice{Session: second, Turn: c.Turn, Kind: session.NoticeTurnEnd, Failed: "401 Unauthorized: invalid api key"})
 	l.waitSaid("web", ch, "event:", "@claude2 出错：认证失败")
 }
+
+// A channel row's last speaker and agent entries carry the speaking agent's colour tag so sidebar
+// and hub previews highlight the agent's name consistently, and clear it when untagged.
+func TestChannelLastSaidColor(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "hello"})
+	l.waitReply("web", ch, "ok: hello")
+	ag := l.agentOf(ch)
+
+	purple := api.Color("purple")
+	if err := l.s.st.SetColor(ag, string(purple)); err != nil {
+		t.Fatalf("set agent color: %v", err)
+	}
+	row, ok := l.s.channelRow(ch)
+	if !ok || row.Last == nil {
+		t.Fatalf("channel row missing last: ok=%v row=%+v", ok, row)
+	}
+	if row.Last.Session != ag || row.Last.Color != purple {
+		t.Fatalf("last speaker color: got session=%q color=%q, want session=%q color=%q", row.Last.Session, row.Last.Color, ag, purple)
+	}
+
+	var ca api.ChannelAgent
+	ca.ShowSession(api.Session{Agent: api.AgentClaude, Color: purple}, ch)
+	if ca.Color != purple {
+		t.Fatalf("ShowSession color: got %q, want %q", ca.Color, purple)
+	}
+
+	if err := l.s.st.SetColor(ag, ""); err != nil {
+		t.Fatalf("clear agent color: %v", err)
+	}
+	row, _ = l.s.channelRow(ch)
+	if row.Last == nil || row.Last.Color != "" {
+		t.Fatalf("cleared color still present on last: %+v", row.Last)
+	}
+}

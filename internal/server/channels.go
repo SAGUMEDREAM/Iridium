@@ -665,13 +665,27 @@ func (s *Server) lastSaid(m channel.Message) *api.LastSaid {
 	}
 	last := &api.LastSaid{Role: "user", Text: head(text, 200), From: m.Name, At: m.At}
 	if id, agent := s.sessionOf(m.Author); agent {
-		last.Role, last.From, last.Nick = "assistant", "", s.ch.Shown(id)
+		last.Role, last.From, last.Nick, last.Session, last.Color = "assistant", "", s.ch.Shown(id), id, s.agentColor(id)
 	} else if app, login, ok := strings.Cut(m.Author, "/"); ok {
 		last.FromTerminal = s.botUser(app, login) // another app's login: "<app>/<login>" (kumo #270)
 	} else {
 		last.FromTerminal = m.Author
 	}
 	return last
+}
+
+// agentColor is an agent session's colour tag: its last state when run by another Iridium, else
+// its tag stored here.
+func (s *Server) agentColor(id string) api.Color {
+	if s.far != nil {
+		if st, ok := s.far.FarLast(id); ok {
+			if st != nil {
+				return st.Color
+			}
+			return ""
+		}
+	}
+	return api.Color(s.st.SessionColor(id))
 }
 
 // channelLast are the last words session id is listed with, where they are not its record's

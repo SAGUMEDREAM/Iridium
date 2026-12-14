@@ -197,8 +197,7 @@ describe("Settings v3 (S2)", () => {
     expect(linkSection.querySelector(`[aria-label="${t("link.dirBoth", { name: "StarFX-GServ" })}"]`)).not.toBeNull();
 
     // Single page separates resource blocks from member-permission blocks cleanly.
-    const headings = [...el.querySelectorAll("section")]
-      .filter((s) => s.querySelector(":scope > .settings-group"))
+    const headings = [...el.querySelectorAll("section[data-settings-block]")]
       .map((s) => s.firstElementChild?.textContent?.trim());
     expect(headings).toEqual([
       t("link.connection"),

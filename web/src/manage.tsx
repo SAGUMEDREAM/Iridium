@@ -962,12 +962,13 @@ function Head({ name, figures, keys, avatar, bleed }: { name: ReactNode; figures
   );
 }
 
-/** A block of fields in a crisp pure-paper hairline container (no-grey compliant). */
+/** A block of fields: apart from the next by its room alone, no outer box or line between (kumo,
+ *  2026-12-05, 2026-12-14), so hovered rows lift directly off pure paper via g-picked-row. */
 function Block({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col py-2">
-      {title && <span className="px-2 pb-1.5 text-[11px] font-medium leading-4 text-ink-3">{title}</span>}
-      <div className="settings-group flex flex-col px-1 py-0.5">{children}</div>
+    <section data-settings-block="" className="flex flex-col py-2">
+      {title && <span className="px-2.5 pb-1 text-[11px] font-medium leading-4 text-ink-3">{title}</span>}
+      <div className="flex flex-col empty:hidden">{children}</div>
     </section>
   );
 }
@@ -1064,7 +1065,7 @@ function AppsList({ apps, appLogins }: { apps: App[]; appLogins: (id: string) =>
       <Block>
         {apps.map((a) => {
           const n = appLogins(a.id).length;
-          return <ItemRow key={a.id} id={`p:${a.id}`} face={<Avatar src={a.avatar} name={a.name} size={FACE} />} name={<span className="truncate">{a.name}</span>} line={n > 1 ? t("apps.loginCount", { n }) : <Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} onClick={() => nav.open(`p:${a.id}`)} />;
+          return <ItemRow key={a.id} id={`p:${a.id}`} face={<Avatar src={a.avatar} name={a.name} size={FACE} />} name={<span className="truncate">{a.name}</span>} line={n > 1 ? t("apps.loginCount", { n }) : <Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} end={<ChevronRight size={15} className="shrink-0 text-ink-4" />} onClick={() => nav.open(`p:${a.id}`)} />;
         })}
         {bash && <AddItemRow id="app-new" label={t("manage.new")} onClick={() => nav.open(NEW_APP)} />}
       </Block>
@@ -1094,11 +1095,12 @@ function MembersList({ logins, invites, invite }: { logins: Login[]; invites: Pe
                 {!l.approvedAt && <span>{t("apps.pending")}</span>}
               </>
             }
+            end={<ChevronRight size={15} className="shrink-0 text-ink-4" />}
             onClick={() => nav.open(`l:${l.id}`)}
           />
         ))}
         {invites.map((i) => (
-          <ItemRow key={i.id} id={`i:${i.id}`} face={<Pending size={FACE} />} name={<span className="truncate text-ink-3">{i.setup ? t("term.setup") : i.name || t("manage.unusedInvite")}</span>} line={i.expiresAt ? t("term.until", { time: clock(i.expiresAt) }) : ""} onClick={() => nav.open(`i:${i.id}`)} />
+          <ItemRow key={i.id} id={`i:${i.id}`} face={<Pending size={FACE} />} name={<span className="truncate text-ink-3">{i.setup ? t("term.setup") : i.name || t("manage.unusedInvite")}</span>} line={i.expiresAt ? t("term.until", { time: clock(i.expiresAt) }) : ""} end={<ChevronRight size={15} className="shrink-0 text-ink-4" />} onClick={() => nav.open(`i:${i.id}`)} />
         ))}
         {invite && <AddItemRow id="invite-new" label={t("manage.invite")} onClick={() => nav.open(NEW_INVITE)} />}
       </Block>
@@ -1955,6 +1957,7 @@ function ComputerRow({ a, owner }: { a: App; owner?: boolean }) {
           {!!a.users?.length && <span>{t("share.count", { n: a.users.length })}</span>}
         </>
       }
+      end={<ChevronRight size={15} className="shrink-0 text-ink-4" />}
       onClick={() => nav.open(`c:${a.id}`)}
     />
   );

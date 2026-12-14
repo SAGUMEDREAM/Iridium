@@ -278,16 +278,6 @@
 .settings-scope {
   --s: var(--s-ui);
 }
-/* Pure-paper hairline group container for settings blocks (no-grey compliant: paper on paper with
-   a 0.5px edge hairline and subtle lift). */
-.settings-group {
-  border-radius: 13px;
-  background: var(--paper);
-  box-shadow: inset 0 0 0 0.5px var(--edge), 0 1px 2px oklch(0 0 0 / 0.025);
-}
-.settings-group:empty {
-  display: none;
-}
 /* A settings page's head (manage.tsx Head): kept at the pane's top, the page scrolling under it;
    its foot, the room under its line, fades the page out (kumo, 2026-12-08: no line). */
 .page-head {

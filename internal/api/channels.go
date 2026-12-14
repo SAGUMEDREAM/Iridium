@@ -153,12 +153,14 @@ type ChannelAgent struct {
 	Nick    string `json:"nick,omitempty"`
 	Status  Status `json:"status,omitempty"` // empty at rest
 	Avatar  string `json:"avatar,omitempty"`
+	Color   Color  `json:"color,omitempty"`
 }
 
-// ShowSession puts on a what its channel shows of its session s: its harness, and its lamp
-// (Session.Lamp) while lit for this channel: none at rest, not connected, or at work for another.
+// ShowSession puts on a what its channel shows of its session s: its harness, its colour tag, and
+// its lamp (Session.Lamp) while lit for this channel: none at rest, not connected, or at work for
+// another.
 func (a *ChannelAgent) ShowSession(s Session, channel string) {
-	a.Agent, a.Node = s.Agent, s.Node
+	a.Agent, a.Node, a.Color = s.Agent, s.Node, s.Color
 	if s.Offline || s.WorkChannel != "" && s.WorkChannel != channel {
 		return
 	}

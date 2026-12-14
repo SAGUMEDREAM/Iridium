@@ -121,6 +121,11 @@ func (m *Manager) markChannels(list []api.Session) {
 				agents[j].ShowSession(row, list[i].ID)
 			}
 		}
+		if list[i].Last != nil && list[i].Last.Session != "" {
+			if row, ok := rows[list[i].Last.Session]; ok {
+				list[i].Last.Color = row.Color
+			}
+		}
 		list[i].Agents, list[i].In = agents, in
 	}
 }

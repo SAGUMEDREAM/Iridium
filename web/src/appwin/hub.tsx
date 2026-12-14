@@ -12,14 +12,14 @@ import {
   Inbox,
   ShieldAlert,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { stackShadow, stackSlots } from "../facestack";
 import { cn, MENU_ITEM, MenuPortal, SureKey, Tip, usePointAnchor } from "../ui";
 import { WinKeyPair } from "../winkey";
 import { ask, followTheme, onAnswer, whenReady } from "./bridge";
 import { useWords, w } from "./words";
 
-type SideLast = { role?: string; nick?: string; text: string };
+type SideLast = { role?: string; nick?: string; color?: string; text: string };
 type SideRow = {
   id: string;
   title: string;
@@ -161,13 +161,30 @@ function HubRow({
   const unread = row.unread ?? 0;
   const busy = BUSY.has(row.lamp);
   const fresh = unread > 0 && (!row.quiet || !!row.at) && row.lamp === "idle";
-  const last = row.last
-    ? row.last.role === "user"
-      ? row.last.text
-      : row.last.nick
-        ? `${row.last.nick}: ${row.last.text}`
-        : row.last.text
-    : "";
+  const last = row.last ? (
+    row.last.role === "user" ? (
+      row.last.text
+    ) : row.last.nick ? (
+      <>
+        {row.last.color ? (
+          <span
+            data-on=""
+            className="tag-mark px-0.5 text-ink-2"
+            style={{ "--mark": `color-mix(in oklch,var(--tag-${row.last.color}) 32%,#0000)` } as CSSProperties}
+          >
+            {row.last.nick}
+          </span>
+        ) : (
+          row.last.nick
+        )}
+        {`: ${row.last.text}`}
+      </>
+    ) : (
+      row.last.text
+    )
+  ) : (
+    ""
+  );
   const hubFaces = row.faces?.slice(0, 4);
   const face = row.face ? (
     <img src={row.face} alt="" draggable={false} className="size-9 rounded-face object-cover" />

@@ -1685,6 +1685,16 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 				}
 				if kind != channel.KindUser {
 					d.Last.Role = "assistant"
+					var sess string
+					if m.User != nil {
+						_, sess, _ = ident.Session(m.User.ID)
+					}
+					for _, ag := range d.Agents {
+						if (sess != "" && ag.Session == sess) || (sess == "" && d.Last.Nick != "" && ag.Nick == d.Last.Nick) {
+							d.Last.Session, d.Last.Color = ag.Session, ag.Color
+							break
+						}
+					}
 				} else {
 					d.Needs = ""
 					d.NeedsFor = nil

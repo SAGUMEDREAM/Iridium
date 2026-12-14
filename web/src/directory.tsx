@@ -141,7 +141,7 @@ export function DirectoryPicker({
 
       <div
         className={cn(
-          "settings-group no-bar flex flex-col gap-0.5 overflow-y-auto p-1",
+          "no-bar flex flex-col gap-0.5 overflow-y-auto rounded-[13px] bg-paper p-1 shadow-[inset_0_0_0_0.5px_var(--edge)]",
           tall ? "max-h-[min(320px,42dvh)] min-h-36" : "max-h-56 min-h-24",
         )}
       >
@@ -209,7 +209,7 @@ export function DirectoryRow({
 
   if (card) {
     return (
-      <div className="settings-group flex flex-col px-3 py-2">
+      <div className="flex flex-col rounded-[13px] bg-paper px-3 py-2 shadow-[inset_0_0_0_0.5px_var(--edge)]">
         <div className="flex min-h-11 items-center gap-2">
           <button
             type="button"

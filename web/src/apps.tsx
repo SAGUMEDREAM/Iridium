@@ -146,7 +146,7 @@ export const joinCodeQ = { queryKey: ["joincode"], queryFn: () => api.joinCode()
 export const joinCodeAhead = () => void queryClient.prefetchQuery(joinCodeQ);
 
 /** Personal computer script connector: configurable options and single-user commands for
- *  macOS/Linux and Windows rendered together in settings-group cards on one page. */
+ *  macOS/Linux and Windows rendered on pure paper on one page. */
 export function AddComputer({ onBack }: { onBack?: () => void }) {
   const qc = useQueryClient();
   const [service, setService] = useState(true);
@@ -167,8 +167,8 @@ export function AddComputer({ onBack }: { onBack?: () => void }) {
   const body = (
     <div className="flex flex-col">
       <section className="flex flex-col py-2">
-        <span className="px-2 pb-1.5 text-[11px] font-medium leading-4 text-ink-3">{t("apps.options")}</span>
-        <div className="settings-group flex flex-col px-1 py-0.5">
+        <span className="px-2.5 pb-1 text-[11px] font-medium leading-4 text-ink-3">{t("apps.options")}</span>
+        <div className="flex flex-col">
           <Field label={t("apps.registerService")}>
             <Switch on={service} onChange={setService} label={t("apps.registerService")} />
           </Field>
@@ -187,28 +187,28 @@ export function AddComputer({ onBack }: { onBack?: () => void }) {
             />
           </Field>
         </div>
-        <p className="m-0 px-2 pt-1.5 text-xs leading-5 text-ink-3">
+        <p className="m-0 px-2.5 pt-1.5 text-xs leading-5 text-ink-3">
           {service ? t("apps.registerServiceOn") : t("apps.registerServiceOff")}
         </p>
       </section>
 
       <section className="flex flex-col py-2">
-        <span className="px-2 pb-1.5 text-[11px] font-medium leading-4 text-ink-3">{t("apps.connectScript")}</span>
+        <span className="px-2.5 pb-1 text-[11px] font-medium leading-4 text-ink-3">{t("apps.connectScript")}</span>
         <div className="flex flex-col gap-3">
-          <div className="settings-group flex flex-col px-1 py-0.5">
+          <div className="flex flex-col">
             <Field label="macOS / Linux">
               <CopyKey text={unixLine} />
             </Field>
             <Line text={unixLine} lang="sh" />
           </div>
-          <div className="settings-group flex flex-col px-1 py-0.5">
+          <div className="flex flex-col">
             <Field label="Windows">
               <CopyKey text={winLine} />
             </Field>
             <Line text={winLine} lang="powershell" />
           </div>
         </div>
-        <p className="m-0 px-2 pt-1.5 text-xs leading-5 text-ink-3">{t("apps.connectHint")}</p>
+        <p className="m-0 px-2.5 pt-1.5 text-xs leading-5 text-ink-3">{t("apps.connectHint")}</p>
       </section>
     </div>
   );
@@ -220,10 +220,10 @@ export function AddComputer({ onBack }: { onBack?: () => void }) {
   );
 }
 
-/** A command block inside a settings-group card, wrapped so the full line stays readable. */
+/** A command block, wrapped so the full line stays readable. */
 function Line({ text, lang }: { text: string; lang: string }) {
   return (
-    <pre className="m-0 px-2.5 pt-0.5 pb-2.5 font-mono text-[length:calc(12.5px*var(--s))] leading-5 break-all whitespace-pre-wrap select-all text-ink">
+    <pre className="m-0 ml-2.5 shadow-[inset_1px_0_0_var(--edge)] px-3 py-2 font-mono text-[length:calc(12.5px*var(--s))] leading-5 break-all whitespace-pre-wrap select-all text-ink">
       <code>
         <Code text={text} lang={lang} />
       </code>

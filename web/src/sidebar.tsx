@@ -1878,11 +1878,43 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
     </span>
   );
   // Under its name, who last spoke and what (the user, 2026-11-13): you, a person by name, its
-  // agent by its nick, else its kind; nothing said yet, its agents.
-  const nicks = multi?.map((a) => a.nick).filter(Boolean).join(" · ");
-  // A channel's: the agent that spoke there, by its nick (s.last.nick).
+  // agent by its nick (with its colour tag stroke, kumo 2026-12-14), else its kind; nothing said
+  // yet, its agents.
+  const agentColorAt = (i: number) => (allMembers?.[i] ? allMembers[i].color || undefined : ags?.[i]?.color || undefined);
+  const namedMulti = multi?.flatMap((a, i) => (a.nick ? [{ nick: a.nick, color: agentColorAt(i), key: a.session || String(i) }] : []));
+  const nicks: ReactNode = namedMulti?.length
+    ? namedMulti.map((m, i) => (
+        <Fragment key={m.key}>
+          {i > 0 && " · "}
+          <Marked color={m.color} inline className={m.color ? "text-ink-2" : undefined}>
+            {m.nick}
+          </Marked>
+        </Fragment>
+      ))
+    : undefined;
+  // A channel's: the agent that spoke there, by its nick (s.last.nick) and colour tag.
   const speaker = s.last?.nick || agentName(one?.agent ?? s.agent);
-  const line = s.last ? (s.last.role === "user" ? saidNow(s.last, s) : `${speaker}: ${s.last.text}`) : nicks || (one ? agentName(one.agent) : s.channel ? "" : agentName(s.agent));
+  const lastAgentIdx =
+    s.last && s.last.role !== "user" && ags?.length
+      ? ags.findIndex((a) => (s.last?.session ? a.session === s.last.session : !!s.last?.nick && a.nick === s.last.nick))
+      : -1;
+  const matchedIdx = lastAgentIdx >= 0 ? lastAgentIdx : s.last && s.last.role !== "user" && ags?.length === 1 ? 0 : -1;
+  const speakerColor =
+    s.last && s.last.role !== "user"
+      ? (matchedIdx >= 0 ? agentColorAt(matchedIdx) : undefined) ?? (matchedIdx >= 0 && allMembers?.[matchedIdx] ? undefined : s.last.color || undefined)
+      : undefined;
+  const line: ReactNode = s.last
+    ? s.last.role === "user"
+      ? saidNow(s.last, s)
+      : (
+          <>
+            <Marked color={speakerColor} inline className={speakerColor ? "text-ink-2" : undefined}>
+              {speaker}
+            </Marked>
+            {`: ${s.last.text}`}
+          </>
+        )
+    : nicks || (one ? agentName(one.agent) : s.channel ? "" : agentName(s.agent));
   const [menuAt, setMenuAt] = useMenuAt();
   // Its menu made as it is first opened (ui.tsx useEver), not shut with every row of the list.
   const menuEver = useEver(menuAt !== null);
@@ -2062,7 +2094,7 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
         ) : at ? (
           <>
             <span className="text-err">{t(at.everyone ? "row.atAll" : "row.atMe")}</span>
-            {line ? ` ${line}` : ""}
+            {line ? <>{" "}{line}</> : null}
           </>
         ) : (
           line

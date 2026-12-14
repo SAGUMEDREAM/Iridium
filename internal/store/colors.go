@@ -12,6 +12,13 @@ func (s *Store) SetColor(session, color string) error {
 	return s.setColor("session_colors", "session", session, color)
 }
 
+// SessionColor is session's colour tag ("" none).
+func (s *Store) SessionColor(session string) string {
+	var color string
+	_ = s.db.QueryRow(`SELECT color FROM session_colors WHERE session = ?`, session).Scan(&color)
+	return color
+}
+
 // SetFolderColor tags a folder with a colour; "" takes it off.
 func (s *Store) SetFolderColor(path, color string) error {
 	return s.setColor("folder_colors", "path", path, color)
