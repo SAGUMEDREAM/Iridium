@@ -29,7 +29,7 @@ type moreNeeds struct {
 // wireNeeds carries the sessions' asks in "needs", published again as asks open and close.
 func (s *Server) wireNeeds() {
 	s.more = &moreNeeds{askSeen: map[string]int64{}}
-	s.asks.more = s.askNeeds
+	s.asks.more = func() []api.Need { return append(s.askNeeds(), s.bindNeeds()...) }
 	s.asks.escalatedAt = s.escAt.Load
 	s.ss.Watch(func(n session.Notice) {
 		switch n.Kind {
@@ -44,6 +44,7 @@ func (s *Server) wireNeeds() {
 		}
 	})
 	s.asks.poke()
+	s.publishBinds()
 }
 
 // askNeeds are the sessions' open asks as needs, each by its card's ID.
@@ -108,6 +109,8 @@ func (s *Server) mayHandleNeed(c caller, n api.Need) bool {
 		return s.panel(c) || webPerson(c) && computerJoin(n)
 	case api.NeedInvite, api.NeedLoginJoin:
 		return s.panel(c)
+	case api.NeedLinkBind:
+		return webPerson(c) && n.Bind != nil && c.ID() == n.Bind.Here
 	case api.NeedSecretSet, api.NeedSecretUse, api.NeedAppMake, api.NeedAppToken, api.NeedComputerJoin, api.NeedComputerLeave:
 		return s.bashUser(c)
 	case "":
@@ -177,6 +180,9 @@ func (s *Server) streamFilter(c caller) func(key string, v []byte) []byte {
 		}
 		if key == sideKey {
 			return s.sideFor(c, v) // its own alone (side.go)
+		}
+		if key == bindsKey {
+			return s.bindsFor(c, v) // the bound pairs, its own ask (binds.go)
 		}
 		if key == nodeRowsKey {
 			return s.nodeRowsFor(c)

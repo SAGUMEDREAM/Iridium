@@ -205,6 +205,7 @@ func (f relayFacts) Computers(id string, o gate.Identity) (string, []assemble.Co
 	if remote && s.termsAt(c, "") == nil {
 		out = append([]assemble.Computer{{Name: place.At("", s.ownName()), OS: hostOS}}, out...)
 	}
+	out = append(out, s.pairComputers(o)...)
 	who := o.Name
 	if info, ok := s.gate().Endpoint(o.Login); ok && info.Name != "" {
 		who = info.Name

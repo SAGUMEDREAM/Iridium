@@ -97,6 +97,16 @@ func (b satoriBackend) Settled(wait time.Duration) { b.s.relay.Settled(wait) }
 // session's opener), as far as known.
 func (h relayHost) Opener(id string) (gate.Identity, bool) { return h.s.openerOf(id) }
 
+// Same is the one person author is with its bound login (binds.go): the login here, its name.
+func (h relayHost) Same(author string) (string, string, bool) {
+	b, ok := h.s.boundOf(author)
+	if !ok {
+		return "", "", false
+	}
+	name, _ := h.s.bindShown(b)
+	return b.Here, name, true
+}
+
 // Person is the person message author (the log's author ID) is: a login of this node or an app (its
 // endpoint), a login of another app ("<app>/<login>"); not the host, no one.
 func (h relayHost) Person(author string) (gate.Identity, bool) {

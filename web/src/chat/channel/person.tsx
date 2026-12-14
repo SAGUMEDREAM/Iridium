@@ -13,7 +13,7 @@ import { AccessMenu, tierCaps, tierLabel, useAccessActions, useShownGroups } fro
 import { Crop } from "../../profile";
 import { errText, toast } from "../../toast";
 import { Avatar, cn, usePointAnchor, ROOM_SIDE, MenuPortal } from "../../ui";
-import { appPrefix, personPattern, who } from "../../who";
+import { appPrefix, oneID, pairOf, personPattern, who } from "../../who";
 import { ITEM, POPUP } from "./invite";
 import { AgentCard } from "./members";
 import { userOf, type AgentRow } from "./lib";
@@ -257,9 +257,9 @@ export function usePeople(members?: ChannelMembers): AgentRow[] {
   const apps = useApps().data;
   return useMemo(() => {
     // A node's channel (api.ts farMembers): its members as they are, its node said.
-    if (members && isFar(members.channel)) return members.members.map((m) => rowOf({ member: m.member, agent: m.agent, nick: m.name || m.member, name: "", avatar: m.avatar, node: m.node }));
-    const ps = peopleOf(members);
     const out: AgentRow[] = [];
+    if (members && isFar(members.channel)) out.push(...members.members.map((m) => rowOf({ member: m.member, agent: m.agent, nick: m.name || m.member, name: "", avatar: m.avatar, node: m.node })));
+    const ps = members && isFar(members.channel) ? [] : peopleOf(members);
     for (const a of apps?.apps ?? []) {
       if (isComputer(a)) continue;
       // All of this page's logins are no one to name: each of them is here (kumo, 2026-12-08:
@@ -277,7 +277,16 @@ export function usePeople(members?: ChannelMembers): AgentRow[] {
         if (hasLogin(ps, app, l.id)) out.push(rowOf({ member, nick: l.name, name: a.web || node ? "" : a.name, avatar: l.avatar, node }));
       }
     }
-    return out;
+    // A bound pair's two logins are one row (docs/link.md "账号绑定"): its name and face, no node.
+    const seen = new Set<string>();
+    return out.flatMap((r) => {
+      const pair = pairOf(r.member);
+      if (!pair) return [r];
+      if (seen.has(pair.here)) return [];
+      seen.add(pair.here);
+      const { node: _node, ...rest } = r;
+      return [{ ...rest, nick: pair.name, name: "", ...(pair.avatar ? { avatar: pair.avatar } : {}) }];
+    });
   }, [apps, members]);
 }
 
@@ -314,7 +323,7 @@ export function useNamed({ channel, agents, members, may, call, record }: { chan
   // present in the channel's agent rows are excluded so they are never listed twice without model.
   const others = useMemo(() => {
     const agentIds = new Set(agents.map((a) => a.member));
-    return people.filter((p) => p.member !== me && !p.member.endsWith("/*") && !agentIds.has(p.member));
+    return people.filter((p) => (!me || oneID(p.member) !== oneID(me)) && !p.member.endsWith("/*") && !agentIds.has(p.member));
   }, [agents, people, me]);
   return { named, others };
 }

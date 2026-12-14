@@ -2,12 +2,14 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/kumoSleeping/iridium/internal/computer/join"
@@ -188,11 +190,36 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 }
 
 func (s *Server) removeLink(id string) error {
+	l, _ := s.links.Get(id)
+	// Its pairs end (binds.go), told there while the Link is still up: before the lock, which
+	// is never held across a network hop.
+	if l.App != "" {
+		for _, b := range s.bindRows() {
+			if b.Peer == l.App && b.State != store.BindDrop {
+				if err := s.st.EndBind(b.Here, b.There); err != nil {
+					return err
+				}
+				s.bindsChanged(b.Here, b.There)
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_ = s.tellDrops(ctx, l.App)
+		cancel()
+	}
 	s.accessMu.Lock()
 	defer s.accessMu.Unlock()
-	l, _ := s.links.Get(id)
 	if err := s.links.Remove(id); err != nil {
 		return err
+	}
+	// What was not told goes with the Link: it does not come back to be told.
+	if l.App != "" {
+		for _, b := range s.bindRows() {
+			if b.Peer == l.App && b.State == store.BindDrop {
+				if _, err := s.st.DropBind(b.Here, b.There); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	s.enforce(accessChange{machine: "link:" + l.App})
 	s.receivedAccess.Delete(l.App)
@@ -264,7 +291,7 @@ func (s *Server) openLinks() {
 		s.logf("server: links: %v", err)
 	}
 	m.OnTokens = s.reloadSecrets
-	m.OnChange = s.terminalsChanged
+	m.OnChange = func() { s.terminalsChanged(); s.dropsSoon(); s.pairPlacesSoon() }
 	m.InitAccess = func(l serverlink.Link, who string) error {
 		if who != "" {
 			return s.st.ChangeAccess("link:"+l.ID, who, "", &store.Access{Admin: true, Bash: true, All: true})

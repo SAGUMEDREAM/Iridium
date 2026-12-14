@@ -20,6 +20,31 @@ func TestIsServer(t *testing.T) {
 	}
 }
 
+// A link to an Iridium in the rail is that Iridium's (shown in the main window); one to any other
+// site, or to this computer's when hidden from the rail, is none.
+func TestRailServerOf(t *testing.T) {
+	c := Config{Servers: []Server{{URL: "http://127.0.0.1:7810", Local: true}, {URL: "https://ir.kumo.ltd"}, {URL: "http://127.0.0.1:7811"}}}
+	for raw, want := range map[string]string{
+		"https://ir.kumo.ltd/_ir/link?code=abc":   "https://ir.kumo.ltd",
+		"https://IR.kumo.ltd/#/settings/requests": "https://ir.kumo.ltd",
+		"http://127.0.0.1:7811/s/1?x=1#y":         "http://127.0.0.1:7811",
+		"http://127.0.0.1:7810/":                  "http://127.0.0.1:7810",
+		"http://ir.kumo.ltd/":                     "",
+		"https://ir.kumo.ltd.evil.com/":           "",
+		"https://example.com/":                    "",
+		"mygo://localhost/":                       "",
+		"":                                        "",
+	} {
+		if got := railServerOf(c, raw); got != want {
+			t.Errorf("railServerOf(%q) = %q, want %q", raw, got, want)
+		}
+	}
+	c.HideLocal = true
+	if got := railServerOf(c, "http://127.0.0.1:7810/"); got != "" {
+		t.Errorf("hidden local: %q", got)
+	}
+}
+
 // An Iridium's page loads with the app's theme, 风味装饰, language and sidebar width (otae-c, 2026-12-07); no
 // language chosen: none said, the page its own.
 func TestThemedLook(t *testing.T) {

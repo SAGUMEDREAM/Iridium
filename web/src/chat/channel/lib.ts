@@ -9,7 +9,7 @@ import { blockOf } from "../../satori";
 import { fencedAt, inlineCodeSpans, type InlineCodeSpan } from "../codeparts";
 import { seeMath } from "../mathload";
 import { onOf, recvOf } from "./scripts";
-import { agentID, appPrefix, isAgent, loginID, selfNode, who } from "../../who";
+import { agentID, appPrefix, isAgent, loginID, pairOf, selfNode, who } from "../../who";
 import { agentName, lampOf } from "../../ui";
 import type { LiveLamps } from "../../store";
 import { nodeOf } from "../../node";
@@ -263,6 +263,8 @@ export function msgOf(m: ChannelMessage): Msg | undefined {
   // Who it is (who.ts, by its ID), of this Iridium or of another: an agent of another is one as
   // this one's are.
   const w = u?.id ? who(u) : undefined;
+  // A bound pair's login of either node: the one person, by the login here, the name and face it chose.
+  const pair = u?.id ? pairOf(u.id) : undefined;
   const script = m._data?.script || (w?.kind === "script" ? w.script : undefined);
   // An event: by its kind; its author who did it, none for no one.
   const kind = m._data?.kind;
@@ -273,7 +275,9 @@ export function msgOf(m: ChannelMessage): Msg | undefined {
       ? { kind: "agent", session: w.session!, nick: m.member?.nick || u.name || "", name: u._data?.runs ?? (w.node ? "" : (u.name ?? "")), ...(u.avatar ? { avatar: u.avatar } : {}), ...(w.node ? { node: w.node, ...(u._data?.agent ? { agent: u._data.agent as Agent } : {}) } : {}) }
       : !u || !w || w.kind === "system"
         ? { kind: "none" }
-        : { kind: "person", id: u.id, name: u.name ?? "", ...(m._data?.device ? { device: m._data.device } : {}), ...(w.node ? { node: w.node, ...(u.avatar ? { avatar: u.avatar } : {}) } : {}) };
+        : pair
+          ? { kind: "person", id: pair.here, name: pair.name, ...(m._data?.device ? { device: m._data.device } : {}), ...(pair.avatar ? { avatar: pair.avatar } : {}) }
+          : { kind: "person", id: u.id, name: u.name ?? "", ...(m._data?.device ? { device: m._data.device } : {}), ...(w.node ? { node: w.node, ...(u.avatar ? { avatar: u.avatar } : {}) } : {}) };
   // The message it answers: Satori's <quote id/> at its start.
   const q = /^<quote id="(\d+)"\s*\/>/.exec(m.content);
   const did = author.kind === "agent" ? didOf(m.content) : undefined;

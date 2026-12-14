@@ -111,7 +111,7 @@ func (u *ui) mainWindow() *mainWin {
 	}
 	m.home = &pane{name: homeName, win: w}
 	m.home.view.Store(hv)
-	guard(hv.Page(), "")
+	u.guard(hv.Page(), "")
 	u.named(hv.Page(), homeName)
 	u.mu.Lock()
 	u.main = m
@@ -360,7 +360,7 @@ func (u *ui) newPane(p *pane, w *mygo.Window, address, link string) error {
 	}
 	p.name, p.win = name, w
 	p.view.Store(v)
-	guard(v.Page(), originOf(address))
+	u.guard(v.Page(), originOf(address))
 	u.named(v.Page(), name)
 	// A page that says nothing of being drawn (an Iridium of before): uncovered a while after its
 	// document is ready. None at all after loadPatience: the cover offers 重试 (Neon-ir #629).

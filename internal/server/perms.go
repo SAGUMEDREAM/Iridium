@@ -42,8 +42,19 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 			return store.Access{}
 		}
 		return s.linkGrant(l, id, true)
-	} else if !id.Web() {
-		return store.Access{}
+	}
+	// A person of a linked node bound to one here (docs/link.md "账号绑定") is that one's on
+	// its computers.
+	bound := ""
+	if !id.Web() {
+		if machine == store.Host || id.Login == "" || !s.isNodeApp(id.App) {
+			return store.Access{}
+		}
+		b, ok := s.boundOf(ident.PersonOf(id.App, id.Login))
+		if !ok {
+			return store.Access{}
+		}
+		bound = b.Here
 	}
 	m, err := s.st.AccessList(machine)
 	if err != nil {
@@ -51,7 +62,7 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 		return store.Access{}
 	}
 	if machine != store.Host {
-		if m.Master != "" && id.ID() == m.Master {
+		if m.Master != "" && (id.ID() == m.Master || bound == m.Master) {
 			return store.Access{Admin: true, Bash: true, All: true}
 		}
 		return store.Access{}
@@ -60,7 +71,7 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 	if who == m.Master {
 		return store.Access{Admin: true, Bash: true, All: true}
 	}
-	return m.Users[who]
+	return s.boundHost(who, m.Users[who])
 }
 
 func (s *Server) hostMaster(who string) bool {

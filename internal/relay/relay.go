@@ -142,6 +142,9 @@ type Host interface {
 	JoinedOrigin(session string, o gate.Identity) gate.Identity
 	// Opener is the person who opened session (or whose agent started it), if known.
 	Opener(session string) (gate.Identity, bool)
+	// Same is the one person author is with another login, bound across a Link (docs/link.md
+	// "账号绑定"): the ID it is one by here and the name it shows; ok false: no pair.
+	Same(author string) (one, name string, ok bool)
 	// Person is the person a message's author is (its ID as the log has it); not one for
 	// Iridium's own lines, a script's, an agent's.
 	Person(author string) (gate.Identity, bool)

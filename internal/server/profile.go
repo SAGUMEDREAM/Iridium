@@ -377,7 +377,8 @@ func (s *Server) ownCard(c caller, info gate.EndpointInfo) bool {
 	return s.cardID(info) == c.ID() || info.Kind == gate.KindChannel && !info.Host() && c.App == info.ID && !c.Web()
 }
 
-func (s *Server) personProfile(id string) (api.Profile, bool) {
+// ownProfile is login id's own name and face here (personProfile: a bound pair's chosen ones).
+func (s *Server) ownProfile(id string) (api.Profile, bool) {
 	if info, ok := s.gate().Endpoint(id); ok {
 		out := api.Profile{ID: id, Kind: api.CardKindPerson, Name: info.Name, Avatar: info.Avatar}
 		if info.Kind != gate.KindPanel && !info.Host() {

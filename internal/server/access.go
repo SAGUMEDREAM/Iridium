@@ -265,6 +265,9 @@ func (s *Server) revoked(id string) {
 	if err := s.st.DropAccess(id); err != nil {
 		s.logf("server: dropping %s's access: %v", id, err)
 	}
+	// Its pairs with another node's logins, or (a linked node's app) its logins' (binds.go).
+	s.dropBinds(s.personID(id))
+	s.dropBinds(id)
 	if err := s.st.ForgetMachine(id); err != nil {
 		s.logf("server: forgetting %s's machine: %v", id, err)
 	}
@@ -478,6 +481,11 @@ func (s *Server) meOf(c caller, info gate.EndpointInfo) api.Me {
 	}
 	if id.Host() || id.Web() {
 		m.Device = s.deviceOf(info.ID) // an app has none (k_glossary "电脑")
+	}
+	// One of a bound pair: the pair's name and face, its own beside (docs/link.md "账号绑定").
+	if b, ok := s.boundOf(c.ID()); ok {
+		m.OwnName, m.OwnAvatar = m.Name, m.Avatar
+		m.Name, m.Avatar = s.bindShown(b)
 	}
 	a := s.can(c.Identity, store.Host)
 	m.Master, m.Admin, m.Bash, m.All, m.Guilds = s.hostMaster(c.ID()), a.Admin, a.Bash, a.All, a.Guilds

@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
 )
@@ -115,17 +116,30 @@ func (s *Server) callerComputers(ctx context.Context, c caller, ir string) (node
 	}
 	out := []api.CallComputer{{}}
 	for _, a := range apps.Apps {
-		switch {
-		case a.Host:
-			if a.Computer != nil {
-				out[0].OS = a.Computer.OS
-			}
-		case a.Web || a.Computer == nil:
-		case a.Owner != nil && (a.Owner.ID == who.Login || slices.Contains(a.Users, who.Login)):
-			out = append(out, api.CallComputer{Name: cmp.Or(a.Name, a.ID), OS: a.Computer.OS, Offline: !a.Online})
+		if a.Host && a.Computer != nil {
+			out[0].OS = a.Computer.OS
 		}
 	}
-	return apps.OwnName, out, nil
+	return apps.OwnName, append(out, computersOf(apps, who.Login)...), nil
+}
+
+// computersOf are the computers apps (an Iridium's list as it gives it) has of its login: those
+// it owns or is given, by their names there.
+func computersOf(apps api.Apps, login string) []api.CallComputer {
+	var out []api.CallComputer
+	for _, a := range apps.Apps {
+		if a.Host || a.Web || a.Computer == nil && a.Type != api.TypeComputer {
+			continue
+		}
+		if a.Owner != nil && (a.Owner.ID == login || slices.Contains(a.Users, login)) {
+			c := api.CallComputer{Name: cmp.Or(a.Name, a.ID), Offline: !a.Online}
+			if a.Computer != nil {
+				c.OS = a.Computer.OS
+			}
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // callerDo is route at the Iridium link ir is to, as session's agent asks it: its answer's body,
@@ -196,6 +210,12 @@ func (s *Server) farComputersFor(id, ir string, o gate.Identity) (string, []asse
 			out = append(out, assemble.Computer{Name: place.At(x.Name, own), OS: x.OS, Offline: x.Offline})
 		}
 		break
+	}
+	// A person bound to one here (docs/link.md "账号绑定"): that one's computers here too.
+	if _, ok := s.boundOf(ident.PersonOf(o.App, o.Login)); ok && o.Login != "" {
+		for _, x := range s.usable(caller{Identity: o, agent: true, session: id}) {
+			out = append(out, assemble.Computer{Name: place.At(x.Name, s.ownName()), OS: x.OS, Offline: x.Offline})
+		}
 	}
 	return cmp.Or(o.Name, o.Login), out, true
 }

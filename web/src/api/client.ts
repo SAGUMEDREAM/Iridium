@@ -75,7 +75,7 @@ import type {
 } from "./types.gen";
 import type { AuthenticatorCode, AuthenticatorSetup, BindPasskey, Device, Devices, PasskeyCeremony, Passkeys, PasskeyDevice, ShellOutput, ShellRun, ShellStarted } from "./types.gen";
 import type { Agent, AgentQuota, Quota, QuotaRefresh, SecretInfo, Secrets, SetSecret, Usage } from "./types.gen";
-import type { JoinCode, NewServerLink, ServerLink, ServerLinkPatch } from "./types.gen";
+import type { Bind, BindLooks, JoinCode, NewBind, NewServerLink, ServerLink, ServerLinkPatch } from "./types.gen";
 import { isFar } from "../node";
 import { isAgent, selfNode } from "../who";
 import type { NewTerm, Release, Term, TermPin, TermScreen } from "./types.gen";
@@ -725,6 +725,13 @@ export const api = {
     write<MachineMember>("PUT", `/v1/internal/machines/${enc(machine)}/access/${enc(who)}`, grant),
   revokeAccess: (machine: string, who: string) =>
     write<{ ok: boolean }>("DELETE", `/v1/internal/machines/${enc(machine)}/access/${enc(who)}`),
+  /** POST /v1/internal/binds: the caller asks there, a person of a linked node, to be it there
+   *  (docs/link.md "账号绑定"). */
+  askBind: (there: string) => write<unknown>("POST", "/v1/internal/binds", { there } satisfies NewBind),
+  /** DELETE /v1/internal/binds: the caller's pair with there unbound (or its ask taken back). */
+  dropBind: (there: string) => write<unknown>("DELETE", `/v1/internal/binds?there=${enc(there)}`),
+  /** PUT /v1/internal/binds/looks: whose name and face the caller's pair shows. */
+  bindLooks: (looks: BindLooks) => write<Bind>("PUT", "/v1/internal/binds/looks", looks),
   setMaster: (machine: string, who: string) =>
     write<{ ok: boolean }>("PUT", `/v1/internal/machines/${enc(machine)}/master`, { who } satisfies SetMaster),
   /** POST /v1/internal/apps: an app made by hand (a Bot by Satori), its TOKEN once. */

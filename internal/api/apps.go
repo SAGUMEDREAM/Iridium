@@ -174,12 +174,16 @@ const TypeComputer = "computer"
 // Login is a login of an app as listed: this node's (a person), a browser with a passkey; another
 // app's, as it spoke (Satori-User-ID), waiting till approved (ApprovedAt 0). No secrets.
 type Login struct {
-	App      string `json:"app"`
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Avatar   string `json:"avatar,omitempty"`
-	Passkeys int    `json:"passkeys,omitempty"`
-	Sessions int    `json:"sessions,omitempty"` // browsers logged in
+	App    string `json:"app"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Avatar string `json:"avatar,omitempty"`
+	// OwnName, OwnAvatar: a login of a bound pair (docs/link.md "账号绑定"), shown by the pair's
+	// chosen name and face: its own, which its profile edits.
+	OwnName   string `json:"ownName,omitempty"`
+	OwnAvatar string `json:"ownAvatar,omitempty"`
+	Passkeys  int    `json:"passkeys,omitempty"`
+	Sessions  int    `json:"sessions,omitempty"` // browsers logged in
 	// Online: open in some browser now, Connections of them; false written out too.
 	Online      bool   `json:"online"`
 	Connections int    `json:"connections,omitempty"`
@@ -367,6 +371,10 @@ type Me struct {
 	Node   string `json:"node"`
 	Login  string `json:"login,omitempty"`
 	Avatar string `json:"avatar,omitempty"`
+	// OwnName, OwnAvatar: one of a bound pair (docs/link.md "账号绑定"), Name and Avatar the pair's
+	// chosen ones: its own.
+	OwnName   string `json:"ownName,omitempty"`
+	OwnAvatar string `json:"ownAvatar,omitempty"`
 	// Local: by this machine's own way in (its window, ir, the page with no public origin): the
 	// host's rights; a person by its local login (Login set), else no one, who speaks nowhere.
 	Local  bool    `json:"local,omitempty"`
@@ -457,17 +465,20 @@ const (
 	// NeedAsk: a session's question, approval or plan (Card), for whoever may use the session;
 	// answered through the card (POST /v1/internal/button), not POST /v1/internal/needs/{id}.
 	NeedAsk NeedKind = "ask"
+	// NeedLinkBind: a login of a linked node asks the login Need.Login here to be bound to it
+	// (docs/link.md "账号绑定"; Need.Bind); that login alone sees and answers it.
+	NeedLinkBind NeedKind = "link_bind"
 )
 
 // Need is what waits for a person (docs/next/k_glossary.md "需要"): an app's or a login's request,
 // or what an agent's ir asked for that only a person may give. It waits in the carried state
 // "needs" till the host or a login of this node not a guest answers it. No secrets.
 type Need struct {
-	ReturnLink   string     `json:"returnLink,omitempty"`
-	ReturnScope  *LinkScope `json:"returnScope,omitempty"`
-	ReturnWho string     `json:"returnWho,omitempty"`
-	ID           string     `json:"id"`
-	Kind         NeedKind   `json:"kind"`
+	ReturnLink  string     `json:"returnLink,omitempty"`
+	ReturnScope *LinkScope `json:"returnScope,omitempty"`
+	ReturnWho   string     `json:"returnWho,omitempty"`
+	ID          string     `json:"id"`
+	Kind        NeedKind   `json:"kind"`
 	// Name: the invite's name; secret_set: the secret's; app_join: the name the app asks for;
 	// login_join: the login's.
 	Name      string `json:"name,omitempty"`
@@ -503,6 +514,8 @@ type Need struct {
 	// Channels: invite, the channels the asking agent was called in, which a guest it
 	// makes enters unless the answer says other ones.
 	Channels []string `json:"channels,omitempty"`
+	// Bind: link_bind, the pair asked.
+	Bind *BindNeed `json:"bind,omitempty"`
 }
 
 // Needs is the carried state "needs" (GET /v1/internal/needs): the pending ones, oldest first, as the

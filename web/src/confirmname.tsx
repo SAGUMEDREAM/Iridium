@@ -1,6 +1,6 @@
 // What the sidebar's 需要你 shows of a need (confirms.tsx draws its card): its title, the name it
 // is for, its icon. Apart from the cards, so the first screen does not carry them.
-import { Bot, FolderLock, KeyRound, ShieldQuestion, Link2, LockKeyhole, Monitor, RefreshCw, Terminal as TermIcon, UserPlus } from "lucide-react";
+import { ArrowLeftRight, Bot, FolderLock, KeyRound, ShieldQuestion, Link2, LockKeyhole, Monitor, RefreshCw, Terminal as TermIcon, UserPlus } from "lucide-react";
 import type { Need } from "./api/types.gen";
 import { t } from "./i18n";
 import { IrMark } from "./ui";
@@ -31,6 +31,8 @@ export const confirmTitle = (c: Need) => {
       return t("need.computerJoin");
     case "computer_leave":
       return t("need.computerLeave");
+    case "link_bind":
+      return t("bind.ask");
     case "ask":
       return t(c.card?.kind === "plan" ? "need.ask.plan" : c.card?.kind === "question" ? "need.ask.question" : "need.ask.permission");
   }
@@ -38,7 +40,7 @@ export const confirmTitle = (c: Need) => {
 };
 
 /** What a need names: the invite's or secret's name, the secrets a use wants, a pairing's code. */
-export const confirmName = (c: Need) => (c.kind === "computer_grant" ? c.path : c.kind === "secret_use" || c.kind === "app_make" || c.kind === "app_token" ? (c.secrets ?? []).join(", ") : isPair(c) ? c.code : c.kind === "login_join" ? undefined : c.kind === "computer_join" || c.kind === "computer_leave" ? hostOf(c.name ?? "") : c.name);
+export const confirmName = (c: Need) => (c.kind === "link_bind" ? t("bind.who", { node: c.bind?.node ?? "", name: c.bind?.name ?? "" }) : c.kind === "computer_grant" ? c.path : c.kind === "secret_use" || c.kind === "app_make" || c.kind === "app_token" ? (c.secrets ?? []).join(", ") : isPair(c) ? c.code : c.kind === "login_join" ? undefined : c.kind === "computer_join" || c.kind === "computer_leave" ? hostOf(c.name ?? "") : c.name);
 
 /** An address's host. */
 const hostOf = (address: string) => address.replace(/^[a-z]+:\/\//, "");
@@ -49,6 +51,8 @@ export function ConfirmIcon({ c, size, className }: { c: Need; size: number; cla
   if (c.kind === "app_join" && c.pair?.type === "iridium") return <IrMark size={size} className={className} />;
   const I = c.kind === "ask"
     ? ShieldQuestion
+    : c.kind === "link_bind"
+    ? ArrowLeftRight
     : c.kind === "app_make"
     ? Bot
     : c.kind === "app_token"

@@ -74,6 +74,7 @@ func (s *Store) RewriteMemberID(old, next string) (map[string]int64, error) {
 
 func (s *Store) rewriteID(old, next string, skip map[string]bool) (map[string]int64, error) {
 	defer s.accessChanged()
+	defer s.bindsChanged()
 	defer s.facesChanged()
 	rows := map[string]int64{}
 	if err := s.Tx(func(tx *sql.Tx) error { return s.renameID(tx, old, next, skip, rows, false) }); err != nil {

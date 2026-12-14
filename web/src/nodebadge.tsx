@@ -10,7 +10,7 @@ import { t } from "./i18n";
 import { badgeSize, nodeIn, nodeOf, type NodeInfo, type Placed } from "./node";
 import { useListRow, useSession } from "./store";
 import { cn, PeerFace, Tip } from "./ui";
-import { localSession, selfNode, who } from "./who";
+import { localSession, pairOf, selfNode, who } from "./who";
 
 /** The node x is on: a row's own word (node.ts nodeOf), else its ID's node (who.ts), an agent's of
  *  this Iridium by its session's row (a session a node runs for this one); undefined: this
@@ -20,7 +20,8 @@ export function useNode(x: Placed): NodeInfo | undefined {
   const agent = localSession(x);
   const st = useSession(agent ?? null);
   const row = useListRow(agent);
-  const own = nodeOf(x);
+  // A bound pair's login of the other node is the one here (who.ts): no node.
+  const own = pairOf(x) ? selfNode() : nodeOf(x);
   const id = own ? (own === selfNode() ? undefined : own) : who(x).node || st?.node || row?.node;
   return id && id !== selfNode() ? nodeIn(id, apps) : undefined;
 }

@@ -268,6 +268,7 @@ func (h *fakeHost) Far(id string) (string, bool) {
 	return "", false
 }
 func (h *fakeHost) OwnName() string                         { return "here" }
+func (h *fakeHost) Same(string) (string, string, bool)      { return "", "", false }
 func (h *fakeHost) TriggerWords([]api.Trigger) string       { return "" }
 func (h *fakeHost) OnText(ts []api.Trigger) string {
 	var b strings.Builder

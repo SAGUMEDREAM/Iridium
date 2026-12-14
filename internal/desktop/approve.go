@@ -213,7 +213,7 @@ func (u *ui) refreshApprovalWindow() {
 		x, y := approveCorner(approveW, approveH)
 		win := mygo.NewWindow(approveWindowOpts(x, y))
 		q.win = win
-		guard(win.Page(), "")
+		u.guard(win.Page(), "")
 		// A load failure must not block the remaining queue.
 		expiry := time.AfterFunc(10*time.Second, func() {
 			mygo.RunOnMain(func() {

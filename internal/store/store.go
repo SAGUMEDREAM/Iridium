@@ -694,6 +694,9 @@ var schema = []string{
 	// 95: a role card's name may repeat; its agentName (a name reserved for its agents) may not.
 	`DROP INDEX roles_name;
     CREATE UNIQUE INDEX roles_agent_name ON roles (agent_name COLLATE NOCASE) WHERE agent_name <> '';`,
+	// 96: a login of this node bound to one of a linked node (docs/link.md "账号绑定"): one
+	// person on both. sent: asked there; asked: asked here (ask, the request as JSON); bound.
+	bindsSchema,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
@@ -701,6 +704,7 @@ var steps = map[int]func(*sql.Tx) error{35: indexChannelMessages, 37: nicksOfSes
 
 type Store struct {
 	access accessLists
+	binds  bindCache
 	db     *sql.DB
 	// node is this Iridium's node ID, read as it opens (Node).
 	node string

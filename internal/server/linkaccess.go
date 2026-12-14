@@ -40,17 +40,7 @@ func (s *Server) linkGrant(l serverlink.Link, id gate.Identity, wildcard bool) s
 	if !l.On || !id.Node || id.App != l.App || !ident.IsPerson(id.ID()) {
 		return store.Access{}
 	}
-	m, err := s.st.AccessList("link:" + l.ID)
-	if err != nil {
-		return store.Access{}
-	}
-	if a, ok := m.Users[id.ID()]; ok {
-		return a
-	}
-	if wildcard {
-		return m.Users[ident.People(id.App)]
-	}
-	return store.Access{}
+	return s.boundLink(l, id.ID(), s.linkRow(l, id.ID(), wildcard))
 }
 
 // The receiving node may hide entries but the provider still checks each request.
@@ -98,7 +88,15 @@ func (s *Server) linkAccess(l serverlink.Link) (api.LinkAccess, error) {
 		}
 	}
 	for who, g := range a.Users {
-		out.Users = append(out.Users, accessMember(who, g))
+		out.Users = append(out.Users, accessMember(who, s.boundLink(l, who, g)))
+	}
+	// A bound pair's login there with no row of its own: by its pair (docs/link.md "账号绑定").
+	for _, b := range s.bindRows() {
+		if _, had := a.Users[b.There]; b.State == store.BindBound && b.Peer == l.App && !had {
+			if g := s.linkGrant(l, gate.Identity{Self: s.self, Node: true, App: l.App, Login: strings.TrimPrefix(b.There, l.App+"/")}, true); g.All || len(g.Guilds) > 0 {
+				out.Users = append(out.Users, accessMember(b.There, g))
+			}
+		}
 	}
 	slices.SortFunc(out.Users, func(a, b api.MachineMember) int { return strings.Compare(a.Who, b.Who) })
 	return out, nil
