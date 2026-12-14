@@ -324,10 +324,11 @@ func (s *Server) inTurn(id string) (in, known bool) {
 
 // turnOrigin is whose turn t of session id is: the lesser of whose it is as a whole, of its
 // agent's own (self), and of each input's (one no one's is as its agent's own). For one another
-// Iridium runs for this one, its agent's own is that Iridium's app's (farSelf), and makes the
-// turn that app's whole: no person's here.
+// Iridium runs for this one, as for one run here (StarFreedomX, 2026-12-14: its background task's
+// end is its person's here too), but for an input this one did not give it: that Iridium's
+// app's (farSelf), which makes the turn that app's whole: no person's here.
 func (s *Server) turnOrigin(id string, t turnOf) (gate.Identity, bool) {
-	if app, ok := s.farSelf(id); ok && s.ownPart(t) {
+	if app, ok := s.farSelf(id); ok && s.givenElsewhere(t) {
 		return app, true
 	}
 	var o *gate.Identity
@@ -378,12 +379,8 @@ func (s *Server) farSelf(id string) (gate.Identity, bool) {
 	return s.identity(app, "", ""), true
 }
 
-// ownPart: turn t has a part of its agent's own (turnOrigin's self): begun with no input, or by
-// none, or an input of no one's here.
-func (s *Server) ownPart(t turnOf) bool {
-	if t.self || t.base == nil && len(t.inputs) == 0 {
-		return true
-	}
+// givenElsewhere: an input of turn t was not given here (noteInput): of another Iridium's.
+func (s *Server) givenElsewhere(t turnOf) bool {
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
 	for _, in := range t.inputs {
@@ -418,7 +415,8 @@ func (s *Server) lesser(a, b gate.Identity) gate.Identity {
 // login enters, a guest with no channels, whoever spoke last (kumo, 2026-11-30: fail
 // closed); elsewhere, as before, whose the input given to it last was (kept across a restart:
 // lastOriginKey; once a turn ends, that turn's: one whose words only joined it takes nothing
-// over), else its opener's (the host if none). The one rule for it: change it here.
+// over); for one another Iridium runs for this one and given nothing here, that Iridium's app; else its
+// opener's (the host if none). The one rule for it: change it here.
 func (s *Server) selfBegun(id string) (gate.Identity, bool) {
 	if s.st != nil && s.guestAround(id) {
 		return s.noOne(), true
@@ -439,6 +437,11 @@ func (s *Server) selfBegun(id string) (gate.Identity, bool) {
 		s.turns.last[id] = o
 		s.turns.mu.Unlock()
 		return o, true
+	}
+	// One another Iridium runs for this one, given nothing here: that Iridium's app, never its
+	// opener here.
+	if app, ok := s.farSelf(id); ok {
+		return app, true
 	}
 	// One run for another Iridium (linkOrigin), since a restart: its person whose input was
 	// given it last, as Owner counts it; never this one's host, who opened it for that one.
@@ -716,9 +719,10 @@ func (s *Server) Owner(id string) (who, via string) {
 	}
 	o, ok := s.originNow(id, true)
 	// One another Iridium runs for this one, a turn of that one's own (farSelf): counted to whose
-	// input was given it last (selfBegun), never to that Iridium's app.
+	// input was given it last (selfBegun), else to who opened it, never to that Iridium's app.
 	if app, far := s.farSelf(id); far && ok && o == app {
 		o, ok = s.selfBegun(id)
+		ok = ok && o != app
 	}
 	if !ok {
 		// No one known to begin it (its opener removed): counted to who opened it all the same.

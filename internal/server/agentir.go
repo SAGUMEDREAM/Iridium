@@ -331,7 +331,7 @@ func (s *Server) routeSatori(w http.ResponseWriter, r *http.Request) bool {
 // one A runs for this one (irAt at A): A's own TOKEN (id, a linked Iridium's app), and the
 // session one this one keeps as that app's. As a local agent's ir is (withAgent, socketHandler):
 // the person here its turn is for (actsAs; kumo, 2026-12-09: 谁叫的给谁, 远端和本地一样), their
-// computers, their class; a turn of that app's own (farSelf: one A began), as its TOKEN says. Its
+// computers, their class; a turn with words A gave it (farSelf), as its TOKEN says. Its
 // session's either way: what it may do is that session's, a member of the channels it is in;
 // via says it runs at A, not here.
 func (s *Server) linkAgent(id gate.Identity, sid string) (caller, bool) {

@@ -254,16 +254,37 @@ func TestFarAgentCallersComputer(t *testing.T) {
 		r.done(who)
 	}
 
-	// No turn of a person here's (out of a turn, or one A began itself): the link's app, as
-	// before: no computer, no card.
-	if code := r.b.doWith(tok, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "box", Line: "true"}, nil, hdr); code != http.StatusForbidden {
-		t.Fatalf("no turn here, ir sh box: %d", code)
+	// One A began itself (a background task's end) is as one an agent run here begins
+	// (StarFreedomX, 2026-12-14): in a channel a guest is in, no one's; once the guest is gone,
+	// after the owner's turn, the owner's. An input this one did not give joining it (one given
+	// at A): the link's app's, no person's here. No computer, no card.
+	shBox := func() (int, string) {
+		var raw string
+		code := r.b.doWith(tok, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "box", Line: "true"}, &raw, hdr)
+		return code, raw
 	}
-	r.b.s.originNotice(session.Notice{Kind: session.NoticeTurnStart, Session: r.far})
-	if code := r.b.doWith(tok, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "box", Line: "true"}, nil, hdr); code != http.StatusForbidden {
-		t.Fatalf("a turn A began, ir sh box: %d", code)
+	begin := func() { r.b.s.originNotice(session.Notice{Kind: session.NoticeTurnStart, Session: r.far}) }
+	end := func() { r.b.s.originNotice(session.Notice{Kind: session.NoticeTurnEnd, Session: r.far}) }
+	begin()
+	if code, raw := shBox(); code != http.StatusForbidden {
+		t.Fatalf("a turn A began, the guest in the channel, ir sh box: %d %s", code, raw)
 	}
-	r.b.s.originNotice(session.Notice{Kind: session.NoticeTurnEnd, Session: r.far})
+	end()
+	guest := r.b.s.personID(r.guest)
+	if err := r.b.s.ch.SetPeople(r.ch, slices.DeleteFunc(r.b.s.ch.People(r.ch), func(p string) bool { return p == guest })); err != nil {
+		t.Fatal(err)
+	}
+	r.call(r.kumo)
+	r.done(r.kumo)
+	begin()
+	if code, raw := shBox(); code != 200 {
+		t.Fatalf("a turn A began after the owner's, ir sh box: %d %s", code, raw)
+	}
+	r.b.s.originNotice(session.Notice{Kind: session.NoticeTaken, Session: r.far, Text: "00000000-0000-4000-8000-0000000000a1"})
+	if code, raw := shBox(); code != http.StatusForbidden {
+		t.Fatalf("an input given at A joining it, ir sh box: %d %s", code, raw)
+	}
+	end()
 	if ns := r.grants(); len(ns) != 0 {
 		t.Fatalf("cards: %+v", ns)
 	}
