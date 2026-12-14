@@ -1342,6 +1342,7 @@ export const en: Dict = {
   "app.zoomReset": "Actual size",
   "app.zoomIn": "Zoom in",
   "app.dnd": "Do not disturb",
+  "app.accessibility": "Accessibility Access",
   "app.hideDock": "Hide Dock icon when closed",
   "app.localServer": "Local server",
   "app.showLocalInRail": "Show this computer in the server bar",

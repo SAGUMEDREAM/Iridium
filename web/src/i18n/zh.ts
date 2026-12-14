@@ -1342,6 +1342,7 @@ export const zh = {
   "app.zoomReset": "实际大小",
   "app.zoomIn": "放大",
   "app.dnd": "勿扰模式",
+  "app.accessibility": "辅助功能授权",
   "app.hideDock": "关闭窗口时隐藏程序坞图标",
   "app.localServer": "本机服务",
   "app.showLocalInRail": "服务器栏显示此电脑",

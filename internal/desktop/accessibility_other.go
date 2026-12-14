@@ -2,5 +2,5 @@
 
 package desktop
 
-// Only the macOS application menu calls this.
-func showAccessibility() {}
+func showAccessibility()         {}
+func watchAccessibility() func() { return func() {} }

@@ -2,6 +2,7 @@
 // MobileCapsule so Home, Sheet, and FileWindow overlays keep identical geometry, icons, and
 // behavior (pinned [≡], horizontally scrollable priority strip: Inbox, Search, Plus, compact
 // Quota/Usage, Terminal, File Manager, Settings, and low-priority Game + VersionKey at the tail).
+import { waveTint } from "./wavehue";
 import { Gauge, Plus, Search, Settings } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Agent, HomeWindow } from "./api/types.gen";
@@ -493,7 +494,7 @@ export function MobileDockBar({
   const hasPinned = pinSettings || !!onList;
 
   return (
-    <div data-mobile-dock="" className="flex min-w-0 flex-1 items-stretch">
+    <div ref={waveTint} data-mobile-dock="" className="flex min-w-0 flex-1 items-stretch">
       {pinSettings ? (
         <button
           type="button"

@@ -223,6 +223,8 @@ func gui(o Options) int {
 		}
 	}()
 	go u.sideSync()
+	stopWatching := watchAccessibility()
+	defer stopWatching()
 	if err := mygo.App.Run(); err != nil {
 		logf("%v", err)
 		return 1
@@ -711,6 +713,8 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			c, _ := loadConfig()
 			u.tellAppState(c)
 		}()
+	case "accessibility":
+		showAccessibility()
 	case "hidedock":
 		if c, err := updateConfig(func(c *Config) { c.HideDock = arg == "on" }); err == nil {
 			go u.syncDock()

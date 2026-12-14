@@ -7,6 +7,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/axnotice"
 	"github.com/kumoSleeping/iridium/internal/pty"
 )
 
@@ -85,10 +86,14 @@ func (l *local) run(t *Terminal) {
 	read := make(chan struct{})
 	go func() {
 		defer close(read)
+		var output axnotice.Output
 		buf := make([]byte, 32<<10)
 		for {
 			n, err := l.p.Read(buf)
 			if n > 0 {
+				if t.Agent {
+					output.Observe(buf[:n])
+				}
 				t.Feed(-1, buf[:n], false)
 			}
 			if err != nil {

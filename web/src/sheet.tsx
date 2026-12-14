@@ -8,6 +8,7 @@
 // keyboard. Its head, the row of its keys (no grip drawn, kumo 2026-11-25), dragged up or down sizes it at
 // once, no hold first, from LOW up to the chat's top bar, what it holds scrolling, with no bar; it
 // stays so on this device. Let go near its first height, it goes back to that.
+import { waveTint } from "./wavehue";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { t } from "./i18n";
@@ -116,6 +117,7 @@ const WIN_DRAG_HEAD = 76; // top drag-resize zone on PHONE FileWindow (28px hand
 export function PhoneDragHandle({ onExpand }: { onExpand?: () => void }) {
   return (
     <div
+      ref={waveTint}
       data-phone-handle=""
       className="relative flex h-7 shrink-0 cursor-grab items-center justify-center [touch-action:none] select-none active:cursor-grabbing"
     >

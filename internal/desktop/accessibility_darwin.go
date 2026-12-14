@@ -15,6 +15,7 @@ import (
 	mui "github.com/egoist/mygo/ui"
 	"golang.org/x/image/draw"
 
+	"github.com/kumoSleeping/iridium/internal/axnotice"
 	"github.com/kumoSleeping/iridium/internal/macapp"
 )
 
@@ -52,7 +53,28 @@ func scaleIcon(src image.Image, size int) *image.RGBA {
 // The menu click and window callbacks run on the main thread.
 var accessibilityWindow *mygo.Window
 
-func showAccessibility() {
+// A failed agent command can come from the local daemon or a joined executor.
+// Only the explicit menu/settings action opens System Settings or takes focus.
+func watchAccessibility() func() {
+	check := accessibilityCheck()
+	exe, _ := os.Executable()
+	if check == nil || macapp.Of(exe) == "" {
+		return func() {}
+	}
+	var dismissed time.Time
+	return axnotice.Listen(func() {
+		mygo.RunOnMain(func() {
+			if accessibilityWindow != nil || time.Since(dismissed) < time.Minute || check() {
+				return
+			}
+			openAccessPanel(false, func() { dismissed = time.Now() })
+		})
+	})
+}
+
+func showAccessibility() { mygo.RunOnMain(func() { openAccessPanel(true, nil) }) }
+
+func openAccessPanel(manual bool, onClose func()) {
 	if accessibilityWindow != nil {
 		accessibilityWindow.Show()
 		accessibilityWindow.Focus()
@@ -90,7 +112,7 @@ func showAccessibility() {
 		showInFinder: func() { mygo.Shell.ShowItemInFolder(app) },
 	}
 	area := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()).WorkArea
-	const width, height = 308, 300
+	const width, height = 308, 278
 	w := mygo.NewWindow(bare(mygo.WindowOptions{
 		Title: say("辅助功能授权"), AlwaysOnTop: true,
 		DisableResize: true, DisableMaximize: true, DisableMinimize: true, DisableFullScreen: true,
@@ -112,6 +134,9 @@ func showAccessibility() {
 	closed := make(chan struct{})
 	w.OnClosed(func() {
 		accessibilityWindow = nil
+		if onClose != nil {
+			onClose()
+		}
 		close(closed)
 	})
 	if check != nil {
@@ -131,8 +156,12 @@ func showAccessibility() {
 			}
 		}(panel.trusted)
 	}
-	w.Show()
-	openAccessibilitySettings()
+	if manual {
+		w.Show()
+		openAccessibilitySettings()
+	} else {
+		w.ShowInactive()
+	}
 }
 
 type accessPanel struct {
@@ -167,15 +196,11 @@ func (a *accessPanel) draw(c *mui.Context) {
 			a.drawDragHero(c, p)
 		}
 
-		// Title + single concise line (written register, no chatty narration).
-		title, sub := say("拖入辅助功能"), say("已有旧项时，先点 − 移除再拖入")
+		title := say("拖入辅助功能")
 		if a.trusted {
-			title, sub = say("已获辅助功能授权"), say("当前版本有效")
+			title = say("已获辅助功能授权")
 		}
-		mui.Column(c).FillWidth().Margin(12, 0, 0, 0).Gap(5).AlignItems(mui.Center).Children(func() {
-			mui.Text(c, title).FontSize(16).Bold().TextColor(p.ink).SingleLine()
-			mui.Text(c, sub).FontSize(12).TextColor(p.ink3).SingleLine()
-		})
+		mui.Text(c, title).Margin(12, 0, 0, 0).FontSize(16).Bold().TextColor(p.ink).SingleLine()
 
 		mui.Spacer(c).Grow(1)
 

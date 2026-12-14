@@ -28,6 +28,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/kumoSleeping/iridium/internal/axnotice"
 	"github.com/kumoSleeping/iridium/internal/machineid"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
@@ -793,6 +794,10 @@ func runeEnd(b []byte) int {
 func (h *holder) push(c *wire.Conn, n int) {
 	ctx := context.Background()
 	path := filepath.Join(h.dir, fileOut)
+	var liveFrom int64
+	if runtime.GOOS == "darwin" {
+		liveFrom = fileSize(path)
+	}
 	var f *os.File
 	var buf []byte
 	for {
@@ -836,6 +841,9 @@ func (h *holder) push(c *wire.Conn, n int) {
 			}
 		}
 		if len(data) > 0 {
+			if runtime.GOOS == "darwin" && at+int64(len(data)) > liveFrom {
+				axnotice.ToolResults(data[max(0, liveFrom-at):])
+			}
 			if err := c.Notify(ctx, "out", map[string]any{"hold": h.id, "off": at, "data": string(data)}); err != nil {
 				return
 			}

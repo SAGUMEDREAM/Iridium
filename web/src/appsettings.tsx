@@ -264,6 +264,11 @@ export function AppSettingsPage({
             <Switch label={t("app.hideDock")} on={!!app.hideDock} onChange={(v) => ask("hidedock", v ? "on" : "off")} />
           </Field>
         )}
+        {app.os === "darwin" && (
+          <Field label={t("app.accessibility")}>
+            <WordKey label={t("toast.open")} run={() => ask("accessibility")} />
+          </Field>
+        )}
         <Field label={t("app.localServer")}>
           <span className="flex items-center gap-2">
             <span className="text-sm text-ink-2">

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/axnotice"
 	"github.com/kumoSleeping/iridium/internal/pty"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 	"github.com/kumoSleeping/iridium/internal/term"
@@ -151,10 +152,14 @@ func (e *Executor) runTerm(t *terminal) {
 	read := make(chan struct{})
 	go func() {
 		defer close(read)
+		var output axnotice.Output
 		buf := make([]byte, termChunk)
 		for {
 			n, err := t.p.Read(buf)
 			if n > 0 {
+				if t.open.Agent {
+					output.Observe(buf[:n])
+				}
 				t.wrote(buf[:n])
 			}
 			if err != nil {

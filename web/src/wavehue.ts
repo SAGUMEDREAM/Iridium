@@ -1,8 +1,3 @@
-// Shared live interface wave hue (--wave-h on :root): turns slowly across soft non-green hues
-// everywhere in the app (Home, Chat, mobile dock and pull-up handle), starting from a random
-// phase on each page load so chat-direct entries never stall on the static CSS default (blue).
-import { useEffect } from "react";
-
 /** The line's soft hues (oklch), ping-ponging across teal, blue, lavender, rose, peach
  *  so no step passes through green (kumo, 2026-12-07: 不要绿). */
 const HUES = [200, 238, 285, 335, 410];
@@ -26,41 +21,38 @@ export function waveHue(t: number): number {
 /** Current live wave hue (degrees) using this page load's random phase offset. */
 export const liveWaveHue = (nowMs = Date.now(), offsetSec = START_OFFSET_SEC): number => waveHue(nowMs / 1000 + offsetSec);
 
-/** Syncs :root --wave-h to the live hue right now. */
-export function syncWaveHue(nowMs = Date.now()): string {
-  const h = liveWaveHue(nowMs).toFixed(2);
-  if (typeof document !== "undefined") document.documentElement.style.setProperty("--wave-h", h);
-  return h;
+// Keep the same phase across surfaces, but never invalidate inherited styles
+// across the entire document. Desktop chats have no wave surface or timer.
+const surfaces = new Set<HTMLElement>();
+let timer: ReturnType<typeof setInterval> | undefined;
+
+function paint() {
+  const hue = liveWaveHue().toFixed(2);
+  for (const surface of surfaces) surface.style.setProperty("--wave-h", hue);
 }
 
-// Seed :root before first paint so frame 0 already uses the randomized hue instead of static 238.
-syncWaveHue();
+function visibility() {
+  clearInterval(timer);
+  if (document.hidden || !surfaces.size) return;
+  paint();
+  timer = setInterval(paint, 110);
+}
 
-/** Keeps :root --wave-h gently cycling across every view (Home, Chat, Settings, mobile panels). */
-export function useWaveHue() {
-  useEffect(() => {
-    let raf = 0, last = -1e9;
-    const step = (t: number) => {
-      if (t - last > 100) ((last = t), syncWaveHue());
-      raf = requestAnimationFrame(step);
-    };
-    const start = () => {
-      if (raf || document.hidden) return;
-      last = -1e9;
-      syncWaveHue();
-      raf = requestAnimationFrame(step);
-    };
-    const stop = () => {
-      if (!raf) return;
-      cancelAnimationFrame(raf);
-      raf = 0;
-    };
-    const onVis = () => (document.hidden ? stop() : start());
-    start();
-    document.addEventListener("visibilitychange", onVis);
-    return () => {
-      document.removeEventListener("visibilitychange", onVis);
-      stop();
-    };
-  }, []);
+/** Attach the wave to the smallest container shared by its colored elements. */
+export function waveTint(surface: HTMLElement | null) {
+  if (!surface) return;
+  surfaces.add(surface);
+  if (surfaces.size === 1) {
+    document.addEventListener("visibilitychange", visibility);
+    visibility();
+  } else {
+    surface.style.setProperty("--wave-h", liveWaveHue().toFixed(2));
+  }
+  return () => {
+    surfaces.delete(surface);
+    if (!surfaces.size) {
+      document.removeEventListener("visibilitychange", visibility);
+      clearInterval(timer);
+    }
+  };
 }

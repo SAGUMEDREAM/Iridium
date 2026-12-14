@@ -20,6 +20,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/axnotice"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/harness"
 	"github.com/kumoSleeping/iridium/internal/hold"
@@ -649,6 +650,9 @@ func (h *Hosted) loop(proc int, outStart, replay int64, inRep *hold.InReplay) {
 			}
 			h.replaying.Store(l.Off < replay)
 			h.fed.Store(l.Off + l.Len)
+			if l.Off >= replay {
+				axnotice.ToolResults(l.Data)
+			}
 			h.drv.Feed(l.Data, l.Off < replay)
 		})
 		inRep.DrainTo(tail.Offset(), h.drv.ReplayInput)
