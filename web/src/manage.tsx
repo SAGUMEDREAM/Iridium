@@ -55,10 +55,10 @@ import { t, useLang } from "./i18n";
 import { PublicAccessView, PublicLine, publicQ, usePublic } from "./publicaccess";
 import { Field, SureFoot, Unfold } from "./rows";
 import { ahead, useAhead } from "./prefetch";
-import { back as stepBack, type SettingsTab } from "./route";
+import type { SettingsTab } from "./route";
 import { rolesBoardAhead, useRoles } from "./roles";
-import { openRoles } from "./rolesopen";
-import { RolesPreview } from "./roleboard";
+import { onRolesOpen, roleShown, showRole } from "./rolesopen";
+import { RoleBoard } from "./roleboard";
 import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
 import { useConfirms } from "./store";
@@ -237,6 +237,14 @@ export function SettingsWindow({
       }),
     [],
   );
+  useEffect(
+    () =>
+      onRolesOpen(() => {
+        setBack(false);
+        setPath(["roles"]);
+      }),
+    [],
+  );
   const asked = path ?? pathOf(tab);
   // Desktop shows a default page beside the sidebar; mobile starts at the overview list inside
   // the bottom panel and pushes/flips into the selected page in place.
@@ -264,7 +272,11 @@ export function SettingsWindow({
   } else if (path?.length && me && !tops.includes(path[0])) setPath([]);
 
   const [back, setBack] = useState(false);
-  const pick = (x: string) => (setBack(false), setPath([x]));
+  const pick = (x: string) => {
+    if (x === "roles" || cur === "roles") showRole("");
+    setBack(false);
+    setPath([x]);
+  };
   const open = (x: string) => (setBack(false), setPath([...at, x]));
   const made = (x?: string) => (setBack(false), setPath(x ? [...at.slice(0, -1), x] : at.slice(0, -1)));
   const goBack = () => (setBack(true), setPath(at.slice(0, -1)));
@@ -439,6 +451,7 @@ export function SettingsWindow({
     ) : null;
 
   useEffect(() => void (cur !== "requests" && secretNow()?.at === NEED_HERE && showSecret(null)), [cur]);
+  useEffect(() => void (cur !== "roles" && roleShown() && showRole("")), [cur]);
   useEffect(() => () => void (secretNow()?.at === NEED_HERE && showSecret(null)), []);
   const canBack = wide ? at.length > 1 : at.length > 0;
   const nav = {
@@ -446,7 +459,8 @@ export function SettingsWindow({
     back: canBack ? goBack : undefined,
     compact: !wide,
   };
-  const fullHeight = cur === "managed";
+  const fullBleed = cur === "roles";
+  const fullHeight = cur === "managed" || fullBleed;
   const pane = (
     <div key={at.join(" ")} className={cn("flex min-h-0 flex-1 flex-col", (at.length > (wide ? 1 : 0) || back) && "g-slide")} data-dir={back ? "back" : undefined}>
       <Nav.Provider value={nav}>
@@ -454,10 +468,10 @@ export function SettingsWindow({
           className={cn(
             "no-bar flex min-h-0 flex-1 flex-col",
             fullHeight ? "overflow-hidden" : "overflow-y-auto",
-            wide ? (fullHeight ? "px-6 pb-4" : "px-6 pb-10") : fullHeight ? "px-4 pb-2" : "px-4 pb-6",
+            !fullBleed && (wide ? (fullHeight ? "px-6 pb-4" : "px-6 pb-10") : fullHeight ? "px-4 pb-2" : "px-4 pb-6"),
           )}
         >
-          <div className={cn("mx-auto flex w-full flex-1 flex-col", fullHeight && "min-h-0", wide ? "max-w-[680px]" : "max-w-150")}>{page}</div>
+          <div className={cn("flex w-full flex-1 flex-col", fullHeight && "min-h-0", fullBleed ? "@container" : cn("mx-auto", wide ? "max-w-[680px]" : "max-w-150"))}>{page}</div>
         </div>
       </Nav.Provider>
     </div>
@@ -613,24 +627,22 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
   );
 }
 
-/** 角色 (kumo, 2026-12-08): the roles' cards, small, a kind's overlapped as the roles' page lays
- *  them; 管理角色 at the head's right (kumo, 2026-12-08: not at the page's foot, scrolled to) and a
- *  card pressed shut the settings and open the roles' own page (at that role), where they are
- *  made and changed. */
+/** Unified Roles tab inside Settings (roleboard.tsx): card strip, creation, and in-place editor. */
 function RolesPage() {
-  const to = (id = "") => (stepBack(), openRoles(id));
   return (
-    <div className="flex flex-1 flex-col">
-      <Head
-        name={t("role.title")}
-        keys={
-          <button type="button" onClick={() => to()} {...ahead(rolesBoardAhead)} className="g-press -mr-2 flex h-8 shrink-0 items-center rounded-md px-2 text-sm text-ink-3 hover:text-ink pointer-coarse:h-10">
-            {t("role.manage")}
-          </button>
-        }
-      />
-      <RolesPreview open={to} more={ahead(rolesBoardAhead)} />
-    </div>
+    <RoleBoard
+      header={(count) => (
+        <Head
+          bleed
+          name={
+            <h2 className="m-0 flex items-baseline gap-2.5 text-inherit leading-inherit font-inherit">
+              {t("role.title")}
+              {count > 0 && <span className="text-sm font-normal text-ink-3 tabular-nums">{count}</span>}
+            </h2>
+          }
+        />
+      )}
+    />
   );
 }
 
@@ -922,13 +934,15 @@ function Seen({ online, at }: { online: boolean; at: number }) {
  *  2026-12-08). It stays at the pane's top, the page scrolling under it, its foot fading the page
  *  out (kumo, 2026-12-08: no line; styles.css .page-head). avatar: a face changed here (a key:
  *  pressed, a picture chosen), a line of its own under the head, scrolled with the page. */
-function Head({ name, figures, keys, avatar }: { name: ReactNode; figures?: ReactNode; keys?: ReactNode; avatar?: ReactNode }) {
+function Head({ name, figures, keys, avatar, bleed }: { name: ReactNode; figures?: ReactNode; keys?: ReactNode; avatar?: ReactNode; bleed?: boolean }) {
   const nav = useContext(Nav);
   return (
     <div
       className={cn(
         "page-head sticky top-0 z-10 flex items-center gap-2.5",
-        nav.compact ? "-mx-4 min-h-12 px-4 pr-12 pt-2 pb-2 pointer-coarse:min-h-13 pointer-coarse:pr-13" : "-mx-6 min-h-14 px-6 pt-3 pb-2.5",
+        nav.compact
+          ? cn("min-h-12 px-4 pr-12 pt-2 pb-2 pointer-coarse:min-h-13 pointer-coarse:pr-13", !bleed && "-mx-4")
+          : cn("min-h-14 px-6 pt-3 pb-2.5", !bleed && "-mx-6"),
       )}
     >
       {nav.back && (

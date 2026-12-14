@@ -674,7 +674,6 @@ export const zh = {
   "managed.archiving": "归档中",
   "managed.undated": "日期未知",
   "role.title": "角色",
-  "role.manage": "管理角色",
   "role.add": "添加",
   "role.options": "模型与思考强度",
   "role.delete": "删除角色",

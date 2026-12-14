@@ -13,6 +13,7 @@ import { t, useLang } from "../i18n";
 import { LinkDot } from "../link";
 import { back as goBack, go, openChat, openUsage } from "../route";
 import { openRoles } from "../rolesopen";
+import { rolesBoardAhead } from "../roles";
 import { agentsItem } from "../agentsopen";
 import { allReadItem, MenuItems, Rename, sessionActions, SideKey } from "../sidebar";
 import { sessionTags } from "../colors";
@@ -147,7 +148,7 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
     ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []),
     { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() },
     agentsItem(),
-    ...(full ? [{ icon: <IdCard size={15} />, label: t("role.title"), run: () => openRoles() }] : []),
+    ...(full ? [{ icon: <IdCard size={15} />, label: t("role.title"), ahead: rolesBoardAhead, run: () => openRoles() }] : []),
     allReadItem(),
     { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame },
   ];

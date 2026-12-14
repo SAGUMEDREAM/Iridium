@@ -13,7 +13,7 @@ import { Hand } from "../src/chat/channel/hand";
 import { takePicks } from "../src/chat/channel/picks";
 import { setLang, t } from "../src/i18n";
 import { RoleBoard } from "../src/roleboard";
-import { closeRoles, showRole } from "../src/rolesopen";
+import { showRole } from "../src/rolesopen";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -52,7 +52,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   for (const r of roots.splice(0)) act(() => r.unmount());
   document.body.innerHTML = "";
-  closeRoles();
+  showRole("");
 });
 
 const fire = (el: Element, type: string, x: number) => act(() => void el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, button: 0 })));

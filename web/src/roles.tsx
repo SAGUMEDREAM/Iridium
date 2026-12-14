@@ -97,6 +97,7 @@ export const sameRole = (roles: Role[], agent: string, name: string | undefined)
  *  menu) and the hosts' personas (its 设定's 导入); once idle, and as a key to it is pointed at or
  *  pressed. A guest's: none of it. */
 export function rolesBoardAhead() {
+  void import("./manage").catch(() => {});
   void import("./roleboard").catch(() => {});
   if (!canUseHost(queryClient.getQueryData<Me>(["me"]))) return;
   prefetchRoles();

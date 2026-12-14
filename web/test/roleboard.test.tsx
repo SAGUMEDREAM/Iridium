@@ -1,6 +1,7 @@
 // The roles' page (src/roleboard.tsx; docs/前端设计规范.md "角色页"): a block a kind of agent, its
 // roles' cards and a + card; a card pressed, the role whole (its model, effort, colour); a new
 // one's name filled in; openSettings("roles") opens it.
+import { Dialog } from "@base-ui/react/dialog";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -8,9 +9,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { AgentChoices, AgentInfo, Role } from "../src/api/types.gen";
 import { setLang, t } from "../src/i18n";
+import { SettingsWindow } from "../src/manage";
 import { RoleBoard } from "../src/roleboard";
 import { farKindsUsedQ, farRolesQ, picked } from "../src/roles";
-import { closeRoles, showRole } from "../src/rolesopen";
+import { openRoles, roleShown, showRole } from "../src/rolesopen";
+import { go, openSettings, route } from "../src/route";
 
 /** This machine's own page, logged in as a person (docs/node.md "本机"). */
 const LOCAL_ME = { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, public: false, admin: true, bash: true, usedToday: 0 };
@@ -50,7 +53,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   for (const r of roots.splice(0)) act(() => r.unmount());
   document.body.innerHTML = "";
-  closeRoles();
+  showRole("");
+  go({ name: "home" }, true);
 });
 
 test("a start as a role: its own effort, unless another is picked or another model", () => {
@@ -141,4 +145,63 @@ test("a new role: what its parts pick is what it is made with", async () => {
   const create = [...host.querySelectorAll("button")].find((b) => b.textContent === t("role.create"))!;
   await act(async () => create.click());
   expect(made).toHaveBeenCalledWith(expect.objectContaining({ agent: "claude", attach: "claude.ultracode" }));
+});
+
+test("all role jumps route to the unified Settings roles tab", () => {
+  go({ name: "home" }, true);
+  openSettings("roles");
+  expect(route()).toEqual({ name: "settings", tab: "roles" });
+  expect(roleShown()).toBe("");
+
+  go({ name: "home" }, true);
+  openRoles("r1");
+  expect(route()).toEqual({ name: "settings", tab: "roles" });
+  expect(roleShown()).toBe("r1");
+
+  openRoles("new:claude");
+  expect(route()).toEqual({ name: "settings", tab: "roles" });
+  expect(roleShown()).toBe("new:claude");
+
+  openRoles();
+  expect(route()).toEqual({ name: "settings", tab: "roles" });
+  expect(roleShown()).toBe("");
+});
+
+test("SettingsWindow embeds the full RoleBoard directly in the roles tab and responds to openRoles", () => {
+  choices();
+  vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [], links: [], computers: [] } as never);
+  vi.spyOn(api, "settings").mockResolvedValue({} as never);
+  vi.spyOn(api, "secrets").mockResolvedValue({ secrets: [] } as never);
+  vi.spyOn(api, "roles").mockResolvedValue(roles);
+  vi.spyOn(api, "agents").mockResolvedValue(agents);
+  const host = draw(
+    <Dialog.Root open>
+      <SettingsWindow fullPage tab="roles" theme="auto" setTheme={() => {}} onClose={() => {}} />
+    </Dialog.Root>,
+  );
+  // Full RoleBoard cards + "+" creation card live directly inside Settings (no separate manage button).
+  expect(host.querySelector('button[aria-label="Tester"]')).not.toBeNull();
+  expect(host.textContent).toContain(t("role.new"));
+  expect(host.textContent).not.toContain("管理角色");
+
+  // Clicking a card opens its editor in place.
+  press(host.querySelector('button[aria-label="Tester"]')!);
+  expect(roleShown()).toBe("r1");
+  expect(host.querySelector(`button[aria-label="${t("composer.model")}"]`)).not.toBeNull();
+
+  // Clicking the Roles tab in the Settings sidebar returns to the cards strip.
+  press(host.querySelector('[data-flip="settings:roles"]')!);
+  expect(roleShown()).toBe("");
+  expect(host.querySelector('button[aria-label="Tester"]')).not.toBeNull();
+
+  // Switching away to Looks and calling openRoles(id) jumps straight back to Roles at that role.
+  press(host.querySelector('[data-flip="settings:looks"]')!);
+  expect(host.textContent).toContain(t("settings.theme"));
+  act(() => openRoles("r2"));
+  expect(roleShown()).toBe("r2");
+  expect(host.querySelector<HTMLInputElement>(`input[aria-label="${t("profile.name")}"]`)?.value).toBe("Reviewer");
+
+  // Leaving the Roles tab resets the selected role sub-view.
+  press(host.querySelector('[data-flip="settings:looks"]')!);
+  expect(roleShown()).toBe("");
 });

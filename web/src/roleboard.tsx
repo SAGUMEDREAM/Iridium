@@ -19,7 +19,7 @@
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "./api/client";
 import { useQuery } from "./api/query";
 import { PersonaMax, type Agent, type HostPersona, type Role, type RolePatch } from "./api/types.gen";
@@ -50,7 +50,7 @@ let stripLeft = 0;
 const refused = (e: unknown) => (e instanceof ApiError && e.status === 409 ? t("channel.nickTaken") : e instanceof ApiError && e.status === 400 && /^name:/.test(e.message) ? t("channel.nickBad") : errText(e));
 
 /** The page: the cards, or one of them whole (rolesopen.ts showRole), sliding from one to the other. */
-export function RoleBoard() {
+export function RoleBoard({ header }: { header?: (count: number) => ReactNode } = {}) {
   useLang();
   useState(() => (stripLeft = 0));
   const at = useRoleShown();
@@ -84,7 +84,7 @@ export function RoleBoard() {
       ) : fresh ? (
         <Maker first={fresh} roles={roles} kinds={kinds.filter((k) => infos.some((a) => a.agent === k && !a.missing))} kindName={kindName} />
       ) : (
-        <Cards roles={roles} kinds={kinds} hueOf={hueOf} kindName={kindName} />
+        <Cards roles={roles} kinds={kinds} hueOf={hueOf} kindName={kindName} header={header} />
       )}
     </div>
   );
@@ -95,8 +95,8 @@ export function RoleBoard() {
  *  its kind lies on (a loose hand, kumo, 2026-12-08: about a fifth; a phone's less, so a model's
  *  name as "deepseek-flash" is whole beside it); label: a kind's name over its
  *  run; apart: between two runs in a row; between: between the rows. */
-const DESK = { w: 152, h: 208, over: 34, apart: 48, label: 34, between: 22, pad: 40 };
-const PHONE_SIZE = { w: 112, h: 154, over: 14, apart: 28, label: 30, between: 16, pad: 20 };
+const DESK = { w: 152, h: 208, over: 34, apart: 48, label: 34, between: 22, pad: 24 };
+const PHONE_SIZE = { w: 112, h: 154, over: 14, apart: 28, label: 30, between: 16, pad: 16 };
 type Measures = typeof DESK;
 
 /** Where everything on the strip lies (counts: each kind's cards, its + card the last): the kinds
@@ -121,7 +121,7 @@ export function board(counts: number[], m: Measures) {
 }
 
 /** The strip of the cards (board), scrolled sideways (a wheel turned down too). */
-function Cards({ roles, kinds, hueOf, kindName }: { roles: Role[]; kinds: Agent[]; hueOf: (key: string) => number; kindName: (k: Agent) => string }) {
+function Cards({ roles, kinds, hueOf, kindName, header }: { roles: Role[]; kinds: Agent[]; hueOf: (key: string) => number; kindName: (k: Agent) => string; header?: (count: number) => ReactNode }) {
   const phone = useMedia(PHONE);
   const m = phone ? PHONE_SIZE : DESK;
   const box = useRef<HTMLDivElement>(null);
@@ -139,18 +139,27 @@ function Cards({ roles, kinds, hueOf, kindName }: { roles: Role[]; kinds: Agent[
   const glide = "absolute top-0 left-0 transition-transform duration-(--dur-4) ease-(--ease-spring)";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <h2 className={cn("m-0 flex shrink-0 items-baseline gap-3 leading-8 font-semibold tracking-[0.01em]", phone ? "pt-4 pr-13 pl-5 text-[22px]" : "px-10 pt-9 text-[24px]")}>
-        {t("role.title")}
-        <span className="text-[15px] font-normal text-ink-3 tabular-nums">{roles.length || ""}</span>
-      </h2>
-      {kinds.length === 0 && <p className={cn("m-0 text-[15px] text-ink-3", phone ? "px-5 pt-4" : "px-10 pt-6")}>{t("manage.none")}</p>}
+      {header ? (
+        header(roles.length)
+      ) : (
+        <h2 className={cn("m-0 flex shrink-0 items-baseline gap-3 leading-8 font-semibold tracking-[0.01em]", phone ? "pt-4 pr-13 pl-4 text-[22px]" : "px-6 pt-6 text-[24px]")}>
+          {t("role.title")}
+          <span className="text-[15px] font-normal text-ink-3 tabular-nums">{roles.length || ""}</span>
+        </h2>
+      )}
+      {kinds.length === 0 && <p className={cn("m-0 text-[15px] text-ink-3", phone ? "px-4 pt-4" : "px-6 pt-4")}>{t("manage.none")}</p>}
       <div
         ref={box}
         onScroll={(e) => void (stripLeft = e.currentTarget.scrollLeft)}
-        onWheel={(e) => Math.abs(e.deltaY) > Math.abs(e.deltaX) && (e.currentTarget.scrollLeft += e.deltaY)}
-        className={cn("no-bar flex min-h-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain", phone ? "items-start pt-6" : "items-center")}
+        onWheel={(e) => {
+          const el = e.currentTarget;
+          if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+          if (el.scrollWidth <= el.clientWidth) return;
+          el.scrollLeft += e.deltaY;
+        }}
+        className={cn("no-bar flex min-h-0 flex-1 overflow-x-auto overflow-y-auto overscroll-x-contain", phone ? "items-start pt-4 pb-6" : "py-4")}
       >
-        <div className="relative shrink-0" style={{ width: lay.width, height: lay.height }}>
+        <div className={cn("relative shrink-0", !phone && "my-auto")} style={{ width: lay.width, height: lay.height }}>
           {kinds.map((k, g) => {
             const cards = mine(k);
             const run = lay.run(g);
@@ -240,13 +249,12 @@ const LIFT_KEY = "focus-visible:-translate-y-1 focus-visible:ring-2 focus-visibl
  *  through to that key, but for the effort's chip. */
 const LIFT_UNDER = "has-[>button:focus-visible]:-translate-y-1 has-[>button:focus-visible]:ring-2 has-[>button:focus-visible]:ring-ink/30 [&>:not(button)]:pointer-events-none";
 
-/** A role's card on the strip, filling its place: pressed, the role whole (press: what else it
- *  does, the settings' 角色). small: a phone's. under: the strip at its right the next card lies
- *  on, its words kept out of it. more: its key's other handlers (its page's data asked for). */
+/** A role's card on the strip, filling its place: pressed, the role whole. small: a phone's. under:
+ *  the strip at its right the next card lies on, its words kept out of it. */
 /** Its effort's chip dragged: the role's effort saved (as its page's slider saves it), shown at
  *  once, put back if it was not taken. Its press is a key over the whole card, under its words, so
  *  the chip, a slider of its own, is not inside a button. */
-function RoleCardKey({ role, hue, small, under, press, more }: { role: Role; hue: number; small?: boolean; under: number; press?: () => void; more?: Ahead }) {
+function RoleCardKey({ role, hue, small, under }: { role: Role; hue: number; small?: boolean; under: number }) {
   const qc = useQueryClient();
   const runs = useRuns(role);
   const [menuAt, setMenuAt] = useMenuAt();
@@ -271,14 +279,13 @@ function RoleCardKey({ role, hue, small, under, press, more }: { role: Role; hue
     }
   };
   const menuItems: MenuItem[] = [
-    { icon: <Pencil size={15} />, label: t("hand.edit"), run: press ?? (() => showRole(role.id)) },
+    { icon: <Pencil size={15} />, label: t("hand.edit"), run: () => showRole(role.id) },
     { icon: <Trash2 size={15} />, label: t("role.delete"), sure: t("role.deleteSure"), run: () => void remove() },
   ];
   const lp = useLongPress(setMenuAt, { suppressTouchClick: true });
   return (
     <>
       <div
-        {...more}
         {...lp}
         onContextMenu={(e) => {
           if (lp.onContextMenu(e)) return;
@@ -288,7 +295,7 @@ function RoleCardKey({ role, hue, small, under, press, more }: { role: Role; hue
         className={cn(LIFT, LIFT_UNDER, "size-full", small ? "p-3" : "p-3.5")}
         style={{ paddingRight: under + (small ? 0 : 8) }}
       >
-        <button type="button" aria-label={role.name} onClick={press ?? (() => showRole(role.id))} className="absolute inset-0 rounded-[16px] outline-none" />
+        <button type="button" aria-label={role.name} onClick={() => showRole(role.id)} className="absolute inset-0 rounded-[16px] outline-none" />
         <RoleCard name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} runs={runs} intro={introOf(role.persona)} little={small} setEffort={(l) => void setEffort(l)} />
       </div>
       <Menu.Root open={!!menuAt} onOpenChange={(open) => !open && setMenuAt(null)}>
@@ -338,15 +345,15 @@ function Page({ card, head, children }: { card: ReactNode; head: ReactNode; chil
     );
   return (
     <div className="no-bar min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-      <div className="sticky top-0 z-2 flex h-12 items-center px-4">
-        <button type="button" onClick={() => showRole("")} className="g-press flex h-8 items-center gap-0.5 rounded-md pr-2.5 pl-1 text-[14px] text-ink-3 hover:g-picked hover:text-ink">
+      <div className="page-head sticky top-0 z-10 flex min-h-14 items-center px-6">
+        <button type="button" onClick={() => showRole("")} className="g-press -ml-2 flex h-8 items-center gap-0.5 rounded-md pr-2.5 pl-1 text-[14px] text-ink-3 hover:g-picked hover:text-ink">
           <ChevronLeft size={17} />
           {t("role.title")}
         </button>
       </div>
-      <div className="mx-auto flex max-w-[960px] items-start gap-12 px-12 pt-2 pb-10">
-        <div className="sticky top-14 w-60 shrink-0">{card}</div>
-        <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+      <div className="mx-auto flex max-w-[920px] flex-col items-start gap-8 px-6 pt-2 pb-10 @[680px]:flex-row @[840px]:gap-12 @[840px]:px-10">
+        <div className="w-56 shrink-0 @[680px]:sticky @[680px]:top-16 @[840px]:w-60">{card}</div>
+        <div className="flex w-full min-w-0 flex-1 flex-col">{children}</div>
       </div>
     </div>
   );
@@ -699,72 +706,5 @@ function Maker({ first, roles, kinds, kindName }: { first: Agent; roles: Role[];
         </MainKey>
       </div>
     </Page>
-  );
-}
-
-/** The settings' 角色 (manage.tsx; kumo, 2026-12-08: "稍微弄小一点，然后也是叠放"): a section a kind of
- *  agent, its mark, name and count over a run of its roles' cards, a phone's size on any screen,
- *  each over the one before as on the strip (about a fifth), no + card. A run longer than the page
- *  scrolls sideways (a wheel turned down too, till its end: then the page). A card pressed: open
- *  (its id), the roles' page at it; more: the cards' other handlers (that page's data asked for). */
-export function RolesPreview({ open, more }: { open: (id: string) => void; more?: Ahead }) {
-  const roles = useRoles();
-  const infos = useQuery(agentsQ).data ?? [];
-  const kinds = AGENTS.filter((k) => roles.some((r) => r.agent === k));
-  const hues = useHueNumbers(
-    roles.map((r): [string, string | undefined, number | undefined] => [`role:${r.id}`, r.avatar, BRAND[r.agent]]),
-    CARD_GAP,
-  );
-  const m = { ...PHONE_SIZE, over: 22 };
-  return (
-    <div className="flex flex-col gap-2 pt-1">
-      {kinds.length === 0 && <p className="m-0 px-2 text-sm text-ink-3">{t("manage.none")}</p>}
-      {kinds.map((k) => {
-        const cards = roles.filter((r) => r.agent === k);
-        return (
-          <section key={k} aria-label={agentName(k)} className="flex flex-col">
-            <h3 className="m-0 flex items-center gap-2 text-sm leading-6 font-medium">
-              <Logo agent={k} size={16} className="shrink-0" />
-              <span className="min-w-0 truncate">{infos.find((a) => a.agent === k)?.name || agentName(k)}</span>
-              <span className="font-normal text-ink-3 tabular-nums">{cards.length}</span>
-            </h3>
-            <SideRun>
-              {cards.map((r, i) => (
-                <div key={r.id} className="ui-scope shrink-0" style={{ width: m.w, height: m.h, marginLeft: i ? -m.over : 0 }}>
-                  <RoleCardKey role={r} hue={hues.get(`role:${r.id}`) ?? 250} small under={m.over} press={() => open(r.id)} more={more} />
-                </div>
-              ))}
-            </SideRun>
-          </section>
-        );
-      })}
-    </div>
-  );
-}
-
-/** A key's handlers that ask ahead for what it opens (prefetch.ts ahead). */
-type Ahead = { onPointerEnter?: () => void; onPointerDown?: () => void; onFocus?: () => void };
-
-/** A row scrolled sideways alone, to the page's edges, room over and under it for the cards'
- *  lift and shade; a wheel turned down moves it while it can move that way, then the page. */
-function SideRun({ children }: { children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const wheel = (e: WheelEvent) => {
-      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-      const end = el.scrollWidth - el.clientWidth;
-      if (e.deltaY > 0 ? el.scrollLeft >= end - 1 : el.scrollLeft <= 0) return;
-      e.preventDefault();
-      el.scrollLeft += e.deltaY;
-    };
-    el.addEventListener("wheel", wheel, { passive: false });
-    return () => el.removeEventListener("wheel", wheel);
-  }, []);
-  return (
-    <div ref={box} className="no-bar -mx-4 flex overflow-x-auto overscroll-x-contain px-4 pt-2 pb-4">
-      {children}
-    </div>
   );
 }

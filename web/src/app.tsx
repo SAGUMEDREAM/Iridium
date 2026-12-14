@@ -34,7 +34,7 @@ import { movesAhead, pageTurn, usePaced } from "./motion";
 import { prefetch, settled } from "./prefetch";
 import { rolesBoardAhead } from "./roles";
 import { AgentsMount, agentsItem } from "./agentsopen";
-import { closeRoles, openRoles, roleShown, showRole, useRolesOpen } from "./rolesopen";
+import { openRoles, roleShown, showRole } from "./rolesopen";
 import { quotaQ } from "./quota";
 import { publicQ } from "./publicaccess";
 import { back as stepBack, go, onTurn, needTab, openChat, openSettings, openUsage, over, quietDialog, route, useRoute, type Route, type SettingsTab } from "./route";
@@ -97,28 +97,6 @@ const SettingsPanel = part(() => import("./settings").then((m) => m.SettingsPane
 const SettingsWindow = part(() => import("./manage").then((m) => m.SettingsWindow));
 const UsagePage = part(() => import("./usage").then((m) => m.UsagePage));
 const GroupEdit = part(() => import("./groupedit").then((m) => m.GroupEdit));
-// The roles' page (roleboard.tsx; kumo, 2026-12-08), from the ⋯ menus' 角色, the empty channel's
-// + card and openSettings("roles"): a large window. Esc on a role is back to the cards; on the
-// cards, shut.
-const RoleBoard = part(() => import("./roleboard").then((m) => m.RoleBoard));
-function RolesMount() {
-  return (
-    <Dialog.Root
-      open={useRolesOpen()}
-      onOpenChange={(o, d) => {
-        if (o) return;
-        if (d.reason === "escape-key" && roleShown()) return (d.cancel(), showRole(""));
-        closeRoles();
-      }}
-    >
-      <FileWindow size="l" className="@container">
-        <Suspense fallback={<Waiting />}>
-          <RoleBoard />
-        </Suspense>
-      </FileWindow>
-    </Dialog.Root>
-  );
-}
 // The ⋯ menu's Game, over the pane (game/overlay.tsx): loaded as it is first opened.
 const GameLayer = lazy(() => import("./game/overlay"));
 // The welcome (welcome.tsx): server-driven onboarding for a newly created login.
@@ -618,7 +596,6 @@ export function App() {
         </Suspense>
       </FileBrowserHandle.Provider>
       <GameMount />
-      <RolesMount />
       <AgentsMount />
       <WelcomeMount />
       <TermMount />
@@ -668,7 +645,17 @@ export function App() {
     if (route().name === "settings") stepBack();
   }, []);
   const settingsWindow = phone ? (
-    <Dialog.Root open={r.name === "settings"} onOpenChange={(o) => !o && route().name === "settings" && stepBack()}>
+    <Dialog.Root
+      open={r.name === "settings"}
+      onOpenChange={(o, d) => {
+        if (o) return;
+        if (d.reason === "escape-key" && roleShown()) return (d.cancel(), showRole(""));
+        if (route().name === "settings") stepBack();
+      }}
+      onOpenChangeComplete={(o) => {
+        if (!o && route().name !== "settings") showRole("");
+      }}
+    >
       <FileWindow keepMounted={settingsEver} className="@container">
         <Suspense fallback={<Waiting />}>
           <SettingsWindow key={settingsRound} tab={r.name === "settings" ? r.tab : tabWas.current} theme={theme} setTheme={setThemeKept} onClose={closeSettings} />
@@ -826,12 +813,19 @@ function SettingsSurface({
     if (open) setRound((n) => n + 1);
   }
 
+  const wasShown = useRef(presence.shown);
+  useEffect(() => {
+    if (wasShown.current && !presence.shown && !open) showRole("");
+    wasShown.current = presence.shown;
+  }, [presence.shown, open]);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (document.querySelector('[role="menu"], [role="listbox"], [role="dialog"]')) return;
       e.preventDefault();
+      if (roleShown()) return showRole("");
       closeRef.current();
     };
     addEventListener("keydown", onKey);
@@ -872,7 +866,7 @@ function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () =>
     ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []),
     { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() },
     agentsItem(),
-    ...(full ? [{ icon: <IdCard size={15} />, label: t("role.title"), run: () => openRoles() }] : []),
+    ...(full ? [{ icon: <IdCard size={15} />, label: t("role.title"), ahead: rolesBoardAhead, run: () => openRoles() }] : []),
     allReadItem(),
     { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame },
   ];

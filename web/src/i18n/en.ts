@@ -674,7 +674,6 @@ export const en: Dict = {
   "managed.archiving": "Archiving",
   "managed.undated": "Unknown date",
   "role.title": "Roles",
-  "role.manage": "Manage roles",
   "role.add": "Add",
   "role.options": "Model and effort",
   "role.delete": "Delete role",
