@@ -124,6 +124,8 @@ function HubRow({
 }) {
   const unread = row.unread ?? 0;
   const busy = BUSY.has(row.lamp);
+  const done = row.needs && onDone;
+  const favorite = kind === "favorites";
   const fresh = unread > 0 && (!row.quiet || !!row.at) && row.lamp === "idle";
   const last = row.last?.role === "assistant" && row.last.nick ? (
     <>
@@ -136,7 +138,7 @@ function HubRow({
     <div
       data-hub-row={`${kind}:${srv.url}#${row.id}`}
       onContextMenu={onContextMenu}
-      className="group relative flex min-h-13 items-center gap-1 rounded-lg pr-1.5 hover:g-picked"
+      className="group relative flex min-h-13 items-center rounded-lg pr-1.5 hover:g-picked"
     >
       <button
         type="button"
@@ -171,15 +173,21 @@ function HubRow({
               </span>
             ) : null}
           </span>
-          <span className={cn("truncate text-xs text-ink-3", row.needs && onDone && "group-hover:pr-12 focus-within:pr-12 pointer-coarse:pr-12")}>
+          <span
+            className={cn(
+              "truncate text-xs text-ink-3",
+              favorite && "group-hover:mr-7 group-focus-within:mr-7 pointer-coarse:mr-7",
+              done && "group-hover:pr-14 group-focus-within:pr-14 pointer-coarse:pr-14",
+            )}
+          >
             {row.needs ? (
               asked ? (
-                <span className="inline-flex min-w-0 items-center gap-1 text-ink-2">
+                <span className="inline-flex min-w-0 max-w-full items-center gap-1 text-ink-2">
                   <CornerDownRight size={11} className="shrink-0 text-ink-4" aria-hidden />
                   <span className="truncate">{row.needs}</span>
                 </span>
               ) : (
-                <span className="inline-flex min-w-0 items-center gap-1">
+                <span className="inline-flex min-w-0 max-w-full items-center gap-1">
                   <CornerDownRight size={11} className="shrink-0 text-ink-4" aria-hidden />
                   <span className="truncate">{row.needsNames?.length ? w("{who} {text}", { who: row.needsNames.join("、"), text: row.needs }) : row.needs}</span>
                 </span>
@@ -190,36 +198,32 @@ function HubRow({
           </span>
         </span>
       </button>
-      {row.needs && onDone && (
-        <Tip label={w("标为已完成")}>
-          <button
-            type="button"
-            data-need-done=""
-            aria-label={w("标为已完成")}
-            onClick={(e) => {
-              e.stopPropagation();
-              onDone();
-            }}
-            className={cn(
-              "g-press absolute bottom-1.5 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-ink-3 opacity-0 transition-[opacity,background-color,color] duration-(--dur-1) outline-none group-hover:opacity-100 hover:bg-fill hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:opacity-100",
-              kind === "favorites" ? "right-8" : "right-1.5",
-            )}
-          >
-            <Check size={10} strokeWidth={2.5} aria-hidden />
-            <span>{w("完成")}</span>
-          </button>
-        </Tip>
-      )}
-      {kind === "favorites" && (
-        <span className="opacity-0 transition-opacity duration-(--dur-1) group-hover:opacity-100 focus-within:opacity-100">
-          <SureKey
-            label={w("取消收藏")}
-            sure={w("确认移除")}
-            run={() => hubAsk({ op: "drop", server: srv.url, id: row.id })}
-            className="size-7"
-          >
-            <BookmarkMinus size={14} />
-          </SureKey>
+      {(done || favorite) && (
+        <span className="pointer-events-none absolute right-1.5 bottom-0.5 flex h-6 items-center gap-1 opacity-0 transition-opacity duration-(--dur-1) group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
+          {done && (
+            <Tip label={w("标为已完成")}>
+              <button
+                type="button"
+                data-need-done=""
+                aria-label={w("标为已完成")}
+                onClick={done}
+                className="g-press inline-flex h-6 items-center gap-0.5 rounded px-1.5 text-[11px] text-ink-3 outline-none hover:g-picked hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25"
+              >
+                <Check size={10} strokeWidth={2.5} aria-hidden />
+                <span>{w("完成")}</span>
+              </button>
+            </Tip>
+          )}
+          {favorite && (
+            <SureKey
+              label={w("取消收藏")}
+              sure={w("确认移除")}
+              run={() => hubAsk({ op: "drop", server: srv.url, id: row.id })}
+              className="size-6!"
+            >
+              <BookmarkMinus size={14} />
+            </SureKey>
+          )}
         </span>
       )}
     </div>
