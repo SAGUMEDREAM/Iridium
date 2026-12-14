@@ -481,6 +481,21 @@ describe("a node's channel", () => {
     expect(asked.some((u) => u === "/v1/internal/agents" || u === "/v1/internal/roles")).toBe(false);
   });
 
+  // kumo, 2026-12-15: the members' list is its agents; a person is called by typing @.
+  test("its members' list: its agents alone, none of its people or Bots", async () => {
+    const top = await draw(<TopRight id="otae/c1" />);
+    const key = top.querySelector<HTMLButtonElement>(`button[aria-label="${t("channel.ready")}"]`)!;
+    expect(key).toBeTruthy();
+    await act(async () => key.click());
+    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    const menu = document.body.querySelector<HTMLElement>('[role="menu"]')!;
+    expect(menu).toBeTruthy();
+    expect(menu.textContent).toContain(t("channel.agents"));
+    expect(menu.textContent).toContain("Kaede");
+    expect(menu.textContent).not.toContain(t("channel.members"));
+    for (const name of ["QQ", "Ann", "Bob"]) expect(menu.textContent).not.toContain(name);
+  });
+
   test("its row's menu and colour: channel.update of otae/c1", async () => {
     const row = { id: "otae/c1", title: "room", agent: "", cwd: "", status: "idle", hosted: false, live: false, updatedAt: 1, channel: true, node: "otae" } as unknown as Session;
     const tags = sessionTags(row);

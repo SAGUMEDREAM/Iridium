@@ -10,7 +10,7 @@ import { Archive, Check, Plus, Users, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, farPeopleOf, rawPeople, setFarPeople } from "../../api/client";
 import type { Agent, ChannelMember, ChannelMembers, Login, Script, Viewer } from "../../api/types.gen";
-import { agentsAt, appsAt, canUseAll, isComputer, useApps, useAppsAt, useMe, useHostAccess } from "../../data";
+import { agentsAt, appsAt, canUseAll, isComputer, useAppsAt, useMe, useHostAccess } from "../../data";
 import { namePoolQ } from "../../namepoolopen";
 import { t, useLang } from "../../i18n";
 import { prefetchRoles } from "../../roles";
@@ -22,7 +22,7 @@ import { change } from "../../pending";
 import { agentName, Avatar, cn, PeerFace, Tip, MenuPortal } from "../../ui";
 import { Marked, useAgentColor } from "../../colors";
 import { Face, MemberFace, MemberPic } from "./face";
-import { appPrefix, appPrefixAt, isAgent, localSession, oneID, pairOf, personPattern, recordOf } from "../../who";
+import { appPrefixAt, isAgent, localSession, oneID, pairOf, personPattern, recordOf } from "../../who";
 import { nodeStateAhead } from "../../chats";
 import { ContextMark } from "../meters";
 import { mayAct, useMembers, useStates } from "./gate";
@@ -69,7 +69,7 @@ function Sub({ icon, label, name, lead, now, i, bare, children }: { icon: ReactN
   );
 }
 
-/** A person in the members' list (a login brought in, one looking): pressed or pointed at, what
+/** A person in the members' list (one looking): pressed or pointed at, what
  *  may be done to them (person.tsx PersonItems), as an agent's row opens its own. Nothing to do
  *  (oneself with no @): a plain row. */
 function PersonSub({ of, name, face, call }: { of?: Placed; name: string; face: ReactNode; call?: (name: string) => void }) {
@@ -89,10 +89,6 @@ function PersonSub({ of, name, face, call }: { of?: Placed; name: string; face: 
   );
 }
 
-/** Who was brought into a channel by name (kumo, 2026-12-05: not all that may read it): a Bot
- *  named whole (app/*) with its approved logins, or its logins named; of another Iridium, only
- *  its agents seated here (docs/link.md "座位"), which go among the agents. Everyone ("*", or
- *  none named) lists nobody. */
 /** Viewers, a bound pair's two logins one (the first told), by its name and face. */
 function oneViewers(vs: Viewer[]): Viewer[] {
   const seen = new Set<string>();
@@ -105,31 +101,6 @@ function oneViewers(vs: Viewer[]): Viewer[] {
     out.push(p ? { ...v, name: p.name, ...(p.avatar ? { avatar: p.avatar } : {}) } : v);
   }
   return out;
-}
-
-function useAppGroups(members?: ChannelMembers) {
-  const d = useApps().data;
-  const people = peopleOf(members);
-  const out: { app: string; name: string; rows: { member: string; name: string; avatar?: string }[] }[] = [];
-  for (const a of d?.apps ?? []) {
-    if (a.web || a.host || isComputer(a)) continue;
-    // Its entries by what its logins' IDs begin with (who.ts appPrefix: a node's ID, a bot's "<self>/<app>").
-    const id = appPrefix(a);
-    const whole = people.includes(appAll(id));
-    const logins = (d?.logins ?? []).filter((l) => l.app === a.id && (l.approvedAt || 0) > 0);
-    // Another Iridium's (a node): its agents here are members as any agent is; its logins named
-    // (its users, its agents speaking as themselves, docs/link.md "重新设计") listed as any app's,
-    // never all of it.
-    const node = a.type === NODE_TYPE;
-    const rows = logins.filter((l) => (node ? isLinkPerson(l.id) && people.includes(loginOf(id, l.id)) && !pairOf(loginOf(id, l.id)) : whole || people.includes(loginOf(id, l.id)))).map((l) => ({ member: loginOf(id, l.id), name: l.name, avatar: l.avatar }));
-    if (node) {
-      if (rows.length) out.push({ app: a.id, name: a.name, rows });
-      continue;
-    }
-    if (whole && !rows.length) rows.push({ member: appAll(id), name: a.name, avatar: a.avatar });
-    if (rows.length) out.push({ app: a.id, name: a.name, rows });
-  }
-  return { groups: out };
 }
 
 /** The bar's right (the user, 2026-11-13): who is looking now, their faces, pressed their names;
@@ -308,8 +279,9 @@ export function TopRight({ id }: { id: string }) {
 }
 
 /** The members: each agent a submenu, the menu its face has (members.tsx MemberItems; what it
- *  asks with, ask, drawn by the bar); the commands of its IR,
- *  each pressed its card (script), and 新建脚本; who is looking under the agents; then 邀请. */
+ *  asks with, ask, drawn by the bar); no people, nor a Bot's logins (kumo, 2026-12-15: one is
+ *  called by typing @); who is looking under the agents; the commands of its IR, each pressed its
+ *  card (script); then 邀请. */
 function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { id: string; intend: () => void; viewers: Viewer[]; ask: (a: Ask) => void; script: (p: ScriptPage) => void; inviteFirst?: boolean; done: () => void }) {
   const list = useList();
   // A guest: its agents as a member has them; no record, no scripts (docs/api.md "身份").
@@ -321,7 +293,6 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
   const agents = (members?.members ?? []).filter((m) => m.session);
   // Each one's light as the page's header has it (lib.ts agentRow): its carried state first.
   const states = useStates(agents.map((m) => m.session!));
-  const { groups } = useAppGroups(members);
   // What the channel's page lends: its composer's @, its way to a session's record.
   const lent = actsOf(id);
   const qc = useQueryClient();
@@ -343,7 +314,7 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
     if (plus && inviteFirst) invite();
   }, [plus, inviteFirst]);
   const viewing = viewers.length > 0 ? t("channel.viewing") : "";
-  const first = agents.length > 0 ? t("channel.agents") : isFar(id) ? ((members?.members ?? []).some((m) => isAgent(m.member)) ? t("channel.agents") : (members?.members.length ?? 0) > 0 ? t("channel.members") : viewing) : groups[0]?.name ?? viewing;
+  const first = agents.length > 0 || (isFar(id) && (members?.members ?? []).some((m) => isAgent(m.member))) ? t("channel.agents") : viewing;
   const head = (label: string) =>
     plus && label === first ? (
       <div className="flex items-center">
@@ -355,7 +326,7 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
     ) : (
       <div className={HEAD}>{label}</div>
     );
-  // A node's channel: its members as it has them (FarMembers), the rest as here.
+  // A node's channel: its agents as it has them (FarMembers).
   const far = isFar(id);
   return (
     <>
@@ -375,23 +346,6 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
         const a = agentRow(m.session!, m, states[i], list?.find((x) => x.id === m.session));
         return <AgentSub key={m.member} id={id} a={a} may={may} call={lent.call} record={full && !members?.limited ? lent.record : undefined} ask={ask} />;
       })}
-      {/* Each app brought in, by its name, its logins under it (kumo, 2026-11-30): all of them
-          where it came in whole, else those named. This node's people and the host's are every new
-          channel's: not listed. */}
-      {groups.map((g) => (
-        <div key={g.app} className="contents">
-          {head(g.name)}
-          {g.rows.map((r) => (
-            <PersonSub
-              key={r.member}
-              of={r.member}
-              name={r.name}
-              face={<Avatar src={r.avatar} name={r.name} size={16} pattern={personPattern(r.member)} />}
-              call={speaks ? lent.call : undefined}
-            />
-          ))}
-        </div>
-      ))}
         </>
       )}
       {/* Who is looking under the agents (kumo, 2026-11-27): one coming or going moves no row
@@ -459,29 +413,16 @@ function AgentSub({ id, a, may, call, record, ask }: { id: string; a: AgentRow; 
   );
 }
 
-/** A node's channel's members (api.ts farMembers): its agents (who.ts) by the rows this one's
- *  have (AgentSub, their menus done there: docs/link.md "谁"), then the rest, each a person's row
- *  with its face and its node's badge (head: a group's head, the phone's + at the first). */
+/** A node's channel's agents (api.ts farMembers; who.ts) by the rows this one's have (AgentSub,
+ *  their menus done there: docs/link.md "谁"); its people not listed (kumo, 2026-12-15: one is
+ *  called by typing @). head: a group's head, the phone's + at the first. */
 function FarMembers({ id, members, may, call, record, ask, head }: { id: string; members?: ChannelMembers; may: boolean; call?: (name: string) => void; record?: (session: string, name?: string) => void; ask: (a: Ask) => void; head: (label: string) => ReactNode }) {
-  const all = members?.members ?? [];
-  const agent = (m: ChannelMember) => isAgent(m.member);
-  const agents = all.filter(agent);
-  const people = all.filter((m) => !agent(m));
+  const agents = (members?.members ?? []).filter((m) => isAgent(m.member));
   return (
     <>
       {agents.length > 0 && head(t("channel.agents"))}
       {agents.map((m) => (
         <AgentSub key={m.member} id={id} a={farAgentRow(m)} may={may} call={call} record={record} ask={ask} />
-      ))}
-      {people.length > 0 && head(t("channel.members"))}
-      {people.map((m) => (
-        <PersonSub
-          key={m.member}
-          of={m}
-          name={m.name || m.member}
-          face={<MemberPic member={m.member} name={m.name || m.member} avatar={m.avatar} agent={m.agent} node={m.node} size={16} />}
-          call={call}
-        />
       ))}
     </>
   );
