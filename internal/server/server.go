@@ -1030,7 +1030,7 @@ var stateKey = regexp.MustCompile(`^(list|guilds|noderows|needs|update|terminals
 func (s *Server) stateKeys(c caller, keys []string) (carried []string, ignored []api.StateEvent) {
 	for _, k := range keys {
 		switch {
-		case !stateKey.MatchString(k):
+		case !stateKey.MatchString(k) && !linkViewerKey.MatchString(k):
 			ignored = append(ignored, api.StateEvent{Key: k, Ignored: "unknown"})
 		case k == "public" && !s.localPanel(c), k == "needs" && !s.watchesNeeds(c):
 			ignored = append(ignored, api.StateEvent{Key: k, Ignored: "forbidden"})
@@ -1049,6 +1049,7 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 	var sub *hub.Sub
 	var keys []string
 	viewing := map[string]func(){}
+	var remote *viewerStream
 	var unwatchNodes func()
 	reset := func() {
 		if sub != nil {
@@ -1058,6 +1059,10 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 		if unwatchNodes != nil {
 			unwatchNodes()
 			unwatchNodes = nil
+		}
+		if remote != nil {
+			remote.cancel()
+			remote = nil
 		}
 		for k, leave := range viewing {
 			leave()
@@ -1095,8 +1100,19 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 				delete(viewing, k)
 			}
 		}
+		// A page follows one open Link channel. Keep its list private to this
+		// connection and login, even when other pages watch the same key.
+		remoteKey := ""
 		for _, k := range carried {
-			if ch, ok := strings.CutPrefix(k, "viewers:"); ok && viewing[k] == nil && !c.byAgent() && s.seesID(c, ch) {
+			ch, ok := strings.CutPrefix(k, "viewers:")
+			if !ok || c.byAgent() {
+				continue
+			}
+			if strings.Contains(ch, "/") {
+				if remoteKey == "" {
+					remoteKey = k
+				}
+			} else if viewing[k] == nil && s.seesID(c, ch) {
 				viewing[k] = s.viewing(c, ch)
 			}
 		}
@@ -1110,12 +1126,25 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 		}
 		if sub == nil {
 			sub = s.hub.Subscribe(nil)
-			sub.Filter = s.streamFilter(c)
+			filter := s.streamFilter(c)
+			sub.Filter = func(key string, v []byte) []byte {
+				if remote != nil && remote.key == key {
+					return remote.value.Load().([]byte)
+				}
+				return filter(key, v)
+			}
 			if !s.nonGuest(c) {
 				sub.Drafts = s.draftsFor(c)
 			}
 		}
 		sub.SetKeys(carried)
+		if remote != nil && remote.key != remoteKey {
+			remote.cancel()
+			remote = nil
+		}
+		if remoteKey != "" && remote == nil {
+			remote = s.watchLinkViewers(ctx, c, remoteKey, sub)
+		}
 
 		// Stop the sender between batches. The subscription stays registered
 		// while its keys change, so a concurrent Set or draft is not missed.

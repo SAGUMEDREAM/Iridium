@@ -221,6 +221,7 @@ DELETE internal/local/login - -> {ok}  that login goes (ir logout)
 PUT internal/me/profile {name?, avatar?, removeAvatar?} -> EndpointInfo  own name, avatar (base64); at this machine, its login's; logged in as no one, this Iridium's own
 GET internal/link/peer - -> WebSocket  an Iridium linked makes its one connection with this one: streams of HTTP either way, each side's requests on it as its app's (docs/link.md "连接"); another Iridium's own TOKEN only
 GET internal/link/access - -> LinkAccess grants for this peer (Link TOKEN only)
+GET internal/channels/{id}/viewers - -> NDJSON  watch the viewers of a shared channel as a linked person, counted until the stream closes (Link login only)
 GET internal/link/sessions - -> WebSocket  an Iridium linked serves the sessions it runs for this one (members of channels here, agent link): this one's calls of them, what happens in them; another Iridium's own TOKEN only
 PUT internal/me/device {device} -> {device}  own device: computer|laptop|phone|none
 PUT internal/apps/{id}/profile {name?, avatar?, removeAvatar?} -> EndpointInfo  an app's name, avatar; not a guest (a computer's: its owner too)

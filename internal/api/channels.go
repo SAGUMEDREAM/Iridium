@@ -218,6 +218,7 @@ type Reader struct {
 // them): Member, the login ("<app>/<login>"); Name, what it goes by; Pages, how many of its
 // pages have the channel open; Since, when the first did (ms).
 type Viewer struct {
+	Avatar string `json:"avatar,omitempty"`
 	Member string `json:"member"`
 	Name   string `json:"name,omitempty"`
 	Pages  int    `json:"pages"`

@@ -166,7 +166,7 @@ export function TopRight({ id }: { id: string }) {
   const told = useCarried<Viewer[]>(`viewers:${id}`) ?? [];
   const meRow = useMe().data;
   const mine = members?.me ?? (far ? undefined : meRow?.id || undefined);
-  const viewers = mine && meRow && !isAway() && !told.some((v) => v.member === mine) ? [{ member: mine, name: meRow.name, pages: 1, since: Date.now() }, ...told] : told;
+  const viewers: Viewer[] = mine && meRow && !isAway() && !told.some((v) => v.member === mine) ? [{ member: mine, name: meRow.name, pages: 1, since: Date.now() }, ...told] : told;
   // What an agent's menu asks with from the list (清空, 移出, 注入记录): the cards the face's
   // menu asks with, under the members' key.
   const key = useRef<HTMLButtonElement>(null);
@@ -233,7 +233,7 @@ export function TopRight({ id }: { id: string }) {
                         className={cn("grid rounded-face ring-paper", phone ? "ring-[1.5px]" : "ring-2")}
                         style={{ marginLeft: i ? (phone ? -7 : -5) : 0, zIndex: 3 - i }}
                       >
-                        <MemberFace member={v.member} name={v.name} size={phone ? 17 : 18} />
+                        <MemberFace member={v.member} name={v.name} avatar={v.avatar} size={phone ? 17 : 18} />
                       </span>
                     ))}
                   </span>
@@ -322,7 +322,8 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
   useEffect(() => {
     if (plus && inviteFirst) invite();
   }, [plus, inviteFirst]);
-  const first = agents.length > 0 ? t("channel.agents") : isFar(id) ? ((members?.members ?? []).some((m) => isAgent(m.member)) ? t("channel.agents") : (members?.members.length ?? 0) > 0 ? t("channel.members") : "") : groups[0]?.name ?? (viewers.length > 0 ? t("channel.viewing") : "");
+  const viewing = viewers.length > 0 ? t("channel.viewing") : "";
+  const first = agents.length > 0 ? t("channel.agents") : isFar(id) ? ((members?.members ?? []).some((m) => isAgent(m.member)) ? t("channel.agents") : (members?.members.length ?? 0) > 0 ? t("channel.members") : viewing) : groups[0]?.name ?? viewing;
   const head = (label: string) =>
     plus && label === first ? (
       <div className="flex items-center">
@@ -371,16 +372,16 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
           ))}
         </div>
       ))}
+        </>
+      )}
       {/* Who is looking under the agents (kumo, 2026-11-27): one coming or going moves no row
           above. Each opens as an agent does (kumo, 2026-11-30). */}
       {viewers.length > 0 && (
         <>
           {head(t("channel.viewing"))}
           {viewers.map((v) => (
-            <PersonSub key={v.member} of={v.member} name={v.name ?? ""} face={<MemberFace member={v.member} name={v.name} size={16} />} call={speaks ? lent.call : undefined} />
+            <PersonSub key={v.member} of={v.member} name={v.name ?? ""} face={<MemberFace member={v.member} name={v.name} avatar={v.avatar} size={16} />} call={speaks ? lent.call : undefined} />
           ))}
-        </>
-      )}
         </>
       )}
       {/* Its subagents at work are in the work key's panel (workkey.tsx; kumo + Neon, 2026-11-26). */}

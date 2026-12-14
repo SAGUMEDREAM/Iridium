@@ -200,6 +200,13 @@ func (s *Sub) Close() {
 	s.h.mu.Unlock()
 }
 
+// Refresh schedules a new snapshot for a state supplied by this stream's Filter.
+func (s *Sub) Refresh(key string) {
+	s.h.mu.Lock()
+	defer s.h.mu.Unlock()
+	s.mark(key)
+}
+
 func (s *Sub) mark(key string) {
 	if !s.wants[key] {
 		return

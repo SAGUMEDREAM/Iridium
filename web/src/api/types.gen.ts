@@ -2111,6 +2111,7 @@ export interface Reader {
  * pages have the channel open; Since, when the first did (ms).
  */
 export interface Viewer {
+  avatar?: string;
   member: string;
   name?: string;
   pages: number /* int */;

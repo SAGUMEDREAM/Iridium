@@ -60,6 +60,7 @@ func (s *Server) channelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/internal/agents/archive", s.archiveAgents)
 	mux.HandleFunc("POST /v1/internal/channels/archive", s.admin(s.archiveChannels))
 	mux.HandleFunc("GET /v1/internal/channels/{id}/members", s.membersGet)
+	mux.HandleFunc("GET /v1/internal/channels/{id}/viewers", s.linkViewers)
 	// A guest acting in the channel as a member: its agents (guestcan.go).
 	mux.HandleFunc("POST /v1/internal/channels/{id}/members", s.nonGuestOr(s.guestHereOr(s.launching), s.memberAdd))
 	mux.HandleFunc("PATCH /v1/internal/channels/{id}/members/{member...}", s.nonGuestOr(s.guestHereOr(s.itself("member")), s.memberPatch))
@@ -1951,6 +1952,14 @@ func (s *Server) viewing(c caller, ch string) func() {
 		return func() {}
 	}
 	me, name := s.memberOf(c), s.satoriUser(c).Name
+	var avatar string
+	if c.Web() {
+		if info, ok := s.gate().Endpoint(me); ok {
+			avatar = info.Avatar
+		}
+	} else if c.Login != "" {
+		avatar = s.loginAvatarURL(c.App, c.Login)
+	}
 	change := func(by int) {
 		s.viewers.mu.Lock()
 		if s.viewers.of == nil {
@@ -1963,7 +1972,7 @@ func (s *Server) viewing(c caller, ch string) func() {
 		}
 		v := in[me]
 		if v == nil {
-			v = &api.Viewer{Member: me, Name: name, Since: time.Now().UnixMilli()}
+			v = &api.Viewer{Member: me, Name: name, Avatar: avatar, Since: time.Now().UnixMilli()}
 			in[me] = v
 		}
 		if v.Pages += by; v.Pages <= 0 {

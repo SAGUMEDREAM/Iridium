@@ -103,6 +103,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/link/confirm":                      {who: "HMDSGN"},
 	"POST internal/link/confirm":                     {who: "HMDSGN"},
 	"GET internal/link/access":                       {},
+	"GET internal/channels/{id}/viewers":             {who: "LKR"},
 	"GET internal/link/sessions":                     {who: "LKR"},                                    // another Iridium's own TOKEN only
 	"GET internal/link/peer":                         {who: "LKR"},                                    // another Iridium's own TOKEN only
 	"GET internal/channels/{id}/avatar":              {who: "HMDSGAPLKR", nf: true, agents: "DGAPLK"}, // an agent of A: its face
@@ -568,6 +569,9 @@ func (w *accessWorld) do(k byte, method, path string, body []byte, ctype string)
 		l.t.Fatal(err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK && strings.HasSuffix(path, "/viewers") {
+		return resp.StatusCode, "" // A live stream ends only when we close it.
+	}
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		l.t.Fatal(err)
