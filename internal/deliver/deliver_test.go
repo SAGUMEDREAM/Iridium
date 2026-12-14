@@ -121,7 +121,7 @@ func TestRoute(t *testing.T) {
 }
 
 // A reaction goes to whom a message that names nobody would: those whose receive set has its
-// author; an agent's only to those subscribed to it, never to itself.
+// author; an agent's to none.
 func TestReacts(t *testing.T) {
 	agents := []Agent{ag("a", "a", of("*")), ag("b", "b", nil), ag("c", "c", of("n1/agent:a", "n1/kumo"))}
 	for _, tc := range []struct {
@@ -130,7 +130,7 @@ func TestReacts(t *testing.T) {
 	}{
 		{From{Member: "n1/kumo"}, "a c"},
 		{From{Member: "n1/bob"}, "a"},
-		{From{Member: "n1/agent:a", Session: "a"}, "c"},
+		{From{Member: "n1/agent:a", Session: "a"}, ""},
 		{From{Member: "n1/agent:c", Session: "c"}, ""},
 	} {
 		if got := strings.Join(Reacts(tc.from, agents), " "); got != tc.want {

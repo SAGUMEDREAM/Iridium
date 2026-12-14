@@ -204,9 +204,13 @@ func CommandArgs(body, command string) (string, bool) {
 }
 
 // Reacts are the agents a reaction by from is given (docs/channels.md "表情"): those with a
-// message subscription of from's words, of no words in particular; never from itself. A reaction names
-// nobody: @ in an emoji calls no one.
+// message subscription of from's words, of no words in particular; never from itself, none for an
+// agent's (an agent wakes another only by its status tag: Route). A reaction names nobody: @ in an
+// emoji calls no one.
 func Reacts(from From, agents []Agent) []string {
+	if from.Session != "" || ident.IsAgent(from.Member) {
+		return nil
+	}
 	var out []string
 	for _, a := range agents {
 		if from.Session != "" && a.Session == from.Session {

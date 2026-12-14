@@ -10,9 +10,8 @@ import (
 )
 
 // Reactions wake the agents that receive their author (docs/channels.md "表情"): the channel's
-// first agent, woken by its maker, gets the line as a channel's turn; with another agent, one
-// subscribed to the reacting agent gets it as a message quoting the one reacted to, the reacting
-// agent nothing. A message taken back is gone for everyone (an agent is not told: kumo,
+// first agent, woken by its maker, gets the line as a channel's turn; an agent's reaction wakes no
+// agent, not even one listing it. A message taken back is gone for everyone (an agent is not told: kumo,
 // 2026-12-06, docs/inputs.md).
 func TestReactionsAndRecall(t *testing.T) {
 	t.Parallel()
@@ -30,7 +29,6 @@ func TestReactionsAndRecall(t *testing.T) {
 	guest := ms.Members[len(ms.Members)-1].Session
 	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, guest), map[string]any{"on": onFrom(ident.AgentOf(l.s.self, first))}, nil)
 	l.wantSat(200, "agent-in:"+first, "reaction.create", map[string]any{"channel_id": ch, "message_id": "1", "emoji": "🎉"}, nil)
-	l.waitSaid("web", ch, "@guest ", "ok: 🎉")
 
 	_, sr := l.send("web", ch, api.Send{Text: "secret plan"})
 	l.waitSaid("web", ch, firstTag, fmt.Sprintf("ok: #%d: secret plan", sr.Seq))
@@ -44,6 +42,12 @@ func TestReactionsAndRecall(t *testing.T) {
 	l.wantSat(422, "web", "reaction.create", map[string]any{"channel_id": ch, "message_id": fmt.Sprint(sr.Seq), "emoji": "👍"}, nil)
 	_, next := l.send("web", ch, api.Send{Text: "and now"})
 	l.waitSaid("web", ch, firstTag, fmt.Sprintf("ok: #%d: and now", next.Seq))
+	// The agent's reaction woke no agent, though one lists it.
+	for _, m := range l.said("web", guest) {
+		if strings.Contains(m, "🎉") {
+			t.Errorf("an agent's reaction woke an agent: %s", m)
+		}
+	}
 }
 
 // A person changes their own message once it was said (message.update; kumo 2026-12-01: 编辑):
