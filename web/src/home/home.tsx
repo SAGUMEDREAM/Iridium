@@ -24,7 +24,7 @@ import { createAt } from "../places";
 import { useQuota } from "../quota";
 import { openUsage } from "../route";
 import { useCarried, useList } from "../store";
-import { who } from "../who";
+import { personPattern } from "../who";
 import { useRoles } from "../roles";
 import { agentName, cn, keep, kept, Logo, PHONE, tokens, useMedia } from "../ui";
 import { CompactQuota, DockFolderIcon, DockPadIcon, DockPromptIcon, MobileDockBar, pagesOf, quotaByAgent, useHomeDock, type DockExtras } from "../mobiledock";
@@ -491,8 +491,7 @@ export function walkersOf(list: Session[], faces: Record<string, string> | undef
   };
   const by = <T,>(xs: T[], id: (x: T) => string) => [...xs].sort((p, q) => mix(id(p)) - mix(id(q)));
   for (const l of online.slice(0, HomeOnlineMax)) {
-    const w = who(l.id);
-    add({ key: l.id, pic: l.avatar ? pic(l.avatar) : "u:" + l.id, custom: true, person: true, avatar: l.avatar, name: l.name, pattern: w.kind === "person" && !w.node ? w.login : undefined });
+    add({ key: l.id, pic: l.avatar ? pic(l.avatar) : "u:" + l.id, custom: true, person: true, avatar: l.avatar, name: l.name, pattern: personPattern(l.id) });
   }
   const agents = by(list.filter((x) => !x.archived && !x.channel && x.agent), (x) => x.id);
   const own = (x: Session) => !!faces?.[x.id];

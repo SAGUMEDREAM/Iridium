@@ -77,7 +77,7 @@ import { useOver } from "../../keepover";
 import { runsAhead, ScriptMenu, ScriptPop, useScripts, type ScriptPage } from "./script";
 import { useFacePop } from "../facepop";
 import { farNode, isFar } from "../../node";
-import { agentID, CAN_ALL, CAN_NONE, canOf, localSession, recordID, recordOf, who as whoIs, type Can } from "../../who";
+import { agentID, CAN_ALL, CAN_NONE, canOf, localSession, personPattern, recordID, recordOf, who as whoIs, type Can } from "../../who";
 import { nodeRowOf, nodeRowsRead, useNodeRow } from "../../noderows";
 import { useNodeName } from "../../nodebadge";
 
@@ -810,12 +810,13 @@ export type Who = (a: Extract<Msg["author"], { kind: "person" }>) => { who: Extr
 export function personWho(self: Parameters<typeof sourceOf>[2], terminals: Parameters<typeof sourceOf>[3], list: Session[], workspaces: { id: number; name: string }[], of?: Parameters<typeof sourceOf>[6]): Who {
   return (m) => {
     const src = withDevice(sourceOf(m.name, m.id, self, terminals, list, workspaces, of), m.device);
+    const p = personPattern(m.id);
     // A letter (from another session's ir, or a plugin/peer) is never yours. A person of another
     // Iridium's: their face as it gave it (lib.ts msgOf), as a login's here is drawn.
-    if (src.kind === "letter") return { who: src.channel && m.avatar ? { ...src, avatar: m.avatar } : src, mine: false };
+    if (src.kind === "letter") return { who: src.channel ? { ...src, ...(m.avatar ? { avatar: m.avatar } : {}), ...(p && !src.pattern ? { pattern: p } : {}) } : src, mine: false };
     // By the login's id.
     const mine = !!self.id && m.id === self.id;
-    if (src.kind === "you") return { who: src, mine };
+    if (src.kind === "you") return { who: p && !src.pattern ? { ...src, pattern: p } : src, mine };
     const known = terminals.find((x) => x.id === m.id);
     return { who: yours(known ? { ...known, name: m.name || known.name, ...(m.device ? { device: m.device } : {}) } : { id: m.id, name: m.name, device: m.device ?? "none" }), mine };
   };

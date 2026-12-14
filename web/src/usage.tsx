@@ -34,6 +34,7 @@ import { keptQuery, canUseHost, useApps } from "./data";
 import { useUsageAt, type UsageAt } from "./route";
 import { useCarriedPick, useListRow } from "./store";
 import { agentName, AGENTS, Avatar, cn, keep, kept, Logo, PeerFace, PopSurface, ServerFace, Tip, tokens } from "./ui";
+import { personPattern, selfNode } from "./who";
 import { byVia, grouped, groupOf, IRIDIUM } from "./usagevia";
 import { Pills } from "./pills";
 import { quotaQ, quotaRead, useQuota, useRefreshQuota } from "./quota";
@@ -269,6 +270,8 @@ const weekdayName = (wd: number, narrow = false) => {
   return narrow ? fmt("w", { weekday: "narrow" }).format(d) : fmt("ws", { weekday: "short" }).format(d);
 };
 
+const usagePattern = (id: string, x?: { app?: string; type?: string }) => (id.includes("/") ? personPattern(id) : x && !x.type && x.app && x.app === selfNode() ? personPattern(`${x.app}/${id}`) : undefined);
+
 /** A login in the usage: its avatar and name; "" (who began the turns not known) and removed
  *  ones said so. The avatar takes the login's colour as a tint, not a ring. Another Iridium
  *  linked: its face, its name's first letter where it gave none. */
@@ -277,7 +280,7 @@ function who(u: Usage | undefined, id: string): { name: string; mark: (size: num
   if (x)
     return {
       name: x.name,
-      mark: (n, tint) => (x.app === SystemID ? <SystemMark size={n} tint={tint} /> : x.type === "iridium" ? <PeerFace src={x.avatar} size={n} id={id} name={x.name} /> : <Avatar src={x.avatar} name={x.name} size={n} tint={tint} />),
+      mark: (n, tint) => (x.app === SystemID ? <SystemMark size={n} tint={tint} /> : x.type === "iridium" ? <PeerFace src={x.avatar} size={n} id={id} name={x.name} /> : <Avatar src={x.avatar} name={x.name} size={n} tint={tint} pattern={usagePattern(id, x)} />),
     };
   const Icon = id ? UserX : CircleHelp;
   return {
@@ -1377,7 +1380,7 @@ function GroupHead({ id, u, xs, metric, on, open, onOpen, onOnly }: { id: string
   return (
     <div data-row={`g:${id}`} className="g-fade -mx-1.5 flex min-w-0 items-center">
       <button type="button" aria-expanded={open} {...hold} className={cn("g-press flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left outline-offset-1 hover:g-picked", PRESS)}>
-        <span className={cn("grid transition-[opacity,filter] duration-(--dur-2)", !on && OUT)}>{id === IRIDIUM ? <ServerFace size={26} /> : w?.type === "iridium" ? <PeerFace src={w.avatar} size={26} id={id} name={name} /> : <Avatar src={w?.avatar} name={name} size={26} />}</span>
+        <span className={cn("grid transition-[opacity,filter] duration-(--dur-2)", !on && OUT)}>{id === IRIDIUM ? <ServerFace size={26} /> : w?.type === "iridium" ? <PeerFace src={w.avatar} size={26} id={id} name={name} /> : <Avatar src={w?.avatar} name={name} size={26} pattern={usagePattern(id, w ?? undefined)} />}</span>
         <span className={cn("flex min-w-0 flex-1 items-baseline gap-2 transition-[opacity,filter] duration-(--dur-2)", !on && OUT)}>
           <span className="flex min-w-0 flex-1 items-center gap-1">
             <span className="truncate text-sm font-medium">{name}</span>

@@ -10,6 +10,7 @@ import { quotaRead, useQuota } from "../quota";
 import { openChat, openSettings, needTab } from "../route";
 import { PublicLine } from "../publicaccess";
 import { agentName, Avatar, cn, Logo } from "../ui";
+import { loginID, personPattern } from "../who";
 import { MachineFace } from "../machines";
 import { useRunning } from "./data";
 import { RunRow } from "./home";
@@ -84,7 +85,7 @@ function Status({ has, done }: { has: Has; done: () => void }) {
       )))}
       {section(t("home.stat.logins"), logins.map((l) => (
         <button key={`${l.app}/${l.id}`} type="button" className={ROW} onClick={go("members")}>
-          <Avatar src={l.avatar} name={l.name} size={18} />
+          <Avatar src={l.avatar} name={l.name} size={18} pattern={personPattern(loginID(l, d?.apps))} />
           <span className="min-w-0 flex-1 truncate">{l.name}</span>
           <span className="shrink-0 text-xs text-ink-3">{[l.passkeys ? `Passkey ${l.passkeys}` : "", l.online ? t("home.isOnline") : ""].filter(Boolean).join("  ")}</span>
         </button>

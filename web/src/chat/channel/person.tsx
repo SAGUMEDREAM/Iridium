@@ -8,7 +8,7 @@ import { t } from "../../i18n";
 import { isComputer, useApps } from "../../data";
 import type { ChannelMembers } from "../../api/types.gen";
 import { Avatar, cn, usePointAnchor, ROOM_SIDE, MenuPortal } from "../../ui";
-import { appPrefix, who } from "../../who";
+import { appPrefix, personPattern, who } from "../../who";
 import { ITEM, POPUP } from "./invite";
 import { AgentCard } from "./members";
 import { userOf, type AgentRow } from "./lib";
@@ -27,7 +27,7 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
   if (call) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), run: () => call(name) });
   const node = useNode(user);
   const shown = nodeName(name, node);
-  return <ProfileCard face={<Avatar src={avatar ?? card?.avatar} name={name} size={56} />} name={shown} sub={node ? undefined : app} more={<NodeLine node={node} />} keys={keys} />;
+  return <ProfileCard face={<Avatar src={avatar ?? card?.avatar} name={name} size={56} pattern={personPattern(user)} />} name={shown} sub={node ? undefined : app} more={<NodeLine node={node} />} keys={keys} />;
 }
 
 /** What may be done to a person from a menu (their face's, the members' list): 提及, as their

@@ -8,7 +8,7 @@ import { stackShadow, stackSlots, type StackSlot } from "../../facestack";
 import { hasPicCame, keepPicBitmap, keptPicAny, keptPicExact, KeptBitmap, notePicCame, picToken } from "../../piccache";
 import { useCarried } from "../../store";
 import { opened } from "../../stream";
-import { appPrefix, loginID, who } from "../../who";
+import { appPrefix, loginID, personPattern, who } from "../../who";
 import { Avatar, cn, Logo } from "../../ui";
 
 const DRAWN = 400;
@@ -188,7 +188,7 @@ export function MemberPic({ member, name, agent, avatar, size }: MemberOf & { si
   const login = d?.logins.find((l) => loginID(l, d.apps) === member);
   const of = member.slice(0, Math.max(0, member.lastIndexOf("/")));
   const app = d?.apps.find((a) => appPrefix(a) === member) ?? d?.apps.find((a) => appPrefix(a) === of);
-  return <Avatar src={avatar ?? (login ? login.avatar : app?.avatar)} name={name || login?.name || app?.name || member} size={size} host={!!app?.host} />;
+  return <Avatar src={avatar ?? (login ? login.avatar : app?.avatar)} name={name || login?.name || app?.name || member} size={size} host={!!app?.host} pattern={personPattern(member)} />;
 }
 
 /** The face of an agent of another Iridium's (who.ts), member its id here: as that Iridium gave

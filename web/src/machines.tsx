@@ -9,7 +9,7 @@ import { t } from "./i18n";
 import { useApps, useMachines, wasOnline } from "./data";
 import { remotePath } from "./tree";
 import { Avatar, cn, IrMark } from "./ui";
-import { selfNode } from "./who";
+import { personPattern, selfNode } from "./who";
 
 /** An app's computer (GET /v1/internal/apps, its computer) as the page goes by it: its app's ID
  *  (empty for Iridium), name and avatar with it, the agents turned off there left out (data.ts useMachines). */
@@ -80,12 +80,13 @@ export function MachineFace({ m, size, className }: { m: Machine; size: number; 
 
 /** Whose computer m is: its owner's name and face (a person of this node, as the apps list has
  *  it); none for one nobody owns. */
-export function useOwner(m?: Machine): { name: string; avatar?: string } | undefined {
+export function useOwner(m?: Machine): { id: string; name: string; avatar?: string } | undefined {
   const logins = useApps().data?.logins;
   const o = m?.owner;
   if (!o) return undefined;
   const l = logins?.find((x) => x.app === selfNode() && x.id === o.id);
-  return { name: l?.name ?? o.name, avatar: l?.avatar };
+  const id = selfNode() ? `${selfNode()}/${o.id}` : o.id;
+  return { id, name: l?.name ?? o.name, avatar: l?.avatar };
 }
 
 /** At another computer (kumo, 2026-12-08: in place of the cloud): its owner's face over a mark's
@@ -98,7 +99,7 @@ export function OwnerBadge({ m, size, label, off }: { m?: Machine; size: number;
   const out = -Math.round(size / 4);
   return (
     <span role="img" aria-label={label ?? m?.name} data-owner={owner?.name} data-off={off || undefined} className={cn("face-o absolute grid rounded-full transition-[opacity,filter] duration-(--dur-2)", off && "opacity-50 grayscale")} style={{ right: out, bottom: out, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
-      {owner ? <Avatar src={owner.avatar} name={owner.name} size={size} /> : m ? <MachineFace m={m} size={size} /> : <span className="g-disc rounded-full" style={{ width: size, height: size }} />}
+      {owner ? <Avatar src={owner.avatar} name={owner.name} size={size} pattern={personPattern(owner.id)} /> : m ? <MachineFace m={m} size={size} /> : <span className="g-disc rounded-full" style={{ width: size, height: size }} />}
     </span>
   );
 }

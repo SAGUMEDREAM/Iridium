@@ -21,7 +21,7 @@ import { change } from "../../pending";
 import { agentName, Avatar, cn, PeerFace, Tip, MenuPortal } from "../../ui";
 import { Marked, useAgentColor } from "../../colors";
 import { Face, MemberFace, MemberPic } from "./face";
-import { appPrefix, appPrefixAt, isAgent, localSession, recordOf } from "../../who";
+import { appPrefix, appPrefixAt, isAgent, localSession, personPattern, recordOf } from "../../who";
 import { nodeStateAhead } from "../../chats";
 import { ContextMark } from "../meters";
 import { mayAct, useMembers, useStates } from "./gate";
@@ -365,7 +365,7 @@ function MemberList({ id, intend, viewers, ask, script, inviteFirst, done }: { i
               key={r.member}
               of={r.member}
               name={r.name}
-              face={<Avatar src={r.avatar} name={r.name} size={16} />}
+              face={<Avatar src={r.avatar} name={r.name} size={16} pattern={personPattern(r.member)} />}
               call={speaks ? lent.call : undefined}
             />
           ))}
@@ -566,7 +566,7 @@ export function InviteBody({ id, done }: { id: string; done: () => void }) {
       {shown(app).map((l) => (
         <Menu.Item key={l.id} closeOnClick={false} disabled={members?.me === loginOf(app, l.id) || (apart(loginOf(app, l.id)) && byGroup(l))} onClick={() => (apart(loginOf(app, l.id)) ? entry(l) : setPeople(pressLogin(people, ids, idsOf, app, l.id, members?.me, apart)))} className={ITEM}>
           {check(isIn(app, l))}
-          <Avatar src={l.avatar} name={l.name} size={16} />
+          <Avatar src={l.avatar} name={l.name} size={16} pattern={personPattern(loginOf(app, l.id))} />
           <span className="min-w-0 flex-1 truncate">{l.name}</span>
         </Menu.Item>
       ))}

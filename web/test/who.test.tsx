@@ -13,7 +13,7 @@ import { betweenAgents, named } from "../src/chat/channel/folds";
 import { msgOf, quoteAt, userOf, type Msg } from "../src/chat/channel/lib";
 import { GroupView } from "../src/chat/channel/page";
 import { doneBefore, grouped, openAsks, ordered, senderOf } from "../src/chat/channel/rows";
-import { agentID, agentOfRecord, appPrefix, canOf, CAN_ALL, CAN_NODE, CAN_NONE, localSession, loginID, recordOf, who } from "../src/who";
+import { agentID, agentOfRecord, appPrefix, canOf, CAN_ALL, CAN_NODE, CAN_NONE, localSession, loginID, personPattern, recordOf, who } from "../src/who";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -49,6 +49,14 @@ describe("who", () => {
     // Words, not IDs of a node: as before.
     expect(who("local")).toMatchObject({ kind: "person", login: "local" });
     expect(who("system").kind).toBe("system");
+    // Default pattern face seed: canonical "<node>/<login>" for local and linked-node people alike; none for bots, agents, system, or bare words.
+    expect(personPattern("home/kumo")).toBe("home/kumo");
+    expect(personPattern("starfx/kumo")).toBe("starfx/kumo");
+    expect(personPattern("home/koishi/alice")).toBeUndefined();
+    expect(personPattern("otae/agent:k1")).toBeUndefined();
+    expect(personPattern("otae/*")).toBeUndefined();
+    expect(personPattern("local")).toBeUndefined();
+    expect(personPattern("system")).toBeUndefined();
   });
   test("IDs made here: whole, the same as the server's", () => {
     expect(agentID({ session: "s1" })).toBe("home/agent:s1");

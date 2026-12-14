@@ -228,7 +228,7 @@ function Face({ who, size }: { who: You | From; size: number }) {
   if (who.kind === "you") {
     if (who.system) return <SystemMark size={size} />;
     const d = deviceOf(who);
-    return <Avatar src={who.avatar} name={who.name} size={size} badge={d?.[0]} badgeSize={BADGE} badgeLabel={d && t(d[1])} />;
+    return <Avatar src={who.avatar} name={who.name} size={size} pattern={who.pattern} badge={d?.[0]} badgeSize={BADGE} badgeLabel={d && t(d[1])} />;
   }
   const badge = who.workflow ? <Badge icon={WorkflowIcon} size={BADGE} label={t("msg.workflow")} /> : <Badge icon={Bot} size={BADGE} label={t("msg.agent")} />;
   if (who.agent) {
@@ -250,7 +250,7 @@ function Face({ who, size }: { who: You | From; size: number }) {
     const faceId = who.session;
     return faceId ? <ChannelFace id={faceId} agent={"claude" as Agent} size={size} none={fallback} /> : fallback;
   }
-  return <Avatar src={who.avatar} name={who.name} size={size} type={who.type} badgeSize={BADGE} />;
+  return <Avatar src={who.avatar} name={who.name} size={size} pattern={who.pattern} type={who.type} badgeSize={BADGE} />;
 }
 
 /** One message of the user's side, QQ-like: the face beside it, the name above, yours on the right.

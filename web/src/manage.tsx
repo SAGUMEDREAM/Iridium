@@ -76,6 +76,7 @@ import { FaceShapeRows, SizeRows } from "./looks";
 import { setFun, useFun } from "./fun";
 import { setQuickQuote, useQuickQuote } from "./quickquote";
 import { oldText } from "./nodebadge";
+import { loginID, personPattern } from "./who";
 
 /** Where a secret made here (an invite's link) shows. */
 const HERE = "manage";
@@ -1070,7 +1071,7 @@ function MembersList({ logins, invites, invite }: { logins: Login[]; invites: Pe
           <ItemRow
             key={l.id}
             id={`l:${l.id}`}
-            face={<Avatar src={l.avatar} name={l.name} size={FACE} />}
+            face={<Avatar src={l.avatar} name={l.name} size={FACE} pattern={personPattern(`${l.app}/${l.id}`)} />}
             name={<span className="truncate">{l.name}</span>}
             line={
               <>
@@ -1323,11 +1324,11 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
           mine ? (
             // One's own: on its corner the device this page runs on, its messages' badge (profile.tsx).
             <span className="relative grid">
-              <AvatarKey label={t("term.avatar")} onClick={face.open} src={l.avatar} name={l.name} size={40} pattern={me?.id} />
+              <AvatarKey label={t("term.avatar")} onClick={face.open} src={l.avatar} name={l.name} size={40} pattern={personPattern(me?.id) ?? personPattern(member)} />
               <DeviceKey />
             </span>
           ) : (
-            <AvatarKey label={t("term.avatar")} onClick={face.open} src={l.avatar} name={l.name} size={40} />
+            <AvatarKey label={t("term.avatar")} onClick={face.open} src={l.avatar} name={l.name} size={40} pattern={personPattern(member)} />
           )
         }
         name={<Name id={l.id} name={l.name} fixed={!full && !mine} self={mine && !full} />}
@@ -1889,7 +1890,7 @@ function AppLoginRow({ a, l }: { a: App; l: Login }) {
     <>
       <ItemRow
         id={`${a.id}/${l.id}`}
-        face={<AvatarKey label={t("term.avatar")} onClick={face.open} src={l.avatar} name={l.name} size={FACE} />}
+        face={<AvatarKey label={t("term.avatar")} onClick={face.open} src={l.avatar} name={l.name} size={FACE} pattern={personPattern(loginID(l, [a]))} />}
         name={<span className="truncate">{l.name}</span>}
         line={<Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />}
         end={

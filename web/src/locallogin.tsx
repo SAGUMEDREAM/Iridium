@@ -12,6 +12,7 @@ import { useApps } from "./data";
 import { t, useLang } from "./i18n";
 import { errText, toast } from "./toast";
 import { Avatar, FaceChangeOver, IrMark } from "./ui";
+import { personPattern } from "./who";
 
 export function LocalLogin() {
   useLang();
@@ -152,7 +153,7 @@ export function LocalLogin() {
               onClick={() => void go({ login: l.id })}
               className="g-press flex h-10 items-center gap-2.5 rounded-md px-2 text-left text-sm text-ink hover:g-picked"
             >
-              <Avatar src={l.avatar} name={l.name} size={24} />
+              <Avatar src={l.avatar} name={l.name} size={24} pattern={personPattern(`${l.app}/${l.id}`)} />
               <span className="min-w-0 flex-1 truncate">{l.name}</span>
               {!l.bash && !l.admin && <span className="text-xs text-ink-3">{t("guest.tag")}</span>}
             </button>
