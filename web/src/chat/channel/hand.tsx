@@ -1859,8 +1859,10 @@ function HandDrillBar({
     if (next !== undefined) onAttach(next);
   });
 
+  // One server alone: its kinds straight away, no row of servers (none to choose among).
+  const only = servers.length === 1 ? servers[0] : undefined;
   // Hide only if there are literally no servers or agents to browse.
-  if (servers.length === 0) return null;
+  if (servers.length === 0 || (only && only.kinds.length === 0)) return null;
 
   return (
     <nav
@@ -1870,22 +1872,37 @@ function HandDrillBar({
     >
       <div className="no-bar flex max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain px-1 py-1">
         {drill.level === "recommended" &&
-          servers.map((s) => (
-            <button
-              key={s.id || "local"}
-              type="button"
-              data-drill-server={s.id || "local"}
-              onClick={() => onServer(s.id)}
-              className={DRILL_CHIP}
-            >
-              {s.id ? (
-                <PeerFace src={s.avatar} size={16} id={s.id} name={s.name} />
-              ) : (
-                <Server size={13} className="shrink-0 text-ink-3" aria-hidden />
-              )}
-              <span className="max-w-32 truncate">{s.name}</span>
-            </button>
-          ))}
+          (only
+            ? only.kinds.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  data-drill-agent={k}
+                  onPointerEnter={() => onPrefetchAgent(only.id, k)}
+                  onPointerDown={() => onPrefetchAgent(only.id, k)}
+                  onClick={() => onAgent(only.id, k)}
+                  className={DRILL_CHIP}
+                >
+                  <Logo agent={k} size={14} className="shrink-0" />
+                  <span className="truncate">{kindName(k)}</span>
+                </button>
+              ))
+            : servers.map((s) => (
+                <button
+                  key={s.id || "local"}
+                  type="button"
+                  data-drill-server={s.id || "local"}
+                  onClick={() => onServer(s.id)}
+                  className={DRILL_CHIP}
+                >
+                  {s.id ? (
+                    <PeerFace src={s.avatar} size={16} id={s.id} name={s.name} />
+                  ) : (
+                    <Server size={13} className="shrink-0 text-ink-3" aria-hidden />
+                  )}
+                  <span className="max-w-32 truncate">{s.name}</span>
+                </button>
+              )))}
 
         {drill.level === "server" && activeServer && (
           <>
@@ -1922,7 +1939,7 @@ function HandDrillBar({
               <ChevronLeft size={14} className="shrink-0 text-ink-3" aria-hidden />
               <span>{t("hand.recommended")}</span>
             </button>
-            {activeServer && (
+            {activeServer && !only && (
               <button type="button" data-drill-back="server" onClick={() => onServer(activeServer.id)} className={DRILL_BACK}>
                 {activeServer.id ? (
                   <PeerFace src={activeServer.avatar} size={16} id={activeServer.id} name={activeServer.name} />
