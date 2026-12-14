@@ -79,24 +79,36 @@ export function NodeLine({ node }: { node?: NodeInfo }) {
 /** A node's connection refused as of another version (NodeInfo.old), in a word. */
 export const oldText = (old: string) => t(old === "here" ? "link.oldHere" : "link.oldPeer");
 
-/** A group's mark (its server/folder icon) paired flush inline with its node's avatar, for a
- *  group of another Iridium's (kumo, 2026-12-13: side-by-side at full height instead of a tiny
- *  bottom-right corner badge). */
-export function NodeGroupMark({ node, children }: { node?: NodeInfo; children: ReactNode }) {
+/** A group's mark (its server/folder icon) with its linked node's avatar tucked at the lower-right
+ *  corner, optionally followed inline by a trailing mark such as the remote group's custom avatar
+ *  (kumo, 2026-12-14: [Server+node badge] when untitled, [Server+node badge] [group avatar] when
+ *  the remote group has its own avatar). */
+export function NodeGroupMark({ node, after, children }: { node?: NodeInfo; after?: ReactNode; children: ReactNode }) {
   if (!node) return <>{children}</>;
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1.5">
+  const badge = (
+    <span className="relative inline-grid size-4.5 shrink-0 place-items-center">
       {children}
       <Tip label={node.name}>
         <span
           role="img"
           aria-label={node.name}
           data-node={node.id}
-          className={cn("inline-grid shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !node.online && "opacity-50 grayscale")}
+          className={cn(
+            "absolute inline-grid shrink-0 overflow-hidden rounded-full transition-[opacity,filter] duration-(--dur-2)",
+            !node.online && "opacity-50 grayscale",
+          )}
+          style={{ right: -3, bottom: -2, background: "var(--row-bg, var(--paper))", boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}
         >
-          <PeerFace src={node.face} size={16} id={node.id} name={node.name} />
+          <PeerFace src={node.face} size={10} id={node.id} name={node.name} />
         </span>
       </Tip>
+    </span>
+  );
+  if (!after) return badge;
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5">
+      {badge}
+      {after}
     </span>
   );
 }

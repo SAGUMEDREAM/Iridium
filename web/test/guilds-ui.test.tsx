@@ -172,11 +172,15 @@ test("remote group opens its card with node badge, and folded group with peeking
   const baseTree = buildTree([], [], "");
   const tree = withNodes(
     baseTree,
-    [{ id: 49, name: "QGI", path: "", node: "otae" }],
+    [
+      { id: 49, name: "QGI", path: "", node: "otae" },
+      { id: 50, name: "Iridium", path: "", node: "otae", avatar: "/v1/internal/nodes/otae/avatar?src=g50" },
+    ],
     [
       { ...room, id: "otae/c1", workspace: 49, node: "otae", updatedAt: 10 },
       { ...room, id: "otae/c2", workspace: 49, node: "otae", updatedAt: 9 },
       { ...room, id: "otae/c3", workspace: 49, node: "otae", updatedAt: 8 },
+      { ...room, id: "otae/c4", workspace: 50, node: "otae", updatedAt: 7 },
     ],
   );
   await draw(
@@ -209,7 +213,13 @@ test("remote group opens its card with node badge, and folded group with peeking
   expect(infoBtn.className).toContain("cursor-pointer");
   const nodeAvatar = infoBtn.querySelector<HTMLElement>('[data-node="otae"]')!;
   expect(nodeAvatar).toBeTruthy();
-  expect(nodeAvatar.className).not.toContain("absolute");
+  expect(nodeAvatar.className).toContain("absolute");
+  expect(infoBtn.querySelector(".face-c")).toBeNull();
+  const avatarRow = host.querySelector<HTMLElement>('[data-flip="w:wotae/50"]')!;
+  const avatarInfoBtn = avatarRow.querySelector<HTMLButtonElement>(`button[aria-label="${t("group.infoOf", { name: "Iridium" })}"]`)!;
+  expect(avatarInfoBtn.querySelector(".lucide-server")).toBeTruthy();
+  expect(avatarInfoBtn.querySelector<HTMLElement>('[data-node="otae"]')?.className).toContain("absolute");
+  expect(avatarInfoBtn.querySelector<HTMLImageElement>(".face-c img")?.getAttribute("src")).toBe("/v1/internal/nodes/otae/avatar?src=g50");
   await act(async () => infoBtn.click());
   expect(document.body.textContent).toContain("Otae");
   expect(document.body.textContent).toContain(t("group.newChannel"));

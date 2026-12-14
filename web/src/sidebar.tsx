@@ -38,7 +38,7 @@ import { errText, toast } from "./toast";
 import { saveAsRole } from "./roles";
 import { canUseHost, useApps, useMachines, useMe, useSaidLine, useHostAccess, useUpdate } from "./data";
 import { jeb } from "./fun";
-import { agentName, ago, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needForMe, own, sessionStatusText, statusText, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, PopSurface } from "./ui";
+import { agentName, ago, Avatar, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needForMe, own, sessionStatusText, statusText, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, PopSurface } from "./ui";
 import { AppName } from "./appkey";
 import { change, clearChannelNeed, isMaking, MAKING, patchSessions, wasFlip } from "./pending";
 import { clearFavorites, inOpenFavorites, isFavorite, keepFavoriteRows, keptFavoriteRow, placeFavorite, setFavorite, setFavoritesColor, setFavoritesName, useFavorites, useFavoritesColor, useFavoritesName } from "./favorites";
@@ -1589,7 +1589,8 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
   const folderColors = useFolderColors();
   const color = groupColor || (root ? folderColors[root] : undefined);
   const tags: Tags | undefined = real && !remote ? { value: color, set: (c) => void api.patchGuild(id, { color: c as Color }).catch(failed) } : undefined;
-  const mark = <FolderMark server={id !== 0 && !!node} avatar={avatar} name={name} open={open} remote={!!remote} m={machine} color={color} off={away} className="text-ink-2" />;
+  const mark = <FolderMark server={id !== 0 && !!node} avatar={node ? undefined : avatar} name={name} open={open} remote={!!remote} m={machine} color={color} off={away} className="text-ink-2" />;
+  const groupAvatar = node && id !== 0 && avatar ? <Avatar src={avatar} name={name} size={18} className="face-c" /> : undefined;
   const items = [
     ...(id > 0 && !node ? [voice] : []),
     // Those hung under its sessions go with them (the server's cascade): counted, not sent. The way
@@ -1643,7 +1644,7 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
         icon={
           id !== 0 ? (
             <GroupKey g={{ id, name, root, avatar, editable: real && !scratch, m: machine, host, node, sessions, gone: folderGone, color, makes, browses: full }}>
-              <NodeGroupMark node={node}>{mark}</NodeGroupMark>
+              <NodeGroupMark node={node} after={groupAvatar}>{mark}</NodeGroupMark>
             </GroupKey>
           ) : (
             <NodeGroupMark node={node}>
