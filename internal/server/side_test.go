@@ -274,6 +274,24 @@ func TestSideRowDistinctFaces(t *testing.T) {
 	}
 }
 
+// In a shared channel, the approval must identify the requester even when another
+// agent spoke last. The per-channel nickname and the agent's own face travel together.
+func TestSideApprovalRequester(t *testing.T) {
+	list := []api.Session{
+		{ID: "room", Channel: true, Title: "Review",
+			Last:   &api.LastSaid{Session: "other", Nick: "Other", Color: api.ColorRed},
+			Agents: []api.ChannelAgent{{Session: "other"}, {Session: "worker", Nick: "Hana", Color: api.ColorBlue}}},
+		{ID: "worker", Agent: api.AgentClaude, WorkChannel: "room"},
+	}
+	tree := newSideTree(sideInput{list: list, byID: mapOf(list), faces: map[string]string{"worker": "v1"}})
+	req := (&Server{}).sideRequest(caller{}, api.Need{
+		ID: "ask:worker:1", Session: "worker", Kind: api.NeedAsk, Name: "Default", Card: &api.Card{Kind: "permission"},
+	}, tree)
+	if req.Channel != "room" || req.Agent != "Hana" || req.Harness != api.AgentClaude || req.Color != api.ColorBlue || req.Face != "/v1/internal/channels/worker/avatar?v=v1" {
+		t.Fatalf("approval attribution: %+v", req)
+	}
+}
+
 // A visible request keeps a folded channel only for its origin. A second agent can keep
 // the same channel for someone else without making it appear twice in their inbox.
 func TestSideWaitingOwners(t *testing.T) {
@@ -474,12 +492,12 @@ func TestChannelNeedScopedRecipients(t *testing.T) {
 	}
 	for _, target := range []string{alice, bob} {
 		r := rowFor(target)
-		if r == nil || !r.Asked || !r.Mine || r.Lamp != api.StatusWaiting || r.Needs != "confirm deploy" {
+		if r == nil || !r.NeedsMe || !r.Asked || !r.Mine || r.Lamp != api.StatusWaiting || r.Needs != "confirm deploy" {
 			t.Fatalf("%s side row = %+v, want waiting/asked/mine", target, r)
 		}
 	}
 	cr := rowFor(carol)
-	if cr == nil || cr.Asked || cr.Mine || cr.Lamp == api.StatusWaiting || cr.Needs != "confirm deploy" || len(cr.NeedsNames) < 2 {
+	if cr == nil || cr.NeedsMe || cr.Asked || cr.Mine || cr.Lamp == api.StatusWaiting || cr.Needs != "confirm deploy" || len(cr.NeedsNames) < 2 {
 		t.Fatalf("carol side row = %+v, want visible non-amber non-mine with NeedsNames", cr)
 	}
 

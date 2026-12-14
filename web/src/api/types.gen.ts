@@ -3590,6 +3590,7 @@ export interface ShellOutput {
  * Iridium's own from it too: one way of telling them.
  */
 export interface Side {
+  nodeName?: string; // the server's own name, independent of a local window title
   /**
    * Needs: the rows waiting on the caller (an ask of its agent, or of one at work for it), and
    * Asks: the asks of no row (an app pairing, a secret), counted.
@@ -3634,6 +3635,10 @@ export interface SideRequest {
   channel?: string;
   name?: string;
   agent?: string;
+  harness?: Agent;
+  nodeName?: string; // when the agent runs on another node
+  face?: string;
+  color?: Color;
   summary?: string;
   allow?: string;
   deny?: string;
@@ -3682,6 +3687,7 @@ export interface SideRow {
    * Needs: a channel's one-line "needs you" note, if set.
    */
   needs?: string;
+  needsMe?: boolean; // this note targets the caller, independently of mentions and approvals
   /**
    * NeedsNames: display names of the people a channel's Needs targets (for non-targets: "需要 xxx").
    */

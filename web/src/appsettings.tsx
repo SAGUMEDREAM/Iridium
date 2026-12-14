@@ -7,7 +7,7 @@ import { type ComponentType, type ReactNode, useEffect, useRef, useState } from 
 import { t, useLang } from "./i18n";
 import { ask, onShortcutError, type AppServer, type AppShortcuts, type AppState } from "./irapp";
 import { ItemRow } from "./itemrow";
-import { Field, SureFoot } from "./rows";
+import { Field, SureFoot, Unfold } from "./rows";
 import { Segmented } from "./segmented";
 import { cn, IconKey, SureKey, Switch, Tip } from "./ui";
 
@@ -261,8 +261,34 @@ export function AppSettingsPage({
         </Field>
         {app.os === "darwin" && (
           <Field label={t("app.hideDock")}>
-            <Switch label={t("app.hideDock")} on={!!app.hideDock} onChange={(v) => ask("hidedock", v ? "on" : "off")} />
+            <Switch
+              label={t("app.hideDock")}
+              on={!!app.hideDock && app.menuBarIcon !== false}
+              disabled={app.menuBarIcon === false}
+              onChange={(v) => ask("hidedock", v ? "on" : "off")}
+            />
           </Field>
+        )}
+        {app.os === "darwin" && typeof app.menuBarIcon === "boolean" && (
+          <>
+            <Field label={t("app.menuBarIcon")}>
+              <Switch label={t("app.menuBarIcon")} on={app.menuBarIcon} onChange={(v) => ask("menubar", v ? "show" : "hide")} />
+            </Field>
+            <Unfold open={app.menuBarIcon}>
+              <Field label={t("app.menuBarBadge")}>
+                <Segmented
+                  label={t("app.menuBarBadge")}
+                  value={app.menuBarBadge || "number"}
+                  onChange={(v) => ask("menubar", v)}
+                  items={[
+                    { v: "number", label: t("app.badgeNumber") },
+                    { v: "dot", label: t("app.badgeDot") },
+                    { v: "off", label: t("app.keyOff") },
+                  ].map((it) => ({ ...it, icon: <span className="text-xs whitespace-nowrap">{it.label}</span> }))}
+                />
+              </Field>
+            </Unfold>
+          </>
         )}
         {app.os === "darwin" && (
           <Field label={t("app.accessibility")}>

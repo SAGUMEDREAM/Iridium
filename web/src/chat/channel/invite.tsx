@@ -185,7 +185,7 @@ export function AddAgents({ id, wake, setWake, done, tabs = [] }: { id: string; 
         // As wide as the menu is without it: the row pages (PagedRow), it does not widen the menu.
         // Room round the keys for a picked one's hairline and shadow, which a scroller clips (kumo,
         // 2026-11-30): padded, and as much taken back outside.
-        <PagedRow className="-mx-1 -mt-1 w-0 min-w-[calc(100%+0.5rem)]" row="gap-1 px-1 pt-1 pb-2" picked={picked}>
+        <PagedRow className="-mx-1 -mt-1 w-0 min-w-[calc(100%+0.5rem)]" row="gap-1 px-1 pt-1 pb-2" picked={picked} labels={{ back: t("row.back"), on: t("row.on") }}>
           {host && (
             <button type="button" aria-pressed={!tab} onClick={() => setPicked("")} className={CHIP} {...ahead(intend)}>
               <MachineFace m={host} size={14} />

@@ -1,0 +1,114 @@
+// A corner notification is a local app page. Only an explicit click on the card opens a
+// conversation. A decision always names the card that was visible at the time of the click.
+import { ChevronRight, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Color, SideRow } from "../api/types.gen";
+import { Choice } from "../choice";
+import { Marked } from "../marked";
+import { IconKey } from "../ui";
+import { ask, followTheme, onAnswer, whenReady } from "./bridge";
+import { SideFace } from "./sideface";
+import { useWords, w } from "./words";
+
+type NoticeState = {
+  serial: number;
+  more: number;
+  busy: boolean;
+  failed: boolean;
+  notice: {
+    title: string;
+    node: string;
+    nodeFace?: string;
+    agent?: string;
+    color?: Color;
+    row: SideRow;
+    text: string;
+    quick?: boolean;
+    waiting?: boolean;
+  };
+};
+
+function send(op: string, serial?: number) {
+  ask("ir:notice:" + JSON.stringify({ op, serial }));
+}
+
+export function Notice() {
+  useWords();
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [st, setState] = useState<NoticeState>();
+  useEffect(() => {
+    const stop = onAnswer((d) => {
+      if (!d.notice || typeof d.serial !== "number") return;
+      followTheme(d);
+      setState(d as NoticeState);
+    });
+    whenReady(() => send("hello"));
+    return stop;
+  }, []);
+  const serial = st?.serial;
+  useLayoutEffect(() => {
+    if (!serial || !cardRef.current) return;
+    const height = Math.ceil(cardRef.current.getBoundingClientRect().height);
+    ask("ir:notice:" + JSON.stringify({ op: "ready", serial, height }));
+  }, [serial, st?.notice.text]);
+  useEffect(() => {
+    if (!serial) return;
+    const dismiss = (e: KeyboardEvent) => {
+      if (e.key === "Escape") send("dismiss", serial);
+    };
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, [serial]);
+
+  if (!st) return null;
+  const { notice: card, more, busy, failed } = st;
+  const open = () => send("open", serial);
+  return (
+    <div key={serial} ref={cardRef} className="relative flex flex-col gap-3 bg-paper p-3.5 text-ink select-none">
+      <IconKey className="absolute top-2 right-2 z-10" label={w("关闭")} onClick={() => send("dismiss", serial)}>
+        <X size={15} />
+      </IconKey>
+      <button type="button" onClick={open} className="g-press flex flex-col gap-3 rounded-md px-1 pt-0.5 text-left">
+        <span className="flex w-full items-center gap-3 pr-7">
+          <SideFace row={card.row} srv={{ title: card.node, face: card.nodeFace }} />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate text-sm font-semibold">
+              <Marked inline color={card.title === card.agent ? card.color : card.row.color}>{card.title || w("未命名")}</Marked>
+            </span>
+            <span className="truncate text-xs text-ink-3">
+              {card.node}
+              {card.agent && card.agent !== card.title && (
+                <> · <Marked inline color={card.color} className="text-ink-2">{card.agent}</Marked></>
+              )}
+            </span>
+          </span>
+        </span>
+        <span className="line-clamp-4 w-full text-sm leading-5 wrap-anywhere text-ink-2">{card.text}</span>
+      </button>
+      <div className="flex shrink-0 items-center gap-1">
+        <span className="flex h-9 min-w-0 items-center gap-1.5 px-1.5 text-xs text-ink-2">
+          <span className="size-1.5 shrink-0 rounded-full bg-need" />
+          {card.quick ? (
+            <button type="button" onClick={open} className="g-press flex h-9 items-center gap-1 hover:text-ink">
+              {w("查看")} <ChevronRight size={13} />
+            </button>
+          ) : w("需要你")}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-xs text-ink-3" role="status">
+          {failed ? <span className="text-err">{w("操作失败")}</span> : more > 0 && w("还有 {n} 项", { n: more })}
+        </span>
+        {card.quick ? (
+          <Choice
+            className="max-w-[48%] gap-1 [&>button]:h-9 [&>button]:rounded-lg [&>button]:px-2 [&>button]:text-sm"
+            no={{ children: w("拒绝"), disabled: busy, onClick: () => send("deny", serial) }}
+            go={{ children: w("批准"), disabled: busy, onClick: () => send("allow", serial) }}
+          />
+        ) : (
+          <button type="button" onClick={open} className="g-press g-picked h-9 rounded-lg px-4 text-sm font-medium">
+            {card.waiting ? w("打开频道") : w("打开")}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

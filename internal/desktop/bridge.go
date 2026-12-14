@@ -100,13 +100,18 @@ func css(style string) string {
 
 // replies go to the pages in order, one at a time, off the main thread: a page's Eval waits for
 // it, and the main thread must not.
-var replies struct {
+type replyQueue struct {
 	once sync.Once
 	ch   chan func()
 }
 
+var replies replyQueue
+
 // reply hands the page an "ir-app" event with v as its detail.
-func reply(p *mygo.Page, v any) {
+func reply(p *mygo.Page, v any) { replies.send(p, v) }
+
+// Notifications run on a separate queue so an unresponsive server page cannot delay them.
+func (replies *replyQueue) send(p *mygo.Page, v any) {
 	if p == nil {
 		return
 	}
@@ -203,7 +208,7 @@ func (u *ui) menuBar() *mygo.Menu {
 	}
 	if runtime.GOOS != "darwin" {
 		file := []*item{
-			{Label: say("客户端设置"), Accelerator: "CmdOrCtrl+,", Click: click(func() { go u.openAppSettings("") })},
+			{Label: say("APP 设置"), Accelerator: "CmdOrCtrl+,", Click: click(func() { go u.openAppSettings("") })},
 			{Label: say("收件箱与收藏"), Accelerator: "CmdOrCtrl+Shift+I", Click: click(func() { go u.openHub("") })},
 			{Label: say("添加服务器…"), Accelerator: "CmdOrCtrl+N", Click: click(func() { go u.showHome("add") })},
 			closeItem,
@@ -214,7 +219,7 @@ func (u *ui) menuBar() *mygo.Menu {
 	return mygo.NewMenu([]*item{
 		{Label: "Iridium", Submenu: []*item{
 			{Role: mygo.RoleAbout}, mygo.Separator(),
-			{Label: say("客户端设置…"), Accelerator: "CmdOrCtrl+,", Click: click(func() { go u.openAppSettings("") })},
+			{Label: say("APP 设置…"), Accelerator: "CmdOrCtrl+,", Click: click(func() { go u.openAppSettings("") })},
 			{Label: say("辅助功能授权…"), Click: click(showAccessibility)}, mygo.Separator(),
 			{Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide}, mygo.Separator(),
 			{Role: mygo.RoleQuit},

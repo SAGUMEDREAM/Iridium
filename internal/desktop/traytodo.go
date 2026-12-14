@@ -9,21 +9,19 @@ import (
 	"math"
 	"runtime"
 	"strconv"
-	"sync"
+
+	"github.com/egoist/mygo"
 )
 
-// The tray's 待办 (otae-c #1146, #1148): while something needs me at any of the Iridiums the app
-// reads (each one's side: its 需要你 rows and its asks of no row, as the sidebar's 待办 key counts
-// them): on macOS, the count is shown as a number next to the clean menu bar icon (no dot); on
-// Windows and Linux, a dot is drawn on the tray icon and 待办 N appears in the tray panel/menu.
-
+// The rail counts all items waiting on this person even when the tray is hidden.
 type trayTodoState struct {
-	sync.Mutex
-	n      int
-	base   []byte // the tray's icon without the dot
-	tmpl   bool   // base is a template: the dot its colour, tinted with it
-	dotted bool   // the icon has the dot
-	title  string // macOS status bar title (" N", "" when 0)
+	n int // protected by ui.mu
+
+	// Only the main thread touches the native item and its drawing state.
+	base         []byte
+	badge        string
+	dotted, dark bool
+	title        string
 }
 
 // trayTodoTitle formats the macOS menu bar title beside the icon when todo items exist.
@@ -37,32 +35,26 @@ func trayTodoTitle(n int) string {
 	return " " + strconv.Itoa(n)
 }
 
-// apply records n and computes what tray visual update is needed (title on macOS, dotted icon elsewhere).
-func (s *trayTodoState) apply(n int, mac, hasTray bool) (was int, setTitle *string, setIcon []byte, tmpl bool) {
-	s.Lock()
-	defer s.Unlock()
-	was = s.n
-	s.n = n
-	if !hasTray {
-		return was, nil, nil, false
+// apply returns only the changes to the native item. A coloured dot needs a non-template
+// image. Switch back to the original template as soon as the dot goes away.
+func (s *trayTodoState) apply(n int, mac, dark bool) (setTitle *string, setIcon []byte, tmpl bool) {
+	title := ""
+	if mac && s.badge != "dot" && s.badge != "off" {
+		title = trayTodoTitle(n)
 	}
-	if mac {
-		want := trayTodoTitle(n)
-		if s.title != want {
-			s.title = want
-			setTitle = &want
-		}
-		return was, setTitle, nil, false
+	if title != s.title {
+		s.title = title
+		setTitle = &title
 	}
-	on := n > 0
-	if s.base != nil && s.dotted != on {
-		s.dotted = on
+	on := n > 0 && (!mac || s.badge == "dot")
+	if on != s.dotted || (on && mac && dark != s.dark) {
+		s.dotted, s.dark = on, dark
 		if on {
-			return was, nil, dotted(s.base, s.tmpl), s.tmpl
+			return setTitle, dotted(s.base, mac, dark), false
 		}
-		return was, nil, s.base, s.tmpl
+		return setTitle, s.base, mac
 	}
-	return was, nil, nil, false
+	return setTitle, nil, false
 }
 
 // todoAmber is --need (web/src/styles.css), oklch(0.78 0.15 72).
@@ -70,8 +62,8 @@ var todoAmber = color.NRGBA{242, 166, 53, 255}
 
 // todoN is the count as the tray has it now.
 func (u *ui) todoN() int {
-	u.todo.Lock()
-	defer u.todo.Unlock()
+	u.mu.Lock()
+	defer u.mu.Unlock()
 	return u.todo.n
 }
 
@@ -91,37 +83,84 @@ func (u *ui) todoCount() int {
 	return n
 }
 
-// todoTell takes the count again: updates the macOS menu bar number or the non-macOS icon dot and
-// redraws the tray menu/panel when the count changed.
+// syncTray runs on the UI thread on startup and when the menu bar preferences change.
+func (u *ui) syncTray(c Config) {
+	mac := runtime.GOOS == "darwin"
+	u.mu.Lock()
+	t := u.tray
+	if mac && c.HideMenuBarIcon {
+		u.tray = nil
+		u.mu.Unlock()
+		if t != nil {
+			t.Destroy()
+		}
+		return
+	}
+	u.mu.Unlock()
+	if t == nil {
+		path := "assets/tray.png"
+		if mac {
+			path = "assets/tray-mac.png"
+		}
+		icon, _ := assets.ReadFile(path)
+		var err error
+		t, err = mygo.NewTray(mygo.TrayOptions{ID: "iridium", Icon: icon, IconIsTemplate: mac, ToolTip: "Iridium"})
+		if err != nil {
+			appLog()("tray: %v", err)
+			return
+		}
+		if runtime.GOOS != "linux" {
+			t.OnClick(func() { u.trayClick(t, false) })
+			t.OnRightClick(func() { u.trayClick(t, true) })
+		}
+		if mac {
+			t.OnAppearanceChange(u.paintTray)
+		}
+		u.mu.Lock()
+		u.tray = t
+		u.todo = trayTodoState{n: u.todo.n, base: icon}
+		u.mu.Unlock()
+	}
+	u.todo.badge = c.MenuBarBadge
+	u.paintTray()
+}
+
+func (u *ui) paintTray() {
+	u.mu.Lock()
+	t, n := u.tray, u.todo.n
+	u.mu.Unlock()
+	if t == nil {
+		return
+	}
+	mac := runtime.GOOS == "darwin"
+	title, icon, tmpl := u.todo.apply(n, mac, mac && u.todo.badge == "dot" && t.Dark())
+	if title != nil {
+		t.SetTitle(*title)
+	}
+	if icon != nil {
+		_ = t.SetIcon(icon, tmpl)
+	}
+}
+
 func (u *ui) todoTell() {
 	n := u.todoCount()
 	u.mu.Lock()
-	t := u.tray
+	changed := n != u.todo.n && u.tray != nil
+	u.todo.n = n
 	u.mu.Unlock()
-	was, setTitle, setIcon, tmpl := u.todo.apply(n, runtime.GOOS == "darwin", t != nil)
-	if setTitle != nil {
-		t.SetTitle(*setTitle)
+	if !changed {
+		return
 	}
-	if setIcon != nil {
-		_ = t.SetIcon(setIcon, tmpl)
-	}
-	if n != was {
+	mygo.RunOnMain(u.paintTray)
+	if runtime.GOOS != "darwin" {
 		c, _ := loadConfig()
 		u.drawMenu(c)
 	}
 }
 
-// trayIconSet keeps the tray's icon as it was made (no dot, empty title): todoTell updates it.
-func (u *ui) trayIconSet(icon []byte, tmpl bool) {
-	u.todo.Lock()
-	u.todo.base, u.todo.tmpl, u.todo.dotted, u.todo.title = icon, tmpl, false, ""
-	u.todo.Unlock()
-}
-
-// dotted is icon (a PNG) with a dot at its top right, a ring cut out round it so that it stands
-// apart from the mark: amber, or on a template (mono) opaque, the menu bar tinting it as the mark.
-// icon as it is if it is no PNG.
-func dotted(icon []byte, mono bool) []byte {
+// dotted cuts a transparent ring around the dot. On macOS tint the mark to match
+// the menu bar itself, which can differ from the app's colour scheme.
+func dotted(icon []byte, mac, dark bool) []byte {
 	src, err := png.Decode(bytes.NewReader(icon))
 	if err != nil {
 		return icon
@@ -134,8 +173,13 @@ func dotted(icon []byte, mono bool) []byte {
 	gap := w * 0.06 // the ring cut round it
 	cx, cy := w-r-w*0.02, r+w*0.02
 	ink := todoAmber
-	if mono {
-		ink = color.NRGBA{0, 0, 0, 255}
+	if mac {
+		ink = color.NRGBA{255, 59, 48, 255}
+		foreground := color.Black
+		if dark {
+			foreground = color.White
+		}
+		draw.DrawMask(out, b, image.NewUniform(foreground), image.Point{}, src, b.Min, draw.Src)
 	}
 	for y := 0; y < b.Dy(); y++ {
 		for x := 0; x < b.Dx(); x++ {

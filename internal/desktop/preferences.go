@@ -152,6 +152,23 @@ func (u *ui) setDND(on bool) {
 	}
 }
 
+func (u *ui) setMenuBar(arg string) {
+	var change func(*Config)
+	switch arg {
+	case "show", "hide":
+		change = func(c *Config) { c.HideMenuBarIcon = arg == "hide" }
+	case "number", "dot", "off":
+		change = func(c *Config) { c.MenuBarBadge = arg }
+	default:
+		return
+	}
+	if c, err := updateConfig(change); err == nil {
+		mygo.RunOnMain(func() { u.syncTray(c) })
+		u.syncDock()
+		u.tellAppState(c)
+	}
+}
+
 func (u *ui) watchDock(w *mygo.Window) {
 	if runtime.GOOS != "darwin" {
 		return
@@ -167,7 +184,8 @@ func (u *ui) syncDock() {
 	}
 	c, _ := loadConfig()
 	policy := mygo.ActivationPolicyRegular
-	if c.HideDock {
+	// Keep the Dock available when there is no menu bar icon to reopen the app.
+	if c.HideDock && !c.HideMenuBarIcon {
 		u.mu.Lock()
 		ws := append([]*mygo.Window{}, u.wins...)
 		u.mu.Unlock()

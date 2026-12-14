@@ -232,6 +232,7 @@ func (u *ui) showServerThen(address, link string, before func(*mygo.Page)) {
 				_ = p.LoadURL(themed(link))
 			}
 		}
+		w.Restore()
 		w.Show()
 		w.Focus()
 		return
@@ -299,6 +300,7 @@ func (u *ui) showPane(m *mainWin, address string, p *pane) {
 	}
 	m.win.SetTitle(title)
 	u.railRefresh()
+	m.win.Restore()
 	m.win.Show()
 	m.win.Focus()
 	p.view.Load().Focus()
@@ -318,6 +320,7 @@ func (u *ui) showHome(view string) {
 	reply(m.home.page(), map[string]any{"view": view})
 	m.win.SetTitle("Iridium")
 	u.railRefresh()
+	m.win.Restore()
 	m.win.Show()
 	m.win.Focus()
 	m.home.view.Load().Focus()

@@ -114,23 +114,14 @@ func (u *ui) focusedChannel(server, channel string) bool {
 	return err == nil && strings.HasPrefix(route, "/s/") && id == channel
 }
 
-func requestIDs(requests []api.SideRequest) []string {
-	ids := make([]string, 0, len(requests))
-	for _, r := range requests {
-		ids = append(ids, r.ID)
-	}
-	return ids
-}
-
 func (u *ui) sideAlerts(address string, side api.Side) {
 	cfg, _ := loadConfig()
 	s := cfg.server(address)
 	if s == nil {
 		return
 	}
-	if side.Requests != nil {
-		u.approvalsSaid(address, requestIDs(side.Requests))
-	}
+	// The wire omits an empty list when the last request disappears.
+	u.approvalsSaid(address, cfg)
 	items := u.mentions.observe(address, side.Mentions)
 	if len(items) == 0 || cfg.DoNotDisturb || s.MentionReminder == "badge" || s.MentionReminder == "silent" {
 		return
@@ -168,7 +159,7 @@ func (u *ui) notifyMentions(address string, titles map[string]string, items []ap
 		}
 		n := mygo.NewNotification(mygo.NotificationOptions{
 			ID:    mentionTarget{address, m.Channel, m.Seq}.id(),
-			Title: serverName(*s) + " · " + cmp.Or(titles[m.Channel], say("未命名")),
+			Title: cmp.Or(current.Side.NodeName, serverName(*s)) + " · " + cmp.Or(titles[m.Channel], say("未命名")),
 			Body:  cmp.Or(body, say("提及")),
 		})
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

@@ -88,7 +88,7 @@ func (u *ui) allRequests(c Config) []trayRequest {
 		}
 		name := serverName(s)
 		for _, r := range at.Side.Requests {
-			out = append(out, trayRequest{SideRequest: r, address: s.URL, server: name})
+			out = append(out, trayRequest{SideRequest: r, address: s.URL, server: cmp.Or(at.Side.NodeName, name)})
 		}
 	}
 	slices.SortStableFunc(out, func(a, b trayRequest) int { return cmp.Compare(a.CreatedAt, b.CreatedAt) })
@@ -202,10 +202,10 @@ func (u *ui) decideRequest(r trayRequest, allow bool, done func(error)) {
 				}
 				u.side.sides[r.address] = at
 			}
-			reqs := at.Side.Requests
 			u.side.Unlock()
 			if i >= 0 {
-				u.approvalsSaid(r.address, requestIDs(reqs))
+				c, _ := loadConfig()
+				u.approvalsSaid(r.address, c)
 				u.railRefresh()
 				u.todoTell()
 			}

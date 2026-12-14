@@ -26,6 +26,7 @@ func (u *ui) hubState(c Config, tab string) map[string]any {
 		"os":      runtime.GOOS,
 		"theme":   theme,
 		"lang":    c.Lang,
+		"pinned":  c.HubPinned,
 		"servers": u.sidePayload(c, u.railOrder(c)),
 	}
 	if tab != "" {
@@ -88,6 +89,7 @@ func (u *ui) openHub(tab string) {
 			c, _ := loadConfig()
 			reply(p.Page(), u.hubState(c, tab))
 		}
+		h.win.Restore()
 		h.win.Show()
 		h.win.Focus()
 		if v := h.view.Load(); v != nil {
@@ -99,7 +101,7 @@ func (u *ui) openHub(tab string) {
 	p := &pane{name: hubName}
 	opts := bare(mygo.WindowOptions{
 		Title: say("收件箱与收藏"), Width: 420, Height: 680, MinWidth: 320, MinHeight: 420,
-		Content: p.content(),
+		Content: p.content(), AlwaysOnTop: c.HubPinned,
 	})
 	if runtime.GOOS != "darwin" {
 		opts.AutoHideMenuBar = true
@@ -185,6 +187,7 @@ func (u *ui) openHub(tab string) {
 func (u *ui) hubAsk(p *mygo.Page, raw string) {
 	var a struct {
 		Op     string   `json:"op"`
+		Pinned bool     `json:"pinned"`
 		Server string   `json:"server"`
 		ID     string   `json:"id"`
 		IDs    []string `json:"ids"`
@@ -199,6 +202,16 @@ func (u *ui) hubAsk(p *mygo.Page, raw string) {
 	if a.Op == "hello" {
 		c, _ := loadConfig()
 		reply(p, u.hubState(c, ""))
+		return
+	}
+	if a.Op == "pin" {
+		if p == nil || p != u.hubPage() || p.Window() == nil {
+			return
+		}
+		if c, err := updateConfig(func(c *Config) { c.HubPinned = a.Pinned }); err == nil {
+			p.Window().SetAlwaysOnTop(c.HubPinned)
+			reply(p, map[string]bool{"pinned": c.HubPinned})
+		}
 		return
 	}
 	if a.Op == "read-all" {

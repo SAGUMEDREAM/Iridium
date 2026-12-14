@@ -7,8 +7,6 @@
 // It writes only its own sideways scroll (the browser's smooth scroll; at once with reduced motion).
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { t } from "./i18n";
-import { reduced } from "./motion";
 import { cn } from "./ui";
 
 /** What a paging key takes of the row's edge: the row's padding, the key, a little air. */
@@ -79,7 +77,14 @@ const spanOf = (el: HTMLElement): Span => ({ left: el.offsetLeft, right: el.offs
 /** The row: children, its keys (each a direct child; the one picked aria-pressed). className: its
  *  place (the wrapper's size and margins); row: the scroller's own (its padding, its gap). picked:
  *  what is picked, to bring it into view as it changes. */
-export function PagedRow({ className, row, picked, children }: { className?: string; row?: string; picked?: string; children: ReactNode }) {
+export function PagedRow({ className, row, picked, labels, whole, children }: {
+  className?: string;
+  row?: string;
+  picked?: string;
+  labels: { back: string; on: string };
+  whole?: boolean;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [edge, setEdge] = useState({ back: false, on: false });
   // Room after the last key (rowLast): the last page, too, starts with one whole.
@@ -88,9 +93,20 @@ export function PagedRow({ className, row, picked, children }: { className?: str
   const look = () => {
     const el = ref.current;
     if (!el) return;
-    const e = rowEdges(viewOf(el));
+    const v = viewOf(el);
+    const e = rowEdges(v);
     setEdge((x) => (x.back === e.back && x.on === e.on ? x : e));
     const keys = keysOf(el);
+    const spans = keys.map(spanOf);
+    // Leave partial keys for the next page. Clip their hit area too, keeping the
+    // shadow of the last whole key within the gap.
+    if (whole) {
+      const first = spans.find((s) => s.left >= v.at + (e.back ? KEY_ROOM : 0) - 1);
+      const last = spans.findLast((s) => s.right <= v.at + v.width - (e.on ? KEY_ROOM : 0) + 1);
+      const left = first && e.back ? first.left - v.at - 2 : 0;
+      const right = last && e.on ? v.width + v.at - last.right - 2 : 0;
+      el.style.clipPath = first && last && first.left <= last.left ? `inset(0 ${right}px 0 ${left}px)` : "";
+    }
     const last = keys.at(-1);
     if (!last) return;
     const end = last.offsetLeft + last.offsetWidth;
@@ -98,11 +114,11 @@ export function PagedRow({ className, row, picked, children }: { className?: str
     const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
     const pad = el.scrollWidth - (spacer ? spacer.offsetLeft + spacer.offsetWidth : end);
     const natural = end + pad - el.clientWidth;
-    const want = Math.max(0, Math.round(rowLast(keys.map(spanOf), natural) - natural));
+    const want = Math.max(0, Math.round(rowLast(spans, natural) - natural));
     const w = want > 0 ? want - gap : 0;
     setTail((x) => (Math.abs(x - w) < 1 ? x : Math.max(0, w)));
   };
-  const go = (to: number, now?: boolean) => ref.current?.scrollTo({ left: to, behavior: now || reduced() ? "instant" : "smooth" });
+  const go = (to: number, now?: boolean) => ref.current?.scrollTo({ left: to, behavior: now ? "instant" : "auto" });
   // The one picked into view: at once as the row first has it and its width (a popup's is laid out
   // after its first draw; the computers come after the page), gliding as picking changes. shown: the pick last brought into view.
   const shown = useRef<{ pick?: string } | null>(null);
@@ -142,18 +158,18 @@ export function PagedRow({ className, row, picked, children }: { className?: str
   // The edges with more past them fade under their key.
   const fade = (more: boolean) => (more ? "transparent 24px, #000 36px" : "#000 0px");
   const mask = `linear-gradient(to right, ${fade(edge.back)}, #000 calc(100% - 36px), ${edge.on ? "transparent calc(100% - 24px)" : "#000 100%"})`;
-  const style: CSSProperties = { maskImage: mask, WebkitMaskImage: mask };
+  const style: CSSProperties = whole ? { scrollPaddingLeft: KEY_ROOM } : { maskImage: mask, WebkitMaskImage: mask };
   const key = "g-press absolute top-1 grid size-7 place-items-center rounded-md text-ink-2 outline-none transition-opacity duration-(--dur-1) hover:g-picked hover:text-ink focus-visible:g-picked pointer-coarse:size-9";
   return (
     <div className={cn("relative", className)}>
-      <div ref={ref} onScroll={look} style={style} className={cn("no-bar relative flex overflow-x-auto", row)}>
+      <div ref={ref} onScroll={look} style={style} className={cn("no-bar relative flex overflow-x-auto scroll-smooth [[data-ir-switching]_&]:scroll-auto", whole && "snap-x snap-mandatory [&>button]:snap-start", row)}>
         {children}
         {tail > 0 && <span data-tail aria-hidden className="shrink-0" style={{ width: tail }} />}
       </div>
-      <button type="button" aria-label={t("row.back")} tabIndex={edge.back ? 0 : -1} inert={!edge.back || undefined} onClick={() => page(-1)} className={cn(key, "left-1", !edge.back && "opacity-0")}>
+      <button type="button" aria-label={labels.back} tabIndex={edge.back ? 0 : -1} inert={!edge.back || undefined} onClick={() => page(-1)} className={cn(key, "left-1", !edge.back && "opacity-0")}>
         <ChevronLeft size={15} />
       </button>
-      <button type="button" aria-label={t("row.on")} tabIndex={edge.on ? 0 : -1} inert={!edge.on || undefined} onClick={() => page(1)} className={cn(key, "right-1", !edge.on && "opacity-0")}>
+      <button type="button" aria-label={labels.on} tabIndex={edge.on ? 0 : -1} inert={!edge.on || undefined} onClick={() => page(1)} className={cn(key, "right-1", !edge.on && "opacity-0")}>
         <ChevronRight size={15} />
       </button>
     </div>

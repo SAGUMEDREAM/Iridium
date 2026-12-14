@@ -2,294 +2,303 @@ package desktop
 
 import (
 	"cmp"
-	"fmt"
+	"encoding/json"
 	"runtime"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
-	mui "github.com/egoist/mygo/ui"
+	"github.com/kumoSleeping/iridium/internal/api"
 )
-
-// Native corner approval popup: rendered directly by the desktop app with mygo/ui from the
-// background "side" stream (side.Requests) and answered via standard server APIs (sendDecision).
-// The server web app has zero knowledge of this window (no /#/approve route, no approvalRequests).
 
 const approveW, approveH = 360, 212
 
-// approvalQueue tracks pending approvals per Iridium so one native corner popup opens at a time.
+// A corner card is independent of the server's web page. Its actions refer only to the
+// current item; the app looks up the decision options again before sending one.
+type cornerCard struct {
+	key      requestKey
+	request  trayRequest
+	Title    string      `json:"title"`
+	Node     string      `json:"node"`
+	NodeFace string      `json:"nodeFace,omitempty"`
+	Agent    string      `json:"agent,omitempty"`
+	Color    api.Color   `json:"color,omitempty"`
+	Row      api.SideRow `json:"row"`
+	Text     string      `json:"text"`
+	Quick    bool        `json:"quick,omitempty"`
+	Waiting  bool        `json:"waiting,omitempty"`
+}
+
+// cards takes a complete snapshot, including the empty one when the last request is gone.
+// Never infer the owner of a request from the channel's latest speaker.
+func (s *sideState) cards(server Server) []cornerCard {
+	addr := server.URL
+	at := s.sides[addr]
+	node := cmp.Or(at.Side.NodeName, serverName(server))
+	var cards []cornerCard
+	for _, r := range at.Side.Requests {
+		req := trayRequest{SideRequest: r, address: addr, server: node}
+		row := api.SideRow{Title: r.Agent, Agent: r.Harness, Face: r.Face}
+		if row.Face == "" && row.Agent == "" {
+			for _, ch := range at.Side.Needs {
+				if ch.ID == r.Channel {
+					row = ch
+					break
+				}
+			}
+		}
+		agent := r.Agent
+		if r.NodeName != "" && agent != "" {
+			agent = r.NodeName + "/" + agent
+		}
+		cards = append(cards, cornerCard{
+			key: requestKey{addr, r.ID}, request: req,
+			Title: cmp.Or(r.Name, r.Agent, node), Agent: agent, Color: r.Color,
+			Node: node, NodeFace: server.Face, Row: row,
+			Text: cmp.Or(req.description(), say("需要确认")), Quick: r.Allow != "" && r.Deny != "",
+		})
+	}
+	for _, row := range at.Side.Needs {
+		if row.Needs == "" || !row.NeedsMe {
+			continue
+		}
+		card := cornerCard{
+			key: requestKey{addr, "wait:" + row.ID + ":" + row.Needs}, Waiting: true,
+			Title: row.Title, Node: node, NodeFace: server.Face, Row: row, Text: row.Needs,
+		}
+		if row.Last != nil {
+			card.Agent, card.Color = row.Last.Nick, row.Last.Color
+		}
+		cards = append(cards, card)
+	}
+	return cards
+}
+
+// Each card comes up once per pending request, even across unrelated side updates.
+// The first snapshot's old channel notes are already in the Inbox.
 type approvalQueue struct {
-	mu     sync.Mutex
-	seen   map[string]map[string]bool // by Iridium: approval IDs already popped up
-	queue  []string                   // Iridiums waiting their turn
-	win    *mygo.Window
-	at     string // the Iridium currently displayed
-	busy   requestKey
-	failed requestKey
+	mu      sync.Mutex
+	seen    map[string]map[string]bool
+	pending []cornerCard
+
+	// Window, presentation and actions are confined to the UI thread.
+	win          *mygo.Window
+	shown        requestKey
+	serial       int
+	busy, failed bool
+	replies      replyQueue
 }
 
-// approvalsSaid updates the queue from background side.Requests for server.
-func (u *ui) approvalsSaid(server string, ids []string) {
-	c, _ := loadConfig()
-	suppress := c.DoNotDisturb
-	if s := c.server(server); s != nil && (s.ApprovalReminder == "badge" || s.ApprovalReminder == "silent") {
-		suppress = true
-	}
-	fresh, showing := u.approving.note(server, ids, suppress)
-	if showing {
-		u.refreshApprovalWindow()
-	}
-	if fresh && !suppress {
-		go u.nextApproval()
-	}
-}
-
-// applyReminderPolicy closes the active popup if DND or the server's reminder policy mutes it.
-func (u *ui) applyReminderPolicy(c Config) {
-	u.approving.mu.Lock()
-	w, at := u.approving.win, u.approving.at
-	u.approving.mu.Unlock()
-	if w == nil {
-		return
-	}
-	muted := c.DoNotDisturb
-	if s := c.server(at); s != nil && (s.ApprovalReminder == "badge" || s.ApprovalReminder == "silent") {
-		muted = true
-	}
-	if muted {
-		go w.Close()
-	}
-}
-
-// note tracks which approval IDs have been seen/popped up for server. When suppress is true, new
-// IDs are marked seen without queueing a popup so turning off DND later won't flood old prompts.
-func (q *approvalQueue) note(server string, ids []string, suppress bool) (fresh, showing bool) {
+// note replaces one server's snapshot without disturbing the order of other servers.
+func (q *approvalQueue) note(server string, cards []cornerCard, muted bool) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.seen == nil {
-		q.seen = map[string]map[string]bool{}
+		q.seen = make(map[string]map[string]bool)
 	}
 	seen := q.seen[server]
-	now := map[string]bool{}
-	waits := false
-	for _, id := range ids {
-		v, had := seen[id]
-		v = v || q.at == server || suppress
-		now[id] = v
-		fresh = fresh || !had
-		waits = waits || !v
+	now := make(map[string]bool, len(cards))
+	live := make(map[string]cornerCard, len(cards))
+	for _, card := range cards {
+		id := card.key.id
+		now[id] = true
+		if !muted {
+			live[id] = card
+		}
 	}
 	q.seen[server] = now
-	if len(ids) == 0 {
-		q.queue = slices.DeleteFunc(q.queue, func(s string) bool { return s == server })
-	} else if waits && q.at != server && !slices.Contains(q.queue, server) {
-		q.queue = append(q.queue, server)
+	was := len(q.pending)
+	showing := was > 0 && q.pending[0].key.server == server
+	q.pending = slices.DeleteFunc(q.pending, func(c cornerCard) bool {
+		_, ok := live[c.key.id]
+		return c.key.server == server && !ok
+	})
+	for i, c := range q.pending {
+		if c.key.server == server {
+			q.pending[i] = live[c.key.id]
+		}
 	}
-	return fresh, q.win != nil && q.at == server
+	for _, c := range cards {
+		if !muted && !seen[c.key.id] && !(seen == nil && c.Waiting) {
+			q.pending = append(q.pending, c)
+		}
+	}
+	return was != len(q.pending) || showing
 }
 
-// take dequeues the next Iridium waiting for a corner popup, or "" if one is already open.
-func (q *approvalQueue) take() string {
+func (q *approvalQueue) front() (cornerCard, int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.win != nil || q.at != "" || len(q.queue) == 0 {
-		return ""
+	if len(q.pending) == 0 {
+		return cornerCard{}, 0
 	}
-	server := q.queue[0]
-	q.queue = q.queue[1:]
-	for id := range q.seen[server] {
-		q.seen[server][id] = true
-	}
-	q.at = server
-	q.busy, q.failed = requestKey{}, requestKey{}
-	return server
+	return q.pending[0], len(q.pending)
 }
 
-func (q *approvalQueue) setWindow(win *mygo.Window) {
+func (q *approvalQueue) dismiss(key requestKey) {
 	q.mu.Lock()
-	q.win = win
-	q.mu.Unlock()
+	defer q.mu.Unlock()
+	if len(q.pending) > 0 && q.pending[0].key == key {
+		q.pending = slices.Delete(q.pending, 0, 1)
+	}
 }
 
-func (q *approvalQueue) clearWindow(win *mygo.Window) {
+// A disconnect retires the cards but is not a snapshot of cleared requests.
+// Keep the watermark across reconnects, except when the login itself is gone.
+func (u *ui) dropNotices(server string, removed bool) {
+	q := &u.approving
 	q.mu.Lock()
-	if q.win == win {
-		q.win, q.at = nil, ""
-		q.busy, q.failed = requestKey{}, requestKey{}
+	if removed {
+		delete(q.seen, server)
 	}
+	before := len(q.pending)
+	q.pending = slices.DeleteFunc(q.pending, func(card cornerCard) bool { return card.key.server == server })
+	changed := len(q.pending) != before
 	q.mu.Unlock()
+	if changed {
+		mygo.RunOnMain(u.refreshApprovalWindow)
+	}
 }
 
-func (u *ui) refreshApprovalWindow() {
-	u.approving.mu.Lock()
-	w, server := u.approving.win, u.approving.at
-	u.approving.mu.Unlock()
-	if w == nil {
+func (u *ui) approvalsSaid(server string, c Config) {
+	s := c.server(server)
+	if s == nil {
 		return
 	}
-	if len(u.liveRequests(server)) == 0 {
-		go w.Close()
+	muted := c.DoNotDisturb || s.ApprovalReminder == "badge" || s.ApprovalReminder == "silent"
+	u.side.Lock()
+	if !u.side.sides[server].Up {
+		u.side.Unlock()
 		return
 	}
-	w.Invalidate()
+	changed := u.approving.note(server, u.side.cards(*s), muted)
+	u.side.Unlock()
+	if changed {
+		mygo.RunOnMain(u.refreshApprovalWindow)
+	}
 }
 
-// nextApproval opens the native corner popup for the next Iridium waiting its turn.
-func (u *ui) nextApproval() {
-	server := u.approving.take()
-	if server == "" {
-		return
+func (u *ui) applyReminderPolicy(c Config) {
+	for _, s := range c.Servers {
+		u.approvalsSaid(s.URL, c)
 	}
-	if len(u.liveRequests(server)) == 0 {
-		u.approving.clearWindow(nil)
-		go u.nextApproval()
-		return
-	}
-	x, y := approveCorner(approveW, approveH)
-	win := mygo.NewWindow(approveWindowOpts(x, y, mui.View(func(c *mui.Context) { u.approveView(c, server) })))
-	win.OnClose(func(*mygo.CloseEvent) {
-		u.approving.clearWindow(win)
-		go u.nextApproval()
-	})
-	u.approving.setWindow(win)
-	// Show without activating so typing or pressing Enter in another window never hits Allow by mistake.
-	win.ShowInactive()
-	appLog()("approvals of %s: native corner window", server)
 }
 
-func approveWindowOpts(x, y int, content mygo.Content) mygo.WindowOptions {
+func approveWindowOpts(x, y int) mygo.WindowOptions {
 	return mygo.WindowOptions{
-		Title: "Iridium", Content: content,
+		Title: "Iridium", URL: themed("/#notice"), Page: pageOptions("", "", 0),
 		Width: approveW, Height: approveH, X: x, Y: y,
 		Hidden: true, DisableResize: true, AlwaysOnTop: true, DisableMaximize: true, DisableMinimize: true,
-		Frameless: true, CornerRadius: 12,
+		Frameless: true, CornerRadius: 12, AutoHideMenuBar: true,
 	}
 }
 
-func (u *ui) approveView(c *mui.Context, server string) {
-	cfg, _ := loadConfig()
-	pal := railDay
-	if railDark(cfg) {
-		pal = railNight
-	}
-	c.SetTheme(pal.theme())
-
-	reqs := u.liveRequests(server)
-	if len(reqs) == 0 {
+// Keep the window hidden until the local page has drawn its first card. An empty
+// snapshot always closes it, even if the page is still loading.
+func (u *ui) refreshApprovalWindow() {
+	q := &u.approving
+	card, n := q.front()
+	if n == 0 {
+		if q.win != nil {
+			q.win.Close()
+		}
 		return
 	}
-	sLabel := hostOf(server)
-	if s := cfg.server(server); s != nil {
-		sLabel = serverName(*s)
+	if q.shown != card.key {
+		q.serial++
+		q.shown, q.busy, q.failed = card.key, false, false
 	}
-	r := trayRequest{SideRequest: reqs[0], address: server, server: sLabel}
-
-	u.approving.mu.Lock()
-	busy, failed := u.approving.busy, u.approving.failed
-	win := u.approving.win
-	u.approving.mu.Unlock()
-
-	key := requestKey{r.address, r.ID}
-	isBusy := busy != (requestKey{})
-
-	root := mui.Column(c).Fill().Background(pal.paper).Border(1, pal.edge).Radius(12).Padding(14, 16).Gap(10).TextColor(pal.ink)
-	root.Children(func() {
-		// Header: server · channel/agent + remaining count
-		mui.Row(c).FillWidth().AlignItems(mui.Center).Gap(6).Children(func() {
-			mui.Box(c).Size(7, 7).Radius(3.5).Background(pal.warn).Shrink(0)
-			title := cmp.Or(r.Name, r.Agent, sLabel)
-			mui.Text(c, title).FontSize(13).Bold().SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-			if more := len(reqs) - 1; more > 0 {
-				mui.Text(c, fmt.Sprintf(say("还有 %d 项"), more)).FontSize(11).TextColor(pal.ink3).NoWrap()
-			}
-		})
-
-		// Subline: server name & agent
-		meta := sLabel
-		if r.Agent != "" && r.Agent != r.Name {
-			meta = sLabel + " · " + r.Agent
-		}
-		mui.Text(c, meta).FontSize(11).TextColor(pal.ink3).SingleLine().Ellipsis("…")
-
-		// Summary body
-		desc := cmp.Or(r.description(), say("需要确认"))
-		mui.Column(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			mui.Text(c, desc).FontSize(12.5).TextColor(pal.ink2)
-		})
-
-		if failed == key {
-			mui.Text(c, say("操作失败")).FontSize(11).TextColor(pal.err)
-		}
-
-		// Footer actions: Choice-style (left plain words, right lifted white card; no black button)
-		mui.Row(c).FillWidth().AlignItems(mui.Center).Gap(8).Children(func() {
-			viewLabel := say("查看 ›")
-			if r.Allow == "" {
-				viewLabel = say("去处理 ›")
-			}
-			openBtn := mui.ButtonBase(c.Key("open")).Height(32).PaddingX(8).Radius(8).Center().Label(viewLabel)
-			if openBtn.Hovered() {
-				openBtn.Background(pal.picked)
-			}
-			openBtn.Children(func() {
-				mui.Text(c, viewLabel).FontSize(12).TextColor(pal.ink3)
+	if q.win == nil {
+		x, y := approveCorner(approveW, approveH)
+		win := mygo.NewWindow(approveWindowOpts(x, y))
+		q.win = win
+		guard(win.Page(), "")
+		// A load failure must not block the remaining queue.
+		expiry := time.AfterFunc(10*time.Second, func() {
+			mygo.RunOnMain(func() {
+				if q.win == win && !win.IsVisible() {
+					win.Close()
+				}
 			})
-			if openBtn.Clicked() {
-				go func() {
-					if win != nil {
-						win.Close()
-					}
-					u.openRequest(r)
-				}()
-			}
-
-			mui.Spacer(c).Grow(1)
-
-			if r.Allow != "" {
-				denyBtn := mui.ButtonBase(c.Key("deny")).Height(34).PaddingX(14).Radius(10).Center().Label(say("拒绝")).Disabled(isBusy)
-				if denyBtn.Hovered() {
-					denyBtn.Background(pal.picked)
-				}
-				denyBtn.Children(func() {
-					mui.Text(c, say("拒绝")).FontSize(12.5).TextColor(pal.ink3)
-				})
-				if !isBusy && denyBtn.Clicked() {
-					u.approveDecide(r, false)
-				}
-
-				allowBtn := mui.ButtonBase(c.Key("allow")).Height(34).PaddingX(16).Radius(10).Center().Background(pal.picked).Border(1, pal.edge).Label(say("批准")).Disabled(isBusy)
-				allowBtn.Children(func() {
-					mui.Text(c, say("批准")).FontSize(12.5).Bold().TextColor(pal.ink)
-				})
-				if !isBusy && allowBtn.Clicked() {
-					u.approveDecide(r, true)
-				}
+		})
+		win.OnShow(func() { expiry.Stop() })
+		win.OnClosed(func() {
+			expiry.Stop()
+			if q.win == win {
+				q.dismiss(q.shown)
+				q.win, q.shown = nil, requestKey{}
+				go mygo.RunOnMain(u.refreshApprovalWindow)
 			}
 		})
+		return
+	}
+	u.side.Lock()
+	card.Row = u.side.withFace(card.key.server, card.Row)
+	u.side.Unlock()
+	c, _ := loadConfig()
+	q.replies.send(q.win.Page(), map[string]any{
+		"notice": card, "serial": q.serial, "more": n - 1, "busy": q.busy, "failed": q.failed,
+		"lang": c.Lang, "theme": cmp.Or(c.Theme, "auto"),
 	})
 }
 
-func (u *ui) approveDecide(r trayRequest, allow bool) {
-	key := requestKey{r.address, r.ID}
-	u.approving.mu.Lock()
-	if u.approving.busy != (requestKey{}) {
-		u.approving.mu.Unlock()
+// Only the app's own notification window can operate the card it actually displayed.
+func (u *ui) noticeAction(p *mygo.Page, raw string) {
+	var a struct {
+		Op     string
+		Serial int
+		Height int
+	}
+	if json.Unmarshal([]byte(raw), &a) != nil {
 		return
 	}
-	u.approving.busy, u.approving.failed = key, requestKey{}
-	w := u.approving.win
-	u.approving.mu.Unlock()
-	if w != nil {
-		w.Invalidate()
-	}
-	u.decideRequest(r, allow, func(err error) {
-		u.approving.mu.Lock()
-		u.approving.busy = requestKey{}
-		if err != nil {
-			u.approving.failed = key
+	mygo.RunOnMain(func() {
+		q := &u.approving
+		if q.win == nil || q.win.Page() != p {
+			return
 		}
-		u.approving.mu.Unlock()
-		u.refreshApprovalWindow()
+		if a.Op == "hello" {
+			u.refreshApprovalWindow()
+			return
+		}
+		card, n := q.front()
+		if n == 0 || card.key != q.shown || a.Serial != q.serial {
+			return
+		}
+		switch a.Op {
+		case "ready":
+			h := min(approveH, max(136, a.Height))
+			x, y := approveCorner(approveW, h)
+			q.win.SetBounds(mygo.Rectangle{X: x, Y: y, Width: approveW, Height: h})
+			if !q.win.IsVisible() {
+				q.win.ShowInactive()
+			}
+		case "open", "dismiss":
+			q.dismiss(card.key)
+			u.refreshApprovalWindow()
+			if a.Op == "open" {
+				if card.Waiting {
+					go u.openRow(card.key.server, card.Row.ID, "")
+				} else {
+					go u.openRequest(card.request)
+				}
+			}
+		case "allow", "deny":
+			if q.busy || !card.Quick {
+				return
+			}
+			q.busy, q.failed = true, false
+			u.refreshApprovalWindow()
+			u.decideRequest(card.request, a.Op == "allow", func(err error) {
+				mygo.RunOnMain(func() {
+					if q.serial == a.Serial && q.win != nil {
+						q.busy, q.failed = false, err != nil
+						u.refreshApprovalWindow()
+					}
+				})
+			})
+		}
 	})
 }
 

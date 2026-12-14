@@ -13,6 +13,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
@@ -145,16 +146,17 @@ func emptySide() api.Side {
 
 // sideInput is what every login's Side is made of alike.
 type sideInput struct {
-	list  []api.Session
-	byID  map[string]api.Session
-	needs []api.Need
-	far   []api.SessionState
-	faces map[string]string
-	ws    map[int64]string // workspaces' names
+	nodeName string
+	list     []api.Session
+	byID     map[string]api.Session
+	needs    []api.Need
+	far      []api.SessionState
+	faces    map[string]string
+	ws       map[int64]string // workspaces' names
 }
 
 func (s *Server) sideInput() sideInput {
-	in := sideInput{list: s.m.Listed(), byID: map[string]api.Session{}, faces: s.facesNow(), ws: map[int64]string{}}
+	in := sideInput{nodeName: s.ownName(), list: s.m.Listed(), byID: map[string]api.Session{}, faces: s.facesNow(), ws: map[int64]string{}}
 	for _, x := range in.list {
 		in.byID[x.ID] = x
 	}
@@ -318,6 +320,7 @@ func (s *Server) turnBy(id string, byID map[string]api.Session) (gate.Identity, 
 // sideIn is p's Side.
 func (s *Server) sideIn(p person, in sideInput) api.Side {
 	out := emptySide()
+	out.NodeName = in.nodeName
 	c := s.personCaller(p)
 	t := newSideTree(in)
 	lamps, workers := t.lamps(p.member)
@@ -431,6 +434,7 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 		case waiting || atMe:
 			r := row(x.ID)
 			r.Asked = waiting
+			r.NeedsMe = needMine
 			r.Mine = atMe || myAsk || workingForMe(x.ID) || needMine
 			needs = append(needs, r)
 		case working[l]:
@@ -504,6 +508,26 @@ func (s *Server) sideRequest(c caller, n api.Need, t sideTree) api.SideRequest {
 	}
 	card := n.Card
 	r.Agent = cmp.Or(n.Name, n.Asker)
+	// Match by session: the last speaker and the agent requesting approval can differ.
+	actor := t.in.byID[n.Session]
+	r.Harness, r.Color = cmp.Or(actor.Agent, api.Agent(n.Asker)), actor.Color
+	node := cmp.Or(actor.Node, ident.Node(n.Session))
+	if v := t.in.faces[n.Session]; v != "" {
+		r.Face = agentFaceURL(n.Session, v)
+	}
+	for _, a := range entry.Agents {
+		if a.Session == n.Session {
+			r.Agent = cmp.Or(a.Nick, r.Agent)
+			r.Harness = cmp.Or(a.Agent, r.Harness)
+			r.Face = cmp.Or(r.Face, a.Avatar)
+			r.Color = cmp.Or(a.Color, r.Color)
+			node = cmp.Or(a.Node, node)
+			break
+		}
+	}
+	if node != "" && node != s.self {
+		r.NodeName = s.nodeName(node)
+	}
 	words := card.Summary
 	if card.Kind == "permission" && card.Title != "" {
 		words = append([]string{card.Title}, words...)

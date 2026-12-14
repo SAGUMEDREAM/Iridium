@@ -617,7 +617,7 @@ func (m *mainWin) railView(c *mui.Context, u *ui, r *railState) {
 		m.railKey(c.Key("add"), u, r, iconPlus, say("添加服务器"), "add")
 		mui.Spacer(c).Grow(1)
 		m.railHubKey(c.Key("hub"), u, r)
-		m.railActionKey(c.Key("settings"), r, iconSettings, say("客户端设置"), false, func() { go u.openAppSettings("") })
+		m.railActionKey(c.Key("settings"), r, iconSettings, say("APP 设置"), false, func() { go u.openAppSettings("") })
 	})
 	mui.Box(c).Width(1).Background(p.edge)
 }

@@ -5,6 +5,7 @@ package api
 // beside this one's without that Iridium's page (docs/app.md "跨服"). The page draws this
 // Iridium's own from it too: one way of telling them.
 type Side struct {
+	NodeName string `json:"nodeName,omitempty"` // the server's own name, independent of a local window title
 	// Needs: the rows waiting on the caller (an ask of its agent, or of one at work for it), and
 	// Asks: the asks of no row (an app pairing, a secret), counted.
 	Needs []SideRow `json:"needs"`
@@ -39,6 +40,10 @@ type SideRequest struct {
 	Channel   string   `json:"channel,omitempty"`
 	Name      string   `json:"name,omitempty"`
 	Agent     string   `json:"agent,omitempty"`
+	Harness   Agent    `json:"harness,omitempty"`
+	NodeName  string   `json:"nodeName,omitempty"` // when the agent runs on another node
+	Face      string   `json:"face,omitempty"`
+	Color     Color    `json:"color,omitempty"`
 	Summary   string   `json:"summary,omitempty"`
 	Allow     string   `json:"allow,omitempty"`
 	Deny      string   `json:"deny,omitempty"`
@@ -74,7 +79,8 @@ type SideRow struct {
 	// Other visible requests stay in the inbox without keeping a folded group open.
 	Mine bool `json:"mine,omitempty"`
 	// Needs: a channel's one-line "needs you" note, if set.
-	Needs string `json:"needs,omitempty"`
+	Needs   string `json:"needs,omitempty"`
+	NeedsMe bool   `json:"needsMe,omitempty"` // this note targets the caller, independently of mentions and approvals
 	// NeedsNames: display names of the people a channel's Needs targets (for non-targets: "需要 xxx").
 	NeedsNames []string `json:"needsNames,omitempty"`
 	// Last: the last thing said, as the list has it.

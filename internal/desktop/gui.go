@@ -87,7 +87,6 @@ func gui(o Options) int {
 		// On a Mac icon's grid, room around the square (sign/icons.go): the Dock's is this one.
 		icon = macapp.Icon
 	}
-	trayIcon, _ := assets.ReadFile("assets/tray.png")
 	u := &ui{icon: icon}
 	u.upd = newSelfUpdate(update.Options{Beta: localBeta, Schema: store.Schema()}, version.Tagged(), u.updateChanged, u.restartApp, logf)
 	u.joins = &Joins{Logf: logf, View: true, Record: &Record{Kind: "window"}}
@@ -177,30 +176,8 @@ func gui(o Options) int {
 		go u.startWindows()
 		// A screen taken away: the windows on it come back to the main one.
 		mygo.Screen.OnDisplaysChanged(func() { go u.keepOnScreen() })
-		icon, tmpl := trayIcon, false
-		if runtime.GOOS == "darwin" {
-			// The menu bar's own kind of icon: the mark's shape alone, the bar tinting it, at its
-			// size (kumo, 2026-11-20: the coloured one stood out too large).
-			icon, _ = assets.ReadFile("assets/tray-mac.png")
-			tmpl = true
-		}
-		t, err := mygo.NewTray(mygo.TrayOptions{ID: "iridium", Icon: icon, IconIsTemplate: tmpl, ToolTip: "Iridium"})
-		if err != nil {
-			logf("tray: %v", err)
-		}
-		u.trayIconSet(icon, tmpl)
-		u.mu.Lock()
-		u.tray = t
-		u.mu.Unlock()
-		if t != nil && runtime.GOOS != "linux" {
-			// macOS: left or right click opens or focuses the main window directly.
-			// Windows: no window open and a plain click brings the window; else, and on right click,
-			// the tray panel. Linux's tray opens its menu on a click itself.
-			t.OnClick(func() { u.trayClick(t, false) })
-			t.OnRightClick(func() { u.trayClick(t, true) })
-		}
+		u.syncTray(c)
 		u.drawMenu(c)
-		go u.todoTell()
 		// 登录时打开 is gone (kumo, 2026-11-23: what runs at login is the runtime, a service of its
 		// own): a login item left from before is taken away, once, there being no switch for it.
 		go dropLoginItem()
@@ -395,12 +372,13 @@ func (u *ui) show() {
 	w.Focus()
 }
 
-// showMain brings the main window forward (restoring it if minimized), or opens only the main
-// window if it is closed.
-func (u *ui) showMain() {
+// showFromMenuBar keeps an open Hub on its current tab and filter.
+func (u *ui) showFromMenuBar() {
 	u.mu.Lock()
 	var w *mygo.Window
-	if u.main != nil {
+	if u.hub != nil {
+		w = u.hub.win
+	} else if u.main != nil {
 		w = u.main.win
 	}
 	u.mu.Unlock()
@@ -720,6 +698,10 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			go u.syncDock()
 			u.tellAppState(c)
 		}
+	case "menubar":
+		if runtime.GOOS == "darwin" {
+			u.setMenuBar(arg)
+		}
 	case "shortcuts":
 		go u.setShortcut(p, arg)
 	case "reminders":
@@ -754,7 +736,7 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 	}
 }
 
-// local answers the app's own pages (web/src/appwin: who, add, ask, hub).
+// local answers the app's own pages (web/src/appwin: who, add, ask, hub, notice).
 func (u *ui) local(p *mygo.Page, verb, arg string) {
 	state := u.pageState
 	switch verb {
@@ -767,6 +749,8 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 		answerAsk(arg)
 	case "hub":
 		u.hubAsk(p, arg)
+	case "notice":
+		u.noticeAction(p, arg)
 	case "hidelocal":
 		// AddField's "添加此电脑" key brings this computer back into the rail.
 		u.hideLocal(arg == "on")
@@ -1032,6 +1016,7 @@ func (u *ui) hello(c Config, server string) map[string]any {
 		"app": "ir-app", "version": version.Short(version.Version), "name": name, "hostName": join.MachineName(),
 		"servers": list, "hasLocal": c.local() != nil, "server": c.serverOn(),
 		"hideLocal": c.HideLocal, "hideDock": c.HideDock, "dnd": c.DoNotDisturb,
+		"menuBarIcon": !c.HideMenuBarIcon, "menuBarBadge": c.MenuBarBadge,
 		"zoom": zoomOf(c), "shortcuts": c.Shortcuts.effective(),
 		"title": title, "os": runtime.GOOS,
 		// The app's own key is the rail's (mainwin.go): the page draws none (web/src/appkey.tsx).
@@ -1453,7 +1438,7 @@ func (u *ui) drawMenu(c Config) {
 	m = append(m,
 		&item{Label: say("打开 Iridium"), Click: click(func() { go u.show() })},
 		&item{Label: say("收件箱与收藏…"), Click: click(func() { go u.openHub("") })},
-		&item{Label: say("客户端设置…"), Click: click(func() { go u.openAppSettings("") })},
+		&item{Label: say("APP 设置…"), Click: click(func() { go u.openAppSettings("") })},
 	)
 	switch v := u.upd.view(); v.Phase {
 	case "ready":
@@ -1553,11 +1538,11 @@ func (u *ui) probe() {
 }
 
 // trayClick handles a click on the tray's icon (macOS, Windows) on the main thread.
-// On macOS, both left and right clicks open or focus only the main window (no tray panel).
+// On macOS, both clicks bring the Hub forward when it is open, otherwise the main window.
 // On Windows, a plain click with no window open shows the app; otherwise it opens the tray panel.
 func (u *ui) trayClick(t *mygo.Tray, right bool) {
 	if runtime.GOOS == "darwin" {
-		go u.showMain()
+		go u.showFromMenuBar()
 		return
 	}
 	u.mu.Lock()

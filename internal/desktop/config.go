@@ -81,8 +81,8 @@ type Config struct {
 	HideLocal bool `json:"hideLocal,omitempty"`
 	// LoginItemGone: the login item a former 登录时打开 left was taken away (dropLoginItem).
 	LoginItemGone bool    `json:"loginItemGone,omitempty"`
-	Zoom          float64 `json:"zoom,omitempty"` // the window's, as last set (⌘= ⌘- ⌘0); 0: 1
-	Frame         Frame   `json:"frame,omitzero"` // the main window's place and size, as last left
+	Zoom          float64 `json:"zoom,omitempty"`    // the window's, as last set (⌘= ⌘- ⌘0); 0: 1
+	Frame         Frame   `json:"frame,omitzero"`    // the main window's place and size, as last left
 	HubFrame      Frame   `json:"hubFrame,omitzero"` // the standalone inbox/favorites window's place and size
 	// Away: the Iridiums in windows of their own (mainwin.go), opened again at the next start.
 	Away []Away `json:"away,omitempty"`
@@ -90,10 +90,13 @@ type Config struct {
 	// the settings once (ImportJoins): what is changed of them since stays.
 	Imported []string `json:"imported,omitempty"`
 	// NoServer: no Iridium of this computer's own (ir server off, ir start --no-server).
-	NoServer     bool      `json:"noServer,omitempty"`
-	DoNotDisturb bool      `json:"doNotDisturb,omitempty"`
-	HideDock     bool      `json:"hideDock,omitempty"`
-	Shortcuts    Shortcuts `json:"shortcuts,omitzero"`
+	NoServer        bool      `json:"noServer,omitempty"`
+	DoNotDisturb    bool      `json:"doNotDisturb,omitempty"`
+	HideDock        bool      `json:"hideDock,omitempty"`
+	HideMenuBarIcon bool      `json:"hideMenuBarIcon,omitempty"`
+	MenuBarBadge    string    `json:"menuBarBadge,omitempty"` // "" / "number", "dot", or "off"
+	HubPinned       bool      `json:"hubPinned,omitempty"`
+	Shortcuts       Shortcuts `json:"shortcuts,omitzero"`
 }
 
 // Away is an Iridium in a window of its own, where and as large as that window was last.

@@ -68,6 +68,7 @@ func (u *ui) sideSync() {
 			}
 		}
 	}
+	var removed []string
 	u.side.Lock()
 	u.side.init()
 	for addr, stop := range u.side.runs {
@@ -75,6 +76,7 @@ func (u *ui) sideSync() {
 			stop()
 			delete(u.side.runs, addr)
 			delete(u.side.sides, addr)
+			removed = append(removed, addr)
 		}
 	}
 	for addr := range want {
@@ -87,6 +89,10 @@ func (u *ui) sideSync() {
 	u.side.Unlock()
 	if quitting {
 		return
+	}
+	for _, addr := range removed {
+		u.mentions.forget(addr)
+		u.dropNotices(addr, true)
 	}
 	u.hubRefresh()
 	u.todoTell()
@@ -101,6 +107,7 @@ func (u *ui) sideRestart(address string) {
 		delete(u.side.runs, address)
 	}
 	u.side.Unlock()
+	u.dropNotices(address, false)
 	u.sideSync()
 }
 
@@ -111,14 +118,16 @@ func (u *ui) sideRun(ctx context.Context, address string) {
 		began := time.Now()
 		err := u.sideStream(ctx, address)
 		u.side.Lock()
+		if ctx.Err() != nil {
+			u.side.Unlock()
+			return
+		}
 		if at, ok := u.side.sides[address]; ok && at.Up {
 			at.Up = false
 			u.side.sides[address] = at
 		}
 		u.side.Unlock()
-		if ctx.Err() != nil {
-			return
-		}
+		u.dropNotices(address, false)
 		u.hubRefresh()
 		if time.Since(began) > time.Minute {
 			wait = time.Second
@@ -242,14 +251,20 @@ func (u *ui) sideStream(ctx context.Context, address string) error {
 // sideFaces fetches the faces of address's rows not had yet.
 func (u *ui) sideFaces(address string, s api.Side) {
 	var urls []string
+	add := func(f string) {
+		// Only fetch paths on this server with this server's cookies.
+		if strings.HasPrefix(f, "/") && !strings.HasPrefix(f, "//") {
+			urls = append(urls, address+f)
+		}
+	}
+	for _, r := range s.Requests {
+		add(r.Face)
+	}
 	for _, rows := range [][]api.SideRow{s.Needs, s.Done, s.Running, s.Favs} {
 		for _, r := range rows {
-			for _, f := range append([]string{r.Face}, r.Faces...) {
-				// A path on address alone: "//host/…" or "@host/…" after it would be another
-				// host's, fetched with this one's cookies.
-				if strings.HasPrefix(f, "/") && !strings.HasPrefix(f, "//") {
-					urls = append(urls, address+f)
-				}
+			add(r.Face)
+			for _, f := range r.Faces {
+				add(f)
 			}
 		}
 	}
@@ -279,6 +294,12 @@ func (u *ui) sideFaces(address string, s api.Side) {
 			}
 			delete(u.side.asked, x)
 			u.side.Unlock()
+			if card, n := u.approving.front(); n > 0 && data != "" && card.key.server == address {
+				path := strings.TrimPrefix(x, address)
+				if card.Row.Face == path || slices.Contains(card.Row.Faces, path) {
+					mygo.RunOnMain(u.refreshApprovalWindow)
+				}
+			}
 		}
 		u.hubRefresh()
 	}()
@@ -364,21 +385,25 @@ func (u *ui) sidePayload(c Config, order []string) []sideServer {
 func (s *sideState) withFaces(addr string, rows []api.SideRow) []api.SideRow {
 	out := make([]api.SideRow, len(rows))
 	for i, r := range rows {
-		if r.Face != "" {
-			r.Face = s.faces[addr+r.Face]
-		}
-		if len(r.Faces) > 0 {
-			fs := make([]string, len(r.Faces))
-			for j, f := range r.Faces {
-				if f != "" {
-					fs[j] = s.faces[addr+f]
-				}
-			}
-			r.Faces = fs
-		}
-		out[i] = r
+		out[i] = s.withFace(addr, r)
 	}
 	return out
+}
+
+func (s *sideState) withFace(addr string, r api.SideRow) api.SideRow {
+	if r.Face != "" {
+		r.Face = s.faces[addr+r.Face]
+	}
+	if len(r.Faces) > 0 {
+		fs := make([]string, len(r.Faces))
+		for j, f := range r.Faces {
+			if f != "" {
+				fs[j] = s.faces[addr+f]
+			}
+		}
+		r.Faces = fs
+	}
+	return r
 }
 
 // favReorder is have with the ones of ids among them put in ids' order, in the places those held.
@@ -413,7 +438,7 @@ func (u *ui) openRowAt(address, id, view string, seq int64) {
 	away := u.awayWindow(address) != nil
 	u.mu.Lock()
 	var p *mygo.Page
-	if m := u.main; m != nil && m.panes[address] != nil && !away {
+	if m := u.main; m != nil && m.panes[address] != nil && !away && !m.panes[address].loading.Load() {
 		p = m.panes[address].page()
 	}
 	u.mu.Unlock()

@@ -7,6 +7,7 @@ import { FieldMenu } from "../fieldmenu";
 import "../styles.css";
 import { AskPanel } from "./ask";
 import { Hub } from "./hub";
+import { Notice } from "./notice";
 import { Login } from "./login";
 import { useWords, w } from "./words";
 
@@ -28,6 +29,6 @@ function AppEditMenu() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AppEditMenu />
-    {location.hash === "#ask" ? <AskPanel /> : location.hash === "#hub" || location.hash.startsWith("#hub:") ? <Hub /> : <Login />}
+    {location.hash === "#ask" ? <AskPanel /> : location.hash === "#notice" ? <Notice /> : location.hash === "#hub" || location.hash.startsWith("#hub:") ? <Hub /> : <Login />}
   </StrictMode>,
 );

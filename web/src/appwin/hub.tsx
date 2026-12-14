@@ -11,34 +11,19 @@ import {
   Copy,
   CornerDownRight,
   Inbox,
+  Pin,
   ShieldAlert,
 } from "lucide-react";
-import { useEffect, useState, type CSSProperties } from "react";
-import { stackShadow, stackSlots } from "../facestack";
-import { cn, MENU_ITEM, MenuPortal, SureKey, Tip, usePointAnchor } from "../ui";
+import { useEffect, useState } from "react";
+import type { SideRow } from "../api/types.gen";
+import { Marked } from "../marked";
+import { ServerCorner, SideFace } from "./sideface";
+import { PagedRow } from "../pagedrow";
+import { cn, IconKey, MENU_ITEM, MenuPortal, SureKey, Tip, usePointAnchor } from "../ui";
 import { WinKeyPair } from "../winkey";
 import { ask, followTheme, onAnswer, whenReady } from "./bridge";
 import { useWords, w } from "./words";
 
-type SideLast = { role?: string; nick?: string; color?: string; text: string };
-type SideRow = {
-  id: string;
-  title: string;
-  agent?: string;
-  agents?: string[];
-  face?: string;
-  faces?: string[];
-  lamp: string;
-  unread?: number;
-  quiet?: boolean;
-  at?: string;
-  asked?: boolean;
-  mine?: boolean;
-  needs?: string;
-  needsNames?: string[];
-  updatedAt: number;
-  last?: SideLast;
-};
 type SideData = {
   needs?: SideRow[];
   done?: SideRow[];
@@ -92,28 +77,6 @@ function relativeTime(ms: number, now: number): string {
   return w("{n} 天前", { n: Math.floor(hr / 24) });
 }
 
-function ServerCorner({ srv, size = 14 }: { srv: HubServer; size?: number }) {
-  if (srv.face) {
-    return (
-      <img
-        src={srv.face}
-        alt=""
-        draggable={false}
-        className="rounded-full object-cover"
-        style={{ width: size, height: size }}
-      />
-    );
-  }
-  return (
-    <span
-      className="grid place-items-center rounded-full bg-fill font-semibold text-ink-2"
-      style={{ width: size, height: size, fontSize: Math.max(8, Math.round(size * 0.56)) }}
-    >
-      {srv.local ? "Ir" : [...(srv.title || "?")][0]?.toUpperCase()}
-    </span>
-  );
-}
-
 function Lamp({ status }: { status: string }) {
   if (status === "waiting") {
     return <span data-s="needs" className="inline-block size-2 shrink-0 rounded-full bg-need" />;
@@ -162,67 +125,12 @@ function HubRow({
   const unread = row.unread ?? 0;
   const busy = BUSY.has(row.lamp);
   const fresh = unread > 0 && (!row.quiet || !!row.at) && row.lamp === "idle";
-  const last = row.last ? (
-    row.last.role === "user" ? (
-      row.last.text
-    ) : row.last.nick ? (
-      <>
-        {row.last.color ? (
-          <span
-            data-on=""
-            className="tag-mark px-0.5 text-ink-2"
-            style={{ "--mark": `color-mix(in oklch,var(--tag-${row.last.color}) 32%,#0000)` } as CSSProperties}
-          >
-            {row.last.nick}
-          </span>
-        ) : (
-          row.last.nick
-        )}
-        {`: ${row.last.text}`}
-      </>
-    ) : (
-      row.last.text
-    )
-  ) : (
-    ""
-  );
-  const hubFaces = row.faces?.slice(0, 4);
-  const face = row.face ? (
-    <img src={row.face} alt="" draggable={false} className="size-9 rounded-face object-cover" />
-  ) : hubFaces?.length === 1 ? (
-    hubFaces[0] ? (
-      <img src={hubFaces[0]} alt="" draggable={false} className="size-9 rounded-face object-cover" />
-    ) : (
-      <span className="text-sm font-semibold text-ink-2">{[...(row.title || "?")][0]?.toUpperCase()}</span>
-    )
-  ) : hubFaces?.length ? (
-    (() => {
-      const slots = stackSlots(hubFaces.length, 36);
-      const shadow = stackShadow(36);
-      return (
-        <span className="relative block size-9 shrink-0">
-          {hubFaces.map((f, i) => {
-            const slot = slots[i]!;
-            return (
-              <span
-                key={i}
-                className="absolute grid place-items-center overflow-hidden rounded-face bg-fill"
-                style={{ left: slot.left, top: slot.top, width: slot.size, height: slot.size, boxShadow: shadow }}
-              >
-                {f ? (
-                  <img src={f} alt="" draggable={false} className="size-full object-cover" />
-                ) : (
-                  <span className="text-[10px] font-semibold text-ink-2">{[...(row.title || "?")][0]?.toUpperCase()}</span>
-                )}
-              </span>
-            );
-          })}
-        </span>
-      );
-    })()
-  ) : (
-    <span className="text-sm font-semibold text-ink-2">{[...(row.title || "?")][0]?.toUpperCase()}</span>
-  );
+  const last = row.last?.role === "assistant" && row.last.nick ? (
+    <>
+      <Marked inline color={row.last.color} className="text-ink-2">{row.last.nick}</Marked>
+      {`: ${row.last.text}`}
+    </>
+  ) : row.last?.text;
 
   return (
     <div
@@ -235,8 +143,7 @@ function HubRow({
         onClick={() => hubAsk({ op: "open", server: srv.url, id: row.id })}
         className="g-press flex min-w-0 flex-1 items-center gap-3 py-1.5 pl-2 text-left"
       >
-        <span className={cn("relative grid size-9 shrink-0 place-items-center rounded-face", (!hubFaces?.length || hubFaces.length === 1) && "g-disc")}>
-          {face}
+        <SideFace row={row} srv={srv}>
           {unread > 0 && (
             <span
               className={cn(
@@ -248,14 +155,11 @@ function HubRow({
               {badgeText(unread)}
             </span>
           )}
-          <span className="absolute -right-1 -bottom-1 grid rounded-full" style={{ boxShadow: "0 0 0 1.5px var(--paper)" }}>
-            <ServerCorner srv={srv} size={14} />
-          </span>
-        </span>
+        </SideFace>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-1.5">
             <span className={cn("min-w-0 flex-1 truncate text-sm", fresh ? "font-semibold text-ink" : "font-medium text-ink")}>
-              {row.title || w("未命名")}
+              <Marked inline color={row.color}>{row.title || w("未命名")}</Marked>
             </span>
             {asked ? (
               <Lamp status="waiting" />
@@ -323,10 +227,12 @@ function HubRow({
 }
 
 export function Hub() {
-  useWords();
+  const lang = useWords();
+  const tabText = lang === "zh" ? "@max-[188px]:sr-only" : "@max-[232px]:sr-only";
   const [st, setSt] = useState<HubState>({ servers: [] });
   const [tab, setTab] = useState<HubTab>(initialTab);
-  const [filter, setFilter] = useState<string>(""); // "" = all servers
+  const [picked, setFilter] = useState(""); // "" = all servers
+  const [pinned, setPinned] = useState(false);
   const [full, setFull] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [menuAt, setMenuAt] = useState<{ entry: RowEntry; kind: HubTab; x: number; y: number } | null>(null);
@@ -341,6 +247,7 @@ export function Hub() {
     const stop = onAnswer((d) => {
       followTheme(d);
       if (typeof d.max === "boolean") setFull(d.max);
+      if (typeof d.pinned === "boolean") setPinned(d.pinned);
       if (d.tab === "inbox" || d.tab === "favorites") setTab(d.tab);
       if (Array.isArray(d.servers)) {
         setSt((prev) => ({
@@ -357,7 +264,9 @@ export function Hub() {
   }, []);
 
   const servers = st.servers.filter((s) => !s.out);
-  const activeServers = filter && servers.some((s) => s.url === filter) ? servers.filter((s) => s.url === filter) : servers;
+  const selected = servers.find((s) => s.url === picked);
+  const filter = selected?.url ?? "";
+  const activeServers = selected ? [selected] : servers;
 
   const collect = (part: "needs" | "done" | "running"): RowEntry[] =>
     activeServers
@@ -411,21 +320,21 @@ export function Hub() {
     <div className="flex h-full flex-col bg-paper text-ink select-none [&_*:focus-visible]:outline-none">
       <header
         data-app-drag
-        className="flex h-12 shrink-0 items-center gap-2 border-b border-edge bg-paper pr-2 pl-3"
+        className="flex h-12 shrink-0 items-center gap-0.5 border-b border-edge bg-paper pr-2 pl-3"
       >
-        <div role="tablist" aria-label={w("收件箱与收藏")} className="flex items-center gap-1">
+        <div role="tablist" aria-label={w("收件箱与收藏")} className="@container flex min-w-0 flex-1 items-center gap-1 whitespace-nowrap">
           <button
             type="button"
             role="tab"
             aria-selected={tab === "inbox"}
             onClick={() => setTab("inbox")}
             className={cn(
-              "g-press flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium transition-colors",
+              "g-press flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium transition-colors @max-[260px]:gap-1 @max-[260px]:px-1.5",
               tab === "inbox" ? "g-picked text-ink" : "text-ink-3 hover:text-ink",
             )}
           >
             <Inbox size={15} />
-            <span>{w("待办")}</span>
+            <span className={tabText}>{w("待办")}</span>
             {(allTodo > 0 || allDoneUnread > 0) && (
               <span
                 className={cn(
@@ -443,16 +352,24 @@ export function Hub() {
             aria-selected={tab === "favorites"}
             onClick={() => setTab("favorites")}
             className={cn(
-              "g-press flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium transition-colors",
+              "g-press flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium transition-colors @max-[260px]:gap-1 @max-[260px]:px-1.5",
               tab === "favorites" ? "g-picked text-ink" : "text-ink-3 hover:text-ink",
             )}
           >
             <Bookmark size={15} />
-            <span>{w("收藏")}</span>
-            {allFavs > 0 && <span className="text-xs text-ink-3 tabular-nums">{allFavs}</span>}
+            <span className={tabText}>{w("收藏")}</span>
+            {allFavs > 0 && <span className="text-xs text-ink-3 tabular-nums">{badgeText(allFavs)}</span>}
           </button>
         </div>
-        <span className="flex-1" />
+        <IconKey
+          label={pinned ? w("取消置顶") : w("窗口置顶")}
+          tipSide="bottom"
+          aria-pressed={pinned}
+          className={pinned ? "g-picked text-ink" : undefined}
+          onClick={() => hubAsk({ op: "pin", pinned: !pinned })}
+        >
+          <Pin size={15} fill={pinned ? "currentColor" : "none"} />
+        </IconKey>
         <WinKeyPair
           mac={st.os === "darwin"}
           full={full}
@@ -469,9 +386,16 @@ export function Hub() {
       </header>
 
       {servers.length > 1 && (
-        <div className="no-bar flex shrink-0 items-center gap-1 overflow-x-auto border-b border-edge px-3 py-2">
+        <PagedRow
+          whole
+          className="shrink-0 border-b border-edge py-1 [&>button]:top-2 [&>button]:rounded-full [&>button]:g-picked"
+          row="items-center gap-1 px-3 py-1 [&>button]:max-w-[calc(100%-72px)]"
+          picked={filter}
+          labels={{ back: w("上一页"), on: w("下一页") }}
+        >
           <button
             type="button"
+            aria-pressed={filter === ""}
             onClick={() => setFilter("")}
             className={cn(
               "g-press flex h-7 shrink-0 items-center rounded-full px-2.5 text-xs font-medium transition-colors",
@@ -487,6 +411,7 @@ export function Hub() {
               <button
                 key={srv.url}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setFilter(active ? "" : srv.url)}
                 className={cn(
                   "g-press flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors",
@@ -499,7 +424,7 @@ export function Hub() {
               </button>
             );
           })}
-        </div>
+        </PagedRow>
       )}
 
       <main className="no-bar min-h-0 flex-1 overflow-y-auto px-2 pb-4">
