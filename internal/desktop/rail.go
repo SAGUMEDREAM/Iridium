@@ -337,7 +337,7 @@ func coverFace(c *mui.Context, it *railItem, size float32, round bool, o float32
 }
 
 // coverSide is the sidebar's sketch: its head (the face, the name, two buttons), two groups of
-// rows (a face, two lines), the composer and the one signed in at its foot; the rows breathe.
+// rows (a face, two lines), and the one signed in at its foot; the rows breathe.
 func coverSide(c *mui.Context, it *railItem, o, sideW float32, p railPalette) {
 	col := mui.Column(c).Width(sideW).Shrink(0).Padding(0, 14, 14, 14).BorderEndWidth(1).BorderColor(p.edge.Alpha(o))
 	breath := 0.6 + 0.4*col.Loop("breath", 1800*time.Millisecond, mui.Bounce(mui.EaseInOut))
@@ -377,8 +377,7 @@ func coverSide(c *mui.Context, it *railItem, o, sideW float32, p railPalette) {
 		group("a", []float32{0.9, 0.7, 0.98})
 		group("b", []float32{0.84, 0.66})
 		mui.Box(c).Grow(1)
-		mui.Box(c).Height(42).Radius(11).Background(bar).Border(1, p.edge.Alpha(o))
-		mui.Row(c).Height(48).AlignItems(mui.Center).Gap(10).PaddingX(2).Margin(10, 0, 0, 0).Children(func() {
+		mui.Row(c).Height(48).AlignItems(mui.Center).Gap(10).PaddingX(2).Children(func() {
 			mui.Box(c).Size(28, 28).Radius(14).Background(bar)
 			line(sideW*0.3, 9)
 		})

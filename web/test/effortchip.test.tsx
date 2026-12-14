@@ -72,7 +72,7 @@ const chipOf = (card: Element) => card.querySelector<HTMLElement>('[role="slider
 const cardOf = (host: Element, name: string) => host.querySelector(`button[aria-label="${name}"]`)!.parentElement!;
 
 test("the hand: a tap on the chip sets the level there; a picked card is picked at it; the keys move it", () => {
-  const host = draw(<Hand channel="c2" show bottom={0} />);
+  const host = draw(<Hand channel="c2" show />);
   const card = cardOf(host, "Claude");
   const key = card.querySelector("button")!;
   act(() => key.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));

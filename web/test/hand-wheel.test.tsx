@@ -61,7 +61,7 @@ test("omits persona prompt text on cards, preserves Mac horizontal wheel, conver
     await act(async () => {
       root.render(
         <QueryClientProvider client={queryClient}>
-          <Hand channel="ch1" show bottom={80} />
+          <Hand channel="ch1" show />
         </QueryClientProvider>,
       );
     });
@@ -134,7 +134,7 @@ test("right-clicking a role card opens context menu with two-step Delete role", 
     await act(async () => {
       root.render(
         <QueryClientProvider client={queryClient}>
-          <Hand channel="ch1" show bottom={80} />
+          <Hand channel="ch1" show />
         </QueryClientProvider>,
       );
     });
@@ -204,7 +204,7 @@ test("bottom drill-down bar switches recommended -> server roles -> agent model 
     await act(async () => {
       root.render(
         <QueryClientProvider client={queryClient}>
-          <Hand channel="ch-drill" show bottom={80} />
+          <Hand channel="ch-drill" show />
         </QueryClientProvider>,
       );
     });
@@ -291,7 +291,7 @@ test("Hand recommended wheel restores recent non-role model, effort and avatar",
     await act(async () => {
       root.render(
         <QueryClientProvider client={queryClient}>
-          <Hand channel="ch-recent" show bottom={80} />
+          <Hand channel="ch-recent" show />
         </QueryClientProvider>,
       );
     });

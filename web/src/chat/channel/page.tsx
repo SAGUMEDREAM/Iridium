@@ -676,8 +676,8 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
      <Gallery shots={() => shotsOf(log.msgs.flatMap((m) => saidOf(m, id)), (session, f) => api.fileURL(session, f.ref, false, f.mtime), shownAs)}>
       <div ref={pane} className="relative h-full" onDragOver={(e) => files(e) || session(e) || place(e)} onDrop={drop}>
        {/* A forward pressed opens as a page over all of it (forwardcard.tsx). */}
-        {/* No agent and nothing said yet: the hand of roles to invite, over the composer (hand.tsx). */}
-        <Hand channel={id} show={emptyHand} bottom={stackH} />
+        {/* No agent and nothing said yet: the hand of roles to invite, over the resting composer (hand.tsx). */}
+        <Hand channel={id} show={emptyHand} />
         <Stick key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} draw={changed} place={entry.place} keep={id} openAt={openAt} late={log.late} onFollow={setAtEnd} bottom={stackH} quiet={asking} style={{ paddingTop: padTop, paddingBottom: stackH + 20 }}>
           <div data-column className="chat-scope relative isolate mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 [--depart-gap:1.25rem] sm:px-6">
             {/* What is picked: a plate under each run of it (pickplates.tsx). */}

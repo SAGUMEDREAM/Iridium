@@ -539,8 +539,12 @@ function useSteadyRoom(el: RefObject<HTMLDivElement | null>, there: boolean): Ro
   return room;
 }
 
-/** The hand, over the composer (bottom: its height), while show; it fades as it goes. */
-export function Hand({ channel, show: blank, bottom }: { channel: string; show: boolean; bottom: number }) {
+/** Resting composer clearance (one line + dock bottom inset): expanding the composer with
+ *  multiline drafts, attachments, or quotes never shifts or resizes the empty-channel hand. */
+const HAND_BOTTOM = "calc(var(--phone-dock-bottom) + var(--phone-dock-h))";
+
+/** The hand, anchored over the resting composer height, while show; it fades as it goes. */
+export function Hand({ channel, show: blank }: { channel: string; show: boolean }) {
   const lang = useLang();
   const qc = useQueryClient();
   const phone = useMedia(PHONE);
@@ -686,15 +690,15 @@ export function Hand({ channel, show: blank, bottom }: { channel: string; show: 
   };
   return (
     <>
-    {/* The room over the composer, measured (its child: what 30vh is now). */}
-    <div ref={roomRef} aria-hidden className="pointer-events-none invisible absolute inset-x-0 top-0" style={{ bottom }}>
+    {/* The room over the resting composer, measured (its child: what 30vh is now). */}
+    <div ref={roomRef} aria-hidden className="pointer-events-none invisible absolute inset-x-0 top-0" style={{ bottom: HAND_BOTTOM }}>
       <i className="absolute block h-[30vh] w-0" />
     </div>
     <div
       ref={box}
       onTransitionEnd={(e) => e.target === e.currentTarget && !show && setThere(false)}
       className={cn("pointer-events-none absolute inset-x-0 z-1 flex flex-col items-center justify-center transition-opacity duration-(--dur-3) ease-(--ease-out)", !room && "top-0", phone ? (room ? "" : "pt-[20vh]") : "pt-[2vh]", !show && "opacity-0")}
-      style={room ? { bottom, height: room.h, paddingTop: phone ? Math.round(room.top * 0.65) : undefined } : { bottom }}
+      style={room ? { bottom: HAND_BOTTOM, height: room.h, paddingTop: phone ? Math.round(room.top * 0.65) : undefined } : { bottom: HAND_BOTTOM }}
     >
       {/* Only the I and the r in the page's ink (kumo, 2026-12-07: in every language as written). */}
       <p className={cn("m-0 px-4 text-center tracking-[0.01em] text-ink-4", phone ? "mb-2 text-[calc(19px*var(--s))]" : "mb-8 text-[calc(26px*var(--s))]")}>
