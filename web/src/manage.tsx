@@ -821,11 +821,28 @@ function CachePage() {
 }
 
 function NamePoolPage({ close }: { close?: () => void }) {
+  const [adding, setAdding] = useState(false);
   return (
     <div className="flex flex-col">
-      <Head name={t("names.title")} />
+      <Head
+        name={t("names.title")}
+        keys={
+          <button
+            type="button"
+            onClick={() => setAdding((v) => !v)}
+            aria-expanded={adding}
+            className={cn(
+              "g-press inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2.5 text-sm text-ink-2 hover:g-picked hover:text-ink pointer-coarse:h-9",
+              adding && "g-picked text-ink",
+            )}
+          >
+            <Plus size={15} aria-hidden />
+            {t("names.add")}
+          </button>
+        }
+      />
       <Suspense fallback={<p className="py-10 text-center text-sm text-ink-3">{t("msg.loading")}</p>}>
-        <NamePoolBoardLazy close={close} />
+        <NamePoolBoardLazy close={close} adding={adding} setAdding={setAdding} />
       </Suspense>
     </div>
   );

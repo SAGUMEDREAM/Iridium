@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Eye, EyeOff, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { api } from "./api/client";
 import { useQuery } from "./api/query";
@@ -8,67 +8,43 @@ import { Marked } from "./colors";
 import { t, useLang } from "./i18n";
 import { namePoolQ } from "./namepoolopen";
 import { openChat } from "./route";
+import { Unfold } from "./rows";
 import { errText, toast } from "./toast";
-import { agentName, cn } from "./ui";
+import { agentName, fine, Logo } from "./ui";
 
-type Filter = "all" | "universal" | "model" | "claude" | "codex" | "agy" | "dsh" | "pi";
-
-const AGENTS = ["claude", "codex", "agy", "dsh", "pi"] as const;
-
-function matchesFilter(e: NamePoolEntry, f: Filter): boolean {
-  const scopes = e.scopes ?? [];
-  if (f === "all") return true;
-  if (f === "universal") return scopes.length === 0;
-  if (f === "model") return scopes.some((s) => s.includes("/"));
-  return scopes.some((s) => s === f || s.startsWith(f + "/"));
+function scopeOf(scopes?: string[]): string {
+  return scopes?.length ? scopes.join(", ") : "";
 }
 
-function scopeLabel(scopes?: string[]): string {
-  if (!scopes?.length) return "*";
-  return scopes.join(", ");
-}
-
-export function NamePoolBoard({ close }: { close?: () => void }) {
+export function NamePoolBoard({
+  close,
+  adding = false,
+  setAdding,
+}: {
+  close?: () => void;
+  adding?: boolean;
+  setAdding?: (v: boolean) => void;
+}) {
   useLang();
   const qc = useQueryClient();
   const q = useQuery(namePoolQ);
-  const data = q.data;
-  const [reveal, setReveal] = useState(false);
-  const [filter, setFilter] = useState<Filter>("all");
-  const [adding, setAdding] = useState(false);
   const [namesText, setNamesText] = useState("");
   const [scopeText, setScopeText] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const entries = useMemo(() => {
-    const list = (data?.entries ?? []).filter((e) => matchesFilter(e, filter));
-    // Active first, then unlocked, then locked; alphabetical within each group.
-    return [...list].sort((a, b) => {
-      const rank = (x: NamePoolEntry) => (x.active ? 0 : x.usedEver ? 1 : 2);
-      const d = rank(a) - rank(b);
-      return d !== 0 ? d : a.name.localeCompare(b.name);
-    });
-  }, [data?.entries, filter]);
-
-  const filterTabs = useMemo(() => {
-    const all = data?.entries ?? [];
-    const tabs: { id: Filter; label: string }[] = [
-      { id: "all", label: t("names.all") },
-      { id: "universal", label: t("names.universal") },
-    ];
-    for (const a of AGENTS) {
-      if (all.some((e) => matchesFilter(e, a))) {
-        tabs.push({ id: a, label: agentName(a) });
-      }
+  const { active, free } = useMemo(() => {
+    const a: NamePoolEntry[] = [];
+    const f: NamePoolEntry[] = [];
+    for (const e of q.data?.entries ?? []) {
+      (e.active ? a : f).push(e);
     }
-    if (all.some((e) => matchesFilter(e, "model"))) {
-      tabs.push({ id: "model", label: t("names.model") });
-    }
-    return tabs;
-  }, [data?.entries]);
+    a.sort((x, y) => x.name.localeCompare(y.name));
+    f.sort((x, y) => x.name.localeCompare(y.name));
+    return { active: a, free: f };
+  }, [q.data?.entries]);
 
-  const onAdd = async (ev: FormEvent) => {
-    ev.preventDefault();
+  const onAdd = async (ev?: FormEvent) => {
+    ev?.preventDefault();
     const names = namesText
       .replace(/[,，、\n\r\t]+/g, " ")
       .trim()
@@ -85,7 +61,7 @@ export function NamePoolBoard({ close }: { close?: () => void }) {
       toast(t("names.added", { added: res.added, updated: res.updated }));
       setNamesText("");
       setScopeText("");
-      setAdding(false);
+      setAdding?.(false);
       await qc.invalidateQueries({ queryKey: namePoolQ.queryKey });
     } catch (e) {
       toast(errText(e));
@@ -109,45 +85,22 @@ export function NamePoolBoard({ close }: { close?: () => void }) {
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs text-ink-3 tabular-nums">
-          {data ? t("names.stats", { total: data.total, active: data.active, free: data.free }) : t("msg.loading")}
-        </span>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setReveal((v) => !v)}
-            className={cn(
-              "g-press inline-flex h-8 items-center gap-1.5 rounded-lg border border-edge px-2.5 text-xs font-medium text-ink-2 hover:text-ink",
-              reveal && "g-picked text-ink",
-            )}
-          >
-            {reveal ? <Eye size={13} /> : <EyeOff size={13} />}
-            {reveal ? t("names.manage") : t("names.dex")}
-          </button>
-          <button
-            type="button"
-            onClick={() => setAdding((v) => !v)}
-            className={cn(
-              "g-press inline-flex h-8 items-center gap-1 rounded-lg border border-edge px-2.5 text-xs font-medium text-ink-2 hover:text-ink",
-              adding && "g-picked text-ink",
-            )}
-          >
-            <Plus size={13} />
-            {t("names.add")}
-          </button>
-        </div>
-      </div>
-
-      {adding && (
-        <form onSubmit={(e) => void onAdd(e)} className="flex flex-col gap-2 rounded-xl border border-edge bg-paper p-3">
+    <div className="flex flex-col">
+      <Unfold open={adding}>
+        <form onSubmit={(e) => void onAdd(e)} className="flex flex-col gap-2 px-2.5 pt-1 pb-2">
           <textarea
             rows={2}
+            autoFocus={fine()}
             value={namesText}
             onChange={(e) => setNamesText(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                e.preventDefault();
+                void onAdd();
+              }
+            }}
             placeholder={t("names.namesPlaceholder")}
-            className="w-full resize-none rounded-lg border border-edge bg-transparent px-2.5 py-2 text-sm text-ink placeholder:text-ink-3 focus:outline-none"
+            className="no-ring w-full resize-none rounded-md g-field px-2.5 py-2 text-sm text-ink placeholder:text-ink-3"
           />
           <div className="flex items-center gap-2">
             <input
@@ -155,99 +108,98 @@ export function NamePoolBoard({ close }: { close?: () => void }) {
               value={scopeText}
               onChange={(e) => setScopeText(e.target.value)}
               placeholder={t("names.scopePlaceholder")}
-              className="h-8 min-w-0 flex-1 rounded-lg border border-edge bg-transparent px-2.5 text-xs text-ink placeholder:text-ink-3 focus:outline-none"
+              className="no-ring h-8 min-w-0 flex-1 rounded-md g-field px-2.5 text-xs text-ink placeholder:text-ink-3"
             />
             <button
               type="submit"
               disabled={busy || !namesText.trim()}
-              className="g-press h-8 shrink-0 rounded-lg bg-ink px-3 text-xs font-medium text-on-ink disabled:opacity-40"
+              className="g-press h-8 shrink-0 rounded-md bg-ink px-3 text-xs font-medium text-on-ink disabled:opacity-40"
             >
               {t("names.add")}
             </button>
           </div>
         </form>
-      )}
+      </Unfold>
 
-      <div className="no-bar flex items-center gap-1.5 overflow-x-auto pb-0.5">
-        {filterTabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setFilter(tab.id)}
-            className={cn(
-              "g-press h-7 shrink-0 rounded-full px-2.5 text-xs font-medium text-ink-2 hover:text-ink",
-              filter === tab.id ? "g-picked text-ink" : "border border-edge/70",
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {!entries.length ? (
+      {!active.length && !free.length && !q.isPending ? (
         <p className="py-10 text-center text-sm text-ink-3">{t("names.empty")}</p>
       ) : (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
-          {entries.map((e) => {
-            const unlocked = !!(e.active || e.usedEver);
-            const shown = reveal || unlocked;
-            const scope = scopeLabel(e.scopes);
-            const sub = e.active
-              ? [e.agent ? agentName(e.agent) : "", e.model].filter(Boolean).join(" · ") || t("names.active")
-              : unlocked
-                ? t("names.used")
-                : t("names.locked");
-            return (
-              <div
-                key={e.name}
-                onClick={() => {
-                  if (e.active && e.session) {
-                    openChat(e.session);
-                    close?.();
-                  }
-                }}
-                className={cn(
-                  "group relative flex min-h-18 flex-col justify-between rounded-xl border px-3 py-2.5 transition-colors",
-                  e.active
-                    ? "cursor-pointer border-edge bg-paper hover:border-ink-3/50"
-                    : unlocked
-                      ? "border-edge/70 bg-paper/70"
-                      : "border-dashed border-edge/60 bg-transparent",
-                )}
-              >
-                <div className="flex items-start justify-between gap-1.5">
-                  <div className="min-w-0 truncate text-sm font-medium">
-                    {e.active ? (
-                      <Marked color={e.color}>{e.name}</Marked>
-                    ) : shown ? (
-                      <span className={cn(unlocked ? "text-ink-2" : "text-ink-3")}>{e.name}</span>
-                    ) : (
-                      <span className="font-mono tracking-widest text-ink-3 select-none">???</span>
-                    )}
-                  </div>
-                  {reveal && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      aria-label={t("names.removed", { name: e.name })}
-                      onClick={(ev) => {
-                        ev.stopPropagation();
-                        void onRemove(e.name);
-                      }}
-                      className="g-press -mr-1 -mt-0.5 rounded p-1 text-ink-3 opacity-70 hover:text-err hover:opacity-100"
+        <>
+          {active.length > 0 && (
+            <section className="flex flex-col py-2">
+              <span className="px-2.5 pb-1 text-[11px] font-medium leading-4 text-ink-3">{t("names.active")}</span>
+              <div className="flex flex-col">
+                {active.map((e) => {
+                  const scope = scopeOf(e.scopes);
+                  const meta = e.model || (e.agent ? agentName(e.agent) : "");
+                  return (
+                    <div
+                      key={e.name}
+                      className="group relative flex min-h-10 items-center rounded-md hover:g-picked-row pointer-coarse:min-h-11"
                     >
-                      <Trash2 size={12} />
-                    </button>
-                  )}
-                </div>
-                <div className="mt-1.5 flex items-center justify-between gap-1 text-[11px] text-ink-3">
-                  <span className="min-w-0 truncate">{sub}</span>
-                  {scope !== "*" && <span className="max-w-20 shrink-0 truncate rounded bg-edge/50 px-1 py-0.5 font-mono text-[10px]">{scope}</span>}
-                </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (e.session) {
+                            openChat(e.session);
+                            close?.();
+                          }
+                        }}
+                        className="g-press flex min-h-10 min-w-0 flex-1 items-center gap-2.5 px-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] pointer-coarse:min-h-11"
+                      >
+                        {e.agent && <Logo agent={e.agent} size={16} className="shrink-0" />}
+                        <Marked color={e.color} className="shrink-0 text-sm font-medium text-ink">
+                          {e.name}
+                        </Marked>
+                        {scope && <span className="shrink-0 font-mono text-[11px] text-ink-4">{scope}</span>}
+                        <span className="min-w-0 flex-1 truncate text-right text-xs text-ink-3">{meta}</span>
+                        <ChevronRight size={15} className="shrink-0 text-ink-4" aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-label={t("names.remove", { name: e.name })}
+                        onClick={() => void onRemove(e.name)}
+                        className="g-press mr-1 grid size-7 shrink-0 place-items-center rounded-md text-ink-4 opacity-0 transition-opacity duration-(--dur-1) hover:text-err focus-visible:opacity-100 focus-visible:outline-2 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:size-9 pointer-coarse:opacity-100"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
-            );
-          })}
-        </div>
+            </section>
+          )}
+
+          {free.length > 0 && (
+            <section className="flex flex-col py-2">
+              <span className="px-2.5 pb-1.5 text-[11px] font-medium leading-4 text-ink-3">{t("names.free")}</span>
+              <div className="flex flex-wrap gap-x-1 gap-y-1 px-1">
+                {free.map((e) => {
+                  const scope = scopeOf(e.scopes);
+                  return (
+                    <span
+                      key={e.name}
+                      className="group inline-flex h-8 items-center gap-1 rounded-md pl-2.5 pr-1 text-sm text-ink-2 transition-colors duration-(--dur-1) hover:g-picked hover:text-ink focus-within:g-picked focus-within:text-ink pointer-coarse:h-9"
+                    >
+                      <span>{e.name}</span>
+                      {scope && <span className="font-mono text-[11px] text-ink-4">{scope}</span>}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-label={t("names.remove", { name: e.name })}
+                        onClick={() => void onRemove(e.name)}
+                        className="g-press grid size-5 place-items-center rounded text-ink-4 opacity-0 transition-opacity duration-(--dur-1) hover:text-err focus-visible:opacity-100 focus-visible:outline-2 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:size-6 pointer-coarse:opacity-100"
+                      >
+                        <X size={12} />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </>
       )}
     </div>
   );
