@@ -130,7 +130,7 @@ export const zh = {
   "status.running": "运行中",
   "status.compacting": "压缩中",
   "status.needs": "等你",
-  "status.needsWho": "{who} · {text}",
+  "status.needsWho": "{who} {text}",
   "reply.you": "你",
   "reply.secretPlaceholder": "输入凭据值",
   "reply.secretHint": "仅存入凭据库，不会发到聊天记录",

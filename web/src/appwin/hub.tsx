@@ -277,7 +277,7 @@ function HubRow({
               ) : (
                 <span className="inline-flex min-w-0 items-center gap-1">
                   <CornerDownRight size={11} className="shrink-0 text-ink-4" aria-hidden />
-                  <span className="truncate">{row.needsNames?.length ? w("{who} · {text}", { who: row.needsNames.join("、"), text: row.needs }) : row.needs}</span>
+                  <span className="truncate">{row.needsNames?.length ? w("{who} {text}", { who: row.needsNames.join("、"), text: row.needs }) : row.needs}</span>
                 </span>
               )
             ) : (

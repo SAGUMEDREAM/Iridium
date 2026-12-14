@@ -167,7 +167,7 @@ export function ReplyActions({
                   ) : (
                     <LockKeyhole size={12} className="shrink-0 text-ink-3" aria-hidden />
                   )}
-                  <span>{done ? `${b.label} · ${t("reply.secretDone")}` : b.label}</span>
+                  <span>{done ? `${b.label} ${t("reply.secretDone")}` : b.label}</span>
                 </button>
               );
             }
@@ -218,7 +218,7 @@ export function ReplyActions({
           <div className="flex items-center gap-1.5 text-xs">
             <LockKeyhole size={12} className="shrink-0 text-ink-3" aria-hidden />
             <code className="font-mono font-medium text-ink">{openBtn.name}</code>
-            {openBtn.note && <span className="min-w-0 truncate text-ink-3">· {openBtn.note}</span>}
+            {openBtn.note && <span className="min-w-0 truncate text-ink-3">{openBtn.note}</span>}
           </div>
           <div className="flex items-center gap-1.5">
             <input
@@ -283,9 +283,6 @@ export function ReplyActions({
               ))}
             </span>
           ) : null}
-          {(forMe || targets.length > 0) && (
-            <span className={cn("shrink-0", forMe ? "text-need/50" : "text-ink-4")}>·</span>
-          )}
           <span className="min-w-0 truncate">{wait.text}</span>
           {waitActive && may && (
             <Tip label={t("menu.markDone")}>

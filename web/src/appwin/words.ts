@@ -46,7 +46,7 @@ const EN: Record<string, string> = {
   全部: "All",
   等你: "Waiting on you",
   等他人: "Waiting on others",
-  "{who} · {text}": "{who} · {text}",
+  "{who} {text}": "{who} {text}",
   标为已完成: "Mark as done",
   已完成: "Done",
   运行中: "Running",

@@ -130,7 +130,7 @@ export const en: Dict = {
   "status.running": "Running",
   "status.compacting": "Compacting",
   "status.needs": "Waiting on you",
-  "status.needsWho": "{who} · {text}",
+  "status.needsWho": "{who} {text}",
   "reply.you": "You",
   "reply.secretPlaceholder": "Enter secret value",
   "reply.secretHint": "Stored in credentials only; never posted to chat",
