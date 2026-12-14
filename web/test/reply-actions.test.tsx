@@ -7,6 +7,7 @@ import { ReplyActions } from "../src/chat/channel/actions";
 import { msgOf } from "../src/chat/channel/lib";
 import { upsert } from "../src/chat/channel/rows";
 import { setCarried } from "../src/store";
+import { t } from "../src/i18n";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -165,5 +166,17 @@ describe("ReplyActions", () => {
     expect(host.textContent).toContain("接手前端");
     expect(host.querySelector("[data-need-done]")).toBeNull();
     unmount();
+  });
+
+  test("working: 后台进行中 while it is the latest word, nothing once it is not", () => {
+    setCarried("list", [{ id: "ch3", channel: true, status: "idle" }]);
+    const now = mount(<ReplyActions author="home/agent:s1" channel="ch3" active may agents={[]} wait={{ text: "", working: true }} />);
+    expect(now.host.querySelector("[data-working-footer]")?.textContent).toBe(t("reply.working"));
+    expect(now.host.querySelector("[data-wait-footer]")).toBeNull();
+    expect(now.host.querySelector("[data-need-done]")).toBeNull();
+    now.unmount();
+    const old = mount(<ReplyActions author="home/agent:s1" channel="ch3" active={false} may agents={[]} wait={{ text: "", working: true }} />);
+    expect(old.host.innerHTML).toBe("");
+    old.unmount();
   });
 });

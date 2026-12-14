@@ -771,15 +771,19 @@ func (s *Server) waitPersonOf(ch, member string) channel.WaitWho {
 	return who
 }
 
-// applyTurnStatus applies an inline Satori <iridium:done/> or <at ... wait="..."/> tag emitted
-// in ch. It resolves targets against channel agents and people, sets or clears human channel
-// need, and returns the resolved WaitNote plus any agent sessions to wake for handoff.
+// applyTurnStatus applies an inline Satori <iridium:done/>, <iridium:working/> or <at ...
+// wait="..."/> tag emitted in ch. It resolves targets against channel agents and people, sets or
+// clears human channel need, and returns the resolved WaitNote plus any agent sessions to wake
+// for handoff. Working clears the need as done does (nobody is told) and is noted on the message.
 func (s *Server) applyTurnStatus(ch, session string, st satori.TurnStatus) (*channel.WaitNote, []string) {
 	c := caller{session: session}
 	need := head(st.Need, 200)
 	if need == "" {
 		if err := s.setChannelNeedFor(ch, "", nil); err != nil {
 			s.logf("channel %s: clear turn status: %v", ch, err)
+		}
+		if st.Working {
+			return &channel.WaitNote{Working: true}, nil
 		}
 		return nil, nil
 	}

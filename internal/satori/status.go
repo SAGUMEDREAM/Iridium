@@ -29,25 +29,27 @@ type ReplyButton struct {
 }
 
 // TurnStatus is the channel status and optional quick buttons declared inline by an agent:
-// <iridium:done/>, <at [name="..."] [platform="..."] [id="..."] wait="one short line"/>,
-// and up to MaxReplyButtons <button type="send|secret" ...>Label</button> tags.
+// <iridium:done/>, <iridium:working/> (Working: its own background work goes on and it reports
+// by itself; nobody is waited on, kumo, 2026-12-15), <at [name="..."] [platform="..."] [id="..."]
+// wait="one short line"/>, and up to MaxReplyButtons <button type="send|secret" ...>Label</button> tags.
 type TurnStatus struct {
 	Has     bool
+	Working bool
 	Need    string
 	Waits   []WaitTarget
 	Buttons []ReplyButton
 }
 
 var (
-	reDoneTag   = regexp.MustCompile(`^<iridium:done(?:\s*/>|\s*>\s*</iridium:done>)`)
-	reAtTag     = regexp.MustCompile(`^<at(?:\s+[^>]*?)?\s*(?:/>|>\s*</at>)`)
-	reButtonTag = regexp.MustCompile(`^<button(?:\s+[^>]*?)?\s*(?:/>|>([\s\S]*?)</button>)`)
+	reIridiumTag = regexp.MustCompile(`^<iridium:(done|working)(?:\s*/>|\s*>\s*</iridium:(?:done|working)>)`)
+	reAtTag      = regexp.MustCompile(`^<at(?:\s+[^>]*?)?\s*(?:/>|>\s*</at>)`)
+	reButtonTag  = regexp.MustCompile(`^<button(?:\s+[^>]*?)?\s*(?:/>|>([\s\S]*?)</button>)`)
 )
 
 // ExtractStatus scans text outside Markdown fenced code blocks and inline code spans for
-// <iridium:done/>, <at ... wait="..."/>, and <button type="send|secret" ...>Label</button>.
+// <iridium:done/>, <iridium:working/>, <at ... wait="..."/>, and <button type="send|secret" ...>Label</button>.
 //
-//   - <iridium:done/> is stripped and sets Has=true.
+//   - <iridium:done/> is stripped and sets Has=true; <iridium:working/> too, and Working.
 //   - <at ... wait="..."/> sets Has=true and records a WaitTarget; wait takes precedence over
 //     <iridium:done/> (last non-empty wait wins for Need). When the <at ... wait="..."/> stands
 //     alone on its own line (or omits both name and id), it is stripped from the displayed body;
@@ -57,7 +59,7 @@ var (
 //   - <button type="send|secret" ...>Label</button> tags (up to MaxReplyButtons) are extracted
 //     and stripped from the displayed body.
 func ExtractStatus(text string) (string, TurnStatus) {
-	if !strings.Contains(text, "<iridium:done") && !strings.Contains(text, "<at") && !strings.Contains(text, "<button") {
+	if !strings.Contains(text, "<iridium:") && !strings.Contains(text, "<at") && !strings.Contains(text, "<button") {
 		return text, TurnStatus{}
 	}
 	var out strings.Builder
@@ -149,11 +151,12 @@ func ExtractStatus(text string) (string, TurnStatus) {
 			continue
 		}
 
-		// Outside code: match <iridium:done/>, <at ... wait="..."/>, or <button ...>.
+		// Outside code: match <iridium:done/>, <iridium:working/>, <at ... wait="..."/>, or <button ...>.
 		if inCode == 0 && text[i] == '<' {
-			if strings.HasPrefix(text[i:], "<iridium:done") {
-				if m := reDoneTag.FindStringIndex(text[i:]); m != nil {
+			if strings.HasPrefix(text[i:], "<iridium:") {
+				if m := reIridiumTag.FindStringSubmatchIndex(text[i:]); m != nil {
 					st.Has = true
+					st.Working = st.Working || text[i+m[2]:i+m[3]] == "working"
 					changed = true
 					i += m[1]
 					i = skipTrailingTagSpace(&out, text, i, atLineStart)
@@ -322,8 +325,8 @@ func restOfTextOnlyStatusTags(text string, i int) bool {
 		if text[i] != '<' {
 			return false
 		}
-		if strings.HasPrefix(text[i:], "<iridium:done") {
-			if m := reDoneTag.FindStringIndex(text[i:]); m != nil {
+		if strings.HasPrefix(text[i:], "<iridium:") {
+			if m := reIridiumTag.FindStringIndex(text[i:]); m != nil {
 				i += m[1]
 				continue
 			}
@@ -361,8 +364,8 @@ func restOfLineOnlyStatusTags(text string, i int) bool {
 		if text[i] != '<' {
 			return false
 		}
-		if strings.HasPrefix(text[i:], "<iridium:done") {
-			if m := reDoneTag.FindStringIndex(text[i:]); m != nil {
+		if strings.HasPrefix(text[i:], "<iridium:") {
+			if m := reIridiumTag.FindStringIndex(text[i:]); m != nil {
 				i += m[1]
 				continue
 			}
@@ -425,7 +428,7 @@ func skipTrailingTagSpace(out *strings.Builder, text string, i int, startedLine 
 }
 
 // StripPendingStatusTail strips completed status/button tags and any incomplete trailing
-// <iridium:done, <button, or <at ... wait= fragment during live streaming so users do not see
+// <iridium:done, <iridium:working, <button, or <at ... wait= fragment during live streaming so users do not see
 // raw status XML flicker while an agent is finishing its reply.
 func StripPendingStatusTail(text string) string {
 	clean, _ := ExtractStatus(text)
@@ -445,11 +448,11 @@ func StripPendingStatusTail(text string) string {
 
 func isPendingStatusPrefix(tail string) bool {
 	const (
-		pDone   = "<iridium:done"
-		pButton = "<button"
-		pAt     = "<at"
+		pIridium = "<iridium:"
+		pButton  = "<button"
+		pAt      = "<at"
 	)
-	if strings.HasPrefix(pDone, tail) || strings.HasPrefix(tail, pDone) {
+	if strings.HasPrefix(pIridium, tail) || strings.HasPrefix(tail, pIridium) {
 		return true
 	}
 	if strings.HasPrefix(pButton, tail) || strings.HasPrefix(tail, pButton) {

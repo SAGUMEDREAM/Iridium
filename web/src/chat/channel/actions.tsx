@@ -84,7 +84,8 @@ export function ReplyActions({
   const [storedSecrets, setStoredSecrets] = useState<Record<number, boolean>>({});
 
   const list = buttons ?? [];
-  if (!wait && !list.length) return null;
+  // Working is shown only while it is the agent's latest word.
+  if ((!wait || (wait.working && !active)) && !list.length) return null;
 
   const viewer = me.data?.id;
   const targets = wait?.targets ?? [];
@@ -301,7 +302,14 @@ export function ReplyActions({
         </form>
       )}
 
-      {wait && (
+      {wait?.working && active && (
+        <div data-working-footer="" className="flex min-w-0 items-center gap-1.5 text-xs leading-snug text-ink-3">
+          <CornerDownRight size={12} className="shrink-0 text-ink-4" aria-hidden />
+          <span className="min-w-0 truncate">{t("reply.working")}</span>
+        </div>
+      )}
+
+      {wait && !wait.working && (
         <div
           data-wait-footer=""
           className="group/wait flex min-w-0 items-center gap-1.5 text-xs leading-snug text-ink-3"

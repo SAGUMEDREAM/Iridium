@@ -857,6 +857,23 @@ func TestAtWaitAgentHandoffAndButtons(t *testing.T) {
 	if !foundButtons {
 		t.Fatalf("buttons message not found in message.list")
 	}
+
+	// 3) <iridium:working/>: its background work goes on; the need is cleared (nobody is told) and
+	//    the message says it is working.
+	l.wantSat(200, "agent-in:"+agAlpha, "message.create", map[string]any{
+		"channel_id": ch,
+		"_data":      map[string]any{"text": "子代理在跑。\n<iridium:working/>"},
+	}, nil)
+	prof = api.Profile{}
+	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/profile", nil, &prof)
+	if prof.Need != "" || len(prof.NeedFor) != 0 {
+		t.Fatalf("working should clear the need: need=%q needFor=%v", prof.Need, prof.NeedFor)
+	}
+	listRes.Data = nil
+	l.wantSat(200, "web", "message.list", map[string]any{"channel_id": ch}, &listRes)
+	if m := listRes.Data[len(listRes.Data)-1]; m.Content != "子代理在跑。" || m.Data.Wait == nil || !m.Data.Wait.Working {
+		t.Fatalf("working message: %q %+v", m.Content, m.Data.Wait)
+	}
 }
 
 func containsStr(s, sub string) bool {

@@ -32,6 +32,12 @@ func TestExtractStatus(t *testing.T) {
 			want:      TurnStatus{Has: true},
 		},
 		{
+			name:      "working on own line",
+			in:        "Two subagents are on it.\n<iridium:working/>",
+			wantClean: "Two subagents are on it.",
+			want:      TurnStatus{Has: true, Working: true},
+		},
+		{
 			name:      "standalone at wait stripped",
 			in:        "Please pick A or B.\n<at name=\"kumo\" wait=\"确认方案 A 还是 B\"/>",
 			wantClean: "Please pick A or B.",
@@ -186,6 +192,9 @@ func TestStripPendingStatusTail(t *testing.T) {
 	}
 	if got := StripPendingStatusTail("Use `<at name=\"kumo\" wait="); got != "Use `<at name=\"kumo\" wait=" {
 		t.Fatalf("inside inline code should stay: %q", got)
+	}
+	if got := StripPendingStatusTail("Hello\n<iridium:work"); got != "Hello" {
+		t.Fatalf("partial working: %q", got)
 	}
 	if got := StripPendingStatusTail("a < b"); got != "a < b" {
 		t.Fatalf("normal lt should stay: %q", got)

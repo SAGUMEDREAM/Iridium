@@ -129,7 +129,7 @@ func PlainAt(channel string, names []string) string {
 }
 
 // MarkRequired is the event sent back to an agent whose turn in a work channel ended without
-// explicitly marking the channel status via <iridium:done/> or <at ... wait="..."/>.
+// explicitly marking the channel status via <iridium:done/>, <iridium:working/> or <at ... wait="..."/>.
 func MarkRequired(channelID, channelName string) string {
 	return prompts.Must("event-mark-required", map[string]string{"ID": channelID, "Name": channelName})
 }
