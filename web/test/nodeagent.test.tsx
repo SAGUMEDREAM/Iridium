@@ -403,7 +403,7 @@ describe("a node's channel", () => {
     });
   });
 
-  test("its + and its card's 编辑资料, the card's profile and what is added asked of otae", async () => {
+  test("its + and its card's inline edit, the card's profile and what is added asked of otae", async () => {
     const top = await draw(<TopRight id="otae/c1" />);
     expect(top.querySelector(`button[aria-label="${t("channel.invite")}"]`)).toBeTruthy();
     await act(async () => new Promise((r) => setTimeout(r, 30)));
@@ -414,7 +414,9 @@ describe("a node's channel", () => {
     expect(roles.value().map((r) => r.name)).toEqual(["Sora"]);
     const card = await draw(<ChannelCard id="otae/c1" agent={"" as never} />);
     await act(async () => new Promise((r) => setTimeout(r, 30)));
-    expect(card.textContent).toContain(t("profile.edit"));
+    expect(card.textContent).not.toContain(t("profile.edit"));
+    expect(card.querySelector(`button[aria-label="${t("profile.avatarChange")}"]`)).toBeTruthy();
+    expect(card.querySelector(`button[aria-label="${t("menu.rename")}"]`)).toBeTruthy();
     expect(asked).toContain("/v1/internal/channels/otae%2Fc1/profile");
     expect(asked.some((u) => u === "/v1/internal/agents" || u === "/v1/internal/roles")).toBe(false);
   });

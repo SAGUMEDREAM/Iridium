@@ -3,14 +3,16 @@
 // own, kumo 2026-11-25), the face on
 // the banner's lower edge, then what it is called, what it runs as and its state, its intro (a
 // person's signature), its keys.
-import { Camera } from "lucide-react";
+import { Camera, PencilLine } from "lucide-react";
 import { FaceGlow } from "../../glow";
 import type { Color } from "../../api/types.gen";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { t } from "../../i18n";
 import { ahead, useAhead } from "../../prefetch";
 import { useCarried } from "../../store";
+import { errText, toast } from "../../toast";
 import { cn, FaceChangeOver, Tip } from "../../ui";
 import { cardQ } from "./gate";
 
@@ -38,6 +40,110 @@ export type CardKey = { icon: ReactNode; label: string; run: () => void; disable
 
 /** Inline face editor on a card: clicking the foreground face changes it while keeping FaceGlow static. */
 export type FaceEdit = { label: string; onClick: () => void; extra?: ReactNode };
+
+/** Inline name editor shared across GroupCard, AgentCard, ChannelCard, and self PersonCard:
+ *  renders the display label with a subtle pencil trigger; clicking opens an inline input
+ *  (Enter/blur saves, Escape cancels). */
+export function InlineName({
+  value,
+  display,
+  label,
+  max,
+  placeholder,
+  validate,
+  save,
+  explain = errText,
+  allowEmpty = false,
+}: {
+  value: string;
+  display?: ReactNode;
+  label: string;
+  max: number;
+  placeholder?: string;
+  validate?: (v: string) => string;
+  save: (next: string) => Promise<unknown>;
+  explain?: (e: unknown) => string;
+  allowEmpty?: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const [saving, setSaving] = useState(false);
+  const guard = useRef<"idle" | "saving" | "cancelled">("idle");
+
+  const commit = async () => {
+    if (guard.current !== "idle") return;
+    const next = draft.trim();
+    if ((!allowEmpty && !next) || next === value) {
+      setEditing(false);
+      return;
+    }
+    const why = validate?.(next) ?? "";
+    if (why) {
+      toast(t("err.rename"), { error: true, description: why });
+      return;
+    }
+    guard.current = "saving";
+    setSaving(true);
+    try {
+      await save(next);
+      setEditing(false);
+    } catch (e) {
+      toast(t("err.rename"), { error: true, description: explain(e) });
+      guard.current = "idle";
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (editing) {
+    return (
+      <input
+        autoFocus
+        aria-label={label}
+        value={draft}
+        placeholder={placeholder}
+        maxLength={max}
+        disabled={saving}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => void commit()}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (e.key === "Enter") {
+            e.preventDefault();
+            void commit();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            guard.current = "cancelled";
+            setEditing(false);
+          }
+        }}
+        className="no-ring g-field h-7 w-full min-w-0 rounded-md px-1.5 text-md font-semibold text-ink placeholder:font-normal placeholder:text-ink-4"
+      />
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label={t("menu.rename")}
+      onClick={() => {
+        guard.current = "idle";
+        setDraft(value);
+        setEditing(true);
+      }}
+      className="group g-press -mx-1.5 flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-left outline-none hover:g-picked focus-visible:g-picked"
+    >
+      <span className="min-w-0 [overflow-wrap:anywhere]">{display ?? value}</span>
+      <PencilLine
+        size={13}
+        aria-hidden
+        className="shrink-0 text-ink-3 opacity-55 transition-opacity duration-(--dur-1) group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-100"
+      />
+    </button>
+  );
+}
 
 /** channel: a channel's card, its face and ring the channels' shape (faceshape.ts). face: 56
  *  across, round; faceEdit: makes the foreground face clickable to change the avatar (with

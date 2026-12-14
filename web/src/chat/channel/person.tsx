@@ -2,11 +2,15 @@
 // face pressed opens it, as an agent's does (members.tsx Card). Their face and name; and 提及,
 // "@name" in the composer.
 import { Menu } from "@base-ui/react/menu";
+import { useQueryClient } from "@tanstack/react-query";
 import { AtSign } from "lucide-react";
-import { useEffect, useMemo, useRef, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ApiError, api } from "../../api/client";
 import { t } from "../../i18n";
-import { isComputer, useApps } from "../../data";
-import type { ChannelMembers } from "../../api/types.gen";
+import { isComputer, useApps, useMe } from "../../data";
+import type { ChannelMembers, Me } from "../../api/types.gen";
+import { Crop } from "../../profile";
+import { errText, toast } from "../../toast";
 import { Avatar, cn, usePointAnchor, ROOM_SIDE, MenuPortal } from "../../ui";
 import { appPrefix, personPattern, who } from "../../who";
 import { ITEM, POPUP } from "./invite";
@@ -14,20 +18,100 @@ import { AgentCard } from "./members";
 import { userOf, type AgentRow } from "./lib";
 import { lendActs } from "./menu";
 import { namesOf, type Named } from "./nick";
-import { ProfileCard, useCard, type CardKey } from "./profilecard";
+import { InlineName, ProfileCard, useCard, type CardKey } from "./profilecard";
 import { hasApp, hasLogin, peopleOf } from "./setup";
 import { isFar } from "../../node";
 import { NodeLine, nodeName, useNode } from "../../nodebadge";
 
+const selfNameError = (e: unknown) => {
+  if (e instanceof ApiError) {
+    const code = (e.body as { nameError?: string } | undefined)?.nameError;
+    if (code) return code === "taken" ? t("me.nameTaken") : t("me.nameBad");
+    if ((e.body as { code?: string } | undefined)?.code === "built_in") return t("me.localOnly");
+  }
+  return errText(e);
+};
+
 /** user: their Satori user id (a login's, an app's login's); app: the app they came by. The one card (profilecard.tsx): their
- *  background, face, name, signature. */
+ *  background, face, name, signature. Your own card supports inline avatar and name editing. */
 export function PersonCard({ user, name, avatar, app, call }: { user: string; name: string; avatar?: string; app?: string; call?: (name: string) => void }) {
+  const qc = useQueryClient();
+  const me = useMe().data;
   const card = useCard(user);
+  const node = useNode(user);
+  const editable = !!me && !node && user === me.id && (!me.local || !!me.login);
+  const [picture, setPicture] = useState<string>();
+  const file = useRef<HTMLInputElement>(null);
+  useEffect(
+    () => () => {
+      if (picture) URL.revokeObjectURL(picture);
+    },
+    [picture],
+  );
+  const saveSelf = async (p: { name?: string; avatar?: Blob }) => {
+    const next = await api.profile(p);
+    if (me) qc.setQueryData(["me"], { ...me, name: next.name, avatar: next.avatar } satisfies Me);
+    void qc.invalidateQueries({ queryKey: ["apps"] });
+    void qc.invalidateQueries({ queryKey: ["card"] });
+  };
   const keys: CardKey[] = [];
   if (call) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), run: () => call(name) });
-  const node = useNode(user);
-  const shown = nodeName(name, node);
-  return <ProfileCard face={<Avatar src={avatar ?? card?.avatar} name={name} size={56} pattern={personPattern(user)} />} name={shown} sub={node ? undefined : app} more={<NodeLine node={node} />} keys={keys} />;
+  const currentName = editable ? me.name : name;
+  const shown = nodeName(currentName, node);
+  const faceSrc = editable ? (me.avatar ?? avatar ?? card?.avatar) : (avatar ?? card?.avatar);
+
+  if (editable && picture) {
+    return (
+      <div className="g-slide p-3.5">
+        <Crop
+          src={picture}
+          onCancel={() => setPicture(undefined)}
+          onDone={(blob) =>
+            void saveSelf({ avatar: blob }).then(
+              () => setPicture(undefined),
+              (e) => toast(t("me.avatar"), { error: true, description: selfNameError(e) }),
+            )
+          }
+        />
+      </div>
+    );
+  }
+  return (
+    <>
+      {editable && (
+        <input
+          hidden
+          ref={file}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) setPicture(URL.createObjectURL(f));
+          }}
+        />
+      )}
+      <ProfileCard
+        face={<Avatar src={faceSrc} name={currentName} size={56} pattern={personPattern(user)} />}
+        faceEdit={editable ? { label: t("profile.avatarChange"), onClick: () => file.current?.click() } : undefined}
+        name={shown}
+        title={
+          editable ? (
+            <InlineName
+              value={currentName}
+              label={t("profile.name")}
+              max={12}
+              save={(next) => saveSelf({ name: next })}
+              explain={selfNameError}
+            />
+          ) : undefined
+        }
+        sub={node ? undefined : app}
+        more={<NodeLine node={node} />}
+        keys={keys}
+      />
+    </>
+  );
 }
 
 /** What may be done to a person from a menu (their face's, the members' list): 提及, as their

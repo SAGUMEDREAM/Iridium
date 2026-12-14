@@ -29,8 +29,6 @@ import { ChannelCard } from "./channel/channelcard";
 import { profileQ } from "./channel/gate";
 import { useAhead } from "../prefetch";
 import { useQueryClient } from "@tanstack/react-query";
-import { EditBody } from "./channel/edit";
-import { closeEdit, useEditing } from "./channel/editing";
 import { Face, FaceStack, type StackMember } from "./channel/face";
 import { isMulti } from "./channel/lib";
 import { ChannelPage } from "./channel/page";
@@ -137,7 +135,6 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
   const firstId = useRef<string | undefined>(undefined);
   if (!firstId.current && s) firstId.current = s.id;
   const late = cold.current && s?.id === firstId.current ? "g-fade" : "";
-  const bar = useRef<HTMLElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   // A guest sees only the channels it is in, where it adds agents and renames as a member does
   // (docs/api.md "身份"); its row's menu is its own (sessionActions).
@@ -154,7 +151,7 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
   ];
   const acts = s ? [...sessionActions(s, () => setRenamingId(s.id), full)] : [];
   return (
-    <header ref={bar} data-app-drag className="glass absolute inset-x-0 top-0 z-20 shadow-[0_0.5px_0_var(--edge)]">
+    <header data-app-drag className="glass absolute inset-x-0 top-0 z-20 shadow-[0_0.5px_0_var(--edge)]">
       <div className={cn("flex h-12 items-center pointer-coarse:h-13", onSheet ? "gap-0.5 px-1.5" : "gap-1 pr-2 pl-2")}>
         <div className={cn("flex min-w-0 flex-1 items-center", onSheet ? "gap-1" : "gap-2.5 pl-2")}>
           {onBack && (
@@ -216,30 +213,14 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
                 </Menu.Positioner>
               </MenuPortal>
             </Menu.Root>
-            <EditAt id={s.id} anchor={more} />
           </span>
         )}
-        {s && onSheet && <EditAt id={s.id} anchor={bar} />}
         <AppKey />
         <WinKeys />
       </div>
     </header>
   );
 });
-
-/** 编辑资料 asked from a menu with no face to open out of (⋯ on a phone; editing.ts). */
-function EditAt({ id, anchor }: { id: string; anchor: React.RefObject<HTMLElement | null> }) {
-  const editing = useEditing(id);
-  const last = useRef(editing);
-  if (editing) last.current = editing;
-  return (
-    <Popover.Root open={!!editing} onOpenChange={(o) => !o && closeEdit()}>
-      <PopSurface anchor={anchor.current} align="end" className={CARD_POP}>
-        {last.current && <EditBody key={last.current.agent ?? ""} editing={last.current} />}
-      </PopSurface>
-    </Popover.Root>
-  );
-}
 
 /** The channel's face before the title, pressed: its card in a popover out of the face. Without
  *  a face of its own, its agents' (one's, or several stacked). */
