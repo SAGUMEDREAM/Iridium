@@ -453,7 +453,7 @@ func (b satoriBackend) Answer(ctx context.Context, c satori.Caller, a api.CardAn
 	}
 	if cl.byAgent() {
 		if len(a.Choices) > 0 || (a.Option != session.OptionAllow && a.Option != session.OptionDeny && a.Option != session.OptionEscalate) {
-			return &access.Denied{Reason: "an agent approver may only choose allow, deny, or escalate"}
+			return &access.Denied{What: "this answer", Rule: "an agent approver chooses allow, deny or escalate"}
 		}
 		if a.Option == session.OptionEscalate {
 			return b.s.escalateAsk(cl, id, request, a.Message)
@@ -634,7 +634,7 @@ func (b satoriBackend) Marks() []api.FolderMark {
 // MarkFolder: the panels' and the host's, as a group's name.
 func (b satoriBackend) MarkFolder(c satori.Caller, path string, p api.FolderPatch) error {
 	if !b.s.nonGuest(b.s.callerAs(c)) {
-		return access.ErrManage
+		return errNonGuestOnly
 	}
 	if b.s.Discover == nil {
 		return errNotIndexed
@@ -743,7 +743,7 @@ func (s *Server) validateBringIn(c caller, ch string, setup api.ChannelSetup) (*
 			return nil, errGuest
 		}
 		for _, a := range setup.Agents {
-			if err := guestMemberFor(s.hasAll(c), a); err != nil {
+			if err := s.guestMember(c, a); err != nil {
 				return nil, err
 			}
 		}

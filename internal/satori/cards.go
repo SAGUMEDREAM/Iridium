@@ -339,6 +339,8 @@ func (s *Service) serveInternal(w http.ResponseWriter, r *http.Request, name str
 		s.fail(w, err)
 		return
 	}
+	// A refusal told for c (Backend.Tell).
+	fail := func(err error) { s.fail(w, s.b.Tell(c, "internal/"+name, err)) }
 	if blocks != nil {
 		// An agent's record, a message a block (docs/satori.md "记录").
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
@@ -349,7 +351,7 @@ func (s *Service) serveInternal(w http.ResponseWriter, r *http.Request, name str
 		// An agent of another Iridium's ("<node>/<session>"): its record read there (docs/link.md "谁").
 		if raw, done, err := s.forward(r.Context(), c, "internal/"+name, body); done {
 			if err != nil {
-				s.fail(w, err)
+				fail(err)
 				return
 			}
 			reply(w, http.StatusOK, raw)
@@ -366,7 +368,7 @@ func (s *Service) serveInternal(w http.ResponseWriter, r *http.Request, name str
 		}
 		out, err := blocks(s, r.Context(), c, body)
 		if err != nil {
-			s.fail(w, err)
+			fail(err)
 			return
 		}
 		reply(w, http.StatusOK, out)
@@ -388,14 +390,14 @@ func (s *Service) serveInternal(w http.ResponseWriter, r *http.Request, name str
 	// as the one here is there (docs/link.md "谁"); that one says who may.
 	if raw, done, err := s.forward(r.Context(), c, "internal/"+name, b); done {
 		if err != nil {
-			s.fail(w, err)
+			fail(err)
 			return
 		}
 		reply(w, http.StatusOK, raw)
 		return
 	}
 	if err := decode(b, &req); err != nil {
-		s.fail(w, err)
+		fail(err)
 		return
 	}
 	if req.ID == "" {
@@ -404,7 +406,7 @@ func (s *Service) serveInternal(w http.ResponseWriter, r *http.Request, name str
 	}
 	if rest, ok := strings.CutPrefix(req.ID, "att:"); ok {
 		if err := s.pressAttached(r.Context(), c, rest); err != nil {
-			s.fail(w, err)
+			fail(err)
 			return
 		}
 		reply(w, http.StatusOK, struct{}{})
@@ -413,14 +415,14 @@ func (s *Service) serveInternal(w http.ResponseWriter, r *http.Request, name str
 	if !strings.Contains(req.ID, "#") {
 		// A card answered whole.
 		if err := s.AnswerAs(r.Context(), c, api.CardAnswer{Card: req.ID, Option: req.Option, Choices: req.Choices, Words: req.Words, Message: req.Message}); err != nil {
-			s.fail(w, err)
+			fail(err)
 			return
 		}
 		reply(w, http.StatusOK, struct{}{})
 		return
 	}
 	if err := s.press(r.Context(), c, req.ID, req.Message); err != nil {
-		s.fail(w, err)
+		fail(err)
 		return
 	}
 	reply(w, http.StatusOK, struct{}{})

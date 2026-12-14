@@ -30,14 +30,14 @@ func (s *Server) appMakeRoutes(mux *http.ServeMux) {
 
 // madeBy: who may make or renew at once (a host admin in person, the host), or ask for it
 // (an agent's ir); anyone else is refused here.
-func (s *Server) madeBy(w http.ResponseWriter, c caller) (agent, ok bool) {
+func (s *Server) madeBy(w http.ResponseWriter, r *http.Request, c caller) (agent, ok bool) {
 	switch {
 	case c.agent:
 		return true, true
 	case s.panel(c):
 		return false, true
 	}
-	forbid(w, errApprove)
+	s.forbid(w, r, errApprove)
 	return false, false
 }
 
@@ -45,7 +45,7 @@ func (s *Server) madeBy(w http.ResponseWriter, c caller) (agent, ok bool) {
 // need (app_make).
 func (s *Server) makeApp(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	agent, ok := s.madeBy(w, c)
+	agent, ok := s.madeBy(w, r, c)
 	if !ok {
 		return
 	}
@@ -55,15 +55,15 @@ func (s *Server) makeApp(w http.ResponseWriter, r *http.Request) {
 	}
 	if agent {
 		if _, err := s.gate().CheckName(req.Name, ""); err != nil {
-			s.appNameDone(w, err)
+			s.appNameDone(w, r, err)
 			return
 		}
-		s.askForToken(w, c, api.Need{Kind: api.NeedAppMake, Name: strings.TrimSpace(req.Name)}, req.Secret)
+		s.askForToken(w, r, c, api.Need{Kind: api.NeedAppMake, Name: strings.TrimSpace(req.Name)}, req.Secret)
 		return
 	}
 	info, tok, login, err := s.newApp(req.Name)
 	if err != nil {
-		s.appNameDone(w, err)
+		s.appNameDone(w, r, err)
 		return
 	}
 	s.logf("server: %s made the app %s by hand", c.Name, info.Name)
@@ -99,7 +99,7 @@ func (s *Server) newApp(name string) (gate.EndpointInfo, string, string, error) 
 // app or a computer (its TOKEN is its executor's: it pairs again).
 func (s *Server) renewAppToken(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	agent, ok := s.madeBy(w, c)
+	agent, ok := s.madeBy(w, r, c)
 	if !ok {
 		return
 	}
@@ -114,12 +114,12 @@ func (s *Server) renewAppToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		app := s.appOf(info)
-		s.askForToken(w, c, api.Need{Kind: api.NeedAppToken, Name: info.Name, App: &app}, req.Secret)
+		s.askForToken(w, r, c, api.Need{Kind: api.NeedAppToken, Name: info.Name, App: &app}, req.Secret)
 		return
 	}
 	info, tok, err := s.gate().RenewToken(info.ID)
 	if err != nil {
-		s.gateDone(w, err)
+		s.gateDone(w, r, err)
 		return
 	}
 	s.logf("server: %s renewed %s's TOKEN", c.Name, info.Name)
@@ -129,7 +129,7 @@ func (s *Server) renewAppToken(w http.ResponseWriter, r *http.Request) {
 
 // askForToken makes need nd of agent c, its TOKEN to be stored as the credential secret (none:
 // <NAME>_TOKEN): 202 and the need, as a credential asked for is.
-func (s *Server) askForToken(w http.ResponseWriter, c caller, nd api.Need, secret string) {
+func (s *Server) askForToken(w http.ResponseWriter, r *http.Request, c caller, nd api.Need, secret string) {
 	secret = strings.TrimSpace(secret)
 	if secret == "" {
 		secret = tokenSecretName(nd.Name)
@@ -140,7 +140,7 @@ func (s *Server) askForToken(w http.ResponseWriter, c caller, nd api.Need, secre
 	}
 	_, err := s.st.Secret(secret)
 	if err != nil && !errors.Is(err, store.ErrNoSecret) {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	nd.Secrets, nd.Replace, nd.Asker, nd.Session = []string{secret}, err == nil, c.Name, c.session
@@ -228,12 +228,12 @@ func (s *Server) satoriEndpoint() string {
 }
 
 // appNameDone answers a name the gate turned down: taken 409, else as gateDone (bad_name 422).
-func (s *Server) appNameDone(w http.ResponseWriter, err error) {
+func (s *Server) appNameDone(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, gate.ErrNameTaken) {
 		refuse(w, http.StatusConflict, "name_taken", err.Error())
 		return
 	}
-	s.gateDone(w, err)
+	s.gateDone(w, r, err)
 }
 
 type botFaceKey struct{ app, login string }

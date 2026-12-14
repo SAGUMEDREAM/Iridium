@@ -342,7 +342,7 @@ func (s *Server) tellPeer(ctx context.Context, c caller, peer string, m api.Peer
 }
 
 // bindFault answers err of a pair's change.
-func (s *Server) bindFault(w http.ResponseWriter, err error) {
+func (s *Server) bindFault(w http.ResponseWriter, r *http.Request, err error) {
 	var na *nodeAnswer
 	switch {
 	case errors.Is(err, errBindOffline):
@@ -354,7 +354,7 @@ func (s *Server) bindFault(w http.ResponseWriter, err error) {
 		w.WriteHeader(na.status)
 		_, _ = w.Write(na.body)
 	default:
-		s.error(w, err)
+		s.error(w, r, err)
 	}
 }
 
@@ -364,7 +364,7 @@ func (s *Server) bindAsk(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	var req api.NewBind
 	if !webPerson(c) {
-		forbid(w, errors.New("a person of this node only"))
+		s.forbid(w, r, &access.Denied{What: "binding an account", Need: access.NeedPerson, Rule: "a person of this Iridium binds their own login"})
 		return
 	}
 	if !readJSON(w, r, &req) {
@@ -386,13 +386,13 @@ func (s *Server) bindAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	// What ended here and is not told there yet goes first: an ask in its place would forget it.
 	if err := s.tellDrops(r.Context(), peer); err != nil {
-		s.bindFault(w, err)
+		s.bindFault(w, r, err)
 		return
 	}
 	if b, ok := s.bindRow(here, peer); ok && b.State == store.BindSent && b.There != req.There {
 		_, old, _ := ident.Login(b.There)
 		if err := s.tellPeer(r.Context(), c, peer, api.PeerBind{Op: "drop", From: c.Login, To: old}); err != nil {
-			s.bindFault(w, err)
+			s.bindFault(w, r, err)
 			return
 		}
 	}
@@ -400,11 +400,11 @@ func (s *Server) bindAsk(w http.ResponseWriter, r *http.Request) {
 	m := api.PeerBind{Op: "ask", From: c.Login, To: login, Name: s.loginName(here), Tier: access.Tier(master, api.MachineGrant(h)),
 		Changes: s.bindChanges(here, req.There)}
 	if err := s.tellPeer(r.Context(), c, peer, m); err != nil {
-		s.bindFault(w, err)
+		s.bindFault(w, r, err)
 		return
 	}
 	if err := s.st.PutBind(store.Bind{Here: here, Peer: peer, There: req.There, State: store.BindSent, NameNode: s.self, FaceNode: s.self}); err != nil {
-		s.bindFault(w, err)
+		s.bindFault(w, r, err)
 		return
 	}
 	s.logf("server: %s asked %s to be bound", here, req.There)
@@ -421,7 +421,7 @@ func bindFaultConflict(w http.ResponseWriter) {
 func (s *Server) bindDrop(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !webPerson(c) {
-		forbid(w, errors.New("a person of this node only"))
+		s.forbid(w, r, &access.Denied{What: "unbinding an account", Need: access.NeedPerson, Rule: "a person of this Iridium unbinds their own login"})
 		return
 	}
 	there := r.URL.Query().Get("there")
@@ -432,7 +432,7 @@ func (s *Server) bindDrop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.unbind(b); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	s.logf("server: %s and %s unbound", b.Here, b.There)
@@ -717,7 +717,7 @@ func (s *Server) bindLooks(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	var req api.BindLooks
 	if !webPerson(c) {
-		forbid(w, errors.New("a person of this node only"))
+		s.forbid(w, r, &access.Denied{What: "setting a bound pair's name and face", Need: access.NeedPerson, Rule: "a person of this Iridium sets their own pair's"})
 		return
 	}
 	if !readJSON(w, r, &req) {
@@ -737,11 +737,11 @@ func (s *Server) bindLooks(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := s.tellPeer(r.Context(), c, peer, api.PeerBind{Op: "looks", From: c.Login, To: login, NameNode: name, FaceNode: face}); err != nil {
-		s.bindFault(w, err)
+		s.bindFault(w, r, err)
 		return
 	}
 	if _, err := s.st.SetBindLooks(b.Here, b.There, name, face); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	s.bindsChanged(b.Here, b.There)
@@ -789,7 +789,7 @@ func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	info, ok := s.gate().Endpoint(c.App)
 	if c.byAgent() || c.Host() || c.Web() || c.App == "" || c.App == s.self || !ok || !isNode(info) {
-		forbid(w, errors.New("another Iridium's own only"))
+		s.forbid(w, r, errLinkToken)
 		return
 	}
 	var m api.PeerBind
@@ -866,7 +866,7 @@ func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.bindFault(w, err)
+		s.bindFault(w, r, err)
 		return
 	}
 	s.logf("server: %s tells %s of %s: %s", peer, here, there, m.Op)

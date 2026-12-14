@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -328,12 +327,6 @@ func (s *Server) usedToday(id string) int64 {
 	return n
 }
 
-// forbid refuses what the caller may not do: 403 no_permission.
-func forbid(w http.ResponseWriter, err error) bool {
-	refuse(w, http.StatusForbidden, "no_permission", err.Error())
-	return false
-}
-
 // using is session id if the caller may use it (start, write to, answer, steer): one it sees; an
 // agent's session it sees only as one beside it in a channel (fellow) not, but its own and a
 // channel (api.Session.Channel) yes. No agent is kept from anyone (docs/api.md "身份").
@@ -346,7 +339,7 @@ func (s *Server) using(c caller, id string) (*api.SessionState, error) {
 		return nil, errNoSession
 	}
 	if !st.Channel && id != c.session && !s.nonGuestAt(c, id) && !s.entersHere(c, id) {
-		return st, &access.Denied{Reason: "it is seen beside an agent here, not used"}
+		return st, &access.Denied{What: "using this session", Need: access.NeedBash, Rule: "without it, a session is seen beside an agent, not used"}
 	}
 	return st, nil
 }
@@ -355,14 +348,14 @@ func (s *Server) using(c caller, id string) (*api.SessionState, error) {
 func (s *Server) use(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, err := s.using(callerOf(r), r.PathValue("id")); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		// To change anything of it by an agent's ir: its own, or one it shares a channel with
 		// (inChannel of a session).
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			if err := s.inChannel(callerOf(r), r.PathValue("id")); err != nil {
-				s.error(w, err)
+				s.error(w, r, err)
 				return
 			}
 		}
@@ -397,16 +390,6 @@ func (s *Server) checkCreate(c caller, req *api.NewSession) error {
 func (s *Server) checkSend(c caller, id string) error {
 	_, err := s.using(c, id)
 	return err
-}
-
-// mayWatch checks the states an event stream asks for. It has answered when false.
-func (s *Server) mayWatch(w http.ResponseWriter, c caller, keys []string) bool {
-	for _, k := range keys {
-		if k == "public" && !s.localPanel(c) || k == "needs" && !s.watchesNeeds(c) {
-			return forbid(w, errors.New("only a person (a login of this node) or the host sees what waits for one"))
-		}
-	}
-	return true
 }
 
 // deviceOf is the device id is on: a login of this node's, that of its browser seen last (the

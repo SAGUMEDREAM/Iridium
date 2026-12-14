@@ -275,13 +275,13 @@ func (s *Server) ownLoginProfilePut(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	info, ok := s.gate().Endpoint(c.App)
 	if c.agent || c.App == "" || c.Host() || c.App == s.self || !ok || info.Kind != gate.KindChannel || s.isComputer(info) {
-		forbid(w, errors.New("an app's own TOKEN only"))
+		s.forbid(w, r, errAppToken)
 		return
 	}
 	login := r.PathValue("login")
 	if _, there, err := s.st.Login(c.App, login); err != nil || !there {
 		if err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 		} else {
 			refuse(w, http.StatusUnprocessableEntity, "no_such_login", "no such login: "+login)
 		}
@@ -313,7 +313,7 @@ func (s *Server) ownLoginProfilePut(w http.ResponseWriter, r *http.Request) {
 		change.version = hex.EncodeToString(sum[:6])
 	}
 	if err := s.changeLogin(c.App, login, change); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"ok": true})
@@ -356,7 +356,9 @@ func (s *Server) readsShared(c caller, app string) error {
 			if a.All || len(a.Guilds) > 0 || s.hasAll(c) && s.offersTo(app) {
 				return nil
 			}
-			return errSharedGuest
+			// Given there, on that Iridium's Link to this one: its Admin's to give.
+			name := s.nodeName(app)
+			return &access.Denied{What: "reading what " + name + " shares", Rule: name + " gives you no role on its Link to " + s.ownName() + "; an Admin of " + name + " gives one in its Settings › Link › " + s.ownName()}
 		}
 	}
 	if s.hasAll(c) {
@@ -380,15 +382,15 @@ func (s *Server) readsShared(c caller, app string) error {
 }
 
 // errSharedGuest: what other Iridiums share is not for this one's guests (docs/node.md "目标").
-var errSharedGuest = &access.Denied{Reason: "only the host and people not guests, and agents of their turns, read what linked Iridiums share"}
+var errSharedGuest = &access.Denied{What: "reading what a linked Iridium shares", Need: access.NeedUser}
 
 // errThirdHop: another Iridium's call goes no further than this one: not on to a third by this
 // one's link.
-var errThirdHop = &access.Denied{Reason: "another Iridium's call goes no further than this one: not on to a third Iridium by this one's Link"}
+var errThirdHop = &access.Denied{What: "going on to a third Iridium", Rule: "another Iridium's call goes no further than this one"}
 
 // errOwnAgent: another Iridium tried to enter as login "agent:<sid>" where sid is a session this
 // Iridium itself runs (withLogin).
-var errOwnAgent = &access.Denied{Reason: "this is an agent of this Iridium: it cannot come in as a login of another Iridium"}
+var errOwnAgent = &access.Denied{What: "coming in as an agent of this Iridium", Rule: "an agent of this Iridium does not come in as another Iridium's login"}
 
 // ownAgentLogin reports whether app (another Iridium) names login "agent:<sid>" where sid is an
 // agent session in this Iridium's local session manager (s.m: hosted or discovered, not a channel
@@ -1856,7 +1858,7 @@ func (s *Server) remoteUnread(app, ch string, read int64, mine []string) (api.Ch
 func (s *Server) remoteReadPost(w http.ResponseWriter, r *http.Request, app, id string) {
 	c := callerOf(r)
 	if c.byAgent() || !s.remoteVisible(c, app, id) {
-		forbid(w, errSharedGuest)
+		s.forbid(w, r, errSharedGuest)
 		return
 	}
 	var req api.Read
@@ -1873,7 +1875,7 @@ func (s *Server) remoteReadPost(w http.ResponseWriter, r *http.Request, app, id 
 		return
 	}
 	if moved, err := s.st.SetChannelRead(id, s.memberOf(c), s.satoriUser(c).Name, seq); err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	} else if moved {
 		s.unreadSoon()

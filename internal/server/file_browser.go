@@ -26,12 +26,12 @@ func (s *Server) browserAt(w http.ResponseWriter, r *http.Request) *browserLocat
 	q := r.URL.Query()
 	c := callerOf(r)
 	if !webPerson(c) {
-		forbid(w, errGuest)
+		s.forbid(w, r, errGuest)
 		return nil
 	}
 	at, path, err := s.placeOf(c, q.Get("path"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return nil
 	}
 	fold := s.folderAt(w, r, at)
@@ -45,7 +45,7 @@ func (s *Server) browserAt(w http.ResponseWriter, r *http.Request) *browserLocat
 		}
 	}
 	if path, err = s.pathAt(c, fold, path); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return nil
 	}
 	return &browserLocation{fold: fold.Browser(), path: path}
@@ -62,7 +62,7 @@ func (s *Server) browseFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := at.fold.List(r.Context(), at.path)
 	if err != nil {
-		s.browserError(w, err)
+		s.browserError(w, r, err)
 		return
 	}
 	out.Path = s.placeOut(callerOf(r), at.fold, out.Path)
@@ -78,13 +78,13 @@ func (s *Server) browseFile(w http.ResponseWriter, r *http.Request) {
 	}
 	f, err := at.fold.Open(r.Context(), at.path)
 	if err != nil {
-		s.browserError(w, err)
+		s.browserError(w, r, err)
 		return
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		s.browserError(w, err)
+		s.browserError(w, r, err)
 		return
 	}
 	s.serveBrowserFile(w, r, at, st.Name(), st.ModTime(), f)
@@ -184,12 +184,12 @@ func (w *browserFileResponse) ReadFrom(src io.Reader) (int64, error) {
 
 // browserError answers a browser folder's error. Older executors must update before browsing so
 // both the login scope and the browser's path rules are enforced there.
-func (s *Server) browserError(w http.ResponseWriter, err error) {
+func (s *Server) browserError(w http.ResponseWriter, r *http.Request, err error) {
 	if wire.IsCode(err, wire.CodeUnsupported) {
 		refuse(w, http.StatusConflict, "scoped_files_unsupported", "update the connected computer to use the file browser")
 		return
 	}
-	s.folderError(w, err)
+	s.folderError(w, r, err)
 }
 
 // piecesWriter lets http.ServeContent copy a file read best in pieces of n bytes (a computer's)

@@ -131,12 +131,16 @@ func (s *Server) roleBy(ref string) (store.Role, error) {
 }
 
 // roleRefFault answers with what roleBy found wrong.
-func (s *Server) roleRefFault(w http.ResponseWriter, err error) {
+// errRoleNotOffered: another Iridium's person sets a role here of an agent this Iridium's Link
+// does not offer it.
+var errRoleNotOffered = &access.Denied{What: "a role of an agent this Link does not offer", Rule: "an Admin here offers agents in Settings › Link"}
+
+func (s *Server) roleRefFault(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, errNoRole) {
 		refuse(w, http.StatusNotFound, "not_found", err.Error())
 		return
 	}
-	s.error(w, err)
+	s.error(w, r, err)
 }
 
 func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
@@ -155,7 +159,7 @@ func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
 	if q.Get("used") == "kinds" {
 		uses, err := s.st.RoleUses(s.memberOf(c))
 		if err != nil {
-			s.fault(w, err)
+			s.fault(w, r, err)
 			return
 		}
 		out := map[string]int64{}
@@ -178,7 +182,7 @@ func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
 	if q.Get("node") != "" {
 		uses, err := s.st.RoleUses(s.memberOf(c))
 		if err != nil {
-			s.fault(w, err)
+			s.fault(w, r, err)
 			return
 		}
 		if s.nodeAskFix(w, r, "/v1/internal/roles", func(n nodeIDs, raw []byte) []byte {
@@ -200,13 +204,13 @@ func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
 	}
 	rs, err := s.st.Roles()
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	// Each with the caller's own last use of it (the empty channel's hand: the one used last first).
 	uses, err := s.st.RoleUses(s.memberOf(c))
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	l, _, linked := s.turnLink(c)
@@ -235,7 +239,7 @@ func roleModelKey(r store.Role) string {
 func (s *Server) roleFace(w http.ResponseWriter, r *http.Request) {
 	role, err := s.roleBy(r.PathValue("id"))
 	if err != nil {
-		s.roleRefFault(w, err)
+		s.roleRefFault(w, r, err)
 		return
 	}
 	img, v, ok := s.face(store.RoleProfileKey(role.ID), roleModelKey(role))
@@ -247,12 +251,12 @@ func (s *Server) roleFace(w http.ResponseWriter, r *http.Request) {
 }
 
 // roleFault answers with an error of a role's.
-func (s *Server) roleFault(w http.ResponseWriter, err error) {
+func (s *Server) roleFault(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, store.ErrAgentName) {
 		refuse(w, http.StatusConflict, "agent_name_taken", err.Error())
 		return
 	}
-	s.error(w, err)
+	s.error(w, r, err)
 }
 
 // roleFrom fills r with what session id runs as now: its agent, model, effort, preset and the key
@@ -304,7 +308,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !req.Color.Normalize() {
-		s.error(w, errColor)
+		s.error(w, r, errColor)
 		return
 	}
 	folder, ok := roleFolder(req.Folder)
@@ -332,21 +336,21 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if e != nil {
-				s.error(w, e)
+				s.error(w, r, e)
 				return
 			}
 			far = &card
 		} else if id, err = s.sessionArg(r.Context(), c, req.Session); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		} else if _, err := s.using(c, id); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		if req.Over != "" {
 			old, err := s.roleBy(req.Over)
 			if err != nil {
-				s.roleRefFault(w, err)
+				s.roleRefFault(w, r, err)
 				return
 			}
 			was = &old
@@ -355,7 +359,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		}
 		if far == nil {
 			if err := s.roleFrom(&role, id); err != nil {
-				s.error(w, err)
+				s.error(w, r, err)
 				return
 			}
 		}
@@ -404,7 +408,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 	} else {
 		var err error
 		if pers, err = persona(req.Persona); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 	}
@@ -427,26 +431,26 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if l, _, linked := s.turnLink(c); linked && role.Agent != "" && !linkOffersAgent(l, role.Agent) {
-		forbid(w, access.ErrManage)
+		s.forbid(w, r, errRoleNotOffered)
 		return
 	}
 	if err := s.roleRuns(role); err != nil && req.Session == "" {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if err := s.st.PutRole(role); err != nil {
-		s.roleFault(w, err)
+		s.roleFault(w, r, err)
 		return
 	}
 	key := store.RoleProfileKey(role.ID)
 	if far != nil {
 		if err := s.keepNodeCard(key, *far, was != nil); err != nil {
-			s.fault(w, err)
+			s.fault(w, r, err)
 			return
 		}
 	} else if id != "" {
 		if err := s.keepCard(r.Context(), id, key, was != nil); err != nil {
-			s.fault(w, err)
+			s.fault(w, r, err)
 			return
 		}
 	} else {
@@ -457,7 +461,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			_ = s.st.DeleteRole(role.ID)
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 	}
@@ -595,11 +599,11 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	role, err := s.roleBy(r.PathValue("id"))
 	if err != nil {
-		s.roleRefFault(w, err)
+		s.roleRefFault(w, r, err)
 		return
 	}
 	if l, _, linked := s.turnLink(c); linked && role.Agent != "" && !linkOffersAgent(l, role.Agent) {
-		forbid(w, access.ErrManage)
+		s.forbid(w, r, errRoleNotOffered)
 		return
 	}
 	var p api.RolePatch
@@ -613,7 +617,7 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if l, _, linked := s.turnLink(c); linked && *p.Agent != "" && !linkOffersAgent(l, string(*p.Agent)) {
-			forbid(w, access.ErrManage)
+			s.forbid(w, r, errRoleNotOffered)
 			return
 		}
 		// Each agent has its own models, effort levels, presets and launch keys; a generic card none.
@@ -644,7 +648,7 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Color != nil {
 		if !p.Color.Normalize() {
-			s.error(w, errColor)
+			s.error(w, r, errColor)
 			return
 		}
 		role.Color = string(*p.Color)
@@ -669,7 +673,7 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := s.roleRuns(chk); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if p.Sort != nil {
@@ -679,7 +683,7 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 	if p.Persona != nil {
 		v, err := persona(*p.Persona)
 		if err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		prof.Persona = v
@@ -694,15 +698,15 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.setFace(c, key, &prof, p.Avatar, place.Place{}, ""); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if err := s.st.SetProfile(key, prof); err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	if err := s.st.PutRole(role); err != nil {
-		s.roleFault(w, err)
+		s.roleFault(w, r, err)
 		return
 	}
 	s.rolesChanged()
@@ -713,15 +717,15 @@ func (s *Server) roleDelete(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	role, err := s.roleBy(r.PathValue("id"))
 	if err != nil {
-		s.roleRefFault(w, err)
+		s.roleRefFault(w, r, err)
 		return
 	}
 	if l, _, linked := s.turnLink(c); linked && role.Agent != "" && !linkOffersAgent(l, role.Agent) {
-		forbid(w, access.ErrManage)
+		s.forbid(w, r, errRoleNotOffered)
 		return
 	}
 	if err := s.st.DeleteRole(role.ID); err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	s.rolesChanged()
@@ -939,7 +943,7 @@ func (s *Server) roleUseDelete(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.st.ForgetKept(kindUseKey(who, node, agent, model)); err != nil {
-			s.fault(w, err)
+			s.fault(w, r, err)
 			return
 		}
 		hideKey = kindHideKey(who, node, agent, model)
@@ -947,11 +951,11 @@ func (s *Server) roleUseDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	b, err := json.Marshal(marker)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	if err := s.st.Keep(hideKey, string(b)); err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	s.rolesChanged()

@@ -123,16 +123,17 @@ func (s *Server) membersChanged(refresh ...string) {
 }
 
 // errNotMember: the caller sees the channel but is not one of its people.
-var errNotMember = &access.Denied{Reason: "not one of this channel's people: it can be read, not spoken in"}
+var errNotMember = &access.Denied{What: "speaking in this channel", Need: access.NeedMember, Rule: "it can be read, not spoken in"}
 
 // notInChannel refuses an agent's ir that would speak or act in channel ch, which its session is
 // no member of: how it joins, where it may (joinsAny), else that a person of the channel adds it.
 func (s *Server) notInChannel(c caller, ch string) error {
-	why := fmt.Sprintf("your session is no member of channel %s: an agent speaks only in a channel it is a member of (ir api internal/self lists yours)", ch)
+	d := &access.Denied{What: "acting in channel " + ch, Need: access.NeedMember,
+		Rule: "your session is no member of it (ir api internal/self lists yours); a person of the channel adds it"}
 	if s.joinsAny(c, ch) {
-		return &access.Denied{Reason: fmt.Sprintf("%s; join it first: ir api POST internal/channels/%s/members session=%s", why, ch, cmp.Or(c.session, c.Session))}
+		d.Rule = fmt.Sprintf("your session is no member of it (ir api internal/self lists yours); join it first: ir api POST internal/channels/%s/members session=%s", ch, cmp.Or(c.session, c.Session))
 	}
-	return &access.Denied{Reason: why + "; a person of the channel adds it"}
+	return d
 }
 
 // joinsAny: c is an agent's ir whose turn is a non-guest's at ch (nonGuestAt: the host's, a login
@@ -341,19 +342,19 @@ func (s *Server) membersGet(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	ch, _, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	out, err := s.membersOf(c, ch)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, out)
 }
 
 // memberFault answers with a membership's error.
-func (s *Server) memberFault(w http.ResponseWriter, err error) {
+func (s *Server) memberFault(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, ident.ErrShort):
 		refuse(w, http.StatusUnprocessableEntity, "bad_id", err.Error())
@@ -370,7 +371,7 @@ func (s *Server) memberFault(w http.ResponseWriter, err error) {
 	case errors.Is(err, channel.ErrMember):
 		refuse(w, http.StatusConflict, "member", err.Error())
 	default:
-		s.error(w, err)
+		s.error(w, r, err)
 	}
 }
 
@@ -385,11 +386,11 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	ch, st, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if err := s.managesChannel(c, ch); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	var req api.NewMember
@@ -397,7 +398,7 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.memberNode(&req); err != nil {
-		s.memberFault(w, err)
+		s.memberFault(w, r, err)
 		return
 	}
 	// A guest acting in the channel (guestcan.go), or an app's agent into the channel it works
@@ -413,10 +414,10 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 			// Another Iridium's person in a channel its link shares: one not a guest here (rule
 			// one, kumo #760, #823: what it sees it may use).
 		} else if !s.guestActs(c, ch) && !s.launchIn(c, ch) {
-			s.error(w, errGuest)
+			s.error(w, r, errGuest)
 			return
-		} else if err := guestMemberFor(s.hasAll(c), req); err != nil {
-			s.error(w, err)
+		} else if err := s.guestMember(c, req); err != nil {
+			s.error(w, r, err)
 			return
 		}
 	}
@@ -425,7 +426,7 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 		if itself {
 			s.farLeft(ctx, req.Session) // in no channel here: that Iridium's own again
 		}
-		s.memberFault(w, err)
+		s.memberFault(w, r, err)
 		return
 	}
 	if seq >= 0 {
@@ -443,7 +444,7 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 				// It is in all the same; the words were not said (409 behind: read, then say them).
 				s.logf("server: channel %s: the words for @%s: %v", ch, shown, err)
 				s.membersChanged()
-				s.memberFault(w, err)
+				s.memberFault(w, r, err)
 				return
 			}
 		case seq > 0 && req.Greet:
@@ -452,7 +453,7 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.membersOf(c, ch)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	s.membersChanged()
@@ -1064,15 +1065,15 @@ func (s *Server) peoplePut(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	ch, _, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if c.byAgent() {
-		forbid(w, errors.New("an agent's ir may not change a channel's people"))
+		s.forbid(w, r, &access.Denied{What: "changing a channel's people", Need: access.NeedPerson})
 		return
 	}
 	if err := s.inChannel(c, ch); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	var req api.People
@@ -1081,7 +1082,7 @@ func (s *Server) peoplePut(w http.ResponseWriter, r *http.Request) {
 	}
 	before := s.ch.People(ch)
 	if err := s.setPeople(c, ch, req.People); err != nil {
-		s.memberFault(w, err)
+		s.memberFault(w, r, err)
 		return
 	}
 	after := s.ch.People(ch)
@@ -1110,7 +1111,7 @@ func (s *Server) peoplePut(w http.ResponseWriter, r *http.Request) {
 	s.membersChanged()
 	out, err := s.membersOf(c, ch)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, out)
@@ -1183,7 +1184,7 @@ func (s *Server) agentChoices(w http.ResponseWriter, r *http.Request) {
 	}
 	if ch := r.URL.Query().Get("channel"); ch != "" {
 		if _, _, err := s.seeingChannel(c, ch); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 	}
@@ -1211,7 +1212,7 @@ func (s *Server) agentChoices(w http.ResponseWriter, r *http.Request) {
 		out, err = s.choicesOf(r.Context(), c, kind, r.URL.Query().Get("probe") == "1")
 	}
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, out)
@@ -1666,7 +1667,7 @@ func (s *Server) memberArg(w http.ResponseWriter, c caller, r *http.Request) (st
 	}
 	m, err := s.parseID(m)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return "", false
 	}
 	return m, true
@@ -1680,11 +1681,11 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	ch, _, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if err := s.inChannel(c, ch); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	var p api.MemberPatch
@@ -1704,7 +1705,7 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 	} else if p.Nick != nil {
 		if id, ok := s.sessionOf(member); ok {
 			if _, err := s.usesAgent(c, ch, id); err != nil {
-				s.error(w, err)
+				s.error(w, r, err)
 				return
 			}
 		}
@@ -1712,18 +1713,18 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 	was, _ := s.memberRow(ch, member)
 	// A guest: an agent's nick and wake-up alone; the people stay as they are.
 	if !s.nonGuest(c) && !was.Agent() {
-		s.error(w, errGuest)
+		s.error(w, r, errGuest)
 		return
 	}
 	// Only non-guest people (local or linked) may change approvers; agents, guests and bots never.
 	if p.Approvers != nil {
 		if c.byAgent() || !s.nonGuestAt(c, ch) {
-			forbid(w, errors.New("only a non-guest person may change approvers"))
+			s.forbid(w, r, &access.Denied{What: "changing approvers", Need: access.NeedBash})
 			return
 		}
 		if was.Agent() {
 			if err := s.validateApprovers(ch, was.Member, *p.Approvers); err != nil {
-				s.memberFault(w, err)
+				s.memberFault(w, r, err)
 				return
 			}
 		}
@@ -1733,7 +1734,7 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	now, err := s.ch.Change(ch, member, p.Nick, p.On, p.Approvers)
 	if err != nil {
-		s.memberFault(w, err)
+		s.memberFault(w, r, err)
 		return
 	}
 	if now.Agent() {
@@ -1757,7 +1758,7 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 	s.membersChanged()
 	out, err := s.membersOf(c, ch)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	out.Warn = warn
@@ -1842,7 +1843,7 @@ func (s *Server) avatarGet(w http.ResponseWriter, r *http.Request) {
 			src += "?" + r.URL.RawQuery
 		}
 		if err := s.readsShared(callerOf(r), app); err != nil {
-			forbid(w, err)
+			s.forbid(w, r, err)
 			return
 		}
 		s.nodeAvatar(w, r, app, src)
@@ -1859,7 +1860,7 @@ func (s *Server) avatarGet(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	var img []byte
@@ -1896,11 +1897,11 @@ func (s *Server) avatarPut(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	ch, st, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if err := s.inChannel(c, ch); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	// An image, or none: not the emoji or the colour it may have had. An agent's, its model's too.
@@ -1915,7 +1916,7 @@ func (s *Server) avatarPut(w http.ResponseWriter, r *http.Request) {
 	if _, is := s.ch.Channel(ch); !is {
 		// An agent's: where it runs (sessions.Sessions.PatchAgent).
 		if err := s.ss.PatchAgent(r.Context(), ch, sessions.AgentPatch{Avatar: &a}); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 	} else {
@@ -1923,12 +1924,12 @@ func (s *Server) avatarPut(w http.ResponseWriter, r *http.Request) {
 		p := s.st.Profile(key)
 		had := p.Avatar != ""
 		if err := s.putFace(key, &p, a, modelAvatarKey(st)); err != nil {
-			s.fault(w, err)
+			s.fault(w, r, err)
 			return
 		}
 		if had {
 			if err := s.st.SetProfile(key, p); err != nil {
-				s.fault(w, err)
+				s.fault(w, r, err)
 				return
 			}
 		}
@@ -2054,7 +2055,7 @@ func (s *Server) readsChanged(ch string) {
 func (s *Server) readsGet(w http.ResponseWriter, r *http.Request) {
 	ch, _, err := s.seeingChannel(callerOf(r), r.PathValue("id"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, s.readsOf(ch))
@@ -2070,11 +2071,11 @@ func (s *Server) readPost(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	ch, _, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if c.byAgent() {
-		forbid(w, errors.New("an agent has read what it was given: its place is not set by hand"))
+		s.forbid(w, r, &access.Denied{What: "setting an agent's read place", Rule: "an agent has read what it was given"})
 		return
 	}
 	var req api.Read
@@ -2088,7 +2089,7 @@ func (s *Server) readPost(w http.ResponseWriter, r *http.Request) {
 	}
 	moved, err := s.st.SetChannelRead(ch, s.memberOf(c), s.satoriUser(c).Name, seq)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	if moved {
@@ -2108,11 +2109,11 @@ func (s *Server) memberRemove(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	ch, _, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if err := s.inChannel(c, ch); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	member, ok := s.memberArg(w, c, r)
@@ -2123,7 +2124,7 @@ func (s *Server) memberRemove(w http.ResponseWriter, r *http.Request) {
 	// its ir was refused, and one done with its work stayed till a person pressed 移出). It
 	// archives only a session it started itself; the people it never changes.
 	if c.byAgent() && !s.ch.In(ch, c.session) {
-		forbid(w, errors.New("an agent's ir changes the members of a channel its agent is in"))
+		s.forbid(w, r, &access.Denied{What: "changing this channel's members", Need: access.NeedMember, Rule: "an agent's ir changes the members of a channel its agent is in"})
 		return
 	}
 	// Agents alone: the people are set whole (PUT …/people), which keeps whoever sets them in.
@@ -2141,30 +2142,30 @@ func (s *Server) memberRemove(w http.ResponseWriter, r *http.Request) {
 		// Iridium's own agent putting itself in) is only taken out (docs/channels.md "移出").
 		sp := s.spawnedOf(id)
 		if c.byAgent() && (c.session == "" || sp == nil || sp.By != c.session) {
-			forbid(w, errors.New("an agent's ir archives only a session it started itself; without archive the member is only taken out"))
+			s.forbid(w, r, &access.Denied{What: "archiving this agent", Rule: "an agent's ir archives only a session it started itself; without archive it is only taken out"})
 			return
 		}
 		if sp == nil || sp.Channel != ch {
-			forbid(w, errors.New("an agent not started for this channel is only taken out, never archived from it"))
+			s.forbid(w, r, &access.Denied{What: "archiving this agent", Rule: "an agent not started for this channel is only taken out"})
 			return
 		}
 		if _, err := s.usesAgent(c, ch, id); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		// A guest archives an agent started for this channel and in no other.
 		if !s.nonGuest(c) && !c.byAgent() && (s.homeOf(id) != ch) {
-			forbid(w, errors.New("a guest archives only an agent started for this channel and in no other; without archive it is only taken out"))
+			s.forbid(w, r, &access.Denied{What: "archiving this agent", Need: access.NeedBash, Rule: "without it, only an agent started for this channel and in no other is archived; without archive it is only taken out"})
 			return
 		}
 	}
 	if _, err := s.removeAgents(r.Context(), c, []string{id}, ch, archive); err != nil {
-		s.memberFault(w, err)
+		s.memberFault(w, r, err)
 		return
 	}
 	out, err := s.membersOf(c, ch)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, out)
@@ -2178,7 +2179,7 @@ func (s *Server) injections(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	rows, err := s.st.Injections(id, 0)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	local := make([]api.Injection, 0, len(rows))
@@ -2353,15 +2354,15 @@ func (s *Server) goOn(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	ch, _, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if c.byAgent() || s.isLinkCaller(c) && !s.nonGuestAt(c, ch) {
-		forbid(w, errGuest)
+		s.forbid(w, r, errGuest)
 		return
 	}
 	if err := s.inChannel(c, ch); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	var req api.Read
@@ -2499,15 +2500,15 @@ func (s *Server) memberRestore(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	ch, st, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if err := s.inChannel(c, ch); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if c.byAgent() {
-		forbid(w, errors.New("an agent's ir may not change a channel's members"))
+		s.forbid(w, r, &access.Denied{What: "changing a channel's members", Need: access.NeedPerson})
 		return
 	}
 	member, ok := s.memberArg(w, c, r)
@@ -2523,7 +2524,7 @@ func (s *Server) memberRestore(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	if _, err := s.addAgent(ctx, c, ch, st, api.NewMember{Session: id, On: a.On, Nick: a.Own, FromArchive: true}); err != nil {
-		s.memberFault(w, err)
+		s.memberFault(w, r, err)
 		return
 	}
 	if err := s.st.Keep(archivedKey(ch, member), ""); err != nil {
@@ -2534,7 +2535,7 @@ func (s *Server) memberRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.membersOf(c, ch)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	s.membersChanged()

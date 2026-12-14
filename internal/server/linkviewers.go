@@ -24,7 +24,7 @@ func (s *Server) linkViewers(w http.ResponseWriter, r *http.Request) {
 	c, ch := callerOf(r), r.PathValue("id")
 	key := "viewers:" + ch
 	if !s.isLinkCaller(c) || c.Login == "" || !ident.IsPerson(s.memberOf(c)) || !stateKey.MatchString(key) || !s.seesID(c, ch) {
-		s.error(w, errNotShared)
+		s.error(w, r, errNotShared)
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson")

@@ -71,7 +71,7 @@ func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) 
 	c := callerOf(r)
 	if path == "" {
 		if err := s.needNonGuest(c); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return "", false
 		}
 		return "", true
@@ -82,11 +82,11 @@ func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) 
 	}
 	at, _, err := s.placeOf(c, path)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return "", false
 	}
 	if err := s.needNonGuest(c); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return "", false
 	}
 	var targetApp string
@@ -96,18 +96,18 @@ func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) 
 	case placeComputer:
 		computer, err := s.computerRef(at.ID)
 		if err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return "", false
 		}
 		if err := s.usesComputer(c, computer); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return "", false
 		}
 		targetApp = computer
 		at = localAt(computer)
 	case placeNode:
 		if err := s.readsShared(c, at.ID); err != nil {
-			forbid(w, err)
+			s.forbid(w, r, err)
 			return "", false
 		}
 		targetApp = at.ID
@@ -117,12 +117,12 @@ func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) 
 	}
 	fold, err := s.folder(r.Context(), c, at)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return "", false
 	}
 	p, err := s.pathAt(c, fold, path)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return "", false
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
@@ -136,7 +136,7 @@ func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) 
 		refuse(w, http.StatusUnprocessableEntity, "no_such_path", err.Error())
 		return "", false
 	case err != nil:
-		s.fileError(w, err)
+		s.fileError(w, r, err)
 		return "", false
 	case st.Type != "dir":
 		fail(w, http.StatusBadRequest, "not a folder: "+p)
@@ -194,7 +194,7 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if req.Path != nil {
 		if !s.nonGuest(callerOf(r)) {
-			forbid(w, errNonGuestOnly)
+			s.forbid(w, r, errNonGuestOnly)
 			return
 		}
 		if _, e := s.st.Workspace(id); e != nil {
@@ -245,7 +245,7 @@ func (s *Server) guildAvatar(w http.ResponseWriter, r *http.Request) {
 	default:
 		img, v, ok, e := s.st.Avatar(key)
 		if e != nil {
-			s.fault(w, e)
+			s.fault(w, r, e)
 			return
 		}
 		if !ok {
@@ -256,7 +256,7 @@ func (s *Server) guildAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	s.Discover.Changed()

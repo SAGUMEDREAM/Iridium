@@ -204,6 +204,9 @@ type Backend interface {
 	LinkFiles(text string) []api.FileRef
 	// Fault is how an error from the above goes out: its status and code.
 	Fault(err error) (status int, code string)
+	// Tell is err, of c's call of method, as it goes out: a refusal told for c (why, and who
+	// can grant it); another error as it is.
+	Tell(c Caller, method string, err error) error
 }
 
 // Keep is how long events wait in the outbox for a resume; KeepMax how many at most.
@@ -396,10 +399,12 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	// A refusal told for c (Backend.Tell).
+	fail := func(err error) { s.fail(w, s.b.Tell(c, path, err)) }
 	if path == "upload.create" {
 		out, err := s.uploadCreate(r, c)
 		if err != nil {
-			s.fail(w, err)
+			fail(err)
 			return
 		}
 		reply(w, http.StatusOK, out)
@@ -412,13 +417,13 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// The ids it names, written whole (or the call refused: 422 bad_id).
 	if body, err = s.inputIDs(c, path, body); err != nil {
-		s.fail(w, err)
+		fail(err)
 		return
 	}
 	// Another Iridium's channel or group: asked there.
 	if raw, done, err := s.forward(r.Context(), c, path, body); done {
 		if err != nil {
-			s.fail(w, err)
+			fail(err)
 			return
 		}
 		reply(w, http.StatusOK, raw)
@@ -426,7 +431,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := m(s, r.Context(), c, body)
 	if err != nil {
-		s.fail(w, err)
+		fail(err)
 		return
 	}
 	reply(w, http.StatusOK, out)

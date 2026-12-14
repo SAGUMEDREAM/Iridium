@@ -55,12 +55,12 @@ func (s *Server) agentList(ctx context.Context, c caller) (agentList, error) {
 func (s *Server) managedAgents(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !c.person() {
-		forbid(w, errGuest)
+		s.forbid(w, r, errGuest)
 		return
 	}
 	a, err := s.agentList(r.Context(), c)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	faces := s.knownFaces()
@@ -113,7 +113,7 @@ func (s *Server) managedAgents(w http.ResponseWriter, r *http.Request) {
 func (s *Server) archiveAgents(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !c.person() {
-		forbid(w, errGuest)
+		s.forbid(w, r, errGuest)
 		return
 	}
 	var req api.ArchiveAgents
@@ -127,7 +127,7 @@ func (s *Server) archiveAgents(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	a, err := s.agentList(ctx, c)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	ids := session.ArchiveIDs(a.rows, req.Sessions, *req.Archived)
@@ -136,7 +136,7 @@ func (s *Server) archiveAgents(w http.ResponseWriter, r *http.Request) {
 			if s.nonGuest(c) {
 				refuse(w, http.StatusNotFound, "no_such_session", session.ErrNotFound.Error())
 			} else {
-				forbid(w, &access.Denied{Reason: "only a login with bash or the session's opener may archive it"})
+				s.forbid(w, r, &access.Denied{What: "archiving this session", Need: access.NeedBash, Rule: "without it, only its opener archives it"})
 			}
 			return
 		}
@@ -149,7 +149,7 @@ func (s *Server) archiveAgents(w http.ResponseWriter, r *http.Request) {
 		s.membersChanged()
 	}
 	if err != nil {
-		s.memberFault(w, err)
+		s.memberFault(w, r, err)
 		return
 	}
 	out := map[string]any{"ok": true}
@@ -163,7 +163,7 @@ func (s *Server) archiveAgents(w http.ResponseWriter, r *http.Request) {
 func (s *Server) archiveChannels(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !c.person() {
-		forbid(w, errGuest)
+		s.forbid(w, r, errGuest)
 		return
 	}
 	var req api.ArchiveChannels
@@ -185,7 +185,7 @@ func (s *Server) archiveChannels(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.managesChannel(c, ch); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		seen[ch] = true
@@ -196,7 +196,7 @@ func (s *Server) archiveChannels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.archiveChannelSet(r.Context(), c, ids, *req.Archived); err != nil {
-		s.memberFault(w, err)
+		s.memberFault(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, map[string]bool{"ok": true})

@@ -3,12 +3,12 @@ package server
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -201,7 +201,7 @@ func (s *Server) streamFilter(c caller) func(key string, v []byte) []byte {
 func (s *Server) listNeeds(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if c.agent {
-		forbid(w, errors.New("an agent's ir sees no needs"))
+		s.forbid(w, r, &access.Denied{What: "reading what waits", Need: access.NeedPerson})
 		return
 	}
 	n := s.asks.everything()

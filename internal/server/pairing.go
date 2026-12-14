@@ -25,8 +25,8 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/joinscript"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
-	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/satori"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // Pairing (draft 二「接入」, decisions 6-11): the one way an app comes in, an executor (ir join)
@@ -183,11 +183,11 @@ func (s *Server) pairAsk(w http.ResponseWriter, r *http.Request) {
 		info, ok := s.gate().Endpoint(m.Node)
 		again = ok && isNode(info)
 	}
-	if !again && !s.pairName(w, m.Name, m.Type) {
+	if !again && !s.pairName(w, r, m.Name, m.Type) {
 		return
 	}
 	if m.JoinCode != "" {
-		s.pairByCode(w, m, s.gate().ClientKey(r), now)
+		s.pairByCode(w, r, m, s.gate().ClientKey(r), now)
 		return
 	}
 	source := s.gate().ClientKey(r)
@@ -228,23 +228,23 @@ func (s *Server) pairAsk(w http.ResponseWriter, r *http.Request) {
 // pairName: name may be a new app's of type typ here (a computer's unique among computers, a
 // node's among nodes: gate nameClass). Else the asker is answered at once: taken, 409
 // name_taken (it asks again by another name); not one, 422 bad_name, as the gate says.
-func (s *Server) pairName(w http.ResponseWriter, name, typ string) bool {
+func (s *Server) pairName(w http.ResponseWriter, r *http.Request, name, typ string) bool {
 	_, err := s.gate().CheckName(name, typ)
 	if err == nil {
 		return true
 	}
-	s.nameRefused(w, name, err)
+	s.nameRefused(w, r, name, err)
 	return false
 }
 
 // nameRefused answers a pairing by name the gate refused with err: taken, 409 name_taken; else
 // as the gate's errors are.
-func (s *Server) nameRefused(w http.ResponseWriter, name string, err error) {
+func (s *Server) nameRefused(w http.ResponseWriter, r *http.Request, name string, err error) {
 	if errors.Is(err, gate.ErrNameTaken) {
 		reply(w, http.StatusConflict, api.Error{Code: "name_taken", Message: "the name " + strconv.Quote(name) + " is taken here: ask by another", NameError: "taken"})
 		return
 	}
-	s.gateDone(w, err)
+	s.gateDone(w, r, err)
 }
 
 // pairState is how a pairing request stands; allowed, the TOKEN, given once.
@@ -354,7 +354,7 @@ func (s *Server) pairBack(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	info, ok := s.gate().Endpoint(c.App)
 	if c.agent || c.Host() || !ok || info.Kind != gate.KindChannel || info.Type != linkAppType {
-		forbid(w, errors.New("another Iridium's own TOKEN only"))
+		s.forbid(w, r, errLinkToken)
 		return
 	}
 	var req struct {
@@ -388,19 +388,19 @@ func (s *Server) pairBack(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if err := s.removeLink(old.ID); err != nil {
-				s.error(w, err)
+				s.error(w, r, err)
 				return
 			}
 		}
 	}
 	added, err := s.links.Add(l)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if !b.receive && b.who != "" {
 		if err := s.st.ChangeAccess("link:"+added.ID, b.who, "", &store.Access{Admin: true, Bash: true, All: true}); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		s.publishLinkAccess(added.ID)

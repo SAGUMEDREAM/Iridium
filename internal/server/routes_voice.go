@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/voice"
 )
 
@@ -76,7 +77,7 @@ func (s *Server) carryVoice(room string, members []voice.Member) {
 func (s *Server) voiceConnect(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if c.socket || c.agent || c.session != "" || (c.Login == "" && !c.Host()) {
-		refuse(w, http.StatusForbidden, "no_login", "voice takes a login")
+		refuse(w, http.StatusForbidden, "no_login", s.told(r, &access.Denied{What: "voice", Need: access.NeedLogin, Rule: "an agent's ir has no voice"}).Error())
 		return
 	}
 	room, ok := s.voiceRoom(w, r)

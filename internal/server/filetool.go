@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/place"
@@ -18,7 +19,7 @@ import (
 func (s *Server) fileTool(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if c.session == "" {
-		forbid(w, errors.New("a session is required"))
+		s.forbid(w, r, &access.Denied{What: "this file tool", Rule: "an agent calls it from its own session"})
 		return
 	}
 	var req passthrough.FileRequest
@@ -50,7 +51,7 @@ func (s *Server) fileTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.folderFault(w, err)
+		s.folderFault(w, r, err)
 		return
 	}
 	if len(data) > passthrough.MaxFile {
@@ -72,7 +73,7 @@ func (s *Server) commitFile(w http.ResponseWriter, r *http.Request, fold folder.
 	case errors.Is(err, passthrough.ErrChanged), errors.Is(err, fs.ErrExist), wire.IsCode(err, wire.CodeExists):
 		fail(w, http.StatusConflict, passthrough.ErrChanged.Error())
 	default:
-		s.folderFault(w, err)
+		s.folderFault(w, r, err)
 	}
 	return false
 }

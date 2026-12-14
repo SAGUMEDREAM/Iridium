@@ -14,24 +14,24 @@ import (
 // list of sessions while it holds any. Kept by member, so a person's follows them to every device.
 
 func (s *Server) favoritesGet(w http.ResponseWriter, r *http.Request) {
-	s.favoritesReply(w, s.memberOf(callerOf(r)))
+	s.favoritesReply(w, r, s.memberOf(callerOf(r)))
 }
 
 // favoritesReply answers with member's favorites as they are now.
-func (s *Server) favoritesReply(w http.ResponseWriter, member string) {
+func (s *Server) favoritesReply(w http.ResponseWriter, r *http.Request, member string) {
 	chs, err := s.st.Favorites(member)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	c, err := s.st.FavoritesColor(member)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	n, err := s.st.FavoritesName(member)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, api.Favorites{Channels: chs, Color: api.Color(c), Name: n})
@@ -46,11 +46,11 @@ func (s *Server) favoritesPatch(w http.ResponseWriter, r *http.Request) {
 	member := s.memberOf(callerOf(r))
 	if req.Color != nil {
 		if !req.Color.Normalize() {
-			s.error(w, errColor)
+			s.error(w, r, errColor)
 			return
 		}
 		if err := s.st.SetFavoritesColor(member, string(*req.Color)); err != nil {
-			s.fault(w, err)
+			s.fault(w, r, err)
 			return
 		}
 		s.hub.Set("favorites", s.favoritesSeq.Add(1))
@@ -63,12 +63,12 @@ func (s *Server) favoritesPatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.st.SetFavoritesName(member, name); err != nil {
-			s.fault(w, err)
+			s.fault(w, r, err)
 			return
 		}
 		s.hub.Set("favorites", s.favoritesSeq.Add(1))
 	}
-	s.favoritesReply(w, member)
+	s.favoritesReply(w, r, member)
 }
 
 // favoritesPut makes the caller's favorites the list given, in its order.
@@ -92,9 +92,9 @@ func (s *Server) favoritesPut(w http.ResponseWriter, r *http.Request) {
 	}
 	member := s.memberOf(callerOf(r))
 	if err := s.st.SetFavorites(member, chs); err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	s.hub.Set("favorites", s.favoritesSeq.Add(1))
-	s.favoritesReply(w, member)
+	s.favoritesReply(w, r, member)
 }

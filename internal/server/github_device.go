@@ -75,11 +75,11 @@ func githubPost(ctx context.Context, path string, form url.Values, out any) erro
 func (s *Server) beginGitHubDevice(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !c.person() {
-		forbid(w, errGitHubPanel)
+		s.forbid(w, r, errGitHubPanel)
 		return
 	}
 	if githubMember(c) == "" {
-		s.error(w, errLoginNeeded)
+		s.error(w, r, errLoginNeeded)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -121,7 +121,7 @@ func (s *Server) beginGitHubDevice(w http.ResponseWriter, r *http.Request) {
 func (s *Server) pollGitHubDevice(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !c.person() {
-		forbid(w, errGitHubPanel)
+		s.forbid(w, r, errGitHubPanel)
 		return
 	}
 	id := r.PathValue("id")

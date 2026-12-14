@@ -41,7 +41,7 @@ func (s *Server) image(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, err.Error())
 		return
 	case err != nil:
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	sum := sha256.Sum256(data)

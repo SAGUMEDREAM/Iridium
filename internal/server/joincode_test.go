@@ -135,7 +135,7 @@ func TestJoinCode(t *testing.T) {
 	}
 	// Taken between the check and the app made (a race): 409 as well, the code not spent.
 	rec := httptest.NewRecorder()
-	l.s.pairByCode(rec, api.PairRequest{Name: "box", OS: "linux", JoinCode: c}, "test", time.Now())
+	l.s.pairByCode(rec, httptest.NewRequest("POST", "/v1/internal/computers/join", nil), api.PairRequest{Name: "box", OS: "linux", JoinCode: c}, "test", time.Now())
 	var raced api.Error
 	if _ = json.Unmarshal(rec.Body.Bytes(), &raced); rec.Code != 409 || raced.Code != "name_taken" {
 		t.Fatalf("a lost race: %d %s", rec.Code, rec.Body)

@@ -1,6 +1,8 @@
 package access
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -49,5 +51,45 @@ func TestFromHost(t *testing.T) {
 	// The example of docs/link.md "账号绑定": the Master at one node, User by the other's Link.
 	if g := Higher(Grant{All: true}, FromHost(true, Grant{})); Tier(false, g) != "admin_bash" {
 		t.Fatalf("master and user: %+v", g)
+	}
+}
+
+// A refusal reads: what was refused, the right it needs and the rule, whom the caller acts as,
+// who can grant it (kumo, 2026-12-15).
+func TestDeniedText(t *testing.T) {
+	join := &Denied{What: "adding an existing session to a channel", Need: NeedBash, Rule: "without it, a new agent of this Iridium is added"}
+	for _, tc := range []struct {
+		d    *Denied
+		want string
+	}{
+		{join, "Adding an existing session to a channel is refused: without it, a new agent of this Iridium is added."},
+		{join.For("Admin[Bash] on otae's Link for Kumo-2", "kumo of Kumo-2 through its Link, with User", "an Admin[Bash] of otae can give kumo Admin[Bash] in Settings › Link › Kumo-2"),
+			"Adding an existing session to a channel is refused: it needs Admin[Bash] on otae's Link for Kumo-2; without it, a new agent of this Iridium is added. " +
+				"You act here as kumo of Kumo-2 through its Link, with User; an Admin[Bash] of otae can give kumo Admin[Bash] in Settings › Link › Kumo-2."},
+		{(&Denied{Need: NeedBash}).Doing("PUT internal/update").For("Admin[Bash] on otae", "natsu, with Admin", "the Master or an Admin[Bash] of otae can give natsu Admin[Bash] in Settings › 成员"),
+			"PUT internal/update is refused: it needs Admin[Bash] on otae. You act here as natsu, with Admin; the Master or an Admin[Bash] of otae can give natsu Admin[Bash] in Settings › 成员."},
+		{(&Denied{What: "going on to a third Iridium", Rule: "another Iridium's call goes no further than this one"}).For("", "app Kumo-2", ""),
+			"Going on to a third Iridium is refused: another Iridium's call goes no further than this one. You act here as app Kumo-2."},
+		{&Denied{Need: NeedLogin, Grant: "log in first"}, "This is refused. Log in first."},
+		{Told("Managing this is refused: it needs Admin on otae."), "Managing this is refused: it needs Admin on otae."},
+	} {
+		if got := tc.d.Error(); got != tc.want {
+			t.Errorf("got  %q\nwant %q", got, tc.want)
+		}
+	}
+}
+
+// A refusal told for a caller is still the one it was told from (errors.Is), wrapped or not.
+func TestDeniedIs(t *testing.T) {
+	told := ErrManage.Doing("PUT internal/roles").For("Admin on otae", "natsu, with User", "")
+	if !errors.Is(told, ErrManage) || !errors.Is(fmt.Errorf("roles: %w", told), ErrManage) || !IsDenied(told) {
+		t.Fatal("a told refusal is not ErrManage")
+	}
+	other := &Denied{What: "x"}
+	if errors.Is(told, other) || errors.Is(other, ErrManage) {
+		t.Fatal("refusals told apart are one")
+	}
+	if !told.Told() || ErrManage.Told() || !Told("x").Told() {
+		t.Fatal("Told")
 	}
 }

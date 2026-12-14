@@ -241,7 +241,7 @@ func TestAgentSpeaksWhereItIs(t *testing.T) {
 	other := l.agentOf(elsewhere)
 	as := "agent-in:" + other
 	var raw string
-	if code := l.sat(as, "message.create", map[string]any{"channel_id": ch, "content": "a letter"}, &raw); code != 403 || !strings.Contains(raw, "no member of channel "+ch) ||
+	if code := l.sat(as, "message.create", map[string]any{"channel_id": ch, "content": "a letter"}, &raw); code != 403 || !strings.Contains(raw, "Acting in channel "+ch+" is refused") ||
 		!strings.Contains(raw, "ir api POST internal/channels/"+ch+"/members session="+other) {
 		t.Fatalf("from outside: %d %s", code, raw)
 	}

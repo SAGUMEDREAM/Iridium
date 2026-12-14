@@ -46,7 +46,7 @@ func (s *Server) syncPut(w http.ResponseWriter, r *http.Request) {
 	c, app := callerOf(r), r.PathValue("id")
 	theirs := c.App == app && c.Login == "" && !c.byAgent()
 	if !theirs && !s.adminBash(c) {
-		forbid(w, errAdminBashOnly)
+		s.forbid(w, r, errAdminBashOnly)
 		return
 	}
 	if info, ok := s.gate().Endpoint(app); !ok || info.Type != linkAppType {
@@ -63,7 +63,7 @@ func (s *Server) syncPut(w http.ResponseWriter, r *http.Request) {
 			case errors.Is(err, errSyncOffline):
 				refuse(w, http.StatusConflict, "node_offline", err.Error())
 			case !answerNode(w, err):
-				s.error(w, err)
+				s.error(w, r, err)
 			}
 			return
 		}
@@ -74,7 +74,7 @@ func (s *Server) syncPut(w http.ResponseWriter, r *http.Request) {
 			cf.Update.Sync = append(cf.Update.Sync, app)
 		}
 	}); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	s.logf("server: 同步更新 with %s %s (%s)", app, map[bool]string{true: "on", false: "off"}[req.On], c.Name)
@@ -163,7 +163,7 @@ func (s *Server) notifySyncUpdate(target string) {
 func (s *Server) syncUpdate(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !s.ownLinkToken(c) {
-		forbid(w, errors.New("another Iridium's own TOKEN only"))
+		s.forbid(w, r, errLinkToken)
 		return
 	}
 	var req syncUpdateNotice

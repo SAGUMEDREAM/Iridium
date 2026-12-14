@@ -474,7 +474,8 @@ function FolderStatus({ folders }: { folders: UseQueryResult<DirListing> }) {
     let error = t("msg.unreadable");
     if (folders.error instanceof ApiError) {
       const code = (folders.error.body as { code?: string } | undefined)?.code;
-      if (folders.error.status === 403) error = t("channel.forbidden");
+      if (code === "no_permission") error = errText(folders.error);
+      else if (folders.error.status === 403) error = t("channel.forbidden");
       else if (code === "scoped_files_unsupported") error = t("browse.updateComputer");
     }
     return <p role="status" className="mx-2.5 my-3 text-sm text-ink-2">{error}</p>;

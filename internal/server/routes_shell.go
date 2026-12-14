@@ -27,7 +27,7 @@ func (s *Server) shellRoutes(mux *http.ServeMux) {
 func (s *Server) nonGuestOnID(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.nonGuestAt(callerOf(r), r.PathValue("id")) {
-			s.error(w, access.ErrManage)
+			s.error(w, r, errNonGuestOnly)
 			return
 		}
 		h(w, r)
@@ -46,7 +46,7 @@ func (s *Server) shellsAt(h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if err := s.usesComputer(callerOf(r), comp); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		h(w, r)
@@ -80,14 +80,14 @@ func (s *Server) shellers(h http.HandlerFunc) http.HandlerFunc {
 		// One at a computer: its users' (shellsAt).
 		if comp, _ := s.m.RunComputer(r.PathValue("run")); comp != "" {
 			if err := s.usesComputer(c, comp); err != nil {
-				s.error(w, err)
+				s.error(w, r, err)
 				return
 			}
 			h(w, r)
 			return
 		}
 		if !s.linkRights(c).Bash && (!c.Host() && !c.Web() && !c.agent && c.session == "" || !s.nonGuest(c)) {
-			forbid(w, errors.New("command lines are the host's, people's and agents'"))
+			s.forbid(w, r, &access.Denied{What: "running a command line", Need: access.NeedBash})
 			return
 		}
 		h(w, r)
@@ -105,7 +105,7 @@ func (s *Server) shellRun(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	st, err := s.ss.Shell(ctx, r.PathValue("id"), req.Line, req.Cwd)
 	if err != nil {
-		s.shellError(w, err)
+		s.shellError(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, st)
@@ -118,7 +118,7 @@ func (s *Server) shellRead(w http.ResponseWriter, r *http.Request) {
 	// Where it runs (sessions.Router.ShellRead: the run says its session).
 	out, err := s.ss.ShellRead(ctx, "", r.PathValue("run"), max(0, from))
 	if err != nil {
-		s.shellError(w, err)
+		s.shellError(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, out)
@@ -128,13 +128,13 @@ func (s *Server) shellStop(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := agentCtx(r)
 	defer cancel()
 	if err := s.ss.ShellStop(ctx, "", r.PathValue("run")); errors.Is(err, session.ErrNoRun) {
-		s.shellError(w, err) // 422, as GET of one not there (it was a 500)
+		s.shellError(w, r, err) // 422, as GET of one not there (it was a 500)
 	} else {
-		s.settle(w, err)
+		s.settle(w, r, err)
 	}
 }
 
-func (s *Server) shellError(w http.ResponseWriter, err error) {
+func (s *Server) shellError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, session.ErrNoRun), errors.Is(err, fs.ErrNotExist), wire.IsCode(err, wire.CodeNotFound):
 		refuse(w, http.StatusUnprocessableEntity, "no_such_path", err.Error())
@@ -145,7 +145,7 @@ func (s *Server) shellError(w http.ResponseWriter, err error) {
 	case errors.As(err, new(*wire.Error)):
 		fail(w, http.StatusBadRequest, err.Error())
 	default:
-		s.error(w, err)
+		s.error(w, r, err)
 	}
 }
 

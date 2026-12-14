@@ -84,7 +84,7 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	// Opening or closing the web layer: a person's ir at the host only (decision 3), never a login.
 	mux.HandleFunc("PUT /v1/internal/public", func(w http.ResponseWriter, r *http.Request) {
 		if !callerOf(r).machine() {
-			forbid(w, errors.New("only the host's ir sets public.origin"))
+			s.forbid(w, r, &access.Denied{What: "setting public.origin", Need: access.NeedHost})
 			return
 		}
 		s.setPublic(w, r)
@@ -143,7 +143,7 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	// closes again.
 	mux.HandleFunc("POST /v1/internal/public/local", func(w http.ResponseWriter, r *http.Request) {
 		if !callerOf(r).machine() {
-			forbid(w, errors.New("only the host's ir gets this machine's way in"))
+			s.forbid(w, r, &access.Denied{What: "reading this machine's way in", Need: access.NeedHost})
 			return
 		}
 		web := s.web()
@@ -160,7 +160,7 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	// The tunnel made to match public.json now (ir public, after writing or removing it).
 	mux.HandleFunc("POST /v1/internal/public/tunnel", func(w http.ResponseWriter, r *http.Request) {
 		if !callerOf(r).machine() {
-			forbid(w, errors.New("only the host's ir runs the tunnel"))
+			s.forbid(w, r, &access.Denied{What: "running the tunnel", Need: access.NeedHost})
 			return
 		}
 		if s.Tunnel == nil {
@@ -191,14 +191,14 @@ func (s *Server) localBase() string {
 }
 
 // errManageApps answers one that would manage and does not.
-var errManageApps = errors.New("only a host admin or the local entry can manage this")
+var errManageApps = access.ErrManage
 
 // manage lets who manages through (manager: also an agent's ir of a turn of one's, to read or to
 // ask a person); apps manage nothing.
 func (s *Server) manage(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.manager(callerOf(r)) {
-			forbid(w, errManageApps)
+			s.forbid(w, r, errManageApps)
 			return
 		}
 		h(w, r)
@@ -211,7 +211,7 @@ func (s *Server) manage(h http.HandlerFunc) http.HandlerFunc {
 func (s *Server) manageOrGuest(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if c := callerOf(r); !s.nonGuestAt(c, r.PathValue("id")) && !s.guestSteers(c, r.PathValue("id")) {
-			forbid(w, errManageApps)
+			s.forbid(w, r, errManageApps)
 			return
 		}
 		h(w, r)
@@ -222,7 +222,7 @@ func (s *Server) manageOrGuest(h http.HandlerFunc) http.HandlerFunc {
 func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.panel(callerOf(r)) {
-			forbid(w, errManageApps)
+			s.forbid(w, r, errManageApps)
 			return
 		}
 		h(w, r)
@@ -237,7 +237,7 @@ func (s *Server) localPanel(c caller) bool { return c.Host() && s.panel(c) }
 func (s *Server) localAdmin(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.localPanel(callerOf(r)) {
-			forbid(w, errors.New("only a local host admin may change this"))
+			s.forbid(w, r, &access.Denied{Need: access.NeedAdmin, Rule: "in person, at this machine or on its own network, not through the public address"})
 			return
 		}
 		h(w, r)
@@ -250,7 +250,7 @@ func (s *Server) localManage(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
 		if !(c.Host() || c.socket) || !s.manager(c) {
-			forbid(w, errors.New("only a local host manager may read this"))
+			s.forbid(w, r, &access.Denied{Need: access.NeedAdmin, Rule: "at this machine, not through the public address"})
 			return
 		}
 		h(w, r)
@@ -260,17 +260,17 @@ func (s *Server) localManage(h http.HandlerFunc) http.HandlerFunc {
 func (s *Server) finishWelcome(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !c.person() || c.Login == "" {
-		forbid(w, errors.New("only a logged-in person finishes onboarding"))
+		s.forbid(w, r, &access.Denied{What: "finishing onboarding", Need: access.NeedPerson, Rule: "on a login"})
 		return
 	}
 	if err := s.st.ClearWelcomePending(c.Login); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-var errApprove = errors.New("this request needs an authorized person")
+var errApprove = &access.Denied{Need: access.NeedAdmin}
 
 func (s *Server) bashUser(c caller) bool { return !c.byAgent() && s.nonGuest(c) }
 
@@ -278,14 +278,14 @@ func (s *Server) bashPerson(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
 		if !s.bashUser(c) {
-			forbid(w, errNonGuestOnly)
+			s.forbid(w, r, errNonGuestOnly)
 			return
 		}
 		h(w, r)
 	}
 }
 
-var errAdminBashOnly = errors.New("only Admin[Bash] or the local host may do this")
+var errAdminBashOnly = &access.Denied{Need: access.NeedBash}
 
 // adminBash: c is a person (not an agent) with host Admin[Bash]: the Master, the local host, or
 // one granted it.
@@ -297,7 +297,7 @@ func (s *Server) adminBash(c caller) bool {
 func (s *Server) adminBashOnly(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.adminBash(callerOf(r)) {
-			forbid(w, errAdminBashOnly)
+			s.forbid(w, r, errAdminBashOnly)
 			return
 		}
 		h(w, r)
@@ -324,7 +324,7 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.allApps()
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	c := callerOf(r)
@@ -499,10 +499,10 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 		ref = rest // a bot's login by its ID, "<self>/<app>/<login>"
 	}
 	if app, login, ok := strings.Cut(ref, "/"); ok && app != s.self {
-		s.dropLogin(w, app, login)
+		s.dropLogin(w, r, app, login)
 		return
 	}
-	s.gateDone(w, s.removeRef(callerOf(r), ref))
+	s.gateDone(w, r, s.removeRef(callerOf(r), ref))
 }
 
 // Managing an existing login can also give its holder's rights to another
@@ -548,13 +548,13 @@ func (s *Server) removeRef(c caller, ref string) error {
 func (s *Server) removeLogin(w http.ResponseWriter, r *http.Request) {
 	app, login := r.PathValue("id"), r.PathValue("login")
 	if app == s.self {
-		s.gateDone(w, s.removeRef(callerOf(r), s.personID(login)))
+		s.gateDone(w, r, s.removeRef(callerOf(r), s.personID(login)))
 		return
 	}
-	s.dropLogin(w, app, login)
+	s.dropLogin(w, r, app, login)
 }
 
-func (s *Server) dropLogin(w http.ResponseWriter, appRef, login string) {
+func (s *Server) dropLogin(w http.ResponseWriter, r *http.Request, appRef, login string) {
 	info, found := s.appRef(appRef)
 	if !found || info.Kind != gate.KindChannel || info.Host() {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_app", s.appMiss(appRef).Error())
@@ -568,7 +568,7 @@ func (s *Server) dropLogin(w http.ResponseWriter, appRef, login string) {
 	}
 	gone, err := s.st.DeleteLogin(info.ID, login)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	s.leaveAll(func(m string) bool { return m == s.loginID(info.ID, login) })
@@ -606,7 +606,7 @@ func (s *Server) setDevice(w http.ResponseWriter, r *http.Request, ref string) {
 		return
 	}
 	if !s.ownCard(c, info) && !s.manager(c) {
-		forbid(w, errors.New("only this node's people and the host set another's device"))
+		s.forbid(w, r, &access.Denied{What: "setting another's device", Need: access.NeedAdmin})
 		return
 	}
 	if info.Kind == gate.KindChannel && !info.Host() {
@@ -616,7 +616,7 @@ func (s *Server) setDevice(w http.ResponseWriter, r *http.Request, ref string) {
 	// A browser's own (the settings' key): the passkey it logged in with, its device.
 	if pk := s.web().SessionPasskey(c.web); s.cardID(info) == c.ID() && pk != "" {
 		if err := s.web().SetPasskeyDevice(info.ID, pk, string(req.Device)); err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		s.terminalsChanged()
@@ -624,7 +624,7 @@ func (s *Server) setDevice(w http.ResponseWriter, r *http.Request, ref string) {
 		return
 	}
 	if err := s.st.SetDevice(info.ID, string(req.Device)); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, api.SetDevice{Device: s.deviceOf(info.ID)})
@@ -642,7 +642,7 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 	}
 	c := callerOf(r)
 	if req.Login == "" && !s.manager(c) {
-		forbid(w, errManageApps)
+		s.forbid(w, r, errManageApps)
 		return
 	}
 	if !s.web().Public() {
@@ -654,7 +654,7 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.web().CheckLoginName(req.Name); req.Name != "" && err != nil {
-		s.gateDone(w, err)
+		s.gateDone(w, r, err)
 		return
 	}
 	if c.agent {
@@ -664,17 +664,17 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.panel(c) {
-		forbid(w, errApprove)
+		s.forbid(w, r, errApprove)
 		return
 	}
 	slot, err := s.slotOf(c, store.Access{Admin: req.Admin, Bash: req.Bash, All: req.All, Guilds: req.Guilds}, nil)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	inv, err := s.makeInvite(req.Name, slot)
 	if err != nil {
-		s.gateDone(w, err)
+		s.gateDone(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, inv)
@@ -770,7 +770,7 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 	// Check the kind while the request is still available to its authorized audience.
 	cf, ok := s.asks.lookup(id, true)
 	if !s.mayHandleNeed(c, cf) {
-		forbid(w, errApprove)
+		s.forbid(w, r, errApprove)
 		return
 	}
 	var slot inviteSlot
@@ -784,7 +784,7 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 			var err error
 			slot, err = s.slotOf(c, store.Access{Admin: a.Admin, Bash: a.Bash, All: a.All, Guilds: a.Guilds}, chs)
 			if err != nil {
-				s.fault(w, err)
+				s.fault(w, r, err)
 				return
 			}
 		case cf.Kind == api.NeedSecretSet && (a.Value == "" || len(a.Value) > secrets.MaxValue):
@@ -864,7 +864,7 @@ func (s *Server) needState(w http.ResponseWriter, r *http.Request) {
 	n, found := s.asks.lookup(r.PathValue("id"), false)
 	// An agent can poll its own request but cannot decide it.
 	if !s.mayHandleNeed(c, n) && !(c.socket && c.byAgent() && (!found || c.session == n.Session)) {
-		forbid(w, errApprove)
+		s.forbid(w, r, errApprove)
 		return
 	}
 	var d time.Duration
@@ -982,7 +982,7 @@ func (s *Server) PublishPublic() {
 }
 
 // gateDone answers a gate call's outcome.
-func (s *Server) gateDone(w http.ResponseWriter, err error) {
+func (s *Server) gateDone(w http.ResponseWriter, r *http.Request, err error) {
 	var ne *gate.NameError
 	switch {
 	case err == nil:
@@ -1000,7 +1000,7 @@ func (s *Server) gateDone(w http.ResponseWriter, err error) {
 	case errors.Is(err, gate.ErrLocal), errors.Is(err, gate.ErrBuiltIn):
 		refuse(w, http.StatusUnprocessableEntity, "built_in", err.Error())
 	default:
-		s.error(w, err)
+		s.error(w, r, err)
 	}
 }
 
@@ -1028,7 +1028,7 @@ func (s *Server) appLogin(w http.ResponseWriter, r *http.Request) (app, login st
 	login = r.PathValue("login")
 	if _, there, err := s.st.Login(info.ID, login); err != nil || !there {
 		if err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 		} else {
 			refuse(w, http.StatusUnprocessableEntity, "no_such_login", "no such login: "+info.Name+"/"+login)
 		}
@@ -1041,7 +1041,7 @@ func (s *Server) appLogin(w http.ResponseWriter, r *http.Request) (app, login st
 func (s *Server) loginAvatarGet(w http.ResponseWriter, r *http.Request) {
 	img, v, ok, err := s.st.Avatar(s.loginAvatarKey(r.PathValue("id"), r.PathValue("login")))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if !ok {
@@ -1056,17 +1056,17 @@ func (s *Server) loginAvatarGet(w http.ResponseWriter, r *http.Request) {
 func (s *Server) ownLoginAvatarPut(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if c.agent || c.App == "" || c.Host() || c.App == s.self {
-		forbid(w, errors.New("an app's own TOKEN only"))
+		s.forbid(w, r, errAppToken)
 		return
 	}
 	if info, ok := s.gate().Endpoint(c.App); !ok || info.Kind != gate.KindChannel {
-		forbid(w, errors.New("an app's own TOKEN only"))
+		s.forbid(w, r, errAppToken)
 		return
 	}
 	login := r.PathValue("login")
 	if _, there, err := s.st.Login(c.App, login); err != nil || !there {
 		if err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 		} else {
 			refuse(w, http.StatusUnprocessableEntity, "no_such_login", "no such login: "+login)
 		}
@@ -1077,7 +1077,7 @@ func (s *Server) ownLoginAvatarPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.changeLogin(c.App, login, loginChange{avatar: img, version: v}); err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"ok": true})
@@ -1099,7 +1099,7 @@ func (s *Server) loginAvatarPut(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := s.changeLogin(app, login, change); err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"ok": true})

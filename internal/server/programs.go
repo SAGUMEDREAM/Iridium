@@ -19,7 +19,7 @@ func (s *Server) maintenance(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
 		if !c.person() || !s.adminBash(c) {
-			forbid(w, errAdminBashOnly)
+			s.forbid(w, r, errAdminBashOnly)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")

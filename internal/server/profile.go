@@ -991,7 +991,7 @@ func (s *Server) fallbackWaitToHuman(ch, session, rawNeed string) {
 
 func (s *Server) patchPerson(c caller, p api.ProfilePatch) error {
 	if c.byAgent() {
-		return &access.Denied{Reason: "a person's card is the person's own to change"}
+		return &access.Denied{What: "changing another person's card", Rule: "a person's card is their own to change"}
 	}
 	if p.Color != nil {
 		return fmt.Errorf("%w: color: an agent's alone", session.ErrBadRequest)
@@ -1020,7 +1020,7 @@ func (s *Server) selfPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.session == "" {
 		if err := s.patchPerson(c, p); err != nil {
-			s.profileFault(w, err)
+			s.profileFault(w, r, err)
 			return
 		}
 		out, _ := s.personProfile(c.ID())
@@ -1029,19 +1029,19 @@ func (s *Server) selfPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.patchAgent(r.Context(), c, c.session, r.URL.Query().Get("channel"), p); err != nil {
-		s.profileFault(w, err)
+		s.profileFault(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, s.agentProfile(r.Context(), c.session))
 }
 
 // profileFault answers with an error of a card's change.
-func (s *Server) profileFault(w http.ResponseWriter, err error) {
+func (s *Server) profileFault(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, channel.ErrNick), errors.Is(err, channel.ErrNickTaken), errors.Is(err, channel.ErrFarNick):
-		s.memberFault(w, err)
+		s.memberFault(w, r, err)
 	default:
-		s.error(w, err)
+		s.error(w, r, err)
 	}
 }
 
@@ -1102,12 +1102,12 @@ func (s *Server) memberCardGet(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	id, person, err := s.who(r.Context(), c, r.PathValue("who"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	// A guest: a card of who shares a channel with it alone (guest.go).
 	if who := cmp.Or(person, ident.AgentOf(s.self, id)); !s.nonGuest(c) && !s.seesUser(c, who) {
-		s.error(w, errNoSession)
+		s.error(w, r, errNoSession)
 		return
 	}
 	if person != "" {
@@ -1134,7 +1134,7 @@ func (s *Server) memberCardPatch(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	id, person, err := s.who(r.Context(), c, r.PathValue("who"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	var p api.ProfilePatch
@@ -1143,11 +1143,11 @@ func (s *Server) memberCardPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if person != "" {
 		if c.byAgent() || person != c.ID() {
-			forbid(w, errors.New("a person's card is the person's own to change"))
+			s.forbid(w, r, &access.Denied{What: "changing another person's card", Rule: "a person's card is their own to change"})
 			return
 		}
 		if err := s.patchPerson(c, p); err != nil {
-			s.profileFault(w, err)
+			s.profileFault(w, r, err)
 			return
 		}
 		out, _ := s.personProfile(person)
@@ -1157,7 +1157,7 @@ func (s *Server) memberCardPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	in := r.URL.Query().Get("channel")
 	if err := s.patchAgent(r.Context(), c, id, in, p); err != nil {
-		s.profileFault(w, err)
+		s.profileFault(w, r, err)
 		return
 	}
 	out := s.agentProfile(r.Context(), id)
@@ -1178,7 +1178,7 @@ func (s *Server) channelProfileGet(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	ch, err := s.channelArg(c, r.PathValue("id"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	p := s.channelProfile(ch)
@@ -1193,7 +1193,7 @@ func (s *Server) channelProfilePatch(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	ch, err := s.channelArg(c, r.PathValue("id"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	var p api.ChannelPatch
@@ -1201,7 +1201,7 @@ func (s *Server) channelProfilePatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.patchChannel(r.Context(), c, ch, p); err != nil {
-		s.profileFault(w, err)
+		s.profileFault(w, r, err)
 		return
 	}
 	out := s.channelProfile(ch)
@@ -1333,7 +1333,7 @@ func (s *Server) recall(w http.ResponseWriter, r *http.Request) {
 	out := []api.RecallHit{}
 	found, err := s.ch.Find(s.recallChannels(c, c.session, req.All), q, req.Before, limit)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	// Each channel's name and agents once, however many of its messages are found.

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/webapp"
@@ -19,7 +20,7 @@ func (s *Server) passkeyRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+base+"/link", s.binding(func(w http.ResponseWriter, r *http.Request, login gate.EndpointInfo) {
 		link, err := s.web().PasskeyLink(login.ID)
 		if err != nil {
-			s.gateDone(w, err)
+			s.gateDone(w, r, err)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
@@ -42,7 +43,7 @@ func (s *Server) selfApp(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-var errPasskeys = errors.New("only a person on that login, or one who manages, handles its passkeys and devices")
+var errPasskeys = &access.Denied{What: "handling this login's passkeys and devices", Need: access.NeedAdmin, Rule: "or being the person on that login"}
 
 // passkeyLogin lets through a person (never an agent) on the login {login} names, or one who
 // manages, with that login of this node found: h gets it.
@@ -54,7 +55,7 @@ func (s *Server) passkeyLogin(h func(w http.ResponseWriter, r *http.Request, log
 			return
 		}
 		if c.byAgent() || !(s.manager(c) || (c.Web() && c.Login == info.ID)) {
-			forbid(w, errPasskeys)
+			s.forbid(w, r, errPasskeys)
 			return
 		}
 		h(w, r, info)
@@ -88,7 +89,7 @@ func (s *Server) listPasskeys(w http.ResponseWriter, r *http.Request, login gate
 func (s *Server) passkeyOptions(w http.ResponseWriter, r *http.Request, login gate.EndpointInfo) {
 	flow, options, err := s.web().BindPasskeyOptions(login.ID)
 	if err != nil {
-		s.gateDone(w, err)
+		s.gateDone(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, api.PasskeyCeremony{Flow: flow, Options: options})
@@ -125,7 +126,7 @@ func (s *Server) setPasskeyDevice(w http.ResponseWriter, r *http.Request, login 
 		fail(w, http.StatusBadRequest, `device is "computer", "laptop", "phone", "none" or "" (by the browser)`)
 		return
 	}
-	if !s.passkeyDone(w, s.web().SetPasskeyDevice(login.ID, r.PathValue("passkey"), string(req.Device))) {
+	if !s.passkeyDone(w, r, s.web().SetPasskeyDevice(login.ID, r.PathValue("passkey"), string(req.Device))) {
 		return
 	}
 	s.terminalsChanged()
@@ -133,7 +134,7 @@ func (s *Server) setPasskeyDevice(w http.ResponseWriter, r *http.Request, login 
 }
 
 func (s *Server) removePasskey(w http.ResponseWriter, r *http.Request, login gate.EndpointInfo) {
-	if !s.passkeyDone(w, s.web().RemovePasskey(login.ID, r.PathValue("passkey"))) {
+	if !s.passkeyDone(w, r, s.web().RemovePasskey(login.ID, r.PathValue("passkey"))) {
 		return
 	}
 	s.logf("server: a passkey of %s removed", login.Name)
@@ -142,7 +143,7 @@ func (s *Server) removePasskey(w http.ResponseWriter, r *http.Request, login gat
 }
 
 // passkeyDone answers err of a change to a passkey, if there is one: false then.
-func (s *Server) passkeyDone(w http.ResponseWriter, err error) bool {
+func (s *Server) passkeyDone(w http.ResponseWriter, r *http.Request, err error) bool {
 	switch {
 	case err == nil:
 		return true
@@ -151,7 +152,7 @@ func (s *Server) passkeyDone(w http.ResponseWriter, err error) bool {
 	case errors.Is(err, webapp.ErrBadDevice):
 		fail(w, http.StatusBadRequest, err.Error())
 	default:
-		s.error(w, err)
+		s.error(w, r, err)
 	}
 	return false
 }

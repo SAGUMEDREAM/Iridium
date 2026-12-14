@@ -234,7 +234,7 @@ func (s *Server) turnTarget(ir, id string, here func(string) bool) (idAt, string
 func (s *Server) serveTarget(w http.ResponseWriter, r *http.Request, at idAt) bool {
 	switch at {
 	case idUnlinked:
-		forbid(w, errThirdHop)
+		s.forbid(w, r, errThirdHop)
 	case idViaCaller:
 		if !s.toCaller(w, r) {
 			placeError(w, errOffline)

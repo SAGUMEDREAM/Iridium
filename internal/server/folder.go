@@ -151,7 +151,7 @@ func (s *Server) folderFor(ctx context.Context, c caller, at placeAt, own bool) 
 func (s *Server) folderAt(w http.ResponseWriter, r *http.Request, at placeAt) folder.Folder {
 	fold, err := s.folderFor(r.Context(), callerOf(r), at, false)
 	if err != nil {
-		s.folderFault(w, err)
+		s.folderFault(w, r, err)
 	}
 	return fold
 }
@@ -175,7 +175,7 @@ func (s *Server) placeFolder(ctx context.Context, c caller, path string) (folder
 func (s *Server) folderPlace(w http.ResponseWriter, r *http.Request, path string) (folder.Folder, string) {
 	fold, p, err := s.placeFolder(r.Context(), callerOf(r), path)
 	if err != nil {
-		s.folderFault(w, err)
+		s.folderFault(w, r, err)
 		return nil, ""
 	}
 	return fold, p
@@ -251,7 +251,7 @@ func (s *Server) placePrefix(id string) string {
 }
 
 // folderError answers a Folder's error: a computer's as remoteFileError, this one's as fileError.
-func (s *Server) folderError(w http.ResponseWriter, err error) {
+func (s *Server) folderError(w http.ResponseWriter, r *http.Request, err error) {
 	if callerRefused(w, err) {
 		return
 	}
@@ -259,7 +259,7 @@ func (s *Server) folderError(w http.ResponseWriter, err error) {
 		s.remoteFileError(w, err)
 		return
 	}
-	s.fileError(w, err)
+	s.fileError(w, r, err)
 }
 
 // readAll is the file at path in fold, read up to a byte past limit.

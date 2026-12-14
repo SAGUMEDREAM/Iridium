@@ -1,4 +1,4 @@
-# Errors: {code, message}.
+# Errors: {code, message}. A refusal (403 no_permission) says what was refused, the right it needs, whom you act as here and who can grant it.
 # {id}, channel_id: an id, or its unique start; your session's id and your channel's are in your context. person only: not an agent.
 # A path or folder (a place) is written /@ir/<computer>@<node>/<path>, a node's host /@ir/host@<node>/<path> (this Iridium's name: GET internal/apps ownName; the others linked here: GET internal/nodes); Windows drive C: as /C/; a computer by its name or id. Another Iridium's host: the folders of the folder groups it shares with this one, read only (in a turn its person called, its host, and /@ir/<computer>@<node>/<path> a computer of that person's there). ~ and ~/x the home; ./x relative (from your working folder on the machine you run on, from the home elsewhere). Names unknown: 422 no_such_computer or no_such_node; not connected: 409 offline.
 

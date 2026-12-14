@@ -105,12 +105,12 @@ func (s *Server) getLinkAccess(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	l, ok := s.linkOf(c)
 	if !ok || !s.ownLinkToken(c) {
-		forbid(w, access.ErrManage)
+		s.forbid(w, r, errLinkToken)
 		return
 	}
 	out, err := s.linkAccess(l)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, 200, out)
@@ -180,8 +180,9 @@ func (p linkPeer) CheckCall(m sessions.Msg) error {
 		return nil
 	}
 	l := p.now()
+	what := "calling " + m.M + " over the Link"
 	if !l.On {
-		return access.ErrManage
+		return &access.Denied{What: what, Rule: "the Link is off"}
 	}
 	switch m.M {
 	case "SendAs", "Answer", "AnswerCard", "State", "Where", "AskKind", "InTurn", "RunsItself", "IsCommand":
@@ -197,11 +198,13 @@ func (p linkPeer) CheckCall(m sessions.Msg) error {
 			return nil
 		}
 	} else if node, login, ok := ident.Login(m.Who); ok && node == l.App {
-		if p.s.linkGrant(l, gate.Identity{Node: true, App: node, Login: login, Self: p.s.self}, !m.Limited).All {
+		id := gate.Identity{Node: true, App: node, Login: login, Self: p.s.self, Limited: m.Limited}
+		if p.s.linkGrant(l, id, !m.Limited).All {
 			return nil
 		}
+		return p.s.deny(caller{Identity: id}, &access.Denied{What: what, Need: access.NeedUser})
 	}
-	return access.ErrManage
+	return p.s.deny(caller{Identity: gate.Identity{App: l.App, Self: p.s.self, Limited: m.Limited}}, &access.Denied{What: what, Need: access.NeedUser})
 }
 
 // A return visit follows an active offer in the opposite direction and

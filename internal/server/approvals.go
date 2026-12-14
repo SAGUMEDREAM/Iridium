@@ -2,7 +2,6 @@ package server
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -32,7 +31,7 @@ func (s *Server) approvalRoutes(mux *http.ServeMux) {
 func (s *Server) askApproval(w http.ResponseWriter, r *http.Request) {
 	c, id := callerOf(r), r.PathValue("id")
 	if c.session != id {
-		forbid(w, errors.New("only the session's own agent asks for its step (internal/sessions/<id>/confirm)"))
+		s.forbid(w, r, &access.Denied{What: "asking for this session's step", Rule: "only the session's own agent asks for it (internal/sessions/<id>/confirm)"})
 		return
 	}
 	var req api.ApprovalAsk
@@ -41,7 +40,7 @@ func (s *Server) askApproval(w http.ResponseWriter, r *http.Request) {
 	}
 	st, err := s.ss.AskApproval(r.Context(), id, req.Reason)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, st)
@@ -54,13 +53,13 @@ func (s *Server) askApproval(w http.ResponseWriter, r *http.Request) {
 func (s *Server) approvals(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !c.person() {
-		forbid(w, errors.New("a person's: what waits on them"))
+		s.forbid(w, r, &access.Denied{What: "reading what waits on a person", Need: access.NeedPerson})
 		return
 	}
 	out := api.Approvals{Pending: []api.Approval{}}
 	list, err := s.m.List(r.Context())
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	for _, ss := range list {
@@ -250,13 +249,13 @@ func (s *Server) askerName(ss api.Session) string {
 func (s *Server) mayAnswerAsk(c caller, id, request string) error {
 	if c.byAgent() {
 		if s.ss.AskKind(id, request) != "permission" {
-			return &access.Denied{Reason: "an agent may only decide permission asks it is designated to approve"}
+			return &access.Denied{What: "answering this ask", Rule: "an agent decides only the permission asks it is an approver of"}
 		}
 		if c.session == "" || c.session == id {
-			return &access.Denied{Reason: "an agent cannot approve its own permission ask"}
+			return &access.Denied{What: "answering this ask", Rule: "an agent does not decide its own permission ask"}
 		}
 		if !s.isAgentApprover(c.session, id) {
-			return &access.Denied{Reason: "only a designated approver may decide this permission ask"}
+			return &access.Denied{What: "answering this ask", Rule: "only an approver named in the channel decides it"}
 		}
 		return nil
 	}

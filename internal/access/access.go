@@ -4,16 +4,116 @@
 package access
 
 import (
+	"cmp"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 )
 
-// Denied is what a check refuses; the server answers 403.
-type Denied struct{ Reason string }
+// Need is the right a refusal lacks (docs/access.md "拒绝"; kumo, 2026-12-15).
+type Need int
 
-func (d *Denied) Error() string { return d.Reason }
+const (
+	NeedRule   Need = iota // none: a rule that holds for everyone
+	NeedLogin              // a login: this machine's ir or window speaks as no one
+	NeedPerson             // a person, in person: not an agent's ir
+	NeedHost               // this machine's own ir or window
+	NeedMember             // one of the channel's people
+	NeedGroups             // the channel's folder group given (User[Guild] of it)
+	NeedUser               // User: every folder group
+	NeedAdmin              // Admin
+	NeedBash               // Admin[Bash]
+	NeedShared             // the channel's folder group shared with the caller's Link
+	NeedOwner              // the computer's owner
+)
+
+// Denied is a refusal for access; the server answers 403 with its text. Where it is made, What,
+// Need and Rule say what was refused and why; the server (Server.deny) fills Lacks, As and Grant
+// from the caller, so every refusal reads the same:
+//
+//	<What> is refused: it needs <Lacks>; <Rule>. You act here as <As>; <Grant>.
+type Denied struct {
+	What string // the act refused: "adding an existing session to a channel"
+	Need Need   // the right it lacks
+	Rule string // the rule, where Need alone does not tell it
+
+	Lacks string // Need in words, at this Iridium: "Admin[Bash] on otae"
+	As    string // whom the caller acts as here: "kumo of Kumo-2 through its Link, with User"
+	Grant string // who can grant it, and where
+
+	// Said: a refusal as another Iridium told it, whole (its own As and Grant in it).
+	Said string
+
+	of *Denied // the refusal this one tells for a caller (For): errors.Is of it
+}
+
+// Told is a refusal another Iridium told, its words whole.
+func Told(text string) *Denied { return &Denied{Said: text} }
+
+func (d *Denied) Error() string {
+	if d.Said != "" {
+		return d.Said
+	}
+	var b strings.Builder
+	b.WriteString(upper(cmp.Or(d.What, "this")))
+	b.WriteString(" is refused")
+	why := d.Rule
+	if d.Lacks != "" {
+		why = "it needs " + d.Lacks + join("; ", d.Rule)
+	}
+	if why != "" {
+		b.WriteString(": " + why)
+	}
+	b.WriteString(".")
+	if d.As != "" {
+		b.WriteString(" You act here as " + d.As + join("; ", d.Grant) + ".")
+	} else if d.Grant != "" {
+		b.WriteString(" " + upper(d.Grant) + ".")
+	}
+	return b.String()
+}
+
+// Told reports whether d is told for a caller already (For), or another Iridium's (Said).
+func (d *Denied) Told() bool { return d.Said != "" || d.As != "" }
+
+// For is d told for one caller: lacks, as and grant filled. It is d by errors.Is.
+func (d *Denied) For(lacks, as, grant string) *Denied {
+	c := *d
+	c.Lacks, c.As, c.Grant = lacks, as, grant
+	c.of = d.base()
+	return &c
+}
+
+// Because is d with its rule said for this case.
+func (d *Denied) Because(rule string) *Denied {
+	c := *d
+	c.Rule = rule
+	c.of = d.base()
+	return &c
+}
+
+// Doing is d with the act refused named (where it was made for many).
+func (d *Denied) Doing(what string) *Denied {
+	c := *d
+	c.What = what
+	c.of = d.base()
+	return &c
+}
+
+func (d *Denied) base() *Denied {
+	if d.of != nil {
+		return d.of
+	}
+	return d
+}
+
+// Is: d was told from target (For, Doing).
+func (d *Denied) Is(target error) bool {
+	t, ok := target.(*Denied)
+	return ok && d.of != nil && t == d.of
+}
 
 // IsDenied reports whether err is (or wraps) a Denied.
 func IsDenied(err error) bool {
@@ -21,8 +121,8 @@ func IsDenied(err error) bool {
 	return errors.As(err, &d)
 }
 
-// ErrManage refuses managing to one that may not.
-var ErrManage = &Denied{"only people (logins of this node) and the host manage this"}
+// ErrManage refuses managing this Iridium (its settings, roster, roles…) to one not an admin.
+var ErrManage = &Denied{What: "managing this", Need: NeedAdmin}
 
 // A bound pair (docs/link.md "账号绑定") is one person on each machine: its grant there is the
 // higher of what that machine gives each of the two logins.
@@ -91,4 +191,18 @@ func Tier(master bool, g Grant) string {
 		return "guilds"
 	}
 	return ""
+}
+
+func join(sep, s string) string {
+	if s == "" {
+		return ""
+	}
+	return sep + s
+}
+
+func upper(s string) string {
+	if s == "" || s[0] < 'a' || s[0] > 'z' {
+		return s
+	}
+	return string(s[0]-'a'+'A') + s[1:]
 }

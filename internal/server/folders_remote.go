@@ -36,7 +36,7 @@ func (s *Server) putAgentConfig(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	s.terminalsChanged()
@@ -57,7 +57,7 @@ func (s *Server) searchExternal(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	items, err := s.m.SearchExternal(ctx, q, limit)
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return
 	}
 	if items == nil {

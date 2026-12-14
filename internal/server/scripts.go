@@ -71,11 +71,11 @@ func (s *Server) scriptChannel(w http.ResponseWriter, r *http.Request) (caller, 
 	c := callerOf(r)
 	ch, _, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return c, "", false
 	}
 	if err := s.inChannel(c, ch); err != nil {
-		s.error(w, err)
+		s.error(w, r, err)
 		return c, "", false
 	}
 	return c, ch, true
@@ -91,7 +91,7 @@ func (s *Server) scriptsGet(w http.ResponseWriter, r *http.Request) {
 	}
 	xs, err := s.st.Scripts(ch)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	out := []api.Script{}
@@ -114,13 +114,13 @@ func (s *Server) scriptRunsGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	x, ok := s.scriptFound(w, ch, r.PathValue("name"))
+	x, ok := s.scriptFound(w, r, ch, r.PathValue("name"))
 	if !ok {
 		return
 	}
 	runs, err := s.st.ScriptRuns(ch, x.Name, store.ScriptRunsKept)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	out := []api.ScriptRun{}
@@ -132,10 +132,10 @@ func (s *Server) scriptRunsGet(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
-func (s *Server) scriptFound(w http.ResponseWriter, ch, name string) (store.Script, bool) {
+func (s *Server) scriptFound(w http.ResponseWriter, r *http.Request, ch, name string) (store.Script, bool) {
 	x, ok, err := s.st.Script(ch, name)
 	if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return x, false
 	}
 	if !ok {
@@ -163,7 +163,7 @@ func (s *Server) scriptAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !req.Color.Normalize() {
-		s.error(w, errColor)
+		s.error(w, r, errColor)
 		return
 	}
 	x := store.Script{Channel: ch, Color: string(req.Color), Name: strings.TrimSpace(req.Name), Run: strings.TrimSpace(req.Run), Enabled: req.Enabled == nil || *req.Enabled}
@@ -182,7 +182,7 @@ func (s *Server) scriptAdd(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusConflict, "name_taken", err.Error())
 		return
 	} else if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	s.tellMembers(c, ch, fmt.Sprintf("添加了命令「%s」", x.Name), channel.Event{Type: "script", Name: x.Name, What: []string{"add"}})
@@ -202,7 +202,7 @@ func (s *Server) scriptPatch(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	x, ok := s.scriptFound(w, ch, r.PathValue("name"))
+	x, ok := s.scriptFound(w, r, ch, r.PathValue("name"))
 	if !ok {
 		return
 	}
@@ -239,14 +239,14 @@ func (s *Server) scriptPatch(w http.ResponseWriter, r *http.Request) {
 	// what it does: no line in the channel, who changed it last as it was.
 	if p.Color != nil {
 		if !p.Color.Normalize() {
-			s.error(w, errColor)
+			s.error(w, r, errColor)
 			return
 		}
 		if string(*p.Color) != x.Color {
 			x.Color = string(*p.Color)
 			if len(what) == 0 {
 				if err := s.st.PutScript(was.Name, x); err != nil {
-					s.fault(w, err)
+					s.fault(w, r, err)
 					return
 				}
 				s.scriptsChanged(ch)
@@ -268,7 +268,7 @@ func (s *Server) scriptPatch(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusConflict, "name_taken", err.Error())
 		return
 	} else if err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	text := fmt.Sprintf("修改了命令「%s」", x.Name)
@@ -318,12 +318,12 @@ func (s *Server) scriptRemove(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	x, ok := s.scriptFound(w, ch, r.PathValue("name"))
+	x, ok := s.scriptFound(w, r, ch, r.PathValue("name"))
 	if !ok {
 		return
 	}
 	if err := s.removeScript(ch, x.Name); err != nil {
-		s.fault(w, err)
+		s.fault(w, r, err)
 		return
 	}
 	s.tellMembers(c, ch, fmt.Sprintf("删除了命令「%s」", x.Name), channel.Event{Type: "script", Name: x.Name, What: []string{"remove"}})
@@ -341,7 +341,7 @@ func (s *Server) scriptTry(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	x, ok := s.scriptFound(w, ch, r.PathValue("name"))
+	x, ok := s.scriptFound(w, r, ch, r.PathValue("name"))
 	if !ok {
 		return
 	}

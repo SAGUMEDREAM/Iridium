@@ -212,7 +212,7 @@ func (s *Server) panel(c caller) bool              { return !c.byAgent() && s.ma
 func (s *Server) canAdmin(c caller) bool           { return s.manager(c) || s.linkRights(c).Admin }
 func (s *Server) guestLogin(id string) bool        { return !s.hasAllID(s.webWho(id, "")) }
 
-var errNonGuestOnly = &access.Denied{Reason: "only a login not a guest or the host may do this"}
+var errNonGuestOnly = &access.Denied{Need: access.NeedBash}
 
 // needNonGuest is an error unless c is not a guest.
 func (s *Server) needNonGuest(c caller) error {
@@ -471,7 +471,7 @@ func (s *Server) sessionGuard(next http.Handler) http.Handler {
 		}
 		// A session not there at all its route answers (some find one not loaded yet).
 		if err != nil && (errors.Is(err, errNoSession) || !errors.Is(err, session.ErrNotFound)) {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		next.ServeHTTP(w, r)

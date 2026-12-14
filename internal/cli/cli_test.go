@@ -319,7 +319,7 @@ func TestAgentCommands(t *testing.T) {
 
 	// An agent speaks where its session is a member: ir runs in caller-session here, which is not
 	// in the channel, and a session is no channel to speak in.
-	if r := ir("api", "message.create", "channel_id="+cid, "_data.text=from outside"); r.code != 1 || !strings.Contains(r.err, "no member of channel") {
+	if r := ir("api", "message.create", "channel_id="+cid, "_data.text=from outside"); r.code != 1 || !strings.Contains(r.err, "no member of it") {
 		t.Errorf("message.create from a session not in the channel: %+v", r)
 	}
 	if r := ir("api", "message.create", "channel_id="+sid, "_data.text=from outside"); r.code != 1 || !strings.Contains(r.err, "a session is no channel") {

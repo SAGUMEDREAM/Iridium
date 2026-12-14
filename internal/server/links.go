@@ -52,7 +52,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 		// refuses an app's name, before anything is made.
 		if l.Named {
 			if l.Name, err = s.peerName(l.Name, l.URL); err != nil {
-				s.gateDone(w, err)
+				s.gateDone(w, r, err)
 				return
 			}
 		}
@@ -65,7 +65,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 		if req.V == 2 {
 			c := callerOf(r)
 			if !webPerson(c) || req.Token != "" {
-				forbid(w, errApprove)
+				s.forbid(w, r, errApprove)
 				return
 			}
 			l.By = &api.PairLogin{ID: c.ID(), Name: c.Name}
@@ -76,7 +76,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 		}
 		v, err := s.links.Add(l)
 		if err != nil {
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		// Linked again to the same address: that Iridium's app here, kept, takes the name given.
@@ -122,7 +122,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 					refuse(w, http.StatusUnprocessableEntity, "no_such_link", err.Error())
 					return
 				}
-				s.error(w, err)
+				s.error(w, r, err)
 				return
 			}
 
@@ -155,7 +155,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 		case errors.Is(err, serverlink.ErrBad):
 			refuse(w, http.StatusBadRequest, "bad_request", err.Error())
 		case err != nil:
-			s.error(w, err)
+			s.error(w, r, err)
 		default:
 			reply(w, http.StatusOK, map[string]any{"ok": true})
 		}
@@ -173,7 +173,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 				refuse(w, http.StatusUnprocessableEntity, "no_such_link", err.Error())
 				return
 			}
-			s.error(w, err)
+			s.error(w, r, err)
 			return
 		}
 		if info, ok := s.gate().Endpoint(app); app != "" && ok && info.Type == linkAppType &&

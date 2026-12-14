@@ -41,9 +41,9 @@ func (s *Server) joinedRoutes(mux *http.ServeMux) {
 
 // joinsFor is the joins, for one who may manage (the host, a login not a guest, their agents);
 // ok false: refused, answered.
-func (s *Server) joinsFor(w http.ResponseWriter, c caller) (Joins, bool) {
+func (s *Server) joinsFor(w http.ResponseWriter, r *http.Request, c caller) (Joins, bool) {
 	if !s.nonGuest(c) {
-		forbid(w, errNonGuestOnly)
+		s.forbid(w, r, errNonGuestOnly)
 		return nil, false
 	}
 	if s.Joins == nil {
@@ -54,7 +54,7 @@ func (s *Server) joinsFor(w http.ResponseWriter, c caller) (Joins, bool) {
 }
 
 func (s *Server) joinedList(w http.ResponseWriter, r *http.Request) {
-	j, ok := s.joinsFor(w, callerOf(r))
+	j, ok := s.joinsFor(w, r, callerOf(r))
 	if !ok {
 		return
 	}
@@ -72,7 +72,7 @@ func (s *Server) joinedList(w http.ResponseWriter, r *http.Request) {
 // joinedAdd is POST /v1/internal/joined {address}: a person in person, at once; an agent, a need.
 func (s *Server) joinedAdd(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	j, ok := s.joinsFor(w, c)
+	j, ok := s.joinsFor(w, r, c)
 	if !ok {
 		return
 	}
@@ -102,7 +102,7 @@ func (s *Server) joinedAdd(w http.ResponseWriter, r *http.Request) {
 // joinedRemove is DELETE /v1/internal/joined/{host}: a person in person, at once; an agent, a need.
 func (s *Server) joinedRemove(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	j, ok := s.joinsFor(w, c)
+	j, ok := s.joinsFor(w, r, c)
 	if !ok {
 		return
 	}

@@ -1,7 +1,6 @@
 package server
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/access"
@@ -23,7 +22,7 @@ func TestTermsLinkTurn(t *testing.T) {
 		t.Fatalf("an agent of A's turn: %v", err)
 	}
 	guest := b.s.webWho(b.addGuest("visitor"), "visitor")
-	if err := b.s.termsAt(caller{Identity: guest, agent: true, session: "s1"}, ""); !errors.Is(err, access.ErrManage) {
+	if err := b.s.termsAt(caller{Identity: guest, agent: true, session: "s1"}, ""); !access.IsDenied(err) {
 		t.Fatalf("an agent of a guest's turn: %v", err)
 	}
 }
