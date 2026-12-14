@@ -3372,7 +3372,9 @@ export interface MemberCard extends Profile {
  * Attach: the key its sessions start with pressed, as NewSession.Attach (one button's id of the
  * agent's AgentChoices.attached: Claude's "claude.ultracode", a dsh plugin's; "": none).
  * AgentName: the name its agents go by, reserved for them (no draw gives it; one card alone keeps
- * it); "": drawn from the pool. Color: its card's tag. Used: when the caller
+ * it); "": drawn from the pool. Color: its card's tag. Folder: where the roles page keeps it, ""
+ * none, else "a" or "a/b" (two levels at most; each segment one line, at most 32 characters,
+ * trimmed, not empty). Used: when the caller
  * last started a session as it (ms; its own, kumo, 2026-12-07), 0 never.
  */
 export interface Role {
@@ -3386,6 +3388,7 @@ export interface Role {
   preset?: string;
   attach?: string;
   color?: Color;
+  folder?: string;
   persona?: string;
   avatar?: string;
   used?: number /* int64 */;
@@ -3428,6 +3431,7 @@ export interface RolePatch {
   preset?: string;
   attach?: string;
   color?: Color;
+  folder?: string;
   persona?: string;
   avatar?: string;
   sort?: number /* float64 */;

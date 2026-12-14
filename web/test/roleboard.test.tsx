@@ -354,3 +354,64 @@ test("a card's 职位: free text, saved; shown with its persona, in the part of 
   await act(async () => name.blur());
   expect(patched).toHaveBeenLastCalledWith("b1", { name: "" });
 });
+
+test("folders: at the root the folders first, then the cards in none; a folder its subfolders then its cards; the path back; filters inside; a card made inside is in it", async () => {
+  queryClient.setQueryData(["roles", 0], [
+    { id: "r1", name: "Tester", agent: "claude" },
+    { id: "b1", name: "Lead", agent: "claude", agentName: "Kasumi", folder: "BanG Dream/Poppin'Party" },
+    { id: "b2", name: "Keys", agent: "codex", agentName: "Yukina", folder: "BanG Dream" },
+    { id: "b3", name: "Guitar", agent: "claude", agentName: "Tae", folder: "BanG Dream/Poppin'Party" },
+    { id: "o1", name: "Other", agent: "codex", folder: "Misc" },
+  ] as Role[]);
+  const host = draw(<RoleBoard />);
+  const cells = () => [...host.querySelector<HTMLElement>(".role-grid")!.children].map((c) => (c as HTMLElement).dataset.flip);
+  expect(cells()).toEqual(["f:BanG Dream", "f:Misc", "r1", "+"]);
+  expect(host.querySelector('[data-folder-tile="BanG Dream"]')!.textContent).toContain("3");
+  press(host.querySelector('[data-folder-tile="BanG Dream"]')!);
+  expect(cells()).toEqual(["f:BanG Dream/Poppin'Party", "b2", "+"]);
+  expect(host.querySelector("[data-folder-path]")!.textContent).toContain("BanG Dream");
+  press(host.querySelector(`[data-folder-tile="BanG Dream/Poppin'Party"]`)!);
+  expect(cells()).toEqual(["b1", "b3", "+"]);
+  // A filter applies inside.
+  press([...host.querySelectorAll("button")].find((b) => b.textContent === "Codex")!);
+  expect(cells()).toEqual(["+"]);
+  press([...host.querySelectorAll("button")].find((b) => b.textContent === t("role.filterAll"))!);
+  // Up one, then to the root by the path.
+  press(host.querySelector("[data-folder-up]")!);
+  expect(cells()).toEqual(["f:BanG Dream/Poppin'Party", "b2", "+"]);
+  press(host.querySelector(`[data-folder-tile="BanG Dream/Poppin'Party"]`)!);
+  // A card made in here: in this folder.
+  choices();
+  const made = vi.spyOn(api, "newRole").mockImplementation(async (r) => ({ ...r, id: "n1" }) as Role);
+  act(() => showRole("new:claude"));
+  expect(host.querySelector<HTMLInputElement>("[data-role-folder]")!.value).toBe("BanG Dream/Poppin'Party");
+  const create = [...host.querySelectorAll("button")].find((b) => b.textContent === t("role.create"))!;
+  await act(async () => create.click());
+  expect(made).toHaveBeenCalledWith(expect.objectContaining({ folder: "BanG Dream/Poppin'Party" }));
+});
+
+test("a card's folder: typed (two levels at most) or chosen, saved", async () => {
+  queryClient.setQueryData(["roles", 0], [
+    { id: "r1", name: "Tester", agent: "claude", persona: "Tests." },
+    { id: "b1", name: "Lead", agent: "claude", folder: "BanG Dream/Poppin'Party" },
+  ] as Role[]);
+  choices();
+  const patched = vi.spyOn(api, "patchRole").mockImplementation(async (id, p) => ({ id, name: "Tester", agent: "claude", ...p }) as Role);
+  const host = draw(<RoleBoard />);
+  act(() => showRole("r1"));
+  const input = host.querySelector<HTMLInputElement>("[data-role-folder]")!;
+  const type = (v: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, v);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  type("a/b/c");
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  await act(async () => input.blur());
+  expect(patched).not.toHaveBeenCalled();
+  input.focus();
+  type(" Afterglow / Ran ");
+  expect(input.getAttribute("aria-invalid")).toBe("false");
+  await act(async () => input.blur());
+  expect(patched).toHaveBeenCalledWith("r1", { folder: "Afterglow/Ran" });
+});

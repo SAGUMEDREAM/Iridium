@@ -1,10 +1,11 @@
 // The role cards' page: the cards (a bound card runs an agent; a generic one, none, is put on a
-// kind's card as it starts), filtered by 全部 / 通用 / a kind, in rows across the page and on down.
+// kind's card as it starts), filtered by 全部 / 通用 / a kind, in rows across the page and on down,
+// kept in folders two deep (rolefolders.ts): a folder's subfolders first, then its cards.
 // The page keeps its scroll offset while a card is open, and a linked node has its own list and
 // permission checks.
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Pencil, Trash2, UsersRound } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, Pencil, Trash2, UsersRound } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "./api/client";
 import { useQuery } from "./api/query";
@@ -20,14 +21,15 @@ import { agentsQ } from "./data";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "./hues";
 import { t, useLang } from "./i18n";
 import { useMoves } from "./motion";
-import { LIFT, LIFT_UNDER, Line, NewCard, Page, PAPER, DeckHeading, usePortrait } from "./roledeck";
+import { LIFT, LIFT_KEY, LIFT_UNDER, Line, NewCard, Page, PAPER, DeckHeading, usePortrait } from "./roledeck";
+import { allFolders, cardsIn, folderName, normFolder, parentOf, subfolders, within } from "./rolefolders";
 import { HostPersonas, PersonaEditor } from "./persona";
 import { effortName, KindLine, roleCalled, roleListsFor, roleTitle, useRoles } from "./roles";
 import { showRole, useRoleShown } from "./rolesopen";
 import { SureFoot, Unfold } from "./rows";
 import { errText, toast } from "./toast";
 import { MenuItems, type MenuItem } from "./sidebar";
-import { agentName, AGENTS, ago, cn, fine, Logo, MenuPortal, PHONE, useLongPress, useMedia, useMenuAt, useMinute, usePointAnchor } from "./ui";
+import { agentName, AGENTS, ago, cn, fine, Logo, MENU_ITEM, MenuPortal, PHONE, useLongPress, useMedia, useMenuAt, useMinute, usePointAnchor } from "./ui";
 
 const POPUP = "g-unfold glass thick float rounded-lg p-1.5 text-ink outline-none";
 /** What a refused change says: a name taken or not one, else the server's words. */
@@ -64,6 +66,12 @@ export function RoleBoard({
   const grid = useRef<HTMLDivElement>(null);
   // "": all; GENERIC: the generic cards; else a kind's.
   const [kind, setKind] = useState("");
+  // The folder browsed ("" the root) and the way it was reached (back: up).
+  const [folder, setFolder] = useState("");
+  const [went, setWent] = useState<"" | "in" | "up">("");
+  // The path said as it folds away, back at the root.
+  const shownPath = useRef(folder);
+  if (folder) shownPath.current = folder;
   const small = useMedia(PHONE);
   const short = useMedia("(max-height: 700px)");
   const little = small || short;
@@ -98,8 +106,17 @@ export function RoleBoard({
   const first = kind === GENERIC ? NO_AGENT : (creatable.find((k) => k === kind) ?? creatable[0] ?? NO_AGENT);
   const make = readOnly ? (createHere ? () => createHere("new:" + (kind === GENERIC ? "" : kind || "claude")) : undefined) : () => showRole("new:" + first);
   const kindName = (k: Agent) => (!node && infos.find((a) => a.agent === k)?.name) || agentName(k);
+  // The folder's subfolders (of the cards filtered), then its own cards.
+  const folders = subfolders(visible, folder);
+  const here = cardsIn(visible, folder);
+  const enter = (path: string) => {
+    roleScroll.current = 0;
+    if (decks.current) decks.current.scrollTop = 0;
+    setWent(within(path, folder) ? "in" : "up");
+    setFolder(path);
+  };
   // Cards come, go or are filtered: the others glide to their new places (motion.ts useMoves).
-  useMoves(grid, true)(visible.map((r) => r.id).join(","));
+  useMoves(grid, true)([...folders.map((f) => "f:" + f), ...here.map((r) => r.id)].join(","), folder);
   // Back from a card: the cards as they were scrolled.
   useLayoutEffect(() => {
     if (decks.current) decks.current.scrollTop = roleScroll.current;
@@ -107,9 +124,9 @@ export function RoleBoard({
   return (
     <div key={`${node ?? ""}:${view}`} data-dir={dir === "back" ? "back" : undefined} className={cn("flex min-h-0 flex-1 flex-col", dir && "g-slide")}>
       {role ? (
-        <Editor role={role} hue={hueOf(`role:${role.id}`)} node={node} readOnly={readOnly} kinds={kinds} kindName={kindName} />
+        <Editor role={role} hue={hueOf(`role:${role.id}`)} node={node} readOnly={readOnly} kinds={kinds} kindName={kindName} folders={allFolders(roles)} />
       ) : fresh !== null ? (
-        <Maker first={fresh} kinds={creatable} kindName={kindName} node={node} />
+        <Maker first={fresh} kinds={creatable} kindName={kindName} node={node} folder={folder} folders={allFolders(roles)} />
       ) : (
         <>
           {header ? header(roles.length) : <h2 className="m-0 shrink-0 px-4 pt-4 text-xl font-semibold @[520px]:px-6">{t("role.title")}</h2>}
@@ -130,6 +147,9 @@ export function RoleBoard({
                 ...kinds.map((k) => ({ key: k, label: kindName(k), icon: <Logo agent={k} size={13} /> })),
               ]}
             />
+            <Unfold open={!!folder}>
+              <FolderPath folder={shownPath.current} go={enter} />
+            </Unfold>
             <div
               ref={decks}
               onScroll={(e) => {
@@ -137,8 +157,21 @@ export function RoleBoard({
               }}
               className="no-bar min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
             >
-              <div ref={grid} role="region" aria-label={t("role.templates")} className="role-grid flex flex-wrap content-start gap-3 px-4 pt-2 pb-5 @[520px]:px-6">
-                {visible.map((r) => (
+              <div
+                key={folder}
+                ref={grid}
+                role="region"
+                aria-label={folder ? folderName(folder) : t("role.templates")}
+                data-folder={folder}
+                data-dir={went === "up" ? "back" : undefined}
+                className={cn("role-grid flex flex-wrap content-start gap-3 px-4 pt-2 pb-5 @[520px]:px-6", went && "g-slide")}
+              >
+                {folders.map((f) => (
+                  <div data-flip={"f:" + f} className="h-(--card-h) w-(--card-w) shrink-0" key={"f:" + f}>
+                    <FolderTile path={f} count={visible.filter((r) => within(r.folder ?? "", f)).length} small={little} open={() => enter(f)} />
+                  </div>
+                ))}
+                {here.map((r) => (
                   <div data-flip={r.id} className="h-(--card-h) w-(--card-w) shrink-0" key={r.id}>
                     <RoleCardKey role={r} hue={hueOf(`role:${r.id}`)} small={little} node={node} readOnly={readOnly} />
                   </div>
@@ -152,6 +185,55 @@ export function RoleBoard({
         </>
       )}
     </div>
+  );
+}
+
+/** A folder among the cards: a card's size, its name and how many cards are in it (its
+ *  subfolders' too); pressed, opened. */
+function FolderTile({ path, count, small, open }: { path: string; count: number; small?: boolean; open: () => void }) {
+  return (
+    <button
+      type="button"
+      data-folder-tile={path}
+      aria-label={`${folderName(path)} · ${count}`}
+      onClick={open}
+      className={cn(LIFT, LIFT_KEY, "size-full items-center justify-center gap-2 bg-[color-mix(in_srgb,var(--ink)_3%,var(--paper))] px-3", small ? "p-2.5" : "p-3.5")}
+    >
+      <Folder size={small ? 34 : 44} strokeWidth={1.3} className="text-ink-3" aria-hidden />
+      <span dir="auto" className={cn("max-w-full truncate text-center font-semibold", small ? "text-[13.5px] leading-5" : "text-[15px] leading-5")}>
+        {folderName(path)}
+      </span>
+      <span className="text-xs text-ink-3 tabular-nums">{count}</span>
+    </button>
+  );
+}
+
+/** Where the cards browsed are: back (up one), then 角色 / a folder / its subfolder, each a key to
+ *  it, the last the one shown. */
+function FolderPath({ folder, go }: { folder: string; go: (path: string) => void }) {
+  const segs = folder ? folder.split("/") : [];
+  const crumb = "g-press flex h-7 min-w-0 shrink items-center rounded-md px-1.5 text-[13px] outline-none hover:g-picked focus-visible:ring-2 focus-visible:ring-ink/25";
+  return (
+    <nav data-folder-path="" aria-label={t("role.folder")} className="flex min-h-9 min-w-0 items-center gap-0.5 px-4 pt-1 @[520px]:px-6">
+      <button type="button" data-folder-up="" aria-label={t("hand.back")} onClick={() => go(parentOf(folder))} className={cn(crumb, "shrink-0 px-1 text-ink-3 hover:text-ink")}>
+        <ChevronLeft size={16} />
+      </button>
+      <button type="button" onClick={() => go("")} className={cn(crumb, "shrink-0 text-ink-3 hover:text-ink")}>
+        {t("role.title")}
+      </button>
+      {segs.map((seg, i) => {
+        const path = segs.slice(0, i + 1).join("/");
+        const last = i === segs.length - 1;
+        return (
+          <span key={path} className="flex min-w-0 items-center gap-0.5">
+            <ChevronRight size={13} className="shrink-0 text-ink-4" aria-hidden />
+            <button type="button" aria-current={last ? "location" : undefined} onClick={() => go(path)} className={cn(crumb, last ? "font-medium text-ink" : "text-ink-3 hover:text-ink")}>
+              <span dir="auto" className="truncate">{seg}</span>
+            </button>
+          </span>
+        );
+      })}
+    </nav>
   );
 }
 
@@ -594,6 +676,75 @@ function ModelPick({ d }: { d: ReturnType<typeof useDraft> }) {
   );
 }
 
+/** A card's folder (文件夹): typed in place (a path, "a/b", two levels at most; rolefolders.ts
+ *  normFolder), or one the cards have chosen from the menu at its right; "" none. Saved as it is
+ *  left, Enter pressed or one chosen (save), or told as it changes (onChange, a card being made). */
+function FolderLine({ value, folders, save, onChange }: { value: string; folders: string[]; save?: (v: string) => Promise<boolean>; onChange?: (v: string | null) => void }) {
+  const [v, setV] = useState(value);
+  const [was, setWas] = useState(value);
+  if (value !== was) {
+    setWas(value);
+    setV(value);
+  }
+  const bad = normFolder(v) === null;
+  const commit = (typed: string) => {
+    const next = normFolder(typed);
+    if (next === null) return save && setV(value);
+    setV(next);
+    onChange?.(next);
+    if (!save || next === value) return;
+    void save(next).then((ok) => ok || setV(value));
+  };
+  return (
+    <Line label={t("role.folder")}>
+      <input
+        aria-label={t("role.folder")}
+        aria-invalid={bad}
+        data-role-folder=""
+        value={v}
+        maxLength={80}
+        placeholder={t("role.folderNone")}
+        onChange={(e) => (setV(e.target.value), onChange?.(normFolder(e.target.value)))}
+        onBlur={(e) => commit(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape" && v !== value) {
+            e.preventDefault();
+            e.stopPropagation();
+            setV(value);
+          }
+        }}
+        className={cn(
+          "no-ring -mr-1 h-9 w-full min-w-0 rounded-none bg-transparent pr-1 text-right text-[15px] text-ink-2 outline-none placeholder:text-ink-4 focus:text-ink focus:shadow-[inset_0_-1.5px_0_var(--edge)]",
+          bad && "text-err",
+        )}
+      />
+      {folders.length > 0 && (
+        <Menu.Root>
+          <Menu.Trigger aria-label={t("role.folderPick")} className="g-press -mr-1.5 grid size-8 shrink-0 cursor-default place-items-center rounded-md text-ink-3 outline-none hover:g-picked data-popup-open:g-picked">
+            <ChevronDown size={15} />
+          </Menu.Trigger>
+          <MenuPortal>
+            <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
+              <Menu.Popup finalFocus={false} className={cn(POPUP, "no-bar max-h-(--available-height) min-w-44 overflow-y-auto")}>
+                {["", ...folders].map((f) => (
+                  <Menu.Item key={f || "-"} data-folder-choice={f} className={MENU_ITEM} onClick={() => commit(f)}>
+                    <span dir="auto" className={cn("min-w-0 flex-1 truncate", f.includes("/") && "pl-4", !f && "text-ink-3")}>
+                      {f ? folderName(f) : t("role.folderNone")}
+                    </span>
+                    {f === normFolder(v) && <Check size={14} className="shrink-0 text-ink-2" />}
+                  </Menu.Item>
+                ))}
+              </Menu.Popup>
+            </Menu.Positioner>
+          </MenuPortal>
+        </Menu.Root>
+      )}
+    </Line>
+  );
+}
+
 function ColourPick({ value, set }: { value: string; set: (color: string) => void }) {
   return (
     <Line label={t("role.colour")}>
@@ -604,7 +755,7 @@ function ColourPick({ value, set }: { value: string; set: (color: string) => voi
 
 /** One role whole: each change saved as it is made, or static read-only when viewing a peer without
  *  admin. Its agent: one of the kinds, or none (不绑定: a generic card, no model nor effort). */
-function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; kinds: Agent[]; kindName: (k: Agent) => string; hue: number; node?: string; readOnly?: boolean }) {
+function Editor({ role, hue, node, readOnly, kinds, kindName, folders }: { role: Role; kinds: Agent[]; kindName: (k: Agent) => string; hue: number; node?: string; readOnly?: boolean; folders: string[] }) {
   const qc = useQueryClient();
   const now = useMinute();
   const runs = useRuns({ ...role, node });
@@ -665,6 +816,11 @@ function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; ki
           <Line label={t("role.agent")}>
             <span className="truncate">{role.agent ? kindName(role.agent) : t("role.unbound")}</span>
           </Line>
+          {role.folder && (
+            <Line label={t("role.folder")}>
+              <span className="truncate">{role.folder}</span>
+            </Line>
+          )}
           {role.agent && (
             <Line label={t("composer.model")}>
               <span className="truncate">{runs.model || t("manage.default")}</span>
@@ -716,6 +872,7 @@ function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; ki
             />
           )}
           <ColourPick value={role.color ?? ""} set={(color) => void patch({ color })} />
+          <FolderLine key={role.id} value={role.folder ?? ""} folders={folders} save={(folder) => patch({ folder })} />
           {portrait.editor}
           {/* A label kept from before a persona was asked for it shown too, to be cleared. */}
           <Behaviour
@@ -758,7 +915,7 @@ function AgentPick({ agent, kinds, kindName, set }: { agent: Agent; kinds: Agent
  *  model (the agent's default ticked) and effort, its colour, its face; then its 设定, written or a
  *  host's taken (its name the label where none is typed), and its label (职位) once there is one;
  *  创建 makes it and opens it whole. */
-function Maker({ first, kinds, kindName, node }: { first: Agent; kinds: Agent[]; kindName: (k: Agent) => string; node?: string }) {
+function Maker({ first, kinds, kindName, node, folder: inFolder, folders }: { first: Agent; kinds: Agent[]; kindName: (k: Agent) => string; node?: string; folder: string; folders: string[] }) {
   const qc = useQueryClient();
   const at: At = node ? { node } : HERE;
   const lists = roleListsFor(node);
@@ -768,6 +925,8 @@ function Maker({ first, kinds, kindName, node }: { first: Agent; kinds: Agent[];
   const [draft, setDraft] = useState<Draft>({});
   const { model = "", effort = "", preset = "", attach = "" } = draft;
   const [color, setColor] = useState("");
+  // Made inside a folder: in it. null: one typed that is no folder.
+  const [folder, setFolder] = useState<string | null>(inFolder);
   const [preferred, setPreferred] = useState("");
   const [nameErr, setNameErr] = useState("");
   const [avatar, setAvatar] = useState("");
@@ -779,7 +938,7 @@ function Maker({ first, kinds, kindName, node }: { first: Agent; kinds: Agent[];
   // A label only with a persona (the two the agent's <role>).
   const withPersona = !!persona.trim();
   const name = withPersona ? typed.trim() : "";
-  const ok = (!agent || kinds.includes(agent)) && validLabel(name) && (!preferred.trim() || validNick(preferred.trim())) && !busy && !portrait.pending;
+  const ok = (!agent || kinds.includes(agent)) && folder !== null && validLabel(name) && (!preferred.trim() || validNick(preferred.trim())) && !busy && !portrait.pending;
   const take = (p: HostPersona) => {
     setPersona(p.text.slice(0, PersonaMax));
     if (!typed.trim() && validLabel(p.name.trim())) setTyped(p.name.trim());
@@ -799,6 +958,7 @@ function Maker({ first, kinds, kindName, node }: { first: Agent; kinds: Agent[];
         ...(agent && preset && { preset }),
         ...(agent && attach && { attach }),
         ...(color && { color }),
+        ...(folder && { folder }),
         ...(persona.trim() ? { persona: persona.trim() } : {}),
       };
       const r = await (node ? api.newRole(body, node) : api.newRole(body));
@@ -851,6 +1011,7 @@ function Maker({ first, kinds, kindName, node }: { first: Agent; kinds: Agent[];
         />
       )}
       <ColourPick value={color} set={setColor} />
+      <FolderLine value={inFolder} folders={folders} onChange={setFolder} />
       {portrait.editor}
       <Behaviour
         persona={withPersona}

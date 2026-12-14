@@ -697,6 +697,8 @@ var schema = []string{
 	// 96: a login of this node bound to one of a linked node (docs/link.md "账号绑定"): one
 	// person on both. sent: asked there; asked: asked here (ask, the request as JSON); bound.
 	bindsSchema,
+	// 97: a role card's folder (docs/channels.md "角色"): "" none, else one or two segments by "/".
+	`ALTER TABLE roles ADD COLUMN folder TEXT NOT NULL DEFAULT '';`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

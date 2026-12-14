@@ -54,3 +54,12 @@ export function handNameCandidates(pool: NamePool | undefined, own: string | und
 
 /** More free names there are than most: another draw of them may be asked for. */
 export const moreNames = (pool: NamePool | undefined, own: string | undefined, taken: ReadonlySet<string>, most = 24) => freeNames(pool, own, taken).length > most;
+
+/** A generic card has an identity of its own to put on a card: a reserved name or a face. */
+export const hasIdentity = (g: Role) => !!(g.agentName?.trim() || g.avatar);
+
+/** list in the order seed gives (another seed, another order; the same, the same). */
+export const seeded = <T,>(list: readonly T[], key: (x: T) => string, seed: number) => [...list].sort((a, b) => hash(key(a), seed) - hash(key(b), seed));
+
+/** One of list at random, none where it is empty. */
+export const anyOf = <T,>(list: readonly T[]): T | undefined => list[Math.floor(Math.random() * list.length)];

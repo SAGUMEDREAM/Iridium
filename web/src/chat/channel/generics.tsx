@@ -1,8 +1,10 @@
-// The generic role cards (no agent) as chips, put on a kind's card or row: the empty channel's hand
-// as a card is named (hand.tsx HandNameBar), and a kind's model menu in the + panel (invite.tsx Kind).
-import { Check } from "lucide-react";
+// The generic role cards (no agent) as chips, put on a kind's row: a kind's model menu in the +
+// panel (invite.tsx Kind), browsed by their folders (GenericFolders; rolefolders.ts).
+import { Check, ChevronLeft, Folder } from "lucide-react";
+import { useState } from "react";
 import type { NamePool, Role } from "../../api/types.gen";
 import { t } from "../../i18n";
+import { cardsIn, folderName, parentOf, subfolders } from "../../rolefolders";
 import { roleCalled, RoleFace } from "../../roles";
 import { cn } from "../../ui";
 import { nameHeld } from "./handname";
@@ -57,4 +59,27 @@ export function GenericChips({ generics, on, held, put }: { generics: readonly R
       </button>
     );
   });
+}
+
+/** The generic cards by their folders, as the roles page has them: a folder's subfolders (a chip
+ *  each, pressed: opened) then its cards (GenericChips); in a folder, back (up) first. */
+export function GenericFolders({ generics, on, held, put }: { generics: readonly Role[]; on?: string; held: (g: Role) => boolean; put: (g: Role) => void }) {
+  const [folder, setFolder] = useState("");
+  return (
+    <>
+      {folder && (
+        <button type="button" data-generic-up="" onClick={() => setFolder(parentOf(folder))} className={cn(DRILL_CHIP, "pl-2")}>
+          <ChevronLeft size={13} className="shrink-0" aria-hidden />
+          <span dir="auto" className="max-w-32 truncate">{folderName(folder)}</span>
+        </button>
+      )}
+      {subfolders(generics, folder).map((f) => (
+        <button key={f} type="button" data-generic-folder={f} onClick={() => setFolder(f)} className={DRILL_CHIP}>
+          <Folder size={13} className="shrink-0" aria-hidden />
+          <span dir="auto" className="max-w-32 truncate">{folderName(f)}</span>
+        </button>
+      ))}
+      <GenericChips generics={cardsIn(generics, folder)} on={on} held={held} put={put} />
+    </>
+  );
 }

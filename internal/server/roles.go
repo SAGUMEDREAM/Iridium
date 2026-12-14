@@ -58,7 +58,7 @@ func linkOffersAgent(l serverlink.Link, agent string) bool {
 // roleOut is role r as the API gives it.
 func (s *Server) roleOut(r store.Role) api.Role {
 	key := store.RoleProfileKey(r.ID)
-	out := api.Role{ID: r.ID, Name: r.Name, AgentName: r.AgentName, Agent: api.Agent(r.Agent), Model: r.Model, Effort: r.Effort, Preset: r.Preset, Attach: r.Attach, Color: api.Color(r.Color)}
+	out := api.Role{ID: r.ID, Name: r.Name, AgentName: r.AgentName, Agent: api.Agent(r.Agent), Model: r.Model, Effort: r.Effort, Preset: r.Preset, Attach: r.Attach, Color: api.Color(r.Color), Folder: r.Folder}
 	out.Persona = s.st.Profile(key).Persona
 	info, _ := agents.Get(out.Agent)
 	out.ModelName = cmp.Or(info.Name, r.Agent)
@@ -307,7 +307,12 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		s.error(w, errColor)
 		return
 	}
-	role := store.Role{ID: session.NewChannelID(), Name: strings.TrimSpace(req.Name), AgentName: strings.TrimSpace(req.AgentName), Agent: string(req.Agent), Model: req.Model, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Color: string(req.Color),
+	folder, ok := roleFolder(req.Folder)
+	if !ok {
+		refuse(w, http.StatusBadRequest, "bad_request", errFolder)
+		return
+	}
+	role := store.Role{Folder: folder, ID: session.NewChannelID(), Name: strings.TrimSpace(req.Name), AgentName: strings.TrimSpace(req.AgentName), Agent: string(req.Agent), Model: req.Model, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Color: string(req.Color),
 		Sort: float64(s.rolesSeq.Add(1))}
 	if rs, err := s.st.Roles(); err == nil && len(rs) > 0 {
 		role.Sort = rs[len(rs)-1].Sort + 1
@@ -363,6 +368,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		}
 		if was != nil {
 			role.Color = cmp.Or(role.Color, was.Color)
+			role.Folder = cmp.Or(role.Folder, was.Folder)
 			role.AgentName = cmp.Or(role.AgentName, was.AgentName)
 			if role.Model == "" {
 				role.Model = was.Model
@@ -507,6 +513,29 @@ func validLabel(s string) bool {
 	return true
 }
 
+// errFolder: what a folder refused is told.
+const errFolder = "folder: at most two levels split by /, each one line of 1 to 32 characters"
+
+// roleFolder is folder as a role keeps it: segments split by "/", each trimmed, one line, at most
+// 32 characters and not empty; at most two (kumo, 2026-12-15). "" (or blank) is none.
+func roleFolder(folder string) (string, bool) {
+	if strings.TrimSpace(folder) == "" {
+		return "", true
+	}
+	segs := strings.Split(folder, "/")
+	if len(segs) > 2 {
+		return "", false
+	}
+	for i, seg := range segs {
+		seg = strings.TrimSpace(seg)
+		if seg == "" || !validLabel(seg) {
+			return "", false
+		}
+		segs[i] = seg
+	}
+	return strings.Join(segs, "/"), true
+}
+
 // keepCard makes session id's card, read where it runs (sessions.Sessions.Card, Face), the one
 // kept under key (a role's): its persona and the face it is drawn with, its own or, with none, its
 // model's (kumo, 2026-11-17: a role kept from a session that had its model's face had none).
@@ -597,6 +626,14 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		role.Name = strings.TrimSpace(*p.Name)
+	}
+	if p.Folder != nil {
+		f, ok := roleFolder(*p.Folder)
+		if !ok {
+			refuse(w, http.StatusBadRequest, "bad_request", errFolder)
+			return
+		}
+		role.Folder = f
 	}
 	if p.AgentName != nil {
 		role.AgentName = strings.TrimSpace(*p.AgentName)

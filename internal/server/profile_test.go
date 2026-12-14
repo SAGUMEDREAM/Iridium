@@ -221,3 +221,31 @@ func TestRoleLabel(t *testing.T) {
 		t.Errorf("kept, a persona: %+v", named)
 	}
 }
+
+// A role card's folder: segments split by "/", each trimmed, one line, 1 to 32 characters; two at
+// most (kumo, 2026-12-15). GET gives it; "" takes the card out of its folder.
+func TestRoleFolder(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	const path = "/v1/internal/roles"
+	var role api.Role
+	l.want(200, "web", "POST", path, api.NewRole{Role: api.Role{AgentName: "Kasumi", Folder: " BanG Dream / Poppin'Party "}}, &role)
+	if role.Folder != "BanG Dream/Poppin'Party" {
+		t.Fatalf("two levels: %+v", role)
+	}
+	for _, f := range []string{"a/b/c", "a//b", "/a", "a/", " / ", strings.Repeat("x", 33), "two\nlines"} {
+		l.want(400, "web", "POST", path, api.NewRole{Role: api.Role{Folder: f}}, nil)
+		l.want(400, "web", "PATCH", path+"/"+role.ID, api.RolePatch{Folder: new(f)}, nil)
+	}
+	l.want(200, "web", "PATCH", path+"/"+role.ID, api.RolePatch{Folder: new("MyGO")}, &role)
+	var rs []api.Role
+	l.want(200, "web", "GET", path, nil, &rs)
+	if len(rs) != 1 || rs[0].Folder != "MyGO" {
+		t.Fatalf("GET: %+v", rs)
+	}
+	var out api.Role
+	l.want(200, "web", "PATCH", path+"/"+role.ID, api.RolePatch{Folder: new("")}, &out)
+	if out.Folder != "" || out.AgentName != "Kasumi" {
+		t.Fatalf("out of its folder: %+v", out)
+	}
+}

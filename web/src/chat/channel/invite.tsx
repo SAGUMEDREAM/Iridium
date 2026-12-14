@@ -42,7 +42,7 @@ import { DraftModels, type Draft } from "./pick";
 import { ahead as figAhead } from "../../splash/engine";
 import { panelGone, point, unpoint, type Fig } from "../../splash/figure";
 import { dropPicks } from "./picks";
-import { GenericChips, genericHeld } from "./generics";
+import { GenericFolders, genericHeld } from "./generics";
 
 /** A row pointed at or come to by the keys: the splash draws what it would add (splash/). */
 const pointing = (f: Fig) => ({ onPointerEnter: () => point(f), onFocus: () => point(f) });
@@ -582,7 +582,7 @@ type Waking = { wake: Wake; setWake: (w: Wake) => void };
 /** The generic role cards a kind's row may put on (GenericChips); held: one whose reserved name is held. */
 type Generics = { generics?: readonly Role[]; held?: (g: Role) => boolean };
 
-/** Under a kind's models: the generic role cards, a chip each (the hand's, GenericChips), the one
+/** Under a kind's models: the generic role cards by their folders, a chip each (GenericFolders), the one
  *  put on sent as its role with the kind, model and effort; a row that scrolls sideways. */
 function GenericRow({ generics, on, held, put }: { generics: readonly Role[]; on?: string; held: (g: Role) => boolean; put: (g: Role) => void }) {
   if (!generics.length) return null;
@@ -590,7 +590,7 @@ function GenericRow({ generics, on, held, put }: { generics: readonly Role[]; on
     <>
       <div role="separator" className="mx-2.5 my-1 shrink-0 border-t border-(--edge)" />
       <div data-kind-generics="" className="no-bar flex shrink-0 items-center gap-1.5 overflow-x-auto px-1 py-1">
-        <GenericChips generics={generics} on={on} held={held} put={put} />
+        <GenericFolders generics={generics} on={on} held={held} put={put} />
       </div>
     </>
   );
