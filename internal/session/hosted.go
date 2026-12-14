@@ -111,8 +111,9 @@ type Hosted struct {
 	unit string
 	drv  agent.Driver
 
-	startMu   sync.Mutex // one start at a time
-	pubMu     sync.Mutex // serializes state snapshot + hub.Set so older publishes cannot overwrite newer ones
+	removed   atomic.Bool // retired by permanent deletion
+	startMu   sync.Mutex  // one start at a time
+	pubMu     sync.Mutex  // serializes state snapshot + hub.Set so older publishes cannot overwrite newer ones
 	replaying atomic.Bool
 	// caught: the driver caught up with what an earlier daemon saw (the replay is over): what
 	// it says of the turn going on is so.
@@ -356,6 +357,12 @@ func (m *Manager) SetCwd(ctx context.Context, id, cwd string) error {
 func (h *Hosted) start(ctx context.Context) error {
 	h.startMu.Lock()
 	defer h.startMu.Unlock()
+	if h.removed.Load() {
+		return ErrNotFound
+	}
+	if _, locked := h.m.maintaining.Load(h.meta.Agent); locked && h.meta.Machine == "" {
+		return errMaintaining
+	}
 	if err := h.stopped(ctx); err != nil {
 		return err
 	}
@@ -828,7 +835,23 @@ func (h *Hosted) takenLocked(note func(Notice)) {
 }
 
 func (h *Hosted) stop(ctx context.Context) error {
+	return h.requestStop(ctx, false)
+}
+
+// An idle-only stop must commit the stop request under the same locks
+// that exclude input delivery and changes to the current turn.
+func (h *Hosted) requestStop(ctx context.Context, idleOnly bool) error {
+	if idleOnly {
+		if !h.qmu.TryLock() {
+			return errors.New("session receiving input")
+		}
+		defer h.qmu.Unlock()
+	}
 	h.mu.Lock()
+	if idleOnly && !h.maintenanceIdleLocked() {
+		h.mu.Unlock()
+		return errors.New("session became busy")
+	}
 	// The launcher can finish before the holder reports the exit. An archive
 	// reaching the same child twice only needs one stop request.
 	if !h.live || h.stopAsked {
@@ -1659,6 +1682,10 @@ func (h *Hosted) state(o store.Overlay, archived bool) api.SessionState {
 func (h *Hosted) publish() {
 	h.tellIdle()
 	h.pubMu.Lock()
+	if h.removed.Load() {
+		h.pubMu.Unlock()
+		return
+	}
 	s := h.state(h.m.o.Store.Overlay(h.id), !h.shown())
 	h.m.o.Hub.Set("session:"+h.id, s)
 	h.mu.Lock()

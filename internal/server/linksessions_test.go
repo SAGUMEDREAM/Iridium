@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -983,6 +984,14 @@ func TestFarAgentCard(t *testing.T) {
 	if len(ms.Archived) != 1 || ms.Archived[0].Session != far || ms.Archived[0].Node != rm.App || ms.Archived[0].Agent != api.AgentClaude {
 		t.Fatalf("archived: %+v", ms.Archived)
 	}
+	checkSnapshot := func() {
+		t.Helper()
+		var saved api.SessionState
+		if err := json.Unmarshal([]byte(b.s.st.Kept(farStatePrefix+far)), &saved); err != nil || !saved.Archived || len(saved.In) != 0 {
+			t.Fatalf("archived snapshot: archived=%v in=%v err=%v", saved.Archived, saved.In, err)
+		}
+	}
+	checkSnapshot()
 	// Brought back: run for B again, in the channel under the name it had.
 	ms = api.ChannelMembers{}
 	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/archived/"+member, nil, &ms)
@@ -995,6 +1004,20 @@ func TestFarAgentCard(t *testing.T) {
 	nick := b.s.ch.ShownIn(ch, far)
 	b.send("web", ch, api.Send{Text: "@" + nick + " back"})
 	b.waitSaid("web", ch, "ok: #", `<at name="`+nick+`" platform="east"/> back`)
+	// An old archived subscription must not keep the peer alive.
+	old := b.create(200, "web", api.NewSession{Cwd: atHost(b.work)})
+	b.want(200, "web", "POST", "/v1/internal/channels/"+old+"/members", api.NewMember{Session: far}, nil)
+	on := true
+	for _, id := range []string{old, ch} {
+		b.want(200, "web", "POST", "/v1/internal/channels/archive", api.ArchiveChannels{Channels: []string{id}, Archived: &on}, nil)
+	}
+	if b.s.ch.In(old, far) || len(b.s.archivedOf(old)) != 1 {
+		t.Fatal("archived subscription not moved to recoverable members")
+	}
+	checkSnapshot()
+	if a.s.remoteHolder(far) != "" || b.s.ch.In(ch, far) {
+		t.Fatal("channel archive did not release the peer")
+	}
 }
 
 // An agent of A puts itself in a channel of B's (docs/link.md "加入"): a member there as one A
