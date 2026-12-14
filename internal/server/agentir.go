@@ -110,8 +110,9 @@ func (s *Server) calledAt(c caller) string {
 // callerSelf: r is one of Iridium's own routes an agent's ir asks of itself in the channels it is
 // in, sent on with its Satori calls (toCaller): GET internal/self, POST
 // internal/sessions/<id>/interrupt (the ids, the nicks, the channel's prompt gave it are that
-// Iridium's). Not PATCH internal/self: its nick and its card are this Iridium's, which runs it
-// (docs/link.md); the other shows what this one gives.
+// Iridium's), and internal/utils/names (the calling node's pool by default, resolving any ?node=
+// against the calling node's links). Not PATCH internal/self: its nick and its card are this
+// Iridium's, which runs it (docs/link.md); the other shows what this one gives.
 func callerSelf(r *http.Request) bool {
 	rest, ok := strings.CutPrefix(r.URL.Path, "/v1/internal/")
 	if !ok {
@@ -119,6 +120,9 @@ func callerSelf(r *http.Request) bool {
 	}
 	if rest == "self" {
 		return r.Method == http.MethodGet
+	}
+	if rest == "utils/names" {
+		return r.Method == http.MethodGet || r.Method == http.MethodPost || r.Method == http.MethodDelete
 	}
 	id, ok := strings.CutPrefix(rest, "sessions/")
 	id, ok2 := strings.CutSuffix(id, "/interrupt")

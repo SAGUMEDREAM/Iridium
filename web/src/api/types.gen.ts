@@ -2987,6 +2987,7 @@ export interface NamePoolEntry {
  * NamePool is GET /v1/internal/utils/names.
  */
 export interface NamePool {
+  node?: string;
   entries: NamePoolEntry[];
   total: number /* int */;
   active: number /* int */;
@@ -3005,6 +3006,7 @@ export interface NamePoolAdd {
  * NamePoolAddResult is the response of POST /v1/internal/utils/names.
  */
 export interface NamePoolAddResult {
+  node?: string;
   added: number /* int */;
   updated: number /* int */;
   invalid?: string[];
@@ -3021,6 +3023,7 @@ export interface NamePoolRemove {
  * NamePoolRemoveResult is the response of DELETE /v1/internal/utils/names.
  */
 export interface NamePoolRemoveResult {
+  node?: string;
   removed: number /* int */;
   total: number /* int */;
   free: number /* int */;

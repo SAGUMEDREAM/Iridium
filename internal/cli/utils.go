@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -13,14 +14,27 @@ import (
 
 const utilsUsage = `ir utils — maintenance tools (run only when asked or prompted by Iridium)
 
-  ir utils names list [--scope <agent[/model]>] [--free] [--json]
-  ir utils names add [--for <agent[/model],...>] [--groups <json>] <name>...
-  ir utils names remove <name>...
+  ir utils names list [--node <name>] [--scope <agent[/model]>] [--free] [--json]
+  ir utils names add [--node <name>] [--for <agent[/model],...>] [--groups <json>] <name>...
+  ir utils names remove [--node <name>] <name>...
 
-Scopes: omit --for for all agents/models ("*"). Otherwise comma-separated agent
-names (claude, codex, agy, dsh, pi) or agent/model patterns (agy/gemini-*, claude/opus).
-Draw order prefers model-specific > agent-specific > universal ("*").
+Defaults to the current session's node; pass --node <name> to target a linked node
+(ir api GET internal/nodes lists linked nodes). Existing names are deduplicated /
+re-scoped automatically. Omit --for for all agents/models ("*"); otherwise pass
+agent names (claude, codex, agy, dsh, pi) or agent/model patterns (agy/gemini-*).
+
+Examples:
+  ir utils names add Haruka Chihaya Miki
+  ir utils names add --node StarFX-GServ --for agy/gemini-* Uzuki Rin Mio
 `
+
+func namePoolPath(node string) string {
+	node = strings.TrimSpace(node)
+	if node == "" {
+		return "/v1/internal/utils/names"
+	}
+	return "/v1/internal/utils/names?node=" + url.QueryEscape(node)
+}
 
 func cmdUtils(e *env, args []string) int {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
@@ -37,24 +51,34 @@ func cmdUtils(e *env, args []string) int {
 }
 
 func cmdUtilsNames(e *env, args []string) int {
+	// Allow --node before the action too (e.g. `ir utils names --node X list`).
+	var node string
+	for len(args) > 0 && args[0] == "--node" {
+		if len(args) < 2 {
+			fmt.Fprintf(e.err, "ir utils names: --node needs a value\n")
+			return exitError
+		}
+		node = args[1]
+		args = args[2:]
+	}
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		fmt.Fprint(e.out, utilsUsage)
 		return exitDone
 	}
 	switch args[0] {
 	case "list", "ls":
-		return cmdUtilsNamesList(e, args[1:])
+		return cmdUtilsNamesList(e, node, args[1:])
 	case "add":
-		return cmdUtilsNamesAdd(e, args[1:])
+		return cmdUtilsNamesAdd(e, node, args[1:])
 	case "remove", "rm", "delete", "del":
-		return cmdUtilsNamesRemove(e, args[1:])
+		return cmdUtilsNamesRemove(e, node, args[1:])
 	default:
 		fmt.Fprintf(e.err, "ir utils names: unknown action %q\n\n%s", args[0], utilsUsage)
 		return exitError
 	}
 }
 
-func cmdUtilsNamesList(e *env, args []string) int {
+func cmdUtilsNamesList(e *env, node string, args []string) int {
 	var scopeFilter string
 	var freeOnly, asJSON bool
 	for i := 0; i < len(args); i++ {
@@ -63,6 +87,13 @@ func cmdUtilsNamesList(e *env, args []string) int {
 			freeOnly = true
 		case "--json":
 			asJSON = true
+		case "--node":
+			if i+1 >= len(args) {
+				fmt.Fprintf(e.err, "ir utils names list: --node needs a value\n")
+				return exitError
+			}
+			i++
+			node = args[i]
 		case "--scope", "--for":
 			if i+1 >= len(args) {
 				fmt.Fprintf(e.err, "ir utils names list: %s needs a value\n", args[i])
@@ -76,7 +107,7 @@ func cmdUtilsNamesList(e *env, args []string) int {
 		}
 	}
 	var pool api.NamePool
-	if err := e.do("GET", "/v1/internal/utils/names", nil, &pool); err != nil {
+	if err := e.do("GET", namePoolPath(node), nil, &pool); err != nil {
 		return failed(e.err, "utils names list", err)
 	}
 	var entries []api.NamePoolEntry
@@ -102,7 +133,11 @@ func cmdUtilsNamesList(e *env, args []string) int {
 		_ = enc.Encode(pool)
 		return exitDone
 	}
-	fmt.Fprintf(e.out, "pool: %d total, %d active, %d free\n", pool.Total, pool.Active, pool.Free)
+	if pool.Node != "" {
+		fmt.Fprintf(e.out, "pool (%s): %d total, %d active, %d free\n", pool.Node, pool.Total, pool.Active, pool.Free)
+	} else {
+		fmt.Fprintf(e.out, "pool: %d total, %d active, %d free\n", pool.Total, pool.Active, pool.Free)
+	}
 	for _, item := range entries {
 		sc := "*"
 		if len(item.Scopes) > 0 {
@@ -126,12 +161,19 @@ func cmdUtilsNamesList(e *env, args []string) int {
 	return exitDone
 }
 
-func cmdUtilsNamesAdd(e *env, args []string) int {
+func cmdUtilsNamesAdd(e *env, node string, args []string) int {
 	var scopes []string
 	var groupsJSON string
 	var names []string
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
+		case "--node":
+			if i+1 >= len(args) {
+				fmt.Fprintf(e.err, "ir utils names add: --node needs a value\n")
+				return exitError
+			}
+			i++
+			node = args[i]
 		case "--for", "--scope":
 			if i+1 >= len(args) {
 				fmt.Fprintf(e.err, "ir utils names add: %s needs a value\n", args[i])
@@ -182,34 +224,51 @@ func cmdUtilsNamesAdd(e *env, args []string) int {
 		return exitError
 	}
 	var res api.NamePoolAddResult
-	if err := e.do("POST", "/v1/internal/utils/names", req, &res); err != nil {
+	if err := e.do("POST", namePoolPath(node), req, &res); err != nil {
 		return failed(e.err, "utils names add", err)
 	}
-	fmt.Fprintf(e.out, "added %d, updated %d (pool: %d total, %d free)\n", res.Added, res.Updated, res.Total, res.Free)
+	if res.Node != "" {
+		fmt.Fprintf(e.out, "node %s: added %d, updated %d (pool: %d total, %d free)\n", res.Node, res.Added, res.Updated, res.Total, res.Free)
+	} else {
+		fmt.Fprintf(e.out, "added %d, updated %d (pool: %d total, %d free)\n", res.Added, res.Updated, res.Total, res.Free)
+	}
 	if len(res.Invalid) > 0 {
 		fmt.Fprintf(e.err, "skipped invalid names: %s\n", strings.Join(res.Invalid, ", "))
 	}
 	return exitDone
 }
 
-func cmdUtilsNamesRemove(e *env, args []string) int {
+func cmdUtilsNamesRemove(e *env, node string, args []string) int {
 	var names []string
-	for _, a := range args {
-		if strings.HasPrefix(a, "-") {
-			fmt.Fprintf(e.err, "ir utils names remove: unknown flag %q\n", a)
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--node" {
+			if i+1 >= len(args) {
+				fmt.Fprintf(e.err, "ir utils names remove: --node needs a value\n")
+				return exitError
+			}
+			i++
+			node = args[i]
+			continue
+		}
+		if strings.HasPrefix(args[i], "-") {
+			fmt.Fprintf(e.err, "ir utils names remove: unknown flag %q\n", args[i])
 			return exitError
 		}
-		names = append(names, splitNames(a)...)
+		names = append(names, splitNames(args[i])...)
 	}
 	if len(names) == 0 {
 		fmt.Fprintf(e.err, "ir utils names remove: provide at least one name\n")
 		return exitError
 	}
 	var res api.NamePoolRemoveResult
-	if err := e.do("DELETE", "/v1/internal/utils/names", api.NamePoolRemove{Names: names}, &res); err != nil {
+	if err := e.do("DELETE", namePoolPath(node), api.NamePoolRemove{Names: names}, &res); err != nil {
 		return failed(e.err, "utils names remove", err)
 	}
-	fmt.Fprintf(e.out, "removed %d (pool: %d total, %d free)\n", res.Removed, res.Total, res.Free)
+	if res.Node != "" {
+		fmt.Fprintf(e.out, "node %s: removed %d (pool: %d total, %d free)\n", res.Node, res.Removed, res.Total, res.Free)
+	} else {
+		fmt.Fprintf(e.out, "removed %d (pool: %d total, %d free)\n", res.Removed, res.Total, res.Free)
+	}
 	return exitDone
 }
 

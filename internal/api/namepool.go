@@ -15,6 +15,7 @@ type NamePoolEntry struct {
 
 // NamePool is GET /v1/internal/utils/names.
 type NamePool struct {
+	Node    string          `json:"node,omitempty"`
 	Entries []NamePoolEntry `json:"entries"`
 	Total   int             `json:"total"`
 	Active  int             `json:"active"`
@@ -31,6 +32,7 @@ type NamePoolAdd struct {
 
 // NamePoolAddResult is the response of POST /v1/internal/utils/names.
 type NamePoolAddResult struct {
+	Node    string   `json:"node,omitempty"`
 	Added   int      `json:"added"`
 	Updated int      `json:"updated"`
 	Invalid []string `json:"invalid,omitempty"`
@@ -45,7 +47,8 @@ type NamePoolRemove struct {
 
 // NamePoolRemoveResult is the response of DELETE /v1/internal/utils/names.
 type NamePoolRemoveResult struct {
-	Removed int `json:"removed"`
-	Total   int `json:"total"`
-	Free    int `json:"free"`
+	Node    string `json:"node,omitempty"`
+	Removed int    `json:"removed"`
+	Total   int    `json:"total"`
+	Free    int    `json:"free"`
 }

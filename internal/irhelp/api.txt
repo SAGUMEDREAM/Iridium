@@ -308,6 +308,6 @@ GET internal/channels/{id}/scripts/{name}/runs - -> ScriptRun[]  its latest runs
 POST internal/channels/{id}/scripts/{name}/run {text?} -> ScriptRun  run it now, given text as the message; what it does is said as ever
 
 # utils
-GET internal/utils/names - -> NamePool  the node's automatic agent name pool (total, active, free, entries with scopes and active session)
-POST internal/utils/names {names?, scopes?, groups?} -> NamePoolAddResult  add or re-scope names in the automatic name pool (prefer `ir utils names add`; scopes empty = all, or agent / agent/model patterns)
-DELETE internal/utils/names {names} -> NamePoolRemoveResult  remove names from the automatic name pool (prefer `ir utils names remove`)
+GET internal/utils/names - -> NamePool  the node's automatic agent name pool (?node=<name|id> targets a linked node; total, active, free, entries)
+POST internal/utils/names {names?, scopes?, groups?} -> NamePoolAddResult  add or re-scope names in the automatic name pool (?node=<name|id> targets a linked node; prefer `ir utils names add`)
+DELETE internal/utils/names {names} -> NamePoolRemoveResult  remove names from the automatic name pool (?node=<name|id> targets a linked node; prefer `ir utils names remove`)
