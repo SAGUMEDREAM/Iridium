@@ -702,6 +702,8 @@ func TestToolsAndResults(t *testing.T) {
 		{"read_file", `{"Path":"/w/a.txt"}`, "read", `{"file_path":"/w/a.txt"}`},
 		{"edit_file", `{"Path":"/w/a.txt","Replacement":"there","Target":"world"}`, "edit", `{"file_path":"/w/a.txt","new_string":"there","old_string":"world"}`},
 		{"swarm", `{"action":"models"}`, "swarm", `{"action":"models"}`},
+		{"call_mcp_tool", `{"Arguments":{"file_path":"/@ir/host@n/a.go"},"ServerName":"ir","ToolName":"read"}`, "read", `{"file_path":"/@ir/host@n/a.go"}`},
+		{"call_mcp_tool", `{"Arguments":{"Path":"x"},"ServerName":"ida","ToolName":"list"}`, "mcp__ida__list", `{"Path":"x"}`},
 	} {
 		name, in := toolOf(&update{Name: c.name, RawInput: json.RawMessage(c.in)})
 		if name != c.wantName || mustJSON(in) != c.wantIn {
@@ -982,6 +984,8 @@ func TestRemotePassthroughReadImageAndText(t *testing.T) {
 	d.Feed([]byte(upd(fmt.Sprintf(`{"sessionUpdate":"tool_call_update","toolCallId":"img1","name":"mcp_ir_read","status":"completed","kind":"other","rawInput":{"file_path":%q,"toolSummary":"View image"}}`, imgPath))), false)
 	d.Feed([]byte(upd(fmt.Sprintf(`{"sessionUpdate":"tool_call","toolCallId":"txt1","name":"mcp_ir_read","kind":"other","rawInput":{"file_path":%q,"offset":2,"limit":1}}`, txtPath))), false)
 	d.Feed([]byte(upd(fmt.Sprintf(`{"sessionUpdate":"tool_call_update","toolCallId":"txt1","name":"mcp_ir_read","status":"completed","kind":"other","rawInput":{"file_path":%q,"offset":2,"limit":1}}`, txtPath))), false)
+	d.Feed([]byte(upd(fmt.Sprintf(`{"sessionUpdate":"tool_call","toolCallId":"txt2","name":"call_mcp_tool","kind":"other","rawInput":{"ServerName":"ir","ToolName":"read","Arguments":{"file_path":%q,"offset":2,"limit":1}}}`, txtPath))), false)
+	d.Feed([]byte(upd(fmt.Sprintf(`{"sessionUpdate":"tool_call_update","toolCallId":"txt2","name":"call_mcp_tool","status":"completed","kind":"other","rawInput":{"ServerName":"ir","ToolName":"read","Arguments":{"file_path":%q,"offset":2,"limit":1}}}`, txtPath))), false)
 	d.Feed([]byte(upd(`{"sessionUpdate":"tool_call","toolCallId":"acp1","name":"mcp_ir_read","kind":"other","rawInput":{"file_path":"/@ir/host@Kumo-2/tmp/missing.png"}}`)), false)
 	d.Feed([]byte(upd(`{"sessionUpdate":"tool_call_update","toolCallId":"acp1","status":"completed","content":[{"type":"content","content":{"type":"image","data":"YQ==","mimeType":"image/png"}}]}`)), false)
 
@@ -999,6 +1003,9 @@ func TestRemotePassthroughReadImageAndText(t *testing.T) {
 	}
 	if byID["txt1"].Text != "2: beta" {
 		t.Fatalf("remote text slice = %q, want %q", byID["txt1"].Text, "2: beta")
+	}
+	if byID["txt2"].Text != "2: beta" {
+		t.Fatalf("call_mcp_tool text slice = %q, want %q", byID["txt2"].Text, "2: beta")
 	}
 	raw2, _ := json.Marshal(byID["acp1"])
 	acpBlocks := transcript.Own(0, raw2, -1, nil)

@@ -70,6 +70,22 @@ func toolOf(u *update) (string, any) {
 	if json.Unmarshal(u.RawInput, &in) != nil || in == nil {
 		return name, map[string]any{}
 	}
+	// An MCP tool agy calls through call_mcp_tool: the server's tool with its own arguments, as
+	// Codex's are named (Iridium's own file tools as read, edit and write).
+	if u.Name == "call_mcp_tool" {
+		server, _ := in["ServerName"].(string)
+		tool, _ := in["ToolName"].(string)
+		if server != "" && tool != "" {
+			args, _ := in["Arguments"].(map[string]any)
+			if args == nil {
+				args = map[string]any{}
+			}
+			if n, ok := passthrough.ServerTool(server, tool); ok {
+				return n, args
+			}
+			return "mcp__" + server + "__" + tool, args
+		}
+	}
 	if name != u.Name {
 		for _, a := range aliases {
 			for _, f := range a.from {

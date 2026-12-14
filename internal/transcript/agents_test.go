@@ -98,6 +98,9 @@ func TestCodexItems(t *testing.T) {
 	if b[0].Name != "mcp__ida__list" || !b[1].Error {
 		t.Errorf("mcp: %+v", b)
 	}
+	if b := Codex(0, line(`{"type":"McpToolCall","id":"r","server":"ir","tool":"read","arguments":{"file_path":"/@ir/host@n/a"},"status":"completed","result":{"content":[],"isError":false}}`), Clip, nil); b[0].Name != "read" {
+		t.Errorf("ir read: %+v", b)
+	}
 	if b := Codex(0, []byte(`{"type":"event_msg","payload":{"type":"turn_aborted"}}`), Clip, nil); kindsOf(b) != "system:interrupted" {
 		t.Errorf("aborted: %+v", b)
 	}
