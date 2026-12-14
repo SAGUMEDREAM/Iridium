@@ -23,7 +23,7 @@ tar xzf iridium-linux-amd64.tar.gz
 ```
 
 - ARM 机器换成 `iridium-linux-arm64.tar.gz`。`-prefix`、`-bin` 改位置。
-- 之后升级：打开设置时查新版，有新版点“更新”（全部手动，2026-11-26；`POST /v1/internal/update`，只有人能点）；进不了设置时在那台电脑上重跑安装脚本（只换程序，按 Release 的 SHA256SUMS 校验），再 `systemctl --user restart iridium`。
+- 之后升级：打开设置时查新版，有新版点“更新”（全部手动，2026-11-26；`POST /v1/internal/update`，仅 Master）；进不了设置时在那台电脑上重跑安装脚本（只换程序，按 Release 的 SHA256SUMS 校验），再 `systemctl --user restart iridium`。
 
 从源码装：
 
