@@ -1,11 +1,11 @@
-// The role cards' page: one strip of cards (a bound card runs an agent; a generic one, none, is put
-// on a kind's card as it starts), filtered by 全部 / 通用 / a kind; under it the names a card may be
-// given (namepool.tsx). The strip keeps its scroll offset while a card is open, and a linked node
-// has its own list and permission checks.
+// The role cards' page: the cards (a bound card runs an agent; a generic one, none, is put on a
+// kind's card as it starts), filtered by 全部 / 通用 / a kind, in rows across the page and on down.
+// The page keeps its scroll offset while a card is open, and a linked node has its own list and
+// permission checks.
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Pencil, Trash2, UsersRound } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "./api/client";
 import { useQuery } from "./api/query";
 import { PersonaMax, type Agent, type HostPersona, type Role, type RolePatch } from "./api/types.gen";
@@ -16,12 +16,11 @@ import { choicesQ, draftDefault, draftEffort, HERE, knownModel, notePicked, pick
 import { CardEffortLine, CardRunsLine, EffortFoot, ModelList, pickedKey, presetName } from "./chat/meters";
 import { Choose } from "./choose";
 import { ColorDots } from "./colors";
-import { agentsQ, useAllAccess } from "./data";
+import { agentsQ } from "./data";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "./hues";
 import { t, useLang } from "./i18n";
-import { NamesEditor, NamesKey } from "./namepool";
-import { namePoolQ } from "./namepoolopen";
-import { CardStrip, LIFT, LIFT_UNDER, Line, NewCard, Page, PAPER, slot, stack, DeckHeading, usePortrait } from "./roledeck";
+import { useMoves } from "./motion";
+import { LIFT, LIFT_UNDER, Line, NewCard, Page, PAPER, DeckHeading, usePortrait } from "./roledeck";
 import { HostPersonas, PersonaEditor } from "./persona";
 import { effortName, roleListsFor, useRoles } from "./roles";
 import { showRole, useRoleShown } from "./rolesopen";
@@ -49,27 +48,23 @@ export function RoleBoard({
   node,
   readOnly,
   offeredAgents,
-  showPool,
   createHere,
 }: {
   header?: (count: number) => ReactNode;
   node?: string;
   readOnly?: boolean;
   offeredAgents?: Agent[];
-  showPool?: boolean;
   createHere?: (at: string) => void;
 } = {}) {
   useLang();
-  const localAccess = useAllAccess();
-  const poolVisible = showPool ?? (node ? !readOnly : localAccess);
-  const pool = useQuery({ ...namePoolQ(node), enabled: poolVisible });
   const roleScroll = useRef(0);
+  const decks = useRef<HTMLDivElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
   // "": all; GENERIC: the generic cards; else a kind's.
   const [kind, setKind] = useState("");
   const small = useMedia(PHONE);
   const short = useMedia("(max-height: 700px)");
   const little = small || short;
-  const under = little ? 16 : 30;
   const at = useRoleShown();
   const roles = useRoles(node);
   const infos = useQuery(agentsQ).data ?? [];
@@ -77,8 +72,7 @@ export function RoleBoard({
   // "new:" a generic card's, "new:<kind>" a bound one's.
   const fresh = !readOnly && at.startsWith("new:") ? (at.slice(4) as Agent) : null;
   // A role gone meanwhile (deleted here or elsewhere): the cards.
-  const names = poolVisible && at === "names";
-  const view = role ? role.id : fresh !== null || names ? at : "";
+  const view = role ? role.id : fresh !== null ? at : "";
   // Back to the cards: from the right as it came; to a card: in from the right.
   // None as it opens: the window unfolding is its coming.
   const [was, setWas] = useState(view);
@@ -102,50 +96,51 @@ export function RoleBoard({
   const first = kind === GENERIC ? NO_AGENT : (creatable.find((k) => k === kind) ?? creatable[0] ?? NO_AGENT);
   const make = readOnly ? (createHere ? () => createHere("new:" + (kind === GENERIC ? "" : kind || "claude")) : undefined) : () => showRole("new:" + first);
   const kindName = (k: Agent) => (!node && infos.find((a) => a.agent === k)?.name) || agentName(k);
+  // Cards come, go or are filtered: the others glide to their new places (motion.ts useMoves).
+  useMoves(grid, true)(visible.map((r) => r.id).join(","));
+  // Back from a card: the cards as they were scrolled.
+  useLayoutEffect(() => {
+    if (decks.current) decks.current.scrollTop = roleScroll.current;
+  }, [view]);
   return (
     <div key={`${node ?? ""}:${view}`} data-dir={dir === "back" ? "back" : undefined} className={cn("flex min-h-0 flex-1 flex-col", dir && "g-slide")}>
       {role ? (
         <Editor role={role} hue={hueOf(`role:${role.id}`)} node={node} readOnly={readOnly} kinds={kinds} kindName={kindName} />
       ) : fresh !== null ? (
         <Maker first={fresh} kinds={creatable} kindName={kindName} node={node} />
-      ) : names ? (
-        <NamesEditor pool={pool.data} node={node} readOnly={readOnly} />
       ) : (
         <>
           {header ? header(roles.length) : <h2 className="m-0 shrink-0 px-4 pt-4 text-xl font-semibold @[520px]:px-6">{t("role.title")}</h2>}
-          <div
-            className={cn(
-              "role-decks no-bar flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pt-2 pb-3",
-              little ? "[--card-w:112px] [--card-h:146px] [--over:16px]" : "[--card-w:152px] [--card-h:208px] [--over:30px]",
-            )}
-          >
-            <section className="shrink-0">
-              <DeckHeading
-                label={t("role.templates")}
-                count={visible.length}
-                value={kind}
-                onChange={(v) => {
-                  roleScroll.current = 0;
-                  setKind(v);
-                }}
-                filters={[
-                  { key: "", label: t("names.all") },
-                  { key: GENERIC, label: t("role.generic"), icon: <UsersRound size={13} /> },
-                  ...kinds.map((k) => ({ key: k, label: kindName(k), icon: <Logo agent={k} size={13} /> })),
-                ]}
-              />
-              <CardStrip key={kind} label={t("role.templates")} left={roleScroll}>
-                <NewCard small={little} label={readOnly ? (createHere ? t("role.localCreate") : t("role.locked")) : t("role.new")} onClick={make} />
-                <div className={stack}>
-                  {visible.map((r) => (
-                    <div className={slot} key={r.id}>
-                      <RoleCardKey role={r} hue={hueOf(`role:${r.id}`)} small={little} under={under} node={node} readOnly={readOnly} />
-                    </div>
-                  ))}
+          <div className={cn("role-decks flex min-h-0 flex-1 flex-col pt-2", little ? "[--card-w:112px] [--card-h:146px]" : "[--card-w:152px] [--card-h:208px]")}>
+            <DeckHeading
+              label={t("role.templates")}
+              count={visible.length}
+              value={kind}
+              onChange={setKind}
+              filters={[
+                { key: "", label: t("names.all") },
+                { key: GENERIC, label: t("role.generic"), icon: <UsersRound size={13} /> },
+                ...kinds.map((k) => ({ key: k, label: kindName(k), icon: <Logo agent={k} size={13} /> })),
+              ]}
+            />
+            <div
+              ref={decks}
+              onScroll={(e) => {
+                roleScroll.current = e.currentTarget.scrollTop;
+              }}
+              className="no-bar min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
+            >
+              <div ref={grid} role="region" aria-label={t("role.templates")} className="role-grid flex flex-wrap content-start gap-3 px-4 pt-2 pb-5 @[520px]:px-6">
+                {visible.map((r) => (
+                  <div data-flip={r.id} className="h-(--card-h) w-(--card-w) shrink-0" key={r.id}>
+                    <RoleCardKey role={r} hue={hueOf(`role:${r.id}`)} small={little} node={node} readOnly={readOnly} />
+                  </div>
+                ))}
+                <div data-flip="+" className="shrink-0">
+                  <NewCard small={little} label={readOnly ? (createHere ? t("role.localCreate") : t("role.locked")) : t("role.new")} onClick={make} />
                 </div>
-              </CardStrip>
-            </section>
-            {poolVisible && <NamesKey pool={pool.data} />}
+              </div>
+            </div>
           </div>
         </>
       )}
@@ -290,12 +285,11 @@ function RoleCard({
   );
 }
 
-/** A role's card on the strip, filling its place: pressed, the role whole. small: a phone's. under:
- *  the strip at its right the next card lies on, its words kept out of it. */
+/** A role's card on the page, filling its place: pressed, the role whole. small: a phone's. */
 /** Its effort's chip dragged: the role's effort saved (as its page's slider saves it), shown at
  *  once, put back if it was not taken. Its press is a key over the whole card, under its words, so
  *  the chip, a slider of its own, is not inside a button. */
-function RoleCardKey({ role, hue, small, under, node, readOnly }: { role: Role; hue: number; small?: boolean; under: number; node?: string; readOnly?: boolean }) {
+function RoleCardKey({ role, hue, small, node, readOnly }: { role: Role; hue: number; small?: boolean; node?: string; readOnly?: boolean }) {
   const qc = useQueryClient();
   const runs = useRuns({ ...role, node });
   const [menuAt, setMenuAt] = useMenuAt();
@@ -340,7 +334,6 @@ function RoleCardKey({ role, hue, small, under, node, readOnly }: { role: Role; 
               }
         }
         className={cn(LIFT, LIFT_UNDER, "role-card size-full", small ? "p-2.5" : "p-3.5")}
-        style={{ paddingRight: under + (small ? 0 : 8) }}
       >
         <button type="button" aria-label={role.name} onClick={() => showRole(role.id)} className="absolute inset-0 rounded-[16px] outline-none" />
         <RoleCard
@@ -453,7 +446,8 @@ function NameIn({
       }}
       className={cn(
         "no-ring w-full min-w-0 rounded-none bg-transparent outline-none placeholder:text-ink-4 focus:shadow-[inset_0_-1.5px_0_var(--edge)]",
-        title ? "h-9 text-[22px] font-semibold tracking-[0.005em]" : "h-9 text-right text-[15px] text-ink-2 focus:text-ink",
+        // A line's value: room for the caret after its last letter, its text where the other values end.
+        title ? "h-9 text-[22px] font-semibold tracking-[0.005em]" : "-mr-1 h-9 pr-1 text-right text-[15px] text-ink-2 focus:text-ink",
         bad && "text-err",
       )}
     />
@@ -480,7 +474,7 @@ function ReservedName({ value, save, onChange, enter, error }: { value: string; 
         <NameIn optional value={value} save={save} enter={enter} focus={setFocused} onChange={(v) => (setText(v), onChange?.(v))} />
       </Line>
       <Unfold open={!!hint}>
-        <p role={error ? "alert" : undefined} className={cn("m-0 -mt-2 pb-2 text-right text-xs", error ? "text-err" : "text-ink-3")}>
+        <p role={error ? "alert" : undefined} className={cn("m-0 text-right text-xs", error ? "text-err" : "text-ink-3")}>
           {last.current}
         </p>
       </Unfold>

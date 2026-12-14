@@ -28,7 +28,6 @@ import {
 } from "lucide-react";
 import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { agentsAhead } from "./agentsopen";
-import { namePoolAhead } from "./namepoolopen";
 import { WinKeys } from "./appkey";
 import { AppServerDetail, AppSettingsPage } from "./appsettings";
 import { LinkRoster, linkAccessQ, MachineRoster } from "./machineroster";
@@ -630,7 +629,7 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
   );
 }
 
-/** Unified Roles tab inside Settings (roleboard.tsx): card strip, creation, and in-place editor,
+/** Unified Roles tab inside Settings (roleboard.tsx): the cards, creation, and in-place editor,
  *  with a frameless node switcher for linked Iridiums that share agents or role access. */
 function RolesPage() {
   const qc = useQueryClient();
@@ -643,16 +642,12 @@ function RolesPage() {
   const readOnly = peer ? !peer.linkGrant?.admin : !me?.admin;
   const offeredAgents = peer ? ([...new Set(peer.shares ?? [])] as Agent[]) : undefined;
   useEffect(() => {
-    for (const p of peers) {
-      void qc.prefetchQuery(farRolesQ(p.id));
-      if (p.linkGrant?.all || p.linkGrant?.admin) namePoolAhead(p.id);
-    }
-  }, [peers.map((p) => [p.id, p.linkGrant?.all, p.linkGrant?.admin].join(":")).join(","), qc]);
+    for (const p of peers) void qc.prefetchQuery(farRolesQ(p.id));
+  }, [peers.map((p) => p.id).join(","), qc]);
   const localCreate = peer && me?.admin ? (at: string) => {
     setNode("");
     showRole(at);
   } : undefined;
-  const showPool = peer ? !!(peer.linkGrant?.all || peer.linkGrant?.admin) : canUseAll(me);
   const switchNode = (next: string) => {
     showRole("");
     setNode(next);
@@ -661,7 +656,6 @@ function RolesPage() {
     <RoleBoard
       key={activeNode}
       node={activeNode || undefined}
-      showPool={showPool}
       createHere={localCreate}
       readOnly={readOnly}
       offeredAgents={offeredAgents}
