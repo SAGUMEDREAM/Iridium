@@ -129,7 +129,7 @@ test("deleting a role card from a full 8-card hand re-syncs transforms for all r
     }
 
     // Right-click Role1 and confirm two-step deletion.
-    const firstPick = host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Role1"]')!;
+    const firstPick = host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Claude · Role1"]')!;
     act(() => {
       firstPick.parentElement!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 120, clientY: 160 }));
     });
@@ -143,8 +143,8 @@ test("deleting a role card from a full 8-card hand re-syncs transforms for all r
     expect(host.querySelector("[data-card-exiting]")).not.toBeNull();
     // Role1 is gone and Role9 entered the 8-card hand.
     const labels = [...host.querySelectorAll<HTMLButtonElement>("[data-card-pick]")].map((b) => b.getAttribute("aria-label"));
-    expect(labels).not.toContain("Role1");
-    expect(labels).toContain("Role9");
+    expect(labels).not.toContain("Claude · Role1");
+    expect(labels).toContain("Claude · Role9");
 
     // Critical bug fix assertion: EVERY slot (including the newly mounted Role9) has a valid wheel transform.
     expect(slotDivs()).toHaveLength(9);
@@ -174,7 +174,8 @@ async function drawHand(ch: string, roles: Role[], pool: NamePool, agents = [{ a
     );
   });
 }
-const cardOf = (label: string) => host.querySelector<HTMLButtonElement>(`[data-card-pick][aria-label="${label}"]`)!;
+/** A card by its title, or by its label (职位; said after its title: "Claude · Opus"). */
+const cardOf = (label: string) => host.querySelector<HTMLButtonElement>(`[data-card-pick][aria-label="${label}"], [data-card-pick][aria-label$=" · ${label}"]`)!;
 const nameCards = () => [...host.querySelectorAll<HTMLButtonElement>("[data-name-card]")].map((b) => b.getAttribute("data-name-card"));
 
 test("picking a card gives it a free name at once; its name pill lists the free names in hand, the card not moved", async () => {
@@ -222,7 +223,7 @@ test("picking a card gives it a free name at once; its name pill lists the free 
     expect(nameCards()).toContain(fableNick);
     act(() => host.querySelector<HTMLButtonElement>(`[data-name-card="${fableNick}"]`)!.click());
     expect(host.querySelector("[data-hand-name-bar]")).toBeNull();
-    const opusPicked = takePicks("ch-name").find((p) => p.name === "Opus")!;
+    const opusPicked = takePicks("ch-name").find((p) => p.role?.name === "Opus")!;
     expect(opusPicked.body.nick).toBe(fableNick);
   } finally {
     dropPicks("ch-name");
@@ -287,7 +288,8 @@ test("a generic card whose reserved name an agent holds: its chip 已占用, and
     act(() => pill().click());
     const held = host.querySelector<HTMLButtonElement>('[data-generic="g1"]')!;
     expect(held.disabled).toBe(true);
-    expect(held.querySelector("[data-generic-held]")?.textContent).toBe(t("hand.held", { name: "Yuki" }));
+    expect(held.querySelector("[data-generic-name]")?.textContent).toBe("Yuki");
+    expect(held.querySelector("[data-generic-held]")?.textContent).toBe(t("channel.nickTaken"));
     act(() => held.click());
     expect(held.getAttribute("aria-pressed")).toBe("false");
     expect(pill().textContent?.trim()).toBe("Mina");
@@ -313,7 +315,7 @@ test("generic cards are no cards of the hand: put on a kind's card as it is name
       poolOf([{ name: "Yuki", builtin: true, reserved: "Writer" }, { name: "Mina", builtin: true }]),
     );
     const labels = () => [...host.querySelectorAll<HTMLButtonElement>("[data-card-pick]")].map((b) => b.getAttribute("aria-label"));
-    expect(labels()).not.toContain("Writer");
+    expect(labels().some((l) => l?.endsWith("Writer"))).toBe(false);
     const kind = cardOf("Claude");
     act(() => kind.click());
     const pill = () => kind.parentElement!.querySelector<HTMLButtonElement>("[data-card-name]")!;
@@ -323,8 +325,10 @@ test("generic cards are no cards of the hand: put on a kind's card as it is name
     expect(generic.textContent).toContain("Writer");
     act(() => generic.click());
     expect(generic.getAttribute("aria-pressed")).toBe("true");
-    // Its label on the card, its reserved name the card's.
-    expect(host.querySelector('[data-card-pick][aria-label="Writer"]')).not.toBeNull();
+    // Its reserved name the card's title and name, its label under it.
+    const writer = host.querySelector('[data-card-pick][aria-label="Yuki · Writer"]')!;
+    expect(writer).not.toBeNull();
+    expect(writer.parentElement!.querySelector("[data-card-label]")?.textContent).toBe("Writer");
     expect(pill().textContent?.trim()).toBe("Yuki");
     const [card] = takePicks("ch-generic");
     expect(card!.body).toEqual(expect.objectContaining({ agent: "claude", role: "g1", nick: "Yuki", color: "#2d7ad8" }));
@@ -444,6 +448,35 @@ test("a far node's card whose reserved name its agent holds: 已占用 as the ha
     expect(far.parentElement!.querySelector("[data-card-held]")?.textContent).toBe(t("hand.held", { name: "Nagi" }));
   } finally {
     dropPicks("ch-far-held");
+    restoreRO();
+  }
+});
+
+test("generic cards of one label: each chip its reserved name, the label after it", async () => {
+  const restoreRO = stubRO(960);
+  try {
+    await drawHand(
+      "ch-generic-band",
+      [
+        { id: "g1", name: "Poppin'Party", agent: "" as Role["agent"], agentName: "Kasumi", persona: "Guitar, vocals." },
+        { id: "g2", name: "Poppin'Party", agent: "" as Role["agent"], agentName: "Tae", persona: "Lead guitar." },
+        { id: "g3", name: "Roselia", agent: "" as Role["agent"], persona: "Keys." },
+        { id: "r1", name: "Opus", agent: "claude", persona: "Plans.", used: 30 },
+      ],
+      poolOf([{ name: "Kasumi", builtin: true, reserved: "Poppin'Party" }, { name: "Tae", builtin: true, reserved: "Poppin'Party" }, { name: "Mina", builtin: true }]),
+    );
+    const kind = cardOf("Claude");
+    act(() => kind.click());
+    act(() => kind.parentElement!.querySelector<HTMLButtonElement>("[data-card-name]")!.click());
+    const chip = (id: string) => host.querySelector<HTMLButtonElement>(`[data-generic="${id}"]`)!;
+    const said = (id: string) => [chip(id).querySelector("[data-generic-name]")?.textContent, chip(id).querySelector("[data-generic-label]")?.textContent ?? ""];
+    expect(said("g1")).toEqual(["Kasumi", "Poppin'Party"]);
+    expect(said("g2")).toEqual(["Tae", "Poppin'Party"]);
+    // None reserved: its label alone.
+    expect(said("g3")).toEqual(["Roselia", ""]);
+    expect(chip("g1").title).toBe("Kasumi · Poppin'Party");
+  } finally {
+    dropPicks("ch-generic-band");
     restoreRO();
   }
 });

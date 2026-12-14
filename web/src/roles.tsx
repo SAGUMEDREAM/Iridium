@@ -8,7 +8,7 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
 import { useState } from "react";
 import { api, missing, queryClient } from "./api/client";
-import type { AgentInfo, Me, Model, Role } from "./api/types.gen";
+import type { Agent, AgentInfo, Me, Model, Role } from "./api/types.gen";
 import { choicesQ, HERE, type At } from "./chat/choices";
 import { t } from "./i18n";
 import { zh, type Key } from "./i18n/zh";
@@ -95,7 +95,7 @@ export async function saveAsRole(session: string, over?: string): Promise<Role |
     const r = await api.roleOf(session, over);
     queryClient.setQueriesData<Role[]>(localRoleLists, (old) => (Array.isArray(old) ? (old.some((x) => x.id === r.id) ? old.map((x) => (x.id === r.id ? r : x)) : [...old, r]) : old));
     void queryClient.invalidateQueries({ queryKey: ["roles"] });
-    toast(t("profile.roleSaved"), { description: r.name, open: () => openRoles(r.id) });
+    toast(t("profile.roleSaved"), { description: roleCalled(r), open: () => openRoles(r.id) });
     return r;
   } catch (e) {
     toast(t("err.action"), { error: true, description: errText(e) });
@@ -171,6 +171,31 @@ export function roleStart(role: Role, pick: RolePick = {}): { role: string; mode
   const preset = unless(pick.preset, role.preset);
   const attach = unless(pick.attach, role.attach);
   return { role: role.id, ...(model && { model }), ...(effort && { effort }), ...(preset && { preset }), ...(attach && { attach }) };
+}
+
+/** A card's title (kumo, 2026-12-15): its reserved name, else its kind's name (a generic card's
+ *  通用). Its label (职位), where it has one, is said on the line under it (KindLine). */
+export const roleTitle = (r: Pick<Role, "agentName" | "agent">, kind: (k: Agent) => string = agentName) => r.agentName?.trim() || (r.agent ? kind(r.agent) : t("role.generic"));
+
+/** A card as it is named in a line: its title, its label after it. */
+export const roleCalled = (r: Pick<Role, "agentName" | "agent" | "name">, kind?: (k: Agent) => string) => [roleTitle(r, kind), r.name.trim()].filter(Boolean).join(" · ");
+
+/** The line under a card's title: its label (职位), and its kind (its mark and name, a generic
+ *  card's 通用) where the title is not that already (titled: the title is its reserved name); no
+ *  "·" between, its mark parts them. */
+export function KindLine({ agent, kind, label, titled, logo, className }: { agent: Agent; kind: string; label?: string; titled: boolean; logo: number; className?: string }) {
+  const tail = !label || titled;
+  return (
+    <small data-card-kind="" className={cn("relative flex min-w-0 items-center gap-1", className)}>
+      {label && (
+        <span data-card-label="" dir="auto" className="min-w-0 truncate">
+          {label}
+        </span>
+      )}
+      {tail && <Logo agent={agent} size={logo} className={cn("shrink-0", label && "ml-1")} />}
+      {tail && <span className={label ? "shrink-0" : "truncate"}>{kind}</span>}
+    </small>
+  );
 }
 
 /** A role's face, round: its own, else its agent's logo. */

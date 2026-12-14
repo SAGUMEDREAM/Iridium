@@ -1202,7 +1202,7 @@ func TestNoNameTillChosen(t *testing.T) {
 	ch := made.ID
 	// Two of one role: each gets a distinct auto-drawn pool name, never the role's name.
 	var role api.Role
-	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "克劳德大小姐", Agent: api.AgentClaude}}, &role)
+	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "克劳德大小姐", Agent: api.AgentClaude, Persona: "优雅"}}, &role)
 	var ms api.ChannelMembers
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Role: role.ID}, &ms)
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Role: role.ID}, &ms)

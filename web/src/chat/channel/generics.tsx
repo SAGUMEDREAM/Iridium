@@ -3,7 +3,7 @@
 import { Check } from "lucide-react";
 import type { NamePool, Role } from "../../api/types.gen";
 import { t } from "../../i18n";
-import { RoleFace } from "../../roles";
+import { roleCalled, RoleFace } from "../../roles";
 import { cn } from "../../ui";
 import { nameHeld } from "./handname";
 
@@ -17,11 +17,16 @@ export const genericHeld = (g: Role, pool: NamePool | undefined, taken: Readonly
   return !!own && (nameHeld(pool, own) || taken.has(own.toLowerCase()));
 };
 
-/** The generic cards, a chip each: the one on (on) pressed, ticked; pressed, put (pressed again,
- *  taken off). One whose reserved name is held (held): “X 已占用”, not pressed. */
+/** The generic cards, a chip each: its reserved name (else its label, else 通用), its label after
+ *  it, faint, so cards of one label tell apart (kumo, 2026-12-15); the one on (on) pressed,
+ *  ticked; pressed, put (pressed again, taken off). One whose reserved name is held (held):
+ *  已占用 in place of its label, not pressed. */
 export function GenericChips({ generics, on, held, put }: { generics: readonly Role[]; on?: string; held: (g: Role) => boolean; put: (g: Role) => void }) {
   return generics.map((g) => {
     const taken = on !== g.id && held(g);
+    const own = g.agentName?.trim() ?? "";
+    const label = g.name.trim();
+    const sub = own ? label : "";
     return (
       <button
         key={g.id}
@@ -29,12 +34,25 @@ export function GenericChips({ generics, on, held, put }: { generics: readonly R
         data-generic={g.id}
         aria-pressed={on === g.id}
         disabled={taken}
+        title={roleCalled(g)}
         onClick={() => put(g)}
         className={cn(DRILL_CHIP, "pl-1.5 disabled:cursor-default disabled:opacity-40", on === g.id && "border-ink/25 bg-paper text-ink shadow-[0_1px_5px_rgba(0,0,0,0.1)]")}
       >
         <RoleFace role={g} size={20} />
-        <span className="max-w-32 truncate">{g.name}</span>
-        {taken && <span data-generic-held="" className="max-w-24 truncate font-normal text-ink-3">{t("hand.held", { name: g.agentName!.trim() })}</span>}
+        <span data-generic-name="" dir="auto" className="max-w-32 truncate">
+          {own || label || t("role.generic")}
+        </span>
+        {taken ? (
+          <span data-generic-held="" className="max-w-24 truncate font-normal text-ink-3">
+            {t("channel.nickTaken")}
+          </span>
+        ) : (
+          sub && (
+            <span data-generic-label="" dir="auto" className="max-w-24 truncate font-normal text-ink-3">
+              {sub}
+            </span>
+          )
+        )}
         {on === g.id && <Check size={13} strokeWidth={2.5} className="shrink-0" aria-hidden />}
       </button>
     );

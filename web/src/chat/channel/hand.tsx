@@ -37,7 +37,7 @@ import { nodeArg } from "../../places";
 import { Crop } from "../../profile";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
-import { effortName, localRoleLists, farKindsUsedQ, farRolesQ, recentKindLists, recentKindsQ, roleModel, rolesBoardAhead, useRoles } from "../../roles";
+import { effortName, KindLine, localRoleLists, farKindsUsedQ, farRolesQ, recentKindLists, recentKindsQ, roleModel, rolesBoardAhead, roleTitle, useRoles } from "../../roles";
 import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried, useList, useListRow, useSession } from "../../store";
@@ -219,7 +219,7 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
   for (const r of roles) {
     if (!r.agent) continue;
     const entry: Entry = {
-      card: { key: `role:${r.id}`, name: r.name, agent: r.agent, avatar: r.avatar, role: r, body: { role: r.id } },
+      card: { key: `role:${r.id}`, name: roleTitle(r, name), agent: r.agent, avatar: r.avatar, role: r, body: { role: r.id } },
       used: r.used ?? 0,
       isRole: true,
       isFar: false,
@@ -236,7 +236,7 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
       const entry: Entry = {
         card: {
           key: `far:${n.id}:role:${r.id}`,
-          name: r.name,
+          name: roleTitle(r, name),
           agent: r.agent,
           avatar: r.avatar,
           role: r,
@@ -416,7 +416,7 @@ export function serverRoleCards(server: ServerChip, name: (k: Agent) => string):
   if (roles.length > 0) {
     return roles.map((r) => ({
       key: isNode ? `far:${server.id}:role:${r.id}` : `role:${r.id}`,
-      name: r.name,
+      name: roleTitle(r, name),
       agent: r.agent,
       avatar: r.avatar,
       role: r,
@@ -1060,7 +1060,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       channel,
       off
         ? { ...namingPicked, name: namingTarget?.name ?? namingPicked.name, generic: undefined, body: { ...body, nick } }
-        : { ...namingPicked, name: g.name, generic: g, body: { ...body, role: g.id, nick, ...(g.color ? { color: g.color } : {}) } },
+        : { ...namingPicked, name: own || (namingTarget?.name ?? namingPicked.name), generic: g, body: { ...body, role: g.id, nick, ...(g.color ? { color: g.color } : {}) } },
     );
   };
 
@@ -1356,9 +1356,13 @@ export function CardKey({
     : entry && knownModel(entry.value)
       ? entry.name
       : (c.model ?? (def && knownModel(def.value) ? def.name : ""));
-  // A generic card put on it: its label and face (a picture uploaded on the card still over it).
+  // A generic card put on it: its reserved name the title, its label and face (a picture uploaded
+  // on the card still over it). A role's or generic card's label (职位) under the title (KindLine).
   const generic = pickedCard?.generic;
-  const title = generic?.name ?? (!c.role && c.body.model && entry && knownModel(entry.value) ? entry.name : c.name);
+  const own = generic ?? c.role;
+  const label = own?.name.trim() ?? "";
+  const titled = !!own?.agentName?.trim();
+  const title = generic?.agentName?.trim() || (!c.role && c.body.model && entry && knownModel(entry.value) ? entry.name : c.name);
   const avatar = pickedAvatar || pickedCard?.body.avatar || generic?.avatar || c.avatar || entry?.avatar;
   // The effort it starts at: the one set on this card, else its role's, else the level last picked
   // for its model, else its last start's, else the agent's default.
@@ -1535,7 +1539,7 @@ export function CardKey({
         type="button"
         data-card-pick=""
         aria-pressed={on}
-        aria-label={title}
+        aria-label={label ? `${title} · ${label}` : title}
         disabled={held && !on}
         onFocus={near}
         // A pointer's press leaves the keys where they were (the composer: Enter sends the cards),
@@ -1623,10 +1627,7 @@ export function CardKey({
         </span>
       </button>
       <span className={cn("relative block shrink-0 truncate font-semibold", phone ? "text-[14px] leading-4.5" : "text-[15px] leading-5")}>{title}</span>
-      <small className="relative mt-0.5 flex min-w-0 items-center gap-1 text-[11.5px] leading-4 text-ink-3">
-        <Logo agent={c.agent} size={11} className="shrink-0" />
-        <span className="truncate">{agentName(c.agent)}</span>
-      </small>
+      <KindLine agent={c.agent} kind={agentName(c.agent)} label={label} titled={titled} logo={11} className="mt-0.5 text-[11.5px] leading-4 text-ink-3" />
       <CardRunsLine text={runsText} more={mode} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
       <CardEffortLine level={effort} levels={entry?.efforts ?? models?.efforts} name={(l) => effortName(l, entry)} set={setEffort} mark={key} small={phone} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
       {canPickDir ? (

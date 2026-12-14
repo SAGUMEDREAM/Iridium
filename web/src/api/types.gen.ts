@@ -3364,7 +3364,7 @@ export interface MemberCard extends Profile {
 }
 /**
  * Role is a card kept to start sessions from (docs/channels.md "角色"): its name (a label, never
- * its sessions'; cards may share one), what it runs (Agent, its default Model, Effort and dsh's
+ * its sessions': one line, at most 32 characters, may be empty; cards may share one), what it runs (Agent, its default Model, Effort and dsh's
  * Preset; Agent "": a generic card, none of these, for an agent picked at the start), its card (Persona, Avatar as
  * Profile's; no intro: what it does each of its sessions writes, otae, 2026-11-23). ModelName: the
  * model as shown. Effort: the thinking effort its sessions start at unless the start picks one
@@ -3408,8 +3408,8 @@ export interface HostPersona {
 }
 /**
  * NewRole keeps a role (存为角色): from Session (its agent, model, effort, preset, start key and card as they
- * are now: copies; the session is none of the role's), else from the fields given (Name at least;
- * no Agent: a generic card). Over: the role (its ID, agentName or a name one card has) the session is kept as in place of what it
+ * are now: copies; the session is none of the role's), else from the fields given (no Agent:
+ * a generic card). Over: the role (its ID, agentName or a name one card has) the session is kept as in place of what it
  * was (its name kept unless Name is given); "" a new one.
  */
 export interface NewRole extends Role {

@@ -93,7 +93,7 @@ test("the board: a card's chip dragged saves the role's effort at once, put back
   let answer: (r: Role) => void = () => {};
   const patched = vi.spyOn(api, "patchRole").mockImplementation((id, p) => new Promise((ok) => (answer = (r) => ok({ ...r, ...p, id }))));
   const host = draw(<RoleBoard />);
-  const card = host.querySelector('button[aria-label="Tester"]')!.parentElement!;
+  const card = host.querySelector('button[aria-label="Claude · Tester"]')!.parentElement!;
   drag(chipOf(card), 6, 40);
   await settle();
   expect(patched).toHaveBeenCalledTimes(1);

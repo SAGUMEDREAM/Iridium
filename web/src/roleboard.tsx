@@ -11,7 +11,7 @@ import { useQuery } from "./api/query";
 import { PersonaMax, type Agent, type HostPersona, type Role, type RolePatch } from "./api/types.gen";
 import { MainKey } from "./card";
 import { PresetList, useDraft, type Draft } from "./chat/channel/pick";
-import { validNick } from "./chat/channel/lib";
+import { validLabel, validNick } from "./chat/channel/lib";
 import { choicesQ, draftDefault, draftEffort, HERE, knownModel, notePicked, pickedEffort, type At } from "./chat/choices";
 import { CardEffortLine, CardRunsLine, EffortFoot, ModelList, pickedKey, presetName } from "./chat/meters";
 import { Choose } from "./choose";
@@ -22,7 +22,7 @@ import { t, useLang } from "./i18n";
 import { useMoves } from "./motion";
 import { LIFT, LIFT_UNDER, Line, NewCard, Page, PAPER, DeckHeading, usePortrait } from "./roledeck";
 import { HostPersonas, PersonaEditor } from "./persona";
-import { effortName, roleListsFor, useRoles } from "./roles";
+import { effortName, KindLine, roleCalled, roleListsFor, roleTitle, useRoles } from "./roles";
 import { showRole, useRoleShown } from "./rolesopen";
 import { SureFoot, Unfold } from "./rows";
 import { errText, toast } from "./toast";
@@ -32,7 +32,7 @@ import { agentName, AGENTS, ago, cn, fine, Logo, MenuPortal, PHONE, useLongPress
 const POPUP = "g-unfold glass thick float rounded-lg p-1.5 text-ink outline-none";
 /** What a refused change says: a name taken or not one, else the server's words. */
 const refused = (e: unknown) =>
-  e instanceof ApiError && e.status === 409 ? t("channel.nickTaken") : e instanceof ApiError && e.status === 400 && /^name:/.test(e.message) ? t("channel.nickBad") : errText(e);
+  e instanceof ApiError && e.status === 409 ? t("channel.nickTaken") : e instanceof ApiError && e.status === 400 && /^name:/.test(e.message) ? t("role.labelBad") : errText(e);
 /** A reserved name another card has reserved (409 agent_name_taken): said under its field. */
 const reservedElsewhere = (e: unknown) => e instanceof ApiError && e.status === 409 && (e.body as { code?: string } | undefined)?.code === "agent_name_taken";
 /** The filter of the generic cards (no agent). */
@@ -41,6 +41,8 @@ const GENERIC = "-";
 const NO_AGENT = "" as Agent;
 /** A card's agent as it is said: its kind's name, a generic card's 通用. */
 const kindLabel = (agent: Agent) => (agent ? agentName(agent) : t("role.generic"));
+/** A card as it is named in a line: its title, its label after it. */
+const cardName = (r: Role) => roleCalled(r, kindLabel);
 
 /** The page: the cards, or one of them whole (rolesopen.ts showRole), sliding from one to the other. */
 export function RoleBoard({
@@ -201,13 +203,13 @@ const introOf = (persona?: string) =>
     ?.replace(/^#+\s*/, "") ?? "";
 
 /** A role's card as the empty channel's hand draws it (chat/channel/hand.tsx CardKey): a band of
- *  its colour over the paper, the face crossing its edge, the name, the agent, its model (dsh's
+ *  its colour over the paper, the face crossing its edge, its title (its reserved name, else its
+ *  kind's; roles.tsx roleTitle), its label and kind (KindLine), its model (dsh's
  *  mode after it), its effort (the mark of the key it starts with after it), its persona's first line, a line each, kept as tall when empty. big: the editor's, larger;
  *  face: its face a key (pressed, a picture chosen for it). */
 /** setEffort: its effort's chip a slider, a level let go of on it saved as the role's. */
 function RoleCard({
-  name,
-  faint,
+  role,
   agent,
   avatar,
   tint,
@@ -217,8 +219,8 @@ function RoleCard({
   face,
   setEffort,
 }: {
-  name: string;
-  faint?: boolean;
+  /** Its reserved name and label. */
+  role: { agentName?: string; name: string };
   agent: Agent;
   avatar?: string;
   tint: string;
@@ -259,18 +261,13 @@ function RoleCard({
         <span className={disc}>{pic}</span>
       )}
       <span
-        className={cn(
-          "relative block shrink-0 truncate font-semibold",
-          big ? "text-[20px] leading-7" : little ? "text-[13.5px] leading-5" : "text-[15px] leading-5",
-          faint && "text-ink-4",
-        )}
+        data-card-title=""
+        dir="auto"
+        className={cn("relative block shrink-0 truncate font-semibold", big ? "text-[20px] leading-7" : little ? "text-[13.5px] leading-5" : "text-[15px] leading-5")}
       >
-        {name}
+        {roleTitle({ agentName: role.agentName, agent }, kindLabel)}
       </span>
-      <small className={cn("relative mt-0.5 flex min-w-0 items-center gap-1 text-ink-3", small)}>
-        <Logo agent={agent} size={big ? 13 : 11} className="shrink-0" />
-        <span className="truncate">{kindLabel(agent)}</span>
-      </small>
+      <KindLine agent={agent} kind={kindLabel(agent)} label={role.name.trim()} titled={!!role.agentName?.trim()} logo={big ? 13 : 11} className={cn("mt-0.5 text-ink-3", small)} />
       {/* A generic card's lines kept, empty: every card as tall. */}
       <CardRunsLine text={runs.model} more={runs.mode} className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")} />
       {agent ? (
@@ -340,9 +337,9 @@ function RoleCardKey({ role, hue, small, node, readOnly }: { role: Role; hue: nu
         }
         className={cn(LIFT, LIFT_UNDER, "role-card size-full", small ? "p-2.5" : "p-3.5")}
       >
-        <button type="button" aria-label={role.name} onClick={() => showRole(role.id)} className="absolute inset-0 rounded-[16px] outline-none" />
+        <button type="button" aria-label={cardName(role)} onClick={() => showRole(role.id)} className="absolute inset-0 rounded-[16px] outline-none" />
         <RoleCard
-          name={role.name}
+          role={role}
           agent={role.agent}
           avatar={role.avatar}
           tint={cardTint(hue, role.color)}
@@ -356,7 +353,7 @@ function RoleCardKey({ role, hue, small, node, readOnly }: { role: Role; hue: nu
         <Menu.Root open={!!menuAt} onOpenChange={(open) => !open && setMenuAt(null)}>
           <MenuPortal>
             <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
-              <MenuItems items={menuItems} label={role.name} />
+              <MenuItems items={menuItems} label={cardName(role)} />
             </Menu.Positioner>
           </MenuPortal>
         </Menu.Root>
@@ -389,9 +386,23 @@ function Head({ tint, agent, avatar, face, children }: { tint: string; agent: Ag
   );
 }
 
-/** The name typed in place, no box (a line under it while it is typed in): saved as it is left or
- *  Enter is pressed, if changed; Esc puts back what it was. One refused goes back too. title: a
- *  phone's head's, large; else a line's value, at its right. */
+/** A phone's head's words: the card's title (its reserved name, else its kind's), its label and
+ *  kind under it (KindLine). */
+function HeadTitle({ role, agent }: { role: { agentName?: string; name: string }; agent: Agent }) {
+  return (
+    <>
+      <span dir="auto" className="truncate text-[22px] leading-9 font-semibold tracking-[0.005em]">
+        {roleTitle({ agentName: role.agentName, agent }, kindLabel)}
+      </span>
+      <KindLine agent={agent} kind={kindLabel(agent)} label={role.name.trim()} titled={!!role.agentName?.trim()} logo={13} className="text-[13.5px] text-ink-3" />
+    </>
+  );
+}
+
+/** A name typed in place, a line's value at its right, no box (a line under it while it is typed
+ *  in): saved as it is left or Enter is pressed, if changed; Esc puts back what it was. One
+ *  refused goes back too. reserved: the reserved name (a nick); else the label (职位, free text,
+ *  one line; validLabel). Either may be emptied. */
 function NameIn({
   value,
   save,
@@ -399,12 +410,11 @@ function NameIn({
   autoFocus,
   placeholder,
   onChange,
-  title,
-  optional,
+  reserved,
   focus,
 }: {
   value: string;
-  optional?: boolean;
+  reserved?: boolean;
   /** Told as it is focused (true) and left (false). */
   focus?: (on: boolean) => void;
   save?: (v: string) => Promise<boolean>;
@@ -412,7 +422,6 @@ function NameIn({
   autoFocus?: boolean;
   placeholder?: string;
   onChange?: (v: string) => void;
-  title?: boolean;
 }) {
   const [v, setV] = useState(value);
   const [was, setWas] = useState(value);
@@ -420,16 +429,16 @@ function NameIn({
     setWas(value);
     setV(value);
   }
-  const bad = v.trim() !== "" && !validNick(v.trim());
+  const bad = reserved ? v.trim() !== "" && !validNick(v.trim()) : !validLabel(v.trim());
   const commit = (current: string) => {
     const next = current.trim();
     if (!save) return;
-    if ((!optional && !next) || next === value || bad) return setV(value);
+    if (next === value || bad) return setV(value);
     void save(next).then((ok) => ok || setV(value));
   };
   return (
     <input
-      aria-label={optional ? t("role.agentName") : t("role.name")}
+      aria-label={reserved ? t("role.agentName") : t("role.name")}
       aria-invalid={bad}
       value={v}
       maxLength={32}
@@ -450,9 +459,8 @@ function NameIn({
         }
       }}
       className={cn(
-        "no-ring w-full min-w-0 rounded-none bg-transparent outline-none placeholder:text-ink-4 focus:shadow-[inset_0_-1.5px_0_var(--edge)]",
-        // A line's value: room for the caret after its last letter, its text where the other values end.
-        title ? "h-9 text-[22px] font-semibold tracking-[0.005em]" : "-mr-1 h-9 pr-1 text-right text-[15px] text-ink-2 focus:text-ink",
+        // Room for the caret after its last letter, its text where the other values end.
+        "no-ring -mr-1 h-9 w-full min-w-0 rounded-none bg-transparent pr-1 text-right text-[15px] text-ink-2 outline-none placeholder:text-ink-4 focus:text-ink focus:shadow-[inset_0_-1.5px_0_var(--edge)]",
         bad && "text-err",
       )}
     />
@@ -461,7 +469,7 @@ function NameIn({
 
 /** The reserved name's line (预定名), a hint under it while it is empty or typed in: empty, a name
  *  drawn at each start; one written, this card's alone. error: another card has it reserved. */
-function ReservedName({ value, save, onChange, enter, error }: { value: string; save?: (v: string) => Promise<boolean>; onChange?: (v: string) => void; enter?: () => void; error?: string }) {
+function ReservedName({ value, save, onChange, enter, error, autoFocus }: { value: string; save?: (v: string) => Promise<boolean>; onChange?: (v: string) => void; enter?: () => void; error?: string; autoFocus?: boolean }) {
   const [text, setText] = useState(value);
   const [was, setWas] = useState(value);
   if (value !== was) {
@@ -476,7 +484,7 @@ function ReservedName({ value, save, onChange, enter, error }: { value: string; 
   return (
     <>
       <Line label={t("role.agentName")}>
-        <NameIn optional value={value} save={save} enter={enter} focus={setFocused} onChange={(v) => (setText(v), onChange?.(v))} />
+        <NameIn reserved autoFocus={autoFocus} value={value} save={save} enter={enter} focus={setFocused} onChange={(v) => (setText(v), onChange?.(v))} />
       </Line>
       <Unfold open={!!hint}>
         <p role={error ? "alert" : undefined} className={cn("m-0 text-right text-xs", error ? "text-err" : "text-ink-3")}>
@@ -490,6 +498,20 @@ function ReservedName({ value, save, onChange, enter, error }: { value: string; 
 /** The heading of a part of the page that is no line (设定): a line's height, its name alone. */
 function Part({ children }: { children: ReactNode }) {
   return <div className="flex min-h-12 items-center gap-2 text-[15px]">{children}</div>;
+}
+
+/** What steers how its agent works, apart from how the card looks (kumo, 2026-12-15): the label
+ *  (职位) and the persona (设定), the agent's <role> in its system prompt together. The label's
+ *  line only once there is a persona (unfolding, faded); children, the persona. */
+function Behaviour({ persona, label, children }: { persona: boolean; label: ReactNode; children: ReactNode }) {
+  return (
+    <section data-role-behaviour="" className="mt-3 flex flex-col">
+      <Part>{t("profile.persona")}</Part>
+      <p className="m-0 -mt-2 pb-2 text-xs text-ink-3">{t("role.behaviourHint")}</p>
+      <Unfold open={persona}>{label}</Unfold>
+      {children}
+    </section>
+  );
 }
 
 /** What a role starts with, the start picker's parts (chat/channel/pick.tsx useDraft, as the +
@@ -584,7 +606,6 @@ function ColourPick({ value, set }: { value: string; set: (color: string) => voi
  *  admin. Its agent: one of the kinds, or none (不绑定: a generic card, no model nor effort). */
 function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; kinds: Agent[]; kindName: (k: Agent) => string; hue: number; node?: string; readOnly?: boolean }) {
   const qc = useQueryClient();
-  const phone = useMedia(PHONE);
   const now = useMinute();
   const runs = useRuns({ ...role, node });
   const at: At = node ? { node } : HERE;
@@ -627,30 +648,17 @@ function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; ki
       tail={readOnly ? <span className="ml-auto text-xs text-ink-3">{t("role.readOnly")}</span> : undefined}
       card={
         <div className={cn(PAPER, "p-4")}>
-          <RoleCard big name={role.name} agent={role.agent} avatar={role.avatar} tint={tint} runs={runs} intro={introOf(role.persona)} face={face} />
+          <RoleCard big role={role} agent={role.agent} avatar={role.avatar} tint={tint} runs={runs} intro={introOf(role.persona)} face={face} />
         </div>
       }
       head={
         <Head tint={tint} agent={role.agent} avatar={role.avatar} face={face}>
-          {readOnly ? (
-            <span className="truncate text-[22px] font-semibold tracking-[0.005em]">{role.name}</span>
-          ) : (
-            <NameIn title key={role.id} value={role.name} save={(name) => patch({ name })} />
-          )}
-          <span className="flex items-center gap-1.5 text-[13.5px] text-ink-3">
-            <Logo agent={role.agent} size={13} className="shrink-0" />
-            {kindLabel(role.agent)}
-          </span>
+          <HeadTitle role={role} agent={role.agent} />
         </Head>
       }
     >
       {readOnly ? (
         <>
-          {!phone && (
-            <Line label={t("role.name")}>
-              <span className="truncate">{role.name}</span>
-            </Line>
-          )}
           <Line label={t("role.agentName")}>
             <span className="truncate">{role.agentName || t("role.drawName")}</span>
           </Line>
@@ -672,8 +680,16 @@ function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; ki
               <span>{runs.mode}</span>
             </Line>
           )}
-          <Part>{t("profile.persona")}</Part>
-          <div className="whitespace-pre-wrap text-sm leading-6 text-ink-2">{role.persona || t("manage.none")}</div>
+          <Behaviour
+            persona={!!role.name.trim()}
+            label={
+              <Line label={t("role.name")}>
+                <span className="truncate">{role.name}</span>
+              </Line>
+            }
+          >
+            <div className="whitespace-pre-wrap text-sm leading-6 text-ink-2">{role.persona || t("manage.none")}</div>
+          </Behaviour>
           {!!role.used && (
             <>
               <div className="h-3" />
@@ -685,11 +701,6 @@ function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; ki
         </>
       ) : (
         <>
-          {!phone && (
-            <Line label={t("role.name")}>
-              <NameIn key={role.id} value={role.name} save={(name) => patch({ name })} />
-            </Line>
-          )}
           <ReservedName key={role.id} value={role.agentName ?? ""} save={saveAgentName} onChange={() => setNameErr("")} error={nameErr} />
           <AgentPick agent={role.agent} kinds={kinds} kindName={kindName} set={(agent) => void patch({ agent })} />
           {role.agent && (
@@ -706,8 +717,17 @@ function Editor({ role, hue, node, readOnly, kinds, kindName }: { role: Role; ki
           )}
           <ColourPick value={role.color ?? ""} set={(color) => void patch({ color })} />
           {portrait.editor}
-          <Part>{t("profile.persona")}</Part>
-          <PersonaEditor value={role.persona} save={(p) => patch({ persona: p }).then((ok) => ok || Promise.reject(new Error(t("err.action"))))} />
+          {/* A label kept from before a persona was asked for it shown too, to be cleared. */}
+          <Behaviour
+            persona={!!role.persona?.trim() || !!role.name.trim()}
+            label={
+              <Line label={t("role.name")}>
+                <NameIn key={role.id} value={role.name} save={(name) => patch({ name })} placeholder={t("role.labelNone")} />
+              </Line>
+            }
+          >
+            <PersonaEditor value={role.persona} save={(p) => patch({ persona: p }).then((ok) => ok || Promise.reject(new Error(t("err.action"))))} />
+          </Behaviour>
           <div className="h-3" />
           <Line label={t("role.used")}>
             <span>{ago(role.used, now)}</span>
@@ -734,26 +754,16 @@ function AgentPick({ agent, kinds, kindName, set }: { agent: Agent; kinds: Agent
   );
 }
 
-/** A new card's name filled in till one is typed: its agent's name ("Claude"; spaces as -, else its
- *  id); a generic card's, none. Labels may repeat. */
-const nameOf = (agent: Agent) => {
-  if (!agent) return "";
-  const named = agentName(agent).trim().replace(/\s+/g, "-");
-  return validNick(named) ? named : agent;
-};
-
-/** A new card: its label (filled in, nameOf), its reserved name, its agent (none: generic; else
- *  one this Iridium has) with its model (the agent's default ticked) and effort, its colour, its
- *  设定 written or a host's taken (its name where none is changed); 创建 makes it and opens it whole. */
+/** A new card: its reserved name, its agent (none: generic; else one this Iridium has) with its
+ *  model (the agent's default ticked) and effort, its colour, its face; then its 设定, written or a
+ *  host's taken (its name the label where none is typed), and its label (职位) once there is one;
+ *  创建 makes it and opens it whole. */
 function Maker({ first, kinds, kindName, node }: { first: Agent; kinds: Agent[]; kindName: (k: Agent) => string; node?: string }) {
   const qc = useQueryClient();
-  const phone = useMedia(PHONE);
   const at: At = node ? { node } : HERE;
   const lists = roleListsFor(node);
   const [agent, setAgent] = useState<Agent>(!first || kinds.includes(first) ? first : (kinds[0] ?? NO_AGENT));
-  // The name filled in till one is typed: another kind's as the kind changes.
-  const [typed, setTyped] = useState<string | null>(null);
-  const name = typed ?? nameOf(agent);
+  const [typed, setTyped] = useState("");
   // What it starts with (useDraft's Draft): the agent's own till one is picked.
   const [draft, setDraft] = useState<Draft>({});
   const { model = "", effort = "", preset = "", attach = "" } = draft;
@@ -766,11 +776,13 @@ function Maker({ first, kinds, kindName, node }: { first: Agent; kinds: Agent[];
   const [busy, setBusy] = useState(false);
   const asked = useQuery({ ...choicesQ(agent, at), enabled: !!agent }).data;
   const runs = useRuns({ agent, model, effort, preset, attach, node });
-  const bad = name.trim() !== "" && !validNick(name.trim());
-  const ok = (!agent || kinds.includes(agent)) && name.trim() !== "" && !bad && (!preferred.trim() || validNick(preferred.trim())) && !busy && !portrait.pending;
+  // A label only with a persona (the two the agent's <role>).
+  const withPersona = !!persona.trim();
+  const name = withPersona ? typed.trim() : "";
+  const ok = (!agent || kinds.includes(agent)) && validLabel(name) && (!preferred.trim() || validNick(preferred.trim())) && !busy && !portrait.pending;
   const take = (p: HostPersona) => {
     setPersona(p.text.slice(0, PersonaMax));
-    if (typed === null && validNick(p.name)) setTyped(p.name);
+    if (!typed.trim() && validLabel(p.name.trim())) setTyped(p.name.trim());
   };
   const create = async () => {
     if (!ok) return;
@@ -778,7 +790,7 @@ function Maker({ first, kinds, kindName, node }: { first: Agent; kinds: Agent[];
     try {
       const level = agent ? draftEffort(asked, model, effort) : "";
       const body = {
-        name: name.trim(),
+        name,
         agent,
         ...(avatar && { avatar }),
         ...(preferred.trim() && { agentName: preferred.trim() }),
@@ -806,8 +818,7 @@ function Maker({ first, kinds, kindName, node }: { first: Agent; kinds: Agent[];
         <div className={cn(PAPER, "p-4")}>
           <RoleCard
             big
-            name={name.trim() || t("role.new")}
-            faint={!name.trim()}
+            role={{ agentName: validNick(preferred.trim()) ? preferred.trim() : "", name }}
             agent={agent}
             avatar={avatar}
             face={portrait.face}
@@ -819,18 +830,12 @@ function Maker({ first, kinds, kindName, node }: { first: Agent; kinds: Agent[];
       }
       head={
         <Head tint={tint} agent={agent} avatar={avatar} face={portrait.face}>
-          {/* Its agent the line under it chooses. */}
-          <NameIn title value={name} onChange={setTyped} enter={() => void create()} placeholder={t("role.name")} />
+          <HeadTitle role={{ agentName: validNick(preferred.trim()) ? preferred.trim() : "", name }} agent={agent} />
         </Head>
       }
     >
       {/* Typed into at once with a keyboard; a touch screen's keyboard not brought up (docs/前端设计规范.md "打开表单不弹输入法"). */}
-      {!phone && (
-        <Line label={t("role.name")}>
-          <NameIn value={name} onChange={setTyped} enter={() => void create()} autoFocus={fine()} placeholder={t("role.name")} />
-        </Line>
-      )}
-      <ReservedName value="" onChange={(v) => (setPreferred(v), setNameErr(""))} enter={() => void create()} error={nameErr} />
+      <ReservedName value="" autoFocus={fine()} onChange={(v) => (setPreferred(v), setNameErr(""))} enter={() => void create()} error={nameErr} />
       <AgentPick agent={agent} kinds={kinds} kindName={kindName} set={(a) => (setAgent(a), setDraft({}))} />
       {/* The effort shown as a start of it would run at: the one picked, else the level last picked for its model. */}
       {agent && (
@@ -847,19 +852,27 @@ function Maker({ first, kinds, kindName, node }: { first: Agent; kinds: Agent[];
       )}
       <ColourPick value={color} set={setColor} />
       {portrait.editor}
-      <Part>
-        {t("profile.persona")}
-        <span className="min-w-0 flex-1 truncate text-xs text-ink-3">{t("profile.personaHint")}</span>
-        <span className={cn("text-xs tabular-nums", [...persona].length > PersonaMax ? "text-err" : "text-ink-3")}>{`${[...persona].length}/${PersonaMax}`}</span>
-      </Part>
-      <textarea
-        aria-label={t("profile.persona")}
-        value={persona}
-        maxLength={PersonaMax}
-        onChange={(e) => setPersona(e.target.value)}
-        className="no-ring no-bar h-56 w-full min-w-0 resize-none overflow-y-auto rounded-md g-field px-3 py-2.5 text-sm leading-6 placeholder:text-ink-3"
-      />
-      {!node && <HostPersonas take={take} />}
+      <Behaviour
+        persona={withPersona}
+        label={
+          <Line label={t("role.name")}>
+            <NameIn value={typed} onChange={setTyped} enter={() => void create()} placeholder={t("role.labelNone")} />
+          </Line>
+        }
+      >
+        <div className="flex items-baseline gap-2 pb-1.5">
+          <span className="min-w-0 flex-1 truncate text-xs text-ink-3">{t("profile.personaHint")}</span>
+          <span className={cn("text-xs tabular-nums", [...persona].length > PersonaMax ? "text-err" : "text-ink-3")}>{`${[...persona].length}/${PersonaMax}`}</span>
+        </div>
+        <textarea
+          aria-label={t("profile.persona")}
+          value={persona}
+          maxLength={PersonaMax}
+          onChange={(e) => setPersona(e.target.value)}
+          className="no-ring no-bar h-56 w-full min-w-0 resize-none overflow-y-auto rounded-md g-field px-3 py-2.5 text-sm leading-6 placeholder:text-ink-3"
+        />
+        {!node && <HostPersonas take={take} />}
+      </Behaviour>
       <div className="mt-auto flex justify-end pt-6">
         <MainKey busy={busy} disabled={!ok} onClick={() => void create()} className="h-9 px-4 text-[15px]">
           {t("role.create")}
