@@ -140,7 +140,7 @@ test("right-clicking a role card opens context menu with two-step Delete role", 
       );
     });
 
-    const card = host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="RoleA"]')!;
+    const card = host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Claude · RoleA"]')!;
     expect(card).not.toBeNull();
     act(() => {
       card.parentElement!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 120, clientY: 160 }));
@@ -221,7 +221,7 @@ test("bottom drill-down bar switches recommended -> server roles -> agent model 
     act(() => starfxBtn.click());
     expect(nav().getAttribute("data-hand-drill")).toBe("server");
     const cardLabels = () => [...host.querySelectorAll<HTMLButtonElement>("[data-card-pick]")].map((b) => b.getAttribute("aria-label"));
-    expect(cardLabels()).toEqual(["Naimao"]);
+    expect(cardLabels()).toEqual(["Antigravity · Naimao"]);
 
     // Level 2: Click Antigravity -> wheel shows Antigravity's model cards (Gemini 4 Hydrogen, Carbon)
     const agyBtn = host.querySelector<HTMLButtonElement>('[data-drill-agent="agy"]')!;
@@ -387,7 +387,7 @@ test("Hand in another node's channel: that node's links and recent uses, read th
     // The recent use first, then B's role, then the unused: nc's role, B's kind, nc's kind. None
     // of this Iridium's own (pi).
     const cards = () => [...host.querySelectorAll<HTMLButtonElement>("[data-card-pick]")];
-    expect(cards().map((b) => b.getAttribute("aria-label"))).toEqual(["O9 Max", "Bee", "Sea", "Claude", "Codex"]);
+    expect(cards().map((b) => b.getAttribute("aria-label"))).toEqual(["O9 Max", "Claude · Bee", "Codex · Sea", "Claude", "Codex"]);
     // Its servers: the channel's node by this side's name for it, then the one it links.
     expect([...host.querySelectorAll("[data-drill-server] .truncate")].map((b) => b.textContent)).toEqual(["Otae", "Cee"]);
 

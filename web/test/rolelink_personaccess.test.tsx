@@ -64,7 +64,7 @@ test("RoleBoard readOnly linked node hides create card, shows read-only detail, 
   expect(el.textContent).not.toContain(t("role.new"));
   expect(el.textContent).not.toContain("·");
 
-  const cardBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Reviewer"]')!;
+  const cardBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Claude · Reviewer"]')!;
   await act(async () => cardBtn.click());
 
   expect(el.textContent).toContain(t("role.readOnly"));

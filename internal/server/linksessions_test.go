@@ -297,7 +297,7 @@ func TestFarMemberRole(t *testing.T) {
 	_, node := pairBoth(t, a, b)
 	var role, other api.Role
 	a.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "Sora", Agent: api.AgentClaude, Model: "haiku", Persona: "quiet"}}, &role)
-	a.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "Kai", Agent: api.AgentCodex}}, &other)
+	a.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "Kai", Agent: api.AgentCodex, Persona: "brisk"}}, &other)
 	var roles []api.Role
 	b.want(200, "web", "GET", "/v1/internal/roles?node="+url.QueryEscape(node), nil, &roles)
 	if !slices.ContainsFunc(roles, func(r api.Role) bool { return r.ID == role.ID && r.Model == "haiku" }) {

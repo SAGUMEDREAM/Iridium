@@ -162,7 +162,7 @@ type MemberCard struct {
 }
 
 // Role is a card kept to start sessions from (docs/channels.md "角色"): its name (a label, never
-// its sessions'; cards may share one), what it runs (Agent, its default Model, Effort and dsh's
+// its sessions': one line, at most 32 characters, may be empty; cards may share one), what it runs (Agent, its default Model, Effort and dsh's
 // Preset; Agent "": a generic card, none of these, for an agent picked at the start), its card (Persona, Avatar as
 // Profile's; no intro: what it does each of its sessions writes, otae, 2026-11-23). ModelName: the
 // model as shown. Effort: the thinking effort its sessions start at unless the start picks one
@@ -170,7 +170,9 @@ type MemberCard struct {
 // Attach: the key its sessions start with pressed, as NewSession.Attach (one button's id of the
 // agent's AgentChoices.attached: Claude's "claude.ultracode", a dsh plugin's; "": none).
 // AgentName: the name its agents go by, reserved for them (no draw gives it; one card alone keeps
-// it); "": drawn from the pool. Color: its card's tag. Used: when the caller
+// it); "": drawn from the pool. Color: its card's tag. Folder: where the roles page keeps it, ""
+// none, else "a" or "a/b" (two levels at most; each segment one line, at most 32 characters,
+// trimmed, not empty). Used: when the caller
 // last started a session as it (ms; its own, kumo, 2026-12-07), 0 never.
 type Role struct {
 	ID        string `json:"id"`
@@ -183,6 +185,7 @@ type Role struct {
 	Preset    string `json:"preset,omitempty"`
 	Attach    string `json:"attach,omitempty"`
 	Color     Color  `json:"color,omitempty"`
+	Folder    string `json:"folder,omitempty"`
 	Persona   string `json:"persona,omitempty"`
 	Avatar    string `json:"avatar,omitempty"`
 	Used      int64  `json:"used,omitempty"`
@@ -204,8 +207,8 @@ type HostPersona struct {
 }
 
 // NewRole keeps a role (存为角色): from Session (its agent, model, effort, preset, start key and card as they
-// are now: copies; the session is none of the role's), else from the fields given (Name at least;
-// no Agent: a generic card). Over: the role (its ID, agentName or a name one card has) the session is kept as in place of what it
+// are now: copies; the session is none of the role's), else from the fields given (no Agent:
+// a generic card). Over: the role (its ID, agentName or a name one card has) the session is kept as in place of what it
 // was (its name kept unless Name is given); "" a new one.
 type NewRole struct {
 	Session string `json:"session,omitempty"`
@@ -223,6 +226,7 @@ type RolePatch struct {
 	Preset    *string  `json:"preset,omitempty"`
 	Attach    *string  `json:"attach,omitempty"`
 	Color     *Color   `json:"color,omitempty"`
+	Folder    *string  `json:"folder,omitempty"`
 	Persona   *string  `json:"persona,omitempty"`
 	Avatar    *string  `json:"avatar,omitempty"`
 	Sort      *float64 `json:"sort,omitempty"`

@@ -102,7 +102,7 @@ func TestRoleJoinPublishesFaceSynchronously(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	var role api.Role
-	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Name: "Mr_Jun", Agent: api.AgentClaude, Avatar: "🦊"}, &role)
+	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Name: "Mr_Jun", Agent: api.AgentClaude, Avatar: "🦊", Persona: "sly"}, &role)
 	ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
 	l.s.m.SettleList()
 

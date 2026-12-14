@@ -884,7 +884,7 @@ func TestFarChannelAddsLikeHere(t *testing.T) {
 	}
 	// C's roles read through B's channel carry this person's last use of them at B.
 	var role api.Role
-	c.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "Kaede", Agent: api.AgentClaude}}, &role)
+	c.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Role: api.Role{Name: "Kaede", Agent: api.AgentClaude, Persona: "steady"}}, &role)
 	a.want(200, "web", "POST", "/v1/internal/channels/"+at(shared)+"/members", api.NewMember{Node: c.s.self, Agent: "claude", Role: role.ID}, nil)
 	var cRoles []api.Role
 	a.want(200, "web", "GET", "/v1/internal/roles?channel="+at(shared)+"&node="+c.s.self, nil, &cRoles)

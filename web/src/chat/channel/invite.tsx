@@ -21,7 +21,7 @@ import { namePoolQ } from "../../namepoolopen";
 import { FileBrowserHandle } from "../../filebrowser-trigger";
 import { t, useLang } from "../../i18n";
 import { MachineFace, type Machine } from "../../machines";
-import { picked, RoleFace, RoleLine, roleStart, useRoles, type RoleAs, type RoleNow } from "../../roles";
+import { picked, roleCalled, RoleFace, RoleLine, roleStart, useRoles, type RoleAs, type RoleNow } from "../../roles";
 import { useList, useSession } from "../../store";
 import { errText, toast } from "../../toast";
 import { AGENTS, agentName, Avatar, cn, Logo, MenuPortal, tilde, useLongPress, MENU_ITEM } from "../../ui";
@@ -42,7 +42,7 @@ import { DraftModels, type Draft } from "./pick";
 import { ahead as figAhead } from "../../splash/engine";
 import { panelGone, point, unpoint, type Fig } from "../../splash/figure";
 import { dropPicks } from "./picks";
-import { GenericChips, genericHeld } from "./generics";
+import { GenericFolders, genericHeld } from "./generics";
 
 /** A row pointed at or come to by the keys: the splash draws what it would add (splash/). */
 const pointing = (f: Fig) => ({ onPointerEnter: () => point(f), onFocus: () => point(f) });
@@ -262,12 +262,12 @@ function RoleRow({ role, at, i, off, busy, add, wake, setWake }: { role: Role; a
   const row = (
     <>
       {busy ? <LoaderCircle size={16} className="animate-spin text-ink-3" /> : <RoleFace role={role} size={16} />}
-      <span className="min-w-0 flex-1 truncate">{role.name}</span>
+      <span className="min-w-0 flex-1 truncate">{roleCalled(role)}</span>
     </>
   );
   if (pages)
     return (
-      <Deeper row={row} title={role.name} i={i} popup="">
+      <Deeper row={row} title={roleCalled(role)} i={i} popup="">
         {/* Its card inside the panel's padding, its corners round as the panel's rows. */}
         <Points fig={of} />
         <div className="overflow-hidden rounded-md">
@@ -297,7 +297,7 @@ export function RolePreview({ role, at, off, busy, add, wake, setWake }: { role:
   return (
     <ProfileCard
       face={<RoleFace role={role} size={56} />}
-      name={role.name}
+      name={roleCalled(role)}
       sub={<RoleLine role={role} at={at} />}
       more={role.persona ? <p className="m-0 line-clamp-6 pt-2 text-sm leading-5 whitespace-pre-wrap text-ink-2 [overflow-wrap:anywhere]">{role.persona}</p> : undefined}
       keys={[...(wake && setWake ? [{ key: "wake", icon: <Mail size={15} />, label: wakeLabel(wake), run: () => setWake(nextWake(wake)) }] : []), { icon: busy ? <LoaderCircle size={15} className="animate-spin" /> : <Plus size={15} />, label: t("role.add"), run: add, disabled: off, solid: true }]}
@@ -582,7 +582,7 @@ type Waking = { wake: Wake; setWake: (w: Wake) => void };
 /** The generic role cards a kind's row may put on (GenericChips); held: one whose reserved name is held. */
 type Generics = { generics?: readonly Role[]; held?: (g: Role) => boolean };
 
-/** Under a kind's models: the generic role cards, a chip each (the hand's, GenericChips), the one
+/** Under a kind's models: the generic role cards by their folders, a chip each (GenericFolders), the one
  *  put on sent as its role with the kind, model and effort; a row that scrolls sideways. */
 function GenericRow({ generics, on, held, put }: { generics: readonly Role[]; on?: string; held: (g: Role) => boolean; put: (g: Role) => void }) {
   if (!generics.length) return null;
@@ -590,7 +590,7 @@ function GenericRow({ generics, on, held, put }: { generics: readonly Role[]; on
     <>
       <div role="separator" className="mx-2.5 my-1 shrink-0 border-t border-(--edge)" />
       <div data-kind-generics="" className="no-bar flex shrink-0 items-center gap-1.5 overflow-x-auto px-1 py-1">
-        <GenericChips generics={generics} on={on} held={held} put={put} />
+        <GenericFolders generics={generics} on={on} held={held} put={put} />
       </div>
     </>
   );

@@ -20,7 +20,7 @@ func TestCodexRoleEffort(t *testing.T) {
 	const path = "/v1/internal/roles"
 	var role api.Role
 	l.want(200, "web", "POST", path, api.NewRole{Role: api.Role{
-		Name: "Astra", Agent: api.AgentCodex, Model: "gpt-6.3-astra", Effort: "persistent",
+		Name: "Astra", Agent: api.AgentCodex, Model: "gpt-6.3-astra", Effort: "persistent", Persona: "far sighted",
 	}}, &role)
 	if role.Effort != "persistent" {
 		t.Fatalf("created role: %+v", role)
@@ -152,10 +152,100 @@ func TestGenericRole(t *testing.T) {
 		t.Fatalf("started as the generic card: %+v", self)
 	}
 	var bound api.Role
-	l.want(200, "web", "POST", path, api.NewRole{Role: api.Role{Name: "Coder", Agent: api.AgentCodex, Model: "gpt-6.3-astra", Effort: "high"}}, &bound)
+	l.want(200, "web", "POST", path, api.NewRole{Role: api.Role{Name: "Coder", Agent: api.AgentCodex, Model: "gpt-6.3-astra", Effort: "high", Persona: "writes code"}}, &bound)
 	var generic api.Role
 	l.want(200, "web", "PATCH", path+"/"+bound.ID, api.RolePatch{Agent: new(api.Agent("")), Model: new("x")}, &generic)
 	if generic.Agent != "" || generic.Model != "" || generic.Effort != "" || generic.Name != "Coder" {
 		t.Fatalf("made generic: %+v", generic)
+	}
+}
+
+// A role's label (its 职位) is free text: one line, at most 32 characters, may be empty; only with
+// a persona, the two being the agent's <role> (kumo, 2026-12-15). Clearing the persona clears it;
+// a session with no persona kept as a role gets none.
+func TestRoleLabel(t *testing.T) {
+	t.Parallel()
+	l, ch, _ := two(t)
+	first := l.memberIDs(ch)[0]
+	const path = "/v1/internal/roles"
+	for _, name := range []string{"Poppin'Party", "MyGO!!!!!", "Afterglow ・ 夕焼け", strings.Repeat("あ", 32)} {
+		var role api.Role
+		l.want(200, "web", "POST", path, api.NewRole{Role: api.Role{Name: "  " + name + " ", Persona: "a band"}}, &role)
+		if role.Name != name {
+			t.Errorf("label %q kept as %q", name, role.Name)
+		}
+	}
+	var blank api.Role
+	l.want(200, "web", "POST", path, api.NewRole{Role: api.Role{AgentName: "Kasumi", Agent: api.AgentClaude}}, &blank)
+	if blank.Name != "" || blank.AgentName != "Kasumi" {
+		t.Errorf("no label: %+v", blank)
+	}
+	for _, name := range []string{strings.Repeat("x", 33), "two\nlines", "tab\there"} {
+		l.want(400, "web", "POST", path, api.NewRole{Role: api.Role{Name: name, Persona: "a band"}}, nil)
+		l.want(400, "web", "PATCH", path+"/"+blank.ID, api.RolePatch{Name: new(name), Persona: new("a band")}, nil)
+	}
+	// A label without a persona: refused, made or changed.
+	var e api.Error
+	l.want(400, "web", "POST", path, api.NewRole{Role: api.Role{Name: "Poppin'Party", Agent: api.AgentClaude}}, &e)
+	if !strings.Contains(e.Message, "persona") {
+		t.Errorf("a label alone: %+v", e)
+	}
+	l.want(400, "web", "PATCH", path+"/"+blank.ID, api.RolePatch{Name: new("Poppin'Party")}, nil)
+	var role api.Role
+	l.want(200, "web", "PATCH", path+"/"+blank.ID, api.RolePatch{Name: new("Morfonica!"), Persona: new("guitar, vocals")}, &role)
+	if role.Name != "Morfonica!" || role.Persona != "guitar, vocals" {
+		t.Errorf("label with persona: %+v", role)
+	}
+	// By its label, the last resort.
+	l.want(200, "web", "PATCH", path+"/morfonica!", api.RolePatch{Color: new(api.ColorRed)}, &role)
+	if role.ID != blank.ID {
+		t.Errorf("by its label: %+v", role)
+	}
+	l.want(400, "web", "PATCH", path+"/"+blank.ID, api.RolePatch{Name: new("Afterglow"), Persona: new("")}, nil)
+	var cleared api.Role
+	l.want(200, "web", "PATCH", path+"/"+blank.ID, api.RolePatch{Persona: new("")}, &cleared)
+	if cleared.Name != "" || cleared.Persona != "" {
+		t.Errorf("persona cleared: %+v", cleared)
+	}
+	// Kept from a session with no persona: no label; with one, its name.
+	var kept api.Role
+	l.want(200, "web", "POST", path, api.NewRole{Session: first}, &kept)
+	if kept.Name != "" || kept.Agent != api.AgentClaude {
+		t.Errorf("kept, no persona: %+v", kept)
+	}
+	l.want(400, "web", "POST", path, api.NewRole{Session: first, Role: api.Role{Name: "Lead"}}, nil)
+	l.want(200, "web", "PATCH", "/v1/internal/members/"+first, map[string]any{"persona": "leads"}, nil)
+	var named api.Role
+	l.want(200, "web", "POST", path, api.NewRole{Session: first}, &named)
+	if named.Name == "" || named.Persona != "leads" {
+		t.Errorf("kept, a persona: %+v", named)
+	}
+}
+
+// A role card's folder: segments split by "/", each trimmed, one line, 1 to 32 characters; two at
+// most (kumo, 2026-12-15). GET gives it; "" takes the card out of its folder.
+func TestRoleFolder(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	const path = "/v1/internal/roles"
+	var role api.Role
+	l.want(200, "web", "POST", path, api.NewRole{Role: api.Role{AgentName: "Kasumi", Folder: " BanG Dream / Poppin'Party "}}, &role)
+	if role.Folder != "BanG Dream/Poppin'Party" {
+		t.Fatalf("two levels: %+v", role)
+	}
+	for _, f := range []string{"a/b/c", "a//b", "/a", "a/", " / ", strings.Repeat("x", 33), "two\nlines"} {
+		l.want(400, "web", "POST", path, api.NewRole{Role: api.Role{Folder: f}}, nil)
+		l.want(400, "web", "PATCH", path+"/"+role.ID, api.RolePatch{Folder: new(f)}, nil)
+	}
+	l.want(200, "web", "PATCH", path+"/"+role.ID, api.RolePatch{Folder: new("MyGO")}, &role)
+	var rs []api.Role
+	l.want(200, "web", "GET", path, nil, &rs)
+	if len(rs) != 1 || rs[0].Folder != "MyGO" {
+		t.Fatalf("GET: %+v", rs)
+	}
+	var out api.Role
+	l.want(200, "web", "PATCH", path+"/"+role.ID, api.RolePatch{Folder: new("")}, &out)
+	if out.Folder != "" || out.AgentName != "Kasumi" {
+		t.Fatalf("out of its folder: %+v", out)
 	}
 }

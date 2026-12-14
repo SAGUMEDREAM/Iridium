@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/agents"
@@ -56,7 +58,7 @@ func linkOffersAgent(l serverlink.Link, agent string) bool {
 // roleOut is role r as the API gives it.
 func (s *Server) roleOut(r store.Role) api.Role {
 	key := store.RoleProfileKey(r.ID)
-	out := api.Role{ID: r.ID, Name: r.Name, AgentName: r.AgentName, Agent: api.Agent(r.Agent), Model: r.Model, Effort: r.Effort, Preset: r.Preset, Attach: r.Attach, Color: api.Color(r.Color)}
+	out := api.Role{ID: r.ID, Name: r.Name, AgentName: r.AgentName, Agent: api.Agent(r.Agent), Model: r.Model, Effort: r.Effort, Preset: r.Preset, Attach: r.Attach, Color: api.Color(r.Color), Folder: r.Folder}
 	out.Persona = s.st.Profile(key).Persona
 	info, _ := agents.Get(out.Agent)
 	out.ModelName = cmp.Or(info.Name, r.Agent)
@@ -91,7 +93,7 @@ func roleIn(rs []api.Role, ref string) (api.Role, error) {
 	}
 	var named []api.Role
 	for _, r := range rs {
-		if strings.EqualFold(r.Name, ref) {
+		if r.Name != "" && strings.EqualFold(r.Name, ref) {
 			named = append(named, r)
 		}
 	}
@@ -305,13 +307,20 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		s.error(w, errColor)
 		return
 	}
-	role := store.Role{ID: session.NewChannelID(), Name: strings.TrimSpace(req.Name), AgentName: strings.TrimSpace(req.AgentName), Agent: string(req.Agent), Model: req.Model, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Color: string(req.Color),
+	folder, ok := roleFolder(req.Folder)
+	if !ok {
+		refuse(w, http.StatusBadRequest, "bad_request", errFolder)
+		return
+	}
+	role := store.Role{Folder: folder, ID: session.NewChannelID(), Name: strings.TrimSpace(req.Name), AgentName: strings.TrimSpace(req.AgentName), Agent: string(req.Agent), Model: req.Model, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Color: string(req.Color),
 		Sort: float64(s.rolesSeq.Add(1))}
 	if rs, err := s.st.Roles(); err == nil && len(rs) > 0 {
 		role.Sort = rs[len(rs)-1].Sort + 1
 	}
 	id := ""
 	var was *store.Role
+	// named: a label given; pers: the persona the card gets (the label is only with one).
+	named, pers := role.Name != "", ""
 	// An agent of another Iridium's channel: what it runs with and its card as that one says
 	// (linknode.go roleFromNode); nothing of it kept here by its session.
 	var far *nodeCard
@@ -359,6 +368,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		}
 		if was != nil {
 			role.Color = cmp.Or(role.Color, was.Color)
+			role.Folder = cmp.Or(role.Folder, was.Folder)
 			role.AgentName = cmp.Or(role.AgentName, was.AgentName)
 			if role.Model == "" {
 				role.Model = was.Model
@@ -369,22 +379,45 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 			role.Preset = cmp.Or(role.Preset, was.Preset)
 			role.Attach = cmp.Or(role.Attach, was.Attach)
 		}
-		if role.Name == "" && far != nil {
-			role.Name = cmp.Or(roleName(far.name), string(role.Agent))
+		// The persona the card gets (keepCard, keepNodeCard): the session's, else, over a role,
+		// the role's. A label only with it: none given, the session's name (else its kind) where
+		// there is one, else none; a role's kept over it only so too.
+		if far != nil {
+			pers = far.persona
+		} else if card, err := s.ss.Card(r.Context(), id); err == nil {
+			pers = card.Persona
 		}
-		if role.Name == "" {
+		if strings.TrimSpace(pers) == "" && was != nil {
+			pers = s.st.Profile(store.RoleProfileKey(was.ID)).Persona
+		}
+		switch {
+		case strings.TrimSpace(pers) == "" && !named:
+			role.Name = ""
+		case role.Name == "" && far != nil:
+			role.Name = cmp.Or(roleName(far.name), string(role.Agent))
+		case role.Name == "":
 			role.Name = cmp.Or(roleName(s.ch.Name(id)), string(role.Agent))
 		}
 	} else if req.Over != "" {
 		refuse(w, http.StatusBadRequest, "bad_request", "over: with session alone")
 		return
+	} else {
+		var err error
+		if pers, err = persona(req.Persona); err != nil {
+			s.error(w, err)
+			return
+		}
 	}
 	if role.AgentName != "" && !deliver.ValidNick(role.AgentName) {
 		refuse(w, http.StatusBadRequest, "bad_request", "invalid agentName")
 		return
 	}
-	if !deliver.ValidNick(role.Name) {
-		refuse(w, http.StatusBadRequest, "bad_request", "name: letters, digits, _ and -, at most 32")
+	if !validLabel(role.Name) {
+		refuse(w, http.StatusBadRequest, "bad_request", errLabel)
+		return
+	}
+	if role.Name != "" && strings.TrimSpace(pers) == "" {
+		refuse(w, http.StatusBadRequest, "bad_request", errLabelAlone)
 		return
 	}
 	if role.Agent == "" {
@@ -417,11 +450,8 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		prof := store.Profile{}
-		var err error
-		if prof.Persona, err = persona(req.Persona); err == nil {
-			_, err = s.setFace(c, key, &prof, strp(req.Avatar), place.Place{}, "")
-		}
+		prof := store.Profile{Persona: pers}
+		_, err := s.setFace(c, key, &prof, strp(req.Avatar), place.Place{}, "")
 		if err == nil {
 			err = s.st.SetProfile(key, prof)
 		}
@@ -460,6 +490,50 @@ func roleName(name string) string {
 		return name
 	}
 	return ""
+}
+
+// errLabel, errLabelAlone: what a label refused is told. A label goes with a persona: the two are
+// the agent's <role> in its system prompt (prompts/templates/profile.tmpl; kumo, 2026-12-15).
+const (
+	errLabel      = "name: one line, at most 32 characters"
+	errLabelAlone = "name (职位) needs a persona: the two are the agent's <role>"
+)
+
+// validLabel: a role's label (its 职位) is free text, trimmed: one line, at most 32 characters,
+// no control characters; it may be empty (kumo, 2026-12-15).
+func validLabel(s string) bool {
+	if !utf8.ValidString(s) || utf8.RuneCountInString(s) > 32 {
+		return false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return false
+		}
+	}
+	return true
+}
+
+// errFolder: what a folder refused is told.
+const errFolder = "folder: at most two levels split by /, each one line of 1 to 32 characters"
+
+// roleFolder is folder as a role keeps it: segments split by "/", each trimmed, one line, at most
+// 32 characters and not empty; at most two (kumo, 2026-12-15). "" (or blank) is none.
+func roleFolder(folder string) (string, bool) {
+	if strings.TrimSpace(folder) == "" {
+		return "", true
+	}
+	segs := strings.Split(folder, "/")
+	if len(segs) > 2 {
+		return "", false
+	}
+	for i, seg := range segs {
+		seg = strings.TrimSpace(seg)
+		if seg == "" || !validLabel(seg) {
+			return "", false
+		}
+		segs[i] = seg
+	}
+	return strings.Join(segs, "/"), true
 }
 
 // keepCard makes session id's card, read where it runs (sessions.Sessions.Card, Face), the one
@@ -547,11 +621,19 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 		role.Model, role.Effort, role.Preset, role.Attach = "", "", "", ""
 	}
 	if p.Name != nil {
-		if !deliver.ValidNick(strings.TrimSpace(*p.Name)) {
-			refuse(w, http.StatusBadRequest, "bad_request", "name: letters, digits, _ and -, at most 32")
+		if !validLabel(strings.TrimSpace(*p.Name)) {
+			refuse(w, http.StatusBadRequest, "bad_request", errLabel)
 			return
 		}
 		role.Name = strings.TrimSpace(*p.Name)
+	}
+	if p.Folder != nil {
+		f, ok := roleFolder(*p.Folder)
+		if !ok {
+			refuse(w, http.StatusBadRequest, "bad_request", errFolder)
+			return
+		}
+		role.Folder = f
 	}
 	if p.AgentName != nil {
 		role.AgentName = strings.TrimSpace(*p.AgentName)
@@ -601,6 +683,15 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		prof.Persona = v
+	}
+	// A label only with a persona (errLabelAlone): the persona cleared clears it; one given
+	// without a persona is refused. A card kept before the rule is left as it is till either changes.
+	if prof.Persona == "" && p.Persona != nil && p.Name == nil {
+		role.Name = ""
+	}
+	if prof.Persona == "" && role.Name != "" && (p.Name != nil || p.Persona != nil) {
+		refuse(w, http.StatusBadRequest, "bad_request", errLabelAlone)
+		return
 	}
 	if _, err := s.setFace(c, key, &prof, p.Avatar, place.Place{}, ""); err != nil {
 		s.error(w, err)

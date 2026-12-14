@@ -178,19 +178,19 @@ test("SettingsWindow embeds the full RoleBoard directly in the roles tab and res
     </Dialog.Root>,
   );
   // Full RoleBoard cards + "+" creation card live directly inside Settings (no separate manage button).
-  expect(host.querySelector('button[aria-label="Tester"]')).not.toBeNull();
+  expect(host.querySelector('button[aria-label="Claude · Tester"]')).not.toBeNull();
   expect(host.textContent).toContain(t("role.new"));
   expect(host.textContent).not.toContain("管理角色");
 
   // Clicking a card opens its editor in place.
-  press(host.querySelector('button[aria-label="Tester"]')!);
+  press(host.querySelector('button[aria-label="Claude · Tester"]')!);
   expect(roleShown()).toBe("r1");
   expect(host.querySelector(`button[aria-label="${t("composer.model")}"]`)).not.toBeNull();
 
   // Clicking the Roles tab in the Settings sidebar returns to the cards strip.
   press(host.querySelector('[data-flip="settings:roles"]')!);
   expect(roleShown()).toBe("");
-  expect(host.querySelector('button[aria-label="Tester"]')).not.toBeNull();
+  expect(host.querySelector('button[aria-label="Claude · Tester"]')).not.toBeNull();
 
   // Switching away to Looks and calling openRoles(id) jumps straight back to Roles at that role.
   press(host.querySelector('[data-flip="settings:looks"]')!);
@@ -210,23 +210,35 @@ test("generic cards: under 通用 alone, said 通用, made with no agent", async
   const made = vi.spyOn(api, "newRole").mockImplementation(async (r) => ({ ...r, id: "g2" }) as Role);
   const host = draw(<RoleBoard />);
   const cards = () => [...host.querySelectorAll(".role-card > button")].map((b) => b.getAttribute("aria-label"));
-  expect(cards()).toEqual(["Tester", "Reviewer", "Planner", "Writer"]);
+  expect(cards()).toEqual(["Claude · Tester", "Claude · Reviewer", "Codex · Planner", `${t("role.generic")} · Writer`]);
   press([...host.querySelectorAll("button[aria-pressed]")].find((b) => b.textContent === t("role.generic"))!);
-  expect(cards()).toEqual(["Writer"]);
-  expect(host.querySelector('button[aria-label="Writer"]')!.parentElement!.textContent).toContain(t("role.generic"));
+  expect(cards()).toEqual([`${t("role.generic")} · Writer`]);
+  expect(host.querySelector(`button[aria-label="${t("role.generic")} · Writer"]`)!.parentElement!.textContent).toContain(t("role.generic"));
   // The + under 通用: a generic card, no model nor effort.
   press([...host.querySelectorAll("button")].find((b) => b.textContent === t("role.new"))!);
   expect(roleShown()).toBe("new:");
   expect(host.querySelector(`button[aria-label="${t("role.agent")}"]`)!.textContent).toContain(t("role.unbound"));
   expect(host.querySelector(`button[aria-label="${t("composer.model")}"]`)).toBeNull();
-  const name = host.querySelector<HTMLInputElement>(`input[aria-label="${t("role.name")}"]`)!;
+  // 职位 only once a persona is written: the two are the agent's <role>.
+  const behaviour = host.querySelector("[data-role-behaviour]")!;
+  expect(behaviour.textContent).toContain(t("role.behaviourHint"));
+  const nameIn = () => host.querySelector<HTMLInputElement>(`input[aria-label="${t("role.name")}"]`);
+  expect(nameIn()).toBeNull();
+  const persona = behaviour.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t("profile.persona")}"]`)!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(persona, "Writes the drafts.");
+    persona.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const name = nameIn()!;
+  expect(behaviour.contains(name)).toBe(true);
   expect(name.value).toBe("");
   act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Editor");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Poppin'Party");
     name.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  expect(name.getAttribute("aria-invalid")).toBe("false");
   await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === t("role.create"))!.click());
-  expect(made).toHaveBeenCalledWith({ name: "Editor", agent: "" });
+  expect(made).toHaveBeenCalledWith({ name: "Poppin'Party", agent: "", persona: "Writes the drafts." });
 });
 
 test("a reserved name another card has: said under its field, not a toast", async () => {
@@ -253,7 +265,7 @@ test("a role card's effort: its own, not the level last picked for its model", (
   queryClient.setQueryData(["roles", 0], [{ id: "q", name: "Quick", agent: "claude", model: "opus", effort: "low" }]);
   try {
     const host = draw(<RoleBoard />);
-    const card = host.querySelector('button[aria-label="Quick"]')!.parentElement!;
+    const card = host.querySelector('button[aria-label="Claude · Quick"]')!.parentElement!;
     expect(card.textContent).toContain(t("effort.low"));
     expect(card.textContent).not.toContain(t("effort.high"));
   } finally {
@@ -279,12 +291,127 @@ test("another filter: its cards from the top; back from a card, the cards as the
   const list = () => host.querySelector<HTMLElement>(".role-grid")!.parentElement!;
   list().scrollTop = 120;
   list().dispatchEvent(new Event("scroll"));
-  press(host.querySelector('button[aria-label="Tester"]')!);
+  press(host.querySelector('button[aria-label="Claude · Tester"]')!);
   act(() => showRole(""));
   expect(list().scrollTop).toBe(120);
   press([...host.querySelectorAll("button")].find((b) => b.textContent === "Codex")!);
   expect(list().scrollTop).toBe(0);
-  press(host.querySelector('button[aria-label="Planner"]')!);
+  press(host.querySelector('button[aria-label="Codex · Planner"]')!);
   act(() => showRole(""));
   expect(list().scrollTop).toBe(0);
+});
+
+test("a card's face: its reserved name the title, its label under it; none reserved, its kind's name; cards alike in size", () => {
+  queryClient.setQueryData(["roles", 0], [
+    { id: "b1", name: "Poppin'Party", agent: "", agentName: "Kasumi", persona: "Guitar, vocals." },
+    { id: "b2", name: "Poppin'Party", agent: "", agentName: "Tae", persona: "Lead guitar." },
+    { id: "c1", name: "Tester", agent: "claude", persona: "Runs it first." },
+    { id: "c2", name: "", agent: "codex", agentName: "Ran" },
+  ] as Role[]);
+  const host = draw(<RoleBoard />);
+  const face = (id: string) => {
+    const card = host.querySelector(`[data-flip="${id}"]`)!;
+    return {
+      title: card.querySelector("[data-card-title]")!.textContent,
+      label: card.querySelector("[data-card-label]")?.textContent ?? "",
+      line: card.querySelector("[data-card-kind]")!.textContent,
+      key: card.querySelector(".role-card > button")!.getAttribute("aria-label"),
+    };
+  };
+  expect(face("b1")).toEqual({ title: "Kasumi", label: "Poppin'Party", line: `Poppin'Party${t("role.generic")}`, key: "Kasumi · Poppin'Party" });
+  expect(face("b2")).toEqual({ title: "Tae", label: "Poppin'Party", line: `Poppin'Party${t("role.generic")}`, key: "Tae · Poppin'Party" });
+  // None reserved: its kind's name the title, the label alone under it.
+  expect(face("c1")).toEqual({ title: "Claude", label: "Tester", line: "Tester", key: "Claude · Tester" });
+  // No label: its kind under the title.
+  expect(face("c2")).toEqual({ title: "Ran", label: "", line: "Codex", key: "Ran" });
+  // Every card in a place of one size; no line more on one than on another.
+  const cells = [...host.querySelectorAll<HTMLElement>(".role-grid > [data-flip]")].filter((c) => c.dataset.flip !== "+");
+  expect(new Set(cells.map((c) => c.className)).size).toBe(1);
+  expect(new Set(cells.map((c) => c.querySelector(".role-card")!.children.length)).size).toBe(1);
+});
+
+test("a card's 职位: free text, saved; shown with its persona, in the part of it", async () => {
+  queryClient.setQueryData(["roles", 0], [{ id: "b1", name: "Afterglow", agent: "" as Role["agent"], agentName: "Ran", persona: "Vocals." }]);
+  const patched = vi.spyOn(api, "patchRole").mockImplementation(async (id, p) => ({ id, name: "Afterglow", agent: "", agentName: "Ran", persona: "Vocals.", ...p }) as Role);
+  const host = draw(<RoleBoard />);
+  act(() => showRole("b1"));
+  const name = host.querySelector<HTMLInputElement>(`input[aria-label="${t("role.name")}"]`)!;
+  expect(host.querySelector("[data-role-behaviour]")!.contains(name)).toBe(true);
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Hello, Happy World!");
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(name.getAttribute("aria-invalid")).toBe("false");
+  name.focus();
+  await act(async () => name.blur());
+  expect(patched).toHaveBeenCalledWith("b1", { name: "Hello, Happy World!" });
+  // Emptied: saved so.
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "");
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  name.focus();
+  await act(async () => name.blur());
+  expect(patched).toHaveBeenLastCalledWith("b1", { name: "" });
+});
+
+test("folders: at the root the folders first, then the cards in none; a folder its subfolders then its cards; the path back; filters inside; a card made inside is in it", async () => {
+  queryClient.setQueryData(["roles", 0], [
+    { id: "r1", name: "Tester", agent: "claude" },
+    { id: "b1", name: "Lead", agent: "claude", agentName: "Kasumi", folder: "BanG Dream/Poppin'Party" },
+    { id: "b2", name: "Keys", agent: "codex", agentName: "Yukina", folder: "BanG Dream" },
+    { id: "b3", name: "Guitar", agent: "claude", agentName: "Tae", folder: "BanG Dream/Poppin'Party" },
+    { id: "o1", name: "Other", agent: "codex", folder: "Misc" },
+  ] as Role[]);
+  const host = draw(<RoleBoard />);
+  const cells = () => [...host.querySelector<HTMLElement>(".role-grid")!.children].map((c) => (c as HTMLElement).dataset.flip);
+  expect(cells()).toEqual(["f:BanG Dream", "f:Misc", "r1", "+"]);
+  expect(host.querySelector('[data-folder-tile="BanG Dream"]')!.textContent).toContain("3");
+  press(host.querySelector('[data-folder-tile="BanG Dream"]')!);
+  expect(cells()).toEqual(["f:BanG Dream/Poppin'Party", "b2", "+"]);
+  expect(host.querySelector("[data-folder-path]")!.textContent).toContain("BanG Dream");
+  press(host.querySelector(`[data-folder-tile="BanG Dream/Poppin'Party"]`)!);
+  expect(cells()).toEqual(["b1", "b3", "+"]);
+  // A filter applies inside.
+  press([...host.querySelectorAll("button")].find((b) => b.textContent === "Codex")!);
+  expect(cells()).toEqual(["+"]);
+  press([...host.querySelectorAll("button")].find((b) => b.textContent === t("role.filterAll"))!);
+  // Up one, then to the root by the path.
+  press(host.querySelector("[data-folder-up]")!);
+  expect(cells()).toEqual(["f:BanG Dream/Poppin'Party", "b2", "+"]);
+  press(host.querySelector(`[data-folder-tile="BanG Dream/Poppin'Party"]`)!);
+  // A card made in here: in this folder.
+  choices();
+  const made = vi.spyOn(api, "newRole").mockImplementation(async (r) => ({ ...r, id: "n1" }) as Role);
+  act(() => showRole("new:claude"));
+  expect(host.querySelector<HTMLInputElement>("[data-role-folder]")!.value).toBe("BanG Dream/Poppin'Party");
+  const create = [...host.querySelectorAll("button")].find((b) => b.textContent === t("role.create"))!;
+  await act(async () => create.click());
+  expect(made).toHaveBeenCalledWith(expect.objectContaining({ folder: "BanG Dream/Poppin'Party" }));
+});
+
+test("a card's folder: typed (two levels at most) or chosen, saved", async () => {
+  queryClient.setQueryData(["roles", 0], [
+    { id: "r1", name: "Tester", agent: "claude", persona: "Tests." },
+    { id: "b1", name: "Lead", agent: "claude", folder: "BanG Dream/Poppin'Party" },
+  ] as Role[]);
+  choices();
+  const patched = vi.spyOn(api, "patchRole").mockImplementation(async (id, p) => ({ id, name: "Tester", agent: "claude", ...p }) as Role);
+  const host = draw(<RoleBoard />);
+  act(() => showRole("r1"));
+  const input = host.querySelector<HTMLInputElement>("[data-role-folder]")!;
+  const type = (v: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, v);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  type("a/b/c");
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  await act(async () => input.blur());
+  expect(patched).not.toHaveBeenCalled();
+  input.focus();
+  type(" Afterglow / Ran ");
+  expect(input.getAttribute("aria-invalid")).toBe("false");
+  await act(async () => input.blur());
+  expect(patched).toHaveBeenCalledWith("r1", { folder: "Afterglow/Ran" });
 });

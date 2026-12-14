@@ -97,10 +97,11 @@ func TestLinkRemoteActs(t *testing.T) {
 		}
 	}
 
-	// 存为角色: a role here, of what A says of it.
+	// 存为角色: a role here, of what A says of it; no label, as it has no persona (a label only
+	// with one).
 	var role api.Role
 	b.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: node + "/" + worker}, &role)
-	if role.Agent != api.AgentClaude || role.Name != "Mio" || role.Model != "haiku" || role.Effort != "high" {
+	if role.Agent != api.AgentClaude || role.Name != "" || role.Model != "haiku" || role.Effort != "high" {
 		t.Fatalf("its role at B: %+v", role)
 	}
 
