@@ -6,7 +6,7 @@
 import { api, type ReplyButton, type SatoriUser, type WaitNote } from "./api/client";
 import { MaxWatch, type DraftEvent, type NodeRows, type Session, type Side, type StateEvent } from "./api/types.gen";
 import { fromServer, fromServerNodeRows, fromServerSide } from "./pending";
-import { getCarried, setCarried, sharedRows, type Link } from "./store";
+import { getCarried, setCarried, sharedRows, type Link, type LiveLamps } from "./store";
 
 /** Told each draft event. */
 export const drafts = new Set<(d: DraftEvent) => void>();
@@ -86,7 +86,26 @@ export const WAIT = 8_000;
 export const FIRST = 60_000;
 export const pongWait = (isSynced: boolean, took: number) => (isSynced ? Math.max(WAIT, took * 1.5 + 2_000) : FIRST);
 
+// Only sessions heard on the current watch can override a channel's list lamp. The
+// session:* cache also holds prefetched states and states of chats left long ago.
+function updateLamp(e: StateEvent) {
+  const id = e.key.slice(8);
+  const state = e.ignored ? undefined : (e.value as Session | null);
+  const live = getCarried<LiveLamps>("liveLamps");
+  const was = live?.get(id);
+  if (state && state.id === id && carries(e.key)) {
+    if (was && was.status === state.status && was.workChannel === state.workChannel && was.offline === state.offline && was.needs === state.needs) return;
+    const { status, workChannel, offline, needs } = state;
+    setCarried("liveLamps", new Map(live).set(id, { status, workChannel, offline, needs }));
+  } else if (was) {
+    const next = new Map(live);
+    next.delete(id);
+    setCarried("liveLamps", next);
+  }
+}
+
 function onState(e: StateEvent, raw: string) {
+  if (e.key.startsWith("session:")) updateLamp(e);
   if (ALWAYS.includes(e.key)) {
     if (lastRaw.get(e.key) === raw && getCarried(e.key) !== undefined) return;
     lastRaw.set(e.key, raw);
@@ -143,6 +162,7 @@ function connect() {
     ws.onclose = null;
     ws.close();
   }
+  setCarried("liveLamps", null);
   const sock = new WebSocket(streamURL());
   ws = sock;
   since = performance.now();
@@ -184,6 +204,7 @@ function connect() {
   sock.onclose = () => {
     if (ws !== sock) return;
     clearTimeout(late);
+    setCarried("liveLamps", null);
     pingAt = null;
     // A stream lives no longer than the cookie it opened with (minutes: devicekey.ts): one that
     // was up a while comes back at once, with the next cookie, not drawn as down unless it stays so.
@@ -211,8 +232,12 @@ async function starting(r: Response) {
 
 /** Says on the open stream what it carries now; opens one if there is none. */
 function watch() {
-  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ op: OP.watch, body: { keys: keysFor(session, extra) } }));
-  else if (!ws || ws.readyState === WebSocket.CLOSED) connect();
+  if (ws?.readyState === WebSocket.OPEN) {
+    const keys = keysFor(session, extra);
+    const live = getCarried<LiveLamps>("liveLamps");
+    if (live) setCarried("liveLamps", new Map([...live].filter(([id]) => keys.includes(`session:${id}`))));
+    ws.send(JSON.stringify({ op: OP.watch, body: { keys } }));
+  } else if (!ws || ws.readyState === WebSocket.CLOSED) connect();
 }
 
 /** Follows session (null: none open) on the stream, opening it the first time. Switching quickly,

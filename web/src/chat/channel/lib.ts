@@ -11,6 +11,7 @@ import { seeMath } from "../mathload";
 import { onOf, recvOf } from "./scripts";
 import { agentID, appPrefix, isAgent, loginID, selfNode, who } from "../../who";
 import { agentName, lampOf } from "../../ui";
+import type { LiveLamps } from "../../store";
 import { nodeOf } from "../../node";
 
 /** Who said a message, or did what an event tells of (who.ts): an agent of the channel (its
@@ -642,12 +643,21 @@ export function askQueue<T extends { requestId: string; card: { id: string } }>(
 
 const WORKING = new Set<Status>(["running", "compacting", "starting"]);
 
-/** A channel's lamp, from its agents': amber while one waits on you, else green while one works,
- *  else its own session's. */
 /** Whether a member's work is for channel: its turn took no call (began itself), or took that
  *  channel's. An agent at work for another channel lights only that one (kumo, 2026-12-07). */
 export const worksFor = (m: { workChannel?: string }, channel: string) => !m.workChannel || m.workChannel === channel;
 
+/** Match ChannelAgent.ShowSession for watched members. An idle state also supersedes
+ *  a late list, so the lamp goes out as soon as the turn ends. */
+export function memberLamps(channel: string, agents: ChannelAgent[], live?: LiveLamps): Status[] {
+  return agents.flatMap((a) => {
+    const st = live?.get(a.session);
+    if (!st) return a.status ? [a.status] : [];
+    return !st.offline && worksFor(st, channel) ? [lampOf(st)] : [];
+  });
+}
+
+/** Amber while one waits on you, else green while one works, else the channel's own lamp. */
 export function channelLamp(own: Status, members: Status[]): Status {
   if (members.includes("waiting")) return "waiting";
   if (WORKING.has(own)) return own;

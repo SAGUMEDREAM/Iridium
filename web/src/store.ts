@@ -5,6 +5,8 @@ import { replaceEqualDeep } from "@tanstack/react-query";
 import { useRef, useSyncExternalStore } from "react";
 import type { Needs, Context, Session, SessionState, UpdateState } from "./api/types.gen";
 
+export type LiveLamps = ReadonlyMap<string, Pick<Session, "status" | "workChannel" | "offline" | "needs">>;
+
 const states = /* @__PURE__ */ new Map<string, unknown>();
 const subs = /* @__PURE__ */ new Map<string, Set<() => void>>();
 const any = /* @__PURE__ */ new Set<(key: string) => void>();

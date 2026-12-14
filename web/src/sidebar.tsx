@@ -17,7 +17,7 @@ import { tellSidebarW } from "./irapp";
 import { api } from "./api/client";
 import { openChat } from "./route";
 import { recordAhead, showRecord } from "./chat/recordopen";
-import type { Agent, App, ChannelAgent, Color, Guilds, Me, Need, Session, Side } from "./api/types.gen";
+import type { Agent, App, ChannelAgent, Color, Guilds, Me, Need, Session, Side, Status } from "./api/types.gen";
 import { freshTaken, NO_GUILDS, placesOf, useFresh, withGroupOrder, withMark, type Places } from "./guilds";
 import { colorVar, Marked, sessionTags, TagDots, useFolderColors, type Tags } from "./colors";
 import { ahead, behind, mayWarm } from "./chats";
@@ -49,8 +49,8 @@ import { atOf, badge, isQuiet, markAllRead, markRead, setQuiet, unreadOf, useAt,
 import { Face, FaceStack, type StackMember } from "./chat/channel/face";
 import { MachineFace, OwnerBadge, remoteOf, shownPath, useAway, useMachine, type Machine } from "./machines";
 import { FolderMark, GroupEdit, GroupKey } from "./groupcard";
-import { getCarried, setCarried, useCarried, useLink, useList, useListed } from "./store";
-import { channelLamp, isMulti } from "./chat/channel/lib";
+import { getCarried, setCarried, useCarried, useCarriedPick, useLink, useList, useListed, type LiveLamps } from "./store";
+import { channelLamp, isMulti, memberLamps } from "./chat/channel/lib";
 import { useVoiceItem, VoiceDock, VoiceMark } from "./voice/dock";
 import { ANY, AWAY, dropMark, dropTarget, endDrag, listDrop, pinFolder, placeFolder, placeGroup as placeGroupKey, placeSession, startDrag, touchDrag, useDragged, useOver, type Dragged, type Edge, type Over } from "./reorder";
 import { usePx } from "./chat/size";
@@ -1897,7 +1897,11 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
   const viewer = me ? (me.login ? me.id : me.app ? `${me.app}/*` : undefined) : undefined;
   const myNeed = needForMe(s, viewer);
   const ownLamp = lampOf(s, viewer);
-  const base = channelLamp(ownLamp, [...(ags ?? []).flatMap((a) => (a.status ? [a.status] : [])), ...(kidsAt ? (["running"] as const) : [])]);
+  const base = useCarriedPick<LiveLamps, Status>(selected && !far && ags?.length ? "liveLamps" : null, (live) => {
+    const lamps = memberLamps(s.id, ags ?? [], live);
+    if (kidsAt) lamps.push("running");
+    return channelLamp(ownLamp, lamps);
+  });
   const status = asked && !BUSY.has(base) ? "waiting" : base;
   const told = status !== base ? statusText("waiting") : base !== ownLamp ? statusText(base) : sessionStatusText(s, viewer);
   // How long ago it was last active (its turn ended, it was last written to), but in a turn. Unread,
