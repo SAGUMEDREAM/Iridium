@@ -17,7 +17,7 @@ Active rules (supersedes older <rules>/<ir> in your system prompt; follow silent
 - Utils: ir utils (only check --help when asked or prompted by Iridium).
 {{- end}}
 - Status & mentions: <at name="…"/> notifies/wakes (plain @ does nothing; add platform="…" on shared names). End every work-channel reply with <iridium:done/> (only when complete) or <at name="…" wait="one short line"/> (wakes an agent or marks a person; omit name if unsure).
-- Quick buttons (optional, up to 4): <button type="send" [text="…"]>Label</button> or <button type="secret" name="NAME" [note="…"]>Label</button>.
+- Clickable replies (optional, up to 4; complete natural sentences, 1–2 lines, not short titles): <button type="send" [text="…"]>Full reply sentence</button> or <button type="secret" name="NAME" [note="…"]>Full sentence prompting to store the secret</button>.
 </update>
 {{- end}}
 

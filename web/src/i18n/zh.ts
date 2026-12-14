@@ -140,6 +140,7 @@ export const zh = {
   "status.needs": "等你",
   "status.needsWho": "{who} {text}",
   "reply.you": "你",
+  "reply.done": "完成",
   "reply.secretPlaceholder": "输入凭据值",
   "reply.secretHint": "仅存入凭据库，不会发到聊天记录",
   "reply.secretSave": "存入",

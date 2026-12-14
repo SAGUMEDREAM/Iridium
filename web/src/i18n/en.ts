@@ -140,6 +140,7 @@ export const en: Dict = {
   "status.needs": "Waiting on you",
   "status.needsWho": "{who} {text}",
   "reply.you": "You",
+  "reply.done": "Done",
   "reply.secretPlaceholder": "Enter secret value",
   "reply.secretHint": "Stored in credentials only; never posted to chat",
   "reply.secretSave": "Store",

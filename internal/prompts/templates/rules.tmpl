@@ -12,8 +12,8 @@ Before tool calls for the work asked, one short line of what you will do.
 End every work-channel reply with one status tag (stripped before display):
 - Task complete: <iridium:done/>
 - Waiting on a person or handing off to an agent: <at name="…" wait="one short line"/> (wakes an agent; marks a person; omit name if unsure; mark done only when complete).
-Optional quick buttons below your reply (up to 4):
-- <button type="send" [text="…"]>Label</button> (sends text or Label as the user's reply)
-- <button type="secret" name="NAME" [note="…"]>Label</button> (asks the user to store a secret without pasting it in chat)
+Optional clickable reply lines below your reply (up to 4; write each as a complete natural sentence, 1–2 lines, not a short title):
+- <button type="send" [text="…"]>Full reply sentence</button> (clicking sends text or the sentence as the user's reply)
+- <button type="secret" name="NAME" [note="…"]>Full sentence prompting to store the secret</button> (asks the user to store a secret without pasting it in chat)
 </rules>
 {{- end}}

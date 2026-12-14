@@ -253,5 +253,5 @@ Satori 层（Identity、Channels、Records）
 - **自动命名池（`ir utils names`）**：新频道 agent 由服务端按 **模型专属（`agent/model`）→ Agent（`agent`）→ 通用（`*`）** 优先级自动抽名与配色，不再在首轮下发自起名 `<todo>` 与全节点已占名单；库存低（`<= 5`）时在 `<iridium>` 提醒询问是否扩充库或归档旧 agent。网页设置 › 名称库以图鉴形式展示（在用 / 已解锁 / `???` 未解锁，可切明文管理）。
 - **成员表与内联作者 ID**：`<members>` 只列频道里的 agent；人类/非 agent 发言者首次在当前上下文说话时在 `<author name="…" id="…"/>` 内联带一次 `id`，不再因新人发言重发整张成员表。
 - **系统提示精简**：`<glossary>` 合并进 `<rules>`；`<ir>` 路由清单收敛为 `ir api help <route|topic>` 主题索引与 `ir utils` 按需提示；用户未绑定电脑时省略电脑行。
-- **频道状态与快捷按钮 Satori 扩展元素**：agent 在回复末尾（代码块外）写 `<iridium:done/>` 或 `<at [name="…"] [platform="…"] wait="一句话"/>`，服务端解析并记入消息 `_data.wait`（指向 agent 时自动唤醒交接且不点亮人类黄灯，触顶或投递失败回退提醒人类；指向人或省略 `name` 时按触发者+期间发言人点亮对应人的等待标记）；未调工具的纯文字回合漏标放行，调过工具却漏标才打回一次。回复末尾还可附带最多 4 个 `<button type="send" [text="…"]>按钮文案</button>` 或 `<button type="secret" name="NAME" [note="…"]>按钮文案</button>`，记入 `_data.buttons` 渲染在消息下方。
+- **频道状态与回调回复 Satori 扩展元素**：agent 在回复末尾（代码块外）写 `<iridium:done/>` 或 `<at [name="…"] [platform="…"] wait="一句话"/>`，服务端解析并记入消息 `_data.wait`（指向 agent 时自动唤醒交接且不点亮人类黄灯，触顶或投递失败回退提醒人类；指向人或省略 `name` 时按触发者+期间发言人点亮对应人的等待标记）；未调工具的纯文字回合漏标放行，调过工具却漏标才打回一次。回复末尾还可附带最多 4 条 `<button type="send" [text="…"]>完整回复句</button>` 或 `<button type="secret" name="NAME" [note="…"]>完整提示句</button>`，记入 `_data.buttons`，前端以「`↳` + 完整一句话（1–2 行）下划线回调文本」纵向渲染在消息下方，等待行与 `↳` 保持常规墨色，完成入口仅在 hover/聚焦时轻显。
 

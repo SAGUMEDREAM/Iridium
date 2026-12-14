@@ -2127,8 +2127,8 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
           <>
             {at && <span className="text-err">{t(at.everyone ? "row.atAll" : "row.atMe")} </span>}
             {myNeed ? (
-              <span className="inline-flex min-w-0 items-center gap-1 text-need">
-                <CornerDownRight size={11} className="shrink-0" aria-hidden />
+              <span className="inline-flex min-w-0 items-center gap-1 text-ink-2">
+                <CornerDownRight size={11} className="shrink-0 text-ink-4" aria-hidden />
                 <span className="truncate">{s.needs}</span>
               </span>
             ) : (
@@ -2160,18 +2160,10 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
                 e.stopPropagation();
                 void clearChannelNeed(s.id).catch((err) => toast(t("err.action"), { error: true, description: errText(err) }));
               }}
-              className="g-press group/done -my-1 -mr-0.5 grid size-6 shrink-0 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:size-7"
+              className="g-press -my-0.5 -mr-0.5 inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-ink-3 opacity-0 transition-[opacity,background-color,color] duration-(--dur-1) outline-none group-hover:opacity-100 hover:bg-fill hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:opacity-100"
             >
-              <span
-                className={cn(
-                  "grid size-4 place-items-center rounded-full border-[1.25px] transition-colors duration-(--dur-1)",
-                  myNeed
-                    ? "border-need/60 text-need group-hover/done:border-need group-hover/done:bg-need group-hover/done:text-paper"
-                    : "border-ink-4/70 text-ink-3 group-hover/done:border-ink-2 group-hover/done:bg-ink-2 group-hover/done:text-paper",
-                )}
-              >
-                <Check size={10} strokeWidth={2.75} aria-hidden />
-              </span>
+              <Check size={10} strokeWidth={2.5} aria-hidden />
+              <span>{t("reply.done")}</span>
             </button>
           </Tip>
         ) : undefined

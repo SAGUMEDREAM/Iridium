@@ -48,6 +48,7 @@ const EN: Record<string, string> = {
   等他人: "Waiting on others",
   "{who} {text}": "{who} {text}",
   标为已完成: "Mark as done",
+  完成: "Done",
   已完成: "Done",
   运行中: "Running",
   "{n} 条请求": "{n} requests",

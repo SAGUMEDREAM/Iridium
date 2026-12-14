@@ -134,9 +134,9 @@ export function ReplyActions({
   const openBtn = openSecret !== null ? list[openSecret] : undefined;
 
   return (
-    <div className="mt-2 flex flex-col gap-1.5" data-reply-actions="">
+    <div className="mt-2.5 flex flex-col gap-2" data-reply-actions="">
       {list.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-col gap-1.5">
           {list.map((b, i) => {
             if (b.type === "secret") {
               const done = !!storedSecrets[i];
@@ -153,20 +153,38 @@ export function ReplyActions({
                     setOpenSecret(isOpen ? null : i);
                   }}
                   className={cn(
-                    "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm transition-[background-color,box-shadow,color] duration-(--dur-1) pointer-coarse:h-9",
+                    "group/cb inline-flex w-fit max-w-full items-start gap-1.5 rounded-sm py-0.5 text-left text-sm leading-[1.55] transition-[color,opacity] duration-(--dur-1) outline-none focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:py-1",
                     enabled
-                      ? cn("g-press text-ink hover:g-picked", isOpen ? "g-picked" : "bg-fill")
+                      ? "cursor-pointer text-ink"
                       : done
-                        ? "bg-fill/80 text-ink-2 opacity-75"
-                        : "bg-fill/55 text-ink-3 opacity-55",
+                        ? "cursor-default text-ink-2"
+                        : "cursor-default text-ink-3 opacity-45",
                   )}
                 >
                   {done ? (
-                    <Check size={13} className="shrink-0 text-ink-3" aria-hidden />
+                    <Check size={13} className="mt-[4px] shrink-0 text-ink-2" aria-hidden />
                   ) : (
-                    <LockKeyhole size={13} className="shrink-0 text-ink-3" aria-hidden />
+                    <LockKeyhole
+                      size={13}
+                      className={cn(
+                        "mt-[4px] shrink-0 transition-colors duration-(--dur-1)",
+                        enabled ? "text-ink-4 group-hover/cb:text-ink-2" : "text-ink-4",
+                      )}
+                      aria-hidden
+                    />
                   )}
-                  <span>{done ? `${b.label} ${t("reply.secretDone")}` : b.label}</span>
+                  <span
+                    className={cn(
+                      "min-w-0 break-words",
+                      enabled &&
+                        cn(
+                          "underline decoration-1 underline-offset-[3.5px] transition-[text-decoration-color] duration-(--dur-1)",
+                          isOpen ? "decoration-ink" : "decoration-ink-4 group-hover/cb:decoration-ink",
+                        ),
+                    )}
+                  >
+                    {done ? `${b.label} ${t("reply.secretDone")}` : b.label}
+                  </span>
                 </button>
               );
             }
@@ -181,17 +199,37 @@ export function ReplyActions({
                 disabled={!enabled}
                 onClick={() => void sendReply(i, b)}
                 className={cn(
-                  "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm transition-[background-color,box-shadow,color] duration-(--dur-1) pointer-coarse:h-9",
+                  "group/cb inline-flex w-fit max-w-full items-start gap-1.5 rounded-sm py-0.5 text-left text-sm leading-[1.55] transition-[color,opacity] duration-(--dur-1) outline-none focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:py-1",
                   enabled
-                    ? "g-press bg-fill text-ink hover:g-picked"
+                    ? "cursor-pointer text-ink"
                     : picked
-                      ? "bg-fill/80 text-ink-2 opacity-75"
-                      : "bg-fill/55 text-ink-3 opacity-55",
+                      ? "cursor-default text-ink-2"
+                      : "cursor-default text-ink-3 opacity-45",
                 )}
               >
-                {busy && <LoaderCircle size={13} className="shrink-0 animate-spin" aria-hidden />}
-                {picked && <Check size={13} className="shrink-0" aria-hidden />}
-                <span>{b.label}</span>
+                {busy ? (
+                  <LoaderCircle size={13} className="mt-[4px] shrink-0 animate-spin text-ink-3" aria-hidden />
+                ) : picked ? (
+                  <Check size={13} className="mt-[4px] shrink-0 text-ink-2" aria-hidden />
+                ) : (
+                  <CornerDownRight
+                    size={13}
+                    className={cn(
+                      "mt-[4px] shrink-0 transition-[color,transform] duration-(--dur-1)",
+                      enabled ? "text-ink-4 group-hover/cb:translate-x-[1.5px] group-hover/cb:text-ink-2" : "text-ink-4",
+                    )}
+                    aria-hidden
+                  />
+                )}
+                <span
+                  className={cn(
+                    "min-w-0 break-words",
+                    enabled &&
+                      "underline decoration-ink-4 decoration-1 underline-offset-[3.5px] transition-[text-decoration-color] duration-(--dur-1) group-hover/cb:decoration-ink",
+                  )}
+                >
+                  {b.label}
+                </span>
               </button>
             );
             return preview ? (
@@ -256,21 +294,11 @@ export function ReplyActions({
       {wait && (
         <div
           data-wait-footer=""
-          className={cn(
-            "flex min-w-0 items-center gap-1.5 text-xs leading-snug",
-            forMe ? "text-need" : "text-ink-3",
-          )}
+          className="group/wait flex min-w-0 items-center gap-1.5 text-xs leading-snug text-ink-3"
         >
-          <CornerDownRight
-            size={12}
-            className={cn("shrink-0", forMe ? "text-need" : "text-ink-4")}
-            aria-hidden
-          />
+          <CornerDownRight size={12} className="shrink-0 text-ink-4" aria-hidden />
           {forMe ? (
-            <>
-              <span className="size-1.5 shrink-0 rounded-full bg-need" aria-hidden />
-              <span className="shrink-0 font-medium">{t("reply.you")}</span>
-            </>
+            <span className="shrink-0 font-medium text-ink-2">{t("reply.you")}</span>
           ) : targets.length > 0 ? (
             <span className="inline-flex min-w-0 shrink-0 items-center gap-1">
               {targets.slice(0, 3).map((wt, i) => (
@@ -293,18 +321,10 @@ export function ReplyActions({
                     toast(t("err.action"), { error: true, description: errText(err) }),
                   )
                 }
-                className="g-press group/done -my-1 ml-0.5 grid size-6 shrink-0 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:size-7"
+                className="g-press -my-0.5 ml-0.5 inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-ink-3 opacity-0 transition-[opacity,background-color,color] duration-(--dur-1) outline-none group-hover/wait:opacity-100 hover:bg-fill hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:opacity-100"
               >
-                <span
-                  className={cn(
-                    "grid size-4 place-items-center rounded-full border-[1.25px] transition-colors duration-(--dur-1)",
-                    forMe
-                      ? "border-need/60 text-need group-hover/done:border-need group-hover/done:bg-need group-hover/done:text-paper"
-                      : "border-ink-4/70 text-ink-3 group-hover/done:border-ink-2 group-hover/done:bg-ink-2 group-hover/done:text-paper",
-                  )}
-                >
-                  <Check size={10} strokeWidth={2.75} aria-hidden />
-                </span>
+                <Check size={10} strokeWidth={2.5} aria-hidden />
+                <span>{t("reply.done")}</span>
               </button>
             </Tip>
           )}

@@ -80,16 +80,23 @@ describe("ReplyActions", () => {
     expect(host.textContent).toContain("方案 A");
     expect(host.textContent).toContain("填入 Token");
     expect(host.textContent).toContain("确认方案");
+    const waitFooter = host.querySelector("[data-wait-footer]")!;
+    expect(waitFooter).not.toBeNull();
+    expect(waitFooter.innerHTML).not.toContain("text-need");
+    expect(waitFooter.innerHTML).not.toContain("bg-need");
+    expect(waitFooter.innerHTML).not.toContain("border-need");
     expect(host.querySelector("[data-need-done]")).not.toBeNull();
 
-    // Click send button -> sends configured text
+    // Click send callback line -> has underline when active, sends configured text, drops underline once sent
     const sendBtn = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
       b.textContent?.includes("方案 A"),
     )!;
+    expect(sendBtn.querySelector("span")?.className).toContain("underline");
     await act(async () => {
       sendBtn.click();
     });
     expect(sendSpy).toHaveBeenCalledWith("ch1", "按方案 A 执行");
+    expect(sendBtn.querySelector("span")?.className).not.toContain("underline");
 
     // Click secret button -> unfolds password input -> submits via api.putSecret & posts safe notice
     const secBtn = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((b) =>

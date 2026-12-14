@@ -267,11 +267,11 @@ function HubRow({
               </span>
             ) : null}
           </span>
-          <span className={cn("truncate text-xs text-ink-3", row.needs && onDone && "pr-6")}>
+          <span className={cn("truncate text-xs text-ink-3", row.needs && onDone && "group-hover:pr-12 focus-within:pr-12 pointer-coarse:pr-12")}>
             {row.needs ? (
               asked ? (
-                <span className="inline-flex min-w-0 items-center gap-1 text-need">
-                  <CornerDownRight size={11} className="shrink-0" aria-hidden />
+                <span className="inline-flex min-w-0 items-center gap-1 text-ink-2">
+                  <CornerDownRight size={11} className="shrink-0 text-ink-4" aria-hidden />
                   <span className="truncate">{row.needs}</span>
                 </span>
               ) : (
@@ -297,20 +297,12 @@ function HubRow({
               onDone();
             }}
             className={cn(
-              "g-press group/done absolute bottom-1 grid size-6 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ink/25",
+              "g-press absolute bottom-1.5 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-ink-3 opacity-0 transition-[opacity,background-color,color] duration-(--dur-1) outline-none group-hover:opacity-100 hover:bg-fill hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:opacity-100",
               kind === "favorites" ? "right-8" : "right-1.5",
             )}
           >
-            <span
-              className={cn(
-                "grid size-4 place-items-center rounded-full border-[1.25px] transition-colors duration-(--dur-1)",
-                asked
-                  ? "border-need/60 text-need group-hover/done:border-need group-hover/done:bg-need group-hover/done:text-paper"
-                  : "border-ink-4/70 text-ink-3 group-hover/done:border-ink-2 group-hover/done:bg-ink-2 group-hover/done:text-paper",
-              )}
-            >
-              <Check size={10} strokeWidth={2.75} aria-hidden />
-            </span>
+            <Check size={10} strokeWidth={2.5} aria-hidden />
+            <span>{w("完成")}</span>
           </button>
         </Tip>
       )}
