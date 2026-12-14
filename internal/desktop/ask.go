@@ -47,7 +47,7 @@ func (u *ui) askEach(ctx context.Context, server, by string, items []executor.It
 		Width: 360, Height: 150 + 44*len(items), DisableResize: true, AlwaysOnTop: true,
 		DisableMaximize: true, DisableMinimize: true,
 	}))
-	guard(win.Page(), "")
+	u.guard(win.Page(), "")
 	u.named(win.Page(), "ask")
 	asks.mu.Lock()
 	asks.win = win

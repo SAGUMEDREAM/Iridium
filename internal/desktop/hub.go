@@ -135,7 +135,7 @@ func (u *ui) openHub(tab string) {
 		return
 	}
 	p.view.Store(v)
-	guard(v.Page(), "")
+	u.guard(v.Page(), "")
 	u.named(v.Page(), hubName)
 	u.mu.Lock()
 	u.hub = p

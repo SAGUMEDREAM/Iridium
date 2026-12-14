@@ -1305,7 +1305,11 @@ func (u *ui) add(p *mygo.Page, address string, ask bool) {
 	u.switchTo(c.current())
 }
 
-func (u *ui) switchTo(address string) {
+func (u *ui) switchTo(address string) { u.switchToAt(address, "") }
+
+// switchToAt shows address as the rail pressed does, its page at link ("": as it is): loaded
+// there only if it is up and logged in to; else as switchTo, link dropped.
+func (u *ui) switchToAt(address, link string) {
 	c, _ := loadConfig()
 	s := c.server(address)
 	if s == nil {
@@ -1331,7 +1335,7 @@ func (u *ui) switchTo(address string) {
 		u.showHome("add") // logged in to there
 		return
 	}
-	u.openIn(address, "")
+	u.openIn(address, link)
 }
 
 // serverOf is the Iridium in the list whose origin (scheme://host[:port]) origin is; "": none.

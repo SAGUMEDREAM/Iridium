@@ -66,6 +66,19 @@ func pathOf(raw string) string {
 	return ""
 }
 
+// railServerOf is the Iridium in the rail (this computer's unless hidden, and the others: railOrder)
+// whose origin an http(s) link raw is at; "": none.
+func railServerOf(c Config, raw string) string {
+	if u, err := url.Parse(raw); err != nil || u.Scheme != "http" && u.Scheme != "https" {
+		return ""
+	}
+	a := serverOf(c, originOf(raw))
+	if s := c.server(a); s == nil || s.Local && c.HideLocal {
+		return ""
+	}
+	return a
+}
+
 // ownPage: is origin the app's own pages' (mygo's frontend: mygo://localhost, or on Windows
 // http://mygo.localhost)?
 func ownPage(origin string) bool {
@@ -360,8 +373,9 @@ type downloadNotice struct {
 // guard sets up the page of a window on the Iridium at origin ("": the app's own pages):
 //
 //   - its title stays the window's (the Iridium's name here, retitle), not the page's <title>;
-//   - a link to another site opens in the browser, the window staying on its Iridium (Wails let
-//     the page go there, and did nothing for target=_blank: kumo, 2026-11-23);
+//   - a link to an Iridium in the rail shows it in the main window, its page at that link, as
+//     the rail pressed does; a link to another site opens in the browser, the window staying on
+//     its Iridium (Wails let the page go there, and did nothing for target=_blank: kumo, 2026-11-23);
 //   - a download is saved in Downloads (one from its Iridium fetched by the app, its toast saying
 //     how far and letting it be canceled: download.go), then shown in Finder or Explorer (Wails dropped them);
 //   - the microphone and the camera are its own Iridium's (voice rooms), nothing else is; no
@@ -370,7 +384,7 @@ type downloadNotice struct {
 //     window white from then on, its keys dead with the page), the page is loaded again, and
 //     the log says so. Not one gone again within a minute: that page does not stay up, and the
 //     window is left as it is rather than loaded over and over.
-func guard(p *mygo.Page, origin string) {
+func (u *ui) guard(p *mygo.Page, origin string) {
 	var gone time.Time
 	p.OnRenderProcessGone(func(reason string) {
 		again := time.Since(gone) < time.Minute
@@ -386,7 +400,13 @@ func guard(p *mygo.Page, origin string) {
 		if !e.UserInitiated || o == "" || o == origin || ownPage(o) {
 			return
 		}
-		if u, err := url.Parse(e.URL); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+		c, _ := loadConfig()
+		if a := railServerOf(c, e.URL); a != "" {
+			e.PreventDefault()
+			go u.switchToAt(a, e.URL)
+			return
+		}
+		if l, err := url.Parse(e.URL); err == nil && (l.Scheme == "http" || l.Scheme == "https") {
 			e.PreventDefault()
 			go func() { _ = mygo.Shell.OpenExternal(e.URL) }()
 		}
