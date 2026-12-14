@@ -439,10 +439,12 @@ export const api = {
     const qs = q.toString();
     return get<Role[]>(`/v1/internal/roles${qs ? `?${qs}` : ""}`);
   },
-  /** When the caller last started each linked node's agent kind ("<node>/<agent>" -> ms). */
-  farKindsUsed: () => get<Record<string, number>>("/v1/internal/roles?used=kinds"),
-  /** Recent non-role agent launch snapshots (local and linked nodes) with exact model/effort/preset/attach/avatar. */
-  recentKindsUsed: () => get<KindUse[]>("/v1/internal/roles?used=recent"),
+  /** When the caller last started each linked node's agent kind ("<node>/<agent>" -> ms).
+   *  channel: another node's channel ("<node>/<ch>"): as that node keeps them. */
+  farKindsUsed: (channel?: string) => get<Record<string, number>>(`/v1/internal/roles?used=kinds${channel ? `&channel=${enc(channel)}` : ""}`),
+  /** Recent non-role agent launch snapshots (local and linked nodes) with exact model/effort/preset/attach/avatar.
+   *  channel: another node's channel ("<node>/<ch>"): as that node keeps them. */
+  recentKindsUsed: (channel?: string) => get<KindUse[]>(`/v1/internal/roles?used=recent${channel ? `&channel=${enc(channel)}` : ""}`),
   /** Remove/hide a non-role or linked-node role card from the caller's empty-channel hand. */
   deleteKindUse: (p: { node?: string; agent?: Agent; model?: string; role?: string }) => {
     const q = new URLSearchParams();

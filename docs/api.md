@@ -545,7 +545,7 @@ agent 调 `ir invite`、`ir secret set` 时秘密不进它的对话：变成一�
 |---|---|---|
 | `GET /v1/internal/update` | → `UpdateState` | 现在的版本、最新版本和说明、`size`（下载多大）、`available`、`phase`（`idle`、`checking`、`downloading`（`got` 是下了多少）、`restarting`、`failed`）。携带状态 `update` 是同一份 |
 | `POST /v1/internal/update/check` | → `UpdateState` | 马上查一次，不下载。设置 › Iridium 每次打开都调一次（有管理权、有更新源时） |
-| `POST /v1/internal/update` | `ApplyUpdate` → `UpdateState` | `ir update`、设置里的“更新”：现在下（核对 sha256、跑一次 `iridium version` 看版本对不对），原子替换二进制（换下的留在旁边，叫 `iridium.prev`）、重启服务。新版要升库时，先把库复制成 `iridium.db.v<旧版本号>.bak`。回滚：放回这两个文件。没有更新的（`force` 除外）回 409。安装已发布的新版本时，同时通知启用了同步更新的在线节点 |
+| `POST /v1/internal/update` | `ApplyUpdate` → `UpdateState` | 设置里的“更新”（仅 Master）：现在下（核对 sha256、跑一次 `iridium version` 看版本对不对），原子替换二进制（换下的留在旁边，叫 `iridium.prev`）、重启服务。新版要升库时，先把库复制成 `iridium.db.v<旧版本号>.bak`。回滚：放回这两个文件。没有更新的（`force` 除外）回 409。安装已发布的新版本时，同时通知启用了同步更新的在线节点 |
 | `POST /v1/internal/link/update` | `{version}` → 204 | 仅接受已配对节点自己的 TOKEN。这里未对该节点开启同步更新时回 409 `sync_off` |
 
 更新源是配置 `update.url`：不填是 `github:kumoSleeping/Iridium`（GitHub Releases 的最新版），`off` 不查。更新全部手动（kumo，2026-11-26；打开 Beta 更新时的 beta 例外，见下，kumo，2026-12-09）：不定时查、不预先下载，“自动更新”开关去掉（配置里旧的 `update.manual`、`update.every` 读时忽略）；只在请求时查，“更新”时才下到二进制旁边的 `.iridium-update-*` 再替换。守护进程启动时清掉上次剩下的。
@@ -559,7 +559,7 @@ GitHub 源：最新 Release 的 tag 是版本，正文（`<!-- iridium:assets --
 
 Beta 版（`b.1a2b3c4`，CI 从 main 构建的 GitHub 预发布；kumo，2026-12-09，规则见 `docs/plan.md`“更新”）：设置的 `beta`（配置 `update.beta`，默认关）开着时读 release 列表（`/releases?per_page=50`），取按发布时间最新的一版：比本机的正式版（本机是正式版时是它自己，beta 是说明里 `<!-- iridium:base vX.Y.Z -->` 那个）新的正式版，和基于这个正式版或更新的正式版的 beta；beta 提交和本机不同才算新版，正式版只提示不自动装。关着只看正式版（`releases/latest`），有新版时再读列表取中间各版。`notes` 是比本机新的各版的说明，新的在前，每版一个标题 `# <版本>`，最多 10 版。开着时守护进程每 10 分钟查一次，后台下载 beta，最近 5 分钟没人操作就装（`update.Auto`）；只装说明里库版本（`<!-- iridium:schema N -->`，清单的 `schema`）和本机相同的，别的只提示。自动装上的 beta 两次启动都没撑过 2 分钟就换回原来的程序（只换程序）并记进 `<程序>.refused`。改了这个开关，守护进程马上重查一次；关掉时丢掉已下载的 beta。同步更新（`sync`）走同一套自动安装，但下好就装，见 `docs/link.md`“同步更新”。
 
-`platforms` 里有本机的（`GOOS-GOARCH`）就用它；`url` 以 `.tar.gz` 结尾的同样解包。正式版的版本是带点的数字（可有 `v`，按 semver 排），比本机新才提示，本机是 beta 时比它基于的正式版新才提示；`dev` 版不提示正式版，`ir update --force` 照样装。重启：在 systemd 单元里就 `systemctl --user restart --no-block <单元>`，否则原地重新执行。托管进程在自己的单元里，不受影响。
+`platforms` 里有本机的（`GOOS-GOARCH`）就用它；`url` 以 `.tar.gz` 结尾的同样解包。正式版的版本是带点的数字（可有 `v`，按 semver 排），比本机新才提示，本机是 beta 时比它基于的正式版新才提示；`dev` 版不提示正式版，`{force: true}` 照样装。重启：在 systemd 单元里就 `systemctl --user restart --no-block <单元>`，否则原地重新执行。托管进程在自己的单元里，不受影响。
 
 增量（kumo，2026-12-11；`internal/update/patch.go`，补丁怎么出见 `docs/deploy.md`“增量”）：GitHub 的 release 每版每个平台有一个 `iridium-<系统>-<arch>.patch`，是从上一版（说明里的 `from`）的程序到这一版的 zstd 补丁。查更新时（Beta 的列表、正式版的列表、同步更新按标签取的那一版），顺着 `from` 从要装的那版往回找到本机这一版，找不到的按标签再查一次；最多 5 步，补丁加起来不超过那版压缩包的 60%，每一步都有补丁和程序的 sha256（说明里的 `bin`），才走补丁（`Manifest.Patches`、`Base`），查的过程出什么错都只是不走补丁，不报错。下载时（`stage`，装、预先下载、自动安装都是它）先看本机程序的 sha256 是不是本机那版说明里的（自己编的、Mac 上签过名的应用、被改过的都不是），再一个个下补丁、按 GitHub 的 digest 校验，在内存里拿上一个程序当字典解出下一个（解码窗口至多 128 MB，单线程省内存），每解出一个对一次 `bin`；最后写到程序旁边，照常试运行再替换。任何一步不对（包括本机程序对不上），记一行日志，改下完整压缩包，进度换成压缩包的大小从 0 算起。补丁名字里带点，旧版不当它是哪个平台的下载，照旧下压缩包。
 

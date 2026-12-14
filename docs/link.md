@@ -104,13 +104,13 @@
 - 这边转发（`nodeSend`，以 `linkLogin`，查询和正文里的 ID 经 `nodeIDs` 改写，头像经 `nodeFaceURL`）：
   - `internal/sessions/{<节点>/<会话>}` 的 PATCH 和 `/…` 的一切（`nodeSessionAct`；状态、额度、文件、上传另走）；`internal/members/{<节点>/agent:<会话>}` 的 GET、PATCH（agent 资料，`nodeMember`）；
   - `internal/channels/{<节点>/<频道>}`：`members`（读、加 agent、`on` 叫醒、移出、`?archive=1` 移出并归档）、`archived/{成员}`（找回）、`profile` 和 PATCH（频道资料）、`avatar`（PUT、DELETE）、`scripts`（读；改、跑照转，对方不给访客）；
-  - `agents`、`roles`、`personas`、`agents/{种类}/choices` 带 `?channel=<节点>/<频道>`：对方有的种类、角色、模型，加 agent 从这里挑，会话在对方建。`agents`、`roles`、`personas` 也可带 `?node=<节点>`（这边频道的 + 里那个节点的页），转法相同。
+  - `agents`、`roles`、`personas`、`agents/{种类}/choices` 带 `?channel=<节点>/<频道>`：对方有的种类、角色、模型，加 agent 从这里挑，会话在对方建。`agents`、`roles`、`personas` 也可带 `?node=<节点>`（这边频道的 + 里那个节点的页），转法相同。`roles?used=recent`、`roles?used=kinds`（本人最近用过的）带 `?channel=` 同样转，答的是对方给这个人记的；对方带 `channel` 和 `node=<C>` 读 C 的角色时，`used` 是这个人在对方加 C 的角色记下的。
 - Satori：`channel.update`（改名、置顶、颜色、归档、列表里的位置 `order`）本来就按 `channel_id` 转发，对方让 Link 上的人调，按非访客判（2026-12-09 起：能归档、能挪组）。`channel.create` 带 `guild_id: <节点>/<组>` 同样转发，对方建在这条 Link 共享的组里，目录是组的目录或其下（`guestChannel`），可写 `people`，agent 可用不问人的模式；回来的 ID 是 `<节点>/<ID>`。`message.create` 带 `_data.members`（空频道的卡片）对方拉人（`bringIn`）。
 - 命令（`/compact` 等）：远端频道里人的 `message.create` 在对方照本地命令给 agent（`relay.Command`），不写成消息。
 - 提问、按钮（`internal/button`，含 UltraCode 这类附加键 `att:`）：正文带 `channel_id: <节点>/<频道>` 时经节点在对方按，ID 是对方的。
 - 存为角色在这边：读对方的状态和成员卡（名字、人设、头像），存成这边的角色。
 - 编辑 agent 资料（#3681：远端菜单漏了编辑资料）：同本地的编辑资料（`CAN_NODE.edit`），ID 写 `<节点>/<会话>`（`who.ts` `agentOfRecord` 换成成员 ID）。资料 `internal/members/{<节点>/agent:<会话>}`、唤醒（频道成员）、存为角色都转给对方，对方给共享频道里的 agent（`itselfOrLinked`）。上下文在卡上，菜单里没有（同本地）。
-- 网页：和本地同一套组件。远端组的 +（建频道，`newChannelThere`，建完再读一次远端的行；节点断开时按不下）、远端频道行在组里拖动排序（`order`，组里按 `order` 排，同本地）、频道行菜单（归档、收藏、置顶、免打扰、改名、颜色）、顶栏 + 和 ⋯ 的添加 Agent（非访客同本地显示目标节点的 Iridium / Bot / 各 Link 页签，切 Bot 用目标节点前缀，切 Link 页签带 `channel` 和 `node` 读角色与模型）、标题双击改名、频道卡的编辑资料、成员列表（+、已归档的找回、命令）、空频道的卡片（对方的角色和种类，不给编辑角色卡）、唤醒里的应用页（按成员行的应用分组）、上下文窗口的“给了它什么”。数据先取（指到、空闲时），对方的种类、角色、apps（含其 Link 角色与模型）、频道资料同样。
+- 网页：和本地同一套组件。远端组的 +（建频道，`newChannelThere`，建完再读一次远端的行；节点断开时按不下）、远端频道行在组里拖动排序（`order`，组里按 `order` 排，同本地）、频道行菜单（归档、收藏、置顶、免打扰、改名、颜色）、顶栏 + 和 ⋯ 的添加 Agent（非访客同本地显示目标节点的 Iridium / Bot / 各 Link 页签，切 Bot 用目标节点前缀，切 Link 页签带 `channel` 和 `node` 读角色与模型）、标题双击改名、频道卡的编辑资料、成员列表（+、已归档的找回、命令）、空频道的卡片（照对方画，同对方页面的 +：对方的角色和种类、它连着的节点的角色和共享的种类、本人在对方最近用过的在前；不给编辑角色卡）、唤醒里的应用页（按成员行的应用分组）、上下文窗口的“给了它什么”。数据先取（指到、空闲时），对方的种类、角色、apps（含其 Link 角色与模型）、频道资料同样。
 
 ### Link 互信
 - 电脑只有一条限制：只在它的人（主人和共享给的登录）起的回合里用（kumo #4726）。
