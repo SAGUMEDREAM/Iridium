@@ -349,10 +349,15 @@ func (s *Server) usageOf(days int, by string, loc *time.Location, of store.Usage
 			return
 		}
 		if w, ok := s.usageWho(id); ok {
+			if b, bound := s.boundOf(id); bound {
+				w.Name, w.Avatar = s.bindShown(b)
+			}
 			out.Terminals[id] = w
 		}
 	}
 	for _, u := range got {
+		// A bound pair's two logins' rows are one person's (docs/link.md "账号绑定").
+		u.Terminal = s.oneID(u.Terminal)
 		out.Rows = append(out.Rows, api.UsageRow{Day: u.Day, Terminal: u.Terminal, Via: u.Via, Node: u.Machine, Agent: api.Agent(u.Agent), Model: u.Model, Turns: u.Turns, Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite, CostUSD: u.CostUSD, CLI: u.Source == store.SourceCLI})
 		name(u.Terminal)
 		name(u.Via)

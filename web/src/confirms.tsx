@@ -20,7 +20,7 @@ import { showSecret } from "./secrets";
 import { useList } from "./store";
 import { errText, toast } from "./toast";
 import { useMe } from "./data";
-import { Switch, titleOf } from "./ui";
+import { Avatar, Switch, titleOf } from "./ui";
 
 export { confirmTitle, confirmName, ConfirmIcon };
 
@@ -35,7 +35,73 @@ export function ConfirmCard({ c, at: here }: { c: Need; at: string }) {
   if (isPair(c)) return <PairCard c={c} />;
   if (c.kind === "login_join") return <AppNeedCard c={c} />;
   if (c.kind === "invite") return <InviteNeedCard c={c} at={here} />;
+  if (c.kind === "link_bind") return <BindNeedCard c={c} />;
   return null;
+}
+
+/** A tier as the server names it (access.Tier), as the page writes it. */
+const tierWord = (tier: string) =>
+  tier === "master" ? t("access.owner") : tier === "admin_bash" ? t("access.adminBash") : tier === "admin" ? t("access.admin") : tier === "user" ? t("access.user") : tier === "guilds" ? t("access.groupsOnly") : t("access.none");
+
+/** A login of a linked node asks to be bound to this one (docs/link.md "账号绑定"): the two faces,
+ *  each its node and tier; a line for each machine whose tier changes; 拒绝, 确认. */
+function BindNeedCard({ c }: { c: Need }) {
+  const b = c.bind;
+  const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  if (!b) return null;
+  const answer = async (allow: boolean) => {
+    setBusy(allow ? "allow" : "deny");
+    try {
+      const r = await api.answerConfirm(c.id, allow);
+      setLeaving(true);
+      if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
+      else toast(allow ? t("toast.allowed") : t("toast.denied"));
+    } catch (e) {
+      toast(t("err.confirm"), { error: true, description: errText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+  const title = t("bind.title", { node: b.node, name: b.name });
+  const side = (name: string, line: string, id: string, avatar?: string) => (
+    <div className="flex min-w-0 flex-col items-center gap-1 py-1 text-center">
+      <Avatar src={avatar} name={name} size={40} pattern={id} />
+      <span className="max-w-full truncate text-sm font-medium">{name}</span>
+      <span className="max-w-full truncate text-xs text-ink-3">{line}</span>
+    </div>
+  );
+  return (
+    <CardFrame label={title} leaving={leaving}>
+      <CardHead
+        icon={<ConfirmIcon c={c} size={16} />}
+        title={title}
+        keys={
+          <>
+            <SecondKey disabled={!!busy} onClick={() => void answer(false)}>
+              {t("ask.deny")}
+            </SecondKey>
+            <MainKey busy={busy === "allow"} disabled={!!busy} onClick={() => void answer(true)}>
+              {t("bind.confirm")}
+            </MainKey>
+          </>
+        }
+        extra={
+          <>
+            <div className="grid max-w-80 grid-cols-2 gap-1">
+              {side(b.name, `${b.node} · ${tierWord(b.tier)}`, b.there, b.avatar)}
+              {side(b.hereName, `${t("bind.here")} · ${tierWord(b.hereTier)}`, b.here, b.hereAvatar)}
+            </div>
+            {b.changes.map((x, i) => (
+              <p key={i} className="m-0 text-xs text-ink-2">
+                {t("bind.at", { node: x.node, who: x.who })} <span className="font-medium text-ink">{tierWord(x.from)}</span> → <span className="font-medium text-ink">{tierWord(x.to)}</span>
+              </p>
+            ))}
+          </>
+        }
+      />
+    </CardFrame>
+  );
 }
 
 /** An agent's ir invite (docs/api.md "身份"): the one allowing it says whether the login it makes

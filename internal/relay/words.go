@@ -162,9 +162,16 @@ type table struct {
 	rows     []assemble.Member
 	byID     map[string]assemble.Member
 	platform func(string) string
+	same     func(string) (string, string, bool)
 }
 
 func (t *table) add(m assemble.Member) {
+	// A bound pair's two logins are one member, by the ID and name it is one by (Host.Same).
+	if t.same != nil {
+		if one, name, ok := t.same(m.ID); ok {
+			m.ID, m.Name = one, name
+		}
+	}
 	if m.ID == "" || t.byID[m.ID].ID != "" {
 		return
 	}
@@ -213,7 +220,7 @@ func (t *table) names() []string {
 }
 
 func (r *Relay) tableOfCh(ch string) *table {
-	t := &table{byID: make(map[string]assemble.Member), platform: r.Platform}
+	t := &table{byID: make(map[string]assemble.Member), platform: r.Platform, same: r.host.Same}
 	for _, m := range r.facts.Members(ch) {
 		t.add(m)
 	}
@@ -420,10 +427,14 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 			continue
 		}
 		person := isPerson(m.Author)
-		// By the name the members table has for it (one name an input through).
-		who := WhoOf(m, by)
-		t.add(assemble.Member{Name: who, ID: m.Author})
-		who = cmp.Or(t.byID[m.Author].Name, who)
+		// By the name the members table has for it (one name an input through); a bound pair's
+		// login by the one it is with the other (Host.Same).
+		who, author := WhoOf(m, by), m.Author
+		if one, name, ok := r.host.Same(author); ok {
+			who, author = name, one
+		}
+		t.add(assemble.Member{Name: who, ID: author})
+		who = cmp.Or(t.byID[author].Name, who)
 		body := fileNames(satori.ForwardWords(m.Text), m.D.Files, m.Seq)
 		if run > 0 && m.Seq >= run {
 			body = filesWhole(satori.ForwardWords(m.Text), m.D.Files)
@@ -431,7 +442,7 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 				*o.Files = append(*o.Files, m.D.Files...)
 			}
 		}
-		msgs = append(msgs, assemble.Msg{Seq: m.Seq, Author: who, Platform: r.Platform(m.Author), From: m.Author, Quote: m.D.Quote, Body: agentWords(body, person, t)})
+		msgs = append(msgs, assemble.Msg{Seq: m.Seq, Author: who, Platform: r.Platform(author), From: author, Quote: m.D.Quote, Body: agentWords(body, person, t)})
 		if m.At < me.Joined {
 			continue
 		}
@@ -444,6 +455,9 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 	}
 	if o.Calling != nil {
 		call := *o.Calling
+		if one, name, ok := r.host.Same(call.From); ok {
+			call.From, call.Author = one, name
+		}
 		if n := t.byID[call.From].Name; n != "" {
 			call.Author = n
 		}
@@ -513,6 +527,9 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 // Platform returns the linked node or external Bot platform name for speakers not native to
 // this node (<otherNode>/... or <self>/<botApp>/<login>); empty for this node's own people/agents.
 func (r *Relay) Platform(author string) string {
+	if _, _, ok := r.host.Same(author); ok {
+		return "" // one person with a login here (docs/link.md "账号绑定")
+	}
 	app, _, _ := ident.AppLogin(r.st.Node(), author)
 	if id, ok := r.sessionOf(author); ok {
 		app, _ = r.host.Far(id)

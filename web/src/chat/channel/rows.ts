@@ -3,7 +3,7 @@
 // what was sent from this page till each is a message; their order; and the runs of one sender
 // under one head. The table that holds them is log.ts ChannelLog; the page only draws what it gives.
 import type { Ask } from "../../api/types.gen";
-import { agentID } from "../../who";
+import { agentID, oneID } from "../../who";
 import { isEvent, type Author, type Msg, type Work } from "./lib";
 
 /** A message as compared: one read again the same changes nothing. */
@@ -166,8 +166,15 @@ export function doneBefore(msgs: readonly Msg[]): Set<number> {
  *  before the first group, has none. skip: the member that is looking. */
 export function readMarks<S, R extends { member: string; seq: number }>(groups: readonly Group<S>[], readers: R[], skip?: string): Map<string, R[]> {
   const out = new Map<string, R[]>();
+  // A bound pair's two logins read as one (docs/link.md "账号绑定"): the further of the two.
+  const one = new Map<string, R>();
   for (const r of readers) {
-    if (r.member === skip || r.seq < 1) continue;
+    const id = oneID(r.member);
+    const was = one.get(id);
+    if (!was || r.seq > was.seq) one.set(id, r);
+  }
+  for (const r of one.values()) {
+    if ((skip && oneID(r.member) === oneID(skip)) || r.seq < 1) continue;
     let at: Group<S> | undefined;
     for (const g of groups) {
       const first = g.lines.find((l) => l.m)?.m;

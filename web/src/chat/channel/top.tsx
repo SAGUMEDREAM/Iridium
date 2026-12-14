@@ -21,7 +21,7 @@ import { change } from "../../pending";
 import { agentName, Avatar, cn, PeerFace, Tip, MenuPortal } from "../../ui";
 import { Marked, useAgentColor } from "../../colors";
 import { Face, MemberFace, MemberPic } from "./face";
-import { appPrefix, appPrefixAt, isAgent, localSession, personPattern, recordOf } from "../../who";
+import { appPrefix, appPrefixAt, isAgent, localSession, oneID, pairOf, personPattern, recordOf } from "../../who";
 import { nodeStateAhead } from "../../chats";
 import { ContextMark } from "../meters";
 import { mayAct, useMembers, useStates } from "./gate";
@@ -92,6 +92,20 @@ function PersonSub({ of, name, face, call }: { of?: Placed; name: string; face: 
  *  named whole (app/*) with its approved logins, or its logins named; of another Iridium, only
  *  its agents seated here (docs/link.md "座位"), which go among the agents. Everyone ("*", or
  *  none named) lists nobody. */
+/** Viewers, a bound pair's two logins one (the first told), by its name and face. */
+function oneViewers(vs: Viewer[]): Viewer[] {
+  const seen = new Set<string>();
+  const out: Viewer[] = [];
+  for (const v of vs) {
+    const one = oneID(v.member);
+    if (seen.has(one)) continue;
+    seen.add(one);
+    const p = pairOf(v.member);
+    out.push(p ? { ...v, name: p.name, ...(p.avatar ? { avatar: p.avatar } : {}) } : v);
+  }
+  return out;
+}
+
 function useAppGroups(members?: ChannelMembers) {
   const d = useApps().data;
   const people = peopleOf(members);
@@ -106,7 +120,7 @@ function useAppGroups(members?: ChannelMembers) {
     // (its users, its agents speaking as themselves, docs/link.md "重新设计") listed as any app's,
     // never all of it.
     const node = a.type === NODE_TYPE;
-    const rows = logins.filter((l) => (node ? isLinkPerson(l.id) && people.includes(loginOf(id, l.id)) : whole || people.includes(loginOf(id, l.id)))).map((l) => ({ member: loginOf(id, l.id), name: l.name, avatar: l.avatar }));
+    const rows = logins.filter((l) => (node ? isLinkPerson(l.id) && people.includes(loginOf(id, l.id)) && !pairOf(loginOf(id, l.id)) : whole || people.includes(loginOf(id, l.id)))).map((l) => ({ member: loginOf(id, l.id), name: l.name, avatar: l.avatar }));
     if (node) {
       if (rows.length) out.push({ app: a.id, name: a.name, rows });
       continue;
@@ -163,10 +177,11 @@ export function TopRight({ id }: { id: string }) {
   // Who is looking, the one looking counted in from the first draw (kumo, 2026-11-26): as the page
   // comes back or switches channels its own viewing is not told by the stream yet, the key not the
   // bare icon meanwhile. The owner's too, this machine's own page as well (docs/node.md "所有者").
-  const told = useCarried<Viewer[]>(`viewers:${id}`) ?? [];
+  // A bound pair's two logins are one viewer (docs/link.md "账号绑定"), by the one here.
+  const told = oneViewers(useCarried<Viewer[]>(`viewers:${id}`) ?? []);
   const meRow = useMe().data;
   const mine = members?.me ?? (far ? undefined : meRow?.id || undefined);
-  const viewers: Viewer[] = mine && meRow && !isAway() && !told.some((v) => v.member === mine) ? [{ member: mine, name: meRow.name, pages: 1, since: Date.now() }, ...told] : told;
+  const viewers: Viewer[] = mine && meRow && !isAway() && !told.some((v) => oneID(v.member) === oneID(mine)) ? [{ member: mine, name: meRow.name, pages: 1, since: Date.now() }, ...told] : told;
   // What an agent's menu asks with from the list (清空, 移出, 注入记录): the cards the face's
   // menu asks with, under the members' key.
   const key = useRef<HTMLButtonElement>(null);

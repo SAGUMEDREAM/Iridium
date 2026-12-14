@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
 )
@@ -196,6 +197,12 @@ func (s *Server) farComputersFor(id, ir string, o gate.Identity) (string, []asse
 			out = append(out, assemble.Computer{Name: place.At(x.Name, own), OS: x.OS, Offline: x.Offline})
 		}
 		break
+	}
+	// A person bound to one here (docs/link.md "账号绑定"): that one's computers here too.
+	if _, ok := s.boundOf(ident.PersonOf(o.App, o.Login)); ok && o.Login != "" {
+		for _, x := range s.usable(caller{Identity: o, agent: true, session: id}) {
+			out = append(out, assemble.Computer{Name: place.At(x.Name, s.ownName()), OS: x.OS, Offline: x.Offline})
+		}
 	}
 	return cmp.Or(o.Name, o.Login), out, true
 }

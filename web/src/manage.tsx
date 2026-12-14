@@ -53,7 +53,7 @@ import { BetaSwitch, SyncSwitch, SignOut, UpdateItem } from "./system";
 import { GitHubFold, GitHubWho, githubQ } from "./github";
 import { t, useLang } from "./i18n";
 import { PublicAccessView, PublicLine, publicQ, usePublic } from "./publicaccess";
-import { Block, Field, SureFoot, Unfold } from "./rows";
+import { Block, Field, FIELD_LINE, SureFoot, Unfold } from "./rows";
 import { ProgramRow, usePrograms } from "./programrow";
 import { StorageRows, storageQ } from "./storage";
 import { ahead, useAhead } from "./prefetch";
@@ -65,7 +65,7 @@ import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
 import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
-import { agentName, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PHONE, ServerFace, SureKey, Switch, Tip, useMedia } from "./ui";
+import { agentName, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, useSure } from "./ui";
 import { useQuery } from "./api/query";
 import { AccessFields, AccessPopover, canEditAccess, grantOfTier, LinkGroupPicker, LoginAccess, tierLabel } from "./guest";
 import { Row as ListRow } from "./sidebar";
@@ -78,7 +78,7 @@ import { FaceShapeRows, SizeRows } from "./looks";
 import { setFun, useFun } from "./fun";
 import { setQuickQuote, useQuickQuote } from "./quickquote";
 import { oldText } from "./nodebadge";
-import { loginID, personPattern } from "./who";
+import { loginID, personPattern, useBinds } from "./who";
 
 /** Where a secret made here (an invite's link) shows. */
 const HERE = "manage";
@@ -1772,6 +1772,8 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
       {face.crop}
       {face.input}
 
+      {peer && <MyAccount peer={peer.id} />}
+
       {(l || (peer && master && !!source)) && (
         <Block title={t("link.connection")}>
           {l && (
@@ -1886,6 +1888,46 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
         peer && me?.admin && <SureFoot label={t("apps.delete")} sure={t("term.revokeSure")} run={() => void revoke(qc, peer.id, peer.name)} />
       )}
     </div>
+  );
+}
+
+/** 我的账号 (docs/link.md "账号绑定"): this login's pair with a login of the peer, once bound: its
+ *  row, whose name and whose face it shows (one setting, the same on both nodes; the only place
+ *  to choose), 解绑. */
+function MyAccount({ peer }: { peer: string }) {
+  const me = useMe().data;
+  const own = useApps().data?.ownName ?? "";
+  const b = useBinds().find((x) => x.here === me?.id && x.peer === peer && x.state === "bound");
+  const sure = useSure(() => b && void api.dropBind(b.there).catch((e) => toast(t("guest.failed"), { error: true, description: errText(e) })));
+  if (!me || !b) return null;
+  const sides = [
+    { value: me.node, label: own || me.node },
+    { value: b.peer, label: b.peerName },
+  ];
+  const set = (looks: { nameNode?: string; faceNode?: string }) => void api.bindLooks({ there: b.there, ...looks }).catch((e) => toast(t("guest.failed"), { error: true, description: errText(e) }));
+  return (
+    <Block title={t("bind.account")}>
+      <ItemRow
+        id={`bind:${b.there}`}
+        face={<Avatar src={b.avatar} name={b.name} size={FACE} pattern={b.here} />}
+        name={<span className="truncate">{b.name}</span>}
+        line={<span className="truncate">{t("bind.with", { node: b.peerName, name: b.thereName })}</span>}
+      />
+      <Field label={t("bind.name")}>
+        <Pills label={t("bind.name")} value={b.nameNode || me.node} onChange={(nameNode) => set({ nameNode })} options={sides} />
+      </Field>
+      <Field label={t("bind.face")}>
+        <Pills label={t("bind.face")} value={b.faceNode || me.node} onChange={(faceNode) => set({ faceNode })} options={sides} />
+      </Field>
+      <button
+        type="button"
+        onClick={sure.press}
+        onBlur={sure.disarm}
+        className={cn(FIELD_LINE, "w-full text-sm text-err", sure.armed && "g-picked")}
+      >
+        {sure.armed ? t("bind.unbindSure") : t("bind.unbind")}
+      </button>
+    </Block>
   );
 }
 

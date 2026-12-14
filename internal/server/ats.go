@@ -59,7 +59,18 @@ func (s *Server) persons() []person {
 			out = append(out, person{member: s.loginID(l.App, l.ID), app: l.App, login: l.ID, id: s.botUser(l.App, l.ID), name: name})
 		}
 	}
-	return out
+	// A bound pair is one person (docs/link.md "账号绑定"): its login here, by the name it shows.
+	one := out[:0]
+	for _, p := range out {
+		if b, ok := s.boundOf(p.member); ok {
+			if p.member == b.There {
+				continue
+			}
+			p.name, _ = s.bindShown(b)
+		}
+		one = append(one, p)
+	}
+	return one
 }
 
 // sees: p sees channel ch; in: it is one of its people too.

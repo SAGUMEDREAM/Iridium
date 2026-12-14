@@ -1547,6 +1547,7 @@ export const zh = {
   "link.otherPeerMembers": "其他人",
   "link.grantMember": "设权限",
   "link.inheritsRule": "同所有人",
+  "bind.confirm": "确认",
   "bind.me": "这是我",
   "bind.note": "两边显示为同一人，权限各取高档",
   "bind.send": "发送",

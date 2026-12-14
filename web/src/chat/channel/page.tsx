@@ -79,7 +79,7 @@ import { useOver } from "../../keepover";
 import { runsAhead, ScriptMenu, ScriptPop, useScripts, type ScriptPage } from "./script";
 import { useFacePop } from "../facepop";
 import { farNode, isFar } from "../../node";
-import { agentID, CAN_ALL, CAN_NONE, canOf, localSession, personPattern, recordID, recordOf, who as whoIs, type Can } from "../../who";
+import { agentID, CAN_ALL, CAN_NONE, canOf, localSession, pairOf, personPattern, recordID, recordOf, who as whoIs, type Can } from "../../who";
 import { nodeRowOf, nodeRowsRead, useNodeRow } from "../../noderows";
 import { useNodeName } from "../../nodebadge";
 
@@ -847,7 +847,7 @@ export function AgentBars({ a, st, can = CAN_ALL }: { a: AgentRow; st?: LiveSess
 export const SHOW_READS: boolean = false;
 
 export function ReadMarks({ readers, agents }: { readers: Reader[]; agents: AgentRow[] }) {
-  const nameOf = (r: Reader) => r.nick || r.name || r.member;
+  const nameOf = (r: Reader) => pairOf(r.member)?.name || r.nick || r.name || r.member;
   const names = readers.map(nameOf).join(t("channel.event.sep"));
   // Each its own face (an agent's, a login's avatar), as beside what it says.
   const face = (r: Reader, size: number) => <MemberFace member={r.member} name={nameOf(r)} agent={r.agent ?? agents.find((x) => x.member === r.member)?.agent} size={size} />;
