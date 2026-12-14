@@ -100,7 +100,7 @@ test("the board: a card's chip dragged saves the role's effort at once, put back
   expect(patched).toHaveBeenCalledWith("r1", { effort: "high" });
   // Shown before the answer; the card not opened.
   expect(card.textContent).toContain(t("effort.high"));
-  expect(host.querySelector("section")).not.toBeNull();
+  expect(host.querySelector(".role-grid")).not.toBeNull();
   await act(async () => answer(roles[0]!));
   await settle();
   expect(queryClient.getQueryData<Role[]>(["roles", 0])![0]!.effort).toBe("high");

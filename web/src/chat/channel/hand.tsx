@@ -765,13 +765,14 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const [there, setThere] = useState(show);
   if (show && !there) setThere(true);
 
-  // Read name pool for the channel's own node (and for any far node currently drilled or being named).
+  // The names held: the channel's own node's pool, and each far node's with a card in the hand or
+  // drilled into or being named, read as the hand shows (a card's 已占用 right at its first draw).
   const basePoolNode = far ? farNode(channel) : undefined;
   const localPool = useQuery({ ...namePoolQ(basePoolNode), enabled: there && (far || canReadPool), placeholderData: keepPreviousData }).data;
   const activeFarPoolNode = naming?.node || (drill.level !== "recommended" && drill.node ? drill.node : undefined);
-  const farPool = useQuery({ ...namePoolQ(activeFarPoolNode), enabled: there && !!activeFarPoolNode && canReadPool, placeholderData: keepPreviousData }).data;
-  const poolFor = (node?: string): NamePool | undefined =>
-    node ? (node === activeFarPoolNode ? farPool : qc.getQueryData<NamePool>(namePoolQ(node).queryKey)) : localPool;
+  const farPoolNodes = [...new Set([activeFarPoolNode, ...cards.map((c) => c.node?.id)])].filter((n): n is string => !!n && n !== basePoolNode);
+  const farPools = useQueries({ queries: farPoolNodes.map((n) => ({ ...namePoolQ(n), enabled: there && canReadPool, placeholderData: keepPreviousData })) });
+  const poolFor = (node?: string): NamePool | undefined => (!node || node === basePoolNode ? localPool : (farPools[farPoolNodes.indexOf(node)]?.data as NamePool | undefined));
 
   // If the card being named was unpicked or vanished, leave naming mode cleanly.
   const namingTarget = naming ? cards.find((c) => c.key === naming.cardKey) : undefined;
@@ -1782,7 +1783,6 @@ function NameHandCard({ entry, current, phone, onPick }: { entry: NamePoolEntry;
         {monogram}
       </span>
       <span className={cn("relative block shrink-0 truncate font-semibold", phone ? "text-[14px] leading-4.5" : "text-[15px] leading-5")}>{entry.name}</span>
-      <small className="relative mt-0.5 block min-h-4 truncate text-[11.5px] leading-4 text-ink-3">{entry.builtin ? "" : t("names.custom")}</small>
       <span className="relative mt-2 flex min-h-5 items-center gap-1">
         {current && <span className="rounded-full bg-fill-2 px-1.5 py-0.5 text-[10.5px] font-medium text-ink">{t("hand.current")}</span>}
       </span>

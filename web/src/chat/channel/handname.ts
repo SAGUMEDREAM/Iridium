@@ -42,16 +42,14 @@ function hash(s: string, seed: number): number {
   return h >>> 0;
 }
 
-/** The names a card may take in hand, at most most: its name now first (current), then the ones
- *  added, then built-in ones in an order seed gives (another seed, another draw). own: the card's
- *  own reserved name; taken: the other picked cards' names (any case). */
+/** The names a card may take in hand, at most most: its name now first (current), then the rest
+ *  in an order seed gives (another seed, another draw). own: the card's own reserved name; taken:
+ *  the other picked cards' names (any case). */
 export function handNameCandidates(pool: NamePool | undefined, own: string | undefined, taken: ReadonlySet<string>, current?: string, most = 24, seed = 0): NamePoolEntry[] {
   const free = freeNames(pool, own, taken);
   const now = free.filter((e) => norm(e.name) === norm(current));
-  const rest = free.filter((e) => !now.includes(e));
-  const added = rest.filter((e) => !e.builtin);
-  const builtin = rest.filter((e) => e.builtin).sort((a, b) => hash(a.name, seed) - hash(b.name, seed));
-  return [...now, ...added, ...builtin].slice(0, most);
+  const rest = free.filter((e) => !now.includes(e)).sort((a, b) => hash(a.name, seed) - hash(b.name, seed));
+  return [...now, ...rest].slice(0, most);
 }
 
 /** More free names there are than most: another draw of them may be asked for. */

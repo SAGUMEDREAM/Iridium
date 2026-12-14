@@ -1,7 +1,7 @@
-// The roles' page's parts (roleboard.tsx, namepool.tsx): the strip of cards, its heading and
-// filters, the + card, a card's page and its lines.
+// The roles' page's parts (roleboard.tsx): the cards' heading and filters, the + card, a card's
+// page and its lines.
 import { ChevronLeft, LockKeyhole, Plus } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "./i18n";
 import { asDataURL, FacePick, shrink } from "./facepick";
 import { Crop } from "./profile";
@@ -12,9 +12,9 @@ import { cn, PHONE, useMedia } from "./ui";
 /** A card's paper: the hand's, its shadow. */
 const SHEET = "relative flex aspect-[152/208] min-w-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink";
 export const PAPER = `${SHEET} shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]`;
-/** A card on the strip: a soft shade off its left edge onto the card it lies on; raised a little
- *  as it is pointed at or focused, in place (transform only, still under the card after it). */
-export const LIFT = `${SHEET} outline-none select-none transition-[transform,box-shadow] duration-(--dur-2) ease-(--ease-out) shadow-[-5px_0_12px_-4px_rgba(0,0,0,0.14),0_3px_10px_rgba(0,0,0,0.1),0_0_0_0.5px_var(--edge)] hover:-translate-y-1 hover:shadow-[-6px_0_14px_-4px_rgba(0,0,0,0.16),0_10px_24px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]`;
+/** A card on the page: PAPER's shadow; raised a little as it is pointed at or focused, in place
+ *  (transform only), its shadow deeper. */
+export const LIFT = `${SHEET} outline-none select-none transition-[transform,box-shadow] duration-(--dur-2) ease-(--ease-out) shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] hover:-translate-y-1 hover:shadow-[0_10px_24px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]`;
 /** A card that is a key itself, focused: raised, ringed. */
 export const LIFT_KEY = "focus-visible:-translate-y-1 focus-visible:ring-2 focus-visible:ring-ink/30";
 /** A card whose key is over it (RoleCardKey), that key focused: the same; its words let a pointer
@@ -22,40 +22,7 @@ export const LIFT_KEY = "focus-visible:-translate-y-1 focus-visible:ring-2 focus
 export const LIFT_UNDER =
   "has-[>button:focus-visible]:-translate-y-1 has-[>button:focus-visible]:ring-2 has-[>button:focus-visible]:ring-ink/30 [&>:not(button)]:pointer-events-none";
 
-export function CardStrip({ label, left, children }: { label: string; left: RefObject<number>; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const box = ref.current!;
-    box.scrollLeft = left.current;
-    const wheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX) || !e.deltaY) return;
-      if (box.scrollWidth <= box.clientWidth) return;
-      const delta = e.deltaY * (e.deltaMode === 1 ? 20 : e.deltaMode === 2 ? box.clientWidth : 1);
-      const before = box.scrollLeft;
-      box.scrollLeft += delta;
-      if (box.scrollLeft !== before) e.preventDefault();
-    };
-    box.addEventListener("wheel", wheel, { passive: false });
-    return () => box.removeEventListener("wheel", wheel);
-  }, [left, ref]);
-  return (
-    <div
-      ref={ref}
-      role="region"
-      aria-label={label}
-      onScroll={(e) => {
-        left.current = e.currentTarget.scrollLeft;
-      }}
-      className="role-strip no-bar flex shrink-0 items-start gap-3 overflow-x-auto overscroll-x-contain scroll-px-4 px-4 pt-1 pb-5 pointer-coarse:snap-x pointer-coarse:snap-proximity @[520px]:scroll-px-6 @[520px]:px-6"
-    >
-      {children}
-    </div>
-  );
-}
-
-export const stack = "flex w-max items-center [&>*+*]:-ml-(--over)";
-export const slot = "h-(--card-h) w-(--card-w) shrink-0 snap-start";
-/** Categories stay visible while the cards scroll beneath them. */
+/** The cards' heading and filters: kept at the top, the cards scrolling under it. */
 export function DeckHeading({
   label,
   count,
@@ -90,7 +57,7 @@ export function DeckHeading({
       <div
         className="no-bar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overscroll-x-contain py-1"
         role="group"
-        aria-label={label + " " + t("names.group")}
+        aria-label={label + " " + t("role.filters")}
         ref={nav}
         onWheel={(e) => {
           if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
@@ -127,7 +94,7 @@ export function NewCard({ label, small, onClick }: { label: string; small: boole
       className={cn(
         LIFT,
         LIFT_KEY,
-        "h-(--card-h) w-[calc(var(--card-w)*0.74)] shrink-0 snap-start items-center justify-center gap-3 bg-[color-mix(in_srgb,var(--run)_8%,var(--paper))] text-[color-mix(in_srgb,var(--run)_64%,var(--ink))] disabled:bg-fill disabled:text-ink-3",
+        "h-(--card-h) w-[calc(var(--card-w)*0.74)] shrink-0 items-center justify-center gap-3 bg-[color-mix(in_srgb,var(--run)_8%,var(--paper))] text-[color-mix(in_srgb,var(--run)_64%,var(--ink))] disabled:bg-fill disabled:text-ink-3",
       )}
     >
       <Icon size={small ? 28 : 34} strokeWidth={1.5} />
@@ -199,7 +166,7 @@ export function usePortrait(avatar: string | undefined, fallback: ReactNode, sav
   return { editor, face, pending: busy || !!picture };
 }
 
-/** The page of one role, or of one being made (or the names': no card). A computer's: back at the
+/** The page of one role, or of one being made. A computer's: back at the
  *  top left, the large card at the left, what it is at its right, the name its first line. A phone's (kumo, 2026-12-08: the
  *  large card took half the screen, the name twice): head (a small face and the name as a title)
  *  over one column of the lines; the phone's band over the window is back. */

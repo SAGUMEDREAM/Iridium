@@ -1444,22 +1444,21 @@ html[data-slicing="1"] * {
   }
 }
 
-/* The collapsed phone window reserves space below both strips for the dock. */
+/* The collapsed phone window: the cards a size smaller, their rows closer. */
 @media (max-width: 519px), (max-width: 767px) and (max-aspect-ratio: 4/5) {
   .win:not([data-maximized]) .role-decks {
     --card-h: clamp(132px, calc((var(--phone-panel-h) - var(--phone-stage-foot) - 196px) / 2), 154px);
-    gap: 0;
     padding-block: 0;
   }
-  .win:not([data-maximized]) .role-strip { padding-block: 4px 8px; gap: 10px; }
+  .win:not([data-maximized]) .role-grid { padding-block: 4px 8px; gap: 10px; }
   .win:not([data-maximized]) .role-heading { min-height: 26px; font-size: 14px; }
   @media (max-height: 810px) {
     .win:not([data-maximized]) .role-decks {
       --card-h: clamp(108px, calc((var(--phone-panel-h) - var(--phone-stage-foot) - 190px) / 2), 132px);
     }
-    .win:not([data-maximized]) .role-strip { padding-block: 3px 5px; }
-    .win:not([data-maximized]) .role-strip .role-card { padding-block: 5px; }
-    .win:not([data-maximized]) .role-strip .role-face { width: 28px; height: 28px; }
+    .win:not([data-maximized]) .role-grid { padding-block: 3px 5px; }
+    .win:not([data-maximized]) .role-grid .role-card { padding-block: 5px; }
+    .win:not([data-maximized]) .role-grid .role-face { width: 28px; height: 28px; }
   }
 }
 

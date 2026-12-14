@@ -8,7 +8,6 @@ import { api, ApiError, queryClient } from "../src/api/client";
 import type { AgentChoices, AgentInfo, Role } from "../src/api/types.gen";
 import { setLang, t } from "../src/i18n";
 import { SettingsWindow } from "../src/manage";
-import { namePoolQ } from "../src/namepoolopen";
 import { RoleBoard } from "../src/roleboard";
 import { farKindsUsedQ, farRolesQ, picked } from "../src/roles";
 import { openRoles, roleShown, showRole } from "../src/rolesopen";
@@ -262,38 +261,30 @@ test("a role card's effort: its own, not the level last picked for its model", (
   }
 });
 
-test("the names: one line of counts, its page every name in use and free, to add and take an added one away", async () => {
-  const pool = (extra: string[]) => ({
-    entries: [{ name: "Aki", builtin: true }, { name: "Sora", builtin: true, active: true }, ...extra.map((name) => ({ name }))],
-    total: 2 + extra.length,
-    active: 1,
-    free: 1 + extra.length,
-  });
-  queryClient.setQueryData(namePoolQ().queryKey, pool(["Kuro"]));
-  const added = vi.spyOn(api, "addNamePool").mockResolvedValue({ added: 1, total: 4, free: 3 } as never);
-  const removed = vi.spyOn(api, "removeNamePool").mockResolvedValue({ removed: 1, total: 2, free: 1 } as never);
-  vi.spyOn(api, "namePool").mockResolvedValue(pool(["Kuro"]) as never);
+test("the cards: in rows that wrap down the page, the + card last; no names' line", () => {
+  vi.spyOn(api, "namePool").mockRejectedValue(new Error("not asked"));
   const host = draw(<RoleBoard />);
-  const line = [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith(t("names.pool")))!;
-  expect(line.textContent).toContain(`${t("names.builtin")} 2`);
-  expect(line.textContent).toContain(`${t("names.custom")} 1`);
-  expect(line.textContent).toContain(`${t("names.free")} 2`);
-  press(line);
-  expect(roleShown()).toBe("names");
-  // Every name is listed; only an added one can be taken away.
-  expect(host.textContent).toContain("Kuro");
-  expect(host.textContent).toContain("Aki");
-  expect(host.textContent).toContain("Sora");
-  expect(host.querySelector(`button[aria-label="${t("names.remove", { name: "Aki" })}"]`)).toBeNull();
-  // 添加 unfolds the field.
-  press([...host.querySelectorAll("button")].find((b) => b.getAttribute("aria-expanded") === "false")!);
-  const field = host.querySelector<HTMLInputElement>(`input[aria-label="${t("names.add")}"]`)!;
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "Mio, Rin");
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await act(async () => [...host.querySelectorAll("button")].filter((b) => b.textContent === t("names.add")).at(-1)!.click());
-  expect(added).toHaveBeenCalledWith({ names: ["Mio", "Rin"] }, undefined);
-  await act(async () => host.querySelector<HTMLButtonElement>(`button[aria-label="${t("names.remove", { name: "Kuro" })}"]`)!.click());
-  expect(removed).toHaveBeenCalledWith(["Kuro"], undefined);
+  const grid = host.querySelector<HTMLElement>(`[role="region"][aria-label="${t("role.templates")}"]`)!;
+  expect(grid.className).toContain("flex-wrap");
+  expect(grid.className).not.toContain("overflow-x");
+  const cells = [...grid.children] as HTMLElement[];
+  expect(cells.map((c) => c.dataset.flip)).toEqual(["r1", "r2", "r3", "+"]);
+  expect(cells.at(-1)!.textContent).toBe(t("role.new"));
+  expect(host.textContent).not.toContain("名称池");
+  expect(api.namePool).not.toHaveBeenCalled();
+});
+
+test("another filter: its cards from the top; back from a card, the cards as they were scrolled", () => {
+  const host = draw(<RoleBoard />);
+  const list = () => host.querySelector<HTMLElement>(".role-grid")!.parentElement!;
+  list().scrollTop = 120;
+  list().dispatchEvent(new Event("scroll"));
+  press(host.querySelector('button[aria-label="Tester"]')!);
+  act(() => showRole(""));
+  expect(list().scrollTop).toBe(120);
+  press([...host.querySelectorAll("button")].find((b) => b.textContent === "Codex")!);
+  expect(list().scrollTop).toBe(0);
+  press(host.querySelector('button[aria-label="Planner"]')!);
+  act(() => showRole(""));
+  expect(list().scrollTop).toBe(0);
 });
