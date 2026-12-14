@@ -103,8 +103,8 @@ var accessTable = map[string]accessRow{
 	"GET internal/link/confirm":                      {who: "HMDSGN"},
 	"POST internal/link/confirm":                     {who: "HMDSGN"},
 	"GET internal/link/access":                       {},
-	"GET internal/link/sessions":                     {who: "LKR"},                                   // another Iridium's own TOKEN only
-	"GET internal/link/peer":                         {who: "LKR"},                                   // another Iridium's own TOKEN only
+	"GET internal/link/sessions":                     {who: "LKR"},                                    // another Iridium's own TOKEN only
+	"GET internal/link/peer":                         {who: "LKR"},                                    // another Iridium's own TOKEN only
 	"GET internal/channels/{id}/avatar":              {who: "HMDSGAPLKR", nf: true, agents: "DGAPLK"}, // an agent of A: its face
 	"PUT internal/channels/{id}/avatar":              {who: "HMDSGALK"},
 	"DELETE internal/channels/{id}/avatar":           {who: "HMDSGALK"},
@@ -144,13 +144,13 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/roles/{id}":                     {who: "HMDSL", nf: true},
 	"GET internal/roles/{id}/avatar":                 {who: "HMDSGNAPLKR", nf: true},
 	"GET internal/personas":                          {who: "HMDSGNALK"},
-	"POST internal/guilds":                           {who: "HMS", skip: true},      // not there without folder discovery (tests): TestCreateGuild
+	"POST internal/guilds":                           {who: "HMS", skip: true},       // not there without folder discovery (tests): TestCreateGuild
 	"GET internal/guilds/{id}/avatar":                {who: "HMDSGAPLK", skip: true}, // requires discovery; TestLogicalGuild
 	"PUT internal/guilds/{id}/avatar":                {who: "HMDS", skip: true},
 	"DELETE internal/guilds/{id}/avatar":             {who: "HMDS", skip: true},
 	"PATCH internal/guilds/{id}":                     {who: "HMDS", skip: true}, // not there without folder discovery (tests): manages() refuses the rest; Path stays bash-only
 	"PUT internal/guilds/order":                      {who: "HMDS", skip: true}, // not there without folder discovery (tests): manages() refuses the rest
-	"GET internal/guilds/{id}/voice":                 {who: "HMS", skip: true}, // no folder group here to see
+	"GET internal/guilds/{id}/voice":                 {who: "HMS", skip: true},  // no folder group here to see
 	"GET internal/guilds/{id}/voice/members":         {who: "HMS", skip: true},
 
 	// Sessions, by a channel's id: a guest reads the channel it enters and adds a file.
@@ -291,6 +291,8 @@ var accessTable = map[string]accessRow{
 	"POST internal/harness":                           {who: "HM"},
 	"GET internal/settings":                           {who: "HMS"},
 	"PUT internal/settings":                           {who: "HMS", skip: true},
+	"POST internal/utils/names/groups":                {who: "HMDSL", body: `{"name":"Cast","mode":"pick"}`},
+	"DELETE internal/utils/names/groups":              {who: "HMDSL", body: `{"name":"Cast"}`},
 	"GET internal/utils/names":                        {who: "HMDSL"},
 	"POST internal/utils/names":                       {who: "HMDSL", body: `{"names":["TestPoolName"]}`},
 	"DELETE internal/utils/names":                     {who: "HMDSL", body: `{"names":["TestPoolName"]}`},

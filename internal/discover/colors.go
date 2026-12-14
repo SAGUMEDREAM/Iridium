@@ -2,15 +2,12 @@ package discover
 
 import (
 	"errors"
-	"slices"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 )
 
-// ErrColor is a colour tag that is none of api.Colors.
+// ErrColor is an invalid colour tag.
 var ErrColor = errors.New("not a colour tag")
-
-func validColor(c api.Color) bool { return c == "" || slices.Contains(api.Colors, c) }
 
 // dropStaleColors takes off the tags in a colour no longer offered (gray, the user, 2026-11-06).
 func (x *Index) dropStaleColors() {

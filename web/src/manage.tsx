@@ -23,7 +23,6 @@ import {
   Plus,
   RefreshCw,
   Server,
-  Sparkles,
   Trash2,
   Users,
   type LucideIcon,
@@ -88,9 +87,8 @@ const HERE = "manage";
  *  you; 外观, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 电脑, 凭据; then 成员, Bot, Link.
  *  What a page lists, opened, is a page of its own: "l:" a login, "i:" an invite, "p:" an app,
  *  "k:" a Link out to another Iridium, "c:" a computer, or a form making one (NEW_*). */
-type Top = "me" | "looks" | "cache" | "app" | "ir" | "roles" | "names" | "agents" | "managed" | "requests" | "machines" | "secrets" | "members" | "apps";
+type Top = "me" | "looks" | "cache" | "app" | "ir" | "roles" | "agents" | "managed" | "requests" | "machines" | "secrets" | "members" | "apps";
 const AgentsBoardLazy = lazy(() => import("./agentsboard").then((m) => ({ default: m.AgentsBoard })));
-const NamePoolBoardLazy = lazy(() => import("./namepool").then((m) => ({ default: m.NamePoolBoard })));
 const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
 const NEW_APP = "new:app";
@@ -177,7 +175,6 @@ export function SettingsWindow({
   if (appState) tops.push("app");
   if (manages || bash || !!installHow) tops.push("ir");
   if (seesRoles) tops.push("roles");
-  if (hasAll) tops.push("names");
   if (bash) tops.push("agents");
   if (me) tops.push("managed");
   if (bash || manages) {
@@ -346,8 +343,7 @@ export function SettingsWindow({
               bash && update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
               me?.local && me?.admin ? () => void qc.prefetchQuery(publicQ) : undefined,
             )}
-          {seesRoles && row("roles", icon(IdCard, "roles"), t("role.title"), n(roles.length), rolesBoardAhead)}
-          {hasAll && row("names", icon(Sparkles, "names"), t("names.title"), undefined, namePoolAhead)}
+          {seesRoles && row("roles", icon(IdCard, "roles"), hasAll ? t("role.board") : t("role.title"), n(roles.length), rolesBoardAhead)}
           {bash && row("agents", icon(Cpu, "agents"), "Harness", n(kinds.filter((x) => !x.missing).length))}
           {me && row("managed", icon(Bot, "managed"), t("managed.title"), undefined, agentsAhead)}
         </Group>
@@ -418,8 +414,6 @@ export function SettingsWindow({
       <IrPage />
     ) : cur === "roles" ? (
       <RolesPage />
-    ) : cur === "names" ? (
-      <NamePoolPage close={onClose} />
     ) : cur === "agents" ? (
       <AgentsPage computers={all} storage={() => open("storage")} />
     ) : cur === "storage" && isMaster(me) ? (
@@ -570,7 +564,6 @@ const tone = (h: number, c = 0.12) => `oklch(0.66 ${c} ${h})`;
 const TONES: Record<Exclude<Top, "me">, string> = {
   ir: tone(255, 0.06),
   roles: tone(10),
-  names: tone(45),
   machines: tone(230),
   agents: tone(295),
   managed: tone(275),
@@ -650,24 +643,29 @@ function RolesPage() {
   const readOnly = peer ? !peer.linkGrant?.admin : !me?.admin;
   const offeredAgents = peer ? ([...new Set(peer.shares ?? [])] as Agent[]) : undefined;
   useEffect(() => {
-    for (const p of peers) void qc.prefetchQuery(farRolesQ(p.id));
-  }, [peers.map((p) => p.id).join(","), qc]);
+    for (const p of peers) {
+      void qc.prefetchQuery(farRolesQ(p.id));
+      if (p.linkGrant?.all || p.linkGrant?.admin) namePoolAhead(p.id);
+    }
+  }, [peers.map((p) => [p.id, p.linkGrant?.all, p.linkGrant?.admin].join(":")).join(","), qc]);
+  const showPool = peer ? !!(peer.linkGrant?.all || peer.linkGrant?.admin) : canUseAll(me);
   const switchNode = (next: string) => {
     showRole("");
     setNode(next);
   };
   return (
     <RoleBoard
+      key={activeNode}
       node={activeNode || undefined}
+      showPool={showPool}
       readOnly={readOnly}
       offeredAgents={offeredAgents}
-      header={(count) => (
+      header={() => (
         <Head
           bleed
           name={
             <h2 className="m-0 flex items-baseline gap-2.5 text-inherit leading-inherit font-inherit">
-              {t("role.title")}
-              {count > 0 && <span className="text-sm font-normal text-ink-3 tabular-nums">{count}</span>}
+              {showPool ? t("role.board") : t("role.title")}
               {readOnly && <span className="text-xs font-normal text-ink-3">{t("role.readOnly")}</span>}
             </h2>
           }
@@ -865,37 +863,6 @@ function CachePage() {
           <CacheRows />
         </div>
       </Block>
-    </div>
-  );
-}
-
-function NamePoolPage({ close }: { close?: () => void }) {
-  const canEdit = !!useMe().data?.admin;
-  const [adding, setAdding] = useState(false);
-  return (
-    <div className="flex flex-col">
-      <Head
-        name={t("names.title")}
-        keys={
-          canEdit ? (
-            <button
-              type="button"
-              onClick={() => setAdding((v) => !v)}
-              aria-expanded={adding}
-              className={cn(
-                "g-press inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2.5 text-sm text-ink-2 hover:g-picked hover:text-ink pointer-coarse:h-9",
-                adding && "g-picked text-ink",
-              )}
-            >
-              <Plus size={15} aria-hidden />
-              {t("names.add")}
-            </button>
-          ) : undefined
-        }
-      />
-      <Suspense fallback={<p className="py-10 text-center text-sm text-ink-3">{t("msg.loading")}</p>}>
-        <NamePoolBoardLazy close={close} adding={canEdit && adding} setAdding={setAdding} />
-      </Suspense>
     </div>
   );
 }

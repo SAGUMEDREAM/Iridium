@@ -90,7 +90,7 @@ func (s *Store) clearingNames(f func(*nameTx) error) error {
 	return err
 }
 
-// NameRevision changes when a restore or upgrade clears a cached name.
+// NameRevision changes when a pool assignment, restore or upgrade changes a cached name.
 func (s *Store) NameRevision() uint64 { return s.nameRevision.Load() }
 
 // clearName releases only this agent's occurrences of a conflicting name.

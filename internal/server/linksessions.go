@@ -174,7 +174,9 @@ func (s *Server) linkSessions(w http.ResponseWriter, r *http.Request) {
 // ServeSessions serves link l's Iridium (B) its calls of the sessions this one runs for it.
 func (x linkLocal) ServeSessions(ctx context.Context, l serverlink.Link, c sessions.Conn) error {
 	s := x.s
-	err := sessions.Serve(ctx, c, localSessions{Manager: s.m, s: s}, s.feed, s.hub, linkPeer{s: s, l: l}, s.self, s.logf)
+	peer := linkPeer{s: s, l: l}
+	local := localSessions{Manager: s.m, s: s, allowsRole: func(r store.Role) bool { return linkOffersAgent(peer.now(), r.Agent) }}
+	err := sessions.Serve(ctx, c, local, s.feed, s.hub, peer, s.self, s.logf)
 	s.stood(l.App, nil, err)
 	return err
 }
@@ -517,6 +519,7 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		// as they list the roles, readsChoices), of the kind shared, in that folder at this
 		// computer; nothing of B's place (its session, workspace, channel). Its name and card are
 		// here, where it runs (docs/link.md).
+		start.UsedColors = o.UsedColors
 		start.Agent, start.Computer, start.Cwd, start.ForChannel = api.Agent(off.Agent), gate.HostID, cwd, true
 		start.Caller, start.Workspace, start.Members, start.Node, start.Text = "", 0, nil, "", ""
 		host := caller{Identity: gate.HostIdentity}

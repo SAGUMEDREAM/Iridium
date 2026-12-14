@@ -3,23 +3,18 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"math/rand/v2"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/deliver"
+	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 )
-
-// NamePoolEntry is one name in the node's automatic naming pool.
-// Scopes is empty for universal names ("*"), or holds agent names ("claude") and/or
-// agent/model patterns ("agy/gemini-*", "claude/opus").
-type NamePoolEntry struct {
-	Name      string
-	Scopes    []string
-	CreatedAt int64
-	UsedEver  bool
-}
 
 const defaultPoolNames = "Aki Akane Anzu Aoi Aya Botan Chie Chise Ema Emi En Fumi Fuyu Hana Haru Hina Hiro Hoshi Iori Itsuki Izumi Jun Kaede Kai Kana Kei Ken Kiri Kiyo Koto Kou Kuro Mai Maki Masa Mei Mika Mina Mio Mirai Mitsu Momiji Nagi Nao Natsu Nene Noa Rei Ren Riku Rin Rina Ritsu Rui Ryo Sakura Saki Sena Shima Shin Shun Sora Sumire Taki Tama Tetsu Toki Tsubaki Umi Wakaba Yoru Yui Yuki Yuna Zen"
 
@@ -60,61 +55,110 @@ func NormalizeScopes(scopes []string) []string {
 	return out
 }
 
-// NamePool lists every entry in the pool ordered alphabetically (case-insensitive).
-func (s *Store) NamePool() ([]NamePoolEntry, error) {
-	rows, err := s.db.Query(`SELECT name, scopes, created_at, used_ever FROM name_pool ORDER BY name COLLATE NOCASE`)
+type poolReader interface {
+	Query(string, ...any) (*sql.Rows, error)
+}
+
+func poolGroups(q poolReader) ([]api.NamePoolGroup, error) {
+	rows, err := q.Query(`SELECT name,mode,duplicate FROM name_pool_groups ORDER BY name COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []NamePoolEntry
+	var groups []api.NamePoolGroup
 	for rows.Next() {
-		var e NamePoolEntry
-		var raw string
-		var used int
-		if err := rows.Scan(&e.Name, &raw, &e.CreatedAt, &used); err != nil {
+		var g api.NamePoolGroup
+		if err := rows.Scan(&g.Name, &g.Mode, &g.Duplicate); err != nil {
 			return nil, err
 		}
-		_ = json.Unmarshal([]byte(raw), &e.Scopes)
-		e.UsedEver = used != 0
-		out = append(out, e)
+		groups = append(groups, g)
+	}
+	return groups, rows.Err()
+}
+
+// SetPoolGroup creates a group or changes just the given rules.
+func (s *Store) SetPoolGroup(g api.NamePoolGroup) error {
+	_, err := s.db.Exec(`INSERT INTO name_pool_groups(name,mode,duplicate)
+        VALUES (?1,coalesce(nullif(?2,''),'auto'),coalesce(nullif(?3,''),'unique'))
+        ON CONFLICT(name) DO UPDATE SET mode=coalesce(nullif(?2,''),mode), duplicate=coalesce(nullif(?3,''),duplicate)`, g.Name, g.Mode, g.Duplicate)
+	return err
+}
+
+// RemovePoolGroup moves its names back to the default group, preserving scope, colour and history.
+func (s *Store) RemovePoolGroup(name string) error {
+	return s.Tx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`UPDATE name_pool SET pool_group='' WHERE pool_group=?`, name); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`DELETE FROM name_pool_groups WHERE name=? AND name<>''`, name)
+		return err
+	})
+}
+
+// NamePool returns the entries and their group rules.
+func (s *Store) NamePool() (api.NamePool, error) {
+	return readPool(s.db)
+}
+
+func readPool(q poolReader) (api.NamePool, error) {
+	groups, err := poolGroups(q)
+	if err != nil {
+		return api.NamePool{}, err
+	}
+	rows, err := q.Query(`SELECT name, scopes, pool_group, color, created_at, used_ever FROM name_pool ORDER BY name`)
+	if err != nil {
+		return api.NamePool{}, err
+	}
+	defer rows.Close()
+	out := api.NamePool{Groups: groups, Entries: []api.NamePoolEntry{}}
+	for rows.Next() {
+		var e api.NamePoolEntry
+		var raw string
+		if err := rows.Scan(&e.Name, &raw, &e.Group, &e.Color, &e.CreatedAt, &e.UsedEver); err != nil {
+			return api.NamePool{}, err
+		}
+		if err := json.Unmarshal([]byte(raw), &e.Scopes); err != nil {
+			return api.NamePool{}, err
+		}
+		out.Entries = append(out.Entries, e)
 	}
 	return out, rows.Err()
 }
 
-// AddNamePool inserts new pool entries or updates scopes of existing entries, preserving used_ever.
-func (s *Store) AddNamePool(items []NamePoolEntry) (added, updated int, err error) {
+// AddNamePool merges supplied fields only. A group named on first use starts as auto/unique.
+func (s *Store) AddNamePool(items []api.NamePoolItem) (added, updated int, err error) {
 	ts := now()
 	err = s.Tx(func(tx *sql.Tx) error {
 		for _, item := range items {
-			name := strings.TrimSpace(item.Name)
-			if name == "" {
-				continue
+			if item.Group != nil && *item.Group != "" {
+				if _, err := tx.Exec(`INSERT OR IGNORE INTO name_pool_groups(name) VALUES(?)`, *item.Group); err != nil {
+					return err
+				}
 			}
-			scopes := NormalizeScopes(item.Scopes)
-			if scopes == nil {
-				scopes = []string{}
+			var scopes any
+			if item.Scopes != nil {
+				b, _ := json.Marshal(append([]string{}, NormalizeScopes(item.Scopes)...))
+				scopes = string(b)
 			}
-			b, _ := json.Marshal(scopes)
-			var exists int
-			if err := tx.QueryRow(`SELECT COUNT(*) FROM name_pool WHERE name = ? COLLATE NOCASE`, name).Scan(&exists); err != nil {
+			res, err := tx.Exec(`INSERT INTO name_pool(name,created_at,scopes,pool_group,color)
+                VALUES(?,?,coalesce(?,'[]'),coalesce(?,''),coalesce(?,''))
+                ON CONFLICT(name) DO NOTHING`, item.Name, ts, scopes, item.Group, item.Color)
+			if err != nil {
 				return err
 			}
-			if exists > 0 {
-				if _, err := tx.Exec(`UPDATE name_pool SET name = ?, scopes = ? WHERE name = ? COLLATE NOCASE`, name, string(b), name); err != nil {
-					return err
-				}
-				updated++
-			} else {
-				if _, err := tx.Exec(`INSERT INTO name_pool (name, scopes, created_at, used_ever) VALUES (?, ?, ?, 0)`, name, string(b), ts); err != nil {
-					return err
-				}
+			if n, _ := res.RowsAffected(); n != 0 {
 				added++
+				continue
 			}
+			if _, err := tx.Exec(`UPDATE name_pool SET name=?1, scopes=coalesce(?2,scopes), pool_group=coalesce(?3,pool_group),
+                color=coalesce(?4,color) WHERE name=?1`, item.Name, scopes, item.Group, item.Color); err != nil {
+				return err
+			}
+			updated++
 		}
 		return nil
 	})
-	return added, updated, err
+	return
 }
 
 // RemoveNamePool deletes matching names from the pool (case-insensitive).
@@ -136,16 +180,6 @@ func (s *Store) RemoveNamePool(names []string) (removed int, err error) {
 		return nil
 	})
 	return removed, err
-}
-
-// MarkPoolUsed marks name as having been used at least once if it exists in the pool.
-func (s *Store) MarkPoolUsed(name string) error {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return nil
-	}
-	_, err := s.db.Exec(`UPDATE name_pool SET used_ever = 1 WHERE name = ? COLLATE NOCASE`, name)
-	return err
 }
 
 // PoolTier classifies how an entry matches (agent, model):
@@ -195,58 +229,150 @@ func matchModelPattern(pattern, model string) bool {
 	return strings.Contains(model, pattern)
 }
 
-// DrawPoolName atomically draws one free name for (agent, model) using inner-to-outer scope
-// priority (model-specific > agent-specific > universal), marks it used_ever = 1, and returns
-// the picked name plus the number of eligible free names remaining after the draw.
-func (s *Store) DrawPoolName(agent, model string) (picked string, remaining int, err error) {
-	err = s.Tx(func(tx *sql.Tx) error {
+// NameRequest assigns a new session's name. Nick is a choice, Preferred a template default.
+type NameRequest struct {
+	Session, Agent, Model string
+	Nick, Preferred       string
+	AvoidColors           map[api.Color]bool
+}
+
+type PoolDraw struct {
+	Name      string
+	Color     api.Color
+	Auto      bool
+	Remaining int
+}
+
+// AssignPoolName selects and claims a name under the same lock as visibility and manual renames.
+func (s *Store) AssignPoolName(req NameRequest) (PoolDraw, error) {
+	var draw PoolDraw
+	err := s.Tx(func(tx *sql.Tx) error {
 		active, err := s.activeNames(tx)
 		if err != nil {
 			return err
 		}
-		taken := map[string]bool{}
+		taken := make(map[string]bool, len(active))
+		member := ident.AgentOf(s.Node(), req.Session)
 		for _, a := range active {
-			taken[strings.ToLower(strings.TrimSpace(a.Name))] = true
+			if a.Member != member {
+				taken[gate.NameKey(a.Name)] = true
+			}
 		}
-		rows, err := tx.Query(`SELECT name, scopes FROM name_pool`)
+		pool, err := readPool(tx)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		var tiers [3][]string
-		for rows.Next() {
-			var name, raw string
-			if err := rows.Scan(&name, &raw); err != nil {
-				return err
-			}
-			if taken[strings.ToLower(name)] || deliver.Reserved(name) || !deliver.NickSyntax(name) {
-				continue
-			}
-			var scopes []string
-			_ = json.Unmarshal([]byte(raw), &scopes)
-			tier := PoolTier(scopes, agent, model)
-			if tier >= 0 && tier < 3 {
-				tiers[tier] = append(tiers[tier], name)
-			}
-		}
-		if err := rows.Err(); err != nil {
+		base, err := chooseName(pool, req, taken, &draw)
+		if err != nil || draw.Name == "" {
 			return err
 		}
-		total := len(tiers[0]) + len(tiers[1]) + len(tiers[2])
-		if total == 0 {
-			return nil
+		return putAgentName(tx, req.Session, draw.Name, base)
+	})
+	if err == nil && draw.Name != "" {
+		s.nameRevision.Add(1)
+	}
+	return draw, err
+}
+
+// Free names precede duplicates across all scopes. Within each scope prefer an unused colour.
+func chooseName(pool api.NamePool, req NameRequest, taken map[string]bool, draw *PoolDraw) (string, error) {
+	rules := map[string]api.NamePoolGroup{}
+	for _, g := range pool.Groups {
+		rules[g.Name] = g
+	}
+	name := req.Nick
+	if name == "" && !taken[gate.NameKey(req.Preferred)] {
+		name = req.Preferred
+	}
+	if name != "" {
+		draw.Name = name
+		occupied := taken[gate.NameKey(name)]
+		for _, e := range pool.Entries {
+			if !strings.EqualFold(name, e.Name) {
+				continue
+			}
+			draw.Color = e.Color
+			if occupied && rules[e.Group].Duplicate == "suffix" {
+				draw.Name = suffixedName(req.Session, name, taken, pool.Entries)
+				if draw.Name != "" {
+					return e.Name, nil
+				}
+			}
+			break
 		}
-		var bucket []string
-		for i := range tiers {
-			if len(tiers[i]) > 0 {
-				bucket = tiers[i]
-				break
+		if occupied || deliver.Reserved(name) {
+			return "", fmt.Errorf("%q: %w", name, ErrNickTaken)
+		}
+		return name, nil
+	}
+
+	draw.Auto = true
+	const scopes = 3 // model, agent, universal
+	var buckets [2 * scopes][]api.NamePoolEntry
+	for _, e := range pool.Entries {
+		g := rules[e.Group]
+		if g.Mode != "auto" || !deliver.ValidNick(e.Name) {
+			continue
+		}
+		tier := PoolTier(e.Scopes, req.Agent, req.Model)
+		if tier < 0 {
+			continue
+		}
+		if taken[gate.NameKey(e.Name)] {
+			if g.Duplicate != "suffix" {
+				continue
+			}
+			tier += scopes
+		} else {
+			draw.Remaining++
+		}
+		buckets[tier] = append(buckets[tier], e)
+	}
+	for i, bucket := range buckets {
+		if len(bucket) == 0 {
+			continue
+		}
+		candidates := bucket
+		if len(req.AvoidColors) > 0 {
+			var free []api.NamePoolEntry
+			for _, e := range bucket {
+				if !req.AvoidColors[e.Color] {
+					free = append(free, e)
+				}
+			}
+			if len(free) > 0 {
+				candidates = free
 			}
 		}
-		picked = bucket[rand.IntN(len(bucket))]
-		remaining = total - 1
-		_, err = tx.Exec(`UPDATE name_pool SET used_ever = 1 WHERE name = ? COLLATE NOCASE`, picked)
-		return err
-	})
-	return picked, remaining, err
+		e := candidates[rand.IntN(len(candidates))]
+		draw.Name, draw.Color = e.Name, e.Color
+		if i >= scopes {
+			draw.Name = suffixedName(req.Session, e.Name, taken, pool.Entries)
+		} else {
+			draw.Remaining--
+		}
+		return e.Name, nil
+	}
+	return "", nil
+}
+
+// Reserve five characters for "-xxxx" within the 32-character nick limit. Skip collisions
+// with active names and saved cards, even when two session IDs have the same prefix.
+func suffixedName(id, base string, taken map[string]bool, entries []api.NamePoolEntry) string {
+	prefix := []rune(base)
+	prefix = prefix[:min(27, len(prefix))]
+	start, err := strconv.ParseUint(id[:min(4, len(id))], 16, 16)
+	if err != nil {
+		start = uint64(rand.IntN(1 << 16))
+	}
+	for _, e := range entries {
+		taken[gate.NameKey(e.Name)] = true
+	}
+	for i := range 1 << 16 {
+		n := fmt.Sprintf("%s-%04x", string(prefix), uint16(start)+uint16(i))
+		if !taken[gate.NameKey(n)] {
+			return n
+		}
+	}
+	return ""
 }

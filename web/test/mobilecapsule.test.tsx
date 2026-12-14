@@ -13,6 +13,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AgentsBoard } from "../src/agentsboard";
 import { managedQ } from "../src/agentsopen";
+import { namePoolQ } from "../src/namepoolopen";
 import { api, queryClient } from "../src/api/client";
 import type { ManagedAgent, Me, Need } from "../src/api/types.gen";
 import { FileWindow } from "../src/file-window";
@@ -164,6 +165,7 @@ describe("FileWindow × close rule and subpage back navigation", () => {
     queryClient.setQueryData(["choices", "claude", "roles"], { models: [], efforts: [] });
     queryClient.setQueryData(["choices", "claude", ""], { models: [], efforts: [] });
     queryClient.setQueryData(["personas"], []);
+    queryClient.setQueryData(namePoolQ().queryKey, { entries: [], groups: [], total: 0, active: 0, free: 0 });
     showRole("r1");
 
     draw(

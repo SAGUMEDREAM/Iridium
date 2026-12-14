@@ -538,12 +538,25 @@ func (m *Manager) create(ctx context.Context, req api.NewSession, from, name str
 			return "", err
 		}
 	}
+	// A newly assigned name must count as taken as soon as its write commits, even
+	// while a concurrent start is still preparing its own card.
+	h := m.newHosted(mt)
+	if _, err := m.o.Store.ShowAll(h.showKeys()); err != nil {
+		return "", err
+	}
+	published := false
+	defer func() {
+		if !published {
+			if err := h.hide(0); err != nil {
+				h.logf("releasing failed start: %v", err)
+			}
+		}
+	}()
 	if f := m.created.Load(); f != nil {
 		if err := (*f)(ctx, mt.ID, req); err != nil {
 			return "", err
 		}
 	}
-	h := m.newHosted(mt)
 	if err := os.MkdirAll(h.dir, 0o700); err != nil {
 		return "", err
 	}
@@ -558,9 +571,7 @@ func (m *Manager) create(ctx context.Context, req api.NewSession, from, name str
 	h.newSession, h.unborn = true, true
 	h.effortPick = req.Effort // picked as it was started: its model's once it says which
 	h.mu.Unlock()
-	if _, err := m.o.Store.ShowAll(h.showKeys()); err != nil {
-		return mt.ID, err
-	}
+	published = true
 	if req.Workspace != 0 {
 		if err := m.o.Store.Assign(mt.ID, req.Workspace, byHand); err != nil {
 			return mt.ID, err

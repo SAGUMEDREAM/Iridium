@@ -1,5 +1,5 @@
 // Colour tags (the user, 2026-11-06): at the foot of a session's or a folder's menu, a row of
-// six dots (TagDots); one press tags it, a press on its own colour takes the tag off. A session's
+// presets and a colour wheel (TagDots); one press tags it, a press on its own colour takes the tag off. A session's
 // is a highlighter's stroke over its name (Marked), a folder's tints the folder. Kept by the
 // daemon: a session's on its row (Session.color), a folder's on its mark in the carried "guilds".
 // An agent's colour is its session's tag (kumo, 2026-12-08): the stroke over its name wherever a
@@ -8,19 +8,20 @@
 import { Menu } from "@base-ui/react/menu";
 import { Check } from "lucide-react";
 import type { CSSProperties } from "react";
-import { colorVar } from "./marked";
 import type { Color, Session, SessionState } from "./api/types.gen";
+import { ColorPicker, spectrum } from "./colorwheel";
 import { colorsOf, NO_GUILDS, useGuilds, type FolderColors } from "./guilds";
 import { t } from "./i18n";
 import { patchSessions } from "./pending";
 import { useRowField, useCarriedPick } from "./store";
+import { checkInk, COLORS, colorVar, isPreset } from "./tagcolor";
 import { errText, toast } from "./toast";
 import { cn } from "./ui";
 import { isAgent, localSession, recordID, recordOf } from "./who";
 
-export const COLORS: Color[] = ["red", "orange", "yellow", "green", "blue", "purple"];
-
-export { colorVar, Marked } from "./marked";
+export { COLORS, colorVar };
+export { Marked } from "./marked";
+export const colorName = (c: Color) => (isPreset(c) ? t(`color.${c}`) : c);
 
 /** Every folder's colour tag, by path. */
 export const useFolderColors = (): FolderColors => colorsOf(useGuilds() ?? NO_GUILDS);
@@ -42,38 +43,58 @@ export function useAgentColor(a: { session: string; member: string; node?: strin
   const here = a && !a.person ? localSession(a) : undefined;
   const color = useRowField(here, (row) => row && (row.color ?? ""));
   const id = a && !a.person ? (here ?? (a.member && isAgent(a.member) ? recordOf(a) : a.node && a.session ? recordID(a.session, a.node) : null)) : null;
-  return useCarriedPick<SessionState, Color | undefined>(id ? "session:" + id : null,
-    (st) => (color !== undefined && !st?.node ? color : st?.color) || undefined);
+  return useCarriedPick<SessionState, Color | undefined>(id ? "session:" + id : null, (st) => (color !== undefined && !st?.node ? color : st?.color) || undefined);
 }
 
-/** A menu's foot: a hairline, then the six colour dots in a row. One press tags it and shuts the
- *  menu; the dot of its own colour is ringed and checked, and a press on it takes the tag off. i:
- *  its place among the menu's items (g-stagger). */
+const DOT_KEY = "group/tag relative grid min-w-0 flex-1 cursor-pointer place-items-center rounded-md select-none outline-none data-highlighted:bg-fill focus-visible:after:absolute focus-visible:after:bottom-0 focus-visible:after:h-0.5 focus-visible:after:w-4 focus-visible:after:rounded-full focus-visible:after:bg-ink";
+
+function Dot({ color, selected, small }: { color?: string; selected: boolean; small?: boolean }) {
+  const fill = color ? colorVar(color) : spectrum;
+  const ink = color?.startsWith("#") ? checkInk(color) : color === "yellow" || color === "orange" ? "#111" : "white";
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "grid place-items-center rounded-full transition-[scale,outline-color] duration-(--dur-2) ease-(--ease-spring) group-active/tag:scale-90 motion-safe:group-hover/tag:scale-110",
+        small ? "size-3.5 pointer-coarse:size-4" : "size-[18px]",
+        selected && "outline-[1.5px] outline-offset-[2px]",
+      )}
+      style={{ background: fill, color: ink, outlineColor: selected ? `color-mix(in srgb, ${fill} 75%, var(--ink))` : undefined }}
+    >
+      {selected && <Check size={small ? 10 : 12} strokeWidth={3.5} className="g-pop" />}
+    </span>
+  );
+}
+
+/** The last swatch becomes the selected solid colour, with the same outline as a preset. */
+export function ColorDots({ value, onChange, menu = false }: { value?: Color; onChange: (color: Color) => void; menu?: boolean }) {
+  const custom = value?.startsWith("#") ? value : undefined;
+  const keyClass = cn(DOT_KEY, menu ? "h-7 basis-7 pointer-coarse:h-9 pointer-coarse:basis-9" : "h-9 basis-8");
+  return (
+    <div className={cn("flex items-center justify-between", menu ? "w-full" : "w-[min(100%,230px)]")} role="group" aria-label={t("color.tags")}>
+      {COLORS.map((c) => {
+        const on = value === c;
+        const name = colorName(c);
+        const props = {
+          className: keyClass,
+          onClick: () => onChange(on ? "" : c),
+          "aria-label": on ? t("color.off", { color: name }) : t("color.tagged", { color: name }),
+          title: name,
+          children: <Dot color={c} selected={on} small={menu} />,
+        };
+        return menu ? <Menu.Item key={c} {...props} /> : <button key={c} type="button" aria-pressed={on} {...props} />;
+      })}
+      <ColorPicker value={custom} menu={menu} onChange={onChange} className={keyClass}>
+        <Dot color={custom} selected={!!custom} small={menu} />
+      </ColorPicker>
+    </div>
+  );
+}
+
 export function TagDots({ tags, i }: { tags: Tags; i: number }) {
   return (
-    <div role="group" aria-label={t("color.tags")} style={{ "--i": i } as CSSProperties} className={cn("flex items-center justify-between gap-0.5 px-1", i > 0 ? "mt-1.5 border-t border-edge pt-1.5" : "py-0.5")}>
-      {COLORS.map((c) => {
-        const on = tags.value === c;
-        const name = t(`color.${c}`);
-        return (
-          <Menu.Item
-            key={c}
-            onClick={() => tags.set(on ? "" : c)}
-            aria-label={on ? t("color.off", { color: name }) : t("color.tagged", { color: name })}
-            className="group/tag grid size-7 cursor-default place-items-center rounded-full outline-none select-none data-highlighted:g-picked-in pointer-coarse:size-9"
-          >
-            <span
-              className={cn(
-                "grid size-3.5 place-items-center rounded-full transition-[scale,box-shadow] duration-(--dur-2) ease-(--ease-spring) group-active/tag:scale-90 motion-safe:group-data-highlighted/tag:scale-115 pointer-coarse:size-4.5",
-                on && "shadow-[0_0_0_1.5px_var(--paper),0_0_0_3px_currentColor]",
-              )}
-              style={{ background: colorVar(c), color: colorVar(c) }}
-            >
-              {on && <Check size={10} strokeWidth={3.5} className="g-pop text-on-ink" />}
-            </span>
-          </Menu.Item>
-        );
-      })}
+    <div style={{ "--i": i } as CSSProperties} className={cn("px-1", i > 0 ? "mt-1.5 border-t border-edge pt-1.5" : "py-0.5")}>
+      <ColorDots menu value={tags.value} onChange={tags.set} />
     </div>
   );
 }

@@ -72,6 +72,11 @@ func TestRoleLinkChainAndAccess(t *testing.T) {
 		t.Fatalf("Link user DELETE role?node: %d, want 403", code)
 	}
 
+	// An offered template must not be retargeted to a private agent on this Link.
+	if code := viewer.asLogin(viewer.s.webToken, viewerAdmin, "PATCH", "/v1/internal/roles/"+claudeRole.ID+qNode, api.RolePatch{Agent: new(api.AgentCodex)}, nil); code != 403 {
+		t.Fatalf("Link admin changed an offered template to a private agent: %d", code)
+	}
+
 	// 3. Link admin can create, edit, and delete roles for offered agents, but NOT for unshared Codex.
 	if code := viewer.asLogin(viewer.s.webToken, viewerAdmin, "POST", "/v1/internal/roles"+qNode, api.NewRole{Name: "UnsharedCodex", Agent: api.AgentCodex}, nil); code != 403 {
 		t.Fatalf("Link admin POST unshared agent: %d, want 403", code)

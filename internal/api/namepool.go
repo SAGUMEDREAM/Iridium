@@ -1,33 +1,57 @@
 package api
 
-// NamePoolEntry is one entry in the node's automatic naming pool (Pokédex).
+// NamePoolGroup controls when a group is drawn and whether a taken name may be suffixed.
+// The empty string identifies the default group.
+type NamePoolGroup struct {
+	Name      string `json:"name"`
+	Mode      string `json:"mode,omitempty"`      // auto, pick, off
+	Duplicate string `json:"duplicate,omitempty"` // unique, suffix
+}
+
+// NamePoolEntry is one name. Color belongs to the name, ActiveColor to its current holder.
 type NamePoolEntry struct {
-	Name      string   `json:"name"`
-	Scopes    []string `json:"scopes,omitempty"`
-	UsedEver  bool     `json:"usedEver,omitempty"`
-	Active    bool     `json:"active,omitempty"`
-	Session   string   `json:"session,omitempty"`
-	Agent     Agent    `json:"agent,omitempty"`
-	Model     string   `json:"model,omitempty"`
-	Color     Color    `json:"color,omitempty"`
-	CreatedAt int64    `json:"createdAt,omitempty"`
+	Name        string   `json:"name"`
+	Group       string   `json:"group,omitempty"`
+	Role        string   `json:"role,omitempty"`
+	ActiveColor Color    `json:"activeColor,omitempty"`
+	Scopes      []string `json:"scopes,omitempty"`
+	UsedEver    bool     `json:"usedEver,omitempty"`
+	Active      bool     `json:"active,omitempty"`
+	Session     string   `json:"session,omitempty"`
+	Agent       Agent    `json:"agent,omitempty"`
+	Model       string   `json:"model,omitempty"`
+	Color       Color    `json:"color,omitempty"`
+	CreatedAt   int64    `json:"createdAt,omitempty"`
 }
 
 // NamePool is GET /v1/internal/utils/names.
 type NamePool struct {
 	Node    string          `json:"node,omitempty"`
 	Entries []NamePoolEntry `json:"entries"`
+	Groups  []NamePoolGroup `json:"groups"`
 	Total   int             `json:"total"`
 	Active  int             `json:"active"`
 	Free    int             `json:"free"`
 }
 
+// NamePoolItem updates just the supplied fields of one name. Use scope "*" for all agents.
+type NamePoolItem struct {
+	Name   string   `json:"name"`
+	Group  *string  `json:"group,omitempty"`
+	Color  *Color   `json:"color,omitempty"`
+	Scopes []string `json:"scopes,omitempty"`
+}
+
 // NamePoolAdd is POST /v1/internal/utils/names: either a flat list with optional scopes,
 // or a scoped map {"*": [...], "claude": [...], "agy/gemini-*": [...]}.
+// Missing fields keep the existing values. Entries can override defaults per name.
 type NamePoolAdd struct {
-	Names  []string            `json:"names,omitempty"`
-	Scopes []string            `json:"scopes,omitempty"`
-	Groups map[string][]string `json:"groups,omitempty"`
+	Group   *string             `json:"group,omitempty"`
+	Color   *Color              `json:"color,omitempty"`
+	Entries []NamePoolItem      `json:"entries,omitempty"`
+	Names   []string            `json:"names,omitempty"`
+	Scopes  []string            `json:"scopes,omitempty"`
+	Groups  map[string][]string `json:"groups,omitempty"`
 }
 
 // NamePoolAddResult is the response of POST /v1/internal/utils/names.

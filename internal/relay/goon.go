@@ -72,7 +72,7 @@ func (r *Relay) quotaNotice(n session.Notice) {
 		}
 		l = snapshot(f, ledger.Session{
 			BaseSystem:  assemble.SystemHash(f.Self),
-			BasePersona: assemble.Hash(f.Self.Persona),
+			BasePersona: f.Self.RoleHash(),
 			ToldUpdate:  assemble.UpdateHash(f.Self),
 		})
 	}

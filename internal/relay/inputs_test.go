@@ -53,7 +53,7 @@ func (f facts) AgentColors(ch string) (map[string]string, bool) {
 	out := map[string]string{}
 	for _, m := range f.r.agentMembers(ch) {
 		id := strings.TrimPrefix(m.ID, "n1/agent:")
-		if c := f.self[id].Color; c != "" {
+		if c := f.self[id].Self.Color; c != "" {
 			out[id] = c
 		}
 	}
@@ -67,7 +67,7 @@ func (g *rig) withFacts(ids ...string) facts {
 	g.ss.mu.Lock()
 	defer g.ss.mu.Unlock()
 	for _, id := range ids {
-		f.self[id] = SessionFacts{Self: assemble.Self{Session: id, Name: id, IR: true}, Model: "m", Color: "blue"}
+		f.self[id] = SessionFacts{Self: assemble.Self{Session: id, Name: id, IR: true, Color: "blue"}, Model: "m"}
 		g.ss.states[id].Live = true
 	}
 	g.r.facts = f
@@ -160,7 +160,7 @@ func TestLedgerResets(t *testing.T) {
 }
 
 // Its colour (docs/inputs.md "账"): a person's change told once, as a rename is, however it
-// started meanwhile (no system prompt gives it); taken off, told so; its own not told back; none
+// started meanwhile; taken off, told so; its own not told back; none
 // told where its ledger is of before agents had one.
 func TestColorChanged(t *testing.T) {
 	g := newRig(t)
@@ -169,7 +169,7 @@ func TestColorChanged(t *testing.T) {
 	g.call("c1", "a", "one")
 	color := func(c string) {
 		s := f.self["a"]
-		s.Color = c
+		s.Self.Color = c
 		f.self["a"] = s
 	}
 	color("green")
@@ -367,7 +367,7 @@ func TestAcrossIridiums(t *testing.T) {
 		keep()
 	}
 	s := f.self["a"]
-	s.Self.Persona, s.Color = "a reviewer", ""
+	s.Self.Persona, s.Self.Color = "a reviewer", ""
 	f.self["a"] = s
 	greet := c9
 	greet.Events = []string{"kumo invited you to this channel: greet"}

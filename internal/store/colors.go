@@ -33,19 +33,21 @@ func (s *Store) setColor(table, key, at, color string) error {
 	return err
 }
 
-// KeepColors takes off every tag, a session's or a folder's, in none of colors.
+// KeepColors drops obsolete presets, preserving custom tags.
+
 func (s *Store) KeepColors(colors []string) error {
 	in := strings.TrimSuffix(strings.Repeat("?,", len(colors)), ",")
 	args := make([]any, len(colors))
 	for i, c := range colors {
 		args[i] = c
 	}
+	stale := `color NOT IN (` + in + `) AND color NOT GLOB '#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'`
 	for _, table := range []string{"session_colors", "folder_colors"} {
-		if _, err := s.db.Exec(`DELETE FROM `+table+` WHERE color NOT IN (`+in+`)`, args...); err != nil {
+		if _, err := s.db.Exec(`DELETE FROM `+table+` WHERE `+stale, args...); err != nil {
 			return err
 		}
 	}
-	if _, err := s.db.Exec(`UPDATE workspaces SET color = '' WHERE color <> '' AND color NOT IN (`+in+`)`, args...); err != nil {
+	if _, err := s.db.Exec(`UPDATE workspaces SET color = '' WHERE color <> '' AND `+stale, args...); err != nil {
 		return err
 	}
 	return nil

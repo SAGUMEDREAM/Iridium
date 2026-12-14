@@ -22,6 +22,7 @@ import type {
   NamePool,
   NamePoolAdd,
   NamePoolAddResult,
+  NamePoolGroup,
   NamePoolRemove,
   NamePoolRemoveResult,
   FolderReply,
@@ -253,6 +254,7 @@ const SEND_WAIT = 65_000;
 export const noAnswer = (e: unknown) => e instanceof DOMException && e.name === "TimeoutError";
 
 const enc = encodeURIComponent;
+const namesPath = (node?: string, suffix = "") => `/v1/internal/utils/names${suffix}${node ? `?node=${enc(node)}` : ""}`;
 
 /** Text as a Satori message's content: its markup characters escaped (protocol/elements.md). */
 export const escapeSatori = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -802,9 +804,11 @@ export const api = {
   deleteSecret: (name: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/secrets/${enc(name)}`),
 
   // --- automatic agent name pool (ir utils names) ---
-  namePool: () => get<NamePool>("/v1/internal/utils/names"),
-  addNamePool: (body: NamePoolAdd) => write<NamePoolAddResult>("POST", "/v1/internal/utils/names", body),
-  removeNamePool: (names: string[]) => write<NamePoolRemoveResult>("DELETE", "/v1/internal/utils/names", { names } satisfies NamePoolRemove),
+  namePool: (node?: string) => get<NamePool>(namesPath(node)),
+  setNamePoolGroup: (group: NamePoolGroup, node?: string) => write<NamePool>("POST", namesPath(node, "/groups"), group),
+  removeNamePoolGroup: (name: string, node?: string) => write<NamePool>("DELETE", namesPath(node, "/groups"), { name }),
+  addNamePool: (body: NamePoolAdd, node?: string) => write<NamePoolAddResult>("POST", namesPath(node), body),
+  removeNamePool: (names: string[], node?: string) => write<NamePoolRemoveResult>("DELETE", namesPath(node), { names } satisfies NamePoolRemove),
 
   // --- GitHub (docs/api.md "GitHub"): a login's account; never its token back ---
   github: () => get<GitHubList>("/v1/internal/github"),

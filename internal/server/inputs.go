@@ -148,7 +148,7 @@ func (f relayFacts) Session(id string) (relay.SessionFacts, bool) {
 	if err != nil {
 		return relay.SessionFacts{}, false
 	}
-	return relay.SessionFacts{Self: s.selfText(id), Model: st.Model, Mode: st.Mode, Color: s.st.Overlay(id).Color}, true
+	return relay.SessionFacts{Self: s.selfText(id), Model: st.Model, Mode: st.Mode}, true
 }
 
 // AgentColors are the colours of channel ch's agents that have one (their sessions' colour tags),
@@ -224,7 +224,7 @@ var hostName = func() string {
 func (s *Server) selfText(id string) assemble.Self {
 	p := s.st.Profile(store.ChannelProfileKey(id))
 	out := assemble.Self{Session: id, ID: ident.AgentOf(s.self, id), Name: s.ch.Name(id), Ir: s.ownName(),
-		Machine: hostName, Persona: p.Persona, IR: s.m.HasIR(id)}
+		Machine: hostName, Color: s.st.SessionColor(id), Role: p.Role, Persona: p.Persona, IR: s.m.HasIR(id)}
 	if st, err := s.m.State(id); err == nil {
 		out.Dir, out.Agent = st.Cwd, string(st.Agent)
 		if st.Computer == "" {

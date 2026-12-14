@@ -27,20 +27,19 @@ import (
 // (UltraCode) and a card kept to start sessions from (kumo, 2026-12-08: a quick preset for starting
 // an agent); no mode, which is the task's (otae, 2026-11-21). A role is only that shortcut
 // (kumo, 2026-12-06): a session started from one takes copies of its card and its memory, and is
-// none of the role's from then on (no name from it either: it chooses its own); 存为角色 copies
+// independent from then on. AgentName is a preference for new sessions. 存为角色 copies
 // a session's onto a new card or one chosen.
 
 func (s *Server) roleRoutes(mux *http.ServeMux) {
 	// Readers (local users, guild guests, linked peers within offered agents) read roles;
 	// writes require admin (host admin or linked peer admin within offered agents).
-	errRoleAgent := errors.New("roles are a person's to keep")
 	rolesRoot := func(*http.Request) string { return "/v1/internal/roles" }
 	rolePath := func(r *http.Request) string { return "/v1/internal/roles/" + url.PathEscape(r.PathValue("id")) }
 	mux.HandleFunc("GET /v1/internal/roles", s.nonGuestOr(s.readsChoices, s.rolesGet))
-	mux.HandleFunc("POST /v1/internal/roles", s.nodeGuard(rolesRoot, nodeJSON, errRoleAgent, s.canAdmin, s.rolePost))
-	mux.HandleFunc("PATCH /v1/internal/roles/{id}", s.nodeGuard(rolePath, nodeJSON, errRoleAgent, s.canAdmin, s.rolePatch))
+	mux.HandleFunc("POST /v1/internal/roles", s.nodeGuard(rolesRoot, nodeJSON, s.canAdmin, s.rolePost))
+	mux.HandleFunc("PATCH /v1/internal/roles/{id}", s.nodeGuard(rolePath, nodeJSON, s.canAdmin, s.rolePatch))
 	mux.HandleFunc("DELETE /v1/internal/roles", s.nonGuestOnly(s.roleUseDelete))
-	mux.HandleFunc("DELETE /v1/internal/roles/{id}", s.nodeGuard(rolePath, nil, errRoleAgent, s.canAdmin, s.roleDelete))
+	mux.HandleFunc("DELETE /v1/internal/roles/{id}", s.nodeGuard(rolePath, nil, s.canAdmin, s.roleDelete))
 	mux.HandleFunc("GET /v1/internal/roles/{id}/avatar", s.roleFace)
 	mux.HandleFunc("GET /v1/internal/personas", s.nonGuestOr(s.readsChoices, s.personasGet))
 	mux.HandleFunc("GET /v1/internal/favorites", s.favoritesGet)
@@ -57,7 +56,7 @@ func linkOffersAgent(l serverlink.Link, agent string) bool {
 // roleOut is role r as the API gives it.
 func (s *Server) roleOut(r store.Role) api.Role {
 	key := store.RoleProfileKey(r.ID)
-	out := api.Role{ID: r.ID, Name: r.Name, Agent: api.Agent(r.Agent), Model: r.Model, Effort: r.Effort, Preset: r.Preset, Attach: r.Attach, Color: r.Color}
+	out := api.Role{ID: r.ID, Name: r.Name, AgentName: r.AgentName, Agent: api.Agent(r.Agent), Model: r.Model, Effort: r.Effort, Preset: r.Preset, Attach: r.Attach, Color: api.Color(r.Color)}
 	out.Persona = s.st.Profile(key).Persona
 	info, _ := agents.Get(out.Agent)
 	out.ModelName = cmp.Or(info.Name, r.Agent)
@@ -248,7 +247,11 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	role := store.Role{ID: session.NewChannelID(), Name: strings.TrimSpace(req.Name), Agent: string(req.Agent), Model: req.Model, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Color: req.Color,
+	if !req.Color.Normalize() {
+		s.error(w, errColor)
+		return
+	}
+	role := store.Role{ID: session.NewChannelID(), Name: strings.TrimSpace(req.Name), AgentName: strings.TrimSpace(req.AgentName), Agent: string(req.Agent), Model: req.Model, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Color: string(req.Color),
 		Sort: float64(s.rolesSeq.Add(1))}
 	if rs, err := s.st.Roles(); err == nil && len(rs) > 0 {
 		role.Sort = rs[len(rs)-1].Sort + 1
@@ -302,6 +305,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		}
 		if was != nil {
 			role.Color = cmp.Or(role.Color, was.Color)
+			role.AgentName = cmp.Or(role.AgentName, was.AgentName)
 			if role.Model == "" {
 				role.Model = was.Model
 			}
@@ -321,8 +325,8 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "bad_request", "over: with session alone")
 		return
 	}
-	if !cardColor(role.Color) {
-		refuse(w, http.StatusBadRequest, "bad_request", "color: #rrggbb, or none")
+	if role.AgentName != "" && !deliver.ValidNick(role.AgentName) {
+		refuse(w, http.StatusBadRequest, "bad_request", "invalid agentName")
 		return
 	}
 	if !deliver.ValidNick(role.Name) || role.Agent == "" {
@@ -440,22 +444,6 @@ func (s *Server) keepCard(ctx context.Context, id, key string, over bool) error 
 	return s.st.SetProfile(key, prof)
 }
 
-// cardColor is whether v may be a role card's colour: "#rgb", "#rrggbb", or "" (its face's).
-func cardColor(v string) bool {
-	if v == "" {
-		return true
-	}
-	if len(v) != 4 && len(v) != 7 || v[0] != '#' {
-		return false
-	}
-	for _, c := range v[1:] {
-		if !strings.ContainsRune("0123456789abcdefABCDEF", c) {
-			return false
-		}
-	}
-	return true
-}
-
 // freeRoleName is name, or name-2 (-3…) where a role has it (any case).
 func (s *Server) freeRoleName(name string) string {
 	rs, _ := s.st.Roles()
@@ -498,6 +486,19 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := store.RoleProfileKey(role.ID)
+	if p.Agent != nil && string(*p.Agent) != role.Agent {
+		if _, ok := agents.Get(*p.Agent); !ok {
+			refuse(w, http.StatusBadRequest, "bad_request", "unknown agent")
+			return
+		}
+		if l, _, linked := s.turnLink(c); linked && !linkOffersAgent(l, string(*p.Agent)) {
+			forbid(w, access.ErrManage)
+			return
+		}
+		// Each agent has its own models, effort levels, presets and launch keys.
+		role.Agent = string(*p.Agent)
+		role.Model, role.Effort, role.Preset, role.Attach = "", "", "", ""
+	}
 	if p.Name != nil {
 		if !deliver.ValidNick(strings.TrimSpace(*p.Name)) {
 			refuse(w, http.StatusBadRequest, "bad_request", "name: letters, digits, _ and -, at most 32")
@@ -505,14 +506,24 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 		}
 		role.Name = strings.TrimSpace(*p.Name)
 	}
-	if p.Color != nil && !cardColor(*p.Color) {
-		refuse(w, http.StatusBadRequest, "bad_request", "color: #rrggbb, or none")
-		return
+	if p.AgentName != nil {
+		role.AgentName = strings.TrimSpace(*p.AgentName)
+		if role.AgentName != "" && !deliver.ValidNick(role.AgentName) {
+			refuse(w, http.StatusBadRequest, "bad_request", "invalid agentName")
+			return
+		}
+	}
+	if p.Color != nil {
+		if !p.Color.Normalize() {
+			s.error(w, errColor)
+			return
+		}
+		role.Color = string(*p.Color)
 	}
 	for _, f := range []struct {
 		to   *string
 		from *string
-	}{{&role.Model, p.Model}, {&role.Effort, p.Effort}, {&role.Preset, p.Preset}, {&role.Attach, p.Attach}, {&role.Color, p.Color}} {
+	}{{&role.Model, p.Model}, {&role.Effort, p.Effort}, {&role.Preset, p.Preset}, {&role.Attach, p.Attach}} {
 		if f.from != nil {
 			*f.to = *f.from
 		}
@@ -636,31 +647,34 @@ func (s *Server) userOf(c caller, via string) (string, bool) {
 // carded gives session id, just made and not yet started, the card req asks for: its role's
 // card (copy; the role's name is not its name, docs/channels.md "角色"), then what
 // req itself gives. Its agent's first system prompt has it.
-func (s *Server) carded(c caller, id string, req api.NewSession) error {
+func (s *Server) carded(c caller, id string, req api.NewSession, role *store.Role) error {
 	key := store.ChannelProfileKey(id)
-	nick := req.Nick
-	if req.Role != "" {
-		if role, ok := s.roleBy(req.Role); ok {
-			if err := s.st.CopyProfile(store.RoleProfileKey(role.ID), key); err != nil {
-				return err
-			}
-			// Its last use by whoever started it, for their empty channel's hand (the one used
-			// last first); the roles asked again.
-			if who, ok := s.userOf(c, req.Caller); ok {
-				if err := s.st.RoleUsed(who, role.ID); err != nil {
-					s.logf("server: role %s used: %v", role.ID, err)
-				} else {
-					s.hub.Set("roles", s.rolesSeq.Add(1))
-				}
-			}
-		}
+	var preferred string
+	if role != nil {
+		preferred = role.AgentName
+		req.Color = cmp.Or(req.Color, api.Color(role.Color))
 	}
-	if nick != "" {
-		if err := s.ch.SetName(id, nick); err != nil {
+	if req.ForChannel && (s.ch.GiveName == nil || req.Nick != "" || preferred != "" || req.Color != "") {
+		if err := s.assignPoolNameAndColor(id, req, preferred); err != nil {
 			return err
 		}
-	} else if req.ForChannel && s.ch.GiveName == nil {
-		s.assignPoolNameAndColor(id, req)
+	} else if req.Nick != "" {
+		if err := s.ch.SetName(id, req.Nick); err != nil {
+			return err
+		}
+	}
+	if role != nil {
+		if err := s.st.CopyRole(*role, key); err != nil {
+			return err
+		}
+		// The hand lists the templates this caller started most recently first.
+		if who, ok := s.userOf(c, req.Caller); ok {
+			if err := s.st.RoleUsed(who, role.ID); err != nil {
+				s.logf("server: role %s used: %v", role.ID, err)
+			} else {
+				s.hub.Set("roles", s.rolesSeq.Add(1))
+			}
+		}
 	}
 	if req.Persona == "" && req.Avatar == "" {
 		return nil
@@ -679,8 +693,12 @@ func (s *Server) carded(c caller, id string, req api.NewSession) error {
 	return s.st.SetProfile(key, prof)
 }
 
-// cardCaller is the context's key for who asked for a session being made (carded).
+// cardCaller carries the template resolved by asRole through session creation.
 type cardCaller struct{}
+type sessionCard struct {
+	caller caller
+	role   *store.Role
+}
 
 const (
 	kindUsePrefix  = "kinduse:"

@@ -84,15 +84,15 @@ const dots = () => document.querySelector(`[role="group"][aria-label="${t("color
 
 describe("an agent's colour", () => {
 
-  test("its face's menu ends with the six dots, its own checked; one pressed is its session's tag, drawn at once", async () => {
+  test("the face menu applies a preset immediately to the session and its card", async () => {
     const box = await draw(<AgentFace channel="c1" a={mio} call={() => {}} record={() => {}} may size={28} />);
     await menuOf(box, "Mio");
     const group = dots();
     expect(group).not.toBeNull();
     const keys = [...group!.querySelectorAll<HTMLElement>("[role='menuitem']")];
-    expect(keys.length).toBe(6);
-    expect(keys[3]!.getAttribute("aria-label")).toBe(t("color.off", { color: t("color.green") }));
-    await act(async () => keys[4]!.click());
+    const preset = (label: string) => keys.find((k) => k.getAttribute("aria-label") === label);
+    expect(preset(t("color.off", { color: t("color.green") }))).toBeDefined();
+    await act(async () => preset(t("color.tagged", { color: t("color.blue") }))!.click());
     await settle();
     const patch = sent.find((s) => s.method === "PATCH");
     expect(patch?.url).toContain("/v1/internal/sessions/s1");

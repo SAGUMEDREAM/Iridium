@@ -12,6 +12,8 @@ type Self struct {
 	// Session: its session's id; ID: its user id, "<node>/agent:<session>" (docs/node.md "身份");
 	// Name: the name it chose ("" none yet; docs/channels.md "称呼").
 	Session, ID, Name string
+	// Color: the session tag. Role: the label copied with the persona.
+	Color, Role string
 	// Ir: the Iridium that runs it, by name; Machine: the computer its driver runs at, OS that
 	// computer's system ("linux", "darwin", "windows"), Dir its driver directory.
 	Ir, Machine, OS, Dir string
@@ -25,6 +27,14 @@ type Self struct {
 	Persona string
 }
 
+// RoleHash includes the template label even when two roles have identical words.
+func (s Self) RoleHash() string {
+	if s.Role == "" {
+		return Hash(s.Persona)
+	}
+	return Hash(s.Role + "\x00" + s.Persona)
+}
+
 // SystemSections are the system prompt's sections, in order.
 var SystemSections = []string{"self", "rules", "ir", "role"}
 
@@ -34,7 +44,7 @@ func (s Self) Has(name string) bool {
 	case "ir":
 		return s.IR
 	case "role":
-		return s.Persona != ""
+		return s.Role != "" || s.Persona != ""
 	}
 	return true
 }

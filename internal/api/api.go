@@ -61,19 +61,22 @@ type Preset struct {
 	Description string `json:"description,omitempty"`
 }
 
-// Color is a colour tag a session or a folder is given from its menu (the user, 2026-11-06).
+// Color is a preset, a lowercase #rrggbb value or the empty string (no tag).
 type Color string
 
+// PresetColor distinguishes the menu constants so tygo leaves Color open to custom values.
+type PresetColor = Color
+
 const (
-	ColorRed    Color = "red"
-	ColorOrange Color = "orange"
-	ColorYellow Color = "yellow"
-	ColorGreen  Color = "green"
-	ColorBlue   Color = "blue"
-	ColorPurple Color = "purple"
+	ColorRed    PresetColor = "red"
+	ColorOrange PresetColor = "orange"
+	ColorYellow PresetColor = "yellow"
+	ColorGreen  PresetColor = "green"
+	ColorBlue   PresetColor = "blue"
+	ColorPurple PresetColor = "purple"
 )
 
-// Colors is every colour tag, in the menu's order.
+// Colors lists the presets in menu order.
 var Colors = []Color{ColorRed, ColorOrange, ColorYellow, ColorGreen, ColorBlue, ColorPurple}
 
 // Status is a session's lamp (plan "风格"). idle shows none.
@@ -610,9 +613,10 @@ type NewSession struct {
 	// Role: start it as this role (its id or name): the role's agent, model, effort (while its
 	// model is kept), preset, key (Attach) and card, where the fields above say nothing; one of
 	// those given as NoneOfRole ("-"): none of the role's, the agent's own. Its mode: Mode or the
-	// agent's own. Nick, Persona, Avatar: its card (ProfilePatch), over the role's.
+	// agent's own. Nick, Color, Persona, Avatar: its card (ProfilePatch), over the role's.
 	Role    string `json:"role,omitempty"`
 	Nick    string `json:"nick,omitempty"`
+	Color   Color  `json:"color,omitempty"`
 	Persona string `json:"persona,omitempty"`
 	Avatar  string `json:"avatar,omitempty"`
 	// Name: the name channel.create gives it (its data.name), for one an agent starts to be
@@ -624,6 +628,8 @@ type NewSession struct {
 	// the server): it is listed as in it from the first, not as a session of its own for the
 	// moment between.
 	JoinTo string `json:"-"`
+	// UsedColors: channel colours to avoid when drawing on the hosting node.
+	UsedColors map[Color]bool `json:"-"`
 	// Input: the id Text is given under (not of the JSON; set by the server, which notes whose
 	// it is first); "": one is made.
 	Input string `json:"-"`

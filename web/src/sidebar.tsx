@@ -19,7 +19,7 @@ import { openChat } from "./route";
 import { recordAhead, showRecord } from "./chat/recordopen";
 import type { Agent, App, ChannelAgent, Color, Guilds, Me, Need, Session, Side, Status } from "./api/types.gen";
 import { freshTaken, NO_GUILDS, placesOf, useFresh, withGroupOrder, withMark, type Places } from "./guilds";
-import { colorVar, Marked, sessionTags, TagDots, useFolderColors, type Tags } from "./colors";
+import { colorName, colorVar, Marked, sessionTags, TagDots, useFolderColors, type Tags } from "./colors";
 import { ahead, behind, mayWarm } from "./chats";
 import { ahead as prefetch, useAhead } from "./prefetch";
 import { warmUp } from "./warm";
@@ -2085,7 +2085,7 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
         if (!renaming && !s.id.startsWith(MAKING)) (record ? showRecord(s.id, title) : onSelect(s.id));
       }}
       faded={(picking && pickDisabled) || s.archived || farOff || groupOff}
-      aria={`${title}, ${told}${s.color ? `, ${t("color.tagged", { color: t(`color.${s.color}`) })}` : ""}${unread ? `, ${t("status.unreadCount", { n: badge(unread) })}` : ""}${at ? `, ${t(at.everyone ? "row.atAll" : "row.atMe")}` : ""}${quiet ? `, ${t("menu.quiet")}` : ""}`}
+      aria={`${title}, ${told}${s.color ? `, ${t("color.tagged", { color: colorName(s.color) })}` : ""}${unread ? `, ${t("status.unreadCount", { n: badge(unread) })}` : ""}${at ? `, ${t(at.everyone ? "row.atAll" : "row.atMe")}` : ""}${quiet ? `, ${t("menu.quiet")}` : ""}`}
       lead={pickBox}
       icon={
         <Tip label={[multi ? multi.map((a, i) => `${agentName(members?.[i]?.agent ?? a.agent ?? s.agent)} ${a.nick ?? ""}`.trim()).join(", ") : agentName(one?.agent ?? s.agent), machine?.name, s.subagent && t("row.subagent"), away ? t("status.offline") : status !== "idle" && told].filter(Boolean).join(" · ")} side="bottom">

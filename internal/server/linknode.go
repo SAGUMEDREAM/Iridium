@@ -507,15 +507,10 @@ func (s *Server) forwardToNode(w http.ResponseWriter, r *http.Request, path stri
 }
 
 // nodeGuard resolves ?node= first: remote targets forward via forwardToNode (the peer enforces its
-// own rights); local targets (including ?node=<this node>) require allow(c). When agentErr is
-// non-nil, agent calls are refused before forwarding or local handling.
-func (s *Server) nodeGuard(path func(*http.Request) string, fix func(nodeIDs, []byte) []byte, agentErr error, allow func(caller) bool, h http.HandlerFunc) http.HandlerFunc {
+// own rights); local targets (including ?node=<this node>) require allow(c).
+func (s *Server) nodeGuard(path func(*http.Request) string, fix func(nodeIDs, []byte) []byte, allow func(caller) bool, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
-		if agentErr != nil && c.byAgent() {
-			forbid(w, agentErr)
-			return
-		}
 		if (c.Web() || c.Host() || c.byAgent()) && s.forwardToNode(w, r, path(r), fix) {
 			return
 		}

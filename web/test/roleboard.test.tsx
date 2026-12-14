@@ -1,6 +1,4 @@
-// The roles' page (src/roleboard.tsx; docs/前端设计规范.md "角色页"): a block a kind of agent, its
-// roles' cards and a + card; a card pressed, the role whole (its model, effort, colour); a new
-// one's name filled in; openSettings("roles") opens it.
+// The settings board opens individual role templates and routes their edits to the owning node.
 import { Dialog } from "@base-ui/react/dialog";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
@@ -199,7 +197,7 @@ test("SettingsWindow embeds the full RoleBoard directly in the roles tab and res
   expect(host.textContent).toContain(t("settings.theme"));
   act(() => openRoles("r2"));
   expect(roleShown()).toBe("r2");
-  expect(host.querySelector<HTMLInputElement>(`input[aria-label="${t("profile.name")}"]`)?.value).toBe("Reviewer");
+  expect(host.querySelector<HTMLInputElement>(`input[aria-label="${t("role.name")}"]`)?.value).toBe("Reviewer");
 
   // Leaving the Roles tab resets the selected role sub-view.
   press(host.querySelector('[data-flip="settings:looks"]')!);

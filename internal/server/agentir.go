@@ -121,7 +121,7 @@ func callerSelf(r *http.Request) bool {
 	if rest == "self" {
 		return r.Method == http.MethodGet
 	}
-	if rest == "utils/names" {
+	if rest == "utils/names" || rest == "utils/names/groups" {
 		return r.Method == http.MethodGet || r.Method == http.MethodPost || r.Method == http.MethodDelete
 	}
 	id, ok := strings.CutPrefix(rest, "sessions/")

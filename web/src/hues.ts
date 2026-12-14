@@ -3,6 +3,7 @@
 // A hue is OKLCH's (degrees); every colour is drawn at one lightness and chroma, so the chart's
 // parts weigh the same whatever the avatar.
 import { useEffect, useMemo, useState } from "react";
+import { colorVar } from "./tagcolor";
 
 /** A hue as the chart's colour: as light and as strong as the series' (styles.css). */
 export const hueColor = (h: number) => `oklch(0.66 0.16 ${Math.round(h)})`;
@@ -181,13 +182,8 @@ export function useHues(who: [id: string, avatar: string | undefined][]): Map<st
  *  was a pale cyan). */
 export const BRAND: Record<string, number> = { claude: 39, codex: 170, dsh: 270, pi: 29, agy: 258 };
 
-/** The colours a role's card may be given (kumo, 2026-12-08), soft as a card's band draws them:
- *  oklch(0.62 0.14 h) at eight hues round the circle, as sRGB, the value a role keeps
- *  (Role.color). None: its face's. */
-export const CARD_COLOURS = ["#cd605a", "#c26e12", "#a18400", "#479c4d", "#009f99", "#0a8fd1", "#7f78d6", "#b464ae"];
-
 /** A card's colour: its own (Role.color) if it has one, else its hue's (the hand's band, roleboard.tsx). */
-export const cardTint = (hue: number, own?: string) => own || `oklch(0.62 0.14 ${Math.round(hue)})`;
+export const cardTint = (hue: number, own?: string) => own ? colorVar(own) : `oklch(0.62 0.14 ${Math.round(hue)})`;
 
 /** Cards' hues are only nudged apart (two alike by less than this), never moved off their own
  *  colour far (kumo, 2026-12-08). */

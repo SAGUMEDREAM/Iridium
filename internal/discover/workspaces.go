@@ -400,7 +400,7 @@ func (x *Index) CreateWorkspace(path, name string, color ...api.Color) (api.Work
 	var c api.Color
 	if len(color) > 0 {
 		c = color[0]
-		if !validColor(c) {
+		if !c.Normalize() {
 			return api.Workspace{}, ErrColor
 		}
 	}
@@ -472,7 +472,7 @@ func (x *Index) UpdateWorkspace(id int64, name, path *string) error {
 
 // SetWorkspaceColor tags group id with colour c ("" clears it) and syncs its local folder mark if bound.
 func (x *Index) SetWorkspaceColor(id int64, c api.Color) error {
-	if !validColor(c) {
+	if !c.Normalize() {
 		return ErrColor
 	}
 	w, err := x.o.Store.Workspace(id)
@@ -629,7 +629,7 @@ func (x *Index) MarkFolder(path string, p api.FolderPatch) error {
 		return errors.New("no folder path")
 	}
 	if p.Color != nil {
-		if !validColor(*p.Color) {
+		if !p.Color.Normalize() {
 			return ErrColor
 		}
 		if !filepath.IsAbs(path) {
@@ -727,7 +727,7 @@ var ErrNoName = errors.New("no name")
 // manager's: it is the shown marker's, and stops a hosted agent). A move sticks.
 func (x *Index) Patch(id string, p api.SessionPatch) error {
 	st := x.o.Store
-	if p.Color != nil && !validColor(*p.Color) {
+	if !p.Color.Normalize() {
 		return ErrColor
 	}
 	if p.Workspace != nil {

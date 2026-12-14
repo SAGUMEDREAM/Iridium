@@ -336,7 +336,7 @@ func persona(v string) (string, error) {
 func (s *Server) agentProfile(ctx context.Context, id string) api.Profile {
 	// Its card where it runs (sessions.Sessions.Card), as its state.
 	card, _ := s.ss.Card(ctx, id)
-	out := api.Profile{ID: ident.AgentOf(s.self, id), Kind: api.CardKindAgent, Session: id, Name: s.ch.Shown(id), AgentName: s.ch.Name(id), Persona: card.Persona}
+	out := api.Profile{ID: ident.AgentOf(s.self, id), Kind: api.CardKindAgent, Session: id, Name: s.ch.Shown(id), AgentName: s.ch.Name(id), Role: card.Role, Persona: card.Persona}
 	st, err := s.ss.State(id)
 	if err == nil {
 		out.Agent, out.Status, out.Color = st.Agent, st.Status, st.Color
@@ -459,7 +459,7 @@ func (s *Server) profileNote(c caller, ch, member, nick string, what []string) {
 	if ch == "" || len(what) == 0 {
 		return
 	}
-	names := map[string]string{"nick": "称呼", "name": "名称", "persona": "设定", "avatar": "头像"}
+	names := map[string]string{"nick": "称呼", "name": "名称", "persona": "设定", "avatar": "头像", "role": "角色"}
 	var parts []string
 	for _, w := range what {
 		parts = append(parts, names[w])
@@ -518,7 +518,7 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 			return err
 		}
 	}
-	if p.Color != nil && *p.Color != "" && !slices.Contains(api.Colors, *p.Color) {
+	if !p.Color.Normalize() {
 		return errColor
 	}
 	var what []string
@@ -536,6 +536,10 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 		patch.Name = name
 		what = append(what, "nick")
 	}
+	if p.Role != nil {
+		patch.Role = p.Role
+		what = append(what, "role")
+	}
 	if p.Persona != nil {
 		v, err := persona(*p.Persona)
 		if err != nil {
@@ -545,7 +549,7 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 		if err != nil {
 			return err
 		}
-		if v != card.Persona {
+		if v != card.Persona || p.Role != nil {
 			patch.Persona = &v
 			what = append(what, "persona")
 		}
@@ -559,7 +563,7 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 		patch.Avatar = &a
 		what = append(what, "avatar")
 	}
-	if patch.Name != nil || patch.Persona != nil || patch.Avatar != nil {
+	if patch.Name != nil || patch.Role != nil || patch.Persona != nil || patch.Avatar != nil {
 		if err := s.ss.PatchAgent(ctx, id, patch); err != nil {
 			if c.byAgent() && errors.Is(err, channel.ErrNickTaken) {
 				free := channel.PickNames(s.ch.TakenNames(), 6)
@@ -600,8 +604,7 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	return nil
 }
 
-// errColor: a colour that is none of api.Colors.
-var errColor = fmt.Errorf("%w: color: red, orange, yellow, green, blue, purple, or \"\"", session.ErrBadRequest)
+var errColor = fmt.Errorf("%w: color: a preset, #rgb, #rrggbb, rgb(r,g,b) or \"\"", session.ErrBadRequest)
 
 // colorAgent gives session id's agent the colour color (nil: none asked; "" takes it off): its
 // session's colour tag, set as the list's row sets it (patchAs: who may, the list carried again;

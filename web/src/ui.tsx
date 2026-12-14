@@ -455,6 +455,7 @@ export function OwnPopup({ open, from = "left bottom", className, style, childre
 /** A popover's surface: frosted, unfolding out of its anchor. */
 export function PopSurface({
   children,
+  submenu,
   className,
   positionerClassName,
   side,
@@ -469,6 +470,8 @@ export function PopSurface({
   children: ReactNode;
   className?: string;
   positionerClassName?: string;
+  /** Keep a nested surface in its parent menu's dismissal and focus tree. */
+  submenu?: boolean;
   side?: "top" | "bottom" | "left" | "right";
   align?: "start" | "center" | "end";
   sideOffset?: number;
@@ -483,12 +486,20 @@ export function PopSurface({
   still?: boolean;
   style?: CSSProperties;
 }) {
+  const surface = cn("g-unfold glass thick float rounded-lg text-ink outline-none", still && "no-bar overscroll-contain", className);
+  if (submenu) return (
+    <MenuPortal>
+      <Menu.Positioner side={side ?? "bottom"} align={align} sideOffset={sideOffset} collisionPadding={8} className={cn("z-50", positionerClassName)}>
+        <Menu.Popup className={surface} style={style}>{children}</Menu.Popup>
+      </Menu.Positioner>
+    </MenuPortal>
+  );
   return (
     <PopoverPortal>
       <Placed side={side} align={align} sideOffset={sideOffset} anchor={anchor} still={still} className={positionerClassName}>
         {/* A still one never turns over: taller than its side's room, it scrolls inside the window
             rather than going off it (kumo, 2026-12-02: cut off under a face at the phone's bottom). */}
-        <Popover.Popup initialFocus={initialFocus ?? ((type) => type === "keyboard")} finalFocus={finalFocus} style={still ? { maxHeight: "var(--available-height)", overflowY: "auto", ...style } : style} className={cn("g-unfold glass thick float rounded-lg text-ink outline-none", still && "no-bar overscroll-contain", className)}>
+        <Popover.Popup initialFocus={initialFocus ?? ((type) => type === "keyboard")} finalFocus={finalFocus} style={still ? { maxHeight: "var(--available-height)", overflowY: "auto", ...style } : style} className={surface}>
           {children}
         </Popover.Popup>
       </Placed>

@@ -72,6 +72,7 @@ type NewScript struct {
 	Run     string    `json:"run"`
 	On      []Trigger `json:"on"`
 	Enabled *bool     `json:"enabled,omitempty"`
+	Color   Color     `json:"color,omitempty"`
 }
 
 // ScriptPatch changes a script (PATCH …/scripts/{name}); what is not given stays.
@@ -80,7 +81,7 @@ type ScriptPatch struct {
 	Run     *string    `json:"run,omitempty"`
 	On      *[]Trigger `json:"on,omitempty"`
 	Enabled *bool      `json:"enabled,omitempty"`
-	// Color: one of Colors, "" takes it off.
+	// Color: "" takes it off.
 	Color *Color `json:"color,omitempty"`
 }
 

@@ -320,13 +320,17 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.ch.OnList(s.channelListChanged)
 	m.SetCleared(s.cleared)
 	m.SetCreated(func(ctx context.Context, id string, req api.NewSession) error {
-		c, _ := ctx.Value(cardCaller{}).(caller)
+		card, _ := ctx.Value(cardCaller{}).(sessionCard)
+		c := card.caller
+		if err := s.carded(c, id, req, card.role); err != nil {
+			return err
+		}
 		// Started for a channel: known as its member before it is first listed (joiningTo).
 		if req.JoinTo != "" {
 			s.keepSpawned(id, api.Spawned{By: cmp.Or(req.Caller, c.session), Channel: req.JoinTo})
 			s.joining.Store(id, req.JoinTo)
 		}
-		return s.carded(c, id, req)
+		return nil
 	})
 	m.SetSelf(s.selfText)
 	m.SetMember(func(id, ch string) bool { return s.ch.In(ch, id) })
@@ -590,7 +594,7 @@ func (s *Server) createWith(ctx context.Context, c caller, req api.NewSession) (
 		by = st.Session.ID
 	}
 	first := api.NewMember{Agent: req.Agent, Model: req.Model, Mode: req.Mode, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach,
-		Role: req.Role, Persona: req.Persona, Avatar: req.Avatar, Nick: cmp.Or(setup.Nick, req.Nick), On: setup.On}
+		Role: req.Role, Persona: req.Persona, Avatar: req.Avatar, Color: req.Color, Nick: cmp.Or(setup.Nick, req.Nick), On: setup.On}
 	if first.On == nil {
 		first.On = s.makerOn(c)
 	}
@@ -697,7 +701,8 @@ func (s *Server) create(ctx context.Context, c caller, req api.NewSession) (stri
 		return "", err
 	}
 	// As a role: its agent, model and card, where the request says nothing (roles.go).
-	if _, err := s.asRole(&req); err != nil {
+	role, err := s.asRole(&req)
+	if err != nil {
 		return "", err
 	}
 	// An agent a guest starts: in a mode that asks (guestMode).
@@ -708,7 +713,7 @@ func (s *Server) create(ctx context.Context, c caller, req api.NewSession) (stri
 		}
 		req.Mode = mode
 	}
-	ctx = context.WithValue(ctx, cardCaller{}, c)
+	ctx = context.WithValue(ctx, cardCaller{}, sessionCard{caller: c, role: role})
 	if req.Agent == "" {
 		return s.createChannel(ctx, c, req)
 	}

@@ -46,7 +46,7 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	}
 
 	// Creating a channel agent draws the model-specific name first and queues a low-pool note.
-	l.s.assignPoolNameAndColor("sess-auto", api.NewSession{Agent: api.AgentClaude, Model: "claude-haiku-4-5", ForChannel: true})
+	l.s.assignPoolNameAndColor("sess-auto", api.NewSession{Agent: api.AgentClaude, Model: "claude-haiku-4-5", ForChannel: true}, "")
 	if got := l.s.ch.Name("sess-auto"); got != "HaikuOnly" {
 		t.Fatalf("expected model-specific name HaikuOnly, got %q", got)
 	}
@@ -68,7 +68,7 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	if rm.Total != 0 {
 		t.Fatalf("after second clear: %+v", rm)
 	}
-	l.s.assignPoolNameAndColor("sess-empty", api.NewSession{Agent: api.AgentClaude, Model: "claude-haiku-4-5", ForChannel: true})
+	l.s.assignPoolNameAndColor("sess-empty", api.NewSession{Agent: api.AgentClaude, Model: "claude-haiku-4-5", ForChannel: true}, "")
 	if got := l.s.ch.Name("sess-empty"); got != "" {
 		t.Fatalf("expected empty pool to leave agent unnamed for self-naming, got %q", got)
 	}
@@ -80,6 +80,70 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 			strings.Contains(s, "--node "+pool.Node)
 	}) {
 		t.Fatalf("expected empty-pool self-naming note on session ledger, got: ok=%v notes=%v", ok, ledEmpty.Notes)
+	}
+}
+
+// A template's preference only applies to a new agent. A role change on a live agent
+// updates the prompt while preserving the chosen name, colour, and the pool card.
+func TestRolePoolIdentity(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	l.s.ch.GiveName = nil
+	const names = "/v1/internal/utils/names"
+	const roles = "/v1/internal/roles"
+	l.want(200, "web", "POST", names+"/groups", api.NamePoolGroup{Mode: "off"}, nil)
+	l.want(200, "web", "POST", names+"/groups", api.NamePoolGroup{Name: "Band", Mode: "pick", Duplicate: "suffix"}, nil)
+	l.want(200, "web", "POST", names, api.NamePoolAdd{Entries: []api.NamePoolItem{
+		{Name: "Tomori", Group: new("Band"), Color: new(api.Color("#7BD"))},
+		{Name: "Fallback", Group: new("Work"), Scopes: []string{"claude"}},
+	}}, nil)
+	l.want(200, "web", "POST", names, api.NamePoolAdd{Names: []string{"Fallback"}, Color: new(api.Color("rgb(23, 45, 67)"))}, nil)
+	var role api.Role
+	l.want(200, "web", "POST", roles, api.NewRole{Role: api.Role{Name: "Review", Agent: api.AgentClaude, AgentName: "Tomori", Persona: "review changes"}}, &role)
+	first := l.agentOf(l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Role: role.ID}))
+	second := l.agentOf(l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Role: role.ID}))
+	a, b := l.s.selfText(first), l.s.selfText(second)
+	if a.Name != "Tomori" || a.Color != "#77bbdd" || b.Name != "Fallback" || b.Color != "#172d43" {
+		t.Fatalf("template and fallback: %+v, %+v", a, b)
+	}
+	if !strings.Contains(a.Section("self"), `name="Tomori" color="#77bbdd" role="Review"`) ||
+		!strings.Contains(a.Section("role"), "<role name=\"Review\">\nreview changes\n</role>") {
+		t.Fatalf("initial prompt: %s %s", a.Section("self"), a.Section("role"))
+	}
+	// The fallback group is unique, the pick-only group permits an explicit duplicate.
+	ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
+	members := "/v1/internal/channels/" + ch + "/members"
+	l.want(409, "web", "POST", members, api.NewMember{Agent: api.AgentClaude, Nick: "fallback"}, nil)
+	l.want(200, "web", "POST", members, api.NewMember{Role: role.ID, Nick: "Tomori", Color: "#FEc", Avatar: "🧪"}, nil)
+	third := l.agentOf(ch)
+	c := l.s.selfText(third)
+	if !strings.HasPrefix(c.Name, "Tomori-") || len(c.Name) != len("Tomori-0000") || c.Color != "#ffeecc" {
+		t.Fatalf("explicit choice: %+v", c)
+	}
+	// Switching to a different template does not import its agent name or colour.
+	ref := "Write"
+	var other api.Role
+	l.want(200, "web", "POST", roles, api.NewRole{Role: api.Role{Name: ref, Agent: api.AgentClaude, AgentName: "Other", Color: "purple", Persona: "write docs"}}, &other)
+	l.want(200, "agent-in:"+first, "PATCH", roles+"/"+other.ID, api.RolePatch{Color: new(api.Color("#F0A"))}, &other)
+	if other.Color != "#ff00aa" || other.AgentName != "Other" {
+		t.Fatalf("edited role: %+v", other)
+	}
+	l.want(200, "web", "PATCH", "/v1/internal/members/"+third, api.ProfilePatch{Role: &ref}, nil)
+	if now := l.s.selfText(third); now.Role != ref || now.Persona != "write docs" || now.Name != c.Name || now.Color != c.Color {
+		t.Fatalf("after role change: %+v", now)
+	}
+	l.want(200, "agent-in:"+first, "DELETE", roles+"/"+other.ID, nil, nil)
+	if err := l.s.ss.Archive(t.Context(), second, true); err != nil {
+		t.Fatal(err)
+	}
+	var pool api.NamePool
+	l.want(200, "web", "GET", names, nil, &pool)
+	i := slices.IndexFunc(pool.Entries, func(e api.NamePoolEntry) bool { return e.Name == "Fallback" })
+	if i < 0 {
+		t.Fatal("missing fallback")
+	}
+	if e := pool.Entries[i]; e.Active || !e.UsedEver || e.Group != "Work" || !slices.Equal(e.Scopes, []string{"claude"}) || e.Color != "#172d43" {
+		t.Fatalf("released card: %+v", e)
 	}
 }
 
@@ -124,9 +188,16 @@ func TestNamePoolCrossNodeRouting(t *testing.T) {
 		return slices.ContainsFunc(p.Entries, func(e api.NamePoolEntry) bool { return e.Name == target })
 	}
 
+	// The group and its entries must reach the same node.
+	var groups api.NamePool
+	a.want(200, "agent-in:"+far, "POST", "/v1/internal/utils/names/groups", api.NamePoolGroup{Name: "Band", Mode: "pick"}, &groups)
+	if groups.Node != wantB || !slices.ContainsFunc(groups.Groups, func(g api.NamePoolGroup) bool { return g.Name == "Band" && g.Mode == "pick" }) {
+		t.Fatalf("group at calling node: %+v", groups.Groups)
+	}
+
 	// 1. Default (no ?node=): agent on A adds to calling node B (no 403!).
 	var addB api.NamePoolAddResult
-	a.want(200, "agent-in:"+far, "POST", "/v1/internal/utils/names", api.NamePoolAdd{Names: []string{"HarukaB"}}, &addB)
+	a.want(200, "agent-in:"+far, "POST", "/v1/internal/utils/names", api.NamePoolAdd{Names: []string{"HarukaB"}, Group: new("Band")}, &addB)
 	if addB.Node != wantB || addB.Added != 1 {
 		t.Fatalf("default cross-node add: %+v (want node %q)", addB, wantB)
 	}

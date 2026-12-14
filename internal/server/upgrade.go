@@ -63,6 +63,7 @@ var upgrades = []upgradeStep{
 	{"0.2.123-far-cards", (*Server).upgradeFarCards},
 	{"0.2.124-far-login-kind", (*Server).upgradeFarLoginKind},
 	{"0.2.124-wake-gone", (*Server).upgradeWakeGone},
+	{"0.3.0-role-colors", (*Server).upgradeRoleColors},
 }
 
 // gatedUpgrades run once the gate is open: they need the people (persons, Tag). 0.2.113's names
@@ -326,6 +327,23 @@ const (
 	oldJoinedPrefix = "joined:"
 	oldDrovePrefix  = "drove:"
 )
+
+// upgradeRoleColors canonicalizes short and mixed-case hex colours on existing templates.
+func (s *Server) upgradeRoleColors() error {
+	roles, err := s.st.Roles()
+	if err != nil {
+		return err
+	}
+	for _, r := range roles {
+		if color, ok := api.ParseColor(r.Color); ok && string(color) != r.Color {
+			r.Color = string(color)
+			if err := s.st.PutRole(r); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
 
 // upgradeModels: a model kept as an older Iridium named it, a session's or a role's, named as
 // now (harness.ModelNamer: dsh's of before 2026-11-08, of no provider).

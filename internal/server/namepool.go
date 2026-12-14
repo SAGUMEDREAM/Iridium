@@ -1,13 +1,17 @@
 package server
 
 import (
+	"cmp"
 	"math/rand/v2"
 	"net/http"
 	"strings"
+	"unicode"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/deliver"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -17,64 +21,85 @@ const namePoolLowWater = 5
 func (s *Server) namePoolRoutes(mux *http.ServeMux) {
 	poolPath := func(*http.Request) string { return "/v1/internal/utils/names" }
 	canRead := func(c caller) bool { return s.hasAll(c) || s.linkRights(c).All }
-	mux.HandleFunc("GET /v1/internal/utils/names", s.nodeGuard(poolPath, nil, nil, canRead, s.getNamePool))
-	mux.HandleFunc("POST /v1/internal/utils/names", s.nodeGuard(poolPath, nil, nil, s.canAdmin, s.addNamePool))
-	mux.HandleFunc("DELETE /v1/internal/utils/names", s.nodeGuard(poolPath, nil, nil, s.canAdmin, s.removeNamePool))
+	mux.HandleFunc("GET /v1/internal/utils/names", s.nodeGuard(poolPath, nil, canRead, s.getNamePool))
+	mux.HandleFunc("POST /v1/internal/utils/names", s.nodeGuard(poolPath, nil, s.canAdmin, s.addNamePool))
+	mux.HandleFunc("DELETE /v1/internal/utils/names", s.nodeGuard(poolPath, nil, s.canAdmin, s.removeNamePool))
+	groups := func(*http.Request) string { return "/v1/internal/utils/names/groups" }
+	mux.HandleFunc("POST /v1/internal/utils/names/groups", s.nodeGuard(groups, nil, s.canAdmin, s.changePoolGroup))
+	mux.HandleFunc("DELETE /v1/internal/utils/names/groups", s.nodeGuard(groups, nil, s.canAdmin, s.changePoolGroup))
 }
 
 func (s *Server) namePoolView() (api.NamePool, error) {
-	entries, err := s.st.NamePool()
+	out, err := s.st.NamePool()
 	if err != nil {
 		return api.NamePool{}, err
 	}
-	activeRows, err := s.st.ActiveNames()
+	active, err := s.st.ActiveNames()
 	if err != nil {
 		return api.NamePool{}, err
 	}
-	type holder struct {
-		session string
-		agent   api.Agent
-		model   string
-		color   api.Color
+	holders := map[string]string{}
+	for _, a := range active {
+		holders[gate.NameKey(a.Name)] = a.Member
 	}
-	activeByName := map[string]holder{}
-	for _, a := range activeRows {
-		k := strings.ToLower(strings.TrimSpace(a.Name))
-		if k == "" {
+	out.Node = s.ownName()
+	out.Total = len(out.Entries)
+	for i := range out.Entries {
+		e := &out.Entries[i]
+		member, ok := holders[gate.NameKey(e.Name)]
+		if !ok {
+			out.Free++
 			continue
 		}
-		h := holder{}
-		if sid, ok := s.sessionOf(a.Member); ok {
-			h.session = sid
-			if st, err := s.ss.State(sid); err == nil {
-				h.agent, h.model, h.color = st.Agent, st.Model, st.Color
+		e.Active, e.UsedEver = true, true
+		out.Active++
+		if id, ok := s.sessionOf(member); ok {
+			e.Session = id
+			e.Role = s.st.Profile(store.ChannelProfileKey(id)).Role
+			if st, err := s.ss.State(id); err == nil {
+				e.Agent, e.Model, e.ActiveColor = st.Agent, st.Model, st.Color
 			}
 		}
-		activeByName[k] = h
 	}
-	out := api.NamePool{Node: s.ownName(), Entries: make([]api.NamePoolEntry, 0, len(entries))}
-	for _, e := range entries {
-		item := api.NamePoolEntry{
-			Name:      e.Name,
-			Scopes:    e.Scopes,
-			UsedEver:  e.UsedEver,
-			CreatedAt: e.CreatedAt,
-		}
-		if h, ok := activeByName[strings.ToLower(e.Name)]; ok {
-			item.Active = true
-			item.UsedEver = true
-			item.Session = h.session
-			item.Agent = h.agent
-			item.Model = h.model
-			item.Color = h.color
-			out.Active++
-		} else {
-			out.Free++
-		}
-		out.Entries = append(out.Entries, item)
-	}
-	out.Total = len(out.Entries)
 	return out, nil
+}
+
+func validPoolGroup(name *string) bool {
+	if name == nil {
+		return true
+	}
+	*name = strings.TrimSpace(*name)
+	if *name == "默认" {
+		*name = ""
+	}
+	return strings.IndexFunc(*name, unicode.IsControl) < 0
+}
+
+func (s *Server) changePoolGroup(w http.ResponseWriter, r *http.Request) {
+	var g api.NamePoolGroup
+	if !readJSON(w, r, &g) {
+		return
+	}
+	if !validPoolGroup(&g.Name) || (g.Mode != "" && g.Mode != "auto" && g.Mode != "pick" && g.Mode != "off") ||
+		(g.Duplicate != "" && g.Duplicate != "unique" && g.Duplicate != "suffix") {
+		fail(w, http.StatusBadRequest, "invalid group name, mode (auto, pick, off) or duplicate rule (unique, suffix)")
+		return
+	}
+	var err error
+	if r.Method == http.MethodDelete {
+		if g.Name == "" {
+			fail(w, http.StatusBadRequest, "cannot remove default group")
+			return
+		}
+		err = s.st.RemovePoolGroup(g.Name)
+	} else {
+		err = s.st.SetPoolGroup(g)
+	}
+	if err != nil {
+		s.error(w, err)
+		return
+	}
+	s.getNamePool(w, r)
 }
 
 func (s *Server) getNamePool(w http.ResponseWriter, r *http.Request) {
@@ -91,27 +116,45 @@ func (s *Server) addNamePool(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	var items []store.NamePoolEntry
+	var items []api.NamePoolItem
 	var invalid []string
-	collect := func(names, scopes []string) {
-		for _, raw := range names {
-			n := strings.TrimSpace(raw)
-			if n == "" {
-				continue
-			}
-			if !deliver.NickSyntax(n) || deliver.Reserved(n) {
-				invalid = append(invalid, n)
-				continue
-			}
-			items = append(items, store.NamePoolEntry{Name: n, Scopes: scopes})
+	for _, name := range req.Names {
+		req.Entries = append(req.Entries, api.NamePoolItem{Name: name})
+	}
+	for key, names := range req.Groups {
+		for _, name := range names {
+			req.Entries = append(req.Entries, api.NamePoolItem{Name: name, Scopes: []string{key}})
 		}
 	}
-	collect(req.Names, req.Scopes)
-	for key, names := range req.Groups {
-		collect(names, []string{key})
+	for _, item := range req.Entries {
+		item.Name = strings.TrimSpace(item.Name)
+		if item.Name == "" {
+			continue
+		}
+		if !deliver.ValidNick(item.Name) {
+			invalid = append(invalid, item.Name)
+			continue
+		}
+		if item.Scopes == nil {
+			item.Scopes = req.Scopes
+		}
+		item.Group = cmp.Or(item.Group, req.Group)
+		item.Color = cmp.Or(item.Color, req.Color)
+		if !validPoolGroup(item.Group) {
+			fail(w, http.StatusBadRequest, "invalid group name")
+			return
+		}
+		if item.Color != nil && *item.Color == "auto" {
+			*item.Color = ""
+		}
+		if !item.Color.Normalize() {
+			s.error(w, errColor)
+			return
+		}
+		items = append(items, item)
 	}
 	if len(items) == 0 && len(invalid) == 0 {
-		fail(w, http.StatusBadRequest, "names or groups required")
+		fail(w, http.StatusBadRequest, "names, entries or groups required")
 		return
 	}
 	added, updated, err := s.st.AddNamePool(items)
@@ -161,55 +204,51 @@ func (s *Server) removeNamePool(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// assignPoolNameAndColor draws a free scoped name and colour for a newly created channel agent
-// when none was explicitly requested, and queues a low-pool reminder if free stock is running low.
-func (s *Server) assignPoolNameAndColor(id string, req api.NewSession) {
-	if s.st == nil || s.ch == nil {
-		return
+// assignPoolNameAndColor respects an explicit nick, then the template's preferred name,
+// then the automatic pool. Only an actual draw can trigger a low-pool reminder.
+func (s *Server) assignPoolNameAndColor(id string, req api.NewSession, preferred string) error {
+	if req.Nick != "" && !deliver.NickSyntax(req.Nick) {
+		return channel.ErrNick
 	}
-	picked, remaining, err := s.st.DrawPoolName(string(req.Agent), req.Model)
+	if !req.Color.Normalize() {
+		return errColor
+	}
+	used := req.UsedColors
+	if req.Color != "" {
+		used = nil
+	}
+	draw, err := s.st.AssignPoolName(store.NameRequest{
+		Session: id, Agent: string(req.Agent), Model: req.Model, Nick: req.Nick, Preferred: preferred, AvoidColors: used,
+	})
 	if err != nil {
-		s.logf("server: draw pool name for %s: %v", id, err)
-	} else if picked != "" {
-		if err := s.ch.SetName(id, picked); err != nil {
-			s.logf("server: set drawn name %q for %s: %v", picked, id, err)
-		}
+		return err
 	}
-	if s.st.Overlay(id).Color == "" {
-		if c := s.pickFreeColor(req.JoinTo); c != "" {
-			if err := s.st.SetColor(id, c); err != nil {
-				s.logf("server: set auto color %q for %s: %v", c, id, err)
-			}
-		}
+	color := cmp.Or(req.Color, draw.Color)
+	if color == "" {
+		color = pickFreeColor(used)
 	}
-	if err == nil && (picked == "" || remaining <= namePoolLowWater) && s.relay != nil {
+	if err := s.st.SetColor(id, string(color)); err != nil {
+		return err
+	}
+	if draw.Auto && draw.Remaining <= namePoolLowWater && s.relay != nil {
 		scope := string(req.Agent)
 		if req.Model != "" && scope != "" {
 			scope += "/" + req.Model
 		}
-		s.relay.Note(id, assemble.NamePoolLow(s.ownName(), remaining, scope, picked == ""))
+		s.relay.Note(id, assemble.NamePoolLow(s.ownName(), draw.Remaining, scope, draw.Name == ""))
 	}
+	return nil
 }
 
-func (s *Server) pickFreeColor(ch string) string {
-	used := map[string]bool{}
-	if ch != "" {
-		if taken, ok := (relayFacts{s}).AgentColors(ch); ok {
-			for _, c := range taken {
-				used[c] = true
-			}
-		}
-	}
-	var free []string
+func pickFreeColor(used map[api.Color]bool) api.Color {
+	var free []api.Color
 	for _, c := range api.Colors {
-		if !used[string(c)] {
-			free = append(free, string(c))
+		if !used[c] {
+			free = append(free, c)
 		}
 	}
 	if len(free) == 0 {
-		for _, c := range api.Colors {
-			free = append(free, string(c))
-		}
+		free = api.Colors
 	}
 	return free[rand.IntN(len(free))]
 }

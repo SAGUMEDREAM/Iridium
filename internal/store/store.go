@@ -654,6 +654,17 @@ var schema = []string{
 	`ALTER TABLE access ADD COLUMN all_groups INTEGER NOT NULL DEFAULT 0;
     UPDATE access SET all_groups = 1 WHERE admin = 1 OR bash = 1;
     UPDATE access SET bash = 0 WHERE admin = 0 AND (machine = 'host' OR machine LIKE 'link:%');`,
+	// 92: role defaults, the role label copied onto each profile, and name pool groups.
+	`ALTER TABLE roles ADD COLUMN agent_name TEXT NOT NULL DEFAULT '';
+    ALTER TABLE profiles ADD COLUMN role_name TEXT NOT NULL DEFAULT '';
+    CREATE TABLE name_pool_groups (
+        name TEXT PRIMARY KEY,
+        mode TEXT NOT NULL DEFAULT 'auto' CHECK(mode IN ('auto','pick','off')),
+        duplicate TEXT NOT NULL DEFAULT 'unique' CHECK(duplicate IN ('unique','suffix'))
+    );
+    INSERT INTO name_pool_groups(name) VALUES ('');
+    ALTER TABLE name_pool ADD COLUMN color TEXT NOT NULL DEFAULT '';
+    ALTER TABLE name_pool ADD COLUMN pool_group TEXT NOT NULL DEFAULT '';`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
@@ -674,7 +685,7 @@ type Store struct {
 	msgs msgCache
 	// faces: the faces as Faces read them at once, kept till one changes (faces.go).
 	faces faceCache
-	// Restores and upgrades can release names outside the channel service.
+	// Names can be assigned and released outside the channel service.
 	nameRevision atomic.Uint64
 	// overlay is Overlay's query, parsed once: a session's state asks for it, many times a
 	// request, and its parse was a fifth of the daemon's work in the server's tests.

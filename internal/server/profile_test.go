@@ -58,9 +58,8 @@ func TestRecallAndRoles(t *testing.T) {
 	// Kept as a role (存为角色): copies of its persona and avatar go onto the card; a session
 	// started from it gets copies of them and stays independent (kumo, 2026-12-06).
 	l.want(200, "web", "PATCH", "/v1/internal/members/claude", map[string]any{"avatar": "🐟", "persona": "concise reviewer"}, nil)
-	l.want(403, "agent-in:"+first, "POST", "/v1/internal/roles", api.NewRole{Session: first}, nil)
 	var role api.Role
-	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: first}, &role)
+	l.want(200, "agent-in:"+first, "POST", "/v1/internal/roles", api.NewRole{Session: first}, &role)
 	if role.Name != "claude" || role.Agent != api.AgentClaude || role.Avatar == "" || role.Persona != "concise reviewer" {
 		t.Fatalf("the role: %+v", role)
 	}

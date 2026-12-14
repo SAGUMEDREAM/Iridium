@@ -68,15 +68,19 @@ export interface Preset {
   description?: string;
 }
 /**
- * Color is a colour tag a session or a folder is given from its menu (the user, 2026-11-06).
+ * Color is a preset, a lowercase #rrggbb value or the empty string (no tag).
  */
-export const ColorRed = "red";
-export const ColorOrange = "orange";
-export const ColorYellow = "yellow";
-export const ColorGreen = "green";
-export const ColorBlue = "blue";
-export const ColorPurple = "purple";
-export type Color = typeof ColorRed | typeof ColorOrange | typeof ColorYellow | typeof ColorGreen | typeof ColorBlue | typeof ColorPurple;
+export type Color = string;
+/**
+ * PresetColor distinguishes the menu constants so tygo leaves Color open to custom values.
+ */
+export type PresetColor = Color;
+export const ColorRed: PresetColor = "red";
+export const ColorOrange: PresetColor = "orange";
+export const ColorYellow: PresetColor = "yellow";
+export const ColorGreen: PresetColor = "green";
+export const ColorBlue: PresetColor = "blue";
+export const ColorPurple: PresetColor = "purple";
 /**
  * Status is a session's lamp (plan "风格"). idle shows none.
  */
@@ -691,10 +695,11 @@ export interface NewSession {
    * Role: start it as this role (its id or name): the role's agent, model, effort (while its
    * model is kept), preset, key (Attach) and card, where the fields above say nothing; one of
    * those given as NoneOfRole ("-"): none of the role's, the agent's own. Its mode: Mode or the
-   * agent's own. Nick, Persona, Avatar: its card (ProfilePatch), over the role's.
+   * agent's own. Nick, Color, Persona, Avatar: its card (ProfilePatch), over the role's.
    */
   role?: string;
   nick?: string;
+  color?: Color;
   persona?: string;
   avatar?: string;
 }
@@ -1991,6 +1996,7 @@ export interface NewMember {
   preset?: string;
   attach?: string;
   nick?: string;
+  color?: Color;
   on?: Trigger[];
   /**
    * Role: start it as this role (its id or name), as NewSession.Role. Persona, Avatar: its card
@@ -2992,10 +2998,22 @@ export interface LinkConfirmation {
 // source: namepool.go
 
 /**
- * NamePoolEntry is one entry in the node's automatic naming pool (Pokédex).
+ * NamePoolGroup controls when a group is drawn and whether a taken name may be suffixed.
+ * The empty string identifies the default group.
+ */
+export interface NamePoolGroup {
+  name: string;
+  mode?: string; // auto, pick, off
+  duplicate?: string; // unique, suffix
+}
+/**
+ * NamePoolEntry is one name. Color belongs to the name, ActiveColor to its current holder.
  */
 export interface NamePoolEntry {
   name: string;
+  group?: string;
+  role?: string;
+  activeColor?: Color;
   scopes?: string[];
   usedEver?: boolean;
   active?: boolean;
@@ -3011,15 +3029,29 @@ export interface NamePoolEntry {
 export interface NamePool {
   node?: string;
   entries: NamePoolEntry[];
+  groups: NamePoolGroup[];
   total: number /* int */;
   active: number /* int */;
   free: number /* int */;
 }
 /**
+ * NamePoolItem updates just the supplied fields of one name. Use scope "*" for all agents.
+ */
+export interface NamePoolItem {
+  name: string;
+  group?: string;
+  color?: Color;
+  scopes?: string[];
+}
+/**
  * NamePoolAdd is POST /v1/internal/utils/names: either a flat list with optional scopes,
  * or a scoped map {"*": [...], "claude": [...], "agy/gemini-*": [...]}.
+ * Missing fields keep the existing values. Entries can override defaults per name.
  */
 export interface NamePoolAdd {
+  group?: string;
+  color?: Color;
+  entries?: NamePoolItem[];
   names?: string[];
   scopes?: string[];
   groups?: { [key: string]: string[]};
@@ -3071,13 +3103,14 @@ export type CardKind = typeof CardKindAgent | typeof CardKindPerson | typeof Car
  * (kumo, 2026-11-25). Persona: an agent's own words on how it works,
  * in its system prompt (otae, 2026-11-21). Color: an agent's colour, its session's colour tag,
  * drawn over its name ("" none; kumo, 2026-12-08). Model: what an agent runs as. No
- * role: a role is a card to start sessions from, none's identity (kumo, 2026-12-06).
+ * live binding: Role is the label copied with the agent's persona.
  */
 export interface Profile {
   id: string;
   kind: string;
   name?: string;
   agentName?: string;
+  role?: string;
   persona?: string;
   avatar?: string;
   color?: Color;
@@ -3097,11 +3130,12 @@ export interface Profile {
  * ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name.
  * Avatar: an image (a data: URL or
  * base64; for the host's own ir, a file's path), an emoji, a colour ("#2f4f6f"), or "" for none.
- * Persona: an agent's alone. Color: an agent's colour, one of Colors, "" none: its session's
+ * Role: copy a role's label and persona without renaming the agent. Color: its session's
  * colour tag, set as the list's row sets it (SessionPatch.Color).
  */
 export interface ProfilePatch {
   name?: string;
+  role?: string;
   persona?: string;
   avatar?: string;
   color?: Color;
@@ -3235,19 +3269,20 @@ export interface MemberCard extends Profile {
  * ("": the agent's own; kumo, 2026-12-08: a role is a quick preset, its effort with it). No mode.
  * Attach: the key its sessions start with pressed, as NewSession.Attach (one button's id of the
  * agent's AgentChoices.attached: Claude's "claude.ultracode", a dsh plugin's; "": none).
- * Color: its card's colour, "#rrggbb" ("": its face's, kumo, 2026-12-08). Used: when the caller
+ * AgentName: preferred name when free, otherwise draw from the pool. Color: its card's tag. Used: when the caller
  * last started a session as it (ms; its own, kumo, 2026-12-07), 0 never.
  */
 export interface Role {
   id: string;
   name: string;
+  agentName?: string;
   agent: Agent;
   model?: string;
   modelName?: string;
   effort?: string;
   preset?: string;
   attach?: string;
-  color?: string;
+  color?: Color;
   persona?: string;
   avatar?: string;
   used?: number /* int64 */;
@@ -3282,12 +3317,14 @@ export interface NewRole extends Role {
  * RolePatch changes a role; a nil field stays. Avatar as ProfilePatch's.
  */
 export interface RolePatch {
+  agent?: Agent;
   name?: string;
+  agentName?: string;
   model?: string;
   effort?: string;
   preset?: string;
   attach?: string;
-  color?: string;
+  color?: Color;
   persona?: string;
   avatar?: string;
   sort?: number /* float64 */;
@@ -3373,6 +3410,7 @@ export interface NewScript {
   run: string;
   on: Trigger[];
   enabled?: boolean;
+  color?: Color;
 }
 /**
  * ScriptPatch changes a script (PATCH …/scripts/{name}); what is not given stays.
@@ -3383,7 +3421,7 @@ export interface ScriptPatch {
   on?: Trigger[];
   enabled?: boolean;
   /**
-   * Color: one of Colors, "" takes it off.
+   * Color: "" takes it off.
    */
   color?: Color;
 }

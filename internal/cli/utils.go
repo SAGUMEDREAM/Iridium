@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -8,32 +9,45 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 )
 
 const utilsUsage = `ir utils — maintenance tools (run only when asked or prompted by Iridium)
 
-  ir utils names list [--node <name>] [--scope <agent[/model]>] [--free] [--json]
-  ir utils names add [--node <name>] [--for <agent[/model],...>] [--groups <json>] <name>...
+  ir utils names list [--node <name>] [--scope <agent[/model]>] [--group <group>] [--color <color>] [--free] [--json]
+  ir utils names add [--node <name>] [--for <scopes>] [--group <group>] [--color <color>] [--groups <json>] <name[:color]>...
   ir utils names remove [--node <name>] <name>...
+  ir utils names group list [--json]
+  ir utils names group set <group> [--mode auto|pick|off] [--unique|--suffix]
+  ir utils names group on|off|remove <group>
 
-Defaults to the current session's node; pass --node <name> to target a linked node
-(ir api GET internal/nodes lists linked nodes). Existing names are deduplicated /
-re-scoped automatically. Omit --for for all agents/models ("*"); otherwise pass
-agent names (claude, codex, agy, dsh, pi) or agent/model patterns (agy/gemini-*).
+All actions accept --node <name> for a linked node (ir api GET internal/nodes).
+Add keeps omitted fields. Use --for '*' for all agents, --group 默认 for the
+default group, --color auto to clear a colour. Colours accept red, orange,
+yellow, green, blue, purple, '#rgb', '#rrggbb' or 'rgb(r,g,b)'.
+Scopes are comma-separated agents or agent/model patterns. --groups takes a
+JSON map of scopes to names. A new group starts in auto/unique mode.
+Only auto groups take part in random draws. Use pick for manual choices.
+Group on selects auto. Removing a group moves its names to the default group.
 
 Examples:
-  ir utils names add Haruka Chihaya Miki
-  ir utils names add --node StarFX-GServ --for agy/gemini-* Uzuki Rin Mio
+  ir utils names add --group MyGO Tomori:#77bbdd Anon:#ff8899
+  ir utils names group set MyGO --mode pick --unique
+  ir utils names add --node StarFX-GServ --for 'agy/gemini-*' 'Rin:rgb(30,70,90)'
 `
 
-func namePoolPath(node string) string {
+func namePoolPath(node string, groups bool) string {
+	path := "/v1/internal/utils/names"
+	if groups {
+		path += "/groups"
+	}
 	node = strings.TrimSpace(node)
 	if node == "" {
-		return "/v1/internal/utils/names"
+		return path
 	}
-	return "/v1/internal/utils/names?node=" + url.QueryEscape(node)
+	return path + "?node=" + url.QueryEscape(node)
 }
 
 func cmdUtils(e *env, args []string) int {
@@ -68,6 +82,8 @@ func cmdUtilsNames(e *env, args []string) int {
 	switch args[0] {
 	case "list", "ls":
 		return cmdUtilsNamesList(e, node, args[1:])
+	case "group":
+		return cmdUtilsNamesGroup(e, node, args[1:])
 	case "add":
 		return cmdUtilsNamesAdd(e, node, args[1:])
 	case "remove", "rm", "delete", "del":
@@ -80,6 +96,8 @@ func cmdUtilsNames(e *env, args []string) int {
 
 func cmdUtilsNamesList(e *env, node string, args []string) int {
 	var scopeFilter string
+	var group *string
+	var color *api.Color
 	var freeOnly, asJSON bool
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -94,6 +112,20 @@ func cmdUtilsNamesList(e *env, node string, args []string) int {
 			}
 			i++
 			node = args[i]
+		case "--group", "--color":
+			if i+1 >= len(args) {
+				return e.failf("ir utils names list: %s needs a value", args[i])
+			}
+			i++
+			if args[i-1] == "--group" {
+				group = new(poolGroupName(args[i]))
+			} else {
+				c, err := poolColor(args[i])
+				if err != nil {
+					return failed(e.err, "utils names list", err)
+				}
+				color = &c
+			}
 		case "--scope", "--for":
 			if i+1 >= len(args) {
 				fmt.Fprintf(e.err, "ir utils names list: %s needs a value\n", args[i])
@@ -107,11 +139,14 @@ func cmdUtilsNamesList(e *env, node string, args []string) int {
 		}
 	}
 	var pool api.NamePool
-	if err := e.do("GET", namePoolPath(node), nil, &pool); err != nil {
+	if err := e.do("GET", namePoolPath(node, false), nil, &pool); err != nil {
 		return failed(e.err, "utils names list", err)
 	}
-	var entries []api.NamePoolEntry
+	entries := make([]api.NamePoolEntry, 0, len(pool.Entries))
 	for _, item := range pool.Entries {
+		if group != nil && item.Group != *group || color != nil && item.Color != *color {
+			continue
+		}
 		if freeOnly && item.Active {
 			continue
 		}
@@ -156,7 +191,10 @@ func cmdUtilsNamesList(e *env, node string, args []string) int {
 		} else if item.UsedEver {
 			state = "free (used)"
 		}
-		fmt.Fprintf(e.out, "  %-18s %-20s %s\n", item.Name, sc, state)
+		if item.Role != "" {
+			state += " " + item.Role
+		}
+		fmt.Fprintf(e.out, "  %-18s %-12s %-10s %-20s %s\n", item.Name, cmp.Or(item.Group, "默认"), cmp.Or(string(item.Color), "auto"), sc, state)
 	}
 	return exitDone
 }
@@ -164,6 +202,7 @@ func cmdUtilsNamesList(e *env, node string, args []string) int {
 func cmdUtilsNamesAdd(e *env, node string, args []string) int {
 	var scopes []string
 	var groupsJSON string
+	var req api.NamePoolAdd
 	var names []string
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -181,6 +220,20 @@ func cmdUtilsNamesAdd(e *env, node string, args []string) int {
 			}
 			i++
 			scopes = append(scopes, args[i])
+		case "--group", "--color":
+			if i+1 >= len(args) {
+				return e.failf("ir utils names add: %s needs a value", args[i])
+			}
+			i++
+			if args[i-1] == "--group" {
+				req.Group = new(poolGroupName(args[i]))
+			} else {
+				c, err := poolColor(args[i])
+				if err != nil {
+					return failed(e.err, "utils names add", err)
+				}
+				req.Color = &c
+			}
 		case "--groups":
 			if i+1 >= len(args) {
 				fmt.Fprintf(e.err, "ir utils names add: --groups needs JSON\n")
@@ -196,7 +249,7 @@ func cmdUtilsNamesAdd(e *env, node string, args []string) int {
 			names = append(names, splitNames(args[i])...)
 		}
 	}
-	req := api.NamePoolAdd{Names: names, Scopes: scopes}
+	req.Names, req.Scopes = names, scopes
 	if groupsJSON != "" {
 		if err := json.Unmarshal([]byte(groupsJSON), &req.Groups); err != nil {
 			fmt.Fprintf(e.err, "ir utils names add: invalid --groups JSON: %v\n", err)
@@ -223,8 +276,22 @@ func cmdUtilsNamesAdd(e *env, node string, args []string) int {
 		fmt.Fprintf(e.err, "ir utils names add: provide names, --groups JSON, or pipe stdin\n")
 		return exitError
 	}
+	plain := req.Names[:0]
+	for _, item := range req.Names {
+		name, raw, colored := strings.Cut(item, ":")
+		if !colored {
+			plain = append(plain, item)
+			continue
+		}
+		color, err := poolColor(raw)
+		if err != nil {
+			return failed(e.err, "utils names add", err)
+		}
+		req.Entries = append(req.Entries, api.NamePoolItem{Name: name, Color: &color})
+	}
+	req.Names = plain
 	var res api.NamePoolAddResult
-	if err := e.do("POST", namePoolPath(node), req, &res); err != nil {
+	if err := e.do("POST", namePoolPath(node, false), req, &res); err != nil {
 		return failed(e.err, "utils names add", err)
 	}
 	if res.Node != "" {
@@ -261,7 +328,7 @@ func cmdUtilsNamesRemove(e *env, node string, args []string) int {
 		return exitError
 	}
 	var res api.NamePoolRemoveResult
-	if err := e.do("DELETE", namePoolPath(node), api.NamePoolRemove{Names: names}, &res); err != nil {
+	if err := e.do("DELETE", namePoolPath(node, false), api.NamePoolRemove{Names: names}, &res); err != nil {
 		return failed(e.err, "utils names remove", err)
 	}
 	if res.Node != "" {
@@ -272,7 +339,113 @@ func cmdUtilsNamesRemove(e *env, node string, args []string) int {
 	return exitDone
 }
 
+func poolColor(s string) (api.Color, error) {
+	if strings.EqualFold(s, "auto") {
+		return "", nil
+	}
+	if c, ok := api.ParseColor(s); ok && c != "" {
+		return c, nil
+	}
+	return "", fmt.Errorf("invalid colour %q", s)
+}
+
+func poolGroupName(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "默认" {
+		return ""
+	}
+	return s
+}
+
+func cmdUtilsNamesGroup(e *env, node string, args []string) int {
+	if len(args) == 0 || args[0] == "--help" {
+		fmt.Fprint(e.out, utilsUsage)
+		return exitDone
+	}
+	action := args[0]
+	var group api.NamePoolGroup
+	var asJSON, haveName bool
+	for i := 1; i < len(args); i++ {
+		arg := args[i]
+		switch arg {
+		case "--node", "--mode", "--duplicate":
+			if i+1 == len(args) {
+				return e.failf("ir utils names group: %s needs a value", arg)
+			}
+			i++
+			switch arg {
+			case "--node":
+				node = args[i]
+			case "--mode":
+				group.Mode = args[i]
+			case "--duplicate":
+				group.Duplicate = args[i]
+			}
+		case "--unique", "--suffix":
+			group.Duplicate = strings.TrimPrefix(arg, "--")
+		case "--json":
+			asJSON = true
+		default:
+			if strings.HasPrefix(arg, "-") || haveName || strings.TrimSpace(arg) == "" {
+				return e.failf("ir utils names group: unexpected %q", arg)
+			}
+			group.Name, haveName = poolGroupName(arg), true
+		}
+	}
+	if (action == "list") == haveName || action != "set" && (group.Mode != "" || group.Duplicate != "") {
+		return e.failf("ir utils names group: check the group name and options\n%s", utilsUsage)
+	}
+	method := "POST"
+	var body any = &group
+	switch action {
+	case "list":
+		method, body = "GET", nil
+	case "on":
+		group.Mode = "auto"
+	case "off":
+		group.Mode = "off"
+	case "remove":
+		method = "DELETE"
+	case "set":
+	default:
+		return e.failf("ir utils names group: unknown action %q", action)
+	}
+	var pool api.NamePool
+	if err := e.do(method, namePoolPath(node, action != "list"), body, &pool); err != nil {
+		return failed(e.err, "utils names group "+action, err)
+	}
+	if asJSON {
+		_ = json.NewEncoder(e.out).Encode(pool.Groups)
+		return exitDone
+	}
+	for _, g := range pool.Groups {
+		fmt.Fprintf(e.out, "  %-18s %-10s %s\n", cmp.Or(g.Name, "默认"), g.Mode, g.Duplicate)
+	}
+	return exitDone
+}
+
+// A comma separates names except inside a colour such as "Rin:rgb(0, 24, 64)".
 func splitNames(s string) []string {
-	repl := strings.NewReplacer(",", " ", "，", " ", "、", " ", "\t", " ", "\n", " ", "\r", " ")
-	return strings.Fields(repl.Replace(s))
+	var names []string
+	start := 0
+	inside := false
+	for i, r := range s {
+		switch r {
+		case '(':
+			inside = true
+		case ')':
+			inside = false
+		default:
+			if !inside && (unicode.IsSpace(r) || strings.ContainsRune(",，、", r)) {
+				if i > start {
+					names = append(names, s[start:i])
+				}
+				start = i + len(string(r))
+			}
+		}
+	}
+	if start < len(s) {
+		names = append(names, s[start:])
+	}
+	return names
 }

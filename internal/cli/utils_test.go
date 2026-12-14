@@ -13,6 +13,7 @@ import (
 
 func TestUtilsNamesCLI(t *testing.T) {
 	t.Parallel()
+	var lastGroup api.NamePoolGroup
 	var lastAdd api.NamePoolAdd
 	var lastRemove api.NamePoolRemove
 	var lastNode string
@@ -31,6 +32,9 @@ func TestUtilsNamesCLI(t *testing.T) {
 					{Name: "Sora", Scopes: nil, UsedEver: false},
 				},
 			})
+		case r.Method == "POST" && r.URL.Path == "/v1/internal/utils/names/groups":
+			_ = json.NewDecoder(r.Body).Decode(&lastGroup)
+			_ = json.NewEncoder(w).Encode(api.NamePool{Groups: []api.NamePoolGroup{lastGroup}})
 		case r.Method == "POST" && r.URL.Path == "/v1/internal/utils/names":
 			_ = json.NewDecoder(r.Body).Decode(&lastAdd)
 			_ = json.NewEncoder(w).Encode(api.NamePoolAddResult{Node: node, Added: 2, Total: 4, Free: 3})
@@ -84,6 +88,20 @@ func TestUtilsNamesCLI(t *testing.T) {
 	}
 	if len(lastAdd.Groups["claude"]) != 1 || lastAdd.Groups["claude"][0] != "Ren" {
 		t.Fatalf("groups payload: %+v", lastAdd)
+	}
+	// Inline RGB commas belong to one name. An omitted scope must not reset a previous one.
+	lastAdd = api.NamePoolAdd{}
+	if code, _, stderr := runCLI("utils", "names", "add", "--group", "Band", "--color", "auto", "Tomori:#7BD,Anon:rgb(255, 136, 153)", "Rin"); code != 0 {
+		t.Fatal(stderr)
+	}
+	if lastAdd.Group == nil || *lastAdd.Group != "Band" || lastAdd.Color == nil || *lastAdd.Color != "" || lastAdd.Scopes != nil ||
+		len(lastAdd.Names) != 1 || lastAdd.Names[0] != "Rin" || len(lastAdd.Entries) != 2 ||
+		lastAdd.Entries[0].Color == nil || *lastAdd.Entries[0].Color != "#77bbdd" || lastAdd.Entries[1].Color == nil || *lastAdd.Entries[1].Color != "#ff8899" {
+		t.Fatalf("mixed names: %+v", lastAdd)
+	}
+	if code, _, stderr := runCLI("utils", "names", "group", "set", "Band", "--node", "Link", "--mode", "pick", "--suffix"); code != 0 || lastNode != "Link" ||
+		lastGroup != (api.NamePoolGroup{Name: "Band", Mode: "pick", Duplicate: "suffix"}) {
+		t.Fatalf("group set: %d %s %+v %s", code, lastNode, lastGroup, stderr)
 	}
 	// Remove with --node
 	if code, out, errOut := runCLI("utils", "names", "remove", "--node", "StarFX-GServ", "Sora"); code != 0 || lastNode != "StarFX-GServ" || !strings.Contains(out, "node StarFX-GServ: removed 1") {

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -29,7 +28,8 @@ import (
 // records name (the file service's).
 type localSessions struct {
 	*session.Manager
-	s *Server
+	s          *Server
+	allowsRole func(store.Role) bool // When serving a peer, only templates offered to it.
 }
 
 // Messages applies the requested view before the page crosses the link.
@@ -309,8 +309,16 @@ func (l localSessions) ShellStop(ctx context.Context, _, run string) error {
 // state, which says both, told again (another Iridium that has it run here reads them there).
 func (l localSessions) PatchAgent(ctx context.Context, id string, p sessions.AgentPatch) error {
 	s := l.s
-	if p.Color != nil && *p.Color != "" && !slices.Contains(api.Colors, *p.Color) {
+	if !p.Color.Normalize() {
 		return errColor
+	}
+	var roleName, rolePersona string
+	if p.Role != nil && *p.Role != "" {
+		r, ok := s.roleBy(*p.Role)
+		if !ok || l.allowsRole != nil && !l.allowsRole(r) {
+			return fmt.Errorf("%w: no role %q", session.ErrBadRequest, *p.Role)
+		}
+		roleName, rolePersona = r.Name, s.st.Profile(store.RoleProfileKey(r.ID)).Persona
 	}
 	if p.Name != nil && *p.Name != s.ch.Name(id) {
 		if err := s.ch.SetName(id, *p.Name); err != nil {
@@ -320,13 +328,16 @@ func (l localSessions) PatchAgent(ctx context.Context, id string, p sessions.Age
 			return err
 		}
 	}
-	if p.Persona != nil || p.Avatar != nil {
+	if p.Persona != nil || p.Avatar != nil || p.Role != nil {
 		st, err := l.Manager.State(id)
 		if err != nil {
 			return err
 		}
 		key := store.ChannelProfileKey(id)
 		prof := s.st.Profile(key)
+		if p.Role != nil {
+			prof.Role, prof.Persona = roleName, rolePersona
+		}
 		if p.Persona != nil {
 			v, err := persona(*p.Persona)
 			if err != nil {
@@ -367,7 +378,7 @@ func (l localSessions) Card(_ context.Context, id string) (sessions.AgentCard, e
 	key := store.ChannelProfileKey(id)
 	p := s.st.Profile(key)
 	_, v, _ := faceIn(s.knownFaces(), key, "")
-	return sessions.AgentCard{Persona: p.Persona, Glyph: p.Avatar, Face: v}, nil
+	return sessions.AgentCard{Role: p.Role, Persona: p.Persona, Glyph: p.Avatar, Face: v}, nil
 }
 
 // Face is the face session id's agent is drawn with here (avatarOf).

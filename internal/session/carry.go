@@ -475,7 +475,7 @@ func (m *Manager) all() []*Hosted {
 }
 
 // SetCreated has f run on a session just made, before its agent starts: what was asked for
-// with it (req: its role, its card). An error undoes nothing: the session is there without it.
+// with it (req: its role, its card). An error cancels the start.
 func (m *Manager) SetCreated(f func(ctx context.Context, id string, req api.NewSession) error) {
 	m.created.Store(&f)
 }

@@ -48,11 +48,10 @@ type Facts interface {
 }
 
 // SessionFacts are what a session's agent knows of itself: its system prompt's (Self), its model
-// and mode, and its colour (its session's colour tag, "" none; not in its system prompt).
+// and mode.
 type SessionFacts struct {
 	Self        assemble.Self
 	Model, Mode string
-	Color       string
 }
 
 // Composer writes the words (internal/ctx/assemble's, unless a test has its own).
@@ -565,7 +564,7 @@ func hashMembers(rows []assemble.Member) string {
 // snapshot is what a session's ledger holds of f: what the agent was last told of itself.
 func snapshot(f SessionFacts, l ledger.Session) ledger.Session {
 	l.Dir, l.Name, l.Model, l.Mode = f.Self.Dir, f.Self.Name, f.Model, f.Mode
-	l.Persona = assemble.Hash(f.Self.Persona)
+	l.Persona = f.Self.RoleHash()
 	return l
 }
 
@@ -615,7 +614,7 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 	}
 	sysHash := assemble.SystemHash(f.Self)
 	updHash := assemble.UpdateHash(f.Self)
-	personaHash := assemble.Hash(f.Self.Persona)
+	personaHash := f.Self.RoleHash()
 	personaChanged := false
 	if had && !fresh {
 		s := f.Self
@@ -638,17 +637,16 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 			personaChanged = true
 		}
 	}
-	// Its colour, which no system prompt gives: told however it starts. None in a ledger of before
-	// agents had one: what it knew is not known, no change.
-	if had && l.Color != nil && *l.Color != f.Color {
-		w.Changed = append(w.Changed, assemble.ChangedColor(f.Color))
+	// A ledger predating colour tags has no baseline for a change.
+	if had && l.Color != nil && *l.Color != f.Self.Color {
+		w.Changed = append(w.Changed, assemble.ChangedColor(f.Self.Color))
 	}
-	color := f.Color
+	color := f.Self.Color
 	l.Color = &color
 	compacted := l.Compacted
 	// Re-inject <role> after compaction if the persona was edited since the process's system prompt
 	// was created (KeepsPrompt sessions keep their initial system prompt across resumes).
-	if compacted > 0 && !fresh && !personaChanged && f.Self.Persona != "" && l.BasePersona != personaHash {
+	if compacted > 0 && !fresh && !personaChanged && l.BasePersona != personaHash {
 		w.Changed = append(w.Changed, assemble.ChangedPersona(f.Self))
 	}
 	// Unified <update> digest: injected after compaction, or once when the process's base system
@@ -793,7 +791,7 @@ func (r *Relay) own(id string, what ...string) {
 		case "persona":
 			l.Persona = now.Persona
 		case "color":
-			color := f.Color
+			color := f.Self.Color
 			l.Color = &color
 		}
 	}
@@ -852,7 +850,7 @@ func (r *Relay) started(n session.Notice) {
 		return // its first system prompt holds: told what changed since, at its next call
 	}
 	l.BaseSystem = assemble.SystemHash(f.Self)
-	l.BasePersona = assemble.Hash(f.Self.Persona)
+	l.BasePersona = f.Self.RoleHash()
 	l.ToldUpdate = assemble.UpdateHash(f.Self)
 	if err := r.ledger.PutSessionLedger(n.Session, snapshot(f, l)); err != nil {
 		r.logf("relay: keeping the ledger of %s: %v", n.Session, err)

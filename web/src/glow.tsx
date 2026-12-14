@@ -3,6 +3,7 @@
 // implementation for the profile card and the role card.
 import type { CSSProperties, ReactNode } from "react";
 import type { Color } from "./api/types.gen";
+import { colorVar } from "./tagcolor";
 
 /** A hue (OKLCH degrees) a string hashes to (FNV-1a), the same on every device. */
 function hueOf(seed: string): number {
@@ -21,7 +22,7 @@ function hueOf(seed: string): number {
 export function FaceGlow({ seed, color, children }: { seed: string; color?: Color; children?: ReactNode }) {
   const h = hueOf(seed);
   const style: CSSProperties & Record<string, string | number> = { "--h": h };
-  if (color) style["--band"] = `color-mix(in oklch, var(--tag-${color}) 26%, var(--paper))`;
+  if (color) style["--band"] = `color-mix(in oklch, ${colorVar(color)} 26%, var(--paper))`;
   return (
     <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden bg-(--band) transition-[background-color] duration-(--dur-3) [--band:oklch(0.93_0.04_var(--h))] dark:[--band:oklch(0.3_0.05_var(--h))]" style={style}>
       {children && <span className="absolute top-1/2 left-1/2 grid -translate-x-1/2 -translate-y-1/2 scale-[9] place-items-center opacity-90 mix-blend-multiply blur-[5px] saturate-[1.6] dark:mix-blend-screen">{children}</span>}

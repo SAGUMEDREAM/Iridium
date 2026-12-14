@@ -2,8 +2,42 @@ package store
 
 import (
 	"path/filepath"
+	"regexp"
 	"testing"
+
+	"github.com/kumoSleeping/iridium/internal/api"
 )
+
+func TestPoolDrawBeforeSuffix(t *testing.T) {
+	t.Parallel()
+	st, _ := open(t)
+	must(t, st.SetPoolGroup(api.NamePoolGroup{Mode: "off"}))
+	must(t, st.SetPoolGroup(api.NamePoolGroup{Name: "Cast", Duplicate: "suffix"}))
+	must(t, st.SetPoolGroup(api.NamePoolGroup{Name: "Manual", Mode: "pick"}))
+	_, _, err := st.AddNamePool([]api.NamePoolItem{
+		{Name: "Voice", Group: new("Cast"), Scopes: []string{"claude/opus"}, Color: new(api.ColorRed)},
+		{Name: "Other", Group: new("Cast"), Scopes: []string{"claude/opus"}, Color: new(api.ColorBlue)},
+		{Name: "Lead", Group: new("Manual"), Scopes: []string{"claude/opus"}},
+		{Name: "Any", Group: new("General")},
+	})
+	must(t, err)
+	draw := func(id string) PoolDraw {
+		t.Helper()
+		_, err := st.Show("claude", id)
+		must(t, err)
+		d, err := st.AssignPoolName(NameRequest{Session: id, Agent: "claude", Model: "opus", AvoidColors: map[api.Color]bool{"red": true}})
+		must(t, err)
+		return d
+	}
+	for i, want := range []string{"Other", "Voice", "Any"} {
+		if got := draw(want); got.Name != want || got.Remaining != 2-i {
+			t.Fatalf("draw %d = %+v, want %s", i, got, want)
+		}
+	}
+	if got := draw("abcd-start"); !regexp.MustCompile(`^(Voice|Other)-[0-9a-f]{4}$`).MatchString(got.Name) || got.Remaining != 0 {
+		t.Fatalf("suffix draw: %+v", got)
+	}
+}
 
 func TestNamePoolScopedPriority(t *testing.T) {
 	t.Parallel()
@@ -15,19 +49,19 @@ func TestNamePoolScopedPriority(t *testing.T) {
 
 	// Seeded starter names exist.
 	all, err := st.NamePool()
-	if err != nil || len(all) < 50 {
-		t.Fatalf("seeded pool: len=%d err=%v", len(all), err)
+	if err != nil || len(all.Entries) < 50 {
+		t.Fatalf("seeded pool: len=%d err=%v", len(all.Entries), err)
 	}
 	// Clear seeded entries to test exact tier behavior deterministically.
 	var seeded []string
-	for _, e := range all {
+	for _, e := range all.Entries {
 		seeded = append(seeded, e.Name)
 	}
 	if _, err := st.RemoveNamePool(seeded); err != nil {
 		t.Fatal(err)
 	}
 
-	added, updated, err := st.AddNamePool([]NamePoolEntry{
+	added, updated, err := st.AddNamePool([]api.NamePoolItem{
 		{Name: "UniOne", Scopes: nil},
 		{Name: "AgyOnly", Scopes: []string{"agy"}},
 		{Name: "GeminiStar", Scopes: []string{"agy/gemini-*"}},
@@ -37,50 +71,28 @@ func TestNamePoolScopedPriority(t *testing.T) {
 		t.Fatalf("add: added=%d updated=%d err=%v", added, updated, err)
 	}
 
-	// Model-specific tier wins first for agy + gemini-4-neon.
-	p1, rem1, err := st.DrawPoolName("agy", "gemini-4-neon")
-	if err != nil || p1 != "GeminiStar" || rem1 != 2 {
-		t.Fatalf("draw 1 (model tier): picked=%q rem=%d err=%v", p1, rem1, err)
+	draw := func(id, agent, model, want string, remaining int) {
+		t.Helper()
+		if _, err := st.Show(agent, id); err != nil {
+			t.Fatal(err)
+		}
+		got, err := st.AssignPoolName(NameRequest{Session: id, Agent: agent, Model: model})
+		if err != nil || got.Name != want || got.Remaining != remaining {
+			t.Fatalf("draw %s/%s = %+v, %v; want %q, %d remaining", agent, model, got, err, want, remaining)
+		}
 	}
-	// Mark it active so it's excluded from the next draw.
-	if _, err := st.Show("agy", "s1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetAgentCalled("s1", p1); err != nil {
-		t.Fatal(err)
-	}
-
-	// Next draw falls back to agent tier ("AgyOnly").
-	p2, rem2, err := st.DrawPoolName("agy", "gemini-4-neon")
-	if err != nil || p2 != "AgyOnly" || rem2 != 1 {
-		t.Fatalf("draw 2 (agent tier): picked=%q rem=%d err=%v", p2, rem2, err)
-	}
-	if _, err := st.Show("agy", "s2"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetAgentCalled("s2", p2); err != nil {
-		t.Fatal(err)
-	}
-
-	// Next draw falls back to universal tier ("UniOne"), skipping ClaudeOpus.
-	p3, rem3, err := st.DrawPoolName("agy", "gemini-4-neon")
-	if err != nil || p3 != "UniOne" || rem3 != 0 {
-		t.Fatalf("draw 3 (universal tier): picked=%q rem=%d err=%v", p3, rem3, err)
-	}
-
-	// Claude + claude-opus-4-6 matches substring "claude/opus".
-	p4, _, err := st.DrawPoolName("claude", "claude-opus-4-6")
-	if err != nil || p4 != "ClaudeOpus" {
-		t.Fatalf("draw 4 (claude opus): picked=%q err=%v", p4, err)
-	}
+	draw("s1", "agy", "gemini-4-neon", "GeminiStar", 2)
+	draw("s2", "agy", "gemini-4-neon", "AgyOnly", 1)
+	draw("s3", "agy", "gemini-4-neon", "UniOne", 0)
+	draw("s4", "claude", "claude-opus-4-6", "ClaudeOpus", 0)
 
 	// UsedEver is preserved across scope updates.
-	added, updated, err = st.AddNamePool([]NamePoolEntry{{Name: "GeminiStar", Scopes: []string{"agy"}}})
+	added, updated, err = st.AddNamePool([]api.NamePoolItem{{Name: "GeminiStar", Scopes: []string{"agy"}}})
 	if err != nil || added != 0 || updated != 1 {
 		t.Fatalf("update: added=%d updated=%d err=%v", added, updated, err)
 	}
 	entries, _ := st.NamePool()
-	for _, e := range entries {
+	for _, e := range entries.Entries {
 		if e.Name == "GeminiStar" && (!e.UsedEver || len(e.Scopes) != 1 || e.Scopes[0] != "agy") {
 			t.Fatalf("expected UsedEver preserved & scope updated: %+v", e)
 		}

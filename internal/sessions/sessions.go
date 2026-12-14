@@ -105,6 +105,7 @@ type Sessions interface {
 // AgentPatch is what is changed of a session's agent (PatchAgent): its name ("": none), its
 // colour ("": none); nil, as it is.
 type AgentPatch struct {
+	Role  *string    `json:"role,omitempty"`
 	Name  *string    `json:"name,omitempty"`
 	Color *api.Color `json:"color,omitempty"`
 	// Persona: its persona, as kept (trimmed, at most api.PersonaMax); Avatar: its face.
@@ -125,6 +126,7 @@ type Avatar struct {
 // AgentCard is a session's agent's card where it runs (Card): its persona; its own face, a glyph
 // (Glyph) or an image, its version (Face: a glyph's too; "" none of its own).
 type AgentCard struct {
+	Role    string `json:"role,omitempty"`
 	Persona string `json:"persona,omitempty"`
 	Glyph   string `json:"glyph,omitempty"`
 	Face    string `json:"face,omitempty"`

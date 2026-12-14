@@ -1,6 +1,6 @@
 {{- /* <role>: the agent's persona words on how it works. Data: assemble.Self. */ -}}
 {{define "role" -}}
-<role>
+<role{{if .Role}} name="{{attr .Role}}"{{end}}>
 {{body .Persona}}
 </role>
 {{- end}}

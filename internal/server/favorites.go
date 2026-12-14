@@ -3,7 +3,6 @@ package server
 import (
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -46,8 +45,8 @@ func (s *Server) favoritesPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	member := s.memberOf(callerOf(r))
 	if req.Color != nil {
-		if *req.Color != "" && !slices.Contains(api.Colors, *req.Color) {
-			refuse(w, http.StatusBadRequest, "bad_request", "color: red, orange, yellow, green, blue, purple, or \"\"")
+		if !req.Color.Normalize() {
+			s.error(w, errColor)
 			return
 		}
 		if err := s.st.SetFavoritesColor(member, string(*req.Color)); err != nil {

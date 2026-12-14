@@ -528,7 +528,7 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 		}
 	} else {
 		ns := api.NewSession{Agent: req.Agent, Cwd: cmp.Or(req.Cwd, st.Cwd), Computer: st.Computer, Model: req.Model, Mode: req.Mode,
-			Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Role: req.Role, Persona: req.Persona, Avatar: req.Avatar, ForChannel: true}
+			Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Role: req.Role, Nick: req.Nick, Color: req.Color, Persona: req.Persona, Avatar: req.Avatar, ForChannel: true}
 		switch {
 		case req.Cwd != "":
 			ns.Computer = "" // as written: its prefix, or the caller's own place (where)
@@ -540,6 +540,13 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 			ns.Computer = gate.HostID
 		}
 		ns.JoinTo = ch
+		if ns.Color == "" {
+			taken, _ := (relayFacts{s}).AgentColors(ch)
+			ns.UsedColors = make(map[api.Color]bool, len(taken))
+			for _, color := range taken {
+				ns.UsedColors[api.Color(color)] = true
+			}
+		}
 		var err error
 		if req.Agent == agents.Link {
 			// Another Iridium's agent: its session made there, none here (docs/link.md "会话接口").
@@ -564,10 +571,7 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 	nick := req.Nick
 	_, far := s.farOf(id)
 	if started {
-		// A new remote agent was named where it runs by farMember.
-		if !far && nick != "" && err == nil {
-			err = s.ch.SetName(id, nick)
-		}
+		// A new agent already received its name where it runs.
 		nick = ""
 	}
 	if err == nil {

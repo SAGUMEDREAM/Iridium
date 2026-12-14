@@ -328,8 +328,12 @@ func TestFarMemberRole(t *testing.T) {
 	member := ident.AgentOf(b.s.self, far)
 	var card api.MemberCard
 	b.want(200, "web", "GET", "/v1/internal/members/"+member, nil, &card)
-	if card.Persona != "quiet" {
+	if card.Persona != "quiet" || card.Role != role.Name {
 		t.Fatalf("its card at B: %+v", card.Profile)
+	}
+	// Switching the live card observes the same offer as launching it.
+	if code := b.do("web", "PATCH", "/v1/internal/members/"+member, api.ProfilePatch{Role: &other.ID}, nil); code != 400 {
+		t.Fatalf("switched to an unshared template: %d", code)
 	}
 	loud, name, glyph := "loud", "Sora", "🌸"
 	b.want(200, "web", "PATCH", "/v1/internal/members/"+member+"?channel="+ch, api.ProfilePatch{Name: &name, Persona: &loud, Avatar: &glyph}, nil)

@@ -18,19 +18,20 @@ const (
 // (kumo, 2026-11-25). Persona: an agent's own words on how it works,
 // in its system prompt (otae, 2026-11-21). Color: an agent's colour, its session's colour tag,
 // drawn over its name ("" none; kumo, 2026-12-08). Model: what an agent runs as. No
-// role: a role is a card to start sessions from, none's identity (kumo, 2026-12-06).
+// live binding: Role is the label copied with the agent's persona.
 type Profile struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	Name      string `json:"name,omitempty"`
-	AgentName string `json:"agentName,omitempty"`
-	Persona   string `json:"persona,omitempty"`
-	Avatar    string `json:"avatar,omitempty"`
-	Color     Color  `json:"color,omitempty"`
-	Session   string `json:"session,omitempty"`
-	Agent     Agent  `json:"agent,omitempty"`
-	Model     string `json:"model,omitempty"`
-	Status    Status `json:"status,omitempty"`
+	ID        string   `json:"id"`
+	Kind      string   `json:"kind"`
+	Name      string   `json:"name,omitempty"`
+	AgentName string   `json:"agentName,omitempty"`
+	Role      string   `json:"role,omitempty"`
+	Persona   string   `json:"persona,omitempty"`
+	Avatar    string   `json:"avatar,omitempty"`
+	Color     Color    `json:"color,omitempty"`
+	Session   string   `json:"session,omitempty"`
+	Agent     Agent    `json:"agent,omitempty"`
+	Model     string   `json:"model,omitempty"`
+	Status    Status   `json:"status,omitempty"`
 	Need      string   `json:"need,omitempty"`
 	NeedFor   []string `json:"needFor,omitempty"`
 	NeedNames []string `json:"needNames,omitempty"`
@@ -41,10 +42,11 @@ type Profile struct {
 // ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name.
 // Avatar: an image (a data: URL or
 // base64; for the host's own ir, a file's path), an emoji, a colour ("#2f4f6f"), or "" for none.
-// Persona: an agent's alone. Color: an agent's colour, one of Colors, "" none: its session's
+// Role: copy a role's label and persona without renaming the agent. Color: its session's
 // colour tag, set as the list's row sets it (SessionPatch.Color).
 type ProfilePatch struct {
 	Name    *string `json:"name,omitempty"`
+	Role    *string `json:"role,omitempty"`
 	Persona *string `json:"persona,omitempty"`
 	Avatar  *string `json:"avatar,omitempty"`
 	Color   *Color  `json:"color,omitempty"`
@@ -166,18 +168,19 @@ type MemberCard struct {
 // ("": the agent's own; kumo, 2026-12-08: a role is a quick preset, its effort with it). No mode.
 // Attach: the key its sessions start with pressed, as NewSession.Attach (one button's id of the
 // agent's AgentChoices.attached: Claude's "claude.ultracode", a dsh plugin's; "": none).
-// Color: its card's colour, "#rrggbb" ("": its face's, kumo, 2026-12-08). Used: when the caller
+// AgentName: preferred name when free, otherwise draw from the pool. Color: its card's tag. Used: when the caller
 // last started a session as it (ms; its own, kumo, 2026-12-07), 0 never.
 type Role struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
+	AgentName string `json:"agentName,omitempty"`
 	Agent     Agent  `json:"agent"`
 	Model     string `json:"model,omitempty"`
 	ModelName string `json:"modelName,omitempty"`
 	Effort    string `json:"effort,omitempty"`
 	Preset    string `json:"preset,omitempty"`
 	Attach    string `json:"attach,omitempty"`
-	Color     string `json:"color,omitempty"`
+	Color     Color  `json:"color,omitempty"`
 	Persona   string `json:"persona,omitempty"`
 	Avatar    string `json:"avatar,omitempty"`
 	Used      int64  `json:"used,omitempty"`
@@ -210,13 +213,15 @@ type NewRole struct {
 
 // RolePatch changes a role; a nil field stays. Avatar as ProfilePatch's.
 type RolePatch struct {
-	Name    *string  `json:"name,omitempty"`
-	Model   *string  `json:"model,omitempty"`
-	Effort  *string  `json:"effort,omitempty"`
-	Preset  *string  `json:"preset,omitempty"`
-	Attach  *string  `json:"attach,omitempty"`
-	Color   *string  `json:"color,omitempty"`
-	Persona *string  `json:"persona,omitempty"`
-	Avatar  *string  `json:"avatar,omitempty"`
-	Sort    *float64 `json:"sort,omitempty"`
+	Agent     *Agent   `json:"agent,omitempty"`
+	Name      *string  `json:"name,omitempty"`
+	AgentName *string  `json:"agentName,omitempty"`
+	Model     *string  `json:"model,omitempty"`
+	Effort    *string  `json:"effort,omitempty"`
+	Preset    *string  `json:"preset,omitempty"`
+	Attach    *string  `json:"attach,omitempty"`
+	Color     *Color   `json:"color,omitempty"`
+	Persona   *string  `json:"persona,omitempty"`
+	Avatar    *string  `json:"avatar,omitempty"`
+	Sort      *float64 `json:"sort,omitempty"`
 }

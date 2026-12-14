@@ -4,7 +4,7 @@ import { api } from "./api/client";
 import type { Color } from "./api/types.gen";
 import { Frame } from "./chat/channel/edit";
 import { wheelArc } from "./chat/channel/hand";
-import { COLORS, colorVar } from "./colors";
+import { COLORS, colorName, colorVar } from "./colors";
 import { useApps } from "./data";
 import { DirectoryRow, splitDirKey } from "./directory";
 import type { CardGroup } from "./groupcard";
@@ -162,7 +162,7 @@ function ColorFolderDeck({
       className="relative flex w-full flex-col items-center select-none"
     >
       <span className="sr-only" aria-live="polite">
-        {t(`color.${value}`)}
+        {colorName(value)}
       </span>
       <div className="relative w-full">
         {/* Soft horizontal edge fade so neighbouring folders dissolve into the paper cleanly. */}
@@ -212,7 +212,7 @@ function ColorFolderDeck({
               >
                 <button
                   type="button"
-                  aria-label={t(`color.${c}`)}
+                  aria-label={colorName(c)}
                   aria-pressed={active}
                   data-group-face={active ? "folder" : undefined}
                   data-color-option={c}

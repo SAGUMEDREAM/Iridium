@@ -162,7 +162,11 @@ func (s *Server) scriptAdd(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	x := store.Script{Channel: ch, Name: strings.TrimSpace(req.Name), Run: strings.TrimSpace(req.Run), Enabled: req.Enabled == nil || *req.Enabled}
+	if !req.Color.Normalize() {
+		s.error(w, errColor)
+		return
+	}
+	x := store.Script{Channel: ch, Color: string(req.Color), Name: strings.TrimSpace(req.Name), Run: strings.TrimSpace(req.Run), Enabled: req.Enabled == nil || *req.Enabled}
 	on, err := s.cleanTriggers(req.On, x.Name)
 	if err == nil {
 		err = checkScript(x)
@@ -231,10 +235,10 @@ func (s *Server) scriptPatch(w http.ResponseWriter, r *http.Request) {
 		x.Enabled = *p.Enabled
 		what = append(what, cond(x.Enabled, "enabled", "disabled"))
 	}
-	// Its colour (kumo, 2026-12-08): one of the six or none. Its colour alone is no change of
+	// Its colour alone is no change of
 	// what it does: no line in the channel, who changed it last as it was.
 	if p.Color != nil {
-		if *p.Color != "" && !slices.Contains(api.Colors, *p.Color) {
+		if !p.Color.Normalize() {
 			s.error(w, errColor)
 			return
 		}

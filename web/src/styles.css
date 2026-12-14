@@ -1456,3 +1456,63 @@ html[data-slicing="1"] * {
     border: 1px solid ButtonBorder;
   }
 }
+
+/* The collapsed phone window reserves space below both strips for the dock. */
+@media (max-width: 519px), (max-width: 767px) and (max-aspect-ratio: 4/5) {
+  .win:not([data-maximized]) .role-decks {
+    --card-h: clamp(132px, calc((var(--phone-panel-h) - var(--phone-stage-foot) - 210px) / 2), 154px);
+    gap: 0;
+    padding-block: 0;
+  }
+  .win:not([data-maximized]) .role-strip { padding-block: 4px 8px; gap: 24px; }
+  .win:not([data-maximized]) .role-heading { min-height: 26px; font-size: 14px; }
+  .win:not([data-maximized]) .role-run { height: 32px; }
+  .win:not([data-maximized]) .role-final { padding-top: 32px; }
+  @media (max-height: 810px) {
+    .win:not([data-maximized]) .role-decks {
+      --card-h: clamp(108px, calc((var(--phone-panel-h) - var(--phone-stage-foot) - 200px) / 2), 132px);
+    }
+    .win:not([data-maximized]) .role-strip { padding-block: 3px 5px; }
+    .win:not([data-maximized]) .role-strip .role-card { padding-block: 5px; }
+    .win:not([data-maximized]) .role-strip .role-face { width: 28px; height: 28px; }
+  }
+}
+
+/* Keep the native range's hit area above and below its thin brightness track. */
+.ir-brightness {
+  appearance: none;
+  height: 28px;
+  background-color: transparent;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.ir-brightness::-webkit-slider-runnable-track {
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(to right, black, var(--wheel-color));
+}
+.ir-brightness::-moz-range-track {
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(to right, black, var(--wheel-color));
+}
+.ir-brightness::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: -4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 5px #0005, 0 0 0 0.5px #0003;
+}
+.ir-brightness::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+  border: none;
+  box-shadow: 0 1px 5px #0005, 0 0 0 0.5px #0003;
+}
+@media (forced-colors: active) {
+  .ir-brightness { appearance: auto; }
+}

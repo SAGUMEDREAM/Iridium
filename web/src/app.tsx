@@ -148,6 +148,7 @@ export const loadChat = ChatPage.load;
 const loadPanels = () => {
   for (const p of [SettingsPanel, SettingsWindow, UsagePage, Jump]) void p.load().catch(() => {});
   const me = queryClient.getQueryData<Me>(["me"]);
+  rolesBoardAhead();
   // The quota, which the window's kinds of agent show (host admins and above).
   if (me?.admin || canUseHost(me)) void queryClient.prefetchQuery(quotaQ);
   if (isMaster(me)) {

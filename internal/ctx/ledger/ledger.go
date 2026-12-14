@@ -23,14 +23,13 @@ type Session struct {
 	// Prompt is the legacy integer prompt revision kept only for pre-0.2.113 name compatibility.
 	Prompt int `json:"prompt,omitempty"`
 	// What it knows of itself: its name, model, mode; the hash of its persona as given.
-	// (A role's name was kept as "role" before 0.2.113: a session is no role's now.)
+	// The persona hash includes the role label.
 	Name    string `json:"name,omitempty"`
 	Model   string `json:"model,omitempty"`
 	Mode    string `json:"mode,omitempty"`
 	Persona string `json:"persona,omitempty"`
 	// Color: the colour it was last told it has ("" none); nil in a ledger of before an agent had
-	// one (what it knew is not known: no change told). Not in its system prompt: kept apart from
-	// what a start gives it anew.
+	// one (what it knew is not known: no change told).
 	Color *string `json:"color,omitempty"`
 	// Calls: how many times it was called; NameAt: the call it was last asked for a name or a
 	// colour at (0 never; its nick's before 0.2.113).

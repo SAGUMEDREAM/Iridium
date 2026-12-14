@@ -15,6 +15,7 @@ import { zh, type Key } from "./i18n/zh";
 import { getCarried, useCarried } from "./store";
 import { agentsQ, keptQuery, canUseAll, useMe } from "./data";
 import { hostPersonasQ } from "./persona";
+import { namePoolAhead } from "./namepoolopen";
 import { openRoles } from "./rolesopen";
 import { errText, toast } from "./toast";
 import { agentName, cn, Logo } from "./ui";
@@ -116,6 +117,7 @@ export function rolesBoardAhead() {
   const me = queryClient.getQueryData<Me>(["me"]);
   if (!canUseAll(me) && !(me?.guilds?.length)) return;
   prefetchRoles();
+  if (canUseAll(me)) namePoolAhead();
   void queryClient.prefetchQuery(hostPersonasQ);
   void queryClient.fetchQuery(agentsQ).then(
     (infos) => {

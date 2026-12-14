@@ -5,18 +5,17 @@ import { Check, CornerDownRight, LoaderCircle, LockKeyhole } from "lucide-react"
 import { useState } from "react";
 import { api, type ReplyButton, type WaitNote, type WaitWho } from "../../api/client";
 import type { Color } from "../../api/types.gen";
-import { COLORS, Marked, useAgentColor } from "../../colors";
+import { Marked, useAgentColor } from "../../colors";
 import { secretsQ, useMe } from "../../data";
 import { t } from "../../i18n";
 import { clearChannelNeed, optimisticClearNeed } from "../../pending";
 import { useListRow } from "../../store";
+import { isColor } from "../../tagcolor";
 import { errText, toast } from "../../toast";
 import { cn, needForMe, Tip } from "../../ui";
 import { who } from "../../who";
 import { MemberFace } from "./face";
 import type { AgentRow } from "./lib";
-
-const isColor = (c?: string): c is Color => !!c && (COLORS as readonly string[]).includes(c);
 
 function WaitTargetTag({ target, agents }: { target: WaitWho; agents: AgentRow[] }) {
   const isAgentTarget = target.kind === "agent";
