@@ -1238,7 +1238,11 @@ func (h *Hosted) onEvent(e agent.Event) {
 	case agent.Tasks:
 		h.tasks = e.Tasks
 		h.tasksLocked(e.Tasks, replay) // whose each is (payer.go)
-		note(Notice{Kind: NoticeTasks})
+		ids := make([]string, len(e.Tasks))
+		for i, task := range e.Tasks {
+			ids[i] = task.ID
+		}
+		note(Notice{Kind: NoticeTasks, TaskIDs: ids})
 	case agent.Started:
 		// One that names no model (Codex's thread that says none) runs the one known: its turns'
 		// usage rows name it, not nothing (the usage page priced none of them).
