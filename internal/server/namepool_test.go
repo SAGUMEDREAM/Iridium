@@ -52,9 +52,31 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	}
 	led, ok := l.s.st.SessionLedger("sess-auto")
 	if !ok || !slices.ContainsFunc(led.Notes, func(s string) bool {
-		return strings.Contains(s, "Name pool") && strings.Contains(s, "is low") && strings.Contains(s, "--node "+pool.Node)
+		return strings.Contains(s, "Name pool") && strings.Contains(s, "is low") &&
+			strings.Contains(s, "style or theme") && strings.Contains(s, "--node "+pool.Node) &&
+			!strings.Contains(s, "PATCH internal/self")
 	}) {
-		t.Fatalf("expected low-pool note with node hint on session ledger, got: ok=%v notes=%v", ok, led.Notes)
+		t.Fatalf("expected low-pool note on session ledger, got: ok=%v notes=%v", ok, led.Notes)
+	}
+
+	// Clear the remaining names so the pool is completely empty:
+	// the new agent gets no pool name and receives the empty-pool self-naming fallback note.
+	l.want(200, "socket", "DELETE", "/v1/internal/utils/names", api.NamePoolRemove{Names: []string{"FallbackStar", "HaikuOnly"}}, &rm)
+	if rm.Total != 0 {
+		t.Fatalf("after second clear: %+v", rm)
+	}
+	l.s.assignPoolNameAndColor("sess-empty", api.NewSession{Agent: api.AgentClaude, Model: "claude-haiku-4-5", ForChannel: true})
+	if got := l.s.ch.Name("sess-empty"); got != "" {
+		t.Fatalf("expected empty pool to leave agent unnamed for self-naming, got %q", got)
+	}
+	ledEmpty, ok := l.s.st.SessionLedger("sess-empty")
+	if !ok || !slices.ContainsFunc(ledEmpty.Notes, func(s string) bool {
+		return strings.Contains(s, "is empty") &&
+			strings.Contains(s, "PATCH internal/self name=<name>") &&
+			strings.Contains(s, "style or theme") &&
+			strings.Contains(s, "--node "+pool.Node)
+	}) {
+		t.Fatalf("expected empty-pool self-naming note on session ledger, got: ok=%v notes=%v", ok, ledEmpty.Notes)
 	}
 }
 

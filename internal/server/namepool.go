@@ -216,12 +216,12 @@ func (s *Server) assignPoolNameAndColor(id string, req api.NewSession) {
 			}
 		}
 	}
-	if err == nil && remaining <= namePoolLowWater && s.relay != nil {
+	if err == nil && (picked == "" || remaining <= namePoolLowWater) && s.relay != nil {
 		scope := string(req.Agent)
 		if req.Model != "" && scope != "" {
 			scope += "/" + req.Model
 		}
-		s.relay.Note(id, assemble.NamePoolLow(s.ownName(), remaining, scope))
+		s.relay.Note(id, assemble.NamePoolLow(s.ownName(), remaining, scope, picked == ""))
 	}
 }
 

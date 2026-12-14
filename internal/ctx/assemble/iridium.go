@@ -134,9 +134,9 @@ func MarkRequired(channelID, channelName string) string {
 	return prompts.Must("event-mark-required", map[string]string{"ID": channelID, "Name": channelName})
 }
 
-// NamePoolLow notifies an agent that the node's automatic name pool is running low.
-func NamePoolLow(node string, left int, scope string) string {
-	return prompts.Must("event-name-pool-low", map[string]any{"Node": node, "Left": left, "Scope": scope})
+// NamePoolLow notifies an agent that the node's automatic name pool is running low or empty.
+func NamePoolLow(node string, left int, scope string, empty bool) string {
+	return prompts.Must("event-name-pool-low", map[string]any{"Node": node, "Left": left, "Scope": scope, "Empty": empty})
 }
 
 // Greet is the event told an agent just added to a channel, by (its inviter's name; "" none):
