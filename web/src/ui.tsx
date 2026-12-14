@@ -686,9 +686,10 @@ const TYPE_MARKS: Record<string, [LucideIcon, Parameters<typeof t>[0]]> = {
 };
 export const typeMark = (type?: string) => (type ? TYPE_MARKS[type] : undefined);
 
-/** An app's or login's avatar (host: Iridium's mark), or its initial on a disc (tinted, when given a colour); an app
- *  carries its type's mark on the corner (type), or another mark (badge: a device, Monitor, Smartphone). */
-export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabel, tint, over, className, host, pattern }: { src?: string; name?: string; size?: number; type?: string; badge?: LucideIcon; badgeSize?: number; badgeLabel?: string; tint?: string; over?: ReactNode; className?: string; host?: boolean; pattern?: string }) {
+/** An app's or login's avatar (host: Iridium's mark), or its initial (or fallback icon) on a disc
+ *  (tinted, when given a colour); an app carries its type's mark on the corner (type), or another
+ *  mark (badge: a device, Monitor, Smartphone). */
+export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabel, tint, over, className, host, pattern, icon: Fallback }: { src?: string; name?: string; size?: number; type?: string; badge?: LucideIcon; badgeSize?: number; badgeLabel?: string; tint?: string; over?: ReactNode; className?: string; host?: boolean; pattern?: string; icon?: LucideIcon }) {
   const [broken, setBroken] = useState<string | null>(null);
   const typed = badge ? undefined : typeMark(type);
   const mark = badge ?? typed?.[0];
@@ -727,7 +728,7 @@ export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabe
           className={cn("grid size-full place-items-center rounded-face font-medium select-none", !tint && "g-disc")}
           style={{ fontSize: Math.round(size * 0.45), background: tint ? `color-mix(in srgb, ${tint} 14%, var(--paper))` : undefined, color: tint ?? "var(--ink-2)" }}
         >
-          {[...(name ?? "?")][0]?.toUpperCase()}
+          {Fallback ? <Fallback size={Math.round(size * 0.5)} strokeWidth={1.9} aria-hidden /> : [...(name ?? "?")][0]?.toUpperCase()}
         </span>
       )}
       {over}

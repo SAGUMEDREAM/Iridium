@@ -16,6 +16,7 @@ import {
   Inbox,
   KeyRound,
   Link2,
+  Monitor,
   MonitorSmartphone,
   Palette,
   PencilLine,
@@ -2057,7 +2058,7 @@ function ComputerRow({ a, owner }: { a: App; owner?: boolean }) {
 }
 
 function ComputerFace({ a, size }: { a: App; size: number }) {
-  return a.host ? <ServerFace size={size} /> : <Avatar src={a.avatar} name={a.name} size={size} />;
+  return a.host ? <ServerFace size={size} /> : <Avatar src={a.avatar} name={a.name} size={size} icon={Monitor} />;
 }
 
 export function ComputerDetail({ a }: { a: App }) {
@@ -2091,9 +2092,9 @@ export function ComputerDetail({ a }: { a: App }) {
               </button>
             </Tip>
           ) : may ? (
-            <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={40} />
+            <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={40} icon={Monitor} />
           ) : (
-            <Avatar src={a.avatar} name={a.name} size={40} />
+            <Avatar src={a.avatar} name={a.name} size={40} icon={Monitor} />
           )
         }
         name={a.host ? "Iridium" : <Name id={a.id} name={a.name} fixed={!may} />}

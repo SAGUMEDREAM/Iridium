@@ -1660,7 +1660,13 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
             <WsRename id={id} name={name} done={() => setRenaming(false)} />
           ) : (
             <span className="flex min-w-0 items-center">
-              <span className={cn("truncate font-medium", jeb(name))}>{name}</span>
+              {avatar && !node && color ? (
+                <Marked color={color} className="mx-0 font-medium">
+                  <span className={jeb(name)}>{name}</span>
+                </Marked>
+              ) : (
+                <span className={cn("truncate font-medium", jeb(name))}>{name}</span>
+              )}
               <NodeGroupState node={node} off={away} syncing={syncing} />
               {/* Its folder gone (docs/channels.md "路径不存在"): kept, said after its name. */}
               {folderGone && <span className="ml-2 shrink-0 text-xs font-normal text-ink-4">{t("row.gone")}</span>}
@@ -2025,8 +2031,6 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
     <IconKey label={t("menu.unarchive")} onClick={restore} className="-mr-1 size-6 text-ink-3 pointer-coarse:size-8">
       <ArchiveRestore size={14} />
     </IconKey>
-  ) : s.pinned ? (
-    <Pin size={12} className="text-ink-4" aria-label={t("menu.pinned")} />
   ) : undefined;
   const lamp = status !== "idle";
   const slot = (when || lastBusy.current) && (
@@ -2107,6 +2111,7 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
         ) : (
           <span className="flex min-w-0 items-baseline">
             <Marked color={s.color}>{untitled(s) ? <span className="text-ink-3">{title}</span> : <span className={jeb(title)}>{title}</span>}</Marked>
+            {s.pinned && <Pin size={12} className="ml-1.5 shrink-0 self-center text-ink-4" aria-label={t("menu.pinned")} />}
             {/* Its folder gone (docs/channels.md "路径不存在"): said faintly after its name. */}
             {s.gone && <span className="ml-1.5 shrink-0 text-xs font-normal text-ink-4">{t("row.gone")}</span>}
             {/* Lifted to the middle of the name's glyphs (the user, 2026-11-10). */}
@@ -2393,18 +2398,19 @@ function FolderRow({ f, depth, label, hung, open, prepare, onToggle, foldBack, n
         onClick={onToggle}
         // No chevron: the folder itself is open or shut (the user, 2026-11-06).
         icon={<FolderMark open={open} color={color} remote={remotePath(f.path)} m={remoteOf(f.path, machines)?.m} off={off} />}
-        label={label}
-        // Its group's computer not connected: greyed with it.
-        faded={off}
-        // Pinned: the pin a session's row has, where it has it (the user, 2026-11-09).
-        end={
-          (f.pinned || plus) && (
-            <span className="flex items-center gap-1.5">
-              {f.pinned && <Pin size={12} className="text-ink-4" aria-label={t("menu.pinned")} />}
-              {plus && <span className="flex items-center" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>{plus}</span>}
+        label={
+          f.pinned ? (
+            <span className="flex min-w-0 items-center">
+              <span className="min-w-0 truncate">{label}</span>
+              <Pin size={12} className="ml-1.5 shrink-0 text-ink-4" aria-label={t("menu.pinned")} />
             </span>
+          ) : (
+            label
           )
         }
+        // Its group's computer not connected: greyed with it.
+        faded={off}
+        end={plus && <span className="flex items-center" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>{plus}</span>}
         dim={dim}
         extra={{ ...lp, onContextMenu: (e: React.MouseEvent) => !lp.onContextMenu(e) && own(e) && (e.preventDefault(), setAt({ x: e.clientX, y: e.clientY })), onClickCapture: lp.onClickCapture, ...dragging }}
       />
