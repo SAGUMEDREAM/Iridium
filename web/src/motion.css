@@ -30,14 +30,13 @@
 */
 
 :root {
-  /* The three times the user sees (kumo, 2026-11-23: the same kind of change takes the same time
-     everywhere, precise and quick). move: anything that changes place or height (the chat pushed
-     up, rows changing places, a fold, a row of reactions, the composer's rows, a chat swapped);
-     fade: anything that comes or goes in place; a reveal is a move whose content fades in over
-     its last REVEAL (motion.ts reveal), or the other way round as it goes. The dur-n are these. */
   --move: 220ms;
   --fade: 150ms;
-  --reveal: 110ms;
+  --message-in: 120ms;
+  --popup-in: 150ms;
+  --popup-out: 100ms;
+  --expand: 180ms;
+  --collapse: 140ms;
   --dur-1: var(--fade); /* fade, press */
   --dur-2: var(--move); /* unfold, pop, fold */
   --dur-3: var(--move); /* slide, reorder */
@@ -52,9 +51,8 @@
   --pop-from: scale(0.96) translateY(3px);
   --slide-x: 20px;
 
-  /* turn: how far and how fast the incoming chat log glides as sessions swap */
+  /* turn: how fast the incoming chat log appears as sessions swap */
   --turn-dur: 110ms;
-  --turn-in: 5px;
 }
 
 /* --- unfold / fold: every popup, Base UI's (data-ending-style) and the page's own (ui.tsx
@@ -71,8 +69,8 @@
 .g-unfold {
   transform-origin: var(--transform-origin, center);
   transition:
-    transform var(--dur-2) var(--ease-spring),
-    opacity var(--dur-2) var(--ease-out) !important;
+    transform var(--popup-in) var(--ease-out),
+    opacity var(--popup-in) var(--ease-out) !important;
 }
 @starting-style {
   .g-unfold {
@@ -83,7 +81,7 @@
 .g-unfold:is([data-closed], [data-ending-style]) {
   opacity: 0;
   transform: var(--unfold-from);
-  transition-duration: var(--dur-1) !important;
+  transition-duration: var(--popup-out) !important;
   transition-timing-function: var(--ease-out) !important;
 }
 
@@ -210,50 +208,27 @@
   transition-timing-function: var(--ease-out) !important;
 }
 
-/* --- reveal: room opened, then what is in it (kumo, 2026-11-23: not both at once, its rows
-   drawn whole and clipped as the room grows, "out of a crack in a white wall"). Open
-   ([data-open]): the height moves (--move), what is in it fades in over the move's last --reveal
-   and on. Shut: what is in it fades out first (--fade), the height then. One child, the room's
-   content; g-snap: at once both ways (a composer emptied as its message goes). --- */
+/* A single reversible transition. The bottom action is visible first when
+   expanding toward the top of the pane. */
 .g-reveal {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows var(--reveal-dur, var(--move)) var(--ease-out);
+  transition: grid-template-rows var(--collapse) var(--ease-out);
 }
 .g-reveal[data-open] {
   grid-template-rows: 1fr;
-}
-/* What opens is there from the first frame, cut where the box ends and fading into the cut (kumo,
-   2026-11-24: 从中间劈开，向上长出，交界处淡化): the cut's fade is gone once it is whole. */
-@property --reveal-cut {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
+  transition-duration: var(--reveal-dur, var(--expand));
 }
 .g-reveal > * {
   min-height: 0;
-  --reveal-cut: 18px;
-  transition: --reveal-cut var(--reveal-dur, var(--move)) var(--ease-out);
 }
-/* The mask only while shut or opening: one left on what is open has every open list a layer of
-   its own, painted again for each change in it (WebKit). */
-.g-reveal:not([data-open]) > * {
-  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--reveal-cut)), transparent);
+.g-reveal[data-up] > * {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
 }
-.g-reveal[data-open] > * {
-  --reveal-cut: 0px;
-  animation: g-reveal-cut var(--reveal-dur, var(--move)) linear;
-}
-@keyframes g-reveal-cut {
-  from,
-  to {
-    mask-image: linear-gradient(to bottom, #000 calc(100% - var(--reveal-cut)), transparent);
-  }
-}
-/* The room under a conversation for what stands under it (the composer): to its new size the
-   same way taller and shorter (chat/stick.tsx keeps the end in place each frame). */
-.g-room {
-  transition: padding-bottom var(--move) var(--ease-out);
+.g-reveal[data-up] > * > * {
+  flex-shrink: 0;
 }
 .g-reveal.g-snap,
 .g-reveal.g-snap > * {

@@ -13,15 +13,21 @@ const BEHIND = 300;
  *  quickly, then all of it is shown). */
 export function useTyped(text: string, live: boolean): string {
   const [, draw] = useState(0);
-  const s = useRef({ n: text.length, text, rate: 0, came: 0, frame: 0, last: 0, live }).current;
+  const s = useRef({ n: text.length, text, rate: 0, carry: 0, came: 0, frame: 0, last: 0, live }).current;
   s.live = live;
   // Not a growth of what was shown (written over, cut): from where they still agree.
-  if (!text.startsWith(s.text.slice(0, s.n))) s.n = Math.min(s.n, text.length);
+  if (!text.startsWith(s.text.slice(0, s.n))) {
+    s.n = Math.min(s.n, text.length);
+    s.carry = s.came = s.rate = 0;
+  }
   if (text !== s.text) {
     const now = performance.now();
     const more = text.length - s.text.length;
     // How fast the words come, kept as they do.
-    if (more > 0 && s.came) s.rate = s.rate ? s.rate * 0.7 + (more / Math.max(16, now - s.came)) * 0.3 : more / Math.max(16, now - s.came);
+    if (more > 0) {
+      const rate = more / (s.came ? Math.max(16, now - s.came) : 120);
+      s.rate = s.rate ? s.rate * 0.7 + rate * 0.3 : rate;
+    }
     s.came = now;
     s.text = text;
   }
@@ -34,8 +40,21 @@ export function useTyped(text: string, live: boolean): string {
       const dt = Math.min(50, now - s.last);
       s.last = now;
       const left = s.text.length - s.n;
-      const per = Math.max(s.rate, left / BEHIND, s.live ? 0 : left / 120);
-      let n = Math.min(s.text.length, s.n + Math.max(1, Math.round(per * dt)));
+      if (!left) {
+        s.frame = 0;
+        return;
+      }
+      // Retain fractional characters across frames. A few characters per
+      // update should arrive evenly even on a high refresh rate display.
+      const per = Math.max(s.rate, left / BEHIND, s.live ? 1 / 55 : Math.max(1 / 16, left / 120));
+      s.carry += per * dt;
+      const count = Math.floor(s.carry);
+      if (!count) {
+        s.frame = requestAnimationFrame(step);
+        return;
+      }
+      s.carry -= count;
+      let n = Math.min(s.text.length, s.n + count);
       // Never half of a letter made of two (an emoji, a rare Chinese character).
       const c = s.text.charCodeAt(n - 1);
       if (c >= 0xd800 && c <= 0xdbff && n < s.text.length) n++;

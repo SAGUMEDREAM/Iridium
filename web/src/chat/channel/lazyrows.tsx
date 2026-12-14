@@ -3,8 +3,8 @@
 // after, a few at a time while the page is idle, the nearest first. The column is as tall as it
 // was, row for row, so where it scrolls to, what follows its end and what keeps its place work as
 // with every row drawn; a row whose height turns out another is under what Stick already keeps
-// for (stick.tsx under, the browser's anchoring). Opened for the first time in this page, or at
-// another width, every row is drawn at once, as before.
+// for (stick.tsx under, the browser's anchoring). On first visit only premeasured rows
+// outside the visible area can be deferred.
 //
 // Why: a long channel is thousands of elements, and going back to one drew all of them in the
 // frame of the swap (measured 2026-11-27: 270 messages, 14 000 elements, 0.65 s of one task on a
@@ -129,10 +129,10 @@ export function nextRows<G extends { key: string }>(rows: readonly G[], left: Re
 
 /** The rows of a conversation, each in its own box (className), drawn by children. owner: what
  *  the conversation is kept by (its log): the heights are kept with it and go with it. same:
- *  whether a row is what it was when its height was taken. place: where it was left (stick.tsx).
+ *  whether a row is what it was when its height was taken.
  *  leaving: a row going, its room given up at once and its content faded where it stood (motion.css
  *  g-depart, the gap over it too). */
-export function LazyRows<G extends { key: string }>({ owner, channel, rows, same, sig, place, className, leaving, children }: { owner: object; channel?: string; rows: readonly G[]; same: (a: G, b: G) => boolean; sig?: (g: G) => string; place: { top: number | null; opened?: boolean }; className?: string; leaving?: (g: G) => boolean; children: (g: G) => ReactNode }) {
+export function LazyRows<G extends { key: string }>({ owner, channel, rows, same, sig, estimate, className, leaving, children }: { owner: object; channel?: string; rows: readonly G[]; same: (a: G, b: G) => boolean; sig?: (g: G) => string; estimate?: (g: G, width: number, layout: ReturnType<typeof useChatSizes>) => number | undefined; className?: string; leaving?: (g: G) => boolean; children: (g: G) => ReactNode }) {
   const layout = useChatSizes();
   const lkey = layoutKey(layout);
   let cache = seenOf.get(owner) as Cache<G> | undefined;
@@ -152,11 +152,18 @@ export function LazyRows<G extends { key: string }>({ owner, channel, rows, same
   const expectedW = useRef(lastW || persistedW);
   const [left, setLeft] = useState<Map<string, number> | null>(() => {
     const w = lastW || persistedW;
-    if (cache.layout !== layout || (!place.opened && !persistedW) || !w || typeof window === "undefined" || typeof ResizeObserver === "undefined") return null;
+    if (cache.layout !== layout || !w || typeof window === "undefined" || typeof ResizeObserver === "undefined") return null;
     expectedW.current = w;
     // The column's own: 64px over its first row, 20px between rows (page.tsx). A little off is a
     // row more or less drawn at first, nothing else.
-    return boxes(rows, heights, same, place.top, window.innerHeight, w, 64, 20, sig);
+    const first = estimate ? new Map(heights) : heights;
+    if (estimate) for (const g of rows) {
+      const known = heights.get(g.key);
+      if (known && Math.abs(known.w - w) <= 0.5 && matches(known, g, same, sig)) continue;
+      const h = estimate(g, w, layout);
+      if (h) first.set(g.key, { g, w, h });
+    }
+    return boxes(rows, first, same, null, window.innerHeight, w, 64, 20, sig);
   });
   const els = useRef(new Map<string, HTMLDivElement>()).current;
   const of = useRef(new WeakMap<Element, string>()).current;
@@ -336,10 +343,18 @@ export function LazyRows<G extends { key: string }>({ owner, channel, rows, same
 
   // The rest, a few at a time while the page is idle; all of them at once when asked (a message
   // gone to), and those scrolled near before their turn.
+  const scrollUntil = useRef(0);
   const some = left ? left.size : 0;
   useEffect(() => {
     if (!some) return;
-    return idle(() =>
+    let cancel = () => {};
+    const prepare = () => {
+      const wait = scrollUntil.current - performance.now();
+      if (wait > 0) {
+        const timer = setTimeout(() => { cancel = idle(prepare); }, wait);
+        cancel = () => clearTimeout(timer);
+        return;
+      }
       startTransition(() =>
         setLeft((l) => {
           if (!l) return l;
@@ -347,8 +362,10 @@ export function LazyRows<G extends { key: string }>({ owner, channel, rows, same
           for (const k of nextRows(rows, l)) next.delete(k);
           return next.size ? next : null;
         }),
-      ),
-    );
+      );
+    };
+    cancel = idle(prepare);
+    return () => cancel();
   }, [some]);
   useLayoutEffect(() => {
     if (!some) return;
@@ -374,7 +391,14 @@ export function LazyRows<G extends { key: string }>({ owner, channel, rows, same
     // Scrolled far at once (the scrollbar, Home, a place gone to): the boxes come near are drawn in
     // the frame of the scroll itself, which is told before it is painted; the observer tells a
     // frame late, and they were seen empty for that frame.
+    let previous = scroller.scrollTop;
     const scrolled = () => {
+      // IntersectionObserver already prepares a full pane ahead. Only a
+      // jump across that buffer needs a synchronous pass over placeholders.
+      const delta = Math.abs(scroller.scrollTop - previous);
+      previous = scroller.scrollTop;
+      scrollUntil.current = performance.now() + 140;
+      if (delta < scroller.clientHeight / 2) return;
       const l = leftNow.current;
       if (!l) return;
       const pane = scroller.getBoundingClientRect();
@@ -401,7 +425,7 @@ export function LazyRows<G extends { key: string }>({ owner, channel, rows, same
     <>
       {rows.map((g) => {
         const h = left?.get(g.key);
-        return h !== undefined ? <div key={g.key} ref={refOf(g.key)} aria-hidden className={className} style={{ height: h }} /> : leaving?.(g) ? <div key={g.key} ref={refOf(g.key)} aria-hidden className={`${className ?? ""} g-depart`}>{children(g)}</div> : <div key={g.key} ref={refOf(g.key)} className={className}>{children(g)}</div>;
+        return h !== undefined ? <div key={g.key} data-group={g.key} ref={refOf(g.key)} aria-hidden className={className} style={{ height: h }} /> : leaving?.(g) ? <div key={g.key} data-group={g.key} ref={refOf(g.key)} aria-hidden className={`${className ?? ""} g-depart`}>{children(g)}</div> : <div key={g.key} data-group={g.key} ref={refOf(g.key)} className={className}>{children(g)}</div>;
       })}
     </>
   );

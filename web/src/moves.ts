@@ -86,7 +86,10 @@ export function play(root: HTMLElement, before: Spots, enter: boolean) {
     const at = now.get(el.dataset.flip!)!;
     if (!was) {
       // One not seen comes in unseen.
-      if (enter && movedFor(el, 0, innerHeight, Infinity).length) el.animate(calm ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { duration: calm ? motion.dur(1) : motion.dur(2), easing: ease, delay: calm ? 0 : 40, fill: "backwards" });
+      if (enter && movedFor(el, 0, innerHeight, Infinity).length) {
+        const frames = calm ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }];
+        moving.set(el, [el.animate(frames, { duration: motion.dur(calm ? 1 : 2), easing: ease })]);
+      }
       continue;
     }
     const dx = was.x - at.x;

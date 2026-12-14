@@ -29,7 +29,7 @@ import { Pictures } from "./pictures";
 import { DiffStat, KindIcon, lasted, overIt, overRow, ROW, STEP_POP, STEP_POP_MAX, StepCard, StepLine, ThinkingLine, tok, took, tookOf, type Over } from "./said";
 export { overRow, STEP_POP, type Over };
 import { allStepsOf, readSteps, spanBlocks, spanBrief, spanSub, spanWhole, stepsOf } from "./spans";
-import { expandDown } from "./stick";
+import { anchorWork } from "./stick";
 
 export { allStepsOf, readSteps, stepsOf };
 
@@ -378,9 +378,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
     intent.current++;
     setCard((c) => c && { ...c, open: false });
     const stays = open && to && !sameOnly(to, only);
-    // Expanding from the header grows downward below the pointer instead of pushing the header
-    // off-screen, so clicking twice in place toggles cleanly (kumo, 2026-12-13).
-    if (!open && !stays) expandDown(reveal.current?.closest<HTMLElement>('[role="log"]') ?? null);
+    if (reveal.current) anchorWork(reveal.current, !open);
     // Keep the same rows until the fold has closed.
     if (!open || stays) setOnly(to);
     if (!stays) setOpen(channel, n, !open);
@@ -635,10 +633,18 @@ function StepList({ reveal, session, cwd, steps, live, held, only, open, reserve
   }, [snap]);
   const liveRow = (live ?? held) !== undefined && (!only || only.name === "") ? 1 : 0;
   const rowCount = list.length + missing + liveRow + 1;
-  const revealStyle = snap ? undefined : ({ "--reveal-dur": `${revealDuration(rowCount, motion.move())}ms` } as CSSProperties);
+  // A mobile tap can start on the moving list and end on its footer. The
+  // browser then sends the click to their common ancestor.
+  const onRevealClick = (event: MouseEvent<HTMLDivElement>) => {
+    const box = event.currentTarget;
+    if (!open || !box.hasAttribute("data-up") || event.target !== box) return;
+    const footer = box.querySelector("[data-collapse]");
+    if (footer && event.clientY >= footer.getBoundingClientRect().top) shut();
+  };
+  const revealStyle = snap ? undefined : ({ "--reveal-dur": `${revealDuration(rowCount, motion.fold(true))}ms` } as CSSProperties);
   return (
     <>
-      <div ref={reveal} inert={!open || undefined} aria-hidden={!open || undefined} style={revealStyle} className={cn("g-reveal", snap && "g-snap")} data-open={open ? "" : undefined}>
+      <div ref={reveal} onClick={onRevealClick} inert={!open || undefined} aria-hidden={!open || undefined} style={revealStyle} className={cn("g-reveal", snap && "g-snap")} data-open={open ? "" : undefined}>
         <div className="min-h-0 min-w-0 overflow-hidden">
           {ever && (
             <div className="ml-0.75 flex min-w-0 flex-col overflow-hidden pl-3 shadow-[inset_1px_0_0_var(--edge)]">
@@ -666,7 +672,7 @@ function StepList({ reveal, session, cwd, steps, live, held, only, open, reserve
               2026-11-24): the whole row from the left edge, under the line's own key, the line
               over it ending before it. */}
           {ever && (
-            <button type="button" onClick={shut} className={cn(ROW, "w-full shrink-0 cursor-pointer gap-1.5 text-left text-xs text-ink-4 outline-none select-none hover:text-ink-2 focus-visible:text-ink-2")}>
+            <button type="button" data-collapse="" onClick={shut} className={cn(ROW, "w-full shrink-0 cursor-pointer gap-1.5 text-left text-xs text-ink-4 outline-none select-none hover:text-ink-2 focus-visible:text-ink-2")}>
               <ChevronRight size={13} aria-hidden className="shrink-0 -rotate-90" />
               {t("nav.less")}
             </button>

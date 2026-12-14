@@ -37,8 +37,8 @@ function open(rows: ReactNode, tail = 1) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  const draw = (rows: ReactNode, tail: number) =>
-    act(() => root!.render(<Stick tail={tail} older={async () => false} draw={() => {}} place={{ top: null }} bottom={0}><div data-column>{rows}</div></Stick>));
+  const draw = (rows: ReactNode, tail: number, snapshot = 0) =>
+    act(() => root!.render(<Stick tail={tail} older={async () => false} draw={() => {}} snapshot={snapshot} bottom={0}><div data-column>{rows}</div></Stick>));
   // The pane laid out before the first draw reads it: the log's own sizes, as a browser has them.
   const proto = HTMLElement.prototype;
   const sizes = { scrollHeight: () => high, clientHeight: () => PANE };
@@ -53,6 +53,21 @@ describe("a chat at its end", () => {
   test("opens at its end", () => {
     const c = open(<p>one</p>);
     expect(c.el.scrollTop).toBe(c.max());
+  });
+
+  test("a server snapshot opens at the bottom unless the reader has moved away", () => {
+    const c = open(<p>cached</p>);
+    high += 200;
+    c.draw(<p>updated</p>, 2, 1);
+    expect(c.el.scrollTop).toBe(c.max());
+    expect(c.el.parentElement!.querySelector("button")).toBeNull();
+
+    act(() => void c.el.dispatchEvent(new WheelEvent("wheel", { deltaY: -50 })));
+    c.el.scrollTop = 300;
+    high += 150;
+    c.draw(<p>more</p>, 3, 2);
+    expect(c.el.scrollTop).toBe(300);
+    expect(c.el.parentElement!.querySelector("button")).not.toBeNull();
   });
 
   test("back in front after what was said behind another tab: at the end before any frame", () => {
@@ -78,7 +93,7 @@ describe("a chat at its end", () => {
 
   test("stable page layout settlement snaps without scheduling ease-scroll animation", () => {
     const c = open(<p>one</p>, 1);
-    frames = []; // ignore initial eased-room rAF
+    frames = [];
     // Late image or tool row growth in the last row while tail has NOT changed.
     grew(240);
     expect(c.el.scrollTop).toBe(c.max());

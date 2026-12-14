@@ -17,6 +17,7 @@ Active rules (supersedes older <rules>/<ir> in your system prompt; follow silent
 - Utils: ir utils (only check --help when asked or prompted by Iridium).
 {{- end}}
 - Channel status: end every work-channel reply with <iridium:done/> or <iridium:need>one short line</iridium:need> (stripped before display).
+- Mark the whole task done only when complete. An answer along the way leaves it open. If unsure, prefer need.
 - Mentions: use <at name="…"/> (add platform="…" on shared names, platform="" for local); plain @ calls no one.
 </update>
 {{- end}}
@@ -48,8 +49,8 @@ Your reply in channel {{.Channel}} wrote {{.Names}} as plain text, which calls n
 {{- end}}
 {{define "event-mark-required" -}}
 Your turn in channel {{.Name}} ({{.ID}}) stopped without marking its status. Reply with only one tag (no repeated message):
-- Done / stage completed: <iridium:done/>
-- Needs the user: <iridium:need>one short line</iridium:need>
+- Task complete: <iridium:done/>
+- Work remains or needs the user: <iridium:need>one short line</iridium:need>
 {{- end}}
 {{define "event-name-pool-low" -}}
 {{- if .Empty -}}

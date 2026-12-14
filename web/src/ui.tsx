@@ -427,9 +427,9 @@ export function usePresence(open: boolean): { shown: boolean; attrs: Record<stri
     let off = false;
     const done = () => !off && setShown(false);
     const f = requestAnimationFrame(() => {
-      const runs = node?.getAnimations?.() ?? [];
+      const runs = node?.getAnimations?.().filter((a) => a.effect?.getTiming().iterations !== Infinity) ?? [];
       if (!runs.length) return done();
-      void Promise.all(runs.map((a) => a.finished)).then(done, () => {});
+      void Promise.allSettled(runs.map((a) => a.finished)).then(done);
     });
     return () => ((off = true), cancelAnimationFrame(f));
   }, [ending]);

@@ -1,5 +1,5 @@
 // The script half of the motion system (motion.css has the tokens and the CSS gestures): rows that
-// change places (useMoves), order that changes of itself, paced (usePaced), a sent message rising
+// change places (useMoves), order that changes of itself, paced (usePaced), a sent message fading
 // in, and the quick swap between two chats. All read
 // their timings from the CSS tokens and move only transform and opacity; with reduced motion they
 // fall back to a short fade.
@@ -32,11 +32,9 @@ const ms = (v: string) => (v.endsWith("ms") ? parseFloat(v) : parseFloat(v) * 10
 
 export const motion = {
   dur: (n: 1 | 2 | 3 | 4) => ms(token(`--dur-${n}`, ["150ms", "220ms", "220ms", "280ms"][n - 1])),
-  /** The three times (motion.css): a change of place or height; a coming or going in place; the
-   *  part of a move its content fades in over (a reveal). */
   move: () => ms(token("--move", "220ms")),
   fade: () => ms(token("--fade", "150ms")),
-  reveal: () => ms(token("--reveal", "110ms")),
+  fold: (open: boolean) => ms(open ? token("--expand", "180ms") : token("--collapse", "140ms")),
   ease: (k: "out" | "in" | "spring") => token(`--ease-${k}`, "ease-out"),
 };
 
@@ -115,47 +113,22 @@ export function useGlide(ref: RefObject<HTMLElement | null>) {
   }, [ref]);
 }
 
-/** Send: the new bubble fades in as the conversation is pushed up by it (the chat's follow,
- *  chat/stick.tsx, its scroll place followed quickly), begun together. */
-export function pushIn(bubble: HTMLElement, from?: number): number {
-  moveLog("pushIn", "send", { ms: Math.round(motion.move()) });
-  const a = reduced()
-    ? bubble.animate([{ opacity: 0 }, { opacity: 1 }], { duration: motion.fade() })
-    : bubble.animate([{ opacity: 0, transform: "translateY(6px) scale(0.98)" }, { opacity: 1, transform: "none" }], { duration: motion.move(), easing: motion.ease("out"), fill: "backwards" });
-  // Begun at from (the timeline's time): the message's own row, come from the record in the
-  // middle of its bubble's coming in, goes on from where that was, not drawn whole at once.
-  const now = (document.timeline.currentTime as number | null) ?? performance.now();
-  try {
-    a.startTime = from ?? now;
-  } catch {
-    // No timeline time (a page not shown).
-  }
-  return from ?? now;
+/** A keyed message keeps this layer when its server acknowledgement arrives. */
+export function pushIn(el: HTMLElement) {
+  const duration = ms(token("--message-in", "120ms"));
+  moveLog("pushIn", "send", { ms: duration });
+  el.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration, easing: motion.ease("out") });
 }
-/** el fades in (motion.css --fade) as from it began (the timeline's time): drawn anew in the middle
- *  of it, it goes on from where it was; after it, nothing. */
-export function fadeIn(el: HTMLElement, from: number) {
-  const now = (document.timeline.currentTime as number | null) ?? performance.now();
-  if (now - from >= motion.fade()) return;
-  const a = el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: motion.fade(), easing: motion.ease("out"), fill: "backwards" });
-  try {
-    a.startTime = from;
-  } catch {
-    // No timeline time (a page not shown).
-  }
-}
-/** Whether a send begun at from (pushIn's time) is still coming in. */
-export const pushing = (from: number) => ((document.timeline.currentTime as number | null) ?? performance.now()) - from < motion.move();
 
 /** How long a move to an uncached chat waits for its first screen before drawing anyway. */
 const WAIT_FOR_PAGE = 60;
 
 /** Moves to a chat. Chat to chat, or from nothing open, on a computer: swaps synchronously into
- *  the persistent top-bar shell and glides only the incoming viewport-capped [role="log"] with
+ *  the persistent top-bar shell and fades only the incoming viewport-capped [role="log"] with
  *  WAAPI (no document.startViewTransition), keeping live backdrop-filter glass continuous across
  *  every frame, avoiding full-page style recalculations and WebKit GPU memory leaks, and giving
  *  identical non-blocking speed on both single and rapid back-and-forth switches. */
-export function pageTurn(order: () => string[], on: () => boolean): Turn {
+export function pageTurn(on: () => boolean): Turn {
   let seq = 0;
   let turning: Animation | null = null;
   return (from, to, draw) => {
@@ -164,10 +137,6 @@ export function pageTurn(order: () => string[], on: () => boolean): Turn {
     if (to.name !== "chat" || (from.name !== "chat" && from.name !== "home") || (from.name === "chat" && from.id === to.id) || document.hidden) return draw();
     const still = !!document.querySelector("[data-still]");
     const turns = on() && !still;
-    const ids = order();
-    const a = from.name === "chat" ? ids.indexOf(from.id) : -1;
-    const b = ids.indexOf(to.id);
-    const dir = a < 0 || b < 0 || b > a ? "next" : "prev";
     const chat = peekChat(to.id);
     // One whose log is already held draws immediately on the click while anything new is fetched
     // in the background; only an uncached chat waits briefly for its first screen.
@@ -182,22 +151,14 @@ export function pageTurn(order: () => string[], on: () => boolean): Turn {
       if (mine !== seq) return; // a later move draws instead
       turning?.cancel();
       turning = null;
-      // What still moves in the chat being left is put where it goes.
-      for (const a of document.querySelector('[role="log"]')?.getAnimations({ subtree: true }) ?? [])
-        if (a.effect?.getTiming().iterations !== Infinity) a.finish();
       if (!turns || reduced()) return draw();
       flushSync(draw);
       const log = document.querySelector<HTMLElement>('.g-turn [role="log"]');
       if (!log?.animate) return;
-      const dist = parseFloat(token("--turn-in", "5px")) || 0;
-      const dy = dir === "next" ? dist : -dist;
       const dur = ms(token("--turn-dur", "110ms"));
       // Start at partial opacity (never 0) so content stays behind the live frosted top bar and
       // composer from frame 0 — zero blank flash and zero backdrop-filter drop.
-      const anim = log.animate(
-        dy ? [{ opacity: 0.6, transform: `translateY(${dy}px)` }, { opacity: 1, transform: "none" }] : [{ opacity: 0.6 }, { opacity: 1 }],
-        { duration: dur, easing: motion.ease("spring") },
-      );
+      const anim = log.animate([{ opacity: 0.6 }, { opacity: 1 }], { duration: dur, easing: motion.ease("out") });
       turning = anim;
       void anim.finished
         .finally(() => {

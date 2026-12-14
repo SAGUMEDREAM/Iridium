@@ -155,10 +155,7 @@ test("pageTurn draws cached channels synchronously without startViewTransition o
   const prevVt = Object.getOwnPropertyDescriptor(document, "startViewTransition");
   Object.defineProperty(document, "startViewTransition", { value: vtSpy, configurable: true, writable: true });
   try {
-    const turn = pageTurn(
-      () => ["sw-a", "sw-b"],
-      () => true,
-    );
+    const turn = pageTurn(() => true);
     const drawn: string[] = [];
     turn({ name: "chat", id: "sw-a" }, { name: "chat", id: "sw-b" }, () => drawn.push("sw-b"));
     turn({ name: "chat", id: "sw-b" }, { name: "chat", id: "sw-a" }, () => drawn.push("sw-a"));

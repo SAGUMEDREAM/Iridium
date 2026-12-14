@@ -13,13 +13,24 @@ import { cn } from "../ui";
 import { FOLD_AT, FOLD_SHOW } from "./channel/folds";
 import { FoldMenu, useFold, type Fold } from "./foldstate";
 import { chatBodyLine, useChatSizes } from "./size";
+import { trackFold } from "./stick";
 
 /** One of the words' lines: 15px type on 23px lines. */
 const LINE = 23;
 
-/** el's height glides from what it was (from) to what it is now: its most too, which a fold sets
- *  at once (folded, it went there in one frame while opening glided; kumo, 2026-11-24). */
-const glide = (el: HTMLElement, from: number) => (moveLog("longwords", "fold", { dy: el.offsetHeight - from }), el).animate([{ height: `${from}px`, maxHeight: `${from}px` }, { height: `${el.offsetHeight}px`, maxHeight: `${el.offsetHeight}px` }], { duration: motion.dur(2), easing: motion.ease("out") });
+/** A reversal starts at the visible height. Release only our previous
+ *  animation before reading the new layout, including the folded max-height. */
+const folding = new WeakMap<HTMLElement, Animation>();
+function glide(el: HTMLElement, from: number) {
+  folding.get(el)?.cancel();
+  const to = el.offsetHeight;
+  if (to === from) return;
+  moveLog("longwords", "fold", { dy: to - from });
+  const frames = [from, to].map((h) => ({ height: h + "px", maxHeight: h + "px" }));
+  const animation = el.animate(frames, { duration: motion.fold(to > from), easing: motion.ease("out") });
+  folding.set(el, animation);
+  trackFold(el, animation);
+}
 
 /** A fold set from elsewhere (its message's menu): how tall it was just before (0: nothing to
  *  glide), whether it was set by its own key (mine), its element. */

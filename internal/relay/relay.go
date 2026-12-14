@@ -274,7 +274,7 @@ func (r *Relay) MarkStopped(id string, by satori.User) { r.stoppedBy.Store(id, b
 func (r *Relay) Unmark(id string) { r.stoppedBy.Delete(id) }
 
 // MarkChannelState records that session id explicitly declared channel ch's turn-end state
-// (need="" for done/stage completed, or need="<one short line>" for needs-user).
+// (need="" for completion, or need="<one short line>" for remaining work or user input).
 func (r *Relay) MarkChannelState(session, ch string) {
 	if session == "" || ch == "" {
 		return

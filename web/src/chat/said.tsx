@@ -468,7 +468,7 @@ export function Attached({ session, f }: { session: string; f: FileRef }) {
  *  first frame: it came only with the landed one, which jumped as it did (kumo, 2026-11-25). */
 /** withdraw: one its agent keeps for the turn's end (a command), taken back while it waits:
  *  its key stands where the clock would. */
-export function Pending({ s, who, retry, drop, withdraw, bubbleRef, words, bare, quote }: { s: Sent; who: You; retry: () => Promise<void>; drop: () => void; withdraw?: Withdraw; bubbleRef?: (el: HTMLDivElement | null) => void; words?: ReactNode; bare?: boolean; quote?: ReactNode }) {
+export function Pending({ s, who, retry, drop, withdraw, words, bare, quote }: { s: Sent; who: You; retry: () => Promise<void>; drop: () => void; withdraw?: Withdraw; words?: ReactNode; bare?: boolean; quote?: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const w = msgWords(s);
   // Its row as wide as the conversation's column, as its message's will be (PersonLine), what is
@@ -476,7 +476,7 @@ export function Pending({ s, who, retry, drop, withdraw, bubbleRef, words, bare,
   // window till its message came, and jerked narrower then (kumo, 2026-12-05).
   return (
     <div className="flex flex-col gap-0.5">
-      <YouBubble ref={bubbleRef} text={w.words} who={who} words={words} bare={bare} quote={quote} failed={s.failed !== undefined} going={s.failed !== undefined ? undefined : s.queued ? (withdraw ? undefined : "queued") : s.at !== undefined || s.left !== undefined ? undefined : "sending"} withdraw={s.failed === undefined ? withdraw : undefined}>
+      <YouBubble text={w.words} who={who} words={words} bare={bare} quote={quote} failed={s.failed !== undefined} going={s.failed !== undefined ? undefined : s.queued ? (withdraw ? undefined : "queued") : s.at !== undefined || s.left !== undefined ? undefined : "sending"} withdraw={s.failed === undefined ? withdraw : undefined}>
         {s.files.map((f) =>
           f.url ? <Picture key={f.ref} src={f.url} full={f.url} name={f.name} w={f.w} h={f.h} /> : <SentFile key={f.ref} name={f.name} bytes={f.size} />,
         )}

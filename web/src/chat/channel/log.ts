@@ -7,7 +7,6 @@
 import { api, type ChannelMessage, type ChannelPage } from "../../api/client";
 import type { Sent } from "../../chats";
 import { keepOver, takeOver } from "../../keepover";
-import type { Place } from "../stick";
 import { msgOf, type Msg } from "./lib";
 import { bubbleKey, bubbleMsg, grouped, ordered, upsert, type Group, type Person, type Placed } from "./rows";
 
@@ -90,12 +89,8 @@ export class ChannelLog {
     if (this.loaded && !this.restored && this.version !== v) tellChannelLog(this.id);
   }
 
-  /** How many times the server's page brought messages past this device's copy: said while the
-   *  page was away, come all at once as it is opened (the view does not go down to them: stick.tsx).
-   *  The copy's last message grown since (an agent's, written on and its steps after it, the page
-   *  loaded again in its turn) as well: the reader scrolls to it, the page does not (kumo,
-   *  2026-11-26: loaded again, it glided down by itself). */
-  late = 0;
+  /** Revision of the last server page applied, separate from live stream edits. */
+  snapshot = 0;
   /** The messages put in from this device's copy (device/chats.ts), not yet the server's. */
   restored = false;
   /** This device's copy of the newest messages, before the server's. */
@@ -112,10 +107,6 @@ export class ChannelLog {
   take(p: ChannelPage, since = 0) {
     if (this.restored) {
       this.restored = false;
-      const was = this.end;
-      const last = this.msgs.at(-1);
-      const tail = (m?: Msg) => m && JSON.stringify([m.text, m.files.length, m.work, m.did, m.writing ?? false]);
-      const lastWas = tail(last);
       this.more = p.more;
       const next = read(p.data);
       const theirs = new Map(next.map((m) => [m.n, JSON.stringify(m)]));
@@ -124,7 +115,7 @@ export class ChannelLog {
       const same = this.msgs.every((m) => m.n < from || theirs.get(m.n) === JSON.stringify(m));
       if (!same) this.msgs = this.msgs.filter((m) => m.n < from || (this.touched.get(m.n) ?? 0) > since);
       this.put(next, since);
-      if ((was && this.end > was) || (last && tail(this.msgs.find((m) => m.n === last.n)) !== lastWas)) this.late++;
+      this.snapshot++;
       this.came = Date.now();
       tellChannelLog(this.id);
       return;
@@ -134,6 +125,7 @@ export class ChannelLog {
     if (!this.loaded) this.version++;
     this.loaded = true;
     this.put(read(p.data), since);
+    this.snapshot++;
     this.came = Date.now();
     tellChannelLog(this.id);
   }
@@ -180,7 +172,9 @@ export class ChannelLog {
           const since = this.told;
           const p = await this.get(this.id, { after: from });
           const added = read(p.data);
+          const before = this.version;
           this.put(added, since);
+          if (this.version !== before) this.snapshot++;
           const last = added.at(-1)?.n ?? from;
           if (last <= from) break;
           from = last;
@@ -208,7 +202,7 @@ export class ChannelLog {
     this.touched.set(it.n, ++this.told);
     if (it.writing) this.wrote.add(it.n);
     // New under the eyes: drawn coming in, as a bubble sent from here is (page.tsx).
-    if (told === "message-created") this.born.add(it.n);
+    if (told === "message-created" && it.author.kind === "agent") this.born.add(it.n);
     const end = this.end;
     this.put([it]);
     if (!this.restored && !it.writing) tellChannelLog(this.id);
@@ -266,13 +260,6 @@ export class ChannelLog {
     this.version++;
   }
 
-  /** The number of the message a bubble became, once it has. */
-  became(s: Sent): number | undefined {
-    const k = bubbleKey(s);
-    for (const [n, p] of this.placed) if (p.key === k) return n;
-    return undefined;
-  }
-
   private placeAt(s: Sent) {
     s.from = this.end;
     s.place = this.end + 0.5 + (placeN = (placeN + 1) % 4096) / 8192;
@@ -301,8 +288,8 @@ export class ChannelLog {
   }
 }
 
-/** A channel as kept: its log, its scroll place as it was left. */
-export type Kept = { log: ChannelLog; place: Place };
+/** A channel kept while another is open. */
+export type Kept = { log: ChannelLog };
 
 /** The channels seen lately, so going back to one draws it at once. */
 const kept = new Map<string, Kept>();
@@ -333,7 +320,7 @@ const unsentBack = takeOver<Record<string, Sent[]>>("unsent") ?? {};
 export function channelLog(id: string): Kept {
   let it = kept.get(id);
   if (!it) {
-    it = { log: new ChannelLog(id), place: { top: null } };
+    it = { log: new ChannelLog(id) };
     const back = unsentBack[id];
     delete unsentBack[id];
     if (back) it.log.sent.push(...back);

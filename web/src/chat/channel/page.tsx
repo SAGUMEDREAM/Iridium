@@ -16,7 +16,7 @@ import type { Ask, Block, ChannelReads, Reader, SessionState as LiveSession, Ses
 import { commandDone, firstPending, firstScreen, fresh, freshState, isWhole, nodeStateSoon, QUEUE_LAG, stateAhead, type Sent } from "../../chats";
 import { NO_ME, useApps, useMe, useHostAccess, useWhoList, useWorkspaces } from "../../data";
 import { t, useLang } from "../../i18n";
-import { motion, pushIn, pushing } from "../../motion";
+import { motion, pushIn } from "../../motion";
 import { openUsage, type UsageAt } from "../../route";
 import { useAhead } from "../../prefetch";
 import { useQueryClient } from "@tanstack/react-query";
@@ -48,6 +48,7 @@ import { Hand } from "./hand";
 import { isOpen, WorkLine } from "../work";
 import { agentRow, askQueue, atWords, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Did, type Msg, type Work, eventParts, eventBy, eventSelf, isEvent, personName, type EventWords } from "./lib";
 import { channelLog } from "./log";
+import { contentKey, preparedHeight, usePrepareRows } from "./prepare";
 import { doneBefore, openAsks, readMarks, type Group, type Person } from "./rows";
 import { lendActs } from "./menu";
 import { appsNamed, useRecvLabel } from "./recv";
@@ -240,37 +241,19 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
 
   // What was sent from here, till the log has it (log.ts: by its input id or its number).
   const sent = log.sent;
-  const bubbles = useRef(new Map<string, HTMLDivElement>());
-  const fly = useRef<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  // When each one sent began to come in: its message, come from the log in the middle of that,
-  // goes on from where its bubble was (motion.ts pushIn), not drawn whole at once.
-  const flew = useRef(new Map<Sent, number>());
+  usePrepareRows(id, scroller);
+  const sentNow = useRef(false);
   useLayoutEffect(() => {
-    const el = fly.current && bubbles.current.get(fly.current);
-    if (el) {
-      const x = log.sent.find((y) => y.key === fly.current);
-      fly.current = null;
-      toEnd(scroller.current);
-      const t = pushIn(el);
-      if (x) flew.current.set(x, t);
-    }
-    for (const [x, t] of flew.current) {
-      if (!pushing(t)) {
-        flew.current.delete(x);
-        continue;
-      }
-      const n = log.became(x);
-      const row = n !== undefined ? scroller.current?.querySelector<HTMLElement>(`[data-seq="${n}"]`) : null;
-      if (!row) continue;
-      flew.current.delete(x);
-      pushIn(row, t);
-    }
+    if (!sentNow.current) return;
+    sentNow.current = false;
+    toEnd(scroller.current);
   });
   const onSent = (x: Sent) => {
     x.mid = agents.some((a) => WORKING.has(a.status));
     log.send(x);
-    fly.current = x.key;
+    arriving.add(x);
+    sentNow.current = true;
     changed();
   };
   const sentDone = (x: Sent) => {
@@ -536,7 +519,6 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
       }
       words={<NickWords text={msgWords(x).words} />}
       quote={x.quote !== undefined ? <Quoted n={x.quote} q={quoted(x.quote)} channel={id} jump={jump} /> : undefined}
-      bubbleRef={(el) => void (el ? bubbles.current.set(x.key, el) : bubbles.current.delete(x.key))}
       retry={() => retry(x)}
       drop={() => (log.unsend(x), changed())}
     />
@@ -563,15 +545,12 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   }, []);
   // Read as far as it has been gone down to: what came under a view not at its end (scrolled up,
   // or come all at once as the page opened) is not read by being there (kumo, 2026-11-26).
-  const [atEnd, setAtEnd] = useState(entry.place.top === null);
+  const [atEnd, setAtEnd] = useState(true);
   useEffect(() => {
     if (!end || !may || !seen || !atEnd) return;
     const timer = setTimeout(() => void api.read(id, end).then((r) => setCarried(`reads:${id}`, r), () => {}), 600);
     return () => clearTimeout(timer);
   }, [id, end, may, seen, atEnd]);
-  // Where this reader had read to, as the page opens with more than that: opened there (stick.tsx).
-  const readAt = members?.me ? reads?.readers.find((r) => r.member === members.me)?.seq : undefined;
-  const openAt = readAt !== undefined && log.loaded && readAt < log.end ? readAt : undefined;
   // This device's copy goes on with the channel as messages come, not only as a turn ends: loaded
   // again in the middle of one, the page is drawn as it was, not as it was a turn ago (kumo,
   // 2026-11-26).
@@ -617,7 +596,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
       `${g.key}|${g.mark ?? ""}|${g.bare ? 1 : 0}|${g.lines
         .map((l) =>
           l.m
-            ? `${l.key}:${l.m.text.length}:${l.m.files.length}:${l.m.work?.steps ?? 0}:${l.m.work?.running ? 1 : 0}:${isOpen(id, l.m.n) ? 1 : 0}:${foldOf(id, `m${l.m.n}`) ?? ""}:${l.m.edited ?? 0}:${l.m.ask ? 1 : 0}`
+            ? `${l.key}:${contentKey(l.m)}:${l.m.files.length}:${l.m.work?.steps ?? 0}:${l.m.work?.running ? 1 : 0}:${isOpen(id, l.m.n) ? 1 : 0}:${foldOf(id, `m${l.m.n}`) ?? ""}:${l.m.edited ?? 0}:${l.m.ask ? 1 : 0}`
             : l.key,
         )
         .join(",")}`,
@@ -678,12 +657,12 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
        {/* A forward pressed opens as a page over all of it (forwardcard.tsx). */}
         {/* No agent and nothing said yet: the hand of roles to invite, over the resting composer (hand.tsx). */}
         <Hand channel={id} show={emptyHand} />
-        <Stick key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} draw={changed} place={entry.place} keep={id} openAt={openAt} late={log.late} onFollow={setAtEnd} bottom={stackH} quiet={asking} style={{ paddingTop: padTop, paddingBottom: stackH + 20 }}>
+        <Stick key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} draw={changed} snapshot={log.snapshot} onFollow={setAtEnd} bottom={stackH} quiet={asking} style={{ paddingTop: padTop, paddingBottom: stackH + 20 }}>
           <div data-column className="chat-scope relative isolate mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 [--depart-gap:1.25rem] sm:px-6">
             {/* What is picked: a plate under each run of it (pickplates.tsx). */}
             {picked && <PickPlates picked={picked} />}
             {!hold && (
-              <LazyRows owner={log} channel={id} rows={groups} same={sameRow} sig={rowSig} place={entry.place} leaving={goes} className="relative flex min-w-0 flex-col">
+              <LazyRows owner={log} channel={id} rows={groups} same={sameRow} sig={rowSig} estimate={preparedHeight} leaving={goes} className="relative flex min-w-0 flex-col">
                 {(g) => (
                  <>
                   {g.mark !== undefined && <TimeMark at={g.mark} />}
@@ -707,6 +686,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
           <EntryJump
             id={id}
             entry={entryUnread}
+            restored={log.restored}
             msgs={log.msgs}
             groups={groups}
             mine={(m) => m.author.kind === "person" && mine(m.author)}
@@ -999,6 +979,8 @@ const goes = (g: Group<Sent>) => g.lines.length > 0 && g.lines.every((l) => !!l.
  *  same ones, under the same head and time. */
 const sameRow = (a: Group<Sent>, b: Group<Sent>) => a.key === b.key && a.author === b.author && a.bare === b.bare && a.mark === b.mark && a.lines.length === b.lines.length && a.lines.every((x, i) => x.key === b.lines[i]!.key && x.m === b.lines[i]!.m && x.sent === b.lines[i]!.sent);
 
+const arriving = new WeakSet<Sent>();
+
 export const GroupView = memo(function GroupView({ g, channel, agents, who, record, call, may, quote, edit, quoted, bars, fold, old, jump, wrote, born, hidden, pending, waits, withdraw }: GroupProps) {
   const a = g.author;
   const size = useChatFace();
@@ -1017,13 +999,18 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   if (!a || a.kind === "person")
     return (
       <Run className="flex flex-col gap-1.5">
-        {g.lines.map((l, i) => (l.m && l.m.author.kind === "person" ? <PersonLine key={l.key} m={l.m} a={l.m.author} bare={i > 0 || !!g.bare} channel={channel} who={who} call={call} may={may} quote={quote} edit={edit} quoted={quoted} old={old} jump={jump} waits={!!waits?.has(l.m.n)} withdraw={withdraw} /> : l.sent ? (
-            // Going (a command done with, or taken back): it fades where it stood, its room and the
-            // gap over it given up at once; the whole row does where it is all that goes (goes).
-            <div key={l.key} aria-hidden={(l.sent.leaving && !goes(g)) || undefined} className={l.sent.leaving && !goes(g) ? "g-depart [--depart-gap:0.375rem]" : undefined}>
-              {pending?.(l.sent, i > 0 || !!g.bare)}
+        {g.lines.map((l, i) => {
+          const sent = l.sent;
+          const leaving = sent?.leaving && !goes(g);
+          return (
+            <div key={l.key} aria-hidden={leaving || undefined} className={leaving ? "g-depart [--depart-gap:0.375rem]" : undefined}
+              ref={sent ? (el) => { if (el && arriving.delete(sent)) pushIn(el); } : undefined}>
+              {l.m && l.m.author.kind === "person" ? (
+                <PersonLine m={l.m} a={l.m.author} bare={i > 0 || !!g.bare} channel={channel} who={who} call={call} may={may} quote={quote} edit={edit} quoted={quoted} old={old} jump={jump} waits={!!waits?.has(l.m.n)} withdraw={withdraw} />
+              ) : sent ? pending?.(sent, i > 0 || !!g.bare) : null}
             </div>
-          ) : null))}
+          );
+        })}
       </Run>
     );
   if (a.kind === "script") return <ScriptGroup msgs={msgs} bare={g.bare} channel={channel} quote={quote} quoted={quoted} old={old} jump={jump} />;

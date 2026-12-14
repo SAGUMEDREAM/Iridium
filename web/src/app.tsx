@@ -331,14 +331,13 @@ export function App() {
     if (!o) setJumping(false);
   };
 
-  // Chat to chat on a computer, the main pane swaps quickly, drifting the way the sidebar lists them.
-  const now = useRef({ tree, phone });
-  now.current = { tree, phone };
-  useEffect(() => onTurn(pageTurn(() => flat(now.current.tree).map((s) => s.id), () => !now.current.phone)), []);
+  const onPhone = useRef(phone);
+  onPhone.current = phone;
+  useEffect(() => onTurn(pageTurn(() => !onPhone.current)), []);
   // A session a finger dragged out of the phone's sheet onto the chat, named in its composer
   // (chat/channel/page.tsx): the sheet goes down, the composer and the link in it seen.
   useEffect(() => {
-    const down = (e: Event) => void (e.defaultPrevented && now.current.phone && setSheetOut(false));
+    const down = (e: Event) => void (e.defaultPrevented && onPhone.current && setSheetOut(false));
     addEventListener(SESSION_DROP, down);
     return () => removeEventListener(SESSION_DROP, down);
   }, []);
@@ -365,9 +364,9 @@ export function App() {
         e.preventDefault();
         const to = !jumpingNow.current;
         setJumping(to);
-        if (to && now.current.phone) setSheet(true);
+        if (to && onPhone.current) setSheet(true);
         if (to && shutNow.current) setShut(false);
-      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === "\\" && now.current.phone) {
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === "\\" && onPhone.current) {
         e.preventDefault();
         setSheet(!sheetNow.current);
       } else if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && open && !e.defaultPrevented) {

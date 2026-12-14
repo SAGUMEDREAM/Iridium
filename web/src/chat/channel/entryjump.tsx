@@ -29,6 +29,7 @@ type Target = { seq: number; mention: boolean; count: number };
 
 type Props = {
   id: string;
+  restored?: boolean;
   entry: ReturnType<typeof useEntryUnread>;
   msgs: Msg[];
   groups: Group<unknown>[];
@@ -39,8 +40,11 @@ type Props = {
   nameOf: (m: Msg) => string;
 };
 
-export function EntryJump({ id, entry, msgs, groups, mine, scroller, jump, preview, nameOf }: Props) {
-  const [targets] = useState(() => {
+export function EntryJump({ id, entry, restored, msgs, groups, mine, scroller, jump, preview, nameOf }: Props) {
+  // A cached page may end before the first unread message. Freeze the
+  // targets only once the server page is available.
+  const saved = useRef<Target[] | undefined>(undefined);
+  const findTargets = () => {
     const list: Target[] = [];
     const { unread, at } = entry;
     if (at && at > (unread?.read ?? 0)) list.push({ seq: at, mention: true, count: 1 });
@@ -51,7 +55,9 @@ export function EntryJump({ id, entry, msgs, groups, mine, scroller, jump, previ
       if (first && first !== at) list.push({ seq: first, mention: false, count });
     }
     return list;
-  });
+  };
+  const targets = saved.current ?? findTargets();
+  if (!restored) saved.current = targets;
   const [picked, setPicked] = useState<Target | null>(null);
   const choice = useRef<Target | null | undefined>(undefined);
   const wide = useMedia("(min-width: 640px)");
@@ -77,7 +83,9 @@ export function EntryJump({ id, entry, msgs, groups, mine, scroller, jump, previ
     };
     const measure = () => {
       if (choice.current === undefined) {
-        choice.current = targets.find(above) ?? null;
+        const target = targets.find(above);
+        if (!target && restored) return;
+        choice.current = target ?? null;
         setPicked(choice.current);
       } else if (choice.current && !above(choice.current)) dismiss();
     };
@@ -90,7 +98,7 @@ export function EntryJump({ id, entry, msgs, groups, mine, scroller, jump, previ
       observer.disconnect();
       el.removeEventListener("scroll", measure);
     };
-  }, [scroller, targets, groups, msgs]);
+  }, [scroller, targets, groups, msgs, restored]);
 
   const missing = wide && picked && !message ? picked.seq : 0;
   useEffect(() => {

@@ -50,7 +50,6 @@ describe("a chat's copy", async () => {
     log.take({ data: [msg(1, "a"), msg(3, "c"), msg(4, "d")], start: 1, end: 4, more: false } as never);
     expect(log.msgs.map((m) => m.n)).toEqual([1, 3, 4]);
     expect(log.restored).toBe(false);
-    expect(log.late).toBe(1);
   });
 
 });
