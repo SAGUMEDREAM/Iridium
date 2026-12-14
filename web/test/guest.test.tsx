@@ -54,7 +54,7 @@ const click = async (el: Element | null | undefined) => {
 const toggle = (el: HTMLElement, label = t("access.bash")) => el.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${label}"]`);
 const keyOf = (el: HTMLElement, words: string) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === words);
 // The channels' line (guest.tsx GrantPicker) and its popover's rows, in the page's portal.
-const line = (el: HTMLElement, label = t("guest.channels")) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith(label));
+const line = (el: HTMLElement, label = t("guest.channels")) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("role") !== "radio" && b.textContent?.startsWith(label));
 const folders = (el: HTMLElement) => line(el, t("guest.folders"));
 const rows = () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="group"] button[role="checkbox"]')];
 const rowOf = (name: string) => rows().find((b) => b.textContent?.includes(name));
@@ -89,23 +89,26 @@ describe("the channels a guest may be given", () => {
 
 });
 
+const pillOf = (el: HTMLElement, words: string) => [...el.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent?.trim() === words);
+
 for (const bash of [false, true]) {
-  test(`settings separate admin and bash (bash=${bash})`, async () => {
-    as({ ...FULL, admin: !bash, bash });
+  test(`settings separate admin and admin[bash] (bash=${bash})`, async () => {
+    as({ ...FULL, admin: true, bash, all: true });
     await draw(
       <Dialog.Root open>
         <SettingsWindow theme="auto" setTheme={() => {}} />
       </Dialog.Root>,
     );
-    expect(label(t("manage.members"))(document.body)).toBe(!bash);
-    expect(label(t("role.title"))(document.body)).toBe(bash);
+    expect(label(t("manage.members"))(document.body)).toBe(true);
+    expect(label(t("role.title"))(document.body)).toBe(true);
     expect(label("Harness")(document.body)).toBe(bash);
+    expect(label(t("manage.secrets"))(document.body)).toBe(bash);
     expect(label("群组管理")(document.body)).toBe(false);
   });
 }
 
 describe("the invite form", () => {
-  test("a bash invitation can be narrowed to the selected groups", async () => {
+  test("an invitation can be narrowed to the selected groups", async () => {
     expect(sendable(false, { guilds: [], channels: [] })).toBe(true);
     expect(sendable(true, { guilds: [], channels: [] })).toBe(false);
     expect(sendable(true, { guilds: [1], channels: [] })).toBe(true);
@@ -113,9 +116,9 @@ describe("the invite form", () => {
     const invite = vi.spyOn(api, "invite").mockResolvedValue({ id: "i1", url: "http://x/_ir/join#t", expiresAt: 1 });
     const el = await draw(<NewInvite done={() => {}} />);
     const make = () => keyOf(el, t("manage.makeLink"))!;
-    expect(toggle(el)!.getAttribute("aria-checked")).toBe("true");
+    expect(pillOf(el, t("access.user"))?.getAttribute("aria-checked")).toBe("true");
     expect(make().disabled).toBe(false);
-    await click(toggle(el));
+    await click(pillOf(el, t("access.groupsOnly")));
     expect(make().disabled).toBe(true);
     await click(folders(el));
     // The folder groups, no channel by itself.
@@ -124,19 +127,19 @@ describe("the invite form", () => {
     await click(keyOf(document.body, t("guest.pick")));
     expect(make().disabled).toBe(false);
     await click(make());
-    expect(invite).toHaveBeenCalledWith("", expect.objectContaining({ bash: false, guilds: [1] }));
+    expect(invite).toHaveBeenCalledWith("", expect.objectContaining({ bash: false, all: false, guilds: [1] }));
   });
 });
 
 describe("a login's host access in 管理", () => {
-  const mika: Login = { app: "home", id: "m1", name: "mika", online: false, usedToday: 0, approvedAt: 1, admin: false, bash: true };
+  const mika: Login = { app: "home", id: "m1", name: "mika", online: false, usedToday: 0, approvedAt: 1, admin: false, bash: true, all: true };
 
-  test("one's own login: no host access switch; another's has it", async () => {
+  test("one's own login: no tier picker; another's has it", async () => {
     as(FULL);
     const own = await draw(<LoginDetail l={{ ...mika, id: "k1", name: "kumo" }} />);
-    expect(toggle(own)).toBeNull();
+    expect(pillOf(own, t("access.user"))).toBeUndefined();
     const other = await draw(<LoginDetail l={mika} />);
-    expect(toggle(other)).not.toBeNull();
+    expect(pillOf(other, t("access.user"))).toBeTruthy();
   });
 
   test("a non-guest sees and unbinds the selected member's GitHub account", async () => {
@@ -164,17 +167,17 @@ describe("a login's host access in 管理", () => {
   });
 });
 
-test("only a Master may appoint admins, independently of host use", async () => {
+test("only a Master may appoint admins or admin[bash]", async () => {
   const login: Login = { app: "home", id: "m2", name: "other", online: false, usedToday: 0 };
   as({ ...FULL, master: true });
-  const change = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "home/m2", admin: true, bash: false });
+  const change = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "home/m2", admin: true, bash: false, all: true });
   const el = await draw(<LoginDetail l={login} />);
-  await click(toggle(el, t("access.admin")));
-  expect(change).toHaveBeenCalledWith("host", "home/m2", expect.objectContaining({ admin: true }));
+  await click(pillOf(el, t("access.admin")));
+  expect(change).toHaveBeenCalledWith("host", "home/m2", expect.objectContaining({ admin: true, bash: false, all: true }));
   as({ ...FULL, master: false, bash: false });
   const restricted = await draw(<LoginDetail l={login} />);
-  expect(toggle(restricted, t("access.admin"))).toBeNull();
-  expect(toggle(restricted, t("access.bash"))).toBeNull();
+  expect(pillOf(restricted, t("access.admin"))).toBeUndefined();
+  expect(pillOf(restricted, t("access.adminBash"))).toBeUndefined();
 });
 
 describe("an agent's invite need", () => {
@@ -239,7 +242,7 @@ const ENTRIES: Entry[] = [
   {
     name: "a login's host access and removal in 设置",
     draw: () => draw(<LoginDetail l={{ app: "home", id: "m1", name: "mika", online: false, usedToday: 0, admin: false, bash: false }} />),
-    present: (el) => !!toggle(el),
+    present: (el) => !!pillOf(el, t("access.user")),
   },
 ];
 

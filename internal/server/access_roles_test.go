@@ -66,10 +66,10 @@ func TestAccessRoles(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		kind    api.NeedKind
-		yes, no byte
+		yes, no []byte
 	}{
-		{api.NeedInvite, 'D', 'S'}, {api.NeedAppJoin, 'D', 'S'}, {api.NeedLoginJoin, 'D', 'S'},
-		{api.NeedSecretSet, 'S', 'D'}, {api.NeedSecretUse, 'S', 'D'}, {api.NeedAppMake, 'S', 'D'}, {api.NeedAppToken, 'S', 'D'}, {api.NeedComputerJoin, 'S', 'D'}, {api.NeedComputerLeave, 'S', 'D'},
+		{api.NeedInvite, []byte{'D', 'S'}, []byte{'G'}}, {api.NeedAppJoin, []byte{'D', 'S'}, []byte{'G'}}, {api.NeedLoginJoin, []byte{'D', 'S'}, []byte{'G'}},
+		{api.NeedSecretSet, []byte{'S'}, []byte{'D'}}, {api.NeedSecretUse, []byte{'S'}, []byte{'D'}}, {api.NeedAppMake, []byte{'S'}, []byte{'D'}}, {api.NeedAppToken, []byte{'S'}, []byte{'D'}}, {api.NeedComputerJoin, []byte{'S'}, []byte{'D'}}, {api.NeedComputerLeave, []byte{'S'}, []byte{'D'}},
 	} {
 		req := api.Need{Kind: tc.kind, Name: "test", Asker: "tester"}
 		if tc.kind == api.NeedLoginJoin {
@@ -82,10 +82,10 @@ func TestAccessRoles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, k := range []byte{tc.no, tc.yes} {
-			allowed := k == tc.yes
+		for _, k := range append(slices.Clone(tc.no), tc.yes...) {
+			allowed := slices.Contains(tc.yes, k)
 			c := caller{Identity: s.webWho(w.login(k), "")}
-			if !s.watchesNeeds(c) {
+			if allowed && !s.watchesNeeds(c) {
 				t.Errorf("WATCH needs blocked for %c", k)
 			}
 			var web, ws api.Needs
@@ -98,15 +98,23 @@ func TestAccessRoles(t *testing.T) {
 					t.Errorf("%s visibility by %c", tc.kind, k)
 				}
 			}
-			for _, method := range []string{"GET", "POST"} {
-				code, _ := w.do(k, method, path, []byte(`{"allow":false}`), "")
-				if allowed && code != 200 || !allowed && code != 403 {
-					t.Errorf("%s %s by %c: %d", method, tc.kind, k, code)
-				}
+			code, _ := w.do(k, "GET", path, nil, "")
+			if allowed && code != 200 || !allowed && code != 403 {
+				t.Errorf("GET %s by %c: %d", tc.kind, k, code)
 			}
 		}
-		if code, _ := w.do(tc.no, "GET", path, nil, ""); code != 403 {
-			t.Errorf("answered %s leaked: %d", tc.kind, code)
+		for _, k := range tc.no {
+			if code, _ := w.do(k, "POST", path, []byte(`{"allow":false}`), ""); code != 403 {
+				t.Errorf("POST %s by %c: %d", tc.kind, k, code)
+			}
+		}
+		if code, _ := w.do(tc.yes[0], "POST", path, []byte(`{"allow":false}`), ""); code != 200 {
+			t.Errorf("POST %s by %c: %d", tc.kind, tc.yes[0], code)
+		}
+		for _, k := range tc.no {
+			if code, _ := w.do(k, "GET", path, nil, ""); code != 403 {
+				t.Errorf("answered %s leaked to %c: %d", tc.kind, k, code)
+			}
 		}
 	}
 }

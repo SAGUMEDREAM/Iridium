@@ -41,7 +41,7 @@ const Host = "host"
 type Access api.MachineGrant
 
 func (a Access) Allows(guild int64) bool {
-	return a.Bash || slices.Contains(a.Guilds, guild)
+	return a.All || slices.Contains(a.Guilds, guild)
 }
 
 // MachineAccess is a read-only snapshot. A list of sessions can check thousands of
@@ -68,9 +68,9 @@ func (s *Store) AccessList(machine string) (MachineAccess, error) {
 	if m, ok := s.access.byMachine[machine]; ok {
 		return m, nil
 	}
-	rows, err := s.db.Query(`SELECT who,admin,bash,guilds FROM access WHERE machine=?1
- UNION ALL SELECT value,0,0,NULL FROM meta WHERE ?1='host' AND key='master' AND value<>''
- UNION ALL SELECT ?2 || '/' || owner,0,0,NULL FROM apps WHERE id=?1 AND type='computer' AND owner<>''`, machine, s.Node())
+	rows, err := s.db.Query(`SELECT who,admin,bash,all_groups,guilds FROM access WHERE machine=?1
+ UNION ALL SELECT value,0,0,0,NULL FROM meta WHERE ?1='host' AND key='master' AND value<>''
+ UNION ALL SELECT ?2 || '/' || owner,0,0,0,NULL FROM apps WHERE id=?1 AND type='computer' AND owner<>''`, machine, s.Node())
 	if err != nil {
 		return MachineAccess{}, err
 	}
@@ -80,7 +80,7 @@ func (s *Store) AccessList(machine string) (MachineAccess, error) {
 		var who string
 		var a Access
 		var guilds sql.NullString
-		if err := rows.Scan(&who, &a.Admin, &a.Bash, &guilds); err != nil {
+		if err := rows.Scan(&who, &a.Admin, &a.Bash, &a.All, &guilds); err != nil {
 			return MachineAccess{}, err
 		}
 		if !guilds.Valid {
@@ -134,15 +134,19 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 				return gate.ErrNotFound
 			}
 		}
+		a.All = a.All || a.Admin || a.Bash
+		if a.All {
+			a.Guilds = nil
+		}
 		guilds := a.Guilds
-		if a.Bash || len(guilds) == 0 {
+		if len(guilds) == 0 {
 			guilds = []int64{}
 		}
 		data, err := json.Marshal(guilds)
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(`INSERT OR REPLACE INTO access(machine,who,admin,bash,guilds) VALUES(?,?,?,?,?)`, machine, who, a.Admin, a.Bash, string(data))
+		_, err = tx.Exec(`INSERT OR REPLACE INTO access(machine,who,admin,bash,all_groups,guilds) VALUES(?,?,?,?,?,?)`, machine, who, a.Admin, a.Bash, a.All, string(data))
 		return err
 	})
 }

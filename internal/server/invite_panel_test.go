@@ -34,6 +34,7 @@ func TestInvitesFromPanels(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	owner := l.addPanel("owner")
+	l.want(200, "socket", "PUT", "/v1/internal/machines/host/master", api.SetMaster{Who: l.s.personID(owner)}, nil)
 	kept, err := l.s.gate().CreateWebLogin("kept")
 	if err != nil {
 		t.Fatal(err)

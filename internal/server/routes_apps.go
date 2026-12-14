@@ -325,7 +325,7 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 		full := out
 		out = publicApps(out, s.self)
 		for i, a := range out.Apps {
-			if a.LinkGrant != nil && a.LinkGrant.Bash {
+			if a.LinkGrant != nil && a.LinkGrant.All {
 				out.Apps[i].Far, out.Apps[i].Shares = full.Apps[i].Far, full.Apps[i].Shares
 			}
 		}
@@ -338,7 +338,7 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 					out.Apps[i].Shares, out.Apps[i].Far = full.Apps[j].Shares, full.Apps[j].Far
 				}
 			}
-		} else if !s.nonGuest(c) {
+		} else if !s.hasAll(c) {
 			out = s.sharedApps(c, out)
 		}
 		// Its own row with its passkeys' count, as the whole list has it.
@@ -641,7 +641,7 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 		forbid(w, errApprove)
 		return
 	}
-	slot, err := s.slotOf(c, store.Access{Admin: req.Admin, Bash: req.Bash, Guilds: req.Guilds}, nil)
+	slot, err := s.slotOf(c, store.Access{Admin: req.Admin, Bash: req.Bash, All: req.All, Guilds: req.Guilds}, nil)
 	if err != nil {
 		s.fault(w, err)
 		return
@@ -748,11 +748,11 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case cf.Kind == api.NeedInvite:
 			chs := a.Channels
-			if chs == nil && !a.Bash && len(a.Guilds) == 0 {
+			if chs == nil && !a.Admin && !a.Bash && !a.All && len(a.Guilds) == 0 {
 				chs = cf.Channels
 			}
 			var err error
-			slot, err = s.slotOf(c, store.Access{Admin: a.Admin, Bash: a.Bash, Guilds: a.Guilds}, chs)
+			slot, err = s.slotOf(c, store.Access{Admin: a.Admin, Bash: a.Bash, All: a.All, Guilds: a.Guilds}, chs)
 			if err != nil {
 				s.fault(w, err)
 				return

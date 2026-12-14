@@ -727,7 +727,7 @@ func (s *Server) validateBringIn(c caller, ch string, setup api.ChannelSetup) (*
 			return nil, errGuest
 		}
 		for _, a := range setup.Agents {
-			if err := guestMember(a); err != nil {
+			if err := guestMemberFor(s.hasAll(c), a); err != nil {
 				return nil, err
 			}
 		}

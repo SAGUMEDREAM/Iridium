@@ -353,13 +353,13 @@ func (s *Server) remoteID(id string) (app, rest string, ok bool) {
 func (s *Server) readsShared(c caller, app string) error {
 	if c.Web() {
 		if a, known := s.receivedGrant(c, app); known {
-			if a.Bash || len(a.Guilds) > 0 || s.nonGuest(c) && s.offersTo(app) {
+			if a.All || len(a.Guilds) > 0 || s.hasAll(c) && s.offersTo(app) {
 				return nil
 			}
 			return errSharedGuest
 		}
 	}
-	if s.nonGuest(c) {
+	if s.hasAll(c) {
 		return nil
 	}
 	if ir := s.calledAt(c); ir != "" {

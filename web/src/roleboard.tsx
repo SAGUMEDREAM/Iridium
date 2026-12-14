@@ -26,7 +26,7 @@ import { PersonaMax, type Agent, type HostPersona, type Role, type RolePatch } f
 import { MainKey } from "./card";
 import { PresetList, useDraft, type Draft } from "./chat/channel/pick";
 import { validNick } from "./chat/channel/lib";
-import { choicesQ, draftDefault, draftEffort, HERE, knownModel, pickedEffort } from "./chat/choices";
+import { choicesQ, draftDefault, draftEffort, HERE, knownModel, pickedEffort, type At } from "./chat/choices";
 import { CardEffortLine, CardRunsLine, EffortFoot, ModelList, pickedKey, presetName } from "./chat/meters";
 import { Choose } from "./choose";
 import { agentsQ } from "./data";
@@ -35,7 +35,7 @@ import { BRAND, CARD_COLOURS, CARD_GAP, cardTint, useHueNumbers } from "./hues";
 import { t, useLang } from "./i18n";
 import { HostPersonas, PersonaEditor } from "./persona";
 import { Crop } from "./profile";
-import { effortName, localRoleLists, useRoles } from "./roles";
+import { effortName, roleListsFor, useRoles } from "./roles";
 import { showRole, useRoleShown } from "./rolesopen";
 import { SureFoot, Unfold } from "./rows";
 import { errText, toast } from "./toast";
@@ -50,14 +50,24 @@ let stripLeft = 0;
 const refused = (e: unknown) => (e instanceof ApiError && e.status === 409 ? t("channel.nickTaken") : e instanceof ApiError && e.status === 400 && /^name:/.test(e.message) ? t("channel.nickBad") : errText(e));
 
 /** The page: the cards, or one of them whole (rolesopen.ts showRole), sliding from one to the other. */
-export function RoleBoard({ header }: { header?: (count: number) => ReactNode } = {}) {
+export function RoleBoard({
+  header,
+  node,
+  readOnly,
+  offeredAgents,
+}: {
+  header?: (count: number) => ReactNode;
+  node?: string;
+  readOnly?: boolean;
+  offeredAgents?: Agent[];
+} = {}) {
   useLang();
   useState(() => (stripLeft = 0));
   const at = useRoleShown();
-  const roles = useRoles();
+  const roles = useRoles(node);
   const infos = useQuery(agentsQ).data ?? [];
   const role = roles.find((r) => r.id === at);
-  const fresh = at.startsWith("new:") ? (at.slice(4) as Agent) : null;
+  const fresh = !readOnly && at.startsWith("new:") ? (at.slice(4) as Agent) : null;
   // A role gone meanwhile (deleted here or elsewhere): the cards.
   const view = role ? role.id : fresh ? at : "";
   // Back to the cards: from the right as it came; to a card: in from the right.
@@ -68,23 +78,30 @@ export function RoleBoard({ header }: { header?: (count: number) => ReactNode } 
     setDir(view === "" ? "back" : "fwd");
     setWas(view);
   }
-  // The kinds: those this Iridium has, and any a role is of; in the agents' order.
-  const kinds = AGENTS.filter((k) => infos.some((a) => a.agent === k && !a.missing) || roles.some((r) => r.agent === k));
+  // The kinds: for local, installed agents + any role's agent; for a linked node, its offered agents + any role's agent.
+  const kinds = node
+    ? AGENTS.filter((k) => !!offeredAgents?.includes(k) || roles.some((r) => r.agent === k))
+    : AGENTS.filter((k) => infos.some((a) => a.agent === k && !a.missing) || roles.some((r) => r.agent === k));
+  const creatable = node
+    ? offeredAgents
+      ? AGENTS.filter((k) => offeredAgents.includes(k))
+      : kinds
+    : kinds.filter((k) => infos.some((a) => a.agent === k && !a.missing));
   // Each its face's colour, a mark's its agent's, only nudged apart from one alike (the hand's).
   const hues = useHueNumbers(
     roles.map((r): [string, string | undefined, number | undefined] => [`role:${r.id}`, r.avatar, BRAND[r.agent]]),
     CARD_GAP,
   );
   const hueOf = (key: string) => hues.get(key) ?? 250;
-  const kindName = (k: Agent) => infos.find((a) => a.agent === k)?.name || agentName(k);
+  const kindName = (k: Agent) => (!node && infos.find((a) => a.agent === k)?.name) || agentName(k);
   return (
-    <div key={view} data-dir={dir === "back" ? "back" : undefined} className={cn("flex min-h-0 flex-1 flex-col", dir && "g-slide")}>
+    <div key={`${node ?? ""}:${view}`} data-dir={dir === "back" ? "back" : undefined} className={cn("flex min-h-0 flex-1 flex-col", dir && "g-slide")}>
       {role ? (
-        <Editor role={role} hue={hueOf(`role:${role.id}`)} />
+        <Editor role={role} hue={hueOf(`role:${role.id}`)} node={node} readOnly={readOnly} />
       ) : fresh ? (
-        <Maker first={fresh} roles={roles} kinds={kinds.filter((k) => infos.some((a) => a.agent === k && !a.missing))} kindName={kindName} />
+        <Maker first={fresh} roles={roles} kinds={creatable} kindName={kindName} node={node} />
       ) : (
-        <Cards roles={roles} kinds={kinds} hueOf={hueOf} kindName={kindName} header={header} />
+        <Cards roles={roles} kinds={kinds} hueOf={hueOf} kindName={kindName} header={header} node={node} readOnly={readOnly} />
       )}
     </div>
   );
@@ -121,13 +138,29 @@ export function board(counts: number[], m: Measures) {
 }
 
 /** The strip of the cards (board), scrolled sideways (a wheel turned down too). */
-function Cards({ roles, kinds, hueOf, kindName, header }: { roles: Role[]; kinds: Agent[]; hueOf: (key: string) => number; kindName: (k: Agent) => string; header?: (count: number) => ReactNode }) {
+function Cards({
+  roles,
+  kinds,
+  hueOf,
+  kindName,
+  header,
+  node,
+  readOnly,
+}: {
+  roles: Role[];
+  kinds: Agent[];
+  hueOf: (key: string) => number;
+  kindName: (k: Agent) => string;
+  header?: (count: number) => ReactNode;
+  node?: string;
+  readOnly?: boolean;
+}) {
   const phone = useMedia(PHONE);
   const m = phone ? PHONE_SIZE : DESK;
   const box = useRef<HTMLDivElement>(null);
   const mine = (k: Agent) => roles.filter((r) => r.agent === k);
   const lay = board(
-    kinds.map((k) => mine(k).length + 1),
+    kinds.map((k) => Math.max(1, mine(k).length + (readOnly ? 0 : 1))),
     m,
   );
   // Where it was as it is come back to (its own strip).
@@ -163,6 +196,7 @@ function Cards({ roles, kinds, hueOf, kindName, header }: { roles: Role[]; kinds
           {kinds.map((k, g) => {
             const cards = mine(k);
             const run = lay.run(g);
+            const items: (Role | null)[] = readOnly ? cards : [...cards, null];
             return (
               <section key={k} aria-label={kindName(k)} className="contents">
                 <h3 className={cn(glide, "m-0 flex h-7 items-center gap-2 text-[15px] font-medium")} style={{ width: Math.max(run.w, m.w), transform: `translate(${run.x}px,${run.y}px)` }}>
@@ -170,11 +204,11 @@ function Cards({ roles, kinds, hueOf, kindName, header }: { roles: Role[]; kinds
                   <span className="min-w-0 truncate">{kindName(k)}</span>
                   <span className="font-normal text-ink-3 tabular-nums">{cards.length || ""}</span>
                 </h3>
-                {[...cards, null].map((r, i) => {
+                {items.map((r, i) => {
                   const c = lay.card(g, i);
                   return (
                     <div key={r?.id ?? "new"} className={glide} style={{ width: m.w, height: m.h, transform: `translate(${c.x}px,${c.y}px)` }}>
-                      {r ? <RoleCardKey role={r} hue={hueOf(`role:${r.id}`)} small={phone} under={m.over} /> : <NewCard agent={k} small={phone} />}
+                      {r ? <RoleCardKey role={r} hue={hueOf(`role:${r.id}`)} small={phone} under={m.over} node={node} readOnly={readOnly} /> : <NewCard agent={k} small={phone} />}
                     </div>
                   );
                 })}
@@ -191,9 +225,10 @@ function Cards({ roles, kinds, hueOf, kindName, header }: { roles: Role[]; kinds
  *  default; none where not known), dsh's mode beside it where one is set; the effort a start of
  *  it is at (its own, else the level last picked for that model; none, the agent's own, not
  *  said), the key it starts with beside it (UltraCode), as the hand's cards say it. */
-function useRuns({ agent, model = "", effort = "", preset = "", attach = "" }: { agent: Agent; model?: string; effort?: string; preset?: string; attach?: string }) {
+function useRuns({ agent, model = "", effort = "", preset = "", attach = "", node }: { agent: Agent; model?: string; effort?: string; preset?: string; attach?: string; node?: string }) {
   const lang = useLang();
-  const asked = useQuery(choicesQ(agent, HERE)).data;
+  const at: At = node ? { node } : HERE;
+  const asked = useQuery(choicesQ(agent, at)).data;
   const entry = model ? asked?.models.find((m) => m.value === model || m.resolved === model) : draftDefault(asked).def;
   const name = entry ? (knownModel(entry.value) ? entry.name : "") : knownModel(model) ? model : "";
   const level = draftEffort(asked, model, effort || pickedEffort(asked, model));
@@ -254,17 +289,18 @@ const LIFT_UNDER = "has-[>button:focus-visible]:-translate-y-1 has-[>button:focu
 /** Its effort's chip dragged: the role's effort saved (as its page's slider saves it), shown at
  *  once, put back if it was not taken. Its press is a key over the whole card, under its words, so
  *  the chip, a slider of its own, is not inside a button. */
-function RoleCardKey({ role, hue, small, under }: { role: Role; hue: number; small?: boolean; under: number }) {
+function RoleCardKey({ role, hue, small, under, node, readOnly }: { role: Role; hue: number; small?: boolean; under: number; node?: string; readOnly?: boolean }) {
   const qc = useQueryClient();
-  const runs = useRuns(role);
+  const runs = useRuns({ ...role, node });
   const [menuAt, setMenuAt] = useMenuAt();
   const anchor = usePointAnchor(menuAt);
-  const put = (p: Partial<Role> | Role) => qc.setQueriesData<Role[]>(localRoleLists, (old) => old?.map((r) => (r.id === role.id ? { ...r, ...p } : r)));
+  const lists = roleListsFor(node);
+  const put = (p: Partial<Role> | Role) => qc.setQueriesData<Role[]>(lists, (old) => old?.map((r) => (r.id === role.id ? { ...r, ...p } : r)));
   const setEffort = async (effort: string) => {
     const was = role.effort ?? "";
     put({ effort });
     try {
-      put(await api.patchRole(role.id, { effort }));
+      put(await (node ? api.patchRole(role.id, { effort }, node) : api.patchRole(role.id, { effort })));
     } catch (e) {
       put({ effort: was });
       toast(t("err.action"), { error: true, description: refused(e) });
@@ -272,8 +308,8 @@ function RoleCardKey({ role, hue, small, under }: { role: Role; hue: number; sma
   };
   const remove = async () => {
     try {
-      await api.deleteRole(role.id);
-      qc.setQueriesData<Role[]>(localRoleLists, (old) => old?.filter((r) => r.id !== role.id));
+      await (node ? api.deleteRole(role.id, node) : api.deleteRole(role.id));
+      qc.setQueriesData<Role[]>(lists, (old) => old?.filter((r) => r.id !== role.id));
     } catch (e) {
       toast(t("err.action"), { error: true, description: errText(e) });
     }
@@ -286,25 +322,31 @@ function RoleCardKey({ role, hue, small, under }: { role: Role; hue: number; sma
   return (
     <>
       <div
-        {...lp}
-        onContextMenu={(e) => {
-          if (lp.onContextMenu(e)) return;
-          e.preventDefault();
-          setMenuAt({ x: e.clientX, y: e.clientY });
-        }}
+        {...(readOnly ? {} : lp)}
+        onContextMenu={
+          readOnly
+            ? undefined
+            : (e) => {
+                if (lp.onContextMenu(e)) return;
+                e.preventDefault();
+                setMenuAt({ x: e.clientX, y: e.clientY });
+              }
+        }
         className={cn(LIFT, LIFT_UNDER, "size-full", small ? "p-3" : "p-3.5")}
         style={{ paddingRight: under + (small ? 0 : 8) }}
       >
         <button type="button" aria-label={role.name} onClick={() => showRole(role.id)} className="absolute inset-0 rounded-[16px] outline-none" />
-        <RoleCard name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} runs={runs} intro={introOf(role.persona)} little={small} setEffort={(l) => void setEffort(l)} />
+        <RoleCard name={role.name} agent={role.agent} avatar={role.avatar} tint={cardTint(hue, role.color)} runs={runs} intro={introOf(role.persona)} little={small} setEffort={readOnly ? undefined : (l) => void setEffort(l)} />
       </div>
-      <Menu.Root open={!!menuAt} onOpenChange={(open) => !open && setMenuAt(null)}>
-        <MenuPortal>
-          <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
-            <MenuItems items={menuItems} label={role.name} />
-          </Menu.Positioner>
-        </MenuPortal>
-      </Menu.Root>
+      {!readOnly && (
+        <Menu.Root open={!!menuAt} onOpenChange={(open) => !open && setMenuAt(null)}>
+          <MenuPortal>
+            <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
+              <MenuItems items={menuItems} label={role.name} />
+            </Menu.Positioner>
+          </MenuPortal>
+        </Menu.Root>
+      )}
     </>
   );
 }
@@ -326,7 +368,7 @@ function NewCard({ agent, small }: { agent: Agent; small?: boolean }) {
  *  at the left, what it is at its right, the name its first line. A phone's (kumo, 2026-12-08: the
  *  large card took half the screen, the name twice): head (a small face and the name as a title)
  *  over one column of the lines; the phone's band over the window is back. */
-function Page({ card, head, children }: { card: ReactNode; head: ReactNode; children: ReactNode }) {
+function Page({ card, head, tail, children }: { card: ReactNode; head: ReactNode; tail?: ReactNode; children: ReactNode }) {
   const phone = useMedia(PHONE);
   if (phone)
     return (
@@ -336,6 +378,7 @@ function Page({ card, head, children }: { card: ReactNode; head: ReactNode; chil
             <ChevronLeft size={17} />
             {t("role.title")}
           </button>
+          {tail}
         </div>
         <div className="flex flex-col px-5 pt-1 pb-8">
           {head}
@@ -350,6 +393,7 @@ function Page({ card, head, children }: { card: ReactNode; head: ReactNode; chil
           <ChevronLeft size={17} />
           {t("role.title")}
         </button>
+        {tail}
       </div>
       <div className="mx-auto flex max-w-[920px] flex-col items-start gap-8 px-6 pt-2 pb-10 @[680px]:flex-row @[840px]:gap-12 @[840px]:px-10">
         <div className="w-56 shrink-0 @[680px]:sticky @[680px]:top-16 @[840px]:w-60">{card}</div>
@@ -442,8 +486,9 @@ function Part({ children }: { children: ReactNode }) {
  *  more than one. Each folds away (slides) where the agent or the model has none; their words as
  *  the page's rows'. set: as useDraft's. loose: effort is the level a start would run at, none set
  *  (EffortSlider's). */
-function Picks({ agent, model, effort, loose, preset, attach, set }: { agent: Agent; model: string; effort: string; loose: boolean; preset: string; attach: string; set: (p: Draft) => void | Promise<boolean> }) {
-  const d = useDraft({ agent, at: HERE, model, effort, preset, attach, set });
+function Picks({ agent, model, effort, loose, preset, attach, node, set }: { agent: Agent; model: string; effort: string; loose: boolean; preset: string; attach: string; node?: string; set: (p: Draft) => void | Promise<boolean> }) {
+  const at: At = node ? { node } : HERE;
+  const d = useDraft({ agent, at, model, effort, preset, attach, set });
   return (
     <>
       <ModelPick d={d} />
@@ -511,20 +556,22 @@ function ColourPick({ value, auto, set }: { value: string; auto: string; set: (c
   );
 }
 
-/** One role whole: each change saved as it is made. */
-function Editor({ role, hue }: { role: Role; hue: number }) {
+/** One role whole: each change saved as it is made, or static read-only when viewing a peer without admin. */
+function Editor({ role, hue, node, readOnly }: { role: Role; hue: number; node?: string; readOnly?: boolean }) {
   const qc = useQueryClient();
   const phone = useMedia(PHONE);
   const now = useMinute();
-  const runs = useRuns(role);
+  const runs = useRuns({ ...role, node });
+  const at: At = node ? { node } : HERE;
+  const lists = roleListsFor(node);
   // A picture chosen for the face, cropped round under its line as 编辑资料's is.
   const [picture, setPicture] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const patch = async (p: RolePatch) => {
     try {
-      const got = await api.patchRole(role.id, p);
+      const got = await (node ? api.patchRole(role.id, p, node) : api.patchRole(role.id, p));
       // Shown at once; the list is asked again as the change is carried (roles.tsx useRoles).
-      qc.setQueriesData<Role[]>(localRoleLists, (old) => old?.map((r) => (r.id === got.id ? got : r)));
+      qc.setQueriesData<Role[]>(lists, (old) => old?.map((r) => (r.id === got.id ? got : r)));
       return true;
     } catch (e) {
       toast(t("err.action"), { error: true, description: refused(e) });
@@ -533,22 +580,23 @@ function Editor({ role, hue }: { role: Role; hue: number }) {
   };
   const remove = async () => {
     try {
-      await api.deleteRole(role.id);
+      await (node ? api.deleteRole(role.id, node) : api.deleteRole(role.id));
       showRole("");
-      qc.setQueriesData<Role[]>(localRoleLists, (old) => old?.filter((r) => r.id !== role.id));
+      qc.setQueriesData<Role[]>(lists, (old) => old?.filter((r) => r.id !== role.id));
     } catch (e) {
       toast(t("err.action"), { error: true, description: errText(e) });
     }
   };
-  const asked = useQuery(choicesQ(role.agent, HERE)).data;
+  const asked = useQuery(choicesQ(role.agent, at)).data;
   // Another model: its effort let go of where that model has no such level.
   const pick = ({ model, ...p }: Draft) => patch(model === undefined ? p : { ...p, model, ...(role.effort && !draftEffort(asked, model, role.effort) ? { effort: "" } : {}) });
   const drop = () => setPicture((old) => (old && URL.revokeObjectURL(old), null));
   const upload = (f: File) => setPicture((old) => (old && URL.revokeObjectURL(old), URL.createObjectURL(f)));
-  const face = { label: t("profile.upload"), run: () => file.current?.click() };
+  const face = readOnly ? undefined : { label: t("profile.upload"), run: () => file.current?.click() };
   const tint = cardTint(hue, role.color);
   return (
     <Page
+      tail={readOnly ? <span className="ml-auto text-xs text-ink-3">{t("role.readOnly")}</span> : undefined}
       card={
         <div className={cn(PAPER, "p-4")}>
           <RoleCard big name={role.name} agent={role.agent} avatar={role.avatar} tint={tint} runs={runs} intro={introOf(role.persona)} face={face} />
@@ -556,7 +604,11 @@ function Editor({ role, hue }: { role: Role; hue: number }) {
       }
       head={
         <Head tint={tint} agent={role.agent} avatar={role.avatar} face={face}>
-          <NameIn title key={role.id} value={role.name} save={(name) => patch({ name })} />
+          {readOnly ? (
+            <span className="truncate text-[22px] font-semibold tracking-[0.005em]">{role.name}</span>
+          ) : (
+            <NameIn title key={role.id} value={role.name} save={(name) => patch({ name })} />
+          )}
           <span className="flex items-center gap-1.5 text-[13.5px] text-ink-3">
             <Logo agent={role.agent} size={13} className="shrink-0" />
             {agentName(role.agent)}
@@ -564,48 +616,83 @@ function Editor({ role, hue }: { role: Role; hue: number }) {
         </Head>
       }
     >
-      <input
-        ref={file}
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        hidden
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          e.target.value = "";
-          if (f) upload(f);
-        }}
-      />
-      {!phone && (
-        <Line label={t("profile.name")}>
-          <NameIn key={role.id} value={role.name} save={(name) => patch({ name })} />
-        </Line>
+      {readOnly ? (
+        <>
+          {!phone && (
+            <Line label={t("profile.name")}>
+              <span className="truncate">{role.name}</span>
+            </Line>
+          )}
+          <Line label={t("composer.model")}>
+            <span className="truncate">{runs.model || t("manage.default")}</span>
+          </Line>
+          {runs.level && (
+            <Line label={t("composer.effort")}>
+              <span>{runs.name(runs.level)}</span>
+            </Line>
+          )}
+          {runs.mode && (
+            <Line label={t("composer.mode")}>
+              <span>{runs.mode}</span>
+            </Line>
+          )}
+          <Part>{t("profile.persona")}</Part>
+          <div className="whitespace-pre-wrap text-sm leading-6 text-ink-2">{role.persona || t("manage.none")}</div>
+          {!!role.used && (
+            <>
+              <div className="h-3" />
+              <Line label={t("role.used")}>
+                <span>{ago(role.used, now)}</span>
+              </Line>
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          <input
+            ref={file}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) upload(f);
+            }}
+          />
+          {!phone && (
+            <Line label={t("profile.name")}>
+              <NameIn key={role.id} value={role.name} save={(name) => patch({ name })} />
+            </Line>
+          )}
+          {/* Its effort as a start of it runs at (useRuns): its own, else the level last picked for its model. */}
+          <Picks agent={role.agent} model={role.model ?? ""} effort={role.effort || pickedEffort(asked, role.model ?? "")} loose={!role.effort} preset={role.preset ?? ""} attach={role.attach ?? ""} node={node} set={pick} />
+          <ColourPick value={role.color ?? ""} auto={cardTint(hue)} set={(color) => void patch({ color })} />
+          <FacePick big label={t("profile.avatar")} preview={<span className="grid size-7 place-items-center overflow-hidden rounded-face bg-paper shadow-[0_0_0_0.5px_var(--edge)]">{role.avatar ? <img src={role.avatar} alt="" className="size-full object-cover" /> : <Logo agent={role.agent} size={16} />}</span>} set={(avatar) => patch({ avatar })} upload={upload} />
+          <Unfold open={!!picture}>
+            {picture && (
+              <div className="flex justify-center py-2">
+                <Crop
+                  src={picture}
+                  onCancel={drop}
+                  onDone={(b) =>
+                    void asDataURL(b)
+                      .then((avatar) => patch({ avatar }))
+                      .then((ok) => ok && drop())
+                  }
+                />
+              </div>
+            )}
+          </Unfold>
+          <Part>{t("profile.persona")}</Part>
+          <PersonaEditor value={role.persona} save={(p) => patch({ persona: p }).then((ok) => ok || Promise.reject(new Error(t("err.action"))))} />
+          <div className="h-3" />
+          <Line label={t("role.used")}>
+            <span>{ago(role.used, now)}</span>
+          </Line>
+          <SureFoot label={t("role.delete")} sure={t("role.deleteSure")} run={() => void remove()} />
+        </>
       )}
-      {/* Its effort as a start of it runs at (useRuns): its own, else the level last picked for its model. */}
-      <Picks agent={role.agent} model={role.model ?? ""} effort={role.effort || pickedEffort(asked, role.model ?? "")} loose={!role.effort} preset={role.preset ?? ""} attach={role.attach ?? ""} set={pick} />
-      <ColourPick value={role.color ?? ""} auto={cardTint(hue)} set={(color) => void patch({ color })} />
-      <FacePick big label={t("profile.avatar")} preview={<span className="grid size-7 place-items-center overflow-hidden rounded-face bg-paper shadow-[0_0_0_0.5px_var(--edge)]">{role.avatar ? <img src={role.avatar} alt="" className="size-full object-cover" /> : <Logo agent={role.agent} size={16} />}</span>} set={(avatar) => patch({ avatar })} upload={upload} />
-      <Unfold open={!!picture}>
-        {picture && (
-          <div className="flex justify-center py-2">
-            <Crop
-              src={picture}
-              onCancel={drop}
-              onDone={(b) =>
-                void asDataURL(b)
-                  .then((avatar) => patch({ avatar }))
-                  .then((ok) => ok && drop())
-              }
-            />
-          </div>
-        )}
-      </Unfold>
-      <Part>{t("profile.persona")}</Part>
-      <PersonaEditor value={role.persona} save={(p) => patch({ persona: p }).then((ok) => ok || Promise.reject(new Error(t("err.action"))))} />
-      <div className="h-3" />
-      <Line label={t("role.used")}>
-        <span>{ago(role.used, now)}</span>
-      </Line>
-      <SureFoot label={t("role.delete")} sure={t("role.deleteSure")} run={() => void remove()} />
     </Page>
   );
 }
@@ -625,9 +712,11 @@ export function freeName(agent: Agent, roles: Pick<Role, "name">[]): string {
 /** A new role of a kind: its name (filled in, freeName), its kind (one this Iridium has), its
  *  model (the agent's default ticked) and effort, its colour, its 设定 written or a host's taken
  *  (its name where none is changed); 创建 makes it and opens it whole. */
-function Maker({ first, roles, kinds, kindName }: { first: Agent; roles: Role[]; kinds: Agent[]; kindName: (k: Agent) => string }) {
+function Maker({ first, roles, kinds, kindName, node }: { first: Agent; roles: Role[]; kinds: Agent[]; kindName: (k: Agent) => string; node?: string }) {
   const qc = useQueryClient();
   const phone = useMedia(PHONE);
+  const at: At = node ? { node } : HERE;
+  const lists = roleListsFor(node);
   const [agent, setAgent] = useState<Agent>(kinds.includes(first) ? first : (kinds[0] ?? first));
   // The name filled in till one is typed: another kind's as the kind changes.
   const [typed, setTyped] = useState<string | null>(null);
@@ -638,8 +727,8 @@ function Maker({ first, roles, kinds, kindName }: { first: Agent; roles: Role[];
   const [color, setColor] = useState("");
   const [persona, setPersona] = useState("");
   const [busy, setBusy] = useState(false);
-  const asked = useQuery(choicesQ(agent, HERE)).data;
-  const runs = useRuns({ agent, model, effort, preset, attach });
+  const asked = useQuery(choicesQ(agent, at)).data;
+  const runs = useRuns({ agent, model, effort, preset, attach, node });
   const bad = name.trim() !== "" && !validNick(name.trim());
   const ok = kinds.includes(agent) && name.trim() !== "" && !bad && !busy;
   const take = (p: HostPersona) => {
@@ -651,8 +740,9 @@ function Maker({ first, roles, kinds, kindName }: { first: Agent; roles: Role[];
     setBusy(true);
     try {
       const level = draftEffort(asked, model, effort);
-      const r = await api.newRole({ name: name.trim(), agent, ...(model && { model }), ...(level && { effort: level }), ...(preset && { preset }), ...(attach && { attach }), ...(color && { color }), ...(persona.trim() ? { persona: persona.trim() } : {}) });
-      qc.setQueriesData<Role[]>(localRoleLists, (old) => (old ? [...old.filter((x) => x.id !== r.id), r] : old));
+      const body = { name: name.trim(), agent, ...(model && { model }), ...(level && { effort: level }), ...(preset && { preset }), ...(attach && { attach }), ...(color && { color }), ...(persona.trim() ? { persona: persona.trim() } : {}) };
+      const r = await (node ? api.newRole(body, node) : api.newRole(body));
+      qc.setQueriesData<Role[]>(lists, (old) => (old ? [...old.filter((x) => x.id !== r.id), r] : old));
       showRole(r.id);
     } catch (e) {
       toast(t("err.action"), { error: true, description: refused(e) });
@@ -685,7 +775,7 @@ function Maker({ first, roles, kinds, kindName }: { first: Agent; roles: Role[];
         <Choose label={t("role.agent")} value={agent} onChange={(a) => (setAgent(a as Agent), setDraft({}))} options={kinds.map((k) => ({ value: k, label: kindName(k) }))} className="h-9 max-w-64 text-[15px]" />
       </Line>
       {/* The effort shown as a start of it would run at: the one picked, else the level last picked for its model. */}
-      <Picks agent={agent} model={model} effort={effort || pickedEffort(asked, model)} loose={!effort} preset={preset} attach={attach} set={(p) => setDraft((d) => ({ ...d, ...p, ...(p.model !== undefined ? { effort: draftEffort(asked, p.model, d.effort ?? "") } : {}) }))} />
+      <Picks agent={agent} model={model} effort={effort || pickedEffort(asked, model)} loose={!effort} preset={preset} attach={attach} node={node} set={(p) => setDraft((d) => ({ ...d, ...p, ...(p.model !== undefined ? { effort: draftEffort(asked, p.model, d.effort ?? "") } : {}) }))} />
       <ColourPick value={color} auto={auto} set={setColor} />
       <Part>
         {t("profile.persona")}
@@ -699,7 +789,7 @@ function Maker({ first, roles, kinds, kindName }: { first: Agent; roles: Role[];
         onChange={(e) => setPersona(e.target.value)}
         className="no-ring no-bar h-56 w-full min-w-0 resize-none overflow-y-auto rounded-md g-field px-3 py-2.5 text-sm leading-6 placeholder:text-ink-3"
       />
-      <HostPersonas take={take} />
+      {!node && <HostPersonas take={take} />}
       <div className="mt-auto flex justify-end pt-6">
         <MainKey busy={busy} disabled={!ok} onClick={() => void create()} className="h-9 px-4 text-[15px]">
           {t("role.create")}

@@ -76,10 +76,12 @@ type SetOwner struct {
 	Clear bool   `json:"clear,omitempty"`
 }
 
-// MachineGrant replaces one entry. Bash includes every group in the machine's scope.
+// MachineGrant replaces one entry. Five unified tiers across host and Link (Links have no Master):
+// Master (host meta), admin[bash] (Admin+Bash), admin (Admin), user (All), user[guilds] (Guilds).
 type MachineGrant struct {
 	Admin  bool    `json:"admin,omitempty"`
 	Bash   bool    `json:"bash,omitempty"`
+	All    bool    `json:"all,omitempty"`
 	Guilds []int64 `json:"guilds,omitempty"`
 }
 
@@ -87,6 +89,7 @@ type MachineMember struct {
 	Who    string  `json:"who"`
 	Admin  bool    `json:"admin"`
 	Bash   bool    `json:"bash"`
+	All    bool    `json:"all,omitempty"`
 	Guilds []int64 `json:"guilds,omitempty"`
 }
 
@@ -189,6 +192,7 @@ type Login struct {
 	Master bool    `json:"master,omitempty"`
 	Admin  bool    `json:"admin,omitempty"`
 	Bash   bool    `json:"bash,omitempty"`
+	All    bool    `json:"all,omitempty"`
 	Guilds []int64 `json:"guilds,omitempty"`
 	// Of a login of this node: Authenticator, it has one (身份验证器); RenewLocked, wrong codes stopped
 	// some device of it from renewing (for an hour, or till one not a guest unlocks it:
@@ -370,6 +374,7 @@ type Me struct {
 	Master bool    `json:"master,omitempty"`
 	Admin  bool    `json:"admin"`
 	Bash   bool    `json:"bash"`
+	All    bool    `json:"all,omitempty"`
 	Guilds []int64 `json:"guilds,omitempty"`
 	// Shell: it may open a shell at this Iridium's own computer (POST internal/terms with no
 	// computer), as the server decides it: the page's terminal keys there are drawn by this alone.
@@ -384,6 +389,7 @@ type NewInvite struct {
 	Name   string  `json:"name,omitempty"`
 	Admin  bool    `json:"admin,omitempty"`
 	Bash   bool    `json:"bash,omitempty"`
+	All    bool    `json:"all,omitempty"`
 	Guilds []int64 `json:"guilds,omitempty"`
 	Login  string  `json:"login,omitempty"`
 }

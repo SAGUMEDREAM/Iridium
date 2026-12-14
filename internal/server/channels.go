@@ -409,7 +409,7 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 		} else if !s.guestActs(c, ch) && !s.launchIn(c, ch) {
 			s.error(w, errGuest)
 			return
-		} else if err := guestMember(req); err != nil {
+		} else if err := guestMemberFor(s.hasAll(c), req); err != nil {
 			s.error(w, err)
 			return
 		}

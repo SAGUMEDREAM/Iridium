@@ -129,7 +129,7 @@ func (s *Server) allowReturn(n api.Need, a api.NeedAnswer) error {
 		return err
 	}
 	if n.ReturnWho != "" {
-		if err := s.st.ChangeAccess("link:"+n.ReturnLink, n.ReturnWho, "", &store.Access{Bash: true}); err != nil {
+		if err := s.st.ChangeAccess("link:"+n.ReturnLink, n.ReturnWho, "", &store.Access{Admin: true, Bash: true, All: true}); err != nil {
 			return err
 		}
 	}

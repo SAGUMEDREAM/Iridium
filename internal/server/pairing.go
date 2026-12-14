@@ -399,7 +399,7 @@ func (s *Server) pairBack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !b.receive && b.who != "" {
-		if err := s.st.ChangeAccess("link:"+added.ID, b.who, "", &store.Access{Bash: true}); err != nil {
+		if err := s.st.ChangeAccess("link:"+added.ID, b.who, "", &store.Access{Admin: true, Bash: true, All: true}); err != nil {
 			s.error(w, err)
 			return
 		}

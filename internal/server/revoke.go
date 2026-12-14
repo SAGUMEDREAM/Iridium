@@ -61,7 +61,10 @@ func (s *Server) enforce(change accessChange) {
 					return true
 				}
 			}
-			return (requiresBash || ch == "") && !s.linkRights(c).Bash
+			if requiresBash {
+				return !s.linkRights(c).Bash
+			}
+			return ch == "" && !s.linkRights(c).All
 		}
 		if _, ok := s.gate().Endpoint(login); !ok {
 			return true
@@ -71,10 +74,13 @@ func (s *Server) enforce(change accessChange) {
 				return true
 			}
 			if !requiresBash {
-				return !s.nonGuest(c) && !s.entersHere(c, ch)
+				return !s.hasAll(c) && !s.entersHere(c, ch)
 			}
 		}
-		return !s.nonGuest(c)
+		if requiresBash {
+			return !s.nonGuest(c)
+		}
+		return !s.hasAll(c)
 	}
 	// The turn owns its input. Taking away a turn does not archive the agent.
 	live, err := s.st.KeptUnder("origin:")

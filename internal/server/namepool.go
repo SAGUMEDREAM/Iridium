@@ -15,36 +15,11 @@ import (
 const namePoolLowWater = 5
 
 func (s *Server) namePoolRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/internal/utils/names", s.nonGuestOr(s.namePoolAllowed, s.getNamePool))
-	mux.HandleFunc("POST /v1/internal/utils/names", s.nonGuestOr(s.namePoolAllowed, s.addNamePool))
-	mux.HandleFunc("DELETE /v1/internal/utils/names", s.nonGuestOr(s.namePoolAllowed, s.removeNamePool))
-}
-
-// namePoolAllowed grants a linked peer with Bash rights access to this node's name pool via the
-// existing Link chain (the same grant required to pull agents or use this node's host).
-func (s *Server) namePoolAllowed(c caller, _ *http.Request) bool {
-	return s.linkRights(c).Bash
-}
-
-// nodeNamePool forwards /v1/internal/utils/names?node=<node> to a linked Iridium via nodeSend.
-// Returns true when handled (forwarded or rejected).
-func (s *Server) nodeNamePool(w http.ResponseWriter, r *http.Request) bool {
-	node := strings.TrimSpace(r.URL.Query().Get("node"))
-	if node == "" {
-		return false
-	}
-	app, err := s.nodeRef(node)
-	if placeError(w, err) {
-		return true
-	}
-	if app == "" {
-		return false
-	}
-	q := r.URL.Query()
-	q.Del("node")
-	r.URL.RawQuery = q.Encode()
-	s.nodeSend(w, r, app, "/v1/internal/utils/names", nil, nil)
-	return true
+	poolPath := func(*http.Request) string { return "/v1/internal/utils/names" }
+	canRead := func(c caller) bool { return s.hasAll(c) || s.linkRights(c).All }
+	mux.HandleFunc("GET /v1/internal/utils/names", s.nodeGuard(poolPath, nil, nil, canRead, s.getNamePool))
+	mux.HandleFunc("POST /v1/internal/utils/names", s.nodeGuard(poolPath, nil, nil, s.canAdmin, s.addNamePool))
+	mux.HandleFunc("DELETE /v1/internal/utils/names", s.nodeGuard(poolPath, nil, nil, s.canAdmin, s.removeNamePool))
 }
 
 func (s *Server) namePoolView() (api.NamePool, error) {
@@ -103,9 +78,6 @@ func (s *Server) namePoolView() (api.NamePool, error) {
 }
 
 func (s *Server) getNamePool(w http.ResponseWriter, r *http.Request) {
-	if s.nodeNamePool(w, r) {
-		return
-	}
 	view, err := s.namePoolView()
 	if err != nil {
 		s.error(w, err)
@@ -115,9 +87,6 @@ func (s *Server) getNamePool(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) addNamePool(w http.ResponseWriter, r *http.Request) {
-	if s.nodeNamePool(w, r) {
-		return
-	}
 	var req api.NamePoolAdd
 	if !readJSON(w, r, &req) {
 		return
@@ -166,9 +135,6 @@ func (s *Server) addNamePool(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) removeNamePool(w http.ResponseWriter, r *http.Request) {
-	if s.nodeNamePool(w, r) {
-		return
-	}
 	var req api.NamePoolRemove
 	if !readJSON(w, r, &req) {
 		return

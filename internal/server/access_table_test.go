@@ -33,10 +33,10 @@ import (
 
 // Each irhelp route and passkey route has one row. Letters in who pass its
 // access check. The handler can still reject a missing resource or bad body.
-// H local entry, M host Master, D admin only, S bash only, G guild A only,
+// H local entry, M host Master, D admin (no bash), S admin[bash], G user[guilds] (guild A),
 // N an unlisted login, A an agent acting for G, P a Bot named in A,
-// C a Computer TOKEN, L Link bash, K Link guild A only, R return access
-// through a peer agent present in A. B is outside all grants.
+// C a Computer TOKEN, L Link admin[bash], K Link user[guilds] (guild A), R return access
+// through a peer agent present in A. B is outside guild A's grant.
 //
 // TestAPICoversRoutes compares irhelp to the server. TestAccessRouteCoverage checks
 // the table against that same inventory, including the passkey routes.
@@ -68,68 +68,68 @@ var accessTable = map[string]accessRow{
 	// Satori.
 	"POST channel.create":         {who: "HMS", body: `{"_data":{"cwd":"$WORK"}}`}, // The requested folder is outside G’s grant.
 	"POST channel.list":           {who: "HMDSGNAPLKR"},
-	"POST channel.get":            {who: "HMSGAPLKR", body: `{"channel_id":"$CH"}`},
-	"POST channel.update":         {who: "HMSGAL", body: `{"channel_id":"$CH","data":{"name":"x"}}`}, // A acts in its own channel.
-	"POST channel.delete":         {who: "HMSL", body: `{"channel_id":"$DEL"}`},                      // A includes the host.
+	"POST channel.get":            {who: "HMDSGAPLKR", body: `{"channel_id":"$CH"}`},
+	"POST channel.update":         {who: "HMDSGALK", body: `{"channel_id":"$CH","data":{"name":"x"}}`}, // A acts in its own channel.
+	"POST channel.delete":         {who: "HMSL", body: `{"channel_id":"$DEL"}`},                        // A includes the host.
 	"POST guild.list":             {who: "HMDSGNAPLKR"},
 	"POST guild.get":              {who: "HMDSGNAPLKR", body: `{"guild_id":"loose"}`},
-	"POST guild.member.list":      {who: "HMSGAPLKR", body: `{"_data":{"channel_id":"$CH"}}`},
-	"POST guild.member.get":       {who: "HMSGA", body: `{"user_id":"$KUMO","_data":{"channel_id":"$CH"}}`}, // an app: its own app's logins; the host is a login of this node
-	"POST message.list":           {who: "HMSGAPLKR", body: `{"channel_id":"$CH"}`},
-	"POST message.get":            {who: "HMSGAPLKR", body: `{"channel_id":"$CH","message_id":"1"}`},
-	"POST message.update":         {who: "HMSGAPLKR", body: `{"channel_id":"$CH","message_id":"999","content":"x"}`},
-	"POST message.delete":         {who: "HMSGAPLKR", body: `{"channel_id":"$CH","message_id":"999"}`},
-	"POST message.create":         {who: "HMSGAPLKR", body: `{"channel_id":"$CH","content":"$TEXT"}`},
-	"POST reaction.create":        {who: "HMSGAPLKR", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
-	"POST reaction.delete":        {who: "HMSGAPLKR", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
-	"POST reaction.list":          {who: "HMSGAPLKR", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
-	"POST reaction.clear":         {who: "HMSGAPLKR", body: `{"channel_id":"$CH","message_id":"1"}`},
+	"POST guild.member.list":      {who: "HMDSGAPLKR", body: `{"_data":{"channel_id":"$CH"}}`},
+	"POST guild.member.get":       {who: "HMDSGA", body: `{"user_id":"$KUMO","_data":{"channel_id":"$CH"}}`}, // an app: its own app's logins; the host is a login of this node
+	"POST message.list":           {who: "HMDSGAPLKR", body: `{"channel_id":"$CH"}`},
+	"POST message.get":            {who: "HMDSGAPLKR", body: `{"channel_id":"$CH","message_id":"1"}`},
+	"POST message.update":         {who: "HMDSGAPLKR", body: `{"channel_id":"$CH","message_id":"999","content":"x"}`},
+	"POST message.delete":         {who: "HMDSGAPLKR", body: `{"channel_id":"$CH","message_id":"999"}`},
+	"POST message.create":         {who: "HMDSGAPLKR", body: `{"channel_id":"$CH","content":"$TEXT"}`},
+	"POST reaction.create":        {who: "HMDSGAPLKR", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
+	"POST reaction.delete":        {who: "HMDSGAPLKR", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
+	"POST reaction.list":          {who: "HMDSGAPLKR", body: `{"channel_id":"$CH","message_id":"1","emoji":"x"}`},
+	"POST reaction.clear":         {who: "HMDSGAPLKR", body: `{"channel_id":"$CH","message_id":"1"}`},
 	"POST meta":                   {who: "HMDSGNAPLKR"},
 	"POST login.get":              {who: "HMDSGNAPLKR"},
 	"POST user.get":               {who: "HMDSGAPLKR", body: `{"user_id":"$KUMO"}`},
-	"POST upload.create":          {who: "HMSGAPLKR", body: "multipart"},
+	"POST upload.create":          {who: "HMDSGAPLKR", body: "multipart"},
 	"POST internal/block.list":    {who: "HMSAL", body: `{"channel_id":"$AGENT"}`}, // another Iridium's login: an agent of a channel shared with it (its work line, docs/link.md "谁")
 	"POST internal/block.get":     {who: "HMSAL", body: `{"channel_id":"$AGENT","message_id":"1"}`},
 	"POST internal/block.outline": {who: "HMSAL", body: `{"channel_id":"$AGENT"}`},
 	"POST internal/button":        {who: "HMSL", body: `{"id":"ask:$AGENT:nosuch","option":"allow"}`},
 
 	// Channels.
-	"GET internal/channels/{id}/members":             {who: "HMSGAPLKR"},
-	"POST internal/channels/{id}/members":            {who: "HMSGAL", body: `{"agent":"claude"}`},    // a guest: a new agent in the channel's folder (TestGuestAddsAndRemovesAgent)
-	"PATCH internal/channels/{id}/members/{member}":  {who: "HMSGAL", body: `{"nick":"renamed"}`},    // a guest: an agent's
-	"DELETE internal/channels/{id}/members/{member}": {who: "HMSGAL"},                                // none there: a 422 of its own
-	"POST internal/channels/{id}/archived/{member}":  {who: "HMSGL"},                                 // none archived: a 422 of its own; an agent's ir brings none back
+	"GET internal/channels/{id}/members":             {who: "HMDSGAPLKR"},
+	"POST internal/channels/{id}/members":            {who: "HMDSGALK", body: `{"agent":"claude"}`},  // a guest: a new agent in the channel's folder (TestGuestAddsAndRemovesAgent)
+	"PATCH internal/channels/{id}/members/{member}":  {who: "HMDSGALK", body: `{"nick":"renamed"}`},  // a guest: an agent's
+	"DELETE internal/channels/{id}/members/{member}": {who: "HMDSGALK"},                              // none there: a 422 of its own
+	"POST internal/channels/{id}/archived/{member}":  {who: "HMDSGLK"},                               // none archived: a 422 of its own; an agent's ir brings none back
 	"PUT internal/channels/{id}/people":              {who: "HMSL", body: `{"people":["*","$BOT"]}`}, // The Bot stays in A.
 	"GET internal/link/confirm":                      {who: "HMDSGN"},
 	"POST internal/link/confirm":                     {who: "HMDSGN"},
 	"GET internal/link/access":                       {},
-	"GET internal/link/sessions":                     {who: "LKR"},                                  // another Iridium's own TOKEN only
-	"GET internal/link/peer":                         {who: "LKR"},                                  // another Iridium's own TOKEN only
-	"GET internal/channels/{id}/avatar":              {who: "HMSGAPLKR", nf: true, agents: "GAPLK"}, // an agent of A: its face
-	"PUT internal/channels/{id}/avatar":              {who: "HMSGAL"},
-	"DELETE internal/channels/{id}/avatar":           {who: "HMSGAL"},
-	"GET internal/channels/{id}/reads":               {who: "HMSGAPLKR"},
-	"POST internal/channels/{id}/read":               {who: "HMSGPLKR", body: `{"seq":1}`},
-	"POST internal/channels/{id}/continue":           {who: "HMSGPL", body: `{"seq":1}`},
+	"GET internal/link/sessions":                     {who: "LKR"},                                   // another Iridium's own TOKEN only
+	"GET internal/link/peer":                         {who: "LKR"},                                   // another Iridium's own TOKEN only
+	"GET internal/channels/{id}/avatar":              {who: "HMDSGAPLKR", nf: true, agents: "DGAPLK"}, // an agent of A: its face
+	"PUT internal/channels/{id}/avatar":              {who: "HMDSGALK"},
+	"DELETE internal/channels/{id}/avatar":           {who: "HMDSGALK"},
+	"GET internal/channels/{id}/reads":               {who: "HMDSGAPLKR"},
+	"POST internal/channels/{id}/read":               {who: "HMDSGPLKR", body: `{"seq":1}`},
+	"POST internal/channels/{id}/continue":           {who: "HMDSGPL", body: `{"seq":1}`},
 	"GET internal/ats":                               {who: "HMDSGNAPLKR"},
 	"GET internal/unread":                            {who: "HMDSGNAPLKR"},
 	"GET internal/side":                              {who: "HMDSGNAPLKR"},
 	"POST internal/reads":                            {who: "HMDSGNPLKR"},
-	"GET internal/channels/{id}/profile":             {who: "HMSGAPLKR"},
-	"PATCH internal/channels/{id}":                   {who: "HMSGAL", body: `{"intro":"x"}`},
-	"GET internal/channels/{id}/scripts":             {who: "HMSGAL"},
+	"GET internal/channels/{id}/profile":             {who: "HMDSGAPLKR"},
+	"PATCH internal/channels/{id}":                   {who: "HMDSGALK", body: `{"intro":"x"}`},
+	"GET internal/channels/{id}/scripts":             {who: "HMDSGALK"},
 	"POST internal/channels/{id}/scripts":            {who: "HMS", body: `{"name":"","run":""}`},
 	"PATCH internal/channels/{id}/scripts/{name}":    {who: "HMS"},
 	"DELETE internal/channels/{id}/scripts/{name}":   {who: "HMS"},
-	"GET internal/channels/{id}/scripts/{name}/runs": {who: "HMSGAL"},
+	"GET internal/channels/{id}/scripts/{name}/runs": {who: "HMDSGALK"},
 	"POST internal/channels/{id}/scripts/{name}/run": {who: "HMS"},
 	"GET internal/agents/managed":                    {who: "HMDSGN"},
 	"POST internal/agents/archive":                   {who: "HMDSGN"},
 	"POST internal/channels/archive":                 {who: "HMS"},
-	"GET internal/agents/{agent}/choices":            {who: "HMDSGNAL"},
-	"GET internal/agents/{agent}/avatar":             {who: "HMDSGNAL", nf: true},
+	"GET internal/agents/{agent}/choices":            {who: "HMDSGNALK"},
+	"GET internal/agents/{agent}/avatar":             {who: "HMDSGNALK", nf: true},
 	"GET internal/agents":                            {who: "HMDSGNAPLKR"},
-	"GET internal/members/{who}":                     {who: "HMSGAPLKR"},
+	"GET internal/members/{who}":                     {who: "HMDSGAPLKR"},
 	"PATCH internal/members/{who}":                   {who: "HMSAL", body: `{"intro":"x"}`}, // an agent: itself; another Iridium's person: an agent of a channel shared with it
 	"GET internal/self":                              {who: "HMDSGNAPLKR"},
 	"PATCH internal/self":                            {who: "HMDSGNAPLKR", body: `{"intro":"x"}`},
@@ -137,14 +137,14 @@ var accessTable = map[string]accessRow{
 	"GET internal/favorites":                         {who: "HMDSGNAPLKR"},
 	"PUT internal/favorites":                         {who: "HMDSGNAPLKR", body: `{"channels":[]}`},
 	"PATCH internal/favorites":                       {who: "HMDSGNAPLKR", body: `{}`},
-	"GET internal/roles":                             {who: "HMDSGNAL"},
-	"POST internal/roles":                            {who: "HMS"},
-	"PATCH internal/roles/{id}":                      {who: "HMS", nf: true},
-	"DELETE internal/roles/{id}":                     {who: "HMS", nf: true},
+	"GET internal/roles":                             {who: "HMDSGNALK"},
+	"POST internal/roles":                            {who: "HMDSL"},
+	"PATCH internal/roles/{id}":                      {who: "HMDSL", nf: true},
+	"DELETE internal/roles/{id}":                     {who: "HMDSL", nf: true},
 	"GET internal/roles/{id}/avatar":                 {who: "HMDSGNAPLKR", nf: true},
-	"GET internal/personas":                          {who: "HMDSGNAL"},
+	"GET internal/personas":                          {who: "HMDSGNALK"},
 	"POST internal/guilds":                           {who: "HMS", skip: true},      // not there without folder discovery (tests): TestCreateGuild
-	"GET internal/guilds/{id}/avatar":                {who: "HMSGAPLK", skip: true}, // requires discovery; TestLogicalGuild
+	"GET internal/guilds/{id}/avatar":                {who: "HMDSGAPLK", skip: true}, // requires discovery; TestLogicalGuild
 	"PUT internal/guilds/{id}/avatar":                {who: "HMS", skip: true},
 	"DELETE internal/guilds/{id}/avatar":             {who: "HMS", skip: true},
 	"PATCH internal/guilds/{id}":                     {who: "HMS", skip: true}, // not there without folder discovery (tests): manages() refuses the rest
@@ -154,35 +154,35 @@ var accessTable = map[string]accessRow{
 
 	// Sessions, by a channel's id: a guest reads the channel it enters and adds a file.
 	"GET internal/sessions":                           {who: "HMDSGNAPLKR"},
-	"GET internal/sessions/{id}":                      {who: "HMSGAPLKR", agents: "GAL"}, // an agent of A: what a guest sees of it (guestView); another Iridium all of it (nonGuestAt)
-	"GET internal/sessions/{id}/first":                {who: "HMSGAPLKR", agents: "AL"},  // another Iridium's: an agent of a channel shared with it as one not a guest (nonGuestAt)
-	"GET internal/sessions/{id}/image":                {who: "HMSGAPLKR", agents: "AL"},
-	"GET internal/sessions/{id}/commands":             {who: "HMSGAPLKR", agents: "AL"},
-	"GET internal/sessions/{id}/injections":           {who: "HMSGAL", agents: "GAL"},
+	"GET internal/sessions/{id}":                      {who: "HMDSGAPLKR", agents: "DGALK"}, // an agent of A: what a guest sees of it (guestView); another Iridium all of it (nonGuestAt)
+	"GET internal/sessions/{id}/first":                {who: "HMDSGAPLKR", agents: "AL"},    // another Iridium's: an agent of a channel shared with it as one not a guest (nonGuestAt)
+	"GET internal/sessions/{id}/image":                {who: "HMDSGAPLKR", agents: "AL"},
+	"GET internal/sessions/{id}/commands":             {who: "HMDSGAPLKR", agents: "AL"},
+	"GET internal/sessions/{id}/injections":           {who: "HMDSGALK", agents: "DGALK"},
 	"POST internal/sessions/{id}/confirm":             {who: ""},
 	"GET internal/approvals":                          {who: "HMDSGN"},
-	"GET internal/sessions/{id}/presets":              {who: "HMSGAL", agents: "GAL"},
+	"GET internal/sessions/{id}/presets":              {who: "HMDSGALK", agents: "DGALK"},
 	"GET internal/sessions/{id}/rules":                {who: "HMS", agents: "L"},
 	"DELETE internal/sessions/{id}/rules":             {who: "HMS", agents: "L"},
-	"PATCH internal/sessions/{id}":                    {who: "HMS", agents: "GAL"}, // G may rename a member, not its session.
-	"POST internal/sessions/{id}/interrupt":           {who: "HMS", agents: "GAL"},
-	"POST internal/sessions/{id}/tasks/{task}/stop":   {who: "HMSGAL", skip: true}, // Stopping a task changes it for later callers.
-	"POST internal/sessions/{id}/stop":                {who: "HMSGAL", skip: true}, // Stopping C's agent leaves later callers no process.
-	"POST internal/sessions/{id}/recheck":             {who: "HMSL", agents: "L"},  // a guest: looked at again within a minute anyway
-	"PUT internal/sessions/{id}/model":                {who: "HMS", body: `{"model":"x"}`, agents: "GAL"},
-	"PUT internal/sessions/{id}/mode":                 {who: "HMS", body: `{"mode":"x"}`, agents: "GAL"}, // of a channel, no such session: its agents'; a guest none that asks nobody (TestGuestAgentSettings)
-	"PUT internal/sessions/{id}/effort":               {who: "HMS", body: `{"effort":"x"}`, agents: "GAL"},
-	"PUT internal/sessions/{id}/ultracode":            {who: "HMS", agents: "GAL"},
-	"PUT internal/sessions/{id}/preset":               {who: "HMS", agents: "GAL"},
+	"PATCH internal/sessions/{id}":                    {who: "HMS", agents: "DGALK"}, // G/D/K may rename a member, not its session.
+	"POST internal/sessions/{id}/interrupt":           {who: "HMS", agents: "DGALK"},
+	"POST internal/sessions/{id}/tasks/{task}/stop":   {who: "HMDSGALK", skip: true}, // Stopping a task changes it for later callers.
+	"POST internal/sessions/{id}/stop":                {who: "HMDSGALK", skip: true}, // Stopping C's agent leaves later callers no process.
+	"POST internal/sessions/{id}/recheck":             {who: "HMSL", agents: "L"},    // a guest: looked at again within a minute anyway
+	"PUT internal/sessions/{id}/model":                {who: "HMS", body: `{"model":"x"}`, agents: "DGALK"},
+	"PUT internal/sessions/{id}/mode":                 {who: "HMS", body: `{"mode":"x"}`, agents: "DGALK"}, // of a channel, no such session: its agents'; a guest none that asks nobody (TestGuestAgentSettings)
+	"PUT internal/sessions/{id}/effort":               {who: "HMS", body: `{"effort":"x"}`, agents: "DGALK"},
+	"PUT internal/sessions/{id}/ultracode":            {who: "HMS", agents: "DGALK"},
+	"PUT internal/sessions/{id}/preset":               {who: "HMS", agents: "DGALK"},
 	"PUT internal/sessions/{id}/attach/{place}":       {who: ""}, // an app's alone, and every app is a guest (sessionRoute): no one
 	"DELETE internal/sessions/{id}/attach/{place}":    {who: ""},
-	"POST internal/sessions/{id}/queue/{input}/steer": {who: "HMS", agents: "GAL"},
-	"POST internal/sessions/{id}/continue":            {who: "HMS", agents: "GAL"},
+	"POST internal/sessions/{id}/queue/{input}/steer": {who: "HMS", agents: "DGALK"},
+	"POST internal/sessions/{id}/continue":            {who: "HMS", agents: "DGALK"},
 	"POST internal/sessions/{id}/shell":               {who: "HMSL", body: `{"line":"true"}`, agents: "L"},
-	"GET internal/sessions/{id}/files/{ref}":          {who: "HMSGAPLKR", agents: "AL"},
-	"GET internal/sessions/{id}/files/{ref}/thumb":    {who: "HMSGAPLKR", agents: "AL"},
-	"GET internal/sessions/{id}/files/{ref}/info":     {who: "HMSGAPLKR", agents: "AL"},
-	"POST internal/sessions/{id}/uploads":             {who: "HMSGAPLKR", agents: "L", body: `{"name":"a.txt","size":1}`},
+	"GET internal/sessions/{id}/files/{ref}":          {who: "HMDSGAPLKR", agents: "AL"},
+	"GET internal/sessions/{id}/files/{ref}/thumb":    {who: "HMDSGAPLKR", agents: "AL"},
+	"GET internal/sessions/{id}/files/{ref}/info":     {who: "HMDSGAPLKR", agents: "AL"},
+	"POST internal/sessions/{id}/uploads":             {who: "HMDSGAPLKR", agents: "L", body: `{"name":"a.txt","size":1}`},
 	"POST internal/sessions/{id}/attach":              {who: "H", body: `{"path":"$HOST:/nonexistent"}`},
 	"PUT internal/uploads/{upload}":                   {who: "HMDSGNAPLKR"},
 	"GET internal/uploads/{upload}":                   {who: "HMDSGNAPLKR"},
@@ -250,23 +250,23 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/local/login":    {who: "H", skip: true}, // it would log the socket out
 	"PUT internal/me/profile":        {who: "HMDSGNAPLKR", body: `{"name":""}`},
 	"PUT internal/me/device":         {who: "HMDSGNAPLKR", body: `{"device":"phone"}`}, // an app: a 422 of its own
-	"PUT internal/apps/{id}/profile": {who: "HMD", body: `{"name":""}`, id: "$KUMO"},
-	"PUT internal/apps/{id}/device":  {who: "HMD", body: `{"device":"phone"}`, id: "$KUMO"},
+	"PUT internal/apps/{id}/profile": {who: "HMDS", body: `{"name":""}`, id: "$KUMO"},
+	"PUT internal/apps/{id}/device":  {who: "HMDS", body: `{"device":"phone"}`, id: "$KUMO"},
 
 	"GET internal/machines/{m}/access":          {who: "HMDSGA"},
-	"PUT internal/machines/{m}/access/{who}":    {who: "HMD"},
-	"DELETE internal/machines/{m}/access/{who}": {who: "HMD"},
+	"PUT internal/machines/{m}/access/{who}":    {who: "HMDS"},
+	"DELETE internal/machines/{m}/access/{who}": {who: "HMDS"},
 	"PUT internal/machines/{m}/master":          {who: "H", body: `{"who":"$KUMO"}`},
-	"PUT internal/apps/{id}/owner":              {who: "HMD", body: `{"clear":true}`},
+	"PUT internal/apps/{id}/owner":              {who: "HMDS", body: `{"clear":true}`},
 	"PUT internal/apps/{id}/sync":               {who: "HMS", body: `{"on":false}`, id: "$PEER"}, // Sync updates are managed with the connection.
 
 	"POST internal/apps":                              {who: "HMSA", body: `{"name":""}`}, // an agent: a need
 	"POST internal/apps/{id}/token":                   {who: "HMSA"},
-	"DELETE internal/apps/{id}":                       {who: "HMD"},
-	"DELETE internal/apps/{id}/logins/{login}":        {who: "HMD"},
+	"DELETE internal/apps/{id}":                       {who: "HMDS"},
+	"DELETE internal/apps/{id}/logins/{login}":        {who: "HMDS"},
 	"GET internal/apps/{id}/logins/{login}/avatar":    {who: "HMDSGNAPLKR", nf: true},
-	"PUT internal/apps/{id}/logins/{login}/avatar":    {who: "HMD"},
-	"DELETE internal/apps/{id}/logins/{login}/avatar": {who: "HMD"},
+	"PUT internal/apps/{id}/logins/{login}/avatar":    {who: "HMDS"},
+	"DELETE internal/apps/{id}/logins/{login}/avatar": {who: "HMDS"},
 	"PUT internal/me/logins/{login}/avatar":           {who: "PLKR"},
 	"PUT internal/me/logins/{login}/profile":          {who: "PLKR"},
 	"POST internal/pair/back":                         {who: "LKR"},
@@ -277,8 +277,8 @@ var accessTable = map[string]accessRow{
 	"POST internal/quota/refresh":                     {who: "HMS", body: `{"agent":"pi"}`},
 	"POST internal/usage/reassign":                    {who: "HMS", body: `{"from":["gone"],"to":"$KUMO"}`},
 	"GET internal/quota":                              {who: "HMS"},
-	"GET internal/sessions/{id}/quota":                {who: "HMSGAL", nf: true, agents: "GAL"},
-	"POST internal/invites":                           {who: "HMD"}, // a new login; {login} its own: every login in person (TestIssueOwnLink)
+	"GET internal/sessions/{id}/quota":                {who: "HMDSGALK", nf: true, agents: "DGALK"},
+	"POST internal/invites":                           {who: "HMDS"}, // a new login; {login} its own: every login in person (TestIssueOwnLink)
 	"GET internal/needs":                              {who: "HMDSGNPLKR"},
 	"GET internal/needs/{id}":                         {who: "HMDSA"},
 	"POST internal/needs/{id}":                        {who: "HMDS", body: `{"allow":false}`},
@@ -290,9 +290,9 @@ var accessTable = map[string]accessRow{
 	"POST internal/harness":                           {who: "HMS"},
 	"GET internal/settings":                           {who: "HMS"},
 	"PUT internal/settings":                           {who: "HMS", skip: true},
-	"GET internal/utils/names":                        {who: "HMSL"},
-	"POST internal/utils/names":                       {who: "HMSL", body: `{"names":["TestPoolName"]}`},
-	"DELETE internal/utils/names":                     {who: "HMSL", body: `{"names":["TestPoolName"]}`},
+	"GET internal/utils/names":                        {who: "HMDSL"},
+	"POST internal/utils/names":                       {who: "HMDSL", body: `{"names":["TestPoolName"]}`},
+	"DELETE internal/utils/names":                     {who: "HMDSL", body: `{"names":["TestPoolName"]}`},
 	"GET internal/public":                             {who: "H"},
 	"PUT internal/public":                             {who: "H", skip: true},
 	"DELETE internal/public":                          {who: "H"}, // local/LAN host admin only; no flow here: 409 past the guard
@@ -301,11 +301,11 @@ var accessTable = map[string]accessRow{
 	"POST internal/public/flow/retry":                 {who: "H"},
 	"POST internal/public/tunnel":                     {who: "H"}, // the host's own ir; no tunnel here: 409
 	"POST internal/public/local":                      {who: "H"}, // this machine's cookie: the socket in person, never over the network
-	"GET internal/serverlinks":                        {who: "HMD"},
-	"POST internal/serverlinks":                       {who: "HMD"}, // a person in person: past the guard, a 400 for no url
-	"DELETE internal/serverlinks/{id}":                {who: "HMD"}, // a 422 of its own: none there
-	"POST internal/serverlinks/{id}/pair":             {who: "HMD"}, // a 422 of its own: none there
-	"PATCH internal/serverlinks/{id}":                 {who: "HMD"}, // a 422 of its own: none there
+	"GET internal/serverlinks":                        {who: "HMDS"},
+	"POST internal/serverlinks":                       {who: "HMDS"}, // a person in person: past the guard, a 400 for no url
+	"DELETE internal/serverlinks/{id}":                {who: "HMDS"}, // a 422 of its own: none there
+	"POST internal/serverlinks/{id}/pair":             {who: "HMDS"}, // a 422 of its own: none there
+	"PATCH internal/serverlinks/{id}":                 {who: "HMDS"}, // a 422 of its own: none there
 	"GET internal/update":                             {who: "HMDSGNAPLKR"},
 	"GET internal/changelog":                          {who: "HMDSGNAPLKR"},
 	"POST internal/update/check":                      {who: "HMS", skip: true},
@@ -313,8 +313,8 @@ var accessTable = map[string]accessRow{
 	"POST internal/link/update":                       {body: `{"version":"v1.2.3"}`}, // L names a login; the bare Link token is tested by TestSyncUpdateNotice
 	"GET internal/face":                               {who: "HMDSGNAPLKR", nf: true},
 	"GET internal/nodes/{node}/avatar":                {who: "HMDSLKR", nf: true}, // no such node: a 422 of its own; another Iridium's person too: a face of a node this one links, its + of a channel here lists it (rule one)
-	"PUT internal/face":                               {who: "HMS"},
-	"DELETE internal/face":                            {who: "HMS"},
+	"PUT internal/face":                               {who: "HMDS"},
+	"DELETE internal/face":                            {who: "HMDS"},
 
 	// Passkeys are bound by the login itself in person.
 	"GET internal/apps/{app}/logins/{login}/passkeys":                  {who: "HMDSGN", own: true},
@@ -327,7 +327,7 @@ var accessTable = map[string]accessRow{
 	// A login manages its own devices. Unlocking a renewal requires an admin.
 	"GET internal/apps/{app}/logins/{login}/devices":                  {who: "HMDSGN", own: true},
 	"DELETE internal/apps/{app}/logins/{login}/devices/{device}":      {who: "HMDSGN", own: true}, // no such device: a 422 of its own
-	"POST internal/apps/{app}/logins/{login}/devices/{device}/unlock": {who: "HMD", own: true},
+	"POST internal/apps/{app}/logins/{login}/devices/{device}/unlock": {who: "HMDS", own: true},
 	"POST internal/apps/{app}/logins/{login}/authenticator":           {who: "MDSGN", own: true},
 	"PUT internal/apps/{app}/logins/{login}/authenticator":            {who: "MDSGN", own: true, body: `{"code":"000000"}`},
 	"DELETE internal/apps/{app}/logins/{login}/authenticator":         {who: "HMDSGN", own: true},
@@ -642,7 +642,9 @@ func (w *accessWorld) targets(k byte, p string, r accessRow) []target {
 	}
 	out := []target{{id: w.a, ch: w.a, agent: w.helperA, name: "A"}}
 	if strings.Contains(p, "{id}") && (session || strings.HasPrefix(p, "internal/channels/")) || strings.Contains(r.body, "$CH") || strings.Contains(r.body, "$AGENT") || r.body == "multipart" {
-		out = append(out, target{id: w.b, ch: w.b, agent: w.helperB, name: "B"})
+		if k != 'D' {
+			out = append(out, target{id: w.b, ch: w.b, agent: w.helperB, name: "B"})
+		}
 		if session && k != 'A' && r.agents == "" {
 			agent := w.helperA
 			if strings.Contains(p, "{task}") {
@@ -658,7 +660,9 @@ func (w *accessWorld) targets(k byte, p string, r accessRow) []target {
 			agent = w.helperA2
 		}
 		out = append(out, target{id: agent, ch: w.a, agent: agent, name: "A's agent", agentOK: strings.IndexByte(r.agents, k) >= 0})
-		out = append(out, target{id: w.helperB, ch: w.b, agent: w.helperB, name: "B's agent"})
+		if k != 'D' {
+			out = append(out, target{id: w.helperB, ch: w.b, agent: w.helperB, name: "B's agent"})
+		}
 	}
 	return out
 }
@@ -811,9 +815,9 @@ func (w *accessWorld) roles() string {
 		machine, who string
 		grant        store.Access
 	}{
-		{store.Host, s.personID(w.login('D')), store.Access{Admin: true}},
-		{store.Host, s.personID(w.login('S')), store.Access{Bash: true}},
-		{"link:peerlink", s.loginID(w.peer.App.ID, "mio"), store.Access{Bash: true}},
+		{store.Host, s.personID(w.login('D')), store.Access{Admin: true, All: true}},
+		{store.Host, s.personID(w.login('S')), store.Access{Admin: true, Bash: true, All: true}},
+		{"link:peerlink", s.loginID(w.peer.App.ID, "mio"), store.Access{Admin: true, Bash: true, All: true}},
 		{"link:peerlink", s.loginID(w.peer.App.ID, "reader"), store.Access{Guilds: []int64{w.groupA}}},
 	} {
 		if err := s.st.ChangeAccess(row.machine, row.who, "", &row.grant); err != nil {
@@ -1076,7 +1080,7 @@ func (w *accessWorld) checkVisible(k byte, raw string) {
 		t.Fatal(err)
 	}
 	for _, scope := range []struct{ channel, name, visible string }{
-		{w.a, "A", accessTable["POST channel.get"].who}, {w.b, "B", "HMS"},
+		{w.a, "A", accessTable["POST channel.get"].who}, {w.b, "B", "HMDS"},
 	} {
 		seen := slices.ContainsFunc(rows, func(row api.Session) bool { return row.ID == scope.channel })
 		if want := strings.IndexByte(scope.visible, k) >= 0; seen != want {

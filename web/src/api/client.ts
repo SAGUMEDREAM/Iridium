@@ -442,14 +442,14 @@ export const api = {
   farKindsUsed: () => get<Record<string, number>>("/v1/internal/roles?used=kinds"),
   /** Recent non-role agent launch snapshots (local and linked nodes) with exact model/effort/preset/attach/avatar. */
   recentKindsUsed: () => get<KindUse[]>("/v1/internal/roles?used=recent"),
-  patchRole: (id: string, p: RolePatch) => write<Role>("PATCH", `/v1/internal/roles/${enc(id)}`, p),
+  patchRole: (id: string, p: RolePatch, node?: string) => write<Role>("PATCH", `/v1/internal/roles/${enc(id)}${node ? `?node=${enc(node)}` : ""}`, p),
   /** A role made from what is given (the roles page's + card, roleboard.tsx): its name and agent at least. */
-  newRole: (p: Omit<NewRole, "id" | "session" | "over">) => write<Role>("POST", "/v1/internal/roles", p),
+  newRole: (p: Omit<NewRole, "id" | "session" | "over">, node?: string) => write<Role>("POST", `/v1/internal/roles${node ? `?node=${enc(node)}` : ""}`, p),
   /** The roles of the Iridium computer id runs of its own, faces as data: URLs (docs/exec.md
    *  iridium.roles); none for one that runs none. */
   /** The personas the agents' hosts give, to take as a persona (docs/exec.md agent.personas). */
   personas: () => get<HostPersona[]>("/v1/internal/personas"),
-  deleteRole: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/roles/${enc(id)}`),
+  deleteRole: (id: string, node?: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/roles/${enc(id)}${node ? `?node=${enc(node)}` : ""}`),
   // --- cards (docs/next/group.md "资料卡"): a member's, a channel's, the one looking's own ---
   /** who: an ID whole (who.ts): an agent's "<node>/agent:<session>", a person's "<node>/<login>", an app's, its ID (bare; lib.ts userOf). */
   memberCard: (who: string) => get<MemberCard>(`/v1/internal/members/${enc(who)}`),

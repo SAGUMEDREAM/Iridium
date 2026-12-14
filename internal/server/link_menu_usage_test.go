@@ -115,7 +115,10 @@ func TestPeopleOfIncludesGroupSharedLinks(t *testing.T) {
 	b.want(200, "web", "GET", "/v1/internal/channels/"+farCh+"/members", nil, &farMs)
 	checkApps("far(b)", farMs)
 
-	// Right-click menu actions from b on a's channel: wake on c/* and approve by c/* both succeed.
+	// Right-click menu actions from b on a's channel: changing approvers requires admin[bash].
+	if lid, ok := a.s.links.Of(b.s.self); ok {
+		a.want(200, "socket", "PUT", grantPath("link:"+lid, b.s.personID(b.s.meID())), api.MachineGrant{Admin: true, Bash: true}, nil)
+	}
 	on := []api.Trigger{{Message: &api.MessageTrigger{From: []string{cApp + "/*"}}}}
 	approvers := []string{cApp + "/*"}
 	var patched api.ChannelMembers

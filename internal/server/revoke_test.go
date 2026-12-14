@@ -117,7 +117,8 @@ func TestRevokeLinkTurn(t *testing.T) {
 	if !ok {
 		t.Fatal("no link")
 	}
-	r.call(r.kumo)
+	wild := r.b.addPanel("wild")
+	r.call(wild)
 	r.a.want(200, "socket", "DELETE", grantPath("link:"+link.ID, r.b.s.self+"/*"), nil, nil)
 	for end := time.Now().Add(4 * time.Second); r.seen(true); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {

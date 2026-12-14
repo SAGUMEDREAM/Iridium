@@ -753,7 +753,7 @@ func TestUpgradeDropLinkMaster(t *testing.T) {
 		t.Fatal("0.3.0-drop-link-master did not complete")
 	}
 	got, err := s.st.AccessList("link:lnk1")
-	if err != nil || !got.Users["peer111111111111/alice"].Bash || got.Users["peer111111111111/alice"].Admin {
+	if err != nil || !got.Users["peer111111111111/alice"].All || got.Users["peer111111111111/alice"].Admin || got.Users["peer111111111111/alice"].Bash {
 		t.Fatalf("lnk1 migrated access = %+v (err=%v)", got, err)
 	}
 	got2, err := s.st.AccessList("link:lnk2")

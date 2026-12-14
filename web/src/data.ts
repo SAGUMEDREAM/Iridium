@@ -148,7 +148,9 @@ export const useMe = () =>
 
 export const manages = (me?: Me | null) => !!me?.admin;
 export const canUseHost = (me?: Me | null) => !!me?.bash;
+export const canUseAll = (me?: Me | null) => !!(me?.all || me?.admin || me?.bash || me?.master);
 export const useHostAccess = () => canUseHost(useMe().data);
+export const useAllAccess = () => canUseAll(useMe().data);
 
 /** 访客模式 changed while the page is open (docs/api.md "身份"; kumo, 2026-12-02: a login made a
  *  guest and not again 16 s later drew as a guest's till reloaded, its "me" kept five minutes):
@@ -172,7 +174,7 @@ export function useGuestFollow() {
   const me = useMe().data;
   // Who it is and whether a guest: either changed, everything asked as the other is asked again
   // (one kept from before and refused as another: otae-c #551).
-  const full = me ? `${me.admin}:${me.bash}:${me.master}:${me.guilds}:${me.app}/${me.login ?? ""}` : undefined;
+  const full = me ? `${me.admin}:${me.bash}:${me.all}:${me.master}:${me.guilds}:${me.app}/${me.login ?? ""}` : undefined;
   const was = useRef(full);
   useEffect(() => {
     if (full === undefined) return;

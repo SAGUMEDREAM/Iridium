@@ -647,6 +647,13 @@ var schema = []string{
         created_at INTEGER NOT NULL DEFAULT 0,
         used_ever INTEGER NOT NULL DEFAULT 0
     );`,
+	// 91: five-tier unified access (Master, admin[bash], admin, user, user[guilds]): add all_groups
+	// so full user access is distinct from host bash. Existing admin/bash grants get all_groups=1;
+	// non-admin host/link bash rows (including Link wildcards) map to user (all_groups=1, bash=0)
+	// rather than silently promoting them to admin.
+	`ALTER TABLE access ADD COLUMN all_groups INTEGER NOT NULL DEFAULT 0;
+    UPDATE access SET all_groups = 1 WHERE admin = 1 OR bash = 1;
+    UPDATE access SET bash = 0 WHERE admin = 0 AND (machine = 'host' OR machine LIKE 'link:%');`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

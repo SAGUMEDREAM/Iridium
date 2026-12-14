@@ -16,7 +16,27 @@ import (
 )
 
 func accessMember(who string, a store.Access) api.MachineMember {
-	return api.MachineMember{Who: who, Admin: a.Admin, Bash: a.Bash, Guilds: a.Guilds}
+	return api.MachineMember{Who: who, Admin: a.Admin, Bash: a.Bash, All: a.All, Guilds: a.Guilds}
+}
+
+// rosterRole returns whether caller c owns machine (Master or local host on host/link)
+// and c's own access grant governing machine.
+func (s *Server) rosterRole(c caller, machine string, list store.MachineAccess) (own bool, grant store.Access) {
+	who := c.ID()
+	if strings.HasPrefix(machine, "link:") {
+		return c.Host() || s.hostMaster(who), s.can(c.Identity, store.Host)
+	}
+	return c.Host() && machine == store.Host || list.Master != "" && who == list.Master, s.can(c.Identity, machine)
+}
+
+// canManageAccess reports whether caller c may edit or revoke user's grant on machine.
+// Shared by machineAccess and memberAccessOf so roster enforcement and UI affordance stay aligned.
+func (s *Server) canManageAccess(c caller, machine, user string, list store.MachineAccess) bool {
+	if c.byAgent() || (!c.Host() && !c.Web()) || user == list.Master {
+		return false
+	}
+	own, grant := s.rosterRole(c, machine, list)
+	return own || grant.Admin && !list.Users[user].Admin
 }
 
 // The roster is always edited on the node giving access. Links have no
@@ -77,14 +97,8 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	who := c.ID()
-	own := target.Master != "" && who == target.Master
-	grant, member := target.Users[who]
-	if target.link != nil {
-		own = c.Host() || s.hostMaster(who)
-		grant = s.can(c.Identity, store.Host)
-	} else {
-		grant = s.can(c.Identity, m)
-	}
+	_, member := target.Users[who]
+	own, grant := s.rosterRole(c, target.machine, target.MachineAccess)
 	if !writing {
 		if !own && !grant.Admin && !member {
 			forbid(w, access.ErrManage)
@@ -104,7 +118,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := r.PathValue("who")
-	if user == target.Master || !own && (!grant.Admin || target.Users[user].Admin) {
+	if !s.canManageAccess(c, target.machine, user, target.MachineAccess) {
 		forbid(w, access.ErrManage)
 		return
 	}
@@ -122,7 +136,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		if !readJSON(w, r, &a) {
 			return
 		}
-		if user == target.node+"/*" && a.Admin {
+		if user == target.node+"/*" && (a.Admin || a.Bash) {
 			forbid(w, access.ErrManage)
 			return
 		}
@@ -144,12 +158,17 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, accessMember(user, *next))
 }
 
-// Only a Master appoints admins. A delegate can give at most its own rights.
+// Five-tier model: Master > admin[bash] > admin > user > user[guilds].
+// Bash is admin[bash] and implies Admin; only Master appoints or changes admins.
+// A delegate can give at most its own rights.
 func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *serverlink.Link) error {
-	if !master && (a.Admin || a.Bash && !by.Bash) {
+	if a.Bash {
+		a.Admin = true
+	}
+	if !master && (a.Admin || a.All && !by.All) {
 		return access.ErrManage
 	}
-	if a.Bash {
+	if a.Admin || a.All {
 		a.Guilds = nil
 		return nil
 	}

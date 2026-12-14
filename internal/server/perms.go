@@ -30,7 +30,7 @@ import (
 // cannot be used until it has been claimed.
 func (s *Server) can(id gate.Identity, machine string) store.Access {
 	if machine == store.Host && id.Host() {
-		return store.Access{Admin: true, Bash: true}
+		return store.Access{Admin: true, Bash: true, All: true}
 	}
 	linkID, link := strings.CutPrefix(machine, "link:")
 	if s.st == nil {
@@ -52,13 +52,13 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 	}
 	if machine != store.Host {
 		if m.Master != "" && id.ID() == m.Master {
-			return store.Access{Admin: true, Bash: true}
+			return store.Access{Admin: true, Bash: true, All: true}
 		}
 		return store.Access{}
 	}
 	who := id.ID()
 	if who == m.Master {
-		return store.Access{Admin: true, Bash: true}
+		return store.Access{Admin: true, Bash: true, All: true}
 	}
 	return m.Users[who]
 }
@@ -187,12 +187,19 @@ func (s *Server) restricted(ch string) bool {
 	return false
 }
 
-// Host use and managing people are independent grants.
+// Five-tier unified access across host and Link (Links have no Master):
+// Master > admin[bash] > admin > user > user[guilds].
+// nonGuest checks host bash (terminals, shell, secrets, tool approvals).
+// hasAll checks full group/agent scope (Master, admin[bash], admin, user).
+// manager checks host admin; canAdmin checks host admin or Link admin (config writes).
 func (s *Server) nonGuestID(id gate.Identity) bool { return s.can(id, store.Host).Bash }
 func (s *Server) nonGuest(c caller) bool           { return s.nonGuestID(c.Identity) }
+func (s *Server) hasAllID(id gate.Identity) bool   { return s.can(id, store.Host).All }
+func (s *Server) hasAll(c caller) bool             { return s.hasAllID(c.Identity) }
 func (s *Server) manager(c caller) bool            { return s.can(c.Identity, store.Host).Admin }
 func (s *Server) panel(c caller) bool              { return !c.byAgent() && s.manager(c) }
-func (s *Server) guestLogin(id string) bool        { return !s.nonGuestID(s.webWho(id, "")) }
+func (s *Server) canAdmin(c caller) bool           { return s.manager(c) || s.linkRights(c).Admin }
+func (s *Server) guestLogin(id string) bool        { return !s.hasAllID(s.webWho(id, "")) }
 
 var errNonGuestOnly = &access.Denied{Reason: "only a login not a guest or the host may do this"}
 
@@ -227,13 +234,17 @@ func (s *Server) entersHere(c caller, id string) bool {
 // enters is entersHere, guild the folder group channel id is in (asked only of a guest given
 // some, guildOf: a channel listed in one).
 func (s *Server) enters(c caller, id string, guild func() (int64, bool)) bool {
-	// Another Iridium's app, its logins: the groups its link shares (linkremote.go), one check.
-	if l, ok := s.linkOf(c); ok {
+	// Another Iridium's app, its logins, or an agent running a turn for it: the groups its link shares.
+	if l, _, ok := s.turnLink(c); ok {
 		g, found := guild()
-		return found && s.sharedChannel(c, l, g) || s.returnChannel(c, id)
+		return found && s.sharedChannel(c, l, g) || !c.byAgent() && s.returnChannel(c, id)
 	}
 	if c.Web() {
-		if a := s.can(c.Identity, store.Host); len(a.Guilds) > 0 {
+		a := s.can(c.Identity, store.Host)
+		if a.All {
+			return s.grantable(id)
+		}
+		if len(a.Guilds) > 0 {
 			if g, ok := guild(); ok && a.Allows(g) {
 				return true
 			}
@@ -255,8 +266,8 @@ func (s *Server) named(c caller, id string) bool {
 	return false
 }
 
-// guildSeen: c sees folder group w: one not a guest every one; a guest login those it was given;
-// an app one that holds a channel it sees.
+// guildSeen: c sees folder group w: one with all-group access every one; a guild-scoped login
+// those it was given; an app one that holds a channel it sees.
 func (s *Server) guildSeen(c caller, w api.Workspace) bool {
 	// Another Iridium's (its guild-* events, remoteGuildEvent): as its channels (Sees).
 	if w.Node != "" {
@@ -265,7 +276,7 @@ func (s *Server) guildSeen(c caller, w api.Workspace) bool {
 	if l, _, ok := s.turnLink(c); ok {
 		return l.Shares(w.ID) && (c.Login == "" || s.linkRights(c).Allows(w.ID))
 	}
-	if s.nonGuest(c) {
+	if s.hasAll(c) {
 		return true
 	}
 	if c.Web() {

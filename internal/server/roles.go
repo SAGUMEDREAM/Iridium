@@ -7,14 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/deliver"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -28,16 +31,26 @@ import (
 // a session's onto a new card or one chosen.
 
 func (s *Server) roleRoutes(mux *http.ServeMux) {
-	// A guest reads the roles and personas to pick an agent to add from; makes and changes none.
+	// Readers (local users, guild guests, linked peers within offered agents) read roles;
+	// writes require admin (host admin or linked peer admin within offered agents).
+	errRoleAgent := errors.New("roles are a person's to keep")
+	rolesRoot := func(*http.Request) string { return "/v1/internal/roles" }
+	rolePath := func(r *http.Request) string { return "/v1/internal/roles/" + url.PathEscape(r.PathValue("id")) }
 	mux.HandleFunc("GET /v1/internal/roles", s.nonGuestOr(s.readsChoices, s.rolesGet))
-	mux.HandleFunc("POST /v1/internal/roles", s.nonGuestOnly(s.rolePost))
-	mux.HandleFunc("PATCH /v1/internal/roles/{id}", s.nonGuestOnly(s.rolePatch))
-	mux.HandleFunc("DELETE /v1/internal/roles/{id}", s.nonGuestOnly(s.roleDelete))
+	mux.HandleFunc("POST /v1/internal/roles", s.nodeGuard(rolesRoot, nodeJSON, errRoleAgent, s.canAdmin, s.rolePost))
+	mux.HandleFunc("PATCH /v1/internal/roles/{id}", s.nodeGuard(rolePath, nodeJSON, errRoleAgent, s.canAdmin, s.rolePatch))
+	mux.HandleFunc("DELETE /v1/internal/roles/{id}", s.nodeGuard(rolePath, nil, errRoleAgent, s.canAdmin, s.roleDelete))
 	mux.HandleFunc("GET /v1/internal/roles/{id}/avatar", s.roleFace)
 	mux.HandleFunc("GET /v1/internal/personas", s.nonGuestOr(s.readsChoices, s.personasGet))
 	mux.HandleFunc("GET /v1/internal/favorites", s.favoritesGet)
 	mux.HandleFunc("PUT /v1/internal/favorites", s.favoritesPut)
 	mux.HandleFunc("PATCH /v1/internal/favorites", s.favoritesPatch)
+}
+
+func linkOffersAgent(l serverlink.Link, agent string) bool {
+	return slices.ContainsFunc(l.Offered, func(o serverlink.Offer) bool {
+		return string(o.Agent) == agent || o.Login == agent
+	})
 }
 
 // roleOut is role r as the API gives it.
@@ -144,8 +157,13 @@ func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
 		s.fault(w, err)
 		return
 	}
+	l, _, linked := s.turnLink(c)
+	filterOffered := linked && q.Get("channel") == ""
 	out := make([]api.Role, 0, len(rs))
 	for _, x := range rs {
+		if filterOffered && !linkOffersAgent(l, x.Agent) {
+			continue
+		}
 		o := s.roleOut(x)
 		o.Used = uses[x.ID]
 		out = append(out, o)
@@ -225,10 +243,6 @@ func (s *Server) roleRuns(r store.Role) error {
 // are now), a new one or over one (req.Over); or as given.
 func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	if c.byAgent() {
-		forbid(w, errors.New("roles are a person's to keep"))
-		return
-	}
 	var req api.NewRole
 	if !readJSON(w, r, &req) {
 		return
@@ -312,6 +326,10 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 	}
 	if !deliver.ValidNick(role.Name) || role.Agent == "" {
 		refuse(w, http.StatusBadRequest, "bad_request", "name: letters, digits, _ and -, at most 32; agent: which agent it is")
+		return
+	}
+	if l, _, linked := s.turnLink(c); linked && !linkOffersAgent(l, role.Agent) {
+		forbid(w, access.ErrManage)
 		return
 	}
 	if err := s.roleRuns(role); err != nil && req.Session == "" {
@@ -465,13 +483,13 @@ func (s *Server) rolesChanged() {
 
 func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	if c.byAgent() {
-		forbid(w, errors.New("roles are a person's to keep"))
-		return
-	}
 	role, ok := s.roleBy(r.PathValue("id"))
 	if !ok {
 		refuse(w, http.StatusNotFound, "not_found", "no such role")
+		return
+	}
+	if l, _, linked := s.turnLink(c); linked && !linkOffersAgent(l, role.Agent) {
+		forbid(w, access.ErrManage)
 		return
 	}
 	var p api.RolePatch
@@ -542,13 +560,14 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) roleDelete(w http.ResponseWriter, r *http.Request) {
-	if callerOf(r).byAgent() {
-		forbid(w, errors.New("roles are a person's to keep"))
-		return
-	}
+	c := callerOf(r)
 	role, ok := s.roleBy(r.PathValue("id"))
 	if !ok {
 		refuse(w, http.StatusNotFound, "not_found", "no such role")
+		return
+	}
+	if l, _, linked := s.turnLink(c); linked && !linkOffersAgent(l, role.Agent) {
+		forbid(w, access.ErrManage)
 		return
 	}
 	if err := s.st.DeleteRole(role.ID); err != nil {

@@ -82,6 +82,13 @@ func newFarRigAt(t *testing.T, a *live) *farRig {
 	r := &farRig{t: t, a: a, b: b, g: g, far: ms.Members[i].Session, nick: ms.Members[i].Shown, ch: ch, secret: secret}
 	r.kumo, r.other, r.guest = b.addPanel("kumo"), b.addPanel("other"), b.addGuest("visitor")
 	b.nameLogin(ch, r.guest)
+	if linkID, ok := a.s.links.Of(b.s.self); ok {
+		for _, login := range []string{gate.HostID, b.s.meID(), r.kumo, r.other} {
+			if login != "" {
+				a.want(200, "socket", "PUT", grantPath("link:"+linkID, b.s.personID(login)), api.MachineGrant{Admin: true, Bash: true}, nil)
+			}
+		}
+	}
 	if _, err := b.s.gate().SetOwner(g.id, r.kumo); err != nil {
 		t.Fatal(err)
 	}
@@ -1507,6 +1514,13 @@ func linkedTriangle(t *testing.T) (*farRig, *live, satori.Channel, satori.Channe
 	c := start(t)
 	c.s.linkOrigin = c.base
 	pairLink(t, c, r.a)
+	if lid, ok := c.s.links.Of(r.a.s.self); ok {
+		for _, login := range []string{gate.HostID, r.a.s.meID()} {
+			if login != "" {
+				c.want(200, "socket", "PUT", grantPath("link:"+lid, r.a.s.personID(login)), api.MachineGrant{Admin: true, Bash: true}, nil)
+			}
+		}
+	}
 	for end := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if id, ok := r.a.s.linkc.Of(c.s.self); ok && r.a.s.linkc.Online(id) {
 			break
@@ -1594,6 +1608,9 @@ func TestFarTurnDirectSpeakerAndOwnNodeArg(t *testing.T) {
 	r, c, aCh, cCh, _ := linkedTriangle(t)
 	// C's person wakes r.far in B's channel over Link C -> B.
 	cPerson := c.addPanel("iori")
+	if linkID, ok := r.b.s.links.Of(c.s.self); ok {
+		r.b.want(200, "socket", "PUT", grantPath("link:"+linkID, c.s.personID(cPerson)), api.MachineGrant{Admin: true, Bash: true}, nil)
+	}
 	if code := c.satAs(cPerson, "message.create", map[string]any{"channel_id": r.b.s.self + "/" + r.ch, "content": "@" + r.nick + " HOLD"}, nil); code != 200 {
 		t.Fatalf("C's person wakes r.far in B's channel: %d", code)
 	}

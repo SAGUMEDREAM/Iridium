@@ -25,6 +25,10 @@ func (s *Server) linkRights(c caller) store.Access {
 	if strings.HasPrefix(p.Login, ident.AgentPrefix) {
 		if node, login, ok := ident.Login(c.linkFor); ok && node == l.App {
 			p.Login = login
+		} else if c.Limited {
+			// A Limited agent call whose turn origin is not a login of l.App (e.g. a third-party
+			// or return user, TestLinkRemoteFree) must not fall back to gate.HostID's explicit grant.
+			return store.Access{}
 		} else {
 			p.Login = gate.HostID
 		}
@@ -61,11 +65,11 @@ func (s *Server) receivedGrant(c caller, app string) (store.Access, bool) {
 	}
 	var wildcard store.Access
 	for _, u := range a.Users {
-		g := store.Access{Admin: u.Admin, Bash: u.Bash, Guilds: u.Guilds}
+		g := store.Access{Admin: u.Admin, Bash: u.Bash, All: u.All || u.Admin || u.Bash, Guilds: u.Guilds}
 		if u.Who == c.ID() {
 			return g, true
 		}
-		if u.Who == ident.People(s.self) && s.nonGuest(c) {
+		if u.Who == ident.People(s.self) && s.hasAll(c) {
 			wildcard = g
 		}
 	}
@@ -168,7 +172,7 @@ func (s *Server) linkPerson(id gate.Identity) (string, bool) {
 		// allow it (e.g. joining a teammate). Ordinary forwarding stops at one hop.
 		return s.personID(gate.HostID), false
 	}
-	return id.ID(), !s.nonGuestID(id)
+	return id.ID(), !s.hasAllID(id)
 }
 
 func (p linkPeer) CheckCall(m sessions.Msg) error {
@@ -191,11 +195,11 @@ func (p linkPeer) CheckCall(m sessions.Msg) error {
 		if err != nil {
 			return err
 		}
-		if !m.Limited && a.Users[l.App+"/*"].Bash {
+		if !m.Limited && a.Users[l.App+"/*"].All {
 			return nil
 		}
 	} else if node, login, ok := ident.Login(m.Who); ok && node == l.App {
-		if p.s.linkGrant(l, gate.Identity{Node: true, App: node, Login: login, Self: p.s.self}, !m.Limited).Bash {
+		if p.s.linkGrant(l, gate.Identity{Node: true, App: node, Login: login, Self: p.s.self}, !m.Limited).All {
 			return nil
 		}
 	}
@@ -254,7 +258,7 @@ func (s *Server) seesRemote(c caller, app string, a satori.Audience) bool {
 	if !c.Web() && !c.Host() {
 		return false
 	}
-	if a.Return && s.nonGuest(c) && s.offersTo(app) {
+	if a.Return && s.hasAll(c) && s.offersTo(app) {
 		return true
 	}
 	if a.Guild == 0 {
@@ -262,7 +266,7 @@ func (s *Server) seesRemote(c caller, app string, a satori.Audience) bool {
 	}
 	grant, known := s.receivedGrant(c, app)
 	if !known {
-		return s.nonGuest(c)
+		return s.hasAll(c)
 	}
 	return grant.Allows(a.Guild)
 }
@@ -288,8 +292,9 @@ func (s *Server) receivedView(c caller, a *api.App) {
 	}
 	access := v.(api.LinkAccess)
 	grant, _ := s.receivedGrant(c, a.ID)
-	a.LinkGrant = (*api.MachineGrant)(&grant)
-	if !grant.Bash {
+	g := api.MachineGrant{Admin: grant.Admin, Bash: grant.Bash, All: grant.All, Guilds: grant.Guilds}
+	a.LinkGrant = &g
+	if !grant.All {
 		a.Far = false
 		a.Shares = nil
 	} else if access.Offered != nil {
@@ -299,12 +304,12 @@ func (s *Server) receivedView(c caller, a *api.App) {
 		return
 	}
 	full := s.panel(c) || grant.Admin
-	if !full && !grant.Bash && len(grant.Guilds) == 0 {
+	if !full && !grant.All && len(grant.Guilds) == 0 {
 		return
 	}
 	if !full {
 		access.Users = []api.MachineMember{accessMember(c.ID(), grant)}
-		if !grant.Bash {
+		if !grant.All {
 			access.Offered = nil
 			access.All = false
 			access.Groups = grant.Guilds

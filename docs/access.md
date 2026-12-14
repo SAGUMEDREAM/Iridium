@@ -5,8 +5,13 @@
 - **机器**按接入记录区分。本机有唯一的 Master（界面称“机主”）和名单；每条单向 Link 不设 Master，由提供方管理员直接维护名单；每台个人电脑（Computer）严格锁定到配对时的单个登录，不设共享名单，也不可转让或解绑归属。
 - **单向 Link** 由 A 把本机的部分能力给 B。记录和名单保存在 A，由 A 判权。拨号方向取决于哪一方有公网地址。
 - **Computer** 是绑定到单个用户的原生轻量连接脚本（Linux/macOS 由服务端下发 `/connect.sh` + `/connect.py`，Windows 下发 `/connect.ps1`；连接时自动停止同机遗留的 `iridium computer` 进程/服务）。不运行 Agent，仅提供该用户本人的交互式终端（PTY/ConPTY）、shell 和文件访问。
-- **Master** 是机器唯一的主人，拥有该机器范围内的全部权限。其余成员是 user。
-- **权限**分三种。`admin` 管成员、邀请和连接列表，`bash` 使用机器开放的全部能力，`guild[x]` 在指定组内沿用原访客权限。
+- **Master** 是机器唯一的主人，拥有该机器范围内的全部权限。其余成员统一按五级权限体系分配（单向 Link 无 Master）。
+- **权限**分五级（本机与单向 Link 齐平，单向 Link 始终受限于 `on`/`offered`/`groups` 与单跳规则，且不设 Master）：
+  - `Master`（仅本机）：机主，全权。
+  - `admin[bash]`（`admin=1, bash=1, all=1`）：配置/名单管理 + 宿主机终端/shell/凭据/工具审批 + 全部开放组与共享 Agent。
+  - `admin`（`admin=1, bash=0, all=1`）：配置/名单管理（角色、命名池、头像、非 admin 成员/邀请/Link）+ 全部开放组与共享 Agent；不含宿主机终端/shell/凭据/默认审批模式设置与工具审批。
+  - `user`（`admin=0, bash=0, all=1`）：全部开放组与共享 Agent、只读角色与命名池、频道常规操作；不可改配置、无宿主机终端。
+  - `user[guilds]`（`admin=0, bash=0, all=0, guilds=[…]`）：仅限指定组内的频道常规操作与只读角色；不可拉取共享 Agent 到对端频道。
 
 ## 数据
 
@@ -23,9 +28,9 @@
 | 列 | 取值 |
 |---|---|
 | `machine` | 上表的机器键 |
-| `who` | `<节点>/<登录>`。Link 还可以选 `<对面节点>/*` |
-| `admin`、`bash` | 0 或 1 |
-| `guilds` | 组 ID 的 JSON 数组。写入 `bash=1` 时清空 |
+| `who` | `<节点>/<登录>`。Link 还可以选 `<对面节点>/*`（通配行仅限 `user` / `user[guilds]`，不可授予 `admin` 或 `bash`） |
+| `admin`、`bash`、`all_groups` | 0 或 1（迁移 91 引入 `all_groups`；`bash=1` 必然隐含 `admin=1, all_groups=1`，`admin=1` 隐含 `all_groups=1`） |
+| `guilds` | 组 ID 的 JSON 数组。写入 `all_groups=1` 时清空 |
 
 Link 的 `on` 关闭时保留记录，停止提供全部能力。给出的 Agent 和组只在 Link 记录里设置一次。“整台”用 `all: true` 表示，包含以后新建的组，写入时清空 `groups`。收回一个组时无需改名单。
 

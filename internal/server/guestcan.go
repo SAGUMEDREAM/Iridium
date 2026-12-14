@@ -38,9 +38,9 @@ var errBypassMode = &access.Denied{Reason: "a guest sets only a mode that asks o
 // errNonGuestHere: a guest would archive a channel someone not a guest is in.
 var errNonGuestHere = &access.Denied{Reason: "someone not a guest is in this channel: one not a guest archives it"}
 
-// guestActs: c, a guest login of this node in person or an agent of a turn it started, or a login
-// of another Iridium (isLinkCaller), acts in channel ch as one of its members: ch is a channel it
-// enters (another Iridium's: one its link shares); for an agent, one its session is in too.
+// guestActs: c, a non-bash login of this node (admin without bash, user, user[guilds]) in person
+// or an agent of a turn it started, or a login of another Iridium (admin, user, user[guilds] on a
+// shared guild — never a return-only visit), acts in channel ch as one of its members.
 func (s *Server) guestActs(c caller, ch string) bool {
 	if c.script != "" || s.ch == nil || s.nonGuest(c) {
 		return false
@@ -50,6 +50,13 @@ func (s *Server) guestActs(c caller, ch string) bool {
 	}
 	if c.byAgent() && (c.session == "" || !s.ch.In(ch, c.session)) {
 		return false
+	}
+	if l, _, ok := s.turnLink(c); ok {
+		if !l.On {
+			return false
+		}
+		g, found := s.guildOf(ch)
+		return found && s.sharedChannel(c, l, g)
 	}
 	if !c.Web() {
 		return s.nonGuestAt(c, ch)
@@ -149,11 +156,22 @@ func (s *Server) webGuest(c caller, r *http.Request) bool {
 }
 
 // readsChoices: c reads what an agent to add or of a channel may run with (choices, roles,
-// personas): a guest (webGuest), or another Iridium's login, whose model menu of an agent of a
-// channel shared with it, and whose + there, list them (docs/link.md "对方 agent 的操作").
+// personas): any web login (with host or guild access) or any linked caller with group/all access.
 func (s *Server) readsChoices(c caller, r *http.Request) bool {
 	q := r.URL.Query()
-	return s.webGuest(c, r) || s.linkRights(c).Bash && (q.Get("node") == "" && q.Get("app") == "" || s.nonGuestAt(c, q.Get("channel")))
+	if s.hasAll(c) {
+		return true
+	}
+	if s.webGuest(c, r) {
+		return true
+	}
+	if c.Web() && c.script == "" && q.Get("node") != "" && q.Get("channel") == "" {
+		if app, err := s.nodeRef(q.Get("node")); err == nil && app != "" {
+			return s.readsShared(c, app) == nil
+		}
+	}
+	a := s.linkRights(c)
+	return (a.All || len(a.Guilds) > 0) && (q.Get("node") == "" && q.Get("app") == "" || s.nonGuestAt(c, q.Get("channel")) || s.guestActs(c, q.Get("channel")))
 }
 
 // nonGuestAt: c acts on channel or session id as one not a guest, judged as its person (an
@@ -228,11 +246,15 @@ func (s *Server) joinsItself(c caller, ch string, req api.NewMember) (caller, bo
 	return s.linkAgent(c.Identity, target)
 }
 
-// guestMember checks a new member a guest adds to channel ch (memberAdd, a new channel's): a new
-// agent of this node, started in the channel's folder; no session there is, no other folder, no
-// other Iridium's.
+// guestMember checks a new member a non-bash login adds to channel ch (memberAdd, a new channel's):
+// a new agent of this node in the channel's folder. Callers with full user access (allowNode) may
+// also add an agent offered by a linked node (checked via readsShared).
 func guestMember(req api.NewMember) error {
-	if req.Session != "" || req.Cwd != "" || req.Node != "" || req.Agent == agents.Link {
+	return guestMemberFor(false, req)
+}
+
+func guestMemberFor(allowNode bool, req api.NewMember) error {
+	if req.Session != "" || req.Cwd != "" || (!allowNode && req.Node != "") || req.Agent == agents.Link {
 		return &access.Denied{Reason: "a guest adds a new agent of this Iridium, started in the channel's folder"}
 	}
 	return nil
@@ -360,7 +382,7 @@ func (s *Server) guestChannel(c caller, req *api.NewSession) error {
 			return &access.Denied{Reason: "a guest does not set who speaks in a channel"}
 		}
 		for _, a := range req.Members.Agents {
-			if err := guestMember(a); err != nil {
+			if err := guestMemberFor(s.hasAll(c), a); err != nil {
 				return err
 			}
 		}

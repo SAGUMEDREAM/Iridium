@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -482,6 +483,48 @@ func (s *Server) nodeChannel(w http.ResponseWriter, r *http.Request, sub string)
 		return raw
 	})
 	return true
+}
+
+// forwardToNode forwards a request targeting ?node=<name|id> to the linked Iridium via nodeSend,
+// stripping the node query parameter. Shared by cross-node config endpoints (roles, name pool).
+func (s *Server) forwardToNode(w http.ResponseWriter, r *http.Request, path string, fix func(n nodeIDs, raw []byte) []byte) bool {
+	node := strings.TrimSpace(r.URL.Query().Get("node"))
+	if node == "" {
+		return false
+	}
+	app, err := s.nodeRef(node)
+	if placeError(w, err) {
+		return true
+	}
+	if app == "" {
+		return false
+	}
+	q := r.URL.Query()
+	q.Del("node")
+	r.URL.RawQuery = q.Encode()
+	s.nodeSend(w, r, app, path, nil, fix)
+	return true
+}
+
+// nodeGuard resolves ?node= first: remote targets forward via forwardToNode (the peer enforces its
+// own rights); local targets (including ?node=<this node>) require allow(c). When agentErr is
+// non-nil, agent calls are refused before forwarding or local handling.
+func (s *Server) nodeGuard(path func(*http.Request) string, fix func(nodeIDs, []byte) []byte, agentErr error, allow func(caller) bool, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c := callerOf(r)
+		if agentErr != nil && c.byAgent() {
+			forbid(w, agentErr)
+			return
+		}
+		if (c.Web() || c.Host() || c.byAgent()) && s.forwardToNode(w, r, path(r), fix) {
+			return
+		}
+		if !allow(c) {
+			forbid(w, access.ErrManage)
+			return
+		}
+		h(w, r)
+	}
 }
 
 // nodeAsk serves r, a read of what is picked from to add an agent (GET internal/agents, roles,

@@ -13,7 +13,7 @@ import { choicesQ, HERE, type At } from "./chat/choices";
 import { t } from "./i18n";
 import { zh, type Key } from "./i18n/zh";
 import { getCarried, useCarried } from "./store";
-import { agentsQ, keptQuery, canUseHost, useHostAccess } from "./data";
+import { agentsQ, keptQuery, canUseAll, useMe } from "./data";
 import { hostPersonasQ } from "./persona";
 import { openRoles } from "./rolesopen";
 import { errText, toast } from "./toast";
@@ -25,10 +25,10 @@ import { agentName, cn, Logo } from "./ui";
  *  "对方 agent 的操作"). channel: a node's channel ("<node>/<ch>") through which node's roles are read. */
 export function useRoles(node?: string, channel?: string): Role[] {
   const v = useCarried<number>("roles") ?? 0;
-  // A non-guest's (docs/api.md "身份"): none for a guest.
-  const full = useHostAccess();
-  const q = useQuery({ ...(node ? farRolesQ(node, channel, v) : rolesQ(v)), placeholderData: keepPreviousData, enabled: full });
-  return (full && q.data) || NONE;
+  const me = useMe().data;
+  const may = canUseAll(me) || (me?.guilds?.length ?? 0) > 0 || !!node;
+  const q = useQuery({ ...(node ? farRolesQ(node, channel, v) : rolesQ(v)), placeholderData: keepPreviousData, enabled: may });
+  return (may && q.data) || NONE;
 }
 
 // Only local role lists are Role[] owned here. The same prefix also covers linked
@@ -37,6 +37,16 @@ export const localRoleLists = {
   queryKey: ["roles"],
   predicate: ({ queryKey }: { queryKey: readonly unknown[] }) => queryKey.length === 2 && typeof queryKey[1] === "number",
 };
+
+/** Cache filter matching either local role lists (node="") or a specific linked node's role list. */
+export const roleListsFor = (node?: string) =>
+  node
+    ? {
+        queryKey: ["roles"],
+        predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+          (queryKey.length === 4 && queryKey[2] === "at" && queryKey[3] === node) || (queryKey.length === 4 && queryKey[1] === "at" && queryKey[3] === node),
+      }
+    : localRoleLists;
 
 /** The roles as asked for, by the carried "roles" count. */
 const rolesQ = (v: number) => ({ queryKey: ["roles", v], staleTime: 30_000, ...keptQuery("roles", () => api.roles().catch((e) => (missing(e) ? [] : Promise.reject(e)))) });
@@ -99,7 +109,8 @@ export const sameRole = (roles: Role[], agent: string, name: string | undefined)
 export function rolesBoardAhead() {
   void import("./manage").catch(() => {});
   void import("./roleboard").catch(() => {});
-  if (!canUseHost(queryClient.getQueryData<Me>(["me"]))) return;
+  const me = queryClient.getQueryData<Me>(["me"]);
+  if (!canUseAll(me) && !(me?.guilds?.length)) return;
   prefetchRoles();
   void queryClient.prefetchQuery(hostPersonasQ);
   void queryClient.fetchQuery(agentsQ).then(

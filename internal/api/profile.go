@@ -138,12 +138,25 @@ type RecallHit struct {
 	Key     int64  `json:"key,omitempty"`
 }
 
+// MemberAccess summarizes a person's effective access on this node (either on "host" for a local
+// login or on "link:<id>" for a linked peer's login), and whether the caller can edit it in place.
+type MemberAccess struct {
+	Machine string  `json:"machine"`
+	Master  bool    `json:"master,omitempty"`
+	Admin   bool    `json:"admin,omitempty"`
+	Bash    bool    `json:"bash,omitempty"`
+	All     bool    `json:"all,omitempty"`
+	Guilds  []int64 `json:"guilds,omitempty"`
+	Manage  bool    `json:"manage,omitempty"`
+}
+
 // MemberCard is a member looked up (GET internal/members/{who}): its card, the channels the
 // caller shares with it, the last things it said there.
 type MemberCard struct {
 	Profile  `tstype:",extends"`
-	Channels []MeChannel `json:"channels,omitempty"`
-	Said     []RecallHit `json:"said,omitempty"`
+	Channels []MeChannel   `json:"channels,omitempty"`
+	Said     []RecallHit   `json:"said,omitempty"`
+	Access   *MemberAccess `json:"access,omitempty"`
 }
 
 // Role is a card kept to start sessions from (docs/channels.md "角色"): its name (its own, never

@@ -33,6 +33,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/satori"
+	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/testagent"
 )
@@ -54,6 +55,26 @@ func pairBoth(t *testing.T, a, b *live) (rm *sessions.Remote, node string) {
 		bToA, bOk := b.s.linkc.Of(rm.App)
 		aToB, aOk := a.s.linkc.Of(b.s.self)
 		if bOk && b.s.linkc.Online(bToA) && aOk && a.s.linkc.Online(aToB) && a.s.far.Remote(b.s.self).Online() {
+			// Grant each peer's primary web login admin[bash] (matching v2 Link confirmation)
+			// while keeping the wildcard <peer>/* at user (All) tier.
+			grant := store.Access{Admin: true, Bash: true, All: true}
+			grantPeer := func(provider, peer *live) {
+				lid, ok := provider.s.links.Of(peer.s.self)
+				if !ok {
+					return
+				}
+				for _, login := range []string{gate.HostID, peer.s.meID()} {
+					if login == "" {
+						continue
+					}
+					if err := provider.s.st.ChangeAccess("link:"+lid, peer.s.personID(login), "", &grant); err != nil {
+						t.Fatal(err)
+					}
+				}
+				provider.s.publishLinkAccess(lid)
+			}
+			grantPeer(a, b)
+			grantPeer(b, a)
 			return rm, rm.App
 		}
 		if time.Now().After(deadline) {

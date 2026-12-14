@@ -207,26 +207,25 @@ describe("Settings v3 (S2)", () => {
       t("link.localUsers"),
     ]);
     expect(el.textContent).toContain("Iridium 开发");
-    expect(el.textContent).toContain(t("link.grantFull"));
+    expect(el.textContent).toContain(t("access.adminBash"));
     expect(el.textContent).not.toContain("Master");
     expect(el.textContent).not.toContain("/*");
 
-    // Toggle "对方全体成员" switch ON -> PUT /v1/internal/machines/link:lk1/access/ir_starfx/*.
+    // Toggle "对方全体成员" switch ON -> PUT /v1/internal/machines/link:lk1/access/ir_starfx/* (user tier).
     const wildLabel = t("link.peerEveryone", { node: "StarFX-GServ" });
     const wildSwitch = el.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${wildLabel}"]`)!;
     await click(wildSwitch);
-    expect(setAccess).toHaveBeenCalledWith("link:lk1", "ir_starfx/*", { bash: true });
+    expect(setAccess).toHaveBeenCalledWith("link:lk1", "ir_starfx/*", { admin: false, bash: false, all: true });
 
     // Simulate server updating query cache, then toggle OFF -> DELETE.
-    act(() => queryClient.setQueryData(linkAccessQ(OUT_LINK.id).queryKey, { master: "", users: [{ who: "ir_starfx/*", admin: false, bash: true }] }));
+    act(() => queryClient.setQueryData(linkAccessQ(OUT_LINK.id).queryKey, { master: "", users: [{ who: "ir_starfx/*", admin: false, bash: false, all: true }] }));
     await flush();
     await click(el.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${wildLabel}"]`)!);
     expect(revokeAccess).toHaveBeenCalledWith("link:lk1", "ir_starfx/*");
 
-    // Add individual peer member via embedded LinkRoster -> two-tier grant (no Admin toggle).
+    // Add individual peer member via embedded LinkRoster -> defaults to user tier.
     const addBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("machines.addUser")))!;
     await click(addBtn);
-    expect(el.querySelector(`button[role="switch"][aria-label="${t("access.admin")}"]`)).toBeNull();
     const loginInput = el.querySelector<HTMLInputElement>(`input[aria-label="${t("machines.login")}"]`)!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(loginInput, "alice");
@@ -234,7 +233,7 @@ describe("Settings v3 (S2)", () => {
     });
     const saveBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("manage.save"))!;
     await click(saveBtn);
-    expect(setAccess).toHaveBeenCalledWith("link:lk1", "ir_starfx/alice", { bash: true });
+    expect(setAccess).toHaveBeenCalledWith("link:lk1", "ir_starfx/alice", { admin: false, bash: false, all: true });
   });
 
   test("New Link form drops both name inputs, uses one-way/two-way pills with descriptions and single-row group picker", async () => {

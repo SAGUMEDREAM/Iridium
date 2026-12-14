@@ -11,12 +11,13 @@ import { FolderMark } from "./groupcard";
 import type { FolderColors } from "./guilds";
 import { t } from "./i18n";
 import type { Machine } from "./machines";
+import { Pills } from "./pills";
 import { usePlaces } from "./reorder";
 import { Field, FIELD_LINE, Unfold } from "./rows";
 import { useList } from "./store";
 import { errText, toast } from "./toast";
 import { buildTree, machineOf } from "./tree";
-import { cn, Logo, MENU_ITEM, PopSurface, Switch, titleOf } from "./ui";
+import { cn, Logo, MENU_ITEM, PopSurface, titleOf } from "./ui";
 
 /** A channel a guest may be given: as the server's list marks it (Session.grantable, the guest
  *  route's own test: a channel of its own, not an agent's session). */
@@ -41,24 +42,90 @@ export type Given = { guilds: number[]; channels: string[] };
  *  something. */
 export const sendable = (guest: boolean, g: Given) => !guest || g.guilds.length + g.channels.length > 0;
 
-/** The same grant controls are used for an invite and an existing login. */
-export function AccessFields({ value, set, canAdmin, canBash, groups }: { canAdmin?: boolean; canBash?: boolean; groups?: Shown[]; value: MachineGrant; set: (g: MachineGrant) => void }) {
+/** Five-tier unified access model (Master on host meta; four grantable tiers on host and Link). */
+export type AccessTier = "admin_bash" | "admin" | "user" | "guilds";
+
+export function tierOf(g?: { admin?: boolean; bash?: boolean; all?: boolean }): AccessTier {
+  if (g?.bash) return "admin_bash";
+  if (g?.admin) return "admin";
+  if (g?.all) return "user";
+  return "guilds";
+}
+
+export function grantOfTier(tier: AccessTier, guilds?: number[]): MachineGrant {
+  switch (tier) {
+    case "admin_bash":
+      return { admin: true, bash: true, all: true };
+    case "admin":
+      return { admin: true, bash: false, all: true };
+    case "user":
+      return { admin: false, bash: false, all: true };
+    case "guilds":
+      return { admin: false, bash: false, all: false, guilds: guilds ?? [] };
+  }
+}
+
+export function tierLabel(g?: { master?: boolean; admin?: boolean; bash?: boolean; all?: boolean; guilds?: number[] }): string {
+  if (!g) return t("access.none");
+  if (g.master) return t("access.owner");
+  if (g.bash) return t("access.adminBash");
+  if (g.admin) return t("access.admin");
+  if (g.all) return t("access.user");
+  if (g.guilds?.length) return `${t("access.groupsOnly")} ${g.guilds.length}`;
+  return t("access.none");
+}
+
+export function tierCaps(g?: { master?: boolean; admin?: boolean; bash?: boolean; all?: boolean; guilds?: number[] }, isLink = false): string {
+  if (!g) return "";
+  if (g.master || g.bash) return t(isLink ? "access.capLinkAdminBash" : "access.capAdminBash");
+  if (g.admin) return t(isLink ? "access.capLinkAdmin" : "access.capAdmin");
+  if (g.all) return t(isLink ? "access.capLinkAll" : "access.capAll");
+  if (g.guilds?.length) return t(isLink ? "access.capLinkGroups" : "access.capGroups");
+  return "";
+}
+
+/** Unified tier picker reused across host roster, Link roster, invites, and PersonCard. */
+export function AccessFields({
+  value,
+  set,
+  wildcard,
+  isLink,
+  groups,
+}: {
+  wildcard?: boolean;
+  isLink?: boolean;
+  groups?: Shown[];
+  value: MachineGrant;
+  set: (g: MachineGrant) => void;
+}) {
   const me = useMe().data;
+  const allowAdmin = !wildcard && !!(me?.local || me?.master);
+  const allowUser = !!(me?.local || me?.master || me?.all || me?.admin || me?.bash);
+  const tier = tierOf(value);
+  const options: { value: AccessTier; label: string }[] = [];
+  if (allowAdmin || tier === "admin_bash") options.push({ value: "admin_bash", label: t("access.adminBash") });
+  if (allowAdmin || tier === "admin") options.push({ value: "admin", label: t("access.admin") });
+  if (allowUser || tier === "user") options.push({ value: "user", label: t("access.user") });
+  if (!groups || groups.length > 0 || tier === "guilds") options.push({ value: "guilds", label: t("access.groupsOnly") });
+  const caps = tierCaps(value, isLink);
   return (
     <>
-      {(canAdmin ?? me?.master) && (
-        <Field label={t("access.admin")}>
-          <Switch label={t("access.admin")} on={!!value.admin} onChange={(admin) => set({ ...value, admin })} />
-        </Field>
-      )}
-      {((canBash ?? me?.bash) || value.bash) && (
-        <Field label={t("access.bash")}>
-          <Switch label={t("access.bash")} on={!!value.bash} onChange={(bash) => set({ admin: value.admin, bash })} />
-        </Field>
-      )}
-      <Unfold open={!value.bash} bleed>
-        <GroupPicker options={groups} picked={value.guilds ?? []} set={(guilds) => set({ ...value, guilds })} />
+      <Field label={t("access.tier")}>
+        <Pills
+          wrap
+          label={t("access.tier")}
+          value={tier}
+          onChange={(next) => {
+            const picked = next === "guilds" ? (value.guilds?.length ? value.guilds : groups?.length === 1 ? [groups[0]!.id] : []) : undefined;
+            set(grantOfTier(next, picked));
+          }}
+          options={options}
+        />
+      </Field>
+      <Unfold open={tier === "guilds"} bleed>
+        <GroupPicker options={groups} picked={value.guilds ?? []} set={(guilds) => set(grantOfTier("guilds", guilds))} />
       </Unfold>
+      {caps && <div className="px-2.5 pb-1 text-xs text-ink-3">{caps}</div>}
     </>
   );
 }
@@ -139,7 +206,7 @@ export function shownGroups(
   return buildTree(list, ws, "", Date.now(), new Map(), places).workspaces.flatMap((n) => (n.id !== 0 ? [shownGroup(n, colors, machines)] : []));
 }
 
-function useShownGroups(): Shown[] {
+export function useShownGroups(): Shown[] {
   const list = useList() ?? [];
   const ws = useWorkspaces().data ?? [];
   const places = usePlaces();

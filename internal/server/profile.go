@@ -376,15 +376,19 @@ func (s *Server) ownCard(c caller, info gate.EndpointInfo) bool {
 }
 
 func (s *Server) personProfile(id string) (api.Profile, bool) {
-	info, ok := s.gate().Endpoint(id)
-	if !ok {
-		return api.Profile{}, false
+	if info, ok := s.gate().Endpoint(id); ok {
+		out := api.Profile{ID: id, Kind: api.CardKindPerson, Name: info.Name, Avatar: info.Avatar}
+		if info.Kind != gate.KindPanel && !info.Host() {
+			out.Kind = api.CardKindApp
+		}
+		return out, true
 	}
-	out := api.Profile{ID: id, Kind: api.CardKindPerson, Name: info.Name, Avatar: info.Avatar}
-	if info.Kind != gate.KindPanel && !info.Host() {
-		out.Kind = api.CardKindApp
+	if app, login, ok := s.appLoginOf(id); ok && app != s.self && s.st != nil {
+		if row, found, err := s.st.Login(app, login); err == nil && found {
+			return api.Profile{ID: id, Kind: api.CardKindPerson, Name: cmp.Or(row.Name, login), Avatar: s.loginAvatarURL(app, login)}, true
+		}
 	}
-	return out, true
+	return api.Profile{}, false
 }
 
 // shares: c is in a channel session id's agent is a member of, or is that agent.
@@ -425,6 +429,11 @@ func (s *Server) who(ctx context.Context, c caller, name string) (session string
 		}
 		if info, ok := s.gate().Find(name); ok {
 			return "", s.cardID(info), nil
+		}
+		if app, login, ok := s.appLoginOf(name); ok && app != s.self && s.st != nil {
+			if _, found, err := s.st.Login(app, login); err == nil && found {
+				return "", s.loginID(app, login), nil
+			}
 		}
 	}
 	id, err := s.sessionArg(ctx, c, name)
@@ -1008,6 +1017,56 @@ func (s *Server) profileFault(w http.ResponseWriter, err error) {
 	}
 }
 
+// memberAccessOf returns person's effective access on this node ("host" for a local login, or
+// "link:<id>" for a linked peer's login), plus whether c may change it in place on the card.
+func (s *Server) memberAccessOf(c caller, person string) *api.MemberAccess {
+	node, _, ok := ident.Login(person)
+	if !ok || s.st == nil {
+		return nil
+	}
+	if node == s.self {
+		m, err := s.st.AccessList(store.Host)
+		if err != nil {
+			return nil
+		}
+		isMaster := m.Master != "" && person == m.Master
+		a := m.Users[person]
+		if isMaster {
+			a = store.Access{Admin: true, Bash: true, All: true}
+		}
+		return &api.MemberAccess{
+			Machine: store.Host,
+			Master:  isMaster,
+			Admin:   a.Admin,
+			Bash:    a.Bash,
+			All:     a.All,
+			Guilds:  a.Guilds,
+			Manage:  s.canManageAccess(c, store.Host, person, m),
+		}
+	}
+	l, ok := s.linkOfWhose(node)
+	if !ok || l.App != node {
+		return nil
+	}
+	machine := "link:" + l.ID
+	m, err := s.st.AccessList(machine)
+	if err != nil {
+		return nil
+	}
+	a, exact := m.Users[person]
+	if !exact {
+		a = m.Users[ident.People(node)]
+	}
+	return &api.MemberAccess{
+		Machine: machine,
+		Admin:   a.Admin,
+		Bash:    a.Bash,
+		All:     a.All,
+		Guilds:  a.Guilds,
+		Manage:  s.canManageAccess(c, machine, person, m),
+	}
+}
+
 func (s *Server) memberCardGet(w http.ResponseWriter, r *http.Request) {
 	if s.nodeMember(w, r) {
 		return
@@ -1026,7 +1085,7 @@ func (s *Server) memberCardGet(w http.ResponseWriter, r *http.Request) {
 	if person != "" {
 		p, _ := s.personProfile(person)
 		p.Mine = !c.byAgent() && person == c.ID()
-		reply(w, http.StatusOK, api.MemberCard{Profile: p, Said: s.saidBy(c, person, "")})
+		reply(w, http.StatusOK, api.MemberCard{Profile: p, Said: s.saidBy(c, person, ""), Access: s.memberAccessOf(c, person)})
 		return
 	}
 	p := s.agentProfile(r.Context(), id)

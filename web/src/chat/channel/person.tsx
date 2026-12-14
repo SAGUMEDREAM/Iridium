@@ -3,12 +3,14 @@
 // "@name" in the composer.
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
-import { AtSign } from "lucide-react";
+import { AtSign, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ApiError, api } from "../../api/client";
 import { t } from "../../i18n";
+import { MainKey, SecondKey } from "../../card";
 import { isComputer, useApps, useMe } from "../../data";
-import type { ChannelMembers, Me } from "../../api/types.gen";
+import type { ChannelMembers, MachineGrant, Me, MemberAccess } from "../../api/types.gen";
+import { AccessFields, tierCaps, tierLabel, useShownGroups } from "../../guest";
 import { Crop } from "../../profile";
 import { errText, toast } from "../../toast";
 import { Avatar, cn, usePointAnchor, ROOM_SIDE, MenuPortal } from "../../ui";
@@ -41,6 +43,7 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
   const node = useNode(user);
   const editable = !!me && !node && user === me.id && (!me.local || !!me.login);
   const [picture, setPicture] = useState<string>();
+  const [editingAccess, setEditingAccess] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   useEffect(
     () => () => {
@@ -59,6 +62,9 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
   const currentName = editable ? me.name : name;
   const shown = nodeName(currentName, node);
   const faceSrc = editable ? (me.avatar ?? avatar ?? card?.avatar) : (avatar ?? card?.avatar);
+  const access = card?.access;
+  const isLink = !!access && access.machine.startsWith("link:");
+  const caps = access ? tierCaps(access, isLink) : "";
 
   if (editable && picture) {
     return (
@@ -75,6 +81,9 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
         />
       </div>
     );
+  }
+  if (editingAccess && access?.manage) {
+    return <PersonAccessEditor user={user} name={currentName} access={access} onClose={() => setEditingAccess(false)} />;
   }
   return (
     <>
@@ -107,10 +116,105 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
           ) : undefined
         }
         sub={node ? undefined : app}
-        more={<NodeLine node={node} />}
+        more={
+          <>
+            <NodeLine node={node} />
+            {access && (
+              <div className="mt-2.5 flex flex-col gap-1 text-xs">
+                {access.manage ? (
+                  <button
+                    type="button"
+                    onClick={() => setEditingAccess(true)}
+                    className="g-press -mx-2 flex min-h-7 items-center justify-between gap-3 rounded-md px-2 text-left hover:g-picked"
+                  >
+                    <span className="shrink-0 text-ink-3">{t("access.tier")}</span>
+                    <span className="flex min-w-0 items-center gap-1 text-ink">
+                      <span className="truncate">{tierLabel(access)}</span>
+                      <ChevronRight size={13} className="shrink-0 text-ink-4" />
+                    </span>
+                  </button>
+                ) : (
+                  <div className="flex min-h-6 items-center justify-between gap-3">
+                    <span className="shrink-0 text-ink-3">{t("access.tier")}</span>
+                    <span className="truncate text-ink">{tierLabel(access)}</span>
+                  </div>
+                )}
+                {caps && (
+                  <div className="flex min-h-6 items-start justify-between gap-3">
+                    <span className="shrink-0 text-ink-3">{t("access.caps")}</span>
+                    <span className="min-w-0 text-right leading-5 text-ink-2">{caps}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        }
         keys={keys}
       />
     </>
+  );
+}
+
+/** In-place tier editor slid inside the 320px PersonCard popover for both host and Link users. */
+function PersonAccessEditor({ user, name, access, onClose }: { user: string; name: string; access: MemberAccess; onClose: () => void }) {
+  const qc = useQueryClient();
+  const links = useApps().data?.links ?? [];
+  const allGroups = useShownGroups();
+  const isLink = access.machine.startsWith("link:");
+  const linkID = isLink ? access.machine.slice(5) : "";
+  const link = isLink ? links.find((l) => l.id === linkID) : undefined;
+  const groups = useMemo(() => {
+    if (!isLink) return undefined;
+    if (!link?.groups?.length) return allGroups;
+    return allGroups.filter((g) => link.groups!.includes(g.id));
+  }, [isLink, link, allGroups]);
+  const [draft, setDraft] = useState<MachineGrant>(() => ({
+    admin: !!access.admin,
+    bash: !!access.bash,
+    all: !!access.all,
+    guilds: access.guilds ?? [],
+  }));
+  const [saving, setSaving] = useState(false);
+  const hasRight = !!draft.admin || !!draft.bash || !!draft.all || !!draft.guilds?.length;
+  const save = async () => {
+    if (!hasRight || saving) return;
+    setSaving(true);
+    try {
+      await api.setAccess(access.machine, user, draft);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["card"] }),
+        qc.invalidateQueries({ queryKey: ["apps"] }),
+        qc.invalidateQueries({ queryKey: ["machineAccess", access.machine] }),
+      ]);
+      onClose();
+    } catch (e) {
+      toast(t("err.action"), { error: true, description: errText(e) });
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="g-slide flex flex-col gap-2 p-3.5">
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onClose}
+          className="g-press -ml-1.5 flex h-7 items-center gap-0.5 rounded-md pr-2 pl-1 text-xs text-ink-3 hover:g-picked hover:text-ink"
+        >
+          <ChevronLeft size={14} />
+          {t("nav.back")}
+        </button>
+        <span className="min-w-0 flex-1 truncate text-right text-xs text-ink-3">{name}</span>
+      </div>
+      <div className="flex flex-col">
+        <AccessFields value={draft} set={setDraft} isLink={isLink} groups={groups} />
+      </div>
+      <div className="flex justify-end gap-2 pt-1">
+        <SecondKey onClick={onClose}>{t("me.cancel")}</SecondKey>
+        <MainKey busy={saving} disabled={!hasRight} onClick={() => void save()}>
+          {t("manage.save")}
+        </MainKey>
+      </div>
+    </div>
   );
 }
 

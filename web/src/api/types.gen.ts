@@ -992,17 +992,20 @@ export interface SetOwner {
   clear?: boolean;
 }
 /**
- * MachineGrant replaces one entry. Bash includes every group in the machine's scope.
+ * MachineGrant replaces one entry. Five unified tiers across host and Link (Links have no Master):
+ * Master (host meta), admin[bash] (Admin+Bash), admin (Admin), user (All), user[guilds] (Guilds).
  */
 export interface MachineGrant {
   admin?: boolean;
   bash?: boolean;
+  all?: boolean;
   guilds?: number /* int64 */[];
 }
 export interface MachineMember {
   who: string;
   admin: boolean;
   bash: boolean;
+  all?: boolean;
   guilds?: number /* int64 */[];
 }
 export interface MachineAccess {
@@ -1127,6 +1130,7 @@ export interface Login {
   master?: boolean;
   admin?: boolean;
   bash?: boolean;
+  all?: boolean;
   guilds?: number /* int64 */[];
   /**
    * Of a login of this node: Authenticator, it has one (身份验证器); RenewLocked, wrong codes stopped
@@ -1325,6 +1329,7 @@ export interface Me {
   master?: boolean;
   admin: boolean;
   bash: boolean;
+  all?: boolean;
   guilds?: number /* int64 */[];
   /**
    * Shell: it may open a shell at this Iridium's own computer (POST internal/terms with no
@@ -1342,6 +1347,7 @@ export interface NewInvite {
   name?: string;
   admin?: boolean;
   bash?: boolean;
+  all?: boolean;
   guilds?: number /* int64 */[];
   login?: string;
 }
@@ -3198,12 +3204,26 @@ export interface RecallHit {
   key?: number /* int64 */;
 }
 /**
+ * MemberAccess summarizes a person's effective access on this node (either on "host" for a local
+ * login or on "link:<id>" for a linked peer's login), and whether the caller can edit it in place.
+ */
+export interface MemberAccess {
+  machine: string;
+  master?: boolean;
+  admin?: boolean;
+  bash?: boolean;
+  all?: boolean;
+  guilds?: number /* int64 */[];
+  manage?: boolean;
+}
+/**
  * MemberCard is a member looked up (GET internal/members/{who}): its card, the channels the
  * caller shares with it, the last things it said there.
  */
 export interface MemberCard extends Profile {
   channels?: MeChannel[];
   said?: RecallHit[];
+  access?: MemberAccess;
 }
 /**
  * Role is a card kept to start sessions from (docs/channels.md "角色"): its name (its own, never

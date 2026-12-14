@@ -79,7 +79,7 @@ func (s *Server) seesUser(c caller, id string) bool {
 // once, stopping at the first match for a single lookup. An app (a bot, a node) is seen by its ID
 // where one of its logins, or all of them, is among the people.
 func (s *Server) userFilter(c caller) func(string) bool {
-	if s.nonGuest(c) {
+	if s.hasAll(c) {
 		return func(string) bool { return true }
 	}
 	admin := s.manager(c)
@@ -265,16 +265,16 @@ type inviteSlot struct {
 
 func (s *Server) slotOf(c caller, a store.Access, channels []string) (inviteSlot, error) {
 	var slot inviteSlot
-	if a.Bash && (len(a.Guilds) > 0 || len(channels) > 0) {
-		return slot, fmt.Errorf("%w: give bash or groups", session.ErrBadRequest)
+	if (a.All || a.Admin || a.Bash) && (len(a.Guilds) > 0 || len(channels) > 0) {
+		return slot, fmt.Errorf("%w: give all-group access or specific groups", session.ErrBadRequest)
 	}
 	by := s.can(c.Identity, store.Host)
-	if err := s.checkGrant(&a, by, s.hostMaster(c.ID()), nil); err != nil {
+	if err := s.checkGrant(&a, by, c.Host() || s.hostMaster(c.ID()), nil); err != nil {
 		return slot, err
 	}
 	slot.Access = a
 	for _, ch := range channels {
-		if !by.Bash && !s.entersHere(c, ch) {
+		if !by.All && !s.entersHere(c, ch) {
 			return slot, access.ErrManage
 		}
 		if !s.grantable(ch) {

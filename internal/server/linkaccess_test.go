@@ -32,7 +32,7 @@ func TestUpgradeLinkAccess(t *testing.T) {
 		t.Fatal("old group lost")
 	}
 	a, err := s.st.AccessList("link:peerlink")
-	if err != nil || len(a.Users) != 1 || !a.Users[w.peer.App.ID+"/*"].Bash {
+	if err != nil || len(a.Users) != 1 || !a.Users[w.peer.App.ID+"/*"].All {
 		t.Fatalf("old grants: %v, %v", a, err)
 	}
 }
@@ -63,7 +63,7 @@ func TestLinkScopeChanges(t *testing.T) {
 	}
 	who := b.s.personID(b.s.meID())
 	user := gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: b.s.meID()}
-	if snap := get(); !snap.On || !slices.ContainsFunc(snap.Users, func(x api.MachineMember) bool { return x.Who == b.s.self+"/*" && x.Bash }) {
+	if snap := get(); !snap.On || !slices.ContainsFunc(snap.Users, func(x api.MachineMember) bool { return x.Who == b.s.self+"/*" && x.All }) {
 		t.Fatal("missing migrated grant")
 	}
 	all := true

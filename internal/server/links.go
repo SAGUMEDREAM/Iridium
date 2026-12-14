@@ -267,13 +267,13 @@ func (s *Server) openLinks() {
 	m.OnChange = s.terminalsChanged
 	m.InitAccess = func(l serverlink.Link, who string) error {
 		if who != "" {
-			return s.st.ChangeAccess("link:"+l.ID, who, "", &store.Access{Bash: true})
+			return s.st.ChangeAccess("link:"+l.ID, who, "", &store.Access{Admin: true, Bash: true, All: true})
 		}
 		cur, err := s.st.AccessList("link:" + l.ID)
 		if err != nil || len(cur.Users) > 0 {
 			return err
 		}
-		return s.st.ChangeAccess("link:"+l.ID, l.App+"/*", "", &store.Access{Bash: true})
+		return s.st.ChangeAccess("link:"+l.ID, l.App+"/*", "", &store.Access{All: true})
 	}
 	m.OnAccess = s.publishLinkAccess
 	s.links = m

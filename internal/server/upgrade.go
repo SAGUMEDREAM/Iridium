@@ -1191,13 +1191,13 @@ func (s *Server) upgradeLinkAccess() error {
 }
 
 // upgradeDropLinkMaster moves any legacy non-empty Master in links.json into the
-// Link's access roster (bash=1) and rewrites links.json without Master fields.
+// Link's access roster (user tier, all=1) and rewrites links.json without Master fields.
 func (s *Server) upgradeDropLinkMaster() error {
 	if s.links == nil {
 		return nil
 	}
 	n, err := s.links.DropMasters(func(id, who string) error {
-		return s.st.ChangeAccess("link:"+id, who, "", &store.Access{Bash: true})
+		return s.st.ChangeAccess("link:"+id, who, "", &store.Access{All: true})
 	})
 	if err != nil {
 		return err

@@ -237,3 +237,52 @@ func TestPendingInviteAccess(t *testing.T) {
 		t.Fatalf("pending grants: %+v", grants)
 	}
 }
+
+func TestAccessFrom90(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "iridium.db")
+	atSchema(t, path, 90, func(exec func(string, ...any)) {
+		exec(`INSERT INTO meta VALUES(?,?)`, NodeKey, "here")
+		exec(`INSERT INTO access(machine,who,admin,bash,guilds) VALUES
+			('host','here/ab',1,1,'[]'),
+			('host','here/ad',1,0,'[]'),
+			('host','here/bo',0,1,'[]'),
+			('host','here/gu',0,0,'[7]'),
+			('link:lk1','peer/*',0,1,'[]'),
+			('link:lk1','peer/bob',0,1,'[]'),
+			('link:lk1','peer/adm',1,1,'[]'),
+			('desk','here/bo',0,1,'[]')`)
+	})
+	s, err := Open(path)
+	must(t, err)
+	defer s.Close()
+
+	host := grantsOf(t, s, Host)
+	if a := host.Users["here/ab"]; !a.Admin || !a.Bash || !a.All {
+		t.Fatalf("host admin+bash: %+v", a)
+	}
+	if a := host.Users["here/ad"]; !a.Admin || a.Bash || !a.All {
+		t.Fatalf("host admin: %+v", a)
+	}
+	if a := host.Users["here/bo"]; a.Admin || a.Bash || !a.All {
+		t.Fatalf("host bash-only must map to user, not admin: %+v", a)
+	}
+	if a := host.Users["here/gu"]; a.Admin || a.Bash || a.All || !slices.Equal(a.Guilds, []int64{7}) {
+		t.Fatalf("host guilds: %+v", a)
+	}
+
+	lk := grantsOf(t, s, "link:lk1")
+	if a := lk.Users["peer/*"]; a.Admin || a.Bash || !a.All {
+		t.Fatalf("link wildcard must map to user (all_groups=1, admin=0, bash=0): %+v", a)
+	}
+	if a := lk.Users["peer/bob"]; a.Admin || a.Bash || !a.All {
+		t.Fatalf("link bash-only user must map to user, not admin: %+v", a)
+	}
+	if a := lk.Users["peer/adm"]; !a.Admin || !a.Bash || !a.All {
+		t.Fatalf("link admin+bash: %+v", a)
+	}
+
+	desk := grantsOf(t, s, "desk")
+	if a := desk.Users["here/bo"]; a.Admin || !a.Bash || !a.All {
+		t.Fatalf("computer bash grant must be preserved: %+v", a)
+	}
+}

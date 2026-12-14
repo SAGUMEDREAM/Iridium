@@ -45,10 +45,13 @@ func TestHostRoster(t *testing.T) {
 	call(master, "PUT", grant(master), api.MachineGrant{}, nil, 403)
 	call(master, "PUT", grant(other), api.MachineGrant{Guilds: []int64{second + 100}}, nil, 400)
 	call(admin, "PUT", grant(other), api.MachineGrant{}, nil, 403)
-	call(master, "PUT", grant(admin), api.MachineGrant{Admin: true, Guilds: []int64{group}}, nil, 200)
+	call(master, "PUT", grant(admin), api.MachineGrant{Admin: true}, nil, 200)
 	call(admin, "PUT", grant(other), api.MachineGrant{Admin: true}, nil, 403)
 	call(admin, "PUT", grant(other), api.MachineGrant{Bash: true}, nil, 403)
-	call(admin, "PUT", grant(other), api.MachineGrant{Guilds: []int64{second}}, nil, 403)
+	// Under the 5-tier model, admin covers all groups (All) and may grant user or any guild.
+	call(admin, "PUT", grant(other), api.MachineGrant{All: true}, nil, 200)
+	call(admin, "PUT", grant(other), api.MachineGrant{Guilds: []int64{second}}, nil, 200)
+	call(admin, "DELETE", grant(other), nil, nil, 200)
 	call(admin, "PUT", grant(member), api.MachineGrant{Guilds: []int64{group, group}}, nil, 200)
 	var list api.MachineAccess
 	list = api.MachineAccess{}
@@ -66,15 +69,21 @@ func TestHostRoster(t *testing.T) {
 	if list.Master != id(master) || !listed(member) || !listed(admin) || listed(master) {
 		t.Fatalf("admin list: %+v", list)
 	}
-	call(master, "PUT", grant(member), api.MachineGrant{Bash: true, Guilds: []int64{group}}, nil, 200)
+	call(master, "PUT", grant(member), api.MachineGrant{Admin: true, Bash: true, Guilds: []int64{group}}, nil, 200)
 	me = api.Me{}
 	call(member, "GET", "/v1/internal/me", nil, &me, 200)
-	if !me.Bash || me.Admin || len(me.Guilds) != 0 {
-		t.Fatalf("bash login: %+v", me)
+	if !me.Bash || !me.Admin || !me.All || len(me.Guilds) != 0 {
+		t.Fatalf("admin[bash] login: %+v", me)
 	}
 	list = api.MachineAccess{}
 	call(member, "GET", prefix+"access", nil, &list, 200)
-	if len(list.Users) != 1 || len(list.Users[0].Guilds) != 0 {
+	var self *api.MachineMember
+	for i := range list.Users {
+		if list.Users[i].Who == id(member) {
+			self = &list.Users[i]
+		}
+	}
+	if self == nil || !self.Admin || !self.Bash || !self.All || len(self.Guilds) != 0 {
 		t.Fatalf("redundant groups: %+v", list)
 	}
 	call(master, "DELETE", grant(member), nil, nil, 200)
@@ -164,25 +173,25 @@ func TestLinkRoster(t *testing.T) {
 	}
 	waitApp(reader, func(app api.App) bool {
 		r := app.Received
-		return app.LinkGrant != nil && !app.LinkGrant.Bash && slices.Equal(app.LinkGrant.Guilds, []int64{group}) && !app.Far && len(app.Shares) == 0 && r != nil && len(r.Users) == 1 && r.Users[0].Who == b.s.personID(reader) && len(r.Folders) == 1 && r.Folders[0].ID == group
+		return app.LinkGrant != nil && !app.LinkGrant.Bash && !app.LinkGrant.All && slices.Equal(app.LinkGrant.Guilds, []int64{group}) && !app.Far && len(app.Shares) == 0 && r != nil && len(r.Users) == 1 && r.Users[0].Who == b.s.personID(reader) && len(r.Folders) == 1 && r.Folders[0].ID == group
 	})
 	waitApp(localAdmin, func(app api.App) bool {
-		return app.LinkGrant != nil && app.LinkGrant.Bash && app.Received != nil && len(app.Received.Users) == 2 && app.Far
+		return app.LinkGrant != nil && app.LinkGrant.All && app.Received != nil && len(app.Received.Users) >= 2 && app.Far
 	})
-	callA(hostFull, "PUT", path, grant, nil, 200)
+	callA(hostFull, "PUT", path, api.MachineGrant{All: true}, nil, 200)
 	callA(hostFull, "PUT", grantPath(machine, b.s.self+"/*"), specific, nil, 200)
 	waitApp(localAdmin, func(app api.App) bool {
-		return app.LinkGrant != nil && !app.LinkGrant.Bash && slices.Equal(app.LinkGrant.Guilds, []int64{group})
+		return app.LinkGrant != nil && !app.LinkGrant.Bash && !app.LinkGrant.All && slices.Equal(app.LinkGrant.Guilds, []int64{group})
 	})
-	callA(hostFull, "PUT", grantPath(machine, b.s.self+"/*"), grant, nil, 200)
+	callA(hostFull, "PUT", grantPath(machine, b.s.self+"/*"), api.MachineGrant{All: true}, nil, 200)
 	var list api.MachineAccess
 	callA(hostFull, "GET", base+"/access", nil, &list, 200)
-	if list.Master != "" || len(list.Users) != 2 {
+	if list.Master != "" || !slices.ContainsFunc(list.Users, func(u api.MachineMember) bool { return u.Who == b.s.personID(reader) && u.All }) {
 		t.Fatalf("Link roster: %+v", list)
 	}
 	callA(hostFull, "DELETE", path, nil, nil, 200)
 	callA(hostFull, "GET", base+"/access", nil, &list, 200)
-	if len(list.Users) != 1 || list.Users[0].Who != b.s.self+"/*" {
+	if slices.ContainsFunc(list.Users, func(u api.MachineMember) bool { return u.Who == b.s.personID(reader) }) {
 		t.Fatalf("Link roster after delete: %+v", list)
 	}
 	// Peer TOKEN cannot edit or query A's machine roster directly.

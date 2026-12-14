@@ -32,7 +32,7 @@ import { agentsAhead } from "./agentsopen";
 import { namePoolAhead } from "./namepoolopen";
 import { WinKeys } from "./appkey";
 import { AppServerDetail, AppSettingsPage } from "./appsettings";
-import { linkGrantSummary, LinkRoster, linkAccessQ, MachineRoster } from "./machineroster";
+import { LinkRoster, linkAccessQ, MachineRoster } from "./machineroster";
 import { ask, onAppSettingsOpen, takeAppSettingsTarget, tellFun, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { api } from "./api/client";
@@ -42,7 +42,7 @@ import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { AgentOfferRows, useOffers } from "./offers";
 import { SecretsPane } from "./credentials";
-import { isComputer, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
+import { canUseAll, isComputer, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { mayShell } from "./tty/open";
@@ -58,7 +58,7 @@ import { ProgramRow, usePrograms } from "./programrow";
 import { StorageRows, storageQ } from "./storage";
 import { ahead, useAhead } from "./prefetch";
 import type { SettingsTab } from "./route";
-import { rolesBoardAhead, useRoles } from "./roles";
+import { farRolesQ, rolesBoardAhead, useRoles } from "./roles";
 import { onRolesOpen, roleShown, showRole } from "./rolesopen";
 import { RoleBoard } from "./roleboard";
 import { secretNow, showSecret, useSecret } from "./secrets";
@@ -67,7 +67,7 @@ import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
 import { agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PHONE, ServerFace, SureKey, Switch, Tip, useMedia } from "./ui";
 import { useQuery } from "./api/query";
-import { AccessFields, LinkGroupPicker, LoginAccess } from "./guest";
+import { AccessFields, grantOfTier, LinkGroupPicker, LoginAccess, tierLabel } from "./guest";
 import { Row as ListRow } from "./sidebar";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
@@ -170,15 +170,20 @@ export function SettingsWindow({
   const held = useSecret()?.at === NEED_HERE;
   const installHow = useInstall();
 
+  const hasAll = canUseAll(me);
+  const seesRoles = hasAll || (me?.guilds?.length ?? 0) > 0;
   const tops: string[] = ["me", "looks", "cache"];
   if (appState) tops.push("app");
   if (manages || bash || !!installHow) tops.push("ir");
+  if (seesRoles) tops.push("roles");
+  if (hasAll) tops.push("names");
+  if (bash) tops.push("agents");
   if (me) tops.push("managed");
   if (bash || manages) {
     tops.push("apps");
     if (needs.length || held) tops.push("requests");
   }
-  if (bash) tops.push("roles", "names", "agents", "secrets");
+  if (bash) tops.push("secrets");
   if (manages) tops.push("members");
 
   // Merge outgoing and incoming Links for the same peer node into a single entry with a directional
@@ -330,7 +335,7 @@ export function SettingsWindow({
           onClick={() => pick("me")}
         />
       </Group>
-      {(manages || bash || !!installHow || !!me) && (
+      {(manages || bash || hasAll || seesRoles || !!installHow || !!me) && (
         <Group>
           {(manages || bash || !!installHow) &&
             row(
@@ -340,8 +345,8 @@ export function SettingsWindow({
               bash && update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
               me?.local && me?.admin ? () => void qc.prefetchQuery(publicQ) : undefined,
             )}
-          {bash && row("roles", icon(IdCard, "roles"), t("role.title"), n(roles.length), rolesBoardAhead)}
-          {bash && row("names", icon(Sparkles, "names"), t("names.title"), undefined, namePoolAhead)}
+          {seesRoles && row("roles", icon(IdCard, "roles"), t("role.title"), n(roles.length), rolesBoardAhead)}
+          {hasAll && row("names", icon(Sparkles, "names"), t("names.title"), undefined, namePoolAhead)}
           {bash && row("agents", icon(Cpu, "agents"), "Harness", n(kinds.filter((x) => !x.missing).length))}
           {me && row("managed", icon(Bot, "managed"), t("managed.title"), undefined, agentsAhead)}
         </Group>
@@ -631,10 +636,30 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
   );
 }
 
-/** Unified Roles tab inside Settings (roleboard.tsx): card strip, creation, and in-place editor. */
+/** Unified Roles tab inside Settings (roleboard.tsx): card strip, creation, and in-place editor,
+ *  with a frameless node switcher for linked Iridiums that share agents or role access. */
 function RolesPage() {
+  const qc = useQueryClient();
+  const me = useMe().data;
+  const allApps = useApps().data?.apps ?? [];
+  const peers = allApps.filter((a) => a.type === "iridium" && a.far && (!!a.shares?.length || !!a.linkGrant?.admin || !!a.linkGrant?.all || !!a.linkGrant?.bash));
+  const [node, setNode] = useState("");
+  const peer = peers.find((p) => p.id === node);
+  const activeNode = peer ? peer.id : "";
+  const readOnly = peer ? !peer.linkGrant?.admin : !me?.admin;
+  const offeredAgents = peer ? ([...new Set(peer.shares ?? [])] as Agent[]) : undefined;
+  useEffect(() => {
+    for (const p of peers) void qc.prefetchQuery(farRolesQ(p.id));
+  }, [peers.map((p) => p.id).join(","), qc]);
+  const switchNode = (next: string) => {
+    showRole("");
+    setNode(next);
+  };
   return (
     <RoleBoard
+      node={activeNode || undefined}
+      readOnly={readOnly}
+      offeredAgents={offeredAgents}
       header={(count) => (
         <Head
           bleed
@@ -642,7 +667,19 @@ function RolesPage() {
             <h2 className="m-0 flex items-baseline gap-2.5 text-inherit leading-inherit font-inherit">
               {t("role.title")}
               {count > 0 && <span className="text-sm font-normal text-ink-3 tabular-nums">{count}</span>}
+              {readOnly && <span className="text-xs font-normal text-ink-3">{t("role.readOnly")}</span>}
             </h2>
+          }
+          keys={
+            peers.length > 0 ? (
+              <Pills
+                wrap
+                label={t("role.title")}
+                value={activeNode}
+                onChange={switchNode}
+                options={[{ value: "", label: t("role.local") }, ...peers.map((p) => ({ value: p.id, label: p.name }))]}
+              />
+            ) : undefined
           }
         />
       )}
@@ -828,28 +865,31 @@ function CachePage() {
 }
 
 function NamePoolPage({ close }: { close?: () => void }) {
+  const canEdit = !!useMe().data?.admin;
   const [adding, setAdding] = useState(false);
   return (
     <div className="flex flex-col">
       <Head
         name={t("names.title")}
         keys={
-          <button
-            type="button"
-            onClick={() => setAdding((v) => !v)}
-            aria-expanded={adding}
-            className={cn(
-              "g-press inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2.5 text-sm text-ink-2 hover:g-picked hover:text-ink pointer-coarse:h-9",
-              adding && "g-picked text-ink",
-            )}
-          >
-            <Plus size={15} aria-hidden />
-            {t("names.add")}
-          </button>
+          canEdit ? (
+            <button
+              type="button"
+              onClick={() => setAdding((v) => !v)}
+              aria-expanded={adding}
+              className={cn(
+                "g-press inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2.5 text-sm text-ink-2 hover:g-picked hover:text-ink pointer-coarse:h-9",
+                adding && "g-picked text-ink",
+              )}
+            >
+              <Plus size={15} aria-hidden />
+              {t("names.add")}
+            </button>
+          ) : undefined
         }
       />
       <Suspense fallback={<p className="py-10 text-center text-sm text-ink-3">{t("msg.loading")}</p>}>
-        <NamePoolBoardLazy close={close} adding={adding} setAdding={setAdding} />
+        <NamePoolBoardLazy close={close} adding={canEdit && adding} setAdding={setAdding} />
       </Suspense>
     </div>
   );
@@ -899,7 +939,7 @@ function IrPage() {
     <div className="flex flex-col">
       <Head
         avatar={
-          me?.bash ? (
+          me?.admin ? (
             <Tip label={t("apps.serverFace")}>
               <button type="button" aria-label={t("apps.serverFace")} onClick={irFace.open} className="face-o group g-press grid shrink-0 rounded-full">
                 <ServerFace size={40} over={<FaceChangeOver size={40} />} />
@@ -1115,7 +1155,7 @@ function MembersList({ logins, invites, invite }: { logins: Login[]; invites: Pe
             line={
               <>
                 <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />
-                {l.master ? <span>{t("access.owner")}</span> : l.admin ? <span>{t("access.admin")}</span> : !l.bash && <span>{t("guest.tag")}</span>}
+                <span>{tierLabel(l)}</span>
                 {!l.approvedAt && <span>{t("apps.pending")}</span>}
               </>
             }
@@ -1248,9 +1288,9 @@ export function NewInvite({ done }: { done: (id?: string) => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const me = useMe().data;
-  const [grant, setGrant] = useState<MachineGrant>(() => ({ bash: !!me?.bash }));
+  const [grant, setGrant] = useState<MachineGrant>(() => (me?.master || me?.local ? grantOfTier("admin_bash") : grantOfTier("user")));
   const [busy, setBusy] = useState(false);
-  const ok = !!grant.admin || !!grant.bash || !!grant.guilds?.length || (!me?.bash && !me?.guilds?.length);
+  const ok = !!grant.admin || !!grant.bash || !!grant.all || !!grant.guilds?.length || (!me?.admin && !me?.bash && !me?.guilds?.length);
   const make = async () => {
     if (!ok) return;
     setBusy(true);
@@ -1814,7 +1854,7 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
             {received.users.length > 0 ? (
               received.users.map((r) => (
                 <Field key={r.who} label={localLabel(r.who)}>
-                  <span className="truncate text-ink-3">{linkGrantSummary(r)}</span>
+                  <span className="truncate text-ink-3">{tierLabel(r)}</span>
                 </Field>
               ))
             ) : (

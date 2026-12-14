@@ -5,6 +5,7 @@ import { api } from "./api/client";
 import { useQuery } from "./api/query";
 import type { NamePoolEntry } from "./api/types.gen";
 import { Marked } from "./colors";
+import { useMe } from "./data";
 import { t, useLang } from "./i18n";
 import { namePoolQ } from "./namepoolopen";
 import { openChat } from "./route";
@@ -27,6 +28,7 @@ export function NamePoolBoard({
 }) {
   useLang();
   const qc = useQueryClient();
+  const canEdit = !!useMe().data?.admin;
   const q = useQuery(namePoolQ);
   const [namesText, setNamesText] = useState("");
   const [scopeText, setScopeText] = useState("");
@@ -86,7 +88,7 @@ export function NamePoolBoard({
 
   return (
     <div className="flex flex-col">
-      <Unfold open={adding}>
+      <Unfold open={canEdit && adding}>
         <form onSubmit={(e) => void onAdd(e)} className="flex flex-col gap-2 px-2.5 pt-1 pb-2">
           <textarea
             rows={2}
@@ -155,15 +157,17 @@ export function NamePoolBoard({
                         <span className="min-w-0 flex-1 truncate text-right text-xs text-ink-3">{meta}</span>
                         <ChevronRight size={15} className="shrink-0 text-ink-4" aria-hidden />
                       </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        aria-label={t("names.remove", { name: e.name })}
-                        onClick={() => void onRemove(e.name)}
-                        className="g-press mr-1 grid size-7 shrink-0 place-items-center rounded-md text-ink-4 opacity-0 transition-opacity duration-(--dur-1) hover:text-err focus-visible:opacity-100 focus-visible:outline-2 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:size-9 pointer-coarse:opacity-100"
-                      >
-                        <X size={13} />
-                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-label={t("names.remove", { name: e.name })}
+                          onClick={() => void onRemove(e.name)}
+                          className="g-press mr-1 grid size-7 shrink-0 place-items-center rounded-md text-ink-4 opacity-0 transition-opacity duration-(--dur-1) hover:text-err focus-visible:opacity-100 focus-visible:outline-2 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:size-9 pointer-coarse:opacity-100"
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -184,15 +188,17 @@ export function NamePoolBoard({
                     >
                       <span>{e.name}</span>
                       {scope && <span className="font-mono text-[11px] text-ink-4">{scope}</span>}
-                      <button
-                        type="button"
-                        disabled={busy}
-                        aria-label={t("names.remove", { name: e.name })}
-                        onClick={() => void onRemove(e.name)}
-                        className="g-press grid size-5 place-items-center rounded text-ink-4 opacity-0 transition-opacity duration-(--dur-1) hover:text-err focus-visible:opacity-100 focus-visible:outline-2 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:size-6 pointer-coarse:opacity-100"
-                      >
-                        <X size={12} />
-                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-label={t("names.remove", { name: e.name })}
+                          onClick={() => void onRemove(e.name)}
+                          className="g-press grid size-5 place-items-center rounded text-ink-4 opacity-0 transition-opacity duration-(--dur-1) hover:text-err focus-visible:opacity-100 focus-visible:outline-2 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:size-6 pointer-coarse:opacity-100"
+                        >
+                          <X size={12} />
+                        </button>
+                      )}
                     </span>
                   );
                 })}
