@@ -214,7 +214,8 @@ func (u *ui) menuBar() *mygo.Menu {
 	return mygo.NewMenu([]*item{
 		{Label: "Iridium", Submenu: []*item{
 			{Role: mygo.RoleAbout}, mygo.Separator(),
-			{Label: say("客户端设置…"), Accelerator: "CmdOrCtrl+,", Click: click(func() { go u.openAppSettings("") })}, mygo.Separator(),
+			{Label: say("客户端设置…"), Accelerator: "CmdOrCtrl+,", Click: click(func() { go u.openAppSettings("") })},
+			{Label: say("辅助功能授权…"), Click: click(showAccessibility)}, mygo.Separator(),
 			{Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide}, mygo.Separator(),
 			{Role: mygo.RoleQuit},
 		}},

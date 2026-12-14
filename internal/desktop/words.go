@@ -11,6 +11,18 @@ import (
 // 语言; "": the system's (otae-c #462: they stayed Chinese in English). Written in Chinese, the key;
 // English here. The app's pages have theirs (web/src/appwin/words.ts).
 var enWords = map[string]string{
+	"辅助功能授权…":                 "Accessibility Access…",
+	"辅助功能授权":                  "Accessibility Access",
+	"拖入辅助功能":                  "Drag to Accessibility",
+	"已有旧项时，先点 − 移除再拖入":       "Remove any old entry with − first",
+	"已获辅助功能授权":                "Accessibility Granted",
+	"当前版本有效":                  "Active for this version",
+	"打开系统设置":                  "Open Settings",
+	"在访达中显示":                  "Show in Finder",
+	"完成":                      "Done",
+	"请前往「系统设置 → 隐私与安全性 → 辅助功能」。": "Go to System Settings → Privacy & Security → Accessibility.",
+	"请从 Iridium.app 启动后再授权。": "Launch Iridium.app to grant access.",
+
 	"此电脑":        "This computer",
 	"设置":         "Settings",
 	"设置…":        "Settings…",
