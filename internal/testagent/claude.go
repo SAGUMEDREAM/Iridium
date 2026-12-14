@@ -43,6 +43,28 @@ func echoed(body string) string {
 	return strings.TrimSpace(b.String())
 }
 
+// handedOn is reply with, where it has "(hand on)", a status tag for each agent it mentions
+// (<at name="X"/>): the fake agent hands its echo on to them, as an agent hands work on.
+func handedOn(reply string) string {
+	if !strings.Contains(reply, "(hand on)") {
+		return reply
+	}
+	var tags []string
+	for rest := reply; ; {
+		i := strings.Index(rest, `<at name="`)
+		if i < 0 {
+			break
+		}
+		rest = rest[i+len(`<at name="`):]
+		name, _, _ := strings.Cut(rest, `"`)
+		tags = append(tags, `<at name="`+name+`" wait="hand on"/>`)
+	}
+	if len(tags) == 0 {
+		return reply
+	}
+	return reply + "\n" + strings.Join(tags, "\n")
+}
+
 // TinyPNG is a 2×1 black PNG (base64), the picture a PICTURE turn's Read gives; TinyHandle names
 // it in an agent's own store.
 const (
@@ -265,7 +287,7 @@ func Claude(markDone func(channel, reply string)) int {
 	finish := func(f map[string]any, steered []map[string]any) {
 		// "(say nothing)" in the first line of what it was given: a turn that ends with no words.
 		if first, _, _ := strings.Cut(unprefixed(textOf(f)), "\n"); !strings.Contains(first, "(say nothing)") {
-			reply := "ok: " + unprefixed(textOf(f))
+			reply := handedOn("ok: " + unprefixed(textOf(f)))
 			assistant(reply)
 			if markDone != nil {
 				if ch := assemble.ChannelOf(textOf(f)); ch != "" {
@@ -274,7 +296,7 @@ func Claude(markDone func(channel, reply string)) int {
 			}
 		}
 		for _, s := range steered {
-			assistant("ok: " + unprefixed(textOf(s)))
+			assistant(handedOn("ok: " + unprefixed(textOf(s))))
 			say(map[string]any{"type": "command_lifecycle", "command_uuid": s["uuid"], "state": "completed"})
 		}
 		end(f, "success")

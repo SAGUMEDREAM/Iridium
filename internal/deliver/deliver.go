@@ -77,7 +77,7 @@ func Called(text string, agents []Agent) []string {
 }
 
 // From is who said a message: Member, as a subscription's from names it ("<node>/agent:<session>",
-// a login "<node>/<login>"); Session, an agent's. Quiet: it wakes only whom it names, nobody by a receive
+// a login "<node>/<login>"); Session, an agent's (it wakes no agent here: Route). Quiet: it wakes only whom it names, nobody by a receive
 // subscription (a script's words; an agent's words on its way, not its turn's last).
 type From struct {
 	Member  string
@@ -111,9 +111,14 @@ func Reserved(n string) bool {
 // named (the middle layer reads its mentions: docs/inputs.md "@"). One that names agents wakes
 // them alone; one that names nobody wakes the agents one of whose subscriptions it fires (Fires),
 // unless it is quiet. Each is woken once, whatever woke it. The sender is never woken by its own
-// words. How many in a row may pass a message on (MaxHops) is counted by the channel.
+// words. An agent's words wake no agent here: an agent wakes another only by its status tag's
+// target, and only one that lists it (Lists; docs/channels.md "唤醒"). How many in a row may
+// pass a message on (MaxHops) is counted by the channel.
 func Route(text string, named []string, from From, agents []Agent) Decision {
 	var d Decision
+	if from.Session != "" || ident.IsAgent(from.Member) {
+		return d
+	}
 	for _, s := range named {
 		if (s != from.Session || from.Session == "") && !slices.Contains(d.Named, s) && slices.ContainsFunc(agents, func(a Agent) bool { return a.Session == s }) {
 			d.Named = append(d.Named, s)
@@ -149,6 +154,14 @@ func Route(text string, named []string, from From, agents []Agent) Decision {
 		}
 	}
 	return d
+}
+
+// Lists: agent a's wake list has sender (an agent, "<node>/agent:<session>"): a message
+// subscription of it names sender, "agent:*", or no one in particular.
+func Lists(a Agent, sender string) bool {
+	return slices.ContainsFunc(a.On, func(t api.Trigger) bool {
+		return t.Message != nil && (len(t.Message.From) == 0 || Receives(t.Message.From, sender))
+	})
 }
 
 // Fires: subscription t is set off by a message of sender (a login "<app>/<login>", an agent

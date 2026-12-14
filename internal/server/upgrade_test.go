@@ -266,8 +266,9 @@ func TestUpgradeLinkLogins(t *testing.T) {
 
 // 0.2.120: a channel made at the page woke its first agent by all of ir_web's logins
 // ("ir_web/*"), which 唤醒 has no row for and named as the app (Ir-Web); the step makes each such
-// sender everyone's ("*"), the rest as it was. A channel made now is woken by its maker's words:
-// a login's its own, no one's (the host's ir, logged in nowhere) everyone's.
+// sender everyone's ("*"), the rest as it was; 0.3.0-wake-people then each person of the channel.
+// An agent brought in now is woken by its maker's words: a login's its own, no one's (the host's
+// ir, logged in nowhere) the host's Master's; an agent's ir, that agent's too.
 func TestUpgradeWakeWeb(t *testing.T) {
 	t.Parallel()
 	b := start(t)
@@ -287,16 +288,32 @@ func TestUpgradeWakeWeb(t *testing.T) {
 	if got := on(); !strings.HasPrefix(got, `[{"message":{"from":["`+b.s.self+`/`) || strings.Contains(got, "/*") {
 		t.Fatalf("made by the host's ir, logged in: %s", got)
 	}
-	for c, want := range map[caller]string{
-		{Identity: gate.HostIdentity}:              "*",
-		{Identity: b.s.identity(b.s.self, "", "")}: "*",
-		{Identity: b.s.webWho("kumo", "")}:         b.s.personID("kumo"),
-		{Identity: b.s.identity("bot", "", "")}:    b.s.appMember("bot"),
-		{Identity: b.s.identity("bot", "u1", "")}:  b.s.loginID("bot", "u1"),
+	master := ""
+	if m, err := b.s.st.AccessList(store.Host); err == nil {
+		master = m.Master
+	}
+	kumo := b.s.webWho("kumo", "")
+	for c, want := range map[caller][]string{
+		{Identity: gate.HostIdentity}:              nil,
+		{Identity: b.s.identity(b.s.self, "", "")}: nil,
+		{Identity: kumo}:                           {b.s.personID("kumo")},
+		{Identity: kumo, session: "s1"}:            {b.s.personID("kumo"), ident.AgentOf(b.s.self, "s1")},
+		{Identity: b.s.identity("bot", "", "")}:    {b.s.appMember("bot")},
+		{Identity: b.s.identity("bot", "u1", "")}:  {b.s.loginID("bot", "u1")},
 	} {
-		if got := b.s.makerOn(c); len(got) != 1 || got[0].Message == nil || !slices.Equal(got[0].Message.From, []string{want}) {
-			t.Errorf("made by %+v: %s, want %s", c.Identity, channel.EncodeTriggers(got), want)
+		if c.Login == "" && (c.Host() || c.App == b.s.self) && master != "" {
+			want = []string{master}
 		}
+		got := b.s.makerOn(c, "new")
+		if len(want) == 0 && len(got) == 0 {
+			continue
+		}
+		if len(got) != 1 || got[0].Message == nil || !slices.Equal(got[0].Message.From, want) {
+			t.Errorf("made by %+v: %s, want %v", c.Identity, channel.EncodeTriggers(got), want)
+		}
+	}
+	if got := b.s.makerOn(caller{Identity: kumo, session: "s1"}, "s1"); len(got) != 1 || !slices.Equal(got[0].Message.From, []string{b.s.personID("kumo")}) {
+		t.Errorf("joining itself: %s", channel.EncodeTriggers(got))
 	}
 	web := "ir_web/*" // as it was before 0.2.126
 	old := channel.EncodeTriggers([]api.Trigger{
@@ -317,6 +334,25 @@ func TestUpgradeWakeWeb(t *testing.T) {
 	})
 	if got := on(); got != want {
 		t.Fatalf("after the upgrade: %s, want %s", got, want)
+	}
+	// Everyone is the channel's people now: this node's logins in it; an entry of no one else
+	// goes, the rest as it was.
+	people := b.s.wakePeople(ch)
+	if len(people) == 0 || slices.Contains(people, "*") {
+		t.Fatalf("the channel's people: %v", people)
+	}
+	_ = b.s.st.Keep(upgradePrefix+"0.3.0-wake-people", "")
+	b.s.upgrade(gatedUpgrades)
+	want = channel.EncodeTriggers([]api.Trigger{
+		{Message: &api.MessageTrigger{From: people}},
+		{Message: &api.MessageTrigger{From: append(slices.Clone(people), "agent:*"), Words: []string{"hi"}}},
+		{Cron: "0 9 * * *"},
+	})
+	if got := on(); got != want {
+		t.Fatalf("after wake-people: %s, want %s", got, want)
+	}
+	if on, ok := channel.EveryoneTo([]api.Trigger{{Message: &api.MessageTrigger{From: []string{"*"}}}, {Cron: "0 9 * * *"}}, nil); !ok || channel.EncodeTriggers(on) != `[{"cron":"0 9 * * *"}]` {
+		t.Errorf("everyone of no people: %s", channel.EncodeTriggers(on))
 	}
 }
 

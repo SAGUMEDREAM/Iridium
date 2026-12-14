@@ -55,7 +55,7 @@ func two(t *testing.T) (l *live, ch, second string) {
 	ch = l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	var ms api.ChannelMembers
-	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", atOnly, &ms)
 	return l, ch, ms.Members[len(ms.Members)-1].Session
 }
 
@@ -211,13 +211,16 @@ func TestChannelRelayStopped(t *testing.T) {
 	first := l.memberIDs(ch)[0]
 	// One line of agents: a person calls the second alone, into a turn of its own that runs,
 	// naming someone nobody is called yet (<at name/>: a plain @ in an agent's echo calls no one);
-	// the channel's first agent takes that name meanwhile. The fake agents echo: the second's
-	// reply names the first, whose echo names the second...
-	at, helper := []api.Trigger{}, "helper"
-	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, first), api.MemberPatch{On: &at}, nil)
+	// the channel's first agent takes that name meanwhile. The two list each other; the fake
+	// agents echo, handing on to whom the words name ("(hand on)"): the second's reply to the
+	// first, whose echo to the second...
+	helper := "helper"
+	toSecond, toFirst := onFrom(ident.AgentOf(l.s.self, second)), onFrom(ident.AgentOf(l.s.self, first))
+	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, first), api.MemberPatch{On: &toSecond}, nil)
+	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, second), api.MemberPatch{On: &toFirst}, nil)
 	l.ownTurn(second, "its own work WAIT")
 	l.running(second)
-	code, r := l.send("web", ch, api.Send{Text: `@claude2 ask <at name="helper"/> back`})
+	code, r := l.send("web", ch, api.Send{Text: `@claude2 ask <at name="helper"/> back (hand on)`})
 	if code != 200 || r.Queued {
 		t.Fatalf("send: %d %+v", code, r)
 	}

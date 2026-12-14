@@ -348,12 +348,14 @@ func TestLinkRemoteFree(t *testing.T) {
 		t.Fatalf("for whom, of an app's login: %+v", as)
 	}
 
-	// What B's agent says wakes A's agent in a turn of the person it works for at B, not of
-	// the agent's login (_data.for).
+	// What B's agent hands on (its status tag) wakes A's agent, which lists it, in a turn of the
+	// person it works for at B, not of the agent's login (_data.for).
+	lists := onFrom(whose + "/agent:" + mine)
+	a.want(200, "web", "PATCH", "/v1/internal/channels/"+room+"/members/"+ident.AgentOf(a.s.self, worker), api.MemberPatch{On: &lists}, nil)
 	me := b.s.meID()
 	b.s.noteOrigin(caller{Identity: b.s.webWho(me, "me")}, mine, "")
 	b.wantSat(200, "agent-in:"+mine, "message.list", map[string]any{"channel_id": node + "/" + room}, nil)
-	b.wantSat(200, "agent-in:"+mine, "message.create", map[string]any{"channel_id": node + "/" + room, "content": `<at id="` + node + `/agent:` + worker + `"/> look`}, nil)
+	b.wantSat(200, "agent-in:"+mine, "message.create", map[string]any{"channel_id": node + "/" + room, "_data": map[string]any{"text": "look\n<at id=\"" + node + "/agent:" + worker + "\" wait=\"look\"/>"}}, nil)
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if o, ok := a.s.originOf(worker); ok && o.App == whose && o.Login == me {
 			break

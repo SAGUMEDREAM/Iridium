@@ -772,10 +772,16 @@ func (s *Server) waitPersonOf(ch, member string) channel.WaitWho {
 }
 
 // applyTurnStatus applies an inline Satori <iridium:done/> or <at ... wait="..."/> tag emitted
-// in ch. It resolves targets against channel agents and people, sets or clears human channel
-// need, and returns the resolved WaitNote plus any agent sessions to wake for handoff.
-func (s *Server) applyTurnStatus(ch, session string, st satori.TurnStatus) (*channel.WaitNote, []string) {
+// in ch by session (none: by member). It resolves targets against channel agents and people,
+// sets or clears human channel need, and returns the resolved WaitNote plus the agent sessions
+// to wake for handoff: an agent's target is woken only where its wake list has the sender
+// (deliver.Lists; docs/channels.md "唤醒"), a person's always.
+func (s *Server) applyTurnStatus(ch, session, member string, st satori.TurnStatus) (*channel.WaitNote, []string) {
 	c := caller{session: session}
+	if session != "" {
+		member = ident.AgentOf(s.self, session)
+	}
+	byAgent := ident.IsAgent(member)
 	need := head(st.Need, 200)
 	if need == "" {
 		if err := s.setChannelNeedFor(ch, "", nil); err != nil {
@@ -828,6 +834,7 @@ func (s *Server) applyTurnStatus(ch, session string, st satori.TurnStatus) (*cha
 	var targets []channel.WaitWho
 	var needFor []string
 	var wakeAgents []string
+	hasAgent := false
 	seenTarget := map[string]bool{}
 
 	addAgent := func(a deliver.Agent) {
@@ -835,12 +842,17 @@ func (s *Server) applyTurnStatus(ch, session string, st satori.TurnStatus) (*cha
 			return
 		}
 		seenTarget[a.Member] = true
-		wakeAgents = append(wakeAgents, a.Session)
+		woken := !byAgent || deliver.Lists(a, member)
+		if woken {
+			wakeAgents = append(wakeAgents, a.Session)
+		}
+		hasAgent = true
 		w := channel.WaitWho{
 			ID:     a.Member,
 			Name:   cmp.Or(a.Call, a.Session),
 			Kind:   "agent",
 			Avatar: s.AgentAvatar(a.Session),
+			Woken:  &woken,
 		}
 		if ast, err := s.ss.State(a.Session); err == nil {
 			w.Color = string(ast.Color)
@@ -941,8 +953,8 @@ func (s *Server) applyTurnStatus(ch, session string, st satori.TurnStatus) (*cha
 		if err := s.setChannelNeedFor(ch, need, needFor); err != nil {
 			s.logf("channel %s: set turn need: %v", ch, err)
 		}
-	case len(wakeAgents) > 0:
-		// Pure agent handoff: do not light the human amber lamp.
+	case hasAgent:
+		// Pure agent handoff, woken or not: no person's inbox has it.
 		if err := s.setChannelNeedFor(ch, "", nil); err != nil {
 			s.logf("channel %s: clear human need on agent handoff: %v", ch, err)
 		}

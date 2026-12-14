@@ -2,6 +2,9 @@ package server
 
 import (
 	"fmt"
+
+	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"os"
 	"path/filepath"
 
@@ -18,7 +21,7 @@ import (
 // was moved. A move that failed left the database as it was: the daemon starts all the same, and
 // tries again at its next start. Each of the two keeps its own mark besides, done once.
 func moveOwn(cfg config.Config, m *session.Manager, logf func(string, ...any)) error {
-	d := store.OwnDefaults{Everyone: channel.Everyone, PersonRow: channel.PersonRow, AgentOn: channel.EncodeTriggers(channel.EveryoneOn)}
+	d := store.OwnDefaults{Everyone: channel.Everyone, PersonRow: channel.PersonRow, AgentOn: ownAgentOn}
 	rep, err := m.Store().MoveOwn(d, session.NewChannelID, func(id string) store.OwnInfo {
 		title, cwd, machine := m.Told(id)
 		return store.OwnInfo{Name: title, Cwd: cwd, Machine: machine}
@@ -50,4 +53,13 @@ func moveOwn(cfg config.Config, m *session.Manager, logf func(string, ...any)) e
 		logf("server: %d channels made for agents added to a channel removed (the copy before: iridium.db.greeted.bak)", n)
 	}
 	return nil
+}
+
+// ownAgentOn is what wakes an agent moved to a channel of its own with nothing kept of it: the
+// words of the person who made the channel (as makerOn), none where no person did.
+func ownAgentOn(creator string) string {
+	if ident.KindOf(creator) != ident.Person {
+		return "[]"
+	}
+	return channel.EncodeTriggers([]api.Trigger{{Message: &api.MessageTrigger{From: []string{creator}}}})
 }

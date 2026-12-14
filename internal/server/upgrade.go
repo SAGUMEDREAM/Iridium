@@ -93,6 +93,7 @@ var gatedUpgrades = []upgradeStep{
 	{"0.3.0-personal-computers", (*Server).upgradePersonalComputers},
 	{"0.3.0-unbind-computer-groups", (*Server).upgradeUnbindComputerGroups},
 	{"0.3.0-archive-released-peer-sessions", (*Server).upgradeArchiveReleasedPeerSessions},
+	{"0.3.0-wake-people", (*Server).upgradeWakePeople},
 }
 
 // upgrade runs each step of list not yet done, in order.
@@ -1415,4 +1416,78 @@ func (s *Server) upgradeArchiveReleasedPeerSessions() error {
 	}
 	s.logf("server: upgrade: %d released peer sessions archived", archived)
 	return nil
+}
+
+// upgradeWakePeople: a wake list names people, never everyone (kumo, 2026-12-15). In each
+// agent's, the archived agents' too, everyone ("*") is each person of its channel now
+// (wakePeople).
+func (s *Server) upgradeWakePeople() error {
+	n := 0
+	for _, c := range s.ch.Channels() {
+		people := s.wakePeople(c.ID)
+		changed, err := s.ch.EveryoneToPeople(c.ID, people)
+		if err != nil {
+			return err
+		}
+		kept, err := s.st.KeptUnder(archivedKey(c.ID, ""))
+		if err != nil {
+			return err
+		}
+		for k, v := range kept {
+			var a archivedMember
+			if v == "" || json.Unmarshal([]byte(v), &a) != nil {
+				continue
+			}
+			on, ok := channel.EveryoneTo(a.On, people)
+			if !ok {
+				continue
+			}
+			a.On, changed = on, true
+			b, _ := json.Marshal(a)
+			if err := s.st.Keep(k, string(b)); err != nil {
+				return err
+			}
+		}
+		if changed {
+			n++
+		}
+	}
+	s.logf("server: upgrade: %d channels' wake lists name their people for everyone", n)
+	return nil
+}
+
+// wakePeople are the people of channel ch as its wake lists name them: this node's persons among
+// its people, and each Link's (all of it, where it is in whole); no bot.
+func (s *Server) wakePeople(ch string) []string {
+	var out []string
+	add := func(m string) {
+		if !slices.Contains(out, m) {
+			out = append(out, m)
+		}
+	}
+	if all, err := s.allApps(); err == nil {
+		for _, l := range all.Logins {
+			if m := s.loginID(l.App, l.ID); l.App == s.self && ident.KindOf(m) == ident.Person && s.ch.Has(ch, m) {
+				add(m)
+			}
+		}
+	}
+	apps, logins, err := s.peopleOf(ch)
+	if err != nil {
+		return out
+	}
+	for _, a := range apps {
+		switch {
+		case a.Type != linkAppType:
+		case a.Whole:
+			add(a.Member)
+		default:
+			for _, l := range logins {
+				if l.App == a.ID {
+					add(l.Member)
+				}
+			}
+		}
+	}
+	return out
 }

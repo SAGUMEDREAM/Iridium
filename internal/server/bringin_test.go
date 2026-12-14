@@ -11,9 +11,9 @@ import (
 
 // Words sent with members (message.create's _data.members; kumo, 2026-12-13: the empty channel's
 // cards): the words land first, kept as they were typed (never "@pi hello"), then the agents come
-// in, each told as guild-member-added and said in a line of Iridium's, and the first agent still
-// hears and answers the words; another wakes by @ alone. The same input id sent again brings none
-// in twice.
+// in, each told as guild-member-added and said in a line of Iridium's, and each, woken by the
+// words of the one who brought it in, hears and answers them. The same input id sent again brings
+// none in twice.
 func TestWordsBringMembersIn(t *testing.T) {
 	t.Parallel()
 	l := start(t)
@@ -56,7 +56,8 @@ func TestWordsBringMembersIn(t *testing.T) {
 		t.Fatalf("events: %v", seen)
 	}
 	l.waitReply("web", room, "ok: hello")
-	// Kept in that order: the words as typed first, then both join lines, then the first agent's reply.
+	l.waitSaid("web", room, "@claude2 ", "ok: #1: hello")
+	// Kept in that order: the words as typed first, then both join lines, then the agents' replies.
 	said := l.said("web", room)
 	var order []string
 	for _, x := range said {
@@ -69,7 +70,7 @@ func TestWordsBringMembersIn(t *testing.T) {
 			order = append(order, f[2])
 		}
 	}
-	if strings.Join(order, "|") != "hello|join|join|reply" {
+	if strings.Join(order, "|") != "hello|join|join|reply|reply" {
 		t.Fatalf("said: %q", said)
 	}
 	ags := l.s.ch.Agents(room)
@@ -83,8 +84,8 @@ func TestWordsBringMembersIn(t *testing.T) {
 			heard++
 		}
 	}
-	if heard != 1 {
-		t.Fatalf("%d agents hear their inviter's words, want the first alone: %+v", heard, ms)
+	if heard != 2 {
+		t.Fatalf("%d agents hear their inviter's words, want both: %+v", heard, ms)
 	}
 	// Sent again (the page lost the answer): no agent brought in twice.
 	l.wantSat(200, "web", "message.create", body, nil)

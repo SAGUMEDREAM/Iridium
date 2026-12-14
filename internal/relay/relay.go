@@ -162,10 +162,11 @@ type Host interface {
 	// ReadsChanged: how far channel ch is read changed.
 	ReadsChanged(ch string)
 	// ApplyTurnStatus applies an inline <iridium:done/> (st.Need=="") or <at ... wait="..."/>
-	// status emitted by session (or an external bot when session=="") in channel ch. It returns
-	// the resolved WaitNote to attach to the message (nil when done) and any target channel agent
-	// session IDs that should be woken for handoff.
-	ApplyTurnStatus(ch, session string, st satori.TurnStatus) (wait *channel.WaitNote, wakeAgents []string)
+	// status emitted by session (or, session "", by member: a person, a bot, another Iridium's
+	// agent) in channel ch. It returns the resolved WaitNote to attach to the message (nil when
+	// done) and the target channel agents woken for handoff: an agent's target only where it
+	// lists the sender (WaitWho.Woken).
+	ApplyTurnStatus(ch, session, member string, st satori.TurnStatus) (wait *channel.WaitNote, wakeAgents []string)
 	// FallbackWaitToHuman marks ch as waiting on human recipients when an agent handoff
 	// (<at name="agent" wait="..."/>) cannot be delivered (paused by hop limit or delivery error).
 	FallbackWaitToHuman(ch, session, need string)

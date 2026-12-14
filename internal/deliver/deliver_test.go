@@ -73,18 +73,20 @@ func TestRoute(t *testing.T) {
 	if d := Route("hello", []string{"s2", "zz"}, person, agents); wake(d) != "s2" || len(d.Named) != 1 {
 		t.Errorf("a person naming one: %+v", d)
 	}
-	// An agent: whom it names, or those subscribed to it ("*" is people alone); never itself.
-	if d := Route("done", nil, From{Member: "n1/agent:s1", Session: "s1"}, agents); wake(d) != "s3" {
-		t.Errorf("an agent speaking: %+v", d)
+	// An agent's words wake no agent, named or listed: only its status tag's target does
+	// (relay), where the target lists it.
+	for _, from := range []From{{Member: "n1/agent:s1", Session: "s1"}, {Member: "otae/agent:s9"}} {
+		if d := Route("done", []string{"s2", "s3"}, from, agents); wake(d) != "" || len(d.Named) != 0 {
+			t.Errorf("an agent speaking: %+v", d)
+		}
 	}
-	if d := Route("done", nil, From{Member: "n1/agent:s2", Session: "s2"}, agents); wake(d) != "" {
-		t.Errorf("an agent nobody follows: %+v", d)
+	// Lists: an entry of its own, "agent:*", or a message subscription of no one in particular.
+	if !Lists(agents[2], "n1/agent:s1") || Lists(agents[0], "n1/agent:s1") || Lists(agents[1], "n1/agent:s1") {
+		t.Error("Lists")
 	}
-	if d := Route("done", nil, From{Member: "n1/agent:s1", Session: "s1", Quiet: true}, agents); wake(d) != "" {
-		t.Errorf("an agent on its way: %+v", d)
-	}
-	if d := Route("done", []string{"s2", "s1"}, From{Member: "n1/agent:s1", Session: "s1"}, agents); wake(d) != "s2" {
-		t.Errorf("an agent naming: %+v", d)
+	if !Lists(ag("x", "x", []api.Trigger{{Message: &api.MessageTrigger{From: []string{"agent:*"}}}}), "otae/agent:s9") ||
+		!Lists(ag("y", "y", []api.Trigger{{Message: &api.MessageTrigger{}}}), "n1/agent:s1") {
+		t.Error("Lists agent:* or anyone")
 	}
 	if ValidNick("全体成员") || ValidNick("全体AGENT") {
 		t.Error("a reserved name taken as a nick")
@@ -113,12 +115,6 @@ func TestRoute(t *testing.T) {
 	}
 	anyAgent := []api.Trigger{{Message: &api.MessageTrigger{From: []string{"agent:*"}}}}
 	watchers := []Agent{ag("a", "a", anyAgent), ag("b", "b", of("*"))}
-	if d := Route("done", nil, From{Member: "n1/agent:c", Session: "c"}, watchers); strings.Join(d.Wake, " ") != "a" {
-		t.Errorf("another agent's words: %+v", d)
-	}
-	if d := Route("done", nil, From{Member: "n1/agent:a", Session: "a"}, watchers); len(d.Wake) != 0 {
-		t.Errorf("its own words: %+v", d)
-	}
 	if d := Route("hi", nil, From{Member: "n1/kumo"}, watchers); strings.Join(d.Wake, " ") != "b" {
 		t.Errorf("a person's words: %+v", d)
 	}

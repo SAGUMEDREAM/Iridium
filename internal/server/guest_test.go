@@ -600,7 +600,7 @@ func TestGuestEvents(t *testing.T) {
 	}
 	// An agent of A and of B both at work for B, asking there: told in B, not in A.
 	nickB := l.s.ch.Name(w.helperB)
-	l.want(200, "socket", "POST", "/v1/internal/channels/"+w.b+"/members", api.NewMember{Session: w.helperA}, nil)
+	l.want(200, "socket", "POST", "/v1/internal/channels/"+w.b+"/members", map[string]any{"session": w.helperA, "on": []api.Trigger{}}, nil)
 	w.sat('H', "message.create", map[string]any{"channel_id": w.b, "content": "secret for B"}, nil)
 	w.sat('H', "message.create", map[string]any{"channel_id": w.b, "content": "@" + l.s.ch.Name(w.helperA) + " please ASK"}, nil)
 	_ = nickB

@@ -179,6 +179,65 @@ func (s *Service) unsubscribe(channel string, gone func(from string) bool) error
 	return nil
 }
 
+// EveryoneTo is on with everyone ("*") among a message subscription's senders put as people,
+// each once; one left with no sender goes (none would be anyone). changed false: none had it.
+func EveryoneTo(on []api.Trigger, people []string) ([]api.Trigger, bool) {
+	out := make([]api.Trigger, 0, len(on))
+	changed := false
+	for _, t := range on {
+		if t.Message == nil || !slices.Contains(t.Message.From, Everyone) {
+			out = append(out, t)
+			continue
+		}
+		changed = true
+		var from []string
+		for _, e := range t.Message.From {
+			es := []string{e}
+			if e == Everyone {
+				es = people
+			}
+			for _, x := range es {
+				if !slices.Contains(from, x) {
+					from = append(from, x)
+				}
+			}
+		}
+		if len(from) == 0 {
+			continue
+		}
+		msg := *t.Message
+		msg.From = from
+		t.Message = &msg
+		out = append(out, t)
+	}
+	return out, changed
+}
+
+// EveryoneToPeople puts, in the wake list of each agent of channel, people where it has everyone
+// (EveryoneTo; kumo, 2026-12-15: a wake list names people). changed: one had it.
+func (s *Service) EveryoneToPeople(channel string, people []string) (changed bool, err error) {
+	ms, err := s.Members(channel)
+	if err != nil {
+		return false, err
+	}
+	for _, m := range ms {
+		if !m.Agent() {
+			continue
+		}
+		on, ok := EveryoneTo(m.On(), people)
+		if !ok {
+			continue
+		}
+		changed = true
+		m.Triggers = EncodeTriggers(on)
+		if err := s.st.PutChannelMember(m.ChannelMember); err != nil {
+			return changed, err
+		}
+		s.changed()
+	}
+	return changed, nil
+}
+
 // pruneApprovers removes entries matched by gone from every agent's approvers list in channel.
 func (s *Service) pruneApprovers(channel string, gone func(who string) bool) error {
 	ms, err := s.Members(channel)
