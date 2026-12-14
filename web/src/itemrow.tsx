@@ -3,8 +3,21 @@
 // tall as its two lines, its name, one faint line, its keys at the right.
 import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
+import { t } from "./i18n";
 import { Row } from "./sidebar";
-import { cn } from "./ui";
+import { ago, cn } from "./ui";
+
+/** Online, or when last seen. */
+export function Seen({ online, at }: { online: boolean; at: number }) {
+  return online ? (
+    <>
+      <span className="size-1.5 shrink-0 rounded-full bg-run" aria-hidden />
+      {t("term.online")}
+    </>
+  ) : (
+    <>{at ? ago(at) : ""}</>
+  );
+}
 
 /** A row's face, as 管理's lists have it: a mark on a disc as tall as the row's two lines. */
 export function Disc({ children, faint }: { children: ReactNode; faint?: boolean }) {

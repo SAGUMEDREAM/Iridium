@@ -224,7 +224,7 @@ describe("Settings v3 (S2)", () => {
     expect(revokeAccess).toHaveBeenCalledWith("link:lk1", "ir_starfx/*");
 
     // Add individual peer member via embedded LinkRoster -> defaults to user tier.
-    const addBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("machines.addUser")))!;
+    const addBtn = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((b) => b.textContent?.includes(t("machines.addUser")))!;
     await click(addBtn);
     const loginInput = el.querySelector<HTMLInputElement>(`input[aria-label="${t("machines.login")}"]`)!;
     await act(async () => {

@@ -6,7 +6,7 @@ import { api } from "./api/client";
 import type { Color, Login, MachineGrant, Session, Workspace } from "./api/types.gen";
 import { Face } from "./chat/channel/face";
 import { useFolderColors } from "./colors";
-import { useMachines, useMe, useWorkspaces } from "./data";
+import { canUseAll, isMaster, useMachines, useMe, useWorkspaces } from "./data";
 import { FolderMark } from "./groupcard";
 import type { FolderColors } from "./guilds";
 import { t } from "./i18n";
@@ -99,8 +99,8 @@ export function AccessFields({
   set: (g: MachineGrant) => void;
 }) {
   const me = useMe().data;
-  const allowAdmin = !wildcard && !!(me?.local || me?.master);
-  const allowUser = !!(me?.local || me?.master || me?.all || me?.admin || me?.bash);
+  const allowAdmin = !wildcard && isMaster(me);
+  const allowUser = isMaster(me) || canUseAll(me);
   const tier = tierOf(value);
   const options: { value: AccessTier; label: string }[] = [];
   if (allowAdmin || tier === "admin_bash") options.push({ value: "admin_bash", label: t("access.adminBash") });

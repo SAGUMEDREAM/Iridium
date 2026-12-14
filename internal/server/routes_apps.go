@@ -77,8 +77,8 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/internal/usage/reassign", s.usageMove)
 	// Each agent's account as last read: its quota windows, or its balance (dsh); asked for, not
 	// carried (kumo, 2026-11-24).
-	mux.HandleFunc("GET /v1/internal/quota", s.nonGuestOnly(s.quota))
-	mux.HandleFunc("POST /v1/internal/quota/refresh", s.nonGuestOnly(s.quotaRefresh))
+	mux.HandleFunc("GET /v1/internal/quota", s.admin(s.quota))
+	mux.HandleFunc("POST /v1/internal/quota/refresh", s.admin(s.quotaRefresh))
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/quota", s.manageOrGuest(s.sessionQuota))
 	mux.HandleFunc("GET /v1/internal/public", s.localManage(s.publicState))
 	// Opening or closing the web layer: a person's ir at the host only (decision 3), never a login.
@@ -279,6 +279,22 @@ func (s *Server) bashPerson(h http.HandlerFunc) http.HandlerFunc {
 		c := callerOf(r)
 		if !s.bashUser(c) {
 			forbid(w, errNonGuestOnly)
+			return
+		}
+		h(w, r)
+	}
+}
+
+var errMasterOnly = errors.New("only the host Master or local host may do this")
+
+func (s *Server) masterPerson(c caller) bool {
+	return !c.byAgent() && (c.Host() || s.hostMaster(c.ID()))
+}
+
+func (s *Server) masterOnly(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.masterPerson(callerOf(r)) {
+			forbid(w, errMasterOnly)
 			return
 		}
 		h(w, r)

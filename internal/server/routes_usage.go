@@ -379,7 +379,7 @@ func (s *Server) usageOf(days int, by string, loc *time.Location, of store.Usage
 // ir and scripts, 来源不明 the sessions Iridium had not opened). A person who manages.
 func (s *Server) usageMove(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	if !s.bashUser(c) {
+	if !s.panel(c) {
 		forbid(w, errors.New("only a person who manages moves usage: not an agent's ir"))
 		return
 	}

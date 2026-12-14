@@ -102,6 +102,25 @@ export function Unfold({ open, bleed, children }: { open: boolean; bleed?: boole
   );
 }
 
+/** A block of fields: apart from the next by its room alone, no outer box or line between (kumo,
+ *  2026-12-05, 2026-12-14), so hovered rows lift directly off pure paper via g-picked-row. */
+export function Block({ title, note, children }: { title?: string; note?: ReactNode; children: ReactNode }) {
+  return (
+    <section data-settings-block="" className="flex flex-col py-2">
+      {title &&
+        (note ? (
+          <div className="flex items-baseline justify-between gap-2 px-2.5 pb-1">
+            <span className="text-[11px] font-medium leading-4 text-ink-3">{title}</span>
+            <span className="truncate text-[11px] leading-4 text-ink-3">{note}</span>
+          </div>
+        ) : (
+          <span className="px-2.5 pb-1 text-[11px] font-medium leading-4 text-ink-3">{title}</span>
+        ))}
+      <div className="flex flex-col empty:hidden">{children}</div>
+    </section>
+  );
+}
+
 /** What takes a detail's thing away (删除电脑, 移除, 撤销): a key in the error's colour; first
  *  press arms confirmation immediately (no 1 s lock), second press runs it; blur or 10 s resets. */
 export function SureFoot({ label, sure, run }: { label: string; sure: string; run: () => void }) {

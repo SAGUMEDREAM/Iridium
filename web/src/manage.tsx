@@ -42,18 +42,18 @@ import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { AgentOfferRows, useOffers } from "./offers";
 import { SecretsPane } from "./credentials";
-import { canUseAll, isComputer, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
+import { canUseAll, isComputer, isMaster, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
 import { AuthenticatorFold, AuthenticatorState, DevicesCount, DevicesFold, devicesQ } from "./devices";
-import { AddItemRow, Disc, ItemRow } from "./itemrow";
+import { AddItemRow, Disc, ItemRow, Seen } from "./itemrow";
 import { BetaSwitch, SyncSwitch, SignOut, UpdateItem } from "./system";
 import { GitHubFold, GitHubWho, githubQ } from "./github";
 import { t, useLang } from "./i18n";
 import { PublicAccessView, PublicLine, publicQ, usePublic } from "./publicaccess";
-import { Field, SureFoot, Unfold } from "./rows";
+import { Block, Field, SureFoot, Unfold } from "./rows";
 import { ProgramRow, usePrograms } from "./programrow";
 import { StorageRows, storageQ } from "./storage";
 import { ahead, useAhead } from "./prefetch";
@@ -65,7 +65,7 @@ import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
 import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
-import { agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PHONE, ServerFace, SureKey, Switch, Tip, useMedia } from "./ui";
+import { agentName, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PHONE, ServerFace, SureKey, Switch, Tip, useMedia } from "./ui";
 import { useQuery } from "./api/query";
 import { AccessFields, grantOfTier, LinkGroupPicker, LoginAccess, tierLabel } from "./guest";
 import { Row as ListRow } from "./sidebar";
@@ -213,7 +213,7 @@ export function SettingsWindow({
     const dir = linkDir(undefined, a);
     linkRows.push({ key: "p:" + a.id, name: a.name, icon: dir.icon, tip: dir.tip });
   }
-  if (manages) linkRows.push({ key: NEW_LINK, name: t("link.add"), icon: Plus });
+  if (bash) linkRows.push({ key: NEW_LINK, name: t("link.add"), icon: Plus });
 
   tops.push(...linkRows.map((m) => m.key));
   const pathOf = (x?: SettingsTab): string[] => {
@@ -421,7 +421,7 @@ export function SettingsWindow({
       <NamePoolPage close={onClose} />
     ) : cur === "agents" ? (
       <AgentsPage computers={all} storage={() => open("storage")} />
-    ) : cur === "storage" && bash ? (
+    ) : cur === "storage" && isMaster(me) ? (
       <div className="flex flex-col"><Head name={t("space.title")} /><StorageRows Block={Block} /></div>
     ) : cur === "managed" ? (
       <ManagedAgentsPage close={onClose} />
@@ -430,7 +430,7 @@ export function SettingsWindow({
     ) : cur === "secrets" ? (
       <SecretsList />
     ) : cur === "members" ? (
-      <MembersList logins={logins} invites={invites} invite={!!me?.public} />
+      <MembersList logins={logins} invites={invites} invite={!!me?.public} links={links} apps={allApps} appLogins={appLogins} />
     ) : cur === "apps" ? (
       <AppsList apps={apps} appLogins={appLogins} />
     ) : cur === NEW_APP ? (
@@ -699,10 +699,11 @@ const idleName = (v: string) => (v === "0" ? t("manage.off") : v === "30m" ? t("
 function AgentsPage({ computers, storage }: { computers: App[]; storage: () => void }) {
   const qc = useQueryClient();
   const me = useMe().data;
+  const master = isMaster(me);
   const s = useSettings().data;
   const kinds = useAgents().data ?? [];
   const host = computers.find((a) => a.host)?.computer?.agents;
-  const programs = usePrograms(!!me?.bash);
+  const programs = usePrograms(master);
   const idle = s?.idleReap ?? "1h";
   const setIdle = (v: string) =>
     void api.putSettings({ idleReap: v }).then(
@@ -712,7 +713,7 @@ function AgentsPage({ computers, storage }: { computers: App[]; storage: () => v
   return (
     <div className="flex flex-col">
       <Head name="Harness" />
-      {me?.bash && <Block><Field label={t("space.title")} onClick={storage} extra={{ onPointerEnter: () => void qc.prefetchQuery(storageQ), onPointerDown: () => void qc.prefetchQuery(storageQ) }}><HardDrive size={16} /></Field></Block>}
+      {master && <Block><Field label={t("space.title")} onClick={storage} extra={{ onPointerEnter: () => void qc.prefetchQuery(storageQ), onPointerDown: () => void qc.prefetchQuery(storageQ) }}><HardDrive size={16} /></Field></Block>}
       {me?.bash && s && (
         <Block>
           <Field label={t("manage.idle")}>
@@ -731,6 +732,7 @@ function AgentsPage({ computers, storage }: { computers: App[]; storage: () => v
 function AgentKind({ a, missing, modes, at, program }: { program?: import("./programs").Program; a: Agent; missing?: boolean; modes: string[]; at?: ExecAgent }) {
   const qc = useQueryClient();
   const me = useMe().data;
+  const master = isMaster(me);
   const s = useSettings().data;
   const mode = s?.modes?.[a] ?? "";
   const setMode = (v: string) =>
@@ -747,7 +749,7 @@ function AgentKind({ a, missing, modes, at, program }: { program?: import("./pro
             : missing ? t("home.notInstalled") : at?.version || t("home.installed")}
         </span>
       </Field>
-      {me?.bash && program && <ProgramRow row={program} />}
+      {master && program && <ProgramRow row={program} />}
       {me?.bash && s && modes.length > 1 && (
         <Field label={t("manage.approval")}>
           {/* Its choices wrap onto a second line where they do not fit, none cut off (kumo, 2026-12-08). */}
@@ -983,18 +985,6 @@ function IrPage() {
 /** A row's face here: as tall as its two lines, as a session's in the sidebar. */
 const FACE = 36;
 
-/** Online, or when last seen. */
-function Seen({ online, at }: { online: boolean; at: number }) {
-  return online ? (
-    <>
-      <span className="size-1.5 shrink-0 rounded-full bg-run" aria-hidden />
-      {t("term.online")}
-    </>
-  ) : (
-    <>{at ? ago(at) : ""}</>
-  );
-}
-
 /** A page's head: its back key where there is a way back (Nav) and its name large (with its
  *  rename key where it is renamed here), its figures and keys after it; no face at its right (kumo,
  *  2026-12-08). It stays at the pane's top, the page scrolling under it, its foot fading the page
@@ -1025,17 +1015,6 @@ function Head({ name, figures, keys, avatar, bleed }: { name: ReactNode; figures
         {figures && <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-3 tabular-nums">{figures}</div>}
       </div>
     </div>
-  );
-}
-
-/** A block of fields: apart from the next by its room alone, no outer box or line between (kumo,
- *  2026-12-05, 2026-12-14), so hovered rows lift directly off pure paper via g-picked-row. */
-function Block({ title, children }: { title?: string; children: ReactNode }) {
-  return (
-    <section data-settings-block="" className="flex flex-col py-2">
-      {title && <span className="px-2.5 pb-1 text-[11px] font-medium leading-4 text-ink-3">{title}</span>}
-      <div className="flex flex-col empty:hidden">{children}</div>
-    </section>
   );
 }
 
@@ -1123,7 +1102,7 @@ function SecretsList() {
 /** Bot: the Satori apps, each opening its page, then the line making one (kumo, 2026-12-02: a Bot
  *  connecting by Satori, its TOKEN filled in there). */
 function AppsList({ apps, appLogins }: { apps: App[]; appLogins: (id: string) => Login[] }) {
-  const bash = useMe().data?.bash;
+  const manages = managesApps(useMe().data);
   const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
@@ -1133,46 +1112,81 @@ function AppsList({ apps, appLogins }: { apps: App[]; appLogins: (id: string) =>
           const n = appLogins(a.id).length;
           return <ItemRow key={a.id} id={`p:${a.id}`} face={<Avatar src={a.avatar} name={a.name} size={FACE} />} name={<span className="truncate">{a.name}</span>} line={n > 1 ? t("apps.loginCount", { n }) : <Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} end={<ChevronRight size={15} className="shrink-0 text-ink-4" />} onClick={() => nav.open(`p:${a.id}`)} />;
         })}
-        {bash && <AddItemRow id="app-new" label={t("manage.new")} onClick={() => nav.open(NEW_APP)} />}
+        {manages && <AddItemRow id="app-new" label={t("manage.new")} onClick={() => nav.open(NEW_APP)} />}
       </Block>
     </div>
   );
 }
 
-/** 成员: the web logins and the invites not used yet, each opening its page, then 邀请 (where there
- *  is a public address). */
-function MembersList({ logins, invites, invite }: { logins: Login[]; invites: PendingInvite[]; invite: boolean }) {
+/** 成员: unified local + outgoing Link member manager with frameless Pills node switcher. */
+function MembersList({
+  logins,
+  invites,
+  invite,
+  links,
+  apps,
+  appLogins,
+}: {
+  logins: Login[];
+  invites: PendingInvite[];
+  invite: boolean;
+  links: ServerLink[];
+  apps: App[];
+  appLogins: (id: string) => Login[];
+}) {
   const nav = useContext(Nav);
-  const me = useMe().data;
+  const pairedLinks = links.filter((l) => !l.pairing && !!l.app);
+  const [scope, setScope] = useState("");
+  const activeLink = pairedLinks.find((l) => l.id === scope);
+  const activePeer = activeLink ? peerOf(activeLink, apps) : undefined;
+  const activePeerName = activePeer?.name || activeLink?.name || "";
+  const switcher =
+    pairedLinks.length > 0 ? (
+      <Pills
+        wrap
+        label={t("manage.members")}
+        value={activeLink ? activeLink.id : ""}
+        onChange={setScope}
+        options={[
+          { value: "", label: t("role.local") },
+          ...pairedLinks.map((l) => ({ value: l.id, label: peerOf(l, apps)?.name || l.name })),
+        ]}
+      />
+    ) : undefined;
+
   return (
     <div className="flex flex-col">
-      <Head name={t("manage.members")} />
-      <Block>
-        {logins.map((l) => (
-          <ItemRow
-            key={l.id}
-            id={`l:${l.id}`}
-            face={<Avatar src={l.avatar} name={l.name} size={FACE} pattern={personPattern(`${l.app}/${l.id}`)} />}
-            name={<span className="truncate">{l.name}</span>}
-            line={
-              <>
-                <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />
-                <span>{tierLabel(l)}</span>
-                {!l.approvedAt && <span>{t("apps.pending")}</span>}
-              </>
-            }
-            end={<ChevronRight size={15} className="shrink-0 text-ink-4" />}
-            onClick={() => nav.open(`l:${l.id}`)}
-          />
-        ))}
-        {invites.map((i) => (
-          <ItemRow key={i.id} id={`i:${i.id}`} face={<Pending size={FACE} />} name={<span className="truncate text-ink-3">{i.setup ? t("term.setup") : i.name || t("manage.unusedInvite")}</span>} line={i.expiresAt ? t("term.until", { time: clock(i.expiresAt) }) : ""} end={<ChevronRight size={15} className="shrink-0 text-ink-4" />} onClick={() => nav.open(`i:${i.id}`)} />
-        ))}
-        {invite && <AddItemRow id="invite-new" label={t("manage.invite")} onClick={() => nav.open(NEW_INVITE)} />}
-      </Block>
-      {me?.admin && (
+      <Head name={t("manage.members")} keys={switcher} />
+      {activeLink ? (
+        <LinkRoster
+          key={activeLink.id}
+          link={activeLink}
+          peerName={activePeerName}
+          candidates={activeLink.app ? appLogins(activeLink.app) : []}
+        />
+      ) : (
         <Block>
-          <MachineRoster machine="host" />
+          {logins.map((l) => (
+            <ItemRow
+              key={l.id}
+              id={`l:${l.id}`}
+              face={<Avatar src={l.avatar} name={l.name} size={FACE} pattern={personPattern(`${l.app}/${l.id}`)} />}
+              name={<span className="truncate">{l.name}</span>}
+              line={
+                <>
+                  <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />
+                  <span>{tierLabel(l)}</span>
+                  {!l.approvedAt && <span>{t("apps.pending")}</span>}
+                </>
+              }
+              end={<ChevronRight size={15} className="shrink-0 text-ink-4" />}
+              onClick={() => nav.open(`l:${l.id}`)}
+            />
+          ))}
+          {invites.map((i) => (
+            <ItemRow key={i.id} id={`i:${i.id}`} face={<Pending size={FACE} />} name={<span className="truncate text-ink-3">{i.setup ? t("term.setup") : i.name || t("manage.unusedInvite")}</span>} line={i.expiresAt ? t("term.until", { time: clock(i.expiresAt) }) : ""} end={<ChevronRight size={15} className="shrink-0 text-ink-4" />} onClick={() => nav.open(`i:${i.id}`)} />
+          ))}
+          {invite && <AddItemRow id="invite-new" label={t("manage.invite")} onClick={() => nav.open(NEW_INVITE)} />}
         </Block>
       )}
     </div>
@@ -1290,7 +1304,7 @@ export function NewInvite({ done }: { done: (id?: string) => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const me = useMe().data;
-  const [grant, setGrant] = useState<MachineGrant>(() => (me?.master || me?.local ? grantOfTier("admin_bash") : grantOfTier("user")));
+  const [grant, setGrant] = useState<MachineGrant>(() => (isMaster(me) ? grantOfTier("admin_bash") : grantOfTier("user")));
   const [busy, setBusy] = useState(false);
   const ok = !!grant.admin || !!grant.bash || !!grant.all || !!grant.guilds?.length || (!me?.admin && !me?.bash && !me?.guilds?.length);
   const make = async () => {
@@ -1467,7 +1481,7 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
             </Unfold>
           </>
         )}
-        {(mine || (me?.bash && gh)) && (
+        {(mine || (full && gh)) && (
           <>
             <Field label="GitHub" onClick={flip("github")} open={is("github")}>
               {gh ? <GitHubWho login={gh.login} avatar={gh.avatar} /> : <span className="text-ink-3">{t("manage.unbound")}</span>}
@@ -1700,6 +1714,7 @@ function LinkState({ l, peer }: { l: ServerLink; peer?: App }) {
 export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?: App; peerLogins?: Login[] }) {
   const me = useMe().data;
   const bash = me?.bash;
+  const master = isMaster(me);
   const qc = useQueryClient();
   const logins = useApps().data?.logins ?? [];
   const source = useUpdate().data?.source;
@@ -1770,7 +1785,7 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
       {face.crop}
       {face.input}
 
-      {(l || (peer && bash && !!source)) && (
+      {(l || (peer && master && !!source)) && (
         <Block title={t("link.connection")}>
           {l && (
             <Field label={t("manage.endpoint")}>
@@ -1795,11 +1810,13 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
             <Unfold open={ended}>
               <Field label={t("manage.pairing")}>
                 <LinkState l={l} peer={peer} />
-                <IconKey label={t("public.retry")} onClick={again} className="size-8">
-                  <RefreshCw size={15} />
-                </IconKey>
+                {bash && (
+                  <IconKey label={t("public.retry")} onClick={again} className="size-8">
+                    <RefreshCw size={15} />
+                  </IconKey>
+                )}
               </Field>
-              {nameConflict && (
+              {bash && nameConflict && (
                 <Field label={t("link.as")}>
                   <AsBox value={as} set={setAs} hint={l.as} />
                 </Field>
@@ -1807,7 +1824,7 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
               {l.pairing === "refused" && !nameConflict && l.error && <p className="m-0 px-2 text-xs break-words text-err">{l.error}</p>}
             </Unfold>
           )}
-          {peer && bash && !!source && <SyncSwitch app={peer.id} />}
+          {peer && master && !!source && <SyncSwitch app={peer.id} />}
         </Block>
       )}
 
@@ -1815,16 +1832,26 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
         <>
           <Block title={t("link.sharingTo", { name: peerName })}>
             <Field label={t("machines.on")}>
-              <Switch label={t("machines.on")} on={scope.on} onChange={(on) => patch({ on })} />
+              {bash ? (
+                <Switch label={t("machines.on")} on={scope.on} onChange={(on) => patch({ on })} />
+              ) : (
+                <span className="text-ink-3">{scope.on ? t("manage.on") : t("manage.off")}</span>
+              )}
             </Field>
             <Unfold open={scope.on}>
               <div className="px-2 pt-1 text-xs text-ink-3">{t("manage.agents")}</div>
-              <div className="px-2">{offerRows}</div>
-              <LinkGroupPicker
-                all={!!scope.all}
-                picked={scope.groups ?? []}
-                onChange={(next) => patch({ all: next.all, groups: next.groups })}
-              />
+              <div className="px-2">{bash ? offerRows : <AgentOfferRows agents={(scope.offered ?? []).map((o) => o.agent).filter((a): a is Agent => !!a)} />}</div>
+              {bash ? (
+                <LinkGroupPicker
+                  all={!!scope.all}
+                  picked={scope.groups ?? []}
+                  onChange={(next) => patch({ all: next.all, groups: next.groups })}
+                />
+              ) : (
+                <Field label={t("link.groups")}>
+                  <span className="text-ink-3">{scope.all ? t("link.groupsAll") : scope.groups?.length ? t("manage.count", { n: scope.groups.length }) : t("link.groupsNone")}</span>
+                </Field>
+              )}
             </Unfold>
           </Block>
           {scope.on && (
@@ -1867,7 +1894,7 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
       )}
 
       {l ? (
-        <SureFoot label={t("apps.delete")} sure={t("term.revokeSure")} run={removeOutgoing} />
+        bash && <SureFoot label={t("apps.delete")} sure={t("term.revokeSure")} run={removeOutgoing} />
       ) : (
         peer && me?.admin && <SureFoot label={t("apps.delete")} sure={t("term.revokeSure")} run={() => void revoke(qc, peer.id, peer.name)} />
       )}
@@ -1940,7 +1967,7 @@ export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
       />
       {face.crop}
       {face.input}
-      {me?.bash && <AppToken a={a} />}
+      {me?.admin && <AppToken a={a} />}
       {/* One login: the app is one bot, its face and name the head's (kumo, 2026-12-02). Several
           (an app that brought them): each a row, its face changed by pressing it, removed by its
           trash key. */}

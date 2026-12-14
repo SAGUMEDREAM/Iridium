@@ -6,7 +6,7 @@ import { ChevronRight, LoaderCircle, LogOut, MonitorDown, RefreshCw, Share, Squa
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api/client";
 import type { UpdateState } from "./api/types.gen";
-import { useSettings, useUpdate } from "./data";
+import { isMaster, useMe, useSettings, useUpdate } from "./data";
 import { t, useLang } from "./i18n";
 import { install, useInstall } from "./install";
 import { Field, FIELD_LINE, Item } from "./rows";
@@ -55,6 +55,7 @@ export function InstallItem() {
 // settings' Iridium: kumo 2026-12-07, a row always there for one who manages).
 export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolean }) {
   const lang = useLang();
+  const me = useMe().data;
   const u = useUpdate().data;
   const [busy, setBusy] = useState(false);
   // Asking whether to update to the newer one found.
@@ -121,7 +122,7 @@ export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolea
             <div className="h-full bg-ink-3 transition-[width] duration-300 ease-out" style={{ width: `${pct}%` }} />
           </div>
         )}
-        <UpdateAsk u={u} anchor={keyEl} open={ask} close={() => setAsk(false)} may={manages} />
+        <UpdateAsk u={u} anchor={keyEl} open={ask} close={() => setAsk(false)} may={isMaster(me)} />
       </div>
     );
   }

@@ -28,13 +28,13 @@ func (s *Server) appMakeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/internal/apps/{id}/token", s.renewAppToken)
 }
 
-// madeBy: who may make or renew at once (a non-guest person in person, the host), or ask for it
+// madeBy: who may make or renew at once (a host admin in person, the host), or ask for it
 // (an agent's ir); anyone else is refused here.
 func (s *Server) madeBy(w http.ResponseWriter, c caller) (agent, ok bool) {
 	switch {
 	case c.agent:
 		return true, true
-	case s.bashUser(c):
+	case s.panel(c):
 		return false, true
 	}
 	forbid(w, errApprove)

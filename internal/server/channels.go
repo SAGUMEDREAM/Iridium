@@ -58,7 +58,7 @@ func (s *Server) channelRoutes(mux *http.ServeMux) {
 	s.scriptRoutes(mux)
 	mux.HandleFunc("GET /v1/internal/agents/managed", s.masked(s.managedAgents))
 	mux.HandleFunc("POST /v1/internal/agents/archive", s.archiveAgents)
-	mux.HandleFunc("POST /v1/internal/channels/archive", s.nonGuestOnly(s.archiveChannels))
+	mux.HandleFunc("POST /v1/internal/channels/archive", s.admin(s.archiveChannels))
 	mux.HandleFunc("GET /v1/internal/channels/{id}/members", s.membersGet)
 	// A guest acting in the channel as a member: its agents (guestcan.go).
 	mux.HandleFunc("POST /v1/internal/channels/{id}/members", s.nonGuestOr(s.guestHereOr(s.launching), s.memberAdd))

@@ -45,8 +45,8 @@ func (s *Server) syncRoutes(mux *http.ServeMux) {
 func (s *Server) syncPut(w http.ResponseWriter, r *http.Request) {
 	c, app := callerOf(r), r.PathValue("id")
 	theirs := c.App == app && c.Login == "" && !c.byAgent()
-	if !theirs && !s.bashUser(c) {
-		s.error(w, errGuest)
+	if !theirs && !s.masterPerson(c) {
+		forbid(w, errMasterOnly)
 		return
 	}
 	if info, ok := s.gate().Endpoint(app); !ok || info.Type != linkAppType {

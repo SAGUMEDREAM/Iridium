@@ -7,9 +7,9 @@
 - **Computer** 是绑定到单个用户的原生轻量连接脚本（Linux/macOS 由服务端下发 `/connect.sh` + `/connect.py`，Windows 下发 `/connect.ps1`；连接时自动停止同机遗留的 `iridium computer` 进程/服务）。不运行 Agent，仅提供该用户本人的交互式终端（PTY/ConPTY）、shell 和文件访问。
 - **Master** 是机器唯一的主人，拥有该机器范围内的全部权限。其余成员统一按五级权限体系分配（单向 Link 无 Master）。
 - **权限**分五级（本机与单向 Link 齐平，单向 Link 始终受限于 `on`/`offered`/`groups` 与单跳规则，且不设 Master）：
-  - `Master`（仅本机）：机主，全权。
-  - `admin[bash]`（`admin=1, bash=1, all=1`）：配置/名单管理 + 宿主机终端/shell/凭据/工具审批 + 全部开放组与共享 Agent。
-  - `admin`（`admin=1, bash=0, all=1`）：配置/名单管理（角色、命名池、头像、非 admin 成员/邀请/Link）+ 全部开放组与共享 Agent；不含宿主机终端/shell/凭据/默认审批模式设置与工具审批。
+  - `Master`（仅本机）：机主，全权（含服务器升级、Link 同步更新、Harness CLI 安装/卸载与永久存储清理）。
+  - `admin[bash]`（`admin=1, bash=1, all=1`）：配置/名单管理 + 出站 Link 建/改/删 + 宿主机终端/shell/凭据/默认审批模式/工具审批 + 全部开放组与共享 Agent。
+  - `admin`（`admin=1, bash=0, all=1`）：配置/名单管理（角色、命名池、Bot、频道归档、分组外观与排序、成员资料/GitHub 解绑/用量归并/配额与非 admin 成员/邀请）+ 全部开放组与共享 Agent；不含出站 Link 建改删、宿主机终端/shell/凭据/默认审批模式与工具审批。
   - `user`（`admin=0, bash=0, all=1`）：全部开放组与共享 Agent、只读角色与命名池、频道常规操作；不可改配置、无宿主机终端。
   - `user[guilds]`（`admin=0, bash=0, all=0, guilds=[…]`）：仅限指定组内的频道常规操作与只读角色；不可拉取共享 Agent 到对端频道。
 

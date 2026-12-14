@@ -138,8 +138,8 @@ func (s *Server) unbindGitHub(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if member != githubMember(c) && !s.bashUser(c) {
-		forbid(w, errors.New("only one not a guest unbinds another's GitHub"))
+	if member != githubMember(c) && !s.panel(c) {
+		forbid(w, errors.New("only a host admin unbinds another's GitHub"))
 		return
 	}
 	if err := s.st.DeleteGitHub(member); err != nil {

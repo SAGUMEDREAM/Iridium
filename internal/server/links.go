@@ -30,7 +30,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/serverlinks", s.admin(func(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, s.linkViews(callerOf(r)))
 	}))
-	mux.HandleFunc("POST /v1/internal/serverlinks", s.admin(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/internal/serverlinks", s.bashPerson(func(w http.ResponseWriter, r *http.Request) {
 		var req serverlink.NewLink
 		if !readJSON(w, r, &req) {
 			return
@@ -89,7 +89,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 		reply(w, http.StatusOK, v)
 	}))
 	// What a link shares, changed: its folder groups (linkshared.go).
-	mux.HandleFunc("PATCH /v1/internal/serverlinks/{id}", s.admin(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PATCH /v1/internal/serverlinks/{id}", s.bashPerson(func(w http.ResponseWriter, r *http.Request) {
 		var req api.ServerLinkPatch
 		if !readJSON(w, r, &req) {
 			return
@@ -136,7 +136,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 	}))
 	// A pairing that ended (denied, expired, refused) asked of B again: by the name given (as),
 	// else the one it asked by.
-	mux.HandleFunc("POST /v1/internal/serverlinks/{id}/pair", s.admin(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/internal/serverlinks/{id}/pair", s.bashPerson(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			As string `json:"as,omitempty"`
 		}
@@ -160,7 +160,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 	}))
 	// B's app here goes with it (its TOKEN void, so B's link back ends too), unless another link
 	// is B's still: an app a link left would hold B's name here, and B is never taken back by it.
-	mux.HandleFunc("DELETE /v1/internal/serverlinks/{id}", s.admin(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("DELETE /v1/internal/serverlinks/{id}", s.bashPerson(func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		app := ""
 		if i := slices.IndexFunc(s.links.List(), func(v serverlink.View) bool { return v.ID == id }); i >= 0 {

@@ -7,16 +7,17 @@ import { api } from "./api/client";
 import type { Agent, Login, MachineGrant, ServerLink } from "./api/types.gen";
 import { ofWeb } from "./apps";
 import { isSeat } from "./chat/channel/setup";
-import { who } from "./who";
+import { personPattern, who } from "./who";
 import { MainKey, SecondKey } from "./card";
 import { useFolderColors } from "./colors";
-import { useApps, useMachines, useMe } from "./data";
-import { AccessFields, grantOfTier, shownGroup, tierLabel } from "./guest";
+import { isMaster, useApps, useMachines, useMe } from "./data";
+import { AccessFields, grantOfTier, shownGroup, tierCaps, tierLabel } from "./guest";
 import { useGuilds } from "./guilds";
 import { t } from "./i18n";
-import { FIELD_LINE, Field, Unfold } from "./rows";
+import { AddItemRow, ItemRow, Seen } from "./itemrow";
+import { Block, FIELD_LINE, Field, Unfold } from "./rows";
 import { errText, toast } from "./toast";
-import { AGENTS, cn, MENU_ITEM, MenuPortal, SureKey, Switch } from "./ui";
+import { AGENTS, Avatar, cn, MENU_ITEM, MenuPortal, SureKey, Switch } from "./ui";
 
 const box = "g-field no-ring h-9 min-w-0 flex-1 rounded-md px-2 text-sm";
 
@@ -140,6 +141,7 @@ function GrantEditor({
   busy,
   onSave,
   onRemove,
+  onCancel,
 }: {
   who: string;
   existing: boolean;
@@ -151,17 +153,20 @@ function GrantEditor({
   busy: boolean;
   onSave: () => void;
   onRemove: () => void;
+  onCancel?: () => void;
 }) {
   const hasRight = !!(draft.admin || draft.bash || draft.all || draft.guilds?.length);
   return (
     <div className="px-2">
       <AccessFields value={draft} set={setDraft} wildcard={wildcard} isLink={isLink} groups={groups} />
-      <div className="flex min-h-12 items-center justify-end gap-2">
-        {existing && (
+      <div className="flex min-h-11 items-center gap-2 pt-1">
+        {existing && !wildcard && (
           <SureKey className="size-9" label={t("machines.remove")} sure={t("term.revokeSure")} run={onRemove}>
             <Trash2 size={15} />
           </SureKey>
         )}
+        <span className="flex-1" />
+        {onCancel && <SecondKey onClick={onCancel}>{t("me.cancel")}</SecondKey>}
         <MainKey busy={busy} disabled={!who || !hasRight} onClick={onSave}>
           {t("manage.save")}
         </MainKey>
@@ -181,7 +186,7 @@ export function MachineRoster({ machine }: { machine: string }) {
   if (!me) return null;
   const full = (l: Login) => me.node + "/" + l.id;
   const master = people.find((l) => l.master)?.id;
-  const owns = !!me.local || !!me.master;
+  const owns = isMaster(me);
   const manages = owns || !!me.admin;
   const label = (id: string) => people.find((l) => full(l) === id)?.name ?? id;
   const rows = people
@@ -272,7 +277,7 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
   const save = useAccessWrite(machine);
   if (!me || !node || link.pairing) return null;
 
-  const owns = !!me.local || !!me.master;
+  const owns = isMaster(me);
   const manages = owns || !!me.admin;
   const mayUser = owns || !!me.all || !!me.admin || !!me.bash;
   const allGuilds = (guilds?.guilds ?? []).map((g) => shownGroup({ ...g, root: g.path }, colors, machines));
@@ -309,6 +314,17 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
   const typed = input.trim();
   const targetWho = typed ? (typed.includes("/") ? typed : node + "/" + typed) : "";
   const validNew = !!targetWho && targetWho.startsWith(node + "/") && targetWho !== wildcard && !memberRows.some((r) => r.who === targetWho) && isPersonLogin(node, targetWho.slice(node.length + 1));
+  const loginOf = (id: string) => (id.startsWith(node + "/") ? id.slice(node.length + 1) : id);
+  const candidateByWho = new Map(personCandidates.map((l) => [full(l), l]));
+  const otherCandidates = personCandidates.filter((l) => !memberRows.some((r) => r.who === full(l)));
+  const scopeSummary = link.all
+    ? t("link.scopeAllGroups", { agents: link.offered?.length ?? 0 })
+    : t("link.scopeGroups", { agents: link.offered?.length ?? 0, groups: link.groups?.length ?? 0 });
+  const groupNames = (ids?: number[]) => {
+    if (!ids?.length) return "";
+    const names = ids.map((id) => allGuilds.find((g) => g.id === id)?.name).filter(Boolean);
+    return names.join("、");
+  };
 
   const renderEditor = (who: string, existing: boolean) => (
     <GrantEditor
@@ -320,6 +336,10 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
       isLink
       groups={allowedGroups}
       busy={save.isPending}
+      onCancel={() => {
+        setEditing("");
+        setInput("");
+      }}
       onRemove={() => save.mutate(() => api.revokeAccess(machine, who), { onSuccess: () => setEditing("") })}
       onSave={() =>
         save.mutate(() => api.setAccess(machine, who, draft), {
@@ -332,9 +352,8 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
     />
   );
 
-  return (
-    <section className={headless ? undefined : "py-2"} aria-label={t("link.whoUses")}>
-      {!headless && <div className="px-2 py-1 text-xs text-ink-3">{t("link.whoUses")}</div>}
+  const wildRow = (
+    <>
       <Field label={t("link.peerEveryone", { node: peerName })}>
         {wild && manages && (allowedGroups.length > 0 || !mayUser) ? (
           <button
@@ -354,45 +373,128 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
           !wild && <span className="text-ink-3">{t("manage.off")}</span>
         )}
       </Field>
-      {wild && manages && (
-        <Unfold open={editing === wildcard}>{renderEditor(wildcard, true)}</Unfold>
-      )}
-      {memberRows.map((r) => {
-        const editable = manages && (owns || !r.admin);
-        const selected = editing === r.who;
+      {wild && manages && <Unfold open={editing === wildcard}>{renderEditor(wildcard, true)}</Unfold>}
+    </>
+  );
+
+  const memberList = memberRows.map((r) => {
+    const editable = manages && (owns || !r.admin);
+    const selected = editing === r.who;
+    const person = candidateByWho.get(r.who);
+    const displayName = person?.name || label(r.who);
+    const shortLogin = loginOf(r.who);
+    const cap = !r.admin && !r.bash && !r.all && r.guilds?.length ? groupNames(r.guilds) || tierCaps(r, true) : tierCaps(r, true);
+    return (
+      <div key={r.who}>
+        <ItemRow
+          id={`lm:${machine}:${r.who}`}
+          face={<Avatar src={person?.avatar} name={displayName} size={36} pattern={personPattern(r.who)} />}
+          name={
+            <>
+              <span className="truncate">{displayName}</span>
+              {shortLogin && shortLogin !== displayName && <span className="truncate font-mono text-[11.5px] font-normal text-ink-4">{shortLogin}</span>}
+            </>
+          }
+          line={
+            <>
+              {person && <Seen online={person.online} at={person.lastSeenAt || person.createdAt || 0} />}
+              <span className="truncate">{cap}</span>
+            </>
+          }
+          end={
+            <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-2">
+              <span>{tierLabel(r)}</span>
+              {editable && <ChevronDown size={14} className={cn("text-ink-4 transition-transform", selected && "rotate-180 text-ink-2")} aria-hidden />}
+            </span>
+          }
+          onClick={editable ? () => openEditor(selected ? "" : r.who, r) : undefined}
+        />
+        {editable && <Unfold open={selected}>{selected && renderEditor(r.who, true)}</Unfold>}
+      </div>
+    );
+  });
+
+  const discoveredList = manages && otherCandidates.length > 0 && (
+    <>
+      {otherCandidates.map((l) => {
+        const id = full(l);
+        const selected = editing === id;
         return (
-          <div key={r.who}>
-            <Field label={label(r.who)} onClick={editable ? () => openEditor(selected ? "" : r.who, r) : undefined} open={selected}>
-              <span className="truncate text-ink-3">{tierLabel(r)}</span>
-            </Field>
-            {selected && editable && renderEditor(r.who, true)}
+          <div key={id}>
+            <ItemRow
+              id={`ld:${machine}:${id}`}
+              faded={!selected}
+              face={<Avatar src={l.avatar} name={l.name} size={36} pattern={personPattern(id)} />}
+              name={<span className="truncate">{l.name}</span>}
+              line={
+                <>
+                  <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />
+                  <span className="truncate">{wild ? t("link.inheritsRule", { tier: tierLabel(wild) }) : t("link.notGranted")}</span>
+                </>
+              }
+              end={<span className="shrink-0 text-xs text-ink-3">{selected ? t("link.collapse") : t("link.grantMember")}</span>}
+              onClick={() => openEditor(selected ? "" : id, {})}
+            />
+            <Unfold open={selected}>{selected && renderEditor(id, false)}</Unfold>
           </div>
         );
       })}
+    </>
+  );
+
+  const manualAdd = manages && (
+    <>
+      <AddItemRow
+        id={`la:${machine}`}
+        label={t("machines.addUser")}
+        onClick={() => (editing === "+" ? setEditing("") : openEditor("+", {}))}
+      />
+      <Unfold open={editing === "+"}>
+        <div className="flex items-center gap-2 px-2 py-1">
+          <input
+            className={box}
+            aria-label={t("machines.login")}
+            placeholder={t("machines.login")}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            autoCapitalize="none"
+            autoCorrect="off"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {menuChoices.length > 0 && <LoginMenu label={t("machines.login")} choices={menuChoices} pick={setInput} />}
+        </div>
+        {renderEditor(validNew ? targetWho : "", false)}
+      </Unfold>
+    </>
+  );
+
+  if (headless) {
+    return (
+      <section aria-label={t("link.whoUses")}>
+        {wildRow}
+        {memberList}
+        {discoveredList}
+        {manualAdd}
+      </section>
+    );
+  }
+
+  return (
+    <div className="flex flex-col" aria-label={t("link.whoUses")}>
+      {!link.on && <p className="m-0 px-2.5 pt-2 text-xs text-ink-3">{t("link.pausedRoster")}</p>}
+      <Block title={t("link.defaultRule")} note={scopeSummary}>
+        {wildRow}
+      </Block>
+      <Block title={t("link.authorizedMembers")}>
+        {memberRows.length > 0 ? memberList : <p className="m-0 px-2.5 py-2 text-sm text-ink-3">{t("manage.none")}</p>}
+      </Block>
       {manages && (
-        <>
-          <Field label={t("machines.addUser")} open={editing === "+"} onClick={() => (editing === "+" ? setEditing("") : openEditor("+", {}))}>
-            {null}
-          </Field>
-          <Unfold open={editing === "+"}>
-            <div className="flex items-center gap-2 px-2 py-1">
-              <input
-                className={box}
-                aria-label={t("machines.login")}
-                placeholder={t("machines.login")}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                autoCapitalize="none"
-                autoCorrect="off"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              {menuChoices.length > 0 && <LoginMenu label={t("machines.login")} choices={menuChoices} pick={setInput} />}
-            </div>
-            {renderEditor(validNew ? targetWho : "", false)}
-          </Unfold>
-        </>
+        <Block title={t("link.otherPeerMembers", { node: peerName })} note={wild ? t("link.inheritsRule", { tier: tierLabel(wild) }) : t("link.notGranted")}>
+          {discoveredList}
+          {manualAdd}
+        </Block>
       )}
-    </section>
+    </div>
   );
 }

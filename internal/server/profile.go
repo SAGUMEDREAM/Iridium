@@ -46,7 +46,9 @@ func (s *Server) profileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/self", s.selfGet)
 	mux.HandleFunc("PATCH /v1/internal/self", s.selfPatch)
 	mux.HandleFunc("GET /v1/internal/members/{who...}", s.memberCardGet)
-	mux.HandleFunc("PATCH /v1/internal/members/{who...}", s.nonGuestOr(s.itselfOrLinked("who"), s.memberCardPatch))
+	mux.HandleFunc("PATCH /v1/internal/members/{who...}", s.nonGuestOr(func(c caller, r *http.Request) bool {
+		return s.panel(c) || s.itselfOrLinked("who")(c, r)
+	}, s.memberCardPatch))
 	mux.HandleFunc("GET /v1/internal/channels/{id}/profile", s.channelProfileGet)
 	mux.HandleFunc("PATCH /v1/internal/channels/{id}", s.nonGuestOr(func(c caller, r *http.Request) bool {
 		return s.guestHere(c, r) || s.itself("id")(c, r) || s.needOnlyInChannel(c, r)

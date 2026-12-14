@@ -6,6 +6,8 @@ import { api, queryClient } from "../src/api/client";
 import type { Me, MemberCard, Role } from "../src/api/types.gen";
 import { PersonCard } from "../src/chat/channel/person";
 import { t } from "../src/i18n";
+import { linkAccessQ } from "../src/machineroster";
+import { SettingsWindow } from "../src/manage";
 import { RoleBoard } from "../src/roleboard";
 import { showRole } from "../src/rolesopen";
 
@@ -96,4 +98,47 @@ test("PersonCard shows inline access and slides in-place editor for managed link
   await act(async () => saveBtn.click());
 
   expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/otae", { admin: true, bash: false, all: true });
+});
+
+test("Settings Members switches to Link member management and grants discovered peer user in-place", async () => {
+  queryClient.setQueryData(["apps"], {
+    apps: [{ id: "peer", name: "Otae", type: "iridium", far: true, shares: ["claude"] }],
+    logins: [
+      { id: "k1", app: "home", name: "kumo", master: true, admin: true, bash: true, all: true, online: true, approvedAt: 1 },
+      { id: "otae", app: "peer", name: "otae", online: true, approvedAt: 1 },
+      { id: "rin", app: "peer", name: "rin", online: false, approvedAt: 1 },
+    ],
+    invites: [],
+    links: [{ id: "lk1", name: "Otae", app: "peer", url: "https://otae.example", on: true, connected: true, all: true, offered: [{ agent: "claude" }] }],
+  });
+  queryClient.setQueryData(linkAccessQ("lk1").queryKey, {
+    master: "",
+    users: [
+      { who: "peer/*", admin: false, bash: false, all: true },
+      { who: "peer/otae", admin: true, bash: false, all: true },
+    ],
+  });
+  const setAccess = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "peer/rin", admin: true, bash: true, all: true });
+
+  const el = await draw(<SettingsWindow fullPage tab="members" theme="auto" setTheme={() => {}} />);
+  const otaePill = [...el.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent?.trim() === "Otae")!;
+  await act(async () => otaePill.click());
+
+  expect(el.textContent).toContain(t("link.defaultRule"));
+  expect(el.textContent).toContain(t("link.authorizedMembers"));
+  expect(el.textContent).toContain(t("link.otherPeerMembers", { node: "Otae" }));
+  expect(el.textContent).toContain("otae");
+  expect(el.textContent).toContain("rin");
+  expect(el.textContent).not.toContain("·");
+
+  const rinBtn = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((b) => b.textContent?.includes("rin") && b.textContent?.includes(t("link.grantMember")))!;
+  await act(async () => rinBtn.click());
+
+  const adminBashPill = [...el.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent?.trim() === t("access.adminBash"))!;
+  await act(async () => adminBashPill.click());
+
+  const saveBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("manage.save"))!;
+  await act(async () => saveBtn.click());
+
+  expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/rin", { admin: true, bash: true, all: true });
 });

@@ -20,7 +20,7 @@ import { firstScreen, mayPrefetch} from "./chats";
 import { NewHere } from "./create";
 import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
-import { agentsQ, canUseHost, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
+import { agentsQ, canUseHost, isMaster, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
 import { beginDockSwap, closeWindows, FileWindow, openWindows } from "./file-window";
 import { ChangelogMount } from "./home/version";
 import { MobileCapsule } from "./mobilecapsule";
@@ -148,9 +148,9 @@ export const loadChat = ChatPage.load;
 const loadPanels = () => {
   for (const p of [SettingsPanel, SettingsWindow, UsagePage, Jump]) void p.load().catch(() => {});
   const me = queryClient.getQueryData<Me>(["me"]);
-  // The quota, which the window's kinds of agent show (a non-guest's).
-  if (canUseHost(me)) {
-    void queryClient.prefetchQuery(quotaQ);
+  // The quota, which the window's kinds of agent show (host admins and above).
+  if (me?.admin || canUseHost(me)) void queryClient.prefetchQuery(quotaQ);
+  if (isMaster(me)) {
     void queryClient.prefetchQuery(programsQ);
     void import("./storage").then(({ storageQ }) => queryClient.prefetchQuery(storageQ));
   }

@@ -36,11 +36,11 @@ func (s *Server) discoverRoutes(mux *http.ServeMux) {
 	// session's place (Satori's channel.update), a folder's marks (channel.update of
 	// folder:<path>) are Satori's.
 	mux.HandleFunc("POST /v1/internal/guilds", s.createGuild)
-	mux.HandleFunc("PATCH /v1/internal/guilds/{id}", s.nonGuestOnly(s.patchGuild))
+	mux.HandleFunc("PATCH /v1/internal/guilds/{id}", s.admin(s.patchGuild))
 	mux.HandleFunc("GET /v1/internal/guilds/{id}/avatar", s.guildAvatar)
-	mux.HandleFunc("PUT /v1/internal/guilds/{id}/avatar", s.nonGuestOnly(s.guildAvatar))
-	mux.HandleFunc("DELETE /v1/internal/guilds/{id}/avatar", s.nonGuestOnly(s.guildAvatar))
-	mux.HandleFunc("PUT /v1/internal/guilds/order", s.nonGuestOnly(s.putGuildOrder))
+	mux.HandleFunc("PUT /v1/internal/guilds/{id}/avatar", s.admin(s.guildAvatar))
+	mux.HandleFunc("DELETE /v1/internal/guilds/{id}/avatar", s.admin(s.guildAvatar))
+	mux.HandleFunc("PUT /v1/internal/guilds/order", s.admin(s.putGuildOrder))
 }
 
 // A group may have no folder. Only a bound group adopts ungrouped rows.
@@ -193,6 +193,10 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	if req.Path != nil {
+		if !s.nonGuest(callerOf(r)) {
+			forbid(w, errNonGuestOnly)
+			return
+		}
 		if _, e := s.st.Workspace(id); e != nil {
 			s.discoverError(w, e)
 			return

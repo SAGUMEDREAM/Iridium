@@ -13,13 +13,13 @@ import (
 	"github.com/kumoSleeping/iridium/internal/installer"
 )
 
-// Host execution and account administration are separate grants. An agent
-// acting for an authorized user must never inherit package maintenance.
+// Host package installation and permanent storage cleanup belong to the host Master
+// (or local host entry) in person; delegated admins and agents never inherit maintenance.
 func (s *Server) maintenance(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
-		if !c.person() || c.byAgent() || !s.nonGuest(c) {
-			forbid(w, errNonGuestOnly)
+		if !c.person() || !s.masterPerson(c) {
+			forbid(w, errMasterOnly)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
