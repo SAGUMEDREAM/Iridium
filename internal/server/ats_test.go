@@ -316,3 +316,41 @@ func TestAgentManagesWhatItSees(t *testing.T) {
 		t.Fatal("a guest's agent in B")
 	}
 }
+
+// Content's text is text: <at …/> written escaped in a person's message (&lt;at name="yw"
+// wait="go"/&gt;) neither wakes yw nor is cut from the words as a status tag; written as a tag,
+// it calls yw.
+func TestEscapedAtIsText(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
+	var ms api.ChannelMembers
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", map[string]any{"agent": api.AgentClaude, "nick": "yw", "on": []api.Trigger{}}, &ms)
+	yw := ""
+	for _, m := range ms.Members {
+		if m.Session != "" {
+			yw = m.Session
+		}
+	}
+	if yw == "" {
+		t.Fatalf("no agent: %+v", ms)
+	}
+	var sent []satori.Message
+	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": `see &lt;at name="yw" wait="go"/&gt;`}, &sent)
+	if len(sent) != 1 || !strings.Contains(sent[0].Content, `&lt;`) || strings.Contains(sent[0].Content, "<at") {
+		t.Fatalf("sent: %+v", sent)
+	}
+	time.Sleep(300 * time.Millisecond)
+	var list struct {
+		Data []satori.Message `json:"data"`
+	}
+	l.wantSat(200, "web", "message.list", map[string]any{"channel_id": ch}, &list)
+	if i := slices.IndexFunc(list.Data, func(m satori.Message) bool { return m.ID == sent[0].ID }); i < 0 || !strings.Contains(list.Data[i].Content, `wait=&quot;go&quot;/&gt;`) {
+		t.Fatalf("the words as kept: %+v", list.Data)
+	}
+	if n := len(l.s.route.Open(yw)); n != 0 || slices.ContainsFunc(list.Data, func(m satori.Message) bool { return strings.HasPrefix(m.Content, "ok:") }) {
+		t.Fatalf("woken by text: %d calls, %+v", n, list.Data)
+	}
+	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": `<at name="yw"/> now`}, nil)
+	l.waitReply("web", ch, "ok: ")
+}

@@ -175,7 +175,8 @@ export function useRecvLabel(channel: string): { whole: (r: string[]) => string;
   const name = useRecvName(channel);
   const w = recvWords();
   const tw = triggerWords();
-  return { whole: (r) => recvWhole(r, name, w), onWhole: (on) => [t("on.at"), ...on.map((x) => triggerLine(x, name, tw))].join(t("on.sep")) };
+  // A person's @ wakes any agent: no entry of the list, said only where there is none.
+  return { whole: (r) => recvWhole(r, name, w), onWhole: (on) => (on.length ? on.map((x) => triggerLine(x, name, tw)).join(t("on.sep")) : t("wake.at")) };
 }
 
 /** The words a subscription is said in, in the page's language. */

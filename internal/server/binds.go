@@ -274,7 +274,15 @@ func (s *Server) bindNeeds() []api.Need {
 		name := cmp.Or(tp.Name, ask.Name, ask.From)
 		bn := &api.BindNeed{There: b.There, Name: name, Avatar: tp.Avatar, Node: s.nodeName(b.Peer), Tier: ask.Tier,
 			Here: b.Here, HereName: s.loginName(b.Here), HereAvatar: hp.Avatar, HereNode: s.ownName(), HereTier: access.Tier(master, api.MachineGrant(h))}
-		bn.Changes = append(s.bindChanges(b.Here, b.There), ask.Changes...)
+		// The asking node names the login here as it knows it: by its ID where it has not seen it
+		// (loginName); here, by its name.
+		theirs := slices.Clone(ask.Changes)
+		for i, x := range theirs {
+			if x.Who == login {
+				theirs[i].Who = s.loginName(b.Here)
+			}
+		}
+		bn.Changes = append(s.bindChanges(b.Here, b.There), theirs...)
 		if bn.Changes == nil {
 			bn.Changes = []api.BindChange{}
 		}
@@ -558,6 +566,32 @@ func (s *Server) tellPair(reader, ch string, m api.PeerBind) {
 	}()
 }
 
+// placesChanged: computer id here connected, went or said itself anew (WatchMachines): each pair
+// of its owner reads its computers here again at the other node (op places), off the caller's way,
+// so that a turn there lists them as they are (pairComputers).
+func (s *Server) placesChanged(id string) {
+	info, ok := s.gate().Endpoint(id)
+	if !ok || info.Owner == "" {
+		return
+	}
+	owner := s.personID(info.Owner)
+	for _, b := range s.bindRows() {
+		if b.State != store.BindBound || b.Here != owner {
+			continue
+		}
+		m := api.PeerBind{Op: "places"}
+		_, m.From, _ = ident.Login(b.Here)
+		_, m.To, _ = ident.Login(b.There)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			if err := s.tellPeer(ctx, caller{}, b.Peer, m); err != nil && !errors.Is(err, errBindOffline) {
+				s.logf("server: places of %s to %s: %v", b.Here, b.There, err)
+			}
+		}()
+	}
+}
+
 // pairComputers are the computers of o's pair at the other node (o a person here), each by its
 // place there, as last read (pairPlaces): no network at a turn's start. ir sh, files and
 // terminals at them go there as o (linkLogin), whose they are there (can).
@@ -806,6 +840,15 @@ func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 			reply(w, http.StatusOK, struct{}{})
 			return
 		}
+	case "places":
+		// The pair's computers there came or went: read them again (pairPlaces), not waited on.
+		if !had || b.State != store.BindBound {
+			refuse(w, http.StatusNotFound, "no_such_bind", "not bound")
+			return
+		}
+		s.pairPlacesSoon()
+		reply(w, http.StatusOK, struct{}{})
+		return
 	case "looks":
 		for _, n := range []string{m.NameNode, m.FaceNode} {
 			if n != s.self && n != peer {

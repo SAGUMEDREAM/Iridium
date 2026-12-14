@@ -641,7 +641,6 @@ export const zh = {
   "on.title": "唤醒",
   "on.more": "{label} 等",
   "on.to": "{line} → {who}",
-  "on.at": "被 @ 时",
   "on.said": "{from}说话时",
   "on.saidWords": "{from}说到{words}时",
   "on.words": "说到{words}时",

@@ -42,6 +42,7 @@ func (s *Server) WatchMachines() {
 			prev(id)
 		}
 		s.machineSeen(id)
+		s.placesChanged(id) // its owner's pair at another node reads it again (binds.go)
 	}
 	s.watchDenials()
 	s.terminalsChanged()

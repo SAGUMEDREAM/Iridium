@@ -719,7 +719,7 @@ func TestChannelSendCheckAndRecv(t *testing.T) {
 	if g := of(now, guest); g.Session == "" || len(g.On) != 0 {
 		t.Fatalf("recv set to at: %+v", ms.Members)
 	}
-	l.waitSaid("web", ch, "event:", "@guest 唤醒：被 @ 时")
+	l.waitSaid("web", ch, "event:", "@guest 唤醒：仅 @ 时")
 	// Its turn for "to everyone" over and its call closed first: words that do not wake it are
 	// not given (nor would they be while it works: no overhearing).
 	l.idle(guest)

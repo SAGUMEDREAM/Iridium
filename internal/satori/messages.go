@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -400,6 +401,7 @@ func (s *Service) messageCreate(ctx context.Context, c Caller, body []byte) (any
 	if json.Unmarshal(body, &old) == nil && (old.Data.Writing || len(old.Data.Ask) > 0) {
 		return nil, bad("_data.writing, _data.ask: no longer taken")
 	}
+	words := req.Data.Text != nil
 	if t := req.Data.Text; t != nil {
 		if req.Content != "" {
 			return nil, bad("content or _data.text, not both")
@@ -410,9 +412,13 @@ func (s *Service) messageCreate(ctx context.Context, c Caller, body []byte) (any
 	if err != nil {
 		return nil, err
 	}
+	els := Parse(req.Content)
+	if !words {
+		els = tagsAsText(els)
+	}
 	var groups [][]Element
 	var loose []Element
-	for _, e := range Parse(req.Content) {
+	for _, e := range els {
 		if e.Type != "message" || e.Has("forward") {
 			loose = append(loose, e)
 			continue
@@ -834,6 +840,30 @@ func (s *Service) queued(c Caller, st *api.SessionState, id, text string) (any, 
 
 // atsKept are els with each <at>, <iridium:done/>, <iridium:working/>, and <button> (in them too) kept as their
 // raw element words so mentions, turn-end status, and quick-action buttons survive Plain().
+// textTag is a tag the words of a message are read for (an <at>, a status, a button) as text
+// writes it: escaped in content (&lt;at …), text there, never that tag.
+var textTag = regexp.MustCompile(`<(/?)(at\b|iridium:|button\b)`)
+
+// tagsAsText keeps content's text text: a message's words are plain text with its tags written
+// in it (atsKept), so a tag that content wrote as text (&lt;at name="x"/&gt;) would be one there
+// (wake, wait, button). Its "<" is followed by a zero-width space (U+200B), drawn as nothing.
+// Not for _data.text: words as written, their tags tags.
+func tagsAsText(els []Element) []Element {
+	out := make([]Element, len(els))
+	for i, e := range els {
+		switch {
+		case e.Type == "text":
+			if t := e.Attr("content"); textTag.MatchString(t) {
+				e = Text(textTag.ReplaceAllString(t, "<​$1$2"))
+			}
+		case len(e.Children) > 0:
+			e.Children = tagsAsText(e.Children)
+		}
+		out[i] = e
+	}
+	return out
+}
+
 func atsKept(els []Element) []Element {
 	out := make([]Element, len(els))
 	for i, e := range els {

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -22,11 +23,29 @@ func TestBindPair(t *testing.T) {
 	if r, ok := a.s.bindRow(aMe, b.s.self); !ok || r.State != store.BindSent || r.There != bMe {
 		t.Fatalf("A's ask: %+v", r)
 	}
+	// A names B's login by its ID in the changes it sends (it has not seen it: loginName); B
+	// shows its name.
+	row, ok := b.s.bindRow(bMe, a.s.self)
+	if !ok {
+		t.Fatal("no ask at B")
+	}
+	var ask api.PeerBind
+	json.Unmarshal([]byte(row.Ask), &ask)
+	ask.Changes = append(ask.Changes, api.BindChange{Node: "A", Who: b.s.meID(), From: "user", To: "admin"})
+	raw, _ := json.Marshal(ask)
+	row.Ask = string(raw)
+	if err := b.s.st.PutBind(row); err != nil {
+		t.Fatal(err)
+	}
 	var needs api.Needs
 	b.want(200, "web", "GET", "/v1/internal/needs", nil, &needs)
 	i := slices.IndexFunc(needs.Pending, func(n api.Need) bool { return n.Kind == api.NeedLinkBind })
 	if i < 0 || needs.Pending[i].Bind == nil || needs.Pending[i].Bind.There != aMe || needs.Pending[i].Bind.Here != bMe {
 		t.Fatalf("B's needs: %+v", needs.Pending)
+	}
+	if ch := needs.Pending[i].Bind.Changes; !slices.ContainsFunc(ch, func(x api.BindChange) bool { return x.Who == b.s.loginName(bMe) }) ||
+		slices.ContainsFunc(ch, func(x api.BindChange) bool { return x.Who == b.s.meID() }) {
+		t.Errorf("B's login in the changes: %+v", ch)
 	}
 	// Not another login's to see or answer.
 	if b.s.mayHandleNeed(caller{Identity: b.s.webWho(b.addGuest("other"), "other")}, needs.Pending[i]) {
@@ -68,6 +87,27 @@ func TestBindPair(t *testing.T) {
 	a.do("web", "POST", "/v1/internal/terms/run", api.TermRun{Computer: got[0].Name, Line: "true"}, &e)
 	if e.Code != "offline" || !strings.Contains(e.Message, "box") {
 		t.Fatalf("ir sh at the pair's computer: %+v", e)
+	}
+	// A computer of B's login coming (WatchMachines): B tells A, which reads them again, no turn
+	// asking (pairComputers would read again itself).
+	pc2, _, err := b.s.gate().CreateApp("box2", api.TypeComputer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.s.gate().SetOwner(pc2.ID, b.s.meID()); err != nil {
+		t.Fatal(err)
+	}
+	b.s.placesChanged(pc2.ID)
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		a.s.pairPCs.mu.Lock()
+		n := len(a.s.pairPCs.of[aMe].computers)
+		a.s.pairPCs.mu.Unlock()
+		if n == 2 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("A's pair computers not read again: %d", n)
+		}
 	}
 	// Named at A: marked at B too, by A's channel as B keys it; read at A, the mark goes.
 	a.s.tellPair(aMe, "ch1", api.PeerBind{Op: "at", Seq: 3})

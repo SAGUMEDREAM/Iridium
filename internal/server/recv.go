@@ -49,10 +49,14 @@ func cmpOr(a, b string) string {
 }
 
 // onWords says subscriptions as a line of the channel says them, a sentence each, as the page
-// does (web/src/chat/channel/scripts.ts triggerLine): 被 @ 时；全体成员说话时；成员加入时 → 欢迎新人.
+// does (web/src/chat/channel/scripts.ts triggerLine): kumo 说话时；成员加入时 → 欢迎新人. None: 仅 @ 时
+// (a person's @ wakes any agent: not an entry of the list).
 func (s *Server) onWords(on []api.Trigger) string {
 	events := map[string]string{"join": "成员加入"}
-	out := []string{"被 @ 时"}
+	if len(on) == 0 {
+		return "仅 @ 时"
+	}
+	var out []string
 	for _, t := range on {
 		var w string
 		switch {

@@ -641,7 +641,6 @@ export const en: Dict = {
   "on.title": "Wakes on",
   "on.more": "{label} and more",
   "on.to": "{line} → {who}",
-  "on.at": "When mentioned",
   "on.said": "When {from} speaks",
   "on.saidWords": "When {from} says {words}",
   "on.words": "When {words} is said",
