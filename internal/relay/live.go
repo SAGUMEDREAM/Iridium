@@ -231,6 +231,9 @@ func (r *Relay) settleAt(id string, st *saying, seq, to int64, origin string) {
 	}
 	if m, ok := r.log.SetWork(ch, seq, func(w *channel.Work) {
 		if counted {
+			if w.Steps != n || w.Tool != last {
+				w.Tools = ""
+			}
 			w.Steps, w.Agents, w.Tool = n, agents, last
 		}
 		w.Running = false
@@ -319,6 +322,9 @@ func (r *Relay) closeOpen(id string, before int64, origin string) {
 	}
 	if m, ok := r.log.SetWork(o.ch, o.seq, func(w *channel.Work) {
 		if counted {
+			if w.Steps != n || w.Tool != last {
+				w.Tools = ""
+			}
 			w.Steps, w.Agents, w.Tool = n, agents, last
 		}
 		w.To = before
@@ -522,6 +528,22 @@ func (r *Relay) say(id string, st *saying, text, origin string) {
 	r.mu.Unlock()
 }
 
+// Keep the most recent channel updates for readers without record access.
+// A name containing a separator breaks the suffix instead of shifting step numbers.
+func toolTrail(prev, name string) string {
+	if name == "" || len(name) > 4096 || strings.ContainsAny(name, " \t\r\n") {
+		return ""
+	}
+	if prev == "" {
+		return name
+	}
+	trail := prev + " " + name
+	for len(trail) > 4096 || strings.Count(trail, " ") >= 128 {
+		_, trail, _ = strings.Cut(trail, " ")
+	}
+	return trail
+}
+
 // step: id's agent calls tool.
 func (r *Relay) step(id string, st *saying, tool, origin string) {
 	if r.log == nil {
@@ -540,7 +562,7 @@ func (r *Relay) step(id string, st *saying, tool, origin string) {
 		st.carrier, st.pre = st.pre, 0
 	}
 	if st.carrier == 0 {
-		m, err := r.log.BeginWork(ch, id, channel.Work{Steps: 1, Tool: tool, Running: true, At: now, From: st.from, Agents: sendsAgent(tool)})
+		m, err := r.log.BeginWork(ch, id, channel.Work{Steps: 1, Tool: tool, Tools: toolTrail("", tool), Running: true, At: now, From: st.from, Agents: sendsAgent(tool)})
 		if err != nil || m.Seq == 0 {
 			r.logf("relay: channel %s of %s: %v", ch, id, err)
 			return
@@ -554,6 +576,7 @@ func (r *Relay) step(id string, st *saying, tool, origin string) {
 			w.At, w.From = now, st.from
 		}
 		w.Steps++
+		w.Tools = toolTrail(w.Tools, tool)
 		w.Agents += sendsAgent(tool)
 		w.Tool, w.Running, w.Ms, w.To = tool, true, 0, 0
 		w.Thinking, w.Thought = 0, ""

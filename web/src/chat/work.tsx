@@ -175,7 +175,8 @@ type Card = { step: Step; el: HTMLElement; open: boolean; over?: Over };
 export function WorkLine({ channel, n, session, work, did, span, may, esc, writing, can = CAN_ALL, stop, away: givenAway }: { channel: string; n: number; session: string; work?: Work; did?: Did; span?: { from: number; to: number }; may: boolean; esc?: boolean; writing?: boolean; can?: Can; stop?: () => Promise<unknown>; away?: AwayPlace }) {
   useLang();
   // Its session where its record is here; none else (nothing read or kept by it).
-  const rec = can.open ? session : null;
+  const full = useHostAccess();
+  const rec = can.open && full ? session : null;
   const cwd = useListRow(channel)?.cwd;
   const listedAway = useAway(channel, rec);
   const away = givenAway ?? listedAway;
@@ -187,12 +188,9 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   // (otae-c, 2026-12-07: what it is at between its steps, the line kept as it was).
   const thinking = running ? (work?.thinking ?? 0) : 0;
   const thinksOn = !!thinking && steps > 0;
-  // Its steps are read from the agent's own record: a non-guest's (docs/api.md "身份"); a guest's
-  // line says what it did, not opened. Its turn is stopped by one of the channel's people (may),
-  // a guest too.
-  const full = useHostAccess();
+  // Reading a record requires host access. Channel members can still stop a turn.
   // Nothing to open till it has done a step: before that it only says it is being reached (kumo, 2026-11-24).
-  const opens = !!rec && full && from !== undefined && (steps > 0 || !!span);
+  const opens = !!rec && from !== undefined && (steps > 0 || !!span);
   const open = useOpen(channel, n) && opens;
   // Once the record's end is known, use it instead of the live tool count, which can differ
   // from what was recorded. This also bounds steps already cached while the work was live.
@@ -210,10 +208,9 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
     return () => clearTimeout(id);
   }, [reached, began, work?.running, work?.steps]);
   const reveal = useRef<HTMLDivElement>(null);
-  // Its record not read (a node's that does not give it: an older one, gone, offline) and none
-  // of it here, its work done: the line what its message says, as one whose record is not here
-  // (Told).
+  // A failed record request must leave the channel summary usable and retryable.
   const [unread, setUnread] = useState(false);
+  const [attempt, retry] = useState(0);
   const limit = work && end === undefined ? Math.max(steps, 1) : undefined;
   // The line and its expanded list read the same summaries. Opening or filtering the list
   // fetches no step body; once idle, only a single-step button or list rows in view are prefetched.
@@ -222,9 +219,9 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
     if (whole && !running) return;
     let active = true;
     void readSteps(session, from, end, work && end === undefined ? steps : undefined)
-      .catch(() => { if (active) setUnread(true); });
+      .then(() => { if (active) setUnread(false); }, () => { if (active) setUnread(true); });
     return () => { active = false; };
-  }, [opens, open, session, from, steps, running, end, thinking, whole]);
+  }, [opens, open, session, from, steps, running, end, thinking, whole, attempt]);
   const recorded = useMemo(() => (end === undefined ? blocks : blocks?.filter((b) => parseInt(b.at) < end)), [blocks, end]);
   const all = useMemo(() => (recorded ? allStepsOf(recorded, running, limit) : undefined), [recorded, running, limit]);
   useEffect(() => {
@@ -358,6 +355,10 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   const compacting = running && since >= 0;
   const compacted = useMemo(() => (recorded ?? []).filter((b) => b.kind === "system" && b.event === "compact"), [recorded]);
   const parts = did && !work ? didParts(did) : [];
+  if (work?.steps && (!rec || (unread && !runs.length))) {
+    return <ChannelSteps channel={channel} n={n} work={work} away={away} retry={rec ? () => retry((x) => x + 1) : undefined}
+      stopKey={may && can.stop && running && <StopKey session={session} esc={esc} stop={stop} />} />;
+  }
   if (!rec || (unread && !running && !blocks?.length)) return <Told away={away} work={work} parts={parts} did={!!did} writing={writing} reached={reached} stopKey={may && can.stop && <StopKey session={session} esc={esc} stop={stop} />} />;
   // An older message's span read and nothing in it: no line; if remembered non-empty while still
   // loading, hold its single header row so late span hydration does not shift rows below it.
@@ -507,10 +508,55 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   );
 }
 
-/** A line whose steps are not in a record here (WorkLine, can none): what its message says. Its
- *  work: what it is at now, as WorkLine says it; done, its last call's icon, how many steps and how
- *  long. did (parts): what an older message (or one told whole) says was done before it, as
- *  WorkLine says that. Being written with no work yet: the line is only where its stop key is. */
+/** Channel messages announce tool names even when the session record is private.
+ *  Older peers only announce the latest name. Keep its actual step number. */
+function ChannelSteps({ channel, n, work, away, retry, stopKey }: { channel: string; n: number; work: Work; away?: AwayPlace; retry?: () => void; stopKey: ReactNode }) {
+  const open = useOpen(channel, n);
+  const names = !open ? [] : work.tools ? work.tools.split(" ").slice(-work.steps) : work.tool ? [work.tool] : [];
+  const thinking = work.running && work.thinking;
+  return (
+    <div className="min-w-0 text-sm text-ink-3">
+      <div data-copy className="flex h-7 min-w-0 items-center gap-1.5 pointer-coarse:h-9">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(channel, n, !open)} className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left hover:text-ink-2">
+          <ChevronRight size={13} aria-hidden className={cn("shrink-0 text-ink-4", open && "rotate-90")} />
+          {away && <Where place={away} short />}
+          <span className="shrink-0 tabular-nums">{t("work.steps", { n: work.steps })}</span>
+          {thinking ? <Thinking since={thinking} /> : work.tool && (
+            <>
+              <KindIcon kind={kindOf(work.tool)} shell={isShell(work.tool)} />
+              <span className="truncate text-ink-2">{work.tool}</span>
+            </>
+          )}
+          {work.running && !!work.at && <Elapsed since={work.at} />}
+          {!!work.agents && <span className="shrink-0">{t("work.agents", { n: work.agents })}</span>}
+          {!work.running && !!work.ms && <span className="ml-auto shrink-0 tabular-nums">{tookWords(work.ms)}</span>}
+        </button>
+        {stopKey}
+      </div>
+      {open && (
+        <div className="ml-[3px] border-l border-edge pl-3">
+          <div className="flex max-h-56 flex-col-reverse overflow-y-auto overscroll-contain pointer-coarse:max-h-72">
+            <div className="shrink-0">
+              {names.map((name, i) => (
+                <div key={work.steps - names.length + i} className="flex h-7 items-center gap-1.5 pointer-coarse:h-9">
+                  <span className="text-xs text-ink-4 tabular-nums">{work.steps - names.length + i + 1}</span>
+                  <KindIcon kind={kindOf(name)} shell={isShell(name)} />
+                  <span className="truncate text-ink-2">{name}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 py-1 text-xs">
+            {retry ? <button type="button" onClick={retry} className="cursor-pointer hover:text-ink">{t("work.retryRecord")}</button> : t("work.privateRecord")}
+            <button type="button" className="cursor-pointer hover:text-ink" onClick={() => setOpen(channel, n, false)}>{t("nav.less")}</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A legacy activity summary, or a channel message before its first tool call. */
 function Told({ away, work: given, parts, did, writing, reached, stopKey }: { away?: AwayPlace; work?: Work; parts: string[]; did: boolean; writing?: boolean; reached: boolean; stopKey: ReactNode }) {
   if (!given && did) {
     if (!parts.length) return null;
@@ -527,38 +573,22 @@ function Told({ away, work: given, parts, did, writing, reached, stopKey }: { aw
   }
   const work: Work = given ?? { steps: 0, running: false, from: 0 };
   const going = work.running || !!writing;
-  if (!going && !work.steps) return null;
-  const idle = going && !work.steps;
-  const thinking = work.running && !work.steps ? (work.thinking ?? 0) : 0;
+  if (!going) return null;
   return (
-    <div data-copy className={cn("flex min-w-0 items-center gap-1.5 text-sm text-ink-3 select-none", idle ? "h-(--body-line)" : "h-7 pointer-coarse:h-9")}>
+    <div data-copy className="flex h-(--body-line) min-w-0 items-center gap-1.5 text-sm text-ink-3 select-none">
       {away && <Where place={away} short />}
-      {!!thinking && <Thinking since={thinking} thought={work.thought} />}
-      {work.running && !work.steps && !thinking && (
+      {work.running && (work.thinking ? (
+        <>
+          <Thinking since={work.thinking} thought={work.thought} />
+          <Elapsed since={work.thinking} />
+        </>
+      ) : (
         <span key={reached ? "r" : "c"} className="g-fade flex shrink-0 items-center gap-1.5">
           {reached ? <KindIcon kind="thinking" /> : <Plug size={14} aria-hidden className="shrink-0 text-ink-3" />}
           {reached ? t("work.thinking") : t("work.reaching")}
         </span>
-      )}
-      {!!work.steps && work.running && !!work.thinking ? (
-        <span key="think" className="g-fade flex min-w-0 items-center gap-1.5">
-          <KindIcon kind="thinking" />
-          <span className="g-breathe shrink-0 text-ink-2">{t("work.thinking")}</span>
-        </span>
-      ) : (
-        !!work.steps &&
-        work.tool && (
-          <span key={work.running ? `t${work.steps}` : "d"} className="g-fade flex min-w-0 items-center gap-1.5">
-            <KindIcon kind={kindOf(work.tool)} shell={isShell(work.tool)} />
-            {work.running && <span className="min-w-0 truncate text-ink-2">{work.tool}</span>}
-          </span>
-        )
-      )}
-      {!work.running && !!work.steps && <span className="shrink-0 tabular-nums">{t("work.steps", { n: work.steps })}</span>}
-      {!!work.agents && <span className="shrink-0 text-xs tabular-nums">{t("work.agents", { n: work.agents })}</span>}
-      {!work.running && !!work.ms && <span className="ml-auto shrink-0 pl-2 text-xs text-ink-4 tabular-nums">{tookWords(work.ms)}</span>}
-      {work.running && (thinking ? <Elapsed key="think" since={thinking} /> : !!work.steps && !!work.at && <Elapsed since={work.at} />)}
-      {going && stopKey}
+      ))}
+      {stopKey}
     </div>
   );
 }

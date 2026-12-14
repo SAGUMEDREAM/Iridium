@@ -41,6 +41,9 @@ func workElement(w *channel.Work) string {
 	if w.Tool != "" {
 		kv = append(kv, "tool", w.Tool)
 	}
+	if w.Tools != "" && w.Tools != w.Tool {
+		kv = append(kv, "tools", w.Tools)
+	}
 	num := func(k string, n int64) {
 		if n != 0 {
 			kv = append(kv, k, strconv.FormatInt(n, 10))
