@@ -1130,6 +1130,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
               {(m.wait || m.buttons?.length) && (
                 <ReplyActions
                   channel={channel}
+                  author={agentID(a)}
                   wait={m.wait}
                   buttons={m.buttons}
                   active={!!activeActions?.has(m.n)}

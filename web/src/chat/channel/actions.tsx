@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Check, CornerDownRight, LoaderCircle, LockKeyhole } from "lucide-react";
 import { useState } from "react";
 import { api, type ReplyButton, type WaitNote, type WaitWho } from "../../api/client";
-import type { Color } from "../../api/types.gen";
+import type { ChannelMembers, Color } from "../../api/types.gen";
 import { Marked, useAgentColor } from "../../colors";
 import { secretsQ, useMe } from "../../data";
 import { t } from "../../i18n";
@@ -15,7 +15,8 @@ import { errText, toast } from "../../toast";
 import { cn, needForMe, Tip } from "../../ui";
 import { who } from "../../who";
 import { MemberFace } from "./face";
-import type { AgentRow } from "./lib";
+import { nickSpans, type AgentRow } from "./lib";
+import { fromOf, wakesFor } from "./scripts";
 
 function WaitTargetTag({ target, agents }: { target: WaitWho; agents: AgentRow[] }) {
   const isAgentTarget = target.kind === "agent";
@@ -57,6 +58,7 @@ function WaitTargetTag({ target, agents }: { target: WaitWho; agents: AgentRow[]
 
 export function ReplyActions({
   channel,
+  author,
   wait,
   buttons,
   active,
@@ -64,6 +66,7 @@ export function ReplyActions({
   agents,
 }: {
   channel: string;
+  author: string;
   wait?: WaitNote;
   buttons?: ReplyButton[];
   active: boolean;
@@ -92,14 +95,24 @@ export function ReplyActions({
     (needForMe(row, viewer) ||
       (!!viewer && targets.some((x) => x.kind !== "agent" && x.id === viewer)));
 
+  // Read the current subscription at click time. A linked agent may have
+  // no local session row, so address the button's author by full member ID.
+  const post = async (text: string) => {
+    const members = await qc.ensureQueryData<ChannelMembers>({ queryKey: ["members", channel], queryFn: () => api.members(channel) });
+    const target = members.members.find((m) => m.member === author);
+    const nick = target?.nick || target?.name;
+    const mention = target && !wakesFor(fromOf(target.on ?? []), members.me ?? viewer) && !(nick && nickSpans(text, [nick]).length);
+    const go = () => mention ? api.command(channel, author, text) : api.send(channel, text);
+    await (row?.needs ? optimisticClearNeed(channel, go) : go());
+  };
+
   const sendReply = async (idx: number, b: ReplyButton) => {
     if (!may || !active || sendingIdx !== null || sentIdx !== null) return;
     const text = (b.text || b.label).trim();
     if (!text) return;
     setSendingIdx(idx);
     try {
-      const go = () => api.send(channel, text);
-      await (row?.needs ? optimisticClearNeed(channel, go) : go());
+      await post(text);
       setSentIdx(idx);
     } catch (e) {
       toast(t("err.action"), { error: true, description: errText(e) });
@@ -120,9 +133,7 @@ export function ReplyActions({
       setSecretVal("");
       setOpenSecret(null);
       setStoredSecrets((prev) => ({ ...prev, [idx]: true }));
-      const notice = t("reply.secretStored", { name });
-      const go = () => api.send(channel, notice);
-      await (row?.needs ? optimisticClearNeed(channel, go) : go());
+      await post(t("reply.secretStored", { name }));
     } catch (e) {
       toast(t("err.secret"), { error: true, description: errText(e) });
     } finally {

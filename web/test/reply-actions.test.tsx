@@ -57,6 +57,7 @@ describe("msgOf wait & buttons parsing", () => {
 describe("ReplyActions", () => {
   test("send button posts text and secret button stores credential without leaking value in chat", async () => {
     const sendSpy = vi.spyOn(api, "send").mockResolvedValue({ input: "in1", seq: 10 });
+    vi.spyOn(api, "members").mockResolvedValue({ channel: "ch1", joined: true, apps: [], logins: [], me: "home/kumo", members: [{ member: "home/agent:s1", on: [{ message: { from: ["home/*"] } }] }] });
     const secretSpy = vi.spyOn(api, "putSecret").mockResolvedValue({ name: "CF_TOKEN", glimpse: "supe…23", created: 0 } as never);
     vi.spyOn(api, "me").mockResolvedValue({ id: "home/kumo", name: "kumo", host: true } as never);
     setCarried("list", [
@@ -65,6 +66,7 @@ describe("ReplyActions", () => {
 
     const { host, unmount } = mount(
       <ReplyActions
+        author="home/agent:s1"
         channel="ch1"
         active
         may
@@ -129,10 +131,29 @@ describe("ReplyActions", () => {
     unmount();
   });
 
+  test("a quick reply wakes the linked author by ID only when needed", async () => {
+    const send = vi.spyOn(api, "send").mockResolvedValue({ input: "in1" });
+    const author = "peer/agent:s1";
+    vi.spyOn(api, "members").mockResolvedValue({
+      channel: "ch3", joined: true, apps: [], logins: [], me: "home/kumo",
+      members: [{ member: author, nick: "Alpha", on: [{ message: { from: ["home/other"] } }] }],
+    });
+    for (const text of ["Yes & go", "@Alpha go"]) {
+      const { host, unmount } = mount(
+        <ReplyActions channel="ch3" author={author} active may agents={[]} buttons={[{ type: "send", label: "Go", text }]} />,
+      );
+      await act(async () => host.querySelector("button")!.click());
+      unmount();
+    }
+    expect(send.mock.calls[0]?.[5]).toBe('<at id="peer/agent:s1"/> Yes &amp; go');
+    expect(send).toHaveBeenLastCalledWith("ch3", "@Alpha go");
+  });
+
   test("agent handoff wait footer stays neutral with no human mark-done button", () => {
     setCarried("list", [{ id: "ch2", channel: true, status: "idle" }]);
     const { host, unmount } = mount(
       <ReplyActions
+        author="home/agent:s1"
         channel="ch2"
         active
         may
