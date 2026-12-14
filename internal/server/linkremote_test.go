@@ -1034,6 +1034,8 @@ func setupListPeer(t *testing.T) (*Server, *listPeer, satori.Caller) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Drain Gate.commitLocked's async OnTerminals -> terminalsChanged callback before replacing s.linkc.
+	synctest.Wait()
 	p := &listPeer{Client: s.linkc, app: info.ID, online: true}
 	s.linkc = p
 	login := s.meID()

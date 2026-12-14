@@ -91,6 +91,7 @@ var gatedUpgrades = []upgradeStep{
 	{"0.3.0-host-master", (*Server).upgradeHostMaster},
 	{"0.3.0-personal-computers", (*Server).upgradePersonalComputers},
 	{"0.3.0-unbind-computer-groups", (*Server).upgradeUnbindComputerGroups},
+	{"0.3.0-archive-released-peer-sessions", (*Server).upgradeArchiveReleasedPeerSessions},
 }
 
 // upgrade runs each step of list not yet done, in order.
@@ -1325,5 +1326,75 @@ func (s *Server) upgradeUnbindComputerGroups() error {
 		s.m.Refresh(moved)
 	}
 	s.logf("server: upgrade: %d computer-bound groups converted to unbound groups (%d channels updated)", len(at), len(moved))
+	return nil
+}
+
+// upgradeArchiveReleasedPeerSessions archives peer-started sessions already released via
+// linkPeer.Close (drove:<id>/<whose> present, no active held:<id>/*, no local channel) whose
+// shown=1 markers would otherwise keep occupying names in activeNames / name_pool (#172).
+func (s *Server) upgradeArchiveReleasedPeerSessions() error {
+	drove, err := s.st.KeptUnder("drove:")
+	if err != nil {
+		return err
+	}
+	if len(drove) == 0 {
+		return nil
+	}
+	vis, err := s.st.Visibility()
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	var hide []store.HideItem
+	var refreshed []string
+	archived := 0
+	for k, v := range drove {
+		if v == "" {
+			continue
+		}
+		rest := strings.TrimPrefix(k, "drove:")
+		id, _, ok := strings.Cut(rest, "/")
+		if !ok || id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if rem, _ := s.holdersOf(id); len(rem) > 0 {
+			continue
+		}
+		if s.ch != nil && len(s.ch.Of(id)) > 0 {
+			continue
+		}
+		if s.m != nil {
+			if st, err := s.m.State(id); err == nil {
+				if !st.Archived {
+					if err := s.m.ArchiveTree(context.Background(), id, true); err != nil {
+						return err
+					}
+					archived++
+				}
+				continue
+			}
+		}
+		matched := false
+		for vk, row := range vis {
+			if vk[1] == id && row.Shown {
+				hide = append(hide, store.HideItem{Agent: vk[0], Session: vk[1], Size: row.Size})
+				matched = true
+			}
+		}
+		if matched {
+			refreshed = append(refreshed, id)
+			archived++
+		}
+	}
+	if len(hide) > 0 {
+		if err := s.st.HideAll(hide); err != nil {
+			return err
+		}
+		if s.m != nil {
+			s.m.Refresh(refreshed)
+		}
+	}
+	s.logf("server: upgrade: %d released peer sessions archived", archived)
 	return nil
 }

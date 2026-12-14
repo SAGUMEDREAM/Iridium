@@ -432,6 +432,11 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 				break
 			}
 			here = o.Resume
+			if st.Archived {
+				if err := s.m.ArchiveTree(ctx, here, false); err != nil {
+					return "", err
+				}
+			}
 			if err := s.st.Keep(heldKey(here, app), session.HeldPeer); err != nil {
 				return "", err
 			}
@@ -537,8 +542,9 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 
 // Close: B has done with session id. For a session of this node's own (HeldOwn), only B's hold is
 // removed and the process is left untouched. For a session started for a linked Iridium, B's
-// release is noted under droveKey (for Open Resume) and its process stops only when no linked
-// Iridium holds id and id is in no local channel here.
+// release is noted under droveKey (for Open Resume) and the session is archived (stopping its
+// process and releasing its active name in name_pool) once no linked Iridium holds id and id is
+// in no local channel here.
 func (p linkPeer) Close(ctx context.Context, id string) error {
 	whose := p.whose()
 	forPeer, ok := p.s.heldValue(whose, id)
@@ -555,7 +561,11 @@ func (p linkPeer) Close(ctx context.Context, id string) error {
 		return err
 	}
 	if rem, _ := p.s.holdersOf(id); len(rem) == 0 && (p.s.ch == nil || len(p.s.ch.Of(id)) == 0) {
-		if err := p.s.ss.Stop(ctx, id); err != nil && !errors.Is(err, session.ErrNotLive) {
+		if p.s.m != nil {
+			if err := p.s.m.ArchiveTree(ctx, id, true); err != nil && !errors.Is(err, session.ErrNotFound) {
+				return err
+			}
+		} else if err := p.s.ss.Stop(ctx, id); err != nil && !errors.Is(err, session.ErrNotLive) {
 			return err
 		}
 	}

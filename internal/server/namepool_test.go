@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 )
 
 func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
@@ -159,5 +162,138 @@ func TestNamePoolCrossNodeRouting(t *testing.T) {
 	// 5. Unknown ?node= returns 422.
 	if code := b.do("web", "GET", "/v1/internal/utils/names?node=NoSuchNode", nil, nil); code != 422 {
 		t.Fatalf("unknown node status = %d, want 422", code)
+	}
+}
+
+// TestPeerCloseReleasesNamePoolAndResumeRestores verifies #172:
+// releasing a peer-started session via linkPeer.Close archives it on the hosting node so its
+// name is returned to name_pool, and resuming it via droveKey unarchives safely via restoreNames.
+func TestPeerCloseReleasesNamePoolAndResumeRestores(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	a.s.ch.GiveName = nil // use production name_pool auto-assignment on A
+
+	// Replace A's seeded pool with a single known name.
+	var pool api.NamePool
+	a.want(200, "socket", "GET", "/v1/internal/utils/names", nil, &pool)
+	all := make([]string, len(pool.Entries))
+	for i, e := range pool.Entries {
+		all[i] = e.Name
+	}
+	a.want(200, "socket", "DELETE", "/v1/internal/utils/names", api.NamePoolRemove{Names: all}, nil)
+	a.want(200, "socket", "POST", "/v1/internal/utils/names", api.NamePoolAdd{Names: []string{"SolePeerName"}}, nil)
+
+	rm, _ := pairBoth(t, a, b)
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
+	b.waitReply("web", ch, "ok: first")
+	own := b.agentOf(ch)
+
+	// Pull first remote agent from A; it draws SolePeerName from A's pool.
+	var ms api.ChannelMembers
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: rm.App}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session != "" && m.Session != own })
+	if i < 0 {
+		t.Fatalf("members after first add: %+v", ms.Members)
+	}
+	far1 := ms.Members[i].Session
+	if got := a.s.ch.Name(far1); got != "SolePeerName" {
+		t.Fatalf("far1 name on A = %q, want SolePeerName", got)
+	}
+	a.want(200, "socket", "GET", "/v1/internal/utils/names", nil, &pool)
+	if pool.Active != 1 || pool.Free != 0 {
+		t.Fatalf("pool while far1 active: %+v", pool)
+	}
+
+	// Remove far1 from B's last channel: linkPeer.Close must archive far1 on A and free SolePeerName.
+	b.want(200, "web", "DELETE", "/v1/internal/channels/"+ch+"/members/"+url.PathEscape(ident.AgentOf(b.s.self, far1)), nil, nil)
+	st1, err := a.s.m.State(far1)
+	if err != nil || !st1.Archived {
+		t.Fatalf("far1 on A after Close: archived=%v err=%v", st1.Archived, err)
+	}
+	a.want(200, "socket", "GET", "/v1/internal/utils/names", nil, &pool)
+	if pool.Active != 0 || pool.Free != 1 {
+		t.Fatalf("pool after far1 closed: active=%d free=%d", pool.Active, pool.Free)
+	}
+
+	// Pull a second remote agent from A: it must be able to reuse SolePeerName.
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: rm.App}, &ms)
+	j := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session != "" && m.Session != own && m.Session != far1 })
+	if j < 0 {
+		t.Fatalf("members after second add: %+v", ms.Members)
+	}
+	far2 := ms.Members[j].Session
+	if got := a.s.ch.Name(far2); got != "SolePeerName" {
+		t.Fatalf("far2 name on A = %q, want SolePeerName", got)
+	}
+
+	// Resume far1 via droveKey: must unarchive far1 and clear its conflicting SolePeerName via restoreNames.
+	resumed, err := rm.Open(t.Context(), sessions.Open{Resume: far1, Login: string(api.AgentClaude)})
+	if err != nil || resumed != far1 {
+		t.Fatalf("resume far1: resumed=%q err=%v", resumed, err)
+	}
+	st1, err = a.s.m.State(far1)
+	if err != nil || st1.Archived {
+		t.Fatalf("far1 on A after resume: archived=%v err=%v", st1.Archived, err)
+	}
+	if got := a.s.ch.Name(far2); got != "SolePeerName" {
+		t.Fatalf("far2 should keep SolePeerName, got %q", got)
+	}
+	if got := a.s.ch.Name(far1); got == "SolePeerName" {
+		t.Fatalf("resumed far1 should not duplicate active name SolePeerName")
+	}
+}
+
+// TestUpgradeArchiveReleasedPeerSessions verifies the one-shot upgrade step for #172 archives
+// already-leaked drove-only peer sessions while leaving held or local-channel sessions untouched.
+func TestUpgradeArchiveReleasedPeerSessions(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+
+	// 1. Leaked peer session: droveKey set, no heldKey, no local channel, shown=1, holds a name.
+	if _, err := l.s.st.Show(string(api.AgentClaude), "peer-leaked"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.s.ch.SetName("peer-leaked", "LeakedPoolName"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.s.st.Keep(droveKey("peer-leaked", "peerB"), "1"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Still-held peer session: droveKey + heldKey set, must stay shown=1.
+	if _, err := l.s.st.Show(string(api.AgentClaude), "peer-held"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.s.ch.SetName("peer-held", "HeldPoolName"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.s.st.Keep(droveKey("peer-held", "peerB"), "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.s.st.Keep(heldKey("peer-held", "peerC"), session.HeldPeer); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := l.s.upgradeArchiveReleasedPeerSessions(); err != nil {
+		t.Fatalf("upgradeArchiveReleasedPeerSessions: %v", err)
+	}
+
+	active, err := l.s.st.ActiveNames()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, a := range active {
+		names = append(names, a.Name)
+	}
+	if slices.Contains(names, "LeakedPoolName") {
+		t.Fatalf("expected LeakedPoolName to be freed, active=%v", names)
+	}
+	if !slices.Contains(names, "HeldPoolName") {
+		t.Fatalf("expected HeldPoolName to remain active, active=%v", names)
+	}
+	// Idempotent on second run.
+	if err := l.s.upgradeArchiveReleasedPeerSessions(); err != nil {
+		t.Fatalf("second upgradeArchiveReleasedPeerSessions: %v", err)
 	}
 }
