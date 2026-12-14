@@ -40,13 +40,13 @@ func (s *Server) syncRoutes(mux *http.ServeMux) {
 }
 
 // syncPut is PUT internal/apps/{id}/sync: 同步更新 with Iridium {id} (its app here) on or off. By one
-// not a guest here (panel): asked of that one, then kept here; by that Iridium itself (its link's
+// with Admin[Bash] here: asked of that one, then kept here; by that Iridium itself (its link's
 // TOKEN, the app {id}): kept here alone.
 func (s *Server) syncPut(w http.ResponseWriter, r *http.Request) {
 	c, app := callerOf(r), r.PathValue("id")
 	theirs := c.App == app && c.Login == "" && !c.byAgent()
-	if !theirs && !s.masterPerson(c) {
-		forbid(w, errMasterOnly)
+	if !theirs && !s.adminBash(c) {
+		forbid(w, errAdminBashOnly)
 		return
 	}
 	if info, ok := s.gate().Endpoint(app); !ok || info.Type != linkAppType {

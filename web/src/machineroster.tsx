@@ -8,7 +8,7 @@ import { ofWeb } from "./apps";
 import { isSeat } from "./chat/channel/setup";
 import { personPattern, useBinds, who } from "./who";
 import { useFolderColors } from "./colors";
-import { canUseAll, isMaster, useApps, useMachines, useMe } from "./data";
+import { canUseAll, useApps, useMachines, useMe } from "./data";
 import { AccessPopover, canEditAccess, grantOfTier, shownGroup, tierCaps, tierLabel, useAccessWrite, writeAccess } from "./guest";
 import { useGuilds } from "./guilds";
 import { t } from "./i18n";
@@ -66,8 +66,7 @@ export function MachineRoster({ machine }: { machine: string }) {
   if (!me) return null;
   const full = (l: Login) => me.node + "/" + l.id;
   const master = people.find((l) => l.master)?.id;
-  const owns = isMaster(me);
-  const manages = owns || !!me.admin;
+  const manages = !!me.admin;
   const label = (id: string) => people.find((l) => full(l) === id)?.name ?? id;
   const rows = people
     .filter((l) => !l.master && (l.admin || l.bash || l.all || l.guilds?.length))
@@ -155,9 +154,8 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
   const binds = useBinds();
   if (!me || !node || link.pairing) return null;
 
-  const owns = isMaster(me);
-  const manages = owns || !!me.admin;
-  const mayUser = owns || canUseAll(me);
+  const manages = !!me.admin;
+  const mayUser = canUseAll(me);
   const allGuilds = (guilds?.guilds ?? []).map((g) => shownGroup({ ...g, root: g.path }, colors, machines));
   const allowedGroups = (link.all ? allGuilds : allGuilds.filter((g) => link.groups?.includes(g.id))).filter((g) => mayUser || me.guilds?.includes(g.id));
   const users = data?.users ?? [];

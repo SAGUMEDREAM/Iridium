@@ -13,13 +13,13 @@ import (
 	"github.com/kumoSleeping/iridium/internal/installer"
 )
 
-// Host package installation and permanent storage cleanup belong to the host Master
-// (or local host entry) in person; delegated admins and agents never inherit maintenance.
+// Host package installation and permanent storage cleanup belong to Admin[Bash] (or the local
+// host) in person; agents never inherit maintenance.
 func (s *Server) maintenance(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
-		if !c.person() || !s.masterPerson(c) {
-			forbid(w, errMasterOnly)
+		if !c.person() || !s.adminBash(c) {
+			forbid(w, errAdminBashOnly)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")

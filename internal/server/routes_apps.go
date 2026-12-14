@@ -285,16 +285,19 @@ func (s *Server) bashPerson(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-var errMasterOnly = errors.New("only the host Master or local host may do this")
+var errAdminBashOnly = errors.New("only Admin[Bash] or the local host may do this")
 
-func (s *Server) masterPerson(c caller) bool {
-	return !c.byAgent() && (c.Host() || s.hostMaster(c.ID()))
+// adminBash: c is a person (not an agent) with host Admin[Bash]: the Master, the local host, or
+// one granted it.
+func (s *Server) adminBash(c caller) bool {
+	a := s.can(c.Identity, store.Host)
+	return !c.byAgent() && a.Admin && a.Bash
 }
 
-func (s *Server) masterOnly(h http.HandlerFunc) http.HandlerFunc {
+func (s *Server) adminBashOnly(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.masterPerson(callerOf(r)) {
-			forbid(w, errMasterOnly)
+		if !s.adminBash(callerOf(r)) {
+			forbid(w, errAdminBashOnly)
 			return
 		}
 		h(w, r)
@@ -503,7 +506,7 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 }
 
 // Managing an existing login can also give its holder's rights to another
-// device. An admin cannot issue for, or remove, a peer or the Master.
+// device. None may for the Master; for another admin, only Admin[Bash].
 func (s *Server) managesLogin(c caller, login string) bool {
 	if !s.panel(c) {
 		return false
@@ -513,7 +516,7 @@ func (s *Server) managesLogin(c caller, login string) bool {
 		return false
 	}
 	who := s.personID(login)
-	return who != m.Master && (!m.Users[who].Admin || m.Master != "" && m.Master == c.ID())
+	return who != m.Master && (!m.Users[who].Admin || s.adminBash(c))
 }
 
 // removeRef removes the app or login of this node ref (gate.Find's), or else the pending invite

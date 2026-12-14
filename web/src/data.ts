@@ -146,7 +146,8 @@ export const useMe = () =>
     },
   });
 
-export const isMaster = (me?: Me | null) => !!me?.local || !!me?.master;
+/** Admin[Bash]: the Master, the local host or one granted it (docs/access.md). */
+export const adminBash = (me?: Me | null) => !!(me?.admin && me?.bash);
 export const manages = (me?: Me | null) => !!me?.admin;
 export const canUseHost = (me?: Me | null) => !!me?.bash;
 export const canUseAll = (me?: Partial<Pick<Me, "all" | "admin" | "bash" | "master">> | null) => !!(me?.all || me?.admin || me?.bash || me?.master);

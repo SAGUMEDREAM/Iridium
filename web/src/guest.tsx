@@ -6,7 +6,7 @@ import { api } from "./api/client";
 import type { Color, Login, MachineGrant, Me, Session, Workspace } from "./api/types.gen";
 import { Face } from "./chat/channel/face";
 import { useFolderColors } from "./colors";
-import { canUseAll, isMaster, useApps, useMachines, useMe, useWorkspaces } from "./data";
+import { canUseAll, useApps, useMachines, useMe, useWorkspaces } from "./data";
 import { MainKey } from "./card";
 import { FolderMark } from "./groupcard";
 import type { FolderColors } from "./guilds";
@@ -151,7 +151,7 @@ export function tierCaps(g?: { master?: boolean; admin?: boolean; bash?: boolean
 
 export function canEditAccess(me: Me | null | undefined, who: string, target: { master?: boolean; bash?: boolean }) {
   if (!me || who === me.id || target.master) return false;
-  return isMaster(me) || (me.admin && (!target.bash || me.bash));
+  return !!me.admin && (!target.bash || !!me.bash);
 }
 
 function accessTierOptions(
@@ -159,9 +159,9 @@ function accessTierOptions(
   current: AccessTier | undefined,
   { wildcard, groups }: { wildcard?: boolean; groups?: Shown[] },
 ): { value: AccessTier; label: string }[] {
-  const allowAdmin = !wildcard && (isMaster(me) || !!me?.admin);
-  const allowBash = allowAdmin && (isMaster(me) || !!me?.bash);
-  const allowUser = isMaster(me) || canUseAll(me);
+  const allowAdmin = !wildcard && !!me?.admin;
+  const allowBash = allowAdmin && !!me?.bash;
+  const allowUser = canUseAll(me);
   const options: { value: AccessTier; label: string }[] = [];
   if (allowBash) options.push({ value: "admin_bash", label: t("access.adminBash") });
   if (allowAdmin) options.push({ value: "admin", label: t("access.admin") });

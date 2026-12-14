@@ -6,7 +6,7 @@ import { ChevronRight, LoaderCircle, LogOut, MonitorDown, RefreshCw, Share, Squa
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api/client";
 import type { UpdateState } from "./api/types.gen";
-import { isMaster, useMe, useSettings, useUpdate } from "./data";
+import { adminBash, useMe, useSettings, useUpdate } from "./data";
 import { t, useLang } from "./i18n";
 import { install, useInstall } from "./install";
 import { Field, FIELD_LINE, Item } from "./rows";
@@ -122,7 +122,7 @@ export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolea
             <div className="h-full bg-ink-3 transition-[width] duration-300 ease-out" style={{ width: `${pct}%` }} />
           </div>
         )}
-        <UpdateAsk u={u} anchor={keyEl} open={ask} close={() => setAsk(false)} may={isMaster(me)} />
+        <UpdateAsk u={u} anchor={keyEl} open={ask} close={() => setAsk(false)} may={adminBash(me)} />
       </div>
     );
   }
