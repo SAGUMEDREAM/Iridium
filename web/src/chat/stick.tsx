@@ -35,7 +35,7 @@ const anchors = () => typeof CSS !== "undefined" && CSS.supports("overflow-ancho
 /** Only the separate transcript viewer remembers its scroll position. */
 type Place = { top: number | null };
 
-type Chat = { toEnd(): void; letGo(): void; expandDown(): void; anchor(row: HTMLElement): void; align(row: HTMLElement, done: boolean): void; bottomOf(row: HTMLElement): number | undefined; rests(): boolean; down(by: number): void };
+type Chat = { toEnd(): void; letGo(): void; expandDown(): void; anchor(row: HTMLElement, up: boolean): void; align(row: HTMLElement, done: boolean): void; bottomOf(row: HTMLElement): number | undefined; rests(): boolean; down(by: number): void };
 const chats = new WeakMap<HTMLElement, Chat>();
 /** A message sent from here: the chat follows again, to its end. */
 export const toEnd = (el: HTMLElement | null) => el && chats.get(el)?.toEnd();
@@ -60,12 +60,22 @@ export function anchorWork(row: HTMLElement, opening: boolean) {
   const pad = getComputedStyle(el);
   const above = box.top - pane.top - parseFloat(pad.paddingTop || "0");
   const below = pane.bottom - box.bottom - parseFloat(pad.paddingBottom || "0");
-  if (opening && !box.height) row.toggleAttribute("data-up", above > below);
-  // The reader scrolled back to the heading of a long list. Collapse
-  // toward that heading instead of following the footer off screen.
-  if (!opening && workBottom(row) === undefined && below < -1 && above >= -1) row.removeAttribute("data-up");
-  if (row.hasAttribute("data-up")) chats.get(el)?.anchor(row);
-  else if (opening) expandDown(el);
+  // Keep the direction for the entire gesture, including a reversal
+  // while the row is between frames. Near the midpoint prefer the same
+  // edge as the previous press to avoid changing the target under it.
+  const chat = chats.get(el);
+  const active = row.hasAttribute("data-folding");
+  if (!active) {
+    const margin = row.previousElementSibling?.getBoundingClientRect().height ?? 0;
+    if (opening && (!row.hasAttribute("data-direction") || Math.abs(above - below) > margin)) {
+      row.toggleAttribute("data-up", above > below);
+      row.setAttribute("data-direction", "");
+    }
+    if (!opening && below < -1 && above >= -1) row.removeAttribute("data-up");
+  }
+  const up = row.hasAttribute("data-up");
+  if (!up && opening) expandDown(el);
+  chat?.anchor(row, up);
 }
 /** Commit the reveal and its reading position in the same frame. */
 export function alignWork(row: HTMLElement, done: boolean) {
@@ -223,7 +233,7 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
   const told = useRef(onFollow);
   told.current = onFollow;
   const syncAway = (el: HTMLElement) => setAway(!s.following && maxOf(el) - el.scrollTop > AWAY);
-  const anchor = useRef<{ row: HTMLElement; bottom: number } | null>(null);
+  const anchor = useRef<{ row: HTMLElement; edge: "top" | "bottom"; at: number } | null>(null);
   // When the conversation is shorter than the pane, its unused space
   // becomes scrollable while the work above the pressed line is open.
   const space = useRef<HTMLElement | null>(null);
@@ -232,7 +242,10 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
     list.current?.style.removeProperty("--work-space");
     space.current = null;
   };
-  const release = () => { anchor.current = null; };
+  const release = () => {
+    if (anchor.current && list.current && s.native && !s.following) list.current.style.overflowAnchor = "";
+    anchor.current = null;
+  };
   const leave = () => {
     release();
     s.expanded = false;
@@ -328,7 +341,7 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
         s.foot = footOf(el.firstElementChild);
         if (s.foot) s.foot.top = el.scrollTop;
       }
-    } else if (was === tail) return;
+    } else if (was === tail || anchor.current?.row.isConnected) return;
     else {
       s.live = true;
       if (!s.following) atFoot(el) ? follow() : setFresh(true);
@@ -351,14 +364,17 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
       if (done && space.current === row && !row.hasAttribute("data-open")) clearSpace();
       const lock = anchor.current;
       if (lock?.row !== row) return;
-      const delta = row.getBoundingClientRect().bottom - lock.bottom;
+      const delta = row.getBoundingClientRect()[lock.edge] - lock.at;
       if (Math.abs(delta) >= 0.5) put(el, el.scrollTop + delta);
       if (!done) return;
       release();
       s.foot = footOf(el.firstElementChild);
       mark(el);
-      if (!s.following) syncAway(el);
-      else if (!atFoot(el)) run();
+      // A fold owns its edge until the last frame. Never schedule a
+      // second movement to the foot after placing the pressed control.
+      if (s.following && !atFoot(el)) expandDownSelf();
+      else if (s.expanded && !row.hasAttribute("data-open") && atFoot(el)) follow();
+      else if (!s.following) syncAway(el);
     };
     const ro = new ResizeObserver(() => {
       const paneChanged = el.clientHeight !== s.pane;
@@ -399,12 +415,13 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
       toEnd: () => goDown("send"),
       letGo: leave,
       expandDown: expandDownSelf,
-      bottomOf: (row) => anchor.current?.row === row ? anchor.current.bottom : undefined,
+      bottomOf: (row) => anchor.current?.row === row && anchor.current.edge === "bottom" ? anchor.current.at : undefined,
       align,
-      anchor: (row) => {
+      anchor: (row, up) => {
         stop();
+        el.style.overflowAnchor = "none";
         const column = el.firstElementChild;
-        if (column && !space.current && !row.hasAttribute("data-open") && el.scrollHeight <= el.clientHeight) {
+        if (up && column && !space.current && !row.hasAttribute("data-open") && el.scrollHeight <= el.clientHeight) {
           const end = el.getBoundingClientRect().top + el.clientHeight - parseFloat(getComputedStyle(el).paddingBottom || "0");
           const free = end - column.getBoundingClientRect().bottom;
           if (free > 0.5) {
@@ -412,7 +429,10 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
             el.style.setProperty("--work-space", free + "px");
           }
         }
-        if (anchor.current?.row !== row) anchor.current = { row, bottom: row.getBoundingClientRect().bottom };
+        const edge = up ? "bottom" : "top";
+        if (anchor.current?.row !== row || anchor.current.edge !== edge) {
+          anchor.current = { row, edge, at: row.getBoundingClientRect()[edge] };
+        }
       },
       rests: () => s.following && !s.frame && atFoot(el),
       down: (by) => (leave(), put(el, Math.max(0, el.scrollTop - by)), syncAway(el)),
@@ -467,6 +487,10 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
   }, []);
 
   const scrolled = () => {
+    if (anchor.current) {
+      if (anchor.current.row.isConnected) return;
+      release();
+    }
     const el = list.current!;
     keep(el);
     // The scrollbar dragged up lets go; the end reached again, by any way, follows.

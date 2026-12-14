@@ -50,7 +50,7 @@ import { isOpen, WorkLine } from "../work";
 import { agentRow, askQueue, atWords, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Did, type Msg, type Work, eventParts, eventBy, eventSelf, isEvent, personName, type EventWords } from "./lib";
 import { channelLog } from "./log";
 import { contentKey, preparedHeight, usePrepareRows } from "./prepare";
-import { doneBefore, openAsks, readMarks, type Group, type Person } from "./rows";
+import { doneBefore, openAsks, readMarks, workRuns, type Group, type Person } from "./rows";
 import { lendActs } from "./menu";
 import { appsNamed, useRecvLabel } from "./recv";
 import { fromOf, wakesFor } from "./scripts";
@@ -1040,6 +1040,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   const agent = now?.agent ?? listed?.agent;
   // Where its words' files and its record are: its session's, here; another Iridium's, the
   // channel's (its files by the channel, through its node; its record not here).
+  const work = workRuns(msgs);
   const own = far ? channel : a.session;
   const senderNick = useNodeName(row ?? listed ?? { member: agentID(a), node: a.node }, now?.nick || a.nick);
   return (
@@ -1113,7 +1114,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
                   )}
                 </Foldable>
               )}
-              {m.work && line({ work: m.work })}
+              {work.has(m.n) && line({ work: work.get(m.n) })}
               {(m.wait || m.buttons?.length) && (
                 <ReplyActions
                   channel={channel}

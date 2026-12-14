@@ -6,7 +6,7 @@ import type { ChannelMessage, ChannelPage } from "../src/api/client";
 import type { Sent } from "../src/chats";
 import { msgOf } from "../src/chat/channel/lib";
 import { ChannelLog } from "../src/chat/channel/log";
-import { doneBefore, grouped, ordered } from "../src/chat/channel/rows";
+import { doneBefore, grouped, ordered, workRuns } from "../src/chat/channel/rows";
 
 // This Iridium's node (Me.node): its agents "home/agent:<session>".
 
@@ -229,4 +229,16 @@ describe("runs in time", () => {
     const g = grouped(ordered([at(person(1), T0), at(person(2, "hi", "in-x"), T0 + 20 * MIN)].map((m) => msgOf(m)!), placed, []), mine);
     expect(g.map((x) => x.lines.length)).toEqual([2]);
   });
+});
+
+test("adjacent continuation after a restart shares one work span and preserves message identities", () => {
+  const progress = msgOf(agent(7, "s", 'Checking<iridium:work steps="4" from="10" at="1000"/>', { kind: "progress" }))!;
+  const rest = msgOf(agent(8, "s", '<iridium:work steps="2" from="40" to="80" at="1500" ms="300"/>', { kind: "work" }))!;
+  const runs = workRuns([progress, rest]);
+  expect([...runs.keys()]).toEqual([8]);
+  expect(runs.get(8)).toMatchObject({ from: 10, to: 80, ms: 800 });
+  expect(progress.work?.to).toBeUndefined();
+  expect(rest.work?.from).toBe(40);
+  expect(workRuns([{ ...progress, work: { ...progress.work!, to: 40 } }, rest]).size).toBe(2);
+  expect(workRuns([progress, { ...rest, n: 9 }]).size).toBe(2);
 });

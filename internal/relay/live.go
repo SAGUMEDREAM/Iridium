@@ -52,6 +52,7 @@ type saying struct {
 	// carrier: the message of this turn that carries the work now (the last it said, or one of
 	// no words), 0 none yet.
 	carrier int64
+	resumed int64 // carrier whose steps may have continued during a restart
 	// last: the words of the last message it said in this turn.
 	last string
 	// pre: the message made as its turn began, of no words and no work yet: its first words are
@@ -95,11 +96,63 @@ func (r *Relay) turnOf(id, turn, origin string) *saying {
 	if st != nil && turn != "" && st.turn != "" && st.turn != turn {
 		r.rest(id, origin)
 	}
+	fresh := st == nil
 	st = r.sayingOf(id)
+	if fresh {
+		r.resumeWork(id, turn, st)
+	}
 	if st.turn == "" {
 		st.turn = turn
 	}
 	return st
+}
+
+// A holder continuing its turn emits no new TurnStart. Its process-local
+// turn ID has changed, but the router still knows the outstanding call.
+// SettleLive cleared Running without stamping an end or duration.
+func (r *Relay) resumeWork(id, turn string, st *saying) {
+	if r.log == nil || r.route == nil {
+		return
+	}
+	call, ok := r.route.Missed(id)
+	if !ok || call.Ir != "" || !r.log.In(call.Channel, id) {
+		return
+	}
+	current, ok := r.route.Of(id, turn)
+	if !ok || current.ID != call.ID {
+		return
+	}
+	var before int64
+	for {
+		page, err := r.log.List(call.Channel, before, -1, 100)
+		if err != nil || len(page) == 0 {
+			return
+		}
+		for i := len(page) - 1; i >= 0; i-- {
+			m := page[i]
+			if m.Seq <= call.Seq {
+				return
+			}
+			if m.D.Session != id || (m.Kind != channel.KindSaid && m.Kind != channel.KindWork) || m.D.Sent {
+				continue
+			}
+			w := m.D.Work
+			if w == nil || w.Running || w.To != 0 || w.Ms != 0 || m.D.Final {
+				return
+			}
+			if m.Kind == channel.KindSaid && (!call.Spoke || m.D.To != call.Line) {
+				return
+			}
+			st.ch, st.input, st.from, st.hasFrom = call.Channel, call.Input, w.From, true
+			if m.Kind == channel.KindWork && w.Steps == 0 {
+				st.pre = m.Seq
+				return
+			}
+			st.carrier, st.resumed, st.last = m.Seq, m.Seq, m.Text
+			return
+		}
+		before = page[0].Seq
+	}
 }
 
 // where is the channel what id's agent writes in its turn is written in (routeOf); "" none.
@@ -150,17 +203,18 @@ func (r *Relay) toolFrom(id, tool string) int64 {
 
 // settle: the work message seq of st's channel carries is done, at id's record's end.
 func (r *Relay) settle(id string, st *saying, seq int64, origin string) {
-	r.settleAt(id, st.ch, seq, r.endOf(id), origin)
+	r.settleAt(id, st, seq, r.endOf(id), origin)
 }
 
 // settleAt ends the work on message seq of channel ch with To capped at to (endOf(id) when to
 // is 0; none, left open, when it is below).
-func (r *Relay) settleAt(id, ch string, seq, to int64, origin string) {
+func (r *Relay) settleAt(id string, st *saying, seq, to int64, origin string) {
+	ch := st.ch
 	if seq == 0 || ch == "" {
 		return
 	}
 	cur, ok := r.log.Get(ch, seq)
-	if !ok || cur.D.Work == nil || !cur.D.Work.Running {
+	if !ok || cur.D.Work == nil || (!cur.D.Work.Running && st.resumed != seq) {
 		return
 	}
 	switch {
@@ -169,7 +223,16 @@ func (r *Relay) settleAt(id, ch string, seq, to int64, origin string) {
 	case to == 0:
 		to = r.endOf(id)
 	}
+	var n, agents int
+	var last string
+	var counted bool
+	if st.resumed == seq && to > cur.D.Work.From {
+		n, agents, last, counted = r.countCalls(id, cur.D.Work.From, to, true)
+	}
 	if m, ok := r.log.SetWork(ch, seq, func(w *channel.Work) {
+		if counted {
+			w.Steps, w.Agents, w.Tool = n, agents, last
+		}
 		w.Running = false
 		w.Thinking, w.Thought = 0, ""
 		if w.At != 0 {
@@ -181,24 +244,39 @@ func (r *Relay) settleAt(id, ch string, seq, to int64, origin string) {
 	}
 }
 
-// calls are the tool calls in session id's record in [from, to) as far as its latest page shows:
-// how many, how many of them sent a subagent off, the last one's name. ok: the page reaches from
-// (a turn longer than that page is not counted).
-func (r *Relay) calls(id string, from, to int64) (n, agents int, last string, ok bool) {
-	p, err := r.ss.Messages(id, -1, -1, api.RecordView{})
-	if err != nil || p.Start > from {
-		return 0, 0, "", false
-	}
-	for _, b := range p.Blocks {
-		line, _, _ := strings.Cut(b.At, ".")
-		at, err := strconv.ParseInt(line, 10, 64)
-		if err == nil && b.Kind == api.BlockKindTool && at >= from && at < to {
-			n++
-			agents += sendsAgent(b.Name)
-			last = b.Name
+// Normally only inspect the latest page. On restart, replay may have
+// skipped a whole page of notifications. Walk backwards to the original
+// boundary and never replace a count with a partial result.
+func (r *Relay) countCalls(id string, from, to int64, recovered bool) (n, agents int, last string, ok bool) {
+	before := int64(-1)
+	for {
+		p, err := r.ss.Messages(id, before, -1, api.RecordView{Brief: recovered})
+		if err != nil || (before >= 0 && p.Start >= before) || (recovered && before < 0 && p.End < to) {
+			return 0, 0, "", false
 		}
+		for i := len(p.Blocks) - 1; i >= 0; i-- {
+			b := p.Blocks[i]
+			if b.Kind != api.BlockKindTool {
+				continue
+			}
+			line, _, _ := strings.Cut(b.At, ".")
+			at, err := strconv.ParseInt(line, 10, 64)
+			if err == nil && at >= from && at < to && (before < 0 || at < before) {
+				if n == 0 {
+					last = b.Name
+				}
+				n++
+				agents += sendsAgent(b.Name)
+			}
+		}
+		if p.Start <= from {
+			return n, agents, last, true
+		}
+		if !recovered || !p.More {
+			return 0, 0, "", false
+		}
+		before = p.Start
 	}
-	return n, agents, last, true
 }
 
 // unwritten: fewer than steps tool calls are in session id's record in [from, to) as far as its
@@ -207,7 +285,7 @@ func (r *Relay) unwritten(id string, from, to int64, steps int) bool {
 	if from <= 0 || steps <= 0 {
 		return false
 	}
-	n, _, _, ok := r.calls(id, from, to)
+	n, _, _, ok := r.countCalls(id, from, to, false)
 	return ok && n < steps
 }
 
@@ -234,7 +312,7 @@ func (r *Relay) closeOpen(id string, before int64, origin string) {
 	if !ok || cur.D.Work == nil || cur.D.Work.Running || cur.D.Work.To != 0 || before < cur.D.Work.From {
 		return
 	}
-	n, agents, last, counted := r.calls(id, cur.D.Work.From, before)
+	n, agents, last, counted := r.countCalls(id, cur.D.Work.From, before, false)
 	if counted && n == 0 && cur.Kind == channel.KindWork {
 		r.gone(o.ch, o.seq, origin)
 		return
@@ -274,7 +352,7 @@ func (r *Relay) userRecorded(id string, st *saying, input string, before, after 
 		}
 		return
 	}
-	r.settleAt(id, st.ch, st.carrier, before, origin)
+	r.settleAt(id, st, st.carrier, before, origin)
 	st.carrier = 0
 	if after > 0 {
 		st.from, st.hasFrom = after, true
@@ -628,7 +706,7 @@ func (r *Relay) rest(id, origin string) {
 			r.mu.Unlock()
 		}
 	}
-	r.settleAt(id, st.ch, st.carrier, to, origin)
+	r.settleAt(id, st, st.carrier, to, origin)
 	if st.pre != 0 {
 		r.gone(st.ch, st.pre, origin)
 	}

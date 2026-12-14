@@ -144,8 +144,8 @@ func (r *Relay) handle(n session.Notice) {
 		// closed before this turn's first message is made.
 		id := n.Session
 		r.answers.add(id, func() { r.turnBegan(id) })
-		st := r.turnOf(n.Session, n.Turn, n.From)
-		st.input = n.Input
+		st := r.sayingOf(n.Session)
+		st.turn, st.input = n.Turn, n.Input
 		if r.log != nil {
 			r.greet(n.Session, st, n.From)
 		}

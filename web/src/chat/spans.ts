@@ -50,7 +50,13 @@ export function readSteps(session: string, from: number, to?: number, want?: num
   if (to !== undefined && to !== it.to) {
     it.to = to;
     it.whole = it.next >= to;
-    if (it.whole) it.blocks = it.blocks.filter((b) => lineOf(b) < to);
+    if (it.whole) {
+      // A cached page may already cover the final boundary. Notify the
+      // open list even when no further request will complete.
+      it.blocks = it.blocks.filter((b) => lineOf(b) < to);
+      told();
+      notifySaved();
+    }
   }
   if (want !== undefined) it.want = Math.max(want, it.want ?? 0);
   if (it.coming) return it.coming;

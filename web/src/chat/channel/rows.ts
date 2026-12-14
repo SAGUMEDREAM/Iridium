@@ -4,7 +4,7 @@
 // under one head. The table that holds them is log.ts ChannelLog; the page only draws what it gives.
 import type { Ask } from "../../api/types.gen";
 import { agentID } from "../../who";
-import { isEvent, type Author, type Msg } from "./lib";
+import { isEvent, type Author, type Msg, type Work } from "./lib";
 
 /** A message as compared: one read again the same changes nothing. */
 const sig = (m: Msg) => JSON.stringify([m.n, m.text, m.files, m.time, m.author, m.kind, m.did, m.work, m.writing, m.event, m.src, m.quote, m.input, m.card, m.ask, m.answer, m.asked, m.wait, m.buttons]);
@@ -120,6 +120,31 @@ export function grouped<S>(lines: readonly Line<S>[], mine: (a: Person) => boole
     if (who !== "i") (run = who), (runT = t ?? runT);
   }
   return out;
+}
+
+/** Earlier relays could leave an interrupted span on a progress message
+ *  and put its continuation on the next, work-only message. Keep both
+ *  sequence numbers for jumps, but draw the full span on the last one. */
+export function workRuns(msgs: readonly Msg[]): Map<number, Work> {
+  const runs = new Map<number, Work>();
+  let prev: Msg | undefined;
+  for (const m of msgs) {
+    let w = m.work;
+    const last = prev && runs.get(prev.n);
+    if (prev && last && w && prev.n + 1 === m.n && m.kind === "work" && !m.text.trim() && !m.files.length &&
+        (prev.kind === "progress" || prev.kind === "work") &&
+        prev.author.kind === "agent" && m.author.kind === "agent" && agentID(prev.author) === agentID(m.author) &&
+        (prev.src?.session ?? prev.author.session) === (m.src?.session ?? m.author.session) &&
+        !last.to && !last.running && !last.ms && last.steps > 0 && w.from >= last.from && (w.running || (w.to ?? 0) > w.from)) {
+      runs.delete(prev.n);
+      w = { ...w, from: last.from, at: last.at, steps: last.steps + w.steps,
+        agents: (last.agents ?? 0) + (w.agents ?? 0),
+        ms: !w.running && last.at && w.at && w.at >= last.at && w.ms ? w.at - last.at + w.ms : w.ms };
+    }
+    if (w) runs.set(m.n, w);
+    prev = m;
+  }
+  return runs;
 }
 
 /** The messages whose count of what was done before them (did, as older messages say it) is the

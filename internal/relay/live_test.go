@@ -597,3 +597,34 @@ func TestLeaveMidTurnStopsAutoDelivery(t *testing.T) {
 		}
 	}
 }
+
+// A live turn can outlast a relay. The holder's record may have advanced
+// further than the notifications received on either side of the restart.
+func TestResumedWorkStaysWithProgress(t *testing.T) {
+	g := newRig(t)
+	g.session("s1", 1)
+	g.channel("c1", 1, "s1")
+	g.called("s1", "before", "c1", 1)
+	g.notice("s1", "before", session.Notice{Kind: session.NoticeTurnStart})
+	g.notice("s1", "before", session.Notice{Kind: session.NoticeMessage, Text: "Looking."})
+	g.notice("s1", "before", session.Notice{Kind: session.NoticeTool, Tool: "Read"})
+	g.r.Close()
+	g.rt = route.New(g.st)
+	g.r = New(Deps{Log: g.log, Sessions: g.ss, Route: g.rt, Store: g.st, Events: g.ev, Host: g.h, Logf: t.Logf})
+	g.ss.mu.Lock()
+	for i, name := range []string{"Read", "Agent", "Bash"} {
+		g.ss.blocks["s1"] = append(g.ss.blocks["s1"], api.Block{At: strconv.Itoa(10*(i+1)) + ".0", Kind: api.BlockKindTool, Name: name})
+	}
+	g.ss.states["s1"].End = 40
+	g.ss.mu.Unlock()
+	g.notice("s1", "after", session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
+	g.notice("s1", "after", session.Notice{Kind: session.NoticeMessage, Text: "Finished."})
+	g.notice("s1", "after", session.Notice{Kind: session.NoticeTurnEnd})
+	ms, err := g.log.List("c1", 0, -1, 10)
+	if err != nil || len(ms) != 3 || ms[1].Text != "Looking." || ms[2].Text != "Finished." {
+		t.Fatalf("expected a single progress message followed by the reply: %v, events %s", err, whats(g.ev.since(0)))
+	}
+	if w := ms[1].D.Work; w == nil || w.Running || w.From != 10 || w.To != 40 || w.Steps != 3 || w.Tool != "Bash" || w.Agents != 1 {
+		t.Fatalf("work after restart: %+v", w)
+	}
+}

@@ -361,7 +361,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   if (!rec || (unread && !running && !blocks?.length)) return <Told away={away} work={work} parts={parts} did={!!did} writing={writing} reached={reached} stopKey={may && can.stop && <StopKey session={session} esc={esc} stop={stop} />} />;
   // An older message's span read and nothing in it: no line; if remembered non-empty while still
   // loading, hold its single header row so late span hydration does not shift rows below it.
-  if (!work && !parts.length && !runs.length) {
+  if ((!work || (whole && !running)) && !parts.length && !runs.length && !compacted.length) {
     if (span && !whole && !unread && (rememberedRows ?? 0) > 0) return <div data-work-placeholder="" aria-hidden="true" className="h-7 shrink-0 pointer-coarse:h-9" />;
     return null;
   }
@@ -377,11 +377,23 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
     if (!open || stays) setOnly(to);
     if (!stays) setOpen(channel, n, !open);
   };
+  // While closing the steps are inert. A second press at the original
+  // footer position belongs to the same fold, even over an inert child.
+  const reverse = (event: MouseEvent<HTMLDivElement>) => {
+    const row = reveal.current;
+    if (open || !row || !event.detail || !row.hasAttribute("data-folding")) return;
+    const bottom = workBottom(row);
+    const height = row.previousElementSibling?.getBoundingClientRect().height ?? 0;
+    if (bottom === undefined || event.clientY < bottom - height || event.clientY > bottom) return;
+    event.preventDefault();
+    event.stopPropagation();
+    toggle(only);
+  };
   // Before any tool step (connecting / thinking): match single-line text-md height (23px) so
   // switching from "思考中" to the first line of streamed text causes zero downward sink (#107).
   const idle = !!work && running && !steps;
   return (
-    <div className="min-w-0">
+    <div className="min-w-0" onClickCapture={reverse}>
       {/* The room right of its keys opens all of it too (kumo, 2026-11-25); each key keeps its own. */}
       {/* data-copy: its words copied with a selection across it (copytext.ts), chosen or not. */}
       <div data-copy onClick={(e) => opens && !one && !(e.target as Element).closest("button") && toggle()} className={cn("flex min-w-0 items-center gap-1.5 text-sm text-ink-3 select-none", idle ? "h-(--body-line)" : "h-7 pointer-coarse:h-9", opens && !one && "cursor-pointer")}>
@@ -572,7 +584,9 @@ const aside = (el: Element) => ({
 /** The scroll pane is the only scroll container. Keep an extra pane on
  *  either side, reserving exactly one row for each step outside it. */
 function useStepWindow(reveal: RefObject<HTMLDivElement | null>, count: number, open: boolean) {
-  const [range, setRange] = useState({ first: 0, end: 0 });
+  const [range, setRange] = useState(() => ({
+    first: 0, end: Math.min(count, Math.ceil((typeof window === "undefined" ? 800 : window.innerHeight) / 20) + 1),
+  }));
   const current = useRef(range);
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -616,7 +630,7 @@ function useStepWindow(reveal: RefObject<HTMLDivElement | null>, count: number, 
       scroller.removeEventListener("scroll", update);
     };
   }, [open, count, reveal]);
-  return { list, ...range };
+  return { list, first: Math.min(count, range.first), end: Math.min(count, range.end) };
 }
 
 /** Commit the full extent at rest. While opening or closing, only the
@@ -637,6 +651,7 @@ function useStepReveal(ref: RefObject<HTMLDivElement | null>, open: boolean) {
     cancelAnimationFrame(frame.current);
     const finish = () => {
       frame.current = 0;
+      el.removeAttribute("data-folding");
       el.style.removeProperty("height");
       alignWork(el, true);
       retain(open);
@@ -644,6 +659,7 @@ function useStepReveal(ref: RefObject<HTMLDivElement | null>, open: boolean) {
     const duration = motion.fold(open);
     if (!height || reduced() || !duration || start === (open ? height : 0)) return finish();
     if (open) retain(true);
+    el.setAttribute("data-folding", "");
     const began = performance.now();
     const step = (now: number) => {
       const t = Math.max(0, (now - began) / duration);
@@ -651,7 +667,7 @@ function useStepReveal(ref: RefObject<HTMLDivElement | null>, open: boolean) {
       // A summary can arrive while opening. Keep the edge under the
       // pointer even when the final list is taller than the pane.
       const end = open ? Math.min(extent, content!.getBoundingClientRect().height) : 0;
-      el.style.height = (end + (start - end) * (1 - t) ** 3) + "px";
+      el.style.height = Math.round(end + (start - end) * (1 - t) ** 3) + "px";
       alignWork(el, false);
       frame.current = requestAnimationFrame(step);
     };
@@ -665,9 +681,11 @@ function useStepReveal(ref: RefObject<HTMLDivElement | null>, open: boolean) {
  *  itself. A row pressed: its card out of the row; pressed again, or a press elsewhere, puts it away. */
 function StepList({ reveal, session, cwd, steps, live, held, only, open, reserve, card, setCard, stepKey, warm, shut }: { reveal: RefObject<HTMLDivElement | null>; session: string; cwd?: string; steps?: Step[]; live?: string; held?: string; only: Only | null; open: boolean; reserve: number; card: Card | null; setCard: (c: Card | null) => void; stepKey: (step: Step) => ButtonHTMLAttributes<HTMLButtonElement>; warm?: (step: Step) => Promise<unknown>; shut: () => void }) {
   const list = useMemo(() => (only ? steps?.filter((s) => isOnly(s, only)) : steps) ?? [], [steps, only]);
-  const missing = !only && reserve > list.length ? reserve - list.length : 0;
-  const mounted = useStepReveal(reveal, open);
+  // Reserve a remembered size only until summaries arrive. The advertised
+  // count may include calls omitted from the displayable record.
+  const missing = !only && steps === undefined ? reserve : 0;
   const { list: body, first, end } = useStepWindow(reveal, list.length + missing, open);
+  const mounted = useStepReveal(reveal, open);
   const [pictures, setPictures] = useState<Set<string>>(() => new Set());
   const togglePictures = (at: string) => setPictures((prev) => {
     const next = new Set(prev);
@@ -738,7 +756,7 @@ function StepList({ reveal, session, cwd, steps, live, held, only, open, reserve
       spacer();
       rows.push(step
         ? <WorkStep key={step.at} session={session} cwd={cwd} step={step} button={stepKey(step)} show={pictures.has(step.at)} toggle={() => togglePictures(step.at)} />
-        : <div key={"missing-" + i} data-step-placeholder="" aria-hidden="true" className="h-7 shrink-0 pointer-coarse:h-9" />);
+        : <div key={"missing-" + i} data-step-placeholder="" aria-hidden="true" className="flex h-7 shrink-0 items-center pointer-coarse:h-9"><span className="h-2 w-1/3 rounded-sm bg-fill" /></div>);
     }
     gap += total - limit;
     spacer();
