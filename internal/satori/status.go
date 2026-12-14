@@ -41,9 +41,9 @@ type TurnStatus struct {
 }
 
 var (
-	reDoneTag   = regexp.MustCompile(`^<iridium:(done|working)(?:\s*/>|\s*>\s*</iridium:(?:done|working)>)`)
-	reAtTag     = regexp.MustCompile(`^<at(?:\s+[^>]*?)?\s*(?:/>|>\s*</at>)`)
-	reButtonTag = regexp.MustCompile(`^<button(?:\s+[^>]*?)?\s*(?:/>|>([\s\S]*?)</button>)`)
+	reIridiumTag = regexp.MustCompile(`^<iridium:(done|working)(?:\s*/>|\s*>\s*</iridium:(?:done|working)>)`)
+	reAtTag      = regexp.MustCompile(`^<at(?:\s+[^>]*?)?\s*(?:/>|>\s*</at>)`)
+	reButtonTag  = regexp.MustCompile(`^<button(?:\s+[^>]*?)?\s*(?:/>|>([\s\S]*?)</button>)`)
 )
 
 // ExtractStatus scans text outside Markdown fenced code blocks and inline code spans for
@@ -154,7 +154,7 @@ func ExtractStatus(text string) (string, TurnStatus) {
 		// Outside code: match <iridium:done/>, <iridium:working/>, <at ... wait="..."/>, or <button ...>.
 		if inCode == 0 && text[i] == '<' {
 			if strings.HasPrefix(text[i:], "<iridium:") {
-				if m := reDoneTag.FindStringSubmatchIndex(text[i:]); m != nil {
+				if m := reIridiumTag.FindStringSubmatchIndex(text[i:]); m != nil {
 					st.Has = true
 					st.Working = st.Working || text[i+m[2]:i+m[3]] == "working"
 					changed = true
@@ -326,7 +326,7 @@ func restOfTextOnlyStatusTags(text string, i int) bool {
 			return false
 		}
 		if strings.HasPrefix(text[i:], "<iridium:") {
-			if m := reDoneTag.FindStringIndex(text[i:]); m != nil {
+			if m := reIridiumTag.FindStringIndex(text[i:]); m != nil {
 				i += m[1]
 				continue
 			}
@@ -365,7 +365,7 @@ func restOfLineOnlyStatusTags(text string, i int) bool {
 			return false
 		}
 		if strings.HasPrefix(text[i:], "<iridium:") {
-			if m := reDoneTag.FindStringIndex(text[i:]); m != nil {
+			if m := reIridiumTag.FindStringIndex(text[i:]); m != nil {
 				i += m[1]
 				continue
 			}
@@ -448,12 +448,11 @@ func StripPendingStatusTail(text string) string {
 
 func isPendingStatusPrefix(tail string) bool {
 	const (
-		pDone    = "<iridium:done"
-		pWorking = "<iridium:working"
+		pIridium = "<iridium:"
 		pButton  = "<button"
 		pAt      = "<at"
 	)
-	if strings.HasPrefix(pDone, tail) || strings.HasPrefix(tail, pDone) || strings.HasPrefix(pWorking, tail) || strings.HasPrefix(tail, pWorking) {
+	if strings.HasPrefix(pIridium, tail) || strings.HasPrefix(tail, pIridium) {
 		return true
 	}
 	if strings.HasPrefix(pButton, tail) || strings.HasPrefix(tail, pButton) {
