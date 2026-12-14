@@ -13,6 +13,7 @@
 // this device; files pasted, dropped or attached go up in chunks while you type, a picture in its
 // own shape under a veil drawn back as it goes; nothing is sent till all are up.
 import { inviteOnly, sentWith } from "./channel/hand";
+import { HandPickChips } from "./channel/handpicks";
 import { takePicks, usePicks } from "./channel/picks";
 import { ArrowUp, Box, Brain, ChartPie, Circle, CircleCheck, Eraser, FileCode2, FileText, FoldVertical, Gauge, LoaderCircle, Paperclip, PencilLine, RotateCw, ShieldCheck, X, type LucideIcon } from "lucide-react";
 import { QUOTE_LINE, QuoteLine } from "./said";
@@ -607,6 +608,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
           }}
         />
       )}
+      <HandPickChips channel={s.id} cards={hand} />
     <div className={cn(SHELL, SHELL_LINE, "rest relative @container")}>
       {/* The message answered: its row opens and shuts as the attachments' does, no × (docs/
           前端设计规范.md): Esc, a Backspace in an empty box, or a press on it put it away. */}

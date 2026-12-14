@@ -17,19 +17,24 @@
 // A card's colour is a role's own (Role.color), else its face's: a picture's main colour, an
 // agent's mark's (hues.ts BRAND), else one its key gives; only nudged apart from one alike
 // (CARD_GAP; kumo, 2026-12-08). Pressed with a pointer, the composer keeps the keys: Enter sends the cards picked.
+import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
 import { keepPicBitmap } from "../../piccache";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
-import { Check, ChevronLeft, Folder, Pencil, Plus, Server, Trash2 } from "lucide-react";
+import { Camera, Check, ChevronDown, ChevronLeft, Folder, Pencil, Plus, Server, Trash2 } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { api } from "../../api/client";
-import type { Agent, AgentChoices, ChannelMembers, KindUse, Model, NewMember, Role, Session } from "../../api/types.gen";
+import type { Agent, AgentChoices, ChannelMembers, KindUse, Model, NamePool, NamePoolGroup, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
-import { agentsAt, manages, useApps, useHostAccess, useMe } from "../../data";
+import { colorVar, Marked } from "../../colors";
+import { agentsAt, canUseAll, manages, useApps, useHostAccess, useMe } from "../../data";
+import { asDataURL } from "../../facepick";
 import { FileBrowserHandle } from "../../filebrowser-trigger";
 import { farNode, isFar, nodeIn } from "../../node";
+import { namePoolQ } from "../../namepoolopen";
 import { nodeArg } from "../../places";
+import { Crop } from "../../profile";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
 import { effortName, localRoleLists, farKindsUsedQ, farRolesQ, recentKindLists, recentKindsQ, roleModel, rolesBoardAhead, useRoles } from "../../roles";
@@ -37,10 +42,11 @@ import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried, useList, useListRow, useSession } from "../../store";
 import { MenuItems, type MenuItem } from "../../sidebar";
-import { agentName, AGENTS, cn, fine, Logo, MenuPortal, PeerFace, PHONE, tilde, useLongPress, useMedia, useMenuAt, usePointAnchor } from "../../ui";
+import { agentName, AGENTS, cn, DialogPortal, fine, Logo, MenuPortal, PeerFace, PHONE, tilde, useLongPress, useMedia, useMenuAt, usePointAnchor } from "../../ui";
 import { type At, choicesQ, draftDefault, draftEffort, HERE, knownModel, notePicked, pickedEffort } from "../choices";
 import { CardEffortLine, CardRunsLine, featKeys, nextPick, pickedKey, presetName, startKeys } from "../meters";
 import { addingAt, pressAdd } from "./adding";
+import { drawHandIdentity, handNameCandidates, handNameGroups, type NameCandidate } from "./handname";
 import { farAt, farKind, farShared, wakeOn } from "./invite";
 import { defaultFirst } from "./pick";
 import { joining } from "./joining";
@@ -685,33 +691,59 @@ function useSteadyRoom(el: RefObject<HTMLDivElement | null>, there: boolean): Ro
  *  multiline drafts, attachments, or quotes never shifts or resizes the empty-channel hand. */
 const HAND_BOTTOM = "calc(var(--phone-dock-bottom) + var(--phone-dock-h))";
 
+type NamingState = {
+  cardKey: string;
+  targetIdx: number;
+  node?: string;
+  group: string;
+  prefixSlots: { x: number; y: number; r: number }[];
+  anchorScrollLeft: number;
+};
+
+type ExitingCard = {
+  key: string;
+  card: Card;
+  hue: number;
+  transform: string;
+  zIndex: number;
+};
+
 /** The hand, anchored over the resting composer height, while show; it fades as it goes. */
 export function Hand({ channel, show: blank }: { channel: string; show: boolean }) {
   const lang = useLang();
   const qc = useQueryClient();
   const phone = useMedia(PHONE);
   const far = isFar(channel);
+  const me = useMe().data;
+  const canReadPool = canUseAll(me);
   const where: At = far ? { channel } : HERE;
   const [drill, setDrill] = useState<HandDrill>({ level: "recommended" });
   const [drillPreset, setDrillPreset] = useState("");
   const [drillAttach, setDrillAttach] = useState("");
+  const [naming, setNaming] = useState<NamingState | null>(null);
+  const [exiting, setExiting] = useState<ExitingCard | null>(null);
+  const exitTimer = useRef(0);
   const { cards, servers, kinds: localKinds, kindName, activeServer, drillChoices } = useHandData(phone, channel, where, drill, drillPreset, drillAttach);
   // If a previously selected server goes offline/disappears, gracefully return to recommended.
   if (drill.level !== "recommended" && !far && !activeServer) {
     setDrill({ level: "recommended" });
   }
   const drillKey = drill.level === "recommended" ? "rec" : drill.level === "server" ? `srv:${drill.node}` : `agt:${drill.node}:${drill.agent}`;
+  const exitNaming = useCallback(() => setNaming(null), []);
   const enterServer = (node: string) => {
+    setNaming(null);
     setDrillPreset("");
     setDrillAttach("");
     setDrill({ level: "server", node });
   };
   const enterAgent = (node: string, agent: Agent) => {
+    setNaming(null);
     setDrillPreset("");
     setDrillAttach("");
     setDrill({ level: "agent", node, agent });
   };
   const backToRecommended = () => {
+    setNaming(null);
     setDrillPreset("");
     setDrillAttach("");
     setDrill({ level: "recommended" });
@@ -723,6 +755,36 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const show = blank && !dealtHere && !addingAt(channel);
   const [there, setThere] = useState(show);
   if (show && !there) setThere(true);
+
+  // Read name pool for the channel's own node (and for any far node currently drilled or being named).
+  const basePoolNode = far ? farNode(channel) : undefined;
+  const localPool = useQuery({ ...namePoolQ(basePoolNode), enabled: there && (far || canReadPool), placeholderData: keepPreviousData }).data;
+  const activeFarPoolNode = naming?.node || (drill.level !== "recommended" && drill.node ? drill.node : undefined);
+  const farPool = useQuery({ ...namePoolQ(activeFarPoolNode), enabled: there && !!activeFarPoolNode && canReadPool, placeholderData: keepPreviousData }).data;
+  const poolFor = (node?: string): NamePool | undefined =>
+    node ? (node === activeFarPoolNode ? farPool : qc.getQueryData<NamePool>(namePoolQ(node).queryKey)) : localPool;
+
+  // If the card being named was unpicked or vanished, leave naming mode cleanly.
+  const namingTarget = naming ? cards.find((c) => c.key === naming.cardKey) : undefined;
+  const namingPicked = naming ? picked.find((p) => p.key === naming.cardKey) : undefined;
+  if (naming && (!namingTarget || !namingPicked)) {
+    setNaming(null);
+  }
+
+  useEffect(() => {
+    if (!naming) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setNaming(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [naming]);
+
+  useEffect(() => () => clearTimeout(exitTimer.current), []);
+
   // Each card its face's colour, a mark's its agent's (BRAND), only nudged apart from one alike.
   const hues = useHueNumbers(cards.map((c) => [c.key, c.avatar, BRAND[c.agent]]), CARD_GAP);
   // The card last pointed at or pressed: the + card's foot is it, small, to edit; while any is
@@ -748,37 +810,143 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const cw = phone ? 140 : 164;
   const ch = phone ? 180 : 212;
   const n = cards.length;
-  const showMore = drill.level !== "agent";
+  const showMore = drill.level !== "agent" && !naming;
   const totalSlots = showMore ? n + 1 : n;
   const fan = useMemo(() => fanOf(totalSlots, w, cw), [totalSlots, w, cw]);
+
+  // Naming-mode candidate name cards (priority: pick pools first, then auto mix pools).
+  const namingPool = naming ? poolFor(naming.node) : undefined;
+  const namingGroupMeta = useMemo(() => handNameGroups(namingPool), [namingPool]);
+  const otherTakenNames = useMemo(() => {
+    const s = new Set<string>();
+    if (!naming) return s;
+    for (const p of picked) {
+      if (p.key !== naming.cardKey && p.body.nick) s.add(p.body.nick.trim().toLowerCase());
+    }
+    return s;
+  }, [naming, picked]);
+  const namingCandidates = useMemo(
+    () => (naming ? handNameCandidates(namingPool, namingGroupMeta.hasCustom ? naming.group : "__all__", otherTakenNames, namingPicked?.body.nick) : []),
+    [naming, namingPool, namingGroupMeta.hasCustom, otherTakenNames, namingPicked?.body.nick],
+  );
+  const prefixCards = naming ? cards.slice(0, Math.min(cards.length, naming.targetIdx + 1)) : cards;
+
+  // Track width expands behind the anchored card during naming mode without shifting its x.
+  const namingLayout = useMemo(() => {
+    if (!naming) return null;
+    const lastPrefix = naming.prefixSlots[naming.prefixSlots.length - 1] ?? { x: 24, y: 0, r: 0 };
+    const pitch = fan.pitch || Math.round(cw * 0.9);
+    const gap = phone ? 12 : 16;
+    const startX = lastPrefix.x + pitch + gap;
+    const pad = w < 520 ? 20 : 32;
+    const endX = namingCandidates.length > 0 ? startX + (namingCandidates.length - 1) * pitch + cw + pad : lastPrefix.x + cw + pad;
+    const track = Math.max(w, fan.track, endX);
+    return { pitch, startX, track, overflow: track > w };
+  }, [naming, namingCandidates.length, fan.pitch, fan.track, cw, w, phone]);
+
+  const activeTrack = namingLayout ? namingLayout.track : fan.track;
+  const activeOverflow = namingLayout ? namingLayout.overflow : fan.overflow;
+
   const strip = useRef<HTMLDivElement>(null);
-  const slots = useRef<(HTMLDivElement | null)[]>([]);
+  // Key-indexed slot map prevents unmount/reorder ref collisions that previously left replacement
+  // cards stranded upright at (0, 0) after deleting a card from a full hand.
+  const slots = useRef(new Map<string, HTMLDivElement>());
+  const setSlotRef = useCallback((key: string, el: HTMLDivElement | null) => {
+    if (el) slots.current.set(key, el);
+    else slots.current.delete(key);
+  }, []);
   const wheelRaf = useRef(0);
+  const glideTimer = useRef(0);
   const scrollingUntil = useRef(0);
+  const prevKeysRef = useRef("");
+  const prevDrillRef = useRef(drillKey);
+  const prevNamingKeyRef = useRef<string | null>(null);
+
+  const orderedKeys = useMemo(() => {
+    if (naming) {
+      return [...prefixCards.map((c) => c.key), ...namingCandidates.map((nc) => `name:${nc.entry.name}`)];
+    }
+    return showMore ? [...cards.map((c) => c.key), "__more__"] : cards.map((c) => c.key);
+  }, [naming, prefixCards, namingCandidates, cards, showMore]);
+  const slotKeysStr = orderedKeys.join("\0");
+
+  const clearGlide = useCallback(() => {
+    if (glideTimer.current) {
+      clearTimeout(glideTimer.current);
+      glideTimer.current = 0;
+    }
+    for (const node of slots.current.values()) {
+      if (node.style.transition) node.style.transition = "";
+    }
+  }, []);
+
   // Apply each card's live GPU transform directly to its slot element (never via React inline
   // style) so re-renders never overwrite or fight live wheel rotation during momentum scrolls.
-  const syncWheel = useCallback(() => {
-    const el = strip.current;
-    if (!el || !w) return;
-    const sl = el.scrollLeft;
-    for (let i = 0; i < totalSlots; i++) {
-      const node = slots.current[i];
-      if (!node) continue;
-      const p = fan.slot(i, sl);
-      node.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) rotate(${p.r.toFixed(2)}deg)`;
-    }
-  }, [fan, totalSlots, w]);
+  const syncWheel = useCallback(
+    (animateMoved = false) => {
+      const el = strip.current;
+      if (!el || !w) return;
+      const sl = el.scrollLeft;
+      if (animateMoved) {
+        clearGlide();
+      }
+      let animated = false;
+      if (naming && namingLayout) {
+        const vx = namingLayout.overflow ? sl + w / 2 : namingLayout.track / 2;
+        for (let i = 0; i < prefixCards.length; i++) {
+          const key = prefixCards[i]!.key;
+          const node = slots.current.get(key);
+          if (!node) continue;
+          const p = naming.prefixSlots[i] ?? fan.slot(i, sl);
+          node.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) rotate(${p.r.toFixed(2)}deg)`;
+        }
+        for (let j = 0; j < namingCandidates.length; j++) {
+          const key = `name:${namingCandidates[j]!.entry.name}`;
+          const node = slots.current.get(key);
+          if (!node) continue;
+          const x = namingLayout.startX + j * namingLayout.pitch;
+          const { r, y } = wheelArc(x + cw / 2, vx, fan.radius, fan.maxDeg);
+          node.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${r.toFixed(2)}deg)`;
+        }
+        return;
+      }
+      for (let i = 0; i < orderedKeys.length; i++) {
+        const key = orderedKeys[i]!;
+        const node = slots.current.get(key);
+        if (!node) continue;
+        const p = fan.slot(i, sl);
+        const nextTransform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) rotate(${p.r.toFixed(2)}deg)`;
+        if (animateMoved && node.style.transform && node.style.transform !== nextTransform) {
+          node.style.transition = "transform var(--dur-3) var(--ease-spring)";
+          animated = true;
+        }
+        node.style.transform = nextTransform;
+      }
+      if (animated) {
+        glideTimer.current = window.setTimeout(clearGlide, 250);
+      }
+    },
+    [fan, w, naming, namingLayout, prefixCards, namingCandidates, orderedKeys, cw, clearGlide],
+  );
+
   const onStripScroll = useCallback(() => {
+    clearGlide();
     scrollingUntil.current = performance.now() + 140;
     if (wheelRaf.current) return;
     wheelRaf.current = requestAnimationFrame(() => {
       wheelRaf.current = 0;
-      syncWheel();
+      syncWheel(false);
     });
-  }, [syncWheel]);
-  useEffect(() => () => {
-    if (wheelRaf.current) cancelAnimationFrame(wheelRaf.current);
-  }, []);
+  }, [syncWheel, clearGlide]);
+
+  useEffect(
+    () => () => {
+      if (wheelRaf.current) cancelAnimationFrame(wheelRaf.current);
+      clearGlide();
+    },
+    [clearGlide],
+  );
+
   // Non-passive wheel listener: lets macOS trackpad horizontal swipes (deltaX) run natively at
   // 120Hz with full momentum, while cleanly turning pure vertical mouse/trackpad scroll into
   // horizontal wheel rotation without vertical overscroll bounce.
@@ -786,7 +954,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     const el = strip.current;
     if (!el || !there) return;
     const onWheel = (e: WheelEvent) => {
-      if (fan.track <= w) return;
+      if (activeTrack <= w) return;
       const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? w : 1;
       const dx = e.deltaX * scale;
       const dy = e.deltaY * scale;
@@ -801,20 +969,114 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [fan.track, w, there]);
+  }, [activeTrack, w, there]);
+
   // Reset scroll position ONLY on initial mount, viewport width change, or explicit drill-down
-  // transition — never on hover/pick re-renders (which would otherwise slam scrollLeft back to 0).
+  // transition — never on hover/pick re-renders or naming-mode pixel-locked entries.
   useLayoutEffect(() => {
     const el = strip.current;
-    if (!el || !w) return;
+    if (!el || !w || naming) return;
     el.scrollTo({ left: fan.rest, behavior: "instant" });
   }, [fan.rest, w, there, drillKey]);
-  // Keep wheel angles aligned synchronously after layout/card-count/drill updates without touching scrollLeft.
+
+  // Keep wheel angles aligned synchronously after layout/card-count/card-list/drill/naming updates.
   useLayoutEffect(() => {
-    syncWheel();
-  }, [syncWheel, there, drillKey]);
+    const el = strip.current;
+    const enteringNaming = naming && prevNamingKeyRef.current !== naming.cardKey;
+    if (enteringNaming && el) {
+      el.scrollLeft = naming.anchorScrollLeft;
+    }
+    const keysChanged = prevKeysRef.current !== "" && prevKeysRef.current !== slotKeysStr;
+    const sameDrill = prevDrillRef.current === drillKey;
+    const shouldGlide = keysChanged && sameDrill && !naming && prevNamingKeyRef.current === null && performance.now() >= scrollingUntil.current;
+    prevKeysRef.current = slotKeysStr;
+    prevDrillRef.current = drillKey;
+    prevNamingKeyRef.current = naming?.cardKey ?? null;
+    syncWheel(shouldGlide);
+  }, [syncWheel, there, drillKey, slotKeysStr, naming]);
+
   /** Card i pressed on a strip that scrolls: spin it smoothly toward the center of the wheel. */
   const toward = (i: number) => strip.current?.scrollTo({ left: Math.max(0, Math.min(fan.track - w, fan.slot(i).x + cw / 2 - w / 2)), behavior: "smooth" });
+
+  const openNamingFor = (c: Card, idx: number) => {
+    if (naming?.cardKey === c.key) {
+      setNaming(null);
+      return;
+    }
+    const sl = strip.current?.scrollLeft ?? 0;
+    const prefixSlots = Array.from({ length: idx + 1 }, (_, i) => fan.slot(i, sl));
+    const node = c.node?.id ?? basePoolNode;
+    if (node && canReadPool) void qc.prefetchQuery(namePoolQ(node));
+    setNaming({
+      cardKey: c.key,
+      targetIdx: idx,
+      node,
+      group: "__all__",
+      prefixSlots,
+      anchorScrollLeft: sl,
+    });
+  };
+
+  const pickNameCandidate = (cand: NameCandidate) => {
+    if (!naming || !namingPicked || cand.taken) return;
+    const nextBody: NewMember = {
+      ...namingPicked.body,
+      nick: cand.entry.name,
+      ...(cand.entry.color ? { color: cand.entry.color } : {}),
+    };
+    repick(channel, { ...namingPicked, body: nextBody });
+    setNaming(null);
+  };
+
+  const pressCard = (as: Card, pointer: boolean, idx: number) => {
+    if (!show) return;
+    if (naming) {
+      if (naming.cardKey === as.key) {
+        setNaming(null);
+      } else if (picked.some((x) => x.key === as.key)) {
+        openNamingFor(as, idx);
+      } else {
+        setNaming(null);
+      }
+      return;
+    }
+    const alreadyOn = picked.some((x) => x.key === as.key);
+    if (alreadyOn) {
+      toggle(channel, as);
+    } else {
+      const nodePool = poolFor(as.node?.id ?? basePoolNode);
+      const other = picked.map((p) => ({ nick: p.body.nick, color: p.body.color }));
+      const drawn = drawHandIdentity(nodePool, { agent: as.agent, model: as.body.model || as.role?.model, role: as.role }, other);
+      const locked: Card = {
+        ...as,
+        body: {
+          ...as.body,
+          ...(drawn.nick && !as.body.nick ? { nick: drawn.nick } : {}),
+          ...(drawn.color && !as.body.color ? { color: drawn.color } : {}),
+        },
+      };
+      setNear(as.node ? null : locked);
+      toggle(channel, locked);
+      toward(idx);
+    }
+    if (pointer) keysToComposer(channel);
+  };
+
+  const startRemoveAnim = (c: Card) => {
+    if (naming?.cardKey === c.key) setNaming(null);
+    const el = slots.current.get(c.key);
+    if (!el || !el.style.transform) return;
+    clearTimeout(exitTimer.current);
+    setExiting({
+      key: c.key,
+      card: c,
+      hue: hues.get(c.key) ?? 250,
+      transform: el.style.transform,
+      zIndex: Number(el.style.zIndex || 1),
+    });
+    exitTimer.current = window.setTimeout(() => setExiting(null), 220);
+  };
+
   if (!there) return null;
   // Keep enough vertical room under the wheel arc so cards curving into view at viewport edges
   // never clip their lower corners.
@@ -830,6 +1092,13 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     if (performance.now() < scrollingUntil.current) return;
     setNear((prev) => (c.node ? (prev === null ? prev : null) : prev?.key === c.key ? prev : c));
   };
+  const edgeMask: CSSProperties | undefined =
+    naming && activeOverflow
+      ? {
+          WebkitMaskImage: "linear-gradient(to right, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%)",
+          maskImage: "linear-gradient(to right, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%)",
+        }
+      : undefined;
   return (
     <>
     {/* The room over the resting composer, measured (its child: what 30vh is now). */}
@@ -853,39 +1122,114 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
         ref={strip}
         onScroll={onStripScroll}
         className="no-bar pointer-events-auto w-full shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden overscroll-x-contain"
-        style={{ height: ch + foot + (phone ? 18 : 26), marginTop: phone ? 0 : 8 }}
+        style={{ height: ch + foot + (phone ? 18 : 26), marginTop: phone ? 0 : 8, ...edgeMask }}
       >
-        <div key={drillKey} className={cn("g-fade relative h-full overflow-hidden", phone && !fan.overflow && "g-drift")} style={{ width: fan.track, "--drift-amp": "6px" } as CSSProperties}>
-          {cards.map((c, i) => (
-            <div key={c.key} ref={(el) => { slots.current[i] = el; }} style={slotBox(i)} className={cn("group", WHEEL_SLOT)}>
-              <CardKey c={c} channel={channel} at={where} hue={hues.get(c.key) ?? 250} on={picked.some((x) => x.key === c.key)} phone={phone} inRecommended={drill.level === "recommended"} near={() => hoverCard(c)} press={(as, pointer) => show && (setNear(c.node ? null : c), toggle(channel, as), toward(i), pointer && keysToComposer(channel))} retune={(as) => repick(channel, as)} />
+        <div key={drillKey} className={cn("g-fade relative h-full overflow-hidden", phone && !activeOverflow && !naming && "g-drift")} style={{ width: activeTrack, "--drift-amp": "6px" } as CSSProperties}>
+          {exiting && (
+            <div
+              aria-hidden
+              data-card-exiting=""
+              style={{ position: "absolute", left: 0, bottom: foot, zIndex: exiting.zIndex, transform: exiting.transform }}
+              className="pointer-events-none"
+            >
+              <div
+                style={{
+                  "--tint": cardTint(exiting.hue, exiting.card.body.color || exiting.card.role?.color),
+                  "--pop-from": "scale(0.88) translateY(10px)",
+                  animation: "g-pop-out var(--dur-2) var(--ease-out) forwards",
+                } as CSSProperties}
+                className={cn(
+                  "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]",
+                  phone ? "h-45 w-35 p-3" : "h-53 w-41 p-3.5",
+                )}
+              >
+                <span className={cn("absolute inset-x-0 top-0 bg-[color-mix(in_srgb,var(--tint)_22%,var(--paper))]", phone ? "h-12.5" : "h-[34%]")} />
+                <span className={cn("relative mb-auto grid place-items-center overflow-hidden rounded-face bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", phone ? "size-11" : "size-13")}>
+                  {exiting.card.avatar ? <img src={exiting.card.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={exiting.card.agent} size={phone ? 24 : 28} />}
+                </span>
+                <span className={cn("relative block shrink-0 truncate font-semibold", phone ? "text-[14px] leading-4.5" : "text-[15px] leading-5")}>{exiting.card.name}</span>
+              </div>
             </div>
-          ))}
+          )}
+          {prefixCards.map((c, i) => {
+            const pCard = picked.find((x) => x.key === c.key);
+            const isEditingName = naming?.cardKey === c.key;
+            const dimBefore = !!naming && !pCard && i < naming.targetIdx;
+            return (
+              <div
+                key={c.key}
+                ref={(el) => setSlotRef(c.key, el)}
+                style={{ ...slotBox(i), zIndex: isEditingName ? 20 : i + 1 }}
+                className={cn("group", WHEEL_SLOT, dimBefore && "opacity-40 transition-opacity duration-(--dur-2)")}
+              >
+                <CardKey
+                  c={c}
+                  pickedCard={pCard}
+                  naming={isEditingName}
+                  channel={channel}
+                  at={where}
+                  hue={hues.get(c.key) ?? 250}
+                  on={!!pCard}
+                  phone={phone}
+                  inRecommended={drill.level === "recommended"}
+                  near={() => hoverCard(c)}
+                  press={(as, pointer) => pressCard(as, pointer, i)}
+                  retune={(as) => repick(channel, as)}
+                  onPickName={() => openNamingFor(c, i)}
+                  onBeforeRemove={() => startRemoveAnim(c)}
+                />
+              </div>
+            );
+          })}
+          {naming &&
+            namingCandidates.map((cand, j) => {
+              const key = `name:${cand.entry.name}`;
+              return (
+                <div key={key} ref={(el) => setSlotRef(key, el)} style={slotBox(prefixCards.length + j)} className={cn("g-fade", WHEEL_SLOT)}>
+                  <NameHandCard
+                    candidate={cand}
+                    current={!!namingPicked?.body.nick && namingPicked.body.nick.toLowerCase() === cand.entry.name.toLowerCase()}
+                    phone={phone}
+                    onPick={() => pickNameCandidate(cand)}
+                  />
+                </div>
+              );
+            })}
           {showMore && (
-            <div ref={(el) => { slots.current[n] = el; }} style={slotBox(n)} className={WHEEL_SLOT}>
+            <div ref={(el) => setSlotRef("__more__", el)} style={slotBox(n)} className={WHEEL_SLOT}>
               <MoreCard phone={phone} channel={channel} near={near && !near.node && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
             </div>
           )}
         </div>
       </div>
-      <HandDrillBar
-        drill={drill}
-        far={far}
-        servers={servers}
-        localKinds={localKinds}
-        activeServer={activeServer}
-        kindName={kindName}
-        choices={drillChoices}
-        preset={drillPreset}
-        attach={drillAttach}
-        lang={lang}
-        onRecommended={backToRecommended}
-        onServer={enterServer}
-        onAgent={enterAgent}
-        onPrefetchAgent={(node, agent) => void qc.prefetchQuery(choicesQ(agent, node ? farAt(node, agent) : where))}
-        onPreset={setDrillPreset}
-        onAttach={setDrillAttach}
-      />
+      {naming ? (
+        <HandNameBar
+          groups={namingGroupMeta.groups}
+          hasCustom={namingGroupMeta.hasCustom}
+          activeGroup={naming.group}
+          onBack={exitNaming}
+          onGroup={(group) => setNaming((cur) => (cur ? { ...cur, group } : null))}
+        />
+      ) : (
+        <HandDrillBar
+          drill={drill}
+          far={far}
+          servers={servers}
+          localKinds={localKinds}
+          activeServer={activeServer}
+          kindName={kindName}
+          choices={drillChoices}
+          preset={drillPreset}
+          attach={drillAttach}
+          lang={lang}
+          onRecommended={backToRecommended}
+          onServer={enterServer}
+          onAgent={enterAgent}
+          onPrefetchAgent={(node, agent) => void qc.prefetchQuery(choicesQ(agent, node ? farAt(node, agent) : where))}
+          onPreset={setDrillPreset}
+          onAttach={setDrillAttach}
+        />
+      )}
     </div>
     </>
   );
@@ -909,7 +1253,37 @@ const CARD_TRANS = "transition-[background-color,box-shadow,color] duration-(--d
  *  paper under a band of its colour. Picked: the band deepens (its colour whole, gone over to it
  *  as an animation, no gradient once there), raised a little, ticked; the rest as it was (kumo,
  *  2026-12-07). Exported for its test. */
-export function CardKey({ c, channel, at, hue, on, phone, inRecommended = false, near, press, retune }: { c: Card; channel: string; at: At; hue: number; on: boolean; phone: boolean; inRecommended?: boolean; near: () => void; press: (as: Card, pointer: boolean) => void; retune: (as: Card) => void }) {
+export function CardKey({
+  c,
+  pickedCard,
+  naming = false,
+  channel,
+  at,
+  hue,
+  on,
+  phone,
+  inRecommended = false,
+  near,
+  press,
+  retune,
+  onPickName,
+  onBeforeRemove,
+}: {
+  c: Card;
+  pickedCard?: Card;
+  naming?: boolean;
+  channel: string;
+  at: At;
+  hue: number;
+  on: boolean;
+  phone: boolean;
+  inRecommended?: boolean;
+  near: () => void;
+  press: (as: Card, pointer: boolean) => void;
+  retune: (as: Card) => void;
+  onPickName?: () => void;
+  onBeforeRemove?: () => void;
+}) {
   const lang = useLang();
   const qc = useQueryClient();
   const appsData = useApps().data;
@@ -922,6 +1296,17 @@ export function CardKey({ c, channel, at, hue, on, phone, inRecommended = false,
   const [over, setOver] = useState("");
   // Per-card working directory picked from the file browser (kumo, 2026-12-13).
   const [pickedDir, setPickedDir] = useState<{ display: string; place: string } | null>(null);
+  // Per-card avatar overridden directly from the avatar disc (kumo, 2026-12-14).
+  const [pickedAvatar, setPickedAvatar] = useState<string | undefined>(undefined);
+  const [cropSrc, setCropSrc] = useState<string | null>(null);
+  const avatarInput = useRef<HTMLInputElement>(null);
+  const closeCrop = useCallback(() => {
+    setCropSrc((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+  }, []);
+  useEffect(() => () => { if (cropSrc) URL.revokeObjectURL(cropSrc); }, [cropSrc]);
   const cardAt = c.node ? farAt(c.node.id, c.agent) : at;
   const models = useQuery(choicesQ(c.agent, cardAt)).data;
   // What runs it, a line each: the agent, its model, its effort; no "·" between (kumo,
@@ -935,14 +1320,23 @@ export function CardKey({ c, channel, at, hue, on, phone, inRecommended = false,
       ? entry.name
       : (c.model ?? (def && knownModel(def.value) ? def.name : ""));
   const title = !c.role && c.body.model && entry && knownModel(entry.value) ? entry.name : c.name;
-  const avatar = c.avatar || entry?.avatar;
+  const avatar = pickedAvatar || pickedCard?.avatar || c.avatar || entry?.avatar;
   // The effort it starts at: a role's own (kumo, 2026-12-08), a restored recent launch's exact
   // effort (c.body.effort), else the level last picked for its model.
   const effort = draftEffort(models, value, over || c.role?.effort || c.body.effort || pickedEffort(models, value));
-  const withState = (level: string, cwdPlace?: string): Card => {
+  const withState = (level: string, cwdPlace?: string, nextAvatar?: string): Card => {
     const pickedModel = !c.role && entry && knownModel(entry.value) ? entry.value : c.body.model;
-    const body: NewMember = { ...c.body, ...(pickedModel ? { model: pickedModel } : {}), ...(level ? { effort: level } : {}), ...(cwdPlace ? { cwd: cwdPlace } : {}) };
-    return { ...c, name: title, avatar, body };
+    const av = nextAvatar ?? pickedAvatar ?? pickedCard?.body.avatar ?? c.body.avatar;
+    const body: NewMember = {
+      ...c.body,
+      ...(pickedCard?.body.nick ? { nick: pickedCard.body.nick } : {}),
+      ...(pickedCard?.body.color ? { color: pickedCard.body.color } : {}),
+      ...(av ? { avatar: av } : {}),
+      ...(pickedModel ? { model: pickedModel } : {}),
+      ...(level ? { effort: level } : {}),
+      ...(cwdPlace ? { cwd: cwdPlace } : {}),
+    };
+    return { ...c, name: title, avatar: nextAvatar ?? avatar, body };
   };
   // A level set on its chip: the start of this card only (a role is not saved); a kind's, also the
   // level last picked for its model, as the + panel keeps it. Picked already: picked as it is now.
@@ -992,11 +1386,14 @@ export function CardKey({ c, channel, at, hue, on, phone, inRecommended = false,
   const removeRole = async () => {
     if (!c.role) return;
     const roleId = c.role.id;
+    const prev = qc.getQueriesData<Role[]>(localRoleLists);
+    onBeforeRemove?.();
+    if (on) toggle(channel, c);
+    qc.setQueriesData<Role[]>(localRoleLists, (old) => old?.filter((r) => r.id !== roleId));
     try {
       await api.deleteRole(roleId);
-      if (on) toggle(channel, c);
-      qc.setQueriesData<Role[]>(localRoleLists, (old) => old?.filter((r) => r.id !== roleId));
     } catch (e) {
+      for (const [key, data] of prev) qc.setQueryData(key, data);
       toast(t("err.action"), { error: true, description: errText(e) });
     }
   };
@@ -1004,9 +1401,13 @@ export function CardKey({ c, channel, at, hue, on, phone, inRecommended = false,
     const node = c.node?.id;
     const roleId = c.role?.id;
     const modelVal = roleId ? undefined : (c.body.model || undefined);
-    const now = Date.now();
+    onBeforeRemove?.();
     if (on) toggle(channel, c);
     qc.setQueriesData<KindUse[]>(recentKindLists, (old) => {
+      let maxUsed = Math.max(Date.now(), (c.role?.used ?? 0) + 1);
+      for (const u of old ?? []) {
+        if (u.used && u.used >= maxUsed) maxUsed = u.used + 1;
+      }
       const base = (old ?? []).filter((u) => {
         if (roleId) return !(u.hidden && (u.node ?? "") === (node ?? "") && u.role === roleId);
         return !((u.node ?? "") === (node ?? "") && u.agent === c.agent && (u.model ?? "") === (modelVal ?? ""));
@@ -1019,7 +1420,7 @@ export function CardKey({ c, channel, at, hue, on, phone, inRecommended = false,
           ...(modelVal ? { model: modelVal } : {}),
           ...(roleId ? { role: roleId } : {}),
           hidden: true,
-          used: now,
+          used: maxUsed,
         },
       ];
     });
@@ -1057,12 +1458,15 @@ export function CardKey({ c, channel, at, hue, on, phone, inRecommended = false,
         : model && knownModel(model)
           ? model
           : "";
-  // Its own colour (Role.color), else its hue's. Mixed in sRGB: in OKLCH the paper's hue (0)
-  // would pull the wash toward red.
-  const tint = cardTint(hue, c.role?.color);
+  // Its own colour (picked colour, else Role.color), else its hue's. Mixed in sRGB: in OKLCH
+  // the paper's hue (0) would pull the wash toward red.
+  const activeColor = pickedCard?.body.color || c.role?.color;
+  const tint = cardTint(hue, activeColor);
+  const lockedNick = pickedCard?.body.nick?.trim() || "";
+  const dotBg = activeColor ? colorVar(activeColor) : tint;
   return (
     // The card's press is a key over the whole of it, under its words (which let a pointer through
-    // to it), so the effort's chip and the working-directory button sit cleanly above it.
+    // to it), so the avatar disc, name pill, effort chip, and working-directory button sit cleanly above it.
     <>
     <div
       {...(menuItems.length > 0 ? lp : {})}
@@ -1081,6 +1485,7 @@ export function CardKey({ c, channel, at, hue, on, phone, inRecommended = false,
         "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink select-none has-[>[data-card-pick]:focus-visible]:ring-2 has-[>[data-card-pick]:focus-visible]:ring-ink/30 [&>:not(button)]:pointer-events-none",
         phone ? "h-45 w-35 p-3" : "h-53 w-41 p-3.5",
         CARD_TRANS,
+        naming && "ring-2 ring-ink/35",
         on
           ? "shadow-[0_6px_16px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]"
           : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] group-hover:shadow-[0_6px_16px_rgba(0,0,0,0.14),0_0_0_0.5px_var(--edge)]",
@@ -1111,15 +1516,58 @@ export function CardKey({ c, channel, at, hue, on, phone, inRecommended = false,
       />
       <span
         className={cn(
-          "absolute top-3 right-3 grid size-5.5 place-items-center rounded-full bg-[#fff] text-[#111] shadow-sm transition-[opacity,transform] duration-(--dur-2) ease-(--ease-out)",
+          "absolute grid place-items-center rounded-full bg-[#fff] text-[#111] shadow-sm transition-[opacity,transform] duration-(--dur-2) ease-(--ease-out)",
+          phone ? "top-2 right-2 size-5" : "top-3 right-3 size-5.5",
           on ? "scale-100 opacity-100" : "scale-75 opacity-0",
         )}
       >
-        <Check size={13} strokeWidth={3} />
+        <Check size={phone ? 11 : 13} strokeWidth={3} />
       </span>
-      <span className={cn("relative mb-auto grid place-items-center overflow-hidden rounded-face bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", phone ? "size-11" : "size-13")}>
+      {on && (
+        <button
+          type="button"
+          data-card-name=""
+          aria-pressed={naming}
+          aria-label={lockedNick ? `${t("hand.pickName")} · ${lockedNick}` : t("hand.pickName")}
+          title={lockedNick ? `${t("hand.pickName")} · ${lockedNick}` : t("hand.pickName")}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onPickName?.();
+          }}
+          className={cn(
+            "g-press absolute z-10 flex items-center gap-1 rounded-full bg-paper/92 text-ink shadow-[0_1px_4px_rgba(0,0,0,0.14),0_0_0_0.5px_var(--edge)] backdrop-blur-xs outline-none transition-[background-color,box-shadow] duration-(--dur-1) hover:bg-paper focus-visible:ring-2 focus-visible:ring-ink/30",
+            phone ? "top-7 right-2 h-5 max-w-[76px] px-1.5 text-[10.5px]" : "top-11 right-2.5 h-6 max-w-[84px] px-2 text-[11px]",
+            naming && "bg-paper ring-1.5 ring-ink/45",
+          )}
+        >
+          <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: dotBg }} aria-hidden />
+          <span dir="auto" className="min-w-0 truncate font-medium">
+            {lockedNick || t("hand.pickName")}
+          </span>
+          <ChevronDown size={10} className={cn("shrink-0 text-ink-3 transition-transform duration-(--dur-1)", naming && "rotate-180")} aria-hidden />
+        </button>
+      )}
+      <button
+        type="button"
+        data-card-avatar=""
+        aria-label={`${title} · ${t("hand.changeAvatar")}`}
+        title={t("hand.changeAvatar")}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          avatarInput.current?.click();
+        }}
+        className={cn(
+          "group/av g-press relative mb-auto grid cursor-pointer place-items-center overflow-hidden rounded-face bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)] outline-none focus-visible:ring-2 focus-visible:ring-ink/35",
+          phone ? "size-11" : "size-13",
+        )}
+      >
         {avatar ? <img src={avatar} alt="" draggable={false} onLoad={(e) => keepPicBitmap(e.currentTarget, avatar, phone ? 44 : 52)} className="size-full object-cover" /> : <Logo agent={c.agent} size={phone ? 24 : 28} />}
-      </span>
+        <span aria-hidden className="absolute inset-0 grid place-items-center bg-black/38 text-white opacity-0 transition-opacity duration-(--dur-1) group-hover/av:opacity-100 group-focus-visible/av:opacity-100">
+          <Camera size={phone ? 14 : 16} />
+        </span>
+      </button>
       <span className={cn("relative block shrink-0 truncate font-semibold", phone ? "text-[14px] leading-4.5" : "text-[15px] leading-5")}>{title}</span>
       <small className="relative mt-0.5 flex min-w-0 items-center gap-1 text-[11.5px] leading-4 text-ink-3">
         <Logo agent={c.agent} size={11} className="shrink-0" />
@@ -1163,6 +1611,44 @@ export function CardKey({ c, channel, at, hue, on, phone, inRecommended = false,
         </MenuPortal>
       </Menu.Root>
     )}
+    <input
+      hidden
+      ref={avatarInput}
+      type="file"
+      accept="image/png,image/jpeg,image/webp"
+      onChange={(e) => {
+        const f = e.target.files?.[0];
+        e.target.value = "";
+        if (!f) return;
+        setCropSrc((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return URL.createObjectURL(f);
+        });
+      }}
+    />
+    <Dialog.Root open={!!cropSrc} onOpenChange={(open) => !open && closeCrop()}>
+      <DialogPortal>
+        <Dialog.Backdrop className="fixed inset-0 z-50 bg-paper/70 backdrop-blur-sm transition-opacity duration-(--dur-2) data-ending-style:opacity-0 data-starting-style:opacity-0" />
+        <Dialog.Popup className="g-pop glass float fixed top-1/2 left-1/2 z-50 w-[min(92vw,20rem)] -translate-x-1/2 -translate-y-1/2 rounded-2xl p-4 outline-none">
+          {cropSrc && (
+            <Crop
+              src={cropSrc}
+              onCancel={closeCrop}
+              onDone={(blob) =>
+                void asDataURL(blob).then(
+                  (dataUrl) => {
+                    setPickedAvatar(dataUrl);
+                    if (on) retune(withState(effort, pickedDir?.place, dataUrl));
+                    closeCrop();
+                  },
+                  (e) => toast(t("me.avatar"), { error: true, description: memberError(e) }),
+                )
+              }
+            />
+          )}
+        </Dialog.Popup>
+      </DialogPortal>
+    </Dialog.Root>
     </>
   );
 }
@@ -1197,6 +1683,164 @@ function MoreCard({ phone, channel, near, hue }: { phone: boolean; channel: stri
 
 const DRILL_CHIP = "g-press flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-edge bg-paper/90 px-3 text-[12.5px] font-medium text-ink-2 shadow-[0_1px_4px_rgba(0,0,0,0.06)] outline-none transition-colors hover:border-ink/20 hover:bg-paper hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:h-9";
 const DRILL_BACK = "g-press flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-fill-2 px-2.5 text-[12.5px] font-medium text-ink outline-none transition-colors hover:bg-fill-3 focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:h-9";
+
+function nameHue(name: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < name.length; i++) {
+    h ^= name.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) % 360;
+}
+
+/** Candidate name card shown behind the pixel-locked Agent card while swapping its name in-hand. */
+function NameHandCard({
+  candidate,
+  current,
+  phone,
+  onPick,
+}: {
+  candidate: NameCandidate;
+  current: boolean;
+  phone: boolean;
+  onPick: () => void;
+}) {
+  const { entry, group, taken } = candidate;
+  const tint = cardTint(nameHue(entry.name), entry.color);
+  const monogram = Array.from(entry.name.trim()).slice(0, 2).join("");
+  const isPickGroup = (group.mode ?? "auto") === "pick";
+  const groupLabel = group.name || t("names.default");
+  return (
+    <button
+      type="button"
+      data-name-card={entry.name}
+      disabled={taken}
+      aria-pressed={current}
+      onClick={onPick}
+      style={{ "--tint": tint } as CSSProperties}
+      className={cn(
+        "group/nc g-press relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30",
+        phone ? "h-45 w-35 p-3" : "h-53 w-41 p-3.5",
+        CARD_TRANS,
+        taken
+          ? "cursor-not-allowed opacity-45 shadow-[0_2px_6px_rgba(0,0,0,0.08),0_0_0_0.5px_var(--edge)]"
+          : current
+            ? "cursor-pointer shadow-[0_6px_16px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]"
+            : "cursor-pointer shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.15),0_0_0_0.5px_var(--edge)]",
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "absolute inset-x-0 top-0 transition-[background-color] duration-(--dur-2) ease-(--ease-out)",
+          phone ? "h-12.5" : "h-[34%]",
+          current ? "bg-(--tint)" : "bg-[color-mix(in_srgb,var(--tint)_24%,var(--paper))] group-hover/nc:bg-[color-mix(in_srgb,var(--tint)_38%,var(--paper))]",
+        )}
+      />
+      <span
+        className={cn(
+          "absolute grid place-items-center rounded-full bg-[#fff] text-[#111] shadow-sm transition-[opacity,transform] duration-(--dur-2) ease-(--ease-out)",
+          phone ? "top-2 right-2 size-5" : "top-3 right-3 size-5.5",
+          current ? "scale-100 opacity-100" : "scale-75 opacity-0",
+        )}
+      >
+        <Check size={phone ? 11 : 13} strokeWidth={3} />
+      </span>
+      <span
+        className={cn(
+          "relative mb-auto grid place-items-center overflow-hidden rounded-face bg-paper font-semibold shadow-[0_0_0_0.5px_var(--edge)]",
+          phone ? "size-11 text-[15px]" : "size-13 text-[17px]",
+        )}
+        style={{ color: entry.color ? colorVar(entry.color) : "var(--ink)" }}
+      >
+        {monogram}
+      </span>
+      <span className={cn("relative block shrink-0 truncate font-semibold", phone ? "text-[14px] leading-4.5" : "text-[15px] leading-5")}>
+        {entry.color ? <Marked color={entry.color}>{entry.name}</Marked> : entry.name}
+      </span>
+      <small className="relative mt-0.5 block truncate text-[11.5px] leading-4 text-ink-3">{groupLabel}</small>
+      <span className="relative mt-2 flex flex-wrap items-center gap-1">
+        {current ? (
+          <span className="rounded-full bg-fill-2 px-1.5 py-0.5 text-[10.5px] font-medium text-ink">{t("hand.current")}</span>
+        ) : taken ? (
+          <span className="rounded-full bg-fill-2 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-3">{t("hand.taken")}</span>
+        ) : (
+          <span className={cn("rounded-full px-1.5 py-0.5 text-[10.5px] font-medium", isPickGroup ? "bg-[color-mix(in_srgb,var(--tint)_22%,var(--paper))] text-ink" : "bg-fill-2 text-ink-3")}>
+            {t(isPickGroup ? "names.pick" : "names.auto")}
+          </span>
+        )}
+        {group.duplicate === "suffix" && (
+          <span className="rounded-full bg-fill-2 px-1.5 py-0.5 font-mono text-[10px] text-ink-3">-xxxx</span>
+        )}
+      </span>
+    </button>
+  );
+}
+
+/** Bottom bar while swapping a picked card's name in-hand: back button + group/mix pills
+ *  (collapsing to a single "混池（全部）" chip when no custom groups exist). */
+function HandNameBar({
+  groups,
+  hasCustom,
+  activeGroup,
+  onBack,
+  onGroup,
+}: {
+  groups: readonly NamePoolGroup[];
+  hasCustom: boolean;
+  activeGroup: string;
+  onBack: () => void;
+  onGroup: (group: string) => void;
+}) {
+  return (
+    <div
+      data-hand-name-bar=""
+      className="no-bar pointer-events-auto mt-3 flex max-w-full shrink-0 items-center gap-1.5 overflow-x-auto px-4 py-1"
+    >
+      <button type="button" data-name-back="" onClick={onBack} className={DRILL_BACK}>
+        <ChevronLeft size={14} className="shrink-0" aria-hidden />
+        <span>{t("hand.back")}</span>
+      </button>
+      {!hasCustom ? (
+        <span
+          data-name-group="__all__"
+          className="flex h-8 shrink-0 items-center rounded-full border border-ink/20 bg-paper px-3 text-[12.5px] font-medium text-ink shadow-[0_1px_4px_rgba(0,0,0,0.08)]"
+        >
+          {t("hand.mixAll")}
+        </span>
+      ) : (
+        <>
+          <button
+            type="button"
+            data-name-group="__all__"
+            aria-pressed={activeGroup === "__all__"}
+            onClick={() => onGroup("__all__")}
+            className={cn(DRILL_CHIP, activeGroup === "__all__" && "border-ink/25 bg-paper text-ink shadow-[0_1px_5px_rgba(0,0,0,0.1)]")}
+          >
+            <span>{t("hand.pickAndMix")}</span>
+          </button>
+          {groups.map((g) => {
+            const on = activeGroup === g.name;
+            const isPick = (g.mode ?? "auto") === "pick";
+            return (
+              <button
+                key={g.name || "__default__"}
+                type="button"
+                data-name-group={g.name}
+                aria-pressed={on}
+                onClick={() => onGroup(g.name)}
+                className={cn(DRILL_CHIP, on && "border-ink/25 bg-paper text-ink shadow-[0_1px_5px_rgba(0,0,0,0.1)]")}
+              >
+                {isPick && <span className="size-1.5 shrink-0 rounded-full bg-ink/55" aria-hidden />}
+                <span>{g.name || t("names.default")}</span>
+              </button>
+            );
+          })}
+        </>
+      )}
+    </div>
+  );
+}
 
 /** Dynamic drill-down path bar placed right underneath the fan wheel (kumo, 2026-12-13):
  *  - Level 0 (recommended): server chips (local host + online linked nodes);
