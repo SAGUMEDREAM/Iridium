@@ -94,3 +94,11 @@ test("Iridium's quota: each account read, its agent, account and read time; none
   queryClient.setQueryData(["quota"], q);
   expect(draw(<QuotaBars agent="claude" machine="pc" live={false} using={[]} compact />).textContent).toBe("");
 });
+
+test("single-window Codex compact quota renders one bar without an empty placeholder track", () => {
+  queryClient.setQueryData(["quota"], {
+    agents: [{ agent: "codex", windows: [{ group: "weekly", percent: 35 }], at: Date.now(), live: true }],
+  });
+  const el = draw(<QuotaBars agent="codex" live using={[]} compact />);
+  expect(el.querySelectorAll(".bg-fill-2")).toHaveLength(1);
+});

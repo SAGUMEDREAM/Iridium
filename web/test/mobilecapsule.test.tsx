@@ -456,6 +456,10 @@ describe("MobileCapsule States A, B, and C", () => {
         { agent: "codex", group: "seven_day", percent: 30 },
       ]),
     ).toEqual([64, 51]);
+    // A weekly-only Codex account merges into row 1 (weekly) and CompactQuota renders only 1 track.
+    expect(compactQuotaBars([{ agent: "codex", group: "weekly", percent: 42 }])).toEqual([null, 42]);
+    const el = draw(<CompactQuota wins={[{ agent: "codex", group: "weekly", percent: 42 }]} small />);
+    expect(el.querySelectorAll(".bg-fill-2")).toHaveLength(1);
   });
 
   test("clicking 历史 in MobileCapsule VersionKey opens the shared ChangelogMount window", () => {

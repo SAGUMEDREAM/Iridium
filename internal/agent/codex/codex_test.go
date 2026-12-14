@@ -742,3 +742,22 @@ func TestReasoningSummary(t *testing.T) {
 	}
 	t.Errorf("thought %q, want %q", thought.String(), want)
 }
+
+func TestWindowsDeduplicatesMainAndNamesExtraBucket(t *testing.T) {
+	d := New(Options{Logf: t.Logf})
+	raw := json.RawMessage(`{
+		"rateLimits": {"limitId": null, "primary": {"usedPercent": 35, "windowDurationMins": 10080, "resetsAt": 1767737495}},
+		"rateLimitsByLimitId": {
+			"codex": {"limitId": "codex", "primary": {"usedPercent": 35, "windowDurationMins": 10080, "resetsAt": 1767737495}},
+			"codex_spark": {"limitId": "codex_spark", "limitName": "GPT-5.3-Codex-Spark", "primary": {"usedPercent": 12, "windowDurationMins": 300, "resetsAt": 1767243600}}
+		}
+	}`)
+	got := d.windows(context.Background(), raw)
+	want := []api.QuotaWindow{
+		{Group: "weekly", Percent: 35, ResetsAt: 1767737495000},
+		{Group: "session", Model: "GPT-5.3-Codex-Spark", Percent: 12, ResetsAt: 1767243600000},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("windows = %+v, want %+v", got, want)
+	}
+}

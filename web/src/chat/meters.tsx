@@ -313,6 +313,7 @@ export const quotaTone = (pct: number) => (pct >= 95 ? ["bg-err", "text-err"] : 
  *  then its Fable week; Antigravity's two families, each its 5 小时 and week); more than two such,
  *  the first a row and the rest the other; one only, its windows halved. Every window shown. */
 export function barRows<W extends { group: string; model?: string }>(windows: W[]): W[][] {
+  if (windows.length === 1) return windows[0]!.group === "weekly" ? [[], windows] : [windows, []];
   if (windows.length <= 2) return [windows.slice(0, 1), windows.slice(1, 2)];
   const by = new Map<string, W[]>();
   for (const w of windows) by.set(w.model ?? "", [...(by.get(w.model ?? "") ?? []), w]);
@@ -326,26 +327,23 @@ export function barRows<W extends { group: string; model?: string }>(windows: W[
 }
 
 /** The small bars of windows (the phone's row under the composer, a computer's row in the usage,
- *  the home page's capsule): two rows always (barRows), as wide and as high for every agent, a row
- *  of several windows shorter bars side by side; each fill gliding to its new percent, an empty
- *  track for a row with none; faded when stale. width, bar: their width and each bar's height. */
+ *  the home page's capsule): up to two rows (barRows), omitting empty rows so single-window
+ *  agents (e.g. weekly-only Codex) do not show a blank placeholder bar; a row of several windows
+ *  draws shorter bars side by side; each fill gliding to its new percent; faded when stale. */
 export function MiniBars({ q, windows, stale, className, width = 36, bar = 3 }: { q: { agent: Agent; account?: string }; windows: QuotaWindow[]; stale: boolean; className?: string; width?: number; bar?: number }) {
+  const rows = barRows(windows).filter((row) => row.length > 0);
   return (
     <span className={cn("flex flex-col justify-center transition-opacity", stale && "opacity-50", className)} style={{ width, gap: bar }}>
-      {barRows(windows).map((row, i) => (
+      {rows.map((row, i) => (
         <span key={i} className="flex" style={{ gap: bar }}>
-          {row.length ? (
-            row.map((w) => {
-              const pct = Math.round(w.percent);
-              return (
-                <span key={quotaKey(q, w)} className="relative block min-w-0 flex-1 overflow-hidden rounded-full bg-fill-2" style={{ height: bar }}>
-                  <span className={cn("absolute inset-y-0 left-0 w-full origin-left rounded-full transition-transform duration-(--dur-3)", quotaTone(pct)[0])} style={{ transform: `scaleX(${Math.min(100, pct) / 100})` }} />
-                </span>
-              );
-            })
-          ) : (
-            <span className="block flex-1 rounded-full bg-fill-2" style={{ height: bar }} />
-          )}
+          {row.map((w) => {
+            const pct = Math.round(w.percent);
+            return (
+              <span key={quotaKey(q, w)} className="relative block min-w-0 flex-1 overflow-hidden rounded-full bg-fill-2" style={{ height: bar }}>
+                <span className={cn("absolute inset-y-0 left-0 w-full origin-left rounded-full transition-transform duration-(--dur-3)", quotaTone(pct)[0])} style={{ transform: `scaleX(${Math.min(100, pct) / 100})` }} />
+              </span>
+            );
+          })}
         </span>
       ))}
     </span>

@@ -103,6 +103,7 @@ export function CompactQuota({ wins, small = true }: { wins: readonly HomeWindow
     fade.current = true;
   }
   const bars = current ? agentQuotaBars(current[1]) : compactQuotaBars(wins);
+  const shown = current ? bars.filter((pct): pct is number => pct !== null) : bars;
 
   return (
     <span className="flex items-center gap-1.5">
@@ -119,7 +120,7 @@ export function CompactQuota({ wins, small = true }: { wins: readonly HomeWindow
         )}
       </span>
       <span className="flex flex-col justify-center" style={{ width: small ? 20 : 26, gap: 3 }}>
-        {bars.map((pct, i) => (
+        {shown.map((pct, i) => (
           <span key={i} className="relative block h-[3px] w-full overflow-hidden rounded-full bg-fill-2">
             {pct !== null && (
               <span

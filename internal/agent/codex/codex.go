@@ -913,6 +913,7 @@ func (d *Driver) windows(ctx context.Context, raw json.RawMessage) []api.QuotaWi
 	}
 	type bucket struct {
 		LimitID   *string `json:"limitId"`
+		LimitName *string `json:"limitName"`
 		ModelSlug *string `json:"normalModelSlug"`
 		Primary   *win    `json:"primary"`
 		Secondary *win    `json:"secondary"`
@@ -924,6 +925,10 @@ func (d *Driver) windows(ctx context.Context, raw json.RawMessage) []api.QuotaWi
 	if json.Unmarshal(raw, &body) != nil {
 		return nil
 	}
+	mainID := "codex"
+	if body.Main.LimitID != nil && *body.Main.LimitID != "" {
+		mainID = *body.Main.LimitID
+	}
 	buckets := []bucket{body.Main}
 	keys := make([]string, 0, len(body.By))
 	for k := range body.By {
@@ -932,27 +937,36 @@ func (d *Driver) windows(ctx context.Context, raw json.RawMessage) []api.QuotaWi
 	slices.Sort(keys)
 	for _, k := range keys {
 		b := body.By[k]
-		if b.LimitID != nil && body.Main.LimitID != nil && *b.LimitID == *body.Main.LimitID {
+		if k == mainID || (b.LimitID != nil && *b.LimitID == mainID) {
 			continue
 		}
 		buckets = append(buckets, b)
 	}
 	var out []api.QuotaWindow
-	for _, b := range buckets {
+	seen := map[string]bool{}
+	for i, b := range buckets {
 		model := ""
-		if b.ModelSlug != nil {
+		if b.ModelSlug != nil && *b.ModelSlug != "" {
 			model = *b.ModelSlug
 			if models, err := d.listModels(ctx); err == nil {
 				if m, ok := findModel(models, model); ok && m.DisplayName != "" {
 					model = m.DisplayName
 				}
 			}
+		} else if i > 0 && b.LimitName != nil && *b.LimitName != "" {
+			model = *b.LimitName
 		}
 		for _, w := range []*win{b.Primary, b.Secondary} {
 			if w == nil || w.Mins == nil || window[*w.Mins] == "" {
 				continue
 			}
-			q := api.QuotaWindow{Group: window[*w.Mins], Model: model, Percent: w.Used}
+			group := window[*w.Mins]
+			key := group + "\x00" + model
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			q := api.QuotaWindow{Group: group, Model: model, Percent: w.Used}
 			if w.ResetAt != nil {
 				q.ResetsAt = int64(*w.ResetAt * 1000)
 			}
