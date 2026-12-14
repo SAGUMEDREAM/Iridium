@@ -305,9 +305,28 @@ func (h *fakeHost) NamesPerson(text string) bool {
 func (h *fakeHost) Spawned(string) *api.Spawned { return nil }
 func (h *fakeHost) TellIn(string, string) bool  { return true }
 func (h *fakeHost) ReadsChanged(string)                  {}
-func (h *fakeHost) ApplyTurnStatus(ch, sess, need, to string) {
+func (h *fakeHost) ApplyTurnStatus(ch, sess string, st satori.TurnStatus) (*channel.WaitNote, []string) {
+	to := ""
+	if len(st.Waits) > 0 {
+		to = st.Waits[0].Name
+	}
 	h.mu.Lock()
-	h.statuses = append(h.statuses, fmt.Sprintf("%s|%s|%s|%s", ch, sess, need, to))
+	h.statuses = append(h.statuses, fmt.Sprintf("%s|%s|%s|%s", ch, sess, st.Need, to))
+	h.mu.Unlock()
+	if st.Need == "" {
+		return nil, nil
+	}
+	var targets []channel.WaitWho
+	for _, w := range st.Waits {
+		if w.Name != "" {
+			targets = append(targets, channel.WaitWho{Name: w.Name, Kind: "person"})
+		}
+	}
+	return &channel.WaitNote{Text: st.Need, Targets: targets}, nil
+}
+func (h *fakeHost) FallbackWaitToHuman(ch, sess, need string) {
+	h.mu.Lock()
+	h.statuses = append(h.statuses, fmt.Sprintf("%s|%s|%s|fallback", ch, sess, need))
 	h.mu.Unlock()
 }
 func (h *fakeHost) Heard(ch string, seq int64, _, member, _ string, _ Link) {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
@@ -540,7 +541,7 @@ func TestChannelNeedFirstMarkSkipsOlderRound(t *testing.T) {
 }
 
 // When RequireTurnMark is enabled, stopping after a tool-using reply to a person without marking
-// status (<iridium:done/> or <iridium:need>) sends a single mark-required nudge; pure text turns
+// status (<iridium:done/> or <at ... wait="..."/>) sends a single mark-required nudge; pure text turns
 // without tool calls pass unmarked, and explicitly marked turns skip the nudge.
 func TestChannelTurnMarkEnforcement(t *testing.T) {
 	t.Parallel()
@@ -740,6 +741,103 @@ func TestNeedInitiatorChain(t *testing.T) {
 		if containsStr(m, unknownOrigin) {
 			t.Fatalf("after Stop Gate nudge NeedFor leaked unknownOrigin: %v", prof.NeedFor)
 		}
+	}
+}
+
+func TestAtWaitAgentHandoffAndButtons(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	alice := l.addPanel("alice")
+	aliceID := l.s.personID(alice)
+
+	// Create a channel with two named agents: Alpha and Beta.
+	var made struct{ ID string }
+	if code := asWeb(l, alice, "POST", "/v1/channel.create", map[string]any{
+		"_data": map[string]any{"agent": api.AgentClaude, "cwd": atHost(l.work), "nick": "Alpha"},
+	}, &made); code != 200 {
+		t.Fatalf("create ch: %d", code)
+	}
+	ch := made.ID
+	agAlpha := l.agentOf(ch)
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", map[string]any{
+		"agent": api.AgentClaude, "cwd": atHost(l.work), "nick": "Beta",
+	}, nil)
+
+	// 1) Alpha hands off to Beta with standalone <at name="Beta" wait="做前端"/>:
+	//    Beta must be woken, _data.wait must record agent target Beta, and human channel Need stays empty.
+	l.wantSat(200, "agent-in:"+agAlpha, "message.create", map[string]any{
+		"channel_id": ch,
+		"_data": map[string]any{
+			"text": "后端接口好了。\n<at name=\"Beta\" wait=\"做前端\"/>",
+		},
+	}, nil)
+	l.waitReply("web", ch, "ok: #2: 后端接口好了。")
+	var prof api.Profile
+	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/profile", nil, &prof)
+	if prof.Need != "" {
+		t.Fatalf("pure agent handoff should not set human channel Need, got %q", prof.Need)
+	}
+	var listRes struct {
+		Data []struct {
+			Content string `json:"content"`
+			Data    struct {
+				Wait    *channel.WaitNote `json:"wait"`
+				Buttons []channel.Button  `json:"buttons"`
+			} `json:"_data"`
+		} `json:"data"`
+	}
+	l.wantSat(200, "web", "message.list", map[string]any{"channel_id": ch}, &listRes)
+	foundHandoff := false
+	for _, m := range listRes.Data {
+		if m.Content == "后端接口好了。" && m.Data.Wait != nil {
+			foundHandoff = true
+			if m.Data.Wait.Text != "做前端" || len(m.Data.Wait.Targets) != 1 || m.Data.Wait.Targets[0].Kind != "agent" || m.Data.Wait.Targets[0].Name != "Beta" {
+				t.Fatalf("unexpected handoff WaitNote: %+v", m.Data.Wait)
+			}
+		}
+	}
+	if !foundHandoff {
+		t.Fatalf("handoff message with _data.wait not found in message.list: %+v", listRes.Data)
+	}
+
+	// 2) Nameless <at wait="确认上线"/> + <button type="send|secret"> after Alice spoke:
+	//    auto-resolves to Alice, lights human Need for Alice, and persists _data.buttons.
+	if code := asWeb(l, alice, "POST", "/v1/message.create", map[string]any{
+		"channel_id": ch,
+		"content":    "@Alpha 准备上线",
+	}, nil); code != 200 {
+		t.Fatalf("alice send: %d", code)
+	}
+	l.waitReply("web", ch, "准备上线")
+	l.wantSat(200, "agent-in:"+agAlpha, "message.create", map[string]any{
+		"channel_id": ch,
+		"_data": map[string]any{
+			"text": "请确认部署或填入凭据。\n" +
+				"<button type=\"send\" text=\"立即部署\">部署</button>\n" +
+				"<button type=\"secret\" name=\"CF_TOKEN\" note=\"Cloudflare\">填入 Token</button>\n" +
+				"<at wait=\"确认上线\"/>",
+		},
+	}, nil)
+	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/profile", nil, &prof)
+	if prof.Need != "确认上线" || !slices.Contains(prof.NeedFor, aliceID) {
+		t.Fatalf("nameless wait should target alice (%s): need=%q needFor=%v", aliceID, prof.Need, prof.NeedFor)
+	}
+	listRes.Data = nil
+	l.wantSat(200, "web", "message.list", map[string]any{"channel_id": ch}, &listRes)
+	foundButtons := false
+	for _, m := range listRes.Data {
+		if m.Content == "请确认部署或填入凭据。" {
+			foundButtons = true
+			if m.Data.Wait == nil || m.Data.Wait.Text != "确认上线" || len(m.Data.Wait.Targets) == 0 || m.Data.Wait.Targets[0].Kind != "person" {
+				t.Fatalf("unexpected auto wait note: %+v", m.Data.Wait)
+			}
+			if len(m.Data.Buttons) != 2 || m.Data.Buttons[0].Type != "send" || m.Data.Buttons[0].Text != "立即部署" || m.Data.Buttons[1].Type != "secret" || m.Data.Buttons[1].Name != "CF_TOKEN" {
+				t.Fatalf("unexpected buttons: %+v", m.Data.Buttons)
+			}
+		}
+	}
+	if !foundButtons {
+		t.Fatalf("buttons message not found in message.list")
 	}
 }
 

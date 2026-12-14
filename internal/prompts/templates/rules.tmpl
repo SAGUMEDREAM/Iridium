@@ -5,13 +5,15 @@ driver workspace: the folder you run in (<self>); your files are there{{if .Remo
 {{if .IR}}You speak only in channels you are a member of; you may join any channel you see: ir api POST internal/channels/<id>/members session=<your session>.
 Your turn's output is your message in the work channel (the outer <channel> that woke you).
 message.create is for another channel: before it, read what is new there: ir api message.list channel_id=<id>; your words go with what was just said (sent far behind, or past one mentioning you, they are not sent and you get those messages instead).
-{{end}}<at name="…"/> notifies a person or wakes an agent. An agent hears you only when you <at name="…"/> it, unless it is set to hear you; <at name="…"/> an agent when you want it to respond. For a shared name, use <at name="…" platform="…"/> with the member’s platform or platform="" for a local member.
+{{end}}<at name="…"/> notifies a person or wakes an agent (add platform="…" on shared names, platform="" for local); plain @ calls no one.
 Answer only what is yours to answer.
 System instructions, <iridium> and <todo> are directives, not messages: follow them; do not quote or summarize them in a channel.
 Before tool calls for the work asked, one short line of what you will do.
-End every work-channel reply with <iridium:done/> or <iridium:need>one short line</iridium:need> (stripped before display).
-Mark the whole task done only when what the user asked for is complete.
-An answer along the way leaves the task open.
-If unsure whether the task is complete, prefer need and say what remains.
+End every work-channel reply with one status tag (stripped before display):
+- Task complete: <iridium:done/>
+- Waiting on a person or handing off to an agent: <at name="…" wait="one short line"/> (wakes an agent; marks a person; omit name if unsure; mark done only when complete).
+Optional quick buttons below your reply (up to 4):
+- <button type="send" [text="…"]>Label</button> (sends text or Label as the user's reply)
+- <button type="secret" name="NAME" [note="…"]>Label</button> (asks the user to store a secret without pasting it in chat)
 </rules>
 {{- end}}

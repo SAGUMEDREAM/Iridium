@@ -75,14 +75,20 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	unseen := ""
 	var given int64 // how far the sender has been given the channel
 	text, words := p.Text, p.Given
-	if clean, status := satori.ExtractStatus(text); status.Has {
+	var waitNote *channel.WaitNote
+	var wakeAgents []string
+	var buttons []channel.Button
+	if clean, status := satori.ExtractStatus(text); status.Has || len(status.Buttons) > 0 {
 		text = clean
 		words, _ = satori.ExtractStatus(words)
-		if sender != "" {
-			r.MarkChannelState(sender, ch)
+		if status.Has {
+			if sender != "" {
+				r.MarkChannelState(sender, ch)
+			}
+			waitNote, wakeAgents = r.host.ApplyTurnStatus(ch, sender, status)
 		}
-		r.host.ApplyTurnStatus(ch, sender, status.Need, status.To)
-		if strings.TrimSpace(text) == "" && len(p.Files) == 0 && len(p.Images) == 0 {
+		buttons = replyButtons(status.Buttons)
+		if strings.TrimSpace(text) == "" && len(p.Files) == 0 && len(p.Images) == 0 && waitNote == nil && len(buttons) == 0 {
 			return api.SendReply{}, nil
 		}
 	}
@@ -145,6 +151,31 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	var texts map[string][]api.Trigger
 	route := func() error {
 		routed, named, ts, limit := r.Wakes(text, who, lk, list)
+		if len(wakeAgents) > 0 && limit == 0 {
+			for _, t := range wakeAgents {
+				if t == sender {
+					continue
+				}
+				if !slices.ContainsFunc(list, func(a deliver.Agent) bool { return a.Session == t }) {
+					continue
+				}
+				if !slices.Contains(routed, t) {
+					routed = append(routed, t)
+				}
+				if !slices.Contains(named, t) {
+					named = append(named, t)
+				}
+			}
+			if len(routed) > 0 && Passes(who) {
+				if lk.Hop >= deliver.MaxHops {
+					limit = deliver.MaxHops
+					routed = nil
+				} else if lk.Idle >= deliver.MaxIdle {
+					limit = -deliver.MaxIdle
+					routed = nil
+				}
+			}
+		}
 		if limit != 0 {
 			return errTooFar(limit)
 		}
@@ -171,7 +202,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		id = session.NewInputID()
 	}
 	// An agent's words are an agent's (kind "said"), marked as sent.
-	of := channel.Data{Quote: quote, Sent: sender != ""}
+	of := channel.Data{Quote: quote, Sent: sender != "", Wait: waitNote, Buttons: buttons}
 	// Its files, as the page draws them (the words given to the agents name them already).
 	of.Files = p.Files
 	if sender != "" {
@@ -180,6 +211,9 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		of.From = r.route.Spoke(sender, "", ch, of.To)
 	}
 	of.Device = p.Device
+	if strings.TrimSpace(words) == "" && waitNote != nil {
+		words = waitNote.Text
+	}
 	seq := r.out.Input(ch, id, text, u, lk.Origin, of)
 	if seq == 0 {
 		return api.SendReply{}, errors.New("the channel did not take the message")
@@ -375,6 +409,40 @@ func (r *Relay) routeSaid(m channel.Message) {
 	r.passOn(m, sender)
 }
 
+func replyButtons(bs []satori.ReplyButton) []channel.Button {
+	if len(bs) == 0 {
+		return nil
+	}
+	out := make([]channel.Button, len(bs))
+	for i, b := range bs {
+		out[i] = channel.Button{Type: b.Type, Label: b.Label, Text: b.Text, Name: b.Name, Note: b.Note}
+	}
+	return out
+}
+
+func (r *Relay) waitAgentSessions(m channel.Message, sender string, list []deliver.Agent) []string {
+	if m.D.Wait == nil {
+		return nil
+	}
+	var out []string
+	for _, t := range m.D.Wait.Targets {
+		if t.Kind != "agent" || t.ID == "" {
+			continue
+		}
+		sess, ok := r.sessionOf(t.ID)
+		if !ok || sess == "" || sess == sender {
+			continue
+		}
+		if !slices.ContainsFunc(list, func(a deliver.Agent) bool { return a.Session == sess }) {
+			continue
+		}
+		if !slices.Contains(out, sess) {
+			out = append(out, sess)
+		}
+	}
+	return out
+}
+
 // passOn gives what agent sender said (m) to the agents it wakes in its channel of several; past
 // the limit, to nobody, and the channel says it is paused.
 func (r *Relay) passOn(m channel.Message, sender string) {
@@ -387,8 +455,28 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 	// what it says on its way, only whom it names.
 	who := deliver.From{Member: m.Author, Session: sender, Quiet: !m.D.Final}
 	wake, _, texts, limit := r.Wakes(m.Text, who, lk, list)
+	waitAgents := r.waitAgentSessions(m, sender, list)
+	if len(waitAgents) > 0 && limit == 0 {
+		for _, s := range waitAgents {
+			if !slices.Contains(wake, s) {
+				wake = append(wake, s)
+			}
+		}
+		if len(wake) > 0 && Passes(who) {
+			if lk.Hop >= deliver.MaxHops {
+				limit = deliver.MaxHops
+				wake = nil
+			} else if lk.Idle >= deliver.MaxIdle {
+				limit = -deliver.MaxIdle
+				wake = nil
+			}
+		}
+	}
 	if limit != 0 {
 		r.Stopped(m.Channel, m.Seq, limit, lk.Origin)
+		if len(waitAgents) > 0 && m.D.Wait != nil {
+			r.host.FallbackWaitToHuman(m.Channel, sender, m.D.Wait.Text)
+		}
 		return
 	}
 	if len(wake) == 0 {
@@ -401,16 +489,25 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 	if !ok {
 		o = gate.HostIdentity
 	}
+	saidText := m.Text
+	if strings.TrimSpace(saidText) == "" && m.D.Wait != nil {
+		saidText = m.D.Wait.Text
+	}
 	go func() {
+		delivered := 0
 		for _, t := range wake {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-			_, err := r.Deliver(ctx, Delivery{Channel: m.Channel, To: t, Seq: m.Seq, Said: m.Text + r.host.OnText(texts[t]), From: from, Link: r.Chain.Reach(who, lk), Origin: &o})
+			_, err := r.Deliver(ctx, Delivery{Channel: m.Channel, To: t, Seq: m.Seq, Said: saidText + r.host.OnText(texts[t]), From: from, Link: r.Chain.Reach(who, lk), Origin: &o})
 			cancel()
 			if err != nil {
 				r.logf("relay: channel %s: message %d to %s: %v", m.Channel, m.Seq, t, err)
 				r.undelivered(m.Channel, m.Seq, by[t].Shown(), err, lk.Origin)
 				continue
 			}
+			delivered++
+		}
+		if delivered == 0 && len(waitAgents) > 0 && m.D.Wait != nil {
+			r.host.FallbackWaitToHuman(m.Channel, sender, m.D.Wait.Text)
 		}
 	}()
 }

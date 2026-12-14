@@ -1,6 +1,9 @@
 package satori
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestExtractStatus(t *testing.T) {
 	t.Parallel()
@@ -17,16 +20,77 @@ func TestExtractStatus(t *testing.T) {
 			want:      TurnStatus{},
 		},
 		{
+			name:      "plain at without wait is untouched",
+			in:        `Hi <at name="kumo"/>, check this.`,
+			wantClean: `Hi <at name="kumo"/>, check this.`,
+			want:      TurnStatus{},
+		},
+		{
 			name:      "done on own line",
 			in:        "All fixed.\n<iridium:done/>",
 			wantClean: "All fixed.",
 			want:      TurnStatus{Has: true},
 		},
 		{
-			name:      "need inline with to",
-			in:        `Please pick A or B. <iridium:need to="kumo">确认方案 A 还是 B</iridium:need>`,
+			name:      "standalone at wait stripped",
+			in:        "Please pick A or B.\n<at name=\"kumo\" wait=\"确认方案 A 还是 B\"/>",
 			wantClean: "Please pick A or B.",
-			want:      TurnStatus{Has: true, Need: "确认方案 A 还是 B", To: "kumo"},
+			want: TurnStatus{
+				Has:  true,
+				Need: "确认方案 A 还是 B",
+				Waits: []WaitTarget{
+					{Name: "kumo", Wait: "确认方案 A 还是 B"},
+				},
+			},
+		},
+		{
+			name:      "trailing at wait after sentence boundary stripped",
+			in:        `后端接口好了。<at name="Beta" wait="做前端"/>`,
+			wantClean: "后端接口好了。",
+			want: TurnStatus{
+				Has:  true,
+				Need: "做前端",
+				Waits: []WaitTarget{
+					{Name: "Beta", Wait: "做前端"},
+				},
+			},
+		},
+		{
+			name:      "inline at wait keeps clean at in prose",
+			in:        `改好了，<at name="kumo" platform="local" wait="确认方案"/> 看下。`,
+			wantClean: `改好了，<at name="kumo" platform="local"/> 看下。`,
+			want: TurnStatus{
+				Has:  true,
+				Need: "确认方案",
+				Waits: []WaitTarget{
+					{Name: "kumo", Platform: "local", HasPlatform: true, Wait: "确认方案"},
+				},
+			},
+		},
+		{
+			name:      "nameless at wait stripped",
+			in:        "还差这一步。\n<at wait=\"确认上线\"/>",
+			wantClean: "还差这一步。",
+			want: TurnStatus{
+				Has:  true,
+				Need: "确认上线",
+				Waits: []WaitTarget{
+					{Wait: "确认上线"},
+				},
+			},
+		},
+		{
+			name:      "multiple standalone wait tags on same line",
+			in:        "两边都看下：\n<at name=\"kumo\" wait=\"确认方案\"/> <at name=\"Riku\" platform=\"starfx\" wait=\"确认方案\"/>",
+			wantClean: "两边都看下：",
+			want: TurnStatus{
+				Has:  true,
+				Need: "确认方案",
+				Waits: []WaitTarget{
+					{Name: "kumo", Wait: "确认方案"},
+					{Name: "Riku", Platform: "starfx", HasPlatform: true, Wait: "确认方案"},
+				},
+			},
 		},
 		{
 			name:      "pure tag produces empty clean text",
@@ -35,28 +99,71 @@ func TestExtractStatus(t *testing.T) {
 			want:      TurnStatus{Has: true},
 		},
 		{
-			name:      "ignored in inline code and fenced code",
-			in:        "Use `<iridium:need>fake</iridium:need>` or:\n```xml\n<iridium:done/>\n```\nDone!\n<iridium:need>等待确认</iridium:need>",
-			wantClean: "Use `<iridium:need>fake</iridium:need>` or:\n```xml\n<iridium:done/>\n```\nDone!",
-			want:      TurnStatus{Has: true, Need: "等待确认"},
+			name:      "legacy iridium:need is removed and ignored",
+			in:        "Done\n<iridium:need>old</iridium:need>",
+			wantClean: "Done\n<iridium:need>old</iridium:need>",
+			want:      TurnStatus{},
 		},
 		{
-			name:      "need overrides done",
-			in:        "Part 1 <iridium:need>确认权限</iridium:need>\nPart 2 <iridium:done/>",
+			name:      "ignored in inline code and fenced code",
+			in:        "Use `<at name=\"kumo\" wait=\"fake\"/>` or:\n```xml\n<iridium:done/>\n<button type=\"send\">no</button>\n```\nDone!\n<at name=\"kumo\" wait=\"等待确认\"/>",
+			wantClean: "Use `<at name=\"kumo\" wait=\"fake\"/>` or:\n```xml\n<iridium:done/>\n<button type=\"send\">no</button>\n```\nDone!",
+			want: TurnStatus{
+				Has:  true,
+				Need: "等待确认",
+				Waits: []WaitTarget{
+					{Name: "kumo", Wait: "等待确认"},
+				},
+			},
+		},
+		{
+			name:      "wait overrides done",
+			in:        "Part 1\n<at name=\"kumo\" wait=\"确认权限\"/>\nPart 2\n<iridium:done/>",
 			wantClean: "Part 1\nPart 2",
-			want:      TurnStatus{Has: true, Need: "确认权限"},
+			want: TurnStatus{
+				Has:  true,
+				Need: "确认权限",
+				Waits: []WaitTarget{
+					{Name: "kumo", Wait: "确认权限"},
+				},
+			},
+		},
+		{
+			name: "buttons send and secret extracted up to 4 and invalid types ignored",
+			in: "选一个方案，或者填入凭证：\n" +
+				`<button type="send" text="按方案 A 执行">方案 A</button>` + "\n" +
+				`<button type="send">方案 B</button>` + "\n" +
+				`<button type="secret" name="CF_API_TOKEN" note="部署 Cloudflare">填入 CF Token</button>` + "\n" +
+				`<button type="input">不应解析</button>` + "\n" +
+				`<button type="send">按钮 4</button>` + "\n" +
+				`<button type="send">按钮 5 超限丢弃</button>` + "\n" +
+				`<at name="kumo" wait="确认方案"/>`,
+			wantClean: "选一个方案，或者填入凭证：\n<button type=\"input\">不应解析</button>",
+			want: TurnStatus{
+				Has:  true,
+				Need: "确认方案",
+				Waits: []WaitTarget{
+					{Name: "kumo", Wait: "确认方案"},
+				},
+				Buttons: []ReplyButton{
+					{Type: "send", Label: "方案 A", Text: "按方案 A 执行"},
+					{Type: "send", Label: "方案 B", Text: "方案 B"},
+					{Type: "secret", Label: "填入 CF Token", Name: "CF_API_TOKEN", Note: "部署 Cloudflare"},
+					{Type: "send", Label: "按钮 4", Text: "按钮 4"},
+				},
+			},
 		},
 		{
 			name:      "code only has no status",
-			in:        "```xml\n<iridium:need>inside fence</iridium:need>\n```",
-			wantClean: "```xml\n<iridium:need>inside fence</iridium:need>\n```",
+			in:        "```xml\n<at name=\"kumo\" wait=\"inside fence\"/>\n```",
+			wantClean: "```xml\n<at name=\"kumo\" wait=\"inside fence\"/>\n```",
 			want:      TurnStatus{},
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			clean, st := ExtractStatus(tc.in)
-			if clean != tc.wantClean || st != tc.want {
+			if clean != tc.wantClean || !reflect.DeepEqual(st, tc.want) {
 				t.Fatalf("ExtractStatus(%q)\n got: %q, %+v\nwant: %q, %+v", tc.in, clean, st, tc.wantClean, tc.want)
 			}
 		})
@@ -66,15 +173,18 @@ func TestExtractStatus(t *testing.T) {
 func TestStripPendingStatusTail(t *testing.T) {
 	t.Parallel()
 	if got := StripPendingStatusTail("Hello\n<irid"); got != "Hello" {
-		t.Fatalf("partial prefix: %q", got)
+		t.Fatalf("partial done prefix: %q", got)
 	}
-	if got := StripPendingStatusTail("Hello\n<iridium:need>确认"); got != "Hello" {
-		t.Fatalf("unclosed need: %q", got)
+	if got := StripPendingStatusTail("Hello\n<button type=\"send\">选"); got != "Hello" {
+		t.Fatalf("partial button: %q", got)
 	}
-	if got := StripPendingStatusTail("```xml\n<iridium:need>open"); got != "```xml\n<iridium:need>open" {
+	if got := StripPendingStatusTail("Hello\n<at name=\"kumo\" wait=\"确认"); got != "Hello" {
+		t.Fatalf("unclosed at wait: %q", got)
+	}
+	if got := StripPendingStatusTail("```xml\n<at name=\"kumo\" wait=\"open"); got != "```xml\n<at name=\"kumo\" wait=\"open" {
 		t.Fatalf("inside fence should stay: %q", got)
 	}
-	if got := StripPendingStatusTail("Use `<iridium:need"); got != "Use `<iridium:need" {
+	if got := StripPendingStatusTail("Use `<at name=\"kumo\" wait="); got != "Use `<at name=\"kumo\" wait=" {
 		t.Fatalf("inside inline code should stay: %q", got)
 	}
 	if got := StripPendingStatusTail("a < b"); got != "a < b" {

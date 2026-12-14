@@ -777,18 +777,24 @@ func TestTurnStatusTagsAndToolEnforcement(t *testing.T) {
 		t.Fatalf("no-tool turn should not be nudged, got %d inputs", len(g.ss.given("a")))
 	}
 
-	// 2) Turn with inline <iridium:need> strips tag from channel message and records status.
+	// 2) Turn with inline <at ... wait="..."/> + <button> strips tags and stores Wait & Buttons.
 	g.call("c1", "a", "work")
 	g.notice("a", "t2", session.Notice{Kind: session.NoticeTurnStart})
 	takeLast("t2")
 	g.notice("a", "t2", session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
-	g.notice("a", "t2", session.Notice{Kind: session.NoticeMessage, Text: "Need your pick.\n<iridium:need to=\"kumo\">选方案</iridium:need>"})
+	g.notice("a", "t2", session.Notice{Kind: session.NoticeMessage, Text: "Need your pick.\n<button type=\"send\" text=\"选方案 A\">方案 A</button>\n<at name=\"kumo\" wait=\"选方案\"/>"})
 	g.notice("a", "t2", session.Notice{Kind: session.NoticeTurnEnd})
 	g.r.Settled(2 * time.Second)
 	msgs, _ := g.log.List("c1", 0, -1, 10)
 	last := msgs[len(msgs)-1]
 	if last.Text != "Need your pick." {
 		t.Fatalf("status tag not stripped: %q", last.Text)
+	}
+	if last.D.Wait == nil || last.D.Wait.Text != "选方案" {
+		t.Fatalf("wait note not stored: %+v", last.D.Wait)
+	}
+	if len(last.D.Buttons) != 1 || last.D.Buttons[0].Type != "send" || last.D.Buttons[0].Label != "方案 A" || last.D.Buttons[0].Text != "选方案 A" {
+		t.Fatalf("buttons not stored: %+v", last.D.Buttons)
 	}
 	g.h.mu.Lock()
 	gotStatuses := slices.Clone(g.h.statuses)

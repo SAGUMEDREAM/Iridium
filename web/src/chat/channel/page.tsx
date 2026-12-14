@@ -45,6 +45,7 @@ import { Stick, toEnd } from "../stick";
 import { EntryJump, useEntryUnread } from "./entryjump";
 import { justMade } from "./adding";
 import { Hand } from "./hand";
+import { ReplyActions } from "./actions";
 import { isOpen, WorkLine } from "../work";
 import { agentRow, askQueue, atWords, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Did, type Msg, type Work, eventParts, eventBy, eventSelf, isEvent, personName, type EventWords } from "./lib";
 import { channelLog } from "./log";
@@ -610,6 +611,22 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   // key to take it back (said.tsx WithdrawKey), gone as the last agent takes it.
   const waitSig = waitingSeqs(id, agents.map((a) => stateAt(a.session)?.queue));
   const waits = useMemo(() => new Set(waitSig.split(",").filter(Boolean).map(Number)), [waitSig]);
+  const hasPendingSend = sent.some((x) => !x.leaving && x.failed === undefined);
+  const activeActions = useMemo(() => {
+    const set = new Set<number>();
+    if (hasPendingSend) return set;
+    let lastUser = 0;
+    for (let i = log.msgs.length - 1; i >= 0; i--) {
+      if (log.msgs[i]!.author.kind === "person") {
+        lastUser = log.msgs[i]!.n;
+        break;
+      }
+    }
+    for (const m of log.msgs) {
+      if (m.n > lastUser && (m.wait || m.buttons?.length)) set.add(m.n);
+    }
+    return set;
+  }, [log.msgs, hasPendingSend]);
   const withdraw = (n: number) => api.takeBack(id, String(n));
   const latest = useRef({ who, call, quoting, editingMsg, quoted, bars, fold, old, jump, pending, withdraw });
   latest.current = { who, call, quoting, editingMsg, quoted, bars, fold, old, jump, pending, withdraw };
@@ -666,7 +683,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
                 {(g) => (
                  <>
                   {g.mark !== undefined && <TimeMark at={g.mark} />}
-                  <GroupView g={g} channel={id} agents={rowAgents} who={fx.who} record={record} call={fx.call} may={may} quote={may ? fx.quoting : undefined} edit={may ? fx.editing : undefined} quoted={fx.quoted} bars={fx.bars} barsSig={barsSig} fold={fx.fold} old={fx.old} olds={olds} jump={fx.jump} wrote={log.wrote} born={log.born} hidden={hidden} pending={fx.pending} waits={may ? waits : undefined} withdraw={fx.withdraw} />
+                  <GroupView g={g} channel={id} agents={rowAgents} who={fx.who} record={record} call={fx.call} may={may} quote={may ? fx.quoting : undefined} edit={may ? fx.editing : undefined} quoted={fx.quoted} bars={fx.bars} barsSig={barsSig} fold={fx.fold} old={fx.old} olds={olds} jump={fx.jump} wrote={log.wrote} born={log.born} hidden={hidden} pending={fx.pending} waits={may ? waits : undefined} activeActions={activeActions} withdraw={fx.withdraw} />
                   {/* In the gap under it, over nothing: coming late, it moves nothing (docs/前端设计规范.md). */}
                   {SHOW_READS && marks.has(g.key) && <ReadMarks readers={marks.get(g.key)!} agents={agents} />}
                  </>
@@ -949,7 +966,7 @@ function blockFor(m: Msg): Block {
  *  agents). wrote: the messages this page saw written, drawn so to their end and never folded of
  *  themselves. hidden: those whose count of what was done before them is the line of the one
  *  before (rows.ts doneBefore). */
-type GroupProps = { born?: Set<number>; fold?: (m: Msg) => boolean; old?: (m: Msg) => boolean; olds?: ReadonlySet<number>; jump?: (n: number) => void; g: Group<Sent>; channel: string; agents: AgentRow[]; who: Who; record: (session: string, name?: string) => void; call: (nick: string) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => { who: string; text: string } | undefined; bars: (session: string) => ReactNode; barsSig?: string; wrote?: ReadonlySet<number>; hidden?: ReadonlySet<number>; pending?: (x: Sent, bare: boolean) => ReactNode; waits?: ReadonlySet<number>; withdraw?: (n: number) => Promise<unknown> };
+type GroupProps = { born?: Set<number>; fold?: (m: Msg) => boolean; old?: (m: Msg) => boolean; olds?: ReadonlySet<number>; jump?: (n: number) => void; g: Group<Sent>; channel: string; agents: AgentRow[]; who: Who; record: (session: string, name?: string) => void; call: (nick: string) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => { who: string; text: string } | undefined; bars: (session: string) => ReactNode; barsSig?: string; wrote?: ReadonlySet<number>; hidden?: ReadonlySet<number>; pending?: (x: Sent, bare: boolean) => ReactNode; waits?: ReadonlySet<number>; activeActions?: ReadonlySet<number>; withdraw?: (n: number) => Promise<unknown> };
 
 /** Whether a group draws the same: its rows the same messages (the log keeps a message not changed
  *  the same object), the sets it reads saying the same of its messages, the rest the same values.
@@ -957,7 +974,7 @@ type GroupProps = { born?: Set<number>; fold?: (m: Msg) => boolean; old?: (m: Ms
 function sameGroup(a: GroupProps, b: GroupProps): boolean {
   if (b.g.lines.some((l) => l.sent)) return false;
   for (const k of Object.keys(b) as (keyof GroupProps)[]) {
-    if (k === "g" || k === "hidden" || k === "olds" || k === "waits" || a[k] === b[k]) continue;
+    if (k === "g" || k === "hidden" || k === "olds" || k === "waits" || k === "activeActions" || a[k] === b[k]) continue;
     return false;
   }
   if (a.g !== b.g) {
@@ -968,7 +985,7 @@ function sameGroup(a: GroupProps, b: GroupProps): boolean {
     }
   }
   if (!a.olds !== !b.olds) return false;
-  for (const l of b.g.lines) if (l.m && (a.hidden?.has(l.m.n) !== b.hidden?.has(l.m.n) || a.olds?.has(l.m.n) !== b.olds?.has(l.m.n) || !!a.waits?.has(l.m.n) !== !!b.waits?.has(l.m.n))) return false;
+  for (const l of b.g.lines) if (l.m && (a.hidden?.has(l.m.n) !== b.hidden?.has(l.m.n) || a.olds?.has(l.m.n) !== b.olds?.has(l.m.n) || !!a.waits?.has(l.m.n) !== !!b.waits?.has(l.m.n) || !!a.activeActions?.has(l.m.n) !== !!b.activeActions?.has(l.m.n))) return false;
   return true;
 }
 
@@ -981,7 +998,7 @@ const sameRow = (a: Group<Sent>, b: Group<Sent>) => a.key === b.key && a.author 
 
 const arriving = new WeakSet<Sent>();
 
-export const GroupView = memo(function GroupView({ g, channel, agents, who, record, call, may, quote, edit, quoted, bars, fold, old, jump, wrote, born, hidden, pending, waits, withdraw }: GroupProps) {
+export const GroupView = memo(function GroupView({ g, channel, agents, who, record, call, may, quote, edit, quoted, bars, fold, old, jump, wrote, born, hidden, pending, waits, activeActions, withdraw }: GroupProps) {
   const a = g.author;
   const size = useChatFace();
   // Its own row of the list alone: not drawn again as any other session changes. An agent of
@@ -1097,6 +1114,16 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
                 </Foldable>
               )}
               {m.work && line({ work: m.work })}
+              {(m.wait || m.buttons?.length) && (
+                <ReplyActions
+                  channel={channel}
+                  wait={m.wait}
+                  buttons={m.buttons}
+                  active={!!activeActions?.has(m.n)}
+                  may={may}
+                  agents={agents}
+                />
+              )}
             </RunLine>
           );
         })}

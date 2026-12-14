@@ -364,10 +364,14 @@ type LogData struct {
 	Edited int64 `json:"edited,omitempty"`
 	// Far: an agent's words of another Iridium, carried here before 0.2.108 (channel.Data.Far).
 	Far bool `json:"far,omitempty"`
+	// Wait: turn-end wait/handoff status attached to this message (<at ... wait="..."/>).
+	Wait *channel.WaitNote `json:"wait,omitempty"`
+	// Buttons: quick-action buttons attached below this message (<button type="send|secret">).
+	Buttons []channel.Button `json:"buttons,omitempty"`
 }
 
 func logData(m channel.Message) LogData {
-	d := LogData{Writing: m.D.Writing, Far: m.D.Far, Kind: m.Kind, Session: m.D.Session, Block: m.D.Block, From: m.D.From, To: m.D.To, Card: m.D.Card, Event: m.D.Event, Quote: m.D.Quote, Device: m.D.Device, Script: m.D.Script, Answer: m.D.Answer, Asked: m.D.Asked, Edited: m.D.Edited}
+	d := LogData{Writing: m.D.Writing, Far: m.D.Far, Kind: m.Kind, Session: m.D.Session, Block: m.D.Block, From: m.D.From, To: m.D.To, Card: m.D.Card, Event: m.D.Event, Quote: m.D.Quote, Device: m.D.Device, Script: m.D.Script, Answer: m.D.Answer, Asked: m.D.Asked, Edited: m.D.Edited, Wait: m.D.Wait, Buttons: m.D.Buttons}
 	switch m.Kind {
 	case channel.KindUser:
 		if !strings.HasPrefix(m.Ref, "b:") {

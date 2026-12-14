@@ -10,7 +10,7 @@
 // on a row fetches its chat ahead.
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
-import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, Inbox, ChevronRight, Contact, Copy, Ellipsis, FolderOpen, ListChecks, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, SquareTerminal, FolderPlus, UnfoldVertical } from "lucide-react";
+import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, CornerDownRight, Inbox, ChevronRight, Contact, Copy, Ellipsis, FolderOpen, ListChecks, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, SquareTerminal, FolderPlus, UnfoldVertical } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle } from "./confirmname";
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { tellSidebarW } from "./irapp";
@@ -2086,9 +2086,15 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
           <>
             {at && <span className="text-err">{t(at.everyone ? "row.atAll" : "row.atMe")} </span>}
             {myNeed ? (
-              <span className="text-need">{s.needs}</span>
+              <span className="inline-flex min-w-0 items-center gap-1 text-need">
+                <CornerDownRight size={11} className="shrink-0" aria-hidden />
+                <span className="truncate">{s.needs}</span>
+              </span>
             ) : (
-              <span className="text-ink-3">{s.needsNames?.length ? t("status.needsWho", { who: s.needsNames.join("、"), text: s.needs }) : s.needs}</span>
+              <span className="inline-flex min-w-0 items-center gap-1 text-ink-3">
+                <CornerDownRight size={11} className="shrink-0 text-ink-4" aria-hidden />
+                <span className="truncate">{s.needsNames?.length ? t("status.needsWho", { who: s.needsNames.join("、"), text: s.needs }) : s.needs}</span>
+              </span>
             )}
           </>
         ) : at ? (

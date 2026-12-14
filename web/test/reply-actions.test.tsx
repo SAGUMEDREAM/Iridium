@@ -1,0 +1,141 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { api } from "../src/api/client";
+import { ReplyActions } from "../src/chat/channel/actions";
+import { msgOf } from "../src/chat/channel/lib";
+import { upsert } from "../src/chat/channel/rows";
+import { setCarried } from "../src/store";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function mount(ui: React.ReactElement) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  act(() => root.render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>));
+  return {
+    host,
+    unmount: () => {
+      act(() => root.unmount());
+      host.remove();
+    },
+  };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  document.body.innerHTML = "";
+});
+
+describe("msgOf wait & buttons parsing", () => {
+  test("parses _data.wait and _data.buttons and detects updates in upsert", () => {
+    const base = msgOf({
+      id: "7",
+      content: "选一个方案",
+      user: { id: "home/agent:s1", name: "Alpha", is_bot: true },
+      _data: {
+        kind: "reply",
+        wait: { text: "确认方案", targets: [{ id: "home/kumo", name: "kumo", kind: "person" }] },
+        buttons: [
+          { type: "send", label: "方案 A", text: "按方案 A 执行" },
+          { type: "secret", label: "填入 Token", name: "CF_TOKEN", note: "部署用" },
+        ],
+      },
+    })!;
+    expect(base.wait).toEqual({ text: "确认方案", targets: [{ id: "home/kumo", name: "kumo", kind: "person" }] });
+    expect(base.buttons).toHaveLength(2);
+    const same = upsert([base], [base]);
+    expect(same).toEqual([base]);
+    const changed = upsert([base], [{ ...base, wait: { text: "新状态", targets: [] } }]);
+    expect(changed[0]!.wait?.text).toBe("新状态");
+  });
+});
+
+describe("ReplyActions", () => {
+  test("send button posts text and secret button stores credential without leaking value in chat", async () => {
+    const sendSpy = vi.spyOn(api, "send").mockResolvedValue({ input: "in1", seq: 10 });
+    const secretSpy = vi.spyOn(api, "putSecret").mockResolvedValue({ name: "CF_TOKEN", glimpse: "supe…23", created: 0 } as never);
+    vi.spyOn(api, "me").mockResolvedValue({ id: "home/kumo", name: "kumo", host: true } as never);
+    setCarried("list", [
+      { id: "ch1", channel: true, status: "idle", needs: "确认方案", needsFor: ["home/kumo"] },
+    ]);
+
+    const { host, unmount } = mount(
+      <ReplyActions
+        channel="ch1"
+        active
+        may
+        agents={[]}
+        wait={{ text: "确认方案", targets: [{ id: "home/kumo", name: "kumo", kind: "person" }] }}
+        buttons={[
+          { type: "send", label: "方案 A", text: "按方案 A 执行" },
+          { type: "secret", label: "填入 Token", name: "CF_TOKEN", note: "Cloudflare" },
+        ]}
+      />,
+    );
+
+    expect(host.textContent).toContain("方案 A");
+    expect(host.textContent).toContain("填入 Token");
+    expect(host.textContent).toContain("确认方案");
+    expect(host.querySelector("[data-need-done]")).not.toBeNull();
+
+    // Click send button -> sends configured text
+    const sendBtn = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("方案 A"),
+    )!;
+    await act(async () => {
+      sendBtn.click();
+    });
+    expect(sendSpy).toHaveBeenCalledWith("ch1", "按方案 A 执行");
+
+    // Click secret button -> unfolds password input -> submits via api.putSecret & posts safe notice
+    const secBtn = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("填入 Token"),
+    )!;
+    await act(async () => {
+      secBtn.click();
+    });
+    const input = host.querySelector<HTMLInputElement>('input[type="password"]')!;
+    expect(input).not.toBeNull();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setter.call(input, "super-secret-value-123");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const form = host.querySelector("form")!;
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    expect(secretSpy).toHaveBeenCalledWith("CF_TOKEN", {
+      value: "super-secret-value-123",
+      note: "Cloudflare",
+      session: "ch1",
+    });
+    const sentTexts = sendSpy.mock.calls.map((c) => c[1]);
+    expect(sentTexts.some((txt) => txt.includes("CF_TOKEN"))).toBe(true);
+    expect(sentTexts.some((txt) => txt.includes("super-secret-value-123"))).toBe(false);
+
+    unmount();
+  });
+
+  test("agent handoff wait footer stays neutral with no human mark-done button", () => {
+    setCarried("list", [{ id: "ch2", channel: true, status: "idle" }]);
+    const { host, unmount } = mount(
+      <ReplyActions
+        channel="ch2"
+        active
+        may
+        agents={[]}
+        wait={{ text: "接手前端", targets: [{ id: "home/agent:s2", name: "Beta", kind: "agent", color: "blue" }] }}
+      />,
+    );
+    expect(host.textContent).toContain("Beta");
+    expect(host.textContent).toContain("接手前端");
+    expect(host.querySelector("[data-need-done]")).toBeNull();
+    unmount();
+  });
+});

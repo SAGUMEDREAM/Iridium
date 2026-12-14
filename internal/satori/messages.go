@@ -832,14 +832,16 @@ func (s *Service) queued(c Caller, st *api.SessionState, id, text string) (any, 
 	return struct{}{}, nil
 }
 
-// atsKept are els with each <at> (in them too) as its words: the element as written, so that
-// the words say whom they call.
+// atsKept are els with each <at>, <iridium:done/>, and <button> (in them too) kept as their
+// raw element words so mentions, turn-end status, and quick-action buttons survive Plain().
 func atsKept(els []Element) []Element {
 	out := make([]Element, len(els))
 	for i, e := range els {
 		switch {
-		case e.Type == "at":
-			e = Text(String([]Element{{Type: "at", Attrs: e.Attrs}}))
+		case e.Type == "at" || e.Type == "iridium:done":
+			e = Text(String([]Element{{Type: e.Type, Attrs: e.Attrs}}))
+		case e.Type == "button":
+			e = Text(String([]Element{e}))
 		case len(e.Children) > 0 && !(e.Type == "message" && e.Has("forward")):
 			e.Children = atsKept(e.Children)
 		}

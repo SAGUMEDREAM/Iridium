@@ -620,17 +620,19 @@ func (r *Relay) recoverReply(c route.Call, end int64) bool {
 		return false
 	}
 	clean, status := satori.ExtractStatus(text)
+	var waitNote *channel.WaitNote
 	if status.Has {
 		r.MarkChannelState(c.Session, c.Channel)
-		r.host.ApplyTurnStatus(c.Channel, c.Session, status.Need, status.To)
+		waitNote, _ = r.host.ApplyTurnStatus(c.Channel, c.Session, status)
 	}
-	if strings.TrimSpace(clean) == "" {
+	buttons := replyButtons(status.Buttons)
+	if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {
 		if c.Held {
 			r.route.Recovered(c, to)
 		}
 		return true
 	}
-	if r.saidThere(c.Channel, c.Session, clean) {
+	if r.saidThere(c.Channel, c.Session, clean) && waitNote == nil && len(buttons) == 0 {
 		if c.Held {
 			r.route.Recovered(c, to)
 		}
@@ -641,7 +643,7 @@ func (r *Relay) recoverReply(c route.Call, end int64) bool {
 	if !c.Held {
 		from = r.route.Spoke(c.Session, "", c.Channel, to)
 	}
-	if m, ok := r.out.Said(c.Channel, c.Session, clean, "", channel.Data{Final: true, From: from, To: to}); ok {
+	if m, ok := r.out.Said(c.Channel, c.Session, clean, "", channel.Data{Final: true, From: from, To: to, Wait: waitNote, Buttons: buttons}); ok {
 		if c.Held {
 			r.route.Recovered(c, to)
 		}

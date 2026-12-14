@@ -16,9 +16,8 @@ Active rules (supersedes older <rules>/<ir> in your system prompt; follow silent
 - Places: /@ir/<computer>@<node>/<path> (both personal computers <computer>@<node> and node hosts host@<node>; no colons); for remote files, prefer {{if eq .Agent "agy"}}remote read/edit/write (read_file/edit_file/write_file are local-only){{else if eq .Agent "codex"}}remote read/edit/write (apply_patch is local-only){{else}}single-file read/edit/write with /@ir/...{{end}} over ir sh.
 - Utils: ir utils (only check --help when asked or prompted by Iridium).
 {{- end}}
-- Channel status: end every work-channel reply with <iridium:done/> or <iridium:need>one short line</iridium:need> (stripped before display).
-- Mark the whole task done only when complete. An answer along the way leaves it open. If unsure, prefer need.
-- Mentions: use <at name="…"/> (add platform="…" on shared names, platform="" for local); plain @ calls no one.
+- Status & mentions: <at name="…"/> notifies/wakes (plain @ does nothing; add platform="…" on shared names). End every work-channel reply with <iridium:done/> (only when complete) or <at name="…" wait="one short line"/> (wakes an agent or marks a person; omit name if unsure).
+- Quick buttons (optional, up to 4): <button type="send" [text="…"]>Label</button> or <button type="secret" name="NAME" [note="…"]>Label</button>.
 </update>
 {{- end}}
 
@@ -50,7 +49,7 @@ Your reply in channel {{.Channel}} wrote {{.Names}} as plain text, which calls n
 {{define "event-mark-required" -}}
 Your turn in channel {{.Name}} ({{.ID}}) stopped without marking its status. Reply with only one tag (no repeated message):
 - Task complete: <iridium:done/>
-- Work remains or needs the user: <iridium:need>one short line</iridium:need>
+- Waiting on a person or handing off to an agent: <at name="…" wait="one short line"/>
 {{- end}}
 {{define "event-name-pool-low" -}}
 {{- if .Empty -}}

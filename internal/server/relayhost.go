@@ -5,8 +5,10 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/relay"
+	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 )
@@ -28,8 +30,11 @@ func (h relayHost) UnnoteInput(input string)             { h.s.unnoteInput(input
 func (h relayHost) Spawned(id string) *api.Spawned       { return h.s.spawnedOf(id) }
 func (h relayHost) TellIn(id, ch string) bool            { return h.s.tellIn(id, ch) }
 func (h relayHost) ReadsChanged(ch string)               { h.s.readsChanged(ch) }
-func (h relayHost) ApplyTurnStatus(ch, session, need, to string) {
-	h.s.applyTurnStatus(ch, session, need, to)
+func (h relayHost) ApplyTurnStatus(ch, session string, st satori.TurnStatus) (*channel.WaitNote, []string) {
+	return h.s.applyTurnStatus(ch, session, st)
+}
+func (h relayHost) FallbackWaitToHuman(ch, session, need string) {
+	h.s.fallbackWaitToHuman(ch, session, need)
 }
 
 // HasIR: session id's agent has an ir that reaches this Iridium: one hosted here, or one another

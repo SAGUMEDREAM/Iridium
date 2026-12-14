@@ -270,6 +270,34 @@ type Data struct {
 	Far bool `json:"far,omitempty"`
 	// Edited: when its sender last changed its words once it was said (ms; Amend).
 	Edited int64 `json:"edited,omitempty"`
+	// Wait: turn-end wait/handoff status attached to this message (<at ... wait="..."/>).
+	Wait *WaitNote `json:"wait,omitempty"`
+	// Buttons: quick-action buttons attached below this message (<button type="send|secret">).
+	Buttons []Button `json:"buttons,omitempty"`
+}
+
+// WaitWho is one target (person or agent) of a message's WaitNote.
+type WaitWho struct {
+	ID     string `json:"id,omitempty"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind,omitempty"` // "person" or "agent"
+	Avatar string `json:"avatar,omitempty"`
+	Color  string `json:"color,omitempty"`
+}
+
+// WaitNote is the wait/handoff footer attached to an agent's reply (<at ... wait="..."/>).
+type WaitNote struct {
+	Text    string    `json:"text"`
+	Targets []WaitWho `json:"targets,omitempty"`
+}
+
+// Button is a quick-action button attached below an agent's reply.
+type Button struct {
+	Type  string `json:"type"`
+	Label string `json:"label"`
+	Text  string `json:"text,omitempty"`
+	Name  string `json:"name,omitempty"`
+	Note  string `json:"note,omitempty"`
 }
 
 // Answer is how an ask was answered: By, the member who did (a login's id), Name as it was

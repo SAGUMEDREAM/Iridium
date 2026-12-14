@@ -65,7 +65,7 @@ describe("standalone Hub window (Inbox & Favorites)", () => {
     });
 
     // Inbox tab shows needs, requests, done, and running across both servers.
-    expect(host.textContent).toContain("需要你");
+    expect(host.textContent).toContain("等你");
     expect(host.textContent).toContain("远端提及");
     expect(host.textContent).toContain("本地审批");
     expect(host.textContent).toContain("2 条请求");

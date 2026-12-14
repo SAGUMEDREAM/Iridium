@@ -26,6 +26,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/place"
@@ -675,29 +676,7 @@ func (s *Server) patchChannel(ctx context.Context, c caller, ch string, p api.Ch
 	return nil
 }
 
-// patchPerson changes c's own card: nothing is changed of it here now (its name and its face are
-// the gate's: the profile page; no background, kumo 2026-11-25), only who may is said. A person
-// has no colour: an agent's is its session's.
-func (s *Server) setChannelNeed(c caller, ch, rawNeed, to string) error {
-	need := head(rawNeed, 200)
-	var needFor []string
-	if need != "" {
-		if to != "" {
-			if target := s.resolveNeedTarget(to); target != "" {
-				needFor = []string{target}
-			}
-		}
-		if len(needFor) == 0 {
-			var prevSeq int64
-			if chInfo, ok := s.ch.Channel(ch); ok {
-				prevSeq = chInfo.NeedSeq
-			}
-			if prevSeq == 0 {
-				prevSeq = s.st.ChannelLastSaidBeforeLastUser(ch)
-			}
-			needFor = s.needRecipients(c, ch, prevSeq)
-		}
-	}
+func (s *Server) setChannelNeedFor(ch, need string, needFor []string) error {
 	endSeq := s.ch.End(ch)
 	changed, err := s.ch.SetNeed(ch, need, needFor, &endSeq)
 	if err != nil {
@@ -709,7 +688,34 @@ func (s *Server) setChannelNeed(c caller, ch, rawNeed, to string) error {
 	return nil
 }
 
-// resolveNeedTarget matches an optional <iridium:need to="..."/> target against approved people.
+func (s *Server) autoNeedRecipients(c caller, ch string) []string {
+	var prevSeq int64
+	if chInfo, ok := s.ch.Channel(ch); ok {
+		prevSeq = chInfo.NeedSeq
+	}
+	if prevSeq == 0 {
+		prevSeq = s.st.ChannelLastSaidBeforeLastUser(ch)
+	}
+	return s.needRecipients(c, ch, prevSeq)
+}
+
+func (s *Server) setChannelNeed(c caller, ch, rawNeed, to string) error {
+	need := head(rawNeed, 200)
+	var needFor []string
+	if need != "" {
+		if to != "" {
+			if target := s.resolveNeedTarget(to); target != "" {
+				needFor = []string{target}
+			}
+		}
+		if len(needFor) == 0 {
+			needFor = s.autoNeedRecipients(c, ch)
+		}
+	}
+	return s.setChannelNeedFor(ch, need, needFor)
+}
+
+// resolveNeedTarget matches a target name or member ID against approved people.
 func (s *Server) resolveNeedTarget(to string) string {
 	to = strings.TrimSpace(to)
 	if to == "" {
@@ -723,10 +729,226 @@ func (s *Server) resolveNeedTarget(to string) string {
 	return ""
 }
 
-// applyTurnStatus applies an inline Satori <iridium:done/> or <iridium:need> tag emitted in ch.
-func (s *Server) applyTurnStatus(ch, session, need, to string) {
-	if err := s.setChannelNeed(caller{session: session}, ch, need, to); err != nil {
-		s.logf("channel %s: apply turn status: %v", ch, err)
+func (s *Server) waitPersonOf(ch, member string) channel.WaitWho {
+	who := channel.WaitWho{ID: member, Kind: "person"}
+	if names := s.needNamesOf(ch, []string{member}); len(names) > 0 {
+		who.Name = names[0]
+	}
+	if p, ok := s.personProfile(member); ok {
+		if who.Name == "" {
+			who.Name = p.Name
+		}
+		who.Avatar = p.Avatar
+	} else if app, login, ok := s.appLoginOf(member); ok {
+		if app == s.self {
+			if p, ok := s.personProfile(login); ok {
+				if who.Name == "" {
+					who.Name = p.Name
+				}
+				who.Avatar = p.Avatar
+			}
+		} else {
+			who.Avatar = s.botFace(app, login)
+		}
+	}
+	if who.Name == "" {
+		who.Name = member
+	}
+	return who
+}
+
+// applyTurnStatus applies an inline Satori <iridium:done/> or <at ... wait="..."/> tag emitted
+// in ch. It resolves targets against channel agents and people, sets or clears human channel
+// need, and returns the resolved WaitNote plus any agent sessions to wake for handoff.
+func (s *Server) applyTurnStatus(ch, session string, st satori.TurnStatus) (*channel.WaitNote, []string) {
+	c := caller{session: session}
+	need := head(st.Need, 200)
+	if need == "" {
+		if err := s.setChannelNeedFor(ch, "", nil); err != nil {
+			s.logf("channel %s: clear turn status: %v", ch, err)
+		}
+		return nil, nil
+	}
+
+	var agents []deliver.Agent
+	if s.relay != nil {
+		allAgents, _ := s.relay.Agents(ch)
+		for _, a := range allAgents {
+			if a.Session != session {
+				agents = append(agents, a)
+			}
+		}
+	}
+	people := s.persons()
+	var inChPeople []person
+	if chState, err := s.ss.State(ch); err == nil {
+		for _, p := range people {
+			if _, in := s.personSees(p, chState.Session); in {
+				inChPeople = append(inChPeople, p)
+			}
+		}
+	}
+
+	agentByMember := map[string]deliver.Agent{}
+	var agentMentions []deliver.Mention
+	for _, a := range agents {
+		agentByMember[a.Member] = a
+		agentMentions = append(agentMentions, deliver.Mention{Name: a.Call, ID: a.Member, Platform: a.Platform})
+	}
+	personByMember := map[string]person{}
+	buildPersonMentions := func(ps []person) []deliver.Mention {
+		ms := make([]deliver.Mention, 0, len(ps))
+		for _, p := range ps {
+			personByMember[p.member] = p
+			plat := ""
+			if s.relay != nil {
+				plat = s.relay.Platform(p.member)
+			}
+			ms = append(ms, deliver.Mention{Name: p.name, ID: p.member, Platform: plat})
+		}
+		return ms
+	}
+	inChPersonMentions := buildPersonMentions(inChPeople)
+	allPersonMentions := buildPersonMentions(people)
+
+	var targets []channel.WaitWho
+	var needFor []string
+	var wakeAgents []string
+	seenTarget := map[string]bool{}
+
+	addAgent := func(a deliver.Agent) {
+		if a.Session == "" || a.Session == session || seenTarget[a.Member] {
+			return
+		}
+		seenTarget[a.Member] = true
+		wakeAgents = append(wakeAgents, a.Session)
+		w := channel.WaitWho{
+			ID:     a.Member,
+			Name:   cmp.Or(a.Call, a.Session),
+			Kind:   "agent",
+			Avatar: s.AgentAvatar(a.Session),
+		}
+		if ast, err := s.ss.State(a.Session); err == nil {
+			w.Color = string(ast.Color)
+		}
+		targets = append(targets, w)
+	}
+	addPerson := func(p person) {
+		if p.member == "" || seenTarget[p.member] {
+			return
+		}
+		seenTarget[p.member] = true
+		needFor = append(needFor, p.member)
+		targets = append(targets, s.waitPersonOf(ch, p.member))
+	}
+	addMention := func(m deliver.Mention) {
+		if a, ok := agentByMember[m.ID]; ok {
+			addAgent(a)
+			return
+		}
+		if p, ok := personByMember[m.ID]; ok {
+			addPerson(p)
+		}
+	}
+
+	inChMentions := append(slices.Clone(agentMentions), inChPersonMentions...)
+	allMentions := append(slices.Clone(agentMentions), allPersonMentions...)
+
+	for _, wt := range st.Waits {
+		if wt.ID != "" {
+			matched := false
+			for _, a := range agents {
+				if a.Member == wt.ID || a.Session == wt.ID {
+					addAgent(a)
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				for _, p := range people {
+					if p.member == wt.ID || p.id == wt.ID || (p.login != "" && p.login == wt.ID) {
+						addPerson(p)
+						break
+					}
+				}
+			}
+			continue
+		}
+		if wt.Name == "" {
+			continue
+		}
+		found := deliver.Matches(inChMentions, wt.Name, wt.Platform, wt.HasPlatform)
+		if len(found) == 0 {
+			found = deliver.Matches(allMentions, wt.Name, wt.Platform, wt.HasPlatform)
+		}
+		if len(found) == 0 {
+			// Also allow matching by login or agent session prefix.
+			for _, p := range people {
+				if strings.EqualFold(p.login, wt.Name) || strings.EqualFold(p.member, wt.Name) {
+					addPerson(p)
+					break
+				}
+			}
+			continue
+		}
+		if len(found) == 1 {
+			addMention(found[0])
+			continue
+		}
+		if !wt.HasPlatform {
+			var locals []deliver.Mention
+			for _, m := range found {
+				if m.Platform == "" {
+					locals = append(locals, m)
+				}
+			}
+			if len(locals) == 1 {
+				addMention(locals[0])
+				continue
+			}
+		}
+		for _, m := range found {
+			addMention(m)
+		}
+	}
+
+	if len(targets) == 0 {
+		needFor = s.autoNeedRecipients(c, ch)
+		for _, m := range needFor {
+			if !seenTarget[m] {
+				seenTarget[m] = true
+				targets = append(targets, s.waitPersonOf(ch, m))
+			}
+		}
+	}
+
+	switch {
+	case len(needFor) > 0:
+		if err := s.setChannelNeedFor(ch, need, needFor); err != nil {
+			s.logf("channel %s: set turn need: %v", ch, err)
+		}
+	case len(wakeAgents) > 0:
+		// Pure agent handoff: do not light the human amber lamp.
+		if err := s.setChannelNeedFor(ch, "", nil); err != nil {
+			s.logf("channel %s: clear human need on agent handoff: %v", ch, err)
+		}
+	default:
+		if err := s.setChannelNeedFor(ch, need, nil); err != nil {
+			s.logf("channel %s: set fallback turn need: %v", ch, err)
+		}
+	}
+
+	return &channel.WaitNote{Text: need, Targets: targets}, wakeAgents
+}
+
+// fallbackWaitToHuman marks ch as waiting on human recipients when an agent handoff
+// cannot be delivered (paused by hop limit or delivery error).
+func (s *Server) fallbackWaitToHuman(ch, session, rawNeed string) {
+	if chInfo, ok := s.ch.Channel(ch); ok && chInfo.Need != "" {
+		return
+	}
+	if err := s.setChannelNeed(caller{session: session}, ch, rawNeed, ""); err != nil {
+		s.logf("channel %s: fallback wait to human: %v", ch, err)
 	}
 }
 

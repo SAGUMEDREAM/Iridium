@@ -9,6 +9,7 @@ import {
   CheckCheck,
   ChevronRight,
   Copy,
+  CornerDownRight,
   Inbox,
   ShieldAlert,
 } from "lucide-react";
@@ -269,9 +270,15 @@ function HubRow({
           <span className={cn("truncate text-xs text-ink-3", row.needs && onDone && "pr-6")}>
             {row.needs ? (
               asked ? (
-                <span className="text-need">{row.needs}</span>
+                <span className="inline-flex min-w-0 items-center gap-1 text-need">
+                  <CornerDownRight size={11} className="shrink-0" aria-hidden />
+                  <span className="truncate">{row.needs}</span>
+                </span>
               ) : (
-                <span>{row.needsNames?.length ? w("需要 {who}：{text}", { who: row.needsNames.join("、"), text: row.needs }) : row.needs}</span>
+                <span className="inline-flex min-w-0 items-center gap-1">
+                  <CornerDownRight size={11} className="shrink-0 text-ink-4" aria-hidden />
+                  <span className="truncate">{row.needsNames?.length ? w("{who} · {text}", { who: row.needsNames.join("、"), text: row.needs }) : row.needs}</span>
+                </span>
               )
             ) : (
               last || srv.title
@@ -509,7 +516,7 @@ export function Hub() {
             <p className="m-0 py-14 text-center text-sm text-ink-4">{w("暂无待办")}</p>
           ) : (
             <div role="tree" aria-label={w("待办")} className="flex flex-col">
-              {(needs.length > 0 || asks.length > 0) && <SectionHead tone="bg-need" label={w("需要你")} />}
+              {(needs.length > 0 || asks.length > 0) && <SectionHead tone="bg-need" label={w("等你")} />}
               {needs.map((e) => (
                 <HubRow
                   key={`need:${e.srv.url}#${e.row.id}`}
@@ -543,7 +550,7 @@ export function Hub() {
                 </button>
               ))}
 
-              {otherNeeds.length > 0 && <SectionHead tone="bg-ink-4" label={w("需要他人")} />}
+              {otherNeeds.length > 0 && <SectionHead tone="bg-ink-4" label={w("等他人")} />}
               {otherNeeds.map((e) => (
                 <HubRow
                   key={`need-other:${e.srv.url}#${e.row.id}`}

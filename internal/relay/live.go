@@ -377,11 +377,13 @@ func (r *Relay) say(id string, st *saying, text, origin string) {
 		return
 	}
 	clean, status := satori.ExtractStatus(text)
+	var waitNote *channel.WaitNote
 	if status.Has {
 		r.MarkChannelState(id, ch)
-		r.host.ApplyTurnStatus(ch, id, status.Need, status.To)
+		waitNote, _ = r.host.ApplyTurnStatus(ch, id, status)
 	}
-	if strings.TrimSpace(clean) == "" {
+	buttons := replyButtons(status.Buttons)
+	if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {
 		if st.seq != 0 {
 			seq := st.seq
 			st.seq = 0
@@ -404,6 +406,14 @@ func (r *Relay) say(id string, st *saying, text, origin string) {
 			return
 		}
 		m = got
+		if waitNote != nil || len(buttons) > 0 {
+			if rev, ok := r.log.Revise(ch, m.Seq, nil, func(d *channel.Data) {
+				d.Wait = waitNote
+				d.Buttons = buttons
+			}); ok {
+				m = rev
+			}
+		}
 		r.out.Live("message-updated", m, false, origin)
 	default:
 		st.from, st.hasFrom = r.endOf(id), true
@@ -415,6 +425,14 @@ func (r *Relay) say(id string, st *saying, text, origin string) {
 			return
 		}
 		m = got
+		if waitNote != nil || len(buttons) > 0 {
+			if rev, ok := r.log.Revise(ch, m.Seq, nil, func(d *channel.Data) {
+				d.Wait = waitNote
+				d.Buttons = buttons
+			}); ok {
+				m = rev
+			}
+		}
 		r.settle(id, st, st.carrier, origin)
 		r.begun(st, pre, m, origin)
 	}
@@ -577,13 +595,23 @@ func (r *Relay) rest(id, origin string) {
 	}
 	if st.seq != 0 {
 		clean, status := satori.ExtractStatus(st.text.String())
+		var waitNote *channel.WaitNote
 		if status.Has {
 			r.MarkChannelState(id, st.ch)
-			r.host.ApplyTurnStatus(st.ch, id, status.Need, status.To)
+			waitNote, _ = r.host.ApplyTurnStatus(st.ch, id, status)
 		}
-		if strings.TrimSpace(clean) == "" {
+		buttons := replyButtons(status.Buttons)
+		if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {
 			r.gone(st.ch, st.seq, origin)
 		} else if m, ok := r.log.Wrote(st.ch, st.seq, clean); ok {
+			if waitNote != nil || len(buttons) > 0 {
+				if rev, ok := r.log.Revise(st.ch, m.Seq, nil, func(d *channel.Data) {
+					d.Wait = waitNote
+					d.Buttons = buttons
+				}); ok {
+					m = rev
+				}
+			}
 			r.out.Live("message-updated", m, false, origin)
 		}
 	}

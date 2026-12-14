@@ -90,8 +90,14 @@ import type { Approvals, GitHubBinding, GitHubDevice, GitHubDeviceState, GitHubL
 /** A Satori user: _data.node, another Iridium's (docs/link.md), its node's app ID here; an
  *  agent's _data.agent, its kind; who it is, who.ts. */
 export type SatoriUser = { id: string; name?: string; nick?: string; avatar?: string; is_bot?: boolean; _data?: { runs?: string; node?: string; agent?: string } };
+/** One target (person or agent) of a message's wait/handoff footer (<at ... wait="..."/>). */
+export type WaitWho = { id?: string; name: string; kind?: "person" | "agent" | string; avatar?: string; color?: string };
+/** Wait/handoff footer attached to an agent's reply. */
+export type WaitNote = { text: string; targets?: WaitWho[] };
+/** Quick-action button attached below an agent's reply (<button type="send|secret">). */
+export type ReplyButton = { type: "send" | "secret" | string; label: string; text?: string; name?: string; note?: string };
 /** A message of a channel's log (Satori's message.list): id its number there. */
-export type ChannelMessage = { id: string; content: string; created_at?: number; user?: SatoriUser; member?: { nick?: string }; _data?: { kind?: string; ask?: unknown; card?: string; event?: unknown; session?: string; block?: string; from?: number; to?: number; input?: string; device?: Device; script?: string; reactions?: ReactionSum[]; writing?: boolean; far?: boolean; for?: string; answer?: AskAnswer; asked?: Asked; edited?: number } };
+export type ChannelMessage = { id: string; content: string; created_at?: number; user?: SatoriUser; member?: { nick?: string }; _data?: { kind?: string; ask?: unknown; card?: string; event?: unknown; session?: string; block?: string; from?: number; to?: number; input?: string; device?: Device; script?: string; reactions?: ReactionSum[]; writing?: boolean; far?: boolean; for?: string; answer?: AskAnswer; asked?: Asked; edited?: number; wait?: WaitNote; buttons?: ReplyButton[] } };
 /** How an ask was answered (channel.Answer): who, the option's id, what was chosen in words. */
 export type AskAnswer = { by?: string; name?: string; option?: string; label?: string; at: number };
 /** What an ask asked, kept past its close (channel.Asked). */

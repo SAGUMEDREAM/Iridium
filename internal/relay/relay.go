@@ -161,9 +161,14 @@ type Host interface {
 	TellIn(session, ch string) bool
 	// ReadsChanged: how far channel ch is read changed.
 	ReadsChanged(ch string)
-	// ApplyTurnStatus applies an inline <iridium:done/> (need=="") or <iridium:need> status
-	// emitted by session (or an external bot when session=="") in channel ch.
-	ApplyTurnStatus(ch, session, need, to string)
+	// ApplyTurnStatus applies an inline <iridium:done/> (st.Need=="") or <at ... wait="..."/>
+	// status emitted by session (or an external bot when session=="") in channel ch. It returns
+	// the resolved WaitNote to attach to the message (nil when done) and any target channel agent
+	// session IDs that should be woken for handoff.
+	ApplyTurnStatus(ch, session string, st satori.TurnStatus) (wait *channel.WaitNote, wakeAgents []string)
+	// FallbackWaitToHuman marks ch as waiting on human recipients when an agent handoff
+	// (<at name="agent" wait="..."/>) cannot be delivered (paused by hop limit or delivery error).
+	FallbackWaitToHuman(ch, session, need string)
 }
 
 // Relay is the middle layer: New, then Notice each session's notice, Close at the end.
@@ -194,7 +199,7 @@ type Relay struct {
 
 	// RequireTurnMark: when true, an agent finishing a work-channel reply for a person after
 	// calling at least one tool without explicitly marking the channel status (<iridium:done/>
-	// or <iridium:need>...</iridium:need>) is sent back once to mark it before stopping.
+	// or <at ... wait="..."/>) is sent back once to mark it before stopping.
 	RequireTurnMark bool
 	markMu          sync.Mutex
 	marked          map[string]map[string]bool // session -> channel marked during current turn
