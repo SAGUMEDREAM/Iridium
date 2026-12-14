@@ -109,7 +109,7 @@ POST internal/sessions/{id}/confirm {reason} -> ApprovalState  Claude, id: your 
 GET internal/approvals - -> Approvals  what waits on you, a person: each session's step asked (and its card's id), oldest first  view=pending.kind,pending.name,pending.ask.tool
 GET internal/sessions/{id}/commands - -> Command[]  the agent's slash commands  view=name,description
 
-# profile
+# profile (your card, members' cards, role cards)
 GET internal/self - -> Self  your own card (name, colour, persona, face, what you run as), the channels you are a member of with when you last spoke there, your earlier contexts (cleared since)  view=name,color,role,model,channels.name,channels.last,before.session,before.first
 PATCH internal/self {name?, color?, role?, persona?, avatar?} -> Profile  change your own card
   name: up to 32 letters, digits, _ and -. Use "" to clear it. Choose a name unused by active agents, their channel nicknames and people on this node. On 409 nick_taken, choose a free name. In a channel you go by it (<at name="name"/>), or by one you choose there (PATCH internal/channels/{id}/members/self nick=…). color accepts a preset or #rgb, #rrggbb, rgb(r,g,b), or "" to clear. role copies a role card's label and persona (the card by its id, its agentName or a name one card has), keeping your @name, colour and avatar. An empty role clears the label and persona. persona: who you are and how you work (manner, tone, rules), in your own system prompt alone; at most 5000 characters, "" none.
