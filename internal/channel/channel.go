@@ -284,8 +284,8 @@ type WaitWho struct {
 	Kind   string `json:"kind,omitempty"` // "person" or "agent"
 	Avatar string `json:"avatar,omitempty"`
 	Color  string `json:"color,omitempty"`
-	// Woken: an agent target was woken (it lists the sender in its wake list, or a person sent
-	// it); false, it was not. Nil for a person.
+	// Woken: an agent target was woken; false, it was not (messages of 2026-12-15, when an agent's
+	// status tag woke only an agent that listed it). Nil for a person.
 	Woken *bool `json:"woken,omitempty"`
 }
 

@@ -775,18 +775,13 @@ func (s *Server) waitPersonOf(ch, member string) channel.WaitWho {
 }
 
 // applyTurnStatus applies an inline Satori <iridium:done/>, <iridium:working/> or <at ...
-// wait="..."/> tag emitted in ch by session (none: by member). It resolves targets against
-// channel agents and people, sets or clears human channel need, and returns the resolved
-// WaitNote plus the agent sessions to wake for handoff: an agent's target is woken only where its
-// wake list has the sender for these words (text and the wait line: deliver.Lists;
-// docs/channels.md "唤醒"), a person's always. Working clears the need as done does (nobody is
-// told) and is noted on the message.
-func (s *Server) applyTurnStatus(ch, session, member, text string, st satori.TurnStatus) (*channel.WaitNote, []string) {
+// wait="..."/> tag emitted in ch by session (none: by a person, a bot, another Iridium's agent).
+// It resolves targets against channel agents and people, sets or clears human channel need, and
+// returns the resolved WaitNote plus the agent sessions to wake for handoff: each agent it names
+// is woken, whatever its wake list, as a person's @ wakes it (docs/channels.md "唤醒"). Working
+// clears the need as done does (nobody is told) and is noted on the message.
+func (s *Server) applyTurnStatus(ch, session string, st satori.TurnStatus) (*channel.WaitNote, []string) {
 	c := caller{session: session}
-	if session != "" {
-		member = ident.AgentOf(s.self, session)
-	}
-	byAgent := ident.IsAgent(member)
 	need := head(st.Need, 200)
 	if need == "" {
 		if err := s.setChannelNeedFor(ch, "", nil); err != nil {
@@ -850,13 +845,8 @@ func (s *Server) applyTurnStatus(ch, session, member, text string, st satori.Tur
 			return
 		}
 		seenTarget[a.Member] = true
-		woken := !byAgent
-		if byAgent {
-			_, woken = deliver.Lists(a, member, text+"\n"+need)
-		}
-		if woken {
-			wakeAgents = append(wakeAgents, a.Session)
-		}
+		woken := true
+		wakeAgents = append(wakeAgents, a.Session)
 		hasAgent = true
 		w := channel.WaitWho{
 			ID:     a.Member,

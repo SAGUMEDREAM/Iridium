@@ -789,14 +789,17 @@ func TestAtWaitAgentHandoffAndButtons(t *testing.T) {
 	agBeta := ms.Members[len(ms.Members)-1].Session
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", map[string]any{
 		"agent": api.AgentClaude, "cwd": atHost(l.work), "nick": "Gamma",
-	}, nil)
+	}, &ms)
+	agGamma := ms.Members[len(ms.Members)-1].Session
 
-	// 0) An inline <at> of Beta by Alpha wakes nobody; nor does a status tag naming Gamma, whose
-	//    wake list has the person who invited it, not Alpha: it is marked not woken.
+	// 0) An inline <at> of Beta by Alpha wakes nobody; a status tag naming Gamma, whose wake list
+	//    has the person who invited it, not Alpha, wakes it all the same, as an @ would.
 	l.wantSat(200, "agent-in:"+agAlpha, "message.create", map[string]any{
 		"channel_id": ch,
 		"_data":      map[string]any{"text": "<at name=\"Beta\"/> 看一下。\n<at name=\"Gamma\" wait=\"看一下\"/>"},
 	}, nil)
+	l.waitSaid("web", agGamma, "看一下")
+	l.waitReply("web", ch, "ok: 看一下")
 
 	// 1) Alpha hands off to Beta with standalone <at name="Beta" wait="做前端"/>:
 	//    Beta, listing Alpha, must be woken, _data.wait must record agent target Beta, and human
@@ -807,7 +810,7 @@ func TestAtWaitAgentHandoffAndButtons(t *testing.T) {
 			"text": "后端接口好了。\n<at name=\"Beta\" wait=\"做前端\"/>",
 		},
 	}, nil)
-	l.waitReply("web", ch, "ok: #4: 后端接口好了。")
+	l.waitReply("web", ch, "ok: 后端接口好了。")
 	for _, m := range l.said("web", agBeta) {
 		if strings.Contains(m, "看一下") && strings.Contains(m, "assistant") {
 			t.Errorf("Beta woken by an inline <at>: %s", m)
@@ -837,21 +840,18 @@ func TestAtWaitAgentHandoffAndButtons(t *testing.T) {
 			}
 		}
 		if m.Content == "<at id=\""+ident.AgentOf(l.s.self, agBeta)+"\" name=\"Beta\"/> 看一下。" {
-			if w := m.Data.Wait; w == nil || len(w.Targets) != 1 || w.Targets[0].Name != "Gamma" || w.Targets[0].Woken == nil || *w.Targets[0].Woken {
-				t.Fatalf("not woken, as marked: %+v", m.Data.Wait)
+			if w := m.Data.Wait; w == nil || len(w.Targets) != 1 || w.Targets[0].Name != "Gamma" || w.Targets[0].Woken == nil || !*w.Targets[0].Woken {
+				t.Fatalf("woken, as marked: %+v", m.Data.Wait)
 			}
 		}
 	}
-	// Alpha is told with its next input.
-	l.send("web", ch, api.Send{Text: "@Alpha next"})
-	l.waitSaid("web", agAlpha, "Gamma does not list you in its wake; it was not woken.")
 	if !foundHandoff {
 		t.Fatalf("handoff message with _data.wait not found in message.list: %+v", listRes.Data)
 	}
 
-	// Delta lists Alpha for words alone ("部署"), with a note: handed words without them, not
-	// woken; with them (a status tag on a line of its own after words with no stop, _data.text),
-	// woken, given the note, the tag gone from the words.
+	// Delta lists Alpha for words alone ("部署"), with a note: handed words without them, woken
+	// without the note; with them (a status tag on a line of its own after words with no stop,
+	// _data.text), woken, given the note, the tag gone from the words.
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", map[string]any{
 		"agent": api.AgentClaude, "cwd": atHost(l.work), "nick": "Delta",
 		"on": []api.Trigger{{Message: &api.MessageTrigger{From: []string{ident.AgentOf(l.s.self, agAlpha)}, Words: []string{"部署"}}, Text: "先看 CI"}},
@@ -860,10 +860,11 @@ func TestAtWaitAgentHandoffAndButtons(t *testing.T) {
 	l.idle(agAlpha)
 	l.wantSat(200, "agent-in:"+agAlpha, "message.create", map[string]any{"channel_id": ch, "_data": map[string]any{"text": "开始吧\n<at name=\"Delta\" wait=\"开始\"/>"}}, nil)
 	l.wantSat(200, "agent-in:"+agAlpha, "message.create", map[string]any{"channel_id": ch, "_data": map[string]any{"text": "可以部署了\n<at name=\"Delta\" wait=\"上线\"/>"}}, nil)
+	l.waitSaid("web", agDelta, "开始吧")
 	l.waitSaid("web", agDelta, "可以部署了", "[woken: ", "] 先看 CI")
 	for _, m := range l.said("web", agDelta) {
-		if strings.Contains(m, "开始吧</message>\n</channel>") {
-			t.Errorf("Delta woken without its words: %s", m)
+		if strings.Contains(m, "开始吧") && strings.Contains(m, "先看 CI") && !strings.Contains(m, "可以部署了") {
+			t.Errorf("Delta given the note without its words: %s", m)
 		}
 	}
 	listRes.Data = nil
@@ -874,7 +875,7 @@ func TestAtWaitAgentHandoffAndButtons(t *testing.T) {
 			seen[m.Content] = *m.Data.Wait.Targets[0].Woken
 		}
 	}
-	if woken, ok := seen["开始吧"]; !ok || woken {
+	if woken, ok := seen["开始吧"]; !ok || !woken {
 		t.Errorf("without its words: %v", seen)
 	}
 	if woken, ok := seen["可以部署了"]; !ok || !woken {

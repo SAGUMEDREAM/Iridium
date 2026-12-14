@@ -112,8 +112,8 @@ func Reserved(n string) bool {
 // them alone; one that names nobody wakes the agents one of whose subscriptions it fires (Fires),
 // unless it is quiet. Each is woken once, whatever woke it. The sender is never woken by its own
 // words. An agent's words wake no agent here: an agent wakes another only by its status tag's
-// target, and only one that lists it (Lists; docs/channels.md "唤醒"). How many in a row may
-// pass a message on (MaxHops) is counted by the channel.
+// target (docs/channels.md "唤醒"). How many in a row may pass a message on (MaxHops) is counted
+// by the channel.
 func Route(text string, named []string, from From, agents []Agent) Decision {
 	var d Decision
 	if from.Session != "" || ident.IsAgent(from.Member) {

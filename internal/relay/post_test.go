@@ -128,14 +128,14 @@ func TestPostBehindProgress(t *testing.T) {
 	}
 }
 
-// An agent's last words in its turn are given to the agent its status tag names where that one
-// lists it (passOn; docs/channels.md "唤醒"), under the sender's nick; an inline <at> of it wakes
-// nobody. One that does not list it is not woken, and the sender is told so with its next input.
+// An agent's last words in its turn are given to the agent its status tag names, whatever its wake
+// list (passOn; docs/channels.md "唤醒"), under the sender's nick, with the text of its entry for
+// the sender if it has one; an inline <at> of it wakes nobody.
 func TestSaidPassesOn(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 1, "a", "b", "c")
 	g.withFacts("a", "b", "c")
-	g.h.agents = map[string]bool{"b": true, "c": false}
+	g.h.agents = map[string]bool{"b": true, "c": true}
 	// b's entry for a has a note: given with a's words.
 	on := []api.Trigger{{Message: &api.MessageTrigger{From: []string{testNode + "/agent:a"}}, Text: "take it"}}
 	if _, err := g.log.Change("c1", testNode+"/agent:b", nil, &on, nil); err != nil {
@@ -155,16 +155,14 @@ func TestSaidPassesOn(t *testing.T) {
 	if n := len(g.ss.given("c")); n != 0 {
 		t.Errorf("c, named inline, given %d", n)
 	}
-	// c the target, not listing a: not woken, a told.
+	// c the target, not listing a: woken all the same, with no entry's text.
 	g.called("a", "t2", "c1", 1)
 	g.notice("a", "t2", session.Notice{Kind: session.NoticeTurnStart})
 	g.notice("a", "t2", session.Notice{Kind: session.NoticeMessage, Text: "yours\n<at name=\"c\" wait=\"yours\"/>"})
 	g.notice("a", "t2", session.Notice{Kind: session.NoticeTurnEnd})
-	if got := g.call("c1", "a", "next"); !strings.Contains(got, "c does not list you in its wake; it was not woken.") {
-		t.Errorf("not told c was not woken:\n%s", got)
-	}
-	if n := len(g.ss.given("c")); n != 0 {
-		t.Errorf("c not listing a given %d", n)
+	g.wait("c given a's words", func() bool { return len(g.ss.given("c")) == 1 })
+	if got := g.ss.given("c")[0]; !strings.Contains(got.text, "yours") || strings.Contains(got.text, "[woken]") {
+		t.Fatalf("given to c: %+v", got)
 	}
 }
 

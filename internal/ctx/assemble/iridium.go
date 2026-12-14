@@ -128,12 +128,6 @@ func PlainAt(channel string, names []string) string {
 	return prompts.Must("event-plain-at", map[string]string{"Channel": channel, "Names": strings.Join(names, ", ")})
 }
 
-// NotWoken is the event of the agents (names) a reply in channel named as its status tag's
-// target that were not woken: their wake lists do not have the agent that wrote it.
-func NotWoken(channel string, names []string) string {
-	return prompts.Must("event-not-woken", map[string]any{"Channel": channel, "Names": strings.Join(names, ", "), "One": len(names) == 1})
-}
-
 // MarkRequired is the event sent back to an agent whose turn in a work channel ended without
 // explicitly marking the channel status via <iridium:done/>, <iridium:working/> or <at ... wait="..."/>.
 func MarkRequired(channelID, channelName string) string {
