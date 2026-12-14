@@ -177,8 +177,9 @@ export function useGuestFollow() {
   useEffect(() => {
     if (full === undefined) return;
     if (was.current !== undefined && was.current !== full) void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "me" });
+    else if (was.current === undefined && me?.login) void qc.invalidateQueries({ queryKey: ["favorites"] });
     was.current = full;
-  }, [full, qc]);
+  }, [full, me?.login, qc]);
 }
 
 /** The last count of app changes acted on (useApps). */

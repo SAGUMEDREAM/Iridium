@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { Session } from "../src/api/types.gen";
-import { favoriteAt, useFavorites } from "../src/favorites";
+import { favoriteAt, keepFavoriteRows, put, useFavorites } from "../src/favorites";
 import { t } from "../src/i18n";
 import { Sidebar } from "../src/sidebar";
 import { setCarried } from "../src/store";
@@ -88,5 +88,58 @@ describe("favorites", () => {
 
     await act(async () => root.unmount());
     host.remove();
+  });
+
+  test("reloaded before list/noderows arrive: draws cached favorite rows on frame 0 and prunes once live list arrives", async () => {
+    const s1 = { id: "c1", name: "PinnedLocal", cwd: "/w", updatedAt: 9, agent: "claude", status: "idle", hosted: false, live: false, workspace: 1, channel: true } as Session;
+    const s2 = { id: "n1/c2", name: "PinnedRemote", cwd: "/r", updatedAt: 9, agent: "claude", status: "idle", hosted: false, live: false, workspace: 1, channel: true } as Session;
+    localStorage.setItem("favorites", JSON.stringify({ channels: ["c1", "n1/c2"] }));
+    keepFavoriteRows([s1, s2]);
+    queryClient.setQueryData(["me"], LOCAL_ME);
+    // Keep api.favorites pending so frame 0 relies strictly on localStorage cache.
+    vi.spyOn(api, "favorites").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [] });
+    vi.spyOn(api, "workspaces").mockResolvedValue([]);
+    vi.spyOn(api, "settings").mockResolvedValue({} as never);
+    const emptyTree = buildTree([], [], "未归类", 0);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const render = async () =>
+      act(async () =>
+        root.render(
+          <QueryClientProvider client={queryClient}>
+            <Tooltip.Provider>
+              <Sidebar tree={emptyTree} expanded={() => true} toggle={() => {}} more={() => 0} showMore={() => {}} foldBack={() => {}} selected="" onSelect={() => {}} phone={false} searching={false} search={null} onSearch={() => {}} confirms={[]} onConfirm={() => {}} wsPlus={(_w, el) => el} me={null} chatCode={() => {}} panelsCode={() => {}} />
+            </Tooltip.Provider>
+          </QueryClientProvider>,
+        ),
+      );
+
+    // Frame 0 with no list and no noderows yet: Favorites block and both cached rows render immediately.
+    await render();
+    expect(host.querySelector(`[data-flip="fav"]`)).not.toBeNull();
+    expect(host.querySelector(`[data-flip="fav:c1"]`)).not.toBeNull();
+    expect(host.querySelector(`[data-flip="fav:n1/c2"]`)).not.toBeNull();
+
+    // Once live local list arrives without c1 (deleted/archived on server), c1 is pruned while n1/c2 stays until noderows arrives.
+    setCarried("list", []);
+    await render();
+    expect(host.querySelector(`[data-flip="fav:c1"]`)).toBeNull();
+    expect(host.querySelector(`[data-flip="fav:n1/c2"]`)).not.toBeNull();
+
+    await act(async () => root.unmount());
+    host.remove();
+  });
+
+  test("put persists favorites optimistically before network completes", async () => {
+    let finish!: (v: { channels: string[] }) => void;
+    const req = vi.spyOn(api, "putFavorites").mockImplementation(() => new Promise((r) => (finish = r)));
+    put(["ch-a", "ch-b"]);
+    expect(JSON.parse(localStorage.getItem("favorites")!).channels).toEqual(["ch-a", "ch-b"]);
+    await Promise.resolve();
+    expect(req).toHaveBeenCalledWith(["ch-a", "ch-b"]);
+    finish({ channels: ["ch-a", "ch-b"] });
+    await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
   });
 });

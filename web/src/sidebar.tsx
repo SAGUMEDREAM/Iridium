@@ -40,7 +40,8 @@ import { jeb } from "./fun";
 import { agentName, ago, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needForMe, own, sessionStatusText, statusText, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, PopSurface } from "./ui";
 import { AppName } from "./appkey";
 import { change, clearChannelNeed, isMaking, MAKING, patchSessions, wasFlip } from "./pending";
-import { clearFavorites, inOpenFavorites, isFavorite, placeFavorite, setFavorite, setFavoritesColor, setFavoritesName, useFavorites, useFavoritesColor, useFavoritesName } from "./favorites";
+import { clearFavorites, inOpenFavorites, isFavorite, keepFavoriteRows, keptFavoriteRow, placeFavorite, setFavorite, setFavoritesColor, setFavoritesName, useFavorites, useFavoritesColor, useFavoritesName } from "./favorites";
+import { listFromDevice } from "./device/first";
 import type { SideRow } from "./api/types.gen";
 import { PLACE_DRAG, SESSION_DRAG } from "./chat/refs";
 import { atOf, badge, isQuiet, markAllRead, markRead, setQuiet, unreadOf, useAt, useQuiet, useUnread } from "./unread";
@@ -53,7 +54,7 @@ import { useVoiceItem, VoiceDock, VoiceMark } from "./voice/dock";
 import { ANY, AWAY, dropMark, dropTarget, endDrag, listDrop, pinFolder, placeFolder, placeGroup as placeGroupKey, placeSession, startDrag, touchDrag, useDragged, useOver, type Dragged, type Edge, type Over } from "./reorder";
 import { usePx } from "./chat/size";
 import { badgeSize, isFar, nodeIn, nodeOf, type NodeInfo } from "./node";
-import { useNodeRows } from "./noderows";
+import { nodeRowsRead, useNodeRows } from "./noderows";
 import { NodeGroupMark, NodeGroupState, NodeOn, useNode } from "./nodebadge";
 import { closeAnySwipe, SwipeRow, type SwipeAction } from "./swipe";
 
@@ -240,10 +241,25 @@ export function Sidebar(p: Props) {
   const favIds = useFavorites();
   // A node's channel too (noderows.ts), as last read.
   const farRows = useNodeRows().channels;
+  const liveLocal = everyone !== undefined && !listFromDevice();
+  const liveFar = nodeRowsRead();
   const favs = favIds.flatMap((id) => {
-    const s = everyone?.find((x) => x.id === id) ?? farRows.find((x) => x.id === id);
+    const live = isFar(id) ? farRows.find((x) => x.id === id) : everyone?.find((x) => x.id === id);
+    const s = live ?? ((isFar(id) ? !liveFar : !liveLocal) ? keptFavoriteRow(id) : undefined);
     return s && !s.archived && !s.subagent ? [s] : [];
   });
+  useEffect(() => {
+    if (!favIds.length) {
+      keepFavoriteRows([]);
+      return;
+    }
+    const snap = favIds.flatMap((id) => {
+      const live = isFar(id) ? farRows.find((x) => x.id === id) : everyone?.find((x) => x.id === id);
+      const s = live ?? ((isFar(id) ? !liveFar : !liveLocal) ? keptFavoriteRow(id) : undefined);
+      return s && !s.archived && !s.subagent ? [s] : [];
+    });
+    if (snap.length || (liveLocal && (!favIds.some(isFar) || liveFar))) keepFavoriteRows(snap);
+  }, [favIds, everyone, farRows, liveLocal, liveFar]);
   const favOpen = p.expanded(FAV);
   // 收藏 held over the list (pinned, as at first) or scrolling with it: its head's pin, on hover
   // where a folder's "+" is (otae-c #882), kept on this device.
