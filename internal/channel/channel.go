@@ -270,7 +270,8 @@ type Data struct {
 	Far bool `json:"far,omitempty"`
 	// Edited: when its sender last changed its words once it was said (ms; Amend).
 	Edited int64 `json:"edited,omitempty"`
-	// Wait: turn-end wait/handoff status attached to this message (<at ... wait="..."/>).
+	// Wait: turn-end wait/handoff status attached to this message (<at ... wait="..."/>), or
+	// that its work goes on in the background (<iridium:working/>, Working).
 	Wait *WaitNote `json:"wait,omitempty"`
 	// Buttons: quick-action buttons attached below this message (<button type="send|secret">).
 	Buttons []Button `json:"buttons,omitempty"`
@@ -286,9 +287,12 @@ type WaitWho struct {
 }
 
 // WaitNote is the wait/handoff footer attached to an agent's reply (<at ... wait="..."/>).
+// Working: the agent's own background work goes on (<iridium:working/>) and it reports by itself;
+// nobody is waited on, no text, no targets.
 type WaitNote struct {
 	Text    string    `json:"text"`
 	Targets []WaitWho `json:"targets,omitempty"`
+	Working bool      `json:"working,omitempty"`
 }
 
 // Button is a quick-action button attached below an agent's reply.

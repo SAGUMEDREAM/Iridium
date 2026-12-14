@@ -633,8 +633,14 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
         break;
       }
     }
-    for (const m of log.msgs) {
-      if (m.n > lastUser && (m.wait || m.buttons?.length)) set.add(m.n);
+    // Working stands till its agent says anything after it.
+    const spoke = new Set<string>();
+    for (let i = log.msgs.length - 1; i >= 0; i--) {
+      const m = log.msgs[i]!;
+      if (m.n <= lastUser) break;
+      const who = m.author.kind === "agent" ? `${m.author.node ?? ""}/${m.author.session}` : m.author.kind;
+      if ((m.wait && !(m.wait.working && spoke.has(who))) || m.buttons?.length) set.add(m.n);
+      spoke.add(who);
     }
     return set;
   }, [log.msgs, hasPendingSend]);

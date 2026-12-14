@@ -94,7 +94,7 @@ export type SatoriUser = { id: string; name?: string; nick?: string; avatar?: st
 /** One target (person or agent) of a message's wait/handoff footer (<at ... wait="..."/>). */
 export type WaitWho = { id?: string; name: string; kind?: "person" | "agent" | string; avatar?: string; color?: string };
 /** Wait/handoff footer attached to an agent's reply. */
-export type WaitNote = { text: string; targets?: WaitWho[] };
+export type WaitNote = { text: string; targets?: WaitWho[]; working?: boolean };
 /** Quick-action button attached below an agent's reply (<button type="send|secret">). */
 export type ReplyButton = { type: "send" | "secret" | string; label: string; text?: string; name?: string; note?: string };
 /** A message of a channel's log (Satori's message.list): id its number there. */

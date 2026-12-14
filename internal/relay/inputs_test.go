@@ -834,3 +834,26 @@ func TestTurnStatusTagsAndToolEnforcement(t *testing.T) {
 		t.Fatalf("statuses after done: %v", gotStatuses)
 	}
 }
+
+// A tool turn that ends in <iridium:working/> (its background work goes on) is marked: no nudge,
+// the tag stripped.
+func TestTurnStatusWorking(t *testing.T) {
+	g := newRig(t)
+	g.r.RequireTurnMark = true
+	g.channel("c1", 0, "a")
+	g.call("c1", "a", "build it")
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
+	gs := g.ss.given("a")
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTaken, Text: gs[len(gs)-1].input})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Agent"})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: "Two subagents are on it.\n<iridium:working/>"})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
+	g.r.Settled(2 * time.Second)
+	msgs, _ := g.log.List("c1", 0, -1, 10)
+	if last := msgs[len(msgs)-1]; last.Text != "Two subagents are on it." {
+		t.Fatalf("working tag not stripped: %q", last.Text)
+	}
+	if n := len(g.ss.given("a")); n != 1 {
+		t.Fatalf("a working turn should not be nudged, got %d inputs", n)
+	}
+}

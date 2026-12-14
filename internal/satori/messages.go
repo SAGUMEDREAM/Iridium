@@ -832,13 +832,13 @@ func (s *Service) queued(c Caller, st *api.SessionState, id, text string) (any, 
 	return struct{}{}, nil
 }
 
-// atsKept are els with each <at>, <iridium:done/>, and <button> (in them too) kept as their
+// atsKept are els with each <at>, <iridium:done/>, <iridium:working/>, and <button> (in them too) kept as their
 // raw element words so mentions, turn-end status, and quick-action buttons survive Plain().
 func atsKept(els []Element) []Element {
 	out := make([]Element, len(els))
 	for i, e := range els {
 		switch {
-		case e.Type == "at" || e.Type == "iridium:done":
+		case e.Type == "at" || e.Type == "iridium:done" || e.Type == "iridium:working":
 			e = Text(String([]Element{{Type: e.Type, Attrs: e.Attrs}}))
 		case e.Type == "button":
 			e = Text(String([]Element{e}))
