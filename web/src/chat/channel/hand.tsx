@@ -28,7 +28,7 @@ import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, KindUse, Model, NamePool, NamePoolEntry, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
 import { colorVar } from "../../colors";
-import { agentsAt, canUseAll, manages, useApps, useHostAccess, useMe } from "../../data";
+import { agentsAt, canUseAll, canUseHost, manages, useApps, useAppsAt, useHostAccess, useMe } from "../../data";
 import { asDataURL, shrink } from "../../facepick";
 import { FileBrowserHandle } from "../../filebrowser-trigger";
 import { farNode, isFar, nodeIn } from "../../node";
@@ -59,7 +59,7 @@ import { memberError } from "./key";
  *  (its label, face, colour and persona; body.role its id). */
 export type Card = { key: string; name: string; agent: Agent; avatar?: string; role?: Role; generic?: Role; model?: string; sub?: string; node?: { id: string; name: string }; body: NewMember };
 
-/** Online linked node's roles and shared kinds offered to a local empty channel's hand. */
+/** An online linked node's roles and shared kinds offered to the empty channel's hand (by the IDs the channel's node gives it). */
 export type FarNodeHand = { id: string; name: string; roles: readonly Role[]; kinds: readonly Agent[] };
 
 /** Extra recency and linked-node inputs for handOf. */
@@ -481,29 +481,38 @@ export function agentModelCards(
   }));
 }
 
-/** The cards and drill-down server/agent metadata for the empty channel's hand. */
+/** The cards and drill-down server/agent metadata for the empty channel's hand: drawn as the
+ *  channel's own node draws it (kumo, 2026-12-15), every read through the channel as the + panel
+ *  reads there (docs/link.md "对方 agent 的操作" rule one): that node's roles and kinds, the online
+ *  Iridiums it links with their roles and shared kinds, this person's recent uses as it keeps them;
+ *  node IDs as it names them. */
 function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, preset: string, attach: string) {
-  const far = isFar(channel);
+  // The channel the reads go through: another node's (its own reads answered there), else none.
+  const via = isFar(channel) ? channel : undefined;
   const me = useMe().data;
-  const full = manages(me);
+  // Who is offered the linked Iridiums and the recent uses: as the + panel has its tabs there (a
+  // node's channel: one with this host's use); here, a manager.
+  const full = via ? canUseHost(me) : manages(me);
   const rolesVer = useCarried<number>("roles") ?? 0;
-  // A node's channel: that node's roles and kinds (one-hop boundary; docs/link.md "对方 agent 的操作").
   const roles = useRoles(farNode(channel));
   const bound = roles.filter((r) => r.agent);
   const info = useQuery(agentsAt(channel)).data;
-  // The kinds detected, the one this person started last first.
-  const used = kindsUsed(useList(), me?.id);
+  // The kinds detected, the one this person started last first: of this Iridium's own sessions;
+  // a node's channel's come with its recent uses.
+  const list = useList();
+  const used = kindsUsed(via ? undefined : list, me?.id);
   const kinds = AGENTS.filter((k) => (info ?? []).some((a) => a.agent === k && !a.missing)).sort((a, b) => (used.get(b) ?? 0) - (used.get(a) ?? 0));
   const kindName = (k: Agent) => (info ?? []).find((a) => a.agent === k)?.name || agentName(k);
-  // Local channel for managers: also mix in online linked Iridiums' offered roles and shared kinds.
-  const appsData = useApps().data;
-  const localHost = appsData?.ownName || appsData?.apps?.find((a) => a.host)?.name || t("group.here");
-  const farNodes = !far && full ? (appsData?.apps ?? []).filter((a) => a.type === "iridium" && a.online && a.far) : [];
+  // The channel's node's apps (the + panel's): the online linked Iridiums it offers, mixed in.
+  const here = useApps().data;
+  const appsData = useAppsAt(channel).data;
+  const ownName = via ? nodeIn(farNode(channel)!, here?.apps).name : here?.ownName || here?.apps?.find((a) => a.host)?.name || t("group.here");
+  const farNodes = full ? (appsData?.apps ?? []).filter((a) => a.type === "iridium" && a.online && a.far) : [];
   const farRoleResults = useQueries({
-    queries: farNodes.map((a) => ({ ...farRolesQ(a.id, undefined, rolesVer), placeholderData: keepPreviousData })),
+    queries: farNodes.map((a) => ({ ...farRolesQ(a.id, via, rolesVer), placeholderData: keepPreviousData })),
   });
-  const farKindsUsed = useQuery({ ...farKindsUsedQ(rolesVer), placeholderData: keepPreviousData, enabled: farNodes.length > 0 }).data;
-  const recent = useQuery({ ...recentKindsQ(rolesVer), placeholderData: keepPreviousData, enabled: !far && full }).data;
+  const farKindsUsed = useQuery({ ...farKindsUsedQ(rolesVer, via), placeholderData: keepPreviousData, enabled: farNodes.length > 0 }).data;
+  const recent = useQuery({ ...recentKindsQ(rolesVer, via), placeholderData: keepPreviousData, enabled: full }).data;
   const logins = appsData?.logins ?? [];
   const farHand: FarNodeHand[] = farNodes.map((a, i) => ({
     id: a.id,
@@ -512,8 +521,8 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
     kinds: farShared(a, logins).map(farKind).filter((k): k is Agent => !!k),
   }));
   const servers: ServerChip[] = [];
-  if (!far && (bound.length > 0 || kinds.length > 0)) {
-    servers.push({ id: "", name: localHost, kinds, roles });
+  if (bound.length > 0 || kinds.length > 0) {
+    servers.push({ id: "", name: ownName, kinds, roles });
   }
   for (let i = 0; i < farNodes.length; i++) {
     const a = farNodes[i]!;
@@ -548,7 +557,7 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
   for (const u of recent ?? []) if (u.hidden && !u.role && u.agent) addCatalog(u.node ?? "", u.agent);
   const catalogResults = useQueries({
     queries: catalogKeys.map(({ node, agent }) => ({
-      ...choicesQ(agent, node ? farAt(node, agent) : at),
+      ...choicesQ(agent, node ? farAt(node, agent, via) : at),
       placeholderData: keepPreviousData,
     })),
   });
@@ -557,7 +566,7 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
     const data = catalogResults[i]?.data;
     if (data) catalogByKey.set(`${node}\0${agent}`, data);
   });
-  const drillAt: At = drill.level === "agent" && drill.node ? farAt(drill.node, drill.agent) : at;
+  const drillAt: At = drill.level === "agent" && drill.node ? farAt(drill.node, drill.agent, via) : at;
   const drillChoices = useQuery({
     ...choicesQ(drill.level === "agent" ? drill.agent : "claude", drillAt),
     enabled: drill.level === "agent",
@@ -569,15 +578,13 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
     (k) => (few ? asked[AGENTS.indexOf(k)] : undefined),
     kindName,
     phone ? MOST_PHONE : MOST,
-    far
-      ? { choices: (k) => catalogByKey.get(`\0${k}`) ?? (few ? asked[AGENTS.indexOf(k)] : undefined) }
-      : {
-          used,
-          far: farHand,
-          farKindsUsed,
-          recent,
-          choices: (k, node) => catalogByKey.get(`${node ?? ""}\0${k}`) ?? (!node && few ? asked[AGENTS.indexOf(k)] : undefined),
-        },
+    {
+      used,
+      far: farHand,
+      farKindsUsed,
+      recent,
+      choices: (k, node) => catalogByKey.get(`${node ?? ""}\0${k}`) ?? (!node && few ? asked[AGENTS.indexOf(k)] : undefined),
+    },
   );
 
   let cards: Card[] = recommended;
@@ -589,7 +596,7 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
     cards = agentModelCards(drill.agent, drillChoices, kindName, nodeInfo, { preset, attach });
   }
 
-  return { cards, roles, servers, kinds, kindName, activeServer, drillChoices, far };
+  return { cards, roles, servers, kindName, activeServer, drillChoices };
 }
 
 /** Wheel geometry for a card centered at cx when the viewport center is at vx along a large
@@ -732,9 +739,9 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const [naming, setNaming] = useState<NamingState | null>(null);
   const [exiting, setExiting] = useState<ExitingCard | null>(null);
   const exitTimer = useRef(0);
-  const { cards, roles, servers, kinds: localKinds, kindName, activeServer, drillChoices } = useHandData(phone, channel, where, drill, drillPreset, drillAttach);
+  const { cards, roles, servers, kindName, activeServer, drillChoices } = useHandData(phone, channel, where, drill, drillPreset, drillAttach);
   // If a previously selected server goes offline/disappears, gracefully return to recommended.
-  if (drill.level !== "recommended" && !far && !activeServer) {
+  if (drill.level !== "recommended" && !activeServer) {
     setDrill({ level: "recommended" });
   }
   const drillKey = drill.level === "recommended" ? "rec" : drill.level === "server" ? `srv:${drill.node}` : `agt:${drill.node}:${drill.agent}`;
@@ -1244,9 +1251,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       ) : (
         <HandDrillBar
           drill={drill}
-          far={far}
           servers={servers}
-          localKinds={localKinds}
           activeServer={activeServer}
           kindName={kindName}
           choices={drillChoices}
@@ -1256,7 +1261,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
           onRecommended={backToRecommended}
           onServer={enterServer}
           onAgent={enterAgent}
-          onPrefetchAgent={(node, agent) => void qc.prefetchQuery(choicesQ(agent, node ? farAt(node, agent) : where))}
+          onPrefetchAgent={(node, agent) => void qc.prefetchQuery(choicesQ(agent, node ? farAt(node, agent, where.channel) : where))}
           onPreset={setDrillPreset}
           onAttach={setDrillAttach}
         />
@@ -1339,7 +1344,7 @@ export function CardKey({
     });
   }, []);
   useEffect(() => () => { if (cropSrc) URL.revokeObjectURL(cropSrc); }, [cropSrc]);
-  const cardAt = c.node ? farAt(c.node.id, c.agent) : at;
+  const cardAt = c.node ? farAt(c.node.id, c.agent, at.channel) : at;
   const models = useQuery(choicesQ(c.agent, cardAt)).data;
   // What runs it, a line each: the agent, its model, its effort; no "·" between (kumo,
   // 2026-12-07). A model not known (pi's "unknown/unknown"): none said.
@@ -1817,9 +1822,7 @@ function HandNameBar({ onBack, onMore, generics, on, held, put }: { onBack: () =
  *  - Level 2 (agent): breadcrumb back to recommended / server + optional preset & start-key pills. */
 function HandDrillBar({
   drill,
-  far,
   servers,
-  localKinds,
   activeServer,
   kindName,
   choices,
@@ -1834,9 +1837,7 @@ function HandDrillBar({
   onAttach,
 }: {
   drill: HandDrill;
-  far: boolean;
   servers: readonly ServerChip[];
-  localKinds: readonly Agent[];
   activeServer?: ServerChip;
   kindName: (k: Agent) => string;
   choices?: AgentChoices;
@@ -1859,8 +1860,7 @@ function HandDrillBar({
   });
 
   // Hide only if there are literally no servers or agents to browse.
-  if (!far && servers.length === 0) return null;
-  if (far && localKinds.length === 0) return null;
+  if (servers.length === 0) return null;
 
   return (
     <nav
@@ -1870,37 +1870,22 @@ function HandDrillBar({
     >
       <div className="no-bar flex max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain px-1 py-1">
         {drill.level === "recommended" &&
-          (!far
-            ? servers.map((s) => (
-                <button
-                  key={s.id || "local"}
-                  type="button"
-                  data-drill-server={s.id || "local"}
-                  onClick={() => onServer(s.id)}
-                  className={DRILL_CHIP}
-                >
-                  {s.id ? (
-                    <PeerFace src={s.avatar} size={16} id={s.id} name={s.name} />
-                  ) : (
-                    <Server size={13} className="shrink-0 text-ink-3" aria-hidden />
-                  )}
-                  <span className="max-w-32 truncate">{s.name}</span>
-                </button>
-              ))
-            : localKinds.map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  data-drill-agent={k}
-                  onPointerEnter={() => onPrefetchAgent("", k)}
-                  onPointerDown={() => onPrefetchAgent("", k)}
-                  onClick={() => onAgent("", k)}
-                  className={DRILL_CHIP}
-                >
-                  <Logo agent={k} size={14} className="shrink-0" />
-                  <span className="truncate">{kindName(k)}</span>
-                </button>
-              )))}
+          servers.map((s) => (
+            <button
+              key={s.id || "local"}
+              type="button"
+              data-drill-server={s.id || "local"}
+              onClick={() => onServer(s.id)}
+              className={DRILL_CHIP}
+            >
+              {s.id ? (
+                <PeerFace src={s.avatar} size={16} id={s.id} name={s.name} />
+              ) : (
+                <Server size={13} className="shrink-0 text-ink-3" aria-hidden />
+              )}
+              <span className="max-w-32 truncate">{s.name}</span>
+            </button>
+          ))}
 
         {drill.level === "server" && activeServer && (
           <>
@@ -1937,7 +1922,7 @@ function HandDrillBar({
               <ChevronLeft size={14} className="shrink-0 text-ink-3" aria-hidden />
               <span>{t("hand.recommended")}</span>
             </button>
-            {!far && activeServer && (
+            {activeServer && (
               <button type="button" data-drill-back="server" onClick={() => onServer(activeServer.id)} className={DRILL_BACK}>
                 {activeServer.id ? (
                   <PeerFace src={activeServer.avatar} size={16} id={activeServer.id} name={activeServer.name} />

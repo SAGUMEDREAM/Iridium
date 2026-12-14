@@ -344,7 +344,7 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 			changed = true
 		}
 		if start.Role != "" {
-			if roleID := s.farRoleID(ctx, c, req.App, start.Role); roleID != "" {
+			if roleID := s.farRoleID(ctx, req.App, start.Role); roleID != "" {
 				_ = s.st.ForgetKept(roleHideKey(who, req.App, roleID))
 				if err := s.st.RoleUsed(who, "far:"+req.App+"/role:"+roleID); err != nil {
 					s.logf("server: far role %s/%s used: %v", req.App, roleID, err)
@@ -376,10 +376,12 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 	return id, nil
 }
 
-// farRoleID resolves ref (a peer role's ID, agentName or label, roleIn) to its ID on app.
-func (s *Server) farRoleID(ctx context.Context, c caller, app, ref string) string {
+// farRoleID resolves ref (a peer role's ID, agentName or label, roleIn) to its ID on app, read as
+// this Iridium's own (its host: what app offers this one; the one adding may be another
+// Iridium's person in a channel here, with no login at app, as nodeAskFix reads for it).
+func (s *Server) farRoleID(ctx context.Context, app, ref string) string {
 	var rs []api.Role
-	if err := s.nodeGet(ctx, c, app, "/v1/internal/roles", &rs); err != nil {
+	if err := s.nodeGet(ctx, caller{Identity: gate.HostIdentity}, app, "/v1/internal/roles", &rs); err != nil {
 		return ""
 	}
 	r, err := roleIn(rs, ref)

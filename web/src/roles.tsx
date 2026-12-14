@@ -62,18 +62,23 @@ export const farRolesQ = (node: string, channel?: string, v = 0) => ({
     ? { queryFn: () => api.roles(node, channel).catch((e) => (missing(e) ? [] : Promise.reject(e))) }
     : keptQuery(`roles:at:${node}`, () => api.roles(node).catch((e) => (missing(e) ? [] : Promise.reject(e))))),
 });
-/** Caller's last-used timestamps for linked nodes' agent kinds ("<node>/<agent>" -> ms). */
-export const farKindsUsedQ = (v: number) => ({
-  queryKey: ["roles", v, "used", "kinds"],
+/** Caller's last-used timestamps for linked nodes' agent kinds ("<node>/<agent>" -> ms). channel:
+ *  another node's channel: as that node keeps them (its linked nodes). */
+export const farKindsUsedQ = (v: number, channel?: string) => ({
+  queryKey: ["roles", v, "used", "kinds", ...(channel ? [channel] : [])],
   staleTime: 30_000,
-  ...keptQuery("roles:used:kinds", () => api.farKindsUsed().catch((e) => (missing(e) ? {} : Promise.reject(e)))),
+  ...(channel
+    ? { queryFn: () => api.farKindsUsed(channel).catch((e) => (missing(e) ? {} : Promise.reject(e))) }
+    : keptQuery("roles:used:kinds", () => api.farKindsUsed().catch((e) => (missing(e) ? {} : Promise.reject(e))))),
 });
 /** Caller's recent non-role launch snapshots (local & linked nodes) with exact model, effort,
- *  preset, start key and avatar. */
-export const recentKindsQ = (v: number) => ({
-  queryKey: ["roles", v, "used", "recent"],
+ *  preset, start key and avatar. channel: another node's channel: as that node keeps them. */
+export const recentKindsQ = (v: number, channel?: string) => ({
+  queryKey: ["roles", v, "used", "recent", ...(channel ? [channel] : [])],
   staleTime: 30_000,
-  ...keptQuery("roles:used:recent", () => api.recentKindsUsed().catch((e) => (missing(e) ? [] : Promise.reject(e)))),
+  ...(channel
+    ? { queryFn: () => api.recentKindsUsed(channel).catch((e) => (missing(e) ? [] : Promise.reject(e))) }
+    : keptQuery("roles:used:recent", () => api.recentKindsUsed().catch((e) => (missing(e) ? [] : Promise.reject(e))))),
 });
 
 /** The roles asked for ahead (kumo, 2026-11-16: a row that comes after the "+" opened pushes

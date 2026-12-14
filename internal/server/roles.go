@@ -140,6 +140,12 @@ func (s *Server) roleRefFault(w http.ResponseWriter, err error) {
 func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	q := r.URL.Query()
+	// Another Iridium's channel's (?channel=<node>/<ch>): everything asked of it answered there, as
+	// that one answers its own channel's hand and + (its roles, its links' roles with ?node=, this
+	// person's recent uses there with ?used=).
+	if _, _, far := s.remoteID(q.Get("channel")); far && s.nodeAsk(w, r, "/v1/internal/roles") {
+		return
+	}
 	if q.Get("used") == "recent" {
 		reply(w, http.StatusOK, s.recentKindUses(r.Context(), s.memberOf(c)))
 		return
@@ -164,9 +170,10 @@ func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, out)
 		return
 	}
-	// Another Iridium's roles for a local channel (?node= without ?channel=): overlay this
-	// caller's local usage timestamps recorded when they opened sessions on that node.
-	if q.Get("channel") == "" && q.Get("node") != "" {
+	// Another Iridium's roles (?node=; with ?channel= one of this one's channels, read as this
+	// one's host, nodeAskFix): overlay this caller's usage timestamps recorded when they opened
+	// sessions on that node from here.
+	if q.Get("node") != "" {
 		uses, err := s.st.RoleUses(s.memberOf(c))
 		if err != nil {
 			s.fault(w, err)
@@ -188,9 +195,6 @@ func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
 		}) {
 			return
 		}
-	} else if s.nodeAsk(w, r, "/v1/internal/roles") {
-		// Another Iridium's channel's (?channel=): its roles, to add one there.
-		return
 	}
 	rs, err := s.st.Roles()
 	if err != nil {
