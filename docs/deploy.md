@@ -23,7 +23,7 @@ tar xzf iridium-linux-amd64.tar.gz
 ```
 
 - ARM 机器换成 `iridium-linux-arm64.tar.gz`。`-prefix`、`-bin` 改位置。
-- 之后升级：打开设置时查新版，有新版点“更新”（全部手动，2026-11-26），或 `ir update`。
+- 之后升级：打开设置时查新版，有新版点“更新”（全部手动，2026-11-26；`POST /v1/internal/update`，只有人能点）；进不了设置时在那台电脑上重跑安装脚本（只换程序，按 Release 的 SHA256SUMS 校验），再 `systemctl --user restart iridium`。
 
 从源码装：
 
@@ -35,7 +35,7 @@ systemctl --user enable --now iridium.service
 
 - 要 Go 1.27 和 Node 24（npm）。
 - `deploy.sh` 不启动没在跑的服务；在跑的会重启到新版本。托管的 agent 不受影响。
-- 之后升级：拉代码，再跑一次 `scripts/deploy.sh`；或者 `ir update`（装 Release 里的版本）。
+- 之后升级：拉代码，再跑一次 `scripts/deploy.sh`；或者在设置里点“更新”（装 Release 里的版本）。
 
 ## 发版
 
