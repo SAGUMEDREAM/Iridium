@@ -404,7 +404,7 @@ func (s *Service) messageCreate(ctx context.Context, c Caller, body []byte) (any
 		if req.Content != "" {
 			return nil, bad("content or _data.text, not both")
 		}
-		req.Content, req.Data.Text = escapeWords(*t), nil
+		req.Content, req.Data.Text = wordsContent(*t), nil
 	}
 	st, err := s.channel(c, req.ChannelID)
 	if err != nil {

@@ -166,7 +166,8 @@ type Host interface {
 	// agent) in channel ch. It returns the resolved WaitNote to attach to the message (nil when
 	// done) and the target channel agents woken for handoff: an agent's target only where it
 	// lists the sender (WaitWho.Woken).
-	ApplyTurnStatus(ch, session, member string, st satori.TurnStatus) (wait *channel.WaitNote, wakeAgents []string)
+	// text: the words the tag ended (a wake list entry's words are looked for in them).
+	ApplyTurnStatus(ch, session, member, text string, st satori.TurnStatus) (wait *channel.WaitNote, wakeAgents []string)
 	// FallbackWaitToHuman marks ch as waiting on human recipients when an agent handoff
 	// (<at name="agent" wait="..."/>) cannot be delivered (paused by hop limit or delivery error).
 	FallbackWaitToHuman(ch, session, need string)

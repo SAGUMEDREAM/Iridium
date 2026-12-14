@@ -774,9 +774,9 @@ func (s *Server) waitPersonOf(ch, member string) channel.WaitWho {
 // applyTurnStatus applies an inline Satori <iridium:done/> or <at ... wait="..."/> tag emitted
 // in ch by session (none: by member). It resolves targets against channel agents and people,
 // sets or clears human channel need, and returns the resolved WaitNote plus the agent sessions
-// to wake for handoff: an agent's target is woken only where its wake list has the sender
-// (deliver.Lists; docs/channels.md "唤醒"), a person's always.
-func (s *Server) applyTurnStatus(ch, session, member string, st satori.TurnStatus) (*channel.WaitNote, []string) {
+// to wake for handoff: an agent's target is woken only where its wake list has the sender for
+// these words (text and the wait line: deliver.Lists; docs/channels.md "唤醒"), a person's always.
+func (s *Server) applyTurnStatus(ch, session, member, text string, st satori.TurnStatus) (*channel.WaitNote, []string) {
 	c := caller{session: session}
 	if session != "" {
 		member = ident.AgentOf(s.self, session)
@@ -842,7 +842,10 @@ func (s *Server) applyTurnStatus(ch, session, member string, st satori.TurnStatu
 			return
 		}
 		seenTarget[a.Member] = true
-		woken := !byAgent || deliver.Lists(a, member)
+		woken := !byAgent
+		if byAgent {
+			_, woken = deliver.Lists(a, member, text+"\n"+need)
+		}
 		if woken {
 			wakeAgents = append(wakeAgents, a.Session)
 		}

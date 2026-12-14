@@ -80,13 +80,25 @@ func TestRoute(t *testing.T) {
 			t.Errorf("an agent speaking: %+v", d)
 		}
 	}
-	// Lists: an entry of its own, "agent:*", or a message subscription of no one in particular.
-	if !Lists(agents[2], "n1/agent:s1") || Lists(agents[0], "n1/agent:s1") || Lists(agents[1], "n1/agent:s1") {
+	// Lists: an entry of its own, "agent:*", or a message subscription of no one in particular;
+	// one with words only where the words have one of them; its text given back.
+	lists := func(a Agent, sender, text string) bool { _, ok := Lists(a, sender, text); return ok }
+	if !lists(agents[2], "n1/agent:s1", "done") || lists(agents[0], "n1/agent:s1", "done") || lists(agents[1], "n1/agent:s1", "done") {
 		t.Error("Lists")
 	}
-	if !Lists(ag("x", "x", []api.Trigger{{Message: &api.MessageTrigger{From: []string{"agent:*"}}}}), "otae/agent:s9") ||
-		!Lists(ag("y", "y", []api.Trigger{{Message: &api.MessageTrigger{}}}), "n1/agent:s1") {
+	if !lists(ag("x", "x", []api.Trigger{{Message: &api.MessageTrigger{From: []string{"agent:*"}}}}), "otae/agent:s9", "done") ||
+		!lists(ag("y", "y", []api.Trigger{{Message: &api.MessageTrigger{}}}), "n1/agent:s1", "done") {
 		t.Error("Lists agent:* or anyone")
+	}
+	review := ag("r", "r", []api.Trigger{
+		{Message: &api.MessageTrigger{From: []string{"n1/agent:s1"}, Words: []string{"Review"}}, Text: "review it"},
+		{Message: &api.MessageTrigger{From: []string{"n1/agent:s1"}, Words: []string{"review"}}, Text: "review it"},
+	})
+	if texts, ok := Lists(review, "n1/agent:s1", "please REVIEW #3"); !ok || len(texts) != 1 || texts[0].Text != "review it" {
+		t.Errorf("Lists with words: %v %+v", ok, texts)
+	}
+	if lists(review, "n1/agent:s1", "done") || lists(review, "n1/agent:s2", "review") {
+		t.Error("Lists: words not said, or another sender")
 	}
 	if ValidNick("全体成员") || ValidNick("全体AGENT") {
 		t.Error("a reserved name taken as a nick")

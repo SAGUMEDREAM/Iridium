@@ -269,7 +269,13 @@ func (h *fakeHost) Far(id string) (string, bool) {
 }
 func (h *fakeHost) OwnName() string                         { return "here" }
 func (h *fakeHost) TriggerWords([]api.Trigger) string       { return "" }
-func (h *fakeHost) OnText([]api.Trigger) string             { return "" }
+func (h *fakeHost) OnText(ts []api.Trigger) string {
+	var b strings.Builder
+	for _, t := range ts {
+		b.WriteString("\n[woken] " + t.Text)
+	}
+	return b.String()
+}
 func (h *fakeHost) NoteInput(string, string, gate.Identity) {}
 func (h *fakeHost) UnnoteInput(string)                      {}
 func (h *fakeHost) CallBy(c session.Call, o *gate.Identity) session.Call {
@@ -307,7 +313,7 @@ func (h *fakeHost) NamesPerson(text string) bool {
 func (h *fakeHost) Spawned(string) *api.Spawned { return nil }
 func (h *fakeHost) TellIn(string, string) bool  { return true }
 func (h *fakeHost) ReadsChanged(string)                  {}
-func (h *fakeHost) ApplyTurnStatus(ch, sess, _ string, st satori.TurnStatus) (*channel.WaitNote, []string) {
+func (h *fakeHost) ApplyTurnStatus(ch, sess, _, _ string, st satori.TurnStatus) (*channel.WaitNote, []string) {
 	to := ""
 	if len(st.Waits) > 0 {
 		to = st.Waits[0].Name

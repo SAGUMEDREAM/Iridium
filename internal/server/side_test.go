@@ -849,6 +849,38 @@ func TestAtWaitAgentHandoffAndButtons(t *testing.T) {
 		t.Fatalf("handoff message with _data.wait not found in message.list: %+v", listRes.Data)
 	}
 
+	// Delta lists Alpha for words alone ("部署"), with a note: handed words without them, not
+	// woken; with them (a status tag on a line of its own after words with no stop, _data.text),
+	// woken, given the note, the tag gone from the words.
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", map[string]any{
+		"agent": api.AgentClaude, "cwd": atHost(l.work), "nick": "Delta",
+		"on": []api.Trigger{{Message: &api.MessageTrigger{From: []string{ident.AgentOf(l.s.self, agAlpha)}, Words: []string{"部署"}}, Text: "先看 CI"}},
+	}, &ms)
+	agDelta := ms.Members[len(ms.Members)-1].Session
+	l.idle(agAlpha)
+	l.wantSat(200, "agent-in:"+agAlpha, "message.create", map[string]any{"channel_id": ch, "_data": map[string]any{"text": "开始吧\n<at name=\"Delta\" wait=\"开始\"/>"}}, nil)
+	l.wantSat(200, "agent-in:"+agAlpha, "message.create", map[string]any{"channel_id": ch, "_data": map[string]any{"text": "可以部署了\n<at name=\"Delta\" wait=\"上线\"/>"}}, nil)
+	l.waitSaid("web", agDelta, "可以部署了", "[woken: ", "] 先看 CI")
+	for _, m := range l.said("web", agDelta) {
+		if strings.Contains(m, "开始吧</message>\n</channel>") {
+			t.Errorf("Delta woken without its words: %s", m)
+		}
+	}
+	listRes.Data = nil
+	l.wantSat(200, "web", "message.list", map[string]any{"channel_id": ch}, &listRes)
+	seen := map[string]bool{}
+	for _, m := range listRes.Data {
+		if m.Data.Wait != nil && len(m.Data.Wait.Targets) == 1 && m.Data.Wait.Targets[0].Name == "Delta" {
+			seen[m.Content] = *m.Data.Wait.Targets[0].Woken
+		}
+	}
+	if woken, ok := seen["开始吧"]; !ok || woken {
+		t.Errorf("without its words: %v", seen)
+	}
+	if woken, ok := seen["可以部署了"]; !ok || !woken {
+		t.Errorf("with its words: %v", seen)
+	}
+
 	// 2) Nameless <at wait="确认上线"/> + <button type="send|secret"> after Alice spoke:
 	//    auto-resolves to Alice, lights human Need for Alice, and persists _data.buttons.
 	if code := asWeb(l, alice, "POST", "/v1/message.create", map[string]any{

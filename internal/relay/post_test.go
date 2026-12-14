@@ -136,13 +136,18 @@ func TestSaidPassesOn(t *testing.T) {
 	g.channel("c1", 1, "a", "b", "c")
 	g.withFacts("a", "b", "c")
 	g.h.agents = map[string]bool{"b": true, "c": false}
+	// b's entry for a has a note: given with a's words.
+	on := []api.Trigger{{Message: &api.MessageTrigger{From: []string{testNode + "/agent:a"}}, Text: "take it"}}
+	if _, err := g.log.Change("c1", testNode+"/agent:b", nil, &on, nil); err != nil {
+		t.Fatal(err)
+	}
 	g.called("a", "t1", "c1", 1)
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: "<at name=\"c\"/> your turn\n<at name=\"b\" wait=\"your turn\"/>"})
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
 	g.wait("b given a's words", func() bool { return len(g.ss.given("b")) == 1 })
 	got := g.ss.given("b")[0]
-	if got.call.Channel != "c1" || !strings.Contains(got.text, `<author name="a"/><at name="c"/> your turn</message>`) || got.call.From != session.From(api.SystemID, "@a") {
+	if got.call.Channel != "c1" || !strings.Contains(got.text, `<author name="a"/><at name="c"/> your turn`) || !strings.Contains(got.text, "[woken] take it") || got.call.From != session.From(api.SystemID, "@a") {
 		t.Fatalf("given to b: %+v", got)
 	}
 	// The run counts it once Deliver finishes Chain.pass after SendAs returns.

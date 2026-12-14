@@ -191,3 +191,21 @@ func TestStripPendingStatusTail(t *testing.T) {
 		t.Fatalf("normal lt should stay: %q", got)
 	}
 }
+
+// _data.text's words as content (wordsContent), read as sendOne reads them (atsKept, Plain): a
+// status tag on a line of its own stays there, so it is stripped from the words; a line break
+// around a mention is kept.
+func TestWordsContentKeepsBreaks(t *testing.T) {
+	t.Parallel()
+	words := func(text string) string { return Plain(atsKept(Parse(wordsContent(text))), nil) }
+	clean, st := ExtractStatus(words("交给你 look\n<at name=\"Beta\" wait=\"x\"/>"))
+	if clean != "交给你 look" || len(st.Waits) != 1 || st.Waits[0].Name != "Beta" {
+		t.Fatalf("status: %q %+v", clean, st)
+	}
+	if got := words("a\n<at name=\"b\"/> c <d>\n"); got != "a\n<at name=\"b\"/> c <d>" {
+		t.Fatalf("a mention after a line: %q", got)
+	}
+	if got := wordsContent("no <mention>\n"); got != "no &lt;mention&gt;\n" {
+		t.Fatalf("no mention: %q", got)
+	}
+}

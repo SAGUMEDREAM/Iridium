@@ -86,7 +86,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 			if sender != "" {
 				r.MarkChannelState(sender, ch)
 			}
-			waitNote, wakeAgents = r.host.ApplyTurnStatus(ch, sender, p.Member, status)
+			waitNote, wakeAgents = r.host.ApplyTurnStatus(ch, sender, p.Member, clean, status)
 		}
 		buttons = replyButtons(status.Buttons)
 		if strings.TrimSpace(text) == "" && len(p.Files) == 0 && len(p.Images) == 0 && waitNote == nil && len(buttons) == 0 {
@@ -181,6 +181,14 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 			return errTooFar(limit)
 		}
 		texts = ts
+		if ident.IsAgent(who.Member) && waitNote != nil {
+			for t, x := range handTexts(list, who.Member, text+"\n"+waitNote.Text, wakeAgents) {
+				if texts == nil {
+					texts = map[string][]api.Trigger{}
+				}
+				texts[t] = x
+			}
+		}
 		wake = wake[:0]
 		for _, t := range routed {
 			if err := p.May(t); err != nil && sender == "" {
@@ -414,6 +422,24 @@ func (r *Relay) routeSaid(m channel.Message) {
 	r.passOn(m, sender)
 }
 
+// handTexts are, for each agent of wake (woken by sender's status tag, said with words said), the
+// entries of its wake list that did, with words for it (deliver.Lists), as OnText gives them.
+func handTexts(list []deliver.Agent, sender, said string, wake []string) map[string][]api.Trigger {
+	var out map[string][]api.Trigger
+	for _, a := range list {
+		if !slices.Contains(wake, a.Session) {
+			continue
+		}
+		if ts, _ := deliver.Lists(a, sender, said); len(ts) > 0 {
+			if out == nil {
+				out = map[string][]api.Trigger{}
+			}
+			out[a.Session] = ts
+		}
+	}
+	return out
+}
+
 // notWoken tells agent sender with its next input of the agents its status tag's target named
 // in channel ch that were not woken (WaitWho.Woken false: their wake lists lack it).
 func (r *Relay) notWoken(sender, ch string, w *channel.WaitNote) {
@@ -510,11 +536,15 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 	if strings.TrimSpace(saidText) == "" && m.D.Wait != nil {
 		saidText = m.D.Wait.Text
 	}
+	var texts map[string][]api.Trigger
+	if m.D.Wait != nil {
+		texts = handTexts(list, m.Author, m.Text+"\n"+m.D.Wait.Text, wake)
+	}
 	go func() {
 		delivered := 0
 		for _, t := range wake {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-			_, err := r.Deliver(ctx, Delivery{Channel: m.Channel, To: t, Seq: m.Seq, Said: saidText, From: from, Link: r.Chain.Reach(who, lk), Origin: &o})
+			_, err := r.Deliver(ctx, Delivery{Channel: m.Channel, To: t, Seq: m.Seq, Said: saidText + r.host.OnText(texts[t]), From: from, Link: r.Chain.Reach(who, lk), Origin: &o})
 			cancel()
 			if err != nil {
 				r.logf("relay: channel %s: message %d to %s: %v", m.Channel, m.Seq, t, err)

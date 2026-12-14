@@ -458,7 +458,7 @@ func (r *Relay) say(id string, st *saying, text, origin string) {
 	var waitNote *channel.WaitNote
 	if status.Has {
 		r.MarkChannelState(id, ch)
-		waitNote, _ = r.host.ApplyTurnStatus(ch, id, "", status)
+		waitNote, _ = r.host.ApplyTurnStatus(ch, id, "", clean, status)
 	}
 	buttons := replyButtons(status.Buttons)
 	if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {
@@ -676,7 +676,7 @@ func (r *Relay) rest(id, origin string) {
 		var waitNote *channel.WaitNote
 		if status.Has {
 			r.MarkChannelState(id, st.ch)
-			waitNote, _ = r.host.ApplyTurnStatus(st.ch, id, "", status)
+			waitNote, _ = r.host.ApplyTurnStatus(st.ch, id, "", clean, status)
 		}
 		buttons := replyButtons(status.Buttons)
 		if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {

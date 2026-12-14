@@ -623,7 +623,7 @@ func (r *Relay) recoverReply(c route.Call, end int64) bool {
 	var waitNote *channel.WaitNote
 	if status.Has {
 		r.MarkChannelState(c.Session, c.Channel)
-		waitNote, _ = r.host.ApplyTurnStatus(c.Channel, c.Session, "", status)
+		waitNote, _ = r.host.ApplyTurnStatus(c.Channel, c.Session, "", clean, status)
 	}
 	buttons := replyButtons(status.Buttons)
 	if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {

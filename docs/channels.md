@@ -302,7 +302,7 @@ Iridium 不做私聊（kumo，2026-12-06）：没有两个人的频道，谁的�
 - 收到和唤醒分开：频道里的成员收到频道里的全部话，不用配置；没被唤醒时攒着，下次被唤醒时一起给它。
 - 每个 agent 在每个频道有一个唤醒列表（`on`，存在 `channel_members.triggers`，JSON，`api.Trigger`）：
   - 人：列表里有他，他的任何话都唤醒这个 agent；没有，他 @ 它才唤醒。任何人 @ 它都唤醒，列表只管不带 @ 的话。人的话只 @ 了人、没 @ agent，是说给那个人的，谁也不叫起（kumo，2026-12-07）。
-  - agent：两条都满足才唤醒：它在这个 agent 的列表里（`<节点>/agent:<会话>` 或 `agent:*`），并且它回复末尾的状态标签 `<at name="…" wait="…"/>` 点的是这个 agent（to）。agent 话里的 @ 和 `<at>` 不唤醒 agent；在列表里但没 to 它，也不唤醒。别的 Iridium 的 agent 一样。
+  - agent：两条都满足才唤醒：它在这个 agent 的列表里（`<节点>/agent:<会话>` 或 `agent:*`），并且它回复末尾的状态标签 `<at name="…" wait="…"/>` 点的是这个 agent（to）。列表里那一项带 `words` 时，话里（连同 `wait` 那句）还要含其中之一；那一项的 `text` 照常接在给它的话后面，同人的。agent 话里的 @ 和 `<at>` 不唤醒 agent；在列表里但没 to 它，也不唤醒。别的 Iridium 的 agent 一样。
   - to 了一个不列它的 agent：不唤醒。消息 `_data.wait.targets` 里这一项 `woken: false`（唤醒了是 `true`）；发出的 agent 下一回合开头收到一句“X does not list you in its wake; it was not woken.”。
 - to 给 agent：不进任何人的收件箱（等你、等他人），人那边没有按钮、没有可勾的状态；消息末尾一行“→ 头像 名字”，未唤醒的这一行变淡、名字划掉，后面写“未唤醒”。to 给人照旧。
 - `on` 每项一种，可带 `text`（唤醒时接在后面一行 `[woken: 什么时候] 要它做的`；命令不用）。agent 的只有 `message`、`cron`、`event: ["join"]`，命令的另有 `command`：

@@ -156,12 +156,23 @@ func Route(text string, named []string, from From, agents []Agent) Decision {
 	return d
 }
 
-// Lists: agent a's wake list has sender (an agent, "<node>/agent:<session>"): a message
-// subscription of it names sender, "agent:*", or no one in particular.
-func Lists(a Agent, sender string) bool {
-	return slices.ContainsFunc(a.On, func(t api.Trigger) bool {
-		return t.Message != nil && (len(t.Message.From) == 0 || Receives(t.Message.From, sender))
-	})
+// Lists: agent a's wake list has sender (an agent, "<node>/agent:<session>") for words text: a
+// message subscription of it fires on them (Fires: it names sender, "agent:*" or no one in
+// particular, and the words have one of its words, if it has any). texts: those that did and have
+// words for it (Trigger.Text), each once, as Route gives a person's.
+func Lists(a Agent, sender, text string) (texts []api.Trigger, ok bool) {
+	for _, t := range a.On {
+		if t.Message == nil {
+			continue
+		}
+		if _, fired := Fires(t, sender, text); fired {
+			ok = true
+			if t.Text != "" && !slices.ContainsFunc(texts, func(x api.Trigger) bool { return x.Text == t.Text }) {
+				texts = append(texts, t)
+			}
+		}
+	}
+	return texts, ok
 }
 
 // Fires: subscription t is set off by a message of sender (a login "<app>/<login>", an agent
