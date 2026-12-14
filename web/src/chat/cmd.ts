@@ -333,6 +333,7 @@ function sortOf(cmd: string, args: string[], out: boolean): Cmd | undefined {
   switch (cmd) {
     case "ir":
     case "iridium":
+      if (sub === "sh") return irShellSort(args.slice(args.indexOf(sub) + 1));
       if (sub !== "api") return IR[sub ?? ""];
       return /^(GET|POST|PUT|PATCH|DELETE)$/i.test(pos[1] ?? "") ? irApiOf(pos[1]!.toUpperCase(), pos[2], args) : irApiOf(undefined, pos[1], args);
     case "git":
@@ -366,6 +367,17 @@ function sortOf(cmd: string, args: string[], out: boolean): Cmd | undefined {
   return NAMES[cmd];
 }
 
+/** ir sh runs the remaining words as one command line (cli.cmdSh).
+ *  Text sent to an existing terminal may be input to any program. */
+function irShellSort(args: string[]): Cmd {
+  let i = args[0] === "--wait" ? 2 : 0;
+  const target = args[i++];
+  if (!target || /^(?:[a-z0-9]+\/)?t-[0-9a-f]{4}$/i.test(target)) return "remote";
+  while (args[i] === "--pin" || args[i] === "--wait") i += args[i] === "--wait" ? 2 : 1;
+  if (args[i] === "--") i++;
+  return cmdOf(args.slice(i).join(" ")) ?? "remote";
+}
+
 const IR: Record<string, Cmd> = {
   send: "ir-send",
   archive: "ir-archive",
@@ -386,7 +398,6 @@ const IR: Record<string, Cmd> = {
   rename: "ir-rename",
   ws: "ir-ws",
   machines: "ir-machines",
-  sh: "remote",
   join: "remote",
   pair: "ir-access",
   secret: "ir-secret",

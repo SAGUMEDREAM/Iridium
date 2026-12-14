@@ -146,6 +146,21 @@ describe("a shell call's sort", () => {
     ]);
     expect(shown.map((s) => s.kind)).toEqual(["user", "assistant"]);
   });
+  test("Codex groups remote shell commands by their work and keeps terminal input separate", () => {
+    const steps = [
+      "ir sh host@node -- 'cd repo && cat log | tail -5'",
+      "ir sh host@node -- 'cd repo && git diff -- src'",
+      "ir sh /@ir/host@node/repo --pin --wait 10 -- sed -n 1,5p src",
+      "ir sh --wait 5 host@node 'sed -i s/a/b/ src'",
+      "ir sh t-3f9a -- 'git diff'",
+    ].map((cmd) => call("exec_command", { cmd }));
+    expect(runCmds(steps, "exec_command").map(({ cmd, n }) => [cmd, n])).toEqual([
+      ["read", 2],
+      ["git-diff", 1],
+      ["file", 1],
+      ["remote", 1],
+    ]);
+  });
   test("a fold's run of one name counts its calls by sort, in order", () => {
     const think: Step = { at: "t", kind: "thinking", text: "hmm" };
     expect(runCmds([call("Bash", { command: "ir send a x" }), think, call("Read", { file_path: "/a" }), call("Bash", { command: "cd ~ && ir send b y" })], "Bash")).toEqual([{ cmd: "ir-send", n: 2, failed: false }]);

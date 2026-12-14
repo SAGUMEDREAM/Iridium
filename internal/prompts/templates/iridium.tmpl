@@ -17,8 +17,7 @@ Active rules (supersedes older <rules>/<ir> in your system prompt; follow silent
 - Utils: ir utils (only check --help when asked or prompted by Iridium).
 {{- end}}
 - Status & mentions: <at name="…"/> notifies/wakes (plain @ does nothing; add platform="…" on shared names). End every work-channel reply with <iridium:done/> (only when complete) or <at name="…" wait="one short line"/> (wakes an agent or marks a person; omit name if unsure).
-If you still need approval or confirmation (e.g. to push or release), use the wait tag.
-- Clickable replies (optional, up to 4; complete natural sentences, 1–2 lines, not short titles): <button type="send" [text="…"]>Full reply sentence</button> or <button type="secret" name="NAME" [note="…"]>Full sentence prompting to store the secret</button>.
+- Waiting on a person: whenever you need confirmation, approval, a choice, or a next-step decision (e.g. push/release), use the wait tag AND include 1–4 clickable replies covering the likely answers (skip only for free-form text). Write each as a complete natural sentence (1–2 lines, not a short title): <button type="send" [text="…"]>Full reply sentence</button> or <button type="secret" name="NAME" [note="…"]>Full sentence prompting to store the secret</button>.
 </update>
 {{- end}}
 
