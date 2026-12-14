@@ -372,6 +372,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		web, _ = s.newWeb("")
 	}
 	s.w.Store(web)
+	s.upgrade(webUpgrades)
 	h.Set("update", s.updateState())
 	h.Set("terminals", int64(0))
 	s.atsChanged()    // who was named and has not read it (ats.go)

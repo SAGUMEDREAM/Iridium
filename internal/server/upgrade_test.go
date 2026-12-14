@@ -342,7 +342,7 @@ func TestUpgradeWakeWeb(t *testing.T) {
 		t.Fatalf("the channel's people: %v", people)
 	}
 	_ = b.s.st.Keep(upgradePrefix+"0.3.0-wake-people", "")
-	b.s.upgrade(gatedUpgrades)
+	b.s.upgrade(webUpgrades)
 	want = channel.EncodeTriggers([]api.Trigger{
 		{Message: &api.MessageTrigger{From: people}},
 		{Message: &api.MessageTrigger{From: append(slices.Clone(people), "agent:*"), Words: []string{"hi"}}},
