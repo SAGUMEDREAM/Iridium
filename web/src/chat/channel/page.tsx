@@ -530,11 +530,15 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   // and as it is seen again.
   const reads = useCarried<ChannelReads>(`reads:${id}`);
   useEffect(() => {
-    if (getCarried(`reads:${id}`) && fresh(log.came)) return;
-    void api.reads(id).then(
-      (r) => getCarried(`reads:${id}`) || setCarried(`reads:${id}`, r),
-      () => {},
-    );
+    let live = true;
+    const read = async () => {
+      await firstPending(id);
+      if (!live || (getCarried(`reads:${id}`) && fresh(log.came))) return;
+      const r = await api.reads(id);
+      if (live && !getCarried(`reads:${id}`)) setCarried(`reads:${id}`, r);
+    };
+    void read().catch(() => {});
+    return () => void (live = false);
   }, [id]);
   const end = log.loaded ? log.end : 0;
   // Seen: the tab in front. Back in front, what came meanwhile is read then.

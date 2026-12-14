@@ -95,16 +95,14 @@ func (m *Manager) tellCleared(old, next string) {
 	}
 }
 
-// SetSpawned has f say where a session was started, if for a channel; List marks them with it.
-func (m *Manager) SetSpawned(f func(id string) *api.Spawned) { m.spawned.Store(&f) }
+// SetSpawned has f mark where each listed session was started.
+func (m *Manager) SetSpawned(f func([]api.Session)) { m.spawned.Store(&f) }
 
 // markChannels writes each session's agents, the channels it is in and where it was started
 // into list.
 func (m *Manager) markChannels(list []api.Session) {
 	if f := m.spawned.Load(); f != nil {
-		for i := range list {
-			list[i].Spawned = (*f)(list[i].ID)
-		}
+		(*f)(list)
 	}
 	f := m.chanOf.Load()
 	if f == nil {

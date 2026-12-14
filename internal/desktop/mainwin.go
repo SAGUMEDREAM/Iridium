@@ -604,13 +604,12 @@ func (u *ui) retryLoad(p *pane) {
 
 // painted: p's page has drawn (it said so, ir:painted, or its time is up): the cover over it fades.
 func (u *ui) painted(p *pane) {
-	// A moment more: what the page drew is on the screen before the cover over it goes.
-	time.AfterFunc(120*time.Millisecond, func() {
-		if p.loading.Swap(false) {
-			p.stuck.Store(false)
-			u.railRefresh()
-		}
-	})
+	// ir:painted already waits two animation frames. Start fading the cover
+	// immediately; pages without the bridge still have the DOM-ready fallback.
+	if p.loading.Swap(false) {
+		p.stuck.Store(false)
+		u.railRefresh()
+	}
 }
 
 // paneOf is the pane whose page pg is; nil: none (the app's own page).

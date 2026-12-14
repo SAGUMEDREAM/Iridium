@@ -26,6 +26,11 @@ export async function prefetch(): Promise<boolean> {
   for (const f of files) {
     while (queryClient.isFetching()) await new Promise((r) => setTimeout(r, 500));
     if (!mayPrefetch()) return false;
+    // Opening a chat already imports part of this list. WebKit may fetch
+    // these modules again when requested a second time through fetch().
+    const url = new URL(f, document.baseURI).href;
+    const loaded = performance.getEntriesByName?.(url, "resource") as PerformanceResourceTiming[] | undefined;
+    if (loaded?.some((r) => r.responseStatus === 200 || (!r.responseStatus && r.decodedBodySize > 0))) continue;
     const came = await request(f, { priority: "low" } as RequestInit)
       .then(async (r) => (await r.blob(), r.ok))
       .catch(() => false);

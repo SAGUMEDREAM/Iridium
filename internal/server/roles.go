@@ -890,7 +890,7 @@ func (s *Server) recentKindUses(ctx context.Context, who string) []api.KindUse {
 			if !api.KnownModel(model) {
 				model = ""
 			}
-			avatar := s.AgentAvatar(x.ID)
+			avatar := sessionFaceURL(st)
 			if avatar == "" && model != "" {
 				avatar = s.modelFaceURL(x.Agent, model)
 			}

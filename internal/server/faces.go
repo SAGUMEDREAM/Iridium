@@ -89,20 +89,21 @@ func (s *Server) facesNow() map[string]string {
 	}
 	src := s.knownFaces()
 	for id := range ids {
+		// A channel has no model fallback. Both URLs serve the same profile;
+		// its messages, members and visibility are irrelevant to the version.
+		if s.ch != nil {
+			if _, channel := s.ch.Channel(id); channel {
+				_, v, _ := avatarIn(src, id, nil)
+				out[id], out["c:"+id] = v, v
+				continue
+			}
+		}
 		st, err := s.ss.State(id)
 		if err != nil {
 			continue
 		}
 		// An agent's, as its state says where it runs; a channel's, here.
-		v := st.Face
-		if st.Channel {
-			_, v, _ = avatarIn(src, id, st)
-		}
-		out[id] = v
-		if st.Channel {
-			_, cv, _ := s.channelFaceIn(src, id)
-			out["c:"+id] = cv
-		}
+		out[id] = st.Face
 	}
 	return out
 }

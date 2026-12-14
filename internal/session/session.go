@@ -167,7 +167,7 @@ type Manager struct {
 	tune     atomic.Pointer[Tunables] // tune.go
 	annotate atomic.Pointer[Annotate] // carry.go
 	chanOf   atomic.Pointer[func(string) ([]api.ChannelAgent, []string)]
-	spawned  atomic.Pointer[func(string) *api.Spawned]
+	spawned  atomic.Pointer[func([]api.Session)]
 	named    atomic.Pointer[func(string) string]                    // SetNamed
 	faced    atomic.Pointer[func(string, *api.SessionState) string] // SetFaced
 	working  atomic.Pointer[func(string) string]                    // SetWorking

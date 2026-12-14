@@ -5,13 +5,14 @@ import { useQuery } from "../../api/query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { ChannelMembers, Profile, SessionState } from "../../api/types.gen";
+import { firstPending } from "../../chats";
 import { hostPersonasQ } from "../../persona";
 import { prefetchRoles } from "../../roles";
 import { getCarried, onCarried, useCarried } from "../../store";
 import { useMe } from "../../data";
 import { farAgentRow, userOf, type AgentRow } from "./lib";
 import { isFar } from "../../node";
-import { agentOfRecord, isAgent, recordOf, who as whoIs } from "../../who";
+import { agentOfRecord, isAgent, recordOf, selfNode, who as whoIs } from "../../who";
 
 /** A member's card as the daemon has it (GET members/{who}), the one query of it for whoever
  *  reads it or asks it ahead: who, its ID (an agent's "<node>/agent:<session>", a person's
@@ -55,7 +56,21 @@ export function useMembers(id: string, sig = "") {
   // Those just asked for (by another part of the page, or come with the first screen) are not
   // asked for again as each part that reads them is drawn. On a far channel, keep the exact object
   // reference so WeakMap metadata (farPeopleOf) is not discarded by structural sharing.
-  const q = useQuery({ queryKey: ["members", id], queryFn: () => api.members(id), staleTime: 5_000, retry: false, structuralSharing: !isFar(id) });
+  const q = useQuery({
+    queryKey: ["members", id],
+    queryFn: async () => {
+      const pending = firstPending(id);
+      if (pending) {
+        await pending;
+        const members = qc.getQueryData<ChannelMembers>(["members", id]);
+        if (members) return members;
+      }
+      return api.members(id);
+    },
+    staleTime: 5_000,
+    retry: false,
+    structuralSharing: !isFar(id),
+  });
   const first = useRef(true);
   useEffect(() => {
     if (first.current) return void (first.current = false);
@@ -70,7 +85,10 @@ export function useMembers(id: string, sig = "") {
   // A node's channel: its members' cards are the node's, none asked here.
   const who = data ? [...(self ? [self] : []), ...(isFar(id) ? [] : data.members.map((m) => (m.session ? m.member : userOf(m.member))))].join(" ") : "";
   useEffect(() => {
-    for (const w of who ? new Set(who.split(" ")) : []) cardAhead(qc, w);
+    // The local "everyone" entry is not a member card.
+    for (const w of who ? new Set(who.split(" ")) : []) {
+      if (w !== "*" && w !== selfNode()) cardAhead(qc, w);
+    }
   }, [who, qc]);
   return q.data as ChannelMembers | undefined;
 }

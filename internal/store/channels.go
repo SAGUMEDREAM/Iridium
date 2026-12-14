@@ -257,6 +257,9 @@ func (s *Store) oneMessage(q string, args ...any) (ChannelMessage, bool, error) 
 // ChannelMessages are up to limit messages of channel in order: those after seq `after` (after
 // >= 0), else the last ones before seq `before` (before <= 0: the latest). Gone ones are left out.
 func (s *Store) ChannelMessages(channel string, before, after int64, limit int) ([]ChannelMessage, error) {
+	if limit <= 0 {
+		limit = 100
+	}
 	if before > 0 || after >= 0 {
 		return s.channelMessages(channel, before, after, limit)
 	}
@@ -273,9 +276,6 @@ func (s *Store) ChannelMessages(channel string, before, after int64, limit int) 
 }
 
 func (s *Store) channelMessages(channel string, before, after int64, limit int) ([]ChannelMessage, error) {
-	if limit <= 0 {
-		limit = 100
-	}
 	var rows *sql.Rows
 	var err error
 	if after >= 0 {
@@ -1212,7 +1212,9 @@ func (s *Store) Kept(key string) string {
 
 // KeptUnder is what is kept under the keys that begin with prefix, by key.
 func (s *Store) KeptUnder(prefix string) (map[string]string, error) {
-	rows, err := s.db.Query(`SELECT key, value FROM meta WHERE substr(key, 1, ?) = ?`, len(prefix), prefix)
+	// Seek to the prefix in the primary key index. All matches are contiguous
+	// in SQLite's binary order, even for prefixes containing LIKE wildcards.
+	rows, err := s.db.Query(`SELECT key, value FROM meta WHERE key >= ? ORDER BY key`, prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -1222,6 +1224,9 @@ func (s *Store) KeptUnder(prefix string) (map[string]string, error) {
 		var k, v string
 		if err := rows.Scan(&k, &v); err != nil {
 			return nil, err
+		}
+		if !strings.HasPrefix(k, prefix) {
+			break
 		}
 		out[k] = v
 	}

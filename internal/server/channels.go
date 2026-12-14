@@ -1002,7 +1002,23 @@ func (s *Server) keepSpawned(id string, sp api.Spawned) {
 
 // spawnedOf is where session id was started and by whom, if it was started for a channel.
 func (s *Server) spawnedOf(id string) *api.Spawned {
-	kept := s.st.Kept(spawnedKey(id))
+	return parseSpawned(s.st.Kept(spawnedKey(id)))
+}
+
+// markSpawned reads one snapshot for a whole sidebar, including sessions
+// started for a channel that have since left it.
+func (s *Server) markSpawned(list []api.Session) {
+	kept, err := s.st.KeptUnder(spawnedKey(""))
+	if err != nil {
+		s.logf("server: reading session origins: %v", err)
+		return
+	}
+	for i := range list {
+		list[i].Spawned = parseSpawned(kept[spawnedKey(list[i].ID)])
+	}
+}
+
+func parseSpawned(kept string) *api.Spawned {
 	if kept == "" {
 		return nil
 	}

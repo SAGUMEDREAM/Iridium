@@ -39,6 +39,14 @@ func TestNewestMessagesAfterEachWrite(t *testing.T) {
 	if m := newest(); m.Text != "two" || s.ChannelTouched(ch) != 2000 {
 		t.Fatalf("after a new message: %q, touched %d", m.Text, s.ChannelTouched(ch))
 	}
+	// The sidebar and the conversation alternate different page sizes.
+	// Both read the newest end, even when a longer page is already held.
+	for _, page := range []struct{ limit, want int }{{1, 1}, {2, 2}, {1, 1}, {0, 2}} {
+		rows, err := s.ChannelMessages(ch, 0, -1, page.limit)
+		if err != nil || len(rows) != page.want || rows[len(rows)-1].Seq != second {
+			t.Fatalf("newest %d: %v, %v", page.limit, rows, err)
+		}
+	}
 	steps := []struct {
 		name  string
 		write func() error

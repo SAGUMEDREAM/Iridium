@@ -287,8 +287,10 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	// An agent's session in a channel (here, or another Iridium's it runs for) is titled by its
 	// agent's name, never by the channel's words it was first given.
 	m.SetMemberTitle(func(id string) (string, bool) {
-		if hs, forPeer := s.holdersOf(id); len(s.ch.Of(id)) == 0 && (!forPeer || len(hs) == 0) {
-			return "", false
+		if len(s.ch.Of(id)) == 0 {
+			if _, forPeer := s.holdersOf(id); !forPeer {
+				return "", false
+			}
 		}
 		return s.ch.Name(id), true
 	})
@@ -311,7 +313,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		Facts: relayFacts{s}, Ledger: s.st, Composer: relay.Assembler{}, Logf: logf})
 	s.relay.RequireTurnMark = true
 	m.SetChannelOf(s.channelOf)
-	m.SetSpawned(s.spawnedOf)
+	m.SetSpawned(s.markSpawned)
 	m.SetChannels(s.channelRows, s.channelRow)
 	m.SetChannelLast(s.channelLast)
 	s.ch.OnAdded(s.channelAdded)

@@ -103,7 +103,7 @@ export function copyOf(id: string, it?: Chat, now = Date.now()): Copy | null {
 
 /** Puts this device's copy of channel id's chat into memory, if there is one and chats are kept:
  *  says whether it did. */
-export async function restore(id: string, it: Chat): Promise<boolean> {
+export async function restore(id: string, it: Chat, accept: (copy: Copy) => boolean): Promise<boolean> {
   const conf = await getConf();
   if (!conf.chats) return false;
   const d = await db();
@@ -114,6 +114,7 @@ export async function restore(id: string, it: Chat): Promise<boolean> {
     void drop([c.key]);
     return false;
   }
+  if (!accept(c)) return false;
   // Step spans of past messages are immutable transcript slices: restore them even when newer
   // messages arrived in the channel since c.at.
   if (c.spans?.length) restoreSpans(c.spans);

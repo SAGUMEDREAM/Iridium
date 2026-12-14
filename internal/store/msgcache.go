@@ -62,10 +62,15 @@ func (c *msgCache) getTail(channel string, limit int) ([]ChannelMessage, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e, ok := c.tail[channel]
-	if !ok || e.limit != limit || e.all != c.all || e.gen != c.gen[channel] {
+	if !ok || e.all != c.all || e.gen != c.gen[channel] {
 		return nil, false
 	}
-	return slices.Clone(e.rows), true
+	// The sidebar asks for 20 and the chat for a full page. A short
+	// result already contains the entire channel, regardless of the limit.
+	if len(e.rows) == e.limit && limit > e.limit {
+		return nil, false
+	}
+	return slices.Clone(e.rows[max(0, len(e.rows)-limit):]), true
 }
 
 func (c *msgCache) putTail(channel string, limit int, all, gen uint64, rows []ChannelMessage) {
@@ -73,6 +78,10 @@ func (c *msgCache) putTail(channel string, limit int, all, gen uint64, rows []Ch
 	defer c.mu.Unlock()
 	if all != c.all || gen != c.gen[channel] {
 		return // written meanwhile
+	}
+	// A smaller concurrent read may finish after a larger one.
+	if old, ok := c.tail[channel]; ok && old.limit >= limit {
+		return
 	}
 	if c.tail == nil {
 		c.tail = map[string]tailEntry{}

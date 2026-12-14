@@ -9,6 +9,7 @@ import { anyUnsentChannel, channelLog, heldLog } from "./chat/channel/log";
 import { seedSpans } from "./chat/spans";
 import { getCarried, setCarried } from "./store";
 import { isFar } from "./node";
+import type { Copy } from "./device/chats";
 import { recordID, who } from "./who";
 
 /** Whether what came at at (ms) is of just now: a page that opens right after a first screen (or
@@ -619,7 +620,7 @@ export function seedMadeChannel(id: string, row?: { cwd?: string; computer?: str
   }
 }
 const firsts = new Map<string, Promise<void>>();
-/** Channels with an api.first() request in flight (including post-fromDevice background refresh). */
+/** First-screen requests still live after a cached copy has been drawn. */
 const firstLive = new Map<string, Promise<void>>();
 export const firstPending = (id: string): Promise<void> | undefined => firstLive.get(id) ?? firsts.get(id);
 /** When each state the first screens brought came (ms). */
@@ -646,106 +647,82 @@ export function firstScreen(id: string, it: Chat = chatOf(id), init?: RequestIni
   const key = `session:${id}`;
   const was = getCarried<SessionState>(key);
   const log = it.log;
-  // A node's channel (docs/node.md "目标"): restored from this device's copy on frame 0 while
-  // Satori refreshes its newest messages and members from the node in parallel.
-  if (isFar(id)) {
-    const chLog = channelLog(id).log;
-    const since = chLog.mark();
-    const net = Promise.all([
-      (chLog.loaded && !chLog.restored
-        ? chLog.newer()
-        : api.channelMessages(id, {}).then((pg) => void (!init?.signal?.aborted && chLog.take(pg, since)))
-      ).catch(() => {}),
-      // Its agents' states and quotas with them: their faces' lamps, the bars after their names,
-      // drawn with the rest.
-      api.members(id).then(
-        (m) => {
-          if (init?.signal?.aborted) return;
-          queryClient.setQueryData(["members", id], m);
-          return nodeAgentsAhead(m.members);
-        },
-        () => {},
-      ),
-      api.reads(id).then(
-        (r) => {
-          if (init?.signal?.aborted || getCarried(`reads:${id}`)) return;
-          setCarried(`reads:${id}`, r);
-        },
-        () => {},
-      ),
-    ])
-      .then(() => {
-        if (!init?.signal?.aborted) {
-          whole.add(id);
-          copyLater(id);
-        }
-      })
-      .finally(() => {
-        if (firstLive.get(id) === net) firstLive.delete(id);
-      });
-    firstLive.set(id, net);
-    p = (
-      typeof indexedDB === "undefined"
-        ? net
-        : fromDevice(id, it).then((hit) => {
-            if (hit && !init?.signal?.aborted) {
-              whole.add(id);
-              return;
-            }
-            return net;
-          })
-    ).finally(() => {
-      firsts.delete(id);
-      if (it.coming === p) it.coming = undefined;
-    });
-    firsts.set(id, p);
-    it.coming ??= p;
-    return p;
-  }
-  p = (async () => {
-    // This device's copy (device/chats.ts): drawn at once, the server's first screen taking its
-    // place as it comes, apart from this promise.
-    if (await fromDevice(id, it)) {
-      whole.add(id);
-      const mine = getCarried<SessionState>(key);
-      const bg = api
-        .first(id, {}, init)
-        .then((f) => {
-          if (getCarried(key) === mine) setCarried(key, f.session);
-          putFirst(id, f, log);
-          copyLater(id);
-        })
-        .catch(() => {})
-        .finally(() => {
-          if (firstLive.get(id) === bg) firstLive.delete(id);
-        });
-      firstLive.set(id, bg);
-      return;
+  // Neither a cold IndexedDB open nor a slow /first should hold up the
+  // other. Once the server wins, a late device read must have no effects.
+  let cached: Copy | undefined;
+  let settled = false;
+  const device = fromDevice(id, it, (copy) => {
+    if (settled || init?.signal?.aborted) return false;
+    cached = copy;
+    return true;
+  });
+  const refresh = async () => {
+    if (isFar(id)) {
+      await refreshLinked(id, init);
+    } else {
+      const f = await api.first(id, {}, init);
+      if (init?.signal?.aborted) return;
+      const current = getCarried<SessionState>(key);
+      if (current === was || (cached?.session && current === cached.session)) setCarried(key, f.session);
+      putFirst(id, f, log, cached);
     }
-    const req = api
-      .first(id, {}, init)
-      .then((f) => {
-        if (getCarried(key) === was) setCarried(key, f.session);
-        putFirst(id, f, log);
-        whole.add(id);
-        copyLater(id);
-      })
-      .catch(() => {
-        // Stopped (the mouse left its row): nothing came. Else the page asks part by part.
-        if (!init?.signal?.aborted) whole.add(id);
-      })
-      .finally(() => {
-        if (firstLive.get(id) === req) firstLive.delete(id);
-      });
-    firstLive.set(id, req);
-    await req;
-  })().finally(() => {
+    if (init?.signal?.aborted) return;
+    settled = true;
+    whole.add(id);
+    copyLater(id);
+  };
+  const net = refresh()
+    .catch(async () => {
+      if (init?.signal?.aborted) return;
+      // A broken database must not block fallback reads when the server failed.
+      await Promise.race([device, new Promise((resolve) => setTimeout(resolve, 300))]);
+      if (!init?.signal?.aborted) whole.add(id);
+    })
+    .finally(() => {
+      if (firstLive.get(id) === net) firstLive.delete(id);
+    });
+  firstLive.set(id, net);
+  const local = device.then((hit) => {
+    if (!hit || init?.signal?.aborted) return net;
+    whole.add(id);
+  });
+  p = Promise.race([net, local]).finally(() => {
+    settled = true;
     firsts.delete(id);
     if (it.coming === p) it.coming = undefined;
   });
   firsts.set(id, p);
   it.coming ??= p;
   return p;
+}
+
+/** A linked node serves messages, members and reads separately. */
+function refreshLinked(id: string, init?: RequestInit) {
+  const chLog = channelLog(id).log;
+  const since = chLog.mark();
+  return Promise.all([
+    (chLog.loaded && !chLog.restored
+      ? chLog.newer()
+      : api.channelMessages(id, {}).then((pg) => void (!init?.signal?.aborted && chLog.take(pg, since)))
+    ).catch(() => {}),
+    // Its agents' states and quotas with them: their faces' lamps, the bars after their names,
+    // drawn with the rest.
+    api.members(id).then(
+      (m) => {
+        if (init?.signal?.aborted) return;
+        queryClient.setQueryData(["members", id], m);
+        return nodeAgentsAhead(m.members);
+      },
+      () => {},
+    ),
+    api.reads(id).then(
+      (r) => {
+        if (init?.signal?.aborted || getCarried(`reads:${id}`)) return;
+        setCarried(`reads:${id}`, r);
+      },
+      () => {},
+    ),
+  ]);
 }
 
 /** Warm only the thumbnails shown in chat. Original files and animated GIFs can be
@@ -788,35 +765,34 @@ function picturesAhead(id: string, it: Chat) {
   }
 }
 
-/** Puts this device's copy of session id's first screen into chat it (device/chats.ts), in time
- *  for its first draw (DEVICE_WAIT at most): its record's page unless one is held, and the rest;
- *  says whether there was one. */
-const DEVICE_WAIT = 300;
 /** Session id's first screen came from the server: this device's copy written when idle, so a
  *  start draws it at once, opened or only warmed (kumo, 2026-11-23: a chat seen and the app quit
  *  in half a minute had none). */
 const copyLater = (id: string) => void import("./device/chats").then((m) => m.saveSoon(id)).catch(() => {});
-async function fromDevice(id: string, it: Chat): Promise<boolean> {
+async function fromDevice(id: string, it: Chat, accept: (copy: Copy) => boolean): Promise<boolean> {
+  if (typeof indexedDB === "undefined") return false;
   try {
     const m = await import("./device/chats");
-    return await Promise.race([m.restore(id, it), new Promise<boolean>((r) => setTimeout(() => r(false), DEVICE_WAIT))]);
+    return await m.restore(id, it, accept);
   } catch {
     return false;
   }
 }
 
 /** Puts a first screen's parts in. */
-function putFirst(id: string, f: First, log: Messages): void {
+function putFirst(id: string, f: First, log: Messages, cached?: Copy): void {
   if (f.page) log.take(f.page);
   if (f.members) queryClient.setQueryData(["members", id], f.members);
   for (const [x, st] of Object.entries(f.sessions ?? {})) {
-    if (!getCarried(`session:${x}`)) setCarried(`session:${x}`, st);
+    const current = getCarried(`session:${x}`);
+    if (!current || current === cached?.sessions?.[x]) setCarried(`session:${x}`, st);
     stateCame.set(x, Date.now());
   }
   if (!f.log) return;
   if (f.work?.length) seedSpans(f.work);
   channelLog(id).log.take(f.log);
-  if (f.reads && !getCarried(`reads:${id}`)) setCarried(`reads:${id}`, f.reads);
+  const reads = getCarried(`reads:${id}`);
+  if (f.reads && (!reads || reads === cached?.reads)) setCarried(`reads:${id}`, f.reads);
 }
 
 /** Watches the list for turns that end: tells turnEnded for visible rows and chats already cached in memory. */
