@@ -250,7 +250,7 @@ PUT internal/apps/{id}/logins/{login}/avatar {avatar} -> {ok}  give it one: a PN
 DELETE internal/apps/{id}/logins/{login}/avatar - -> {ok}  take it away; person only
 PUT internal/me/logins/{login}/avatar {avatar} -> {ok}  an app gives a login of its own a face (as above); the app's own TOKEN only
 PUT internal/me/logins/{login}/profile {name, avatar?} -> {ok}  an app names a login of its own and gives it a face (base64); the app's own TOKEN only (another Iridium: its agents and people, each a login of its app here, made as they first speak, approved at once)
-POST internal/invites {name?, bash?, guilds?, admin?, login?} -> Invite a one-time link for a new login, or login for another device of an existing one. Only the Master can grant admin. An agent asks for approval.
+POST internal/invites {name?, bash?, guilds?, admin?, login?} -> Invite a one-time link for a new login, or login for another device of an existing one. It grants at most the caller's own rights. An agent asks for approval.
 GET internal/apps/{app}/logins/{login}/devices - -> Devices  its devices' logins (30 days each), issued links not used yet, its authenticator; it or a person not a guest
 DELETE internal/apps/{app}/logins/{login}/devices/{device} - -> {ok}  删除: that device's login ends now (its row gone, no renewal), its open streams too; it or a person not a guest
 POST internal/apps/{app}/logins/{login}/devices/{device}/unlock - -> {ok}  let a device renew again before its hour (locked by wrong codes); person only
@@ -298,7 +298,7 @@ DELETE internal/serverlinks/{id} - -> {ok}  stop and forget one, its TOKEN with 
 GET internal/changelog - -> Release[]  what each release changed, the latest first (docs/changelog.md)  view=version
 GET internal/update - -> UpdateState  versions and update progress  view=current,latest,available,phase,error
 POST internal/update/check - -> UpdateState  check for a release now (downloads nothing); person only
-POST internal/update {force?} -> UpdateState  install the update and restart; person only
+POST internal/update {force?} -> UpdateState  install the update and restart; Admin[Bash] in person only
 POST internal/link/update {version} -> 204  report the release the linked Iridium is about to install; its own TOKEN only, with sync updates enabled here
 
 # wake

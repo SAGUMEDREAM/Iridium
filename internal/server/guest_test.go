@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -69,9 +70,9 @@ func TestFolderAccessInLoginList(t *testing.T) {
 	}
 }
 
-// A host admin may manage ordinary users across the upgrade. An admin
-// cannot remove another admin before or after a Master is assigned.
-func TestAdminRemovalRequiresMaster(t *testing.T) {
+// A host admin may manage ordinary users across the upgrade. An admin without
+// bash cannot remove another admin; Admin[Bash] can, the Master excepted.
+func TestAdminRemoval(t *testing.T) {
 	l := start(t)
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
 	admin := l.addGuest("admin")
@@ -109,7 +110,13 @@ func TestAdminRemovalRequiresMaster(t *testing.T) {
 	if len(slot) == 0 || readSlot(slot).Bash || readSlot(slot).Admin {
 		t.Fatal("admin granted host use without bash")
 	}
-	remove(master, second, 200)
+	bash := l.addPanel("bash")
+	remove(bash, master, 403)
+	if code := l.asLogin(l.s.webToken, bash, "DELETE", "/v1/internal/machines/host/access/"+url.PathEscape(l.s.personID(master)), nil, nil); code != 403 {
+		t.Fatalf("Admin[Bash] revokes the Master's grant: %d, want 403", code)
+	}
+	remove(bash, second, 200)
+	remove(master, bash, 200)
 }
 
 // An invite says 访客模式 and folder groups of the login that takes it (a person's gives no

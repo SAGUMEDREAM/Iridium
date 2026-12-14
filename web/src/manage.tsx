@@ -40,7 +40,7 @@ import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { AgentOfferRows, useOffers } from "./offers";
 import { SecretsPane } from "./credentials";
-import { canUseAll, isComputer, isMaster, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
+import { adminBash, canUseAll, isComputer, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { Choose } from "./choose";
@@ -415,7 +415,7 @@ export function SettingsWindow({
       <RolesPage />
     ) : cur === "agents" ? (
       <AgentsPage computers={all} storage={() => open("storage")} />
-    ) : cur === "storage" && isMaster(me) ? (
+    ) : cur === "storage" && adminBash(me) ? (
       <div className="flex flex-col"><Head name={t("space.title")} /><StorageRows Block={Block} /></div>
     ) : cur === "managed" ? (
       <ManagedAgentsPage close={onClose} />
@@ -697,11 +697,11 @@ const idleName = (v: string) => (v === "0" ? t("manage.off") : v === "30m" ? t("
 function AgentsPage({ computers, storage }: { computers: App[]; storage: () => void }) {
   const qc = useQueryClient();
   const me = useMe().data;
-  const master = isMaster(me);
+  const bash = adminBash(me);
   const s = useSettings().data;
   const kinds = useAgents().data ?? [];
   const host = computers.find((a) => a.host)?.computer?.agents;
-  const programs = usePrograms(master);
+  const programs = usePrograms(bash);
   const idle = s?.idleReap ?? "1h";
   const setIdle = (v: string) =>
     void api.putSettings({ idleReap: v }).then(
@@ -711,7 +711,7 @@ function AgentsPage({ computers, storage }: { computers: App[]; storage: () => v
   return (
     <div className="flex flex-col">
       <Head name="Harness" />
-      {master && <Block><Field label={t("space.title")} onClick={storage} extra={{ onPointerEnter: () => void qc.prefetchQuery(storageQ), onPointerDown: () => void qc.prefetchQuery(storageQ) }}><HardDrive size={16} /></Field></Block>}
+      {bash && <Block><Field label={t("space.title")} onClick={storage} extra={{ onPointerEnter: () => void qc.prefetchQuery(storageQ), onPointerDown: () => void qc.prefetchQuery(storageQ) }}><HardDrive size={16} /></Field></Block>}
       {me?.bash && s && (
         <Block>
           <Field label={t("manage.idle")}>
@@ -730,7 +730,7 @@ function AgentsPage({ computers, storage }: { computers: App[]; storage: () => v
 function AgentKind({ a, missing, modes, at, program }: { program?: import("./programs").Program; a: Agent; missing?: boolean; modes: string[]; at?: ExecAgent }) {
   const qc = useQueryClient();
   const me = useMe().data;
-  const master = isMaster(me);
+  const bash = adminBash(me);
   const s = useSettings().data;
   const mode = s?.modes?.[a] ?? "";
   const setMode = (v: string) =>
@@ -747,7 +747,7 @@ function AgentKind({ a, missing, modes, at, program }: { program?: import("./pro
             : missing ? t("home.notInstalled") : at?.version || t("home.installed")}
         </span>
       </Field>
-      {master && program && <ProgramRow row={program} />}
+      {bash && program && <ProgramRow row={program} />}
       {me?.bash && s && modes.length > 1 && (
         <Field label={t("manage.approval")}>
           {/* Its choices wrap onto a second line where they do not fit, none cut off (kumo, 2026-12-08). */}
@@ -1299,7 +1299,7 @@ export function NewInvite({ done }: { done: (id?: string) => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const me = useMe().data;
-  const [grant, setGrant] = useState<MachineGrant>(() => (isMaster(me) ? grantOfTier("admin_bash") : grantOfTier("user")));
+  const [grant, setGrant] = useState<MachineGrant>(() => (adminBash(me) ? grantOfTier("admin_bash") : grantOfTier("user")));
   const [busy, setBusy] = useState(false);
   const ok = !!grant.admin || !!grant.bash || !!grant.all || !!grant.guilds?.length || (!me?.admin && !me?.bash && !me?.guilds?.length);
   const make = async () => {
@@ -1403,7 +1403,7 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
   const mine = l.id === me?.login;
   const face = useFacePick((b) => api.profile({ avatar: b }, full ? l.id : undefined).then(() => Promise.all([qc.invalidateQueries({ queryKey: ["apps"] }), mine && qc.invalidateQueries({ queryKey: ["me"] })])));
   const editable = canEditAccess(me, member, l);
-  const removable = full && !mine && !l.master && (!l.admin || isMaster(me));
+  const removable = full && !mine && !l.master && (!l.admin || adminBash(me));
   return (
     <div className="flex flex-1 flex-col">
       <Head
@@ -1697,8 +1697,7 @@ function LinkState({ l, peer }: { l: ServerLink; peer?: App }) {
  *  shares with this Iridium as read-only plus sync-update toggle. */
 export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?: App; peerLogins?: Login[] }) {
   const me = useMe().data;
-  const bash = me?.bash;
-  const master = isMaster(me);
+  const bash = adminBash(me);
   const qc = useQueryClient();
   const logins = useApps().data?.logins ?? [];
   const source = useUpdate().data?.source;
@@ -1771,7 +1770,7 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
 
       {peer && <MyAccount peer={peer.id} />}
 
-      {(l || (peer && master && !!source)) && (
+      {(l || (peer && bash && !!source)) && (
         <Block title={t("link.connection")}>
           {l && (
             <Field label={t("manage.endpoint")}>
@@ -1810,7 +1809,7 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
               {l.pairing === "refused" && !nameConflict && l.error && <p className="m-0 px-2 text-xs break-words text-err">{l.error}</p>}
             </Unfold>
           )}
-          {peer && master && !!source && <SyncSwitch app={peer.id} />}
+          {peer && bash && !!source && <SyncSwitch app={peer.id} />}
         </Block>
       )}
 

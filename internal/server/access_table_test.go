@@ -264,7 +264,7 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/machines/{m}/access/{who}": {who: "HMDS"},
 	"PUT internal/machines/{m}/master":          {who: "H", body: `{"who":"$KUMO"}`},
 	"PUT internal/apps/{id}/owner":              {who: "HMDS", body: `{"clear":true}`},
-	"PUT internal/apps/{id}/sync":               {who: "HM", body: `{"on":false}`, id: "$PEER"}, // Sync updates follow POST internal/update (Master/host only).
+	"PUT internal/apps/{id}/sync":               {who: "HMS", body: `{"on":false}`, id: "$PEER"}, // Sync updates follow POST internal/update (Admin[Bash]).
 
 	"POST internal/apps":                              {who: "HMDSA", body: `{"name":""}`}, // an agent: a need
 	"POST internal/apps/{id}/token":                   {who: "HMDSA"},
@@ -290,10 +290,10 @@ var accessTable = map[string]accessRow{
 	"POST internal/needs/{id}":                        {who: "HMDS", body: `{"allow":false}`},
 	"POST internal/pair":                              {who: "HMDSGNAPLKR", body: `{"name":""}`}, // always open (kumo, 2026-12-02): past the guards, a bad name
 	"GET internal/pair/{request}":                     {who: "HMDSGNAPLKR"},
-	"GET internal/storage":                            {who: "HM"},
-	"POST internal/storage":                           {who: "HM"},
-	"GET internal/harness":                            {who: "HM", skip: true},
-	"POST internal/harness":                           {who: "HM"},
+	"GET internal/storage":                            {who: "HMS"},
+	"POST internal/storage":                           {who: "HMS"},
+	"GET internal/harness":                            {who: "HMS", skip: true},
+	"POST internal/harness":                           {who: "HMS"},
 	"GET internal/settings":                           {who: "HMS"},
 	"PUT internal/settings":                           {who: "HMS", skip: true},
 	"GET internal/utils/names":                        {who: "HMDSL"},
@@ -315,7 +315,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/update":                             {who: "HMDSGNAPLKR"},
 	"GET internal/changelog":                          {who: "HMDSGNAPLKR"},
 	"POST internal/update/check":                      {who: "HMS", skip: true},
-	"POST internal/update":                            {who: "HM", skip: true},
+	"POST internal/update":                            {who: "HMS", skip: true},
 	"POST internal/link/update":                       {body: `{"version":"v1.2.3"}`}, // L names a login; the bare Link token is tested by TestSyncUpdateNotice
 	"GET internal/face":                               {who: "HMDSGNAPLKR", nf: true},
 	"GET internal/nodes/{node}/avatar":                {who: "HMDSLKR", nf: true}, // no such node: a 422 of its own; another Iridium's person too: a face of a node this one links, its + of a channel here lists it (rule one)

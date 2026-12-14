@@ -38,7 +38,7 @@ func (s *Server) updateRoutes(mux *http.ServeMux) {
 		}
 		reply(w, http.StatusOK, st)
 	}))
-	mux.HandleFunc("POST /v1/internal/update", s.masterOnly(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/internal/update", s.adminBashOnly(func(w http.ResponseWriter, r *http.Request) {
 		var req api.ApplyUpdate
 		if r.ContentLength != 0 && !readJSON(w, r, &req) {
 			return

@@ -118,7 +118,8 @@ describe("the invite form", () => {
     const invite = vi.spyOn(api, "invite").mockResolvedValue({ id: "i1", url: "http://x/_ir/join#t", expiresAt: 1 });
     const el = await draw(<NewInvite done={() => {}} />);
     const make = () => keyOf(el, t("manage.makeLink"))!;
-    expect(pillOf(el, t("access.user"))?.getAttribute("aria-checked")).toBe("true");
+    // Admin[Bash], as the Master, starts at its own tier.
+    expect(pillOf(el, t("access.adminBash"))?.getAttribute("aria-checked")).toBe("true");
     expect(make().disabled).toBe(false);
     await click(pillOf(el, t("access.groupsOnly")));
     expect(make().disabled).toBe(true);

@@ -19,12 +19,12 @@ func accessMember(who string, a store.Access) api.MachineMember {
 	return api.MachineMember{Who: who, Admin: a.Admin, Bash: a.Bash, All: a.All, Guilds: a.Guilds}
 }
 
-// rosterRole returns whether caller c owns machine (Master or local host on host/link)
-// and c's own access grant governing machine.
+// rosterRole returns whether caller c owns machine (a link: Admin[Bash] here; the host: the
+// Master or local host; a computer: its Master) and c's own access grant governing machine.
 func (s *Server) rosterRole(c caller, machine string, list store.MachineAccess) (own bool, grant store.Access) {
 	who := c.ID()
 	if strings.HasPrefix(machine, "link:") {
-		return c.Host() || s.hostMaster(who), s.can(c.Identity, store.Host)
+		return s.adminBash(c), s.can(c.Identity, store.Host)
 	}
 	return c.Host() && machine == store.Host || list.Master != "" && who == list.Master, s.can(c.Identity, machine)
 }
