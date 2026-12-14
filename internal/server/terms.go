@@ -94,6 +94,12 @@ func (s *Server) termComputer(c caller, ref string) (placeAt, error) {
 	switch {
 	case err != nil:
 	case at.Kind == placeNode && at.Computer != "":
+		// A computer of the pair of c's person there (docs/link.md "账号绑定"): asked there as
+		// that person (nodePairSend), there deciding.
+		if p, ok := s.pairPlace(c, at.ID, at.Computer); ok {
+			at.Computer = p
+			break
+		}
 		err = fmt.Errorf("%w: %s is used in its owner's turns at %s only", errNoComputer, place.At(at.Computer, s.nodeName(at.ID)), s.nodeName(at.ID))
 	case at.Kind == placeCaller:
 		err = fmt.Errorf("%w: %s, at the Iridium this turn was called from", errOffline, at.ID)
@@ -111,6 +117,16 @@ var errTermPage = &access.Denied{Reason: "a shell is opened by a person; an agen
 // Iridium's channels are, "<app>/<id>" (remoteID; termHere).
 func (s *Server) nodeTermSend(w http.ResponseWriter, r *http.Request, app, path string) {
 	s.nodeSend(w, r, app, path, nil, termHere)
+}
+
+// nodePairSend sends r, about the terminals at a computer of the pair of r's caller's person at
+// Iridium app (pairPlace), on by this one's link to it as that person, not its agent (docs/link.md
+// "账号绑定": as the login here; there the pair's computers are its), that one deciding.
+func (s *Server) nodePairSend(w http.ResponseWriter, r *http.Request, app, path string) {
+	p := caller{Identity: callerOf(r).Identity}
+	p.Session = ""
+	r = r.WithContext(context.WithValue(gate.NewContext(r.Context(), p.Identity), callerKey{}, p))
+	s.nodeSent(w, r, app, path, nil, termHere)
 }
 
 // agentAsks: an agent sent c, not a person: its ir here (byAgent), or another Iridium's agent by
@@ -379,6 +395,12 @@ func (s *Server) termNew(w http.ResponseWriter, r *http.Request) {
 		s.termError(w, r, computer, err)
 		return
 	}
+	if at.Kind == placeNode && at.Computer != "" {
+		req.Computer = at.Computer
+		setJSON(r, req)
+		s.nodePairSend(w, r, at.ID, "/v1/internal/terms")
+		return
+	}
 	if at.Kind == placeNode {
 		req.Computer = gate.HostID
 		setJSON(r, req)
@@ -422,7 +444,13 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 	} else {
 		var at placeAt
 		at, err = s.termComputer(c, req.Computer)
-		if computer = at.ID; err == nil && at.Kind == placeNode {
+		if computer = at.ID; err == nil && at.Kind == placeNode && at.Computer != "" {
+			req.Computer = at.Computer
+			setJSON(r, req)
+			s.nodePairSend(w, r, at.ID, "/v1/internal/terms/run")
+			return
+		}
+		if err == nil && at.Kind == placeNode {
 			req.Computer = gate.HostID
 			setJSON(r, req)
 			s.nodeTermSend(w, r, at.ID, "/v1/internal/terms/run")

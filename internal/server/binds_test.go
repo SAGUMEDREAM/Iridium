@@ -58,8 +58,16 @@ func TestBindPair(t *testing.T) {
 	}
 	a.s.readPairPlaces()
 	o := a.s.webWho(a.s.meID(), meName)
-	if got := a.s.pairComputers(o); len(got) != 1 || !strings.HasPrefix(got[0].Name, "box@") {
+	got := a.s.pairComputers(o)
+	if len(got) != 1 || got[0].Name != "box@"+a.s.nodeName(b.s.self) {
 		t.Fatalf("A's turn of the pair: %+v", got)
+	}
+	// ir sh at it from A: asked at B as A's login, B's to decide (it lets the pair's owner in:
+	// box has no executor, not connected there), not refused at A as another's computer.
+	var e struct{ Code, Message string }
+	a.do("web", "POST", "/v1/internal/terms/run", api.TermRun{Computer: got[0].Name, Line: "true"}, &e)
+	if e.Code != "offline" || !strings.Contains(e.Message, "box") {
+		t.Fatalf("ir sh at the pair's computer: %+v", e)
 	}
 	// Named at A: marked at B too, by A's channel as B keys it; read at A, the mark goes.
 	a.s.tellPair(aMe, "ch1", api.PeerBind{Op: "at", Seq: 3})

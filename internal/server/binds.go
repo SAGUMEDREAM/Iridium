@@ -571,7 +571,8 @@ func (s *Server) pairComputers(o gate.Identity) []assemble.Computer {
 	s.pairPlacesSoon() // read again for the next turn, not waited on
 	var out []assemble.Computer
 	for _, x := range k.computers {
-		out = append(out, assemble.Computer{Name: place.At(x.Name, k.node), OS: x.OS, Offline: x.Offline})
+		// By the name the other node has here: a place in this node's own turns (placeRef).
+		out = append(out, assemble.Computer{Name: place.At(x.Name, s.nodeName(k.peer)), OS: x.OS, Offline: x.Offline})
 	}
 	return out
 }
@@ -587,8 +588,30 @@ type pairPlaces struct {
 }
 
 type pairPlacesOf struct {
+	peer      string // the other node's app ID here
 	node      string // the other node's own name, a place there is written with
 	computers []api.CallComputer
+}
+
+// pairPlace is computer comp of the pair of c's person at Iridium node (its app ID here) as that
+// one writes it, <comp>@<its own name> (as last read: pairPlaces); false: c's person is bound to
+// no login there, or that login has no such computer.
+func (s *Server) pairPlace(c caller, node, comp string) (string, bool) {
+	if !c.Web() || c.Login == "" {
+		return "", false
+	}
+	s.pairPCs.mu.Lock()
+	k, ok := s.pairPCs.of[c.ID()]
+	s.pairPCs.mu.Unlock()
+	if !ok || k.peer != node {
+		return "", false
+	}
+	for _, x := range k.computers {
+		if gate.NameKey(x.Name) == gate.NameKey(comp) {
+			return place.At(x.Name, k.node), true
+		}
+	}
+	return "", false
 }
 
 func (s *Server) pairPlacesSoon() {
@@ -642,7 +665,7 @@ func (s *Server) readPairPlaces() {
 			}
 			continue
 		}
-		next[b.Here] = pairPlacesOf{node: cmp.Or(apps.OwnName, s.nodeName(b.Peer)), computers: computersOf(apps, there)}
+		next[b.Here] = pairPlacesOf{peer: b.Peer, node: cmp.Or(apps.OwnName, s.nodeName(b.Peer)), computers: computersOf(apps, there)}
 	}
 	s.pairPCs.mu.Lock()
 	s.pairPCs.of = next
