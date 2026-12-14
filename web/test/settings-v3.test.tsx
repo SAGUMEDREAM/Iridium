@@ -223,7 +223,7 @@ describe("Settings v3 (S2)", () => {
     await click(el.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${wildLabel}"]`)!);
     expect(revokeAccess).toHaveBeenCalledWith("link:lk1", "ir_starfx/*");
 
-    // Add individual peer member via embedded LinkRoster -> defaults to user tier.
+    // Add individual peer member via embedded LinkRoster -> immediate-apply AccessPopover.
     const addBtn = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((b) => b.textContent?.includes(t("machines.addUser")))!;
     await click(addBtn);
     const loginInput = el.querySelector<HTMLInputElement>(`input[aria-label="${t("machines.login")}"]`)!;
@@ -231,8 +231,10 @@ describe("Settings v3 (S2)", () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(loginInput, "alice");
       loginInput.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const saveBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("manage.save"))!;
-    await click(saveBtn);
+    const grantBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("link.grantMember")))!;
+    await click(grantBtn);
+    const userItem = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes("User") && !b.textContent?.includes("User[Guild]"))!;
+    await click(userItem);
     expect(setAccess).toHaveBeenCalledWith("link:lk1", "ir_starfx/alice", { admin: false, bash: false, all: true });
   });
 
@@ -274,11 +276,10 @@ describe("Settings v3 (S2)", () => {
     });
   });
 
-  test("replaces Master terminology with 机主 in MembersList and omits Connected Computers sidebar", async () => {
+  test("uses Master tier label in MembersList and omits Connected Computers sidebar", async () => {
     const el = await draw(<SettingsWindow tab="members" theme="auto" setTheme={() => {}} />);
     expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).toBeNull();
-    expect(el.textContent).toContain("机主");
-    expect(el.textContent).not.toContain("Master");
+    expect(el.textContent).toContain("Master");
   });
 
   test("incoming-only Link renders read-only bottom block without outgoing controls", async () => {

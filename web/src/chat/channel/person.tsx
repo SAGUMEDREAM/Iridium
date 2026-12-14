@@ -3,14 +3,13 @@
 // "@name" in the composer.
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
-import { AtSign, ChevronLeft, ChevronRight } from "lucide-react";
+import { AtSign, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ApiError, api } from "../../api/client";
 import { t } from "../../i18n";
-import { MainKey, SecondKey } from "../../card";
 import { isComputer, useApps, useMe } from "../../data";
 import type { ChannelMembers, MachineGrant, Me, MemberAccess } from "../../api/types.gen";
-import { AccessFields, tierCaps, tierLabel, useShownGroups } from "../../guest";
+import { AccessMenu, tierCaps, tierLabel, useAccessActions, useShownGroups } from "../../guest";
 import { Crop } from "../../profile";
 import { errText, toast } from "../../toast";
 import { Avatar, cn, usePointAnchor, ROOM_SIDE, MenuPortal } from "../../ui";
@@ -157,7 +156,6 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
 
 /** In-place tier editor slid inside the 320px PersonCard popover for both host and Link users. */
 function PersonAccessEditor({ user, name, access, onClose }: { user: string; name: string; access: MemberAccess; onClose: () => void }) {
-  const qc = useQueryClient();
   const links = useApps().data?.links ?? [];
   const allGroups = useShownGroups();
   const isLink = access.machine.startsWith("link:");
@@ -174,46 +172,23 @@ function PersonAccessEditor({ user, name, access, onClose }: { user: string; nam
     all: !!access.all,
     guilds: access.guilds ?? [],
   }));
-  const [saving, setSaving] = useState(false);
-  const hasRight = !!draft.admin || !!draft.bash || !!draft.all || !!draft.guilds?.length;
-  const save = async () => {
-    if (!hasRight || saving) return;
-    setSaving(true);
-    try {
-      await api.setAccess(access.machine, user, draft);
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ["card"] }),
-        qc.invalidateQueries({ queryKey: ["apps"] }),
-        qc.invalidateQueries({ queryKey: ["machineAccess", access.machine] }),
-      ]);
-      onClose();
-    } catch (e) {
-      toast(t("err.action"), { error: true, description: errText(e) });
-      setSaving(false);
-    }
-  };
+  const { onPick, onMaster, busy } = useAccessActions(access.machine, user, { allowMaster: !access.master });
   return (
-    <div className="g-slide flex flex-col gap-2 p-3.5">
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={onClose}
-          className="g-press -ml-1.5 flex h-7 items-center gap-0.5 rounded-md pr-2 pl-1 text-xs text-ink-3 hover:g-picked hover:text-ink"
-        >
-          <ChevronLeft size={14} />
-          {t("nav.back")}
-        </button>
-        <span className="min-w-0 flex-1 truncate text-right text-xs text-ink-3">{name}</span>
-      </div>
-      <div className="flex flex-col">
-        <AccessFields value={draft} set={setDraft} isLink={isLink} groups={groups} />
-      </div>
-      <div className="flex justify-end gap-2 pt-1">
-        <SecondKey onClick={onClose}>{t("me.cancel")}</SecondKey>
-        <MainKey busy={saving} disabled={!hasRight} onClick={() => void save()}>
-          {t("manage.save")}
-        </MainKey>
-      </div>
+    <div className="g-slide flex flex-col p-2">
+      <AccessMenu
+        value={draft}
+        isLink={isLink}
+        groups={groups}
+        busy={busy}
+        title={name}
+        onBack={onClose}
+        onDone={onClose}
+        onMaster={onMaster}
+        onPick={(next) => {
+          setDraft(next);
+          onPick(next);
+        }}
+      />
     </div>
   );
 }

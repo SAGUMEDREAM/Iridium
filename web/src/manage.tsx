@@ -9,7 +9,6 @@ import {
   Bot,
   ChevronLeft,
   ChevronRight,
-  Crown,
   Cpu,
   HardDrive,
   IdCard,
@@ -67,7 +66,7 @@ import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
 import { agentName, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PHONE, ServerFace, SureKey, Switch, Tip, useMedia } from "./ui";
 import { useQuery } from "./api/query";
-import { AccessFields, grantOfTier, LinkGroupPicker, LoginAccess, tierLabel } from "./guest";
+import { AccessFields, AccessPopover, grantOfTier, LinkGroupPicker, LoginAccess, tierLabel } from "./guest";
 import { Row as ListRow } from "./sidebar";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
@@ -1103,6 +1102,9 @@ function MembersList({
   appLogins: (id: string) => Login[];
 }) {
   const nav = useContext(Nav);
+  const me = useMe().data;
+  const owns = isMaster(me);
+  const manages = managesApps(me);
   const pairedLinks = links.filter((l) => !l.pairing && !!l.app);
   const [scope, setScope] = useState("");
   const activeLink = pairedLinks.find((l) => l.id === scope);
@@ -1134,23 +1136,51 @@ function MembersList({
         />
       ) : (
         <Block>
-          {logins.map((l) => (
-            <ItemRow
-              key={l.id}
-              id={`l:${l.id}`}
-              face={<Avatar src={l.avatar} name={l.name} size={FACE} pattern={personPattern(`${l.app}/${l.id}`)} />}
-              name={<span className="truncate">{l.name}</span>}
-              line={
-                <>
-                  <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />
-                  <span>{tierLabel(l)}</span>
-                  {!l.approvedAt && <span>{t("apps.pending")}</span>}
-                </>
-              }
-              end={<ChevronRight size={15} className="shrink-0 text-ink-4" />}
-              onClick={() => nav.open(`l:${l.id}`)}
-            />
-          ))}
+          {logins.map((l) => {
+            const full = `${l.app}/${l.id}`;
+            const editable = manages && (owns || !l.admin) && !l.master && full !== me?.id;
+            const grant: MachineGrant = { admin: !!l.admin, bash: !!l.bash, all: !!l.all, guilds: l.guilds };
+            return (
+              <ItemRow
+                key={l.id}
+                id={`l:${l.id}`}
+                face={<Avatar src={l.avatar} name={l.name} size={FACE} pattern={personPattern(full)} />}
+                name={<span className="truncate">{l.name}</span>}
+                line={
+                  <>
+                    <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />
+                    {!l.approvedAt && <span>{t("apps.pending")}</span>}
+                  </>
+                }
+                end={
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    {editable ? (
+                      <AccessPopover machine="host" who={full} value={grant} allowMaster>
+                        {({ open, triggerRef, onClick }) => (
+                          <button
+                            ref={triggerRef}
+                            type="button"
+                            aria-expanded={open}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onClick();
+                            }}
+                            className="g-press rounded-md px-1.5 py-0.5 text-xs text-ink-2 hover:g-picked hover:text-ink"
+                          >
+                            {tierLabel(l)}
+                          </button>
+                        )}
+                      </AccessPopover>
+                    ) : (
+                      <span className="text-xs text-ink-3">{tierLabel(l)}</span>
+                    )}
+                    <ChevronRight size={15} className="shrink-0 text-ink-4" />
+                  </span>
+                }
+                onClick={() => nav.open(`l:${l.id}`)}
+              />
+            );
+          })}
           {invites.map((i) => (
             <ItemRow key={i.id} id={`i:${i.id}`} face={<Pending size={FACE} />} name={<span className="truncate text-ink-3">{i.setup ? t("term.setup") : i.name || t("manage.unusedInvite")}</span>} line={i.expiresAt ? t("term.until", { time: clock(i.expiresAt) }) : ""} end={<ChevronRight size={15} className="shrink-0 text-ink-4" />} onClick={() => nav.open(`i:${i.id}`)} />
           ))}
@@ -1372,15 +1402,7 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
   useQuery({ ...devicesQ(l.id), enabled: !!me?.public || !!me?.local });
   const mine = l.id === me?.login;
   const face = useFacePick((b) => api.profile({ avatar: b }, full ? l.id : undefined).then(() => Promise.all([qc.invalidateQueries({ queryKey: ["apps"] }), mine && qc.invalidateQueries({ queryKey: ["me"] })])));
-  const editable = full && !mine && !l.master && (!l.admin || me?.master);
-  const designate = async () => {
-    try {
-      await api.setMaster("host", `${l.app}/${l.id}`);
-      await Promise.all(["apps", "me"].map((key) => qc.invalidateQueries({ queryKey: [key] })));
-    } catch (error) {
-      toast(t("err.action"), { error: true, description: errText(error) });
-    }
-  };
+  const editable = full && !mine && !l.master && (!l.admin || isMaster(me));
   return (
     <div className="flex flex-1 flex-col">
       <Head
@@ -1405,16 +1427,9 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
       />
       {face.crop}
       {face.input}
-      {(editable || (me?.local && !l.master)) && (
+      {editable && (
         <Block>
-          {me?.local && !l.master && (
-            <Field label={t("access.master")}>
-              <SureKey label={t("access.master")} sure={t("access.confirm")} run={() => void designate()} className="size-9">
-                <Crown size={17} />
-              </SureKey>
-            </Field>
-          )}
-          {editable && <LoginAccess login={l} />}
+          <LoginAccess login={l} />
         </Block>
       )}
       <Block>

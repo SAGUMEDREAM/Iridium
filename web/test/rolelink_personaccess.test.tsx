@@ -72,39 +72,48 @@ test("RoleBoard readOnly linked node hides create card, shows read-only detail, 
   expect(el.querySelector("input, textarea")).toBeNull();
 });
 
-test("PersonCard shows inline access and slides in-place editor for managed linked user", async () => {
+test("PersonCard uses shared AccessMenu for immediate apply and revokes when last guild is cleared", async () => {
+  queryClient.setQueryData(["workspaces"], [{ id: 10, name: "Alpha", path: "" }, { id: 20, name: "Beta", path: "" }]);
   const card: MemberCard = {
     id: "peer/otae",
     kind: "person",
     name: "otae",
-    access: { machine: "link:lk1", admin: false, bash: false, all: true, manage: true },
+    access: { machine: "link:lk1", admin: false, bash: false, all: false, guilds: [10], manage: true },
   };
   queryClient.setQueryData(["card", "peer/otae"], card);
   const setAccess = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "peer/otae", admin: true, bash: false, all: true });
+  const revokeAccess = vi.spyOn(api, "revokeAccess").mockResolvedValue({ ok: true });
 
   const el = await draw(<PersonCard user="peer/otae" name="otae" />);
   expect(el.textContent).toContain(t("access.tier"));
-  expect(el.textContent).toContain(t("access.user"));
+  expect(el.textContent).toContain(`${t("access.groupsOnly")} 1`);
   expect(el.textContent).toContain(t("access.caps"));
   expect(el.textContent).not.toContain("·");
 
+  // Open AccessMenu -> User[Guild] -> uncheck last guild -> revokes access.
   const editTrigger = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")))!;
   await act(async () => editTrigger.click());
+  const guildsItem = [...el.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes(t("access.groupsOnly")))!;
+  await act(async () => guildsItem.click());
+  const alphaBox = [...el.querySelectorAll<HTMLButtonElement>('button[role="checkbox"]')].find((b) => b.textContent?.includes("Alpha"))!;
+  await act(async () => alphaBox.click());
+  expect(revokeAccess).toHaveBeenCalledWith("link:lk1", "peer/otae");
 
-  const adminPill = [...el.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent?.trim() === t("access.admin"))!;
-  await act(async () => adminPill.click());
-
-  const saveBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("manage.save"))!;
-  await act(async () => saveBtn.click());
-
+  // Reopen AccessMenu and pick Admin directly.
+  const editTrigger2 = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")))!;
+  await act(async () => editTrigger2.click());
+  const adminItem = [...el.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes("Admin") && !b.textContent?.includes("Admin[Bash]"))!;
+  await act(async () => adminItem.click());
   expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/otae", { admin: true, bash: false, all: true });
 });
 
-test("Settings Members switches to Link member management and grants discovered peer user in-place", async () => {
+test("Settings Members and LoginDetail use immediate-apply AccessPopover including Master", async () => {
+  queryClient.setQueryData(["me"], { ...ME, local: true, login: undefined });
   queryClient.setQueryData(["apps"], {
     apps: [{ id: "peer", name: "Otae", type: "iridium", far: true, shares: ["claude"] }],
     logins: [
       { id: "k1", app: "home", name: "kumo", master: true, admin: true, bash: true, all: true, online: true, approvedAt: 1 },
+      { id: "u1", app: "home", name: "sora", admin: false, bash: false, all: true, online: true, approvedAt: 1 },
       { id: "otae", app: "peer", name: "otae", online: true, approvedAt: 1 },
       { id: "rin", app: "peer", name: "rin", online: false, approvedAt: 1 },
     ],
@@ -119,8 +128,19 @@ test("Settings Members switches to Link member management and grants discovered 
     ],
   });
   const setAccess = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "peer/rin", admin: true, bash: true, all: true });
+  const setMaster = vi.spyOn(api, "setMaster").mockResolvedValue({ ok: true });
 
   const el = await draw(<SettingsWindow fullPage tab="members" theme="auto" setTheme={() => {}} />);
+
+  // Local member tier button opens PopSurface and applies immediately with no Save button.
+  expect(el.textContent).toContain("Master");
+  const soraTierBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "User")!;
+  await act(async () => soraTierBtn.click());
+  const localAdminItem = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes("Admin") && !b.textContent?.includes("Admin[Bash]"))!;
+  await act(async () => localAdminItem.click());
+  expect(setAccess).toHaveBeenCalledWith("host", "home/u1", { admin: true, bash: false, all: true });
+
+  // Switch to Otae Link tab and grant discovered peer user via popover with no Save button.
   const otaePill = [...el.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent?.trim() === "Otae")!;
   await act(async () => otaePill.click());
 
@@ -134,11 +154,19 @@ test("Settings Members switches to Link member management and grants discovered 
   const rinBtn = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((b) => b.textContent?.includes("rin") && b.textContent?.includes(t("link.grantMember")))!;
   await act(async () => rinBtn.click());
 
-  const adminBashPill = [...el.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent?.trim() === t("access.adminBash"))!;
-  await act(async () => adminBashPill.click());
-
-  const saveBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("manage.save"))!;
-  await act(async () => saveBtn.click());
-
+  const adminBashItem = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes("Admin[Bash]"))!;
+  await act(async () => adminBashItem.click());
   expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/rin", { admin: true, bash: true, all: true });
+
+  // Switch back to Local, open sora's LoginDetail, and appoint Master directly from AccessPopover.
+  const localPill = [...el.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent?.trim() === t("role.local"))!;
+  await act(async () => localPill.click());
+  const soraRow = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((b) => b.textContent?.includes("sora"))!;
+  await act(async () => soraRow.click());
+
+  const detailTierBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")) && b.textContent?.includes("User"))!;
+  await act(async () => detailTierBtn.click());
+  const masterItem = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes("Master"))!;
+  await act(async () => masterItem.click());
+  expect(setMaster).toHaveBeenCalledWith("host", "home/u1");
 });

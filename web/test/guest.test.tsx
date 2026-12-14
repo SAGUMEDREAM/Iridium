@@ -90,6 +90,8 @@ describe("the channels a guest may be given", () => {
 });
 
 const pillOf = (el: HTMLElement, words: string) => [...el.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent?.trim() === words);
+const menuItem = (words: string) =>
+  [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.querySelector("span.truncate")?.textContent?.trim() === words);
 
 for (const bash of [false, true]) {
   test(`settings separate admin and admin[bash] (bash=${bash})`, async () => {
@@ -137,9 +139,9 @@ describe("a login's host access in 管理", () => {
   test("one's own login: no tier picker; another's has it", async () => {
     as(FULL);
     const own = await draw(<LoginDetail l={{ ...mika, id: "k1", name: "kumo" }} />);
-    expect(pillOf(own, t("access.user"))).toBeUndefined();
+    expect(line(own, t("access.tier"))).toBeUndefined();
     const other = await draw(<LoginDetail l={mika} />);
-    expect(pillOf(other, t("access.user"))).toBeTruthy();
+    expect(line(other, t("access.tier"))).toBeTruthy();
   });
 
   test("a non-guest sees and unbinds the selected member's GitHub account", async () => {
@@ -172,12 +174,15 @@ test("only a Master may appoint admins or admin[bash]", async () => {
   as({ ...FULL, master: true });
   const change = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "home/m2", admin: true, bash: false, all: true });
   const el = await draw(<LoginDetail l={login} />);
-  await click(pillOf(el, t("access.admin")));
+  await click(line(el, t("access.tier")));
+  await click(menuItem(t("access.admin")));
   expect(change).toHaveBeenCalledWith("host", "home/m2", expect.objectContaining({ admin: true, bash: false, all: true }));
   as({ ...FULL, master: false, bash: false });
   const restricted = await draw(<LoginDetail l={login} />);
-  expect(pillOf(restricted, t("access.admin"))).toBeUndefined();
-  expect(pillOf(restricted, t("access.adminBash"))).toBeUndefined();
+  await click(line(restricted, t("access.tier")));
+  expect(menuItem(t("access.admin"))).toBeUndefined();
+  expect(menuItem(t("access.adminBash"))).toBeUndefined();
+  expect(menuItem(t("access.user"))).toBeTruthy();
 });
 
 describe("an agent's invite need", () => {
@@ -242,7 +247,7 @@ const ENTRIES: Entry[] = [
   {
     name: "a login's host access and removal in 设置",
     draw: () => draw(<LoginDetail l={{ app: "home", id: "m1", name: "mika", online: false, usedToday: 0, admin: false, bash: false }} />),
-    present: (el) => !!pillOf(el, t("access.user")),
+    present: (el) => !!line(el, t("access.tier")),
   },
 ];
 

@@ -1,9 +1,9 @@
 import { Popover } from "@base-ui/react/popover";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "./api/client";
-import type { Color, Login, MachineGrant, Session, Workspace } from "./api/types.gen";
+import type { Color, Login, MachineGrant, Me, Session, Workspace } from "./api/types.gen";
 import { Face } from "./chat/channel/face";
 import { useFolderColors } from "./colors";
 import { canUseAll, isMaster, useMachines, useMe, useWorkspaces } from "./data";
@@ -45,6 +45,58 @@ export const sendable = (guest: boolean, g: Given) => !guest || g.guilds.length 
 /** Five-tier unified access model (Master on host meta; four grantable tiers on host and Link). */
 export type AccessTier = "admin_bash" | "admin" | "user" | "guilds";
 
+export const hasGrant = (g?: { admin?: boolean; bash?: boolean; all?: boolean; guilds?: number[] }) =>
+  !!(g?.admin || g?.bash || g?.all || g?.guilds?.length);
+
+/** Shared write path for every access editor: an empty grant revokes access. */
+export async function writeAccess(machine: string, who: string, grant: MachineGrant) {
+  if (hasGrant(grant)) await api.setAccess(machine, who, grant);
+  else await api.revokeAccess(machine, who);
+}
+
+/** Shared access mutation for a machine (host or link:<id>): serializes server writes per machine,
+ *  triggers non-blocking cache invalidation, and surfaces errors as toasts. */
+export function useAccessWrite(machine: string, onSaved?: () => void) {
+  const qc = useQueryClient();
+  return useMutation({
+    scope: { id: "machine:" + machine },
+    mutationFn: async (op: () => Promise<unknown>) => {
+      await op();
+    },
+    onSuccess: () => {
+      onSaved?.();
+      void Promise.all([
+        qc.invalidateQueries({ queryKey: ["apps"] }),
+        qc.invalidateQueries({ queryKey: ["card"] }),
+        qc.invalidateQueries({ queryKey: ["machineAccess", machine] }),
+      ]);
+    },
+    onError: (error) => toast(t("guest.failed"), { error: true, description: errText(error) }),
+  });
+}
+
+/** Shared access actions for one target (machine, who): owns write/revoke, Master promotion
+ *  (local host only, never Links or wildcards), cache invalidation, and error toasts. */
+export function useAccessActions(
+  machine: string,
+  who: string,
+  { allowMaster, wildcard, onSaved }: { allowMaster?: boolean; wildcard?: boolean; onSaved?: () => void } = {},
+) {
+  const qc = useQueryClient();
+  const me = useMe().data;
+  const save = useAccessWrite(machine, onSaved);
+  const onPick = (grant: MachineGrant) => save.mutate(() => writeAccess(machine, who, grant));
+  const onMaster =
+    allowMaster && !wildcard && !machine.startsWith("link:") && me?.local
+      ? () =>
+          save.mutate(async () => {
+            await api.setMaster(machine, who);
+            void qc.invalidateQueries({ queryKey: ["me"] });
+          })
+      : undefined;
+  return { onPick, onMaster, busy: save.isPending };
+}
+
 export function tierOf(g?: { admin?: boolean; bash?: boolean; all?: boolean }): AccessTier {
   if (g?.bash) return "admin_bash";
   if (g?.admin) return "admin";
@@ -75,38 +127,57 @@ export function tierLabel(g?: { master?: boolean; admin?: boolean; bash?: boolea
   return t("access.none");
 }
 
-export function tierCaps(g?: { master?: boolean; admin?: boolean; bash?: boolean; all?: boolean; guilds?: number[] }, isLink = false): string {
-  if (!g) return "";
-  if (g.master || g.bash) return t(isLink ? "access.capLinkAdminBash" : "access.capAdminBash");
-  if (g.admin) return t(isLink ? "access.capLinkAdmin" : "access.capAdmin");
-  if (g.all) return t(isLink ? "access.capLinkAll" : "access.capAll");
-  if (g.guilds?.length) return t(isLink ? "access.capLinkGroups" : "access.capGroups");
-  return "";
+export function tierDesc(tier: AccessTier | "master", isLink = false): string {
+  switch (tier) {
+    case "master":
+    case "admin_bash":
+      return t(isLink ? "access.capLinkAdminBash" : "access.capAdminBash");
+    case "admin":
+      return t(isLink ? "access.capLinkAdmin" : "access.capAdmin");
+    case "user":
+      return t(isLink ? "access.capLinkAll" : "access.capAll");
+    case "guilds":
+      return t(isLink ? "access.capLinkGroups" : "access.capGroups");
+  }
 }
 
-/** Unified tier picker reused across host roster, Link roster, invites, and PersonCard. */
+export function tierCaps(g?: { master?: boolean; admin?: boolean; bash?: boolean; all?: boolean; guilds?: number[] }, isLink = false): string {
+  if (!g) return "";
+  if (g.master) return tierDesc("master", isLink);
+  if (!hasGrant(g)) return "";
+  return tierDesc(tierOf(g), isLink);
+}
+
+function accessTierOptions(
+  me: Me | undefined,
+  current: AccessTier | undefined,
+  { wildcard, groups }: { wildcard?: boolean; groups?: Shown[] },
+): { value: AccessTier; label: string }[] {
+  const allowAdmin = !wildcard && isMaster(me);
+  const allowUser = isMaster(me) || canUseAll(me);
+  const options: { value: AccessTier; label: string }[] = [];
+  if (allowAdmin || current === "admin_bash") options.push({ value: "admin_bash", label: t("access.adminBash") });
+  if (allowAdmin || current === "admin") options.push({ value: "admin", label: t("access.admin") });
+  if (allowUser || current === "user") options.push({ value: "user", label: t("access.user") });
+  if (!groups || groups.length > 0 || current === "guilds") options.push({ value: "guilds", label: t("access.groupsOnly") });
+  return options;
+}
+
+/** Form-only tier fields for creating a new invite link (before any login exists to grant). */
 export function AccessFields({
   value,
   set,
-  wildcard,
   isLink,
   groups,
 }: {
-  wildcard?: boolean;
   isLink?: boolean;
   groups?: Shown[];
   value: MachineGrant;
   set: (g: MachineGrant) => void;
 }) {
   const me = useMe().data;
-  const allowAdmin = !wildcard && isMaster(me);
-  const allowUser = isMaster(me) || canUseAll(me);
   const tier = tierOf(value);
-  const options: { value: AccessTier; label: string }[] = [];
-  if (allowAdmin || tier === "admin_bash") options.push({ value: "admin_bash", label: t("access.adminBash") });
-  if (allowAdmin || tier === "admin") options.push({ value: "admin", label: t("access.admin") });
-  if (allowUser || tier === "user") options.push({ value: "user", label: t("access.user") });
-  if (!groups || groups.length > 0 || tier === "guilds") options.push({ value: "guilds", label: t("access.groupsOnly") });
+  const options = accessTierOptions(me, tier, { groups });
   const caps = tierCaps(value, isLink);
   return (
     <>
@@ -127,6 +198,248 @@ export function AccessFields({
       </Unfold>
       {caps && <div className="px-2.5 pb-1 text-xs text-ink-3">{caps}</div>}
     </>
+  );
+}
+
+/** Immediate-apply tier menu shared by AccessPopover and PersonCard: clicking a tier applies it
+ *  right away; picking User[Guild] slides in-place to a live group checklist where clearing the
+ *  last group revokes access (empty grant). */
+export function AccessMenu({
+  value,
+  onPick,
+  onMaster,
+  onDone,
+  onBack,
+  title,
+  wildcard,
+  isLink,
+  groups,
+  busy,
+}: {
+  value?: MachineGrant;
+  onPick: (g: MachineGrant) => void;
+  onMaster?: () => void;
+  onDone?: () => void;
+  onBack?: () => void;
+  title?: string;
+  wildcard?: boolean;
+  isLink?: boolean;
+  groups?: Shown[];
+  busy?: boolean;
+}) {
+  const me = useMe().data;
+  const list = useList() ?? [];
+  const allGroups = useShownGroups();
+  const [view, setView] = useState<"tiers" | "guilds">("tiers");
+  const granted = hasGrant(value);
+  const current = granted ? tierOf(value) : undefined;
+  const resolvedGroups = groups ?? allGroups;
+  const options = accessTierOptions(me, current, { wildcard, groups });
+  const pickedGuilds = current === "guilds" ? (value?.guilds ?? []) : [];
+  const groupRows = folderGrants(resolvedGroups, list, { guilds: [...pickedGuilds], channels: [] });
+
+  const pickTier = (tier: AccessTier) => {
+    if (tier === "guilds") {
+      if (resolvedGroups.length === 1 && current !== "guilds") {
+        onPick(grantOfTier("guilds", [resolvedGroups[0]!.id]));
+        onDone?.();
+        return;
+      }
+      setView("guilds");
+      return;
+    }
+    onPick(grantOfTier(tier));
+    onDone?.();
+  };
+
+  const toggleGuild = (id: number) => {
+    const next = pickedGuilds.includes(id) ? pickedGuilds.filter((g) => g !== id) : [...pickedGuilds, id];
+    onPick(grantOfTier("guilds", next));
+    if (next.length === 0) onDone?.();
+  };
+
+  if (view === "guilds") {
+    return (
+      <div className="g-slide flex min-h-0 flex-1 flex-col">
+        <div className="flex items-center gap-1 pb-1">
+          <button
+            type="button"
+            onClick={() => setView("tiers")}
+            className="g-press flex h-7 items-center gap-0.5 rounded-md pr-2 pl-1 text-xs text-ink-3 hover:g-picked-in hover:text-ink"
+          >
+            <ChevronLeft size={14} />
+            {t("nav.back")}
+          </button>
+          <span className="min-w-0 flex-1 truncate pr-2 text-right text-xs font-medium text-ink-2">{t("access.groupsOnly")}</span>
+        </div>
+        <div role="group" aria-label={t("guest.folders")} className="no-bar min-h-0 flex-1 overflow-y-auto">
+          {groupRows.length ? (
+            groupRows.map((o) => {
+              const gid = Number(o.id.slice(2));
+              const on = current === "guilds" && pickedGuilds.includes(gid);
+              return (
+                <button
+                  key={o.id}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={on}
+                  disabled={busy}
+                  onClick={() => toggleGuild(gid)}
+                  className={cn(MENU_ITEM, "w-full text-left hover:g-picked-in focus-visible:g-picked-in")}
+                >
+                  {check(on)}
+                  {o.face}
+                  <span className={cn("min-w-0 flex-1 truncate", o.gone && "text-ink-3")}>{o.name}</span>
+                </button>
+              );
+            })
+          ) : (
+            <p className="m-0 flex h-8 items-center px-2.5 text-sm text-ink-3">{t("guest.noFolders")}</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {onBack && (
+        <div className="flex items-center gap-1 pb-1">
+          <button
+            type="button"
+            onClick={onBack}
+            className="g-press flex h-7 items-center gap-0.5 rounded-md pr-2 pl-1 text-xs text-ink-3 hover:g-picked-in hover:text-ink"
+          >
+            <ChevronLeft size={14} />
+            {t("nav.back")}
+          </button>
+          {title && <span className="min-w-0 flex-1 truncate pr-2 text-right text-xs text-ink-3">{title}</span>}
+        </div>
+      )}
+      <div role="menu" aria-label={t("access.tier")} className="flex flex-col gap-0.5">
+        {onMaster && !wildcard && (
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={false}
+            disabled={busy}
+            onClick={() => {
+              onMaster();
+              onDone?.();
+            }}
+            className={cn(MENU_ITEM, "h-auto w-full flex-col items-start gap-0.5 py-1.5 text-left hover:g-picked-in focus-visible:g-picked-in")}
+          >
+            <span className="flex w-full items-center gap-2">
+              {check(false)}
+              <span className="min-w-0 flex-1 truncate font-medium">{t("access.owner")}</span>
+            </span>
+            <span className="pl-5.5 text-xs text-ink-3">{t("access.master")}</span>
+          </button>
+        )}
+        {options.map((opt) => {
+          const selected = current === opt.value;
+          const cap = tierDesc(opt.value, isLink);
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              role="menuitemradio"
+              aria-checked={selected}
+              disabled={busy}
+              onClick={() => pickTier(opt.value)}
+              className={cn(MENU_ITEM, "h-auto w-full flex-col items-start gap-0.5 py-1.5 text-left hover:g-picked-in focus-visible:g-picked-in")}
+            >
+              <span className="flex w-full items-center gap-2">
+                {check(selected)}
+                <span className={cn("min-w-0 flex-1 truncate", selected && "font-medium")}>{opt.label}</span>
+                {opt.value === "guilds" && <ChevronRight size={14} className="shrink-0 text-ink-4" aria-hidden />}
+              </span>
+              {cap && <span className="pl-5.5 text-xs text-ink-3">{cap}</span>}
+            </button>
+          );
+        })}
+        {granted && !wildcard && (
+          <button
+            type="button"
+            role="menuitem"
+            disabled={busy}
+            onClick={() => {
+              onPick(grantOfTier("guilds", []));
+              onDone?.();
+            }}
+            className={cn(MENU_ITEM, "mt-1 w-full text-left text-err hover:g-picked-in focus-visible:g-picked-in")}
+          >
+            <span className="pl-5.5">{t("machines.remove")}</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Immediate-apply tier selector popover (PopSurface) owning access write, Master promotion,
+ *  cache invalidation, and error toasts. Callers only pass machine/who and render the trigger. */
+export function AccessPopover({
+  machine,
+  who,
+  value,
+  allowMaster,
+  wildcard,
+  isLink,
+  groups,
+  defaultOpen,
+  onOpenChange,
+  onSaved,
+  children,
+}: {
+  machine: string;
+  who: string;
+  value?: MachineGrant;
+  allowMaster?: boolean;
+  wildcard?: boolean;
+  isLink?: boolean;
+  groups?: Shown[];
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onSaved?: () => void;
+  children: (props: { open: boolean; busy: boolean; triggerRef: (el: HTMLElement | null) => void; onClick: () => void }) => ReactNode;
+}) {
+  const { onPick, onMaster, busy } = useAccessActions(machine, who, { allowMaster, wildcard, onSaved });
+  const [open, setOpen] = useState(!!defaultOpen);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const updateOpen = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
+  return (
+    <Popover.Root open={open} onOpenChange={updateOpen}>
+      {children({
+        open,
+        busy,
+        triggerRef: setAnchor,
+        onClick: () => updateOpen(!open),
+      })}
+      <PopSurface
+        anchor={anchor}
+        align="end"
+        className="flex max-h-[min(calc(420px*var(--s)),var(--available-height))] w-[min(calc(288px*var(--s)),calc(100vw-16px))] flex-col p-1.5"
+      >
+        <div className="flex min-h-0 flex-1 flex-col" onClick={(e) => e.stopPropagation()}>
+          {open && (
+            <AccessMenu
+              value={value}
+              onPick={onPick}
+              onMaster={onMaster}
+              onDone={() => updateOpen(false)}
+              wildcard={wildcard}
+              isLink={isLink}
+              groups={groups}
+              busy={busy}
+            />
+          )}
+        </div>
+      </PopSurface>
+    </Popover.Root>
   );
 }
 
@@ -396,19 +709,19 @@ export function GrantPicker({ label, none, options, picked, set }: { label: stri
   );
 }
 
-/** Serialize edits for the same login. While saving, show the last choice. */
+/** Host access row on LoginDetail using the shared immediate-apply AccessPopover. */
 export function LoginAccess({ login }: { login: Login }) {
-  const qc = useQueryClient();
   const who = `${login.app}/${login.id}`;
-  const save = useMutation({
-    scope: { id: `host-access:${who}` },
-    mutationFn: async (grant: MachineGrant) => {
-      if (grant.admin || grant.bash || grant.guilds?.length) await api.setAccess("host", who, grant);
-      else await api.revokeAccess("host", who);
-    },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["apps"] }),
-    onError: (error) => toast(t("guest.failed"), { error: true, description: errText(error) }),
-  });
-  const grant = { admin: login.admin, bash: login.bash, guilds: login.guilds };
-  return <AccessFields value={save.isPending ? save.variables : grant} set={(next) => save.mutate(next)} />;
+  const grant: MachineGrant = { admin: !!login.admin, bash: !!login.bash, all: !!login.all, guilds: login.guilds };
+  return (
+    <AccessPopover machine="host" who={who} value={grant} allowMaster={!login.master}>
+      {({ open, triggerRef, onClick }) => (
+        <div ref={triggerRef}>
+          <Field label={t("access.tier")} onClick={onClick} open={open}>
+            <span className="truncate">{tierLabel(login)}</span>
+          </Field>
+        </div>
+      )}
+    </AccessPopover>
+  );
 }
