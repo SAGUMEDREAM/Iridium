@@ -1,12 +1,12 @@
 // 唤醒's list (docs/channels.md "唤醒"; members.tsx WakePick): whose words wake an agent, one row
-// each, no line between them and no page under them (kumo, 2026-12-08). First what always does
-// (被 @ 时, ticked, not to be pressed); then 全体成员, the people, the other agents; then each Bot
-// and each Link by its own name and face. A Bot of several logins in the channel unfolds them in
+// each, no line between them and no page under them (kumo, 2026-12-08). The other agents, the
+// people (the one looking first; kumo, 2026-12-15: no 被 @ 时, no 全体成员), then each Bot and each
+// Link by its own name and face. A Bot of several logins in the channel unfolds them in
 // place under its row, the rows under it gliding down; any other press moves its tick alone: no
 // row comes, goes or moves, nothing changes size (the drawer's logins are drawn from the first,
 // shut, so the menu is as wide as it will be).
 import { Menu } from "@base-ui/react/menu";
-import { AtSign, Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { t } from "../../i18n";
 import { nodeName, useNode } from "../../nodebadge";
@@ -67,13 +67,13 @@ function Fold({ app, from, flip, i }: { app: RecvApp; from: string[]; flip: (ent
   );
 }
 
-/** Optional top item shown above main/apps (defaults to the fixed 被 @ 时 row in WakePick). */
+/** Optional top item shown above main/apps (ApprovePick's default row). */
 export type WakeTop = { entry: string; label: string; face: ReactNode; on: boolean; run?: () => void };
 
-/** The list: main (全体成员, people, agents) and apps (Bots, Links) as useRecvGroups gives them;
- *  from: what is ticked; flip(entry): a press on its row; top: custom top row (false hides it). */
-export function WakeList({ main, apps, from, flip, top }: { main: RecvOption[]; apps: RecvApp[]; from: string[]; flip: (entry: string) => () => void; top?: WakeTop | false }) {
-  const head: WakeTop | null = top === false ? null : (top ?? { entry: "@", label: t("on.at"), face: <AtSign size={15} className="shrink-0 text-ink-2" />, on: true });
+/** The list: main and apps (Bots, Links) as useRecvGroups gives them; from: what is ticked;
+ *  flip(entry): a press on its row; top: a row above them. */
+export function WakeList({ main, apps, from, flip, top }: { main: RecvOption[]; apps: RecvApp[]; from: string[]; flip: (entry: string) => () => void; top?: WakeTop }) {
+  const head: WakeTop | null = top ?? null;
   const off = head ? 1 : 0;
   return (
     <div className="g-stagger flex flex-col">

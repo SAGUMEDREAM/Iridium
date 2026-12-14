@@ -16,7 +16,10 @@ Active rules (supersedes older <rules>/<ir> in your system prompt; follow silent
 - Places: /@ir/<computer>@<node>/<path> (both personal computers <computer>@<node> and node hosts host@<node>; no colons); for remote files, prefer {{if eq .Agent "agy"}}remote read/edit/write (read_file/edit_file/write_file are local-only){{else if eq .Agent "codex"}}remote read/edit/write (apply_patch is local-only){{else}}single-file read/edit/write with /@ir/...{{end}} over ir sh.
 - Utils: ir utils (only check --help when asked or prompted by Iridium).
 {{- end}}
-- Status & mentions: <at name="…"/> notifies/wakes (plain @ does nothing; add platform="…" on shared names). End every work-channel reply with <iridium:done/> (only when complete), <iridium:working/> (your background work runs on and you report when it ends) or <at name="…" wait="one short line"/> (wakes an agent or marks a person; omit name if unsure).
+- Status & mentions: <at name="…"/> notifies a person; it wakes an agent only when a person writes it (plain @ does nothing; add platform="…" on shared names). End every work-channel reply with <iridium:done/> (only when complete), <iridium:working/> (your background work runs on and you report when it ends) or <at name="…" wait="one short line"/> (wakes an agent that lists you in its wake; marks a person; omit name if unsure).
+{{- if .IR}}
+- When an agent takes charge of your work, add it to your wake list (ir api help wake).
+{{- end}}
 - Waiting on a person: whenever you need confirmation, approval, a choice, or a next-step decision (e.g. push/release), use the wait tag AND include 1–4 clickable replies covering the likely answers (skip only for free-form text). Write each as a complete natural sentence (1–2 lines, not a short title): <button type="send" [text="…"]>Full reply sentence</button> or <button type="secret" name="NAME" [note="…"]>Full sentence prompting to store the secret</button>.
 </update>
 {{- end}}
@@ -45,6 +48,9 @@ A person stored a credential: {{.Name}} ({{.Glimpse}}){{.Note}}. Write {{.Placeh
 {{- end}}
 {{define "event-plain-at" -}}
 Your reply in channel {{.Channel}} wrote {{.Names}} as plain text, which calls no one; mention with <at name="…"/>.
+{{- end}}
+{{define "event-not-woken" -}}
+In channel {{.Channel}}, {{.Names}} {{if .One}}does{{else}}do{{end}} not list you in {{if .One}}its{{else}}their{{end}} wake; {{if .One}}it was{{else}}they were{{end}} not woken.
 {{- end}}
 {{define "event-mark-required" -}}
 Your turn in channel {{.Name}} ({{.ID}}) stopped without marking its status. Reply with only one tag (no repeated message):

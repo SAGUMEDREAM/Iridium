@@ -583,7 +583,7 @@ func (e *createError) Unwrap() error { return e.err }
 // Started by an agent from inside its session (no setup): that agent is in the channel too, as
 // whoever makes a group is in it (kumo, 2026-12-04), the new one is called by the name it was
 // given unless it was given a nick (kumo, 2026-11-16: not claude2), and the first words are said
-// by the agent that started it, calling it.
+// by the agent that started it, handed to the new one (handWords).
 func (s *Server) createWith(ctx context.Context, c caller, req api.NewSession) (string, error) {
 	setup := api.ChannelSetup{}
 	if req.Members != nil {
@@ -596,9 +596,6 @@ func (s *Server) createWith(ctx context.Context, c caller, req api.NewSession) (
 	}
 	first := api.NewMember{Agent: req.Agent, Model: req.Model, Mode: req.Mode, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach,
 		Role: req.Role, Persona: req.Persona, Avatar: req.Avatar, Color: req.Color, Nick: cmp.Or(setup.Nick, req.Nick), On: setup.On}
-	if first.On == nil {
-		first.On = s.makerOn(c)
-	}
 	for _, a := range append([]api.NewMember{first}, setup.Agents...) {
 		if a.Nick != "" && !deliver.NickSyntax(a.Nick) {
 			return "", &createError{fmt.Errorf("%w: %w", session.ErrBadRequest, channel.ErrNick)}
@@ -639,7 +636,7 @@ func (s *Server) createWith(ctx context.Context, c caller, req api.NewSession) (
 	}
 	from := s.fromOf(c, by)
 	if by != "" {
-		text = s.callWords(id, agent) + " " + text
+		text = s.handWords(id, agent, text)
 	} else {
 		// Not an agent of the channel: its first words are its maker's, whoever that is.
 		c.session, c.agent = "", false

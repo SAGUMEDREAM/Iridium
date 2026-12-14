@@ -66,7 +66,7 @@ func TestMoveOwnWhich(t *testing.T) {
 
 	ids := map[string]string{}
 	next := 0
-	rep, err := s.MoveOwn(OwnDefaults{Everyone: "*", PersonRow: "all", AgentOn: "[]"}, func() string { next++; return fmt.Sprintf("c%d", next) }, func(id string) OwnInfo { return OwnInfo{Name: "title of " + id} })
+	rep, err := s.MoveOwn(OwnDefaults{Everyone: "*", PersonRow: "all", AgentOn: func(string) string { return "[]" }}, func() string { next++; return fmt.Sprintf("c%d", next) }, func(id string) OwnInfo { return OwnInfo{Name: "title of " + id} })
 	if err != nil || rep == nil || len(rep.Failed) != 0 {
 		t.Fatalf("the move: %+v, %v", rep, err)
 	}

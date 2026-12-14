@@ -284,6 +284,9 @@ type WaitWho struct {
 	Kind   string `json:"kind,omitempty"` // "person" or "agent"
 	Avatar string `json:"avatar,omitempty"`
 	Color  string `json:"color,omitempty"`
+	// Woken: an agent target was woken (it lists the sender in its wake list, or a person sent
+	// it); false, it was not. Nil for a person.
+	Woken *bool `json:"woken,omitempty"`
 }
 
 // WaitNote is the wait/handoff footer attached to an agent's reply (<at ... wait="..."/>).

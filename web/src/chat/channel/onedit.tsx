@@ -1,7 +1,7 @@
-// 订阅事件 in 编辑资料 of an agent (docs/channels.md "订阅事件"; kumo, 2026-11-24: there, a
-// sentence each, not in its card or menu, nor an editor of kinds): what wakes it beside @. Each one a
+// 唤醒 in 编辑资料 of an agent (docs/channels.md "唤醒"; kumo, 2026-11-24: there, a sentence
+// each, not in its card or menu, nor an editor of kinds): what wakes it beside @. Each one a
 // sentence, × takes it away; ＋ adds one of four, filling in one thing: who speaks, a word, a
-// time, an event. Saved as each is added or taken away; a ring they make is told.
+// time, an event. Saved as each is added or taken away; a ring through a command is told.
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronRight, Plus, X } from "lucide-react";
@@ -13,7 +13,7 @@ import { toast } from "../../toast";
 import { cn, IconKey, MenuPortal, MENU_ITEM } from "../../ui";
 import { useMembers } from "./gate";
 import { memberError } from "./key";
-import { triggerWords, useRecvName, useRecvOptions } from "./recv";
+import { triggerWords, useRecvGroups, useRecvName, type RecvOption } from "./recv";
 import { dailyCron, triggerLine } from "./scripts";
 import { agentOfRecord } from "../../who";
 
@@ -48,7 +48,6 @@ export function OnSection({ channel, session }: { channel: string; session: stri
         <span className="flex-1">{t("on.title")}</span>
         <AddMenu channel={channel} member={member} add={add} type={setTyping} />
       </h2>
-      <div className={cn(ROW, "text-ink-3")}>{t("on.at")}</div>
       {on.map((tr, i) => (
         <div key={i} className={cn(ROW, "group")}>
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{triggerLine(tr, name, w)}</span>
@@ -62,9 +61,13 @@ export function OnSection({ channel, session }: { channel: string; session: stri
   );
 }
 
-/** ＋: who speaks (a submenu of the senders), a word, a time, a member joining. */
+/** ＋: who speaks (a submenu of the senders, as 唤醒's list has them), a word, a time, a member joining. */
 function AddMenu({ channel, member, add, type }: { channel: string; member: string; add: (tr: Trigger) => void; type: (k: "words" | "cron") => void }) {
-  const senders = useRecvOptions(channel, member);
+  const { main, apps } = useRecvGroups(channel, member, true);
+  const senders: RecvOption[] = [
+    ...main,
+    ...apps.flatMap((a) => (a.direct ? [{ entry: a.direct, label: a.name, face: a.face }] : [...(a.all ? [{ entry: a.all, label: a.name, face: a.face }] : []), ...a.logins])),
+  ];
   const sub = (label: string, i: number, items: { key: string; label: string; face?: ReactNode; tr: Trigger }[]) => (
     <Menu.SubmenuRoot>
       <Menu.SubmenuTrigger style={{ "--i": i } as CSSProperties} className={ITEM}>

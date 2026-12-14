@@ -49,7 +49,7 @@ func TestNoOwn(t *testing.T) {
 	keep := func(k, v string) { exec(`INSERT INTO meta (key, value) VALUES (?, ?)`, k, v) }
 	known := map[string]bool{"s1": true, "s3": true}
 	rowed := map[string]bool{"s1": true, "s3": true}
-	d := OwnDefaults{Everyone: "*", PersonRow: "all", AgentOn: "[]"}
+	d := OwnDefaults{Everyone: "*", PersonRow: "all", AgentOn: func(string) string { return "[]" }}
 	n := 0
 	newID := func() string { n++; return "n" + string(rune('0'+n)) }
 	run := func() (*NoOwnReport, error) {

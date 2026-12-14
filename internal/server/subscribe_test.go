@@ -10,9 +10,11 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ident"
 )
 
+// atOnly is a new Claude invited woken by @ alone (on: [], not its maker's words: makerOn).
+var atOnly = map[string]any{"agent": api.AgentClaude, "on": []api.Trigger{}}
+
 // Subscriptions beside words (docs/channels.md "订阅事件"): an event wakes an agent with the
-// words it was given; a time does, said in the channel; two agents that wake each other are
-// refused as the second is set.
+// words it was given; a time does, said in the channel; two agents may list each other.
 func TestSubscriptions(t *testing.T) {
 	t.Parallel()
 	l := start(t)
@@ -36,42 +38,25 @@ func TestSubscriptions(t *testing.T) {
 	l.waitSaid("web", ch, "event:", "定时", "@greeter")
 	l.waitSaid("web", ch, "@greeter ", "[woken: at ", "] tick")
 
-	// A ring: the first wakes on the greeter's last words, the greeter on the first's.
+	// Two agents listing each other: kept, each as set (an agent wakes another only by its status
+	// tag's target, where that one lists it).
 	l.idle(greeter)
 	l.idle(first)
 	on := onFrom(ident.AgentOf(l.s.self, first))
 	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, greeter), api.MemberPatch{On: &on}, &ms)
+	back := onFrom(ident.AgentOf(l.s.self, greeter))
+	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, first), api.MemberPatch{On: &back}, &ms)
 	if len(ms.Warn) != 0 {
-		t.Errorf("no ring yet: %v", ms.Warn)
+		t.Errorf("warned: %v", ms.Warn)
 	}
-	// Refused, and nothing changed: the first wakes as it did.
-	back := onFrom("*", ident.AgentOf(l.s.self, greeter))
-	var e api.Error
-	l.want(422, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, first), api.MemberPatch{On: &back}, &e)
-	if e.Code != "bad_on" || !strings.Contains(e.Message, "@greeter") {
-		t.Errorf("the ring: %+v", e)
-	}
-	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/members", nil, &ms)
 	found := false
 	for _, m := range ms.Members {
-		if m.Session != first {
-			continue
+		if m.Session == first {
+			found = strings.Contains(channel.EncodeTriggers(m.On), greeter)
 		}
-		// Its triggers as text: printed as they are, a trigger's message is only an address.
-		if on := channel.EncodeTriggers(m.On); strings.Contains(on, greeter) {
-			t.Errorf("the ring kept: %s", on)
-		}
-		found = true
 	}
 	if !found {
-		t.Errorf("the first agent is no member: %+v", ms.Members)
+		t.Errorf("the first agent's wake list: %+v", ms.Members)
 	}
-	// Nor one that joins with it: anyone's last words wake the greeter, and the greeter's it.
-	anyone := []api.Trigger{{Message: &api.MessageTrigger{}}}
-	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, greeter), api.MemberPatch{On: &anyone}, &ms)
-	l.want(422, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "echo", On: onFrom(ident.AgentOf(l.s.self, greeter))}, &e)
-	// A person's words beside: no ring.
-	people := onFrom("*")
-	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, first), api.MemberPatch{On: &people}, &ms)
 	l.waitSaid("web", ch, "event:", "唤醒：")
 }

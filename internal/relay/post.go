@@ -65,7 +65,8 @@ type Post struct {
 func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	ch := p.Channel
 	list, _ := r.Agents(ch)
-	// An agent of the channel speaking through ir: the run goes on, and it wakes only whom it names.
+	// An agent of the channel speaking through ir: the run goes on, and it wakes only the agents its
+	// status tag names that list it.
 	sender, lk := "", Link{Origin: p.By}
 	if p.Session != "" && r.log.In(ch, p.Session) {
 		sender, lk = p.Session, r.Chain.Of(ch, p.Session)
@@ -85,7 +86,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 			if sender != "" {
 				r.MarkChannelState(sender, ch)
 			}
-			waitNote, wakeAgents = r.host.ApplyTurnStatus(ch, sender, status)
+			waitNote, wakeAgents = r.host.ApplyTurnStatus(ch, sender, p.Member, clean, status)
 		}
 		buttons = replyButtons(status.Buttons)
 		if strings.TrimSpace(text) == "" && len(p.Files) == 0 && len(p.Images) == 0 && waitNote == nil && len(buttons) == 0 {
@@ -141,8 +142,8 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		}
 		quote = q.Seq
 	}
-	// An agent's words said with ir wake only whom they name (those subscribed to it, only its
-	// turn's last: routeSaid).
+	// An agent's words said with ir wake no agent by what they name or by an agent's on: only by
+	// its status tag (wakeAgents).
 	who := deliver.From{Member: p.Member, Session: sender, Quiet: sender != ""}
 	if sender != "" {
 		who.Member = ident.AgentOf(r.st.Node(), sender)
@@ -180,6 +181,14 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 			return errTooFar(limit)
 		}
 		texts = ts
+		if ident.IsAgent(who.Member) && waitNote != nil {
+			for t, x := range handTexts(list, who.Member, text+"\n"+waitNote.Text, wakeAgents) {
+				if texts == nil {
+					texts = map[string][]api.Trigger{}
+				}
+				texts[t] = x
+			}
+		}
 		wake = wake[:0]
 		for _, t := range routed {
 			if err := p.May(t); err != nil && sender == "" {
@@ -217,6 +226,9 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	seq := r.out.Input(ch, id, text, u, lk.Origin, of)
 	if seq == 0 {
 		return api.SendReply{}, errors.New("the channel did not take the message")
+	}
+	if sender != "" {
+		r.notWoken(sender, ch, waitNote)
 	}
 	// The logins it names have a mark (ats.go).
 	author := ""
@@ -406,7 +418,45 @@ func (r *Relay) routeSaid(m channel.Message) {
 			r.home(sender).note(sender, assemble.PlainAt(cmp.Or(name, m.Channel), names))
 		}
 	}
+	r.notWoken(sender, m.Channel, m.D.Wait)
 	r.passOn(m, sender)
+}
+
+// handTexts are, for each agent of wake (woken by sender's status tag, said with words said), the
+// entries of its wake list that did, with words for it (deliver.Lists), as OnText gives them.
+func handTexts(list []deliver.Agent, sender, said string, wake []string) map[string][]api.Trigger {
+	var out map[string][]api.Trigger
+	for _, a := range list {
+		if !slices.Contains(wake, a.Session) {
+			continue
+		}
+		if ts, _ := deliver.Lists(a, sender, said); len(ts) > 0 {
+			if out == nil {
+				out = map[string][]api.Trigger{}
+			}
+			out[a.Session] = ts
+		}
+	}
+	return out
+}
+
+// notWoken tells agent sender with its next input of the agents its status tag's target named
+// in channel ch that were not woken (WaitWho.Woken false: their wake lists lack it).
+func (r *Relay) notWoken(sender, ch string, w *channel.WaitNote) {
+	if w == nil {
+		return
+	}
+	var names []string
+	for _, t := range w.Targets {
+		if t.Woken != nil && !*t.Woken {
+			names = append(names, t.Name)
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	name, _ := r.facts.ChannelName(ch)
+	r.home(sender).note(sender, assemble.NotWoken(cmp.Or(name, ch), names))
 }
 
 func replyButtons(bs []satori.ReplyButton) []channel.Button {
@@ -426,7 +476,7 @@ func (r *Relay) waitAgentSessions(m channel.Message, sender string, list []deliv
 	}
 	var out []string
 	for _, t := range m.D.Wait.Targets {
-		if t.Kind != "agent" || t.ID == "" {
+		if t.Kind != "agent" || t.ID == "" || (t.Woken != nil && !*t.Woken) {
 			continue
 		}
 		sess, ok := r.sessionOf(t.ID)
@@ -451,25 +501,18 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 		return
 	}
 	lk := r.Chain.Of(m.Channel, sender)
-	// Its turn's last words (Final) wake those subscribed to it too, and the scripts listening;
-	// what it says on its way, only whom it names.
+	// Only the agents its status tag names that list it are woken (docs/channels.md "唤醒"); the
+	// scripts listening hear it apart (Heard).
 	who := deliver.From{Member: m.Author, Session: sender, Quiet: !m.D.Final}
-	wake, _, texts, limit := r.Wakes(m.Text, who, lk, list)
 	waitAgents := r.waitAgentSessions(m, sender, list)
-	if len(waitAgents) > 0 && limit == 0 {
-		for _, s := range waitAgents {
-			if !slices.Contains(wake, s) {
-				wake = append(wake, s)
-			}
-		}
-		if len(wake) > 0 && Passes(who) {
-			if lk.Hop >= deliver.MaxHops {
-				limit = deliver.MaxHops
-				wake = nil
-			} else if lk.Idle >= deliver.MaxIdle {
-				limit = -deliver.MaxIdle
-				wake = nil
-			}
+	wake, limit := waitAgents, 0
+	if len(wake) > 0 {
+		if lk.Hop >= deliver.MaxHops {
+			limit = deliver.MaxHops
+			wake = nil
+		} else if lk.Idle >= deliver.MaxIdle {
+			limit = -deliver.MaxIdle
+			wake = nil
 		}
 	}
 	if limit != 0 {
@@ -492,6 +535,10 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 	saidText := m.Text
 	if strings.TrimSpace(saidText) == "" && m.D.Wait != nil {
 		saidText = m.D.Wait.Text
+	}
+	var texts map[string][]api.Trigger
+	if m.D.Wait != nil {
+		texts = handTexts(list, m.Author, m.Text+"\n"+m.D.Wait.Text, wake)
 	}
 	go func() {
 		delivered := 0

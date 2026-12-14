@@ -27,9 +27,11 @@ type OwnInfo struct {
 }
 
 // OwnDefaults are the rows a channel nobody changed has (channel.Service.Members), as written:
-// Everyone the member everyone is, PersonRow a person's subscriptions, AgentOn the agent's.
+// Everyone the member everyone is, PersonRow a person's subscriptions; AgentOn the agent's, of
+// the channel's creator.
 type OwnDefaults struct {
-	Everyone, PersonRow, AgentOn string
+	Everyone, PersonRow string
+	AgentOn             func(creator string) string
 }
 
 // OwnMoved is one session moved: the channel made for it; Moved the messages that are the
@@ -323,7 +325,7 @@ func moveOne(tx *sql.Tx, session, ch string, info OwnInfo, d OwnDefaults) (OwnMo
 		}
 	}
 	if !triggers.Valid {
-		triggers.String = d.AgentOn
+		triggers.String = d.AgentOn(creator.String)
 	}
 	if !joined.Valid {
 		joined.Int64 = created.Int64

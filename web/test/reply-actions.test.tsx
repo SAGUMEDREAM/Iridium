@@ -150,7 +150,7 @@ describe("ReplyActions", () => {
     expect(send).toHaveBeenLastCalledWith("ch3", "@Alpha go");
   });
 
-  test("agent handoff wait footer stays neutral with no human mark-done button", () => {
+  test("handed to agents: a line each, → face name, 未唤醒 where not woken; nothing for a person", () => {
     setCarried("list", [{ id: "ch2", channel: true, status: "idle" }]);
     const { host, unmount } = mount(
       <ReplyActions
@@ -159,12 +159,25 @@ describe("ReplyActions", () => {
         active
         may
         agents={[]}
-        wait={{ text: "接手前端", targets: [{ id: "home/agent:s2", name: "Beta", kind: "agent", color: "blue" }] }}
+        wait={{
+          text: "接手前端",
+          targets: [
+            { id: "home/agent:s2", name: "Beta", kind: "agent", color: "blue", woken: true },
+            { id: "home/agent:s3", name: "Mai", kind: "agent", woken: false },
+          ],
+        }}
+        buttons={[{ type: "send", label: "好", text: "好" }]}
       />,
     );
-    expect(host.textContent).toContain("Beta");
-    expect(host.textContent).toContain("接手前端");
+    const lines = [...host.querySelectorAll<HTMLElement>("[data-to-agent]")];
+    expect(lines.map((x) => x.textContent)).toEqual(["BBeta", `MMai${t("reply.notWoken")}`]); // each face a letter
+    expect(lines[0]!.dataset.asleep).toBeUndefined();
+    expect(lines[1]!.dataset.asleep).toBeDefined();
+    expect(lines[1]!.querySelector(".line-through")?.textContent).toBe("Mai");
+    expect(host.textContent).not.toContain("接手前端");
+    expect(host.querySelector("[data-wait-footer]")).toBeNull();
     expect(host.querySelector("[data-need-done]")).toBeNull();
+    expect(host.querySelector("button")).toBeNull();
     unmount();
   });
 

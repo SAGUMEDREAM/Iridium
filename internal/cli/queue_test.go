@@ -48,9 +48,9 @@ func TestSendJoinsTurn(t *testing.T) {
 		t.Errorf("message.list: %+v", r)
 	}
 
-	// An agent's: another channel's agent, added to this one by a person, calls its agent there,
-	// as an agent's ir does (it runs in the session it speaks as), while the turn a person began
-	// is held.
+	// An agent's: another channel's agent, added to this one by a person, hands on to its agent
+	// there (its status tag; the agent lists it), as an agent's ir does (it runs in the session it
+	// speaks as), while the turn a person began is held.
 	r = ir("api", "channel.create", "_data.agent=claude", "_data.cwd="+atHost(work), "_data.text=hi", "--wait")
 	if r.code != 0 {
 		t.Fatalf("another: %+v", r)
@@ -71,14 +71,14 @@ func TestSendJoinsTurn(t *testing.T) {
 		t.Fatalf("expected pool-assigned name for channel agent, got %q", nick)
 	}
 	nick = "QueueTestNick"
-	if r := person(t, "api", "PATCH", "internal/channels/"+ch+"/members/"+nodeOf(t)+"/agent:"+sid, "nick="+nick); r.code != 0 {
+	if r := person(t, "api", "PATCH", "internal/channels/"+ch+"/members/"+nodeOf(t)+"/agent:"+sid, "nick="+nick, `on:=[{"message":{"from":["`+nodeOf(t)+`/agent:`+other+`"]}}]`); r.code != 0 {
 		t.Fatalf("its name there: %+v", r)
 	}
 	if r := person(t, "api", "message.create", "channel_id="+ch, "_data.text=@"+nick+" seven HOLD"); r.code != 0 {
 		t.Fatalf("a person's: %+v", r)
 	}
 	// Said in the channel: what it had not read of it is printed, with no wait.
-	if r := ir("api", "message.create", "channel_id="+ch, `_data.text=<at name="`+nick+`"/> eight`); r.code != 0 || !strings.Contains(r.out, "one HOLD") {
+	if r := ir("api", "message.create", "channel_id="+ch, `_data.text=<at name="`+nick+`" wait="eight"/> eight`); r.code != 0 || !strings.Contains(r.out, "one HOLD") {
 		t.Errorf("an agent's: %+v", r)
 	}
 	if q := queue(); len(q) != 0 {

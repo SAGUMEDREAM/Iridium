@@ -128,22 +128,44 @@ func TestPostBehindProgress(t *testing.T) {
 	}
 }
 
-// An agent's last words in its turn are given to the agent they name (passOn; <at name/>, docs/
-// inputs.md "@"), under the sender's nick; past MaxHops in a row nobody is, and the channel says it is paused.
+// An agent's last words in its turn are given to the agent its status tag names where that one
+// lists it (passOn; docs/channels.md "唤醒"), under the sender's nick; an inline <at> of it wakes
+// nobody. One that does not list it is not woken, and the sender is told so with its next input.
 func TestSaidPassesOn(t *testing.T) {
 	g := newRig(t)
-	g.channel("c1", 1, "a", "b")
+	g.channel("c1", 1, "a", "b", "c")
+	g.withFacts("a", "b", "c")
+	g.h.agents = map[string]bool{"b": true, "c": false}
+	// b's entry for a has a note: given with a's words.
+	on := []api.Trigger{{Message: &api.MessageTrigger{From: []string{testNode + "/agent:a"}}, Text: "take it"}}
+	if _, err := g.log.Change("c1", testNode+"/agent:b", nil, &on, nil); err != nil {
+		t.Fatal(err)
+	}
 	g.called("a", "t1", "c1", 1)
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
-	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: `<at name="b"/> your turn`})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: "<at name=\"c\"/> your turn\n<at name=\"b\" wait=\"your turn\"/>"})
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
 	g.wait("b given a's words", func() bool { return len(g.ss.given("b")) == 1 })
 	got := g.ss.given("b")[0]
-	if got.call.Channel != "c1" || !strings.Contains(got.text, `<author name="a"/><at name="b"/> your turn</message>`) || got.call.From != session.From(api.SystemID, "@a") {
+	if got.call.Channel != "c1" || !strings.Contains(got.text, `<author name="a"/><at name="c"/> your turn`) || !strings.Contains(got.text, "[woken] take it") || got.call.From != session.From(api.SystemID, "@a") {
 		t.Fatalf("given to b: %+v", got)
 	}
 	// The run counts it once Deliver finishes Chain.pass after SendAs returns.
 	g.wait("b's place in the run", func() bool { return g.r.Chain.Of("c1", "b").Hop == 1 })
+	if n := len(g.ss.given("c")); n != 0 {
+		t.Errorf("c, named inline, given %d", n)
+	}
+	// c the target, not listing a: not woken, a told.
+	g.called("a", "t2", "c1", 1)
+	g.notice("a", "t2", session.Notice{Kind: session.NoticeTurnStart})
+	g.notice("a", "t2", session.Notice{Kind: session.NoticeMessage, Text: "yours\n<at name=\"c\" wait=\"yours\"/>"})
+	g.notice("a", "t2", session.Notice{Kind: session.NoticeTurnEnd})
+	if got := g.call("c1", "a", "next"); !strings.Contains(got, "c does not list you in its wake; it was not woken.") {
+		t.Errorf("not told c was not woken:\n%s", got)
+	}
+	if n := len(g.ss.given("c")); n != 0 {
+		t.Errorf("c not listing a given %d", n)
+	}
 }
 
 // A call a person stopped is told as stopped, by whom, not as said nothing.

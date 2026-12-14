@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -657,12 +659,15 @@ func TestNeedInitiatorChain(t *testing.T) {
 	ch2 := made2.ID
 	agB := l.agentOf(ch2)
 
-	// agA (acting in Alice's turn) joins ch2 and messages agB in ch2 via <at>.
+	// agA (acting in Alice's turn) joins ch2 and hands work to agB there (its status tag), which
+	// lists it.
 	l.want(200, "agent-in:"+agA, "POST", "/v1/internal/channels/"+ch2+"/members", map[string]any{"session": agA}, nil)
+	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch2+"/members/"+ident.AgentOf(l.s.self, agB), map[string]any{"on": onFrom(aliceID, ident.AgentOf(l.s.self, agA))}, nil)
 	atB := `<at name="` + l.s.ch.ShownIn(ch2, agB) + `"/>`
+	toB := "\n<at name=\"" + l.s.ch.ShownIn(ch2, agB) + "\" wait=\"work\"/>"
 	l.wantSat(200, "agent-in:"+agA, "message.create", map[string]any{
 		"channel_id": ch2,
-		"content":    atB + " handoff work",
+		"_data":      map[string]any{"text": atB + " handoff work" + toB},
 	}, nil)
 	l.waitReply("web", ch2, "ok: "+atB+" handoff work")
 
@@ -675,7 +680,7 @@ func TestNeedInitiatorChain(t *testing.T) {
 	// 2. Multi-hop NeedAsk.Origin: agA (in Alice's turn) wakes agB with ASK -> Need.Origin is Alice, not "iridium".
 	l.wantSat(200, "agent-in:"+agA, "message.create", map[string]any{
 		"channel_id": ch2,
-		"content":    atB + " please ASK",
+		"_data":      map[string]any{"text": toB[1:] + atB + " please ASK"},
 	}, nil)
 	var ask api.Need
 	for end := time.Now().Add(10 * time.Second); ask.ID == "" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
@@ -777,19 +782,37 @@ func TestAtWaitAgentHandoffAndButtons(t *testing.T) {
 	}
 	ch := made.ID
 	agAlpha := l.agentOf(ch)
+	var ms api.ChannelMembers
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", map[string]any{
-		"agent": api.AgentClaude, "cwd": atHost(l.work), "nick": "Beta",
+		"agent": api.AgentClaude, "cwd": atHost(l.work), "nick": "Beta", "on": onFrom(ident.AgentOf(l.s.self, agAlpha)),
+	}, &ms)
+	agBeta := ms.Members[len(ms.Members)-1].Session
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", map[string]any{
+		"agent": api.AgentClaude, "cwd": atHost(l.work), "nick": "Gamma",
+	}, nil)
+
+	// 0) An inline <at> of Beta by Alpha wakes nobody; nor does a status tag naming Gamma, whose
+	//    wake list has the person who invited it, not Alpha: it is marked not woken.
+	l.wantSat(200, "agent-in:"+agAlpha, "message.create", map[string]any{
+		"channel_id": ch,
+		"_data":      map[string]any{"text": "<at name=\"Beta\"/> 看一下。\n<at name=\"Gamma\" wait=\"看一下\"/>"},
 	}, nil)
 
 	// 1) Alpha hands off to Beta with standalone <at name="Beta" wait="做前端"/>:
-	//    Beta must be woken, _data.wait must record agent target Beta, and human channel Need stays empty.
+	//    Beta, listing Alpha, must be woken, _data.wait must record agent target Beta, and human
+	//    channel Need stays empty.
 	l.wantSat(200, "agent-in:"+agAlpha, "message.create", map[string]any{
 		"channel_id": ch,
 		"_data": map[string]any{
 			"text": "后端接口好了。\n<at name=\"Beta\" wait=\"做前端\"/>",
 		},
 	}, nil)
-	l.waitReply("web", ch, "ok: #2: 后端接口好了。")
+	l.waitReply("web", ch, "ok: #4: 后端接口好了。")
+	for _, m := range l.said("web", agBeta) {
+		if strings.Contains(m, "看一下") && strings.Contains(m, "assistant") {
+			t.Errorf("Beta woken by an inline <at>: %s", m)
+		}
+	}
 	var prof api.Profile
 	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/profile", nil, &prof)
 	if prof.Need != "" {
@@ -809,13 +832,53 @@ func TestAtWaitAgentHandoffAndButtons(t *testing.T) {
 	for _, m := range listRes.Data {
 		if m.Content == "后端接口好了。" && m.Data.Wait != nil {
 			foundHandoff = true
-			if m.Data.Wait.Text != "做前端" || len(m.Data.Wait.Targets) != 1 || m.Data.Wait.Targets[0].Kind != "agent" || m.Data.Wait.Targets[0].Name != "Beta" {
+			if w := m.Data.Wait; w.Text != "做前端" || len(w.Targets) != 1 || w.Targets[0].Kind != "agent" || w.Targets[0].Name != "Beta" || w.Targets[0].Woken == nil || !*w.Targets[0].Woken {
 				t.Fatalf("unexpected handoff WaitNote: %+v", m.Data.Wait)
 			}
 		}
+		if m.Content == "<at id=\""+ident.AgentOf(l.s.self, agBeta)+"\" name=\"Beta\"/> 看一下。" {
+			if w := m.Data.Wait; w == nil || len(w.Targets) != 1 || w.Targets[0].Name != "Gamma" || w.Targets[0].Woken == nil || *w.Targets[0].Woken {
+				t.Fatalf("not woken, as marked: %+v", m.Data.Wait)
+			}
+		}
 	}
+	// Alpha is told with its next input.
+	l.send("web", ch, api.Send{Text: "@Alpha next"})
+	l.waitSaid("web", agAlpha, "Gamma does not list you in its wake; it was not woken.")
 	if !foundHandoff {
 		t.Fatalf("handoff message with _data.wait not found in message.list: %+v", listRes.Data)
+	}
+
+	// Delta lists Alpha for words alone ("部署"), with a note: handed words without them, not
+	// woken; with them (a status tag on a line of its own after words with no stop, _data.text),
+	// woken, given the note, the tag gone from the words.
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", map[string]any{
+		"agent": api.AgentClaude, "cwd": atHost(l.work), "nick": "Delta",
+		"on": []api.Trigger{{Message: &api.MessageTrigger{From: []string{ident.AgentOf(l.s.self, agAlpha)}, Words: []string{"部署"}}, Text: "先看 CI"}},
+	}, &ms)
+	agDelta := ms.Members[len(ms.Members)-1].Session
+	l.idle(agAlpha)
+	l.wantSat(200, "agent-in:"+agAlpha, "message.create", map[string]any{"channel_id": ch, "_data": map[string]any{"text": "开始吧\n<at name=\"Delta\" wait=\"开始\"/>"}}, nil)
+	l.wantSat(200, "agent-in:"+agAlpha, "message.create", map[string]any{"channel_id": ch, "_data": map[string]any{"text": "可以部署了\n<at name=\"Delta\" wait=\"上线\"/>"}}, nil)
+	l.waitSaid("web", agDelta, "可以部署了", "[woken: ", "] 先看 CI")
+	for _, m := range l.said("web", agDelta) {
+		if strings.Contains(m, "开始吧</message>\n</channel>") {
+			t.Errorf("Delta woken without its words: %s", m)
+		}
+	}
+	listRes.Data = nil
+	l.wantSat(200, "web", "message.list", map[string]any{"channel_id": ch}, &listRes)
+	seen := map[string]bool{}
+	for _, m := range listRes.Data {
+		if m.Data.Wait != nil && len(m.Data.Wait.Targets) == 1 && m.Data.Wait.Targets[0].Name == "Delta" {
+			seen[m.Content] = *m.Data.Wait.Targets[0].Woken
+		}
+	}
+	if woken, ok := seen["开始吧"]; !ok || woken {
+		t.Errorf("without its words: %v", seen)
+	}
+	if woken, ok := seen["可以部署了"]; !ok || !woken {
+		t.Errorf("with its words: %v", seen)
 	}
 
 	// 2) Nameless <at wait="确认上线"/> + <button type="send|secret"> after Alice spoke:

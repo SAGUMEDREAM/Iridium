@@ -433,8 +433,13 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.TrimSpace(req.Text) != "":
 			// Invited with words (an agent bringing one in to work with: kumo, 2026-11-16): said
-			// by the one inviting, calling it, as any message there is.
-			if _, err := s.sendAs(ctx, c, s.fromOf(c, ""), ch, api.Send{Text: s.callWords(ch, id) + " " + req.Text}); err != nil {
+			// by the one inviting, calling it (a person), handing them to it (an agent), as any
+			// message there is.
+			text := s.callWords(ch, id) + " " + req.Text
+			if c.session != "" {
+				text = s.handWords(ch, id, req.Text)
+			}
+			if _, err := s.sendAs(ctx, c, s.fromOf(c, ""), ch, api.Send{Text: text}); err != nil {
 				// It is in all the same; the words were not said (409 behind: read, then say them).
 				s.logf("server: channel %s: the words for @%s: %v", ch, shown, err)
 				s.membersChanged()
@@ -568,17 +573,17 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 	}
 	// req.Nick: a new agent's own name; a session there was, its name in this channel
 	// (docs/channels.md "称呼").
-	m, err := channel.Member{}, s.ring(ch, ident.AgentOf(s.self, id), req.On)
 	nick := req.Nick
 	_, far := s.farOf(id)
 	if started {
 		// A new agent already received its name where it runs.
 		nick = ""
 	}
-	if err == nil {
-		s.ownCron(c, req.On, nil)
-		m, err = s.ch.Join(ch, id, req.On, nick, req.FromArchive)
+	if req.On == nil && !req.FromArchive {
+		req.On = s.makerOn(c, id)
 	}
+	s.ownCron(c, req.On, nil)
+	m, err := s.ch.Join(ch, id, req.On, nick, req.FromArchive)
 	if err != nil {
 		if started {
 			// Not in the channel after all: not started for it either.
@@ -1725,10 +1730,6 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.On != nil && was.Agent() {
 		s.ownCron(c, *p.On, was.On())
-		if err := s.ring(ch, was.Member, *p.On); err != nil {
-			s.memberFault(w, err)
-			return
-		}
 	}
 	now, err := s.ch.Change(ch, member, p.Nick, p.On, p.Approvers)
 	if err != nil {
@@ -2545,4 +2546,15 @@ func (s *Server) memberRestore(w http.ResponseWriter, r *http.Request) {
 // "@name" calls no one; docs/inputs.md "@").
 func (s *Server) callWords(ch, session string) string {
 	return satori.String([]satori.Element{satori.Tag("at", []string{"id", ident.AgentOf(s.self, session), "name", s.ch.ShownIn(ch, session)})})
+}
+
+// handWords are an agent's words text handed to the agent of session in channel ch: text, then
+// its status tag naming that agent (<at … wait="…"/>), the one way an agent wakes another
+// (docs/channels.md "唤醒"); its wait, text's first words.
+func (s *Server) handWords(ch, session, text string) string {
+	wait := strings.Join(strings.Fields(text), " ")
+	if r := []rune(wait); len(r) > 80 {
+		wait = string(r[:80]) + "…"
+	}
+	return text + "\n" + satori.String([]satori.Element{satori.Tag("at", []string{"id", ident.AgentOf(s.self, session), "name", s.ch.ShownIn(ch, session), "wait", wait})})
 }

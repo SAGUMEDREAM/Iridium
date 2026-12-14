@@ -228,12 +228,13 @@ func TestChannelAts(t *testing.T) {
 // An agent speaks in the channels its session is a member of (kumo, 2026-12-04): another
 // session's agent is refused, whoever its turn acts for, and told how to join; it joins by itself
 // (kumo, 2026-12-06: its turn a non-guest's); in, its words are its own (not the login's its turn
-// acts for, kumo 2026-11-21) and wake whom they name.
+// acts for, kumo 2026-11-21) and wake the agent its status tag names, one that lists it.
 func TestAgentSpeaksWhereItIs(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
+	first := l.agentOf(ch)
 	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude}, nil)
 	elsewhere := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "elsewhere"})
 	l.waitReply("web", elsewhere, "ok: elsewhere")
@@ -250,8 +251,10 @@ func TestAgentSpeaksWhereItIs(t *testing.T) {
 	if !slices.ContainsFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session == other }) || !ms.Joined {
 		t.Fatalf("joined: %+v", ms)
 	}
+	lists := onFrom(ident.AgentOf(l.s.self, other))
+	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, first), api.MemberPatch{On: &lists}, nil)
 	var sent []satori.Message
-	l.wantSat(200, as, "message.create", map[string]any{"channel_id": ch, "content": `<at name="claude"/> a letter`}, &sent)
+	l.wantSat(200, as, "message.create", map[string]any{"channel_id": ch, "_data": map[string]any{"text": "<at name=\"claude\"/> a letter\n<at name=\"claude\" wait=\"a letter\"/>"}}, &sent)
 	if len(sent) != 1 {
 		t.Fatalf("sent: %+v", sent)
 	}

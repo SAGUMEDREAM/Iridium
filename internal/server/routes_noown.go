@@ -19,7 +19,7 @@ import (
 // what was cleared. One that failed left the database as it was: the daemon starts all the same,
 // and tries again at its next start.
 func noOwn(cfg config.Config, m *session.Manager, logf func(string, ...any)) error {
-	d := store.OwnDefaults{Everyone: channel.Everyone, PersonRow: channel.PersonRow, AgentOn: channel.EncodeTriggers(channel.EveryoneOn)}
+	d := store.OwnDefaults{Everyone: channel.Everyone, PersonRow: channel.PersonRow, AgentOn: ownAgentOn}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	rowed, err := m.Rowed(ctx)

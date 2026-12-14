@@ -59,13 +59,15 @@ export const recvWords = (): RecvWords => ({ at: t("channel.recvAt"), all: t("ch
 
 /** What a receive set of channel may name, split into main (everyone, web logins, other agents)
  *  and apps (the Bots and Links, after them in WakeList). skip: the agent whose set it is (its
- *  member). */
-export function useRecvGroups(channel: string, skip?: string): RecvGroups {
+ *  member). wake: an agent's wake list (docs/channels.md "唤醒"): no everyone, the other agents
+ *  first, then the people, the one looking first. */
+export function useRecvGroups(channel: string, skip?: string, wake?: boolean): RecvGroups {
   const members = useMembers(channel);
   const split = splitRecvPeople(members?.apps ?? [], members?.logins ?? []);
   const loginFace = (l: RecvLogin) => <MemberFace member={l.entry} name={l.name} avatar={l.avatar} node={l.node} size={16} />;
-  const main: RecvOption[] = [{ entry: "*", label: t("channel.recvEveryone"), face: <UsersRound size={16} className="shrink-0 text-ink-2" /> }];
-  for (const l of split.webLogins) main.push({ entry: l.entry, label: l.name, face: loginFace(l) });
+  const people: RecvOption[] = split.webLogins.map((l) => ({ entry: l.entry, label: l.name, face: loginFace(l) }));
+  if (wake) people.sort((a, b) => Number(b.entry === members?.me) - Number(a.entry === members?.me));
+  const agents: RecvOption[] = [];
   for (const m of members?.members ?? []) {
     if (m.member === skip || who(m).kind !== "agent") continue;
     // One whose session is this Iridium's by its session's face, one of another's as its row
@@ -73,7 +75,7 @@ export function useRecvGroups(channel: string, skip?: string): RecvGroups {
     // is what it runs as), a node's channel's row's name (api.ts farMembers).
     const here = localSession(m);
     const agent = m.agent ?? "claude";
-    main.push({
+    agents.push({
       entry: m.member,
       label: `@${m.shown || m.nick || (m.session ? agentName(agent) : m.name || m.member)}`,
       face:
@@ -86,6 +88,7 @@ export function useRecvGroups(channel: string, skip?: string): RecvGroups {
         ),
     });
   }
+  const main: RecvOption[] = wake ? [...agents, ...people] : [{ entry: "*", label: t("channel.recvEveryone"), face: <UsersRound size={16} className="shrink-0 text-ink-2" /> }, ...people, ...agents];
   const apps: RecvApp[] = split.apps.map((a) => ({
     id: a.id,
     name: a.name,

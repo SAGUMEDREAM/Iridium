@@ -73,18 +73,32 @@ func TestRoute(t *testing.T) {
 	if d := Route("hello", []string{"s2", "zz"}, person, agents); wake(d) != "s2" || len(d.Named) != 1 {
 		t.Errorf("a person naming one: %+v", d)
 	}
-	// An agent: whom it names, or those subscribed to it ("*" is people alone); never itself.
-	if d := Route("done", nil, From{Member: "n1/agent:s1", Session: "s1"}, agents); wake(d) != "s3" {
-		t.Errorf("an agent speaking: %+v", d)
+	// An agent's words wake no agent, named or listed: only its status tag's target does
+	// (relay), where the target lists it.
+	for _, from := range []From{{Member: "n1/agent:s1", Session: "s1"}, {Member: "otae/agent:s9"}} {
+		if d := Route("done", []string{"s2", "s3"}, from, agents); wake(d) != "" || len(d.Named) != 0 {
+			t.Errorf("an agent speaking: %+v", d)
+		}
 	}
-	if d := Route("done", nil, From{Member: "n1/agent:s2", Session: "s2"}, agents); wake(d) != "" {
-		t.Errorf("an agent nobody follows: %+v", d)
+	// Lists: an entry of its own, "agent:*", or a message subscription of no one in particular;
+	// one with words only where the words have one of them; its text given back.
+	lists := func(a Agent, sender, text string) bool { _, ok := Lists(a, sender, text); return ok }
+	if !lists(agents[2], "n1/agent:s1", "done") || lists(agents[0], "n1/agent:s1", "done") || lists(agents[1], "n1/agent:s1", "done") {
+		t.Error("Lists")
 	}
-	if d := Route("done", nil, From{Member: "n1/agent:s1", Session: "s1", Quiet: true}, agents); wake(d) != "" {
-		t.Errorf("an agent on its way: %+v", d)
+	if !lists(ag("x", "x", []api.Trigger{{Message: &api.MessageTrigger{From: []string{"agent:*"}}}}), "otae/agent:s9", "done") ||
+		!lists(ag("y", "y", []api.Trigger{{Message: &api.MessageTrigger{}}}), "n1/agent:s1", "done") {
+		t.Error("Lists agent:* or anyone")
 	}
-	if d := Route("done", []string{"s2", "s1"}, From{Member: "n1/agent:s1", Session: "s1"}, agents); wake(d) != "s2" {
-		t.Errorf("an agent naming: %+v", d)
+	review := ag("r", "r", []api.Trigger{
+		{Message: &api.MessageTrigger{From: []string{"n1/agent:s1"}, Words: []string{"Review"}}, Text: "review it"},
+		{Message: &api.MessageTrigger{From: []string{"n1/agent:s1"}, Words: []string{"review"}}, Text: "review it"},
+	})
+	if texts, ok := Lists(review, "n1/agent:s1", "please REVIEW #3"); !ok || len(texts) != 1 || texts[0].Text != "review it" {
+		t.Errorf("Lists with words: %v %+v", ok, texts)
+	}
+	if lists(review, "n1/agent:s1", "done") || lists(review, "n1/agent:s2", "review") {
+		t.Error("Lists: words not said, or another sender")
 	}
 	if ValidNick("全体成员") || ValidNick("全体AGENT") {
 		t.Error("a reserved name taken as a nick")
@@ -113,19 +127,13 @@ func TestRoute(t *testing.T) {
 	}
 	anyAgent := []api.Trigger{{Message: &api.MessageTrigger{From: []string{"agent:*"}}}}
 	watchers := []Agent{ag("a", "a", anyAgent), ag("b", "b", of("*"))}
-	if d := Route("done", nil, From{Member: "n1/agent:c", Session: "c"}, watchers); strings.Join(d.Wake, " ") != "a" {
-		t.Errorf("another agent's words: %+v", d)
-	}
-	if d := Route("done", nil, From{Member: "n1/agent:a", Session: "a"}, watchers); len(d.Wake) != 0 {
-		t.Errorf("its own words: %+v", d)
-	}
 	if d := Route("hi", nil, From{Member: "n1/kumo"}, watchers); strings.Join(d.Wake, " ") != "b" {
 		t.Errorf("a person's words: %+v", d)
 	}
 }
 
 // A reaction goes to whom a message that names nobody would: those whose receive set has its
-// author; an agent's only to those subscribed to it, never to itself.
+// author; an agent's to none.
 func TestReacts(t *testing.T) {
 	agents := []Agent{ag("a", "a", of("*")), ag("b", "b", nil), ag("c", "c", of("n1/agent:a", "n1/kumo"))}
 	for _, tc := range []struct {
@@ -134,7 +142,7 @@ func TestReacts(t *testing.T) {
 	}{
 		{From{Member: "n1/kumo"}, "a c"},
 		{From{Member: "n1/bob"}, "a"},
-		{From{Member: "n1/agent:a", Session: "a"}, "c"},
+		{From{Member: "n1/agent:a", Session: "a"}, ""},
 		{From{Member: "n1/agent:c", Session: "c"}, ""},
 	} {
 		if got := strings.Join(Reacts(tc.from, agents), " "); got != tc.want {

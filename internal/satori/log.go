@@ -186,6 +186,41 @@ func (s *Service) memberOf(m channel.Message) *GuildMember {
 // (outside code) an element, as a mention is written in either (docs/inputs.md "@").
 func EscapeWords(text string) string { return escapeWords(text) }
 
+// wordsContent is plain words (message.create's _data.text) as content: as escapeWords, but a
+// line break between the words and an <at> kept as <br/>. Parse drops whitespace with a break at
+// either end of text (merge), which would join a status tag standing on a line of its own to the
+// words before it, and keep it in them (ExtractStatus).
+func wordsContent(text string) string {
+	parts := SplitAts(text)
+	if len(parts) == 1 {
+		return Escape(text)
+	}
+	const space = " \t\r\n"
+	breaks := func(ws string) string {
+		if n := strings.Count(ws, "\n"); n > 0 {
+			return strings.Repeat("<br/>", n)
+		}
+		return ws
+	}
+	for i, p := range parts {
+		if i%2 == 1 {
+			parts[i] = String(Parse(p))
+			continue
+		}
+		lead := len(p) - len(strings.TrimLeft(p, space))
+		trail := max(len(strings.TrimRight(p, space)), lead)
+		head, tail := p[:lead], p[trail:]
+		if i > 0 {
+			head = breaks(head)
+		}
+		if i < len(parts)-1 {
+			tail = breaks(tail)
+		}
+		parts[i] = head + Escape(p[lead:trail]) + tail
+	}
+	return strings.Join(parts, "")
+}
+
 func escapeWords(text string) string {
 	parts := SplitAts(text)
 	for i, p := range parts {

@@ -745,33 +745,26 @@ func (s *Server) validateBringIn(c caller, ch string, setup api.ChannelSetup) (*
 // doBringIn puts setup's agents into channel ch right after the words sent with them are written
 // (message.create's _data.members; kumo, 2026-12-13): each as POST …/members adds one, its line
 // said and guild-member-added told; one that cannot be started is said not to be in it, as a
-// channel made with it says (addOthers), and the words still go. What wakes one not said (on), as
-// the + panel has it: the channel's first agent in, the words of the one who brought it in
-// (makerOn); another, @ alone. The words are never changed to call one (kumo, 2026-12-08: "@pi 你好"
-// for "你好"): the first hears them by its on; another wakes only where they @ it. The words'
-// input id sent again (the page trying again) brings none in twice.
+// channel made with it says (addOthers), and the words still go. What wakes one not said (on):
+// the words of the one who brought it in (makerOn). The words are never changed to call one
+// (kumo, 2026-12-08: "@pi 你好" for "你好"): each hears them by its on. The words' input id sent
+// again (the page trying again) brings none in twice.
 func (s *Server) doBringIn(ctx context.Context, c caller, ch string, st *api.SessionState, setup api.ChannelSetup, input string) {
 	if input != "" {
 		if _, again := s.broughtIn.LoadOrStore(input, true); again {
 			return
 		}
 	}
-	lead := len(s.ch.Agents(ch)) == 0
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	for _, a := range setup.Agents {
-		if a.On == nil && lead {
-			a.On = s.makerOn(c)
-		}
 		err := s.memberNode(&a)
 		if err == nil {
 			_, _, err = s.inviteAgent(ctx, c, ch, st, a)
 		}
 		if err != nil {
 			s.notIn(c, ch, a, err)
-			continue
 		}
-		lead = false
 	}
 	s.membersChanged()
 }

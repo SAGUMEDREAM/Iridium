@@ -249,6 +249,8 @@ type fakeHost struct {
 	// input's.
 	turns    map[string]gate.Identity
 	statuses []string
+	// agents: a status tag's targets that are agents (ApplyTurnStatus), by name: woken or not.
+	agents map[string]bool
 }
 
 func (h *fakeHost) HasIR(string) bool                 { return true }
@@ -267,7 +269,13 @@ func (h *fakeHost) Far(id string) (string, bool) {
 }
 func (h *fakeHost) OwnName() string                         { return "here" }
 func (h *fakeHost) TriggerWords([]api.Trigger) string       { return "" }
-func (h *fakeHost) OnText([]api.Trigger) string             { return "" }
+func (h *fakeHost) OnText(ts []api.Trigger) string {
+	var b strings.Builder
+	for _, t := range ts {
+		b.WriteString("\n[woken] " + t.Text)
+	}
+	return b.String()
+}
 func (h *fakeHost) NoteInput(string, string, gate.Identity) {}
 func (h *fakeHost) UnnoteInput(string)                      {}
 func (h *fakeHost) CallBy(c session.Call, o *gate.Identity) session.Call {
@@ -305,7 +313,7 @@ func (h *fakeHost) NamesPerson(text string) bool {
 func (h *fakeHost) Spawned(string) *api.Spawned { return nil }
 func (h *fakeHost) TellIn(string, string) bool  { return true }
 func (h *fakeHost) ReadsChanged(string)                  {}
-func (h *fakeHost) ApplyTurnStatus(ch, sess string, st satori.TurnStatus) (*channel.WaitNote, []string) {
+func (h *fakeHost) ApplyTurnStatus(ch, sess, _, _ string, st satori.TurnStatus) (*channel.WaitNote, []string) {
 	to := ""
 	if len(st.Waits) > 0 {
 		to = st.Waits[0].Name
@@ -317,12 +325,18 @@ func (h *fakeHost) ApplyTurnStatus(ch, sess string, st satori.TurnStatus) (*chan
 		return nil, nil
 	}
 	var targets []channel.WaitWho
+	var wake []string
 	for _, w := range st.Waits {
-		if w.Name != "" {
+		if woken, ok := h.agents[w.Name]; ok {
+			targets = append(targets, channel.WaitWho{ID: testNode + "/agent:" + w.Name, Name: w.Name, Kind: "agent", Woken: &woken})
+			if woken {
+				wake = append(wake, w.Name)
+			}
+		} else if w.Name != "" {
 			targets = append(targets, channel.WaitWho{Name: w.Name, Kind: "person"})
 		}
 	}
-	return &channel.WaitNote{Text: st.Need, Targets: targets}, nil
+	return &channel.WaitNote{Text: st.Need, Targets: targets}, wake
 }
 func (h *fakeHost) FallbackWaitToHuman(ch, sess, need string) {
 	h.mu.Lock()

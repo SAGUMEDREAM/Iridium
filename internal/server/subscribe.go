@@ -18,19 +18,29 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/satori"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
-// makerOn is what a new channel's first agent is subscribed to: the words of whoever made it
-// (kumo, 2026-11-23), its login ("<self>/<login>" at the page, as the + panel's 仅自己): each of
-// this node's people is a person of its own. Made by no one (the host's ir with no login), every
-// person's. An agent that makes one acts for its turn's login. Never all of this node's people
-// ("<self>/*"): the page has no such choice.
-func (s *Server) makerOn(c caller) []api.Trigger {
-	from := s.readerOf(c)
+// makerOn is what wakes agent id brought into a channel by c, where nothing else is said
+// (docs/channels.md "唤醒"): the words of the person who brought it in, its login (an agent's
+// ir: its turn's login), and, brought in by an agent, that agent's status tag naming it. The
+// host's ir with no login: the host's Master's words. Never everyone ("*").
+func (s *Server) makerOn(c caller, id string) []api.Trigger {
+	var from []string
 	if c.Login == "" && (c.Host() || c.App == s.self || c.App == "") {
-		from = channel.Everyone
+		if m, err := s.st.AccessList(store.Host); err == nil && m.Master != "" {
+			from = append(from, m.Master)
+		}
+	} else {
+		from = append(from, s.readerOf(c))
 	}
-	return []api.Trigger{{Message: &api.MessageTrigger{From: []string{from}}}}
+	if c.session != "" && c.session != id {
+		from = append(from, ident.AgentOf(s.self, c.session))
+	}
+	if len(from) == 0 {
+		return []api.Trigger{}
+	}
+	return []api.Trigger{{Message: &api.MessageTrigger{From: from}}}
 }
 
 // onText is what the entries of an agent's on that woke it ask of it, a line each after what woke
@@ -154,72 +164,9 @@ func (s *Server) cronAgents(at time.Time) {
 	}
 }
 
-// ring refuses subscriptions on for agent member of channel ch that would close a ring of agents
-// alone (kumo, 2026-11-24: not allowed from the start, not warned of): each one's last words
-// waking the next, round to the first, no one having called anyone. An agent calls another by
-// naming it (@). A ring through a command is not this: its words name whom they wake (loops).
-// nil: none, or on is not a change of them (unknown channel).
-func (s *Server) ring(ch, member string, on []api.Trigger) error {
-	ms, err := s.ch.Named(ch)
-	if err != nil {
-		return nil
-	}
-	type node struct {
-		member, nick string
-		on           []api.Trigger
-	}
-	var nodes []node
-	first := -1
-	for _, m := range ms {
-		if !m.Agent() {
-			continue
-		}
-		n := node{member: m.Member, nick: m.Shown(), on: m.On()}
-		if m.Member == member {
-			n.on, first = on, len(nodes)
-		}
-		nodes = append(nodes, n)
-	}
-	if first < 0 {
-		// Not of the channel yet (it joins with these): what it would be there.
-		first = len(nodes)
-		nodes = append(nodes, node{member: member, nick: "it", on: on})
-	}
-	wakes := func(a, b node) bool {
-		return a.member != b.member && slices.ContainsFunc(b.on, func(t api.Trigger) bool {
-			return t.Message != nil && (len(t.Message.From) == 0 || deliver.Receives(t.Message.From, a.member))
-		})
-	}
-	seen := map[int]bool{}
-	var path []int
-	var walk func(i int) bool
-	walk = func(i int) bool {
-		path = append(path, i)
-		seen[i] = true
-		for j := range nodes {
-			if !wakes(nodes[i], nodes[j]) {
-				continue
-			}
-			if j == first || (!seen[j] && walk(j)) {
-				return true
-			}
-		}
-		path = path[:len(path)-1]
-		return false
-	}
-	if !walk(first) {
-		return nil
-	}
-	var names []string
-	for _, k := range path {
-		names = append(names, "@"+nodes[k].nick)
-	}
-	return fmt.Errorf("%w: a loop of agents waking each other by their last words alone: %s → %s; an agent calls another by naming it (@nick)", channel.ErrOn, strings.Join(names, " → "), names[0])
-}
-
-// loops are the rings of channel ch's subscriptions (warnings, a line each), those through
-// member first: an agent's last words that wake another whose words wake the first, a script
-// that names an agent whose words run it… Each goes round till MaxHops in a row.
+// loops are the rings of channel ch's subscriptions through a command (warnings, a line each),
+// those through member first: a script that names an agent whose words run it… Each goes round
+// till MaxHops in a row. An agent wakes another only by its status tag's target, not by its on.
 func (s *Server) loops(ch, member string) []string {
 	ms, err := s.ch.Named(ch)
 	if err != nil {
@@ -246,7 +193,7 @@ func (s *Server) loops(ch, member string) []string {
 		}
 	}
 	// wakes: what a's words set off of b. A script's words wake only whom they name; an agent's
-	// last words, whoever's message subscription they are for.
+	// last words, the scripts whose message subscription they are for.
 	wakes := func(a, b node) bool {
 		if a.member == b.member {
 			return false
@@ -255,7 +202,7 @@ func (s *Server) loops(ch, member string) []string {
 			id, _ := s.sessionOf(b.member)
 			return b.run == "" && slices.Contains(deliver.Called(a.run, agents), id)
 		}
-		return slices.ContainsFunc(b.on, func(t api.Trigger) bool {
+		return b.run != "" && slices.ContainsFunc(b.on, func(t api.Trigger) bool {
 			return t.Message != nil && (len(t.Message.From) == 0 || deliver.Receives(t.Message.From, a.member))
 		})
 	}
