@@ -53,7 +53,7 @@ function stubRO(width = 960) {
 const poolOf = (entries: { name: string; builtin?: boolean; reserved?: string; active?: boolean }[]) =>
   ({ entries, total: entries.length, active: entries.filter((e) => e.active).length, free: entries.filter((e) => !e.active).length }) as unknown as NamePool;
 
-test("drawHandIdentity: a role's reserved name while free, else a free name none reserves", () => {
+test("drawHandIdentity: a role's reserved name, else a free name none reserves", () => {
   const pool = poolOf([
     { name: "Aki", builtin: true, reserved: "前端" },
     { name: "Sora", builtin: true, active: true },
@@ -62,18 +62,15 @@ test("drawHandIdentity: a role's reserved name while free, else a free name none
   ]);
   const role = { id: "r1", name: "前端", agent: "claude", agentName: "Aki", color: "#c8393e" } as Role;
   expect(drawHandIdentity(pool, role, [])).toEqual({ nick: "Aki", color: "#c8393e" });
-  // Held by another card picked: a free name instead, never one reserved or held.
-  for (let i = 0; i < 20; i++) expect(["Mina", "Kuro"]).toContain(drawHandIdentity(pool, role, [{ nick: "aki" }]).nick);
-  // Held by an agent now: the same.
-  const held = { ...role, agentName: "Sora" };
-  for (let i = 0; i < 20; i++) expect(["Mina", "Kuro"]).toContain(drawHandIdentity(pool, held, []).nick);
+  // Its reserved name, never another drawn in its place (one held is not picked: the hand).
+  expect(drawHandIdentity(pool, { ...role, agentName: "Sora" }, []).nick).toBe("Sora");
   // No role: a free name and a preset colour none of the others has.
   const drawn = drawHandIdentity(pool, undefined, [{ nick: "Mina", color: "red" }]);
   expect(drawn.nick).toBe("Kuro");
   expect(drawn.color).toBeTruthy();
   expect(drawn.color).not.toBe("red");
   // None free: the role's colour alone.
-  expect(drawHandIdentity(poolOf([{ name: "Sora", active: true }]), role, [{ nick: "Aki" }])).toEqual({ color: "#c8393e" });
+  expect(drawHandIdentity(poolOf([{ name: "Sora", active: true }]), { ...role, agentName: undefined }, [{ nick: "Aki" }])).toEqual({ color: "#c8393e" });
 });
 
 test("handNameCandidates: none held, none another card reserves; its own name first, then the ones added, then a draw", () => {
@@ -232,7 +229,7 @@ test("picking a card gives it a free name at once; its name pill lists the free 
   }
 });
 
-test("a card whose reserved name an agent holds: 已占用, and picked, another name", async () => {
+test("a card whose reserved name an agent holds: 已占用, and it cannot be picked or sent", async () => {
   const restoreRO = stubRO(960);
   try {
     await drawHand(
@@ -249,16 +246,56 @@ test("a card whose reserved name an agent holds: 已占用, and picked, another 
     );
     const front = cardOf("Front");
     expect(front.parentElement!.querySelector("[data-card-held]")?.textContent).toBe(t("hand.held", { name: "Sora" }));
+    expect(front.disabled).toBe(true);
     expect(cardOf("Back").parentElement!.querySelector("[data-card-held]")).toBeNull();
     act(() => front.click());
-    expect(front.parentElement!.querySelector("[data-card-held]")).toBeNull();
-    expect(front.parentElement!.querySelector("[data-card-name]")!.textContent?.trim()).toBe("Mina");
+    expect(front.getAttribute("aria-pressed")).toBe("false");
+    expect(front.parentElement!.querySelector("[data-card-held]")?.textContent).toBe(t("hand.held", { name: "Sora" }));
+    expect(front.parentElement!.querySelector("[data-card-name]")).toBeNull();
     act(() => cardOf("Back").click());
     expect(cardOf("Back").parentElement!.querySelector("[data-card-name]")!.textContent?.trim()).toBe("Aki");
+    // Only Back is sent, with its own reserved name.
     const picks = takePicks("ch-held");
-    expect(picks.map((p) => p.body)).toEqual([expect.objectContaining({ role: "r1", nick: "Mina" }), expect.objectContaining({ role: "r2", nick: "Aki" })]);
+    expect(picks.map((p) => p.body)).toEqual([expect.objectContaining({ role: "r2", nick: "Aki" })]);
   } finally {
     dropPicks("ch-held");
+    restoreRO();
+  }
+});
+
+test("a generic card whose reserved name an agent holds: its chip 已占用, and it cannot be put on", async () => {
+  const restoreRO = stubRO(960);
+  try {
+    await drawHand(
+      "ch-generic-held",
+      [
+        { id: "g1", name: "Writer", agent: "" as Role["agent"], agentName: "Yuki" },
+        { id: "g2", name: "Editor", agent: "" as Role["agent"], agentName: "Kuro" },
+        { id: "r1", name: "Opus", agent: "claude", persona: "Plans.", used: 30 },
+      ],
+      poolOf([
+        { name: "Yuki", builtin: true, active: true, reserved: "Writer" },
+        { name: "Kuro", builtin: true, reserved: "Editor" },
+        { name: "Mina", builtin: true },
+      ]),
+    );
+    const kind = cardOf("Claude");
+    act(() => kind.click());
+    const pill = () => kind.parentElement!.querySelector<HTMLButtonElement>("[data-card-name]")!;
+    expect(pill().textContent?.trim()).toBe("Mina");
+    act(() => pill().click());
+    const held = host.querySelector<HTMLButtonElement>('[data-generic="g1"]')!;
+    expect(held.disabled).toBe(true);
+    expect(held.querySelector("[data-generic-held]")?.textContent).toBe(t("hand.held", { name: "Yuki" }));
+    act(() => held.click());
+    expect(held.getAttribute("aria-pressed")).toBe("false");
+    expect(pill().textContent?.trim()).toBe("Mina");
+    expect(host.querySelector('[data-generic="g2"]')!.querySelector("[data-generic-held]")).toBeNull();
+    const [card] = takePicks("ch-generic-held");
+    expect(card!.body.role).toBeUndefined();
+    expect(card!.body.nick).toBe("Mina");
+  } finally {
+    dropPicks("ch-generic-held");
     restoreRO();
   }
 });

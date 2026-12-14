@@ -16,7 +16,8 @@ import { Folder, LoaderCircle, Mail, Plus } from "lucide-react";
 import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, App, ChannelMembers, Login, NewMember, Role, Trigger } from "../../api/types.gen";
-import { agentsAt, useApps, useHostAccess, useMachines } from "../../data";
+import { agentsAt, canUseAll, useApps, useHostAccess, useMachines, useMe } from "../../data";
+import { namePoolQ } from "../../namepoolopen";
 import { FileBrowserHandle } from "../../filebrowser-trigger";
 import { t, useLang } from "../../i18n";
 import { MachineFace, type Machine } from "../../machines";
@@ -41,6 +42,7 @@ import { DraftModels, type Draft } from "./pick";
 import { ahead as figAhead } from "../../splash/engine";
 import { panelGone, point, unpoint, type Fig } from "../../splash/figure";
 import { dropPicks } from "./picks";
+import { GenericChips, genericHeld } from "./generics";
 
 /** A row pointed at or come to by the keys: the splash draws what it would add (splash/). */
 const pointing = (f: Fig) => ({ onPointerEnter: () => point(f), onFocus: () => point(f) });
@@ -113,18 +115,20 @@ export function useAdd(id: string, wake?: Wake, done?: () => void) {
     done?.();
     return p;
   };
-  /** who: the name said while it joins (a role's; a kind's own by default). cwd: optional place override. */
-  const add = (agent: Agent, model: string, effort: string, preset = "", as?: RoleAs, m?: Machine, attach = "", who?: string, cwd?: string) =>
-    put(who ?? agentName(agent), as ? `role:${as.role}` : m ? `${m.id}/${agent}` : agent, { ...(as ?? { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}) }), ...(attach ? { attach } : {}), ...(cwd ? { cwd } : {}) });
+  /** who: the name said while it joins (a role's; a kind's own by default). cwd: optional place override.
+   *  generic: a generic role card's id, put on the kind (its role, with the kind, model and effort). */
+  const add = (agent: Agent, model: string, effort: string, preset = "", as?: RoleAs, m?: Machine, attach = "", who?: string, cwd?: string, generic?: string) =>
+    put(who ?? agentName(agent), as ? `role:${as.role}` : m ? `${m.id}/${agent}` : agent, { ...(as ?? { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}), ...(generic ? { role: generic } : {}) }), ...(attach ? { attach } : {}), ...(cwd ? { cwd } : {}) });
   /** An agent another Iridium runs (docs/link.md "无转发"): login, what app shares here, with the
    *  model and effort picked of that Iridium's (Kind); its name its own to choose, as a local
    *  one's (docs/channels.md "称呼"); who: the name said while it joins (add's). as: as a role of
-   *  that Iridium's, of that kind (what roleStart gives; busy is then "far:<app>/role:<id>"). */
+   *  that Iridium's, of that kind (what roleStart gives; busy is then "far:<app>/role:<id>"). generic:
+   *  a generic role card's id of that Iridium's, put on the kind (add's). */
   // A channel made at a node's folder (addingAt): its agents from there go in that folder unless overridden.
-  const addFar = (app: string, login: string, who: string, model = "", effort = "", preset = "", attach = "", as?: RoleAs, cwd?: string) => {
+  const addFar = (app: string, login: string, who: string, model = "", effort = "", preset = "", attach = "", as?: RoleAs, cwd?: string, generic?: string) => {
     const at = addingAt(id);
     const place = cwd ?? (at?.node === app ? nodeArg(app, at.cwd) : undefined);
-    const pick = as ?? { ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}) };
+    const pick = as ?? { ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}), ...(generic ? { role: generic } : {}) };
     return put(who, as ? `far:${app}/role:${as.role}` : `far:${app}/${login}`, { node: app, agent: login as Agent, ...(place ? { cwd: place } : {}), ...pick, ...(attach ? { attach } : {}) }, () => {
       void qc.invalidateQueries({ queryKey: ["apps"] });
       void qc.invalidateQueries({ queryKey: ["roles"] });
@@ -163,12 +167,15 @@ export function AddAgents({ id, wake, setWake, done, tabs = [] }: { id: string; 
   const has = info?.filter((a) => !a.missing).map((a) => a.agent) ?? [];
   // The rows: the kinds it has, in the kinds' own order.
   const kinds = AGENTS.filter((k) => has.includes(k));
-  // The bound role cards; a generic one (no agent) is put on a kind's card in the empty channel's hand.
-  const roles = useRoles(farNode(id)).filter((r) => r.agent);
+  // The bound role cards a row each; the generic ones (no agent) put on a kind in its model menu (Kind).
+  const all = useRoles(farNode(id));
+  const roles = all.filter((r) => r.agent);
   const shown = roles;
+  const generics = all.filter((r) => !r.agent);
+  const pool = usePoolFor(farNode(id), isFar(id), generics);
   const { busy, add: rawAdd } = useAdd(id, wake, done);
-  const add: typeof rawAdd = (agent, model, effort, preset, as, m, attach, who, cwd) =>
-    rawAdd(agent, model, effort, preset, as, m, attach, who, cwd ?? localDir?.place);
+  const add: typeof rawAdd = (agent, model, effort, preset, as, m, attach, who, cwd, generic) =>
+    rawAdd(agent, model, effort, preset, as, m, attach, who, cwd ?? localDir?.place, generic);
   // The server holds the limit (agents an agent started don't count); its 409 says agent 已满.
   const off = busy !== null;
   // Iridium's key pointed at or pressed: one is about to be added, its kinds' models asked of its
@@ -227,7 +234,7 @@ export function AddAgents({ id, wake, setWake, done, tabs = [] }: { id: string; 
             ))}
             {shown.length > 0 && <div role="separator" className="mx-2.5 my-1 border-t border-(--edge)" />}
             {kinds.map((k, i) => (
-              <Kind key={k} id={id} k={k} m={to} i={shown.length + i} off={off} busy={busy === (to ? `${to.id}/${k}` : k)} add={add} {...waking} />
+              <Kind key={k} id={id} k={k} m={to} i={shown.length + i} off={off} busy={busy === (to ? `${to.id}/${k}` : k)} add={add} generics={generics} held={(g) => genericHeld(g, pool)} {...waking} />
             ))}
           </div>
         )}
@@ -384,11 +391,14 @@ export function AgentLocationRow({ channel, app, done }: { channel: string; app?
 export function FarRows({ id, app, logins, wake, setWake, done }: { id: string; app: App; logins: Login[]; done?: () => void } & Waking) {
   const ch = isFar(id) ? id : undefined;
   const kinds = farShared(app, logins).filter((l) => !!farKind(l));
-  const roles = useRoles(app.id, ch).filter((r) => r.agent);
+  const all = useRoles(app.id, ch);
+  const roles = all.filter((r) => r.agent);
+  const generics = all.filter((r) => !r.agent);
+  const pool = usePoolFor(app.id, false, generics);
   const farDir = useInviteDir(id, app.id);
   const { busy, add, addFar: rawAddFar } = useAdd(id, wake, done);
-  const addFar: typeof rawAddFar = (appId, login, who, model, effort, preset, attach, as, cwd) =>
-    rawAddFar(appId, login, who, model, effort, preset, attach, as, cwd ?? farDir?.place);
+  const addFar: typeof rawAddFar = (appId, login, who, model, effort, preset, attach, as, cwd, generic) =>
+    rawAddFar(appId, login, who, model, effort, preset, attach, as, cwd ?? farDir?.place, generic);
   const off = !app.far || busy !== null;
   useEffect(() => roles.forEach((r) => r.avatar && figAhead({ key: r.id, src: r.avatar })), [roles]);
   return (
@@ -410,10 +420,18 @@ export function FarRows({ id, app, logins, wake, setWake, done }: { id: string; 
       ))}
       {roles.length > 0 && kinds.length > 0 && <div role="separator" className="mx-2.5 my-1 border-t border-(--edge)" />}
       {kinds.map((l, i) => (
-        <Kind key={l.id} id={id} k={farKind(l)!} far={{ app, login: l, add: addFar }} i={roles.length + i} off={off} busy={busy === `far:${app.id}/${l.id}`} add={add} wake={wake} setWake={setWake} />
+        <Kind key={l.id} id={id} k={farKind(l)!} far={{ app, login: l, add: addFar }} i={roles.length + i} off={off} busy={busy === `far:${app.id}/${l.id}`} add={add} generics={generics} held={(g) => genericHeld(g, pool)} wake={wake} setWake={setWake} />
       ))}
     </>
   );
+}
+
+/** The name pool of node (none: this Iridium's), read while a generic card there has a reserved
+ *  name (its chip 已占用 while an agent holds it), by one who may read it (own: the channel's own
+ *  node, read as the hand reads it). */
+function usePoolFor(node: string | undefined, own: boolean, generics: readonly Role[]) {
+  const me = useMe().data;
+  return useQuery({ ...namePoolQ(node), enabled: (own || canUseAll(me)) && generics.some((g) => g.agentName) }).data;
 }
 
 /** What app (another Iridium) shares here that may be added: approved, no seat of the old way. */
@@ -436,7 +454,7 @@ function farFace(l: Login, size: number) {
  *  time its agent is started and asked, kumo 2026-12-01), a press waits for them and opens them as
  *  they come, never adding it as it is; known to be none (an agent that cannot say them), the name
  *  alone and a press adds it as it is. m: added at Iridium's computer (useAdd). */
-export function Kind({ id, k, m, far, i, off, busy, add, wake, setWake }: { id: string; k: Agent; m?: Machine; far?: Far; i: number; off: boolean; busy: boolean; add: ReturnType<typeof useAdd>["add"] } & Waking) {
+export function Kind({ id, k, m, far, i, off, busy, add, generics = [], held: gHeld = () => false, wake, setWake }: { id: string; k: Agent; m?: Machine; far?: Far; i: number; off: boolean; busy: boolean; add: ReturnType<typeof useAdd>["add"] } & Generics & Waking) {
   const pages = usePages();
   const held = useHeld();
   const qc = useQueryClient();
@@ -446,7 +464,12 @@ export function Kind({ id, k, m, far, i, off, busy, add, wake, setWake }: { id: 
   const [p, setP] = useState<{ model: string } & Draft>({ model: "" });
   const q = useQuery({ ...choicesQ(k, at), enabled: !far || !!far.app.far });
   const asked = q.data;
-  const shape = kindShape(asked, q.isFetching);
+  // With generic cards to put on it, a menu even with no models known.
+  const plainShape = kindShape(asked, q.isFetching);
+  const shape = plainShape === "plain" && generics.length ? "models" : plainShape;
+  // The generic card put on it (GenericChips), sent as its role.
+  const [g, setG] = useState<Role>();
+  const putG = (x: Role) => setG((cur) => (cur?.id === x.id ? undefined : x));
   // Pressed while its models were being asked for: they open as they come (or, none, it is added).
   const [wanted, setWanted] = useState(false);
   const { send } = draftDefault(asked);
@@ -456,8 +479,10 @@ export function Kind({ id, k, m, far, i, off, busy, add, wake, setWake }: { id: 
   // Its name: a kind's, or a role another Iridium shares; with the model a press of it uses.
   const base = far && !farKind(far.login) ? far.login.name : agentName(k);
   const named = far && !farKind(far.login) ? (draftDefault(asked).def ? `${base} · ${draftDefault(asked).def!.name}` : base) : draftName(k, asked);
-  const put = (model: string, eff: string, preset?: string, attach?: string) =>
-    far ? void far.add(far.app.id, far.login.id, base, model, eff, preset, attach) : void add(k, model, eff, preset, undefined, m, attach);
+  const put = (model: string, eff: string, preset?: string, attach?: string, gen = g) =>
+    far
+      ? void far.add(far.app.id, far.login.id, gen?.name ?? base, model, eff, preset, attach, undefined, undefined, gen?.id)
+      : void add(k, model, eff, preset, undefined, m, attach, gen?.name, undefined, gen?.id);
   const plain = () => put(p.model || send, draftEffort(asked, p.model || send, effort), p.preset, p.attach);
   useEffect(() => {
     if (!wanted || shape === "asking") return;
@@ -490,7 +515,7 @@ export function Kind({ id, k, m, far, i, off, busy, add, wake, setWake }: { id: 
     return (
       <Deeper row={row} title={base} i={i} popup="" disabled={off} opened={wanted && shape === "models"} wait={shape === "asking" ? () => setWanted(true) : undefined}>
         <Points fig={of} />
-        <KindPage k={k} at={at} add={(model, eff, preset, attach) => (put(model || send, draftEffort(asked, model || send, eff), preset, attach), pages.pop())} off={off} wake={wake} setWake={setWake} />
+        <KindPage k={k} at={at} add={(model, eff, preset, attach, gen) => (put(model || send, draftEffort(asked, model || send, eff), preset, attach, gen), pages.pop())} off={off} generics={generics} held={gHeld} wake={wake} setWake={setWake} />
       </Deeper>
     );
   if (shape === "plain")
@@ -514,6 +539,7 @@ export function Kind({ id, k, m, far, i, off, busy, add, wake, setWake }: { id: 
         <Menu.Positioner className="z-50" sideOffset={4} collisionPadding={8}>
           <Menu.Popup className={cn(POPUP, "flex max-h-[min(calc(560px*var(--s)),var(--available-height))] w-[min(calc(300px*var(--s)),calc(100vw-16px))] flex-col p-1.5")}>
             <DraftModels agent={k} at={at} model={p.model} effort={effort} preset={p.preset} attach={p.attach ?? ""} set={pick} />
+            <GenericRow generics={generics} on={g?.id} held={gHeld} put={putG} />
             <AddFoot add={plain} off={off} wake={wake} setWake={setWake} />
           </Menu.Popup>
         </Menu.Positioner>
@@ -532,14 +558,15 @@ export function kindShape(asked: AgentChoices | undefined, fetching: boolean): "
 
 /** A kind's models as the panel's page (the phone's layout: no menu beside the row): one picked
  *  adds it with that one (add), the effort set first. */
-function KindPage({ k, at, add, off, wake, setWake }: { k: Agent; at: At; add: (model: string, effort: string, preset?: string, attach?: string) => void; off: boolean } & Waking) {
+function KindPage({ k, at, add, off, generics = [], held = () => false, wake, setWake }: { k: Agent; at: At; add: (model: string, effort: string, preset?: string, attach?: string, generic?: Role) => void; off: boolean } & Generics & Waking) {
   const asked = useQuery(choicesQ(k, at)).data;
   const [p, setP] = useState<{ model: string } & Draft>({ model: "" });
+  const [g, setG] = useState<Role>();
   const level = (model: string) => p.effort ?? pickedEffort(asked, model);
   const effort = level(p.model);
   const pick = (x: Draft) => {
     if (x.model !== undefined) {
-      add(x.model, x.effort ?? level(x.model), p.preset, p.attach);
+      add(x.model, x.effort ?? level(x.model), p.preset, p.attach, g);
       return;
     }
     setP({ ...p, ...x });
@@ -547,12 +574,29 @@ function KindPage({ k, at, add, off, wake, setWake }: { k: Agent; at: At; add: (
   return (
     <>
       <DraftModels agent={k} at={at} model={p.model} effort={effort} preset={p.preset} attach={p.attach ?? ""} set={pick} />
-      <AddFoot add={() => add(p.model, effort, p.preset, p.attach)} off={off} wake={wake} setWake={setWake} />
+      <GenericRow generics={generics} on={g?.id} held={held} put={(x) => setG((cur) => (cur?.id === x.id ? undefined : x))} />
+      <AddFoot add={() => add(p.model, effort, p.preset, p.attach, g)} off={off} wake={wake} setWake={setWake} />
     </>
   );
 }
 
 type Waking = { wake: Wake; setWake: (w: Wake) => void };
+/** The generic role cards a kind's row may put on (GenericChips); held: one whose reserved name is held. */
+type Generics = { generics?: readonly Role[]; held?: (g: Role) => boolean };
+
+/** Under a kind's models: the generic role cards, a chip each (the hand's, GenericChips), the one
+ *  put on sent as its role with the kind, model and effort; a row that scrolls sideways. */
+function GenericRow({ generics, on, held, put }: { generics: readonly Role[]; on?: string; held: (g: Role) => boolean; put: (g: Role) => void }) {
+  if (!generics.length) return null;
+  return (
+    <>
+      <div role="separator" className="mx-2.5 my-1 shrink-0 border-t border-(--edge)" />
+      <div data-kind-generics="" className="no-bar flex shrink-0 items-center gap-1.5 overflow-x-auto px-1 py-1">
+        <GenericChips generics={generics} on={on} held={held} put={put} />
+      </div>
+    </>
+  );
+}
 const nextWake = (w: Wake) => WAKES[(WAKES.indexOf(w) + 1) % WAKES.length]!;
 /** "唤醒：仅 @ 时" (kumo, 2026-11-25: a colon after 唤醒). */
 const wakeLabel = (w: Wake) => t("wake.label", { w: t(`wake.${w}`) });

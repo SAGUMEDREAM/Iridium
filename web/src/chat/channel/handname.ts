@@ -21,15 +21,15 @@ function pickFreePreset(takenColors: ReadonlySet<string>): Color {
   return list[Math.floor(Math.random() * list.length)]!;
 }
 
-/** A card's name and colour as it is picked: its role's reserved name while no agent holds it and
- *  no other card picked has it, else a free name drawn at random; its colour the role's, else a
- *  preset none of the others picked has. */
+/** A card's name and colour as it is picked: its role's reserved name (a card whose reserved name
+ *  is held is not picked: hand.tsx), else a free name drawn at random; its colour the role's, else
+ *  a preset none of the others picked has. */
 export function drawHandIdentity(pool: NamePool | undefined, role: Role | undefined, otherPicked: readonly { nick?: string; color?: Color }[]): { nick?: string; color?: Color } {
   const taken = new Set(otherPicked.map((p) => norm(p.nick)).filter(Boolean));
   const takenColors = new Set(otherPicked.map((p) => norm(p.color)).filter(Boolean));
   const color = role?.color || pickFreePreset(takenColors);
   const own = role?.agentName?.trim();
-  if (own && !taken.has(norm(own)) && !nameHeld(pool, own)) return { nick: own, color };
+  if (own) return { nick: own, color };
   const free = freeNames(pool, undefined, taken);
   if (!free.length) return role?.color ? { color: role.color } : {};
   return { nick: free[Math.floor(Math.random() * free.length)]!.name, color };

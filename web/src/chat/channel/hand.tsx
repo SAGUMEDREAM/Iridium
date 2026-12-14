@@ -37,7 +37,7 @@ import { nodeArg } from "../../places";
 import { Crop } from "../../profile";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
-import { effortName, localRoleLists, farKindsUsedQ, farRolesQ, recentKindLists, recentKindsQ, RoleFace, roleModel, rolesBoardAhead, useRoles } from "../../roles";
+import { effortName, localRoleLists, farKindsUsedQ, farRolesQ, recentKindLists, recentKindsQ, roleModel, rolesBoardAhead, useRoles } from "../../roles";
 import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried, useList, useListRow, useSession } from "../../store";
@@ -46,6 +46,7 @@ import { agentName, AGENTS, cn, DialogPortal, fine, Logo, MenuPortal, PeerFace, 
 import { type At, choicesQ, draftDefault, draftEffort, HERE, knownModel, notePicked, pickedEffort } from "../choices";
 import { CardEffortLine, CardRunsLine, featKeys, nextPick, pickedKey, presetName, startKeys } from "../meters";
 import { addingAt, pressAdd } from "./adding";
+import { DRILL_CHIP, GenericChips, genericHeld } from "./generics";
 import { drawHandIdentity, handNameCandidates, moreNames, nameHeld } from "./handname";
 import { farAt, farKind, farShared, wakeOn } from "./invite";
 import { defaultFirst } from "./pick";
@@ -1036,8 +1037,8 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   };
 
   /** A generic role card put on the kind's card being named (or, put on already, taken off): its
-   *  label, face, colour and persona (the start's role), its reserved name while it is free. The
-   *  name of the one taken off, another drawn. */
+   *  label, face, colour and persona (the start's role), its reserved name (one whose reserved name
+   *  is held is not put on: GenericChips). The name of the one taken off, another drawn. */
   const putGeneric = (g: Role) => {
     if (!naming || !namingPicked) return;
     const { role: _, ...body } = namingPicked.body;
@@ -1045,11 +1046,8 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     const was = namingPicked.generic?.agentName?.toLowerCase();
     const own = off ? undefined : g.agentName?.trim();
     const nick =
-      own && !otherTakenNames.has(own.toLowerCase()) && !nameHeld(namingPool, own)
-        ? own
-        : was && body.nick?.toLowerCase() === was
-          ? drawHandIdentity(namingPool, undefined, [...otherTakenNames].map((n) => ({ nick: n }))).nick
-          : body.nick;
+      own ||
+      (was && body.nick?.toLowerCase() === was ? drawHandIdentity(namingPool, undefined, [...otherTakenNames].map((n) => ({ nick: n }))).nick : body.nick);
     repick(
       channel,
       off
@@ -1239,6 +1237,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
           onMore={moreNames(namingPool, namingOwn, otherTakenNames, NAMES) ? () => setNaming((cur) => (cur ? { ...cur, seed: cur.seed + 1 } : null)) : undefined}
           generics={namingGenerics}
           on={namingPicked?.generic?.id}
+          held={(g) => genericHeld(g, namingPool, otherTakenNames)}
           put={putGeneric}
         />
       ) : (
@@ -1310,7 +1309,7 @@ export function CardKey({
   on: boolean;
   phone: boolean;
   inRecommended?: boolean;
-  /** Its role's reserved name is held by an agent now: 已占用 till it is picked (with another name). */
+  /** Its role's reserved name is held by an agent now: 已占用, faint, not picked. */
   held?: boolean;
   near: () => void;
   press: (as: Card, pointer: boolean) => void;
@@ -1520,6 +1519,7 @@ export function CardKey({
         phone ? "h-45 w-35 p-3" : "h-53 w-41 p-3.5",
         CARD_TRANS,
         naming && "ring-2 ring-ink/35",
+        held && !on && "opacity-40",
         on
           ? "shadow-[0_6px_16px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]"
           : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] group-hover:shadow-[0_6px_16px_rgba(0,0,0,0.14),0_0_0_0.5px_var(--edge)]",
@@ -1530,6 +1530,7 @@ export function CardKey({
         data-card-pick=""
         aria-pressed={on}
         aria-label={title}
+        disabled={held && !on}
         onFocus={near}
         // A pointer's press leaves the keys where they were (the composer: Enter sends the cards),
         // and gives them to the composer if they were nowhere; a key's (Space, Enter) picks.
@@ -1728,7 +1729,6 @@ function MoreCard({ phone, channel, near, hue }: { phone: boolean; channel: stri
   );
 }
 
-const DRILL_CHIP = "g-press flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-edge bg-paper/90 px-3 text-[12.5px] font-medium text-ink-2 shadow-[0_1px_4px_rgba(0,0,0,0.06)] outline-none transition-colors hover:border-ink/20 hover:bg-paper hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:h-9";
 const DRILL_BACK = "g-press flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-fill-2 px-2.5 text-[12.5px] font-medium text-ink outline-none transition-colors hover:bg-fill-3 focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:h-9";
 
 function nameHue(name: string): number {
@@ -1791,8 +1791,9 @@ function NameHandCard({ entry, current, phone, onPick }: { entry: NamePoolEntry;
 }
 
 /** Under the hand while a card is named: back; 换一批 (another draw of the names, where there are
- *  more than shown); a kind's card's, the generic role cards to put on it (pressed again, taken off). */
-function HandNameBar({ onBack, onMore, generics, on, put }: { onBack: () => void; onMore?: () => void; generics: readonly Role[]; on?: string; put: (g: Role) => void }) {
+ *  more than shown); a kind's card's, the generic role cards to put on it (pressed again, taken off;
+ *  one whose reserved name is held, 已占用, not put on). */
+function HandNameBar({ onBack, onMore, generics, on, held, put }: { onBack: () => void; onMore?: () => void; generics: readonly Role[]; on?: string; held: (g: Role) => boolean; put: (g: Role) => void }) {
   return (
     <div data-hand-name-bar="" className="no-bar pointer-events-auto mt-3 flex max-w-full shrink-0 items-center gap-1.5 overflow-x-auto px-4 py-1">
       <button type="button" data-name-back="" onClick={onBack} className={DRILL_BACK}>
@@ -1805,20 +1806,7 @@ function HandNameBar({ onBack, onMore, generics, on, put }: { onBack: () => void
           <span>{t("hand.moreNames")}</span>
         </button>
       )}
-      {generics.map((g) => (
-        <button
-          key={g.id}
-          type="button"
-          data-generic={g.id}
-          aria-pressed={on === g.id}
-          onClick={() => put(g)}
-          className={cn(DRILL_CHIP, "pl-1.5", on === g.id && "border-ink/25 bg-paper text-ink shadow-[0_1px_5px_rgba(0,0,0,0.1)]")}
-        >
-          <RoleFace role={g} size={20} />
-          <span className="max-w-32 truncate">{g.name}</span>
-          {on === g.id && <Check size={13} strokeWidth={2.5} className="shrink-0" aria-hidden />}
-        </button>
-      ))}
+      <GenericChips generics={generics} on={on} held={held} put={put} />
     </div>
   );
 }

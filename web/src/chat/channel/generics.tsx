@@ -1,0 +1,42 @@
+// The generic role cards (no agent) as chips, put on a kind's card or row: the empty channel's hand
+// as a card is named (hand.tsx HandNameBar), and a kind's model menu in the + panel (invite.tsx Kind).
+import { Check } from "lucide-react";
+import type { NamePool, Role } from "../../api/types.gen";
+import { t } from "../../i18n";
+import { RoleFace } from "../../roles";
+import { cn } from "../../ui";
+import { nameHeld } from "./handname";
+
+/** A chip under the hand (HandNameBar, HandDrillBar) and of the generic cards. */
+export const DRILL_CHIP = "g-press flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-edge bg-paper/90 px-3 text-[12.5px] font-medium text-ink-2 shadow-[0_1px_4px_rgba(0,0,0,0.06)] outline-none transition-colors hover:border-ink/20 hover:bg-paper hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:h-9";
+
+/** A generic card whose reserved name an agent holds now (pool), or another card picked has
+ *  (taken, lower case): it cannot be put on. */
+export const genericHeld = (g: Role, pool: NamePool | undefined, taken: ReadonlySet<string> = new Set()) => {
+  const own = g.agentName?.trim();
+  return !!own && (nameHeld(pool, own) || taken.has(own.toLowerCase()));
+};
+
+/** The generic cards, a chip each: the one on (on) pressed, ticked; pressed, put (pressed again,
+ *  taken off). One whose reserved name is held (held): “X 已占用”, not pressed. */
+export function GenericChips({ generics, on, held, put }: { generics: readonly Role[]; on?: string; held: (g: Role) => boolean; put: (g: Role) => void }) {
+  return generics.map((g) => {
+    const taken = on !== g.id && held(g);
+    return (
+      <button
+        key={g.id}
+        type="button"
+        data-generic={g.id}
+        aria-pressed={on === g.id}
+        disabled={taken}
+        onClick={() => put(g)}
+        className={cn(DRILL_CHIP, "pl-1.5 disabled:cursor-default disabled:opacity-40", on === g.id && "border-ink/25 bg-paper text-ink shadow-[0_1px_5px_rgba(0,0,0,0.1)]")}
+      >
+        <RoleFace role={g} size={20} />
+        <span className="max-w-32 truncate">{g.name}</span>
+        {taken && <span data-generic-held="" className="max-w-24 truncate font-normal text-ink-3">{t("hand.held", { name: g.agentName!.trim() })}</span>}
+        {on === g.id && <Check size={13} strokeWidth={2.5} className="shrink-0" aria-hidden />}
+      </button>
+    );
+  });
+}

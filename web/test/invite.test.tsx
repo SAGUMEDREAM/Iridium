@@ -95,6 +95,32 @@ describe("adding one to a channel at another computer", () => {
   });
 });
 
+// A generic role card put on a kind's row (Kind's GenericRow): sent as its role, with the kind,
+// model and effort, as the empty channel's hand sends it; at another Iridium the same.
+describe("a generic card put on a kind", () => {
+  test("its body: agent, model, effort and role", async () => {
+    vi.spyOn(api, "members").mockResolvedValue({ channel: "c1", members: [] } as never);
+    const sent = vi.spyOn(api, "addMember").mockResolvedValue({ channel: "c1", members: [] } as never);
+    let adds!: ReturnType<typeof useAdd>;
+    function Probe() {
+      adds = useAdd("c1", "all");
+      return null;
+    }
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Probe />
+        </QueryClientProvider>,
+      ),
+    );
+    await act(async () => void (await adds.add("claude", "default", "high", "", undefined, undefined, "", "Writer", undefined, "g1")));
+    expect(sent.mock.calls[0]![1]).toMatchObject({ agent: "claude", model: "default", effort: "high", role: "g1" });
+    expect(sent.mock.calls[0]![1]).not.toHaveProperty("nick");
+    await act(async () => void (await adds.addFar("a1", "claude", "Writer", "default", "high", "", "", undefined, undefined, "g2")));
+    expect(sent.mock.calls[1]![1]).toMatchObject({ node: "a1", agent: "claude", model: "default", effort: "high", role: "g2" });
+  });
+});
+
 describe("AgentLocationRow and cwd override", () => {
   test("displays host:path, opens FileBrowser in pick mode, and forwards cwd on add", async () => {
     clearInviteDirs();

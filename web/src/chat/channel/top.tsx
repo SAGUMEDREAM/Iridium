@@ -10,7 +10,8 @@ import { Archive, Check, Plus, Users, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, farPeopleOf, rawPeople, setFarPeople } from "../../api/client";
 import type { Agent, ChannelMember, ChannelMembers, Login, Script, Viewer } from "../../api/types.gen";
-import { agentsAt, appsAt, isComputer, useApps, useAppsAt, useMe, useHostAccess } from "../../data";
+import { agentsAt, appsAt, canUseAll, isComputer, useApps, useAppsAt, useMe, useHostAccess } from "../../data";
+import { namePoolQ } from "../../namepoolopen";
 import { t, useLang } from "../../i18n";
 import { prefetchRoles } from "../../roles";
 import { useCarried, useList, useSession } from "../../store";
@@ -133,8 +134,11 @@ export function TopRight({ id }: { id: string }) {
   // A node's channel: what is added is that node's — its roles, kinds, Bots and linked Iridiums
   // (docs/link.md "对方 agent 的操作": 远端和本地一样).
   const far = isFar(id);
+  const pool = canUseAll(useMe().data);
   const ahead = () => {
     prefetchRoles(farNode(id));
+    // The names held (a generic card's chip 已占用 in a kind's menu: invite.tsx usePoolFor).
+    if (far || pool) void qc.prefetchQuery(namePoolQ(farNode(id)));
     if (far) void qc.prefetchQuery(agentsAt(id));
     prefetchChoices(qc, kinds, { channel: id });
     for (const m of members?.members ?? []) if (isAgent(m.member) && m.agent) prefetchChoices(qc, [m.agent as Agent], far ? { channel: id } : HERE);
@@ -145,6 +149,7 @@ export function TopRight({ id }: { id: string }) {
     for (const a of apps?.apps ?? [])
       if (a.type === "iridium" && a.far) {
         prefetchRoles(a.id, ch);
+        if (pool) void qc.prefetchQuery(namePoolQ(a.id));
         for (const l of farShared(a, apps?.logins ?? [])) {
           prefetchChoices(qc, ["link" as Agent], farAt(a.id, l.id, ch));
           // Its face too (kumo, 2026-12-06: four blank faces on a slow network): fetched ahead,
