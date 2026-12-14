@@ -464,9 +464,7 @@ export function Kind({ id, k, m, far, i, off, busy, add, generics = [], held: gH
   const [p, setP] = useState<{ model: string } & Draft>({ model: "" });
   const q = useQuery({ ...choicesQ(k, at), enabled: !far || !!far.app.far });
   const asked = q.data;
-  // With generic cards to put on it, a menu even with no models known.
-  const plainShape = kindShape(asked, q.isFetching);
-  const shape = plainShape === "plain" && generics.length ? "models" : plainShape;
+  const shape = kindShape(asked, q.isFetching);
   // The generic card put on it (GenericChips), sent as its role.
   const [g, setG] = useState<Role>();
   const putG = (x: Role) => setG((cur) => (cur?.id === x.id ? undefined : x));
