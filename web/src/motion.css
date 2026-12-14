@@ -37,6 +37,7 @@
   --popup-out: 100ms;
   --expand: 180ms;
   --collapse: 140ms;
+  --swipe-settle: 115ms;
   --dur-1: var(--fade); /* fade, press */
   --dur-2: var(--move); /* unfold, pop, fold */
   --dur-3: var(--move); /* slide, reorder */
@@ -222,13 +223,17 @@
 .g-reveal > * {
   min-height: 0;
 }
-.g-reveal[data-up] > * {
+.step-reveal {
+  --step-height: calc(7 * var(--spacing));
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
+  overflow: clip;
+  min-height: 0;
 }
-.g-reveal[data-up] > * > * {
-  flex-shrink: 0;
+.step-reveal:not([data-open]) { height: 0; }
+.step-reveal[data-up] { justify-content: flex-end; }
+@media (pointer: coarse) {
+  .step-reveal { --step-height: calc(9 * var(--spacing)); }
 }
 .g-reveal.g-snap,
 .g-reveal.g-snap > * {

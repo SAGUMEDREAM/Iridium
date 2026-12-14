@@ -8,11 +8,11 @@
 import { Menu } from "@base-ui/react/menu";
 import { Check } from "lucide-react";
 import { useRef, type CSSProperties, type ReactNode } from "react";
-import type { Color, Session } from "./api/types.gen";
+import type { Color, Session, SessionState } from "./api/types.gen";
 import { colorsOf, NO_GUILDS, useGuilds, type FolderColors } from "./guilds";
 import { t } from "./i18n";
 import { patchSessions } from "./pending";
-import { useListRow, useSession } from "./store";
+import { useRowField, useCarriedPick } from "./store";
 import { errText, toast } from "./toast";
 import { cn } from "./ui";
 import { isAgent, localSession, recordID, recordOf } from "./who";
@@ -39,9 +39,10 @@ export function sessionTags(s: Session, full = true): Tags | undefined {
  *  session, a guest's view, or another Iridium's agent). A person, nothing, none. */
 export function useAgentColor(a: { session: string; member: string; node?: string; person?: boolean } | undefined): Color | undefined {
   const here = a && !a.person ? localSession(a) : undefined;
-  const row = useListRow(here);
-  const st = useSession(a && !a.person ? (here ?? (a.member && isAgent(a.member) ? recordOf(a) : a.node && a.session ? recordID(a.session, a.node) : null)) : null);
-  return (row && !st?.node ? row.color : st?.color) || undefined;
+  const color = useRowField(here, (row) => row && (row.color ?? ""));
+  const id = a && !a.person ? (here ?? (a.member && isAgent(a.member) ? recordOf(a) : a.node && a.session ? recordID(a.session, a.node) : null)) : null;
+  return useCarriedPick<SessionState, Color | undefined>(id ? "session:" + id : null,
+    (st) => (color !== undefined && !st?.node ? color : st?.color) || undefined);
 }
 
 /** A menu's foot: a hairline, then the six colour dots in a row. One press tags it and shuts the

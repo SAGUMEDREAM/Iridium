@@ -88,6 +88,14 @@ export function useListRow(id: string | null | undefined): Session | undefined {
     () => undefined,
   );
 }
+/** Subscribe to one scalar field of a list row, including row removal. */
+export function useRowField<T extends string | number | boolean | undefined>(id: string | null | undefined, pick: (row: Session | undefined) => T): T {
+  return useSyncExternalStore(
+    id ? listen("list") : noop,
+    () => pick(id ? rowOf(id) : undefined),
+    () => pick(undefined),
+  );
+}
 /** pick of key's state (a string, a number, a boolean): drawn again as that changes, not as
  *  anything else of the state does. */
 export function useCarriedPick<T, V extends string | number | boolean | undefined>(key: string | null, pick: (v: T | undefined) => V): V {

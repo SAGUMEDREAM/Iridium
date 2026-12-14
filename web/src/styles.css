@@ -1431,37 +1431,17 @@ html[data-slicing="1"] * {
   }
 }
 
-/* Mobile session row swipe-to-reveal (swipe.tsx): native CSS Scroll Snap with a full-width row
-   column and auto-sized trailing action buttons; `overscroll-behavior: chain` chains excess
-   scroll into the parent list without rubber-banding the revealed action strip. */
+/* The row owns horizontal movement only. The list still pans vertically. */
 .swipe-reveal {
+  overflow: clip;
+  touch-action: pan-y pinch-zoom;
+}
+.swipe-track {
   display: grid;
   grid-template-columns: 100% max-content;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  overscroll-behavior: auto;
-  overscroll-behavior: chain;
-}
-@supports not (scrollbar-width: none) {
-  .swipe-reveal::-webkit-scrollbar {
-    display: none;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .swipe-reveal {
-    scroll-behavior: smooth;
-  }
 }
 .swipe-reveal-content {
   min-width: 0;
-  scroll-snap-align: start;
-  scroll-snap-stop: always;
-}
-.swipe-reveal-panel {
-  scroll-snap-align: end;
-  scroll-snap-stop: always;
 }
 @media (forced-colors: active) {
   .swipe-reveal-panel button {

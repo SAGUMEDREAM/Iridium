@@ -59,6 +59,19 @@ function mount(node: React.ReactElement) {
   };
 }
 
+function swipeLeft(row: HTMLElement) {
+  const panel = row.querySelector<HTMLElement>("[data-swipe-actions]")!;
+  Object.defineProperty(panel, "offsetWidth", { configurable: true, value: 150 });
+  act(() => {
+    const send = (name: string, x: number) => row.dispatchEvent(new PointerEvent(name, {
+      bubbles: true, pointerId: 1, pointerType: "touch", isPrimary: true, button: 0, clientX: x, clientY: 20,
+    }));
+    send("pointerdown", 200);
+    send("pointermove", 70);
+    send("pointerup", 70);
+  });
+}
+
 describe("sessionSwipeActions", () => {
   beforeEach(() => {
     resetPending();
@@ -209,19 +222,7 @@ describe("mobile SwipeRow integration", () => {
     const [row1, row2] = [...host.querySelectorAll<HTMLElement>("[data-swipe-row]")];
     expect(row1).toBeTruthy();
     expect(row2).toBeTruthy();
-    // happy-dom's scrollTo stub does not mutate scrollLeft; simulate native scrollTo completion.
-    const wireScrollTo = (el: HTMLElement) =>
-      vi.spyOn(el, "scrollTo").mockImplementation((arg?: ScrollToOptions | number) => {
-        el.scrollLeft = typeof arg === "number" ? arg : (arg?.left ?? 0);
-      });
-    const scrollTo1 = wireScrollTo(row1!);
-    wireScrollTo(row2!);
-
-    // Simulate swiping row1 open past half of the action panel.
-    act(() => {
-      row1!.scrollLeft = 140;
-      row1!.dispatchEvent(new Event("scrollend"));
-    });
+    swipeLeft(row1!);
     expect(row1!.hasAttribute("data-swipe-open")).toBe(true);
     for (const b of row1!.querySelectorAll<HTMLButtonElement>("[data-swipe-action]")) {
       expect(b.tabIndex).toBe(0);
@@ -234,23 +235,10 @@ describe("mobile SwipeRow integration", () => {
     });
     expect(onSelect).not.toHaveBeenCalled();
     expect(row1!.hasAttribute("data-swipe-open")).toBe(false);
-    expect(scrollTo1).toHaveBeenCalledWith({ left: 0, behavior: "smooth" });
-    expect(row1!.scrollLeft).toBe(0);
-
-    // Re-open row1, then open row2 -> row1 closes automatically.
-    act(() => {
-      row1!.dispatchEvent(new Event("pointerdown"));
-      row1!.scrollLeft = 140;
-      row1!.dispatchEvent(new Event("scrollend"));
-    });
+    swipeLeft(row1!);
     expect(row1!.hasAttribute("data-swipe-open")).toBe(true);
-    act(() => {
-      row2!.dispatchEvent(new Event("pointerdown"));
-      row2!.scrollLeft = 140;
-      row2!.dispatchEvent(new Event("scrollend"));
-    });
+    swipeLeft(row2!);
     expect(row1!.hasAttribute("data-swipe-open")).toBe(false);
-    expect(row1!.scrollLeft).toBe(0);
     expect(row2!.hasAttribute("data-swipe-open")).toBe(true);
 
     // Clicking Archive on row2 runs the archive patch without selecting the row.
@@ -285,16 +273,10 @@ describe("mobile SwipeRow integration", () => {
     const swipeRows = [...host.querySelectorAll<HTMLElement>("[data-swipe-row]")];
     expect(swipeRows.length).toBe(2);
     const needRow = swipeRows[0]!;
-    vi.spyOn(needRow, "scrollTo").mockImplementation((arg?: ScrollToOptions | number) => {
-      needRow.scrollLeft = typeof arg === "number" ? arg : (arg?.left ?? 0);
-    });
     const doneBtn = needRow.querySelector<HTMLButtonElement>('[data-swipe-action="done"]')!;
     expect(doneBtn).toBeTruthy();
 
-    act(() => {
-      needRow.scrollLeft = 140;
-      needRow.dispatchEvent(new Event("scrollend"));
-    });
+    swipeLeft(needRow);
     await act(async () => {
       doneBtn.click();
       await Promise.resolve();

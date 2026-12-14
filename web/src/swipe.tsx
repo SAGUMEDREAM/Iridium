@@ -1,8 +1,6 @@
-// Mobile session row swipe-to-reveal (native CSS Scroll Snap, no touchmove/pointermove hijacking):
-// wraps a row and its trailing action buttons in a two-column horizontal snap container (.swipe-reveal).
-// Only one row stays open at a time; tapping outside, scrolling the list, tapping the open row's
-// content, or activating an action closes it cleanly.
-import { useCallback, useEffect, useRef, useState, type FocusEvent, type MouseEvent, type ReactNode } from "react";
+// A mobile session row tracks horizontal touch movement. Vertical panning
+// and pinch zoom remain native. Only settling after release is animated.
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { t } from "./i18n";
 import { reduced } from "./motion";
 
@@ -29,8 +27,6 @@ type SwipeHandle = {
   close: (instant?: boolean) => void;
 };
 
-type SnapEvent = Event & { snapTargetInline?: Element | null };
-
 let active: SwipeHandle | null = null;
 let detach: (() => void) | null = null;
 
@@ -47,7 +43,8 @@ function unbind() {
 }
 
 function claim(handle: SwipeHandle) {
-  if (active && active !== handle) active.close();
+  if (active === handle) return;
+  active?.close(true);
   active = handle;
   unbind();
   const onPointerDown = (e: PointerEvent) => {
@@ -86,8 +83,8 @@ export function resetSwipe() {
   unbind();
 }
 
-/** Swipe-to-reveal wrapper for a mobile session row: column 1 is the row content (snaps start),
- *  column 2 is the trailing action strip (snaps end). */
+type Drag = { id: number; x: number; y: number; last: number; time: number; speed: number; start: number; width: number; moving: boolean };
+
 export function SwipeRow({
   flip,
   label,
@@ -105,139 +102,86 @@ export function SwipeRow({
   const [open, setOpen] = useState(false);
   const openRef = useRef(false);
   openRef.current = open;
-  const closingRef = useRef(false);
+  const drag = useRef<Drag | null>(null);
+  const handle = useRef<SwipeHandle | null>(null);
+  const suppress = useRef(false);
 
-  const handleRef = useRef<SwipeHandle | null>(null);
+  function translate(offset: number, animate = false) {
+    const track = contentRef.current;
+    if (!track) return;
+    track.style.transition = animate && !reduced() ? "transform var(--swipe-settle) var(--ease-out)" : "none";
+    track.style.transform = offset ? `translate3d(${-offset}px,0,0)` : "";
+  }
 
-  const commitOpen = useCallback((next: boolean) => {
-    if (openRef.current !== next) {
-      openRef.current = next;
-      setOpen(next);
-    }
-    const h = handleRef.current;
-    if (!h) return;
-    if (next) claim(h);
-    else release(h);
-  }, []);
-
-  const close = useCallback(
-    (instant = false) => {
-      const box = boxRef.current;
-      if (handleRef.current) release(handleRef.current);
-      if (openRef.current) {
-        openRef.current = false;
-        setOpen(false);
-      }
-      if (!box || box.scrollLeft <= 0) {
-        closingRef.current = false;
-        return;
-      }
-      if (instant || reduced() || typeof box.scrollTo !== "function") {
-        closingRef.current = false;
-        box.scrollLeft = 0;
-      } else {
-        closingRef.current = true;
-        box.scrollTo({ left: 0, behavior: "smooth" });
-      }
-    },
-    [],
-  );
+  function settle(next: boolean, instant = false) {
+    drag.current = null;
+    const h = handle.current;
+    if (h) next ? claim(h) : release(h);
+    openRef.current = next;
+    setOpen(next);
+    translate(next ? panelRef.current?.offsetWidth ?? 0 : 0, !instant);
+  }
 
   useEffect(() => {
-    const box = boxRef.current;
-    if (!box) return;
-    const handle: SwipeHandle = { el: box, close };
-    handleRef.current = handle;
-
-    const isPastHalf = () => {
-      const w = panelRef.current?.offsetWidth ?? 0;
-      return w > 0 ? box.scrollLeft >= w / 2 : box.scrollLeft > 24;
+    const box = boxRef.current!, panel = panelRef.current!;
+    const h = { el: box, close: (instant?: boolean) => settle(false, instant) };
+    handle.current = h;
+    // A horizontal fling can suppress the next tap even after the panel
+    // has settled. Cancel only the swipe we already claimed.
+    const moving = (event: TouchEvent) => {
+      if (drag.current?.moving && event.cancelable && event.touches.length === 1) event.preventDefault();
     };
-
-    const onPointerDown = () => {
-      closingRef.current = false;
-    };
-    box.addEventListener("pointerdown", onPointerDown, { passive: true });
-
-    if ("onscrollsnapchange" in HTMLElement.prototype) {
-      const onSnapChanging = (e: Event) => {
-        if (closingRef.current) return;
-        const target = (e as SnapEvent).snapTargetInline;
-        if (target === panelRef.current) claim(handle);
-      };
-      const onSnapChange = (e: Event) => {
-        closingRef.current = false;
-        const target = (e as SnapEvent).snapTargetInline;
-        commitOpen(target === panelRef.current);
-      };
-      box.addEventListener("scrollsnapchanging", onSnapChanging);
-      box.addEventListener("scrollsnapchange", onSnapChange);
-      return () => {
-        box.removeEventListener("pointerdown", onPointerDown);
-        box.removeEventListener("scrollsnapchanging", onSnapChanging);
-        box.removeEventListener("scrollsnapchange", onSnapChange);
-        release(handle);
-        handleRef.current = null;
-      };
-    }
-
-    // Fallback for browsers without Scroll Snap Events (Safari, Firefox): passive scroll + rAF +
-    // scrollend / short debounce timer to keep revealed state and action tabIndex synchronized.
-    let raf = 0;
-    let timer = 0;
-    const settle = () => {
-      clearTimeout(timer);
-      if (closingRef.current && box.scrollLeft <= 4) closingRef.current = false;
-      if (closingRef.current) {
-        closingRef.current = false;
-        commitOpen(false);
-        return;
-      }
-      commitOpen(isPastHalf());
-    };
-    const onScroll = () => {
-      if (closingRef.current) {
-        if (box.scrollLeft <= 4) closingRef.current = false;
-        clearTimeout(timer);
-        timer = window.setTimeout(settle, 100);
-        return;
-      }
-      if (!raf) {
-        raf = requestAnimationFrame(() => {
-          raf = 0;
-          if (!closingRef.current && box.scrollLeft > 4) claim(handle);
-        });
-      }
-      clearTimeout(timer);
-      timer = window.setTimeout(settle, 100);
-    };
-    box.addEventListener("scroll", onScroll, { passive: true });
-    box.addEventListener("scrollend", settle);
+    box.addEventListener("touchmove", moving, { passive: false });
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+      if (openRef.current && !drag.current) translate(panel.offsetWidth);
+    });
+    observer?.observe(panel);
     return () => {
-      if (raf) cancelAnimationFrame(raf);
-      clearTimeout(timer);
-      box.removeEventListener("pointerdown", onPointerDown);
-      box.removeEventListener("scroll", onScroll);
-      box.removeEventListener("scrollend", settle);
-      release(handle);
-      handleRef.current = null;
+      observer?.disconnect();
+      box.removeEventListener("touchmove", moving);
+      release(h);
+      handle.current = null;
     };
-  }, [close, commitOpen]);
+  }, []);
 
-  const onContentClickCapture = (e: MouseEvent) => {
-    if (!openRef.current && (closingRef.current || (boxRef.current?.scrollLeft ?? 0) <= 4)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    close();
-  };
+  function down(e: ReactPointerEvent<HTMLDivElement>) {
+    if (!e.isPrimary) return;
+    suppress.current = false;
+    if (e.pointerType === "mouse" || e.button !== 0) return;
+    const width = panelRef.current!.offsetWidth;
+    if (!width) return;
+    const transform = getComputedStyle(contentRef.current!).transform;
+    const start = transform && transform !== "none" ? -new DOMMatrixReadOnly(transform).m41 : 0;
+    // Interrupt a settling transition at its actual position.
+    translate(start);
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, last: e.clientX, time: e.timeStamp, speed: 0, start, width, moving: false };
+  }
 
-  // Tabbing back into the row content closes the revealed action panel without affecting pointers.
-  const onContentFocus = (e: FocusEvent) => {
-    if (!openRef.current) return;
-    if (e.target instanceof Element && e.target.matches(":focus-visible")) {
-      contentRef.current?.scrollIntoView({ block: "nearest", inline: "start" });
+  function move(e: ReactPointerEvent<HTMLDivElement>) {
+    const d = drag.current;
+    if (!d || e.pointerId !== d.id) return;
+    const dx = d.x - e.clientX;
+    if (!d.moving) {
+      if (Math.max(Math.abs(dx), Math.abs(d.y - e.clientY)) < 7) return;
+      if (Math.abs(dx) <= Math.abs(d.y - e.clientY) || (dx < 0 && !d.start)) return settle(openRef.current);
+      d.moving = suppress.current = true;
+      if (handle.current) claim(handle.current);
+      e.currentTarget.setPointerCapture?.(d.id);
     }
-  };
+    const dt = e.timeStamp - d.time;
+    if (dt > 0) d.speed = (d.last - e.clientX) / dt;
+    d.last = e.clientX;
+    d.time = e.timeStamp;
+    translate(Math.max(0, Math.min(d.width, d.start + dx)));
+  }
+
+  function end(e: ReactPointerEvent<HTMLDivElement>) {
+    const d = drag.current;
+    if (!d || e.pointerId !== d.id) return;
+    if (!d.moving || e.type === "pointercancel") return settle(openRef.current);
+    const speed = e.timeStamp - d.time < 80 ? d.speed : 0;
+    settle(Math.abs(speed) > 0.45 ? speed > 0 : d.start + d.x - e.clientX >= d.width / 2);
+  }
 
   return (
     <div
@@ -246,44 +190,62 @@ export function SwipeRow({
       data-swipe-row=""
       data-swipe-open={open || undefined}
       className="swipe-reveal -mx-2"
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onClickCapture={(e) => {
+        if (!suppress.current || !e.detail) return;
+        suppress.current = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
     >
-      <div
-        ref={contentRef}
-        className="swipe-reveal-content px-2"
-        onClickCapture={onContentClickCapture}
-        onFocus={onContentFocus}
-      >
-        {children}
-      </div>
-      <div
-        ref={panelRef}
-        role="group"
-        data-swipe-actions=""
-        aria-label={t("swipe.actions", { name: label })}
-        className="swipe-reveal-panel flex items-stretch py-0.5 pr-2 pl-1"
-      >
-        <div className="flex items-stretch overflow-hidden rounded-md">
-          {actions.map((act) => (
-            <button
-              key={act.key}
-              type="button"
-              tabIndex={open ? 0 : -1}
-              aria-label={`${act.label}: ${label}`}
-              data-swipe-action={act.key}
-              onClick={(e) => {
-                e.stopPropagation();
-                close(act.tone === "archive");
-                act.run();
-              }}
-              style={{ background: TONE_BG[act.tone], color: "var(--swipe-ink)" }}
-              className="g-press flex min-w-17.5 shrink-0 cursor-pointer flex-col items-center justify-center gap-1 px-2.5 text-[11px] leading-none font-medium whitespace-nowrap select-none active:brightness-90"
-            >
-              <span aria-hidden className="grid place-items-center">
-                {act.icon}
-              </span>
-              <span>{act.label}</span>
-            </button>
-          ))}
+      <div ref={contentRef} className="swipe-track">
+        <div
+          className="swipe-reveal-content px-2"
+          onClickCapture={(e) => {
+            if (!openRef.current) return;
+            e.preventDefault();
+            e.stopPropagation();
+            settle(false);
+          }}
+          onFocus={(e) => {
+            if (openRef.current && e.target.matches(":focus-visible")) settle(false);
+          }}
+        >
+          {children}
+        </div>
+        <div
+          ref={panelRef}
+          role="group"
+          data-swipe-actions=""
+          aria-label={t("swipe.actions", { name: label })}
+          className="swipe-reveal-panel flex items-stretch py-0.5 pr-2 pl-1"
+        >
+          <div className="flex items-stretch overflow-hidden rounded-md">
+            {actions.map((act) => (
+              <button
+                key={act.key}
+                type="button"
+                tabIndex={open ? 0 : -1}
+                aria-label={`${act.label}: ${label}`}
+                data-swipe-action={act.key}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  settle(false, act.tone === "archive");
+                  act.run();
+                }}
+                style={{ background: TONE_BG[act.tone], color: "var(--swipe-ink)" }}
+                className="g-press flex min-w-17.5 shrink-0 cursor-pointer flex-col items-center justify-center gap-1 px-2.5 text-[11px] leading-none font-medium whitespace-nowrap select-none active:brightness-90"
+              >
+                <span aria-hidden className="grid place-items-center">
+                  {act.icon}
+                </span>
+                <span>{act.label}</span>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     </div>

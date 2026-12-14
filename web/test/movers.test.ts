@@ -24,7 +24,8 @@ test("an animation made by script only where it is listed", () => {
   expect(using(/\.animate\(/)).toEqual([
     "chat/channel/jump.ts", // the message a quote went to, lit for a moment (colour only)
     "chat/longwords.tsx", // long words opened or folded: their own height
-    "motion.ts", // a row's keys sliding sideways (useGlide), a message sent rising in (pushIn, fadeIn)
+    "chat/work.tsx", // the visible travel of a work list, bounded by the pane
+    "motion.ts", // sliding keys and message arrival
     "moves.ts", // rows that change places
     "usage.tsx", // the usage panel's numbers
   ]);
@@ -53,6 +54,5 @@ test("a row's room opened or shut by CSS only where it is listed", () => {
     "chat/dispatched.tsx",
     "chat/react.tsx",
     "chat/said.tsx",
-    "chat/work.tsx", // an agent's work line, pressed: its steps open under it
   ]);
 });

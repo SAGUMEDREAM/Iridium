@@ -21,7 +21,7 @@ import { t, useLang } from "../../i18n";
 import { ModeMark, modeName } from "../../modes";
 import { PersonaEditor, PersonaRow } from "../../persona";
 import { Crop } from "../../profile";
-import { getCarried, setCarried, useList, useListRow, useSession } from "../../store";
+import { getCarried, setCarried, useList, useListRow, useSession, useRowField, useCarriedPick } from "../../store";
 import { errText, toast } from "../../toast";
 import { useHostAccess } from "../../data";
 import { Marked, sessionTags, TagDots, useAgentColor, type Tags } from "../../colors";
@@ -82,8 +82,11 @@ const nodeRec = (a: AgentRow) => (who(a.member).node && isAgent(a.member) ? reco
  *  the card waits for its state. The face can use the row meanwhile. */
 function useStatus(a: AgentRow): AgentRow["status"] | undefined {
   const rec = nodeRec(a);
-  const st = useSession(rec);
-  return st ? lampOf(st) : rec ? undefined : a.status;
+  const here = rec ? undefined : localSession(a);
+  const id = rec ?? here;
+  const live = useCarriedPick<LiveSession, AgentRow["status"] | undefined>(id ? "session:" + id : null, (st) => st && lampOf(st));
+  const listed = useRowField(live ? null : here, (row) => row && lampOf(row));
+  return live ?? listed ?? (rec ? undefined : a.status);
 }
 
 /** An agent's face beside what it said (the user, 2026-11-13): its harness's logo on a disc, its

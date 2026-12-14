@@ -22,10 +22,10 @@ import { useAhead } from "../../prefetch";
 import { useQueryClient } from "@tanstack/react-query";
 import { recordAhead, showRecord } from "../recordopen";
 import { PULL } from "../../sheet";
-import { getCarried, setCarried, useCarried, useConfirms, useList, useListRow, useSession } from "../../store";
+import { getCarried, setCarried, useCarried, useConfirms, useList, useListRow, useSession, useCarriedPick } from "../../store";
 import { also, carries, events, opened, type SatoriEvent } from "../../stream";
 import { errText, toast } from "../../toast";
-import { agentName, cn, lampOf, PHONE, PopSurface, ServerFace, useEver, useMedia } from "../../ui";
+import { agentName, cn, PHONE, PopSurface, ServerFace, useEver, useMedia } from "../../ui";
 import { Marked, useAgentColor } from "../../colors";
 import { useSecret } from "../../secrets";
 import { AskLine, Asks } from "../asks";
@@ -42,10 +42,10 @@ import { Assistant, Attached, clock, Compaction, EditedMark, Letter, Line, markD
 import { ShellRuns } from "../shell";
 import { chatLogoSize, useChatFace } from "../size";
 import { Stick, toEnd } from "../stick";
+import { ReplyActions } from "./actions";
 import { EntryJump, useEntryUnread } from "./entryjump";
 import { justMade } from "./adding";
 import { Hand } from "./hand";
-import { ReplyActions } from "./actions";
 import { isOpen, WorkLine } from "../work";
 import { agentRow, askQueue, atWords, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Did, type Msg, type Work, eventParts, eventBy, eventSelf, isEvent, personName, type EventWords } from "./lib";
 import { channelLog } from "./log";
@@ -305,7 +305,11 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   // Lend @ and record actions to the top bar's Members menu (top.tsx).
   useEffect(() => lendActs(id, { call: may ? call : undefined, record }), [id, may, record]);
   // Its members as words name them and as @ lists them (agents, people and apps: peers).
-  const { named: nicks, others: peopleRows } = useNamed({ channel: id, agents, members, may, call, record });
+  // Faces and usage controls subscribe independently of message bodies.
+  const identity = JSON.stringify(agents.map(({ status, ...rest }) => rest));
+  const rowAgents = useMemo(() => agents, [identity]);
+
+  const { named: nicks, others: peopleRows } = useNamed({ channel: id, agents: rowAgents, members, may, call, record });
 
   const [modelOpen, setModelOpen] = useState(false);
   const [modeOpen, setModeOpen] = useState(false);
@@ -375,10 +379,6 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
     const t = setTimeout(changed, Math.max(0, again) + 50);
     return () => clearTimeout(t);
   });
-  const bars = (session: string) => {
-    const a = agents.find((x) => x.session === session);
-    return a ? <AgentBars a={a} st={stateAt(session)} /> : null;
-  };
   // The message being answered (<quote>), over the composer till it is sent; its author named
   // at the composer's start, as QQ does (kumo, 2026-11-21): the @, not the quote, calls.
   // Kept over a load for a new build (keepover.ts), as the composer's words are.
@@ -628,8 +628,8 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
     return set;
   }, [log.msgs, hasPendingSend]);
   const withdraw = (n: number) => api.takeBack(id, String(n));
-  const latest = useRef({ who, call, quoting, editingMsg, quoted, bars, fold, old, jump, pending, withdraw });
-  latest.current = { who, call, quoting, editingMsg, quoted, bars, fold, old, jump, pending, withdraw };
+  const latest = useRef({ who, call, quoting, editingMsg, quoted, fold, old, jump, pending, withdraw });
+  latest.current = { who, call, quoting, editingMsg, quoted, fold, old, jump, pending, withdraw };
   const fx = useMemo(() => {
     const l = () => latest.current;
     return {
@@ -638,7 +638,6 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
       quoting: (m: Msg) => l().quoting(m),
       editing: (m: Msg) => l().editingMsg(m),
       quoted: (n: number) => l().quoted(n),
-      bars: (session: string) => l().bars(session),
       fold: (m: Msg) => l().fold(m),
       old: (m: Msg) => l().old(m),
       jump: (n: number) => l().jump(n),
@@ -646,15 +645,6 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
       withdraw: (n: number) => l().withdraw(n),
     };
   }, []);
-  const agentsSig = JSON.stringify(agents);
-  const rowAgents = useMemo(() => agents, [agentsSig]);
-  const barsSig = JSON.stringify(
-    agents.map((a) => {
-      const st = stateAt(a.session);
-      return st && [st.context, st.tokens, st.computer, st.live, st.model, st.pick, st.effort];
-    }),
-  );
-
   if (!s) {
     // A node's channel: gone once the node's rows were read without it.
     const gone = isFar(id) ? nodeRowsRead() && !row : lost && list !== undefined && !row;
@@ -683,7 +673,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
                 {(g) => (
                  <>
                   {g.mark !== undefined && <TimeMark at={g.mark} />}
-                  <GroupView g={g} channel={id} agents={rowAgents} who={fx.who} record={record} call={fx.call} may={may} quote={may ? fx.quoting : undefined} edit={may ? fx.editing : undefined} quoted={fx.quoted} bars={fx.bars} barsSig={barsSig} fold={fx.fold} old={fx.old} olds={olds} jump={fx.jump} wrote={log.wrote} born={log.born} hidden={hidden} pending={fx.pending} waits={may ? waits : undefined} activeActions={activeActions} withdraw={fx.withdraw} />
+                  <GroupView g={g} channel={id} agents={rowAgents} who={fx.who} record={record} call={fx.call} may={may} quote={may ? fx.quoting : undefined} edit={may ? fx.editing : undefined} quoted={fx.quoted} fold={fx.fold} old={fx.old} olds={olds} jump={fx.jump} wrote={log.wrote} born={log.born} hidden={hidden} pending={fx.pending} waits={may ? waits : undefined} activeActions={activeActions} withdraw={fx.withdraw} />
                   {/* In the gap under it, over nothing: coming late, it moves nothing (docs/前端设计规范.md). */}
                   {SHOW_READS && marks.has(g.key) && <ReadMarks readers={marks.get(g.key)!} agents={agents} />}
                  </>
@@ -966,7 +956,7 @@ function blockFor(m: Msg): Block {
  *  agents). wrote: the messages this page saw written, drawn so to their end and never folded of
  *  themselves. hidden: those whose count of what was done before them is the line of the one
  *  before (rows.ts doneBefore). */
-type GroupProps = { born?: Set<number>; fold?: (m: Msg) => boolean; old?: (m: Msg) => boolean; olds?: ReadonlySet<number>; jump?: (n: number) => void; g: Group<Sent>; channel: string; agents: AgentRow[]; who: Who; record: (session: string, name?: string) => void; call: (nick: string) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => { who: string; text: string } | undefined; bars: (session: string) => ReactNode; barsSig?: string; wrote?: ReadonlySet<number>; hidden?: ReadonlySet<number>; pending?: (x: Sent, bare: boolean) => ReactNode; waits?: ReadonlySet<number>; activeActions?: ReadonlySet<number>; withdraw?: (n: number) => Promise<unknown> };
+type GroupProps = { born?: Set<number>; fold?: (m: Msg) => boolean; old?: (m: Msg) => boolean; olds?: ReadonlySet<number>; jump?: (n: number) => void; g: Group<Sent>; channel: string; agents: AgentRow[]; who: Who; record: (session: string, name?: string) => void; call: (nick: string) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => { who: string; text: string } | undefined; bars?: (session: string) => ReactNode; wrote?: ReadonlySet<number>; hidden?: ReadonlySet<number>; pending?: (x: Sent, bare: boolean) => ReactNode; waits?: ReadonlySet<number>; activeActions?: ReadonlySet<number>; withdraw?: (n: number) => Promise<unknown> };
 
 /** Whether a group draws the same: its rows the same messages (the log keeps a message not changed
  *  the same object), the sets it reads saying the same of its messages, the rest the same values.
@@ -996,6 +986,15 @@ const goes = (g: Group<Sent>) => g.lines.length > 0 && g.lines.every((l) => !!l.
  *  same ones, under the same head and time. */
 const sameRow = (a: Group<Sent>, b: Group<Sent>) => a.key === b.key && a.author === b.author && a.bare === b.bare && a.mark === b.mark && a.lines.length === b.lines.length && a.lines.every((x, i) => x.key === b.lines[i]!.key && x.m === b.lines[i]!.m && x.sent === b.lines[i]!.sent);
 
+function MessageBars({ a, remote, can }: { a: AgentRow; remote: string | null; can: Can }) {
+  const st = useSession(remote ?? a.session);
+  // Status and queue updates leave the meter subtree untouched.
+  return useMemo(
+    () => remote && !st ? null : <AgentBars a={a} st={st} can={remote ? can : CAN_ALL} />,
+    [a, remote, can, st?.id, st?.node, st?.agent, st?.computer, st?.live, st?.model, st?.pick, st?.models, st?.context, st?.tokens],
+  );
+}
+
 const arriving = new WeakSet<Sent>();
 
 export const GroupView = memo(function GroupView({ g, channel, agents, who, record, call, may, quote, edit, quoted, bars, fold, old, jump, wrote, born, hidden, pending, waits, activeActions, withdraw }: GroupProps) {
@@ -1005,10 +1004,12 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   // another Iridium's (who.ts) has none here: its session is there.
   const here = a?.kind === "agent" ? localSession(agentID(a)) : undefined;
   const far = a?.kind === "agent" && here === undefined;
-  const listed = useListRow(here);
+  const now = !far && a?.kind === "agent" ? agents.find((x) => x.session === a.session) : undefined;
+  const listed = useListRow(now ? undefined : here);
   // Another Iridium's: its state as its node gives it (chats.ts nodeStateAhead, asked with the
   // channel's first screen), carried as this one's are.
-  const nodeSt = useSession(far && a.node ? recordID(a.session, a.node) : null);
+  const remote = far && a.node ? recordID(a.session, a.node) : null;
+  const remoteAgent = useCarriedPick<LiveSession, LiveSession["agent"] | undefined>(remote ? "session:" + remote : null, (st) => st?.agent);
   const color = useAgentColor(a?.kind === "agent" ? { session: a.session, member: agentID(a), node: a.node } : undefined);
   const msgs = g.lines.flatMap((l) => (l.m ? [l.m] : []));
   // The channel's events (and a line of no one's), drawn by their kind, whoever did them.
@@ -1031,10 +1032,9 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
       </Run>
     );
   if (a.kind === "script") return <ScriptGroup msgs={msgs} bare={g.bare} channel={channel} quote={quote} quoted={quoted} old={old} jump={jump} />;
-  const now = far ? undefined : agents.find((x) => x.session === a.session);
   // Another Iridium's: its row as its message says it, drawn by the same face, card and line as
   // this one's, what may be done with it here what its node gives (who.ts canOf, CAN_NODE).
-  const row: AgentRow | undefined = now ?? (far ? { session: a.session, member: agentID(a), agent: a.agent ?? nodeSt?.agent ?? ("" as AgentRow["agent"]), nick: a.nick, name: a.name, status: nodeSt ? lampOf(nodeSt) : "idle", on: [], ...(a.avatar ? { avatar: a.avatar } : {}), ...(a.node ? { node: a.node } : {}) } : undefined);
+  const row: AgentRow | undefined = now ?? (far ? { session: a.session, member: agentID(a), agent: a.agent ?? remoteAgent ?? ("" as AgentRow["agent"]), nick: a.nick, name: a.name, status: "idle", on: [], ...(a.avatar ? { avatar: a.avatar } : {}), ...(a.node ? { node: a.node } : {}) } : undefined);
   const can = canOf({ member: agentID(a), node: a.node });
   // One no longer in the channel, or an outsider writing via ir: its harness as the list has it.
   const agent = now?.agent ?? listed?.agent;
@@ -1062,7 +1062,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
               two turns, a limit hit), what its message says it ran as, not the bare kind: the
               line shortened and the row jumped (kumo, 2026-11-25). */}
             {now?.name && !(a.name && a.name.length > now.name.length && now.name === agentName(now.agent)) ? now.name : a.name}</span>
-          {now ? bars(now.session) : far && row && nodeSt && can.lamp && <AgentBars a={row} st={nodeSt} can={can} />}
+          {now && bars ? bars(now.session) : row && (now || (remote && can.lamp)) && <MessageBars a={row} remote={remote} can={can} />}
           <When time={msgs[0]?.time} n={msgs[0]?.n} lead />
         </div>
         {msgs.map((m) => {

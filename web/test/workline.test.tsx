@@ -149,7 +149,7 @@ test("folded work opens and filters synchronously without fetching details; a ro
   expect(rows()).toHaveLength(1);
   act(() => press(filter));
   expect(key.getAttribute("aria-expanded")).toBe("false");
-  expect(rows()).toHaveLength(1); // Preserve the filtered rows throughout the closing animation.
+  expect(rows()).toHaveLength(0);
   act(() => press(key));
   expect(rows()).toHaveLength(2);
   // Let any requests scheduled by the group controls start before touching a row.

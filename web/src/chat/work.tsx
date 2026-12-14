@@ -5,19 +5,20 @@
 // did before them (<iridium:activity>) is the same line. Pressed, the steps open under it in place,
 // one a row, read from the agent's own record over the lines the work spans; a step pressed, its
 // card (input, output, diff) from that row. Which lines are open is kept in this browser.
+import { flushSync } from "react-dom";
 import { Popover } from "@base-ui/react/popover";
 import { ChevronRight, FoldVertical, Image as ImageIcon, Plug } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type MouseEvent, type ReactNode, type RefObject } from "react";
 import type { Block, SessionState } from "../api/types.gen";
 import { useHostAccess } from "../data";
-import { motion } from "../motion";
+import { motion, reduced } from "../motion";
 import { ahead, useAhead } from "../prefetch";
 import { toast } from "../toast";
 import { heldStep, readStep, waitOpen } from "./recordopen";
 import { CAN_ALL, type Can } from "../who";
 import { useCarriedPick, useListRow } from "../store";
 import { t, useLang } from "../i18n";
-import { cn, keep, kept, PopSurface, useEver } from "../ui";
+import { cn, keep, kept, PopSurface } from "../ui";
 import { useAway, Where } from "./away";
 import type { AwayPlace } from "./awayof";
 import type { Did, Work } from "./channel/lib";
@@ -29,16 +30,9 @@ import { Pictures } from "./pictures";
 import { DiffStat, KindIcon, lasted, overIt, overRow, ROW, STEP_POP, STEP_POP_MAX, StepCard, StepLine, ThinkingLine, tok, took, tookOf, type Over } from "./said";
 export { overRow, STEP_POP, type Over };
 import { allStepsOf, readSteps, spanBlocks, spanBrief, spanSub, spanWhole, stepsOf } from "./spans";
-import { anchorWork } from "./stick";
+import { anchorWork, trackFold, workBottom } from "./stick";
 
 export { allStepsOf, readSteps, stepsOf };
-
-/** Reveal transition duration scaled by row count: short lists stay at --move (220ms),
- *  while very long tool lists open and close at a readable pace (capped at 600ms). */
-export function revealDuration(rows: number, base = 220): number {
-  if (rows <= 6) return base;
-  return Math.min(600, Math.round(base + 48 * (Math.sqrt(rows) - Math.sqrt(6))));
-}
 
 /** A compaction as one of the line's steps (kumo, 2026-11-26: a tool's row with its icon, each
  *  agent's own, not a rule across the channel): going on, the seconds so far, counted from when it
@@ -378,7 +372,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
     intent.current++;
     setCard((c) => c && { ...c, open: false });
     const stays = open && to && !sameOnly(to, only);
-    if (reveal.current) anchorWork(reveal.current, !open);
+    if (!stays && reveal.current) anchorWork(reveal.current, !open);
     // Keep the same rows until the fold has closed.
     if (!open || stays) setOnly(to);
     if (!stays) setOpen(channel, n, !open);
@@ -575,15 +569,113 @@ const aside = (el: Element) => ({
   },
 });
 
+/** The scroll pane is the only scroll container. Keep an extra pane on
+ *  either side, reserving exactly one row for each step outside it. */
+function useStepWindow(reveal: RefObject<HTMLDivElement | null>, count: number, open: boolean) {
+  const [range, setRange] = useState({ first: 0, end: 0 });
+  const current = useRef(range);
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const root = reveal.current, body = list.current;
+    if (!open || !root || !body) return;
+    const pane = root.closest<HTMLElement>('[role="log"]');
+    const footer = root.querySelector<HTMLElement>("[data-collapse]");
+    const measure = (initial: boolean) => {
+      const height = footer?.getBoundingClientRect().height || 28;
+      const size = pane?.clientHeight || window.innerHeight || 800;
+      const rows = Math.ceil(size / height) + 1;
+      const bottom = workBottom(root);
+      const top = pane?.getBoundingClientRect().top ?? 0;
+      // A scroll event can precede ResizeObserver on the final frame, when
+      // the full height replaces the clipped height. Use the pinned edge.
+      let offset = bottom === undefined ? top - body.getBoundingClientRect().top : top - bottom + body.getBoundingClientRect().height + height;
+      // Expanded pictures have their own height in addition to their step.
+      for (const picture of body.querySelectorAll<HTMLElement>("[data-step-pictures]")) {
+        const box = picture.getBoundingClientRect();
+        offset -= Math.max(0, Math.min(box.height, top - box.top));
+      }
+      const at = Math.floor(offset / height);
+      const first = Math.max(0, Math.min(count, at - rows));
+      const end = Math.min(count, Math.max(0, at + rows * 2));
+      const was = current.current;
+      if (was.first === first && was.end === end) return;
+      if (!initial && was.first <= Math.max(0, at - rows / 2) && was.end >= Math.min(count, at + rows * 1.5)) return;
+      current.current = { first, end };
+      if (initial) setRange(current.current);
+      else flushSync(() => setRange(current.current));
+    };
+    measure(true);
+    const update = () => measure(false);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(body);
+    if (pane) observer?.observe(pane);
+    const scroller = pane ?? window;
+    scroller.addEventListener("scroll", update, { passive: true });
+    return () => {
+      observer?.disconnect();
+      scroller.removeEventListener("scroll", update);
+    };
+  }, [open, count, reveal]);
+  return { list, ...range };
+}
+
+/** Commit the full extent at rest. While opening or closing, only the
+ *  visible travel matters. The far end can change outside the viewport. */
+function useStepReveal(ref: RefObject<HTMLDivElement | null>, open: boolean) {
+  const [retained, retain] = useState(open);
+  const previous = useRef(open);
+  const running = useRef<Animation | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || previous.current === open) return;
+    previous.current = open;
+    const pane = el.closest<HTMLElement>('[role="log"]');
+    const extent = pane?.clientHeight || window.innerHeight;
+    const from = running.current ? el.getBoundingClientRect().height : open ? 0 : extent;
+    running.current?.cancel();
+    running.current = null;
+    const height = Math.min(extent, el.firstElementChild?.getBoundingClientRect().height ?? 0);
+    const to = open ? height : 0;
+    if (open) retain(true);
+    if (!el.animate || !height || reduced() || from === to) {
+      retain(open);
+      return;
+    }
+    const start = Math.min(from, height);
+    const a = el.animate([{ height: start + "px" }, { height: to + "px" }], {
+      duration: motion.fold(open), easing: motion.ease("out"),
+    });
+    running.current = a;
+    trackFold(el, a);
+    const finish = () => {
+      if (running.current !== a) return;
+      running.current = null;
+      retain(open);
+    };
+    void a.finished.then(finish, finish);
+  }, [ref, open]);
+  useLayoutEffect(() => () => {
+    const a = running.current;
+    running.current = null;
+    a?.cancel();
+  }, []);
+  return open || retained;
+}
+
 /** The steps under a line, opened in place: a row each, all of them, none scrolled in the list
  *  itself. A row pressed: its card out of the row; pressed again, or a press elsewhere, puts it away. */
 function StepList({ reveal, session, cwd, steps, live, held, only, open, reserve, card, setCard, stepKey, warm, shut }: { reveal: RefObject<HTMLDivElement | null>; session: string; cwd?: string; steps?: Step[]; live?: string; held?: string; only: Only | null; open: boolean; reserve: number; card: Card | null; setCard: (c: Card | null) => void; stepKey: (step: Step) => ButtonHTMLAttributes<HTMLButtonElement>; warm?: (step: Step) => Promise<unknown>; shut: () => void }) {
   const list = useMemo(() => (only ? steps?.filter((s) => isOnly(s, only)) : steps) ?? [], [steps, only]);
   const missing = !only && reserve > list.length ? reserve - list.length : 0;
-  // Made as it is first opened.
-  const ever = useEver(open);
-  const byAt = useRef(new Map<string, Step>());
-  byAt.current = new Map(list.map((s) => [s.at, s]));
+  const mounted = useStepReveal(reveal, open);
+  const { list: body, first, end } = useStepWindow(reveal, list.length + missing, open);
+  const [pictures, setPictures] = useState<Set<string>>(() => new Set());
+  const togglePictures = (at: string) => setPictures((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(at)) next.add(at);
+    return next;
+  });
+  const byAt = useMemo(() => new Map(list.map((s) => [s.at, s])), [list]);
   const inView = useRef<string[]>([]);
   const warmed = useRef(new Set<string>());
   const [warmTick, setWarmTick] = useState(0);
@@ -593,7 +685,7 @@ function StepList({ reveal, session, cwd, steps, live, held, only, open, reserve
   }, [session]);
   useEffect(() => {
     const root = reveal.current;
-    if (!open || !ever || !warm || !root || typeof IntersectionObserver === "undefined") return;
+    if (!open || !mounted || !warm || !root || typeof IntersectionObserver === "undefined") return;
     const io = new IntersectionObserver((entries) => {
       let added = false;
       for (const e of entries) {
@@ -612,52 +704,66 @@ function StepList({ reveal, session, cwd, steps, live, held, only, open, reserve
       if (!warmed.current.has(el.dataset.stepRow ?? "")) io.observe(el);
     });
     return () => io.disconnect();
-  }, [open, ever, list.length, only?.name, only?.cmd, only?.image, only?.failed]);
+  }, [open, mounted, first, end, list, session]);
   useAhead(
     open && warmTick
       ? () => {
           for (const at of inView.current.splice(0)) {
-            const s = byAt.current.get(at);
+            const s = byAt.get(at);
             if (s) void warm?.(s).catch(() => {});
           }
         }
       : undefined,
     [open, warmTick],
   );
-  // Opened already as it is first drawn (kept open): there at once, not opening under the eyes.
-  const [snap, setSnap] = useState(open);
-  useEffect(() => {
-    if (!snap) return;
-    const f = requestAnimationFrame(() => setSnap(false));
-    return () => cancelAnimationFrame(f);
-  }, [snap]);
-  const liveRow = (live ?? held) !== undefined && (!only || only.name === "") ? 1 : 0;
-  const rowCount = list.length + missing + liveRow + 1;
-  // A mobile tap can start on the moving list and end on its footer. The
-  // browser then sends the click to their common ancestor.
+  const rows: ReactNode[] = [];
+  if (mounted) {
+    // Render a contiguous window plus the few steps with visible pictures
+    // or a card. Preserve their local state while scrolling past them.
+    const total = list.length + missing;
+    const pinned = pictures.size || card?.open;
+    const start = pinned ? 0 : Math.min(first, total);
+    const limit = pinned ? total : Math.min(end, total);
+    let gap = start;
+    const spacer = () => {
+      if (!gap) return;
+      rows.push(<div key={"gap-" + rows.length} aria-hidden="true" className="step-gap" style={{ height: "calc(var(--step-height) * " + gap + ")" }} />);
+      gap = 0;
+    };
+    for (let i = start; i < limit; i++) {
+      const step = list[i];
+      if ((i < first || i >= end) && !(step && (pictures.has(step.at) || (card?.open && card.step.at === step.at)))) {
+        gap++;
+        continue;
+      }
+      spacer();
+      rows.push(step
+        ? <WorkStep key={step.at} session={session} cwd={cwd} step={step} button={stepKey(step)} show={pictures.has(step.at)} toggle={() => togglePictures(step.at)} />
+        : <div key={"missing-" + i} data-step-placeholder="" aria-hidden="true" className="h-7 shrink-0 pointer-coarse:h-9" />);
+    }
+    gap += total - limit;
+    spacer();
+  }
+  // A quick second tap may hit a moving step before the browser has
+  // applied this frame's scroll adjustment. Keep the original target.
   const onRevealClick = (event: MouseEvent<HTMLDivElement>) => {
     const box = event.currentTarget;
-    if (!open || !box.hasAttribute("data-up") || event.target !== box) return;
-    const footer = box.querySelector("[data-collapse]");
-    if (footer && event.clientY >= footer.getBoundingClientRect().top) shut();
+    if (!open || !event.detail || !box.hasAttribute("data-up")) return;
+    const footer = box.querySelector<HTMLElement>("[data-collapse]");
+    if (!footer || footer.contains(event.target as Node)) return;
+    const bottom = workBottom(box) ?? footer.getBoundingClientRect().bottom;
+    if (event.clientY < bottom - footer.offsetHeight || event.clientY > bottom) return;
+    event.stopPropagation();
+    event.preventDefault();
+    shut();
   };
-  const revealStyle = snap ? undefined : ({ "--reveal-dur": `${revealDuration(rowCount, motion.fold(true))}ms` } as CSSProperties);
   return (
     <>
-      <div ref={reveal} onClick={onRevealClick} inert={!open || undefined} aria-hidden={!open || undefined} style={revealStyle} className={cn("g-reveal", snap && "g-snap")} data-open={open ? "" : undefined}>
-        <div className="min-h-0 min-w-0 overflow-hidden">
-          {ever && (
-            <div className="ml-0.75 flex min-w-0 flex-col overflow-hidden pl-3 shadow-[inset_1px_0_0_var(--edge)]">
-              {list.map((s) => (
-                <WorkStep key={s.at} session={session} cwd={cwd} step={s} button={stepKey(s)} />
-              ))}
-              {missing > 0 && (
-                <div aria-busy="true" aria-hidden="true" inert className="flex min-w-0 flex-col">
-                  {Array.from({ length: missing }, (_, i) => (
-                    <div key={i} data-step-placeholder="" className="h-7 shrink-0 pointer-coarse:h-9" />
-                  ))}
-                </div>
-              )}
+      <div ref={reveal} onClickCapture={onRevealClick} inert={!open || undefined} aria-hidden={!open || undefined} className="step-reveal" data-open={open ? "" : undefined}>
+        <div className="min-w-0 shrink-0">
+          {mounted && (
+            <div ref={body} className="ml-0.75 flex min-w-0 flex-col overflow-hidden pl-3 shadow-[inset_1px_0_0_var(--edge)]">
+              {rows}
               {/* What it thinks now, after its steps: the last of it, whole, as it goes. */}
               {/* Its thinking now, or just done and not yet in the record (held): its last words. */}
               {(live ?? held) !== undefined && (!only || only.name === "") && (
@@ -671,7 +777,7 @@ function StepList({ reveal, session, cwd, steps, live, held, only, open, reserve
           {/* Put away from its end too, where a long one leaves its line far above (kumo,
               2026-11-24): the whole row from the left edge, under the line's own key, the line
               over it ending before it. */}
-          {ever && (
+          {mounted && (
             <button type="button" data-collapse="" onClick={shut} className={cn(ROW, "w-full shrink-0 cursor-pointer gap-1.5 text-left text-xs text-ink-4 outline-none select-none hover:text-ink-2 focus-visible:text-ink-2")}>
               <ChevronRight size={13} aria-hidden className="shrink-0 -rotate-90" />
               {t("nav.less")}
@@ -695,8 +801,7 @@ function StepList({ reveal, session, cwd, steps, live, held, only, open, reserve
 
 /** Image dimensions come with the summary. Only load the pixels on
  *  demand, using the result's own position, even for a cross-page result. */
-function WorkStep({ step, session, cwd, button }: { step: Step; session: string; cwd?: string; button: ButtonHTMLAttributes<HTMLButtonElement> }) {
-  const [show, setShow] = useState(false);
+function WorkStep({ step, session, cwd, button, show, toggle }: { show: boolean; toggle: () => void; step: Step; session: string; cwd?: string; button: ButtonHTMLAttributes<HTMLButtonElement> }) {
   const pictures = !!step.result?.images?.length;
   const ms = tookOf(step);
   const row = (
@@ -710,11 +815,11 @@ function WorkStep({ step, session, cwd, button }: { step: Step; session: string;
     <>
       <div className="flex min-w-0 items-center">
         {row}
-        <button type="button" aria-expanded={show} aria-label={t(show ? "msg.hidePictures" : "msg.showPictures")} onClick={() => setShow(!show)} className="g-press grid size-7 shrink-0 place-items-center rounded-sm text-ink-3 hover:g-picked focus-visible:g-picked pointer-coarse:size-9">
+        <button type="button" aria-expanded={show} aria-label={t(show ? "msg.hidePictures" : "msg.showPictures")} onClick={toggle} className="g-press grid size-7 shrink-0 place-items-center rounded-sm text-ink-3 hover:g-picked focus-visible:g-picked pointer-coarse:size-9">
           <ImageIcon size={14} aria-hidden />
         </button>
       </div>
-      {show && <Pictures session={session} s={step} />}
+      {show && <div data-step-pictures=""><Pictures session={session} s={step} /></div>}
     </>
   );
 }

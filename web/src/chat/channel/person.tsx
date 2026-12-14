@@ -211,7 +211,6 @@ export function useNamed({ channel, agents, members, may, call, record }: { chan
   // Lent to the member's menu opened from the bar's list (menu.ts): the same @, the same way
   // to a session's record, as the faces here have.
   useEffect(() => lendActs(channel, { call: may ? (n) => fns.current.call(n) : undefined, record: record && ((x, n) => fns.current.record?.(x, n)) }), [channel, may, !record]);
-  const sig = agents.map((a) => `${a.session}:${a.nick}:${a.name}:${a.status}:${a.agent}`).join(" ");
   const named = useMemo<Named>(
     () => ({
       agents,
@@ -225,7 +224,7 @@ export function useNamed({ channel, agents, members, may, call, record }: { chan
         return <AgentCard channel={channel} a={m} call={may ? name : undefined} record={fns.current.record && ((x, n) => fns.current.record?.(x, n))} may={may} done={done} />;
       },
     }),
-    [channel, sig, people, may],
+    [channel, agents, people, may, !!record],
   );
   // An app's all is no one to @ (kumo, 2026-12-04): Iridium marks logins, so its row would put
   // the very "@name" its login's does, twice in the list. Its logins are there.

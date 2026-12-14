@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Regression tests for:
 // 1. Image dimension caching (picdims) and aspect-ratio box locking (Picture).
-// 2. Per-channel row height persistence and exact WorkLine row count reservation + revealDuration.
+// 2. Per-channel row height persistence and exact WorkLine row count reservation.
 // 3. Clickable NickLink in join events resolved by member ID even after the agent renames itself.
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
@@ -13,7 +13,7 @@ import { boxes } from "../src/chat/channel/lazyrows";
 import { persistedRowHeights, rememberRowHeight, rememberedWorkRows, resetRowHeights } from "../src/chat/channel/rowheights";
 import { Picture } from "../src/chat/files";
 import { knownPicDims, rememberPicDims, resetPicDims } from "../src/chat/picdims";
-import { revealDuration, WorkLine } from "../src/chat/work";
+import { WorkLine } from "../src/chat/work";
 import { resetSpans, seedSpans } from "../src/chat/spans";
 import type { AgentRow } from "../src/chat/channel/lib";
 
@@ -102,15 +102,6 @@ describe("per-channel row heights and WorkLine scaling", () => {
     }
   });
 
-  test("revealDuration stays at base for short lists and slows proportionally for long lists", () => {
-    expect(revealDuration(3, 220)).toBe(220);
-    expect(revealDuration(6, 220)).toBe(220);
-    expect(revealDuration(20, 220)).toBeGreaterThan(280);
-    expect(revealDuration(77, 220)).toBeGreaterThan(480);
-    expect(revealDuration(77, 220)).toBeLessThanOrEqual(600);
-    expect(revealDuration(500, 220)).toBe(600);
-  });
-
   test("remembered-open WorkLine reserves exact tool+thinking row count before span reloads", async () => {
     // 2 tool calls + 2 thinking blocks = 4 rendered rows (more than work.steps === 2).
     seedSpans([
@@ -138,9 +129,6 @@ describe("per-channel row heights and WorkLine scaling", () => {
     const reopened = draw(<WorkLine channel="c-think" n={5} session="s-think" work={{ steps: 2, running: false, from: 10, to: 20, ms: 500 }} may />);
     // Reserves all 4 rows (2 tools + 2 thinking), not just work.steps (2).
     expect(reopened.querySelectorAll("[data-step-placeholder]")).toHaveLength(4);
-    // Long list gets scaled --reveal-dur.
-    const reveal = reopened.querySelector<HTMLElement>(".g-reveal");
-    expect(reveal).toBeTruthy();
   });
 });
 
