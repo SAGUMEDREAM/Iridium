@@ -9,7 +9,7 @@ import { isSeat } from "./chat/channel/setup";
 import { personPattern, who } from "./who";
 import { useFolderColors } from "./colors";
 import { canUseAll, isMaster, useApps, useMachines, useMe } from "./data";
-import { AccessPopover, grantOfTier, shownGroup, tierCaps, tierLabel, useAccessWrite, writeAccess } from "./guest";
+import { AccessPopover, canEditAccess, grantOfTier, shownGroup, tierCaps, tierLabel, useAccessWrite, writeAccess } from "./guest";
 import { useGuilds } from "./guilds";
 import { t } from "./i18n";
 import { AddItemRow, ItemRow, Seen } from "./itemrow";
@@ -83,7 +83,7 @@ export function MachineRoster({ machine }: { machine: string }) {
         </Field>
       )}
       {rows.map((r) => {
-        const editable = manages && (owns || !r.admin) && r.who !== me.id;
+        const editable = canEditAccess(me, r.who, r);
         if (!editable) {
           return (
             <Field key={r.who} label={label(r.who)}>
@@ -228,7 +228,7 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
   );
 
   const memberList = memberRows.map((r) => {
-    const editable = manages && (owns || !r.admin);
+    const editable = canEditAccess(me, r.who, r);
     const person = candidateByWho.get(r.who);
     const displayName = person?.name || label(r.who);
     const shortLogin = loginOf(r.who);

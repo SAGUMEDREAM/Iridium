@@ -36,7 +36,7 @@ import { Paged } from "./chat/channel/pages";
 import { LinkDot } from "./link";
 import { errText, toast } from "./toast";
 import { saveAsRole } from "./roles";
-import { canUseHost, useApps, useMachines, useMe, useSaidLine, useHostAccess, useUpdate } from "./data";
+import { canUseAll, canUseHost, useApps, useMachines, useMe, useSaidLine, useHostAccess, useUpdate } from "./data";
 import { jeb } from "./fun";
 import { agentName, ago, Avatar, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needForMe, own, sessionStatusText, statusText, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, MENU_ROW, PopSurface } from "./ui";
 import { AppName } from "./appkey";
@@ -179,13 +179,13 @@ export function Sidebar(p: Props) {
   // group's mark; not connected, the group greyed, 已断开 after its name. What is made, moved or
   // changed there is done there (docs/link.md "对方 agent 的操作").
   const apps = useApps().data?.apps;
-  // A node's group: a channel made there when granted bash or that group (create.tsx useNewHere).
+  // A node's group: a channel made there with access to all shared groups or this group (create.tsx useNewHere).
   const makes = (w: WsNode) => {
     if (!w.node) return full || (w.id > 0 && !w.machine);
     if (w.id <= 0) return false;
     const grant = apps?.find((a) => a.id === w.node)?.linkGrant;
     if (grant === undefined) return full;
-    return !!grant.bash || !!grant.guilds?.includes(w.id);
+    return canUseAll(grant) || !!grant.guilds?.includes(w.id);
   };
   saidNow = useSaidLine();
   const list = useRef<HTMLDivElement>(null);

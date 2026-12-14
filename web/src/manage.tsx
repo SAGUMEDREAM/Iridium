@@ -67,7 +67,7 @@ import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
 import { agentName, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PHONE, ServerFace, SureKey, Switch, Tip, useMedia } from "./ui";
 import { useQuery } from "./api/query";
-import { AccessFields, AccessPopover, grantOfTier, LinkGroupPicker, LoginAccess, tierLabel } from "./guest";
+import { AccessFields, AccessPopover, canEditAccess, grantOfTier, LinkGroupPicker, LoginAccess, tierLabel } from "./guest";
 import { Row as ListRow } from "./sidebar";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
@@ -1109,8 +1109,6 @@ function MembersList({
 }) {
   const nav = useContext(Nav);
   const me = useMe().data;
-  const owns = isMaster(me);
-  const manages = managesApps(me);
   const pairedLinks = links.filter((l) => !l.pairing && !!l.app);
   const [scope, setScope] = useState("");
   const activeLink = pairedLinks.find((l) => l.id === scope);
@@ -1144,7 +1142,7 @@ function MembersList({
         <Block>
           {logins.map((l) => {
             const full = `${l.app}/${l.id}`;
-            const editable = manages && (owns || !l.admin) && !l.master && full !== me?.id;
+            const editable = canEditAccess(me, full, l);
             const grant: MachineGrant = { admin: !!l.admin, bash: !!l.bash, all: !!l.all, guilds: l.guilds };
             return (
               <ItemRow
@@ -1408,7 +1406,8 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
   useQuery({ ...devicesQ(l.id), enabled: !!me?.public || !!me?.local });
   const mine = l.id === me?.login;
   const face = useFacePick((b) => api.profile({ avatar: b }, full ? l.id : undefined).then(() => Promise.all([qc.invalidateQueries({ queryKey: ["apps"] }), mine && qc.invalidateQueries({ queryKey: ["me"] })])));
-  const editable = full && !mine && !l.master && (!l.admin || isMaster(me));
+  const editable = canEditAccess(me, member, l);
+  const removable = full && !mine && !l.master && (!l.admin || isMaster(me));
   return (
     <div className="flex flex-1 flex-col">
       <Head
@@ -1500,7 +1499,7 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
       )}
       {/* Its removal at its foot, never one's own (kumo, 2026-12-03: a trash key by the name was
           odd, and offered for oneself). */}
-      {editable && <SureFoot label={t("apps.removeLogin")} sure={t("term.revokeSure")} run={() => void revoke(qc, l.id, l.name)} />}
+      {removable && <SureFoot label={t("apps.removeLogin")} sure={t("term.revokeSure")} run={() => void revoke(qc, l.id, l.name)} />}
     </div>
   );
 }

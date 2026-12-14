@@ -149,7 +149,7 @@ export const useMe = () =>
 export const isMaster = (me?: Me | null) => !!me?.local || !!me?.master;
 export const manages = (me?: Me | null) => !!me?.admin;
 export const canUseHost = (me?: Me | null) => !!me?.bash;
-export const canUseAll = (me?: Me | null) => !!(me?.all || me?.admin || me?.bash || me?.master);
+export const canUseAll = (me?: Partial<Pick<Me, "all" | "admin" | "bash" | "master">> | null) => !!(me?.all || me?.admin || me?.bash || me?.master);
 export const useHostAccess = () => canUseHost(useMe().data);
 export const useAllAccess = () => canUseAll(useMe().data);
 

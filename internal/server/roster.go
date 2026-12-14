@@ -36,7 +36,10 @@ func (s *Server) canManageAccess(c caller, machine, user string, list store.Mach
 		return false
 	}
 	own, grant := s.rosterRole(c, machine, list)
-	return own || grant.Admin && !list.Users[user].Admin
+	if machine == store.Host && user == c.ID() && !c.Host() {
+		return false
+	}
+	return own || grant.Admin && (grant.Bash || !list.Users[user].Bash)
 }
 
 // The roster is always edited on the node giving access. Links have no
@@ -159,13 +162,13 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 }
 
 // Five-tier model: Master > admin[bash] > admin > user > user[guilds].
-// Bash is admin[bash] and implies Admin; only Master appoints or changes admins.
+// Bash implies Admin. Only administrators with Bash may delegate it.
 // A delegate can give at most its own rights.
 func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *serverlink.Link) error {
 	if a.Bash {
 		a.Admin = true
 	}
-	if !master && (a.Admin || a.All && !by.All) {
+	if !master && (a.Bash && !by.Bash || a.Admin && !by.Admin || a.All && !by.All) {
 		return access.ErrManage
 	}
 	if a.Admin || a.All {

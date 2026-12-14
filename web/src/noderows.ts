@@ -5,7 +5,7 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { queryClient, sat } from "./api/client";
 import { useQuery } from "./api/query";
 import type { NodeRows, Session, Workspace } from "./api/types.gen";
-import { keepQuery, keptQuery, canUseHost, useApps, useMe } from "./data";
+import { keepQuery, keptQuery, canUseAll, useApps, useMe } from "./data";
 import { nodeRowsFromDevice } from "./device/first";
 import { isFar, NODE_TYPE } from "./node";
 import { beginMaking, MAKING, onPending, overNodeRows, pendingVersion } from "./pending";
@@ -49,7 +49,7 @@ let nodesWere: string | undefined;
 function useNodeAccess() {
   const me = useMe().data;
   const apps = useApps().data?.apps;
-  return canUseHost(me) || !!apps?.some((a) => !!(a.linkGrant?.bash || a.linkGrant?.guilds?.length));
+  return canUseAll(me) || !!apps?.some((a) => !!(canUseAll(a.linkGrant) || a.linkGrant?.guilds?.length));
 }
 
 export function useNodeRows(): NodeRows {

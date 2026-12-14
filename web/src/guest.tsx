@@ -148,16 +148,22 @@ export function tierCaps(g?: { master?: boolean; admin?: boolean; bash?: boolean
   return tierDesc(tierOf(g), isLink);
 }
 
+export function canEditAccess(me: Me | null | undefined, who: string, target: { master?: boolean; bash?: boolean }) {
+  if (!me || who === me.id || target.master) return false;
+  return isMaster(me) || (me.admin && (!target.bash || me.bash));
+}
+
 function accessTierOptions(
   me: Me | undefined,
   current: AccessTier | undefined,
   { wildcard, groups }: { wildcard?: boolean; groups?: Shown[] },
 ): { value: AccessTier; label: string }[] {
-  const allowAdmin = !wildcard && isMaster(me);
+  const allowAdmin = !wildcard && (isMaster(me) || !!me?.admin);
+  const allowBash = allowAdmin && (isMaster(me) || !!me?.bash);
   const allowUser = isMaster(me) || canUseAll(me);
   const options: { value: AccessTier; label: string }[] = [];
-  if (allowAdmin || current === "admin_bash") options.push({ value: "admin_bash", label: t("access.adminBash") });
-  if (allowAdmin || current === "admin") options.push({ value: "admin", label: t("access.admin") });
+  if (allowBash) options.push({ value: "admin_bash", label: t("access.adminBash") });
+  if (allowAdmin) options.push({ value: "admin", label: t("access.admin") });
   if (allowUser || current === "user") options.push({ value: "user", label: t("access.user") });
   if (!groups || groups.length > 0 || current === "guilds") options.push({ value: "guilds", label: t("access.groupsOnly") });
   return options;

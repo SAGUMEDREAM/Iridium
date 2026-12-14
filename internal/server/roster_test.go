@@ -46,7 +46,7 @@ func TestHostRoster(t *testing.T) {
 	call(master, "PUT", grant(other), api.MachineGrant{Guilds: []int64{second + 100}}, nil, 400)
 	call(admin, "PUT", grant(other), api.MachineGrant{}, nil, 403)
 	call(master, "PUT", grant(admin), api.MachineGrant{Admin: true}, nil, 200)
-	call(admin, "PUT", grant(other), api.MachineGrant{Admin: true}, nil, 403)
+	call(admin, "PUT", grant(other), api.MachineGrant{Admin: true}, nil, 200)
 	call(admin, "PUT", grant(other), api.MachineGrant{Bash: true}, nil, 403)
 	// Under the 5-tier model, admin covers all groups (All) and may grant user or any guild.
 	call(admin, "PUT", grant(other), api.MachineGrant{All: true}, nil, 200)
@@ -86,7 +86,11 @@ func TestHostRoster(t *testing.T) {
 	if self == nil || !self.Admin || !self.Bash || !self.All || len(self.Guilds) != 0 {
 		t.Fatalf("redundant groups: %+v", list)
 	}
-	call(master, "DELETE", grant(member), nil, nil, 200)
+	call(admin, "PUT", grant(member), api.MachineGrant{All: true}, nil, 403)
+	call(admin, "DELETE", grant(member), nil, nil, 403)
+	call(member, "PUT", grant(master), api.MachineGrant{All: true}, nil, 403)
+	call(member, "PUT", grant(other), api.MachineGrant{Bash: true}, nil, 200)
+	call(other, "DELETE", grant(member), nil, nil, 200)
 	call(member, "GET", prefix+"access", nil, nil, 403)
 	l.want(200, "socket", "PUT", prefix+"master", api.SetMaster{Who: id(admin)}, nil)
 	call(admin, "GET", prefix+"access", nil, &list, 200)
@@ -137,8 +141,13 @@ func TestLinkRoster(t *testing.T) {
 	callB(localAdmin, "PUT", grantPath(legacyKey, b.s.personID(reader)), grant, nil, 422)
 	callB(localAdmin, "DELETE", grantPath(legacyKey, b.s.personID(reader)), nil, nil, 422)
 	callB(localAdmin, "PUT", legacyBase+"/master", api.SetMaster{Who: b.s.personID(localAdmin)}, nil, 422)
-	// Admin-only host user cannot escalate to bash on a Link.
+	// Outgoing Link grants obey the same ceiling as host grants.
+	callA(hostAdminOnly, "PUT", path, api.MachineGrant{Admin: true}, nil, 200)
 	callA(hostAdminOnly, "PUT", path, grant, nil, 403)
+	callA(hostAdminOnly, "PUT", path, api.MachineGrant{All: true}, nil, 200)
+	callA(hostFull, "PUT", path, grant, nil, 200)
+	callA(hostAdminOnly, "DELETE", path, nil, nil, 403)
+	callA(hostAdminOnly, "PUT", path, api.MachineGrant{Admin: true}, nil, 403)
 	// Invalid target logins on link:<ID> are rejected.
 	callA(hostFull, "PUT", grantPath(machine, a.s.personID(hostFull)), grant, nil, 422)
 	for _, invalid := range []string{"agent:session", "claude"} {
@@ -256,7 +265,7 @@ func TestInviteGrantCeiling(t *testing.T) {
 			t.Fatalf("invite by %s: %d, want %d", login, code, want)
 		}
 	}
-	issue(d, api.NewInvite{Admin: true}, 403)
+	issue(d, api.NewInvite{Admin: true}, 200)
 	issue(m, api.NewInvite{Bash: true, Guilds: []int64{1}}, 400)
 	issue(m, api.NewInvite{Name: "alice", Admin: true}, 200)
 	b := enter(l, invite.URL)

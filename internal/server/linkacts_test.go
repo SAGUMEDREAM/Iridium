@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -153,6 +154,9 @@ func TestLinkRemoteChannelCreate(t *testing.T) {
 	t.Parallel()
 	// Folder groups listed (Satori's guilds): folder discovery at A.
 	b, a := start(t), startWith(t, withStartedDiscover(t))
+	if err := os.MkdirAll(a.work+"/g", 0755); err != nil {
+		t.Fatal(err)
+	}
 	node, _, _ := remoteRoom(t, a, b)
 	ws, err := a.s.st.Workspaces()
 	if err != nil {
@@ -200,25 +204,54 @@ func TestLinkRemoteChannelCreate(t *testing.T) {
 	// Into another group, as one of A's people not a guest moves it.
 	b.wantSat(200, "web", "channel.update", map[string]any{"channel_id": made.ID, "_data": map[string]any{"workspace": 0}}, nil)
 
-	// A linked login granted only specific guild(s) (without Bash) may still create a channel in
-	// a granted guild, and is refused in an ungranted guild.
+	// The provider's grant governs creation even for logins without local Bash.
 	link, ok := a.s.links.Of(b.s.self)
 	if !ok {
 		t.Fatal("missing offer on A")
 	}
-	guest := b.addGuest("guildonly")
-	who := b.s.personID(guest)
-	if err := a.s.st.ChangeAccess("link:"+link, who, "", &store.Access{Guilds: []int64{ws[g].ID}}); err != nil {
-		t.Fatal(err)
-	}
-	a.s.publishLinkAccess(link)
-	var guestMade satori.Channel
-	b.wantSat(200, guest, "channel.create", map[string]any{"guild_id": guild, "data": map[string]any{"name": "guest-new"}}, &guestMade)
-	if !strings.HasPrefix(guestMade.ID, node+"/") {
-		t.Fatalf("guest-made remote channel id: %q", guestMade.ID)
-	}
-	if code := b.sat(guest, "channel.create", map[string]any{"guild_id": fmt.Sprint(node, "/", h)}, nil); code < 400 {
-		t.Fatalf("guild-only linked user created channel in ungranted guild: %d", code)
+	for _, tc := range []struct {
+		login string
+		grant api.MachineGrant
+	}{
+		{"guildonly", api.MachineGrant{Guilds: []int64{ws[g].ID}}},
+		{"user", api.MachineGrant{All: true}},
+		{"admin", api.MachineGrant{Admin: true}},
+	} {
+		login := b.addGuest(tc.login)
+		a.want(200, "socket", "PUT", grantPath("link:"+link, b.s.personID(login)), tc.grant, nil)
+		// Wait for the same per-login view the sidebar receives.
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(15 * time.Millisecond) {
+			var apps api.Apps
+			if code := b.asLogin(b.s.webToken, login, "GET", "/v1/internal/apps", nil, &apps); code != 200 {
+				t.Fatalf("apps: %d", code)
+			}
+			if slices.ContainsFunc(apps.Apps, func(app api.App) bool {
+				grant := app.LinkGrant
+				return app.ID == node && grant != nil && !grant.Bash && grant.Admin == tc.grant.Admin && (grant.All || slices.Contains(grant.Guilds, ws[g].ID))
+			}) {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("missing grant for %s", tc.login)
+			}
+		}
+		var result satori.Channel
+		b.wantSat(200, login, "channel.create", map[string]any{"guild_id": guild}, &result)
+		if !strings.HasPrefix(result.ID, node+"/") {
+			t.Fatalf("%s made remote channel %q", tc.login, result.ID)
+		}
+		if code := b.sat(login, "channel.create", map[string]any{"guild_id": fmt.Sprint(node, "/", h)}, nil); code < 400 {
+			t.Fatalf("%s created in unshared group: %d", tc.login, code)
+		}
+		if tc.grant.Admin || tc.grant.All {
+			path := "/v1/internal/channels/" + url.PathEscape(result.ID) + "/members"
+			if code := b.asLogin(b.s.webToken, login, "POST", path, api.NewMember{Agent: api.AgentClaude}, nil); code != 200 {
+				t.Fatalf("%s adding agent: %d", tc.login, code)
+			}
+			if code := b.asLogin(b.s.webToken, login, "POST", path, api.NewMember{Agent: api.AgentClaude, Mode: "bypassPermissions"}, nil); code != 403 {
+				t.Fatalf("%s bypass mode: %d", tc.login, code)
+			}
+		}
 	}
 }
 

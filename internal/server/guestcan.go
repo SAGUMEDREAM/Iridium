@@ -138,7 +138,7 @@ func (s *Server) guestHere(c caller, r *http.Request) bool {
 	// there. The provider checks the channel against the shared groups.
 	if app, _, remote := s.remoteID(r.PathValue("id")); remote && c.Web() {
 		grant, _ := s.receivedGrant(c, app)
-		return grant.Bash
+		return grant.All
 	}
 	ch, _, err := s.seeingChannel(c, r.PathValue("id"))
 	return err == nil && s.guestActs(c, ch)

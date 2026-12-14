@@ -155,15 +155,19 @@ test("a folder becomes a group with inline naming, and neither menu nor card off
   expect(patch).toHaveBeenLastCalledWith(folder.id, { path: "" });
 });
 
-test("remote group opens its card with node badge, and folded group with peeking rows shows more count", async () => {
+test.each([
+  { grant: { guilds: [49] }, second: false },
+  { grant: { admin: true, all: true }, second: true },
+  { grant: { all: true }, second: true },
+])("remote group creation follows the provider grant $grant", async ({ grant, second }) => {
   queryClient.setQueryData(["apps"], {
-    apps: [{ id: "otae", name: "Otae", type: "iridium", online: true, usedToday: 0, linkGrant: { guilds: [49] } }],
+    apps: [{ id: "otae", name: "Otae", type: "iridium", online: true, usedToday: 0, linkGrant: grant }],
     logins: [],
     invites: [],
   });
   queryClient.setQueryData(["favorites"], { channels: [] });
   vi.spyOn(api, "apps").mockResolvedValue({
-    apps: [{ id: "otae", name: "Otae", type: "iridium", online: true, usedToday: 0, linkGrant: { guilds: [49] } }],
+    apps: [{ id: "otae", name: "Otae", type: "iridium", online: true, usedToday: 0, linkGrant: grant }],
     logins: [],
     invites: [],
   } as never);
@@ -216,6 +220,7 @@ test("remote group opens its card with node badge, and folded group with peeking
   expect(nodeAvatar.className).toContain("absolute");
   expect(infoBtn.querySelector(".face-c")).toBeNull();
   const avatarRow = host.querySelector<HTMLElement>('[data-flip="w:wotae/50"]')!;
+  expect(!!avatarRow.querySelector(`button[aria-label="${t("nav.newHere", { ws: "Iridium" })}"]`)).toBe(second);
   const avatarInfoBtn = avatarRow.querySelector<HTMLButtonElement>(`button[aria-label="${t("group.infoOf", { name: "Iridium" })}"]`)!;
   expect(avatarInfoBtn.querySelector(".lucide-server")).toBeTruthy();
   expect(avatarInfoBtn.querySelector<HTMLElement>('[data-node="otae"]')?.className).toContain("absolute");

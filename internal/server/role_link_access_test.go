@@ -163,7 +163,7 @@ func TestRoleLinkChainAndAccess(t *testing.T) {
 		t.Fatalf("local user card access by master: %+v", card.Access)
 	}
 
-	// Admin viewing local hostuser: Manage=true; admin viewing another admin: Manage=false; non-admin viewing hostuser: Manage=false.
+	// An admin can edit a local user. A user cannot edit an admin.
 	card = api.MemberCard{}
 	if code := provider.asLogin(provider.s.webToken, providerAdmin, "GET", "/v1/internal/members/"+url.PathEscape(provider.s.personID(providerUser)), nil, &card); code != 200 {
 		t.Fatalf("admin GET local user card: %d", code)
@@ -188,13 +188,13 @@ func TestRoleLinkChainAndAccess(t *testing.T) {
 	if card.Access == nil || card.Access.Machine != linkMachine || !card.Access.Admin || card.Access.Bash || !card.Access.Manage {
 		t.Fatalf("linked admin card access by master: %+v", card.Access)
 	}
-	// Host admin (non-Master) viewing linked viewerAdmin: Admin=true so Manage=false; viewing linked viewerUser: Manage=true.
+	// A host admin can edit a linked admin or user without Bash.
 	card = api.MemberCard{}
 	if code := provider.asLogin(provider.s.webToken, providerAdmin, "GET", "/v1/internal/members/"+url.PathEscape(viewer.s.personID(viewerAdmin)), nil, &card); code != 200 {
 		t.Fatalf("host admin GET linked admin card: %d", code)
 	}
-	if card.Access == nil || card.Access.Manage {
-		t.Fatalf("non-master admin must not manage linked admin: %+v", card.Access)
+	if card.Access == nil || !card.Access.Admin || !card.Access.Manage {
+		t.Fatalf("host admin should manage linked admin: %+v", card.Access)
 	}
 	card = api.MemberCard{}
 	if code := provider.asLogin(provider.s.webToken, providerAdmin, "GET", "/v1/internal/members/"+url.PathEscape(viewer.s.personID(viewerUser)), nil, &card); code != 200 {

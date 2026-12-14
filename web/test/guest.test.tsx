@@ -169,19 +169,23 @@ describe("a login's host access in 管理", () => {
   });
 });
 
-test("only a Master may appoint admins or admin[bash]", async () => {
+test("an admin can appoint peers and can only grant or edit Bash with Bash", async () => {
   const login: Login = { app: "home", id: "m2", name: "other", online: false, usedToday: 0 };
-  as({ ...FULL, master: true });
+  as({ ...FULL, bash: false });
   const change = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "home/m2", admin: true, bash: false, all: true });
   const el = await draw(<LoginDetail l={login} />);
   await click(line(el, t("access.tier")));
+  expect(menuItem(t("access.adminBash"))).toBeUndefined();
   await click(menuItem(t("access.admin")));
   expect(change).toHaveBeenCalledWith("host", "home/m2", expect.objectContaining({ admin: true, bash: false, all: true }));
-  as({ ...FULL, master: false, bash: false });
-  const restricted = await draw(<LoginDetail l={login} />);
-  await click(line(restricted, t("access.tier")));
-  expect(menuItem(t("access.admin"))).toBeUndefined();
-  expect(menuItem(t("access.adminBash"))).toBeUndefined();
+  const protectedLogin = { ...login, admin: true, bash: true };
+  const restricted = await draw(<LoginDetail l={protectedLogin} />);
+  expect(line(restricted, t("access.tier"))).toBeUndefined();
+  as(FULL);
+  const peer = await draw(<LoginDetail l={{ ...login, admin: true }} />);
+  await click(line(peer, t("access.tier")));
+  expect(menuItem(t("access.adminBash"))).toBeTruthy();
+  expect(menuItem(t("access.admin"))).toBeTruthy();
   expect(menuItem(t("access.user"))).toBeTruthy();
 });
 
