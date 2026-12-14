@@ -47,7 +47,7 @@ import { EntryJump, useEntryUnread } from "./entryjump";
 import { justMade } from "./adding";
 import { Hand } from "./hand";
 import { isOpen, WorkLine } from "../work";
-import { agentRow, askQueue, atWords, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Did, type Msg, type Work, eventParts, eventBy, eventSelf, isEvent, personName, type EventWords } from "./lib";
+import { agentRow, askQueue, atWords, plain, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Author, type Did, type Msg, type Work, eventParts, eventBy, eventSelf, isEvent, personName, type EventWords } from "./lib";
 import { channelLog } from "./log";
 import { contentKey, preparedHeight, usePrepareRows } from "./prepare";
 import { doneBefore, openAsks, readMarks, workRuns, type Group, type Person } from "./rows";
@@ -477,9 +477,16 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
       (e) => toast(t("err.action"), { error: true, description: errText(e) }),
     );
   };
-  const quoted = (n: number) => {
+  const quoteOf = (m: Msg): QuotedPreview => ({
+    who: nameOf(m),
+    author: m.author,
+    text: quoteText(m),
+    plainNicks: m.author.kind !== "agent" && !m.far,
+    n: m.n,
+  });
+  const quoted = (n: number): QuotedPreview | undefined => {
     const m = log.msgs.find((x) => x.n === n);
-    return m ? { who: nameOf(m), text: quoteText(m) } : undefined;
+    return m ? quoteOf(m) : undefined;
   };
   // A quote pressed: the message it answers, brought if the page has not got it (channel/jump.ts).
   const jump = (n: number) => void goTo(scroller.current, () => seqEl(scroller.current, n), () => around(log, n), changed);
@@ -735,7 +742,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
                 agents={agents}
                 listeners={listeners}
                 people={peopleRows}
-                quote={quote ? { n: quote.n, who: nameOf(quote), text: plain(quoteText(quote)), ...(editing ? { edit: true } : {}) } : undefined}
+                quote={quote ? { n: quote.n, ...quoteNodes(quoteOf(quote), id), ...(editing ? { edit: true } : {}) } : undefined}
                 unquote={() => (setQuote(null), setEditing(false))}
                 onEdit={edited}
                 onSent={onSent}
@@ -759,7 +766,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
 
 /** The channel's composer, wired to the sole agent's /mode, /model, /usage, Shift+Tab and Esc when
  *  the channel has exactly one agent. */
-function ChannelComposer({ composer, s, solo: sole, agents, listeners, people, quote, unquote, onEdit, onSent, onSentDone, modelOpen, setModelOpen, modeOpen, setModeOpen }: { composer: React.RefObject<ComposerHandle | null>; s: LiveSession; solo?: LiveSession; agents: AgentRow[]; listeners?: AgentRow[]; people: AgentRow[]; quote?: { n: number; who: string; text: string; edit?: boolean }; unquote: () => void; onEdit: (n: number, words: string) => Promise<void>; onSent: (x: Sent) => void; onSentDone: (x: Sent) => void; modelOpen: boolean; setModelOpen: (o: boolean) => void; modeOpen: boolean; setModeOpen: (o: boolean) => void }) {
+function ChannelComposer({ composer, s, solo: sole, agents, listeners, people, quote, unquote, onEdit, onSent, onSentDone, modelOpen, setModelOpen, modeOpen, setModeOpen }: { composer: React.RefObject<ComposerHandle | null>; s: LiveSession; solo?: LiveSession; agents: AgentRow[]; listeners?: AgentRow[]; people: AgentRow[]; quote?: { n: number; who: ReactNode; text: ReactNode; edit?: boolean }; unquote: () => void; onEdit: (n: number, words: string) => Promise<void>; onSent: (x: Sent) => void; onSentDone: (x: Sent) => void; modelOpen: boolean; setModelOpen: (o: boolean) => void; modeOpen: boolean; setModeOpen: (o: boolean) => void }) {
   // The sole agent's own commands, keys and model, mode and effort: one of the channel's people's,
   // a guest's too, from what it is shown of the agent (docs/api.md "身份"; its modes no bypass).
   const solo = sole;
@@ -960,7 +967,8 @@ function blockFor(m: Msg): Block {
  *  agents). wrote: the messages this page saw written, drawn so to their end and never folded of
  *  themselves. hidden: those whose count of what was done before them is the line of the one
  *  before (rows.ts doneBefore). */
-type GroupProps = { born?: Set<number>; fold?: (m: Msg) => boolean; old?: (m: Msg) => boolean; olds?: ReadonlySet<number>; jump?: (n: number) => void; g: Group<Sent>; channel: string; agents: AgentRow[]; who: Who; record: (session: string, name?: string) => void; call: (nick: string) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => { who: string; text: string } | undefined; bars?: (session: string) => ReactNode; wrote?: ReadonlySet<number>; hidden?: ReadonlySet<number>; pending?: (x: Sent, bare: boolean) => ReactNode; waits?: ReadonlySet<number>; activeActions?: ReadonlySet<number>; withdraw?: (n: number) => Promise<unknown> };
+export type QuotedPreview = { who: string; text: string; author?: Author; plainNicks?: boolean; n?: number };
+type GroupProps = { born?: Set<number>; fold?: (m: Msg) => boolean; old?: (m: Msg) => boolean; olds?: ReadonlySet<number>; jump?: (n: number) => void; g: Group<Sent>; channel: string; agents: AgentRow[]; who: Who; record: (session: string, name?: string) => void; call: (nick: string) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => QuotedPreview | undefined; bars?: (session: string) => ReactNode; wrote?: ReadonlySet<number>; hidden?: ReadonlySet<number>; pending?: (x: Sent, bare: boolean) => ReactNode; waits?: ReadonlySet<number>; activeActions?: ReadonlySet<number>; withdraw?: (n: number) => Promise<unknown> };
 
 /** Whether a group draws the same: its rows the same messages (the log keeps a message not changed
  *  the same object), the sets it reads saying the same of its messages, the rest the same values.
@@ -1144,7 +1152,7 @@ const FAR_LINE: Can = { ...CAN_NONE, stop: true };
 /** A person's message: a bubble, or a letter (another session's ir, a plugin, a peer); bare: under
  *  the head of the one before it from the same sender. */
 /** waits: it waits in its agents' queues still, none has taken it: yours may be taken back (withdraw). */
-function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, old, jump, waits, withdraw }: { m: Msg; a: Extract<Msg["author"], { kind: "person" }>; bare: boolean; channel: string; who: Who; call: (nick: string) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => { who: string; text: string } | undefined; old?: (m: Msg) => boolean; jump?: (n: number) => void; waits?: boolean; withdraw?: (n: number) => Promise<unknown> }) {
+function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, old, jump, waits, withdraw }: { m: Msg; a: Extract<Msg["author"], { kind: "person" }>; bare: boolean; channel: string; who: Who; call: (nick: string) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => QuotedPreview | undefined; old?: (m: Msg) => boolean; jump?: (n: number) => void; waits?: boolean; withdraw?: (n: number) => Promise<unknown> }) {
   const was = who(a);
   // Of another Iridium (its ID's node, who.ts): its node's badge on its face.
   const node = a.node;
@@ -1228,7 +1236,7 @@ function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, 
  *  a channel and says nothing there (kumo, 2026-12-07): the command's name, not Iridium's. */
 const scriptName = (m?: Msg) => (m?.author.kind === "script" ? m.author.name : "");
 
-function ScriptGroup({ msgs, bare, channel, quote, quoted, old, jump }: { msgs: Msg[]; bare?: boolean; channel: string; quote?: (m: Msg) => void; quoted: (n: number) => { who: string; text: string } | undefined; old?: (m: Msg) => boolean; jump?: (n: number) => void }) {
+function ScriptGroup({ msgs, bare, channel, quote, quoted, old, jump }: { msgs: Msg[]; bare?: boolean; channel: string; quote?: (m: Msg) => void; quoted: (n: number) => QuotedPreview | undefined; old?: (m: Msg) => boolean; jump?: (n: number) => void }) {
   const size = useChatFace();
   // Its face pressed: the command's card (script.tsx), for one who sees the channel's commands.
   const name = scriptName(msgs[0]);
@@ -1297,12 +1305,24 @@ function ScriptGroup({ msgs, bare, channel, quote, quoted, old, jump }: { msgs: 
  *  under them, in a run of several, was not told from the next one's). One line, as the composer
  *  shows it (said.tsx QuoteLine), who said it and its words; the number alone when the page has not got it; taken back,
  *  the number and so (docs/channels.md "撤回"). Pressed, the message itself (jump). */
-/** Words for a line of their own: Markdown's marks (bold, code, heads, lists, quotes) dropped, one line. */
-const plain = (text: string) => text.replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
+function quoteNodes(q: QuotedPreview, channel: string): { who: ReactNode; text: ReactNode } {
+  return {
+    who: <QuoteWho name={q.who} author={q.author} channel={channel} />,
+    text: <NickWords text={q.text} n={q.n} plainNicks={q.plainNicks} line />,
+  };
+}
 
-function Quoted({ n, q, channel, jump }: { n: number; q?: { who: string; text: string }; channel: string; jump?: (n: number) => void }) {
+function QuoteWho({ name, author, channel }: { name: string; author?: Author; channel: string }) {
+  const color = useAgentColor(author?.kind === "agent" ? { session: author.session, member: agentID(author), node: author.node } : undefined);
+  const scripts = useScripts(author?.kind === "script" ? channel : "");
+  const tag = author?.kind === "script" ? scripts?.find((x) => x.name === author.name)?.color : color;
+  return <Marked color={tag} wrap>{name}</Marked>;
+}
+
+function Quoted({ n, q, channel, jump }: { n: number; q?: QuotedPreview; channel: string; jump?: (n: number) => void }) {
   const gone = useRecalled(channel, n);
-  const body = gone ? <QuoteLine words={t("channel.quoteGone", { n })} /> : q ? <QuoteLine who={q.who} words={plain(q.text)} /> : <QuoteLine words={`#${n}`} />;
+  const shown = !gone && q ? quoteNodes(q, channel) : undefined;
+  const body = gone ? <QuoteLine words={t("channel.quoteGone", { n })} /> : shown ? <QuoteLine who={shown.who} words={shown.text} /> : <QuoteLine words={`#${n}`} />;
   const cls = cn(QUOTE_LINE, "max-w-[min(calc(560px*var(--s)),100%)]");
   if (!jump || gone) return <div className={cls}>{body}</div>;
   return (

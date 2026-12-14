@@ -18,6 +18,7 @@ import { givenTurn, iridiumLines, linkNicks, nickMarkdown } from "./channel/lib"
 import { sizeRows, type GivenRec } from "./given";
 import { reactionLine } from "./react";
 import { nickBy, Nicks, NickWords, SeqRefs } from "./channel/nick";
+import { InQuote } from "./inquote";
 import { Face as ChannelFace } from "./channel/face";
 import { CARD_POP } from "./channel/profilecard";
 import { Popover } from "@base-ui/react/popover";
@@ -396,11 +397,11 @@ export function EditedMark() {
 export const QUOTE_LINE = "flex min-w-0 items-center gap-1.5 text-left text-xs leading-4.5 text-ink-3";
 export function QuoteLine({ who, words, icon: Icon = Reply }: { who?: ReactNode; words: ReactNode; icon?: LucideIcon }) {
   return (
-    <>
+    <InQuote.Provider value={true}>
       <Icon size={13} className="shrink-0" aria-hidden />
       {who && <span className="shrink-0 font-medium text-ink-2">{who}</span>}
       <span className="min-w-0 flex-1 truncate">{words}</span>
-    </>
+    </InQuote.Provider>
   );
 }
 

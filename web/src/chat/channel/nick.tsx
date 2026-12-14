@@ -13,9 +13,10 @@ import { PopSurface } from "../../ui";
 import { cardAhead } from "./gate";
 import { Face, MemberPic } from "./face";
 import { agentID, localSession, who } from "../../who";
+import { InQuote } from "../inquote";
 import { Worded } from "../mention";
 import { fromSatori } from "../refs";
-import { ALL_AGENTS, ALL_MEMBERS, nickParts, userOf, type AgentRow, type Author } from "./lib";
+import { ALL_AGENTS, ALL_MEMBERS, nickParts, plain, userOf, type AgentRow, type Author } from "./lib";
 import { CARD_POP } from "./profilecard";
 import { Marked, useAgentColor } from "../../colors";
 
@@ -43,7 +44,9 @@ export const SeqRefs = createContext<Seqs | null>(null);
  *  Not underlined: a pull request's name is (pull.tsx; kumo, 2026-12-01, the two told apart). */
 export function SeqLink({ n }: { n: number }) {
   const seqs = useContext(SeqRefs);
+  const inQuote = useContext(InQuote);
   if (!seqs) return <>#{n}</>;
+  if (inQuote) return <span className="font-medium text-ink-2 tabular-nums">#{n}</span>;
   return (
     <button type="button" onClick={() => seqs.jump(n)} className="rounded-sm font-medium text-ink-2 tabular-nums hover:text-ink">
       #{n}
@@ -108,21 +111,28 @@ export function ActorLink({ a, name }: { a: Author; name: string }) {
  *  before it), an agent's colour a stroke over them (colors.tsx Marked); pressed, its card. */
 function MemberLink({ m, at }: { m: AgentRow; at?: boolean }) {
   const ch = useContext(Nicks);
+  const inQuote = useContext(InQuote);
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const key = useRef<HTMLButtonElement>(null);
   const color = useAgentColor(m);
   if (!ch) return <>{m.nick}</>;
+  const body = (
+    <>
+      <Marked color={color} wrap>
+        {at && <span className="mr-0.5 text-ink-3">@</span>}
+        {m.nick}
+      </Marked>
+      <span className="self-center">{localSession(m) === undefined ? <MemberPic member={m.member} name={m.nick} avatar={m.avatar} agent={m.agent || undefined} node={m.node} size={14} /> : <Face id={m.session} agent={m.agent} src={m.avatar} size={14} />}</span>
+    </>
+  );
+  if (inQuote) return <span className={LINK}>{body}</span>;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         render={
           <button ref={key} type="button" {...ahead(() => cardAhead(qc, m.member))} className={`${LINK} underline decoration-ink-4 underline-offset-2 hover:decoration-ink-2`}>
-            <Marked color={color} wrap>
-              {at && <span className="mr-0.5 text-ink-3">@</span>}
-              {m.nick}
-            </Marked>
-            <span className="self-center">{localSession(m) === undefined ? <MemberPic member={m.member} name={m.nick} avatar={m.avatar} agent={m.agent || undefined} node={m.node} size={14} /> : <Face id={m.session} agent={m.agent} src={m.avatar} size={14} />}</span>
+            {body}
           </button>
         }
       />
@@ -132,13 +142,17 @@ function MemberLink({ m, at }: { m: AgentRow; at?: boolean }) {
 }
 
 /** A person's words in a channel: what they name drawn in place (Worded), the members they name
- *  too. Outside a channel's page (no members given): the words as Worded draws them. */
-export function NickWords({ text, n }: { text: string; n?: number }) {
+ *  too. Outside a channel's page (no members given): the words as Worded draws them. line: one-line
+ *  quote form (plain() after fromSatori); plainNicks: false for an agent's words, where only <at>
+ *  highlights and a plain @name stays text. */
+export function NickWords({ text, n, line = false, plainNicks = true }: { text: string; n?: number; line?: boolean; plainNicks?: boolean }) {
   const ch = useContext(Nicks);
   const seqs = useContext(SeqRefs);
-  if (!ch) return <Worded text={text} />;
-  // An <at> written in them reads as "@nick" (Satori's elements and Markdown mixed).
-  const words = fromSatori(text, (id) => nickBy(ch, id));
-  const parts = nickParts(words, ch.names, seqs ? Math.max(seqs.end, n ?? 0) : 0);
+  if (!ch) return <Worded text={line ? plain(fromSatori(text)) : text} />;
+  // An <at> written in them reads as "@nick" (Satori's elements and Markdown mixed); in a quote of
+  // an agent's words (!plainNicks), collect only the names from <at> for nickParts.
+  const ats: string[] = [];
+  const words = fromSatori(text, (id) => nickBy(ch, id), !plainNicks ? (l) => (ats.push(l), `@${l}`) : undefined);
+  const parts = nickParts(line ? plain(words) : words, plainNicks ? ch.names : ats, seqs ? Math.max(seqs.end, n ?? 0) : 0);
   return <>{parts.map((p, i) => (typeof p === "string" ? <Worded key={i} text={p} /> : "nick" in p ? <NickLink key={i} nick={p.nick} /> : <SeqLink key={i} n={p.seq} />))}</>;
 }

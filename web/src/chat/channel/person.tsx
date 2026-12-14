@@ -21,8 +21,8 @@ import { userOf, type AgentRow } from "./lib";
 import { lendActs } from "./menu";
 import { namesOf, type Named } from "./nick";
 import { InlineName, ProfileCard, useCard, type CardKey } from "./profilecard";
-import { hasApp, hasLogin, peopleOf } from "./setup";
-import { isFar } from "../../node";
+import { hasApp, hasLogin, isLinkPerson, peopleOf } from "./setup";
+import { isFar, NODE_TYPE } from "../../node";
 import { NodeLine, nodeName, useNode } from "../../nodebadge";
 
 const selfNameError = (e: unknown) => {
@@ -291,7 +291,11 @@ export function usePeople(members?: ChannelMembers): AgentRow[] {
       // never Ir-Web).
       const app = appPrefix(a);
       if (hasApp(ps, app) && !a.web) out.push(rowOf({ member: `${app}/*`, nick: a.name, name: t("channel.app"), avatar: a.avatar }));
+      const link = a.type === NODE_TYPE;
       for (const l of (apps?.logins ?? []).filter((x) => x.app === a.id)) {
+        // Under a Link app, apps.logins also carries peer agent sessions (agent:*), scripts, and
+        // shared agent kinds; peer agents belong in a channel only via members.members.
+        if (link && !isLinkPerson(l.id)) continue;
         const member = `${app}/${l.id}`;
         // Of another Iridium (its app's login): its node's badge says so, not its app's name.
         const node = who(member).node;
@@ -331,7 +335,11 @@ export function useNamed({ channel, agents, members, may, call, record }: { chan
     [channel, agents, people, may, !!record],
   );
   // An app's all is no one to @ (kumo, 2026-12-04): Iridium marks logins, so its row would put
-  // the very "@name" its login's does, twice in the list. Its logins are there.
-  const others = useMemo(() => people.filter((p) => p.member !== me && !p.member.endsWith("/*")), [people, me]);
+  // the very "@name" its login's does, twice in the list. Its logins are there. Agents already
+  // present in the channel's agent rows are excluded so they are never listed twice without model.
+  const others = useMemo(() => {
+    const agentIds = new Set(agents.map((a) => a.member));
+    return people.filter((p) => p.member !== me && !p.member.endsWith("/*") && !agentIds.has(p.member));
+  }, [agents, people, me]);
   return { named, others };
 }

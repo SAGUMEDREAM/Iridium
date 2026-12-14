@@ -11,7 +11,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { useCallback, useEffect, useRef, useSyncExternalStore, type KeyboardEventHandler, type ReactNode } from "react";
 import { t } from "./i18n";
-import { PhoneDragHandle, PhoneRestoreKey, setPhonePanelMaximized, usePhonePanelDrag, usePhonePanelMaximized } from "./sheet";
+import { PhoneDragHandle, PhoneRestoreKey, setPhonePanelMaximized, usePhonePanelDrag, usePhonePanelMaximized, usePhoneScrollFollow } from "./sheet";
 import { cn, DialogPortal, IconKey, PHONE, useMedia } from "./ui";
 
 /** Mounted FileWindow portal instance tracked for MobileCapsule hosting and swipe-up dismissal. */
@@ -243,6 +243,10 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
     [],
   );
 
+  const contentRef = useRef<HTMLDivElement>(null);
+  const maxBtnRef = useRef<HTMLSpanElement>(null);
+  usePhoneScrollFollow(contentRef, maxBtnRef, canMax, maximized);
+
   return (
     <DialogPortal keepMounted={keepMounted}>
       <Dialog.Backdrop
@@ -265,34 +269,24 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
               : "rounded-xl shadow-(--shadow-float)",
           )}
         >
-          {canMax && !maximized && <PhoneDragHandle onExpand={() => setPhonePanelMaximized(true)} />}
-          <div className="relative flex min-h-0 flex-1 flex-col">
+          {canMax && !maximized && <PhoneDragHandle onExpand={() => setPhonePanelMaximized(true)} expandRef={maxBtnRef} />}
+          <div ref={contentRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
             {children}
             {/* Kept last inside the window so opening focus still lands on the content's own first control. */}
-            {maximized ? (
-              <div className="absolute top-2 right-2 z-20 flex items-center gap-0.5 pointer-coarse:top-1.5 pointer-coarse:right-1.5">
+            {maximized && (
+              <span ref={maxBtnRef} className="absolute top-2.5 right-10.5 z-20 will-change-transform pointer-coarse:top-3 pointer-coarse:right-12">
                 <PhoneRestoreKey onRestore={() => setPhonePanelMaximized(false)} />
-                <Dialog.Close
-                  ref={closeBtn}
-                  data-window-close=""
-                  render={
-                    <IconKey label={t("nav.close")}>
-                      <X size={17} />
-                    </IconKey>
-                  }
-                />
-              </div>
-            ) : (
-              <Dialog.Close
-                ref={closeBtn}
-                data-window-close=""
-                render={
-                  <IconKey label={t("nav.close")} className="absolute top-2 right-2 z-20 pointer-coarse:top-1.5 pointer-coarse:right-1.5">
-                    <X size={17} />
-                  </IconKey>
-                }
-              />
+              </span>
             )}
+            <Dialog.Close
+              ref={closeBtn}
+              data-window-close=""
+              render={
+                <IconKey label={t("nav.close")} className="absolute top-2 right-2 z-20 pointer-coarse:top-1.5 pointer-coarse:right-1.5">
+                  <X size={17} />
+                </IconKey>
+              }
+            />
           </div>
         </div>
       </Dialog.Popup>

@@ -185,7 +185,7 @@ type Props = {
   /** The message being answered (Satori's <quote>): shown over the words, sent with them;
    *  unquote: put it away (Esc, or once sent). edit: it is one's own being changed (编辑): the
    *  words go to onEdit as its new words, the draft before them back in the box after. */
-  quote?: { n: number; who: string; text: string; edit?: boolean };
+  quote?: { n: number; who: ReactNode; text: ReactNode; edit?: boolean };
   unquote?: () => void;
   onEdit?: (n: number, words: string) => Promise<void>;
   /** The channel's people and apps, which @ names beside its agents (peers, the user, 2026-11-13). */

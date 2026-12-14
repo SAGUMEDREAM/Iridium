@@ -21,7 +21,7 @@ import { usePlaceName } from "../src/usage";
 import { grouped, ordered } from "../src/chat/channel/rows";
 import { MemberPic } from "../src/chat/channel/face";
 import { AgentFace } from "../src/chat/channel/members";
-import { usePeople } from "../src/chat/channel/person";
+import { useNamed, usePeople } from "../src/chat/channel/person";
 import { useRecvGroups, type RecvGroups } from "../src/chat/channel/recv";
 import { WorkLine } from "../src/chat/work";
 import { collectSpans, resetSpans } from "../src/chat/spans";
@@ -196,6 +196,60 @@ describe("a node's channel's members", () => {
     expect(k!.person).toBeUndefined();
     expect(canOf(k)).toEqual(CAN_NODE);
     expect(m).toMatchObject({ member: "otae/mio", nick: "Mio", node: "otae", person: true, session: "" });
+  });
+
+  test("local channel @ people excludes Link agent sessions, shared kinds, scripts and seats", async () => {
+    client.setQueryData(["apps"], {
+      apps: [
+        { id: "home", name: "otae", web: true },
+        { id: "kumo", name: "kumo", type: "iridium" },
+        { id: "starfx", name: "StarFX_JP", type: "iridium" },
+      ],
+      logins: [
+        { app: "home", id: "win", name: "WindowsSov8", approvedAt: 1 },
+        { app: "kumo", id: "u1", name: "kumo", approvedAt: 1 },
+        { app: "kumo", id: "agent:maki-1", name: "Maki", approvedAt: 1 },
+        { app: "kumo", id: "agent:airi-1", name: "Airi", approvedAt: 1 },
+        { app: "kumo", id: "script:ci", name: "ci", approvedAt: 1 },
+        { app: "kumo", id: "claude~abc123", name: "seat", approvedAt: 1 },
+        { app: "starfx", id: "u2", name: "StarFX_Mac", approvedAt: 1 },
+        { app: "starfx", id: "agy", name: "agy", approvedAt: 1 },
+        { app: "starfx", id: "codex", name: "codex", approvedAt: 1 },
+        { app: "starfx", id: "agent:maki-2", name: "Maki", approvedAt: 1 },
+      ],
+      invites: [],
+    });
+    const members: ChannelMembers = {
+      channel: "c1",
+      joined: true,
+      me: "home/win",
+      members: [
+        { member: "home/agent:s1", session: "s1", nick: "Maki", agent: "claude", node: "kumo", model: "Opus 5.5 High" },
+        { member: "*" },
+      ],
+      apps: [],
+      logins: [],
+    };
+    const channelAgent: AgentRow = {
+      session: "s1",
+      member: "home/agent:s1",
+      agent: "claude",
+      nick: "Maki",
+      name: "Opus 5.5 High",
+      status: "idle",
+      on: [],
+      node: "kumo",
+    };
+    let people: AgentRow[] = [];
+    let others: AgentRow[] = [];
+    function Probe() {
+      people = usePeople(members);
+      others = useNamed({ channel: "c1", agents: [channelAgent], members, may: true, call: () => {} }).others;
+      return null;
+    }
+    await draw(<Probe />);
+    expect(people.map((r) => r.member)).toEqual(["home/win", "kumo/*", "kumo/u1", "starfx/*", "starfx/u2"]);
+    expect(others.map((r) => r.member)).toEqual(["kumo/u1", "starfx/u2"]);
   });
 });
 

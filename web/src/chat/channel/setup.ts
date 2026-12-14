@@ -109,3 +109,10 @@ export const pressApp = (people: string[], apps: string[], loginsOf: (app: strin
 /** A seat's login (internal/link/seat.go): an agent of another Iridium in one channel, no row of
  *  what that Iridium shares. */
 export const isSeat = (login: string) => /^.+~[a-z0-9]{6}(~all|~u[0-9a-f]{8})?$/.test(login);
+
+const AGENT_KINDS = new Set(["claude", "codex", "pi", "dsh", "agy"]);
+
+/** Whether login id of a Link app ("iridium") represents a peer person rather than a shared agent
+ *  kind, a peer agent session ("agent:*"), a channel script ("script:*"), or a legacy seat. */
+export const isLinkPerson = (login: string) =>
+  !!login && !login.startsWith("agent:") && !login.startsWith("script:") && !AGENT_KINDS.has(login) && !isSeat(login);

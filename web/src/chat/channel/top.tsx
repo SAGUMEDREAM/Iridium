@@ -38,7 +38,7 @@ import { ruleLine } from "./scripts";
 import { triggerWords, useRecvName } from "./recv";
 import { WorkKey } from "./workkey";
 import { actsOf } from "./menu";
-import { appAll, hasApp, hasLogin, isSeat, loginOf, peopleOf, pressApp, pressLogin } from "./setup";
+import { appAll, hasApp, hasLogin, isLinkPerson, loginOf, peopleOf, pressApp, pressLogin } from "./setup";
 import { farNode, isFar, NODE_TYPE, type Placed } from "../../node";
 import { useNodeName } from "../../nodebadge";
 import { PersonItems, usePersonActs } from "./person";
@@ -106,7 +106,7 @@ function useAppGroups(members?: ChannelMembers) {
     // (its users, its agents speaking as themselves, docs/link.md "重新设计") listed as any app's,
     // never all of it.
     const node = a.type === NODE_TYPE;
-    const rows = logins.filter((l) => (node ? !isSeat(l.id) && people.includes(loginOf(id, l.id)) : whole || people.includes(loginOf(id, l.id)))).map((l) => ({ member: loginOf(id, l.id), name: l.name, avatar: l.avatar }));
+    const rows = logins.filter((l) => (node ? isLinkPerson(l.id) && people.includes(loginOf(id, l.id)) : whole || people.includes(loginOf(id, l.id)))).map((l) => ({ member: loginOf(id, l.id), name: l.name, avatar: l.avatar }));
     if (node) {
       if (rows.length) out.push({ app: a.id, name: a.name, rows });
       continue;
@@ -534,7 +534,9 @@ export function InviteBody({ id, done }: { id: string; done: () => void }) {
   const whole = new Map(apps.map((a) => [a.id, appPrefixAt(a, node)]));
   const appOf = (l: Login) => whole.get(l.app) ?? l.app;
   const ids = apps.map((a) => appPrefixAt(a, node));
-  const loginsOf = (app: string) => (d?.logins ?? []).filter((l) => appOf(l) === app);
+  const appById = new Map(apps.map((a) => [a.id, a]));
+  const loginsOf = (app: string) =>
+    (d?.logins ?? []).filter((l) => appOf(l) === app && (appById.get(l.app)?.type !== NODE_TYPE || isLinkPerson(l.id)));
   const idsOf = (app: string) => loginsOf(app).map((l) => l.id);
   const setPeople = (p: string[]) => run(() => api.setPeople(id, p));
   // A guest (docs/api.md "身份"): in by the folder groups it is given, and the channels given by
@@ -607,7 +609,7 @@ export function InviteBody({ id, done }: { id: string; done: () => void }) {
               },
             ]
           : []),
-        ...peers.map((a) => ({ id: a.id, face: <PeerFace src={a.avatar} size={14} id={a.id} name={a.name} />, name: a.name, body: <FarRows id={id} app={a} logins={loginsOf(appPrefixAt(a, node))} wake={wake} setWake={setWake} done={done} /> })),
+        ...peers.map((a) => ({ id: a.id, face: <PeerFace src={a.avatar} size={14} id={a.id} name={a.name} />, name: a.name, body: <FarRows id={id} app={a} logins={(d?.logins ?? []).filter((l) => l.app === a.id)} wake={wake} setWake={setWake} done={done} /> })),
       ]}
     />
   );

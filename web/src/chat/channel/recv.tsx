@@ -8,11 +8,12 @@ import type { App, ChannelApp, ChannelLogin, Trigger } from "../../api/types.gen
 import { useApps } from "../../data";
 import { t } from "../../i18n";
 import { NODE_TYPE } from "../../node";
-import { agentName, AGENTS, Avatar, PeerFace } from "../../ui";
+import { agentName, Avatar, PeerFace } from "../../ui";
 import { Face, MemberFace } from "./face";
 import { useMembers } from "./gate";
 import { personName } from "./lib";
 import { usePeople } from "./person";
+import { isLinkPerson } from "./setup";
 import { localSession, loginID, who } from "../../who";
 import { isFar } from "../../node";
 import { ANY_AGENT, EVENTS, recvWhole, triggerLine, type CronWords, type RecvWords, type TriggerWords } from "./scripts";
@@ -34,7 +35,6 @@ export type RecvSplit = { webLogins: RecvLogin[]; apps: RecvAppEntry[] };
 export function splitRecvPeople(apps: ChannelApp[], logins: ChannelLogin[]): RecvSplit {
   const webLogins: RecvLogin[] = [];
   const outApps: RecvAppEntry[] = [];
-  const isLinkPerson = (id: string) => !!id && !id.startsWith("agent:") && !id.startsWith("script:") && !(AGENTS as readonly string[]).includes(id);
   for (const a of apps) {
     const raw = logins.filter((l) => l.app === a.id);
     const filtered = a.type === NODE_TYPE ? raw.filter((l) => isLinkPerson(l.id)) : raw;

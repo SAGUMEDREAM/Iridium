@@ -110,31 +110,109 @@ function finishPhonePanelSizing(el: HTMLElement, reset: () => void) {
 
 const WIN_DRAG_HEAD = 76; // top drag-resize zone on PHONE FileWindow (28px handle + 48px header)
 
+/** Moves a mobile panel's expand/restore button upward 1:1 with the panel's vertical scroll so
+ *  it scrolls naturally with content instead of staying pinned at the top edge. */
+export function usePhoneScrollFollow(
+  rootRef: RefObject<HTMLElement | null>,
+  targetRef: RefObject<HTMLElement | null>,
+  enabled: boolean,
+  key?: unknown,
+) {
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const target = targetRef.current;
+    if (!enabled || !root || !target) {
+      if (target) {
+        target.style.transform = "";
+        target.style.pointerEvents = "";
+      }
+      return;
+    }
+
+    let active: HTMLElement | null = null;
+    const hidden = (el: HTMLElement) => !el.isConnected || el.hidden || !!el.closest("[hidden]");
+    const apply = (y: number) => {
+      const top = Math.max(0, y);
+      target.style.transform = top > 0 ? `translate3d(0, ${-top}px, 0)` : "";
+      const limit = (target.offsetHeight || 28) + 12;
+      target.style.pointerEvents = top >= limit ? "none" : "";
+    };
+    const findScrolled = (): HTMLElement | null => {
+      if (root.scrollTop > 0 && !hidden(root)) return root;
+      for (const el of root.querySelectorAll<HTMLElement>("*")) {
+        if (el.scrollTop > 0 && !hidden(el)) return el;
+      }
+      return null;
+    };
+    const sync = () => {
+      if (active && !hidden(active)) {
+        apply(active.scrollTop);
+        return;
+      }
+      active = findScrolled();
+      apply(active ? active.scrollTop : 0);
+    };
+    const onScroll = (e: Event) => {
+      const el = e.target;
+      if (!(el instanceof HTMLElement)) return;
+      if (el.scrollTop > 0) {
+        active = el;
+        apply(el.scrollTop);
+      } else if (el === active) {
+        apply(0);
+      }
+    };
+
+    sync();
+    root.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    const mo =
+      typeof MutationObserver !== "undefined"
+        ? new MutationObserver(() => {
+            if (active && hidden(active)) {
+              active = null;
+              sync();
+            } else if (!active) {
+              sync();
+            }
+          })
+        : null;
+    mo?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+    return () => {
+      root.removeEventListener("scroll", onScroll, true);
+      mo?.disconnect();
+      target.style.transform = "";
+      target.style.pointerEvents = "";
+    };
+  }, [rootRef, targetRef, enabled, key]);
+}
+
 /** Centered pill drag handle along the top of every mobile bottom panel (Sheet & FileWindow).
  *  Uses inline [touch-action:none] (not .touch-none) so vertical drag works smoothly without
  *  triggering browser pull-to-refresh or OWN_MOVES exclusion. Optional onExpand puts a compact
  *  expand button at the right end of the handle strip. */
-export function PhoneDragHandle({ onExpand }: { onExpand?: () => void }) {
+export function PhoneDragHandle({ onExpand, expandRef }: { onExpand?: () => void; expandRef?: RefObject<HTMLSpanElement | null> }) {
   return (
     <div
       ref={waveTint}
       data-phone-handle=""
-      className="relative flex h-7 shrink-0 cursor-grab items-center justify-center [touch-action:none] select-none active:cursor-grabbing"
+      className="relative flex h-7 shrink-0 cursor-grab items-center justify-center overflow-hidden [touch-action:none] select-none active:cursor-grabbing"
     >
       <span aria-hidden className="h-1.5 w-11 rounded-full bg-[linear-gradient(90deg,var(--wave-a),var(--wave-deep))] opacity-75 transition-[opacity,transform] duration-(--dur-1) group-data-[sizing]/sheet:scale-x-115 group-data-[sizing]/sheet:opacity-100 group-data-[sizing]/win:scale-x-115 group-data-[sizing]/win:opacity-100" />
       {onExpand && (
-        <button
-          type="button"
-          data-phone-max="expand"
-          aria-label={t("panel.expand")}
-          onClick={(e) => {
-            e.stopPropagation();
-            onExpand();
-          }}
-          className="g-press absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink"
-        >
-          <Maximize2 size={14} strokeWidth={2} aria-hidden />
-        </button>
+        <span ref={expandRef} className="absolute top-0 right-1.5 flex h-full items-center will-change-transform">
+          <button
+            type="button"
+            data-phone-max="expand"
+            aria-label={t("panel.expand")}
+            onClick={(e) => {
+              e.stopPropagation();
+              onExpand();
+            }}
+            className="g-press grid size-7 cursor-pointer place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink"
+          >
+            <Maximize2 size={14} strokeWidth={2} aria-hidden />
+          </button>
+        </span>
       )}
     </div>
   );
@@ -677,6 +755,8 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
     document.documentElement.style.setProperty("--phone-panel-h", left ?? FIRST.half);
   }, [name, left]);
   const fixed = size !== "fit" || grown > 0 || maximized;
+  const maxBtn = useRef<HTMLSpanElement>(null);
+  usePhoneScrollFollow(body, maxBtn, name === "phone" && size !== "full", `${maximized}:${open}`);
   return (
     <div
       ref={panel}
@@ -693,15 +773,17 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       // Shut, past its own height.
       style={{ transform: `translateY(calc(${(1 - out) * 100}% + ${(1 - out) * 20}px))`, height }}
     >
-      {name === "phone" && size !== "full" && !maximized && <PhoneDragHandle onExpand={() => setPhonePanelMaximized(true)} />}
+      {name === "phone" && size !== "full" && !maximized && <PhoneDragHandle onExpand={() => setPhonePanelMaximized(true)} expandRef={maxBtn} />}
       {/* What it holds scrolls, with no bar; as tall as it, the one sized to fit. */}
-      <div ref={body} className={cn("relative min-h-0", fixed && "flex-1", size === "fit" && "no-bar overflow-y-auto overscroll-contain")}>
+      <div ref={body} className={cn("relative min-h-0", fixed && "flex-1", size === "fit" ? "no-bar overflow-y-auto overscroll-contain" : "overflow-hidden")}>
         {children}
         {maximized && (
-          <PhoneRestoreKey
-            onRestore={() => setPhonePanelMaximized(false)}
-            className="absolute top-1.5 right-2 z-20 bg-paper/85 backdrop-blur-sm"
-          />
+          <span ref={maxBtn} className="absolute top-1.5 right-2 z-20 will-change-transform">
+            <PhoneRestoreKey
+              onRestore={() => setPhonePanelMaximized(false)}
+              className="bg-paper/85 backdrop-blur-sm"
+            />
+          </span>
         )}
       </div>
     </div>

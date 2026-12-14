@@ -548,6 +548,9 @@ export const insertNick = (text: string, a: number, b: number, nick: string) => 
 export const startsAt = (text: string, name: string) =>
   isAgent(name) ? text.trimStart().startsWith(atWords(name)) : nickSpans(text.trimStart(), [name]).some((s) => s.from === 0);
 
+/** Words for a line of their own: Markdown's marks (bold, code, heads, lists, quotes) dropped, one line. */
+export const plain = (text: string) => text.replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
+
 /** What a quote of m calls at the composer's start (kumo, 2026-11-21: as QQ does): an agent by
  *  what calls it in the channel (callOf, its row of agents), a person or an app by its name;
  *  none for one's own words (mine), a script's, Iridium's. */

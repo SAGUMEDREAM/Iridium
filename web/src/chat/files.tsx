@@ -8,6 +8,7 @@ import { Download, FileCode2, FileText, FileX2, LoaderCircle, Maximize2, X } fro
 import { createContext, lazy, Suspense, useCallback, useContext, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { api } from "../api/client";
 import { Copyable } from "./copyable";
+import { InQuote } from "./inquote";
 import type { FileRef } from "../api/types.gen";
 import { FileWindow } from "../file-window";
 import { t } from "../i18n";
@@ -333,7 +334,9 @@ export const isLink = (f: FileRef) => f.path.startsWith("ir:");
  *  kept; in a draft (no files yet) its words only. */
 export function Linked({ id, label, inline }: { id: string; label: string; inline: boolean }) {
   const it = useContext(Linkable);
+  const inQuote = useContext(InQuote);
   const f = it?.files.get(id);
+  if (inQuote) return <span>{label || f?.name || id}</span>;
   if (!it) return <span className="text-ink-3">{label}</span>;
   if (!f)
     return (

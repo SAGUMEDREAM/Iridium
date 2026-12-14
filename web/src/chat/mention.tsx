@@ -12,7 +12,8 @@
 // folder opens the file browser (or openPlace outside a page with one). In the composer's box the
 // same, under its letters (MentionMarks).
 // A step's sessions (ir new, ir send 4ceb1321) are cards under it (MentionCard, NamedCards).
-import { useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { InQuote } from "./inquote";
 import type { Agent, Session } from "../api/types.gen";
 import { openChat } from "../route";
 import { useList } from "../store";
@@ -187,19 +188,28 @@ export function SessionFace({ s, list, size }: { s: Session; list: Session[]; si
  *  pressed, it goes there. A session's name is the sidebar's now; one gone, or a place at a machine
  *  not known, is its words faint. */
 export function NamedLink({ m }: { m: Mention }) {
+  const inQuote = useContext(InQuote);
   const { s, list } = useNamedRow(m.kind === "session" ? m.id : undefined);
   const ms = useMachines();
   const at = m.kind === "place" ? placeOf(m, ms) : undefined;
   const name = m.kind === "place" ? m.name : (s && (titleOf(s) || tilde(s.cwd))) || m.title || m.id;
+  const inner = (
+    <>
+      <span className="self-center"><Mark m={m} size={14} /></span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
+    </>
+  );
+  if (inQuote) {
+    return (
+      <span className="inline-flex max-w-full items-baseline gap-1 rounded-sm align-baseline text-ink">
+        {inner}
+      </span>
+    );
+  }
   const tip = m.kind === "place" ? `${m.at}:${m.path}` : s ? `${agentName(s.agent)} · ${isFar(s.id) ? s.id : shortId(s.id, (list ?? []).map((x) => x.id))}` : t("composer.goneSession");
   const button = {
     className: "inline-flex max-w-full items-baseline gap-1 rounded-sm align-baseline text-ink underline decoration-ink-4 underline-offset-2 enabled:hover:decoration-ink-2 disabled:text-ink-3 disabled:no-underline",
-    children: (
-      <>
-        <span className="self-center"><Mark m={m} size={14} /></span>
-        <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
-      </>
-    ),
+    children: inner,
   };
   return (
     <Tip label={tip}>
