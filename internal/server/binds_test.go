@@ -37,6 +37,10 @@ func TestBindPair(t *testing.T) {
 		if p, ok := l.s.boundOf(aMe); !ok || p.Here != l.s.oneID(bMe) || !l.s.samePerson(aMe, bMe) {
 			t.Fatalf("%s: not bound: %+v", l.s.self, p)
 		}
+		// The page's stream carries the pairs.
+		if carried, ignored := l.s.stateKeys(caller{Identity: l.s.webWho(l.s.meID(), meName)}, []string{bindsKey}); len(carried) != 1 || len(ignored) != 0 {
+			t.Fatalf("%s: binds not carried: %v", l.s.self, ignored)
+		}
 	}
 	// One name, one face: A's by default (the asker's), then B's as set at A.
 	pa, _ := a.s.personProfile(bMe)

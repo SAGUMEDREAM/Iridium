@@ -1024,7 +1024,7 @@ func stopperName(s *Server, session string, c ...caller) string {
 	return ""
 }
 
-var stateKey = regexp.MustCompile(`^(list|guilds|noderows|needs|update|terminals|machines|voice|channels|avatars|faces|ats|unread|roles|favorites|side|cards|scripts|public|terms|(session|context|reads|viewers):[0-9a-zA-Z_-]{1,128})$`)
+var stateKey = regexp.MustCompile(`^(list|guilds|noderows|needs|update|terminals|machines|voice|channels|avatars|faces|ats|unread|roles|favorites|side|cards|scripts|public|terms|binds|(session|context|reads|viewers):[0-9a-zA-Z_-]{1,128})$`)
 
 // stateKeys splits the states a WATCH asks for into those it carries and those it leaves
 // out (unknown, or not this caller's: needs are a person's or the host's; pairing,
