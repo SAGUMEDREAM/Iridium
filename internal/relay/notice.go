@@ -194,6 +194,7 @@ func (r *Relay) handle(n session.Notice) {
 		}
 		r.flush(n.Session, "reply", origin)
 		r.rest(n.Session, origin)
+		r.turnStatusEnded(n.Session)
 		// Its turn failed (an API's error, as its agent told it): the channels it was called in
 		// are told by who called it there (closeCalls), where it said nothing.
 		r.ended(n.Session, n.Turn, n.Background, n.Failed)

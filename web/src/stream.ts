@@ -94,9 +94,9 @@ function updateLamp(e: StateEvent) {
   const live = getCarried<LiveLamps>("liveLamps");
   const was = live?.get(id);
   if (state && state.id === id && carries(e.key)) {
-    if (was && was.status === state.status && was.workChannel === state.workChannel && was.offline === state.offline && was.needs === state.needs) return;
-    const { status, workChannel, offline, needs } = state;
-    setCarried("liveLamps", new Map(live).set(id, { status, workChannel, offline, needs }));
+    if (was && was.status === state.status && was.workChannel === state.workChannel && was.offline === state.offline && was.needs === state.needs && was.background === state.background) return;
+    const { status, workChannel, offline, needs, background } = state;
+    setCarried("liveLamps", new Map(live).set(id, { status, workChannel, offline, needs, background }));
   } else if (was) {
     const next = new Map(live);
     next.delete(id);

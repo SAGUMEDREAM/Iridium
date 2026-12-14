@@ -610,12 +610,15 @@ export const needForMe = (s: { channel?: boolean; needs?: string; needsFor?: str
   // A bound pair's two logins are one (docs/link.md "账号绑定").
   return !!member && s.needsFor.some((x) => oneID(x) === oneID(member));
 };
-/** The lamp a session shows: a session elsewhere waiting on you, or a channel whose need targets you, is amber. */
-export const lampOf = (s: { status: Status; needs?: string; needsFor?: string[]; channel?: boolean }, member?: string): Status =>
-  (s.status === "elsewhere" && s.needs) || needForMe(s, member) ? "waiting" : s.status;
+/** Whether a session at rest has its work going on past its turn (<iridium:working/>; api.Session.Background). */
+const goesOn = (s: { status: Status; background?: boolean }) => s.status === "idle" && !!s.background;
+/** The lamp a session shows: a session elsewhere waiting on you, or a channel whose need targets you, is amber; one
+ *  whose work goes on in the background is green as one at work (api.go Session.Lamp). */
+export const lampOf = (s: { status: Status; needs?: string; needsFor?: string[]; channel?: boolean; background?: boolean }, member?: string): Status =>
+  (s.status === "elsewhere" && s.needs) || needForMe(s, member) ? "waiting" : goesOn(s) ? "running" : s.status;
 /** What a session's lamp says: elsewhere and waiting, that it waits on you there; a channel needing you, that it needs you. */
-export const sessionStatusText = (s: { status: Status; needs?: string; needsFor?: string[]; channel?: boolean }, member?: string) =>
-  s.status === "elsewhere" && s.needs ? t("status.needsElsewhere") : needForMe(s, member) ? t("status.needs") : statusText(s.status);
+export const sessionStatusText = (s: { status: Status; needs?: string; needsFor?: string[]; channel?: boolean; background?: boolean }, member?: string) =>
+  s.status === "elsewhere" && s.needs ? t("status.needsElsewhere") : needForMe(s, member) ? t("status.needs") : goesOn(s) ? t("reply.working") : statusText(s.status);
 /** The lamp's look: waiting shows as needs (amber). */
 const LAMP: Record<Status, string> = { running: "running", compacting: "compacting", waiting: "needs", error: "error", starting: "starting", elsewhere: "elsewhere", idle: "idle" };
 

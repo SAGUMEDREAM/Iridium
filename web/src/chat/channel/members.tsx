@@ -626,7 +626,7 @@ function Items({ channel, a, s, may, call, record, ask }: Parameters<typeof Memb
     // The session the channel is stays in it: shown, not offered.
     remove: (i) => item(i, <UserMinus size={15} />, t("channel.remove"), later(() => ask("remove")), { tone: "text-err" }),
   };
-  const list = memberMenu({ may, full, call: !!call && !!a.nick, models: can.model ? m.models.length : 0, modes: far ? 0 : mode.modes.length, busy: can.stop && BUSY.has(s.status), session: !!view, keep: !a.person, approve: (s.agent || a.agent) === "claude" });
+  const list = memberMenu({ may, full, call: !!call && !!a.nick, models: can.model ? m.models.length : 0, modes: far ? 0 : mode.modes.length, busy: can.stop && (BUSY.has(s.status) || !!s.background), session: !!view, keep: !a.person, approve: (s.agent || a.agent) === "claude" });
   // Its colour at the foot (kumo, 2026-12-08): its session's tag, the dots of its row's menu
   // (colors.tsx), for one of the channel's people, a guest too (guestPatch); a node's agent's set
   // there, its node deciding (agentTags). One run elsewhere for this one: kept there, set through

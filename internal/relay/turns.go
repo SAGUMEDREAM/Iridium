@@ -622,7 +622,7 @@ func (r *Relay) recoverReply(c route.Call, end int64) bool {
 	clean, status := satori.ExtractStatus(text)
 	var waitNote *channel.WaitNote
 	if status.Has {
-		r.MarkChannelState(c.Session, c.Channel)
+		r.markStatus(c.Session, c.Channel, status)
 		waitNote, _ = r.host.ApplyTurnStatus(c.Channel, c.Session, "", clean, status)
 	}
 	buttons := replyButtons(status.Buttons)

@@ -174,6 +174,9 @@ type Hosted struct {
 	turnLogin string // the login of turnFrom's that began it, if one said
 	turnInput string // the input that began it ("" none: its agent's own): the channel it is for (Options.For)
 	turnVia   string // the session whose agent began it, if one did
+	// goesOn: the channel its last turn ended in with <iridium:working/>, its own work going on
+	// past it (api.Session.Background); "" none (Manager.GoesOn).
+	goesOn string
 	// selfTurn: the running turn its agent began itself, no ended task's said whose yet (payer.go).
 	selfTurn bool
 	// taskFrom: by background task, whose turn it began in; taskEnded, whose the task that ended
@@ -781,7 +784,7 @@ func (h *Hosted) ended(e *hold.Exit, boot bool) {
 	asked := h.stopAsked || err == nil || idleEnd
 	h.live, h.starting, h.stopAsked = false, false, false
 	hadTasks := len(h.tasks) > 0
-	h.turn, h.asks, h.tasks = agent.Idle, nil, nil
+	h.turn, h.asks, h.tasks, h.goesOn = agent.Idle, nil, nil, ""
 	h.taskFrom, h.taskEnded, h.selfTurn = nil, nil, false
 	var withdrawn []Notice
 	if hadTasks {
@@ -1607,6 +1610,11 @@ func (h *Hosted) summaryLocked(o store.Overlay, archived bool) api.Session {
 	}
 	if s.Status == api.StatusCompacting && !h.turnSince.IsZero() {
 		s.CompactingSince = h.turnSince.UnixMilli()
+	}
+	// At rest, its work going on: lit for the channel it said so in (the list's and the state's
+	// WorkChannel are set only for one not at rest).
+	if s.Status == api.StatusIdle && h.goesOn != "" {
+		s.Background, s.WorkChannel = true, h.goesOn
 	}
 	s.Own = ownOf(s, o)
 	return s

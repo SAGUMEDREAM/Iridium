@@ -684,12 +684,33 @@ func (m *Manager) StopTask(ctx context.Context, id, task string) error {
 	return h.drv.StopTask(ctx, task)
 }
 
-// Interrupt stops the running turn; the agent stays.
+// GoesOn notes whether the session's agent's own work goes on past its turn (api.Session.Background):
+// ch, the channel it said so in (<iridium:working/>); "" not, or no more. Its lamp is lit by it
+// while at rest. Not hosted here: nothing.
+func (m *Manager) GoesOn(id, ch string) {
+	h, err := m.get(id)
+	if err != nil {
+		return
+	}
+	h.mu.Lock()
+	same := h.goesOn == ch
+	h.goesOn = ch
+	h.mu.Unlock()
+	if same {
+		return
+	}
+	h.publish()
+	m.publishList()
+}
+
+// Interrupt stops the running turn; the agent stays. Its work going on past a turn is stopped
+// with it: its lamp goes out (GoesOn).
 func (m *Manager) Interrupt(ctx context.Context, id string) error {
 	h, err := m.get(id)
 	if err != nil {
 		return err
 	}
+	m.GoesOn(id, "")
 	h.mu.Lock()
 	live := h.live
 	h.mu.Unlock()

@@ -3,9 +3,11 @@
 // stands in at once and gives way to the real one without a gap or a double.
 import { beforeEach, describe, expect, test } from "vitest";
 import { knowMe } from "../src/api/client";
-import type { Session, Side } from "../src/api/types.gen";
+import type { ChannelAgent, Session, Side } from "../src/api/types.gen";
 import { change, clearChannelNeed, fromServer, fromServerSide, MAKING, making, reset } from "../src/pending";
-import { lampOf, needForMe } from "../src/ui";
+import { lampOf, needForMe, sessionStatusText } from "../src/ui";
+import { channelLamp, memberLamps } from "../src/chat/channel/lib";
+import { t } from "../src/i18n";
 import { getCarried, onCarried, setCarried, sharedRows } from "../src/store";
 
 const row = (id: string, more: Partial<Session> = {}): Session => ({ id, agent: "claude", cwd: "/w", status: "idle", hosted: false, live: false, updatedAt: 1, role: "", ...more }) as Session;
@@ -128,6 +130,18 @@ describe("pending", () => {
     const unscoped = { status: "idle" as const, channel: true, needs: "legacy" };
     expect(needForMe(unscoped, "n1/otae")).toBe(true);
     expect(lampOf(unscoped, "n1/otae")).toBe("waiting");
+  });
+
+  // <iridium:working/> (kumo, 2026-12-15): at rest, its work going on, its lamp green as at work,
+  // that channel's alone; a channel's lamp lit by it (memberLamps).
+  test("lampOf lights one whose work goes on in the background", () => {
+    expect(lampOf({ status: "idle", background: true })).toBe("running");
+    expect(lampOf({ status: "idle" })).toBe("idle");
+    expect(sessionStatusText({ status: "idle", background: true })).toBe(t("reply.working"));
+    const live = new Map([["a1", { status: "idle" as const, background: true, workChannel: "c1" }]]);
+    const agents = [{ session: "a1" }] as ChannelAgent[];
+    expect(channelLamp("idle", memberLamps("c1", agents, live))).toBe("running");
+    expect(channelLamp("idle", memberLamps("c2", agents, live))).toBe("idle");
   });
 
 });

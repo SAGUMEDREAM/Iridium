@@ -861,4 +861,40 @@ func TestTurnStatusWorking(t *testing.T) {
 	if n := len(g.ss.given("a")); n != 1 {
 		t.Fatalf("a working turn should not be nudged, got %d inputs", n)
 	}
+	// Its lamp stays lit for c1 past the turn (Host.GoesOn).
+	if on := g.h.goingOn("a"); on != "c1" {
+		t.Fatalf("goes on in %q, want c1", on)
+	}
+}
+
+// The lamp a working turn left lit goes out as the agent's next turn ends otherwise: plain
+// words, or done.
+func TestTurnStatusWorkingEnds(t *testing.T) {
+	for _, tc := range []struct{ name, text string }{{"plain", "All done."}, {"done", "All done.\n<iridium:done/>"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newRig(t)
+			g.channel("c1", 0, "a")
+			g.call("c1", "a", "build it")
+			g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
+			gs := g.ss.given("a")
+			g.notice("a", "t1", session.Notice{Kind: session.NoticeTaken, Text: gs[len(gs)-1].input})
+			g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: "On it.\n<iridium:working/>"})
+			g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
+			g.r.Settled(2 * time.Second)
+			if on := g.h.goingOn("a"); on != "c1" {
+				t.Fatalf("after working: %q, want c1", on)
+			}
+			// Its own turn, as its background work ends.
+			g.notice("a", "t2", session.Notice{Kind: session.NoticeTurnStart})
+			if on := g.h.goingOn("a"); on != "c1" {
+				t.Fatalf("a turn begun: %q, want c1 still", on)
+			}
+			g.notice("a", "t2", session.Notice{Kind: session.NoticeMessage, Text: tc.text})
+			g.notice("a", "t2", session.Notice{Kind: session.NoticeTurnEnd})
+			g.r.Settled(2 * time.Second)
+			if on := g.h.goingOn("a"); on != "" {
+				t.Fatalf("after %s: %q, want none", tc.name, on)
+			}
+		})
+	}
 }

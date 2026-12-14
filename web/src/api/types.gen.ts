@@ -112,6 +112,13 @@ export interface Session {
    */
   workChannel?: string;
   /**
+   * Background: at rest, its turn having ended with <iridium:working/> (kumo, 2026-12-15): its
+   * own work goes on past it and it reports by itself. Its lamp is lit as running (Lamp) till a
+   * turn of it ends otherwise (done, wait, plain words), it is stopped or its process ends;
+   * WorkChannel is the channel it said so in.
+   */
+  background?: boolean;
+  /**
    * CompactingSince: while it compacts, when that began (ms): every page counts from it.
    */
   compactingSince?: number /* int64 */;

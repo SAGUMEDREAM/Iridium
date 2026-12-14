@@ -105,6 +105,11 @@ type Session struct {
 	// WorkChannel: while its agent works, the channel its turn is for (the call it took); empty at
 	// rest or in a turn it began itself. Only that channel's lamp is lit by it (docs/channels.md).
 	WorkChannel string `json:"workChannel,omitempty"`
+	// Background: at rest, its turn having ended with <iridium:working/> (kumo, 2026-12-15): its
+	// own work goes on past it and it reports by itself. Its lamp is lit as running (Lamp) till a
+	// turn of it ends otherwise (done, wait, plain words), it is stopped or its process ends;
+	// WorkChannel is the channel it said so in.
+	Background bool `json:"background,omitempty"`
 	// CompactingSince: while it compacts, when that began (ms): every page counts from it.
 	CompactingSince int64 `json:"compactingSince,omitempty"`
 	// Hosted: Iridium runs (or ran) it through a holder. Live: an agent process runs now.
@@ -201,7 +206,8 @@ func (s Session) NeedsTarget(member string) bool {
 }
 
 // LampFor is s's lamp as member sees it (web/src/ui.tsx lampOf): elsewhere with a need waits;
-// a channel with a need waits only when member is among its targets.
+// a channel with a need waits only when member is among its targets; one whose work goes on in
+// the background (Background) runs.
 func (s Session) LampFor(member string) Status {
 	if s.Status == StatusElsewhere && s.Needs != "" {
 		return StatusWaiting
@@ -209,10 +215,19 @@ func (s Session) LampFor(member string) Status {
 	if s.NeedsTarget(member) {
 		return StatusWaiting
 	}
+	return s.goesOn()
+}
+
+// goesOn is s's status, running while at rest with its work going on in the background.
+func (s Session) goesOn() Status {
+	if s.Background && s.Status == StatusIdle {
+		return StatusRunning
+	}
 	return s.Status
 }
 
-// Lamp is s's lamp alone without a viewer: elsewhere with a need, or an unscoped channel need.
+// Lamp is s's lamp alone without a viewer: elsewhere with a need, or an unscoped channel need,
+// waits; one whose work goes on in the background runs.
 func (s Session) Lamp() Status {
 	if s.Status == StatusElsewhere && s.Needs != "" {
 		return StatusWaiting
@@ -220,7 +235,7 @@ func (s Session) Lamp() Status {
 	if s.Channel && s.Needs != "" && len(s.NeedsFor) == 0 {
 		return StatusWaiting
 	}
-	return s.Status
+	return s.goesOn()
 }
 
 // LastSaid is the last thing said in a session, on one line, at most 200 characters.

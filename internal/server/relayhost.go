@@ -36,6 +36,7 @@ func (h relayHost) ApplyTurnStatus(ch, session, member, text string, st satori.T
 func (h relayHost) FallbackWaitToHuman(ch, session, need string) {
 	h.s.fallbackWaitToHuman(ch, session, need)
 }
+func (h relayHost) GoesOn(session, ch string) { h.s.m.GoesOn(session, ch) }
 
 // HasIR: session id's agent has an ir that reaches this Iridium: one hosted here, or one another
 // Iridium runs that sends its ir on here in the turns this one calls (sessions.TakesIr).

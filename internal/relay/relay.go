@@ -174,6 +174,9 @@ type Host interface {
 	// FallbackWaitToHuman marks ch as waiting on human recipients when an agent handoff
 	// (<at name="agent" wait="..."/>) cannot be delivered (paused by hop limit or delivery error).
 	FallbackWaitToHuman(ch, session, need string)
+	// GoesOn notes that session's agent's own work goes on past its turn, as it said in channel
+	// ch (<iridium:working/>): its lamp stays lit; "" not, or no more (session.Manager.GoesOn).
+	GoesOn(session, ch string)
 }
 
 // Relay is the middle layer: New, then Notice each session's notice, Close at the end.
@@ -212,6 +215,7 @@ type Relay struct {
 	usedTool        map[string]bool            // session called at least one tool during current turn
 	markNudged      map[string]bool            // "session\x00ch\x00seq" already nudged once
 	markAwaiting    map[string]bool            // "session\x00ch" currently in a mark-nudge turn
+	goesOn          map[string]string          // session -> channel its current turn's last status said working in ("" another status)
 
 	notices notices
 	// held, origin, live: each session's turn as its notices tell it (live.go); open: the work
@@ -246,7 +250,7 @@ func New(d Deps) *Relay {
 		d.Logf = func(string, ...any) {}
 	}
 	r := &Relay{log: d.Log, ss: d.Sessions, route: d.Route, st: d.Store, out: d.Events, host: d.Host, facts: d.Facts, ledger: d.Ledger, compose: d.Composer, logf: d.Logf,
-		marked: map[string]map[string]bool{}, passedOn: map[string]map[string]bool{}, usedTool: map[string]bool{}, markNudged: map[string]bool{}, markAwaiting: map[string]bool{},
+		marked: map[string]map[string]bool{}, passedOn: map[string]map[string]bool{}, usedTool: map[string]bool{}, markNudged: map[string]bool{}, markAwaiting: map[string]bool{}, goesOn: map[string]string{},
 		held: map[string]held{}, origin: map[string]string{}, live: map[string]*saying{}, open: map[string]opened{}}
 	if r.facts == nil {
 		r.facts = logFacts{r}
@@ -318,9 +322,39 @@ func (r *Relay) ClearChannelNudge(ch string) {
 	}
 }
 
+// markStatus records that session id declared channel ch's turn-end state st (MarkChannelState),
+// and whether its own work goes on past the turn (<iridium:working/>): its lamp lit as it says
+// so, till a status said otherwise or its turn's end with none (turnStatusEnded).
+func (r *Relay) markStatus(id, ch string, st satori.TurnStatus) {
+	if id == "" || ch == "" {
+		return
+	}
+	r.MarkChannelState(id, ch)
+	on := ""
+	if st.Working {
+		on = ch
+	}
+	r.markMu.Lock()
+	r.goesOn[id] = on
+	r.markMu.Unlock()
+	r.host.GoesOn(id, on)
+}
+
+// turnStatusEnded: session id's turn ended, its last words said: its work goes on past it only
+// where the last status it said in it was <iridium:working/> (kumo, 2026-12-15); a turn of plain
+// words, done or wait puts its lamp out.
+func (r *Relay) turnStatusEnded(id string) {
+	r.markMu.Lock()
+	on := r.goesOn[id]
+	delete(r.goesOn, id)
+	r.markMu.Unlock()
+	r.host.GoesOn(id, on)
+}
+
 func (r *Relay) resetTurnMarks(session string) {
 	r.markMu.Lock()
 	delete(r.marked, session)
+	delete(r.goesOn, session)
 	delete(r.passedOn, session)
 	delete(r.usedTool, session)
 	r.markMu.Unlock()

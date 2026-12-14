@@ -210,6 +210,46 @@ func TestStopAndResume(t *testing.T) {
 	}
 }
 
+// Its work going on past its turn (<iridium:working/>, GoesOn): at rest, its row says so, its lamp
+// lit for that channel alone; an interrupt, or its process ending, puts it out.
+func TestGoesOn(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, nil)
+	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "one"}, "网页")
+	r.waitState(id, "the reply", func(s *api.SessionState) bool {
+		return s.Last != nil && s.Last.Text == "ok: one" && s.Status == api.StatusIdle
+	})
+	r.m.GoesOn(id, "c1")
+	s := r.waitState(id, "going on", func(s *api.SessionState) bool { return s.Background })
+	if s.Status != api.StatusIdle || s.WorkChannel != "c1" || s.Lamp() != api.StatusRunning {
+		t.Fatalf("going on: status %s, work channel %q, lamp %s", s.Status, s.WorkChannel, s.Lamp())
+	}
+	var row api.ChannelAgent
+	row.ShowSession(s.Session, "c1")
+	var other api.ChannelAgent
+	other.ShowSession(s.Session, "c2")
+	if row.Status != api.StatusRunning || other.Status != "" {
+		t.Fatalf("channel lamps: c1 %q, c2 %q", row.Status, other.Status)
+	}
+	list, _ := r.m.List(context.Background())
+	if i := slices.IndexFunc(list, func(x api.Session) bool { return x.ID == id }); i < 0 || !list[i].Background || list[i].WorkChannel != "c1" {
+		t.Fatalf("list: %+v", list)
+	}
+	if err := r.m.Interrupt(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	s = r.waitState(id, "stopped", func(s *api.SessionState) bool { return !s.Background })
+	if s.Lamp() != api.StatusIdle || s.WorkChannel != "" {
+		t.Fatalf("stopped: lamp %s, work channel %q", s.Lamp(), s.WorkChannel)
+	}
+	r.m.GoesOn(id, "c1")
+	r.waitState(id, "going on again", func(s *api.SessionState) bool { return s.Background })
+	if err := r.m.Stop(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(id, "its process ended", func(s *api.SessionState) bool { return !s.Live && !s.Background })
+}
+
 // A process picked up after a directory change must start in the new
 // directory and resume the original conversation after a daemon restart.
 func TestResumeInNewDirectory(t *testing.T) {

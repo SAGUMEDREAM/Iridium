@@ -83,9 +83,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		text = clean
 		words, _ = satori.ExtractStatus(words)
 		if status.Has {
-			if sender != "" {
-				r.MarkChannelState(sender, ch)
-			}
+			r.markStatus(sender, ch, status)
 			waitNote, wakeAgents = r.host.ApplyTurnStatus(ch, sender, p.Member, clean, status)
 		}
 		buttons = replyButtons(status.Buttons)

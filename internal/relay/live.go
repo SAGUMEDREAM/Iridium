@@ -463,7 +463,7 @@ func (r *Relay) say(id string, st *saying, text, origin string) {
 	clean, status := satori.ExtractStatus(text)
 	var waitNote *channel.WaitNote
 	if status.Has {
-		r.MarkChannelState(id, ch)
+		r.markStatus(id, ch, status)
 		waitNote, _ = r.host.ApplyTurnStatus(ch, id, "", clean, status)
 	}
 	buttons := replyButtons(status.Buttons)
@@ -698,7 +698,7 @@ func (r *Relay) rest(id, origin string) {
 		clean, status := satori.ExtractStatus(st.text.String())
 		var waitNote *channel.WaitNote
 		if status.Has {
-			r.MarkChannelState(id, st.ch)
+			r.markStatus(id, st.ch, status)
 			waitNote, _ = r.host.ApplyTurnStatus(st.ch, id, "", clean, status)
 		}
 		buttons := replyButtons(status.Buttons)

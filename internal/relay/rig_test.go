@@ -251,6 +251,8 @@ type fakeHost struct {
 	statuses []string
 	// agents: a status tag's targets that are agents (ApplyTurnStatus), by name: woken or not.
 	agents map[string]bool
+	// goesOn: each session's channel its work goes on in past its turn (GoesOn).
+	goesOn map[string]string
 }
 
 func (h *fakeHost) HasIR(string) bool                 { return true }
@@ -343,6 +345,21 @@ func (h *fakeHost) FallbackWaitToHuman(ch, sess, need string) {
 	h.mu.Lock()
 	h.statuses = append(h.statuses, fmt.Sprintf("%s|%s|%s|fallback", ch, sess, need))
 	h.mu.Unlock()
+}
+func (h *fakeHost) GoesOn(sess, ch string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.goesOn == nil {
+		h.goesOn = map[string]string{}
+	}
+	h.goesOn[sess] = ch
+}
+
+// goingOn is the channel session's work goes on past its turn in, as last told (GoesOn).
+func (h *fakeHost) goingOn(sess string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.goesOn[sess]
 }
 func (h *fakeHost) Heard(ch string, seq int64, _, member, _ string, _ Link) {
 	h.mu.Lock()
