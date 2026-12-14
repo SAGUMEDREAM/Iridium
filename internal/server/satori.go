@@ -680,7 +680,15 @@ func (b satoriBackend) Named(id string) []satori.Mention {
 // people and agents are not asked for.
 func (b satoriBackend) UserOf(id string) (satori.User, bool) {
 	app, login, ok := b.s.appLoginOf(id)
-	if !ok || login == "" || app == b.s.self || b.s.gate() == nil {
+	if ok && app == b.s.self && login != "" {
+		// This node's person: asked for only as one of a bound pair, the pair's name and face.
+		if p, bound := b.s.boundOf(id); bound {
+			name, avatar := b.s.bindShown(p)
+			return satori.User{ID: id, Name: name, Avatar: avatar}, true
+		}
+		return satori.User{}, false
+	}
+	if !ok || login == "" || b.s.gate() == nil {
 		return satori.User{}, false
 	}
 	info, found := b.s.gate().Endpoint(app)
@@ -695,6 +703,12 @@ func (b satoriBackend) UserOf(id string) (satori.User, bool) {
 	l, there, err := b.s.st.Login(app, login)
 	if err == nil && there {
 		u.Name, u.Avatar = l.Name, b.s.loginAvatarURL(app, login)
+	}
+	// One of a bound pair: the one person here, by its name and face (docs/link.md "账号绑定").
+	if p, bound := b.s.boundOf(id); bound {
+		u.Name, u.Avatar = b.s.bindShown(p)
+		u.XData = nil
+		return u, true
 	}
 	if strings.HasPrefix(login, "agent:") {
 		u.IsBot = true

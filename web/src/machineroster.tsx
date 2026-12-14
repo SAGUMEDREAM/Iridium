@@ -219,7 +219,7 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
     );
 
   const wildRow = (
-    <Field label={t("link.peerEveryone", { node: peerName })}>
+    <Field label={headless ? t("link.peerEveryone", { node: peerName }) : t("link.permission")}>
       {wild && manages && (allowedGroups.length > 0 || !mayUser) ? (
         <AccessPopover machine={machine} who={wildcard} value={wild} wildcard isLink groups={allowedGroups}>
           {({ triggerProps }) => (

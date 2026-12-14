@@ -42,14 +42,40 @@ func TestBindPair(t *testing.T) {
 	if own, _ := a.s.ownProfile(aMe); pa.Name != own.Name {
 		t.Fatalf("A shows %q for B's login, not A's %q", pa.Name, own.Name)
 	}
+	// Named at A: marked at B too, by A's channel as B keys it; read at A, the mark goes.
+	a.s.tellPair(aMe, "ch1", api.PeerBind{Op: "at", Seq: 3})
+	key := a.s.self + "/ch1"
+	marked := func(want bool) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if _, ok := b.s.marksOf(bMe)[key]; ok == want {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("B's mark of %s: want %v, %+v", key, want, b.s.marksOf(bMe))
+			}
+		}
+	}
+	marked(true)
+	a.s.tellPair(aMe, "ch1", api.PeerBind{Op: "read", Seq: 3})
+	marked(false)
 	a.want(200, "web", "PUT", "/v1/internal/binds/looks", api.BindLooks{There: bMe, NameNode: b.s.self}, nil)
 	if p, _ := b.s.boundOf(bMe); p.NameNode != b.s.self || p.FaceNode != a.s.self {
 		t.Fatalf("B's looks: %+v", p)
 	}
 	b.want(204, "web", "DELETE", "/v1/internal/binds?there="+aMe, nil, nil)
-	for _, l := range []*live{a, b} {
-		if _, ok := l.s.boundOf(aMe); ok {
-			t.Fatalf("%s: still bound", l.s.self)
+	if _, ok := b.s.boundOf(aMe); ok {
+		t.Fatal("B: still bound")
+	}
+	// A is told off the request's way.
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		_, bound := a.s.boundOf(aMe)
+		_, kept := b.s.bindRow(bMe, a.s.self)
+		if !bound && !kept {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("A still bound %v, B's drop kept %v", bound, kept)
 		}
 	}
 }
@@ -63,22 +89,43 @@ func TestBindGrants(t *testing.T) {
 	if !ok {
 		t.Fatal("no Link")
 	}
-	l, _ := a.s.links.Get(lid)
-	g := a.addGuest("Gina")
-	there := b.s.personID("h")
-	remote := gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: "h"}
-	if err := a.s.st.ChangeAccess("link:"+lid, there, "", &store.Access{Admin: true}); err != nil {
+	own, err := a.s.st.CreateWorkspace("own", a.work+"/own")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := a.s.can(a.s.webWho(g, "Gina"), store.Host); got.All || got.Admin {
-		t.Fatalf("unbound guest: %+v", got)
+	shared, err := a.s.st.CreateWorkspace("shared", a.work+"/shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	none := false
+	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+lid, api.ServerLinkPatch{All: &none, Groups: &[]int64{shared}}, nil)
+	l, _ := a.s.links.Get(lid)
+	g := a.addGuest("Gina")
+	if err := a.s.setHostAccess(g, store.Access{Guilds: []int64{own}}); err != nil {
+		t.Fatal(err)
+	}
+	there := b.s.personID("h")
+	remote := gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: "h"}
+	if err := a.s.st.ChangeAccess("link:"+lid, there, "", &store.Access{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.s.can(a.s.webWho(g, "Gina"), store.Host); got.All || got.Admin || !slices.Equal(got.Guilds, []int64{own}) {
+		t.Fatalf("unbound User[Guild]: %+v", got)
 	}
 	bind := store.Bind{Here: a.s.personID(g), Peer: b.s.self, There: there, State: store.BindBound}
 	if err := a.s.st.PutBind(bind); err != nil {
 		t.Fatal(err)
 	}
-	if got := a.s.can(a.s.webWho(g, "Gina"), store.Host); !got.Admin || got.Bash {
-		t.Fatalf("bound guest on the host: %+v", got)
+	// Bound to one the Link gives User: on the host, the Link's shared groups more, nothing else.
+	if got := a.s.can(a.s.webWho(g, "Gina"), store.Host); got.All || got.Admin || got.Bash || !slices.Equal(got.Guilds, []int64{own, shared}) {
+		t.Fatalf("bound User[Guild] on the host: %+v", got)
+	}
+	// Admin by the Link is no admin of the host.
+	if err := a.s.st.ChangeAccess("link:"+lid, there, "", &store.Access{Admin: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.s.can(a.s.webWho(g, "Gina"), store.Host); got.All || got.Admin || got.Bash {
+		t.Fatalf("bound to a Link admin, on the host: %+v", got)
 	}
 	// The Master bound: Admin[Bash] by the Link, its own row only User (the wildcard).
 	if _, err := a.s.st.DropBind(bind.Here, bind.There); err != nil {
@@ -97,6 +144,20 @@ func TestBindGrants(t *testing.T) {
 	if got := a.s.linkGrant(l, remote, true); !got.Admin || got.Bash {
 		t.Fatalf("h's own row: %+v", got)
 	}
+	// The Master's computer here is its pair's too (a turn there uses it as here).
+	pc, _, err := a.s.gate().CreateApp("box", api.TypeComputer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.s.gate().SetOwner(pc.ID, a.s.meID()); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.s.can(gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: "x"}, pc.ID); !got.Bash {
+		t.Fatalf("the pair there on the computer here: %+v", got)
+	}
+	if got := a.s.can(remote, pc.ID); got.Bash || got.All {
+		t.Fatalf("another there on the computer here: %+v", got)
+	}
 	// The Link off: nothing by it.
 	off := false
 	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+lid, api.ServerLinkPatch{On: &off}, nil)
@@ -110,5 +171,38 @@ func TestBindGrants(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatal("Link not off")
 		}
+	}
+}
+
+// Unbinding never waits for the other node: ended here at once, told there as it is next reached.
+// A login removed ends its pairs; a new one is none of them.
+func TestBindEnds(t *testing.T) {
+	a, b := start(t), start(t)
+	pairBoth(t, a, b)
+	aMe, bMe := a.s.personID(a.s.meID()), b.s.personID(b.s.meID())
+	if err := a.s.st.PutBind(store.Bind{Here: aMe, Peer: b.s.self, There: bMe, State: store.BindBound}); err != nil {
+		t.Fatal(err)
+	}
+	g := a.addGuest("Gina")
+	gone := store.Bind{Here: a.s.personID(g), Peer: b.s.self, There: b.s.personID("h"), State: store.BindBound}
+	if err := a.s.st.PutBind(gone); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.s.gate().Revoke(g); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := a.s.boundOf(gone.Here); ok {
+		t.Fatal("a removed login still bound")
+	}
+	if _, ok := a.s.boundOf(gone.There); ok {
+		t.Fatal("its pair there still bound here")
+	}
+	b.stop()
+	a.want(204, "web", "DELETE", "/v1/internal/binds?there="+bMe, nil, nil)
+	if _, ok := a.s.boundOf(aMe); ok {
+		t.Fatal("still bound, the other node away")
+	}
+	if r, ok := a.s.bindRow(aMe, b.s.self); !ok || r.State != store.BindDrop {
+		t.Fatalf("not kept to be told: %+v", r)
 	}
 }

@@ -79,8 +79,12 @@ type BindNeed struct {
 // PeerBind is POST /v1/internal/link/binds, between two linked nodes, as the login From of the
 // calling node (its login there): Op ask (From asks To, a login here, to be bound: Name, Tier at
 // its node, Changes the tier changes there), yes, no (To answered From's ask), drop (unbound),
-// looks (NameNode, FaceNode set).
+// looks (NameNode, FaceNode set); at (a message Seq of Channel, as the receiver keys it, names the
+// pair: Everyone, by @全体成员), read (the pair read Channel up to Seq).
 type PeerBind struct {
+	Channel  string `json:"channel,omitempty"`
+	Seq      int64  `json:"seq,omitempty"`
+	Everyone bool   `json:"everyone,omitempty"`
 	Op       string       `json:"op"`
 	From     string       `json:"from"`
 	To       string       `json:"to"`

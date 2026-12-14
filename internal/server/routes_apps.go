@@ -457,6 +457,7 @@ func (s *Server) allApps() (api.Apps, error) {
 	// A bound pair's two logins by the name and face it chose (docs/link.md "账号绑定").
 	for i, l := range out.Logins {
 		if b, ok := s.boundOf(l.App + "/" + l.ID); ok {
+			out.Logins[i].OwnName, out.Logins[i].OwnAvatar = l.Name, l.Avatar
 			out.Logins[i].Name, out.Logins[i].Avatar = s.bindShown(b)
 		}
 	}
@@ -477,7 +478,7 @@ func publicApps(in api.Apps, self string) api.Apps {
 		if l.ApprovedAt == 0 && l.App != self {
 			continue
 		}
-		out.Logins = append(out.Logins, api.Login{App: l.App, ID: l.ID, Name: l.Name, Avatar: l.Avatar, Online: l.Online, Connections: l.Connections,
+		out.Logins = append(out.Logins, api.Login{App: l.App, ID: l.ID, Name: l.Name, Avatar: l.Avatar, OwnName: l.OwnName, OwnAvatar: l.OwnAvatar, Online: l.Online, Connections: l.Connections,
 			LastSeenAt: l.LastSeenAt, ApprovedAt: l.ApprovedAt, Device: l.Device})
 	}
 	return out

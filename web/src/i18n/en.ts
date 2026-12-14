@@ -1547,6 +1547,7 @@ export const en: Dict = {
   "link.otherPeerMembers": "Others",
   "link.grantMember": "Set",
   "link.inheritsRule": "As everyone",
+  "link.permission": "Permission",
   "bind.confirm": "Confirm",
   "bind.me": "This is me",
   "bind.note": "One person on both; the higher tier on each",

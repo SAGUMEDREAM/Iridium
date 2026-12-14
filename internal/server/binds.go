@@ -16,13 +16,18 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -132,7 +137,8 @@ func (s *Server) linkRow(l serverlink.Link, who string, wildcard bool) store.Acc
 }
 
 // boundHost is the host's grant to the login here of a bound pair, raised to what this node's
-// Link to the other node gives the login there.
+// Link to the other node gives the login there, as the host has it (access.ToHost: the groups the
+// Link shares, never admin or bash).
 func (s *Server) boundHost(who string, a store.Access) store.Access {
 	b, ok := s.boundOf(who)
 	if !ok || b.Here != who {
@@ -142,7 +148,12 @@ func (s *Server) boundHost(who string, a store.Access) store.Access {
 	if !ok || !l.On || l.App != b.Peer {
 		return a
 	}
-	return store.Access(access.Higher(api.MachineGrant(a), api.MachineGrant(s.linkRow(l, b.There, true))))
+	return store.Access(access.Higher(api.MachineGrant(a), s.linkAsHost(l, b.There)))
+}
+
+// linkAsHost is what link l's roster gives who, as the host has it (access.ToHost).
+func (s *Server) linkAsHost(l serverlink.Link, who string) api.MachineGrant {
+	return access.ToHost(api.MachineGrant(s.linkRow(l, who, true)), l.All, l.Groups)
 }
 
 // boundLink is link l's grant to the login there of a bound pair, raised to the host's to the
@@ -170,7 +181,7 @@ func (s *Server) bindChanges(here, there string) []api.BindChange {
 	master, h := s.hostGrantOf(here)
 	node := s.ownName()
 	if !master && linked {
-		after := access.Higher(api.MachineGrant(h), api.MachineGrant(row))
+		after := access.Higher(api.MachineGrant(h), s.linkAsHost(l, there))
 		if from, to := access.Tier(false, api.MachineGrant(h)), access.Tier(false, after); from != to {
 			out = append(out, api.BindChange{Node: node, Who: s.loginName(here), From: from, To: to})
 		}
@@ -206,7 +217,7 @@ func (s *Server) bindView(b store.Bind) api.Bind {
 func (s *Server) publishBinds() {
 	out := api.Binds{Binds: []api.Bind{}}
 	for _, b := range s.bindRows() {
-		if b.State != store.BindAsked {
+		if b.State == store.BindSent || b.State == store.BindBound {
 			out.Binds = append(out.Binds, s.bindView(b))
 		}
 	}
@@ -364,6 +375,18 @@ func (s *Server) bindAsk(w http.ResponseWriter, r *http.Request) {
 		bindFaultConflict(w)
 		return
 	}
+	// What ended here and is not told there yet goes first: an ask in its place would forget it.
+	if err := s.tellDrops(r.Context(), peer); err != nil {
+		s.bindFault(w, err)
+		return
+	}
+	if b, ok := s.bindRow(here, peer); ok && b.State == store.BindSent && b.There != req.There {
+		_, old, _ := ident.Login(b.There)
+		if err := s.tellPeer(r.Context(), c, peer, api.PeerBind{Op: "drop", From: c.Login, To: old}); err != nil {
+			s.bindFault(w, err)
+			return
+		}
+	}
 	master, h := s.hostGrantOf(here)
 	m := api.PeerBind{Op: "ask", From: c.Login, To: login, Name: s.loginName(here), Tier: access.Tier(master, api.MachineGrant(h)),
 		Changes: s.bindChanges(here, req.There)}
@@ -393,23 +416,175 @@ func (s *Server) bindDrop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	there := r.URL.Query().Get("there")
-	peer, login, _ := ident.Login(there)
+	peer, _, _ := ident.Login(there)
 	b, ok := s.bindRow(c.ID(), peer)
 	if !ok || b.There != there || b.State == store.BindAsked {
 		refuse(w, http.StatusNotFound, "no_such_bind", "no such pair")
 		return
 	}
-	if err := s.tellPeer(r.Context(), c, peer, api.PeerBind{Op: "drop", From: c.Login, To: login}); err != nil && b.State == store.BindBound {
-		s.bindFault(w, err)
-		return
-	}
-	if _, err := s.st.DropBind(b.Here, b.There); err != nil {
+	if err := s.unbind(b); err != nil {
 		s.error(w, err)
 		return
 	}
 	s.logf("server: %s and %s unbound", b.Here, b.There)
-	s.bindsChanged(b.Here, b.There)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// unbind ends pair (or ask) b here at once; the other node is told now where it is reached, else
+// as it next is (a BindDrop row till then: tellDrops).
+func (s *Server) unbind(b store.Bind) error {
+	if err := s.st.EndBind(b.Here, b.There); err != nil {
+		return err
+	}
+	s.bindsChanged(b.Here, b.There)
+	s.dropsSoon()
+	return nil
+}
+
+// tellDrops tells peer ("" each one reached) of each pair ended here (BindDrop), forgetting each
+// it took. A peer not reached: errBindOffline, the rest kept for later.
+func (s *Server) tellDrops(ctx context.Context, peer string) error {
+	var offline error
+	for _, b := range s.bindRows() {
+		if b.State != store.BindDrop || peer != "" && b.Peer != peer {
+			continue
+		}
+		_, from, _ := ident.Login(b.Here)
+		_, to, _ := ident.Login(b.There)
+		err := s.tellPeer(ctx, caller{}, b.Peer, api.PeerBind{Op: "drop", From: from, To: to})
+		var na *nodeAnswer
+		if err != nil && !(errors.As(err, &na) && na.status < 500) {
+			offline = cmp.Or(offline, err)
+			continue
+		}
+		if _, err := s.st.DropBind(b.Here, b.There); err != nil {
+			return err
+		}
+	}
+	return offline
+}
+
+// dropsSoon tells the pairs ended here to the nodes reached, off the caller's goroutine: as a
+// pair ends, and as a Link's connection comes up (links.go OnChange). One run at a time; asked
+// meanwhile, once more.
+func (s *Server) dropsSoon() {
+	if !slices.ContainsFunc(s.bindRows(), func(b store.Bind) bool { return b.State == store.BindDrop }) {
+		return
+	}
+	s.drops.mu.Lock()
+	if s.drops.busy {
+		s.drops.again = true
+		s.drops.mu.Unlock()
+		return
+	}
+	s.drops.busy = true
+	s.drops.mu.Unlock()
+	go func() {
+		for {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			_ = s.tellDrops(ctx, "")
+			cancel()
+			s.drops.mu.Lock()
+			if !s.drops.again {
+				s.drops.busy = false
+				s.drops.mu.Unlock()
+				return
+			}
+			s.drops.again = false
+			s.drops.mu.Unlock()
+		}
+	}()
+}
+
+// dropBinds ends the pairs of who: a login of this node (told to the other nodes as they are
+// reached), or a linked node's app (its Link gone: nothing to tell).
+func (s *Server) dropBinds(who string) {
+	changed := false
+	for _, b := range s.bindRows() {
+		switch {
+		case b.Here == who && b.State != store.BindDrop:
+			if err := s.st.EndBind(b.Here, b.There); err != nil {
+				s.logf("server: unbinding %s: %v", who, err)
+			}
+		case b.Peer == who:
+			if _, err := s.st.DropBind(b.Here, b.There); err != nil {
+				s.logf("server: unbinding %s: %v", who, err)
+			}
+		default:
+			continue
+		}
+		changed = true
+	}
+	if changed {
+		s.logf("server: the pairs of %s ended", who)
+		s.publishBinds()
+		s.membersChanged()
+		s.cardsChanged(true)
+		s.dropsSoon()
+	}
+}
+
+// theirChannel is channel ch (this node's, or "<peer>/<id>" one of peer's) as peer keys it: ""
+// one of a third node's.
+func (s *Server) theirChannel(ch, peer string) string {
+	if app, id, remote := s.remoteID(ch); remote {
+		if app == peer {
+			return id
+		}
+		return ""
+	}
+	return s.self + "/" + ch
+}
+
+// tellPair tells the other login of reader's pair m (at, read) of channel ch, off the caller's
+// way: what names or is read by one of the pair here, the other's mark there.
+func (s *Server) tellPair(reader, ch string, m api.PeerBind) {
+	b, ok := s.boundOf(reader)
+	if !ok || b.Here != reader {
+		return
+	}
+	if m.Channel = s.theirChannel(ch, b.Peer); m.Channel == "" {
+		return
+	}
+	_, m.From, _ = ident.Login(b.Here)
+	_, m.To, _ = ident.Login(b.There)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := s.tellPeer(ctx, caller{}, b.Peer, m); err != nil && !errors.Is(err, errBindOffline) {
+			s.logf("server: %s of %s on %s: %v", m.Op, b.There, ch, err)
+		}
+	}()
+}
+
+// pairComputers are the computers of o's pair at the other node (o a person here), as that node
+// lists them to o (its computers are o's there: can), each by its place there; none where it is
+// not reached in a moment. ir sh, files and terminals at them go there as o (linkLogin).
+func (s *Server) pairComputers(o gate.Identity) []assemble.Computer {
+	b, ok := s.boundOf(o.ID())
+	if !ok || b.Here != o.ID() {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var apps api.Apps
+	if err := s.nodeGet(ctx, caller{Identity: o}, b.Peer, "/v1/internal/apps", &apps); err != nil {
+		return nil
+	}
+	_, there, _ := ident.Login(b.There)
+	var out []assemble.Computer
+	for _, a := range apps.Apps {
+		if a.Computer != nil && !a.Host && a.Owner != nil && a.Owner.ID == there {
+			out = append(out, assemble.Computer{Name: place.At(cmp.Or(a.Name, a.ID), cmp.Or(apps.OwnName, s.nodeName(b.Peer))), OS: a.Computer.OS, Offline: !a.Online})
+		}
+	}
+	return out
+}
+
+// bindDrops: what tells the pairs ended here (dropsSoon) runs one at a time.
+type bindDrops struct {
+	mu          sync.Mutex
+	busy, again bool
 }
 
 // bindLooks is PUT internal/binds/looks: whose name and face the caller's pair shows, on both.
@@ -473,6 +648,9 @@ func (s *Server) answerBind(w http.ResponseWriter, r *http.Request, c caller, id
 		} else {
 			st.State = "allowed"
 		}
+	case err != nil:
+		// Not told there: as it is next reached.
+		err = s.st.EndBind(b.Here, b.There)
 	default:
 		_, err = s.st.DropBind(b.Here, b.There)
 	}
@@ -521,6 +699,21 @@ func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 	case "no", "drop":
 		if had {
 			_, err = s.st.DropBind(here, there)
+		}
+	case "at", "read":
+		if !had || b.State != store.BindBound || m.Channel == "" || m.Seq <= 0 {
+			refuse(w, http.StatusNotFound, "no_such_bind", "not bound")
+			return
+		}
+		if m.Op == "at" {
+			err = s.st.AddChannelAt(m.Channel, here, m.Seq, m.Everyone)
+		} else {
+			_, err = s.st.ClearChannelAts(m.Channel, here, m.Seq)
+		}
+		if err == nil {
+			s.atsChanged()
+			reply(w, http.StatusOK, struct{}{})
+			return
 		}
 	case "looks":
 		for _, n := range []string{m.NameNode, m.FaceNode} {

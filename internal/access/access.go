@@ -55,6 +55,27 @@ func FromHost(master bool, g Grant) Grant {
 	return g
 }
 
+// ToHost is a Link roster grant as the host has it: the folder groups the Link shares (all:
+// every group, host User), never admin or bash; a roster grant of some groups, those of them
+// the Link shares.
+func ToHost(g Grant, all bool, groups []int64) Grant {
+	switch {
+	case g.All && all:
+		return Grant{All: true}
+	case g.All:
+		return Grant{Guilds: slices.Clone(groups)}
+	case all:
+		return Grant{Guilds: slices.Clone(g.Guilds)}
+	}
+	var out []int64
+	for _, x := range g.Guilds {
+		if slices.Contains(groups, x) {
+			out = append(out, x)
+		}
+	}
+	return Grant{Guilds: out}
+}
+
 // Tier names a grant's tier as the page does: master, admin_bash, admin, user, guilds, "" none.
 func Tier(master bool, g Grant) string {
 	switch {

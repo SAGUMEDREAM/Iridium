@@ -2,12 +2,14 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/kumoSleeping/iridium/internal/computer/join"
@@ -191,6 +193,20 @@ func (s *Server) removeLink(id string) error {
 	s.accessMu.Lock()
 	defer s.accessMu.Unlock()
 	l, _ := s.links.Get(id)
+	// Its pairs end (binds.go): told there while the connection is up, else as it is next.
+	if l.App != "" {
+		for _, b := range s.bindRows() {
+			if b.Peer == l.App && b.State != store.BindDrop {
+				if err := s.st.EndBind(b.Here, b.There); err != nil {
+					return err
+				}
+				s.bindsChanged(b.Here, b.There)
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_ = s.tellDrops(ctx, l.App)
+		cancel()
+	}
 	if err := s.links.Remove(id); err != nil {
 		return err
 	}
@@ -264,7 +280,7 @@ func (s *Server) openLinks() {
 		s.logf("server: links: %v", err)
 	}
 	m.OnTokens = s.reloadSecrets
-	m.OnChange = s.terminalsChanged
+	m.OnChange = func() { s.terminalsChanged(); s.dropsSoon() }
 	m.InitAccess = func(l serverlink.Link, who string) error {
 		if who != "" {
 			return s.st.ChangeAccess("link:"+l.ID, who, "", &store.Access{Admin: true, Bash: true, All: true})

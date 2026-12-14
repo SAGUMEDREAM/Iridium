@@ -27,6 +27,8 @@ const (
 	BindSent  = "sent"  // asked there by the login here
 	BindAsked = "asked" // asked here by the login there
 	BindBound = "bound"
+	// BindDrop: ended here, the other node to be told (as it is next reached); no pair.
+	BindDrop = "drop"
 )
 
 // Bind is a row of binds. Ask: an asked one's request as it came (JSON).
@@ -125,6 +127,14 @@ func (s *Store) DropBind(here, there string) (bool, error) {
 	}
 	n, err := r.RowsAffected()
 	return n > 0, err
+}
+
+// EndBind ends the row of here and there, whatever its state: kept as BindDrop till the other
+// node is told (DropBind).
+func (s *Store) EndBind(here, there string) error {
+	defer s.bindsChanged()
+	_, err := s.db.Exec(`UPDATE binds SET state = ?, ask = '' WHERE here = ? AND there = ?`, BindDrop, here, there)
+	return err
 }
 
 // SetBindLooks sets whose name and face a bound pair shows: whether it is bound.

@@ -161,6 +161,8 @@ func (s *Server) names(ch string, seq int64, text string, author string) []strin
 			continue
 		}
 		told = append(told, p)
+		// One of a bound pair: the other's mark at its own node too (docs/link.md "账号绑定").
+		s.tellPair(p.member, ch, api.PeerBind{Op: "at", Seq: seq, Everyone: !one})
 	}
 	if len(told) == 0 {
 		return nil
@@ -210,6 +212,8 @@ func (s *Server) readTo(ch, reader string, seq int64, end bool) {
 	}
 	if had {
 		s.atsChanged()
+		// Read by one of a bound pair: the other's mark there goes too.
+		s.tellPair(reader, ch, api.PeerBind{Op: "read", Seq: seq})
 	}
 }
 

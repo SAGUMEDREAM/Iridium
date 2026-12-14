@@ -1117,6 +1117,12 @@ export interface Login {
   id: string;
   name: string;
   avatar?: string;
+  /**
+   * OwnName, OwnAvatar: a login of a bound pair (docs/link.md "账号绑定"), shown by the pair's
+   * chosen name and face: its own, which its profile edits.
+   */
+  ownName?: string;
+  ownAvatar?: string;
   passkeys?: number /* int */;
   sessions?: number /* int */; // browsers logged in
   /**
@@ -1325,6 +1331,12 @@ export interface Me {
   node: string;
   login?: string;
   avatar?: string;
+  /**
+   * OwnName, OwnAvatar: one of a bound pair (docs/link.md "账号绑定"), Name and Avatar the pair's
+   * chosen ones: its own.
+   */
+  ownName?: string;
+  ownAvatar?: string;
   /**
    * Local: by this machine's own way in (its window, ir, the page with no public origin): the
    * host's rights; a person by its local login (Login set), else no one, who speaks nowhere.
@@ -1945,9 +1957,13 @@ export interface BindNeed {
  * PeerBind is POST /v1/internal/link/binds, between two linked nodes, as the login From of the
  * calling node (its login there): Op ask (From asks To, a login here, to be bound: Name, Tier at
  * its node, Changes the tier changes there), yes, no (To answered From's ask), drop (unbound),
- * looks (NameNode, FaceNode set).
+ * looks (NameNode, FaceNode set); at (a message Seq of Channel, as the receiver keys it, names the
+ * pair: Everyone, by @全体成员), read (the pair read Channel up to Seq).
  */
 export interface PeerBind {
+  channel?: string;
+  seq?: number /* int64 */;
+  everyone?: boolean;
   op: string;
   from: string;
   to: string;

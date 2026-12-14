@@ -174,12 +174,16 @@ const TypeComputer = "computer"
 // Login is a login of an app as listed: this node's (a person), a browser with a passkey; another
 // app's, as it spoke (Satori-User-ID), waiting till approved (ApprovedAt 0). No secrets.
 type Login struct {
-	App      string `json:"app"`
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Avatar   string `json:"avatar,omitempty"`
-	Passkeys int    `json:"passkeys,omitempty"`
-	Sessions int    `json:"sessions,omitempty"` // browsers logged in
+	App    string `json:"app"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Avatar string `json:"avatar,omitempty"`
+	// OwnName, OwnAvatar: a login of a bound pair (docs/link.md "账号绑定"), shown by the pair's
+	// chosen name and face: its own, which its profile edits.
+	OwnName   string `json:"ownName,omitempty"`
+	OwnAvatar string `json:"ownAvatar,omitempty"`
+	Passkeys  int    `json:"passkeys,omitempty"`
+	Sessions  int    `json:"sessions,omitempty"` // browsers logged in
 	// Online: open in some browser now, Connections of them; false written out too.
 	Online      bool   `json:"online"`
 	Connections int    `json:"connections,omitempty"`
@@ -367,6 +371,10 @@ type Me struct {
 	Node   string `json:"node"`
 	Login  string `json:"login,omitempty"`
 	Avatar string `json:"avatar,omitempty"`
+	// OwnName, OwnAvatar: one of a bound pair (docs/link.md "账号绑定"), Name and Avatar the pair's
+	// chosen ones: its own.
+	OwnName   string `json:"ownName,omitempty"`
+	OwnAvatar string `json:"ownAvatar,omitempty"`
 	// Local: by this machine's own way in (its window, ir, the page with no public origin): the
 	// host's rights; a person by its local login (Login set), else no one, who speaks nowhere.
 	Local  bool    `json:"local,omitempty"`
@@ -466,11 +474,11 @@ const (
 // or what an agent's ir asked for that only a person may give. It waits in the carried state
 // "needs" till the host or a login of this node not a guest answers it. No secrets.
 type Need struct {
-	ReturnLink   string     `json:"returnLink,omitempty"`
-	ReturnScope  *LinkScope `json:"returnScope,omitempty"`
-	ReturnWho string     `json:"returnWho,omitempty"`
-	ID           string     `json:"id"`
-	Kind         NeedKind   `json:"kind"`
+	ReturnLink  string     `json:"returnLink,omitempty"`
+	ReturnScope *LinkScope `json:"returnScope,omitempty"`
+	ReturnWho   string     `json:"returnWho,omitempty"`
+	ID          string     `json:"id"`
+	Kind        NeedKind   `json:"kind"`
 	// Name: the invite's name; secret_set: the secret's; app_join: the name the app asks for;
 	// login_join: the login's.
 	Name      string `json:"name,omitempty"`

@@ -14,6 +14,7 @@ import { InPopup } from "./api/inpopup";
 import type { Agent, Status } from "./api/types.gen";
 import { t } from "./i18n";
 import { useCarried } from "./store";
+import { oneID } from "./who";
 import { AGY_DATA_URI, CLAUDE, DSH, DSH_VIEWBOX, OPENAI, OPENAI_VIEWBOX, PI, PI_VIEWBOX } from "./logos";
 
 export const cn = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
@@ -606,7 +607,8 @@ export const statusText = (s: Status) => t(STATUS_KEY[s] ?? "status.idle");
 export const needForMe = (s: { channel?: boolean; needs?: string; needsFor?: string[] }, member = currentMemberID()): boolean => {
   if (!s.channel || !s.needs) return false;
   if (!s.needsFor?.length) return true;
-  return !!member && s.needsFor.includes(member);
+  // A bound pair's two logins are one (docs/link.md "账号绑定").
+  return !!member && s.needsFor.some((x) => oneID(x) === oneID(member));
 };
 /** The lamp a session shows: a session elsewhere waiting on you, or a channel whose need targets you, is amber. */
 export const lampOf = (s: { status: Status; needs?: string; needsFor?: string[]; channel?: boolean }, member?: string): Status =>

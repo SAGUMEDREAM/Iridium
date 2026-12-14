@@ -1396,6 +1396,9 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
   const full = managesApps(me);
   const bindings = useQuery(githubQ).data?.bindings ?? [];
   const member = `${l.app}/${l.id}`;
+  // One of a bound pair is shown by the pair's look; its profile edits its own (docs/link.md "账号绑定").
+  const ownName = l.ownName ?? l.name;
+  const ownAvatar = l.ownName !== undefined ? l.ownAvatar : l.avatar;
   const gh = bindings.find((b) => b.member === member);
   // 添加电脑's line has a join code in it: asked for ahead of that page.
   const [open, setOpen] = useState<"" | "passkeys" | "github" | "devices" | "auth">("");
@@ -1414,14 +1417,14 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
           mine ? (
             // One's own: on its corner the device this page runs on, its messages' badge (profile.tsx).
             <span className="relative grid">
-              <AvatarKey label={t("term.avatar")} onClick={face.open} src={l.avatar} name={l.name} size={40} pattern={personPattern(me?.id) ?? personPattern(member)} />
+              <AvatarKey label={t("term.avatar")} onClick={face.open} src={ownAvatar} name={ownName} size={40} pattern={personPattern(me?.id) ?? personPattern(member)} />
               <DeviceKey />
             </span>
           ) : (
-            <AvatarKey label={t("term.avatar")} onClick={face.open} src={l.avatar} name={l.name} size={40} pattern={personPattern(member)} />
+            <AvatarKey label={t("term.avatar")} onClick={face.open} src={ownAvatar} name={ownName} size={40} pattern={personPattern(member)} />
           )
         }
-        name={<Name id={l.id} name={l.name} fixed={!full && !mine} self={mine && !full} />}
+        name={<Name id={l.id} name={ownName} fixed={!full && !mine} self={mine && !full} />}
         figures={
           <>
             {!l.approvedAt && <span>{t("apps.pending")}</span>}
