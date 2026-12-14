@@ -153,19 +153,18 @@ export function ReplyActions({
                     setOpenSecret(isOpen ? null : i);
                   }}
                   className={cn(
-                    "g-press inline-flex items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors duration-(--dur-1) outline-none focus-visible:ring-2 focus-visible:ring-ink/25",
+                    "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm transition-[background-color,box-shadow,color] duration-(--dur-1) pointer-coarse:h-9",
                     enabled
-                      ? cn(
-                          "h-8 border-edge bg-paper font-medium text-ink hover:g-picked pointer-coarse:h-9",
-                          isOpen && "border-ink/40 g-picked",
-                        )
-                      : "h-7 border-edge/60 bg-transparent text-ink-3 opacity-60",
+                      ? cn("g-press text-ink hover:g-picked", isOpen ? "g-picked" : "bg-fill")
+                      : done
+                        ? "bg-fill/80 text-ink-2 opacity-75"
+                        : "bg-fill/55 text-ink-3 opacity-55",
                   )}
                 >
                   {done ? (
-                    <Check size={12} className="shrink-0 text-ink-3" aria-hidden />
+                    <Check size={13} className="shrink-0 text-ink-3" aria-hidden />
                   ) : (
-                    <LockKeyhole size={12} className="shrink-0 text-ink-3" aria-hidden />
+                    <LockKeyhole size={13} className="shrink-0 text-ink-3" aria-hidden />
                   )}
                   <span>{done ? `${b.label} ${t("reply.secretDone")}` : b.label}</span>
                 </button>
@@ -182,17 +181,16 @@ export function ReplyActions({
                 disabled={!enabled}
                 onClick={() => void sendReply(i, b)}
                 className={cn(
-                  "g-press inline-flex items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors duration-(--dur-1) outline-none focus-visible:ring-2 focus-visible:ring-ink/25",
+                  "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm transition-[background-color,box-shadow,color] duration-(--dur-1) pointer-coarse:h-9",
                   enabled
-                    ? "h-8 border-edge bg-paper font-medium text-ink hover:g-picked pointer-coarse:h-9"
-                    : cn(
-                        "h-7 border-edge/60 bg-transparent text-ink-3",
-                        picked ? "border-ink/30 text-ink-2 opacity-85" : "opacity-55",
-                      ),
+                    ? "g-press bg-fill text-ink hover:g-picked"
+                    : picked
+                      ? "bg-fill/80 text-ink-2 opacity-75"
+                      : "bg-fill/55 text-ink-3 opacity-55",
                 )}
               >
-                {busy && <LoaderCircle size={12} className="shrink-0 animate-spin" aria-hidden />}
-                {picked && <Check size={12} className="shrink-0" aria-hidden />}
+                {busy && <LoaderCircle size={13} className="shrink-0 animate-spin" aria-hidden />}
+                {picked && <Check size={13} className="shrink-0" aria-hidden />}
                 <span>{b.label}</span>
               </button>
             );
@@ -213,10 +211,10 @@ export function ReplyActions({
             e.preventDefault();
             void submitSecret(openSecret, openBtn);
           }}
-          className="g-fade flex max-w-md flex-col gap-1.5 rounded-lg border border-edge bg-paper p-2.5"
+          className="g-fade g-picked flex max-w-md flex-col gap-2 rounded-lg p-2.5"
         >
           <div className="flex items-center gap-1.5 text-xs">
-            <LockKeyhole size={12} className="shrink-0 text-ink-3" aria-hidden />
+            <LockKeyhole size={13} className="shrink-0 text-ink-3" aria-hidden />
             <code className="font-mono font-medium text-ink">{openBtn.name}</code>
             {openBtn.note && <span className="min-w-0 truncate text-ink-3">{openBtn.note}</span>}
           </div>
@@ -230,7 +228,7 @@ export function ReplyActions({
               onChange={(e) => setSecretVal(e.target.value)}
               placeholder={t("reply.secretPlaceholder")}
               aria-label={openBtn.name}
-              className="g-field h-8 min-w-0 flex-1 rounded-md px-2.5 text-sm outline-none pointer-coarse:h-9"
+              className="no-ring h-8 min-w-0 flex-1 rounded-md bg-fill px-2.5 text-sm placeholder:text-ink-3 pointer-coarse:h-10"
             />
             <button
               type="button"
@@ -238,16 +236,16 @@ export function ReplyActions({
                 setOpenSecret(null);
                 setSecretVal("");
               }}
-              className="g-press h-8 shrink-0 rounded-md px-2.5 text-xs text-ink-2 hover:g-picked pointer-coarse:h-9"
+              className="g-press h-8 shrink-0 rounded-md px-2.5 text-sm text-ink-2 hover:g-picked pointer-coarse:h-10"
             >
               {t("reply.secretCancel")}
             </button>
             <button
               type="submit"
               disabled={savingSecret || !secretVal.trim()}
-              className="g-press inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-ink px-3 text-xs font-medium text-on-ink disabled:opacity-45 pointer-coarse:h-9"
+              className="g-press inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-ink px-3 text-sm font-medium text-on-ink disabled:opacity-50 pointer-coarse:h-10"
             >
-              {savingSecret && <LoaderCircle size={12} className="animate-spin" aria-hidden />}
+              {savingSecret && <LoaderCircle size={13} className="animate-spin" aria-hidden />}
               {t("reply.secretSave")}
             </button>
           </div>
