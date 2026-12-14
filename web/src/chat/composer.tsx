@@ -18,7 +18,7 @@ import { ArrowUp, Box, Brain, ChartPie, Circle, CircleCheck, Eraser, FileCode2, 
 import { QUOTE_LINE, QuoteLine } from "./said";
 import { useQuery } from "../api/query";
 import { forwardRef, Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
-import type { Agent, Command, Script, SessionState as LiveSession } from "../api/types.gen";
+import type { Agent, Command, Script, Session, SessionState as LiveSession } from "../api/types.gen";
 import { MARK_FOR, press } from "./bsattach";
 import { ScriptFace, useScripts } from "./channel/script";
 import { runShell, shellLine, useShellable } from "./shell";
@@ -28,7 +28,7 @@ import type { Sent } from "../chats";
 import { t } from "../i18n";
 import { errText, toast } from "../toast";
 import { stopTurn } from "./live";
-import { useList } from "../store";
+import { getCarried, useList } from "../store";
 import { foldersQ, useHome, useMachines, useHostAccess, useWorkspaces } from "../data";
 import { nodeRowOf } from "../noderows";
 import { ago, agentName, cn, fine, IconKey, keep, kept, OwnPopup, SHELL, SHELL_LINE, tilde, Tip, titleOf, useMinute } from "../ui";
@@ -567,7 +567,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     onSent(sent);
     try {
       const sendMsg = () => api.send(s.id, words, files.map((f) => f.ref), sent.input, sent.quote, content, sent.members);
-      const going = s.channel && s.needs && !/^\/\S/.test(words) ? optimisticClearNeed(s.id, sendMsg, (r) => !r.command) : sendMsg();
+      // SessionState (GET /sessions/{id}) does not carry channel needs; read from the live list / remote row.
+      const hasNeed = !!(s.needs || getCarried<Session[]>("list")?.find((x) => x.id === s.id)?.needs || nodeRowOf(s.id)?.needs);
+      const going = s.channel && hasNeed && !/^\/\S/.test(words) ? optimisticClearNeed(s.id, sendMsg, (r) => !r.command) : sendMsg();
       sentWith(s.id, cards, going);
       const r = await going;
       sent.input = r.input || sent.input;

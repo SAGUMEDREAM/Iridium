@@ -414,14 +414,14 @@ func TestChannelNeedLifecycle(t *testing.T) {
 	}
 	waitSide("")
 
-	// Re-mark, then a person's reply clears it automatically.
+	// Re-mark, then a person's reply clears it immediately on receipt (before waiting for an agent reply).
 	prof = api.Profile{}
 	l.want(200, "agent-in:"+ag, "PATCH", "/v1/internal/channels/"+ch, map[string]string{"need": "waiting for API key"}, &prof)
 	waitSide("waiting for API key")
 
 	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "here is the key"}, nil)
-	l.waitReply("web", ch, "ok: here is the key")
 	waitSide("")
+	l.waitReply("web", ch, "ok: here is the key")
 }
 
 // Scoped channel need-user: only the turn trigger and people who spoke since the previous mark

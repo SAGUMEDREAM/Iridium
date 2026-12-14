@@ -142,6 +142,8 @@ type Manager struct {
 	listAsked   uint64
 	listBuilt   uint64
 	listRunning bool
+	listUrgent  bool
+	listWake    chan struct{}
 	listEnded   time.Time
 	listed      atomic.Pointer[[]api.Session] // the list last published
 	listHeld    bool                          // no build till released (Start's taking up)
@@ -209,7 +211,7 @@ func New(o Options) (*Manager, error) {
 		o.QuotaEvery = time.Minute
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Manager{o: o, ctx: ctx, cancel: cancel, hosted: map[string]*Hosted{}, quota: map[string]keptQuota{}}
+	m := &Manager{o: o, ctx: ctx, cancel: cancel, hosted: map[string]*Hosted{}, quota: map[string]keptQuota{}, listWake: make(chan struct{}, 1)}
 	m.listCond = sync.NewCond(&m.listMu)
 	m.Tune(TunablesOf(o.Config))
 	o.Hub.Provide = m.provide
@@ -1000,6 +1002,27 @@ func (m *Manager) provide(key string) (any, bool) {
 // wait for it: SettleList does.
 func (m *Manager) PublishList() { m.publishList() }
 
+// PublishListNow publishes the session list immediately, bypassing any remaining listGap sleep.
+func (m *Manager) PublishListNow() {
+	m.listMu.Lock()
+	m.listAsked++
+	m.listUrgent = true
+	if m.listWake != nil {
+		select {
+		case m.listWake <- struct{}{}:
+		default:
+		}
+	}
+	if m.listRunning || m.listHeld || m.ctx.Err() != nil {
+		m.listMu.Unlock()
+		return
+	}
+	m.listRunning = true
+	m.wg.Add(1)
+	m.listMu.Unlock()
+	go m.buildLists()
+}
+
 // PublishHosted sends fresh snapshots for the hosted sessions and settles the list after the
 // server installs its state callbacks. It does not refresh transcripts found by discovery.
 func (m *Manager) PublishHosted() {
@@ -1037,15 +1060,22 @@ func (m *Manager) buildLists() {
 	defer m.wg.Done()
 	m.listMu.Lock()
 	for m.listBuilt < m.listAsked && m.ctx.Err() == nil {
-		if wait := listGap - time.Since(m.listEnded); wait > 0 {
-			m.listMu.Unlock()
-			select {
-			case <-m.ctx.Done():
-			case <-time.After(wait):
+		if !m.listUrgent {
+			if wait := listGap - time.Since(m.listEnded); wait > 0 {
+				m.listMu.Unlock()
+				timer := time.NewTimer(wait)
+				select {
+				case <-m.ctx.Done():
+					timer.Stop()
+				case <-m.listWake:
+					timer.Stop()
+				case <-timer.C:
+				}
+				m.listMu.Lock()
+				continue
 			}
-			m.listMu.Lock()
-			continue
 		}
+		m.listUrgent = false
 		asked := m.listAsked
 		m.listMu.Unlock()
 		l, err := m.List(m.ctx)

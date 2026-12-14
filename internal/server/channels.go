@@ -742,7 +742,7 @@ func (s *Server) listNow() {
 	}
 	s.listNotifying = true
 	s.listMu.Unlock()
-	s.m.PublishList()
+	s.m.PublishListNow()
 	s.listMu.Lock()
 	s.listNotifying = false
 	s.listMu.Unlock()

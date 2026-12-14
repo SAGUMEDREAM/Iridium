@@ -147,6 +147,7 @@ function HubRow({
   kind,
   now,
   asked,
+  onDone,
   onContextMenu,
 }: {
   row: SideRow;
@@ -154,6 +155,7 @@ function HubRow({
   kind: "inbox" | "favorites";
   now: number;
   asked?: boolean;
+  onDone?: () => void;
   onContextMenu: (e: React.MouseEvent) => void;
 }) {
   const unread = row.unread ?? 0;
@@ -208,7 +210,7 @@ function HubRow({
     <div
       data-hub-row={`${kind}:${srv.url}#${row.id}`}
       onContextMenu={onContextMenu}
-      className="group flex min-h-13 items-center gap-1 rounded-lg pr-1.5 hover:g-picked"
+      className="group relative flex min-h-13 items-center gap-1 rounded-lg pr-1.5 hover:g-picked"
     >
       <button
         type="button"
@@ -247,7 +249,7 @@ function HubRow({
               </span>
             ) : null}
           </span>
-          <span className="truncate text-xs text-ink-3">
+          <span className={cn("truncate text-xs text-ink-3", row.needs && onDone && "pr-6")}>
             {row.needs ? (
               asked ? (
                 <span className="text-need">{row.needs}</span>
@@ -260,6 +262,34 @@ function HubRow({
           </span>
         </span>
       </button>
+      {row.needs && onDone && (
+        <Tip label={w("标为已完成")}>
+          <button
+            type="button"
+            data-need-done=""
+            aria-label={w("标为已完成")}
+            onClick={(e) => {
+              e.stopPropagation();
+              onDone();
+            }}
+            className={cn(
+              "g-press group/done absolute bottom-1 grid size-6 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ink/25",
+              kind === "favorites" ? "right-8" : "right-1.5",
+            )}
+          >
+            <span
+              className={cn(
+                "grid size-4 place-items-center rounded-full border-[1.25px] transition-colors duration-(--dur-1)",
+                asked
+                  ? "border-need/60 text-need group-hover/done:border-need group-hover/done:bg-need group-hover/done:text-paper"
+                  : "border-ink-4/70 text-ink-3 group-hover/done:border-ink-2 group-hover/done:bg-ink-2 group-hover/done:text-paper",
+              )}
+            >
+              <Check size={10} strokeWidth={2.75} aria-hidden />
+            </span>
+          </button>
+        </Tip>
+      )}
       {kind === "favorites" && (
         <span className="opacity-0 transition-opacity duration-(--dur-1) group-hover:opacity-100 focus-within:opacity-100">
           <SureKey
@@ -338,6 +368,27 @@ export function Hub() {
   const openMenu = (entry: RowEntry, kind: HubTab) => (e: React.MouseEvent) => {
     e.preventDefault();
     setMenuAt({ entry, kind, x: e.clientX, y: e.clientY });
+  };
+
+  const markDone = (srv: HubServer, row: SideRow) => {
+    setSt((prev) => ({
+      ...prev,
+      servers: prev.servers.map((s) => {
+        if (s.url !== srv.url || !s.side) return s;
+        const drop = (list?: SideRow[]) => list?.map((r) => (r.id === row.id ? { ...r, needs: undefined, needsNames: undefined } : r));
+        return {
+          ...s,
+          side: {
+            ...s.side,
+            needs: s.side.needs?.filter((r) => r.id !== row.id || r.at === "me").map((r) => (r.id === row.id ? { ...r, needs: undefined, needsNames: undefined, asked: undefined } : r)),
+            favs: drop(s.side.favs),
+            done: drop(s.side.done),
+            running: drop(s.side.running),
+          },
+        };
+      }),
+    }));
+    hubAsk({ op: "done", server: srv.url, id: row.id });
   };
 
   return (
@@ -450,6 +501,7 @@ export function Hub() {
                   kind="inbox"
                   now={now}
                   asked={!!e.row.asked}
+                  onDone={e.row.needs ? () => markDone(e.srv, e.row) : undefined}
                   onContextMenu={openMenu(e, "inbox")}
                 />
               ))}
@@ -483,6 +535,7 @@ export function Hub() {
                   kind="inbox"
                   now={now}
                   asked={false}
+                  onDone={e.row.needs ? () => markDone(e.srv, e.row) : undefined}
                   onContextMenu={openMenu(e, "inbox")}
                 />
               ))}
@@ -547,6 +600,8 @@ export function Hub() {
                 srv={e.srv}
                 kind="favorites"
                 now={now}
+                asked={!!e.row.asked}
+                onDone={e.row.needs ? () => markDone(e.srv, e.row) : undefined}
                 onContextMenu={openMenu(e, "favorites")}
               />
             ))}
@@ -588,24 +643,7 @@ export function Hub() {
                       onClick={() => {
                         const { srv, row } = menuAt.entry;
                         setMenuAt(null);
-                        setSt((prev) => ({
-                          ...prev,
-                          servers: prev.servers.map((s) => {
-                            if (s.url !== srv.url || !s.side) return s;
-                            const drop = (list?: SideRow[]) => list?.map((r) => (r.id === row.id ? { ...r, needs: undefined, needsNames: undefined } : r));
-                            return {
-                              ...s,
-                              side: {
-                                ...s.side,
-                                needs: s.side.needs?.filter((r) => r.id !== row.id || r.at === "me").map((r) => (r.id === row.id ? { ...r, needs: undefined, needsNames: undefined, asked: undefined } : r)),
-                                favs: drop(s.side.favs),
-                                done: drop(s.side.done),
-                                running: drop(s.side.running),
-                              },
-                            };
-                          }),
-                        }));
-                        hubAsk({ op: "done", server: srv.url, id: row.id });
+                        markDone(srv, row);
                       }}
                     >
                       <Check size={15} className="text-ink-3" />

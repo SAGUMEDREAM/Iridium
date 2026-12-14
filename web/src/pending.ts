@@ -147,7 +147,7 @@ function hasIds(list: Session[], ids: string[], patch: Partial<Session>): boolea
 function sideSettled(side: Side, ids: string[], patch: Partial<Session>): boolean {
   if (!("needs" in patch) || none(patch.needs) !== undefined) return true;
   const hasNeed = (rows?: SideRow[]) => !!rows?.some((r) => ids.includes(r.id) && !!r.needs);
-  return !hasNeed(side.needs) && !hasNeed(side.favs);
+  return !hasNeed(side.needs) && !hasNeed(side.favs) && !hasNeed(side.done) && !hasNeed(side.running) && !hasNeed(side.unread);
 }
 
 function settledIn(c: Change): boolean {

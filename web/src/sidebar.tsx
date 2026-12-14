@@ -1132,7 +1132,7 @@ export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" |
       className={cn("flex flex-col", p.sheet && "no-bar h-full overflow-y-auto px-2 pb-2")}
       onClickCapture={(e) => {
         const el = e.target as Element;
-        if (el.closest("[data-swipe-actions], [data-swipe-open]")) return;
+        if (el.closest("[data-swipe-actions], [data-swipe-open], [data-need-done]")) return;
         if (el.closest("[data-flip]")) p.close();
       }}
     >
@@ -1343,6 +1343,8 @@ type RowProps = {
   faded?: boolean;
   /** A second line, under the label: the row is two lines high, its icon by the first. */
   sub?: ReactNode;
+  /** Trailing inline control at the end of the second line (e.g. channel need done circle). */
+  subEnd?: ReactNode;
   /** A workspace's own row (the user, 2026-11-06): a larger name; no chevron nor its column (the user, 2026-11-08): its folder
    *  at the far left, the rows in it one step in under it, as a tree. */
   reveal?: boolean;
@@ -1361,7 +1363,7 @@ type RowProps = {
   bare?: boolean;
 };
 
-export function Row({ depth, flip, chevron, expanded, prepare, lead, icon, label, end, selected, onClick, aria, extra, faded, sub, reveal, head, dim, onChevron, face, option, bare }: RowProps) {
+export function Row({ depth, flip, chevron, expanded, prepare, lead, icon, label, end, selected, onClick, aria, extra, faded, sub, subEnd, reveal, head, dim, onChevron, face, option, bare }: RowProps) {
   const two = sub !== undefined;
   const top = reveal || head;
   const before = !expanded && prepare ? prefetch(prepare) : undefined;
@@ -1413,7 +1415,15 @@ export function Row({ depth, flip, chevron, expanded, prepare, lead, icon, label
           </span>
           {end && !bare && <span className="ml-2 flex shrink-0 items-center">{end}</span>}
         </span>
-        {two && <span className="block truncate text-sm text-ink-3">{sub}</span>}
+        {two &&
+          (subEnd ? (
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="min-w-0 flex-1 truncate text-sm text-ink-3">{sub}</span>
+              <span className="flex shrink-0 items-center">{subEnd}</span>
+            </span>
+          ) : (
+            <span className="block truncate text-sm text-ink-3">{sub}</span>
+          ))}
       </span>
       {/* 管理's rows: the keys in the middle of the row's height, at its right, not on its first
           line (kumo, 2026-12-02: pressed where they looked to be, the row was hit). */}
@@ -2057,6 +2067,35 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
         ) : (
           line
         )
+      }
+      subEnd={
+        !said && !picking && !option && s.channel && s.needs ? (
+          <Tip label={t("menu.markDone")}>
+            <button
+              type="button"
+              data-need-done=""
+              aria-label={t("menu.markDone")}
+              onPointerDown={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                void clearChannelNeed(s.id).catch((err) => toast(t("err.action"), { error: true, description: errText(err) }));
+              }}
+              className="g-press group/done -my-1 -mr-0.5 grid size-6 shrink-0 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:size-7"
+            >
+              <span
+                className={cn(
+                  "grid size-4 place-items-center rounded-full border-[1.25px] transition-colors duration-(--dur-1)",
+                  myNeed
+                    ? "border-need/60 text-need group-hover/done:border-need group-hover/done:bg-need group-hover/done:text-paper"
+                    : "border-ink-4/70 text-ink-3 group-hover/done:border-ink-2 group-hover/done:bg-ink-2 group-hover/done:text-paper",
+                )}
+              >
+                <Check size={10} strokeWidth={2.75} aria-hidden />
+              </span>
+            </button>
+          </Tip>
+        ) : undefined
       }
       face
       dim={dim}
