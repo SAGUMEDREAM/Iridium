@@ -89,11 +89,13 @@ export function SwipeRow({
   flip,
   label,
   actions,
+  onSwipeStart,
   children,
 }: {
   flip?: string;
   label: string;
   actions: readonly SwipeAction[];
+  onSwipeStart: () => void;
   children: ReactNode;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
@@ -164,6 +166,9 @@ export function SwipeRow({
     if (!d.moving) {
       if (Math.max(Math.abs(dx), Math.abs(d.y - e.clientY)) < 7) return;
       if (Math.abs(dx) <= Math.abs(d.y - e.clientY) || (dx < 0 && !d.start)) return settle(openRef.current);
+      // Capture redirects pointerup away from the pressed child, even if
+      // the first move was too small to cancel its long press.
+      onSwipeStart();
       d.moving = suppress.current = true;
       if (handle.current) claim(handle.current);
       e.currentTarget.setPointerCapture?.(d.id);

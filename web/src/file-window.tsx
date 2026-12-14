@@ -243,7 +243,7 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
     [],
   );
 
-  const { revealed, gestures } = usePhonePanelPull(maximized);
+  const gestures = usePhonePanelPull(maximized);
 
   return (
     <DialogPortal keepMounted={keepMounted}>
@@ -268,7 +268,7 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
               : "rounded-xl shadow-(--shadow-float)",
           )}
         >
-          {canMax && (!maximized || revealed) && <PhoneDragHandle maximized={maximized} />}
+          {canMax && !maximized && <PhoneDragHandle />}
           <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
             {children}
             {/* Kept last inside the window so opening focus still lands on the content's own first control. */}

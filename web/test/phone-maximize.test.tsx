@@ -36,7 +36,7 @@ describe("mobile bottom panel maximize and restore", () => {
     window.matchMedia = origMatchMedia;
   });
 
-  test("expanding Sheet hides handle, syncs FileWindow, persists, and restoring from FileWindow syncs back", () => {
+  test("expanding Sheet hides handle, syncs FileWindow, persists, and one downward pull on FileWindow restores both", () => {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
@@ -86,14 +86,10 @@ describe("mobile bottom panel maximize and restore", () => {
     const content = winEl.querySelector<HTMLElement>("[data-content]")!;
     content.scrollTop = 80;
     pull(content);
-    expect(winEl.querySelector("[data-phone-handle]")).toBeNull();
+    expect(getPhonePanelMaximized()).toBe(true);
     content.scrollTop = 0;
     pull(content);
-    expect(getPhonePanelMaximized()).toBe(true);
-    expect(sheetEl.querySelector("[data-phone-handle]")).toBeNull();
-    const grip = winEl.querySelector<HTMLElement>("[data-phone-handle]")!;
-    expect(grip).toBeTruthy();
-    pull(grip);
+    expect(getPhonePanelMaximized()).toBe(false);
     expect(localStorage.getItem("sheetMax.phone")).toBeNull();
     for (const panel of [sheetEl, winEl]) {
       expect(panel.hasAttribute("data-maximized")).toBe(false);

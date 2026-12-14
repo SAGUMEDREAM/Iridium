@@ -108,43 +108,34 @@ function finishPhonePanelSizing(el: HTMLElement, reset: () => void) {
 }
 
 const WIN_DRAG_HEAD = 76; // 28px handle + 48px header
-const PULL_GRIP = 28; // one handle height
+const RESTORE_PULL = 28; // px down from the fullscreen header
 
-/** In fullscreen a pull from the top reveals the grip. Only a new pull on the
- *  grip can restore the saved height, so a long scroll cannot do both. */
+/** One downward pull restores the saved height. Leave scrolled content and
+ *  gestures that started horizontally to the controls inside the panel. */
 export function usePhonePanelPull(maximized: boolean) {
-  const [revealed, setRevealed] = useState(false);
-  const start = useRef<{ x: number; y: number; grip: boolean } | null>(null);
-  useEffect(() => {
-    start.current = null;
-    setRevealed(false);
-  }, [maximized]);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const cancel = () => { start.current = null; };
 
   function begin(panel: HTMLElement, target: EventTarget, x: number, y: number) {
-    start.current = null;
+    cancel();
     if (!(target instanceof Element) || !panel.contains(target)) return;
-    const grip = !!target.closest("[data-phone-handle]");
-    if (!grip) {
-      if (y - panel.getBoundingClientRect().top > WIN_DRAG_HEAD || target.closest(`${OWN_MOVES}, input, textarea, [data-window-close]`)) return;
-      for (let el: Element | null = target; el && el !== panel; el = el.parentElement) {
-        if (el.scrollTop > 0) return;
-      }
+    if (y - panel.getBoundingClientRect().top > WIN_DRAG_HEAD || target.closest(`${OWN_MOVES}, input, textarea, [data-window-close]`)) return;
+    for (let el: Element | null = target; el && el !== panel; el = el.parentElement) {
+      if (el.scrollTop > 0) return;
     }
-    start.current = { x, y, grip };
+    start.current = { x, y };
   }
-  function pull(x: number, y: number, released: boolean) {
+  function pull(x: number, y: number) {
     const from = start.current;
-    if (released) start.current = null;
     if (!from) return;
     const dy = y - from.y;
-    if (Math.abs(dy) < PULL_GRIP || Math.abs(dy) <= Math.abs(x - from.x)) return;
-    if (!released && (from.grip || dy < 0)) return;
-    start.current = null;
-    if (dy < 0) setRevealed(false);
-    else if (from.grip) setPhonePanelMaximized(false);
-    else setRevealed(true);
+    const dx = Math.abs(x - from.x);
+    if (Math.max(dx, Math.abs(dy)) < 8) return;
+    if (dy <= dx) return cancel();
+    if (dy < RESTORE_PULL) return;
+    cancel();
+    setPhonePanelMaximized(false);
   }
-  const cancel = () => { start.current = null; };
   const gestures: React.HTMLAttributes<HTMLDivElement> = maximized ? {
     onTouchStartCapture(e) {
       const p = e.touches[0];
@@ -153,48 +144,47 @@ export function usePhonePanelPull(maximized: boolean) {
     },
     onTouchMoveCapture(e) {
       const p = e.touches[0];
-      if (p) pull(p.clientX, p.clientY, false);
+      if (p) pull(p.clientX, p.clientY);
     },
     onTouchEndCapture(e) {
       const p = e.changedTouches[0];
-      if (p) pull(p.clientX, p.clientY, true);
+      if (p) pull(p.clientX, p.clientY);
+      cancel();
     },
     onTouchCancelCapture: cancel,
     onPointerDownCapture(e) {
       if (e.pointerType === "mouse" && e.button === 0) begin(e.currentTarget, e.target, e.clientX, e.clientY);
     },
     onPointerMoveCapture(e) {
-      if (e.pointerType === "mouse" && e.buttons === 1) pull(e.clientX, e.clientY, false);
+      if (e.pointerType === "mouse" && e.buttons === 1) pull(e.clientX, e.clientY);
     },
     onPointerUpCapture(e) {
-      if (e.pointerType === "mouse") pull(e.clientX, e.clientY, true);
+      if (e.pointerType !== "mouse") return;
+      pull(e.clientX, e.clientY);
+      cancel();
     },
   } : {};
-  return { revealed, gestures };
+  return gestures;
 }
 
-export function PhoneDragHandle({ maximized = false }: { maximized?: boolean }) {
+export function PhoneDragHandle() {
   const lastTap = useRef<number | null>(null);
   return (
     <button
       type="button"
       ref={waveTint}
       data-phone-handle=""
-      aria-label={t(maximized ? "panel.restore" : "panel.expand")}
+      aria-label={t("panel.expand")}
       onClick={(e) => {
         // Keyboard activation is a single click. Touch browsers may send two
         // separate clicks without a dblclick, even with touch-action disabled.
-        if (e.detail === 0) return setPhonePanelMaximized(!maximized);
-        if (maximized) return;
+        if (e.detail === 0) return setPhonePanelMaximized(true);
         if (lastTap.current !== null && e.timeStamp - lastTap.current <= 350) {
           lastTap.current = null;
           setPhonePanelMaximized(true);
         } else lastTap.current = e.timeStamp;
       }}
-      className={cn(
-        "relative flex h-7 w-full shrink-0 cursor-grab items-center justify-center overflow-hidden [touch-action:none] select-none active:cursor-grabbing",
-        maximized && "transition-[height] duration-(--dur-2) starting:h-0",
-      )}
+      className="relative flex h-7 w-full shrink-0 cursor-grab items-center justify-center overflow-hidden [touch-action:none] select-none active:cursor-grabbing"
     >
       <span aria-hidden className="h-1.5 w-11 rounded-full bg-[linear-gradient(90deg,var(--wave-a),var(--wave-deep))] opacity-75 transition-[opacity,transform] duration-(--dur-1) group-data-[sizing]/sheet:scale-x-115 group-data-[sizing]/sheet:opacity-100 group-data-[sizing]/win:scale-x-115 group-data-[sizing]/win:opacity-100" />
     </button>
@@ -716,7 +706,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
     document.documentElement.style.setProperty("--phone-panel-h", left ?? FIRST.half);
   }, [name, left]);
   const fixed = size !== "fit" || grown > 0 || maximized;
-  const { revealed, gestures } = usePhonePanelPull(open && maximized);
+  const gestures = usePhonePanelPull(open && maximized);
   return (
     <div
       ref={panel}
@@ -734,7 +724,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       // Shut, past its own height.
       style={{ transform: `translateY(calc(${(1 - out) * 100}% + ${(1 - out) * 20}px))`, height }}
     >
-      {name === "phone" && size !== "full" && (!maximized || revealed) && <PhoneDragHandle maximized={maximized} />}
+      {name === "phone" && size !== "full" && !maximized && <PhoneDragHandle />}
       {/* What it holds scrolls, with no bar; as tall as it, the one sized to fit. */}
       <div ref={body} className={cn("relative min-h-0", fixed && "flex-1", size === "fit" ? "no-bar overflow-y-auto overscroll-contain" : "overflow-hidden")}>
         {children}

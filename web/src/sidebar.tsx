@@ -2181,7 +2181,7 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
   return (
     <>
       {swipeActs.length > 0 ? (
-        <SwipeRow flip={flip} label={title} actions={swipeActs}>
+        <SwipeRow flip={flip} label={title} actions={swipeActs} onSwipeStart={lp.onPointerCancel}>
           {rowEl}
         </SwipeRow>
       ) : (

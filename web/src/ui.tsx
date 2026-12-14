@@ -146,6 +146,7 @@ export function useLongPress(onLong: (at: { x: number; y: number }) => void, { s
   const fired = useRef(false);
   const start = useRef({ x: 0, y: 0 });
   const clear = () => window.clearTimeout(timer.current);
+  useEffect(() => clear, []);
   return {
     onPointerDown: (e: React.PointerEvent) => {
       fired.current = false;
