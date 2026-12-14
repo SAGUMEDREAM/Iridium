@@ -1,7 +1,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { api } from "./api/client";
 import type { Color, Login, MachineGrant, Me, Session, Workspace } from "./api/types.gen";
 import { Face } from "./chat/channel/face";
@@ -17,7 +17,7 @@ import { Field, FIELD_LINE, Unfold } from "./rows";
 import { useList } from "./store";
 import { errText, toast } from "./toast";
 import { buildTree, machineOf } from "./tree";
-import { cn, Logo, MENU_ITEM, PopSurface, titleOf } from "./ui";
+import { cn, Logo, MENU_ITEM, MENU_PICK_ROW, PopSurface, titleOf } from "./ui";
 
 /** A channel a guest may be given: as the server's list marks it (Session.grantable, the guest
  *  route's own test: a channel of its own, not an agent's session). */
@@ -271,7 +271,7 @@ export function AccessMenu({
           <button
             type="button"
             onClick={() => setView("tiers")}
-            className="g-press flex h-7 items-center gap-0.5 rounded-md pr-2 pl-1 text-xs text-ink-3 hover:g-picked-in hover:text-ink"
+            className="g-press flex h-7 items-center gap-0.5 rounded-md pr-2 pl-1 text-xs text-ink-3 hover:g-picked-in hover:text-ink pointer-coarse:h-9"
           >
             <ChevronLeft size={14} />
             {t("nav.back")}
@@ -314,7 +314,7 @@ export function AccessMenu({
           <button
             type="button"
             onClick={onBack}
-            className="g-press flex h-7 items-center gap-0.5 rounded-md pr-2 pl-1 text-xs text-ink-3 hover:g-picked-in hover:text-ink"
+            className="g-press flex h-7 items-center gap-0.5 rounded-md pr-2 pl-1 text-xs text-ink-3 hover:g-picked-in hover:text-ink pointer-coarse:h-9"
           >
             <ChevronLeft size={14} />
             {t("nav.back")}
@@ -322,7 +322,7 @@ export function AccessMenu({
           {title && <span className="min-w-0 flex-1 truncate pr-2 text-right text-xs text-ink-3">{title}</span>}
         </div>
       )}
-      <div role="menu" aria-label={t("access.tier")} className="flex flex-col gap-0.5">
+      <div role="menu" aria-label={t("access.tier")} className="flex flex-col">
         {onMaster && !wildcard && (
           <button
             type="button"
@@ -333,13 +333,12 @@ export function AccessMenu({
               onMaster();
               onDone?.();
             }}
-            className={cn(MENU_ITEM, "h-auto w-full flex-col items-start gap-0.5 py-1.5 text-left hover:g-picked-in focus-visible:g-picked-in")}
+            className={cn(MENU_PICK_ROW, "w-full text-left hover:g-picked-in focus-visible:g-picked-in")}
           >
-            <span className="flex w-full items-center gap-2">
-              {check(false)}
-              <span className="min-w-0 flex-1 truncate font-medium">{t("access.owner")}</span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate font-medium">{t("access.owner")}</span>
+              <span className="text-xs text-ink-3">{t("access.master")}</span>
             </span>
-            <span className="pl-5.5 text-xs text-ink-3">{t("access.master")}</span>
           </button>
         )}
         {options.map((opt) => {
@@ -353,14 +352,14 @@ export function AccessMenu({
               aria-checked={selected}
               disabled={busy}
               onClick={() => pickTier(opt.value)}
-              className={cn(MENU_ITEM, "h-auto w-full flex-col items-start gap-0.5 py-1.5 text-left hover:g-picked-in focus-visible:g-picked-in")}
+              className={cn(MENU_PICK_ROW, "w-full text-left hover:g-picked-in focus-visible:g-picked-in")}
             >
-              <span className="flex w-full items-center gap-2">
-                {check(selected)}
-                <span className={cn("min-w-0 flex-1 truncate", selected && "font-medium")}>{opt.label}</span>
-                {opt.value === "guilds" && <ChevronRight size={14} className="shrink-0 text-ink-4" aria-hidden />}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className={cn("truncate", selected && "font-medium")}>{opt.label}</span>
+                {cap && <span className="text-xs text-ink-3">{cap}</span>}
               </span>
-              {cap && <span className="pl-5.5 text-xs text-ink-3">{cap}</span>}
+              {selected && <Check size={14} className="shrink-0 text-ink" aria-hidden />}
+              {opt.value === "guilds" && <ChevronRight size={14} className="shrink-0 text-ink-4" aria-hidden />}
             </button>
           );
         })}
@@ -375,7 +374,7 @@ export function AccessMenu({
             }}
             className={cn(MENU_ITEM, "mt-1 w-full text-left text-err hover:g-picked-in focus-visible:g-picked-in")}
           >
-            <span className="pl-5.5">{t("machines.remove")}</span>
+            <span>{t("machines.remove")}</span>
           </button>
         )}
       </div>
@@ -383,8 +382,9 @@ export function AccessMenu({
   );
 }
 
-/** Immediate-apply tier selector popover (PopSurface) owning access write, Master promotion,
- *  cache invalidation, and error toasts. Callers only pass machine/who and render the trigger. */
+/** Immediate-apply tier selector popover (PopSurface + Popover.Trigger) owning access write,
+ *  Master promotion, cache invalidation, and error toasts. Using Base UI's Popover.Trigger keeps
+ *  open/close toggle and anchor positioning consistent across desktop and touch. */
 export function AccessPopover({
   machine,
   who,
@@ -393,6 +393,8 @@ export function AccessPopover({
   wildcard,
   isLink,
   groups,
+  disabled,
+  nativeButton = true,
   defaultOpen,
   onOpenChange,
   onSaved,
@@ -405,30 +407,29 @@ export function AccessPopover({
   wildcard?: boolean;
   isLink?: boolean;
   groups?: Shown[];
+  disabled?: boolean;
+  nativeButton?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   onSaved?: () => void;
-  children: (props: { open: boolean; busy: boolean; triggerRef: (el: HTMLElement | null) => void; onClick: () => void }) => ReactNode;
+  children: (props: { open: boolean; busy: boolean; triggerProps: Record<string, unknown> }) => ReactElement;
 }) {
   const { onPick, onMaster, busy } = useAccessActions(machine, who, { allowMaster, wildcard, onSaved });
   const [open, setOpen] = useState(!!defaultOpen);
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const updateOpen = (next: boolean) => {
     setOpen(next);
     onOpenChange?.(next);
   };
   return (
     <Popover.Root open={open} onOpenChange={updateOpen}>
-      {children({
-        open,
-        busy,
-        triggerRef: setAnchor,
-        onClick: () => updateOpen(!open),
-      })}
+      <Popover.Trigger
+        disabled={disabled}
+        nativeButton={nativeButton}
+        render={(props) => children({ open, busy, triggerProps: props as Record<string, unknown> })}
+      />
       <PopSurface
-        anchor={anchor}
         align="end"
-        className="flex max-h-[min(calc(420px*var(--s)),var(--available-height))] w-[min(calc(288px*var(--s)),calc(100vw-16px))] flex-col p-1.5"
+        className="flex max-h-[min(calc(420px*var(--s)),var(--available-height))] w-[min(calc(300px*var(--s)),calc(100vw-16px))] flex-col p-1"
       >
         <div className="flex min-h-0 flex-1 flex-col" onClick={(e) => e.stopPropagation()}>
           {open && (
@@ -721,12 +722,10 @@ export function LoginAccess({ login }: { login: Login }) {
   const grant: MachineGrant = { admin: !!login.admin, bash: !!login.bash, all: !!login.all, guilds: login.guilds };
   return (
     <AccessPopover machine="host" who={who} value={grant} allowMaster={!login.master}>
-      {({ open, triggerRef, onClick }) => (
-        <div ref={triggerRef}>
-          <Field label={t("access.tier")} onClick={onClick} open={open}>
-            <span className="truncate">{tierLabel(login)}</span>
-          </Field>
-        </div>
+      {({ open, triggerProps }) => (
+        <Field label={t("access.tier")} open={open} onClick={triggerProps.onClick as () => void} extra={triggerProps}>
+          <span className="truncate">{tierLabel(login)}</span>
+        </Field>
       )}
     </AccessPopover>
   );

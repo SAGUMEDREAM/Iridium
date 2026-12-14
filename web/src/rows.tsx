@@ -74,7 +74,7 @@ export function Field({ label, children, onClick, open, extra }: { label: ReactN
     </>
   );
   return onClick ? (
-    <button type="button" onClick={onClick} aria-expanded={open} className={cn(FIELD_LINE, "w-full")} {...extra}>
+    <button type="button" onClick={onClick} aria-expanded={open} {...extra} className={cn(FIELD_LINE, "w-full data-popup-open:g-picked-row", typeof extra?.className === "string" && extra.className)}>
       {body}
     </button>
   ) : (

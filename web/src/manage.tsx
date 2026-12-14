@@ -1160,16 +1160,15 @@ function MembersList({
                   <span className="flex shrink-0 items-center gap-1.5">
                     {editable ? (
                       <AccessPopover machine="host" who={full} value={grant} allowMaster>
-                        {({ open, triggerRef, onClick }) => (
+                        {({ triggerProps }) => (
                           <button
-                            ref={triggerRef}
                             type="button"
-                            aria-expanded={open}
+                            {...triggerProps}
                             onClick={(e) => {
                               e.stopPropagation();
-                              onClick();
+                              (triggerProps.onClick as ((ev: React.MouseEvent<HTMLButtonElement>) => void) | undefined)?.(e);
                             }}
-                            className="g-press rounded-md px-1.5 py-0.5 text-xs text-ink-2 hover:g-picked hover:text-ink"
+                            className="g-press rounded-md px-1.5 py-0.5 text-xs text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked data-popup-open:text-ink pointer-coarse:min-h-8 pointer-coarse:px-2"
                           >
                             {tierLabel(l)}
                           </button>

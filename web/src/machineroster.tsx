@@ -93,12 +93,10 @@ export function MachineRoster({ machine }: { machine: string }) {
         }
         return (
           <AccessPopover key={r.who} machine={machine} who={r.who} value={r} allowMaster>
-            {({ open, triggerRef, onClick }) => (
-              <div ref={triggerRef}>
-                <Field label={label(r.who)} onClick={onClick} open={open}>
-                  <span className="truncate text-ink-3">{tierLabel(r)}</span>
-                </Field>
-              </div>
+            {({ open, triggerProps }) => (
+              <Field label={label(r.who)} open={open} onClick={triggerProps.onClick as () => void} extra={triggerProps}>
+                <span className="truncate text-ink-3">{tierLabel(r)}</span>
+              </Field>
             )}
           </AccessPopover>
         );
@@ -122,12 +120,10 @@ export function MachineRoster({ machine }: { machine: string }) {
                 if (!open) setCandidate("");
               }}
             >
-              {({ open, triggerRef, onClick }) => (
-                <div ref={triggerRef}>
-                  <Field label={label(candidate)} onClick={onClick} open={open}>
-                    <span className="truncate text-ink-3">{t("access.none")}</span>
-                  </Field>
-                </div>
+              {({ open, triggerProps }) => (
+                <Field label={label(candidate)} open={open} onClick={triggerProps.onClick as () => void} extra={triggerProps}>
+                  <span className="truncate text-ink-3">{t("access.none")}</span>
+                </Field>
               )}
             </AccessPopover>
           )}
@@ -204,13 +200,11 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
     <Field label={t("link.peerEveryone", { node: peerName })}>
       {wild && manages && (allowedGroups.length > 0 || !mayUser) ? (
         <AccessPopover machine={machine} who={wildcard} value={wild} wildcard isLink groups={allowedGroups}>
-          {({ open, triggerRef, onClick }) => (
+          {({ triggerProps }) => (
             <button
-              ref={triggerRef}
               type="button"
-              onClick={onClick}
-              aria-expanded={open}
-              className="g-press truncate rounded-md px-1.5 py-0.5 text-xs text-ink-3 outline-none hover:g-picked hover:text-ink"
+              {...triggerProps}
+              className="g-press truncate rounded-md px-1.5 py-0.5 text-xs text-ink-3 outline-none hover:g-picked hover:text-ink data-popup-open:g-picked data-popup-open:text-ink pointer-coarse:min-h-8 pointer-coarse:px-2"
             >
               {tierLabel(wild)}
             </button>
@@ -233,9 +227,10 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
     const displayName = person?.name || label(r.who);
     const shortLogin = loginOf(r.who);
     const cap = !r.admin && !r.bash && !r.all && r.guilds?.length ? groupNames(r.guilds) || tierCaps(r, true) : tierCaps(r, true);
-    const row = (open: boolean, onClick?: () => void) => (
+    const row = (open: boolean, extra?: Record<string, unknown>) => (
       <ItemRow
         id={`lm:${machine}:${r.who}`}
+        selected={open}
         face={<Avatar src={person?.avatar} name={displayName} size={36} pattern={personPattern(r.who)} />}
         name={
           <>
@@ -255,13 +250,13 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
             {editable && <ChevronDown size={14} className={cn("text-ink-4 transition-transform", open && "rotate-180 text-ink-2")} aria-hidden />}
           </span>
         }
-        onClick={onClick}
+        extra={extra}
       />
     );
     if (!editable) return <div key={r.who}>{row(false)}</div>;
     return (
-      <AccessPopover key={r.who} machine={machine} who={r.who} value={r} isLink groups={allowedGroups}>
-        {({ open, triggerRef, onClick }) => <div ref={triggerRef}>{row(open, onClick)}</div>}
+      <AccessPopover key={r.who} machine={machine} who={r.who} value={r} isLink groups={allowedGroups} nativeButton={false}>
+        {({ open, triggerProps }) => row(open, { ...triggerProps, role: "treeitem" })}
       </AccessPopover>
     );
   });
@@ -271,23 +266,22 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
       {otherCandidates.map((l) => {
         const id = full(l);
         return (
-          <AccessPopover key={id} machine={machine} who={id} isLink groups={allowedGroups}>
-            {({ triggerRef, onClick }) => (
-              <div ref={triggerRef}>
-                <ItemRow
-                  id={`ld:${machine}:${id}`}
-                  face={<Avatar src={l.avatar} name={l.name} size={36} pattern={personPattern(id)} />}
-                  name={<span className="truncate">{l.name}</span>}
-                  line={
-                    <>
-                      <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />
-                      <span className="truncate">{wild ? t("link.inheritsRule", { tier: tierLabel(wild) }) : t("link.notGranted")}</span>
-                    </>
-                  }
-                  end={<span className="shrink-0 text-xs text-ink-3">{t("link.grantMember")}</span>}
-                  onClick={onClick}
-                />
-              </div>
+          <AccessPopover key={id} machine={machine} who={id} isLink groups={allowedGroups} nativeButton={false}>
+            {({ open, triggerProps }) => (
+              <ItemRow
+                id={`ld:${machine}:${id}`}
+                selected={open}
+                face={<Avatar src={l.avatar} name={l.name} size={36} pattern={personPattern(id)} />}
+                name={<span className="truncate">{l.name}</span>}
+                line={
+                  <>
+                    <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />
+                    <span className="truncate">{wild ? t("link.inheritsRule", { tier: tierLabel(wild) }) : t("link.notGranted")}</span>
+                  </>
+                }
+                end={<span className="shrink-0 text-xs text-ink-3">{t("link.grantMember")}</span>}
+                extra={{ ...triggerProps, role: "treeitem" }}
+              />
             )}
           </AccessPopover>
         );
@@ -321,19 +315,18 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
             who={targetWho}
             isLink
             groups={allowedGroups}
+            disabled={!validNew}
             onSaved={() => {
               setAdding(false);
               setInput("");
             }}
           >
-            {({ open, busy, triggerRef, onClick }) => (
+            {({ open, busy, triggerProps }) => (
               <button
-                ref={triggerRef}
                 type="button"
+                {...triggerProps}
                 disabled={!validNew || busy}
-                aria-expanded={open}
-                onClick={onClick}
-                className="g-press flex h-9 shrink-0 items-center gap-1 rounded-md g-field px-2.5 text-xs font-medium text-ink disabled:opacity-40"
+                className="g-press flex h-9 shrink-0 items-center gap-1 rounded-md g-field px-2.5 text-xs font-medium text-ink disabled:opacity-40 data-popup-open:g-picked"
               >
                 {t("link.grantMember")}
                 <ChevronDown size={13} className={cn("text-ink-4 transition-transform", open && "rotate-180")} aria-hidden />

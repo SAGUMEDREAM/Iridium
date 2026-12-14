@@ -27,7 +27,7 @@ export function Disc({ children, faint }: { children: ReactNode; faint?: boolean
 /** A row of a list in a login's detail: the sidebar's row, as 管理's FoldRow is (face, name, one
  *  faint line, its keys at the right). */
 /** extra: the row's own props besides (a key's fetches ahead, prefetch.ts ahead). */
-export function ItemRow({ id, face, name, line, end, faded, onClick, extra }: { id: string; face: ReactNode; name: ReactNode; line?: ReactNode; end?: ReactNode; faded?: boolean; onClick?: () => void; extra?: Record<string, unknown> }) {
+export function ItemRow({ id, face, name, line, end, faded, selected, onClick, extra }: { id: string; face: ReactNode; name: ReactNode; line?: ReactNode; end?: ReactNode; faded?: boolean; selected?: boolean; onClick?: () => void; extra?: Record<string, unknown> }) {
   return (
     <Row
       depth={0}
@@ -35,6 +35,7 @@ export function ItemRow({ id, face, name, line, end, faded, onClick, extra }: { 
       flip={`item:${id}`}
       face
       faded={faded}
+      selected={selected}
       icon={face}
       label={<span className="flex min-w-0 items-baseline gap-2">{name}</span>}
       sub={line === undefined ? undefined : <span className="inline-flex max-w-full items-center gap-1.5 align-top whitespace-pre tabular-nums">{line}</span>}
