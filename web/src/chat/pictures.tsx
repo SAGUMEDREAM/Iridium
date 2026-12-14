@@ -18,7 +18,7 @@ export function Pictures({ session, s }: { session: string; s: Step }) {
   const r = s.result!;
   const images = r.images ?? [];
   return (
-    <div className="mt-0.5 mb-1.5 ml-1.75 flex flex-col items-start gap-2 pl-3 shadow-[inset_1px_0_0_var(--edge)]">
+    <div className="mt-0.5 mb-1.5 ml-1.75 flex min-w-0 flex-col items-start gap-2 pl-3 shadow-[inset_1px_0_0_var(--edge)]">
       {images.map((p, n) => (
         <One key={n} url={api.imageURL(session, r.at, n)} p={p} name={(images.length > 1 ? `${n + 1}-` : "") + pictureName(s, p.mime)} />
       ))}
@@ -86,7 +86,7 @@ function One({ url, p, name }: { url: string; p: Picture; name: string }) {
     );
   }
   return (
-    <figure className="grid max-w-full gap-1">
+    <figure className="grid max-w-full grid-cols-1 gap-1">
       <Zoom full={url} name={name}>
         <button type="button" aria-label={`${name} · ${t("msg.openImage")}`} style={sized} className={cn("g-press block max-w-full overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]", !sized && fate === "coming" && "h-24 w-40")}>
           <img

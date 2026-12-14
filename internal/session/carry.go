@@ -51,7 +51,7 @@ func (h *Hosted) updateTail(f *transcript.File, old, size int64) {
 func (h *Hosted) readTail(f *transcript.File, from, size int64) *api.BlockTail {
 	t := &api.BlockTail{Start: from, End: size}
 	if size-from <= TailBytes {
-		if p, err := f.After(from); err == nil && p.End == size && small(p.Blocks) {
+		if p, err := h.m.withUploads(f).After(from); err == nil && p.End == size && small(p.Blocks) {
 			t.Blocks = p.Blocks
 			// The files they name, as a page of messages has them (Manager.SetAnnotate).
 			if a := h.m.annotate.Load(); a != nil {

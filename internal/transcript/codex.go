@@ -3,10 +3,14 @@ package transcript
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"mime"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,10 +24,8 @@ import (
 )
 
 // Codex is codex-cli's rollout format (Rhodium §6.4, §7.7; 0.162.1–0.165.0): one
-// {timestamp, type, payload} per line. Only event_msg lines are read: item_completed's items
-// (what you and it said, its thought summaries, its tool calls each with its result, its
-// compaction) and turn_aborted. response_item lines are what Codex sends the model (your skills,
-// its system prompt, the tool calls' raw code) and are skipped, as is every other kind.
+// {timestamp, type, payload} per line. The conversation comes from event_msg lines.
+// response_item also carries Iridium updates and the pictures shown by scripts.
 var Codex Format = codexBlocks
 
 type codexLine struct {
@@ -73,6 +75,13 @@ type codexItem struct {
 	AgentPath string `json:"agent_path"`
 }
 
+func codexTime(stamp string) int64 {
+	if ts, err := time.Parse(time.RFC3339Nano, stamp); err == nil {
+		return ts.UnixMilli()
+	}
+	return 0
+}
+
 func codexBlocks(off int64, raw []byte, max int, sources Sources) []api.Block {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
@@ -84,10 +93,7 @@ func codexBlocks(off int64, raw []byte, max int, sources Sources) []api.Block {
 		return []api.Block{{At: fmt.Sprintf("%d.0", off), Kind: api.BlockKindSystem, Event: api.SystemEventUnreadable, Text: text, Length: n}}
 	}
 	var blocks []api.Block
-	var t int64
-	if ts, err := time.Parse(time.RFC3339Nano, l.Timestamp); err == nil {
-		t = ts.UnixMilli()
-	}
+	t := codexTime(l.Timestamp)
 	add := func(b api.Block) {
 		b.At = fmt.Sprintf("%d.%d", off, len(blocks))
 		b.Time = t
@@ -211,8 +217,8 @@ func codexBlocks(off int64, raw []byte, max int, sources Sources) []api.Block {
 		call(name, args, out, failed || isErr, images...)
 	case "ImageView":
 		// The picture is not on this line: the output of the script that viewed it has it
-		// (codexShown). Its type by its name, till it is read.
-		path := strings.TrimPrefix(it.Path, "file://")
+		// (codexViews). Its type by its name, till it is read.
+		path := codexImagePath(it.Path)
 		call("view_image", map[string]any{"path": path}, "", false, api.Image{Mime: mime.TypeByExtension(strings.ToLower(filepath.Ext(path))), Later: true})
 	case "Extension":
 		// Its web search; other kinds (clock.sleep...) are not the conversation.
@@ -286,53 +292,48 @@ func getenv(env []string, k string) string {
 	return v
 }
 
-// A Codex view_image's picture is not on its ImageView's line. In code mode the model does not
-// call view_image itself: a script it runs does (exec, a custom tool call), and the model sees
-// what the script hands on with image(), in the script's output (custom_tool_call_output:
-// input_image items, data URLs). Codex records an ImageView for each view_image as it ends, not
-// in the order the script hands the pictures on, and a script may go on in the background after
-// its call's output (yielded: "Script running with cell ID n", taken up by wait). So a view is
-// told only where nothing else could have made it: one call open, no other script running, no
-// other view since that call and no other call before its output, which shows one picture (the
-// user's rollouts, 2026-11-09). codexViews reads the rollout once, on as it grows, and keeps
-// what it found of each view.
+// Codex writes file URLs for ImageView, but can also give a plain path. Only
+// unescape URLs: a percent sign in a plain filename is literal.
+func codexImagePath(path string) string {
+	escaped, ok := strings.CutPrefix(path, "file://")
+	if !ok {
+		return path
+	}
+	if decoded, err := url.PathUnescape(escaped); err == nil {
+		return decoded
+	}
+	return escaped
+}
+
+// A Codex script calls view_image, then shows pictures with image(). ImageView events
+// name the files in completion order. Only the script's output contains the pictures,
+// in display order. Keep views of one unambiguous call together until its output
+// arrives, including a wait taking up a yielded script.
 type codexViews struct {
-	end     int64             // read up to here
+	end     int64
 	open    map[string]string // calls without their output: the cell each waits for ("" none)
 	running map[string]bool   // cells going on after their call's output
-	last    string            // the call made last
-	since   int               // views since it
-	pending map[string]int64  // a call's one view, by its line, till its output
+	last    string
+	pending []codexRead
 	shots   map[int64]codexShot
-	// lost: a long line of the turn was not told by its head: a call or an output may have gone
-	// by unseen, so no view of the turn is told.
+	// A long line may have hidden another call or output in this turn.
 	lost bool
 }
 
-// codexShot is where a view's picture is: the output line (at, n bytes); n 0: nowhere.
-type codexShot struct {
-	at int64
-	n  int
+type codexRead struct {
+	off  int64
+	path string
+	time int64
 }
 
-// shot is where the picture of the view on the line at off is, read on in r up to size first.
-// ErrNoImage: it is not told; ErrNotYet: its script's output is not written yet.
-func (c *codexViews) shot(r io.ReaderAt, size, off int64) (codexShot, error) {
-	if err := c.read(r, size); err != nil {
-		return codexShot{}, err
-	}
-	if s, ok := c.shots[off]; ok {
-		if s.n > 0 {
-			return s, nil
-		}
-		return codexShot{}, ErrNoImage
-	}
-	for _, v := range c.pending {
-		if v == off {
-			return codexShot{}, ErrNotYet
-		}
-	}
-	return codexShot{}, ErrNoImage
+// A script's output line, shared by its views until first read. Then each
+// matching view keeps just its picture's index and metadata, never its bytes.
+type codexShot struct {
+	at    int64
+	n     int
+	views []codexRead
+	index int
+	info  api.Image
 }
 
 // read reads the rollout on from c.end to size.
@@ -341,7 +342,7 @@ func (c *codexViews) read(r io.ReaderAt, size int64) error {
 		return nil
 	}
 	if c.shots == nil {
-		c.shots, c.open, c.running, c.pending = map[int64]codexShot{}, map[string]string{}, map[string]bool{}, map[string]int64{}
+		c.shots, c.open, c.running = map[int64]codexShot{}, map[string]string{}, map[string]bool{}
 	}
 	br := bufio.NewReaderSize(io.NewSectionReader(r, c.end, size-c.end), 64<<10)
 	for c.end < size {
@@ -355,43 +356,34 @@ func (c *codexViews) read(r io.ReaderAt, size int64) error {
 	return nil
 }
 
-// none: the views waiting for their outputs will not be told.
-func (c *codexViews) none() {
-	for call, v := range c.pending {
-		c.shots[v] = codexShot{}
-		delete(c.pending, call)
-	}
-}
-
 // step takes in line l, at (n bytes long).
 func (c *codexViews) step(l codexStepLine, at int64, n int) {
 	switch l.kind {
 	case codexLost:
-		c.none()
+		c.pending = nil
 		c.lost = true
 	case codexEnd:
-		c.none()
 		clear(c.open)
 		clear(c.running)
-		c.last, c.since, c.lost = "", 0, false
+		c.pending, c.last, c.lost = nil, "", false
 	case codexCall:
-		c.none() // a call began before their outputs
-		c.open[l.call], c.last, c.since = l.cell, l.call, 0
+		c.pending = nil // another call began before the output
+		c.open[l.call], c.last = l.cell, l.call
 	case codexView:
-		c.since++
 		waits, open := c.open[c.last]
-		alone := !c.lost && len(c.open) == 1 && open && c.since == 1 &&
+		alone := !c.lost && len(c.open) == 1 && open &&
 			(waits == "" && len(c.running) == 0 || waits != "" && len(c.running) == 1 && c.running[waits])
 		if !alone {
-			c.none()
-			c.shots[at] = codexShot{}
+			c.pending, c.last = nil, ""
 			return
 		}
-		c.pending[c.last] = at
+		c.pending = append(c.pending, codexRead{off: at, path: l.path, time: l.time})
 	case codexOutput:
-		if v, ok := c.pending[l.call]; ok {
-			delete(c.pending, l.call)
-			c.shots[v] = codexShot{at: at, n: n}
+		if l.call == c.last {
+			for _, v := range c.pending {
+				c.shots[v.off] = codexShot{at: at, n: n, views: c.pending}
+			}
+			c.pending = nil
 		}
 		if waits := c.open[l.call]; waits != "" && l.yielded == "" {
 			delete(c.running, waits)
@@ -403,36 +395,80 @@ func (c *codexViews) step(l codexStepLine, at int64, n int) {
 	}
 }
 
-// codexShot reads the picture the view on line e showed the model: keep, with its bytes; else
-// only what a page shows of it. f.mu is held; r reads the record.
-func (f *File) codexShot(r io.ReaderAt, e entry, keep bool) (api.Image, error) {
-	s, err := f.codexWhere(r, e)
-	if err != nil {
-		return api.Image{}, err
-	}
-	return s.image(r, keep)
-}
-
-// codexWhere is where the picture of the view on line e is, the rollout read on first. f.mu is
-// held.
+// codexWhere locates the picture shown for a view. f.mu is held.
 func (f *File) codexWhere(r io.ReaderAt, e entry) (codexShot, error) {
 	if f.views == nil {
 		f.views = &codexViews{}
 	}
-	return f.views.shot(r, f.size, e.off)
+	c := f.views
+	if err := c.read(r, f.size); err != nil {
+		return codexShot{}, err
+	}
+	s, ok := c.shots[e.off]
+	if ok && len(s.views) > 0 {
+		if err := c.match(r, s, f.uploadSum); err != nil {
+			return codexShot{}, err
+		}
+		s, ok = c.shots[e.off]
+	}
+	if ok {
+		return s, nil
+	}
+	for _, v := range c.pending {
+		if v.off == e.off {
+			return codexShot{}, ErrNotYet
+		}
+	}
+	return codexShot{}, ErrNoImage
 }
 
-// image is the picture on s's output line, read from r: keep, with its bytes.
-func (s codexShot) image(r io.ReaderAt, keep bool) (api.Image, error) {
+// One view and one picture identify each other. With several views, match
+// recorded image bytes against the original uploads, never by position.
+func (c *codexViews) match(r io.ReaderAt, s codexShot, uploadSum func(string, int64) string) error {
+	multi := len(s.views) > 1
+	bySum := make(map[string][]int64)
+	if multi && uploadSum != nil {
+		for _, v := range s.views {
+			if sum := uploadSum(v.path, v.time); sum != "" {
+				bySum[sum] = append(bySum[sum], v.off)
+			}
+		}
+	}
+	var images []api.Image
+	if !multi || len(bySum) > 0 {
+		var err error
+		images, err = s.pictures(r, multi)
+		if err != nil {
+			return err
+		}
+	}
+	for _, v := range s.views {
+		delete(c.shots, v.off)
+	}
+	for i, img := range images {
+		var offsets []int64
+		if multi {
+			h := sha256.New()
+			if _, err := io.Copy(h, base64.NewDecoder(base64.StdEncoding, strings.NewReader(img.Data))); err != nil {
+				continue
+			}
+			offsets = bySum[hex.EncodeToString(h.Sum(nil))]
+		} else if len(images) == 1 {
+			offsets = []int64{s.views[0].off}
+		}
+		for _, off := range offsets {
+			c.shots[off] = codexShot{at: s.at, n: s.n, index: i, info: api.Image{Mime: img.Mime, W: img.W, H: img.H, Later: true}}
+		}
+	}
+	return nil
+}
+
+func (s codexShot) pictures(r io.ReaderAt, keep bool) ([]api.Image, error) {
 	line := make([]byte, s.n)
 	if _, err := r.ReadAt(line, s.at); err != nil {
-		return api.Image{}, err
+		return nil, err
 	}
-	images := pictures(outputOf(line), keep)
-	if len(images) != 1 {
-		return api.Image{}, ErrNoImage
-	}
-	return images[0], nil
+	return pictures(outputOf(line), keep), nil
 }
 
 // What a rollout line is to codexViews.
@@ -451,6 +487,8 @@ type codexStepLine struct {
 	call string // a call's or an output's call id
 	// cell: the script cell a wait call takes up; yielded: the cell an output says goes on.
 	cell, yielded string
+	path          string
+	time          int64
 }
 
 // payloadType is how a rollout line begins its payload: its type is read off the line's start,
@@ -473,14 +511,15 @@ func codexStep(line []byte, whole bool) codexStepLine {
 		return codexHead(line, m)
 	}
 	var l struct {
-		Type    string `json:"type"`
-		Payload struct {
-			Type      string                `json:"type"`
-			Name      string                `json:"name"`
-			CallID    string                `json:"call_id"`
-			Arguments string                `json:"arguments"`
-			Item      struct{ Type string } `json:"item"`
-			Output    outputHead            `json:"output"`
+		Timestamp string `json:"timestamp"`
+		Type      string `json:"type"`
+		Payload   struct {
+			Type      string                      `json:"type"`
+			Name      string                      `json:"name"`
+			CallID    string                      `json:"call_id"`
+			Arguments string                      `json:"arguments"`
+			Item      struct{ Type, Path string } `json:"item"`
+			Output    outputHead                  `json:"output"`
 		} `json:"payload"`
 	}
 	if json.Unmarshal(line, &l) != nil {
@@ -489,7 +528,7 @@ func codexStep(line []byte, whole bool) codexStepLine {
 	p := l.Payload
 	switch {
 	case l.Type == "event_msg" && p.Type == "item_completed" && p.Item.Type == "ImageView":
-		return codexStepLine{kind: codexView}
+		return codexStepLine{kind: codexView, path: codexImagePath(p.Item.Path), time: codexTime(l.Timestamp)}
 	case l.Type == "event_msg" && (p.Type == "task_started" || p.Type == "task_complete" || p.Type == "turn_aborted"):
 		return codexStepLine{kind: codexEnd}
 	case l.Type == "response_item" && (p.Type == "custom_tool_call" || p.Type == "function_call"):

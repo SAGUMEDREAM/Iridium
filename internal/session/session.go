@@ -166,6 +166,7 @@ type Manager struct {
 
 	tune     atomic.Pointer[Tunables] // tune.go
 	annotate atomic.Pointer[Annotate] // carry.go
+	uploads  atomic.Pointer[func(string, int64) string]
 	chanOf   atomic.Pointer[func(string) ([]api.ChannelAgent, []string)]
 	spawned  atomic.Pointer[func([]api.Session)]
 	named    atomic.Pointer[func(string) string]                    // SetNamed

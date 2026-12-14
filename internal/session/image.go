@@ -8,6 +8,16 @@ import (
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
 
+// SetUploadSum lets a Codex record identify uploads among a script's pictures.
+func (m *Manager) SetUploadSum(sum func(string, int64) string) { m.uploads.Store(&sum) }
+
+func (m *Manager) withUploads(f *transcript.File) *transcript.File {
+	if sum := m.uploads.Load(); f != nil && sum != nil {
+		f.SetUploadSum(*sum)
+	}
+	return f
+}
+
 // ErrNoImage: the record has no such picture, or not one that may be shown.
 var ErrNoImage = transcript.ErrNoImage
 

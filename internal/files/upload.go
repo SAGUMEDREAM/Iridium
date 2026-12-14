@@ -80,6 +80,30 @@ func (s *Service) UploadSessions(path string) []string {
 	return out
 }
 
+// UploadSum returns the verified SHA-256 of the upload at path when a view was
+// recorded (Unix ms). Never open a path supplied by a transcript.
+func (s *Service) UploadSum(path string, at int64) string {
+	// A file URL on Windows has a leading slash before the drive letter.
+	if strings.HasPrefix(path, "/") && filepath.VolumeName(path[1:]) != "" {
+		path = path[1:]
+	}
+	path = filepath.FromSlash(path)
+	s.loadUploads()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var sum string
+	for _, u := range s.uploads {
+		if !u.Done || u.Path != path || u.Mtime/int64(time.Millisecond) > at {
+			continue
+		}
+		if sum != "" && sum != u.Sha256 {
+			return "" // the path was reused
+		}
+		sum = u.Sha256
+	}
+	return sum
+}
+
 func (s *Service) save(u *upload) error {
 	if err := os.MkdirAll(s.recordDir(), 0o700); err != nil {
 		return err

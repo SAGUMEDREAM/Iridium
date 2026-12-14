@@ -2,9 +2,11 @@ package transcript
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -261,6 +263,46 @@ func TestCodexImageFromScriptOutput(t *testing.T) {
 	}
 }
 
+// A script can show its pictures in a different order, or omit a view. Even with identical
+// dimensions, each preview must show the bytes recorded for that upload.
+func TestCodexViewsOfUploads(t *testing.T) {
+	a := pngOf(t, 7, 3, color.Black)
+	b := pngOf(t, 7, 3, color.White)
+	f, views := codexRollout(t, cxCall("c1"), cxView("a%20(1).png"), cxView("b.png"), cxView("c.png"))
+	sums := map[string]string{
+		"/w/a (1).png": fmt.Sprintf("%x", sha256.Sum256(a)),
+		"/w/b.png":     fmt.Sprintf("%x", sha256.Sum256(b)),
+		"/w/c.png":     fmt.Sprintf("%x", sha256.Sum256(pngOf(t, 7, 3, color.Transparent))),
+	}
+	f.SetUploadSum(func(path string, _ int64) string { return sums[path] })
+	if len(views) != 3 || !strings.Contains(views[0].Input, "a (1).png") {
+		t.Fatalf("view paths: %+v", views)
+	}
+	for _, v := range views {
+		if _, _, err := f.Image(v.Result.At, 0); !errors.Is(err, ErrNotYet) {
+			t.Fatalf("pending view: %v", err)
+		}
+	}
+	lines{cxOut(t, "c1", b, a)}.write(t, f.Path(), true)
+	p, err := f.Latest()
+	if err != nil || len(p.Blocks) != 3 {
+		t.Fatalf("views: %d, %v", len(p.Blocks), err)
+	}
+	for i, want := range [][]byte{a, b, nil} {
+		r := p.Blocks[i].Result
+		_, data, err := f.Image(r.At, 0)
+		if want == nil {
+			if len(r.Images) != 0 || !errors.Is(err, ErrNoImage) {
+				t.Errorf("viewed but not shown: %+v %v", r, err)
+			}
+			continue
+		}
+		if len(r.Images) != 1 || r.Images[0].W != 7 || r.Images[0].Data != "" || err != nil || !bytes.Equal(data, want) {
+			t.Errorf("view %d: %+v, %d bytes, %v", i, r, len(data), err)
+		}
+	}
+}
+
 func TestPicturesHeadEscaped(t *testing.T) {
 	// A writer may escape base64's slashes: the head is read all the same.
 	b64 := base64.StdEncoding.EncodeToString(pngOf(t, 7, 3, color.White))
@@ -286,7 +328,7 @@ func TestCodexStepAsCodexWrites(t *testing.T) {
 		`{"timestamp":"t","type":"response_item","payload":{"type":"function_call_output","call_id":"w1","output":"Script completed\nOutput:\n"}}`:                                                                                             {kind: codexOutput, call: "w1"},
 		`{"timestamp":"t","type":"response_item","payload":{"type":"function_call","name":"wait","arguments":"{\"cell_id\":\"13\",\"yield_time_ms\":1000}","call_id":"w2"}}`:                                                                   {kind: codexCall, call: "w2", cell: "13"},
 		`{"timestamp":"t","type":"response_item","payload":{"type":"reasoning","summary":[],"encrypted_content":"…"}}`:                                                                                                                         {},
-		`{"timestamp":"t","type":"event_msg","payload":{"type":"item_completed","item":{"type":"ImageView","id":"exec-1","path":"/a.png"}}}`:                                                                                                   {kind: codexView},
+		`{"timestamp":"t","type":"event_msg","payload":{"type":"item_completed","item":{"type":"ImageView","id":"exec-1","path":"/a.png"}}}`:                                                                                                   {kind: codexView, path: "/a.png"},
 		`{"timestamp":"t","type":"event_msg","payload":{"type":"task_complete","turn_id":"x"}}`:                                                                                                                                                {kind: codexEnd},
 	} {
 		if got := codexStep([]byte(line), true); got != want {

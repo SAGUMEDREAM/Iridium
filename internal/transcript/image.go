@@ -202,7 +202,7 @@ func (f *File) Image(at string, n int) (img api.Image, data []byte, err error) {
 
 // settle tells, for a page, the pictures blocks have on a later line of the record (Later:
 // Codex's view_image, codexViews): with their size where the picture is told, gone where it never
-// will be, as they are while it is not written yet. What was found is kept, by the result's at.
+// will be, as they are while it is not written yet.
 // f.mu is held; r reads the record.
 func (f *File) settle(r io.ReaderAt, blocks []api.Block) {
 	for i := range blocks {
@@ -214,29 +214,16 @@ func (f *File) settle(r io.ReaderAt, blocks []api.Block) {
 		if len(*images) != 1 || !(*images)[0].Later {
 			continue
 		}
-		told, ok := f.told[at]
-		if !ok {
-			e, found := f.entry(at)
-			if !found {
-				continue
-			}
-			img, err := f.codexShot(r, e, false)
-			switch {
-			case err == nil:
-				told = &api.Image{Mime: img.Mime, W: img.W, H: img.H, Later: true}
-			case errors.Is(err, ErrNoImage):
-			default:
-				continue // not written yet, or not read now: asked again next time
-			}
-			if f.told == nil {
-				f.told = map[string]*api.Image{}
-			}
-			f.told[at] = told
+		e, found := f.entry(at)
+		if !found {
+			continue
 		}
-		if told == nil {
+		shot, err := f.codexWhere(r, e)
+		switch {
+		case err == nil:
+			*images = []api.Image{shot.info}
+		case errors.Is(err, ErrNoImage):
 			*images = nil
-		} else {
-			*images = []api.Image{*told}
 		}
 	}
 }
@@ -270,5 +257,12 @@ func (f *File) later(e entry) (api.Image, error) {
 	if err != nil {
 		return api.Image{}, err
 	}
-	return s.image(r, true)
+	images, err := s.pictures(r, true)
+	if err != nil {
+		return api.Image{}, err
+	}
+	if s.index >= len(images) {
+		return api.Image{}, ErrNoImage
+	}
+	return images[s.index], nil
 }

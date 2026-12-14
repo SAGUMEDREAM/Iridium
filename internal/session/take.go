@@ -314,7 +314,7 @@ func (m *Manager) parentOf(s *api.Session) {
 // it cannot be read. One found at another machine is mirrored here first (fetcher).
 func (m *Manager) readable(id string) (*transcript.File, error) {
 	if h, err := m.get(id); err == nil {
-		return h.transcript(), nil
+		return m.withUploads(h.transcript()), nil
 	}
 	s, f, ok := m.found(id)
 	if !ok {
@@ -327,7 +327,7 @@ func (m *Manager) readable(id string) (*transcript.File, error) {
 			return nil, err
 		}
 	}
-	return f, nil
+	return m.withUploads(f), nil
 }
 
 // fetcher is a Discovery that mirrors a session found at another machine when it is read.

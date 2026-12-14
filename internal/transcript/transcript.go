@@ -94,10 +94,9 @@ type File struct {
 	turn  int8
 	// named: the title the agent's last title line gave (named.go), "" while none has.
 	named string
-	// told: what settle found of a picture on a later line, by its result's at; nil: none.
 	// views: Codex's views, paired with their pictures (codexViews).
-	told  map[string]*api.Image
-	views *codexViews
+	views     *codexViews
+	uploadSum func(path string, at int64) string
 }
 
 // entry is a line that gives blocks.
@@ -125,6 +124,17 @@ func OpenAs(path string, f Format, sources Sources) *File {
 
 func (f *File) Path() string { return f.path }
 
+// SetUploadSum connects this record to its owner's upload metadata. A hosted
+// record can already be open when the file service starts.
+func (f *File) SetUploadSum(sum func(path string, at int64) string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.uploadSum == nil {
+		f.uploadSum = sum
+		f.views = nil
+	}
+}
+
 // Size is how far the file has been read: the offset just past its last whole line. It reads on
 // first.
 func (f *File) Size() (int64, error) {
@@ -147,7 +157,7 @@ func (f *File) refresh() error {
 	}
 	if ino != f.ino || st.Size() < end {
 		f.ino, f.size, f.lines, f.title, f.named, f.turn, end = ino, 0, nil, "", "", 0, 0
-		f.told, f.views = nil, nil
+		f.views = nil
 		if f.zst != nil {
 			f.zst = &frames{}
 		}
