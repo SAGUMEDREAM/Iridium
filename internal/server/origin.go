@@ -228,8 +228,17 @@ func (s *Server) originNotice(n session.Notice) {
 		if len(lastInputs) > 0 {
 			s.turns.endedInputs[id] = lastInputs
 		}
+		// The turn it begins itself next (a background task's end) goes on with this one's person
+		// (selfBegun), not with one whose words only joined it (StarFreedomX, 2026-12-14).
+		carry := ok && s.isRealInitiator(o) && s.turns.last[id] != o
+		if carry {
+			s.turns.last[id] = o
+		}
 		s.turns.mu.Unlock()
 		s.keepOrigin(originKey(id), nil)
+		if carry {
+			s.keepOrigin(lastOriginKey(id), &o)
+		}
 	case session.NoticeAsk:
 		if n.Ask == nil {
 			return
@@ -408,7 +417,8 @@ func (s *Server) lesser(a, b gate.Identity) gate.Identity {
 // end, a wake-up it set; or one no one gave, as a subscription's event): in a channel a guest
 // login enters, a guest with no channels, whoever spoke last (kumo, 2026-11-30: fail
 // closed); elsewhere, as before, whose the input given to it last was (kept across a restart:
-// lastOriginKey), else its opener's (the host if none). The one rule for it: change it here.
+// lastOriginKey; once a turn ends, that turn's: one whose words only joined it takes nothing
+// over), else its opener's (the host if none). The one rule for it: change it here.
 func (s *Server) selfBegun(id string) (gate.Identity, bool) {
 	if s.st != nil && s.guestAround(id) {
 		return s.noOne(), true
