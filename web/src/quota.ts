@@ -8,10 +8,20 @@ import type { Agent, AgentInfo, AgentQuota, Quota, QuotaWindow } from "./api/typ
 import { useAgents, useHostAccess } from "./data";
 import { t } from "./i18n";
 import { agentName, AGENTS } from "./ui";
+import type { UsageScope } from "./usagevia";
 
 /** Each agent's account (GET /v1/internal/quota), asked again each minute while shown, not carried
  *  (kumo, 2026-11-24); one that fails keeps the last, and its read time says how old. */
-export const quotaQ = { queryKey: ["quota"], queryFn: api.quota, staleTime: 30_000, refetchInterval: 60_000 } as const;
+export const quotaQ = { queryKey: ["quota"], queryFn: () => api.quota(), staleTime: 30_000, refetchInterval: 60_000 } as const;
+export const usageQuotaQ = (scope: UsageScope) => {
+  const offset = -new Date().getTimezoneOffset() * 60 || 0;
+  return { ...quotaQ, queryKey: scope === "used" ? ["quota", "used", offset] : quotaQ.queryKey, queryFn: () => api.quota(scope, offset) };
+};
+export const useUsageQuota = (scope: UsageScope) => {
+  const full = useHostAccess();
+  const q = useQuery({ ...usageQuotaQ(scope), enabled: full }).data;
+  return full ? q : undefined;
+};
 const quotaAt = (session?: string) => (session ? sessionQuotaQ(session) : quotaQ);
 
 /** Read a session's account independently of this node's accounts.
@@ -54,6 +64,7 @@ export function refreshQuota(agent: Agent, session?: string, client = queryClien
       // Supersede only a read of the same account, never all session queries.
       await client.cancelQueries({ queryKey, exact: true });
       client.setQueryData(queryKey, q);
+      if (!session) void client.invalidateQueries({ queryKey: ["quota", "used"] });
     })
     .catch(() => {})
     .finally(() => {

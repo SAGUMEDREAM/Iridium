@@ -1198,6 +1198,7 @@ export const en: Dict = {
   "usage.chart": "Tokens a day",
   "usage.today": "Today",
   "usage.sources": "Sources",
+  "usage.nodes": "Nodes",
   "usage.none": "No usage in this time",
   "usage.unknown": "Unknown source",
   "usage.removed": "Removed",
