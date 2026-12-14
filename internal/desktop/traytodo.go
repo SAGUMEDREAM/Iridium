@@ -7,20 +7,62 @@ import (
 	"image/draw"
 	"image/png"
 	"math"
+	"runtime"
+	"strconv"
 	"sync"
 )
 
 // The tray's 待办 (otae-c #1146, #1148): while something needs me at any of the Iridiums the app
 // reads (each one's side: its 需要你 rows and its asks of no row, as the sidebar's 待办 key counts
-// them), a row 待办 N at the top of the tray's menu, an amber dot at it, and a dot on the tray's
-// icon; pressed, the main window with 待办 open. Nothing needing me: neither.
+// them): on macOS, the count is shown as a number next to the clean menu bar icon (no dot); on
+// Windows and Linux, a dot is drawn on the tray icon and 待办 N appears in the tray panel/menu.
 
 type trayTodoState struct {
 	sync.Mutex
 	n      int
 	base   []byte // the tray's icon without the dot
-	tmpl   bool   // base is a template (the menu bar's, a Mac's): the dot its colour, tinted with it
+	tmpl   bool   // base is a template: the dot its colour, tinted with it
 	dotted bool   // the icon has the dot
+	title  string // macOS status bar title (" N", "" when 0)
+}
+
+// trayTodoTitle formats the macOS menu bar title beside the icon when todo items exist.
+func trayTodoTitle(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	if n > 99 {
+		return " 99+"
+	}
+	return " " + strconv.Itoa(n)
+}
+
+// apply records n and computes what tray visual update is needed (title on macOS, dotted icon elsewhere).
+func (s *trayTodoState) apply(n int, mac, hasTray bool) (was int, setTitle *string, setIcon []byte, tmpl bool) {
+	s.Lock()
+	defer s.Unlock()
+	was = s.n
+	s.n = n
+	if !hasTray {
+		return was, nil, nil, false
+	}
+	if mac {
+		want := trayTodoTitle(n)
+		if s.title != want {
+			s.title = want
+			setTitle = &want
+		}
+		return was, setTitle, nil, false
+	}
+	on := n > 0
+	if s.base != nil && s.dotted != on {
+		s.dotted = on
+		if on {
+			return was, nil, dotted(s.base, s.tmpl), s.tmpl
+		}
+		return was, nil, s.base, s.tmpl
+	}
+	return was, nil, nil, false
 }
 
 // todoAmber is --need (web/src/styles.css), oklch(0.78 0.15 72).
@@ -49,29 +91,19 @@ func (u *ui) todoCount() int {
 	return n
 }
 
-// todoTell takes the count again: the menu drawn again and the icon's dot put on or off as it
-// changed.
+// todoTell takes the count again: updates the macOS menu bar number or the non-macOS icon dot and
+// redraws the tray menu/panel when the count changed.
 func (u *ui) todoTell() {
 	n := u.todoCount()
-	u.todo.Lock()
-	was := u.todo.n
-	u.todo.n = n
-	base, tmpl := u.todo.base, u.todo.tmpl
-	on := n > 0
-	icon := base != nil && u.todo.dotted != on
-	if icon {
-		u.todo.dotted = on
-	}
-	u.todo.Unlock()
 	u.mu.Lock()
 	t := u.tray
 	u.mu.Unlock()
-	if icon && t != nil {
-		img := base
-		if on {
-			img = dotted(base, tmpl)
-		}
-		_ = t.SetIcon(img, tmpl)
+	was, setTitle, setIcon, tmpl := u.todo.apply(n, runtime.GOOS == "darwin", t != nil)
+	if setTitle != nil {
+		t.SetTitle(*setTitle)
+	}
+	if setIcon != nil {
+		_ = t.SetIcon(setIcon, tmpl)
 	}
 	if n != was {
 		c, _ := loadConfig()
@@ -79,10 +111,10 @@ func (u *ui) todoTell() {
 	}
 }
 
-// trayIconSet keeps the tray's icon as it was made (no dot): todoTell puts the dot on it.
+// trayIconSet keeps the tray's icon as it was made (no dot, empty title): todoTell updates it.
 func (u *ui) trayIconSet(icon []byte, tmpl bool) {
 	u.todo.Lock()
-	u.todo.base, u.todo.tmpl, u.todo.dotted = icon, tmpl, false
+	u.todo.base, u.todo.tmpl, u.todo.dotted, u.todo.title = icon, tmpl, false, ""
 	u.todo.Unlock()
 }
 

@@ -193,8 +193,9 @@ func gui(o Options) int {
 		u.tray = t
 		u.mu.Unlock()
 		if t != nil && runtime.GOOS != "linux" {
-			// No window open: a click brings the picker, its 新建窗口 (kumo, 2026-11-23); else, and on
-			// a right click, the menu. Linux's tray opens its menu on a click itself.
+			// macOS: left or right click opens or focuses the main window directly.
+			// Windows: no window open and a plain click brings the window; else, and on right click,
+			// the tray panel. Linux's tray opens its menu on a click itself.
 			t.OnClick(func() { u.trayClick(t, false) })
 			t.OnRightClick(func() { u.trayClick(t, true) })
 		}
@@ -387,24 +388,36 @@ func (u *ui) show() {
 		u.startWindows()
 		return
 	}
+	w.Restore()
 	w.Show()
 	w.Focus()
 }
 
-// startWindows opens the main window as the app starts (or comes back with none open): on the
-// Iridium used last, else the first in the rail; with none in the list, the app's first page
-// (who one is); and the Iridiums' windows of their own left open last time.
-func (u *ui) startWindows() {
+// showMain brings the main window forward (restoring it if minimized), or opens only the main
+// window if it is closed.
+func (u *ui) showMain() {
+	u.mu.Lock()
+	var w *mygo.Window
+	if u.main != nil {
+		w = u.main.win
+	}
+	u.mu.Unlock()
+	if w == nil {
+		u.openMainWindow()
+		return
+	}
+	w.Restore()
+	w.Show()
+	w.Focus()
+}
+
+// openMainWindow opens only the main window on the last-used server not in an away window, else
+// the first in the rail, else the app's home page.
+func (u *ui) openMainWindow() {
 	c, _ := loadConfig()
 	if len(c.Servers) == 0 {
 		u.showHome("who")
 		return
-	}
-	u.mu.Lock()
-	first := u.main == nil && len(u.wins) == 0
-	u.mu.Unlock()
-	if first {
-		u.openAway(c)
 	}
 	// In the main window: not one in a window of its own.
 	at := c.current()
@@ -422,6 +435,24 @@ func (u *ui) startWindows() {
 	} else {
 		u.switchTo(at)
 	}
+}
+
+// startWindows opens the main window as the app starts (or comes back with none open): on the
+// Iridium used last, else the first in the rail; with none in the list, the app's first page
+// (who one is); and the Iridiums' windows of their own left open last time.
+func (u *ui) startWindows() {
+	c, _ := loadConfig()
+	if len(c.Servers) == 0 {
+		u.showHome("who")
+		return
+	}
+	u.mu.Lock()
+	first := u.main == nil && len(u.wins) == 0
+	u.mu.Unlock()
+	if first {
+		u.openAway(c)
+	}
+	u.openMainWindow()
 }
 
 // message is what a page sends (window._wails.invoke). The address page (the app's own) adds an
@@ -1397,6 +1428,9 @@ func (u *ui) drawMenu(c Config) {
 	if t == nil {
 		return // the app not ready yet: WhenReady draws it
 	}
+	if runtime.GOOS == "darwin" {
+		return
+	}
 	if runtime.GOOS != "linux" {
 		u.refreshTrayPanel(c)
 		return
@@ -1514,10 +1548,14 @@ func (u *ui) probe() {
 	}
 }
 
-// trayClick is a click on the tray's icon (Mac, Windows), on the main thread: with no window of the
-// app open and a plain click, the picker; else the menu, popped up and taken back, so that the next
-// click comes here again.
+// trayClick handles a click on the tray's icon (macOS, Windows) on the main thread.
+// On macOS, both left and right clicks open or focus only the main window (no tray panel).
+// On Windows, a plain click with no window open shows the app; otherwise it opens the tray panel.
 func (u *ui) trayClick(t *mygo.Tray, right bool) {
+	if runtime.GOOS == "darwin" {
+		go u.showMain()
+		return
+	}
 	u.mu.Lock()
 	open := len(u.wins) > 0
 	u.mu.Unlock()

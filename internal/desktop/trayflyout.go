@@ -14,11 +14,12 @@ import (
 	"github.com/kumoSleeping/iridium/internal/version"
 )
 
-// The tray dashboard panel on macOS and Windows (4 sections, 320px wide):
+// The tray dashboard panel on Windows (4 sections, 320px wide):
 //  1. Local server status header (Ir mark, version/update pill, start/stop toggle, public URL copy)
 //  2. Todo banner card (amber badge when todoN() > 0)
 //  3. Server status list (face, connection/activity status, switch or detach to own window)
 //  4. Four-column quick action bar (Open, Add server, App Settings, Quit)
+// macOS has no tray panel (clicking the menu bar item opens the main window directly);
 // Linux keeps the native system menu via t.SetMenu in drawMenu.
 
 const trayPanelW = 320
@@ -173,8 +174,11 @@ func (u *ui) buildTrayPanel(c Config) trayPanelState {
 	return st
 }
 
-// refreshTrayPanel updates the flyout snapshot when the panel window exists.
+// refreshTrayPanel updates the flyout snapshot when the panel window exists (Windows only).
 func (u *ui) refreshTrayPanel(c Config) {
+	if runtime.GOOS == "darwin" {
+		return
+	}
 	trayFly.Lock()
 	w := trayFly.win
 	trayFly.Unlock()
@@ -191,8 +195,11 @@ func (u *ui) refreshTrayPanel(c Config) {
 	}
 }
 
-// showTrayPanel shows the 320px dashboard flyout at t, on the main thread.
+// showTrayPanel shows the 320px dashboard flyout at t, on the main thread (Windows only).
 func (u *ui) showTrayPanel(t *mygo.Tray) {
+	if runtime.GOOS == "darwin" {
+		return
+	}
 	c, _ := loadConfig()
 	st := u.buildTrayPanel(c)
 	trayFly.Lock()
