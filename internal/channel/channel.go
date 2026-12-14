@@ -328,8 +328,11 @@ type Asked struct {
 // again; At when the first began (ms), Ms how long they took once done. From, To: the lines of
 // the agent's own record (Data.Session's) they span, To 0 while running.
 type Work struct {
-	Steps   int    `json:"steps,omitempty"`
-	Tool    string `json:"tool,omitempty"`
+	Steps int    `json:"steps,omitempty"`
+	Tool  string `json:"tool,omitempty"`
+	// Tools is a bounded suffix of the names already announced on this channel.
+	// It carries no arguments, outputs, or transcript text.
+	Tools   string `json:"tools,omitempty"`
 	Running bool   `json:"running,omitempty"`
 	At      int64  `json:"at,omitempty"`
 	Ms      int64  `json:"ms,omitempty"`

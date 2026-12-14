@@ -589,6 +589,8 @@ export const zh = {
   "work.thinking": "思考中",
   "work.agents": "已派出 {n} 个子代理",
   "work.agentSent": "已派出 1 个子代理",
+  "work.privateRecord": "查看工具详情需主机权限",
+  "work.retryRecord": "读取详情失败，重试",
   "work.steps": "{n} 步",
   "work.bgShell": "后台命令",
   "bar.think": "思考中",

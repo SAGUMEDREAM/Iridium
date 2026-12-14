@@ -70,7 +70,7 @@ func TestLiveMessage(t *testing.T) {
 		t.Errorf("said whole %d times: %s", whole, whats(g.ev.since(0)))
 	}
 	m, _ := g.log.Get("c1", 3)
-	if m.Text != "I will look." || m.D.Work == nil || m.D.Work.Running || m.D.Work.Steps != 2 || m.D.Work.Tool != "Read" {
+	if m.Text != "I will look." || m.D.Work == nil || m.D.Work.Running || m.D.Work.Steps != 2 || m.D.Work.Tool != "Read" || m.D.Work.Tools != "Bash Read" {
 		t.Fatalf("the message: %q %+v", m.Text, m.D.Work)
 	}
 }

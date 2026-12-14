@@ -6,6 +6,8 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { queryClient, knowMe } from "../src/api/client";
+import { CAN_NODE } from "../src/who";
+import { workIn } from "../src/chat/channel/lib";
 import { t } from "../src/i18n";
 import { isOpen, WorkLine } from "../src/chat/work";
 import { settled } from "../src/prefetch";
@@ -618,3 +620,17 @@ test("remote Codex edit renders edit icon, channel-relative path, and +N −M wi
 });
 
 
+
+test("a shared channel without record access shows announced steps even if the record was previously cached", async () => {
+  const session = "east/mika";
+  seedSpans([{ session, from: 10, to: 50, blocks: [{ at: "15.0", kind: "tool", name: "Bash", input: '{"command":"private command"}' }] }]);
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const work = workIn('<iridium:work steps="11" tool="bash" tools="read bash" from="10" to="50"/>');
+  const el = draw(<WorkLine channel="east/ch" n={4} session={session} work={work} can={{ ...CAN_NODE, open: false }} may />);
+  await act(async () => el.querySelector("button")!.click());
+  expect(el.textContent).toContain("10read");
+  expect(el.textContent).toContain("11bash");
+  expect(el.textContent).not.toContain("private command");
+  expect(fetch).not.toHaveBeenCalled();
+});
