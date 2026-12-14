@@ -223,6 +223,11 @@
 .g-reveal > * {
   min-height: 0;
 }
+[role="log"]::after {
+  content: "";
+  display: block;
+  height: var(--work-space, 0px);
+}
 .step-reveal {
   --step-height: calc(7 * var(--spacing));
   display: flex;

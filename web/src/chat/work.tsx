@@ -30,7 +30,7 @@ import { Pictures } from "./pictures";
 import { DiffStat, KindIcon, lasted, overIt, overRow, ROW, STEP_POP, STEP_POP_MAX, StepCard, StepLine, ThinkingLine, tok, took, tookOf, type Over } from "./said";
 export { overRow, STEP_POP, type Over };
 import { allStepsOf, readSteps, spanBlocks, spanBrief, spanSub, spanWhole, stepsOf } from "./spans";
-import { anchorWork, trackFold, workBottom } from "./stick";
+import { alignWork, anchorWork, workBottom } from "./stick";
 
 export { allStepsOf, readSteps, stepsOf };
 
@@ -624,41 +624,40 @@ function useStepWindow(reveal: RefObject<HTMLDivElement | null>, count: number, 
 function useStepReveal(ref: RefObject<HTMLDivElement | null>, open: boolean) {
   const [retained, retain] = useState(open);
   const previous = useRef(open);
-  const running = useRef<Animation | null>(null);
+  const frame = useRef(0);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || previous.current === open) return;
     previous.current = open;
     const pane = el.closest<HTMLElement>('[role="log"]');
     const extent = pane?.clientHeight || window.innerHeight;
-    const from = running.current ? el.getBoundingClientRect().height : open ? 0 : extent;
-    running.current?.cancel();
-    running.current = null;
-    const height = Math.min(extent, el.firstElementChild?.getBoundingClientRect().height ?? 0);
-    const to = open ? height : 0;
-    if (open) retain(true);
-    if (!el.animate || !height || reduced() || from === to) {
-      retain(open);
-      return;
-    }
-    const start = Math.min(from, height);
-    const a = el.animate([{ height: start + "px" }, { height: to + "px" }], {
-      duration: motion.fold(open), easing: motion.ease("out"),
-    });
-    running.current = a;
-    trackFold(el, a);
+    const content = el.firstElementChild;
+    const height = Math.min(extent, content?.getBoundingClientRect().height ?? 0);
+    const start = frame.current ? el.getBoundingClientRect().height : open ? 0 : height;
+    cancelAnimationFrame(frame.current);
     const finish = () => {
-      if (running.current !== a) return;
-      running.current = null;
+      frame.current = 0;
+      el.style.removeProperty("height");
+      alignWork(el, true);
       retain(open);
     };
-    void a.finished.then(finish, finish);
+    const duration = motion.fold(open);
+    if (!height || reduced() || !duration || start === (open ? height : 0)) return finish();
+    if (open) retain(true);
+    const began = performance.now();
+    const step = (now: number) => {
+      const t = Math.max(0, (now - began) / duration);
+      if (t >= 1) return finish();
+      // A summary can arrive while opening. Keep the edge under the
+      // pointer even when the final list is taller than the pane.
+      const end = open ? Math.min(extent, content!.getBoundingClientRect().height) : 0;
+      el.style.height = (end + (start - end) * (1 - t) ** 3) + "px";
+      alignWork(el, false);
+      frame.current = requestAnimationFrame(step);
+    };
+    step(began);
   }, [ref, open]);
-  useLayoutEffect(() => () => {
-    const a = running.current;
-    running.current = null;
-    a?.cancel();
-  }, []);
+  useLayoutEffect(() => () => cancelAnimationFrame(frame.current), []);
   return open || retained;
 }
 
