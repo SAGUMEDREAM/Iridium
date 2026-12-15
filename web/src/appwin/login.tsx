@@ -164,11 +164,12 @@ export function Login() {
     if (!ask("ir:login:" + to)) (setBusy(""), setNote({ text: w("无法连接应用"), error: true }));
   };
 
-  // The window's keys at side, as the app has them (keys: right, left, close alone, "" none).
-  const keysAt = (side: "left" | "right") => {
+  // The window's keys at the top bar's right end, as the app has them (keys: right, close alone,
+  // "" none: a Mac's own, the room they take there kept).
+  const winKeys = () => {
     const keys = chrome?.keys ?? "right";
-    if (keys !== side && !(keys === "close" && side === "right"))
-      return side === "right" && chrome?.right ? <span aria-hidden className="shrink-0" style={{ width: chrome.right }} /> : null;
+    if (keys !== "right" && keys !== "close")
+      return chrome?.right ? <span aria-hidden className="shrink-0" style={{ width: chrome.right }} /> : null;
     return (
       <WinKeyPair
         mac={st?.os === "darwin"}
@@ -194,11 +195,10 @@ export function Login() {
         className="fixed inset-x-0 top-0 z-10 flex h-12 items-center gap-1.5 bg-paper pr-2 pl-4 text-sm font-semibold tracking-tight"
       >
         {!!chrome?.inset && <span aria-hidden className="shrink-0" style={{ width: chrome.inset }} />}
-        {keysAt("left")}
         {part === "who" && <IrMark size={15} className="text-ink" />}
         <span className="flex-1">{part === "who" ? "Iridium" : part === "add" ? w("添加服务器") : ""}</span>
         {st && <UpdateKey st={st} />}
-        {keysAt("right")}
+        {winKeys()}
       </header>
       <main
         className={cn(

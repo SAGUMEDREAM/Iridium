@@ -49,15 +49,13 @@ func (r *railState) slot() (w, h float32) {
 	return railW, railSlot
 }
 
-// railAt is where the rail is in the windows (an app's setting, kumo #185): left (the default),
-// right, or top.
+// railAt is where the rail is in the windows (an app's setting, kumo #185, #303): left (the
+// default) or top.
 func (c Config) railAt() string {
-	switch c.RailAt {
-	case "right", "top":
-		return c.RailAt
-	default:
-		return "left"
+	if c.RailAt == "top" {
+		return "top"
 	}
+	return "left"
 }
 
 // railW is the rail's width, in points (railWidth).
@@ -101,7 +99,7 @@ func (c Config) railTilt() string {
 
 // railState is the rail as drawn: its Iridiums, which is shown, and the colors.
 type railState struct {
-	at      string  // where it is: left, right, top (Config.RailAt)
+	at      string  // where it is: left, top (Config.RailAt)
 	hidden  bool    // put away (Config.RailHidden): a key at the window's top left brings it back
 	tilt    float32 // degrees for the selected server photo
 	items   []railItem
@@ -643,7 +641,7 @@ func (m *mainWin) drawIn(c *mui.Context, u *ui) {
 			root = mui.Row(c).Fill().AlignItems(mui.Stretch)
 		}
 		root.Children(func() {
-			if shown && at != "right" {
+			if shown {
 				m.railView(c, u, d.rail, lit)
 			}
 			if d.page != nil {
@@ -688,12 +686,6 @@ func (m *mainWin) drawIn(c *mui.Context, u *ui) {
 					}
 				})
 			}
-			if d.page == nil {
-				mui.Spacer(c).Grow(1) // a rail at the right stays there
-			}
-			if shown && at == "right" {
-				m.railView(c, u, d.rail, lit)
-			}
 		})
 	}
 }
@@ -703,12 +695,11 @@ var (
 	coverInbox = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>`))
 	// irLetters: web/src/ui.tsx IrMark's "Ir", in the text's color, on the 64 of its square.
 	irLetters = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><path d="M20 18h6v28h-6zM32 28h5.6v3.2c1.4-2.4 3.6-3.6 6.4-3.6v5.8c-3.8 0-6.2 1.6-6.2 6V46H32z" fill="currentColor"/></svg>`))
-	// iconRailLeft, iconRailRight, iconRailTop: lucide's panel-left-open, panel-right-open,
-	// panel-top-open, the rail's key as it is hidden.
-	iconRailLeft  = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></svg>`))
-	iconRailRight = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m10 15-3-3 3-3"/></svg>`))
-	iconRailTop   = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="m9 14 3 3 3-3"/></svg>`))
-	iconPlus      = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>`))
+	// iconRailLeft, iconRailTop: lucide's panel-left-open, panel-top-open, the rail's key as it
+	// is hidden.
+	iconRailLeft = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></svg>`))
+	iconRailTop  = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="m9 14 3 3 3-3"/></svg>`))
+	iconPlus     = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>`))
 	// iconSettings: lucide SlidersHorizontal, visually distinct from the web sidebar's server Settings gear (#462-4.1).
 	iconSettings = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>`))
 )
@@ -736,9 +727,6 @@ func (m *mainWin) railView(c *mui.Context, u *ui, r *railState, lit bool) {
 			left = b.Left + 10
 		}
 		bar = mui.Row(c).Height(railTopH).Background(p.bg).AlignItems(mui.Center).Padding(0, 10, 0, left).Gap(4)
-	case "right":
-		mui.Box(c).Width(1).Background(p.edge) // its edge first: elements are laid as they are made
-		bar = mui.Column(c).Width(railW).Background(p.bg).AlignItems(mui.Center).Padding(10, 0, foot, 0).Gap(4)
 	default:
 		// A Mac's three buttons over its top (lit): its first Iridium below them; none in full
 		// screen.
@@ -764,11 +752,9 @@ func (m *mainWin) railView(c *mui.Context, u *ui, r *railState, lit bool) {
 			}()
 		})
 	})
-	switch r.at {
-	case "top":
+	if r.at == "top" {
 		mui.Box(c).Height(1).Background(p.edge)
-	case "right":
-	default:
+	} else {
 		mui.Box(c).Width(1).Background(p.edge)
 	}
 }
@@ -984,10 +970,7 @@ const expandSize = 32
 func (m *mainWin) expandKey(c *mui.Context, u *ui, r *railState, x float32) {
 	p := r.pal
 	icon := iconRailLeft
-	switch r.at {
-	case "right":
-		icon = iconRailRight
-	case "top":
+	if r.at == "top" {
 		icon = iconRailTop
 	}
 	label := say("展开服务器栏")
@@ -1103,17 +1086,14 @@ func (m *mainWin) railHubKey(c *mui.Context, u *ui, r *railState) {
 }
 
 // railTip is a name shown beside what the pointer rests on in the rail, over the page beside it
-// (at its right, left or below as the rail is at the window's left, right or top): ink, the
-// paper's color for its letters.
+// (at its right, or below as the rail is at the window's left or top): ink, the paper's color for
+// its letters.
 func railTip(c *mui.Context, at mui.Element, label string, r *railState) {
 	p := r.pal
 	mui.TooltipBase(c, at, func(tip mui.Element) {
-		switch r.at {
-		case "right":
-			tip.AttachTo(at, mui.AnchorStart, mui.AnchorEnd).MarginEnd(2)
-		case "top":
+		if r.at == "top" {
 			tip.AttachTo(at, mui.AnchorBottom, mui.AnchorTop).MarginY(2)
-		default:
+		} else {
 			tip.AttachTo(at, mui.AnchorEnd, mui.AnchorStart).MarginStart(2)
 		}
 		tip.Padding(5, 9).Radius(7).Background(p.ink).TextColor(p.paper)

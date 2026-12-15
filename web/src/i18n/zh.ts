@@ -1380,7 +1380,6 @@ export const zh = {
   "app.hideDock": "关闭窗口时隐藏程序坞图标",
   "app.railAt": "服务器栏",
   "app.railLeft": "左",
-  "app.railRight": "右",
   "app.railTop": "顶",
   "app.railTilt": "选中服务器时",
   "app.tiltLeft": "左倾",

@@ -60,13 +60,12 @@ function useClosePage(inApp: boolean) {
   }, [inApp]);
 }
 
-/** The window's keys, in the app only (winkey.tsx; kumo, 2026-11-22): no title bar on a Mac or on
- *  Windows. Where the app says (internal/desktop/chrome.go winChrome, kumo #185): at the top bar's
- *  right end (side "right", the system's habit), at its left end (side "left": the rail at the
- *  window's right in the portrait layout), close alone, or none (a Mac's own); none here, the
- *  place at the right is still marked as keys given (data-win-keys), so the app adds none of its
- *  own above the page (chrome.go chromeJS). */
-export function WinKeys({ side = "right", className }: { side?: "left" | "right"; className?: string }) {
+/** The window's keys at the top bar's right end, in the app only (winkey.tsx; kumo, 2026-11-22): no
+ *  title bar on a Mac or on Windows. As the app says (internal/desktop/chrome.go winChrome, kumo
+ *  #185): the three, close alone, or none (a Mac's own); none here, the place is still marked as
+ *  keys given (data-win-keys), so the app adds none of its own above the page (chrome.go
+ *  chromeJS). */
+export function WinKeys({ className }: { className?: string }) {
   const app = useApp();
   const full = useWinMax();
   const chrome = useChrome();
@@ -74,9 +73,7 @@ export function WinKeys({ side = "right", className }: { side?: "left" | "right"
   // keeps its own frame, and would take a press for nothing.
   if (!app?.os) return null;
   const keys = chrome?.keys ?? "right";
-  const here = keys === side || (keys === "close" && side === "right");
-  if (!here) {
-    if (side !== "right") return null;
+  if (keys !== "right" && keys !== "close") {
     // A Mac's own at the window's top right (the rail at its left, the portrait layout): their room.
     const room = chrome?.right ?? 0;
     return room > 0 ? <span data-win-keys="" aria-hidden className="shrink-0" style={{ width: room }} /> : <span data-win-keys="" hidden />;
@@ -101,17 +98,11 @@ export function WinKeys({ side = "right", className }: { side?: "left" | "right"
 }
 
 /** What starts a top bar at the window's left edge in the app (kumo #185): the room the window's
- *  own keys and the rail's key take over it (a Mac's own, the hidden rail's), then the page's own
- *  keys where the app has them at the left. Nothing in a browser or an app of before. */
+ *  own keys and the rail's key take over it (a Mac's own, the hidden rail's). Nothing in a browser
+ *  or an app of before. */
 export function AppLead() {
-  const chrome = useChrome();
-  const inset = chrome?.inset ?? 0;
-  return (
-    <>
-      {inset > 0 && <span aria-hidden className="shrink-0" style={{ width: inset }} />}
-      <WinKeys side="left" />
-    </>
-  );
+  const inset = useChrome()?.inset ?? 0;
+  return inset > 0 ? <span aria-hidden className="shrink-0" style={{ width: inset }} /> : null;
 }
 
 /** The name at the sidebar's top left: Iridium, or in the app the name this Iridium goes by in it

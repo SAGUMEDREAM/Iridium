@@ -1380,7 +1380,6 @@ export const en: Dict = {
   "app.hideDock": "Hide Dock icon when closed",
   "app.railAt": "Server rail",
   "app.railLeft": "Left",
-  "app.railRight": "Right",
   "app.railTop": "Top",
   "app.railTilt": "Server tilt",
   "app.tiltLeft": "Left",
