@@ -16,6 +16,7 @@ import { t, useLang } from "./i18n";
 import { LangSwitch, ThemeSwitch, type ThemePref } from "./me";
 import { openSettings } from "./route";
 import { useConfirms } from "./store";
+import { FaceGlow } from "./glow";
 import { Avatar, Switch } from "./ui";
 import { setFun, useFun } from "./fun";
 import { SignOut, UpdateItem } from "./system";
@@ -33,9 +34,17 @@ export function SettingsPanel({ theme, setTheme, done }: { theme: ThemePref; set
     <div className="flex h-full flex-col">
       <div className="no-bar min-h-0 flex-1 overflow-y-auto pt-3 pb-3">
         <div className="flex flex-col px-3">
-          <div className="flex min-h-12 items-center gap-3 pb-1">
-            <Avatar src={me.avatar} name={me.name} size={36} pattern={me.id} />
-            <span className="min-w-0 flex-1 truncate text-base font-semibold">{me.name}</span>
+          {/* A band over its top, the face blurred and spread across, as a member's card has
+              (FaceGlow; kumo #79); the face and the name stand on its lower part. No line under it.
+              Its height fixed: the panel is the same height from its first frame. */}
+          <div className="relative -mx-3 -mt-3 flex h-22 shrink-0 items-end gap-3 overflow-hidden px-3 pb-2">
+            <FaceGlow seed={me.id}>
+              <Avatar src={me.avatar} name={me.name} size={20} pattern={me.id} />
+            </FaceGlow>
+            <span className="relative grid shrink-0 rounded-face bg-paper p-0.5 shadow-[0_1px_3px_var(--edge)]">
+              <Avatar src={me.avatar} name={me.name} size={36} pattern={me.id} />
+            </span>
+            <span className="relative min-w-0 flex-1 truncate pb-1 text-base font-semibold">{me.name}</span>
           </div>
           <Item label={t("settings.theme")}>
             <ThemeSwitch theme={theme} setTheme={setTheme} />

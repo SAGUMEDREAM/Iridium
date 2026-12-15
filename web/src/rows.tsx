@@ -103,27 +103,44 @@ export function Unfold({ open, bleed, children }: { open: boolean; bleed?: boole
 }
 
 /** A block of fields: apart from the next by its room alone, no outer box or line between (kumo,
- *  2026-12-05, 2026-12-14), so hovered rows lift directly off pure paper via g-picked-row. */
-export function Block({ title, note, children }: { title?: string; note?: ReactNode; children: ReactNode }) {
+ *  2026-12-05, 2026-12-14), so hovered rows lift directly off pure paper via g-picked-row. Its
+ *  title: a few words, or a node's face and name; note: a figure at its right; end: a control
+ *  there instead (a switch governing the block). */
+export function Block({ title, note, end, children }: { title?: ReactNode; note?: ReactNode; end?: ReactNode; children: ReactNode }) {
   return (
     <section data-settings-block="" className="flex flex-col py-2">
       {title &&
-        (note ? (
-          <div className="flex items-baseline justify-between gap-2 px-2.5 pb-1">
-            <span className="text-[11px] font-medium leading-4 text-ink-3">{title}</span>
-            <span className="truncate text-[11px] leading-4 text-ink-3">{note}</span>
+        (note || end ? (
+          <div className="flex min-h-5 items-center justify-between gap-2 px-2.5 pb-1">
+            <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium leading-4 text-ink-3">{title}</span>
+            {end ?? <span className="truncate text-[11px] leading-4 text-ink-3 tabular-nums">{note}</span>}
           </div>
         ) : (
-          <span className="px-2.5 pb-1 text-[11px] font-medium leading-4 text-ink-3">{title}</span>
+          <span className="flex min-w-0 items-center gap-1.5 px-2.5 pb-1 text-[11px] font-medium leading-4 text-ink-3">{title}</span>
         ))}
       <div className="flex flex-col empty:hidden">{children}</div>
     </section>
   );
 }
 
+/** A small label inside a block over a part of it (Agent, 群组), its figure at the right. */
+export function PartLabel({ label, note }: { label: ReactNode; note?: ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-2 px-2.5 pt-1.5 pb-1 text-xs text-ink-3">
+      <span>{label}</span>
+      {note !== undefined && <span className="tabular-nums">{note}</span>}
+    </div>
+  );
+}
+
+/** A key on a page (解绑, 删除, 检查更新): no ground at rest, lifted as the list's chosen row under
+ *  the pointer (docs/前端设计规范.md "不变灰"); greyed while it cannot be pressed. */
+export const KEY = "g-press inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-3 text-sm whitespace-nowrap enabled:hover:g-picked disabled:opacity-40 pointer-coarse:h-10";
+
 /** What takes a detail's thing away (删除电脑, 移除, 撤销): a key in the error's colour; first
- *  press arms confirmation immediately (no 1 s lock), second press runs it; blur or 10 s resets. */
-export function SureFoot({ label, sure, run }: { label: string; sure: string; run: () => void }) {
+ *  press arms confirmation immediately (no 1 s lock), second press runs it; blur or 10 s resets.
+ *  disabled: drawn greyed, not hidden (公网访问's 关闭 through the public address). */
+export function SureFoot({ label, sure, run, disabled }: { label: string; sure: string; run: () => void; disabled?: boolean }) {
   const [asking, setAsking] = useState(false);
   useEffect(() => {
     if (!asking) return;
@@ -134,9 +151,10 @@ export function SureFoot({ label, sure, run }: { label: string; sure: string; ru
     <div className="flex justify-end pt-4">
       <button
         type="button"
+        disabled={disabled}
         onClick={() => (asking ? (setAsking(false), run()) : setAsking(true))}
         onBlur={() => setAsking(false)}
-        className={cn("g-press flex h-8 items-center gap-1.5 rounded-md px-3 text-sm text-err pointer-coarse:h-10", asking ? "g-picked" : "hover:g-picked")}
+        className={cn(KEY, "text-err", asking && "g-picked")}
       >
         {asking ? sure : label}
       </button>

@@ -1,8 +1,8 @@
-// 管理's 凭据 (plan "凭据", docs/api.md "凭据"): every credential by name — its note,
-// who may use it, when it was last used — never its value. 新建 stores a new one; a row's menu (a right
-// click or a long press) deletes it, nothing else. What agents' ir asked for of credentials waits
-// on top.
-import { useQueryClient } from "@tanstack/react-query";
+// 管理's 凭据 (plan "凭据", docs/api.md "凭据"): every credential by name — its Master's face, its
+// note, when it was last used — never its value; pressed, its page, its roster (secret:<NAME>).
+// 新建 stores a new one; a row's menu (a right click or a long press) deletes it. What agents' ir
+// asked for of credentials waits on top.
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
 import { Menu } from "@base-ui/react/menu";
 import { LoaderCircle, LockKeyhole, Trash2 } from "lucide-react";
@@ -10,19 +10,23 @@ import { useRef, useState } from "react";
 import { api } from "./api/client";
 import type { SecretInfo, SecretScope } from "./api/types.gen";
 import { ConfirmCard } from "./confirms";
-import { secretsQ, useMe } from "./data";
+import { secretsQ, useApps } from "./data";
+import { Disc, ItemRow } from "./itemrow";
+import { accessQ } from "./machineroster";
+import { ahead } from "./prefetch";
+import { personPattern } from "./who";
 import { t, useLang } from "./i18n";
 import { MenuItems } from "./sidebar";
 import { useConfirms } from "./store";
 import { errText, toast } from "./toast";
-import { ago, cn, own, useLongPress, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
+import { ago, Avatar, cn, own, useLongPress, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
 
 const NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 const BOX = "h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm outline-none placeholder:text-ink-3 pointer-coarse:h-11";
 
 /** The credentials, the settings' 凭据 (manage.tsx): what waits on top, a new one being stored (its 新建),
- *  then each by name. */
-export function SecretsPane({ adding, done }: { adding: boolean; done: () => void }) {
+ *  then each by name; pressed, its page (open). */
+export function SecretsPane({ adding, done, open }: { adding: boolean; done: () => void; open: (name: string) => void }) {
   useLang();
   const q = useQuery(secretsQ);
   const confirms = useConfirms().filter((c) => c.kind === "secret_set" || c.kind === "secret_use");
@@ -41,12 +45,35 @@ export function SecretsPane({ adding, done }: { adding: boolean; done: () => voi
       {q.data && !list.length && !adding && <p className="m-0 text-sm text-ink-3">{t("secrets.none")}</p>}
       <section className="flex flex-col" aria-label={t("secrets.title")}>
         {list.map((s) => (
-          <SecretRow key={s.name} s={s} />
+          <SecretRow key={s.name} s={s} open={() => open(s.name)} />
         ))}
       </section>
     </div>
   );
 }
+
+/** A credential's Master (<node>/<login>) as a face and a name: a login of this node by its own,
+ *  else its ID. */
+export function useMasterOf(master?: string): { name: string; avatar?: string } | undefined {
+  const logins = useApps().data?.logins ?? [];
+  if (!master) return undefined;
+  const l = logins.find((x) => `${x.app}/${x.id}` === master);
+  return l ? { name: l.name, avatar: l.avatar } : { name: master.slice(master.indexOf("/") + 1) || master };
+}
+
+/** Deletes a credential for good (its row's menu, its page's foot). */
+export async function deleteSecret(qc: QueryClient, name: string) {
+  try {
+    await api.deleteSecret(name);
+    toast(t("secrets.deleted", { name }));
+  } catch (e) {
+    toast(t("err.secret"), { error: true, description: errText(e) });
+  }
+  await qc.invalidateQueries({ queryKey: secretsQ.queryKey });
+}
+
+/** What a credential is for, in a line: its note, where it may be used, whether each use is asked. */
+export const secretLine = (s: SecretInfo) => [s.note, scopeLabel(s.scope || "all"), s.always ? t("secrets.always") : ""].filter(Boolean).join("  ");
 
 /** Stores a value under a new name (or replaces one by that name). */
 function NewSecret({ done }: { done: () => void }) {
@@ -92,59 +119,60 @@ function NewSecret({ done }: { done: () => void }) {
 
 const scopeLabel = (s: SecretScope) => (s === "workspaces" ? t("secrets.scopeWorkspaces") : t("secrets.scopeAll"));
 
-/** One credential's row. Its menu, a right click or a long press away, only deletes it (asked
- *  under the row: a value deleted is gone for good). */
-function SecretRow({ s }: { s: SecretInfo }) {
+/** One credential's row: its Master's face, its name, what it is for; when last used. Pressed,
+ *  its page (its roster); its menu, a right click or a long press away, deletes it. */
+function SecretRow({ s, open }: { s: SecretInfo; open: () => void }) {
   const qc = useQueryClient();
-  const local = !!useMe().data?.local;
+  // Deleted by whom its roster lets change it (SecretInfo.manage: its Master, a roster admin, the host's own way in).
+  const manage = !!s.manage;
+  const master = useMasterOf(s.master);
   const [menuAt, setMenuAt] = useMenuAt();
   const busy = useRef(false);
-  const row = useRef<HTMLDivElement>(null);
-  const lp = useLongPress(() => {
-    if (!local) return;
-    const r = row.current?.getBoundingClientRect();
-    setMenuAt(r ? { x: r.left + 40, y: r.bottom } : { x: 40, y: 40 });
-  });
+  const lp = useLongPress((p) => manage && setMenuAt({ x: p.x, y: p.y }));
   const remove = async () => {
     if (busy.current) return;
     busy.current = true;
-    try {
-      await api.deleteSecret(s.name);
-      toast(t("secrets.deleted", { name: s.name }));
-    } catch (e) {
-      toast(t("err.secret"), { error: true, description: errText(e) });
-    }
-    await qc.invalidateQueries({ queryKey: secretsQ.queryKey });
+    await deleteSecret(qc, s.name);
     busy.current = false;
   };
-  const scope = s.scope || "all";
   const anchor = usePointAnchor(menuAt);
+  // Its page's roster asked for as it is pointed at or pressed.
+  const pre = ahead(() => void qc.prefetchQuery(accessQ(`secret:${s.name}`)));
   return (
-    <div className="flex flex-col">
-      <div
-        ref={row}
-        {...lp}
-        onContextMenu={(e) => {
-          if (!local || lp.onContextMenu(e) || !own(e)) return;
-          e.preventDefault();
-          setMenuAt({ x: e.clientX, y: e.clientY });
+    <>
+      <ItemRow
+        id={`secret:${s.name}`}
+        face={
+          master ? (
+            <Avatar src={master.avatar} name={master.name} size={36} pattern={personPattern(s.master)} />
+          ) : (
+            <Disc>
+              <LockKeyhole size={16} />
+            </Disc>
+          )
+        }
+        name={<span className="truncate font-mono">{s.name}</span>}
+        line={<span className="truncate">{secretLine(s)}</span>}
+        end={<span className="shrink-0 text-xs text-ink-3 tabular-nums">{s.lastUse ? ago(s.lastUse.at) : t("secrets.unused")}</span>}
+        onClick={open}
+        extra={{
+          ...lp,
+          ...pre,
+          onPointerDown: (e: React.PointerEvent) => (pre.onPointerDown(), lp.onPointerDown(e)),
+          onContextMenu: (e: React.MouseEvent) => {
+            if (!manage || lp.onContextMenu(e) || !own(e)) return;
+            e.preventDefault();
+            setMenuAt({ x: e.clientX, y: e.clientY });
+          },
         }}
-        className="flex min-h-12 items-center gap-2.5 rounded-lg px-2 select-none [-webkit-touch-callout:none]"
-      >
-        <LockKeyhole size={16} className="shrink-0 text-ink-3" />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-mono text-sm font-medium">{s.name}</span>
-          <span className="block truncate text-xs text-ink-3">{[s.note, scopeLabel(scope) + (s.always ? ` · ${t("secrets.always")}` : "")].filter(Boolean).join(" · ")}</span>
-        </span>
-        <span className="shrink-0 text-xs text-ink-3 tabular-nums">{s.lastUse ? ago(s.lastUse.at) : t("secrets.unused")}</span>
-      </div>
-      <Menu.Root open={local && menuAt !== null} onOpenChange={(o) => !o && setMenuAt(null)}>
+      />
+      <Menu.Root open={manage && menuAt !== null} onOpenChange={(o) => !o && setMenuAt(null)}>
         <MenuPortal>
           <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
             <MenuItems items={[{ icon: <Trash2 size={15} />, label: t("secrets.delete"), sure: t("secrets.deleteSure"), run: () => void remove() }]} />
           </Menu.Positioner>
         </MenuPortal>
       </Menu.Root>
-    </div>
+    </>
   );
 }

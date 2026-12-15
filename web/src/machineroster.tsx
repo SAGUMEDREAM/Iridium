@@ -1,40 +1,74 @@
+// Who may use a machine (docs/access.md): one roster for every machine — this Iridium (host), an
+// outgoing Link (link:<id>), a computer, a credential (secret:<NAME>). Each row a face, a name, a
+// faint line and its tier on the same key; a Link's first row is the other node's 全体成员
+// (<node>/*), and its logins with no row of their own follow it (同全体). The first rows shown, the
+// rest under the sidebar's "还有 N 个"; at its foot, adding one.
 import { useQuery } from "./api/query";
 import { Menu } from "@base-ui/react/menu";
-import { ArrowUpRight, ChevronDown } from "lucide-react";
-import { useState } from "react";
+import { ArrowUpRight, ChevronDown, UsersRound } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { api } from "./api/client";
-import type { Agent, Login, ServerLink } from "./api/types.gen";
+import type { Agent, Login, MachineGrant, ServerLink } from "./api/types.gen";
 import { ofWeb } from "./apps";
 import { isSeat } from "./chat/channel/setup";
+import { CHOOSE_KEY } from "./choose";
 import { personPattern, useBinds, who } from "./who";
 import { useFolderColors } from "./colors";
 import { canUseAll, useApps, useMachines, useMe } from "./data";
-import { AccessPopover, canEditAccess, grantOfTier, shownGroup, tierCaps, tierLabel, useAccessWrite, writeAccess } from "./guest";
+import { AccessPopover, canEditAccess, shownGroup, tierCaps, tierLabel, type BindTo, type Shown } from "./guest";
 import { useGuilds } from "./guilds";
 import { t } from "./i18n";
-import { AddItemRow, ItemRow, Seen } from "./itemrow";
-import { Block, FIELD_LINE, Field, Unfold } from "./rows";
-import { AGENTS, Avatar, cn, MENU_ITEM, MenuPortal, Switch } from "./ui";
+import { AddItemRow, Disc, ItemRow, Seen } from "./itemrow";
+import { Unfold } from "./rows";
+import { MoreRow } from "./sidebar";
+import { AGENTS, Avatar, cn, MENU_ITEM, MenuPortal } from "./ui";
+
+/** A machine's roster (GET machines/{m}/access); written by useAccessWrite, which drops it. */
+export const accessQ = (machine: string) => ({
+  queryKey: ["machineAccess", machine] as const,
+  queryFn: () => api.access(machine),
+  staleTime: 10_000,
+  // A page of the settings' window: asked for as its key is pointed at (its row's ahead).
+  meta: { inside: true },
+});
+export const linkAccessQ = (id: string) => accessQ("link:" + id);
+
+/** The rows shown before "还有 N 个" (the wildcard row apart). */
+const SHOWN = 4;
 
 const box = "g-field no-ring h-9 min-w-0 flex-1 rounded-md px-2 text-sm";
 
+/** A row's tier, the same key on every row: the tier and a chevron where it may be changed (or
+ *  这是我 offered); faint where it follows the wildcard row. */
+export const TIER_KEY = cn(CHOOSE_KEY, "h-8 max-w-44 shrink-0 text-xs pointer-coarse:h-9");
+
+function TierKey({ label, faint, live, props }: { label: string; faint?: boolean; live: boolean; props?: Record<string, unknown> }) {
+  const onClick = props?.onClick as ((e: React.MouseEvent) => void) | undefined;
+  return (
+    <button
+      type="button"
+      {...props}
+      disabled={!live}
+      onClick={(e) => {
+        // A row that opens a page of its own (a member's): the key alone opens its menu.
+        e.stopPropagation();
+        onClick?.(e);
+      }}
+      className={cn(TIER_KEY, faint ? "text-ink-3" : "text-ink", !live && "disabled:opacity-100")}
+    >
+      <span className="min-w-0 truncate">{label}</span>
+      {live && <ChevronDown size={13} className="shrink-0 text-ink-3" aria-hidden />}
+    </button>
+  );
+}
+
 type Choice = { id: string; name: string };
 
-function LoginMenu({ label, choices, pick, value }: { label: string; choices: Choice[]; pick: (id: string) => void; value?: string }) {
+function LoginMenu({ label, choices, pick }: { label: string; choices: Choice[]; pick: (id: string) => void }) {
   return (
     <Menu.Root>
-      <Menu.Trigger aria-label={value ? label + " · " + value : label} className={cn(FIELD_LINE, "data-popup-open:g-picked-row", value === undefined ? "size-10 shrink-0 justify-center" : "w-full")}>
-        {value ? (
-          <span className="min-w-0 flex-1 py-1 text-sm break-words">{value}</span>
-        ) : (
-          value !== undefined && (
-            <>
-              <span className="min-w-0 max-w-[60%] truncate text-sm">{label}</span>
-              <span className="min-w-0 flex-1 truncate text-right text-sm text-ink-3">{t("manage.none")}</span>
-            </>
-          )
-        )}
-        <ChevronDown size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
+      <Menu.Trigger aria-label={label} className="g-press grid size-9 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked data-popup-open:g-picked">
+        <ChevronDown size={15} aria-hidden="true" />
       </Menu.Trigger>
       <MenuPortal>
         <Menu.Positioner side="bottom" align="end" sideOffset={4} collisionPadding={8} className="z-50">
@@ -58,271 +92,127 @@ function isPersonLogin(node: string, id: string) {
   return !!id && !isSeat(id) && who(node + "/" + id).kind === "person" && !AGENTS.includes(id as Agent);
 }
 
-/** Access roster for the host machine; host logins come from the apps query. */
-export function MachineRoster({ machine }: { machine: string }) {
-  const me = useMe().data;
-  const people = (useApps().data?.logins ?? []).filter(ofWeb);
-  const [candidate, setCandidate] = useState("");
-  if (!me) return null;
-  const full = (l: Login) => me.node + "/" + l.id;
-  const master = people.find((l) => l.master)?.id;
-  const manages = !!me.admin;
-  const label = (id: string) => people.find((l) => full(l) === id)?.name ?? id;
-  const rows = people
-    .filter((l) => !l.master && (l.admin || l.bash || l.all || l.guilds?.length))
-    .map((l) => ({ who: full(l), admin: !!l.admin, bash: !!l.bash, all: !!l.all, guilds: l.guilds }));
-  const masterID = master ? me.node + "/" + master : "";
-  const choices = people.map(full).filter((id) => id !== masterID && !rows.some((r) => r.who === id));
-  return (
-    <section className="py-2" aria-label={t("machines.roster")}>
-      <div className="px-2 py-1 text-xs text-ink-3">{t("machines.roster")}</div>
-      {masterID && (
-        <Field label={t("access.owner")}>
-          <span className="truncate">{label(masterID)}</span>
-        </Field>
-      )}
-      {rows.map((r) => {
-        const editable = canEditAccess(me, r.who, r);
-        if (!editable) {
-          return (
-            <Field key={r.who} label={label(r.who)}>
-              <span className="truncate text-ink-3">{tierLabel(r)}</span>
-            </Field>
-          );
+/** One row of a roster. grant: its own row's (none: it follows the wildcard row, or has none). */
+export type Member = {
+  who: string;
+  name: string;
+  avatar?: string;
+  /** Its login ID, faint after the name where it is not the name. */
+  login?: string;
+  line?: ReactNode;
+  grant?: MachineGrant & { master?: boolean };
+  editable: boolean;
+  bind?: BindTo;
+  /** Pressed, its own page (a member of this Iridium). */
+  open?: () => void;
+  wildcard?: boolean;
+};
+
+/** The roster drawn: the wildcard row (a Link's), the first rows, the rest under "还有 N 个", then
+ *  what is added at its foot. inherit: what a row with no grant of its own says (同全体, or 无权限). */
+function RosterRows({
+  machine,
+  isLink,
+  allowMaster,
+  groups,
+  wild,
+  rows,
+  inherit,
+  foot,
+}: {
+  machine: string;
+  isLink?: boolean;
+  allowMaster?: boolean;
+  groups?: Shown[];
+  wild?: Member;
+  rows: (Member | { key: string; node: ReactNode })[];
+  inherit: string;
+  foot?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const row = (m: Member) => {
+    const label = m.grant ? tierLabel(m.grant) : inherit;
+    const live = m.editable || !!m.bind;
+    const face = m.wildcard ? (
+      <Disc>
+        <UsersRound size={17} />
+      </Disc>
+    ) : (
+      <Avatar src={m.avatar} name={m.name} size={36} pattern={personPattern(m.who)} />
+    );
+    const end = live ? (
+      <AccessPopover
+        machine={machine}
+        who={m.who}
+        value={m.grant}
+        allowMaster={allowMaster && !m.wildcard}
+        wildcard={m.wildcard}
+        isLink={isLink}
+        groups={groups}
+        tiers={m.editable}
+        {...(m.bind ? { bind: m.bind } : {})}
+      >
+        {({ triggerProps }) => <TierKey label={label} faint={!m.grant} live props={triggerProps} />}
+      </AccessPopover>
+    ) : (
+      <TierKey label={label} faint={!m.grant} live={false} />
+    );
+    return (
+      <ItemRow
+        key={m.who}
+        id={`roster:${machine}:${m.who}`}
+        face={face}
+        name={
+          <>
+            <span className="truncate">{m.name}</span>
+            {m.login && m.login !== m.name && <span className="truncate font-mono text-[11.5px] font-normal text-ink-4">{m.login}</span>}
+          </>
         }
-        return (
-          <AccessPopover key={r.who} machine={machine} who={r.who} value={r} allowMaster>
-            {({ open, triggerProps }) => (
-              <Field label={label(r.who)} open={open} onClick={triggerProps.onClick as () => void} extra={triggerProps}>
-                <span className="truncate text-ink-3">{tierLabel(r)}</span>
-              </Field>
-            )}
-          </AccessPopover>
-        );
-      })}
-      {manages && choices.length > 0 && (
+        line={m.line}
+        end={end}
+        onClick={m.open}
+      />
+    );
+  };
+  const draw = (r: Member | { key: string; node: ReactNode }) => ("node" in r ? <div key={r.key}>{r.node}</div> : row(r));
+  const first = rows.slice(0, SHOWN);
+  const rest = rows.slice(SHOWN);
+  return (
+    <div className="flex flex-col" aria-label={t("link.whoUses")}>
+      {wild && row(wild)}
+      {first.map(draw)}
+      {rest.length > 0 && (
         <>
-          <LoginMenu
-            label={t("machines.addUser")}
-            choices={choices.map((id) => ({ id, name: label(id) }))}
-            value={choices.includes(candidate) ? label(candidate) : ""}
-            pick={setCandidate}
+          <Unfold open={open}>
+            <div className="flex flex-col">{rest.map(draw)}</div>
+          </Unfold>
+          <MoreRow
+            bare
+            depth={0}
+            flip={`more:${machine}`}
+            expanded={open}
+            onClick={() => setOpen((o) => !o)}
+            label={<span className="text-ink-3">{open ? t("nav.less") : t("nav.more", { n: rest.length })}</span>}
           />
-          {candidate && choices.includes(candidate) && (
-            <AccessPopover
-              key={candidate}
-              machine={machine}
-              who={candidate}
-              allowMaster
-              defaultOpen
-              onOpenChange={(open) => {
-                if (!open) setCandidate("");
-              }}
-            >
-              {({ open, triggerProps }) => (
-                <Field label={label(candidate)} open={open} onClick={triggerProps.onClick as () => void} extra={triggerProps}>
-                  <span className="truncate text-ink-3">{t("access.none")}</span>
-                </Field>
-              )}
-            </AccessPopover>
-          )}
         </>
       )}
-    </section>
+      {foot}
+    </div>
   );
 }
 
-export const linkAccessQ = (id: string) => ({
-  queryKey: ["machineAccess", "link:" + id] as const,
-  queryFn: () => api.access("link:" + id),
-  meta: { inside: true },
-});
-
-/** Provider-side roster for an outgoing Link (link:<id>): toggle wildcard access for everyone on
- *  the peer node, or pick/change/remove peer logins via immediate-apply AccessPopover. */
-export function LinkRoster({ link, peerName, candidates, headless }: { link: ServerLink; peerName: string; candidates: Login[]; headless?: boolean }) {
-  const me = useMe().data;
-  const machine = "link:" + link.id;
-  const node = link.app ?? "";
-  const { data } = useQuery({ ...linkAccessQ(link.id), enabled: !!node && !link.pairing });
-  const guilds = useGuilds();
-  const colors = useFolderColors();
-  const machines = useMachines();
+/** + 添加成员 at a roster's foot: a login ID typed, or one picked of those known, then its tier
+ *  (AccessPopover), which adds it. node: the node its logins are of. */
+function AddMember({ machine, node, isLink, groups, known, taken }: { machine: string; node: string; isLink?: boolean; groups?: Shown[]; known: Choice[]; taken: (who: string) => boolean }) {
   const [adding, setAdding] = useState(false);
   const [input, setInput] = useState("");
-  const save = useAccessWrite(machine);
-  const binds = useBinds();
-  if (!me || !node || link.pairing) return null;
-
-  const manages = !!me.admin;
-  const mayUser = canUseAll(me);
-  const allGuilds = (guilds?.guilds ?? []).map((g) => shownGroup({ ...g, root: g.path }, colors, machines));
-  const allowedGroups = (link.all ? allGuilds : allGuilds.filter((g) => link.groups?.includes(g.id))).filter((g) => mayUser || me.guilds?.includes(g.id));
-  const users = data?.users ?? [];
-  const wildcard = node + "/*";
-  const wild = users.find((u) => u.who === wildcard);
-  const memberRows = users.filter((u) => u.who !== wildcard);
-  const full = (l: Login) => node + "/" + l.id;
-  const personCandidates = candidates.filter((l) => isPersonLogin(node, l.id));
-  const label = (id: string) => (id === wildcard ? t("link.peerEveryone", { node: peerName }) : (personCandidates.find((l) => full(l) === id)?.name ?? id));
-  const menuChoices = personCandidates.filter((l) => !memberRows.some((r) => r.who === full(l))).map((l) => ({ id: l.id, name: l.name }));
-
-  const toggleWildcard = (on: boolean) => {
-    if (!manages) return;
-    if (!on) {
-      save.mutate(() => writeAccess(machine, wildcard, {}));
-      return;
-    }
-    if (mayUser) {
-      save.mutate(() => writeAccess(machine, wildcard, grantOfTier("user")));
-    } else if (allowedGroups.length) {
-      save.mutate(() => writeAccess(machine, wildcard, grantOfTier("guilds", allowedGroups.map((g) => g.id))));
-    }
-  };
-
   const typed = input.trim();
-  const targetWho = typed ? (typed.includes("/") ? typed : node + "/" + typed) : "";
-  const validNew = !!targetWho && targetWho.startsWith(node + "/") && targetWho !== wildcard && !memberRows.some((r) => r.who === targetWho) && isPersonLogin(node, targetWho.slice(node.length + 1));
-  const loginOf = (id: string) => (id.startsWith(node + "/") ? id.slice(node.length + 1) : id);
-  const candidateByWho = new Map(personCandidates.map((l) => [full(l), l]));
-  const otherCandidates = personCandidates.filter((l) => !memberRows.some((r) => r.who === full(l)));
-  const scopeSummary = link.all
-    ? t("link.scopeAllGroups", { agents: link.offered?.length ?? 0 })
-    : t("link.scopeGroups", { agents: link.offered?.length ?? 0, groups: link.groups?.length ?? 0 });
-  const groupNames = (ids?: number[]) => {
-    if (!ids?.length) return "";
-    const names = ids.map((id) => allGuilds.find((g) => g.id === id)?.name).filter(Boolean);
-    return names.join("、");
-  };
-
-  // 这是我 (docs/link.md "账号绑定"): offered on a person's row while this login has no pair (or
-  // ask) with that node; its ask, the row 待确认, ↗ that node's 请求.
-  const myBind = binds.find((b) => b.here === me.id && b.peer === node);
-  const pendingOf = (id: string) => myBind?.state === "sent" && myBind.there === id;
-  const bindTo = (id: string, name: string, avatar?: string) => (me.web && me.login && !myBind ? { there: id, name, ...(avatar ? { avatar } : {}), node: peerName } : undefined);
-  const requests = link.url ? link.url.replace(/\/+$/, "") + "/#/settings/requests" : "";
-  const pendingKey = (id: string) =>
-    pendingOf(id) &&
-    requests && (
-      <a
-        href={requests}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label={t("bind.waiting", { node: peerName })}
-        onClick={(e) => e.stopPropagation()}
-        className="g-press grid size-7 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink"
-      >
-        <ArrowUpRight size={14} aria-hidden />
-      </a>
-    );
-
-  const wildRow = (
-    <Field label={headless ? t("link.peerEveryone", { node: peerName }) : t("link.permission")}>
-      {wild && manages && (allowedGroups.length > 0 || !mayUser) ? (
-        <AccessPopover machine={machine} who={wildcard} value={wild} wildcard isLink groups={allowedGroups}>
-          {({ triggerProps }) => (
-            <button
-              type="button"
-              {...triggerProps}
-              className="g-press truncate rounded-md px-1.5 py-0.5 text-xs text-ink-3 outline-none hover:g-picked hover:text-ink data-popup-open:g-picked data-popup-open:text-ink pointer-coarse:min-h-8 pointer-coarse:px-2"
-            >
-              {tierLabel(wild)}
-            </button>
-          )}
-        </AccessPopover>
-      ) : (
-        wild && <span className="truncate text-ink-3">{tierLabel(wild)}</span>
-      )}
-      {manages ? (
-        <Switch label={t("link.peerEveryone", { node: peerName })} on={!!wild} onChange={toggleWildcard} />
-      ) : (
-        !wild && <span className="text-ink-3">{t("manage.off")}</span>
-      )}
-    </Field>
-  );
-
-  const memberList = memberRows.map((r) => {
-    const editable = canEditAccess(me, r.who, r);
-    const person = candidateByWho.get(r.who);
-    const displayName = person?.name || label(r.who);
-    const shortLogin = loginOf(r.who);
-    const cap = !r.admin && !r.bash && !r.all && r.guilds?.length ? groupNames(r.guilds) || tierCaps(r, true) : tierCaps(r, true);
-    const row = (open: boolean, extra?: Record<string, unknown>) => (
-      <ItemRow
-        id={`lm:${machine}:${r.who}`}
-        selected={open}
-        face={<Avatar src={person?.avatar} name={displayName} size={36} pattern={personPattern(r.who)} />}
-        name={
-          <>
-            <span className="truncate">{displayName}</span>
-            {shortLogin && shortLogin !== displayName && <span className="truncate font-mono text-[11.5px] font-normal text-ink-4">{shortLogin}</span>}
-          </>
-        }
-        line={
-          <>
-            {person && <Seen online={person.online} at={person.lastSeenAt || person.createdAt || 0} />}
-            <span className="truncate">{pendingOf(r.who) ? t("bind.waiting", { node: peerName }) : cap}</span>
-          </>
-        }
-        end={
-          <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-2">
-            {pendingKey(r.who)}
-            <span>{tierLabel(r)}</span>
-            {editable && <ChevronDown size={14} className={cn("text-ink-4 transition-transform", open && "rotate-180 text-ink-2")} aria-hidden />}
-          </span>
-        }
-        extra={extra}
-      />
-    );
-    const bind = bindTo(r.who, displayName, person?.avatar);
-    if (!editable && !bind) return <div key={r.who}>{row(false)}</div>;
-    return (
-      <AccessPopover key={r.who} machine={machine} who={r.who} value={r} isLink groups={allowedGroups} nativeButton={false} tiers={editable} bind={bind}>
-        {({ open, triggerProps }) => row(open, { ...triggerProps, role: "treeitem" })}
-      </AccessPopover>
-    );
-  });
-
-  const discoveredList = manages && otherCandidates.length > 0 && (
+  const target = typed ? (typed.includes("/") ? typed : node + "/" + typed) : "";
+  const valid = !!target && target.startsWith(node + "/") && !target.endsWith("/*") && !taken(target) && isPersonLogin(node, target.slice(node.length + 1));
+  const choices = known.filter((c) => !taken(node + "/" + c.id));
+  return (
     <>
-      {otherCandidates.map((l) => {
-        const id = full(l);
-        return (
-          <AccessPopover key={id} machine={machine} who={id} isLink groups={allowedGroups} nativeButton={false} bind={bindTo(id, l.name, l.avatar)}>
-            {({ open, triggerProps }) => (
-              <ItemRow
-                id={`ld:${machine}:${id}`}
-                selected={open}
-                face={<Avatar src={l.avatar} name={l.name} size={36} pattern={personPattern(id)} />}
-                name={<span className="truncate">{l.name}</span>}
-                line={
-                  <>
-                    <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />
-                    <span className="truncate">{pendingOf(id) ? t("bind.waiting", { node: peerName }) : wild ? t("link.inheritsRule") : t("link.notGranted")}</span>
-                  </>
-                }
-                end={
-                  <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-3">
-                    {pendingKey(id)}
-                    {t("link.grantMember")}
-                  </span>
-                }
-                extra={{ ...triggerProps, role: "treeitem" }}
-              />
-            )}
-          </AccessPopover>
-        );
-      })}
-    </>
-  );
-
-  const manualAdd = manages && (
-    <>
-      <AddItemRow
-        id={`la:${machine}`}
-        label={t("machines.addUser")}
-        onClick={() => setAdding((v) => !v)}
-      />
+      <AddItemRow id={`roster-add:${machine}`} label={t("machines.addUser")} onClick={() => setAdding((v) => !v)} />
       <Unfold open={adding}>
         <div className="flex items-center gap-2 px-2 py-1">
           <input
@@ -336,61 +226,174 @@ export function LinkRoster({ link, peerName, candidates, headless }: { link: Ser
             autoComplete="off"
             spellCheck={false}
           />
-          {menuChoices.length > 0 && <LoginMenu label={t("machines.login")} choices={menuChoices} pick={setInput} />}
+          {choices.length > 0 && <LoginMenu label={t("machines.login")} choices={choices} pick={setInput} />}
           <AccessPopover
             machine={machine}
-            who={targetWho}
-            isLink
-            groups={allowedGroups}
-            disabled={!validNew}
+            who={target}
+            isLink={isLink}
+            groups={groups}
+            disabled={!valid}
             onSaved={() => {
               setAdding(false);
               setInput("");
             }}
           >
-            {({ open, busy, triggerProps }) => (
-              <button
-                type="button"
-                {...triggerProps}
-                disabled={!validNew || busy}
-                className="g-press flex h-9 shrink-0 items-center gap-1 rounded-md g-field px-2.5 text-xs font-medium text-ink disabled:opacity-40 data-popup-open:g-picked"
-              >
-                {t("link.grantMember")}
-                <ChevronDown size={13} className={cn("text-ink-4 transition-transform", open && "rotate-180")} aria-hidden />
-              </button>
-            )}
+            {({ triggerProps }) => <TierKey label={t("link.grantMember")} live={valid} props={triggerProps} />}
           </AccessPopover>
         </div>
       </Unfold>
     </>
   );
+}
 
-  if (headless) {
-    return (
-      <section aria-label={t("link.whoUses")}>
-        {wildRow}
-        {memberList}
-        {discoveredList}
-        {manualAdd}
-      </section>
-    );
-  }
+/** This Iridium's roster (host): every login here, its Master first; pressed, a member's page.
+ *  extra: rows after them (invites); add: the foot (邀请). */
+export function HostRoster({ open, extra = [], add }: { open?: (login: string) => void; extra?: { key: string; node: ReactNode }[]; add?: ReactNode }) {
+  const me = useMe().data;
+  const people = (useApps().data?.logins ?? []).filter(ofWeb);
+  if (!me) return null;
+  const ordered = [...people.filter((l) => l.master), ...people.filter((l) => !l.master)];
+  const rows: Member[] = ordered.map((l) => {
+    const full = `${l.app}/${l.id}`;
+    return {
+      who: full,
+      name: l.name,
+      avatar: l.avatar,
+      line: (
+        <>
+          <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />
+          {!l.approvedAt && <span>{t("apps.pending")}</span>}
+        </>
+      ),
+      grant: { master: !!l.master, admin: !!l.admin, bash: !!l.bash, all: !!l.all, guilds: l.guilds },
+      editable: canEditAccess(me, full, l),
+      ...(open ? { open: () => open(l.id) } : {}),
+    };
+  });
+  return <RosterRows machine="host" allowMaster rows={[...rows, ...extra]} inherit={t("access.none")} foot={add} />;
+}
 
+/** A computer's or a credential's roster (machine: its app ID, secret:<NAME>): its Master, then
+ *  each login given it; manage: the caller may change it. */
+export function MachineRoster({ machine, manage }: { machine: string; manage: boolean }) {
+  const me = useMe().data;
+  const people = (useApps().data?.logins ?? []).filter(ofWeb);
+  const { data } = useQuery(accessQ(machine));
+  if (!me) return null;
+  const byWho = (id: string) => people.find((l) => `${l.app}/${l.id}` === id);
+  const member = (id: string, grant: Member["grant"]): Member => {
+    const l = byWho(id);
+    const login = id.slice(id.indexOf("/") + 1);
+    return {
+      who: id,
+      name: l?.name ?? login,
+      avatar: l?.avatar,
+      login: l ? undefined : id,
+      line: l ? <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} /> : undefined,
+      grant,
+      editable: manage && !grant?.master && canEditAccess(me, id, grant ?? {}),
+    };
+  };
+  const master = data?.master ? [member(data.master, { master: true })] : [];
+  const users = (data?.users ?? []).filter((u) => u.who !== data?.master).map((u) => member(u.who, u));
+  const known = people.map((l) => ({ id: l.id, name: l.name }));
+  const taken = (id: string) => id === data?.master || users.some((u) => u.who === id);
   return (
-    <div className="flex flex-col" aria-label={t("link.whoUses")}>
-      {!link.on && <p className="m-0 px-2.5 pt-2 text-xs text-ink-3">{t("link.pausedRoster")}</p>}
-      <Block title={t("link.peerEveryone", { node: peerName })} note={scopeSummary}>
-        {wildRow}
-      </Block>
-      <Block title={t("link.authorizedMembers")}>
-        {memberRows.length > 0 ? memberList : <p className="m-0 px-2.5 py-2 text-sm text-ink-3">{t("manage.none")}</p>}
-      </Block>
-      {manages && (
-        <Block title={t("link.otherPeerMembers")} note={wild ? t("link.inheritsRule") : t("link.notGranted")}>
-          {discoveredList}
-          {manualAdd}
-        </Block>
-      )}
-    </div>
+    <RosterRows
+      machine={machine}
+      rows={[...master, ...users]}
+      inherit={t("access.none")}
+      foot={manage && <AddMember machine={machine} node={me.node} known={known} taken={taken} />}
+    />
+  );
+}
+
+/** Provider-side roster of an outgoing Link (link:<id>): the other node's 全体成员 first, those
+ *  given a tier of their own, then its other logins as they follow it; 这是我 offered on a person's
+ *  row while this login has no pair with that node (docs/link.md "账号绑定"). */
+export function LinkRoster({ link, peerName, candidates }: { link: ServerLink; peerName: string; candidates: Login[] }) {
+  const me = useMe().data;
+  const machine = "link:" + link.id;
+  const node = link.app ?? "";
+  const { data } = useQuery({ ...linkAccessQ(link.id), enabled: !!node && !link.pairing });
+  const guilds = useGuilds();
+  const colors = useFolderColors();
+  const machines = useMachines();
+  const binds = useBinds();
+  if (!me || !node || link.pairing) return null;
+
+  const manages = !!me.admin;
+  const mayUser = canUseAll(me);
+  const allGuilds = (guilds?.guilds ?? []).map((g) => shownGroup({ ...g, root: g.path }, colors, machines));
+  const groups = (link.all ? allGuilds : allGuilds.filter((g) => link.groups?.includes(g.id))).filter((g) => mayUser || me.guilds?.includes(g.id));
+  const users = data?.users ?? [];
+  const wildcard = node + "/*";
+  const wildGrant = users.find((u) => u.who === wildcard);
+  const full = (l: Login) => node + "/" + l.id;
+  const people = candidates.filter((l) => isPersonLogin(node, l.id));
+  const byWho = new Map(people.map((l) => [full(l), l]));
+  const groupNames = (ids?: number[]) => (ids ?? []).map((id) => allGuilds.find((g) => g.id === id)?.name).filter(Boolean).join("、");
+
+  const myBind = binds.find((b) => b.here === me.id && b.peer === node);
+  const waits = (id: string) => myBind?.state === "sent" && myBind.there === id;
+  const bindTo = (id: string, name: string, avatar?: string): BindTo | undefined => (me.web && me.login && !myBind ? { there: id, name, ...(avatar ? { avatar } : {}), node: peerName } : undefined);
+  const requests = link.url ? link.url.replace(/\/+$/, "") + "/#/settings/requests" : "";
+  const waitKey = (id: string) =>
+    waits(id) &&
+    requests && (
+      <a
+        href={requests}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={t("bind.waiting", { node: peerName })}
+        onClick={(e) => e.stopPropagation()}
+        className="g-press grid size-6 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink"
+      >
+        <ArrowUpRight size={13} aria-hidden />
+      </a>
+    );
+  const line = (id: string, l: Login | undefined, said: string) => (
+    <>
+      {l && <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />}
+      <span className="truncate">{waits(id) ? t("bind.waiting", { node: peerName }) : said}</span>
+      {waitKey(id)}
+    </>
+  );
+
+  const wild: Member = {
+    who: wildcard,
+    name: t("link.peerEveryone", { node: peerName }),
+    line: t("link.peerEveryoneLine"),
+    ...(wildGrant ? { grant: wildGrant } : {}),
+    editable: manages && (groups.length > 0 || mayUser),
+    wildcard: true,
+  };
+  const given: Member[] = users
+    .filter((u) => u.who !== wildcard)
+    .map((u) => {
+      const l = byWho.get(u.who);
+      const login = u.who.startsWith(node + "/") ? u.who.slice(node.length + 1) : u.who;
+      const name = l?.name || login;
+      const cap = !u.admin && !u.bash && !u.all && u.guilds?.length ? groupNames(u.guilds) || tierCaps(u, true) : tierCaps(u, true);
+      const bind = bindTo(u.who, name, l?.avatar);
+      return { who: u.who, name, avatar: l?.avatar, login, line: line(u.who, l, cap), grant: u, editable: canEditAccess(me, u.who, u), ...(bind ? { bind } : {}) };
+    });
+  const following: Member[] = people
+    .filter((l) => !users.some((u) => u.who === full(l)))
+    .map((l) => {
+      const id = full(l);
+      const bind = bindTo(id, l.name, l.avatar);
+      return { who: id, name: l.name, avatar: l.avatar, line: line(id, l, ""), editable: manages, ...(bind ? { bind } : {}) };
+    });
+  return (
+    <RosterRows
+      machine={machine}
+      isLink
+      groups={groups}
+      wild={wild}
+      rows={[...given, ...following]}
+      inherit={wildGrant ? t("link.inheritsRule") : t("access.none")}
+      foot={manages && <AddMember machine={machine} node={node} isLink groups={groups} known={people.map((l) => ({ id: l.id, name: l.name }))} taken={(id) => users.some((u) => u.who === id)} />}
+    />
   );
 }

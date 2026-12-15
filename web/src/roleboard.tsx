@@ -6,7 +6,7 @@
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, Pencil, Trash2, UsersRound } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "./api/client";
 import { useQuery } from "./api/query";
 import { PersonaMax, type Agent, type HostPersona, type Role, type RolePatch } from "./api/types.gen";
@@ -46,19 +46,26 @@ const kindLabel = (agent: Agent) => (agent ? agentName(agent) : t("role.generic"
 /** A card as it is named in a line: its title, its label after it. */
 const cardName = (r: Role) => roleCalled(r, kindLabel);
 
-/** The page: the cards, or one of them whole (rolesopen.ts showRole), sliding from one to the other. */
+/** How a card on the page is opened whole: showRole, and first, in the settings' stacked page
+ *  (flat), which node's it is. */
+const OpenRole = createContext<(id: string) => void>(showRole);
+
+/** The page: the cards, or one of them whole (rolesopen.ts showRole), sliding from one to the other.
+ *  flat: one node's block of the settings' 角色 (kumo: "能平铺就平铺"):
+ *  its title in its heading, its cards in the page's own scroll, a card opened through onOpen
+ *  (which shows the board of that node whole); create: its + card (this Iridium's alone). */
 export function RoleBoard({
   header,
   node,
   readOnly,
   offeredAgents,
-  createHere,
+  flat,
 }: {
   header?: (count: number) => ReactNode;
   node?: string;
   readOnly?: boolean;
   offeredAgents?: Agent[];
-  createHere?: (at: string) => void;
+  flat?: { title: ReactNode; onOpen: () => void; create: boolean };
 } = {}) {
   useLang();
   const roleScroll = useRef(0);
@@ -75,7 +82,8 @@ export function RoleBoard({
   const small = useMedia(PHONE);
   const short = useMedia("(max-height: 700px)");
   const little = small || short;
-  const at = useRoleShown();
+  const shown = useRoleShown();
+  const at = flat ? "" : shown;
   const roles = useRoles(node);
   const infos = useQuery(agentsQ).data ?? [];
   const role = roles.find((r) => r.id === at);
@@ -104,7 +112,8 @@ export function RoleBoard({
   const visible = kind === GENERIC ? roles.filter((r) => !r.agent) : kind ? roles.filter((r) => r.agent === kind) : roles;
   // A new card: of the kind filtered, a generic one under 通用 (or where no kind is here).
   const first = kind === GENERIC ? NO_AGENT : (creatable.find((k) => k === kind) ?? creatable[0] ?? NO_AGENT);
-  const make = readOnly ? (createHere ? () => createHere("new:" + (kind === GENERIC ? "" : kind || "claude")) : undefined) : () => showRole("new:" + first);
+  const open = (id: string) => (flat?.onOpen(), showRole(id));
+  const make = readOnly || (flat && !flat.create) ? undefined : () => open("new:" + first);
   const kindName = (k: Agent) => (!node && infos.find((a) => a.agent === k)?.name) || agentName(k);
   // The folder's subfolders (of the cards filtered), then its own cards.
   const folders = subfolders(visible, folder);
@@ -129,10 +138,11 @@ export function RoleBoard({
         <Maker first={fresh} kinds={creatable} kindName={kindName} node={node} folder={folder} folders={allFolders(roles)} />
       ) : (
         <>
-          {header ? header(roles.length) : <h2 className="m-0 shrink-0 px-4 pt-4 text-xl font-semibold @[520px]:px-6">{t("role.title")}</h2>}
-          <div className={cn("role-decks flex min-h-0 flex-1 flex-col pt-2", little ? "[--card-w:112px] [--card-h:146px]" : "[--card-w:152px] [--card-h:208px]")}>
+          {flat ? null : header ? header(roles.length) : <h2 className="m-0 shrink-0 px-4 pt-4 text-xl font-semibold @[520px]:px-6">{t("role.title")}</h2>}
+          <div className={cn("role-decks flex flex-col pt-2", !flat && "min-h-0 flex-1", little ? "[--card-w:112px] [--card-h:146px]" : "[--card-w:152px] [--card-h:208px]")}>
             <DeckHeading
               label={t("role.templates")}
+              title={flat?.title}
               count={visible.length}
               value={kind}
               onChange={(v) => {
@@ -155,8 +165,9 @@ export function RoleBoard({
               onScroll={(e) => {
                 roleScroll.current = e.currentTarget.scrollTop;
               }}
-              className="no-bar min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
+              className={cn(!flat && "no-bar min-h-0 flex-1 overflow-y-auto overscroll-y-contain")}
             >
+              <OpenRole.Provider value={open}>
               <div
                 key={folder}
                 ref={grid}
@@ -176,10 +187,13 @@ export function RoleBoard({
                     <RoleCardKey role={r} hue={hueOf(`role:${r.id}`)} small={little} node={node} readOnly={readOnly} />
                   </div>
                 ))}
-                <div data-flip="+" className="shrink-0">
-                  <NewCard small={little} label={readOnly ? (createHere ? t("role.localCreate") : t("role.locked")) : t("role.new")} onClick={make} />
-                </div>
+                {(!flat || flat.create) && (
+                  <div data-flip="+" className="shrink-0">
+                    <NewCard small={little} label={readOnly ? t("role.locked") : t("role.new")} onClick={make} />
+                  </div>
+                )}
               </div>
+              </OpenRole.Provider>
             </div>
           </div>
         </>
@@ -451,8 +465,9 @@ function RoleCardKey({ role, hue, small, node, readOnly }: { role: Role; hue: nu
       toast(t("err.action"), { error: true, description: errText(e) });
     }
   };
+  const open = useContext(OpenRole);
   const menuItems: MenuItem[] = [
-    { icon: <Pencil size={15} />, label: t("hand.edit"), run: () => showRole(role.id) },
+    { icon: <Pencil size={15} />, label: t("hand.edit"), run: () => open(role.id) },
     { icon: <Trash2 size={15} />, label: t("role.delete"), sure: t("role.deleteSure"), run: () => void remove() },
   ];
   const lp = useLongPress(setMenuAt, { suppressTouchClick: true });
@@ -471,7 +486,7 @@ function RoleCardKey({ role, hue, small, node, readOnly }: { role: Role; hue: nu
         }
         className={cn(LIFT, LIFT_UNDER, "role-card size-full", small ? "p-2.5" : "p-3.5")}
       >
-        <button type="button" aria-label={cardName(role)} onClick={() => showRole(role.id)} className="absolute inset-0 rounded-[16px] outline-none" />
+        <button type="button" aria-label={cardName(role)} onClick={() => open(role.id)} className="absolute inset-0 rounded-[16px] outline-none" />
         <RoleCard
           role={role}
           agent={role.agent}

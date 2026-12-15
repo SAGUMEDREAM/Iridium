@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -81,9 +82,17 @@ func (s *Server) linkAccess(l serverlink.Link) (api.LinkAccess, error) {
 		if err != nil {
 			return api.LinkAccess{}, err
 		}
+		faces, err := s.st.Faces()
+		if err != nil {
+			return api.LinkAccess{}, err
+		}
 		for _, w := range ws {
 			if l.All || slices.Contains(l.Groups, w.ID) {
-				out.Folders = append(out.Folders, api.LinkGroup{ID: w.ID, Name: w.Name})
+				g := api.LinkGroup{ID: w.ID, Name: w.Name, Color: api.Color(w.Color)}
+				if v := faces.Versions[store.GuildAvatarKey(w.ID)]; v != "" {
+					g.Avatar = fmt.Sprintf("/v1/internal/guilds/%d/avatar?v=%s", w.ID, v)
+				}
+				out.Folders = append(out.Folders, g)
 			}
 		}
 	}
@@ -318,6 +327,11 @@ func (s *Server) receivedView(c caller, a *api.App) {
 	full := s.panel(c) || grant.Admin
 	if !full && !grant.All && len(grant.Guilds) == 0 {
 		return
+	}
+	// The groups' faces are the sharing node's: fetched through it here (nodeFaceURL).
+	access.Folders = slices.Clone(access.Folders)
+	for i := range access.Folders {
+		access.Folders[i].Avatar = nodeFaceURL(a.ID, access.Folders[i].Avatar)
 	}
 	if !full {
 		access.Users = []api.MachineMember{accessMember(c.ID(), grant)}

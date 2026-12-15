@@ -372,7 +372,7 @@ export function AccessMenu({
             </button>
           );
         })}
-        {tiers && granted && !wildcard && (
+        {tiers && granted && (
           <button
             type="button"
             role="menuitem"
@@ -549,7 +549,7 @@ function ChannelMark({ s, size }: { s: Session; size: number }) {
 export type Grant = { id: string; name: string; face: ReactNode; gone?: boolean };
 
 /** A folder group's mark, reusing the sidebar's FolderMark (custom avatar, folder colour, remote badge). */
-function GroupMark({ w }: { w?: Pick<Shown, "avatar" | "name" | "color" | "remote" | "m" | "off"> }) {
+export function GroupMark({ w }: { w?: Pick<Shown, "avatar" | "name" | "color" | "remote" | "m" | "off"> }) {
   return (
     <span className="grid size-4.5 shrink-0 place-items-center">
       <FolderMark open={false} avatar={w?.avatar} name={w?.name} color={w?.color} remote={w?.remote} m={w?.m} off={w?.off} className="text-ink-2" />
@@ -626,7 +626,27 @@ export function GroupPicker({ picked, set, options }: { options?: Shown[]; picke
   return <GrantPicker label={t("guest.folders")} none={t("guest.noFolders")} options={folderGrants(options ?? groups, list, { guilds: [...picked], channels: [] })} picked={picked.map((g) => `g:${g}`)} set={(ids) => set(givenOf(ids).guilds)} />;
 }
 
-/** Single-row Link group scope picker combining All / Specific / None into one clean row. */
+/** A chip of a group (its face, its name): picked, white and lifted (g-picked); else only fainter
+ *  (as Pills). No onClick: read-only, drawn picked. */
+export function GroupChip({ face, name, on, onClick, disabled }: { face?: ReactNode; name: string; on: boolean; onClick?: () => void; disabled?: boolean }) {
+  const look = cn("flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs whitespace-nowrap transition-colors duration-(--dur-2)", on ? "g-picked font-medium text-ink" : "text-ink-3");
+  if (!onClick)
+    return (
+      <span className={look}>
+        {face}
+        {name}
+      </span>
+    );
+  return (
+    <button type="button" role="checkbox" aria-checked={on} disabled={disabled} onClick={onClick} className={cn("g-press", look, !on && "enabled:hover:text-ink", "disabled:opacity-60")}>
+      {face}
+      {name}
+    </button>
+  );
+}
+
+/** The folder groups a Link shares, flat (no second page): 全部 first (every
+ *  group, those made later too), then each group as the sidebar draws it, picked by pressing. */
 export function LinkGroupPicker({
   all,
   picked,
@@ -634,112 +654,22 @@ export function LinkGroupPicker({
 }: {
   all: boolean;
   picked: readonly number[];
-  onChange: (next: { all: boolean; groups: number[] }) => void;
+  onChange?: (next: { all: boolean; groups: number[] }) => void;
 }) {
   const list = useList() ?? [];
   const groups = useShownGroups();
   const options = folderGrants(groups, list, { guilds: [...picked], channels: [] });
-  const [open, setOpen] = useState(false);
-  const [draftAll, setDraftAll] = useState(all);
-  const [draftIds, setDraftIds] = useState<string[]>([]);
-  const key = useRef<HTMLButtonElement>(null);
-
-  const pickedIds = picked.map((g) => `g:${g}`);
-  const selected = options.filter((o) => pickedIds.includes(o.id));
-
-  const flip = (id: string) => {
-    setDraftAll(false);
-    setDraftIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  };
-
+  const ids = (o: Grant) => Number(o.id.slice(2));
+  const flip = (id: number) => onChange?.({ all: false, groups: picked.includes(id) ? picked.filter((g) => g !== id) : [...picked, id] });
   return (
-    <Popover.Root
-      open={open}
-      onOpenChange={(o) => {
-        if (o) {
-          setDraftAll(all);
-          setDraftIds(pickedIds);
-        }
-        setOpen(o);
-      }}
-    >
-      <Popover.Trigger
-        render={
-          <button ref={key} type="button" aria-label={t("link.groups")} className={cn(FIELD_LINE, "data-popup-open:g-picked-row")}>
-            <span className="min-w-0 max-w-[60%] shrink-0 truncate text-sm">{t("link.groups")}</span>
-            <span className={cn("no-bar flex min-w-0 flex-1 items-center justify-end-safe gap-4 overflow-x-auto whitespace-nowrap text-sm", all || selected.length ? "text-ink-2" : "text-ink-3")}>
-              {all ? t("link.groupsAll") : selected.length ? (
-                selected.map((o) => (
-                  <span key={o.id} className={cn("flex shrink-0 items-center gap-1.5", o.gone && "text-ink-3")}>
-                    {o.face}
-                    {o.name}
-                  </span>
-                ))
-              ) : t("link.groupsNone")}
-            </span>
-            <ChevronRight size={15} className="shrink-0 text-ink-4" />
-          </button>
-        }
-      />
-      <PopSurface anchor={key.current} align="end" className="flex max-h-[min(calc(420px*var(--s)),var(--available-height))] w-[min(calc(300px*var(--s)),calc(100vw-16px))] flex-col p-1">
-        <div role="group" aria-label={t("link.groups")} className="no-bar min-h-0 flex-1 overflow-y-auto">
-          <button
-            type="button"
-            role="checkbox"
-            aria-checked={draftAll}
-            onClick={() => setDraftAll((v) => !v)}
-            className={cn(MENU_ITEM, "w-full text-left font-medium hover:g-picked-in focus-visible:g-picked-in")}
-          >
-            {check(draftAll)}
-            <span className="min-w-0 flex-1 truncate">{t("link.all")}</span>
-          </button>
-          {options.length > 0 && <div className="my-1 border-t border-edge" />}
-          {options.length ? (
-            options.map((o) => {
-              const on = !draftAll && draftIds.includes(o.id);
-              return (
-                <button
-                  key={o.id}
-                  type="button"
-                  role="checkbox"
-                  aria-checked={draftAll || on}
-                  onClick={() => flip(o.id)}
-                  className={cn(MENU_ITEM, "w-full text-left hover:g-picked-in focus-visible:g-picked-in", draftAll && "text-ink-3")}
-                >
-                  {check(draftAll || on)}
-                  {o.face}
-                  <span className={cn("min-w-0 flex-1 truncate", o.gone && "text-ink-3")}>{o.name}</span>
-                </button>
-              );
-            })
-          ) : (
-            <p className="m-0 flex h-8 items-center px-2.5 text-sm text-ink-3">{t("guest.noFolders")}</p>
-          )}
-        </div>
-        <div className="mt-1 flex shrink-0 items-center justify-between border-t border-edge pt-1">
-          <button
-            type="button"
-            onClick={() => {
-              onChange({ all: false, groups: [] });
-              setOpen(false);
-            }}
-            className={cn(MENU_ITEM, "w-fit text-ink-3 hover:g-picked-in hover:text-ink focus-visible:g-picked-in")}
-          >
-            {t("link.groupsNone")}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onChange(draftAll ? { all: true, groups: [] } : { all: false, groups: givenOf(draftIds).guilds });
-              setOpen(false);
-            }}
-            className={cn(MENU_ITEM, "w-fit font-medium hover:g-picked-in focus-visible:g-picked-in")}
-          >
-            {t("guest.pick")}
-          </button>
-        </div>
-      </PopSurface>
-    </Popover.Root>
+    <div role="group" aria-label={t("link.groups")} className="flex flex-wrap gap-1 px-2.5 py-1">
+      <GroupChip name={t("link.groupsAll")} on={all} {...(onChange ? { onClick: () => onChange({ all: !all, groups: all ? [...picked] : [] }) } : {})} />
+      {options
+        .filter((o) => !all || !o.gone)
+        .map((o) => (
+          <GroupChip key={o.id} face={o.face} name={o.name} on={!all && picked.includes(ids(o))} disabled={all} {...(onChange ? { onClick: () => flip(ids(o)) } : {})} />
+        ))}
+    </div>
   );
 }
 

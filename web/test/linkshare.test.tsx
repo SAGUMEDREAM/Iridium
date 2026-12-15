@@ -41,7 +41,9 @@ const click = async (el: Element | null | undefined) => {
 const keyOf = (el: HTMLElement, words: string) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === words);
 // The groups' line (guest.tsx GrantPicker) and its popover's rows, in the page's portal.
 const line = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith(t("guest.folders")));
-const linkLine = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === t("link.groups"));
+// The Link's groups, flat (guest.tsx LinkGroupPicker): 全部 first, then each group.
+const chips = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${t("link.groups")}"] button[role="checkbox"]`)];
+const chipOf = (el: HTMLElement, name: string) => chips(el).find((b) => b.textContent === name);
 const rows = () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="group"] button[role="checkbox"]')];
 const rowOf = (name: string) => rows().find((b) => b.textContent?.includes(name));
 const pick = async (el: HTMLElement, names: string[]) => {
@@ -68,22 +70,18 @@ afterEach(() => {
 });
 
 describe("a Link's 共享", () => {
-  test("none shared at first: the groups' line under the kinds, All + every group offered unchecked; picked, sent at once", async () => {
+  test("none shared at first: the groups flat as chips, 全部 first, every group unpicked; pressed, sent at once", async () => {
     const patch = vi.spyOn(api, "patchLink").mockResolvedValue({ ...LINK, all: false, groups: [1] });
     const el = await draw(<LinkDetail l={LINK} peer={BEE} />);
-    // Shown directly via unified single-row LinkGroupPicker.
-    expect(linkLine(el)!.textContent).toBe(`${t("link.groups")}${t("link.groupsNone")}`);
-    await click(linkLine(el));
-    // All groups option first, followed by individual folder groups (no standalone channels).
-    expect(rows().map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([[t("link.all"), "false"], ["proj", "false"], ["side", "false"]]);
-    await click(rowOf("proj"));
-    expect(patch).not.toHaveBeenCalled();
-    await click(keyOf(document.body, t("guest.pick")));
+    expect(chips(el).map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([[t("link.groupsAll"), "false"], ["proj", "false"], ["side", "false"]]);
+    await click(chipOf(el, "proj"));
     expect(patch).toHaveBeenLastCalledWith("l1", { all: false, groups: [1] });
-    expect(linkLine(el)!.textContent).toBe(`${t("link.groups")}proj`);
+    expect(chipOf(el, "proj")!.getAttribute("aria-checked")).toBe("true");
+    await click(chipOf(el, t("link.groupsAll")));
+    expect(patch).toHaveBeenLastCalledWith("l1", { all: true, groups: [] });
   });
 
-  test("group rows show custom group avatar and folder colour tags via FolderMark", async () => {
+  test("group chips show custom group avatar and folder colour tags via FolderMark", async () => {
     setCarried("guilds", {
       guilds: [
         { id: 1, name: "proj", path: "/w", avatar: "/v1/internal/guilds/1/avatar?v=1" },
@@ -92,16 +90,22 @@ describe("a Link's 共享", () => {
       folders: [{ path: "/s", color: "blue" }],
     });
     const el = await draw(<LinkDetail l={LINK} peer={BEE} />);
-    await click(linkLine(el));
-
-    const projRow = rowOf("proj")!;
-    const sideRow = rowOf("side")!;
+    const projRow = chipOf(el, "proj")!;
+    const sideRow = chipOf(el, "side")!;
     expect(projRow.querySelector<HTMLImageElement>("img")?.getAttribute("src")).toBe("/v1/internal/guilds/1/avatar?v=1");
     expect(sideRow.querySelector("img")).toBeNull();
     expect(sideRow.querySelector<HTMLElement>(".g-swap")?.style.color).toBe("var(--tag-blue)");
     expect(sideRow.querySelector(".lucide-folder")).toBeTruthy();
   });
 
+  test("received groups carry their avatar and folder colour", async () => {
+    const peer = { ...BEE, received: { offered: ["codex"], on: true, all: false, groups: [7, 8], folders: [{ id: 7, name: "far", avatar: "/v1/internal/nodes/ir_bee/avatar?src=x" }, { id: 8, name: "tinted", color: "green" }], users: [] } } as App;
+    const el = await draw(<LinkDetail peer={peer} />);
+    const far = [...el.querySelectorAll("span")].find((x) => x.textContent === "far" && x.querySelector("img"));
+    expect(far?.querySelector("img")?.getAttribute("src")).toBe("/v1/internal/nodes/ir_bee/avatar?src=x");
+    const tinted = [...el.querySelectorAll("span")].find((x) => x.textContent === "tinted" && x.querySelector(".g-swap"));
+    expect(tinted?.querySelector<HTMLElement>(".g-swap")?.style.color).toBe("var(--tag-green)");
+  });
 });
 
 describe("another Iridium's pairing card", () => {

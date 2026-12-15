@@ -86,9 +86,14 @@ type ConfirmLink struct {
 	Code  string     `json:"code"`
 	Back  *LinkScope `json:"back,omitempty"`
 }
+// LinkGroup is a folder group as a Link shows it to the other node: its avatar (a path at the
+// node that shares it, made one of the receiving node's as it reaches a page there) and its
+// folder colour, as the sidebar draws it.
 type LinkGroup struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Avatar string `json:"avatar,omitempty"`
+	Color  Color  `json:"color,omitempty"`
 }
 type LinkConfirmation struct {
 	Login  string      `json:"login"`

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -294,5 +295,42 @@ func TestPeerChannelAudience(t *testing.T) {
 	b.s.remotes.mu.Unlock()
 	if cached.Return || cached.Guild != group {
 		t.Fatalf("absent channel after refresh: %+v", cached)
+	}
+}
+
+// A shared group reaches the other node as the sidebar draws it: its folder colour and its face,
+// the face a path of the sharing node, made one of the receiving node's as it is shown there.
+func TestLinkGroupLooks(t *testing.T) {
+	w := newAccessWorldAs(t, true)
+	s := w.l.s
+	if err := s.st.SetWorkspaceColor(w.groupA, "blue"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.st.PutAvatar(store.GuildAvatarKey(w.groupA), []byte("\x89PNG\r\n\x1a\n"), "v1"); err != nil {
+		t.Fatal(err)
+	}
+	l, ok := s.links.Get("peerlink")
+	if !ok {
+		t.Fatal("no Link")
+	}
+	out, err := s.linkAccess(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	face := fmt.Sprintf("/v1/internal/guilds/%d/avatar?v=v1", w.groupA)
+	i := slices.IndexFunc(out.Folders, func(g api.LinkGroup) bool { return g.ID == w.groupA })
+	if i < 0 || out.Folders[i].Color != "blue" || out.Folders[i].Avatar != face {
+		t.Fatalf("shared group: %+v", out.Folders)
+	}
+
+	const peer = "ir_looks"
+	s.receivedAccess.Store(peer, out)
+	a := &api.App{ID: peer}
+	s.receivedView(caller{Identity: s.webWho(w.kumo, "")}, a)
+	if a.Received == nil || len(a.Received.Folders) <= i || a.Received.Folders[i].Avatar != nodeFaceURL(peer, face) || a.Received.Folders[i].Color != "blue" {
+		t.Fatalf("received group: %+v", a.Received)
+	}
+	if kept, _ := s.receivedAccess.Load(peer); kept.(api.LinkAccess).Folders[i].Avatar != face {
+		t.Fatal("the stored summary was rewritten")
 	}
 }

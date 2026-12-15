@@ -12,7 +12,7 @@ import { Segmented } from "./segmented";
 import { cn, IconKey, SureKey, Switch, Tip } from "./ui";
 
 export type SettingsHeadProps = { name: ReactNode; figures?: ReactNode; keys?: ReactNode; avatar?: ReactNode };
-export type SettingsBlockProps = { title?: string; children: ReactNode };
+export type SettingsBlockProps = { title?: ReactNode; children: ReactNode };
 
 const DOT = {
   on: "var(--plus)",

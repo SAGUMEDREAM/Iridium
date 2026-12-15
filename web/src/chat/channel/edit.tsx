@@ -3,8 +3,7 @@
 // pops out of a menu's item. An agent's: what it is called by, its intro, its persona (a page of
 // the popover: persona.tsx), its face, its background; 存为角色. A channel's: its name in place of the nick, its face apart from its agents' (kumo,
 // 2026-11-16). Each is saved as it is changed. The face itself changes the face (docs/前端设计规范.md "点头像就是换头像"): a picture
-// chosen, cropped round as this panel's own avatar is (profile.tsx Crop). Yours (a person's):
-// SelfEdit, this panel's own profile (profile.tsx), in the same frame.
+// chosen, cropped round as this panel's own avatar is (profile.tsx Crop).
 import { isFar } from "../../node";
 import { WorkingDirectory } from "../../directory";
 import { useQueryClient } from "@tanstack/react-query";
@@ -18,7 +17,7 @@ import { asDataURL, FacePick, Field } from "../../facepick";
 import { FaceGlow } from "../../glow";
 import { PersonaEditor, PersonaRow } from "../../persona";
 import { t, useLang } from "../../i18n";
-import { AvatarCrop, Crop, Profile as Own } from "../../profile";
+import { Crop } from "../../profile";
 import { useCarried, useList } from "../../store";
 import { errText, toast } from "../../toast";
 import { saveAsRole, useRoles } from "../../roles";
@@ -177,24 +176,6 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
           {session && <OnSection channel={channel} session={session} />}
         </>
       )}
-    </Frame>
-  );
-}
-
-/** 编辑资料 of your own card (a person's): this panel's own profile (profile.tsx: the face a key
- *  that changes it, cropped; the name), in the same frame. */
-export function SelfEdit({ back }: { back?: () => void }) {
-  useLang();
-  const [picture, setPicture] = useState<string | null>(null);
-  if (picture)
-    return (
-      <div className="g-slide">
-        <AvatarCrop src={picture} onBack={() => setPicture(null)} />
-      </div>
-    );
-  return (
-    <Frame back={back}>
-      <Own onPicture={setPicture} />
     </Frame>
   );
 }

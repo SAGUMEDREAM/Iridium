@@ -148,7 +148,7 @@ describe("Settings v3 (S2)", () => {
     // Tap a Link row -> flips to Link detail inside the same panel with ‹ back key.
     const peerBtn = el.querySelector<HTMLElement>('section[aria-label="Link"] [aria-label="StarFX-GServ"]')!;
     await click(peerBtn);
-    expect(el.textContent).toContain(t("link.sharingTo", { name: "StarFX-GServ" }));
+    expect(el.textContent).toContain(t("link.dirOut", { name: "StarFX-GServ" }));
     const backBtn = () => el.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.back")}"]`)!;
     expect(backBtn()).not.toBeNull();
 
@@ -156,7 +156,7 @@ describe("Settings v3 (S2)", () => {
     await click(backBtn());
     expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
     await click(el.querySelector<HTMLElement>(`[aria-label="${t("manage.members")}"]`)!);
-    await click(el.querySelector<HTMLElement>(`[data-flip="item:l:k1"]`)!);
+    await click(el.querySelector<HTMLElement>(`[data-flip^="item:roster:host:"][data-flip$="/k1"]`)!);
     expect(backBtn()).not.toBeNull();
     await click(backBtn());
     expect(backBtn()).not.toBeNull();
@@ -186,26 +186,30 @@ describe("Settings v3 (S2)", () => {
       .map((s) => s.firstElementChild?.textContent?.trim());
     expect(headings).toEqual([
       t("link.connection"),
-      t("link.sharingTo", { name: "StarFX-GServ" }),
+      t("link.dirOut", { name: "StarFX-GServ" }) + t("link.sharing"),
       t("link.whoUses"),
-      t("link.sharedFrom", { name: "StarFX-GServ" }),
-      t("link.localUsers"),
+      t("link.dirIn", { name: "StarFX-GServ" }) + t("link.sharedHere"),
     ]);
     expect(el.textContent).toContain("Iridium 开发");
     expect(el.textContent).toContain(t("access.adminBash"));
     expect(el.textContent).not.toContain("Master");
     expect(el.textContent).not.toContain("/*");
 
-    // Toggle "对方全体成员" switch ON -> PUT /v1/internal/machines/link:lk1/access/ir_starfx/* (user tier).
+    // The other node's 全体成员: its tier key, the same as every row's -> User (PUT …/ir_starfx/*).
     const wildLabel = t("link.peerEveryone", { node: "StarFX-GServ" });
-    const wildSwitch = el.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${wildLabel}"]`)!;
-    await click(wildSwitch);
+    const wildKey = () => [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((r) => r.textContent?.includes(wildLabel))!.querySelector<HTMLButtonElement>("button")!;
+    expect(wildKey().textContent).toBe(t("access.none"));
+    await click(wildKey());
+    const pickUser = () => [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes("User") && !b.textContent?.includes("User[Guild]"))!;
+    await click(pickUser());
     expect(setAccess).toHaveBeenCalledWith("link:lk1", "ir_starfx/*", { admin: false, bash: false, all: true });
 
-    // Simulate server updating query cache, then toggle OFF -> DELETE.
+    // Simulate server updating query cache, then take it off -> DELETE.
     act(() => queryClient.setQueryData(linkAccessQ(OUT_LINK.id).queryKey, { master: "", users: [{ who: "ir_starfx/*", admin: false, bash: false, all: true }] }));
     await flush();
-    await click(el.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${wildLabel}"]`)!);
+    expect(wildKey().textContent).toBe("User");
+    await click(wildKey());
+    await click([...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find((b) => b.textContent === t("machines.remove"))!);
     expect(revokeAccess).toHaveBeenCalledWith("link:lk1", "ir_starfx/*");
 
     // Add individual peer member via embedded LinkRoster -> immediate-apply AccessPopover.
@@ -242,12 +246,9 @@ describe("Settings v3 (S2)", () => {
     await click(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.twoWay")}"]`)!);
     expect(el.textContent).toContain(t("link.twoWayDesc"));
 
-    // Open single-row Groups picker, check All groups, and confirm.
-    await click(el.querySelector<HTMLButtonElement>(`button[aria-label="${t("link.groups")}"]`)!);
-    const allBox = [...document.querySelectorAll<HTMLButtonElement>(`button[role="checkbox"]`)].find((b) => b.textContent?.includes(t("link.all")))!;
+    // The groups flat: 全部 pressed.
+    const allBox = [...el.querySelectorAll<HTMLButtonElement>(`[aria-label="${t("link.groups")}"] button[role="checkbox"]`)].find((b) => b.textContent === t("link.groupsAll"))!;
     await click(allBox);
-    const confirmPick = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("guest.pick"))!;
-    await click(confirmPick);
 
     const createBtn = [...el.querySelectorAll<HTMLButtonElement>("button[type='submit']")].find((b) => b.textContent?.trim() === t("manage.create"))!;
     await click(createBtn);
@@ -269,8 +270,8 @@ describe("Settings v3 (S2)", () => {
 
   test("incoming-only Link renders read-only bottom block without outgoing controls", async () => {
     const el = await draw(<LinkDetail peer={PEER} />);
-    expect(el.textContent).not.toContain(t("link.sharingTo", { name: "StarFX-GServ" }));
-    expect(el.textContent).toContain(t("link.sharedFrom", { name: "StarFX-GServ" }));
+    expect(el.textContent).not.toContain(t("link.dirOut", { name: "StarFX-GServ" }));
+    expect(el.textContent).toContain(t("link.dirIn", { name: "StarFX-GServ" }));
     expect(el.textContent).toContain("Claude");
     expect(el.textContent).toContain("Iridium 开发");
     expect(el.querySelector(`button[role="switch"][aria-label="${t("machines.on")}"]`)).toBeNull();
