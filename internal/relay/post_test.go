@@ -164,6 +164,28 @@ func TestSaidPassesOn(t *testing.T) {
 	}
 }
 
+// When progress mentions a recipient and the reply hands it work, the recipient
+// should get one call with the actual assignment.
+func TestProgressMentionAndHandoff(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 1, "a", "b", "c", "d")
+	g.withFacts("a", "b", "c", "d")
+	g.h.agents = map[string]bool{"b": true}
+	g.called("a", "t1", "c1", 1)
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: `Waiting for <at name="b"/> and <at name="d"/>`})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Read"})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: `Review the results with <at name="c"/>
+<at name="b" wait="review"/>`})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
+	g.wait("reply and progress-only mentions", func() bool {
+		return len(g.ss.given("c")) > 0 && len(g.ss.given("d")) > 0
+	})
+	if got := g.ss.given("b"); len(got) != 1 || !strings.Contains(got[0].text, "Review the results") {
+		t.Fatalf("b received %d calls, want one with the assignment", len(got))
+	}
+}
+
 // A call a person stopped is told as stopped, by whom, not as said nothing.
 func TestStoppedCall(t *testing.T) {
 	g := newRig(t)

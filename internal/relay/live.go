@@ -43,6 +43,9 @@ type saying struct {
 	// turn: the turn it is of (session.Notice.Turn); ch: the channel its words are written in
 	// (routeOf), "" not known yet or none.
 	turn, ch string
+	// Progress can mention the same agent as a later handoff. Keep the
+	// sequence numbers until the reply tells us which message to deliver.
+	mentions []int64
 	// seq: the message being written, 0 none; text, what there is of it; told, when it was
 	// last told; due, a noticeWritten is on its way.
 	seq  int64

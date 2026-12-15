@@ -11,6 +11,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
@@ -349,8 +350,23 @@ func formatAskInput(in any) string {
 func (r *Relay) flush(session, kind, origin string) {
 	r.mu.Lock()
 	h, ok := r.held[session]
+	st := r.live[session]
 	delete(r.held, session)
 	r.mu.Unlock()
+	var woken map[string]bool
+	if kind == "reply" && st != nil && len(st.mentions) > 0 {
+		// The final handoff wins. For recipients named only in progress,
+		// deliver their last mention even when the turn ends at a tool.
+		woken = make(map[string]bool)
+		defer func() {
+			for _, seq := range slices.Backward(st.mentions) {
+				if earlier, ok := r.log.Get(st.ch, seq); ok {
+					r.passOn(earlier, session, woken)
+				}
+			}
+			st.mentions = nil
+		}()
+	}
 	m := h.m
 	if !ok || m.Seq == 0 {
 		return
@@ -364,5 +380,10 @@ func (r *Relay) flush(session, kind, origin string) {
 	r.out.Whole(m, kind, origin)
 	if m.Kind == channel.KindSaid && !m.D.Sent {
 		r.routeSaid(m)
+		if kind == "reply" || st == nil {
+			r.passOn(m, session, woken)
+		} else if len(satori.Ats(m.Text)) > 0 || m.D.Wait != nil {
+			st.mentions = append(st.mentions, m.Seq)
+		}
 	}
 }

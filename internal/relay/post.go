@@ -356,12 +356,12 @@ func (r *Relay) GoOn(ch string, seq int64, by string, who satori.User) error {
 	}
 	r.Chain.Person(ch, by)
 	r.out.Happened(ch, who, fmt.Sprintf("%s 已继续 #%d", who.Name, m.Seq), by, &channel.Event{Type: "resumed", Seq: m.Seq})
-	r.passOn(m, sender)
+	r.passOn(m, sender, nil)
 	return nil
 }
 
 // routeSaid: an agent said m in its turn, in the channel that called it (docs/route.md).
-// It wakes the agents it names. Only the final words go to listening scripts.
+// Notify people immediately. Only the final words go to listening scripts.
 func (r *Relay) routeSaid(m channel.Message) {
 	sender, ok := r.sessionOf(m.Author)
 	// What it sent with ir was given to whom it names as it was sent.
@@ -371,9 +371,7 @@ func (r *Relay) routeSaid(m channel.Message) {
 	if _, by := r.Agents(m.Channel); by[sender].Seen+1 == m.Seq {
 		r.seen(m.Channel, sender, m.Seq)
 	}
-	// The logins it names (ats.go), once it is on its way to the agents it names: what is said
-	// after it is told after this returns.
-	defer r.host.Names(m.Channel, m.Seq, m.Text, "")
+	r.host.Names(m.Channel, m.Seq, m.Text, "")
 	if m.D.Final {
 		go r.host.Heard(m.Channel, m.Seq, m.Text, m.Author, r.log.Shown(sender), r.Chain.Of(m.Channel, sender))
 		// A plain "@name" of a member calls no one: it is told so with its next input
@@ -383,7 +381,6 @@ func (r *Relay) routeSaid(m channel.Message) {
 			r.home(sender).note(sender, assemble.PlainAt(cmp.Or(name, m.Channel), names))
 		}
 	}
-	r.passOn(m, sender)
 }
 
 // handTexts are, for each agent of wake (woken by sender's status tag, said with words said), the
@@ -440,7 +437,7 @@ func (r *Relay) waitAgentSessions(m channel.Message, sender string, list []deliv
 
 // passOn gives what agent sender said (m) to the agents it wakes in its channel of several; past
 // the limit, to nobody, and the channel says it is paused.
-func (r *Relay) passOn(m channel.Message, sender string) {
+func (r *Relay) passOn(m channel.Message, sender string, woken map[string]bool) {
 	list, by := r.Agents(m.Channel)
 	if len(list) < 2 {
 		return
@@ -448,7 +445,16 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 	lk := r.Chain.Of(m.Channel, sender)
 	who := deliver.From{Member: m.Author, Session: sender}
 	waitAgents := r.waitAgentSessions(m, sender, list)
-	wake, _, _, limit := r.wakes(m.Text, who, lk, list, waitAgents)
+	wake, named, _, limit := r.wakes(m.Text, who, lk, list, waitAgents)
+	if woken != nil {
+		wake = slices.DeleteFunc(wake, func(id string) bool { return woken[id] })
+		if limit != 0 && !slices.ContainsFunc(named, func(id string) bool { return !woken[id] }) {
+			return
+		}
+		for _, id := range named {
+			woken[id] = true
+		}
+	}
 	if limit != 0 {
 		r.Stopped(m.Channel, m.Seq, limit, lk.Origin)
 		if len(waitAgents) > 0 && m.D.Wait != nil {
