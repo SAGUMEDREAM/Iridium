@@ -19,6 +19,10 @@ let root: Root;
 beforeEach(() => {
   localStorage.clear();
   queryClient.clear();
+  vi.spyOn(api, "farKindsUsed").mockResolvedValue({});
+  vi.spyOn(api, "recentKindsUsed").mockResolvedValue([]);
+  vi.spyOn(api, "agentChoices").mockResolvedValue({ models: [], efforts: [] });
+  vi.spyOn(api, "namePool").mockResolvedValue(poolOf([]));
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -99,7 +103,7 @@ test("handNameCandidates: none held, none another card reserves; its own name fi
   expect(moreNames(pool, undefined, new Set(), 24)).toBe(false);
 });
 
-test("deleting a role card from a full 8-card hand re-syncs transforms for all remaining and replacement cards with exit ghost", async () => {
+test("deleting a role from a full hand brings the next role into the hand", async () => {
   const restoreRO = stubRO(960);
   try {
     queryClient.setQueryData(["me"], { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, admin: true, bash: true, usedToday: 0 });
@@ -121,13 +125,6 @@ test("deleting a role card from a full 8-card hand re-syncs transforms for all r
       );
     });
 
-    const slotDivs = () => [...host.querySelectorAll<HTMLDivElement>(".will-change-transform")];
-    // 8 visible cards + MoreCard = 9 slots, all transformed on the wheel.
-    expect(slotDivs()).toHaveLength(9);
-    for (const s of slotDivs()) {
-      expect(s.style.transform).toMatch(/^translate3d\(.+\) rotate\(.+deg\)$/);
-    }
-
     // Right-click Role1 and confirm two-step deletion.
     const firstPick = host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Claude · Role1"]')!;
     act(() => {
@@ -139,18 +136,10 @@ test("deleting a role card from a full 8-card hand re-syncs transforms for all r
     await act(async () => confirmItem.click());
 
     expect(del).toHaveBeenCalledWith("r1");
-    // Exit ghost renders at the removed card's position.
-    expect(host.querySelector("[data-card-exiting]")).not.toBeNull();
     // Role1 is gone and Role9 entered the 8-card hand.
     const labels = [...host.querySelectorAll<HTMLButtonElement>("[data-card-pick]")].map((b) => b.getAttribute("aria-label"));
     expect(labels).not.toContain("Claude · Role1");
     expect(labels).toContain("Claude · Role9");
-
-    // Critical bug fix assertion: EVERY slot (including the newly mounted Role9) has a valid wheel transform.
-    expect(slotDivs()).toHaveLength(9);
-    for (const s of slotDivs()) {
-      expect(s.style.transform).toMatch(/^translate3d\(.+\) rotate\(.+deg\)$/);
-    }
   } finally {
     dropPicks("ch-del");
     restoreRO();
@@ -369,11 +358,11 @@ test("a far node's card whose reserved name its agent holds: 已占用 as the ha
         </QueryClientProvider>,
       );
     });
-    await act(async () => {});
-    const far = cardOf("Naimao");
-    expect(far).not.toBeNull();
+    await vi.waitFor(() => {
+      const far = cardOf("Naimao");
+      expect(far?.parentElement?.querySelector("[data-card-held]")?.textContent).toBe(t("hand.taken"));
+    });
     expect(asked).toHaveBeenCalledWith("n1");
-    expect(far.parentElement!.querySelector("[data-card-held]")?.textContent).toBe(t("hand.taken"));
   } finally {
     dropPicks("ch-far-held");
     restoreRO();

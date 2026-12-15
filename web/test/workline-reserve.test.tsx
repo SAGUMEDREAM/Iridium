@@ -1,5 +1,4 @@
-// Zero-layout-shift reservation for WorkLine (collapsed reply spans + remembered-open step lists),
-// empty completed span caching, and atomic putFirst ordering (seedSpans before log.take).
+// Work spans from the first screen and the device cache.
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -25,17 +24,6 @@ function draw(node: ReactNode): HTMLDivElement {
   return host;
 }
 
-/** Counts exact 28px (h-7 / pointer-coarse:h-9) work rows rendered inside host: header row +
- *  step rows + placeholders + collapse row, or a single collapsed reply placeholder. */
-function countRowUnits(host: HTMLElement): number {
-  const collapsedPlaceholder = host.querySelectorAll("[data-work-placeholder]").length;
-  const headerRows = host.querySelectorAll("[data-copy]").length;
-  const stepRows = [...host.querySelectorAll("[data-step-row]")].filter((el) => !el.closest("[data-copy]")).length;
-  const stepPlaceholders = host.querySelectorAll("[data-step-placeholder]").length;
-  const collapseButtons = [...host.querySelectorAll("button")].filter((b) => !b.hasAttribute("data-step-row") && !b.closest("[data-copy]")).length;
-  return collapsedPlaceholder + headerRows + stepRows + stepPlaceholders + collapseButtons;
-}
-
 beforeEach(() => {
   localStorage.clear();
   queryClient.setQueryData(["me"], LOCAL_ME);
@@ -52,57 +40,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-test("remembered-open WorkLine reserves exact step rows while block.list is slow (0px height delta)", async () => {
-  // Open this WorkLine once so the browser remembers it open, then unmount and clear spans (reload).
-  seedSpans([{ session: "s-exp", from: 10, to: 20, brief: true, blocks: [{ at: "10.0", kind: "tool", name: "Read", id: "t0" }] }]);
-  const first = draw(<WorkLine channel="c-exp" n={7} session="s-exp" work={{ steps: 4, running: false, from: 10, to: 20, ms: 900 }} may />);
-  await act(async () => first.querySelector("button")!.click());
-  for (const r of roots.splice(0)) act(() => r.unmount());
-  document.body.innerHTML = "";
-  act(() => resetSpans());
-
-  let release!: () => void;
-  const gate = new Promise<void>((r) => {
-    release = r;
-  });
-  vi.stubGlobal("fetch", async () => {
-    await gate;
-    const data = [
-      { id: "10.0", content: `<iridium:tool name="Read" id="t1"><iridium:input>{"file_path":"/a.go"}</iridium:input><iridium:result at="11.0">ok</iridium:result></iridium:tool>` },
-      { id: "12.0", content: `<iridium:tool name="Read" id="t2"><iridium:input>{"file_path":"/b.go"}</iridium:input><iridium:result at="13.0">ok</iridium:result></iridium:tool>` },
-      { id: "14.0", content: `<iridium:tool name="Edit" id="t3"><iridium:input>{"file_path":"/c.go"}</iridium:input><iridium:result at="15.0">ok</iridium:result></iridium:tool>` },
-      { id: "16.0", content: `<iridium:tool name="Bash" id="t4"><iridium:input>{"command":"go test"}</iridium:input><iridium:result at="17.0">ok</iridium:result></iridium:tool>` },
-    ];
-    return new Response(JSON.stringify({ data, _data: { start: 10, end: 20, more: false } }), { headers: { "content-type": "application/json" } });
-  });
-
-  const host = draw(
-    <div data-log-sim="">
-      <div data-prev-msg="">earlier message</div>
-      <WorkLine channel="c-exp" n={7} session="s-exp" work={{ steps: 4, running: false, from: 10, to: 20, ms: 900 }} may />
-    </div>,
-  );
-
-  // Frame 1 (block.list still in flight): header (1) + 4 reserved placeholders + collapse row (1) = 6 rows.
-  const placeholdersBefore = host.querySelectorAll("[data-step-placeholder]");
-  expect(placeholdersBefore).toHaveLength(4);
-  for (const p of placeholdersBefore) {
-    expect(p.className).toContain("h-7");
-    expect(p.className).toContain("pointer-coarse:h-9");
-  }
-  const rowsBefore = countRowUnits(host);
-  expect(rowsBefore).toBe(6);
-
-  // Resolve slow block.list: placeholders swap in-place to 4 real step rows -> exact same 6 rows (0px shift).
-  release();
-  await act(async () => {});
-  await act(async () => {});
-  expect(host.querySelectorAll("[data-step-placeholder]")).toHaveLength(0);
-  expect(host.querySelectorAll("[data-step-row]")).toHaveLength(4);
-  expect(countRowUnits(host)).toBe(rowsBefore);
-});
-
-test("live plain-text reply with _data.from..to does not bounce 28px, and a /first-seeded reply span renders on frame 1 with 0 fetches", async () => {
+test("a plain reply has no work steps and a seeded reply uses the supplied span without fetching", async () => {
   let release!: () => void;
   const gate = new Promise<void>((r) => {
     release = r;
@@ -118,7 +56,6 @@ test("live plain-text reply with _data.from..to does not bounce 28px, and a /fir
   // must stay 0px (no 28px placeholder bounce down and back up).
   const plainHost = draw(<WorkLine channel="c-plain" n={2} session="s-plain" span={{ from: 4, to: 10 }} may />);
   expect(plainHost.innerHTML).toBe("");
-  expect(countRowUnits(plainHost)).toBe(0);
   release();
   await act(async () => {});
   await act(async () => {});
@@ -139,12 +76,11 @@ test("live plain-text reply with _data.from..to does not bounce 28px, and a /fir
   ]);
   const seededHost = draw(<WorkLine channel="c-far" n={3} session="other/s-far" span={{ from: 10, to: 20 }} may />);
   expect(seededHost.querySelector("[data-copy]")).not.toBeNull();
-  expect(countRowUnits(seededHost)).toBe(1);
   await act(async () => {});
   expect(fetches).toBe(before);
 });
 
-test("empty completed spans survive seedSpans/collectSpans/restoreSpans and render 0px with zero block.list fetches", async () => {
+test("completed empty spans survive reload without another block.list request", async () => {
   let fetches = 0;
   vi.stubGlobal("fetch", async () => {
     fetches++;

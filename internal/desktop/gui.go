@@ -107,7 +107,7 @@ func gui(o Options) int {
 	// The name keys the single-instance lock, as Wails's UniqueID did.
 	mygo.App.SetName("Iridium")
 	mygo.App.SetVersion(version.Short(version.Version))
-	mygo.SetFrontend(page)
+	mygo.SetFrontend(&frontendFS{FS: page})
 	// What a page sends (window._wails.invoke, kept by the preload: bridge.go) comes as one bound
 	// method; mygo answers only the app's own pages and each window's own Iridium (TrustedOrigins).
 	mygo.BindAs("IRApp", &bridge{u: u, logf: logf})

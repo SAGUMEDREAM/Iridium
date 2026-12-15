@@ -80,18 +80,7 @@ func (s *Server) wireSessions() {
 				s.farState(st)
 			}
 		}
-		rm.OnDraft = func(d api.DraftEvent) {
-			switch {
-			case d.Thinking:
-				s.hub.Think(d.Session, d.Proc, d.N, d.At, d.Text)
-			case d.Done:
-				s.hub.Seal(d.Session, d.Proc, d.N)
-			case d.Tool != nil:
-				s.hub.DraftTool(d.Session, d.Proc, d.N, d.Tool.ID, d.Tool.Name, d.Text)
-			default:
-				s.hub.Draft(d.Session, d.Proc, d.N, d.Text)
-			}
-		}
+		rm.OnDraft = s.hub.PushDraft
 	}
 	s.ss = s.far
 	s.feed = sessions.NewFeed(local)
@@ -150,7 +139,7 @@ func (s *Server) linkSessions(w http.ResponseWriter, r *http.Request) {
 		s.forbid(w, r, errLinkToken)
 		return
 	}
-	ws, err := websocket.Accept(w, r, nil)
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{sessions.BinaryProtocol}})
 	if err != nil {
 		return
 	}
@@ -163,7 +152,7 @@ func (s *Server) linkSessions(w http.ResponseWriter, r *http.Request) {
 	// A failure logged once, till it is another (one refused as of another version dials again
 	// and again: link's driveSessions).
 	rm := s.far.Remote(c.App)
-	if err := rm.Attach(r.Context(), &sessions.WS{C: ws}); err != nil && r.Context().Err() == nil {
+	if err := rm.Attach(r.Context(), sessions.NewWS(ws)); err != nil && r.Context().Err() == nil {
 		s.stood(c.App, nil, err)
 		if was, _ := s.farSaid.Swap(c.App, err.Error()); was != err.Error() {
 			s.logf("server: sessions of app %s: %v", c.App, err)

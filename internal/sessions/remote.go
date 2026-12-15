@@ -479,13 +479,6 @@ func (r *Remote) call(ctx context.Context, method string, out []any, args ...any
 	if r.Actor != nil {
 		m.Who, m.Limited = r.Actor(ctx)
 	}
-	for _, a := range args {
-		b, err := json.Marshal(a)
-		if err != nil {
-			return err
-		}
-		m.A = append(m.A, b)
-	}
 	var reconnectBy time.Time
 	for {
 		r.mu.Lock()
@@ -547,6 +540,15 @@ func (r *Remote) call(ctx context.Context, method string, out []any, args ...any
 		drop()
 		return ctx.Err()
 	}
+	m.part = partFor(c)
+	for i, a := range args {
+		b, err := m.part.encode(i, a)
+		if err != nil {
+			drop()
+			return err
+		}
+		m.A = append(m.A, b)
+	}
 	// Never replay a call once writing it has begun: the peer may have accepted it.
 	if err := c.Write(ctx, m); err != nil {
 		drop()
@@ -565,7 +567,7 @@ func (r *Remote) call(ctx context.Context, method string, out []any, args ...any
 		}
 		for i, o := range out {
 			if i < len(got.R) {
-				if err := json.Unmarshal(got.R[i], o); err != nil {
+				if err := got.part.decode(i, got.R[i], o); err != nil {
 					return err
 				}
 			}

@@ -203,6 +203,9 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 		}
 	})
 	defer stopTap()
+	// Stop senders between batches, keeping pending deltas for retained sessions.
+	sub := h.Subscribe(nil)
+	defer sub.Close()
 	stopWatch := func() {}
 	defer func() {
 		cancel()
@@ -221,20 +224,19 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 		watched = w
 		mu.Unlock()
 		stopWatch()
-		s := h.Subscribe(keys)
+		sub.SetKeys(keys)
 		wctx, stop := context.WithCancel(ctx)
 		done := make(chan struct{})
 		stopWatch = func() {
 			stop()
-			s.Close()
 			<-done
 		}
 		go func() {
 			defer close(done)
-			_ = s.Run(wctx, func(event string, data []byte) error {
+			err := sub.Run(wctx, func(event string, data []byte) error {
 				// Finish a frame already being written with the connection's context.
 				// Cancelling a WebSocket write would close the whole connection.
-				if err := wctx.Err(); err != nil {
+				if err := ctx.Err(); err != nil {
 					return err
 				}
 				switch event {
@@ -260,6 +262,9 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 				}
 				return nil
 			}, func() error { return nil }, func() {})
+			if err != nil {
+				cancel()
+			}
 		}()
 	}
 	if err := greeted(ctx, c, p, watch); err != nil {
@@ -285,8 +290,9 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 			watch(*m.Sub)
 		case m.M != "":
 			go func() {
-				r, err := answer(ctx, local, p, m)
-				out := Msg{ID: m.ID, R: r}
+				out := Msg{ID: m.ID, part: partFor(c)}
+				r, err := answer(ctx, local, p, m, out.part)
+				out.R = r
 				if err != nil {
 					out = Msg{ID: m.ID, E: errOf(err)}
 				}
@@ -330,14 +336,14 @@ func greeted(ctx context.Context, c Conn, p Peer, watch func([]string)) error {
 // answer is call m of p's, made of local if p may: a call of Peer's own (PeerCalls) by its name,
 // each checking at its entry what it is of; else one of Sessions' (PeerMay) of a session p drives
 // (Drives).
-func answer(ctx context.Context, local Sessions, p Peer, m Msg) ([]json.RawMessage, error) {
+func answer(ctx context.Context, local Sessions, p Peer, m Msg, reply *binaryPart) ([]json.RawMessage, error) {
 	if a, ok := p.(interface{ CheckCall(Msg) error }); ok {
 		if err := a.CheckCall(m); err != nil {
 			return nil, err
 		}
 	}
 	if PeerCalls[m.M] {
-		return call(ctx, reflect.ValueOf(p), peerType, m.M, m.A)
+		return call(ctx, reflect.ValueOf(p), peerType, m.M, m.A, m.part, reply)
 	}
 	if !PeerMay[m.M] {
 		return nil, fmt.Errorf("%w: %s is not for another Iridium", session.ErrBadRequest, m.M)
@@ -375,7 +381,7 @@ func answer(ctx context.Context, local Sessions, p Peer, m Msg) ([]json.RawMessa
 		call.From, call.Ir = p.From(id, call), p.Ir()
 		m.A[3], _ = json.Marshal(call)
 	}
-	r, err := Call(ctx, local, m.M, m.A)
+	r, err := call(ctx, reflect.ValueOf(local), sessionsType, m.M, m.A, m.part, reply)
 	if m.M == "State" && len(r) > 0 {
 		r[0] = stateAskFor(p, id, r[0])
 	}
@@ -481,12 +487,12 @@ func Call(ctx context.Context, s Sessions, method string, args []json.RawMessage
 	if method == "Watch" {
 		return nil, fmt.Errorf("%w: no call %s", session.ErrBadRequest, method)
 	}
-	return call(ctx, reflect.ValueOf(s), sessionsType, method, args)
+	return call(ctx, reflect.ValueOf(s), sessionsType, method, args, nil, nil)
 }
 
 // call makes call method of v, a value of interface t, with args (JSON, in order; its context
 // ctx): what it gave, all but its error, as JSON.
-func call(ctx context.Context, v reflect.Value, t reflect.Type, method string, args []json.RawMessage) ([]json.RawMessage, error) {
+func call(ctx context.Context, v reflect.Value, t reflect.Type, method string, args []json.RawMessage, input, reply *binaryPart) ([]json.RawMessage, error) {
 	if _, ok := t.MethodByName(method); !ok {
 		return nil, fmt.Errorf("%w: no call %s", session.ErrBadRequest, method)
 	}
@@ -502,7 +508,7 @@ func call(ctx context.Context, v reflect.Value, t reflect.Type, method string, a
 		}
 		v := reflect.New(pt)
 		if i < len(args) {
-			if err := json.Unmarshal(args[i], v.Interface()); err != nil {
+			if err := input.decode(i, args[i], v.Interface()); err != nil {
 				return nil, fmt.Errorf("%w: %s: argument %d: %v", session.ErrBadRequest, method, i, err)
 			}
 		} else if !(ft.IsVariadic() && k == ft.NumIn()-1) {
@@ -525,7 +531,7 @@ func call(ctx context.Context, v reflect.Value, t reflect.Type, method string, a
 			}
 			continue
 		}
-		b, err := json.Marshal(o.Interface())
+		b, err := reply.encode(len(r), o.Interface())
 		if err != nil {
 			return nil, err
 		}

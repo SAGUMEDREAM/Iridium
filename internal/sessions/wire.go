@@ -30,6 +30,7 @@ const Path = "/v1/internal/link/sessions"
 
 // Msg is one message of the connection.
 type Msg struct {
+	part    *binaryPart     // a negotiated byte argument or result carried outside JSON
 	Limited bool            `json:"limited,omitempty"`
 	Who     string          `json:"who,omitempty"`
 	Access  json.RawMessage `json:"access,omitempty"`
@@ -244,9 +245,11 @@ type Conn interface {
 	Ping(ctx context.Context) error
 }
 
-// WS is Conn over a WebSocket, a message a text message.
+// WS carries JSON messages, optionally with a separate byte argument or result.
 type WS struct {
-	C *websocket.Conn
+	C       *websocket.Conn
+	bulk    chan struct{} // serializes binary transfers, never ordinary messages
+	pending *Msg          // only the reader accesses pending
 }
 
 // Refuse closes the connection, saying why (at most 123 bytes, as a close reason may be).
@@ -258,15 +261,30 @@ func (w *WS) Refuse(reason string) {
 }
 
 func (w *WS) Read(ctx context.Context) (Msg, error) {
-	var m Msg
-	_, b, err := w.C.Read(ctx)
-	if ce := (websocket.CloseError{}); errors.As(err, &ce) && ce.Code == websocket.StatusPolicyViolation && strings.Contains(ce.Reason, ErrPeerOld.Error()) {
-		return m, fmt.Errorf("%w (%s)", ErrHereOld, ce.Reason)
+	for {
+		var m Msg
+		kind, b, err := w.C.Read(ctx)
+		if ce := (websocket.CloseError{}); errors.As(err, &ce) && ce.Code == websocket.StatusPolicyViolation && strings.Contains(ce.Reason, ErrPeerOld.Error()) {
+			return m, fmt.Errorf("%w (%s)", ErrHereOld, ce.Reason)
+		}
+		if err != nil {
+			return m, err
+		}
+		if kind == websocket.MessageText {
+			return m, json.Unmarshal(b, &m)
+		}
+		if w.bulk == nil {
+			return Msg{}, errors.New("sessions: unexpected binary message")
+		}
+		if err := w.receivePart(b); err != nil {
+			return Msg{}, err
+		}
+		if len(w.pending.part.data) == cap(w.pending.part.data) {
+			m := *w.pending
+			w.pending = nil
+			return m, nil
+		}
 	}
-	if err != nil {
-		return m, err
-	}
-	return m, json.Unmarshal(b, &m)
 }
 
 func (w *WS) Ping(ctx context.Context) error { return w.C.Ping(ctx) }
@@ -280,6 +298,9 @@ func (w *WS) Write(ctx context.Context, m Msg) error {
 	b, err := json.Marshal(m)
 	if err != nil {
 		return err
+	}
+	if m.part != nil && len(m.part.data) > 0 {
+		return w.writePart(ctx, b, m.part)
 	}
 	// websocket.Conn serializes writers with the call's context.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)

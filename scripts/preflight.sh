@@ -96,7 +96,7 @@ check vet-darwin $vd
 check vet-windows $vw
 check test $test
 # One database connection: code that asks for a second while it holds one stops here.
-"$GO" test -tags oneconn ./internal/... >"$logs/test-oneconn" 2>&1 &
+GO="$GO" scripts/test-oneconn.sh >"$logs/test-oneconn" 2>&1 &
 check test-oneconn $!
 check web $web
 [ $failed = 0 ] || exit 1

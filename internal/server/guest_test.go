@@ -370,9 +370,9 @@ func TestSharedAppsSingleScan(t *testing.T) {
 
 	s.m.SettleList()
 	var scans atomic.Int32
-	s.m.SetChannels(func() []api.Session {
+	s.m.SetChannels(func(over map[string]store.Overlay) []api.Session {
 		scans.Add(1)
-		return s.channelRows()
+		return s.channelRows(over)
 	}, s.channelRow)
 	defer s.m.SetChannels(s.channelRows, s.channelRow)
 

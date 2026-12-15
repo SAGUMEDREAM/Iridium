@@ -1,10 +1,14 @@
-# The checks, written once: ci.yml runs them for a push to main and a pull request, release.yml
+# The checks, written once: ci.yml runs them for pull requests, release.yml for main and tags
 # before it publishes. scripts/preflight.sh runs the same on a clean checkout before a push.
 name: check
 
 on:
   workflow_call:
     inputs:
+      # A release builds both frontends separately for the platform matrix.
+      build-web:
+        type: boolean
+        default: true
       # Go's caches saved after (main's, which the next runs start from); a tag's own would serve
       # no later tag, so a release restores only.
       save-cache:
@@ -33,7 +37,10 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run check
-          npm run build
+      - name: build frontends
+        if: inputs.build-web
+        working-directory: web
+        run: npm run build && npm run build:app
 
   go:
     strategy:
@@ -46,10 +53,12 @@ jobs:
       # The dsh plugin, its own repository since 2026-11-27: the executor some tests run against
       # this side (internal/testagent DSHPlugin).
       - uses: actions/checkout@v4
+        if: matrix.step != 'vet'
         with:
           repository: otae-1204/dsh-remote-iridium
           path: .dsh-remote-iridium
       - uses: actions/setup-node@v4 # the node executor under test
+        if: matrix.step != 'vet'
         with:
           node-version: 24
       - uses: actions/setup-go@v5
@@ -82,7 +91,7 @@ jobs:
         if: matrix.step == 'oneconn'
         env:
           IRIDIUM_DSH_PLUGIN: ${{ github.workspace }}/.dsh-remote-iridium
-        run: go test -tags oneconn ./internal/...
+        run: scripts/test-oneconn.sh
       - uses: actions/cache/save@v4
         if: inputs.save-cache && matrix.step == 'test' && steps.cache.outputs.cache-hit != 'true'
         with:

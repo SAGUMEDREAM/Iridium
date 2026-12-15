@@ -24,6 +24,7 @@ type ArchivePreview struct {
 }
 
 type ArchiveSpace struct {
+	Output     int64            `json:"output"` // out.log bytes included in Active and Archived
 	Candidates []ArchivePreview `json:"candidates,omitempty"`
 	Active     storage.Volume   `json:"active"`
 	Archived   storage.Volume   `json:"archived"`
@@ -75,6 +76,9 @@ func (m *Manager) ArchiveSpace(ctx context.Context, a api.Agent, before int64, p
 		if err != nil {
 			out.Incomplete = true
 			continue
+		}
+		if info, err := os.Lstat(filepath.Join(h.dir, hold.FileOutLog)); err == nil && info.Mode().IsRegular() {
+			out.Output += info.Size()
 		}
 		if live || h.shownIn(vis) {
 			out.Active.Add(dir.Bytes)

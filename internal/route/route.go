@@ -51,7 +51,8 @@ type Router struct {
 	// idle: held calls observed in this process (by ID). False while tasks run, true while
 	// waiting for their report. An absent entry is eligible for restart settlement.
 	idle map[int64]bool
-	// now: by session, the turn going on.
+	// now: the live turn per session. Missing means no notice since reopening;
+	// an empty value means a turn has explicitly ended.
 	now map[string]string
 	// WorkChannel can be called with the session locked, so it cannot ask for its state.
 	running map[string][]string
@@ -113,7 +114,7 @@ func (r *Router) Watch(n session.Notice) {
 		r.Take(n.Session, n.Turn, n.Text)
 	case session.NoticeTurnEnd, session.NoticeEnded:
 		r.mu.Lock()
-		delete(r.now, n.Session)
+		r.now[n.Session] = ""
 		// What the turn did not take after all (it waits in its agent still): no turn's till the
 		// next takes it, so this one's end leaves its call open.
 		cs := r.open[n.Session]
@@ -155,7 +156,11 @@ func (r *Router) Now(session string) string {
 // or when the agent starts a turn with no held call, even if it has a home channel.
 func (r *Router) WorkChannel(session string) (Call, bool) {
 	r.mu.Lock()
-	turn := r.now[session]
+	turn, known := r.now[session]
+	if known && turn == "" {
+		r.mu.Unlock()
+		return Call{}, false
+	}
 	took := turn != "" && slices.Contains(r.took[session], turn)
 	if !took && !slices.Contains(r.begun[session], turn) {
 		took = slices.ContainsFunc(r.open[session], func(c Call) bool { return r.old[c.ID] && !c.Held && c.Turn != "" })

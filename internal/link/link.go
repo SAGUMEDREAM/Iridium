@@ -68,17 +68,17 @@ type Manager struct {
 	logf  func(string, ...any)
 	hc    *http.Client
 
-	backMu sync.Mutex // serializes issuing and saving the reverse TOKEN before sending it
-	mu     sync.Mutex
+	backMu        sync.Mutex // serializes issuing and saving the reverse TOKEN before sending it
+	mu            sync.Mutex
 	links         []Link
 	legacyMasters map[string]string
 	legacyDirty   bool
-	status map[string]*status // by link: how it stands now (not kept)
-	faces  map[string]string  // by link and whose: the face last carried over (its hash; not kept)
-	run    map[string]func()  // by link: stops its runner
-	ctx    context.Context
-	stop   context.CancelFunc
-	wg     sync.WaitGroup
+	status        map[string]*status // by link: how it stands now (not kept)
+	faces         map[string]string  // by link and whose: the face last carried over (its hash; not kept)
+	run           map[string]func()  // by link: stops its runner
+	ctx           context.Context
+	stop          context.CancelFunc
+	wg            sync.WaitGroup
 	// OnTokens, if set, is told when the TOKENs kept change (the server masks them).
 	OnTokens func()
 	// OnChange, if set, is told when what List says of a link changed (its pairing, its stream
@@ -808,7 +808,7 @@ func (m *Manager) stream(ctx context.Context, id string) (up bool, err error) {
 	defer cancel()
 	// Its messages as they are written (Identify.Live): B's channel streams here as one's own does
 	// (docs/link.md "边写边显示"); a B before it tells them whole, as before.
-	if err := send(sctx, ws, satori.OpIdentify, satori.Identify{Token: l.Token, SN: l.SN, Live: true}); err != nil {
+	if err := send(sctx, ws, satori.OpIdentify, satori.Identify{Token: l.Token, SN: l.SN, Live: true, Deltas: true}); err != nil {
 		return false, err
 	}
 	rctx, rcancel := context.WithTimeout(sctx, DeadAfter)
@@ -861,6 +861,7 @@ func (m *Manager) stream(ctx context.Context, id string) (up bool, err error) {
 			}
 		}
 	}()
+	var prefixes satori.LivePrefixes
 	for {
 		rctx, rcancel := context.WithTimeout(sctx, DeadAfter)
 		_, b, err := ws.Read(rctx)
@@ -878,6 +879,9 @@ func (m *Manager) stream(ctx context.Context, id string) (up bool, err error) {
 		var ev satori.Event
 		if json.Unmarshal(sig.Body, &ev) != nil {
 			continue
+		}
+		if err := prefixes.Expand(&ev); err != nil {
+			return true, err
 		}
 		switch ev.Type {
 		case "login-added", "login-updated":

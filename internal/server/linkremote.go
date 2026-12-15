@@ -1544,9 +1544,17 @@ const maxRemoteSaid = 200
 
 // update changes what is known of app's by f, and keeps it.
 func (r *remotes) update(s *Server, app string, f func(n *remoteNode)) {
+	r.updateIf(s, app, nil, f)
+}
+
+// Check under the same lock as the update, before encoding the node's entire history.
+func (r *remotes) updateIf(s *Server, app string, changed func(*remoteNode) bool, f func(*remoteNode)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	n := r.node(s, app)
+	if changed != nil && !changed(n) {
+		return
+	}
 	was, _ := json.Marshal(n)
 	f(n)
 	if now, _ := json.Marshal(n); !bytes.Equal(was, now) && s.st != nil {
@@ -1607,7 +1615,15 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 	words := false
 	structural := false
 	var seq int64
-	s.remotes.update(s, app, func(n *remoteNode) {
+	// A streaming edit affects the persisted node only if its audience changed.
+	changed := func(n *remoteNode) bool {
+		if !writing || here.Type != "message-updated" {
+			return true
+		}
+		a, known := n.Audiences[ch]
+		return here.Audience != nil && (!known || a != *here.Audience)
+	}
+	s.remotes.updateIf(s, app, changed, func(n *remoteNode) {
 		if strings.HasPrefix(here.Type, "channel-") || strings.HasPrefix(here.Type, "guild-member-") ||
 			here.Type == "message-deleted" || here.Audience != nil && n.Audiences[ch] != *here.Audience {
 			n.invalidate("channel.list")
@@ -1647,7 +1663,6 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 			mergeRemote(&n.Channels, []satori.Channel{*here.Channel}, func(c satori.Channel) string { return c.ID })
 		}
 		n.rememberAudience(ch, here.Audience)
-		here.Audience = nil
 		if !said {
 			return
 		}
@@ -1707,6 +1722,7 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 			}
 		}
 	})
+	here.Audience = nil
 	if here.Type == "guild-member-removed" || here.Type == "channel-removed" {
 		s.atsChanged()
 		s.unreadSoon()

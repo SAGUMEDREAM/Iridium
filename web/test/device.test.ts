@@ -141,6 +141,7 @@ describe("service worker picture cache (sw.js)", () => {
     };
     const ctx: any = {
       URL,
+      Blob,
       Response,
       MessageChannel,
       setTimeout,

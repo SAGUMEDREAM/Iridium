@@ -1,8 +1,6 @@
 name: ci
 
 on:
-  push:
-    branches: [main]
   pull_request:
 
 permissions:
@@ -15,5 +13,3 @@ concurrency:
 jobs:
   check:
     uses: ./.github/workflows/check.yml
-    with:
-      save-cache: ${{ github.event_name == 'push' }}

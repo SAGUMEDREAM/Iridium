@@ -20,6 +20,7 @@ export const en: Dict = {
   "space.keep": "Backups to keep",
   "space.all": "All",
   "space.records": "Local session directories",
+  "space.output": "Of which, agent output logs",
   "space.active": "Live or unarchived",
   "space.archived": "Archived",
   "space.cache": "Removable files",

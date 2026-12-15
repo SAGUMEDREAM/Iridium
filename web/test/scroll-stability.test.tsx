@@ -1,8 +1,4 @@
 // @vitest-environment happy-dom
-// Regression tests for:
-// 1. Image dimension caching (picdims) and aspect-ratio box locking (Picture).
-// 2. Per-channel row height persistence and exact WorkLine row count reservation.
-// 3. Clickable NickLink in join events resolved by member ID even after the agent renames itself.
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -11,7 +7,6 @@ import { knowMe, queryClient } from "../src/api/client";
 import { NickLink, Nicks, type Named } from "../src/chat/channel/nick";
 import { boxes } from "../src/chat/channel/lazyrows";
 import { persistedRowHeights, rememberRowHeight, rememberedWorkRows, resetRowHeights } from "../src/chat/channel/rowheights";
-import { Picture } from "../src/chat/files";
 import { knownPicDims, rememberPicDims, resetPicDims } from "../src/chat/picdims";
 import { WorkLine } from "../src/chat/work";
 import { resetSpans, seedSpans } from "../src/chat/spans";
@@ -49,57 +44,31 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-describe("picdims and Picture box reservation", () => {
-  test("locks button aspectRatio and HTML width/height when dims are known or cached", () => {
-    const url = "/v1/internal/sessions/s1/files/r1?v=123";
-    rememberPicDims(url, 1600, 800);
-    expect(knownPicDims(url)).toEqual({ w: 1600, h: 800 });
-
-    const host = draw(<Picture src={url} full={url} name="shot.webp" />);
-    const btn = host.querySelector<HTMLButtonElement>("button")!;
-    const img = host.querySelector<HTMLImageElement>("img")!;
-    expect(btn.style.width).toBe("340px");
-    expect(btn.style.aspectRatio).toBe("340 / 170");
-    expect(img.getAttribute("width")).toBe("340");
-    expect(img.getAttribute("height")).toBe("170");
-  });
-
-  test("persists measured dimensions to localStorage across memory resets", () => {
-    vi.useFakeTimers();
-    try {
-      const url = "/v1/internal/sessions/s2/files/r2?v=999";
-      rememberPicDims(`${url}&try=1.0`, 1000, 500);
-      vi.advanceTimersByTime(700);
-      resetPicDims();
-      expect(knownPicDims(url)).toEqual({ w: 1000, h: 500 });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+test("cached image dimensions survive a reload and ignore the retry parameter", () => {
+  const url = "/v1/internal/sessions/s2/files/r2?v=999";
+  rememberPicDims(`${url}&try=1.0`, 1000, 500);
+  window.dispatchEvent(new Event("pagehide"));
+  resetPicDims();
+  expect(knownPicDims(url)).toEqual({ w: 1000, h: 500 });
 });
 
 describe("per-channel row heights and WorkLine scaling", () => {
   test("persists per-channel row heights and matches them in boxes() after reload", () => {
-    vi.useFakeTimers();
-    try {
-      const lkey = "1.0000:1.0000";
-      const rows = Array.from({ length: 12 }, (_, i) => ({ key: `m${i + 1}`, sig: `sig-${i + 1}` }));
-      for (const r of rows) rememberRowHeight("ch-a", lkey, 680, r.key, 320, r.sig);
-      vi.advanceTimersByTime(900);
-      resetRowHeights();
-      const loaded = persistedRowHeights("ch-a", lkey);
-      expect(loaded?.w).toBe(680);
-      const seen = new Map(Object.entries(loaded!.rows).map(([k, [h, sig]]) => [k, { sig, h, w: loaded!.w }]));
-      const out = boxes(rows, seen, () => false, null, 700, 680, 64, 20, (r) => r.sig);
-      expect(out).not.toBeNull();
-      expect(out!.get("m1")).toBe(320);
-      // Changed content signature invalidates that row's cached height.
-      const mutated = rows.map((r) => (r.key === "m1" ? { ...r, sig: "changed" } : r));
-      const out2 = boxes(mutated, seen, () => false, null, 700, 680, 64, 20, (r) => r.sig);
-      expect(out2?.has("m1")).toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
+    const lkey = "1.0000:1.0000";
+    const rows = Array.from({ length: 12 }, (_, i) => ({ key: `m${i + 1}`, sig: `sig-${i + 1}` }));
+    for (const r of rows) rememberRowHeight("ch-a", lkey, 680, r.key, 320, r.sig);
+    window.dispatchEvent(new Event("pagehide"));
+    resetRowHeights();
+    const loaded = persistedRowHeights("ch-a", lkey);
+    expect(loaded?.w).toBe(680);
+    const seen = new Map(Object.entries(loaded!.rows).map(([k, [h, sig]]) => [k, { sig, h, w: loaded!.w }]));
+    const out = boxes(rows, seen, () => false, null, 700, 680, 64, 20, (r) => r.sig);
+    expect(out).not.toBeNull();
+    expect(out!.get("m1")).toBe(320);
+    // Changed content signature invalidates that row's cached height.
+    const mutated = rows.map((r) => (r.key === "m1" ? { ...r, sig: "changed" } : r));
+    const out2 = boxes(mutated, seen, () => false, null, 700, 680, 64, 20, (r) => r.sig);
+    expect(out2?.has("m1")).toBe(false);
   });
 
   test("remembered-open WorkLine reserves exact tool+thinking row count before span reloads", async () => {

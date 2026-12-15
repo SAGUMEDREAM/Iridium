@@ -642,10 +642,10 @@ func (s *Server) cleared(old, next string) {
 }
 
 // channelRows are the channels, each as the list of sessions has it: no agent, in its folder, last active when something was last said in it.
-func (s *Server) channelRows() []api.Session {
+func (s *Server) channelRows(over map[string]store.Overlay) []api.Session {
 	var out []api.Session
 	for _, c := range s.ch.Channels() {
-		out = append(out, s.rowOf(c))
+		out = append(out, s.rowOf(c, over))
 	}
 	return out
 }
@@ -656,10 +656,10 @@ func (s *Server) channelRow(id string) (api.Session, bool) {
 	if !ok {
 		return api.Session{}, false
 	}
-	return s.rowOf(c), true
+	return s.rowOf(c, nil), true
 }
 
-func (s *Server) rowOf(c store.Channel) api.Session {
+func (s *Server) rowOf(c store.Channel, over map[string]store.Overlay) api.Session {
 	var needNames []string
 	if c.Need != "" && len(c.NeedFor) > 0 {
 		needNames = s.needNamesOf(c.ID, c.NeedFor)
@@ -670,13 +670,13 @@ func (s *Server) rowOf(c store.Channel) api.Session {
 	// Its last words under its name in the list, as a session's are (kumo, 2026-11-16: an
 	// agent's reply there was not shown): who said them, what.
 	if m, ok := s.ch.Latest(c.ID); ok {
-		row.Last = s.lastSaid(m)
+		row.Last = s.lastSaid(m, over)
 	}
 	return row
 }
 
 // lastSaid is message m as a row of the list shows it under its name: who said it, what.
-func (s *Server) lastSaid(m channel.Message) *api.LastSaid {
+func (s *Server) lastSaid(m channel.Message, over map[string]store.Overlay) *api.LastSaid {
 	// Render forwards before clipping the preview, while their closing tags are still present.
 	// Files are shown by kind ([图片], [文件]), never by path.
 	text := transcript.FilesAsWords(satori.AtWords(satori.ForwardWords(m.Text), s.ch.Shown))
@@ -691,7 +691,7 @@ func (s *Server) lastSaid(m channel.Message) *api.LastSaid {
 	}
 	last := &api.LastSaid{Role: "user", Text: head(text, 200), From: m.Name, At: m.At}
 	if id, agent := s.sessionOf(m.Author); agent {
-		last.Role, last.From, last.Nick, last.Session, last.Color = "assistant", "", s.ch.Shown(id), id, s.agentColor(id)
+		last.Role, last.From, last.Nick, last.Session, last.Color = "assistant", "", s.ch.Shown(id), id, s.agentColor(id, over)
 	} else if app, login, ok := strings.Cut(m.Author, "/"); ok {
 		last.FromTerminal = s.botUser(app, login) // another app's login: "<app>/<login>" (kumo #270)
 	} else {
@@ -702,7 +702,7 @@ func (s *Server) lastSaid(m channel.Message) *api.LastSaid {
 
 // agentColor is an agent session's colour tag: its last state when run by another Iridium, else
 // its tag stored here.
-func (s *Server) agentColor(id string) api.Color {
+func (s *Server) agentColor(id string, over map[string]store.Overlay) api.Color {
 	if s.far != nil {
 		if st, ok := s.far.FarLast(id); ok {
 			if st != nil {
@@ -710,6 +710,9 @@ func (s *Server) agentColor(id string) api.Color {
 			}
 			return ""
 		}
+	}
+	if over != nil {
+		return api.Color(over[id].Color)
 	}
 	return api.Color(s.st.SessionColor(id))
 }

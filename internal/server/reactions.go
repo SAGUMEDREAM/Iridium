@@ -166,7 +166,7 @@ func (s *Server) recordLast(id string, rec *api.LastSaid) (*api.LastSaid, bool) 
 	if !ok {
 		return nil, true
 	}
-	return s.lastSaid(m), true
+	return s.lastSaid(m, nil), true
 }
 
 var _ satori.Acts = satoriBackend{}

@@ -43,7 +43,7 @@ func (m *Manager) driveSessions(ctx context.Context, id string) {
 			return
 		}
 		ws, _, err := websocket.Dial(ctx, wsURL(l.addr())+sessions.Path, &websocket.DialOptions{
-			HTTPClient: m.hc, HTTPHeader: http.Header{"Authorization": {"Bearer " + l.Token}, revive.MachineHeader: {machineid.Hash()}}})
+			Subprotocols: []string{sessions.BinaryProtocol}, HTTPClient: m.hc, HTTPHeader: http.Header{"Authorization": {"Bearer " + l.Token}, revive.MachineHeader: {machineid.Hash()}}})
 		if err == nil {
 			ws.SetReadLimit(64 << 20)
 			cctx, cancel := context.WithCancel(ctx)
@@ -65,7 +65,7 @@ func (m *Manager) driveSessions(ctx context.Context, id string) {
 					}
 				}
 			}()
-			err = srv.ServeSessions(cctx, l, &sessions.WS{C: ws})
+			err = srv.ServeSessions(cctx, l, sessions.NewWS(ws))
 			cancel()
 			ws.CloseNow()
 			if !errors.Is(err, sessions.ErrPeerOld) && !errors.Is(err, sessions.ErrHereOld) {

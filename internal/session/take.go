@@ -116,13 +116,13 @@ func (m *Manager) HasIR(id string) bool {
 // SetChannels has all list the channels (docs/channels.md), each as a row with no agent (Channel):
 // listed, named, pinned, grouped and archived as the sessions found on disk are; one is the one
 // of an id, if there is one.
-func (m *Manager) SetChannels(all func() []api.Session, one func(id string) (api.Session, bool)) {
+func (m *Manager) SetChannels(all func(map[string]store.Overlay) []api.Session, one func(id string) (api.Session, bool)) {
 	m.chans.Store(&channelRows{all: all, one: one})
 }
 
 // channelRows is how the channels are read (SetChannels).
 type channelRows struct {
-	all func() []api.Session
+	all func(map[string]store.Overlay) []api.Session
 	one func(id string) (api.Session, bool)
 }
 
@@ -150,9 +150,9 @@ func (m *Manager) channelLast(s *api.Session) {
 	}
 }
 
-func (m *Manager) channels() []api.Session {
+func (m *Manager) channels(over map[string]store.Overlay) []api.Session {
 	if b := m.chans.Load(); b != nil && b.all != nil {
-		return b.all()
+		return b.all(over)
 	}
 	return nil
 }

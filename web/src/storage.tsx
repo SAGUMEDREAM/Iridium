@@ -17,7 +17,7 @@ type Action = Group | "vacuum" | "repair" | "purge" | "scan";
 type Report = {
   plan?: string; agent: Agent | ""; days: number; keep: number; at: number;
   running?: Action; error?: string; done?: Action; incomplete?: boolean; holdIncomplete?: boolean;
-  records: Record<Agent, number>; database: number; active: Volume; archived: Volume;
+  records: Record<Agent, number>; database: number; output: number; active: Volume; archived: Volume;
   candidates?: { id: string; agent: Agent; at: number; bytes: number; native: boolean }[];
   eligible: Volume; holdOnly: number; residual?: string[]; cache: Partial<Record<Group, Volume>>;
 };
@@ -91,6 +91,7 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: string; 
       <Block title={t("space.hold")}>
         <Field label={t("space.active")}>{amount(d.active)}</Field>
         <Field label={t("space.archived")}>{amount(d.archived)}</Field>
+        <Field label={t("space.output")}>{bytes(d.output)}</Field>
       </Block>
       <Block title={t("space.cache")}>
         {groups.map((g) => <Field key={g} label={t(`space.${g}`)}>

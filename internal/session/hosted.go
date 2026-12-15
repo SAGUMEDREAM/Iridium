@@ -520,8 +520,7 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 	h.drv.Attach(in.WriteLine, proc)
 	h.caught.Store(true)
 	m.wg.Add(1)
-	go h.loop(proc, pm.OutStart, pm.OutStart, nil)
-	go h.attached(ready)
+	go h.loop(proc, pm.OutStart, pm.OutStart, nil, ready)
 	h.logf("started (%s, process %d)", map[bool]string{true: "resumed", false: "new"}[o.Resume], proc)
 	// Its context begins again from the system prompt (docs/inputs.md "账"): the channels' ledgers
 	// of it are cleared; one that resumed keeping the system prompt it began with (Kept) is told
@@ -589,8 +588,7 @@ func (h *Hosted) adopt() error {
 	h.mu.Unlock()
 	h.drv.Attach(in.WriteLine, pm.Proc)
 	h.m.wg.Add(1)
-	go h.loop(pm.Proc, pm.OutStart, replay, inRep)
-	go h.attached(ready)
+	go h.loop(pm.Proc, pm.OutStart, replay, inRep, ready)
 	h.logf("taken up (process %d)", pm.Proc)
 	return nil
 }
@@ -632,9 +630,14 @@ func (h *Hosted) taskIDsLocked() []string {
 
 // loop feeds the agent's output to the driver as it comes, from outStart; lines before replay
 // an earlier daemon saw. It ends with the process.
-func (h *Hosted) loop(proc int, outStart, replay int64, inRep *hold.InReplay) {
+func (h *Hosted) loop(proc int, outStart, replay int64, inRep *hold.InReplay, ready chan struct{}) {
 	defer h.m.wg.Done()
 	defer inRep.Close()
+	// A driver restoring earlier prompt IDs can report its model before it
+	// has matched all replies. Keep new prompts out of that pending set.
+	if inRep == nil {
+		go h.attached(ready)
+	}
 	tail := hold.NewTail(filepath.Join(h.dir, hold.FileOutLog), outStart, agents.MaxLine)
 	defer tail.Close()
 	feed := func() (int, bool) {
@@ -690,6 +693,9 @@ func (h *Hosted) loop(proc int, outStart, replay int64, inRep *hold.InReplay) {
 		if !caught && readOK && tail.Offset() >= replay {
 			caught = true
 			h.caught.Store(true)
+			if inRep != nil {
+				go h.attached(ready)
+			}
 			h.tellIdle()
 			h.mu.Lock()
 			idle := h.live && h.turn == agent.Idle

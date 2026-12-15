@@ -75,7 +75,24 @@ func TestBindPair(t *testing.T) {
 	if _, err := b.s.gate().SetOwner(pc.ID, b.s.meID()); err != nil {
 		t.Fatal(err)
 	}
-	a.s.readPairPlaces()
+	// Use the same serialized refresh as the running server. Calling the
+	// reader directly could race the refresh started by binding.
+	waitPlaces := func(want int) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			a.s.pairPCs.mu.Lock()
+			n := len(a.s.pairPCs.of[aMe].computers)
+			a.s.pairPCs.mu.Unlock()
+			if n == want {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("A's pair computers: got %d, want %d", n, want)
+			}
+		}
+	}
+	a.s.pairPlacesSoon()
+	waitPlaces(1)
 	o := a.s.webWho(a.s.meID(), meName)
 	got := a.s.pairComputers(o)
 	if len(got) != 1 || got[0].Name != "box@"+a.s.nodeName(b.s.self) {
@@ -98,17 +115,7 @@ func TestBindPair(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.s.placesChanged(pc2.ID)
-	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		a.s.pairPCs.mu.Lock()
-		n := len(a.s.pairPCs.of[aMe].computers)
-		a.s.pairPCs.mu.Unlock()
-		if n == 2 {
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatalf("A's pair computers not read again: %d", n)
-		}
-	}
+	waitPlaces(2)
 	// Named at A: marked at B too, by A's channel as B keys it; read at A, the mark goes.
 	a.s.tellPair(aMe, "ch1", api.PeerBind{Op: "at", Seq: 3})
 	key := a.s.self + "/ch1"

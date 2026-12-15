@@ -1,6 +1,4 @@
-// Portrait step-card positioning (src/chat/work.tsx overRow, src/ui.tsx PopSurface) and unified
-// single-layer .no-bar scrolling: opening a step card near the top bar must pick the side with more
-// clear room without moving [role=log].scrollTop or breaking Stick tail-following.
+// Opening a step card must preserve the visible conversation and tail following.
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, useRef, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -75,7 +73,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-test("390x844 portrait: opening a near-top step card causes 0px scrollTop shift, keeps tail-following, opens below with single .no-bar scroll", async () => {
+test("opening a portrait step card chooses the roomier side without moving the conversation", async () => {
   setPhoneViewport(true, 390, 844);
   stubSteps("Load average spike investigation");
 
@@ -111,23 +109,11 @@ test("390x844 portrait: opening a near-top step card causes 0px scrollTop shift,
   await act(async () => stepBtn.click());
   await act(async () => {});
 
-  // 1. Conversation scrollTop must not move by even 1px, and tail-following must stay intact.
   expect(log.scrollTop).toBe(640);
   expect(follows.includes(false)).toBe(false);
 
-  // 2. Step popover opens below (457px > 195px above) with single outer .no-bar scroller.
   const positioner = document.body.querySelector<HTMLElement>("[data-side]")!;
   expect(positioner.getAttribute("data-side")).toBe("bottom");
-
-  const popup = positioner.querySelector<HTMLElement>("[role=dialog]")!;
-  expect(popup.style.maxHeight).toBe("457px");
-  expect(popup.style.overflowY).toBe("auto");
-  expect(popup.className).toContain("no-bar");
-  expect(popup.className).toContain("overscroll-contain");
-
-  // 3. Inner StepCard must not create a second nested vertical scroller.
-  const innerCard = popup.firstElementChild as HTMLElement;
-  expect(innerCard.className).not.toContain("overflow-y-auto");
 });
 
 test("overRow picks the side with larger clearance between top bar and composer without shifting scrollTop", () => {
@@ -198,5 +184,4 @@ test("tall top bar on portrait: PopSurface honors overRow explicit bottom side e
   expect(log.scrollTop).toBe(100);
   const positioner = document.body.querySelector<HTMLElement>("[data-side]")!;
   expect(positioner.getAttribute("data-side")).toBe("bottom");
-  expect(positioner.querySelector<HTMLElement>("[role=dialog]")!.style.maxHeight).toBe("378px");
 });

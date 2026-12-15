@@ -20,6 +20,7 @@ export const zh = {
   "space.keep": "保留最近备份数",
   "space.all": "全部",
   "space.records": "本机会话目录",
+  "space.output": "其中托管输出日志",
   "space.active": "运行或未归档",
   "space.archived": "已归档",
   "space.cache": "可清理文件",

@@ -51,9 +51,12 @@ function CodeBlock({ className, children }: ComponentProps<"code"> & ExtraProps)
   useEffect(() => {
     if (mermaid) wantDiagrams();
   }, [mermaid]);
+  // Replacing thousands of highlight spans on every typed character stalls scrolling.
+  // Long fences keep streaming as text; closing the fence highlights it once.
+  const deferColor = incomplete && code.length > 4096;
   const source = (
     <pre className="overflow-x-auto py-2.5 pr-10 pl-3 whitespace-pre">
-      <code><Code text={code} lang={lang} /></code>
+      <code><Code text={code} lang={deferColor ? undefined : lang} /></code>
     </pre>
   );
   return (

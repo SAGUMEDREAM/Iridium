@@ -156,10 +156,8 @@ type sideInput struct {
 }
 
 func (s *Server) sideInput() sideInput {
-	in := sideInput{nodeName: s.ownName(), list: s.m.Listed(), byID: map[string]api.Session{}, faces: s.facesNow(), ws: map[int64]string{}}
-	for _, x := range in.list {
-		in.byID[x.ID] = x
-	}
+	in := sideInput{nodeName: s.ownName(), list: s.m.Listed(), faces: s.facesNow(), ws: map[int64]string{}}
+	in.byID = mapOf(in.list)
 	if s.far != nil {
 		in.far = s.far.FarStates()
 	}
@@ -356,7 +354,7 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 		}
 		return false
 	}
-	unread := s.unreadIn(p, mapOf(in.list))
+	unread := s.unreadIn(p, in.byID)
 	ats := s.atsOf(p)
 	seen := func(id string) bool { return t.rows[id] && s.seenBy(c, in.byID[id]) }
 	originOwned := func(n api.Need) bool {

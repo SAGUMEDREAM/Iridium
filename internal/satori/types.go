@@ -52,7 +52,8 @@ type Identify struct {
 	// Live: Iridium's own: the connection takes an agent's message as it is written
 	// (message-created as it begins, message-updated as it grows and as its work goes on:
 	// docs/next/ui.md) in place of message-created once it is whole.
-	Live bool `json:"_live,omitempty"`
+	Live   bool `json:"_live,omitempty"`
+	Deltas bool `json:"_deltas,omitempty"`
 }
 
 // Watch replaces the stream's keys. Keys present in both sets stay subscribed.
@@ -176,6 +177,7 @@ type Button struct {
 
 // Event is an EVENT's body.
 type Event struct {
+	AppendTo  int64        `json:"_append_to,omitempty"` // Link only: SN of the preceding content
 	Audience  *Audience    `json:"_audience,omitempty"`
 	SN        int64        `json:"sn"`
 	Type      string       `json:"type"`

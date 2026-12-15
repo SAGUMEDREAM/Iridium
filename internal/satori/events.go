@@ -369,9 +369,10 @@ type conn struct {
 	own bool
 	// peer: another Iridium linked here (Peers): each event once, as the app, not once a login
 	// (its logins are its agents and people, docs/link.md "重新设计"); its users' IDs whole.
-	peer bool
-	sns  map[string]int64
-	next int64
+	peer     bool
+	prefixes *LivePrefixes
+	sns      map[string]int64
+	next     int64
 }
 
 func (cn *conn) send(ctx context.Context, op int, body any) error {
@@ -485,6 +486,9 @@ func (s *Service) serveEvents(w http.ResponseWriter, r *http.Request) {
 	cn.own = s.own(c)
 	if p, ok := s.b.(Peers); ok && !c.Only {
 		cn.peer = p.Peer(c.App)
+		if cn.peer && id.Live && id.Deltas {
+			cn.prefixes = &LivePrefixes{}
+		}
 	}
 	if c.Only {
 		cn.only = c.Login
@@ -580,6 +584,9 @@ func (s *Service) deliver(ctx context.Context, cancel func(), cn *conn, done int
 						return true
 					}
 					ev.SN = sn
+					if cn.prefixes != nil {
+						ev = cn.prefixes.compact(ev, e.passing)
+					}
 					if err := cn.send(ctx, OpEvent, ev); err != nil {
 						return false
 					}

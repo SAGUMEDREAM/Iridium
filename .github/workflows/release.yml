@@ -61,12 +61,39 @@ jobs:
           echo "from=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --match 'b.*' --exclude 'v*-*' HEAD^ || true)" >>"$GITHUB_OUTPUT"
 
   check:
-    needs: version
-    if: needs.version.outputs.version != ''
     uses: ./.github/workflows/check.yml
+    with:
+      save-cache: ${{ github.ref_type == 'branch' }}
+      build-web: false
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: build frontends
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npm run build:app
+      - run: tar -cf frontend.tar internal/webui/dist internal/desktop/assets/ui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend
+          path: frontend.tar
+          compression-level: 0
+          retention-days: 1
 
   build:
-    needs: version
+    needs: [version, frontend]
     if: needs.version.outputs.version != ''
     strategy:
       matrix:
@@ -76,11 +103,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -92,12 +114,10 @@ jobs:
             ~/go/pkg/mod
           key: go-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: go-${{ runner.os }}-
-      - name: web
-        working-directory: web
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
-          npm run build:app
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend
+      - run: tar -xf frontend.tar
       - name: build
         env:
           VERSION: ${{ needs.version.outputs.version }}

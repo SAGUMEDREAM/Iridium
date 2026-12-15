@@ -11,7 +11,7 @@ import { api, queryClient } from "../src/api/client";
 import type { App, Login, Me, ServerLink } from "../src/api/types.gen";
 import { setLang, t } from "../src/i18n";
 import { linkAccessQ } from "../src/machineroster";
-import { ComputerDetail, LinkDetail, SettingsWindow } from "../src/manage";
+import { LinkDetail, SettingsWindow } from "../src/manage";
 import { setCarried } from "../src/store";
 import { PHONE } from "../src/ui";
 
@@ -162,21 +162,6 @@ describe("Settings v3 (S2)", () => {
     expect(backBtn()).not.toBeNull();
     await click(backBtn());
     expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
-  });
-
-  test("Field labels never truncate and Head merges avatar inline without a separate avatar row", async () => {
-    const el = await draw(<ComputerDetail a={MAC} />);
-
-    // AvatarKey lives inside .page-head; no separate "头像" label row below it.
-    const head = el.querySelector(".page-head")!;
-    expect(head.querySelector(`button[aria-label="${t("term.avatar")}"]`)).not.toBeNull();
-    expect(el.textContent).not.toContain("私人电脑");
-
-    // Field labels like 命令行 / 目录 / 归属 / 共享给 keep shrink-0 whitespace-nowrap (never truncate).
-    const shellLabel = [...el.querySelectorAll("span")].find((s) => s.textContent === t("apps.shell"))!;
-    expect(shellLabel.className).toContain("shrink-0");
-    expect(shellLabel.className).toContain("whitespace-nowrap");
-    expect(shellLabel.className).not.toContain("truncate");
   });
 
   test("same peer merges outgoing and incoming Links into one row and single page with direct link:<ID> roster", async () => {

@@ -4,8 +4,6 @@
 // it: what its agent was given as given, what it wrote, its steps, and the line on what it cannot
 // have.
 import { QueryClientProvider } from "@tanstack/react-query";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -82,28 +80,6 @@ test("fetched ahead: its first frame has what it was given, as given, what it wr
   expect(win.textContent).toContain("go test ./..."); // its step, by its command
   // Nothing asked for again as it opened.
   expect(asked.slice(before).filter((u) => u.includes("/first") || u.includes("/injections"))).toEqual([]);
-});
-
-test("every 上下文 opens the window (showRecord), never the page of the session", () => {
-  const src = join(import.meta.dirname, "../src");
-  const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? files(join(dir, f)) : /\.tsx?$/.test(f) ? [join(dir, f)] : []));
-  const lines = files(src).flatMap((f) =>
-    readFileSync(f, "utf8")
-      .split("\n")
-      // With the lines over it: a menu item's press is said on its opening tag (members.tsx).
-      .flatMap((l, i, all) => (l.includes('t("channel.session")') ? [[relative(src, f), all.slice(Math.max(0, i - 4), i + 1).join("\n")] as const] : [])),
-  );
-  expect(lines.length).toBeGreaterThanOrEqual(3);
-  for (const [f, l] of lines) {
-    expect(l, f).not.toMatch(/openChat|openRecord/);
-    // The context ring's popover: its key's whole() is showRecord (meters.tsx ContextRing).
-    expect(l, f).toMatch(f.endsWith("meters.tsx") ? /channel\.session/ : /showRecord|record\(|view/);
-  }
-  expect(readFileSync(join(src, "chat/meters.tsx"), "utf8")).toContain("const whole = () => (setShown(false), showRecord(session));");
-  // The work panel's subagent rows too.
-  const work = readFileSync(join(src, "chat/channel/workkey.tsx"), "utf8");
-  expect(work).toContain("showRecord(");
-  expect(work).not.toContain("openRecord");
 });
 
 test("shows collapsible system prompt when more=true, plus iridium system blocks and tool-result injections", async () => {

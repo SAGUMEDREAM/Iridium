@@ -91,6 +91,7 @@ async function serve(e, r, key, cat) {
   }
   const isImageFile = cat !== "file-image" || /^image\//i.test(res.headers.get("content-type") || "");
   if (c && isImageFile && res.status === 200 && res.type === "basic" && !/no-store/i.test(res.headers.get("cache-control") || "")) {
+    if (cat === "file-image" && Number(res.headers.get("content-length")) > MAX_INLINE_IMAGE_BYTES) return res;
     e.waitUntil(keep(c, key, res.clone(), cat === "file-image" ? "image" : cat, cat === "file-image"));
   }
   return res;
@@ -113,10 +114,29 @@ function db() {
 }
 const done = (t) => new Promise((resolve, reject) => ((t.oncomplete = () => resolve()), (t.onerror = t.onabort = () => reject(t.error))));
 
+// The length can be absent or refer to compressed bytes. Stop reading the
+// cache branch as soon as it exceeds the limit without waiting for the page.
+async function inlineBlob(res) {
+  if (!res.body) return null;
+  const reader = res.body.getReader();
+  const parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return new Blob(parts);
+    size += value.byteLength;
+    if (size > MAX_INLINE_IMAGE_BYTES) {
+      void reader.cancel().catch(() => {});
+      return null;
+    }
+    parts.push(value);
+  }
+}
+
 async function keep(c, key, res, cat, capSize) {
   try {
-    const body = await res.blob();
-    if (capSize && body.size > MAX_INLINE_IMAGE_BYTES) return;
+    const body = capSize ? await inlineBlob(res) : await res.blob();
+    if (!body) return;
     await c.put(key, new Response(body, { status: 200, headers: res.headers }));
     const t = (await db()).transaction("entries", "readwrite");
     t.objectStore("entries").put({ key, cat, size: body.size, used: Date.now() });

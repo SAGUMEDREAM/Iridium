@@ -98,3 +98,44 @@ func TestEventShape(t *testing.T) {
 		t.Errorf("Iridium's own list: %+v", page.Data)
 	}
 }
+
+// A Link opts into deltas on each connection. An edit that replaces text
+// and the final message are self-contained, even if earlier edits were compact.
+func TestLiveLinkEdits(t *testing.T) {
+	r := newRig(t)
+	r.channel("s1")
+	r.f.peers = map[string]bool{"app1": true}
+	w := r.dial(nil)
+	w.send(OpIdentify, Identify{Token: "ir_good", Live: true, Deltas: true})
+	w.want(OpReady, nil)
+	m, err := r.s.log.Begin("s1", "ag", "a", true, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prefixes LivePrefixes
+	edit := func(text string, writing, delta bool) {
+		t.Helper()
+		m.Text, m.D.Writing = text, writing
+		r.s.Live("message-updated", m, writing, "")
+		var ev Event
+		w.want(OpEvent, &ev)
+		if ev.Message == nil || (ev.AppendTo != 0) != delta {
+			t.Fatalf("edit: %+v", ev)
+		}
+		if delta {
+			var fresh LivePrefixes
+			if fresh.Expand(&ev) == nil {
+				t.Fatal("accepted an edit without its base")
+			}
+		}
+		if err := prefixes.Expand(&ev); err != nil || ev.Message.Content != text {
+			t.Fatalf("expanded %q, want %q: %v", ev.Message.Content, text, err)
+		}
+	}
+	first := strings.Repeat("消息", 32)
+	edit(first, true, false)
+	edit(first+"🌳", true, true)
+	edit(first+"🌳abc", true, true)
+	edit(first+"改", true, false)
+	edit(first+"改好", false, false)
+}

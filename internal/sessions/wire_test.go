@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/version"
 )
 
@@ -119,5 +121,62 @@ func TestWSRefusedOld(t *testing.T) {
 	}
 	if _, err := a.Read(ctx); !errors.Is(err, ErrHereOld) {
 		t.Fatalf("refused as older: %v", err)
+	}
+}
+
+// The same file RPCs, including the checksum on upload, work across both
+// a negotiated socket and an older endpoint that only speaks JSON.
+func TestFileRPCWire(t *testing.T) {
+	for _, protocol := range []string{"", BinaryProtocol} {
+		t.Run("protocol="+protocol, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			data := bytes.Repeat([]byte{0, 255, 128, 1, 2}, 24001)
+			local := &mem{file: data}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var opts websocket.AcceptOptions
+				if protocol != "" {
+					opts.Subprotocols = []string{protocol}
+				}
+				conn, err := websocket.Accept(w, r, &opts)
+				if err != nil {
+					return
+				}
+				defer conn.CloseNow()
+				conn.SetReadLimit(64 << 20)
+				_ = Serve(ctx, NewWS(conn), local, NewFeed(&fake{}), hub.New(), peer{owns: map[string]bool{"s1": true}}, nodeA, t.Logf)
+			}))
+			defer srv.Close()
+			conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), &websocket.DialOptions{Subprotocols: []string{BinaryProtocol}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.CloseNow()
+			conn.SetReadLimit(64 << 20)
+			if conn.Subprotocol() != protocol {
+				t.Fatal("unexpected protocol", conn.Subprotocol())
+			}
+			remote := NewRemote("app")
+			remote.Node = nodeB
+			ready := make(chan struct{})
+			remote.OnConnect = func() { close(ready) }
+			done := make(chan error, 1)
+			go func() { done <- remote.Attach(ctx, NewWS(conn)) }()
+			select {
+			case err := <-done:
+				t.Fatal(err)
+			case <-ready:
+			}
+			_, got, err := remote.FileRead(ctx, "s1", "r", 0, MaxFolderRead)
+			if err != nil || !bytes.Equal(data, got) {
+				t.Fatalf("read %d bytes: %v", len(got), err)
+			}
+			f, err := PutFile(ctx, remote, "s1", "copy", bytes.NewReader(got), int64(len(got)))
+			if err != nil || f.Size != int64(len(data)) {
+				t.Fatalf("write: %+v %v", f, err)
+			}
+			cancel()
+			<-done
+		})
 	}
 }

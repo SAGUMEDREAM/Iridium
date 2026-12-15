@@ -86,51 +86,35 @@ func (h *Hub) Get(key string) []byte {
 // Draft appends text to draft n of session's agent process proc, for the streams that want the
 // session ("session:<id>").
 func (h *Hub) Draft(session string, proc, n int, text string) {
-	key := "session:" + session
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for s := range h.subs {
-		if s.wants[key] {
-			s.draft(api.DraftEvent{Session: session, Proc: proc, N: n, Text: text})
-		}
-	}
+	h.PushDraft(api.DraftEvent{Session: session, Proc: proc, N: n, Text: text})
 }
 
 // DraftTool appends text, a piece of its input's JSON, to draft n of session's process proc, the
 // tool call id, name being written (text "" as it starts). Every piece says its call: a stream
 // opened mid-call, or a chat opened then, would take the rest for the agent's words.
 func (h *Hub) DraftTool(session string, proc, n int, id, name, text string) {
-	key := "session:" + session
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for s := range h.subs {
-		if s.wants[key] {
-			s.draft(api.DraftEvent{Session: session, Proc: proc, N: n, Text: text, Tool: &api.DraftTool{ID: id, Name: name}})
-		}
-	}
+	h.PushDraft(api.DraftEvent{Session: session, Proc: proc, N: n, Text: text, Tool: &api.DraftTool{ID: id, Name: name}})
 }
 
 // Think appends text to stretch n of what session's agent process proc is thinking, begun at at
 // (ms), for the streams that want the session (api.DraftEvent Thinking).
 func (h *Hub) Think(session string, proc, n int, at int64, text string) {
-	key := "session:" + session
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for s := range h.subs {
-		if s.wants[key] {
-			s.draft(api.DraftEvent{Session: session, Proc: proc, N: n, Text: text, Thinking: true, At: at})
-		}
-	}
+	h.PushDraft(api.DraftEvent{Session: session, Proc: proc, N: n, Text: text, Thinking: true, At: at})
 }
 
 // Seal says draft n of session's process proc is whole: no more text comes to it.
 func (h *Hub) Seal(session string, proc, n int) {
-	key := "session:" + session
+	h.PushDraft(api.DraftEvent{Session: session, Proc: proc, N: n, Done: true})
+}
+
+// PushDraft publishes a complete delta. A Link may deliver the last text and its seal together.
+func (h *Hub) PushDraft(d api.DraftEvent) {
+	key := "session:" + d.Session
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for s := range h.subs {
 		if s.wants[key] {
-			s.draft(api.DraftEvent{Session: session, Proc: proc, N: n, Done: true})
+			s.draft(d)
 		}
 	}
 }

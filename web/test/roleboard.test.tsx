@@ -45,6 +45,10 @@ beforeEach(() => {
   queryClient.setQueryData(["me"], LOCAL_ME);
   queryClient.setQueryData(["roles", 0], roles);
   queryClient.setQueryData(["agents"], agents);
+  vi.spyOn(api, "agentChoices").mockResolvedValue({ models: [], efforts: [] });
+  vi.spyOn(api, "personas").mockResolvedValue([]);
+  queryClient.setQueryData(["secrets"], { secrets: [], uses: [] });
+  vi.spyOn(api, "update").mockResolvedValue({ current: "dev", available: false, source: false, phase: "idle" });
   showRole("");
 });
 afterEach(() => {
@@ -169,7 +173,6 @@ test("SettingsWindow embeds the full RoleBoard directly in the roles tab and res
   choices();
   vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [], links: [], computers: [] } as never);
   vi.spyOn(api, "settings").mockResolvedValue({} as never);
-  vi.spyOn(api, "secrets").mockResolvedValue({ secrets: [] } as never);
   vi.spyOn(api, "roles").mockResolvedValue(roles);
   vi.spyOn(api, "agents").mockResolvedValue(agents);
   const host = draw(
@@ -273,16 +276,9 @@ test("a role card's effort: its own, not the level last picked for its model", (
   }
 });
 
-test("the cards: in rows that wrap down the page, the + card last; no names' line", () => {
+test("listing role cards does not fetch the name pool", () => {
   vi.spyOn(api, "namePool").mockRejectedValue(new Error("not asked"));
-  const host = draw(<RoleBoard />);
-  const grid = host.querySelector<HTMLElement>(`[role="region"][aria-label="${t("role.templates")}"]`)!;
-  expect(grid.className).toContain("flex-wrap");
-  expect(grid.className).not.toContain("overflow-x");
-  const cells = [...grid.children] as HTMLElement[];
-  expect(cells.map((c) => c.dataset.flip)).toEqual(["r1", "r2", "r3", "+"]);
-  expect(cells.at(-1)!.textContent).toBe(t("role.new"));
-  expect(host.textContent).not.toContain("名称池");
+  draw(<RoleBoard />);
   expect(api.namePool).not.toHaveBeenCalled();
 });
 

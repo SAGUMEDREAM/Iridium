@@ -437,6 +437,11 @@ func TestWorkAcrossRestart(t *testing.T) {
 	}
 	// Over: closed with it, nothing left to work for.
 	r.Watch(session.Notice{Session: "s", Kind: session.NoticeTurnEnd, Turn: "R1"})
+	// Relay settlement is asynchronous. An old call can still receive its
+	// final answer but must no longer route new requests after the end.
+	if c, ok := r.WorkChannel("s"); ok {
+		t.Fatalf("still working for %+v after turn end", c)
+	}
 	r.Ended("s", "R1", nil, false)
 	if c, ok := r.WorkChannel("s"); ok {
 		t.Fatalf("at rest: %+v", c)

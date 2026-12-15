@@ -871,7 +871,7 @@ func (m *Manager) list(ctx context.Context, agentsOnly bool) ([]api.Session, err
 	}
 	// And the channels (SetChannels).
 	if !agentsOnly {
-		found = append(found, m.channels()...)
+		found = append(found, m.channels(over)...)
 	}
 	for _, s := range found {
 		if agentsOnly && (s.Subagent || s.Channel) {

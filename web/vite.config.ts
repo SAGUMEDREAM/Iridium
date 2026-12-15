@@ -4,18 +4,14 @@
 // afresh, each script, style and WebAssembly module stored only as its brotli (x.br).
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { brotliCompressSync, constants } from "node:zlib";
+import { precompress } from "./precompress.ts";
 import { defineConfig, type Plugin } from "vite";
 
 /** A package's module, or a bundler's helper: what goes in the libraries' files, apart from ours. Not
  *  the icons: which of them a part uses changes with our code, and would rename the libraries' files. */
 const LIB = /node_modules(?!\/lucide-react\/)|^\0/;
 
-/** Each script, style and WebAssembly file (apart from index.html, which internal/webui writes ir-node
- *  into) is replaced by its brotli (x.br) at the highest level; internal/webui serves it straight to
- *  browsers and transcodes on demand for plain-HTTP clients that do not take br. */
 /** @jsquash/webp checks wasm-feature-detect simd() and falls back to ./codec/enc/webp_enc.js;
  *  fixed-width WebAssembly SIMD is Baseline across all engines Iridium runs on, so point that
  *  branch to webp_enc_simd.js and omit the unreachable non-SIMD JS + WASM copy. */
@@ -28,21 +24,6 @@ function simdOnlyWebp(): Plugin {
         return join(dirname(importer), "codec/enc/webp_enc_simd.js");
       }
       return null;
-    },
-  };
-}
-
-function precompress(): Plugin {
-  return {
-    name: "iridium-precompress",
-    apply: "build",
-    writeBundle({ dir }, bundle) {
-      for (const name of Object.keys(bundle).filter((f) => f !== "index.html" && /\.(js|css|html|svg|webmanifest|wasm)$/.test(f))) {
-        const file = join(dir!, name);
-        const raw = readFileSync(file);
-        writeFileSync(`${file}.br`, brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }));
-        unlinkSync(file);
-      }
     },
   };
 }

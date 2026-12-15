@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
+	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/harness"
@@ -217,6 +218,11 @@ func (h *Hosted) writeLine(ctx context.Context, in store.Input, line assemble.In
 	select {
 	case <-ready:
 	case <-time.After(5 * time.Second):
+		// Quota is optional. An unfinished replay is not: interleaving a
+		// new prompt could merge the last recorded reply with the next.
+		if info, ok := agents.Get(h.meta.Agent); ok && info.Caps.ReplayInput && !h.caught.Load() {
+			return context.DeadlineExceeded
+		}
 	case <-ctx.Done():
 		return ctx.Err()
 	}
