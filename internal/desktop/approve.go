@@ -88,6 +88,7 @@ type approvalQueue struct {
 	serial       int
 	busy, failed bool
 	replies      replyQueue
+	detail       detailPane // the card's whole, beside it (noticedetail.go)
 }
 
 // note replaces one server's snapshot without disturbing the order of other servers.
@@ -196,9 +197,15 @@ func (u *ui) applyReminderPolicy(c Config) {
 }
 
 func approveWindowOpts(x, y int) mygo.WindowOptions {
+	return cornerWindowOpts("/#notice", x, y, approveW, approveH)
+}
+
+// cornerWindowOpts is a small window of the app's own page at hash: the corner card's and the
+// detail's beside it, framed alike.
+func cornerWindowOpts(hash string, x, y, w, h int) mygo.WindowOptions {
 	return mygo.WindowOptions{
-		Title: "Iridium", URL: themed("/#notice"), Page: pageOptions("", "", 0),
-		Width: approveW, Height: approveH, X: x, Y: y,
+		Title: "Iridium", URL: themed(hash), Page: pageOptions("", "", 0),
+		Width: w, Height: h, X: x, Y: y,
 		Hidden: true, DisableResize: true, AlwaysOnTop: true, DisableMaximize: true, DisableMinimize: true,
 		Frameless: true, CornerRadius: 12, AutoHideMenuBar: true,
 	}
@@ -210,6 +217,7 @@ func (u *ui) refreshApprovalWindow() {
 	q := &u.approving
 	card, n := q.front()
 	if n == 0 {
+		u.closeDetail()
 		if q.win != nil {
 			q.win.Close()
 		}
@@ -219,6 +227,11 @@ func (u *ui) refreshApprovalWindow() {
 		q.serial++
 		q.shown, q.busy, q.failed = card.key, false, false
 	}
+	if q.detail.win != nil && q.detail.key != card.key {
+		u.closeDetail()
+	}
+	// Its detail fetched as it comes up, so that pressed it opens whole.
+	u.detailAhead(card)
 	if q.win == nil {
 		x, y := approveCorner(approveW, approveH)
 		win := mygo.NewWindow(approveWindowOpts(x, y))
@@ -236,6 +249,7 @@ func (u *ui) refreshApprovalWindow() {
 		win.OnClosed(func() {
 			expiry.Stop()
 			if q.win == win {
+				u.closeDetail()
 				q.dismiss(q.shown)
 				q.win, q.shown = nil, requestKey{}
 				go mygo.RunOnMain(u.refreshApprovalWindow)
@@ -284,16 +298,15 @@ func (u *ui) noticeAction(p *mygo.Page, raw string) {
 			if !q.win.IsVisible() {
 				q.win.ShowInactive()
 			}
-		case "open", "dismiss":
+		case "ahead":
+			u.detailAhead(card)
+		case "detail":
+			u.openDetail(card)
+		case "open":
+			u.noticeOpen(card)
+		case "dismiss":
 			q.dismiss(card.key)
 			u.refreshApprovalWindow()
-			if a.Op == "open" {
-				if card.Waiting {
-					go u.openRow(card.key.server, card.Row.ID, "")
-				} else {
-					go u.openRequest(card.request)
-				}
-			}
 		case "allow", "deny":
 			if q.busy || !card.Quick {
 				return
@@ -310,6 +323,18 @@ func (u *ui) noticeAction(p *mygo.Page, raw string) {
 			})
 		}
 	})
+}
+
+// noticeOpen retires the card and opens what it is about: its channel, or the server's page of
+// requests.
+func (u *ui) noticeOpen(card cornerCard) {
+	u.approving.dismiss(card.key)
+	u.refreshApprovalWindow()
+	if card.Waiting {
+		go u.openRow(card.key.server, card.Row.ID, "")
+	} else {
+		go u.openRequest(card.request)
+	}
 }
 
 // approveCorner places a w by h window in the notification corner of the primary display work area.

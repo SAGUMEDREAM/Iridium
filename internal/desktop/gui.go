@@ -766,7 +766,7 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 	}
 }
 
-// local answers the app's own pages (web/src/appwin: who, add, ask, hub, notice).
+// local answers the app's own pages (web/src/appwin: who, add, ask, hub, notice, detail).
 func (u *ui) local(p *mygo.Page, verb, arg string) {
 	state := u.pageState
 	switch verb {
@@ -781,6 +781,8 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 		u.hubAsk(p, arg)
 	case "notice":
 		u.noticeAction(p, arg)
+	case "detail":
+		u.detailAction(p, arg)
 	case "hidelocal":
 		// AddField's "添加此电脑" key brings this computer back into the rail.
 		u.hideLocal(arg == "on")
