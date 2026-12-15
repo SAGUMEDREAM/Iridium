@@ -130,7 +130,7 @@ func TestPostBehindProgress(t *testing.T) {
 
 // An agent's last words in its turn are given to the agent its status tag names, whatever its wake
 // list (passOn; docs/channels.md "唤醒"), under the sender's nick, with the text of its entry for
-// the sender if it has one; an inline <at> of it wakes nobody.
+// the sender if it has one. An inline mention also wakes its target.
 func TestSaidPassesOn(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 1, "a", "b", "c")
@@ -143,7 +143,7 @@ func TestSaidPassesOn(t *testing.T) {
 	}
 	g.called("a", "t1", "c1", 1)
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
-	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: "<at name=\"c\"/> your turn\n<at name=\"b\" wait=\"your turn\"/>"})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: "<at name=\"c\"/> your turn <at name=\"b\"/>\n<at name=\"b\" wait=\"your turn\"/>"})
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
 	g.wait("b given a's words", func() bool { return len(g.ss.given("b")) == 1 })
 	got := g.ss.given("b")[0]
@@ -152,16 +152,14 @@ func TestSaidPassesOn(t *testing.T) {
 	}
 	// The run counts it once Deliver finishes Chain.pass after SendAs returns.
 	g.wait("b's place in the run", func() bool { return g.r.Chain.Of("c1", "b").Hop == 1 })
-	if n := len(g.ss.given("c")); n != 0 {
-		t.Errorf("c, named inline, given %d", n)
-	}
+	g.wait("c named inline", func() bool { return len(g.ss.given("c")) == 1 })
 	// c the target, not listing a: woken all the same, with no entry's text.
 	g.called("a", "t2", "c1", 1)
 	g.notice("a", "t2", session.Notice{Kind: session.NoticeTurnStart})
 	g.notice("a", "t2", session.Notice{Kind: session.NoticeMessage, Text: "yours\n<at name=\"c\" wait=\"yours\"/>"})
 	g.notice("a", "t2", session.Notice{Kind: session.NoticeTurnEnd})
-	g.wait("c given a's words", func() bool { return len(g.ss.given("c")) == 1 })
-	if got := g.ss.given("c")[0]; !strings.Contains(got.text, "yours") || strings.Contains(got.text, "[woken]") {
+	g.wait("c given a's words", func() bool { return len(g.ss.given("c")) == 2 })
+	if got := g.ss.given("c")[1]; !strings.Contains(got.text, "yours") || strings.Contains(got.text, "[woken]") {
 		t.Fatalf("given to c: %+v", got)
 	}
 }

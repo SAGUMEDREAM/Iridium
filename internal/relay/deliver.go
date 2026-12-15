@@ -70,7 +70,13 @@ var ErrNoMention = errors.New("no such member")
 // alone, nobody is woken. limit: someone was to be woken and nobody is, for the limit reached (0:
 // none was).
 func (r *Relay) Wakes(text string, from deliver.From, l Link, list []deliver.Agent) (wake, named []string, texts map[string][]api.Trigger, limit int) {
-	d := deliver.Route(text, r.named(text, from.Session == "", list), from, list)
+	return r.wakes(text, from, l, list, nil)
+}
+
+// Route inline mentions and handoffs together so each target is called once.
+func (r *Relay) wakes(text string, from deliver.From, l Link, list []deliver.Agent, handoffs []string) (wake, named []string, texts map[string][]api.Trigger, limit int) {
+	mentions := r.named(text, from.Session == "" && !ident.IsAgent(from.Member), list)
+	d := deliver.Route(text, append(mentions, handoffs...), from, list)
 	// A person's words that name a person and no agent are said to that person: no agent's
 	// subscription wakes it (kumo, 2026-12-07: "@麻婆豆腐 …" woke the agent that hears kumo).
 	if from.Session == "" && !from.Quiet && len(d.Named) == 0 && len(d.Wake) > 0 && r.host.NamesPerson(text) {

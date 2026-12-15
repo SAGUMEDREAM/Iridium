@@ -38,8 +38,7 @@ func TestSubscriptions(t *testing.T) {
 	l.waitSaid("web", ch, "event:", "定时", "@greeter")
 	l.waitSaid("web", ch, "@greeter ", "[woken: at ", "] tick")
 
-	// Two agents listing each other: kept, each as set (an agent wakes another only by its status
-	// tag's target, where that one lists it).
+	// Listing each other alone does not start a conversation.
 	l.idle(greeter)
 	l.idle(first)
 	on := onFrom(ident.AgentOf(l.s.self, first))

@@ -21,6 +21,58 @@ import (
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
+// validateWake checks explicit sender choices before creating a session or changing a nick.
+// A hosted agent's member ID belongs to this channel's node, not its executor.
+func (s *Server) validateWake(ch string, on []api.Trigger) error {
+	var people map[string]bool
+	for i, tr := range on {
+		if tr.Message == nil {
+			continue
+		}
+		for _, raw := range tr.Message.From {
+			id, err := s.parseID(raw)
+			if err != nil {
+				return err
+			}
+			switch {
+			case id == ident.Everyone, id == ident.AnyAgent:
+				continue
+			case ident.IsAgent(id):
+				if session, ok := s.sessionOf(id); ok && s.ch.In(ch, session) {
+					continue
+				}
+			case ident.KindOf(id) == ident.Script:
+				node, name, _ := ident.ScriptName(id)
+				if _, ok, err := s.st.Script(ch, name); err != nil {
+					return err
+				} else if ok && node == s.self {
+					continue
+				}
+			default:
+				// Include people on Links sharing this group, just as the wake menu does.
+				if people == nil {
+					apps, logins, err := s.peopleOf(ch)
+					if err != nil {
+						return err
+					}
+					people = make(map[string]bool)
+					for _, a := range apps {
+						people[a.Member] = a.Whole
+					}
+					for _, l := range logins {
+						people[l.Member] = true
+					}
+				}
+				if people[id] {
+					continue
+				}
+			}
+			return fmt.Errorf("%w[%d].message.from: %q is not a member of this channel", channel.ErrOn, i, id)
+		}
+	}
+	return nil
+}
+
 // makerOn is what wakes agent id brought into a channel by c, where nothing else is said
 // (docs/channels.md "唤醒"): the words of the person who brought it in, its login (an agent's
 // ir: its turn's login), and, brought in by an agent, that agent's status tag naming it. The
@@ -166,7 +218,7 @@ func (s *Server) cronAgents(at time.Time) {
 
 // loops are the rings of channel ch's subscriptions through a command (warnings, a line each),
 // those through member first: a script that names an agent whose words run it… Each goes round
-// till MaxHops in a row. An agent wakes another only by its status tag's target, not by its on.
+// till MaxHops in a row. Agents wake each other by explicit mentions or handoffs.
 func (s *Server) loops(ch, member string) []string {
 	ms, err := s.ch.Named(ch)
 	if err != nil {

@@ -90,10 +90,10 @@ export type EventWords = Record<"join" | "leave" | "rename" | "recv" | "on" | "w
  *  (the host's as Iridium); "" no one. */
 export const eventBy = (e: ChEvent, by?: string) => by || (e.by === "主机" || e.by === "本机" ? "Iridium" : (e.by ?? ""));
 
-/** Whether event e was done by the member it is of (an agent joining, leaving or renaming itself). */
+/** Compare names only for older events that lack a full member or actor ID. */
 export const eventSelf = (e: ChEvent, by?: string, byID?: string) =>
-  (e.type === "rename" || e.type === "join" || e.type === "leave") &&
-  ((!!e.member && !!byID && byID === e.member) || (!!e.nick && !!by && by === e.nick));
+  (e.type === "rename" || e.type === "join" || e.type === "leave" || e.type === "wake" || e.type === "on" || e.type === "recv") &&
+  (e.member && byID ? byID === e.member : !!e.nick && !!by && by === e.nick);
 
 /** An event as the pieces of its line, in the page's words; none for one not known (its message's
  *  own text is shown then). by: who did it (its message's author), by name; byID: its full ID. */

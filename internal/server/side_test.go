@@ -859,13 +859,13 @@ func TestAtWaitAgentHandoffAndButtons(t *testing.T) {
 	}, &ms)
 	agGamma := ms.Members[len(ms.Members)-1].Session
 
-	// 0) An inline <at> of Beta by Alpha wakes nobody; a status tag naming Gamma, whose wake list
-	//    has the person who invited it, not Alpha, wakes it all the same, as an @ would.
+	// 0) Alpha names Beta inline and hands off to Gamma in the same message.
 	l.wantSat(200, "agent-in:"+agAlpha, "message.create", map[string]any{
 		"channel_id": ch,
 		"_data":      map[string]any{"text": "<at name=\"Beta\"/> 看一下。\n<at name=\"Gamma\" wait=\"看一下\"/>"},
 	}, nil)
 	l.waitSaid("web", agGamma, "看一下")
+	l.waitSaid("web", agBeta, "看一下")
 	l.waitReply("web", ch, "ok: 看一下")
 
 	// 1) Alpha hands off to Beta with standalone <at name="Beta" wait="做前端"/>:
@@ -878,11 +878,6 @@ func TestAtWaitAgentHandoffAndButtons(t *testing.T) {
 		},
 	}, nil)
 	l.waitReply("web", ch, "ok: 后端接口好了。")
-	for _, m := range l.said("web", agBeta) {
-		if strings.Contains(m, "看一下") && strings.Contains(m, "assistant") {
-			t.Errorf("Beta woken by an inline <at>: %s", m)
-		}
-	}
 	var prof api.Profile
 	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/profile", nil, &prof)
 	if prof.Need != "" {

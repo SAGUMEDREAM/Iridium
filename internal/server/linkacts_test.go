@@ -349,10 +349,10 @@ func TestLinkRemoteFree(t *testing.T) {
 		t.Fatalf("for whom, of an app's login: %+v", as)
 	}
 
-	// What B's agent hands on (its status tag) wakes A's agent, which lists it, in a turn of the
-	// person it works for at B, not of the agent's login (_data.for).
+	// B's agent is not a member of A's room. Its status tag still hands work to A's agent
+	// as the person it works for at B, not as the agent's login (_data.for).
 	lists := onFrom(whose + "/agent:" + mine)
-	a.want(200, "web", "PATCH", "/v1/internal/channels/"+room+"/members/"+ident.AgentOf(a.s.self, worker), api.MemberPatch{On: &lists}, nil)
+	a.want(422, "web", "PATCH", "/v1/internal/channels/"+room+"/members/"+ident.AgentOf(a.s.self, worker), api.MemberPatch{On: &lists}, nil)
 	me := b.s.meID()
 	b.s.noteOrigin(caller{Identity: b.s.webWho(me, "me")}, mine, "")
 	b.wantSat(200, "agent-in:"+mine, "message.list", map[string]any{"channel_id": node + "/" + room}, nil)

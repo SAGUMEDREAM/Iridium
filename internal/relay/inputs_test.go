@@ -219,7 +219,7 @@ func TestColorChanged(t *testing.T) {
 }
 
 // Mentions (docs/inputs.md "@"): an agent writes <at name/> or Satori's <at id/>, kept as
-// <at id name/>, given as <at name/>; it wakes no agent (only a status tag's target does). One
+// <at id name/>, given as <at name/>; it wakes the named agent. One
 // naming no member is refused with the names there; an agent's plain "@b" calls no one, and it
 // is told so with its next input.
 func TestMentions(t *testing.T) {
@@ -244,11 +244,8 @@ func TestMentions(t *testing.T) {
 	if len(ms) < 2 || !strings.HasPrefix(ms[0].Text, `<at id="n1/agent:b" name="b"/> by name`) || !strings.HasPrefix(ms[1].Text, `<at id="n1/agent:b"`) {
 		t.Errorf("kept as: %+v", ms)
 	}
-	if got := g.call("c1", "b", "next"); !strings.Contains(got, `<author name="a"/><at name="b"/> by name`) {
-		t.Errorf("given to b:\n%s", got)
-	}
-	if n := len(g.ss.given("b")); n != 1 {
-		t.Errorf("b woken by an agent's <at>: %d", n)
+	if got := g.ss.given("b"); len(got) != 2 || !strings.Contains(got[0].text, `<author name="a"/><at name="b"/> by name`) {
+		t.Errorf("given to b: %+v", got)
 	}
 	for _, text := range []string{`<at name="zz"/> hi`, `<at id="n1/agent:zz"/> hi`} {
 		if err := send(text); !errors.Is(err, ErrNoMention) {
@@ -296,7 +293,7 @@ func TestMentions(t *testing.T) {
 			t.Errorf("command for %q: %q, %v", tc.platform, to, ok)
 		}
 	}
-	if d, e := len(g.ss.given("d")), len(g.ss.given("e")); d != 0 || e != 0 {
+	if d, e := len(g.ss.given("d")), len(g.ss.given("e")); d != 1 || e != 1 {
 		t.Errorf("agents named by an agent got %d and %d messages", d, e)
 	}
 	// A plain @ in its reply: no one called; its next input says so.

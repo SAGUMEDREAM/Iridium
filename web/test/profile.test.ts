@@ -37,14 +37,20 @@ describe("a changed card's line", () => {
   });
 });
 
-describe("self join and leave lines (#919)", () => {
+describe("events about an agent", () => {
   const w = {
     join: "{nick} 已加入",
     joinBy: "{by} 邀请 {nick} 加入",
     leave: "{nick} 已移出",
     leaveSelf: "{nick} 已退出",
+    wake: "{nick} 的唤醒：{on}",
     by: "（{by}）",
   } as unknown as EventWords;
+  test("the same nick on another node is a different actor", () => {
+    const wake = { type: "wake", member: "n1/agent:s1", nick: "Mio" };
+    expect(eventParts(wake, w, "Mio", wake.member)).toEqual([{ nick: "Mio" }, " 的唤醒：", { on: [] }]);
+    expect(eventParts(wake, w, "Mio", "n2/agent:s1")).toContainEqual({ by: "Mio" });
+  });
   test("agent joining or leaving itself uses self wording without inviter/remover", () => {
     expect(eventParts({ type: "join", member: "n1/agent:s1", nick: "奶猫" }, w, "奶猫", "n1/agent:s1")).toEqual([{ nick: "奶猫" }, " 已加入"]);
     // Also matches by member ID even if display name differs from nick.

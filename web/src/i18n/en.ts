@@ -629,6 +629,7 @@ export const en: Dict = {
   "channel.clear": "Clear",
   "channel.clearConfirm": "Confirm clear",
   "channel.clearHint": "Its context starts over",
+  "channel.unknownMember": "Unknown member",
   "channel.recvEveryone": "All members",
   "channel.recvCount": "{n} items",
   "channel.event.scriptAdd": "{by} added the command “{script}”",

@@ -148,24 +148,23 @@ export function useRecvName(channel: string): (entry: string) => string {
   return (entry) => {
     if (entry === "*") return t("channel.recvEveryone");
     if (entry === ANY_AGENT) return t("on.anyAgentName");
-    // A node's channel: as its members are named (api.ts farMembers), its people as its node
-    // names them with its members.
-    if (isFar(channel)) {
-      const m = members?.members.find((x) => x.member === entry);
-      if (m) return who(m).kind === "agent" ? `@${m.name || entry}` : m.name || entry;
-      return members?.logins.find((l) => l.member === entry)?.name ?? members?.apps.find((a) => a.member === entry)?.name ?? entry;
+    const unknown = t("channel.unknownMember");
+    const m = members?.members.find((x) => x.member === entry);
+    const sender = who(entry);
+    if (sender.kind === "agent") {
+      const nick = m?.shown || m?.nick || m?.name || (m?.agent && agentName(m.agent)) || members?.archived?.find((x) => x.member === entry)?.nick;
+      return nick && nick !== entry ? `@${nick}` : unknown;
     }
-    const session = localSession(entry);
-    if (session !== undefined) {
-      const m = members?.members.find((x) => x.member === entry);
-      return `@${m?.shown || m?.nick || (m?.agent ? agentName(m.agent) : session.slice(0, 8))}`;
+    if (sender.kind === "script" && sender.script) return sender.script;
+    const login = members?.logins.find((l) => l.member === entry);
+    const app = members?.apps.find((a) => a.member === entry);
+    if (isFar(channel)) return m?.name || login?.name || app?.name || unknown;
+    if (login) {
+      const link = members?.apps.find((a) => a.id === login.app && a.type === NODE_TYPE);
+      if (link) return `${link.name}/${login.name}`;
     }
-    const memberLogin = members?.logins.find((l) => l.member === entry);
-    if (memberLogin) {
-      const linkApp = members?.apps.find((a) => a.id === memberLogin.app && a.type === NODE_TYPE);
-      if (linkApp) return `${linkApp.name}/${memberLogin.name}`;
-    }
-    return personName(entry, apps, d?.logins ?? []);
+    const name = personName(entry, apps, d?.logins ?? []);
+    return name !== entry ? name : login?.name || app?.name || unknown;
   };
 }
 

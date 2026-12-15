@@ -629,6 +629,7 @@ export const zh = {
   "channel.clear": "清空",
   "channel.clearConfirm": "确认清空",
   "channel.clearHint": "上下文重新开始",
+  "channel.unknownMember": "未知成员",
   "channel.recvEveryone": "全体成员",
   "channel.recvCount": "{n} 项",
   "channel.event.scriptAdd": "{by} 添加了命令「{script}」",

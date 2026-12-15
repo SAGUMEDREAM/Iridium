@@ -77,7 +77,7 @@ func Called(text string, agents []Agent) []string {
 }
 
 // From is who said a message: Member, as a subscription's from names it ("<node>/agent:<session>",
-// a login "<node>/<login>"); Session, an agent's (it wakes no agent here: Route). Quiet: it wakes only whom it names, nobody by a receive
+// a login "<node>/<login>"); Session, an agent's. Quiet: it wakes only whom it names, nobody by a receive
 // subscription (a script's words; an agent's words on its way, not its turn's last).
 type From struct {
 	Member  string
@@ -111,13 +111,12 @@ func Reserved(n string) bool {
 // named (the middle layer reads its mentions: docs/inputs.md "@"). One that names agents wakes
 // them alone; one that names nobody wakes the agents one of whose subscriptions it fires (Fires),
 // unless it is quiet. Each is woken once, whatever woke it. The sender is never woken by its own
-// words. An agent's words wake no agent here: an agent wakes another only by its status tag's
-// target (docs/channels.md "唤醒"). How many in a row may pass a message on (MaxHops) is counted
-// by the channel.
+// words. Agents wake only explicit targets, never subscribers. The channel counts
+// how many in a row may pass a message on (MaxHops).
 func Route(text string, named []string, from From, agents []Agent) Decision {
 	var d Decision
 	if from.Session != "" || ident.IsAgent(from.Member) {
-		return d
+		from.Quiet = true
 	}
 	for _, s := range named {
 		if (s != from.Session || from.Session == "") && !slices.Contains(d.Named, s) && slices.ContainsFunc(agents, func(a Agent) bool { return a.Session == s }) {
@@ -216,7 +215,7 @@ func CommandArgs(body, command string) (string, bool) {
 
 // Reacts are the agents a reaction by from is given (docs/channels.md "表情"): those with a
 // message subscription of from's words, of no words in particular; never from itself, none for an
-// agent's (an agent wakes another only by its status tag: Route). A reaction names nobody: @ in an
+// agent's. A reaction names nobody: @ in an
 // emoji calls no one.
 func Reacts(from From, agents []Agent) []string {
 	if from.Session != "" || ident.IsAgent(from.Member) {

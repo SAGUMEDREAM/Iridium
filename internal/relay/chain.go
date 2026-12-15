@@ -142,5 +142,5 @@ func (c *Chains) pass(ch, session string, l Link) {
 
 // Passes: from is an agent or a script, which go on a run a person began (a person begins one).
 func Passes(from deliver.From) bool {
-	return from.Session != "" || ident.KindOf(from.Member) == ident.Script
+	return from.Session != "" || ident.IsAgent(from.Member) || ident.KindOf(from.Member) == ident.Script
 }

@@ -29,9 +29,9 @@ import { agentName, cn, Lamp, lampOf, PopSurface, sessionStatusText, usePointAnc
 import { levelName } from "../effort";
 import { MODEL_POPUP, SessionModels, useModelMenu, useMode } from "../meters";
 import { Frame } from "./edit";
-import { isFar } from "../../node";
+import { badgeSize, isFar } from "../../node";
 import { prefetchChoices } from "../choices";
-import { NodeLine, nodeName, useNode } from "../../nodebadge";
+import { NodeBadge, NodeLine, nodeName, useNode } from "../../nodebadge";
 import { AgentPic, Face } from "./face";
 import { useFacePop } from "../facepop";
 import { cardAhead, cardQ, prefetchEdit, profileQ, useMembers } from "./gate";
@@ -95,12 +95,13 @@ function useStatus(a: AgentRow): AgentRow["status"] | undefined {
  *  done with it here, CAN_NODE) as its node gives it: its own picture and its node's badge, its
  *  lamp as its state there says, its card, its menu (what is done to it done there). Its state
  *  asked again as it is pointed at: its card and its menu whole as they open. */
-export function AgentFace({ channel, a, can = canOf(a), call, record, may, size = 28 }: { channel: string; a: AgentRow; can?: Can; call?: (nick: string) => void; record?: (session: string, name?: string) => void; may: boolean; size?: number }) {
+export function AgentFace({ channel, a, can = canOf(a), call, record, may, size = 28, active = true }: { active?: boolean; channel: string; a: AgentRow; can?: Can; call?: (nick: string) => void; record?: (session: string, name?: string) => void; may: boolean; size?: number }) {
   const qc = useQueryClient();
   const full = useHostAccess();
   const [asked, setAsked] = useState<Ask | null>(null);
   const node = useNode(a);
-  const status = useStatus(a) ?? a.status;
+  const current = useStatus(a) ?? a.status;
+  const status = active ? current : "idle";
   const rec = nodeRec(a);
   const seen = useAhead(
     () => {
@@ -131,10 +132,11 @@ export function AgentFace({ channel, a, can = canOf(a), call, record, may, size 
             smaller than the face); compacting, face and lamp dance together (g-wine). */}
         <span className={cn("relative grid size-full place-items-center", status === "compacting" && "g-wine")}>
           <Pic a={a} size={size} logo={Math.round(size * 0.57)} />
+          {node && <NodeBadge node={node} size={badgeSize(size)} />}
           {/* At work or waiting only: no red for a process that ended badly (its message says so,
               and the next one starts it again; kumo, 2026-12-03). */}
           {can.lamp && status !== "idle" && status !== "error" && (
-            <span className="absolute right-0 bottom-0 grid rounded-full bg-paper p-px">
+            <span className={cn("absolute bottom-0 grid rounded-full bg-paper p-px", node ? "left-0" : "right-0")}>
               <Lamp status={status} />
             </span>
           )}

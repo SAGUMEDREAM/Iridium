@@ -714,6 +714,10 @@ func TestChannelSendCheckAndRecv(t *testing.T) {
 	l.waitSaid("web", guest, fmt.Sprintf("ok: #%d: to everyone", sr.Seq))
 	l.want(422, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, guest), map[string]any{"on": onFrom(ident.AgentOf(l.s.self, guest))}, nil)
 	l.want(422, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, guest), map[string]any{"on": onFrom("nobody")}, nil)
+	// A valid session under another node's ID is not the channel member.
+	wrong := onFrom(ident.AgentOf("other", first))
+	l.want(422, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, guest), api.MemberPatch{On: &wrong}, nil)
+	l.want(422, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, On: wrong}, nil)
 	var now api.ChannelMembers
 	l.want(200, "agent-in:"+first, "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, guest), map[string]any{"on": []api.Trigger{}}, &now)
 	if g := of(now, guest); g.Session == "" || len(g.On) != 0 {
@@ -733,8 +737,7 @@ func TestChannelSendCheckAndRecv(t *testing.T) {
 		}
 	}
 
-	// Listing an agent: its turn's last words alone do not wake it (only its status tag naming
-	// it does: TestAtWaitAgentHandoffAndButtons). Two listing each other are kept.
+	// Without a mention or handoff, an agent's last words do not wake subscribers.
 	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, guest), map[string]any{"on": onFrom(ident.AgentOf(l.s.self, first))}, nil)
 	_, sr = l.send("web", ch, api.Send{Text: "for the first"})
 	l.waitSaid("web", ch, "@claude ", fmt.Sprintf("ok: #%d: for the first", sr.Seq))

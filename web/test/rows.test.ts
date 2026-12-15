@@ -110,6 +110,18 @@ describe("events", () => {
     expect(asked).toHaveLength(n);
   });
 
+  test("reconnect drops a silent turn's deleted placeholder but keeps a concurrent start", async () => {
+    const start = (n: number) => agent(n, "a", '<iridium:work steps="0" running="true" at="5" from="40"/>', { kind: "work" });
+    const all = [person(1), start(2)];
+    const { log } = server(all);
+    await log.newer();
+    all.pop();
+    const reading = log.newer(true);
+    log.heard(start(3));
+    await reading;
+    expect(log.msgs.map((m) => m.n)).toEqual([1, 3]);
+  });
+
   test("the stream back after a while: what was still being written then is read again", async () => {
     const all = [person(1), agent(2, "a", "half", { writing: true }), person(3)];
     const { log, asked } = server(all);

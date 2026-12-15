@@ -660,11 +660,12 @@ export function firstScreen(id: string, it: Chat = chatOf(id), init?: RequestIni
     if (isFar(id)) {
       await refreshLinked(id, init);
     } else {
+      const since = heldLog(id)?.mark() ?? 0;
       const f = await api.first(id, {}, init);
       if (init?.signal?.aborted) return;
       const current = getCarried<SessionState>(key);
       if (current === was || (cached?.session && current === cached.session)) setCarried(key, f.session);
-      putFirst(id, f, log, cached);
+      putFirst(id, f, log, since, cached);
     }
     if (init?.signal?.aborted) return;
     settled = true;
@@ -702,8 +703,8 @@ function refreshLinked(id: string, init?: RequestInit) {
   const since = chLog.mark();
   return Promise.all([
     (chLog.loaded && !chLog.restored
-      ? chLog.newer()
-      : api.channelMessages(id, {}).then((pg) => void (!init?.signal?.aborted && chLog.take(pg, since)))
+      ? chLog.newer(true)
+      : api.channelMessages(id, {}).then((pg) => void (!init?.signal?.aborted && chLog.takeLatest(pg, since)))
     ).catch(() => {}),
     // Its agents' states and quotas with them: their faces' lamps, the bars after their names,
     // drawn with the rest.
@@ -780,7 +781,7 @@ async function fromDevice(id: string, it: Chat, accept: (copy: Copy) => boolean)
 }
 
 /** Puts a first screen's parts in. */
-function putFirst(id: string, f: First, log: Messages, cached?: Copy): void {
+function putFirst(id: string, f: First, log: Messages, since: number, cached?: Copy): void {
   if (f.page) log.take(f.page);
   if (f.members) queryClient.setQueryData(["members", id], f.members);
   for (const [x, st] of Object.entries(f.sessions ?? {})) {
@@ -790,7 +791,7 @@ function putFirst(id: string, f: First, log: Messages, cached?: Copy): void {
   }
   if (!f.log) return;
   if (f.work?.length) seedSpans(f.work);
-  channelLog(id).log.take(f.log);
+  channelLog(id).log.takeLatest(f.log, since);
   const reads = getCarried(`reads:${id}`);
   if (f.reads && (!reads || reads === cached?.reads)) setCarried(`reads:${id}`, f.reads);
 }

@@ -73,11 +73,13 @@ func TestRoute(t *testing.T) {
 	if d := Route("hello", []string{"s2", "zz"}, person, agents); wake(d) != "s2" || len(d.Named) != 1 {
 		t.Errorf("a person naming one: %+v", d)
 	}
-	// An agent's words wake no agent, named or listed: only its status tag's target does
-	// (relay), where the target lists it.
+	// Only explicit targets, even for an agent speaking across a Link.
 	for _, from := range []From{{Member: "n1/agent:s1", Session: "s1"}, {Member: "otae/agent:s9"}} {
-		if d := Route("done", []string{"s2", "s3"}, from, agents); wake(d) != "" || len(d.Named) != 0 {
+		if d := Route("done", []string{"s2", "s2", "s3"}, from, agents); wake(d) != "s2 s3" || len(d.Named) != 2 {
 			t.Errorf("an agent speaking: %+v", d)
+		}
+		if d := Route("done", nil, from, agents); len(d.Wake) != 0 {
+			t.Errorf("unnamed subscribers woken: %+v", d)
 		}
 	}
 	// Lists: an entry of its own, "agent:*", or a message subscription of no one in particular;

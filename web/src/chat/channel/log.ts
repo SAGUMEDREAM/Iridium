@@ -135,6 +135,23 @@ export class ChannelLog {
     return this.told;
   }
 
+  // A silent turn's empty work row is deleted, so replaying updates alone cannot
+  // close it after a disconnect. Only trust the range covered by this response.
+  private forgetMissingWork(page: ChannelPage, after: number, through: number, since: number) {
+    if (after >= this.end) return;
+    const present = new Set(page.data.map((m) => Number(m.id)));
+    for (const m of this.msgs) {
+      if (m.n <= after || m.n > through || (this.touched.get(m.n) ?? 0) > since) continue;
+      if (m.kind === "work" && m.work?.running && !m.work.steps && !present.has(m.n)) this.recalled.add(m.n);
+    }
+  }
+
+  /** A first screen covers the tail; a jump to a quoted message does not. */
+  takeLatest(p: ChannelPage, since: number) {
+    if (!p.more || p.data.length) this.forgetMissingWork(p, p.more ? p.start - 1 : 0, Infinity, since);
+    this.take(p, since);
+  }
+
   /** The first message still being written or at work: what a stream down a while may have
    *  missed the end of. */
   private unsettled() {
@@ -172,6 +189,7 @@ export class ChannelLog {
           const since = this.told;
           const p = await this.get(this.id, { after: from });
           const added = read(p.data);
+          this.forgetMissingWork(p, from, added.at(-1)?.n ?? Infinity, since);
           const before = this.version;
           this.put(added, since);
           if (this.version !== before) this.snapshot++;

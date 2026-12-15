@@ -65,8 +65,7 @@ type Post struct {
 func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	ch := p.Channel
 	list, _ := r.Agents(ch)
-	// An agent of the channel speaking through ir: the run goes on, and it wakes only the agents its
-	// status tag names.
+	// An agent speaking through ir continues the current run.
 	sender, lk := "", Link{Origin: p.By}
 	if p.Session != "" && r.log.In(ch, p.Session) {
 		sender, lk = p.Session, r.Chain.Of(ch, p.Session)
@@ -140,8 +139,6 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		}
 		quote = q.Seq
 	}
-	// An agent's words said with ir wake no agent by what they name or by an agent's on: only by
-	// its status tag (wakeAgents).
 	who := deliver.From{Member: p.Member, Session: sender, Quiet: sender != ""}
 	if sender != "" {
 		who.Member = ident.AgentOf(r.st.Node(), sender)
@@ -149,32 +146,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	var wake []string
 	var texts map[string][]api.Trigger
 	route := func() error {
-		routed, named, ts, limit := r.Wakes(text, who, lk, list)
-		if len(wakeAgents) > 0 && limit == 0 {
-			for _, t := range wakeAgents {
-				if t == sender {
-					continue
-				}
-				if !slices.ContainsFunc(list, func(a deliver.Agent) bool { return a.Session == t }) {
-					continue
-				}
-				if !slices.Contains(routed, t) {
-					routed = append(routed, t)
-				}
-				if !slices.Contains(named, t) {
-					named = append(named, t)
-				}
-			}
-			if len(routed) > 0 && Passes(who) {
-				if lk.Hop >= deliver.MaxHops {
-					limit = deliver.MaxHops
-					routed = nil
-				} else if lk.Idle >= deliver.MaxIdle {
-					limit = -deliver.MaxIdle
-					routed = nil
-				}
-			}
-		}
+		routed, named, ts, limit := r.wakes(text, who, lk, list, wakeAgents)
 		if limit != 0 {
 			return errTooFar(limit)
 		}
@@ -388,10 +360,8 @@ func (r *Relay) GoOn(ch string, seq int64, by string, who satori.User) error {
 	return nil
 }
 
-// routeSaid: an agent said m in its turn, in the channel that called it (docs/route.md). Its
-// place there goes past its own words where they follow what it was given; the agents it names
-// are given it, and with its turn's last words (Final) those subscribed to it; after too many
-// agents in a row, nobody is, and the channel says so.
+// routeSaid: an agent said m in its turn, in the channel that called it (docs/route.md).
+// It wakes the agents it names. Only the final words go to listening scripts.
 func (r *Relay) routeSaid(m channel.Message) {
 	sender, ok := r.sessionOf(m.Author)
 	// What it sent with ir was given to whom it names as it was sent.
@@ -476,20 +446,9 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 		return
 	}
 	lk := r.Chain.Of(m.Channel, sender)
-	// Only the agents its status tag names are woken (docs/channels.md "唤醒"); the scripts
-	// listening hear it apart (Heard).
-	who := deliver.From{Member: m.Author, Session: sender, Quiet: !m.D.Final}
+	who := deliver.From{Member: m.Author, Session: sender}
 	waitAgents := r.waitAgentSessions(m, sender, list)
-	wake, limit := waitAgents, 0
-	if len(wake) > 0 {
-		if lk.Hop >= deliver.MaxHops {
-			limit = deliver.MaxHops
-			wake = nil
-		} else if lk.Idle >= deliver.MaxIdle {
-			limit = -deliver.MaxIdle
-			wake = nil
-		}
-	}
+	wake, _, _, limit := r.wakes(m.Text, who, lk, list, waitAgents)
 	if limit != 0 {
 		r.Stopped(m.Channel, m.Seq, limit, lk.Origin)
 		if len(waitAgents) > 0 && m.D.Wait != nil {
@@ -513,7 +472,7 @@ func (r *Relay) passOn(m channel.Message, sender string) {
 	}
 	var texts map[string][]api.Trigger
 	if m.D.Wait != nil {
-		texts = handTexts(list, m.Author, m.Text+"\n"+m.D.Wait.Text, wake)
+		texts = handTexts(list, m.Author, m.Text+"\n"+m.D.Wait.Text, waitAgents)
 	}
 	go func() {
 		delivered := 0

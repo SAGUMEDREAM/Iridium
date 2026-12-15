@@ -489,6 +489,11 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 	if _, is := s.ch.Channel(ch); !is {
 		return "", fmt.Errorf("%w: %s is a session, not a channel: an agent joins a channel", session.ErrBadRequest, ch)
 	}
+	if !req.FromArchive {
+		if err := s.validateWake(ch, req.On); err != nil {
+			return "", err
+		}
+	}
 	if err := s.memberNode(&req); err != nil {
 		return "", err
 	}
@@ -1731,6 +1736,10 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if p.On != nil && was.Agent() {
+		if err := s.validateWake(ch, *p.On); err != nil {
+			s.memberFault(w, r, err)
+			return
+		}
 		s.ownCron(c, *p.On, was.On())
 	}
 	now, err := s.ch.Change(ch, member, p.Nick, p.On, p.Approvers)
