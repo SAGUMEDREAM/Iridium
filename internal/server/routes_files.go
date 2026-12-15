@@ -382,15 +382,15 @@ func (s *Server) linkThere(w http.ResponseWriter, r *http.Request, c caller, l a
 	if c.session == "" || s.ir == nil {
 		return false
 	}
-	call, ok := s.route.WorkChannel(c.session)
-	if !ok || call.Ir == "" || !s.ir.Takes(call.Ir, sessions.TakesLinks) {
+	ir := s.calledIr(c.session)
+	if ir == "" || !s.ir.Takes(ir, sessions.TakesLinks) {
 		return false
 	}
 	body, _ := json.Marshal(api.AttachPath{Ref: strings.TrimPrefix(l.Link, "ir:")})
 	r2 := r.Clone(r.Context())
 	r2.Body, r2.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 	r2.Header.Set("Content-Type", "application/json")
-	return s.ir.Serve(w, r2, call.Ir, c.session)
+	return s.ir.Serve(w, r2, ir, c.session)
 }
 
 // linkFar: the agent of a session another Iridium (A) runs for this one, its ir sent on from A

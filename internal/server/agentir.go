@@ -94,17 +94,43 @@ func (s *Server) toCaller(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // calledAt is the Iridium (a link's ID) that called c's turn, an agent's, when another one
-// (route.Call.Ir) that takes its ir (sessions.TakesIr): where its ir goes (toCaller), and its
+// (calledIr) that takes its ir (sessions.TakesIr): where its ir goes (toCaller), and its
 // computers are (placeCaller). "": this one.
 func (s *Server) calledAt(c caller) string {
 	if c.session == "" || !c.byAgent() || s.ir == nil {
 		return ""
 	}
-	call, ok := s.route.WorkChannel(c.session)
-	if !ok || call.Ir == "" || !s.ir.Takes(call.Ir, sessions.TakesIr) {
+	ir := s.calledIr(c.session)
+	if ir == "" || !s.ir.Takes(ir, sessions.TakesIr) {
 		return ""
 	}
-	return call.Ir
+	return ir
+}
+
+// calledIr is the Iridium (a link's ID; "" this one) session id's agent's ir is for now: the one
+// that called the turn it is at (route.Router.WorkChannel: one a turn took, or the call held for
+// tasks a turn it began itself reports on); in a turn it began itself with no call held (a
+// wake-up it set: ScheduleWakeup, a cron, /loop), the one it is run for (drives), which decides
+// whose that turn is as for one of its own (kumo, 2026-12-15: 远端和本地一样). At rest: this one.
+func (s *Server) calledIr(id string) string {
+	if call, ok := s.route.WorkChannel(id); ok {
+		return call.Ir
+	}
+	if s.route.Now(id) == "" {
+		return ""
+	}
+	return s.drives(id)
+}
+
+// drives is the link of the Iridium session id is run here for (session.DrivenKey), as a call's
+// Ir: "" none, it is this one's own.
+func (s *Server) drives(id string) string {
+	if whose := s.remoteHolder(id); whose != "" {
+		if l, ok := s.linkOfWhose(whose); ok {
+			return l.ID
+		}
+	}
+	return ""
 }
 
 // callerSelf: r is one of Iridium's own routes an agent's ir asks of itself in the channels it is

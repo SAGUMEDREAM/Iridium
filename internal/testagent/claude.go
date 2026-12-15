@@ -127,7 +127,9 @@ func Main() (code int, ok bool) {
 //   - BGREPORT sends a shell command to the background and ends the turn; the command ends after
 //     bgReport, and the agent begins a turn of its own (no message) that says "report: <task>",
 //     as Claude does when a task of its ends. BGSTAY: the same, the command going on till
-//     stop_task stops it. BGQUIET: as BGSTAY, and no turn follows its end. BGASKING: as BGSTAY,
+//     stop_task stops it. BGQUIET: as BGSTAY, and no turn follows its end. WAKEASKING ends the
+//     turn with no task, as a wake-up the agent set for itself (ScheduleWakeup, a cron) does, and
+//     after bgReport begins a turn of its own that asks to run `ls` first. BGASKING: as BGSTAY,
 //     and the turn its end begins asks to run `ls` first (as ASK), saying the report once answered.
 //
 // /compact compacts for three seconds (a compacting status, then the boundary with its figures).
@@ -361,6 +363,7 @@ func Claude(markDone func(channel, reply string)) int {
 	bgAsks := map[string]bool{}        // a task's id: that turn asks first (BGASKING)
 	selfAsk := ""                      // the task whose turn of its own waits on its ask
 	var bgDue <-chan time.Time         // BGREPORT's command ends
+	var wakeDue <-chan time.Time       // WAKEASKING's wake-up
 	bgDueID := ""
 	tellBg := func() {
 		say(map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": bg, "uuid": "bg", "session_id": session})
@@ -412,6 +415,12 @@ func Claude(markDone func(channel, reply string)) int {
 			timer = nil
 			finish(waiting, steered)
 			waiting, steered, holding = nil, nil, false
+			continue
+		case <-wakeDue:
+			wakeDue = nil
+			begin(nil)
+			selfAsk = "wake-up"
+			ask("ask-bg", "ls")
 			continue
 		case <-bgDue:
 			bgDue = nil
@@ -769,6 +778,10 @@ func Claude(markDone func(channel, reply string)) int {
 				if bgTick == nil {
 					bgTick = time.NewTicker(time.Second).C
 				}
+				finish(f, nil)
+				continue
+			case strings.HasSuffix(text, "WAKEASKING"):
+				wakeDue = time.After(bgReport)
 				finish(f, nil)
 				continue
 			case strings.HasSuffix(text, "BGREPORT"), strings.HasSuffix(text, "BGSTAY"), strings.HasSuffix(text, "BGQUIET"), strings.HasSuffix(text, "BGASKING"):

@@ -2325,3 +2325,36 @@ func TestFarHeldReportKeepsItsPerson(t *testing.T) {
 		t.Fatalf("…ir sh at kumo's box as A sends it on: %d %s", code, raw)
 	}
 }
+
+// A turn a far agent begins itself with no call held for it (a wake-up it set: ScheduleWakeup, a
+// cron, /loop; none is a task Claude tells) is decided at B as one of B's own agents' is: its ir
+// is sent on to B, the Iridium it is run for, not answered at A (kumo, 2026-12-15). After kumo's
+// turn: kumo's computer and GitHub.
+func TestFarWakeUpGoesToItsPerson(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	if err := r.b.s.st.PutGitHub(store.GitHub{Member: r.b.s.personID(r.kumo), Login: "caller-hub", ID: 7}, "bound-for-this-test"); err != nil {
+		t.Fatal(err)
+	}
+	if code := r.b.satAs(r.kumo, "message.create", map[string]any{"channel_id": r.ch, "content": "@" + r.nick + " look again later WAKEASKING"}, nil); code != 200 {
+		t.Fatalf("kumo calls it: %d", code)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if st, err := r.a.s.m.State(r.far); err == nil && len(st.Asks) > 0 && r.seen(true) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the turn it began itself not seen")
+		}
+	}
+	if len(r.a.held(r.far)) != 0 {
+		t.Fatalf("a call held for it: %+v", r.a.held(r.far))
+	}
+	if code, raw := r.sh("true"); code != 200 {
+		t.Fatalf("its own turn after kumo's, ir sh at kumo's box: %d %s", code, raw)
+	}
+	var tk api.GitHubToken
+	if code, raw := r.ir("GET", "/v1/internal/github/token", nil); code != 200 || json.Unmarshal([]byte(raw), &tk) != nil || tk.Login != "caller-hub" {
+		t.Fatalf("its own turn after kumo's, its GitHub: %d %q", code, tk.Login)
+	}
+}
