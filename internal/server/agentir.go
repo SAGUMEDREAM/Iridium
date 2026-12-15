@@ -372,7 +372,8 @@ func (s *Server) linkAgent(id gate.Identity, sid string) (caller, bool) {
 		return caller{}, false
 	}
 	c := caller{Identity: id, agent: true, session: sid, via: id.App}
-	if o, ok := s.actsAs(sid); ok && o.App != id.App {
+	// A login of the node running the agent can itself have started this turn.
+	if o, ok := s.actsAs(sid); ok && (o.App != id.App || o.Login != "") {
 		c.Identity = o
 	}
 	c.Identity.Session = sid

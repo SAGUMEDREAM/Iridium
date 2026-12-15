@@ -2272,6 +2272,52 @@ func (r *farRig) kumos(what string) {
 	}
 }
 
+// A person of A wakes A's agent in B's channel. The forwarded ir at B must
+// use that login, even though the same Link also supplies the agent.
+func TestFarTurnFromProviderLogin(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	a.s.linkOrigin = a.base
+	r := newFarRigAt(t, a)
+	linkID := waitFarBack(t, r)
+	b := r.b
+	login := a.addPanel("traveller")
+	bind := store.Bind{Here: b.s.personID(r.kumo), Peer: a.s.self, There: a.s.personID(login), State: store.BindBound}
+	if err := b.s.st.PutBind(bind); err != nil {
+		t.Fatal(err)
+	}
+	if code := a.satAs(login, "message.create", map[string]any{"channel_id": b.s.self + "/" + r.ch, "content": "@" + r.nick + " HOLD"}, nil); code != 200 {
+		t.Fatalf("wake from the agent's node: %d", code)
+	}
+	r.waitTurn()
+	run := func() (int, string) {
+		return r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: "host@Bravo", Line: "true"})
+	}
+	if code, raw := run(); code != 200 {
+		t.Errorf("bound login on the channel host: %d %s", code, raw)
+	}
+	if code, raw := r.sh("cat note.txt"); code != 200 || !strings.Contains(raw, "hello from box") {
+		t.Errorf("bound login on its computer: %d %s", code, raw)
+	}
+	file := filepath.Join(b.work, "preview.txt")
+	if err := os.WriteFile(file, []byte("preview"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, raw := r.ir("POST", "/v1/internal/links", api.AttachPath{Path: place.Join("host@Bravo", file)}); code != 200 || !strings.Contains(raw, "ir:") {
+		t.Errorf("link a file for the channel: %d %s", code, raw)
+	}
+	if _, err := b.s.st.DropBind(bind.Here, bind.There); err != nil {
+		t.Fatal(err)
+	}
+	if code, raw := run(); code != http.StatusForbidden {
+		t.Errorf("after unbinding: %d %s", code, raw)
+	}
+	b.want(200, "socket", "PUT", grantPath("link:"+linkID, bind.There), api.MachineGrant{Admin: true, Bash: true}, nil)
+	if code, raw := run(); code != 200 {
+		t.Errorf("unbound login with its own grant: %d %s", code, raw)
+	}
+}
+
 // A far agent's turn stays its first person's (kumo, 2026-12-15: an agent that loses its person
 // to a word put in stops working unseen): a guest's words joining it are heard and change nothing;
 // the turn its agent begins itself after (a background task's end), a guest in the channel, is
