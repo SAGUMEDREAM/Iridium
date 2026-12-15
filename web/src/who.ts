@@ -50,6 +50,11 @@ onCarried((key) => void (key === "binds" && readPairs()));
 
 /** The bound pair x (an id, a row) is one of. */
 export const pairOf = (x: Placed): Bind | undefined => pairs.get(idOf(x));
+/** The other login of the bound pair id is one of; none, not one. */
+export const otherOf = (id: string): string | undefined => {
+  const b = pairs.get(id);
+  return b && (b.here === id ? b.there : b.here);
+};
 /** The ID the person id is one by here: a bound pair's login here, else id itself. */
 export const oneID = (id: string) => pairs.get(id)?.here ?? id;
 /** The carried pairs (bound ones, and one's own asked one), drawn again as they change. */

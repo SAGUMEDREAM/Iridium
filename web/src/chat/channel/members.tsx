@@ -39,12 +39,12 @@ import { useAhead } from "../../prefetch";
 import { recordAhead, showRecord } from "../recordopen";
 import { memberError } from "./key";
 import { callOf, validNick, type AgentRow } from "./lib";
-import { agentOfRecord, canOf, isAgent, localSession, recordOf, who, type Can } from "../../who";
+import { agentOfRecord, canOf, isAgent, localSession, otherOf, recordOf, who, type Can } from "../../who";
 import { nodeStateAhead } from "../../chats";
 import { memberMenu, type MenuKey } from "./menu";
 import { recvWords, useRecvGroups, useRecvName } from "./recv";
 import { WakeList } from "./wakelist";
-import { fromOf, hasMore, onOf, recvLabel, toggle, withFrom } from "./scripts";
+import { fromOf, hasMore, onOf, recvLabel, togglePair, withFrom } from "./scripts";
 import { CARD_POP, InlineName, ProfileCard, type CardKey } from "./profilecard";
 import { Deeper, Paged } from "./pages";
 
@@ -368,7 +368,7 @@ function WakePick({ channel, a, set, i }: { channel: string; a: AgentRow; set: (
   const m = useMembers(channel)?.members.find((x) => x.member === a.member);
   const on = m ? onOf(m.on) : a.on;
   const from = fromOf(on);
-  const flip = (entry: string) => () => set(withFrom(on, toggle(from, entry)));
+  const flip = (entry: string) => () => set(withFrom(on, togglePair(from, entry, otherOf(entry))));
   return (
     <Deeper
       row={
@@ -402,7 +402,7 @@ export function ApprovePick({ channel, a, set, i }: { channel: string; a: AgentR
   const m = useMembers(channel)?.members.find((x) => x.member === a.member);
   const approvers = m?.approvers ?? a.approvers ?? [];
   const links = apps.filter((x) => x.node);
-  const flip = (entry: string) => () => set(toggle(approvers, entry));
+  const flip = (entry: string) => () => set(togglePair(approvers, entry, otherOf(entry)));
   const isDefault = approvers.length === 0;
   const label = recvLabel(approvers, name, { ...recvWords(), at: t("channel.approveDefault") });
   return (

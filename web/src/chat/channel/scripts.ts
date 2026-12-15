@@ -44,6 +44,11 @@ export function withFrom(on: Trigger[], from: string[]): Trigger[] {
 /** A receive set with entry put in, or taken out. */
 export const toggle = (set: string[], entry: string): string[] => (set.includes(entry) ? set.filter((x) => x !== entry) : [...set, entry]);
 
+/** toggle where entry is one person with other (a bound pair's other login, who.ts otherOf): set
+ *  has either, both go; else entry comes. */
+export const togglePair = (set: string[], entry: string, other?: string): string[] =>
+  set.includes(entry) || (!!other && set.includes(other)) ? set.filter((x) => x !== entry && x !== other) : [...set, entry];
+
 /** The words a receive set is said in: at, only what names it ([]); all, "*"; sep between names;
  *  n, how many ("{n} 项") when the names do not fit. */
 export type RecvWords = { at: string; all: string; sep: string; n: string };

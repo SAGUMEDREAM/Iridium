@@ -884,8 +884,10 @@ func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.Stat
 				}
 			}
 			if !matched {
+				// A bound pair is one person, by its login here (persons): the other's ID names it too.
+				one := s.oneID(wt.ID)
 				for _, p := range people {
-					if p.member == wt.ID || p.id == wt.ID || (p.login != "" && p.login == wt.ID) {
+					if p.member == wt.ID || p.member == one || p.id == wt.ID || (p.login != "" && p.login == wt.ID) {
 						matched = true
 						addPerson(p)
 						break

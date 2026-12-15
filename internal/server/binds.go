@@ -72,6 +72,22 @@ func (s *Server) boundOf(id string) (store.Bind, bool) {
 	return store.Bind{}, false
 }
 
+// boundPairs are the bound pairs' logins, each to the other of its pair, both ways: a set of people
+// (a wake list, approvers) naming one names the other too (deliver.Paired).
+func (s *Server) boundPairs() map[string]string {
+	var out map[string]string
+	for _, b := range s.bindRows() {
+		if b.State != store.BindBound {
+			continue
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[b.Here], out[b.There] = b.There, b.Here
+	}
+	return out
+}
+
 // oneID is the ID person id is one by here: a bound pair's login here, else id itself.
 func (s *Server) oneID(id string) string {
 	if b, ok := s.boundOf(id); ok {
@@ -83,6 +99,11 @@ func (s *Server) oneID(id string) string {
 // samePerson: a and b are one person here (the same ID, or a bound pair).
 func (s *Server) samePerson(a, b string) bool {
 	return a == b || a != "" && b != "" && s.oneID(a) == s.oneID(b)
+}
+
+// isOrigin: c is the person o (a turn's origin) is, by the same login or the other of its bound pair.
+func (s *Server) isOrigin(o gate.Identity, c caller) bool {
+	return o.App == c.App && o.Login == c.Login || o.Login != "" && c.Login != "" && s.samePerson(o.ID(), c.ID())
 }
 
 // bindLooks is what pair b shows: the chosen node's login's name and face.
