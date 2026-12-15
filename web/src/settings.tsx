@@ -35,16 +35,19 @@ export function SettingsPanel({ theme, setTheme, done }: { theme: ThemePref; set
       <div className="no-bar min-h-0 flex-1 overflow-y-auto pt-3 pb-3">
         <div className="flex flex-col px-3">
           {/* A band over its top, the face blurred and spread across, as a member's card has
-              (FaceGlow; kumo #79); the face and the name stand on its lower part. No line under it.
-              Its height fixed: the panel is the same height from its first frame. */}
-          <div className="relative -mx-3 -mt-3 flex h-22 shrink-0 items-end gap-3 overflow-hidden px-3 pb-2">
-            <FaceGlow seed={me.id}>
-              <Avatar src={me.avatar} name={me.name} size={20} pattern={me.id} />
-            </FaceGlow>
+              (FaceGlow; kumo #79). Low: it ends at the face's middle (the face 40 high from 24
+              down, the band 44), the name under the face (kumo #332). No line under it. Its
+              height fixed: the panel is the same height from its first frame. */}
+          <div className="relative -mx-3 -mt-3 flex shrink-0 flex-col items-start gap-1.5 px-3 pt-6 pb-1">
+            <span className="absolute inset-x-0 top-0 h-11 overflow-hidden">
+              <FaceGlow seed={me.id}>
+                <Avatar src={me.avatar} name={me.name} size={20} pattern={me.id} />
+              </FaceGlow>
+            </span>
             <span className="relative grid shrink-0 rounded-face bg-paper p-0.5 shadow-[0_1px_3px_var(--edge)]">
               <Avatar src={me.avatar} name={me.name} size={36} pattern={me.id} />
             </span>
-            <span className="relative min-w-0 flex-1 truncate pb-1 text-base font-semibold">{me.name}</span>
+            <span className="relative w-full truncate text-base font-semibold">{me.name}</span>
           </div>
           <Item label={t("settings.theme")}>
             <ThemeSwitch theme={theme} setTheme={setTheme} />
