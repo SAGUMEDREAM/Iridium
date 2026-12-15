@@ -55,6 +55,7 @@ export type AppState = {
   hideLocal?: boolean; // this computer hidden in the rail
   hideDock?: boolean; // macOS: hide Dock icon when all windows closed
   railTilt?: "left" | "straight" | "right";
+  railAt?: "left" | "right" | "top"; // where the rail is in the app's windows
   menuBarIcon?: boolean;
   menuBarBadge?: "" | "number" | "dot" | "off";
   dnd?: boolean; // global do-not-disturb

@@ -74,3 +74,43 @@ func TestAwayDropped(t *testing.T) {
 		t.Fatalf("kept: %s", b)
 	}
 }
+
+// The rail where the app's setting has it (kumo #185): down the left (the default) or the right,
+// or along the top, its Iridiums in a row there.
+func TestRailAt(t *testing.T) {
+	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
+	if got := (Config{}).railAt(); got != "left" {
+		t.Fatalf("default: %s", got)
+	}
+	if got := (Config{RailAt: "sideways"}).railAt(); got != "left" {
+		t.Fatalf("unknown: %s", got)
+	}
+	u := &ui{}
+	for _, at := range []string{"left", "right", "top"} {
+		m := &mainWin{panes: map[string]*pane{}}
+		m.draw = mainDraw{rail: &railState{at: at, pal: railDay, zoom: 1, items: []railItem{
+			{url: "https://a.example", label: "a", letter: "A", loggedIn: true},
+			{url: "https://b.example", label: "b", letter: "B", loggedIn: true}}}}
+		tt := mui.NewTester(func(c *mui.Context) { m.drawIn(c, u) }, 800, 600)
+		tt.Frame()
+		a, okA := tt.Find("a")
+		b, okB := tt.Find("b")
+		if !okA || !okB {
+			t.Fatalf("%s: %v", at, tt.Texts())
+		}
+		switch at {
+		case "left":
+			if a.X > 100 || b.Y <= a.Y || b.X != a.X {
+				t.Fatalf("left: %+v %+v", a, b)
+			}
+		case "right":
+			if a.X < 700 || b.Y <= a.Y || b.X != a.X {
+				t.Fatalf("right: %+v %+v", a, b)
+			}
+		case "top":
+			if a.Y > 50 || b.X <= a.X || b.Y != a.Y {
+				t.Fatalf("top: %+v %+v", a, b)
+			}
+		}
+	}
+}

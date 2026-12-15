@@ -718,6 +718,15 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			u.railRefresh()
 			u.tellAppState(c)
 		}
+	case "railat":
+		// Where the rail is in the windows (kumo #185): left, right, top.
+		if arg != "left" && arg != "right" && arg != "top" {
+			return
+		}
+		if c, err := updateConfig(func(c *Config) { c.RailAt = arg }); err == nil {
+			u.railRefresh()
+			u.tellAppState(c)
+		}
 	case "menubar":
 		if runtime.GOOS == "darwin" {
 			u.setMenuBar(arg)
@@ -1038,7 +1047,7 @@ func (u *ui) hello(c Config, server string) map[string]any {
 		"servers": list, "hasLocal": c.local() != nil, "server": c.serverOn(),
 		"hideLocal": c.HideLocal, "hideDock": c.HideDock, "dnd": c.DoNotDisturb,
 		"canRestart": true,
-		"railTilt":   c.railTilt(), "menuBarIcon": !c.HideMenuBarIcon, "menuBarBadge": c.MenuBarBadge,
+		"railTilt":   c.railTilt(), "railAt": c.railAt(), "menuBarIcon": !c.HideMenuBarIcon, "menuBarBadge": c.MenuBarBadge,
 		"zoom": zoomOf(c), "shortcuts": c.Shortcuts.effective(),
 		"title": title, "os": runtime.GOOS,
 		// The app's own key is the rail's (mainwin.go): the page draws none (web/src/appkey.tsx).

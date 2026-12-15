@@ -36,7 +36,7 @@ func bareOn(goos string, o mygo.WindowOptions) mygo.WindowOptions {
 // lit is o as bare has it, but on a Mac with the system's own three buttons shown at its top left,
 // over the rail: the main window's (kumo, 2026-12-15, as QQ's). They sit across the rail's width
 // as far from either side as a title bar has them from the window's edge (7 to the close button's
-// frame), 12 down; the rail's first Iridium below them (railView). Its pages draw no keys of
+// frame), 16 down (a page's top bar's middle, a rail's at the top's); the rail's first Iridium below them (railView). Its pages draw no keys of
 // their own there (hello's lights).
 func lit(o mygo.WindowOptions) mygo.WindowOptions { return litOn(runtime.GOOS, o) }
 
@@ -45,7 +45,7 @@ func litOn(goos string, o mygo.WindowOptions) mygo.WindowOptions {
 	if goos == "darwin" {
 		o.HideWindowButtons = false
 		// The three buttons' frames: 14 wide, 20 apart, 54 from the close's left to the zoom's right.
-		o.TrafficLightPosition = &mygo.Point{X: int(railWidth(goos)-54) / 2, Y: 12}
+		o.TrafficLightPosition = &mygo.Point{X: int(railWidth(goos)-54) / 2, Y: 16}
 	}
 	return o
 }

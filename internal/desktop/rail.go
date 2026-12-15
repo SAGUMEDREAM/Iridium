@@ -37,6 +37,29 @@ const (
 	railSlot = 48
 )
 
+// railTopH is the rail's height at the window's top (Config.RailAt top): a Mac's three buttons
+// (lit, 16 down) at its middle.
+const railTopH = 48
+
+// slot is the room an icon of r takes: across a rail at the left or right, along one at the top.
+func (r *railState) slot() (w, h float32) {
+	if r.at == "top" {
+		return railSlot, railTopH
+	}
+	return railW, railSlot
+}
+
+// railAt is where the rail is in the windows (an app's setting, kumo #185): left (the default),
+// right, or top.
+func (c Config) railAt() string {
+	switch c.RailAt {
+	case "right", "top":
+		return c.RailAt
+	default:
+		return "left"
+	}
+}
+
 // railW is the rail's width, in points (railWidth).
 var railW = railWidth(runtime.GOOS)
 
@@ -78,6 +101,7 @@ func (c Config) railTilt() string {
 
 // railState is the rail as drawn: its Iridiums, which is shown, and the colors.
 type railState struct {
+	at      string  // where it is: left, right, top (Config.RailAt)
 	tilt    float32 // degrees for the selected server photo
 	items   []railItem
 	shown   string // the Iridium shown; "": the app's own page
@@ -195,7 +219,7 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 		u.mu.Unlock()
 		var rail *railState
 		if len(c.Servers) > 0 {
-			rail = &railState{shown: shown, view: view, hubOpen: u.hubOpen(), todo: u.todoN(), pal: railDay}
+			rail = &railState{at: c.railAt(), shown: shown, view: view, hubOpen: u.hubOpen(), todo: u.todoN(), pal: railDay}
 			rail.tilt = map[string]float32{"left": -8, "straight": 0, "right": 6}[c.railTilt()]
 			if railDark(c) {
 				rail.pal = railNight
@@ -547,15 +571,29 @@ func railDark(c Config) bool {
 
 // content is the main window's UI: the rail, and the page shown beside it.
 func (m *mainWin) content(u *ui) mygo.Content {
-	return mui.View(func(c *mui.Context) {
+	return mui.View(func(c *mui.Context) { m.drawIn(c, u) })
+}
+
+// drawIn draws m: its rail where it is, the page shown beside it.
+func (m *mainWin) drawIn(c *mui.Context, u *ui) {
+	{
 		d := m.draw
 		if d.rail != nil {
 			// The rail's menus and its popovers in the pages' look, not the theme's blue.
 			c.SetTheme(d.rail.pal.theme())
 		}
-		root := mui.Row(c).Fill().AlignItems(mui.Stretch)
+		at := "left"
+		if d.rail != nil {
+			at = d.rail.at
+		}
+		var root mui.Element
+		if at == "top" {
+			root = mui.Column(c).Fill().AlignItems(mui.Stretch)
+		} else {
+			root = mui.Row(c).Fill().AlignItems(mui.Stretch)
+		}
 		root.Children(func() {
-			if d.rail != nil {
+			if d.rail != nil && at != "right" {
 				m.railView(c, u, d.rail)
 			}
 			if d.page != nil {
@@ -600,8 +638,14 @@ func (m *mainWin) content(u *ui) mygo.Content {
 					}
 				})
 			}
+			if d.page == nil {
+				mui.Spacer(c).Grow(1) // a rail at the right stays there
+			}
+			if d.rail != nil && at == "right" {
+				m.railView(c, u, d.rail)
+			}
 		})
-	})
+	}
 }
 
 var (
@@ -626,12 +670,29 @@ func (m *mainWin) railView(c *mui.Context, u *ui, r *railState) {
 		z = 1
 	}
 	foot := max(0, pageFoot*z/2-railSlot/2)
-	// A Mac's three buttons over its top (lit): its first Iridium below them; none in full screen.
-	top := float32(10)
-	if b := c.TitleBar(); b.Bottom > 0 {
-		top = b.Bottom + 10
+	b := c.TitleBar()
+	var bar mui.Element
+	switch r.at {
+	case "top":
+		// A Mac's three buttons at its left end (lit): its first Iridium after them.
+		left := float32(10)
+		if b.Left > 0 {
+			left = b.Left + 10
+		}
+		bar = mui.Row(c).Height(railTopH).Background(p.bg).AlignItems(mui.Center).Padding(0, 10, 0, left).Gap(4)
+	case "right":
+		mui.Box(c).Width(1).Background(p.edge) // its edge first: elements are laid as they are made
+		bar = mui.Column(c).Width(railW).Background(p.bg).AlignItems(mui.Center).Padding(10, 0, foot, 0).Gap(4)
+	default:
+		// A Mac's three buttons over its top (lit): its first Iridium below them; none in full
+		// screen.
+		top := float32(10)
+		if b.Bottom > 0 {
+			top = b.Bottom + 10
+		}
+		bar = mui.Column(c).Width(railW).Background(p.bg).AlignItems(mui.Center).Padding(top, 0, foot, 0).Gap(4)
 	}
-	mui.Column(c).Width(railW).Background(p.bg).AlignItems(mui.Center).Padding(top, 0, foot, 0).Gap(4).DragWindow().Children(func() {
+	bar.DragWindow().Children(func() {
 		for _, it := range r.items {
 			m.railIcon(c.Key(it.url), u, r, it)
 		}
@@ -647,7 +708,13 @@ func (m *mainWin) railView(c *mui.Context, u *ui, r *railState) {
 			}()
 		})
 	})
-	mui.Box(c).Width(1).Background(p.edge)
+	switch r.at {
+	case "top":
+		mui.Box(c).Height(1).Background(p.edge)
+	case "right":
+	default:
+		mui.Box(c).Width(1).Background(p.edge)
+	}
 }
 
 // Only the visible server gets repeat presses. A loading page still needs the
@@ -692,7 +759,8 @@ func (m *mainWin) tearOut(u *ui, address string, at mui.Point) {
 func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 	p := r.pal
 	shown := r.shown == it.url
-	slot := mui.Box(c).Size(railW, railSlot)
+	sw, sh := r.slot()
+	slot := mui.Box(c).Size(sw, sh)
 	hover := slot.Hovered()
 	// Only the selected photo tilts. The hit target and status badges stay level.
 	localMark := it.local && it.face == nil
@@ -708,8 +776,8 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 	}
 	radius = slot.Animate("r", radius, 140*time.Millisecond)
 	angle = slot.Animate("tilt", angle, 190*time.Millisecond)
-	top := float32(railSlot-railIcon) / 2
-	left := float32(railW-railIcon) / 2
+	top := (sh - railIcon) / 2
+	left := (sw - railIcon) / 2
 	slot.Children(func() {
 		size := float32(railIcon)
 		if shown || localMark {
@@ -783,7 +851,7 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 	if !it.loggedIn {
 		label += " · " + say("未登录")
 	}
-	railTip(c, slot, label, p)
+	railTip(c, slot, label, r)
 	slot.Label(label).Cursor(mui.CursorPointer).Drag(it.url)
 	if from, ok := mui.Drop[string](slot); ok && from != it.url {
 		go u.reorder(from, it.url)
@@ -860,11 +928,12 @@ func (m *mainWin) railKey(c *mui.Context, u *ui, r *railState, icon *mui.SVG, la
 // railActionKey draws a rail button with tooltip and click action.
 func (m *mainWin) railActionKey(c *mui.Context, r *railState, icon *mui.SVG, label string, on bool, run func()) {
 	p := r.pal
-	slot := mui.Box(c).Size(railW, railSlot)
+	sw, sh := r.slot()
+	slot := mui.Box(c).Size(sw, sh)
 	hover := slot.Hovered()
 	radius := slot.Animate("r", map[bool]float32{true: 12, false: railIcon / 2}[on || hover], 140*time.Millisecond)
-	left := float32(railW-railIcon) / 2
-	top := float32(railSlot-railIcon) / 2
+	left := (sw - railIcon) / 2
+	top := (sh - railIcon) / 2
 	slot.Children(func() {
 		key := mui.Column(c).Absolute().Left(left).Top(top).Size(railIcon, railIcon).Radius(radius).
 			AlignItems(mui.Center).Justify(mui.Center).TextColor(p.ink2)
@@ -877,7 +946,7 @@ func (m *mainWin) railActionKey(c *mui.Context, r *railState, icon *mui.SVG, lab
 		}
 		key.Children(func() { mui.Icon(c, icon).Size(18, 18) })
 	})
-	railTip(c, slot, label, p)
+	railTip(c, slot, label, r)
 	slot.Label(label).Cursor(mui.CursorPointer)
 	if slot.Clicked() {
 		run()
@@ -889,11 +958,12 @@ func (m *mainWin) railActionKey(c *mui.Context, r *railState, icon *mui.SVG, lab
 func (m *mainWin) railHubKey(c *mui.Context, u *ui, r *railState) {
 	p := r.pal
 	on := r.hubOpen
-	slot := mui.Box(c).Size(railW, railSlot)
+	sw, sh := r.slot()
+	slot := mui.Box(c).Size(sw, sh)
 	hover := slot.Hovered()
 	radius := slot.Animate("r", map[bool]float32{true: 12, false: railIcon / 2}[on || hover], 140*time.Millisecond)
-	left := float32(railW-railIcon) / 2
-	top := float32(railSlot-railIcon) / 2
+	left := (sw - railIcon) / 2
+	top := (sh - railIcon) / 2
 	slot.Children(func() {
 		key := mui.Column(c).Absolute().Left(left).Top(top).Size(railIcon, railIcon).Radius(radius).
 			AlignItems(mui.Center).Justify(mui.Center).TextColor(p.ink2)
@@ -916,18 +986,27 @@ func (m *mainWin) railHubKey(c *mui.Context, u *ui, r *railState) {
 		}
 	})
 	label := say("收件箱与收藏")
-	railTip(c, slot, label, p)
+	railTip(c, slot, label, r)
 	slot.Label(label).Cursor(mui.CursorPointer)
 	if slot.Clicked() {
 		go u.openHub("")
 	}
 }
 
-// railTip is a name shown at the right of what the pointer rests on in the rail, over the page
-// beside it: ink, the paper's color for its letters.
-func railTip(c *mui.Context, at mui.Element, label string, p railPalette) {
+// railTip is a name shown beside what the pointer rests on in the rail, over the page beside it
+// (at its right, left or below as the rail is at the window's left, right or top): ink, the
+// paper's color for its letters.
+func railTip(c *mui.Context, at mui.Element, label string, r *railState) {
+	p := r.pal
 	mui.TooltipBase(c, at, func(tip mui.Element) {
-		tip.AttachTo(at, mui.AnchorEnd, mui.AnchorStart).MarginStart(2)
+		switch r.at {
+		case "right":
+			tip.AttachTo(at, mui.AnchorStart, mui.AnchorEnd).MarginEnd(2)
+		case "top":
+			tip.AttachTo(at, mui.AnchorBottom, mui.AnchorTop).MarginY(2)
+		default:
+			tip.AttachTo(at, mui.AnchorEnd, mui.AnchorStart).MarginStart(2)
+		}
 		tip.Padding(5, 9).Radius(7).Background(p.ink).TextColor(p.paper)
 		tip.Children(func() { mui.Text(c, label).FontSize(12).Bold() })
 	})
