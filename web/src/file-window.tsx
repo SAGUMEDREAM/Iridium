@@ -11,7 +11,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { useCallback, useEffect, useRef, useSyncExternalStore, type KeyboardEventHandler, type ReactNode } from "react";
 import { t } from "./i18n";
-import { PhoneDragHandle, usePhonePanelDrag, usePhonePanelMaximized, usePhonePanelPull } from "./sheet";
+import { PhoneDragHandle, usePhonePanelDrag, usePhonePanelMaximized } from "./sheet";
 import { cn, DialogPortal, IconKey, PHONE, useMedia } from "./ui";
 
 /** Mounted FileWindow portal instance tracked for MobileCapsule hosting and swipe-up dismissal. */
@@ -154,7 +154,7 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
   const closeBtn = useRef<HTMLButtonElement | null>(null);
   const popupEl = useRef<HTMLDivElement | null>(null);
   const moRef = useRef<MutationObserver | null>(null);
-  usePhonePanelDrag(popupEl, canMax && !maximized);
+  usePhonePanelDrag(popupEl, canMax);
 
   const entryRef = useRef<ActiveWindow | null>(null);
   if (!entryRef.current) {
@@ -243,8 +243,6 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
     [],
   );
 
-  const gestures = usePhonePanelPull(maximized);
-
   return (
     <DialogPortal keepMounted={keepMounted}>
       <Dialog.Backdrop
@@ -258,7 +256,6 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
       />
       <Dialog.Popup ref={setPopup} onKeyDown={onKeyDown} data-win={size} data-maximized={maximized || undefined} className={cn("win g-unfold group/win flex flex-col text-ink outline-none data-closed:pointer-events-none data-closed:z-39 data-ending-style:z-39 [&[hidden]]:hidden!", above ? "z-70" : "z-50", className)}>
         <div
-          {...gestures}
           className={cn(
             "relative flex min-h-0 flex-1 flex-col overflow-hidden bg-paper",
             phone
@@ -268,7 +265,7 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
               : "rounded-xl shadow-(--shadow-float)",
           )}
         >
-          {canMax && !maximized && <PhoneDragHandle />}
+          {canMax && <PhoneDragHandle />}
           <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
             {children}
             {/* Kept last inside the window so opening focus still lands on the content's own first control. */}

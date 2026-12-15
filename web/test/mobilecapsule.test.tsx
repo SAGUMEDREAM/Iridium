@@ -689,6 +689,46 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(closedWin).toBe(2);
   });
 
+  test("on a computer, two fingers pushed up or pulled down over the dock while the sheet is out do what a finger's swipe does; not the gesture that brought it out (kumo #277)", () => {
+    stubMedia({ phone: true });
+    let t = 200_000;
+    const now = vi.spyOn(performance, "now").mockReturnValue(t + 1060);
+    let toggles = 0;
+    let closes = 0;
+    const spin = (el: EventTarget, dy: number, gap = 16) =>
+      act(() => {
+        const e = new WheelEvent("wheel", { deltaY: dy, bubbles: true });
+        Object.defineProperties(e, { timeStamp: { value: (t += gap) }, clientX: { value: 180 }, clientY: { value: 800 } });
+        el.dispatchEvent(e);
+      });
+    // The composer's gesture that brought the sheet out, begun before it was out.
+    spin(document.body, 30, 1000);
+    draw(
+      <MobileCapsule
+        under={{ name: "chat", id: "ch1" }}
+        onConfirm={() => {}}
+        sheetOpen
+        sheetView="sessions"
+        onSheet={() => { toggles++; }}
+        onCloseSheet={() => { closes++; }}
+      />,
+    );
+    const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
+    // Its momentum over the dock, now in the composer's place: nothing.
+    for (let i = 0; i < 10; i++) spin(cap, 20);
+    expect(toggles + closes).toBe(0);
+    // Pushed up again, a new gesture: as a finger's swipe up, the list goes away; once.
+    spin(cap, 20, 400);
+    spin(cap, 20);
+    for (let i = 0; i < 5; i++) spin(cap, 20);
+    expect(toggles).toBe(1);
+    // Pulled down: away.
+    spin(cap, -20, 400);
+    spin(cap, -20);
+    expect(closes).toBe(1);
+    now.mockRestore();
+  });
+
   test("in list mode (Sheet open, no FileWindow), swiping UP again or DOWN closes the list sheet without ever moving the bottom dock", () => {
     stubMedia({ phone: true });
     let listToggles = 0;

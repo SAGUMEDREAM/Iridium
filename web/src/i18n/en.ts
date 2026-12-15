@@ -77,6 +77,7 @@ export const en: Dict = {
   "nav.home": "Home",
   "nav.close": "Close",
   "panel.expand": "Expand",
+  "panel.restore": "Restore",
   "nav.sidebar": "Session list",
   "nav.me": "Settings",
   "nav.shut": "Collapse sidebar",
