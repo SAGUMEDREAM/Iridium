@@ -83,9 +83,13 @@ type Config struct {
 	HideLocal bool `json:"hideLocal,omitempty"`
 	// LoginItemGone: the login item a former 登录时打开 left was taken away (dropLoginItem).
 	LoginItemGone bool    `json:"loginItemGone,omitempty"`
-	Zoom          float64 `json:"zoom,omitempty"`    // the window's, as last set (⌘= ⌘- ⌘0); 0: 1
-	Frame         Frame   `json:"frame,omitzero"`    // the main window's place and size, as last left
-	HubFrame      Frame   `json:"hubFrame,omitzero"` // the standalone inbox/favorites window's place and size
+	Zoom          float64 `json:"zoom,omitempty"` // the window's, as last set (⌘= ⌘- ⌘0); 0: 1
+	// Frame: the one window's place and size, before Windows: read once into its first.
+	Frame Frame `json:"frame,omitzero"`
+	// Windows: the windows with a rail as last left open (kumo #185), in the order they were made:
+	// each one's place and size and the Iridium it showed, opened again at the next start.
+	Windows  []WinPlace `json:"windows,omitempty"`
+	HubFrame Frame      `json:"hubFrame,omitzero"` // the standalone inbox/favorites window's place and size
 	// Imported: the Iridiums a service of before had joined on its command line (--join), put in
 	// the settings once (ImportJoins): what is changed of them since stays.
 	Imported []string `json:"imported,omitempty"`
@@ -146,7 +150,23 @@ func loadConfig() (Config, error) {
 	}
 	c.migrateName()
 	c.migrateRail()
+	c.migrateFrame()
 	return c, nil
+}
+
+// migrateFrame makes the one frame of before the first window's; the next save leaves it out.
+func (c *Config) migrateFrame() {
+	if len(c.Windows) == 0 && c.Frame.W > 0 {
+		c.Windows = []WinPlace{{Frame: c.Frame, Server: c.Current}}
+	}
+	c.Frame = Frame{}
+}
+
+// WinPlace is a window with a rail as it was left: where, how large, showing which Iridium ("":
+// the app's own page).
+type WinPlace struct {
+	Frame  Frame  `json:"frame,omitzero"`
+	Server string `json:"server,omitempty"`
 }
 
 // migrateRail puts this computer's Iridium first in a list from before RailMixed, where the rail
@@ -306,4 +326,15 @@ func (c *Config) server(address string) *Server {
 // Frame is a window's place and size.
 type Frame struct {
 	X, Y, W, H int
+}
+
+// defaultFrame is a window's first size, in the middle of the main screen.
+var defaultFrame = Frame{W: 1260, H: 800}
+
+// or is f, or d where f is too small for a window with a rail.
+func (f Frame) or(d Frame) Frame {
+	if f.W < 420 || f.H < 480 {
+		return d
+	}
+	return f
 }

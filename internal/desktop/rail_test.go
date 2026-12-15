@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -197,5 +198,55 @@ func TestRailHiddenAndChrome(t *testing.T) {
 	m, _ = draw("right", false, 420, 800)
 	if m.told != (pageChrome{Keys: "left"}) {
 		t.Fatalf("portrait, rail right: told %+v", m.told)
+	}
+}
+
+// The windows with a rail left open are kept, each its own frame and the Iridium it shows, and
+// opened again at the next start; not as the app quits (its windows closing then), nor as the
+// last is closed. The one frame of before is the first window's.
+func TestKeepWindows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.json")
+	t.Setenv("IR_APP_CONFIG", path)
+	old := `{"servers":[{"url":"https://a.example"}],"current":"https://a.example","frame":{"X":10,"Y":20,"W":900,"H":700}}`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := loadConfig()
+	if want := []WinPlace{{Frame: Frame{X: 10, Y: 20, W: 900, H: 700}, Server: "https://a.example"}}; !slices.Equal(c.Windows, want) || c.Frame != (Frame{}) {
+		t.Fatalf("from before: %+v %+v", c.Windows, c.Frame)
+	}
+	one := &mainWin{frame: Frame{X: 1, Y: 2, W: 800, H: 600}, shown: "https://a.example"}
+	two := &mainWin{frame: Frame{X: 300, Y: 40, W: 500, H: 900}, shown: "https://b.example"}
+	u := &ui{mains: []*mainWin{one, two}}
+	u.keepWindows()
+	c, _ = loadConfig()
+	if want := []WinPlace{{Frame: one.frame, Server: one.shown}, {Frame: two.frame, Server: two.shown}}; !slices.Equal(c.Windows, want) {
+		t.Fatalf("kept: %+v", c.Windows)
+	}
+	b, _ := os.ReadFile(path)
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(b, &top); err != nil || top["frame"] != nil {
+		t.Fatalf("the frame of before kept: %s", b)
+	}
+	// Quitting: the windows closing are not taken out.
+	u.quitting, u.mains = true, []*mainWin{one}
+	u.keepWindows()
+	if c, _ = loadConfig(); len(c.Windows) != 2 {
+		t.Fatalf("quitting: %+v", c.Windows)
+	}
+	// The last closed: kept as it was.
+	u.quitting, u.mains = false, nil
+	u.keepWindows()
+	if c, _ = loadConfig(); len(c.Windows) != 2 {
+		t.Fatalf("last closed: %+v", c.Windows)
+	}
+	// One closed of two: the other alone.
+	u.mains = []*mainWin{two}
+	u.keepWindows()
+	if c, _ = loadConfig(); len(c.Windows) != 1 || c.Windows[0].Server != "https://b.example" {
+		t.Fatalf("one closed: %+v", c.Windows)
+	}
+	if (Frame{W: 100, H: 100}).or(defaultFrame) != defaultFrame || (Frame{W: 900, H: 700}).or(defaultFrame) != (Frame{W: 900, H: 700}) {
+		t.Fatal("or")
 	}
 }

@@ -51,6 +51,7 @@ type mainWin struct {
 	torn func(address string, at mui.Point)
 	// told: what its pages were told of its keys (pageChrome; toldMu's), toldAny once told.
 	// lights: a Mac's own buttons as last shown (winChrome; main thread), 3 as it is made.
+	frame   Frame // where it is and how large (u.mu's): kept for the next start (keepWindows)
 	toldMu  sync.Mutex
 	told    pageChrome
 	toldAny bool
@@ -86,9 +87,9 @@ func (u *ui) mainWindow() *mainWin {
 		return m
 	}
 	c, _ := loadConfig()
-	f := c.Frame
-	if f.W < 420 || f.H < 480 {
-		f = Frame{W: 1260, H: 800}
+	f := defaultFrame
+	if len(c.Windows) > 0 {
+		f = c.Windows[0].Frame.or(defaultFrame)
 	}
 	return u.newMain(f)
 }
@@ -97,7 +98,7 @@ func (u *ui) mainWindow() *mainWin {
 // (on the screen; nil: a little off the one used last), as large as that one: an icon dragged
 // out of the rail (railIcon), a chat's 在新窗口打开 in the hub.
 func (u *ui) openWindow(address, link string, at *mygo.Point) {
-	f := Frame{W: 1260, H: 800}
+	f := defaultFrame
 	u.mu.Lock()
 	front := u.main
 	u.mu.Unlock()
@@ -116,13 +117,13 @@ func (u *ui) openWindow(address, link string, at *mygo.Point) {
 	if link == "" {
 		link = address + "/"
 	}
-	u.switchToAt(address, link)
+	u.switchToIn(m, address, link)
 }
 
 // newMain makes a window with a rail (made the one used last), at f.
 func (u *ui) newMain(f Frame) *mainWin {
 	c, _ := loadConfig()
-	m := &mainWin{panes: map[string]*pane{}, lights: 3}
+	m := &mainWin{panes: map[string]*pane{}, lights: 3, frame: f}
 	opts := lit(mygo.WindowOptions{
 		Title: "Iridium", Width: f.W, Height: f.H, X: f.X, Y: f.Y, MinWidth: 420, MinHeight: 480,
 		Content: m.content(u),
@@ -163,6 +164,7 @@ func (u *ui) newMain(f Frame) *mainWin {
 	u.wins = append(u.wins, w)
 	u.win = w
 	u.mu.Unlock()
+	go u.keepWindows()
 	w.OnFocus(func() {
 		// The page shown takes the keyboard, unless a field of the rail has it: a moment later,
 		// as the rail's menu, closing (the window in front again), says first what was chosen.
@@ -205,6 +207,7 @@ func (u *ui) newMain(f Frame) *mainWin {
 				u.main = u.mains[n-1]
 			}
 		}
+		go u.keepWindows()
 		if u.win == w {
 			u.win = nil
 			if n := len(u.wins); n > 0 {
@@ -212,7 +215,12 @@ func (u *ui) newMain(f Frame) *mainWin {
 			}
 		}
 	})
-	u.keepFrame(w, func(f Frame) { _, _ = updateConfig(func(c *Config) { c.Frame = f }) })
+	u.keepFrame(w, func(f Frame) {
+		u.mu.Lock()
+		m.frame = f
+		u.mu.Unlock()
+		u.keepWindows()
+	})
 	followMax(w, func() []*mygo.Page { return u.pagesIn(w) })
 	u.railRefresh()
 	w.Focus()
@@ -229,6 +237,23 @@ func (u *ui) mainOf(w *mygo.Window) *mainWin {
 		}
 	}
 	return nil
+}
+
+// keepWindows keeps the windows with a rail as they are now (Config.Windows), for the next start:
+// each one's frame and the Iridium it shows. Not as the app quits (its windows closing then are
+// all opened again), nor as the last one is closed (it opens again where it was).
+func (u *ui) keepWindows() {
+	u.mu.Lock()
+	quitting := u.quitting
+	var ws []WinPlace
+	for _, m := range u.mains {
+		ws = append(ws, WinPlace{Frame: m.frame, Server: m.shown})
+	}
+	u.mu.Unlock()
+	if quitting || len(ws) == 0 {
+		return
+	}
+	_, _ = updateConfig(func(c *Config) { c.Windows = ws })
 }
 
 // setFront makes m the window used last: in front, what the tray, the hub and the menus show
@@ -359,6 +384,7 @@ func (u *ui) showPane(m *mainWin, address string, p *pane) {
 	m.shown = address
 	u.mu.Unlock()
 	_, _ = updateConfig(func(c *Config) { c.Current = address })
+	u.keepWindows()
 	c, _ := loadConfig()
 	title := "Iridium"
 	if s := c.server(address); s != nil {
@@ -386,6 +412,7 @@ func (u *ui) showHomeIn(m *mainWin, view string) {
 	m.seq++ // a switch still waiting is overtaken
 	m.shown, m.view = "", view
 	u.mu.Unlock()
+	go u.keepWindows()
 	reply(m.home.page(), map[string]any{"view": view})
 	m.win.SetTitle("Iridium")
 	u.railRefresh()
