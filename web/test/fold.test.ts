@@ -2,7 +2,7 @@ import { partialInput } from "../src/chat/partial";
 // A fold's line: the lines each kind of edit adds and takes, and the line read out.
 import { describe, expect, test } from "vitest";
 import type { Block } from "../src/api/types.gen";
-import { cmdOf, cmdOfCall, cpOfCall, newOfCall, renameOnly } from "../src/chat/cmd";
+import { cmdOf, cmdOfCall, cpOfCall, newOfCall, remotePreview, renameOnly } from "../src/chat/cmd";
 import { argOf, diffOf, diffSum, diffText, folded, selfStopped, foldKey, foldLine, foldSpan, kindOfCall, lineDiff, runCmds, unifiedDiff, type Step } from "../src/chat/fold";
 import { setOwnNode } from "../src/places";
 
@@ -154,6 +154,11 @@ describe("a shell call's sort", () => {
       "ir sh --wait 5 host@node 'sed -i s/a/b/ src'",
       "ir sh t-3f9a -- 'git diff'",
     ].map((cmd) => call("exec_command", { cmd }));
+    expect(steps.map((s) => remotePreview(s)?.command)).toEqual(["cd repo && cat log | tail -5", "cd repo && git diff -- src", "sed -n 1,5p src", "sed -i s/a/b/ src", undefined]);
+    expect(remotePreview(steps[2]!)?.target).toBe("/@ir/host@node/repo");
+    for (const cmd of ["ir sh host@node -- ls && pwd", "ir sh host@node -- ls > local", "ir sh host@node -- ls | head"]) {
+      expect(remotePreview(call("exec_command", { cmd }))).toBeUndefined();
+    }
     expect(runCmds(steps, "exec_command").map(({ cmd, n }) => [cmd, n])).toEqual([
       ["read", 2],
       ["git-diff", 1],

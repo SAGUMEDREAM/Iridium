@@ -333,7 +333,10 @@ function sortOf(cmd: string, args: string[], out: boolean): Cmd | undefined {
   switch (cmd) {
     case "ir":
     case "iridium":
-      if (sub === "sh") return irShellSort(args.slice(args.indexOf(sub) + 1));
+      if (sub === "sh") {
+        const sh = irShell(args.slice(args.indexOf(sub) + 1));
+        return (sh && cmdOf(sh.command)) ?? "remote";
+      }
       if (sub !== "api") return IR[sub ?? ""];
       return /^(GET|POST|PUT|PATCH|DELETE)$/i.test(pos[1] ?? "") ? irApiOf(pos[1]!.toUpperCase(), pos[2], args) : irApiOf(undefined, pos[1], args);
     case "git":
@@ -369,13 +372,29 @@ function sortOf(cmd: string, args: string[], out: boolean): Cmd | undefined {
 
 /** ir sh runs the remaining words as one command line (cli.cmdSh).
  *  Text sent to an existing terminal may be input to any program. */
-function irShellSort(args: string[]): Cmd {
+function irShell(args: string[]) {
   let i = args[0] === "--wait" ? 2 : 0;
   const target = args[i++];
-  if (!target || /^(?:[a-z0-9]+\/)?t-[0-9a-f]{4}$/i.test(target)) return "remote";
+  if (!target || /^(?:[a-z0-9]+\/)?t-[0-9a-f]{4}$/i.test(target)) return;
   while (args[i] === "--pin" || args[i] === "--wait") i += args[i] === "--wait" ? 2 : 1;
   if (args[i] === "--") i++;
-  return cmdOf(args.slice(i).join(" ")) ?? "remote";
+  const command = args.slice(i).join(" ");
+  return command ? { target, command } : undefined;
+}
+
+/** A step preview only. Never hide another local command, a redirection,
+ *  or input to a running terminal behind the remote command. */
+export function remotePreview(t: { name?: string; input?: string }) {
+  const input = shellInput(t);
+  if (!input) return;
+  const line = commandOf(input).trim();
+  if (!/^(?:ir|iridium)\s+sh\s/.test(line)) return;
+  const words = segments(line, true)[0]?.words;
+  const sh = words && irShell(words.slice(2));
+  if (!sh) return;
+  const place = splitPlace(sh.target);
+  const dir = place?.path.split("/").filter(Boolean).at(-1);
+  return { ...sh, label: place ? place.name + (dir ? " · " + dir : "") : sh.target };
 }
 
 const IR: Record<string, Cmd> = {
@@ -564,7 +583,7 @@ const SAID: [RegExp, Cmd][] = [
 
 /** A command's pieces between &&, ||, ;, |, & and line ends, each as its words with quotes taken
  *  off; out: it writes to a file with > (not to /dev/null or another stream). */
-function segments(s: string): { words: string[]; out: boolean }[] {
+function segments(s: string, simpleOnly = false): { words: string[]; out: boolean }[] {
   const segs: { words: string[]; out: boolean }[] = [];
   let words: string[] = [];
   let out = false;
@@ -588,6 +607,7 @@ function segments(s: string): { words: string[]; out: boolean }[] {
   };
   for (let i = 0; i < s.length; i++) {
     const c = s[i]!;
+    if (simpleOnly && "\n;|&><(){}`$".includes(c)) return [];
     if (c === "\\" && i + 1 < s.length) {
       if (s[i + 1] !== "\n") w += s[i + 1];
       has = s[i + 1] !== "\n" || has;
