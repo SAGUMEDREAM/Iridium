@@ -1324,7 +1324,7 @@ function QuoteWho({ name, author, channel }: { name: string; author?: Author; ch
   const color = useAgentColor(author?.kind === "agent" ? { session: author.session, member: agentID(author), node: author.node } : undefined);
   const scripts = useScripts(author?.kind === "script" ? channel : "");
   const tag = author?.kind === "script" ? scripts?.find((x) => x.name === author.name)?.color : color;
-  return <Marked color={tag} wrap>{name}</Marked>;
+  return <Marked color={tag}>{name}</Marked>;
 }
 
 function Quoted({ n, q, channel, jump }: { n: number; q?: QuotedPreview; channel: string; jump?: (n: number) => void }) {
