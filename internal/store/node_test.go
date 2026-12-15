@@ -346,3 +346,39 @@ func TestAccessIdentityChanges(t *testing.T) {
 		t.Error("a Bot owner became a machine Master")
 	}
 }
+
+// This node renamed: its own logins' rows in the machines' rosters and its credentials' Masters
+// follow it, its wildcard too; another node's rows (a Link's) stay as they are.
+func TestRenameNodeAccess(t *testing.T) {
+	s, _ := open(t)
+	local := s.Node()
+	const peer, next = "peerpeerpeerpeer", "nextnextnextnext"
+	if _, err := s.db.Exec(`INSERT INTO secrets (name, value, by, master, created_at, updated_at) VALUES ('GH', x'00', 'term', ?, 0, 0), ('FAR', x'00', 'term', ?, 0, 0)`, local+"/x", peer+"/x"); err != nil {
+		t.Fatal(err)
+	}
+	// Raw, as the rosters keep them (the rows' logins need not be made for the rename).
+	for _, r := range [][2]string{{"secret:GH", local + "/y"}, {"secret:GH", local + "/*"}, {"link:desk", peer + "/x"}, {"link:desk", peer + "/*"}} {
+		if _, err := s.db.Exec(`INSERT INTO access (machine, who, admin, bash, all_groups, guilds) VALUES (?, ?, 0, 1, 1, '[]')`, r[0], r[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.accessChanged()
+	if _, err := s.RenameApp(local, next); err != nil {
+		t.Fatal(err)
+	}
+	if m := grantsOf(t, s, "secret:GH"); !m.Users[next+"/y"].Bash || !m.Users[next+"/*"].Bash || len(m.Users) != 2 {
+		t.Errorf("local rows: %+v", m.Users)
+	}
+	if m := grantsOf(t, s, "link:desk"); !m.Users[peer+"/x"].Bash || !m.Users[peer+"/*"].Bash || len(m.Users) != 2 {
+		t.Errorf("peer rows: %+v", m.Users)
+	}
+	for _, c := range []struct{ q, want string }{
+		{`SELECT master FROM secrets WHERE name = 'GH'`, next + "/x"},
+		{`SELECT master FROM secrets WHERE name = 'FAR'`, peer + "/x"},
+		{`SELECT COUNT(*) FROM access WHERE who LIKE '` + local + `/%'`, "0"},
+	} {
+		if got := s.value(t, c.q); got != c.want {
+			t.Errorf("%s: %q, want %q", c.q, got, c.want)
+		}
+	}
+}

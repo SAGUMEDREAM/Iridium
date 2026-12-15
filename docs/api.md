@@ -482,11 +482,11 @@ agent 调 `ir invite`、`ir secret set` 时秘密不进它的对话：变成一�
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
 | `GET /v1/internal/secrets` | → `Secrets` | 调用者能用的（名单上的，主机看全部）：名字、说明、范围、谁存的、`master`、`manage`（调用者能不能管）、用量和这些凭据最近 50 次使用。从不带值。主机和网页登录，和它们回合里 agent 的 `ir` |
-| `PUT /v1/internal/secrets/{name}` | `SetSecret` → `SecretInfo` | 存或换（值、说明、范围、`always`）。不带值：已有的只改说明和范围。新名字：主机和非访客的网页登录，存的人成为 Master（输入框认出的密钥点“存”也走这里）；已有的：能管它的人。agent 调的回 202 `Pending`（需要卡片带密码框，值由点“存”的那一处交上来，见下） |
+| `PUT /v1/internal/secrets/{name}` | `SetSecret` → `SecretInfo` | 存或换（值、说明、范围、`always`）。不带值：已有的只改说明和范围。新名字：主机和本机的任一网页登录本人（访客也是），存的人成为 Master（输入框认出的密钥点“存”也走这里）；已有的：能管它的人。agent 调的回 202 `Pending`（需要卡片带密码框，值由点“存”的那一处交上来，见下） |
 | `DELETE /v1/internal/secrets/{name}` | → `{ok}` | 能管它的人本人，名单一起删 |
 | `POST /v1/internal/secrets/use` | `UseSecrets` → `SecretValues` | 只给 `ir run`，只走 unix socket：会话、名字、命令开头。查范围；要确认时回 202 `Pending`，`ir run` 等到同意后带 `confirm`（确认的 ID）再取，一个确认只能用一次。值只交给 `ir` 进程，它不打印 |
 
-- 名单：机器 `secret:<名>`（`GET/PUT/DELETE machines/{m}/access[/{who}]`）。任一行能看见和使用，`{admin}` 行还能管；`<本机>/*` 是本机有 `bash` 的登录，只能使用。能管的是 Master、`admin` 行和主机。
+- 名单：机器 `secret:<名>`（`GET/PUT/DELETE machines/{m}/access[/{who}]`）。任一行能看见和使用，`{admin}` 行还能管；`<本机>/*` 是本机有 `bash` 的登录，只能使用。能管的是 Master、`admin` 行和主机。Master 本人可以用 `PUT machines/secret:<名>/master {who}` 转让给本机另一个登录，名单清空。
 - 需要里的 `secret_set`（`Need.note`、`replace`；允许时 `NeedAnswer.value` 带值，服务端存好，谁存的记点“存”的面板；已有的只有能管它的人能答，新的由答的人成为 Master；回答和 `ConfirmState` 不带值）、`secret_use`（`Need.secrets`、`command`、`origin`（回合代表的登录）；允许 / 本会话一直允许（`NeedAnswer.forSession`）/ 拒绝，记在内存里，会话的进程停了就忘；有 `always` 的凭据不给“本会话一直允许”）。
 - 名单：`ir run` 查完范围，再看回合代表的登录在不在名单上。不在的发 `secret_use`（`always`），只有能管它的人能批；在的照下一条。`app_make`、`app_token` 的凭据名已有、批准的人管不了时回 409 `name_taken`。
 - 要不要确认：本机由人跑的 `ir run` 直接用；agent 的，会话不经 Iridium 开的、或开它的应用和登录还在的直接用（哪个 agent 都一样），开它的已删的要确认；`always` 的每次都确认。范围不对直接 403，不弹确认。

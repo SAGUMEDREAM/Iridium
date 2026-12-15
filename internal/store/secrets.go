@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"github.com/kumoSleeping/iridium/internal/gate"
 )
 
 // secretsSchema is migration 10: the credentials (plan "凭据"). value: the value sealed with
@@ -204,6 +206,23 @@ func (s *Store) DeleteSecret(name string) error {
 		}
 		if _, err := tx.Exec(`DELETE FROM secret_uses WHERE secret = ?`, name); err != nil {
 			return err
+		}
+		_, err = tx.Exec(`DELETE FROM access WHERE machine = ?`, SecretMachine(name))
+		return err
+	})
+}
+
+// TransferSecret makes next credential name's Master in place of previous (who must be it now),
+// its roster cleared, in one transaction.
+func (s *Store) TransferSecret(name, previous, next string) error {
+	defer s.accessChanged()
+	return s.Tx(func(tx *sql.Tx) error {
+		r, err := tx.Exec(`UPDATE secrets SET master = ? WHERE name = ? AND master = ?`, next, name, previous)
+		if err != nil {
+			return err
+		}
+		if n, _ := r.RowsAffected(); n == 0 {
+			return gate.ErrComputerOwner
 		}
 		_, err = tx.Exec(`DELETE FROM access WHERE machine = ?`, SecretMachine(name))
 		return err

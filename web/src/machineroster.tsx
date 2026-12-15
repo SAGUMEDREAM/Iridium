@@ -5,7 +5,9 @@
 // rest under the sidebar's "还有 N 个"; at its foot, adding one.
 import { useQuery } from "./api/query";
 import { Menu } from "@base-ui/react/menu";
-import { ArrowUpRight, ChevronDown, UsersRound } from "lucide-react";
+import { ArrowRightLeft, ArrowUpRight, ChevronDown, UsersRound } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { errText, toast } from "./toast";
 import { useState, type ReactNode } from "react";
 import { api } from "./api/client";
 import type { Agent, Login, MachineGrant, ServerLink } from "./api/types.gen";
@@ -15,12 +17,12 @@ import { CHOOSE_KEY } from "./choose";
 import { personPattern, useBinds, who } from "./who";
 import { useFolderColors } from "./colors";
 import { canUseAll, useApps, useMachines, useMe } from "./data";
-import { AccessPopover, canEditAccess, shownGroup, tierCaps, tierLabel, type BindTo, type Shown } from "./guest";
+import { AccessPopover, canEditAccess, shownGroup, tierCaps, tierLabel, useLabel, type BindTo, type Shown } from "./guest";
 import { useGuilds } from "./guilds";
 import { t } from "./i18n";
 import { AddItemRow, Disc, ItemRow, Seen } from "./itemrow";
 import { Unfold } from "./rows";
-import { MoreRow } from "./sidebar";
+import { MenuItems, MoreRow } from "./sidebar";
 import { AGENTS, Avatar, cn, MENU_ITEM, MenuPortal } from "./ui";
 
 /** A machine's roster (GET machines/{m}/access); written by useAccessWrite, which drops it. */
@@ -105,6 +107,8 @@ export type Member = {
   bind?: BindTo;
   /** Pressed, its own page (a member of this Iridium). */
   open?: () => void;
+  /** Its Master's row seen by its Master: the logins it may be given to (a computer's, a credential's). */
+  give?: Choice[];
   wildcard?: boolean;
 };
 
@@ -113,6 +117,7 @@ export type Member = {
 function RosterRows({
   machine,
   isLink,
+  use,
   allowMaster,
   groups,
   wild,
@@ -122,6 +127,8 @@ function RosterRows({
 }: {
   machine: string;
   isLink?: boolean;
+  /** A computer's or a credential's: 使用 and 管理 (useTiers). */
+  use?: boolean;
   allowMaster?: boolean;
   groups?: Shown[];
   wild?: Member;
@@ -131,7 +138,7 @@ function RosterRows({
 }) {
   const [open, setOpen] = useState(false);
   const row = (m: Member) => {
-    const label = m.grant ? tierLabel(m.grant) : inherit;
+    const label = m.grant ? (use ? useLabel(m.grant) : tierLabel(m.grant)) : inherit;
     const live = m.editable || !!m.bind;
     const face = m.wildcard ? (
       <Disc>
@@ -140,7 +147,9 @@ function RosterRows({
     ) : (
       <Avatar src={m.avatar} name={m.name} size={36} pattern={personPattern(m.who)} />
     );
-    const end = live ? (
+    const end = m.give?.length ? (
+      <GiveKey machine={machine} label={label} to={m.give} />
+    ) : live ? (
       <AccessPopover
         machine={machine}
         who={m.who}
@@ -148,6 +157,7 @@ function RosterRows({
         allowMaster={allowMaster && !m.wildcard}
         wildcard={m.wildcard}
         isLink={isLink}
+        use={use}
         groups={groups}
         tiers={m.editable}
         {...(m.bind ? { bind: m.bind } : {})}
@@ -201,9 +211,30 @@ function RosterRows({
   );
 }
 
+/** A computer's or a credential's Master's key on its own row: given to another login of this
+ *  node (PUT machines/{m}/master), pressed twice, its roster cleared. */
+function GiveKey({ machine, label, to }: { machine: string; label: string; to: Choice[] }) {
+  const qc = useQueryClient();
+  const give = (who: string, name: string) =>
+    void api.setMaster(machine, who).then(
+      () => Promise.all([qc.invalidateQueries({ queryKey: ["apps"] }), qc.invalidateQueries({ queryKey: ["machineAccess", machine] }), qc.invalidateQueries({ queryKey: ["secrets"] })]),
+      (e) => toast(t("roster.give", { name }), { error: true, description: errText(e) }),
+    );
+  return (
+    <Menu.Root>
+      <Menu.Trigger render={(props) => <TierKey label={label} live props={props as Record<string, unknown>} />} />
+      <MenuPortal>
+        <Menu.Positioner side="bottom" align="end" sideOffset={4} collisionPadding={8} className="z-50">
+          <MenuItems label={label} items={to.map((c) => ({ icon: <ArrowRightLeft size={15} />, label: t("roster.give", { name: c.name }), sure: t("roster.giveSure", { name: c.name }), run: () => give(c.id, c.name) }))} />
+        </Menu.Positioner>
+      </MenuPortal>
+    </Menu.Root>
+  );
+}
+
 /** + 添加成员 at a roster's foot: a login ID typed, or one picked of those known, then its tier
  *  (AccessPopover), which adds it. node: the node its logins are of. */
-function AddMember({ machine, node, isLink, groups, known, taken }: { machine: string; node: string; isLink?: boolean; groups?: Shown[]; known: Choice[]; taken: (who: string) => boolean }) {
+function AddMember({ machine, node, isLink, use, groups, known, taken }: { machine: string; node: string; isLink?: boolean; use?: boolean; groups?: Shown[]; known: Choice[]; taken: (who: string) => boolean }) {
   const [adding, setAdding] = useState(false);
   const [input, setInput] = useState("");
   const typed = input.trim();
@@ -231,6 +262,7 @@ function AddMember({ machine, node, isLink, groups, known, taken }: { machine: s
             machine={machine}
             who={target}
             isLink={isLink}
+            use={use}
             groups={groups}
             disabled={!valid}
             onSaved={() => {
@@ -273,13 +305,15 @@ export function HostRoster({ open, extra = [], add }: { open?: (login: string) =
   return <RosterRows machine="host" allowMaster rows={[...rows, ...extra]} inherit={t("access.none")} foot={add} />;
 }
 
-/** A computer's or a credential's roster (machine: its app ID, secret:<NAME>): its Master, then
- *  each login given it; manage: the caller may change it. */
+/** A computer's or a credential's roster (machine: its app ID, secret:<NAME>; docs/access.md):
+ *  本机全体成员 first (<本机>/*, those here with Bash: 使用 alone), its Master, then each login
+ *  given it, 使用 or 管理; manage: the caller may change it. */
 export function MachineRoster({ machine, manage }: { machine: string; manage: boolean }) {
   const me = useMe().data;
   const people = (useApps().data?.logins ?? []).filter(ofWeb);
   const { data } = useQuery(accessQ(machine));
   if (!me) return null;
+  const wildcard = me.node + "/*";
   const byWho = (id: string) => people.find((l) => `${l.app}/${l.id}` === id);
   const member = (id: string, grant: Member["grant"]): Member => {
     const l = byWho(id);
@@ -291,19 +325,32 @@ export function MachineRoster({ machine, manage }: { machine: string; manage: bo
       login: l ? undefined : id,
       line: l ? <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} /> : undefined,
       grant,
-      editable: manage && !grant?.master && canEditAccess(me, id, grant ?? {}),
+      // Who may change it is the roster's own rule (its Master, a 管理 row, the host's own way in: manage).
+      editable: manage && !grant?.master,
     };
   };
-  const master = data?.master ? [member(data.master, { master: true })] : [];
-  const users = (data?.users ?? []).filter((u) => u.who !== data?.master).map((u) => member(u.who, u));
-  const known = people.map((l) => ({ id: l.id, name: l.name }));
+  const wildGrant = data?.users.find((u) => u.who === wildcard);
+  const wild: Member = {
+    who: wildcard,
+    name: t("link.localEveryone"),
+    line: t("roster.hereEveryoneLine"),
+    ...(wildGrant ? { grant: wildGrant } : {}),
+    editable: manage,
+    wildcard: true,
+  };
+  // Its Master sees its own row's key: given to another login here (docs/access.md).
+  const give = data?.master && data.master === me.id ? people.filter((l) => `${l.app}/${l.id}` !== data.master).map((l) => ({ id: `${l.app}/${l.id}`, name: l.name })) : undefined;
+  const master = data?.master ? [{ ...member(data.master, { master: true }), ...(give ? { give } : {}) }] : [];
+  const users = (data?.users ?? []).filter((u) => u.who !== data?.master && u.who !== wildcard).map((u) => member(u.who, u));
   const taken = (id: string) => id === data?.master || users.some((u) => u.who === id);
   return (
     <RosterRows
       machine={machine}
+      use
+      wild={wild}
       rows={[...master, ...users]}
       inherit={t("access.none")}
-      foot={manage && <AddMember machine={machine} node={me.node} known={known} taken={taken} />}
+      foot={manage && <AddMember machine={machine} node={me.node} use known={people.map((l) => ({ id: l.id, name: l.name }))} taken={taken} />}
     />
   );
 }

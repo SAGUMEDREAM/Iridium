@@ -320,5 +320,5 @@ func (s *Server) putOwner(w http.ResponseWriter, r *http.Request) {
 	}
 	s.accessMu.Lock()
 	defer s.accessMu.Unlock()
-	s.transferComputer(w, r, callerOf(r), roster{MachineAccess: list, machine: info.ID, node: s.self}, req.Login)
+	s.transferMaster(w, r, callerOf(r), roster{MachineAccess: list, machine: info.ID, node: s.self}, req.Login)
 }

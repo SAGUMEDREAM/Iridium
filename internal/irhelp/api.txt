@@ -234,7 +234,7 @@ PUT internal/apps/{id}/device {device} -> {device}  a browser's or the host's de
 GET internal/machines/{m}/access - -> MachineAccess the grants for host, a Computer app ID, link:<ID> or secret:<NAME> (members see their own grant)
 PUT internal/machines/{m}/access/{who} {admin?, bash?, all?, guilds?} -> MachineMember replace a grant for <node>/<login> in person. A Computer's or credential's row is use, admin also manages its roster; <node>/* is use only
 DELETE internal/machines/{m}/access/{who} - -> {ok} remove a grant, in person
-PUT internal/machines/{m}/master {who} -> {ok} the host's Master, in person at this machine; a Computer's, by its Master (its roster cleared). Links and credentials have none to assign
+PUT internal/machines/{m}/master {who} -> {ok} the host's Master, in person at this machine; a Computer's or a credential's, by its Master (its roster cleared). Links have none
 PUT internal/apps/{id}/sync {on} -> Settings  同步更新 with linked Iridium {id} on or off, on both sides (asked of it first; on: 409 not reached, neither changed; off: this side's half anyway); not a guest
 PUT internal/apps/{id}/owner {login} -> {ok}  give a computer to another login (its Master in person; its roster is cleared). As PUT machines/{id}/master
 GET internal/joined - -> Joined[]  this computer as a computer of other Iridiums: each one's address, whether connected, else what its join last said (配对码 ABC-DEF: a person there checks it and allows); not a guest  view=host,connected,status

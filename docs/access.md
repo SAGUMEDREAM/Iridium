@@ -52,7 +52,7 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力。给出的 Agent
 - 本机入口、Master 和本机 `admin` 能在连接列表里查看、断开连接或认领无主 Computer。电脑只能由它的 Master 本人转让给本机另一个登录（`PUT machines/{m}/master`），转让后清空名单，不能清空归属。删除登录时一并撤销它是 Master 的电脑。其他登录只看得见自己能用的电脑。
 - Agent 回合的可用电脑、终端、文件和文件夹统一查目标 Computer 的名单。只有该机 Master、名单上的登录和 `<本机>/*` 覆盖的登录能用。其余登录看不到私人目录，直接访问返回 403。同设备的 Link 不自动获得使用权。
 - 在 Computer 上新建文件夹组、批准开放 shell 或目录仍由 Master 本人操作。名单上的登录可以在已开放目录内操作文件和文件夹，名单上的 `admin` 还能管理名单。
-- 凭据：谁存了新名字，谁就是它的 Master（网页、聊天里的“存凭据”、输入框的“存”、回答 `secret_set` 的人、批准 Bot TOKEN 入库的人；本机入口存的，Master 是本机 Master）。存新凭据仍要本机 `bash`。名单上的行可以看见和使用；Master、`admin` 行和本机入口还能替换值、改说明与范围、改名单和删除。凭据的 Master 不能转让，Master 的登录删除后凭据没有 Master。
+- 凭据：谁存了新名字，谁就是它的 Master（网页、聊天里的“存凭据”、输入框的“存”、回答 `secret_set` 的人、批准 Bot TOKEN 入库的人；本机入口存的，Master 是本机 Master）。本机的任一登录本人（访客也是；不是 Bot、应用或 agent）都能存新名字。名单上的行可以看见和使用；Master、`admin` 行和本机入口还能替换值、改说明与范围、改名单和删除。凭据的 Master 同电脑的一样，只能由它本人转让给本机另一个登录（`PUT machines/secret:<名>/master`），转让后清空名单；Master 的登录删除后凭据没有 Master。Master 回合里的 `ir run` 同名单上的行（访客回合和 `always` 的确认照旧）。
 - `ir run` 先查范围，再查回合代表的登录在不在名单上。不在名单上不直接拒绝，而是发出 `secret_use` 请求，只有该凭据的 Master 或 `admin` 行能批，且没有“本会话一直允许”。本机终端里的人照旧直接用。Bot TOKEN 的凭据名已被别人的凭据占用且批准人管不了它时，回 409 `name_taken`，不覆盖。
 - 在本机和出站 Link 名单中，`Admin` 可以授予或撤销其他成员的 `Admin` 权限。`Admin[Bash]` 还可以授予 Bash、调整其他 `Admin[Bash]` 的权限。邀请新成员时也只能授予自己已有的权限。`Admin` 可移除非管理员登录，`Admin[Bash]` 还可移除其他管理员。两类管理员都不能修改自己的权限，也不能修改或移除 Master。
 
@@ -64,7 +64,7 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力。给出的 Agent
 
 - `GET /v1/internal/machines/{m}/access` 读取名单。Master 和 `admin` 可读全部，其他成员只读自己的一行。
 - `PUT /v1/internal/machines/{m}/access/{who} {admin?, bash?, guilds?}` 修改权限，`DELETE …/{who}` 撤权。
-- `PUT /v1/internal/machines/{m}/master {who}` 指定 `host` 的 Master，或由 Computer 的 Master 转让电脑（对 `link:*`、`secret:*` 返回 400）。Computer 沿用原主人身份，原 `PUT internal/apps/{id}/users` 的共享操作改走机器名单。
+- `PUT /v1/internal/machines/{m}/master {who}` 指定 `host` 的 Master，或由 Computer、凭据的 Master 本人转让给本机另一个登录，名单清空（对 `link:*` 返回 400）。Computer 沿用原主人身份，原 `PUT internal/apps/{id}/users` 的共享操作改走机器名单。
 - `POST internal/invites` 用 `{bash | guilds, admin}` 指定权限。移除 `PUT …/logins/{login}/guest`。`GET internal/me` 的 `guest` 换成 `admin`、`bash`。
 - 提供方 A 的管理员直接用 `link:<ID>` 管理发出 Link 的名单，不提供跨节点 `<节点>/link` 写转发。
 
@@ -134,7 +134,7 @@ A 给 B 后，A 上对该 Link 有 `bash` 的登录可以进入 B 上有 A 的 A
 3. Computer（`0.3.0-personal-computers`）
    - 个人电脑不再在设置左侧保留独立“接入电脑”分组，全部收归至用户个人页（设置 → 「你」），通过服务端下发的原生脚本（`/connect.sh`、`/connect.ps1`）连接并自动停掉同机遗留的 `iridium computer`。
    - `0.3.0-personal-computers`：删除所有无主或归属登录已失效的个人电脑，清空其余有主个人电脑在 `access` 表中的旧共享记录，保留原文件夹组、历史会话和用量记录。之后由 Master 重新按名单共享。
-4. 凭据（迁移 98、`0.3.0-secret-access`）：`secrets` 加 `master` 列。已有凭据的 Master 是存它的本机登录（`by`），不是登录时取本机 Master（没有则空）；每个凭据加一行 `<本机>/*`，本机有 `bash` 的登录照旧可用。
+4. 凭据（迁移 98、`0.3.0-secret-access`）：`secrets` 加 `master` 列。已有凭据的 `by` 是本机的登录时，它就是 Master；`by` 不是本机的登录（终端、Bot 等）时，Master 取本机 Master，本机没有 Master 则空；每个凭据加一行 `<本机>/*`，本机有 `bash` 的登录照旧可用。
 5. Bot 仍只进点名允许它的频道。
 
 ## 提交顺序

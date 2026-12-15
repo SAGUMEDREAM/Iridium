@@ -310,13 +310,41 @@ func TestSecretRoster(t *testing.T) {
 		return b.do("PUT", grantPath("secret:KEY", who), g, nil)
 	}
 
-	// New: its storer's, Master and the only one who sees it; a guest stores none.
+	// New: its storer's, Master and the only one who sees it; a guest's too.
 	var info api.SecretInfo
 	if code := kumo.do("PUT", "/v1/internal/secrets/KEY", api.SetSecret{Value: "key-fixture-value"}, &info); code != 200 || info.Master != km.ID || !info.Manage {
 		t.Fatalf("stored: %d %+v", code, info)
 	}
-	if code := put(pad, "PAD", api.SetSecret{Value: "pad-fixture-value"}); code != 403 {
-		t.Fatalf("a guest stores one: %d", code)
+	if code := pad.do("PUT", "/v1/internal/secrets/PAD", api.SetSecret{Value: "pad-fixture-value"}, &info); code != 200 || info.Master != pm.ID || !info.Manage {
+		t.Fatalf("a guest stores one: %d %+v", code, info)
+	}
+	if on, manage := sees(pad, "PAD"); !on || !manage {
+		t.Fatalf("its own: seen %v, manages %v", on, manage)
+	}
+	if on, _ := sees(kumo, "PAD"); on {
+		t.Fatal("a guest's seen by one not on its roster")
+	}
+	// Given to another login by its Master alone, its roster cleared.
+	if code := pad.do("PUT", grantPath("secret:PAD", om.ID), api.MachineGrant{}, nil); code != 200 {
+		t.Fatalf("share PAD: %d", code)
+	}
+	give := func(b *browser, who string) int {
+		return b.do("PUT", "/v1/internal/machines/secret:PAD/master", api.SetMaster{Who: who}, nil)
+	}
+	if code := give(otae, om.ID); code != 403 {
+		t.Fatalf("given by a row: %d, want 403", code)
+	}
+	if code := give(pad, km.ID); code != 200 {
+		t.Fatalf("given: %d", code)
+	}
+	if m, err := l.s.st.AccessList("secret:PAD"); err != nil || m.Master != km.ID || len(m.Users) != 0 {
+		t.Fatalf("after giving: %+v %v", m, err)
+	}
+	if on, _ := sees(pad, "PAD"); on {
+		t.Fatal("still seen by who gave it")
+	}
+	if code := give(pad, pm.ID); code != 403 {
+		t.Fatalf("given back by its former Master: %d, want 403", code)
 	}
 	if on, _ := sees(otae, "KEY"); on {
 		t.Fatal("seen by one not on its roster")

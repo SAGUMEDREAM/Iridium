@@ -128,6 +128,17 @@ export function tierLabel(g?: { master?: boolean; admin?: boolean; bash?: boolea
   return t("access.none");
 }
 
+/** A computer's or a credential's roster's two tiers (docs/access.md): each row uses it; 管理
+ *  manages its roster too. Its wildcard row (<本机>/*) uses it alone. */
+export const useTiers = (wildcard?: boolean) => [
+  { label: t("access.use"), cap: t("access.useCap"), admin: false },
+  ...(wildcard ? [] : [{ label: t("access.manage"), cap: t("access.manageCap"), admin: true }]),
+];
+
+/** A row of such a roster, in a word: Master, 管理 or 使用. */
+export const useLabel = (g?: { master?: boolean; admin?: boolean; bash?: boolean }) =>
+  !g ? t("access.none") : g.master ? t("access.owner") : g.admin ? t("access.manage") : g.bash ? t("access.use") : t("access.none");
+
 export function tierDesc(tier: AccessTier | "master", isLink = false): string {
   switch (tier) {
     case "master":
@@ -224,6 +235,7 @@ export function AccessMenu({
   busy,
   tiers = true,
   bind,
+  use,
 }: {
   value?: MachineGrant;
   onPick: (g: MachineGrant) => void;
@@ -239,6 +251,9 @@ export function AccessMenu({
   tiers?: boolean;
   /** A person of a linked node this login may be bound to: 这是我, last, after a line. */
   bind?: BindTo;
+  /** A computer's or a credential's roster (docs/access.md): 使用, or 管理 its roster too; its
+   *  wildcard row, 使用 alone. */
+  use?: boolean;
 }) {
   const me = useMe().data;
   const list = useList() ?? [];
@@ -350,7 +365,27 @@ export function AccessMenu({
             </span>
           </button>
         )}
-        {tiers && options.map((opt) => {
+        {tiers && use && useTiers(wildcard).map((opt) => {
+          const selected = granted && !!value?.admin === opt.admin;
+          return (
+            <button
+              key={opt.label}
+              type="button"
+              role="menuitemradio"
+              aria-checked={selected}
+              disabled={busy}
+              onClick={() => (onPick({ admin: opt.admin, bash: true }), onDone?.())}
+              className={cn(MENU_PICK_ROW, "w-full text-left hover:g-picked-in focus-visible:g-picked-in")}
+            >
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className={cn("truncate", selected && "font-medium")}>{opt.label}</span>
+                <span className="text-xs text-ink-3">{opt.cap}</span>
+              </span>
+              {selected && <Check size={14} className="shrink-0 text-ink" aria-hidden />}
+            </button>
+          );
+        })}
+        {tiers && !use && options.map((opt) => {
           const selected = current === opt.value;
           const cap = tierDesc(opt.value, isLink);
           return (
@@ -474,11 +509,13 @@ export function AccessPopover({
   onSaved,
   tiers,
   bind,
+  use,
   children,
 }: {
   machine: string;
   who: string;
   tiers?: boolean;
+  use?: boolean;
   bind?: BindTo;
   value?: MachineGrant;
   allowMaster?: boolean;
@@ -522,6 +559,7 @@ export function AccessPopover({
               busy={busy}
               {...(tiers !== undefined ? { tiers } : {})}
               {...(bind ? { bind } : {})}
+              {...(use ? { use } : {})}
             />
           )}
         </div>

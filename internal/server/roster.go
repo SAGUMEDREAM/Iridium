@@ -240,16 +240,12 @@ func (s *Server) rosterLogin(t roster, who string, wildcard bool) bool {
 }
 
 func (s *Server) setMaster(w http.ResponseWriter, r *http.Request, c caller, t roster) {
-	if strings.HasPrefix(t.machine, "secret:") {
-		fail(w, 400, "a credential's Master is the login that stored it")
-		return
-	}
 	var req api.SetMaster
 	if !readJSON(w, r, &req) {
 		return
 	}
 	if t.machine != store.Host {
-		s.transferComputer(w, r, c, t, req.Who)
+		s.transferMaster(w, r, c, t, req.Who)
 		return
 	}
 	if !c.Host() {
@@ -281,11 +277,11 @@ func (s *Server) setMaster(w http.ResponseWriter, r *http.Request, c caller, t r
 	reply(w, 200, map[string]bool{"ok": true})
 }
 
-// transferComputer gives computer t to another login of this node: only its Master in person;
-// its roster is cleared (store Apply).
-func (s *Server) transferComputer(w http.ResponseWriter, r *http.Request, c caller, t roster, who string) {
+// transferMaster gives computer or credential t to another login of this node: only its Master
+// in person; its roster is cleared (a computer's by the store's Apply, a credential's with it).
+func (s *Server) transferMaster(w http.ResponseWriter, r *http.Request, c caller, t roster, who string) {
 	if t.Master == "" || c.ID() != t.Master || !webPerson(c) {
-		s.forbid(w, r, &access.Denied{What: "giving this computer to another login", Need: access.NeedOwner})
+		s.forbid(w, r, &access.Denied{What: "giving it to another login", Need: access.NeedOwner})
 		return
 	}
 	if !strings.Contains(who, "/") {
@@ -297,11 +293,17 @@ func (s *Server) transferComputer(w http.ResponseWriter, r *http.Request, c call
 		refuse(w, 422, "no_such_login", "name one login of this node")
 		return
 	}
-	if _, err := s.gate().SetManualOwner(t.machine, strings.TrimPrefix(t.Master, s.self+"/"), strings.TrimPrefix(who, s.self+"/")); err != nil {
+	var err error
+	if name, secret := strings.CutPrefix(t.machine, "secret:"); secret {
+		err = s.st.TransferSecret(name, t.Master, who)
+	} else {
+		_, err = s.gate().SetManualOwner(t.machine, strings.TrimPrefix(t.Master, s.self+"/"), strings.TrimPrefix(who, s.self+"/"))
+	}
+	if err != nil {
 		s.gateDone(w, r, err)
 		return
 	}
-	s.logf("server: %s gave the computer %s to %s", c.Name, t.machine, who)
+	s.logf("server: %s gave %s to %s", c.Name, t.machine, who)
 	s.accessUpdated(t.machine, "")
 	reply(w, 200, map[string]bool{"ok": true})
 }

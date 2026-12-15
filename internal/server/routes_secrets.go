@@ -135,8 +135,8 @@ func (s *Server) secretRights(c caller, name string) (use, manage bool) {
 	return a.Bash, a.Admin && !c.byAgent()
 }
 
-// secretMaster is who becomes the Master of a credential c stores first: c's login; the host's
-// Master for the host's own entry.
+// secretMaster is who becomes the Master of a credential c stores first: c's login, any login of
+// this node; the host's Master for the host's own entry.
 func (s *Server) secretMaster(c caller) string {
 	if c.Web() {
 		return c.ID()
@@ -205,7 +205,7 @@ func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
-var errHostSecrets = &access.Denied{What: "credentials", Need: access.NeedBash}
+var errHostSecrets = &access.Denied{What: "credentials", Need: access.NeedRule, Rule: "a login of this Iridium in person, or this machine's own way in"}
 
 func validScope(sc api.SecretScope) bool {
 	return sc == "" || sc == api.ScopeAll || sc == api.ScopeWorkspaces
@@ -255,8 +255,8 @@ func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusAccepted, api.Pending{Need: cf})
 		return
 	}
-	// A new one: one not a guest in person as well as the host, its Master then (the composer's
-	// 存, chat/savesecret.tsx, too). One there: who manages it.
+	// A new one: any login of this node in person, or the host's own entry, its Master then (the
+	// composer's 存, chat/savesecret.tsx, too). One there: who manages it.
 	_, manage := s.secretRights(c, name)
 	switch {
 	case c.byAgent() || !c.Host() && !c.Web():
@@ -264,9 +264,6 @@ func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	case exists && !manage:
 		s.forbid(w, r, errSecretManage)
-		return
-	case !exists && !s.nonGuest(c):
-		s.forbid(w, r, errHostSecrets)
 		return
 	case req.Value == "" && !exists:
 		fail(w, http.StatusBadRequest, "no value")

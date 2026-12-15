@@ -235,9 +235,9 @@ var accessTable = map[string]accessRow{
 	"PUT internal/exec/name":                      {who: "C", body: `{"name":"pc"}`},
 
 	// Credentials, GitHub.
-	"GET internal/secrets":                             {who: "HMDSGNA"}, // those its roster gives each: none here
-	"PUT internal/secrets/{name}":                      {who: "HMSA", body: `{"note":"x"}`},
-	"DELETE internal/secrets/{name}":                   {who: "HMDSGN"}, // a person; none by that name: 422 before its roster is asked
+	"GET internal/secrets":                             {who: "HMDSGNA"},                       // those its roster gives each: none here
+	"PUT internal/secrets/{name}":                      {who: "HMDSGNA", body: `{"note":"x"}`}, // a new name: any login in person (none valued here: 400 past the guard); A asks a person
+	"DELETE internal/secrets/{name}":                   {who: "HMDSGN"},                        // a person; none by that name: 422 before its roster is asked
 	"POST internal/secrets/use":                        {who: "HA", body: `{"names":["NOSUCH"],"command":"x"}`},
 	"GET internal/github":                              {who: "HMDSGNAPLKR"},
 	"PUT internal/github":                              {who: "HMDSGN"},

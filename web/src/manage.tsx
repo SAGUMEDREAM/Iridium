@@ -164,7 +164,9 @@ export function SettingsWindow({
   const apps = manages || bash ? allApps.filter((a) => !isComputer(a) && !a.web && !a.host && a.type !== "iridium") : [];
   const invites = manages ? (data?.invites ?? []) : [];
   const appLogins = (id: string) => (data?.logins ?? []).filter((l) => l.app === id);
-  const secrets = useQuery({ ...secretsQ, enabled: bash }).data?.secrets;
+  // 凭据: every login of this node in person (its own and those shared with it; docs/access.md).
+  const seesSecrets = bash || !!me?.web;
+  const secrets = useQuery({ ...secretsQ, enabled: seesSecrets }).data?.secrets;
   const roles = useRoles();
   const kinds = useAgents().data ?? [];
   const held = useSecret()?.at === NEED_HERE;
@@ -183,7 +185,7 @@ export function SettingsWindow({
     tops.push("apps");
     if (needs.length || held) tops.push("requests");
   }
-  if (bash) tops.push("secrets");
+  if (seesSecrets) tops.push("secrets");
   if (manages) tops.push("members");
 
   // Merge outgoing and incoming Links for the same peer node into a single entry with a directional
@@ -365,7 +367,7 @@ export function SettingsWindow({
             appState.update ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
           )}
       </Group>
-      {(bash || (manages && (needs.length > 0 || held))) && (
+      {(seesSecrets || (manages && (needs.length > 0 || held))) && (
         <Group>
           {(needs.length > 0 || held) &&
             row(
@@ -374,7 +376,7 @@ export function SettingsWindow({
               t("manage.requests"),
               needs.length > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10.5px] font-medium text-on-ink">{needs.length}</span>,
             )}
-          {bash && row("secrets", icon(KeyRound, "secrets"), t("manage.secrets"), n(secrets?.length ?? 0))}
+          {seesSecrets && row("secrets", icon(KeyRound, "secrets"), t("manage.secrets"), n(secrets?.length ?? 0))}
         </Group>
       )}
       {(manages || bash) && (
