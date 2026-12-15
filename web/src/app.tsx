@@ -53,6 +53,7 @@ import { usePlaces } from "./reorder";
 import { SESSION_DROP } from "./chat/refs";
 import { reloadAgain } from "./upgrade";
 import { cn, kept, keep, params, PHONE, Tip, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
+import TermWindow from "./tty/frame";
 import { loadTermWindow, termsQ, useTermOpen } from "./tty/open";
 import { watchUnread } from "./unread";
 import { tellRail } from "./railstatus";
@@ -119,15 +120,8 @@ function GameMount() {
     </Suspense>
   );
 }
-// A terminal's window (tty/window.tsx): loaded as one is first opened, xterm.js with it.
-const TermWindow = lazy(() => loadTermWindow() as Promise<{ default: ComponentType }>);
 function TermMount() {
-  const ever = useEver(useTermOpen());
-  return ever && (
-    <Suspense fallback={null}>
-      <TermWindow />
-    </Suspense>
-  );
+  return useEver(useTermOpen()) && <TermWindow />;
 }
 const FileBrowser = part(() => loadFileBrowser().then((m) => m.default));
 /** The phone sheet's top drag zone, px: covers the 28px handle strip plus top breathing room. */

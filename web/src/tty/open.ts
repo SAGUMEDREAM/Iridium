@@ -41,7 +41,7 @@ export function useTerms(): Term[] {
 }
 
 /** The window's code, fetched once. */
-let code: Promise<unknown> | undefined;
+let code: Promise<typeof import("./window")> | undefined;
 export const loadTermWindow = () => (code ??= import("./window").catch((e) => ((code = undefined), Promise.reject(e))));
 
 /** What a key that opens a terminal fetches as it is pointed at or pressed. */
@@ -97,27 +97,21 @@ function dismiss(x: Term): void {
   } else tell();
 }
 
-export function forgetTerm(x: Term): void {
+/** Closing a tab deletes its terminal. Closing the window leaves all terminals running. */
+export async function closeTab(x: Term): Promise<void> {
+  // A human shell's final screen exists only in this window.
+  if (!x.ended || x.line || x.session) {
+    try {
+      await api.termStop(x.id);
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 422 && (e.body as { code?: string })?.code === "no_such_terminal")) {
+        toast(t("tty.untabFailed"), { error: true, description: errText(e) });
+        return;
+      }
+    }
+  }
   dismiss(x);
   queryClient.setQueryData<Term[]>(["terms"], (l) => l?.filter((v) => v.id !== x.id || v.started !== x.started));
-}
-
-/** A running terminal keeps going in the background. An exited one is removed. */
-export function closeTab(x: Term): void {
-  const retained = queryClient.getQueryData<Term[]>(["terms"])?.some((v) => v.id === x.id && v.started === x.started);
-  if (x.ended || retained === false) {
-    forgetTerm(x);
-    if (!retained || (!x.session && !x.line)) return;
-  } else {
-    dismiss(x);
-    if (!x.pinned) return;
-    queryClient.setQueryData<Term[]>(["terms"], (l) => l?.map((v) => (v.id === x.id ? { ...v, pinned: false } : v)));
-  }
-  api.termPin(x.id, false).catch((e) => {
-    if (e instanceof ApiError && e.status === 422 && (e.body as { code?: string })?.code === "no_such_terminal") return;
-    toast(t("tty.untabFailed"), { error: true, description: errText(e) });
-    void queryClient.invalidateQueries({ queryKey: ["terms"] });
-  });
 }
 
 /** Opens terminal id in the window, once its code and the list are here, a tab while the window is

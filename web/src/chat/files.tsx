@@ -4,7 +4,7 @@
 // opens in a tab of its own (2026-11-12, preview.tsx). Only paths the server says the conversation
 // named, and that exist, show; it serves them by the session.
 import { Dialog } from "@base-ui/react/dialog";
-import { Download, FileCode2, FileText, FileX2, LoaderCircle, Maximize2, X } from "lucide-react";
+import { Download, FileCode2, FileText, FileX2, Maximize2, X } from "lucide-react";
 import { createContext, lazy, Suspense, useCallback, useContext, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { api } from "../api/client";
 import { Copyable } from "./copyable";
@@ -12,7 +12,7 @@ import { InQuote } from "./inquote";
 import type { FileRef } from "../api/types.gen";
 import { FileWindow } from "../file-window";
 import { t } from "../i18n";
-import { cn, IconKey, Tip } from "../ui";
+import { cn, IconKey, Spinner, Tip } from "../ui";
 import { LonePicture, spaceShuts, useGallery } from "./gallery";
 import { HTMLPreview } from "./html-preview";
 import { wantDiagrams } from "./diagram";
@@ -119,6 +119,7 @@ function Shown({ src, under, alt, width, height, className, style, onReady, onDi
   return (
     <>
       {under && <img src={under} alt="" aria-hidden className={cn(className, "absolute inset-0 size-full")} />}
+      {!ready && <Spinner className="absolute inset-0" />}
       <img
         ref={note}
         src={src}
@@ -180,7 +181,7 @@ export function Picture({ src, full, name, under, w, h }: { src: string; full: s
   return (
     <Zoom full={full} name={name}>
       <button type="button" aria-label={`${name} · ${t("msg.openImage")}`} style={boxStyle} className={cn("g-press relative block max-w-full overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]", !box && "w-fit")}>
-        <Shown key={again} src={src} under={under} alt={name} width={box?.w} height={box?.h} onDims={onDims} onError={onLost} className={cn("block max-w-full object-cover", pos, box ? "size-full" : "max-h-105 max-w-85 min-h-14 min-w-20 h-auto w-auto")} />
+        <Shown key={`${src}:${again}`} src={src} under={under} alt={name} width={box?.w} height={box?.h} onDims={onDims} onError={onLost} className={cn("block max-w-full object-cover", pos, box ? "size-full" : "max-h-105 max-w-85 min-h-14 min-w-20 h-auto w-auto")} />
       </button>
     </Zoom>
   );
@@ -234,13 +235,7 @@ export function Preview({ kind, name, view, href, className, label, tip, childre
           </Tip>
         </div>
         <div className="no-bar min-h-0 flex-1 overflow-auto overscroll-contain">
-          <Suspense
-            fallback={
-              <div className="grid min-h-40 place-items-center text-ink-3">
-                <LoaderCircle size={18} className="animate-spin" />
-              </div>
-            }
-          >
+          <Suspense fallback={<Spinner className="min-h-40" />}>
             <PreviewBody url={view} name={name} kind={kind} />
           </Suspense>
         </div>

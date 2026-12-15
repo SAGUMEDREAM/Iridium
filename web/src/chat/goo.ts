@@ -49,15 +49,16 @@ export function pull(root: HTMLElement, frac: () => number, calm: boolean, held:
     const dt = then ? Math.min(1 / 30, (now - then) / 1000) : 0;
     then = now;
     const to = frac();
+    const h = held();
     if (calm) {
       if (ss[0]!.x !== to) (ss.forEach((s) => ((s.x = to), (s.v = 0))), put());
-    } else if (!resting || !ss.every((s) => still(s, to))) {
+    } else if (h !== null || !resting || !ss.every((s) => still(s, to))) {
       // Held, the knob is under the finger, in the frame it moves (kumo, 2026-11-25: it came after,
       // from stop to stop); the rest follow it on their springs. Let go, it springs to its stop.
-      const h = held();
       const knob = ss[0]!;
       if (h !== null) {
-        knob.v = dt ? (h - knob.x) / dt : 0;
+        // A pointer sample is a position. A jump across the track must not launch the spring.
+        knob.v = 0;
         knob.x = h;
       } else step(knob, to, dt);
       const lead = h ?? to;
@@ -66,6 +67,13 @@ export function pull(root: HTMLElement, frac: () => number, calm: boolean, held:
       // front and the drops between go back with it at once (kumo, 2026-11-25: it went the wrong
       // way, the fill standing out past the knob).
       for (let i = 1; i <= 4; i++) if (ss[i]!.x > knob.x) (ss[i]!.x = knob.x), (ss[i]!.v = Math.min(ss[i]!.v, knob.v));
+      // Keep the knob and its trailing drops inside the end stops.
+      for (const s of ss) {
+        if (s.x < 0 || s.x > 1) {
+          s.x = Math.max(0, Math.min(1, s.x));
+          s.v = 0;
+        }
+      }
       resting = h === null && ss.every((s) => still(s, to));
       if (resting) ss.forEach((s) => ((s.x = to), (s.v = 0)));
       put();

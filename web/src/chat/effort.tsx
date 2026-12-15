@@ -115,9 +115,20 @@ export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose
       const r = box.querySelector("[data-track]")?.getBoundingClientRect();
       return r && r.width > 24 ? Math.min(1, Math.max(0, (e.clientX - r.left - 12) / (r.width - 24))) : null;
     };
-    const down = (e: PointerEvent) => void ((e.target as Element).closest?.("[data-track-control]") && (held = at(e)));
-    const move = (e: PointerEvent) => void (held !== null && (held = at(e)));
-    const up = () => void (held = null);
+    // A tap glides to the selected stop. Only a drag follows the pointer directly.
+    let press: { id: number; x: number } | null = null;
+    const down = (e: PointerEvent) => {
+      if (e.button === 0 && e.isPrimary && (e.target as Element).closest?.("[data-track-control]")) press = { id: e.pointerId, x: e.clientX };
+    };
+    const move = (e: PointerEvent) => {
+      if (press?.id === e.pointerId && (held !== null || Math.abs(e.clientX - press.x) >= 2)) held = at(e);
+    };
+    const up = (e: PointerEvent) => {
+      if (press?.id === e.pointerId) {
+        press = null;
+        held = null;
+      }
+    };
     box.addEventListener("pointerdown", down, true);
     window.addEventListener("pointermove", move, { passive: true });
     window.addEventListener("pointerup", up);
@@ -152,7 +163,7 @@ export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose
           </span>
         </div>
         {aside && !bare && name}
-        <Slider.Root value={i} min={0} max={n - 1} step={1} onValueChange={(v) => (v !== i && buzz(), setDrag(v as number))} onValueCommitted={(v) => commit(v as number)} aria-label={t("composer.effort")} className="group/effort min-w-0">
+        <Slider.Root thumbAlignment="edge-client-only" value={i} min={0} max={n - 1} step={1} onValueChange={(v) => (v !== i && buzz(), setDrag(v as number))} onValueCommitted={(v) => commit(v as number)} aria-label={t("composer.effort")} className="group/effort min-w-0">
           <Slider.Control data-track-control className="relative flex h-7 cursor-grab touch-none items-center data-dragging:cursor-grabbing pointer-coarse:h-10">
             <Slider.Track data-track className="relative h-6 w-full rounded-full bg-fill-2 shadow-[inset_0_1px_2px_oklch(0_0_0/0.12)]">
               <span aria-hidden className="absolute inset-0 overflow-hidden rounded-full">
@@ -181,7 +192,7 @@ export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose
                 ))}
               </span>
               {/* What the keys and a screen reader take; drawn by the knob above, which glides. */}
-              <Slider.Thumb getAriaValueText={(_, v) => (known ? levelName(levels[v] ?? "") : "")} aria-label={t("composer.effort")} className="size-5 opacity-0 outline-none" />
+              <Slider.Thumb getAriaValueText={(_, v) => (known ? levelName(levels[v] ?? "") : "")} aria-label={t("composer.effort")} className="size-[24px] opacity-0 outline-none" />
             </Slider.Track>
           </Slider.Control>
         </Slider.Root>

@@ -13,7 +13,7 @@
 // Among others (gallery.tsx), a swipe across it at fit (a finger, a pen) steps to the one before or after, and its
 // thumbnail stands where it will be till it has come.
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { cn } from "../ui";
+import { cn, Spinner } from "../ui";
 import { bound, maxScale, ORIGIN, zoomAt, type Pt } from "./zoom-lib";
 
 type Pointer = { x: number; y: number };
@@ -43,6 +43,7 @@ export function Viewer({ src, name, close, corner, under, size, step, foot }: { 
   // The file itself has come (whole): till then its thumbnail shows alone, the file unseen under
   // it at the same place and size; a half-drawn file over it at a size of its own was a second
   // picture (otae-c, 2026-11-28).
+  const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
   // The scale laid out (its width and height); the transform has the rest, scale / drawn.
   const [drawn, setDrawn] = useState(1);
@@ -255,6 +256,7 @@ export function Viewer({ src, name, close, corner, under, size, step, foot }: { 
         src={src}
         alt={name}
         draggable={false}
+        onError={() => setFailed(true)}
         onLoad={() => (measure(), setLoaded(true))}
         style={k > 0 ? { width: size!.w * k, height: size!.h * k } : { ...laid, transform: transform || undefined }}
         className={cn(
@@ -265,6 +267,7 @@ export function Viewer({ src, name, close, corner, under, size, step, foot }: { 
           !live && scale !== drawn && "transition-transform duration-150 ease-out",
         )}
       />
+      {!loaded && !failed && <Spinner className="absolute inset-0" />}
       {corner && <div className="absolute top-[max(16px,calc(env(safe-area-inset-top)+8px))] right-4 z-10 flex gap-1.5">{corner}</div>}
       {!zoomed && foot}
       {zoomed && fit > 0 && (

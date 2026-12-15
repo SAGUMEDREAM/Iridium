@@ -8,7 +8,7 @@ import { api, queryClient } from "../src/api/client";
 import type { Term } from "../src/api/types.gen";
 import { t } from "../src/i18n";
 import { hideTerm, pickTerm } from "../src/tty/open";
-import TermWindow from "../src/tty/window";
+import TermWindow from "../src/tty/frame";
 
 vi.mock("../src/data", async (original) => ({
   ...(await original<typeof import("../src/data")>()),
@@ -47,7 +47,7 @@ test.each(["list", "exit"])("the current shell keeps its last screen with %s fir
   vi.stubGlobal("WebSocket", class extends Socket {
     constructor() { super(); sockets.push(this); }
   });
-  const pin = vi.spyOn(api, "termPin").mockResolvedValue(a);
+  const stop = vi.spyOn(api, "termStop").mockResolvedValue({ text: "" });
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const list = async (terms: Term[]) => {
@@ -71,7 +71,6 @@ test.each(["list", "exit"])("the current shell keeps its last screen with %s fir
     expect(tab(a.id)?.getAttribute("aria-selected")).toBe("true");
     expect(document.body.textContent).toContain("final output");
     expect(document.body.textContent).toContain(t("tty.code", { code: "7" }));
-    expect(document.querySelector(`[aria-label="${t("tty.stop")}"]`)).toBeNull();
     await act(async () => {
       if (first === "list") tab(b.id)!.click();
       else (tab(a.id)!.nextElementSibling as HTMLButtonElement).click();
@@ -79,7 +78,7 @@ test.each(["list", "exit"])("the current shell keeps its last screen with %s fir
     expect(tab(a.id)).toBeNull();
     expect(tab(b.id)?.getAttribute("aria-selected")).toBe("true");
     expect(document.body.textContent).not.toContain("final output");
-    expect(pin).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     hideTerm();

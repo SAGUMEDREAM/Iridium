@@ -25,7 +25,7 @@ import { NodeGroupMark } from "./nodebadge";
 import { MenuItems, type MenuItem } from "./sidebar";
 import { errText, toast } from "./toast";
 import { mayShell, openShell, termAhead } from "./tty/open";
-import { cn, IconKey, PHONE, Tip, useLongPress, useMedia, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
+import { cn, IconKey, PHONE, Spinner, Tip, useLongPress, useMedia, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
 import { useRowHeight, useViewport, virtualRows } from "./virtual";
 
 const preview = () => import("./chat/preview");
@@ -722,7 +722,7 @@ function FilePreview({ file, dir, machine, title }: {
           </a>
         </Tip>
       </div>
-      <div className="no-bar min-h-0 flex-1 overflow-auto overscroll-contain" key={url}>
+      <div className="no-bar relative min-h-0 flex-1 overflow-auto overscroll-contain" key={url}>
         {image ? <ImagePreview url={url} name={file.name} /> : kind === "pdf" ? (
           <div className="grid h-full place-items-center">
             <a href={url} target="_blank" rel="noreferrer" className="g-press inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:g-picked">
@@ -736,11 +736,17 @@ function FilePreview({ file, dir, machine, title }: {
 }
 
 function Loading() {
-  return <div className="grid min-h-32 place-items-center text-ink-3" role="status" aria-label={t("msg.loading")}><LoaderCircle size={18} className="animate-spin" /></div>;
+  return <Spinner className="min-h-32" />;
 }
 
 function ImagePreview({ url, name }: { url: string; name: string }) {
+  const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   if (failed) return <p role="status" className="px-4 text-sm text-ink-3">{t("msg.noPreview")}</p>;
-  return <img src={url} alt={name} onError={() => setFailed(true)} className="mx-auto block max-h-full max-w-full object-contain p-3" />;
+  return (
+    <>
+      {!loaded && <Spinner className="absolute inset-0" />}
+      <img src={url} alt={name} onLoad={() => setLoaded(true)} onError={() => setFailed(true)} className={cn("mx-auto block max-h-full max-w-full object-contain p-3", !loaded && "invisible")} />
+    </>
+  );
 }

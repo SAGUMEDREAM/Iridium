@@ -7,7 +7,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { Tooltip } from "@base-ui/react/tooltip";
-import { Bot, Camera, Check, Copy, Monitor, Puzzle, ScrollText, UsersRound, type LucideIcon } from "lucide-react";
+import { Bot, Camera, Check, Copy, LoaderCircle, Monitor, Puzzle, ScrollText, UsersRound, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { currentMemberID } from "./api/client";
 import { InPopup } from "./api/inpopup";
@@ -16,6 +16,14 @@ import { t } from "./i18n";
 import { useCarried } from "./store";
 import { oneID } from "./who";
 import { AGY_DATA_URI, CLAUDE, DSH, DSH_VIEWBOX, OPENAI, OPENAI_VIEWBOX, PI, PI_VIEWBOX } from "./logos";
+
+export function Spinner({ className }: { className?: string }) {
+  return (
+    <span role="status" aria-label={t("msg.loading")} className={cn("pointer-events-none grid place-items-center text-ink-3", className)}>
+      <LoaderCircle size={18} className="animate-spin" aria-hidden />
+    </span>
+  );
+}
 
 export const cn = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(" ");
 

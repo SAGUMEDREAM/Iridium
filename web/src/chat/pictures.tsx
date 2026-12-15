@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { Image as Picture } from "../api/types.gen";
 import { t } from "../i18n";
-import { cn, Tip } from "../ui";
+import { cn, Spinner, Tip } from "../ui";
 import { pictureBox, Zoom } from "./files";
 import { pictureName, type Step } from "./fold";
 import { knownPicDims, rememberPicDims } from "./picdims";
@@ -88,7 +88,8 @@ function One({ url, p, name }: { url: string; p: Picture; name: string }) {
   return (
     <figure className="grid max-w-full grid-cols-1 gap-1">
       <Zoom full={url} name={name}>
-        <button type="button" aria-label={`${name} · ${t("msg.openImage")}`} style={sized} className={cn("g-press block max-w-full overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]", !sized && fate === "coming" && "h-24 w-40")}>
+        <button type="button" aria-label={`${name} · ${t("msg.openImage")}`} style={sized} className={cn("g-press relative block max-w-full overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]", !sized && fate === "coming" && "h-24 w-40")}>
+          {fate === "coming" && <Spinner className="absolute inset-0" />}
           <img
             key={`${asked}.${tries}`}
             src={asked || tries ? `${url}&try=${asked}.${tries}` : url}

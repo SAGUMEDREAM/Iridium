@@ -740,7 +740,7 @@ export function wear(c: Card, p: Card, g: Role | undefined, id: { nick?: string;
     const r = c.role;
     body = g
       ? { ...own, agent: r.agent, ...(r.model ? { model: r.model } : {}), ...(r.preset ? { preset: r.preset } : {}), ...(r.attach ? { attach: r.attach } : {}) }
-      : { ...own, role: r.id };
+      : { ...own, ...(c.node ? { agent: r.agent } : {}), role: r.id };
   }
   if (g) body.role = g.id;
   const reserved = [p.generic?.agentName, c.role?.agentName].map((n) => n?.trim().toLowerCase()).filter(Boolean);

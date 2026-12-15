@@ -49,7 +49,8 @@ test("the window's tabs: the pinned, and an agent's other terminal only as it wa
   pickTerm(list[0]!);
   expect(tabs()).toEqual(["t-aa01", "t-aa02", "t-aa03"]);
   // Its × or the window shut: gone from the row.
-  closeTab(list[2]!);
+  vi.spyOn(api, "termStop").mockResolvedValue({ text: "" });
+  await closeTab(list[2]!);
   expect(tabs()).toEqual(["t-aa01", "t-aa02"]);
   await showTerm("t-aa04");
   expect(tabFrom()).toBe("t-aa04");
@@ -58,10 +59,10 @@ test("the window's tabs: the pinned, and an agent's other terminal only as it wa
   vi.restoreAllMocks();
 });
 
-test("a pinned tab's × unpins it", () => {
-  const pin = vi.spyOn(api, "termPin").mockResolvedValue({ id: "t-aa01", cols: 80, rows: 24, started: 1 });
-  closeTab({ id: "t-aa01", cols: 80, rows: 24, started: 1, pinned: true });
-  expect(pin).toHaveBeenCalledWith("t-aa01", false);
+test("a pinned tab's × deletes its terminal", async () => {
+  const stop = vi.spyOn(api, "termStop").mockResolvedValue({ text: "" });
+  await closeTab({ id: "t-aa01", cols: 80, rows: 24, started: 1, pinned: true });
+  expect(stop).toHaveBeenCalledWith("t-aa01");
   vi.restoreAllMocks();
 });
 
@@ -80,13 +81,13 @@ test("a removed tab selects its right neighbour, then the left, and never restor
 test("closing the final screen from an ir sh step removes it even after automatic unpin", async () => {
   const ended = { id: "t-aa05", cols: 80, rows: 24, started: 1, ended: 2, session: "s" };
   vi.spyOn(api, "terms").mockResolvedValue([ended]);
-  const pin = vi.spyOn(api, "termPin").mockResolvedValue(ended);
+  const stop = vi.spyOn(api, "termStop").mockResolvedValue({ text: "" });
   try {
     await showTerm(ended.id);
     expect(tabFrom()).toBe(ended.id);
-    closeTab(ended);
+    await closeTab(ended);
     expect(tabFrom()).toBeNull();
-    expect(pin).toHaveBeenCalledWith(ended.id, false);
+    expect(stop).toHaveBeenCalledWith(ended.id);
     expect(queryClient.getQueryData(["terms"])).toEqual([]);
   } finally {
     hideTerm();

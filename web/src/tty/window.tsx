@@ -3,106 +3,29 @@
 // browser's window (file-window.tsx), as tall. Its head (kumo, 2026-12-07): a row of tabs as a
 // browser's, every pinned terminal (a person's shell, an agent's ir sh --pin; kumo, 2026-12-09) and
 // the one it was opened on, the one shown marked; the +
-// after them opens a shell where the one shown is; at the right how the one shown stands and the
-// key that ends it. Its body: xterm.js drawing the program's bytes as they come over the
+// after them opens a shell where the one shown is. Each tab's × deletes that terminal.
+// Its body: xterm.js drawing the program's bytes as they come over the
 // terminal's socket, what is typed going back the same way; each terminal once shown kept drawn
 // (hidden) while its tab is, so going back to it is at once. A person's shell takes the window's
 // size; an agent's command line keeps its own (it is read at that size) and scrolls sideways.
 // Under a finger (kumo, 2026-12-05): a drag scrolls it, no scrollbar is drawn, and a row of the
 // keys a phone's keyboard has not (Esc, Tab, Ctrl, the arrows) stands under it.
-// Escape is the program's key here, not the window's: the window shuts by a press
-// outside (no close key: kumo, 2026-12-06), and the terminal runs on. Loaded as it is first wanted (tty/open.ts): xterm.js is in
-// this part alone.
+// Escape goes to the program. Closing the window leaves its terminals running.
 import { Dialog } from "@base-ui/react/dialog";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, LoaderCircle, Plus, Square, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { api } from "../api/client";
 import type { Term } from "../api/types.gen";
 import { useApps, useMachines, useMe } from "../data";
-import { FileWindow } from "../file-window";
 import { t, useLang } from "../i18n";
 import { reduced, useGlide } from "../motion";
 import { useLeaving } from "../moves";
-import { errText, toast } from "../toast";
-import { cn, fine, IconKey, PHONE, SureKey, useMedia } from "../ui";
-import { byStart, closeTab, currentTab, forgetTerm, hideTerm, isTab, mayShell, openShell, pickTerm, termExited, termName, termState, useSelectedTerm, useTabFrom, useTermOpening, useTerms } from "./open";
-
-const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
-
-/** The window, shut till a terminal is shown; what it showed kept as it shuts. */
-export default function TermWindow() {
-  const selected = useSelectedTerm();
-  const opening = useTermOpening();
-  const id = selected?.id ?? null;
-  const terms = useTerms();
-  const from = useTabFrom();
-  const phone = useMedia(PHONE);
-  const [down, setDown] = useState<Set<string>>(() => new Set());
-  const onDown = useCallback((id: string, offline: boolean) => {
-    setDown((prev) => {
-      if (prev.has(id) === offline) return prev;
-      const next = new Set(prev);
-      if (offline) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  }, []);
-  const tabs = terms.filter((x) => x.id !== id && isTab(x, from));
-  if (selected) {
-    const listed = terms.find((x) => x.id === id && x.started === selected.started);
-    // Keep the mounted terminal until its socket reports an exit or disconnect.
-    const active = selected.ended ? selected : listed ?? (!down.has(selected.id) ? selected : undefined);
-    if (active && isTab(active, from, selected.id)) tabs.push(active);
-  }
-  tabs.sort(byStart);
-  const at = currentTab(tabs, id, selected ?? undefined);
-  const lastAtRef = useRef<Term | undefined>(undefined);
-  if (at) lastAtRef.current = at;
-  else if (!tabs.length) lastAtRef.current = undefined;
-  const open = (!!id && !!at) || opening;
-  // On PHONE, keep the live xterm view mounted while hidden so hopping Terminal <-> Usage <-> Files
-  // shows the exact screen buffer on frame 0 without reconnecting or flashing blank.
-  const pageAt = at ?? (phone && lastAtRef.current ? tabs.find((t) => t.id === lastAtRef.current!.id) ?? tabs[0] : undefined);
-  useLayoutEffect(() => {
-    if (!id || id === at?.id) return;
-    if (at) pickTerm(at);
-    else hideTerm();
-  }, [id, at]);
-  return (
-    <Dialog.Root
-      open={open}
-      onOpenChange={(o, d) => {
-        if (o) return;
-        // Escape goes to the program (vi, a prompt), never shuts its window.
-        if (d.reason === "escape-key") return d.cancel();
-        hideTerm();
-      }}
-    >
-      {/* By the small viewport: a phone browser's bar sliding in or out does not resize it. */}
-      <FileWindow keepMounted={phone && !!pageAt} className="[--win-vh:100svh]">
-        {/* Presses in it are its own: not the page's under it in React's tree. */}
-        <div className="contents" onClick={stop} onDoubleClick={stop} onContextMenu={stop} onPointerDown={stop} onMouseDown={stop} onTouchStart={stop}>
-          {pageAt ? (
-            <TermPage tabs={tabs} x={pageAt} active={!!id && !!at} phone={phone} down={down.has(pageAt.id)} onDown={onDown} />
-          ) : (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <Dialog.Title className="sr-only">{t("tty.title")}</Dialog.Title>
-              <div role="status" className="m-auto flex items-center gap-2 text-sm text-ink-3">
-                <LoaderCircle size={15} className="animate-spin" aria-hidden />
-                <span>{t("msg.loading")}</span>
-              </div>
-            </div>
-          )}
-        </div>
-      </FileWindow>
-    </Dialog.Root>
-  );
-}
+import { cn, fine, IconKey, Spinner, useMedia } from "../ui";
+import { closeTab, mayShell, openShell, pickTerm, termExited, termName, termState } from "./open";
 
 /** Its body: the row of tabs with the head of the one shown, the terminals. */
-function TermPage({ tabs, x, active, phone, down, onDown }: { tabs: Term[]; x: Term; active: boolean; phone: boolean; down: boolean; onDown: (id: string, down: boolean) => void }) {
+export default function TermPage({ tabs, x, active, phone, down, onDown }: { tabs: Term[]; x: Term; active: boolean; phone: boolean; down: boolean; onDown: (id: string, down: boolean) => void }) {
   useLang();
   const me = useMe().data;
   const app = useApps().data?.apps.find((a) => (x.computer ? a.id === x.computer && !a.host : a.host));
@@ -134,11 +57,6 @@ function TermPage({ tabs, x, active, phone, down, onDown }: { tabs: Term[]; x: T
     if (id === picked.current) setFace(id);
   }, []);
   const seen = drawn.some((v) => v.id === face) ? face : x.id;
-  const end = () =>
-    void api.termStop(x.id).then(
-      () => forgetTerm(x),
-      (e) => toast(t("tty.stop"), { error: true, description: errText(e) }),
-    );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className={cn("flex h-12 shrink-0 items-center gap-1 pr-12 pointer-coarse:h-13 pointer-coarse:pr-13", phone ? "pl-1" : "pl-2")}>
@@ -150,16 +68,11 @@ function TermPage({ tabs, x, active, phone, down, onDown }: { tabs: Term[]; x: T
         <span className="min-w-1 flex-1" />
         {/* On a phone's narrow row, only what the dot does not say (ended, cut off). */}
         {(!phone || x.ended || down) && <span className="shrink-0 px-1 text-xs whitespace-nowrap text-ink-3 tabular-nums">{down && !x.ended ? t("tty.offline") : termState(x)}</span>}
-        {!x.ended && (
-          <SureKey label={t("tty.stop")} sure={t("tty.stopSure")} run={end}>
-            <Square size={13} fill="currentColor" />
-          </SureKey>
-        )}
       </header>
       <div className="relative min-h-0 flex-1">
         {drawn.map((v) => (
           <div key={v.id} aria-hidden={!active || v.id !== seen || undefined} className={cn("absolute inset-0 flex flex-col", v.id !== seen && "pointer-events-none invisible")}>
-            <TermView x={v} on={active && v.id === seen} onDown={onDown} onDrew={drew} />
+            <TermView offline={down && v.id === x.id} autoFocus={!phone} x={v} on={active && v.id === seen} onDown={onDown} onDrew={drew} />
           </div>
         ))}
       </div>
@@ -245,20 +158,32 @@ function TermTabs({ tabs, at, phone }: { tabs: Term[]; at: string; phone: boolea
                 <span className={cn("min-w-0 truncate text-[length:calc(13px*var(--s))]", v.line && "font-mono text-[length:calc(12px*var(--s))]")}>{termName(v)}</span>
                 {where && <span className={cn("min-w-0 shrink-[2] truncate text-xs text-ink-3", phone ? "max-w-16" : "max-w-28")}>{where}</span>}
               </button>
-              <button
-                type="button"
-                aria-label={t("tty.untab")}
-                title={t("tty.untab")}
-                onClick={() => closeTab(v)}
-                className={cn("no-ring mx-0.5 grid size-5 shrink-0 place-items-center rounded text-ink-3 outline-none hover:g-picked hover:text-ink pointer-coarse:size-6", !on && "text-ink-4 group-hover:text-ink-3")}
-              >
-                <X size={12} />
-              </button>
+              <CloseTab x={v} on={on} />
             </div>
           </div>
         );
       })}
     </div>
+  );
+}
+
+function CloseTab({ x, on }: { x: Term; on: boolean }) {
+  const [closing, setClosing] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-label={t("tty.untab")}
+      title={t("tty.untab")}
+      disabled={closing}
+      onClick={async () => {
+        setClosing(true);
+        await closeTab(x);
+        setClosing(false);
+      }}
+      className={cn("no-ring mx-0.5 grid size-5 shrink-0 place-items-center rounded text-ink-3 outline-none hover:g-picked hover:text-ink pointer-coarse:size-6", !on && "text-ink-4 group-hover:text-ink-3")}
+    >
+      {closing ? <Spinner /> : <X size={12} />}
+    </button>
   );
 }
 
@@ -365,7 +290,7 @@ function RowKey({ label, on, off, down, repeat, children }: { label: string; on?
 
 /** The terminal drawn: xterm.js on the terminal's socket, for as long as the window keeps it. on:
  *  it is the one seen (typed to). onDrew: once, as it has first drawn what it was sent. */
-function TermView({ x, on, onDown, onDrew }: { x: Term; on: boolean; onDown: (id: string, down: boolean) => void; onDrew: (id: string) => void }) {
+function TermView({ x, on, offline, autoFocus, onDown, onDrew }: { offline: boolean; autoFocus: boolean; x: Term; on: boolean; onDown: (id: string, down: boolean) => void; onDrew: (id: string) => void }) {
   useLang();
   const box = useRef<HTMLDivElement>(null);
   // A person's shell is as large as its window; a command line keeps the size it was opened at.
@@ -376,6 +301,7 @@ function TermView({ x, on, onDown, onDrew }: { x: Term; on: boolean; onDown: (id
   const [ctrl, setCtrl] = useState(false);
   const ctrlNow = useRef(false);
   ctrlNow.current = ctrl;
+  const [waiting, setWaiting] = useState(true);
   const live = useRef<Terminal | null>(null);
   useEffect(() => {
     const el = box.current;
@@ -396,7 +322,11 @@ function TermView({ x, on, onDown, onDrew }: { x: Term; on: boolean; onDown: (id
     const drew = () => {
       if (told || gone) return;
       told = true;
-      requestAnimationFrame(() => requestAnimationFrame(() => !gone && onDrew(x.id)));
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (gone) return;
+        setWaiting(false);
+        onDrew(x.id);
+      }));
     };
     const up = () => ws?.readyState === WebSocket.OPEN;
     const say = (m: object) => up() && ws!.send(JSON.stringify(m));
@@ -555,7 +485,6 @@ function TermView({ x, on, onDown, onDrew }: { x: Term; on: boolean; onDown: (id
     ro.observe(el);
     const mo = new MutationObserver(() => (term.options.theme = theme()));
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    if (on) term.focus();
     return () => {
       gone = true;
       onDown(x.id, false);
@@ -576,13 +505,14 @@ function TermView({ x, on, onDown, onDrew }: { x: Term; on: boolean; onDown: (id
       term.dispose();
     };
   }, [x.id]);
-  // Seen again (its tab pressed): typed to.
+  // Only an explicit tap in the terminal should summon a phone keyboard.
   useEffect(() => {
-    if (on) live.current?.focus();
-  }, [on]);
+    if (on && autoFocus && !touch) live.current?.focus();
+  }, [on, autoFocus, touch]);
   const key = (k: Typed) => () => type.current(k);
   return (
     <>
+      {on && waiting && !offline && !x.ended && <Spinner className="absolute inset-0 z-10" />}
       {/* Its box by the window's edges, not by what is in it: what it holds never sizes it.
           xterm.js paints its scroller black under the page's paper, which showed as a hairline
           round it where the window's width is no whole pixel: none. No scrollbar under a finger. */}

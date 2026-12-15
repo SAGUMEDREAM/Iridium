@@ -1,7 +1,7 @@
 import { FileX2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
-import { cn } from "../ui";
+import { cn, Spinner } from "../ui";
 
 /** An embedded document's least height, and the height of one not yet measured. Its most is
  *  CSS's (min(80dvh, 56rem)); above that it scrolls in its frame. */
@@ -82,18 +82,23 @@ export function HTMLPreview({ url, name, embed }: { url: string; name: string; e
     );
   if (!embed)
     return (
-      <iframe
-        title={name}
-        src={src}
-        loading="lazy"
-        sandbox="allow-scripts"
-        referrerPolicy="no-referrer"
-        className="block h-[min(68dvh,42rem)] min-h-64 w-full border-0"
-      />
+      <span className="relative block">
+        {!shown && <Spinner className="absolute inset-0" />}
+        <iframe
+          onLoad={() => setShown(true)}
+          title={name}
+          src={src}
+          loading="lazy"
+          sandbox="allow-scripts"
+          referrerPolicy="no-referrer"
+          className="block h-[min(68dvh,42rem)] min-h-64 w-full border-0"
+        />
+      </span>
     );
   return (
     <span className="relative block">
       <span aria-hidden className={cn("absolute inset-0 bg-fill/60 transition-opacity duration-(--fade)", shown && "opacity-0")} />
+      {!shown && <Spinner className="absolute inset-0" />}
       <iframe
         ref={frame}
         title={name}

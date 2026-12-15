@@ -1,7 +1,7 @@
 // A file's preview, inside the overlay files.tsx opens (plan "网页", 2026-11-12): its first MB
 // fetched by a Range, as Markdown drawn, a table, code in its language's colours or plain text.
 // HTML runs in a sandboxed frame. Text previews fetch their first bytes separately.
-import { LoaderCircle } from "lucide-react";
+import { Spinner } from "../ui";
 import { useEffect, useState } from "react";
 import { t } from "../i18n";
 import { Diagram } from "./diagram";
@@ -38,12 +38,7 @@ function TextPreview({ url, name, kind }: { url: string; name: string; kind: Pre
     return () => stop.abort();
   }, [url]);
 
-  if (got === undefined)
-    return (
-      <div className="grid min-h-40 place-items-center text-ink-3" role="status" aria-label={t("msg.loading")}>
-        <LoaderCircle size={18} className="animate-spin" />
-      </div>
-    );
+  if (got === undefined) return <Spinner className="min-h-40" />;
   if (got === "error" || got === "binary") return <div className="grid min-h-40 place-items-center text-sm text-ink-3">{t(got === "error" ? "msg.unreadable" : "msg.noPreview")}</div>;
   return (
     <>
