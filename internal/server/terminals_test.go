@@ -314,7 +314,7 @@ func TestPublicOrigin(t *testing.T) {
 	stream := watchStates(t, l.base, nil, "list")
 	firstState(t, stream)
 	l.want(403, "agent", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
-	l.want(403, "web", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
+	l.want(400, "web", "PUT", "/v1/internal/public", api.SetPublic{Origin: "http://ir.example.com"}, nil) // this machine's page: past the guard (kumo #60)
 	l.want(400, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "http://ir.example.com"}, nil)
 	var ps api.PublicState
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, &ps)
@@ -497,5 +497,63 @@ func (l *live) grantAdmin(b *browser) {
 	}
 	if err := l.s.setHostAccess(who.Login, store.Access{Admin: true}); err != nil {
 		l.t.Fatal(err)
+	}
+}
+
+// This Iridium's public address (kumo #60, #73): the host's Master and Admin[Bash] look at it and
+// change it from anywhere, the public address too, but turn it off only from this machine or its
+// own network (the page greys the button: Me.viaPublic); a terminal of this Iridium's own page
+// looks and changes nothing, an Iridium's other than this one's no matter.
+func TestPublicChangedFrom(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
+	var inv api.Invite
+	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "kumo", Bash: true}, &inv)
+	kumo := enter(l, inv.URL)
+	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "boss", Admin: true}, &inv)
+	boss := enter(l, inv.URL)
+	var me api.Me
+	if kumo.do("GET", "/v1/internal/me", nil, &me); !me.ViaPublic {
+		t.Fatalf("by the public address, not said: %+v", me)
+	}
+	if code := kumo.do("GET", "/v1/internal/public", nil, nil); code != 200 {
+		t.Fatalf("looked at by an Admin[Bash]: %d", code)
+	}
+	if code := boss.do("GET", "/v1/internal/public", nil, nil); code != 403 {
+		t.Fatalf("looked at by an Admin: %d", code)
+	}
+	// Past the guard: no flow here (409).
+	if code := kumo.do("POST", "/v1/internal/public/flow/retry", nil, nil); code != 409 {
+		t.Fatalf("changed through the public address: %d", code)
+	}
+	var e api.Error
+	for _, c := range []struct {
+		method string
+		body   any
+	}{{"DELETE", nil}, {"PUT", api.SetPublic{}}} {
+		if code := kumo.do(c.method, "/v1/internal/public", c.body, &e); code != 403 || !strings.Contains(e.Message, "public address itself") {
+			t.Fatalf("%s through the public address: %d %+v", c.method, code, e)
+		}
+	}
+	l.want(409, "socket", "DELETE", "/v1/internal/public", nil, nil)
+
+	// A terminal of this Iridium's own page.
+	var x api.Term
+	l.want(200, "web", "POST", "/v1/internal/terms", api.NewTerm{Computer: atRef(""), Cwd: l.work}, &x)
+	t.Cleanup(l.s.terms.Get(x.ID).Stop)
+	own := http.Header{HeaderTerm: {x.ID}}
+	if code := l.doWith("socket", "GET", "/v1/internal/public", nil, nil, own); code != 200 {
+		t.Fatalf("looked at from its own terminal: %d", code)
+	}
+	if code := l.doWith("socket", "DELETE", "/v1/internal/public", nil, &e, own); code != 403 || !strings.Contains(e.Message, "own page") {
+		t.Fatalf("turned off from its own terminal: %d %+v", code, e)
+	}
+	if code := l.doWith("socket", "POST", "/v1/internal/public/flow", api.StartPublic{Method: "url", URL: "https://x.example"}, nil, own); code != 403 {
+		t.Fatalf("turned on from its own terminal: %d", code)
+	}
+	// Another Iridium's terminal on this machine: as any.
+	if code := l.doWith("socket", "DELETE", "/v1/internal/public", nil, nil, http.Header{HeaderTerm: {"other.example/t-1"}}); code != 409 {
+		t.Fatalf("from another's terminal: %d", code)
 	}
 }

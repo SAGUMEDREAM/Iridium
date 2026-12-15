@@ -80,18 +80,21 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/quota", s.admin(s.quota))
 	mux.HandleFunc("POST /v1/internal/quota/refresh", s.admin(s.quotaRefresh))
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/quota", s.manageOrGuest(s.sessionQuota))
-	mux.HandleFunc("GET /v1/internal/public", s.localManage(s.publicState))
-	// Opening or closing the web layer: a person's ir at the host only (decision 3), never a login.
-	mux.HandleFunc("PUT /v1/internal/public", func(w http.ResponseWriter, r *http.Request) {
-		if !callerOf(r).machine() {
-			s.forbid(w, r, &access.Denied{What: "setting public.origin", Need: access.NeedHost})
+	mux.HandleFunc("GET /v1/internal/public", s.publicReader(s.publicState))
+	// Opening or closing the web layer; "" turns it off (DELETE's rule).
+	mux.HandleFunc("PUT /v1/internal/public", s.publicChange(func(w http.ResponseWriter, r *http.Request) {
+		var req api.SetPublic
+		if !readJSON(w, r, &req) {
 			return
 		}
-		s.setPublic(w, r)
-	})
-	// Turning the public address on, step by step (public.Flow, docs/public.md): a direct local/LAN
-	// host admin or host CLI only, never an external login arriving via public.origin.
-	mux.HandleFunc("POST /v1/internal/public/flow", s.localAdmin(func(w http.ResponseWriter, r *http.Request) {
+		if req.Origin == "" && viaPublic(callerOf(r)) {
+			s.forbid(w, r, errPublicOffThere)
+			return
+		}
+		s.setPublic(w, r, req)
+	}))
+	// Turning the public address on, step by step (public.Flow, docs/public.md).
+	mux.HandleFunc("POST /v1/internal/public/flow", s.publicChange(func(w http.ResponseWriter, r *http.Request) {
 		var req api.StartPublic
 		if !readJSON(w, r, &req) || !s.hasFlow(w) {
 			return
@@ -102,7 +105,7 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 		}
 		s.publicState(w, r)
 	}))
-	mux.HandleFunc("POST /v1/internal/public/flow/answer", s.localAdmin(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/internal/public/flow/answer", s.publicChange(func(w http.ResponseWriter, r *http.Request) {
 		var req api.PublicAnswer
 		if !readJSON(w, r, &req) || !s.hasFlow(w) {
 			return
@@ -113,7 +116,7 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 		}
 		s.publicState(w, r)
 	}))
-	mux.HandleFunc("POST /v1/internal/public/flow/retry", s.localAdmin(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/internal/public/flow/retry", s.publicChange(func(w http.ResponseWriter, r *http.Request) {
 		if !s.hasFlow(w) {
 			return
 		}
@@ -123,7 +126,11 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 		}
 		s.publicState(w, r)
 	}))
-	mux.HandleFunc("DELETE /v1/internal/public", s.localAdmin(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("DELETE /v1/internal/public", s.publicChange(func(w http.ResponseWriter, r *http.Request) {
+		if viaPublic(callerOf(r)) {
+			s.forbid(w, r, errPublicOffThere)
+			return
+		}
 		if !s.hasFlow(w) {
 			return
 		}
@@ -158,11 +165,7 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 		})
 	})
 	// The tunnel made to match public.json now (ir public, after writing or removing it).
-	mux.HandleFunc("POST /v1/internal/public/tunnel", func(w http.ResponseWriter, r *http.Request) {
-		if !callerOf(r).machine() {
-			s.forbid(w, r, &access.Denied{What: "running the tunnel", Need: access.NeedHost})
-			return
-		}
+	mux.HandleFunc("POST /v1/internal/public/tunnel", s.publicChange(func(w http.ResponseWriter, r *http.Request) {
 		if s.Tunnel == nil {
 			fail(w, http.StatusConflict, "no tunnel here")
 			return
@@ -174,7 +177,7 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 			return
 		}
 		reply(w, http.StatusOK, map[string]bool{"ok": true})
-	})
+	}))
 }
 
 // localBase is this machine's own address of Iridium's: where it listens, loopback for any
@@ -229,31 +232,50 @@ func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// localPanel reports whether c is a host admin in person arriving directly at this machine (local
-// or private LAN browser, or host socket), never an external session arriving through public.origin.
-func (s *Server) localPanel(c caller) bool { return c.Host() && s.panel(c) }
+// viaPublic: c, a login of this node, came through the public address: not this machine's own
+// way in (its window, ir) nor its own network.
+func viaPublic(c caller) bool { return c.Web() && !c.Host() && !c.socket }
 
-// localAdmin limits host-level configuration (such as public access) to direct local/LAN admins.
-func (s *Server) localAdmin(h http.HandlerFunc) http.HandlerFunc {
+// publicAdmin: c is the host's Master or an Admin[Bash], an agent of a turn of one's too (reading).
+func (s *Server) publicAdmin(c caller) bool {
+	a := s.can(c.Identity, store.Host)
+	return a.Admin && a.Bash
+}
+
+// publicReader lets publicAdmin read this node's public access, from anywhere.
+func (s *Server) publicReader(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.localPanel(callerOf(r)) {
-			s.forbid(w, r, &access.Denied{Need: access.NeedAdmin, Rule: "in person, at this machine or on its own network, not through the public address"})
+		if !s.publicAdmin(callerOf(r)) {
+			s.forbid(w, r, &access.Denied{What: "this Iridium's public address", Need: access.NeedBash})
 			return
 		}
 		h(w, r)
 	}
 }
 
-// localManage allows direct local/LAN admins and host-socket managers (including local agents on a
-// manager's turn) to read host-level state, while blocking external public.origin logins.
-func (s *Server) localManage(h http.HandlerFunc) http.HandlerFunc {
+// errPublicOffThere: turning the public address off through itself cuts the one doing it off
+// (kumo #60: the button greyed there).
+var errPublicOffThere = &access.Denied{What: "turning the public address off", Need: access.NeedRule,
+	Rule: "not through the public address itself: from this machine or its own network"}
+
+// errPublicOwnTerm: this Iridium's own web terminal looks at its public access and changes none
+// (kumo #73).
+var errPublicOwnTerm = &access.Denied{What: "changing this Iridium's public address", Need: access.NeedRule,
+	Rule: "not from a terminal of this Iridium's own page: use a terminal outside it (ssh, this machine's own)"}
+
+// publicChange lets the host's Master and an Admin[Bash] in person change this node's public
+// access, from anywhere (Master is Admin[Bash]); never from a terminal of this Iridium's page.
+func (s *Server) publicChange(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
-		if !(c.Host() || c.socket) || !s.manager(c) {
-			s.forbid(w, r, &access.Denied{Need: access.NeedAdmin, Rule: "at this machine, not through the public address"})
-			return
+		switch {
+		case !s.adminBash(c):
+			s.forbid(w, r, &access.Denied{What: "changing this Iridium's public address", Need: access.NeedBash})
+		case c.ownTerm:
+			s.forbid(w, r, errPublicOwnTerm)
+		default:
+			h(w, r)
 		}
-		h(w, r)
 	}
 }
 
@@ -944,11 +966,7 @@ func (s *Server) origin() string {
 
 // setPublic sets public.origin: a new web layer takes over, every browser request the old one let in
 // is ended (apps' TOKEN traffic stays), and the config file says it for the next start.
-func (s *Server) setPublic(w http.ResponseWriter, r *http.Request) {
-	var req api.SetPublic
-	if !readJSON(w, r, &req) {
-		return
-	}
+func (s *Server) setPublic(w http.ResponseWriter, r *http.Request, req api.SetPublic) {
 	if err := s.SetPublicOrigin(req.Origin); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return

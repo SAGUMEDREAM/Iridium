@@ -299,3 +299,20 @@ func TestGitHubBindingLookup(t *testing.T) {
 		}
 	}
 }
+
+// ir in a web terminal says which (IRIDIUM_TERM): the Iridium whose terminal it is changes not
+// its public address from there (kumo #73).
+func TestCallSaysItsTerminal(t *testing.T) {
+	for _, term := range []string{"t-abcd", ""} {
+		t.Setenv("IRIDIUM_TERM", term)
+		var got string
+		client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			got = r.Header.Get(headerTerm)
+			return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
+		})}
+		e := adminEnv{cfg: config.Default(), client: client, tty: true, stdin: strings.NewReader("")}
+		if _, err := e.call("GET", "/v1/internal/public", nil, nil); err != nil || got != term {
+			t.Fatalf("IRIDIUM_TERM %q: sent %q %v", term, got, err)
+		}
+	}
+}

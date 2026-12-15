@@ -21,10 +21,11 @@ import (
 // Headers the local ir sends over the unix socket. HeaderAgent: an agent ran it (its environment
 // says so, or it has no terminal), so no secret may go back: what needs one becomes a
 // confirmation a panel answers. HeaderSession: the session it ran in (IRIDIUM_SESSION, or the
-// agent's own session variable).
+// agent's own session variable). HeaderTerm: the web terminal it ran in (IRIDIUM_TERM).
 const (
 	HeaderAgent   = "X-Iridium-Agent"
 	HeaderSession = "X-Iridium-Session"
+	HeaderTerm    = "X-Iridium-Term"
 )
 
 // caller is who sent a request: the gate's identity, and for the socket whether an agent ran ir.
@@ -45,6 +46,8 @@ type caller struct {
 	// record: another Iridium's login reads this session's record, an agent's of a channel
 	// shared with it (linkEntry): it sees that session, in this call alone.
 	record string
+	// ownTerm: the local ir runs in a terminal of this Iridium's own (HeaderTerm names one).
+	ownTerm bool
 }
 
 // person reports whether a person sent it, on a login of this node or at the host (ir, or the page
@@ -139,6 +142,10 @@ func (s *Server) socketHandler(mux http.Handler) http.Handler {
 					c.Identity, c.web = id, dev
 				}
 			}
+		}
+		// A terminal of this Iridium's (IRIDIUM_TERM): one here, not another's on this machine.
+		if t := r.Header.Get(HeaderTerm); t != "" && s.terms != nil {
+			c.ownTerm = s.terms.Get(t) != nil
 		}
 		// An agent's ir acts for its session's turn: as the login that turn is for (origin.go).
 		if c.session != "" {
@@ -461,6 +468,7 @@ func (s *Server) meOf(c caller, info gate.EndpointInfo) api.Me {
 		Web:            id.Web() && !id.Host(),
 		UsedToday:      s.usedToday(c.ID()),
 		Public:         w != nil && w.Public(),
+		ViaPublic:      viaPublic(c),
 	}
 	if id.Host() || id.Web() {
 		m.Device = s.deviceOf(info.ID) // an app has none (k_glossary "电脑")

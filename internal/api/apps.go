@@ -390,6 +390,9 @@ type Me struct {
 	UsedToday int64  `json:"usedToday"`
 	Device    Device `json:"device,omitempty"`
 	Public    bool   `json:"public"` // a public origin is set: passkeys are on
+	// ViaPublic: this request came through the public address (a login of this node, not this
+	// machine's own way in nor its own network): the public address is not turned off from here.
+	ViaPublic bool `json:"viaPublic,omitempty"`
 }
 
 // NewInvite grants a new login access, or issues another device for Login.

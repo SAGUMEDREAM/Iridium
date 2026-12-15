@@ -1363,6 +1363,11 @@ export interface Me {
   usedToday: number /* int64 */;
   device?: Device;
   public: boolean; // a public origin is set: passkeys are on
+  /**
+   * ViaPublic: this request came through the public address (a login of this node, not this
+   * machine's own way in nor its own network): the public address is not turned off from here.
+   */
+  viaPublic?: boolean;
 }
 /**
  * NewInvite grants a new login access, or issues another device for Login.

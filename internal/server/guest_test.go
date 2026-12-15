@@ -740,9 +740,9 @@ func TestGuestChangeOpenStream(t *testing.T) {
 	if err := s.setHostAccess(w.guest, store.Access{Admin: true, Bash: true}); err != nil {
 		t.Fatal(err)
 	}
-	// Web admin via public.origin gains full channel list but still cannot watch host-only "public".
+	// Admin[Bash] via public.origin gains the full channel list and watches "public" (kumo #60).
 	seen("made not a guest", func(l []api.Session, p string) bool {
-		return has(l, w.b) && has(l, w.helperB) && p == "ignored:forbidden"
+		return has(l, w.b) && has(l, w.helperB) && strings.Contains(p, "origin")
 	})
 	if err := s.ch.SetPeople(w.a, []string{s.self + "/*"}); err != nil {
 		t.Fatal(err)

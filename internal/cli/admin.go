@@ -26,6 +26,9 @@ import (
 const (
 	headerAgent   = "X-Iridium-Agent"
 	headerSession = "X-Iridium-Session"
+	// headerTerm: the web terminal ir runs in (IRIDIUM_TERM): this Iridium's own changes not its
+	// public address from there.
+	headerTerm = "X-Iridium-Term"
 	// headerScript: the script of a channel ir runs in (IRIDIUM_SCRIPT, "<channel>/<name>"),
 	// which Iridium set as it ran it.
 	headerScript = "X-Iridium-Script"
@@ -119,6 +122,9 @@ func (e adminEnv) call(method, path string, body any, out any) (int, error) {
 		if e.session != "" {
 			req.Header.Set(headerSession, e.session)
 		}
+	}
+	if t := os.Getenv("IRIDIUM_TERM"); t != "" {
+		req.Header.Set(headerTerm, t)
 	}
 	if l, ok := keptLocal(e.cfg.SocketPath()); ok { // as ir login made it here (locallogin.go)
 		req.Header.Set(headerLocalLogin, l.Token)

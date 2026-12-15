@@ -299,14 +299,14 @@ var accessTable = map[string]accessRow{
 	"GET internal/utils/names":                        {who: "HMDSL"},
 	"POST internal/utils/names":                       {who: "HMDSL", body: `{"names":["TestPoolName"]}`},
 	"DELETE internal/utils/names":                     {who: "HMDSL", body: `{"names":["TestPoolName"]}`},
-	"GET internal/public":                             {who: "H"},
-	"PUT internal/public":                             {who: "H", skip: true},
-	"DELETE internal/public":                          {who: "H"}, // local/LAN host admin only; no flow here: 409 past the guard
-	"POST internal/public/flow":                       {who: "H", body: `{"method":"url","url":"https://x.example"}`},
-	"POST internal/public/flow/answer":                {who: "H", body: `{"host":"x"}`},
-	"POST internal/public/flow/retry":                 {who: "H"},
-	"POST internal/public/tunnel":                     {who: "H"}, // the host's own ir; no tunnel here: 409
-	"POST internal/public/local":                      {who: "H"}, // this machine's cookie: the socket in person, never over the network
+	"GET internal/public":                             {who: "HMS"},                                                     // the host's Master and Admin[Bash], from anywhere
+	"PUT internal/public":                             {who: "HMS", skip: true},                                         // as POST public/flow; off ("") as DELETE
+	"DELETE internal/public":                          {who: "H"},                                                       // Admin[Bash], not through the public address (M and S come by it here); no flow here: 409 past the guard
+	"POST internal/public/flow":                       {who: "HMS", body: `{"method":"url","url":"https://x.example"}`}, // no flow here: 409 past the guard
+	"POST internal/public/flow/answer":                {who: "HMS", body: `{"host":"x"}`},
+	"POST internal/public/flow/retry":                 {who: "HMS"},
+	"POST internal/public/tunnel":                     {who: "HMS"}, // no tunnel here: 409
+	"POST internal/public/local":                      {who: "H"},   // this machine's cookie: the socket in person, never over the network
 	"GET internal/serverlinks":                        {who: "HMDS"},
 	"POST internal/serverlinks":                       {who: "HMS"}, // a person with bash in person: past the guard, a 400 for no url
 	"DELETE internal/serverlinks/{id}":                {who: "HMS"}, // a 422 of its own: none there

@@ -85,7 +85,8 @@ $ ir public
 邀请      ir invite
 ```
 
-- 谁能跑：开、关、换方式只有非访客本人，在终端里（照旧，agent 不能替你跑）或经 API；网页上不能。看状态（开着时的 `ir public`）非访客发起的回合里的 agent 也能；访客、应用和它们回合里的 agent 不能。
+- 谁能跑：开、关、换方式只有本机 Master 和 `Admin[Bash]` 本人，在终端里（agent 不能代跑）或经 API，经公网地址来的也行；只有关闭不能经公网地址本身做（kumo #60）。看状态（开着时的 `ir public`）他们回合里的 agent 也能；其他人和应用不能。
+- 这台 Iridium 自己网页里的终端只能看，不能开、关、换方式（kumo #73）：`ir` 把 `IRIDIUM_TERM` 放进请求头 `X-Iridium-Term`，它是这台的终端就拒绝，换到外面的终端（ssh、本机自己的）去做。指向别的 Iridium 的 `ir` 不受影响。
 
 ## 本机窗口
 
@@ -143,8 +144,8 @@ cloudflared 由 Iridium 跑，不再装成单独的系统服务（以前 Mac 是
 
 步骤在守护进程里跑（`public.Flow`），记在状态目录的 `cloudflared/flow.json`；页面关了照样往下走，停在出错或要回答的那一步。
 
-- `GET /v1/internal/public`：`PublicState`，加了方式（`method`）、隧道在不在跑（`tunnel`）、步骤（`flow`：每一步 `key`、`state`（wait、run、ask、done、fail）、`note`；授权链接 `link`；问子域名时 `ask` 和 `domain`；自定义域名时本机地址 `local`）。事件里的 `public` 是同一份，只给非访客本人。非访客发起的回合里的 agent 可读（`GET`）。
+- `GET /v1/internal/public`：`PublicState`，加了方式（`method`）、隧道在不在跑（`tunnel`）、步骤（`flow`：每一步 `key`、`state`（wait、run、ask、done、fail）、`note`；授权链接 `link`；问子域名时 `ask` 和 `domain`；自定义域名时本机地址 `local`）。事件里的 `public` 是同一份，只给本机 Master 和 `Admin[Bash]`。他们回合里的 agent 可读（`GET`）。
 - `POST /v1/internal/public/local`：本机窗口的入口（一次性链接和本机 cookie），只限主机自己的 `ir`（socket，本人），非访客的网页登录也不行：经网络要本机 cookie 就又是那个洞。`GET /_ir/local?code=` 换 cookie，只在本机地址、没有转发头时答。
-- `POST /v1/internal/public/flow {method, host?|url?}`：开始或接着做；`POST …/flow/answer {host}`：回答子域名；`POST …/flow/retry`：从停下的那一步接着做；`DELETE /v1/internal/public`：关闭。只有本人（网页上管理的登录，或主机上本人的 `ir`）。
+- `POST /v1/internal/public/flow {method, host?|url?}`：开始或接着做；`POST …/flow/answer {host}`：回答子域名；`POST …/flow/retry`：从停下的那一步接着做；`DELETE /v1/internal/public`：关闭；`PUT /v1/internal/public {origin}`、`POST …/tunnel` 同。只有本机 Master 和 `Admin[Bash]` 本人，哪里来的都行；关闭（`DELETE`、`PUT` 空地址）不能经公网地址本身，`Me.viaPublic` 告诉网页这次请求是不是经公网地址来的（按钮置灰）。这台网页终端里的 `ir` 都不行。
 - 外网检查：`/_ir/health?probe=<随机串>`，检查进行中这个串有效，不管 Host 都回答 `{ok, probe, outside}`；`outside` 为否（回环或本机地址、没有转发头）就不通过。
 - 子域名撞名：用授权时拿到的令牌查 Cloudflare 的 DNS 记录，指向本机这条隧道的复用，别的不动、再问名字。关闭时删的也只是指向这条隧道的那条记录。

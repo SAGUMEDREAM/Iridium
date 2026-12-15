@@ -283,14 +283,14 @@ GET internal/harness - -> object[]  local CLI installations, sessions and job pr
 POST internal/harness {agent, action, stopIdle?} -> object  check, install, upgrade, reinstall or uninstall a CLI; person with bash only
 GET internal/settings - -> Settings  idle reaping, default modes, language; host or web
 PUT internal/settings {idleReap?, quotaHidden?, modes?, lang?} -> Settings  person only
-GET internal/public - -> PublicState  public address, how it is had (method), the tunnel, the steps to it (flow); host or web
-PUT internal/public {origin} -> PublicState  set the public origin ("" off); the host's own ir, person only
-POST internal/public/flow {method, host?, url?} -> PublicState  turn the public address on, step by step: method cloudflare (host: the address wanted) or url (the address one has); a person only
-POST internal/public/flow/answer {host} -> PublicState  the subdomain asked for (flow.ask); a person only
-POST internal/public/flow/retry - -> PublicState  go on from the step that stopped; a person only
-DELETE internal/public - -> PublicState  turn it off: origin cleared; the Cloudflare tunnel and its DNS record deleted; a person only
+GET internal/public - -> PublicState  public address, how it is had (method), the tunnel, the steps to it (flow); the host's Master and Admin[Bash], from anywhere, their turns too
+PUT internal/public {origin} -> PublicState  set the public origin ("" off, as DELETE); the host's Master or an Admin[Bash] in person
+POST internal/public/flow {method, host?, url?} -> PublicState  turn the public address on, step by step: method cloudflare (host: the address wanted) or url (the address one has); the host's Master or an Admin[Bash] in person, not from a terminal of this Iridium's own page
+POST internal/public/flow/answer {host} -> PublicState  the subdomain asked for (flow.ask); as POST public/flow
+POST internal/public/flow/retry - -> PublicState  go on from the step that stopped; as POST public/flow
+DELETE internal/public - -> PublicState  turn it off: origin cleared; the Cloudflare tunnel and its DNS record deleted; as POST public/flow, not through the public address itself (Me.viaPublic)
 POST internal/public/local - -> LocalWindow  this machine's window with the public address on: a one-time local link (2 minutes, once) and the cookie; the host's own ir, person only
-POST internal/public/tunnel - -> {ok}  start or stop the tunnel to match what ir public set up; the host's own ir
+POST internal/public/tunnel - -> {ok}  start or stop the tunnel to match what ir public set up; as POST public/flow
 GET internal/serverlinks - -> ServerLink[]  the Links out: this Iridium dialed out to another (B), an app there, its agents offered as logins of that app (docs/link.md); each one's state (connected, its pairing and code), never its TOKEN; a person only  view=id,name,url,connected,pairing,code
 POST internal/serverlinks {v?, back?, all?, url, offered, groups?, name?, as?, token?} -> ServerLink  link to B: url its address; offered [{agent, cwd?}]: the kinds of agent offered to B, each a login of the app at B named by its kind (a login given is not taken; a kind twice, or not a kind: 400; never a role), answered here by a session of that kind (in cwd) put in a channel there; groups: the folder groups shared with B (none at first): B's logins list, read and speak in their channels, their own words and reactions changed or taken off, their folders read. No token: it pairs at B as `as` (default this Iridium's name): the code in the list is the one a person at B sees and allows, once, the logins with it. token: the TOKEN of an app made at B by hand (each login approved there once); a person only
 PATCH internal/serverlinks/{id} {on?, all?, groups?} -> ServerLink  what a link shares with B: groups, the folder groups in whose channels B's logins list, read and speak (their own words and reactions changed or taken off), and whose folders they read (none: nothing); a person only
