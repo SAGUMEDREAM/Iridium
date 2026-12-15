@@ -1,27 +1,39 @@
 # Iridium
 
-## ⚠️ 本软件仍在内部测试、高速迭代中，请谨慎选择使用，以免带来不必要的损失
+[![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/iridium)
 
-把散落在终端和多台电脑里的 AI Agent 会话收进同一个界面。
+![Iridium 桌面端与移动端](docs/hero.webp)
 
-Iridium 是一个纯 Go 写成的轻量服务（单个二进制，内嵌网页前端，另配基于 **Mygo** 编写的客户端），原生支持 **Claude Code**、**Codex**、**pi**、**DeepSeek Harness (dsh)** 与 **Antigravity CLI (agy)**。
+> [!WARNING]
+> `v0.3.1` 已发布，项目仍处于内部测试与高速迭代阶段，跨节点 Link 与权限系统的稳定性仍在稳步推进中，请谨慎评估后使用，以免带来不必要的损失。
 
-![](web/sample/shots/desktop-light-zh.png)
+**Iridium（简称 Ir）** 是一款符合你心中 **AI 工作流大乱씨。！** 的软件。
 
-## 能做什么
+支持 **多位用户 × 多个计算节点 × 多台跨平台电脑 × 多种 Harness 真实 Agent × 多个 Guild / Channel × 任意设备浏览器随时接入**——从本地终端到远端节点、从桌面端到手机浏览器，全维度协同收束进同一套 IM 界面。
 
-- **随时随地接着聊**
-  自动发现在终端里已经跑起来或留在磁盘上的会话，按文件夹归组。在别处开着的会话可以实时看进度，退出后直接在这里接管；托管的进程由独立的 `hold` 看管，Iridium 重启或更新都不会打断正在跑的回合。
-- **在一个频道里拉多个 Agent 一起干活**
-  每个会话本身就是一个频道。随时把不同模型、甚至不同电脑上的 Agent 邀请进同一个频道，用 `@称呼` 点名交办任务，或按接收规则让它们自动接话。支持引用、贴表情、撤回、折叠长消息，以及按关键词、`/命令` 或 `cron` 定时触发的频道脚本；每个文件夹组还带一个低延迟语音房间。
-- **可复用的角色卡与跨频道检索**
-  给 Agent 设好头像、背景、简介与行为设定（支持直接导入 DSH Desktop / OMD 的人格），存成可复用的**角色**，并通过 `recall` 跨频道检索历史消息。
-- **把别的电脑接进来**
-  其他 Mac、Linux 或 Windows 电脑跑一条 `ir join`（或装上 [`dsh-remote-iridium`](https://github.com/otae-1204/dsh-remote-iridium) 插件），核对配对码就能接入。在这边就能直接开那台电脑上的 Agent、读写文件、跑命令（`ir sh`）或同步 DSH Desktop 工作区，各台机器的密钥留在当地。
-- **安全的公网访问与凭据注入**
-  默认只监听本机 `127.0.0.1:7810`。需要从外面连入时，`ir public` 一键配好 Cloudflare Tunnel 并开启 Passkey 登录，也支持为单个会话生成只读的公开分享链接。密码和 API Key 加密存在凭据库里，Agent 通过 `ir run` 带进命令，输出和聊天记录里自动打码。
-- **开放的 Satori 接口**
-  网页、客户端、命令行 `ir` 与外部 Bot 共用同一套 **Satori with ir** 协议（HTTP + WebSocket 事件流）。外部应用通过配对接入，按应用和登录分别控制能用哪些 Agent、能看哪些文件夹。
+项目采用纯 Go 原生编写，桌面端依托轻量级的 [**MyGo**](https://github.com/egoist/mygo) 依赖，与服务端、内嵌网页端一并打包为**单个 ~17.9 MB 的三合一二进制**分发，同时提供多服务器原生侧栏、桌面窗口与系统通知能力。
+
+默认建议为节点绑定域名以启用 **Passkey** 认证，并支持配合 **Cloudflare Tunnel（`ir public`）** 内网穿透，通过任意电脑、手机或平板浏览器随时安全接入。
+
+## 核心理念
+
+- **以 IM 思维构建协作模型**
+  以 **Guild** 组织目录组，以 **Channel** 承载具体任务与会话。支持 `@` 点名交接（`→ to`）、引用回复、表情回应、快捷确认按钮、撤回、长消息折叠、频道脚本（`/命令`、关键词、`cron`）及文件夹组低延迟语音房间。
+- **去中心化多节点互联（Satori + 扩展协议）**
+  部署上，多个 Ir 计算节点之间基于 [**Satori**](https://satori.chat/) 协议及其 Ir 扩展协议互相连接鉴权，以 `Platform / User` 模型统一处理双方用户身份与跨节点账号绑定，部分引入去中心化设计——各节点独立管理本机密钥、机器与权限名单，无需中心服务中转即可跨节点共享目录组与调度 Agent。
+- **真实 Harness 与跨机工具透传**
+  直接托管 **Claude Code**、**Codex**、**pi**、**DeepSeek Harness (dsh)** 与 **Antigravity CLI (agy)** 的真实运行环境与完整内部工具。多台机器上的多位用户可在不同 Guild / Channel 之间，通过远端 Bash 透传（`ir sh`）与跨节点文件读写，跨节点、跨计算机协同处理任务。
+- **全端浏览器 + Passkey，桌面与移动同等适配**
+  除桌面端外，针对手机竖屏做了完整的触控交互与空频道发牌手牌适配。结合 Passkey 认证，任意设备打开浏览器即可安全接管与调度。
+
+## 特色与技术手段
+
+- **纯 Go 零 cgo 单二进制（~17.9 MB）**：基于 `modernc.org/sqlite`、`purego`、`yamux` 多路复用与 Brotli 预压缩前端资源，搭配 MyGo 原生桌面壳与系统通知，单个可执行文件即可覆盖服务端、网页端与客户端。
+- **独立 `hold` 进程托管**：受管 Agent 运行于独立守护进程，Iridium 重启或升级不中断进行中的回合；同时支持自动发现、实时观察并接管本机终端中已启动的会话。
+- **空频道发牌 & 角色卡**：新建频道直接展开扇形手牌一键拉起本机或远端节点 Agent，可按需调整模型与思考强度；支持将头像、人格与色标保存为可复用角色卡，并兼容导入 DSH Desktop / OMD 人格。
+- **频道自动化 & 低延迟语音房间**：支持 `/命令`、关键词与 `cron` 定时触发频道脚本；每个文件夹组内置基于 WebRTC 与 RNNoise 降噪的低延迟语音房间。
+- **零明文凭据注入 & 统一五级权限**：密钥加密存于本地凭据库，`ir run --secret` 按需注入子进程并在输出与消息记录中自动打码；本机、单向 Link、个人电脑与凭据共用统一名单与五级权限（`Master` / `Admin[Bash]` / `Admin` / `User` / `User[Guilds]`）。
+- **人机同源的 `ir` CLI**：终端用户、会话内 Agent 与外部 Bot 共用同一套 `ir api` / `ir sh` / `ir cp` / `ir run` 接口，支持 `ir api help` 逐级查阅参数与路由。
 
 ## 安装与启动
 
@@ -39,58 +51,69 @@ curl -fsSL https://github.com/kumoSleeping/Iridium/releases/latest/download/inst
 irm https://github.com/kumoSleeping/Iridium/releases/latest/download/install.ps1 | iex
 ```
 
-也可以直接去 [Releases](https://github.com/kumoSleeping/Iridium/releases/latest) 下载对应系统的安装包或 `.tar.gz` 压缩包。
+也可直接从 [Releases](https://github.com/kumoSleeping/Iridium/releases/latest) 获取各平台安装包或归档。
 
-### 常用命令
+### 启动、公网与多端接入
 
 ```sh
-ir start                              # 注册并启动常驻服务（有桌面时同时打开窗口）
-ir start --headless                   # 只跑后台服务（默认监听 http://127.0.0.1:7810）
-ir public                             # 开启 Cloudflare Tunnel + Passkey 公网访问（关闭：ir public off）
-iridium computer join <地址>          # 把这台电脑接入另一台 Iridium（列出：iridium computer ls，退出：iridium computer leave <地址>）
-ir start --no-server                  # 不起本机服务，只跑接入
-ir status                             # 查看当前运行与连接状态
-ir stop                               # 停止并移除常驻服务
+ir start                                      # 注册常驻服务并打开桌面窗口（默认监听 127.0.0.1:7810）
+ir start --headless                           # 仅运行后台服务（适用于无头服务器）
+ir public                                     # 交互式开启公网访问与 Passkey 登录门（关闭：ir public off）
+ir public cloudflare --host ir.example.com    # 绑定自定义域名并经 Cloudflare Tunnel 穿透
+ir public url https://ir.example.com          # 使用自有反向代理 / Tailscale Funnel 地址
+ir master <登录>                              # 指定本机机主（Master，仅宿主机终端可设）
+ir login <地址>                               # 将当前终端登录到远端节点（终端聊天：ir cli）
+ir status / ir stop                           # 查看服务状态 / 停止并移除常驻服务
 ```
 
-更新版本直接在「设置」里点一下即可，默认也会在后台自动下好新版本。
+- **接入其他个人电脑**：在网页「设置 → 你 → 添加电脑」复制单行原生脚本（`/connect.sh` 或 `/connect.ps1`）到目标机运行即可；也可在终端执行 `ir computer join <地址> [--roots <目录>] [--no-shell]`。
+- **Linux 服务器**：建议执行 `sudo loginctl enable-linger <用户>`，避免 SSH 断开后后台服务与托管进程退出。
+- **更新**：支持在「设置」内一键更新，默认也会在后台自动下载新版本。
 
 ## `ir` 命令行
 
-人在终端里、或者 Agent 在会话里，都用同一个 `ir` 命令和 Iridium 交互。不知道路由名字时，跑 `ir api help` 逐层查：
+人在终端、Agent 在回合内与外部脚本均使用同一套 `ir` 命令；路由与参数可通过 `ir api help` 逐层查询。
 
 ```sh
-ir api help                                                          # 查看常用接口与分话题说明
-ir api help channel.create                                           # 查看单个接口的参数说明
+# 会话与频道调度
+ir api help                                                             # 查看接口分类与帮助
+ir api channel.list                                                     # 列出目录组与频道
+ir api channel.create _data.agent=claude _data.cwd=. _data.text="…"     # 新建频道并派活（--wait 等待完成）
+ir api message.create channel_id=<id> content="…"                       # 向指定频道发送消息
+ir api POST internal/channels/<频道 ID>/members agent=codex nick=codex  # 邀请多个 Agent 加入同一频道
+ir api internal/recall q="关键词"                                        # 检索频道历史记录
+ir api POST internal/links path=/@ir/<电脑>@<节点>/path/to/file          # 生成回复内联的文件或图片链接
 
-ir api channel.list                                                  # 列出文件夹和会话
-ir api channel.create _data.agent=claude _data.cwd=. _data.text="…"  # 开新会话派活（加 --wait 等它跑完回话）
-ir api message.create channel_id=<id> content="…"                    # 往会话或频道发消息
-ir api GET internal/sessions/<id> --wait                             # 等目标会话当前回合结束
+# 跨节点 / 跨电脑透传
+ir sh <电脑>@<节点> -- <命令>                                           # 远端 PTY 执行（Windows：ir cmd / ir ps）
+ir cp /@ir/<源电脑>@<节点>/a /@ir/<目标电脑>@<节点>/b                    # 跨节点 / 跨电脑传输文件
 
-ir api POST internal/channels/<频道 ID>/members agent=codex nick=codex    # 邀请另一个 Agent 进这个频道
-ir api internal/recall q="关键词"                                    # 搜所在频道历史消息
-ir api POST internal/links path=/path/to/file                        # 生成发在回复里的文件或图片链接
-
-ir run --secret GITHUB_TOKEN -- gh release list                      # 把凭据注入命令并在输出里打码
+# 凭据注入与 GitHub 身份
+ir run --secret GITHUB_TOKEN -- gh release list                         # 注入凭据执行并在输出与记录中自动打码
+ir github                                                               # 查看当前绑定的 GitHub 身份
 ```
 
 ## 文档
 
-- **概念与设计**：[术语表](GLOSSARY.md) · [设计计划](docs/plan.md) · [数据库结构与升级约定](docs/schema.md) · [前端设计规范](docs/前端设计规范.md)
-- **上手与运维**：[新用户上手与 0.3.0 配对指南](docs/getting-started.md) · [部署指南](docs/deploy.md)
-- **功能细节**：[客户端与桌面窗口](docs/app.md) · [频道与角色](docs/channels.md) · [接入别的电脑](docs/exec.md) · [语音房间](docs/voice.md)
-- **接口与安全**：[权限与单向 Link](docs/access.md) · [内部接口](docs/api.md) · [应用接口 (Satori)](docs/satori.md) · [网页层与 Passkey](docs/web.md) · [TOKEN 门与权限](docs/gate.md) · [旧接口变更](docs/legacy.md)
+| 主题 | 文档 |
+|---|---|
+| **上手与运维** | [新用户上手与 0.3.0 配对指南](docs/getting-started.md) · [部署指南](docs/deploy.md) · [公网访问](docs/public.md) |
+| **架构与协议** | [术语表](GLOSSARY.md) · [节点与身份](docs/node.md) · [多节点 Link](docs/link.md) · [路由设计](docs/route.md) · [应用接口 (Satori)](docs/satori.md) · [内部接口](docs/api.md) |
+| **权限与安全** | [权限与单向 Link](docs/access.md) · [网页层与 Passkey](docs/web.md) · [TOKEN 门与权限](docs/gate.md) |
+| **功能与客户端** | [客户端与桌面窗口](docs/app.md) · [频道与角色](docs/channels.md) · [接入别的电脑](docs/exec.md) · [终端与 PTY](docs/term.md) · [语音房间](docs/voice.md) |
+| **工程与规范** | [设计计划](docs/plan.md) · [数据库结构与升级约定](docs/schema.md) · [前端设计规范](docs/前端设计规范.md) |
 
 ## 开发
 
-需要 Go 1.27（纯 Go，无 cgo）与 Node 24。
+构建需要 **Go 1.27**（纯 Go，无 cgo）与 **Node 24**。
 
 ```sh
-(cd web && npm ci && npm run build && npm run build:app)   # 构建前端页面
-go test ./... && go vet ./...                              # Go 测试与静态检查
-(cd web && npm run check)                                  # 前端类型与测试检查
+(cd web && npm ci && npm run build && npm run build:app)   # 构建网页端与客户端内嵌页面
+go test ./... && go vet ./...                              # Go 单元测试与静态检查
+(cd web && npm run check)                                  # 前端类型检查与 Vitest 测试
 scripts/deploy.sh                                          # 构建并安装到本机用户服务
 ```
 
-MIT 许可。
+## 许可
+
+[MIT](LICENSE)
