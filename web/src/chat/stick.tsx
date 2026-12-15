@@ -35,7 +35,7 @@ const anchors = () => typeof CSS !== "undefined" && CSS.supports("overflow-ancho
 /** Only the separate transcript viewer remembers its scroll position. */
 type Place = { top: number | null };
 
-type Chat = { toEnd(): void; letGo(): void; expandDown(): void; anchor(row: HTMLElement, up: boolean): void; align(row: HTMLElement, done: boolean): void; bottomOf(row: HTMLElement): number | undefined; rests(): boolean; down(by: number): void };
+type Chat = { toEnd(): void; letGo(): void; expandDown(): void; anchor(row: HTMLElement, up: boolean, free: number): void; align(row: HTMLElement, done: boolean): void; bottomOf(row: HTMLElement): number | undefined; rests(): boolean; down(by: number): void };
 const chats = new WeakMap<HTMLElement, Chat>();
 /** A message sent from here: the chat follows again, to its end. */
 export const toEnd = (el: HTMLElement | null) => el && chats.get(el)?.toEnd();
@@ -52,30 +52,40 @@ export function workBottom(row: HTMLElement) {
 }
 /** Keep the lower edge of the work list at the pressed row while it grows upward.
  *  Measure usable room above the composer, including when the keyboard is up. */
-export function anchorWork(row: HTMLElement, opening: boolean) {
+export function anchorWork(row: HTMLElement, opening: boolean, steps: number) {
   const el = row.closest<HTMLElement>('[role="log"]');
   if (!el) return;
   const pane = el.getBoundingClientRect();
   const box = row.getBoundingClientRect();
   const pad = getComputedStyle(el);
   const above = box.top - pane.top - parseFloat(pad.paddingTop || "0");
-  const below = pane.bottom - box.bottom - parseFloat(pad.paddingBottom || "0");
+  const end = pane.bottom - parseFloat(pad.paddingBottom || "0");
+  const below = end - box.bottom;
   // Keep the direction for the entire gesture, including a reversal
   // while the row is between frames. Near the midpoint prefer the same
   // edge as the previous press to avoid changing the target under it.
   const chat = chats.get(el);
   const active = row.hasAttribute("data-folding");
+  let free = 0;
   if (!active) {
     const margin = row.previousElementSibling?.getBoundingClientRect().height ?? 0;
-    if (opening && (!row.hasAttribute("data-direction") || Math.abs(above - below) > margin)) {
-      row.toggleAttribute("data-up", above > below);
-      row.setAttribute("data-direction", "");
+    if (opening) {
+      // Only a short chat needs extra scroll space to grow up. Prefer
+      // filling that gap if it can show the whole list (including the
+      // footer) or six steps. A sliver below the header is not enough.
+      const column = el.firstElementChild;
+      if (column && el.scrollHeight <= el.clientHeight) free = end - column.getBoundingClientRect().bottom;
+      const useGap = margin > 0 && free >= margin * (steps ? Math.min(steps + 1, 6) : 6);
+      if (useGap || !row.hasAttribute("data-direction") || Math.abs(above - below) > margin) {
+        row.toggleAttribute("data-up", !useGap && above > below);
+        row.setAttribute("data-direction", "");
+      }
     }
     if (!opening && below < -1 && above >= -1) row.removeAttribute("data-up");
   }
   const up = row.hasAttribute("data-up");
   if (!up && opening) expandDown(el);
-  chat?.anchor(row, up);
+  chat?.anchor(row, up, free);
 }
 /** Commit the reveal and its reading position in the same frame. */
 export function alignWork(row: HTMLElement, done: boolean) {
@@ -236,7 +246,7 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
   const anchor = useRef<{ row: HTMLElement; edge: "top" | "bottom"; at: number } | null>(null);
   // When the conversation is shorter than the pane, its unused space
   // becomes scrollable while the work above the pressed line is open.
-  const space = useRef<HTMLElement | null>(null);
+  const space = useRef<{ row: HTMLElement; px: number } | null>(null);
   const clearSpace = () => {
     if (!space.current) return;
     list.current?.style.removeProperty("--work-space");
@@ -325,7 +335,7 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
     const el = list.current!;
     const was = s.tail;
     s.tail = tail;
-    if (space.current && (!space.current.isConnected || (was !== tail && !anchor.current))) clearSpace();
+    if (space.current && !space.current.row.isConnected) clearSpace();
     const synced = s.snapshot !== snapshot;
     s.snapshot = snapshot;
     if (!s.drawn || synced) {
@@ -361,7 +371,7 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
     // What changed height, after the layout, before it is drawn: kept in place, or followed; the
     // pane itself another height (the keyboard, the window): at the end at once.
     const align = (row: HTMLElement, done: boolean) => {
-      if (done && space.current === row && !row.hasAttribute("data-open")) clearSpace();
+      if (done && space.current?.row === row && !row.hasAttribute("data-open")) clearSpace();
       const lock = anchor.current;
       if (lock?.row !== row) return;
       const delta = row.getBoundingClientRect()[lock.edge] - lock.at;
@@ -378,12 +388,24 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
     };
     const ro = new ResizeObserver(() => {
       const paneChanged = el.clientHeight !== s.pane;
-      if (paneChanged || (space.current && !space.current.isConnected)) clearSpace();
+      if (paneChanged || (space.current && !space.current.row.isConnected)) clearSpace();
       const lock = anchor.current;
       if (lock && lock.row.isConnected && !paneChanged) return;
       release();
       keep(el);
       under(el);
+      // A live count may change before its row arrives. Spend the gap
+      // only on actual growth at the foot, after accounting for changes
+      // above it. The normal follow handles any distance left over.
+      const gap = space.current;
+      if (gap && s.following && !gap.row.hasAttribute("data-folding")) {
+        const growth = leftOf(el);
+        if (growth >= gap.px - 0.5) clearSpace();
+        else if (growth > 0.5) {
+          gap.px -= growth;
+          el.style.setProperty("--work-space", gap.px + "px");
+        }
+      }
       const pane = el.clientHeight !== s.pane;
       s.pane = el.clientHeight;
       // Something in it draws its own change of height (a list of steps opening, words folding,
@@ -417,17 +439,12 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
       expandDown: expandDownSelf,
       bottomOf: (row) => anchor.current?.row === row && anchor.current.edge === "bottom" ? anchor.current.at : undefined,
       align,
-      anchor: (row, up) => {
+      anchor: (row, up, free) => {
         stop();
         el.style.overflowAnchor = "none";
-        const column = el.firstElementChild;
-        if (up && column && !space.current && !row.hasAttribute("data-open") && el.scrollHeight <= el.clientHeight) {
-          const end = el.getBoundingClientRect().top + el.clientHeight - parseFloat(getComputedStyle(el).paddingBottom || "0");
-          const free = end - column.getBoundingClientRect().bottom;
-          if (free > 0.5) {
-            space.current = row;
-            el.style.setProperty("--work-space", free + "px");
-          }
+        if (up && free > 0.5 && !space.current) {
+          space.current = { row, px: free };
+          el.style.setProperty("--work-space", free + "px");
         }
         const edge = up ? "bottom" : "top";
         if (anchor.current?.row !== row || anchor.current.edge !== edge) {

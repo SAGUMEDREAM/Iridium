@@ -368,12 +368,15 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   }
   /** Opened or put away; to: narrowed to that sort (pressed again while it is: put away; another
    *  while open: narrowed to that one instead, still open). */
-  const toggle = (to: Only | null = null) => {
+  const toggle = (to: Only | null = null, count = all?.length ?? steps) => {
     if (!opens) return;
     intent.current++;
     setCard((c) => c && { ...c, open: false });
     const stays = open && to && !sameOnly(to, only);
-    if (!stays && reveal.current) anchorWork(reveal.current, !open);
+    if (!stays && reveal.current) {
+      const extra = (thinksOn || heldLast !== undefined) && (!to || !to.name) ? 1 : 0;
+      anchorWork(reveal.current, !open, count + extra);
+    }
     // Keep the same rows until the fold has closed.
     if (!open || stays) setOnly(to);
     if (!stays) setOpen(channel, n, !open);
@@ -381,7 +384,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   // A single match opens its card at the summary key without changing the fold.
   const groupKey = (o: Only, count: number) => {
     const step = opens && count === 1 && all?.find((s) => isOnly(s, o));
-    return step ? stepKey(step, true) : { "aria-pressed": open && sameOnly(o, only), onClick: () => toggle(o) };
+    return step ? stepKey(step, true) : { "aria-pressed": open && sameOnly(o, only), onClick: () => toggle(o, count) };
   };
   // While closing the steps are inert. A second press at the original
   // footer position belongs to the same fold, even over an inert child.
@@ -483,7 +486,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
                   </span>
                 );
               const o: Only = { name: r.name };
-              if (!r.name && thinksOn) return <ThinkingKey key="think" pressed={open && sameOnly(o, only)} className={key(o)} onPress={() => toggle(o)} />;
+              if (!r.name && thinksOn) return <ThinkingKey key="think" pressed={open && sameOnly(o, only)} className={key(o)} onPress={() => toggle(o, thoughts)} />;
               return (
                 <button key={r.name} type="button" {...groupKey(o, r.n)} className={cn(key(o), "gap-1.5")}>
                   <KindIcon kind={r.name ? (groups[0]?.image ? "image" : kindOf(r.name)) : "thinking"} cmd={groups[0]?.cmd} failed={groups[0]?.failed} />
