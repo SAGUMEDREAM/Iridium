@@ -421,33 +421,16 @@ func (s *Server) selfBegun(id string) (gate.Identity, bool) {
 	if s.st != nil && s.guestAround(id) {
 		return s.noOne(), true
 	}
-	s.turns.mu.Lock()
-	o, ok := s.turns.last[id]
-	s.turns.mu.Unlock()
-	if ok {
+	if o, ok := s.previous(id, nil); ok {
 		return o, true
 	}
 	if s.st == nil {
 		return gate.Identity{}, false
 	}
-	// Since a restart: the one whose input it was given last, as kept.
-	if o, ok := s.keptOriginOf(lastOriginKey(id)); ok {
-		s.turns.mu.Lock()
-		s.turns.init()
-		s.turns.last[id] = o
-		s.turns.mu.Unlock()
-		return o, true
-	}
 	// One another Iridium runs for this one, given nothing here: that Iridium's app, never its
 	// opener here.
 	if app, ok := s.farSelf(id); ok {
 		return app, true
-	}
-	// One run for another Iridium (linkOrigin), since a restart: its person whose input was
-	// given it last, as Owner counts it; never this one's host, who opened it for that one.
-	if whose := s.remoteHolder(id); whose != "" {
-		login := s.st.LastLogin(id, whose)
-		return s.identity(whose, login, cmp.Or(s.st.Kept(usageNameKey(api.Sender(whose, login))), login)), true
 	}
 	op := s.st.Opener(id)
 	if op == "" || op == gate.HostID {
@@ -457,6 +440,54 @@ func (s *Server) selfBegun(id string) (gate.Identity, bool) {
 		return s.gate().IdentityOf(info), true
 	}
 	return gate.Identity{}, false
+}
+
+// previous is whose session id's work was before now, the one order every fallback here reads it
+// in: whose its turn that ended last was, or whose input was given it last (last; across a
+// restart as kept, lastOriginKey); else, one run here for another Iridium, the person there whose
+// input was given it last (remoteLast). keep (nil: any) passes over the ones it does not take.
+func (s *Server) previous(id string, keep func(gate.Identity) bool) (gate.Identity, bool) {
+	takes := func(o gate.Identity) bool { return keep == nil || keep(o) }
+	s.turns.mu.Lock()
+	o, ok := s.turns.last[id]
+	s.turns.mu.Unlock()
+	if ok && takes(o) {
+		return o, true
+	}
+	if s.st == nil {
+		return gate.Identity{}, false
+	}
+	if !ok {
+		if k, kept := s.keptOriginOf(lastOriginKey(id)); kept {
+			s.turns.mu.Lock()
+			s.turns.init()
+			if _, set := s.turns.last[id]; !set {
+				s.turns.last[id] = k
+			}
+			s.turns.mu.Unlock()
+			if takes(k) {
+				return k, true
+			}
+		}
+	} else if k, kept := s.keptOriginOf(lastOriginKey(id)); kept && takes(k) {
+		return k, true
+	}
+	if o, ok := s.remoteLast(id); ok && takes(o) {
+		return o, true
+	}
+	return gate.Identity{}, false
+}
+
+// remoteLast is, for session id run here for another Iridium (linkOrigin), the person there whose
+// input was given it last (that Iridium's app, no login, when none was), as Owner counts it;
+// never this one's host, who opened it for that one.
+func (s *Server) remoteLast(id string) (gate.Identity, bool) {
+	whose := s.remoteHolder(id)
+	if whose == "" || s.st == nil {
+		return gate.Identity{}, false
+	}
+	login := s.st.LastLogin(id, whose)
+	return s.identity(whose, login, cmp.Or(s.st.Kept(usageNameKey(api.Sender(whose, login))), login)), true
 }
 
 // openerOf is the person who opened session id, or, for one another agent started (spawnedOf),
@@ -526,24 +557,13 @@ func (s *Server) inputOrigin(id, input string) (gate.Identity, bool) {
 			candidates = append(candidates, n.o)
 		}
 	}
-	if o, ok := s.turns.last[id]; ok {
-		candidates = append(candidates, o)
-	}
 	s.turns.mu.Unlock()
 	for _, o := range candidates {
 		if s.isRealInitiator(o) {
 			return o, true
 		}
 	}
-	if o, ok := s.keptOriginOf(lastOriginKey(id)); ok && s.isRealInitiator(o) {
-		return o, true
-	}
-	if whose := s.remoteHolder(id); whose != "" && s.st != nil {
-		if login := s.st.LastLogin(id, whose); login != "" {
-			return s.identity(whose, login, cmp.Or(s.st.Kept(usageNameKey(api.Sender(whose, login))), login)), true
-		}
-	}
-	return gate.Identity{}, false
+	return s.previous(id, s.isRealInitiator)
 }
 
 // turnInitiators returns every real initiator associated with session id's current (or most
@@ -590,7 +610,6 @@ func (s *Server) turnInitiators(id string) []gate.Identity {
 				endedFromInputs = append(endedFromInputs, n.o)
 			}
 		}
-		last, hasLast := s.turns.last[cur]
 		s.turns.mu.Unlock()
 
 		if base != nil {
@@ -614,25 +633,9 @@ func (s *Server) turnInitiators(id string) []gate.Identity {
 		if len(out) > 0 {
 			return out
 		}
-		if hasLast {
-			add(last)
-			if len(out) > 0 {
-				return out
-			}
-		}
-		if o, ok := s.keptOriginOf(lastOriginKey(cur)); ok {
+		if o, ok := s.previous(cur, s.isRealInitiator); ok {
 			add(o)
-			if len(out) > 0 {
-				return out
-			}
-		}
-		if whose := s.remoteHolder(cur); whose != "" && s.st != nil {
-			if login := s.st.LastLogin(cur, whose); login != "" {
-				add(s.identity(whose, login, cmp.Or(s.st.Kept(usageNameKey(api.Sender(whose, login))), login)))
-				if len(out) > 0 {
-					return out
-				}
-			}
+			return out
 		}
 		next := ""
 		if s.ss != nil {
@@ -711,11 +714,11 @@ func (s *Server) Owner(id string) (who, via string) {
 	// A session run for another Iridium: its use is that Iridium's (the caller there, the input
 	// says: session.payer), never this one's own; a turn no input of its began, the caller there
 	// whose input was given to it last.
-	if whose := s.remoteHolder(id); whose != "" {
-		if login := s.st.LastLogin(id, whose); login != "" {
-			return api.Sender(whose, login), whose
+	if o, ok := s.remoteLast(id); ok {
+		if o.Login != "" {
+			return api.Sender(o.App, o.Login), o.App
 		}
-		return whose, ""
+		return o.App, ""
 	}
 	o, ok := s.originNow(id, true)
 	// One another Iridium runs for this one, a turn of that one's own (farSelf): counted to whose
