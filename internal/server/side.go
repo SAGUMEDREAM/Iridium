@@ -235,6 +235,12 @@ func newSideTree(in sideInput) sideTree {
 			}
 		}
 	}
+	// A remote member's work channel comes from its state, not the local session list.
+	for _, ss := range in.far {
+		if ss.WorkChannel != "" && t.member[ss.ID] != "" {
+			t.member[ss.ID] = ss.WorkChannel
+		}
+	}
 	for _, x := range in.list {
 		if x.Archived || x.Subagent || x.Node != "" {
 			continue
@@ -277,27 +283,33 @@ func (t sideTree) top(id string) string {
 	return ""
 }
 
-// lamps are each row's lamp (web/src/chat/channel/lib.ts channelLamp): one of those under it
-// waiting, waiting; its own at work; one of its agents at work for it, or one under it at work,
-// running; else its own. workers: by row, the sessions at work that light it (its own among them).
-func (t sideTree) lamps(member string) (lamps map[string]api.Status, workers map[string][]string) {
-	under := map[string][]api.Status{}
+// lamps combines a row's own status with its members' and subagents' activity.
+// A wait for this viewer takes priority over running work. workers records who lit each row.
+func (t sideTree) lamps(member string, waitingForMe func(string) bool) (lamps map[string]api.Status, workers map[string][]string) {
+	lamps = map[string]api.Status{}
 	workers = map[string][]string{}
+	add := func(row string, x api.Session) {
+		// Filter the session's approval status before LampFor adds channel notes and external waits.
+		if x.Status == api.StatusWaiting && !waitingForMe(x.ID) {
+			x.Status = api.StatusIdle
+		}
+		l := x.LampFor(member)
+		if working[l] || l == api.StatusWaiting {
+			workers[row] = append(workers[row], x.ID)
+		}
+		switch {
+		case x.ID == row || l == api.StatusWaiting:
+			lamps[row] = l
+		case working[l] && !working[lamps[row]] && lamps[row] != api.StatusWaiting:
+			lamps[row] = api.StatusRunning
+		}
+	}
 	for id := range t.rows {
 		row := t.in.byID[id]
-		if l := row.LampFor(member); working[l] || l == api.StatusWaiting {
-			workers[id] = append(workers[id], id)
-		}
+		add(id, row)
 		for _, a := range row.Agents {
-			if a.Status == "" {
-				continue
-			}
-			if _, listed := t.in.byID[a.Session]; listed {
-				continue
-			}
-			under[id] = append(under[id], a.Status)
-			if working[a.Status] || a.Status == api.StatusWaiting {
-				workers[id] = append(workers[id], a.Session)
+			if _, listed := t.in.byID[a.Session]; !listed && a.Status != "" {
+				add(id, api.Session{ID: a.Session, Status: a.Status})
 			}
 		}
 	}
@@ -305,30 +317,11 @@ func (t sideTree) lamps(member string) (lamps map[string]api.Status, workers map
 		if t.rows[x.ID] || x.Archived || (x.Subagent && x.Done) {
 			continue
 		}
-		at := t.top(x.ID)
-		if at == "" {
-			continue
-		}
-		l := x.LampFor(member)
-		under[at] = append(under[at], l)
-		if working[l] || l == api.StatusWaiting {
-			workers[at] = append(workers[at], x.ID)
+		if at := t.top(x.ID); at != "" {
+			add(at, x)
 		}
 	}
-	out := map[string]api.Status{}
-	for id := range t.rows {
-		own := t.in.byID[id].LampFor(member)
-		l := own
-		switch {
-		case own == api.StatusWaiting || slices.Contains(under[id], api.StatusWaiting):
-			l = api.StatusWaiting
-		case working[own]:
-		case slices.ContainsFunc(under[id], func(s api.Status) bool { return working[s] }):
-			l = api.StatusRunning
-		}
-		out[id] = l
-	}
-	return out, workers
+	return lamps, workers
 }
 
 // turnBy is whose turn session id is at work in: its own turn's (originOf); a subagent's or
@@ -361,7 +354,6 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 	out.NodeName = in.nodeName
 	c := s.personCaller(p)
 	t := newSideTree(in)
-	lamps, workers := t.lamps(p.member)
 	owned := func(o gate.Identity, ok bool) bool {
 		return ok && s.memberOf(caller{Identity: o}) == p.member
 	}
@@ -376,52 +368,40 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 		}
 		return false
 	}
-	// A concrete request has its own origin, which can differ from the session's current turn.
+	// A concrete ask can be routed to someone other than the current turn's owner.
+	// Keep unrouted asks too, so their waiting lamps cannot fall back to turn ownership.
 	hasAsk := map[string]bool{}
 	for _, n := range in.needs {
 		if n.Kind == api.NeedAsk {
 			hasAsk[n.Session] = true
 		}
 	}
-	workingForMe := func(row string) bool {
-		for _, id := range workers[row] {
-			if hasAsk[id] && in.byID[id].Lamp() == api.StatusWaiting {
-				continue
-			}
-			if ownedByTurn(id) {
-				return true
-			}
-		}
-		return false
-	}
-	unread := s.unreadIn(p, in.byID)
-	ats := s.atsOf(p)
 	seen := func(id string) bool { return t.rows[id] && s.seenBy(c, in.byID[id]) }
-	originOwned := func(n api.Need) bool {
-		if n.Kind == api.NeedAsk {
-			request := strings.TrimPrefix(n.ID, "ask:"+n.Session+":")
-			if o, ok := s.askOriginOf(n.Session, request); ok {
-				return owned(o, true)
+	asked := map[string]bool{}
+	askedSession := map[string]bool{}
+	markRequest := func(id string) {
+		if id != "" {
+			askedSession[id] = true
+			if at := t.top(id); at != "" && seen(at) {
+				asked[at] = true
+				return
 			}
 		}
-		return ownedByTurn(n.Session)
+		out.Asks++
 	}
-	// An entry for each row with a visible request; true if any of them is mine.
-	asked := map[string]bool{}
-	requests := s.needsFor(c, in.needs)
-	out.Badge = &api.SideBadge{}
-	for _, n := range requests {
-		if s.offerSideRequest(c, n) {
-			out.Requests = append(out.Requests, s.sideRequest(c, n, t))
+	for _, n := range s.needsFor(c, in.needs) {
+		if !s.offerSideRequest(c, n) {
+			continue
 		}
-		if at := t.top(n.Session); n.Session != "" && at != "" && seen(at) {
-			asked[at] = asked[at] || originOwned(n)
-		} else {
-			out.Asks++
-		}
+		out.Requests = append(out.Requests, s.sideRequest(c, n, t))
+		markRequest(n.Session)
 	}
 	for _, ss := range in.far {
-		if ss.Offline || len(ss.Asks) == 0 {
+		if len(ss.Asks) == 0 {
+			continue
+		}
+		hasAsk[ss.ID] = true
+		if ss.Offline {
 			continue
 		}
 		for _, a := range s.approvalsOf(c, ss.Session, ss.Asks) {
@@ -432,9 +412,29 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 				r.Channel = a.Session
 			}
 			out.Requests = append(out.Requests, r)
+			markRequest(a.Session)
+		}
+		// approvalsOf handles permissions. Questions and plans stay in the channel.
+		for _, a := range ss.Asks {
+			if a.Kind != "question" && a.Kind != "plan" {
+				continue
+			}
+			approvers, configured := s.askApproversFor(ss.ID)
+			if _, routed := s.routedAsk(c, ss.ID, a.RequestID, approvers, configured, p.member); routed {
+				markRequest(ss.ID)
+			}
 		}
 	}
-	out.Badge.Approvals = len(out.Requests)
+	out.Badge = &api.SideBadge{Approvals: len(out.Requests)}
+	lamps, workers := t.lamps(p.member, func(id string) bool {
+		if hasAsk[id] {
+			return askedSession[id]
+		}
+		return ownedByTurn(id)
+	})
+	workingForMe := func(row string) bool { return slices.ContainsFunc(workers[row], ownedByTurn) }
+	unread := s.unreadIn(p, in.byID)
+	ats := s.atsOf(p)
 	if len(ats) != 0 {
 		ms, err := s.st.UnreadMentions(p.member)
 		if err != nil {
@@ -463,15 +463,14 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 		out.Badge.Unread = out.Badge.Unread || u.N > 0
 		out.Badge.Running = out.Badge.Running || working[l]
 		atMe := mentioned && !a.Everyone
-		myAsk, hasRequest := asked[x.ID]
-		waiting := hasRequest || l == api.StatusWaiting
+		waiting := asked[x.ID] || l == api.StatusWaiting
 		switch {
 		case waiting || atMe:
 			r := row(x.ID)
 			r.Asked = waiting
 			n, me := x.NeedOf(p.member)
 			r.NeedsMe = x.Channel && me && (len(n.NeedsFor) > 0 || u.Mine || !anothers(x, p, in.byID))
-			r.Mine = atMe || myAsk || workingForMe(x.ID) || r.NeedsMe
+			r.Mine = atMe || asked[x.ID] || r.NeedsMe || workingForMe(x.ID)
 			needs = append(needs, r)
 		case working[l]:
 			if workingForMe(x.ID) {
@@ -501,7 +500,7 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 }
 
 func (s *Server) offerSideRequest(c caller, n api.Need) bool {
-	if n.Card == nil {
+	if n.Kind != api.NeedAsk {
 		return true
 	}
 	approvers, configured := s.askApproversFor(n.Session)

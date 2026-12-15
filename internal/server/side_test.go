@@ -296,8 +296,7 @@ func TestSideApprovalRequester(t *testing.T) {
 	}
 }
 
-// A visible request keeps a folded channel only for its origin. A second agent can keep
-// the same channel for someone else without making it appear twice in their inbox.
+// An approval for one person must not hide another person's running work in the same channel.
 func TestSideWaitingOwners(t *testing.T) {
 	t.Parallel()
 	l := start(t)
@@ -308,38 +307,86 @@ func TestSideWaitingOwners(t *testing.T) {
 	asker := l.agentOf(ch)
 	list := []api.Session{
 		{ID: "room", Channel: true, Agents: []api.ChannelAgent{{Session: asker}, {Session: "worker"}}},
-		{ID: "elsewhere", Channel: true, Agents: []api.ChannelAgent{{Session: "worker"}}},
+		{ID: "elsewhere", Channel: true, Agents: []api.ChannelAgent{{Session: asker}, {Session: "worker"}}},
 		{ID: asker, WorkChannel: "room", Status: api.StatusWaiting},
 		{ID: "worker", WorkChannel: "room", Status: api.StatusIdle},
 	}
 	in := sideInput{list: list, byID: mapOf(list)}
 	l.s.noteOrigin(other, asker, "")
 	l.s.noteOrigin(host, "worker", "")
-	check := func(who caller, want bool) {
+	check := func(who caller, want api.Status) {
 		t.Helper()
 		side := l.s.sideIn(l.s.personOf(who), in)
-		if len(side.Needs) != 1 || side.Needs[0].ID != "room" || !side.Needs[0].Asked || side.Needs[0].Mine != want || len(side.Running) != 0 {
-			t.Fatalf("login %q, want mine=%v: %+v", who.Login, want, side)
+		if want == api.StatusWaiting {
+			if len(side.Needs) != 1 || side.Needs[0].ID != "room" || !side.Needs[0].Asked || !side.Needs[0].Mine || len(side.Running) != 0 {
+				t.Fatalf("login %q, expected only a waiting room: %+v", who.Login, side)
+			}
+			return
+		}
+		if len(side.Needs) != 0 || len(side.Requests) != 0 || side.Asks != 0 {
+			t.Fatalf("login %q received someone else's request: %+v", who.Login, side)
+		}
+		if want == api.StatusRunning {
+			if len(side.Running) != 1 || side.Running[0].ID != "room" || side.Running[0].Lamp != api.StatusRunning {
+				t.Fatalf("missing running work: %+v", side.Running)
+			}
+		} else if len(side.Running) != 0 {
+			t.Fatalf("unexpected running work: %+v", side.Running)
 		}
 	}
-	check(host, false)
-	check(other, true)
-	list[3].Status = api.StatusRunning
-	in.byID = mapOf(list)
-	check(host, true)
-	check(other, true)
+	// Until an ask arrives, only the turn's owner sees the waiting lamp.
+	check(host, api.StatusIdle)
+	check(other, api.StatusWaiting)
 
 	// A standing request belongs to whoever raised it, even after the turn's origin changes.
-	list[3].Status = api.StatusIdle
-	in.byID = mapOf(list)
 	in.needs = []api.Need{{Kind: api.NeedAsk, ID: "ask:" + asker + ":q", Session: asker}}
 	l.s.keepOrigin(askOriginKey(asker, "q"), &host.Identity)
-	check(host, true)
-	check(other, false)
+	check(host, api.StatusWaiting)
+	check(other, api.StatusIdle)
 	l.s.keepOrigin(askOriginKey(asker, "q"), &other.Identity)
 	l.s.noteOrigin(host, asker, "")
-	check(host, false)
-	check(other, true)
+	check(host, api.StatusIdle)
+	check(other, api.StatusWaiting)
+	list[3].Status = api.StatusRunning
+	in.byID = mapOf(list)
+	check(host, api.StatusRunning)
+	check(other, api.StatusWaiting)
+
+	// A remote agent appears only on its channels. Its active channel need not be the last.
+	list[0].Agents[0].Status = api.StatusWaiting
+	in = sideInput{list: list[:2], byID: mapOf(list[:2])}
+	for _, kind := range []string{"permission", "question", "plan"} {
+		in.far = []api.SessionState{{Session: list[2], Asks: []api.Ask{{RequestID: "q", Kind: kind}}}}
+		check(host, api.StatusIdle)
+		check(other, api.StatusWaiting)
+	}
+}
+
+// Delegating an approval moves both the inbox item and its popup to the reviewer.
+func TestSideDelegatedAsk(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)})
+	id := l.agentOf(ch)
+	owner := l.s.webWho(l.s.meID(), meName)
+	reviewer := l.s.webWho(l.addPanel("reviewer"), "reviewer")
+	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, id),
+		api.MemberPatch{Approvers: &[]string{l.s.personID(reviewer.Login)}}, nil)
+	l.s.noteOrigin(caller{Identity: owner}, id, "")
+	list := []api.Session{{ID: ch, Channel: true, Agents: []api.ChannelAgent{{Session: id, Status: api.StatusWaiting}}}}
+	card := session.CardOf(id, api.Ask{RequestID: "q", Kind: "permission", Tool: "Bash"})
+	in := sideInput{list: list, byID: mapOf(list), needs: []api.Need{{ID: card.ID, Kind: api.NeedAsk, Session: id, Card: card}}}
+	side := l.s.sideIn(l.s.personOf(caller{Identity: reviewer}), in)
+	if len(side.Needs) != 1 || side.Needs[0].ID != ch || !side.Needs[0].Asked || !side.Needs[0].Mine ||
+		len(side.Requests) != 1 || side.Requests[0].Channel != ch || side.Requests[0].ID != card.ID || side.Asks != 0 || side.Badge.Approvals != 1 {
+		t.Fatalf("reviewer's side: %+v", side)
+	}
+	for _, who := range []gate.Identity{owner, gate.HostIdentity} {
+		side := l.s.sideIn(l.s.personOf(caller{Identity: who}), in)
+		if len(side.Needs) != 0 || len(side.Requests) != 0 || side.Asks != 0 || side.Badge.Approvals != 0 {
+			t.Fatalf("delegated approval leaked to %q: %+v", who.Login, side)
+		}
+	}
 }
 
 // After Close the owner can close the store and the logger. Hold a refresh

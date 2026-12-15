@@ -1136,7 +1136,12 @@ function setLoose(l: Need[]) {
 export function useInboxData() {
   useLang();
   const own = useCarried<Side>("side");
-  const loose = useLoose();
+  let loose = useLoose();
+  if (own && loose.length) {
+    // The needs feed includes asks visible to admins. Only routed asks belong in the inbox.
+    const reqIDs = new Set(own.requests?.map((r) => r.id));
+    loose = loose.filter((c) => c.kind !== "ask" || reqIDs.has(c.id));
+  }
   const everyone = useList();
   const byId = new Map((everyone ?? []).map((s) => [s.id, s] as const));
   const here = (rows?: SideRow[] | null) => (rows ?? []).flatMap((r) => byId.get(r.id) ?? []);
