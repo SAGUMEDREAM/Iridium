@@ -1075,17 +1075,14 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
         </span>
       )}
       <Run className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div data-lead="" tabIndex={active || g.bare ? undefined : -1} className={cn("group/lead relative flex min-h-(--text-xs--line-height) min-w-0 items-center gap-1.5", g.bare && "hidden")}>
+        <div data-lead="" className={cn("relative flex min-h-(--text-xs--line-height) min-w-0 items-center gap-1.5", g.bare && "hidden")}>
           {/* Its colour, its session's tag, a stroke over its name (colors.tsx Marked): agents of one model told apart (kumo, 2026-12-08). */}
           <Marked color={color} className="chat-sender-name max-w-[40%] shrink-0 font-medium text-ink-2">{now?.nick || a.nick}</Marked>
           <span className="min-w-0 truncate text-xs text-ink-4">{/* What it runs as now; that not known just now (its kind's name alone: its state between
               two turns, a limit hit), what its message says it ran as, not the bare kind: the
               line shortened and the row jumped (kumo, 2026-11-25). */}
             {now?.name && !(a.name && a.name.length > now.name.length && now.name === agentName(now.agent)) ? now.name : a.name}</span>
-          {/* Meters describe the session now. On past messages reveal them on hover or focus. */}
-          <span className={cn("shrink-0 empty:hidden", !active && "group-[:not(:hover,:focus-within)]/lead:pointer-events-none group-[:not(:hover,:focus-within)]/lead:opacity-0")}>
-            {now && bars ? bars(now.session) : row && (now || (remote && can.lamp)) && <MessageBars a={row} remote={remote} can={can} />}
-          </span>
+          {now && bars ? bars(now.session) : row && (now || (remote && can.lamp)) && <MessageBars a={row} remote={remote} can={can} />}
           <When time={msgs[0]?.time} n={msgs[0]?.n} lead />
         </div>
         {msgs.map((m) => {
