@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -16,6 +17,12 @@ func TestAccessRoles(t *testing.T) {
 	w.roles()
 	s := w.l.s
 	id := func(k byte) string { return s.personID(w.login(k)) }
+	if err := s.st.PutSecret(store.Secret{Name: "ROLES"}, "roles-fixture-value"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.st.ChangeAccess(store.SecretMachine("ROLES"), s.self+"/*", "", &store.Access{Bash: true}); err != nil {
+		t.Fatal(err)
+	}
 	for _, k := range []byte("DS") {
 		if err := s.st.AddUsage(store.Usage{At: time.Now().UnixMilli(), Terminal: id(k), Agent: "claude", Model: "roles", Input: 12}); err != nil {
 			t.Fatal(err)
@@ -72,6 +79,10 @@ func TestAccessRoles(t *testing.T) {
 		{api.NeedSecretSet, []byte{'S'}, []byte{'D'}}, {api.NeedSecretUse, []byte{'S'}, []byte{'D'}}, {api.NeedAppMake, []byte{'S'}, []byte{'D'}}, {api.NeedAppToken, []byte{'S'}, []byte{'D'}}, {api.NeedComputerJoin, []byte{'S'}, []byte{'D'}}, {api.NeedComputerLeave, []byte{'S'}, []byte{'D'}},
 	} {
 		req := api.Need{Kind: tc.kind, Name: "test", Asker: "tester"}
+		if tc.kind == api.NeedSecretUse {
+			// One every login with host bash uses, in the host's turn.
+			req.Secrets, req.Origin = []string{"ROLES"}, gate.HostID
+		}
 		if tc.kind == api.NeedLoginJoin {
 			req.App = &w.bot.App
 			req.Login = "pending"

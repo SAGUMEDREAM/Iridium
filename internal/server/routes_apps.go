@@ -413,9 +413,19 @@ func (s *Server) allApps() (api.Apps, error) {
 				app.Type = api.TypeComputer
 			}
 		}
-		// Whose personal computer it is, locked strictly to that single login (never shared).
+		// Whose computer it is (its Master), and whom its roster shares it with.
 		if o, ok := s.gate().Endpoint(e.Owner); ok && e.Owner != "" && o.Kind == gate.KindPanel && app.Type == api.TypeComputer {
 			app.Owner = &api.AppOwner{ID: o.ID, Name: o.Name}
+			grants, err := s.st.AccessList(e.ID)
+			if err != nil {
+				return api.Apps{}, err
+			}
+			for who := range grants.Users {
+				if login, ok := strings.CutPrefix(who, s.self+"/"); ok {
+					app.Users = append(app.Users, login)
+				}
+			}
+			slices.Sort(app.Users)
 		}
 		if app.Type == linkAppType {
 			// Reached as the links say (nodeOnline: their connection, whichever side dialed it), not by
@@ -792,6 +802,12 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 			return
 		case cf.Kind == api.NeedAppJoin && !s.checkBackOffer(w, cf, a):
 			return
+		case cf.Kind == api.NeedAppMake || cf.Kind == api.NeedAppToken:
+			// Its TOKEN goes in place of a credential by that name only for who manages it.
+			if !s.mayAnswerSecretSet(c, cf.Secrets[0]) {
+				refuse(w, http.StatusConflict, "name_taken", "the credential "+cf.Secrets[0]+" is another's: ask for the TOKEN under another name")
+				return
+			}
 		}
 	}
 	cf, ok = s.asks.take(id)
@@ -995,6 +1011,8 @@ func (s *Server) gateDone(w http.ResponseWriter, r *http.Request, err error) {
 		refuse(w, http.StatusConflict, "last_passkey", err.Error())
 	case errors.Is(err, gate.ErrComputerOwner):
 		refuse(w, http.StatusConflict, "computer_owner", err.Error())
+	case errors.Is(err, store.ErrNoSecret):
+		refuse(w, http.StatusUnprocessableEntity, "no_such_secret", err.Error())
 	case errors.Is(err, webapp.ErrNotPublic):
 		refuse(w, http.StatusForbidden, "not_public", err.Error())
 	case errors.Is(err, gate.ErrLocal), errors.Is(err, gate.ErrBuiltIn):

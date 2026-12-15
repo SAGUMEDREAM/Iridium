@@ -19,14 +19,22 @@ func accessMember(who string, a store.Access) api.MachineMember {
 	return api.MachineMember{Who: who, Admin: a.Admin, Bash: a.Bash, All: a.All, Guilds: a.Guilds}
 }
 
-// rosterRole returns whether caller c owns machine (a link: Admin[Bash] here; the host: the
-// Master or local host; a computer: its Master) and c's own access grant governing machine.
+// rosterRole returns whether caller c owns machine (a link: Admin[Bash] here; the host and a
+// credential: the Master or local host; a computer: its Master) and c's own access grant
+// governing machine.
 func (s *Server) rosterRole(c caller, machine string, list store.MachineAccess) (own bool, grant store.Access) {
 	who := c.ID()
 	if strings.HasPrefix(machine, "link:") {
 		return s.adminBash(c), s.can(c.Identity, store.Host)
 	}
-	return c.Host() && machine == store.Host || list.Master != "" && who == list.Master, s.can(c.Identity, machine)
+	host := machine == store.Host || strings.HasPrefix(machine, "secret:")
+	return c.Host() && host || list.Master != "" && who == list.Master, s.can(c.Identity, machine)
+}
+
+// useRoster: machine is a Computer or a credential, whose rows are use (bash) and, with admin,
+// managing its roster.
+func useRoster(machine string) bool {
+	return machine != store.Host && !strings.HasPrefix(machine, "link:")
 }
 
 // canManageAccess reports whether caller c may edit or revoke user's grant on machine.
@@ -83,6 +91,11 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	case !c.Host() && !c.Web():
 		s.forbid(w, r, access.ErrManage)
 		return
+	case strings.HasPrefix(m, "secret:"):
+		if _, err := s.st.Secret(strings.TrimPrefix(m, "secret:")); err != nil {
+			s.gateDone(w, r, err)
+			return
+		}
 	case m != store.Host:
 		if info, ok := s.gate().Endpoint(m); !ok || !s.isComputer(info) {
 			refuse(w, 422, "no_such_computer", "no such computer")
@@ -140,21 +153,25 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	var next *store.Access
 	if r.Method == http.MethodPut {
-		if target.link == nil && m != store.Host {
-			fail(w, 400, "a personal computer is locked to its owner and cannot be shared")
-			return
-		}
 		var a store.Access
 		if !readJSON(w, r, &a) {
 			return
 		}
-		if user == target.node+"/*" && (a.Admin || a.Bash) {
+		switch {
+		case useRoster(m) && user == target.node+"/*" && a.Admin:
+			s.forbid(w, r, &access.Denied{What: "giving Admin to everyone here", Rule: "a row for everyone here gives use alone"})
+			return
+		case useRoster(m):
+			// A row uses it; admin manages its roster too.
+			a = store.Access{Admin: a.Admin, Bash: true}
+		case user == target.node+"/*" && (a.Admin || a.Bash):
 			s.forbid(w, r, &access.Denied{What: "giving Admin to all of an Iridium", Rule: "a row for all of an Iridium gives User or User[Guild] alone"})
 			return
-		}
-		if err := s.checkGrant(&a, grant, own, target.link); err != nil {
-			s.error(w, r, err)
-			return
+		default:
+			if err := s.checkGrant(&a, grant, own, target.link); err != nil {
+				s.error(w, r, err)
+				return
+			}
 		}
 		next = &a
 	}
@@ -208,7 +225,7 @@ func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *se
 }
 
 func (s *Server) rosterLogin(t roster, who string, wildcard bool) bool {
-	if wildcard && t.link != nil && who == t.node+"/*" {
+	if wildcard && t.machine != store.Host && who == t.node+"/*" {
 		return true
 	}
 	node, id, ok := ident.Login(who)
@@ -223,16 +240,20 @@ func (s *Server) rosterLogin(t roster, who string, wildcard bool) bool {
 }
 
 func (s *Server) setMaster(w http.ResponseWriter, r *http.Request, c caller, t roster) {
-	if t.machine != store.Host {
-		fail(w, 400, "a personal computer is locked to its owner")
-		return
-	}
-	if !c.Host() {
-		s.forbid(w, r, &access.Denied{What: "setting the Master", Need: access.NeedHost})
+	if strings.HasPrefix(t.machine, "secret:") {
+		fail(w, 400, "a credential's Master is the login that stored it")
 		return
 	}
 	var req api.SetMaster
 	if !readJSON(w, r, &req) {
+		return
+	}
+	if t.machine != store.Host {
+		s.transferComputer(w, r, c, t, req.Who)
+		return
+	}
+	if !c.Host() {
+		s.forbid(w, r, &access.Denied{What: "setting the Master", Need: access.NeedHost})
 		return
 	}
 	who := req.Who
@@ -260,8 +281,39 @@ func (s *Server) setMaster(w http.ResponseWriter, r *http.Request, c caller, t r
 	reply(w, 200, map[string]bool{"ok": true})
 }
 
+// transferComputer gives computer t to another login of this node: only its Master in person;
+// its roster is cleared (store Apply).
+func (s *Server) transferComputer(w http.ResponseWriter, r *http.Request, c caller, t roster, who string) {
+	if t.Master == "" || c.ID() != t.Master || !webPerson(c) {
+		s.forbid(w, r, &access.Denied{What: "giving this computer to another login", Need: access.NeedOwner})
+		return
+	}
+	if !strings.Contains(who, "/") {
+		if e, ok := s.gate().Find(who); ok && e.Kind == gate.KindPanel {
+			who = s.personID(e.ID)
+		}
+	}
+	if !s.rosterLogin(t, who, false) {
+		refuse(w, 422, "no_such_login", "name one login of this node")
+		return
+	}
+	if _, err := s.gate().SetManualOwner(t.machine, strings.TrimPrefix(t.Master, s.self+"/"), strings.TrimPrefix(who, s.self+"/")); err != nil {
+		s.gateDone(w, r, err)
+		return
+	}
+	s.logf("server: %s gave the computer %s to %s", c.Name, t.machine, who)
+	s.accessUpdated(t.machine, "")
+	reply(w, 200, map[string]bool{"ok": true})
+}
+
 func (s *Server) accessUpdated(machine, who string) {
 	switch {
+	case strings.HasPrefix(machine, "secret:"):
+		// What it lets each one use is asked as each uses it; the needs waiting on it change.
+		if s.asks != nil {
+			s.asks.poke()
+		}
+		return
 	case machine == store.Host:
 		s.watching.again(strings.TrimPrefix(who, s.self+"/"))
 		s.publishList()

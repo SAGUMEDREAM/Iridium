@@ -93,6 +93,7 @@ var gatedUpgrades = []upgradeStep{
 	{"0.3.0-personal-computers", (*Server).upgradePersonalComputers},
 	{"0.3.0-unbind-computer-groups", (*Server).upgradeUnbindComputerGroups},
 	{"0.3.0-archive-released-peer-sessions", (*Server).upgradeArchiveReleasedPeerSessions},
+	{"0.3.0-secret-access", func(s *Server) error { return s.st.UpgradeSecretAccess() }},
 }
 
 // webUpgrades run once the web is there too: they list the people as the apps' list has them

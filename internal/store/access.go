@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -70,7 +71,8 @@ func (s *Store) AccessList(machine string) (MachineAccess, error) {
 	}
 	rows, err := s.db.Query(`SELECT who,admin,bash,all_groups,guilds FROM access WHERE machine=?1
  UNION ALL SELECT value,0,0,0,NULL FROM meta WHERE ?1='host' AND key='master' AND value<>''
- UNION ALL SELECT ?2 || '/' || owner,0,0,0,NULL FROM apps WHERE id=?1 AND type='computer' AND owner<>''`, machine, s.Node())
+ UNION ALL SELECT ?2 || '/' || owner,0,0,0,NULL FROM apps WHERE id=?1 AND type='computer' AND owner<>''
+ UNION ALL SELECT master,0,0,0,NULL FROM secrets WHERE 'secret:' || name=?1 AND master<>''`, machine, s.Node())
 	if err != nil {
 		return MachineAccess{}, err
 	}
@@ -104,11 +106,24 @@ func (s *Store) AccessList(machine string) (MachineAccess, error) {
 
 // ChangeAccess replaces a single grant, or removes it when a is nil.
 // A Computer can change owners on a desktop reconnect. Verify the owner
-// again under the same write lock as the grant.
+// (a credential's Master) again under the same write lock as the grant.
+// A Computer's or a credential's roster may have the row "<node>/*".
 func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 	defer s.accessChanged()
 	return s.Tx(func(tx *sql.Tx) error {
-		if machine != Host && !strings.HasPrefix(machine, "link:") {
+		name, secret := strings.CutPrefix(machine, "secret:")
+		switch {
+		case secret:
+			var current string
+			if err := tx.QueryRow(`SELECT master FROM secrets WHERE name=?`, name).Scan(&current); errors.Is(err, sql.ErrNoRows) {
+				return ErrNoSecret
+			} else if err != nil {
+				return err
+			}
+			if current != owner {
+				return gate.ErrComputerOwner
+			}
+		case machine != Host && !strings.HasPrefix(machine, "link:"):
 			var current string
 			if err := tx.QueryRow(`SELECT owner FROM apps WHERE id=? AND type='computer'`, machine).Scan(&current); err != nil {
 				return err
@@ -121,7 +136,7 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 			_, err := tx.Exec(`DELETE FROM access WHERE machine=? AND who=?`, machine, who)
 			return err
 		}
-		if !strings.HasPrefix(machine, "link:") {
+		if !strings.HasPrefix(machine, "link:") && (machine == Host || who != ident.People(s.Node())) {
 			node, login, ok := ident.Login(who)
 			if !ok || node != s.Node() || owner == who {
 				return gate.ErrNotFound

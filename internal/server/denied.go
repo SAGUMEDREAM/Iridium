@@ -238,7 +238,7 @@ func granting(c caller, need access.Need, at rightsOf) string {
 			return "ask " + at.person + " to do it in person"
 		}
 	case access.NeedOwner:
-		return "ask the owner to act from their login or start the turn there. Personal computers cannot be shared"
+		return "ask its owner to act from their login, or to share it with " + at.person + " on its roster (Settings › 你 › the computer)"
 	case access.NeedHost:
 		return "do it at " + at.node + "'s own machine"
 	case access.NeedGroups:

@@ -301,12 +301,24 @@ func (s *Server) machineRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/internal/external/adopt", s.bashPerson(s.adoptExternal))
 }
 
-// putOwner is PUT /v1/internal/apps/{id}/owner: personal computers are locked to the login that
-// connected them and cannot be transferred or unclaimed.
+// putOwner is PUT /v1/internal/apps/{id}/owner: PUT machines/{id}/master by the login's name
+// (transferComputer); a computer is never no one's (clear: no login named).
 func (s *Server) putOwner(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.computerInfo(r.PathValue("id")); !ok {
+	info, ok := s.computerInfo(r.PathValue("id"))
+	if !ok {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_computer", "no such computer")
 		return
 	}
-	fail(w, http.StatusBadRequest, "a personal computer is locked to its owner")
+	var req api.SetOwner
+	if !readJSON(w, r, &req) {
+		return
+	}
+	list, err := s.st.AccessList(info.ID)
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
+	s.transferComputer(w, r, callerOf(r), roster{MachineAccess: list, machine: info.ID, node: s.self}, req.Login)
 }

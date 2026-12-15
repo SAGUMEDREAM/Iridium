@@ -59,7 +59,7 @@ type App struct {
 	// paired at the host since, and for any app not a computer.
 	Owner *AppOwner `json:"owner,omitempty"`
 	// Users: the logins of this node (IDs) a computer is shared with besides its owner
-	// through the machine roster. The owner can see all shares.
+	// through the machine roster ("*": every login with host bash). The owner can see all shares.
 	Users []string `json:"users,omitempty"`
 }
 

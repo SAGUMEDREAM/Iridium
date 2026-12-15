@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/kumoSleeping/iridium/internal/gate"
 )
 
 func TestSecrets(t *testing.T) {
@@ -103,5 +105,55 @@ func TestSecrets(t *testing.T) {
 	defer s2.Close()
 	if v, err := s2.SecretValue("A"); err != nil || v != "value-a" {
 		t.Fatalf("reopened %q %v", v, err)
+	}
+}
+
+// The upgrade 0.3.0-secret-access: a credential's Master is the login of this node that stored it,
+// else the host's Master; everyone here with host bash keeps using it. Its Master is kept when its
+// value is replaced and dropped with its login; deleting it deletes its roster.
+func TestUpgradeSecretAccess(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "iridium.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	node := s.Node()
+	if _, err := s.db.Exec(`INSERT INTO logins (app,id,name,created_at) VALUES (?,'kumo','kumo',1),(?,'boss','boss',2)`, node, node); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetHostMaster(node + "/boss"); err != nil {
+		t.Fatal(err)
+	}
+	for name, by := range map[string]string{"MINE": node + "/kumo", "HOSTS": "local", "GONE": node + "/gone"} {
+		if err := s.PutSecret(Secret{Name: name, By: by}, "fixture-"+name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.UpgradeSecretAccess(); err != nil {
+		t.Fatal(err)
+	}
+	for name, master := range map[string]string{"MINE": node + "/kumo", "HOSTS": node + "/boss", "GONE": node + "/boss"} {
+		m, err := s.AccessList(SecretMachine(name))
+		if err != nil || m.Master != master || !m.Users[node+"/*"].Bash || len(m.Users) != 1 {
+			t.Fatalf("%s: %+v %v, want Master %s and everyone here", name, m, err, master)
+		}
+	}
+	if err := s.PutSecret(Secret{Name: "MINE", By: node + "/boss", Master: node + "/boss"}, "replaced"); err != nil {
+		t.Fatal(err)
+	}
+	if sec, _ := s.Secret("MINE"); sec.Master != node+"/kumo" {
+		t.Fatalf("Master after a new value: %q", sec.Master)
+	}
+	if err := s.Gate().Apply(gate.Change{DeleteEndpoints: []string{"kumo"}}); err != nil {
+		t.Fatal(err)
+	}
+	if sec, _ := s.Secret("MINE"); sec.Master != "" {
+		t.Fatalf("Master after its login went: %q", sec.Master)
+	}
+	if err := s.DeleteSecret("MINE"); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := s.AccessList(SecretMachine("MINE")); len(m.Users) != 0 {
+		t.Fatalf("roster kept: %+v", m)
 	}
 }

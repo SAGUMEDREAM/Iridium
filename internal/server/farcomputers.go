@@ -105,7 +105,6 @@ func (s *Server) usable(c caller) []api.CallComputer {
 // use, as it lists them now (GET internal/apps, asked while ctx goes on): its host, then their
 // computers, and its own name, which a place there is written with.
 func (s *Server) callerComputers(ctx context.Context, c caller, ir string) (node string, _ []api.CallComputer, _ error) {
-	who, _ := s.actsAs(c.session)
 	var apps api.Apps
 	b, err := s.callerDo(ctx, c.session, ir, http.MethodGet, "/v1/internal/apps", nil)
 	if err == nil {
@@ -120,24 +119,22 @@ func (s *Server) callerComputers(ctx context.Context, c caller, ir string) (node
 			out[0].OS = a.Computer.OS
 		}
 	}
-	return apps.OwnName, append(out, computersOf(apps, who.Login)...), nil
+	return apps.OwnName, append(out, computersOf(apps)...), nil
 }
 
-// computersOf are the computers apps (an Iridium's list as it gives it) has of its login: those
-// it owns or is given, by their names there.
-func computersOf(apps api.Apps, login string) []api.CallComputer {
+// computersOf are the computers apps (an Iridium's list as it gives it to its login: those it
+// may use) has, by their names there.
+func computersOf(apps api.Apps) []api.CallComputer {
 	var out []api.CallComputer
 	for _, a := range apps.Apps {
 		if a.Host || a.Web || a.Computer == nil && a.Type != api.TypeComputer {
 			continue
 		}
-		if a.Owner != nil && (a.Owner.ID == login || slices.Contains(a.Users, login)) {
-			c := api.CallComputer{Name: cmp.Or(a.Name, a.ID), Offline: !a.Online}
-			if a.Computer != nil {
-				c.OS = a.Computer.OS
-			}
-			out = append(out, c)
+		c := api.CallComputer{Name: cmp.Or(a.Name, a.ID), Offline: !a.Online}
+		if a.Computer != nil {
+			c.OS = a.Computer.OS
 		}
+		out = append(out, c)
 	}
 	return out
 }

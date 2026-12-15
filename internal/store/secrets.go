@@ -47,8 +47,11 @@ type Secret struct {
 	Workspaces []int64
 	Always     bool
 	By         string // the terminal that stored it
-	CreatedAt  int64
-	UpdatedAt  int64
+	// Master: "<node>/<login>" of who stored it first, "" none (docs/access.md); its roster is
+	// the access rows of SecretMachine(Name).
+	Master    string
+	CreatedAt int64
+	UpdatedAt int64
 }
 
 // SecretUse is one use of a secret.
@@ -59,6 +62,9 @@ type SecretUse struct {
 	Command  string
 	At       int64
 }
+
+// SecretMachine is secret name's machine key in the access roster.
+func SecretMachine(name string) string { return "secret:" + name }
 
 // ErrNoSecret: no secret by that name.
 var ErrNoSecret = errors.New("no such secret")
@@ -141,7 +147,8 @@ func (s *Store) open(name string, sealed []byte) (string, error) {
 	return string(b), nil
 }
 
-// PutSecret stores sec with value, in place of one by its name (whose creation time it keeps).
+// PutSecret stores sec with value, in place of one by its name (whose creation time and Master it
+// keeps).
 func (s *Store) PutSecret(sec Secret, value string) error {
 	sealed, err := s.seal(sec.Name, value)
 	if err != nil {
@@ -159,10 +166,11 @@ func (s *Store) putSecret(sec Secret, sealed []byte) error {
 	}
 	ws, _ := json.Marshal(sec.Workspaces)
 	t := now()
-	_, err := s.db.Exec(`INSERT INTO secrets (name, note, scope, workspaces, always, value, by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	defer s.accessChanged()
+	_, err := s.db.Exec(`INSERT INTO secrets (name, note, scope, workspaces, always, value, by, master, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (name) DO UPDATE SET note = excluded.note, scope = excluded.scope, workspaces = excluded.workspaces, always = excluded.always,
 			value = excluded.value, by = excluded.by, updated_at = excluded.updated_at`,
-		sec.Name, sec.Note, sec.Scope, string(ws), sec.Always, sealed, sec.By, t, t)
+		sec.Name, sec.Note, sec.Scope, string(ws), sec.Always, sealed, sec.By, sec.Master, t, t)
 	return err
 }
 
@@ -183,8 +191,9 @@ func (s *Store) SetSecretMeta(sec Secret) error {
 	return nil
 }
 
-// DeleteSecret forgets secret name and its uses.
+// DeleteSecret forgets secret name, its uses and its roster.
 func (s *Store) DeleteSecret(name string) error {
+	defer s.accessChanged()
 	return s.Tx(func(tx *sql.Tx) error {
 		r, err := tx.Exec(`DELETE FROM secrets WHERE name = ?`, name)
 		if err != nil {
@@ -193,17 +202,20 @@ func (s *Store) DeleteSecret(name string) error {
 		if n, _ := r.RowsAffected(); n == 0 {
 			return ErrNoSecret
 		}
-		_, err = tx.Exec(`DELETE FROM secret_uses WHERE secret = ?`, name)
+		if _, err := tx.Exec(`DELETE FROM secret_uses WHERE secret = ?`, name); err != nil {
+			return err
+		}
+		_, err = tx.Exec(`DELETE FROM access WHERE machine = ?`, SecretMachine(name))
 		return err
 	})
 }
 
-const secretCols = `name, note, scope, workspaces, always, by, created_at, updated_at`
+const secretCols = `name, note, scope, workspaces, always, by, master, created_at, updated_at`
 
 func scanSecret(sc interface{ Scan(...any) error }, extra ...any) (Secret, error) {
 	var sec Secret
 	var ws string
-	err := sc.Scan(append([]any{&sec.Name, &sec.Note, &sec.Scope, &ws, &sec.Always, &sec.By, &sec.CreatedAt, &sec.UpdatedAt}, extra...)...)
+	err := sc.Scan(append([]any{&sec.Name, &sec.Note, &sec.Scope, &ws, &sec.Always, &sec.By, &sec.Master, &sec.CreatedAt, &sec.UpdatedAt}, extra...)...)
 	if err != nil {
 		return sec, err
 	}
@@ -340,4 +352,23 @@ func (s *Store) SecretUseCounts() (map[string]int, map[string]SecretUse, error) 
 		counts[u.Secret], last[u.Secret] = n, u
 	}
 	return counts, last, rows.Err()
+}
+
+// UpgradeSecretAccess is the upgrade 0.3.0-secret-access: each credential's Master is the login
+// of this node that stored it, else the host's Master; every login of this node with host bash
+// keeps using it (the row "<node>/*").
+func (s *Store) UpgradeSecretAccess() error {
+	defer s.accessChanged()
+	return s.Tx(func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE secrets SET master = CASE
+   WHEN EXISTS (SELECT 1 FROM logins WHERE app = ?1 AND ?1 || '/' || id = secrets.by) THEN by
+   ELSE COALESCE((SELECT value FROM meta WHERE key = 'master'), '') END
+  WHERE master = ''`, s.Node())
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(`INSERT INTO access (machine, who, bash, all_groups) SELECT 'secret:' || name, ?1 || '/*', 1, 1 FROM secrets WHERE true
+  ON CONFLICT (machine, who) DO NOTHING`, s.Node())
+		return err
+	})
 }

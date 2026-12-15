@@ -20,6 +20,8 @@ func TestAgentListsSecretNames(t *testing.T) {
 	l := start(t)
 	const val = "listed-fixture-value"
 	l.want(200, "web", "PUT", "/v1/internal/secrets/LISTED", api.SetSecret{Value: val}, nil)
+	// Its Master's alone till shared: with every login with host bash.
+	l.want(200, "web", "PUT", grantPath("secret:LISTED", l.s.self+"/*"), api.MachineGrant{}, nil)
 	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	var ms api.ChannelMembers
@@ -67,8 +69,8 @@ func TestAgentListsSecretNames(t *testing.T) {
 	if code, raw := listIn(kumo); code != 200 || !strings.Contains(raw, "LISTED") || strings.Contains(raw, val) {
 		t.Fatalf("in a non-guest's turn: %d %s", code, raw)
 	}
-	if code, _ := listIn(guest); code != 403 {
-		t.Fatalf("in a guest's turn: %d", code)
+	if code, raw := listIn(guest); code != 200 || strings.Contains(raw, "LISTED") {
+		t.Fatalf("in a guest's turn: %d %s", code, raw)
 	}
 }
 
@@ -265,4 +267,154 @@ func (l *live) wantRaw(code int, as, method, path string, body any) string {
 		l.t.Fatalf("%s %s as %.8s: %d, want %d: %s", method, path, as, got, code, raw)
 	}
 	return raw
+}
+
+// A credential's roster (docs/access.md, kumo 2026-12-15): who stores a new one is its Master;
+// a row uses it, an Admin row manages it too; "<node>/*" is every login with host bash, to use
+// it alone. A turn of one not on it asks, and only who manages it allows that; a Bot's TOKEN is
+// stored under a name another's credential has only by who manages that one.
+func TestSecretRoster(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
+	var inv api.Invite
+	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "kumo", Bash: true}, &inv)
+	kumo := enter(l, inv.URL)
+	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "otae", Bash: true}, &inv)
+	otae := enter(l, inv.URL)
+	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "pad"}, &inv)
+	pad := enter(l, inv.URL)
+	var km, om, pm api.Me
+	kumo.do("GET", "/v1/internal/me", nil, &km)
+	otae.do("GET", "/v1/internal/me", nil, &om)
+	pad.do("GET", "/v1/internal/me", nil, &pm)
+	sees := func(b *browser, name string) (bool, bool) {
+		t.Helper()
+		var list api.Secrets
+		if code := b.do("GET", "/v1/internal/secrets", nil, &list); code != 200 {
+			t.Fatalf("list: %d", code)
+		}
+		for _, s := range list.Secrets {
+			if s.Name == name {
+				return true, s.Manage
+			}
+		}
+		return false, false
+	}
+	put := func(b *browser, name string, body api.SetSecret) int {
+		t.Helper()
+		return b.do("PUT", "/v1/internal/secrets/"+name, body, nil)
+	}
+	roster := func(b *browser, who string, g api.MachineGrant) int {
+		t.Helper()
+		return b.do("PUT", grantPath("secret:KEY", who), g, nil)
+	}
+
+	// New: its storer's, Master and the only one who sees it; a guest stores none.
+	var info api.SecretInfo
+	if code := kumo.do("PUT", "/v1/internal/secrets/KEY", api.SetSecret{Value: "key-fixture-value"}, &info); code != 200 || info.Master != km.ID || !info.Manage {
+		t.Fatalf("stored: %d %+v", code, info)
+	}
+	if code := put(pad, "PAD", api.SetSecret{Value: "pad-fixture-value"}); code != 403 {
+		t.Fatalf("a guest stores one: %d", code)
+	}
+	if on, _ := sees(otae, "KEY"); on {
+		t.Fatal("seen by one not on its roster")
+	}
+	if code := put(otae, "KEY", api.SetSecret{Value: "other"}); code != 403 {
+		t.Fatalf("replaced by one not on its roster: %d", code)
+	}
+	if code := roster(otae, pm.ID, api.MachineGrant{}); code != 403 {
+		t.Fatalf("roster by one not on it: %d", code)
+	}
+	// A row: uses it, manages nothing.
+	if code := roster(kumo, om.ID, api.MachineGrant{}); code != 200 {
+		t.Fatalf("share: %d", code)
+	}
+	if on, manage := sees(otae, "KEY"); !on || manage {
+		t.Fatalf("a row: seen %v, manages %v", on, manage)
+	}
+	if code := put(otae, "KEY", api.SetSecret{Note: ptr("x")}); code != 403 {
+		t.Fatalf("changed by a row: %d", code)
+	}
+	if code := otae.do("DELETE", "/v1/internal/secrets/KEY", nil, nil); code != 403 {
+		t.Fatalf("deleted by a row: %d", code)
+	}
+	// An Admin row manages it.
+	if code := roster(kumo, om.ID, api.MachineGrant{Admin: true}); code != 200 {
+		t.Fatalf("admin: %d", code)
+	}
+	if on, manage := sees(otae, "KEY"); !on || !manage {
+		t.Fatalf("an Admin row: seen %v, manages %v", on, manage)
+	}
+	if code := put(otae, "KEY", api.SetSecret{Note: ptr("by otae")}); code != 200 {
+		t.Fatalf("changed by an Admin row: %d", code)
+	}
+	if code := roster(otae, l.s.self+"/*", api.MachineGrant{Admin: true}); code != 403 {
+		t.Fatalf("Admin to everyone here: %d", code)
+	}
+	// Everyone here: those with host bash, not the guest.
+	if code := roster(otae, l.s.self+"/*", api.MachineGrant{}); code != 200 {
+		t.Fatalf("everyone here: %d", code)
+	}
+	if on, _ := sees(pad, "KEY"); on {
+		t.Fatal("a guest by everyone here")
+	}
+	if code := kumo.do("DELETE", grantPath("secret:KEY", l.s.self+"/*"), nil, nil); code != 200 {
+		t.Fatalf("unshare everyone: %d", code)
+	}
+	if code := roster(kumo, om.ID, api.MachineGrant{}); code != 200 {
+		t.Fatalf("a row again: %d", code)
+	}
+
+	// A turn of the guest, not on its roster: asked each time, allowed by who manages it alone.
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
+	l.waitReply("web", ch, "ok: first")
+	ag := l.agentOf(ch)
+	l.s.noteOrigin(caller{Identity: l.s.webWho(pm.Login, "pad")}, ag, "")
+	in := "agent-in:" + ag
+	use := api.UseSecrets{Names: []string{"KEY"}, Command: "curl {{KEY}}"}
+	var p api.Pending
+	l.want(202, in, "POST", "/v1/internal/secrets/use", use, &p)
+	if p.Need.Kind != api.NeedSecretUse || !p.Need.Always || p.Need.Origin != pm.ID {
+		t.Fatalf("need: %+v", p.Need)
+	}
+	if code := otae.do("POST", "/v1/internal/needs/"+p.Need.ID, api.NeedAnswer{Allow: true}, nil); code != 403 {
+		t.Fatalf("allowed by a row: %d", code)
+	}
+	if code := kumo.do("POST", "/v1/internal/needs/"+p.Need.ID, api.NeedAnswer{Allow: true}, nil); code != 200 {
+		t.Fatalf("allowed by its Master: %d", code)
+	}
+	use.Confirm = p.Need.ID
+	var vals api.SecretValues
+	l.want(200, in, "POST", "/v1/internal/secrets/use", use, &vals)
+	if vals.Values["KEY"] != "key-fixture-value" {
+		t.Fatalf("values: %+v", vals)
+	}
+
+	// A Bot's TOKEN under a name another's credential has: not by one who does not manage it.
+	if code := kumo.do("PUT", "/v1/internal/secrets/MY_BOT_TOKEN", api.SetSecret{Value: "mine-fixture-value"}, nil); code != 200 {
+		t.Fatalf("store: %d", code)
+	}
+	if code := l.do("agent", "POST", "/v1/internal/apps", api.NewApp{Name: "my bot"}, &p); code != 202 || p.Need.Secrets[0] != "MY_BOT_TOKEN" {
+		t.Fatalf("ask: %d %+v", code, p.Need)
+	}
+	var e api.Error
+	if code := otae.do("POST", "/v1/internal/needs/"+p.Need.ID, api.NeedAnswer{Allow: true}, &e); code != 409 || e.Code != "name_taken" {
+		t.Fatalf("over another's: %d %+v", code, e)
+	}
+	if v, _ := l.s.st.SecretValue("MY_BOT_TOKEN"); v != "mine-fixture-value" {
+		t.Fatal("another's credential overwritten")
+	}
+	if _, ok := l.s.gate().Find("my bot"); ok {
+		t.Fatal("made though refused")
+	}
+
+	// Deleted by its Master: its roster with it.
+	if code := kumo.do("DELETE", "/v1/internal/secrets/KEY", nil, nil); code != 200 {
+		t.Fatalf("delete: %d", code)
+	}
+	if m, err := l.s.st.AccessList("secret:KEY"); err != nil || len(m.Users) != 0 || m.Master != "" {
+		t.Fatalf("roster kept: %+v %v", m, err)
+	}
 }

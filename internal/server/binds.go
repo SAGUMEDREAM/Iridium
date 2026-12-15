@@ -687,7 +687,6 @@ func (s *Server) readPairPlaces() {
 			continue
 		}
 		_, here, _ := ident.Login(b.Here)
-		_, there, _ := ident.Login(b.There)
 		o := s.webWho(here, s.loginName(b.Here))
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		var apps api.Apps
@@ -699,7 +698,7 @@ func (s *Server) readPairPlaces() {
 			}
 			continue
 		}
-		next[b.Here] = pairPlacesOf{peer: b.Peer, node: cmp.Or(apps.OwnName, s.nodeName(b.Peer)), computers: computersOf(apps, there)}
+		next[b.Here] = pairPlacesOf{peer: b.Peer, node: cmp.Or(apps.OwnName, s.nodeName(b.Peer)), computers: computersOf(apps)}
 	}
 	s.pairPCs.mu.Lock()
 	s.pairPCs.of = next

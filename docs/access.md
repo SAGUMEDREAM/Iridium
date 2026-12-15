@@ -2,9 +2,10 @@
 
 ## 词
 
-- **机器**按接入记录区分。本机有唯一的 Master（界面称“机主”）和名单；每条单向 Link 不设 Master，由提供方管理员直接维护名单；每台个人电脑（Computer）严格锁定到配对时的单个登录，不设共享名单，也不可转让或解绑归属。
+- **机器**按接入记录区分，本机、单向 Link、个人电脑（Computer）和凭据共用一套名单（kumo，2026-12-15）。本机有唯一的 Master（界面称“机主”）和名单；每条单向 Link 不设 Master，由提供方管理员直接维护名单；每台 Computer 的 Master 是配对它的登录，每个凭据的 Master 是第一个存它的登录，二者都按名单共享。
 - **单向 Link** 由 A 把本机的部分能力给 B。记录和名单保存在 A，由 A 判权。拨号方向取决于哪一方有公网地址。
-- **Computer** 是绑定到单个用户的原生轻量连接脚本（Linux/macOS 由服务端下发 `/connect.sh` + `/connect.py`，Windows 下发 `/connect.ps1`；连接时自动停止同机遗留的 `iridium computer` 进程/服务）。不运行 Agent，仅提供该用户本人的交互式终端（PTY/ConPTY）、shell 和文件访问。
+- **Computer** 是原生轻量连接脚本（Linux/macOS 由服务端下发 `/connect.sh` + `/connect.py`，Windows 下发 `/connect.ps1`；连接时自动停止同机遗留的 `iridium computer` 进程/服务）。不运行 Agent，给 Master 和名单上的登录提供交互式终端（PTY/ConPTY）、shell 和文件访问。
+- **凭据**（`secret:<NAME>`）的名单决定谁能看见和使用它。
 - **Master** 是本机唯一的主人，权限与 `admin[bash]` 相同；唯一区别是其他管理员不能移除、降级或修改它。其余成员统一按五级权限体系分配（单向 Link 无 Master）。
 - **权限**分五级（本机与单向 Link 齐平，单向 Link 始终受限于 `on`/`offered`/`groups` 与单跳规则，且不设 Master）：
   - `Master`（仅本机）：机主，权限同 `admin[bash]`，不能被其他管理员移除、降级或修改。
@@ -20,16 +21,17 @@
 | 本机 | `host` | `meta` 的 `master` | 本机全部能力 |
 | 单向 Link | `link:<ID>` | 无（提供方管理员直管） | `offered` 和 `groups` |
 | Computer | 原 `apps.id` | `apps.owner` 对应的本机登录 | 电脑已开放的 shell 和目录 |
+| 凭据 | `secret:<NAME>` | `secrets.master` | 这一个凭据 |
 
-`link:<ID>` 使用 Link 记录的 ID。Computer 直接使用原电脑应用 ID。同一设备同时接入两者时，分别授权和撤权，主人或名称相同也不合并。
+`link:<ID>` 使用 Link 记录的 ID。Computer 直接使用原电脑应用 ID。凭据用名字，名字全局唯一，不支持改名。同一设备同时接入两者时，分别授权和撤权，主人或名称相同也不合并。
 
 新表 `access`（迁移 85）只存 user，主键为 `(machine, who)`。Master 不重复写入名单。
 
 | 列 | 取值 |
 |---|---|
 | `machine` | 上表的机器键 |
-| `who` | `<节点>/<登录>`。Link 还可以选 `<对面节点>/*`（通配行仅限 `user` / `user[guilds]`，不可授予 `admin` 或 `bash`） |
-| `admin`、`bash`、`all_groups` | 0 或 1（迁移 91 引入 `all_groups`；`bash=1` 必然隐含 `admin=1, all_groups=1`，`admin=1` 隐含 `all_groups=1`） |
+| `who` | `<节点>/<登录>`。Link 还可以选 `<对面节点>/*`（通配行仅限 `user` / `user[guilds]`，不可授予 `admin` 或 `bash`）。Computer 和凭据可以选 `<本机>/*`：本机有 `bash` 的登录，只能使用 |
+| `admin`、`bash`、`all_groups` | 0 或 1（迁移 91 引入 `all_groups`；本机和 Link 上 `bash=1` 必然隐含 `admin=1, all_groups=1`，`admin=1` 隐含 `all_groups=1`）。Computer 和凭据的每行都是使用（写入 `bash=1`），`admin=1` 还能管理名单 |
 | `guilds` | 组 ID 的 JSON 数组。写入 `all_groups=1` 时清空 |
 
 Link 的 `on` 关闭时保留记录，停止提供全部能力。给出的 Agent 和组只在 Link 记录里设置一次。“整台”用 `all: true` 表示，包含以后新建的组，写入时清空 `groups`。收回一个组时无需改名单。
@@ -42,14 +44,16 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力。给出的 Agent
 2. Master 在范围内直接通过。其余登录按这台机器的名单判断，`bash` 包含范围内所有组的权限。单有 `admin` 不能使用 shell，单有 `bash` 不能管理名单。
 3. 本机允许按频道单独点名。由此取得的组权限只在该频道生效。“全体成员”和“本机所有人”不算点名。
 
-- 本机入口对 `host` 保留原权限。指定本机 Master、初始化与本机登录、直接设置公网地址、删凭据和原本机专属操作仍限本机入口。全新实例通过本机 `setup-token` 注册首个账号且本机尚无 Master 时，自动成为本机 Master；老实例升级若尚无 Master，自动将最早注册的非访客管理员设为默认机主（仍可由本机入口修改）。网页的公网向导与关闭按钮也向本机 Master 和 `admin` 开放。
+- 本机入口对 `host` 保留原权限，也管理所有凭据。指定本机 Master、初始化与本机登录、直接设置公网地址和原本机专属操作仍限本机入口。全新实例通过本机 `setup-token` 注册首个账号且本机尚无 Master 时，自动成为本机 Master；老实例升级若尚无 Master，自动将最早注册的非访客管理员设为默认机主（仍可由本机入口修改）。网页的公网向导与关闭按钮也向本机 Master 和 `admin` 开放。
 - `admin` 管成员与设备、邀请、公网向导、连接列表和 Link 配置。邀请、登录与非电脑应用配对请求由管理员本人审批。
 - `bash` 允许查看全部用量和 Agent、管理应用与凭据、操作 GitHub、设置、更新和本机对外接入。机器、应用、凭据及工具与计划请求由有 `bash` 的人审批。只有 `admin` 时只看自己的用量、管理自己邀请的 Agent。
 - 无主 Computer 认领后才能用。单向 Link 不设 Master，按提供方维护的 `link:<ID>` 名单提供服务。
 - Link 的“对面所有人”只包含对面有 `bash` 的登录。只有组权限的登录须单独点名。
-- 本机入口、Master 和本机 `admin` 能在连接列表里查看、断开连接或认领无主 Computer。已有主人的电脑只能由现任主人本人转让或清空归属。其他登录只看得见自己能用的电脑。
-- Agent 回合的可用电脑、终端、文件和文件夹统一查目标 Computer 的名单。只有该机 Master 和获该机 `bash` 的登录能用。其余登录看不到私人目录，直接访问返回 403。同设备的 Link 不自动获得使用权。
-- 在 Computer 上新建文件夹组、批准开放 shell 或目录仍由 Master 本人操作。获共享的登录可以在已开放目录内操作文件和文件夹。
+- 本机入口、Master 和本机 `admin` 能在连接列表里查看、断开连接或认领无主 Computer。电脑只能由它的 Master 本人转让给本机另一个登录（`PUT machines/{m}/master`），转让后清空名单，不能清空归属。删除登录时一并撤销它是 Master 的电脑。其他登录只看得见自己能用的电脑。
+- Agent 回合的可用电脑、终端、文件和文件夹统一查目标 Computer 的名单。只有该机 Master、名单上的登录和 `<本机>/*` 覆盖的登录能用。其余登录看不到私人目录，直接访问返回 403。同设备的 Link 不自动获得使用权。
+- 在 Computer 上新建文件夹组、批准开放 shell 或目录仍由 Master 本人操作。名单上的登录可以在已开放目录内操作文件和文件夹，名单上的 `admin` 还能管理名单。
+- 凭据：谁存了新名字，谁就是它的 Master（网页、聊天里的“存凭据”、输入框的“存”、回答 `secret_set` 的人、批准 Bot TOKEN 入库的人；本机入口存的，Master 是本机 Master）。存新凭据仍要本机 `bash`。名单上的行可以看见和使用；Master、`admin` 行和本机入口还能替换值、改说明与范围、改名单和删除。凭据的 Master 不能转让，Master 的登录删除后凭据没有 Master。
+- `ir run` 先查范围，再查回合代表的登录在不在名单上。不在名单上不直接拒绝，而是发出 `secret_use` 请求，只有该凭据的 Master 或 `admin` 行能批，且没有“本会话一直允许”。本机终端里的人照旧直接用。Bot TOKEN 的凭据名已被别人的凭据占用且批准人管不了它时，回 409 `name_taken`，不覆盖。
 - 在本机和出站 Link 名单中，`Admin` 可以授予或撤销其他成员的 `Admin` 权限。`Admin[Bash]` 还可以授予 Bash、调整其他 `Admin[Bash]` 的权限。邀请新成员时也只能授予自己已有的权限。`Admin` 可移除非管理员登录，`Admin[Bash]` 还可移除其他管理员。两类管理员都不能修改自己的权限，也不能修改或移除 Master。
 
 ## 拒绝
@@ -60,7 +64,7 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力。给出的 Agent
 
 - `GET /v1/internal/machines/{m}/access` 读取名单。Master 和 `admin` 可读全部，其他成员只读自己的一行。
 - `PUT /v1/internal/machines/{m}/access/{who} {admin?, bash?, guilds?}` 修改权限，`DELETE …/{who}` 撤权。
-- `PUT /v1/internal/machines/{m}/master {who}` 指定 `host` 或 Computer 的 Master（对 `link:*` 返回 400 拒绝）。Computer 沿用原主人身份，原 `PUT internal/apps/{id}/users` 的共享操作改走机器名单。
+- `PUT /v1/internal/machines/{m}/master {who}` 指定 `host` 的 Master，或由 Computer 的 Master 转让电脑（对 `link:*`、`secret:*` 返回 400）。Computer 沿用原主人身份，原 `PUT internal/apps/{id}/users` 的共享操作改走机器名单。
 - `POST internal/invites` 用 `{bash | guilds, admin}` 指定权限。移除 `PUT …/logins/{login}/guest`。`GET internal/me` 的 `guest` 换成 `admin`、`bash`。
 - 提供方 A 的管理员直接用 `link:<ID>` 管理发出 Link 的名单，不提供跨节点 `<节点>/link` 写转发。
 
@@ -129,9 +133,9 @@ A 给 B 后，A 上对该 Link 有 `bash` 的登录可以进入 B 上有 A 的 A
    - `0.3.0-drop-link-master`：将 `links.json` 中残余的非空 `master` 写入 `access`（`machine='link:<ID>'`、`who=<master>`、`bash=1`），随后重写 `links.json` 清除 `master` / `masterName` 字段。
 3. Computer（`0.3.0-personal-computers`）
    - 个人电脑不再在设置左侧保留独立“接入电脑”分组，全部收归至用户个人页（设置 → 「你」），通过服务端下发的原生脚本（`/connect.sh`、`/connect.ps1`）连接并自动停掉同机遗留的 `iridium computer`。
-   - 个人电脑严格锁定到配对时的单个本机登录，不可转让、不可清空归属、不可共享给其他成员，仅归属人本人及其发起的回合可用且可见；删除登录时一并撤销其名下个人电脑。
-   - `0.3.0-personal-computers`：删除所有无主或归属登录已失效的个人电脑，清空其余有主个人电脑在 `access` 表中的旧共享记录，保留原文件夹组、历史会话和用量记录。
-4. Bot 仍只进点名允许它的频道。
+   - `0.3.0-personal-computers`：删除所有无主或归属登录已失效的个人电脑，清空其余有主个人电脑在 `access` 表中的旧共享记录，保留原文件夹组、历史会话和用量记录。之后由 Master 重新按名单共享。
+4. 凭据（迁移 98、`0.3.0-secret-access`）：`secrets` 加 `master` 列。已有凭据的 Master 是存它的本机登录（`by`），不是登录时取本机 Master（没有则空）；每个凭据加一行 `<本机>/*`，本机有 `bash` 的登录照旧可用。
+5. Bot 仍只进点名允许它的频道。
 
 ## 提交顺序
 

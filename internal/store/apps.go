@@ -179,7 +179,8 @@ func (g gateStore) Load() (gate.State, error) {
 
 // Apply is one transaction: the deletions, then the upserts. An app or login deleted takes its
 // permissions (kept by its ID: a person "<node>/<login>", a bot's login "<node>/<app>/<login>",
-// an app with no login and a linked Iridium by their own) and channels, and an app its logins,
+// an app with no login and a linked Iridium by their own), the credentials it is Master of (none
+// then) and channels, and an app its logins,
 // with it; a login of the node its passkeys (in its row).
 func (g gateStore) Apply(c gate.Change) error {
 	self := g.s.Node()
@@ -190,6 +191,7 @@ func (g gateStore) Apply(c gate.Change) error {
 				`DELETE FROM apps WHERE id = ?1`,
 				`DELETE FROM meta WHERE key='ownerManual:' || ?1 OR (key='master' AND value=?2 || '/' || ?1)`,
 				`DELETE FROM access WHERE machine=?1 OR who=?2 || '/' || ?1`,
+				`UPDATE secrets SET master='' WHERE master=?2 || '/' || ?1`,
 				`DELETE FROM logins WHERE app = ?1 OR (app = ?2 AND id = ?1)`,
 				`DELETE FROM permissions WHERE terminal IN (?1, ?2 || '/' || ?1) OR substr(terminal, 1, length(?2) + length(?1) + 2) = ?2 || '/' || ?1 || '/'`,
 			} {

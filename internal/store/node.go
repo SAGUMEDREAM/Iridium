@@ -210,6 +210,8 @@ var idCols = []struct {
 	{"openers", "terminal", true},
 	{"permissions", "terminal", true},
 	{"secrets", "by", true},
+	{"secrets", "master", false},
+	{"access", "who", false},
 	{"secret_uses", "terminal", true},
 	{"cli_cursor", "who", true},
 	{"workspaces", "creator", false},

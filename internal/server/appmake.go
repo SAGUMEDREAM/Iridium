@@ -171,7 +171,7 @@ func (s *Server) tokenAllowed(nd api.Need, c caller, st *api.NeedState) error {
 	name := nd.Secrets[0]
 	sec, err := s.st.Secret(name)
 	if errors.Is(err, store.ErrNoSecret) {
-		sec, err = store.Secret{Name: name, Scope: string(api.ScopeAll)}, nil
+		sec, err = store.Secret{Name: name, Scope: string(api.ScopeAll), Master: s.secretMaster(c)}, nil
 	}
 	if err != nil {
 		return err

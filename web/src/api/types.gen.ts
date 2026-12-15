@@ -984,7 +984,7 @@ export interface App {
   owner?: AppOwner;
   /**
    * Users: the logins of this node (IDs) a computer is shared with besides its owner
-   * through the machine roster. The owner can see all shares.
+   * through the machine roster ("*": every login with host bash). The owner can see all shares.
    */
   users?: string[];
 }
@@ -3588,6 +3588,13 @@ export interface SecretInfo {
    */
   always?: boolean;
   by?: string; // the terminal that stored it, by name
+  /**
+   * Master: "<node>/<login>" of who stored it first ("" none); its roster is the machine
+   * "secret:<name>" (GET machines/{m}/access). Manage: the caller may replace, change or delete
+   * it and edit its roster (its Master, an Admin row, the host's own entry).
+   */
+  master: string;
+  manage: boolean;
   createdAt: number /* int64 */;
   updatedAt: number /* int64 */;
   uses: number /* int */;

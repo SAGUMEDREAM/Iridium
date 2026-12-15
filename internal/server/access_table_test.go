@@ -235,9 +235,9 @@ var accessTable = map[string]accessRow{
 	"PUT internal/exec/name":                      {who: "C", body: `{"name":"pc"}`},
 
 	// Credentials, GitHub.
-	"GET internal/secrets":                             {who: "HMS"},
+	"GET internal/secrets":                             {who: "HMDSGNA"}, // those its roster gives each: none here
 	"PUT internal/secrets/{name}":                      {who: "HMSA", body: `{"note":"x"}`},
-	"DELETE internal/secrets/{name}":                   {who: "H"},
+	"DELETE internal/secrets/{name}":                   {who: "HMDSGN"}, // a person; none by that name: 422 before its roster is asked
 	"POST internal/secrets/use":                        {who: "HA", body: `{"names":["NOSUCH"],"command":"x"}`},
 	"GET internal/github":                              {who: "HMDSGNAPLKR"},
 	"PUT internal/github":                              {who: "HMDSGN"},
@@ -991,32 +991,36 @@ func testComputerAccess(t *testing.T, tc computerCase) {
 		}
 	}
 	check('M', "owner", !tc.unowned)
+	check('G', "shared", tc.shared)
 	if tc.shared {
-		// Personal computers cannot be shared; owner agent is refused as well.
+		// Its owner's agent neither shares nor unshares it; its owner does, on its roster.
 		for method, user := range map[string]string{"PUT": w.login('N'), "DELETE": w.guest} {
 			if code, _ := w.do('A', method, grantPath(b.id, s.personID(user)), []byte(`{"bash":true}`), ""); code != 403 {
 				t.Errorf("owner agent %s: %d", method, code)
 			}
 		}
-		if code, _ := w.do('M', "PUT", grantPath(b.id, s.personID(w.guest)), []byte(`{"bash":true}`), ""); code != 400 {
-			t.Errorf("owner share personal computer: %d, want 400", code)
+		if code, _ := w.do('M', "DELETE", grantPath(b.id, s.personID(w.guest)), nil, ""); code != 200 {
+			t.Errorf("owner unshares its computer: %d", code)
 		}
+		check('G', "unshared-g", false)
+		if code, _ := w.do('M', "PUT", grantPath(b.id, s.personID(w.guest)), []byte(`{"bash":true}`), ""); code != 200 {
+			t.Errorf("owner shares its computer: %d", code)
+		}
+		check('G', "shared-again", true)
 	}
-	// Personal computers are locked to their single owner; legacy shared rows grant no access.
-	check('G', "shared", false)
 	check('N', "unshared", false)
 	check('D', "admin", false)
 	check('H', "host", false)
 	if !tc.unowned {
 		for _, k := range []byte("DH") {
 			for _, who := range []string{s.personID(w.login('D')), ""} {
-				if code, _ := w.do(k, "PUT", "/v1/internal/machines/"+b.id+"/master", []byte(fmt.Sprintf(`{"who":%q}`, who)), ""); code != 400 {
-					t.Errorf("master change by %c: %d, want 400", k, code)
+				if code, _ := w.do(k, "PUT", "/v1/internal/machines/"+b.id+"/master", []byte(fmt.Sprintf(`{"who":%q}`, who)), ""); code != 403 {
+					t.Errorf("master change by %c: %d, want 403", k, code)
 				}
 			}
 			for _, body := range []string{`{}`, `{"clear":true}`} {
-				if code, _ := w.do(k, "PUT", "/v1/internal/apps/"+b.id+"/owner", []byte(body), ""); code != 400 {
-					t.Errorf("owner change by %c: %d, want 400", k, code)
+				if code, _ := w.do(k, "PUT", "/v1/internal/apps/"+b.id+"/owner", []byte(body), ""); code != 403 {
+					t.Errorf("owner change by %c: %d, want 403", k, code)
 				}
 			}
 		}

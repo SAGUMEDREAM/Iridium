@@ -108,13 +108,7 @@ func (m *maskedWriter) Unwrap() http.ResponseWriter { return m.ResponseWriter }
 func (s *Server) secretRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/secrets", s.listSecrets)
 	mux.HandleFunc("PUT /v1/internal/secrets/{name}", s.setSecret)
-	mux.HandleFunc("DELETE /v1/internal/secrets/{name}", func(w http.ResponseWriter, r *http.Request) {
-		if c := callerOf(r); !c.Host() || c.agent {
-			s.forbid(w, r, errHostSecrets)
-			return
-		}
-		s.deleteSecret(w, r)
-	})
+	mux.HandleFunc("DELETE /v1/internal/secrets/{name}", s.deleteSecret)
 	mux.HandleFunc("POST /v1/internal/secrets/use", s.useSecrets)
 }
 
@@ -129,10 +123,37 @@ func (s *Server) terminalName(id string) string {
 	return id
 }
 
-func (s *Server) secretInfo(sec store.Secret, uses map[string]int, last map[string]store.SecretUse) api.SecretInfo {
+// secretRights: what c may do with credential name (docs/access.md): the host's own entry uses
+// and manages every one (its agents use them); otherwise its roster says, the turn's login for an
+// agent: Master and admin rows manage, any row uses, "<node>/*" for each login with host bash.
+// An agent never manages.
+func (s *Server) secretRights(c caller, name string) (use, manage bool) {
+	if c.Host() {
+		return true, !c.byAgent()
+	}
+	a := s.can(c.Identity, store.SecretMachine(name))
+	return a.Bash, a.Admin && !c.byAgent()
+}
+
+// secretMaster is who becomes the Master of a credential c stores first: c's login; the host's
+// Master for the host's own entry.
+func (s *Server) secretMaster(c caller) string {
+	if c.Web() {
+		return c.ID()
+	}
+	m, _ := s.st.AccessList(store.Host)
+	return m.Master
+}
+
+// errSecretManage: replacing, changing or deleting a credential is its Master's, its roster's
+// admins' and the host's own entry's.
+var errSecretManage = &access.Denied{What: "changing a credential", Need: access.NeedRule, Rule: "its Master or an Admin of its roster"}
+
+func (s *Server) secretInfo(c caller, sec store.Secret, uses map[string]int, last map[string]store.SecretUse) api.SecretInfo {
 	scope := api.SecretScope(sec.Scope)
+	_, manage := s.secretRights(c, sec.Name)
 	info := api.SecretInfo{Name: sec.Name, Note: sec.Note, Scope: scope, Workspaces: sec.Workspaces, Always: sec.Always,
-		By: s.terminalName(sec.By), CreatedAt: sec.CreatedAt, UpdatedAt: sec.UpdatedAt, Uses: uses[sec.Name]}
+		By: s.terminalName(sec.By), Master: sec.Master, Manage: manage, CreatedAt: sec.CreatedAt, UpdatedAt: sec.UpdatedAt, Uses: uses[sec.Name]}
 	if u, ok := last[sec.Name]; ok {
 		su := s.secretUse(u)
 		info.LastUse = &su
@@ -144,12 +165,12 @@ func (s *Server) secretUse(u store.SecretUse) api.SecretUse {
 	return api.SecretUse{Secret: u.Secret, Session: u.Session, Terminal: s.terminalName(u.Terminal), Command: u.Command, At: u.At}
 }
 
-// listSecrets: names, notes, scopes, who stored them, their uses; never a value. For every
-// terminal, ir too (an agent's: it learns which names there are).
+// listSecrets: names, notes, scopes, who stored them, their uses; never a value. The ones c may
+// use (secretRights): the host's own entry every one; a login of this node, an agent's ir in its
+// turn too (it learns which names there are), those its roster gives it.
 func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
-	// Credentials are the host's and a non-guest's (docs/api.md "凭据"): to list (an agent's ir in
-	// their turn too) and set; to delete, the host's alone.
-	if c := callerOf(r); !s.nonGuest(c) {
+	c := callerOf(r)
+	if !c.Host() && !c.Web() {
 		s.forbid(w, r, errHostSecrets)
 		return
 	}
@@ -169,11 +190,17 @@ func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := api.Secrets{Secrets: []api.SecretInfo{}, Uses: []api.SecretUse{}}
+	seen := map[string]bool{}
 	for _, sec := range all {
-		out.Secrets = append(out.Secrets, s.secretInfo(sec, counts, last))
+		if use, _ := s.secretRights(c, sec.Name); use {
+			seen[sec.Name] = true
+			out.Secrets = append(out.Secrets, s.secretInfo(c, sec, counts, last))
+		}
 	}
 	for _, u := range uses {
-		out.Uses = append(out.Uses, s.secretUse(u))
+		if seen[u.Secret] {
+			out.Uses = append(out.Uses, s.secretUse(u))
+		}
 	}
 	reply(w, http.StatusOK, out)
 }
@@ -209,6 +236,9 @@ func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
+	// Who manages it and its writing together (two storing one new name at once).
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
 	old, err := s.st.Secret(name)
 	exists := err == nil
 	if err != nil && !errors.Is(err, store.ErrNoSecret) {
@@ -225,19 +255,26 @@ func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusAccepted, api.Pending{Need: cf})
 		return
 	}
-	// One not a guest in person as well as the host: one answering an agent's secret_set already
-	// stores a value (the composer's 存, chat/savesecret.tsx, failed on every web login).
-	if !s.nonGuest(c) || c.byAgent() {
+	// A new one: one not a guest in person as well as the host, its Master then (the composer's
+	// 存, chat/savesecret.tsx, too). One there: who manages it.
+	_, manage := s.secretRights(c, name)
+	switch {
+	case c.byAgent() || !c.Host() && !c.Web():
 		s.forbid(w, r, errHostSecrets)
 		return
-	}
-	if req.Value == "" && !exists {
+	case exists && !manage:
+		s.forbid(w, r, errSecretManage)
+		return
+	case !exists && !s.nonGuest(c):
+		s.forbid(w, r, errHostSecrets)
+		return
+	case req.Value == "" && !exists:
 		fail(w, http.StatusBadRequest, "no value")
 		return
 	}
 	sec := old
 	if !exists {
-		sec = store.Secret{Name: name, Scope: string(api.ScopeAll)}
+		sec = store.Secret{Name: name, Scope: string(api.ScopeAll), Master: s.secretMaster(c)}
 	}
 	if req.Note != nil {
 		sec.Note = strings.TrimSpace(*req.Note)
@@ -267,7 +304,7 @@ func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 	if req.Value != "" && req.Session != "" {
 		s.hintStored(c, req.Session, sec, req.Value)
 	}
-	s.replySecret(w, r, name)
+	s.replySecret(w, r, c, name)
 }
 
 // hintStored: a credential stored from session id's composer (chat/savesecret.tsx; kumo,
@@ -289,29 +326,37 @@ func (s *Server) hintStored(c caller, id string, sec store.Secret, value string)
 	}
 }
 
-func (s *Server) replySecret(w http.ResponseWriter, r *http.Request, name string) {
+func (s *Server) replySecret(w http.ResponseWriter, r *http.Request, c caller, name string) {
 	sec, err := s.st.Secret(name)
 	if err != nil {
 		s.error(w, r, err)
 		return
 	}
 	counts, last, _ := s.st.SecretUseCounts()
-	reply(w, http.StatusOK, s.secretInfo(sec, counts, last))
+	reply(w, http.StatusOK, s.secretInfo(c, sec, counts, last))
 }
 
+// deleteSecret: a person who manages it (secretRights), with its uses and roster.
 func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	err := s.st.DeleteSecret(name)
-	if errors.Is(err, store.ErrNoSecret) {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_secret", err.Error())
+	c, name := callerOf(r), r.PathValue("name")
+	if c.byAgent() || !c.Host() && !c.Web() {
+		s.forbid(w, r, errSecretManage)
 		return
 	}
-	if err != nil {
-		s.error(w, r, err)
+	if _, err := s.st.Secret(name); err != nil {
+		s.gateDone(w, r, err)
+		return
+	}
+	if _, manage := s.secretRights(c, name); !manage {
+		s.forbid(w, r, errSecretManage)
+		return
+	}
+	if err := s.st.DeleteSecret(name); err != nil {
+		s.gateDone(w, r, err)
 		return
 	}
 	s.reloadSecrets()
-	s.logf("server: %s deleted the secret %s", callerOf(r).Name, name)
+	s.logf("server: %s deleted the secret %s", c.Name, name)
 	reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -393,15 +438,18 @@ func (s *Server) useSecrets(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
+			// Not on its roster: each use is allowed by who manages it (mayAnswerSecretUse), never
+			// for the rest of the session.
 			guestApp := !s.nonGuest(c)
-			if sec.Always || guestApp || (!own && !s.vault.allowed(s, session, n)) {
+			use, _ := s.secretRights(c, n)
+			if sec.Always || guestApp || !use || (!own && !s.vault.allowed(s, session, n)) {
 				need = append(need, n)
-				always = always || sec.Always || guestApp // no "this session" for it
+				always = always || sec.Always || guestApp || !use // no "this session" for it
 			}
 		}
 	}
 	if len(need) > 0 && !s.vault.use(req.Confirm, session, need) {
-		cf := s.asks.addNeed(api.Need{Kind: api.NeedSecretUse, Secrets: need, Command: command, Always: always, Asker: c.Name, Session: session})
+		cf := s.asks.addNeed(api.Need{Kind: api.NeedSecretUse, Secrets: need, Command: command, Always: always, Asker: c.Name, Session: session, Origin: c.ID()})
 		s.logf("server: %s asks a person to use %s, need %s", c.Name, strings.Join(need, ", "), cf.ID)
 		reply(w, http.StatusAccepted, api.Pending{Need: cf})
 		return
@@ -498,9 +546,13 @@ func (v *vault) use(id, session string, names []string) bool {
 // storeAsked stores the value panel c typed for secret-set confirmation cf: the note it was asked
 // with, the scope it had (a new one: all).
 func (s *Server) storeAsked(cf api.Need, value string, c caller) error {
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
 	sec, err := s.st.Secret(cf.Name)
 	if errors.Is(err, store.ErrNoSecret) {
-		sec, err = store.Secret{Name: cf.Name, Scope: string(api.ScopeAll)}, nil
+		sec, err = store.Secret{Name: cf.Name, Scope: string(api.ScopeAll), Master: s.secretMaster(c)}, nil
+	} else if _, manage := s.secretRights(c, cf.Name); err == nil && !manage {
+		return errSecretManage
 	}
 	if err != nil {
 		return err

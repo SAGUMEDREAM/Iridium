@@ -424,7 +424,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 
 - 本机入口保留主机权限。Master 在本机范围内有全部权限。`admin` 管成员、邀请和连接，`bash` 使用主机并可进入全部组，两项可以单独授予。公网向导、成员设备和 Link 配置由 `admin` 管理。
 - `bash` 可查看全部用量、管理全部 Agent、创建应用、解绑 GitHub、设置及更新服务、操作本机对外接入。只有 `admin` 时只看自己的用量和自己邀请的 Agent。
-- 请求列表、订阅、详情与审批按请求类型判权。邀请、登录和非电脑应用配对归 `admin`，凭据、应用创建与续签、机器接入、工具和计划归 `bash`。电脑扩权仍由该电脑主人确认。
+- 请求列表、订阅、详情与审批按请求类型判权。邀请、登录和非电脑应用配对归 `admin`，应用创建与续签、机器接入、工具和计划归 `bash`，凭据按它的名单（见“凭据”）。电脑扩权仍由该电脑主人确认。
 - 按组授权时，频道移入、移出组或删除组，访问权随之变化。单独给一个频道时，在频道成员中点名该登录。全体成员和本机所有人都不算点名。
 - 名单或点名变化后，已连接的页面按新权限重新接收状态。
 
@@ -445,9 +445,9 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 - Link 上对方的人和它们的 agent：不是访客。在这条 Link 共享的组里的频道和其中的 agent 上同非访客（`nonGuestAt`），共享之外看不到；对方的访客在它那边就拦下，不经 Link。见 `docs/link.md`“Link 互信”。
 - 电脑的 TOKEN 只连 `/v1/internal/exec` 和给自己改名的 `PUT /v1/internal/exec/name`（被占 409 `name_taken`，不能用 422 `bad_name`），别的一律 403。
 - `GET /v1/internal/apps` 向本机入口、Master 和 `admin` 显示连接，便于认领或断开。只有 Computer 的主人和获该机共享的登录能使用其终端、文件和目录。Agent 按当前回合对应的登录判断。无主时无人可用。
-- 机器名 `{m}` 填 `host`、Computer 应用 ID 或提供方本机的 `link:<ID>`（不提供 `<节点>/link` 跨节点写转发）。登录 `{who}` 填 `<节点>/<登录>`。路径里的每个参数单独编码，`ir api` 可直接写斜杠。
-- Computer 主人用名单接口共享 `bash`，换主人时清空共享。新建文件夹组、批准开放命令行或目录仍由主人本人操作。
-- 自己的电脑（kumo，2026-12-02）：访客也有、也能用自己的电脑。它看见并批准新电脑的配对（`app_join` 且有 `os`；不含更新已有应用的和 Bot 的），批了就是它的；自己的电脑能放开命令行和文件夹（`grant`）、浏览和新建那边的文件夹、改名字头像、改成没有归属（不能给别人）、删除。别人的不行。它回合里的 agent 能用它自己的电脑（命令行、文件、`ir cp` 在主机和它自己的电脑之间传；kumo，2026-12-07，之前访客的 agent 不行），别人的电脑仍然不行；电脑的设置仍只有它本人能改。
+- 机器名 `{m}` 填 `host`、Computer 应用 ID、提供方本机的 `link:<ID>` 或 `secret:<凭据名>`（不提供 `<节点>/link` 跨节点写转发）。登录 `{who}` 填 `<节点>/<登录>`。路径里的每个参数单独编码，`ir api` 可直接写斜杠。
+- Computer 主人用名单接口共享（`{}` 或 `{bash}` 是使用，`{admin}` 还能管名单，`<本机>/*` 只能使用），用 `PUT machines/{m}/master` 转给别人，转后清空名单。新建文件夹组、批准开放命令行或目录仍由主人本人操作。
+- 自己的电脑（kumo，2026-12-02）：访客也有、也能用自己的电脑。它看见并批准新电脑的配对（`app_join` 且有 `os`；不含更新已有应用的和 Bot 的），批了就是它的；自己的电脑能放开命令行和文件夹（`grant`）、浏览和新建那边的文件夹、改名字头像、按名单共享、转给本机别的登录（不能改成没有归属）、删除。别人的不行。它回合里的 agent 能用它自己的电脑（命令行、文件、`ir cp` 在主机和它自己的电脑之间传；kumo，2026-12-07，之前访客的 agent 不行），别人的电脑仍然不行；电脑的设置仍只有它本人能改。
 - 身份和连接管理由本机入口或 `admin` 本人操作。Agent 可以发起审批请求，不能代为批准、授权或撤权。
 - 登录和设备（kumo，2026-12-02；`docs/web.md`“设备登录”）：
   - **签发**（`POST internal/invites`，新登录；带 `login` 是给已有登录再签发一台设备）：主机或非访客的网页登录本人；给自己（`login` 是自己）每个网页登录本人都行，访客也行（kumo，2026-12-07），由添加设备、命令行进来的设备不行（403 `added_device`），自己发的没用的最多 5 个（429 `too_many_links`）；agent 要新登录走需要，给已有登录签发一律 403。
@@ -461,7 +461,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 
 ## 需要（`Need`）
 
-等一个人决定的事，一个队列。申请（`app_join`、`login_join`、`invite`、`secret_set`、`secret_use`、`app_make`、`app_token`）内存里存 10 分钟，主机和非访客的网页登录看得到。另有：
+等一个人决定的事，一个队列。申请（`app_join`、`login_join`、`invite`、`secret_set`、`secret_use`、`app_make`、`app_token`）内存里存 10 分钟，主机和非访客的网页登录看得到（凭据的按它的名单，见“凭据”）。另有：
 
 - `ask`：会话开着的提问、审批、计划，`id` 和 `card.id` 一样（`ask:<会话>:<请求>`），带 `session`、`card`、`origin`（发起这个回合的应用或登录）。只给看得见这个会话的。用 `POST /v1/internal/button` 回答，不走 `POST /v1/internal/needs/{id}`。
 
@@ -477,16 +477,18 @@ agent 调 `ir invite`、`ir secret set` 时秘密不进它的对话：变成一�
 
 ## 凭据
 
-见 `docs/plan.md`“凭据”。表 `secrets`（名字、说明、范围、`always`（每次确认）、密文、谁存的、时间）、`secret_uses`（凭据、会话、终端、命令开头、时间）。值用 AES-256-GCM 加密，密钥 `<状态目录>/secrets.key`（0600，第一次用时生成）。名字：大写字母、数字、`_`，字母开头，≤64。
+见 `docs/plan.md`“凭据”。表 `secrets`（名字、说明、范围、`always`（每次确认）、密文、谁存的、Master、时间）、`secret_uses`（凭据、会话、终端、命令开头、时间）。值用 AES-256-GCM 加密，密钥 `<状态目录>/secrets.key`（0600，第一次用时生成）。名字：大写字母、数字、`_`，字母开头，≤64。
 
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
-| `GET /v1/internal/secrets` | → `Secrets` | 名字、说明、范围、谁存的、用量和最近 50 次使用。从不带值。主机和非访客的网页登录，和它们回合里 agent 的 `ir` |
-| `PUT /v1/internal/secrets/{name}` | `SetSecret` → `SecretInfo` | 存或换（值、说明、范围、`always`）。不带值：已有的只改说明和范围。主机和非访客的网页登录（输入框认出的密钥点“存”也走这里）；agent 调的回 202 `Pending`（需要卡片带密码框，值由点“存”的那一处交上来，见下） |
-| `DELETE /v1/internal/secrets/{name}` | → `{ok}` | 主机本人 |
+| `GET /v1/internal/secrets` | → `Secrets` | 调用者能用的（名单上的，主机看全部）：名字、说明、范围、谁存的、`master`、`manage`（调用者能不能管）、用量和这些凭据最近 50 次使用。从不带值。主机和网页登录，和它们回合里 agent 的 `ir` |
+| `PUT /v1/internal/secrets/{name}` | `SetSecret` → `SecretInfo` | 存或换（值、说明、范围、`always`）。不带值：已有的只改说明和范围。新名字：主机和非访客的网页登录，存的人成为 Master（输入框认出的密钥点“存”也走这里）；已有的：能管它的人。agent 调的回 202 `Pending`（需要卡片带密码框，值由点“存”的那一处交上来，见下） |
+| `DELETE /v1/internal/secrets/{name}` | → `{ok}` | 能管它的人本人，名单一起删 |
 | `POST /v1/internal/secrets/use` | `UseSecrets` → `SecretValues` | 只给 `ir run`，只走 unix socket：会话、名字、命令开头。查范围；要确认时回 202 `Pending`，`ir run` 等到同意后带 `confirm`（确认的 ID）再取，一个确认只能用一次。值只交给 `ir` 进程，它不打印 |
 
-- 需要里的 `secret_set`（`Need.note`、`replace`；允许时 `NeedAnswer.value` 带值，服务端存好，谁存的记点“存”的面板；回答和 `ConfirmState` 不带值）、`secret_use`（`Need.secrets`、`command`；允许 / 本会话一直允许（`NeedAnswer.forSession`）/ 拒绝，记在内存里，会话的进程停了就忘；有 `always` 的凭据不给“本会话一直允许”）。
+- 名单：机器 `secret:<名>`（`GET/PUT/DELETE machines/{m}/access[/{who}]`）。任一行能看见和使用，`{admin}` 行还能管；`<本机>/*` 是本机有 `bash` 的登录，只能使用。能管的是 Master、`admin` 行和主机。
+- 需要里的 `secret_set`（`Need.note`、`replace`；允许时 `NeedAnswer.value` 带值，服务端存好，谁存的记点“存”的面板；已有的只有能管它的人能答，新的由答的人成为 Master；回答和 `ConfirmState` 不带值）、`secret_use`（`Need.secrets`、`command`、`origin`（回合代表的登录）；允许 / 本会话一直允许（`NeedAnswer.forSession`）/ 拒绝，记在内存里，会话的进程停了就忘；有 `always` 的凭据不给“本会话一直允许”）。
+- 名单：`ir run` 查完范围，再看回合代表的登录在不在名单上。不在的发 `secret_use`（`always`），只有能管它的人能批；在的照下一条。`app_make`、`app_token` 的凭据名已有、批准的人管不了时回 409 `name_taken`。
 - 要不要确认：本机由人跑的 `ir run` 直接用；agent 的，会话不经 Iridium 开的、或开它的应用和登录还在的直接用（哪个 agent 都一样），开它的已删的要确认；`always` 的每次都确认。范围不对直接 403，不弹确认。
 - 对话记录出接口前（会话列表、会话状态、消息页、整段原文、携带状态、Satori 的消息和事件；`ir api message.list`、`ir wait` 走的就是这些），已知的值（原样、URL 编码、base64）换成 `[secret:名]`；短于 6 个字符的不换（误伤太多）。
 - `ir run` 自己起子进程（同目录、同环境，加上凭据），stdout/stderr 照转，按最长值的长度留尾巴再打码；退出码照子进程。

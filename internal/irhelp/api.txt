@@ -197,8 +197,8 @@ GET internal/quota - -> Quota  each agent's account as last read: quota windows 
 GET internal/sessions/{id}/quota?refresh - -> AgentQuota  the account a session's agent runs under where it runs (another Iridium's, asked of it, for one that Iridium runs): as GET internal/quota has it, that agent's latest; refresh=1: read now first (20 s at most); null: none read
 
 # secrets
-GET internal/secrets - -> Secrets  no values; the host and those not guests, in their turns  view=secrets.name,secrets.note,secrets.scope
-DELETE internal/secrets/{name} - -> {ok}  host only, person only
+GET internal/secrets - -> Secrets  no values; the ones the caller may use (its roster), every one for the host; in their turns too  view=secrets.name,secrets.note,secrets.scope
+DELETE internal/secrets/{name} - -> {ok}  its Master, an Admin of its roster or the host, person only
 POST internal/secrets/use {names, command, session?, confirm?} -> {values}  ir run only; socket only; may be 202 {need}
   A Satori app (a Bot) with its TOKEN as a credential, never shown to you: POST internal/apps {name, secret} --wait (# apps (admin)).
 
@@ -231,12 +231,12 @@ GET internal/link/sessions - -> WebSocket  an Iridium linked serves the sessions
 PUT internal/me/device {device} -> {device}  own device: computer|laptop|phone|none
 PUT internal/apps/{id}/profile {name?, avatar?, removeAvatar?} -> EndpointInfo  an app's name, avatar; not a guest (a computer's: its owner too)
 PUT internal/apps/{id}/device {device} -> {device}  a browser's or the host's device (an app has none); not a guest
-GET internal/machines/{m}/access - -> MachineAccess the grants for host, a Computer app ID, or link:<ID> (members see their own grant)
-PUT internal/machines/{m}/access/{who} {admin?, bash?, all?, guilds?} -> MachineMember replace a host or Link grant for <node>/<login> in person. Personal computers have one owner
+GET internal/machines/{m}/access - -> MachineAccess the grants for host, a Computer app ID, link:<ID> or secret:<NAME> (members see their own grant)
+PUT internal/machines/{m}/access/{who} {admin?, bash?, all?, guilds?} -> MachineMember replace a grant for <node>/<login> in person. A Computer's or credential's row is use, admin also manages its roster; <node>/* is use only
 DELETE internal/machines/{m}/access/{who} - -> {ok} remove a grant, in person
-PUT internal/machines/{m}/master {who} -> {ok} assign the Master of host in person at this machine. Links and personal computers have no assignable Master
+PUT internal/machines/{m}/master {who} -> {ok} the host's Master, in person at this machine; a Computer's, by its Master (its roster cleared). Links and credentials have none to assign
 PUT internal/apps/{id}/sync {on} -> Settings  同步更新 with linked Iridium {id} on or off, on both sides (asked of it first; on: 409 not reached, neither changed; off: this side's half anyway); not a guest
-PUT internal/apps/{id}/owner {login?, clear?} -> {ok}  personal computers stay with the login used to connect them. Transferring or clearing ownership is unsupported
+PUT internal/apps/{id}/owner {login} -> {ok}  give a computer to another login (its Master in person; its roster is cleared). As PUT machines/{id}/master
 GET internal/joined - -> Joined[]  this computer as a computer of other Iridiums: each one's address, whether connected, else what its join last said (配对码 ABC-DEF: a person there checks it and allows); not a guest  view=host,connected,status
 POST internal/joined {address} -> Joined  join this computer to the Iridium at address, as a computer there (files and command lines for its owner there): it pairs by a card with a code, which a person there allows; an agent gets 202 {need}: --wait for a person here to allow it, then GET internal/joined for the code and the state. A person joins without a card by the line that Iridium's page gives (设置 › 你 › 添加电脑)
 DELETE internal/joined/{host} - -> {ok}  take this computer out of that Iridium (its host, as GET internal/joined says it); an agent gets 202 {need}: --wait

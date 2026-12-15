@@ -11,7 +11,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // The needs queue beyond the applications (k_glossary "需要"; draft 二「消息」): every session's
@@ -108,7 +110,9 @@ func needRefusal(c caller, n api.Need) error {
 	switch n.Kind {
 	case api.NeedComputerGrant:
 		return errNotOwner.Doing("handling a computer access request")
-	case api.NeedSecretSet, api.NeedSecretUse, api.NeedAppMake, api.NeedAppToken, api.NeedComputerJoin, api.NeedComputerLeave:
+	case api.NeedSecretSet, api.NeedSecretUse:
+		return &access.Denied{Need: access.NeedRule, Rule: "the credential's Master or an Admin of its roster, or for a new one an administrator with Bash, in person"}
+	case api.NeedAppMake, api.NeedAppToken, api.NeedComputerJoin, api.NeedComputerLeave:
 		return &access.Denied{Need: access.NeedBash, Rule: "ask a qualified administrator to handle this request in person"}
 	case api.NeedLinkBind:
 		return &access.Denied{Need: access.NeedPerson, Rule: "use the login receiving this binding request"}
@@ -126,7 +130,11 @@ func (s *Server) mayHandleNeed(c caller, n api.Need) bool {
 		return s.panel(c)
 	case api.NeedLinkBind:
 		return webPerson(c) && n.Bind != nil && c.ID() == n.Bind.Here
-	case api.NeedSecretSet, api.NeedSecretUse, api.NeedAppMake, api.NeedAppToken, api.NeedComputerJoin, api.NeedComputerLeave:
+	case api.NeedSecretSet:
+		return s.mayAnswerSecretSet(c, n.Name)
+	case api.NeedSecretUse:
+		return s.mayAnswerSecretUse(c, n)
+	case api.NeedAppMake, api.NeedAppToken, api.NeedComputerJoin, api.NeedComputerLeave:
 		return s.bashUser(c)
 	case "":
 		return s.panel(c) || s.bashUser(c)
@@ -222,4 +230,41 @@ func (s *Server) listNeeds(w http.ResponseWriter, r *http.Request) {
 	n := s.asks.everything()
 	n.Pending = s.needsFor(c, n.Pending)
 	reply(w, http.StatusOK, n)
+}
+
+// mayAnswerSecretSet: c, a person, may store credential name as asked: one there, who manages it;
+// a new one, one not a guest (its Master then).
+func (s *Server) mayAnswerSecretSet(c caller, name string) bool {
+	if c.byAgent() {
+		return false
+	}
+	if _, err := s.st.Secret(name); err == nil {
+		_, manage := s.secretRights(c, name)
+		return manage
+	}
+	return s.bashUser(c)
+}
+
+// mayAnswerSecretUse: c, a person, may allow secret-use need n: for each credential, who manages
+// it; one not a guest on its roster too when the turn's login (n.Origin) is on it.
+func (s *Server) mayAnswerSecretUse(c caller, n api.Need) bool {
+	if c.byAgent() {
+		return false
+	}
+	for _, name := range n.Secrets {
+		use, manage := s.secretRights(c, name)
+		if !manage && !(use && s.bashUser(c) && s.originUses(n.Origin, name)) {
+			return false
+		}
+	}
+	return true
+}
+
+// originUses: the turn's login origin (an ID) is on credential name's roster.
+func (s *Server) originUses(origin, name string) bool {
+	if origin == gate.HostID {
+		return true
+	}
+	app, login, ok := ident.Login(origin)
+	return ok && s.can(s.identity(app, login, ""), store.SecretMachine(name)).Bash
 }

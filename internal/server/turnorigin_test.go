@@ -84,7 +84,14 @@ func TestSelfBegunGoesOnWithTheTurn(t *testing.T) {
 	begin("")
 	o, ok = s.actsAs(id)
 	is("background turn while another input is queued", o, ok, b)
-	l.want(403, "agent-in:"+id, "GET", "/v1/internal/secrets", nil, nil)
+	// A credential every login with host bash uses: alice's, not bob's.
+	l.want(200, "socket", "PUT", "/v1/internal/secrets/LENT", api.SetSecret{Value: "lent-fixture-value"}, nil)
+	l.want(200, "socket", "PUT", grantPath("secret:LENT", s.self+"/*"), api.MachineGrant{}, nil)
+	var listed api.Secrets
+	l.want(200, "agent-in:"+id, "GET", "/v1/internal/secrets", nil, &listed)
+	if len(listed.Secrets) != 0 {
+		t.Fatalf("a guest's turn lent another's credentials: %+v", listed.Secrets)
+	}
 	s.unnoteInput(queued)
 	end()
 	o, ok = s.selfBegun(id)

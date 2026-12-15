@@ -237,8 +237,8 @@ func TestTerminalAtAComputer(t *testing.T) {
 	if _, err := l.s.gate().SetOwner(pc, kumoMe.Login); err != nil {
 		t.Fatal(err)
 	}
-	// Personal computers are locked to their single owner: owner transfer via API is rejected.
-	l.want(400, "socket", "PUT", "/v1/internal/apps/pc/owner", api.SetOwner{Login: "kumo"}, nil)
+	// Given away by its owner alone.
+	l.want(403, "socket", "PUT", "/v1/internal/apps/pc/owner", api.SetOwner{Login: "kumo"}, nil)
 
 	var sc api.TermScreen
 	sc = api.TermScreen{}
@@ -273,14 +273,11 @@ func TestTerminalAtAComputer(t *testing.T) {
 	}
 	p, _ := dialTerm(t, l.base, id, own)
 	p.until("go on? ")
-	// Personal computers cannot be shared with another login; non-owners cannot attach or open shells.
+	// Not shared: another login neither attaches nor opens a shell. Shared with it, its page
+	// draws it too; unshared, that socket ends at once, its owner's goes on.
 	var friend api.Me
 	if code := otae.do("GET", "/v1/internal/me", nil, &friend); code != 200 {
 		t.Fatalf("otae: %d", code)
-	}
-	users := grantPath(pc, friend.ID)
-	if code := kumo.do("PUT", users, api.MachineGrant{Bash: true}, nil); code != 400 {
-		t.Fatalf("share: %d, want 400", code)
 	}
 	theirs := *own
 	theirs.HTTPHeader = http.Header{"Origin": own.HTTPHeader["Origin"], "Cookie": {webapp.CookieName + "=" + otae.cookie}}
@@ -290,6 +287,38 @@ func TestTerminalAtAComputer(t *testing.T) {
 	var shell api.Term
 	if code := otae.do("POST", "/v1/internal/terms", api.NewTerm{Computer: atRef("pc")}, &shell); code != 403 {
 		t.Fatalf("non-owner shell: %d, want 403", code)
+	}
+	users := grantPath(pc, friend.ID)
+	if code := kumo.do("PUT", users, api.MachineGrant{Bash: true}, nil); code != 200 {
+		t.Fatalf("share: %d", code)
+	}
+	shared, code := dialTerm(t, l.base, id, &theirs)
+	if code != 101 {
+		t.Fatalf("shared, its socket: %d", code)
+	}
+	shared.until("go on? ")
+	if code := otae.do("POST", "/v1/internal/terms", api.NewTerm{Computer: atRef("pc")}, &shell); code != 200 {
+		t.Fatalf("shared shell: %d", code)
+	}
+	started := l.s.terms.Get(shell.ID)
+	if started == nil {
+		t.Fatal("missing shared terminal")
+	}
+	if code := kumo.do("DELETE", users, nil, nil); code != 200 {
+		t.Fatalf("unshare: %d", code)
+	}
+	end := time.After(5 * time.Second)
+	for open := true; open; {
+		select {
+		case _, open = <-shared.out:
+		case <-end:
+			t.Fatal("unshared, its socket is open still")
+		}
+	}
+	select {
+	case <-started.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("shared shell survived revocation")
 	}
 	p.typeIn("y\r")
 	if x := p.told("exit"); x["exit"] != float64(3) {

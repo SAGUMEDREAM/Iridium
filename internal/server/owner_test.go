@@ -14,9 +14,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 )
 
-// A personal computer is strictly locked to the login that paired it: only its owner sees it in
-// /v1/internal/apps, reconnecting preserves its owner, and transferring, clearing, or sharing it
-// is rejected.
+// A computer's Master is the login that paired it: only it and its roster see it in
+// /v1/internal/apps, reconnecting preserves its owner; its Master shares it on its roster and
+// gives it to another login (the roster cleared), never to no one.
 func TestDesktopComputerOwner(t *testing.T) {
 	t.Parallel()
 	l := startWith(t, func(s *Server, _ config.Config, _ string) {
@@ -122,25 +122,34 @@ func TestDesktopComputerOwner(t *testing.T) {
 		t.Fatalf("after reconnect: %q", o)
 	}
 
-	// Owner transfer, clear, and sharing are all rejected with 400.
+	// Shared on its roster: pad sees it.
 	path := "/v1/internal/apps/" + pc.App.ID
-	if code := kumo.do("PUT", "/v1/internal/machines/"+pc.App.ID+"/master", api.SetMaster{Who: padMe.ID}, nil); code != 400 {
-		t.Fatalf("master transfer: %d, want 400", code)
+	if code := kumo.do("PUT", grantPath(pc.App.ID, padMe.ID), api.MachineGrant{Bash: true}, nil); code != 200 {
+		t.Fatalf("sharing: %d", code)
 	}
-	if code := kumo.do("PUT", path+"/owner", api.SetOwner{Login: padMe.Login}, nil); code != 400 {
-		t.Fatalf("owner transfer: %d, want 400", code)
+	padApps = api.Apps{}
+	pad.do("GET", "/v1/internal/apps", nil, &padApps)
+	if !slices.ContainsFunc(padApps.Apps, func(a api.App) bool { return a.ID == pc.App.ID }) {
+		t.Fatal("shared, not listed to pad")
 	}
-	if code := kumo.do("PUT", path+"/owner", api.SetOwner{Clear: true}, nil); code != 400 {
-		t.Fatalf("owner clear: %d, want 400", code)
+	// Given away by its Master alone, never to no one; its roster cleared.
+	if code := kumo.do("PUT", path+"/owner", api.SetOwner{Clear: true}, nil); code != 422 {
+		t.Fatalf("owner clear: %d, want 422", code)
 	}
-	if code := kumo.do("PUT", grantPath(pc.App.ID, padMe.ID), api.MachineGrant{Bash: true}, nil); code != 400 {
-		t.Fatalf("owner sharing: %d, want 400", code)
+	if code := pad.do("PUT", "/v1/internal/machines/"+pc.App.ID+"/master", api.SetMaster{Who: padMe.ID}, nil); code != 403 {
+		t.Fatalf("master transfer by a roster row: %d, want 403", code)
 	}
-	if info, ok := l.s.gate().Endpoint(pc.App.ID); !ok || info.Owner != me.Login {
-		t.Fatalf("owner mutated: %+v (ok=%v)", info, ok)
+	if code := kumo.do("PUT", "/v1/internal/machines/"+pc.App.ID+"/master", api.SetMaster{Who: padMe.ID}, nil); code != 200 {
+		t.Fatalf("master transfer: %d", code)
+	}
+	if info, ok := l.s.gate().Endpoint(pc.App.ID); !ok || info.Owner != padMe.Login {
+		t.Fatalf("not given: %+v (ok=%v)", info, ok)
+	}
+	if list, err := l.s.st.AccessList(pc.App.ID); err != nil || len(list.Users) != 0 {
+		t.Fatalf("roster kept: %+v %v", list, err)
 	}
 
-	// A guest's computer is locked to that guest alone.
+	// A guest's computer is that guest's alone until shared.
 	tab := pair("tab", "pad-hash", padMe.Login)
 	run(tab, "ir-connect-py 1", "pad-hash")
 	if o := ownerFor(pad, tab.App.ID, true); o != padMe.Login {
@@ -239,12 +248,12 @@ func TestGuestOwnComputer(t *testing.T) {
 			t.Fatalf("%s %s, not pad's: %d", c.method, c.path, code)
 		}
 	}
-	// Its own: renamed, owner locked (cannot clear), removed.
+	// Its own: renamed, never no one's, removed.
 	if code := pad.do("PUT", "/v1/internal/apps/"+mine+"/profile", map[string]string{"name": "pad-pc-2"}, nil); code != 200 {
 		t.Fatalf("its own renamed: %d", code)
 	}
-	if code := pad.do("PUT", "/v1/internal/apps/"+mine+"/owner", api.SetOwner{Clear: true}, nil); code != 400 {
-		t.Fatalf("its own cleared: %d, want 400", code)
+	if code := pad.do("PUT", "/v1/internal/apps/"+mine+"/owner", api.SetOwner{Clear: true}, nil); code != 422 {
+		t.Fatalf("its own cleared: %d, want 422", code)
 	}
 	if code := pad.do("DELETE", "/v1/internal/apps/"+mine, nil, nil); code != 200 {
 		t.Fatalf("its own removed: %d", code)
@@ -254,10 +263,10 @@ func TestGuestOwnComputer(t *testing.T) {
 	}
 }
 
-// A computer is its owner's alone to use (kumo, 2026-12-04): its folders, its files, a command
-// line there are for the login that owns it and the agents of that login's turns, and for the
-// host; another login, a guest or not, and its agents are refused. A guest's own is the guest's
-// in person, never by an agent. One nobody owns is for who is no guest, as before.
+// A computer is its owner's and its roster's to use (kumo, 2026-12-04; shared again 2026-12-15):
+// its folders, its files, a command line there are for the login that owns it, those on its
+// roster, and the agents of their turns; another login, a guest or not, and its agents are
+// refused.
 func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	t.Parallel()
 	l := startWith(t, func(s *Server, _ config.Config, _ string) {
@@ -327,10 +336,6 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	if code := l.do("socket", "POST", run, api.TermRun{Computer: mac, Line: "true"}, nil); code != 403 {
 		t.Fatalf("a command line at another's by this machine's ir logged in: %d, want 403", code)
 	}
-	// Owner transfer via API is rejected; personal computers stay locked to their single owner.
-	if code := kumo.do("PUT", "/v1/internal/apps/"+mac+"/owner", api.SetOwner{Login: l.s.meID()}, nil); code != 400 {
-		t.Fatalf("owner transfer: %d, want 400", code)
-	}
 	for who, b := range map[string]*browser{"another login": otae, "a guest": pad} {
 		if code := b.do("POST", run, api.TermRun{Computer: mac, Line: "true"}, nil); code != 403 {
 			t.Fatalf("a command line there by %s on the page: %d, want 403", who, code)
@@ -367,24 +372,54 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 		t.Fatal("another places a session there")
 	}
 
-	// Sharing personal computers is forbidden; non-owners cannot see or use them.
-	usersPath := grantPath(mac, guest.ID)
-	setUsers := api.MachineGrant{Bash: true}
-	if code := kumo.do("PUT", usersPath, setUsers, nil); code != 400 {
-		t.Fatalf("share: %d, want 400", code)
-	}
-	if code := pad.do("POST", run, api.TermRun{Computer: mac, Line: "true"}, nil); code != 403 {
-		t.Fatalf("non-owner terminal: %d, want 403", code)
-	}
-	if l.s.seesGrant(web(guest.Login, false), api.Need{Computer: mac}) {
-		t.Fatal("non-owner can approve the computer's grants")
-	}
+	// Not shared: not seen.
 	var listed api.Apps
 	if code := pad.do("GET", "/v1/internal/apps", nil, &listed); code != 200 {
 		t.Fatalf("list computers: %d", code)
 	}
 	if slices.ContainsFunc(listed.Apps, func(a api.App) bool { return a.ID == mac }) {
 		t.Fatal("kumo's computer leaked to non-owner pad")
+	}
+	// Shared on its roster: a row uses it, a guest too, and its turns' agents; it does not
+	// approve its grants (its Master's). A row of another is not the Master's to give Admin
+	// on everyone.
+	folders := uses[0]
+	if code := pad.do("PUT", grantPath(mac, guest.ID), api.MachineGrant{Bash: true}, nil); code != 403 {
+		t.Fatalf("share by one not on it: %d, want 403", code)
+	}
+	if code := kumo.do("PUT", grantPath(mac, guest.ID), api.MachineGrant{Bash: true}, nil); code != 200 {
+		t.Fatalf("share: %d", code)
+	}
+	if code := pad.do(folders.method, folders.path, nil, nil); code != 200 {
+		t.Fatalf("shared, used by pad: %d", code)
+	}
+	if err := l.s.usesComputer(web(guest.Login, true), mac); err != nil {
+		t.Fatalf("shared, an agent of pad's turn: %v", err)
+	}
+	if l.s.seesGrant(web(guest.Login, false), api.Need{Computer: mac}) {
+		t.Fatal("a roster row approves the computer's grants")
+	}
+	// Everyone here: the logins with host bash (otae), not the guest by it.
+	if code := kumo.do("PUT", grantPath(mac, l.s.self+"/*"), api.MachineGrant{Admin: true, Bash: true}, nil); code != 403 {
+		t.Fatalf("Admin to everyone: %d, want 403", code)
+	}
+	if code := kumo.do("PUT", grantPath(mac, l.s.self+"/*"), api.MachineGrant{Bash: true}, nil); code != 200 {
+		t.Fatalf("share with everyone: %d", code)
+	}
+	if code := otae.do(folders.method, folders.path, nil, nil); code != 200 {
+		t.Fatalf("everyone here, used by otae: %d", code)
+	}
+	if code := kumo.do("DELETE", grantPath(mac, guest.ID), nil, nil); code != 200 {
+		t.Fatalf("unshare: %d", code)
+	}
+	if code := pad.do(folders.method, folders.path, nil, nil); code != 403 {
+		t.Fatalf("a guest by everyone here: %d, want 403", code)
+	}
+	if code := kumo.do("DELETE", grantPath(mac, l.s.self+"/*"), nil, nil); code != 200 {
+		t.Fatalf("unshare everyone: %d", code)
+	}
+	if code := otae.do(folders.method, folders.path, nil, nil); code != 403 {
+		t.Fatalf("unshared, used by otae: %d, want 403", code)
 	}
 
 	// A guest's own personal computer: usable by the guest and its turn agents alone.
@@ -429,7 +464,11 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	if err := l.s.usesComputer(web(me.Login, true), padMac); err == nil {
 		t.Fatal("an agent of another's turn uses a guest's computer")
 	}
-	if code := pad.do("PUT", grantPath(padMac, other.ID), setUsers, nil); code != 400 {
-		t.Fatalf("guest owner sharing: %d, want 400", code)
+	// A guest shares its own as any owner does.
+	if code := pad.do("PUT", grantPath(padMac, other.ID), api.MachineGrant{Bash: true}, nil); code != 200 {
+		t.Fatalf("guest owner sharing: %d", code)
+	}
+	if code := otae.do("GET", "/v1/internal/folders?path="+url.QueryEscape(atComputer(padMac, "~")), nil, nil); code != 200 {
+		t.Fatalf("a guest's own, shared: %d", code)
 	}
 }

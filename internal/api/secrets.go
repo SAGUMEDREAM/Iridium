@@ -16,8 +16,13 @@ type SecretInfo struct {
 	Scope      SecretScope `json:"scope"`
 	Workspaces []int64     `json:"workspaces"` // scope workspaces: which
 	// Always: every use is confirmed on a panel.
-	Always    bool       `json:"always,omitempty"`
-	By        string     `json:"by,omitempty"` // the terminal that stored it, by name
+	Always bool   `json:"always,omitempty"`
+	By     string `json:"by,omitempty"` // the terminal that stored it, by name
+	// Master: "<node>/<login>" of who stored it first ("" none); its roster is the machine
+	// "secret:<name>" (GET machines/{m}/access). Manage: the caller may replace, change or delete
+	// it and edit its roster (its Master, an Admin row, the host's own entry).
+	Master    string     `json:"master"`
+	Manage    bool       `json:"manage"`
 	CreatedAt int64      `json:"createdAt"`
 	UpdatedAt int64      `json:"updatedAt"`
 	Uses      int        `json:"uses"`

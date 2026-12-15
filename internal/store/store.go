@@ -699,6 +699,9 @@ var schema = []string{
 	bindsSchema,
 	// 97: a role card's folder (docs/channels.md "角色"): "" none, else one or two segments by "/".
 	`ALTER TABLE roles ADD COLUMN folder TEXT NOT NULL DEFAULT '';`,
+	// 98: a credential's Master (docs/access.md): "<node>/<login>" of who stored it first; its
+	// roster is the access rows of machine "secret:<name>". Filled by the upgrade 0.3.0-secret-access.
+	`ALTER TABLE secrets ADD COLUMN master TEXT NOT NULL DEFAULT '';`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
