@@ -1018,12 +1018,21 @@ type Channel struct {
 	Created int64
 	// NamedBy: who last gave it its name (agent:<session>, or a person's ID); "" not known.
 	NamedBy string
-	// Need: one-line "needs you" note when an agent stopped with a request unfinished; "" none.
-	Need string
-	// NeedFor: member IDs whom Need targets (trigger + speakers since the previous mark); empty unscoped.
-	NeedFor []string
+	// Needs: its "needs you" marks, newest first: one per setter.
+	Needs []ChannelNeed
 	// NeedSeq: channel end seq at the last explicit mark/done; kept across user-reply auto-clear.
 	NeedSeq int64
+}
+
+// ChannelNeed is a channel's one-line "needs you" note, when an agent stopped with a request
+// unfinished: By the session whose turn set it ("" a person's, or one from before 0.3.0); For the
+// member IDs it targets (trigger + speakers since the previous mark), empty unscoped; Seq the
+// channel's end when it was set.
+type ChannelNeed struct {
+	By   string
+	Need string
+	For  []string
+	Seq  int64
 }
 
 // PutChannel writes c, in place of the one with its id.
@@ -1031,21 +1040,54 @@ func (s *Store) PutChannel(c Channel) error {
 	if c.Created == 0 {
 		c.Created = now()
 	}
-	needFor := ""
-	if len(c.NeedFor) > 0 {
-		if b, err := json.Marshal(c.NeedFor); err == nil {
-			needFor = string(b)
+	return s.Tx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO channels (id, name, cwd, machine, creator, created_at, named_by, need_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET name = excluded.name, cwd = excluded.cwd, machine = excluded.machine, named_by = excluded.named_by, need_seq = excluded.need_seq`,
+			c.ID, c.Name, c.Cwd, c.Machine, c.Creator, c.Created, c.NamedBy, c.NeedSeq); err != nil {
+			return err
 		}
-	}
-	_, err := s.db.Exec(`INSERT INTO channels (id, name, cwd, machine, creator, created_at, named_by, need, need_for, need_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET name = excluded.name, cwd = excluded.cwd, machine = excluded.machine, named_by = excluded.named_by, need = excluded.need, need_for = excluded.need_for, need_seq = excluded.need_seq`,
-		c.ID, c.Name, c.Cwd, c.Machine, c.Creator, c.Created, c.NamedBy, c.Need, needFor, c.NeedSeq)
-	return err
+		if _, err := tx.Exec(`DELETE FROM channel_needs WHERE channel = ?`, c.ID); err != nil {
+			return err
+		}
+		// Newest first, as rowid keeps them among one seq (Channels).
+		for _, n := range c.Needs {
+			needFor := ""
+			if len(n.For) > 0 {
+				b, _ := json.Marshal(n.For)
+				needFor = string(b)
+			}
+			if _, err := tx.Exec(`INSERT INTO channel_needs (channel, by, need, need_for, seq) VALUES (?, ?, ?, ?, ?)`, c.ID, n.By, n.Need, needFor, n.Seq); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // Channels are the channels of their own, oldest first.
 func (s *Store) Channels() ([]Channel, error) {
-	rows, err := s.db.Query(`SELECT id, name, cwd, machine, creator, created_at, named_by, need, need_for, need_seq FROM channels ORDER BY created_at, rowid`)
+	needs := map[string][]ChannelNeed{}
+	nrows, err := s.db.Query(`SELECT channel, by, need, need_for, seq FROM channel_needs ORDER BY channel, seq DESC, rowid`)
+	if err != nil {
+		return nil, err
+	}
+	for nrows.Next() {
+		var ch, needFor string
+		var n ChannelNeed
+		if err := nrows.Scan(&ch, &n.By, &n.Need, &needFor, &n.Seq); err != nil {
+			nrows.Close()
+			return nil, err
+		}
+		if needFor != "" {
+			_ = json.Unmarshal([]byte(needFor), &n.For)
+		}
+		needs[ch] = append(needs[ch], n)
+	}
+	nrows.Close()
+	if err := nrows.Err(); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(`SELECT id, name, cwd, machine, creator, created_at, named_by, need_seq FROM channels ORDER BY created_at, rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -1053,13 +1095,10 @@ func (s *Store) Channels() ([]Channel, error) {
 	var out []Channel
 	for rows.Next() {
 		var c Channel
-		var needFor string
-		if err := rows.Scan(&c.ID, &c.Name, &c.Cwd, &c.Machine, &c.Creator, &c.Created, &c.NamedBy, &c.Need, &needFor, &c.NeedSeq); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Cwd, &c.Machine, &c.Creator, &c.Created, &c.NamedBy, &c.NeedSeq); err != nil {
 			return nil, err
 		}
-		if needFor != "" {
-			_ = json.Unmarshal([]byte(needFor), &c.NeedFor)
-		}
+		c.Needs = needs[c.ID]
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -1125,6 +1164,9 @@ func (s *Store) ChannelTouched(channel string) int64 {
 // DeleteChannel removes channel id's row and its members; what was said in it stays.
 func (s *Store) DeleteChannel(id string) error {
 	if _, err := s.db.Exec(`DELETE FROM channel_members WHERE channel = ?`, id); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`DELETE FROM channel_needs WHERE channel = ?`, id); err != nil {
 		return err
 	}
 	_, err := s.db.Exec(`DELETE FROM channels WHERE id = ?`, id)

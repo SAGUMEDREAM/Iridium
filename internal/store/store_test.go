@@ -51,7 +51,7 @@ func TestSchemaAndWAL(t *testing.T) {
 	s2.Close()
 	// A database from a newer binary is refused.
 	db, _ := sql.Open("sqlite", path)
-	db.Exec(`PRAGMA user_version = 99`)
+	db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, len(schema)+1))
 	db.Close()
 	if _, err := Open(path); err == nil {
 		t.Fatal("opened a newer schema")

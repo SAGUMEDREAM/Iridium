@@ -1716,6 +1716,7 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 					d.Needs = ""
 					d.NeedsFor = nil
 					d.NeedsNames = nil
+					d.NeedsMore = nil
 				}
 				d.UpdatedAt = max(d.UpdatedAt, m.CreatedAt)
 				n.Channels[i].Data = &d

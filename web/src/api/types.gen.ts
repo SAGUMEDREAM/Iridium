@@ -206,6 +206,11 @@ export interface Session {
    */
   needsNames?: string[];
   /**
+   * NeedsMore: a channel's other marks, newest first (one per agent that set one; Needs is the
+   * newest). Each viewer sees the newest that targets it, else Needs (NeedOf).
+   */
+  needsMore?: ChannelNeed[];
+  /**
    * Workflow: the run a workflow's agent is of (Claude's subagents/workflows/<run>/), the
    * workflow's name and the agent's phase in it, as far as they are known.
    */
@@ -234,6 +239,15 @@ export interface Session {
    * in no group, and not listed unless Own or hung under its launcher.
    */
   loose?: boolean;
+}
+/**
+ * ChannelNeed is one of a channel's "needs you" marks (Session.NeedsMore): its note, the member
+ * IDs it targets (none: everyone) and their names.
+ */
+export interface ChannelNeed {
+  needs: string;
+  needsFor?: string[];
+  needsNames?: string[];
 }
 /**
  * LastSaid is the last thing said in a session, on one line, at most 200 characters.

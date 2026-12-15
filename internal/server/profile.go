@@ -349,11 +349,11 @@ func (s *Server) agentProfile(ctx context.Context, id string) api.Profile {
 // channelProfile is the card of channel ch: its name and its own face.
 func (s *Server) channelProfile(ch string) api.Profile {
 	out := api.Profile{ID: ch, Kind: api.CardKindChannel, Name: s.channelName(ch)}
-	if c, ok := s.ch.Channel(ch); ok {
-		out.Need = c.Need
-		if c.Need != "" && len(c.NeedFor) > 0 {
-			out.NeedFor = c.NeedFor
-			out.NeedNames = s.needNamesOf(ch, c.NeedFor)
+	if c, ok := s.ch.Channel(ch); ok && len(c.Needs) > 0 { // its newest mark
+		out.Need = c.Needs[0].Need
+		if len(c.Needs[0].For) > 0 {
+			out.NeedFor = c.Needs[0].For
+			out.NeedNames = s.needNamesOf(ch, out.NeedFor)
 		}
 	}
 	if _, v, ok := s.channelFace(ch); ok {
@@ -693,8 +693,9 @@ func (s *Server) patchChannel(ctx context.Context, c caller, ch string, p api.Ch
 	return nil
 }
 
-func (s *Server) setChannelNeedFor(ch string, seq int64, need string, needFor []string) error {
-	changed, err := s.ch.SetNeed(ch, need, needFor, &seq)
+// setChannelNeedFor sets or clears ch's mark of session by ("" a person's: a clear clears all).
+func (s *Server) setChannelNeedFor(ch string, seq int64, need, by string, needFor []string) error {
+	changed, err := s.ch.SetNeed(ch, need, by, needFor, &seq)
 	if err != nil {
 		return err
 	}
@@ -728,7 +729,7 @@ func (s *Server) setChannelNeed(c caller, ch, rawNeed, to string) error {
 			needFor = s.autoNeedRecipients(c, ch)
 		}
 	}
-	return s.setChannelNeedFor(ch, 0, need, needFor)
+	return s.setChannelNeedFor(ch, 0, need, cmp.Or(c.session, c.Session), needFor)
 }
 
 // resolveNeedTarget matches a target name or member ID against approved people.
@@ -780,7 +781,7 @@ func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.Stat
 	need := head(st.Need, 200)
 	var needFor []string
 	plan := relay.StatusPlan{Apply: func(seq int64) {
-		if err := s.setChannelNeedFor(ch, seq, need, needFor); err != nil {
+		if err := s.setChannelNeedFor(ch, seq, need, session, needFor); err != nil {
 			s.logf("channel %s: set turn need: %v", ch, err)
 		}
 	}}
@@ -952,7 +953,7 @@ func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.Stat
 // fallbackWaitToHuman marks ch as waiting on human recipients when an agent handoff
 // cannot be delivered (paused by hop limit or delivery error).
 func (s *Server) fallbackWaitToHuman(ch, session, rawNeed string) {
-	if chInfo, ok := s.ch.Channel(ch); ok && chInfo.Need != "" {
+	if chInfo, ok := s.ch.Channel(ch); ok && len(chInfo.Needs) > 0 {
 		return
 	}
 	if err := s.setChannelNeed(caller{session: session}, ch, rawNeed, ""); err != nil {

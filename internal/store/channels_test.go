@@ -1,6 +1,8 @@
 package store
 
 import (
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/ident"
@@ -181,5 +183,49 @@ func TestInjectionsNoCap(t *testing.T) {
 	top5, err := s.Injections("s1", 5)
 	if err != nil || len(top5) != 5 {
 		t.Fatalf("limit 5: %d %v", len(top5), err)
+	}
+}
+
+// Migration 99: a channel's mark from before becomes its row of no session's; a channel keeps one
+// mark per setter, newest first (kumo #254).
+func TestChannelNeedRows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "iridium.db")
+	db := openAt(t, path, 98)
+	if _, err := db.Exec(`INSERT INTO channels (id, name, cwd, machine, creator, created_at, named_by, need, need_for, need_seq)
+		VALUES ('c1', 'c', '', '', '', 1, '', '等 kumo 确认', '["n/kumo"]', 241), ('c2', 'd', '', '', '', 2, '', '', '', 7)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	cs, err := s.Channels()
+	if err != nil || len(cs) != 2 {
+		t.Fatalf("channels: %+v %v", cs, err)
+	}
+	if n := cs[0].Needs; len(n) != 1 || n[0].By != "" || n[0].Need != "等 kumo 确认" || !slices.Equal(n[0].For, []string{"n/kumo"}) || n[0].Seq != 241 || cs[0].NeedSeq != 241 {
+		t.Fatalf("c1 migrated: %+v", cs[0])
+	}
+	if len(cs[1].Needs) != 0 || cs[1].NeedSeq != 7 {
+		t.Fatalf("c2 migrated: %+v", cs[1])
+	}
+	c := cs[0]
+	c.Needs = []ChannelNeed{{By: "s-b", Need: "等 Seita 改完", For: []string{"n/agent:s-a"}, Seq: 252}, c.Needs[0], {By: "s-c", Need: "看一下", Seq: 241}}
+	if err := s.PutChannel(c); err != nil {
+		t.Fatal(err)
+	}
+	cs, _ = s.Channels()
+	if n := cs[0].Needs; len(n) != 3 || n[0].By != "s-b" || n[1].By != "" || n[2].By != "s-c" {
+		t.Fatalf("rows, newest first: %+v", n)
+	}
+	if err := s.DeleteChannel("c1"); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	s.db.QueryRow(`SELECT COUNT(*) FROM channel_needs`).Scan(&left)
+	if left != 0 {
+		t.Fatalf("rows of a deleted channel: %d", left)
 	}
 }

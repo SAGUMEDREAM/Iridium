@@ -5,6 +5,8 @@ package api
 
 //go:generate go run github.com/gzuidhof/tygo@v0.2.21 generate --config ../../tygo.yaml
 
+import "slices"
+
 // Agent is the kind of agent: claude, codex, pi, dsh, agy (Antigravity CLI).
 type Agent string
 
@@ -165,6 +167,9 @@ type Session struct {
 	NeedsFor []string `json:"needsFor,omitempty"`
 	// NeedsNames: display names of NeedsFor, so non-targets see who is needed without turning amber.
 	NeedsNames []string `json:"needsNames,omitempty"`
+	// NeedsMore: a channel's other marks, newest first (one per agent that set one; Needs is the
+	// newest). Each viewer sees the newest that targets it, else Needs (NeedOf).
+	NeedsMore []ChannelNeed `json:"needsMore,omitempty"`
 	// Workflow: the run a workflow's agent is of (Claude's subagents/workflows/<run>/), the
 	// workflow's name and the agent's phase in it, as far as they are known.
 	Workflow  *SessionWorkflow `json:"workflow,omitempty"`
@@ -186,23 +191,39 @@ type Session struct {
 	Loose bool `json:"loose,omitempty"`
 }
 
-// NeedsTarget reports whether member is targeted by s's channel need (true when unscoped).
-func (s Session) NeedsTarget(member string) bool {
-	if !s.Channel || s.Needs == "" {
-		return false
+// ChannelNeed is one of a channel's "needs you" marks (Session.NeedsMore): its note, the member
+// IDs it targets (none: everyone) and their names.
+type ChannelNeed struct {
+	Needs      string   `json:"needs"`
+	NeedsFor   []string `json:"needsFor,omitempty"`
+	NeedsNames []string `json:"needsNames,omitempty"`
+}
+
+// targets: n targets member (true when unscoped).
+func (n ChannelNeed) targets(member string) bool {
+	return len(n.NeedsFor) == 0 || member != "" && slices.Contains(n.NeedsFor, member)
+}
+
+// NeedOf is the mark member sees of s (web/src/ui.tsx needOf): the newest that targets it (me),
+// else the newest; none: Needs "".
+func (s Session) NeedOf(member string) (n ChannelNeed, me bool) {
+	if s.Needs == "" {
+		return ChannelNeed{}, false
 	}
-	if len(s.NeedsFor) == 0 {
-		return true
-	}
-	if member == "" {
-		return false
-	}
-	for _, id := range s.NeedsFor {
-		if id == member {
-			return true
+	first := ChannelNeed{Needs: s.Needs, NeedsFor: s.NeedsFor, NeedsNames: s.NeedsNames}
+	for _, x := range append([]ChannelNeed{first}, s.NeedsMore...) {
+		if x.targets(member) {
+			return x, true
 		}
 	}
-	return false
+	return first, false
+}
+
+// NeedsTarget reports whether member is targeted by one of s's channel needs (true when one is
+// unscoped).
+func (s Session) NeedsTarget(member string) bool {
+	_, me := s.NeedOf(member)
+	return s.Channel && me
 }
 
 // LampFor is s's lamp as member sees it (web/src/ui.tsx lampOf): elsewhere with a need waits;
@@ -232,7 +253,7 @@ func (s Session) Lamp() Status {
 	if s.Status == StatusElsewhere && s.Needs != "" {
 		return StatusWaiting
 	}
-	if s.Channel && s.Needs != "" && len(s.NeedsFor) == 0 {
+	if s.Channel && s.NeedsTarget("") {
 		return StatusWaiting
 	}
 	return s.goesOn()

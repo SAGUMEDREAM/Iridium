@@ -406,20 +406,18 @@ func (s *Service) Update(id string, name *string, by string, cwd *string) error 
 	return s.st.PutChannel(c)
 }
 
-// SetNeed sets or clears a channel's one-line "needs you" note and its scoped target members.
-// replySeq identifies a reply being finalized, 0 marks a new action. A nil
-// replySeq clears the need on a user message without advancing NeedSeq.
-func (s *Service) SetNeed(id, need string, needFor []string, replySeq *int64) (bool, error) {
+// SetNeed sets or clears a channel's "needs you" mark of by (the session whose turn says it; ""
+// a person) and its scoped target members. A channel keeps one mark per setter, newest first: a
+// turn adds, replaces or removes its own alone (kumo #254: another agent's turn replaced or
+// cleared the one on kumo); a person's clear ("" by "") clears them all. replySeq identifies a
+// reply being finalized, 0 marks a new action. A nil replySeq clears on a user message without
+// advancing NeedSeq. changed: what shows changed.
+func (s *Service) SetNeed(id, need, by string, needFor []string, replySeq *int64) (bool, error) {
 	// Serialize the sequence check and write with the user message's auto-clear.
 	defer s.lock(id)()
 	c, ok := s.Channel(id)
 	if !ok {
 		return false, ErrChannel
-	}
-	if need == "" {
-		needFor = nil
-	} else {
-		needFor = slices.Clone(needFor)
 	}
 	nextSeq := c.NeedSeq
 	if replySeq != nil {
@@ -428,17 +426,30 @@ func (s *Service) SetNeed(id, need string, needFor []string, replySeq *int64) (b
 			return false, nil
 		}
 	}
-	visibleChanged := c.Need != need || !slices.Equal(c.NeedFor, needFor)
-	if !visibleChanged && c.NeedSeq == nextSeq {
+	all := need == "" && by == ""
+	needs := slices.DeleteFunc(slices.Clone(c.Needs), func(n store.ChannelNeed) bool { return all || n.By == by })
+	if need != "" {
+		needs = append([]store.ChannelNeed{{By: by, Need: need, For: slices.Clone(needFor), Seq: nextSeq}}, needs...)
+	}
+	shown := func(l []store.ChannelNeed) []string {
+		var out []string
+		for _, n := range l {
+			out = append(out, n.Need+"\x00"+strings.Join(n.For, ","))
+		}
+		return out
+	}
+	changed := !slices.Equal(shown(c.Needs), shown(needs))
+	same := slices.EqualFunc(c.Needs, needs, func(a, b store.ChannelNeed) bool {
+		return a.By == b.By && a.Need == b.Need && slices.Equal(a.For, b.For)
+	})
+	if same && c.NeedSeq == nextSeq {
 		return false, nil
 	}
-	c.Need = need
-	c.NeedFor = needFor
-	c.NeedSeq = nextSeq
-	if visibleChanged {
+	c.Needs, c.NeedSeq = needs, nextSeq
+	if changed {
 		defer s.changed()
 	}
-	return visibleChanged, s.st.PutChannel(c)
+	return changed, s.st.PutChannel(c)
 }
 
 // Remove takes a channel away, its members with it; what was said in it stays.

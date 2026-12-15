@@ -38,7 +38,7 @@ import { errText, toast } from "./toast";
 import { saveAsRole } from "./roles";
 import { canUseAll, canUseHost, useApps, useMachines, useMe, useSaidLine, useHostAccess, useUpdate } from "./data";
 import { jeb } from "./fun";
-import { agentName, ago, Avatar, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needForMe, own, sessionStatusText, statusText, TerminalIcon, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, MENU_ROW, PopSurface } from "./ui";
+import { agentName, ago, Avatar, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needOf, own, sessionStatusText, statusText, TerminalIcon, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, MENU_ROW, PopSurface } from "./ui";
 import { AppLead, AppName } from "./appkey";
 import { change, clearChannelNeed, isMaking, MAKING, moveChannel, patchSessions, wasFlip } from "./pending";
 import { clearFavorites, inOpenFavorites, isFavorite, keepFavoriteRows, keptFavoriteRow, placeFavorite, setFavorite, setFavoritesColor, setFavoritesName, useFavorites, useFavoritesColor, useFavoritesName } from "./favorites";
@@ -1901,7 +1901,8 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
   // (ChannelAgent.status), this Iridium's and another's alike.
   const me = useMe().data;
   const viewer = me ? (me.login ? me.id : me.app ? `${me.app}/*` : undefined) : undefined;
-  const myNeed = needForMe(s, viewer);
+  const { need: shownNeed, me: needsMe } = needOf(s, viewer);
+  const myNeed = !!s.channel && needsMe;
   const ownLamp = lampOf(s, viewer);
   const base = useCarriedPick<LiveLamps, Status>(selected && !far && ags?.length ? "liveLamps" : null, (live) => {
     const lamps = memberLamps(s.id, ags ?? [], live);
@@ -2134,12 +2135,12 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
             {myNeed ? (
               <span className="inline-flex min-w-0 items-center gap-1 text-ink-2">
                 <CornerDownRight size={11} className="shrink-0 text-ink-4" aria-hidden />
-                <span className="truncate">{s.needs}</span>
+                <span className="truncate">{shownNeed.needs}</span>
               </span>
             ) : (
               <span className="inline-flex min-w-0 items-center gap-1 text-ink-3">
                 <CornerDownRight size={11} className="shrink-0 text-ink-4" aria-hidden />
-                <span className="truncate">{s.needsNames?.length ? t("status.needsWho", { who: s.needsNames.join("、"), text: s.needs }) : s.needs}</span>
+                <span className="truncate">{shownNeed.needsNames?.length ? t("status.needsWho", { who: shownNeed.needsNames.join("、"), text: shownNeed.needs }) : shownNeed.needs}</span>
               </span>
             )}
           </>
