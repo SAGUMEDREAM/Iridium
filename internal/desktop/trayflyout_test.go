@@ -3,8 +3,33 @@ package desktop
 import (
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/kumoSleeping/iridium/internal/api"
 )
+
+func TestTrayFlyoutPos(t *testing.T) {
+	bottom := mygo.Rectangle{Width: 1920, Height: 1040}
+	for _, tc := range []struct {
+		name string
+		wa   mygo.Rectangle
+		pt   mygo.Point
+		want mygo.Point
+	}{
+		{"bottom taskbar", bottom, mygo.Point{X: 1400, Y: 1060}, mygo.Point{X: 1240, Y: 788}},
+		{"right edge", bottom, mygo.Point{X: 1900, Y: 1060}, mygo.Point{X: 1588, Y: 788}},
+		{"tray overflow", bottom, mygo.Point{X: 1520, Y: 894}, mygo.Point{X: 1360, Y: 646}},
+		{"near top", bottom, mygo.Point{X: 800, Y: 200}, mygo.Point{X: 640, Y: 208}},
+		{"top taskbar", mygo.Rectangle{Y: 40, Width: 1920, Height: 1040}, mygo.Point{X: 800, Y: 20}, mygo.Point{X: 640, Y: 52}},
+		{"left display", mygo.Rectangle{X: -1880, Y: -120, Width: 1880, Height: 1080}, mygo.Point{X: -1900, Y: 600}, mygo.Point{X: -1868, Y: 352}},
+		{"small work area", mygo.Rectangle{X: 100, Y: 60, Width: 330, Height: 250}, mygo.Point{X: 400, Y: 320}, mygo.Point{X: 105, Y: 65}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := trayFlyoutPos(tc.pt, 320, 240, tc.wa); got != tc.want {
+				t.Errorf("trayFlyoutPos = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestBuildTrayPanelAndFlyoutOpts(t *testing.T) {
 	c := Config{

@@ -240,26 +240,35 @@ func (u *ui) showTrayPanel(t *mygo.Tray) {
 	}
 }
 
-// placeAt puts w with its bottom-right corner at pt, as a menu opens up and to the left of the
-// pointer on a taskbar at the bottom right; kept in the work area of pt's display, and off pt where
-// that pushes it over (a taskbar at the top or the left: below or right of it).
+// placeAt centers the Windows tray panel above the click on the pointer's display.
 func placeAt(w *mygo.Window, pt mygo.Point) {
 	b := w.Bounds()
 	if b.Width <= 1 || b.Height <= 1 {
 		return
 	}
 	wa := mygo.Screen.DisplayNearestPoint(pt).WorkArea
-	x, y := pt.X-b.Width, pt.Y-b.Height
-	if x < wa.X {
-		x = pt.X
+	pos := trayFlyoutPos(pt, b.Width, b.Height, wa)
+	if pos.X != b.X || pos.Y != b.Y {
+		w.SetPosition(pos.X, pos.Y)
 	}
-	if y < wa.Y {
-		y = pt.Y
+}
+
+func trayFlyoutPos(pt mygo.Point, width, height int, wa mygo.Rectangle) mygo.Point {
+	const margin, gap = 12, 8
+	// Center on any axis too small for both margins.
+	fit := func(pos, origin, space int) int {
+		if space < 2*margin {
+			return origin + space/2
+		}
+		return max(origin+margin, min(pos, origin+space-margin))
 	}
-	x = max(wa.X, min(x, wa.X+wa.Width-b.Width))
-	y = max(wa.Y, min(y, wa.Y+wa.Height-b.Height))
-	if x != b.X || y != b.Y {
-		w.SetPosition(x, y)
+	y := pt.Y - height - gap
+	if y < wa.Y+margin {
+		y = pt.Y + gap
+	}
+	return mygo.Point{
+		X: fit(pt.X-width/2, wa.X, wa.Width-width),
+		Y: fit(y, wa.Y, wa.Height-height),
 	}
 }
 
