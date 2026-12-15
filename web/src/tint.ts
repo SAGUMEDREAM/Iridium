@@ -4,23 +4,16 @@
 // tag's is (a preset or any HEX, colors.tsx ColorDots), drawn as a slight fixed gradient, a little
 // see-through, fitted to either theme (styles.css [data-tint]). The root's data-tint, --tint and
 // --tint-on alone carry it: turning it over redraws nothing.
-import { useSyncExternalStore } from "react";
 import type { Color } from "./api/types.gen";
+import { deviceSetting } from "./devicesetting";
 import { colorVar, inkOn, isColor } from "./tagcolor";
-import { keep, kept } from "./ui";
 
 export type Tint = "ink" | "wave" | Color;
-
-const KEY = "tint";
-const subs = new Set<() => void>();
 
 /** A 颜色 as said (kept, told by the app). */
 export const isTint = (v: unknown): v is Tint => v === "ink" || v === "wave" || (typeof v === "string" && isColor(v));
 
-const read = (): Tint => {
-  const v = kept(KEY);
-  return isTint(v) ? v : "ink";
-};
+const tint = deviceSetting<Tint>("tint", (v) => (isTint(v) ? v : "ink"), "ink");
 
 const show = (t: Tint) => {
   const root = document.documentElement;
@@ -36,30 +29,21 @@ const show = (t: Tint) => {
 };
 
 /** This device's 颜色. */
-export const tintNow = read;
+export const tintNow = tint.now;
 
 /** Sets this device's 颜色, kept. */
 export function setTint(t: Tint) {
-  keep(KEY, t === "ink" ? null : t);
   show(t);
-  for (const f of subs) f();
+  tint.set(t);
 }
 
 /** 颜色 as the setting shows it. */
-export const useTint = () =>
-  useSyncExternalStore(
-    (f) => (subs.add(f), () => subs.delete(f)),
-    read,
-    () => "ink" as Tint,
-  );
+export const useTint = tint.use;
 
 /** Whenever it changes (wavehue.ts starts or stops its drift). */
-export function onTint(f: () => void) {
-  subs.add(f);
-  return () => void subs.delete(f);
-}
+export const onTint = tint.listen;
 
 /** The root as kept, at the page's start. */
 export function restoreTint() {
-  show(read());
+  show(tint.now());
 }
