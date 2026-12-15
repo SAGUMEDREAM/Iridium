@@ -675,23 +675,25 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       noSelect(false);
       end();
     };
-    // A wheel turned on, or a touchpad's two fingers pushed up, over the composer's stack: once it
-    // has gone a little way in one go, the sheet comes out, as a finger's swipe up brings it. A
-    // box with words to scroll keeps them; a pause starts the count again; after it comes out, a
-    // wheel still turning by its own momentum does nothing for a while.
+    // A wheel turned, or a touchpad's two fingers pushed, over the composer's stack: once it has
+    // gone a little way in one go, the sheet comes out, as a finger's swipe up brings it. Either
+    // way counts (a Mac with natural scrolling off sends a push up as a wheel turned back;
+    // nothing else scrolls there). A box with words to scroll keeps them; a pause starts the
+    // count again; after it comes out, a wheel still turning by its own momentum does nothing for
+    // a while.
     let spun = 0;
     let spunAt = 0;
     let calmTill = 0;
     const wheel = (e: WheelEvent) => {
-      if (now.current.open || from || e.ctrlKey || e.deltaY <= 0 || e.timeStamp < calmTill) return;
+      if (now.current.open || from || e.ctrlKey || !e.deltaY || e.timeStamp < calmTill) return;
       const el = e.target as Element | null;
       if (!el?.closest?.(`[${PULL}]`) || document.querySelector(`[${PULL}][data-asking]`) || !now.current.zone(e.clientX)) return;
       const box = el.closest("textarea");
       if (box && box.scrollTop + box.clientHeight < box.scrollHeight - 1) return;
-      if (e.timeStamp - spunAt > 250) spun = 0;
+      if (e.timeStamp - spunAt > 400) spun = 0;
       spunAt = e.timeStamp;
-      spun += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
-      if (spun < 60) return;
+      spun += Math.abs(e.deltaY) * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
+      if (spun < 40) return;
       spun = 0;
       calmTill = e.timeStamp + 700;
       now.current.setOpen(true, e.clientX);

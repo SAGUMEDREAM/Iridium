@@ -60,17 +60,25 @@ const drag = (el: Element) =>
 test("a wheel or two fingers pushed up over the composer's stack bring the sheet", () => {
   const { box, setOpen, done } = mount();
   wheel(box.querySelector(".chat")!, 200); // the conversation scrolls, nothing more
-  wheel(box.querySelector(".rim")!, -200); // the other way
   expect(setOpen).not.toHaveBeenCalled();
-  wheel(box.querySelector(".rim")!, 20);
+  wheel(box.querySelector(".rim")!, 15);
   expect(setOpen).not.toHaveBeenCalled(); // a little: not yet
-  wheel(box.querySelector(".rim")!, 25);
-  wheel(box.querySelector(".rim")!, 25);
+  wheel(box.querySelector(".rim")!, 15);
+  wheel(box.querySelector(".rim")!, 15);
   expect(setOpen).toHaveBeenCalledTimes(1);
   expect(setOpen.mock.calls[0]![0]).toBe(true);
   setOpen.mockClear();
   wheel(box.querySelector(".rim")!, 200); // its own momentum, right after
   expect(setOpen).not.toHaveBeenCalled();
+  done();
+});
+
+test("a push the other way (natural scrolling off) brings it too", () => {
+  const { box, setOpen, done } = mount();
+  clock += 2000;
+  wheel(box.querySelector(".rim")!, -25);
+  wheel(box.querySelector(".rim")!, -25);
+  expect(setOpen).toHaveBeenCalledTimes(1);
   done();
 });
 
