@@ -359,14 +359,6 @@ func (s *Server) seesID(c caller, id string) bool {
 	return err == nil && s.seenBy(c, st.Session)
 }
 
-// guestAround: id is a channel a guest enters, or a session that is a member of one.
-func (s *Server) guestAround(id string) bool {
-	if s.guestIn(id) {
-		return true
-	}
-	return s.ch != nil && slices.ContainsFunc(s.ch.Of(id), s.guestIn)
-}
-
 // The connection list already excludes private computers. Scope the remaining
 // login details and Bot entries to the caller's channels.
 func (s *Server) sharedApps(c caller, l api.Apps) api.Apps {

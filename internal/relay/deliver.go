@@ -259,8 +259,8 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 			evs = append(evs, assemble.JoinedFrom(r.channelName(ch), ch, r.channelName(now)))
 		}
 	}
-	// The computers of the person the turn acts as (ir sh): joining one going on, the lesser of
-	// its and this input's.
+	// The computers of the person the turn acts as (ir sh): joining one going on, its own
+	// person's, whoever's this input is.
 	if d.Origin != nil {
 		o := r.host.JoinedOrigin(to, *d.Origin)
 		work.For = &o
@@ -285,8 +285,8 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	// At work: it joins the turn, whatever channel it is at work for (kumo, 2026-12-07: each
 	// message says its channel; it was queued till that turn's end, 2026-12-05), but one another
 	// Iridium called (steer). Its words stay in the channel that began the turn (route.Of); this
-	// channel it answers with message.create. The turn is whose both are (the lesser, server
-	// turnOrigin): a guest's call joining makes it a guest's.
+	// channel it answers with message.create. The turn stays whose it was (server turnOrigin):
+	// a guest's call joining is heard, and changes nothing of whose it is.
 	line := r.endOf(to) // where its record is as it is given this
 	// The call made before it is given: the turn that takes it is told as it is (route.Watch).
 	c, err := r.route.Add(route.Call{Session: to, Input: id, Channel: ch, Seq: seq, Line: line, React: d.React != nil})

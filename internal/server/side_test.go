@@ -710,8 +710,8 @@ func TestNeedInitiatorChain(t *testing.T) {
 	l.answer("socket", api.CardAnswer{Card: ask.ID, Option: "allow"})
 	l.waitReply("web", ch2, "ok: "+atB+" please ASK")
 
-	// 3. Multi-guest turn: two guests join one turn -> originOf collapses to unknownOrigin for
-	//    permissions, but needRecipients preserves both guests and NEVER leaks unknownOrigin.
+	// 3. Multi-guest turn: two guests join one turn -> needRecipients keeps both guests and NEVER
+	//    leaks unknownOrigin.
 	g1 := l.addGuest("guest1")
 	g2 := l.addGuest("guest2")
 	g1ID := l.s.personID(g1)
@@ -723,10 +723,6 @@ func TestNeedInitiatorChain(t *testing.T) {
 	l.s.noteInput(agB, "in-g2", l.s.webWho(g2, "guest2"))
 	l.s.originNotice(session.Notice{Session: agB, Kind: session.NoticeTurnStart, Input: "in-g1"})
 	l.s.originNotice(session.Notice{Session: agB, Kind: session.NoticeTaken, Text: "in-g2"})
-	// Verify permission origin is fail-closed unknownOrigin while needRecipients keeps both guests.
-	if o, ok := l.s.originOf(agB); !ok || o.Login != unknownOrigin {
-		t.Fatalf("originOf(agB) = %+v, want unknownOrigin", o)
-	}
 	got := l.s.needRecipients(caller{agent: true, session: agB}, ch2, l.s.ch.End(ch2))
 	if !slices.Contains(got, g1ID) || !slices.Contains(got, g2ID) {
 		t.Fatalf("multi-guest needRecipients = %v, want both %s and %s", got, g1ID, g2ID)

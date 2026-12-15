@@ -20,10 +20,12 @@ import (
 // An origin belongs to an input, not to the session (kumo, 2026-11-30): it is noted for the input
 // before it is given (noteInput), and a turn takes the origins of the inputs that began and joined
 // it: the one its agent's driver says began it (session.NoticeTurnStart's Input), those given
-// since the last turn ended, and those given while it runs (session.NoticeTaken). Several: the
-// less not a guest (lesser), never the more. A turn begun with no input (a background task's end, a
-// wake-up it set), or by one no one's (a subscription's event, a script's words), is selfBegun's.
-// None is for a turn after its end.
+// since the last turn ended, and those given while it runs (session.NoticeTaken). It is the
+// first's from its start to its end: the words of another that join it, a guest's too, are given
+// to the agent and change nothing of whose it is (kumo, 2026-12-15: an agent that loses its
+// person to a word put in stops working unseen). A turn begun with no input (a background task's
+// end, a wake-up it set), or by one no one's (a subscription's event, a script's words), is
+// selfBegun's. None is for a turn after its end.
 //
 // Kept in memory, and for a turn going on in the store too (meta "origin:<session>", the identity
 // alone: app, login, name), so that a turn running or waiting on an ask across a restart is for
@@ -45,8 +47,8 @@ type origins struct {
 	// ended: by session, whose its turn that ended last was: what its agent wrote in it is of that.
 	ended map[string]gate.Identity
 	// endedInputs: by session, the input IDs of the turn that ended last, so all real human
-	// initiators stay traceable even after NoticeTurnEnd (including multi-user turns where lesser
-	// collapsed ended to unknownOrigin).
+	// initiators stay traceable even after NoticeTurnEnd (a turn others' words joined is its
+	// first's alone).
 	endedInputs map[string][]string
 }
 
@@ -322,49 +324,28 @@ func (s *Server) inTurn(id string) (in, known bool) {
 	return s.ss.InTurn(id)
 }
 
-// turnOrigin is whose turn t of session id is: the lesser of whose it is as a whole, of its
-// agent's own (self), and of each input's (one no one's is as its agent's own). For one another
-// Iridium runs for this one, as for one run here (StarFreedomX, 2026-12-14: its background task's
-// end is its person's here too), but for an input this one did not give it: that Iridium's
-// app's (farSelf), which makes the turn that app's whole: no person's here.
+// turnOrigin is whose turn t of session id is: whose it is as a whole (kept across a restart),
+// else whose input began it, else, begun with none or by one no one's, its agent's own
+// (selfBegun); the inputs that join it change nothing. For one another Iridium runs for this one,
+// as for one run here (StarFreedomX, 2026-12-14: its background task's end is its person's here
+// too), but begun by an input this one did not give it: that Iridium's app's (farSelf), no
+// person's here.
 func (s *Server) turnOrigin(id string, t turnOf) (gate.Identity, bool) {
-	if app, ok := s.farSelf(id); ok && s.givenElsewhere(t) {
-		return app, true
-	}
-	var o *gate.Identity
-	add := func(x gate.Identity, ok bool) {
-		switch {
-		case !ok:
-		case o == nil:
-			o = &x
-		default:
-			y := s.lesser(*o, x)
-			o = &y
-		}
-	}
 	if t.base != nil {
-		add(*t.base, true)
+		return *t.base, true
 	}
-	if t.self {
-		add(s.selfBegun(id))
-	}
-	for _, in := range t.inputs {
+	if !t.self && len(t.inputs) > 0 {
 		s.turns.mu.Lock()
-		n, ok := s.turns.inputs[in]
+		n, ok := s.turns.inputs[t.inputs[0]]
 		s.turns.mu.Unlock()
 		if ok {
-			add(n.o, true)
-		} else {
-			add(s.selfBegun(id))
+			return n.o, true
+		}
+		if app, far := s.farSelf(id); far {
+			return app, true
 		}
 	}
-	if o == nil {
-		add(s.selfBegun(id))
-	}
-	if o == nil {
-		return gate.Identity{}, false
-	}
-	return *o, true
+	return s.selfBegun(id)
 }
 
 // farSelf is the app of the Iridium that runs session id for this one (farRuns), as its TOKEN is.
@@ -379,48 +360,13 @@ func (s *Server) farSelf(id string) (gate.Identity, bool) {
 	return s.identity(app, "", ""), true
 }
 
-// givenElsewhere: an input of turn t was not given here (noteInput): of another Iridium's.
-func (s *Server) givenElsewhere(t turnOf) bool {
-	s.turns.mu.Lock()
-	defer s.turns.mu.Unlock()
-	for _, in := range t.inputs {
-		if _, ok := s.turns.inputs[in]; !ok {
-			return true
-		}
-	}
-	return false
-}
-
-// lesser is whose a turn of a's that b's input joins (or the other way) is: never the more
-// not a guest. The same one, or both not a guest: a's (the first's); one not a guest: the other's; two
-// others, a guest: a guest with no channels (neither's channels).
-func (s *Server) lesser(a, b gate.Identity) gate.Identity {
-	if a.App == b.App && a.Login == b.Login {
-		return a
-	}
-	ta, tb := s.nonGuestID(a), s.nonGuestID(b)
-	switch {
-	case ta && tb:
-		return a
-	case ta:
-		return b
-	case tb:
-		return a
-	}
-	return s.noOne()
-}
-
 // selfBegun is whose a turn session id's agent begins itself is (no input: a background task's
-// end, a wake-up it set; or one no one gave, as a subscription's event): in a channel a guest
-// login enters, a guest with no channels, whoever spoke last (kumo, 2026-11-30: fail
-// closed); elsewhere, as before, whose the input given to it last was (kept across a restart:
-// lastOriginKey; once a turn ends, that turn's: one whose words only joined it takes nothing
-// over); for one another Iridium runs for this one and given nothing here, that Iridium's app; else its
-// opener's (the host if none). The one rule for it: change it here.
+// end, a wake-up it set; or one no one gave, as a subscription's event): whose the turn before
+// it was, a guest in the channel or not (kumo, 2026-12-15), or whose input was given to it last
+// (previous: kept across a restart; once a turn ends, that turn's: one whose words only joined
+// it takes nothing over); for one another Iridium runs for this one and given nothing here, that
+// Iridium's app; else its opener's (the host if none). The one rule for it: change it here.
 func (s *Server) selfBegun(id string) (gate.Identity, bool) {
-	if s.st != nil && s.guestAround(id) {
-		return s.noOne(), true
-	}
 	if o, ok := s.previous(id, nil); ok {
 		return o, true
 	}
@@ -568,8 +514,8 @@ func (s *Server) inputOrigin(id, input string) (gate.Identity, bool) {
 
 // turnInitiators returns every real initiator associated with session id's current (or most
 // recently ended) turn, walking up subagent Parent / dispatched Launcher chains when id has
-// none of its own. Unlike originOf (which collapses multiple inputs via lesser for fail-closed
-// permissions), this preserves every real human initiator and never returns unknownOrigin.
+// none of its own. Unlike originOf (whose a turn is: its first's), this keeps every real human
+// initiator and never returns unknownOrigin.
 func (s *Server) turnInitiators(id string) []gate.Identity {
 	var out []gate.Identity
 	seen := map[string]bool{}
@@ -663,8 +609,8 @@ func (s *Server) turnInitiators(id string) []gate.Identity {
 	return out
 }
 
-// joinedOrigin is whose session id's turn going on is once an input of o's joins it: the lesser
-// of the two, as turnOrigin makes it. None going on: o's, the turn it begins.
+// joinedOrigin is whose session id's turn going on is once an input of o's joins it: still its
+// own, as turnOrigin makes it. None going on: o's, the turn it begins.
 func (s *Server) joinedOrigin(id string, o gate.Identity) gate.Identity {
 	o.Session = ""
 	s.turns.mu.Lock()
@@ -676,7 +622,7 @@ func (s *Server) joinedOrigin(id string, o gate.Identity) gate.Identity {
 		}
 	}
 	if x, ok := s.originOf(id); ok {
-		return s.lesser(x, o)
+		return x
 	}
 	return o
 }

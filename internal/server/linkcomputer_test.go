@@ -161,8 +161,7 @@ func (r *farRig) grants() []api.Need {
 // of the person here whose turn it runs, as an agent run here does (kumo, 2026-12-09: 谁叫的给谁,
 // 远端和本地一样): its ir sh at a computer and a file there linked go to B (A sends them on) and
 // act as that person. The owner's turn reaches the owner's computer, a path outside its folders a
-// card for the owner alone; another's turn and a guest's are refused as theirs, no card; a turn
-// of no one here's is the link's app's, as before.
+// card for the owner alone; another's turn and a guest's are refused as theirs, no card.
 func TestFarAgentCallersComputer(t *testing.T) {
 	t.Parallel()
 	r := newFarRig(t)
@@ -255,36 +254,19 @@ func TestFarAgentCallersComputer(t *testing.T) {
 	}
 
 	// One A began itself (a background task's end) is as one an agent run here begins
-	// (StarFreedomX, 2026-12-14): in a channel a guest is in, no one's; once the guest is gone,
-	// after the owner's turn, the owner's. An input this one did not give joining it (one given
-	// at A): the link's app's, no person's here. No computer, no card.
+	// (StarFreedomX, 2026-12-14): after the owner's turn, the owner's. No card.
 	shBox := func() (int, string) {
 		var raw string
 		code := r.b.doWith(tok, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "box", Line: "true"}, &raw, hdr)
 		return code, raw
 	}
-	begin := func() { r.b.s.originNotice(session.Notice{Kind: session.NoticeTurnStart, Session: r.far}) }
-	end := func() { r.b.s.originNotice(session.Notice{Kind: session.NoticeTurnEnd, Session: r.far}) }
-	begin()
-	if code, raw := shBox(); code != http.StatusForbidden {
-		t.Fatalf("a turn A began, the guest in the channel, ir sh box: %d %s", code, raw)
-	}
-	end()
-	guest := r.b.s.personID(r.guest)
-	if err := r.b.s.ch.SetPeople(r.ch, slices.DeleteFunc(r.b.s.ch.People(r.ch), func(p string) bool { return p == guest })); err != nil {
-		t.Fatal(err)
-	}
 	r.call(r.kumo)
 	r.done(r.kumo)
-	begin()
+	r.b.s.originNotice(session.Notice{Kind: session.NoticeTurnStart, Session: r.far})
 	if code, raw := shBox(); code != 200 {
 		t.Fatalf("a turn A began after the owner's, ir sh box: %d %s", code, raw)
 	}
-	r.b.s.originNotice(session.Notice{Kind: session.NoticeTaken, Session: r.far, Text: "00000000-0000-4000-8000-0000000000a1"})
-	if code, raw := shBox(); code != http.StatusForbidden {
-		t.Fatalf("an input given at A joining it, ir sh box: %d %s", code, raw)
-	}
-	end()
+	r.b.s.originNotice(session.Notice{Kind: session.NoticeTurnEnd, Session: r.far})
 	if ns := r.grants(); len(ns) != 0 {
 		t.Fatalf("cards: %+v", ns)
 	}
@@ -2262,4 +2244,51 @@ func TestRemoteSessionsListAndDirectAttach(t *testing.T) {
 			t.Fatalf("ownStandalone turn on A did not complete cleanly: %+v %v", st, err)
 		}
 	}
+}
+
+// farAtB is B's answer to A's agent's ir as A sends it on (link.Forward: A's TOKEN, its session).
+func (r *farRig) farAtB(method, path string, body any) (int, string) {
+	r.t.Helper()
+	tok := ""
+	for _, x := range r.a.s.links.Tokens() {
+		tok = x
+	}
+	var raw string
+	code := r.b.doWith(tok, method, path, body, &raw, http.Header{HeaderSession: {r.far}})
+	return code, raw
+}
+
+// kumos: as B decides it for A's agent's ir now, kumo's: ir sh at kumo's computer runs, and the
+// GitHub is kumo's (bound here as caller-hub).
+func (r *farRig) kumos(what string) {
+	r.t.Helper()
+	if code, raw := r.farAtB("POST", "/v1/internal/terms/run", api.TermRun{Computer: "box", Line: "true"}); code != 200 {
+		r.t.Fatalf("%s, ir sh at kumo's box: %d %s", what, code, raw)
+	}
+	var tk api.GitHubToken
+	code, raw := r.farAtB("GET", "/v1/internal/github/token", nil)
+	if code != 200 || json.Unmarshal([]byte(raw), &tk) != nil || tk.Login != "caller-hub" {
+		r.t.Fatalf("%s, its GitHub: %d %q", what, code, tk.Login)
+	}
+}
+
+// A far agent's turn stays its first person's (kumo, 2026-12-15: an agent that loses its person
+// to a word put in stops working unseen): a guest's words joining it are heard and change nothing;
+// the turn its agent begins itself after (a background task's end), a guest in the channel, is
+// that person's too. As B decides it for A's agent's ir: the person's computer and GitHub.
+func TestFarTurnKeepsItsPerson(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	if err := r.b.s.st.PutGitHub(store.GitHub{Member: r.b.s.personID(r.kumo), Login: "caller-hub", ID: 7}, "bound-for-this-test"); err != nil {
+		t.Fatal(err)
+	}
+	r.call(r.kumo)
+	in := "00000000-0000-4000-8000-0000000000b1"
+	r.b.s.noteInput(r.far, in, r.b.s.webWho(r.guest, "visitor"))
+	r.b.s.originNotice(session.Notice{Kind: session.NoticeTaken, Session: r.far, Text: in})
+	r.kumos("kumo's turn, a guest's words joining it")
+	r.done(r.kumo)
+	r.b.s.originNotice(session.Notice{Kind: session.NoticeTurnStart, Session: r.far})
+	r.kumos("the turn it begins itself after, a guest in the channel")
+	r.b.s.originNotice(session.Notice{Kind: session.NoticeTurnEnd, Session: r.far})
 }

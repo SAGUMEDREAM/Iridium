@@ -4,20 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
-	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -241,17 +238,7 @@ func TestOriginAcrossRestarts(t *testing.T) {
 		}
 	}
 	idle(l)
-
-	// Over, then a restart: nothing kept, the channel has a guest: a guest's.
 	stop()
-	l, stop = r.up()
-	defer stop()
-	if o, ok := l.s.originOf(agent); !ok || o.Login != unknownOrigin || l.s.nonGuestID(o) {
-		t.Fatalf("a turn with none kept: %+v %v", o, ok)
-	}
-	if code := l.do("agent-in:"+agent, "GET", "/v1/internal/settings", nil, nil); code != 403 {
-		t.Fatalf("its agent's ir, none kept: %d", code)
-	}
 }
 
 // noteOrigin: a turn of c's (by an agent's ir, via: of that session's turn's) goes on in session
@@ -264,91 +251,4 @@ func (s *Server) noteOrigin(c caller, id, via string) {
 	s.turns.last[id] = o
 	s.turns.mu.Unlock()
 	s.keepOrigin(originKey(id), &o)
-}
-
-// An input joining a turn: never toward the non-guest. One not a guest's joining a guest's turn
-// leaves it the guest's; a guest's joining a non-guest's makes it the guest's for
-// the rest of it; two guests, neither's channels. Given before the turn began, as joining
-// it. Begun with none, in a guest's channel, no one's (whoever spoke last); elsewhere, as
-// before, the last one's. Its end ends it all.
-func TestJoinedInputNeverRaisesATurn(t *testing.T) {
-	t.Parallel()
-	w := newAccessWorld(t)
-	l, s := w.l, w.l.s
-	guest := s.webWho(w.guest, "guest")
-	kumo := s.webWho(w.kumo, "kumo")
-	other := s.webWho(w.l.addGuest("other"), "other")
-	n := 0
-	give := func(id string, o gate.Identity) string {
-		n++
-		in := fmt.Sprintf("00000000-0000-4000-8000-%012d", n)
-		s.noteInput(id, in, o)
-		s.originNotice(session.Notice{Session: id, Kind: session.NoticeTaken, Text: in})
-		return in
-	}
-	start := func(id, input string) {
-		s.originNotice(session.Notice{Session: id, Kind: session.NoticeTurnStart, Input: input})
-	}
-	end := func(id string) { s.originNotice(session.Notice{Session: id, Kind: session.NoticeTurnEnd}) }
-	is := func(id, what, login string, settings int) {
-		t.Helper()
-		if o, ok := s.originOf(id); !ok || o.Login != login {
-			t.Fatalf("%s: %+v %v, want %s", what, o, ok, login)
-		}
-		if k, _ := s.keptOriginOf(originKey(id)); k.Login != login && !strings.HasPrefix(what, "no turn") {
-			t.Fatalf("%s, kept: %+v", what, k)
-		}
-		if code := l.do("agent-in:"+id, "GET", "/v1/internal/settings", nil, nil); code != settings {
-			t.Fatalf("%s: settings by its agent's ir: %d", what, code)
-		}
-	}
-	a := w.helperA
-	end(a) // the world's turn noted for the guest: over
-
-	start(a, give(a, guest))
-	is(a, "the guest's turn", w.guest, 403)
-	give(a, kumo)
-	is(a, "the guest's turn, the non-guest's words joining it", w.guest, 403)
-	end(a)
-	if s.st.Kept(originKey(a)) != "" {
-		t.Fatal("kept after its end")
-	}
-
-	start(a, give(a, kumo))
-	is(a, "the non-guest's turn", w.kumo, 200)
-	give(a, guest)
-	is(a, "the non-guest's turn, the guest's words joining it", w.guest, 403)
-	give(a, kumo)
-	is(a, "…and the non-guest's again", w.guest, 403)
-	end(a)
-
-	first := give(a, kumo)
-	give(a, guest)
-	start(a, first)
-	is(a, "the non-guest's turn, the guest's given before it began", w.guest, 403)
-	end(a)
-
-	start(a, give(a, guest))
-	give(a, other)
-	is(a, "the guest's turn, another guest joining it", unknownOrigin, 403)
-	end(a)
-
-	give(a, kumo)
-	start(a, "")
-	is(a, "a turn it began itself, the non-guest's words given as it began", unknownOrigin, 403)
-	end(a)
-	s.noteInput(a, "", kumo)
-	start(a, "")
-	is(a, "a turn it began itself after the non-guest spoke", unknownOrigin, 403)
-	end(a)
-	is(a, "no turn after the non-guest spoke", unknownOrigin, 403)
-
-	// Elsewhere (C: none guest): as before, the last one's.
-	c := w.helperC
-	start(c, give(c, kumo))
-	is(c, "the non-guest's turn in C", w.kumo, 200)
-	end(c)
-	start(c, "")
-	is(c, "a turn it began itself in C", w.kumo, 200)
-	end(c)
 }
