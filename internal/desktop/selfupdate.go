@@ -148,12 +148,9 @@ func (s *selfUpdate) check(force bool) {
 func (s *selfUpdate) checkOnce(force bool) {
 	if v := s.onDisk(); v != "" && v != version.Version {
 		s.mu.Lock()
-		was := s.disk
-		s.disk = v
+		s.disk, s.failed = v, ""
 		s.mu.Unlock()
-		if was != v {
-			s.tell()
-		}
+		s.tell()
 		return
 	}
 	if s.up == nil {

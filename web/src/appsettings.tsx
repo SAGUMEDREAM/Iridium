@@ -2,7 +2,7 @@
 // only when running inside the desktop app (useApp() !== null). Reuses the latest Settings design
 // primitives (Head, Block, Field, Segmented, Switch, ItemRow, SureFoot) and the unified ir-app
 // bridge (web/src/irapp.ts).
-import { FolderPlus, LoaderCircle, Minus, Plus, Trash2 } from "lucide-react";
+import { FolderPlus, LoaderCircle, Minus, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
 import { t, useLang } from "./i18n";
 import { ask, onShortcutError, type AppServer, type AppShortcuts, type AppState } from "./irapp";
@@ -232,10 +232,17 @@ export function AppSettingsPage({
   const shortcuts: AppShortcuts = app.shortcuts ?? { previous: "Ctrl+Shift+Tab", next: "Ctrl+Tab", digits: "primary" };
   const [looking, setLooking] = useState(false);
   useEffect(() => setLooking(false), [app]);
+  useEffect(() => {
+    if (app.canRestart) ask("update", "refresh");
+  }, [app.canRestart]);
+  const check = () => {
+    setLooking(true);
+    ask("update");
+  };
   const remoteServers = app.servers.filter((s) => !s.local && s.loggedIn !== false);
 
   return (
-    <div className="flex flex-col">
+    <div className="@container flex flex-col">
       <Head name={t("app.settings")} figures={app.hostName ? <span>{app.hostName}</span> : undefined} />
       <Block>
         <Field label={t("app.zoom")}>
@@ -327,31 +334,47 @@ export function AppSettingsPage({
             <Switch label={t("app.showLocalInRail")} on={!app.hideLocal} onChange={(v) => ask("hidelocal", v ? "off" : "on")} />
           </Field>
         )}
-        <Field label={<FieldLabel title={t("app.update")} sub={app.version ? <span className="tabular-nums">Iridium App {app.version}</span> : undefined} />}>
+        <Field label={<FieldLabel title={t("app.version")} sub={app.version} />}>
           {app.updating ? (
             <span className="flex items-center gap-1.5 text-sm text-ink-3 tabular-nums">
               <LoaderCircle size={14} aria-hidden className="animate-spin" />
               {typeof app.updatePct === "number" ? t("app.updatingPct", { n: app.updatePct }) : t("app.updating")}
             </span>
           ) : app.update ? (
-            <WordKey label={t("app.restartTo", { v: app.update })} run={() => ask("update", "restart")} />
+            <>
+              <span className="truncate text-xs tabular-nums">{app.update}</span>
+              <WordKey key="apply" label={t("settings.updateGo")} run={() => ask("update", "restart")} />
+            </>
           ) : typeof app.updatePct === "number" ? (
             <span className="text-sm text-ink-3 tabular-nums">{t("app.downloadingPct", { n: app.updatePct })}</span>
-          ) : app.updateError ? (
-            <Tip label={app.updateError}>
-              <button type="button" className="g-press text-sm text-err" onClick={() => ask("update")}>
-                {t("app.updateFailed")}
-              </button>
-            </Tip>
           ) : looking ? (
             <span className="flex items-center gap-1.5 text-sm text-ink-3">
               <LoaderCircle size={14} aria-hidden className="animate-spin" />
               {t("app.checking")}
             </span>
-          ) : app.notice === "已是最新" ? (
-            <span className="text-sm text-ink-3">{t("app.upToDate")}</span>
           ) : (
-            <WordKey label={t("app.check")} run={() => (setLooking(true), ask("update"))} />
+            <>
+              {app.updateError ? (
+                <Tip label={app.updateError}>
+                  <button type="button" className="g-press text-sm text-err" onClick={check}>
+                    {t("app.updateFailed")}
+                  </button>
+                </Tip>
+              ) : (
+                <Tip label={t("app.check")}>
+                  <button
+                    type="button"
+                    aria-label={t("app.check")}
+                    className="g-press flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-sm text-ink-2 hover:g-picked hover:text-ink"
+                    onClick={check}
+                  >
+                    <RefreshCw size={14} aria-hidden />
+                    <span className="@max-[360px]:sr-only">{t(app.notice === "已是最新" ? "app.upToDate" : "app.check")}</span>
+                  </button>
+                </Tip>
+              )}
+              {app.canRestart && <WordKey label={t("app.restart")} sure={t("app.restartSure")} run={() => ask("restart")} />}
+            </>
           )}
         </Field>
         {typeof app.beta === "boolean" && (

@@ -100,7 +100,7 @@ describe("appwin settings removal & web Settings App page injection", () => {
     };
 
     // Push enriched desktop app state over the unified ir-app bridge.
-    await act(async () => {
+    const pushDesktop = (update = "") => {
       tell({
         app: "ir-app",
         version: "0.3.0",
@@ -114,7 +114,8 @@ describe("appwin settings removal & web Settings App page injection", () => {
         hideDock: false,
         dnd: false,
         zoom: 1,
-        update: "",
+        update,
+        canRestart: true,
         beta: false,
         shortcuts: { previous: "Ctrl+Shift+Tab", next: "Ctrl+Tab", digits: "primary" },
         servers: [
@@ -137,7 +138,8 @@ describe("appwin settings removal & web Settings App page injection", () => {
           },
         ],
       });
-    });
+    };
+    await act(async () => pushDesktop());
 
     // Simulate desktop rail button clicking App Settings.
     await act(async () => {
@@ -165,6 +167,20 @@ describe("appwin settings removal & web Settings App page injection", () => {
     expect(host.textContent).toContain("100%");
     expect(host.textContent).toContain(t("app.hideDock"));
     expect(host.textContent).toContain("Beta");
+
+    // A plain restart requires a second press and never requests an update or server stop.
+    const restart = Array.from(host.querySelectorAll("button")).find((b) => b.textContent === t("app.restart"))!;
+    const start = calls.length;
+    await act(async () => restart.click());
+    expect(calls.slice(start)).toEqual([]);
+    await act(async () => restart.click());
+    expect(calls.slice(start)).toEqual(["ir:restart"]);
+
+    await act(async () => pushDesktop("b.1234567"));
+    expect(host.textContent).not.toContain(t("app.restart"));
+    const apply = Array.from(host.querySelectorAll("button")).find((b) => b.textContent === t("settings.updateGo"))!;
+    await act(async () => apply.click());
+    expect(calls.at(-1)).toBe("ir:update:restart");
 
     // Toggle zoom in and DND -> invokes unified ir:* bridge messages.
     const zoomIn = host.querySelector<HTMLButtonElement>(`button[aria-label="${t("app.zoomIn")}"]`)!;

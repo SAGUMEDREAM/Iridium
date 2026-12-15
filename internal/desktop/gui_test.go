@@ -9,6 +9,31 @@ import (
 	"github.com/kumoSleeping/iridium/internal/version"
 )
 
+// A plain restart is local even from a remote server page. It must not apply an
+// update or change the local server setting, and a stale click must not interrupt a download.
+func TestAppRestart(t *testing.T) {
+	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
+	const server = "https://ir.example"
+	if err := saveConfig(Config{NoServer: true, Servers: []Server{{URL: server}}}); err != nil {
+		t.Fatal(err)
+	}
+	restarts := 0
+	u := &ui{upd: &selfUpdate{relaunch: func() { restarts++ }}}
+	u.message(nil, "ir:restart", "https://unknown.example", t.Logf)
+	if restarts != 0 {
+		t.Fatal("unregistered server restarted app")
+	}
+	u.message(nil, "ir:restart", server, t.Logf)
+	if c, err := loadConfig(); err != nil || !c.NoServer || restarts != 1 {
+		t.Fatalf("plain restart: starts=%d, server off=%v, error=%v", restarts, c.NoServer, err)
+	}
+	u.upd.st.Phase = "downloading"
+	u.message(nil, "ir:restart", server, t.Logf)
+	if restarts != 1 {
+		t.Fatal("restart interrupted a download")
+	}
+}
+
 func TestAppBetaChannel(t *testing.T) {
 	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
 	old := version.Version

@@ -658,12 +658,21 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			to = arg
 		}
 		go u.pickRoot(p, to, server)
-	case "update":
-		if arg == "restart" {
-			u.upd.restart()
-			return
+	case "restart":
+		// A plain app restart must not initiate a download or stop the local server.
+		if v := u.upd.view(); v.Phase == "" || v.Phase == "failed" {
+			u.upd.relaunch()
 		}
-		go u.checkUpdate(p, func() map[string]any { c, _ := loadConfig(); return u.hello(c, server) })
+	case "update":
+		switch arg {
+		case "restart":
+			u.upd.restart()
+		case "refresh":
+			// The local server may have replaced the binary since the last check.
+			go u.upd.check(false)
+		default:
+			go u.checkUpdate(p, func() map[string]any { c, _ := loadConfig(); return u.hello(c, server) })
+		}
 	case "beta":
 		if !version.Tagged() || (arg != "on" && arg != "off") {
 			return
@@ -1037,7 +1046,8 @@ func (u *ui) hello(c Config, server string) map[string]any {
 		"app": "ir-app", "version": version.Short(version.Version), "name": name, "hostName": join.MachineName(),
 		"servers": list, "hasLocal": c.local() != nil, "server": c.serverOn(),
 		"hideLocal": c.HideLocal, "hideDock": c.HideDock, "dnd": c.DoNotDisturb,
-		"railTilt": c.railTilt(), "menuBarIcon": !c.HideMenuBarIcon, "menuBarBadge": c.MenuBarBadge,
+		"canRestart": true,
+		"railTilt":   c.railTilt(), "menuBarIcon": !c.HideMenuBarIcon, "menuBarBadge": c.MenuBarBadge,
 		"zoom": zoomOf(c), "shortcuts": c.Shortcuts.effective(),
 		"title": title, "os": runtime.GOOS,
 		// The app's own key is the rail's (mainwin.go): the page draws none (web/src/appkey.tsx).
