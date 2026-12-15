@@ -491,6 +491,36 @@ function BindPage({ to, onBack, onDone }: { to: BindTo; onBack: () => void; onDo
   );
 }
 
+/** 我的账号's 绑定 (kumo #460): the people of the linked node, one pressed going to 这是我's page
+ *  (BindPage), as a roster row's menu does; in place, the page not moved. */
+export function BindPicker({ people, children }: { people: BindTo[]; children: (triggerProps: Record<string, unknown>) => ReactElement }) {
+  const [open, setOpen] = useState(false);
+  const [to, setTo] = useState<BindTo>();
+  return (
+    <Popover.Root open={open} onOpenChange={(o) => (setOpen(o), o || setTo(undefined))}>
+      <Popover.Trigger render={(props) => children(props as Record<string, unknown>)} />
+      <PopSurface
+        align="end"
+        className="flex max-h-[min(calc(420px*var(--s)),var(--available-height))] w-[min(calc(300px*var(--s)),calc(100vw-16px))] flex-col p-1"
+      >
+        {to ? (
+          <BindPage to={to} onBack={() => setTo(undefined)} onDone={() => setOpen(false)} />
+        ) : (
+          <div role="menu" aria-label={t("bind.start")} className="no-bar flex min-h-0 flex-col overflow-y-auto">
+            {people.map((p) => (
+              <button key={p.there} type="button" role="menuitem" onClick={() => setTo(p)} className={cn(MENU_ITEM, "w-full gap-2 text-left hover:g-picked-in focus-visible:g-picked-in")}>
+                <Avatar src={p.avatar} name={p.name} size={20} pattern={p.there} />
+                <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                <ChevronRight size={14} className="shrink-0 text-ink-4" aria-hidden />
+              </button>
+            ))}
+          </div>
+        )}
+      </PopSurface>
+    </Popover.Root>
+  );
+}
+
 /** Immediate-apply tier selector popover (PopSurface + Popover.Trigger) owning access write,
  *  Master promotion, cache invalidation, and error toasts. Using Base UI's Popover.Trigger keeps
  *  open/close toggle and anchor positioning consistent across desktop and touch. */

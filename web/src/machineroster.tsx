@@ -90,7 +90,7 @@ function LoginMenu({ label, choices, pick }: { label: string; choices: Choice[];
   );
 }
 
-function isPersonLogin(node: string, id: string) {
+export function isPersonLogin(node: string, id: string) {
   return !!id && !isSeat(id) && who(node + "/" + id).kind === "person" && !AGENTS.includes(id as Agent);
 }
 

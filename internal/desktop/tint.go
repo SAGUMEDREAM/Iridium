@@ -9,9 +9,9 @@ import (
 	mui "github.com/egoist/mygo/ui"
 )
 
-// 颜色 (web/src/tint.ts; kumo #301, #307): the rail's picked keys and its Iridium shown are drawn
-// as the phone's dock key and the sheet's grip are (kumo #327): a 135° gradient from --wave-a to
-// --wave-deep, --wave-on on it (web/src/mobiledock.tsx, web/src/styles.css). The page's choice is
+// 颜色 (web/src/tint.ts; kumo #301, #307): the rail's ground, in 流动 or a colour, takes the colours
+// of the phone's dock key and the sheet's grip (kumo #327, #490: the rail's colour, not a rim's):
+// --wave-a to --wave-deep (web/src/mobiledock.tsx, web/src/styles.css), washed into its grey. The page's choice is
 // the app's (Config.Tint), told to every page as 风味装饰 is (setLook).
 
 // validTint: "" or "ink" 黑白, "wave" 流动, a tag's preset, "#rrggbb".
@@ -119,11 +119,20 @@ func (u *ui) waveRail() {
 	}()
 }
 
-// railTinted draws el, a picked key or the plate of the Iridium shown, in r's 颜色 (railPicked's
-// hairline and shadow kept), and gives what stands on it.
-func railTinted(el mui.Element, r *railState) mui.Color {
-	railPickedSurface(el, r.pal)
-	from, to, on := tintKey(r.tint, r.pal.dark, time.Now())
-	el.Gradient(from, to, 135)
-	return on
+// tinted: is tint a colour (流动, or one), not 黑白? 黑白 leaves the rail as it was.
+func tinted(tint string) bool { return tint == "wave" || validTint(tint) && tint != "" && tint != "ink" }
+
+// railGround is the rail's own ground in r's 颜色, as the sheet's grip is (kumo #327, #490): its
+// grey washed with the grip's colours, lighter to deeper along it (angle), so what stands on it
+// (the faces, their white rims, the keys) is as it was; 黑白, its grey alone.
+func railGround(el mui.Element, r *railState, angle float32) {
+	if !tinted(r.tint) {
+		return
+	}
+	from, to, _ := tintKey(r.tint, r.pal.dark, time.Now())
+	k := float32(0.22)
+	if r.pal.dark {
+		k = 0.16
+	}
+	el.Gradient(r.pal.bg.MixOklab(from.Alpha(1), k), r.pal.bg.MixOklab(to.Alpha(1), k), angle)
 }

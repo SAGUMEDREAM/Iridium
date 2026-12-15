@@ -1549,6 +1549,7 @@ export const zh = {
   "bind.account": "我的账号",
   "bind.none": "未绑定 {node} 的账号",
   "bind.start": "绑定",
+  "bind.there": "在 {node} 的 Link 页绑定",
   "bind.with": "⇄ {node} · {name}",
   "bind.name": "名字",
   "bind.face": "头像",

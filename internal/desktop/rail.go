@@ -748,6 +748,7 @@ func (m *mainWin) railView(c *mui.Context, u *ui, r *railState, lit bool) {
 			left = b.Left + 10
 		}
 		bar = mui.Row(c).Height(railTopH).Background(p.bg).AlignItems(mui.Center).Padding(0, 10, 0, left).Gap(4)
+		railGround(bar, r, 90)
 	default:
 		// A Mac's three buttons over its top (lit): its first Iridium below them; none in full
 		// screen.
@@ -756,6 +757,7 @@ func (m *mainWin) railView(c *mui.Context, u *ui, r *railState, lit bool) {
 			top = b.Bottom + 10
 		}
 		bar = mui.Column(c).Width(railW).Background(p.bg).AlignItems(mui.Center).Padding(top, 0, foot, 0).Gap(4)
+		railGround(bar, r, 180)
 	}
 	bar.DragWindow().Children(func() {
 		for _, it := range r.items {
@@ -843,18 +845,13 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 	left := (sw - railIcon) / 2
 	slot.Children(func() {
 		size := float32(railIcon)
-		on := p.ink
 		if shown || localMark {
 			card := mui.Box(c).Absolute().Left(left).Top(top).Size(railIcon, railIcon).Radius(radius).Rotate(angle)
-			switch {
-			case shown:
-				// The one shown, its plate (a face's rim, the mark's ground) in 颜色 (kumo #327).
-				on = railTinted(card, r)
-			default:
-				railPickedSurface(card, p)
-			}
+			// The one shown on its plate, a face's rim white in every 颜色 (kumo #491).
+			railPickedSurface(card, p)
 			if !localMark {
-				size -= 4 // the face inside its plate, a rim of it round
+				card.Background(mui.Hex("#ffffff"))
+				size -= 4
 			}
 		}
 		inset := (railIcon - size) / 2
@@ -863,8 +860,6 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 		if it.face == nil {
 			fg := p.ink2
 			switch {
-			case localMark && shown:
-				fg = on
 			case localMark:
 				fg = p.ink
 			case shown:
@@ -1060,7 +1055,8 @@ func (m *mainWin) railActionKey(c *mui.Context, r *railState, icon *mui.SVG, lab
 			AlignItems(mui.Center).Justify(mui.Center).TextColor(p.ink2)
 		switch {
 		case on:
-			key.TextColor(railTinted(key, r))
+			railPickedSurface(key, p)
+			key.TextColor(p.ink)
 		case hover:
 			key.Background(p.fill).TextColor(p.ink)
 		}
@@ -1089,7 +1085,8 @@ func (m *mainWin) railHubKey(c *mui.Context, u *ui, r *railState) {
 			AlignItems(mui.Center).Justify(mui.Center).TextColor(p.ink2)
 		switch {
 		case on:
-			key.TextColor(railTinted(key, r))
+			railPickedSurface(key, p)
+			key.TextColor(p.ink)
 		case hover:
 			key.Background(p.fill).TextColor(p.ink)
 		}

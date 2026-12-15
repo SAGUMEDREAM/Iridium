@@ -193,6 +193,15 @@ describe("Settings v3 (S2)", () => {
       t("link.dirIn", { name: "StarFX-GServ" }) + t("link.sharedHere"),
     ]);
     expect(el.textContent).toContain(t("bind.none", { node: "StarFX-GServ" }));
+    // 绑定: the peer's people in place, one picked going to 这是我's page (kumo #460).
+    const bindKey = [...el.querySelectorAll("button")].find((b) => b.textContent === t("bind.start"))!;
+    await act(async () => bindKey.click());
+    await flush();
+    const people = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')];
+    expect(people.length).toBeGreaterThan(0);
+    await act(async () => (people[0] as HTMLElement).click());
+    await flush();
+    expect(document.body.textContent).toContain(t("bind.note"));
     expect(el.textContent).toContain("Iridium 开发");
     expect(el.textContent).toContain(t("access.adminBash"));
     expect(el.textContent).not.toContain("Master");

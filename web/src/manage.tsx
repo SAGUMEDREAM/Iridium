@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   ArrowRight,
+  ArrowUpRight,
   Bot,
   ChevronLeft,
   ChevronRight,
@@ -23,14 +24,14 @@ import {
   RefreshCw,
   Server,
   Trash2,
-  Users,
   type LucideIcon,
+  Users,
 } from "lucide-react";
 import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { agentsAhead } from "./agentsopen";
 import { WinKeys } from "./appkey";
 import { AppServerDetail, AppSettingsPage } from "./appsettings";
-import { accessQ, HostRoster, LinkRoster, linkAccessQ, MachineRoster } from "./machineroster";
+import { accessQ, HostRoster, isPersonLogin, LinkRoster, linkAccessQ, MachineRoster } from "./machineroster";
 import { ask, onAppSettingsOpen, takeAppSettingsTarget, tellFun, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { api } from "./api/client";
@@ -69,7 +70,7 @@ import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
 import { agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, useSure } from "./ui";
 import { useQuery } from "./api/query";
-import { AccessFields, canEditAccess, grantOfTier, GroupChip, GroupMark, LinkGroupPicker, LoginAccess, tierLabel, useShownGroups } from "./guest";
+import { AccessFields, BindPicker, type BindTo, canEditAccess, grantOfTier, GroupChip, GroupMark, LinkGroupPicker, LoginAccess, tierLabel, useShownGroups } from "./guest";
 import { Row as ListRow } from "./sidebar";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
@@ -443,7 +444,7 @@ export function SettingsWindow({
       <InviteDetail key={invite.id} i={invite} gone={() => made()} />
     ) : app ? (
       app.type === "iridium" ? (
-        <LinkDetail key={"p:" + app.id} peer={app} />
+        <LinkDetail key={"p:" + app.id} peer={app} peerLogins={appLogins(app.id)} />
       ) : (
         <AppDetail key={app.id} a={app} logins={appLogins(app.id)} />
       )
@@ -1876,7 +1877,7 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
         </Block>
       )}
 
-      {peer && <MyAccount peer={peer.id} peerName={peerName} roster={!!(l && scope && shared)} />}
+      {peer && <MyAccount peer={peer.id} peerName={peerName} people={peerLogins} {...(l?.url ? { url: l.url } : {})} />}
 
       {l && scope && shared && (
         <>
@@ -1893,7 +1894,7 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
             </div>
           </Block>
           <Block title={t("link.whoUses")}>
-            <div data-link-roster="" inert={!on || undefined} className={cn("flex flex-col transition-opacity duration-(--dur-2)", !on && "opacity-45")}>
+            <div inert={!on || undefined} className={cn("flex flex-col transition-opacity duration-(--dur-2)", !on && "opacity-45")}>
               <LinkRoster link={scope} peerName={peerName} candidates={peerLogins} />
             </div>
           </Block>
@@ -1948,10 +1949,11 @@ function LinkWay({ text, mark }: { text: string; mark: string }) {
 
 /** 我的账号 (docs/link.md "账号绑定"): this login's pair with a login of the peer, once bound: its
  *  row (解绑 at its right, pressed twice), whose name and whose face it shows (one setting, the
- *  same on both nodes; the only place to choose). Not bound, there all the same where it can be
- *  (kumo #460: else no one knows it can): 未绑定, its key taking the page to 允许谁用, where a row's
- *  「这是我」 asks; asked, 待 {peer} 确认. */
-function MyAccount({ peer, peerName, roster }: { peer: string; peerName: string; roster: boolean }) {
+ *  same on both nodes; the only place to choose). Not bound, there all the same (kumo #460: else no
+ *  one knows it can): 未绑定 and 绑定, the peer's people to pick from in place (BindPicker), for a
+ *  person signed in here on the web (as the roster's 这是我); none of them known here, where to
+ *  (在 {peer} 的 Link 页绑定, ↗ its settings where its address is known); asked, 待 {peer} 确认. */
+function MyAccount({ peer, peerName, people, url }: { peer: string; peerName: string; people: Login[]; url?: string }) {
   const me = useMe().data;
   const own = useApps().data?.ownName ?? "";
   const binds = useBinds().filter((x) => x.here === me?.id && x.peer === peer);
@@ -1960,20 +1962,32 @@ function MyAccount({ peer, peerName, roster }: { peer: string; peerName: string;
   const sure = useSure(() => b && void api.dropBind(b.there).catch((e) => toast(t("guest.failed"), { error: true, description: errText(e) })));
   if (!me) return null;
   if (!b) {
-    if (!sent && !roster) return null;
-    const toRoster = () => document.querySelector("[data-link-roster]")?.closest("[data-settings-block]")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (!me.web || !me.login) return null;
+    const there = url ? url.replace(/\/+$/, "") + (sent ? "/#/settings/requests" : "/#/settings") : "";
+    const out = there && (
+      <a href={there} target="_blank" rel="noopener noreferrer" aria-label={peerName} className={cn(KEY, "grid size-7 place-items-center px-0 text-ink-3 hover:text-ink")}>
+        <ArrowUpRight size={14} aria-hidden />
+      </a>
+    );
+    const pick: BindTo[] = people.filter((l) => isPersonLogin(peer, l.id)).map((l) => ({ there: peer + "/" + l.id, name: l.name, ...(l.avatar ? { avatar: l.avatar } : {}), node: peerName }));
     return (
       <Block title={t("bind.account")}>
         <ItemRow
           id={`bind:none:${peer}`}
           face={<Avatar src={me.avatar} name={me.name} size={FACE} pattern={me.id} />}
           name={<span className="truncate">{me.name}</span>}
-          line={<span className="truncate">{sent ? t("bind.waiting", { node: sent.peerName || peerName }) : t("bind.none", { node: peerName })}</span>}
+          line={<span className="truncate">{sent ? t("bind.waiting", { node: sent.peerName || peerName }) : pick.length ? t("bind.none", { node: peerName }) : t("bind.there", { node: peerName })}</span>}
           end={
-            !sent && (
-              <button type="button" onClick={toRoster} className={KEY}>
-                {t("bind.start")}
-              </button>
+            sent || !pick.length ? (
+              out
+            ) : (
+              <BindPicker people={pick}>
+                {(props) => (
+                  <button type="button" {...props} className={cn(KEY, "data-popup-open:g-picked")}>
+                    {t("bind.start")}
+                  </button>
+                )}
+              </BindPicker>
             )
           }
         />
