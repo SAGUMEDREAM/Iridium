@@ -32,7 +32,8 @@ import { agentsAhead } from "./agentsopen";
 import { WinKeys } from "./appkey";
 import { AppServerDetail, AppSettingsPage } from "./appsettings";
 import { accessQ, HostRoster, isPersonLogin, LinkRoster, linkAccessQ, MachineRoster } from "./machineroster";
-import { ask, onAppSettingsOpen, takeAppSettingsTarget, tellFun, tellTint, useApp } from "./irapp";
+import { ask, onAppSettingsOpen, takeAppSettingsTarget, tellFrame, tellFun, tellTint, useApp } from "./irapp";
+import { setFrame, useFrame } from "./frame";
 import { install, useInstall } from "./install";
 import { api } from "./api/client";
 import type { Agent, AgentQuota, App, Computer, ExecAgent, Joined, Login, MachineGrant, Need, PendingInvite, SecretInfo, ServerLink } from "./api/types.gen";
@@ -623,8 +624,16 @@ function TintPicker() {
   );
 }
 
+/** 头像框 (frame.ts, kumo #507): the rail's rim round the Iridium shown, the theme's (white by day,
+ *  black at night) till a colour is chosen as a tag's is; the chosen one pressed again, the theme's. */
+function FramePicker() {
+  const frame = useFrame();
+  return <ColorDots value={frame || undefined} onChange={(c) => (setFrame(c || ""), tellFrame(c || ""))} />;
+}
+
 /** 外观: what this page looks like, kept on this device (the small panel's order). */
 function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemePref) => void }) {
+  const app = useApp();
   const lang = useLang();
   const fun = useFun();
   const quick = useQuickQuote();
@@ -641,6 +650,12 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
         <Field label={t("looks.tint")}>
           <TintPicker />
         </Field>
+        {/* The rail is the app's: 头像框 there alone. */}
+        {app?.os && (
+          <Field label={t("looks.frame")}>
+            <FramePicker />
+          </Field>
+        )}
         <Field label={t("me.lang")}>
           <LangSwitch lang={lang} />
         </Field>

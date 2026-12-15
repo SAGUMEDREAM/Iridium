@@ -973,6 +973,7 @@ export const en: Dict = {
   "looks.tint": "Colour",
   "looks.tintInk": "Black & white",
   "looks.tintWave": "Drifting",
+  "looks.frame": "Face rim",
   "me.fun": "Flavor touches",
   "me.faceChannel": "Channel avatars",
   "me.faceUser": "User avatars",

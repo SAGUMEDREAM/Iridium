@@ -109,6 +109,7 @@ type railState struct {
 	todo    int    // total pending todo items across all servers
 	pal     railPalette
 	tint    string  // 颜色 (Config.Tint, tint.go)
+	frame   string  // 头像框 (Config.FaceRim, railFrame)
 	zoom    float32 // the pages': the gear kept level with their sidebar's foot
 }
 
@@ -219,7 +220,7 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 		u.mu.Unlock()
 		var rail *railState
 		if len(c.Servers) > 0 {
-			rail = &railState{at: c.railAt(), hidden: c.RailHidden, shown: shown, view: view, hubOpen: u.hubOpen(), todo: u.todoN(), pal: railDay, tint: c.Tint}
+			rail = &railState{at: c.railAt(), hidden: c.RailHidden, shown: shown, view: view, hubOpen: u.hubOpen(), todo: u.todoN(), pal: railDay, tint: c.Tint, frame: c.FaceRim}
 			if c.Tint == "wave" {
 				u.waveRail()
 			}
@@ -847,10 +848,10 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 		size := float32(railIcon)
 		if shown || localMark {
 			card := mui.Box(c).Absolute().Left(left).Top(top).Size(railIcon, railIcon).Radius(radius).Rotate(angle)
-			// The one shown on its plate, a face's rim white in every 颜色 (kumo #491).
+			// The one shown on its plate, a face's rim in 头像框 (kumo #491, #507).
 			railPickedSurface(card, p)
 			if !localMark {
-				card.Background(mui.Hex("#ffffff"))
+				card.Background(railFrame(r))
 				size -= 4
 			}
 		}
@@ -1222,6 +1223,10 @@ func (u *ui) setLook(from *mygo.Page, verb, arg string) {
 		v = on
 	case verb == "tint" && validTint(arg) && arg != "":
 		_, _ = updateConfig(func(c *Config) { c.Tint = arg })
+		v = arg
+		u.railRefresh()
+	case verb == "frame" && (arg == "" || validTint(arg) && arg != "ink" && arg != "wave"):
+		_, _ = updateConfig(func(c *Config) { c.FaceRim = arg })
 		v = arg
 		u.railRefresh()
 	case verb == "lang" && (arg == "zh" || arg == "en" || arg == ""):

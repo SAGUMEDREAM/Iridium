@@ -119,6 +119,25 @@ func (u *ui) waveRail() {
 	}()
 }
 
+// railFrame is 头像框 (kumo #507): the rim round the Iridium shown, the theme's (white by day,
+// black at night) or the tag colour chosen, as the theme has it.
+func railFrame(r *railState) mui.Color {
+	if t, ok := tagColors[r.frame]; ok {
+		l := t[0]
+		if r.pal.dark {
+			l = t[1]
+		}
+		return mui.Oklch(l[0], l[1], l[2])
+	}
+	if hexColor.MatchString(r.frame) {
+		return mui.Hex(r.frame)
+	}
+	if r.pal.dark {
+		return mui.Hex("#000000")
+	}
+	return mui.Hex("#ffffff")
+}
+
 // tinted: is tint a colour (流动, or one), not 黑白? 黑白 leaves the rail as it was.
 func tinted(tint string) bool { return tint == "wave" || validTint(tint) && tint != "" && tint != "ink" }
 

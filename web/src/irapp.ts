@@ -9,6 +9,8 @@ import { funOn, setFun } from "./fun";
 import { langNow, setLang, t } from "./i18n";
 import { openChat, openHome, openSettings, route, type SettingsTab } from "./route";
 import { isTint, setTint, tintNow } from "./tint";
+import { frameNow, setFrame } from "./frame";
+import { isColor } from "./tagcolor";
 import { toast, toasts } from "./toast";
 
 export type AppShortcuts = { global?: string; previous: string; next: string; digits: string };
@@ -160,6 +162,7 @@ window.addEventListener("ir-app", (e) => {
     fun?: boolean;
     lang?: string;
     tint?: string;
+    frame?: string;
     look?: Look;
     goto?: string;
     seq?: number;
@@ -207,6 +210,7 @@ window.addEventListener("ir-app", (e) => {
   // 风味装饰 and the language, the app's (gui.go setLook): chosen on another Iridium's page, this one the same.
   if (!d.app && typeof d.fun === "boolean") return setFun(d.fun);
   if (!d.app && isTint(d.tint)) return takeTint(d.tint);
+  if (!d.app && typeof d.frame === "string") return takeFrame(d.frame);
   if (!d.app && (d.lang === "zh" || d.lang === "en")) return takeLang(d.lang);
   if (!d.app && d.lang === "") return;
   // The sidebar's width, the app's (gui.go sidebarw): dragged on another Iridium's page.
@@ -286,7 +290,13 @@ if (typeof document !== "undefined")
     if (greeted) ask("look");
   });
 
-type Look = { theme?: string; fun?: boolean; lang?: string; sidebarW?: number; tint?: string };
+type Look = { theme?: string; fun?: boolean; lang?: string; sidebarW?: number; tint?: string; frame?: string };
+
+/** 头像框 as the app has it: "" the theme's, or a colour. */
+function takeFrame(v: string) {
+  const c = isColor(v) ? v : "";
+  if (c !== frameNow()) setFrame(c);
+}
 
 /** 颜色 as the app has it (gui.go setLook): chosen on another Iridium's page, this one the same. */
 function takeTint(v: string) {
@@ -303,6 +313,7 @@ function takeLook(l: Look) {
   if (l.theme === "light" || l.theme === "dark" || l.theme === "auto") for (const f of themed) f(l.theme);
   if (typeof l.fun === "boolean" && l.fun !== funOn()) setFun(l.fun);
   if (typeof l.tint === "string") takeTint(l.tint);
+  if (typeof l.frame === "string") takeFrame(l.frame);
   if (l.lang === "zh" || l.lang === "en") takeLang(l.lang);
   if (typeof l.sidebarW === "number" && l.sidebarW > 0) window.dispatchEvent(new CustomEvent("ir-side-width", { detail: l.sidebarW }));
 }
@@ -353,6 +364,11 @@ export function tellFun(on: boolean) {
 /** 颜色 chosen here, told as 风味装饰 is: every page's, and the app's rail (internal/desktop/tint.go). */
 export function tellTint(v: string) {
   if (greeted) ask("tint", v);
+}
+
+/** 头像框 chosen here ("" the theme's), told as 颜色 is: the rim round the Iridium shown in the rail. */
+export function tellFrame(v: string) {
+  if (greeted) ask("frame", v);
 }
 export function tellAppLang(lang: "zh" | "en") {
   if (greeted) ask("lang", lang);
