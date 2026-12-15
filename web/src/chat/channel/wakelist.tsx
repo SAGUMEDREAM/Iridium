@@ -11,7 +11,7 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import { t } from "../../i18n";
 import { nodeName, useNode } from "../../nodebadge";
 import { cn, MENU_ITEM as ITEM } from "../../ui";
-import { otherOf } from "../../who";
+import { isAgent, otherOf } from "../../who";
 import type { RecvApp, RecvOption } from "./recv";
 
 /** from has entry, or the other login of its bound pair (who.ts otherOf): one person's row. */
@@ -20,7 +20,7 @@ const ticks = (from: string[], entry: string) => from.includes(entry) || from.in
 /** A row of it: its tick (room kept for it unticked), its face, its name; run: what a press does
  *  (none: not to be pressed, read as any ticked row, not greyed). */
 function Row({ on, face, label, run, i, entry, inner, member }: { on: boolean; face: ReactNode; label: string; run?: () => void; i?: number; entry?: string; inner?: boolean; member?: boolean }) {
-  const node = useNode(member && entry && entry !== "*" && !entry.endsWith("/*") ? entry : undefined);
+  const node = useNode(member && entry && !isAgent(entry) && entry !== "*" && !entry.endsWith("/*") ? entry : undefined);
   const shown = node ? (label.startsWith("@") ? `@${nodeName(label.slice(1), node)}` : nodeName(label, node)) : label;
   return (
     <Menu.Item

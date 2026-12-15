@@ -399,6 +399,10 @@ func (s *Server) guestChannel(c caller, req *api.NewSession) error {
 		if len(req.Members.People) > 0 && !linked {
 			return &access.Denied{What: "setting who speaks in a new channel", Need: access.NeedBash}
 		}
+		// The channel does not exist yet. Its shared group was checked above.
+		if linked && s.linkRights(c).Bash {
+			return nil
+		}
 		for _, a := range req.Members.Agents {
 			if err := s.guestMember(c, a); err != nil {
 				return err

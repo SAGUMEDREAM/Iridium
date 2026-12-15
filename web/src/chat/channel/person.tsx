@@ -172,7 +172,7 @@ function PersonAccessEditor({ user, name, access, onClose }: { user: string; nam
     all: !!access.all,
     guilds: access.guilds ?? [],
   }));
-  const { onPick, onMaster, busy } = useAccessActions(access.machine, user, { allowMaster: !access.master });
+  const { onPick, busy } = useAccessActions(access.machine, user);
   return (
     <div className="g-slide flex flex-col p-2">
       <AccessMenu
@@ -183,7 +183,6 @@ function PersonAccessEditor({ user, name, access, onClose }: { user: string; nam
         title={name}
         onBack={onClose}
         onDone={onClose}
-        onMaster={onMaster}
         onPick={(next) => {
           setDraft(next);
           onPick(next);

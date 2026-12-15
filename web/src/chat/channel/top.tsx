@@ -393,7 +393,7 @@ function AgentSub({ id, a, may, call, record, ask }: { id: string; a: AgentRow; 
   useAhead(!here && rec ? () => void nodeStateAhead(rec) : undefined, [here, rec]);
   const icon = <MemberPic member={a.member} name={a.nick} avatar={a.avatar} agent={a.agent || undefined} size={16} />;
   const lead = <ContextMark session={rec} summary={st?.context} />;
-  const label = useNodeName(a, a.nick || agentName(a.agent));
+  const label = a.nick || agentName(a.agent);
   // Its colour, a stroke over its name (colors.tsx).
   const color = useAgentColor(a);
   const name = <Marked color={color}>{label}</Marked>;

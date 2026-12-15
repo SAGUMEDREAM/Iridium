@@ -47,7 +47,7 @@ func (p linkPeer) now() serverlink.Link {
 }
 
 // share is the place of B's path and the whole path there.
-func (p linkPeer) share(path string) (linkShare, string, error) {
+func (p linkPeer) share(path string, listing bool) (linkShare, string, error) {
 	shares, err := p.s.linkShares(p.now())
 	if err != nil {
 		return linkShare{}, "", err
@@ -68,6 +68,9 @@ func (p linkPeer) share(path string) (linkShare, string, error) {
 	if x.fold == nil {
 		return linkShare{}, "", fmt.Errorf("%w: %s", errOffline, p.s.offlineText(name))
 	}
+	if listing && rest == "/" && windowsFolder(x.fold) {
+		return x, rest, nil
+	}
 	rest = x.fold.Native(rest)
 	if !x.fold.IsAbs(rest) {
 		return linkShare{}, "", fmt.Errorf("%w: %q: a whole path", session.ErrBadRequest, path)
@@ -85,7 +88,7 @@ func (x linkShare) out(path string) string {
 
 // at is the folder B reads and writes and path as a whole path there.
 func (p linkPeer) at(_ context.Context, path string) (folder.Folder, string, error) {
-	x, path, err := p.share(path)
+	x, path, err := p.share(path, false)
 	if err != nil {
 		return nil, "", err
 	}
@@ -122,12 +125,16 @@ func (p linkPeer) Folders(ctx context.Context) ([]string, error) {
 // FolderList: one level of a shared folder as files here are listed (names with a dot first
 // too), or of one above it, the names on the way to the shared ones alone (the file browser's).
 func (p linkPeer) FolderList(ctx context.Context, path string) (api.DirListing, error) {
-	x, at, err := p.share(path)
+	x, at, err := p.share(path, true)
 	if err != nil {
 		return api.DirListing{}, err
 	}
-	l, err := p.wire().FolderList(ctx, path)
-	if errors.Is(err, pathsafe.ErrOutside) || wire.IsCode(err, wire.CodeDenied) {
+	var l api.DirListing
+	menu := at == "/" && windowsFolder(x.fold)
+	if !menu {
+		l, err = p.wire().FolderList(ctx, path)
+	}
+	if menu || errors.Is(err, pathsafe.ErrOutside) || wire.IsCode(err, wire.CodeDenied) {
 		if l, err = x.browse.List(ctx, at); err == nil {
 			l.ReadOnly = true
 		}
@@ -393,7 +400,7 @@ func (s *Server) overWire(w http.ResponseWriter, r *http.Request) {
 // linkCwd is folder dir, which B asks a session of it opened in (sessions.Open's Cwd): a folder
 // in a shared one here (not at a computer), as a whole path here.
 func (p linkPeer) linkCwd(ctx context.Context, dir string) (string, error) {
-	x, path, err := p.share(dir)
+	x, path, err := p.share(dir, false)
 	if err != nil {
 		return "", fmt.Errorf("%w: cwd %q: not in a folder shared with it (%v)", session.ErrBadRequest, dir, err)
 	}

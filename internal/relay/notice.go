@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"slices"
 	"sync"
@@ -172,7 +173,12 @@ func (r *Relay) handle(n session.Notice) {
 	case noticeThought:
 		r.thought(n.Session, origin)
 	case session.NoticeMessage:
-		r.say(n.Session, r.turnOf(n.Session, n.Turn, origin), n.Text, origin)
+		st := r.turnOf(n.Session, n.Turn, origin)
+		echo := st.toolDraft && n.Text == st.last
+		st.toolDraft = false
+		if !echo {
+			r.say(n.Session, st, n.Text, origin)
+		}
 	case session.NoticeTool:
 		// The channel's work lists transcript rows, not subcalls made inside a row's tool.
 		if n.ToolParent == "" {
@@ -181,7 +187,9 @@ func (r *Relay) handle(n session.Notice) {
 			// Words its agent never told whole (their message lost on the way) are as written
 			// once it calls a tool: said, never left being written over the work that follows.
 			if st.seq != 0 {
-				r.say(n.Session, st, st.text.String(), origin)
+				draft := st.text.String()
+				r.say(n.Session, st, draft, origin)
+				st.toolDraft = st.last == draft
 			}
 			r.flush(n.Session, "progress", origin)
 			r.step(n.Session, st, n.Tool, origin)
@@ -190,7 +198,7 @@ func (r *Relay) handle(n session.Notice) {
 		// Its reply as the turn's end gives it, where it was not heard said (an agent that tells
 		// its last words only so). The words it said last are never said again over a message
 		// it was writing after them: that one is as far as it got (rest).
-		if st := r.turnOf(n.Session, n.Turn, origin); n.Text != "" && !channel.Same(n.Text, held.m.Text) && !channel.Same(n.Text, st.last) {
+		if st := r.turnOf(n.Session, n.Turn, origin); n.Text != "" && !channel.Same(n.Text, held.m.Text) && !channel.Same(n.Text, st.last) && !st.said[sha256.Sum256([]byte(n.Text))] {
 			r.say(n.Session, st, n.Text, origin)
 		}
 		r.flush(n.Session, "reply", origin)

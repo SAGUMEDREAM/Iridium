@@ -704,6 +704,9 @@ func (x *Index) DeleteWorkspace(id int64) error {
 	}
 	only := false
 	if i := slices.IndexFunc(ws, func(w store.Workspace) bool { return w.ID == id }); i >= 0 {
+		if x.scratch(ws[i].Path) {
+			return errors.New("cannot remove the scratch group")
+		}
 		only = x.onlyOwn(ws[i])
 	}
 	if err := x.o.Store.DeleteWorkspace(id, only); err != nil {

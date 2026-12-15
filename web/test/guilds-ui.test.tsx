@@ -76,6 +76,9 @@ test("an unbound group survives a reload and owns its channels without claiming 
   madeByHand.clear();
   const empty = buildTree([], state.guilds, "");
   expect(empty.top.map((w) => w.id)).toEqual([7]);
+  const archived = buildTree([{ ...room, archived: true }], state.guilds, "");
+  expect(archived.top).toHaveLength(0);
+  expect(archived.archived.map((s) => s.id)).toContain(room.id);
   const tree = buildTree([room], state.guilds, "");
   expect(tree.top[0]).toMatchObject({ avatar: group.avatar, rows: [{ kind: "session", s: room }] });
   expect(groupHolding(tree.top, "")).toBeUndefined();

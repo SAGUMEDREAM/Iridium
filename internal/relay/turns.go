@@ -628,18 +628,19 @@ func (r *Relay) recoverReply(c route.Call, end int64) bool {
 		return false
 	}
 	clean, status := satori.ExtractStatus(text)
-	var waitNote *channel.WaitNote
-	if status.Has {
-		waitNote = r.applyStatus(c.Channel, c.Session, c.Seq, status)
-	}
 	buttons := replyButtons(status.Buttons)
-	if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {
+	// Check before applying a handoff: recovering it twice must not wake its target twice.
+	if r.saidThere(c, clean, status, buttons) {
 		if c.Held {
 			r.route.Recovered(c, to)
 		}
 		return true
 	}
-	if r.saidThere(c.Channel, c.Session, clean) && waitNote == nil && len(buttons) == 0 {
+	var waitNote *channel.WaitNote
+	if status.Has {
+		waitNote = r.applyStatus(c.Channel, c.Session, c.Seq, status)
+	}
+	if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {
 		if c.Held {
 			r.route.Recovered(c, to)
 		}
@@ -699,17 +700,31 @@ func (r *Relay) lastSaid(session string, from, end int64) (text string, to int64
 	return text, end, ok
 }
 
-// saidThere: channel ch has text as words of session's agent among its latest.
-func (r *Relay) saidThere(ch, session, text string) bool {
-	rows, err := r.log.List(ch, 0, -1, 30)
+// Match only replies to this call, including a reply made entirely of controls.
+func (r *Relay) saidThere(c route.Call, text string, status satori.TurnStatus, buttons []channel.Button) bool {
+	rows, err := r.log.List(c.Channel, 0, -1, 30)
 	if err != nil {
 		return true // not known: not said twice
 	}
-	me := ident.AgentOf(r.st.Node(), session)
+	me := ident.AgentOf(r.st.Node(), c.Session)
 	for _, m := range rows {
-		if !m.Gone && m.Kind == channel.KindSaid && m.Author == me && channel.Same(m.Text, text) {
-			return true
+		if m.Seq <= c.Seq || m.Gone || m.Kind != channel.KindSaid || m.Author != me || m.D.Sent || m.D.Writing {
+			continue
 		}
+		if m.Text != text && !channel.Same(m.Text, text) {
+			continue
+		}
+		if !slices.Equal(m.D.Buttons, buttons) {
+			continue
+		}
+		if w := m.D.Wait; w != nil {
+			if w.Text != status.Need || w.Working != status.Working {
+				continue
+			}
+		} else if status.Need != "" || status.Working {
+			continue
+		}
+		return true
 	}
 	return false
 }

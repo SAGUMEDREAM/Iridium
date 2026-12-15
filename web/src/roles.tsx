@@ -7,13 +7,13 @@
 import { keepPreviousData } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
 import { useState } from "react";
-import { api, missing, queryClient } from "./api/client";
+import { api, catalogScope, missing, queryClient } from "./api/client";
 import type { Agent, AgentInfo, App, Me, Model, Role } from "./api/types.gen";
 import { choicesQ, HERE, type At } from "./chat/choices";
 import { t } from "./i18n";
 import { zh, type Key } from "./i18n/zh";
 import { getCarried, useCarried } from "./store";
-import { agentsQ, keptQuery, canUseAll, useMe } from "./data";
+import { agentsAt, agentsQ, appsAt, keptQuery, canUseAll, canUseHost, useMe } from "./data";
 import { hostPersonasQ } from "./persona";
 import { openRoles } from "./rolesopen";
 import { errText, toast } from "./toast";
@@ -24,11 +24,15 @@ import { agentName, cn, Logo } from "./ui";
  *  (its app's ID: of its channel, farNode; its tab in a + here), its roles, to add one as (docs/link.md
  *  "对方 agent 的操作"). channel: a node's channel ("<node>/<ch>") through which node's roles are read. */
 export function useRoles(node?: string, channel?: string): Role[] {
+  return useRoleCatalog(node, channel).roles;
+}
+
+export function useRoleCatalog(node?: string, channel?: string) {
   const v = useCarried<number>("roles") ?? 0;
   const me = useMe().data;
   const may = canUseAll(me) || (me?.guilds?.length ?? 0) > 0 || !!node;
   const q = useQuery({ ...(node ? farRolesQ(node, channel, v) : rolesQ(v)), placeholderData: keepPreviousData, enabled: may });
-  return (may && q.data) || NONE;
+  return { roles: (may && q.data) || NONE, loading: q.isLoading };
 }
 
 // Only local role lists are Role[] owned here. The same prefix also covers linked
@@ -48,33 +52,33 @@ export const roleListsFor = (node?: string) =>
     ? {
         queryKey: ["roles"],
         predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
-          (queryKey.length === 4 && queryKey[2] === "at" && queryKey[3] === node) || (queryKey.length === 4 && queryKey[1] === "at" && queryKey[3] === node),
+          (queryKey.length === 4 && queryKey[2] === "at" && queryKey[3] === node) || (queryKey.length === 5 && queryKey[1] === "at" && queryKey[3] === node),
       }
     : localRoleLists;
 
 /** The roles as asked for, by the carried "roles" count. */
 const rolesQ = (v: number) => ({ queryKey: ["roles", v], staleTime: 30_000, ...keptQuery("roles", () => api.roles().catch((e) => (missing(e) ? [] : Promise.reject(e)))) });
-/** A node's roles, by its app's ID (and channel when read through another node's channel). */
+/** The same target can offer different roles to each channel host. */
 export const farRolesQ = (node: string, channel?: string, v = 0) => ({
-  queryKey: channel ? ["roles", "at", channel, node] : ["roles", v, "at", node],
+  queryKey: channel ? ["roles", "at", catalogScope(channel), node, v] : ["roles", v, "at", node],
   staleTime: 30_000,
-  ...(channel
-    ? { queryFn: () => api.roles(node, channel).catch((e) => (missing(e) ? [] : Promise.reject(e))) }
-    : keptQuery(`roles:at:${node}`, () => api.roles(node).catch((e) => (missing(e) ? [] : Promise.reject(e))))),
+  ...keptQuery(`roles:at:${node}${channel ? `:${catalogScope(channel)}` : ""}`, () =>
+    (channel ? api.roles(node, channel) : api.roles(node)).catch((e) => (missing(e) ? [] : Promise.reject(e)))),
 });
+
 /** Caller's last-used timestamps for linked nodes' agent kinds ("<node>/<agent>" -> ms). channel:
  *  another node's channel: as that node keeps them (its linked nodes). */
 export const farKindsUsedQ = (v: number, channel?: string) => ({
-  queryKey: ["roles", v, "used", "kinds", ...(channel ? [channel] : [])],
+  queryKey: ["roles", v, "used", "kinds", ...(channel ? [catalogScope(channel)] : [])],
   staleTime: 30_000,
-  ...keptQuery(`roles:used:kinds${channel ? `:${channel}` : ""}`, () => api.farKindsUsed(channel).catch((e) => (missing(e) ? {} : Promise.reject(e)))),
+  ...keptQuery(`roles:used:kinds${channel ? `:${catalogScope(channel)}` : ""}`, () => api.farKindsUsed(channel).catch((e) => (missing(e) ? {} : Promise.reject(e)))),
 });
 /** Caller's recent non-role launch snapshots (local & linked nodes) with exact model, effort,
  *  preset, start key and avatar. channel: another node's channel: as that node keeps them. */
 export const recentKindsQ = (v: number, channel?: string) => ({
-  queryKey: ["roles", v, "used", "recent", ...(channel ? [channel] : [])],
+  queryKey: ["roles", v, "used", "recent", ...(channel ? [catalogScope(channel)] : [])],
   staleTime: 30_000,
-  ...keptQuery(`roles:used:recent${channel ? `:${channel}` : ""}`, () => api.recentKindsUsed(channel).catch((e) => (missing(e) ? [] : Promise.reject(e)))),
+  ...keptQuery(`roles:used:recent${channel ? `:${catalogScope(channel)}` : ""}`, () => api.recentKindsUsed(channel).catch((e) => (missing(e) ? [] : Promise.reject(e)))),
 });
 
 /** The roles asked for ahead (kumo, 2026-11-16: a row that comes after the "+" opened pushes
@@ -84,6 +88,23 @@ export const prefetchRoles = (node?: string, channel?: string) => {
   const v = getCarried<number>("roles") ?? 0;
   void queryClient.prefetchQuery(node ? farRolesQ(node, channel, v) : rolesQ(v));
 };
+/** Start the new channel's hand before its first render. */
+export function prefetchLinkedHand(node: string, channel: string) {
+  const v = getCarried<number>("roles") ?? 0;
+  prefetchRoles(node);
+  void queryClient.prefetchQuery(agentsAt(channel));
+  const me = queryClient.getQueryData<Me>(["me"]);
+  const grant = queryClient.getQueryData<{ apps: App[] }>(["apps"])?.apps.find((a) => a.id === node)?.linkGrant;
+  if (!canUseHost(me) || (grant && !grant.bash)) return;
+  void queryClient.prefetchQuery(recentKindsQ(v, channel));
+  void queryClient.prefetchQuery(farKindsUsedQ(v, channel));
+  void queryClient.fetchQuery(appsAt(channel)).then((data) => {
+    for (const app of data?.apps ?? []) {
+      if (app.type === "iridium" && app.online && app.far) prefetchRoles(app.id, channel);
+    }
+  }, () => {});
+}
+
 const NONE: Role[] = [];
 
 /** 存为角色, wherever it is asked (编辑资料, an agent's menu, a session's row's menu; docs/前端设计规范.md

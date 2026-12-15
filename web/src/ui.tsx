@@ -796,6 +796,52 @@ export function PeerFace({ src, size, id, name }: { src?: string; size: number; 
   );
 }
 
+/** Editing a card portrait takes a second press on that same portrait. */
+export function CardAvatar({ children, onClick, onSelectFace, ...props }: ComponentProps<"button"> & { onSelectFace?: () => void }) {
+  const [selected, select] = useState(false);
+  const button = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!selected) return;
+    const outside = (e: PointerEvent) => {
+      if (!button.current?.contains(e.target as Node)) select(false);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    return () => document.removeEventListener("pointerdown", outside, true);
+  }, [selected]);
+  return (
+    <button
+      {...props}
+      type="button"
+      aria-pressed={selected}
+      onBlur={() => select(false)}
+      onKeyDown={(e) => {
+        if (selected && e.key === "Escape") {
+          e.stopPropagation();
+          e.preventDefault();
+          select(false);
+        }
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (selected) {
+          select(false);
+          onClick?.(e);
+        } else {
+          button.current = e.currentTarget;
+          e.currentTarget.focus({ preventScroll: true });
+          select(true);
+          onSelectFace?.();
+        }
+      }}
+    >
+      {children}
+      <span aria-hidden className={cn("pointer-events-none absolute inset-0 grid place-items-center rounded-face bg-black/45 text-white transition-opacity duration-(--dur-1)", selected ? "opacity-100" : "opacity-0")}>
+        <Camera size="40%" />
+      </span>
+    </button>
+  );
+}
+
 /** An avatar that a press changes: under a pointer a shade over the face, the circle exactly, and a
  *  camera on it; the type's mark stays on top (the user, 2026-11-12). */
 export function AvatarKey({ label, onClick, ...face }: { label: string; onClick: () => void } & Omit<ComponentProps<typeof Avatar>, "over" | "className">) {

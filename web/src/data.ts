@@ -5,7 +5,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
 import { useEffect, useMemo, useRef } from "react";
-import { api, ApiError, knowMe, missing } from "./api/client";
+import { api, ApiError, catalogScope, knowMe, missing } from "./api/client";
 import { type AgentInfo, type App, type Apps, type LastSaid, type Me, type Session, type Settings, SourceIridium, type UpdateState, type Workspace } from "./api/types.gen";
 import type { Machine } from "./machines";
 import { sourceOf, type Who } from "./chat/refs";
@@ -45,7 +45,7 @@ export function useWorkspaces(): { data: Workspace[] | null | undefined } {
 export const agentsQ = { queryKey: ["agents"], staleTime: 3_600_000, ...keptQuery("agents", orNone(() => api.agents())) };
 /** The kinds of agent to add to channel id: this Iridium's (agentsQ), or, a node's channel, that
  *  node's (docs/link.md "对方 agent 的操作"). */
-export const agentsAt = (id: string) => (isFar(id) ? { queryKey: ["agents", id], staleTime: 60_000, queryFn: () => api.agents(id) } : agentsQ);
+export const agentsAt = (id: string) => (isFar(id) ? { queryKey: ["agents", catalogScope(id)], staleTime: 60_000, ...keptQuery(`agents:${catalogScope(id)}`, () => api.agents(id)) } : agentsQ);
 /** The credentials (GET secrets): names, notes, never values; this machine's own way in alone
  *  (docs/api.md "身份"). The settings' 凭据 (credentials.tsx), its count and the composer's 存为凭据
  *  (chat/savesecret.tsx) read it; asked ahead with the settings (app.tsx loadPanels). */
@@ -215,7 +215,7 @@ export function useApps() {
 
 /** The apps and logins at channel id: another Iridium's channel ("<node>/<ch>") asks that node
  *  for its public apps & logins (GET internal/apps?channel=<node>/<ch>, for its + panel). */
-export const appsAt = (id: string) => ({ queryKey: ["apps", id], staleTime: 60_000, queryFn: orNone(() => api.apps(id)) });
+export const appsAt = (id: string) => ({ queryKey: ["apps", catalogScope(id)], staleTime: 60_000, ...keptQuery(`apps:${catalogScope(id)}`, orNone(() => api.apps(id))) });
 
 /** The apps and logins for channel id's + panel: this Iridium's, or, for a node's channel, that
  *  node's (appsAt). */
@@ -224,8 +224,9 @@ export function useAppsAt(id: string) {
   const local = useApps();
   const host = canUseHost(useMe().data);
   const grant = local.data?.apps.find((a) => a.id === farNode(id))?.linkGrant;
-  const remote = useQuery({ ...appsAt(id), enabled: far && (grant === undefined ? host : !!grant.bash) });
-  return far ? remote : local;
+  const enabled = far && (grant === undefined ? host : !!grant.bash);
+  const remote = useQuery({ ...appsAt(id), enabled });
+  return far ? { ...remote, data: enabled ? remote.data : undefined } : local;
 }
 
 /** A computer (k_glossary "电脑"): the host, or an app that paired as one or has said its system.

@@ -644,6 +644,22 @@ public sealed class IrConnectAgent {
         return fp.StartsWith(rf + "\\", StringComparison.OrdinalIgnoreCase);
     }
 
+    List<string> AllowedRoots(List<string> scope) {
+        List<string> allowed;
+        lock (_cfgLock) { allowed = new List<string>(_roots); }
+        if (scope == null || scope.Count == 0) return allowed;
+        if (allowed.Count == 0) return new List<string>(scope);
+        var narrowed = new List<string>();
+        foreach (string s in scope) {
+            foreach (string root in allowed) {
+                if (IsWithin(s, root)) narrowed.Add(s);
+                else if (IsWithin(root, s)) narrowed.Add(root);
+            }
+        }
+        if (narrowed.Count == 0) throw new WireEx("denied", "path outside allowed roots");
+        return narrowed;
+    }
+
     string ResolvePath(string raw, List<string> scope) {
         string p;
         if (string.IsNullOrEmpty(raw)) {
@@ -657,25 +673,7 @@ public sealed class IrConnectAgent {
             p = raw;
         }
         string full = Path.GetFullPath(p);
-        List<string> allowed;
-        lock (_cfgLock) {
-            allowed = new List<string>(_roots);
-        }
-        if (scope != null && scope.Count > 0) {
-            if (allowed.Count == 0) {
-                allowed = new List<string>(scope);
-            } else {
-                var narrowed = new List<string>();
-                for (int i = 0; i < scope.Count; i++) {
-                    string s = scope[i];
-                    for (int j = 0; j < allowed.Count; j++) {
-                        if (IsWithin(s, allowed[j])) { narrowed.Add(s); break; }
-                    }
-                }
-                if (narrowed.Count == 0) throw new WireEx("denied", "path outside allowed roots");
-                allowed = narrowed;
-            }
-        }
+        var allowed = AllowedRoots(scope);
         if (allowed.Count > 0) {
             bool ok = false;
             for (int i = 0; i < allowed.Count; i++) {
@@ -1036,8 +1034,45 @@ public sealed class IrConnectAgent {
         return res;
     }
 
+    // Only names on the way to a shared folder are visible above its root.
+    object Navigation(IEnumerable<string> names) {
+        var entries = new List<object>();
+        foreach (string name in names) {
+            entries.Add(new Dictionary<string, object> { { "name", name }, { "type", "dir" } });
+        }
+        return new Dictionary<string, object> { { "entries", entries }, { "open", false } };
+    }
+
     object HandleList(Dictionary<string, object> p, bool browser) {
-        string fp = ResolvePath(GetStr(p, "path"), GetStrList(p, "scope"));
+        string raw = GetStr(p, "path");
+        var scope = GetStrList(p, "scope");
+        if (browser && raw == "/") {
+            var roots = AllowedRoots(scope);
+            var drives = new List<string>();
+            foreach (string drive in Directory.GetLogicalDrives()) {
+                bool show = roots.Count == 0 && Directory.Exists(drive);
+                foreach (string root in roots) {
+                    if (IsWithin(root, drive) && Directory.Exists(root)) { show = true; break; }
+                }
+                if (show) drives.Add(drive.Substring(0, 1));
+            }
+            return Navigation(drives);
+        }
+        string fp;
+        try { fp = ResolvePath(raw, scope); }
+        catch (WireEx) {
+            if (!browser || !Path.IsPathRooted(raw)) throw;
+            string prefix = Path.GetFullPath(raw).TrimEnd('\\') + "\\";
+            var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string root in AllowedRoots(scope)) {
+                string full = Path.GetFullPath(root);
+                if (full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && full.Length > prefix.Length && Directory.Exists(full)) {
+                    names.Add(full.Substring(prefix.Length).Split('\\')[0]);
+                }
+            }
+            if (names.Count == 0) throw;
+            return Navigation(names);
+        }
         if (!Directory.Exists(fp)) throw new WireEx("not_found", "not found: " + fp);
         var di = new DirectoryInfo(fp);
         FileSystemInfo[] items = di.GetFileSystemInfos();

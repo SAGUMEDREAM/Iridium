@@ -76,7 +76,7 @@ import type {
 import type { AuthenticatorCode, AuthenticatorSetup, BindPasskey, Device, Devices, PasskeyCeremony, Passkeys, PasskeyDevice, ShellOutput, ShellRun, ShellStarted } from "./types.gen";
 import type { Agent, AgentQuota, Quota, QuotaRefresh, SecretInfo, Secrets, SetSecret, Usage } from "./types.gen";
 import type { Bind, BindLooks, JoinCode, NewBind, NewServerLink, ServerLink, ServerLinkPatch } from "./types.gen";
-import { isFar } from "../node";
+import { farNode, isFar } from "../node";
 import { isAgent, selfNode } from "../who";
 import type { NewTerm, Release, Term, TermPin, TermScreen } from "./types.gen";
 import type { AgentChoices, Block, ChannelMembers, ChannelReads, Injection, ReadsDone, MemberPatch, NewMember } from "./types.gen";
@@ -166,6 +166,13 @@ export function knowMe(me: Pick<Me, "id" | "app" | "login">) {
   meMemberID = me.login ? me.id : me.app ? `${me.app}/*` : "";
 }
 export const currentMemberID = () => meMemberID;
+
+/** Invitations use a real channel for authorization. Only the catalog cache
+ *  is shared between channels of the same node and login. */
+export function catalogScope(channel?: string) {
+  const node = farNode(channel);
+  return node ? `via:${node}:${meMemberID}` : channel ?? "";
+}
 export const speaker = () => ({ ...who });
 
 /** fetch, saying the request is the page's own (and, to /v1, which login speaks). Tests replace
@@ -308,6 +315,8 @@ async function farMembers(id: string): Promise<ChannelMembers> {
   const full = await there;
   for (const m of members) {
     const x = full?.members.find((y) => y.member === m.member);
+    // The member ID routes the record. The session can run on a different node.
+    if (x?.node && isAgent(m.member)) m.node = x.node;
     if (x?.on?.length) m.on = x.on;
     if (x?.approvers?.length) m.approvers = x.approvers;
   }
@@ -597,6 +606,7 @@ export const api = {
   },
   /** A folder group renamed, moved among the groups (position, 0 first), or taken apart at its
    *  folder (split: its subfolders groups of their own). */
+  deleteGuild: (id: number) => write<{ ok: boolean }>("DELETE", `/v1/internal/guilds/${id}`),
   patchGuild: (id: number, p: GuildPatch) => writeAgain<{ ok: boolean }>("PATCH", `/v1/internal/guilds/${id}`, p),
   guildAvatar: (id: number, image: Blob | null) => write<{ ok: boolean }>(image ? "PUT" : "DELETE", "/v1/internal/guilds/" + id + "/avatar", image ?? undefined),
   setGuildOrder: (keys: string[]) => writeAgain<{ ok: boolean }>("PUT", "/v1/internal/guilds/order", { keys }),

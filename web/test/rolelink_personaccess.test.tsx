@@ -108,7 +108,7 @@ test("PersonCard uses shared AccessMenu for immediate apply and revokes when las
   expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/otae", { admin: true, bash: false, all: true });
 });
 
-test("Settings Members and LoginDetail use immediate-apply AccessPopover including Master", async () => {
+test("Settings Members and LoginDetail use immediate-apply AccessPopover without transferring host ownership", async () => {
   queryClient.setQueryData(["me"], { ...ME, local: true, login: undefined });
   queryClient.setQueryData(["apps"], {
     apps: [{ id: "peer", name: "Otae", type: "iridium", far: true, shares: ["claude"] }],
@@ -154,15 +154,16 @@ test("Settings Members and LoginDetail use immediate-apply AccessPopover includi
   await act(async () => adminBashItem.click());
   expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/rin", { admin: true, bash: true, all: true });
 
-  // Open sora's LoginDetail, and appoint Master directly from AccessPopover.
+  // Open sora's LoginDetail, where ownership is also outside the tier menu.
   const soraRow = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((b) => b.textContent?.includes("sora"))!;
   await act(async () => soraRow.click());
 
   const detailTierBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")) && b.textContent?.includes("User"))!;
   await act(async () => detailTierBtn.click());
-  const masterItem = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes("Master"))!;
-  await act(async () => masterItem.click());
-  expect(setMaster).toHaveBeenCalledWith("host", "home/u1");
+  const tiers = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')];
+  expect(tiers.some((b) => b.textContent?.includes("Admin"))).toBe(true);
+  expect(tiers.some((b) => b.textContent?.includes("Master"))).toBe(false);
+  expect(setMaster).not.toHaveBeenCalled();
 });
 
 /** The tier key on the row that names who (and says what, if given). */

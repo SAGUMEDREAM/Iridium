@@ -1,6 +1,6 @@
 // The members an @ may name in a channel (agents, people, apps: peers, the user, 2026-11-13), over the composer as what an @ names is
 // elsewhere (composer.tsx AtList): a row each, its face (an agent's own, as beside its words; a person's avatar), its
-// name (prefixed with "<node>/" when non-local), what it runs as (a person's app) faint at the end, its lamp. ↑↓ and Enter or Tab on a keyboard, a tap on a phone.
+// name (a remote person prefixed with "<node>/"), what it runs as (a person's app) faint at the end, its lamp. ↑↓ and Enter or Tab on a keyboard, a tap on a phone.
 import { Bot, Users } from "lucide-react";
 import type { CSSProperties } from "react";
 import { t } from "../../i18n";

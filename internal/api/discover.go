@@ -118,9 +118,10 @@ type SessionPatch struct {
 // Folders is one folder's subfolders for the picker: names only, no hidden ones, sorted. Parent
 // is "" at the top of what may be listed.
 type Folders struct {
-	Path    string   `json:"path"`
-	Parent  string   `json:"parent,omitempty"`
-	Folders []string `json:"folders"`
+	NavigationOnly bool     `json:"navigationOnly,omitempty"` // A drive list or an ancestor outside the allowed folders.
+	Path           string   `json:"path"`
+	Parent         string   `json:"parent,omitempty"`
+	Folders        []string `json:"folders"`
 }
 
 // NewFolder makes folder Name in Path, a place (<computer>@<node>:<path>). A computer's paths are

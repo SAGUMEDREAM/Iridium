@@ -32,7 +32,7 @@ export function ConfirmCard({ c, at: here }: { c: Need; at: string }) {
   if (c.kind === "app_make" || c.kind === "app_token") return <AppTokenCard c={c} />;
   if (c.kind === "computer_grant") return <ComputerGrantCard c={c} />;
   if (c.kind === "computer_join" || c.kind === "computer_leave") return <JoinedNeedCard c={c} />;
-  if (isPair(c)) return <PairCard c={c} />;
+  if (isPair(c) || c.kind === "link_confirm") return <PairCard c={c} />;
   if (c.kind === "login_join") return <AppNeedCard c={c} />;
   if (c.kind === "invite") return <InviteNeedCard c={c} at={here} />;
   if (c.kind === "link_bind") return <BindNeedCard c={c} />;
@@ -500,9 +500,10 @@ function PairCard({ c }: { c: Need }) {
   const [leaving, setLeaving] = useState(false);
   // Another Iridium that said where it is: allowed, this one links back to it, offering what is
   // chosen here (docs/link.md "双向"); nothing chosen, linked all the same.
-  const back = !!c.returnLink || (c.pair?.type === "iridium" && !!c.pair.back);
-  const { chosen, groups, rows: offerRows, picker } = useOffers(c.returnScope);
- const [all,setAll] = useState(!!c.returnScope?.all);
+  const incoming = c.kind === "link_confirm";
+  const back = !!c.returnLink || (incoming && !!c.returnScope) || (c.pair?.type === "iridium" && !!c.pair.back);
+  const { chosen, groups, rows: offerRows, picker } = useOffers(incoming ? undefined : c.returnScope);
+ const [all, setAll] = useState(!incoming && !!c.returnScope?.all);
   const answer = async (allow: boolean) => {
     setBusy(allow ? "allow" : "deny");
     try {
@@ -523,7 +524,7 @@ function PairCard({ c }: { c: Need }) {
         icon={<ConfirmIcon c={c} size={16} />}
         title={confirmTitle(c)}
         tag={computer ? machineLine(c) : m?.program || m?.type || t("term.channel")}
-        summary={c.returnLink ? `${t("link.back")} · ${c.returnWho}` : t("confirm.pairCode", { code: c.code ?? "" })}
+        summary={incoming ? c.asker : c.returnLink ? `${t("link.back")} · ${c.returnWho}` : t("confirm.pairCode", { code: c.code ?? "" })}
         open={open}
         setOpen={setOpen}
         keys={
@@ -543,7 +544,7 @@ function PairCard({ c }: { c: Need }) {
               <>
                 <span className="text-[length:calc(11px*var(--s))] leading-4 text-ink-4">{t("manage.shared")}</span>
                 {offerRows}
-                {c.returnLink && <label className="flex min-h-12 items-center justify-between">{t("link.all")}<Switch label={t("link.all")} on={all} onChange={setAll} /></label>}
+                {(incoming || c.returnLink) && <label className="flex min-h-12 items-center justify-between">{t("link.all")}<Switch label={t("link.all")} on={all} onChange={setAll} /></label>}
  {!all && <div className="-mx-2">{picker}</div>}
               </>
             )}
@@ -560,7 +561,7 @@ function PairCard({ c }: { c: Need }) {
               ...facts.slice(-1),
             ]}
           />
-          <p className="m-0 text-xs text-ink-3">{computer ? t("confirm.pairHint") : t("confirm.pairBotHint")}</p>
+          <p className="m-0 text-xs text-ink-3">{incoming ? m?.back : computer ? t("confirm.pairHint") : t("confirm.pairBotHint")}</p>
         </CardDetails>
       )}
     </CardFrame>

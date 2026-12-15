@@ -20,7 +20,7 @@ import { nodeOf } from "../../node";
  *  member: docs/channels.md "事件"). node: one of another Iridium's (docs/link.md), an agent's
  *  session there (no route here takes it), its face as that Iridium gave it (avatar, none: its
  *  kind's logo, agent); a person's too, as their Iridium gave it (avatar: docs/link.md "谁"). */
-export type Author = { kind: "agent"; session: string; nick: string; name: string; node?: string; avatar?: string; agent?: Agent } | { kind: "person"; id: string; name: string; device?: Device; node?: string; avatar?: string } | { kind: "script"; name: string } | { kind: "none" };
+export type Author = { kind: "agent"; session: string; nick: string; name: string; node?: string; runningNode?: string; avatar?: string; agent?: Agent } | { kind: "person"; id: string; name: string; device?: Device; node?: string; avatar?: string } | { kind: "script"; name: string } | { kind: "none" };
 
 /** A message of a channel: n, its number there. kind: as its event said it (user, progress, reply,
  *  ask, error, event: something that happened, drawn as a line by its kind, never by its author);
@@ -272,7 +272,7 @@ export function msgOf(m: ChannelMessage): Msg | undefined {
   const author: Author = script
     ? { kind: "script", name: script }
     : u && w?.kind === "agent" && !m._data?.far
-      ? { kind: "agent", session: w.session!, nick: m.member?.nick || u.name || "", name: u._data?.runs ?? (w.node ? "" : (u.name ?? "")), ...(u.avatar ? { avatar: u.avatar } : {}), ...(w.node ? { node: w.node, ...(u._data?.agent ? { agent: u._data.agent as Agent } : {}) } : {}) }
+      ? { kind: "agent", session: w.session!, nick: m.member?.nick || u.name || "", name: u._data?.runs ?? (w.node ? "" : (u.name ?? "")), ...(u.avatar ? { avatar: u.avatar } : {}), ...(u._data?.node && u._data.node !== w.node ? { runningNode: u._data.node } : {}), ...(w.node ? { node: w.node, ...(u._data?.agent ? { agent: u._data.agent as Agent } : {}) } : {}) }
       : !u || !w || w.kind === "system"
         ? { kind: "none" }
         : pair

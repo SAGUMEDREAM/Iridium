@@ -50,8 +50,15 @@ func TestPrivateLinkPair(t *testing.T) {
 			if x := read(other); x.Code != "" || x.Confirm != "" {
 				t.Fatal("other admin saw private code")
 			}
-			if !strings.HasPrefix(made.Confirm, b.base+"/_ir/link?code=") || made.Code == "" || len(b.s.asks.pending().Pending) != 0 {
+			if !strings.HasPrefix(made.Confirm, b.base+"/_ir/link?code=") || made.Code == "" {
 				t.Fatal("expected a private confirmation")
+			}
+			var inbox api.Needs
+			if code := b.asLogin(b.s.webToken, receiver, "GET", "/v1/internal/needs", nil, &inbox); code != 200 || (len(inbox.Pending) == 1) != tc.admin {
+				t.Fatalf("incoming Link visibility: %d, %d pending", code, len(inbox.Pending))
+			}
+			if tc.admin && (inbox.Pending[0].Kind != api.NeedLinkConfirm || inbox.Pending[0].Code != "" || inbox.Pending[0].Asker != a.s.personID(source)) {
+				t.Fatal("expected incoming Link without the private code")
 			}
 			var preview api.LinkConfirmation
 			path := "/v1/internal/link/confirm"
@@ -60,10 +67,16 @@ func TestPrivateLinkPair(t *testing.T) {
 			}
 			answer := api.ConfirmLink{Code: made.Code}
 			if tc.admin {
-				answer.Back = &api.LinkScope{Offered: []api.ServerLinkOffer{{Agent: api.AgentClaude}}}
-			}
-			if code := b.asLogin(b.s.webToken, receiver, "POST", path, answer, nil); code != 200 {
+				approval := api.NeedAnswer{Allow: true, Offered: []api.ServerLinkOffer{{Agent: api.AgentClaude}}}
+				var result api.NeedReply
+				if code := b.asLogin(b.s.webToken, receiver, "POST", "/v1/internal/needs/"+inbox.Pending[0].ID, approval, &result); code != 200 || result.State != "allowed" {
+					t.Fatalf("inbox approval: %d %s", code, result.State)
+				}
+			} else if code := b.asLogin(b.s.webToken, receiver, "POST", path, answer, nil); code != 200 {
 				t.Fatalf("confirm: %d", code)
+			}
+			if len(b.s.asks.pending().Pending) != 0 {
+				t.Fatal("answered Link still pending")
 			}
 			if code := b.asLogin(b.s.webToken, receiver, "POST", path, answer, nil); code != 422 {
 				t.Fatalf("replay: %d", code)

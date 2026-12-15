@@ -29,7 +29,7 @@ import { showRole, useRoleShown } from "./rolesopen";
 import { SureFoot, Unfold } from "./rows";
 import { errText, toast } from "./toast";
 import { MenuItems, type MenuItem } from "./sidebar";
-import { agentName, AGENTS, ago, cn, fine, Logo, MENU_ITEM, MenuPortal, PHONE, useLongPress, useMedia, useMenuAt, useMinute, usePointAnchor } from "./ui";
+import { agentName, AGENTS, ago, CardAvatar, cn, fine, Logo, MENU_ITEM, MenuPortal, PHONE, useLongPress, useMedia, useMenuAt, useMinute, usePointAnchor } from "./ui";
 
 const POPUP = "g-unfold glass thick float rounded-lg p-1.5 text-ink outline-none";
 /** What a refused change says: a name taken or not one, else the server's words. */
@@ -393,8 +393,7 @@ function RoleCard({
         style={{ backgroundColor: `color-mix(in srgb, ${tint} 22%, var(--paper))` }}
       />
       {face ? (
-        <button
-          type="button"
+        <CardAvatar
           aria-label={face.label}
           title={face.label}
           onClick={face.run}
@@ -404,7 +403,7 @@ function RoleCard({
           )}
         >
           {pic}
-        </button>
+        </CardAvatar>
       ) : (
         <span className={disc}>{pic}</span>
       )}
@@ -523,9 +522,9 @@ function Head({ tint, agent, avatar, face, children }: { tint: string; agent: Ag
         style={{ backgroundColor: `color-mix(in srgb, ${tint} 22%, var(--paper))` }}
       >
         {face ? (
-          <button type="button" aria-label={face.label} onClick={face.run} className={cn(disc, "g-press outline-none focus-visible:ring-2 focus-visible:ring-ink/30")}>
+          <CardAvatar aria-label={face.label} onClick={face.run} className={cn(disc, "relative g-press outline-none focus-visible:ring-2 focus-visible:ring-ink/30")}>
             {pic}
-          </button>
+          </CardAvatar>
         ) : (
           <span className={disc}>{pic}</span>
         )}

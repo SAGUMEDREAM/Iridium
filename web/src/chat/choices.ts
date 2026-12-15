@@ -6,7 +6,7 @@
 import { type Query, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "../api/query";
 import type { ReactElement } from "react";
-import { api } from "../api/client";
+import { api, catalogScope } from "../api/client";
 import type { Agent, AgentChoices, Model } from "../api/types.gen";
 import { agentName } from "../ui";
 
@@ -20,7 +20,7 @@ const askOf = (agent: Agent, at: At) => (at.node ? ((at.login ?? agent) as Agent
 export const HERE: At = {};
 
 // 2: no model called "default" in them (the user, 2026-11-16); what was kept before is not read.
-const keyOf = (agent: Agent, at: At) => `ir:choices2:${askOf(agent, at)}::${at.channel ?? ""}${at.node ? `::${at.node}/${at.login ?? ""}` : ""}`;
+const keyOf = (agent: Agent, at: At) => `ir:choices2:${askOf(agent, at)}::${catalogScope(at.channel)}${at.node ? `::${at.node}/${at.login ?? ""}` : ""}`;
 /** model's entry among asked's models: by its value, else the id it resolves to; "": the one a
  *  new one given none runs (draftDefault). */
 const entryOf = (asked: AgentChoices, model: string) => (model ? (asked.models.find((x) => x.value === model) ?? asked.models.find((x) => x.resolved === model)) : draftDefault(asked).def);
@@ -100,7 +100,7 @@ function stored(agent: Agent, at: At): AgentChoices | undefined {
 /** The query of agent's choices at at: answered at once with what was kept here, then fresh.
  *  probe: its fetch asks the agent there when nothing is known (intendChoices alone). */
 export const choicesQ = (agent: Agent, at: At, probe = false) => ({
-  queryKey: ["agent-choices", askOf(agent, at), at.channel ?? "", ...(at.node ? [at.node, at.login ?? ""] : [])],
+  queryKey: ["agent-choices", askOf(agent, at), catalogScope(at.channel), ...(at.node ? [at.node, at.login ?? ""] : [])],
   queryFn: async () => {
     const got = named(await api.agentChoices(askOf(agent, at), { channel: at.channel, node: at.node }, probe));
     try {

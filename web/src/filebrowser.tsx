@@ -56,11 +56,12 @@ async function copyText(text: string) {
   }
 }
 
-/** Parent of a slash-separated page path, "" at a filesystem, drive (C:/) or UNC share root. */
+/** A Windows drive is one level below the virtual drive list at /. */
 function parent(dir: string) {
   if (!dir.startsWith("/") && !/^[A-Za-z]:\//.test(dir)) return "";
   const path = dir.replace(/\/+$/, "");
-  if (!path || /^[A-Za-z]:$/.test(path) || /^\/\/[^/]+\/[^/]+$/.test(path)) return "";
+  if (/^[A-Za-z]:$/.test(path)) return "/";
+  if (!path || /^\/\/[^/]+\/[^/]+$/.test(path)) return "";
   const up = path.slice(0, path.lastIndexOf("/")) || "/";
   return /^[A-Za-z]:$/.test(up) ? up + "/" : up;
 }
@@ -211,7 +212,7 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
     <>
       <IconKey label={t("pick.newFolder")} disabled={!canCreate} onClick={() => setNaming((n) => (n === null ? "" : null))}><FolderPlus size={15} /></IconKey>
       <IconKey label={t("top.reload")} onClick={() => void folders.refetch()}><RefreshCw size={15} /></IconKey>
-      <IconKey label={t("browse.copyChatLink")} disabled={!folders.data?.path} onClick={() => copyChatLink(dir)}><Link2 size={15} /></IconKey>
+      <IconKey label={t("browse.copyChatLink")} disabled={!folders.data?.path || !folders.data.open} onClick={() => copyChatLink(dir)}><Link2 size={15} /></IconKey>
     </>
   );
   const lockedTitle = within
@@ -333,7 +334,7 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
                     <Close
                       type="button"
                       aria-label={t("tty.new")}
-                      disabled={!folders.data?.path}
+                      disabled={!folders.data?.path || !folders.data.open}
                       onPointerEnter={termAhead}
                       onFocus={termAhead}
                       onPointerDown={termAhead}

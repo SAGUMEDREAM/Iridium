@@ -20,6 +20,11 @@ type browserLocation struct {
 	path string
 }
 
+// Only directory listings may address the virtual parent of Windows drives.
+func windowsFolder(fold folder.Folder) bool {
+	return fold.Native("/") == "\\"
+}
+
 // browserAt resolves the request's computer, path (defaulting to the first allowed root, the
 // computer's first shared root, or home) and login scope; it has answered when nil.
 func (s *Server) browserAt(w http.ResponseWriter, r *http.Request) *browserLocation {
@@ -43,6 +48,9 @@ func (s *Server) browserAt(w http.ResponseWriter, r *http.Request) *browserLocat
 		if roots := fold.Roots(); len(roots) > 0 {
 			path = roots[0]
 		}
+	}
+	if path == "/" && windowsFolder(fold) && r.URL.Path == "/v1/internal/web/files" {
+		return &browserLocation{fold: fold.Browser(), path: path}
 	}
 	if path, err = s.pathAt(c, fold, path); err != nil {
 		s.error(w, r, err)

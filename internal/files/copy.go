@@ -107,6 +107,17 @@ func (s *Service) List(path string, scope ...string) (api.DirListing, error) {
 // and for an ancestor outside scope lists only the next path components leading to readable
 // directories (with Open false), leaving ordinary List untouched for ir and internal reads.
 func (s *Service) Browse(path string, scope ...string) (api.DirListing, error) {
+	if filepath.Separator == '\\' && path == "/" {
+		drives, err := pathsafe.BrowserDrives(s.o.Guard.BrowserRoots(scope), func(root string) (string, error) { return s.Guarded(root, scope...) })
+		if err != nil {
+			return api.DirListing{}, err
+		}
+		out := api.DirListing{Path: "/", Entries: []api.DirEntry{}, ReadOnly: true}
+		for _, name := range drives {
+			out.Entries = append(out.Entries, api.DirEntry{Name: name, Type: "dir"})
+		}
+		return out, nil
+	}
 	return s.list(path, true, scope...)
 }
 
@@ -118,7 +129,7 @@ func (s *Service) list(path string, browser bool, scope ...string) (api.DirListi
 	real, err := s.Guarded(path, scope...)
 	if err != nil {
 		if browser && errors.Is(err, pathsafe.ErrOutside) {
-			children := pathsafe.BrowserChildren(path, scope, func(root string) (string, error) {
+			children := pathsafe.BrowserChildren(path, s.o.Guard.BrowserRoots(scope), func(root string) (string, error) {
 				return s.Guarded(root, scope...)
 			})
 			if len(children) > 0 {

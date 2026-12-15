@@ -184,6 +184,11 @@ func BrowserHidden(name string) bool {
 	return strings.HasPrefix(name, ".")
 }
 
+// BrowserRoots includes candidates from both limits. Each must still pass Check.
+func (g *Guard) BrowserRoots(scope []string) []string {
+	return slices.Concat(scope, g.allow)
+}
+
 // BrowserChildren is the next path component of each readable directory root below path.
 // These names come from the configured paths, not from the contents of the ancestor.
 // readable must apply the normal browser checks, including scope.

@@ -280,6 +280,15 @@ func TestLogicalGuild(t *testing.T) {
 		t.Fatal("avatar still visible")
 	}
 	l.want(404, "web", "GET", path+"/avatar", nil, nil)
+	guest := l.addGuest("guest")
+	if code := l.asLogin(l.s.webToken, guest, "DELETE", path, nil, nil); code != 403 {
+		t.Fatalf("guest removed group: %d", code)
+	}
+	l.want(200, "web", "DELETE", path, nil, nil)
+	l.want(422, "web", "DELETE", path, nil, nil)
+	if st, err := l.s.m.State(first); err != nil || st.Workspace != 0 {
+		t.Fatalf("channel after removing its group: %+v %v", st, err)
+	}
 }
 
 func TestChannelMoveUpdatesNewAgentCwdOnly(t *testing.T) {

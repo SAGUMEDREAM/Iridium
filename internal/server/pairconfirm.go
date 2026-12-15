@@ -31,11 +31,22 @@ func (s *Server) confirmLink(w http.ResponseWriter, r *http.Request) {
 	if submit && !readJSON(w, r, &req) {
 		return
 	}
+	s.decideLink(w, r, req, "", api.NeedAnswer{Allow: true})
+}
+
+// The private link and the receiving admin's inbox claim the same request.
+// Only the latter accepts a need ID; the caller has passed mayHandleNeed.
+func (s *Server) decideLink(w http.ResponseWriter, r *http.Request, req api.ConfirmLink, need string, answer api.NeedAnswer) {
+	c := callerOf(r)
+	submit := r.Method == http.MethodPost
 	ps := s.pairs
 	ps.mu.Lock()
 	var q *pairReq
 	for _, it := range ps.reqs {
-		if it.v2 != nil && it.v2.code == req.Code && !it.v2.busy && !it.taken && time.Since(it.at) < NeedTTL {
+		if it.v2 == nil || it.v2.busy || it.taken || time.Since(it.at) >= NeedTTL {
+			continue
+		}
+		if need != "" && it.need == need || need == "" && it.v2.code == req.Code {
 			q = it
 			break
 		}
@@ -69,11 +80,36 @@ func (s *Server) confirmLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { ps.mu.Lock(); v.busy = false; ps.mu.Unlock() }()
+	finish := func(state string) {
+		st := api.NeedState{ID: q.need, Kind: api.NeedLinkConfirm, Name: v.pair.Name, State: state}
+		if _, ok := s.asks.take(q.need); ok {
+			s.asks.finish(q.need, st)
+		}
+		if need != "" {
+			reply(w, http.StatusOK, api.NeedReply{NeedState: st})
+		} else {
+			reply(w, http.StatusOK, map[string]bool{"ok": true})
+		}
+	}
+	if !answer.Allow {
+		ps.mu.Lock()
+		q.v2 = nil
+		ps.mu.Unlock()
+		finish("denied")
+		return
+	}
+	if need != "" && (answer.All || len(answer.Groups) > 0 || len(answer.Offered) > 0) {
+		req.Back = &api.LinkScope{All: answer.All, Groups: answer.Groups, Offered: answer.Offered}
+	}
 	if req.Back != nil && (!s.panel(c) || (v.back == nil && v.pair.Back == "")) {
 		s.forbid(w, r, errApprove)
 		return
 	}
 	scope := v.back
+	// An empty selection in the inbox grants nothing back, even if requested.
+	if need != "" {
+		scope = nil
+	}
 	if req.Back != nil {
 		scope = req.Back
 	}
@@ -114,7 +150,7 @@ func (s *Server) confirmLink(w http.ResponseWriter, r *http.Request) {
 	q.master, q.token, q.name, q.linked, q.back = &api.PairLogin{ID: c.ID(), Name: c.Name}, tok.Token, name, true, logins
 	q.v2 = nil
 	ps.mu.Unlock()
-	reply(w, 200, map[string]bool{"ok": true})
+	finish("allowed")
 }
 
 func (s *Server) allowReturn(n api.Need, a api.NeedAnswer) error {

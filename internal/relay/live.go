@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"crypto/sha256"
 	"strconv"
 	"strings"
 	"time"
@@ -58,6 +59,11 @@ type saying struct {
 	resumed int64 // carrier whose steps may have continued during a restart
 	// last: the words of the last message it said in this turn.
 	last string
+	// A tool can close the draft before its whole-message notice arrives.
+	toolDraft bool
+	// TurnEnd is a fallback. Codex may report an earlier final answer after
+	// later commentary. Keep just the fingerprints for this turn.
+	said map[[32]byte]bool
 	// pre: the message made as its turn began, of no words and no work yet: its first words are
 	// that message's, or its first work; neither come, it is taken away again. greet: its turn
 	// began where it was not known yet where it was called: pre is made once that is known.
@@ -382,6 +388,7 @@ func (r *Relay) writing(id string, st *saying, piece, origin string) {
 	if r.log == nil || piece == "" {
 		return
 	}
+	st.toolDraft = false
 	st.text.WriteString(piece)
 	ch := r.where(id, st)
 	if ch == "" {
@@ -522,6 +529,10 @@ func (r *Relay) say(id string, st *saying, text, origin string) {
 		r.settle(id, st, st.carrier, origin)
 		r.begun(st, pre, m, origin)
 	}
+	if st.said == nil {
+		st.said = make(map[[32]byte]bool)
+	}
+	st.said[sha256.Sum256([]byte(text))] = true
 	st.seq, st.carrier, st.last = 0, m.Seq, text
 	st.text.Reset()
 	r.flush(id, "progress", origin)

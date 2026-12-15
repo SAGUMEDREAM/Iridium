@@ -628,3 +628,24 @@ func TestResumedWorkStaysWithProgress(t *testing.T) {
 		t.Fatalf("work after restart: %+v", w)
 	}
 }
+
+func TestDelayedCompletionAfterTool(t *testing.T) {
+	g := newRig(t)
+	g.session("s1", 10)
+	g.channel("c1", 2, "s1")
+	g.called("s1", "t1", "c1", 2)
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnStart})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeWriting, Text: "Checking."})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Read"})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeMessage, Text: "Checking."})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeMessage, Text: "Done."})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnEnd, Text: "Done."})
+	rows, err := g.log.List("c1", 0, -1, 20)
+	var got []string
+	for _, m := range rows[2:] {
+		got = append(got, m.Text)
+	}
+	if err != nil || !slices.Equal(got, []string{"Checking.", "Done."}) || rows[2].D.Work == nil || rows[2].D.Work.Steps != 1 {
+		t.Fatalf("messages %q, err %v", got, err)
+	}
+}

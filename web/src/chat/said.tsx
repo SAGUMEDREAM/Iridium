@@ -484,8 +484,8 @@ export function Pending({ s, who, retry, drop, withdraw, words, bare, quote }: {
         {w.forwards.length > 0 && <Forwards fs={w.forwards} right />}
       </YouBubble>
       {s.failed !== undefined && (
-        <div className="mr-8.5 flex items-center gap-0.5 self-end">
-          <span className="max-w-70 truncate text-xs text-err">{s.failed || t("err.send")}</span>
+        <div className="flex max-w-full items-center gap-0.5 self-end pr-8.5">
+          <span className="min-w-0 max-w-110 text-xs whitespace-pre-wrap text-err [overflow-wrap:anywhere]">{s.failed || t("err.send")}</span>
           <IconKey label={t("msg.dropUnsent")} onClick={drop} className="size-7">
             <X size={14} />
           </IconKey>

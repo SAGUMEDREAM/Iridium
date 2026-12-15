@@ -92,6 +92,8 @@ export const en: Dict = {
   "nav.favorites": "Favorites",
   "group.browse": "Browse folders",
   "group.up": "Parent folder",
+  "group.delete": "Delete group",
+  "group.deleteSure": "Delete group and keep channels",
   "group.removeFace": "Remove picture",
   "group.add": "Group",
   "group.new": "New group",

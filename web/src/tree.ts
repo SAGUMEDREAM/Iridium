@@ -306,9 +306,10 @@ export function buildTree(all: Session[], workspaces: Workspace[], unsorted: str
     // Pinned folders above the sessions at the root, the rest under them.
     return { key, id, name, root, ...(avatar ? { avatar } : {}), ...(color ? { color } : {}), rows: [...sub.filter((f) => f.pinned).map(folder), ...rows, ...sub.filter((f) => !f.pinned).map(folder)], count: sessions.length, ...(machine ? { machine } : {}), ...(only ? { only } : {}), ...(scratch ? { scratch } : {}), ...(at ? { node: at } : {}), ...(gone ? { gone } : {}), ...(offline ? { offline } : {}) };
   };
-  // An unbound group has no folder to rediscover it from. Keep it even when empty.
-  // Empty folder groups stay visible when made by hand on this page.
-  const byHand = (w: Workspace) => !!w.id && !nodeOf(w) && (!w.path || madeByHand.has(w.id));
+  // Keep a newly created empty group available for its first channel. Once the
+  // last channel is archived, only the archive lists it, until a restore.
+  const archivedGroups = new Set(list.filter((s) => s.archived && s.channel).map((s) => s.workspace));
+  const byHand = (w: Workspace) => !!w.id && !nodeOf(w) && !archivedGroups.has(w.id) && (!w.path || madeByHand.has(w.id));
   const nodes = workspaces.filter((w) => byWs.get(w.id)?.length || byHand(w)).map((w) => node(`w${w.id}`, w.id, w.name, w.path, byWs.get(w.id) ?? [], w.only, w.scratch, nodeOf(w), w.gone, w.offline, w.avatar, w.color));
   // 未归类 has no root: its folders are grouped under the directory all its sessions share, and shown
   // by their whole path (~ for the home directory, not its bare name). One, this machine's: one of

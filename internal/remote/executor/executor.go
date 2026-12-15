@@ -87,7 +87,7 @@ type Options struct {
 	// (Busy); 0: writtenBusy (tests make it shorter).
 	WrittenBusy time.Duration
 	Env         []string // nil: os.Environ(); the hello gives it without secrets (helloEnv)
-	Program       string   // what the hello says it is; "": iridium-executor
+	Program     string   // what the hello says it is; "": iridium-executor
 	// IR: an ir program (this binary) for the agents started with their session's own TOKEN: linked
 	// as <State>/bin/ir, first on their PATH (docs/exec.md "远端的 ir"). "": none.
 	IR string
@@ -1092,6 +1092,17 @@ func (e *Executor) list(path string, read fileRead) (any, error) {
 // (Open false) without scanning the ancestor or reporting probe denials.
 func (e *Executor) browse(path string, scope []string) (wire.BrowseReply, error) {
 	read := fileRead{scope: scope, browser: true}
+	if filepath.Separator == '\\' && path == "/" {
+		drives, err := pathsafe.BrowserDrives(slices.Concat(scope, e.Roots()), func(root string) (string, error) { return e.checkReadable(root, read) })
+		if err != nil {
+			return wire.BrowseReply{}, err
+		}
+		out := wire.BrowseReply{Entries: []wire.Entry{}}
+		for _, name := range drives {
+			out.Entries = append(out.Entries, wire.Entry{Name: name, Type: "dir"})
+		}
+		return out, nil
+	}
 	p, err := e.checkReadable(path, read)
 	if err == nil {
 		entries, err := listEntries(p, true)

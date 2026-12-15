@@ -100,7 +100,7 @@ type User struct {
 // as now (the harness, the model, the effort: "Opus 5.5 High"), never its name.
 type UserData struct {
 	Runs string `json:"runs,omitempty"`
-	// Node: another Iridium's user (its people, its agents), by that node's app ID here
+	// Node: the agent's running node (its ID still addresses its record), or a login's node
 	// (docs/link.md "重新设计"): one a node's channel brings, and a login here of a node's app.
 	// The one word a page reads to know a user is not this Iridium's: never guessed from its id.
 	Node string `json:"node,omitempty"`

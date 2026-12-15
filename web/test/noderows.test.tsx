@@ -95,7 +95,7 @@ describe("a node's channel", () => {
     const apps = [{ id: "qq", name: "QQ", type: "bot", member: "bee/qq/*", whole: true }];
     const logins = [{ app: "qq", id: "1", name: "ann_QQ", member: "bee/qq/1", node: "bee" }];
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-      if (url === "/v1/internal/channels/bee%2Fc1/members") return json({ channel: "bee/c1", joined: true, members: [], apps, logins });
+      if (url === "/v1/internal/channels/bee%2Fc1/members") return json({ channel: "bee/c1", joined: true, members: [{ member: "bee/agent:s1", node: "home" }], apps, logins });
       expect(url).toBe("/v1/guild.member.list");
       body = JSON.parse(String(init.body));
       return json({ data: [{ user: { id: "bee/agent:s1", name: "Mio", avatar: "/v1/internal/nodes/bee/avatar?src=x", _data: { node: "bee" } }, nick: "mio" }, { user: { id: "bee/ann", name: "Ann", _data: { node: "bee" } } }, { user: { id: "home/k1", name: "kumo" } }] });
@@ -107,7 +107,7 @@ describe("a node's channel", () => {
       joined: true,
       me: "home/k1",
       members: [
-        { member: "bee/agent:s1", name: "mio", avatar: "/v1/internal/nodes/bee/avatar?src=x", node: "bee" },
+        { member: "bee/agent:s1", name: "mio", avatar: "/v1/internal/nodes/bee/avatar?src=x", node: "home" },
         { member: "bee/ann", name: "Ann", node: "bee" },
         { member: "home/k1", name: "kumo" },
       ],

@@ -1480,6 +1480,10 @@ export const NeedAsk: NeedKind = "ask";
  */
 export const NeedLinkBind: NeedKind = "link_bind";
 /**
+ * NeedLinkConfirm is an incoming Link v2 request for a local administrator.
+ */
+export const NeedLinkConfirm: NeedKind = "link_confirm";
+/**
  * Need is what waits for a person (docs/next/k_glossary.md "需要"): an app's or a login's request,
  * or what an agent's ir asked for that only a person may give. It waits in the carried state
  * "needs" till the host or a login of this node not a guest answers it. No secrets.
@@ -2758,6 +2762,7 @@ export interface SessionPatch {
  * is "" at the top of what may be listed.
  */
 export interface Folders {
+  navigationOnly?: boolean; // A drive list or an ancestor outside the allowed folders.
   path: string;
   parent?: string;
   folders: string[];

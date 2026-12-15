@@ -10,7 +10,7 @@
 // on a row fetches its chat ahead.
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
-import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, CornerDownRight, Inbox, ChevronRight, Contact, Copy, Ellipsis, FolderOpen, ListChecks, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus, UnfoldVertical } from "lucide-react";
+import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, CornerDownRight, Inbox, ChevronRight, Contact, Copy, Ellipsis, FolderOpen, ListChecks, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus, Trash2, UnfoldVertical } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle } from "./confirmname";
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { tellSidebarW } from "./irapp";
@@ -36,7 +36,7 @@ import { Paged } from "./chat/channel/pages";
 import { LinkDot } from "./link";
 import { errText, toast } from "./toast";
 import { saveAsRole } from "./roles";
-import { canUseAll, canUseHost, useApps, useMachines, useMe, useSaidLine, useHostAccess, useUpdate } from "./data";
+import { canUseAll, canUseHost, manages, useApps, useMachines, useMe, useSaidLine, useHostAccess, useUpdate } from "./data";
 import { jeb } from "./fun";
 import { agentName, ago, Avatar, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needOf, own, sessionStatusText, statusText, TerminalIcon, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, MENU_ROW, PopSurface } from "./ui";
 import { AppLead, AppName } from "./appkey";
@@ -1610,6 +1610,9 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
     ...(real && root
       ? [{ icon: <Copy size={15} />, label: t("menu.copyPath"), run: () => void navigator.clipboard.writeText(shownPath(root, machines).real).then(() => toast(t("toast.copied")), failed) }]
       : []),
+    ...(id > 0 && !node && !scratch && manages(me)
+      ? [{ icon: <Trash2 size={15} />, label: t("group.delete"), sure: t("group.deleteSure"), run: () => void api.deleteGuild(id).catch(failed) }]
+      : []),
   ];
   menu.current = items.length > 0 || !!tags;
   // Dragged among the groups' rows, by its key (tree.ts WsNode.key).
@@ -1693,8 +1696,6 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
       <Menu.Root open={at !== null} onOpenChange={(o) => !o && setAt(null)}>
         <MenuPortal>
           <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
-            {/* No 删除 (the user, 2026-11-08): a group is the folder its sessions are in; it goes
-                once none is shown. */}
             <MenuItems items={items} tags={tags} />
           </Menu.Positioner>
         </MenuPortal>

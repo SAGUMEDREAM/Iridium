@@ -190,7 +190,7 @@ describe("唤醒 of a channel of another Iridium (kumo #5108)", () => {
     // Each by its name (its face may be a letter).
     const label = (x: Element) => x.querySelector(":scope > span.truncate")?.textContent ?? "";
     const seen = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter((x) => !x.closest("[inert]")).map(label);
-    const top = ["@otae/Mio", "@otae/Rin", "@Sora", "otae/kumo", "otae/otae", "otae/WindowsSov8", "kumo", "QQ", "Koishi", "Webhook"];
+    const top = ["@Mio", "@Rin", "@Sora", "otae/kumo", "otae/otae", "otae/WindowsSov8", "kumo", "QQ", "Koishi", "Webhook"];
     expect(seen()).toEqual(top);
     // Told apart by text prefix: the person of otae is "otae/kumo", the Link is "kumo", with no corner node badges on member faces.
     expect(document.querySelector(`[data-wake="otae/u1"] [data-node]`)).toBeNull();

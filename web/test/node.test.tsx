@@ -55,7 +55,7 @@ test("a group the server says is another Iridium's is that node's in the sidebar
   ]);
 });
 
-test("nodeName and useNodeName format non-local members as platform/name without double-prefixing", () => {
+test("nodeName and useNodeName prefix linked people once and leave agent nicknames intact", () => {
   expect(nodeName("kumo", undefined)).toBe("kumo");
   expect(nodeName("kumo", { name: "otae" })).toBe("otae/kumo");
   expect(nodeName("otae/kumo", { name: "otae" })).toBe("otae/kumo");
@@ -67,11 +67,11 @@ test("nodeName and useNodeName format non-local members as platform/name without
 
   const onStar = renderWithApps(<Probe of={{ member: "otae/agent:s2", node: "starfx" }} name="Haru" />);
   expect(onStar.querySelector("[data-id]")?.getAttribute("data-id")).toBe("starfx");
-  expect(onStar.textContent).toBe("StarFX/Haru");
+  expect(onStar.textContent).toBe("Haru");
 
   const onOtae = renderWithApps(<Probe of={{ member: "otae/agent:s3", node: "otae" }} name="Mio" />);
   expect(onOtae.querySelector("[data-id]")?.getAttribute("data-id")).toBe("otae");
-  expect(onOtae.textContent).toBe("Otae-1/Mio");
+  expect(onOtae.textContent).toBe("Mio");
 
   const bare = renderWithApps(<Probe of="otae/kumo" name="kumo" />);
   expect(bare.querySelector("[data-id]")?.getAttribute("data-id")).toBe("otae");

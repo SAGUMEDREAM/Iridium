@@ -37,6 +37,7 @@ func (s *Server) discoverRoutes(mux *http.ServeMux) {
 	// folder:<path>) are Satori's.
 	mux.HandleFunc("POST /v1/internal/guilds", s.createGuild)
 	mux.HandleFunc("PATCH /v1/internal/guilds/{id}", s.admin(s.patchGuild))
+	mux.HandleFunc("DELETE /v1/internal/guilds/{id}", s.admin(s.deleteGuild))
 	mux.HandleFunc("GET /v1/internal/guilds/{id}/avatar", s.guildAvatar)
 	mux.HandleFunc("PUT /v1/internal/guilds/{id}/avatar", s.admin(s.guildAvatar))
 	mux.HandleFunc("DELETE /v1/internal/guilds/{id}/avatar", s.admin(s.guildAvatar))
@@ -179,6 +180,15 @@ func workspaceID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 		return 0, false
 	}
 	return id, true
+}
+
+// Removing a group leaves its channels ungrouped and the folder on disk.
+func (s *Server) deleteGuild(w http.ResponseWriter, r *http.Request) {
+	id, ok := workspaceID(w, r)
+	if !ok {
+		return
+	}
+	s.discoverDone(w, s.Discover.DeleteWorkspace(id))
 }
 
 // patchGuild edits a group without moving the channels assigned to it.

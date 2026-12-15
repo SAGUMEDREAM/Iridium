@@ -810,6 +810,10 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 		s.forbid(w, r, needRefusal(c, cf))
 		return
 	}
+	if ok && cf.Kind == api.NeedLinkConfirm {
+		s.decideLink(w, r, api.ConfirmLink{}, id, a)
+		return
+	}
 	var slot inviteSlot
 	if ok && a.Allow {
 		switch {

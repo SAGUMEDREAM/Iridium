@@ -53,9 +53,10 @@ export function nodeName(name: string, node?: Pick<NodeInfo, "name">): string {
   return name.startsWith(prefix) ? name : `${prefix}${name}`;
 }
 
-/** Formats name as "<node>/<name>" when of belongs to another linked node. */
+/** Only people use a platform prefix. An agent is called by its channel nickname. */
 export function useNodeName(of: Placed, name: string): string {
-  return nodeName(name, useNode(of));
+  const node = useNode(of);
+  return who(of).kind === "agent" ? name : nodeName(name, node);
 }
 
 /** The badge alone, of the node of is on, for a face's own positioned box (size: the face's);

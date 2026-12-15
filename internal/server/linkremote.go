@@ -761,7 +761,10 @@ func (n nodeIDs) userObj(v any) any {
 			if d == nil {
 				d = map[string]any{}
 			}
-			d["node"] = n.nodeOf(id)
+			// An agent can be running here or on a third node for that channel.
+			if run, _ := d["node"].(string); run == "" || !ident.IsAgent(id) {
+				d["node"] = n.nodeOf(id)
+			}
 			m["_data"] = d
 		case d != nil:
 			delete(d, "node")

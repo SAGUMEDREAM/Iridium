@@ -30,7 +30,10 @@ export function placeDropped(data: string): NamedPlace | undefined {
 export const baseName = (path: string) => path.replace(/(.)\/+$/, "$1").split("/").pop() || path;
 
 /** A '/'-separated path as machine m writes it (none: this machine's, as it is). */
-export const nativeAt = (m: Pick<Machine, "sep"> | undefined, path: string) => (m?.sep === "\\" ? path.replaceAll("/", "\\") : path);
+export const nativeAt = (m: Pick<Machine, "sep"> | undefined, path: string) => {
+  if (m?.sep !== "\\") return path;
+  return path.replace(/^\/([a-z])(?:\/|$)/i, "$1:/").replaceAll("/", "\\");
+};
 
 /** The prefix place p is written by (places.ts atNode): the host's "host@<this node>"; a
  *  computer's "<its name>@<this node>" (its ID if the name has what would end it: a space where

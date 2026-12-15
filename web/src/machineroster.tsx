@@ -118,7 +118,6 @@ function RosterRows({
   machine,
   isLink,
   use,
-  allowMaster,
   groups,
   wild,
   rows,
@@ -129,7 +128,6 @@ function RosterRows({
   isLink?: boolean;
   /** A computer's or a credential's: 使用 and 管理 (useTiers). */
   use?: boolean;
-  allowMaster?: boolean;
   groups?: Shown[];
   wild?: Member;
   rows: (Member | { key: string; node: ReactNode })[];
@@ -154,7 +152,6 @@ function RosterRows({
         machine={machine}
         who={m.who}
         value={m.grant}
-        allowMaster={allowMaster && !m.wildcard}
         wildcard={m.wildcard}
         isLink={isLink}
         use={use}
@@ -302,7 +299,7 @@ export function HostRoster({ open, extra = [], add }: { open?: (login: string) =
       ...(open ? { open: () => open(l.id) } : {}),
     };
   });
-  return <RosterRows machine="host" allowMaster rows={[...rows, ...extra]} inherit={t("access.none")} foot={add} />;
+  return <RosterRows machine="host" rows={[...rows, ...extra]} inherit={t("access.none")} foot={add} />;
 }
 
 /** A computer's or a credential's roster (machine: its app ID, secret:<NAME>; docs/access.md):

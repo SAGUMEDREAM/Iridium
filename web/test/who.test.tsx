@@ -157,7 +157,7 @@ describe("its turn, as this one's agents' are", () => {
       expect(box.querySelector(".chat-sender-name")?.textContent).toBe("Kaede");
       expect(box.textContent).toContain("Claude Opus");
       // Its face pressed opens its card: a button, its picture as otae gave it, otae's badge on it.
-      const face = box.querySelector<HTMLButtonElement>('button[aria-label^="otae/Kaede"]');
+      const face = box.querySelector<HTMLButtonElement>('button[aria-label^="Kaede"]');
       expect(face).not.toBeNull();
       expect(face!.querySelector("img")?.getAttribute("src")).toBe(kaede.avatar);
       expect(face!.querySelector("[data-node]")?.getAttribute("data-node")).toBe("otae");

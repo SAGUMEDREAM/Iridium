@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 )
 
@@ -40,8 +41,10 @@ func (s *Server) folders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
-	out := api.Folders{Path: s.placeOut(c, fold, fold.Page(l.Path)), Folders: pickFolders(ctx, fold, l)}
-	if up := fold.Dir(l.Path); up != "" {
+	out := api.Folders{NavigationOnly: !l.Open, Path: s.placeOut(c, fold, fold.Page(l.Path)), Folders: pickFolders(ctx, fold, l)}
+	if up := fold.Dir(l.Path); place.IsDrive(l.Path) {
+		out.Parent = s.placeOut(c, fold, cmp.Or(fold.Page(up), "/"))
+	} else if up != "" {
 		if st, err := fold.Stat(ctx, up); err == nil && st.Type == "dir" {
 			out.Parent = s.placeOut(c, fold, fold.Page(up))
 		}
@@ -77,6 +80,12 @@ func (s *Server) pickerAt(w http.ResponseWriter, r *http.Request, path string) (
 			p = roots[0]
 		case strings.HasPrefix(p, "~/"):
 			p = fold.Join(roots[0], p[2:])
+		}
+	}
+	if windowsFolder(fold) {
+		fold = fold.Browser(roots...)
+		if p == "/" {
+			return fold, p
 		}
 	}
 	if p, err = s.pathAt(c, fold, cmp.Or(p, fold.Native(""))); err != nil {

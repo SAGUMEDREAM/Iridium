@@ -11,6 +11,7 @@ export const isPair = (c: Need) => c.kind === "app_join";
 export const confirmTitle = (c: Need) => {
   const name = c.name ?? "";
   switch (c.kind) {
+    case "link_confirm":
     case "app_join":
       return t("confirm.pair", { name });
     case "login_join":
@@ -48,7 +49,7 @@ const hostOf = (address: string) => address.replace(/^[a-z]+:\/\//, "");
 /** A need's icon, as the sidebar and its card draw it. */
 export function ConfirmIcon({ c, size, className }: { c: Need; size: number; className?: string }) {
   // Another Iridium asking to link: Iridium's own mark, not a Bot's (kumo, 2026-12-05).
-  if (c.kind === "app_join" && c.pair?.type === "iridium") return <IrMark size={size} className={className} />;
+  if (c.kind === "link_confirm" || (c.kind === "app_join" && c.pair?.type === "iridium")) return <IrMark size={size} className={className} />;
   const I = c.kind === "ask"
     ? ShieldQuestion
     : c.kind === "link_bind"

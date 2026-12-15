@@ -248,8 +248,9 @@ func (s *Server) setMaster(w http.ResponseWriter, r *http.Request, c caller, t r
 		s.transferMaster(w, r, c, t, req.Who)
 		return
 	}
-	if !c.Host() {
-		s.forbid(w, r, &access.Denied{What: "setting the Master", Need: access.NeedHost})
+	// Only ir master on the local socket, never a browser on the same machine.
+	if !c.machine() {
+		s.forbid(w, r, &access.Denied{What: "setting the Master", Need: access.NeedHost, Rule: "run ir master in the local terminal"})
 		return
 	}
 	who := req.Who

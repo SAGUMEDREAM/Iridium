@@ -28,7 +28,7 @@ export function splitDirKey(raw: string): { machine: string; path: string } {
 function trailOf(raw: string): { label: string; path: string }[] {
   const norm = raw.replaceAll("\\", "/").replace(/\/+$/, "");
   if (!norm || norm === "/") return [{ label: "/", path: "/" }];
-  const shown = tilde(norm);
+  const shown = isDrive(norm) || /^\/[a-z](?:\/|$)/i.test(norm) ? norm : tilde(norm);
   if (shown === "~") return [{ label: "~", path: norm }];
   if (shown.startsWith("~/")) {
     const home = norm.slice(0, norm.length - (shown.length - 1));
@@ -42,11 +42,11 @@ function trailOf(raw: string): { label: string; path: string }[] {
     return out;
   }
   const parts = norm.split("/").filter(Boolean);
-  const out = norm.startsWith("/") ? [{ label: "/", path: "/" }] : [];
-  let acc = norm.startsWith("/") ? "" : "";
+  const out = norm.startsWith("/") || isDrive(norm) ? [{ label: "/", path: "/" }] : [];
+  let acc = "";
   for (const part of parts) {
     acc = acc ? `${acc}/${part}` : norm.startsWith("/") ? `/${part}` : part;
-    out.push({ label: part, path: acc });
+    out.push({ label: part, path: /^[a-z]:$/i.test(acc) ? acc + "/" : acc });
   }
   return out;
 }
@@ -80,7 +80,8 @@ export function DirectoryPicker({
     setBusy(true);
     try {
       const folder = await queryClient.fetchQuery(foldersQ(value));
-      await pick(folder.path);
+      if (folder.navigationOnly) go(folder.path);
+      else await pick(folder.path);
     } catch (e) {
       fail(errText(e));
     } finally {
@@ -118,7 +119,7 @@ export function DirectoryPicker({
         <button
           type="button"
           className="g-press h-9 shrink-0 cursor-pointer rounded-lg bg-ink px-3 text-sm font-medium text-on-ink transition-opacity duration-(--dur-1) hover:bg-ink/85 disabled:opacity-40 pointer-coarse:h-10"
-          disabled={busy || !typed.trim()}
+          disabled={busy || !typed.trim() || (f?.navigationOnly && typed.trim() === dir)}
           onClick={() => void choose()}
         >
           {t("pick.choose")}

@@ -92,6 +92,8 @@ export const zh = {
   "nav.favorites": "收藏",
   "group.browse": "浏览目录",
   "group.up": "上一级",
+  "group.delete": "删除群组",
+  "group.deleteSure": "确认删除群组并保留频道",
   "group.removeFace": "移除头像",
   "group.add": "群组",
   "group.new": "新建群组",

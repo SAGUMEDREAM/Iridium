@@ -153,6 +153,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/guilds/{id}/avatar":                {who: "HMDSGAPLK", skip: true}, // requires discovery; TestLogicalGuild
 	"PUT internal/guilds/{id}/avatar":                {who: "HMDS", skip: true},
 	"DELETE internal/guilds/{id}/avatar":             {who: "HMDS", skip: true},
+	"DELETE internal/guilds/{id}":                    {who: "HMDS", skip: true}, // TestLogicalGuild
 	"PATCH internal/guilds/{id}":                     {who: "HMDS", skip: true}, // not there without folder discovery (tests): manages() refuses the rest; Path stays bash-only
 	"PUT internal/guilds/order":                      {who: "HMDS", skip: true}, // not there without folder discovery (tests): manages() refuses the rest
 	"GET internal/guilds/{id}/voice":                 {who: "HMS", skip: true},  // no folder group here to see

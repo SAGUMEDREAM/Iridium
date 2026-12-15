@@ -79,6 +79,7 @@ export async function newChannelThere(node: string, guild: number): Promise<stri
       ? { ...ch._data, id: ch._data.id || ch.id, node, workspace: ch._data.workspace || guild }
       : ({ id: ch.id, agent: "" as Agent, cwd: "", workspace: guild, node, channel: true, status: "idle", hosted: false, live: false, updatedAt: now, createdAt: now } as Session);
     seedNodeChannel(row);
+    void import("./roles").then(({ prefetchLinkedHand }) => prefetchLinkedHand(node, ch.id)).catch(() => {});
     if (getCarried("noderows") === undefined) void queryClient.fetchQuery({ ...nodeRowsQ, staleTime: 0 }).catch(() => {});
     return ch.id;
   } catch (e) {

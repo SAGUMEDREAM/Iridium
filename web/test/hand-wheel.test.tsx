@@ -467,8 +467,8 @@ test("Hand drill bar: one server shows its kinds straight away, local and far", 
 });
 
 // A node's channel's recent uses are kept in this browser too, apart from this Iridium's own and
-// from another channel's: the hand drawn whole at once after a reload.
-test("recent uses kept per channel", async () => {
+// from another node. A second channel there starts with the same hand.
+test("recent uses are reused across channels on one linked node", async () => {
   const ch = "nb/ch-kept";
   vi.spyOn(api, "recentKindsUsed").mockImplementation(async (channel?: string) => (channel ? [{ node: "nc", agent: "codex", used: 9 }] : [{ agent: "pi", used: 1 }]) as never);
   vi.spyOn(api, "farKindsUsed").mockImplementation(async (channel?: string) => (channel ? { "nc/codex": 9 } : { "nb/claude": 1 }) as never);
@@ -476,10 +476,10 @@ test("recent uses kept per channel", async () => {
   await farKindsUsedQ(0, ch).queryFn();
   await recentKindsQ(0).queryFn();
   await farKindsUsedQ(0).queryFn();
-  expect(JSON.parse(localStorage.getItem(`ir:q1:roles:used:recent:${ch}`)!)).toEqual([{ node: "nc", agent: "codex", used: 9 }]);
-  expect(JSON.parse(localStorage.getItem(`ir:q1:roles:used:kinds:${ch}`)!)).toEqual({ "nc/codex": 9 });
   expect(recentKindsQ(0, ch).initialData()).toEqual([{ node: "nc", agent: "codex", used: 9 }]);
   expect(farKindsUsedQ(0, ch).initialData()).toEqual({ "nc/codex": 9 });
   expect(recentKindsQ(0).initialData()).toEqual([{ agent: "pi", used: 1 }]);
-  expect(recentKindsQ(0, "nb/other").initialData()).toBeUndefined();
+  expect(recentKindsQ(0, "nb/other").initialData()).toEqual([{ node: "nc", agent: "codex", used: 9 }]);
+  expect(farKindsUsedQ(0, "nb/other").initialData()).toEqual({ "nc/codex": 9 });
+  expect(recentKindsQ(0, "nc/other").initialData()).toBeUndefined();
 });

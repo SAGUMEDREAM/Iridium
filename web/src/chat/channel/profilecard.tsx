@@ -13,7 +13,7 @@ import { t } from "../../i18n";
 import { ahead, useAhead } from "../../prefetch";
 import { useCarried } from "../../store";
 import { errText, toast } from "../../toast";
-import { cn, FaceChangeOver, Tip } from "../../ui";
+import { CardAvatar, cn, Tip } from "../../ui";
 import { cardQ } from "./gate";
 
 /** The popover a card is in: no padding of its own (the banner goes edge to edge). */
@@ -147,7 +147,7 @@ export function InlineName({
 
 /** channel: a channel's card, its face and ring the channels' shape (faceshape.ts). face: 56
  *  across, round; faceEdit: makes the foreground face clickable to change the avatar (with
- *  FaceChangeOver on hover/focus) and optional extra action beside it; glow: its colours blurred
+ *  a second press) and optional extra action beside it; glow: its colours blurred
  *  over the banner (false: a face of none, as a
  *  command's, whose glow would be a grey haze: the band's colour alone, FaceGlow). title: the name
  *  as drawn, where it is more than its words (an agent's under its colour's stroke); color: its
@@ -169,15 +169,13 @@ export function ProfileCard({ channel, face, faceEdit, glow = true, name, title,
         {faceEdit ? (
           <div className="relative -mt-8 flex items-end justify-between gap-2">
             <Tip label={faceEdit.label}>
-              <button
-                type="button"
+              <CardAvatar
                 aria-label={faceEdit.label}
                 onClick={faceEdit.onClick}
                 className="group g-press relative grid size-15.5 shrink-0 cursor-pointer place-items-center rounded-face bg-paper shadow-[0_1px_3px_var(--edge)] outline-none focus-visible:ring-2 focus-visible:ring-ink/25"
               >
                 <span className="relative grid size-14 place-items-center overflow-hidden rounded-face">
                   {face}
-                  <FaceChangeOver size={56} />
                 </span>
                 <span
                   aria-hidden
@@ -185,7 +183,7 @@ export function ProfileCard({ channel, face, faceEdit, glow = true, name, title,
                 >
                   <Camera size={11} strokeWidth={2} />
                 </span>
-              </button>
+              </CardAvatar>
             </Tip>
             {faceEdit.extra}
           </div>

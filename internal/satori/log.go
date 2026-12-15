@@ -40,7 +40,7 @@ func (s *Service) agentOf(session string) *User {
 		st = &n
 	}
 	u.Name = s.log.Name(session)
-	u.XData = &UserData{Runs: SessionName(*st), Agent: string(st.Agent)}
+	u.XData = &UserData{Runs: SessionName(*st), Agent: string(st.Agent), Node: st.Node}
 	// Its face, where it was given one (the backend's to say).
 	if a, ok := s.b.(interface{ AgentAvatar(session string) string }); ok {
 		u.Avatar = a.AgentAvatar(session)

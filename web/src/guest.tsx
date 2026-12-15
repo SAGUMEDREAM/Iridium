@@ -76,26 +76,11 @@ export function useAccessWrite(machine: string, onSaved?: () => void) {
   });
 }
 
-/** Shared access actions for one target (machine, who): owns write/revoke, Master promotion
- *  (local host only, never Links or wildcards), cache invalidation, and error toasts. */
-export function useAccessActions(
-  machine: string,
-  who: string,
-  { allowMaster, wildcard, onSaved }: { allowMaster?: boolean; wildcard?: boolean; onSaved?: () => void } = {},
-) {
-  const qc = useQueryClient();
-  const me = useMe().data;
+/** A member's tier never transfers ownership. */
+export function useAccessActions(machine: string, who: string, onSaved?: () => void) {
   const save = useAccessWrite(machine, onSaved);
   const onPick = (grant: MachineGrant) => save.mutate(() => writeAccess(machine, who, grant));
-  const onMaster =
-    allowMaster && !wildcard && !machine.startsWith("link:") && me?.local
-      ? () =>
-          save.mutate(async () => {
-            await api.setMaster(machine, who);
-            void qc.invalidateQueries({ queryKey: ["me"] });
-          })
-      : undefined;
-  return { onPick, onMaster, busy: save.isPending };
+  return { onPick, busy: save.isPending };
 }
 
 export function tierOf(g?: { admin?: boolean; bash?: boolean; all?: boolean }): AccessTier {
@@ -225,7 +210,6 @@ export function AccessFields({
 export function AccessMenu({
   value,
   onPick,
-  onMaster,
   onDone,
   onBack,
   title,
@@ -239,7 +223,6 @@ export function AccessMenu({
 }: {
   value?: MachineGrant;
   onPick: (g: MachineGrant) => void;
-  onMaster?: () => void;
   onDone?: () => void;
   onBack?: () => void;
   title?: string;
@@ -347,24 +330,6 @@ export function AccessMenu({
         </div>
       )}
       <div role="menu" aria-label={t("access.tier")} className="flex flex-col">
-        {tiers && onMaster && !wildcard && (
-          <button
-            type="button"
-            role="menuitemradio"
-            aria-checked={false}
-            disabled={busy}
-            onClick={() => {
-              onMaster();
-              onDone?.();
-            }}
-            className={cn(MENU_PICK_ROW, "w-full text-left hover:g-picked-in focus-visible:g-picked-in")}
-          >
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate font-medium">{t("access.owner")}</span>
-              <span className="text-xs text-ink-3">{t("access.master")}</span>
-            </span>
-          </button>
-        )}
         {tiers && use && useTiers(wildcard).map((opt) => {
           const selected = granted && !!value?.admin === opt.admin;
           return (
@@ -522,13 +487,12 @@ export function BindPicker({ people, children }: { people: BindTo[]; children: (
 }
 
 /** Immediate-apply tier selector popover (PopSurface + Popover.Trigger) owning access write,
- *  Master promotion, cache invalidation, and error toasts. Using Base UI's Popover.Trigger keeps
+ *  cache invalidation, and error toasts. Using Base UI's Popover.Trigger keeps
  *  open/close toggle and anchor positioning consistent across desktop and touch. */
 export function AccessPopover({
   machine,
   who,
   value,
-  allowMaster,
   wildcard,
   isLink,
   groups,
@@ -548,7 +512,6 @@ export function AccessPopover({
   use?: boolean;
   bind?: BindTo;
   value?: MachineGrant;
-  allowMaster?: boolean;
   wildcard?: boolean;
   isLink?: boolean;
   groups?: Shown[];
@@ -559,7 +522,7 @@ export function AccessPopover({
   onSaved?: () => void;
   children: (props: { open: boolean; busy: boolean; triggerProps: Record<string, unknown> }) => ReactElement;
 }) {
-  const { onPick, onMaster, busy } = useAccessActions(machine, who, { allowMaster, wildcard, onSaved });
+  const { onPick, busy } = useAccessActions(machine, who, onSaved);
   const [open, setOpen] = useState(!!defaultOpen);
   const updateOpen = (next: boolean) => {
     setOpen(next);
@@ -581,7 +544,6 @@ export function AccessPopover({
             <AccessMenu
               value={value}
               onPick={onPick}
-              onMaster={onMaster}
               onDone={() => updateOpen(false)}
               wildcard={wildcard}
               isLink={isLink}
@@ -806,7 +768,7 @@ export function LoginAccess({ login }: { login: Login }) {
   const who = `${login.app}/${login.id}`;
   const grant: MachineGrant = { admin: !!login.admin, bash: !!login.bash, all: !!login.all, guilds: login.guilds };
   return (
-    <AccessPopover machine="host" who={who} value={grant} allowMaster={!login.master}>
+    <AccessPopover machine="host" who={who} value={grant}>
       {({ open, triggerProps }) => (
         <Field label={t("access.tier")} open={open} onClick={triggerProps.onClick as () => void} extra={triggerProps}>
           <span className="truncate">{tierLabel(login)}</span>

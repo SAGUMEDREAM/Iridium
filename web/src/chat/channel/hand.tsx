@@ -23,7 +23,7 @@ import { Menu } from "@base-ui/react/menu";
 import { keepPicBitmap } from "../../piccache";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
-import { Camera, Check, ChevronLeft, Folder, Pencil, Plus, RefreshCw, Server, Shuffle, Trash2 } from "lucide-react";
+import { Check, ChevronLeft, Folder, Pencil, Plus, RefreshCw, Server, Shuffle, Trash2 } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Color, KindUse, Model, NamePool, NamePoolEntry, NewMember, Role, Session } from "../../api/types.gen";
@@ -38,14 +38,14 @@ import { nodeArg } from "../../places";
 import { Crop } from "../../profile";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
-import { effortName, KindLine, localRoleLists, farKindsUsedQ, farRolesQ, recentKindLists, recentKindsQ, roleModel, rolesBoardAhead, RoleFace, roleTitle, useRoles } from "../../roles";
+import { effortName, KindLine, localRoleLists, farKindsUsedQ, farRolesQ, recentKindLists, recentKindsQ, roleModel, rolesBoardAhead, RoleFace, roleTitle, useRoleCatalog } from "../../roles";
 import { cardsIn, folderName, folderOf, parentOf, subfolders, within } from "../../rolefolders";
 import { useStayPut } from "../../stayput";
 import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried, useList, useListRow, useSession } from "../../store";
 import { MenuItems, type MenuItem } from "../../sidebar";
-import { agentName, AGENTS, cn, DialogPortal, fine, Logo, MenuPortal, PeerFace, PHONE, tilde, useLongPress, useMedia, useMenuAt, usePointAnchor } from "../../ui";
+import { agentName, AGENTS, CardAvatar, cn, DialogPortal, fine, Logo, MenuPortal, PeerFace, PHONE, tilde, useLongPress, useMedia, useMenuAt, usePointAnchor } from "../../ui";
 import { type At, choicesQ, draftDefault, draftEffort, HERE, knownModel, notePicked, pickedEffort } from "../choices";
 import { CardEffortLine, CardRunsLine, featKeys, nextPick, pickedKey, presetName, startKeys } from "../meters";
 import { addingAt, pressAdd } from "./adding";
@@ -498,9 +498,9 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
   // node's channel: one with this host's use); here, a manager.
   const full = via ? canUseHost(me) : manages(me);
   const rolesVer = useCarried<number>("roles") ?? 0;
-  const roles = useRoles(farNode(channel));
+  const { roles, loading: rolesLoading } = useRoleCatalog(farNode(channel));
   const bound = roles.filter((r) => r.agent);
-  const info = useQuery(agentsAt(channel)).data;
+  const { data: info, isLoading: agentsLoading } = useQuery(agentsAt(channel));
   // The kinds detected, the one this person started last first: of this Iridium's own sessions;
   // a node's channel's come with its recent uses.
   const list = useList();
@@ -509,14 +509,17 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
   const kindName = (k: Agent) => (info ?? []).find((a) => a.agent === k)?.name || agentName(k);
   // The channel's node's apps (the + panel's): the online linked Iridiums it offers, mixed in.
   const here = useApps().data;
-  const appsData = useAppsAt(channel).data;
+  const { data: appsData, isLoading: appsLoading } = useAppsAt(channel);
   const ownName = via ? nodeIn(farNode(channel)!, here?.apps).name : here?.ownName || here?.apps?.find((a) => a.host)?.name || t("group.here");
   const farNodes = full ? (appsData?.apps ?? []).filter((a) => a.type === "iridium" && a.online && a.far) : [];
   const farRoleResults = useQueries({
     queries: farNodes.map((a) => ({ ...farRolesQ(a.id, via, rolesVer), placeholderData: keepPreviousData })),
   });
-  const farKindsUsed = useQuery({ ...farKindsUsedQ(rolesVer, via), placeholderData: keepPreviousData, enabled: farNodes.length > 0 }).data;
-  const recent = useQuery({ ...recentKindsQ(rolesVer, via), placeholderData: keepPreviousData, enabled: full }).data;
+  const { data: farKindsUsed, isLoading: usedLoading } = useQuery({ ...farKindsUsedQ(rolesVer, via), enabled: full });
+  const { data: recent, isLoading: recentLoading } = useQuery({ ...recentKindsQ(rolesVer, via), enabled: full });
+  // Do not deal a temporary local hand while the remote catalog is arriving.
+  // A warm cache renders immediately, including during background refreshes.
+  const loading = !!via && (rolesLoading || agentsLoading || appsLoading || usedLoading || recentLoading || farRoleResults.some((r) => r.isLoading));
   const logins = appsData?.logins ?? [];
   const farHand: FarNodeHand[] = farNodes.map((a, i) => ({
     id: a.id,
@@ -600,7 +603,7 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
     cards = agentModelCards(drill.agent, drillChoices, kindName, nodeInfo, { preset, attach });
   }
 
-  return { cards, roles, servers, kindName, activeServer, drillChoices };
+  return { cards, roles, servers, kindName, activeServer, drillChoices, loading };
 }
 
 /** Wheel geometry for a card centered at cx when the viewport center is at vx along a large
@@ -780,7 +783,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const [naming, setNaming] = useState<NamingState | null>(null);
   const [exiting, setExiting] = useState<ExitingCard | null>(null);
   const exitTimer = useRef(0);
-  const { cards, roles, servers, kindName, activeServer, drillChoices } = useHandData(phone, channel, where, drill, drillPreset, drillAttach);
+  const { cards, roles, servers, kindName, activeServer, drillChoices, loading } = useHandData(phone, channel, where, drill, drillPreset, drillAttach);
   // If a previously selected server goes offline/disappears, gracefully return to recommended.
   if (drill.level !== "recommended" && !activeServer) {
     setDrill({ level: "recommended" });
@@ -809,7 +812,9 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const dealtHere = useDealt(channel);
   // None in a channel made at another Iridium's folder (addingAt): its agents are that node's,
   // added through the + on its tab, not this one's roles (2026-12-08).
-  const show = blank && !dealtHere && !addingAt(channel);
+  const [readyFor, setReadyFor] = useState("");
+  if (blank && !loading && readyFor !== channel) setReadyFor(channel);
+  const show = blank && (!loading || readyFor === channel) && !dealtHere && !addingAt(channel);
   const [there, setThere] = useState(show);
   if (show && !there) setThere(true);
 
@@ -1664,27 +1669,22 @@ export function CardKey({
       >
         <Check size={phone ? 11 : 13} strokeWidth={3} />
       </span>
-      <button
-        type="button"
+      <CardAvatar
         data-card-avatar=""
+        disabled={held && !on}
+        onSelectFace={() => { if (!on) press(withState(effort, pickedDir?.place), false); }}
         aria-label={`${title} · ${t("hand.changeAvatar")}`}
         title={t("hand.changeAvatar")}
         onMouseDown={(e) => e.stopPropagation()}
-        onClick={(e) => {
-          e.stopPropagation();
-          avatarInput.current?.click();
-        }}
+        onClick={() => avatarInput.current?.click()}
         className={cn(
           FACE_RING,
-          "group/av g-press grid cursor-pointer place-items-center overflow-hidden rounded-face bg-paper text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink/35",
+          "g-press grid cursor-pointer place-items-center overflow-hidden rounded-face bg-paper text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink/35",
           CARD_FACE[phone ? 1 : 0],
         )}
       >
         {avatar ? <img src={avatar} alt="" draggable={false} onLoad={(e) => keepPicBitmap(e.currentTarget, avatar, FACE_PX[phone ? 1 : 0])} className="size-full object-cover" /> : <Logo agent={c.agent} size={phone ? 26 : 32} />}
-        <span aria-hidden className="absolute inset-0 grid place-items-center bg-black/38 text-white opacity-0 transition-opacity duration-(--dur-1) group-hover/av:opacity-100 group-focus-visible/av:opacity-100">
-          <Camera size={phone ? 14 : 16} />
-        </span>
-      </button>
+      </CardAvatar>
       {/* Picked, the title is the name it starts with, where a card behind it has its own (kumo,
           2026-12-15 #275): a ↻ key in its colour before it (another identity at once), the name
           the naming panel; its kind on the line under it. */}

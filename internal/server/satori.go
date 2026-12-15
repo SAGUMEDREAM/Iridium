@@ -738,7 +738,7 @@ func (s *Server) validateBringIn(c caller, ch string, setup api.ChannelSetup) (*
 	if err := s.managesChannel(c, ch); err != nil {
 		return nil, err
 	}
-	if !s.nonGuest(c) {
+	if !s.nonGuestAt(c, ch) {
 		if !s.guestActs(c, ch) {
 			return nil, errGuest
 		}

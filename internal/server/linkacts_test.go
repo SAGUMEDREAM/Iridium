@@ -501,3 +501,23 @@ func TestSharedFolderGrant(t *testing.T) {
 		t.Fatalf("local host: %d", code)
 	}
 }
+
+func TestLinkFirstMessageInvitesAgent(t *testing.T) {
+	a, b := start(t), start(t)
+	node, room, peer := remoteRoom(t, a, b)
+	link := b.s.links.List()[0]
+	offers := []api.ServerLinkOffer{{Agent: api.AgentClaude, Login: "claude"}}
+	b.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+link.ID, api.ServerLinkPatch{Offered: &offers}, nil)
+	for deadline := time.Now().Add(5 * time.Second); !slices.Contains(a.s.sharesOf(peer), "claude"); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("peer did not offer claude")
+		}
+	}
+	setup := api.ChannelSetup{Agents: []api.NewMember{{Node: peer, Agent: api.AgentClaude}}}
+	b.wantSat(200, "web", "message.create", map[string]any{"channel_id": node + "/" + room, "content": "hello", "_data": map[string]any{"members": setup}}, nil)
+	var members api.ChannelMembers
+	a.want(200, "web", "GET", "/v1/internal/channels/"+room+"/members", nil, &members)
+	if !slices.ContainsFunc(members.Members, func(m api.ChannelMember) bool { return m.Session != "" }) {
+		t.Fatalf("no agent joined: %v", a.said("web", room))
+	}
+}

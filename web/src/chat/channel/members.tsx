@@ -31,7 +31,7 @@ import { MODEL_POPUP, SessionModels, useModelMenu, useMode } from "../meters";
 import { Frame } from "./edit";
 import { badgeSize, isFar } from "../../node";
 import { prefetchChoices } from "../choices";
-import { NodeBadge, NodeLine, nodeName, useNode } from "../../nodebadge";
+import { NodeBadge, NodeLine, useNode } from "../../nodebadge";
 import { AgentPic, Face } from "./face";
 import { useFacePop } from "../facepop";
 import { cardAhead, cardQ, prefetchEdit, profileQ, useMembers } from "./gate";
@@ -117,8 +117,7 @@ export function AgentFace({ channel, a, can = canOf(a), call, record, may, size 
   );
   // Its card and its menu, one open at a time (facepop.ts).
   const pop = useFacePop({ ahead: seen });
-  const shownNick = nodeName(a.nick, node);
-  const label = [shownNick, a.name, status !== "idle" && sessionStatusText({ status })].filter(Boolean).join(" · ");
+  const label = [a.nick, a.name, status !== "idle" && sessionStatusText({ status })].filter(Boolean).join(" · ");
   return (
     <>
       <button
@@ -221,8 +220,7 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
   const status = useStatus(a);
   // A node's agent: what it runs as there where it has no nick; under it, that where it is not its
   // nick, else its kind. Its colour a stroke over it (colors.tsx).
-  const rawName = a.nick || (here ? agentName(a.agent) : a.name || kind || a.member);
-  const name = nodeName(rawName, node);
+  const name = a.nick || (here ? agentName(a.agent) : a.name || kind || a.member);
   const color = useAgentColor(a);
   const role = profile?.persona?.trim() && profile.role?.trim();
 

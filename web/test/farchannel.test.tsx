@@ -26,6 +26,7 @@ import { Assistant } from "../src/chat/said";
 import { fromSatori } from "../src/chat/refs";
 import { t } from "../src/i18n";
 import { setCarried } from "../src/store";
+import { appsAt, agentsAt } from "../src/data";
 import { appPrefixAt } from "../src/who";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -186,9 +187,9 @@ describe("far channel + invite tabs", () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(["me"], ME);
     qc.setQueryData(["apps"], { apps: [HOST_APP, ...APPS], logins: [] as Login[], invites: [] });
-    qc.setQueryData(["apps", FAR], { apps: FAR_APPS, logins: FAR_LOGINS, invites: [] });
+    qc.setQueryData(appsAt(FAR).queryKey, { apps: FAR_APPS, logins: FAR_LOGINS, invites: [] });
     qc.setQueryData<ChannelMembers>(["members", FAR], setFarPeople({ ...MEMBERS }, ["*"]));
-    qc.setQueryData(["agents", FAR], [{ agent: "claude", version: "2" }]);
+    qc.setQueryData(agentsAt(FAR).queryKey, [{ agent: "claude", version: "2" }]);
     qc.setQueryData(["roles", "at", "otae"], []);
     const rolesSpy = vi.spyOn(api, "roles").mockResolvedValue([]);
     const choicesSpy = vi.spyOn(api, "agentChoices").mockResolvedValue({ models: [], efforts: [] });
@@ -238,9 +239,9 @@ describe("far channel + invite tabs", () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(["me"], ME);
     qc.setQueryData(["apps"], { apps: [HOST_APP, ...APPS], logins: [] as Login[], invites: [] });
-    qc.setQueryData(["apps", FAR], { apps: FAR_APPS, logins: FAR_LOGINS, invites: [] });
+    qc.setQueryData(appsAt(FAR).queryKey, { apps: FAR_APPS, logins: FAR_LOGINS, invites: [] });
     qc.setQueryData<ChannelMembers>(["members", FAR], setFarPeople({ ...MEMBERS }, ["*"]));
-    qc.setQueryData(["agents", FAR], [{ agent: "claude", version: "2" }]);
+    qc.setQueryData(agentsAt(FAR).queryKey, [{ agent: "claude", version: "2" }]);
     qc.setQueryData(["roles", "at", "otae"], []);
     const setPeopleSpy = vi
       .spyOn(api, "setPeople")

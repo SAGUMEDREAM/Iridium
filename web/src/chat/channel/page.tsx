@@ -1027,6 +1027,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   // channel's first screen), carried as this one's are.
   const remote = far && a.node ? recordID(a.session, a.node) : null;
   const grant = useApps().data?.apps.find((app) => far && app.id === a.node)?.linkGrant;
+  const runningNode = useCarriedPick<LiveSession, LiveSession["node"] | undefined>(remote ? "session:" + remote : null, (st) => st?.node);
   const remoteAgent = useCarriedPick<LiveSession, LiveSession["agent"] | undefined>(remote ? "session:" + remote : null, (st) => st?.agent);
   const color = useAgentColor(a?.kind === "agent" ? { session: a.session, member: agentID(a), node: a.node } : undefined);
   const msgs = g.lines.flatMap((l) => (l.m ? [l.m] : []));
@@ -1052,7 +1053,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   if (a.kind === "script") return <ScriptGroup msgs={msgs} bare={g.bare} channel={channel} quote={quote} quoted={quoted} old={old} jump={jump} />;
   // Another Iridium's: its row as its message says it, drawn by the same face, card and line as
   // this one's, what may be done with it here what its node gives (who.ts canOf, CAN_NODE).
-  const row: AgentRow | undefined = now ?? (far ? { session: a.session, member: agentID(a), agent: a.agent ?? remoteAgent ?? ("" as AgentRow["agent"]), nick: a.nick, name: a.name, status: "idle", on: [], ...(a.avatar ? { avatar: a.avatar } : {}), ...(a.node ? { node: a.node } : {}) } : undefined);
+  const row: AgentRow | undefined = now ?? (far ? { session: a.session, member: agentID(a), agent: a.agent ?? remoteAgent ?? ("" as AgentRow["agent"]), nick: a.nick, name: a.name, status: "idle", on: [], ...(a.avatar ? { avatar: a.avatar } : {}), node: runningNode || a.runningNode || a.node } : undefined);
   const capabilities = canOf({ member: agentID(a), node: a.node });
   const can = far && grant && !grant.bash ? { ...capabilities, open: false, record: false } : capabilities;
   // One no longer in the channel, or an outsider writing via ir: its harness as the list has it.
