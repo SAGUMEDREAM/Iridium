@@ -271,12 +271,12 @@ func (u *Updater) discard() {
 	u.looked = time.Time{}
 	u.mu.Unlock()
 	if p != "" {
-		os.Remove(p)
+		dropStaged(p)
 		u.o.Logf("update: beta %s downloaded, dropped (Beta 更新 off)", v)
 	}
 	if exe, err := u.exe(); err == nil {
 		if n, err := readNext(exe); err == nil && version.IsBeta(n.Version) {
-			os.Remove(n.Path)
+			dropStaged(n.Path)
 			os.Remove(nextPath(exe))
 		}
 	}
@@ -295,8 +295,8 @@ type trial struct {
 	Starts  int       `json:"starts"`
 }
 
-func trialPath(exe string) string   { return exe + ".trial" }
-func refusedPath(exe string) string { return exe + ".refused" }
+func trialPath(exe string) string   { return sidePath(exe, ".trial") }
+func refusedPath(exe string) string { return sidePath(exe, ".refused") }
 
 // StartTrial is the daemon's first step: running a beta on trial, it counts this start; the
 // trialStarts-th puts the binary before back, refuses the beta and says true: the caller restarts
@@ -373,7 +373,7 @@ type next struct {
 	Path    string `json:"path"`
 }
 
-func nextPath(exe string) string { return exe + ".next" }
+func nextPath(exe string) string { return sidePath(exe, ".next") }
 
 func readNext(exe string) (next, error) {
 	var n next
@@ -410,21 +410,20 @@ func InstallNext(exe, current string) (string, error) {
 		return "", nil
 	}
 	os.Remove(nextPath(exe))
-	if _, err := os.Stat(n.Path); err != nil || filepath.Dir(n.Path) != filepath.Dir(exe) {
+	if _, err := os.Stat(n.Path); err != nil || filepath.Dir(stagedDir(n.Path)) != side(exe) {
 		return "", nil
 	}
 	u := New(Options{Current: current, Exe: exe})
 	if n.From != current || !version.IsBeta(n.Version) || !u.offers(n.Version, true) || slices.Contains(Refused(exe), n.Version) {
-		os.Remove(n.Path)
+		dropStaged(n.Path)
 		return "", nil
 	}
 	if err := keepPrev(exe); err != nil {
 		return "", err
 	}
-	if err := replace(n.Path, exe); err != nil {
+	if err, _ := put(n.Path, exe, n.Version); err != nil { // as Apply: the binary is in place either way
 		return "", err
 	}
-	_ = resign(exe, n.Version) // as Apply: the binary is in place either way
 	return n.Version, nil
 }
 

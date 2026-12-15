@@ -136,14 +136,20 @@ jobs:
           PATCH_FROM: ${{ needs.version.outputs.from }}
           PLATFORMS: ${{ matrix.os }}/${{ matrix.arch }}
         run: scripts/release.sh "$VERSION" dist patch
-      # macOS's: Iridium.app around the binary, signed whole (ad hoc) with rcodesign, pinned by its
-      # sum. A release goes out without the app if this fails, never without the binaries.
+      # macOS's: Iridium.app around the binary, signed whole with rcodesign by Iridium's own
+      # certificate (MACOS_SIGN_PEM: its key and itself), pinned by its sum. A release goes out
+      # without the app if this fails, never without the binaries.
       - name: bundle
         if: matrix.os == 'darwin'
         continue-on-error: true
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          SIGN_PEM: ${{ secrets.MACOS_SIGN_PEM }}
         run: |
+          if [ -n "$SIGN_PEM" ]; then
+            export IRIDIUM_SIGN_PEM="$RUNNER_TEMP/sign.pem"
+            (umask 077; printf '%s\n' "$SIGN_PEM" >"$IRIDIUM_SIGN_PEM")
+          fi
           f=apple-codesign-0.29.0-x86_64-unknown-linux-musl
           curl -fsSL -o "$RUNNER_TEMP/$f.tar.gz" "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/$f.tar.gz"
           echo "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  $RUNNER_TEMP/$f.tar.gz" | sha256sum -c

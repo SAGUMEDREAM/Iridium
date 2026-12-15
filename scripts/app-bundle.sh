@@ -1,8 +1,12 @@
 #!/bin/sh
 # The desktop app's macOS downloads (docs/app.md "构建"), from a directory scripts/release.sh
 # filled: for each iridium-darwin-<arch>.tar.gz there, Iridium.app around its binary, signed whole
-# (ad hoc, no Apple ID: codesign on a Mac, else rcodesign), zipped as iridium-app-darwin-<arch>.zip.
-# The app updates as this computer's Iridium does (internal/update), signed again in place.
+# (no Apple ID: with IRIDIUM_SIGN_PEM, rcodesign with Iridium's own certificate, which the release
+# has; else ad hoc, codesign on a Mac or rcodesign), zipped as iridium-app-darwin-<arch>.zip.
+# The certificate keeps the app's designated requirement the same from one release to the next
+# (its identifier and the certificate), so the access macOS gives it (辅助功能) stays through an
+# update; ad hoc, it is the build's hash (kumo #379). An app updates to this zip's files as they
+# are (internal/update).
 #
 #   scripts/app-bundle.sh v1.2.0 dist
 set -eu
@@ -17,7 +21,9 @@ trap 'rm -rf "$tmp"' EXIT
 # Unsigned, or its Info.plist and resources not covered, macOS calls a downloaded bundle damaged,
 # with no way to open it.
 sign() {
-	if command -v codesign >/dev/null 2>&1; then
+	if [ -n "${IRIDIUM_SIGN_PEM:-}" ]; then
+		rcodesign sign --pem-file "$IRIDIUM_SIGN_PEM" "$1"
+	elif command -v codesign >/dev/null 2>&1; then
 		codesign --force --deep -s - --identifier ltd.kumo.iridium.app "$1"
 	elif command -v rcodesign >/dev/null 2>&1; then
 		rcodesign sign "$1"
