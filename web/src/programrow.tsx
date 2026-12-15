@@ -70,6 +70,7 @@ export function ProgramRow({ row }: { row: Program }) {
   const current = !!row.version && row.version === row.latest;
   const actions = row.actions?.filter((a) => a !== "upgrade" || !current) ?? [];
   return <>
+    {row.agent === "dsh" && <div className="px-2.5 pt-1 text-right text-xs leading-5 text-ink-3">{t("pkg.desktop")}</div>}
     <div className="no-bar flex min-h-10 items-center justify-end gap-1.5 overflow-x-auto px-2.5 py-1">
       {running ? <span role="status" className="text-sm text-ink-2">
         {t(progress[running])}

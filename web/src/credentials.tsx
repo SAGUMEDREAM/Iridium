@@ -10,7 +10,7 @@ import { useRef, useState } from "react";
 import { api } from "./api/client";
 import type { SecretInfo, SecretScope } from "./api/types.gen";
 import { ConfirmCard } from "./confirms";
-import { secretsQ, useApps, useMe } from "./data";
+import { secretsQ, useApps } from "./data";
 import { Disc, ItemRow } from "./itemrow";
 import { accessQ } from "./machineroster";
 import { ahead } from "./prefetch";
@@ -123,11 +123,12 @@ const scopeLabel = (s: SecretScope) => (s === "workspaces" ? t("secrets.scopeWor
  *  its page (its roster); its menu, a right click or a long press away, deletes it. */
 function SecretRow({ s, open }: { s: SecretInfo; open: () => void }) {
   const qc = useQueryClient();
-  const local = !!useMe().data?.local;
+  // Deleted by whom its roster lets change it (SecretInfo.manage: its Master, a roster admin, the host's own way in).
+  const manage = !!s.manage;
   const master = useMasterOf(s.master);
   const [menuAt, setMenuAt] = useMenuAt();
   const busy = useRef(false);
-  const lp = useLongPress((p) => local && setMenuAt({ x: p.x, y: p.y }));
+  const lp = useLongPress((p) => manage && setMenuAt({ x: p.x, y: p.y }));
   const remove = async () => {
     if (busy.current) return;
     busy.current = true;
@@ -159,13 +160,13 @@ function SecretRow({ s, open }: { s: SecretInfo; open: () => void }) {
           ...pre,
           onPointerDown: (e: React.PointerEvent) => (pre.onPointerDown(), lp.onPointerDown(e)),
           onContextMenu: (e: React.MouseEvent) => {
-            if (!local || lp.onContextMenu(e) || !own(e)) return;
+            if (!manage || lp.onContextMenu(e) || !own(e)) return;
             e.preventDefault();
             setMenuAt({ x: e.clientX, y: e.clientY });
           },
         }}
       />
-      <Menu.Root open={local && menuAt !== null} onOpenChange={(o) => !o && setMenuAt(null)}>
+      <Menu.Root open={manage && menuAt !== null} onOpenChange={(o) => !o && setMenuAt(null)}>
         <MenuPortal>
           <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
             <MenuItems items={[{ icon: <Trash2 size={15} />, label: t("secrets.delete"), sure: t("secrets.deleteSure"), run: () => void remove() }]} />

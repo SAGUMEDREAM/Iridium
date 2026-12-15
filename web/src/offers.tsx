@@ -54,7 +54,7 @@ export function useLinkName(hint: string, box: string) {
 /** What a card says of a kind besides its name: its version, its plan (only where known). */
 export type AgentAbout = (a: Agent) => { version?: string; plan?: string };
 
-/** The kinds as cards in one row, sideways where they do not fit (kumo, 2026-12-15): each its mark,
+/** The kinds as cards in one row, sideways where they do not fit: each its mark,
  *  its name (an ellipsis where long), its version under it, its plan at the top right where the
  *  data has one. onToggle: picked by pressing, the one picked white and lifted (g-picked) with a
  *  check, the others only fainter (as Pills); none: read-only, each drawn as picked. The same cards

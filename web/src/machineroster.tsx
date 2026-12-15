@@ -40,7 +40,7 @@ const box = "g-field no-ring h-9 min-w-0 flex-1 rounded-md px-2 text-sm";
 
 /** A row's tier, the same key on every row: the tier and a chevron where it may be changed (or
  *  这是我 offered); faint where it follows the wildcard row. */
-export const TIER_KEY = cn(CHOOSE_KEY, "g-field h-8 max-w-44 shrink-0 text-xs pointer-coarse:h-9");
+export const TIER_KEY = cn(CHOOSE_KEY, "h-8 max-w-44 shrink-0 text-xs pointer-coarse:h-9");
 
 function TierKey({ label, faint, live, props }: { label: string; faint?: boolean; live: boolean; props?: Record<string, unknown> }) {
   const onClick = props?.onClick as ((e: React.MouseEvent) => void) | undefined;
@@ -296,7 +296,7 @@ export function MachineRoster({ machine, manage }: { machine: string; manage: bo
   };
   const master = data?.master ? [member(data.master, { master: true })] : [];
   const users = (data?.users ?? []).filter((u) => u.who !== data?.master).map((u) => member(u.who, u));
-  const known = people.filter((l) => !l.master || `${l.app}/${l.id}` !== data?.master).map((l) => ({ id: l.id, name: l.name }));
+  const known = people.map((l) => ({ id: l.id, name: l.name }));
   const taken = (id: string) => id === data?.master || users.some((u) => u.who === id);
   return (
     <RosterRows

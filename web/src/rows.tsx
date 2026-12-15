@@ -133,9 +133,9 @@ export function PartLabel({ label, note }: { label: ReactNode; note?: ReactNode 
   );
 }
 
-/** A key that is plainly a key (copy, 解绑, 删除, 检查更新): a hairline round it at rest, lifted
- *  as the list's chosen row under the pointer; greyed while it cannot be pressed. */
-export const KEY = "g-press g-field inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-3 text-sm whitespace-nowrap enabled:hover:g-picked disabled:opacity-40 pointer-coarse:h-10";
+/** A key on a page (解绑, 删除, 检查更新): no ground at rest, lifted as the list's chosen row under
+ *  the pointer (docs/前端设计规范.md "不变灰"); greyed while it cannot be pressed. */
+export const KEY = "g-press inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-3 text-sm whitespace-nowrap enabled:hover:g-picked disabled:opacity-40 pointer-coarse:h-10";
 
 /** What takes a detail's thing away (删除电脑, 移除, 撤销): a key in the error's colour; first
  *  press arms confirmation immediately (no 1 s lock), second press runs it; blur or 10 s resets.

@@ -355,7 +355,7 @@ export function SettingsWindow({
       <Group>
         {row("looks", icon(Palette, "looks"), t("settings.looks"))}
         {row("cache", icon(HardDrive, "cache"), t("cache.title"), <CacheTotal />, cacheAhead)}
-        {/* The server's own (Admin[Bash]), right under this device's cache (kumo, 2026-12-15). */}
+        {/* The server's own (Admin[Bash]), a page of its own near this device's cache (kumo: "比较靠近的上下位置"). */}
         {adminBash(me) && row("storage", icon(Database, "storage"), t("space.title"), <StorageTotal />, () => void qc.prefetchQuery(storageQ))}
         {appState &&
           row(
@@ -644,7 +644,7 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
   );
 }
 
-/** 角色 (roleboard.tsx; kumo, 2026-12-15: "能平铺就平铺"): one block a node, stacked: this
+/** 角色 (roleboard.tsx; kumo: "能平铺就平铺"): one block a node, stacked: this
  *  Iridium's first (its + card), then each linked Iridium sharing roles here, its title marked 只读
  *  where they are not changed here. A card pressed: its node's board whole (its editor), sliding in;
  *  back, the blocks as they were. */
@@ -704,10 +704,9 @@ function RolesPage() {
 const IDLE = ["0", "30m", "1h", "4h"] as const;
 const idleName = (v: string) => (v === "0" ? t("manage.off") : v === "30m" ? t("manage.minutes", { n: 30 }) : v.endsWith("h") ? t("manage.hours", { n: Number(v.slice(0, -1)) }) : v);
 
-/** Harness (kumo, 2026-12-15): the idle stop on top, one for every kind (this machine's own way in),
+/** Harness: the idle stop on top, one for every kind (this machine's own way in),
  *  then a block a kind: its head (mark, name, plan, 运行中 N, version), a faint line (where it came
- *  from, its path, its account), its 审批 in one sideways line, syncing new sessions, its keys at
- *  its foot. */
+ *  from, its path, its account), its 审批, syncing new sessions, its keys at its foot. */
 function AgentsPage({ computers }: { computers: App[] }) {
   const qc = useQueryClient();
   const me = useMe().data;
@@ -729,7 +728,7 @@ function AgentsPage({ computers }: { computers: App[] }) {
       {me?.bash && s && (
         <Block>
           <Field label={t("manage.idle")}>
-            <Pills label={t("manage.idle")} value={idle} onChange={setIdle} options={[...new Set([...IDLE, idle])].map((v) => ({ value: v, label: idleName(v) }))} />
+            <Pills wrap label={t("manage.idle")} value={idle} onChange={setIdle} options={[...new Set([...IDLE, idle])].map((v) => ({ value: v, label: idleName(v) }))} />
           </Field>
         </Block>
       )}
@@ -775,7 +774,7 @@ function AgentKind({ a, missing, modes, at, program, read }: { program?: Program
         {!!program?.busy && (
           <span className="flex shrink-0 items-center gap-1 text-xs text-need">
             <span className="size-1.5 rounded-full bg-need" aria-hidden />
-            {t("pkg.running", { n: program.busy })}
+            {t("pkg.busy", { n: program.busy })}
           </span>
         )}
         <span className="ml-auto shrink-0 font-mono text-xs text-ink-2 tabular-nums">{installed ? version || t("home.installed") : t("home.notInstalled")}</span>
@@ -792,10 +791,8 @@ function AgentKind({ a, missing, modes, at, program, read }: { program?: Program
       )}
       {installed && me?.bash && s && modes.length > 1 && (
         <Field label={t("manage.approval")}>
-          {/* One line, sideways where it does not fit (kumo, 2026-12-15). */}
-          <span className="no-bar flex min-w-0 justify-end-safe overflow-x-auto">
-            <Pills label={t("manage.approval")} value={mode} onChange={setMode} options={[{ value: "", label: t("manage.default") }, ...modes.map((m) => ({ value: m, label: modeName({ id: m }) }))]} />
-          </span>
+          {/* Its choices wrap onto a second line where they do not fit, none cut off (kumo, 2026-12-08). */}
+          <Pills wrap label={t("manage.approval")} value={mode} onChange={setMode} options={[{ value: "", label: t("manage.default") }, ...modes.map((m) => ({ value: m, label: modeName({ id: m }) }))]} />
         </Field>
       )}
       {installed && at && (at.sync !== undefined || !!at.pathNeeded) && <AgentComputerFold agent={a} info={at} />}
@@ -1113,10 +1110,9 @@ function SecretsList() {
 }
 
 /** A credential's page: its Master's face and its name, what it is for, who may use it (the one
- *  roster, secret:<NAME>), 删除 at its foot (this machine's own way in). */
+ *  roster, secret:<NAME>), 删除 at its foot for whom SecretInfo.manage lets (its Master, a roster admin, the host's own way in). */
 function SecretDetail({ s }: { s: SecretInfo }) {
   const qc = useQueryClient();
-  const me = useMe().data;
   const master = useMasterOf(s.master);
   return (
     <div className="flex flex-1 flex-col">
@@ -1143,7 +1139,7 @@ function SecretDetail({ s }: { s: SecretInfo }) {
       <Block title={t("link.whoUses")}>
         <MachineRoster machine={`secret:${s.name}`} manage={!!s.manage} />
       </Block>
-      {me?.local && <SureFoot label={t("secrets.delete")} sure={t("secrets.deleteSure")} run={() => void deleteSecret(qc, s.name)} />}
+      {s.manage && <SureFoot label={t("secrets.delete")} sure={t("secrets.deleteSure")} run={() => void deleteSecret(qc, s.name)} />}
     </div>
   );
 }
@@ -1167,7 +1163,7 @@ function AppsList({ apps, appLogins }: { apps: App[]; appLogins: (id: string) =>
   );
 }
 
-/** 成员 (kumo, 2026-12-15: "能平铺就平铺", no switcher): one block a node, stacked, its face and
+/** 成员 (kumo: "能平铺就平铺", no switcher): one block a node, stacked, its face and
  *  name its title: this Iridium's members first (its invites after them, 邀请 at its foot), then
  *  each outgoing Link's roster, as its page's 允许谁用 (the same roster). */
 function MembersList({
@@ -1735,7 +1731,7 @@ function LinkState({ l, peer }: { l: ServerLink; peer?: App }) {
   );
 }
 
-/** A Link's page (kumo, 2026-12-15), its parts apart by their titles and room alone: 连接 (address,
+/** A Link's page, its parts apart by their titles and room alone: 连接 (address,
  *  the pairing while it lasts, 同步更新), 我的账号, 本机 → <peer> (启用共享 at its title; the agents
  *  offered as cards, the groups as chips), 允许谁用 (the roster), 本机 ← <peer> (what it shares here,
  *  read-only), then 删除 Link. */
@@ -1875,7 +1871,7 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
             title={<LinkWay text={t("link.dirOut", { name: peerName })} mark={t("link.sharing")} />}
             end={bash ? <Switch label={t("machines.on")} on={on} onChange={(v) => patch({ on: v })} /> : <span className="text-[11px] text-ink-3">{on ? t("manage.on") : t("manage.off")}</span>}
           >
-            {/* Off: what it would share stays, faint (kumo, 2026-12-15). */}
+            {/* Off: what it would share stays, faint. */}
             <div inert={!on || undefined} className={cn("flex flex-col transition-opacity duration-(--dur-2)", !on && "opacity-45")}>
               <PartLabel label="Agent" note={`${offered.length} / ${offers.of}`} />
               {bash ? offers.rows : <AgentOfferRows agents={offered} about={about} />}

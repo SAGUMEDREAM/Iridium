@@ -51,7 +51,7 @@ const cardName = (r: Role) => roleCalled(r, kindLabel);
 const OpenRole = createContext<(id: string) => void>(showRole);
 
 /** The page: the cards, or one of them whole (rolesopen.ts showRole), sliding from one to the other.
- *  flat: one node's block of the settings' 角色 (kumo, 2026-12-15: the nodes stacked, no switcher):
+ *  flat: one node's block of the settings' 角色 (kumo: "能平铺就平铺"):
  *  its title in its heading, its cards in the page's own scroll, a card opened through onOpen
  *  (which shows the board of that node whole); create: its + card (this Iridium's alone). */
 export function RoleBoard({

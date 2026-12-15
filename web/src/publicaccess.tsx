@@ -18,8 +18,8 @@ import { cn, CopyKey } from "./ui";
 
 export const publicQ = { queryKey: ["public"] as const, queryFn: api.publicState, staleTime: 60_000 };
 
-/** Who sees 公网访问: an admin by this machine's own way in, the host's Master, an Admin[Bash]
- *  (kumo, 2026-12-15: through the public address too). */
+/** Who sees 公网访问: an admin by this machine's own way in, the host's Master (kumo #60: "Master
+ *  可以处理"), and an Admin[Bash], whose rights are the Master's (docs/access.md), by any way in. */
 export const seesPublic = (me?: Me | null) => !!me && ((!!me.local && !!me.admin) || !!me.master || (!!me.admin && !!me.bash));
 
 /** The public address's state, for those who see it (seesPublic). */
@@ -233,7 +233,7 @@ export function PublicAccessView() {
             {error}
           </p>
         )}
-        {/* Through the public address itself it is not turned off: greyed, there (kumo, 2026-12-15). */}
+        {/* Through the public address itself it is not turned off: greyed, there. */}
         <SureFoot label={t("public.turnOff")} sure={t("public.confirmOff")} run={() => void apply(api.publicOff)} disabled={!!st.viaPublic} />
       </div>
     );

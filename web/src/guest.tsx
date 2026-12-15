@@ -645,7 +645,7 @@ export function GroupChip({ face, name, on, onClick, disabled }: { face?: ReactN
   );
 }
 
-/** The folder groups a Link shares, flat (kumo, 2026-12-15: no second page): 全部 first (every
+/** The folder groups a Link shares, flat (no second page): 全部 first (every
  *  group, those made later too), then each group as the sidebar draws it, picked by pressing. */
 export function LinkGroupPicker({
   all,
