@@ -1,7 +1,7 @@
 // The roles' page's parts (roleboard.tsx): the cards' heading and filters, the + card, a card's
 // page and its lines.
 import { ChevronLeft, LockKeyhole, Plus } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "./i18n";
 import { asDataURL, FacePick, shrink } from "./facepick";
 import { Crop } from "./profile";
@@ -22,7 +22,8 @@ export const LIFT_KEY = "focus-visible:-translate-y-1 focus-visible:ring-2 focus
 export const LIFT_UNDER =
   "has-[>button:focus-visible]:-translate-y-1 has-[>button:focus-visible]:ring-2 has-[>button:focus-visible]:ring-ink/30 [&>:not(button)]:pointer-events-none";
 
-/** The cards' heading and filters: kept at the top, the cards scrolling under it. */
+/** The cards' heading and filters: kept at the top, the cards scrolling under it. A filter pressed
+ *  stays where it is: its row is not scrolled to it (kumo, 2026-12-15). */
 export function DeckHeading({
   label,
   title,
@@ -41,16 +42,6 @@ export function DeckHeading({
   onChange: (key: string) => void;
   actions?: ReactNode;
 }) {
-  const nav = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const box = nav.current;
-    const active = box?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (!box || !active) return;
-    const r = active.getBoundingClientRect();
-    const b = box.getBoundingClientRect();
-    if (r.left < b.left) box.scrollLeft += r.left - b.left;
-    if (r.right > b.right) box.scrollLeft += r.right - b.right;
-  }, [value]);
   return (
     <div className="role-heading flex min-h-10 items-center gap-2 px-4 @[520px]:gap-4 @[520px]:px-6">
       <h3 className="m-0 flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[14px] font-semibold @[520px]:text-[15px]">
@@ -61,7 +52,6 @@ export function DeckHeading({
         className="no-bar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overscroll-x-contain py-1"
         role="group"
         aria-label={label + " " + t("role.filters")}
-        ref={nav}
         onWheel={(e) => {
           if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
         }}

@@ -106,6 +106,11 @@ test("omits persona prompt text on cards, preserves Mac horizontal wheel, conver
 
     expect(scrollSpy).not.toHaveBeenCalled();
     expect(strip.scrollLeft).toBe(220);
+
+    // A card pressed stays where it is: the strip is not scrolled to it (kumo, 2026-12-15).
+    act(() => cards[2]!.click());
+    expect(scrollSpy).not.toHaveBeenCalled();
+    expect(strip.scrollLeft).toBe(220);
   } finally {
     globalThis.ResizeObserver = RO;
   }

@@ -2,7 +2,8 @@
 // edge, scrolled sideways only, which a mouse does not find, and a key was cut in half). At an end
 // with more past it a small key (‹ ›) over the row's faded edge; pressed, the row moves by about
 // what is seen, so the first key whole at the edge it starts from (none cut there). The key picked
-// (aria-pressed) is brought into view as the row is first drawn and as picking changes. The wheel,
+// (aria-pressed) is brought into view as the row is first drawn; one pressed later stays where it is
+// (kumo, 2026-12-15: "用户手点完的地方别乱动"). The wheel,
 // a trackpad and a finger scroll it as before; the row's width is its place's, the keys over it.
 // It writes only its own sideways scroll (the browser's smooth scroll; at once with reduced motion).
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -76,7 +77,7 @@ const spanOf = (el: HTMLElement): Span => ({ left: el.offsetLeft, right: el.offs
 
 /** The row: children, its keys (each a direct child; the one picked aria-pressed). className: its
  *  place (the wrapper's size and margins); row: the scroller's own (its padding, its gap). picked:
- *  what is picked, to bring it into view as it changes. */
+ *  what is picked, brought into view as the row is first drawn (not as it changes). */
 export function PagedRow({ className, row, picked, labels, whole, children }: {
   className?: string;
   row?: string;
@@ -120,26 +121,25 @@ export function PagedRow({ className, row, picked, labels, whole, children }: {
   };
   const go = (to: number, now?: boolean) => ref.current?.scrollTo({ left: to, behavior: now ? "instant" : "auto" });
   // The one picked into view: at once as the row first has it and its width (a popup's is laid out
-  // after its first draw; the computers come after the page), gliding as picking changes. shown: the pick last brought into view.
-  const shown = useRef<{ pick?: string } | null>(null);
+  // after its first draw; the computers come after the page); once only. shown: it was.
+  const shown = useRef(false);
   const show = () => {
     const el = ref.current;
-    if (!el || !el.clientWidth || (shown.current && shown.current.pick === picked)) return;
+    if (!el || !el.clientWidth || shown.current) return;
     // Not drawn yet (the computers still to come): when it is.
     const on = el.querySelector<HTMLElement>(":scope > [aria-pressed=true]");
     if (!on) return;
     const to = rowShow(spanOf(on), viewOf(el), KEY_ROOM, keysOf(el).map(spanOf));
-    if (to !== null) go(to, !shown.current);
+    if (to !== null) go(to, true);
     // A menu opening focuses its first key a frame later, which scrolls the row back to it: put
     // again once that is done.
-    if (!shown.current)
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => {
-          const again = ref.current && on.isConnected ? rowShow(spanOf(on), viewOf(ref.current), KEY_ROOM, keysOf(ref.current).map(spanOf)) : null;
-          if (again !== null) go(again, true);
-        }),
-      );
-    shown.current = { pick: picked };
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const again = ref.current && on.isConnected ? rowShow(spanOf(on), viewOf(ref.current), KEY_ROOM, keysOf(ref.current).map(spanOf)) : null;
+        if (again !== null) go(again, true);
+      }),
+    );
+    shown.current = true;
   };
   useLayoutEffect(() => (show(), look()), [picked]);
   // Its keys come and go (computers connecting), its width settles: the ends looked at again.
