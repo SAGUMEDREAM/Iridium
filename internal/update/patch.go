@@ -19,7 +19,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -127,7 +126,7 @@ func (u *Updater) patched(ctx context.Context, m Manifest, exe string) (string, 
 			return "", err
 		}
 	}
-	f, err := os.CreateTemp(filepath.Dir(exe), staging+"*"+exeExt)
+	f, err := os.CreateTemp(side(exe), staging+"*"+exeExt)
 	if err != nil {
 		return "", err
 	}

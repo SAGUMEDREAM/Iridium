@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"math"
 	"os"
+	"os/exec"
 	"sync"
 	"time"
 
@@ -43,6 +44,12 @@ func openAccessibilitySettings() {
 		mygo.Dialog.Message(mygo.MessageOptions{Title: say("辅助功能授权"), Message: say("请前往「系统设置 → 隐私与安全性 → 辅助功能」。")})
 	}
 }
+
+// forgetAccess drops what the system kept of Iridium's Accessibility access: kept for another
+// build, its code requirement no longer matched, it stays in the list, switched on or off, and a
+// drag onto it changes nothing (tccd: "Failed to match existing code requirement"; kumo #379).
+// Dropped, the next drag adds it anew for this build.
+func forgetAccess() { _ = exec.Command("tccutil", "reset", "Accessibility", macapp.ID).Run() }
 
 func scaleIcon(src image.Image, size int) *image.RGBA {
 	dst := image.NewRGBA(image.Rect(0, 0, size, size))
@@ -102,6 +109,9 @@ func openAccessPanel(manual bool, onClose func()) {
 		pal = railNight
 	}
 	check := accessibilityCheck()
+	if check != nil && !check() {
+		forgetAccess()
+	}
 	panel := &accessPanel{
 		app:          app,
 		files:        files,
@@ -113,7 +123,8 @@ func openAccessPanel(manual bool, onClose func()) {
 	}
 	area := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()).WorkArea
 	const width, height = 308, 278
-	w := mygo.NewWindow(bare(mygo.WindowOptions{
+	// The system's own buttons, as the main window has them (kumo #367).
+	w := mygo.NewWindow(lit(mygo.WindowOptions{
 		Title: say("辅助功能授权"), AlwaysOnTop: true,
 		DisableResize: true, DisableMaximize: true, DisableMinimize: true, DisableFullScreen: true,
 		Width: width, Height: height, UseContentSize: true,
@@ -132,6 +143,17 @@ func openAccessPanel(manual bool, onClose func()) {
 		if !res.Canceled && check != nil {
 			if current := check(); current != panel.trusted {
 				panel.trusted = current
+			}
+			// Dropped and still not trusted a moment later: said so (kumo #367), and what the
+			// system kept dropped again, for the next drag to take.
+			if !panel.trusted {
+				time.AfterFunc(4*time.Second, func() {
+					if check() {
+						return
+					}
+					forgetAccess()
+					w.Update(func() { panel.failed = !panel.trusted })
+				})
 			}
 		}
 		w.Invalidate()
@@ -176,6 +198,7 @@ type accessPanel struct {
 	preview      image.Image
 	pal          railPalette
 	trusted      bool
+	failed       bool // dropped, and not trusted after it
 	dragging     bool
 	dragOver     func(mui.Rect) bool
 	close        func()
@@ -212,6 +235,8 @@ func (a *accessPanel) draw(c *mui.Context) {
 
 		if hint {
 			mui.Text(c, say("请将 Iridium 拖入真实的系统设置的“辅助功能”列表")).FontSize(10.5).TextColor(p.ink2).SingleLine()
+		} else if a.failed && !a.trusted {
+			mui.Text(c, say("未生效，请再拖入一次")).FontSize(10.5).TextColor(p.err).SingleLine()
 		}
 		mui.Spacer(c).Grow(1)
 

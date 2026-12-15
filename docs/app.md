@@ -162,7 +162,7 @@ curl 只装程序，`sh -s --` 后面的交给 `ir`。见 `docs/exec.md`。
 
 ## 更新
 
-应用自己更新（kumo，2026-11-26，只限 release 构建）：窗口进程用服务器同一套更新器（`internal/update`）查 GitHub 最新 release，启动时、打开服务器列表时（10 分钟内不重查）和每 6 小时查一次，不再跟接入的服务器走。有新版就在后台下载、校验好放着，不自己重启；状态显示在应用页面顶栏关闭键左边、托盘菜单里：下载中 37%、重启以更新到 vX、更新失败（点了重查）。Iridium 页面在状态栏的连接点处显示「更新」，下载中不显示。点重启：新程序换上（Mac 上同时换 `Info.plist`、图标，再用 `codesign` 把整个 .app 临时签名，`internal/macapp`），应用重新打开；运行时发现程序换了，本机服务器和接入也在新程序上重新启动。程序已被别的途径换成新版（本机服务器在设置页更新）时，只提示重启。
+应用自己更新（kumo，2026-11-26，只限 release 构建）：窗口进程用服务器同一套更新器（`internal/update`）查 GitHub 最新 release，启动时、打开服务器列表时（10 分钟内不重查）和每 6 小时查一次，不再跟接入的服务器走。有新版就在后台下载、校验好放着，不自己重启；状态显示在应用页面顶栏关闭键左边、托盘菜单里：下载中 37%、重启以更新到 vX、更新失败（点了重查）。Iridium 页面在状态栏的连接点处显示「更新」，下载中不显示。点重启：新程序换上（Mac 上下的是 release 签好的 `iridium-app-darwin-<arch>.zip`，程序、`Info.plist`、`_CodeSignature`、`Resources` 原样换上，本机不再重签，也不走补丁，`internal/update/app.go`），应用重新打开；运行时发现程序换了，本机服务器和接入也在新程序上重新启动。程序已被别的途径换成新版（本机服务器在设置页更新）时，只提示重启。
 
 打开“APP 设置”，在“更新”下方切换“Beta 更新”。切换后应用立即检查更新，本机服务关闭时也能使用。Beta 版默认开启，正式版默认关闭。手动选择后，应用沿用 `app.json` 中的 `beta` 设置。开启后，应用在后台下载新版 Beta，数据库版本相同时在下次启动时安装。关闭后，应用丢弃已下载的 Beta，只检查正式版。正在运行的 Beta 会保留到下一个正式版发布。
 
@@ -170,7 +170,9 @@ curl 只装程序，`sh -s --` 后面的交给 `ir`。见 `docs/exec.md`。
 
 ## 构建
 
-Mac 的 .app 必须整个签名（临时签名，不用 Apple ID）：只有 Go 链接器给程序的那个签名、Info.plist 和资源没封装时，下载来的会被说成“已损坏”，设置里也打不开（2026-11-20 实测）。整个签了以后是“无法验证开发者”，系统设置 → 隐私与安全性里能“仍要打开”。脚本有 `codesign`（Mac）用它，否则用 `rcodesign`（CI 在 Linux 上用它），都没有就警告，不出 .app。
+Mac 的 .app 必须整个签名（不用 Apple ID）：只有 Go 链接器给程序的那个签名、Info.plist 和资源没封装时，下载来的会被说成“已损坏”，设置里也打不开（2026-11-20 实测）。整个签了以后是“无法验证开发者”，系统设置 → 隐私与安全性里能“仍要打开”。脚本有 `codesign`（Mac）用它，否则用 `rcodesign`（CI 在 Linux 上用它），都没有就警告，不出 .app。
+
+release 用 Iridium 自己的自签名证书签（CI 的 Secret `MACOS_SIGN_PEM`，私钥加证书；`IRIDIUM_SIGN_PEM` 指向它时 `rcodesign --pem-file`）。这样应用的 designated requirement 是 `identifier "ltd.kumo.iridium.app" and certificate root = H"6d642f30…"`，每个版本都一样，系统给的辅助功能等权限更新后还在；临时签名时它是这次构建的 cdhash，每次更新都作废，系统设置里那条还在、开关也开着，但对不上（tccd：`Failed to match existing code requirement`，kumo #379，2026-12-15）。辅助功能窗口打开时没有权限，先 `tccutil reset Accessibility ltd.kumo.iridium.app` 清掉对不上的那条，拖入后 4 秒仍没生效就再清一次，并显示“未生效，请再拖入一次”。证书 20 年，丢了就换一张，用户再拖一次。
 
 `scripts/release.sh` 出各系统的 `iridium-<系统>-<arch>.tar.gz`，Linux、Windows 另出裸的 `iridium-app-*`；`scripts/app-bundle.sh <版本> <目录>` 把 macOS 的二进制包成 Iridium.app、签名、压缩，本地有 `SHA256SUMS` 时把它们的校验和加进去（CI 里 `SHA256SUMS` 在 publish 合起来时才算，含它们）。应用自己的页面先 `npm run build:app`。大小（去符号）：Linux 30MB，Mac 29MB（压缩 13MB），Windows 31MB。
 

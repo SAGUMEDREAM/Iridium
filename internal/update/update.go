@@ -75,6 +75,9 @@ type Manifest struct {
 	AppSizes  map[string]int64 `json:"appSizes,omitempty"`
 	Size      int64            `json:"size,omitempty"`
 	Platforms map[string]Asset `json:"platforms,omitempty"`
+	// Apps: a Mac's app as the release signed it (iridium-app-<GOOS>-<GOARCH>.zip), by platform;
+	// an app updates to it (app.go).
+	Apps map[string]Asset `json:"apps,omitempty"`
 	// Schema is the database schema version the release migrates to (store.Schema), 0 unknown:
 	// a GitHub release says it in its notes (<!-- iridium:schema N -->, scripts/release.sh).
 	Schema int `json:"schema,omitempty"`
@@ -207,9 +210,9 @@ func (u *Updater) Clean() {
 	if err != nil {
 		return
 	}
-	old, _ := filepath.Glob(filepath.Join(filepath.Dir(exe), staging+"*"))
+	old, _ := filepath.Glob(filepath.Join(side(exe), staging+"*"))
 	for _, p := range old {
-		os.Remove(p)
+		os.RemoveAll(p)
 	}
 	dropReplaced(exe)
 }
@@ -218,10 +221,10 @@ func (u *Updater) Clean() {
 // of an updater no longer running (Clean drops them all; another updater on the same
 // binary, the desktop app's, only those this old, not one another's still on its way).
 func DropStaged(exe string, older time.Duration) {
-	old, _ := filepath.Glob(filepath.Join(filepath.Dir(exe), staging+"*"))
+	old, _ := filepath.Glob(filepath.Join(side(exe), staging+"*"))
 	for _, p := range old {
 		if fi, err := os.Stat(p); err == nil && time.Since(fi.ModTime()) > older {
-			os.Remove(p)
+			os.RemoveAll(p)
 		}
 	}
 }
@@ -426,12 +429,31 @@ func (u *Updater) fromRelease(ctx context.Context, repo string, r release) (Mani
 		}
 	}
 	var listed map[string]string
+	sumOf := func(name, digest string) string {
+		sum, _ := strings.CutPrefix(digest, "sha256:")
+		if digest == "" && sums.URL != "" {
+			if listed == nil {
+				if listed, _ = u.sums(ctx, sums); listed == nil {
+					listed = map[string]string{}
+				}
+			}
+			sum = listed[name]
+		}
+		return sum
+	}
 	for _, a := range r.Assets {
 		if strings.HasPrefix(a.Name, "iridium-app-") && a.Size > 0 {
 			if m.AppSizes == nil {
 				m.AppSizes = map[string]int64{}
 			}
 			m.AppSizes[a.Name] = a.Size
+		}
+		if plat, ok := appPlatform(a.Name); ok {
+			if m.Apps == nil {
+				m.Apps = map[string]Asset{}
+			}
+			m.Apps[plat] = Asset{URL: a.URL, SHA256: sumOf(a.Name, a.Digest), Size: a.Size, API: a.API}
+			continue
 		}
 		plat, ok := assetPlatform(a.Name)
 		if !ok {
@@ -440,16 +462,7 @@ func (u *Updater) fromRelease(ctx context.Context, repo string, r release) (Mani
 		if old, dup := m.Platforms[plat]; dup && strings.HasSuffix(old.URL, ".tar.gz") {
 			continue // the archive is the smaller one
 		}
-		sum, _ := strings.CutPrefix(a.Digest, "sha256:")
-		if a.Digest == "" && sums.URL != "" {
-			if listed == nil {
-				if listed, _ = u.sums(ctx, sums); listed == nil {
-					listed = map[string]string{}
-				}
-			}
-			sum = listed[a.Name]
-		}
-		m.Platforms[plat] = Asset{URL: a.URL, SHA256: sum, Size: a.Size, API: a.API}
+		m.Platforms[plat] = Asset{URL: a.URL, SHA256: sumOf(a.Name, a.Digest), Size: a.Size, API: a.API}
 	}
 	return m, nil
 }
@@ -559,11 +572,12 @@ func (u *Updater) install(ctx context.Context, m Manifest, before func(exe strin
 	u.set(func(s *api.UpdateState) { s.Phase, s.Error = "restarting", "" })
 	// A new file renamed over the old, never written into it: the running binary keeps its inode
 	// (macOS kills a process whose signed binary changes under it).
-	if err := replace(bin, exe); err != nil {
-		return fail(err)
+	binErr, appErr := put(bin, exe, m.Version)
+	if binErr != nil {
+		return fail(binErr)
 	}
-	if err := resign(exe, m.Version); err != nil {
-		u.o.Logf("update: signing the app again: %v", err)
+	if appErr != nil {
+		u.o.Logf("update: the app's files: %v", appErr)
 	}
 	u.mu.Lock()
 	u.staged, u.stagedV = "", ""
@@ -613,9 +627,9 @@ func (u *Updater) Prepare(ctx context.Context) (string, error) {
 	return m.Version, nil
 }
 
-// Prev is where Apply keeps the binary it replaced: beside it, named <exe>.prev (iridium.prev), a
+// Prev is where Apply keeps the binary it replaced: beside it (side), named <exe>.prev (iridium.prev), a
 // way back together with the database's copy (store: <db>.v<N>.bak).
-func Prev(exe string) string { return exe + ".prev" }
+func Prev(exe string) string { return sidePath(exe, ".prev") }
 
 // keepPrev makes exe's present file Prev(exe), in place of an older one: a hard link to the same
 // inode (the rename over exe then leaves it there), else a copy. Made under another name and
@@ -696,25 +710,31 @@ func (u *Updater) stage(ctx context.Context, m Manifest) (string, error) {
 	if err != nil {
 		return fail(err)
 	}
-	// By its patches where there is a way (patch.go); anything amiss, the archive.
+	// A Mac's app: the app as its release signed it (app.go). Else by its patches where there is
+	// a way (patch.go); anything amiss, the archive.
 	tmp := ""
-	if len(m.Patches) > 0 {
+	if app, ok := m.appAsset(exe); ok {
+		u.set(func(s *api.UpdateState) { s.Phase, s.Error, s.Got, s.Size = "downloading", "", 0, app.Size })
+		if tmp, err = u.stageApp(ctx, app, exe); err != nil {
+			return fail(err)
+		}
+	} else if len(m.Patches) > 0 {
 		if tmp, err = u.patched(ctx, m, exe); err != nil {
 			u.o.Logf("update: %s by %d patches: %v; the archive instead", m.Version, len(m.Patches), err)
 		}
 	}
 	if tmp == "" {
 		u.set(func(s *api.UpdateState) { s.Phase, s.Error, s.Got, s.Size = "downloading", "", 0, asset.Size })
-		if tmp, err = u.download(ctx, asset, filepath.Dir(exe)); err != nil {
+		if tmp, err = u.download(ctx, asset, side(exe)); err != nil {
 			return fail(err)
 		}
 	}
 	if err := runs(ctx, tmp, m.Version); err != nil {
-		os.Remove(tmp)
+		dropStaged(tmp)
 		return fail(err)
 	}
-	if old != "" {
-		os.Remove(old)
+	if old != "" && old != tmp {
+		dropStaged(old)
 	}
 	u.mu.Lock()
 	u.staged, u.stagedV = tmp, m.Version
