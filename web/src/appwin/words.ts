@@ -30,6 +30,7 @@ const EN: Record<string, string> = {
   连接已有服务器: "Connect server",
   剪切: "Cut",
   复制: "Copy",
+  已复制: "Copied",
   粘贴: "Paste",
   全选: "Select all",
   返回: "Back",
@@ -72,6 +73,26 @@ const EN: Record<string, string> = {
   "{n} 分钟前": "{n}m",
   "{n} 小时前": "{n}h",
   "{n} 天前": "{n}d",
+  // A session's ask's card (askwords.ts), as the page has them (i18n en.ts).
+  运行命令: "Run command",
+  改文件: "Edit file",
+  读文件: "Read file",
+  访问网页: "Fetch from the web",
+  用工具: "Use a tool",
+  确认计划: "Confirm the plan",
+  提问: "Question",
+  本会话一直允许: "Always allow in this session",
+  照此执行: "Go ahead",
+  继续修改: "Keep planning",
+  目录: "Folder",
+  说明: "Why",
+  参数: "Input",
+  "理由（可不写）": "Reason (optional)",
+  其他回答: "Other answer",
+  可多选: "pick any",
+  回答: "Answer",
+  "{name} 已转交": "Escalated by {name}",
+  "{name} 已转交：{reason}": "Escalated by {name}: {reason}",
 };
 
 type Lang = "zh" | "en";
@@ -104,6 +125,9 @@ export function takeAppLang(v: unknown) {
 }
 onAnswer((d) => "lang" in d && takeAppLang(d.lang));
 if (typeof document !== "undefined") document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+
+/** The app's language now. */
+export const appLang = (): Lang => lang;
 
 /** zh in the app's language; {name}s filled from vars. A word not in the list stays as it is. */
 export function w(zh: string, vars?: Record<string, string | number>): string {

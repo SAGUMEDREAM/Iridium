@@ -875,7 +875,6 @@ export const zh = {
   "ask.always": "本会话一直允许",
   "ask.approve": "照此执行",
   "ask.keepPlanning": "继续修改",
-  "ask.details": "细节",
   "ask.cwd": "目录",
   "ask.why": "说明",
   "ask.input": "参数",

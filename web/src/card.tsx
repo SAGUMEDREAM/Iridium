@@ -4,7 +4,6 @@
 // panel for (confirms.tsx) and the settings' own (terminals.tsx) all draw with these.
 import { ChevronDown, LoaderCircle } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { t } from "./i18n";
 import { cn } from "./ui";
 
 /** A card's frame: frosted, popping in; leaving, it shrinks away. */
@@ -28,7 +27,7 @@ export function CardHead({ icon, title, tag, summary, mono, open, setOpen, keys,
         <span className="flex items-center gap-1.5 text-sm font-semibold">
           <span className="truncate">{title}</span>
           {tag && <span className="hidden truncate font-normal text-ink-3 @[34rem]:inline">{tag}</span>}
-          {setOpen && <ChevronDown size={13} className="shrink-0 text-ink-4 transition-transform duration-(--dur-2) ease-(--ease-out)" style={{ transform: open ? "rotate(180deg)" : undefined }} aria-label={t("ask.details")} />}
+          {setOpen && <ChevronDown size={13} className="shrink-0 text-ink-4 transition-transform duration-(--dur-2) ease-(--ease-out)" style={{ transform: open ? "rotate(180deg)" : undefined }} aria-hidden />}
         </span>
         {tag && <span className="block truncate text-xs leading-5 text-ink-3 @[34rem]:hidden">{tag}</span>}
         {summary && <span className={cn("block text-xs leading-5 text-ink-2", mono && "font-mono", open ? "break-all whitespace-pre-wrap" : "truncate")}>{summary}</span>}

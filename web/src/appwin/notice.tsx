@@ -1,32 +1,58 @@
-// A corner notification is a local app page. Only an explicit click on the card opens a
-// conversation. A decision always names the card that was visible at the time of the click.
+// A corner notification is a local app page. Pressed, the card opens its detail beside it
+// (detail.tsx), fetched as the card came up; its 打开 key opens the conversation. A decision
+// always names the card that was visible at the time of the click.
 import { ChevronRight, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Color, SideRow } from "../api/types.gen";
 import { Choice } from "../choice";
 import { Marked } from "../marked";
-import { IconKey } from "../ui";
+import { cn, IconKey } from "../ui";
 import { ask, followTheme, onAnswer, whenReady } from "./bridge";
 import { SideFace } from "./sideface";
 import { useWords, w } from "./words";
+
+/** A corner card as the app has it (approve.go cornerCard). */
+export type NoticeCard = {
+  title: string;
+  node: string;
+  nodeFace?: string;
+  agent?: string;
+  color?: Color;
+  row: SideRow;
+  text: string;
+  quick?: boolean;
+  waiting?: boolean;
+};
 
 type NoticeState = {
   serial: number;
   more: number;
   busy: boolean;
   failed: boolean;
-  notice: {
-    title: string;
-    node: string;
-    nodeFace?: string;
-    agent?: string;
-    color?: Color;
-    row: SideRow;
-    text: string;
-    quick?: boolean;
-    waiting?: boolean;
-  };
+  notice: NoticeCard;
+  /** Its detail is open beside it: a note does not count down meanwhile. */
+  detail?: boolean;
 };
+
+/** Whose the card is: the face, the name, its Iridium and agent. */
+export function NoticeHead({ card, right }: { card: NoticeCard; right?: boolean }) {
+  return (
+    <span className={cn("flex w-full items-center gap-3", right && "pr-7")}>
+      <SideFace row={card.row} srv={{ title: card.node, face: card.nodeFace }} />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-sm font-semibold">
+          <Marked inline color={card.title === card.agent ? card.color : card.row.color}>{card.title || w("未命名")}</Marked>
+        </span>
+        <span className="truncate text-xs text-ink-3">
+          {card.node}
+          {card.agent && card.agent !== card.title && (
+            <> · <Marked inline color={card.color} className="text-ink-2">{card.agent}</Marked></>
+          )}
+        </span>
+      </span>
+    </span>
+  );
+}
 
 function send(op: string, serial?: number) {
   ask("ir:notice:" + JSON.stringify({ op, serial }));
@@ -53,14 +79,14 @@ export function Notice() {
   }, [serial, st?.notice.text]);
   useLayoutEffect(() => {
     const root = cardRef.current;
-    if (!root || !serial || !st?.notice.waiting) return;
+    if (!root || !serial || !st?.notice.waiting || st.detail) return;
     let remaining = 10_000;
     let deadline = 0;
     let timer: number | undefined;
     const resume = () => {
       if (timer !== undefined) return;
       deadline = performance.now() + remaining;
-      timer = window.setTimeout(() => send("dismiss", serial), remaining);
+      timer = window.setTimeout(() => send("expire", serial), remaining);
     };
     const pause = () => {
       if (timer === undefined) return;
@@ -77,7 +103,7 @@ export function Notice() {
       root.removeEventListener("mouseenter", pause);
       root.removeEventListener("mouseleave", resume);
     };
-  }, [serial, st?.notice.waiting]);
+  }, [serial, st?.notice.waiting, st?.detail]);
   useEffect(() => {
     if (!serial) return;
     const dismiss = (e: KeyboardEvent) => {
@@ -98,33 +124,23 @@ export function Notice() {
 // Keep the hover target mounted, but replace the action buttons when the card changes.
 function NoticeCard({ serial, notice: card, more, busy, failed }: NoticeState) {
   const open = () => send("open", serial);
+  const detail = () => send("detail", serial);
+  // Its detail fetched again as the card is pointed at or pressed (docs/前端设计规范.md "完整").
+  const ahead = () => send("ahead", serial);
   return (
     <>
       <IconKey className="absolute top-2 right-2 z-10" label={w("关闭")} onClick={() => send("dismiss", serial)}>
         <X size={15} />
       </IconKey>
-      <button type="button" onClick={open} className="g-press flex flex-col gap-3 rounded-md px-1 pt-0.5 text-left">
-        <span className="flex w-full items-center gap-3 pr-7">
-          <SideFace row={card.row} srv={{ title: card.node, face: card.nodeFace }} />
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate text-sm font-semibold">
-              <Marked inline color={card.title === card.agent ? card.color : card.row.color}>{card.title || w("未命名")}</Marked>
-            </span>
-            <span className="truncate text-xs text-ink-3">
-              {card.node}
-              {card.agent && card.agent !== card.title && (
-                <> · <Marked inline color={card.color} className="text-ink-2">{card.agent}</Marked></>
-              )}
-            </span>
-          </span>
-        </span>
+      <button type="button" onClick={detail} onPointerEnter={ahead} onPointerDown={ahead} onFocus={ahead} className="g-press flex flex-col gap-3 rounded-md px-1 pt-0.5 text-left">
+        <NoticeHead card={card} right />
         <span className="line-clamp-4 w-full text-sm leading-5 wrap-anywhere text-ink-2">{card.text}</span>
       </button>
       <div className="flex shrink-0 items-center gap-1">
         <span className="flex h-9 min-w-0 items-center gap-1.5 px-1.5 text-xs text-ink-2">
           <span className="size-1.5 shrink-0 rounded-full bg-need" />
           {card.quick ? (
-            <button type="button" onClick={open} className="g-press flex h-9 items-center gap-1 hover:text-ink">
+            <button type="button" onClick={detail} onPointerEnter={ahead} onPointerDown={ahead} onFocus={ahead} className="g-press flex h-9 items-center gap-1 hover:text-ink">
               {w("查看")} <ChevronRight size={13} />
             </button>
           ) : w("需要你")}

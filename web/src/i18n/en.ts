@@ -875,7 +875,6 @@ export const en: Dict = {
   "ask.always": "Always allow in this session",
   "ask.approve": "Go ahead",
   "ask.keepPlanning": "Keep planning",
-  "ask.details": "Details",
   "ask.cwd": "Folder",
   "ask.why": "Why",
   "ask.input": "Input",

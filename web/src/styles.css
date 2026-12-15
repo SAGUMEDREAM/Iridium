@@ -1097,7 +1097,7 @@ body {
   border-collapse: collapse;
   font-size: var(--text-sm);
 }
-/* Its padding is in markdown.tsx cellMin too: a cell's least width. */
+/* Its padding is in mdbase.tsx cellMin too: a cell's least width. */
 .prose-ir :is(th, td) {
   padding: calc(5px * var(--s)) calc(10px * var(--s));
   text-align: left;
