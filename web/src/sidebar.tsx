@@ -1131,7 +1131,7 @@ function setLoose(l: Need[]) {
 }
 
 /** Shared Inbox data hook used by both desktop popover InboxKey and mobile bottom-sheet InboxList. */
-function useInboxData() {
+export function useInboxData() {
   useLang();
   const own = useCarried<Side>("side");
   const loose = useLoose();
