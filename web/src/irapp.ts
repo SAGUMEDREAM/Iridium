@@ -7,7 +7,7 @@ import { aheadDone } from "./chats";
 import { seek } from "./chat/channel/seek";
 import { funOn, setFun } from "./fun";
 import { langNow, setLang, t } from "./i18n";
-import { openChat, openSettings, type SettingsTab } from "./route";
+import { openChat, openHome, openSettings, route, type SettingsTab } from "./route";
 import { toast, toasts } from "./toast";
 
 export type AppShortcuts = { global?: string; previous: string; next: string; digits: string };
@@ -158,11 +158,16 @@ window.addEventListener("ir-app", (e) => {
     look?: Look;
     goto?: string;
     seq?: number;
-    openSettings?: OpenSettingsIntent;
+    openSettings?: OpenSettingsIntent & { toggle?: boolean };
+    goHome?: boolean;
     shortcutError?: boolean;
     shortcuts?: AppShortcuts;
   };
   if (d.download) return showDownload(d.download);
+  if (d.goHome || (d.openSettings?.toggle && route().name === "settings")) {
+    pendingSettingsTarget = null;
+    return openHome();
+  }
   // Desktop requested opening the web Settings page (e.g. rail App Settings button, Cmd+,, tray,
   // server menu "授权操作", or standalone Hub's requests row).
   if (d.openSettings && typeof d.openSettings === "object") {

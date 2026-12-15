@@ -617,9 +617,29 @@ func (m *mainWin) railView(c *mui.Context, u *ui, r *railState) {
 		m.railKey(c.Key("add"), u, r, iconPlus, say("添加服务器"), "add")
 		mui.Spacer(c).Grow(1)
 		m.railHubKey(c.Key("hub"), u, r)
-		m.railActionKey(c.Key("settings"), r, iconSettings, say("APP 设置"), false, func() { go u.openAppSettings("") })
+		m.railActionKey(c.Key("settings"), r, iconSettings, say("APP 设置"), false, func() {
+			go func() {
+				intent := map[string]any{"tab": "app", "toggle": true}
+				if !m.sendToShown(u, r.shown, map[string]any{"openSettings": intent}) {
+					u.openAppSettings("")
+				}
+			}()
+		})
 	})
 	mui.Box(c).Width(1).Background(p.edge)
+}
+
+// Only the visible server gets repeat presses. A loading page still needs the
+// usual openAppSettings path, which delivers the intent after ir:hello.
+func (m *mainWin) sendToShown(u *ui, address string, message map[string]any) bool {
+	u.mu.Lock()
+	p := m.panes[address]
+	ready := address != "" && address == m.shown && p != nil && !p.loading.Load()
+	u.mu.Unlock()
+	if ready {
+		reply(p.page(), message)
+	}
+	return ready
 }
 
 // railIcon draws an Iridium in the rail.
@@ -714,7 +734,12 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 		go u.reorder(from, it.url)
 	}
 	if slot.Clicked() {
-		go u.switchTo(it.url)
+		go func() {
+			if shown && m.sendToShown(u, it.url, map[string]any{"goHome": true}) {
+				return
+			}
+			u.switchTo(it.url)
+		}()
 	}
 	url := it.url
 	// Drawn in the window as the pages' menus (otae-c, 2026-12-03: the system's on Windows).

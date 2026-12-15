@@ -56,7 +56,7 @@ import { Block, Field, FIELD_LINE, SureFoot, Unfold } from "./rows";
 import { ProgramRow, usePrograms } from "./programrow";
 import { StorageRows, storageQ } from "./storage";
 import { ahead, useAhead } from "./prefetch";
-import type { SettingsTab } from "./route";
+import { openHome, type SettingsTab } from "./route";
 import { farRolesQ, rolesBoardAhead, useRoles } from "./roles";
 import { onRolesOpen, roleShown, showRole } from "./rolesopen";
 import { RoleBoard } from "./roleboard";
@@ -500,23 +500,28 @@ export function SettingsWindow({
                   <div className="relative flex w-full min-w-0">
                     <button
                       type="button"
-                      onClick={() => pick("me")}
+                      aria-label={appState ? t("nav.home") : undefined}
+                      onClick={appState ? openHome : () => pick("me")}
                       className={cn(
                         "g-press flex h-11 w-full min-w-0 items-center gap-2.5 rounded-full pr-11 pl-1.5 text-left pointer-coarse:h-12 pointer-coarse:pl-2",
-                        lit === "me" ? "g-picked" : "hover:g-picked",
+                        !appState && lit === "me" ? "g-picked" : "hover:g-picked",
                       )}
                     >
                       <Avatar src={me?.avatar} name={me?.name ?? ""} size={32} pattern={me?.id} />
                       <span className="min-w-0 flex-1 truncate text-md text-ink">{me?.name}</span>
                     </button>
-                    <IconKey
-                      label={t("nav.back")}
-                      onClick={onClose}
-                      data-settings-return=""
-                      className="absolute top-1/2 right-1.5 size-8 -translate-y-1/2 text-ink-3 hover:text-ink pointer-coarse:size-9"
-                    >
-                      <ChevronLeft size={17} />
-                    </IconKey>
+                    {appState ? (
+                      <ChevronLeft size={17} aria-hidden className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-ink-3" />
+                    ) : (
+                      <IconKey
+                        label={t("nav.back")}
+                        onClick={onClose}
+                        data-settings-return=""
+                        className="absolute top-1/2 right-1.5 size-8 -translate-y-1/2 text-ink-3 hover:text-ink pointer-coarse:size-9"
+                      >
+                        <ChevronLeft size={17} />
+                      </IconKey>
+                    )}
                   </div>
                 </div>
               )}

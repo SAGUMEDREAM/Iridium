@@ -203,4 +203,5 @@ export function close(under: Route) {
   else go(under, true);
 }
 
+export const openHome = () => go({ name: "home" }, over(current));
 export const openChat = (id: string) => go({ name: "chat", id }, route().name === "chat");
