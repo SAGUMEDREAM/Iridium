@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"encoding/base64"
 	"fmt"
 	"math"
@@ -48,6 +49,9 @@ func (r *railState) slot() (w, h float32) {
 	}
 	return railW, railSlot
 }
+
+// railTint is 侧栏 (Config.RailTint): 流动 till one is chosen (kumo, 2026-12-15).
+func (c Config) railTint() string { return cmp.Or(c.RailTint, "wave") }
 
 // railAt is where the rail is in the windows (an app's setting, kumo #185, #303): left (the
 // default) or top.
@@ -240,8 +244,8 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 		var rail *railState
 		if len(c.Servers) > 0 {
 			rail = &railState{at: c.railAt(), hidden: c.RailHidden, shown: shown, view: view, hubOpen: u.hubOpen(), todo: u.todoN(), pal: railDay}
-			rail.tint, rail.frame = previewed(c.RailTint, c.FaceRim)
-			if c.RailTint == "wave" {
+			rail.tint, rail.frame = previewed(c.railTint(), c.FaceRim)
+			if c.railTint() == "wave" {
 				u.waveRail()
 			}
 			rail.tilt = map[string]float32{"left": -8, "straight": 0, "right": 6}[c.railTilt()]

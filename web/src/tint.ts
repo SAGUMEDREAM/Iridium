@@ -1,6 +1,6 @@
 // 颜色 (kumo #301, #307): what the phone's dock key, the sheet's grip and the home's line are
-// drawn in, kept on this device. 黑白 by default (ink on paper: black in the light theme, white in
-// the dark), 流动 the colours drifting round as before (wavehue.ts), or one colour chosen as a
+// drawn in, kept on this device. 流动 by default, the colours drifting round (wavehue.ts; kumo,
+// 2026-12-15), 黑白 ink on paper (black in the light theme, white in the dark), or one colour chosen as a
 // tag's is (a preset or any HEX, colors.tsx ColorDots), drawn as a slight fixed gradient, a little
 // see-through, fitted to either theme (styles.css [data-tint]). The root's data-tint, --tint and
 // --tint-on alone carry it: turning it over redraws nothing.
@@ -13,7 +13,7 @@ export type Tint = "ink" | "wave" | Color;
 /** A 颜色 as said (kept, told by the app). */
 export const isTint = (v: unknown): v is Tint => v === "ink" || v === "wave" || (typeof v === "string" && isColor(v));
 
-const tint = deviceSetting<Tint>("tint", (v) => (isTint(v) ? v : "ink"), "ink");
+const tint = deviceSetting<Tint>("tint", (v) => (isTint(v) ? v : "wave"), "wave");
 
 const show = (t: Tint) => {
   const root = document.documentElement;

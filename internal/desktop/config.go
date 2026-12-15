@@ -82,8 +82,8 @@ type Config struct {
 	// the theme's (white by day, black at night), else a tag's colour (railFrame).
 	FaceRim string `json:"faceRim,omitempty"`
 	// RailTint: 侧栏 (web/src/railtint.ts, kumo #564), the rail's own ground, apart from 颜色 so
-	// that every look of before can be had again: "" or "ink" 黑白, as it was (light by day, dark at
-	// night), "wave" 流动, a tag's colour (tint.go railGround).
+	// that every look of before can be had again: "ink" 黑白, as it was (light by day, dark at night),
+	// "" or "wave" 流动 (railTint), a tag's colour (tint.go railGround).
 	RailTint string `json:"railTint,omitempty"`
 	Beta    *bool  `json:"beta,omitempty"` // nil follows the running build until the user chooses a channel
 	// SidebarW: the pages' sidebar width, the app's alone (otae-c, 2026-12-07: it was each

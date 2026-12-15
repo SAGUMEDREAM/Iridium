@@ -295,9 +295,9 @@ if (typeof document !== "undefined")
 
 type Look = { theme?: string; fun?: boolean; lang?: string; sidebarW?: number; tint?: string; frame?: string; railTint?: string };
 
-/** 侧栏 as the app has it: "" or "ink" 黑白. */
+/** 侧栏 as the app has it (gui.go lookOf: "wave" 流动 till one is chosen). */
 function takeRailTint(v: string) {
-  const t = isTint(v) ? v : "ink";
+  const t = isTint(v) ? v : "wave";
   if (t !== railTintNow()) setRailTint(t);
 }
 

@@ -252,7 +252,7 @@ func lookOf(c Config) map[string]any {
 		l["tint"] = c.Tint
 	}
 	l["frame"] = c.FaceRim // "" too: the theme's, every page the same
-	l["railTint"] = c.RailTint
+	l["railTint"] = c.railTint()
 	if c.SidebarW > 0 {
 		l["sidebarW"] = c.SidebarW
 	}

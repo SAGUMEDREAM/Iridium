@@ -113,7 +113,7 @@ func (u *ui) waveRail() {
 	go func() {
 		defer waving.Store(false)
 		for range time.Tick(time.Second) {
-			if c, _ := loadConfig(); c.RailTint != "wave" {
+			if c, _ := loadConfig(); c.railTint() != "wave" {
 				return
 			}
 			u.railRefresh()
