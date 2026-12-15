@@ -264,6 +264,8 @@ func (u *ui) refreshApprovalWindow() {
 	q.replies.send(q.win.Page(), map[string]any{
 		"notice": card, "serial": q.serial, "more": n - 1, "busy": q.busy, "failed": q.failed,
 		"lang": c.Lang, "theme": cmp.Or(c.Theme, "auto"),
+		// A note's countdown waits while its detail is open (noticedetail.go).
+		"detail": q.detail.win != nil && q.detail.key == card.key,
 	})
 }
 
@@ -304,6 +306,13 @@ func (u *ui) noticeAction(p *mygo.Page, raw string) {
 			u.openDetail(card)
 		case "open":
 			u.noticeOpen(card)
+		case "expire":
+			// A note's 10 s are up; not while its detail is open.
+			if q.detail.win != nil && q.detail.key == card.key {
+				return
+			}
+			q.dismiss(card.key)
+			u.refreshApprovalWindow()
 		case "dismiss":
 			q.dismiss(card.key)
 			u.refreshApprovalWindow()

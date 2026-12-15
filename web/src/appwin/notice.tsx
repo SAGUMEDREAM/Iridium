@@ -30,6 +30,8 @@ type NoticeState = {
   busy: boolean;
   failed: boolean;
   notice: NoticeCard;
+  /** Its detail is open beside it: a note does not count down meanwhile. */
+  detail?: boolean;
 };
 
 /** Whose the card is: the face, the name, its Iridium and agent. */
@@ -77,14 +79,14 @@ export function Notice() {
   }, [serial, st?.notice.text]);
   useLayoutEffect(() => {
     const root = cardRef.current;
-    if (!root || !serial || !st?.notice.waiting) return;
+    if (!root || !serial || !st?.notice.waiting || st.detail) return;
     let remaining = 10_000;
     let deadline = 0;
     let timer: number | undefined;
     const resume = () => {
       if (timer !== undefined) return;
       deadline = performance.now() + remaining;
-      timer = window.setTimeout(() => send("dismiss", serial), remaining);
+      timer = window.setTimeout(() => send("expire", serial), remaining);
     };
     const pause = () => {
       if (timer === undefined) return;
@@ -101,7 +103,7 @@ export function Notice() {
       root.removeEventListener("mouseenter", pause);
       root.removeEventListener("mouseleave", resume);
     };
-  }, [serial, st?.notice.waiting]);
+  }, [serial, st?.notice.waiting, st?.detail]);
   useEffect(() => {
     if (!serial) return;
     const dismiss = (e: KeyboardEvent) => {

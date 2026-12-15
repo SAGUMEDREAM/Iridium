@@ -3,8 +3,9 @@
 import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import DetailPage from "../src/appwin/detail";
+import { Notice } from "../src/appwin/notice";
 import { ASK_ZH } from "../src/appwin/askwords";
 import { takeAppLang, w } from "../src/appwin/words";
 import { en } from "../src/i18n/en";
@@ -80,6 +81,31 @@ describe("the detail window", () => {
       takeAppLang("en");
       expect(w(v), k).toBe(en[k as keyof typeof en]);
       takeAppLang("zh");
+    }
+  });
+});
+
+describe("a note's corner card with its detail open", () => {
+  test("does not count down while the detail is open, and does again once it closes", async () => {
+    vi.useFakeTimers();
+    try {
+      const calls: string[] = [];
+      (window as unknown as { _wails: { invoke: (m: string) => void } })._wails = { invoke: (m) => calls.push(m) };
+      const host = document.createElement("div");
+      document.body.append(host);
+      const root = createRoot(host);
+      await act(async () => root.render(<Notice />));
+      const note = { ...notice, waiting: true, text: "看一下" };
+      await act(async () => tell({ serial: 5, more: 0, busy: false, failed: false, notice: note, detail: true }));
+      await act(async () => vi.advanceTimersByTime(11_000));
+      const expired = () => calls.some((c) => c.startsWith("ir:notice:") && JSON.parse(c.slice(10)).op === "expire");
+      expect(expired()).toBe(false);
+      expect(host.textContent).toContain("看一下");
+      await act(async () => tell({ serial: 5, more: 0, busy: false, failed: false, notice: note, detail: false }));
+      await act(async () => vi.advanceTimersByTime(11_000));
+      expect(expired()).toBe(true);
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

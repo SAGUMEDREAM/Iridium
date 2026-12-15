@@ -119,6 +119,7 @@ func (u *ui) openDetail(card cornerCard) {
 	win := mygo.NewWindow(cornerWindowOpts("/#detail", x, y, detailW, detailMaxH))
 	d.win = win
 	u.guard(win.Page(), "")
+	u.refreshApprovalWindow() // the card stops counting down
 	expiry := time.AfterFunc(10*time.Second, func() {
 		mygo.RunOnMain(func() {
 			if d.win == win && !win.IsVisible() {
@@ -132,6 +133,12 @@ func (u *ui) openDetail(card cornerCard) {
 		if d.win == win {
 			d.win = nil
 		}
+		// The card, if still up, counts down again.
+		go mygo.RunOnMain(func() {
+			if u.approving.win != nil {
+				u.refreshApprovalWindow()
+			}
+		})
 	})
 }
 
