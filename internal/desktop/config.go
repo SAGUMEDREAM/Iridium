@@ -83,11 +83,15 @@ type Config struct {
 	HideLocal bool `json:"hideLocal,omitempty"`
 	// LoginItemGone: the login item a former 登录时打开 left was taken away (dropLoginItem).
 	LoginItemGone bool    `json:"loginItemGone,omitempty"`
-	Zoom          float64 `json:"zoom,omitempty"`    // the window's, as last set (⌘= ⌘- ⌘0); 0: 1
-	Frame         Frame   `json:"frame,omitzero"`    // the main window's place and size, as last left
-	HubFrame      Frame   `json:"hubFrame,omitzero"` // the standalone inbox/favorites window's place and size
-	// Away: the Iridiums in windows of their own (mainwin.go), opened again at the next start.
-	Away []Away `json:"away,omitempty"`
+	Zoom          float64 `json:"zoom,omitempty"` // the window's, as last set (⌘= ⌘- ⌘0); 0: 1
+	// Frame: the one window's place and size, before Windows: read once into its first.
+	Frame Frame `json:"frame,omitzero"`
+	// Windows: the windows with a rail as last left open (kumo #185), in the order they were made:
+	// each one's place and size and the Iridium it showed, opened again at the next start.
+	Windows []WinPlace `json:"windows,omitempty"`
+	// FrontWindow: which of Windows was used last, in front at the next start.
+	FrontWindow int   `json:"frontWindow,omitempty"`
+	HubFrame    Frame `json:"hubFrame,omitzero"` // the standalone inbox/favorites window's place and size
 	// Imported: the Iridiums a service of before had joined on its command line (--join), put in
 	// the settings once (ImportJoins): what is changed of them since stays.
 	Imported []string `json:"imported,omitempty"`
@@ -98,8 +102,14 @@ type Config struct {
 	HideMenuBarIcon bool      `json:"hideMenuBarIcon,omitempty"`
 	MenuBarBadge    string    `json:"menuBarBadge,omitempty"` // "" / "number", "dot", or "off"
 	RailTilt        string    `json:"railTilt,omitempty"`     // left, straight, right (default)
+	RailAt          string    `json:"railAt,omitempty"`       // where the rail is: left (""), right, top
+	RailHidden      bool      `json:"railHidden,omitempty"`   // the rail put away, a key at the window's top left to bring it back
 	HubPinned       bool      `json:"hubPinned,omitempty"`
 	Shortcuts       Shortcuts `json:"shortcuts,omitzero"`
+	// RailMixed: the rail is the list in its order, this computer's where it was added or dragged
+	// to (kumo, 2026-12-15). A file from before had the rail put it first whatever the list said:
+	// read once, it is moved there (migrateRail), as it was seen.
+	RailMixed bool `json:"railMixed,omitempty"`
 }
 
 func (c Config) betaOn() bool {
@@ -107,36 +117,6 @@ func (c Config) betaOn() bool {
 		return *c.Beta
 	}
 	return version.IsBeta(version.Version)
-}
-
-// Away is an Iridium in a window of its own, where and as large as that window was last.
-type Away struct {
-	URL   string `json:"url"`
-	Frame Frame  `json:"frame,omitzero"`
-}
-
-// setAway puts address's window of its own in the list (on), with its frame if one is given,
-// or takes it out.
-func (c *Config) setAway(address string, on bool, f Frame) {
-	i := slices.IndexFunc(c.Away, func(a Away) bool { return a.URL == address })
-	switch {
-	case !on && i >= 0:
-		c.Away = slices.Delete(c.Away, i, i+1)
-	case on && i < 0:
-		c.Away = append(c.Away, Away{URL: address, Frame: f})
-	case on && f.W > 0:
-		c.Away[i].Frame = f
-	}
-}
-
-// away is address's window of its own; nil: none.
-func (c Config) away(address string) *Away {
-	for i := range c.Away {
-		if c.Away[i].URL == address {
-			return &c.Away[i]
-		}
-	}
-	return nil
 }
 
 var cfgMu sync.Mutex
@@ -161,6 +141,7 @@ func loadConfig() (Config, error) {
 	}
 	b, err := os.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
+		c.RailMixed = true
 		return c, nil
 	}
 	if err != nil {
@@ -170,7 +151,37 @@ func loadConfig() (Config, error) {
 		return c, err
 	}
 	c.migrateName()
+	c.migrateRail()
+	c.migrateFrame()
 	return c, nil
+}
+
+// migrateFrame makes the one frame of before the first window's; the next save leaves it out.
+func (c *Config) migrateFrame() {
+	if len(c.Windows) == 0 && c.Frame.W > 0 {
+		c.Windows = []WinPlace{{Frame: c.Frame, Server: c.Current}}
+	}
+	c.Frame = Frame{}
+}
+
+// WinPlace is a window with a rail as it was left: where, how large, showing which Iridium ("":
+// the app's own page).
+type WinPlace struct {
+	Frame  Frame  `json:"frame,omitzero"`
+	Server string `json:"server,omitempty"`
+}
+
+// migrateRail puts this computer's Iridium first in a list from before RailMixed, where the rail
+// showed it; the next save keeps it so, and from then on the list's order is the rail's.
+func (c *Config) migrateRail() {
+	if c.RailMixed {
+		return
+	}
+	c.RailMixed = true
+	if i := slices.IndexFunc(c.Servers, func(s Server) bool { return s.Local }); i > 0 {
+		l := c.Servers[i]
+		c.Servers = slices.Insert(slices.Delete(c.Servers, i, i+1), 0, l)
+	}
 }
 
 // migrateName gives the one name of before (Name) to each Iridium that has none of its own; the
@@ -228,8 +239,9 @@ func configExists() bool {
 	return err == nil
 }
 
-// setLocal has this computer's Iridium at address in the list, first; shown says it is the one in
-// the window. An address it had before (its public address turned on or off) is replaced.
+// setLocal has this computer's Iridium at address in the list, after the others when it is new
+// (the rail is the list's order: the one added first is first); shown says it is the one in the
+// window. An address it had before (its public address turned on or off) is replaced in place.
 func (c *Config) setLocal(address string, shown bool) {
 	if l := c.local(); l != nil {
 		if c.Current == l.URL {
@@ -239,7 +251,7 @@ func (c *Config) setLocal(address string, shown bool) {
 		// Another entry at that address would be the same one twice: 移除 on either took both.
 		c.Servers = slices.DeleteFunc(c.Servers, func(s Server) bool { return !s.Local && s.URL == address })
 	} else {
-		c.Servers = append([]Server{{URL: address, Local: true}}, slices.DeleteFunc(c.Servers, func(s Server) bool { return s.URL == address })...)
+		c.Servers = append(slices.DeleteFunc(c.Servers, func(s Server) bool { return s.URL == address }), Server{URL: address, Local: true})
 	}
 	if shown {
 		c.Current = address
@@ -298,7 +310,6 @@ func (c *Config) setOff(address string, off bool) {
 
 func (c *Config) remove(address string) {
 	c.Servers = slices.DeleteFunc(c.Servers, func(s Server) bool { return s.URL == address })
-	c.setAway(address, false, Frame{})
 	if c.Current == address {
 		c.Current = ""
 	}
@@ -317,4 +328,15 @@ func (c *Config) server(address string) *Server {
 // Frame is a window's place and size.
 type Frame struct {
 	X, Y, W, H int
+}
+
+// defaultFrame is a window's first size, in the middle of the main screen.
+var defaultFrame = Frame{W: 1260, H: 800}
+
+// or is f, or d where f is too small for a window with a rail.
+func (f Frame) or(d Frame) Frame {
+	if f.W < 420 || f.H < 480 {
+		return d
+	}
+	return f
 }

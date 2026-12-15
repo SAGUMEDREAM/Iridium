@@ -7,26 +7,159 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
+	mui "github.com/egoist/mygo/ui"
 )
 
 // The windows' frame (kumo, 2026-11-22): no title bar on any system. The window's keys are drawn
 // by the page itself at its top right, its top bar's icon keys (web/src/winkey.tsx, the picker's
-// in web/src/appwin); a Mac's own three buttons are hidden. Three: minimise (QGI and kumo,
-// 2026-11-23), full screen (a Mac's own, its green button's; Windows' maximise), close.
+// in web/src/appwin). Three: minimise (QGI and kumo, 2026-11-23), full screen (a Mac's own, its
+// green button's; Windows' maximise), close. On a Mac the main window's keys are the system's own
+// three, at its top left over the rail, as QQ's (kumo, 2026-12-15: lit); the other windows' are
+// hidden there.
 // The page's top bar drags the window (chromeJS); on Windows and Linux, where the window has no
 // frame of its own, mygo resizes it from its edges.
 
 // bare is o with no title bar: on a Mac a titled window whose bar and buttons are hidden (a
 // frameless one misbehaved there: docs/app.md "窗口框架"), elsewhere a frameless one, the
 // system's shadow and snapping kept.
-func bare(o mygo.WindowOptions) mygo.WindowOptions {
-	if runtime.GOOS == "darwin" {
+func bare(o mygo.WindowOptions) mygo.WindowOptions { return bareOn(runtime.GOOS, o) }
+
+func bareOn(goos string, o mygo.WindowOptions) mygo.WindowOptions {
+	if goos == "darwin" {
 		o.TitleBarStyle = mygo.TitleBarHidden
 		o.HideWindowButtons = true
 	} else {
 		o.Frameless = true
 	}
 	return o
+}
+
+// lit is o as bare has it, but on a Mac with the system's own three buttons shown at its top left,
+// over the rail: the windows with a rail's (kumo, 2026-12-15, as QQ's). They sit across the
+// rail's width as far from either side as a title bar has them from the window's edge (7 to the
+// close button's frame), 16 down (a page's top bar's middle, a rail's at the top's); the rail's
+// first Iridium below them (railView). Hidden, or close alone, as winChrome has them.
+func lit(o mygo.WindowOptions) mygo.WindowOptions { return litOn(runtime.GOOS, o) }
+
+// lightsX is the close button's frame from the window's left edge, as lit has it (7), and its
+// zoom button's from the right as they stand there.
+var lightsX = float64(int(railWidth(runtime.GOOS)-54) / 2)
+
+func litOn(goos string, o mygo.WindowOptions) mygo.WindowOptions {
+	o = bareOn(goos, o)
+	if goos == "darwin" {
+		o.HideWindowButtons = false
+		// The three buttons' frames: 14 wide, 20 apart, 54 from the close's left to the zoom's right.
+		o.TrafficLightPosition = &mygo.Point{X: int(railWidth(goos)-54) / 2, Y: 16} // lightsX
+	}
+	return o
+}
+
+// winChrome is where a window's keys are, as its rail is (kumo #185): as the system has them (a
+// Mac's own three at its top left, over the rail; elsewhere the page's at its top right), but in
+// the portrait layout with the rail at the left or the right, at the other side from the rail
+// (rail at the left: a Mac's own moved to the window's top right, elsewhere the page's there; at
+// the right: the page's at the left, a Mac's own as they are). The rail hidden, the key that brings it back is at the window's
+// top left; at the top and hidden in the portrait layout, the window's top has that key and close
+// alone.
+type winChrome struct {
+	Lights   int    // a Mac's own buttons shown: 3, 1 (close alone), 0
+	OverPage bool   // they stand over the page, not over the rail
+	Right    bool   // they stand at the window's top right (over the page)
+	Keys     string // the page's own: right, left, close (close alone, at the right), "" none
+	Expand   bool   // the rail hidden: the key bringing it back, at the window's top left
+}
+
+// chromeFor is the window's keys on goos with its rail at at (left, right, top), hidden or not,
+// the page in the portrait layout (web/src/ui.tsx PHONE) or not.
+func chromeFor(goos, at string, hidden, portrait bool) winChrome {
+	mac := goos == "darwin"
+	if portrait && at == "top" && hidden {
+		if mac {
+			return winChrome{Lights: 1, OverPage: true, Expand: true}
+		}
+		return winChrome{Keys: "close", Expand: true}
+	}
+	side := "" // the system's
+	if portrait && at == "left" {
+		side = "right"
+	} else if portrait && at == "right" {
+		side = "left"
+	}
+	ch := winChrome{Expand: hidden}
+	switch {
+	case mac && side == "right":
+		ch.Lights, ch.OverPage, ch.Right = 3, true, true
+	case mac:
+		ch.Lights, ch.OverPage = 3, hidden || at == "right"
+	case side == "left":
+		ch.Keys = "left"
+	default:
+		ch.Keys = "right"
+	}
+	return ch
+}
+
+// portrait: is a page w by h (CSS pixels) in the portrait layout (web/src/ui.tsx PHONE: at most
+// 519 wide, or 767 and no wider than 4/5 of its height)?
+func portrait(w, h float32) bool {
+	return w <= 519 || w <= 767 && h > 0 && w/h <= 0.8
+}
+
+// lightsRoom is what a Mac's own n buttons take at a window's top left, b its title bar's room
+// (all three's): from the window's edge to the last one's right, and as much again after it.
+func lightsRoom(n int, b mui.TitleBar) float32 {
+	switch {
+	case b.Left <= 0 || n == 0: // full screen: none
+		return 0
+	case n == 1:
+		return b.Left - 40 + 7
+	default:
+		return b.Left + 7
+	}
+}
+
+// pageChrome is what a page is told of its window's keys: where its own go (keys: right, left,
+// close, "" none) and the room at its top bar's left end and right end the window's own take over
+// it (inset, right; CSS pixels).
+type pageChrome struct {
+	Keys  string  `json:"keys"`
+	Inset float32 `json:"inset"`
+	Right float32 `json:"right"`
+}
+
+// tellChrome tells p its window's keys as they are now (pageChrome), if it is in a window with a
+// rail.
+func (u *ui) tellChrome(p *mygo.Page) {
+	if p == nil {
+		return
+	}
+	m := u.mainOf(p.Window())
+	if m == nil {
+		return
+	}
+	m.toldMu.Lock()
+	ch, ok := m.told, m.toldAny
+	m.toldMu.Unlock()
+	if ok {
+		reply(p, map[string]any{"chrome": ch})
+	}
+}
+
+// setChrome keeps ch as m's pages' (main thread), and tells them if it changed.
+func (u *ui) setChrome(m *mainWin, ch pageChrome) {
+	m.toldMu.Lock()
+	same := m.toldAny && m.told == ch
+	m.told, m.toldAny = ch, true
+	m.toldMu.Unlock()
+	if same || m.win == nil {
+		return
+	}
+	go func() {
+		for _, p := range u.pagesIn(m.win) {
+			reply(p, map[string]any{"chrome": ch})
+		}
+	}()
 }
 
 // winKey is a window key pressed in a page: min, full (a Mac's full screen), max
@@ -93,15 +226,15 @@ func (u *ui) closePage(p *mygo.Page) {
 	switch u.nameOf(p) {
 	case homeName:
 		// The app's own page: back to the Iridium shown before, else the window closes.
+		m := u.mainOf(p.Window())
 		go func() {
 			c, _ := loadConfig()
 			u.mu.Lock()
-			m := u.main
 			here := m != nil && m.panes[c.current()] != nil
 			u.mu.Unlock()
 			switch {
 			case here:
-				u.showServer(c.current(), "")
+				u.showServerIn(m, c.current(), "", nil)
 			case m != nil:
 				m.win.Close()
 			}

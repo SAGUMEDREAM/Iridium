@@ -6,7 +6,7 @@
 // key at the sidebar's foot with what is changed often (settings.tsx). The jump box
 // (⌘K) opens in the sidebar, not over the page. The chat, the settings and the jump box come only as
 // they are opened, or the page is idle: the first screen stays light.
-import { AppKey, AppName, AppTell, WinKeys } from "./appkey";
+import { AppKey, AppLead, AppName, AppTell, WinKeys } from "./appkey";
 import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
 import { Toast } from "@base-ui/react/toast";
@@ -874,6 +874,9 @@ function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () =>
           tap on the page that puts the phone's sheet away (main's onClickCapture), else the [Ir]
           pressed with the sheet out put it away and brought it back at once. */}
       <header data-app-drag className={cn("absolute inset-x-0 top-0 z-2 flex h-12 items-center justify-end pointer-coarse:h-13", onSheet ? "px-1.5" : "pr-2")}>
+        {/* At the window's left edge (a phone's, the sidebar shut): what of the window stands
+            over it in the app (appkey.tsx AppLead). */}
+        {(onSheet || onSide) && <AppLead />}
         {/* A phone's [Ir], where a chat's bar has it: here the sheet, as a swipe up on the foot;
             pressed again while it is out, it is put away (irkey.tsx; in a chat it goes home). */}
         {onSheet && (

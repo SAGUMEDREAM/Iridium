@@ -52,9 +52,10 @@ type ui struct {
 
 	mu        sync.Mutex
 	waiting   bool                  // this computer's Iridium is waited for: shown once it runs
-	main      *mainWin              // the main window (mainwin.go); nil: closed
+	main      *mainWin              // the window with a rail used last (mainwin.go); nil: none open
+	mains     []*mainWin            // every window with a rail
 	hub       *pane                 // standalone mixed Inbox & Favorites window (hub.go); nil: closed
-	wins      []*mygo.Window        // the windows (the main one, Iridiums' own), the one in front (win) among them
+	wins      []*mygo.Window        // the windows (with a rail, the hub's), the one in front (win) among them
 	panes     []*pane               // the Iridiums' pages in them (pane.go)
 	shows     map[string]string     // each pane's (by name) Iridium, as its page says
 	names     map[*mygo.Page]string // each page's name (picker, ask, w1…): mygo's have none
@@ -395,35 +396,42 @@ func (u *ui) showFromMenuBar() {
 	w.Focus()
 }
 
-// openMainWindow opens only the main window on the last-used server not in an away window, else
-// the first in the rail, else the app's home page.
-func (u *ui) openMainWindow() {
+// openMainWindow opens a window on the last-used server, else the first in the rail, else the
+// app's home page.
+func (u *ui) openMainWindow() { u.openMainIn(nil) }
+
+// openMainIn is openMainWindow in m (nil: the window used last, made if none).
+func (u *ui) openMainIn(m *mainWin) {
 	c, _ := loadConfig()
 	if len(c.Servers) == 0 {
-		u.showHome("who")
+		if m != nil {
+			u.showHomeIn(m, "who")
+		} else {
+			u.showHome("who")
+		}
 		return
 	}
-	// In the main window: not one in a window of its own.
 	at := c.current()
-	if s := c.server(at); s == nil || c.HideLocal && s.Local || c.away(at) != nil {
+	if s := c.server(at); s == nil || c.HideLocal && s.Local {
 		at = ""
-		for _, a := range u.railOrder(c) {
-			if c.away(a) == nil {
-				at = a
-				break
-			}
+		if list := u.railOrder(c); len(list) > 0 {
+			at = list[0]
 		}
 	}
-	if at == "" {
+	switch {
+	case at == "" && m != nil:
+		u.showHomeIn(m, "add")
+	case at == "":
 		u.showHome("add")
-	} else {
-		u.switchTo(at)
+	default:
+		u.switchToIn(m, at, "")
 	}
 }
 
-// startWindows opens the main window as the app starts (or comes back with none open): on the
-// Iridium used last, else the first in the rail; with none in the list, the app's first page
-// (who one is); and the Iridiums' windows of their own left open last time.
+// startWindows opens the windows as the app starts (or comes back with none open): those left
+// open last time (Config.Windows), in their order, each where it was and on the Iridium it
+// showed, the one used last (Config.FrontWindow) in front; none kept, one on the Iridium used
+// last, else the first in the rail; with none in the list, the app's first page (who one is).
 func (u *ui) startWindows() {
 	c, _ := loadConfig()
 	if len(c.Servers) == 0 {
@@ -431,12 +439,44 @@ func (u *ui) startWindows() {
 		return
 	}
 	u.mu.Lock()
-	first := u.main == nil && len(u.wins) == 0
+	none := len(u.mains) == 0
 	u.mu.Unlock()
-	if first {
-		u.openAway(c)
+	if none && len(c.Windows) > 0 {
+		u.restoreWindows(c, u.newMain, u.showKept)
+		return
 	}
 	u.openMainWindow()
+}
+
+// restoreWindows opens c.Windows in their order (open: a window at a frame), each showing its own
+// Iridium (show), and brings the one used last to the front.
+func (u *ui) restoreWindows(c Config, open func(Frame) *mainWin, show func(*mainWin, string)) {
+	var ms []*mainWin
+	for _, wp := range c.Windows {
+		if m := open(wp.Frame.or(defaultFrame)); m != nil {
+			show(m, wp.Server)
+			ms = append(ms, m)
+		}
+	}
+	if len(ms) == 0 {
+		return
+	}
+	front := ms[min(max(c.FrontWindow, 0), len(ms)-1)]
+	u.setFront(front)
+	if front.win != nil {
+		front.win.Focus()
+	}
+}
+
+// showKept shows address in m as it was kept (Config.Windows): itself, if it is still one to show;
+// else as a window opened anew (openMainIn).
+func (u *ui) showKept(m *mainWin, address string) {
+	c, _ := loadConfig()
+	if s := c.server(address); s != nil && !(c.HideLocal && s.Local) {
+		u.switchToIn(m, address, "")
+		return
+	}
+	u.openMainIn(m)
 }
 
 // message is what a page sends (window._wails.invoke). The address page (the app's own) adds an
@@ -471,11 +511,10 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		u.mu.Unlock()
 	}
 	if verb == "rail" {
-		// Ctrl+Tab, Ctrl+Shift+Tab in a page of the main window (railKeysJS).
-		u.mu.Lock()
-		inMain := u.main != nil && p.Window() == u.main.win
-		u.mu.Unlock()
-		if inMain && (ownPage(origin) || server != "") {
+		// Ctrl+Tab, Ctrl+Shift+Tab in a page of a window with a rail (railKeysJS): its rail's.
+		m := u.mainOf(p.Window())
+		if m != nil && (ownPage(origin) || server != "") {
+			u.setFront(m)
 			go u.railStep(arg == "prev")
 		}
 		return
@@ -611,6 +650,7 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		// arg: what the page can do ("joincode" from every Iridium since v0.2.96; one before it
 		// paired by a card there, set here, none is left).
 		reply(p, u.hello(c, server))
+		u.tellChrome(p)
 		u.settingsGreeted(p, server)
 	case "joincode":
 		// The page, logged in there, got its login a join code (POST internal/computers/code):
@@ -728,6 +768,15 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			u.railRefresh()
 			u.tellAppState(c)
 		}
+	case "railat":
+		// Where the rail is in the windows (kumo #185): left, right, top.
+		if arg != "left" && arg != "right" && arg != "top" {
+			return
+		}
+		if c, err := updateConfig(func(c *Config) { c.RailAt = arg }); err == nil {
+			u.railRefresh()
+			u.tellAppState(c)
+		}
 	case "menubar":
 		if runtime.GOOS == "darwin" {
 			u.setMenuBar(arg)
@@ -804,6 +853,7 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 	case "hello":
 		c, _ := loadConfig()
 		reply(p, state(c))
+		u.tellChrome(p)
 		go u.upd.check(false)
 		go func() {
 			if c, changed := refreshFaces(c); changed {
@@ -1047,7 +1097,7 @@ func (u *ui) hello(c Config, server string) map[string]any {
 		"servers": list, "hasLocal": c.local() != nil, "server": c.serverOn(),
 		"hideLocal": c.HideLocal, "hideDock": c.HideDock, "dnd": c.DoNotDisturb,
 		"canRestart": true,
-		"railTilt":   c.railTilt(), "menuBarIcon": !c.HideMenuBarIcon, "menuBarBadge": c.MenuBarBadge,
+		"railTilt":   c.railTilt(), "railAt": c.railAt(), "menuBarIcon": !c.HideMenuBarIcon, "menuBarBadge": c.MenuBarBadge,
 		"zoom": zoomOf(c), "shortcuts": c.Shortcuts.effective(),
 		"title": title, "os": runtime.GOOS,
 		// The app's own key is the rail's (mainwin.go): the page draws none (web/src/appkey.tsx).
@@ -1093,14 +1143,9 @@ func (u *ui) settingsTargetServer(c Config, preferred string) string {
 	if w := mygo.FocusedWindow(); w != nil {
 		u.mu.Lock()
 		var active string
-		if u.main != nil && u.main.win == w && u.main.shown != "" {
-			active = u.main.shown
-		} else {
-			for _, pn := range u.panes {
-				if pn.win == w {
-					active = u.shows[pn.name]
-					break
-				}
+		for _, m := range u.mains {
+			if m.win == w {
+				active = m.shown
 			}
 		}
 		u.mu.Unlock()
@@ -1161,14 +1206,6 @@ func (u *ui) openServerSettings(address, tab, targetServer string) {
 	}
 	payload := map[string]any{"openSettings": intent}
 
-	if w := u.awayWindow(address); w != nil {
-		if p := u.pageIn(w); p != nil {
-			reply(p, payload)
-		}
-		w.Show()
-		w.Focus()
-		return
-	}
 	u.settingsMu.Lock()
 	if u.settingsDue == nil {
 		u.settingsDue = map[string]settingsIntent{}
@@ -1343,7 +1380,17 @@ func (u *ui) switchTo(address string) { u.switchToAt(address, "") }
 
 // switchToAt shows address as the rail pressed does, its page at link ("": as it is): loaded
 // there only if it is up and logged in to; else as switchTo, link dropped.
-func (u *ui) switchToAt(address, link string) {
+func (u *ui) switchToAt(address, link string) { u.switchToIn(nil, address, link) }
+
+// switchToIn is switchToAt in m (nil: the window used last).
+func (u *ui) switchToIn(m *mainWin, address, link string) {
+	home := func(view string) {
+		if m != nil {
+			u.showHomeIn(m, view)
+		} else {
+			u.showHome(view)
+		}
+	}
 	c, _ := loadConfig()
 	s := c.server(address)
 	if s == nil {
@@ -1359,14 +1406,18 @@ func (u *ui) switchToAt(address, link string) {
 			u.mu.Unlock()
 			u.here.set(localStarting, nil)
 			if !hasShown {
-				u.showHome("who")
+				home("who")
 			}
 			go u.startLocal(address, appLog())
 			return
 		}
 	}
 	if !s.LoggedIn && !(s.Local && loopback(s.URL)) {
-		u.showHome("add") // logged in to there
+		home("add") // logged in to there
+		return
+	}
+	if m != nil {
+		u.showServerIn(m, address, link, nil)
 		return
 	}
 	u.openIn(address, link)
@@ -1432,7 +1483,9 @@ func (u *ui) redraw() {
 		t0 := time.Now()
 		c, _ := loadConfig()
 		st := u.pageState(c)
-		reply(u.homePage(), st)
+		for _, hp := range u.homePages() {
+			reply(hp, st)
+		}
 		u.tellAppState(c)
 		u.hubRefresh()
 		u.railRefresh()

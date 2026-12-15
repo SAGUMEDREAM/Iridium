@@ -241,6 +241,9 @@ func (u *ui) menuBar() *mygo.Menu {
 	if len(servers) > 0 {
 		view = append(view, mygo.Separator(), &item{Label: say("服务器"), Submenu: servers})
 	}
+	// The rail put away or brought back (kumo #185), in every window.
+	view = append(view, &item{Label: say("显示服务器栏"), Type: mygo.MenuItemCheckbox, Checked: !c.RailHidden,
+		Click: click(func() { go u.setRailHidden(!railHiddenNow()) })})
 	if runtime.GOOS != "darwin" {
 		file := []*item{
 			{Label: say("APP 设置"), Accelerator: "CmdOrCtrl+,", Click: click(func() { go u.openAppSettings("") })},

@@ -8,7 +8,6 @@ import {
   Check,
   CheckCheck,
   ChevronRight,
-  Copy,
   CornerDownRight,
   Inbox,
   Pin,
@@ -549,17 +548,6 @@ export function Hub() {
                   >
                     <ChevronRight size={15} className="text-ink-3" />
                     <span>{w("打开")}</span>
-                  </Menu.Item>
-                  <Menu.Item
-                    className={MENU_ITEM}
-                    onClick={() => {
-                      const { srv, row } = menuAt.entry;
-                      setMenuAt(null);
-                      hubAsk({ op: "away", server: srv.url, id: row.id });
-                    }}
-                  >
-                    <Copy size={15} className="text-ink-3" />
-                    <span>{w("在新窗口打开")}</span>
                   </Menu.Item>
                   {menuAt.entry.row.needs && (
                     <Menu.Item

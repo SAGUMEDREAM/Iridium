@@ -234,10 +234,6 @@ func (u *ui) hubAsk(p *mygo.Page, raw string) {
 		if a.ID != "" {
 			go u.openRow(a.Server, a.ID, "")
 		}
-	case "away":
-		if a.ID != "" {
-			go u.openAwayAt(a.Server, chatLink(a.Server, a.ID))
-		}
 	case "show":
 		go u.showServer(a.Server, "")
 	case "requests":

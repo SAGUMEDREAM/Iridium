@@ -15,18 +15,21 @@ export type WinKeyLabels = {
   close: string;
 };
 
-/** Minimise, full screen (a Mac) or maximise (Windows, Linux), close. ask: the app asked a key's verb. */
+/** Minimise, full screen (a Mac) or maximise (Windows, Linux), close; closeOnly: close alone (the
+ *  rail at the top hidden in the portrait layout, kumo #185). ask: the app asked a key's verb. */
 export function WinKeyPair({
   mac,
   full,
   ask,
   labels,
+  closeOnly,
   className,
 }: {
   mac: boolean;
   full: boolean;
   ask: (verb: string) => void;
   labels: WinKeyLabels;
+  closeOnly?: boolean;
   className?: string;
 }) {
   return (
@@ -34,10 +37,12 @@ export function WinKeyPair({
       data-win-keys=""
       className={cn("flex shrink-0 items-center gap-0.5", className)}
     >
-      <IconKey label={labels.min} tipSide="bottom" onClick={() => ask("min")}>
-        <Minus size={15} />
-      </IconKey>
-      {mac ? (
+      {!closeOnly && (
+        <IconKey label={labels.min} tipSide="bottom" onClick={() => ask("min")}>
+          <Minus size={15} />
+        </IconKey>
+      )}
+      {closeOnly ? null : mac ? (
         <IconKey
           label={full ? labels.unfull : labels.full}
           tipSide="bottom"

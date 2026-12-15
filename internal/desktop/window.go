@@ -84,8 +84,8 @@ func (u *ui) syncRuntime(logf func(string, ...any)) {
 	}
 }
 
-// keepFrame: a window opens where and as large as it was last (the main window's Config.Frame, an
-// Iridium's own Config.Away), given as it is made; keep is given that as w moves and resizes.
+// keepFrame: a window opens where and as large as it was last (Config.Windows, Config.HubFrame),
+// given as it is made; keep is given that as w moves and resizes.
 func (u *ui) keepFrame(w *mygo.Window, keep func(Frame)) {
 	var mu sync.Mutex
 	var t *time.Timer
