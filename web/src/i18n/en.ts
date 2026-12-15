@@ -991,6 +991,7 @@ export const en: Dict = {
   "settings.installDock": "Add to Dock",
   "settings.installIos": "Share menu",
   "settings.installMac": "File menu",
+  "storage.page": "Storage",
   "cache.title": "Cache",
   "public.title": "Public access",
   "public.off": "Off",

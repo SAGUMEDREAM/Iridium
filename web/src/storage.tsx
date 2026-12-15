@@ -35,15 +35,6 @@ function Confirm({ label, run }: { label: string; run: () => void }) {
   </button>;
 }
 
-/** What the server keeps, as last analysed, on the settings' row that opens its page: only what is
- *  already here (no read of its own); none yet, no figure. */
-export function StorageTotal() {
-  const { data: d } = useQuery({ ...storageQ, enabled: false });
-  if (!d?.at) return null;
-  const total = Object.values(d.records ?? {}).reduce((a, b) => a + (b ?? 0), 0) + d.database + d.output + Object.values(d.cache ?? {}).reduce((a, v) => a + (v?.bytes ?? 0), 0);
-  return <span className="g-fade text-xs text-ink-3 tabular-nums">{bytes(total)}</span>;
-}
-
 export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNode; children: ReactNode }> }) {
   const qc = useQueryClient();
   const kinds = useAgents().data ?? [];

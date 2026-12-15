@@ -10,7 +10,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Cpu,
-  Database,
   HardDrive,
   IdCard,
   Inbox,
@@ -56,7 +55,7 @@ import { Block, Field, KEY, PartLabel, SureFoot, Unfold } from "./rows";
 import { ProgramRow, programNewer, programSource, usePrograms } from "./programrow";
 import type { Program } from "./programs";
 import { planName, useQuota } from "./quota";
-import { StorageRows, StorageTotal, storageQ } from "./storage";
+import { StorageRows, storageQ } from "./storage";
 import { ahead, useAhead } from "./prefetch";
 import { openHome, type SettingsTab } from "./route";
 import { rolePeers, rolesBoardAhead, useRoles } from "./roles";
@@ -88,7 +87,7 @@ const HERE = "manage";
  *  you; 外观, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 电脑, 凭据; then 成员, Bot, Link.
  *  What a page lists, opened, is a page of its own: "l:" a login, "i:" an invite, "p:" an app,
  *  "k:" a Link out to another Iridium, "c:" a computer, or a form making one (NEW_*). */
-type Top = "me" | "looks" | "cache" | "storage" | "app" | "ir" | "roles" | "agents" | "managed" | "requests" | "machines" | "secrets" | "members" | "apps";
+type Top = "me" | "looks" | "cache" | "app" | "ir" | "roles" | "agents" | "managed" | "requests" | "machines" | "secrets" | "members" | "apps";
 const AgentsBoardLazy = lazy(() => import("./agentsboard").then((m) => ({ default: m.AgentsBoard })));
 const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
@@ -175,7 +174,6 @@ export function SettingsWindow({
   const hasAll = canUseAll(me);
   const seesRoles = hasAll || (me?.guilds?.length ?? 0) > 0;
   const tops: string[] = ["me", "looks", "cache"];
-  if (adminBash(me)) tops.push("storage");
   if (appState) tops.push("app");
   if (manages || bash || !!installHow) tops.push("ir");
   if (seesRoles) tops.push("roles");
@@ -359,9 +357,7 @@ export function SettingsWindow({
       )}
       <Group>
         {row("looks", icon(Palette, "looks"), t("settings.looks"))}
-        {row("cache", icon(HardDrive, "cache"), t("cache.title"), <CacheTotal />, cacheAhead)}
-        {/* The server's own (Admin[Bash]), a page of its own near this device's cache (kumo: "比较靠近的上下位置"). */}
-        {adminBash(me) && row("storage", icon(Database, "storage"), t("space.title"), <StorageTotal />, () => void qc.prefetchQuery(storageQ))}
+        {row("cache", icon(HardDrive, "cache"), t("storage.page"), <CacheTotal />, () => (cacheAhead(), adminBash(me) && void qc.prefetchQuery(storageQ)))}
         {appState &&
           row(
             "app",
@@ -421,8 +417,6 @@ export function SettingsWindow({
       <RolesPage />
     ) : cur === "agents" ? (
       <AgentsPage computers={all} />
-    ) : cur === "storage" && adminBash(me) ? (
-      <div className="flex flex-col"><Head name={t("space.title")} /><StorageRows Block={Block} /></div>
     ) : cur === "managed" ? (
       <ManagedAgentsPage close={onClose} />
     ) : cur === "requests" ? (
@@ -581,7 +575,6 @@ const TONES: Record<Exclude<Top, "me">, string> = {
   managed: tone(275),
   looks: tone(75),
   cache: tone(190),
-  storage: tone(215, 0.09),
   app: tone(220, 0.11),
   requests: tone(35, 0.15),
   secrets: tone(115, 0.09),
@@ -895,14 +888,17 @@ function AgentComputerFold({ agent, info }: { agent: Agent; info: ExecAgent }) {
 
 /** 缓存: what this device keeps of this Iridium, each kind let go on its own, how long, how much. */
 function CachePage() {
+  const me = useMe().data;
   return (
     <div className="flex flex-col">
-      <Head name={t("cache.title")} />
-      <Block>
+      <Head name={t("storage.page")} />
+      <Block title={t("cache.title")}>
         <div className="flex flex-col px-2">
           <CacheRows />
         </div>
       </Block>
+      {/* The server's own under this device's, one page (kumo #208: 存储和维护与缓存合并). */}
+      {adminBash(me) && <StorageRows Block={Block} />}
     </div>
   );
 }
