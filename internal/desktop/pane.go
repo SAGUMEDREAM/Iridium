@@ -41,15 +41,18 @@ func (p *pane) content() mygo.Content {
 	})
 }
 
-// paneIn is the pane window w currently shows: the main window's shown Iridium (or its home),
-// else an away window's pane; nil: none.
+// paneIn is the pane window w currently shows: its shown Iridium's (or its home), the hub's;
+// nil: none.
 func (u *ui) paneIn(w *mygo.Window) *pane {
 	if w == nil {
 		return nil
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if m := u.main; m != nil && m.win == w {
+	for _, m := range u.mains {
+		if m.win != w {
+			continue
+		}
 		if m.shown != "" {
 			return m.panes[m.shown]
 		}
@@ -80,13 +83,15 @@ func (u *ui) pageIn(w *mygo.Window) *mygo.Page {
 	return w.Page()
 }
 
-// everyPane is every open pane, the main window's home first.
+// everyPane is every open pane, the windows' homes first.
 func (u *ui) everyPane() []*pane {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	var ps []*pane
-	if u.main != nil && u.main.home != nil {
-		ps = append(ps, u.main.home)
+	for _, m := range u.mains {
+		if m.home != nil {
+			ps = append(ps, m.home)
+		}
 	}
 	if u.hub != nil {
 		ps = append(ps, u.hub)
@@ -121,7 +126,7 @@ func (u *ui) toServerPages(server string, m map[string]any) bool {
 	return len(ps) > 0
 }
 
-// openOutOfSight makes server's page in the main window without showing it.
+// openOutOfSight makes server's page in the window used last without showing it.
 func (u *ui) openOutOfSight(server string) {
 	c, _ := loadConfig()
 	if s := c.server(server); s == nil || !(s.LoggedIn || s.Local && loopback(s.URL)) {
@@ -134,7 +139,7 @@ func (u *ui) openOutOfSight(server string) {
 	u.mu.Lock()
 	have := m.panes[server] != nil
 	u.mu.Unlock()
-	if have || u.awayWindow(server) != nil {
+	if have {
 		return
 	}
 	p := &pane{}
@@ -149,19 +154,4 @@ func (u *ui) openOutOfSight(server string) {
 // chatLink is the address of a chat on server.
 func chatLink(server, id string) string {
 	return server + "/#/s/" + url.PathEscape(id)
-}
-
-// openAwayAt shows server at link in its window of its own, made if it has none.
-func (u *ui) openAwayAt(server, link string) {
-	if w := u.awayWindow(server); w != nil {
-		if p := u.pageIn(w); p != nil {
-			_ = p.LoadURL(themed(link))
-		}
-		w.Show()
-		w.Focus()
-		return
-	}
-	_, _ = updateConfig(func(c *Config) { c.setAway(server, true, Frame{}) })
-	u.newWindow(server, link)
-	u.leave(server)
 }

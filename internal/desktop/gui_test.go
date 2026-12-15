@@ -118,32 +118,26 @@ func TestThemedLook(t *testing.T) {
 	}
 }
 
-// paneIn picks the shown pane in the main window (home or active server) and the matching pane
-// in an away window, instead of always returning the first server added.
+// paneIn picks the pane each window with a rail shows (home or an Iridium's), each window its own,
+// instead of always returning the first server added.
 func TestPaneIn(t *testing.T) {
-	mainW, awayW, otherW := &mygo.Window{}, &mygo.Window{}, &mygo.Window{}
-	home := &pane{name: homeName, win: mainW}
-	first := &pane{name: "w1", win: mainW}
-	second := &pane{name: "w2", win: mainW}
-	away := &pane{name: "w3", win: awayW}
-	u := &ui{
-		main: &mainWin{
-			win:   mainW,
-			home:  home,
-			panes: map[string]*pane{"https://a.example": first, "https://b.example": second},
-			shown: "https://b.example",
-		},
-		panes: []*pane{first, second, away},
-	}
-	if got := u.paneIn(mainW); got != second {
+	oneW, twoW, otherW := &mygo.Window{}, &mygo.Window{}, &mygo.Window{}
+	home, home2 := &pane{name: homeName, win: oneW}, &pane{name: homeName, win: twoW}
+	first := &pane{name: "w1", win: oneW}
+	second := &pane{name: "w2", win: oneW}
+	there := &pane{name: "w3", win: twoW}
+	one := &mainWin{win: oneW, home: home, panes: map[string]*pane{"https://a.example": first, "https://b.example": second}, shown: "https://b.example"}
+	two := &mainWin{win: twoW, home: home2, panes: map[string]*pane{"https://a.example": there}, shown: "https://a.example"}
+	u := &ui{main: one, mains: []*mainWin{one, two}, panes: []*pane{first, second, there}}
+	if got := u.paneIn(oneW); got != second {
 		t.Fatalf("shown second: got %v, want second", got)
 	}
-	u.main.shown = ""
-	if got := u.paneIn(mainW); got != home {
+	one.shown = ""
+	if got := u.paneIn(oneW); got != home {
 		t.Fatalf("shown home: got %v, want home", got)
 	}
-	if got := u.paneIn(awayW); got != away {
-		t.Fatalf("away window: got %v, want away", got)
+	if got := u.paneIn(twoW); got != there {
+		t.Fatalf("another window: got %v", got)
 	}
 	if got := u.paneIn(otherW); got != nil {
 		t.Fatalf("other window: got %v, want nil", got)
@@ -169,15 +163,13 @@ func TestZoomMenuAllPanes(t *testing.T) {
 	home := &pane{name: homeName}
 	first := &pane{name: "w1"}
 	second := &pane{name: "w2"}
-	away := &pane{name: "w3"}
-	u := &ui{
-		main: &mainWin{
-			home:  home,
-			panes: map[string]*pane{"https://a.example": first, "https://b.example": second},
-			shown: "https://b.example",
-		},
-		panes: []*pane{first, second, away},
+	away := &pane{name: "w3"} // another window's
+	m := &mainWin{
+		home:  home,
+		panes: map[string]*pane{"https://a.example": first, "https://b.example": second},
+		shown: "https://b.example",
 	}
+	u := &ui{main: m, mains: []*mainWin{m}, panes: []*pane{first, second, away}}
 
 	type call struct {
 		pane *pane
@@ -247,16 +239,12 @@ func TestWindowKeys(t *testing.T) {
 	}
 }
 
-// Told to its pages: the main window's draw no keys of their own on a Mac; one in a window of its
-// own still does.
+// Told to its pages: their window's keys are a Mac's own (lit).
 func TestHelloLights(t *testing.T) {
 	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
 	u := &ui{}
-	c := Config{Servers: []Server{{URL: "https://a.example"}, {URL: "https://b.example"}}, Away: []Away{{URL: "https://b.example"}}}
+	c := Config{Servers: []Server{{URL: "https://a.example"}}}
 	if got := u.hello(c, "https://a.example")["lights"]; got != lightsOn {
-		t.Fatalf("main window: %v", got)
-	}
-	if got := u.hello(c, "https://b.example")["lights"]; got != false {
-		t.Fatalf("window of its own: %v", got)
+		t.Fatalf("lights: %v", got)
 	}
 }

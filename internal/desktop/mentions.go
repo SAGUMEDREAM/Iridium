@@ -87,18 +87,10 @@ func (u *ui) focusedChannel(server, channel string) bool {
 		return false
 	}
 	u.mu.Lock()
-	main := u.main
 	var p *mygo.Page
-	if main != nil && w == main.win {
-		if main.shown == server && main.panes[server] != nil {
-			p = main.panes[server].page()
-		}
-	} else {
-		for _, pn := range u.panes {
-			if pn.win == w && u.shows[pn.name] == server {
-				p = pn.page()
-				break
-			}
+	for _, m := range u.mains {
+		if w == m.win && m.shown == server && m.panes[server] != nil {
+			p = m.panes[server].page()
 		}
 	}
 	u.mu.Unlock()

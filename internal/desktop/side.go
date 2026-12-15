@@ -430,15 +430,14 @@ func favReorder(have, ids []string) []string {
 	return out
 }
 
-// openRow shows address at row id: its page in the main window, if it has one, told to go there
+// openRow shows address at row id: its page in the window used last, if it has one, told to go there
 // and to show view (the sidebar's 收件箱 or 收藏, where it was pressed); else opened there.
 func (u *ui) openRow(address, id, view string) { u.openRowAt(address, id, view, 0) }
 
 func (u *ui) openRowAt(address, id, view string, seq int64) {
-	away := u.awayWindow(address) != nil
 	u.mu.Lock()
 	var p *mygo.Page
-	if m := u.main; m != nil && m.panes[address] != nil && !away && !m.panes[address].loading.Load() {
+	if m := u.main; m != nil && m.panes[address] != nil && !m.panes[address].loading.Load() {
 		p = m.panes[address].page()
 	}
 	u.mu.Unlock()

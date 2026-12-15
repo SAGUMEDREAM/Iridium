@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -24,13 +25,12 @@ import (
 // On a Mac the system's three buttons are over its top (chrome.go lit). An Iridium's icon is its
 // face (Server.Face), else its name's first letter (Ir for this computer's):
 //   - resting: a circle; pointed at, it rounds into a square, its name beside it;
-//   - shown: a rounded square on the picked paper surface;
-//   - in a window of its own: a rounded square framed again behind it, the frame darker while
-//     that window is in front;
+//   - shown (in this window): a rounded square on the picked paper surface;
 //   - not logged in to: faded, grey, a dashed ring;
 //   - bottom right: the number of pending requests or a green dot while something runs.
-// Pressed, it is shown (or its window comes forward); dragged, it moves in the list (app.json);
-// its menu: 在新窗口打开 or 合回主窗口, 授权操作, 改名, 重新载入, 移除.
+// Pressed, it is shown in this window; dragged, it moves in the list (app.json); dragged out and
+// let go outside the window, another window shows it (kumo #185); its menu: 授权操作, 改名,
+// 重新载入, 移除.
 
 const (
 	railIcon = 40
@@ -54,7 +54,6 @@ type railItem struct {
 	url, label, letter string
 	face               mui.ImageSource // nil: none
 	local, loggedIn    bool
-	away, awayFront    bool // in a window of its own; that window in front
 	running            bool
 	asks               int
 }
@@ -156,17 +155,28 @@ func letterOf(s string) string {
 	return string(unicode.ToUpper(r))
 }
 
-// railRefresh draws the rail again from the list as it is now (off the main thread).
+// railRefresh draws every window's rail again from the list as it is now (off the main thread).
 func (u *ui) railRefresh() {
 	go func() {
 		u.mu.Lock()
-		m := u.main
+		ms := slices.Clone(u.mains)
 		u.mu.Unlock()
-		if m == nil || m.win == nil {
+		if len(ms) == 0 {
 			return
 		}
 		c, _ := loadConfig()
 		u.refreshTrayPanel(c)
+		for _, m := range ms {
+			if m.win != nil {
+				u.railRefreshIn(m, c)
+			}
+		}
+	}()
+}
+
+// railRefreshIn draws m's rail and what it shows again, c the list as it is now.
+func (u *ui) railRefreshIn(m *mainWin, c Config) {
+	{
 		u.mu.Lock()
 		shown, view := m.shown, m.view
 		var page *mygo.WebView
@@ -180,13 +190,6 @@ func (u *ui) railRefresh() {
 		for _, a := range u.shows {
 			if l, ok := u.lamps[a]; ok {
 				lamps[a] = l
-			}
-		}
-		// In a window of its own; true: that window the app's one in front.
-		away := map[string]bool{}
-		for _, p := range u.panes {
-			if p.win != m.win {
-				away[u.shows[p.name]] = p.win == u.win
 			}
 		}
 		u.mu.Unlock()
@@ -213,8 +216,6 @@ func (u *ui) railRefresh() {
 						it.label = s.Title
 					}
 				}
-				front, ok := away[a]
-				it.away, it.awayFront = ok, front
 				if l, ok := lamps[a]; ok && it.loggedIn {
 					it.running, it.asks = l.Running, max(l.Asks, 0)
 				}
@@ -263,7 +264,7 @@ func (u *ui) railRefresh() {
 		m.win.Update(func() {
 			m.draw = mainDraw{page: page, zoom: zoom, rail: rail, cover: cover, loading: loading, stuck: stuck, retry: retry, under: under, sideW: sw * zoom}
 		})
-	}()
+	}
 }
 
 // theme is the main window's theme in p's colors: the rail's menus (railMenu) and popovers drawn
@@ -662,6 +663,31 @@ func (m *mainWin) sendToShown(u *ui, address string, message map[string]any) boo
 	return ready
 }
 
+// viewSize is c's view's size.
+func viewSize(c *mui.Context) mui.Point {
+	w, h := c.Size()
+	return mui.Point{X: w, Y: h}
+}
+
+// outside: is at (in a view of size) past its edges?
+func outside(at, size mui.Point) bool {
+	return at.X < 0 || at.Y < 0 || at.X > size.X || at.Y > size.Y
+}
+
+// tearOut opens another window on address, its icon let go at at (m's coordinates) outside m:
+// its top left about where it was let go.
+func (m *mainWin) tearOut(u *ui, address string, at mui.Point) {
+	if m.torn != nil {
+		m.torn(address, at)
+		return
+	}
+	go func() {
+		b := m.win.ContentBounds()
+		p := mygo.Point{X: b.X + int(at.X) - int(railW)/2, Y: b.Y + int(at.Y) - railSlot/2}
+		u.openWindow(address, "", &p)
+	}()
+}
+
 // railIcon draws an Iridium in the rail.
 func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 	p := r.pal
@@ -677,7 +703,7 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 		if localMark {
 			radius = 12
 		}
-	case localMark, it.away:
+	case localMark:
 		radius = 12
 	}
 	radius = slot.Animate("r", radius, 140*time.Millisecond)
@@ -685,14 +711,6 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 	top := float32(railSlot-railIcon) / 2
 	left := float32(railW-railIcon) / 2
 	slot.Children(func() {
-		if it.away {
-			// Framed again behind it: in a window of its own.
-			frame := p.ink3
-			if it.awayFront {
-				frame = p.ink2
-			}
-			mui.Box(c).Absolute().Left(left+4).Top(top-4).Size(railIcon, railIcon).Radius(12).Border(1.5, frame)
-		}
 		size := float32(railIcon)
 		if shown || localMark {
 			card := mui.Box(c).Absolute().Left(left).Top(top).Size(railIcon, railIcon).Radius(radius).Rotate(angle)
@@ -770,7 +788,12 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 	if from, ok := mui.Drop[string](slot); ok && from != it.url {
 		go u.reorder(from, it.url)
 	}
+	// Let go outside the window: another window, showing it (kumo #185).
+	if at, ok := slot.DragMissed(); ok && it.loggedIn && outside(at, viewSize(c)) {
+		m.tearOut(u, it.url, at)
+	}
 	if slot.Clicked() {
+		u.setFront(m)
 		go func() {
 			if shown && m.sendToShown(u, it.url, map[string]any{"goHome": true}) {
 				return
@@ -781,14 +804,6 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 	url := it.url
 	// Drawn in the window as the pages' menus (otae-c, 2026-12-03: the system's on Windows).
 	slot.PopoverMenu(func(menu *mui.Menu) {
-		if it.away {
-			if menu.Item(say("合回主窗口")).Chosen() {
-				go u.merge(url)
-			}
-		} else if menu.Item(say("在新窗口打开")).Disabled(!it.loggedIn).Chosen() {
-			go u.detach(url)
-		}
-		menu.Separator()
 		if menu.Item(say("授权操作")).Disabled(it.local || !it.loggedIn).Chosen() {
 			go u.openAppSettings(url)
 		}

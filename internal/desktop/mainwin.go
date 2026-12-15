@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	mui "github.com/egoist/mygo/ui"
 )
 
 // The main window (otae-c, 霓虹, 2026-11-26; docs/app.md "主窗口"): a rail of the Iridiums at its
@@ -18,11 +19,11 @@ import (
 // (the rail's +), 本机与授权 (the rail's foot, ⌘,). There is no small window of the app's own
 // any more (the picker).
 //
-// An Iridium may have a window of its own (在新窗口打开 in its menu): no rail there, its icon in
-// the rail framed twice; pressed, that window comes forward. 合回主窗口, or that window closed,
-// and it is in the main window again. A web view cannot move from one window to another: the page
-// is loaded again where it goes, at the address it was at (what was typed is the page's own to
-// keep: web/src/chat/composer.tsx keeps drafts).
+// There may be several such windows (kumo #185, 2026-12-15): an Iridium's icon dragged out of the
+// rail and let go outside the window opens another, showing it; each has the whole rail and
+// switches as the first does, its pages its own (the same Iridium open in two is two pages). The
+// one used last (u.main) is the one the tray, the hub, the menus and ⌘1–9 show things in. There
+// are no windows of one Iridium alone any more.
 
 // mainWin is the main window. Its fields are u.mu's, but draw: the main thread's.
 type mainWin struct {
@@ -45,6 +46,8 @@ type mainWin struct {
 	// editing: a field of the rail has the keyboard, which the window coming to the front (as the
 	// rail's menu closes) does not give the page.
 	editing atomic.Bool
+	// torn: an icon let go outside the window, in tests (tearOut); nil: another window opens.
+	torn func(address string, at mui.Point)
 }
 
 // mainDraw is what the main window draws, set on the main thread (win.Update).
@@ -66,7 +69,8 @@ type mainDraw struct {
 // homeName is the home's page's name (u.names).
 const homeName = "home"
 
-// mainWindow is the main window, made (and shown) if there is none.
+// mainWindow is the window used last, made (and shown) if there is none: where and as large as
+// a window was last.
 func (u *ui) mainWindow() *mainWin {
 	u.mu.Lock()
 	m := u.main
@@ -75,16 +79,49 @@ func (u *ui) mainWindow() *mainWin {
 		return m
 	}
 	c, _ := loadConfig()
-	m = &mainWin{panes: map[string]*pane{}}
+	f := c.Frame
+	if f.W < 420 || f.H < 480 {
+		f = Frame{W: 1260, H: 800}
+	}
+	return u.newMain(f)
+}
+
+// openWindow opens another window on address, at link ("": its first page), its top left at at
+// (on the screen; nil: a little off the one used last), as large as that one: an icon dragged
+// out of the rail (railIcon), 在新窗口打开 of a row of the hub or the tray.
+func (u *ui) openWindow(address, link string, at *mygo.Point) {
+	f := Frame{W: 1260, H: 800}
+	u.mu.Lock()
+	front := u.main
+	u.mu.Unlock()
+	if front != nil {
+		x, y := front.win.Position()
+		f.W, f.H = front.win.Size()
+		f.X, f.Y = x+28, y+28
+	}
+	if at != nil {
+		f.X, f.Y = at.X, at.Y
+	}
+	m := u.newMain(f)
+	if m == nil {
+		return
+	}
+	if link == "" {
+		link = address + "/"
+	}
+	u.switchToAt(address, link)
+}
+
+// newMain makes a window with a rail (made the one used last), at f.
+func (u *ui) newMain(f Frame) *mainWin {
+	c, _ := loadConfig()
+	m := &mainWin{panes: map[string]*pane{}}
 	opts := lit(mygo.WindowOptions{
-		Title: "Iridium", Width: 1260, Height: 800, MinWidth: 420, MinHeight: 480,
+		Title: "Iridium", Width: f.W, Height: f.H, X: f.X, Y: f.Y, MinWidth: 420, MinHeight: 480,
 		Content: m.content(u),
 	})
 	if runtime.GOOS != "darwin" {
 		opts.AutoHideMenuBar = true // the menu only for its keys (bridge.go menuBar)
-	}
-	if f := c.Frame; f.W >= 420 && f.H >= 480 {
-		opts.Width, opts.Height, opts.X, opts.Y = f.W, f.H, f.X, f.Y
 	}
 	if !onScreen(mygo.Rectangle{X: opts.X, Y: opts.Y, Width: opts.Width, Height: opts.Height}) {
 		opts.X, opts.Y = 0, 0 // mygo centres it
@@ -115,6 +152,7 @@ func (u *ui) mainWindow() *mainWin {
 	u.named(hv.Page(), homeName)
 	u.mu.Lock()
 	u.main = m
+	u.mains = append(u.mains, m)
 	u.wins = append(u.wins, w)
 	u.win = w
 	u.mu.Unlock()
@@ -129,10 +167,8 @@ func (u *ui) mainWindow() *mainWin {
 				}
 			}
 		}()
+		u.setFront(m)
 		u.mu.Lock()
-		if slices.Contains(u.wins, w) {
-			u.win = w
-		}
 		at := m.shown
 		u.mu.Unlock()
 		if at != "" {
@@ -142,7 +178,6 @@ func (u *ui) mainWindow() *mainWin {
 				}
 			})
 		}
-		u.railRefresh() // a window of an Iridium's own no longer the one in front
 	})
 	w.OnClosed(func() {
 		u.mu.Lock()
@@ -156,8 +191,12 @@ func (u *ui) mainWindow() *mainWin {
 		}
 		delete(u.names, hv.Page())
 		u.panes = slices.DeleteFunc(u.panes, func(x *pane) bool { return x.win == w })
+		u.mains = slices.DeleteFunc(u.mains, func(x *mainWin) bool { return x == m })
 		if u.main == m {
 			u.main = nil
+			if n := len(u.mains); n > 0 {
+				u.main = u.mains[n-1]
+			}
 		}
 		if u.win == w {
 			u.win = nil
@@ -171,6 +210,31 @@ func (u *ui) mainWindow() *mainWin {
 	u.railRefresh()
 	w.Focus()
 	return m
+}
+
+// mainOf is the window with a rail w is; nil: none.
+func (u *ui) mainOf(w *mygo.Window) *mainWin {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	for _, m := range u.mains {
+		if m.win == w {
+			return m
+		}
+	}
+	return nil
+}
+
+// setFront makes m the window used last: in front, what the tray, the hub and the menus show
+// things in.
+func (u *ui) setFront(m *mainWin) {
+	u.mu.Lock()
+	if slices.Contains(u.mains, m) {
+		u.main = m
+		if slices.Contains(u.wins, m.win) {
+			u.win = m.win
+		}
+	}
+	u.mu.Unlock()
 }
 
 // showServer shows address in the main window, at link ("": as its page is; its first page if
@@ -213,7 +277,10 @@ func (u *ui) bringIn(m *mainWin, address string, p *pane, before func(*mygo.Page
 func (u *ui) settledIn(pg *mygo.Page) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if m := u.main; m != nil && m.settled != nil {
+	for _, m := range u.mains {
+		if m.settled == nil {
+			continue
+		}
 		if p := m.panes[m.incoming]; p != nil && p.view.Load() != nil && p.page() == pg {
 			select {
 			case m.settled <- struct{}{}:
@@ -223,24 +290,16 @@ func (u *ui) settledIn(pg *mygo.Page) {
 	}
 }
 
-// showServerThen shows address in the main window (link: loaded there); before: done in its page
-// first, as it comes in under the one shown (bringIn), when that is loaded already.
+// showServerThen shows address in the window used last (link: loaded there); before: done in its
+// page first, as it comes in under the one shown (bringIn), when that is loaded already.
 func (u *ui) showServerThen(address, link string, before func(*mygo.Page)) {
-	if w := u.awayWindow(address); w != nil {
-		if link != "" {
-			if p := u.pageIn(w); p != nil {
-				_ = p.LoadURL(themed(link))
-			}
-		}
-		w.Restore()
-		w.Show()
-		w.Focus()
-		return
+	if m := u.mainWindow(); m != nil {
+		u.showServerIn(m, address, link, before)
 	}
-	m := u.mainWindow()
-	if m == nil {
-		return
-	}
+}
+
+// showServerIn is showServerThen in m.
+func (u *ui) showServerIn(m *mainWin, address, link string, before func(*mygo.Page)) {
 	u.mu.Lock()
 	p := m.panes[address]
 	u.mu.Unlock()
@@ -307,12 +366,15 @@ func (u *ui) showPane(m *mainWin, address string, p *pane) {
 	u.redraw()
 }
 
-// showHome shows the app's own page in the main window, at part view (who, add).
+// showHome shows the app's own page in the window used last, at part view (who, add).
 func (u *ui) showHome(view string) {
-	m := u.mainWindow()
-	if m == nil {
-		return
+	if m := u.mainWindow(); m != nil {
+		u.showHomeIn(m, view)
 	}
+}
+
+// showHomeIn is showHome in m.
+func (u *ui) showHomeIn(m *mainWin, view string) {
 	u.mu.Lock()
 	m.seq++ // a switch still waiting is overtaken
 	m.shown, m.view = "", view
@@ -328,7 +390,7 @@ func (u *ui) showHome(view string) {
 	reply(m.home.page(), u.pageState(c))
 }
 
-// homePage is the app's own page in the main window; nil: no main window.
+// homePage is the app's own page in the window used last; nil: no window.
 func (u *ui) homePage() *mygo.Page {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -336,6 +398,19 @@ func (u *ui) homePage() *mygo.Page {
 		return nil
 	}
 	return u.main.home.page()
+}
+
+// homePages are the app's own pages, one in each window.
+func (u *ui) homePages() []*mygo.Page {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	var ps []*mygo.Page
+	for _, m := range u.mains {
+		if m.home != nil && m.home.view.Load() != nil {
+			ps = append(ps, m.home.page())
+		}
+	}
+	return ps
 }
 
 // newPane makes p an Iridium's page in w, at link.
@@ -386,25 +461,15 @@ func (u *ui) dropPane(p *pane) {
 	p.view.Load().Destroy()
 }
 
-// awayWindow is address's window of its own; nil: none.
-func (u *ui) awayWindow(address string) *mygo.Window {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	for _, p := range u.panes {
-		if u.shows[p.name] == address && (u.main == nil || p.win != u.main.win) {
-			return p.win
-		}
-	}
-	return nil
-}
-
-// pagesIn are the pages in w: the main window's every pane's, else its one.
+// pagesIn are the pages in w: its home's and every pane's.
 func (u *ui) pagesIn(w *mygo.Window) []*mygo.Page {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	var ps []*mygo.Page
-	if m := u.main; m != nil && m.win == w {
-		ps = append(ps, m.home.page())
+	for _, m := range u.mains {
+		if m.win == w {
+			ps = append(ps, m.home.page())
+		}
 	}
 	for _, p := range u.panes {
 		if p.win == w {
@@ -414,44 +479,41 @@ func (u *ui) pagesIn(w *mygo.Window) []*mygo.Page {
 	return ps
 }
 
-// leave takes address out of the main window (logged out there, removed, gone to a window of its
-// own): its page closed; shown, the next in the rail is shown instead, else the home.
+// leave takes address out of every window (logged out there, removed, hidden): its pages closed;
+// where it is shown, the next in the rail is shown instead, else the home.
 func (u *ui) leave(address string) {
 	u.mu.Lock()
-	m := u.main
-	var p *pane
-	shown := false
-	if m != nil {
-		p = m.panes[address]
-		delete(m.panes, address)
-		shown = m.shown == address
-	}
+	ms := slices.Clone(u.mains)
 	u.mu.Unlock()
-	if m == nil {
-		return
-	}
-	if shown {
-		if next := u.nextShown(address); next != "" {
-			u.showServer(next, "")
-		} else {
-			u.showHome("add")
+	for _, m := range ms {
+		u.mu.Lock()
+		p := m.panes[address]
+		delete(m.panes, address)
+		shown := m.shown == address
+		u.mu.Unlock()
+		if shown {
+			if next := u.nextShown(address); next != "" {
+				u.showServerIn(m, next, "", nil)
+			} else {
+				u.showHomeIn(m, "add")
+			}
 		}
-	}
-	if p != nil {
-		u.dropPane(p)
+		if p != nil {
+			u.dropPane(p)
+		}
 	}
 	u.railRefresh()
 }
 
-// nextShown is the Iridium shown after address leaves the main window: the one after it in the
-// rail, else the one before, logged in to and not away; "": none.
+// nextShown is the Iridium shown after address leaves a window: the one after it in the rail,
+// else the one before, logged in to; "": none.
 func (u *ui) nextShown(address string) string {
 	c, _ := loadConfig()
 	list := u.railOrder(c)
 	at := slices.Index(list, address)
 	ok := func(a string) bool {
 		s := c.server(a)
-		return a != address && s != nil && (s.LoggedIn || s.Local && loopback(s.URL)) && u.awayWindow(a) == nil
+		return a != address && s != nil && (s.LoggedIn || s.Local && loopback(s.URL))
 	}
 	for i := at + 1; i < len(list); i++ {
 		if ok(list[i]) {
@@ -464,41 +526,6 @@ func (u *ui) nextShown(address string) string {
 		}
 	}
 	return ""
-}
-
-// detach gives address a window of its own, its page loaded there where it was here.
-func (u *ui) detach(address string) {
-	if u.awayWindow(address) != nil {
-		return
-	}
-	link := ""
-	u.mu.Lock()
-	if m := u.main; m != nil {
-		if p := m.panes[address]; p != nil {
-			link = p.page().URL()
-		}
-	}
-	u.mu.Unlock()
-	if link == "" {
-		link = address + "/"
-	}
-	_, _ = updateConfig(func(c *Config) { c.setAway(address, true, Frame{}) })
-	u.newWindow(address, link)
-	u.leave(address)
-}
-
-// merge brings address back from its window of its own into the main window, shown there.
-func (u *ui) merge(address string) {
-	w := u.awayWindow(address)
-	link := ""
-	if w != nil {
-		if p := u.pageIn(w); p != nil {
-			link = p.URL()
-		}
-		_, _ = updateConfig(func(c *Config) { c.setAway(address, false, Frame{}) })
-		w.Close()
-	}
-	u.showServer(address, link)
 }
 
 // railOrder is the Iridiums in the rail's order: the list's, this computer's among the others
@@ -565,15 +592,6 @@ func (c *Config) reorder(address, onto string) {
 	}
 	s := c.Servers[i]
 	c.Servers = slices.Insert(slices.Delete(c.Servers, i, i+1), j, s)
-}
-
-// openAway opens the windows of their own left open last time.
-func (u *ui) openAway(c Config) {
-	for _, a := range c.Away {
-		if s := c.server(a.URL); s != nil && (s.LoggedIn || s.Local && loopback(s.URL)) {
-			u.newWindow(a.URL, a.URL+"/")
-		}
-	}
 }
 
 // loadPatience: how long a page loads before its cover offers to load it again.

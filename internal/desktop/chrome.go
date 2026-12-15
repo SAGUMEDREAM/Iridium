@@ -117,15 +117,15 @@ func (u *ui) closePage(p *mygo.Page) {
 	switch u.nameOf(p) {
 	case homeName:
 		// The app's own page: back to the Iridium shown before, else the window closes.
+		m := u.mainOf(p.Window())
 		go func() {
 			c, _ := loadConfig()
 			u.mu.Lock()
-			m := u.main
 			here := m != nil && m.panes[c.current()] != nil
 			u.mu.Unlock()
 			switch {
 			case here:
-				u.showServer(c.current(), "")
+				u.showServerIn(m, c.current(), "", nil)
 			case m != nil:
 				m.win.Close()
 			}

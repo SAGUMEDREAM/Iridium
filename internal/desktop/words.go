@@ -53,8 +53,6 @@ var enWords = map[string]string{
 	"更新失败":       "Update failed",
 	"重启以更新到 %s":  "Restart to update to %s",
 	"下载中 %d%%":   "Downloading %d%%",
-	"合回主窗口":      "Back to the main window",
-	"在新窗口打开":     "Open in a new window",
 	"授权操作":       "Authorized actions",
 	"改名":         "Rename",
 	"重新载入":       "Reload",

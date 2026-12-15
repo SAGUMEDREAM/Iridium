@@ -86,8 +86,6 @@ type Config struct {
 	Zoom          float64 `json:"zoom,omitempty"`    // the window's, as last set (⌘= ⌘- ⌘0); 0: 1
 	Frame         Frame   `json:"frame,omitzero"`    // the main window's place and size, as last left
 	HubFrame      Frame   `json:"hubFrame,omitzero"` // the standalone inbox/favorites window's place and size
-	// Away: the Iridiums in windows of their own (mainwin.go), opened again at the next start.
-	Away []Away `json:"away,omitempty"`
 	// Imported: the Iridiums a service of before had joined on its command line (--join), put in
 	// the settings once (ImportJoins): what is changed of them since stays.
 	Imported []string `json:"imported,omitempty"`
@@ -111,36 +109,6 @@ func (c Config) betaOn() bool {
 		return *c.Beta
 	}
 	return version.IsBeta(version.Version)
-}
-
-// Away is an Iridium in a window of its own, where and as large as that window was last.
-type Away struct {
-	URL   string `json:"url"`
-	Frame Frame  `json:"frame,omitzero"`
-}
-
-// setAway puts address's window of its own in the list (on), with its frame if one is given,
-// or takes it out.
-func (c *Config) setAway(address string, on bool, f Frame) {
-	i := slices.IndexFunc(c.Away, func(a Away) bool { return a.URL == address })
-	switch {
-	case !on && i >= 0:
-		c.Away = slices.Delete(c.Away, i, i+1)
-	case on && i < 0:
-		c.Away = append(c.Away, Away{URL: address, Frame: f})
-	case on && f.W > 0:
-		c.Away[i].Frame = f
-	}
-}
-
-// away is address's window of its own; nil: none.
-func (c Config) away(address string) *Away {
-	for i := range c.Away {
-		if c.Away[i].URL == address {
-			return &c.Away[i]
-		}
-	}
-	return nil
 }
 
 var cfgMu sync.Mutex
@@ -318,7 +286,6 @@ func (c *Config) setOff(address string, off bool) {
 
 func (c *Config) remove(address string) {
 	c.Servers = slices.DeleteFunc(c.Servers, func(s Server) bool { return s.URL == address })
-	c.setAway(address, false, Frame{})
 	if c.Current == address {
 		c.Current = ""
 	}

@@ -17,7 +17,7 @@ import (
 // The tray dashboard panel on Windows (4 sections, 320px wide):
 //  1. Local server status header (Ir mark, version/update pill, start/stop toggle, public URL copy)
 //  2. Todo banner card (amber badge when todoN() > 0)
-//  3. Server status list (face, connection/activity status, switch or detach to own window)
+//  3. Server status list (face, connection/activity status, switch, or open in another window)
 //  4. Four-column quick action bar (Open, Add server, App Settings, Quit)
 // macOS has no tray panel (clicking the menu bar item brings a window forward);
 // Linux keeps the native system menu via t.SetMenu in drawMenu.
@@ -32,7 +32,6 @@ type trayServerRow struct {
 	local    bool
 	loggedIn bool
 	active   bool
-	away     bool
 	status   string
 	running  bool
 	asks     int
@@ -118,12 +117,6 @@ func (u *ui) buildTrayPanel(c Config) trayPanelState {
 	for a, l := range u.lamps {
 		lamps[a] = l
 	}
-	away := map[string]bool{}
-	for _, p := range u.panes {
-		if u.main == nil || p.win != u.main.win {
-			away[u.shows[p.name]] = true
-		}
-	}
 	u.mu.Unlock()
 	if shown == "" {
 		shown = c.current()
@@ -164,7 +157,7 @@ func (u *ui) buildTrayPanel(c Config) trayPanelState {
 		}
 		row := trayServerRow{
 			url: addr, label: label, letter: letter, face: faceImage(s.Face),
-			local: s.Local, loggedIn: loggedIn, active: addr == shown, away: away[addr], status: status,
+			local: s.Local, loggedIn: loggedIn, active: addr == shown, status: status,
 		}
 		if l, ok := lamps[addr]; ok && loggedIn {
 			row.running, row.asks, row.unread = l.Running, max(l.Asks, 0), l.Unread
@@ -536,7 +529,7 @@ func (u *ui) trayPanelView(c *mui.Context) {
 						} else if srv.unread {
 							mui.Box(c).Size(6, 6).Radius(3).Background(p.ink3).Shrink(0)
 						}
-						if srv.loggedIn && !srv.away {
+						if srv.loggedIn {
 							det := mui.Column(c).Size(24, 24).Radius(6).AlignItems(mui.Center).Justify(mui.Center).Shrink(0).Cursor(mui.CursorPointer)
 							if det.Hovered() {
 								det.Background(p.fill2)
@@ -546,7 +539,7 @@ func (u *ui) trayPanelView(c *mui.Context) {
 							})
 							if det.Clicked() {
 								detachClicked = true
-								runTrayAction(func() { u.detach(srv.url) })
+								runTrayAction(func() { u.openWindow(srv.url, "", nil) })
 							}
 						}
 					})
