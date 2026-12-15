@@ -991,6 +991,7 @@ export const zh = {
   "settings.installDock": "添加到程序坞",
   "settings.installIos": "分享菜单",
   "settings.installMac": "文件菜单",
+  "storage.page": "存储",
   "cache.title": "缓存",
   "public.title": "公网访问",
   "public.off": "关",

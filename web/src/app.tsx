@@ -497,13 +497,8 @@ export function App() {
   ) : undefined;
   // A confirmation pressed (in 待办): at its session, else the settings' page it is of.
   const onConfirm = (c: Need) => (c.session && list?.some((s) => s.id === c.session) ? openChat(c.session) : openSettings(needTab(c.kind)));
-  // A phone's 待办 in the chat's top bar triggers the unified bottom Sheet & dock transition
-  // (instead of a top-right dropdown popover), matching swipe-up from the bottom bar.
+  // A phone's 待办, from ⋯ in the chat's top bar or the dock, is the bottom Sheet's inbox view.
   const inboxActive = sheetIsOut && sheetView === "inbox";
-  const barInbox = useMemo(
-    () => <InboxKey selected={open ?? ""} onSelect={onSelect} onConfirm={onConfirm} chatCode={chatCode} active={inboxActive} onToggleSheet={onInboxSheet} />,
-    [open, list, inboxActive, onInboxSheet],
-  );
   const onDockSearch = useCallback(() => {
     setSheetView("sessions");
     if (sheetNow.current && sheetViewNow.current === "sessions") {
@@ -585,7 +580,7 @@ export function App() {
     <main className={cn("relative h-full min-w-0 flex-1 bg-paper", !phone && "g-turn")} onClickCapture={phone && sheetOut ? (e) => !(e.target as Element).closest?.("header") && setSheet(false) : undefined}>
       <Suspense fallback={<Waiting />}>
         {under.name === "chat" ? (
-          <ChatPage id={under.id} record={under.record} sheet={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} inbox={phone ? barInbox : undefined} />
+          <ChatPage id={under.id} record={under.record} sheet={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} onInbox={phone ? onInboxSheet : undefined} />
         ) : (
           <Empty onSheet={phone ? onSheet : undefined} listOut={phone && sheetIsOut} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} dockExtras={dockExtras} />
         )}

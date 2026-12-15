@@ -1131,7 +1131,7 @@ function setLoose(l: Need[]) {
 }
 
 /** Shared Inbox data hook used by both desktop popover InboxKey and mobile bottom-sheet InboxList. */
-function useInboxData() {
+export function useInboxData() {
   useLang();
   const own = useCarried<Side>("side");
   const loose = useLoose();
@@ -1162,7 +1162,7 @@ export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" |
       className={cn("flex flex-col", p.sheet && "no-bar h-full overflow-y-auto px-2 pb-2")}
       onClickCapture={(e) => {
         const el = e.target as Element;
-        if (el.closest("[data-swipe-actions], [data-swipe-open], [data-need-done]")) return;
+        if (el.closest("[data-swipe-actions], [data-swipe-open]")) return;
         if (el.closest("[data-flip]")) p.close();
       }}
     >
@@ -2149,27 +2149,6 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
         ) : (
           line
         )
-      }
-      subEnd={
-        !said && !picking && !option && s.channel && s.needs ? (
-          <Tip label={t("menu.markDone")}>
-            <button
-              type="button"
-              data-need-done=""
-              aria-label={t("menu.markDone")}
-              onPointerDown={(e) => e.stopPropagation()}
-              onMouseDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                void clearChannelNeed(s.id).catch((err) => toast(t("err.action"), { error: true, description: errText(err) }));
-              }}
-              className="g-press -my-0.5 -mr-0.5 inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-ink-3 opacity-0 transition-[opacity,background-color,color] duration-(--dur-1) outline-none group-hover:opacity-100 hover:bg-fill hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:opacity-100"
-            >
-              <Check size={10} strokeWidth={2.5} aria-hidden />
-              <span>{t("reply.done")}</span>
-            </button>
-          </Tip>
-        ) : undefined
       }
       face
       dim={dim}

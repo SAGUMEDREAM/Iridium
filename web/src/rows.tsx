@@ -108,7 +108,7 @@ export function Unfold({ open, bleed, children }: { open: boolean; bleed?: boole
  *  there instead (a switch governing the block). */
 export function Block({ title, note, end, children }: { title?: ReactNode; note?: ReactNode; end?: ReactNode; children: ReactNode }) {
   return (
-    <section data-settings-block="" className="flex flex-col pt-4 pb-2 first:pt-1">
+    <section data-settings-block="" className="flex flex-col pt-4 pb-2 first:pt-1 [&+&]:mt-2 [&+&]:shadow-[inset_0_1px_0_var(--edge)]">
       {title &&
         (note || end ? (
           <div className="flex min-h-5 items-center justify-between gap-2 px-2.5 pb-1">

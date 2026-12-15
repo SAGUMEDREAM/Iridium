@@ -3,8 +3,8 @@
 // is its record, read-only (TranscriptView).
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
-import { ArrowLeft, BarChart3, Ellipsis, Gamepad2, House, IdCard, Settings } from "lucide-react";
-import { memo, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { ArrowLeft, BarChart3, Ellipsis, Gamepad2, House, IdCard, Inbox, Settings } from "lucide-react";
+import { memo, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { AppKey, WinKeys } from "../appkey";
 import { chatOf } from "../chats";
 import type { Session } from "../api/types.gen";
@@ -15,7 +15,8 @@ import { back as goBack, go, openChat, openUsage } from "../route";
 import { openRoles } from "../rolesopen";
 import { rolesBoardAhead } from "../roles";
 import { agentsItem } from "../agentsopen";
-import { allReadItem, MenuItems, Rename, sessionActions, SideKey } from "../sidebar";
+import { allReadItem, MenuItems, Rename, sessionActions, SideKey, useInboxData } from "../sidebar";
+import { badge } from "../unread";
 import { sessionTags } from "../colors";
 import { PhoneIrKey } from "../irkey";
 import { useList, useSession } from "../store";
@@ -41,7 +42,7 @@ import { usePx } from "./size";
 /** sheet: on a phone, the sidebar's sheet is out this tall (sheet.tsx): the bottom stack sinks out
  *  under it. record: true opens the read-only TranscriptView for this session (its address,
  *  ?record=1; its keys in the chat open the record's window, recordwindow.tsx). */
-export function ChatPage({ id, record, sheet = 0, onSheet, onMe, onSide, inbox }: { id: string; record?: boolean; sheet?: number; onSheet?: () => void; onMe?: () => void; onSide?: () => void; inbox?: ReactNode }) {
+export function ChatPage({ id, record, sheet = 0, onSheet, onMe, onSide, onInbox }: { id: string; record?: boolean; sheet?: number; onSheet?: () => void; onMe?: () => void; onSide?: () => void; onInbox?: () => void }) {
   const list = useList();
   const farRow = useNodeRow(id);
   const row = list?.find((x) => x.id === id) ?? farRow;
@@ -59,7 +60,7 @@ export function ChatPage({ id, record, sheet = 0, onSheet, onMe, onSide, inbox }
       ) : (
         <ChannelPage key={`channel:${id}`} id={id} sheet={sheet} record={showRecord} />
       )}
-      <Bar s={s} onSheet={onSheet} onMe={onMe} onSide={onSide} onBack={record ? goBack : undefined} recordOnly={recordOnly} inbox={inbox} />
+      <Bar s={s} onSheet={onSheet} onMe={onMe} onSide={onSide} onBack={record ? goBack : undefined} recordOnly={recordOnly} onInbox={onInbox} />
     </div>
   );
 }
@@ -114,7 +115,7 @@ function TranscriptView({ id, sheet = 0 }: { id: string; sheet?: number }) {
 
 /** The top bar: optional back button (TranscriptView), the channel/agent face, the name, members
  *  and more. */
-export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordOnly, inbox }: { s?: Session; onSheet?: () => void; onMe?: () => void; onSide?: () => void; onBack?: () => void; recordOnly?: boolean; inbox?: ReactNode }) {
+export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordOnly, onInbox }: { s?: Session; onSheet?: () => void; onMe?: () => void; onSide?: () => void; onBack?: () => void; recordOnly?: boolean; onInbox?: () => void }) {
   const list = useList();
   const far = !!s && isFar(s.id);
   // A node's channel: its agents' faces come from its row (ChannelAgent.avatar), never local list IDs.
@@ -139,8 +140,12 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
   // A guest sees only the channels it is in, where it adds agents and renames as a member does
   // (docs/api.md "身份"); its row's menu is its own (sessionActions).
   const full = useHostAccess();
-  // 返回首页 first (kumo, 2026-12-08); no 新建会话 here (kumo, 2026-12-05).
+  // A phone's 待办 is ⋯'s first item, its count a mark on ⋯ (kumo #223: "把右上角的收件箱改成那个三个点
+  // ... 加个那个右上角的角标就行"). 返回首页 next (kumo, 2026-12-08); no 新建会话 here (kumo, 2026-12-05).
+  const { n: needN, doneN } = useInboxData();
+  const mark = onInbox ? needN || doneN : 0;
   const lead = [
+    ...(onInbox ? [{ icon: <Inbox size={15} />, label: needN ? `${t("nav.inbox")} ${badge(needN)}` : t("nav.inbox"), run: onInbox }] : []),
     { icon: <House size={15} />, label: t("nav.home"), run: () => go({ name: "home" }) },
     ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []),
     { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() },
@@ -193,16 +198,19 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
         {onSheet && <VoiceDock side="bottom" />}
         {s && !recordOnly && <TopRight id={s.id} />}
         {!s && !onSheet && <span aria-hidden className="size-8 shrink-0 pointer-coarse:size-10" />}
-        {/* A phone's 待办 (otae-c, 2026-12-08): anchored at top-right now that ⋯ is gone on phone. */}
-        {inbox && <span className={cn("grid shrink-0", late)}>{inbox}</span>}
-        {s && !onSheet && (
+        {s && (!onSheet || onInbox) && (
           <span className="relative grid">
             <Menu.Root>
               <Tip label={t("top.more")} side="bottom">
                 <Menu.Trigger
                   render={
-                    <button ref={more} type="button" aria-label={t("top.more")} className={cn("g-press grid size-8 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:size-10", late)}>
+                    <button ref={more} type="button" aria-label={mark ? `${t("top.more")}, ${t("nav.inbox")} ${badge(mark)}` : t("top.more")} className={cn("g-press relative grid size-8 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:size-10", late)}>
                       <Ellipsis size={17} />
+                      {mark > 0 && (
+                        <span className={cn("g-pop absolute top-0.5 right-0 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[length:calc(10px*var(--s))] leading-none font-semibold tabular-nums", needN ? "bg-need" : "bg-ink-2 text-on-ink")} style={{ color: needN ? "rgb(255 255 255 / 0.92)" : undefined, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
+                          {badge(mark)}
+                        </span>
+                      )}
                     </button>
                   }
                 />

@@ -1,5 +1,4 @@
-// Channel need quick-dismiss circle (sidebar.tsx) and immediate optimistic need clear when
-// sending a reply through Composer even when LiveSession itself omits `needs`.
+// The immediate optimistic need clear when sending a reply through Composer even when LiveSession itself omits `needs`.
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
@@ -10,7 +9,6 @@ import type { Session, SessionState, Side } from "../src/api/types.gen";
 import { Composer } from "../src/chat/composer";
 import { setLang, t } from "../src/i18n";
 import { fromServer, fromServerSide, reset } from "../src/pending";
-import { InboxList } from "../src/sidebar";
 import { getCarried, setCarried, sharedRows } from "../src/store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -70,50 +68,6 @@ afterEach(() => {
   for (const r of roots.splice(0)) act(() => r.unmount());
   document.body.innerHTML = "";
   reset();
-});
-
-test("clicking the circular checkmark button in InboxList clears need without opening channel or closing Inbox", async () => {
-  const ch = makeChannel("c1", { needs: "确认桌面端 App 是否已更新", needsFor: [ME.id], needsNames: ["kumo"] });
-  setCarried("list", fromServer(sharedRows([ch])));
-  const side: Side = {
-    needs: [{ id: "c1", title: ch.name!, agent: "claude", lamp: "waiting", asked: true, mine: true, needs: ch.needs, needsNames: ["kumo"], updatedAt: 100 }],
-    done: [],
-    running: [],
-    favs: [],
-  };
-  setCarried("side", fromServerSide(side));
-
-  let resolvePatch!: () => void;
-  const patchSpy = vi.spyOn(api, "patchChannel").mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        resolvePatch = () => resolve({ id: "c1", kind: "channel", need: "" } as never);
-      }),
-  );
-
-  const onSelect = vi.fn();
-  const onClose = vi.fn();
-  const host = draw(<InboxList selected="" onSelect={onSelect} onConfirm={() => {}} chatCode={() => {}} close={onClose} />);
-
-  const btn = host.querySelector<HTMLButtonElement>('button[data-need-done]');
-  expect(btn).not.toBeNull();
-  expect(btn!.getAttribute("aria-label")).toBe(t("menu.markDone"));
-
-  act(() => {
-    btn!.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-    btn!.click();
-  });
-
-  // Optimistically cleared immediately across list and side, without opening the channel or closing Inbox.
-  expect(patchSpy).toHaveBeenCalledWith("c1", { need: "" });
-  expect(onSelect).not.toHaveBeenCalled();
-  expect(onClose).not.toHaveBeenCalled();
-  expect(getCarried<Session[]>("list")![0]!.needs).toBe("");
-  expect(getCarried<Side>("side")!.needs).toHaveLength(0);
-
-  await act(async () => {
-    resolvePatch();
-  });
 });
 
 test("sending a message in Composer clears channel need immediately even while api.send waits for agent startup", async () => {

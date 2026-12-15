@@ -399,7 +399,7 @@ export function QuoteLine({ who, words, icon: Icon = Reply }: { who?: ReactNode;
   return (
     <InQuote.Provider value={true}>
       <Icon size={13} className="shrink-0" aria-hidden />
-      {who && <span className="shrink-0 font-medium text-ink-2">{who}</span>}
+      {who && <span className="shrink-0 font-medium whitespace-nowrap text-ink-2">{who}</span>}
       <span className="min-w-0 flex-1 truncate">{words}</span>
     </InQuote.Provider>
   );

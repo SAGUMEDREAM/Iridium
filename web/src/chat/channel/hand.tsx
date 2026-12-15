@@ -1,10 +1,11 @@
 // The empty channel's hand of cards (kumo, 2026-12-07; docs/前端设计规范.md "空频道"): with no
 // agent in it and nothing said, one line over a hand of this Iridium's roles (roles.tsx), fanned
 // out (fanOf), on a strip that scrolls sideways where it does not fit (a phone's, a narrow pane's;
-// a phone's sways slowly at rest). A card pressed is picked: pulled straight up out of the hand
+// a phone's sways slowly at rest, still once one is picked). A card pressed is picked: pulled straight up out of the hand
 // along its own tilt, in its place and its order (nothing ever stacked anew: kumo, 2026-12-08),
 // its top whole above its neighbours, drawn in its full colour, ticked; several may be; let go, it
-// slides back down the same way. On a strip, the one pressed is scrolled toward the middle. The
+// slides back down the same way. What was pressed stays where it was: the strip is not scrolled,
+// nor the keys under it moved (kumo, 2026-12-15: "用户手点完的地方别乱动"; stayput.ts). The
 // composer's send takes them (takePicks): with words, one message.create that brings them in first
 // (docs/satori.md "_data.members"); with none, each invited as the + panel does (inviteOnly). The
 // last card is the + panel's (its top, pressAdd) and the roles' page (its foot: the card last
@@ -39,6 +40,7 @@ import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
 import { effortName, KindLine, localRoleLists, farKindsUsedQ, farRolesQ, recentKindLists, recentKindsQ, roleModel, rolesBoardAhead, RoleFace, roleTitle, useRoles } from "../../roles";
 import { cardsIn, folderName, folderOf, parentOf, subfolders, within } from "../../rolefolders";
+import { useStayPut } from "../../stayput";
 import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried, useList, useListRow, useSession } from "../../store";
@@ -1073,9 +1075,6 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     syncWheel(shouldGlide);
   }, [syncWheel, there, drillKey, slotKeysStr, naming]);
 
-  /** Card i pressed on a strip that scrolls: spin it smoothly toward the center of the wheel. */
-  const toward = (i: number) => strip.current?.scrollTo({ left: Math.max(0, Math.min(fan.track - w, fan.slot(i).x + cw / 2 - w / 2)), behavior: "smooth" });
-
   const openNamingFor = (c: Card, idx: number) => {
     if (naming?.cardKey === c.key) {
       setNaming(null);
@@ -1161,7 +1160,6 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       };
       setNear(as.node ? null : locked);
       toggle(channel, locked);
-      toward(idx);
     }
     if (pointer) keysToComposer(channel);
   };
@@ -1228,7 +1226,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
         className="no-bar pointer-events-auto w-full shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden overscroll-x-contain"
         style={{ height: ch + foot + (phone ? 18 : 26), marginTop: phone ? 0 : 8, ...edgeMask }}
       >
-        <div key={drillKey} className={cn("g-fade relative h-full overflow-hidden", phone && !activeOverflow && !naming && "g-drift")} style={{ width: activeTrack, "--drift-amp": "6px" } as CSSProperties}>
+        <div key={drillKey} className={cn("g-fade relative h-full overflow-hidden", phone && !activeOverflow && !naming && "g-drift", picked.length > 0 && "[animation-play-state:paused]")} style={{ width: activeTrack, "--drift-amp": "6px" } as CSSProperties}>
           {exiting && (
             <div
               aria-hidden
@@ -1963,8 +1961,11 @@ function GenericHandCard({ role, current, held, phone, onPick }: { role: Role; c
  *  subfolders; its cards in hand. */
 function HandNameBar({ tab, generics, onBack, onTab, onMore }: { tab: string; generics: readonly Role[]; onBack: () => void; onTab: (tab: string) => void; onMore?: () => void }) {
   const top = tab && tab !== UNGROUPED ? tab.split("/")[0]! : "";
+  // The key pressed stays where it was (stayput.ts): a folder's tab as its own, back and up as one.
+  const row = useRef<HTMLDivElement>(null);
+  const stay = useStayPut(row);
   const tabKey = (key: string, label: string, icon?: ReactNode) => (
-    <button key={key || "-"} type="button" data-name-tab={key === UNGROUPED ? "-" : key} aria-pressed={tab === key} onClick={() => onTab(key)} className={tab === key ? DRILL_ON : DRILL_CHIP}>
+    <button key={key || "-"} type="button" data-stay={"tab:" + key} data-name-tab={key === UNGROUPED ? "-" : key} aria-pressed={tab === key} onClick={() => onTab(key)} className={tab === key ? DRILL_ON : DRILL_CHIP}>
       {icon}
       <span dir="auto" className="max-w-32 truncate">{label}</span>
     </button>
@@ -1972,10 +1973,10 @@ function HandNameBar({ tab, generics, onBack, onTab, onMore }: { tab: string; ge
   const folderIcon = <Folder size={13} className="shrink-0" aria-hidden />;
   const roots = subfolders(generics, "");
   return (
-    <div data-hand-name-bar="" className="no-bar pointer-events-auto mt-3 flex max-w-full shrink-0 items-center gap-1.5 overflow-x-auto px-4 py-1">
+    <div ref={row} onClickCapture={stay} data-hand-name-bar="" className="no-bar pointer-events-auto mt-3 flex max-w-full shrink-0 items-center gap-1.5 overflow-x-auto px-4 py-1">
       {top ? (
         <>
-          <button type="button" data-name-up="" aria-label={t("hand.back")} onClick={() => onTab(parentOf(tab))} className={DRILL_BACK}>
+          <button type="button" data-stay="back" data-name-up="" aria-label={t("hand.back")} onClick={() => onTab(parentOf(tab))} className={DRILL_BACK}>
             <ChevronLeft size={14} className="shrink-0" aria-hidden />
           </button>
           {tabKey(top, top, folderIcon)}
@@ -1983,7 +1984,7 @@ function HandNameBar({ tab, generics, onBack, onTab, onMore }: { tab: string; ge
         </>
       ) : (
         <>
-          <button type="button" data-name-back="" onClick={onBack} className={DRILL_BACK}>
+          <button type="button" data-stay="back" data-name-back="" onClick={onBack} className={DRILL_BACK}>
             <ChevronLeft size={14} className="shrink-0" aria-hidden />
             <span>{t("hand.back")}</span>
           </button>
@@ -1991,7 +1992,7 @@ function HandNameBar({ tab, generics, onBack, onTab, onMore }: { tab: string; ge
           {roots.map((f) => tabKey(f, f, folderIcon))}
           {roots.length > 0 && cardsIn(generics, "").length > 0 && tabKey(UNGROUPED, t("role.folderUngrouped"))}
           {!tab && onMore && (
-            <button type="button" data-name-more="" onClick={onMore} className={DRILL_CHIP}>
+            <button type="button" data-stay="more" data-name-more="" onClick={onMore} className={DRILL_CHIP}>
               <RefreshCw size={12} className="shrink-0" aria-hidden />
               <span>{t("hand.moreNames")}</span>
             </button>
@@ -2037,6 +2038,10 @@ function HandDrillBar({
   onPreset: (p: string) => void;
   onAttach: (a: string) => void;
 }) {
+  // The key pressed stays where it was (stayput.ts): a server's or a kind's key as the one that
+  // stands for it on the next level.
+  const row = useRef<HTMLDivElement>(null);
+  const stay = useStayPut(row);
   const presets = choices?.presets?.presets ?? [];
   const activePreset = preset || choices?.presets?.default || presets[0]?.id || "";
   const start = startKeys(choices?.attached, "effort", lang, attach, activePreset, (id) => id);
@@ -2051,6 +2056,7 @@ function HandDrillBar({
       <button
         key={k}
         type="button"
+        data-stay={"kind:" + k}
         data-drill-agent={k}
         onPointerEnter={() => onPrefetchAgent(server.id, k)}
         onPointerDown={() => onPrefetchAgent(server.id, k)}
@@ -2072,7 +2078,7 @@ function HandDrillBar({
       data-hand-drill={drill.level}
       className="pointer-events-auto mt-1 flex h-11 w-full shrink-0 items-center justify-center px-3"
     >
-      <div className="no-bar flex max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain px-1 py-1">
+      <div ref={row} onClickCapture={stay} className="no-bar flex max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain px-1 py-1">
         {drill.level === "recommended" &&
           (only
             ? kindChips(only)
@@ -2080,6 +2086,7 @@ function HandDrillBar({
                 <button
                   key={s.id || "local"}
                   type="button"
+                  data-stay={"srv:" + s.id}
                   data-drill-server={s.id || "local"}
                   onClick={() => onServer(s.id)}
                   className={DRILL_CHIP}
@@ -2095,7 +2102,7 @@ function HandDrillBar({
 
         {drill.level === "server" && activeServer && (
           <>
-            <button type="button" data-drill-back="recommended" onClick={onRecommended} className={DRILL_BACK}>
+            <button type="button" data-stay={"srv:" + activeServer.id} data-drill-back="recommended" onClick={onRecommended} className={DRILL_BACK}>
               <ChevronLeft size={14} className="shrink-0 text-ink-3" aria-hidden />
               {activeServer.id ? (
                 <PeerFace src={activeServer.avatar} size={16} id={activeServer.id} name={activeServer.name} />
@@ -2111,12 +2118,12 @@ function HandDrillBar({
 
         {drill.level === "agent" && (
           <>
-            <button type="button" data-drill-back="recommended" onClick={onRecommended} className={DRILL_BACK}>
+            <button type="button" data-stay="rec" data-drill-back="recommended" onClick={onRecommended} className={DRILL_BACK}>
               <ChevronLeft size={14} className="shrink-0 text-ink-3" aria-hidden />
               <span>{t("hand.recommended")}</span>
             </button>
             {activeServer && !only && (
-              <button type="button" data-drill-back="server" onClick={() => onServer(activeServer.id)} className={DRILL_BACK}>
+              <button type="button" data-stay={"srv:" + activeServer.id} data-drill-back="server" onClick={() => onServer(activeServer.id)} className={DRILL_BACK}>
                 {activeServer.id ? (
                   <PeerFace src={activeServer.avatar} size={16} id={activeServer.id} name={activeServer.name} />
                 ) : (
@@ -2125,7 +2132,7 @@ function HandDrillBar({
                 <span className="max-w-24 truncate">{activeServer.name}</span>
               </button>
             )}
-            <span className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-ink/15 bg-paper px-3 text-[12.5px] font-semibold text-ink pointer-coarse:h-9">
+            <span data-stay={"kind:" + drill.agent} className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-ink/15 bg-paper px-3 text-[12.5px] font-semibold text-ink pointer-coarse:h-9">
               <Logo agent={drill.agent} size={14} className="shrink-0" />
               <span className="truncate">{kindName(drill.agent)}</span>
             </span>
@@ -2138,6 +2145,7 @@ function HandDrillBar({
                     <button
                       key={pr.id}
                       type="button"
+                      data-stay={"preset:" + pr.id}
                       aria-pressed={on}
                       onClick={() => {
                         const next = pr.id === choices?.presets?.default ? "" : pr.id;
@@ -2153,7 +2161,7 @@ function HandDrillBar({
               </>
             )}
             {feat && featKey && (
-              <span className="flex shrink-0 items-center gap-1 pl-0.5">
+              <span data-stay="feat" className="flex shrink-0 items-center gap-1 pl-0.5">
                 {featKey}
                 {featTag}
               </span>
