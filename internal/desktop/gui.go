@@ -252,6 +252,7 @@ func lookOf(c Config) map[string]any {
 		l["tint"] = c.Tint
 	}
 	l["frame"] = c.FaceRim // "" too: the theme's, every page the same
+	l["railTint"] = c.RailTint
 	if c.SidebarW > 0 {
 		l["sidebarW"] = c.SidebarW
 	}
@@ -617,7 +618,7 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 	case "preview":
 		// A colour turned to on a page's wheel (web/src/irapp.ts previewLook): on the rail at once.
 		u.previewLook(arg)
-	case "fun", "lang", "tint", "frame":
+	case "fun", "lang", "tint", "railtint", "frame":
 		// 风味装饰, the language, 颜色 or 头像框 chosen on an Iridium's page: the app's, every page
 		// after it.
 		u.setLook(p, verb, arg)

@@ -974,6 +974,7 @@ export const zh = {
   "looks.tintInk": "黑白",
   "looks.tintWave": "流动",
   "looks.frame": "头像框",
+  "looks.rail": "侧栏",
   "me.fun": "风味装饰",
   "me.faceChannel": "频道头像",
   "me.faceUser": "用户头像",

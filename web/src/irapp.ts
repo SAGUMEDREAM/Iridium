@@ -10,6 +10,7 @@ import { langNow, setLang, t } from "./i18n";
 import { openChat, openHome, openSettings, route, type SettingsTab } from "./route";
 import { isTint, setTint, tintNow } from "./tint";
 import { frameNow, setFrame } from "./frame";
+import { railTintNow, setRailTint } from "./railtint";
 import { isColor } from "./tagcolor";
 import { toast, toasts } from "./toast";
 
@@ -163,6 +164,7 @@ window.addEventListener("ir-app", (e) => {
     lang?: string;
     tint?: string;
     frame?: string;
+    railtint?: string;
     look?: Look;
     goto?: string;
     seq?: number;
@@ -211,6 +213,7 @@ window.addEventListener("ir-app", (e) => {
   if (!d.app && typeof d.fun === "boolean") return setFun(d.fun);
   if (!d.app && isTint(d.tint)) return takeTint(d.tint);
   if (!d.app && typeof d.frame === "string") return takeFrame(d.frame);
+  if (!d.app && typeof d.railtint === "string") return takeRailTint(d.railtint);
   if (!d.app && (d.lang === "zh" || d.lang === "en")) return takeLang(d.lang);
   if (!d.app && d.lang === "") return;
   // The sidebar's width, the app's (gui.go sidebarw): dragged on another Iridium's page.
@@ -290,7 +293,13 @@ if (typeof document !== "undefined")
     if (greeted) ask("look");
   });
 
-type Look = { theme?: string; fun?: boolean; lang?: string; sidebarW?: number; tint?: string; frame?: string };
+type Look = { theme?: string; fun?: boolean; lang?: string; sidebarW?: number; tint?: string; frame?: string; railTint?: string };
+
+/** 侧栏 as the app has it: "" or "ink" 黑白. */
+function takeRailTint(v: string) {
+  const t = isTint(v) ? v : "ink";
+  if (t !== railTintNow()) setRailTint(t);
+}
 
 /** 头像框 as the app has it: "" the theme's, or a colour. */
 function takeFrame(v: string) {
@@ -314,6 +323,7 @@ function takeLook(l: Look) {
   if (typeof l.fun === "boolean" && l.fun !== funOn()) setFun(l.fun);
   if (typeof l.tint === "string") takeTint(l.tint);
   if (typeof l.frame === "string") takeFrame(l.frame);
+  if (typeof l.railTint === "string") takeRailTint(l.railTint);
   if (l.lang === "zh" || l.lang === "en") takeLang(l.lang);
   if (typeof l.sidebarW === "number" && l.sidebarW > 0) window.dispatchEvent(new CustomEvent("ir-side-width", { detail: l.sidebarW }));
 }
@@ -368,8 +378,13 @@ export function tellTint(v: string) {
 
 /** A colour turned to on the wheel, shown on the app's rail as it is turned, kept nowhere (kumo #544):
  *  what (tint, frame) and the colour; "" the colour: back to the one chosen. */
-export function previewLook(what: "tint" | "frame", c: string) {
+export function previewLook(what: "rail" | "frame", c: string) {
   if (greeted) ask("preview", `${what}:${c}`);
+}
+
+/** 侧栏 chosen here, told as 颜色 is: the rail's own colour (kumo #564). */
+export function tellRailTint(v: string) {
+  if (greeted) ask("railtint", v);
 }
 
 /** 头像框 chosen here ("" the theme's), told as 颜色 is: the rim round the Iridium shown in the rail. */

@@ -11,11 +11,10 @@ import (
 	mui "github.com/egoist/mygo/ui"
 )
 
-// 颜色 (web/src/tint.ts; kumo #301, #307): the rail's ground takes the colours of the phone's dock
-// key and the sheet's grip in 流动 or a colour (kumo #327, #490: the rail's colour, not a rim's;
-// 黑白 the rail as it was, #542): --wave-a to --wave-deep (web/src/mobiledock.tsx, web/src/styles.css), what stands on it
-// in --wave-on. The page's choice is
-// the app's (Config.Tint), told to every page as 风味装饰 is (setLook).
+// 侧栏 (Config.RailTint; kumo #327, #490, #564): the rail's ground in the colours of the phone's
+// dock key and the sheet's grip (--wave-a to --wave-deep, web/src/mobiledock.tsx,
+// web/src/styles.css), what stands on it in --wave-on; 黑白 the rail as it was (#542). Its own
+// setting, apart from 颜色 (the pages'), so every look of before can be had again (#564).
 
 // validTint: "" or "ink" 黑白, "wave" 流动, a tag's preset, "#rrggbb".
 func validTint(s string) bool {
@@ -114,7 +113,7 @@ func (u *ui) waveRail() {
 	go func() {
 		defer waving.Store(false)
 		for range time.Tick(time.Second) {
-			if c, _ := loadConfig(); c.Tint != "wave" {
+			if c, _ := loadConfig(); c.RailTint != "wave" {
 				return
 			}
 			u.railRefresh()
@@ -145,8 +144,8 @@ func railFrame(r *railState) mui.Color {
 // (kumo #542, after #516 had it black by day).
 func inkTint(tint string) bool { return tint == "" || tint == "ink" || !validTint(tint) }
 
-// lookPreview is a colour turned to on a page's wheel, 颜色's or 头像框's, drawn on the rail as it
-// is turned and kept nowhere (kumo #544): "" each, the one chosen (Config.Tint, Config.FaceRim).
+// lookPreview is a colour turned to on a page's wheel, 侧栏's or 头像框's, drawn on the rail as it
+// is turned and kept nowhere (kumo #544): "" each, the one chosen (Config.RailTint, Config.FaceRim).
 var lookPreview struct {
 	sync.Mutex
 	tint, frame string
@@ -161,7 +160,7 @@ func (u *ui) previewLook(arg string) {
 	}
 	lookPreview.Lock()
 	switch what {
-	case "tint":
+	case "rail":
 		lookPreview.tint = c
 	case "frame":
 		lookPreview.frame = c

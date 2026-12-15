@@ -48,7 +48,7 @@ export function useAgentColor(a: { session: string; member: string; node?: strin
 
 const DOT_KEY = "group/tag relative grid min-w-0 flex-1 cursor-pointer place-items-center rounded-md select-none outline-none data-highlighted:bg-fill focus-visible:after:absolute focus-visible:after:bottom-0 focus-visible:after:h-0.5 focus-visible:after:w-4 focus-visible:after:rounded-full focus-visible:after:bg-ink";
 
-function Dot({ color, selected, small, paint }: { color?: string; selected: boolean; small?: boolean; paint?: { fill: string; ink: string } }) {
+function Dot({ color, selected, small, paint }: { color?: string; selected: boolean; small?: boolean; paint?: { fill: string; ink: string; halo?: boolean } }) {
   const fill = paint?.fill ?? (color ? colorVar(color) : spectrum);
   const ink = paint?.ink ?? (color ? inkOn(color) : "white");
   return (
@@ -61,14 +61,14 @@ function Dot({ color, selected, small, paint }: { color?: string; selected: bool
       )}
       style={{ background: fill, color: ink, outlineColor: selected ? `color-mix(in srgb, ${fill} 75%, var(--ink))` : undefined }}
     >
-      {selected && <Check size={small ? 10 : 12} strokeWidth={3.5} className="g-pop" />}
+      {selected && <Check size={small ? 10 : 12} strokeWidth={3.5} className={cn("g-pop", paint?.halo && "drop-shadow-[0_0_1.5px_rgb(0_0_0/0.9)]")} />}
     </span>
   );
 }
 
 /** A dot before the colours that is no colour of its own (外观 › 颜色's 黑白, 流动; kumo #551): its
  *  name, how it is painted, and whether it is the one chosen. */
-export type LeadDot = { key: string; label: string; paint: { fill: string; ink: string }; on: boolean; pick: () => void };
+export type LeadDot = { key: string; label: string; paint: { fill: string; ink: string; halo?: boolean }; on: boolean; pick: () => void };
 
 /** One dot's room in a row of them: every row as far apart (kumo #546). */
 const DOT_ROOM = 33;

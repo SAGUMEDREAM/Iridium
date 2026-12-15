@@ -32,7 +32,7 @@ import { agentsAhead } from "./agentsopen";
 import { WinKeys } from "./appkey";
 import { AppServerDetail, AppSettingsPage } from "./appsettings";
 import { accessQ, HostRoster, isPersonLogin, LinkRoster, linkAccessQ, MachineRoster } from "./machineroster";
-import { ask, onAppSettingsOpen, previewLook, takeAppSettingsTarget, tellFrame, tellFun, tellTint, useApp } from "./irapp";
+import { ask, onAppSettingsOpen, previewLook, takeAppSettingsTarget, tellFrame, tellFun, tellRailTint, tellTint, useApp } from "./irapp";
 import { setFrame, useFrame } from "./frame";
 import { install, useInstall } from "./install";
 import { api } from "./api/client";
@@ -45,7 +45,8 @@ import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credential
 import { adminBash, canUseAll, isComputer, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
-import { setTint, useTint } from "./tint";
+import { setTint, type Tint, useTint } from "./tint";
+import { setRailTint, useRailTint } from "./railtint";
 import { ColorDots } from "./colors";
 import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
@@ -614,18 +615,16 @@ function Group({ first, title, open = true, onToggle, children }: { first?: bool
 /** 颜色's own two before the colours (kumo #551: in the row, not above it): 黑白, half ink half
  *  paper; 流动, the soft hues it drifts through (wavehue.ts). */
 const TINT_LEAD = [
-  { key: "ink" as const, label: "looks.tintInk" as const, paint: { fill: "linear-gradient(135deg, #1b1b1b 50%, #fdfdfd 50%)", ink: "#808080" } },
+  { key: "ink" as const, label: "looks.tintInk" as const, paint: { fill: "linear-gradient(135deg, #1b1b1b 50%, #fdfdfd 50%)", ink: "white", halo: true } },
   { key: "wave" as const, label: "looks.tintWave" as const, paint: { fill: "conic-gradient(oklch(0.76 0.08 200), oklch(0.76 0.08 238), oklch(0.76 0.08 285), oklch(0.76 0.08 335), oklch(0.76 0.08 50), oklch(0.76 0.08 200))", ink: "white" } },
 ];
 
-/** 颜色 (tint.ts): 黑白, 流动, or a colour chosen as a tag's is, one row of dots (ColorDots: its own
- *  two first, then the presets and the wheel); pressing the chosen colour again goes back to 黑白. */
-function TintPicker() {
-  const tint = useTint();
-  const fixed = tint !== "ink" && tint !== "wave" ? tint : undefined;
-  return (
-    <ColorDots value={fixed} onChange={(c) => (setTint(c || "ink"), tellTint(c || "ink"))} onPreview={(c) => previewLook("tint", c)} lead={TINT_LEAD.map((d) => ({ ...d, label: t(d.label), on: tint === d.key, pick: () => (setTint(d.key), tellTint(d.key)) }))} />
-  );
+/** 颜色 (tint.ts) or 侧栏 (railtint.ts): 黑白, 流动, or a colour chosen as a tag's is, one row of dots
+ *  (ColorDots: its own two first, then the presets and the wheel); pressing the chosen colour again
+ *  goes back to 黑白. preview: the wheel's colour as it is turned (the rail's, kumo #544). */
+function TintPicker({ value, set, preview }: { value: Tint; set: (v: Tint) => void; preview?: (c: string) => void }) {
+  const fixed = value !== "ink" && value !== "wave" ? value : undefined;
+  return <ColorDots value={fixed} onChange={(c) => set(c || "ink")} {...(preview ? { onPreview: preview } : {})} lead={TINT_LEAD.map((d) => ({ ...d, label: t(d.label), on: value === d.key, pick: () => set(d.key) }))} />;
 }
 
 /** 头像框 (frame.ts, kumo #507): the rail's rim round the Iridium shown, the theme's (white by day,
@@ -638,6 +637,8 @@ function FramePicker() {
 /** 外观: what this page looks like, kept on this device (the small panel's order). */
 function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemePref) => void }) {
   const app = useApp();
+  const tint = useTint();
+  const railTint = useRailTint();
   const lang = useLang();
   const fun = useFun();
   const quick = useQuickQuote();
@@ -652,9 +653,15 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
           <Switch on={fun} onChange={(v) => (setFun(v), tellFun(v))} label={t("me.fun")} />
         </Field>
         <Field label={t("looks.tint")}>
-          <TintPicker />
+          <TintPicker value={tint} set={(v) => (setTint(v), tellTint(v))} />
         </Field>
-        {/* The rail is the app's: 头像框 there alone. */}
+        {/* The rail is the app's: 侧栏 and 头像框 there alone (kumo #564: the rail's colour apart from
+            颜色, every look of before to be had again). */}
+        {app?.os && (
+          <Field label={t("looks.rail")}>
+            <TintPicker value={railTint} set={(v) => (setRailTint(v), tellRailTint(v))} preview={(c) => previewLook("rail", c)} />
+          </Field>
+        )}
         {app?.os && (
           <Field label={t("looks.frame")}>
             <FramePicker />

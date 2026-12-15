@@ -108,7 +108,7 @@ type railState struct {
 	hubOpen bool   // the standalone Inbox & Favorites window is open
 	todo    int    // total pending todo items across all servers
 	pal     railPalette
-	tint    string  // 颜色 (Config.Tint, tint.go)
+	tint    string  // 侧栏 (Config.RailTint, tint.go)
 	frame   string  // 头像框 (Config.FaceRim, railFrame)
 	zoom    float32 // the pages': the gear kept level with their sidebar's foot
 }
@@ -240,8 +240,8 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 		var rail *railState
 		if len(c.Servers) > 0 {
 			rail = &railState{at: c.railAt(), hidden: c.RailHidden, shown: shown, view: view, hubOpen: u.hubOpen(), todo: u.todoN(), pal: railDay}
-			rail.tint, rail.frame = previewed(c.Tint, c.FaceRim)
-			if c.Tint == "wave" {
+			rail.tint, rail.frame = previewed(c.RailTint, c.FaceRim)
+			if c.RailTint == "wave" {
 				u.waveRail()
 			}
 			rail.tilt = map[string]float32{"left": -8, "straight": 0, "right": 6}[c.railTilt()]
@@ -1254,6 +1254,9 @@ func (u *ui) setLook(from *mygo.Page, verb, arg string) {
 		v = on
 	case verb == "tint" && validTint(arg) && arg != "":
 		_, _ = updateConfig(func(c *Config) { c.Tint = arg })
+		v = arg
+	case verb == "railtint" && validTint(arg):
+		_, _ = updateConfig(func(c *Config) { c.RailTint = arg })
 		v = arg
 		u.railRefresh()
 	case verb == "frame" && (arg == "" || validTint(arg) && arg != "ink" && arg != "wave"):
