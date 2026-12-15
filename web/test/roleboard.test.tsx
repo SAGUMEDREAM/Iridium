@@ -390,6 +390,35 @@ test("folders: at the root the folders first, then the cards in none; a folder i
   expect(made).toHaveBeenCalledWith(expect.objectContaining({ folder: "BanG Dream/Poppin'Party" }));
 });
 
+test("a folder's tile: its faces in one row, three at most and +N; of subfolders each one's first; its counts", async () => {
+  const card = (id: string, folder: string): Role => ({ id, name: id, agent: "claude", folder }) as Role;
+  queryClient.setQueryData(["roles", 0], [
+    ...["a1", "a2", "a3", "a4", "a5"].map((id) => card(id, "Band")),
+    card("s1", "Bang/One"),
+    card("s1b", "Bang/One"),
+    card("s2", "Bang/Two"),
+    card("s3", "Bang/Three"),
+    card("s4", "Bang/Four"),
+    card("s5", "Bang/Five"),
+    card("t1", "Two"),
+    card("t2", "Two"),
+  ]);
+  const host = draw(<RoleBoard />);
+  const faces = (path: string) => {
+    const row = host.querySelector(`[data-folder-tile="${path}"] [data-folder-faces]`)!;
+    return { faces: row.querySelectorAll(":scope > :not([data-folder-more])").length, more: row.querySelector("[data-folder-more]")?.textContent ?? "" };
+  };
+  const count = (path: string) => host.querySelector(`[data-folder-tile="${path}"] [data-folder-count]`)!.textContent;
+  expect(faces("Band")).toEqual({ faces: 3, more: "+2" });
+  expect(count("Band")).toBe(t("role.nCards", { n: 5 }));
+  expect(faces("Two")).toEqual({ faces: 2, more: "" });
+  // Subfolders: the first card of each, in the same row: three and +2 (five subfolders).
+  expect(faces("Bang")).toEqual({ faces: 3, more: "+2" });
+  expect(count("Bang")).toBe(`${t("role.nFolders", { n: 5 })} · ${t("role.nCards", { n: 6 })}`);
+  // Two plain sheets behind it.
+  expect(host.querySelector('[data-folder-tile="Bang"]')!.parentElement!.querySelectorAll(":scope > span[aria-hidden]")).toHaveLength(2);
+});
+
 test("a card's folder: typed (two levels at most) or chosen, saved", async () => {
   queryClient.setQueryData(["roles", 0], [
     { id: "r1", name: "Tester", agent: "claude", persona: "Tests." },

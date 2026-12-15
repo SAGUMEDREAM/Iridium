@@ -794,6 +794,8 @@ export const en: Dict = {
   "role.folderNone": "None",
   "role.folderPick": "Choose a folder",
   "role.folderUngrouped": "Ungrouped",
+  "role.nCards": "{n} cards",
+  "role.nFolders": "{n} folders",
   "hand.random": "Random",
   "hand.another": "Another",
   "role.filters": "Category",

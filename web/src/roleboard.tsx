@@ -24,7 +24,7 @@ import { useMoves } from "./motion";
 import { LIFT, LIFT_KEY, LIFT_UNDER, Line, NewCard, Page, PAPER, DeckHeading, usePortrait } from "./roledeck";
 import { allFolders, cardsIn, folderName, normFolder, parentOf, subfolders, within } from "./rolefolders";
 import { HostPersonas, PersonaEditor } from "./persona";
-import { effortName, KindLine, roleCalled, roleListsFor, roleTitle, useRoles } from "./roles";
+import { effortName, KindLine, roleCalled, roleListsFor, RoleFace, roleTitle, useRoles } from "./roles";
 import { showRole, useRoleShown } from "./rolesopen";
 import { SureFoot, Unfold } from "./rows";
 import { errText, toast } from "./toast";
@@ -168,7 +168,7 @@ export function RoleBoard({
               >
                 {folders.map((f) => (
                   <div data-flip={"f:" + f} className="h-(--card-h) w-(--card-w) shrink-0" key={"f:" + f}>
-                    <FolderTile path={f} count={visible.filter((r) => within(r.folder ?? "", f)).length} small={little} open={() => enter(f)} />
+                    <FolderTile path={f} cards={visible} hueOf={hueOf} small={little} open={() => enter(f)} />
                   </div>
                 ))}
                 {here.map((r) => (
@@ -188,23 +188,75 @@ export function RoleBoard({
   );
 }
 
-/** A folder among the cards: a card's size, its name and how many cards are in it (its
- *  subfolders' too); pressed, opened. */
-function FolderTile({ path, count, small, open }: { path: string; count: number; small?: boolean; open: () => void }) {
+/** The most faces a folder's tile shows in its row (the rest: +N). */
+const ROW_FACES = 3;
+
+/** The faces a folder's tile shows (of cards, the cards on the page), in one row: a folder with
+ *  subfolders the first card of each, else its own cards; at most ROW_FACES, and how many more
+ *  (subfolders, or cards) (kumo, 2026-12-15 #287 #289). */
+function folderPreview(cards: readonly Role[], path: string): { faces: Role[]; more: number } {
+  const subs = subfolders(cards, path);
+  const all = subs.length ? subs.map((f) => cards.find((r) => within(r.folder ?? "", f))!) : cardsIn(cards, path);
+  return { faces: all.slice(0, ROW_FACES), more: Math.max(0, all.length - ROW_FACES) };
+}
+
+/** A folder among the cards (kumo, 2026-12-15 #279–#282): a card's size, two plain sheets behind it
+ *  (a small stack); in front a band of its first face's colour, faint, its faces in a row
+ *  (folderPreview: three and +N), its name where a card's title is, a
+ *  folder before it, and how many folders and cards are in it (its subfolders' too). Pressed,
+ *  opened. */
+function FolderTile({ path, cards, hueOf, small, open }: { path: string; cards: readonly Role[]; hueOf: (key: string) => number; small?: boolean; open: () => void }) {
+  const count = cards.filter((r) => within(r.folder ?? "", path)).length;
+  const subs = subfolders(cards, path).length;
+  const { faces, more } = folderPreview(cards, path);
+  const first = faces[0];
+  const line = small ? "text-[11px] leading-4" : "text-[11.5px] leading-4";
+  const sheet = "absolute inset-0 origin-bottom-left rounded-[16px] bg-paper shadow-[0_3px_10px_rgba(0,0,0,0.1),0_0_0_0.5px_var(--edge)]";
+  const face = small ? 30 : 40;
   return (
-    <button
-      type="button"
-      data-folder-tile={path}
-      aria-label={`${folderName(path)} · ${count}`}
-      onClick={open}
-      className={cn(LIFT, LIFT_KEY, "size-full items-center justify-center gap-2 bg-[color-mix(in_srgb,var(--ink)_3%,var(--paper))] px-3", small ? "p-2.5" : "p-3.5")}
-    >
-      <Folder size={small ? 34 : 44} strokeWidth={1.3} className="text-ink-3" aria-hidden />
-      <span dir="auto" className={cn("max-w-full truncate text-center font-semibold", small ? "text-[13.5px] leading-5" : "text-[15px] leading-5")}>
-        {folderName(path)}
-      </span>
-      <span className="text-xs text-ink-3 tabular-nums">{count}</span>
-    </button>
+    <div className="relative size-full">
+      <span aria-hidden className={cn(sheet, "rotate-3")} />
+      <span aria-hidden className={cn(sheet, "rotate-[1.5deg]")} />
+      <button
+        type="button"
+        data-folder-tile={path}
+        aria-label={`${folderName(path)} · ${count}`}
+        onClick={open}
+        className={cn(LIFT, LIFT_KEY, "size-full", small ? "p-2.5" : "p-3.5")}
+      >
+        {first && (
+          <span
+            aria-hidden
+            className={cn("absolute inset-x-0 top-0", small ? "h-[35%]" : "h-[42%]")}
+            style={{ backgroundColor: `color-mix(in srgb, ${cardTint(hueOf(`role:${first.id}`), first.color)} 22%, var(--paper))` }}
+          />
+        )}
+        <span data-folder-faces="row" className="relative mb-auto flex">
+          {faces.map((r, i) => (
+            <RoleFace key={r.id} role={r} size={face} className={cn("border-[2.5px] border-paper bg-paper shadow-[0_1px_3px_rgba(0,0,0,0.12)]", i > 0 && (small ? "-ml-2.5" : "-ml-3.5"))} />
+          ))}
+          {more > 0 && (
+            <span
+              data-folder-more=""
+              style={{ width: face, height: face }}
+              className={cn("relative grid shrink-0 place-items-center rounded-face border-[2.5px] border-paper bg-paper font-semibold text-ink-2 tabular-nums shadow-[0_1px_3px_rgba(0,0,0,0.12)]", small ? "-ml-2.5 text-[10.5px]" : "-ml-3.5 text-[11.5px]")}
+            >
+              +{more}
+            </span>
+          )}
+        </span>
+        <span className={cn("relative flex min-w-0 shrink-0 items-center gap-1.5 font-semibold", small ? "text-[13.5px] leading-5" : "text-[15px] leading-5")}>
+          <Folder size={small ? 12 : 14} strokeWidth={2.2} className="shrink-0 text-ink-3" aria-hidden />
+          <span dir="auto" className="min-w-0 truncate">{folderName(path)}</span>
+        </span>
+        <span data-folder-count="" className={cn("relative mt-0.5 truncate text-ink-3 tabular-nums", line)}>
+          {subs ? `${t("role.nFolders", { n: subs })} · ${t("role.nCards", { n: count })}` : t("role.nCards", { n: count })}
+        </span>
+        {/* A card's two lines more, kept empty: the name where a card's title is. */}
+        <span className={cn("min-h-4", line)} />
+        <span className={cn("min-h-4", line)} />
+      </button>
+    </div>
   );
 }
 

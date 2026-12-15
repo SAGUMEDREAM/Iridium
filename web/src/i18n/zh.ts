@@ -794,6 +794,8 @@ export const zh = {
   "role.folderNone": "无",
   "role.folderPick": "选择文件夹",
   "role.folderUngrouped": "未分组",
+  "role.nCards": "{n} 张",
+  "role.nFolders": "{n} 个文件夹",
   "hand.random": "随机",
   "hand.another": "换一个",
   "role.filters": "分类",
