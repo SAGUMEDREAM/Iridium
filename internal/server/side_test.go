@@ -446,8 +446,7 @@ func TestChannelNeedLifecycle(t *testing.T) {
 }
 
 // Scoped channel need-user: only the turn trigger and people who spoke since the previous mark
-// get the amber lamp (Asked/Mine); uninvolved viewers still see the row in side.Needs without
-// amber lamp or badge count, along with NeedsNames showing who is needed.
+// get an inbox item. Other viewers can see who is needed in Favorites without an amber lamp.
 func TestChannelNeedScopedRecipients(t *testing.T) {
 	t.Parallel()
 	l := start(t)
@@ -480,27 +479,37 @@ func TestChannelNeedScopedRecipients(t *testing.T) {
 		t.Fatalf("NeedNames = %v, want alice and bob", prof.NeedNames)
 	}
 
-	rowFor := func(login string) *api.SideRow {
+	sideFor := func(login string) api.Side {
+		t.Helper()
 		var side api.Side
 		if code := asWeb(l, login, "GET", "/v1/internal/side", nil, &side); code != 200 {
 			t.Fatalf("side %s: %d", login, code)
 		}
-		for i := range side.Needs {
-			if side.Needs[i].ID == ch {
-				return &side.Needs[i]
+		return side
+	}
+	rowFor := func(rows []api.SideRow) *api.SideRow {
+		for i := range rows {
+			if rows[i].ID == ch {
+				return &rows[i]
 			}
 		}
 		return nil
 	}
 	for _, target := range []string{alice, bob} {
-		r := rowFor(target)
+		r := rowFor(sideFor(target).Needs)
 		if r == nil || !r.NeedsMe || !r.Asked || !r.Mine || r.Lamp != api.StatusWaiting || r.Needs != "confirm deploy" {
 			t.Fatalf("%s side row = %+v, want waiting/asked/mine", target, r)
 		}
 	}
-	cr := rowFor(carol)
-	if cr == nil || cr.NeedsMe || cr.Asked || cr.Mine || cr.Lamp == api.StatusWaiting || cr.Needs != "confirm deploy" || len(cr.NeedsNames) < 2 {
-		t.Fatalf("carol side row = %+v, want visible non-amber non-mine with NeedsNames", cr)
+	if code := asWeb(l, carol, "PUT", "/v1/internal/favorites", api.Favorites{Channels: []string{ch}}, nil); code != 200 {
+		t.Fatalf("favorite: %d", code)
+	}
+	side := sideFor(carol)
+	if r := rowFor(side.Needs); r != nil {
+		t.Fatalf("unexpected item in carol's inbox: %+v", r)
+	}
+	if r := rowFor(side.Favs); r == nil || r.NeedsMe || r.Asked || r.Mine || r.Lamp == api.StatusWaiting || r.Needs != "confirm deploy" || !slices.Equal(r.NeedsNames, prof.NeedNames) {
+		t.Fatalf("carol's favorite = %+v, want a quiet note naming alice and bob", r)
 	}
 
 	// Explicit mark-done advances NeedSeq so next stage starts clean.
@@ -516,11 +525,11 @@ func TestChannelNeedScopedRecipients(t *testing.T) {
 	if !slices.Equal(prof.NeedFor, []string{carolID}) {
 		t.Fatalf("stage 2 NeedFor = %v, want [%s]", prof.NeedFor, carolID)
 	}
-	if cr := rowFor(carol); cr == nil || !cr.Asked || !cr.Mine || cr.Lamp != api.StatusWaiting {
+	if cr := rowFor(sideFor(carol).Needs); cr == nil || !cr.Asked || !cr.Mine || cr.Lamp != api.StatusWaiting {
 		t.Fatalf("carol stage 2 row = %+v, want waiting/asked/mine", cr)
 	}
-	if ar := rowFor(alice); ar == nil || ar.Asked || ar.Mine || ar.Lamp == api.StatusWaiting {
-		t.Fatalf("alice stage 2 row = %+v, want non-amber non-mine", ar)
+	if ar := rowFor(sideFor(alice).Needs); ar != nil {
+		t.Fatalf("unexpected item in alice's inbox at stage 2: %+v", ar)
 	}
 }
 

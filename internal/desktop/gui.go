@@ -88,7 +88,11 @@ func gui(o Options) int {
 		icon = macapp.Icon
 	}
 	u := &ui{icon: icon}
-	u.upd = newSelfUpdate(update.Options{Beta: localBeta, Schema: store.Schema()}, version.Tagged(), u.updateChanged, u.restartApp, logf)
+	beta := func() bool {
+		c, err := loadConfig()
+		return err == nil && c.betaOn()
+	}
+	u.upd = newSelfUpdate(update.Options{Beta: beta, Schema: store.Schema()}, version.Tagged(), u.updateChanged, u.restartApp, logf)
 	u.joins = &Joins{Logf: logf, View: true, Record: &Record{Kind: "window"}}
 	u.joins.Record.save(nil)
 	// What the runtime is asked for more of this computer comes here to be answered (askfile.go).
@@ -660,6 +664,15 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			return
 		}
 		go u.checkUpdate(p, func() map[string]any { c, _ := loadConfig(); return u.hello(c, server) })
+	case "beta":
+		if !version.Tagged() || (arg != "on" && arg != "off") {
+			return
+		}
+		on := arg == "on"
+		if c, err := updateConfig(func(c *Config) { c.Beta = &on }); err == nil {
+			u.tellAppState(c)
+			go u.upd.check(true)
+		}
 	case "server":
 		// This computer's own Iridium on or off (ir server): the runtime follows the settings.
 		if err := SetServer(arg == "on"); err == nil && arg == "on" {
@@ -1021,6 +1034,9 @@ func (u *ui) hello(c Config, server string) map[string]any {
 		"title": title, "os": runtime.GOOS,
 		// The app's own key is the rail's (mainwin.go): the page draws none (web/src/appkey.tsx).
 		"rail": true,
+	}
+	if version.Tagged() {
+		out["beta"] = c.betaOn()
 	}
 	if u.upd != nil {
 		return u.upd.view().fields(out)

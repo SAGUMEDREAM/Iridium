@@ -44,6 +44,7 @@ export type AppState = {
   name: string; // this computer's
   hostName?: string; // this computer's host name
   servers: AppServer[];
+  beta?: boolean; // published builds expose the app's own update channel
   update: string; // a new version downloaded, waiting for a restart; "": none
   updatePct?: number; // the app's update downloading: how far
   updateError?: string; // its download, or putting it in place, failed

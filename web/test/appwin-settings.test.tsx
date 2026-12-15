@@ -115,6 +115,7 @@ describe("appwin settings removal & web Settings App page injection", () => {
         dnd: false,
         zoom: 1,
         update: "",
+        beta: false,
         shortcuts: { previous: "Ctrl+Shift+Tab", next: "Ctrl+Tab", digits: "primary" },
         servers: [
           { url: "http://127.0.0.1:7810", host: "127.0.0.1:7810", current: true, local: true, loggedIn: true, joined: false, status: "运行中", shell: false, roots: [] },
@@ -173,6 +174,10 @@ describe("appwin settings removal & web Settings App page injection", () => {
     const dndSwitch = host.querySelector<HTMLButtonElement>(`button[aria-label="${t("app.dnd")}"]`)!;
     await act(async () => dndSwitch.click());
     expect(calls).toContain("ir:dnd:on");
+
+    const betaSwitch = host.querySelector<HTMLButtonElement>(`button[aria-label="${t("settings.beta")}"]`)!;
+    await act(async () => betaSwitch.click());
+    expect(calls).toContain("ir:beta:on");
 
     // Simulate desktop rail server menu "授权操作" -> drills straight into Beta detail page.
     await act(async () => {

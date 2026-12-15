@@ -1128,8 +1128,6 @@ function setLoose(l: Need[]) {
 }
 
 /** Shared Inbox data hook used by both desktop popover InboxKey and mobile bottom-sheet InboxList. */
-const isMyNeedRow = (r: SideRow) => !!(r.asked || r.mine || r.at === "me");
-
 function useInboxData() {
   useLang();
   const own = useCarried<Side>("side");
@@ -1137,23 +1135,21 @@ function useInboxData() {
   const everyone = useList();
   const byId = new Map((everyone ?? []).map((s) => [s.id, s] as const));
   const here = (rows?: SideRow[] | null) => (rows ?? []).flatMap((r) => byId.get(r.id) ?? []);
-  const allNeeds = own?.needs ?? [];
-  const needs = here(allNeeds.filter(isMyNeedRow));
-  const otherNeeds = here(allNeeds.filter((r) => !isMyNeedRow(r)));
+  const needs = here(own?.needs);
   // In 需要你 for an @ alone (otae-c #1042): its lamp its own, not lit amber.
-  const askedNow = new Set(allNeeds.flatMap((r) => (r.asked ? [r.id] : [])));
+  const askedNow = new Set((own?.needs ?? []).flatMap((r) => (r.asked ? [r.id] : [])));
   const done = here(own?.done);
   const going = here(own?.running);
   const n = (own ? own.asks ?? 0 : loose.length) + needs.length;
   const doneN = done.length;
   const unreadDone = done.filter((s) => unreadOf(s.id) > 0);
   const lit = new Set((own?.running ?? []).flatMap((r) => (r.lamp === "running" ? [r.id] : [])));
-  return { loose, needs, otherNeeds, askedNow, done, going, n, doneN, unreadDone, lit };
+  return { loose, needs, askedNow, done, going, n, doneN, unreadDone, lit };
 }
 
 /** Inbox list body shared between the desktop PopSurface and the mobile bottom Sheet. */
 export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" | "chatCode"> & { close: () => void; sheet?: boolean }) {
-  const { loose, needs, otherNeeds, askedNow, done, going, n, unreadDone, lit } = useInboxData();
+  const { loose, needs, askedNow, done, going, n, unreadDone, lit } = useInboxData();
   const row = (s: Session, asked = false) => <SessionRow key={`in:${s.id}`} s={s} depth={0} flip={`in:${s.id}`} selected={p.selected === s.id} onSelect={p.onSelect} chatCode={p.chatCode} asked={asked} kidsAt={lit.has(s.id)} swipe={!!p.sheet} />;
   const readAll = () => void Promise.all(unreadDone.map((s) => markRead(s.id))).catch((e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
   return (
@@ -1187,8 +1183,6 @@ export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" |
         />
       ))}
       {needs.map((s) => row(s, askedNow.has(s.id)))}
-      {otherNeeds.length > 0 && <InboxPart tone="bg-ink-4" label={t("inbox.needsOther")} />}
-      {otherNeeds.map((s) => row(s, false))}
       {done.length > 0 && (
         <InboxPart
           tone="bg-ink-4"
@@ -1207,7 +1201,7 @@ export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" |
       {done.map((s) => row(s))}
       {going.length > 0 && <InboxPart tone="bg-run" label={t("inbox.running")} />}
       {going.map((s) => row(s))}
-      {!n && !otherNeeds.length && !done.length && !going.length && <p className="m-0 px-2 py-6 text-center text-sm text-ink-4">{t("inbox.empty")}</p>}
+      {!n && !done.length && !going.length && <p className="m-0 px-2 py-6 text-center text-sm text-ink-4">{t("inbox.empty")}</p>}
     </div>
   );
 }

@@ -280,14 +280,6 @@ func waitAnswer(ctx context.Context, address string, d time.Duration) bool {
 	return false
 }
 
-// localBeta says whether this computer's Iridium has Beta 更新 on (config update.beta): the app's
-// own update offers betas then too (kumo, 2026-12-09). Server config is changed from the server's
-// own settings page, never written by the desktop app.
-func localBeta() bool {
-	cfg, err := config.Load(localPath())
-	return err == nil && cfg.Update.Beta
-}
-
 // socketClient asks this computer's Iridium on its socket (sock), the host's own way in.
 func socketClient(sock string, timeout time.Duration) *http.Client {
 	return &http.Client{Timeout: timeout, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {

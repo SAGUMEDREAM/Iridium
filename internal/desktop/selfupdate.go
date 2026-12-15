@@ -22,10 +22,9 @@ import (
 // the Iridiums it is joined to. A newer one is downloaded in the background and waits; restarting
 // puts it in place and starts the app again on it. This computer's Iridium, run by the runtime
 // from the same binary, starts again on it too: the runtime sees its binary replaced
-// (runtime.go). Release builds only, a beta among them (b.1a2b3c4). Betas are offered as
-// this computer's Iridium's switch Beta 更新 says (localBeta; kumo, 2026-12-09): on, one downloaded
-// is put in place at the next launch by itself; off, one downloaded goes, and a beta running goes
-// on to the next stable release.
+// (runtime.go). Published builds only. With the app's Beta switch on, a downloaded beta
+// can be installed at the next launch. Turning it off drops the download and waits for
+// the next stable release.
 
 const (
 	updateEvery = 6 * time.Hour    // looked for this often
@@ -39,13 +38,15 @@ type selfUpdate struct {
 	relaunch func()          // the app started again on the binary on disk
 	onDisk   func() string   // the version of the binary on disk ("": not known)
 	logf     func(string, ...any)
-	beta     func() bool // Beta 更新 on (this computer's Iridium's switch)
+	beta     func() bool
 
-	mu      sync.Mutex
-	st      api.UpdateState
-	disk    string // the binary on disk is this other version (put there by another): only a restart
-	checked time.Time
-	ready   string // the version Prepare downloaded, waiting for a restart
+	mu       sync.Mutex
+	st       api.UpdateState
+	disk     string // the binary on disk is this other version (put there by another): only a restart
+	checked  time.Time
+	checking bool
+	recheck  bool   // coalesce forced checks during a download into one fresh look
+	ready    string // the version Prepare downloaded, waiting for a restart
 	// applying: its restart pressed, the update being put in place (fetched again first where the
 	// one downloaded is gone); failed: why the last one did not (otae-c #1113: pressed, nothing
 	// was seen happen, and nothing said why).
@@ -123,6 +124,28 @@ func (s *selfUpdate) run() {
 // check looks for a newer release (with !force, only if not looked for a little before): none
 // while the binary on disk is already another, which a restart starts.
 func (s *selfUpdate) check(force bool) {
+	s.mu.Lock()
+	if s.checking {
+		s.recheck = s.recheck || force
+		s.mu.Unlock()
+		return
+	}
+	s.checking = true
+	for {
+		s.mu.Unlock()
+		s.checkOnce(force)
+		s.mu.Lock()
+		if !s.recheck {
+			s.checking = false
+			s.mu.Unlock()
+			return
+		}
+		s.recheck = false
+		force = true
+	}
+}
+
+func (s *selfUpdate) checkOnce(force bool) {
 	if v := s.onDisk(); v != "" && v != version.Version {
 		s.mu.Lock()
 		was := s.disk
@@ -146,14 +169,23 @@ func (s *selfUpdate) check(force bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	if !s.beta() {
-		s.up.Discard() // a beta downloaded goes once Beta 更新 is off
+		// Stop offering the discarded beta even if the stable check fails offline.
+		s.mu.Lock()
+		if version.IsBeta(s.ready) {
+			s.ready = ""
+		}
+		s.mu.Unlock()
+		s.up.Discard()
 	}
 	v, err := s.up.Prepare(ctx)
 	if err != nil {
 		s.logf("update: %v", err)
 	}
-	if err == nil && s.beta() {
-		if err := s.up.MarkNext(); err != nil { // put in place at the next launch
+	if err == nil && version.IsBeta(v) {
+		if !s.beta() { // switched off during the download
+			s.up.Discard()
+			v = ""
+		} else if err := s.up.MarkNext(); err != nil { // put in place at the next launch
 			s.logf("update: %v", err)
 		}
 	}

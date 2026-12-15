@@ -6,7 +6,42 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/kumoSleeping/iridium/internal/version"
 )
+
+func TestAppBetaChannel(t *testing.T) {
+	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
+	old := version.Version
+	t.Cleanup(func() { version.Version = old })
+	const server = "https://ir.example"
+	if err := saveConfig(Config{NoServer: true, Servers: []Server{{URL: server}}}); err != nil {
+		t.Fatal(err)
+	}
+	u := &ui{upd: &selfUpdate{onDisk: func() string { return "" }}}
+	check := func(build, choice string, want bool) {
+		t.Helper()
+		version.Version = build
+		if choice != "" {
+			u.message(nil, "ir:beta:"+choice, server, t.Logf)
+		}
+		c, err := loadConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !c.NoServer || c.betaOn() != want || u.hello(c, server)["beta"] != want {
+			t.Fatalf("build %s, choice %q: want beta %v with the local server off, got %+v", build, choice, want, c)
+		}
+	}
+	check("v1.2.3", "", false)
+	check("b.1234567", "", true)
+	check("b.1234567", "off", false)
+	check("v1.2.3", "on", true)
+
+	version.Version = "dev"
+	if _, ok := u.hello(Config{}, server)["beta"]; ok {
+		t.Fatal("source build offered an update channel")
+	}
+}
 
 func TestIsServer(t *testing.T) {
 	c := Config{Servers: []Server{{URL: "https://ir.kumo.ltd"}, {URL: "http://127.0.0.1:7811"}}}

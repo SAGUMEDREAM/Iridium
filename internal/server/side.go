@@ -427,27 +427,19 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 		atMe := mentioned && !a.Everyone
 		myAsk, hasRequest := asked[x.ID]
 		waiting := hasRequest || l == api.StatusWaiting
-		needForMe := x.NeedsTarget(p.member)
-		needMine := needForMe && (len(x.NeedsFor) > 0 || u.Mine || !anothers(x, p, in.byID))
-		needOther := x.Channel && x.Needs != "" && !needForMe
 		switch {
 		case waiting || atMe:
 			r := row(x.ID)
 			r.Asked = waiting
-			r.NeedsMe = needMine
-			r.Mine = atMe || myAsk || workingForMe(x.ID) || needMine
+			r.NeedsMe = x.NeedsTarget(p.member) && (len(x.NeedsFor) > 0 || u.Mine || !anothers(x, p, in.byID))
+			r.Mine = atMe || myAsk || workingForMe(x.ID) || r.NeedsMe
 			needs = append(needs, r)
 		case working[l]:
 			if workingForMe(x.ID) {
 				going = append(going, row(x.ID))
-			} else if needOther {
-				needs = append(needs, row(x.ID))
 			}
 		case u.Mine && u.N > 0:
 			done = append(done, row(x.ID))
-		case needOther:
-			// Visible inside Inbox without amber lamp, badge count, or keeping folded groups open.
-			needs = append(needs, row(x.ID))
 		}
 		if !waiting && !atMe && (mentioned || u.N > 0) && (working[l] || !u.Mine) {
 			out.Unread = append(out.Unread, row(x.ID))

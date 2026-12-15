@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/kumoSleeping/iridium/internal/computer/join"
+	"github.com/kumoSleeping/iridium/internal/version"
 )
 
 // Server is an Iridium the app knows: its page in the window when it is the one shown, this
@@ -74,6 +75,7 @@ type Config struct {
 	// page in it the same (otae-c, 2026-12-07); Lang "": each page its own (the browser's).
 	Fun  bool   `json:"fun,omitempty"`
 	Lang string `json:"lang,omitempty"`
+	Beta *bool  `json:"beta,omitempty"` // nil follows the running build until the user chooses a channel
 	// SidebarW: the pages' sidebar width, the app's alone (otae-c, 2026-12-07: it was each
 	// Iridium's, and changed as one switched); 0: each page its own.
 	SidebarW int `json:"sidebarW,omitempty"`
@@ -97,6 +99,13 @@ type Config struct {
 	MenuBarBadge    string    `json:"menuBarBadge,omitempty"` // "" / "number", "dot", or "off"
 	HubPinned       bool      `json:"hubPinned,omitempty"`
 	Shortcuts       Shortcuts `json:"shortcuts,omitzero"`
+}
+
+func (c Config) betaOn() bool {
+	if c.Beta != nil {
+		return *c.Beta
+	}
+	return version.IsBeta(version.Version)
 }
 
 // Away is an Iridium in a window of its own, where and as large as that window was last.

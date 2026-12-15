@@ -55,7 +55,6 @@ const EN: Record<string, string> = {
   收藏: "Favorites",
   全部: "All",
   等你: "Waiting on you",
-  等他人: "Waiting on others",
   "{who} {text}": "{who} {text}",
   标为已完成: "Mark as done",
   完成: "Done",

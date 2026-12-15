@@ -29,6 +29,8 @@ describe("standalone Hub window (Inbox & Favorites)", () => {
 
     expect(calls).toContain('ir:hub:{"op":"hello"}');
 
+    // Older servers include another person's note in both needs and favorites.
+    const other = { id: "f1", title: "常驻频道", lamp: "idle", needs: "确认部署", needsNames: ["Alice"], updatedAt: 100 };
     await act(async () => {
       tell({
         os: "linux",
@@ -41,7 +43,7 @@ describe("standalone Hub window (Inbox & Favorites)", () => {
             local: true,
             up: true,
             side: {
-              needs: [{ id: "c1", title: "本地审批", lamp: "waiting", asked: true, updatedAt: 200 }],
+              needs: [{ id: "c1", title: "本地审批", lamp: "waiting", asked: true, needs: "确认预算", needsNames: ["Bob"], updatedAt: 200 }],
               done: [{ id: "c2", title: "已完成任务", lamp: "idle", unread: 2, updatedAt: 150 }],
               running: [{ id: "c3", title: "构建中", lamp: "running", updatedAt: 180 }],
               favs: [],
@@ -53,10 +55,10 @@ describe("standalone Hub window (Inbox & Favorites)", () => {
             title: "Beta",
             up: true,
             side: {
-              needs: [{ id: "r1", title: "远端提及", lamp: "idle", at: "me", unread: 1, updatedAt: 250 }],
+              needs: [{ id: "r1", title: "远端提及", lamp: "idle", at: "me", unread: 1, updatedAt: 250 }, other],
               done: [],
               running: [],
-              favs: [{ id: "f1", title: "常驻频道", lamp: "idle", updatedAt: 100 }],
+              favs: [other, { id: "f2", title: "发布", lamp: "waiting", needs: "确认上线", needsNames: ["Carol"], updatedAt: 90 }],
               asks: 2,
             },
           },
@@ -68,6 +70,9 @@ describe("standalone Hub window (Inbox & Favorites)", () => {
     expect(host.textContent).toContain("等你");
     expect(host.textContent).toContain("远端提及");
     expect(host.textContent).toContain("本地审批");
+    expect(host.textContent).toContain("Bob 确认预算");
+    expect(host.textContent).not.toContain(other.title);
+    expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain("4");
     expect(host.textContent).toContain("2 条请求");
     expect(host.textContent).toContain("已完成任务");
     expect(host.textContent).toContain("构建中");
@@ -87,7 +92,10 @@ describe("standalone Hub window (Inbox & Favorites)", () => {
       b.textContent?.includes("收藏"),
     )!;
     await act(async () => favTab.click());
-    expect(host.textContent).toContain("常驻频道");
+    expect(host.textContent).toContain(other.title);
+    expect(host.textContent).toContain("Alice 确认部署");
+    expect(host.textContent).toContain("确认上线");
+    expect(host.textContent).not.toContain("Carol");
 
     // Filter to 此电脑 (which has 0 favorites) -> empty state, no empty section headers.
     const localFilter = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(

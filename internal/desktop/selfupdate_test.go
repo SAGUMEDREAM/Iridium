@@ -111,6 +111,60 @@ func TestSelfUpdate(t *testing.T) {
 	}
 }
 
+// A manual check can still show progress during a download. If the channel changes,
+// check it once more without ever offering the discarded beta for restart.
+func TestSelfUpdateSwitchDuringDownload(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake binary is a shell script")
+	}
+	const bin = "#!/bin/sh\necho iridium b.abcdef1\n"
+	var beta atomic.Bool
+	beta.Store(true)
+	var checks atomic.Int32
+	started, release := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bin" {
+			close(started)
+			select {
+			case <-release:
+			case <-time.After(5 * time.Second):
+				t.Error("manual check blocked on the download")
+			}
+			fmt.Fprint(w, bin)
+			return
+		}
+		checks.Add(1)
+		fmt.Fprintf(w, `{"version":"b.abcdef1","url":"http://%s/bin","sha256":"%x"}`, r.Host, sha256.Sum256([]byte(bin)))
+	}))
+	defer srv.Close()
+	var s *selfUpdate
+	s = newSelfUpdate(update.Options{Source: srv.URL, Current: "v1.2.0", Exe: filepath.Join(t.TempDir(), "iridium"), Beta: beta.Load},
+		true, func() {
+			if v := s.view(); v.Phase == "ready" {
+				t.Errorf("offered beta after switching it off: %+v", v)
+			}
+		}, nil, t.Logf)
+	s.onDisk = func() string { return "" }
+	done := make(chan struct{})
+	go func() { s.check(true); close(done) }()
+	select {
+	case <-started:
+	case <-done:
+		t.Fatal("beta download never started")
+	}
+	s.check(true)
+	beta.Store(false)
+	s.check(true)
+	if v := s.view(); v.Phase != "downloading" {
+		t.Errorf("progress during manual check: %+v", v)
+	}
+	close(release)
+	<-done
+	if v := s.view(); v.Phase != "" || checks.Load() != 2 {
+		t.Fatalf("expected one recheck and no update, got %d checks and %+v", checks.Load(), v)
+	}
+}
+
 func wait(t *testing.T, ok func() bool) {
 	t.Helper()
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {

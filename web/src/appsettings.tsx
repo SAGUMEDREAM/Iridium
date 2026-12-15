@@ -340,6 +340,11 @@ export function AppSettingsPage({
             <WordKey label={t("app.check")} run={() => (setLooking(true), ask("update"))} />
           )}
         </Field>
+        {typeof app.beta === "boolean" && (
+          <Field label={t("settings.beta")}>
+            <Switch label={t("settings.beta")} on={app.beta} onChange={(v) => ask("beta", v ? "on" : "off")} />
+          </Field>
+        )}
       </Block>
 
       <Block title={t("app.shortcuts")}>

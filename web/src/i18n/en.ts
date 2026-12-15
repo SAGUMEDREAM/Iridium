@@ -124,7 +124,6 @@ export const en: Dict = {
   "side.down": "Offline",
   "nav.inbox": "Inbox",
   "inbox.needs": "Waiting on you",
-  "inbox.needsOther": "Waiting on others",
   "inbox.done": "Done",
   "inbox.running": "Running",
   "inbox.read": "Mark done as read",

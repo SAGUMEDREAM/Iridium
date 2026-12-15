@@ -124,7 +124,6 @@ export const zh = {
   "side.down": "离线",
   "nav.inbox": "待办",
   "inbox.needs": "等你",
-  "inbox.needsOther": "等他人",
   "inbox.done": "已完成",
   "inbox.running": "运行中",
   "inbox.read": "已完成的标为已读",

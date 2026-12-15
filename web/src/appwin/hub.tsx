@@ -126,6 +126,7 @@ function HubRow({
   const busy = BUSY.has(row.lamp);
   const done = row.needs && onDone;
   const favorite = kind === "favorites";
+  const myNeed = row.needsMe ?? (favorite && row.lamp === "waiting");
   const fresh = unread > 0 && (!row.quiet || !!row.at) && row.lamp === "idle";
   const last = row.last?.role === "assistant" && row.last.nick ? (
     <>
@@ -181,17 +182,10 @@ function HubRow({
             )}
           >
             {row.needs ? (
-              asked ? (
-                <span className="inline-flex min-w-0 max-w-full items-center gap-1 text-ink-2">
-                  <CornerDownRight size={11} className="shrink-0 text-ink-4" aria-hidden />
-                  <span className="truncate">{row.needs}</span>
-                </span>
-              ) : (
-                <span className="inline-flex min-w-0 max-w-full items-center gap-1">
-                  <CornerDownRight size={11} className="shrink-0 text-ink-4" aria-hidden />
-                  <span className="truncate">{row.needsNames?.length ? w("{who} {text}", { who: row.needsNames.join("、"), text: row.needs }) : row.needs}</span>
-                </span>
-              )
+              <span className={cn("inline-flex min-w-0 max-w-full items-center gap-1", myNeed && "text-ink-2")}>
+                <CornerDownRight size={11} className="shrink-0 text-ink-4" aria-hidden />
+                <span className="truncate">{!myNeed && row.needsNames?.length ? w("{who} {text}", { who: row.needsNames.join("、"), text: row.needs }) : row.needs}</span>
+              </span>
             ) : (
               last || srv.title
             )}
@@ -277,10 +271,9 @@ export function Hub() {
       .flatMap((srv) => (srv.side?.[part] ?? []).map((row) => ({ row, srv })))
       .sort((a, b) => b.row.updatedAt - a.row.updatedAt);
 
+  // Older servers also send notes addressed to other people in side.needs.
   const isMyNeed = (r: SideRow) => !!(r.asked || r.mine || r.at === "me");
-  const allNeeds = collect("needs");
-  const needs = allNeeds.filter((e) => isMyNeed(e.row));
-  const otherNeeds = allNeeds.filter((e) => !isMyNeed(e.row));
+  const needs = collect("needs").filter((e) => isMyNeed(e.row));
   const asks = activeServers.filter((srv) => (srv.side?.asks ?? 0) > 0);
   const done = collect("done");
   const running = collect("running");
@@ -433,7 +426,7 @@ export function Hub() {
 
       <main className="no-bar min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         {tab === "inbox" ? (
-          needs.length === 0 && otherNeeds.length === 0 && asks.length === 0 && done.length === 0 && running.length === 0 ? (
+          needs.length === 0 && asks.length === 0 && done.length === 0 && running.length === 0 ? (
             <p className="m-0 py-14 text-center text-sm text-ink-4">{w("暂无待办")}</p>
           ) : (
             <div role="tree" aria-label={w("待办")} className="flex flex-col">
@@ -469,20 +462,6 @@ export function Hub() {
                   </span>
                   <Lamp status="waiting" />
                 </button>
-              ))}
-
-              {otherNeeds.length > 0 && <SectionHead tone="bg-ink-4" label={w("等他人")} />}
-              {otherNeeds.map((e) => (
-                <HubRow
-                  key={`need-other:${e.srv.url}#${e.row.id}`}
-                  row={e.row}
-                  srv={e.srv}
-                  kind="inbox"
-                  now={now}
-                  asked={false}
-                  onDone={e.row.needs ? () => markDone(e.srv, e.row) : undefined}
-                  onContextMenu={openMenu(e, "inbox")}
-                />
               ))}
 
               {done.length > 0 && (
