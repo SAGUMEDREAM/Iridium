@@ -43,7 +43,8 @@ import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credential
 import { adminBash, canUseAll, isComputer, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
-import { setTint, TINT_HUES, type Tint, useTint } from "./tint";
+import { setTint, type Tint, useTint } from "./tint";
+import { ColorDots } from "./colors";
 import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
 import { AuthenticatorFold, AuthenticatorState, DevicesCount, DevicesFold, devicesQ } from "./devices";
@@ -608,20 +609,15 @@ function Group({ first, title, open = true, onToggle, children }: { first?: bool
   );
 }
 
-/** 颜色 (tint.ts): 黑白, 流动, then each fixed colour as a small round swatch, the one chosen lifted. */
+/** 颜色 (tint.ts): 黑白 or 流动 (Pills), else a colour chosen as a tag's is (ColorDots: the presets
+ *  and the wheel); pressing the chosen one again goes back to 黑白. */
 function TintPicker() {
   const tint = useTint();
-  const names = ["looks.tintCoral", "looks.tintOrange", "looks.tintGold", "looks.tintTeal", "looks.tintBlue", "looks.tintViolet", "looks.tintRose"] as const;
+  const fixed = tint !== "ink" && tint !== "wave" ? tint : undefined;
   return (
-    <span className="flex flex-wrap items-center justify-end gap-1">
-      <Pills label={t("looks.tint")} value={typeof tint === "number" ? "" : tint} onChange={(v) => setTint(v as Tint)} options={[{ value: "ink", label: t("looks.tintInk") }, { value: "wave", label: t("looks.tintWave") }]} />
-      {TINT_HUES.map((h, i) => (
-        <Tip key={h} label={t(names[i]!)}>
-          <button type="button" aria-label={t(names[i]!)} aria-pressed={tint === h} onClick={() => setTint(h)} className={cn("g-press grid size-7 place-items-center rounded-full", tint === h && "g-picked")}>
-            <span aria-hidden className="size-4 rounded-full" style={{ background: `linear-gradient(135deg, oklch(0.72 0.1 ${h}), oklch(0.6 0.11 ${h - 8}))` }} />
-          </button>
-        </Tip>
-      ))}
+    <span className="flex flex-col items-end gap-1.5">
+      <Pills label={t("looks.tint")} value={fixed ? "" : tint} onChange={(v) => setTint(v as Tint)} options={[{ value: "ink", label: t("looks.tintInk") }, { value: "wave", label: t("looks.tintWave") }]} />
+      <ColorDots value={fixed} onChange={(c) => setTint(c || "ink")} />
     </span>
   );
 }

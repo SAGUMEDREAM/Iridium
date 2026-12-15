@@ -29,3 +29,6 @@ export function checkInk(hex: string) {
   const [r, g, b] = toRGB(hex).map((v) => (v <= 10 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18 ? "#090909" : "#fff";
 }
+
+/** What stands on colour c (a check, a key's glyph): dark on the light presets and light HEX, else white. */
+export const inkOn = (c: Color) => (c.startsWith("#") ? checkInk(c) : c === "yellow" || c === "orange" ? "#111" : "white");

@@ -37,15 +37,12 @@
   --wave-on: oklch(0.16 0 0);
 }
 :root[data-tint="fixed"] :is([data-sky], [data-mobile-dock], [data-phone-handle]) {
-  --wave-a: oklch(0.72 0.1 var(--tint-h) / 0.9);
-  --wave-b: oklch(0.8 0.08 calc(var(--tint-h) + 14) / 0.9);
-  --wave-deep: oklch(0.6 0.11 calc(var(--tint-h) - 8) / 0.9);
-  --wave-on: oklch(1 0 0);
-}
-:root[data-theme="dark"][data-tint="fixed"] :is([data-sky], [data-mobile-dock], [data-phone-handle]) {
-  --wave-a: oklch(0.76 0.1 var(--tint-h) / 0.88);
-  --wave-b: oklch(0.82 0.08 calc(var(--tint-h) + 14) / 0.88);
-  --wave-deep: oklch(0.62 0.11 calc(var(--tint-h) - 8) / 0.88);
+  /* The chosen colour (a tag's: --tag-* already fitted to the theme), a shade lighter and darker,
+     a tenth see-through. */
+  --wave-a: color-mix(in oklch, color-mix(in oklch, var(--tint) 86%, white) 90%, transparent);
+  --wave-b: color-mix(in oklch, color-mix(in oklch, var(--tint) 70%, white) 90%, transparent);
+  --wave-deep: color-mix(in oklch, color-mix(in oklch, var(--tint) 86%, black) 90%, transparent);
+  --wave-on: var(--tint-on);
 }
 
 :root {
