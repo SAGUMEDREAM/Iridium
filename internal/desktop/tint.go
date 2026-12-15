@@ -1,0 +1,129 @@
+package desktop
+
+import (
+	"math"
+	"regexp"
+	"sync/atomic"
+	"time"
+
+	mui "github.com/egoist/mygo/ui"
+)
+
+// 颜色 (web/src/tint.ts; kumo #301, #307): the rail's picked keys and its Iridium shown are drawn
+// as the phone's dock key and the sheet's grip are (kumo #327): a 135° gradient from --wave-a to
+// --wave-deep, --wave-on on it (web/src/mobiledock.tsx, web/src/styles.css). The page's choice is
+// the app's (Config.Tint), told to every page as 风味装饰 is (setLook).
+
+// validTint: "" or "ink" 黑白, "wave" 流动, a tag's preset, "#rrggbb".
+func validTint(s string) bool {
+	_, preset := tagColors[s]
+	return s == "" || s == "ink" || s == "wave" || preset || hexColor.MatchString(s)
+}
+
+var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// tagColors are web/src/styles.css's --tag-*, oklch, day and night.
+var tagColors = map[string][2][3]float32{
+	"red":    {{0.63, 0.2, 25}, {0.68, 0.19, 25}},
+	"orange": {{0.7, 0.17, 55}, {0.74, 0.16, 55}},
+	"yellow": {{0.8, 0.15, 90}, {0.83, 0.14, 90}},
+	"green":  {{0.66, 0.16, 150}, {0.72, 0.15, 150}},
+	"blue":   {{0.62, 0.16, 250}, {0.68, 0.14, 250}},
+	"purple": {{0.6, 0.17, 305}, {0.68, 0.15, 305}},
+}
+
+// tintKey is what tint draws a picked key in at now: the gradient's ends and what stands on it.
+func tintKey(tint string, dark bool, now time.Time) (from, to, on mui.Color) {
+	switch {
+	case tint == "wave":
+		h := float32(waveHue(float64(now.UnixMilli()) / 1000))
+		if dark {
+			return mui.Oklch(0.78, 0.08, h), mui.Oklch(0.58, 0.1, h), mui.Hex("#ffffff")
+		}
+		return mui.Oklch(0.76, 0.08, h), mui.Oklch(0.56, 0.1, h), mui.Hex("#ffffff")
+	case tint == "" || tint == "ink" || !validTint(tint):
+		if dark {
+			return mui.Oklch(0.96, 0, 0), mui.Oklch(0.84, 0, 0), mui.Oklch(0.16, 0, 0)
+		}
+		return mui.Oklch(0.3, 0, 0), mui.Oklch(0.16, 0, 0), mui.Oklch(1, 0, 0)
+	}
+	// One colour: a shade lighter and darker, a tenth see-through.
+	var base mui.Color
+	if t, ok := tagColors[tint]; ok {
+		l := t[0]
+		if dark {
+			l = t[1]
+		}
+		base = mui.Oklch(l[0], l[1], l[2])
+	} else {
+		base = mui.Hex(tint)
+	}
+	return base.MixOklab(mui.Hex("#ffffff"), 0.14).Alpha(0.9), base.MixOklab(mui.Hex("#000000"), 0.14).Alpha(0.9), inkOn(tint)
+}
+
+// inkOn is what stands on tint (web/src/tagcolor.ts inkOn): dark on the light presets and a light
+// HEX, else white.
+func inkOn(tint string) mui.Color {
+	if len(tint) == 7 && tint[0] == '#' {
+		c := mui.Hex(tint)
+		lin := func(v uint8) float64 {
+			x := float64(v) / 255
+			if x <= 10.0/255 {
+				return x / 12.92
+			}
+			return math.Pow((x+0.055)/1.055, 2.4)
+		}
+		if 0.2126*lin(c.R)+0.7152*lin(c.G)+0.0722*lin(c.B) > 0.18 {
+			return mui.Hex("#090909")
+		}
+		return mui.Hex("#ffffff")
+	}
+	if tint == "yellow" || tint == "orange" {
+		return mui.Hex("#111111")
+	}
+	return mui.Hex("#ffffff")
+}
+
+// waveHue is web/src/wavehue.ts's: the hue at t (s), held a while on each of teal, blue,
+// lavender, rose, peach and back, drifting a little, then over to the next, eased.
+func waveHue(t float64) float64 {
+	hues := []float64{200, 238, 285, 335, 410}
+	round := append(append([]float64{}, hues...), 335, 285, 238)
+	const hold, move = 16.0, 7.0
+	all := hold + move
+	n := math.Floor(t / all)
+	u := t/all - n
+	i := (int(n)%len(round) + len(round)) % len(round)
+	a, b := round[i], round[(i+1)%len(round)]
+	k := max(0, min(1, (u*all-hold)/move))
+	e := k * k * (3 - 2*k)
+	return a + (b-a)*(0.1*u+0.9*e)
+}
+
+// waving: the rail is drawn again each second while 颜色 is 流动 (waveRail).
+var waving atomic.Bool
+
+// waveRail draws the rails again each second while 颜色 is 流动, its hue drifting as the pages'.
+func (u *ui) waveRail() {
+	if !waving.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer waving.Store(false)
+		for range time.Tick(time.Second) {
+			if c, _ := loadConfig(); c.Tint != "wave" {
+				return
+			}
+			u.railRefresh()
+		}
+	}()
+}
+
+// railTinted draws el, a picked key or the plate of the Iridium shown, in r's 颜色 (railPicked's
+// hairline and shadow kept), and gives what stands on it.
+func railTinted(el mui.Element, r *railState) mui.Color {
+	railPickedSurface(el, r.pal)
+	from, to, on := tintKey(r.tint, r.pal.dark, time.Now())
+	el.Gradient(from, to, 135)
+	return on
+}

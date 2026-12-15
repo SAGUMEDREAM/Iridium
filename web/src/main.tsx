@@ -9,6 +9,7 @@ import { LocalLogin } from "./locallogin";
 import { applyChatSizes } from "./chat/size";
 import { restore, watch } from "./device/first";
 import { restoreFaceShapes } from "./faceshape";
+import { restoreTint } from "./tint";
 import { restoreFun } from "./fun";
 import { langNow } from "./i18n";
 import { watchInstall } from "./install";
@@ -21,6 +22,7 @@ watchUpgrade();
 // What the page had before a load for a new build, put back as it is drawn (keepover.ts).
 watchOver();
 restoreFun();
+restoreTint();
 restoreFaceShapes();
 watchInstall();
 applyChatSizes();

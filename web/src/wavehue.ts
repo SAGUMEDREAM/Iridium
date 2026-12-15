@@ -1,3 +1,4 @@
+import { onTint, tintNow } from "./tint";
 /** The line's soft hues (oklch), ping-ponging across teal, blue, lavender, rose, peach
  *  so no step passes through green (kumo, 2026-12-07: 不要绿). */
 const HUES = [200, 238, 285, 335, 410];
@@ -25,6 +26,7 @@ export const liveWaveHue = (nowMs = Date.now(), offsetSec = START_OFFSET_SEC): n
 // across the entire document. Desktop chats have no wave surface or timer.
 const surfaces = new Set<HTMLElement>();
 let timer: ReturnType<typeof setInterval> | undefined;
+let offTint: (() => void) | undefined;
 
 function paint() {
   const hue = liveWaveHue().toFixed(2);
@@ -33,7 +35,7 @@ function paint() {
 
 function visibility() {
   clearInterval(timer);
-  if (document.hidden || !surfaces.size) return;
+  if (document.hidden || !surfaces.size || tintNow() !== "wave") return;
   paint();
   timer = setInterval(paint, 110);
 }
@@ -44,6 +46,7 @@ export function waveTint(surface: HTMLElement | null) {
   surfaces.add(surface);
   if (surfaces.size === 1) {
     document.addEventListener("visibilitychange", visibility);
+    offTint = onTint(visibility);
     visibility();
   } else {
     surface.style.setProperty("--wave-h", liveWaveHue().toFixed(2));
@@ -52,6 +55,7 @@ export function waveTint(surface: HTMLElement | null) {
     surfaces.delete(surface);
     if (!surfaces.size) {
       document.removeEventListener("visibilitychange", visibility);
+      offTint?.();
       clearInterval(timer);
     }
   };

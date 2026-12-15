@@ -14,7 +14,7 @@ import { colorsOf, NO_GUILDS, useGuilds, type FolderColors } from "./guilds";
 import { t } from "./i18n";
 import { patchSessions } from "./pending";
 import { useRowField, useCarriedPick } from "./store";
-import { checkInk, COLORS, colorVar, isPreset } from "./tagcolor";
+import { COLORS, colorVar, inkOn, isPreset } from "./tagcolor";
 import { errText, toast } from "./toast";
 import { cn } from "./ui";
 import { isAgent, localSession, recordID, recordOf } from "./who";
@@ -50,7 +50,7 @@ const DOT_KEY = "group/tag relative grid min-w-0 flex-1 cursor-pointer place-ite
 
 function Dot({ color, selected, small }: { color?: string; selected: boolean; small?: boolean }) {
   const fill = color ? colorVar(color) : spectrum;
-  const ink = color?.startsWith("#") ? checkInk(color) : color === "yellow" || color === "orange" ? "#111" : "white";
+  const ink = color ? inkOn(color) : "white";
   return (
     <span
       aria-hidden

@@ -31,7 +31,7 @@ import { agentsAhead } from "./agentsopen";
 import { WinKeys } from "./appkey";
 import { AppServerDetail, AppSettingsPage } from "./appsettings";
 import { accessQ, HostRoster, LinkRoster, linkAccessQ, MachineRoster } from "./machineroster";
-import { ask, onAppSettingsOpen, takeAppSettingsTarget, tellFun, useApp } from "./irapp";
+import { ask, onAppSettingsOpen, takeAppSettingsTarget, tellFun, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { api } from "./api/client";
 import type { Agent, AgentQuota, App, Computer, ExecAgent, Joined, Login, MachineGrant, Need, PendingInvite, SecretInfo, ServerLink } from "./api/types.gen";
@@ -43,6 +43,8 @@ import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credential
 import { adminBash, canUseAll, isComputer, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
+import { setTint, type Tint, useTint } from "./tint";
+import { ColorDots } from "./colors";
 import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
 import { AuthenticatorFold, AuthenticatorState, DevicesCount, DevicesFold, devicesQ } from "./devices";
@@ -607,6 +609,19 @@ function Group({ first, title, open = true, onToggle, children }: { first?: bool
   );
 }
 
+/** 颜色 (tint.ts): 黑白 or 流动 (Pills), else a colour chosen as a tag's is (ColorDots: the presets
+ *  and the wheel); pressing the chosen one again goes back to 黑白. */
+function TintPicker() {
+  const tint = useTint();
+  const fixed = tint !== "ink" && tint !== "wave" ? tint : undefined;
+  return (
+    <span className="flex flex-col items-end gap-1.5">
+      <Pills label={t("looks.tint")} value={fixed ? "" : tint} onChange={(v) => (setTint(v as Tint), tellTint(v))} options={[{ value: "ink", label: t("looks.tintInk") }, { value: "wave", label: t("looks.tintWave") }]} />
+      <ColorDots value={fixed} onChange={(c) => (setTint(c || "ink"), tellTint(c || "ink"))} />
+    </span>
+  );
+}
+
 /** 外观: what this page looks like, kept on this device (the small panel's order). */
 function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemePref) => void }) {
   const lang = useLang();
@@ -621,6 +636,9 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
         </Field>
         <Field label={t("me.fun")}>
           <Switch on={fun} onChange={(v) => (setFun(v), tellFun(v))} label={t("me.fun")} />
+        </Field>
+        <Field label={t("looks.tint")}>
+          <TintPicker />
         </Field>
         <Field label={t("me.lang")}>
           <LangSwitch lang={lang} />

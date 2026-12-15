@@ -75,6 +75,9 @@ type Config struct {
 	// page in it the same (otae-c, 2026-12-07); Lang "": each page its own (the browser's).
 	Fun  bool   `json:"fun,omitempty"`
 	Lang string `json:"lang,omitempty"`
+	// Tint: 颜色 (web/src/tint.ts), the app's as Fun is, its rail's picked keys drawn in it
+	// (tint.go): "ink" 黑白, "wave" 流动, a tag's colour; "": never chosen, each page its own.
+	Tint string `json:"tint,omitempty"`
 	Beta *bool  `json:"beta,omitempty"` // nil follows the running build until the user chooses a channel
 	// SidebarW: the pages' sidebar width, the app's alone (otae-c, 2026-12-07: it was each
 	// Iridium's, and changed as one switched); 0: each page its own.
