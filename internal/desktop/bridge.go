@@ -110,7 +110,9 @@ func ownPage(origin string) bool {
 // shim is the preload of every window: window._wails.invoke over mygo's bound method, messages
 // queued till mygo's bridge is there, and the event the pages wait for (wails:runtime-config-ready)
 // once the page has loaded. Only "ir:" messages go: Wails's own (wails:drag) are mygo's CSS here
-// (data-app-drag, chrome.go).
+// (data-app-drag, chrome.go). Ctrl and the wheel zoom as 设置's 缩放 does (ir:zoom, kept, every
+// page): WebView2 zoomed the one page by itself, the setting not changed (kumo #426); a step per
+// notch, a trackpad's small deltas summed.
 var shim = `(function(){
 if(window._wails)return;
 var q=[],c=[];
@@ -118,6 +120,7 @@ function flush(){var g=window.mygo;if(!g||!g.call)return false;while(q.length){g
 function wait(){if(!flush())setTimeout(wait,50)}
 window._wails={invoke:function(m){m=String(m);if(m.indexOf("ir:")!==0)return;q.push(m);wait()}};
 window._irAppCall=function(m){var a=Array.prototype.slice.call(arguments,1);return new Promise(function(y,n){c.push({m:String(m),a:a,y:y,n:n});wait()})};
+var zw=0;window.addEventListener("wheel",function(e){if(!e.ctrlKey||e.metaKey)return;e.preventDefault();e.stopPropagation();zw+=e.deltaMode?e.deltaY*40:e.deltaY;if(Math.abs(zw)<50)return;window._wails.invoke("ir:zoom:"+(zw<0?"in":"out"));zw=0},{passive:false,capture:true});
 function fire(){window.dispatchEvent(new Event("wails:runtime-config-ready"))}
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",fire);else fire();
 })();` + css(`[data-app-drag]{--app-region:drag}`)

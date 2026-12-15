@@ -73,11 +73,7 @@ export function WinKeys({ className }: { className?: string }) {
   // keeps its own frame, and would take a press for nothing.
   if (!app?.os) return null;
   const keys = chrome?.keys ?? "right";
-  if (keys !== "right" && keys !== "close") {
-    // A Mac's own at the window's top right (the rail at its left, the portrait layout): their room.
-    const room = chrome?.right ?? 0;
-    return room > 0 ? <span data-win-keys="" aria-hidden className="shrink-0" style={{ width: room }} /> : <span data-win-keys="" hidden />;
-  }
+  if (keys !== "right" && keys !== "close") return <span data-win-keys="" hidden />;
   return (
     <WinKeyPair
       mac={app.os === "darwin"}

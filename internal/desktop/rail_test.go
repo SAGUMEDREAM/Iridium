@@ -123,9 +123,9 @@ func TestRailAt(t *testing.T) {
 	}
 }
 
-// Where a window's keys are (kumo #185): as the system has them, but at the other side from a rail
-// at the left or the right in the portrait layout; the rail hidden, its key at the top left; at
-// the top and hidden in the portrait layout, that key and close alone.
+// Where a window's keys are (kumo #185): as the system has them, a Mac's at its top left in the
+// portrait layout too (kumo #427); the rail hidden, its key at the top left; at the top and hidden
+// in the portrait layout, that key and close alone.
 func TestChromeFor(t *testing.T) {
 	type c = winChrome
 	for _, x := range []struct {
@@ -134,11 +134,11 @@ func TestChromeFor(t *testing.T) {
 		want             winChrome
 	}{
 		{"darwin", "left", false, false, c{Lights: 3}},
-		{"darwin", "left", false, true, c{Lights: 3, OverPage: true, Right: true}},
+		{"darwin", "left", false, true, c{Lights: 3}},
 		{"darwin", "top", false, false, c{Lights: 3}},
 		{"darwin", "top", false, true, c{Lights: 3}},
 		{"darwin", "left", true, false, c{Lights: 3, OverPage: true, Expand: true}},
-		{"darwin", "left", true, true, c{Lights: 3, OverPage: true, Right: true, Expand: true}},
+		{"darwin", "left", true, true, c{Lights: 3, OverPage: true, Expand: true}},
 		{"darwin", "top", true, false, c{Lights: 3, OverPage: true, Expand: true}},
 		{"darwin", "top", true, true, c{Lights: 1, OverPage: true, Expand: true}},
 		{"windows", "left", false, false, c{Keys: "right"}},

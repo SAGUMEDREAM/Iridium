@@ -245,7 +245,6 @@ window.addEventListener("ir-app", (e) => {
     chrome = {
       keys: typeof ch.keys === "string" ? ch.keys : "right",
       inset: typeof ch.inset === "number" ? ch.inset : 0,
-      right: typeof ch.right === "number" ? ch.right : 0,
     };
     for (const f of told) f();
     return;
@@ -371,9 +370,9 @@ export function onAppTheme(fn: (pref: "auto" | "light" | "dark") => void): () =>
 }
 
 /** Where the page's own window keys go (right, close: close alone at the right, "": none, the
- *  window's own are the system's), and the room at its top bar's left end (inset) and right end
- *  (right) the window's own take over it (CSS pixels): internal/desktop/chrome.go pageChrome. */
-export type AppChrome = { keys: string; inset: number; right?: number };
+ *  window's own are the system's), and the room at its top bar's left end (inset) the window's own
+ *  take over it (CSS pixels): internal/desktop/chrome.go pageChrome. */
+export type AppChrome = { keys: string; inset: number };
 let chrome: AppChrome | null = null;
 /** The window's keys as the app tells them; null: an app of before (keys at the right). */
 export const useChrome = () =>

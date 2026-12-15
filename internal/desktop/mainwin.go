@@ -56,10 +56,8 @@ type mainWin struct {
 	told    pageChrome
 	toldAny bool
 	lights  int
-	// handle: its NSWindow (a Mac); lightsRight: its own buttons put at its top right (main
-	// thread).
-	handle      uintptr
-	lightsRight bool
+	// handle: its NSWindow (a Mac; main thread).
+	handle uintptr
 }
 
 // mainDraw is what the main window draws, set on the main thread (win.Update).

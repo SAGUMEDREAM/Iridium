@@ -57,10 +57,6 @@ test("a Mac's own over the page: their room kept at the left", async () => {
   expect(await draw("darwin", { keys: "", inset: 68 })).toMatchObject({ left: 0, right: 0, inset: "68px" });
 });
 
-test("a Mac's own at the window's top right: their room kept at the right", async () => {
-  expect(await draw("darwin", { keys: "", inset: 0, right: 68 })).toMatchObject({ left: 0, right: 0, marked: true, room: "68px" });
-});
-
 test("the rail at the top hidden in the portrait layout: close alone, the rail's key's room", async () => {
   expect(await draw("linux", { keys: "close", inset: 48 })).toMatchObject({ left: 0, right: 1, inset: "48px" });
 });

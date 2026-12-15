@@ -40,10 +40,6 @@ func bareOn(goos string, o mygo.WindowOptions) mygo.WindowOptions {
 // or close alone, as winChrome has them.
 func lit(o mygo.WindowOptions) mygo.WindowOptions { return litOn(runtime.GOOS, o) }
 
-// lightsX is the close button's frame from the window's left edge in a plain title bar (7), and
-// its zoom button's from the right as they stand there (placeLights).
-const lightsX = 7.0
-
 func litOn(goos string, o mygo.WindowOptions) mygo.WindowOptions {
 	o = bareOn(goos, o)
 	if goos == "darwin" {
@@ -55,14 +51,12 @@ func litOn(goos string, o mygo.WindowOptions) mygo.WindowOptions {
 }
 
 // winChrome is where a window's keys are, as its rail is (kumo #185): as the system has them (a
-// Mac's own three at its top left, over the rail; elsewhere the page's at its top right), but in
-// the portrait layout with the rail at the left, at the window's top right (a Mac's own moved
-// there). The rail hidden, the key that brings it back is at the window's top left; at the top
+// Mac's own three at its top left, over the rail, in the portrait layout too: never moved to the
+// right, kumo #427; elsewhere the page's at its top right). The rail hidden, the key that brings it back is at the window's top left; at the top
 // and hidden in the portrait layout, the window's top has that key and close alone.
 type winChrome struct {
 	Lights   int    // a Mac's own buttons shown: 3, 1 (close alone), 0
 	OverPage bool   // they stand over the page, not over the rail
-	Right    bool   // they stand at the window's top right (over the page)
 	Keys     string // the page's own: right, close (close alone, at the right), "" none
 	Expand   bool   // the rail hidden: the key bringing it back, at the window's top left
 }
@@ -79,8 +73,6 @@ func chromeFor(goos, at string, hidden, portrait bool) winChrome {
 	}
 	ch := winChrome{Expand: hidden}
 	switch {
-	case mac && portrait && at == "left":
-		ch.Lights, ch.OverPage, ch.Right = 3, true, true
 	case mac:
 		ch.Lights, ch.OverPage = 3, hidden
 	default:
@@ -109,12 +101,11 @@ func lightsRoom(n int, b mui.TitleBar) float32 {
 }
 
 // pageChrome is what a page is told of its window's keys: where its own go (keys: right, close,
-// "" none) and the room at its top bar's left end and right end the window's own take over
-// it (inset, right; CSS pixels).
+// "" none) and the room at its top bar's left end the window's own take over it (inset; CSS
+// pixels).
 type pageChrome struct {
 	Keys  string  `json:"keys"`
 	Inset float32 `json:"inset"`
-	Right float32 `json:"right"`
 }
 
 // tellChrome tells p its window's keys as they are now (pageChrome), if it is in a window with a
