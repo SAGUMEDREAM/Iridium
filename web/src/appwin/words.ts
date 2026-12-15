@@ -64,7 +64,6 @@ const EN: Record<string, string> = {
   全部标为已读: "Mark all read",
   标为已读: "Mark as read",
   打开: "Open",
-  在新窗口打开: "Open in a new window",
   取消收藏: "Remove from favorites",
   暂无待办: "Nothing needs you",
   暂无收藏: "No favorites yet",

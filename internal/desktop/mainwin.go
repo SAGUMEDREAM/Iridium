@@ -98,30 +98,21 @@ func (u *ui) mainWindow() *mainWin {
 	return u.newMain(f)
 }
 
-// openWindow opens another window on address, at link ("": its first page), its top left at at
-// (on the screen; nil: a little off the one used last), as large as that one: an icon dragged
-// out of the rail (railIcon), a chat's 在新窗口打开 in the hub.
-func (u *ui) openWindow(address, link string, at *mygo.Point) {
+// openWindow opens another window on address, its top left at at (on the screen), as large as the
+// one used last: an icon dragged out of the rail and let go there (railIcon), the only way to
+// another window (kumo #229).
+func (u *ui) openWindow(address string, at mygo.Point) {
 	f := defaultFrame
 	u.mu.Lock()
 	front := u.main
 	u.mu.Unlock()
 	if front != nil {
-		x, y := front.win.Position()
 		f.W, f.H = front.win.Size()
-		f.X, f.Y = x+28, y+28
 	}
-	if at != nil {
-		f.X, f.Y = at.X, at.Y
+	f.X, f.Y = at.X, at.Y
+	if m := u.newMain(f); m != nil {
+		u.switchToIn(m, address, address+"/")
 	}
-	m := u.newMain(f)
-	if m == nil {
-		return
-	}
-	if link == "" {
-		link = address + "/"
-	}
-	u.switchToIn(m, address, link)
 }
 
 // newMain makes a window with a rail (made the one used last), at f.

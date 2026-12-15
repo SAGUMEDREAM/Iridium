@@ -807,7 +807,7 @@ func (m *mainWin) tearOut(u *ui, address string, at mui.Point) {
 	go func() {
 		b := m.win.ContentBounds()
 		p := mygo.Point{X: b.X + int(at.X) - int(railW)/2, Y: b.Y + int(at.Y) - railSlot/2}
-		u.openWindow(address, "", &p)
+		u.openWindow(address, p)
 	}()
 }
 

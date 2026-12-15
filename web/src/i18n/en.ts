@@ -214,7 +214,6 @@ export const en: Dict = {
   "menu.unfavoriteAll": "Remove all favorites",
   "menu.unfavoriteAllSure": "Remove all?",
   "menu.openHere": "Open",
-  "menu.openWindow": "Open in new window",
   "menu.markDone": "Mark as done",
   "menu.markRead": "Mark as read",
   "menu.allRead": "Mark all read",
