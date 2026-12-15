@@ -5,7 +5,7 @@ import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { ArrowLeft, BarChart3, Ellipsis, Gamepad2, House, IdCard, Settings } from "lucide-react";
 import { memo, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { AppKey, WinKeys } from "../appkey";
+import { AppKey, AppLead, WinKeys } from "../appkey";
 import { chatOf } from "../chats";
 import type { Session } from "../api/types.gen";
 import { useHostAccess } from "../data";
@@ -154,6 +154,9 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
     <header data-app-drag className="glass absolute inset-x-0 top-0 z-20 shadow-[0_0.5px_0_var(--edge)]">
       <div className={cn("flex h-12 items-center pointer-coarse:h-13", onSheet ? "gap-0.5 px-1.5" : "gap-1 pr-2 pl-2")}>
         <div className={cn("flex min-w-0 flex-1 items-center", onSheet ? "gap-1" : "gap-2.5 pl-2")}>
+          {/* At the window's left edge (a phone's, the sidebar shut): what of the window stands
+              over it in the app (appkey.tsx AppLead). */}
+          {(onSheet || onSide) && <AppLead />}
           {onBack && (
             <button type="button" aria-label={t("nav.back")} onClick={onBack} className="g-press -ml-1 grid size-8 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink pointer-coarse:size-10">
               <ArrowLeft size={17} />

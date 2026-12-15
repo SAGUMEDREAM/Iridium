@@ -238,13 +238,3 @@ func TestWindowKeys(t *testing.T) {
 		}
 	}
 }
-
-// Told to its pages: their window's keys are a Mac's own (lit).
-func TestHelloLights(t *testing.T) {
-	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
-	u := &ui{}
-	c := Config{Servers: []Server{{URL: "https://a.example"}}}
-	if got := u.hello(c, "https://a.example")["lights"]; got != lightsOn {
-		t.Fatalf("lights: %v", got)
-	}
-}

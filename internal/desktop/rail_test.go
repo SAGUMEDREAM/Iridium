@@ -14,7 +14,7 @@ import (
 func railTester(m *mainWin, u *ui, items ...railItem) *mui.Tester {
 	r := &railState{items: items, pal: railDay, zoom: 1}
 	return mui.NewTester(func(c *mui.Context) {
-		mui.Row(c).Fill().Children(func() { m.railView(c, u, r) })
+		mui.Row(c).Fill().Children(func() { m.railView(c, u, r, false) })
 	}, 400, 600)
 }
 
@@ -112,5 +112,90 @@ func TestRailAt(t *testing.T) {
 				t.Fatalf("top: %+v %+v", a, b)
 			}
 		}
+	}
+}
+
+// Where a window's keys are (kumo #185): as the system has them, but at the other side from a rail
+// at the left or the right in the portrait layout; the rail hidden, its key at the top left; at
+// the top and hidden in the portrait layout, that key and close alone.
+func TestChromeFor(t *testing.T) {
+	type c = winChrome
+	for _, x := range []struct {
+		goos, at         string
+		hidden, portrait bool
+		want             winChrome
+	}{
+		{"darwin", "left", false, false, c{Lights: 3}},
+		{"darwin", "left", false, true, c{Keys: "right"}},
+		{"darwin", "right", false, false, c{Lights: 3, OverPage: true}},
+		{"darwin", "right", false, true, c{Lights: 3, OverPage: true}},
+		{"darwin", "top", false, false, c{Lights: 3}},
+		{"darwin", "top", false, true, c{Lights: 3}},
+		{"darwin", "left", true, false, c{Lights: 3, OverPage: true, Expand: true}},
+		{"darwin", "left", true, true, c{Keys: "right", Expand: true}},
+		{"darwin", "top", true, false, c{Lights: 3, OverPage: true, Expand: true}},
+		{"darwin", "top", true, true, c{Lights: 1, OverPage: true, Expand: true}},
+		{"windows", "left", false, false, c{Keys: "right"}},
+		{"windows", "left", false, true, c{Keys: "right"}},
+		{"windows", "right", false, false, c{Keys: "right"}},
+		{"windows", "right", false, true, c{Keys: "left"}},
+		{"windows", "top", false, true, c{Keys: "right"}},
+		{"linux", "right", true, true, c{Keys: "left", Expand: true}},
+		{"linux", "top", true, false, c{Keys: "right", Expand: true}},
+		{"linux", "top", true, true, c{Keys: "close", Expand: true}},
+	} {
+		if got := chromeFor(x.goos, x.at, x.hidden, x.portrait); got != x.want {
+			t.Errorf("%s rail %s hidden %v portrait %v: %+v, want %+v", x.goos, x.at, x.hidden, x.portrait, got, x.want)
+		}
+	}
+	// web/src/ui.tsx PHONE.
+	for _, x := range []struct {
+		w, h float32
+		want bool
+	}{{519, 300, true}, {520, 300, false}, {700, 900, true}, {700, 800, false}, {768, 2000, false}} {
+		if got := portrait(x.w, x.h); got != x.want {
+			t.Errorf("portrait %v×%v: %v", x.w, x.h, got)
+		}
+	}
+	if lightsRoom(3, mui.TitleBar{}) != 0 || lightsRoom(3, mui.TitleBar{Left: 61}) != 68 || lightsRoom(1, mui.TitleBar{Left: 61}) != 28 {
+		t.Error("lights' room")
+	}
+}
+
+// A window tells its pages where their keys go and the room at their top bar's left end; the rail
+// hidden, its key stands there instead of the rail.
+func TestRailHiddenAndChrome(t *testing.T) {
+	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
+	u := &ui{}
+	items := []railItem{{url: "https://a.example", label: "a", letter: "A", loggedIn: true}}
+	draw := func(at string, hidden bool, w, h int) (*mainWin, *mui.Tester) {
+		m := &mainWin{panes: map[string]*pane{}}
+		m.draw = mainDraw{zoom: 1, rail: &railState{at: at, hidden: hidden, pal: railDay, zoom: 1, items: items}}
+		tt := mui.NewTester(func(c *mui.Context) { m.drawIn(c, u) }, w, h)
+		tt.Frame()
+		return m, tt
+	}
+	m, tt := draw("left", true, 1000, 700)
+	if _, ok := tt.Find("a"); ok {
+		t.Fatal("hidden: its icons drawn")
+	}
+	key, ok := tt.Find(say("展开服务器栏"))
+	if !ok || key.X > 20 || key.Y > 20 {
+		t.Fatalf("hidden: its key %+v %v", key, ok)
+	}
+	if m.told != (pageChrome{Keys: "right", Inset: 48}) {
+		t.Fatalf("hidden: told %+v", m.told)
+	}
+	m, tt = draw("left", false, 1000, 700)
+	if _, ok := tt.Find(say("展开服务器栏")); ok {
+		t.Fatal("shown: the key to bring it back")
+	}
+	if m.told != (pageChrome{Keys: "right"}) {
+		t.Fatalf("shown: told %+v", m.told)
+	}
+	// Narrow, the rail at the right: the page's keys at its left.
+	m, _ = draw("right", false, 420, 800)
+	if m.told != (pageChrome{Keys: "left"}) {
+		t.Fatalf("portrait, rail right: told %+v", m.told)
 	}
 }

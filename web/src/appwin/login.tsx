@@ -34,7 +34,6 @@ type Server = {
 };
 type State = {
   os?: string; // the app's system: darwin, windows, linux
-  lights?: boolean; // the window's keys are a Mac's own, at its top left (chrome.go lit): none here
   servers: Server[];
   hideLocal?: boolean; // 此电脑 hidden in the rail
   update?: string; // the app's update ready, for a restart (selfupdate.go); "": none
@@ -90,6 +89,9 @@ export function Login() {
   const [st, setSt] = useState<State | null>(null);
   const [part, setPart] = useState<Part | null>(partOf(location.hash.replace(/^#/, "")));
   const [full, setFull] = useState(false); // the window maximised or full screen
+  // Where the window's keys go and the room its own take at the top bar's left end
+  // (internal/desktop/chrome.go pageChrome); null: an app of before (the keys at the right).
+  const [chrome, setChrome] = useState<{ keys: string; inset: number } | null>(null);
   const [busy, setBusy] = useState(""); // a server being logged in to; "+" one typed; "local"
   const [stage, setStage] = useState<Stage>("asked");
   const [note, setNote] = useState<Note | null>(null);
@@ -98,6 +100,9 @@ export function Login() {
     const stop = onAnswer((d) => {
       followTheme(d);
       if (typeof d.max === "boolean") setFull(d.max);
+      const ch = d.chrome as { keys?: unknown; inset?: unknown } | undefined;
+      if (ch && typeof ch === "object")
+        setChrome({ keys: typeof ch.keys === "string" ? ch.keys : "right", inset: typeof ch.inset === "number" ? ch.inset : 0 });
       if (typeof d.view === "string") {
         const p = partOf(d.view);
         if (p) (setNote(null), setPart(p));
@@ -155,28 +160,40 @@ export function Login() {
     if (!ask("ir:login:" + to)) (setBusy(""), setNote({ text: w("无法连接应用"), error: true }));
   };
 
+  // The window's keys at side, as the app has them (keys: right, left, close alone, "" none).
+  const keysAt = (side: "left" | "right") => {
+    const keys = chrome?.keys ?? "right";
+    if (keys !== side && !(keys === "close" && side === "right")) return null;
+    return (
+      <WinKeyPair
+        mac={st?.os === "darwin"}
+        full={full}
+        closeOnly={keys === "close"}
+        ask={(v) => ask("ir:win:" + v)}
+        labels={{
+          min: w("最小化"),
+          max: w("最大化"),
+          restore: w("还原"),
+          full: w("全屏"),
+          unfull: w("退出全屏"),
+          close: w("关闭"),
+        }}
+      />
+    );
+  };
+
   return (
     <div className="h-full bg-paper text-ink select-none [&_*:focus-visible]:outline-none">
       <header
         data-app-drag
         className="fixed inset-x-0 top-0 z-10 flex h-12 items-center gap-1.5 bg-paper pr-2 pl-4 text-sm font-semibold tracking-tight"
       >
+        {!!chrome?.inset && <span aria-hidden className="shrink-0" style={{ width: chrome.inset }} />}
+        {keysAt("left")}
         {part === "who" && <IrMark size={15} className="text-ink" />}
         <span className="flex-1">{part === "who" ? "Iridium" : part === "add" ? w("添加服务器") : ""}</span>
         {st && <UpdateKey st={st} />}
-        {!st?.lights && <WinKeyPair
-          mac={st?.os === "darwin"}
-          full={full}
-          ask={(v) => ask("ir:win:" + v)}
-          labels={{
-            min: w("最小化"),
-            max: w("最大化"),
-            restore: w("还原"),
-            full: w("全屏"),
-            unfull: w("退出全屏"),
-            close: w("关闭"),
-          }}
-        />}
+        {keysAt("right")}
       </header>
       <main
         className={cn(

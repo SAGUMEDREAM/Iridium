@@ -97,6 +97,7 @@ type Config struct {
 	MenuBarBadge    string    `json:"menuBarBadge,omitempty"` // "" / "number", "dot", or "off"
 	RailTilt        string    `json:"railTilt,omitempty"`     // left, straight, right (default)
 	RailAt          string    `json:"railAt,omitempty"`       // where the rail is: left (""), right, top
+	RailHidden      bool      `json:"railHidden,omitempty"`   // the rail put away, a key at the window's top left to bring it back
 	HubPinned       bool      `json:"hubPinned,omitempty"`
 	Shortcuts       Shortcuts `json:"shortcuts,omitzero"`
 	// RailMixed: the rail is the list in its order, this computer's where it was added or dragged

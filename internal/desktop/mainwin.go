@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -48,6 +49,12 @@ type mainWin struct {
 	editing atomic.Bool
 	// torn: an icon let go outside the window, in tests (tearOut); nil: another window opens.
 	torn func(address string, at mui.Point)
+	// told: what its pages were told of its keys (pageChrome; toldMu's), toldAny once told.
+	// lights: a Mac's own buttons as last shown (winChrome; main thread), 3 as it is made.
+	toldMu  sync.Mutex
+	told    pageChrome
+	toldAny bool
+	lights  int
 }
 
 // mainDraw is what the main window draws, set on the main thread (win.Update).
@@ -115,7 +122,7 @@ func (u *ui) openWindow(address, link string, at *mygo.Point) {
 // newMain makes a window with a rail (made the one used last), at f.
 func (u *ui) newMain(f Frame) *mainWin {
 	c, _ := loadConfig()
-	m := &mainWin{panes: map[string]*pane{}}
+	m := &mainWin{panes: map[string]*pane{}, lights: 3}
 	opts := lit(mygo.WindowOptions{
 		Title: "Iridium", Width: f.W, Height: f.H, X: f.X, Y: f.Y, MinWidth: 420, MinHeight: 480,
 		Content: m.content(u),

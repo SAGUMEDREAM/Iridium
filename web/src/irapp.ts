@@ -64,7 +64,6 @@ export type AppState = {
   title?: string; // this Iridium's name in the app (its windows' titles); "": Iridium
   os?: string; // the app's system: darwin, windows, linux
   rail?: boolean; // the app's own key is its window's rail (internal/desktop/rail.go): none here
-  lights?: boolean; // the window's keys are a Mac's own, at its top left (internal/desktop/chrome.go lit): none here
   error?: string; // what the last ask came to
   notice?: string;
   code?: string; // a browser login's code to check
@@ -236,6 +235,14 @@ window.addEventListener("ir-app", (e) => {
     });
     return;
   }
+  // Where the window's keys are, and the room its own take at the top bar's left end
+  // (internal/desktop/chrome.go winChrome, kumo #185): told as the window's rail or size changes.
+  const ch = (d as { chrome?: Partial<AppChrome> }).chrome;
+  if (ch && typeof ch === "object") {
+    chrome = { keys: typeof ch.keys === "string" ? ch.keys : "right", inset: typeof ch.inset === "number" ? ch.inset : 0 };
+    for (const f of told) f();
+    return;
+  }
   // The window maximised or not (chrome.go followMax): its key's look alone.
   if (typeof d.max === "boolean") {
     max = d.max;
@@ -344,6 +351,19 @@ export function onAppTheme(fn: (pref: "auto" | "light" | "dark") => void): () =>
   themed.add(fn);
   return () => void themed.delete(fn);
 }
+
+/** Where the page's own window keys go (right, left, close: close alone at the right, "": none, the
+ *  window's own are the system's), and the room at its top bar's left end the window's own take
+ *  over it (CSS pixels): internal/desktop/chrome.go pageChrome. */
+export type AppChrome = { keys: string; inset: number };
+let chrome: AppChrome | null = null;
+/** The window's keys as the app tells them; null: an app of before (keys at the right). */
+export const useChrome = () =>
+  useSyncExternalStore(
+    (f) => (told.add(f), () => void told.delete(f)),
+    () => chrome,
+    () => null,
+  );
 
 let max = false;
 /** Is the window maximised? */

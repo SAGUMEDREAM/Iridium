@@ -601,6 +601,7 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		// arg: what the page can do ("joincode" from every Iridium since v0.2.96; one before it
 		// paired by a card there, set here, none is left).
 		reply(p, u.hello(c, server))
+		u.tellChrome(p)
 		u.settingsGreeted(p, server)
 	case "joincode":
 		// The page, logged in there, got its login a join code (POST internal/computers/code):
@@ -803,6 +804,7 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 	case "hello":
 		c, _ := loadConfig()
 		reply(p, state(c))
+		u.tellChrome(p)
 		go u.upd.check(false)
 		go func() {
 			if c, changed := refreshFaces(c); changed {
@@ -977,8 +979,7 @@ func (u *ui) pageState(c Config) map[string]any {
 		}
 		list = append(list, e)
 	}
-	// lights: the main window's keys are a Mac's own (chrome.go lit), this page's top bar has none.
-	return u.upd.view().fields(map[string]any{"os": runtime.GOOS, "lights": lightsOn, "servers": list, "current": c.current(), "theme": c.Theme, "hasLocal": c.local() != nil,
+	return u.upd.view().fields(map[string]any{"os": runtime.GOOS, "servers": list, "current": c.current(), "theme": c.Theme, "hasLocal": c.local() != nil,
 		"server": c.serverOn(), "hideLocal": c.HideLocal, "hideDock": c.HideDock, "dnd": c.DoNotDisturb,
 		"shortcuts": c.Shortcuts.effective(), "hostName": join.MachineName(),
 		"fun": c.Fun, "lang": c.Lang, "zoom": zoomOf(c), "version": version.Short(version.Version)})
@@ -1052,9 +1053,6 @@ func (u *ui) hello(c Config, server string) map[string]any {
 		"title": title, "os": runtime.GOOS,
 		// The app's own key is the rail's (mainwin.go): the page draws none (web/src/appkey.tsx).
 		"rail": true,
-		// The window's keys are a Mac's own (chrome.go lit): the page draws none (WinKeys). Its
-		// page in the main window; one in a window of its own still draws them.
-		"lights": lightsOn,
 	}
 	if version.Tagged() {
 		out["beta"] = c.betaOn()

@@ -39,7 +39,7 @@ import { saveAsRole } from "./roles";
 import { canUseAll, canUseHost, useApps, useMachines, useMe, useSaidLine, useHostAccess, useUpdate } from "./data";
 import { jeb } from "./fun";
 import { agentName, ago, Avatar, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needForMe, own, sessionStatusText, statusText, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, MENU_ROW, PopSurface } from "./ui";
-import { AppName } from "./appkey";
+import { AppLead, AppName } from "./appkey";
 import { change, clearChannelNeed, isMaking, MAKING, moveChannel, patchSessions, wasFlip } from "./pending";
 import { clearFavorites, inOpenFavorites, isFavorite, keepFavoriteRows, keptFavoriteRow, placeFavorite, setFavorite, setFavoritesColor, setFavoritesName, useFavorites, useFavoritesColor, useFavoritesName } from "./favorites";
 import { listFromDevice } from "./device/first";
@@ -811,6 +811,8 @@ export function Sidebar(p: Props) {
   // On a phone no head of its own: its keys stand by the sheet's tabs (app.tsx, pager.tsx).
   const head = !p.phone && (
     <div data-app-drag className="flex h-12 shrink-0 items-center gap-0.5 px-2">
+      {/* In the app, what of the window stands over its left end (appkey.tsx AppLead). */}
+      <AppLead />
       {/* The name at the left, the keys at the right (the user, 2026-11-06); no switch of machines
           (the user, 2026-11-10: a group at another is listed as a session is opened there). */}
       <div className="flex min-w-0 flex-1 items-center gap-2 pl-2">
