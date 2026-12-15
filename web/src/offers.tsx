@@ -6,7 +6,8 @@
 // guest's picker, none at first; docs/link.md "共享"). The other Iridium's name there too (useLinkName).
 import { useState } from "react";
 import type { Agent, LinkScope, ServerLinkOffer } from "./api/types.gen";
-import { useAgents } from "./data";
+import { useAgents, useApps } from "./data";
+import { planName, useQuota } from "./quota";
 import { t } from "./i18n";
 import { Unfold } from "./rows";
 import { badName } from "./toast";
@@ -50,39 +51,60 @@ export function useLinkName(hint: string, box: string) {
   return { name: name.trim(), input, said, refused };
 }
 
-/** Shared vertical Agent rows used for both editable outgoing Link offers and read-only
- *  incoming Link offers so top and bottom blocks use the exact same visual component. */
+/** What a card says of a kind besides its name: its version, its plan (only where known). */
+export type AgentAbout = (a: Agent) => { version?: string; plan?: string };
+
+/** The kinds as cards in one row, sideways where they do not fit (kumo, 2026-12-15): each its mark,
+ *  its name (an ellipsis where long), its version under it, its plan at the top right where the
+ *  data has one. onToggle: picked by pressing, the one picked white and lifted (g-picked) with a
+ *  check, the others only fainter (as Pills); none: read-only, each drawn as picked. The same cards
+ *  where a Link is made, where it is set and where another's is shown. */
 export function AgentOfferRows({
   agents,
   selected,
   onToggle,
+  about,
 }: {
   agents: readonly Agent[];
   selected?: readonly Agent[];
   onToggle?: (a: Agent) => void;
+  about?: AgentAbout;
 }) {
   if (!agents.length) {
-    return <div className="flex h-9 items-center text-sm text-ink-3">{t("manage.none")}</div>;
+    return <div className="flex h-9 items-center px-2.5 text-sm text-ink-3">{t("manage.none")}</div>;
   }
   return (
-    <div className="flex flex-col text-sm">
+    <div
+      className="no-bar -mx-1 flex gap-1.5 overflow-x-auto overscroll-x-contain px-3.5 py-1.5"
+      onWheel={(e) => {
+        if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY;
+      }}
+    >
       {agents.map((a) => {
         const lit = onToggle ? !!selected?.includes(a) : true;
+        const { version, plan } = about?.(a) ?? {};
         const body = (
           <>
-            <span className={cn("grid w-5 shrink-0 place-items-center transition-[opacity,filter] duration-(--dur-2)", !lit && "opacity-35 grayscale")}>
-              <Logo agent={a} size={15} />
+            <span className="flex min-w-0 items-center gap-2">
+              <span className={cn("grid shrink-0 transition-[opacity,filter] duration-(--dur-2)", !lit && "opacity-40 grayscale")}>
+                <Logo agent={a} size={18} />
+              </span>
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{agentName(a)}</span>
+              {plan && <span className="g-tag shrink-0 rounded-sm px-1 text-[10.5px] leading-4 font-normal text-ink-3">{plan}</span>}
             </span>
-            <span className={cn("min-w-0 flex-1 truncate transition-colors duration-(--dur-2)", lit ? "text-ink" : "text-ink-3")}>{agentName(a)}</span>
-            {onToggle && <span className="grid size-4 shrink-0 place-items-center text-ink">{lit && <Check size={15} />}</span>}
+            <span className="flex h-4 items-center gap-1 pl-6.5 font-mono text-[11px] text-ink-3 tabular-nums">
+              <span className="min-w-0 flex-1 truncate">{version}</span>
+              {onToggle && lit && <Check size={13} className="shrink-0 text-ink" aria-hidden />}
+            </span>
           </>
         );
+        const card = cn("flex w-44 shrink-0 flex-col gap-1 rounded-lg px-3 py-2.5 text-left transition-colors duration-(--dur-2)", lit ? "g-picked text-ink" : "text-ink-3");
         return onToggle ? (
-          <button key={a} type="button" role="checkbox" aria-checked={lit} onClick={() => onToggle(a)} className="no-ring flex h-9 items-center gap-2 rounded-md text-left pointer-coarse:h-11">
+          <button key={a} type="button" role="checkbox" aria-checked={lit} aria-label={agentName(a)} onClick={() => onToggle(a)} className={cn("g-press", card, !lit && "hover:text-ink-2")}>
             {body}
           </button>
         ) : (
-          <div key={a} className="flex h-9 items-center gap-2 rounded-md pointer-coarse:h-11">
+          <div key={a} className={card}>
             {body}
           </div>
         );
@@ -91,9 +113,20 @@ export function AgentOfferRows({
   );
 }
 
+/** What the cards say of this Iridium's kinds: the version its computer reports, the plan its quota
+ *  read says (Claude, Antigravity). */
+export function useAgentAbout(): AgentAbout {
+  const host = (useApps().data?.apps ?? []).find((x) => x.host)?.computer?.agents;
+  const quota = useQuota();
+  return (a) => {
+    const plan = planName(quota?.agents.find((x) => x.agent === a && (x.plan || x.planType)));
+    return { version: host?.find((x) => x.agent === a)?.version, ...(plan ? { plan } : {}) };
+  };
+}
+
 /** The kinds of agent here that may be offered, those chosen as a Link's offers, and their rows;
  *  the folder groups chosen to share, and their picker (a field's line of its own). */
-export function useOffers(scope?: LinkScope, save?: (offers:ServerLinkOffer[])=>void) {
+export function useOffers(scope?: LinkScope, save?: (offers:ServerLinkOffer[])=>void, about?: AgentAbout) {
   const [groups, setGroups] = useState<number[]>(scope?.groups ?? []);
   const kinds = (useAgents().data ?? []).filter((x) => !x.missing).map((x) => x.agent);
   const [draft, setOn] = useState<Agent[]>(() => scope?.offered?.flatMap(o => o.agent ? [o.agent] : []) ?? []);
@@ -104,7 +137,7 @@ export function useOffers(scope?: LinkScope, save?: (offers:ServerLinkOffer[])=>
    else setOn(v=>v.includes(a)?v.filter(x=>x!==a):[...v,a]);
   };
   const chosen: ServerLinkOffer[] = kinds.filter((k) => on.includes(k)).map((a) => ({ login: a, agent: a }));
-  const rows = <AgentOfferRows agents={kinds} selected={on} onToggle={flip} />;
+  const rows = <AgentOfferRows agents={kinds} selected={on} onToggle={flip} about={about} />;
   const picker = <GroupPicker picked={groups} set={setGroups} />;
-  return { chosen, groups, rows, picker };
+  return { chosen, groups, rows, picker, count: on.length, of: kinds.length };
 }

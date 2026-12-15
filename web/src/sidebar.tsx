@@ -1459,8 +1459,9 @@ export function Row({ depth, flip, chevron, expanded, prepare, lead, icon, label
   );
 }
 
-/** A sidebar "... N more" / "Show less" row; right-click or long-press offers Expand all when hidden rows remain. */
-function MoreRow({ depth, flip, expanded, prepare, onClick, onExpandAll, label, end }: { depth: number; flip: string; expanded?: boolean; prepare?: () => void; onClick: () => void; onExpandAll?: () => void; label: ReactNode; end?: ReactNode }) {
+/** A sidebar "... N more" / "Show less" row; right-click or long-press offers Expand all when hidden rows remain.
+ *  bare: in a settings list (its rows' faces' column: the dots where the faces are). */
+export function MoreRow({ depth, flip, expanded, prepare, onClick, onExpandAll, label, end, bare }: { depth: number; flip: string; expanded?: boolean; prepare?: () => void; onClick: () => void; onExpandAll?: () => void; label: ReactNode; end?: ReactNode; bare?: boolean }) {
   const [at, setAt] = useMenuAt();
   const menuEver = useEver(at !== null);
   const anchor = usePointAnchor(at);
@@ -1488,6 +1489,8 @@ function MoreRow({ depth, flip, expanded, prepare, onClick, onExpandAll, label, 
         label={label}
         end={end}
         extra={extra}
+        bare={bare}
+        face={bare}
       />
       {menuEver && onExpandAll && (
         <Menu.Root open={at !== null} onOpenChange={(o) => !o && setAt(null)}>

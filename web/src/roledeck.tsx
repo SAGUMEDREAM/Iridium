@@ -25,6 +25,7 @@ export const LIFT_UNDER =
 /** The cards' heading and filters: kept at the top, the cards scrolling under it. */
 export function DeckHeading({
   label,
+  title,
   count,
   filters,
   value,
@@ -32,6 +33,8 @@ export function DeckHeading({
   actions,
 }: {
   label: string;
+  /** Drawn in the label's place (a node's face and name), the label still what it is read as. */
+  title?: ReactNode;
   count: number;
   filters: { key: string; label: string; icon?: ReactNode }[];
   value: string;
@@ -51,7 +54,7 @@ export function DeckHeading({
   return (
     <div className="role-heading flex min-h-10 items-center gap-2 px-4 @[520px]:gap-4 @[520px]:px-6">
       <h3 className="m-0 flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[14px] font-semibold @[520px]:text-[15px]">
-        {label}
+        {title ?? label}
         <span className="text-xs font-normal text-ink-3 tabular-nums">{count}</span>
       </h3>
       <div

@@ -7,13 +7,17 @@ import { cn, popupPortal, MENU_ROW } from "./ui";
 
 const SelectPortal = popupPortal(Select.Portal);
 
+/** A choice's key: the one picked and a chevron, lifted under the pointer and while open (the
+ *  roster's tier key is drawn the same). */
+export const CHOOSE_KEY = "g-press flex h-7 max-w-48 min-w-0 cursor-default items-center gap-1 rounded-md pr-1.5 pl-2.5 text-sm outline-none hover:g-picked disabled:opacity-40 data-popup-open:g-picked";
+
 /** A choice of a few, our own popup rather than the system's (the user, 2026-11-06): the key shows
  *  the one picked; its list unfolds under it, frosted like the menus, each its label and a faint
  *  hint, a check by the one picked. */
 export function Choose({ value, options, onChange, label, disabled, className }: { value: string; options: { value: string; label: ReactNode; hint?: ReactNode; disabled?: boolean }[]; onChange: (v: string) => void; label: string; disabled?: boolean; className?: string }) {
   return (
     <Select.Root value={value} onValueChange={(v) => v !== null && onChange(v as string)} items={options.map((o) => ({ value: o.value, label: o.label }))} disabled={disabled}>
-      <Select.Trigger aria-label={label} className={cn("g-press flex h-7 max-w-48 min-w-0 cursor-default items-center gap-1 rounded-md pr-1.5 pl-2.5 text-sm outline-none hover:g-picked disabled:opacity-40 data-popup-open:g-picked", className)}>
+      <Select.Trigger aria-label={label} className={cn(CHOOSE_KEY, className)}>
         <Select.Value className="min-w-0 truncate" />
         <Select.Icon className="shrink-0 text-ink-3">
           <ChevronDown size={14} />

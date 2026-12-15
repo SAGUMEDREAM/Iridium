@@ -1,12 +1,11 @@
-// 公网访问: host-level public access configuration, shown and actionable only when accessing
-// this machine directly (local loopback / own address, or private LAN before public origin is on).
-// External logins arriving via public.origin never see or call it.
+// 公网访问: host-level public access configuration, for an admin by this machine's own way in, the
+// host's Master and an Admin[Bash]; through the public address, all but turning it off.
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Check, ChevronRight, Cloud, ExternalLink, Globe, KeyRound, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { api } from "./api/client";
 import { useQuery } from "./api/query";
-import type { PublicState, PublicStep } from "./api/types.gen";
+import type { Me, PublicState, PublicStep } from "./api/types.gen";
 import { useMe } from "./data";
 import { t, useLang } from "./i18n";
 type TextKey = Parameters<typeof t>[0];
@@ -19,10 +18,14 @@ import { cn, CopyKey } from "./ui";
 
 export const publicQ = { queryKey: ["public"] as const, queryFn: api.publicState, staleTime: 60_000 };
 
-/** The public address's state: direct local/LAN host admins only. */
+/** Who sees 公网访问: an admin by this machine's own way in, the host's Master, an Admin[Bash]
+ *  (kumo, 2026-12-15: through the public address too). */
+export const seesPublic = (me?: Me | null) => !!me && ((!!me.local && !!me.admin) || !!me.master || (!!me.admin && !!me.bash));
+
+/** The public address's state, for those who see it (seesPublic). */
 export function usePublic(): PublicState | undefined {
   const me = useMe().data;
-  const may = !!me?.local && !!me?.admin;
+  const may = seesPublic(me);
   const carried = useCarried<PublicState>(may ? "public" : null);
   const q = useQuery({ ...publicQ, enabled: may && carried === undefined });
   return may ? (carried ?? q.data ?? undefined) : undefined;
@@ -230,7 +233,8 @@ export function PublicAccessView() {
             {error}
           </p>
         )}
-        <SureFoot label={t("public.turnOff")} sure={t("public.confirmOff")} run={() => void apply(api.publicOff)} />
+        {/* Through the public address itself it is not turned off: greyed, there (kumo, 2026-12-15). */}
+        <SureFoot label={t("public.turnOff")} sure={t("public.confirmOff")} run={() => void apply(api.publicOff)} disabled={!!st.viaPublic} />
       </div>
     );
   }

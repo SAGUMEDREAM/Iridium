@@ -8,7 +8,7 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
 import { useState } from "react";
 import { api, missing, queryClient } from "./api/client";
-import type { Agent, AgentInfo, Me, Model, Role } from "./api/types.gen";
+import type { Agent, AgentInfo, App, Me, Model, Role } from "./api/types.gen";
 import { choicesQ, HERE, type At } from "./chat/choices";
 import { t } from "./i18n";
 import { zh, type Key } from "./i18n/zh";
@@ -115,6 +115,8 @@ export function rolesBoardAhead() {
   void import("./manage").catch(() => {});
   void import("./roleboard").catch(() => {});
   const me = queryClient.getQueryData<Me>(["me"]);
+  // The linked Iridiums' blocks of the settings' 角色, stacked under this one's.
+  for (const p of rolePeers(queryClient.getQueryData<{ apps?: App[] }>(["apps"])?.apps ?? [])) void queryClient.prefetchQuery(farRolesQ(p.id, undefined, getCarried<number>("roles") ?? 0));
   if (!canUseAll(me) && !(me?.guilds?.length)) return;
   prefetchRoles();
   void queryClient.prefetchQuery(hostPersonasQ);
@@ -127,6 +129,11 @@ export function rolesBoardAhead() {
     () => {},
   );
 }
+
+/** The linked Iridiums whose roles show here (the settings' 角色): those sharing agents here or
+ *  letting this one's logins change or use theirs. */
+export const rolePeers = (apps: readonly App[]) =>
+  apps.filter((a) => a.type === "iridium" && a.far && (!!a.shares?.length || !!a.linkGrant?.admin || !!a.linkGrant?.all || !!a.linkGrant?.bash));
 
 /** What a start as a role takes for that one session: its model ("" or none: the role's), preset
  *  and the key it starts with pressed (attach: a button's id) (none: the role's; "": the agent's

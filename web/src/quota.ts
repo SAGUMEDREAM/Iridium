@@ -151,3 +151,9 @@ export function windowName(agent: Agent, w: QuotaWindow): string {
   if (agent === "agy" && w.model) return `${w.model} ${base}`;
   return `${agentName(agent)} ${base}${w.model ? ` ${w.model}` : ""}`;
 }
+
+/** An agent's plan as its quota read says it (Claude, Antigravity), in a word: Max, Pro; none known, "". */
+export const planName = (q?: { plan?: string; planType?: string }) => {
+  const p = (q?.planType || q?.plan || "").trim();
+  return p ? p.charAt(0).toUpperCase() + p.slice(1) : "";
+};

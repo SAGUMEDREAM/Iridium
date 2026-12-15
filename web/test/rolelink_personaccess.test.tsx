@@ -6,7 +6,7 @@ import { api, queryClient } from "../src/api/client";
 import type { Me, MemberCard, Role } from "../src/api/types.gen";
 import { PersonCard } from "../src/chat/channel/person";
 import { t } from "../src/i18n";
-import { linkAccessQ, MachineRoster } from "../src/machineroster";
+import { HostRoster, linkAccessQ } from "../src/machineroster";
 import { SettingsWindow } from "../src/manage";
 import { RoleBoard } from "../src/roleboard";
 import { showRole } from "../src/rolesopen";
@@ -141,27 +141,20 @@ test("Settings Members and LoginDetail use immediate-apply AccessPopover includi
   await act(async () => localAdminItem.click());
   expect(setAccess).toHaveBeenCalledWith("host", "home/u1", { admin: true, bash: false, all: true });
 
-  // Switch to Otae Link tab and grant discovered peer user via popover with no Save button.
-  const otaePill = [...el.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent?.trim() === "Otae")!;
-  await act(async () => otaePill.click());
-
+  // The Otae Link's block, stacked under this Iridium's: grant a peer login following 全体成员.
   expect(el.textContent).toContain(t("link.peerEveryone", { node: "Otae" }));
-  expect(el.textContent).toContain(t("link.authorizedMembers"));
-  expect(el.textContent).toContain(t("link.otherPeerMembers"));
   expect(el.textContent).toContain("otae");
   expect(el.textContent).toContain("rin");
   expect(el.textContent).not.toContain("·");
 
-  const rinBtn = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((b) => b.textContent?.includes("rin") && b.textContent?.includes(t("link.grantMember")))!;
+  const rinBtn = keyOf(el, "rin", t("link.inheritsRule"));
   await act(async () => rinBtn.click());
 
   const adminBashItem = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes("Admin[Bash]"))!;
   await act(async () => adminBashItem.click());
   expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/rin", { admin: true, bash: true, all: true });
 
-  // Switch back to Local, open sora's LoginDetail, and appoint Master directly from AccessPopover.
-  const localPill = [...el.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent?.trim() === t("role.local"))!;
-  await act(async () => localPill.click());
+  // Open sora's LoginDetail, and appoint Master directly from AccessPopover.
   const soraRow = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((b) => b.textContent?.includes("sora"))!;
   await act(async () => soraRow.click());
 
@@ -171,6 +164,12 @@ test("Settings Members and LoginDetail use immediate-apply AccessPopover includi
   await act(async () => masterItem.click());
   expect(setMaster).toHaveBeenCalledWith("host", "home/u1");
 });
+
+/** The tier key on the row that names who (and says what, if given). */
+function keyOf(el: HTMLElement, who: string, says?: string) {
+  const row = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((r) => r.textContent?.includes(who) && (!says || r.querySelector("button")?.textContent === says))!;
+  return row.querySelector<HTMLButtonElement>("button")!;
+}
 
 async function pressTrigger(el: HTMLElement, pointerType: "mouse" | "touch") {
   await act(async () => {
@@ -225,18 +224,11 @@ for (const pointerType of ["mouse", "touch"] as const) {
     await assertToggle(soraTierBtn);
     expect(el.textContent).toContain("Master");
 
-    // 2. LinkRoster: discovered peer "单独授权", authorized peer row, and wildcard button.
-    const otaePill = [...el.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent?.trim() === "Otae")!;
-    await act(async () => otaePill.click());
-
-    const rinRow = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((b) => b.textContent?.includes("rin") && b.textContent?.includes(t("link.grantMember")))!;
-    await assertToggle(rinRow);
-
-    const otaeRow = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((b) => b.textContent?.includes("otae") && b.textContent?.includes("Admin"))!;
-    await assertToggle(otaeRow);
-
-    const wildBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "User")!;
-    await assertToggle(wildBtn);
+    // 2. LinkRoster (the Link's block, stacked): a peer login following 全体成员, one given a tier,
+    // and the wildcard row: the same tier key on each.
+    await assertToggle(keyOf(el, "rin", t("link.inheritsRule")));
+    await assertToggle(keyOf(el, "otae", "Admin"));
+    await assertToggle(keyOf(el, t("link.peerEveryone", { node: "Otae" })));
 
     // 2b. LinkRoster manual add trigger button toggles cleanly.
     const addBtn = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((b) => b.textContent?.includes(t("machines.addUser")))!;
@@ -250,17 +242,14 @@ for (const pointerType of ["mouse", "touch"] as const) {
     await assertToggle(manualGrantBtn);
 
     // 3. LoginDetail LoginAccess Field toggles cleanly.
-    const localPill = [...el.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent?.trim() === t("role.local"))!;
-    await act(async () => localPill.click());
     const soraRow = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((b) => b.textContent?.includes("sora"))!;
     await act(async () => soraRow.click());
     const detailTierBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")) && b.textContent?.includes("User"))!;
     await assertToggle(detailTierBtn);
 
-    // 4. MachineRoster host member row toggles cleanly.
-    const hostRoster = await draw(<MachineRoster machine="host" />);
-    const hostRowBtn = [...hostRoster.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("sora") && b.textContent?.includes("User"))!;
-    await assertToggle(hostRowBtn);
+    // 4. The host roster's member row toggles cleanly.
+    const hostRoster = await draw(<HostRoster />);
+    await assertToggle(keyOf(hostRoster, "sora", "User"));
 
     expect(setAccess).not.toHaveBeenCalled();
     expect(revokeAccess).not.toHaveBeenCalled();
