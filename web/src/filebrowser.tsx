@@ -5,7 +5,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
 import { type UseQueryResult } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
-import { ArrowLeft, Check, ChevronRight, Copy, Download, ExternalLink, Eye, FileText, Folder, FolderOpen, Group, House, Link2, FolderPlus, LoaderCircle, Plus, RefreshCw, SquareTerminal } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, Copy, Download, ExternalLink, Eye, FileText, Folder, FolderOpen, Group, House, Link2, FolderPlus, LoaderCircle, Plus, RefreshCw } from "lucide-react";
 import { lazy, memo, Suspense, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FileBrowserHandle } from "./filebrowser-trigger";
 import { makeGroup } from "./guilds";
@@ -25,7 +25,7 @@ import { NodeGroupMark } from "./nodebadge";
 import { MenuItems, type MenuItem } from "./sidebar";
 import { errText, toast } from "./toast";
 import { mayShell, openShell, termAhead } from "./tty/open";
-import { cn, IconKey, PHONE, Spinner, Tip, useLongPress, useMedia, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
+import { cn, IconKey, PHONE, Spinner, TerminalIcon, Tip, useLongPress, useMedia, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
 import { useRowHeight, useViewport, virtualRows } from "./virtual";
 
 const preview = () => import("./chat/preview");
@@ -340,7 +340,7 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
                       onClick={() => void openShell(machine, nativeAt(computer, dir))}
                       className="g-press grid size-9 place-items-center rounded-full border border-edge bg-paper text-ink-2 shadow-lg hover:text-ink disabled:opacity-40 pointer-coarse:size-11"
                     >
-                      <SquareTerminal size={16} />
+                      <TerminalIcon size={16} />
                     </Close>
                   </Tip>
                 )}

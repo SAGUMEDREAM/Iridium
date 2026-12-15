@@ -14,7 +14,7 @@ import { VersionKey } from "./home/version";
 import { t, useLang } from "./i18n";
 import { reduced } from "./motion";
 import { mayShell, termAhead } from "./tty/open";
-import { AGENTS, Bars, cn, Logo } from "./ui";
+import { AGENTS, Bars, cn, Logo, TerminalIcon } from "./ui";
 import { usageAhead } from "./usage";
 
 /** Shared data hook for the Home capsule and MobileCapsule so shell/guest/version/quota state is
@@ -135,14 +135,7 @@ export function CompactQuota({ wins, small = true }: { wins: readonly HomeWindow
   );
 }
 
-/** The terminal's picture: a prompt, ">_", drawn to match Folder and Gauge in weight and size. */
-export const DockPromptIcon = ({ big }: { big?: boolean }) => (
-  <svg viewBox="0 0 24 24" className={cn("fill-none stroke-ink-2 transition-[stroke] duration-(--dur-1) group-hover:stroke-ink", big ? "size-[21px]" : "size-[18px]")} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <path d="M5 7.5l4.5 4.5L5 16.5M12.5 17h6.5" />
-  </svg>
-);
-
-/** The file manager's picture: a folder outline matching Prompt and Gauge. */
+/** The file manager's picture: a folder outline matching TerminalIcon and Gauge. */
 export const DockFolderIcon = ({ big }: { big?: boolean }) => (
   <svg viewBox="0 0 24 24" className={cn("fill-none stroke-ink-2 transition-[stroke] duration-(--dur-1) group-hover:stroke-ink", big ? "size-[21px]" : "size-[18px]")} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
     <path d="M4 7h6l2 2h8v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />
@@ -387,7 +380,7 @@ export function MobileDockBar({
           onFocus={termAhead}
           className={cn(DOCK_KEY, active === "term" && "g-picked text-ink")}
         >
-          <DockPromptIcon />
+          <TerminalIcon size={18} strokeWidth={1.6} />
         </button>
       ),
     });

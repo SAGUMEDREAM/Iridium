@@ -8,7 +8,7 @@ import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
-import { Activity, Bot, ChevronLeft, ChevronRight, CircleOff, CirclePlay, Clock, LoaderCircle, MessageSquare, PencilLine, Play, Plus, SquareSlash, SquareTerminal, Terminal, Trash2 } from "lucide-react";
+import { Activity, Bot, ChevronLeft, ChevronRight, CircleOff, CirclePlay, Clock, LoaderCircle, MessageSquare, PencilLine, Play, Plus, SquareSlash, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api, ApiError } from "../../api/client";
 import type { Agent, Color, NewScript, Script, ScriptBy, ScriptRun, Trigger } from "../../api/types.gen";
@@ -19,7 +19,7 @@ import { useHostAccess } from "../../data";
 import { useCarried, useList } from "../../store";
 import { Marked, TagDots } from "../../colors";
 import { errText, toast } from "../../toast";
-import { ago, cn, CopyKey, IconKey, MENU_ITEM, MenuPortal, PopSurface, ROOM_SIDE, useMinute, usePointAnchor } from "../../ui";
+import { ago, cn, CopyKey, IconKey, MENU_ITEM, MenuPortal, PopSurface, ROOM_SIDE, TerminalIcon, useMinute, usePointAnchor } from "../../ui";
 import { POPUP } from "./invite";
 import { Frame } from "./edit";
 import { Face, MemberFace } from "./face";
@@ -66,7 +66,7 @@ export const runsAhead = (qc: QueryClient, channel: string, name: string) => voi
 export function ScriptFace({ size }: { size: number }) {
   return (
     <span className="g-disc grid shrink-0 place-items-center rounded-face text-ink-2" style={{ width: size, height: size }}>
-      <SquareTerminal size={Math.round(size * 0.58)} strokeWidth={1.75} />
+      <TerminalIcon size={Math.round(size * 0.58)} strokeWidth={1.75} />
     </span>
   );
 }
@@ -352,7 +352,7 @@ function CommandLine({ run }: { run: string }) {
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger ref={key} className={cn(ROW, "w-full rounded-md px-2 text-left outline-none transition-[background-color,box-shadow] duration-(--dur-2) hover:g-picked focus-visible:g-picked", open && "g-picked text-ink-2")}>
-        <Terminal size={14} className="shrink-0 text-ink-3" aria-hidden />
+        <TerminalIcon size={14} className="text-ink-3" />
         <span className="min-w-0 truncate font-mono text-xs">{run}</span>
       </Popover.Trigger>
       <PopSurface anchor={key.current} className="w-[min(calc(420px*var(--s)),calc(100vw-16px))] p-0">

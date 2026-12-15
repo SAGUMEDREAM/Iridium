@@ -559,6 +559,17 @@ export function Bars({ size = 16, className }: { size?: number; className?: stri
   );
 }
 
+/** Unified terminal mark: a soft-cornered landscape terminal frame with a centered ">_" prompt,
+ *  shared everywhere a terminal or shell is shown (kumo, 2026-12-15). */
+export function TerminalIcon({ size = 16, strokeWidth = 2, className, style }: { size?: number; strokeWidth?: number; className?: string; style?: CSSProperties; "aria-hidden"?: boolean | "true" | "false" }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={cn("shrink-0", className)} style={style} aria-hidden>
+      <rect x="3" y="4.5" width="18" height="15" rx="3" />
+      <path d="M7 9.25L9.75 12L7 14.75M12.75 14.75H17" />
+    </svg>
+  );
+}
+
 /** An agent's mark, the only coloured thing in a row. */
 export function Logo({ agent, size = 16, className }: { agent: Agent; size?: number; className?: string }) {
   const style: CSSProperties = { width: size, height: size };

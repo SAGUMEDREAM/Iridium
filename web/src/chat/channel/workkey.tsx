@@ -11,7 +11,7 @@
 // moment, marked done. A stop key asks once (确认停止) before it stops. A chat of one agent has it
 // too, its turn at work (kumo, 2026-12-07).
 import { Menu } from "@base-ui/react/menu";
-import { Bot, ChevronRight, ListChecks, LocateFixed, Square, SquareTerminal } from "lucide-react";
+import { Bot, ChevronRight, ListChecks, LocateFixed, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "../../api/client";
 import type { ChannelMembers, Session, SessionState, Status } from "../../api/types.gen";
@@ -23,7 +23,7 @@ import { useList } from "../../store";
 import { working } from "../../tree";
 import { errText, toast } from "../../toast";
 import { useAhead } from "../../prefetch";
-import { cn, Lamp, MenuPortal, PHONE, Tip, useMedia } from "../../ui";
+import { cn, Lamp, MenuPortal, PHONE, TerminalIcon, Tip, useMedia } from "../../ui";
 import { stopTurn } from "../live";
 import { recordAhead, showRecord } from "../recordopen";
 import { subName } from "../subwork";
@@ -304,7 +304,7 @@ const NoKey = () => <span aria-hidden className="w-6 shrink-0 pointer-coarse:w-8
 const TIMER = "w-[7ch] shrink-0 text-right text-xs text-ink-4 tabular-nums";
 const ROW = "flex min-w-0 items-center gap-1";
 
-const kindIcon = { agent: Bot, shell: SquareTerminal, task: ListChecks } as const;
+const kindIcon = { agent: Bot, shell: TerminalIcon, task: ListChecks } as const;
 const kindWord = { agent: "bar.agent", shell: "bar.shell", task: "bar.task" } as const;
 
 /** A stage's words: the tool's own name while a call goes on. */

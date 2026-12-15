@@ -1,14 +1,14 @@
 // Command lines at a session's machine and folder, without its agent (docs/api.md "命令"): typed
 // in the composer after a $, run there, shown above the composer as they come. Each session keeps
 // its folder (cd moves it, runs nothing) and its last runs while the page is open.
-import { LoaderCircle, Square, SquareTerminal, X } from "lucide-react";
+import { LoaderCircle, Square, X } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { api } from "../api/client";
 import type { SessionState as LiveSession } from "../api/types.gen";
 import { t } from "../i18n";
 import { errText, toast } from "../toast";
 import { useMachines } from "../data";
-import { IconKey } from "../ui";
+import { IconKey, TerminalIcon } from "../ui";
 
 type Run = { key: string; line: string; cwd: string; run?: string; out: string; done: boolean; code?: number; signal?: string; err?: string; stopping?: boolean };
 type Shell = { cwd?: string; runs: Run[] };
@@ -90,7 +90,7 @@ export function ShellRuns({ s }: { s: LiveSession }) {
   return (
     <section aria-label={t("shell.title")} className="g-pop glass float rest mb-2 overflow-hidden rounded-lg text-sm">
       <div className="flex h-8 items-center gap-1.5 pr-1 pl-3 text-ink-3">
-        <SquareTerminal size={14} aria-hidden />
+        <TerminalIcon size={14} />
         <span className="min-w-0 truncate font-mono text-xs" title={sh.cwd ?? s.cwd}>
           {sh.cwd ?? s.cwd}
         </span>

@@ -4,7 +4,7 @@
 // secret goes to this panel alone, in a card where this one was (secret.tsx); the agent only learns how it went.
 // A credential's (plan "凭据"): secret-set has a password box, whose value goes to the daemon and
 // nowhere else; secret-use is allow, this session, or deny.
-import { Link2, LockKeyhole, ShieldQuestion, Terminal as TermIcon } from "lucide-react";
+import { Link2, LockKeyhole, ShieldQuestion } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle, isPair } from "./confirmname";
 import { useRef, useState, type ReactNode } from "react";
 import { useOffers } from "./offers";
@@ -20,7 +20,7 @@ import { showSecret } from "./secrets";
 import { useList } from "./store";
 import { errText, toast } from "./toast";
 import { useMe } from "./data";
-import { Avatar, Switch, titleOf } from "./ui";
+import { Avatar, Switch, TerminalIcon, titleOf } from "./ui";
 
 export { confirmTitle, confirmName, ConfirmIcon };
 
@@ -390,7 +390,7 @@ function SecretUseCard({ c }: { c: Need }) {
   return (
     <CardFrame label={confirmTitle(c)} leaving={leaving}>
       <CardHead
-        icon={<TermIcon size={16} />}
+        icon={<TerminalIcon size={16} />}
         title={confirmTitle(c)}
         tag={names}
         mono

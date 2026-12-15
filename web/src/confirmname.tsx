@@ -1,9 +1,9 @@
 // What the sidebar's 需要你 shows of a need (confirms.tsx draws its card): its title, the name it
 // is for, its icon. Apart from the cards, so the first screen does not carry them.
-import { ArrowLeftRight, Bot, FolderLock, KeyRound, ShieldQuestion, Link2, LockKeyhole, Monitor, RefreshCw, Terminal as TermIcon, UserPlus } from "lucide-react";
+import { ArrowLeftRight, Bot, FolderLock, KeyRound, ShieldQuestion, Link2, LockKeyhole, Monitor, RefreshCw, UserPlus } from "lucide-react";
 import type { Need } from "./api/types.gen";
 import { t } from "./i18n";
-import { IrMark } from "./ui";
+import { IrMark, TerminalIcon } from "./ui";
 
 /** A pairing need: an app asking to join. */
 export const isPair = (c: Need) => c.kind === "app_join";
@@ -61,7 +61,7 @@ export function ConfirmIcon({ c, size, className }: { c: Need; size: number; cla
     ? Monitor
     : c.kind === "computer_grant"
     ? c.shell
-      ? TermIcon
+      ? TerminalIcon
       : FolderLock
     : isPair(c)
     ? c.pair?.os
@@ -74,7 +74,7 @@ export function ConfirmIcon({ c, size, className }: { c: Need; size: number; cla
           : c.kind === "secret_set"
             ? LockKeyhole
             : c.kind === "secret_use"
-              ? TermIcon
+              ? TerminalIcon
               : KeyRound;
   return <I size={size} className={className} />;
 }

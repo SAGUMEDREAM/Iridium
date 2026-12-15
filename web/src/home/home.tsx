@@ -27,8 +27,8 @@ import { openUsage } from "../route";
 import { useCarried, useList } from "../store";
 import { personPattern } from "../who";
 import { useRoles } from "../roles";
-import { agentName, cn, keep, kept, Logo, PHONE, tokens, useMedia } from "../ui";
-import { CompactQuota, DockFolderIcon, DockPadIcon, DockPromptIcon, MobileDockBar, pagesOf, quotaByAgent, useHomeDock, type DockExtras } from "../mobiledock";
+import { agentName, cn, keep, kept, Logo, PHONE, TerminalIcon, tokens, useMedia } from "../ui";
+import { CompactQuota, DockFolderIcon, DockPadIcon, MobileDockBar, pagesOf, quotaByAgent, useHomeDock, type DockExtras } from "../mobiledock";
 import { usageAhead, usageQ } from "../usage";
 import { Face } from "../chat/channel/face";
 import { MiniBars } from "../chat/meters";
@@ -418,7 +418,7 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
     // 完全不行).
     <div ref={cap} className={cn("no-bar flex max-w-full items-center overflow-x-auto rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", tight ? "p-1" : "p-2")}>
       <Seg phone={tight} big={big} open={toUsage} ahead={() => usageAhead()} name={t("home.quota")} pic={tight ? <CompactQuota wins={sums?.quota} small /> : <QuotaGroups wins={sums?.quota} small={tight} big={big} />} />
-      {shell && <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<DockPromptIcon big={big} />} />}
+      {shell && <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<TerminalIcon size={big ? 21 : 18} strokeWidth={1.6} className="text-ink-2 transition-colors duration-(--dur-1) group-hover:text-ink" />} />}
       {!shut && <Seg phone={tight} big={big} open={() => createAt({ path: "" })} name={t("home.files")} pic={<DockFolderIcon big={big} />} />}
       <Seg phone={tight} big={big} bare open={openGame} name={t("game.open")} pic={<DockPadIcon small={tight} big={big} />} />
       <VersionKey version={version} phone={tight} big={big} newer={newer} />

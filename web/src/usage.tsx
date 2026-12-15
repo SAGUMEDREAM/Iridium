@@ -20,7 +20,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
-import { ChevronRight, CircleHelp, LoaderCircle, SquareTerminal, UserX, X } from "lucide-react";
+import { ChevronRight, CircleHelp, LoaderCircle, UserX, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { api, queryClient } from "./api/client";
 import { type Agent, type Apps, type Me, SystemID, type Usage, type UsageRow } from "./api/types.gen";
@@ -33,7 +33,7 @@ import { hueColor, useHues } from "./hues";
 import { keptQuery, canUseHost, useApps } from "./data";
 import { useUsageAt, type UsageAt } from "./route";
 import { useCarriedPick, useListRow } from "./store";
-import { agentName, AGENTS, Avatar, cn, keep, kept, Logo, PeerFace, PopSurface, ServerFace, Tip, tokens } from "./ui";
+import { agentName, AGENTS, Avatar, cn, keep, kept, Logo, PeerFace, PopSurface, ServerFace, TerminalIcon, Tip, tokens } from "./ui";
 import { personPattern, selfNode } from "./who";
 import { byNode, byVia, grouped, groupOf, IRIDIUM, loginOf, type UsageScope } from "./usagevia";
 import { Pills } from "./pills";
@@ -1497,7 +1497,7 @@ function ModelLine({ md }: { md: ModelSum }) {
           <Logo agent={md.agent} size={13} />
           {/* Counted from a CLI run in a web terminal: a terminal at the logo's corner. */}
           <span className="cli-mark" role="img" aria-label={t("usage.cli")}>
-            <SquareTerminal size={8} strokeWidth={2.5} aria-hidden />
+            <TerminalIcon size={8} strokeWidth={2.5} />
           </span>
         </span>
       ) : (

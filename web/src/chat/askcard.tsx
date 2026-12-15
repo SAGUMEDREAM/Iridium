@@ -3,13 +3,13 @@
 // desktop app's (appwin/detail.tsx, its own words table), so the app's window draws the same card
 // without the page's dictionaries.
 import { Menu } from "@base-ui/react/menu";
-import { ArrowUp, Check, ChevronDown, ClipboardList, FilePen, Globe, LoaderCircle, MessageCircleQuestionMark, PenLine, ShieldQuestion, SquareTerminal } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, ClipboardList, FilePen, Globe, LoaderCircle, MessageCircleQuestionMark, PenLine, ShieldQuestion } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { Ask } from "../api/types.gen";
 import { CardDetails, CardHead, SecondKey } from "../card";
 import type { Key } from "../i18n/zh";
 import { useOver } from "../keepover";
-import { cn, tilde, Tip, MenuPortal, MENU_ITEM } from "../ui";
+import { cn, TerminalIcon, tilde, Tip, MenuPortal, MENU_ITEM } from "../ui";
 import { argOf, inputOf, kindOf } from "./fold";
 
 /** The words of an ask's card, by the page's keys. */
@@ -21,12 +21,12 @@ type Q = { question: string; header?: string; options: { label: string; descript
 export type Reply = { option?: string; choices?: string[]; words?: string[]; message?: string };
 
 const ICON: Record<string, ReactNode> = {
-  command: <SquareTerminal size={16} />,
+  command: <TerminalIcon size={16} />,
   edit: <FilePen size={16} />,
   web: <Globe size={16} />,
 };
 export const ICON_SMALL: Record<string, ReactNode> = {
-  command: <SquareTerminal size={14} />,
+  command: <TerminalIcon size={14} />,
   edit: <FilePen size={14} />,
   web: <Globe size={14} />,
 };

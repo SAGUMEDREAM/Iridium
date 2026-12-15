@@ -9,11 +9,11 @@ import { LongWords } from "./longwords";
 import { Forwards } from "./forwardcard";
 import { fwdFileRefs, msgWords, splitForwards } from "./forward";
 import { linesOf } from "./channel/folds";
-import { Archive, ArchiveRestore, ArrowUpRight, BookOpen, Bot, BotMessageSquare, ChartColumn, ChevronRight, CircleStop, CircleX, Clock, CloudDownload, CloudUpload, Cpu, Earth, FileCode, FileDiff, FilePen, Files as FilesIcon, FileText, FlaskConical, FolderGit2, FolderOpen, Folders, FoldVertical, GitBranch, GitCommitHorizontal, GitPullRequest, Globe, Hammer, History, Hourglass, Image as ImageIcon, KeyRound, Laptop, Link2, List, ListChecks, LoaderCircle, LockKeyhole, MessageCircleQuestionMark, MessageSquarePlus, Monitor, MonitorSmartphone, MousePointerClick, Network, Package, PencilLine, Plug, Reply, RotateCcw, RotateCw, Search, Send, ServerCog, SlidersHorizontal, Smartphone, SquareTerminal, Terminal, Trash2, type LucideIcon, Undo2, UserRound, Workflow as WorkflowIcon, Wrench, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowUpRight, BookOpen, Bot, BotMessageSquare, ChartColumn, ChevronRight, CircleStop, CircleX, Clock, CloudDownload, CloudUpload, Cpu, Earth, FileCode, FileDiff, FilePen, Files as FilesIcon, FileText, FlaskConical, FolderGit2, FolderOpen, Folders, FoldVertical, GitBranch, GitCommitHorizontal, GitPullRequest, Globe, Hammer, History, Hourglass, Image as ImageIcon, KeyRound, Laptop, Link2, List, ListChecks, LoaderCircle, LockKeyhole, MessageCircleQuestionMark, MessageSquarePlus, Monitor, MonitorSmartphone, MousePointerClick, Network, Package, PencilLine, Plug, Reply, RotateCcw, RotateCw, Search, Send, ServerCog, SlidersHorizontal, Smartphone, Trash2, type LucideIcon, Undo2, UserRound, Workflow as WorkflowIcon, Wrench, X } from "lucide-react";
 import { Copyable } from "./copyable";
 import { Dispatch, Sent as SentTo, TaskBack } from "./dispatched";
 import { handBack, toldOf } from "./dispatch";
-import { Children, createContext, forwardRef, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Children, createContext, forwardRef, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
 import { givenTurn, iridiumLines, linkNicks, nickMarkdown } from "./channel/lib";
 import { sizeRows, type GivenRec } from "./given";
 import { reactionLine } from "./react";
@@ -30,7 +30,7 @@ import { errText, toast } from "../toast";
 import { showTerm, termAhead, termNamed, termState, useTerms } from "../tty/open";
 import { t } from "../i18n";
 import type { Key } from "../i18n/zh";
-import { agentName, Avatar, Badge, cn, IconKey, Logo, PHONE, PopSurface, tilde, Tip, titleOf, useEver, useMedia } from "../ui";
+import { agentName, Avatar, Badge, cn, IconKey, Logo, PHONE, PopSurface, TerminalIcon, tilde, Tip, titleOf, useEver, useMedia } from "../ui";
 import { useHome, useMachines } from "../data";
 import { SystemMark } from "../me";
 import { openSettings } from "../route";
@@ -244,7 +244,7 @@ function Face({ who, size }: { who: You | From; size: number }) {
     // A session not in the list: try its custom face if its id is known, else a terminal-like mark and the bot.
     const fallback = (
       <span className="relative grid shrink-0 place-items-center rounded-face g-disc text-ink-2" style={{ width: size, height: size }}>
-        <SquareTerminal size={size / 2} strokeWidth={2} aria-hidden />
+        <TerminalIcon size={size / 2} strokeWidth={2} />
         {badge}
       </span>
     );
@@ -805,14 +805,15 @@ function SystemFold({ b, session }: { b: Block; session: string }) {
   );
 }
 
+type Glyph = ComponentType<{ size?: number; className?: string; style?: CSSProperties; "aria-hidden"?: boolean }>;
 /** Each kind's icon and its hue, muted (.k-tint); other calls stay grey. */
-const KINDS: Record<Kind, [LucideIcon, number?]> = {
+const KINDS: Record<Kind, [Glyph, number?]> = {
   read: [FileText, 230],
   image: [ImageIcon, 168],
   search: [Search, 195],
   web: [Globe, 255],
   edit: [FilePen, 60],
-  command: [SquareTerminal, 285],
+  command: [TerminalIcon, 285],
   agent: [Bot, 350],
   todo: [ListChecks, 140],
   ask: [MessageCircleQuestionMark, 85],
@@ -871,7 +872,7 @@ const CMDS: Record<Cmd, LucideIcon> = {
  *  2026-11-09). */
 export const KindIcon = ({ kind, cmd, shell, failed, size = 14, className }: { kind: Kind; cmd?: Cmd; shell?: boolean; failed?: boolean; size?: number; className?: string }) => {
   const [KindGlyph, hue] = KINDS[kind];
-  const Icon = (kind === "command" && cmd && CMDS[cmd]) || (shell ? Terminal : KindGlyph);
+  const Icon: Glyph = (kind === "command" && cmd && CMDS[cmd]) || (shell ? TerminalIcon : KindGlyph);
   const tint = !failed && hue !== undefined;
   return <Icon size={size} className={cn("shrink-0", failed ? "text-err" : tint ? "k-tint" : "text-ink-3", className)} style={tint ? ({ "--k-h": hue } as CSSProperties) : undefined} aria-hidden />;
 };
@@ -1221,7 +1222,7 @@ function TermKey({ command, answer }: { command: string; answer?: string }) {
   return (
     <div className="mt-0.5 ml-1.75 flex pl-3 shadow-[inset_1px_0_0_var(--edge)]">
       <button type="button" onPointerEnter={termAhead} onFocus={termAhead} onPointerDown={termAhead} onClick={() => showTerm(x.id)} className="g-press flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs text-ink-2 hover:g-picked hover:text-ink">
-        <SquareTerminal size={13} aria-hidden className="shrink-0" />
+        <TerminalIcon size={13} />
         <span className="font-mono">{x.id}</span>
         <span className={x.ended ? "text-ink-3" : ""}>{termState(x)}</span>
       </button>
