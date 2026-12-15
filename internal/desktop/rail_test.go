@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	mui "github.com/egoist/mygo/ui"
 )
@@ -316,5 +317,41 @@ func TestRestoreWindowsTwice(t *testing.T) {
 		if !slices.Equal(c.Windows, kept) || c.FrontWindow != 1 {
 			t.Fatalf("start %d: kept %+v front %d", start, c.Windows, c.FrontWindow)
 		}
+	}
+}
+
+// keepWindows run at once: one that looked at the windows before more were opened does not write
+// its list over a later one's (kumo #185 review): the latest is kept.
+func TestKeepWindowsRace(t *testing.T) {
+	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
+	one := &mainWin{frame: Frame{W: 800, H: 600}, shown: "https://a.example"}
+	u := &ui{mains: []*mainWin{one}, main: one}
+	looked, goOn := make(chan struct{}), make(chan struct{})
+	first := true
+	keptHook = func() {
+		if first { // the first to look waits, as one descheduled
+			first = false
+			close(looked)
+			<-goOn
+		}
+	}
+	t.Cleanup(func() { keptHook = nil })
+	done := make(chan struct{})
+	go func() { u.keepWindows(); done <- struct{}{} }()
+	<-looked
+	// Two more opened while it waits; another keeps them.
+	u.mu.Lock()
+	two := &mainWin{frame: Frame{X: 40, W: 700, H: 600}, shown: "https://b.example"}
+	three := &mainWin{frame: Frame{X: 80, W: 600, H: 600}, shown: "https://c.example"}
+	u.mains, u.main = append(u.mains, two, three), three
+	u.mu.Unlock()
+	go func() { u.keepWindows(); done <- struct{}{} }()
+	time.Sleep(20 * time.Millisecond) // the second at the file's lock, or written already
+	close(goOn)
+	<-done
+	<-done
+	c, _ := loadConfig()
+	if len(c.Windows) != 3 || c.FrontWindow != 2 {
+		t.Fatalf("kept %+v front %d", c.Windows, c.FrontWindow)
 	}
 }

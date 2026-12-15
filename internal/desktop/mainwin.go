@@ -237,25 +237,37 @@ func (u *ui) mainOf(w *mygo.Window) *mainWin {
 }
 
 // keepWindows keeps the windows with a rail as they are now (Config.Windows), for the next start:
-// each one's frame and the Iridium it shows. Not as the app quits (its windows closing then are
-// all opened again), nor as the last one is closed (it opens again where it was).
+// each one's frame and the Iridium it shows, and which is in front. Not as the app quits (its
+// windows closing then are all opened again), nor as the last one is closed (it opens again where
+// it was). Many run at once (a window opened, focused, moved): each looks at the windows under
+// the file's lock, so the last written is the latest. Lock order: cfgMu (updateConfig), then
+// u.mu; nothing holding u.mu calls updateConfig.
 func (u *ui) keepWindows() {
-	u.mu.Lock()
-	quitting := u.quitting
-	var ws []WinPlace
-	front := 0
-	for i, m := range u.mains {
-		ws = append(ws, WinPlace{Frame: m.frame, Server: m.shown})
-		if m == u.main {
-			front = i
+	_, _ = updateConfig(func(c *Config) {
+		u.mu.Lock()
+		quitting := u.quitting
+		var ws []WinPlace
+		front := 0
+		for i, m := range u.mains {
+			ws = append(ws, WinPlace{Frame: m.frame, Server: m.shown})
+			if m == u.main {
+				front = i
+			}
 		}
-	}
-	u.mu.Unlock()
-	if quitting || len(ws) == 0 {
-		return
-	}
-	_, _ = updateConfig(func(c *Config) { c.Windows, c.FrontWindow = ws, front })
+		u.mu.Unlock()
+		if quitting || len(ws) == 0 {
+			return
+		}
+		if keptHook != nil {
+			keptHook()
+		}
+		c.Windows, c.FrontWindow = ws, front
+	})
 }
+
+// keptHook, in tests, runs as keepWindows has looked at the windows, before it writes them (the
+// file's lock held, not u.mu).
+var keptHook func()
 
 // setFront makes m the window used last: in front, what the tray, the hub and the menus show
 // things in; changed: it was not before.
