@@ -38,7 +38,7 @@ import { Crop } from "../../profile";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
 import { effortName, KindLine, localRoleLists, farKindsUsedQ, farRolesQ, recentKindLists, recentKindsQ, roleModel, rolesBoardAhead, RoleFace, roleTitle, useRoles } from "../../roles";
-import { cardsIn, folderName, folderOf, parentOf, subfolders } from "../../rolefolders";
+import { cardsIn, folderName, folderOf, parentOf, subfolders, within } from "../../rolefolders";
 import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried, useList, useListRow, useSession } from "../../store";
@@ -892,7 +892,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const naming_ = useMemo(() => {
     if (!naming) return { items: [] as NameItem[], more: false };
     if (naming.tab) {
-      const gs = cardsIn(namingGenerics, naming.tab === UNGROUPED ? "" : naming.tab);
+      const gs = naming.tab === UNGROUPED ? cardsIn(namingGenerics, "") : namingGenerics.filter((g) => within(folderOf(g), naming.tab));
       return { items: gs.map((g): NameItem => ({ key: `gen:${g.id}`, generic: g })), more: false };
     }
     const on = namingPicked?.generic;

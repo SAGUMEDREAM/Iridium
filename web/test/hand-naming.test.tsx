@@ -614,7 +614,7 @@ test("the naming panel's tabs: 随机, the folders, 未分组; a folder its card
     const inHand = () => [...host.querySelectorAll<HTMLButtonElement>("[data-generic]")].map((b) => b.getAttribute("data-generic"));
     expect(tabs()).toEqual([t("hand.random"), "BanG Dream", t("role.folderUngrouped")]);
     act(() => host.querySelector<HTMLButtonElement>('[data-name-tab="BanG Dream"]')!.click());
-    expect(inHand()).toEqual(["g3"]);
+    expect(inHand()).toEqual(["g1", "g2", "g3"]);
     expect(nameCards()).toEqual([]);
     expect(tabs()).toEqual(["BanG Dream", "Poppin'Party"]);
     expect(host.querySelector("[data-name-up]")).not.toBeNull();
@@ -624,7 +624,7 @@ test("the naming panel's tabs: 随机, the folders, 未分组; a folder its card
     expect(tae.disabled).toBe(true);
     expect(tae.querySelector("[data-generic-held]")?.textContent).toBe(t("hand.taken"));
     act(() => host.querySelector<HTMLButtonElement>("[data-name-up]")!.click());
-    expect(inHand()).toEqual(["g3"]);
+    expect(inHand()).toEqual(["g1", "g2", "g3"]);
     act(() => host.querySelector<HTMLButtonElement>("[data-name-up]")!.click());
     expect(tabs()[0]).toBe(t("hand.random"));
     act(() => host.querySelector<HTMLButtonElement>('[data-name-tab="-"]')!.click());
