@@ -110,6 +110,7 @@ type railState struct {
 	hubOpen bool   // the standalone Inbox & Favorites window is open
 	todo    int    // total pending todo items across all servers
 	pal     railPalette
+	tint    string  // 颜色 (Config.Tint, tint.go)
 	zoom    float32 // the pages': the gear kept level with their sidebar's foot
 }
 
@@ -220,7 +221,10 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 		u.mu.Unlock()
 		var rail *railState
 		if len(c.Servers) > 0 {
-			rail = &railState{at: c.railAt(), hidden: c.RailHidden, shown: shown, view: view, hubOpen: u.hubOpen(), todo: u.todoN(), pal: railDay}
+			rail = &railState{at: c.railAt(), hidden: c.RailHidden, shown: shown, view: view, hubOpen: u.hubOpen(), todo: u.todoN(), pal: railDay, tint: c.Tint}
+			if c.Tint == "wave" {
+				u.waveRail()
+			}
 			rail.tilt = map[string]float32{"left": -8, "straight": 0, "right": 6}[c.railTilt()]
 			if railDark(c) {
 				rail.pal = railNight
@@ -836,12 +840,18 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 	left := (sw - railIcon) / 2
 	slot.Children(func() {
 		size := float32(railIcon)
+		on := p.ink
 		if shown || localMark {
 			card := mui.Box(c).Absolute().Left(left).Top(top).Size(railIcon, railIcon).Radius(radius).Rotate(angle)
-			railPickedSurface(card, p)
+			switch {
+			case shown:
+				// The one shown, its plate (a face's rim, the mark's ground) in 颜色 (kumo #327).
+				on = railTinted(card, r)
+			default:
+				railPickedSurface(card, p)
+			}
 			if !localMark {
-				card.Background(mui.Hex("#ffffff"))
-				size -= 4
+				size -= 4 // the face inside its plate, a rim of it round
 			}
 		}
 		inset := (railIcon - size) / 2
@@ -850,6 +860,8 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 		if it.face == nil {
 			fg := p.ink2
 			switch {
+			case localMark && shown:
+				fg = on
 			case localMark:
 				fg = p.ink
 			case shown:
@@ -1048,8 +1060,7 @@ func (m *mainWin) railActionKey(c *mui.Context, r *railState, icon *mui.SVG, lab
 			AlignItems(mui.Center).Justify(mui.Center).TextColor(p.ink2)
 		switch {
 		case on:
-			railPickedSurface(key, p)
-			key.TextColor(p.ink)
+			key.TextColor(railTinted(key, r))
 		case hover:
 			key.Background(p.fill).TextColor(p.ink)
 		}
@@ -1078,8 +1089,7 @@ func (m *mainWin) railHubKey(c *mui.Context, u *ui, r *railState) {
 			AlignItems(mui.Center).Justify(mui.Center).TextColor(p.ink2)
 		switch {
 		case on:
-			railPickedSurface(key, p)
-			key.TextColor(p.ink)
+			key.TextColor(railTinted(key, r))
 		case hover:
 			key.Background(p.fill).TextColor(p.ink)
 		}
@@ -1216,6 +1226,10 @@ func (u *ui) setLook(from *mygo.Page, verb, arg string) {
 		on := arg == "1" || arg == "on"
 		_, _ = updateConfig(func(c *Config) { c.Fun = on })
 		v = on
+	case verb == "tint" && validTint(arg) && arg != "":
+		_, _ = updateConfig(func(c *Config) { c.Tint = arg })
+		v = arg
+		u.railRefresh()
 	case verb == "lang" && (arg == "zh" || arg == "en" || arg == ""):
 		_, _ = updateConfig(func(c *Config) { c.Lang = arg })
 		v = arg

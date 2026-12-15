@@ -248,6 +248,9 @@ func lookOf(c Config) map[string]any {
 		theme = "auto"
 	}
 	l := map[string]any{"theme": theme, "fun": c.Fun, "lang": c.Lang}
+	if c.Tint != "" {
+		l["tint"] = c.Tint
+	}
 	if c.SidebarW > 0 {
 		l["sidebarW"] = c.SidebarW
 	}
@@ -610,8 +613,8 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		if pn := u.paneOf(p); pn != nil {
 			u.painted(pn)
 		}
-	case "fun", "lang":
-		// 风味装饰 or the language chosen on an Iridium's page: the app's, every page after it.
+	case "fun", "lang", "tint":
+		// 风味装饰, the language or 颜色 chosen on an Iridium's page: the app's, every page after it.
 		u.setLook(p, verb, arg)
 	case "look":
 		// A page shown again (web/src/irapp.ts takeLook): the app's look as it is now, for what

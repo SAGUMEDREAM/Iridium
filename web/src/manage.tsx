@@ -31,7 +31,7 @@ import { agentsAhead } from "./agentsopen";
 import { WinKeys } from "./appkey";
 import { AppServerDetail, AppSettingsPage } from "./appsettings";
 import { accessQ, HostRoster, LinkRoster, linkAccessQ, MachineRoster } from "./machineroster";
-import { ask, onAppSettingsOpen, takeAppSettingsTarget, tellFun, useApp } from "./irapp";
+import { ask, onAppSettingsOpen, takeAppSettingsTarget, tellFun, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { api } from "./api/client";
 import type { Agent, AgentQuota, App, Computer, ExecAgent, Joined, Login, MachineGrant, Need, PendingInvite, SecretInfo, ServerLink } from "./api/types.gen";
@@ -616,8 +616,8 @@ function TintPicker() {
   const fixed = tint !== "ink" && tint !== "wave" ? tint : undefined;
   return (
     <span className="flex flex-col items-end gap-1.5">
-      <Pills label={t("looks.tint")} value={fixed ? "" : tint} onChange={(v) => setTint(v as Tint)} options={[{ value: "ink", label: t("looks.tintInk") }, { value: "wave", label: t("looks.tintWave") }]} />
-      <ColorDots value={fixed} onChange={(c) => setTint(c || "ink")} />
+      <Pills label={t("looks.tint")} value={fixed ? "" : tint} onChange={(v) => (setTint(v as Tint), tellTint(v))} options={[{ value: "ink", label: t("looks.tintInk") }, { value: "wave", label: t("looks.tintWave") }]} />
+      <ColorDots value={fixed} onChange={(c) => (setTint(c || "ink"), tellTint(c || "ink"))} />
     </span>
   );
 }

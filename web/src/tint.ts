@@ -14,9 +14,12 @@ export type Tint = "ink" | "wave" | Color;
 const KEY = "tint";
 const subs = new Set<() => void>();
 
+/** A 颜色 as said (kept, told by the app). */
+export const isTint = (v: unknown): v is Tint => v === "ink" || v === "wave" || (typeof v === "string" && isColor(v));
+
 const read = (): Tint => {
   const v = kept(KEY);
-  return v === "wave" || isColor(v ?? undefined) ? v! : "ink";
+  return isTint(v) ? v : "ink";
 };
 
 const show = (t: Tint) => {
