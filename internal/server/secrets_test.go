@@ -9,19 +9,18 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 func ptr[T any](v T) *T { return &v }
 
-// An agent's ir lists the secrets' names, never a value, in a turn of one who may (the host, a
-// login not a guest: docs/api.md "凭据"), as it does in the host's; in a guest's turn, none.
+// An agent's ir lists the secrets' names, never a value, in a turn of one on its roster
+// (docs/api.md "凭据"), as it does in the host's; in a turn of one not on it, none.
 func TestAgentListsSecretNames(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	const val = "listed-fixture-value"
 	l.want(200, "web", "PUT", "/v1/internal/secrets/LISTED", api.SetSecret{Value: val}, nil)
-	// Its Master's alone till shared: with every login with host bash.
-	l.want(200, "web", "PUT", grantPath("secret:LISTED", l.s.self+"/*"), api.MachineGrant{}, nil)
 	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	var ms api.ChannelMembers
@@ -33,6 +32,8 @@ func TestAgentListsSecretNames(t *testing.T) {
 	ag, nick := ms.Members[i].Session, ms.Members[i].Shown
 	kumo, guest := l.addPanel("kumo"), l.addGuest("visitor")
 	l.nameLogin(ch, guest)
+	// Its Master's alone till shared: with kumo.
+	l.want(200, "web", "PUT", grantPath("secret:LISTED", l.s.personID(kumo)), api.MachineGrant{}, nil)
 	// A message submitted to the agent is not necessarily a turn yet.
 	started := make(chan struct{}, 1)
 	l.s.ss.Watch(func(n session.Notice) {
@@ -44,7 +45,7 @@ func TestAgentListsSecretNames(t *testing.T) {
 		}
 	})
 	// login's turn (HOLD: it goes on till the next word), the agent's ir listing in it, the turn ended.
-	listIn := func(login string) (int, string) {
+	inTurn := func(login, method, path string, body any) (int, string) {
 		t.Helper()
 		say := func(text string) {
 			if code := l.satAs(login, "message.create", map[string]any{"channel_id": ch, "content": "@" + nick + " " + text}, nil); code != 200 {
@@ -61,16 +62,24 @@ func TestAgentListsSecretNames(t *testing.T) {
 			t.Fatal("agent did not assume the initiating login")
 		}
 		var raw string
-		code := l.do("agent-in:"+ag, "GET", "/v1/internal/secrets", nil, &raw)
+		code := l.do("agent-in:"+ag, method, path, body, &raw)
 		say("done")
 		l.idle(ag)
 		return code, raw
 	}
+	listIn := func(login string) (int, string) { return inTurn(login, "GET", "/v1/internal/secrets", nil) }
 	if code, raw := listIn(kumo); code != 200 || !strings.Contains(raw, "LISTED") || strings.Contains(raw, val) {
 		t.Fatalf("in a non-guest's turn: %d %s", code, raw)
 	}
 	if code, raw := listIn(guest); code != 200 || strings.Contains(raw, "LISTED") {
 		t.Fatalf("in a guest's turn: %d %s", code, raw)
+	}
+	// A guest's own credential: in its own turn, at once (no confirmation; its roster decides).
+	if err := l.s.st.PutSecret(store.Secret{Name: "OWN", Scope: string(api.ScopeAll), Master: l.s.personID(guest)}, "own-fixture-value"); err != nil {
+		t.Fatal(err)
+	}
+	if code, raw := inTurn(guest, "POST", "/v1/internal/secrets/use", api.UseSecrets{Names: []string{"OWN"}, Command: "fixture"}); code != 200 || !strings.Contains(raw, "own-fixture-value") {
+		t.Fatalf("a guest's own, in its turn: %d %s", code, raw)
 	}
 }
 
@@ -270,7 +279,7 @@ func (l *live) wantRaw(code int, as, method, path string, body any) string {
 }
 
 // A credential's roster (docs/access.md, kumo 2026-12-15): who stores a new one is its Master;
-// a row uses it, an Admin row manages it too; "<node>/*" is every login with host bash, to use
+// a row uses it, an Admin row manages it too; "<node>/*" is every person's login here, to use
 // it alone. A turn of one not on it asks, and only who manages it allows that; a Bot's TOKEN is
 // stored under a name another's credential has only by who manages that one.
 func TestSecretRoster(t *testing.T) {
@@ -381,12 +390,12 @@ func TestSecretRoster(t *testing.T) {
 	if code := roster(otae, l.s.self+"/*", api.MachineGrant{Admin: true}); code != 403 {
 		t.Fatalf("Admin to everyone here: %d", code)
 	}
-	// Everyone here: those with host bash, not the guest.
+	// Everyone here: every person's login, a guest's too.
 	if code := roster(otae, l.s.self+"/*", api.MachineGrant{}); code != 200 {
 		t.Fatalf("everyone here: %d", code)
 	}
-	if on, _ := sees(pad, "KEY"); on {
-		t.Fatal("a guest by everyone here")
+	if on, _ := sees(pad, "KEY"); !on {
+		t.Fatal("a guest not by everyone here")
 	}
 	if code := kumo.do("DELETE", grantPath("secret:KEY", l.s.self+"/*"), nil, nil); code != 200 {
 		t.Fatalf("unshare everyone: %d", code)

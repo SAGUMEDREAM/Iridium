@@ -1592,7 +1592,7 @@ export const en: Dict = {
   "access.useCap": "See and use it",
   "access.manage": "Manage",
   "access.manageCap": "Use it and manage its roster",
-  "roster.hereEveryoneLine": "Members here with Bash",
+  "roster.hereEveryoneLine": "Every member here",
   "roster.give": "Give to {name}",
   "roster.giveSure": "Give to {name}? Its roster is cleared",
   "access.none": "No access",

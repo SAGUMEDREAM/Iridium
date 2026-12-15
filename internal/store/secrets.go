@@ -374,8 +374,8 @@ func (s *Store) SecretUseCounts() (map[string]int, map[string]SecretUse, error) 
 }
 
 // UpgradeSecretAccess is the upgrade 0.3.0-secret-access: each credential's Master is the login
-// of this node that stored it, else the host's Master; every login of this node with host bash
-// keeps using it (the row "<node>/*").
+// of this node that stored it, else the host's Master; the host's Master and every login with
+// host bash keep using it, each on its roster by name.
 func (s *Store) UpgradeSecretAccess() error {
 	defer s.accessChanged()
 	return s.Tx(func(tx *sql.Tx) error {
@@ -386,8 +386,14 @@ func (s *Store) UpgradeSecretAccess() error {
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(`INSERT INTO access (machine, who, bash, all_groups) SELECT 'secret:' || name, ?1 || '/*', 1, 1 FROM secrets WHERE true
-  ON CONFLICT (machine, who) DO NOTHING`, s.Node())
+		// Those who used every credential before, by name: the host's Master and each login
+		// with host bash ("<node>/*" now names every person here, more than before).
+		_, err = tx.Exec(`INSERT INTO access (machine, who, bash, all_groups)
+  SELECT 'secret:' || sec.name, w.who, 1, 1 FROM secrets sec JOIN (
+    SELECT who FROM access WHERE machine = 'host' AND bash = 1
+    UNION SELECT value FROM meta WHERE key = 'master' AND value <> ''
+  ) w ON w.who <> sec.master
+  WHERE true ON CONFLICT (machine, who) DO NOTHING`)
 		return err
 	})
 }

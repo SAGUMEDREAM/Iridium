@@ -30,7 +30,7 @@ import (
 // The local entry is privileged only on the host. An unowned Computer
 // cannot be used until it has been claimed. A Computer's or a credential's
 // roster ("secret:<NAME>"): its Master, its rows, and "<node>/*" for every
-// login with host bash.
+// person's login of this node.
 func (s *Server) can(id gate.Identity, machine string) store.Access {
 	if machine == store.Host && id.Host() {
 		return store.Access{Admin: true, Bash: true, All: true}
@@ -72,8 +72,8 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 		if a, ok := m.Users[who]; ok {
 			return a
 		}
-		// Everyone of this node: the logins with host bash, to use it alone (as a Link's).
-		if _, ok := m.Users[ident.People(s.self)]; ok && s.hostBash(who) {
+		// Everyone of this node: every person's login here, to use it alone.
+		if _, ok := m.Users[ident.People(s.self)]; ok {
 			return store.Access{Bash: true, All: true}
 		}
 		return store.Access{}
@@ -83,12 +83,6 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 		return store.Access{Admin: true, Bash: true, All: true}
 	}
 	return s.boundHost(who, m.Users[who])
-}
-
-// hostBash: who, a login of this node, has host bash.
-func (s *Server) hostBash(who string) bool {
-	login, ok := strings.CutPrefix(who, s.self+"/")
-	return ok && s.can(s.webWho(login, ""), store.Host).Bash
 }
 
 func (s *Server) hostMaster(who string) bool {

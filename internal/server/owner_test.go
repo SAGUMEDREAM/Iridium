@@ -412,8 +412,8 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	if code := kumo.do("DELETE", grantPath(mac, guest.ID), nil, nil); code != 200 {
 		t.Fatalf("unshare: %d", code)
 	}
-	if code := pad.do(folders.method, folders.path, nil, nil); code != 403 {
-		t.Fatalf("a guest by everyone here: %d, want 403", code)
+	if code := pad.do(folders.method, folders.path, nil, nil); code != 200 {
+		t.Fatalf("a guest by everyone here: %d, want 200", code)
 	}
 	if code := kumo.do("DELETE", grantPath(mac, l.s.self+"/*"), nil, nil); code != 200 {
 		t.Fatalf("unshare everyone: %d", code)

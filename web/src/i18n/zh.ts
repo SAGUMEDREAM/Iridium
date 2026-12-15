@@ -1592,7 +1592,7 @@ export const zh = {
   "access.useCap": "看见并使用",
   "access.manage": "管理",
   "access.manageCap": "使用，并管理名单",
-  "roster.hereEveryoneLine": "本机有 Bash 的成员",
+  "roster.hereEveryoneLine": "本机全部成员",
   "roster.give": "转让给 {name}",
   "roster.giveSure": "确认转让给 {name}（名单清空）",
   "access.none": "无权限",

@@ -125,7 +125,7 @@ func (s *Server) terminalName(id string) string {
 
 // secretRights: what c may do with credential name (docs/access.md): the host's own entry uses
 // and manages every one (its agents use them); otherwise its roster says, the turn's login for an
-// agent: Master and admin rows manage, any row uses, "<node>/*" for each login with host bash.
+// agent: Master and admin rows manage, any row uses, "<node>/*" for every person here.
 // An agent never manages.
 func (s *Server) secretRights(c caller, name string) (use, manage bool) {
 	if c.Host() {
@@ -364,9 +364,6 @@ func (s *Server) knownSession(c caller, session string) bool {
 	if c.machine() {
 		return true
 	}
-	if !s.nonGuest(c) {
-		return false // a turn of a guest: one not a guest allows each use (guest.go)
-	}
 	id := ""
 	if session != "" {
 		id = s.st.Opener(session)
@@ -437,11 +434,10 @@ func (s *Server) useSecrets(w http.ResponseWriter, r *http.Request) {
 			}
 			// Not on its roster: each use is allowed by who manages it (mayAnswerSecretUse), never
 			// for the rest of the session.
-			guestApp := !s.nonGuest(c)
 			use, _ := s.secretRights(c, n)
-			if sec.Always || guestApp || !use || (!own && !s.vault.allowed(s, session, n)) {
+			if sec.Always || !use || (!own && !s.vault.allowed(s, session, n)) {
 				need = append(need, n)
-				always = always || sec.Always || guestApp || !use // no "this session" for it
+				always = always || sec.Always || !use // no "this session" for it
 			}
 		}
 	}

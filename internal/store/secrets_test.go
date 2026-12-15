@@ -132,10 +132,15 @@ func TestUpgradeSecretAccess(t *testing.T) {
 	if err := s.UpgradeSecretAccess(); err != nil {
 		t.Fatal(err)
 	}
+	// The host's Master (and each login with host bash) on each roster by name, but its own Master.
 	for name, master := range map[string]string{"MINE": node + "/kumo", "HOSTS": node + "/boss", "GONE": node + "/boss"} {
 		m, err := s.AccessList(SecretMachine(name))
-		if err != nil || m.Master != master || !m.Users[node+"/*"].Bash || len(m.Users) != 1 {
-			t.Fatalf("%s: %+v %v, want Master %s and everyone here", name, m, err, master)
+		rows := 0
+		if master != node+"/boss" {
+			rows = 1
+		}
+		if err != nil || m.Master != master || len(m.Users) != rows || rows == 1 && !m.Users[node+"/boss"].Bash {
+			t.Fatalf("%s: %+v %v, want Master %s and the host's Master by name", name, m, err, master)
 		}
 	}
 	if err := s.PutSecret(Secret{Name: "MINE", By: node + "/boss", Master: node + "/boss"}, "replaced"); err != nil {

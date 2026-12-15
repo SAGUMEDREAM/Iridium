@@ -30,7 +30,7 @@
 | 列 | 取值 |
 |---|---|
 | `machine` | 上表的机器键 |
-| `who` | `<节点>/<登录>`。Link 还可以选 `<对面节点>/*`（通配行仅限 `user` / `user[guilds]`，不可授予 `admin` 或 `bash`）。Computer 和凭据可以选 `<本机>/*`：本机有 `bash` 的登录，只能使用 |
+| `who` | `<节点>/<登录>`。Link 还可以选 `<对面节点>/*`（通配行仅限 `user` / `user[guilds]`，不可授予 `admin` 或 `bash`）。Computer 和凭据可以选 `<本机>/*`：本机全部成员的登录（不含 Bot、应用），只能使用 |
 | `admin`、`bash`、`all_groups` | 0 或 1（迁移 91 引入 `all_groups`；本机和 Link 上 `bash=1` 必然隐含 `admin=1, all_groups=1`，`admin=1` 隐含 `all_groups=1`）。Computer 和凭据的每行都是使用（写入 `bash=1`），`admin=1` 还能管理名单 |
 | `guilds` | 组 ID 的 JSON 数组。写入 `all_groups=1` 时清空 |
 
@@ -134,7 +134,7 @@ A 给 B 后，A 上对该 Link 有 `bash` 的登录可以进入 B 上有 A 的 A
 3. Computer（`0.3.0-personal-computers`）
    - 个人电脑不再在设置左侧保留独立“接入电脑”分组，全部收归至用户个人页（设置 → 「你」），通过服务端下发的原生脚本（`/connect.sh`、`/connect.ps1`）连接并自动停掉同机遗留的 `iridium computer`。
    - `0.3.0-personal-computers`：删除所有无主或归属登录已失效的个人电脑，清空其余有主个人电脑在 `access` 表中的旧共享记录，保留原文件夹组、历史会话和用量记录。之后由 Master 重新按名单共享。
-4. 凭据（迁移 98、`0.3.0-secret-access`）：`secrets` 加 `master` 列。已有凭据的 `by` 是本机的登录时，它就是 Master；`by` 不是本机的登录（终端、Bot 等）时，Master 取本机 Master，本机没有 Master 则空；每个凭据加一行 `<本机>/*`，本机有 `bash` 的登录照旧可用。
+4. 凭据（迁移 98、`0.3.0-secret-access`）：`secrets` 加 `master` 列。已有凭据的 `by` 是本机的登录时，它就是 Master；`by` 不是本机的登录（终端、Bot 等）时，Master 取本机 Master，本机没有 Master 则空；本机 Master 和本机有 `bash` 的登录逐个写进每个凭据的名单（使用），照旧可用。
 5. Bot 仍只进点名允许它的频道。
 
 ## 提交顺序
