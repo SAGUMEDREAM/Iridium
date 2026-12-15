@@ -3,7 +3,8 @@
 // user, 2026-11-06). Nothing dims: the chat above is seen and scrolls as ever, and a tap on it puts
 // the sheet away, as picking a session does. The home bar's Ir, the home's list key or a ⋯ menu
 // brings it out, the Ir pressed again puts it away; Esc does too; a swipe up on a composer or the
-// home's foot brings it (PULL). A chat bar's Ir goes home (irkey.tsx; kumo, 2026-12-08).
+// home's foot brings it (PULL), on a computer a mouse dragged up there (not in the box) or a wheel
+// or a touchpad's two fingers pushed up over it (kumo #149, #151). A chat bar's Ir goes home (irkey.tsx; kumo, 2026-12-08).
 // With no chat open it stays out, the whole window. While searching it stands taller, for the
 // keyboard. Dragging its grip or the row below it up or down sizes it at
 // once, no hold first, from LOW up to the chat's top bar, what it holds scrolling, with no bar; it
@@ -506,8 +507,9 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       addEventListener("click", noClick, { capture: true, once: true });
       setTimeout(() => removeEventListener("click", noClick, true), ms);
     };
-    // A finger, or a mouse (a computer's window as narrow as a phone's): the mouse only drags the
-    // head of a sheet that is out, not a swipe up to bring one.
+    // A finger, or a mouse (a computer's window as narrow as a phone's): the mouse brings it from
+    // the composer's stack but not its box, where a drag chooses words (kumo #149: 上滑 on a
+    // computer too); a wheel or a touchpad's two fingers over the stack bring it (wheel below).
     const begin = (x: number, y: number, t: number, el: Element | null, mouse: boolean) => {
       if (!el?.closest) return;
       // Shut, a swipe up brings it (the composer, its box, the conversation at rest at its newest);
@@ -522,7 +524,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
         const box = el.closest("textarea");
         // Nor from what takes a finger's moves itself (a slider, 选择文字's joystick: kumo,
         // 2026-12-08, pushed up it brought the sheet), nor from the bar it is in.
-        if (mouse || (box && box.scrollHeight > box.clientHeight + 1) || el.closest(`input, [role=listbox], [role=dialog], [role=menu], ${OWN_MOVES}`) || !now.current.zone(x)) return;
+        if ((mouse && box) || (box && box.scrollHeight > box.clientHeight + 1) || el.closest(`input, [role=listbox], [role=dialog], [role=menu], ${OWN_MOVES}`) || !now.current.zone(x)) return;
         // From the composer's stack (and the empty pane's box) alone: not from the conversation,
         // where a finger moving up is reading on (kumo, 2026-11-25: it came up from anywhere).
         if (!el.closest(`[${PULL}]`)) return;
@@ -671,11 +673,33 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       noSelect(false);
       end();
     };
+    // A wheel turned on, or a touchpad's two fingers pushed up, over the composer's stack: once it
+    // has gone a little way in one go, the sheet comes out, as a finger's swipe up brings it. A
+    // box with words to scroll keeps them; a pause starts the count again; after it comes out, a
+    // wheel still turning by its own momentum does nothing for a while.
+    let spun = 0;
+    let spunAt = 0;
+    let calmTill = 0;
+    const wheel = (e: WheelEvent) => {
+      if (now.current.open || from || e.ctrlKey || e.deltaY <= 0 || e.timeStamp < calmTill) return;
+      const el = e.target as Element | null;
+      if (!el?.closest?.(`[${PULL}]`) || document.querySelector(`[${PULL}][data-asking]`) || !now.current.zone(e.clientX)) return;
+      const box = el.closest("textarea");
+      if (box && box.scrollTop + box.clientHeight < box.scrollHeight - 1) return;
+      if (e.timeStamp - spunAt > 250) spun = 0;
+      spunAt = e.timeStamp;
+      spun += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
+      if (spun < 60) return;
+      spun = 0;
+      calmTill = e.timeStamp + 700;
+      now.current.setOpen(true, e.clientX);
+    };
     addEventListener("touchstart", start, { passive: true });
     addEventListener("touchmove", move, { passive: false });
     addEventListener("touchend", end);
     addEventListener("touchcancel", end);
     addEventListener("contextmenu", menu);
+    addEventListener("wheel", wheel, { passive: true });
     addEventListener("pointerdown", mdown);
     addEventListener("pointermove", mmove);
     addEventListener("pointerup", mup);
@@ -687,6 +711,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       removeEventListener("touchend", end);
       removeEventListener("touchcancel", end);
       removeEventListener("contextmenu", menu);
+      removeEventListener("wheel", wheel);
       removeEventListener("pointerdown", mdown);
       removeEventListener("pointermove", mmove);
       removeEventListener("pointerup", mup);
