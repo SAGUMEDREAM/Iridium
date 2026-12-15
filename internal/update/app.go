@@ -210,13 +210,61 @@ func tidyApp(exe string) {
 	}
 }
 
+// sealed are an app's files beside its binary that its signature covers.
+var sealed = []string{"Resources", "Info.plist", "_CodeSignature"}
+
+// prevApp is where keepPrev keeps, beside Prev, the files the binary before was signed with in its
+// app (sealed): put back with it (rollBack), the app's signature whole again (Toshio #442).
+func prevApp(exe string) string { return sidePath(exe, ".prev.app") }
+
+// keepPrevApp keeps the sealed files of exe's app, a Mac's (else nothing), in prevApp.
+func keepPrevApp(exe string) error {
+	app := macapp.Of(exe)
+	if !appsHere || app == "" {
+		return nil
+	}
+	dst := prevApp(exe)
+	tmp := dst + ".tmp"
+	os.RemoveAll(tmp)
+	for _, name := range sealed {
+		src := filepath.Join(app, "Contents", name)
+		if _, err := os.Lstat(src); err != nil {
+			continue
+		}
+		if err := copyTree(src, filepath.Join(tmp, "Contents", name)); err != nil {
+			os.RemoveAll(tmp)
+			return err
+		}
+	}
+	os.RemoveAll(dst)
+	return os.Rename(tmp, dst)
+}
+
+// restorePrevApp puts the sealed files keepPrevApp kept back in exe's app (kept still, as Prev is).
+func restorePrevApp(exe string) error {
+	app, kept := macapp.Of(exe), prevApp(exe)
+	if !appsHere || app == "" {
+		return nil
+	}
+	if _, err := os.Stat(kept); err != nil {
+		return nil
+	}
+	back := kept + ".back"
+	os.RemoveAll(back)
+	defer os.RemoveAll(back)
+	if err := copyTree(kept, back); err != nil {
+		return err
+	}
+	return placeApp(back, app)
+}
+
 // placeApp puts the files of the app from that its signature covers, but its binary (put in place
 // already), in place of to's.
 func placeApp(from, to string) error {
 	if to == "" {
 		return errors.New("no app to put the files in")
 	}
-	for _, name := range []string{"Resources", "Info.plist", "_CodeSignature"} {
+	for _, name := range sealed {
 		src, dst := filepath.Join(from, "Contents", name), filepath.Join(to, "Contents", name)
 		if _, err := os.Lstat(src); errors.Is(err, os.ErrNotExist) {
 			if err := os.RemoveAll(dst); err != nil {
@@ -269,6 +317,9 @@ func copyTree(src, dst string) error {
 		to := filepath.Join(dst, rel)
 		if d.IsDir() {
 			return os.MkdirAll(to, 0o755)
+		}
+		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+			return err
 		}
 		return copyFile(p, to)
 	})

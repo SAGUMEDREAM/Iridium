@@ -109,6 +109,18 @@ func TestGitHubApp(t *testing.T) {
 	if read(Prev(exe)) != "old" {
 		t.Errorf("prev: %q", read(Prev(exe)))
 	}
+	// Put back (a beta's trial failed): the binary before and the files it was signed with.
+	if err := rollBack(exe); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]string{exe: "old", "Info.plist": "plist old", "_CodeSignature/CodeResources": "seal old", "Resources/icon.icns": "icon old"} {
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(contents, filepath.FromSlash(p))
+		}
+		if got := read(p); got != want {
+			t.Errorf("put back, %s: %q, not %q", p, got, want)
+		}
+	}
 	if left, _ := filepath.Glob(filepath.Join(cache, "Iridium", "update", staging+"*")); len(left) != 0 {
 		t.Fatalf("left %v", left)
 	}

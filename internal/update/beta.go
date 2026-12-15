@@ -334,8 +334,9 @@ func PassTrial(exe, current string) {
 	}
 }
 
-// rollBack puts the binary before (Prev) back in place. The database is as it was: a beta that
-// migrates it is never installed by itself.
+// rollBack puts the binary before (Prev) back in place, in a Mac's app with the files it was signed
+// with (restorePrevApp). The database is as it was: a beta that migrates it is never installed by
+// itself.
 func rollBack(exe string) error {
 	tmp := exe + ".back"
 	os.Remove(tmp)
@@ -346,7 +347,7 @@ func rollBack(exe string) error {
 		os.Remove(tmp)
 		return err
 	}
-	return nil
+	return restorePrevApp(exe)
 }
 
 // Refused are the betas put back after their trial, never installed by themselves again.

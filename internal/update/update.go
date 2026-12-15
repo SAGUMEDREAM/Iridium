@@ -648,7 +648,7 @@ func keepPrev(exe string) error {
 		os.Remove(tmp)
 		return err
 	}
-	return nil
+	return keepPrevApp(exe)
 }
 
 func copyFile(from, to string) error {

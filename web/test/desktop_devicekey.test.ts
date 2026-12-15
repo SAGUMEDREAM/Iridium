@@ -353,7 +353,6 @@ describe("desktop native device keys (gate.js & preload shim)", () => {
     const timers: Array<() => void> = [];
     const sandbox: Record<string, unknown> = {
       document: { readyState: "complete", addEventListener: () => {} },
-      addEventListener: () => {},
       dispatchEvent: () => {},
       Event,
       setTimeout: (fn: () => void) => {
