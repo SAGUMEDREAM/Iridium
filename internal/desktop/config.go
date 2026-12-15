@@ -102,7 +102,7 @@ type Config struct {
 	HideMenuBarIcon bool      `json:"hideMenuBarIcon,omitempty"`
 	MenuBarBadge    string    `json:"menuBarBadge,omitempty"` // "" / "number", "dot", or "off"
 	RailTilt        string    `json:"railTilt,omitempty"`     // left, straight, right (default)
-	RailAt          string    `json:"railAt,omitempty"`       // where the rail is: left (""), right, top
+	RailAt          string    `json:"railAt,omitempty"`       // where the rail is: left (""), top
 	RailHidden      bool      `json:"railHidden,omitempty"`   // the rail put away, a key at the window's top left to bring it back
 	HubPinned       bool      `json:"hubPinned,omitempty"`
 	Shortcuts       Shortcuts `json:"shortcuts,omitzero"`
@@ -153,6 +153,9 @@ func loadConfig() (Config, error) {
 	c.migrateName()
 	c.migrateRail()
 	c.migrateFrame()
+	if c.RailAt == "right" { // no rail at the right (kumo #303): at the left
+		c.RailAt = ""
+	}
 	return c, nil
 }
 

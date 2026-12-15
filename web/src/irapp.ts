@@ -55,7 +55,7 @@ export type AppState = {
   hideLocal?: boolean; // this computer hidden in the rail
   hideDock?: boolean; // macOS: hide Dock icon when all windows closed
   railTilt?: "left" | "straight" | "right";
-  railAt?: "left" | "right" | "top"; // where the rail is in the app's windows
+  railAt?: "left" | "top"; // where the rail is in the app's windows
   menuBarIcon?: boolean;
   menuBarBadge?: "" | "number" | "dot" | "off";
   dnd?: boolean; // global do-not-disturb
@@ -356,7 +356,7 @@ export function onAppTheme(fn: (pref: "auto" | "light" | "dark") => void): () =>
   return () => void themed.delete(fn);
 }
 
-/** Where the page's own window keys go (right, left, close: close alone at the right, "": none, the
+/** Where the page's own window keys go (right, close: close alone at the right, "": none, the
  *  window's own are the system's), and the room at its top bar's left end (inset) and right end
  *  (right) the window's own take over it (CSS pixels): internal/desktop/chrome.go pageChrome. */
 export type AppChrome = { keys: string; inset: number; right?: number };

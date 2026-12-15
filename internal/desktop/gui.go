@@ -769,8 +769,8 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			u.tellAppState(c)
 		}
 	case "railat":
-		// Where the rail is in the windows (kumo #185): left, right, top.
-		if arg != "left" && arg != "right" && arg != "top" {
+		// Where the rail is in the windows (kumo #185, #303): left, top.
+		if arg != "left" && arg != "top" {
 			return
 		}
 		if c, err := updateConfig(func(c *Config) { c.RailAt = arg }); err == nil {

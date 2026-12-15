@@ -1,6 +1,6 @@
 // The window's keys in the desktop app (internal/desktop/chrome.go winChrome, kumo #185): where the
-// app has them, as its rail and the window's layout are: at the right, at the left, close alone,
-// or none (a Mac's own); the room the window's own take over the top bar's left end kept free.
+// app has them, as its rail and the window's layout are: at the right, close alone, or none (a
+// Mac's own, at the left or the right); the room the window's own take over the top bar kept free.
 import { Tooltip } from "@base-ui/react/tooltip";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -59,10 +59,6 @@ test("a Mac's own over the page: their room kept at the left", async () => {
 
 test("a Mac's own at the window's top right: their room kept at the right", async () => {
   expect(await draw("darwin", { keys: "", inset: 0, right: 68 })).toMatchObject({ left: 0, right: 0, marked: true, room: "68px" });
-});
-
-test("the rail at the right in the portrait layout: the page's keys at the left", async () => {
-  expect(await draw("windows", { keys: "left", inset: 0 })).toMatchObject({ left: 3, right: 0, marked: true });
 });
 
 test("the rail at the top hidden in the portrait layout: close alone, the rail's key's room", async () => {

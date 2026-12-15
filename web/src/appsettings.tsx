@@ -271,7 +271,6 @@ export function AppSettingsPage({
               onChange={(v) => ask("railat", v)}
               items={[
                 { v: "left", label: t("app.railLeft") },
-                { v: "right", label: t("app.railRight") },
                 { v: "top", label: t("app.railTop") },
               ].map((it) => ({ ...it, icon: <span className="text-xs whitespace-nowrap">{it.label}</span> }))}
             />

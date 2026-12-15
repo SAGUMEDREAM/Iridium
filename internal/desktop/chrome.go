@@ -56,20 +56,18 @@ func litOn(goos string, o mygo.WindowOptions) mygo.WindowOptions {
 
 // winChrome is where a window's keys are, as its rail is (kumo #185): as the system has them (a
 // Mac's own three at its top left, over the rail; elsewhere the page's at its top right), but in
-// the portrait layout with the rail at the left or the right, at the other side from the rail
-// (rail at the left: a Mac's own moved to the window's top right, elsewhere the page's there; at
-// the right: the page's at the left, a Mac's own as they are). The rail hidden, the key that brings it back is at the window's
-// top left; at the top and hidden in the portrait layout, the window's top has that key and close
-// alone.
+// the portrait layout with the rail at the left, at the window's top right (a Mac's own moved
+// there). The rail hidden, the key that brings it back is at the window's top left; at the top
+// and hidden in the portrait layout, the window's top has that key and close alone.
 type winChrome struct {
 	Lights   int    // a Mac's own buttons shown: 3, 1 (close alone), 0
 	OverPage bool   // they stand over the page, not over the rail
 	Right    bool   // they stand at the window's top right (over the page)
-	Keys     string // the page's own: right, left, close (close alone, at the right), "" none
+	Keys     string // the page's own: right, close (close alone, at the right), "" none
 	Expand   bool   // the rail hidden: the key bringing it back, at the window's top left
 }
 
-// chromeFor is the window's keys on goos with its rail at at (left, right, top), hidden or not,
+// chromeFor is the window's keys on goos with its rail at at (left, top), hidden or not,
 // the page in the portrait layout (web/src/ui.tsx PHONE) or not.
 func chromeFor(goos, at string, hidden, portrait bool) winChrome {
 	mac := goos == "darwin"
@@ -79,20 +77,12 @@ func chromeFor(goos, at string, hidden, portrait bool) winChrome {
 		}
 		return winChrome{Keys: "close", Expand: true}
 	}
-	side := "" // the system's
-	if portrait && at == "left" {
-		side = "right"
-	} else if portrait && at == "right" {
-		side = "left"
-	}
 	ch := winChrome{Expand: hidden}
 	switch {
-	case mac && side == "right":
+	case mac && portrait && at == "left":
 		ch.Lights, ch.OverPage, ch.Right = 3, true, true
 	case mac:
-		ch.Lights, ch.OverPage = 3, hidden || at == "right"
-	case side == "left":
-		ch.Keys = "left"
+		ch.Lights, ch.OverPage = 3, hidden
 	default:
 		ch.Keys = "right"
 	}
@@ -118,8 +108,8 @@ func lightsRoom(n int, b mui.TitleBar) float32 {
 	}
 }
 
-// pageChrome is what a page is told of its window's keys: where its own go (keys: right, left,
-// close, "" none) and the room at its top bar's left end and right end the window's own take over
+// pageChrome is what a page is told of its window's keys: where its own go (keys: right, close,
+// "" none) and the room at its top bar's left end and right end the window's own take over
 // it (inset, right; CSS pixels).
 type pageChrome struct {
 	Keys  string  `json:"keys"`

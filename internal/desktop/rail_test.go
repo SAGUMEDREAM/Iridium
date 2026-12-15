@@ -79,8 +79,8 @@ func TestAwayDropped(t *testing.T) {
 	}
 }
 
-// The rail where the app's setting has it (kumo #185): down the left (the default) or the right,
-// or along the top, its Iridiums in a row there.
+// The rail where the app's setting has it (kumo #185, #303): down the left (the default) or along
+// the top, its Iridiums in a row there; one kept at the right (no more) is at the left.
 func TestRailAt(t *testing.T) {
 	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
 	if got := (Config{}).railAt(); got != "left" {
@@ -89,8 +89,16 @@ func TestRailAt(t *testing.T) {
 	if got := (Config{RailAt: "sideways"}).railAt(); got != "left" {
 		t.Fatalf("unknown: %s", got)
 	}
+	path := filepath.Join(t.TempDir(), "app.json")
+	t.Setenv("IR_APP_CONFIG", path)
+	if err := os.WriteFile(path, []byte(`{"servers":[],"railAt":"right"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := loadConfig(); c.RailAt != "" || c.railAt() != "left" {
+		t.Fatalf("right of before: %q", c.RailAt)
+	}
 	u := &ui{}
-	for _, at := range []string{"left", "right", "top"} {
+	for _, at := range []string{"left", "top"} {
 		m := &mainWin{panes: map[string]*pane{}}
 		m.draw = mainDraw{rail: &railState{at: at, pal: railDay, zoom: 1, items: []railItem{
 			{url: "https://a.example", label: "a", letter: "A", loggedIn: true},
@@ -106,10 +114,6 @@ func TestRailAt(t *testing.T) {
 		case "left":
 			if a.X > 100 || b.Y <= a.Y || b.X != a.X {
 				t.Fatalf("left: %+v %+v", a, b)
-			}
-		case "right":
-			if a.X < 700 || b.Y <= a.Y || b.X != a.X {
-				t.Fatalf("right: %+v %+v", a, b)
 			}
 		case "top":
 			if a.Y > 50 || b.X <= a.X || b.Y != a.Y {
@@ -131,8 +135,6 @@ func TestChromeFor(t *testing.T) {
 	}{
 		{"darwin", "left", false, false, c{Lights: 3}},
 		{"darwin", "left", false, true, c{Lights: 3, OverPage: true, Right: true}},
-		{"darwin", "right", false, false, c{Lights: 3, OverPage: true}},
-		{"darwin", "right", false, true, c{Lights: 3, OverPage: true}},
 		{"darwin", "top", false, false, c{Lights: 3}},
 		{"darwin", "top", false, true, c{Lights: 3}},
 		{"darwin", "left", true, false, c{Lights: 3, OverPage: true, Expand: true}},
@@ -141,10 +143,8 @@ func TestChromeFor(t *testing.T) {
 		{"darwin", "top", true, true, c{Lights: 1, OverPage: true, Expand: true}},
 		{"windows", "left", false, false, c{Keys: "right"}},
 		{"windows", "left", false, true, c{Keys: "right"}},
-		{"windows", "right", false, false, c{Keys: "right"}},
-		{"windows", "right", false, true, c{Keys: "left"}},
 		{"windows", "top", false, true, c{Keys: "right"}},
-		{"linux", "right", true, true, c{Keys: "left", Expand: true}},
+		{"linux", "left", true, true, c{Keys: "right", Expand: true}},
 		{"linux", "top", true, false, c{Keys: "right", Expand: true}},
 		{"linux", "top", true, true, c{Keys: "close", Expand: true}},
 	} {
@@ -197,10 +197,10 @@ func TestRailHiddenAndChrome(t *testing.T) {
 	if m.told != (pageChrome{Keys: "right"}) {
 		t.Fatalf("shown: told %+v", m.told)
 	}
-	// Narrow, the rail at the right: the page's keys at its left.
-	m, _ = draw("right", false, 420, 800)
-	if m.told != (pageChrome{Keys: "left"}) {
-		t.Fatalf("portrait, rail right: told %+v", m.told)
+	// Narrow, the rail at the left: the page's keys at its right (Windows, Linux).
+	m, _ = draw("left", false, 420, 800)
+	if m.told != (pageChrome{Keys: "right"}) {
+		t.Fatalf("portrait, rail left: told %+v", m.told)
 	}
 }
 
