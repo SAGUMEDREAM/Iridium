@@ -7,7 +7,7 @@ import { Gauge, Plus, Search, Settings } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Agent, HomeWindow } from "./api/types.gen";
 import { barRows, quotaTone } from "./chat/meters";
-import { useApps, useHostAccess, useMe, useUpdate, versionShown } from "./data";
+import { adminBash, useApps, useHostAccess, useMe, useUpdate, versionShown } from "./data";
 import { openGame } from "./game/open";
 import { useChangelog, useHomeSums } from "./home/data";
 import { VersionKey } from "./home/version";
@@ -29,7 +29,7 @@ export function useHomeDock() {
   const logs = useChangelog();
   const up = useUpdate().data;
   const version = versionShown(up?.current ?? sums?.version ?? logs[0]?.version ?? "");
-  return { full, me, shut, shell, sums, logs, up, version, newer: !!up?.available };
+  return { full, me, shut, shell, sums, logs, up, version, newer: adminBash(me) && !!up?.available };
 }
 
 /** The windows read by agent, in the agents' order. */

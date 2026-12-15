@@ -268,7 +268,7 @@ export function App() {
   useSettings(); // asked early: the chat's quota bars read it
   useTellLang(); // hosted agents are told the user's language
   useHome(); // paths show ~ for it
-  useMe();
+  const mayUpdate = adminBash(useMe().data); // a newer release told to who may install it (routes_update.go)
   useGuestFollow(); // 访客模式 changed: who this is, and what was asked as the other, again
   useApps(); // a message's source shows its app's or login's avatar
   const confirms = useConfirms();
@@ -427,7 +427,7 @@ export function App() {
 
   // The me key: on a computer the small panel rising from it; a phone has none, the window at once
   // (kumo, 2026-12-07).
-  const me = <MeKey open={panel} onOpen={phone ? () => openSettings() : () => setPanel((p) => !p)} dot={!!update.data?.available || confirms.length > 0} code={loadPanels} settings={phone ? undefined : () => openSettings()} />;
+  const me = <MeKey open={panel} onOpen={phone ? () => openSettings() : () => setPanel((p) => !p)} dot={(mayUpdate && !!update.data?.available) || confirms.length > 0} code={loadPanels} settings={phone ? undefined : () => openSettings()} />;
   const session = open ? list?.find((s) => s.id === open) : undefined;
   // Sidebar key and chat folder links share one dialog; bumping filesRound remounts a fresh
   // browser on each open, even if reopened mid-exit.

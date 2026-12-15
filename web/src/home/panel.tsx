@@ -3,7 +3,7 @@
 // opens (the home page drew from it).
 import { useState, type ReactNode } from "react";
 import { useQuery } from "../api/query";
-import { agentsQ, useApps, useMachines, useMe, useUpdate, isComputer } from "../data";
+import { adminBash, agentsQ, useApps, useMachines, useMe, useUpdate, isComputer } from "../data";
 import { t, useLang } from "../i18n";
 import { QuotaDetail } from "../chat/meters";
 import { quotaRead, useQuota } from "../quota";
@@ -117,7 +117,7 @@ function Status({ has, done }: { has: Has; done: () => void }) {
           )}
           <div className={cn(ROW, "hover:bg-transparent")}>
             <span className="min-w-0 flex-1">{t("home.stat.version")}</span>
-            <span className="shrink-0 text-xs text-ink-3 tabular-nums">{[up?.current, up?.available && up.latest ? `→ ${up.latest}` : ""].filter(Boolean).join(" ")}</span>
+            <span className="shrink-0 text-xs text-ink-3 tabular-nums">{[up?.current, adminBash(me) && up?.available && up.latest ? `→ ${up.latest}` : ""].filter(Boolean).join(" ")}</span>
           </div>
         </>
       )}
