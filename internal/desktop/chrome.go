@@ -11,16 +11,20 @@ import (
 
 // The windows' frame (kumo, 2026-11-22): no title bar on any system. The window's keys are drawn
 // by the page itself at its top right, its top bar's icon keys (web/src/winkey.tsx, the picker's
-// in web/src/appwin); a Mac's own three buttons are hidden. Three: minimise (QGI and kumo,
-// 2026-11-23), full screen (a Mac's own, its green button's; Windows' maximise), close.
+// in web/src/appwin). Three: minimise (QGI and kumo, 2026-11-23), full screen (a Mac's own, its
+// green button's; Windows' maximise), close. On a Mac the main window's keys are the system's own
+// three, at its top left over the rail, as QQ's (kumo, 2026-12-15: lit); the other windows' are
+// hidden there.
 // The page's top bar drags the window (chromeJS); on Windows and Linux, where the window has no
 // frame of its own, mygo resizes it from its edges.
 
 // bare is o with no title bar: on a Mac a titled window whose bar and buttons are hidden (a
 // frameless one misbehaved there: docs/app.md "窗口框架"), elsewhere a frameless one, the
 // system's shadow and snapping kept.
-func bare(o mygo.WindowOptions) mygo.WindowOptions {
-	if runtime.GOOS == "darwin" {
+func bare(o mygo.WindowOptions) mygo.WindowOptions { return bareOn(runtime.GOOS, o) }
+
+func bareOn(goos string, o mygo.WindowOptions) mygo.WindowOptions {
+	if goos == "darwin" {
 		o.TitleBarStyle = mygo.TitleBarHidden
 		o.HideWindowButtons = true
 	} else {
@@ -28,6 +32,26 @@ func bare(o mygo.WindowOptions) mygo.WindowOptions {
 	}
 	return o
 }
+
+// lit is o as bare has it, but on a Mac with the system's own three buttons shown at its top left,
+// over the rail: the main window's (kumo, 2026-12-15, as QQ's). They sit across the rail's width
+// as far from either side as a title bar has them from the window's edge (7 to the close button's
+// frame), 12 down; the rail's first Iridium below them (railView). Its pages draw no keys of
+// their own there (hello's lights).
+func lit(o mygo.WindowOptions) mygo.WindowOptions { return litOn(runtime.GOOS, o) }
+
+func litOn(goos string, o mygo.WindowOptions) mygo.WindowOptions {
+	o = bareOn(goos, o)
+	if goos == "darwin" {
+		o.HideWindowButtons = false
+		// The three buttons' frames: 14 wide, 20 apart, 54 from the close's left to the zoom's right.
+		o.TrafficLightPosition = &mygo.Point{X: int(railWidth(goos)-54) / 2, Y: 12}
+	}
+	return o
+}
+
+// lightsOn: the main window's keys are the system's own (lit), its pages draw none.
+const lightsOn = runtime.GOOS == "darwin"
 
 // winKey is a window key pressed in a page: min, full (a Mac's full screen), max
 // (maximised or back), close, reload. The keys are the window's the page is in.

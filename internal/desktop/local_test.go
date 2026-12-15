@@ -19,7 +19,8 @@ func TestSetLocal(t *testing.T) {
 	var c Config
 	c.add("https://ir.example.com")
 	c.setLocal("http://127.0.0.1:7810", true)
-	if len(c.Servers) != 2 || !c.Servers[0].Local || c.Servers[0].URL != "http://127.0.0.1:7810" || c.current() != "http://127.0.0.1:7810" {
+	// After the one added before it: the rail is the list's order (kumo, 2026-12-15).
+	if len(c.Servers) != 2 || !c.Servers[1].Local || c.Servers[1].URL != "http://127.0.0.1:7810" || c.current() != "http://127.0.0.1:7810" {
 		t.Fatalf("first start: %+v current %q", c.Servers, c.current())
 	}
 	// Its public address turned on: the entry moves with it, still the one shown.
@@ -32,6 +33,77 @@ func TestSetLocal(t *testing.T) {
 	c.setLocal("https://me.example.com", false)
 	if c.current() != "https://ir.example.com" {
 		t.Fatalf("later start shows %q", c.current())
+	}
+}
+
+// The rail is one list in the list's order, this computer's where it was added or dragged to, no
+// line (kumo, 2026-12-15); hidden, it is left out. ⌘1–9 and Ctrl+Tab go by the same order.
+func TestRailOrderMixed(t *testing.T) {
+	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
+	u := &ui{}
+	c, _ := loadConfig() // the first start's
+	c.add("https://a.example")
+	c.setLocal("http://127.0.0.1:7810", false)
+	c.add("https://b.example")
+	order := func() string { return strings.Join(u.railOrder(c), " ") }
+	if got := order(); got != "https://a.example http://127.0.0.1:7810 https://b.example" {
+		t.Fatalf("added: %s", got)
+	}
+	// Dragged: one dropped on another takes its place, this computer's as any.
+	c.reorder("http://127.0.0.1:7810", "https://b.example")
+	if got := order(); got != "https://a.example https://b.example http://127.0.0.1:7810" {
+		t.Fatalf("local dragged down: %s", got)
+	}
+	c.reorder("http://127.0.0.1:7810", "https://a.example")
+	if got := order(); got != "http://127.0.0.1:7810 https://a.example https://b.example" {
+		t.Fatalf("local dragged up: %s", got)
+	}
+	c.reorder("https://a.example", "https://b.example")
+	if got := order(); got != "http://127.0.0.1:7810 https://b.example https://a.example" {
+		t.Fatalf("other dragged down: %s", got)
+	}
+	c.HideLocal = true
+	if got := order(); got != "https://b.example https://a.example" {
+		t.Fatalf("hidden: %s", got)
+	}
+	// Kept as dragged, a new file's: read again, nothing moved.
+	c.HideLocal = false
+	c.reorder("http://127.0.0.1:7810", "https://a.example")
+	if err := saveConfig(c); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := loadConfig()
+	if s := strings.Join(u.railOrder(got), " "); s != "https://b.example https://a.example http://127.0.0.1:7810" {
+		t.Fatalf("saved: %s", s)
+	}
+}
+
+// A file from before had the rail put this computer's first whatever the list said: read, it is
+// first in the list too, as it was seen; then it moves as any.
+func TestRailOrderFromBefore(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.json")
+	t.Setenv("IR_APP_CONFIG", path)
+	old := `{"servers":[{"url":"https://a.example"},{"url":"http://127.0.0.1:7810","local":true},{"url":"https://b.example"}]}`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u := &ui{}
+	c, err := loadConfig()
+	if err != nil || !c.RailMixed {
+		t.Fatalf("read: %+v %v", c, err)
+	}
+	if s := strings.Join(u.railOrder(c), " "); s != "http://127.0.0.1:7810 https://a.example https://b.example" {
+		t.Fatalf("from before: %s", s)
+	}
+	_, _ = updateConfig(func(c *Config) { c.reorder("http://127.0.0.1:7810", "https://b.example") })
+	c, _ = loadConfig()
+	if s := strings.Join(u.railOrder(c), " "); s != "https://a.example https://b.example http://127.0.0.1:7810" {
+		t.Fatalf("dragged after: %s", s)
+	}
+	// No file yet: nothing to keep.
+	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
+	if c, _ := loadConfig(); !c.RailMixed {
+		t.Fatal("first start: not mixed")
 	}
 }
 

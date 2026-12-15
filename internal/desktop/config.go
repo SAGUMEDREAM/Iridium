@@ -100,6 +100,10 @@ type Config struct {
 	RailTilt        string    `json:"railTilt,omitempty"`     // left, straight, right (default)
 	HubPinned       bool      `json:"hubPinned,omitempty"`
 	Shortcuts       Shortcuts `json:"shortcuts,omitzero"`
+	// RailMixed: the rail is the list in its order, this computer's where it was added or dragged
+	// to (kumo, 2026-12-15). A file from before had the rail put it first whatever the list said:
+	// read once, it is moved there (migrateRail), as it was seen.
+	RailMixed bool `json:"railMixed,omitempty"`
 }
 
 func (c Config) betaOn() bool {
@@ -161,6 +165,7 @@ func loadConfig() (Config, error) {
 	}
 	b, err := os.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
+		c.RailMixed = true
 		return c, nil
 	}
 	if err != nil {
@@ -170,7 +175,21 @@ func loadConfig() (Config, error) {
 		return c, err
 	}
 	c.migrateName()
+	c.migrateRail()
 	return c, nil
+}
+
+// migrateRail puts this computer's Iridium first in a list from before RailMixed, where the rail
+// showed it; the next save keeps it so, and from then on the list's order is the rail's.
+func (c *Config) migrateRail() {
+	if c.RailMixed {
+		return
+	}
+	c.RailMixed = true
+	if i := slices.IndexFunc(c.Servers, func(s Server) bool { return s.Local }); i > 0 {
+		l := c.Servers[i]
+		c.Servers = slices.Insert(slices.Delete(c.Servers, i, i+1), 0, l)
+	}
 }
 
 // migrateName gives the one name of before (Name) to each Iridium that has none of its own; the
@@ -228,8 +247,9 @@ func configExists() bool {
 	return err == nil
 }
 
-// setLocal has this computer's Iridium at address in the list, first; shown says it is the one in
-// the window. An address it had before (its public address turned on or off) is replaced.
+// setLocal has this computer's Iridium at address in the list, after the others when it is new
+// (the rail is the list's order: the one added first is first); shown says it is the one in the
+// window. An address it had before (its public address turned on or off) is replaced in place.
 func (c *Config) setLocal(address string, shown bool) {
 	if l := c.local(); l != nil {
 		if c.Current == l.URL {
@@ -239,7 +259,7 @@ func (c *Config) setLocal(address string, shown bool) {
 		// Another entry at that address would be the same one twice: 移除 on either took both.
 		c.Servers = slices.DeleteFunc(c.Servers, func(s Server) bool { return !s.Local && s.URL == address })
 	} else {
-		c.Servers = append([]Server{{URL: address, Local: true}}, slices.DeleteFunc(c.Servers, func(s Server) bool { return s.URL == address })...)
+		c.Servers = append(slices.DeleteFunc(c.Servers, func(s Server) bool { return s.URL == address }), Server{URL: address, Local: true})
 	}
 	if shown {
 		c.Current = address

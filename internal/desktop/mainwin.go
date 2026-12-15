@@ -76,7 +76,7 @@ func (u *ui) mainWindow() *mainWin {
 	}
 	c, _ := loadConfig()
 	m = &mainWin{panes: map[string]*pane{}}
-	opts := bare(mygo.WindowOptions{
+	opts := lit(mygo.WindowOptions{
 		Title: "Iridium", Width: 1260, Height: 800, MinWidth: 420, MinHeight: 480,
 		Content: m.content(u),
 	})
@@ -501,15 +501,12 @@ func (u *ui) merge(address string) {
 	u.showServer(address, link)
 }
 
-// railOrder is the Iridiums in the rail's order: this computer's first (unless hidden), then the
-// others as the list has them.
+// railOrder is the Iridiums in the rail's order: the list's, this computer's among the others
+// where it was added or dragged to (kumo, 2026-12-15), left out while hidden (Config.HideLocal).
 func (u *ui) railOrder(c Config) []string {
 	var list []string
-	if l := c.local(); l != nil && !c.HideLocal {
-		list = append(list, l.URL)
-	}
 	for _, s := range c.Servers {
-		if !s.Local {
+		if !s.Local || !c.HideLocal {
 			list = append(list, s.URL)
 		}
 	}
@@ -553,22 +550,21 @@ func (u *ui) railStep(back bool) {
 	u.switchTo(list[i])
 }
 
-// reorder puts address before before in the list (the rail dragged), kept in app.json.
-func (u *ui) reorder(address, before string) {
-	_, _ = updateConfig(func(c *Config) {
-		i := slices.IndexFunc(c.Servers, func(s Server) bool { return s.URL == address })
-		if i < 0 || address == before {
-			return
-		}
-		s := c.Servers[i]
-		c.Servers = slices.Delete(c.Servers, i, i+1)
-		j := slices.IndexFunc(c.Servers, func(s Server) bool { return s.URL == before })
-		if j < 0 {
-			j = len(c.Servers)
-		}
-		c.Servers = slices.Insert(c.Servers, j, s)
-	})
+// reorder puts address where onto is in the list (the rail dragged: one dropped on another takes
+// its place, the others moving up or down one), kept in app.json. This computer's moves as any.
+func (u *ui) reorder(address, onto string) {
+	_, _ = updateConfig(func(c *Config) { c.reorder(address, onto) })
 	u.redraw()
+}
+
+func (c *Config) reorder(address, onto string) {
+	at := func(a string) int { return slices.IndexFunc(c.Servers, func(s Server) bool { return s.URL == a }) }
+	i, j := at(address), at(onto)
+	if i < 0 || j < 0 || i == j {
+		return
+	}
+	s := c.Servers[i]
+	c.Servers = slices.Insert(slices.Delete(c.Servers, i, i+1), j, s)
 }
 
 // openAway opens the windows of their own left open last time.

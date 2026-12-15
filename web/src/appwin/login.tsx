@@ -34,6 +34,7 @@ type Server = {
 };
 type State = {
   os?: string; // the app's system: darwin, windows, linux
+  lights?: boolean; // the window's keys are a Mac's own, at its top left (chrome.go lit): none here
   servers: Server[];
   hideLocal?: boolean; // 此电脑 hidden in the rail
   update?: string; // the app's update ready, for a restart (selfupdate.go); "": none
@@ -163,7 +164,7 @@ export function Login() {
         {part === "who" && <IrMark size={15} className="text-ink" />}
         <span className="flex-1">{part === "who" ? "Iridium" : part === "add" ? w("添加服务器") : ""}</span>
         {st && <UpdateKey st={st} />}
-        <WinKeyPair
+        {!st?.lights && <WinKeyPair
           mac={st?.os === "darwin"}
           full={full}
           ask={(v) => ask("ir:win:" + v)}
@@ -175,7 +176,7 @@ export function Login() {
             unfull: w("退出全屏"),
             close: w("关闭"),
           }}
-        />
+        />}
       </header>
       <main
         className={cn(

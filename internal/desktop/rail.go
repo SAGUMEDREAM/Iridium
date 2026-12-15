@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -17,10 +18,11 @@ import (
 
 // The main window's rail (otae-c, 霓虹, 2026-11-26; docs/app.md "主窗口"): the Iridiums at its
 // left, as Discord's servers, drawn by the app itself (mygo's native UI): its tooltips and menus
-// show over the page beside it, which a page of 60 points could not. This computer's first
-// (unless hidden: Config.HideLocal), a line, the others in the list's order; + (添加服务器) after
-// them; 设置 (the app's) at its foot. An Iridium's icon is its face (Server.Face), else its name's first
-// letter (Ir for this computer's):
+// show over the page beside it, which a page of 60 points could not. The Iridiums in the list's
+// order, this computer's among them where it was added or dragged to, no line between (kumo,
+// 2026-12-15; hidden: Config.HideLocal); + (添加服务器) after them; 设置 (the app's) at its foot.
+// On a Mac the system's three buttons are over its top (chrome.go lit). An Iridium's icon is its
+// face (Server.Face), else its name's first letter (Ir for this computer's):
 //   - resting: a circle; pointed at, it rounds into a square, its name beside it;
 //   - shown: a rounded square on the picked paper surface;
 //   - in a window of its own: a rounded square framed again behind it, the frame darker while
@@ -31,10 +33,21 @@ import (
 // its menu: 在新窗口打开 or 合回主窗口, 授权操作, 改名, 重新载入, 移除.
 
 const (
-	railW    = 60 // points
 	railIcon = 40
 	railSlot = 48
 )
+
+// railW is the rail's width, in points (railWidth).
+var railW = railWidth(runtime.GOOS)
+
+// railWidth is the rail's width on goos: 60; on a Mac 68, the system's three buttons across its
+// top (lit) as far from either side as a title bar has them from the window's edge.
+func railWidth(goos string) float32 {
+	if goos == "darwin" {
+		return 68
+	}
+	return 60
+}
 
 // railItem is an Iridium in the rail, as drawn.
 type railItem struct {
@@ -68,7 +81,6 @@ func (c Config) railTilt() string {
 type railState struct {
 	tilt    float32 // degrees for the selected server photo
 	items   []railItem
-	line    int    // the line after this many (this computer's); 0: none
 	shown   string // the Iridium shown; "": the app's own page
 	view    string // the app's own page's part, shown
 	hubOpen bool   // the standalone Inbox & Favorites window is open
@@ -217,9 +229,6 @@ func (u *ui) railRefresh() {
 					it.asks = 0
 				}
 				rail.items = append(rail.items, it)
-			}
-			if l := c.local(); l != nil && !c.HideLocal && len(rail.items) > 1 {
-				rail.line = 1
 			}
 		}
 		zoom := float32(1)
@@ -616,11 +625,13 @@ func (m *mainWin) railView(c *mui.Context, u *ui, r *railState) {
 		z = 1
 	}
 	foot := max(0, pageFoot*z/2-railSlot/2)
-	mui.Column(c).Width(railW).Background(p.bg).AlignItems(mui.Center).Padding(10, 0, foot, 0).Gap(4).DragWindow().Children(func() {
-		for i, it := range r.items {
-			if i == r.line && r.line > 0 {
-				mui.Box(c.Key("line")).Size(28, 2).Radius(1).Background(p.edge).Margin(4, 0, 4, 0)
-			}
+	// A Mac's three buttons over its top (lit): its first Iridium below them; none in full screen.
+	top := float32(10)
+	if b := c.TitleBar(); b.Bottom > 0 {
+		top = b.Bottom + 10
+	}
+	mui.Column(c).Width(railW).Background(p.bg).AlignItems(mui.Center).Padding(top, 0, foot, 0).Gap(4).DragWindow().Children(func() {
+		for _, it := range r.items {
 			m.railIcon(c.Key(it.url), u, r, it)
 		}
 		m.railKey(c.Key("add"), u, r, iconPlus, say("添加服务器"), "add")

@@ -61,13 +61,16 @@ function useClosePage(inApp: boolean) {
 }
 
 /** The window's keys at the page's top right, in the app only (winkey.tsx; kumo, 2026-11-22): no
- *  title bar on a Mac or on Windows. */
+ *  title bar on a Mac or on Windows. In a Mac's main window the keys are the system's own, at its
+ *  top left over the rail (kumo, 2026-12-15: lights): none here, the place marked as keys given
+ *  (data-win-keys), so the app adds none of its own above the page (chrome.go chromeJS). */
 export function WinKeys({ className }: { className?: string }) {
   const app = useApp();
   const full = useWinMax();
   // Only an app that has no title bar and takes the keys (it says its system, os): one from before
   // keeps its own frame, and would take a press for nothing.
   if (!app?.os) return null;
+  if (app.lights) return <span data-win-keys="" hidden />;
   return (
     <WinKeyPair
       mac={app.os === "darwin"}

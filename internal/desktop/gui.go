@@ -978,7 +978,8 @@ func (u *ui) pageState(c Config) map[string]any {
 		}
 		list = append(list, e)
 	}
-	return u.upd.view().fields(map[string]any{"os": runtime.GOOS, "servers": list, "current": c.current(), "theme": c.Theme, "hasLocal": c.local() != nil,
+	// lights: the main window's keys are a Mac's own (chrome.go lit), this page's top bar has none.
+	return u.upd.view().fields(map[string]any{"os": runtime.GOOS, "lights": lightsOn, "servers": list, "current": c.current(), "theme": c.Theme, "hasLocal": c.local() != nil,
 		"server": c.serverOn(), "hideLocal": c.HideLocal, "hideDock": c.HideDock, "dnd": c.DoNotDisturb,
 		"shortcuts": c.Shortcuts.effective(), "hostName": join.MachineName(),
 		"fun": c.Fun, "lang": c.Lang, "zoom": zoomOf(c), "version": version.Short(version.Version)})
@@ -1052,6 +1053,9 @@ func (u *ui) hello(c Config, server string) map[string]any {
 		"title": title, "os": runtime.GOOS,
 		// The app's own key is the rail's (mainwin.go): the page draws none (web/src/appkey.tsx).
 		"rail": true,
+		// The window's keys are a Mac's own (chrome.go lit): the page draws none (WinKeys). Its
+		// page in the main window; one in a window of its own still draws them.
+		"lights": lightsOn && c.away(server) == nil,
 	}
 	if version.Tagged() {
 		out["beta"] = c.betaOn()
