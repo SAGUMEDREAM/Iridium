@@ -8,6 +8,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/session"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -30,6 +31,16 @@ func TestAgentListsSecretNames(t *testing.T) {
 	ag, nick := ms.Members[i].Session, ms.Members[i].Shown
 	kumo, guest := l.addPanel("kumo"), l.addGuest("visitor")
 	l.nameLogin(ch, guest)
+	// A message submitted to the agent is not necessarily a turn yet.
+	started := make(chan struct{}, 1)
+	l.s.ss.Watch(func(n session.Notice) {
+		if n.Session == ag && n.Kind == session.NoticeTurnStart {
+			select {
+			case started <- struct{}{}:
+			default:
+			}
+		}
+	})
 	// login's turn (HOLD: it goes on till the next word), the agent's ir listing in it, the turn ended.
 	listIn := func(login string) (int, string) {
 		t.Helper()
@@ -39,31 +50,18 @@ func TestAgentListsSecretNames(t *testing.T) {
 			}
 		}
 		say("HOLD")
-		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			l.s.turns.mu.Lock()
-			running := l.s.turns.turn[ag] != nil
-			l.s.turns.mu.Unlock()
-			if o, ok := l.s.actsAs(ag); running && ok && o.ID() == l.s.personID(login) {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("%s's turn not seen", login)
-			}
+		select {
+		case <-started:
+		case <-time.After(10 * time.Second):
+			t.Fatal("agent did not start a turn")
+		}
+		if o, ok := l.s.actsAs(ag); !ok || o.ID() != l.s.personID(login) {
+			t.Fatal("agent did not assume the initiating login")
 		}
 		var raw string
 		code := l.do("agent-in:"+ag, "GET", "/v1/internal/secrets", nil, &raw)
 		say("done")
-		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			l.s.turns.mu.Lock()
-			on := l.s.turns.turn[ag] != nil
-			l.s.turns.mu.Unlock()
-			if !on {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("%s's turn never ended", login)
-			}
-		}
+		l.idle(ag)
 		return code, raw
 	}
 	if code, raw := listIn(kumo); code != 200 || !strings.Contains(raw, "LISTED") || strings.Contains(raw, val) {

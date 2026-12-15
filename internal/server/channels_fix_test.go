@@ -38,8 +38,9 @@ func TestChannelWakeOrigin(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("the bot names the second agent: %d %+v", code, r)
 	}
-	l.waitSaid("web", second, "from the bot")
-	if o, ok := l.s.originOf(second); !ok || o.Host() || o.App == "" {
+	// The input can be recorded before its turn starts. Wait for the reply.
+	l.waitReply("web", ch, "ok: from the bot")
+	if o, ok := l.s.originOf(second); !ok || o.Host() || o.App != tok.App.ID {
 		t.Errorf("the woken agent's turn is for %+v, not the bot", o)
 	}
 	if o, ok := l.s.originOf(first); !ok || !o.Host() {

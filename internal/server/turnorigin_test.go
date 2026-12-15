@@ -39,7 +39,7 @@ func TestSelfBegunGoesOnWithTheTurn(t *testing.T) {
 	id := l.agentOf(ch)
 	s := l.s
 	a := s.webWho(l.addPanel("alice"), "alice")
-	b := s.webWho(l.addPanel("bob"), "bob")
+	b := s.webWho(l.addGuest("bob"), "bob")
 	n := 0
 	give := func(o gate.Identity) string {
 		n++
@@ -76,4 +76,17 @@ func TestSelfBegunGoesOnWithTheTurn(t *testing.T) {
 	end()
 	o, ok = s.selfBegun(id)
 	is("after b's own turn", o, ok, b)
+
+	// A privileged caller's queued or rejected input must not lend its permissions
+	// to background work that continues the guest's turn.
+	queued := session.NewInputID()
+	s.noteInput(id, queued, a)
+	begin("")
+	o, ok = s.actsAs(id)
+	is("background turn while another input is queued", o, ok, b)
+	l.want(403, "agent-in:"+id, "GET", "/v1/internal/secrets", nil, nil)
+	s.unnoteInput(queued)
+	end()
+	o, ok = s.selfBegun(id)
+	is("after the new input is rejected", o, ok, b)
 }
