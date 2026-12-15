@@ -95,7 +95,7 @@ func (u *ui) mainWindow() *mainWin {
 
 // openWindow opens another window on address, at link ("": its first page), its top left at at
 // (on the screen; nil: a little off the one used last), as large as that one: an icon dragged
-// out of the rail (railIcon), 在新窗口打开 of a row of the hub or the tray.
+// out of the rail (railIcon), a chat's 在新窗口打开 in the hub.
 func (u *ui) openWindow(address, link string, at *mygo.Point) {
 	f := Frame{W: 1260, H: 800}
 	u.mu.Lock()

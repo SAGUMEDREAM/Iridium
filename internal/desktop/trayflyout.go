@@ -17,7 +17,7 @@ import (
 // The tray dashboard panel on Windows (4 sections, 320px wide):
 //  1. Local server status header (Ir mark, version/update pill, start/stop toggle, public URL copy)
 //  2. Todo banner card (amber badge when todoN() > 0)
-//  3. Server status list (face, connection/activity status, switch, or open in another window)
+//  3. Server status list (face, connection/activity status, switch)
 //  4. Four-column quick action bar (Open, Add server, App Settings, Quit)
 // macOS has no tray panel (clicking the menu bar item brings a window forward);
 // Linux keeps the native system menu via t.SetMenu in drawMenu.
@@ -60,11 +60,10 @@ var trayFly struct {
 }
 
 var (
-	iconTrayOpen     = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>`))
-	iconTrayQuit     = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>`))
-	iconTrayExternal = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`))
-	iconTrayCopy     = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`))
-	iconTrayCheck    = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`))
+	iconTrayOpen  = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>`))
+	iconTrayQuit  = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>`))
+	iconTrayCopy  = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`))
+	iconTrayCheck = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`))
 )
 
 // trayFlyoutOpts configures the 320px dashboard flyout anchored to the tray icon.
@@ -489,7 +488,6 @@ func (u *ui) trayPanelView(c *mui.Context) {
 					} else if srv.active {
 						row.Background(p.fill)
 					}
-					detachClicked := false
 					row.Children(func() {
 						av := mui.Column(c).Size(24, 24).Radius(6).Clip().AlignItems(mui.Center).Justify(mui.Center).Shrink(0)
 						if srv.face != nil {
@@ -529,21 +527,8 @@ func (u *ui) trayPanelView(c *mui.Context) {
 						} else if srv.unread {
 							mui.Box(c).Size(6, 6).Radius(3).Background(p.ink3).Shrink(0)
 						}
-						if srv.loggedIn {
-							det := mui.Column(c).Size(24, 24).Radius(6).AlignItems(mui.Center).Justify(mui.Center).Shrink(0).Cursor(mui.CursorPointer)
-							if det.Hovered() {
-								det.Background(p.fill2)
-							}
-							det.Children(func() {
-								mui.Icon(c, iconTrayExternal).Size(13, 13).TextColor(p.ink3)
-							})
-							if det.Clicked() {
-								detachClicked = true
-								runTrayAction(func() { u.openWindow(srv.url, "", nil) })
-							}
-						}
 					})
-					if row.Clicked() && !detachClicked {
+					if row.Clicked() {
 						runTrayAction(func() { u.switchTo(srv.url) })
 					}
 				}
