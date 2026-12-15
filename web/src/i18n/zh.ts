@@ -970,7 +970,7 @@ export const zh = {
   "me.dark": "深色",
   "me.auto": "跟随系统",
   "me.lang": "语言",
-  "looks.tint": "颜色",
+  "looks.tint": "弹出栏",
   "looks.tintInk": "黑白",
   "looks.tintWave": "流动",
   "looks.frame": "头像框",

@@ -970,7 +970,7 @@ export const en: Dict = {
   "me.dark": "Dark",
   "me.auto": "System",
   "me.lang": "Language",
-  "looks.tint": "Colour",
+  "looks.tint": "Sheet",
   "looks.tintInk": "Black & white",
   "looks.tintWave": "Drifting",
   "looks.frame": "Face rim",
