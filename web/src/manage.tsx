@@ -478,7 +478,7 @@ export function SettingsWindow({
             !fullBleed && (wide ? (fullHeight ? "px-6 pb-4" : "px-6 pb-10") : fullHeight ? "px-4 pb-2" : "px-4 pb-6"),
           )}
         >
-          <div className={cn("flex w-full flex-1 flex-col", fullHeight && "min-h-0", fullBleed ? "@container" : cn("mx-auto", wide ? "max-w-[680px]" : "max-w-150"))}>{page}</div>
+          <div className={cn("flex w-full flex-1 flex-col", fullHeight && "min-h-0", fullBleed && "@container")}>{page}</div>
         </div>
       </Nav.Provider>
     </div>
@@ -1876,7 +1876,7 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
         </Block>
       )}
 
-      {peer && <MyAccount peer={peer.id} />}
+      {peer && <MyAccount peer={peer.id} peerName={peerName} roster={!!(l && scope && shared)} />}
 
       {l && scope && shared && (
         <>
@@ -1893,7 +1893,7 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
             </div>
           </Block>
           <Block title={t("link.whoUses")}>
-            <div inert={!on || undefined} className={cn("flex flex-col transition-opacity duration-(--dur-2)", !on && "opacity-45")}>
+            <div data-link-roster="" inert={!on || undefined} className={cn("flex flex-col transition-opacity duration-(--dur-2)", !on && "opacity-45")}>
               <LinkRoster link={scope} peerName={peerName} candidates={peerLogins} />
             </div>
           </Block>
@@ -1948,13 +1948,38 @@ function LinkWay({ text, mark }: { text: string; mark: string }) {
 
 /** 我的账号 (docs/link.md "账号绑定"): this login's pair with a login of the peer, once bound: its
  *  row (解绑 at its right, pressed twice), whose name and whose face it shows (one setting, the
- *  same on both nodes; the only place to choose). */
-function MyAccount({ peer }: { peer: string }) {
+ *  same on both nodes; the only place to choose). Not bound, there all the same where it can be
+ *  (kumo #460: else no one knows it can): 未绑定, its key taking the page to 允许谁用, where a row's
+ *  「这是我」 asks; asked, 待 {peer} 确认. */
+function MyAccount({ peer, peerName, roster }: { peer: string; peerName: string; roster: boolean }) {
   const me = useMe().data;
   const own = useApps().data?.ownName ?? "";
-  const b = useBinds().find((x) => x.here === me?.id && x.peer === peer && x.state === "bound");
+  const binds = useBinds().filter((x) => x.here === me?.id && x.peer === peer);
+  const b = binds.find((x) => x.state === "bound");
+  const sent = binds.find((x) => x.state === "sent");
   const sure = useSure(() => b && void api.dropBind(b.there).catch((e) => toast(t("guest.failed"), { error: true, description: errText(e) })));
-  if (!me || !b) return null;
+  if (!me) return null;
+  if (!b) {
+    if (!sent && !roster) return null;
+    const toRoster = () => document.querySelector("[data-link-roster]")?.closest("[data-settings-block]")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    return (
+      <Block title={t("bind.account")}>
+        <ItemRow
+          id={`bind:none:${peer}`}
+          face={<Avatar src={me.avatar} name={me.name} size={FACE} pattern={me.id} />}
+          name={<span className="truncate">{me.name}</span>}
+          line={<span className="truncate">{sent ? t("bind.waiting", { node: sent.peerName || peerName }) : t("bind.none", { node: peerName })}</span>}
+          end={
+            !sent && (
+              <button type="button" onClick={toRoster} className={KEY}>
+                {t("bind.start")}
+              </button>
+            )
+          }
+        />
+      </Block>
+    );
+  }
   const sides = [
     { value: me.node, label: own || me.node },
     { value: b.peer, label: b.peerName },

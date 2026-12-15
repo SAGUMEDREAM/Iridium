@@ -1547,6 +1547,8 @@ export const en: Dict = {
   "bind.at": "On {node} · {who}",
   "bind.here": "Here",
   "bind.account": "My account",
+  "bind.none": "Not linked to an account on {node}",
+  "bind.start": "Link",
   "bind.with": "⇄ {node} · {name}",
   "bind.name": "Name",
   "bind.face": "Avatar",

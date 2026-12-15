@@ -186,10 +186,13 @@ describe("Settings v3 (S2)", () => {
       .map((s) => s.firstElementChild?.textContent?.trim());
     expect(headings).toEqual([
       t("link.connection"),
+      // Not bound yet, there all the same, saying so (kumo #460).
+      t("bind.account"),
       t("link.dirOut", { name: "StarFX-GServ" }) + t("link.sharing"),
       t("link.whoUses"),
       t("link.dirIn", { name: "StarFX-GServ" }) + t("link.sharedHere"),
     ]);
+    expect(el.textContent).toContain(t("bind.none", { node: "StarFX-GServ" }));
     expect(el.textContent).toContain("Iridium 开发");
     expect(el.textContent).toContain(t("access.adminBash"));
     expect(el.textContent).not.toContain("Master");

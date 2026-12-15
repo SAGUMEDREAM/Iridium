@@ -1547,6 +1547,8 @@ export const zh = {
   "bind.at": "在 {node} · {who}",
   "bind.here": "本机",
   "bind.account": "我的账号",
+  "bind.none": "未绑定 {node} 的账号",
+  "bind.start": "绑定",
   "bind.with": "⇄ {node} · {name}",
   "bind.name": "名字",
   "bind.face": "头像",
