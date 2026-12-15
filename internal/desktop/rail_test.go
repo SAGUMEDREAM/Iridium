@@ -279,3 +279,42 @@ func TestPortraitIsPhone(t *testing.T) {
 		}
 	}
 }
+
+// Two starts in a row open the windows kept in their order, each where it was and on its own
+// Iridium, the one used last in front; what is kept after is what was kept before.
+func TestRestoreWindowsTwice(t *testing.T) {
+	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
+	kept := []WinPlace{
+		{Frame: Frame{X: 10, Y: 20, W: 900, H: 700}, Server: "https://a.example"},
+		{Frame: Frame{X: 400, Y: 60, W: 600, H: 800}, Server: "https://b.example"},
+		{Frame: Frame{X: 50, Y: 500, W: 1000, H: 600}, Server: "https://c.example"},
+	}
+	if err := saveConfig(Config{RailMixed: true, Current: "https://a.example", Windows: kept, FrontWindow: 1}); err != nil {
+		t.Fatal(err)
+	}
+	for start := range 2 {
+		u := &ui{}
+		open := func(f Frame) *mainWin {
+			m := &mainWin{frame: f}
+			u.mu.Lock()
+			u.mains, u.main = append(u.mains, m), m // as newMain: the one made last in front
+			u.mu.Unlock()
+			return m
+		}
+		show := func(m *mainWin, address string) {
+			u.mu.Lock()
+			m.shown = address
+			u.mu.Unlock()
+		}
+		c, _ := loadConfig()
+		u.restoreWindows(c, open, show)
+		if u.main != u.mains[1] {
+			t.Fatalf("start %d: in front %+v", start, u.main)
+		}
+		u.keepWindows()
+		c, _ = loadConfig()
+		if !slices.Equal(c.Windows, kept) || c.FrontWindow != 1 {
+			t.Fatalf("start %d: kept %+v front %d", start, c.Windows, c.FrontWindow)
+		}
+	}
+}

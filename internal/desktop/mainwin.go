@@ -171,7 +171,9 @@ func (u *ui) newMain(f Frame) *mainWin {
 				}
 			}
 		}()
-		u.setFront(m)
+		if u.setFront(m) {
+			go u.keepWindows() // which is in front, for the next start
+		}
 		u.mu.Lock()
 		at := m.shown
 		u.mu.Unlock()
@@ -241,27 +243,34 @@ func (u *ui) keepWindows() {
 	u.mu.Lock()
 	quitting := u.quitting
 	var ws []WinPlace
-	for _, m := range u.mains {
+	front := 0
+	for i, m := range u.mains {
 		ws = append(ws, WinPlace{Frame: m.frame, Server: m.shown})
+		if m == u.main {
+			front = i
+		}
 	}
 	u.mu.Unlock()
 	if quitting || len(ws) == 0 {
 		return
 	}
-	_, _ = updateConfig(func(c *Config) { c.Windows = ws })
+	_, _ = updateConfig(func(c *Config) { c.Windows, c.FrontWindow = ws, front })
 }
 
 // setFront makes m the window used last: in front, what the tray, the hub and the menus show
-// things in.
-func (u *ui) setFront(m *mainWin) {
+// things in; changed: it was not before.
+func (u *ui) setFront(m *mainWin) (changed bool) {
 	u.mu.Lock()
-	if slices.Contains(u.mains, m) {
-		u.main = m
-		if slices.Contains(u.wins, m.win) {
-			u.win = m.win
-		}
+	defer u.mu.Unlock()
+	if !slices.Contains(u.mains, m) {
+		return false
 	}
-	u.mu.Unlock()
+	changed = u.main != m
+	u.main = m
+	if slices.Contains(u.wins, m.win) {
+		u.win = m.win
+	}
+	return changed
 }
 
 // showServer shows address in the main window, at link ("": as its page is; its first page if

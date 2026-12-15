@@ -429,9 +429,9 @@ func (u *ui) openMainIn(m *mainWin) {
 }
 
 // startWindows opens the windows as the app starts (or comes back with none open): those left
-// open last time (Config.Windows), each where it was and on the Iridium it showed, the first one
-// on the Iridium used last, else the first in the rail; with none in the list, the app's first
-// page (who one is).
+// open last time (Config.Windows), in their order, each where it was and on the Iridium it
+// showed, the one used last (Config.FrontWindow) in front; none kept, one on the Iridium used
+// last, else the first in the rail; with none in the list, the app's first page (who one is).
 func (u *ui) startWindows() {
 	c, _ := loadConfig()
 	if len(c.Servers) == 0 {
@@ -441,23 +441,42 @@ func (u *ui) startWindows() {
 	u.mu.Lock()
 	none := len(u.mains) == 0
 	u.mu.Unlock()
-	if none && len(c.Windows) > 1 {
-		// The others first, behind; the first made last, in front.
-		for i := len(c.Windows) - 1; i >= 1; i-- {
-			wp := c.Windows[i]
-			if s := c.server(wp.Server); s == nil || c.HideLocal && s.Local {
-				continue
-			}
-			if m := u.newMain(wp.Frame.or(defaultFrame)); m != nil {
-				u.switchToIn(m, wp.Server, "")
-			}
-		}
-		if m := u.newMain(c.Windows[0].Frame.or(defaultFrame)); m != nil {
-			u.openMainIn(m)
-		}
+	if none && len(c.Windows) > 0 {
+		u.restoreWindows(c, u.newMain, u.showKept)
 		return
 	}
 	u.openMainWindow()
+}
+
+// restoreWindows opens c.Windows in their order (open: a window at a frame), each showing its own
+// Iridium (show), and brings the one used last to the front.
+func (u *ui) restoreWindows(c Config, open func(Frame) *mainWin, show func(*mainWin, string)) {
+	var ms []*mainWin
+	for _, wp := range c.Windows {
+		if m := open(wp.Frame.or(defaultFrame)); m != nil {
+			show(m, wp.Server)
+			ms = append(ms, m)
+		}
+	}
+	if len(ms) == 0 {
+		return
+	}
+	front := ms[min(max(c.FrontWindow, 0), len(ms)-1)]
+	u.setFront(front)
+	if front.win != nil {
+		front.win.Focus()
+	}
+}
+
+// showKept shows address in m as it was kept (Config.Windows): itself, if it is still one to show;
+// else as a window opened anew (openMainIn).
+func (u *ui) showKept(m *mainWin, address string) {
+	c, _ := loadConfig()
+	if s := c.server(address); s != nil && !(c.HideLocal && s.Local) {
+		u.switchToIn(m, address, "")
+		return
+	}
+	u.openMainIn(m)
 }
 
 // message is what a page sends (window._wails.invoke). The address page (the app's own) adds an

@@ -88,8 +88,10 @@ type Config struct {
 	Frame Frame `json:"frame,omitzero"`
 	// Windows: the windows with a rail as last left open (kumo #185), in the order they were made:
 	// each one's place and size and the Iridium it showed, opened again at the next start.
-	Windows  []WinPlace `json:"windows,omitempty"`
-	HubFrame Frame      `json:"hubFrame,omitzero"` // the standalone inbox/favorites window's place and size
+	Windows []WinPlace `json:"windows,omitempty"`
+	// FrontWindow: which of Windows was used last, in front at the next start.
+	FrontWindow int   `json:"frontWindow,omitempty"`
+	HubFrame    Frame `json:"hubFrame,omitzero"` // the standalone inbox/favorites window's place and size
 	// Imported: the Iridiums a service of before had joined on its command line (--join), put in
 	// the settings once (ImportJoins): what is changed of them since stays.
 	Imported []string `json:"imported,omitempty"`
