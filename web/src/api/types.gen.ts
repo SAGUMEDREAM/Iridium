@@ -1817,7 +1817,6 @@ export interface PublicState {
    * Flow is turning it on, step by step (docs/public.md "步骤"); also the hub's "public".
    */
   flow: PublicFlow;
-  viaPublic?: boolean; // this page came through the public address (hand-added ahead of the backend)
 }
 /**
  * PublicFlow is the way to a public address being made: its steps and where it is.
@@ -3612,8 +3611,6 @@ export interface SecretInfo {
   updatedAt: number /* int64 */;
   uses: number /* int */;
   lastUse?: SecretUse;
-  master?: string; // <node>/<login> (hand-added ahead of the backend; regenerated at merge)
-  manage?: boolean; // the caller may change its roster (hand-added ahead of the backend)
 }
 /**
  * SecretUse is one use by ir run: which session, from which terminal, what command (its opening,

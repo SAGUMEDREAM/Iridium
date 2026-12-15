@@ -234,7 +234,7 @@ export function PublicAccessView() {
           </p>
         )}
         {/* Through the public address itself it is not turned off: greyed, there. */}
-        <SureFoot label={t("public.turnOff")} sure={t("public.confirmOff")} run={() => void apply(api.publicOff)} disabled={!!st.viaPublic} />
+        <SureFoot label={t("public.turnOff")} sure={t("public.confirmOff")} run={() => void apply(api.publicOff)} disabled={!!me?.viaPublic} />
       </div>
     );
   }

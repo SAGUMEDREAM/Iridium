@@ -1039,7 +1039,7 @@ func (s *Server) stateKeys(c caller, keys []string) (carried []string, ignored [
 		switch {
 		case !stateKey.MatchString(k) && !linkViewerKey.MatchString(k):
 			ignored = append(ignored, api.StateEvent{Key: k, Ignored: "unknown"})
-		case k == "public" && !s.publicAdmin(c), k == "needs" && !s.watchesNeeds(c):
+		case k == "public" && !s.publicAdmin(c) && !s.localPanel(c), k == "needs" && !s.watchesNeeds(c):
 			ignored = append(ignored, api.StateEvent{Key: k, Ignored: "forbidden"})
 		case !slices.Contains(carried, k):
 			carried = append(carried, k)
