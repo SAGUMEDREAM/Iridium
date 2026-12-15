@@ -108,15 +108,15 @@ export function Unfold({ open, bleed, children }: { open: boolean; bleed?: boole
  *  there instead (a switch governing the block). */
 export function Block({ title, note, end, children }: { title?: ReactNode; note?: ReactNode; end?: ReactNode; children: ReactNode }) {
   return (
-    <section data-settings-block="" className="flex flex-col py-2">
+    <section data-settings-block="" className="flex flex-col pt-4 pb-2 first:pt-1">
       {title &&
         (note || end ? (
           <div className="flex min-h-5 items-center justify-between gap-2 px-2.5 pb-1">
-            <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium leading-4 text-ink-3">{title}</span>
+            <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold leading-5 text-ink-2">{title}</span>
             {end ?? <span className="truncate text-[11px] leading-4 text-ink-3 tabular-nums">{note}</span>}
           </div>
         ) : (
-          <span className="flex min-w-0 items-center gap-1.5 px-2.5 pb-1 text-[11px] font-medium leading-4 text-ink-3">{title}</span>
+          <span className="flex min-w-0 items-center gap-1.5 px-2.5 pb-1 text-[13px] font-semibold leading-5 text-ink-2">{title}</span>
         ))}
       <div className="flex flex-col empty:hidden">{children}</div>
     </section>
@@ -126,7 +126,7 @@ export function Block({ title, note, end, children }: { title?: ReactNode; note?
 /** A small label inside a block over a part of it (Agent, 群组), its figure at the right. */
 export function PartLabel({ label, note }: { label: ReactNode; note?: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-2 px-2.5 pt-1.5 pb-1 text-xs text-ink-3">
+    <div className="flex items-baseline justify-between gap-2 px-2.5 pt-1.5 pb-1 text-[11px] text-ink-3">
       <span>{label}</span>
       {note !== undefined && <span className="tabular-nums">{note}</span>}
     </div>

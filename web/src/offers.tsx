@@ -54,10 +54,11 @@ export function useLinkName(hint: string, box: string) {
 /** What a card says of a kind besides its name: its version, its plan (only where known). */
 export type AgentAbout = (a: Agent) => { version?: string; plan?: string };
 
-/** The kinds as cards in one row, sideways where they do not fit: each its mark,
+/** The kinds as cards, as many to a row as fit, the rest on the next (none cut): each its mark,
  *  its name (an ellipsis where long), its version under it, its plan at the top right where the
  *  data has one. onToggle: picked by pressing, the one picked white and lifted (g-picked) with a
- *  check, the others only fainter (as Pills); none: read-only, each drawn as picked. The same cards
+ *  check, the others fainter in a hairline (g-tag; kumo #173: picked and not told apart); none:
+ *  read-only, each drawn as picked. The same cards
  *  where a Link is made, where it is set and where another's is shown. */
 export function AgentOfferRows({
   agents,
@@ -75,10 +76,7 @@ export function AgentOfferRows({
   }
   return (
     <div
-      className="no-bar -mx-1 flex gap-1.5 overflow-x-auto overscroll-x-contain px-3.5 py-1.5"
-      onWheel={(e) => {
-        if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.currentTarget.scrollWidth > e.currentTarget.clientWidth) e.currentTarget.scrollLeft += e.deltaY;
-      }}
+      className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-1.5 px-2.5 py-1.5"
     >
       {agents.map((a) => {
         const lit = onToggle ? !!selected?.includes(a) : true;
@@ -98,7 +96,7 @@ export function AgentOfferRows({
             </span>
           </>
         );
-        const card = cn("flex w-44 shrink-0 flex-col gap-1 rounded-lg px-3 py-2.5 text-left transition-colors duration-(--dur-2)", lit ? "g-picked text-ink" : "text-ink-3");
+        const card = cn("flex min-w-0 flex-col gap-1 rounded-lg px-3 py-2.5 text-left transition-colors duration-(--dur-2)", lit ? "g-picked text-ink" : "g-tag text-ink-3");
         return onToggle ? (
           <button key={a} type="button" role="checkbox" aria-checked={lit} aria-label={agentName(a)} onClick={() => onToggle(a)} className={cn("g-press", card, !lit && "hover:text-ink-2")}>
             {body}

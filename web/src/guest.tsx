@@ -667,7 +667,7 @@ export function GroupPicker({ picked, set, options }: { options?: Shown[]; picke
 /** A chip of a group (its face, its name): picked, white and lifted (g-picked); else only fainter
  *  (as Pills). No onClick: read-only, drawn picked. */
 export function GroupChip({ face, name, on, onClick, disabled }: { face?: ReactNode; name: string; on: boolean; onClick?: () => void; disabled?: boolean }) {
-  const look = cn("flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs whitespace-nowrap transition-colors duration-(--dur-2)", on ? "g-picked font-medium text-ink" : "text-ink-3");
+  const look = cn("flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs whitespace-nowrap transition-colors duration-(--dur-2)", on ? "g-picked font-medium text-ink" : "g-tag text-ink-3");
   if (!onClick)
     return (
       <span className={look}>

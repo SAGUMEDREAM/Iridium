@@ -352,6 +352,9 @@ export function SettingsWindow({
           {seesRoles && row("roles", icon(IdCard, "roles"), t("role.title"), n(roles.length), rolesBoardAhead)}
           {bash && row("agents", icon(Cpu, "agents"), "Harness", n(kinds.filter((x) => !x.missing).length))}
           {me && row("managed", icon(Bot, "managed"), t("managed.title"), undefined, agentsAhead)}
+          {/* 成员 and Bot up beside Agents (kumo #31: "成员 Bot 往上放 agents 页面"). */}
+          {manages && row("members", icon(Users, "members"), t("manage.members"), n(logins.length), () => links.forEach((l) => l.app && !l.pairing && void qc.prefetchQuery(linkAccessQ(l.id))))}
+          {(manages || bash) && row("apps", icon(Bot, "apps"), t("settings.apps"), n(apps.length))}
         </Group>
       )}
       <Group>
@@ -377,12 +380,6 @@ export function SettingsWindow({
               needs.length > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10.5px] font-medium text-on-ink">{needs.length}</span>,
             )}
           {seesSecrets && row("secrets", icon(KeyRound, "secrets"), t("manage.secrets"), n(secrets?.length ?? 0))}
-        </Group>
-      )}
-      {(manages || bash) && (
-        <Group>
-          {manages && row("members", icon(Users, "members"), t("manage.members"), n(logins.length), () => links.forEach((l) => l.app && !l.pairing && void qc.prefetchQuery(linkAccessQ(l.id))))}
-          {row("apps", icon(Bot, "apps"), t("settings.apps"), n(apps.length))}
         </Group>
       )}
       {linkRows.length > 0 && (
