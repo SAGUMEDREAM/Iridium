@@ -243,7 +243,7 @@ function Wave({ days, busy, walkers, faces, tall }: { days: { day: string; n: nu
         {days.map((x, i) => {
           const today = i === days.length - 1;
           return (
-            <span key={x.day} className={cn("absolute grid h-5 min-w-5 -translate-x-1/2 place-items-center rounded-full px-1 text-[11px] tabular-nums", today ? "bg-(--wave-deep) font-semibold text-[#fff]" : "text-ink-4")} style={{ left: `${(i * 100) / Math.max(1, days.length - 1)}%` }}>
+            <span key={x.day} className={cn("absolute grid h-5 min-w-5 -translate-x-1/2 place-items-center rounded-full px-1 text-[11px] tabular-nums", today ? "bg-(--wave-deep) font-semibold text-(--wave-on,#fff)" : "text-ink-4")} style={{ left: `${(i * 100) / Math.max(1, days.length - 1)}%` }}>
               {dayLetter(x.day, lang)}
             </span>
           );
