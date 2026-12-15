@@ -93,6 +93,10 @@ type Notice struct {
 	// Input, on a turn's start: the input that began it, as its agent's driver tells; "": none
 	// (the agent began it itself), or not told.
 	Input string
+	// Reports, on the start of a turn its agent began itself: the turn whose call, held for its
+	// background tasks, it reports on (route.Router.Of), as the Iridium that runs it says; "":
+	// none, or not said.
+	Reports string `json:",omitempty"`
 	// Turn: the turn of the session it is of (docs/route.md), stamped here, never by a driver
 	// (Turns): from a turn's start to its end every notice has its id; an input taken (NoticeTaken)
 	// has the id of the turn it goes into, the next one where none runs. "" for one of no turn (a

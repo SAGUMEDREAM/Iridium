@@ -2292,3 +2292,36 @@ func TestFarTurnKeepsItsPerson(t *testing.T) {
 	r.kumos("the turn it begins itself after, a guest in the channel")
 	r.b.s.originNotice(session.Notice{Kind: session.NoticeTurnEnd, Session: r.far})
 }
+
+// The turn a far agent begins itself as a background task of a person's turn ends is that
+// person's, though another's turn came and went as it ran (kumo, 2026-12-15): the call held for
+// the task keeps whose its turn was. As B decides it for A's agent's ir, and A sends it on: the
+// person's computer and GitHub.
+func TestFarHeldReportKeepsItsPerson(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	if err := r.b.s.st.PutGitHub(store.GitHub{Member: r.b.s.personID(r.kumo), Login: "caller-hub", ID: 7}, "bound-for-this-test"); err != nil {
+		t.Fatal(err)
+	}
+	if code := r.b.satAs(r.kumo, "message.create", map[string]any{"channel_id": r.ch, "content": "@" + r.nick + " build it BGASKING"}, nil); code != 200 {
+		t.Fatalf("kumo calls it: %d", code)
+	}
+	task := r.a.waitHeld(r.far, 1)
+	r.b.waitHeld(r.far, 1)
+	r.call(r.other)
+	r.done(r.other)
+	r.b.stopTask(r.far, task)
+	// Its own turn, reporting the task, waits on its ask (BGASKING): seen at both.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if st, err := r.a.s.m.State(r.far); err == nil && len(st.Asks) > 0 && r.seen(true) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("its own turn reporting the task not seen")
+		}
+	}
+	r.kumos("its own turn reporting kumo's task, other's turn since")
+	if code, raw := r.sh("true"); code != 200 {
+		t.Fatalf("…ir sh at kumo's box as A sends it on: %d %s", code, raw)
+	}
+}

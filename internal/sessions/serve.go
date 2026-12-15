@@ -89,6 +89,10 @@ type Peer interface {
 	// session.Call's Who): told it with the ask (api.Ask.For), so that the ask goes to that one
 	// there; "" none of its.
 	AskFor(id, request string) string
+	// Reports is the turn whose call held for its tasks the turn session id's agent began itself
+	// (turn) reports on: told it with the turn's start (session.Notice.Reports), so that the turn
+	// is whose that one was there; "" none.
+	Reports(id, turn string) string
 	// The files of the folders shared with it (PeerFolders).
 	PeerFolders
 }
@@ -189,6 +193,9 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 				a := *n.Ask
 				a.For = p.AskFor(n.Session, a.RequestID)
 				n.Ask = &a
+			}
+			if n.Kind == session.NoticeTurnStart && n.Input == "" {
+				n.Reports = p.Reports(n.Session, n.Turn)
 			}
 			if err := c.Write(ctx, Msg{S: n.Session, Notice: &n}); err != nil {
 				cancel()

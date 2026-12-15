@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
@@ -54,9 +56,10 @@ type origins struct {
 
 // turnOf is a turn going on.
 type turnOf struct {
-	self   bool           // begun with no input
-	base   *gate.Identity // whose it is as a whole: kept across a restart, or set (tests)
-	inputs []string       // that began and joined it, in order
+	self    bool           // begun with no input
+	base    *gate.Identity // whose it is as a whole: kept across a restart, or set (tests)
+	inputs  []string       // that began and joined it, in order
+	reports string         // begun with none: the turn whose held call it reports on (reportsOn)
 }
 
 type noted struct {
@@ -76,6 +79,7 @@ type keptOrigin struct {
 
 func originKey(id string) string             { return "origin:" + id }
 func lastOriginKey(id string) string         { return "lastorigin:" + id }
+func turnOriginKey(id, turn string) string   { return "turnorigin:" + id + ":" + turn }
 func askOriginKey(id, request string) string { return "askorigin:" + id + ":" + request }
 
 // noOne is the origin of a turn whose is not known, in a channel a guest enters: a guest
@@ -199,9 +203,14 @@ func (s *Server) originNotice(n session.Notice) {
 			s.keepTurn(id)
 		}
 	case session.NoticeTurnStart:
+		reports := ""
+		if n.Input == "" {
+			// As the Iridium that runs it says (another's), else as this one's calls are.
+			reports = cmp.Or(n.Reports, s.reportsOn(id, n.Turn))
+		}
 		s.turns.mu.Lock()
 		s.turns.init()
-		t := &turnOf{self: n.Input == ""}
+		t := &turnOf{self: n.Input == "", reports: reports}
 		if n.Input != "" {
 			t.inputs = append(t.inputs, n.Input)
 		}
@@ -241,6 +250,7 @@ func (s *Server) originNotice(n session.Notice) {
 		if carry {
 			s.keepOrigin(lastOriginKey(id), &o)
 		}
+		s.keepTurnOrigin(id, n.Turn, o, ok)
 	case session.NoticeAsk:
 		if n.Ask == nil {
 			return
@@ -251,6 +261,56 @@ func (s *Server) originNotice(n session.Notice) {
 	case session.NoticeAskDone:
 		s.keepOrigin(askOriginKey(id, n.RequestID), nil)
 	}
+}
+
+// keepTurnOrigin keeps whose turn of session id that ended was (o, ok), for the turn its agent
+// begins itself to report on a call of it held for its tasks (heldOrigin), across a restart too;
+// and forgets those of the turns no open call is of any more.
+func (s *Server) keepTurnOrigin(id, turn string, o gate.Identity, ok bool) {
+	if s.st == nil || turn == "" {
+		return
+	}
+	if ok {
+		s.keepOrigin(turnOriginKey(id, turn), &o)
+	}
+	kept, err := s.st.KeptUnder(turnOriginKey(id, ""))
+	if err != nil || s.route == nil {
+		return
+	}
+	open := s.route.Open(id)
+	for k := range kept {
+		t := strings.TrimPrefix(k, turnOriginKey(id, ""))
+		if t != turn && !slices.ContainsFunc(open, func(c route.Call) bool { return c.Turn == t }) {
+			s.keepOrigin(k, nil)
+		}
+	}
+}
+
+// reportsOn is the turn whose call, held for its background tasks, turn of session id's agent
+// (one it began itself) reports on (route.Router.Of); "" none.
+func (s *Server) reportsOn(id, turn string) string {
+	if s.route == nil || turn == "" {
+		return ""
+	}
+	if c, ok := s.route.Of(id, turn); ok && c.Held && c.Turn != turn {
+		return c.Turn
+	}
+	return ""
+}
+
+// heldOrigin is whose the turn was whose held call the turn session id's agent began itself,
+// going on now, reports on (turnOf.reports), as kept as it ended.
+func (s *Server) heldOrigin(id string) (gate.Identity, bool) {
+	s.turns.mu.Lock()
+	reports := ""
+	if t := s.turns.turn[id]; t != nil {
+		reports = t.reports
+	}
+	s.turns.mu.Unlock()
+	if reports == "" {
+		return gate.Identity{}, false
+	}
+	return s.keptOriginOf(turnOriginKey(id, reports))
 }
 
 // keepTurn keeps whose session id's turn going on is, as it is now.
@@ -361,12 +421,17 @@ func (s *Server) farSelf(id string) (gate.Identity, bool) {
 }
 
 // selfBegun is whose a turn session id's agent begins itself is (no input: a background task's
-// end, a wake-up it set; or one no one gave, as a subscription's event): whose the turn before
-// it was, a guest in the channel or not (kumo, 2026-12-15), or whose input was given to it last
-// (previous: kept across a restart; once a turn ends, that turn's: one whose words only joined
-// it takes nothing over); for one another Iridium runs for this one and given nothing here, that
-// Iridium's app; else its opener's (the host if none). The one rule for it: change it here.
+// end, a wake-up it set; or one no one gave, as a subscription's event), a guest in the channel
+// or not (kumo, 2026-12-15): reporting on a call held for a turn's background tasks, whose that
+// turn was (heldOrigin: another's turn since, as it waited, takes nothing over); else whose the
+// turn before it was, or whose input was given to it last (previous: kept across a restart;
+// once a turn ends, that turn's: one whose words only joined it takes nothing over); for one
+// another Iridium runs for this one and given nothing here, that Iridium's app; else its
+// opener's (the host if none). The one rule for it: change it here.
 func (s *Server) selfBegun(id string) (gate.Identity, bool) {
+	if o, ok := s.heldOrigin(id); ok {
+		return o, true
+	}
 	if o, ok := s.previous(id, nil); ok {
 		return o, true
 	}

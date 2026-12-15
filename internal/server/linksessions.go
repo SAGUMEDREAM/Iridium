@@ -370,6 +370,10 @@ func (p linkPeer) AskFor(id, request string) string {
 	return o.Login
 }
 
+// Reports: the turn whose held call the turn session id's agent began itself reports on
+// (reportsOn), told to B with its start.
+func (p linkPeer) Reports(id, turn string) string { return p.s.reportsOn(id, turn) }
+
 // Ir: B as a call's Ir here (session.Call): the link's ID.
 func (p linkPeer) Ir() string { return p.l.ID }
 
