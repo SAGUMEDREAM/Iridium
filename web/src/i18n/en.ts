@@ -957,7 +957,6 @@ export const en: Dict = {
 
   "me.localOnly": "Iridium has no profile to change",
   "me.avatar": "Change avatar",
-  "me.rename": "Rename",
   "me.nameTaken": "That name is taken",
   "me.nameBad": "Letters, digits, spaces and - _ . only, up to 12",
   "me.device": "Device badge",
@@ -1227,7 +1226,6 @@ export const en: Dict = {
   "term.this": "current",
   "term.online": "Online",
   "term.never": "Never used",
-  "term.today": "{n} tokens today",
   "term.rename": "Name",
   "term.revoke": "Revoke",
   "term.revoked": "{name} revoked",

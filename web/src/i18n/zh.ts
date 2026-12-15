@@ -957,7 +957,6 @@ export const zh = {
 
   "me.localOnly": "Iridium 没有可改的资料",
   "me.avatar": "换头像",
-  "me.rename": "改名",
   "me.nameTaken": "名称已被占用",
   "me.nameBad": "名字只能用字母、数字、空格和 - _ .，最多 12 个字",
   "me.device": "设备标识",
@@ -1227,7 +1226,6 @@ export const zh = {
   "term.this": "当前",
   "term.online": "在线",
   "term.never": "没用过",
-  "term.today": "今天 {n} token",
   "term.rename": "名字",
   "term.revoke": "撤销",
   "term.revoked": "已撤销 {name}",
