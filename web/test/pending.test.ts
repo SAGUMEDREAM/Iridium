@@ -1,10 +1,10 @@
 // The list's changes made here (pending.ts; docs/前端设计规范.md "侧栏状态与变更"): drawn at once,
 // kept over lists the stream brings till one has them, undone only when refused; a row being made
 // stands in at once and gives way to the real one without a gap or a double.
-import { beforeEach, describe, expect, test } from "vitest";
-import { knowMe } from "../src/api/client";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { api, knowMe } from "../src/api/client";
 import type { ChannelAgent, Session, Side } from "../src/api/types.gen";
-import { change, clearChannelNeed, fromServer, fromServerSide, MAKING, making, reset } from "../src/pending";
+import { change, clearChannelNeed, fromServer, fromServerSide, MAKING, making, moveChannel, reset } from "../src/pending";
 import { lampOf, needForMe, sessionStatusText } from "../src/ui";
 import { channelLamp, memberLamps } from "../src/chat/channel/lib";
 import { t } from "../src/i18n";
@@ -48,6 +48,27 @@ describe("pending", () => {
     // and lists after it are the server's
     bring([row("a", { name: "old" })]);
     expect(list()[0]!.name).toBe("old");
+  });
+
+  test("a channel enters the destination folder immediately without changing existing agents’ working directories", async () => {
+    const source = row("room", { channel: true, workspace: 1, cwd: "/old" });
+    bring([source]);
+    const write = vi.spyOn(api, "patch").mockResolvedValue({});
+    try {
+      const move = moveChannel(source, { id: 2, root: "/new" }, { order: 8 });
+      expect(list()[0]).toMatchObject({ workspace: 2, cwd: "/new", order: 8 });
+      // Sending an explicit cwd would also relocate the agents.
+      expect(write).toHaveBeenCalledWith("room", { workspace: 2, order: 8 }, true);
+      await move;
+      const assigned = { ...source, workspace: 2, order: 8 };
+      bring([assigned]);
+      expect(list()[0]?.cwd).toBe("/new");
+      bring([{ ...assigned, cwd: "/new" }]);
+      bring([{ ...assigned, cwd: "/new/sub" }]);
+      expect(list()[0]?.cwd).toBe("/new/sub");
+    } finally {
+      write.mockRestore();
+    }
   });
 
   test("the guild identifies a pending channel before the server chooses its scratch directory", async () => {

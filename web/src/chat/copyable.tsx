@@ -22,6 +22,7 @@ import { PickText, pickingText } from "./picktext";
 import { offerPickText } from "./picktext-lib";
 import { doubleQuotes, FIRE, inWords, STILL, swipeFires, swipeShift, swipeWay } from "./reply-lib";
 import { useQuickQuote } from "../quickquote";
+import { copyImage } from "./copyimage";
 import "./copytext"; // the conversation's copy (onCopy), registered here alone
 import { onBlank, PICK_SEQ } from "./channel/pickblank";
 import type { Act } from "./react";
@@ -52,7 +53,7 @@ function scrollsAcross(el: EventTarget, within: Element): boolean {
 /** children with 复制 (copy) in a menu of their own, and 引用 (quote) first given quote; with
  *  nothing to copy, children alone. who: a message's speaker's name (data-said: its words may be
  *  picked, 选择文字, and copied under it with others'). */
-export function Copyable({ copy, children, className, quote, edit, act, who }: { copy?: string; children: ReactNode; className?: string; quote?: () => void; edit?: () => void; act?: Act; who?: string }) {
+export function Copyable({ copy, children, className, quote, edit, act, who }: { copy?: string | { image: string }; children: ReactNode; className?: string; quote?: () => void; edit?: () => void; act?: Act; who?: string }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const down = useRef({ x: 0, y: 0 });
   // Words chosen before the right button went down: WebKit (Safari, the desktop app on a Mac)
@@ -109,6 +110,7 @@ export function Copyable({ copy, children, className, quote, edit, act, who }: {
       <div
         ref={self}
         data-said={who}
+        data-copy-image={typeof copy === "object" || undefined}
         {...(pick && seq !== undefined ? { [PICK_SEQ]: seq } : {})}
         // Picked: on its plate (pickplates.tsx), its bubble white (styles.css).
         data-picked={(picking && pick.has(seq)) || undefined}
@@ -158,6 +160,7 @@ export function Copyable({ copy, children, className, quote, edit, act, who }: {
           pointer.current = e.pointerType || "mouse";
           if (e.button === 2 || e.ctrlKey) chose.current = !!getSelection()?.toString();
           // Words being picked: a long press is the system's (its own handles).
+          if (typeof copy === "string" && e.target instanceof Element && e.target.closest("[data-copy-image]")) return;
           if (!pickingText()) lp.onPointerDown(e);
           if (swipes && e.pointerType === "touch" && !pickingText() && !scrollsAcross(e.target, e.currentTarget)) swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY, way: null, dx: 0 };
         }}
@@ -207,11 +210,17 @@ export function Copyable({ copy, children, className, quote, edit, act, who }: {
                     {t("msg.pick")}
                   </Menu.Item>
                 )}
-                <Menu.Item onClick={() => void navigator.clipboard.writeText(copy).then(() => toast(t("msg.copied")))} className={ITEM}>
+                <Menu.Item
+                  onClick={() => {
+                    if (typeof copy === "string") void navigator.clipboard.writeText(copy).then(() => toast(t("msg.copied")));
+                    else void copyImage(copy.image);
+                  }}
+                  className={ITEM}
+                >
                   <span className="text-ink-2">
                     <Copy size={15} />
                   </span>
-                  {t("msg.copy")}
+                  {t(typeof copy === "string" ? "msg.copy" : "msg.copyImage")}
                 </Menu.Item>
                 {/* Part of it (kumo, 2026-12-03): a finger's long press copied all of it or nothing. */}
                 {who !== undefined && !picking && offerPickText(lastTouched(), matchMedia(PHONE).matches) && (

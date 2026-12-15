@@ -235,6 +235,14 @@ export const patchSessions = (ids: string | string[], patch: SessionPatch & Part
     return Promise.all([ids].flat().map((id) => api.patch(id, patch, isFar(id) || !!rows.find((s) => s.id === id)?.channel)));
   });
 
+// Moving a channel also changes its default folder. Preview both together, but never
+// send cwd: an explicit directory change would move existing agents as well.
+export function moveChannel(s: Session, w: { id: number; root: string; machine?: string }, position: Pick<SessionPatch, "pinned" | "order">) {
+  const patch = { workspace: w.id, ...position };
+  const preview = !s.computer && !w.machine && w.root ? { ...patch, cwd: w.root } : patch;
+  return change(s.id, preview, () => api.patch(s.id, patch, true));
+}
+
 const CLEAR_NEED: Partial<Session> = { needs: "", needsFor: undefined, needsNames: undefined };
 
 /** Clear a channel's need-user mark optimistically across list, noderows, and side inbox. */

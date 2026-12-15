@@ -203,7 +203,7 @@ export function touchDrag(d: Dragged, row: HTMLElement, from: { x: number; y: nu
   let y = from.y;
   const hit = () => {
     ghost.style.transform = `translateY(${y - r.bottom - 16}px)`;
-    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-place]");
+    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>(d.kind === "ws" ? '[data-place^="ws::"]' : "[data-place]");
     const t = el && targets.get(el.dataset.place!);
     const how = t?.pick();
     setOver(t && how ? t.aim(how, el.getBoundingClientRect(), y) : null);

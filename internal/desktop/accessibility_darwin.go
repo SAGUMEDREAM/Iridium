@@ -120,6 +120,12 @@ func openAccessPanel(manual bool, onClose func()) {
 		X: area.X + 24, Y: area.Y + max(0, (area.Height-height)/2),
 		Content: mui.View(panel.draw),
 	}))
+	panel.dragOver = func(r mui.Rect) bool {
+		// AppKit tracks the native file drag outside the usual hover events.
+		point := mygo.Screen.CursorScreenPoint()
+		bounds := w.ContentBounds()
+		return r.Contains(float32(point.X-bounds.X), float32(point.Y-bounds.Y))
+	}
 	panel.close = func() { w.Close() }
 	panel.invalidate = func() { w.Invalidate() }
 	panel.onDragDone = func(res transfer.Result) {
@@ -171,6 +177,7 @@ type accessPanel struct {
 	pal          railPalette
 	trusted      bool
 	dragging     bool
+	dragOver     func(mui.Rect) bool
 	close        func()
 	openSettings func()
 	showInFinder func()
@@ -190,10 +197,11 @@ func (a *accessPanel) draw(c *mui.Context) {
 	}
 	root.Children(func() {
 		// Hero stage: fixed 112px height so waiting -> granted never shifts the layout.
+		hint := false
 		if a.trusted {
 			a.drawGrantedHero(c, p)
 		} else {
-			a.drawDragHero(c, p)
+			hint = a.drawDragHero(c, p)
 		}
 
 		title := say("拖入辅助功能")
@@ -202,6 +210,9 @@ func (a *accessPanel) draw(c *mui.Context) {
 		}
 		mui.Text(c, title).Margin(12, 0, 0, 0).FontSize(16).Bold().TextColor(p.ink).SingleLine()
 
+		if hint {
+			mui.Text(c, say("请将 Iridium 拖入真实的系统设置的“辅助功能”列表")).FontSize(10.5).TextColor(p.ink2).SingleLine()
+		}
 		mui.Spacer(c).Grow(1)
 
 		// Footer: Iridium Choice pair (left plain ink-3, right lifted white card) + quiet `also` link.
@@ -238,7 +249,8 @@ func (a *accessPanel) draw(c *mui.Context) {
 	})
 }
 
-func (a *accessPanel) drawDragHero(c *mui.Context, p railPalette) {
+func (a *accessPanel) drawDragHero(c *mui.Context, p railPalette) bool {
+	hint := false
 	mui.Row(c.Key("hero-drag")).FillWidth().Height(112).AlignItems(mui.Center).Justify(mui.Center).Children(func() {
 		// Left: lifted draggable Iridium.app tile.
 		tile := mui.Column(c.Key("drag-tile")).Size(76, 76).Radius(20).AlignItems(mui.Center).Justify(mui.Center).Cursor(mui.CursorGrab)
@@ -306,7 +318,8 @@ func (a *accessPanel) drawDragHero(c *mui.Context, p railPalette) {
 
 		// Right: recessed dashed Accessibility destination silhouette.
 		slot := mui.Column(c.Key("target")).Size(76, 76).Radius(20).AlignItems(mui.Center).Justify(mui.Center).Cursor(mui.CursorPointer)
-		slotHover := slot.Hovered()
+		hint = a.dragging && a.dragOver != nil && a.dragOver(slot.Bounds())
+		slotHover := slot.Hovered() || hint
 		slot.Draw(func(pt *mui.Painter, r mui.Rect) {
 			alpha := float32(0.18)
 			if p.dark {
@@ -328,6 +341,7 @@ func (a *accessPanel) drawDragHero(c *mui.Context, p railPalette) {
 			go a.openSettings()
 		}
 	})
+	return hint
 }
 
 func (a *accessPanel) drawGrantedHero(c *mui.Context, p railPalette) {

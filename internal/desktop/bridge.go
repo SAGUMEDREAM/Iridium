@@ -1,10 +1,13 @@
 package desktop
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"math"
 	"net/http"
 	"net/url"
@@ -38,6 +41,25 @@ func (b *bridge) Invoke(ctx context.Context, msg string) {
 		return
 	}
 	b.u.message(p, msg, originOf(p.URL()), b.logf)
+}
+
+// CopyImage is the fallback for WebViews without image clipboard support.
+// Only a configured server page can supply the PNG. Never fetch a URL on its behalf.
+func (b *bridge) CopyImage(ctx context.Context, encoded string) error {
+	p := mygo.CallerPage(ctx)
+	c, err := loadConfig()
+	if err != nil || p == nil || !isServer(c, originOf(p.URL())) || len(encoded) > 64<<20 {
+		return fmt.Errorf("image copy unavailable")
+	}
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return err
+	}
+	info, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || int64(info.Width)*int64(info.Height) > 64<<20 {
+		return fmt.Errorf("invalid image or dimensions")
+	}
+	return mygo.Clipboard.WriteImage(data)
 }
 
 // Paste reads text from the OS clipboard for app-owned pages (and as a fallback on server pages).

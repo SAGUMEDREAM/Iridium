@@ -13,6 +13,7 @@ import (
 var enWords = map[string]string{
 	"辅助功能授权…":                 "Accessibility Access…",
 	"辅助功能授权":                  "Accessibility Access",
+	"请将 Iridium 拖入真实的系统设置的“辅助功能”列表": "Drag Iridium to Accessibility in System Settings.",
 	"拖入辅助功能":                  "Drag to Accessibility",
 	"已获辅助功能授权":                "Accessibility Granted",
 	"打开系统设置":                  "Open Settings",

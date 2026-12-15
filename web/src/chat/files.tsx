@@ -39,6 +39,7 @@ export function Files({ session, files }: { session: string; files: FileRef[] })
 export const CODE = /\.(tsx?|jsx?|go|rs|py|css|json|ya?ml|toml|sh|md)$/i;
 
 function One({ session, f }: { session: string; f: FileRef }) {
+  if (f.kind === "image") return <Bare session={session} f={f} />;
   return (
     <Copyable copy={f.path || undefined}>
       <Bare session={session} f={f} />
@@ -199,9 +200,11 @@ export function Zoom({ full, name, children }: { full: string; name: string; chi
   };
   return (
     <LonePicture open={open} setOpen={change} full={full} name={name}>
-      <Tip label={t("msg.openImage")}>
-        <Dialog.Trigger render={children} />
-      </Tip>
+      <Copyable copy={{ image: full }} className="contents">
+        <Tip label={t("msg.openImage")}>
+          <Dialog.Trigger render={children} />
+        </Tip>
+      </Copyable>
     </LonePicture>
   );
 }

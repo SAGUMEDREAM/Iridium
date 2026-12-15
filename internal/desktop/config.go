@@ -97,6 +97,7 @@ type Config struct {
 	HideDock        bool      `json:"hideDock,omitempty"`
 	HideMenuBarIcon bool      `json:"hideMenuBarIcon,omitempty"`
 	MenuBarBadge    string    `json:"menuBarBadge,omitempty"` // "" / "number", "dot", or "off"
+	RailTilt        string    `json:"railTilt,omitempty"`     // left, straight, right (default)
 	HubPinned       bool      `json:"hubPinned,omitempty"`
 	Shortcuts       Shortcuts `json:"shortcuts,omitzero"`
 }

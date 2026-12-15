@@ -22,12 +22,11 @@ import (
 // them; 设置 (the app's) at its foot. An Iridium's icon is its face (Server.Face), else its name's first
 // letter (Ir for this computer's):
 //   - resting: a circle; pointed at, it rounds into a square, its name beside it;
-//   - shown: a rounded square, a long bar at its left;
+//   - shown: a rounded square on the picked paper surface;
 //   - in a window of its own: a rounded square framed again behind it, the frame darker while
 //     that window is in front;
 //   - not logged in to: faded, grey, a dashed ring;
-//   - a short bar at its left: something new there; a green dot: something running; a number:
-//     asks waiting (railItem.unread, running, asks: told by its page, a later step).
+//   - bottom right: the number of pending requests or a green dot while something runs.
 // Pressed, it is shown (or its window comes forward); dragged, it moves in the list (app.json);
 // its menu: 在新窗口打开 or 合回主窗口, 授权操作, 改名, 重新载入, 移除.
 
@@ -43,7 +42,7 @@ type railItem struct {
 	face               mui.ImageSource // nil: none
 	local, loggedIn    bool
 	away, awayFront    bool // in a window of its own; that window in front
-	unread, running    bool
+	running            bool
 	asks               int
 }
 
@@ -56,8 +55,18 @@ type railLamps struct {
 	Unread  bool `json:"unread"`
 }
 
+func (c Config) railTilt() string {
+	switch c.RailTilt {
+	case "straight", "left":
+		return c.RailTilt
+	default:
+		return "right"
+	}
+}
+
 // railState is the rail as drawn: its Iridiums, which is shown, and the colors.
 type railState struct {
+	tilt    float32 // degrees for the selected server photo
 	items   []railItem
 	line    int    // the line after this many (this computer's); 0: none
 	shown   string // the Iridium shown; "": the app's own page
@@ -172,6 +181,7 @@ func (u *ui) railRefresh() {
 		var rail *railState
 		if len(c.Servers) > 0 {
 			rail = &railState{shown: shown, view: view, hubOpen: u.hubOpen(), todo: u.todoN(), pal: railDay}
+			rail.tilt = map[string]float32{"left": -8, "straight": 0, "right": 6}[c.railTilt()]
 			if railDark(c) {
 				rail.pal = railNight
 			}
@@ -194,12 +204,11 @@ func (u *ui) railRefresh() {
 				front, ok := away[a]
 				it.away, it.awayFront = ok, front
 				if l, ok := lamps[a]; ok && it.loggedIn {
-					it.running, it.asks, it.unread = l.Running, max(l.Asks, 0), l.Unread
+					it.running, it.asks = l.Running, max(l.Asks, 0)
 				}
 				if at, ok := sides[a]; ok && at.Up && it.loggedIn && at.Side.Badge != nil {
 					b := at.Side.Badge
 					it.running = it.running || b.Running
-					it.unread = it.unread || b.Unread || (b.Mention && s.MentionReminder != "silent")
 					if s.ApprovalReminder != "silent" {
 						it.asks = max(it.asks, b.Approvals)
 					}
@@ -648,8 +657,20 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 	shown := r.shown == it.url
 	slot := mui.Box(c).Size(railW, railSlot)
 	hover := slot.Hovered()
-	square := shown || it.away || hover
-	radius := slot.Animate("r", map[bool]float32{true: 12, false: railIcon / 2}[square], 140*time.Millisecond)
+	// Only the selected photo tilts. The hit target and status badges stay level.
+	localMark := it.local && it.face == nil
+	radius, angle := float32(railIcon/2), float32(0)
+	switch {
+	case shown:
+		radius, angle = 7, r.tilt
+		if localMark {
+			radius = 12
+		}
+	case localMark, it.away:
+		radius = 12
+	}
+	radius = slot.Animate("r", radius, 140*time.Millisecond)
+	angle = slot.Animate("tilt", angle, 190*time.Millisecond)
 	top := float32(railSlot-railIcon) / 2
 	left := float32(railW-railIcon) / 2
 	slot.Children(func() {
@@ -661,16 +682,25 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 			}
 			mui.Box(c).Absolute().Left(left+4).Top(top-4).Size(railIcon, railIcon).Radius(12).Border(1.5, frame)
 		}
-		if shown {
-			card := mui.Box(c).Absolute().Left(left).Top(top).Size(railIcon, railIcon).Radius(radius)
+		size := float32(railIcon)
+		if shown || localMark {
+			card := mui.Box(c).Absolute().Left(left).Top(top).Size(railIcon, railIcon).Radius(radius).Rotate(angle)
 			railPickedSurface(card, p)
+			if !localMark {
+				card.Background(mui.Hex("#ffffff"))
+				size -= 4
+			}
 		}
-		icon := mui.Column(c).Absolute().Left(left).Top(top).Size(railIcon, railIcon).Radius(radius).Clip().
+		inset := (railIcon - size) / 2
+		icon := mui.Column(c).Absolute().Left(left+inset).Top(top+inset).Size(size, size).Radius(radius - inset).Rotate(angle).Clip().
 			AlignItems(mui.Center).Justify(mui.Center)
 		if it.face == nil {
 			fg := p.ink2
 			switch {
+			case localMark:
+				fg = p.ink
 			case shown:
+				icon.Background(p.picked)
 				fg = p.ink
 			case hover:
 				icon.Background(p.fill2)
@@ -687,7 +717,7 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 		}
 		icon.Children(func() {
 			if it.face != nil {
-				img := mui.Image(c, it.face).Size(railIcon, railIcon)
+				img := mui.Image(c, it.face).Size(size, size)
 				if !it.loggedIn {
 					img.Grayscale()
 				}
@@ -705,10 +735,6 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 		if !it.loggedIn {
 			mui.Box(c).Absolute().Left(left-3).Top(top-3).Size(railIcon+6, railIcon+6).Radius(radius+3).
 				Border(1.2, p.ink3).BorderStyle(mui.BorderDashed)
-		}
-		if it.unread && !shown && it.asks == 0 {
-			mui.Box(c).Absolute().Left(left+railIcon-8).Top(top-2).Size(9, 9).Radius(4.5).
-				Background(p.ink3).Border(2, p.bg)
 		}
 		if it.running && it.asks == 0 {
 			mui.Box(c).Absolute().Left(left+railIcon-10).Top(top+railIcon-10).Size(12, 12).Radius(6).

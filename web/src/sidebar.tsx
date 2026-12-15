@@ -40,7 +40,7 @@ import { canUseAll, canUseHost, useApps, useMachines, useMe, useSaidLine, useHos
 import { jeb } from "./fun";
 import { agentName, ago, Avatar, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needForMe, own, sessionStatusText, statusText, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, MENU_ROW, PopSurface } from "./ui";
 import { AppName } from "./appkey";
-import { change, clearChannelNeed, isMaking, MAKING, patchSessions, wasFlip } from "./pending";
+import { change, clearChannelNeed, isMaking, MAKING, moveChannel, patchSessions, wasFlip } from "./pending";
 import { clearFavorites, inOpenFavorites, isFavorite, keepFavoriteRows, keptFavoriteRow, placeFavorite, setFavorite, setFavoritesColor, setFavoritesName, useFavorites, useFavoritesColor, useFavoritesName } from "./favorites";
 import { listFromDevice } from "./device/first";
 import type { SideRow } from "./api/types.gen";
@@ -370,11 +370,11 @@ export function Sidebar(p: Props) {
   lanes.current = new Map(p.tree.workspaces.flatMap((w) => [[w.key, roots(w)] as const, ...allFolders(tops(w)).map((f) => [f.key, f.sessions] as const)]));
   const allById = useRef(new Map<string, Session>());
   allById.current = new Map(Array.from(lanes.current.values()).flat().map((s) => [s.id, s]));
-  const wsOfLane = useRef(new Map<string, number>());
+  const wsOfLane = useRef(new Map<string, WsNode>());
   wsOfLane.current = new Map(
     p.tree.workspaces.flatMap((w) =>
       w.id > 0 && !w.node
-        ? [[w.key, w.id] as const, ...allFolders(tops(w)).map((f) => [f.key, w.id] as const)]
+        ? [[w.key, w] as const, ...allFolders(tops(w)).map((f) => [f.key, w] as const)]
         : [],
     ),
   );
@@ -400,12 +400,12 @@ export function Sidebar(p: Props) {
     const targetWs = wsOfLane.current.get(lane);
     if (!dragged || !dragged.channel || dragged.node || !targetWs) return;
     const at = placeSession(sibs, dragged, target, edge);
-    void patchSessions(id, { workspace: targetWs, order: at.order, ...(at.pinned !== !!dragged.pinned ? { pinned: at.pinned } : {}) }).catch((e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
+    void moveChannel(dragged, targetWs, { order: at.order, ...(at.pinned !== !!dragged.pinned ? { pinned: at.pinned } : {}) }).catch((e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
   }, []);
   const dropIntoGroup = useCallback((id: string, w: WsNode) => {
     const dragged = allById.current.get(id);
     if (!dragged || !dragged.channel || dragged.node || w.id <= 0 || w.node || dragged.workspace === w.id) return;
-    void patchSessions(id, { workspace: w.id, ...(dragged.pinned ? { pinned: false } : {}) }).catch((e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
+    void moveChannel(dragged, w, dragged.pinned ? { pinned: false } : {}).catch((e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
     if (!now.current.expanded(w.key)) now.current.toggle(w.key);
   }, []);
   // Among my favorites: one of them moved, or one from anywhere put there.
@@ -769,7 +769,6 @@ export function Sidebar(p: Props) {
           foldBack={foldBackOf(wKeys)}
           newSub={full && w.root && w.id !== 0 && !w.node && !gone(w.root) && !off ? () => setPlusOpen(w.key) : undefined}
           wkey={w.key}
-          place={placeGroup}
           onDropChannel={full && w.id > 0 && !w.node ? (id) => dropIntoGroup(id, w) : undefined}
           acceptChannel={full && w.id > 0 && !w.node ? (d) => canMoveChannel(d) && allById.current.get(d.id)?.workspace !== w.id : undefined}
           // Not its count: the "+" that opens a session here, at the row's end (the user,
@@ -796,8 +795,12 @@ export function Sidebar(p: Props) {
     // 2026-11-08).
     const prev = ws[i - 1];
     const apart = prev ? shown(prev) : false;
+    // A group moves as a unit, including its expanded rows and the gap before it.
+    const target = full && w.id !== 0 && !w.scratch
+      ? dropTarget("ws", w.key, "", (d, edge) => placeGroup(d.id, w.key, edge))
+      : undefined;
     return (
-      <div key={w.key} className={apart ? "mt-4" : "mt-1"} role="group">
+      <div key={w.key} className={apart ? "pt-4" : "pt-1"} role="group" {...target}>
         {/* A guest's channels given one by one: rows alone, no group's (tree.ts guestTree). */}
         {!full && w.id === 0 ? sections.get(w.key)!.shown.map((s) => row(s, 0)) : <GroupAway w={w}>{(away) => groupBody(w, away)}</GroupAway>}
       </div>
@@ -1544,7 +1547,7 @@ function DropLine({ list }: { list: RefObject<HTMLDivElement | null> }) {
  *  folder's (the user, 2026-11-08), edit the group, copy its path when bound, open or
  *  folded. No 显示方式 and no 按子文件夹拆开 (kumo, 2026-12-01): groups are one level, the
  *  folders in one drawn in it. 未归类 itself (id 0): its sessions archived. */
-function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machine, remote, node, away, syncing, scratch, folderGone, makes, open, prepare, onToggle, foldBack, newSub, end, wkey, place, onDropChannel, acceptChannel }: { avatar?: string; groupColor?: Color; flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; node?: NodeInfo; away?: boolean; syncing?: boolean; scratch?: boolean; folderGone?: boolean; makes: boolean; open: boolean; prepare: () => void; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; place: (key: string, target: string, edge: Edge) => void; onDropChannel?: (id: string) => void; acceptChannel?: (d: Dragged) => boolean }) {
+function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machine, remote, node, away, syncing, scratch, folderGone, makes, open, prepare, onToggle, foldBack, newSub, end, wkey, onDropChannel, acceptChannel }: { avatar?: string; groupColor?: Color; flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; node?: NodeInfo; away?: boolean; syncing?: boolean; scratch?: boolean; folderGone?: boolean; makes: boolean; open: boolean; prepare: () => void; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; onDropChannel?: (id: string) => void; acceptChannel?: (d: Dragged) => boolean }) {
   // Dragged among all the groups' rows.
   const lane = "";
   const machines = useMachines();
@@ -1602,8 +1605,9 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
   // Dragged among the groups' rows, by its key (tree.ts WsNode.key).
   const dim = useDragged("ws", wkey);
   const alsoChannel = onDropChannel
-    ? { kind: "s" as const, lane: ANY, line: dropMark({ kind: "ws", id: wkey, lane }), edge: "bottom" as const, accept: acceptChannel, drop: (d: Dragged) => onDropChannel(d.id) }
+    ? { kind: "s" as const, lane: ANY, line: dropMark({ kind: "ws", id: wkey, lane: "no-ws" }), edge: "bottom" as const, accept: acceptChannel, drop: (d: Dragged) => onDropChannel(d.id) }
     : undefined;
+  const channelTarget = alsoChannel ? dropTarget("ws", wkey, "no-ws", () => {}, alsoChannel) : undefined;
   const dragging = movable
     ? {
         draggable: fine(),
@@ -1615,11 +1619,9 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
           startDrag({ kind: "ws", id: wkey, lane }, e.currentTarget as HTMLElement);
         },
         onDragEnd: endDrag,
-        ...dropTarget("ws", wkey, lane, (d, edge) => place(d.id, wkey, edge), alsoChannel),
+        ...channelTarget,
       }
-    : alsoChannel
-      ? dropTarget("ws", wkey, "no-ws", () => {}, { ...alsoChannel, line: dropMark({ kind: "ws", id: wkey, lane: "no-ws" }) })
-      : {};
+    : channelTarget;
   // Its "+" popover is a portal, but React events bubble through it: a press in it must not fold
   // the workspace (the user's, 2026-11-05: only you fold or unfold).
   return (

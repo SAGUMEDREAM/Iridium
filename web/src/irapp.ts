@@ -53,6 +53,7 @@ export type AppState = {
   server?: boolean; // this computer's own Iridium is on (ir server on|off)
   hideLocal?: boolean; // this computer hidden in the rail
   hideDock?: boolean; // macOS: hide Dock icon when all windows closed
+  railTilt?: "left" | "straight" | "right";
   menuBarIcon?: boolean;
   menuBarBadge?: "" | "number" | "dot" | "off";
   dnd?: boolean; // global do-not-disturb

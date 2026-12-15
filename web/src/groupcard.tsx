@@ -395,7 +395,7 @@ function GroupFace({ g, off }: { g: CardGroup; off?: boolean }) {
   return (
     <span className="relative grid" style={{ color: color ? colorVar(color) : "var(--ink-2)" }}>
       {g.avatar ? (
-        <Avatar src={g.avatar} name={g.name} size={44} className="face-c" />
+        <Avatar src={g.avatar} name={g.name} size={56} className="face-c" />
       ) : node ? (
         <Server size={44} strokeWidth={1.5} className="[fill:color-mix(in_oklch,currentColor_18%,transparent)]" aria-hidden />
       ) : (

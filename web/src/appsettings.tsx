@@ -256,6 +256,20 @@ export function AppSettingsPage({
             </IconKey>
           </span>
         </Field>
+        {app.railTilt && (
+          <Field label={t("app.railTilt")}>
+            <Segmented
+              label={t("app.railTilt")}
+              value={app.railTilt}
+              onChange={(v) => ask("railtilt", v)}
+              items={[
+                { v: "left", label: t("app.tiltLeft") },
+                { v: "straight", label: t("app.tiltStraight") },
+                { v: "right", label: t("app.tiltRight") },
+              ].map((it) => ({ ...it, icon: <span className="text-xs whitespace-nowrap">{it.label}</span> }))}
+            />
+          </Field>
+        )}
         <Field label={t("app.dnd")}>
           <Switch label={t("app.dnd")} on={!!app.dnd} onChange={(v) => ask("dnd", v ? "on" : "off")} />
         </Field>

@@ -716,6 +716,7 @@ export const typeMark = (type?: string) => (type ? TYPE_MARKS[type] : undefined)
  *  mark (badge: a device, Monitor, Smartphone). */
 export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabel, tint, over, className, host, pattern, icon: Fallback }: { src?: string; name?: string; size?: number; type?: string; badge?: LucideIcon; badgeSize?: number; badgeLabel?: string; tint?: string; over?: ReactNode; className?: string; host?: boolean; pattern?: string; icon?: LucideIcon }) {
   const [broken, setBroken] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<string>();
   const typed = badge ? undefined : typeMark(type);
   const mark = badge ?? typed?.[0];
   const label = badgeLabel ?? (typed && t(typed[1]));
@@ -727,7 +728,7 @@ export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabe
       ) : src && broken !== src ? (
         (() => {
           const exact = keptPicExact(src, size);
-          const cached = exact ?? keptPicAny(src, size);
+          const cached = exact ?? (loaded === src ? undefined : keptPicAny(src, size));
           return (
             <>
               {cached && <KeptBitmap b={cached} className="[box-shadow:inset_0_0_0_0.5px_var(--edge)]" />}
@@ -736,7 +737,10 @@ export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabe
                   src={src}
                   alt=""
                   draggable={false}
-                  onLoad={(e) => keepPicBitmap(e.currentTarget, src, size)}
+                  onLoad={(e) => {
+                    keepPicBitmap(e.currentTarget, src, size);
+                    if (cached) setLoaded(src);
+                  }}
                   onError={() => setBroken(src)}
                   className={cn("size-full rounded-face object-cover", cached && "opacity-0")}
                   style={{ boxShadow: "inset 0 0 0 0.5px var(--edge)" }}

@@ -4,11 +4,12 @@
 // lib.ts), as they are now. A picture not among them (a tool's result, one not yet sent, the
 // composer's) opens alone, the same window without the keys.
 import { Dialog } from "@base-ui/react/dialog";
-import { ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, Download } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../i18n";
 import { DialogPortal, Tip } from "../ui";
 import type { Shot } from "./gallery-lib";
+import { copyImage } from "./copyimage";
 import { Viewer } from "./zoom";
 
 /** open: shows full among the conversation's pictures; false, it is not one of them. */
@@ -34,7 +35,17 @@ const side = "glass g-press absolute top-1/2 z-10 grid size-10 -translate-y-1/2 
  *  (kumo, 2026-12-06); among others (at, of, step) the keys to the one before and after at its
  *  sides, a first or last without its key, and its place at the foot. Shut by a press beside it
  *  (or on it at fit), Esc, Space or the back gesture. */
-function PictureWindow({ setOpen, shot, at, of, step }: { setOpen: (o: boolean) => void; shot: Shot; at?: number; of?: number; step?: (d: -1 | 1) => void }) {
+function PictureWindow({ open, setOpen, shot, at, of, step }: { open: boolean; setOpen: (o: boolean) => void; shot: Shot; at?: number; of?: number; step?: (d: -1 | 1) => void }) {
+  useEffect(() => {
+    if (!open) return;
+    const copy = (e: ClipboardEvent) => {
+      if (e.defaultPrevented || getSelection()?.toString()) return;
+      e.preventDefault();
+      void copyImage(shot.full);
+    };
+    document.addEventListener("copy", copy);
+    return () => document.removeEventListener("copy", copy);
+  }, [open, shot.full]);
   const many = step && at !== undefined && of !== undefined && of > 1;
   // ← and → on the window, as they go down (the popup stops them on their way up: Base UI's), so
   // with the focus gone with a first or last picture's key they still step.
@@ -64,9 +75,16 @@ function PictureWindow({ setOpen, shot, at, of, step }: { setOpen: (o: boolean) 
           step={many ? step : undefined}
           foot={many ? <span className="glass pointer-events-none absolute bottom-[max(16px,calc(env(safe-area-inset-bottom)+12px))] left-1/2 grid h-8 -translate-x-1/2 place-items-center rounded-full px-3 text-sm text-ink-2 tabular-nums">{`${at + 1} / ${of}`}</span> : undefined}
           corner={
-            <a href={shot.full} download={shot.name} aria-label={t("msg.download")} className={key}>
-              <Download size={15} />
-            </a>
+            <>
+              <Tip label={t("msg.copyImage")}>
+                <button type="button" aria-label={t("msg.copyImage")} className={key} onClick={() => void copyImage(shot.full)}>
+                  <Copy size={15} />
+                </button>
+              </Tip>
+              <a href={shot.full} download={shot.name} aria-label={t("msg.download")} className={key}>
+                <Download size={15} />
+              </a>
+            </>
           }
         />
         {many && at > 0 && (
@@ -93,7 +111,7 @@ export function LonePicture({ open, setOpen, full, name, children }: { open: boo
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       {children}
-      <PictureWindow setOpen={setOpen} shot={{ full, under: full, name }} />
+      <PictureWindow open={open} setOpen={setOpen} shot={{ full, under: full, name }} />
     </Dialog.Root>
   );
 }
@@ -141,7 +159,7 @@ export function Gallery({ shots, children }: { shots: () => Shot[]; children: Re
     <GalleryOf.Provider value={opener}>
       {children}
       <Dialog.Root open={open} onOpenChange={setOpen}>
-        {shot && <PictureWindow setOpen={setOpen} shot={shot} at={at >= 0 ? at : undefined} of={all.length} step={at >= 0 ? step : undefined} />}
+        {shot && <PictureWindow open={open} setOpen={setOpen} shot={shot} at={at >= 0 ? at : undefined} of={all.length} step={at >= 0 ? step : undefined} />}
       </Dialog.Root>
     </GalleryOf.Provider>
   );
