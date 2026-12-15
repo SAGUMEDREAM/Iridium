@@ -32,7 +32,7 @@ import { agentsAhead } from "./agentsopen";
 import { WinKeys } from "./appkey";
 import { AppServerDetail, AppSettingsPage } from "./appsettings";
 import { accessQ, HostRoster, isPersonLogin, LinkRoster, linkAccessQ, MachineRoster } from "./machineroster";
-import { ask, onAppSettingsOpen, takeAppSettingsTarget, tellFrame, tellFun, tellTint, useApp } from "./irapp";
+import { ask, onAppSettingsOpen, previewLook, takeAppSettingsTarget, tellFrame, tellFun, tellTint, useApp } from "./irapp";
 import { setFrame, useFrame } from "./frame";
 import { install, useInstall } from "./install";
 import { api } from "./api/client";
@@ -45,7 +45,7 @@ import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credential
 import { adminBash, canUseAll, isComputer, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
-import { setTint, type Tint, useTint } from "./tint";
+import { setTint, useTint } from "./tint";
 import { ColorDots } from "./colors";
 import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
@@ -611,16 +611,20 @@ function Group({ first, title, open = true, onToggle, children }: { first?: bool
   );
 }
 
-/** 颜色 (tint.ts): 黑白 or 流动 (Pills), else a colour chosen as a tag's is (ColorDots: the presets
- *  and the wheel); pressing the chosen one again goes back to 黑白. */
+/** 颜色's own two before the colours (kumo #551: in the row, not above it): 黑白, half ink half
+ *  paper; 流动, the soft hues it drifts through (wavehue.ts). */
+const TINT_LEAD = [
+  { key: "ink" as const, label: "looks.tintInk" as const, paint: { fill: "linear-gradient(135deg, #1b1b1b 50%, #fdfdfd 50%)", ink: "#808080" } },
+  { key: "wave" as const, label: "looks.tintWave" as const, paint: { fill: "conic-gradient(oklch(0.76 0.08 200), oklch(0.76 0.08 238), oklch(0.76 0.08 285), oklch(0.76 0.08 335), oklch(0.76 0.08 50), oklch(0.76 0.08 200))", ink: "white" } },
+];
+
+/** 颜色 (tint.ts): 黑白, 流动, or a colour chosen as a tag's is, one row of dots (ColorDots: its own
+ *  two first, then the presets and the wheel); pressing the chosen colour again goes back to 黑白. */
 function TintPicker() {
   const tint = useTint();
   const fixed = tint !== "ink" && tint !== "wave" ? tint : undefined;
   return (
-    <span className="flex flex-col items-end gap-1.5">
-      <Pills label={t("looks.tint")} value={fixed ? "" : tint} onChange={(v) => (setTint(v as Tint), tellTint(v))} options={[{ value: "ink", label: t("looks.tintInk") }, { value: "wave", label: t("looks.tintWave") }]} />
-      <ColorDots value={fixed} onChange={(c) => (setTint(c || "ink"), tellTint(c || "ink"))} />
-    </span>
+    <ColorDots value={fixed} onChange={(c) => (setTint(c || "ink"), tellTint(c || "ink"))} onPreview={(c) => previewLook("tint", c)} lead={TINT_LEAD.map((d) => ({ ...d, label: t(d.label), on: tint === d.key, pick: () => (setTint(d.key), tellTint(d.key)) }))} />
   );
 }
 
@@ -628,7 +632,7 @@ function TintPicker() {
  *  black at night) till a colour is chosen as a tag's is; the chosen one pressed again, the theme's. */
 function FramePicker() {
   const frame = useFrame();
-  return <ColorDots value={frame || undefined} onChange={(c) => (setFrame(c || ""), tellFrame(c || ""))} />;
+  return <ColorDots value={frame || undefined} onChange={(c) => (setFrame(c || ""), tellFrame(c || ""))} onPreview={(c) => previewLook("frame", c)} />;
 }
 
 /** 外观: what this page looks like, kept on this device (the small panel's order). */

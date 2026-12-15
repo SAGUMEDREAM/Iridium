@@ -1,7 +1,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { Menu } from "@base-ui/react/menu";
 import { Check } from "lucide-react";
-import { useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { useState, type CSSProperties, type PointerEvent, type ReactNode, useEffect, useRef } from "react";
 import { t } from "./i18n";
 import { checkInk, parseHex, toHex, toRGB } from "./tagcolor";
 import { cn, keep, kept, PopSurface } from "./ui";
@@ -33,17 +33,21 @@ function hexOf({ h, s, v }: HSV) {
   return toHex([byte(5), byte(3), byte(1)]);
 }
 
-function Wheel({ value, apply }: { value?: string; apply: (c: string) => void }) {
+function Wheel({ value, apply, preview }: { value?: string; apply: (c: string) => void; preview?: (c: string) => void }) {
   const [history] = useState(recent);
   const [color, setColor] = useState(() => hsv(parseHex(value ?? "") ?? history[0] ?? "#77bbdd"));
+  // Shown where it is used as it is turned (kumo #544: the rail's colour), once touched.
+  const touched = useRef(false);
   const [rgb, setRGB] = useState(false);
   const [text, setText] = useState<string[]>();
   const hex = hexOf(color);
+  useEffect(() => void (touched.current && preview?.(hex)), [hex]);
   const full = hexOf({ ...color, v: 1 });
   const angle = (color.h * Math.PI) / 180;
   const fields = text ?? (rgb ? toRGB(hex).map(String) : [hex.toUpperCase()]);
   const invalid = !!text && !(rgb ? text.every((n) => /^\d{1,3}$/.test(n) && +n <= 255) : parseHex(text[0]));
   const change = (next: HSV) => {
+    touched.current = true;
     setText(undefined);
     setColor(next);
   };
@@ -57,6 +61,7 @@ function Wheel({ value, apply }: { value?: string; apply: (c: string) => void })
     const parts = fields.with(i, next);
     setText(parts);
     const c = rgb ? parseHex(`rgb(${parts.join(",")})`) : parseHex(next);
+    touched.current = true;
     if (c) setColor(hsv(c, color.h));
   };
   return (
@@ -181,17 +186,24 @@ function Wheel({ value, apply }: { value?: string; apply: (c: string) => void })
 export function ColorPicker({
   value,
   onChange,
+  onPreview,
   menu,
   children,
   className,
 }: {
   value?: string;
   onChange: (c: string) => void;
+  /** The colour turned to, as it is turned; "" once the wheel is closed (chosen or not). */
+  onPreview?: (c: string) => void;
   menu?: boolean;
   children: ReactNode;
   className?: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpenNow] = useState(false);
+  const setOpen = (o: boolean) => {
+    setOpenNow(o);
+    if (!o) onPreview?.("");
+  };
   const apply = (c: string) => {
     if (c) keep(RECENT, [c, ...recent().filter((old) => old !== c)].slice(0, 7).join(","));
     onChange(c);
@@ -200,7 +212,7 @@ export function ColorPicker({
   const props = { "aria-label": t("color.custom"), title: value || t("color.custom"), className, children };
   const surface = (
     <PopSurface submenu={menu} align="end" className="no-bar max-h-(--available-height) w-[min(238px,calc(100vw-16px))] overflow-y-auto overscroll-contain">
-      <Wheel value={value} apply={apply} />
+      <Wheel value={value} apply={apply} {...(onPreview ? { preview: onPreview } : {})} />
     </PopSurface>
   );
   return menu ? (

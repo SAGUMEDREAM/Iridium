@@ -614,6 +614,9 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		if pn := u.paneOf(p); pn != nil {
 			u.painted(pn)
 		}
+	case "preview":
+		// A colour turned to on a page's wheel (web/src/irapp.ts previewLook): on the rail at once.
+		u.previewLook(arg)
 	case "fun", "lang", "tint", "frame":
 		// 风味装饰, the language, 颜色 or 头像框 chosen on an Iridium's page: the app's, every page
 		// after it.

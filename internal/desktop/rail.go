@@ -239,7 +239,8 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 		u.mu.Unlock()
 		var rail *railState
 		if len(c.Servers) > 0 {
-			rail = &railState{at: c.railAt(), hidden: c.RailHidden, shown: shown, view: view, hubOpen: u.hubOpen(), todo: u.todoN(), pal: railDay, tint: c.Tint, frame: c.FaceRim}
+			rail = &railState{at: c.railAt(), hidden: c.RailHidden, shown: shown, view: view, hubOpen: u.hubOpen(), todo: u.todoN(), pal: railDay}
+			rail.tint, rail.frame = previewed(c.Tint, c.FaceRim)
 			if c.Tint == "wave" {
 				u.waveRail()
 			}

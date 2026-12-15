@@ -3,6 +3,8 @@ package desktop
 import (
 	"math"
 	"regexp"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -10,8 +12,8 @@ import (
 )
 
 // 颜色 (web/src/tint.ts; kumo #301, #307): the rail's ground takes the colours of the phone's dock
-// key and the sheet's grip in every 颜色, 黑白 too (kumo #327, #490, #516: the rail's colour, not a
-// rim's): --wave-a to --wave-deep (web/src/mobiledock.tsx, web/src/styles.css), what stands on it
+// key and the sheet's grip in 流动 or a colour (kumo #327, #490: the rail's colour, not a rim's;
+// 黑白 the rail as it was, #542): --wave-a to --wave-deep (web/src/mobiledock.tsx, web/src/styles.css), what stands on it
 // in --wave-on. The page's choice is
 // the app's (Config.Tint), told to every page as 风味装饰 is (setLook).
 
@@ -139,9 +141,55 @@ func railFrame(r *railState) mui.Color {
 	return mui.Hex("#ffffff")
 }
 
-// railGround is the rail's own ground in r's 颜色, the sheet's grip's colours (kumo #327, #490,
-// #516): --wave-a to --wave-deep along it (angle), 黑白 as well (ink by day, white at night).
+// inkTint: is tint 黑白, the default? The rail is then as it was, light by day and dark at night
+// (kumo #542, after #516 had it black by day).
+func inkTint(tint string) bool { return tint == "" || tint == "ink" || !validTint(tint) }
+
+// lookPreview is a colour turned to on a page's wheel, 颜色's or 头像框's, drawn on the rail as it
+// is turned and kept nowhere (kumo #544): "" each, the one chosen (Config.Tint, Config.FaceRim).
+var lookPreview struct {
+	sync.Mutex
+	tint, frame string
+}
+
+// previewLook takes a page's ir:preview (what:colour; colour "": the wheel closed) and draws the
+// rails again with it.
+func (u *ui) previewLook(arg string) {
+	what, c, _ := strings.Cut(arg, ":")
+	if c != "" && !hexColor.MatchString(c) {
+		return
+	}
+	lookPreview.Lock()
+	switch what {
+	case "tint":
+		lookPreview.tint = c
+	case "frame":
+		lookPreview.frame = c
+	}
+	lookPreview.Unlock()
+	u.railRefresh()
+}
+
+// previewed is tint and frame as the rail is to show them: a wheel's colour being turned, else
+// the ones chosen.
+func previewed(tint, frame string) (string, string) {
+	lookPreview.Lock()
+	defer lookPreview.Unlock()
+	if lookPreview.tint != "" {
+		tint = lookPreview.tint
+	}
+	if lookPreview.frame != "" {
+		frame = lookPreview.frame
+	}
+	return tint, frame
+}
+
+// railGround is the rail's own ground in r's 颜色, the sheet's grip's colours (kumo #327, #490):
+// --wave-a to --wave-deep along it (angle); 黑白, its own grey.
 func railGround(el mui.Element, r *railState, angle float32) {
+	if inkTint(r.tint) {
+		return
+	}
 	from, to, _ := tintKey(r.tint, r.pal.dark, time.Now())
 	el.Gradient(from.Over(r.pal.bg), to.Over(r.pal.bg), angle)
 }
@@ -150,6 +198,9 @@ func railGround(el mui.Element, r *railState, angle float32) {
 // keys' fills, its line, in what stands on the grip's colours (--wave-on); its white cards (the
 // picked keys, the Iridium shown), menus and tips keep r.pal, the pages'.
 func (r *railState) body() railPalette {
+	if inkTint(r.tint) {
+		return r.pal
+	}
 	from, _, on := tintKey(r.tint, r.pal.dark, time.Now())
 	b := r.pal
 	b.bg = from.Over(r.pal.bg)

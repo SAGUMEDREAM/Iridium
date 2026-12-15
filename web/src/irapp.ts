@@ -366,6 +366,12 @@ export function tellTint(v: string) {
   if (greeted) ask("tint", v);
 }
 
+/** A colour turned to on the wheel, shown on the app's rail as it is turned, kept nowhere (kumo #544):
+ *  what (tint, frame) and the colour; "" the colour: back to the one chosen. */
+export function previewLook(what: "tint" | "frame", c: string) {
+  if (greeted) ask("preview", `${what}:${c}`);
+}
+
 /** 头像框 chosen here ("" the theme's), told as 颜色 is: the rim round the Iridium shown in the rail. */
 export function tellFrame(v: string) {
   if (greeted) ask("frame", v);

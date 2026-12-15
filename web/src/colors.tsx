@@ -48,9 +48,9 @@ export function useAgentColor(a: { session: string; member: string; node?: strin
 
 const DOT_KEY = "group/tag relative grid min-w-0 flex-1 cursor-pointer place-items-center rounded-md select-none outline-none data-highlighted:bg-fill focus-visible:after:absolute focus-visible:after:bottom-0 focus-visible:after:h-0.5 focus-visible:after:w-4 focus-visible:after:rounded-full focus-visible:after:bg-ink";
 
-function Dot({ color, selected, small }: { color?: string; selected: boolean; small?: boolean }) {
-  const fill = color ? colorVar(color) : spectrum;
-  const ink = color ? inkOn(color) : "white";
+function Dot({ color, selected, small, paint }: { color?: string; selected: boolean; small?: boolean; paint?: { fill: string; ink: string } }) {
+  const fill = paint?.fill ?? (color ? colorVar(color) : spectrum);
+  const ink = paint?.ink ?? (color ? inkOn(color) : "white");
   return (
     <span
       aria-hidden
@@ -66,12 +66,30 @@ function Dot({ color, selected, small }: { color?: string; selected: boolean; sm
   );
 }
 
-/** The last swatch becomes the selected solid colour, with the same outline as a preset. */
-export function ColorDots({ value, onChange, menu = false }: { value?: Color; onChange: (color: Color) => void; menu?: boolean }) {
+/** A dot before the colours that is no colour of its own (外观 › 颜色's 黑白, 流动; kumo #551): its
+ *  name, how it is painted, and whether it is the one chosen. */
+export type LeadDot = { key: string; label: string; paint: { fill: string; ink: string }; on: boolean; pick: () => void };
+
+/** One dot's room in a row of them: every row as far apart (kumo #546). */
+const DOT_ROOM = 33;
+
+/** The last swatch becomes the selected solid colour, with the same outline as a preset. lead:
+ *  dots before the colours, in the same row. */
+export function ColorDots({ value, onChange, onPreview, lead = [], menu = false }: { value?: Color; onChange: (color: Color) => void; onPreview?: (c: string) => void; lead?: LeadDot[]; menu?: boolean }) {
   const custom = value?.startsWith("#") ? value : undefined;
   const keyClass = cn(DOT_KEY, menu ? "h-7 basis-7 pointer-coarse:h-9 pointer-coarse:basis-9" : "h-9 basis-8");
   return (
-    <div className={cn("flex items-center justify-between", menu ? "w-full" : "w-[min(100%,230px)]")} role="group" aria-label={t("color.tags")}>
+    <div
+      className={cn("flex items-center justify-between", menu && "w-full")}
+      style={menu ? undefined : { width: `min(100%, ${(COLORS.length + 1 + lead.length) * DOT_ROOM}px)` }}
+      role="group"
+      aria-label={t("color.tags")}
+    >
+      {lead.map((d) => (
+        <button key={d.key} type="button" aria-pressed={d.on} aria-label={d.label} title={d.label} className={keyClass} onClick={d.pick}>
+          <Dot selected={d.on} small={menu} paint={d.paint} />
+        </button>
+      ))}
       {COLORS.map((c) => {
         const on = value === c;
         const name = colorName(c);
@@ -84,7 +102,7 @@ export function ColorDots({ value, onChange, menu = false }: { value?: Color; on
         };
         return menu ? <Menu.Item key={c} {...props} /> : <button key={c} type="button" aria-pressed={on} {...props} />;
       })}
-      <ColorPicker value={custom} menu={menu} onChange={onChange} className={keyClass}>
+      <ColorPicker value={custom} menu={menu} onChange={onChange} {...(onPreview ? { onPreview } : {})} className={keyClass}>
         <Dot color={custom} selected={!!custom} small={menu} />
       </ColorPicker>
     </div>
