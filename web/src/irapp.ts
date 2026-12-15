@@ -239,7 +239,11 @@ window.addEventListener("ir-app", (e) => {
   // (internal/desktop/chrome.go winChrome, kumo #185): told as the window's rail or size changes.
   const ch = (d as { chrome?: Partial<AppChrome> }).chrome;
   if (ch && typeof ch === "object") {
-    chrome = { keys: typeof ch.keys === "string" ? ch.keys : "right", inset: typeof ch.inset === "number" ? ch.inset : 0 };
+    chrome = {
+      keys: typeof ch.keys === "string" ? ch.keys : "right",
+      inset: typeof ch.inset === "number" ? ch.inset : 0,
+      right: typeof ch.right === "number" ? ch.right : 0,
+    };
     for (const f of told) f();
     return;
   }
@@ -353,9 +357,9 @@ export function onAppTheme(fn: (pref: "auto" | "light" | "dark") => void): () =>
 }
 
 /** Where the page's own window keys go (right, left, close: close alone at the right, "": none, the
- *  window's own are the system's), and the room at its top bar's left end the window's own take
- *  over it (CSS pixels): internal/desktop/chrome.go pageChrome. */
-export type AppChrome = { keys: string; inset: number };
+ *  window's own are the system's), and the room at its top bar's left end (inset) and right end
+ *  (right) the window's own take over it (CSS pixels): internal/desktop/chrome.go pageChrome. */
+export type AppChrome = { keys: string; inset: number; right?: number };
 let chrome: AppChrome | null = null;
 /** The window's keys as the app tells them; null: an app of before (keys at the right). */
 export const useChrome = () =>

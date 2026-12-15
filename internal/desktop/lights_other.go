@@ -2,7 +2,7 @@
 
 package desktop
 
-import "github.com/egoist/mygo"
+// showLights, placeLights: a Mac's own buttons alone are the system's (lights_darwin.go).
+func showLights(uintptr, int) {}
 
-// showLights: a Mac's own buttons alone are the system's (lights_darwin.go).
-func showLights(*mygo.Window, int) {}
+func placeLights(uintptr, float64, bool) {}

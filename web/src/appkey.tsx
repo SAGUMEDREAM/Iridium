@@ -75,7 +75,12 @@ export function WinKeys({ side = "right", className }: { side?: "left" | "right"
   if (!app?.os) return null;
   const keys = chrome?.keys ?? "right";
   const here = keys === side || (keys === "close" && side === "right");
-  if (!here) return side === "right" ? <span data-win-keys="" hidden /> : null;
+  if (!here) {
+    if (side !== "right") return null;
+    // A Mac's own at the window's top right (the rail at its left, the portrait layout): their room.
+    const room = chrome?.right ?? 0;
+    return room > 0 ? <span data-win-keys="" aria-hidden className="shrink-0" style={{ width: room }} /> : <span data-win-keys="" hidden />;
+  }
   return (
     <WinKeyPair
       mac={app.os === "darwin"}

@@ -603,20 +603,33 @@ func (m *mainWin) drawIn(c *mui.Context, u *ui) {
 		}
 		ch := chromeFor(runtime.GOOS, at, hidden, portrait(w/z, h/z))
 		ch.Expand = ch.Expand && d.rail != nil
-		if ch.Lights != m.lights && m.win != nil {
-			m.lights = ch.Lights
-			showLights(m.win, ch.Lights)
+		if m.win != nil && runtime.GOOS == "darwin" {
+			if m.handle == 0 {
+				m.handle = m.win.NativeHandle()
+			}
+			if ch.Lights != m.lights {
+				m.lights = ch.Lights
+				showLights(m.handle, ch.Lights)
+			}
+			// At the right, put back there in every frame: mygo lays them out at the left again
+			// as the window resizes. Back at the left, once.
+			if ch.Right || m.lightsRight {
+				placeLights(m.handle, lightsX, ch.Right)
+				m.lightsRight = ch.Right
+			}
 		}
-		// What stands over the page's top bar's left end: a Mac's own buttons, the rail's key.
-		inset := float32(0)
-		if ch.OverPage {
+		// What stands over the page's top bar's ends: a Mac's own buttons, the rail's key.
+		inset, right := float32(0), float32(0)
+		if ch.OverPage && ch.Right {
+			right = lightsRoom(ch.Lights, c.TitleBar())
+		} else if ch.OverPage {
 			inset = lightsRoom(ch.Lights, c.TitleBar())
 		}
 		keyX := max(inset, 8)
 		if ch.Expand {
 			inset = keyX + expandSize + 8
 		}
-		u.setChrome(m, pageChrome{Keys: ch.Keys, Inset: inset / z})
+		u.setChrome(m, pageChrome{Keys: ch.Keys, Inset: inset / z, Right: right / z})
 		lit := ch.Lights > 0 && !ch.OverPage
 		defer func() {
 			if ch.Expand {

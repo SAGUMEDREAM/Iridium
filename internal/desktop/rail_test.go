@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -127,13 +129,13 @@ func TestChromeFor(t *testing.T) {
 		want             winChrome
 	}{
 		{"darwin", "left", false, false, c{Lights: 3}},
-		{"darwin", "left", false, true, c{Keys: "right"}},
+		{"darwin", "left", false, true, c{Lights: 3, OverPage: true, Right: true}},
 		{"darwin", "right", false, false, c{Lights: 3, OverPage: true}},
 		{"darwin", "right", false, true, c{Lights: 3, OverPage: true}},
 		{"darwin", "top", false, false, c{Lights: 3}},
 		{"darwin", "top", false, true, c{Lights: 3}},
 		{"darwin", "left", true, false, c{Lights: 3, OverPage: true, Expand: true}},
-		{"darwin", "left", true, true, c{Keys: "right", Expand: true}},
+		{"darwin", "left", true, true, c{Lights: 3, OverPage: true, Right: true, Expand: true}},
 		{"darwin", "top", true, false, c{Lights: 3, OverPage: true, Expand: true}},
 		{"darwin", "top", true, true, c{Lights: 1, OverPage: true, Expand: true}},
 		{"windows", "left", false, false, c{Keys: "right"}},
@@ -248,5 +250,32 @@ func TestKeepWindows(t *testing.T) {
 	}
 	if (Frame{W: 100, H: 100}).or(defaultFrame) != defaultFrame || (Frame{W: 900, H: 700}).or(defaultFrame) != (Frame{W: 900, H: 700}) {
 		t.Fatal("or")
+	}
+}
+
+// The portrait layout is the pages' (web/src/ui.tsx PHONE): read from there, the rule here
+// agrees at its edges; the query changed in its form fails here, to be changed with it.
+func TestPortraitIsPhone(t *testing.T) {
+	b, err := os.ReadFile("../../web/src/ui.tsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`export const PHONE = "\(max-width: (\d+)px\), \(max-width: (\d+)px\) and \(max-aspect-ratio: (\d+)/(\d+)\)";`).FindStringSubmatch(string(b))
+	if m == nil {
+		t.Fatal("web/src/ui.tsx PHONE is not the query portrait() follows: change both")
+	}
+	n := func(i int) float32 { v, _ := strconv.Atoi(m[i]); return float32(v) }
+	narrow, mid, rw, rh := n(1), n(2), n(3), n(4)
+	for _, x := range []struct {
+		w, h float32
+		want bool
+	}{
+		{narrow, 10, true}, {narrow + 1, 10, false},
+		{mid, mid * rh / rw, true}, {mid, mid*rh/rw - 1, false},
+		{mid + 1, 10000, false}, {narrow + 1, 10000, true},
+	} {
+		if got := portrait(x.w, x.h); got != x.want {
+			t.Errorf("%v×%v: portrait %v, PHONE says %v", x.w, x.h, got, x.want)
+		}
 	}
 }

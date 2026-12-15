@@ -38,6 +38,7 @@ async function draw(os: string, chrome: AppChrome | null) {
     right: at("right").querySelectorAll("button").length,
     marked: !!at("right").querySelector("[data-win-keys]"),
     inset: (at("lead").querySelector("span[aria-hidden]") as HTMLElement | null)?.style.width ?? "",
+    room: (at("right").querySelector("[data-win-keys]") as HTMLElement | null)?.style.width ?? "",
   };
   act(() => root.unmount());
   return got;
@@ -49,11 +50,15 @@ test("an app of before: the three at the right", async () => {
 });
 
 test("a Mac's own over the rail: none of the page's, the place still marked", async () => {
-  expect(await draw("darwin", { keys: "", inset: 0 })).toEqual({ left: 0, right: 0, marked: true, inset: "" });
+  expect(await draw("darwin", { keys: "", inset: 0 })).toEqual({ left: 0, right: 0, marked: true, inset: "", room: "" });
 });
 
 test("a Mac's own over the page: their room kept at the left", async () => {
   expect(await draw("darwin", { keys: "", inset: 68 })).toMatchObject({ left: 0, right: 0, inset: "68px" });
+});
+
+test("a Mac's own at the window's top right: their room kept at the right", async () => {
+  expect(await draw("darwin", { keys: "", inset: 0, right: 68 })).toMatchObject({ left: 0, right: 0, marked: true, room: "68px" });
 });
 
 test("the rail at the right in the portrait layout: the page's keys at the left", async () => {

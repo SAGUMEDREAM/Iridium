@@ -91,7 +91,7 @@ export function Login() {
   const [full, setFull] = useState(false); // the window maximised or full screen
   // Where the window's keys go and the room its own take at the top bar's left end
   // (internal/desktop/chrome.go pageChrome); null: an app of before (the keys at the right).
-  const [chrome, setChrome] = useState<{ keys: string; inset: number } | null>(null);
+  const [chrome, setChrome] = useState<{ keys: string; inset: number; right: number } | null>(null);
   const [busy, setBusy] = useState(""); // a server being logged in to; "+" one typed; "local"
   const [stage, setStage] = useState<Stage>("asked");
   const [note, setNote] = useState<Note | null>(null);
@@ -100,9 +100,13 @@ export function Login() {
     const stop = onAnswer((d) => {
       followTheme(d);
       if (typeof d.max === "boolean") setFull(d.max);
-      const ch = d.chrome as { keys?: unknown; inset?: unknown } | undefined;
+      const ch = d.chrome as { keys?: unknown; inset?: unknown; right?: unknown } | undefined;
       if (ch && typeof ch === "object")
-        setChrome({ keys: typeof ch.keys === "string" ? ch.keys : "right", inset: typeof ch.inset === "number" ? ch.inset : 0 });
+        setChrome({
+          keys: typeof ch.keys === "string" ? ch.keys : "right",
+          inset: typeof ch.inset === "number" ? ch.inset : 0,
+          right: typeof ch.right === "number" ? ch.right : 0,
+        });
       if (typeof d.view === "string") {
         const p = partOf(d.view);
         if (p) (setNote(null), setPart(p));
@@ -163,7 +167,8 @@ export function Login() {
   // The window's keys at side, as the app has them (keys: right, left, close alone, "" none).
   const keysAt = (side: "left" | "right") => {
     const keys = chrome?.keys ?? "right";
-    if (keys !== side && !(keys === "close" && side === "right")) return null;
+    if (keys !== side && !(keys === "close" && side === "right"))
+      return side === "right" && chrome?.right ? <span aria-hidden className="shrink-0" style={{ width: chrome.right }} /> : null;
     return (
       <WinKeyPair
         mac={st?.os === "darwin"}
