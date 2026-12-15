@@ -139,6 +139,40 @@ describe("a quote gone to", () => {
     // Held already: nothing asked.
     expect(await around(log, 10, async () => page([], false))).toBe(false);
   });
+
+  test("far back: that page alone, the newer read as scrolled to, or the newest again", async () => {
+    const all = Array.from({ length: 2000 }, (_, i) => person(i + 1));
+    const n = (m: ChannelMessage) => Number(m.id);
+    const page = (data: ChannelMessage[], more: boolean, later = false): ChannelPage => ({ data, start: n(data[0]!), end: n(data.at(-1)!), more, later });
+    const asked: object[] = [];
+    const log = new ChannelLog("c", async (_, q) => {
+      asked.push(q);
+      if (q.after !== undefined) {
+        const rest = all.filter((m) => n(m) > q.after!);
+        return page(rest.slice(0, 50), true, rest.length > 50);
+      }
+      return page(all.slice(-50), true);
+    });
+    await log.newer();
+    asked.length = 0;
+    expect(await around(log, 46, async (_, q) => page(all.filter((m) => Math.abs(n(m) - q.around!) <= 3), true, true))).toBe(true);
+    expect(log.msgs.map((m) => m.n)).toEqual([43, 44, 45, 46, 47, 48, 49]);
+    expect(log.behind).toBe(true);
+    // Said meanwhile, past the stretch held: left for later.
+    all.push(person(2001));
+    log.heard(all.at(-1)!);
+    await log.newer();
+    expect(log.end).toBe(49);
+    expect(asked).toEqual([]);
+    expect(await log.ahead()).toBe(true);
+    expect(log.end).toBe(99);
+    expect(log.msgs).toHaveLength(57);
+    // Back to the newest at once.
+    await log.latest();
+    expect(log.behind).toBe(false);
+    expect(log.msgs.at(-1)!.n).toBe(2001);
+    expect(log.msgs).toHaveLength(50);
+  });
 });
 
 describe("messages picked and forwarded", () => {

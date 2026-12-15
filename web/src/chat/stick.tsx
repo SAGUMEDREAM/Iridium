@@ -171,15 +171,20 @@ const footOf = (col: Element | null): Foot | null => {
  *  the follow, eased as before. */
 export const overFoot = (was: Foot | null, at: number | null) => (was && at !== null && Math.abs(at - was.at) > 0.5 ? at - was.at : 0);
 
-export function Stick({ tail, older, draw, place, style, children, scroller, bottom, quiet, snapshot, onFollow }: { tail: unknown; older: () => Promise<boolean>; draw: () => void; place?: Place; snapshot?: number; onFollow?: (on: boolean) => void; style?: CSSProperties; children: ReactNode; scroller?: RefObject<HTMLDivElement | null>; bottom: number; quiet?: boolean }) {
+/** ahead: what is held ends short of the newest (a channel gone far back, channel/log.ts hold): it
+ *  brings the page after, read near the end, which is not followed; latest goes back to the newest,
+ *  its key always shown meanwhile. */
+export function Stick({ tail, older, ahead, latest, draw, place, style, children, scroller, bottom, quiet, snapshot, onFollow }: { tail: unknown; older: () => Promise<boolean>; ahead?: () => Promise<boolean>; latest?: () => void; draw: () => void; place?: Place; snapshot?: number; onFollow?: (on: boolean) => void; style?: CSSProperties; children: ReactNode; scroller?: RefObject<HTMLDivElement | null>; bottom: number; quiet?: boolean }) {
   const own = useRef<HTMLDivElement>(null);
+  const after = useRef(ahead);
+  after.current = ahead;
   const list = scroller ?? own;
   const [fresh, setFresh] = useState(false);
   const [away, setAway] = useState(false);
   const [, redraw] = useState(0);
   // following: the reader's; left: px to the end as this last put it; ours: where this put the
   // scroll (to the part of a px); mark: without the browser's anchoring, the top row and its place.
-  const s = useRef({ following: place?.top == null, expanded: false, frame: 0, last: 0, remaining: 0, ours: -1, left: 0, pane: 0, drawn: false, live: false, tail: undefined as unknown, paging: false, drag: false, native: true, mark: null as Mark | null, foot: null as Foot | null, hand: -Infinity, snapshot }).current;
+  const s = useRef({ following: place?.top == null, expanded: false, frame: 0, last: 0, remaining: 0, ours: -1, left: 0, pane: 0, drawn: false, live: false, tail: undefined as unknown, paging: false, forth: false, drag: false, native: true, mark: null as Mark | null, foot: null as Foot | null, hand: -Infinity, snapshot }).current;
 
   const maxOf = (el: HTMLElement) => el.scrollHeight - el.clientHeight;
   const hands = () => s.drag || performance.now() - s.hand < HAND;
@@ -284,6 +289,8 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
     }
   };
   const follow = () => {
+    // Short of the newest: its end is no end to follow.
+    if (after.current) return;
     if (list.current) list.current.style.overflowAnchor = "none";
     s.expanded = false;
     s.following = true;
@@ -302,6 +309,18 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
     if (!s.following && maxOf(el) - el.scrollTop > NEAR) (moveLog("stick.jump", why, { dy: -Math.round(maxOf(el) - NEAR - el.scrollTop) }), put(el, maxOf(el) - NEAR));
     follow();
     run();
+  };
+
+  /** The pages after, while near the end of what is held short of the newest. */
+  const forth = async () => {
+    const el = list.current;
+    if (!el || s.forth) return;
+    s.forth = true;
+    try {
+      while (el.isConnected && after.current && maxOf(el) - el.scrollTop < near(el) && (await after.current())) flushSync(() => (draw(), redraw((n) => n + 1)));
+    } finally {
+      s.forth = false;
+    }
   };
 
   const back = async () => {
@@ -360,6 +379,7 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
     // it follows its end, where asking reads the layout the draw has just changed, once more a
     // frame (a stream drawn many times a second; scrolled up, the scroll asks).
     if (!s.following || !was) void back().catch(() => {});
+    if (after.current) void forth().catch(() => {});
   });
 
   useLayoutEffect(() => {
@@ -517,6 +537,7 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
     mark(el);
     // Following, it is at its end (gone up, it lets go first): nothing read for the page before.
     if (!s.following) void back().catch(() => {});
+    if (after.current) void forth().catch(() => {});
   };
 
   return (
@@ -526,19 +547,19 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
       <div ref={list} role="log" aria-label={t("chat.log")} onScroll={scrolled} className="gapless absolute inset-0 overflow-y-auto [scrollbar-gutter:stable_both-edges]" style={style}>
         {children}
       </div>
-      {(fresh || away) && !quiet && (
+      {(fresh || away || !!latest) && !quiet && (
         <button
           type="button"
-          onClick={() => goDown("key")}
-          aria-label={fresh ? t("chat.newer") : t("chat.bottom")}
+          onClick={() => (latest ? latest() : goDown("key"))}
+          aria-label={latest ? t("chat.latest") : fresh ? t("chat.newer") : t("chat.bottom")}
           className={cn(
             "g-pop g-press glass thick float absolute left-1/2 z-10 flex h-8 -translate-x-1/2 items-center justify-center rounded-full text-xs font-medium text-ink",
-            fresh ? "gap-1.5 px-3" : "w-8 pointer-coarse:size-9",
+            fresh || latest ? "gap-1.5 px-3" : "w-8 pointer-coarse:size-9",
           )}
           style={{ bottom: bottom + 10 }}
         >
-          {fresh && t("chat.newer")}
-          <ArrowDown size={fresh ? 13 : 15} />
+          {latest ? t("chat.latest") : fresh && t("chat.newer")}
+          <ArrowDown size={fresh || latest ? 13 : 15} />
         </button>
       )}
     </>

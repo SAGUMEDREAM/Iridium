@@ -109,7 +109,8 @@ export type ReactionSum = { emoji: string; count: number; users: { id: string; n
 export const seenLog = new Set<(channel: string, ms: ChannelMessage[]) => void>();
 export const seenBlocks = new Set<(session: string, ms: (SatoriMessage & { _data?: { seq?: number; reactions?: ReactionSum[] } })[]) => void>();
 /** A page of a channel's log: start and end, the numbers of its first and last; more, earlier ones. */
-export type ChannelPage = { data: ChannelMessage[]; start: number; end: number; more: boolean };
+/** later: messages newer than the page's are left (asked after or around one). */
+export type ChannelPage = { data: ChannelMessage[]; start: number; end: number; more: boolean; later?: boolean };
 
 /** The gate's GET /_ir/api/session (docs/gate.md). */
 export type GateSession = { authenticated: boolean; name?: string; local?: boolean; setup?: boolean };
@@ -415,9 +416,10 @@ export const api = {
       body: JSON.stringify({ channel_id: id, ...(q.limit ? { limit: q.limit } : {}), ...(next !== undefined && { next: String(next), direction: q.around !== undefined ? "around" : q.after !== undefined ? "after" : "before" }) }),
     });
     if (!r.ok) return fail(r);
-    const p = (await r.json()) as { data: ChannelMessage[]; _data?: { start: number; end: number; more: boolean } };
+    const p = (await r.json()) as { data: ChannelMessage[]; next?: string; _data?: { start: number; end: number; more: boolean } };
     for (const fn of seenLog) fn(id, p.data);
-    return { data: p.data, start: p._data?.start ?? 0, end: p._data?.end ?? 0, more: p._data?.more ?? false };
+    const later = (q.after !== undefined || q.around !== undefined) && !!p.next;
+    return { data: p.data, start: p._data?.start ?? 0, end: p._data?.end ?? 0, more: p._data?.more ?? false, ...(later ? { later } : {}) };
   },
 
   // --- a channel's members (docs/channels.md) ---

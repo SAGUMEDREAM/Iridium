@@ -236,6 +236,8 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
       live = false;
       events.delete(hear);
       opened.delete(back);
+      // Left while far back (log.ts hold): opened again at its newest.
+      void log.latest().catch(() => {});
     };
   }, [id]);
 
@@ -249,7 +251,10 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
     sentNow.current = false;
     toEnd(scroller.current);
   });
+  // Back from far back to the newest (log.ts hold), at its end.
+  const toLatest = () => void log.latest().then(() => (changed(), toEnd(scroller.current)), () => {});
   const onSent = (x: Sent) => {
+    if (log.behind) toLatest();
     x.mid = agents.some((a) => WORKING.has(a.status));
     log.send(x);
     arriving.add(x);
@@ -546,7 +551,8 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
     void read().catch(() => {});
     return () => void (live = false);
   }, [id]);
-  const end = log.loaded ? log.end : 0;
+  // Far back (log.ts hold), the end held is not the channel's: not read to, not copied.
+  const end = log.loaded && !log.behind ? log.end : 0;
   // Seen: the tab in front. Back in front, what came meanwhile is read then.
   const [seen, setSeen] = useState(() => document.visibilityState === "visible");
   useEffect(() => {
@@ -680,7 +686,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
        {/* A forward pressed opens as a page over all of it (forwardcard.tsx). */}
         {/* No agent and nothing said yet: the hand of roles to invite, over the resting composer (hand.tsx). */}
         <Hand channel={id} show={emptyHand} />
-        <Stick key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} draw={changed} snapshot={log.snapshot} onFollow={setAtEnd} bottom={stackH} quiet={asking} style={{ paddingTop: padTop, paddingBottom: stackH + 20 }}>
+        <Stick key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} ahead={log.behind ? () => log.ahead() : undefined} latest={log.behind ? toLatest : undefined} draw={changed} snapshot={log.snapshot} onFollow={setAtEnd} bottom={stackH} quiet={asking} style={{ paddingTop: padTop, paddingBottom: stackH + 20 }}>
           <div data-column className="chat-scope relative isolate mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 [--depart-gap:1.25rem] sm:px-6">
             {/* What is picked: a plate under each run of it (pickplates.tsx). */}
             {picked && <PickPlates picked={picked} />}
