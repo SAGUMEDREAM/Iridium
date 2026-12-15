@@ -733,7 +733,7 @@ const pageFoot = 56
 // railView draws the rail, its gear level with the page's foot beside it.
 // lit: a Mac's own buttons over it (winChrome), its first Iridium after them.
 func (m *mainWin) railView(c *mui.Context, u *ui, r *railState, lit bool) {
-	p := r.pal
+	p := r.body()
 	z := r.zoom
 	if z <= 0 {
 		z = 1
@@ -823,7 +823,7 @@ func (m *mainWin) tearOut(u *ui, address string, at mui.Point) {
 
 // railIcon draws an Iridium in the rail.
 func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
-	p := r.pal
+	p := r.body()
 	shown := r.shown == it.url
 	sw, sh := r.slot()
 	slot := mui.Box(c).Size(sw, sh)
@@ -849,7 +849,7 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 		if shown || localMark {
 			card := mui.Box(c).Absolute().Left(left).Top(top).Size(railIcon, railIcon).Radius(radius).Rotate(angle)
 			// The one shown on its plate, a face's rim in 头像框 (kumo #491, #507).
-			railPickedSurface(card, p)
+			railPickedSurface(card, r.pal)
 			if !localMark {
 				card.Background(railFrame(r))
 				size -= 4
@@ -861,11 +861,11 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 		if it.face == nil {
 			fg := p.ink2
 			switch {
-			case localMark:
-				fg = p.ink
+			case localMark: // on its white card
+				fg = r.pal.ink
 			case shown:
-				icon.Background(p.picked)
-				fg = p.ink
+				icon.Background(r.pal.picked)
+				fg = r.pal.ink
 			case hover:
 				icon.Background(p.fill2)
 				fg = p.ink
@@ -963,7 +963,7 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 		} else if menu.Item(say("移除")).Danger().Chosen() {
 			go u.removeServer(url, it.label)
 		}
-	}, railMenu(p))
+	}, railMenu(r.pal))
 	if m.edit.url == it.url {
 		mui.Popover(c, slot, &m.edit.open, func() {
 			in := mui.TextInput(c, &m.edit.text).Width(200).AutoFocus().Placeholder(it.label)
@@ -993,7 +993,7 @@ const expandSize = 32
 // at the top bar's left end, as the pages' [Ir] of their sidebar shut (docs/前端设计规范.md
 // 侧栏收起). The rail put away and brought back is the app's (Config.RailHidden).
 func (m *mainWin) expandKey(c *mui.Context, u *ui, r *railState, x float32) {
-	p := r.pal
+	p := r.body()
 	icon := iconRailLeft
 	if r.at == "top" {
 		icon = iconRailTop
@@ -1002,8 +1002,8 @@ func (m *mainWin) expandKey(c *mui.Context, u *ui, r *railState, x float32) {
 	key := mui.Column(c.Key("expand")).Absolute().Left(x).Top((48-expandSize)/2).Size(expandSize, expandSize).Radius(6).
 		AlignItems(mui.Center).Justify(mui.Center).TextColor(p.ink2)
 	if key.Hovered() {
-		railPickedSurface(key, p)
-		key.TextColor(p.ink)
+		railPickedSurface(key, r.pal)
+		key.TextColor(r.pal.ink)
 	}
 	key.Children(func() { mui.Icon(c, icon).Size(17, 17) })
 	mui.TooltipBase(c, key, func(tip mui.Element) {
@@ -1044,7 +1044,7 @@ func (m *mainWin) railKey(c *mui.Context, u *ui, r *railState, icon *mui.SVG, la
 
 // railActionKey draws a rail button with tooltip and click action.
 func (m *mainWin) railActionKey(c *mui.Context, r *railState, icon *mui.SVG, label string, on bool, run func()) {
-	p := r.pal
+	p := r.body()
 	sw, sh := r.slot()
 	slot := mui.Box(c).Size(sw, sh)
 	hover := slot.Hovered()
@@ -1056,8 +1056,8 @@ func (m *mainWin) railActionKey(c *mui.Context, r *railState, icon *mui.SVG, lab
 			AlignItems(mui.Center).Justify(mui.Center).TextColor(p.ink2)
 		switch {
 		case on:
-			railPickedSurface(key, p)
-			key.TextColor(p.ink)
+			railPickedSurface(key, r.pal)
+			key.TextColor(r.pal.ink)
 		case hover:
 			key.Background(p.fill).TextColor(p.ink)
 		}
@@ -1073,7 +1073,7 @@ func (m *mainWin) railActionKey(c *mui.Context, r *railState, icon *mui.SVG, lab
 // railHubKey draws the rail button for the standalone mixed Inbox & Favorites window, with an
 // amber badge when pending todo items exist across servers.
 func (m *mainWin) railHubKey(c *mui.Context, u *ui, r *railState) {
-	p := r.pal
+	p := r.body()
 	on := r.hubOpen
 	sw, sh := r.slot()
 	slot := mui.Box(c).Size(sw, sh)
@@ -1086,8 +1086,8 @@ func (m *mainWin) railHubKey(c *mui.Context, u *ui, r *railState) {
 			AlignItems(mui.Center).Justify(mui.Center).TextColor(p.ink2)
 		switch {
 		case on:
-			railPickedSurface(key, p)
-			key.TextColor(p.ink)
+			railPickedSurface(key, r.pal)
+			key.TextColor(r.pal.ink)
 		case hover:
 			key.Background(p.fill).TextColor(p.ink)
 		}

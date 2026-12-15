@@ -9,9 +9,10 @@ import (
 	mui "github.com/egoist/mygo/ui"
 )
 
-// 颜色 (web/src/tint.ts; kumo #301, #307): the rail's ground, in 流动 or a colour, takes the colours
-// of the phone's dock key and the sheet's grip (kumo #327, #490: the rail's colour, not a rim's):
-// --wave-a to --wave-deep (web/src/mobiledock.tsx, web/src/styles.css), washed into its grey. The page's choice is
+// 颜色 (web/src/tint.ts; kumo #301, #307): the rail's ground takes the colours of the phone's dock
+// key and the sheet's grip in every 颜色, 黑白 too (kumo #327, #490, #516: the rail's colour, not a
+// rim's): --wave-a to --wave-deep (web/src/mobiledock.tsx, web/src/styles.css), what stands on it
+// in --wave-on. The page's choice is
 // the app's (Config.Tint), told to every page as 风味装饰 is (setLook).
 
 // validTint: "" or "ink" 黑白, "wave" 流动, a tag's preset, "#rrggbb".
@@ -138,20 +139,21 @@ func railFrame(r *railState) mui.Color {
 	return mui.Hex("#ffffff")
 }
 
-// tinted: is tint a colour (流动, or one), not 黑白? 黑白 leaves the rail as it was.
-func tinted(tint string) bool { return tint == "wave" || validTint(tint) && tint != "" && tint != "ink" }
-
-// railGround is the rail's own ground in r's 颜色, as the sheet's grip is (kumo #327, #490): its
-// grey washed with the grip's colours, lighter to deeper along it (angle), so what stands on it
-// (the faces, their white rims, the keys) is as it was; 黑白, its grey alone.
+// railGround is the rail's own ground in r's 颜色, the sheet's grip's colours (kumo #327, #490,
+// #516): --wave-a to --wave-deep along it (angle), 黑白 as well (ink by day, white at night).
 func railGround(el mui.Element, r *railState, angle float32) {
-	if !tinted(r.tint) {
-		return
-	}
 	from, to, _ := tintKey(r.tint, r.pal.dark, time.Now())
-	k := float32(0.22)
-	if r.pal.dark {
-		k = 0.16
-	}
-	el.Gradient(r.pal.bg.MixOklab(from.Alpha(1), k), r.pal.bg.MixOklab(to.Alpha(1), k), angle)
+	el.Gradient(from.Over(r.pal.bg), to.Over(r.pal.bg), angle)
+}
+
+// body is the palette of what stands on the rail's ground (railGround): its glyphs, its round
+// keys' fills, its line, in what stands on the grip's colours (--wave-on); its white cards (the
+// picked keys, the Iridium shown), menus and tips keep r.pal, the pages'.
+func (r *railState) body() railPalette {
+	from, _, on := tintKey(r.tint, r.pal.dark, time.Now())
+	b := r.pal
+	b.bg = from.Over(r.pal.bg)
+	b.ink, b.ink2, b.ink3 = on, on.Alpha(0.78), on.Alpha(0.55)
+	b.fill, b.fill2, b.edge = on.Alpha(0.14), on.Alpha(0.22), on.Alpha(0.12)
+	return b
 }
