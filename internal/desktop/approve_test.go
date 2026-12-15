@@ -26,7 +26,7 @@ func TestApprovalsQueue(t *testing.T) {
 			t.Fatal(err)
 		}
 		s.sides[addr] = sideAt{Up: true, Side: snapshot}
-		q.note(addr, s.cards(Server{URL: addr}), muted)
+		q.note(addr, s.cards(Server{URL: addr}), muted, nil)
 	}
 	first := api.Side{Requests: []api.SideRequest{{ID: "a1", Allow: "allow", Deny: "deny"}}}
 	second := api.Side{Requests: []api.SideRequest{{ID: "b1"}}}
@@ -56,7 +56,7 @@ func TestTargetedChannelNotifications(t *testing.T) {
 	var s sideState
 	send := func(rows ...api.SideRow) {
 		s.sides = map[string]sideAt{addr: {Up: true, Side: api.Side{NodeName: "Node A", Needs: rows}}}
-		q.note(addr, s.cards(server), false)
+		q.note(addr, s.cards(server), false, nil)
 	}
 	old := api.SideRow{ID: "one", Needs: "old", NeedsMe: true}
 	send(old)
@@ -80,6 +80,30 @@ func TestTargetedChannelNotifications(t *testing.T) {
 	send(mine)
 	if _, n := q.front(); n != 1 {
 		t.Fatal("a new request with the same words should notify again")
+	}
+}
+
+func TestFocusedChannelNotifications(t *testing.T) {
+	const addr = "https://a.example"
+	var q approvalQueue
+	q.note(addr, nil, false, nil) // the first snapshot predates the requests
+	s := sideState{sides: map[string]sideAt{addr: {Up: true, Side: api.Side{
+		Needs: []api.SideRow{
+			{ID: "here", Needs: "confirm", NeedsMe: true},
+			{ID: "elsewhere", Needs: "reply", NeedsMe: true},
+		},
+		Requests: []api.SideRequest{{ID: "ask", Channel: "here", Allow: "allow", Deny: "deny"}},
+	}}}}
+	cards := s.cards(Server{URL: addr})
+	q.note(addr, cards, false, map[string]bool{"here": true})
+	card, n := q.front()
+	if n != 2 || !card.Quick || card.request.Channel != "here" {
+		t.Fatalf("expected the approval and the other channel's note, got %+v (%d)", card, n)
+	}
+	q.dismiss(card.key)
+	q.note(addr, cards, false, nil)
+	if next, n := q.front(); n != 1 || !next.Waiting || next.Row.ID != "elsewhere" {
+		t.Fatalf("after focus moved, expected only the other channel's note, got %+v (%d)", next, n)
 	}
 }
 

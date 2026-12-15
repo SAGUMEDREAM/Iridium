@@ -91,7 +91,7 @@ type approvalQueue struct {
 }
 
 // note replaces one server's snapshot without disturbing the order of other servers.
-func (q *approvalQueue) note(server string, cards []cornerCard, muted bool) bool {
+func (q *approvalQueue) note(server string, cards []cornerCard, muted bool, focused map[string]bool) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.seen == nil {
@@ -120,9 +120,11 @@ func (q *approvalQueue) note(server string, cards []cornerCard, muted bool) bool
 		}
 	}
 	for _, c := range cards {
-		if !muted && !seen[c.key.id] && !(seen == nil && c.Waiting) {
-			q.pending = append(q.pending, c)
+		// A note already visible in the focused channel stays seen after focus moves.
+		if muted || seen[c.key.id] || (c.Waiting && (seen == nil || focused[c.Row.ID])) {
+			continue
 		}
+		q.pending = append(q.pending, c)
 	}
 	return was != len(q.pending) || showing
 }
@@ -172,9 +174,17 @@ func (u *ui) approvalsSaid(server string, c Config) {
 		u.side.Unlock()
 		return
 	}
-	changed := u.approving.note(server, u.side.cards(*s), muted)
+	cards := u.side.cards(*s)
 	u.side.Unlock()
-	if changed {
+
+	// Checking the focused page takes u.mu. Hold neither the side nor the queue lock here.
+	focused := make(map[string]bool)
+	for _, card := range cards {
+		if card.Waiting && card.Row.ID != "" && u.focusedChannel(server, card.Row.ID) {
+			focused[card.Row.ID] = true
+		}
+	}
+	if u.approving.note(server, cards, muted, focused) {
 		mygo.RunOnMain(u.refreshApprovalWindow)
 	}
 }

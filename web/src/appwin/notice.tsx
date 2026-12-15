@@ -51,6 +51,33 @@ export function Notice() {
     const height = Math.ceil(cardRef.current.getBoundingClientRect().height);
     ask("ir:notice:" + JSON.stringify({ op: "ready", serial, height }));
   }, [serial, st?.notice.text]);
+  useLayoutEffect(() => {
+    const root = cardRef.current;
+    if (!root || !serial || !st?.notice.waiting) return;
+    let remaining = 10_000;
+    let deadline = 0;
+    let timer: number | undefined;
+    const resume = () => {
+      if (timer !== undefined) return;
+      deadline = performance.now() + remaining;
+      timer = window.setTimeout(() => send("dismiss", serial), remaining);
+    };
+    const pause = () => {
+      if (timer === undefined) return;
+      window.clearTimeout(timer);
+      timer = undefined;
+      remaining = Math.max(0, deadline - performance.now());
+    };
+    // A replaced button may never fire mouseout. Listen on the persistent root itself.
+    root.addEventListener("mouseenter", pause);
+    root.addEventListener("mouseleave", resume);
+    if (!root.matches(":hover")) resume();
+    return () => {
+      window.clearTimeout(timer);
+      root.removeEventListener("mouseenter", pause);
+      root.removeEventListener("mouseleave", resume);
+    };
+  }, [serial, st?.notice.waiting]);
   useEffect(() => {
     if (!serial) return;
     const dismiss = (e: KeyboardEvent) => {
@@ -61,10 +88,18 @@ export function Notice() {
   }, [serial]);
 
   if (!st) return null;
-  const { notice: card, more, busy, failed } = st;
+  return (
+    <div ref={cardRef} className="relative flex flex-col gap-3 bg-paper p-3.5 text-ink select-none">
+      <NoticeCard key={serial} {...st} />
+    </div>
+  );
+}
+
+// Keep the hover target mounted, but replace the action buttons when the card changes.
+function NoticeCard({ serial, notice: card, more, busy, failed }: NoticeState) {
   const open = () => send("open", serial);
   return (
-    <div key={serial} ref={cardRef} className="relative flex flex-col gap-3 bg-paper p-3.5 text-ink select-none">
+    <>
       <IconKey className="absolute top-2 right-2 z-10" label={w("关闭")} onClick={() => send("dismiss", serial)}>
         <X size={15} />
       </IconKey>
@@ -109,6 +144,6 @@ export function Notice() {
           </button>
         )}
       </div>
-    </div>
+    </>
   );
 }
