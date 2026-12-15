@@ -43,7 +43,9 @@ type mainWin struct {
 	// covered: the Iridiums whose cover has been drawn (main thread only): one's first starts
 	// unseen, and comes only if its page takes longer than coverDelay.
 	covered map[string]bool
-	edit    railEdit // a name being given in the rail (main thread only)
+	// veil: till when the page is covered in its own paper as the rail moves (main thread only).
+	veil time.Time
+	edit railEdit // a name being given in the rail (main thread only)
 	// editing: a field of the rail has the keyboard, which the window coming to the front (as the
 	// rail's menu closes) does not give the page.
 	editing atomic.Bool

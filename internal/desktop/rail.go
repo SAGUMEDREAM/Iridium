@@ -181,6 +181,25 @@ func letterOf(s string) string {
 }
 
 // railRefresh draws every window's rail again from the list as it is now (off the main thread).
+// veilFor is how long a page stays covered as the rail moves (veilPages), veilOut its fade.
+const veilFor, veilOut = 450 * time.Millisecond, 200 * time.Millisecond
+
+// veilPages covers every main window's page in its own paper as the rail moves between the left
+// and the top, till the page is laid out again at its new size and told its new room: unveiled,
+// it shook through each of them (kumo #524). It fades once that is done.
+func (u *ui) veilPages() {
+	u.mu.Lock()
+	ms := slices.Clone(u.mains)
+	u.mu.Unlock()
+	for _, m := range ms {
+		if m.win == nil {
+			continue
+		}
+		m.win.Update(func() { m.veil = time.Now().Add(veilFor) })
+		time.AfterFunc(veilFor, func() { m.win.Invalidate() })
+	}
+}
+
 func (u *ui) railRefresh() {
 	go func() {
 		u.mu.Lock()
@@ -705,6 +724,17 @@ func (m *mainWin) drawIn(c *mui.Context, u *ui) {
 					mui.WebView(c.Key(d.page), d.page).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 					if g >= 0.01 || o >= 0.01 {
 						coverView(c, d, g, o, d.rail.pal, tall, inset)
+					}
+					// The rail moving: the page under its own paper at once, fading once it is
+					// laid out again (veilPages).
+					if d.rail != nil {
+						veiled := time.Now().Before(m.veil)
+						if veiled {
+							area.Jump("veil", 1)
+						}
+						if v := area.AnimateTo("veil", map[bool]float32{true: 1, false: 0}[veiled], mui.Animation{Duration: veilOut, NonMotion: true}); v >= 0.01 {
+							mui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(d.rail.pal.paper.Alpha(v))
+						}
 					}
 				})
 			}

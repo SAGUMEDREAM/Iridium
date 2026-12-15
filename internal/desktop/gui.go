@@ -779,6 +779,7 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			return
 		}
 		if c, err := updateConfig(func(c *Config) { c.RailAt = arg }); err == nil {
+			u.veilPages()
 			u.railRefresh()
 			u.tellAppState(c)
 		}
