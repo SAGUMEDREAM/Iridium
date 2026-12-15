@@ -488,8 +488,8 @@ func TestChannelNeedWhileReplyStreams(t *testing.T) {
 	if m, ok := l.s.ch.Get(ch, seq); !ok || m.D.Wait == nil || m.D.Wait.Text != "choose build" || len(m.D.Wait.Targets) != 1 || m.D.Wait.Targets[0].ID != me {
 		t.Fatalf("reply #%d lost its wait: %+v", seq, m.D.Wait)
 	}
-	if c, _ := l.s.ch.Channel(ch); c.Need != "" {
-		t.Errorf("answered question still pending: %q", c.Need)
+	if c, _ := l.s.ch.Channel(ch); len(c.Needs) != 0 {
+		t.Errorf("answered question still pending: %+v", c.Needs)
 	}
 	var side api.Side
 	l.want(200, "web", "GET", "/v1/internal/side", nil, &side)
@@ -1018,19 +1018,95 @@ func TestMissingWaitTarget(t *testing.T) {
 	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	id := l.agentOf(ch)
-	if err := l.s.setChannelNeedFor(ch, 0, "previous question", nil); err != nil {
+	if err := l.s.setChannelNeedFor(ch, 0, "previous question", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	text := "review\n<at name=\"missing\" wait=\"check\"/>"
 	l.wantSat(422, "agent-in:"+id, "message.create", map[string]any{"channel_id": ch, "_data": map[string]any{"text": text}}, nil)
-	if c, _ := l.s.ch.Channel(ch); c.Need != "previous question" {
+	if c, _ := l.s.ch.Channel(ch); len(c.Needs) != 1 || c.Needs[0].Need != "previous question" {
 		t.Fatal("rejected post changed the need")
 	}
 	_, status := satori.ExtractStatus(text)
 	plan := l.s.planStatus(ch, id, status)
 	plan.Apply(0)
 	c, _ := l.s.ch.Channel(ch)
-	if !strings.Contains(c.Need, "missing") || !slices.Contains(c.NeedFor, l.s.personID(l.s.meID())) {
+	if len(c.Needs) == 0 || !strings.Contains(c.Needs[0].Need, "missing") || !slices.Contains(c.Needs[0].For, l.s.personID(l.s.meID())) {
 		t.Fatal("unresolved final handoff did not reach its origin")
+	}
+}
+
+// A channel keeps one "needs you" mark per agent (kumo #254: B's turn replaced or cleared A's
+// wait on kumo and kumo's desktop card flashed away): each viewer sees the newest one on it;
+// a turn's end clears its own alone; a person's words clear them all.
+func TestNeedPerSetter(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
+	l.waitReply("web", ch, "ok: first")
+	a, b := l.agentOf(ch), "other-agent-session"
+	kumo, seita := l.addPanel("kumo"), l.addPanel("seita")
+	kumoID, seitaID := l.s.personID(kumo), l.s.personID(seita)
+	// row is ch as login's sidebar has it once ok holds of it.
+	row := func(login string, ok func(r api.SideRow, found bool) bool) api.SideRow {
+		t.Helper()
+		var r api.SideRow
+		found := false
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			side := l.s.sideIn(l.s.personOf(caller{Identity: l.s.webWho(login, login)}), l.s.sideInput())
+			i := slices.IndexFunc(side.Needs, func(r api.SideRow) bool { return r.ID == ch })
+			if found = i >= 0; found {
+				r = side.Needs[i]
+			} else {
+				r = api.SideRow{}
+			}
+			if ok(r, found) {
+				return r
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s's row: %+v (in 需要你: %v)", login, r, found)
+			}
+		}
+	}
+	waitsOnKumo := func(r api.SideRow, found bool) bool { return found && r.NeedsMe && r.Needs == "等 kumo 确认" }
+
+	// A waits on kumo; then B ends its turn waiting on seita: kumo's mark stays, each sees its own.
+	if err := l.s.setChannelNeedFor(ch, 0, "等 kumo 确认", a, []string{kumoID}); err != nil {
+		t.Fatal(err)
+	}
+	row(kumo, waitsOnKumo)
+	if err := l.s.setChannelNeedFor(ch, 0, "等 Seita 改完", b, []string{seitaID}); err != nil {
+		t.Fatal(err)
+	}
+	row(seita, func(r api.SideRow, found bool) bool { return found && r.NeedsMe && r.Needs == "等 Seita 改完" })
+	row(kumo, waitsOnKumo)
+	if st, ok := l.s.channelRow(ch); !ok || st.Needs != "等 Seita 改完" || len(st.NeedsMore) != 1 || st.NeedsMore[0].Needs != "等 kumo 确认" || !st.NeedsTarget(kumoID) {
+		t.Fatalf("the list's row: %+v", st)
+	}
+	// B's turn ends done, then working: B's alone goes.
+	l.s.planStatus(ch, b, satori.TurnStatus{Has: true}).Apply(0)
+	l.s.planStatus(ch, b, satori.TurnStatus{Has: true, Working: true}).Apply(0)
+	row(seita, func(_ api.SideRow, found bool) bool { return !found })
+	row(kumo, waitsOnKumo)
+	// A's own done clears A's.
+	l.s.planStatus(ch, a, satori.TurnStatus{Has: true}).Apply(0)
+	row(kumo, func(_ api.SideRow, found bool) bool { return !found })
+
+	// Both again; kumo's words clear both.
+	if err := l.s.setChannelNeedFor(ch, 0, "等 kumo 确认", a, []string{kumoID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.s.setChannelNeedFor(ch, 0, "等 Seita 改完", b, []string{seitaID}); err != nil {
+		t.Fatal(err)
+	}
+	row(kumo, waitsOnKumo)
+	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "好了"}, nil)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if c, _ := l.s.ch.Channel(ch); len(c.Needs) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			c, _ := l.s.ch.Channel(ch)
+			t.Fatalf("a person's words left %+v", c.Needs)
+		}
 	}
 }

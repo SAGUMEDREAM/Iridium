@@ -243,7 +243,7 @@ export function moveChannel(s: Session, w: { id: number; root: string; machine?:
   return change(s.id, preview, () => api.patch(s.id, patch, true));
 }
 
-const CLEAR_NEED: Partial<Session> = { needs: "", needsFor: undefined, needsNames: undefined };
+const CLEAR_NEED: Partial<Session> = { needs: "", needsFor: undefined, needsNames: undefined, needsMore: undefined };
 
 /** Clear a channel's need-user mark optimistically across list, noderows, and side inbox. */
 export const clearChannelNeed = (id: string) => change(id, CLEAR_NEED, () => api.patchChannel(id, { need: "" }));

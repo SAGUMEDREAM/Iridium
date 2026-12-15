@@ -11,7 +11,7 @@ import { Bot, Camera, Check, Copy, LoaderCircle, Monitor, Puzzle, ScrollText, Us
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { currentMemberID } from "./api/client";
 import { InPopup } from "./api/inpopup";
-import type { Agent, Status } from "./api/types.gen";
+import type { Agent, ChannelNeed, Status } from "./api/types.gen";
 import { t } from "./i18n";
 import { useCarried } from "./store";
 import { oneID } from "./who";
@@ -623,13 +623,18 @@ const STATUS_KEY = {
   idle: "status.idle",
 } as const;
 export const statusText = (s: Status) => t(STATUS_KEY[s] ?? "status.idle");
-/** Whether a channel's need-user mark targets the current viewer (true when unscoped). */
-export const needForMe = (s: { channel?: boolean; needs?: string; needsFor?: string[] }, member = currentMemberID()): boolean => {
-  if (!s.channel || !s.needs) return false;
-  if (!s.needsFor?.length) return true;
+type NeedRows = { needs?: string; needsFor?: string[]; needsNames?: string[]; needsMore?: ChannelNeed[] };
+/** The need-user mark a viewer sees of a row (api.go Session.NeedOf): of a channel's marks (one per agent), the newest
+ *  that targets it (me), else the newest. */
+export const needOf = (s: NeedRows, member = currentMemberID()): { need: ChannelNeed; me: boolean } => {
+  const first: ChannelNeed = { needs: s.needs ?? "", needsFor: s.needsFor, needsNames: s.needsNames };
+  if (!s.needs) return { need: first, me: false };
   // A bound pair's two logins are one (docs/link.md "账号绑定").
-  return !!member && s.needsFor.some((x) => oneID(x) === oneID(member));
+  const mine = [first, ...(s.needsMore ?? [])].find((n) => !n.needsFor?.length || (!!member && n.needsFor.some((x) => oneID(x) === oneID(member))));
+  return mine ? { need: mine, me: true } : { need: first, me: false };
 };
+/** Whether one of a channel's need-user marks targets the current viewer (true when one is unscoped). */
+export const needForMe = (s: { channel?: boolean } & NeedRows, member = currentMemberID()): boolean => !!s.channel && needOf(s, member).me;
 /** Whether a session at rest has its work going on past its turn (<iridium:working/>; api.Session.Background). */
 const goesOn = (s: { status: Status; background?: boolean }) => s.status === "idle" && !!s.background;
 /** The lamp a session shows: a session elsewhere waiting on you, or a channel whose need targets you, is amber; one

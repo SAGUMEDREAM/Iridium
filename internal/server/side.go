@@ -429,7 +429,8 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 		case waiting || atMe:
 			r := row(x.ID)
 			r.Asked = waiting
-			r.NeedsMe = x.NeedsTarget(p.member) && (len(x.NeedsFor) > 0 || u.Mine || !anothers(x, p, in.byID))
+			n, me := x.NeedOf(p.member)
+			r.NeedsMe = x.Channel && me && (len(n.NeedsFor) > 0 || u.Mine || !anothers(x, p, in.byID))
 			r.Mine = atMe || myAsk || workingForMe(x.ID) || r.NeedsMe
 			needs = append(needs, r)
 		case working[l]:
@@ -574,7 +575,8 @@ func mapOf(l []api.Session) map[string]api.Session {
 // sideRow is row id as p's sidebar draws it.
 func (s *Server) sideRow(p person, in sideInput, id string, lamp api.Status, unread api.ChannelUnreads, ats api.ChannelAts) api.SideRow {
 	x := in.byID[id]
-	r := api.SideRow{ID: id, Title: cmp.Or(x.Name, x.Title), Agent: x.Agent, Lamp: lamp, Unread: unread[id].N, Last: x.Last, UpdatedAt: x.UpdatedAt, Color: x.Color, Needs: x.Needs, NeedsNames: x.NeedsNames}
+	n, _ := x.NeedOf(p.member) // the mark p sees
+	r := api.SideRow{ID: id, Title: cmp.Or(x.Name, x.Title), Agent: x.Agent, Lamp: lamp, Unread: unread[id].N, Last: x.Last, UpdatedAt: x.UpdatedAt, Color: x.Color, Needs: n.Needs, NeedsNames: n.NeedsNames}
 	r.Untitled = r.Title == ""
 	r.Quiet = anothers(x, p, in.byID)
 	if a, ok := ats[id]; ok {

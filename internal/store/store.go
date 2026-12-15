@@ -702,6 +702,20 @@ var schema = []string{
 	// 98: a credential's Master (docs/access.md): "<node>/<login>" of who stored it first; its
 	// roster is the access rows of machine "secret:<name>". Filled by the upgrade 0.3.0-secret-access.
 	`ALTER TABLE secrets ADD COLUMN master TEXT NOT NULL DEFAULT '';`,
+	// 99: a channel's "needs you" marks, one per setter (kumo #254: another agent's turn replaced
+	// or cleared the one on kumo): by the session whose turn set it, "" a person's or from before.
+	// need_for: JSON member IDs; seq: the channel's end when set. need_seq stays the channel's.
+	`CREATE TABLE channel_needs (
+        channel TEXT NOT NULL,
+        by TEXT NOT NULL,
+        need TEXT NOT NULL,
+        need_for TEXT NOT NULL DEFAULT '',
+        seq INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (channel, by)
+    );
+    INSERT INTO channel_needs (channel, by, need, need_for, seq) SELECT id, '', need, need_for, need_seq FROM channels WHERE need <> '';
+    ALTER TABLE channels DROP COLUMN need;
+    ALTER TABLE channels DROP COLUMN need_for;`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

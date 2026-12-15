@@ -100,14 +100,23 @@ func (o *outbox) store(e entry, logf func(string, ...any)) {
 // ---- channels ----
 
 type chanSeen struct {
-	name, guild, needs, needsFor string
-	shown                        bool
+	name, guild, needs, needsFor, more string
+	shown                              bool
 }
 
 type channels struct {
 	mu    sync.Mutex
 	seen  map[string]chanSeen
 	ready bool
+}
+
+// needsMore is ss's other marks (api.Session.NeedsMore) in a line, to see them change.
+func needsMore(ss api.Session) string {
+	var b strings.Builder
+	for _, n := range ss.NeedsMore {
+		b.WriteString(n.Needs + "\x00" + strings.Join(n.NeedsFor, ",") + "\x01")
+	}
+	return b.String()
 }
 
 func shownChannel(ss api.Session) bool { return !ss.Archived && !ss.Subagent }
@@ -120,7 +129,7 @@ func (s *Service) Sessions(l []api.Session) {
 	now := make(map[string]chanSeen, len(l))
 	for _, ss := range l {
 		c := channelOf(ss)
-		now[ss.ID] = chanSeen{name: c.Name, guild: guildID(ss), needs: ss.Needs, needsFor: strings.Join(ss.NeedsFor, ","), shown: shownChannel(ss)} // each row, each list: no read of the groups (2026-12-05)
+		now[ss.ID] = chanSeen{name: c.Name, guild: guildID(ss), needs: ss.Needs, needsFor: strings.Join(ss.NeedsFor, ","), more: needsMore(ss), shown: shownChannel(ss)} // each row, each list: no read of the groups (2026-12-05)
 	}
 	if s.ch.ready {
 		for _, ss := range l {
@@ -131,7 +140,7 @@ func (s *Service) Sessions(l []api.Session) {
 				s.emit(ss, Event{Type: "channel-added"}, nil, "")
 			case !n.shown && had && was.shown:
 				s.emit(ss, Event{Type: "channel-removed"}, nil, "")
-			case n.shown && (was.name != n.name || was.guild != n.guild || was.needs != n.needs || was.needsFor != n.needsFor):
+			case n.shown && (was.name != n.name || was.guild != n.guild || was.needs != n.needs || was.needsFor != n.needsFor || was.more != n.more):
 				s.emit(ss, Event{Type: "channel-updated"}, nil, "")
 			}
 		}

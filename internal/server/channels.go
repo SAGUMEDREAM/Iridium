@@ -660,12 +660,20 @@ func (s *Server) channelRow(id string) (api.Session, bool) {
 }
 
 func (s *Server) rowOf(c store.Channel, over map[string]store.Overlay) api.Session {
-	var needNames []string
-	if c.Need != "" && len(c.NeedFor) > 0 {
-		needNames = s.needNamesOf(c.ID, c.NeedFor)
-	}
 	row := api.Session{ID: c.ID, Cwd: c.Cwd, Computer: c.Machine, Title: c.Name, Status: api.StatusIdle, Channel: true,
-		Needs: c.Need, NeedsFor: c.NeedFor, NeedsNames: needNames, UpdatedAt: max(c.Created, s.st.ChannelTouched(c.ID))}
+		UpdatedAt: max(c.Created, s.st.ChannelTouched(c.ID))}
+	// Its marks: the newest in Needs, the others' after (api.Session.NeedOf).
+	for i, n := range c.Needs {
+		x := api.ChannelNeed{Needs: n.Need, NeedsFor: n.For}
+		if len(n.For) > 0 {
+			x.NeedsNames = s.needNamesOf(c.ID, n.For)
+		}
+		if i == 0 {
+			row.Needs, row.NeedsFor, row.NeedsNames = x.Needs, x.NeedsFor, x.NeedsNames
+		} else {
+			row.NeedsMore = append(row.NeedsMore, x)
+		}
+	}
 	row.Grantable = s.grantable(c.ID) // the guest route's own test (guest.go)
 	// Its last words under its name in the list, as a session's are (kumo, 2026-11-16: an
 	// agent's reply there was not shown): who said them, what.
@@ -746,7 +754,7 @@ func (s *Server) channelAdded(m channel.Message) {
 		s.relay.ClearChannelNudge(m.Channel)
 		// A reply may still be setting the need. Check it inside SetNeed's lock.
 		if _, ok := s.ch.Channel(m.Channel); ok {
-			changed, err := s.ch.SetNeed(m.Channel, "", nil, nil)
+			changed, err := s.ch.SetNeed(m.Channel, "", "", nil, nil)
 			if err != nil {
 				s.logf("channel %s: clear need: %v", m.Channel, err)
 			} else if changed {
