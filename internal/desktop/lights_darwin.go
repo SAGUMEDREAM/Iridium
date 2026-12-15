@@ -78,6 +78,18 @@ func showLights(win uintptr, n int) {
 	}
 }
 
+// lightsSpan is the window's own three buttons' width, the close button's left to the zoom
+// button's right, wherever they are; 0: not there.
+func lightsSpan(win uintptr) float32 {
+	bs := lightsOf(win)
+	if bs == nil || !msgs() {
+		return 0
+	}
+	frame := objc.RegisterName("frame")
+	c, z := msgRect(bs[0], frame), msgRect(bs[2], frame)
+	return float32(z.Origin.X + z.Size.W - c.Origin.X)
+}
+
 // placeLights puts the window's own buttons x from its left edge (the close button's frame), or,
 // right, x from its right edge (the zoom button's), keeping their height and the room between
 // them (main thread).

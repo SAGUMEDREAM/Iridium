@@ -25,6 +25,9 @@ var Icon []byte
 // ID is the bundle's identifier, its signature's too.
 const ID = "ltd.kumo.iridium.app"
 
+// plist: UIDesignRequiresCompatibility, the windows' own buttons as large and as far apart as most
+// apps' have them: the binary says it was built with macOS 26's SDK, and macOS 26 drew them in its
+// new look, larger and lower than the window beside it (QQ, built with 15's; kumo #290, #357).
 const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -39,6 +42,7 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 	<key>CFBundleVersion</key><string>%[1]s</string>
 	<key>LSMinimumSystemVersion</key><string>11.0</string>
 	<key>NSHighResolutionCapable</key><true/>
+	<key>UIDesignRequiresCompatibility</key><true/>
 	<key>NSMicrophoneUsageDescription</key><string>语音输入</string>
 </dict>
 </plist>

@@ -345,9 +345,21 @@ const coverDelay = 150 * time.Millisecond
 // and 连接中, which turns to 重试 when the page is stuck. The code band here is the one exception to
 // "only the game draws one" (otae-c #791, 2026-12-08). The ground fades by g, what is on it by o;
 // it moves whatever the system asks of motion, as the pages do (web/src/motion.ts).
-func coverView(c *mui.Context, d mainDraw, g, o float32, p railPalette) {
+// tall: the page in the portrait layout, a phone's (web/src/app.tsx): no sidebar there, the pane
+// alone, the window's width, its top bar's [Ir] Iridium at its left after inset (AppLead), the
+// rest as the cover's own at the right (kumo #330).
+func coverView(c *mui.Context, d mainDraw, g, o float32, p railPalette, tall bool, inset float32) {
 	it := d.cover
 	ground := p.paper.Alpha(g)
+	if tall {
+		mui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ground).AlignItems(mui.Stretch).Children(func() {
+			coverBar(c, inset, o, p)
+			mui.Column(c).Grow(1).MinHeight(0).AlignItems(mui.Center).Justify(mui.Center).Children(func() {
+				coverMain(c, d, o, p, p.paper.Alpha(o))
+			})
+		})
+		return
+	}
 	mui.Row(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ground).AlignItems(mui.Stretch).Children(func() {
 		coverSide(c, it, o, d.sideW, p)
 		mui.Column(c).Grow(1).MinWidth(0).AlignItems(mui.Center).Justify(mui.Center).Children(func() {
@@ -375,6 +387,18 @@ func coverFace(c *mui.Context, it *railItem, size float32, round bool, o float32
 		default:
 			mui.Text(c, it.letter).FontSize(size * 0.38).Bold()
 		}
+	})
+}
+
+// coverBar is the portrait page's top bar as it has it with nothing open (web/src/app.tsx Empty):
+// Iridium's mark and name, the link's dot; 48 high, the mark 14 in from inset.
+func coverBar(c *mui.Context, inset, o float32, p railPalette) {
+	mui.Row(c).Height(48).Shrink(0).AlignItems(mui.Center).Gap(8).PaddingStart(14 + inset).Children(func() {
+		mui.Column(c).Size(18, 18).Shrink(0).Radius(18 * 14 / 64).Background(p.ink.Alpha(o)).AlignItems(mui.Center).Justify(mui.Center).Children(func() {
+			mui.Icon(c, irLetters).Size(18, 18).TextColor(p.paper.Alpha(o))
+		})
+		mui.Text(c, "Iridium").FontSize(16).Bold().TextColor(p.ink.Alpha(o)).NoWrap()
+		mui.Box(c).Size(6, 6).Radius(3).Background(p.ink3.Alpha(0.6 * o)).Shrink(0).MarginStart(2)
 	})
 }
 
@@ -599,7 +623,8 @@ func (m *mainWin) drawIn(c *mui.Context, u *ui) {
 		if z <= 0 {
 			z = 1
 		}
-		ch := chromeFor(runtime.GOOS, at, hidden, portrait(w/z, h/z))
+		tall := portrait(w/z, h/z)
+		ch := chromeFor(runtime.GOOS, at, hidden, tall)
 		ch.Expand = ch.Expand && d.rail != nil
 		if m.win != nil && runtime.GOOS == "darwin" {
 			if m.handle == 0 {
@@ -619,7 +644,11 @@ func (m *mainWin) drawIn(c *mui.Context, u *ui) {
 		// What stands over the page's top bar's ends: a Mac's own buttons, the rail's key.
 		inset, right := float32(0), float32(0)
 		if ch.OverPage && ch.Right {
-			right = lightsRoom(ch.Lights, c.TitleBar())
+			// Not the title bar's room: mygo measures it from the buttons where they are, at the
+			// right the window's width, and the page's top bar had none left (kumo #330, #388).
+			if span := lightsSpan(m.handle); span > 0 {
+				right = lightsX + span + 7
+			}
 		} else if ch.OverPage {
 			inset = lightsRoom(ch.Lights, c.TitleBar())
 		}
@@ -682,7 +711,7 @@ func (m *mainWin) drawIn(c *mui.Context, u *ui) {
 					}
 					mui.WebView(c.Key(d.page), d.page).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 					if g >= 0.01 || o >= 0.01 {
-						coverView(c, d, g, o, d.rail.pal)
+						coverView(c, d, g, o, d.rail.pal, tall, inset)
 					}
 				})
 			}
