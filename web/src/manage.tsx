@@ -43,6 +43,7 @@ import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credential
 import { adminBash, canUseAll, isComputer, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
+import { setTint, TINT_HUES, type Tint, useTint } from "./tint";
 import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
 import { AuthenticatorFold, AuthenticatorState, DevicesCount, DevicesFold, devicesQ } from "./devices";
@@ -607,6 +608,24 @@ function Group({ first, title, open = true, onToggle, children }: { first?: bool
   );
 }
 
+/** 颜色 (tint.ts): 黑白, 流动, then each fixed colour as a small round swatch, the one chosen lifted. */
+function TintPicker() {
+  const tint = useTint();
+  const names = ["looks.tintCoral", "looks.tintOrange", "looks.tintGold", "looks.tintTeal", "looks.tintBlue", "looks.tintViolet", "looks.tintRose"] as const;
+  return (
+    <span className="flex flex-wrap items-center justify-end gap-1">
+      <Pills label={t("looks.tint")} value={typeof tint === "number" ? "" : tint} onChange={(v) => setTint(v as Tint)} options={[{ value: "ink", label: t("looks.tintInk") }, { value: "wave", label: t("looks.tintWave") }]} />
+      {TINT_HUES.map((h, i) => (
+        <Tip key={h} label={t(names[i]!)}>
+          <button type="button" aria-label={t(names[i]!)} aria-pressed={tint === h} onClick={() => setTint(h)} className={cn("g-press grid size-7 place-items-center rounded-full", tint === h && "g-picked")}>
+            <span aria-hidden className="size-4 rounded-full" style={{ background: `linear-gradient(135deg, oklch(0.72 0.1 ${h}), oklch(0.6 0.11 ${h - 8}))` }} />
+          </button>
+        </Tip>
+      ))}
+    </span>
+  );
+}
+
 /** 外观: what this page looks like, kept on this device (the small panel's order). */
 function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemePref) => void }) {
   const lang = useLang();
@@ -621,6 +640,9 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
         </Field>
         <Field label={t("me.fun")}>
           <Switch on={fun} onChange={(v) => (setFun(v), tellFun(v))} label={t("me.fun")} />
+        </Field>
+        <Field label={t("looks.tint")}>
+          <TintPicker />
         </Field>
         <Field label={t("me.lang")}>
           <LangSwitch lang={lang} />

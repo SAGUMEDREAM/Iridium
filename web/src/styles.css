@@ -22,6 +22,31 @@
   --wave-b: oklch(0.84 0.065 calc(var(--wave-h) + 28));
   --wave-deep: oklch(0.58 0.1 var(--wave-h));
 }
+/* 颜色 (tint.ts; kumo #307): 黑白 by default, ink on paper in either theme, what stands on it
+   the paper's; one fixed colour of the palette, a slight gradient, a little see-through. */
+:root:not([data-tint="wave"], [data-tint="fixed"]) :is([data-sky], [data-mobile-dock], [data-phone-handle]) {
+  --wave-a: oklch(0.3 0 0);
+  --wave-b: oklch(0.5 0 0);
+  --wave-deep: oklch(0.16 0 0);
+  --wave-on: oklch(1 0 0);
+}
+:root[data-theme="dark"]:not([data-tint="wave"], [data-tint="fixed"]) :is([data-sky], [data-mobile-dock], [data-phone-handle]) {
+  --wave-a: oklch(0.96 0 0);
+  --wave-b: oklch(0.78 0 0);
+  --wave-deep: oklch(0.84 0 0);
+  --wave-on: oklch(0.16 0 0);
+}
+:root[data-tint="fixed"] :is([data-sky], [data-mobile-dock], [data-phone-handle]) {
+  --wave-a: oklch(0.72 0.1 var(--tint-h) / 0.9);
+  --wave-b: oklch(0.8 0.08 calc(var(--tint-h) + 14) / 0.9);
+  --wave-deep: oklch(0.6 0.11 calc(var(--tint-h) - 8) / 0.9);
+  --wave-on: oklch(1 0 0);
+}
+:root[data-theme="dark"][data-tint="fixed"] :is([data-sky], [data-mobile-dock], [data-phone-handle]) {
+  --wave-a: oklch(0.76 0.1 var(--tint-h) / 0.88);
+  --wave-b: oklch(0.82 0.08 calc(var(--tint-h) + 14) / 0.88);
+  --wave-deep: oklch(0.62 0.11 calc(var(--tint-h) - 8) / 0.88);
+}
 
 :root {
   color-scheme: light;
