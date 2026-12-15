@@ -58,6 +58,15 @@ describe("the detail window", () => {
     expect(sent().at(-1)).toEqual({ op: "open", serial: 3 });
   });
 
+  test("a plan: its Markdown drawn in the page's look, its keys", async () => {
+    const ask = { requestId: "r3", kind: "plan", tool: "ExitPlanMode", input: { plan: "# 上线\n\n1. **构建**\n2. 发布" }, card: { id: "ask:s1:r3", kind: "plan", title: "", summary: [], options: [] } };
+    const { host, sent } = await open({ kind: "ask", ask });
+    expect(host.querySelector(".prose-ir h1")?.textContent).toBe("上线");
+    expect(host.querySelectorAll(".prose-ir ol li")).toHaveLength(2);
+    await press(host, "照此执行");
+    expect(sent().find((m) => m.op === "ask")).toMatchObject({ reply: { option: "approve" } });
+  });
+
   test("a question: its options and own words, sent through the app", async () => {
     const ask = {
       requestId: "r2",

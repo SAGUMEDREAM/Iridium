@@ -30,6 +30,7 @@ const EN: Record<string, string> = {
   连接已有服务器: "Connect server",
   剪切: "Cut",
   复制: "Copy",
+  已复制: "Copied",
   粘贴: "Paste",
   全选: "Select all",
   返回: "Back",

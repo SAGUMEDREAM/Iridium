@@ -3,10 +3,11 @@
 // tool input, the plan, the questions), each of its options answered through the app; a channel's
 // note whole; 打开频道 last. The app shows the window once this page has drawn it whole (ready),
 // its data fetched as the card came up.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Ask } from "../api/types.gen";
 import { SecondKey } from "../card";
 import { Decide, Question, type Reply } from "../chat/askcard";
+import { MarkdownWith, plainMarkdown } from "../mdbase";
 import { askSay } from "./askwords";
 import { ask, followTheme, onAnswer, whenReady } from "./bridge";
 import { NoticeHead, type NoticeCard } from "./notice";
@@ -16,8 +17,9 @@ import { useWords, w } from "./words";
 type Detail = { kind: "ask" | "note"; ask?: Ask; cwd?: string; text?: string };
 type DetailState = { serial: number; detail: Detail; notice: NoticeCard; failed: boolean };
 
-/** A plan as the app draws it: its words whole (the page's Markdown is not in the app). */
-const drawPlan = (text: string) => <p className="m-0 text-base whitespace-pre-wrap wrap-anywhere">{text}</p>;
+/** Markdown's options in the app's words (mdbase.tsx: the page's look, no math, diagrams or
+ *  colours), a code block copied through the app. */
+const markdownIn = () => plainMarkdown({ copy: w("复制"), copied: w("已复制") }, (text) => ask("ir:copy:" + text));
 
 function tell(op: string, more: Record<string, unknown> = {}) {
   ask("ir:detail:" + JSON.stringify({ op, ...more }));
@@ -47,7 +49,9 @@ function call(op: "ask", serial: number, body: Record<string, unknown>): Promise
 }
 
 export default function DetailPage() {
-  useWords();
+  const lang = useWords();
+  // Made again as the language changes (its copy key's words).
+  const md = useMemo(markdownIn, [lang]);
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
@@ -106,7 +110,7 @@ export default function DetailPage() {
             d.ask.kind === "question" ? (
               <Question a={d.ask} busy={busy} send={(r) => void answer(r)} say={askSay} />
             ) : (
-              <Decide a={d.ask} cwd={d.cwd ?? ""} busy={busy} send={(r) => void answer(r)} say={askSay} plan={drawPlan} opened />
+              <Decide a={d.ask} cwd={d.cwd ?? ""} busy={busy} send={(r) => void answer(r)} say={askSay} plan={(text) => <MarkdownWith text={text} className="text-base" options={md} />} opened />
             )
           ) : (
             <p className="m-0 text-sm leading-5 whitespace-pre-wrap wrap-anywhere text-ink-2">{d.text}</p>
