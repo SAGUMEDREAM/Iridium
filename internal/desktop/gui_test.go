@@ -219,12 +219,8 @@ func TestZoomMenuAllPanes(t *testing.T) {
 func TestWindowKeys(t *testing.T) {
 	var o mygo.WindowOptions
 	m := litOn("darwin", o)
-	if m.TitleBarStyle != mygo.TitleBarHidden || m.HideWindowButtons || m.Frameless || m.TrafficLightPosition == nil {
+	if m.TitleBarStyle != mygo.TitleBarHidden || m.HideWindowButtons || m.Frameless || m.TrafficLightPosition != nil {
 		t.Fatalf("mac main: %+v", m)
-	}
-	// 14 wide, 20 apart: the three as far from the rail's sides.
-	if p := *m.TrafficLightPosition; float32(2*p.X+54) != railWidth("darwin") || p.Y <= 0 {
-		t.Fatalf("mac lights at %+v in a rail %v wide", p, railWidth("darwin"))
 	}
 	if b := bareOn("darwin", o); b.TitleBarStyle != mygo.TitleBarHidden || !b.HideWindowButtons || b.TrafficLightPosition != nil {
 		t.Fatalf("mac other: %+v", b)

@@ -35,22 +35,21 @@ func bareOn(goos string, o mygo.WindowOptions) mygo.WindowOptions {
 }
 
 // lit is o as bare has it, but on a Mac with the system's own three buttons shown at its top left,
-// over the rail: the windows with a rail's (kumo, 2026-12-15, as QQ's). They sit across the
-// rail's width as far from either side as a title bar has them from the window's edge (7 to the
-// close button's frame), 16 down (a page's top bar's middle, a rail's at the top's); the rail's
-// first Iridium below them (railView). Hidden, or close alone, as winChrome has them.
+// over the rail: the windows with a rail's (kumo, 2026-12-15, as QQ's), where and as large as the
+// system draws them in a plain title bar; the rail's first Iridium below them (railView). Hidden,
+// or close alone, as winChrome has them.
 func lit(o mygo.WindowOptions) mygo.WindowOptions { return litOn(runtime.GOOS, o) }
 
-// lightsX is the close button's frame from the window's left edge, as lit has it (7), and its
-// zoom button's from the right as they stand there.
-var lightsX = float64(int(railWidth(runtime.GOOS)-54) / 2)
+// lightsX is the close button's frame from the window's left edge in a plain title bar (7), and
+// its zoom button's from the right as they stand there (placeLights).
+const lightsX = 7.0
 
 func litOn(goos string, o mygo.WindowOptions) mygo.WindowOptions {
 	o = bareOn(goos, o)
 	if goos == "darwin" {
 		o.HideWindowButtons = false
-		// The three buttons' frames: 14 wide, 20 apart, 54 from the close's left to the zoom's right.
-		o.TrafficLightPosition = &mygo.Point{X: int(railWidth(goos)-54) / 2, Y: 16} // lightsX
+		// Where and as large as the system has them in a plain title bar: placed lower, the title
+		// bar grew and macOS 26 drew larger buttons than other windows' (kumo #290, #294).
 	}
 	return o
 }
