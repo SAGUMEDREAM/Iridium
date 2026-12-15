@@ -122,7 +122,16 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	user := r.PathValue("who")
 	if !s.canManageAccess(c, target.machine, user, target.MachineAccess) {
-		s.forbid(w, r, &access.Denied{What: "changing " + user + "'s role", Need: access.NeedAdmin, Rule: "an Admin changes others' roles, not their own nor the Master's; an Admin[Bash]'s, only an Admin[Bash]"})
+		d := &access.Denied{What: "changing a member's role", Need: access.NeedAdmin}
+		switch {
+		case user == target.Master:
+			d.Need, d.Rule = access.NeedRule, "the Master's role cannot be changed here"
+		case m == store.Host && user == who:
+			d.Need, d.Rule = access.NeedRule, "ask another administrator to change your role"
+		case grant.Admin && target.Users[user].Bash:
+			d.Need = access.NeedBash
+		}
+		s.forbid(w, r, d)
 		return
 	}
 	if !s.rosterLogin(target, user, true) {
@@ -168,8 +177,15 @@ func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *se
 	if a.Bash {
 		a.Admin = true
 	}
-	if !master && (a.Bash && !by.Bash || a.Admin && !by.Admin || a.All && !by.All) {
-		return &access.Denied{What: "giving a role above your own", Rule: "a role given is at most the giver's own"}
+	if !master {
+		switch {
+		case a.Bash && !by.Bash:
+			return &access.Denied{What: "granting Admin[Bash]", Need: access.NeedBash}
+		case a.Admin && !by.Admin:
+			return &access.Denied{What: "granting Admin", Need: access.NeedAdmin}
+		case a.All && !by.All:
+			return &access.Denied{What: "granting all groups", Need: access.NeedUser}
+		}
 	}
 	if a.Admin || a.All {
 		a.Guilds = nil
@@ -259,5 +275,8 @@ func (s *Server) accessUpdated(machine, who string) {
 		machine = "link:" + l.App
 	}
 	s.enforce(accessChange{machine: machine, who: who})
+	if s.asks != nil {
+		s.asks.poke()
+	}
 	s.terminalsChanged()
 }

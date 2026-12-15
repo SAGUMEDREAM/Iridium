@@ -2104,6 +2104,7 @@ export interface ChannelLogin {
   avatar?: string;
   member: string;
   node?: string;
+  cannotApprove?: boolean;
 }
 /**
  * NewMember adds an agent to a channel: Session, a session there is; else a new session of

@@ -79,9 +79,9 @@ func (s *Server) listGitHub(w http.ResponseWriter, r *http.Request) {
 	if c.session != "" {
 		turn = s.turnMember(c, c.session)
 	}
-	nonGuest := s.nonGuest(c)
+	listAll := s.nonGuest(c) || s.panel(c)
 	for _, g := range all {
-		if !nonGuest && g.Member != githubMember(c) && g.Member != turn {
+		if !listAll && g.Member != githubMember(c) && g.Member != turn {
 			continue // a guest: its own alone (guest.go)
 		}
 		out.Bindings = append(out.Bindings, api.GitHubBinding{Member: g.Member, Name: s.terminalName(g.Member), Login: g.Login, ID: g.ID, Avatar: g.Avatar, At: g.At})

@@ -75,19 +75,23 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	unseen := ""
 	var given int64 // how far the sender has been given the channel
 	text, words := p.Text, p.Given
-	var waitNote *channel.WaitNote
-	var wakeAgents []string
-	var buttons []channel.Button
-	if clean, status := satori.ExtractStatus(text); status.Has || len(status.Buttons) > 0 {
+	var plan StatusPlan
+	clean, status := satori.ExtractStatus(text)
+	if status.Has || len(status.Buttons) > 0 {
 		text = clean
 		words, _ = satori.ExtractStatus(words)
+	}
+	if status.Has {
+		plan = r.host.PlanStatus(ch, sender, status)
+		if len(plan.Missing) > 0 {
+			return api.SendReply{}, fmt.Errorf("%w: unresolved handoff %s. Choose a member by ID or platform: %s", ErrNoMention, strings.Join(plan.Missing, ", "), strings.Join(r.tableOfCh(ch).names(), ", "))
+		}
+	}
+	waitNote, wakeAgents, buttons := plan.Wait, plan.Agents, replyButtons(status.Buttons)
+	commit := func(seq int64) {
 		if status.Has {
 			r.markStatus(sender, ch, status)
-			waitNote, wakeAgents = r.host.ApplyTurnStatus(ch, sender, 0, status)
-		}
-		buttons = replyButtons(status.Buttons)
-		if strings.TrimSpace(text) == "" && len(p.Files) == 0 && len(p.Images) == 0 && waitNote == nil && len(buttons) == 0 {
-			return api.SendReply{}, nil
+			plan.Apply(seq)
 		}
 	}
 	if strings.Contains(text, "<at") {
@@ -138,6 +142,10 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 			return api.SendReply{}, fmt.Errorf("%w: quote: no message %d in the channel", session.ErrBadRequest, p.Quote)
 		}
 		quote = q.Seq
+	}
+	if status.Has && strings.TrimSpace(text) == "" && len(p.Files) == 0 && len(p.Images) == 0 && waitNote == nil && len(buttons) == 0 {
+		commit(0)
+		return api.SendReply{}, nil
 	}
 	who := deliver.From{Member: p.Member, Session: sender, Quiet: sender != ""}
 	if sender != "" {
@@ -217,6 +225,8 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		p.BeforeWake()
 		list, _ = r.Agents(ch)
 		if err := route(); err != nil {
+			r.log.Unsay(ch, seq)
+			r.host.Unnames(ch, seq, marked)
 			return api.SendReply{}, err
 		}
 	}
@@ -244,6 +254,10 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		r.log.Unsay(ch, seq)
 		r.host.Unnames(ch, seq, marked)
 		return api.SendReply{}, firstErr
+	}
+	commit(seq)
+	if len(wakeAgents) > 0 {
+		r.handoffResult(ch, seq, sender, lk.Origin, waitNote, wake, failed)
 	}
 	if sender != "" {
 		// Sent: it has what came back with the answer, and its own words where they follow.
@@ -435,14 +449,48 @@ func (r *Relay) waitAgentSessions(m channel.Message, sender string, list []deliv
 	return out
 }
 
+// handoffResult records receipt per target. A successful inline mention
+// must not mask a failed handoff to another agent.
+func (r *Relay) handoffResult(ch string, seq int64, sender, origin string, note *channel.WaitNote, attempted, failed []string) {
+	if note == nil || !slices.ContainsFunc(note.Targets, func(w channel.WaitWho) bool { return w.Kind == "agent" }) {
+		return
+	}
+	var missing []string
+	m, ok := r.log.Revise(ch, seq, nil, func(d *channel.Data) {
+		if d.Wait == nil {
+			return
+		}
+		for i := range d.Wait.Targets {
+			w := &d.Wait.Targets[i]
+			if w.Kind != "agent" {
+				continue
+			}
+			id, _ := r.sessionOf(w.ID)
+			woke := slices.Contains(attempted, id) && !slices.Contains(failed, id)
+			w.Woken = &woke
+			if !woke {
+				missing = append(missing, w.Name)
+			}
+		}
+	})
+	if !ok {
+		return
+	}
+	r.out.Live("message-updated", m, false, origin)
+	if len(missing) > 0 {
+		r.host.FallbackWaitToHuman(ch, sender, "未唤醒 "+strings.Join(missing, "、")+"。"+note.Text)
+	}
+}
+
 // passOn gives what agent sender said (m) to the agents it wakes in its channel of several; past
 // the limit, to nobody, and the channel says it is paused.
 func (r *Relay) passOn(m channel.Message, sender string, woken map[string]bool) {
 	list, by := r.Agents(m.Channel)
+	lk := r.Chain.Of(m.Channel, sender)
 	if len(list) < 2 {
+		r.handoffResult(m.Channel, m.Seq, sender, lk.Origin, m.D.Wait, nil, nil)
 		return
 	}
-	lk := r.Chain.Of(m.Channel, sender)
 	who := deliver.From{Member: m.Author, Session: sender}
 	waitAgents := r.waitAgentSessions(m, sender, list)
 	wake, named, _, limit := r.wakes(m.Text, who, lk, list, waitAgents)
@@ -457,12 +505,13 @@ func (r *Relay) passOn(m channel.Message, sender string, woken map[string]bool) 
 	}
 	if limit != 0 {
 		r.Stopped(m.Channel, m.Seq, limit, lk.Origin)
-		if len(waitAgents) > 0 && m.D.Wait != nil {
-			r.host.FallbackWaitToHuman(m.Channel, sender, m.D.Wait.Text)
-		}
+		r.handoffResult(m.Channel, m.Seq, sender, lk.Origin, m.D.Wait, nil, nil)
 		return
 	}
 	if len(wake) == 0 {
+		if len(waitAgents) == 0 {
+			r.handoffResult(m.Channel, m.Seq, sender, lk.Origin, m.D.Wait, nil, nil)
+		}
 		return
 	}
 	r.notePassedOn(sender, m.Channel)
@@ -481,21 +530,19 @@ func (r *Relay) passOn(m channel.Message, sender string, woken map[string]bool) 
 		texts = handTexts(list, m.Author, m.Text+"\n"+m.D.Wait.Text, waitAgents)
 	}
 	go func() {
-		delivered := 0
+		var failed []string
 		for _, t := range wake {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			_, err := r.Deliver(ctx, Delivery{Channel: m.Channel, To: t, Seq: m.Seq, Said: saidText + r.host.OnText(texts[t]), From: from, Link: r.Chain.Reach(who, lk), Origin: &o})
 			cancel()
 			if err != nil {
 				r.logf("relay: channel %s: message %d to %s: %v", m.Channel, m.Seq, t, err)
+				failed = append(failed, t)
 				r.undelivered(m.Channel, m.Seq, by[t].Shown(), err, lk.Origin)
 				continue
 			}
-			delivered++
 		}
-		if delivered == 0 && len(waitAgents) > 0 && m.D.Wait != nil {
-			r.host.FallbackWaitToHuman(m.Channel, sender, m.D.Wait.Text)
-		}
+		r.handoffResult(m.Channel, m.Seq, sender, lk.Origin, m.D.Wait, wake, failed)
 	}()
 }
 

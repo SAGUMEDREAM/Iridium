@@ -770,7 +770,7 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 	// Check the kind while the request is still available to its authorized audience.
 	cf, ok := s.asks.lookup(id, true)
 	if !s.mayHandleNeed(c, cf) {
-		s.forbid(w, r, errApprove)
+		s.forbid(w, r, needRefusal(c, cf))
 		return
 	}
 	var slot inviteSlot
@@ -864,7 +864,7 @@ func (s *Server) needState(w http.ResponseWriter, r *http.Request) {
 	n, found := s.asks.lookup(r.PathValue("id"), false)
 	// An agent can poll its own request but cannot decide it.
 	if !s.mayHandleNeed(c, n) && !(c.socket && c.byAgent() && (!found || c.session == n.Session)) {
-		s.forbid(w, r, errApprove)
+		s.forbid(w, r, needRefusal(c, n))
 		return
 	}
 	var d time.Duration

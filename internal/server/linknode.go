@@ -515,6 +515,10 @@ func (s *Server) nodeGuard(path func(*http.Request) string, fix func(nodeIDs, []
 			return
 		}
 		if !allow(c) {
+			if r.Method == http.MethodGet {
+				s.forbid(w, r, &access.Denied{Need: access.NeedUser})
+				return
+			}
 			s.forbid(w, r, access.ErrManage)
 			return
 		}

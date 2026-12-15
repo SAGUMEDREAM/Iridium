@@ -13,6 +13,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/route"
+	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -1009,4 +1010,27 @@ func containsStr(s, sub string) bool {
 		}
 	}
 	return false
+}
+
+func TestMissingWaitTarget(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
+	l.waitReply("web", ch, "ok: first")
+	id := l.agentOf(ch)
+	if err := l.s.setChannelNeedFor(ch, 0, "previous question", nil); err != nil {
+		t.Fatal(err)
+	}
+	text := "review\n<at name=\"missing\" wait=\"check\"/>"
+	l.wantSat(422, "agent-in:"+id, "message.create", map[string]any{"channel_id": ch, "_data": map[string]any{"text": text}}, nil)
+	if c, _ := l.s.ch.Channel(ch); c.Need != "previous question" {
+		t.Fatal("rejected post changed the need")
+	}
+	_, status := satori.ExtractStatus(text)
+	plan := l.s.planStatus(ch, id, status)
+	plan.Apply(0)
+	c, _ := l.s.ch.Channel(ch)
+	if !strings.Contains(c.Need, "missing") || !slices.Contains(c.NeedFor, l.s.personID(l.s.meID())) {
+		t.Fatal("unresolved final handoff did not reach its origin")
+	}
 }

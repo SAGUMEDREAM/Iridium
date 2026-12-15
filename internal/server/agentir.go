@@ -67,7 +67,10 @@ func (x linkIr) Serve(w http.ResponseWriter, r *http.Request, ir, id string) boo
 	if !x.s.heldBy(linkWhose(l), id) {
 		return false
 	}
-	return x.s.links.Forward(w, r, ir, id)
+	turn := x.s.route.Now(id)
+	return x.s.links.Forward(w, r, ir, id, func() bool {
+		return turn != "" && x.s.route.Now(id) == turn && x.s.calledIr(id) == ir && x.s.heldBy(linkWhose(l), id)
+	})
 }
 
 func (x linkIr) Greeted(ir string, h sessions.Hello) { x.hello.Store(ir, h) }

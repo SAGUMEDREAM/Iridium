@@ -68,7 +68,7 @@ function parent(dir: string) {
 /** Why a folder was not made, in a few words: the usual ones by the server's code, else its words. */
 function mkdirWhy(e: unknown): string {
   const code = e instanceof ApiError ? (e.body as { code?: string } | undefined)?.code : undefined;
-  if (code === "no_permission" || code === "outside" || (e instanceof ApiError && e.status === 403)) return t("err.noPermission");
+  if (e instanceof ApiError && e.status === 403) return errText(e);
   if (code === "exists" || (e instanceof ApiError && e.status === 409)) return t("err.exists");
   return errText(e);
 }
@@ -474,8 +474,7 @@ function FolderStatus({ folders }: { folders: UseQueryResult<DirListing> }) {
     let error = t("msg.unreadable");
     if (folders.error instanceof ApiError) {
       const code = (folders.error.body as { code?: string } | undefined)?.code;
-      if (code === "no_permission") error = errText(folders.error);
-      else if (folders.error.status === 403) error = t("channel.forbidden");
+      if (folders.error.status === 403) error = errText(folders.error);
       else if (code === "scoped_files_unsupported") error = t("browse.updateComputer");
     }
     return <p role="status" className="mx-2.5 my-3 text-sm text-ink-2">{error}</p>;

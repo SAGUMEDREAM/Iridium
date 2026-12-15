@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -30,8 +29,8 @@ func (h relayHost) UnnoteInput(input string)             { h.s.unnoteInput(input
 func (h relayHost) Spawned(id string) *api.Spawned       { return h.s.spawnedOf(id) }
 func (h relayHost) TellIn(id, ch string) bool            { return h.s.tellIn(id, ch) }
 func (h relayHost) ReadsChanged(ch string)               { h.s.readsChanged(ch) }
-func (h relayHost) ApplyTurnStatus(ch, session string, seq int64, st satori.TurnStatus) (*channel.WaitNote, []string) {
-	return h.s.applyTurnStatus(ch, session, seq, st)
+func (h relayHost) PlanStatus(ch, session string, st satori.TurnStatus) relay.StatusPlan {
+	return h.s.planStatus(ch, session, st)
 }
 func (h relayHost) FallbackWaitToHuman(ch, session, need string) {
 	h.s.fallbackWaitToHuman(ch, session, need)

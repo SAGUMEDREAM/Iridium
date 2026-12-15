@@ -646,8 +646,10 @@ func (r *Router) Recovered(call Call, to int64) {
 
 // CloseAnswered closes session's open calls that are not held: its agent ended its turn itself
 // with nothing to say (ir's interrupt of its own session).
-func (r *Router) CloseAnswered(session string) []Call {
-	return r.Close(session, func(c Call) bool { return !c.Held })
+func (r *Router) CloseAnswered(session, turn string) []Call {
+	return r.Close(session, func(c Call) bool {
+		return !c.Held && c.Turn != "" && (c.Turn == turn || turn == "" && r.old[c.ID])
+	})
 }
 
 // Open are session's open calls, in the order made.

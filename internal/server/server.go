@@ -947,15 +947,13 @@ func (s *Server) interrupt(w http.ResponseWriter, r *http.Request) {
 	// An agent ending its own turn (ir api POST internal/sessions/<its id>/interrupt; kumo,
 	// 2026-11-16): called with nothing to say, it says nothing. The calls it was answering are
 	// closed as answered: nothing is said for it, no line that it said nothing.
-	if c := callerOf(r); c.session != "" && c.session == id {
-		unlock := s.relay.Lock(id)
-		// Not one held for a background task: its report is yet to come (route.Router.Ended).
-		s.route.CloseAnswered(id)
-		unlock()
-	}
-	// Who asked (kumo, 2026-11-26: a turn stopped and no one had pressed anything): a browser's
-	// login, an agent's own ir (its session), an app, the host. No secret in it.
 	c := callerOf(r)
+	if c.session != "" && c.session == id {
+		// Serialize with turnEnded, but keep the call intact until the
+		// driver accepts the interrupt. A queued call is a separate turn.
+		unlock := s.relay.Lock(id)
+		defer unlock()
+	}
 	who := c.App
 	if c.Name != "" {
 		who += " " + c.Name
@@ -966,7 +964,11 @@ func (s *Server) interrupt(w http.ResponseWriter, r *http.Request) {
 	s.logf("server: %s: interrupt asked by %s", id, who)
 	// Who stopped it, for the line its channel gets (kumo, 2026-11-28: not a bare 无回复).
 	marked := c.session != id && s.markStopped(c, id)
+	turn := s.route.Now(id)
 	err := s.ss.Interrupt(ctx, id)
+	if err == nil && c.session == id {
+		s.route.CloseAnswered(id, turn)
+	}
 	if err != nil && marked {
 		s.relay.Unmark(id)
 	}
@@ -990,10 +992,13 @@ func (s *Server) stopTask(w http.ResponseWriter, r *http.Request) {
 func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	// Its process stopped by another than its agent: its turn's calls told as stopped too.
-	if c := callerOf(r); c.session != id {
-		s.markStopped(c, id)
+	c := callerOf(r)
+	marked := c.session != id && s.markStopped(c, id)
+	err := s.ss.Stop(r.Context(), id)
+	if err != nil && marked {
+		s.relay.Unmark(id)
 	}
-	s.done(w, r, s.ss.Stop(r.Context(), id))
+	s.done(w, r, err)
 }
 
 // markStopped keeps who stops session id's turn (c, not its own agent), by name, for the lines its

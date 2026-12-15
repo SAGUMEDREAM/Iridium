@@ -70,7 +70,7 @@ var accessTable = map[string]accessRow{
 	"POST channel.list":           {who: "HMDSGNAPLKR"},
 	"POST channel.get":            {who: "HMDSGAPLKR", body: `{"channel_id":"$CH"}`},
 	"POST channel.update":         {who: "HMDSGALK", body: `{"channel_id":"$CH","data":{"name":"x"}}`}, // A acts in its own channel.
-	"POST channel.delete":         {who: "HMSL", body: `{"channel_id":"$DEL"}`},                        // A includes the host.
+	"POST channel.delete":         {who: "HMDSL", body: `{"channel_id":"$DEL"}`},                       // A includes the host.
 	"POST guild.list":             {who: "HMDSGNAPLKR"},
 	"POST guild.get":              {who: "HMDSGNAPLKR", body: `{"guild_id":"loose"}`},
 	"POST guild.member.list":      {who: "HMDSGAPLKR", body: `{"_data":{"channel_id":"$CH"}}`},
@@ -115,7 +115,7 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/channels/{id}/avatar":           {who: "HMDSGALK"},
 	"GET internal/channels/{id}/reads":               {who: "HMDSGAPLKR"},
 	"POST internal/channels/{id}/read":               {who: "HMDSGPLKR", body: `{"seq":1}`},
-	"POST internal/channels/{id}/continue":           {who: "HMDSGPL", body: `{"seq":1}`},
+	"POST internal/channels/{id}/continue":           {who: "HMDSGPLK", body: `{"seq":1}`},
 	"GET internal/ats":                               {who: "HMDSGNAPLKR"},
 	"GET internal/unread":                            {who: "HMDSGNAPLKR"},
 	"GET internal/side":                              {who: "HMDSGNAPLKR"},

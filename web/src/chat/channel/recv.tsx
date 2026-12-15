@@ -63,7 +63,11 @@ export const recvWords = (): RecvWords => ({ at: t("channel.recvAt"), all: t("ch
  *  first, then the people, the one looking first. */
 export function useRecvGroups(channel: string, skip?: string, wake?: boolean): RecvGroups {
   const members = useMembers(channel);
-  const split = splitRecvPeople(members?.apps ?? [], members?.logins ?? []);
+  const logins = members?.logins ?? [];
+  const selected = members?.members.find((m) => m.member === skip)?.approvers ?? [];
+  // A removed grant may still be selected. Keep it removable without offering it again.
+  const eligible = wake ? logins : logins.filter((l) => !l.cannotApprove || selected.includes(l.member));
+  const split = splitRecvPeople(members?.apps ?? [], eligible);
   const loginFace = (l: RecvLogin) => <MemberFace member={l.entry} name={l.name} avatar={l.avatar} node={l.node} size={16} />;
   const people: RecvOption[] = split.webLogins.map((l) => ({ entry: l.entry, label: l.name, face: loginFace(l) }));
   if (wake) people.sort((a, b) => Number(b.entry === members?.me) - Number(a.entry === members?.me));

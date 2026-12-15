@@ -290,6 +290,11 @@ func (s *Server) membersOf(c caller, ch string) (api.ChannelMembers, error) {
 	if out.Apps, out.Logins, err = s.peopleOf(ch); err != nil {
 		return api.ChannelMembers{}, err
 	}
+	if !c.byAgent() && s.nonGuestAt(c, ch) {
+		for i, login := range out.Logins {
+			out.Logins[i].CannotApprove = !s.eligibleApprover(login.Member)
+		}
+	}
 	return out, nil
 }
 
@@ -2362,13 +2367,20 @@ func (s *Server) channelName(ch string) string {
 // to be. Once for each message.
 func (s *Server) goOn(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
+	if c.byAgent() || ident.IsAgent(c.ID()) {
+		s.forbid(w, r, &access.Denied{What: "resuming paused collaboration", Need: access.NeedPerson, Rule: "a channel member chooses Continue"})
+		return
+	}
+	if s.nodeChannel(w, r, "continue") {
+		return
+	}
 	ch, _, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {
 		s.error(w, r, err)
 		return
 	}
-	if c.byAgent() || s.isLinkCaller(c) && !s.nonGuestAt(c, ch) {
-		s.forbid(w, r, errGuest)
+	if s.isLinkCaller(c) && !s.guestActs(c, ch) {
+		s.forbid(w, r, errNotShared)
 		return
 	}
 	if err := s.inChannel(c, ch); err != nil {

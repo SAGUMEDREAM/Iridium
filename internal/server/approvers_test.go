@@ -467,3 +467,33 @@ func TestApproversLocalSocketOwnTurn(t *testing.T) {
 		})
 	}
 }
+
+func TestApproverGrantChanges(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)})
+	id := l.agentOf(ch)
+	login := l.addPanel("reviewer")
+	path := "/v1/internal/channels/" + ch + "/members/" + url.PathEscape(ident.AgentOf(l.s.self, id))
+	approval := api.MemberPatch{Approvers: &[]string{l.s.personID(login)}}
+	l.want(200, "web", "PATCH", path, approval, nil)
+	l.send("web", ch, api.Send{Text: "please ASK"})
+	waitSessionStatus(t, l, id, api.StatusWaiting)
+	var picked api.Approvals
+	if code := asWeb(l, login, "GET", "/v1/internal/approvals", nil, &picked); code != 200 || len(picked.Pending) != 1 {
+		t.Fatalf("reviewer: %d, %d asks", code, len(picked.Pending))
+	}
+	if err := l.s.setHostAccess(login, store.Access{Admin: true, All: true}); err != nil {
+		t.Fatal(err)
+	}
+	l.want(422, "web", "PATCH", path, approval, nil)
+	var fallback api.Approvals
+	l.want(200, "web", "GET", "/v1/internal/approvals", nil, &fallback)
+	if len(fallback.Pending) != 1 || fallback.Pending[0].ID != picked.Pending[0].ID || fallback.Pending[0].Ask.Escalated == nil {
+		t.Fatal("pending approval not rerouted after demotion")
+	}
+	var after api.Approvals
+	if code := asWeb(l, login, "GET", "/v1/internal/approvals", nil, &after); code != 200 || len(after.Pending) > 0 {
+		t.Fatal("former reviewer still getting approvals")
+	}
+}

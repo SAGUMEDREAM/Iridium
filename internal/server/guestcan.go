@@ -250,6 +250,15 @@ func (s *Server) joinsItself(c caller, ch string, req api.NewMember) (caller, bo
 // channel's): a new agent of this node in the channel's folder; with User here, an agent offered
 // by a linked node too (checked via readsShared).
 func (s *Server) guestMember(c caller, req api.NewMember) error {
+	// A custom directory at a linked host depends on the grant there.
+	// Only a new agent offered by that node can use that directory.
+	if req.Node != "" && req.Session == "" && c.Web() && s.hasAll(c) {
+		if node, err := s.nodeRef(req.Node); err == nil && node != "" {
+			if a, ok := s.receivedGrant(c, node); ok && a.Bash {
+				return nil
+			}
+		}
+	}
 	d := &access.Denied{Need: access.NeedBash, Rule: "without it, a new agent of this Iridium is added, started in the channel's folder"}
 	switch {
 	case req.Session != "":
@@ -320,7 +329,7 @@ func (s *Server) guestPatch(c caller, id string, p api.SessionPatch) error {
 		if p.Workspace != nil || p.Detach != nil {
 			return errGuest
 		}
-		if p.Archived != nil && s.nonGuestsIn(id) {
+		if p.Archived != nil && !(s.canAdmin(c) && !c.byAgent()) && s.nonGuestsIn(id) {
 			return errNonGuestHere
 		}
 		return nil

@@ -297,3 +297,46 @@ func TestPostInWorkChannel(t *testing.T) {
 		t.Errorf("into another channel: %+v %v", out, err)
 	}
 }
+
+func TestRejectedPostKeepsNeed(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a", "b")
+	g.h.agents = map[string]bool{"b": true}
+	g.ss.fail["b"] = errors.New("offline")
+	p := person("c1", "requested work\n<at name=\"b\" wait=\"work\"/>")
+	p.Session = "a"
+	if _, err := g.r.Post(t.Context(), p); err == nil {
+		t.Fatal("expected a rejected handoff")
+	}
+	g.h.mu.Lock()
+	defer g.h.mu.Unlock()
+	if len(g.h.statuses) != 0 {
+		t.Fatal("an unsent post changed the channel need")
+	}
+}
+
+func TestPartialHandoff(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a", "b", "c")
+	g.withFacts("a", "b", "c")
+	g.h.agents = map[string]bool{"b": true}
+	g.ss.fail["b"] = errors.New("offline")
+	p := person("c1", "<at name=\"c\"/> FYI\n<at name=\"b\" wait=\"work\"/>")
+	p.Session = "a"
+	out, err := g.r.Post(t.Context(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, ok := g.log.Get("c1", out.Seq)
+	if !ok || row.D.Wait == nil || len(row.D.Wait.Targets) != 1 || len(g.ss.given("c")) != 1 {
+		t.Fatal("missing message or inline mention")
+	}
+	if w := row.D.Wait.Targets[0].Woken; w == nil || *w {
+		t.Fatal("failed target shown as awake")
+	}
+	g.h.mu.Lock()
+	defer g.h.mu.Unlock()
+	if !strings.Contains(strings.Join(g.h.statuses, " "), "fallback") {
+		t.Fatal("successful mention hid failed handoff")
+	}
+}

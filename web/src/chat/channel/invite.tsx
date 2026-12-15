@@ -322,6 +322,7 @@ export const farKind = (l: Login) => (AGENTS.includes(l.id as Agent) ? (l.id as 
 export function AgentLocationRow({ channel, app, done }: { channel: string; app?: App; done?: () => void }) {
   useLang();
   const appsData = useApps().data;
+  const allGroups = canUseAll(useMe().data);
   const full = useHostAccess();
   const filesHandle = useContext(FileBrowserHandle);
   const row = useList()?.find((x) => x.id === channel);
@@ -344,9 +345,9 @@ export function AgentLocationRow({ channel, app, done }: { channel: string; app?
   const locationText = rawDir ? `${hostName}:${tilde(rawDir)}` : hostName;
   const fullLocation = rawDir ? `${hostName}:${rawDir}` : hostName;
   const canPick =
-    full &&
+    allGroups &&
     !!filesHandle &&
-    (app ? app.online && !!app.far && (!app.linkGrant || app.linkGrant.bash) : !farChannel);
+    (app ? app.online && !!app.far && (app.linkGrant?.bash ?? full) : full && !farChannel);
   const openPicker = () => {
     if (!canPick || !filesHandle) return;
     done?.();

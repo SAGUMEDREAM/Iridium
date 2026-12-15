@@ -40,7 +40,10 @@ func TestAgentListsSecretNames(t *testing.T) {
 		}
 		say("HOLD")
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			if o, ok := l.s.actsAs(ag); ok && o.ID() == l.s.personID(login) {
+			l.s.turns.mu.Lock()
+			running := l.s.turns.turn[ag] != nil
+			l.s.turns.mu.Unlock()
+			if o, ok := l.s.actsAs(ag); running && ok && o.ID() == l.s.personID(login) {
 				break
 			}
 			if time.Now().After(deadline) {

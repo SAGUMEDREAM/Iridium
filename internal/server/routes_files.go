@@ -531,7 +531,7 @@ func (s *Server) computerPath(c caller, r *http.Request) bool {
 		return false
 	}
 	at, err := s.placeRef(c, name)
-	return err == nil && at.Kind == placeComputer && s.usesComputer(c, at.ID) == nil
+	return err == nil && (s.linkedFolder(c, at) || at.Kind == placeComputer && s.usesComputer(c, at.ID) == nil)
 }
 
 // callerAgent: agentHere, in a turn another Iridium called, the folder asked (?path) at that

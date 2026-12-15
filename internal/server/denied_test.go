@@ -29,7 +29,7 @@ func TestDeniedWords(t *testing.T) {
 		{access.NeedBash, here, caller{}, "Admin[Bash] on otae", "the Master or an Admin[Bash] of otae can give natsu Admin[Bash] in Settings › 成员"},
 		{access.NeedBash, link, caller{}, "Admin[Bash] on otae's Link for Kumo-2", "an Admin[Bash] of otae can give kumo Admin[Bash] in Settings › Link › Kumo-2"},
 		{access.NeedAdmin, pair, caller{}, "Admin on otae's Link for Kumo-2", "an Admin of otae can give kumo Admin in Settings › Link › Kumo-2, or give natsu (the same person here) Admin in Settings › 成员"},
-		{access.NeedShared, link, caller{}, "the channel's folder group shared with Kumo-2's Link", "an Admin of otae can share that folder group with Kumo-2 in Settings › Link › Kumo-2"},
+		{access.NeedShared, link, caller{}, "the channel's folder group shared with Kumo-2's Link", "the Master or an Admin[Bash] of otae can share that folder group with Kumo-2 in Settings › Link › Kumo-2"},
 		{access.NeedBash, back, caller{}, "Admin[Bash] on otae's Link for Kumo-2", "otae takes no other Iridium's call for its own people: kumo acts on otae directly"},
 		{access.NeedPerson, here, agent, "a person, in person, not an agent's ir", "ask natsu to do it in person"},
 		{access.NeedAdmin, app, caller{}, "Admin on otae", ""},

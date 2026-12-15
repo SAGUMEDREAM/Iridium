@@ -354,6 +354,11 @@ func (r *Relay) flush(session, kind, origin string) {
 	delete(r.held, session)
 	r.mu.Unlock()
 	var woken map[string]bool
+	if kind == "reply" && st != nil {
+		if _, stopped := r.stoppedBy.Load(session); stopped {
+			st.mentions = nil
+		}
+	}
 	if kind == "reply" && st != nil && len(st.mentions) > 0 {
 		// The final handoff wins. For recipients named only in progress,
 		// deliver their last mention even when the turn ends at a tool.

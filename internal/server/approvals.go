@@ -139,7 +139,12 @@ func (s *Server) routedAsk(c caller, sessionID, requestID string, approvers []st
 	} else {
 		personHit := me != "" && approverMatchesPerson(approvers, me)
 		if !personHit && !(escalated && originMatch) {
-			return nil, false
+			// A roster change must not strand a pending approval. Keep valid
+			// delegations (including agent-only ones) scoped as configured.
+			if !s.bashUser(c) || slices.ContainsFunc(approvers, s.eligibleApprover) {
+				return nil, false
+			}
+			return &api.AskEscalated{Name: "Iridium", Reason: "指定审批成员已无审批权限，转交有权限的管理员"}, true
 		}
 	}
 	if escalated {
@@ -344,8 +349,24 @@ func (s *Server) escalateAsk(c caller, id, request, reason string) error {
 	return nil
 }
 
+// Shared by the picker validation and delivery. A wildcard or a channel
+// agent is handled separately from an individual login.
+func (s *Server) eligibleApprover(entry string) bool {
+	if ident.IsAgent(entry) || ident.Wildcard(entry) {
+		return true
+	}
+	o, ok := s.identityOf(entry)
+	if !ok {
+		return false
+	}
+	if o.Web() || o.Host() {
+		return s.nonGuestID(o)
+	}
+	return s.linkRights(caller{Identity: o}).Bash
+}
+
 // validateApprovers checks a proposed approvers list for agent member in channel ch: valid full
-// IDs, no self, no agent:*, every agent entry present in ch, no guest login of this node, and no
+// IDs, no self, no agent:*, every agent entry present in ch, individual logins with tool approval, and no
 // agent-to-agent approval cycle (A↔B or multi-hop).
 func (s *Server) validateApprovers(ch, member string, list []string) error {
 	clean, err := s.ch.CleanApprovers(list, member)
@@ -369,8 +390,8 @@ func (s *Server) validateApprovers(ch, member string, list []string) error {
 			}
 			continue
 		}
-		if node, login, ok := ident.Login(entry); ok && node == s.self && s.guestLogin(login) {
-			return fmt.Errorf("%w: %s is a guest and cannot approve tools", channel.ErrApprovers, entry)
+		if !s.eligibleApprover(entry) {
+			return fmt.Errorf("%w: %s cannot approve tools here. Choose a member with Admin[Bash] or a channel agent", channel.ErrApprovers, entry)
 		}
 	}
 	return s.approverRing(ms, member, clean)

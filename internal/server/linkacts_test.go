@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -458,5 +460,44 @@ func TestLinkRemotePeopleApps(t *testing.T) {
 	at = slices.IndexFunc(got.Members, func(m api.ChannelMember) bool { return m.Member == node+"/agent:"+worker })
 	if at < 0 || len(got.Members[at].On) == 0 || !slices.Equal(got.Members[at].On[0].Message.From, from) {
 		t.Fatalf("its wake-up at B: %+v", got.Members)
+	}
+}
+
+// The receiving login needs no local shell to read a folder shared by
+// another node with Admin[Bash]. The host still makes the access decision.
+func TestSharedFolderGrant(t *testing.T) {
+	t.Parallel()
+	a, b := start(t), start(t)
+	node, _, _ := remoteRoom(t, a, b)
+	dir := filepath.Join(a.work, "g")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	login := b.addGuest("reader")
+	if err := b.s.setHostAccess(login, store.Access{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	lid, ok := a.s.links.Of(b.s.self)
+	if !ok {
+		t.Fatal("missing link")
+	}
+	a.want(200, "socket", "PUT", grantPath("link:"+lid, b.s.personID(login)), api.MachineGrant{Bash: true}, nil)
+	c := caller{Identity: b.s.webWho(login, "reader")}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if grant, ok := b.s.receivedGrant(c, node); ok && grant.Bash {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("grant not propagated")
+		}
+	}
+	read := func(p string) int {
+		return asWeb(b, login, "GET", "/v1/internal/web/files?path="+url.QueryEscape(p), nil, nil)
+	}
+	if code := read(place.Join("host@"+b.s.nodeName(node), dir)); code != 200 {
+		t.Fatalf("shared host: %d", code)
+	}
+	if code := read(place.Join("host@"+b.s.ownName(), b.work)); code != 403 {
+		t.Fatalf("local host: %d", code)
 	}
 }

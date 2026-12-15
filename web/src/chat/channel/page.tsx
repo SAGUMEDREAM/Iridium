@@ -1427,7 +1427,11 @@ function PausedLine({ m, channel, may }: { m: Msg; channel: string; may?: boolea
     setState("going");
     api.goOn(channel, e.seq ?? 0).then(
       () => setState("done"),
-      (err) => (setState("done"), err instanceof ApiError && err.status === 409 ? undefined : toast(errText(err), { error: true })),
+      (err) => {
+        const already = err instanceof ApiError && err.status === 409 && (err.body as { code?: string } | undefined)?.code === "conflict";
+        setState(already ? "done" : "");
+        if (!already) toast(errText(err), { error: true });
+      },
     );
   };
   const key = may && state !== "done" && (

@@ -249,7 +249,7 @@ type fakeHost struct {
 	// input's.
 	turns    map[string]gate.Identity
 	statuses []string
-	// agents: a status tag's targets that are agents (ApplyTurnStatus), by name; each is woken.
+	// agents: a status tag's targets that are agents (PlanStatus), by name; each is woken.
 	agents map[string]bool
 	// goesOn: each session's channel its work goes on in past its turn (GoesOn).
 	goesOn map[string]string
@@ -269,9 +269,9 @@ func (h *fakeHost) Far(id string) (string, bool) {
 	}
 	return "", false
 }
-func (h *fakeHost) OwnName() string                         { return "here" }
-func (h *fakeHost) Same(string) (string, string, bool)      { return "", "", false }
-func (h *fakeHost) TriggerWords([]api.Trigger) string       { return "" }
+func (h *fakeHost) OwnName() string                    { return "here" }
+func (h *fakeHost) Same(string) (string, string, bool) { return "", "", false }
+func (h *fakeHost) TriggerWords([]api.Trigger) string  { return "" }
 func (h *fakeHost) OnText(ts []api.Trigger) string {
 	var b strings.Builder
 	for _, t := range ts {
@@ -315,17 +315,19 @@ func (h *fakeHost) NamesPerson(text string) bool {
 }
 func (h *fakeHost) Spawned(string) *api.Spawned { return nil }
 func (h *fakeHost) TellIn(string, string) bool  { return true }
-func (h *fakeHost) ReadsChanged(string)                  {}
-func (h *fakeHost) ApplyTurnStatus(ch, sess string, seq int64, st satori.TurnStatus) (*channel.WaitNote, []string) {
+func (h *fakeHost) ReadsChanged(string)         {}
+func (h *fakeHost) PlanStatus(ch, sess string, st satori.TurnStatus) StatusPlan {
 	to := ""
 	if len(st.Waits) > 0 {
 		to = st.Waits[0].Name
 	}
-	h.mu.Lock()
-	h.statuses = append(h.statuses, fmt.Sprintf("%s|%s|%s|%s", ch, sess, st.Need, to))
-	h.mu.Unlock()
+	plan := StatusPlan{Apply: func(int64) {
+		h.mu.Lock()
+		h.statuses = append(h.statuses, fmt.Sprintf("%s|%s|%s|%s", ch, sess, st.Need, to))
+		h.mu.Unlock()
+	}}
 	if st.Need == "" {
-		return nil, nil
+		return plan
 	}
 	var targets []channel.WaitWho
 	var wake []string
@@ -338,7 +340,8 @@ func (h *fakeHost) ApplyTurnStatus(ch, sess string, seq int64, st satori.TurnSta
 			targets = append(targets, channel.WaitWho{Name: w.Name, Kind: "person"})
 		}
 	}
-	return &channel.WaitNote{Text: st.Need, Targets: targets}, wake
+	plan.Wait, plan.Agents = &channel.WaitNote{Text: st.Need, Targets: targets}, wake
+	return plan
 }
 func (h *fakeHost) FallbackWaitToHuman(ch, sess, need string) {
 	h.mu.Lock()

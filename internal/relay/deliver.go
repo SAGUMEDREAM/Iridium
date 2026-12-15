@@ -291,7 +291,7 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	// At work: it joins the turn, whatever channel it is at work for (kumo, 2026-12-07: each
 	// message says its channel; it was queued till that turn's end, 2026-12-05), but one another
 	// Iridium called (steer). Its words stay in the channel that began the turn (route.Of); this
-	// channel it answers with message.create. The turn stays whose it was (server turnOrigin):
+	// channel it answers with message.create. The turn stays whose it was (server beginOrigin):
 	// a guest's call joining is heard, and changes nothing of whose it is.
 	line := r.endOf(to) // where its record is as it is given this
 	// The call made before it is given: the turn that takes it is told as it is (route.Watch).

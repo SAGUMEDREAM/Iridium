@@ -387,11 +387,16 @@ func placeError(w http.ResponseWriter, err error) bool {
 func (s *Server) nodes(w http.ResponseWriter, r *http.Request) {
 	out := []api.Node{{ID: s.self, Name: s.ownName(), Kind: nodeSelf, Online: true, Aliases: slices.Clone(place.HostNames)}}
 	var links []api.Node
-	// A guest (or an agent of a guest's turn) uses no other Iridium: none listed to it.
-	guest := func() bool { c := callerOf(r); return c.Web() && !s.nonGuest(c) }()
+	c := callerOf(r)
 	for _, e := range s.gate().Access().Endpoints {
-		if !isNode(e) || guest {
+		if !isNode(e) {
 			continue
+		}
+		if c.Web() && !s.nonGuest(c) {
+			grant, _ := s.receivedGrant(c, e.ID)
+			if !grant.All && len(grant.Guilds) == 0 {
+				continue
+			}
 		}
 		links = append(links, api.Node{ID: e.ID, Name: e.Name, Kind: nodeLink, Online: s.nodeOnline(e.ID), Aliases: e.Aliases})
 	}

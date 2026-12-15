@@ -135,11 +135,21 @@ func (n nodeAt) FolderMkdir(ctx context.Context, path string) error {
 	return n.Far.FolderMkdir(ctx, n.on(path))
 }
 
+// A linked host is authorized by its provider. A personal computer never
+// acquires this grant from a Link with the same name.
+func (s *Server) linkedFolder(c caller, at placeAt) bool {
+	if at.Kind != placeNode || at.Computer != "" || !c.Web() {
+		return false
+	}
+	grant, known := s.receivedGrant(c, at.ID)
+	return known && grant.Bash
+}
+
 // folderFor is the folder at place at for c, one c may use: one at the Iridium that called c's
 // turn as that one says (as the person its turn is for); here as usesComputer says (another
 // node's, one not a guest), but c's own place (own: it is there).
 func (s *Server) folderFor(ctx context.Context, c caller, at placeAt, own bool) (folder.Folder, error) {
-	if at.Kind != placeCaller && !(own && at.ID == s.ownPlace(c)) {
+	if at.Kind != placeCaller && !(own && at.ID == s.ownPlace(c)) && !s.linkedFolder(c, at) {
 		if err := s.usesComputer(c, cmp.Or(at.ID, gate.HostID)); err != nil {
 			return nil, err
 		}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"image"
 	"image/png"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -273,5 +274,28 @@ func TestAdmin(t *testing.T) {
 	// No updater in this daemon.
 	if code, _, _ := apiAs(person, "POST", "internal/update/check"); code != 1 {
 		t.Fatal("update without an updater")
+	}
+}
+
+// The system GitHub login is a default only for a confirmed absence of
+// a binding. A refusal or an unavailable caller must not switch accounts.
+func TestGitHubBindingLookup(t *testing.T) {
+	t.Setenv("IR_GITHUB_USER", "")
+	for _, status := range []int{http.StatusNoContent, http.StatusForbidden, http.StatusServiceUnavailable} {
+		client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: status, Body: http.NoBody, Status: http.StatusText(status)}, nil
+		})}
+		e := adminEnv{client: client, session: "work", agent: true, stdin: strings.NewReader("")}
+		if status == http.StatusNoContent {
+			if _, bound, err := githubToken(e); bound || err != nil {
+				t.Fatalf("missing binding: %t %v", bound, err)
+			}
+			continue
+		}
+		var out, stderr bytes.Buffer
+		code := githubCredential(e, []string{"get"}, &out, &stderr)
+		if code == 0 || !strings.Contains(out.String(), "quit=true") || !strings.Contains(stderr.String(), http.StatusText(status)) {
+			t.Fatalf("HTTP %d: lookup failure not reported", status)
+		}
 	}
 }

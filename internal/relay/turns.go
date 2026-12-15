@@ -630,8 +630,7 @@ func (r *Relay) recoverReply(c route.Call, end int64) bool {
 	clean, status := satori.ExtractStatus(text)
 	var waitNote *channel.WaitNote
 	if status.Has {
-		r.markStatus(c.Session, c.Channel, status)
-		waitNote, _ = r.host.ApplyTurnStatus(c.Channel, c.Session, c.Seq, status)
+		waitNote = r.applyStatus(c.Channel, c.Session, c.Seq, status)
 	}
 	buttons := replyButtons(status.Buttons)
 	if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {

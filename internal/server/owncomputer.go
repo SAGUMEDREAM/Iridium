@@ -71,7 +71,7 @@ func (s *Server) usesComputer(c caller, ref string) error {
 		return errComputerPerson
 	}
 	if info.Owner == "" {
-		return errNotOwner.Because(info.Name + " has none, and is used by nobody till one claims it")
+		return errNotOwner.Because(info.Name + " has no owner. Reconnect it from the intended login")
 	}
 	if c.Login == unknownOrigin {
 		return errNotOwner.Because("this turn is no one's")

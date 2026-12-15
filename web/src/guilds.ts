@@ -87,7 +87,7 @@ export function groupWhy(e: unknown): string {
     if (e.status === 422 || code === "no_such_path") return t("row.gone");
     if (code === "offline") return t("group.offline");
     if (e.status === 409) return t("group.conflict");
-    if (e.status === 403) return t("group.ownerOnly");
+    if (e.status === 403) return errText(e);
   }
   return errText(e);
 }

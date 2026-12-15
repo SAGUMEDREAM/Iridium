@@ -2350,6 +2350,16 @@ func TestFarWakeUpGoesToItsPerson(t *testing.T) {
 	if len(r.a.held(r.far)) != 0 {
 		t.Fatalf("a call held for it: %+v", r.a.held(r.far))
 	}
+	// A different member may queue and withdraw a command while the
+	// original wake-up waits. Its accounts and computer must not change.
+	var queued []satori.Message
+	if code := r.b.satAs(r.guest, "message.create", map[string]any{"channel_id": r.ch, "content": "@" + r.nick + " /compact later"}, &queued); code != 200 || len(queued) != 1 {
+		t.Fatalf("queue: %d, replies %d", code, len(queued))
+	}
+	r.kumos("while another member's command waits")
+	if code := r.b.satAs(r.guest, "message.delete", map[string]any{"channel_id": r.ch, "message_id": queued[0].ID}, nil); code != 200 {
+		t.Fatalf("withdraw: %d", code)
+	}
 	if code, raw := r.sh("true"); code != 200 {
 		t.Fatalf("its own turn after kumo's, ir sh at kumo's box: %d %s", code, raw)
 	}
@@ -2357,4 +2367,21 @@ func TestFarWakeUpGoesToItsPerson(t *testing.T) {
 	if code, raw := r.ir("GET", "/v1/internal/github/token", nil); code != 200 || json.Unmarshal([]byte(raw), &tk) != nil || tk.Login != "caller-hub" {
 		t.Fatalf("its own turn after kumo's, its GitHub: %d %q", code, tk.Login)
 	}
+}
+
+// A login can end its own remote agent's turn without being able to
+// administer the provider's agent. Its next call still works.
+func TestFarGuestInterrupt(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	r.call(r.guest)
+	if code, _ := r.ir("POST", "/v1/internal/sessions/"+r.far+"/interrupt", nil); code != 200 {
+		t.Fatalf("self interrupt: %d", code)
+	}
+	waitSessionStatus(t, r.a, r.far, api.StatusIdle)
+	if len(r.b.s.route.Open(r.far)) != 0 {
+		t.Fatal("answered call retained")
+	}
+	r.call(r.kumo)
+	r.done(r.kumo)
 }

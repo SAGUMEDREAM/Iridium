@@ -237,6 +237,8 @@ func granting(c caller, need access.Need, at rightsOf) string {
 		if c.byAgent() || at.linked && strings.HasPrefix(c.Login, ident.AgentPrefix) {
 			return "ask " + at.person + " to do it in person"
 		}
+	case access.NeedOwner:
+		return "ask the owner to act from their login or start the turn there. Personal computers cannot be shared"
 	case access.NeedHost:
 		return "do it at " + at.node + "'s own machine"
 	case access.NeedGroups:
@@ -251,7 +253,7 @@ func granting(c caller, need access.Need, at rightsOf) string {
 		}
 		return give("the Master or an Admin[Bash]", "Admin[Bash]")
 	case access.NeedShared:
-		return "an Admin of " + at.node + " can share that folder group with " + at.peer + " in Settings › Link › " + at.peer
+		return "the Master or an Admin[Bash] of " + at.node + " can share that folder group with " + at.peer + " in Settings › Link › " + at.peer
 	}
 	return ""
 }

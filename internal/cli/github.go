@@ -61,7 +61,13 @@ func githubToken(e adminEnv) (api.GitHubToken, bool, error) {
 	if err != nil {
 		return t, false, err
 	}
-	return t, code == 200 && t.Token != "", nil
+	if code == 204 {
+		return t, false, nil
+	}
+	if code != 200 || t.Token == "" {
+		return t, false, fmt.Errorf("incomplete GitHub binding response (HTTP %d)", code)
+	}
+	return t, true, nil
 }
 
 // githubCredential is git's credential helper (gitcredentials(7)): get answers with the turn's
@@ -84,11 +90,9 @@ func githubCredential(e adminEnv, args []string, stdout, stderr io.Writer) int {
 	case "get":
 		t, ok, err := githubToken(e)
 		if err != nil {
-			// A user asked for by name and not bound: said, not passed over.
-			if os.Getenv(ghenv.UserVar) != "" {
-				fmt.Fprintf(stderr, "ir github: %v\n", err)
-				return 1
-			}
+			// Stop just this lookup. Other helpers must not silently pick another account.
+			fmt.Fprintln(stdout, "quit=true")
+			return failed(stderr, "github", err)
 		}
 		if ok {
 			fmt.Fprintf(stdout, "username=%s\npassword=%s\n", ghenv.Username, t.Token)
@@ -129,7 +133,7 @@ func githubGh(e adminEnv, args []string, stderr io.Writer) int {
 	}
 	env := os.Environ()
 	t, ok, err := githubToken(e)
-	if err != nil && os.Getenv(ghenv.UserVar) != "" {
+	if err != nil {
 		fmt.Fprintf(stderr, "ir github: %v\n", err)
 		return 1
 	}

@@ -164,13 +164,8 @@ type Host interface {
 	TellIn(session, ch string) bool
 	// ReadsChanged: how far channel ch is read changed.
 	ReadsChanged(ch string)
-	// ApplyTurnStatus applies an inline <iridium:done/> (st.Need==""), <iridium:working/> or
-	// <at ... wait="..."/> status emitted by session (or, session "", by a person, a bot, another
-	// Iridium's agent) in channel ch. It returns the resolved WaitNote to attach to the message
-	// (nil when done; Working for working) and the target channel agents woken for handoff: each
-	// agent it names, whatever its wake list. seq is the reply's sequence, the call's for
-	// a recovered reply, or 0 for a new message.
-	ApplyTurnStatus(ch, session string, seq int64, st satori.TurnStatus) (wait *channel.WaitNote, wakeAgents []string)
+	// Resolve the targets before delivery. Apply only accepted messages.
+	PlanStatus(ch, session string, st satori.TurnStatus) StatusPlan
 	// FallbackWaitToHuman marks ch as waiting on human recipients when an agent handoff
 	// (<at name="agent" wait="..."/>) cannot be delivered (paused by hop limit or delivery error).
 	FallbackWaitToHuman(ch, session, need string)
@@ -212,13 +207,13 @@ type Relay struct {
 	markMu          sync.Mutex
 	// marked, passedOn, usedTool are by "session\x00turn" (markKey): a turn's end, closed behind
 	// the next turn's first notices (answers), takes its own marks, never the next one's.
-	marked   map[string]map[string]bool // channels whose status the turn marked
-	passedOn map[string]map[string]bool // channels the turn handed off to another agent
-	usedTool map[string]bool            // the turn called at least one tool
-	markTurn map[string]string          // session -> its turn going on
-	markNudged      map[string]bool            // "session\x00ch\x00seq" already nudged once
-	markAwaiting    map[string]bool            // "session\x00ch" currently in a mark-nudge turn
-	goesOn          map[string]string          // session -> channel its current turn's last status said working in ("" another status)
+	marked       map[string]map[string]bool // channels whose status the turn marked
+	passedOn     map[string]map[string]bool // channels the turn handed off to another agent
+	usedTool     map[string]bool            // the turn called at least one tool
+	markTurn     map[string]string          // session -> its turn going on
+	markNudged   map[string]bool            // "session\x00ch\x00seq" already nudged once
+	markAwaiting map[string]bool            // "session\x00ch" currently in a mark-nudge turn
+	goesOn       map[string]string          // session -> channel its current turn's last status said working in ("" another status)
 
 	notices notices
 	// held, origin, live: each session's turn as its notices tell it (live.go); open: the work
@@ -327,6 +322,21 @@ func (r *Relay) ClearChannelNudge(ch string) {
 			delete(r.markAwaiting, k)
 		}
 	}
+}
+
+// StatusPlan separates resolving a handoff from changing the channel's need.
+type StatusPlan struct {
+	Wait    *channel.WaitNote
+	Agents  []string
+	Missing []string
+	Apply   func(seq int64)
+}
+
+func (r *Relay) applyStatus(ch, sender string, seq int64, status satori.TurnStatus) *channel.WaitNote {
+	plan := r.host.PlanStatus(ch, sender, status)
+	r.markStatus(sender, ch, status)
+	plan.Apply(seq)
+	return plan.Wait
 }
 
 // markStatus records that session id declared channel ch's turn-end state st (MarkChannelState),

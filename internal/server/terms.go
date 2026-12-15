@@ -323,7 +323,7 @@ func (s *Server) termOf(h func(http.ResponseWriter, *http.Request, *term.Termina
 		t := s.terms.Get(r.PathValue("id"))
 		if t == nil || s.termsAt(c, t.Computer) != nil {
 			// One of a computer not the caller's is not there for it.
-			refuse(w, http.StatusUnprocessableEntity, "no_such_terminal", "no such terminal (GET internal/terms lists them; an agent's final screen is kept for ten minutes after a natural exit)")
+			refuse(w, http.StatusUnprocessableEntity, "no_such_terminal", "no such terminal for this login. Check GET internal/me and GET internal/terms. A restart or expiry can remove the screen. Check the command result before repeating it")
 			return
 		}
 		h(w, r, t)

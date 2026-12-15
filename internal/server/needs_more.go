@@ -101,6 +101,21 @@ func (s *Server) mayUse(c caller, st api.Session) bool {
 
 // Use the same audience for the list, events, status and decisions.
 // Session questions and tools go through the session's own answer checks.
+func needRefusal(c caller, n api.Need) error {
+	if c.byAgent() {
+		return &access.Denied{Need: access.NeedPerson, Rule: "open the request in Iridium"}
+	}
+	switch n.Kind {
+	case api.NeedComputerGrant:
+		return errNotOwner.Doing("handling a computer access request")
+	case api.NeedSecretSet, api.NeedSecretUse, api.NeedAppMake, api.NeedAppToken, api.NeedComputerJoin, api.NeedComputerLeave:
+		return &access.Denied{Need: access.NeedBash, Rule: "ask a qualified administrator to handle this request in person"}
+	case api.NeedLinkBind:
+		return &access.Denied{Need: access.NeedPerson, Rule: "use the login receiving this binding request"}
+	}
+	return errApprove
+}
+
 func (s *Server) mayHandleNeed(c caller, n api.Need) bool {
 	switch n.Kind {
 	case api.NeedComputerGrant:

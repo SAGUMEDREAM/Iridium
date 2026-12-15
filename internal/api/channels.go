@@ -75,12 +75,13 @@ type ChannelApp struct {
 // member and as a sender, its whole ID. Node: the Iridium it is of, where the channel is
 // another's (as ChannelMember's).
 type ChannelLogin struct {
-	App    string `json:"app"`
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Avatar string `json:"avatar,omitempty"`
-	Member string `json:"member"`
-	Node   string `json:"node,omitempty"`
+	App           string `json:"app"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Avatar        string `json:"avatar,omitempty"`
+	Member        string `json:"member"`
+	Node          string `json:"node,omitempty"`
+	CannotApprove bool   `json:"cannotApprove,omitempty"`
 }
 
 // NewMember adds an agent to a channel: Session, a session there is; else a new session of

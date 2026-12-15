@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -199,5 +200,43 @@ func TestBackOwedRetry(t *testing.T) {
 	got, ok := open().Get(l.ID)
 	if !ok || got.BackOwed || got.BackToken != "" {
 		t.Fatal("finished handoff was not cleared from disk")
+	}
+}
+
+func TestForwardReadRetry(t *testing.T) {
+	for _, tc := range []struct {
+		method      string
+		current     bool
+		code, calls int
+	}{
+		{"GET", true, 503, 2}, {"GET", false, 503, 1}, {"GET", true, 403, 1}, {"POST", true, 503, 1},
+	} {
+		m, err := New(filepath.Join(t.TempDir(), FileName), fakeLocal{}, t.Logf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l, err := m.Add(Link{ID: "peer", Name: "peer", App: "there", Token: "fixture", URL: "http://127.0.0.1:1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := 0
+		client := *m.hc
+		client.Transport = backTransport(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if r.Header.Get(HeaderSession) != "session" {
+				t.Fatal("session changed")
+			}
+			status := tc.code
+			if calls > 1 {
+				status = 200
+			}
+			return &http.Response{StatusCode: status, Body: http.NoBody, Header: http.Header{}}, nil
+		})
+		m.hc = &client
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(tc.method, "/v1/internal/github", nil)
+		if !m.Forward(w, r, l.ID, "session", func() bool { return tc.current }) || calls != tc.calls || tc.calls > 1 && w.Code != 200 {
+			t.Fatalf("%+v: %d requests, HTTP %d", tc, calls, w.Code)
+		}
 	}
 }

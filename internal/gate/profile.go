@@ -43,7 +43,7 @@ func (g *Gate) serveProfile(w http.ResponseWriter, r *http.Request, id string, m
 	case id == "":
 		id = caller.ID()
 	case id != caller.ID() && !may && !g.manages(caller):
-		writeJSON(w, http.StatusForbidden, apiError{"forbidden"})
+		writeJSON(w, http.StatusForbidden, map[string]string{"code": "forbidden", "message": "Updating this profile requires its own login or an administrator. Ask an Admin in Settings to update it."})
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, MaxAvatarBytes*4/3+maxBody)

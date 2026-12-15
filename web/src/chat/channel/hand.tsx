@@ -1409,6 +1409,7 @@ export function CardKey({
   const lang = useLang();
   const qc = useQueryClient();
   const appsData = useApps().data;
+  const allGroups = canUseAll(useMe().data);
   const full = useHostAccess();
   const filesHandle = useContext(FileBrowserHandle);
   const channelRow = useListRow(channel);
@@ -1502,9 +1503,9 @@ export function CardKey({
   const fullLocation = rawDir ? `${hostName}:${rawDir}` : hostName;
   const nodeApp = c.node ? appsData?.apps?.find((a) => a.id === c.node!.id) : undefined;
   const canPickDir =
-    full &&
+    allGroups &&
     !!filesHandle &&
-    (c.node ? !!nodeApp && nodeApp.online && (!nodeApp.linkGrant || nodeApp.linkGrant.bash) : !farChannel);
+    (c.node ? !!nodeApp && nodeApp.online && (nodeApp.linkGrant?.bash ?? full) : full && !farChannel);
   const openDirPicker = () => {
     if (!canPickDir || !filesHandle) return;
     filesHandle.openWithPayload({

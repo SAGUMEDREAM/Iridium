@@ -773,27 +773,23 @@ func (s *Server) waitPersonOf(ch, member string) channel.WaitWho {
 	return who
 }
 
-// applyTurnStatus applies an inline Satori <iridium:done/>, <iridium:working/> or <at ...
-// wait="..."/> tag emitted in ch by session (none: by a person, a bot, another Iridium's agent).
-// It resolves targets against channel agents and people, sets or clears human channel need, and
-// returns the resolved WaitNote plus the agent sessions to wake for handoff: each agent it names
-// is woken, whatever its wake list, as a person's @ wakes it (docs/channels.md "唤醒"). Working
-// clears the need as done does (nobody is told) and is noted on the message.
-// Only the channel need is conditional on seq. Even an answered message keeps
-// its wait note and can hand off to another agent.
-func (s *Server) applyTurnStatus(ch, session string, seq int64, st satori.TurnStatus) (*channel.WaitNote, []string) {
+// planStatus computes recipients without changing a channel. A rejected
+// message must not clear a need or mark the current turn complete.
+func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.StatusPlan {
 	c := caller{session: session}
 	need := head(st.Need, 200)
+	var needFor []string
+	plan := relay.StatusPlan{Apply: func(seq int64) {
+		if err := s.setChannelNeedFor(ch, seq, need, needFor); err != nil {
+			s.logf("channel %s: set turn need: %v", ch, err)
+		}
+	}}
 	if need == "" {
-		if err := s.setChannelNeedFor(ch, seq, "", nil); err != nil {
-			s.logf("channel %s: clear turn status: %v", ch, err)
-		}
 		if st.Working {
-			return &channel.WaitNote{Working: true}, nil
+			plan.Wait = &channel.WaitNote{Working: true}
 		}
-		return nil, nil
+		return plan
 	}
-
 	var agents []deliver.Agent
 	if s.relay != nil {
 		allAgents, _ := s.relay.Agents(ch)
@@ -836,9 +832,6 @@ func (s *Server) applyTurnStatus(ch, session string, seq int64, st satori.TurnSt
 	allPersonMentions := buildPersonMentions(people)
 
 	var targets []channel.WaitWho
-	var needFor []string
-	var wakeAgents []string
-	hasAgent := false
 	seenTarget := map[string]bool{}
 
 	addAgent := func(a deliver.Agent) {
@@ -846,15 +839,12 @@ func (s *Server) applyTurnStatus(ch, session string, seq int64, st satori.TurnSt
 			return
 		}
 		seenTarget[a.Member] = true
-		woken := true
-		wakeAgents = append(wakeAgents, a.Session)
-		hasAgent = true
+		plan.Agents = append(plan.Agents, a.Session)
 		w := channel.WaitWho{
 			ID:     a.Member,
 			Name:   cmp.Or(a.Call, a.Session),
 			Kind:   "agent",
 			Avatar: s.AgentAvatar(a.Session),
-			Woken:  &woken,
 		}
 		if ast, err := s.ss.State(a.Session); err == nil {
 			w.Color = string(ast.Color)
@@ -895,10 +885,14 @@ func (s *Server) applyTurnStatus(ch, session string, seq int64, st satori.TurnSt
 			if !matched {
 				for _, p := range people {
 					if p.member == wt.ID || p.id == wt.ID || (p.login != "" && p.login == wt.ID) {
+						matched = true
 						addPerson(p)
 						break
 					}
 				}
+			}
+			if !matched {
+				plan.Missing = append(plan.Missing, wt.ID)
 			}
 			continue
 		}
@@ -909,15 +903,12 @@ func (s *Server) applyTurnStatus(ch, session string, seq int64, st satori.TurnSt
 		if len(found) == 0 {
 			found = deliver.Matches(allMentions, wt.Name, wt.Platform, wt.HasPlatform)
 		}
-		if len(found) == 0 {
-			// Also allow matching by login or agent session prefix.
+		if len(found) == 0 && !wt.HasPlatform {
 			for _, p := range people {
 				if strings.EqualFold(p.login, wt.Name) || strings.EqualFold(p.member, wt.Name) {
-					addPerson(p)
-					break
+					found = append(found, deliver.Mention{ID: p.member})
 				}
 			}
-			continue
 		}
 		if len(found) == 1 {
 			addMention(found[0])
@@ -935,30 +926,27 @@ func (s *Server) applyTurnStatus(ch, session string, seq int64, st satori.TurnSt
 				continue
 			}
 		}
-		for _, m := range found {
-			addMention(m)
-		}
+		plan.Missing = append(plan.Missing, wt.Name)
 	}
-
-	if len(targets) == 0 {
-		needFor = s.autoNeedRecipients(c, ch)
-		for _, m := range needFor {
+	// The final reply has no sender to retry a misspelled handoff. Tell
+	// the people following the turn and make the intended target explicit.
+	if len(plan.Missing) > 0 {
+		need = head("未能确定交接对象 "+strings.Join(plan.Missing, "、")+"。"+need, 200)
+	}
+	if len(targets) == 0 || len(plan.Missing) > 0 {
+		for _, m := range s.autoNeedRecipients(c, ch) {
 			if !seenTarget[m] {
 				seenTarget[m] = true
+				needFor = append(needFor, m)
 				targets = append(targets, s.waitPersonOf(ch, m))
 			}
 		}
 	}
-
-	humanNeed := need
-	if hasAgent && len(needFor) == 0 {
-		humanNeed = "" // A pure agent handoff clears the human need.
+	plan.Wait = &channel.WaitNote{Text: need, Targets: targets}
+	if len(plan.Agents) > 0 && len(needFor) == 0 && len(plan.Missing) == 0 {
+		need = ""
 	}
-	if err := s.setChannelNeedFor(ch, seq, humanNeed, needFor); err != nil {
-		s.logf("channel %s: set turn need: %v", ch, err)
-	}
-
-	return &channel.WaitNote{Text: need, Targets: targets}, wakeAgents
+	return plan
 }
 
 // fallbackWaitToHuman marks ch as waiting on human recipients when an agent handoff
