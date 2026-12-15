@@ -23,7 +23,7 @@ import { keepPicBitmap } from "../../piccache";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
 import { Camera, Check, ChevronLeft, Folder, Pencil, Plus, RefreshCw, Server, Shuffle, Trash2 } from "lucide-react";
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Color, KindUse, Model, NamePool, NamePoolEntry, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
@@ -38,7 +38,7 @@ import { Crop } from "../../profile";
 import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "../../hues";
 import { t, useLang } from "../../i18n";
 import { effortName, KindLine, localRoleLists, farKindsUsedQ, farRolesQ, recentKindLists, recentKindsQ, roleModel, rolesBoardAhead, RoleFace, roleTitle, useRoles } from "../../roles";
-import { cardsIn, folderName, parentOf, subfolders } from "../../rolefolders";
+import { cardsIn, folderName, folderOf, parentOf, subfolders } from "../../rolefolders";
 import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried, useList, useListRow, useSession } from "../../store";
@@ -47,7 +47,7 @@ import { agentName, AGENTS, cn, DialogPortal, fine, Logo, MenuPortal, PeerFace, 
 import { type At, choicesQ, draftDefault, draftEffort, HERE, knownModel, notePicked, pickedEffort } from "../choices";
 import { CardEffortLine, CardRunsLine, featKeys, nextPick, pickedKey, presetName, startKeys } from "../meters";
 import { addingAt, pressAdd } from "./adding";
-import { DRILL_CHIP, genericHeld } from "./generics";
+import { DRILL_BACK, DRILL_CHIP, DRILL_ON, genericHeld } from "./generics";
 import { anyOf, drawHandIdentity, handNameCandidates, hasIdentity, moreNames, nameHeld, seeded } from "./handname";
 import { farAt, farKind, farShared, wakeOn } from "./invite";
 import { defaultFirst } from "./pick";
@@ -887,8 +887,8 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const genericsOf = (c: Card) => (c.node ? (servers.find((x) => x.id === c.node!.id)?.roles ?? []) : roles).filter((r) => !r.agent);
   const namingGenerics = useMemo(() => (namingTarget ? genericsOf(namingTarget) : []), [namingTarget, servers, roles]);
   const namingHeld = useCallback((g: Role) => genericHeld(g, namingPool, otherTakenNames), [namingPool, otherTakenNames]);
-  // What the panel shows in hand: under 随机 a draw of the generic cards (the one on first; one
-  // held 已占用) and of the free names; under a folder (or 未分组), its generic cards.
+  // What the panel shows in hand: under 随机 a draw of the generic cards with a reserved name (the
+  // one on first; one held 已占用) and of the free names; under a folder (or 未分组), its generic cards.
   const naming_ = useMemo(() => {
     if (!naming) return { items: [] as NameItem[], more: false };
     if (naming.tab) {
@@ -896,13 +896,14 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       return { items: gs.map((g): NameItem => ({ key: `gen:${g.id}`, generic: g })), more: false };
     }
     const on = namingPicked?.generic;
-    const rest = namingGenerics.filter((g) => g.id !== on?.id);
+    const named = namingGenerics.filter(hasIdentity);
+    const rest = named.filter((g) => g.id !== on?.id);
     const gs = [...(on ? [on] : []), ...seeded(rest, (g) => g.id, naming.seed)].slice(0, GENERICS);
     const room = NAMES - gs.length;
     const names = handNameCandidates(namingPool, namingOwn, otherTakenNames, on ? undefined : namingNick, room, naming.seed);
     return {
       items: [...gs.map((g): NameItem => ({ key: `gen:${g.id}`, generic: g })), ...names.map((e): NameItem => ({ key: `name:${e.name}`, entry: e }))],
-      more: namingGenerics.length > GENERICS || moreNames(namingPool, namingOwn, otherTakenNames, room),
+      more: named.length > GENERICS || moreNames(namingPool, namingOwn, otherTakenNames, room),
     };
   }, [naming, namingGenerics, namingPicked, namingPool, namingOwn, otherTakenNames, namingNick]);
   const namingItems = naming_.items;
@@ -1243,14 +1244,14 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
                 } as CSSProperties}
                 className={cn(
                   "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]",
-                  phone ? "h-45 w-35 p-3" : "h-53 w-41 p-3.5",
+                  CARD_BOX[phone ? 1 : 0],
                 )}
               >
-                <span className={cn("absolute inset-x-0 top-0 bg-[color-mix(in_srgb,var(--tint)_22%,var(--paper))]", phone ? "h-12.5" : "h-[34%]")} />
-                <span className={cn("relative mb-auto grid place-items-center overflow-hidden rounded-face bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]", phone ? "size-11" : "size-13")}>
-                  {exiting.card.avatar ? <img src={exiting.card.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={exiting.card.agent} size={phone ? 24 : 28} />}
+                <span className={cn(CARD_BAND, "bg-[color-mix(in_srgb,var(--tint)_22%,var(--paper))]")} />
+                <span className={cn(FACE_RING, "grid place-items-center overflow-hidden rounded-face bg-paper text-ink", CARD_FACE[phone ? 1 : 0])}>
+                  {exiting.card.avatar ? <img src={exiting.card.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={exiting.card.agent} size={phone ? 26 : 32} />}
                 </span>
-                <span className={cn("relative block shrink-0 truncate font-semibold", phone ? "text-[14px] leading-4.5" : "text-[15px] leading-5")}>{exiting.card.name}</span>
+                <span className={cn("relative block shrink-0 truncate font-semibold", CARD_TITLE[phone ? 1 : 0])}>{exiting.card.name}</span>
               </div>
             </div>
           )}
@@ -1348,9 +1349,16 @@ function keysToComposer(ch: string) {
 
 /** A card's live GPU-composited slot on the fan wheel (transform written via rAF in syncWheel). */
 const WHEEL_SLOT = "will-change-transform";
-/** Where a picked card's name pill may be (desktop, phone): right of the face (the card's padding
- *  and the face's size) with a gap, to the card's right edge; the pill hugs its right. */
-const PILL_ROOM = ["top-11 right-2.5 left-18", "top-7 right-2 left-[61px]"] as const;
+/** One frame for a hand card and a card behind it while one is named (kumo, 2026-12-15), so the
+ *  name sits at one height in both (desktop, phone): the card; its band (its colour) the top 34%;
+ *  the face (FACE_PX) in a paper ring over the band's lower edge; the title right under the face,
+ *  the card's lines after it, none pushed down. */
+const CARD_BOX = ["h-53 w-41 p-3.5", "h-45 w-35 p-3"] as const;
+const CARD_BAND = "absolute inset-x-0 top-0 h-[34%]";
+const FACE_PX = [64, 52] as const;
+const CARD_FACE = ["mt-1.5 size-16 border-[2.5px]", "mt-1 size-13 border-2"] as const;
+const FACE_RING = "relative shrink-0 border-paper shadow-[0_0_0_0.5px_var(--edge)]";
+const CARD_TITLE = ["mt-2.5 text-[17px] leading-5.5", "mt-2 text-[14.5px] leading-4.5"] as const;
 /** Smooth visual feedback transitions (color, shadow, ring) without vertical movement. */
 const CARD_TRANS = "transition-[background-color,box-shadow,color] duration-(--dur-2) ease-(--ease-out)";
 
@@ -1392,9 +1400,9 @@ export function CardKey({
   near: () => void;
   press: (as: Card, pointer: boolean) => void;
   retune: (as: Card) => void;
-  /** The name pill pressed: the naming panel. */
+  /** The title (the name) pressed: the naming panel. */
   onPickName?: () => void;
-  /** The pill's ↻ pressed: another identity at once. */
+  /** The ↻ before the title pressed: another identity at once. */
   onReroll?: () => void;
   onBeforeRemove?: () => void;
 }) {
@@ -1595,10 +1603,11 @@ export function CardKey({
   const activeColor = pickedCard?.body.color || c.role?.color;
   const tint = cardTint(hue, activeColor);
   const lockedNick = pickedCard?.body.nick?.trim() || "";
+  const shown = (on && lockedNick) || title;
   const dotBg = activeColor ? colorVar(activeColor) : tint;
   return (
     // The card's press is a key over the whole of it, under its words (which let a pointer through
-    // to it), so the avatar disc, name pill, effort chip, and working-directory button sit cleanly above it.
+    // to it), so the avatar disc, ↻ and name, effort chip, and working-directory button sit cleanly above it.
     <>
     <div
       {...(menuItems.length > 0 ? lp : {})}
@@ -1615,9 +1624,8 @@ export function CardKey({
       style={{ "--tint": tint } as CSSProperties}
       className={cn(
         "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink select-none has-[>[data-card-pick]:focus-visible]:ring-2 has-[>[data-card-pick]:focus-visible]:ring-ink/30 [&>:not(button)]:pointer-events-none",
-        phone ? "h-45 w-35 p-3" : "h-53 w-41 p-3.5",
+        CARD_BOX[phone ? 1 : 0],
         CARD_TRANS,
-        naming && "ring-2 ring-ink/35",
         held && !on && "opacity-40",
         on
           ? "shadow-[0_6px_16px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]"
@@ -1628,7 +1636,7 @@ export function CardKey({
         type="button"
         data-card-pick=""
         aria-pressed={on}
-        aria-label={label ? `${title} · ${label}` : title}
+        aria-label={label ? `${shown} · ${label}` : shown}
         disabled={held && !on}
         onFocus={near}
         // A pointer's press leaves the keys where they were (the composer: Enter sends the cards),
@@ -1643,8 +1651,8 @@ export function CardKey({
       <span
         aria-hidden
         className={cn(
-          "absolute inset-x-0 top-0 transition-[background-color] duration-(--dur-2) ease-(--ease-out)",
-          phone ? "h-12.5" : "h-[34%]",
+          CARD_BAND,
+          "transition-[background-color] duration-(--dur-2) ease-(--ease-out)",
           on ? "bg-(--tint)" : "bg-[color-mix(in_srgb,var(--tint)_22%,var(--paper))] group-hover:bg-[color-mix(in_srgb,var(--tint)_36%,var(--paper))]",
         )}
       />
@@ -1657,67 +1665,6 @@ export function CardKey({
       >
         <Check size={phone ? 11 : 13} strokeWidth={3} />
       </span>
-      {/* The name pill, the name alone (kumo, 2026-12-15 #212 #226): its dot a ↻ in the card's
-          colour (another identity at once), the rest the naming panel. It sits right of the face
-          with a gap, never over it: the room between (PILL_ROOM) caps it, the name cut short. */}
-      {on && (
-        <div data-card-pill="" className={cn("absolute z-10 flex justify-end", PILL_ROOM[phone ? 1 : 0])}>
-          <div
-            className={cn(
-              "pointer-events-auto flex min-w-0 items-center rounded-full bg-paper/92 text-ink shadow-[0_1px_4px_rgba(0,0,0,0.14),0_0_0_0.5px_var(--edge)] backdrop-blur-xs transition-[background-color,box-shadow] duration-(--dur-1) hover:bg-paper has-focus-visible:ring-2 has-focus-visible:ring-ink/30",
-              phone ? "h-5 text-[10.5px]" : "h-6 text-[11px]",
-              naming && "bg-paper ring-1.5 ring-ink/45",
-            )}
-          >
-            <button
-              type="button"
-              data-card-reroll=""
-              aria-label={t("hand.another")}
-              title={t("hand.another")}
-              onMouseDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                onReroll?.();
-              }}
-              style={{ color: dotBg }}
-              className={cn("g-press grid h-full shrink-0 place-items-center rounded-full outline-none", phone ? "pr-0.5 pl-1.5" : "pr-1 pl-2")}
-            >
-              <RefreshCw size={phone ? 9 : 10} strokeWidth={3} aria-hidden />
-            </button>
-            <button
-              type="button"
-              data-card-name=""
-              aria-pressed={naming}
-              aria-label={lockedNick ? `${t("hand.pickName")} · ${lockedNick}` : t("hand.pickName")}
-              title={lockedNick ? `${t("hand.pickName")} · ${lockedNick}` : t("hand.pickName")}
-              onMouseDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                onPickName?.();
-              }}
-              className={cn("g-press flex h-full min-w-0 items-center rounded-full outline-none", phone ? "pr-1.5" : "pr-2")}
-            >
-              <span dir="auto" className="min-w-0 truncate font-medium">
-                {lockedNick || t("hand.pickName")}
-              </span>
-            </button>
-          </div>
-        </div>
-      )}
-      {held && !on && (
-        <span
-          data-card-held=""
-          className={cn(
-            "absolute z-10 ml-auto flex w-fit max-w-full items-center rounded-full bg-paper/92 text-ink-3 shadow-[0_1px_4px_rgba(0,0,0,0.14),0_0_0_0.5px_var(--edge)]",
-            PILL_ROOM[phone ? 1 : 0],
-            phone ? "h-5 px-1.5 text-[10.5px]" : "h-6 px-2 text-[11px]",
-          )}
-        >
-          <span dir="auto" className="min-w-0 truncate">
-            {t("hand.held", { name: c.role!.agentName! })}
-          </span>
-        </span>
-      )}
       <button
         type="button"
         data-card-avatar=""
@@ -1729,17 +1676,62 @@ export function CardKey({
           avatarInput.current?.click();
         }}
         className={cn(
-          "group/av g-press relative mb-auto grid cursor-pointer place-items-center overflow-hidden rounded-face bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)] outline-none focus-visible:ring-2 focus-visible:ring-ink/35",
-          phone ? "size-11" : "size-13",
+          FACE_RING,
+          "group/av g-press grid cursor-pointer place-items-center overflow-hidden rounded-face bg-paper text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink/35",
+          CARD_FACE[phone ? 1 : 0],
         )}
       >
-        {avatar ? <img src={avatar} alt="" draggable={false} onLoad={(e) => keepPicBitmap(e.currentTarget, avatar, phone ? 44 : 52)} className="size-full object-cover" /> : <Logo agent={c.agent} size={phone ? 24 : 28} />}
+        {avatar ? <img src={avatar} alt="" draggable={false} onLoad={(e) => keepPicBitmap(e.currentTarget, avatar, FACE_PX[phone ? 1 : 0])} className="size-full object-cover" /> : <Logo agent={c.agent} size={phone ? 26 : 32} />}
         <span aria-hidden className="absolute inset-0 grid place-items-center bg-black/38 text-white opacity-0 transition-opacity duration-(--dur-1) group-hover/av:opacity-100 group-focus-visible/av:opacity-100">
           <Camera size={phone ? 14 : 16} />
         </span>
       </button>
-      <span className={cn("relative block shrink-0 truncate font-semibold", phone ? "text-[14px] leading-4.5" : "text-[15px] leading-5")}>{title}</span>
-      <KindLine agent={c.agent} kind={agentName(c.agent)} label={label} titled={titled} logo={11} className="mt-0.5 text-[11.5px] leading-4 text-ink-3" />
+      {/* Picked, the title is the name it starts with, where a card behind it has its own (kumo,
+          2026-12-15 #275): a ↻ key in its colour before it (another identity at once), the name
+          the naming panel; its kind on the line under it. */}
+      {on && lockedNick ? (
+        <div data-card-title="" className={cn("relative flex min-w-0 shrink-0 items-center gap-1.5 font-semibold", CARD_TITLE[phone ? 1 : 0])}>
+          <button
+            type="button"
+            data-card-reroll=""
+            aria-label={t("hand.another")}
+            title={t("hand.another")}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onReroll?.();
+            }}
+            style={{ backgroundColor: dotBg }}
+            className={cn("g-press pointer-events-auto grid shrink-0 place-items-center rounded-full text-[#fff] shadow-[0_0_0_0.5px_var(--edge)] outline-none focus-visible:ring-2 focus-visible:ring-ink/35", phone ? "size-4.5" : "size-5")}
+          >
+            <RefreshCw size={phone ? 10 : 11} strokeWidth={3} aria-hidden />
+          </button>
+          <button
+            type="button"
+            data-card-name=""
+            aria-pressed={naming}
+            aria-label={`${t("hand.pickName")} · ${lockedNick}`}
+            title={`${t("hand.pickName")} · ${lockedNick}`}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onPickName?.();
+            }}
+            className="g-press pointer-events-auto -mx-1 flex min-w-0 cursor-pointer rounded-md px-1 text-left outline-none hover:g-picked focus-visible:ring-1 focus-visible:ring-ink/30"
+          >
+            <span dir="auto" className="min-w-0 truncate">{lockedNick}</span>
+          </button>
+        </div>
+      ) : (
+        <span className={cn("relative block shrink-0 truncate font-semibold", CARD_TITLE[phone ? 1 : 0])}>{title}</span>
+      )}
+      {held && !on ? (
+        <small data-card-held="" className="relative mt-0.5 block min-h-4 truncate text-[11.5px] leading-4 text-ink-3">
+          {t("hand.taken")}
+        </small>
+      ) : (
+        <KindLine agent={c.agent} kind={agentName(c.agent)} label={label} titled={(on && !!lockedNick) || titled} logo={11} className="mt-0.5 text-[11.5px] leading-4 text-ink-3" />
+      )}
       <CardRunsLine text={runsText} more={mode} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
       <CardEffortLine level={effort} levels={entry?.efforts ?? models?.efforts} name={(l) => effortName(l, entry)} set={setEffort} mark={key} small={phone} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
       {canPickDir ? (
@@ -1848,8 +1840,6 @@ function MoreCard({ phone, channel, near, hue }: { phone: boolean; channel: stri
   );
 }
 
-const DRILL_BACK = "g-press flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-fill-2 px-2.5 text-[12.5px] font-medium text-ink outline-none transition-colors hover:bg-fill-3 focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:h-9";
-
 function nameHue(name: string): number {
   let h = 2166136261;
   for (let i = 0; i < name.length; i++) {
@@ -1859,77 +1849,32 @@ function nameHue(name: string): number {
   return (h >>> 0) % 360;
 }
 
-/** A name the card being named may take, a card behind it: the name on a band of the colour its
- *  letters give; 自定 under a name added (not built in); 当前 on the one it has. */
-function NameHandCard({ entry, current, phone, onPick }: { entry: NamePoolEntry; current: boolean; phone: boolean; onPick: () => void }) {
-  const tint = cardTint(nameHue(entry.name));
-  const monogram = Array.from(entry.name.trim()).slice(0, 2).join("");
+/** A card behind the one being named (NameHandCard, GenericHandCard): the hand card's frame
+ *  (CARD_BOX, its face and title where a hand card has them, so a name taken lands in place); the
+ *  one on: its band its colour whole and ticked, as a hand card picked (kumo, 2026-12-15: no
+ *  outline, no 当前). */
+function BehindCard({ tint, on, held = false, phone, face, title, lines, ...key }: {
+  tint: string;
+  on: boolean;
+  held?: boolean;
+  phone: boolean;
+  face: ReactNode;
+  title: string;
+  lines?: ReactNode;
+} & ComponentProps<"button">) {
   return (
     <button
       type="button"
-      data-name-card={entry.name}
-      aria-pressed={current}
-      onClick={onPick}
-      style={{ "--tint": tint } as CSSProperties}
-      className={cn(
-        "group/nc g-press relative flex shrink-0 cursor-pointer flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30",
-        phone ? "h-45 w-35 p-3" : "h-53 w-41 p-3.5",
-        CARD_TRANS,
-        current
-          ? "shadow-[0_6px_16px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]"
-          : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] hover:shadow-[0_6px_16px_rgba(0,0,0,0.15),0_0_0_0.5px_var(--edge)]",
-      )}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "absolute inset-x-0 top-0 transition-[background-color] duration-(--dur-2) ease-(--ease-out)",
-          phone ? "h-12.5" : "h-[34%]",
-          current ? "bg-(--tint)" : "bg-[color-mix(in_srgb,var(--tint)_24%,var(--paper))] group-hover/nc:bg-[color-mix(in_srgb,var(--tint)_38%,var(--paper))]",
-        )}
-      />
-      <span
-        className={cn(
-          "absolute grid place-items-center rounded-full bg-[#fff] text-[#111] shadow-sm transition-[opacity,transform] duration-(--dur-2) ease-(--ease-out)",
-          phone ? "top-2 right-2 size-5" : "top-3 right-3 size-5.5",
-          current ? "scale-100 opacity-100" : "scale-75 opacity-0",
-        )}
-      >
-        <Check size={phone ? 11 : 13} strokeWidth={3} />
-      </span>
-      <span className={cn("relative mb-auto grid place-items-center overflow-hidden rounded-face bg-paper font-semibold text-ink shadow-[0_0_0_0.5px_var(--edge)]", phone ? "size-11 text-[15px]" : "size-13 text-[17px]")}>
-        {monogram}
-      </span>
-      <span className={cn("relative block shrink-0 truncate font-semibold", phone ? "text-[14px] leading-4.5" : "text-[15px] leading-5")}>{entry.name}</span>
-      <span className="relative mt-2 flex min-h-5 items-center gap-1">
-        {current && <span className="rounded-full bg-fill-2 px-1.5 py-0.5 text-[10.5px] font-medium text-ink">{t("hand.current")}</span>}
-      </span>
-    </button>
-  );
-}
-
-/** A generic role card the card being named may wear, a card behind it: its face, its reserved
- *  name (none: its label, else 通用), its label under it; on a band of its colour (none: the one
- *  its id gives). 当前 on the one on; one whose reserved name is held: 已占用, not put on. */
-function GenericHandCard({ role, current, held, phone, onPick }: { role: Role; current: boolean; held: boolean; phone: boolean; onPick: () => void }) {
-  const tint = cardTint(nameHue(role.id), role.color);
-  const own = role.agentName?.trim() ?? "";
-  const label = role.name.trim();
-  return (
-    <button
-      type="button"
-      data-generic={role.id}
-      aria-pressed={current}
+      aria-pressed={on}
       disabled={held}
-      onClick={onPick}
-      title={own && label ? `${own} · ${label}` : own || label || t("role.generic")}
+      {...key}
       style={{ "--tint": tint } as CSSProperties}
       className={cn(
         "group/nc g-press relative flex shrink-0 cursor-pointer flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30 disabled:cursor-default",
-        phone ? "h-45 w-35 p-3" : "h-53 w-41 p-3.5",
+        CARD_BOX[phone ? 1 : 0],
         CARD_TRANS,
         held && "opacity-50",
-        current
+        on
           ? "shadow-[0_6px_16px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]"
           : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] enabled:hover:shadow-[0_6px_16px_rgba(0,0,0,0.15),0_0_0_0.5px_var(--edge)]",
       )}
@@ -1937,31 +1882,77 @@ function GenericHandCard({ role, current, held, phone, onPick }: { role: Role; c
       <span
         aria-hidden
         className={cn(
-          "absolute inset-x-0 top-0 transition-[background-color] duration-(--dur-2) ease-(--ease-out)",
-          phone ? "h-12.5" : "h-[34%]",
-          current ? "bg-(--tint)" : "bg-[color-mix(in_srgb,var(--tint)_24%,var(--paper))] group-hover/nc:bg-[color-mix(in_srgb,var(--tint)_38%,var(--paper))]",
+          CARD_BAND,
+          "transition-[background-color] duration-(--dur-2) ease-(--ease-out)",
+          on ? "bg-(--tint)" : "bg-[color-mix(in_srgb,var(--tint)_22%,var(--paper))] group-hover/nc:bg-[color-mix(in_srgb,var(--tint)_36%,var(--paper))]",
         )}
       />
       <span
         className={cn(
           "absolute grid place-items-center rounded-full bg-[#fff] text-[#111] shadow-sm transition-[opacity,transform] duration-(--dur-2) ease-(--ease-out)",
           phone ? "top-2 right-2 size-5" : "top-3 right-3 size-5.5",
-          current ? "scale-100 opacity-100" : "scale-75 opacity-0",
+          on ? "scale-100 opacity-100" : "scale-75 opacity-0",
         )}
       >
         <Check size={phone ? 11 : 13} strokeWidth={3} />
       </span>
-      <RoleFace role={role} size={phone ? 44 : 52} className="mb-auto bg-paper shadow-[0_0_0_0.5px_var(--edge)]" />
-      <span data-generic-name="" dir="auto" className={cn("relative block shrink-0 truncate font-semibold", phone ? "text-[14px] leading-4.5" : "text-[15px] leading-5")}>
-        {own || label || t("role.generic")}
+      {face}
+      <span data-behind-title="" dir="auto" className={cn("relative block shrink-0 truncate font-semibold", CARD_TITLE[phone ? 1 : 0])}>
+        {title}
       </span>
-      <span className="relative mt-0.5 block min-h-4 truncate text-[11.5px] leading-4 text-ink-3">
-        {held ? <span data-generic-held="">{t("channel.nickTaken")}</span> : own && label ? <span data-generic-label="" dir="auto">{label}</span> : null}
-      </span>
-      <span className="relative mt-1.5 flex min-h-5 items-center gap-1">
-        {current && <span className="rounded-full bg-fill-2 px-1.5 py-0.5 text-[10.5px] font-medium text-ink">{t("hand.current")}</span>}
-      </span>
+      {lines}
     </button>
+  );
+}
+
+/** A name the card being named may take: the name, its face the name's first letters on the
+ *  colour its letters give. */
+function NameHandCard({ entry, current, phone, onPick }: { entry: NamePoolEntry; current: boolean; phone: boolean; onPick: () => void }) {
+  const monogram = Array.from(entry.name.trim()).slice(0, 2).join("");
+  return (
+    <BehindCard
+      data-name-card={entry.name}
+      onClick={onPick}
+      tint={cardTint(nameHue(entry.name))}
+      on={current}
+      phone={phone}
+      title={entry.name}
+      face={
+        <span className={cn(FACE_RING, "grid place-items-center overflow-hidden rounded-face bg-paper font-semibold text-ink", CARD_FACE[phone ? 1 : 0], phone ? "text-[17px]" : "text-[21px]")}>
+          {monogram}
+        </span>
+      }
+    />
+  );
+}
+
+/** A generic role card the card being named may wear: its face, its reserved name (none: its
+ *  label, else 通用), on the next line its folder in one line ("邦多利 / MyGO!!!!!"; none: its
+ *  label under a reserved name); its colour only the band's (none: the one its id gives), no code
+ *  written (kumo, 2026-12-15). One whose reserved name is held: faint, 已占用 next, not put on. */
+function GenericHandCard({ role, current, held, phone, onPick }: { role: Role; current: boolean; held: boolean; phone: boolean; onPick: () => void }) {
+  const own = role.agentName?.trim() ?? "";
+  const label = role.name.trim();
+  const folder = folderOf(role);
+  const where = folder ? folder.split("/").join(" / ") : own ? label : "";
+  const line = "relative mt-0.5 block min-h-4 shrink-0 truncate text-[11.5px] leading-4 text-ink-3";
+  return (
+    <BehindCard
+      data-generic={role.id}
+      onClick={onPick}
+      title={own || label || t("role.generic")}
+      tint={cardTint(nameHue(role.id), role.color)}
+      on={current}
+      held={held}
+      phone={phone}
+      face={<RoleFace role={role} size={FACE_PX[phone ? 1 : 0]} className={cn(FACE_RING, "bg-paper", CARD_FACE[phone ? 1 : 0])} />}
+      lines={
+        <>
+          <span data-generic-where="" dir="auto" className={line}>{where}</span>
+          {held && <span data-generic-held="" className={line}>{t("hand.taken")}</span>}
+        </>
+      }
+    />
   );
 }
 
@@ -1972,7 +1963,7 @@ function GenericHandCard({ role, current, held, phone, onPick }: { role: Role; c
 function HandNameBar({ tab, generics, onBack, onTab, onMore }: { tab: string; generics: readonly Role[]; onBack: () => void; onTab: (tab: string) => void; onMore?: () => void }) {
   const top = tab && tab !== UNGROUPED ? tab.split("/")[0]! : "";
   const tabKey = (key: string, label: string, icon?: ReactNode) => (
-    <button key={key || "-"} type="button" data-name-tab={key === UNGROUPED ? "-" : key} aria-pressed={tab === key} onClick={() => onTab(key)} className={cn(DRILL_CHIP, tab === key && "border-ink/25 bg-paper text-ink shadow-[0_1px_5px_rgba(0,0,0,0.1)]")}>
+    <button key={key || "-"} type="button" data-name-tab={key === UNGROUPED ? "-" : key} aria-pressed={tab === key} onClick={() => onTab(key)} className={tab === key ? DRILL_ON : DRILL_CHIP}>
       {icon}
       <span dir="auto" className="max-w-32 truncate">{label}</span>
     </button>
@@ -2152,7 +2143,7 @@ function HandDrillBar({
                         onPreset(next);
                         if (attach && !startKeys(choices?.attached, "effort", lang, attach, pr.id, (id) => id).fits) onAttach("");
                       }}
-                      className={cn(DRILL_CHIP, on && "border-ink/25 bg-fill-2 text-ink")}
+                      className={on ? DRILL_ON : DRILL_CHIP}
                     >
                       {presetName(pr.id, pr)}
                     </button>

@@ -9,8 +9,15 @@ import { roleCalled, RoleFace } from "../../roles";
 import { cn } from "../../ui";
 import { nameHeld } from "./handname";
 
-/** A chip under the hand (HandNameBar, HandDrillBar) and of the generic cards. */
-export const DRILL_CHIP = "g-press flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-edge bg-paper/90 px-3 text-[12.5px] font-medium text-ink-2 shadow-[0_1px_4px_rgba(0,0,0,0.06)] outline-none transition-colors hover:border-ink/20 hover:bg-paper hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:h-9";
+/** A chip under the hand (HandNameBar, HandDrillBar) and of the generic cards: paper, a hairline
+ *  edge, a small shadow; the one picked filled ink, white words, no outline; back the same paper
+ *  as the rest (kumo, 2026-12-15: no grey fill). */
+const chip = (room: string, look: string) =>
+  `g-press flex h-8 shrink-0 cursor-pointer items-center rounded-full border text-[12.5px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:h-9 ${room} ${look}`;
+const PAPER = "border-edge bg-paper/90 shadow-[0_1px_4px_rgba(0,0,0,0.06)] hover:border-ink/20 hover:bg-paper hover:text-ink";
+export const DRILL_CHIP = chip("gap-1.5 px-3", `${PAPER} text-ink-2`);
+export const DRILL_ON = chip("gap-1.5 px-3", "border-ink bg-ink text-paper shadow-[0_1px_5px_rgba(0,0,0,0.18)]");
+export const DRILL_BACK = chip("gap-1 pr-3 pl-2.5", `${PAPER} text-ink`);
 
 /** A generic card whose reserved name an agent holds now (pool), or another card picked has
  *  (taken, lower case): it cannot be put on. */
