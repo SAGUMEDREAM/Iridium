@@ -16,6 +16,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/desktop"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/irhelp"
 )
 
 // iridium computer (docs/exec.md "电脑一端"): this computer as a computer of other Iridiums, for
@@ -42,8 +43,8 @@ func computerCmd(args []string) int {
 			return computerLs(os.Stdout)
 		case "leave":
 			return computerLeave(args[1:], os.Stdout, os.Stderr)
-		case "help", "-h", "--help":
-			fmt.Print("usage:\n" + computerUsage)
+		case "help":
+			fmt.Print(irhelp.Command("computer"))
 			return 0
 		}
 	}

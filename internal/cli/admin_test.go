@@ -316,3 +316,74 @@ func TestCallSaysItsTerminal(t *testing.T) {
 		}
 	}
 }
+
+// Each admin command's -h is its help, never an argument (kumo #76): ir master -h sets no Master.
+func TestAdminHelp(t *testing.T) {
+	person, _ := daemonFor(t)
+	for _, args := range [][]string{{"master", "-h"}, {"master", "--help"}, {"public", "-h"}, {"login", "-h"}, {"login", "link", "-h"}, {"logout", "--help"}} {
+		if r := ir(args...); r.code != 0 || !strings.Contains(r.out, "ir "+args[0]) {
+			t.Errorf("ir %s: %+v", strings.Join(args, " "), r)
+		}
+	}
+	for _, args := range [][]string{{"run", "-h"}, {"github", "-h"}} {
+		if code, out, _ := runAs(person, args...); code != 0 || !strings.Contains(out, "ir "+args[0]) {
+			t.Errorf("ir %s: %d %q", strings.Join(args, " "), code, out)
+		}
+	}
+	var m api.MachineAccess
+	if _, err := person.call("GET", "/v1/internal/machines/host/access", nil, &m); err != nil || m.Master != "" {
+		t.Fatalf("a Master after ir master -h: %+v %v", m, err)
+	}
+}
+
+// ir master with no login says who it is; ir login link gives a device link for a login, said
+// plainly without the public address, never to an agent.
+func TestMasterAndLoginLink(t *testing.T) {
+	person, agent := daemonFor(t)
+	// A login here (ir login), then this terminal as the host again.
+	t.Setenv("IRIDIUM_SOCKET", person.cfg.SocketPath())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("LOCALAPPDATA", os.Getenv("XDG_STATE_HOME"))
+	var out, errs bytes.Buffer
+	if code := localLoginCmd("", &out, &errs); code != 0 {
+		t.Fatalf("ir login: %d %s", code, errs.String())
+	}
+	l, ok := keptLocal(person.cfg.SocketPath())
+	if !ok {
+		t.Fatal("no login kept")
+	}
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("LOCALAPPDATA", os.Getenv("XDG_STATE_HOME"))
+
+	link := func(e adminEnv) (int, string, string) {
+		var out, errs bytes.Buffer
+		code := loginLink(e, []string{l.Name}, &out, &errs)
+		return code, out.String(), errs.String()
+	}
+	if code, _, errs := link(agent); code != 1 || !strings.Contains(errs, "终端") {
+		t.Fatalf("by an agent: %d %q", code, errs)
+	}
+	if code, _, errs := link(person); code != 1 || !strings.Contains(errs, "没有公网地址") {
+		t.Fatalf("no public address: %d %q", code, errs)
+	}
+	if _, err := person.call("PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errs := link(person); code != 0 || !strings.Contains(out, "https://ir.example.com/_ir/join#") || !strings.Contains(out, "用一次") {
+		t.Fatalf("link: %d %q %q", code, out, errs)
+	}
+
+	if code, out, _ := runAs(person, "master"); code != 0 || !strings.Contains(out, "Master  none") || !strings.Contains(out, "ir master <login>") {
+		t.Fatalf("ir master, none: %d %q", code, out)
+	}
+	if code, _, errs := runAs(person, "master", l.Name); code != 0 {
+		t.Fatalf("ir master %s: %d %s", l.Name, code, errs)
+	}
+	var me api.Me
+	if _, err := person.call("GET", "/v1/internal/me", nil, &me); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := runAs(person, "master"); code != 0 || !strings.Contains(out, l.Name+" ("+me.Node+"/"+l.Login+")") {
+		t.Fatalf("ir master: %d %q", code, out)
+	}
+}

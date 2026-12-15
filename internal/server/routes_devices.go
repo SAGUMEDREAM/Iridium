@@ -176,6 +176,10 @@ func (s *Server) issueFor(w http.ResponseWriter, r *http.Request, req api.NewInv
 		s.forbid(w, r, errApprove)
 		return
 	}
+	if c.ownTerm { // ir login link in this Iridium's own web terminal: a way into any login
+		s.forbid(w, r, &access.Denied{What: "issuing a device link", Need: access.NeedRule, Rule: ownTermRule})
+		return
+	}
 	info, ok := s.gate().Find(req.Login)
 	own := ok && info.Kind == gate.KindPanel && c.Web() && c.Login == info.ID
 	if !own && !s.managesLogin(c, info.ID) {

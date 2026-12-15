@@ -61,6 +61,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "ir cli: for a terminal\n%s", chatUsage)
 		return 2
 	}
+	// An admin command's help (irhelp.Command): -h is never one of its arguments. ir run's and ir
+	// github's say it before the command they pass on (runCmd, githubCmd).
+	if h := irhelp.Command(args[0]); h != "" && args[0] != "run" && args[0] != "github" && irhelp.Wants(args[1:]) {
+		fmt.Fprint(stdout, h)
+		return 0
+	}
 	// ir login, ir logout: this terminal's own login at another Iridium (login.go).
 	switch args[0] {
 	case "login":

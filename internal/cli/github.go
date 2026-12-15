@@ -16,6 +16,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ghenv"
+	"github.com/kumoSleeping/iridium/internal/irhelp"
 )
 
 // ir github (docs/api.md "GitHub"): what an agent's git and gh run through, put in its environment
@@ -41,6 +42,9 @@ func githubCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	switch args[0] {
+	case "-h", "--help", "help":
+		fmt.Fprint(stdout, irhelp.Command("github"))
+		return 0
 	case "credential":
 		return githubCredential(e, args[1:], stdout, stderr)
 	case "gh":

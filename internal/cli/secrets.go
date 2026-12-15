@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/irhelp"
 	"github.com/kumoSleeping/iridium/internal/secrets"
 )
 
@@ -60,6 +61,9 @@ loop:
 			if !add(strings.TrimPrefix(a, "--secret=")) {
 				return 2
 			}
+		case a == "-h" || a == "--help":
+			fmt.Fprint(stdout, irhelp.Command("run"))
+			return 0
 		case strings.HasPrefix(a, "-"):
 			return usage()
 		default:

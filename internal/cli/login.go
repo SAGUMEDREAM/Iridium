@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/api"
 	irjoin "github.com/kumoSleeping/iridium/internal/computer/join"
 )
 
@@ -149,6 +150,13 @@ var errLoginGone = errors.New("登录已失效")
 // loginCmd is ir login <address>: this terminal logged in to that Iridium, allowed on a device
 // logged in there. For a person at a terminal: an agent's ir does not log in for anyone.
 func loginCmd(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "link" {
+		e, err := detect()
+		if err != nil {
+			return failed(stderr, "login", err)
+		}
+		return loginLink(e, args[1:], stdout, stderr)
+	}
 	as := ""
 	if len(args) >= 2 && args[len(args)-2] == "--as" {
 		as, args = args[len(args)-1], args[:len(args)-2]
@@ -419,4 +427,32 @@ func (t *loginTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		return send()
 	}
 	return resp, err
+}
+
+// loginLink is ir login link <login>: a one-time link (10 minutes) that logs one more device in
+// as login (POST internal/invites {login}; docs/web.md "签发"). It needs the public address; a
+// person at this machine's own terminal, not this Iridium's web terminal (the daemon says).
+func loginLink(e adminEnv, args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
+		fmt.Fprint(stderr, "usage: ir login link <login>\n")
+		return 2
+	}
+	if !e.tty || e.agent {
+		fmt.Fprint(stderr, "ir login link 要人在本机终端里运行\n")
+		return 1
+	}
+	var me api.Me
+	if _, err := e.call("GET", "/v1/internal/me", nil, &me); err != nil {
+		return failed(stderr, "login", err)
+	}
+	if !me.Public {
+		fmt.Fprint(stderr, "ir login link: 没有公网地址，链接用不了（先 ir public 开启）\n")
+		return 1
+	}
+	var inv api.Invite
+	if _, err := e.call("POST", "/v1/internal/invites", api.NewInvite{Login: args[0]}, &inv); err != nil {
+		return failed(stderr, "login", err)
+	}
+	fmt.Fprintf(stdout, "登录  %s\n链接  %s（%s 前有效，用一次）\n", inv.Name, inv.URL, time.UnixMilli(inv.ExpiresAt).Format("15:04"))
+	return 0
 }

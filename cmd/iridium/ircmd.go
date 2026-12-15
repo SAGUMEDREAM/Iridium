@@ -18,6 +18,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/desktop"
 	"github.com/kumoSleeping/iridium/internal/install"
+	"github.com/kumoSleeping/iridium/internal/irhelp"
 	"github.com/kumoSleeping/iridium/internal/macapp"
 )
 
@@ -62,6 +63,14 @@ func refuseAgent(cmd string) bool {
 func runtimeCmd(args []string) (int, bool) {
 	if len(args) == 0 {
 		return 0, false
+	}
+	// Its help (irhelp.Command): -h is never one of its arguments.
+	switch args[0] {
+	case "app", "start", "stop", "server", "computer", "status", "serve":
+		if irhelp.Wants(args[1:]) {
+			fmt.Print(irhelp.Command(args[0]))
+			return 0, true
+		}
 	}
 	switch args[0] {
 	case "app":

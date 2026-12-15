@@ -258,10 +258,11 @@ func (s *Server) publicReader(h http.HandlerFunc) http.HandlerFunc {
 var errPublicOffThere = &access.Denied{What: "turning the public address off", Need: access.NeedRule,
 	Rule: "not through the public address itself: from this machine or its own network"}
 
-// errPublicOwnTerm: this Iridium's own web terminal looks at its public access and changes none
-// (kumo #73).
-var errPublicOwnTerm = &access.Denied{What: "changing this Iridium's public address", Need: access.NeedRule,
-	Rule: "not from a terminal of this Iridium's own page: use a terminal outside it (ssh, this machine's own)"}
+// ownTermRule: what this Iridium's own web terminal does not do as the host (kumo #73, #76).
+const ownTermRule = "not from a terminal of this Iridium's own page: use a terminal outside it (ssh, this machine's own)"
+
+// errPublicOwnTerm: this Iridium's own web terminal looks at its public access and changes none.
+var errPublicOwnTerm = &access.Denied{What: "changing this Iridium's public address", Need: access.NeedRule, Rule: ownTermRule}
 
 // publicChange lets the host's Master and an Admin[Bash] in person change this node's public
 // access, from anywhere (Master is Admin[Bash]); never from a terminal of this Iridium's page.

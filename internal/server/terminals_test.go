@@ -552,6 +552,11 @@ func TestPublicChangedFrom(t *testing.T) {
 	if code := l.doWith("socket", "POST", "/v1/internal/public/flow", api.StartPublic{Method: "url", URL: "https://x.example"}, nil, own); code != 403 {
 		t.Fatalf("turned on from its own terminal: %d", code)
 	}
+	// Nor a device link for a login (ir login link, kumo #76); from outside it, yes.
+	if code := l.doWith("socket", "POST", "/v1/internal/invites", api.NewInvite{Login: me.Login}, &e, own); code != 403 || !strings.Contains(e.Message, "own page") {
+		t.Fatalf("a device link from its own terminal: %d %+v", code, e)
+	}
+	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Login: me.Login}, nil)
 	// Another Iridium's terminal on this machine: as any.
 	if code := l.doWith("socket", "DELETE", "/v1/internal/public", nil, nil, http.Header{HeaderTerm: {"other.example/t-1"}}); code != 409 {
 		t.Fatalf("from another's terminal: %d", code)

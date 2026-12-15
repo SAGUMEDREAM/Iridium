@@ -83,15 +83,42 @@ var adminCommands = map[string]func(adminEnv, []string, io.Writer, io.Writer) in
 	"github": githubCmd, // github.go
 }
 
+// masterCmd is ir master [<login>]: who the Master is, or that login from now on.
 func masterCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
-	if len(args) != 1 || strings.TrimSpace(args[0]) == "" {
-		fmt.Fprintln(stderr, "usage: ir master <login>")
+	if len(args) == 0 {
+		return masterShow(e, stdout, stderr)
+	}
+	if len(args) != 1 || strings.TrimSpace(args[0]) == "" || strings.HasPrefix(args[0], "-") {
+		fmt.Fprintln(stderr, "usage: ir master [<login>]")
 		return 2
 	}
 	if _, err := e.call(http.MethodPut, "/v1/internal/machines/host/master", api.SetMaster{Who: args[0]}, nil); err != nil {
 		return failed(stderr, "master", err)
 	}
 	fmt.Fprintln(stdout, args[0])
+	return 0
+}
+
+// masterShow prints the host's Master, by name and ID, and how it is changed.
+func masterShow(e adminEnv, stdout, stderr io.Writer) int {
+	var m api.MachineAccess
+	if _, err := e.call(http.MethodGet, "/v1/internal/machines/host/access", nil, &m); err != nil {
+		return failed(stderr, "master", err)
+	}
+	if m.Master == "" {
+		fmt.Fprintln(stdout, "Master  none\nset it: ir master <login>")
+		return 0
+	}
+	name := m.Master
+	var apps api.Apps
+	if _, err := e.call(http.MethodGet, "/v1/internal/apps", nil, &apps); err == nil {
+		for _, l := range apps.Logins {
+			if l.App+"/"+l.ID == m.Master {
+				name = l.Name + " (" + m.Master + ")"
+			}
+		}
+	}
+	fmt.Fprintf(stdout, "Master  %s\nchange it: ir master <login>\n", name)
 	return 0
 }
 

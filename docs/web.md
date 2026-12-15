@@ -69,6 +69,7 @@
 - 钥匙在磁盘上，那台电脑上跑的 agent 和程序也读得到，所以这种登录只放聊天用的路由（`internal/server/clichat.go` 的 `chatRoutes`：Satori 的方法和 `/v1/events`，`/v1/internal/` 里 `me`、`apps`、`agents`、`roles`、`button`、`block.*`、会话的读取和 `model`/`effort`/`mode`/`interrupt`、文件读取、频道的 `members`/`people`），别的 403 `no_permission`；不能批准别的设备，到期不能用身份验证器续期（重新 `ir login`）。没有钥匙不给登录（400 `bad_key`）。
 - `ir cli`：本机 socket 有 Iridium 就用本机的；没有或 `--server <名字>` 时用登录过的那台，几台时列出来选。`ir logout <地址>` 在那边退出并删掉本机的文件。
 - 这台自己（kumo，2026-12-07）：`ir login` 不写地址，或写这台的地址（公网地址、`local`、回环加监听端口），不走代码核对：经 socket 直接登录成这里的一个人（本机登录，`docs/node.md`“本机”），`--as <名字>` 指定是谁；设备列表里平台是“主机名 · ir”。`ir logout` 不写地址就是退出这台。
+- `ir login link <登录>`（kumo #76）：给这个登录签发一条添加设备的一次性链接（`POST internal/invites {login}`，10 分钟），打印链接和到期时间。要公网地址，没有就直接说；只能人在本机终端里跑，agent 和这台 Iridium 自己网页里的终端都不行（服务端按 `X-Iridium-Term` 拒绝）。
 
 ## 通行密钥
 

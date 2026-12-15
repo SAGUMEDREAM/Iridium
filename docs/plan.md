@@ -113,7 +113,8 @@ ir run [--secret 名,…] -- 命令 …
 ir apps [logins [应用]] | rename <应用> <新名> | rm <应用>   应用和登录；登录写 应用/登录
 ir needs | allow <id> | deny <id>   等人决定的事：应用接入、更新配对、应用变更、登录加入…
 ir invite [名字]             网页的一次性邀请链接
-ir login [地址] [--as 名字] | logout [地址]   终端里的 ir 登录一个 Iridium：别的那台由已登录的设备选中终端显示的数字后允许；不写地址是这台自己（本机登录）
+ir login [地址] [--as 名字] | login link <登录> | logout [地址]   终端里的 ir 登录一个 Iridium：别的那台由已登录的设备选中终端显示的数字后允许；不写地址是这台自己（本机登录）；link 给那个登录发添加设备的一次性链接
+ir master [登录]             不写登录：现在的本机 Master；写了：设为 Master（本机终端）
 ir pair [地址] --name 名字 --into 文件|--env 文件:变量 [--login ID]   替程序申请接入（连同登录，默认 bot），允许后 TOKEN 写进文件，不打印；不给地址是本机
 ir profile <名字> [--name 新名] [--avatar 图片] [--device computer|laptop|phone|none]
 ```
