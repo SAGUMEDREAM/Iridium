@@ -465,7 +465,6 @@ func (s *Server) nodeChannel(w http.ResponseWriter, r *http.Request, sub string)
 								d.Needs = need
 								d.NeedsFor = needFor
 								d.NeedsNames = needNames
-								d.NeedsMore = nil
 								rn.Channels[i].Data = &d
 								updated = true
 								return

@@ -1110,3 +1110,22 @@ func TestNeedPerSetter(t *testing.T) {
 		}
 	}
 }
+
+// A mark on a bound pair's login at the other node is on its login here (oneID, as the web's).
+func TestNeedOnBoundPair(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	kumo := l.addPanel("kumo")
+	here, there := l.s.personID(kumo), "othernode/kumo"
+	if err := l.s.st.PutBind(store.Bind{Here: here, Peer: "othernode", There: there, State: store.BindBound}); err != nil {
+		t.Fatal(err)
+	}
+	list := []api.Session{{ID: "c", Channel: true, Needs: "等 B", NeedsFor: []string{"x/y"}, NeedsMore: []api.ChannelNeed{{Needs: "等 kumo", NeedsFor: []string{there}}}}, {ID: "d"}}
+	got := l.s.oneNeedsFor(list)
+	if n, me := got[0].NeedOf(here); !me || n.Needs != "等 kumo" {
+		t.Fatalf("kumo's mark at the other node: %+v %v", n, me)
+	}
+	if list[0].NeedsMore[0].NeedsFor[0] != there {
+		t.Fatal("the list itself changed")
+	}
+}

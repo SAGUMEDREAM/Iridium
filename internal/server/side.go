@@ -156,7 +156,7 @@ type sideInput struct {
 }
 
 func (s *Server) sideInput() sideInput {
-	in := sideInput{nodeName: s.ownName(), list: s.m.Listed(), faces: s.facesNow(), ws: map[int64]string{}}
+	in := sideInput{nodeName: s.ownName(), list: s.oneNeedsFor(s.m.Listed()), faces: s.facesNow(), ws: map[int64]string{}}
 	in.byID = mapOf(in.list)
 	if s.far != nil {
 		in.far = s.far.FarStates()
@@ -171,6 +171,46 @@ func (s *Server) sideInput() sideInput {
 		}
 	}
 	return in
+}
+
+// oneNeedsFor is l with its channels' need targets each by the ID it is one by here (oneID: a bound
+// pair's login here, as web/src/who.ts oneID), so a person's own marks are its in the sidebar.
+// A copy where any is not.
+func (s *Server) oneNeedsFor(l []api.Session) []api.Session {
+	// one is ids by oneID; changed: one of them was not.
+	one := func(ids []string) (out []string, changed bool) {
+		out = make([]string, len(ids))
+		for i, id := range ids {
+			out[i] = s.oneID(id)
+			changed = changed || out[i] != id
+		}
+		return out, changed
+	}
+	var out []api.Session
+	for i, x := range l {
+		if x.Needs == "" {
+			continue
+		}
+		y := x
+		var changed bool
+		y.NeedsFor, changed = one(x.NeedsFor)
+		y.NeedsMore = slices.Clone(x.NeedsMore)
+		for j := range y.NeedsMore {
+			var c bool
+			y.NeedsMore[j].NeedsFor, c = one(x.NeedsMore[j].NeedsFor)
+			changed = changed || c
+		}
+		if changed {
+			if out == nil {
+				out = slices.Clone(l)
+			}
+			out[i] = y
+		}
+	}
+	if out == nil {
+		return l
+	}
+	return out
 }
 
 var working = map[api.Status]bool{api.StatusRunning: true, api.StatusCompacting: true, api.StatusStarting: true}
