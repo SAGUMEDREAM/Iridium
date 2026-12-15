@@ -2,9 +2,10 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { FileWindow } from "../src/file-window";
-import { getPhonePanelMaximized, resetPhonePanelMaximized, Sheet } from "../src/sheet";
+import { t } from "../src/i18n";
+import { getPhonePanelMaximized, resetPhonePanelMaximized, setPhonePanelMaximized, Sheet } from "../src/sheet";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -36,11 +37,10 @@ describe("mobile bottom panel maximize and restore", () => {
     window.matchMedia = origMatchMedia;
   });
 
-  test("expanding Sheet hides handle, syncs FileWindow, persists, and one downward pull on FileWindow restores both", () => {
+  function draw() {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
-
     act(() => {
       root.render(
         <Tooltip.Provider>
@@ -55,48 +55,87 @@ describe("mobile bottom panel maximize and restore", () => {
         </Tooltip.Provider>,
       );
     });
-
     const sheetEl = host.querySelector<HTMLElement>(".phone-sheet")!;
     const winEl = document.querySelector<HTMLElement>(".win")!;
-    expect(sheetEl).toBeTruthy();
-    expect(winEl).toBeTruthy();
-
-    const handle = sheetEl.querySelector<HTMLElement>("[data-phone-handle]")!;
-    const tap = () => act(() => {
+    const done = () => {
+      act(() => root.unmount());
+      host.remove();
+    };
+    return { sheetEl, winEl, done };
+  }
+  const tap = (handle: HTMLElement) =>
+    act(() => {
       handle.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
     });
-    tap();
+
+  test("the grip double-tapped makes every panel as tall as the window, stays there, and double-tapped again puts them back (kumo #280)", () => {
+    const { sheetEl, winEl, done } = draw();
+    const handle = () => sheetEl.querySelector<HTMLElement>("[data-phone-handle]")!;
+    tap(handle());
     expect(getPhonePanelMaximized()).toBe(false);
-    tap();
+    tap(handle());
     expect(getPhonePanelMaximized()).toBe(true);
     expect(localStorage.getItem("sheetMax.phone")).toBe("1");
     for (const panel of [sheetEl, winEl]) {
       expect(panel.hasAttribute("data-maximized")).toBe(true);
-      expect(panel.querySelector("[data-phone-handle]")).toBeNull();
-    }
-    expect(winEl.querySelector("[data-window-close]")).toBeTruthy();
-
-    function pull(target: HTMLElement) {
-      act(() => {
-        const point = (clientY: number) => ({ clientX: 100, clientY });
-        target.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [point(10) as Touch] }));
-        target.dispatchEvent(new TouchEvent("touchend", { bubbles: true, changedTouches: [point(150) as Touch] }));
-      });
-    }
-    const content = winEl.querySelector<HTMLElement>("[data-content]")!;
-    content.scrollTop = 80;
-    pull(content);
-    expect(getPhonePanelMaximized()).toBe(true);
-    content.scrollTop = 0;
-    pull(content);
-    expect(getPhonePanelMaximized()).toBe(false);
-    expect(localStorage.getItem("sheetMax.phone")).toBeNull();
-    for (const panel of [sheetEl, winEl]) {
-      expect(panel.hasAttribute("data-maximized")).toBe(false);
       expect(panel.querySelector("[data-phone-handle]")).toBeTruthy();
     }
+    expect(handle().getAttribute("aria-label")).toBe(t("panel.restore"));
+    expect(winEl.querySelector("[data-window-close]")).toBeTruthy();
+    // The window's grip too.
+    const winHandle = winEl.querySelector<HTMLElement>("[data-phone-handle]")!;
+    tap(winHandle);
+    tap(winHandle);
+    expect(getPhonePanelMaximized()).toBe(false);
+    expect(localStorage.getItem("sheetMax.phone")).toBeNull();
+    for (const panel of [sheetEl, winEl]) expect(panel.hasAttribute("data-maximized")).toBe(false);
+    done();
+  });
 
-    act(() => root.unmount());
-    host.remove();
+  test("as tall as the window, its grip dragged down by a finger or a mouse sizes it and puts it back; let go near the top, it stays", () => {
+    const { sheetEl, winEl, done } = draw();
+    act(() => setPhonePanelMaximized(true));
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    for (const el of [sheetEl, winEl]) {
+      Object.defineProperty(el, "offsetHeight", { configurable: true, value: 800 });
+      el.getBoundingClientRect = () => ({ top: 0, bottom: 800, left: 0, right: 390, width: 390, height: 800, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    }
+    const mouse = (type: string, target: EventTarget, y: number) =>
+      act(() => {
+        target.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { pointerType: "mouse", button: 0, clientX: 180, clientY: y }));
+      });
+    const finger = (type: string, target: EventTarget, y: number) =>
+      act(() => {
+        const p = { clientX: 180, clientY: y } as Touch;
+        target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === "touchend" ? [] : [p], changedTouches: [p] }));
+      });
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => (cb(16), 1));
+    try {
+      // A little way down and let go: still as tall as the window.
+      const grip = sheetEl.querySelector<HTMLElement>("[data-phone-handle]")!;
+      mouse("pointerdown", grip, 10);
+      mouse("pointermove", window, 20);
+      mouse("pointerup", window, 20);
+      expect(getPhonePanelMaximized()).toBe(true);
+      // The sheet's grip dragged down by a mouse: back to a height of its own.
+      mouse("pointerdown", grip, 10);
+      mouse("pointermove", window, 120);
+      mouse("pointermove", window, 400);
+      mouse("pointerup", window, 400);
+      expect(getPhonePanelMaximized()).toBe(false);
+      expect(Number(localStorage.getItem("sheetH.phone"))).toBeCloseTo(410 / 800, 2);
+
+      // The window's grip dragged down by a finger, the same.
+      act(() => setPhonePanelMaximized(true));
+      const winGrip = winEl.querySelector<HTMLElement>("[data-phone-handle]")!;
+      finger("touchstart", winGrip, 10);
+      finger("touchmove", winGrip, 120);
+      finger("touchmove", winGrip, 250);
+      finger("touchend", winGrip, 250);
+      expect(getPhonePanelMaximized()).toBe(false);
+    } finally {
+      rafSpy.mockRestore();
+      done();
+    }
   });
 });

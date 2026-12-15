@@ -77,6 +77,7 @@ export const zh = {
   "nav.home": "返回首页",
   "nav.close": "关闭",
   "panel.expand": "放大",
+  "panel.restore": "还原",
   "nav.sidebar": "会话列表",
   "nav.me": "设置",
   "nav.shut": "收起侧边栏",

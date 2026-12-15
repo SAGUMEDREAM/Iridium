@@ -16,6 +16,7 @@ import { openUsage, useRoute, type Route } from "./route";
 import { useList } from "./store";
 import { hideTerm, openTermAt, useTermOpen } from "./tty/open";
 import { cn, IconKey, PHONE, useMedia, usePresence, useSure } from "./ui";
+import { fingersUp, wheelBegan } from "./wheelway";
 
 export const SWIPE_CLOSE_PX = 36;
 const DRAG_SLOP_PX = 6;
@@ -183,6 +184,29 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
   winRef.current = topOpen;
   const sheetRef = useRef({ open: sheetOpen, view: sheetView, toggle: onSheet, close: onCloseSheet });
   sheetRef.current = { open: sheetOpen, view: sheetView, toggle: onSheet, close: onCloseSheet };
+
+  // On a computer (kumo #277): two fingers pushed up or pulled down over the dock while the sheet
+  // is out (or a wheel turned either way), as far as a finger's swipe, do what that swipe does.
+  // Not the gesture that brought the sheet out from the composer here, still going by its momentum.
+  const openedAt = useRef(-Infinity);
+  useEffect(() => {
+    if (sheetOpen) openedAt.current = performance.now();
+  }, [sheetOpen]);
+  const spun = useRef({ began: -1, up: 0, done: false });
+  const onWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const n = e.nativeEvent;
+    const sheet = sheetRef.current;
+    if (winRef.current || !sheet.open || !sheet.toggle || n.ctrlKey || wheelBegan() <= openedAt.current) return;
+    const s = spun.current;
+    if (s.began !== wheelBegan()) Object.assign(s, { began: wheelBegan(), up: 0, done: false });
+    if (s.done) return;
+    s.up += fingersUp(n);
+    if (Math.abs(s.up) < SWIPE_CLOSE_PX) return;
+    s.done = true;
+    // Up: from Inbox to the Sessions list, from the list away; down: away.
+    if (s.up > 0) sheet.toggle();
+    else (sheet.close ?? sheet.toggle)();
+  };
 
   // Clean up any active drag listeners and post-drag timers if the capsule unmounts.
   const dragCleanup = useRef<(() => void) | null>(null);
@@ -548,6 +572,7 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
       data-dock-steady={steady ? "" : undefined}
       inert={!wantOpen || undefined}
       onPointerDown={onPointerDown}
+      onWheel={onWheel}
       className={cn(
         "mobile-capsule float fixed flex items-stretch overflow-hidden bg-paper text-sm text-ink select-none touch-pan-x [-webkit-touch-callout:none]",
         inWindow ? "z-55" : "z-45",

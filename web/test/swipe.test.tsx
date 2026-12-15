@@ -298,4 +298,119 @@ describe("mobile SwipeRow integration", () => {
 
     unmount();
   });
+
+  // On a computer in the portrait layout (kumo #277): a mouse drag and a touchpad's two fingers.
+  describe("on a computer", () => {
+    const realMatrix = (globalThis as { DOMMatrixReadOnly?: unknown }).DOMMatrixReadOnly;
+    beforeEach(() => {
+      // jsdom has no DOMMatrix: a row's translate3d read back as a matrix's m41.
+      (globalThis as { DOMMatrixReadOnly?: unknown }).DOMMatrixReadOnly = class {
+        m41: number;
+        constructor(t: string) {
+          this.m41 = Number(/translate3d\((-?[\d.]+)px/.exec(t)?.[1] ?? 0);
+        }
+      };
+    });
+    afterEach(() => {
+      (globalThis as { DOMMatrixReadOnly?: unknown }).DOMMatrixReadOnly = realMatrix;
+      vi.useRealTimers();
+    });
+    const rowOf = (host: HTMLElement) => {
+      const row = host.querySelector<HTMLElement>("[data-swipe-row]")!;
+      Object.defineProperty(row.querySelector("[data-swipe-actions]")!, "offsetWidth", { configurable: true, value: 150 });
+      return row;
+    };
+    const mouse = (row: HTMLElement, name: string, x: number, y = 20) =>
+      row.dispatchEvent(new PointerEvent(name, { bubbles: true, cancelable: true, pointerId: 1, pointerType: "mouse", isPrimary: true, button: 0, clientX: x, clientY: y }));
+    const dragStart = (row: HTMLElement, x: number, y = 20) => {
+      const target = row.querySelector('[role="treeitem"]')!;
+      const e = Object.assign(new Event("dragstart", { bubbles: true, cancelable: true }), { clientX: x, clientY: y, dataTransfer: { setData() {}, effectAllowed: "" } });
+      act(() => void target.dispatchEvent(e));
+      return e.defaultPrevented;
+    };
+
+    test("a mouse dragged left opens the row and right puts it back; the click after a drag opens nothing; a click still opens the row", () => {
+      const onSelect = vi.fn();
+      const { host, unmount } = renderSidebar(true, [ses("s1")], onSelect);
+      const row = rowOf(host);
+      act(() => {
+        mouse(row, "pointerdown", 200);
+        mouse(row, "pointermove", 196);
+      });
+      // The row's own drag (to another place) starts a few px in: across, it is the swipe's.
+      expect(dragStart(row, 196)).toBe(true);
+      act(() => {
+        mouse(row, "pointermove", 120);
+        mouse(row, "pointermove", 70);
+      });
+      expect(document.documentElement.style.userSelect).toBe("none");
+      act(() => void mouse(row, "pointerup", 70));
+      expect(row.hasAttribute("data-swipe-open")).toBe(true);
+      expect(document.documentElement.style.userSelect).toBe("");
+      act(() => row.querySelector<HTMLElement>('[role="treeitem"]')!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
+      expect(onSelect).not.toHaveBeenCalled();
+      act(() => {
+        mouse(row, "pointerdown", 70);
+        mouse(row, "pointermove", 80);
+        mouse(row, "pointermove", 200);
+        mouse(row, "pointerup", 200);
+      });
+      expect(row.hasAttribute("data-swipe-open")).toBe(false);
+      // A click with no drag opens the row.
+      act(() => {
+        mouse(row, "pointerdown", 100);
+        mouse(row, "pointerup", 100);
+        row.querySelector<HTMLElement>('[role="treeitem"]')!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      });
+      expect(onSelect).toHaveBeenCalledWith("s1");
+      unmount();
+    });
+
+    test("a mouse dragged down a row moves it to another place, as before: the swipe gives way", () => {
+      const { host, unmount } = renderSidebar(true, [ses("s1")]);
+      const row = rowOf(host);
+      act(() => {
+        mouse(row, "pointerdown", 200, 20);
+        mouse(row, "pointermove", 199, 25);
+      });
+      expect(dragStart(row, 199, 25)).toBe(false);
+      expect(row.hasAttribute("data-swipe-open")).toBe(false);
+      unmount();
+    });
+
+    test("two fingers across a row open it and back across put it back; up or down they scroll the list", () => {
+      vi.useFakeTimers();
+      const { host, unmount } = renderSidebar(true, [ses("s1")]);
+      const row = rowOf(host);
+      const wheel = (dx: number, dy: number) => {
+        const e = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: dx, deltaY: dy });
+        act(() => void row.dispatchEvent(e));
+        return e.defaultPrevented;
+      };
+      // Up or down: the list's.
+      expect(wheel(2, 30)).toBe(false);
+      expect(wheel(0, 30)).toBe(false);
+      act(() => void vi.advanceTimersByTime(400));
+      expect(row.hasAttribute("data-swipe-open")).toBe(false);
+      // A pause, then across, past half of the keys' width: open once they stop.
+      vi.setSystemTime(Date.now() + 1000);
+      expect(wheel(30, 2)).toBe(true);
+      wheel(30, 0);
+      wheel(30, 0);
+      act(() => void vi.advanceTimersByTime(400));
+      expect(row.hasAttribute("data-swipe-open")).toBe(true);
+      // Back the other way: put back.
+      vi.setSystemTime(Date.now() + 1000);
+      wheel(-60, 0);
+      wheel(-60, 0);
+      act(() => void vi.advanceTimersByTime(400));
+      expect(row.hasAttribute("data-swipe-open")).toBe(false);
+      // Across, less than half: back as it was.
+      vi.setSystemTime(Date.now() + 1000);
+      wheel(40, 0);
+      act(() => void vi.advanceTimersByTime(400));
+      expect(row.hasAttribute("data-swipe-open")).toBe(false);
+      unmount();
+    });
+  });
 });

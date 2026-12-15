@@ -1,8 +1,12 @@
 // A mobile session row tracks horizontal touch movement. Vertical panning
 // and pinch zoom remain native. Only settling after release is animated.
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+// On a computer in the portrait layout (kumo #277) a mouse dragged across the row moves it as a
+// finger does, and a touchpad's two fingers across it (the wheel's deltaX): left reveals, right
+// puts back; let go (the fingers lifted, their momentum spent), it settles as a finger's does.
+import { useEffect, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { t } from "./i18n";
 import { reduced } from "./motion";
+import { fingersLeft, WHEEL_PAUSE } from "./wheelway";
 
 export type SwipeTone = "done" | "read" | "pin" | "archive" | "restore";
 
@@ -83,7 +87,21 @@ export function resetSwipe() {
   unbind();
 }
 
-type Drag = { id: number; x: number; y: number; last: number; time: number; speed: number; start: number; width: number; moving: boolean };
+type Drag = { id: number; x: number; y: number; at: { x: number; y: number }; mouse: boolean; last: number; time: number; speed: number; start: number; width: number; moving: boolean };
+
+/** No words chosen while a mouse drags a row. */
+function noSelect(on: boolean) {
+  const s = document.documentElement.style;
+  s.userSelect = on ? "none" : "";
+  s.setProperty("-webkit-user-select", on ? "none" : "");
+  if (on) getSelection()?.removeAllRanges();
+}
+
+/** Where a row stands now, px moved left (a settling glide caught where it is). */
+function offsetOf(track: HTMLElement) {
+  const transform = getComputedStyle(track).transform;
+  return transform && transform !== "none" ? -new DOMMatrixReadOnly(transform).m41 : 0;
+}
 
 export function SwipeRow({
   flip,
@@ -107,6 +125,8 @@ export function SwipeRow({
   const drag = useRef<Drag | null>(null);
   const handle = useRef<SwipeHandle | null>(null);
   const suppress = useRef(false);
+  const swipeStart = useRef(onSwipeStart);
+  swipeStart.current = onSwipeStart;
 
   function translate(offset: number, animate = false) {
     const track = contentRef.current;
@@ -116,6 +136,7 @@ export function SwipeRow({
   }
 
   function settle(next: boolean, instant = false) {
+    if (drag.current?.mouse && drag.current.moving) noSelect(false);
     drag.current = null;
     const h = handle.current;
     if (h) next ? claim(h) : release(h);
@@ -134,6 +155,37 @@ export function SwipeRow({
       if (drag.current?.moving && event.cancelable && event.touches.length === 1) event.preventDefault();
     };
     box.addEventListener("touchmove", moving, { passive: false });
+    // A touchpad's two fingers across the row (or a wheel turned sideways): the row follows them
+    // and settles once they stop. Up or down, the list scrolls as ever: a gesture is the row's
+    // only if it went more across than up or down.
+    let spin: { t: number; across: boolean | null; at: number; width: number } | null = null;
+    let stop = 0;
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || drag.current) return;
+      if (!spin || e.timeStamp - spin.t > WHEEL_PAUSE) spin = { t: e.timeStamp, across: null, at: 0, width: 0 };
+      spin.t = e.timeStamp;
+      if (spin.across === null) {
+        if (!e.deltaX && !e.deltaY) return;
+        spin.across = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+        if (!spin.across) return;
+        spin.width = panel.offsetWidth;
+        if (!spin.width) return void (spin.across = false);
+        spin.at = offsetOf(contentRef.current!);
+        swipeStart.current();
+        if (handle.current) claim(handle.current);
+      }
+      if (!spin.across) return;
+      if (e.cancelable) e.preventDefault();
+      spin.at = Math.max(0, Math.min(spin.width, spin.at + fingersLeft(e)));
+      translate(spin.at);
+      clearTimeout(stop);
+      const s = spin;
+      stop = window.setTimeout(() => {
+        if (spin === s) spin = null;
+        settle(s.at >= s.width / 2);
+      }, WHEEL_PAUSE);
+    };
+    box.addEventListener("wheel", wheel, { passive: false });
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
       if (openRef.current && !drag.current) translate(panel.offsetWidth);
     });
@@ -141,6 +193,9 @@ export function SwipeRow({
     return () => {
       observer?.disconnect();
       box.removeEventListener("touchmove", moving);
+      box.removeEventListener("wheel", wheel);
+      clearTimeout(stop);
+      if (drag.current?.mouse && drag.current.moving) noSelect(false);
       release(h);
       handle.current = null;
     };
@@ -149,20 +204,21 @@ export function SwipeRow({
   function down(e: ReactPointerEvent<HTMLDivElement>) {
     if (!e.isPrimary) return;
     suppress.current = false;
-    if (e.pointerType === "mouse" || e.button !== 0) return;
+    if (e.button !== 0) return;
     const width = panelRef.current!.offsetWidth;
     if (!width) return;
-    const transform = getComputedStyle(contentRef.current!).transform;
-    const start = transform && transform !== "none" ? -new DOMMatrixReadOnly(transform).m41 : 0;
+    const start = offsetOf(contentRef.current!);
     // Interrupt a settling transition at its actual position.
     translate(start);
-    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, last: e.clientX, time: e.timeStamp, speed: 0, start, width, moving: false };
+    const at = { x: e.clientX, y: e.clientY };
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, at, mouse: e.pointerType === "mouse", last: e.clientX, time: e.timeStamp, speed: 0, start, width, moving: false };
   }
 
   function move(e: ReactPointerEvent<HTMLDivElement>) {
     const d = drag.current;
     if (!d || e.pointerId !== d.id) return;
     const dx = d.x - e.clientX;
+    d.at = { x: e.clientX, y: e.clientY };
     if (!d.moving) {
       if (Math.max(Math.abs(dx), Math.abs(d.y - e.clientY)) < 7) return;
       if (Math.abs(dx) <= Math.abs(d.y - e.clientY) || (dx < 0 && !d.start)) return settle(openRef.current);
@@ -172,12 +228,25 @@ export function SwipeRow({
       d.moving = suppress.current = true;
       if (handle.current) claim(handle.current);
       e.currentTarget.setPointerCapture?.(d.id);
+      if (d.mouse) noSelect(true);
     }
     const dt = e.timeStamp - d.time;
     if (dt > 0) d.speed = (d.last - e.clientX) / dt;
     d.last = e.clientX;
     d.time = e.timeStamp;
     translate(Math.max(0, Math.min(d.width, d.start + dx)));
+  }
+
+  // A row a mouse drags to another place (sidebar.tsx, reorder.ts) starts that drag a few px in:
+  // gone more across than down by then, it is this swipe's instead (no row moved, no drop line).
+  function dragStart(e: ReactDragEvent<HTMLDivElement>) {
+    const d = drag.current;
+    if (!d?.mouse) return;
+    // Where the pointer is now: Chromium's dragstart tells where it was pressed.
+    const dx = d.x - d.at.x;
+    if (Math.abs(dx) <= Math.abs(d.y - d.at.y) || (dx < 0 && !d.start)) return void (drag.current = null);
+    e.preventDefault();
+    e.stopPropagation();
   }
 
   function end(e: ReactPointerEvent<HTMLDivElement>) {
@@ -199,6 +268,7 @@ export function SwipeRow({
       onPointerMove={move}
       onPointerUp={end}
       onPointerCancel={end}
+      onDragStartCapture={dragStart}
       onClickCapture={(e) => {
         if (!suppress.current || !e.detail) return;
         suppress.current = false;

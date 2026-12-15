@@ -99,3 +99,47 @@ test("from the box while it is empty, a mouse dragged up brings it: no words to 
   expect(setOpen).toHaveBeenCalledWith(true, 300);
   done();
 });
+
+// Out (kumo #277): two fingers pulled down over its grip and head put it away, as a finger's swipe
+// down on the dock does; not the gesture that brought it out, still going by its momentum.
+test("out, two fingers pulled down over its head put it away; pushed up, or over what it holds, nothing", () => {
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  const setOpen = vi.fn();
+  // The gesture that brings it out begins before it is out (its clock: performance.now()).
+  let t = 100_000;
+  const now = vi.spyOn(performance, "now").mockReturnValue(t + 1060);
+  const spin = (el: Element, dy: number, y: number, gap = 16) =>
+    act(() => {
+      const e = new WheelEvent("wheel", { deltaY: dy, bubbles: true });
+      Object.defineProperties(e, { timeStamp: { value: (t += gap) }, clientX: { value: 200 }, clientY: { value: y } });
+      el.dispatchEvent(e);
+    });
+  spin(document.body, 30, 600, 1000);
+  act(() =>
+    root.render(
+      <Sheet open setOpen={setOpen} size="half" name="t" from={() => true} label="s" onHeight={() => {}}>
+        <div className="list">list</div>
+      </Sheet>,
+    ),
+  );
+  const panel = box.querySelector<HTMLElement>("[role=region]")!;
+  const list = box.querySelector<HTMLElement>(".list")!;
+  // Its momentum, then the same fingers turned back: the gesture that brought it out.
+  for (let i = 0; i < 8; i++) spin(panel, -20, 10);
+  expect(setOpen).not.toHaveBeenCalled();
+  // A new gesture: pushed up over the head, nothing.
+  spin(panel, 80, 10, 400);
+  expect(setOpen).not.toHaveBeenCalled();
+  // Pulled down over what it holds, below its head: the list's.
+  spin(list, -80, 300, 400);
+  expect(setOpen).not.toHaveBeenCalled();
+  // Pulled down over its head: away.
+  spin(panel, -20, 10, 400);
+  spin(panel, -25, 10);
+  expect(setOpen).toHaveBeenCalledWith(false, 200);
+  now.mockRestore();
+  act(() => root.unmount());
+  box.remove();
+});
