@@ -1,24 +1,23 @@
-// Subtle translucent picked-card chips above the empty-channel composer (kumo, 2026-12-14):
-// whisper-soft at rest (若隐若现), crystallizing on hover/focus; click the name to rename inline,
-// click the colour dot to open the shared ColorDots + colour wheel popover.
+// Picked cards above the composer. The dot edits the colour, the name edits the nickname.
 import { Popover } from "@base-ui/react/popover";
-import { useState, type CSSProperties } from "react";
+import { useState } from "react";
 import type { Color } from "../../api/types.gen";
-import { ColorDots, colorVar } from "../../colors";
+import { ColorDots } from "../../colors";
+import { BRAND, CARD_GAP, cardTint, useHueNumbers } from "../../hues";
 import { t } from "../../i18n";
 import { toast } from "../../toast";
-import { cn, PopSurface } from "../../ui";
+import { cn, PHONE, PopSurface, useMedia } from "../../ui";
 import type { Card } from "./hand";
 import { validNick } from "./lib";
 import { repick } from "./picks";
 
-function PickChip({ channel, card }: { channel: string; card: Card }) {
+function PickChip({ channel, card, hue }: { channel: string; card: Card; hue: number }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [colorOpen, setColorOpen] = useState(false);
   const nick = card.body.nick ?? "";
   const color = card.body.color || card.role?.color;
-  const dotBg = color ? colorVar(color) : "var(--ink-4)";
+  const tint = cardTint(hue, color);
 
   const startEdit = () => {
     setDraft(nick);
@@ -51,9 +50,10 @@ function PickChip({ channel, card }: { channel: string; card: Card }) {
     <div
       data-hand-chip={card.key}
       data-active={active || undefined}
+      style={{ backgroundColor: `color-mix(in srgb, ${tint} 22%, var(--paper))` }}
       className={cn(
-        "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-ink/[0.035] pr-2.5 pl-1.5 text-[12px] text-ink-2 transition-[opacity,background-color,box-shadow,color] duration-(--dur-2) ease-(--ease-out)",
-        active ? "g-picked text-ink opacity-100" : "opacity-60 hover:g-picked hover:text-ink hover:opacity-100 focus-within:g-picked focus-within:text-ink focus-within:opacity-100",
+        "inline-flex h-7 max-w-full shrink-0 items-center gap-1.5 rounded-full pr-2.5 pl-1.5 text-[12px] text-ink-2 transition-[background-color,box-shadow,color] duration-(--dur-2) ease-(--ease-out)",
+        active ? "g-picked" : "hover:g-picked focus-within:g-picked",
       )}
     >
       <Popover.Root open={colorOpen} onOpenChange={setColorOpen}>
@@ -64,14 +64,14 @@ function PickChip({ channel, card }: { channel: string; card: Card }) {
           title={t("hand.pickColor")}
           className="g-press grid size-4.5 shrink-0 cursor-pointer place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
         >
-          <span className="size-2.5 rounded-full ring-1 ring-black/15 dark:ring-white/20" style={{ background: dotBg } as CSSProperties} />
+          <span className="size-2.5 rounded-full ring-1 ring-black/15 dark:ring-white/20" style={{ background: tint }} />
         </Popover.Trigger>
         <PopSurface side="top" align="start" sideOffset={8} className="p-2">
           <ColorDots value={color} onChange={setColor} />
         </PopSurface>
       </Popover.Root>
-      <span className="max-w-24 truncate text-ink-3">{card.name}</span>
-      <span aria-hidden className="text-[11px] text-ink-4">
+      <span className="max-w-24 truncate text-ink-2">{card.name}</span>
+      <span aria-hidden className="text-[11px] text-ink-2">
         →
       </span>
       {editing ? (
@@ -111,13 +111,18 @@ function PickChip({ channel, card }: { channel: string; card: Card }) {
   );
 }
 
-/** Whisper-soft picked-card bar sitting directly above the empty-channel composer. */
+/** On phones, keep the composer in place as more cards are picked. */
 export function HandPickChips({ channel, cards }: { channel: string; cards: readonly Card[] }) {
+  const phone = useMedia(PHONE);
+  const hues = useHueNumbers(cards.map((c) => [c.key, c.avatar, BRAND[c.agent]]), CARD_GAP);
   if (!cards.length) return null;
   return (
-    <div data-hand-picks="" className="mb-1.5 flex flex-wrap items-center gap-1.5 px-2">
+    <div
+      data-hand-picks=""
+      className={cn("flex min-w-0 items-center gap-1.5 px-2", phone ? "no-bar -mt-1 mb-0.5 touch-pan-x overflow-x-auto overscroll-x-contain py-1" : "mb-1.5 flex-wrap")}
+    >
       {cards.map((c) => (
-        <PickChip key={c.key} channel={channel} card={c} />
+        <PickChip key={c.key} channel={channel} card={c} hue={hues.get(c.key) ?? 250} />
       ))}
     </div>
   );

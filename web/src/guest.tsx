@@ -645,9 +645,7 @@ export function LinkGroupPicker({
   const key = useRef<HTMLButtonElement>(null);
 
   const pickedIds = picked.map((g) => `g:${g}`);
-  const names = options.filter((o) => pickedIds.includes(o.id)).map((o) => o.name);
-  const summary = all ? t("link.groupsAll") : names.length ? names.join("  ") : t("link.groupsNone");
-  const muted = !all && !names.length;
+  const selected = options.filter((o) => pickedIds.includes(o.id));
 
   const flip = (id: string) => {
     setDraftAll(false);
@@ -669,7 +667,16 @@ export function LinkGroupPicker({
         render={
           <button ref={key} type="button" aria-label={t("link.groups")} className={cn(FIELD_LINE, "data-popup-open:g-picked-row")}>
             <span className="min-w-0 max-w-[60%] shrink-0 truncate text-sm">{t("link.groups")}</span>
-            <span className={cn("min-w-0 flex-1 truncate text-right text-sm", muted ? "text-ink-3" : "text-ink-2")}>{summary}</span>
+            <span className={cn("no-bar flex min-w-0 flex-1 items-center justify-end-safe gap-4 overflow-x-auto whitespace-nowrap text-sm", all || selected.length ? "text-ink-2" : "text-ink-3")}>
+              {all ? t("link.groupsAll") : selected.length ? (
+                selected.map((o) => (
+                  <span key={o.id} className={cn("flex shrink-0 items-center gap-1.5", o.gone && "text-ink-3")}>
+                    {o.face}
+                    {o.name}
+                  </span>
+                ))
+              ) : t("link.groupsNone")}
+            </span>
             <ChevronRight size={15} className="shrink-0 text-ink-4" />
           </button>
         }
