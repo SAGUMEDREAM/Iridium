@@ -6,3 +6,5 @@ package desktop
 func showLights(uintptr, int) {}
 
 func placeLights(uintptr, float64, bool) {}
+
+func lightsSpan(uintptr) float32 { return 0 }
