@@ -454,6 +454,11 @@ func (g *rig) notice(id, turn string, n session.Notice) {
 	n.Session, n.Turn = id, turn
 	g.r.Notice(n)
 	g.r.Settled(3 * time.Second)
+	// What the notice queued for its turns (answers) is done too: an agent's next notice comes
+	// after, as a real one's does.
+	for deadline := time.Now().Add(3 * time.Second); g.r.Answering(id) && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
 }
 
 // wait waits till ok, at most 3 s.

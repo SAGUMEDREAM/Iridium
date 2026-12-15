@@ -138,7 +138,7 @@ func (r *Relay) handle(n session.Notice) {
 		delete(r.held, n.Session)
 		r.origin[n.Session] = n.From
 		r.mu.Unlock()
-		r.resetTurnMarks(n.Session)
+		r.beginTurnMarks(n.Session, n.Turn)
 		r.rest(n.Session, origin)
 		// Told the turn began first: the calls of before this process it does not answer are
 		// closed before this turn's first message is made.

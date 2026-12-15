@@ -151,7 +151,15 @@ func (r *Relay) stretch(m channel.Message, turn string) channel.Message {
 // explicitly mark the channel status (need="" or need="...") is sent back once to mark it.
 func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 	done := map[string]bool{}
-	marked, passed, usedTool := r.takeTurnMarks(id)
+	// The marks of the turn that took them (a call kept from before has none).
+	turn := ""
+	for _, c := range over {
+		if c.Turn != "" {
+			turn = c.Turn
+			break
+		}
+	}
+	marked, passed, usedTool := r.takeTurnMarks(id, turn)
 	// Stopped by someone: said so, by whom, not as a silence (kumo, 2026-11-28).
 	var by any
 	stopped := false

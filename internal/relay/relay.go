@@ -209,9 +209,12 @@ type Relay struct {
 	// <iridium:working/> or <at ... wait="..."/>) is sent back once to mark it before stopping.
 	RequireTurnMark bool
 	markMu          sync.Mutex
-	marked          map[string]map[string]bool // session -> channel marked during current turn
-	passedOn        map[string]map[string]bool // session -> channel handed off to another agent
-	usedTool        map[string]bool            // session called at least one tool during current turn
+	// marked, passedOn, usedTool are by "session\x00turn" (markKey): a turn's end, closed behind
+	// the next turn's first notices (answers), takes its own marks, never the next one's.
+	marked   map[string]map[string]bool // channels whose status the turn marked
+	passedOn map[string]map[string]bool // channels the turn handed off to another agent
+	usedTool map[string]bool            // the turn called at least one tool
+	markTurn map[string]string          // session -> its turn going on
 	markNudged      map[string]bool            // "session\x00ch\x00seq" already nudged once
 	markAwaiting    map[string]bool            // "session\x00ch" currently in a mark-nudge turn
 	goesOn          map[string]string          // session -> channel its current turn's last status said working in ("" another status)
@@ -249,7 +252,7 @@ func New(d Deps) *Relay {
 		d.Logf = func(string, ...any) {}
 	}
 	r := &Relay{log: d.Log, ss: d.Sessions, route: d.Route, st: d.Store, out: d.Events, host: d.Host, facts: d.Facts, ledger: d.Ledger, compose: d.Composer, logf: d.Logf,
-		marked: map[string]map[string]bool{}, passedOn: map[string]map[string]bool{}, usedTool: map[string]bool{}, markNudged: map[string]bool{}, markAwaiting: map[string]bool{}, goesOn: map[string]string{},
+		marked: map[string]map[string]bool{}, passedOn: map[string]map[string]bool{}, usedTool: map[string]bool{}, markTurn: map[string]string{}, markNudged: map[string]bool{}, markAwaiting: map[string]bool{}, goesOn: map[string]string{},
 		held: map[string]held{}, origin: map[string]string{}, live: map[string]*saying{}, open: map[string]opened{}}
 	if r.facts == nil {
 		r.facts = logFacts{r}
@@ -294,11 +297,15 @@ func (r *Relay) MarkChannelState(session, ch string) {
 	}
 	r.markMu.Lock()
 	defer r.markMu.Unlock()
-	if r.marked[session] == nil {
-		r.marked[session] = map[string]bool{}
+	k := r.markKey(session)
+	if r.marked[k] == nil {
+		r.marked[k] = map[string]bool{}
 	}
-	r.marked[session][ch] = true
+	r.marked[k][ch] = true
 }
+
+// markKey is session's turn going on as the marks are kept by (markMu held).
+func (r *Relay) markKey(session string) string { return session + "\x00" + r.markTurn[session] }
 
 // ClearChannelNudge clears pending turn-mark nudge state for channel ch when a person replies.
 func (r *Relay) ClearChannelNudge(ch string) {
@@ -350,12 +357,25 @@ func (r *Relay) turnStatusEnded(id string) {
 	r.host.GoesOn(id, on)
 }
 
-func (r *Relay) resetTurnMarks(session string) {
+// beginTurnMarks: turn of session began. The marks of the turn before stay for its end
+// (closeCalls, perhaps not done yet); older ones go.
+func (r *Relay) beginTurnMarks(session, turn string) {
 	r.markMu.Lock()
-	delete(r.marked, session)
+	keep := r.markKey(session)
+	for _, m := range []map[string]map[string]bool{r.marked, r.passedOn} {
+		for k := range m {
+			if strings.HasPrefix(k, session+"\x00") && k != keep {
+				delete(m, k)
+			}
+		}
+	}
+	for k := range r.usedTool {
+		if strings.HasPrefix(k, session+"\x00") && k != keep {
+			delete(r.usedTool, k)
+		}
+	}
+	r.markTurn[session] = turn
 	delete(r.goesOn, session)
-	delete(r.passedOn, session)
-	delete(r.usedTool, session)
 	r.markMu.Unlock()
 }
 
@@ -364,7 +384,7 @@ func (r *Relay) noteUsedTool(session string) {
 		return
 	}
 	r.markMu.Lock()
-	r.usedTool[session] = true
+	r.usedTool[r.markKey(session)] = true
 	r.markMu.Unlock()
 }
 
@@ -373,19 +393,22 @@ func (r *Relay) notePassedOn(session, ch string) {
 		return
 	}
 	r.markMu.Lock()
-	if r.passedOn[session] == nil {
-		r.passedOn[session] = map[string]bool{}
+	k := r.markKey(session)
+	if r.passedOn[k] == nil {
+		r.passedOn[k] = map[string]bool{}
 	}
-	r.passedOn[session][ch] = true
+	r.passedOn[k][ch] = true
 	r.markMu.Unlock()
 }
 
-func (r *Relay) takeTurnMarks(session string) (marked, passed map[string]bool, usedTool bool) {
+// takeTurnMarks takes the marks of turn of session.
+func (r *Relay) takeTurnMarks(session, turn string) (marked, passed map[string]bool, usedTool bool) {
+	k := session + "\x00" + turn
 	r.markMu.Lock()
-	marked, passed, usedTool = r.marked[session], r.passedOn[session], r.usedTool[session]
-	delete(r.marked, session)
-	delete(r.passedOn, session)
-	delete(r.usedTool, session)
+	marked, passed, usedTool = r.marked[k], r.passedOn[k], r.usedTool[k]
+	delete(r.marked, k)
+	delete(r.passedOn, k)
+	delete(r.usedTool, k)
 	r.markMu.Unlock()
 	return marked, passed, usedTool
 }
