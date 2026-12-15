@@ -6,7 +6,10 @@
 import { useEffect, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { t } from "./i18n";
 import { reduced } from "./motion";
-import { fingersLeft, WHEEL_PAUSE } from "./wheelway";
+import { fingersLeft, fingersUp, WHEEL_PAUSE } from "./wheelway";
+
+/** How far (px) a wheel gesture goes before it is taken as across a row or along the list. */
+const WHEEL_DECIDE = 8;
 
 export type SwipeTone = "done" | "read" | "pin" | "archive" | "restore";
 
@@ -157,26 +160,32 @@ export function SwipeRow({
     box.addEventListener("touchmove", moving, { passive: false });
     // A touchpad's two fingers across the row (or a wheel turned sideways): the row follows them
     // and settles once they stop. Up or down, the list scrolls as ever: a gesture is the row's
-    // only if it went more across than up or down.
-    let spin: { t: number; across: boolean | null; at: number; width: number } | null = null;
+    // only if, over its first few px (a touchpad's first steps are a pixel or two, sideways as
+    // often as not), it went clearly more across than up or down (kumo #501: a scroll up taken
+    // for a swipe, decided on its first step).
+    let spin: { t: number; across: boolean | null; at: number; width: number; dx: number; dy: number } | null = null;
     let stop = 0;
     const wheel = (e: WheelEvent) => {
       if (e.ctrlKey || drag.current) return;
-      if (!spin || e.timeStamp - spin.t > WHEEL_PAUSE) spin = { t: e.timeStamp, across: null, at: 0, width: 0 };
+      if (!spin || e.timeStamp - spin.t > WHEEL_PAUSE) spin = { t: e.timeStamp, across: null, at: 0, width: 0, dx: 0, dy: 0 };
       spin.t = e.timeStamp;
+      let step = fingersLeft(e);
       if (spin.across === null) {
-        if (!e.deltaX && !e.deltaY) return;
-        spin.across = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+        spin.dx += step;
+        spin.dy += fingersUp(e);
+        if (Math.hypot(spin.dx, spin.dy) < WHEEL_DECIDE) return;
+        spin.across = Math.abs(spin.dx) > 1.5 * Math.abs(spin.dy);
         if (!spin.across) return;
         spin.width = panel.offsetWidth;
         if (!spin.width) return void (spin.across = false);
         spin.at = offsetOf(contentRef.current!);
+        step = spin.dx;
         swipeStart.current();
         if (handle.current) claim(handle.current);
       }
       if (!spin.across) return;
       if (e.cancelable) e.preventDefault();
-      spin.at = Math.max(0, Math.min(spin.width, spin.at + fingersLeft(e)));
+      spin.at = Math.max(0, Math.min(spin.width, spin.at + step));
       translate(spin.at);
       clearTimeout(stop);
       const s = spin;

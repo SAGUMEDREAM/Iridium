@@ -392,6 +392,14 @@ describe("mobile SwipeRow integration", () => {
       expect(wheel(0, 30)).toBe(false);
       act(() => void vi.advanceTimersByTime(400));
       expect(row.hasAttribute("data-swipe-open")).toBe(false);
+      // A scroll up whose first steps went a pixel sideways (kumo #501): the list's still.
+      vi.setSystemTime(Date.now() + 1000);
+      expect(wheel(1, 0)).toBe(false);
+      expect(wheel(2, 1)).toBe(false);
+      expect(wheel(1, -12)).toBe(false);
+      expect(wheel(2, -30)).toBe(false);
+      act(() => void vi.advanceTimersByTime(400));
+      expect(row.hasAttribute("data-swipe-open")).toBe(false);
       // A pause, then across, past half of the keys' width: open once they stop.
       vi.setSystemTime(Date.now() + 1000);
       expect(wheel(30, 2)).toBe(true);
