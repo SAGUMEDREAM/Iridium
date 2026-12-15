@@ -12,6 +12,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -445,6 +446,67 @@ func TestChannelNeedLifecycle(t *testing.T) {
 	l.waitReply("web", ch, "ok: here is the key")
 }
 
+// A wait belongs to the reply that carried it. Once a person has answered that
+// reply, finishing the stream must not put it back in the inbox.
+func TestChannelNeedWhileReplyStreams(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	ch := l.create(200, "web", api.NewSession{
+		Cwd:     atHost(l.work),
+		Members: &api.ChannelSetup{Agents: []api.NewMember{{Agent: api.AgentClaude, Nick: "worker"}}},
+	})
+	worker := l.agentOf(ch)
+	me := l.s.personID(l.s.meID())
+	say := func(text string) int64 {
+		t.Helper()
+		m, _, err := l.s.ch.Say(channel.Message{ChannelMessage: store.ChannelMessage{
+			Channel: ch, Author: me, Kind: channel.KindUser, Text: text,
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.Seq
+	}
+	const turn = "deploy"
+	if _, err := l.s.route.Add(route.Call{Session: worker, Turn: turn, Channel: ch, Seq: say("Deploy the build"), Input: "in-1"}); err != nil {
+		t.Fatal(err)
+	}
+	note := func(kind session.NoticeKind, text string) {
+		l.s.relay.Notice(session.Notice{Session: worker, Turn: turn, Kind: kind, Text: text})
+	}
+	note(session.NoticeTurnStart, "")
+	note(session.NoticeWriting, "Which build?")
+	l.s.relay.Settled(5 * time.Second)
+	seq := l.s.ch.End(ch)
+	if m, ok := l.s.ch.Get(ch, seq); !ok || !m.D.Writing {
+		t.Fatalf("expected a streaming reply at #%d", seq)
+	}
+	say("Build 42")
+	note(session.NoticeMessage, "Which build?\n"+`<at name="`+meName+`" wait="choose build"/>`)
+	l.s.relay.Settled(5 * time.Second)
+	if m, ok := l.s.ch.Get(ch, seq); !ok || m.D.Wait == nil || m.D.Wait.Text != "choose build" || len(m.D.Wait.Targets) != 1 || m.D.Wait.Targets[0].ID != me {
+		t.Fatalf("reply #%d lost its wait: %+v", seq, m.D.Wait)
+	}
+	if c, _ := l.s.ch.Channel(ch); c.Need != "" {
+		t.Errorf("answered question still pending: %q", c.Need)
+	}
+	var side api.Side
+	l.want(200, "web", "GET", "/v1/internal/side", nil, &side)
+	if len(side.Needs) != 0 {
+		t.Errorf("answered question in inbox: %+v", side.Needs)
+	}
+
+	// A new question after the answer does belong in the inbox.
+	note(session.NoticeWriting, "Which environment?")
+	note(session.NoticeMessage, "Which environment?\n"+`<at name="`+meName+`" wait="choose environment"/>`)
+	note(session.NoticeTurnEnd, "")
+	l.s.relay.Settled(5 * time.Second)
+	l.want(200, "web", "GET", "/v1/internal/side", nil, &side)
+	if len(side.Needs) != 1 || side.Needs[0].ID != ch || !side.Needs[0].NeedsMe || side.Needs[0].Needs != "choose environment" {
+		t.Fatalf("unanswered question missing from inbox: %+v", side.Needs)
+	}
+}
+
 // Scoped channel need-user: only the turn trigger and people who spoke since the previous mark
 // get an inbox item. Other viewers can see who is needed in Favorites without an amber lamp.
 func TestChannelNeedScopedRecipients(t *testing.T) {
@@ -645,6 +707,7 @@ func TestChannelTurnMarkEnforcement(t *testing.T) {
 func TestNeedInitiatorChain(t *testing.T) {
 	t.Parallel()
 	l := start(t)
+	l.s.relay.RequireTurnMark = true
 	alice := l.addPanel("alice")
 	aliceID := l.s.personID(alice)
 
@@ -737,7 +800,6 @@ func TestNeedInitiatorChain(t *testing.T) {
 	// 4. Stop Gate continuation (goOn/tell): in a guest channel, a tool-using turn without a
 	//    status tag triggers the mark-required nudge and preserves the original human initiator
 	//    via NoteInput instead of falling back to unknownOrigin.
-	l.s.relay.RequireTurnMark = true
 	if code := asWeb(l, g1, "POST", "/v1/message.create", map[string]any{
 		"channel_id": ch2,
 		"content":    "@" + l.s.ch.ShownIn(ch2, agB) + " guest unmarked turn ASK",

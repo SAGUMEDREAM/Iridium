@@ -406,6 +406,13 @@ func (s *Store) ChannelLastBy(channel, author string) int64 {
 	return n
 }
 
+// ChannelLastUser is the last non-recalled user message in channel, or 0 if none.
+func (s *Store) ChannelLastUser(channel string) int64 {
+	var seq int64
+	_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM channel_messages WHERE channel = ? AND kind = 'user' AND gone = 0`, channel).Scan(&seq)
+	return seq
+}
+
 // ChannelAuthors are those who said something in channel (its people's words, not its agents'
 // work), each once.
 func (s *Store) ChannelAuthors(channel string) ([]string, error) {

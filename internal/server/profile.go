@@ -693,9 +693,8 @@ func (s *Server) patchChannel(ctx context.Context, c caller, ch string, p api.Ch
 	return nil
 }
 
-func (s *Server) setChannelNeedFor(ch, need string, needFor []string) error {
-	endSeq := s.ch.End(ch)
-	changed, err := s.ch.SetNeed(ch, need, needFor, &endSeq)
+func (s *Server) setChannelNeedFor(ch string, seq int64, need string, needFor []string) error {
+	changed, err := s.ch.SetNeed(ch, need, needFor, &seq)
 	if err != nil {
 		return err
 	}
@@ -729,7 +728,7 @@ func (s *Server) setChannelNeed(c caller, ch, rawNeed, to string) error {
 			needFor = s.autoNeedRecipients(c, ch)
 		}
 	}
-	return s.setChannelNeedFor(ch, need, needFor)
+	return s.setChannelNeedFor(ch, 0, need, needFor)
 }
 
 // resolveNeedTarget matches a target name or member ID against approved people.
@@ -780,11 +779,13 @@ func (s *Server) waitPersonOf(ch, member string) channel.WaitWho {
 // returns the resolved WaitNote plus the agent sessions to wake for handoff: each agent it names
 // is woken, whatever its wake list, as a person's @ wakes it (docs/channels.md "唤醒"). Working
 // clears the need as done does (nobody is told) and is noted on the message.
-func (s *Server) applyTurnStatus(ch, session string, st satori.TurnStatus) (*channel.WaitNote, []string) {
+// Only the channel need is conditional on seq. Even an answered message keeps
+// its wait note and can hand off to another agent.
+func (s *Server) applyTurnStatus(ch, session string, seq int64, st satori.TurnStatus) (*channel.WaitNote, []string) {
 	c := caller{session: session}
 	need := head(st.Need, 200)
 	if need == "" {
-		if err := s.setChannelNeedFor(ch, "", nil); err != nil {
+		if err := s.setChannelNeedFor(ch, seq, "", nil); err != nil {
 			s.logf("channel %s: clear turn status: %v", ch, err)
 		}
 		if st.Working {
@@ -949,20 +950,12 @@ func (s *Server) applyTurnStatus(ch, session string, st satori.TurnStatus) (*cha
 		}
 	}
 
-	switch {
-	case len(needFor) > 0:
-		if err := s.setChannelNeedFor(ch, need, needFor); err != nil {
-			s.logf("channel %s: set turn need: %v", ch, err)
-		}
-	case hasAgent:
-		// Pure agent handoff, woken or not: no person's inbox has it.
-		if err := s.setChannelNeedFor(ch, "", nil); err != nil {
-			s.logf("channel %s: clear human need on agent handoff: %v", ch, err)
-		}
-	default:
-		if err := s.setChannelNeedFor(ch, need, nil); err != nil {
-			s.logf("channel %s: set fallback turn need: %v", ch, err)
-		}
+	humanNeed := need
+	if hasAgent && len(needFor) == 0 {
+		humanNeed = "" // A pure agent handoff clears the human need.
+	}
+	if err := s.setChannelNeedFor(ch, seq, humanNeed, needFor); err != nil {
+		s.logf("channel %s: set turn need: %v", ch, err)
 	}
 
 	return &channel.WaitNote{Text: need, Targets: targets}, wakeAgents

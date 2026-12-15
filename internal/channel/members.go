@@ -407,8 +407,11 @@ func (s *Service) Update(id string, name *string, by string, cwd *string) error 
 }
 
 // SetNeed sets or clears a channel's one-line "needs you" note and its scoped target members.
-// When needSeq is non-nil, c.NeedSeq is updated; pass nil on user-reply auto-clear to preserve it.
-func (s *Service) SetNeed(id, need string, needFor []string, needSeq *int64) (bool, error) {
+// replySeq identifies a reply being finalized, 0 marks a new action. A nil
+// replySeq clears the need on a user message without advancing NeedSeq.
+func (s *Service) SetNeed(id, need string, needFor []string, replySeq *int64) (bool, error) {
+	// Serialize the sequence check and write with the user message's auto-clear.
+	defer s.lock(id)()
 	c, ok := s.Channel(id)
 	if !ok {
 		return false, ErrChannel
@@ -419,8 +422,11 @@ func (s *Service) SetNeed(id, need string, needFor []string, needSeq *int64) (bo
 		needFor = slices.Clone(needFor)
 	}
 	nextSeq := c.NeedSeq
-	if needSeq != nil {
-		nextSeq = *needSeq
+	if replySeq != nil {
+		nextSeq = s.End(id)
+		if *replySeq > 0 && nextSeq > *replySeq && s.st.ChannelLastUser(id) > *replySeq {
+			return false, nil
+		}
 	}
 	visibleChanged := c.Need != need || !slices.Equal(c.NeedFor, needFor)
 	if !visibleChanged && c.NeedSeq == nextSeq {

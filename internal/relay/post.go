@@ -84,7 +84,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		words, _ = satori.ExtractStatus(words)
 		if status.Has {
 			r.markStatus(sender, ch, status)
-			waitNote, wakeAgents = r.host.ApplyTurnStatus(ch, sender, status)
+			waitNote, wakeAgents = r.host.ApplyTurnStatus(ch, sender, 0, status)
 		}
 		buttons = replyButtons(status.Buttons)
 		if strings.TrimSpace(text) == "" && len(p.Files) == 0 && len(p.Images) == 0 && waitNote == nil && len(buttons) == 0 {

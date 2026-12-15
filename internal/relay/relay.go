@@ -168,8 +168,9 @@ type Host interface {
 	// <at ... wait="..."/> status emitted by session (or, session "", by a person, a bot, another
 	// Iridium's agent) in channel ch. It returns the resolved WaitNote to attach to the message
 	// (nil when done; Working for working) and the target channel agents woken for handoff: each
-	// agent it names, whatever its wake list.
-	ApplyTurnStatus(ch, session string, st satori.TurnStatus) (wait *channel.WaitNote, wakeAgents []string)
+	// agent it names, whatever its wake list. seq is the reply's sequence, the call's for
+	// a recovered reply, or 0 for a new message.
+	ApplyTurnStatus(ch, session string, seq int64, st satori.TurnStatus) (wait *channel.WaitNote, wakeAgents []string)
 	// FallbackWaitToHuman marks ch as waiting on human recipients when an agent handoff
 	// (<at name="agent" wait="..."/>) cannot be delivered (paused by hop limit or delivery error).
 	FallbackWaitToHuman(ch, session, need string)

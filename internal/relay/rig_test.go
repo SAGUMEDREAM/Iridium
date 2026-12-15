@@ -316,7 +316,7 @@ func (h *fakeHost) NamesPerson(text string) bool {
 func (h *fakeHost) Spawned(string) *api.Spawned { return nil }
 func (h *fakeHost) TellIn(string, string) bool  { return true }
 func (h *fakeHost) ReadsChanged(string)                  {}
-func (h *fakeHost) ApplyTurnStatus(ch, sess string, st satori.TurnStatus) (*channel.WaitNote, []string) {
+func (h *fakeHost) ApplyTurnStatus(ch, sess string, seq int64, st satori.TurnStatus) (*channel.WaitNote, []string) {
 	to := ""
 	if len(st.Waits) > 0 {
 		to = st.Waits[0].Name
