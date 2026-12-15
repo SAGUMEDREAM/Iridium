@@ -816,11 +816,12 @@ func (s *Server) heard(ch string, seq int64, text, member, name string, lk relay
 		j scriptJob
 	}
 	var due []fired
+	pairs := s.boundPairs()
 	for _, x := range xs {
 		if !x.Enabled {
 			continue
 		}
-		for _, t := range triggersOf(x) {
+		for _, t := range deliver.PairedOn(triggersOf(x), pairs) {
 			j := scriptJob{seq: seq, text: text, member: member, name: name, lk: lk}
 			if t.Message != nil && isCommand {
 				continue // a command is its script's alone

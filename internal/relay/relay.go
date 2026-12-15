@@ -145,6 +145,8 @@ type Host interface {
 	// Same is the one person author is with another login, bound across a Link (docs/link.md
 	// "账号绑定"): the ID it is one by here and the name it shows; ok false: no pair.
 	Same(author string) (one, name string, ok bool)
+	// Pairs are the logins bound across a Link, each to the other of its pair, both ways.
+	Pairs() map[string]string
 	// Person is the person a message's author is (its ID as the log has it); not one for
 	// Iridium's own lines, a script's, an agent's.
 	Person(author string) (gate.Identity, bool)

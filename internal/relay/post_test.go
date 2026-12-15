@@ -1,9 +1,12 @@
 package relay
 
 import (
+	"slices"
+
 	"context"
 	"errors"
 	"fmt"
+	"github.com/kumoSleeping/iridium/internal/deliver"
 	"strings"
 	"testing"
 
@@ -338,5 +341,31 @@ func TestPartialHandoff(t *testing.T) {
 	defer g.h.mu.Unlock()
 	if !strings.Contains(strings.Join(g.h.statuses, " "), "fallback") {
 		t.Fatal("successful mention hid failed handoff")
+	}
+}
+
+// A wake list naming one login of a pair bound across a Link is set off by the other login too:
+// the one person said it from the other Iridium (docs/link.md "账号绑定").
+func TestWakeListBoundPair(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 1, "a")
+	here, there := testNode+"/kumo", "east/kumo"
+	on := []api.Trigger{{Message: &api.MessageTrigger{From: []string{here}}}}
+	if _, err := g.log.Change("c1", testNode+"/agent:a", nil, &on, nil); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := g.r.Agents("c1")
+	if wake, _, _, _ := g.r.Wakes("hi", deliver.From{Member: there}, Link{}, list); len(wake) != 0 {
+		t.Fatalf("woken with no pair: %v", wake)
+	}
+	g.h.pairs = map[string]string{here: there, there: here}
+	list, _ = g.r.Agents("c1")
+	for _, from := range []string{here, there} {
+		if wake, _, _, _ := g.r.Wakes("hi", deliver.From{Member: from}, Link{}, list); !slices.Equal(wake, []string{"a"}) {
+			t.Fatalf("%s woke %v, want a", from, wake)
+		}
+	}
+	if wake, _, _, _ := g.r.Wakes("hi", deliver.From{Member: "east/otae"}, Link{}, list); len(wake) != 0 {
+		t.Fatalf("another person woke %v", wake)
 	}
 }

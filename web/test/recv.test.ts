@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { ChannelApp, ChannelLogin } from "../src/api/types.gen";
-import { splitRecvPeople } from "../src/chat/channel/recv";
+import { onePerPair, splitRecvPeople } from "../src/chat/channel/recv";
+import { togglePair } from "../src/chat/channel/scripts";
 
 // The apps and logins among a channel's people, as GET …/members gives them (the server leaves
 // the host and the computers out, and says of each app whether all of it is in: whole).
@@ -90,5 +91,30 @@ describe("splitRecvPeople: a channel of another Iridium", () => {
       { id: "qq", name: "QQ", node: false, direct: undefined, all: "otae/qq/*", logins: ["otae/qq/1 kumo_QQ", "otae/qq/2 otae_QQ"] },
       { id: "hook", name: "Webhook", node: false, direct: "otae/hook/*", all: undefined, logins: [] },
     ]);
+  });
+});
+
+// A pair bound across a Link (docs/link.md "账号绑定") is one person: one row in 唤醒, the web
+// login's; either login ticked is the row ticked, unticking takes both out.
+describe("bound pairs", () => {
+  const pair: Record<string, string> = { "home/kumo": "otae/kumo", "otae/kumo": "home/kumo" };
+  const other = (id: string) => pair[id];
+  test("one row, the web login's", () => {
+    const split = splitRecvPeople(
+      [web(), app("otae", "otae", { type: "iridium", member: "otae/*", whole: false })],
+      [login("home", "kumo", "kumo", { member: "home/kumo" }), login("otae", "kumo", "kumo", { member: "otae/kumo" }), login("otae", "mio", "mio", { member: "otae/mio" })],
+    );
+    const one = onePerPair(split, other);
+    expect(one.webLogins.map((l) => l.entry)).toEqual(["home/kumo"]);
+    expect(rows(one)).toEqual([{ id: "otae", name: "otae", node: true, direct: undefined, all: undefined, logins: ["otae/mio mio"] }]);
+  });
+  test("a Link of the pair's login alone goes", () => {
+    const split = splitRecvPeople([web(), app("otae", "otae", { type: "iridium", member: "otae/*", whole: false })], [login("home", "kumo", "kumo", { member: "home/kumo" }), login("otae", "kumo", "kumo", { member: "otae/kumo" })]);
+    expect(onePerPair(split, other).apps).toEqual([]);
+  });
+  test("toggle", () => {
+    expect(togglePair(["otae/kumo"], "home/kumo", "otae/kumo")).toEqual([]);
+    expect(togglePair(["home/kumo", "otae/kumo", "x"], "home/kumo", "otae/kumo")).toEqual(["x"]);
+    expect(togglePair([], "home/kumo", "otae/kumo")).toEqual(["home/kumo"]);
   });
 });

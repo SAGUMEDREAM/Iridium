@@ -130,14 +130,14 @@ func (s *Server) routedAsk(c caller, sessionID, requestID string, approvers []st
 		return nil, false
 	}
 	o, hasOrigin := s.askOriginOf(sessionID, requestID)
-	originMatch := hasOrigin && o.App == c.App && o.Login == c.Login
+	originMatch := hasOrigin && s.isOrigin(o, c)
 	esc, escalated := s.escalatedOf(sessionID, requestID)
 	if !configured {
 		if !originMatch {
 			return nil, false
 		}
 	} else {
-		personHit := me != "" && approverMatchesPerson(approvers, me)
+		personHit := me != "" && approverMatchesPerson(deliver.Paired(approvers, s.boundPairs()), me)
 		if !personHit && !(escalated && originMatch) {
 			// A roster change must not strand a pending approval. Keep valid
 			// delegations (including agent-only ones) scoped as configured.

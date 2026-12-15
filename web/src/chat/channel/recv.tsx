@@ -14,7 +14,7 @@ import { useMembers } from "./gate";
 import { personName } from "./lib";
 import { usePeople } from "./person";
 import { isLinkPerson } from "./setup";
-import { localSession, loginID, who } from "../../who";
+import { localSession, loginID, otherOf, who } from "../../who";
 import { isFar } from "../../node";
 import { ANY_AGENT, EVENTS, recvWhole, triggerLine, type CronWords, type RecvWords, type TriggerWords } from "./scripts";
 
@@ -55,6 +55,21 @@ export function splitRecvPeople(apps: ChannelApp[], logins: ChannelLogin[]): Rec
   return { webLogins, apps: outApps };
 }
 
+/** split with a pair bound across a Link (who.ts otherOf) one row: its first, a web login before
+ *  a Link's (docs/link.md "账号绑定": one person in 唤醒). Pure, but for other. */
+export function onePerPair(split: RecvSplit, other: (id: string) => string | undefined = otherOf): RecvSplit {
+  const seen = new Set<string>();
+  const first = (l: RecvLogin) => {
+    const o = other(l.entry);
+    if (seen.has(l.entry) || (o && seen.has(o))) return false;
+    seen.add(l.entry);
+    return true;
+  };
+  const webLogins = split.webLogins.filter(first);
+  const apps = split.apps.map((a) => (a.logins.length ? { ...a, logins: a.logins.filter(first) } : a)).filter((a) => a.direct || a.all || a.logins.length);
+  return { webLogins, apps };
+}
+
 export const recvWords = (): RecvWords => ({ at: t("channel.recvAt"), all: t("channel.recvEveryone"), sep: t("channel.what.sep"), n: t("channel.recvCount") });
 
 /** What a receive set of channel may name, split into main (everyone, web logins, other agents)
@@ -67,7 +82,7 @@ export function useRecvGroups(channel: string, skip?: string, wake?: boolean): R
   const selected = members?.members.find((m) => m.member === skip)?.approvers ?? [];
   // A removed grant may still be selected. Keep it removable without offering it again.
   const eligible = wake ? logins : logins.filter((l) => !l.cannotApprove || selected.includes(l.member));
-  const split = splitRecvPeople(members?.apps ?? [], eligible);
+  const split = onePerPair(splitRecvPeople(members?.apps ?? [], eligible));
   const loginFace = (l: RecvLogin) => <MemberFace member={l.entry} name={l.name} avatar={l.avatar} node={l.node} size={16} />;
   const people: RecvOption[] = split.webLogins.map((l) => ({ entry: l.entry, label: l.name, face: loginFace(l) }));
   if (wake) people.sort((a, b) => Number(b.entry === members?.me) - Number(a.entry === members?.me));

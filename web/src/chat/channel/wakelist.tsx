@@ -11,7 +11,11 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import { t } from "../../i18n";
 import { nodeName, useNode } from "../../nodebadge";
 import { cn, MENU_ITEM as ITEM } from "../../ui";
+import { otherOf } from "../../who";
 import type { RecvApp, RecvOption } from "./recv";
+
+/** from has entry, or the other login of its bound pair (who.ts otherOf): one person's row. */
+const ticks = (from: string[], entry: string) => from.includes(entry) || from.includes(otherOf(entry) ?? "");
 
 /** A row of it: its tick (room kept for it unticked), its face, its name; run: what a press does
  *  (none: not to be pressed, read as any ticked row, not greyed). */
@@ -39,7 +43,7 @@ function Row({ on, face, label, run, i, entry, inner, member }: { on: boolean; f
  *  (its all first when it is in whole), unfolded by a press on it (motion.css g-reveal). */
 function Fold({ app, from, flip, i }: { app: RecvApp; from: string[]; flip: (entry: string) => () => void; i: number }) {
   const [open, setOpen] = useState(false);
-  const hit = (!!app.all && from.includes(app.all)) || app.logins.some((l) => from.includes(l.entry));
+  const hit = (!!app.all && ticks(from, app.all)) || app.logins.some((l) => ticks(from, l.entry));
   return (
     <div style={{ "--i": i } as CSSProperties} className="flex flex-col" data-fold={app.id}>
       <Menu.Item closeOnClick={false} onClick={() => setOpen(!open)} aria-expanded={open} data-on={hit || undefined} className={ITEM}>
@@ -57,9 +61,9 @@ function Fold({ app, from, flip, i }: { app: RecvApp; from: string[]; flip: (ent
         onTransitionEnd={(e) => open && e.target === e.currentTarget && e.currentTarget.parentElement?.scrollIntoView({ block: "nearest", behavior: "smooth" })}
       >
         <div className="flex flex-col overflow-hidden">
-          {app.all && <Row on={from.includes(app.all)} face={app.face} label={t("channel.everyone")} run={flip(app.all)} entry={app.all} inner />}
+          {app.all && <Row on={ticks(from, app.all)} face={app.face} label={t("channel.everyone")} run={flip(app.all)} entry={app.all} inner />}
           {app.logins.map((l) => (
-            <Row key={l.entry} on={from.includes(l.entry)} face={l.face} label={l.label} run={flip(l.entry)} entry={l.entry} inner />
+            <Row key={l.entry} on={ticks(from, l.entry)} face={l.face} label={l.label} run={flip(l.entry)} entry={l.entry} inner />
           ))}
         </div>
       </div>
@@ -79,11 +83,11 @@ export function WakeList({ main, apps, from, flip, top }: { main: RecvOption[]; 
     <div className="g-stagger flex flex-col">
       {head && <Row on={head.on} face={head.face} label={head.label} run={head.run} i={0} entry={head.entry} />}
       {main.map((o, j) => (
-        <Row key={o.entry} on={from.includes(o.entry)} face={o.face} label={o.label} run={flip(o.entry)} i={j + off} entry={o.entry} member />
+        <Row key={o.entry} on={ticks(from, o.entry)} face={o.face} label={o.label} run={flip(o.entry)} i={j + off} entry={o.entry} member />
       ))}
       {apps.map((app, j) =>
         app.direct ? (
-          <Row key={app.direct} on={from.includes(app.direct)} face={app.face} label={app.name} run={flip(app.direct)} i={main.length + off + j} entry={app.direct} />
+          <Row key={app.direct} on={ticks(from, app.direct)} face={app.face} label={app.name} run={flip(app.direct)} i={main.length + off + j} entry={app.direct} />
         ) : (
           <Fold key={app.id} app={app} from={from} flip={flip} i={main.length + off + j} />
         ),

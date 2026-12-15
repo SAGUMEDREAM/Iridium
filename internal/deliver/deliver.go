@@ -257,6 +257,52 @@ func Receives(set []string, sender string) bool {
 	return false
 }
 
+// Paired is set with the other login of each bound pair one of its entries is (pair: a login's
+// other, both ways; docs/link.md "账号绑定"), so either login of the one person is in it as the
+// other is. set itself where it names none.
+func Paired(set []string, pair map[string]string) []string {
+	var out []string
+	for _, e := range set {
+		if o, ok := pair[e]; ok && !slices.Contains(set, o) && !slices.Contains(out, o) {
+			if out == nil {
+				out = slices.Clone(set)
+			}
+			out = append(out, o)
+		}
+	}
+	if out == nil {
+		return set
+	}
+	return out
+}
+
+// PairedOn is on with each message subscription's senders Paired. on itself where none changes.
+func PairedOn(on []api.Trigger, pair map[string]string) []api.Trigger {
+	if len(pair) == 0 {
+		return on
+	}
+	var out []api.Trigger
+	for i, t := range on {
+		if t.Message == nil {
+			continue
+		}
+		from := Paired(t.Message.From, pair)
+		if len(from) == len(t.Message.From) {
+			continue
+		}
+		if out == nil {
+			out = slices.Clone(on)
+		}
+		msg := *t.Message
+		msg.From = from
+		out[i].Message = &msg
+	}
+	if out == nil {
+		return on
+	}
+	return out
+}
+
 // ValidNick: a nick is letters, digits, "_" and "-", at most 32 of them, so that "@nick"
 // stands out of any words; not one of the names that call more than one.
 func ValidNick(n string) bool { return NickSyntax(n) && !Reserved(n) }

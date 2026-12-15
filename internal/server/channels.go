@@ -233,7 +233,7 @@ func (s *Server) answersIn(c caller, id string) bool {
 		st, err := s.ss.State(id)
 		if err != nil || !slices.ContainsFunc(st.Asks, func(a api.Ask) bool {
 			o, ok := s.askOriginOf(id, a.RequestID)
-			return ok && o.App == c.App && o.Login == c.Login
+			return ok && s.isOrigin(o, c)
 		}) {
 			return false
 		}

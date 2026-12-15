@@ -34,11 +34,19 @@ func (r *Relay) Agents(ch string) ([]deliver.Agent, map[string]channel.Member) {
 	ms, _ := r.log.Named(ch)
 	var out []deliver.Agent
 	by := map[string]channel.Member{}
+	// A wake list naming one login of a pair bound across a Link names the other too: the one
+	// person said it from either side (docs/link.md "账号绑定").
+	var pairs map[string]string
+	read := false
 	for _, m := range ms {
 		if m.Agent() {
 			by[m.Session] = m
 			if r.Counts(m.Session) {
-				out = append(out, deliver.Agent{Session: m.Session, Member: m.Member, Call: m.Shown(), Platform: r.Platform(m.Member), On: m.On()})
+				on := m.On()
+				if !read && slices.ContainsFunc(on, func(t api.Trigger) bool { return t.Message != nil && len(t.Message.From) > 0 }) {
+					pairs, read = r.host.Pairs(), true
+				}
+				out = append(out, deliver.Agent{Session: m.Session, Member: m.Member, Call: m.Shown(), Platform: r.Platform(m.Member), On: deliver.PairedOn(on, pairs)})
 			}
 		}
 	}
