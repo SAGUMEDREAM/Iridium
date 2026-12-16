@@ -1794,7 +1794,9 @@ export interface Pending {
   need: Need;
 }
 /**
- * SetPublic sets public.origin ("" turns the public way in off). The gate restarts with it.
+ * SetPublic configures external access (login gate + optional origin) and/or TCP listen scope
+ * (127.0.0.1 vs 0.0.0.0). When Enabled and ListenAll are both nil, Origin alone toggles external
+ * access for backwards compatibility ("" turns it off).
  */
 export interface SetPublic {
   origin: string;
@@ -1823,10 +1825,22 @@ export interface LocalWindow {
  * PublicState is GET /v1/internal/public.
  */
 export interface PublicState {
+  /**
+   * Enabled reports whether external access (issued-link login gate) is on.
+   */
   enabled: boolean;
   origin?: string;
+  /**
+   * Listen is the current TCP listen address (e.g. "127.0.0.1:7810" or "0.0.0.0:7810").
+   */
   listen?: string;
+  /**
+   * ListenAll reports whether Listen binds all interfaces (0.0.0.0 / :: / "").
+   */
   listenAll?: boolean;
+  /**
+   * CanPasskey reports whether Origin supports WebAuthn Passkeys (https:// domain or localhost).
+   */
   canPasskey?: boolean;
   passkeys: boolean; // some login of this node has a passkey
   /**
