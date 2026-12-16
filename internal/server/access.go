@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/term"
 	"github.com/kumoSleeping/iridium/internal/webapp"
 	"github.com/kumoSleeping/iridium/internal/webui"
 )
@@ -22,10 +23,12 @@ import (
 // says so, or it has no terminal), so no secret may go back: what needs one becomes a
 // confirmation a panel answers. HeaderSession: the session it ran in (IRIDIUM_SESSION, or the
 // agent's own session variable). HeaderTerm: the web terminal it ran in (IRIDIUM_TERM).
+// HeaderTurn: the agent turn that opened the command terminal, checked against its record.
 const (
 	HeaderAgent   = "X-Iridium-Agent"
 	HeaderSession = "X-Iridium-Session"
 	HeaderTerm    = "X-Iridium-Term"
+	HeaderTurn    = "X-Iridium-Turn"
 )
 
 // caller is who sent a request: the gate's identity, and for the socket whether an agent ran ir.
@@ -133,19 +136,20 @@ func (s *Server) socketHandler(mux http.Handler) http.Handler {
 				c = caller{Identity: gate.HostIdentity, socket: true, agent: true, script: x.Channel + "/" + x.Name}
 			}
 		}
-		// This machine's terminal, logged in here (ir login): that person, the host's rights kept.
-		// An agent's ir there too (one run in a terminal, in no session Iridium hosts), as an
-		// agent still; not one in a session Iridium hosts (its turn's below), nor a script's.
-		if c.script == "" {
+		// A command in a hosted turn never uses the machine's ir login.
+		// An inherited terminal ID alone does not identify such a command.
+		turn := r.Header.Get(HeaderTurn)
+		if c.script == "" && turn == "" {
 			if _, hosted := s.inTurn(c.session); c.session == "" || !hosted {
 				if id, dev, ok := s.socketLogin(r); ok {
 					c.Identity, c.web = id, dev
 				}
 			}
 		}
-		// A terminal of this Iridium's (IRIDIUM_TERM): one here, not another's on this machine.
-		if t := r.Header.Get(HeaderTerm); t != "" && s.terms != nil {
-			c.ownTerm = s.terms.Get(t) != nil
+		var t *term.Terminal
+		if tid := r.Header.Get(HeaderTerm); tid != "" && s.terms != nil {
+			t = s.terms.Get(tid)
+			c.ownTerm = t != nil
 		}
 		// An agent's ir acts for its session's turn: as the login that turn is for (origin.go).
 		if c.session != "" {
@@ -153,6 +157,10 @@ func (s *Server) socketHandler(mux http.Handler) http.Handler {
 				c.Identity = o
 				c.agent = true
 			}
+		}
+		if turn != "" && c.script == "" && !s.commandCaller(&c, t, turn) {
+			refuse(w, http.StatusForbidden, "no_permission", "the command no longer belongs to the current turn")
+			return
 		}
 		ctx := context.WithValue(gate.NewContext(r.Context(), c.Identity), callerKey{}, c)
 		mux.ServeHTTP(w, r.WithContext(ctx))

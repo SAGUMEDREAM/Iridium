@@ -26,6 +26,7 @@ import (
 const (
 	headerAgent   = "X-Iridium-Agent"
 	headerSession = "X-Iridium-Session"
+	headerTurn    = "X-Iridium-Turn"
 	// headerTerm: the web terminal ir runs in (IRIDIUM_TERM): this Iridium's own changes not its
 	// public address from there.
 	headerTerm = "X-Iridium-Term"
@@ -147,7 +148,7 @@ func (e adminEnv) call(method, path string, body any, out any) (int, error) {
 	if e.agent {
 		req.Header.Set(headerAgent, "1")
 		if e.session != "" {
-			req.Header.Set(headerSession, e.session)
+			sessionHeaders(req.Header, e.session)
 		}
 	}
 	if t := os.Getenv("IRIDIUM_TERM"); t != "" {

@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/kumoSleeping/iridium/internal/access"
+	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/cmdline"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -778,10 +779,16 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 	}
 	in := term.Info{ID: s.terms.NewID(), Computer: computer, Line: line, Cwd: cwd, By: by, Opener: s.opener(c), Limited: c.Limited, Session: c.session}
 	// An agent's (its command line, its shell): nothing pages in it.
-	agent := line != "" || s.agentAsks(c)
-	in.Agent, in.Changed = agent, s.termsChanged
+	in.Agent, in.Changed = line != "" || s.agentAsks(c), s.termsChanged
 	if computer == "" {
-		env := term.Env(s.m.ShellEnv(), in.ID, agent)
+		env := term.Env(s.m.ShellEnv(), in.ID, in.Agent)
+		// The command's ir goes back to this same daemon as the same agent.
+		if c.session != "" && s.route != nil {
+			in.Turn, in.Via = s.route.Now(c.session), c.via
+			env = agent.SetEnv(env, "IRIDIUM_TURN", c.session+"/"+in.Turn)
+			env = agent.SetEnv(env, "IRIDIUM_SESSION", c.session)
+			env = agent.SetEnv(env, "IRIDIUM_SOCKET", s.cfg.SocketPath())
+		}
 		t := s.terms.Add(in, cols, rows)
 		t.Pin(pin)
 		if err := term.Local(t, term.Argv(env, line), env, cwd); err != nil {
@@ -806,13 +813,31 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 	t.Pin(pin)
 	far := newFarTerm(s, mc, t, -1)
 	t.Start(far)
-	if err := mc.TermOpen(ctx, wire.TermOpen{Term: in.ID, Line: line, Cwd: cwd, Cols: cols, Rows: rows, Agent: agent, Meta: meta}, far); err != nil {
+	if err := mc.TermOpen(ctx, wire.TermOpen{Term: in.ID, Line: line, Cwd: cwd, Cols: cols, Rows: rows, Agent: in.Agent, Meta: meta}, far); err != nil {
 		far.close()
 		s.terms.Drop(in.ID)
 		return nil, err
 	}
 	s.termOpened(t, c)
 	return t, nil
+}
+
+// commandCaller restores the route of the ir that opened t. A terminal
+// may outlive its turn. Never let it act for the next person in the session.
+func (s *Server) commandCaller(c *caller, t *term.Terminal, turn string) bool {
+	if t == nil || t.Computer != "" || t.Session != c.session || t.Turn != turn || turn != s.route.Now(c.session) {
+		return false
+	}
+	if ended, _, _ := t.Ended(); ended || s.opener(*c) != t.Opener {
+		return false
+	}
+	c.agent, c.via = true, t.Via
+	c.Limited = c.Limited || t.Limited
+	if c.via != "" {
+		c.socket = false
+		c.Identity.Session = c.session
+	}
+	return true
 }
 
 // termOpened notes a terminal that opened, and tells the pages of it and of its end.

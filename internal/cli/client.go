@@ -119,6 +119,16 @@ type apiError struct {
 
 func (e *apiError) Error() string { return e.msg }
 
+// sessionHeaders identifies ir inside an agent's command on this daemon.
+// Ignore a parent command's turn when a child starts a different session.
+func sessionHeaders(h http.Header, session string) {
+	h.Set(headerSession, session)
+	if turn, ok := strings.CutPrefix(os.Getenv("IRIDIUM_TURN"), session+"/"); ok && turn != "" {
+		h.Set(headerTurn, turn)
+		h.Set(headerTerm, os.Getenv("IRIDIUM_TERM"))
+	}
+}
+
 // request is a request to the daemon; hdr, headers' names and values in turn.
 func (e *env) request(method, path string, body any, hdr ...string) (*http.Response, error) {
 	var r io.Reader
@@ -141,7 +151,7 @@ func (e *env) request(method, path string, body any, hdr ...string) (*http.Respo
 	}
 	// The session ir runs in: what an agent does through it counts to that session's terminal.
 	if c := e.caller(); c != "" && e.at == nil && !e.person {
-		req.Header.Set(headerSession, c)
+		sessionHeaders(req.Header, c)
 	}
 	if e.agent && e.at == nil && !e.person {
 		req.Header.Set(headerAgent, "1")

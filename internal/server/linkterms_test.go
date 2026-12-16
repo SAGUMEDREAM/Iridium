@@ -3,6 +3,8 @@
 package server
 
 import (
+	"flag"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -15,11 +17,64 @@ import (
 	"github.com/coder/websocket"
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/cli"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/term"
 )
+
+// A runs B's agent. In a turn called by B's person, run ir on B's host
+// and ask A to open a terminal. A grants Bash only to that person.
+func TestNestedTurnCommand(t *testing.T) {
+	if args := flag.Args(); len(args) > 0 && args[0] == "nested-ir" {
+		os.Exit(cli.Main(args[1:]))
+	}
+	t.Parallel()
+	a := start(t)
+	a.s.linkOrigin = a.base
+	r := newFarRigAt(t, a)
+	waitFarBack(t, r)
+	b := r.b
+	link, _ := a.s.links.Of(b.s.self)
+	grant := func(login string, bash bool) {
+		t.Helper()
+		a.want(200, "socket", "PUT", grantPath("link:"+link, b.s.personID(login)), api.MachineGrant{All: true, Admin: bash, Bash: bash}, nil)
+	}
+	grant(gate.HostID, false)
+	grant(b.s.meID(), false)
+	r.call(r.kumo)
+
+	// Use the real CLI on B's socket, with no saved local login.
+	line := fmt.Sprintf("unset IRIDIUM_URL DSH_IRIDIUM_URL; test \"$IRIDIUM_SOCKET\" = %q && HOME=%q %q -test.run=^%s$ -- nested-ir sh host@%s -- 'echo nested-ok'",
+		b.cfg.SocketPath(), b.work, os.Args[0], t.Name(), b.s.nodeName(a.s.self))
+	run := func() api.TermScreen {
+		t.Helper()
+		var screen api.TermScreen
+		a.want(200, "agent-in:"+r.far, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "host@Bravo", Line: line}, &screen)
+		return screen
+	}
+	sc := run()
+	if sc.Exit == nil || *sc.Exit != 0 || !strings.Contains(sc.Text, "nested-ok") {
+		t.Fatalf("nested command as the turn login: %+v", sc)
+	}
+	// Keep another terminal of the same turn open across a change of turn.
+	info := b.s.terms.Get(sc.Term).Info
+	info.ID = b.s.terms.NewID()
+	b.s.terms.Add(info, term.AgentCols, term.AgentRows)
+	defer b.s.terms.Drop(info.ID)
+	r.done(r.kumo)
+	grant(r.kumo, false)
+	r.call(r.kumo)
+	defer r.done(r.kumo)
+	if code := b.doWith("agent-in:"+r.far, "GET", "/v1/internal/me", nil, nil, http.Header{HeaderTerm: {info.ID}, HeaderTurn: {info.Turn}}); code != http.StatusForbidden {
+		t.Errorf("previous turn's command still active: %d", code)
+	}
+	if sc := run(); sc.Exit == nil || *sc.Exit == 0 || !strings.Contains(sc.Text, "Admin[Bash]") {
+		t.Fatalf("after revoking Bash: %+v", sc)
+	}
+}
 
 // An agent of B's, in a turn B's own person called, runs a command line at the host of A, an
 // Iridium linked with B (kumo, 2026-12-09, #4334: every host of a Link): sent on by B's link to

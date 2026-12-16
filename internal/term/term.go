@@ -59,7 +59,9 @@ type Info struct {
 	Cwd      string
 	By       string // who opened it, as shown
 	Opener   string // who opened it: the gate ID of the login (or app) it was, or its agent's turn was for
-	Session  string // local session, if the agent runs here
+	Session  string // session whose agent opened the terminal
+	Turn     string // turn and route of a command on this host, for ir in it
+	Via      string
 	Agent    bool   // also true for a command from a linked node without a local session
 	Changed  func() // tell subscribers of an exit or expiry
 	Started  time.Time
