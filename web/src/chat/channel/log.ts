@@ -31,6 +31,10 @@ export class ChannelLog {
   more = false;
   /** Whether the newest page has come. */
   loaded = false;
+  /** Whether messages newer than those held are left out: a jump far back holds only the stretch
+   *  around where it went (hold), the newer read as it is scrolled down (ahead) or gone back to
+   *  (latest). Meanwhile no event's message past it is put in, and this device keeps no copy. */
+  behind = false;
   /** Bumped at each change, for a view to draw again. */
   version = 0;
   /** When it was last read to its end (ms): a page that opens right after asks for nothing. */
@@ -148,11 +152,62 @@ export class ChannelLog {
 
   /** A first screen covers the tail; a jump to a quoted message does not. */
   takeLatest(p: ChannelPage, since: number) {
+    if (this.behind) this.unhold();
     if (!p.more || p.data.length) this.forgetMissingWork(p, p.more ? p.start - 1 : 0, Infinity, since);
     this.take(p, since);
   }
 
-  /** The first message still being written or at work: what a stream down a while may have
+  /** Only page p, a stretch far before the newest (a message gone to: StarFreedomX, 2026-12-15;
+   *  all between it and the newest read and drawn at once froze the page): what was held goes, the
+   *  newer are left (behind) unless the page reaches them. */
+  hold(p: ChannelPage, since = 0) {
+    this.msgs = [];
+    this.gap = null;
+    this.loaded = true;
+    this.more = p.more;
+    this.behind = !!p.later;
+    this.put(read(p.data), since);
+    this.version++;
+    this.snapshot++;
+    if (!this.behind) void this.newer().catch(() => {});
+  }
+
+  /** Nothing held, the newest page to come again. */
+  private unhold() {
+    this.msgs = [];
+    this.gap = null;
+    this.loaded = false;
+    this.behind = false;
+  }
+
+  /** The page after those held, while the newer are left out. Says whether it brought any. */
+  async ahead(): Promise<boolean> {
+    const last = this.end;
+    if (!this.behind) return false;
+    const since = this.told;
+    const p = await this.get(this.id, { after: last });
+    if (!this.behind || this.end !== last) return true;
+    const added = read(p.data).filter((m) => m.n > last);
+    this.behind = !!p.later && added.length > 0;
+    this.version++;
+    this.put(added, since);
+    // Up to the newest: what was said meanwhile, unheard, read on as ever.
+    if (!this.behind) void this.newer().catch(() => {});
+    return added.length > 0;
+  }
+
+  /** The newest page again, in place of a stretch held far before it. */
+  async latest(): Promise<void> {
+    if (!this.behind) return;
+    const since = this.told;
+    const p = await this.get(this.id, {});
+    if (!this.behind) return;
+    this.takeLatest(p, since);
+    // What was said as it came, unheard while behind.
+    void this.newer().catch(() => {});
+  }
+
+  /** The first message still being written: what a stream down a while may have
    *  missed the end of. */
   private unsettled() {
     return this.msgs.find((m) => m.writing || m.work?.running)?.n;
@@ -162,6 +217,7 @@ export class ChannelLog {
    *  time: asked while one is out, it goes once more after it. again: the stream was down, the
    *  messages still being written or at work then are read again too. */
   newer(again = false): Promise<void> {
+    if (this.behind) return Promise.resolve();
     if (again && this.loaded) {
       const from = this.unsettled();
       if (from !== undefined) this.gap = Math.min(this.gap ?? this.end, from - 1);
@@ -177,6 +233,7 @@ export class ChannelLog {
         if (!this.loaded) {
           const since = this.told;
           const p = await this.get(this.id, {});
+          if (this.behind) break;
           this.loaded = true;
           this.more = p.more;
           this.version++;
@@ -188,6 +245,11 @@ export class ChannelLog {
         for (;;) {
           const since = this.told;
           const p = await this.get(this.id, { after: from });
+          // Gone far back meanwhile (hold): what came is not after what is held now.
+          if (this.behind) {
+            this.again = false;
+            break;
+          }
           const added = read(p.data);
           this.forgetMissingWork(p, from, added.at(-1)?.n ?? Infinity, since);
           const before = this.version;
@@ -214,6 +276,8 @@ export class ChannelLog {
     const it = msgOf(m);
     if (!it) return void (told === "message-created" && this.newer().catch(() => {}));
     if (!this.loaded) return void this.newer().catch(() => {});
+    // Past the stretch held far back: read as it is scrolled to, or gone back to.
+    if (this.behind && it.n > this.end) return;
     if (told === "message-created" && this.msgs.some((x) => x.n === it.n)) return;
     // Before the first held: there as the page goes up.
     if (it.n < (this.msgs[0]?.n ?? 0)) return;
@@ -246,6 +310,8 @@ export class ChannelLog {
   /** What was sent from this page: its bubble under what the page has now (also when bringing
    *  agents in with the words: the words land first, the invite lines follow under them). */
   send(s: Sent) {
+    // Sent from far back: under the newest, brought back.
+    if (this.behind) void this.latest().catch(() => {});
     this.placeAt(s);
     this.sent.push(s);
     this.version++;
@@ -280,7 +346,9 @@ export class ChannelLog {
 
   private placeAt(s: Sent) {
     s.from = this.end;
-    s.place = this.end + 0.5 + (placeN = (placeN + 1) % 4096) / 8192;
+    // Far back, the newest not held: at the end of whatever comes (ordered), its message where its
+    // number is.
+    s.place = this.behind ? undefined : this.end + 0.5 + (placeN = (placeN + 1) % 4096) / 8192;
   }
 
   /** The bubbles whose messages have come: gone, each message where its bubble was, under its key. */
@@ -300,7 +368,8 @@ export class ChannelLog {
   groups(mine: (a: Person) => boolean): Group<Sent>[] {
     if (this.drawn?.v === this.version && this.drawn.mine === mine) return this.drawn.groups;
     // An ask is among its agent's words (kumo, 2026-11-27): its card while open, a line once over.
-    const groups = grouped(ordered(this.msgs, this.placed, this.sent), mine, !this.more);
+    // Far back, what was sent is under the newest, not under this stretch.
+    const groups = grouped(ordered(this.msgs, this.placed, this.behind ? [] : this.sent), mine, !this.more);
     this.drawn = { v: this.version, mine, groups };
     return groups;
   }
@@ -316,7 +385,11 @@ const kept = new Map<string, Kept>();
 export const KEPT = 128;
 
 /** The log of channel id if it is held and its newest page has come. */
-export const heldLog = (id: string) => (kept.get(id)?.log.loaded ? kept.get(id)!.log : undefined);
+export const heldLog = (id: string) => {
+  const log = kept.get(id)?.log;
+  // One held far back is not its newest (ChannelLog.behind): not copied, not taken for it.
+  return log?.loaded && !log.behind ? log : undefined;
+};
 export const keptChannelIds = () => [...kept.keys()];
 export const anyUnsentChannel = () => [...kept.values()].some((c) => c.log.sent.some((s) => s.failed !== undefined));
 

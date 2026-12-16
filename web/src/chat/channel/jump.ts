@@ -4,22 +4,33 @@
 import { flushSync } from "react-dom";
 import { api, type ChannelMessage, type ChannelPage } from "../../api/client";
 import { motion, reduced } from "../../motion";
-import { letGo } from "../stick";
+import { far, letGo } from "../stick";
 import { drawAllRows } from "./lazyrows";
 import type { ChannelLog } from "./log";
 
 type Get = (id: string, q: { around?: number; after?: number; limit?: number }) => Promise<ChannelPage>;
 
+/** Farther back than this before those held, a message gone to is held alone, the page around it
+ *  (ChannelLog.hold), not with all between: thousands read and drawn at once froze the page
+ *  (StarFreedomX, 2026-12-15). */
+export const FAR = 500;
+
 /** Message n of log and those around it, when it is before those held (Satori's message.list
- *  around), and all between it and them: what is held stays one stretch. Says whether it brought
- *  any. */
+ *  around), and all between it and them: what is held stays one stretch; or, farther than FAR,
+ *  that page alone. Says whether it brought any. */
 export async function around(log: ChannelLog, n: number, get: Get = (id, q) => api.channelMessages(id, q)): Promise<boolean> {
   const first = log.msgs[0]?.n;
   if (first === undefined || n >= first || !log.more) return false;
+  const since = log.mark();
   const p = await get(log.id, { around: n });
   const num = (m: ChannelMessage) => Number(m.id);
   const got = p.data.filter((m) => num(m) < first);
   if (!got.length) return false;
+  if (first - num(got.at(-1)!) > FAR) {
+    if (log.msgs[0]?.n !== first) return true;
+    log.hold(p, since);
+    return true;
+  }
   // The gap after it, page by page.
   for (let to = num(got.at(-1)!); to < first - 1; ) {
     const q = await get(log.id, { after: to, limit: 500 });
@@ -51,7 +62,12 @@ export async function goTo(scroller: HTMLElement | null, find: () => HTMLElement
   }
   if (!el || !scroller) return;
   letGo(scroller);
-  el.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" });
+  // More than a screen away, put there at once, as the chat's own far moves are (stick.ts far):
+  // eased from its end, the first step is still at the end and the chat followed it again, back
+  // down (StarFreedomX, 2026-12-15: a message pressed to was never gone to).
+  const box = el.getBoundingClientRect(), pane = scroller.getBoundingClientRect();
+  const away = Math.abs(box.top + box.height / 2 - (pane.top + pane.height / 2));
+  el.scrollIntoView({ block: "center", behavior: reduced() || far(away, pane.height) ? "auto" : "smooth" });
   spot(el);
 }
 
