@@ -9,7 +9,7 @@
 | 程序 | `~/.local/opt/iridium/iridium`；`~/.local/bin/ir` 链到它 |
 | 配置 | `~/.config/iridium/config.json` |
 | 状态（库、托管进程的输出、上传兜底） | `~/.local/state/iridium/` |
-| 服务 | `~/.config/systemd/user/iridium.service`，听 `127.0.0.1:7810` |
+| 服务 | `~/.config/systemd/user/iridium.service`，听 `127.0.0.1` 上从 7650 起第一个空闲端口 |
 | 隧道（`ir public` 建） | Iridium 按托管进程跑，凭证在状态目录；不碰系统的 cloudflared |
 
 ## 装和升级
@@ -102,6 +102,13 @@ rm -r ~/.local/opt/iridium ~/.local/bin/ir ~/.config/systemd/user/iridium.servic
 - 没有 linger：账号要在桌面登录着（或开自动登录）。
 - 发现正在跑的 agent 用 sysctl / proc_info，不靠 `/proc`。
 - 自更新、`iridium push` 都是写新文件再改名，不改正在跑的二进制。`iridium node new` 只支持 Linux。
+
+## 容器里（没有 systemd）
+
+机器的 init 不是 systemd（`/run/systemd/system` 不在），或没有用户管理器（`$XDG_RUNTIME_DIR/systemd/private` 不在）时，托管进程同 macOS：各自一个监管进程，文件在 `state/units`，守护进程重启、更新后接着找到它们（`platform.Detached`，`cmd/iridium/launcher_linux.go`）。不用写 `systemd-run`、`systemctl` 的替身。
+
+- `docker run --init`：监管进程交给容器的 1 号进程，要有人回收。
+- 二进制、配置、状态都是容器自己的：不挂宿主机的配置和状态目录（节点名、密钥会和宿主机的撞上），二进制放在可写的位置（同步更新要替换它）。二进制只叫 `ir` 也行：`hold`、`tunnel` 照样是守护进程的。
 
 ## 装到另一个账号或机器
 

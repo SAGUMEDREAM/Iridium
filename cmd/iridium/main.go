@@ -55,10 +55,19 @@ const usage = `usage: ir <command>   (iridium is the same program: iridium ir <c
                                    a new account on this machine with an Iridium of its own (root once)
 ` + computerUsage
 
+// daemonOwn are the commands the daemon runs its own binary with (os.Executable), never a
+// person's: they stay the daemon's whatever name the binary goes by.
+var daemonOwn = map[string]bool{"hold": true, "tunnel": true}
+
 func main() {
 	switch strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe") {
 	case "ir":
-		os.Exit(irMain(os.Args[1:]))
+		// What the daemon starts with its own binary (os.Executable: hold, tunnel) works whatever
+		// the binary is called: one installed as ir alone (a container's) ran its holders as ir's
+		// commands, and they ended at once (2026-12-16).
+		if len(os.Args) < 2 || !daemonOwn[os.Args[1]] {
+			os.Exit(irMain(os.Args[1:]))
+		}
 	case "gh":
 		// An agent's gh (ghenv): the real one, as the person its turn is for.
 		os.Exit(irMain(append([]string{"github", "gh"}, os.Args[1:]...)))
