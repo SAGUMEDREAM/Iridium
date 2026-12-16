@@ -1396,11 +1396,11 @@ function EventLines({ msgs, channel, may }: { msgs: Msg[]; channel: string; may?
     else runs.push([m]);
   }
   const line = (r: Msg[]) => (r[0]!.event?.type === "stopped" && r[0]!.event.count ? <PausedLine key={r[0]!.n} m={r[0]!} channel={channel} may={may} /> : r[0]!.event?.type === "resumed" ? <Line key={r[0]!.n}>{byWords(r[0]!, "channel.event.resumed", { seq: r[0]!.event.seq ?? "" })}</Line> : <EventLine key={r[0]!.n} m={r[0]!} also={r.slice(1)} channel={channel} />);
-  if (runs.length <= EVENTS_SHOWN) return <div className="flex flex-col">{runs.map(line)}</div>;
+  if (runs.length <= EVENTS_SHOWN) return <div className="flex flex-col gap-0.5">{runs.map(line)}</div>;
   const hid = runs.slice(0, runs.length - (EVENTS_SHOWN - 1));
   // Opened: its height not glided (docs/动画.md 4: the conversation's scroll keeps what is seen).
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col gap-0.5">
       {open ? (
         hid.map(line)
       ) : (

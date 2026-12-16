@@ -539,10 +539,10 @@ export function Line({ icon, children, error, tail, more }: { icon?: ReactNode; 
     setOpen(!open);
   };
   return (
-    <div onClick={press} className={cn("flex min-w-0 flex-col items-center py-1 text-xs leading-4", error ? "text-err" : "text-ink-3")}>
+    <div onClick={press} className={cn("flex min-w-0 flex-col items-center px-8 py-1 text-xs leading-5 sm:px-11", error ? "text-err" : "text-ink-3")}>
       <div className="flex max-w-full min-w-0 items-center gap-1.5">
         {icon}
-        <span ref={short} className={cn("min-w-0", open && !more ? "text-center whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate")}>
+        <span ref={short} data-line-trunc={!open || !!more ? "" : undefined} className={cn("min-w-0", open && !more ? "text-center whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate")}>
           {children}
         </span>
         {tail}

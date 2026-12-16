@@ -86,14 +86,42 @@ function phonePanelRoof(el?: HTMLElement | null): number {
   return Math.max(minPhonePx(), cap);
 }
 
-/** Enters GPU-composited resize mode on any mobile bottom panel (.phone-sheet or .win). */
-function beginPhonePanelSizing(el: HTMLElement, most: number, fromH: number) {
+type HeldScroll = { node: HTMLElement; top: number; prevPad: string };
+const sizingScrolls = new WeakMap<HTMLElement, HeldScroll[]>();
+
+/** Enters GPU-composited resize mode on any mobile bottom panel (.phone-sheet or .win).
+ *  Pads any scrolled descendant by the temporary height expansion so expanding to `most`
+ *  never clamps scrollTop upward (jumping the list) before the user moves. */
+function beginPhonePanelSizing(el: HTMLElement, most: number, fromH: number, initialH = fromH) {
+  const extra = Math.max(0, most - fromH);
+  const held: HeldScroll[] = [];
+  if (extra > 0) {
+    for (const node of el.querySelectorAll<HTMLElement>("*")) {
+      if (node.scrollTop <= 0) continue;
+      const basePad = Number.parseFloat(getComputedStyle(node).paddingBottom) || 0;
+      held.push({ node, top: node.scrollTop, prevPad: node.style.paddingBottom });
+      node.style.paddingBottom = `${basePad + extra}px`;
+    }
+  }
+  if (held.length) sizingScrolls.set(el, held);
+  else sizingScrolls.delete(el);
   el.setAttribute("data-sizing", "");
   el.style.setProperty("transition", "none", "important");
   el.style.willChange = "transform";
   el.style.height = `${most}px`;
   el.style.maxHeight = `${most}px`;
-  el.style.transform = `translate3d(0, ${most - fromH}px, 0)`;
+  el.style.transform = `translate3d(0, ${most - initialH}px, 0)`;
+  for (const s of held) s.node.scrollTop = s.top;
+}
+
+function restoreSizingScrolls(el: HTMLElement) {
+  const held = sizingScrolls.get(el);
+  if (!held) return;
+  sizingScrolls.delete(el);
+  for (const s of held) {
+    s.node.style.paddingBottom = s.prevPad;
+    s.node.scrollTop = s.top;
+  }
 }
 
 /** Leaves GPU-composited resize mode cleanly without ever replaying .g-unfold / .g-sheet
@@ -102,6 +130,7 @@ function beginPhonePanelSizing(el: HTMLElement, most: number, fromH: number) {
 function finishPhonePanelSizing(el: HTMLElement, reset: () => void) {
   el.style.setProperty("transition", "none", "important");
   reset();
+  restoreSizingScrolls(el);
   el.style.willChange = "";
   void el.offsetHeight;
   getComputedStyle(el).transform;
@@ -156,7 +185,10 @@ export function usePhonePanelDrag(popupRef: RefObject<HTMLDivElement | null>, en
     let raf = 0;
 
     const roof = (el?: HTMLElement | null) => phonePanelRoof(el);
+    let selectingOff = false;
     const noSelect = (on: boolean) => {
+      if (selectingOff === on) return;
+      selectingOff = on;
       const s = document.documentElement.style;
       s.userSelect = on ? "none" : "";
       s.setProperty("-webkit-user-select", on ? "none" : "");
@@ -203,12 +235,13 @@ export function usePhonePanelDrag(popupRef: RefObject<HTMLDivElement | null>, en
         most = roof(popup);
         if (maxed) most = Math.max(most, from.h);
         floor = Math.min(most, minPhonePx());
+        tall = Math.max(floor, Math.min(most, from.h - dy));
         noSelect(true);
         getSelection()?.removeAllRanges();
-        beginPhonePanelSizing(popup, most, from.h);
+        beginPhonePanelSizing(popup, most, from.h, tall);
+        return true;
       }
       tall = Math.max(floor, Math.min(most, from.h - dy));
-      if (tall >= most - SNAP) tall = most;
       if (!raf) raf = requestAnimationFrame(paint);
       return true;
     };
@@ -220,13 +253,16 @@ export function usePhonePanelDrag(popupRef: RefObject<HTMLDivElement | null>, en
       }
       if (from && mine) {
         const popup = popupRef.current;
-        if (!maxed || tall < most) {
-          const g = Math.abs(tall - first) <= SNAP ? 0 : tall / innerHeight;
-          if (maxed) setPhonePanelMaximized(false);
+        const settled = tall >= most - SNAP ? most : tall;
+        const leaveMax = maxed && settled < most;
+        if (!maxed || settled < most) {
+          const g = Math.abs(settled - first) <= SNAP ? 0 : settled / innerHeight;
+          if (leaveMax) setPhonePanelMaximized(false);
           commitPhonePanelHeight(g);
         }
         if (popup) {
           finishPhonePanelSizing(popup, () => {
+            if (leaveMax) popup.removeAttribute("data-maximized");
             popup.style.height = "";
             popup.style.maxHeight = "";
             popup.style.transform = "";
@@ -255,11 +291,8 @@ export function usePhonePanelDrag(popupRef: RefObject<HTMLDivElement | null>, en
     };
     const mmove = (e: PointerEvent) => {
       if (!pressed) return;
-      if (step(e.clientX, e.clientY)) {
-        e.preventDefault();
-        getSelection()?.removeAllRanges();
-        noSelect(true);
-      } else if (!from) pressed = false;
+      if (step(e.clientX, e.clientY)) e.preventDefault();
+      else if (!from) pressed = false;
     };
     const mup = () => {
       if (!pressed) return;
@@ -289,6 +322,7 @@ export function usePhonePanelDrag(popupRef: RefObject<HTMLDivElement | null>, en
       removeEventListener("click", noClick, true);
       const popup = popupRef.current;
       if (popup) {
+        restoreSizingScrolls(popup);
         popup.removeAttribute("data-sizing");
         popup.style.height = "";
         popup.style.maxHeight = "";
@@ -328,7 +362,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
   const skipGlide = useRef(false);
   useEffect(() => {
     const onSync = (g: number) => {
-      skipGlide.current = true;
+      if (g !== now.current.grown) skipGlide.current = true;
       setGrown(g);
     };
     const all = told.get(name) ?? new Set();
@@ -351,8 +385,8 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
   useEffect(() => {
     if (open) openedAt.current = performance.now();
   }, [open]);
-  const now = useRef({ open, setOpen, zone, size, name, head, onPull, maximized });
-  now.current = { open, setOpen, zone, size, name, head, onPull, maximized };
+  const now = useRef({ open, setOpen, zone, size, name, head, onPull, maximized, grown });
+  now.current = { open, setOpen, zone, size, name, head, onPull, maximized, grown };
 
   // Its height, for the chat to keep its newest above it: once it is still, not each frame of it
   // growing or of the keyboard moving the window's foot, each a redraw of the whole page.
@@ -456,7 +490,10 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       const b = body.current;
       return el && b ? el.offsetHeight - b.clientHeight + ((b.firstElementChild as HTMLElement | null)?.offsetHeight ?? 0) : 0;
     };
+    let selectingOff = false;
     const noSelect = (on: boolean) => {
+      if (selectingOff === on) return;
+      selectingOff = on;
       const s = document.documentElement.style;
       s.userSelect = on ? "none" : "";
       s.setProperty("-webkit-user-select", on ? "none" : "");
@@ -532,12 +569,13 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
           // As tall as the window, it is taken from there (kumo #280: its grip stays, and sizes it).
           if (maxed) most = Math.max(most, from.h);
           floor = now.current.name === "phone" ? Math.min(most, minPhonePx()) : Math.min(LOW, first);
+          tall = Math.max(floor, Math.min(most, from.h - dy));
           noSelect(true);
           getSelection()?.removeAllRanges();
-          beginPhonePanelSizing(el, most, from.h);
+          beginPhonePanelSizing(el, most, from.h, tall);
+          return true;
         }
         tall = Math.max(floor, Math.min(most, from.h - dy));
-        if (tall >= most - SNAP) tall = most;
         if (!raf) raf = requestAnimationFrame(paintSize);
         return true;
       }
@@ -577,15 +615,16 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
         // Let go near its first height it goes back to it, near the window's top up to it; else
         // it stays as tall as it was made, on this device.
         const el = panel.current;
-        if (mine && maxed && tall >= most) {
+        const settled = tall >= most - SNAP ? most : tall;
+        if (mine && maxed && settled >= most) {
           if (el) finishPhonePanelSizing(el, () => {
             el.style.maxHeight = "";
             el.style.height = FIRST.full;
             el.style.transform = "translateY(calc(0% + 0px))";
           });
         } else if (mine) {
-          const g = Math.abs(tall - first) <= SNAP ? 0 : tall / innerHeight;
-          skipGlide.current = true;
+          const g = Math.abs(settled - first) <= SNAP ? 0 : settled / innerHeight;
+          if (maxed || g !== now.current.grown) skipGlide.current = true;
           if (maxed) setPhonePanelMaximized(false);
           if (now.current.name === "phone") {
             commitPhonePanelHeight(g);
@@ -595,6 +634,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
           }
           if (el) {
             finishPhonePanelSizing(el, () => {
+              if (maxed) el.removeAttribute("data-maximized");
               el.style.maxHeight = "";
               el.style.height = g ? `max(50dvh, ${g * 100}dvh)` : now.current.size === "fit" ? "" : FIRST[now.current.size];
               el.style.transform = "translateY(calc(0% + 0px))";
@@ -634,8 +674,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       if (!pressed) return;
       if (step(e.clientX, e.clientY, e.timeStamp)) {
         e.preventDefault();
-        getSelection()?.removeAllRanges();
-        noSelect(true);
+        if (!held) noSelect(true);
       } else if (!from) pressed = false;
     };
     const mup = () => {
@@ -710,6 +749,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       removeEventListener("pointerup", mup);
       removeEventListener("pointercancel", mup);
       removeEventListener("click", noClick, true);
+      if (panel.current) restoreSizingScrolls(panel.current);
       noSelect(false);
     };
   }, []);

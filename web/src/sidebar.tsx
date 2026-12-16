@@ -281,7 +281,7 @@ export function Sidebar(p: Props) {
   useLayoutEffect(() => {
     const el = favBlock.current;
     const l = list.current;
-    if (!el || !l || p.searching) return;
+    if (!el || !l || p.searching || l.closest("[data-sizing]")) return;
     const fits = el.offsetHeight <= l.clientHeight - FAV_ROOM;
     if (fits === favFits) return;
     setFavFits(fits);

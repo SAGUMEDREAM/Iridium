@@ -138,4 +138,53 @@ describe("mobile bottom panel maximize and restore", () => {
       done();
     }
   });
+
+  test("dragging a scrolled sheet handle keeps list scrollTop steady during resize and on release", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => {
+      root.render(
+        <Tooltip.Provider>
+          <Sheet open setOpen={() => {}} size="half" name="phone" from={() => true} label="会话" onHeight={() => {}}>
+            <div data-testid="list" style={{ paddingBottom: "12px", overflowY: "auto" }}>
+              sessions
+            </div>
+          </Sheet>
+        </Tooltip.Provider>,
+      );
+    });
+    const sheetEl = host.querySelector<HTMLElement>(".phone-sheet")!;
+    const listEl = host.querySelector<HTMLElement>("[data-testid='list']")!;
+    const grip = sheetEl.querySelector<HTMLElement>("[data-phone-handle]")!;
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    Object.defineProperty(sheetEl, "offsetHeight", { configurable: true, value: 520 });
+    sheetEl.getBoundingClientRect = () => ({ top: 280, bottom: 800, left: 0, right: 390, width: 390, height: 520, x: 0, y: 280, toJSON() {} }) as DOMRect;
+    listEl.scrollTop = 240;
+
+    const mouse = (type: string, target: EventTarget, y: number) =>
+      act(() => {
+        target.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { pointerType: "mouse", button: 0, clientX: 180, clientY: y }));
+      });
+    try {
+      mouse("pointerdown", grip, 290);
+      mouse("pointermove", window, 260);
+      // Expanding to roof (800 - 520 = +280px) pads the scroller by the same slack so scrollTop stays intact.
+      expect(sheetEl.hasAttribute("data-sizing")).toBe(true);
+      expect(listEl.style.paddingBottom).toBe("292px");
+      expect(listEl.scrollTop).toBe(240);
+      // First drag move paints at the dragged height immediately without waiting for a second frame.
+      expect(sheetEl.style.transform).toBe("translate3d(0, 250px, 0)");
+
+      mouse("pointerup", window, 260);
+      expect(sheetEl.hasAttribute("data-sizing")).toBe(false);
+      expect(listEl.style.paddingBottom).toBe("12px");
+      expect(listEl.scrollTop).toBe(240);
+    } finally {
+      localStorage.removeItem("sheetH.phone");
+      document.documentElement.style.removeProperty("--phone-panel-h");
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
 });

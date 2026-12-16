@@ -552,7 +552,6 @@ body {
     }
     .win[data-maximized] {
       --win-top: 0px;
-      top: 0;
       height: 100dvh;
       max-height: 100dvh;
     }
@@ -616,7 +615,6 @@ body {
   overscroll-behavior: contain;
 }
 .phone-sheet[data-maximized] {
-  top: 0;
   height: 100dvh;
   max-height: 100dvh;
   border-top: 0;
@@ -820,7 +818,7 @@ body {
 /* ---- a session's colour tag: a highlighter's stroke over its name (colors.tsx Marked; an agent's too), drawn by
    hand: ragged ends, edges that wander, a denser streak where the pen pressed, a little tilted
    (the user, 2026-11-08). Light; drawn from the left as it is given, wiped back as it is taken off. */
-.tag-mark {
+.tag-mark[style] {
   position: relative;
   isolation: isolate;
 }
@@ -837,6 +835,34 @@ body {
 }
 .tag-mark[data-on]::before {
   clip-path: inset(0 0 0 0);
+}
+
+/* Collapsed quiet chat lines (chat/said.tsx Line): Blink's text-overflow: ellipsis cannot hide
+   descendants that create positioned or isolated paint layers (such as .tag-mark and inline
+   Face/Avatar wrappers), which otherwise paint on top of the ellipsis and hard-clip at the edge. */
+[data-line-trunc] .tag-mark {
+  position: static;
+  isolation: auto;
+  margin-inline: 0;
+  padding-inline: 0;
+}
+[data-line-trunc] .tag-mark::before {
+  display: none;
+}
+[data-line-trunc] .tag-mark[data-on] {
+  background: var(--mark);
+  border-radius: 3px;
+  padding-inline: 2px;
+}
+[data-line-trunc] button .relative {
+  position: static;
+  display: inline-grid;
+}
+[data-line-trunc] button .relative > * {
+  position: static;
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
 }
 
 /* ---- status lamps on the logo's corner ---- */
