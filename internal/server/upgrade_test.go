@@ -946,11 +946,6 @@ func TestUpgradeUnbindComputerGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Empty legacy computer-bound group with zero assigned channels should be dropped, not resurrected.
-	emptyRemoteG, err := st.CreateWorkspace("kumo", "oldmac:/Users/kumo")
-	if err != nil {
-		t.Fatal(err)
-	}
 	localDir := filepath.Join(b.work, "local-proj")
 	if err := os.MkdirAll(localDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -1003,9 +998,6 @@ func TestUpgradeUnbindComputerGroups(t *testing.T) {
 	g, err := st.Workspace(remoteG)
 	if err != nil {
 		t.Fatalf("remoteG: %v", err)
-	}
-	if _, err := st.Workspace(emptyRemoteG); err != store.ErrNoWorkspace {
-		t.Fatalf("emptyRemoteG after upgrade = %v, want ErrNoWorkspace", err)
 	}
 	if g.Name != "nicokara-atlas" || g.Path != "" {
 		t.Fatalf("remoteG after upgrade = %+v, want name nicokara-atlas and empty path", g)

@@ -323,14 +323,12 @@ func TestSplitAndFollow(t *testing.T) {
 	}
 
 	// Split as it was (the store's flag, the sessions in its subfolders given back to discovery).
-	ws, _ := st.Workspaces()
-	x.rootsOf(ws)
 	if err := st.SplitWorkspace(code, []string{"bench", "hy4"}); err != nil {
 		t.Fatal(err)
 	}
 	x.classify()
 	a, _ = st.Assignments()
-	ws, _ = st.Workspaces()
+	ws, _ := st.Workspaces()
 	path := map[int64]string{}
 	for _, w := range ws {
 		path[w.ID] = w.Path
@@ -517,3 +515,51 @@ func TestRemovedGroupStaysGone(t *testing.T) {
 		t.Errorf("a new session there: group %d, want %d", id, w.ID)
 	}
 }
+
+// Multiple groups may share one working folder: discovery, GroupFor and HolderOf all pick the
+// first group in store order (ORDER BY sort, id) deterministically, and a flat flag on one group
+// never prevents a non-flat sibling on the same path from holding subfolders.
+func TestSharedFolderGroups(t *testing.T) {
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	x := New(Options{Store: st, Home: "/home/u", Logf: t.Logf})
+	first, err := st.CreateWorkspace("frontend", "/home/u/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := st.CreateWorkspace("release", "/home/u/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		if got := x.GroupFor("/home/u/repo/pkg"); got != first {
+			t.Fatalf("GroupFor = %d, want deterministic first %d", got, first)
+		}
+		if got := x.HolderOf("/home/u/repo/pkg"); got != first {
+			t.Fatalf("HolderOf = %d, want deterministic first %d", got, first)
+		}
+	}
+	x.entries["s1"] = &entry{onDisk: onDisk{id: "s1", agent: api.AgentClaude}, glimpse: glimpse{cwd: "/home/u/repo/pkg"}, mtime: time.Now()}
+	if _, err := st.Show(string(api.AgentClaude), "s1"); err != nil {
+		t.Fatal(err)
+	}
+	x.classify()
+	if a, _ := st.Assignments(); a["s1"].Workspace != first {
+		t.Fatalf("classify assigned s1 to %d, want %d", a["s1"].Workspace, first)
+	}
+
+	// Splitting first only marks first as flat: second still holds subfolders of /home/u/repo.
+	if err := st.SplitWorkspace(first, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := x.GroupFor("/home/u/repo/sub"); got != second {
+		t.Fatalf("GroupFor subfolder after splitting first = %d, want non-flat sibling %d", got, second)
+	}
+	if got := x.HolderOf("/home/u/repo"); got != first {
+		t.Fatalf("HolderOf exact path after splitting first = %d, want %d", got, first)
+	}
+}
+

@@ -470,7 +470,7 @@ func (s *Server) discoverError(w http.ResponseWriter, err error) {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_workspace", err.Error())
 	case errors.Is(err, fs.ErrNotExist):
 		refuse(w, http.StatusUnprocessableEntity, "no_such_path", err.Error())
-	case errors.Is(err, store.ErrWorkspacePath), errors.Is(err, fs.ErrExist), errors.Is(err, store.ErrUserNamed):
+	case errors.Is(err, fs.ErrExist), errors.Is(err, store.ErrUserNamed):
 		fail(w, http.StatusConflict, err.Error())
 	case errors.Is(err, fs.ErrPermission):
 		refuse(w, http.StatusForbidden, "outside", err.Error())

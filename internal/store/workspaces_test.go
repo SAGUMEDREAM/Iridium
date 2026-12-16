@@ -22,8 +22,9 @@ func TestWorkspaces(t *testing.T) {
 	if err := s.DeleteWorkspace(wsSame, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Regrouped("/w"); err != nil {
-		t.Fatal(err)
+	// Another group still binds /w, so deleting wsSame must not mark /w as ungrouped.
+	if u, err := s.Ungrouped(); err != nil || len(u) != 0 {
+		t.Fatalf("ungrouped while sibling group remains on /w: %+v %v", u, err)
 	}
 	if err := s.Move("a", ws); err != nil {
 		t.Fatal(err)

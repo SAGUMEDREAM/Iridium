@@ -263,23 +263,24 @@ export function Sidebar(p: Props) {
   // Decouple favorite rows (fav:<id>) and group rows (s:<id>): whichever copy the user clicked
   // is the sole active row; it never peeks/shifts the other section or auto-scrolls the list.
   const [pickedSlot, setPickedSlot] = useState<{ id: string; slot: "fav" | "group" } | null>(null);
+  const [prevSelected, setPrevSelected] = useState(p.selected);
   const clickedRowRef = useRef<string | null>(null);
-  const selectFav = useCallback(
-    (id: string) => {
-      clickedRowRef.current = id;
-      setPickedSlot({ id, slot: "fav" });
+  const selectedRef = useRef(p.selected);
+  selectedRef.current = p.selected;
+  if (p.selected !== prevSelected) {
+    setPrevSelected(p.selected);
+    if (pickedSlot && clickedRowRef.current !== p.selected) setPickedSlot(null);
+  }
+  const selectRow = useCallback(
+    (id: string, slot: "fav" | "group") => {
+      if (id !== selectedRef.current) clickedRowRef.current = id;
+      setPickedSlot({ id, slot });
       p.onSelect(id);
     },
     [p.onSelect],
   );
-  const selectGroup = useCallback(
-    (id: string) => {
-      clickedRowRef.current = id;
-      setPickedSlot({ id, slot: "group" });
-      p.onSelect(id);
-    },
-    [p.onSelect],
-  );
+  const selectFav = useCallback((id: string) => selectRow(id, "fav"), [selectRow]);
+  const selectGroup = useCallback((id: string) => selectRow(id, "group"), [selectRow]);
   const selInFav = favs.some((s) => s.id === p.selected);
   const selFav = inOpenFavorites(p.selected, favOpen, favs.map((s) => s.id));
   // Explicit slot set by a direct click inside the sidebar: decouples favorite and group rows
@@ -519,10 +520,9 @@ export function Sidebar(p: Props) {
       target.scrollIntoView({ block: "nearest", behavior: "smooth" });
     });
   useEffect(() => {
-    if (clickedRowRef.current === p.selected) {
-      clickedRowRef.current = null;
-      return;
-    }
+    const clicked = clickedRowRef.current;
+    clickedRowRef.current = null;
+    if (clicked === p.selected) return;
     if (!selListed || p.searching) return;
     if (explicitSlot === "fav" || (explicitSlot === null && selFav)) return void toRow(`fav:${p.selected}`);
     // One just made from a row here: the list stays (chat/channel/adding.ts).

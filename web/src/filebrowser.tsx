@@ -252,6 +252,7 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
       options={computers}
       value={machine}
       onChange={(id) => visit("", id)}
+      popupClassName="min-w-[max(var(--anchor-width),12rem)]"
       className={cn(
         "h-8 rounded-lg g-field border border-edge/80 pr-2 pl-2.5 shadow-2xs pointer-coarse:h-10",
         phone ? "max-w-[58%]" : "max-w-72",

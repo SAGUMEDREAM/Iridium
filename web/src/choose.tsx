@@ -23,6 +23,7 @@ export function Choose({
   label,
   disabled,
   className,
+  popupClassName,
   align = "end",
   prefix,
 }: {
@@ -32,6 +33,7 @@ export function Choose({
   label: string;
   disabled?: boolean;
   className?: string;
+  popupClassName?: string;
   align?: "start" | "end";
   prefix?: ReactNode;
 }) {
@@ -47,7 +49,7 @@ export function Choose({
       </Select.Trigger>
       <SelectPortal>
         <Select.Positioner side="bottom" align={align} sideOffset={6} collisionPadding={8} alignItemWithTrigger={false} className="z-50">
-          <Select.Popup className="g-unfold glass thick float no-bar max-h-(--available-height) min-w-[max(var(--anchor-width),12rem)] overflow-y-auto overscroll-contain rounded-lg p-1.5 text-ink outline-none">
+          <Select.Popup className={cn("g-unfold glass thick float no-bar max-h-(--available-height) min-w-(--anchor-width) overflow-y-auto overscroll-contain rounded-lg p-1.5 text-ink outline-none", popupClassName)}>
             {options.map((o, i) => {
               const showGroup = o.group && o.group !== lastGroup;
               lastGroup = o.group;

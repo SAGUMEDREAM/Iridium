@@ -45,10 +45,7 @@ func (x *Index) classify() {
 		x.o.Logf("discover: %v", err)
 		return
 	}
-	roots := map[int64]string{}
-	if ws, err := x.o.Store.Workspaces(); err == nil {
-		roots = x.rootsOf(ws)
-	}
+	wsList, _ := x.o.Store.Workspaces()
 	marks, err := x.o.Store.Ungrouped()
 	if err != nil {
 		x.o.Logf("discover: %v", err)
@@ -80,8 +77,9 @@ func (x *Index) classify() {
 			ws = a.Workspace
 		}
 		if ws == 0 {
-			ws = x.groupOf(n.cwd, roots)
-			if x.ungrouped(n.cwd, roots[ws], marks) {
+			var root string
+			ws, root = x.groupOf(n.cwd, wsList)
+			if x.ungrouped(n.cwd, root, marks) {
 				continue // in a folder whose group was removed: in none
 			}
 		}
@@ -93,7 +91,8 @@ func (x *Index) classify() {
 			// subfolders are put, so they go in it.
 			dir := n.cwd
 			for _, o := range news {
-				if !o.remote && len(o.cwd) < len(dir) && x.holds(o.cwd, n.cwd) {
+				flat := slices.ContainsFunc(wsList, func(w store.Workspace) bool { return w.Path == o.cwd && w.Flat })
+				if !o.remote && len(o.cwd) < len(dir) && x.holdsDir(o.cwd, n.cwd, flat) {
 					dir = o.cwd
 				}
 			}
@@ -102,7 +101,10 @@ func (x *Index) classify() {
 				x.o.Logf("discover: a group for %s: %v", n.cwd, err)
 				continue
 			}
-			ws, roots[w.ID] = w.ID, w.Path
+			ws = w.ID
+			if !slices.ContainsFunc(wsList, func(existing store.Workspace) bool { return existing.ID == w.ID }) {
+				wsList = append(wsList, w)
+			}
 		}
 		ok, err := x.o.Store.AssignAuto(n.id, ws)
 		if err != nil {
@@ -116,39 +118,16 @@ func (x *Index) classify() {
 	}
 }
 
-// holds: a group of folder root holds a session in cwd. The home folder and / hold only their own;
-// so does another machine's home, or a drive's root there.
-func (x *Index) holds(root, cwd string) bool {
+// holdsDir: a group of folder root holds a session in cwd. The home folder and / hold only their
+// own; so does another machine's home, a drive's root there, or a workspace marked flat.
+func (x *Index) holdsDir(root, cwd string, flat bool) bool {
 	if root == "" || cwd == "" {
 		return false
 	}
-	if root == "/" || root == x.o.Home || x.remoteTop(root) || x.isFlat(root) {
+	if root == "/" || root == x.o.Home || x.remoteTop(root) || flat {
 		return cwd == root
 	}
 	return within(cwd, root)
-}
-
-// rootsOf is each group's folder, by ID; it notes those split, for holds.
-func (x *Index) rootsOf(ws []store.Workspace) map[int64]string {
-	roots, flat := map[int64]string{}, map[string]bool{}
-	for _, w := range ws {
-		roots[w.ID] = w.Path
-		if w.Flat {
-			flat[w.Path] = true
-		}
-	}
-	x.flatMu.Lock()
-	x.flat = flat
-	x.flatMu.Unlock()
-	return roots
-}
-
-// isFlat: root is the folder of a group split (by 按子文件夹拆开, gone 2026-12-01), which holds
-// only its own; those split before are kept so.
-func (x *Index) isFlat(root string) bool {
-	x.flatMu.Lock()
-	defer x.flatMu.Unlock()
-	return x.flat[root]
 }
 
 // remoteTop: root ("<machine>:<path>") is that machine's home or a root of its file system.
@@ -204,15 +183,17 @@ func (x *Index) ungrouped(cwd, root string, marks []store.Ungrouped) bool {
 	return false
 }
 
-// groupOf is the group of the deepest folder holding cwd; 0 if none does.
-func (x *Index) groupOf(cwd string, roots map[int64]string) int64 {
-	best, depth := int64(0), -1
-	for ws, root := range roots {
-		if x.holds(root, cwd) && len(root) > depth {
-			best, depth = ws, len(root)
+// groupOf is the first group (in Workspaces ORDER BY sort, id) of the deepest folder holding cwd;
+// 0 and "" if none does. Iterating the ordered slice guarantees deterministic results when multiple
+// groups share a directory.
+func (x *Index) groupOf(cwd string, ws []store.Workspace) (int64, string) {
+	best, bestRoot, depth := int64(0), "", -1
+	for _, w := range ws {
+		if x.holdsDir(w.Path, cwd, w.Flat) && len(w.Path) > depth {
+			best, bestRoot, depth = w.ID, w.Path, len(w.Path)
 		}
 	}
-	return best
+	return best, bestRoot
 }
 
 // GroupFor is the group a session in cwd goes in as it is made (the session manager, before its
@@ -230,9 +211,8 @@ func (x *Index) GroupFor(cwd string) int64 {
 		x.o.Logf("discover: %v", err)
 		return 0
 	}
-	roots := x.rootsOf(ws)
-	id := x.groupOf(cwd, roots)
-	if x.ungrouped(cwd, roots[id], marks) {
+	id, root := x.groupOf(cwd, ws)
+	if x.ungrouped(cwd, root, marks) {
 		return 0
 	}
 	if id != 0 || machineOf(cwd) != "" {
@@ -253,7 +233,8 @@ func (x *Index) HolderOf(cwd string) int64 {
 	if err != nil {
 		return 0
 	}
-	return x.groupOf(cwd, x.rootsOf(ws))
+	id, _ := x.groupOf(cwd, ws)
+	return id
 }
 
 // groupFor makes the group of folder cwd, named as the folder; the one there if it is.

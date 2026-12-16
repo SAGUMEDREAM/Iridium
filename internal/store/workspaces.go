@@ -4,14 +4,10 @@ import (
 	"database/sql"
 	"errors"
 	"strconv"
-	"strings"
 )
 
 // ErrNoWorkspace: no workspace of that id.
 var ErrNoWorkspace = errors.New("no such workspace")
-
-// ErrWorkspacePath: a workspace of that folder is there already.
-var ErrWorkspacePath = errors.New("a workspace of that folder exists")
 
 // Assignment is where a session was put: Workspace 0 is none (未归类). Manual: the user moved it,
 // so discovery never moves it again.
@@ -89,22 +85,15 @@ func (s *Store) Workspace(id int64) (Workspace, error) {
 	return w, err
 }
 
-// CreateWorkspace makes a workspace of folder path, or ErrWorkspacePath if there is one.
+// CreateWorkspace makes a workspace of folder path.
 func (s *Store) CreateWorkspace(name, path string) (int64, error) {
-	id, err := s.AddWorkspace(name, path)
-	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
-		return 0, ErrWorkspacePath
-	}
-	return id, err
+	return s.AddWorkspace(name, path)
 }
 
 func (s *Store) UpdateWorkspace(id int64, name, path *string) error {
 	r, err := s.db.Exec(`UPDATE workspaces SET name=COALESCE(?1,name), path=COALESCE(?2,path),
         flat=CASE WHEN ?2 IS NOT NULL AND ?2<>path THEN 0 ELSE flat END WHERE id=?3`, name, path, id)
 	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
-			return ErrWorkspacePath
-		}
 		return err
 	}
 	if n, _ := r.RowsAffected(); n == 0 {
@@ -169,6 +158,14 @@ func (s *Store) DeleteWorkspace(id int64, only bool) error {
 			return err
 		}
 		if path == "" {
+			return nil
+		}
+		// Only mark the folder ungrouped when no sibling group still uses it.
+		var remaining int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM workspaces WHERE path = ?`, path).Scan(&remaining); err != nil {
+			return err
+		}
+		if remaining > 0 {
 			return nil
 		}
 		_, err = tx.Exec(`INSERT INTO ungrouped (path, only, at) VALUES (?, ?, ?)
