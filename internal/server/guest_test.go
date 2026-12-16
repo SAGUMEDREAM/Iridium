@@ -155,32 +155,17 @@ func TestInviteAsGuest(t *testing.T) {
 	}
 	l.s.noteOrigin(caller{Identity: l.s.webWho(w.kumo, "kumo")}, w.helperA, "")
 	l.s.route.Add(route.Call{Session: w.helperA, Channel: w.a, Seq: 1})
-	var p api.Pending
-	l.want(202, "agent-in:"+w.helperA, "POST", "/v1/internal/invites", api.NewInvite{Name: "pal", Bash: true}, &p)
-	if len(p.Need.Channels) != 1 || p.Need.Channels[0] != w.a {
-		t.Fatalf("the need's channels: %+v", p.Need)
-	}
-	var r api.NeedReply
-	l.want(200, "socket", "POST", "/v1/internal/needs/"+p.Need.ID, api.NeedAnswer{Allow: true}, &r)
+	// Of a turn of one who manages logins: at once, as that one would (kumo #235).
+	var link webapp.InviteLink
+	l.want(200, "agent-in:"+w.helperA, "POST", "/v1/internal/invites", api.NewInvite{Name: "pal", Bash: true}, &link)
 	var got inviteSlot
 	for _, i := range l.s.web().Invites() {
 		if i.Name == "pal" {
 			json.Unmarshal(i.Perms, &got)
 		}
 	}
-	if got.Bash || len(got.Channels) != 1 || got.Channels[0] != w.a {
-		t.Fatalf("allowed as asked: %+v", got)
-	}
-	l.want(202, "agent-in:"+w.helperA, "POST", "/v1/internal/invites", api.NewInvite{Name: "pam", Bash: true}, &p)
-	l.want(200, "socket", "POST", "/v1/internal/needs/"+p.Need.ID, api.NeedAnswer{Allow: true, Bash: true}, nil)
-	for _, i := range l.s.web().Invites() {
-		if i.Name == "pam" {
-			got = inviteSlot{}
-			json.Unmarshal(i.Perms, &got)
-		}
-	}
-	if !got.Bash {
-		t.Fatalf("allowed as not a guest: %+v", got)
+	if link.URL == "" || !got.Bash {
+		t.Fatalf("the invite: %+v %+v", link, got)
 	}
 }
 
@@ -304,9 +289,9 @@ func TestGuestAnswers(t *testing.T) {
 	}
 }
 
-// 公网访问 through an agent's ir (docs/public.md): an agent of a non-guest's turn reads its state
-// and does nothing else to it; of a guest's turn, not even that. Opening, closing and its
-// steps are a non-guest's in person.
+// 公网访问 through an agent's ir (docs/public.md): an agent does what its turn's person may (kumo
+// #235): of an Admin[Bash]'s turn it reads and changes it, of a guest's turn not even reads. This
+// machine's one-time link stays the host's own ir's.
 func TestPublicByAgents(t *testing.T) {
 	t.Parallel()
 	w := newAccessWorld(t)
@@ -321,7 +306,8 @@ func TestPublicByAgents(t *testing.T) {
 			t.Errorf("its state read by the agent of %s's turn: %d", who, code)
 		}
 		for _, c := range changes {
-			if code := l.do(in, c.method, c.path, map[string]any{}, nil); code != 403 {
+			code := l.do(in, c.method, c.path, map[string]any{}, nil)
+			if may := nonGuest && c.path != "/v1/internal/public/local"; may == (code == 403) {
 				t.Errorf("%s %s by the agent of %s's turn: %d", c.method, c.path, who, code)
 			}
 		}

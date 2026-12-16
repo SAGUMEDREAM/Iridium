@@ -54,7 +54,7 @@ func (s *Server) agentList(ctx context.Context, c caller) (agentList, error) {
 
 func (s *Server) managedAgents(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	if !c.person() {
+	if !s.actsInPerson(c) {
 		s.forbid(w, r, errGuest)
 		return
 	}
@@ -112,7 +112,7 @@ func (s *Server) managedAgents(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) archiveAgents(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	if !c.person() {
+	if !s.actsInPerson(c) {
 		s.forbid(w, r, errGuest)
 		return
 	}
@@ -162,7 +162,7 @@ func (s *Server) archiveAgents(w http.ResponseWriter, r *http.Request) {
 // archiveChannels archives or restores a selection of channels in one batch.
 func (s *Server) archiveChannels(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	if !c.person() {
+	if !s.actsInPerson(c) {
 		s.forbid(w, r, errGuest)
 		return
 	}

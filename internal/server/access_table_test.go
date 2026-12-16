@@ -128,8 +128,8 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/channels/{id}/scripts/{name}":   {who: "HMS"},
 	"GET internal/channels/{id}/scripts/{name}/runs": {who: "HMDSGALK"},
 	"POST internal/channels/{id}/scripts/{name}/run": {who: "HMS"},
-	"GET internal/agents/managed":                    {who: "HMDSGN"},
-	"POST internal/agents/archive":                   {who: "HMDSGN"},
+	"GET internal/agents/managed":                    {who: "HMDSGNA"},
+	"POST internal/agents/archive":                   {who: "HMDSGNA"},
 	"POST internal/channels/archive":                 {who: "HMDS"},
 	"GET internal/agents/{agent}/choices":            {who: "HMDSGNALK"},
 	"GET internal/agents/{agent}/avatar":             {who: "HMDSGNALK", nf: true},
@@ -237,7 +237,7 @@ var accessTable = map[string]accessRow{
 	// Credentials, GitHub.
 	"GET internal/secrets":                             {who: "HMDSGNA"},                       // those its roster gives each: none here
 	"PUT internal/secrets/{name}":                      {who: "HMDSGNA", body: `{"note":"x"}`}, // a new name: any login in person (none valued here: 400 past the guard); A asks a person
-	"DELETE internal/secrets/{name}":                   {who: "HMDSGN"},                        // a person; none by that name: 422 before its roster is asked
+	"DELETE internal/secrets/{name}":                   {who: "HMDSGNA"},                       // a person or an agent of their turn; none by that name: 422 before its roster is asked
 	"POST internal/secrets/use":                        {who: "HA", body: `{"names":["NOSUCH"],"command":"x"}`},
 	"GET internal/github":                              {who: "HMDSGNAPLKR"},
 	"PUT internal/github":                              {who: "HMDSGN"},

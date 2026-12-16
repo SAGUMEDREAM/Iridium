@@ -21,7 +21,8 @@ import (
 //	ir public cloudflare [--host <h>]  optional Cloudflare Tunnel add-on (keeps 127.0.0.1)
 //	ir public off                      disable external access (and remove Cloudflare tunnel if any)
 //
-// Looking is anyone's; turning it on or off a person's, at a terminal.
+// Looking is anyone's; turning it on or off the host's Master or an Admin[Bash], or an agent in a
+// turn of theirs (the daemon decides); choosing how, without arguments, at a terminal.
 func publicCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
 	var flowReq *api.StartPublic
 	var setReq *api.SetPublic
@@ -92,9 +93,9 @@ func publicCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	if !person {
+	if len(args) == 0 && !person {
 		printPublic(stderr, st)
-		fmt.Fprintln(stderr, "开启、关闭由本人在终端里跑 ir public，agent 不能代跑。")
+		fmt.Fprintln(stderr, "选方式要在终端里跑 ir public；或直接 ir public on | url <地址> | cloudflare | off。")
 		return 2
 	}
 	in := bufio.NewReader(e.stdin)

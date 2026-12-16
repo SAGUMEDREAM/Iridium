@@ -311,7 +311,7 @@ func (s *Server) finishWelcome(w http.ResponseWriter, r *http.Request) {
 
 var errApprove = &access.Denied{Need: access.NeedAdmin}
 
-func (s *Server) bashUser(c caller) bool { return !c.byAgent() && s.nonGuest(c) }
+func (s *Server) bashUser(c caller) bool { return s.inPerson(c) && s.nonGuest(c) }
 
 func (s *Server) bashPerson(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -326,11 +326,11 @@ func (s *Server) bashPerson(h http.HandlerFunc) http.HandlerFunc {
 
 var errAdminBashOnly = &access.Denied{Need: access.NeedBash}
 
-// adminBash: c is a person (not an agent) with host Admin[Bash]: the Master, the local host, or
-// one granted it.
+// adminBash: c has host Admin[Bash] in person (inPerson): the Master, the local host, or one
+// granted it, or an agent in a turn of theirs.
 func (s *Server) adminBash(c caller) bool {
 	a := s.can(c.Identity, store.Host)
-	return !c.byAgent() && a.Admin && a.Bash
+	return s.inPerson(c) && a.Admin && a.Bash
 }
 
 func (s *Server) adminBashOnly(h http.HandlerFunc) http.HandlerFunc {
@@ -706,7 +706,7 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 		s.gateDone(w, r, err)
 		return
 	}
-	if c.agent {
+	if c.agent && !s.panel(c) {
 		cf := s.asks.addNeed(api.Need{Kind: api.NeedInvite, Name: req.Name, Asker: c.Name, Session: c.session, Channels: s.inviteChannels(c.session)})
 		s.logf("server: %s asks a person for an invite (%s), need %s", c.Name, req.Name, cf.ID)
 		reply(w, http.StatusAccepted, api.Pending{Need: cf})

@@ -40,7 +40,7 @@ func useRoster(machine string) bool {
 // canManageAccess reports whether caller c may edit or revoke user's grant on machine.
 // Shared by machineAccess and memberAccessOf so roster enforcement and UI affordance stay aligned.
 func (s *Server) canManageAccess(c caller, machine, user string, list store.MachineAccess) bool {
-	if c.byAgent() || (!c.Host() && !c.Web()) || user == list.Master {
+	if !s.inPerson(c) || (!c.Host() && !c.Web()) || user == list.Master {
 		return false
 	}
 	own, grant := s.rosterRole(c, machine, list)

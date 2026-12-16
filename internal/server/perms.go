@@ -219,9 +219,27 @@ func (s *Server) nonGuest(c caller) bool           { return s.nonGuestID(c.Ident
 func (s *Server) hasAllID(id gate.Identity) bool   { return s.can(id, store.Host).All }
 func (s *Server) hasAll(c caller) bool             { return s.hasAllID(c.Identity) }
 func (s *Server) manager(c caller) bool            { return s.can(c.Identity, store.Host).Admin }
-func (s *Server) panel(c caller) bool              { return !c.byAgent() && s.manager(c) }
-func (s *Server) canAdmin(c caller) bool           { return s.manager(c) || s.linkRights(c).Admin }
-func (s *Server) guestLogin(id string) bool        { return !s.hasAllID(s.webWho(id, "")) }
+func (s *Server) panel(c caller) bool              { return s.inPerson(c) && s.manager(c) }
+
+// inPerson: c may do what its identity may: a person, or an agent in a turn whose person is known,
+// that person's rights exactly (kumo #235, #238: an agent configures what its turn's person may).
+// A script, or an agent whose turn is not known, is not. Answering asks and needs stays a
+// person's (mayHandleNeed, mayAnswerAsk).
+func (s *Server) inPerson(c caller) bool {
+	if !c.byAgent() {
+		return true
+	}
+	if c.script != "" || c.session == "" {
+		return false
+	}
+	_, ok := s.originOf(c.session)
+	return ok
+}
+
+// actsInPerson is caller.person widened to inPerson's agents.
+func (s *Server) actsInPerson(c caller) bool { return s.inPerson(c) && (c.Web() || c.Host()) }
+func (s *Server) canAdmin(c caller) bool     { return s.manager(c) || s.linkRights(c).Admin }
+func (s *Server) guestLogin(id string) bool  { return !s.hasAllID(s.webWho(id, "")) }
 
 var errNonGuestOnly = &access.Denied{Need: access.NeedBash}
 

@@ -16,7 +16,7 @@ import (
 
 func (s *Server) passkeyRoutes(mux *http.ServeMux) {
 	const base = "/v1/internal/apps/{app}/logins/{login}/passkeys"
-	mux.HandleFunc("GET "+base, s.passkeyLoginRead(s.listPasskeys))
+	mux.HandleFunc("GET "+base, s.passkeyLogin(s.listPasskeys))
 	mux.HandleFunc("POST "+base+"/link", s.binding(func(w http.ResponseWriter, r *http.Request, login gate.EndpointInfo) {
 		link, err := s.web().PasskeyLink(login.ID)
 		if err != nil {
@@ -54,24 +54,7 @@ func (s *Server) passkeyLogin(h func(w http.ResponseWriter, r *http.Request, log
 		if !ok {
 			return
 		}
-		if c.byAgent() || !(s.manager(c) || (c.Web() && c.Login == info.ID)) {
-			s.forbid(w, r, errPasskeys)
-			return
-		}
-		h(w, r, info)
-	}
-}
-
-// passkeyLoginRead lets through the login itself or a manager — including an agent acting inside
-// their turn — to inspect read-only passkey/device metadata (no key material or cookies).
-func (s *Server) passkeyLoginRead(h func(w http.ResponseWriter, r *http.Request, login gate.EndpointInfo)) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		c := callerOf(r)
-		info, ok := s.webLogin(w, r)
-		if !ok {
-			return
-		}
-		if !(s.manager(c) || (c.Web() && c.Login == info.ID)) {
+		if !s.inPerson(c) || !(s.manager(c) || (c.Web() && c.Login == info.ID)) {
 			s.forbid(w, r, errPasskeys)
 			return
 		}

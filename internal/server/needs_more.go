@@ -121,6 +121,9 @@ func needRefusal(c caller, n api.Need) error {
 }
 
 func (s *Server) mayHandleNeed(c caller, n api.Need) bool {
+	if c.byAgent() {
+		return false
+	}
 	switch n.Kind {
 	case api.NeedComputerGrant:
 		return s.seesGrant(c, n)
