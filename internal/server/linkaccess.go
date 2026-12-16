@@ -193,19 +193,10 @@ func (p linkPeer) CheckCall(m sessions.Msg) error {
 	if !l.On {
 		return &access.Denied{What: what, Rule: "the Link is off"}
 	}
-	switch m.M {
-	case "Interrupt":
-		// A channel may wake an agent it already has. The same person can
-		// end that call, including via the agent's own ir, without managing
-		// the session or any other turn on the providing node.
-		var id string
-		if len(m.A) == 1 && json.Unmarshal(m.A[0], &id) == nil && id != "" &&
-			p.s.route.Now(id) != "" && p.Drives(id) && p.Theirs(id, "", "") {
-			if o, ok := p.s.originOf(id); ok && o.App == p.whose() && o.Login != "" && m.Who == o.ID() {
-				return nil
-			}
-		}
-	case "SendAs", "Answer", "AnswerCard", "State", "Where", "AskKind", "InTurn", "RunsItself", "IsCommand":
+	// What that Iridium's people do to an agent this one runs for it (sessions.PeerMay, Drives
+	// checked in answer before any runs): that Iridium judges by its own rules, this one does it
+	// (docs/link.md "会话接口" :219, :220; "记录和停", #4276). The record's calls carry no one.
+	if sessions.PeerMay[m.M] {
 		return nil
 	}
 	if m.Who == "" {

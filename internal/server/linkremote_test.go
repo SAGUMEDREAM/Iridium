@@ -1437,3 +1437,28 @@ func TestNodeRowsSSEPrewarmAndArchive(t *testing.T) {
 		}
 	})
 }
+
+// A session this Iridium runs for another: what that one's people do to its agent (sessions.PeerMay;
+// docs/link.md "会话接口") goes whatever the Link gives them (kumo #261, #283); the record's calls
+// carry no one (Remote.Messages).
+func TestLinkChannelCallsWhateverTheGrant(t *testing.T) {
+	a, b := start(t), start(t)
+	pairBoth(t, a, b)
+	l, ok := a.s.links.Get(a.s.links.List()[0].ID)
+	if !ok {
+		t.Fatal("no link at A")
+	}
+	p := linkPeer{s: a.s, l: l}
+	// The Link scoped to people named: that Iridium's everyone given nothing.
+	if err := a.s.st.ChangeAccess("link:"+l.ID, l.App+"/*", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	nobody := ident.PersonOf(p.now().App, "nobody")
+	for m := range sessions.PeerMay {
+		for _, who := range []string{"", nobody} {
+			if err := p.CheckCall(sessions.Msg{M: m, Who: who}); err != nil {
+				t.Errorf("%s by %q: %v", m, who, err)
+			}
+		}
+	}
+}
