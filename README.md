@@ -53,6 +53,19 @@ irm https://github.com/kumoSleeping/Iridium/releases/latest/download/install.ps1
 
 也可直接从 [Releases](https://github.com/kumoSleeping/Iridium/releases/latest) 获取各平台安装包或归档。
 
+目前我们还无法兼顾每一位用户在实际使用中遇到的问题，因此推荐有 AI 编程经验的用户[从源码构建并使用 Iridium](#从源码构建)~~(Self Evolution)~~。
+
+#### 从源码构建
+
+构建需要 **Go 1.27**（纯 Go，无 cgo）与 **Node 24**。
+
+```sh
+(cd web && npm ci && npm run build && npm run build:app)   # 构建网页端与客户端内嵌页面
+go test ./... && go vet ./...                              # Go 单元测试与静态检查
+(cd web && npm run check)                                  # 前端类型检查与 Vitest 测试
+scripts/deploy.sh                                          # 构建并安装到本机用户服务
+```
+
 ### 启动、公网与多端接入
 
 ```sh
@@ -102,17 +115,6 @@ ir github                                                               # 查看
 | **权限与安全** | [权限与单向 Link](docs/access.md) · [网页层与 Passkey](docs/web.md) · [TOKEN 门与权限](docs/gate.md) |
 | **功能与客户端** | [客户端与桌面窗口](docs/app.md) · [频道与角色](docs/channels.md) · [接入别的电脑](docs/exec.md) · [终端与 PTY](docs/term.md) · [语音房间](docs/voice.md) |
 | **工程与规范** | [设计计划](docs/plan.md) · [数据库结构与升级约定](docs/schema.md) · [前端设计规范](docs/前端设计规范.md) |
-
-## 开发
-
-构建需要 **Go 1.27**（纯 Go，无 cgo）与 **Node 24**。
-
-```sh
-(cd web && npm ci && npm run build && npm run build:app)   # 构建网页端与客户端内嵌页面
-go test ./... && go vet ./...                              # Go 单元测试与静态检查
-(cd web && npm run check)                                  # 前端类型检查与 Vitest 测试
-scripts/deploy.sh                                          # 构建并安装到本机用户服务
-```
 
 ## 许可
 
