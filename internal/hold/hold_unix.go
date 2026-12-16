@@ -94,12 +94,22 @@ func prepareInput(dir string) error {
 }
 
 // openWriter opens the pipe for writing without waiting for a reader: none (ENXIO) is ErrNoHolder.
+// Writes then block till the holder has read room for them: on macOS Go does not poll a FIFO, so a
+// non-blocking write past the pipe's free room (8 KB there) ended in EAGAIN with only its first
+// part in the pipe, and the next line was joined to that part (a Codex turn/start lost, 2026-12-16).
 func openWriter(path string) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, syscall.ENXIO) || errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNoHolder
 	}
-	return f, err
+	if err != nil {
+		return nil, err
+	}
+	if err := unix.SetNonblock(int(f.Fd()), false); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
 }
 
 // noReader: a write found no holder reading.

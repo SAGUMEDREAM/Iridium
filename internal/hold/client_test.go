@@ -1,11 +1,14 @@
 package hold
 
 import (
+	"bufio"
+	"bytes"
 	"io"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 // The same holder accepts another line after the daemon has let go of its
@@ -80,5 +83,39 @@ func TestTailIdleResume(t *testing.T) {
 	again, err := restarted.Read()
 	if err != nil || !reflect.DeepEqual(again, want) || restarted.Offset() != tail.Offset() {
 		t.Fatalf("after restart: %+v at %d, %v", again, restarted.Offset(), err)
+	}
+}
+
+// A line longer than the pipe holds, its reader late (an agent busy starting): written whole, the
+// next line after it, not cut at the pipe's room (macOS's FIFOs are not polled; 2026-12-16).
+func TestInputLongLineSlowReader(t *testing.T) {
+	dir := t.TempDir()
+	reader, err := OpenInput(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	in := NewInput(dir)
+	defer in.Close()
+	long := bytes.Repeat([]byte("x"), 300<<10)
+	done := make(chan error, 1)
+	go func() {
+		err := in.WriteLine(long)
+		if err == nil {
+			err = in.WriteLine([]byte("next"))
+		}
+		done <- err
+	}()
+	time.Sleep(200 * time.Millisecond)
+	r := bufio.NewReader(reader)
+	got, err := r.ReadBytes('\n')
+	if err != nil || len(got) != len(long)+1 {
+		t.Fatalf("the long line: %d bytes, %v", len(got), err)
+	}
+	if next, err := r.ReadBytes('\n'); err != nil || string(next) != "next\n" {
+		t.Fatalf("the next line: %q, %v", next, err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }
