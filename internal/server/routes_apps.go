@@ -88,7 +88,7 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 		if !readJSON(w, r, &req) {
 			return
 		}
-		turningOff := (req.Enabled != nil && !*req.Enabled) || (req.Enabled == nil && req.ListenAll == nil && req.Origin == "")
+		turningOff := req.ListenAll == nil && strings.TrimSpace(req.Origin) == ""
 		if viaPublic(callerOf(r)) {
 			switch {
 			case turningOff:
@@ -696,7 +696,7 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.web().Public() {
-		refuse(w, http.StatusForbidden, "not_public", "external access is off: enable it in Settings or run ir public on")
+		refuse(w, http.StatusForbidden, "not_public", "this machine only: set a public address or listen on 0.0.0.0 (ir public)")
 		return
 	}
 	if req.Login != "" { // 签发 again, for a login there or for itself (routes_devices.go)
@@ -980,7 +980,7 @@ func (s *Server) PublicState(ctx context.Context) api.PublicState {
 	listen := s.listenConfig().Listen
 	web := s.web()
 	st := api.PublicState{
-		Enabled:    web.Public(),
+		Gated:      web.Public(),
 		Origin:     s.origin(),
 		Listen:     listen,
 		ListenAll:  isListenAll(listen),
@@ -1021,43 +1021,34 @@ func (s *Server) origin() string {
 	return s.cfg.Public.Origin
 }
 
-// setPublic applies external access (enabled/origin) and/or listen scope (127.0.0.1 <-> 0.0.0.0).
+// setPublic sets where the daemon listens (ListenAll) or the public address (Origin).
 func (s *Server) setPublic(w http.ResponseWriter, r *http.Request, req api.SetPublic) {
-	req.Origin = strings.TrimSpace(req.Origin)
-	if req.ListenAll != nil && req.Enabled == nil && req.Origin == "" {
-		if err := s.SetListenAll(*req.ListenAll); err != nil {
-			fail(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		s.logf("server: %s set listenAll=%v", callerOf(r).Name, *req.ListenAll)
-		s.publicState(w, r)
-		return
+	var err error
+	if req.ListenAll != nil {
+		err = s.SetListenAll(*req.ListenAll)
+	} else {
+		err = s.SetPublicOrigin(strings.TrimSpace(req.Origin))
 	}
-	nextEnabled := req.Origin != ""
-	nextOrigin := req.Origin
-	if req.Enabled != nil {
-		nextEnabled = *req.Enabled
-		if !nextEnabled {
-			nextOrigin = ""
-		}
-	}
-	if err := s.SetPublicConfig(nextEnabled, nextOrigin); err != nil {
+	if err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if req.ListenAll != nil {
-		if err := s.SetListenAll(*req.ListenAll); err != nil {
-			fail(w, http.StatusBadRequest, err.Error())
-			return
-		}
-	}
-	s.logf("server: %s set public enabled=%v origin=%q", callerOf(r).Name, nextEnabled, nextOrigin)
+	s.logf("server: %s set public listenAll=%v origin=%q", callerOf(r).Name, req.ListenAll != nil && *req.ListenAll, req.Origin)
 	s.publicState(w, r)
 }
 
 // SetListenAll switches TCP listen between 0.0.0.0:<port> and 127.0.0.1:<port>, rebinding the
-// live listener when served via Front and persisting config.json.
+// live listener when served via Front, persisting config.json, and the web layer anew: whether
+// others log in follows from it (config.Gated).
 func (s *Server) SetListenAll(all bool) error {
+	if err := s.setListenAll(all); err != nil {
+		return err
+	}
+	s.PublishPublic()
+	return nil
+}
+
+func (s *Server) setListenAll(all bool) error {
 	s.gmu.Lock()
 	defer s.gmu.Unlock()
 	cur := s.listenConfig().Listen
@@ -1073,50 +1064,41 @@ func (s *Server) SetListenAll(all bool) error {
 			return err
 		}
 	}
-	if err := s.SaveConfig(func(c *config.Config) { c.Listen = next }); err != nil {
+	if err := s.changeLocked(func(c *config.Config) { c.Listen = next }); err != nil {
 		if f := s.front.Load(); f != nil {
 			_ = f.RebindTCP(cur)
 		}
 		return err
 	}
-	go s.PublishPublic()
 	return nil
 }
 
-// SetPublicOrigin opens the web layer for origin ("" is off: this machine only) in place of the one
-// there.
+// SetPublicOrigin sets public.origin ("" none), the web layer anew with it.
 func (s *Server) SetPublicOrigin(origin string) error {
-	return s.SetPublicConfig(origin != "", origin)
-}
-
-// SetPublicConfig updates whether external access is enabled and its optional origin, swapping the
-// web layer in place and saving config.json.
-func (s *Server) SetPublicConfig(enabled bool, origin string) error {
-	if err := s.setPublicConfig(enabled, origin); err != nil {
+	s.gmu.Lock()
+	err := s.changeLocked(func(c *config.Config) { c.Public.Origin = origin })
+	s.gmu.Unlock()
+	if err != nil {
 		return err
 	}
 	s.PublishPublic() // after gmu: it reads the origin under it
 	return nil
 }
 
-func (s *Server) setPublicConfig(enabled bool, origin string) error {
-	s.gmu.Lock()
-	defer s.gmu.Unlock()
-	if !enabled {
-		origin = ""
-	}
-	// newWeb reads cfg.StatePath while other settings can change. SaveConfig
-	// takes cmu itself, after the new web layer has opened successfully.
+// changeLocked changes the config where the web layer hangs on it (listen, public.origin): a web
+// layer opened for it first (a bad origin refused, nothing saved), the config file saved, then put
+// in place of the one there, every browser request the old one let in ended. gmu held.
+func (s *Server) changeLocked(change func(*config.Config)) error {
+	// newWeb reads cfg.StatePath while other settings can change; SaveConfig takes cmu itself.
 	s.cmu.Lock()
-	web, err := s.newWeb(enabled, origin)
+	next := s.cfg
+	change(&next)
+	web, err := s.newWeb(next.Gated(), next.Public.Origin)
 	s.cmu.Unlock()
 	if err != nil {
 		return err
 	}
-	if err := s.SaveConfig(func(c *config.Config) {
-		c.Public.Enabled = enabled
-		c.Public.Origin = origin
-	}); err != nil {
+	if err := s.SaveConfig(change); err != nil {
 		web.Close()
 		return err
 	}

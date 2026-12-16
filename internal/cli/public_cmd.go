@@ -13,47 +13,30 @@ import (
 
 // publicCmd is ir public (docs/public.md "命令行"):
 //
-//	ir public                          show status; when off, ask how to enable
-//	ir public on [--origin <url>] [--listen-all]
-//	                                   enable external access (issued-link login) directly
-//	ir public listen <local|all>       switch TCP listen between 127.0.0.1 and 0.0.0.0 live
-//	ir public url <address>            enable external access with an explicit http/https origin
-//	ir public cloudflare [--host <h>]  optional Cloudflare Tunnel add-on (keeps 127.0.0.1)
-//	ir public off                      disable external access (and remove Cloudflare tunnel if any)
+//	ir public                          the state; nothing set, at a terminal: asks how
+//	ir public listen <local|all>       listen on 127.0.0.1 or 0.0.0.0, its port kept, at once
+//	ir public url <address>            the public address (http:// or https://)
+//	ir public cloudflare [--host <h>]  a Cloudflare tunnel, its address set
+//	ir public off                      no address (and the tunnel removed); listen as it is
 //
-// Looking is anyone's; turning it on or off the host's Master or an Admin[Bash], or an agent in a
-// turn of theirs (the daemon decides); choosing how, without arguments, at a terminal.
+// Whether others log in follows from listen and the address (api.PublicState.Gated). Looking is
+// anyone's; changing it the host's Master or an Admin[Bash], or an agent in a turn of theirs (the
+// daemon decides); choosing how, without arguments, at a terminal.
 func publicCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
 	var flowReq *api.StartPublic
 	var setReq *api.SetPublic
-	keepOrigin := false // ir public on without --origin: the address there stays
 	off := false
+	address := func(raw string) string {
+		raw = strings.TrimSpace(raw)
+		if raw != "" && !strings.Contains(raw, "://") {
+			raw = "https://" + raw
+		}
+		return raw
+	}
 	switch {
 	case len(args) == 0:
 	case len(args) == 1 && args[0] == "off":
 		off = true
-	case args[0] == "on":
-		on := true
-		r := api.SetPublic{Enabled: &on}
-		keepOrigin = true
-		for i := 1; i < len(args); i++ {
-			switch args[i] {
-			case "--listen-all", "-listen-all":
-				all := true
-				r.ListenAll = &all
-			case "--origin", "-origin":
-				if i+1 >= len(args) {
-					fmt.Fprintln(stderr, "用法：ir public on [--origin <地址>] [--listen-all]")
-					return 2
-				}
-				i++
-				r.Origin, keepOrigin = args[i], false
-			default:
-				fmt.Fprintln(stderr, "用法：ir public on [--origin <地址>] [--listen-all]")
-				return 2
-			}
-		}
-		setReq = &r
 	case args[0] == "listen" && len(args) == 2 && (args[1] == "local" || args[1] == "all" || args[1] == "127.0.0.1" || args[1] == "0.0.0.0"):
 		all := args[1] == "all" || args[1] == "0.0.0.0"
 		setReq = &api.SetPublic{ListenAll: &all}
@@ -64,51 +47,45 @@ func publicCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
 	case args[0] == "cloudflare" && len(args) == 3 && (args[1] == "--host" || args[1] == "-host"):
 		flowReq = &api.StartPublic{Method: "cloudflare", Host: args[2]}
 	case args[0] == "url" && len(args) == 2:
-		on := true
-		raw := strings.TrimSpace(args[1])
-		if !strings.Contains(raw, "://") {
-			raw = "https://" + raw
-		}
-		setReq = &api.SetPublic{Enabled: &on, Origin: raw}
+		setReq = &api.SetPublic{Origin: address(args[1])}
 	default:
-		fmt.Fprintln(stderr, "用法：ir public | ir public on [--origin <地址>] [--listen-all] | ir public listen <local|all> | ir public url <地址> | ir public cloudflare [--host <地址>] | ir public off")
+		fmt.Fprintln(stderr, "用法：ir public | ir public listen <local|all> | ir public url <地址> | ir public cloudflare [--host <地址>] | ir public off")
 		return 2
 	}
 	var st api.PublicState
 	if _, err := e.call("GET", "/v1/internal/public", nil, &st); err != nil {
 		return failed(stderr, "public", err)
 	}
-	if keepOrigin {
-		setReq.Origin = st.Origin
-	}
 	person := e.tty && !e.agent
-	if len(args) == 0 && st.Enabled {
+	if len(args) == 0 && st.Gated {
 		printPublic(stdout, st)
 		// This machine's browser: a link of its own, once, for a while (docs/public.md "本机窗口").
 		var lw api.LocalWindow
 		if !e.agent {
 			if _, err := e.call("POST", "/v1/internal/public/local", nil, &lw); err == nil {
-				fmt.Fprintf(stdout, "本机  %s（%s 前有效，用一次）\n", lw.Link, time.UnixMilli(lw.Expires).Format("15:04"))
+				fmt.Fprintf(stdout, "本机      %s（%s 前有效，用一次）\n", lw.Link, time.UnixMilli(lw.Expires).Format("15:04"))
 			}
 		}
 		return 0
 	}
 	if len(args) == 0 && !person {
 		printPublic(stderr, st)
-		fmt.Fprintln(stderr, "选方式要在终端里跑 ir public；或直接 ir public on | url <地址> | cloudflare | off。")
+		fmt.Fprintln(stderr, "选方式要在终端里跑 ir public；或直接 ir public listen all | url <地址> | cloudflare。")
 		return 2
 	}
 	in := bufio.NewReader(e.stdin)
 	switch {
 	case off:
 		if _, err := e.call("DELETE", "/v1/internal/public", nil, nil); err != nil {
-			// Fallback when the daemon has no Cloudflare flow configured.
-			disabled := false
-			if _, err2 := e.call("PUT", "/v1/internal/public", api.SetPublic{Enabled: &disabled}, nil); err2 != nil {
+			// A daemon with no Cloudflare flow (tests): the address alone.
+			if _, err2 := e.call("PUT", "/v1/internal/public", api.SetPublic{}, nil); err2 != nil {
 				return failed(stderr, "public", err)
 			}
 		}
-		fmt.Fprintln(stdout, "外部访问：关")
+		var next api.PublicState
+		if _, err := e.call("GET", "/v1/internal/public", nil, &next); err == nil {
+			printPublic(stdout, next)
+		}
 		return 0
 	case setReq != nil:
 		var next api.PublicState
@@ -116,9 +93,6 @@ func publicCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
 			return failed(stderr, "public", err)
 		}
 		printPublic(stdout, next)
-		if next.Enabled {
-			fmt.Fprintln(stdout, "签发  ir invite")
-		}
 		return 0
 	case flowReq != nil:
 		if _, err := e.call("POST", "/v1/internal/public/flow", flowReq, nil); err != nil {
@@ -131,37 +105,27 @@ func publicCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
 			return failed(stderr, "public", err)
 		}
 	default:
-		fmt.Fprint(stdout, "方式\n  1  开启外部访问       签发链接登录（适配 frp / 反代 / 网卡直连，无需域名或 HTTPS）\n  2  Cloudflare Tunnel  免公网 IP，自动配置 HTTPS 域名（保持 127.0.0.1 监听）\n  3  指定公网地址       填写已有 http:// 或 https:// 地址并开启\n选择 [1]: ")
-		pick := line(in)
-		switch pick {
-		case "", "1":
-			on := true
-			var next api.PublicState
-			if _, err := e.call("PUT", "/v1/internal/public", api.SetPublic{Enabled: &on}, &next); err != nil {
-				return failed(stderr, "public", err)
-			}
-			printPublic(stdout, next)
-			fmt.Fprintln(stdout, "签发  ir invite")
-			return 0
+		fmt.Fprint(stdout, "方式\n  1  Cloudflare 隧道  Cloudflare 上的域名，监听不变\n  2  公网地址         已经转到本机的地址（反代、frp、Tailscale）\n  3  监听 0.0.0.0     局域网、公网 IP 直连\n选择 [1]: ")
+		var req *api.SetPublic
+		switch line(in) {
+		case "2":
+			fmt.Fprintf(stdout, "本机      %s\n地址: ", st.Flow.Local)
+			req = &api.SetPublic{Origin: address(line(in))}
 		case "3":
-			fmt.Fprintf(stdout, "本机  %s\n地址（http:// 或 https://）: ", st.Flow.Local)
-			raw := line(in)
-			if raw != "" && !strings.Contains(raw, "://") {
-				raw = "https://" + raw
+			all := true
+			req = &api.SetPublic{ListenAll: &all}
+		default:
+			if _, err := e.call("POST", "/v1/internal/public/flow", api.StartPublic{Method: "cloudflare"}, nil); err != nil {
+				return failed(stderr, "public", err)
 			}
-			on := true
+		}
+		if req != nil {
 			var next api.PublicState
-			if _, err := e.call("PUT", "/v1/internal/public", api.SetPublic{Enabled: &on, Origin: raw}, &next); err != nil {
+			if _, err := e.call("PUT", "/v1/internal/public", req, &next); err != nil {
 				return failed(stderr, "public", err)
 			}
 			printPublic(stdout, next)
-			fmt.Fprintln(stdout, "签发  ir invite")
 			return 0
-		default:
-			r := &api.StartPublic{Method: "cloudflare"}
-			if _, err := e.call("POST", "/v1/internal/public/flow", r, nil); err != nil {
-				return failed(stderr, "public", err)
-			}
 		}
 	}
 	return e.followPublic(in, stdout, stderr)
@@ -258,19 +222,11 @@ func (e adminEnv) followPublic(in *bufio.Reader, stdout, stderr io.Writer) int {
 	}
 }
 
-// printPublic says external access, where the daemon listens, the address and the tunnel.
+// printPublic says where the daemon listens, the address and the tunnel, and who gets in: this
+// machine alone, or anyone with an issued link (ir invite).
 func printPublic(w io.Writer, st api.PublicState) {
-	state := "关"
-	if st.Enabled {
-		state = "开（签发链接登录）"
-	}
-	fmt.Fprintf(w, "外部访问  %s\n", state)
 	if st.Listen != "" {
-		if st.ListenAll {
-			fmt.Fprintf(w, "监听      %s\n", st.Listen)
-		} else {
-			fmt.Fprintf(w, "监听      %s（仅本机）\n", st.Listen)
-		}
+		fmt.Fprintf(w, "监听      %s\n", st.Listen)
 	}
 	if st.Origin != "" {
 		fmt.Fprintf(w, "地址      %s\n", st.Origin)
@@ -280,6 +236,11 @@ func printPublic(w io.Writer, st api.PublicState) {
 		if st.Tunnel {
 			ts = "运行中"
 		}
-		fmt.Fprintf(w, "穿透      Cloudflare（%s）\n", ts)
+		fmt.Fprintf(w, "隧道      Cloudflare（%s）\n", ts)
+	}
+	if st.Gated {
+		fmt.Fprintln(w, "登录      签发链接（ir invite）")
+	} else {
+		fmt.Fprintln(w, "登录      仅本机")
 	}
 }

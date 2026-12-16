@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -95,5 +96,39 @@ func TestLoadLegacy(t *testing.T) {
 	os.WriteFile(path, []byte(`{"update":{"manual":true},"chatDir":"/x"}`), 0o600)
 	if c, err := Load(path); err != nil || c.Listen == "" {
 		t.Fatalf("legacy only: %+v %v", c, err)
+	}
+}
+
+// public.enabled, written by betas of 2026-12-16, read no more (kumo #603): such a file loads,
+// whether others log in following from listen and public.origin alone.
+func TestPublicEnabledGone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"listen":"127.0.0.1:7810","public":{"enabled":true,"origin":"https://ir.example.com"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil || c.Public.Origin != "https://ir.example.com" || !c.Gated() {
+		t.Fatalf("%+v %v", c.Public, err)
+	}
+	for listen, gated := range map[string]bool{"127.0.0.1:7650": false, "localhost:7650": false, "[::1]:7650": false, "0.0.0.0:7650": true, "192.168.1.5:7650": true, ":7650": true} {
+		if got := (Config{Listen: listen}).Gated(); got != gated {
+			t.Errorf("%s: gated %v", listen, got)
+		}
+	}
+}
+
+// A new config's port: the first free one from BasePort up (kumo #599).
+func TestFreeListen(t *testing.T) {
+	first := FreeListen()
+	l, err := net.Listen("tcp", first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	next := FreeListen()
+	_, a, _ := net.SplitHostPort(first)
+	_, b, _ := net.SplitHostPort(next)
+	if next == first || a < "7650" || b <= a {
+		t.Fatalf("first %s, then %s", first, next)
 	}
 }

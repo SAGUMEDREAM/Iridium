@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -66,9 +68,6 @@ type Uploads struct {
 }
 
 type Public struct {
-	// Enabled turns on external access (login gate via issued links), independent of Origin or
-	// Listen. Existing configs with Origin set are treated as enabled (IsEnabled).
-	Enabled bool `json:"enabled,omitempty"`
 	// Origin is optional public.origin, e.g. https://ir.example.com or http://47.109.22.66:60810.
 	// Used to format issued links and, when https:// with a domain name, to enable WebAuthn Passkeys.
 	Origin string `json:"origin,omitempty"`
@@ -79,8 +78,39 @@ type Public struct {
 	LocalWindow bool `json:"localWindow,omitempty"`
 }
 
-// IsEnabled reports whether external access (the login gate) is enabled.
-func (p Public) IsEnabled() bool { return p.Enabled || p.Origin != "" }
+// BasePort is where a new config's port is looked for from (kumo #599): the first free one up.
+const BasePort = 7650
+
+// FreeListen is 127.0.0.1 at the first port from BasePort nothing listens on (within 100); none
+// free, BasePort.
+func FreeListen() string {
+	for p := BasePort; p < BasePort+100; p++ {
+		addr := "127.0.0.1:" + strconv.Itoa(p)
+		if l, err := net.Listen("tcp", addr); err == nil {
+			l.Close()
+			return addr
+		}
+	}
+	return "127.0.0.1:" + strconv.Itoa(BasePort)
+}
+
+// Gated: anyone but this machine's own window logs in (issued links): an address is set (a tunnel
+// or a proxy here brings others in), or the daemon listens past loopback (kumo #599, #603: no
+// switch of its own). Neither: this machine alone.
+func (c Config) Gated() bool { return c.Public.Origin != "" || !LoopbackListen(c.Listen) }
+
+// LoopbackListen: listen is on a loopback address alone (127.0.0.1, ::1, localhost).
+func LoopbackListen(listen string) bool {
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
 
 type Update struct {
 	// URL is where new versions are looked for: a GitHub repository ("github:owner/repo") or a
@@ -102,10 +132,11 @@ type Update struct {
 // plugins' chat layer is gone); enterInTurn (2026-11-19: words sent while a turn runs always
 // join it); crashResume and quotaResume (2026-11-24: nothing is continued by itself); pairing
 // (kumo, 2026-12-02: pairing is always open, no switch); update.follow (2026-12-11: one way, set
-// on one side; 同步更新, update.sync, is both ways, so none is taken over). One is
+// on one side; 同步更新, update.sync, is both ways, so none is taken over); public.enabled
+// (kumo #603, 2026-12-16: whether others log in follows from listen and public.origin). One is
 // dropped before decoding only once Config has no field by its name, so it is listed ahead of its
 // removal; any other unknown field is still an error.
-var legacy = []string{"pairClosed", "chatDir", "update.manual", "update.every", "push", "enterInTurn", "crashResume", "quotaResume", "pairing", "update.follow"}
+var legacy = []string{"pairClosed", "chatDir", "update.manual", "update.every", "push", "enterInTurn", "crashResume", "quotaResume", "pairing", "update.follow", "public.enabled"}
 
 // Source is where to look for new versions, "" for nowhere.
 func (u Update) Source(fallback string) string {
@@ -120,7 +151,7 @@ func (u Update) Source(fallback string) string {
 
 func Default() Config {
 	return Config{
-		Listen:    "127.0.0.1:7810",
+		Listen:    "127.0.0.1:" + strconv.Itoa(BasePort),
 		IdleReap:  Duration(30 * time.Minute),
 		StopGrace: Duration(5 * time.Second),
 		Programs:  map[string]string{"claude": "claude", "codex": "codex", "pi": "pi", "dsh": "dsh", "agy": "agy"},

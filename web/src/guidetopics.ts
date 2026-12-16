@@ -134,12 +134,12 @@ const zh: GuideContent = {
       tag: "命令行与外网",
       summary: "命令行装好后的启动与状态管理，以及从外网安全访问本机节点的配置方式。",
       highlights: ["ir start", "ir public", "Cloudflare / 反代 / 签发链接"],
-      lead: "命令行安装完成后，只需一条命令即可拉起常驻服务；需要从手机或外部网络访问时，再按网络条件开启外部访问并生成登录链接。",
+      lead: "命令行安装完成后，只需一条命令即可拉起常驻服务；需要从手机或外部网络访问时，再按网络条件设公网地址或监听 0.0.0.0，并生成登录链接。",
       action: { target: "ir", label: "前往「设置 › Iridium」配置公网访问" },
       sections: [
         {
           title: "装好后如何启动",
-          text: ["默认情况下，Iridium 作为用户级常驻服务在后台运行，仅监听本机 http://127.0.0.1:7810，避免未经配置就暴露到公网。"],
+          text: ["默认情况下，Iridium 作为用户级常驻服务在后台运行，仅监听本机 http://127.0.0.1（端口从 7650 起取第一个空闲的），避免未经配置就暴露到公网。"],
           callouts: [
             { code: "ir start", note: "注册并启动常驻服务；有图形界面时同时打开桌面窗口" },
             { code: "ir start --headless", note: "仅运行后台节点服务，不开桌面窗口（适合云服务器或 SSH 环境）" },
@@ -151,34 +151,34 @@ const zh: GuideContent = {
         {
           title: "如何配置到外网访问",
           text: [
-            "公网访问拆成两件独立的事：是否要求外部登录（外部访问开关），以及监听 127.0.0.1（仅本机）还是 0.0.0.0。按当前网络条件选一种即可：",
+            "填了公网地址，或监听 0.0.0.0，除这台机器自己的窗口外都要用签发链接登录；两样都没设，只有本机能用。按网络条件选一种：",
           ],
           points: [
             {
               title: "Cloudflare 隧道（无公网 IP 推荐）",
               tag: "ir public cloudflare",
               detail:
-                "运行后会自动下载 cloudflared、打开浏览器授权域名、创建隧道与 DNS，并在连通检查通过后自动开启外部访问与通行密钥。流量经隧道转发到 127.0.0.1，无需切 0.0.0.0；也可在「设置 › Iridium › 公网访问」展开 Cloudflare 隧道逐步完成。",
+                "运行后会自动下载 cloudflared、打开浏览器授权域名、创建隧道与 DNS，并在连通检查通过后填好公网地址。流量经隧道转发到 127.0.0.1，无需切 0.0.0.0；也可在「设置 › Iridium › 公网访问」展开 Cloudflare 隧道逐步完成。",
             },
             {
               title: "本机反代、frp 或 Tailscale",
-              tag: "ir public on",
+              tag: "ir public url <地址>",
               detail:
-                "本机运行的 Nginx / Caddy、frpc，或 tailscale serve / funnel 都会把流量转到 127.0.0.1:7810，保持默认仅本机监听即可。若配好了 https 域名，用 ir public url https://<域名> 填入公网地址即可同时开启通行密钥。",
+                "本机运行的 Nginx / Caddy、frpc，或 tailscale serve / funnel 都会把流量转到本机的 127.0.0.1，监听不用改，填上外面访问用的地址即可；是 https 域名时还能绑通行密钥。",
             },
             {
               title: "公网 IP、局域网直连或跨机器反代",
-              tag: "ir public on --listen-all",
+              tag: "ir public listen all",
               detail:
-                "需要直接访问 http://<IP>:7810、经 tailnet IP（100.x）直连，或由另一台机器反向代理进来时，开启外部访问并打开“监听 0.0.0.0”，改完当场生效、无需重启。",
+                "直接访问 http://<IP>:<端口>、经 tailnet IP（100.x）直连，或由另一台机器反向代理进来时，监听改成 0.0.0.0，当场生效、无需重启。",
             },
           ],
           callouts: [
-            { code: "ir public", note: "未开启时交互引导选择方案；已开启时查看当前状态与一次性本机链接" },
-            { code: "ir public cloudflare [--host ir.example.com]", note: "一键配置托管的 Cloudflare 隧道并开启外部访问" },
-            { code: "ir public url https://ir.example.com", note: "开启外部访问并设置公网地址（https 域名支持绑定通行密钥）" },
-            { code: "ir public on --listen-all", note: "开启外部访问并监听 0.0.0.0（随时可用 ir public listen local|all 切换）" },
-            { code: "ir public off", note: "关闭外部访问；若使用了 Cloudflare 隧道会一并停用并清理 DNS 记录" },
+            { code: "ir public", note: "只有本机时交互引导选择方案；否则查看当前状态与一次性本机链接" },
+            { code: "ir public cloudflare [--host ir.example.com]", note: "一键配置托管的 Cloudflare 隧道，填好公网地址" },
+            { code: "ir public url https://ir.example.com", note: "设置公网地址（https 域名支持绑定通行密钥）" },
+            { code: "ir public listen local|all", note: "监听 127.0.0.1 或 0.0.0.0，端口不变" },
+            { code: "ir public off", note: "清掉公网地址；若使用了 Cloudflare 隧道会一并停用并清理 DNS 记录；监听不变" },
           ],
         },
         {
@@ -187,12 +187,12 @@ const zh: GuideContent = {
             {
               title: "签发外部登录链接",
               tag: "ir invite",
-              detail: "开启外部访问后，外部浏览器访问会自动进入登录页。运行 ir invite（或在「设置 › 成员 › 邀请」）生成签发链接，在手机或外网浏览器打开即可登录；绑定 https 域名后还可登记通行密钥。",
+              detail: "设了公网地址或监听 0.0.0.0 后，外部浏览器访问会自动进入登录页。运行 ir invite（或在「设置 › 成员 › 邀请」）生成签发链接，在手机或外网浏览器打开即可登录；绑定 https 域名后还可登记通行密钥。",
             },
             {
               title: "本机窗口继续免登",
               tag: "ir public",
-              detail: "桌面应用会自动携带本机凭证直接进入。若已开启外部访问、又想用其他本机浏览器或 ssh -L 端口转发免登进入，在这台机器运行 ir public，打开打印出的「本机」一次性链接即可（2 分钟有效、用完失效）。",
+              detail: "桌面应用会自动携带本机凭证直接进入。若已对外开放、又想用其他本机浏览器或 ssh -L 端口转发免登进入，在这台机器运行 ir public，打开打印出的「本机」一次性链接即可（2 分钟有效、用完失效）。",
             },
           ],
         },
@@ -533,12 +533,12 @@ const en: GuideContent = {
       tag: "CLI & public access",
       summary: "Starting and managing the service after CLI installation, plus exposing it safely for outside access.",
       highlights: ["ir start", "ir public", "Cloudflare / proxy / invite links"],
-      lead: "Once the CLI is installed, one command starts the background service locally. When you want access from your phone or outside networks, enable external access and issue a sign-in link.",
+      lead: "Once the CLI is installed, one command starts the background service locally. When you want access from your phone or outside networks, set a public address or listen on 0.0.0.0, and issue a sign-in link.",
       action: { target: "ir", label: "Open Settings › Iridium for public access" },
       sections: [
         {
           title: "Starting after install",
-          text: ["By default Iridium runs as a background user service listening only on http://127.0.0.1:7810 so nothing is exposed before you opt in."],
+          text: ["By default Iridium runs as a background user service listening only on http://127.0.0.1 (the first free port from 7650) so nothing is exposed before you opt in."],
           callouts: [
             { code: "ir start", note: "Register and start the background service; opens the desktop window if a GUI is available" },
             { code: "ir start --headless", note: "Run only the background node service without a window (for servers or SSH)" },
@@ -550,34 +550,34 @@ const en: GuideContent = {
         {
           title: "Exposing for outside access",
           text: [
-            "External access is split into two independent switches: requiring sign-in for non-local browsers (External access) and binding to 127.0.0.1 vs 0.0.0.0 (Listen). Pick the option that matches your network:",
+            "With a public address set, or listening on 0.0.0.0, anyone but this machine's own window signs in with an issued link; with neither, this machine alone. Pick what matches your network:",
           ],
           points: [
             {
               title: "Cloudflare Tunnel (recommended without a public IP)",
               tag: "ir public cloudflare",
               detail:
-                "Downloads cloudflared, guides domain authorization in your browser, creates the tunnel and DNS record, verifies external reachability, and enables external access with passkeys automatically. Traffic forwards to 127.0.0.1 so 0.0.0.0 is not needed. Also available under Settings › Iridium › Public access.",
+                "Downloads cloudflared, guides domain authorization in your browser, creates the tunnel and DNS record, verifies external reachability, and sets the public address. Traffic forwards to 127.0.0.1 so 0.0.0.0 is not needed. Also available under Settings › Iridium › Public access.",
             },
             {
               title: "Local reverse proxy, frp or Tailscale",
-              tag: "ir public on",
+              tag: "ir public url <address>",
               detail:
-                "Local Nginx / Caddy, frpc, or tailscale serve / funnel forward traffic to 127.0.0.1:7810—keep Listen on localhost only. If you have an https domain, run ir public url https://<domain> to enable passkeys as well.",
+                "Local Nginx / Caddy, frpc, or tailscale serve / funnel forward traffic to 127.0.0.1: keep the listen address, set the address people open; an https domain also allows passkeys.",
             },
             {
               title: "Public IP, LAN direct or remote proxy",
-              tag: "ir public on --listen-all",
+              tag: "ir public listen all",
               detail:
-                "For direct http://<IP>:7810 access, tailnet IP (100.x), or a proxy on another machine, enable external access and listen on all interfaces (0.0.0.0). Takes effect immediately without restarting.",
+                "For direct http://<IP>:<port> access, tailnet IP (100.x), or a proxy on another machine, listen on 0.0.0.0. Takes effect immediately without restarting.",
             },
           ],
           callouts: [
-            { code: "ir public", note: "Interactive setup when off; prints status and a one-time local browser link when on" },
-            { code: "ir public cloudflare [--host ir.example.com]", note: "Set up a managed Cloudflare Tunnel and enable external access" },
-            { code: "ir public url https://ir.example.com", note: "Enable external access and set the public URL (https enables passkeys)" },
-            { code: "ir public on --listen-all", note: "Enable external access on 0.0.0.0 (toggle anytime with ir public listen local|all)" },
-            { code: "ir public off", note: "Disable external access and clean up any managed Cloudflare Tunnel and DNS record" },
+            { code: "ir public", note: "Interactive setup when this machine alone; else the state and a one-time local browser link" },
+            { code: "ir public cloudflare [--host ir.example.com]", note: "Set up a managed Cloudflare Tunnel and its public address" },
+            { code: "ir public url https://ir.example.com", note: "Set the public address (https allows passkeys)" },
+            { code: "ir public listen local|all", note: "Listen on 127.0.0.1 or 0.0.0.0, the port kept" },
+            { code: "ir public off", note: "Clear the public address, and any managed Cloudflare Tunnel and DNS record; listen as it is" },
           ],
         },
         {
@@ -586,7 +586,7 @@ const en: GuideContent = {
             {
               title: "Issue an invite link",
               tag: "ir invite",
-              detail: "With external access on, remote browsers land on the sign-in gate. Run ir invite (or Settings › Members › Invite) to generate a sign-in link for your phone or remote browser, and optionally bind a passkey on https domains.",
+              detail: "With a public address or 0.0.0.0, remote browsers land on the sign-in gate. Run ir invite (or Settings › Members › Invite) to generate a sign-in link for your phone or remote browser, and optionally bind a passkey on https domains.",
             },
             {
               title: "Stay signed in locally",

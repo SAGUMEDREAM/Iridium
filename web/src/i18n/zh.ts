@@ -1007,7 +1007,6 @@ export const zh = {
   "public.title": "公网访问",
   "public.off": "关",
   "public.on": "开",
-  "public.enable": "外部访问",
   "public.listen": "监听",
   "public.originOptional": "公网地址",
   "public.originPlaceholder": "http://IP:端口 或 https://域名",

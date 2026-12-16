@@ -14,7 +14,7 @@ import { Pills } from "./pills";
 import { Field, KEY, SureFoot, Unfold } from "./rows";
 import { useCarried } from "./store";
 import { errText } from "./toast";
-import { cn, CopyKey, Switch } from "./ui";
+import { cn, CopyKey } from "./ui";
 
 export const publicQ = { queryKey: ["public"] as const, queryFn: api.publicState, staleTime: 60_000 };
 
@@ -36,7 +36,7 @@ export function PublicLine({ copy = true }: { copy?: boolean }) {
   useLang();
   const st = usePublic();
   if (!st) return null;
-  if (st.enabled || st.origin) {
+  if (st.gated) {
     const cf = st.method === "cloudflare";
     const up = !cf || !!st.tunnel;
     const label = cf ? t("public.cloudflare") : st.origin ? t("public.url") : t("public.on");
@@ -131,9 +131,7 @@ export function PublicAccessView() {
       qc.setQueryData(publicQ.queryKey, next);
       void qc.invalidateQueries({ queryKey: ["me"] });
       setOriginDraft(undefined);
-      if (!next.enabled && !next.origin) {
-        setHost("");
-      }
+      if (!next.origin) setHost("");
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -142,7 +140,6 @@ export function PublicAccessView() {
   };
 
   if (!st) return null;
-  const enabled = !!st.enabled || !!st.origin;
   // Through the public address: nothing that may cut this very way in (kumo #297).
   const via = !!me?.viaPublic;
   const f = st.flow;
@@ -151,19 +148,11 @@ export function PublicAccessView() {
   const address = originDraft ?? st.origin ?? "";
   const originDirty = originDraft !== undefined && originDraft.trim() !== (st.origin ?? "");
 
-  const toggleEnabled = (on: boolean) => {
-    if (!on && cfActive) {
-      void apply(api.publicOff);
-      return;
-    }
-    void apply(() => api.publicSet({ enabled: on, origin: on ? st.origin ?? "" : "" }));
-  };
-
   const saveOrigin = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = address.trim();
     if (!trimmed) {
-      void apply(() => api.publicSet({ enabled: true, origin: "" }));
+      void apply(() => api.publicSet({ origin: "" }));
       return;
     }
     let normalized = trimmed;
@@ -177,7 +166,7 @@ export function PublicAccessView() {
       setError(t("public.badAddress"));
       return;
     }
-    void apply(() => api.publicSet({ enabled: true, origin: normalized }));
+    void apply(() => api.publicSet({ origin: normalized }));
   };
 
   // The tunnel's state, on its line (folded till pressed, kumo #305).
@@ -187,30 +176,6 @@ export function PublicAccessView() {
   // explanation (docs/前端设计规范.md "设置": 一行一项, 不分二级类).
   return (
     <>
-      <Field label={t("public.enable")}>
-        <Switch on={enabled} onChange={toggleEnabled} label={t("public.enable")} disabled={working || (enabled && via)} />
-      </Field>
-      {enabled && (
-        <form onSubmit={saveOrigin}>
-          <Field label={t("public.originOptional")}>
-            <input
-              id="public-origin-input"
-              value={address}
-              onChange={(e) => setOriginDraft(e.target.value)}
-              placeholder={t("public.originPlaceholder")}
-              aria-label={t("public.originOptional")}
-              className="no-ring h-8 min-w-0 flex-1 rounded-md g-field px-2 text-right font-mono text-sm text-ink select-text placeholder:text-ink-4"
-            />
-            {originDirty ? (
-              <button type="submit" disabled={working} className={KEY}>
-                {t("public.save")}
-              </button>
-            ) : (
-              st.origin && <CopyKey text={st.origin} />
-            )}
-          </Field>
-        </form>
-      )}
       {/* Where it listens, the address as it is (kumo #591: no words for it): 127.0.0.1 or 0.0.0.0,
           then its port. */}
       <Field label={t("public.listen")}>
@@ -219,6 +184,27 @@ export function PublicAccessView() {
           {st.listen && <span className="font-mono text-xs text-ink-3 select-text">:{st.listen.slice(st.listen.lastIndexOf(":") + 1)}</span>}
         </span>
       </Field>
+      {/* No switch of its own (kumo #599, #603): with an address, or listening on 0.0.0.0, anyone
+          but this machine's window logs in by an issued link. */}
+      <form onSubmit={saveOrigin}>
+        <Field label={t("public.originOptional")}>
+          <input
+            id="public-origin-input"
+            value={address}
+            onChange={(e) => setOriginDraft(e.target.value)}
+            placeholder={t("public.originPlaceholder")}
+            aria-label={t("public.originOptional")}
+            className="no-ring h-8 min-w-0 flex-1 rounded-md g-field px-2 text-right font-mono text-sm text-ink select-text placeholder:text-ink-4"
+          />
+          {originDirty ? (
+            <button type="submit" disabled={working} className={KEY}>
+              {t("public.save")}
+            </button>
+          ) : (
+            st.origin && <CopyKey text={st.origin} />
+          )}
+        </Field>
+      </form>
       <Field label={t("public.tunnelTitle")} onClick={() => setTunnelOpen((v) => !v)} open={tunnelOpen}>
         {tunnelState}
       </Field>

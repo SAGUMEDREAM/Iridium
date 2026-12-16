@@ -100,54 +100,6 @@ func TestLocalWindow(t *testing.T) {
 	}
 }
 
-// Before public.origin is configured, unproxied private LAN / Tailscale direct requests are allowed
-// so Linux hosts can be configured from another machine on the LAN without hitting 421 bad_host.
-func TestPrivateDirectBeforePublic(t *testing.T) {
-	h := newHarness(t, "")
-	do := func(host, remote string, hdr map[string]string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("GET", "http://"+host+"/v1/x", nil)
-		r.Host, r.RemoteAddr = host, remote
-		for k, v := range hdr {
-			r.Header.Set(k, v)
-		}
-		rw := httptest.NewRecorder()
-		h.h.ServeHTTP(rw, r)
-		return rw
-	}
-	isHost := func(rw *httptest.ResponseRecorder) bool {
-		var a appReply
-		return rw.Code == 200 && json.Unmarshal(rw.Body.Bytes(), &a) == nil && a.Host
-	}
-	for name, rw := range map[string]*httptest.ResponseRecorder{
-		"rfc1918":    do("192.168.1.10:7810", "192.168.1.50:54321", nil),
-		"rfc1918-10": do("10.0.0.2:7810", "10.0.0.8:54321", nil),
-		"tailscale":  do("100.64.0.10:7810", "100.64.0.20:54321", nil),
-		"ipv6-ula":   do("[fd00::1]:7810", "[fd00::2]:54321", nil),
-	} {
-		if !isHost(rw) {
-			t.Errorf("%s: %d %s", name, rw.Code, rw.Body)
-		}
-	}
-	for name, rw := range map[string]*httptest.ResponseRecorder{
-		"proxied-lan":   do("192.168.1.10:7810", "192.168.1.50:54321", map[string]string{"X-Forwarded-For": "203.0.113.1"}),
-		"domain-rebind": do("evil.example:7810", "192.168.1.50:54321", nil),
-		"public-peer":   do("192.168.1.10:7810", "203.0.113.5:54321", nil),
-		"public-host":   do("203.0.113.10:7810", "192.168.1.50:54321", nil),
-	} {
-		if rw.Code != http.StatusMisdirectedRequest {
-			t.Errorf("%s: got %d, want 421", name, rw.Code)
-		}
-		if !strings.Contains(rw.Body.String(), "ir public") {
-			t.Errorf("%s: 421 body should guide user to ir public, got %q", name, rw.Body.String())
-		}
-	}
-	// Browser HTML request gets readable guidance instead of bare JSON.
-	htmlRW := do("203.0.113.10:60810", "127.0.0.1:54321", map[string]string{"Accept": "text/html"})
-	if htmlRW.Code != http.StatusMisdirectedRequest || !strings.Contains(htmlRW.Body.String(), "ir public") || strings.Contains(htmlRW.Body.String(), "config.json") {
-		t.Errorf("html bad_host: %d %q", htmlRW.Code, htmlRW.Body.String())
-	}
-}
-
 // A one-time code: the cookie once, while it lives, at this machine's address only; a wrong one, a
 // spent one and one too old are all refused alike.
 func TestLocalCode(t *testing.T) {
@@ -228,7 +180,7 @@ func TestLocalSecretKept(t *testing.T) {
 }
 
 // External access off: this machine's window gets the local cookie, so it stays the host's as
-// access is turned on from it; a LAN peer, the host as well while off, does not.
+// access is turned on from it; a LAN peer (none reaches a loopback listen) gets nothing.
 func TestLocalCookieWhileOff(t *testing.T) {
 	h := newHarness(t, "")
 	get := func(host, remote string) *httptest.ResponseRecorder {
@@ -249,7 +201,7 @@ func TestLocalCookieWhileOff(t *testing.T) {
 	if rw := get("127.0.0.1:7810", "127.0.0.1:50000"); rw.Code != 200 || !has(rw) {
 		t.Errorf("loopback window: %d, cookie %v", rw.Code, has(rw))
 	}
-	if rw := get("192.168.1.10:7810", "192.168.1.50:50000"); rw.Code != 200 || has(rw) {
+	if rw := get("192.168.1.10:7810", "192.168.1.50:50000"); rw.Code != http.StatusMisdirectedRequest || has(rw) {
 		t.Errorf("lan peer: %d, cookie %v", rw.Code, has(rw))
 	}
 }

@@ -168,7 +168,7 @@ func TestPairEnvSocket(t *testing.T) {
 	if string(b) != "A=1\nIR_TOKEN=ir_secret\nB=2\n" || st.Mode().Perm() != 0o600 {
 		t.Fatalf("the .env: %q %v", b, st.Mode())
 	}
-	if o := out.String(); !strings.Contains(o, "本机") || !strings.Contains(o, "http://127.0.0.1:7810") || !strings.Contains(o, "IR_TOKEN") || !strings.Contains(o, "登录 q7gnde") || strings.Contains(o+errs.String(), "ir_secret") {
+	if o := out.String(); !strings.Contains(o, "本机") || !strings.Contains(o, "http://127.0.0.1:7650") || !strings.Contains(o, "IR_TOKEN") || !strings.Contains(o, "登录 q7gnde") || strings.Contains(o+errs.String(), "ir_secret") {
 		t.Fatalf("output: %s / %s", o, errs.String())
 	}
 	// --login= asks with none; a file that is not there yet is made.

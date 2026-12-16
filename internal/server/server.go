@@ -368,7 +368,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	go s.loadLoop(lctx)
 	s.wireNeeds()
 	s.upgrade(gatedUpgrades)
-	web, err := s.newWeb(cfg.Public.IsEnabled(), cfg.Public.Origin)
+	web, err := s.newWeb(cfg.Gated(), cfg.Public.Origin)
 	if err != nil {
 		s.initErr = err
 		web, _ = s.newWeb(false, "")

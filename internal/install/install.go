@@ -140,8 +140,9 @@ func Install(o Options) error {
 		return err
 	}
 	if _, err := os.Stat(o.ConfigPath); errors.Is(err, os.ErrNotExist) {
-		if o.Listen != "" {
-			cfg.Listen = o.Listen
+		cfg.Listen = o.Listen
+		if cfg.Listen == "" {
+			cfg.Listen = config.FreeListen()
 		}
 		if err := cfg.Save(o.ConfigPath); err != nil {
 			return err

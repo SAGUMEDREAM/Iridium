@@ -1794,13 +1794,12 @@ export interface Pending {
   need: Need;
 }
 /**
- * SetPublic configures external access (login gate + optional origin) and/or TCP listen scope
- * (127.0.0.1 vs 0.0.0.0). When Enabled and ListenAll are both nil, Origin alone toggles external
- * access for backwards compatibility ("" turns it off).
+ * SetPublic is PUT /v1/internal/public: ListenAll given, where the daemon listens (127.0.0.1 or
+ * 0.0.0.0, its port kept) alone; else the public address, Origin ("" none). Whether others log in
+ * follows from both (PublicState.Gated).
  */
 export interface SetPublic {
   origin: string;
-  enabled?: boolean;
   listenAll?: boolean;
 }
 /**
@@ -1826,9 +1825,10 @@ export interface LocalWindow {
  */
 export interface PublicState {
   /**
-   * Enabled reports whether external access (issued-link login gate) is on.
+   * Gated: anyone but this machine's window logs in (an address set, or listening past
+   * loopback: config.Gated).
    */
-  enabled: boolean;
+  gated: boolean;
   origin?: string;
   /**
    * Listen is the current TCP listen address (e.g. "127.0.0.1:7810" or "0.0.0.0:7810").

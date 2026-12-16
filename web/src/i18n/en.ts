@@ -1007,7 +1007,6 @@ export const en: Dict = {
   "public.title": "Public access",
   "public.off": "Off",
   "public.on": "On",
-  "public.enable": "External access",
   "public.listen": "Listen",
   "public.originOptional": "Address",
   "public.originPlaceholder": "http://IP:port or https://domain",

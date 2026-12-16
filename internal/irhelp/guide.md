@@ -21,5 +21,5 @@
 - **Credential safety**: Never ask users to paste secrets in chat; direct them to `Settings › Credentials` (or a `secret` button) and consume via `ir run --secret`.
 
 ## 4. External access
-- **Login (`Settings › Iridium › Public access`, `ir public on`)**: outside browsers sign in with issued links (`ir invite`), over HTTP or HTTPS, by IP or domain; any Host. An `https://` domain address also allows passkeys. This machine's own window stays the host by its local cookie (the desktop app's, or `ir public`'s one-time local link).
-- **Listen**: `127.0.0.1` (default) for tunnels and proxies on this machine (Cloudflare Tunnel `ir public cloudflare`, local `frpc`, Nginx/Caddy, Tailscale Serve); `0.0.0.0` (`ir public listen all`) for a public IP, the LAN, or a proxy on another machine.
+- **Who gets in**: with a public address set (`Settings › Iridium › Public access`, `ir public url <address>`) or listening on `0.0.0.0` (`ir public listen all`), anyone but this machine's own window signs in with an issued link (`ir invite`); with neither, this machine alone. No switch of its own. An `https://` domain address also allows passkeys. This machine's own window stays the host by its local cookie (the desktop app's, or `ir public`'s one-time local link).
+- **Listen**: `127.0.0.1` (default; a new install takes the first free port from 7650) for tunnels and proxies on this machine (Cloudflare Tunnel `ir public cloudflare`, local `frpc`, Nginx/Caddy, Tailscale Serve), with their address set; `0.0.0.0` for a public IP, the LAN, or a proxy on another machine.

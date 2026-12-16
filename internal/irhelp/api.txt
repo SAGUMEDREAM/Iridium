@@ -285,8 +285,8 @@ GET internal/harness - -> object[]  local CLI installations, sessions and job pr
 POST internal/harness {agent, action, stopIdle?} -> object  check, install, upgrade, reinstall or uninstall a CLI; person with bash only
 GET internal/settings - -> Settings  idle reaping, default modes, language; host or web
 PUT internal/settings {idleReap?, quotaHidden?, modes?, lang?} -> Settings  person only
-GET internal/public - -> PublicState  public address, how it is had (method), the tunnel, the steps to it (flow); the host's Master and Admin[Bash], from anywhere, their turns too
-PUT internal/public {origin} -> PublicState  set the public origin ("" off, as DELETE); the host's Master or an Admin[Bash] in person
+GET internal/public - -> PublicState  where it listens (listen, listenAll), the public address, whether others log in (gated: an address set or listening past loopback), how it is had (method), the tunnel, the steps to it (flow); the host's Master and Admin[Bash], from anywhere, their turns too
+PUT internal/public {origin, listenAll?} -> PublicState  listenAll given: listen on 0.0.0.0 or 127.0.0.1, its port kept, at once; else set the public origin ("" none); the host's Master or an Admin[Bash] (their turns too); neither clearing it nor changing listen through the public address itself
 POST internal/public/flow {method, host?, url?} -> PublicState  turn the public address on, step by step: method cloudflare (host: the address wanted) or url (the address one has); the host's Master or an Admin[Bash] in person, not from a terminal of this Iridium's own page
 POST internal/public/flow/answer {host} -> PublicState  the subdomain asked for (flow.ask); as POST public/flow
 POST internal/public/flow/retry - -> PublicState  go on from the step that stopped; as POST public/flow

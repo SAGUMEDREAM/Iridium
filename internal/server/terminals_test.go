@@ -316,19 +316,29 @@ func TestPublicOrigin(t *testing.T) {
 	l.want(403, "agent", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
 	l.want(400, "web", "PUT", "/v1/internal/public", api.SetPublic{Origin: "ftp://ir.example.com"}, nil) // this machine's page: past the guard (kumo #60)
 	l.want(400, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "ftp://ir.example.com"}, nil)
-	// Enabling external access without a fixed origin or with plain http:// IP:port works directly.
-	var ps api.PublicState
-	on := true
-	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Enabled: &on}, &ps)
-	if !ps.Enabled || ps.Origin != "" {
-		t.Fatalf("enabled without origin: %+v", ps)
+	// Who logs in follows from listen and the address (kumo #603): 0.0.0.0 alone gates, 127.0.0.1
+	// again is this machine alone; an http:// IP:port address gates as well.
+	// The port it listens on kept as listen switches (the test's own, not :0).
+	if err := l.s.SaveConfig(func(c *config.Config) { c.Listen = strings.TrimPrefix(l.base, "http://") }); err != nil {
+		t.Fatal(err)
 	}
-	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Enabled: &on, Origin: "http://47.109.22.66:60810"}, &ps)
-	if !ps.Enabled || ps.Origin != "http://47.109.22.66:60810" {
+	var ps api.PublicState
+	all, local := true, false
+	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{ListenAll: &all}, &ps)
+	if !ps.Gated || !ps.ListenAll || ps.Origin != "" {
+		t.Fatalf("listening on 0.0.0.0: %+v", ps)
+	}
+	ps = api.PublicState{}
+	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{ListenAll: &local}, &ps)
+	if ps.Gated || ps.ListenAll {
+		t.Fatalf("back on 127.0.0.1: %+v", ps)
+	}
+	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "http://47.109.22.66:60810"}, &ps)
+	if !ps.Gated || ps.Origin != "http://47.109.22.66:60810" {
 		t.Fatalf("http ip:port origin: %+v", ps)
 	}
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, &ps)
-	if !ps.Enabled || ps.Origin != "https://ir.example.com" || ps.Passkeys {
+	if !ps.Gated || ps.Origin != "https://ir.example.com" || ps.Passkeys {
 		t.Fatalf("public: %+v", ps)
 	}
 	if cfg, err := config.Load(path); err != nil || cfg.Public.Origin != "https://ir.example.com" {

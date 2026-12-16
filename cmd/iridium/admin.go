@@ -37,7 +37,7 @@ func installCmd(args []string) int {
 	rf.registerOwn(fs) // never a join (iridium computer join)
 	pub := fs.String("public", "", "this computer's Iridium on the internet at this address, through Cloudflare")
 	now := fs.Bool("now", true, "start the service now too")
-	listen := fs.String("listen", "", "the address a config made now listens on (default 127.0.0.1:7810)")
+	listen := fs.String("listen", "", "the address a config made now listens on (default the first free 127.0.0.1 port from 7650)")
 	reload := fs.Bool("reload", true, "run systemctl --user daemon-reload")
 	unit := fs.String("unit", "iridium", "the unit's name (tests: iridium-test-*)")
 	prefix, bin := placeFlags(fs)

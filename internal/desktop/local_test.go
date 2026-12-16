@@ -111,7 +111,7 @@ func TestLocalAddress(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
 	t.Setenv("IRIDIUM_CONFIG", path)
-	if a, err := localAddress(); err != nil || a != "http://127.0.0.1:7810" {
+	if a, err := localAddress(); err != nil || a != "http://127.0.0.1:7650" {
 		t.Fatalf("default: %q %v", a, err)
 	}
 	os.WriteFile(path, []byte(`{"listen": "0.0.0.0:7899"}`), 0o600)

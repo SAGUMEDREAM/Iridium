@@ -32,7 +32,7 @@ func TestInstall(t *testing.T) {
 		}
 	}
 	cfg, err := config.Load(cfgPath)
-	if err != nil || cfg.Listen != "127.0.0.1:7810" {
+	if err != nil || !strings.HasPrefix(cfg.Listen, "127.0.0.1:76") {
 		t.Fatalf("config: %+v %v", cfg, err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "state", "iridium")); err != nil {

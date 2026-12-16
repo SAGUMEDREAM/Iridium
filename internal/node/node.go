@@ -24,7 +24,7 @@ import (
 type PushOptions struct {
 	Target string // the ssh destination, user@host
 	Key    string // the ssh identity; "" is ssh's own
-	// Listen is the address an instance installed now listens on; "" is install's default (7810).
+	// Listen is the address an instance installed now listens on; "" is install's default (the first free port from 7650).
 	Listen string
 	Exe    string // the binary sent; "" is this process's own
 	SSH    string // the ssh program; "" is ssh

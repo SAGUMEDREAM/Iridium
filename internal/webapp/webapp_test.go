@@ -1218,9 +1218,8 @@ func TestNameScopes(t *testing.T) {
 	}
 }
 
-// listen set to a LAN address: the machine itself, asking at that address from it, is the local
-// mode's; another machine of the LAN, or a proxy passing one on, is not (otae-c, 2026-11-30: the
-// desktop window got bad_host).
+// Not gated (config.Gated: listen on loopback, no address), nothing but a loopback request is
+// this machine's; gated, the machine itself at its own address, with its local cookie.
 func TestLocalModeOwnAddress(t *testing.T) {
 	h := newHarness(t, "")
 	do := func(host, remote string, header map[string]string) int {
@@ -1238,10 +1237,10 @@ func TestLocalModeOwnAddress(t *testing.T) {
 		header       map[string]string
 		want         int
 	}{
-		{"192.168.1.5:7810", "192.168.1.5:5000", nil, 200},
-		{"[fd7a:115c::5]:7810", "[fd7a:115c::5]:5000", nil, 200},
-		{"192.168.1.5:7810", "192.168.1.9:5000", nil, 200},                                                 // private LAN peer before public origin
-		{"192.168.1.5:7810", "192.168.1.5:5000", map[string]string{"X-Forwarded-For": "203.0.113.1"}, 421}, // passed on
+		// Not gated, the daemon listens on loopback alone (config.Gated): nothing else is this machine.
+		{"192.168.1.5:7810", "192.168.1.5:5000", nil, 421},
+		{"192.168.1.5:7810", "192.168.1.9:5000", nil, 421},
+		{"192.168.1.5:7810", "192.168.1.5:5000", map[string]string{"X-Forwarded-For": "203.0.113.1"}, 421},
 		{"evil.example:7810", "192.168.1.5:5000", nil, 421},
 	} {
 		if got := do(c.host, c.remote, c.header); got != c.want {

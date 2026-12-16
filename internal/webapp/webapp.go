@@ -396,12 +396,12 @@ func (w *Web) writeBadHost(rw http.ResponseWriter, r *http.Request) {
 	if get && strings.Contains(r.Header.Get("Accept"), "text/html") {
 		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		rw.WriteHeader(http.StatusMisdirectedRequest)
-		_, _ = rw.Write([]byte("外部访问未开启。在这台主机运行 ir public on，或在设置 › 外部访问中开启。\nExternal access is off. Run ir public on on this machine, or enable it in Settings › Public access.\n"))
+		_, _ = rw.Write([]byte("只有本机能用。在设置 › Iridium 填公网地址或监听 0.0.0.0，或在这台主机运行 ir public。\nThis machine only. Set a public address or listen on 0.0.0.0 under Settings › Iridium, or run ir public on this machine.\n"))
 		return
 	}
 	writeJSON(rw, http.StatusMisdirectedRequest, map[string]string{
 		"error":   "bad_host",
-		"message": "external access is off; run ir public on on this machine",
+		"message": "this machine only: set a public address or listen on 0.0.0.0 (ir public)",
 	})
 }
 
@@ -502,7 +502,8 @@ func (w *Web) Handler(core, app http.Handler) http.Handler {
 			w.serveLocal(rw, r, site)
 			return
 		}
-		if !w.hostAllowed(r.Host) && !(token && loopbackName(hostOnly(r.Host))) && !(!w.public && (ownAddress(r) || privateDirect(r))) {
+		// Not gated, the daemon listens on loopback alone (config.Gated): what comes is this machine's.
+		if !w.hostAllowed(r.Host) && !(token && loopbackName(hostOnly(r.Host))) {
 			w.writeBadHost(rw, r)
 			return
 		}
@@ -524,7 +525,7 @@ func (w *Web) Handler(core, app http.Handler) http.Handler {
 		if !w.public { // the web layer off: the browser on this machine is the host's page
 			switch {
 			case !crossSite:
-				if (localWindow(r) || ownAddress(r)) && !w.hasLocalCookie(r) {
+				if localWindow(r) && !w.hasLocalCookie(r) {
 					// This machine's window keeps being the host's as external access is turned on.
 					w.setLocalCookie(rw)
 				}
@@ -568,10 +569,8 @@ func isPrivateAddr(ip netip.Addr) bool {
 	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || cgnatPrefix.Contains(ip)
 }
 
-// privateDirect reports an unproxied request between private/LAN/Tailscale IP addresses (so
-// Linux LAN/Tailscale browsers can configure the host directly before and after public.origin is
-// enabled without 421 bad_host, while DNS rebinding via domain names and proxied requests stay
-// blocked).
+// privateDirect reports an unproxied request between private/LAN/Tailscale IP addresses: it looks
+// like this machine's window, which with the daemon gated it is only with the local cookie too.
 func privateDirect(r *http.Request) bool {
 	if proxied(r) {
 		return false

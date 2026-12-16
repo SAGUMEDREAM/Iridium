@@ -264,7 +264,7 @@ func TestAdmin(t *testing.T) {
 					t.Fatalf("%v by an agent of no known turn: %d %q", args, code, errs)
 				}
 			}
-		} else if code, out, errs := runAs(e, "public", "listen", "local"); code != 0 || !strings.Contains(out, "仅本机") {
+		} else if code, out, errs := runAs(e, "public", "listen", "local"); code != 0 || !strings.Contains(out, "监听      127.0.0.1") {
 			t.Fatalf("public listen without a terminal: %d %q %q", code, out, errs)
 		}
 	}
