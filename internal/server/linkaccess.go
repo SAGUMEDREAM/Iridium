@@ -205,7 +205,12 @@ func (p linkPeer) CheckCall(m sessions.Msg) error {
 				return nil
 			}
 		}
-	case "SendAs", "Answer", "AnswerCard", "State", "Where", "AskKind", "InTurn", "RunsItself", "IsCommand":
+	case "SendAs", "EditQueued", "DeleteQueued", "Answer", "AnswerCard", "State", "Where", "AskKind", "InTurn", "RunsItself", "IsCommand":
+		return nil
+	// Its record and what it shows: whoever of that Iridium sees the channel it is in there reads
+	// them, as a local channel's members do (kumo #261; docs/link.md "记录和停"), whatever this
+	// Link gives the person. Only of a session this one runs for that Iridium (Drives, in answer).
+	case "End", "Messages", "Raw", "Full", "Image", "FileRead", "Card", "Face", "Quota", "Usage", "Rules", "Injections", "SessionPresets":
 		return nil
 	}
 	if m.Who == "" {

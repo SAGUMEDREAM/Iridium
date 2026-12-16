@@ -586,6 +586,7 @@ export const en: Dict = {
   "work.agents": "{n} subagents sent",
   "work.agentSent": "1 subagent sent",
   "work.privateRecord": "Tool details require host access",
+  "work.refusedRecord": "No access to tool details",
   "work.retryRecord": "Could not load details. Retry",
   "work.steps": "{n} steps",
   "work.bgShell": "Background command",
