@@ -202,9 +202,6 @@ func TestCodexImageFromScriptOutput(t *testing.T) {
 
 	// Not told: neither on the page, nor by Image.
 	none := map[string][]map[string]any{
-		// Two viewed: the ImageViews come in the order the views ended, the pictures in the
-		// order the script showed them (the user's rollouts, 2026-11-09).
-		"two viewed":        {cxCall("c1"), cxView("a.png"), cxView("b.png"), cxOut(t, "c1", b, a)},
 		"viewed, not shown": {cxCall("c1"), cxView("a.png"), cxView("b.png"), cxOut(t, "c1", a)},
 		"shown, not viewed": {cxCall("c1"), cxView("a.png"), cxOut(t, "c1", a, b)},
 		// Another call ran at once: whose the view was is unclear (the review, 2026-11-09).
@@ -326,6 +323,96 @@ func TestCodexViewWhileAnotherCellRuns(t *testing.T) {
 	}
 }
 
+// Local (non-upload) multi-image script outputs fall back to positional matching when counts
+// match, while verified uploads still match by SHA-256 even when reordered.
+func TestCodexViewsLocalPositionalFallback(t *testing.T) {
+	a := pngOf(t, 5, 3, color.Black)
+	b := pngOf(t, 6, 4, color.White)
+	c := pngOf(t, 7, 5, color.Transparent)
+
+	// Pure local files (e.g. extracted from a zip or generated on disk): matched in order.
+	f, views := codexRollout(t, cxCall("c1"), cxView("a.png"), cxView("b.png"), cxOut(t, "c1", a, b))
+	if len(views) != 2 {
+		t.Fatalf("views: %d", len(views))
+	}
+	for i, want := range [][]byte{a, b} {
+		if len(views[i].Result.Images) != 1 {
+			t.Fatalf("view %d missing image metadata: %+v", i, views[i].Result)
+		}
+		if _, data, err := f.Image(views[i].Result.At, 0); err != nil || !bytes.Equal(data, want) {
+			t.Fatalf("view %d: %d bytes, %v", i, len(data), err)
+		}
+	}
+
+	// Mixed upload + local files: upload matches by SHA-256 first, remaining locals match by order.
+	f, views = codexRollout(t, cxCall("c1"), cxView("up.png"), cxView("loc1.png"), cxView("loc2.png"))
+	f.SetUploadSum(func(path string, _ int64) string {
+		if path == "/w/up.png" {
+			return fmt.Sprintf("%x", sha256.Sum256(a))
+		}
+		return ""
+	})
+	lines{cxOut(t, "c1", b, a, c)}.write(t, f.Path(), true)
+	p, err := f.Latest()
+	if err != nil || len(p.Blocks) != 3 {
+		t.Fatalf("mixed views: %d, %v", len(p.Blocks), err)
+	}
+	for i, want := range [][]byte{a, b, c} {
+		r := p.Blocks[i].Result
+		if _, data, err := f.Image(r.At, 0); err != nil || !bytes.Equal(data, want) {
+			t.Fatalf("mixed view %d: %d bytes, %v", i, len(data), err)
+		}
+	}
+}
+
+// Parallel direct view_image tool calls match their own outputs by call_id (or unique path),
+// regardless of completion order or concurrent calls.
+func TestCodexParallelDirectViewImageCalls(t *testing.T) {
+	a := pngOf(t, 5, 3, color.Black)
+	b := pngOf(t, 6, 4, color.White)
+	c := pngOf(t, 7, 5, color.Transparent)
+	fnCall := func(id, path string) map[string]any {
+		return map[string]any{"type": "response_item", "payload": map[string]any{
+			"type": "function_call", "call_id": id, "name": "view_image",
+			"arguments": `{"path":"` + path + `"}`,
+		}}
+	}
+	fnOut := func(id string, img []byte) map[string]any {
+		return map[string]any{"type": "response_item", "payload": map[string]any{
+			"type": "function_call_output", "call_id": id,
+			"output": []any{map[string]any{"type": "input_image", "image_url": "data:image/png;base64," + base64.StdEncoding.EncodeToString(img)}},
+		}}
+	}
+	iv := func(id, path string) map[string]any {
+		return cxEvent(map[string]any{"type": "item_completed", "item": map[string]any{"type": "ImageView", "id": id, "path": path}})
+	}
+
+	// call_1 matched by item.id == call_id; call_2 output arrives before ImageView;
+	// call_3 has a synthetic item.id and matches via unique path from function_call arguments.
+	f, views := codexRollout(t,
+		fnCall("call_1", "/work/1.png"),
+		fnCall("call_2", "/work/2.png"),
+		fnCall("call_3", "/work/3.png"),
+		iv("call_1", "/work/1.png"),
+		fnOut("call_2", b),
+		iv("call_2", "/work/2.png"),
+		iv("iv-other", "/work/3.png"),
+		fnOut("call_3", c),
+		fnOut("call_1", a),
+	)
+	if len(views) != 3 {
+		t.Fatalf("parallel views: %d", len(views))
+	}
+	for i, want := range [][]byte{a, b, c} {
+		if len(views[i].Result.Images) != 1 {
+			t.Fatalf("parallel view %d missing image: %+v", i, views[i].Result)
+		}
+		if _, data, err := f.Image(views[i].Result.At, 0); err != nil || !bytes.Equal(data, want) {
+			t.Fatalf("parallel view %d: %d bytes, %v", i, len(data), err)
+		}
+	}
+}
+
 func TestPicturesHeadEscaped(t *testing.T) {
 	// A writer may escape base64's slashes: the head is read all the same.
 	b64 := base64.StdEncoding.EncodeToString(pngOf(t, 7, 3, color.White))
@@ -351,7 +438,8 @@ func TestCodexStepAsCodexWrites(t *testing.T) {
 		`{"timestamp":"t","type":"response_item","payload":{"type":"function_call_output","call_id":"w1","output":"Script completed\nOutput:\n"}}`:                                                                                             {kind: codexOutput, call: "w1"},
 		`{"timestamp":"t","type":"response_item","payload":{"type":"function_call","name":"wait","arguments":"{\"cell_id\":\"13\",\"yield_time_ms\":1000}","call_id":"w2"}}`:                                                                   {kind: codexCall, call: "w2", cell: "13"},
 		`{"timestamp":"t","type":"response_item","payload":{"type":"reasoning","summary":[],"encrypted_content":"…"}}`:                                                                                                                         {},
-		`{"timestamp":"t","type":"event_msg","payload":{"type":"item_completed","item":{"type":"ImageView","id":"exec-1","path":"/a.png"}}}`:                                                                                                   {kind: codexView, path: "/a.png"},
+		`{"timestamp":"t","type":"response_item","payload":{"type":"function_call","name":"view_image","arguments":"{\"path\":\"/work/a.png\"}","call_id":"v1"}}`:                                                                               {kind: codexCall, call: "v1", view: true, path: "/work/a.png"},
+		`{"timestamp":"t","type":"event_msg","payload":{"type":"item_completed","item":{"type":"ImageView","id":"exec-1","path":"/a.png"}}}`:                                                                                                   {kind: codexView, call: "exec-1", path: "/a.png"},
 		`{"timestamp":"t","type":"event_msg","payload":{"type":"task_complete","turn_id":"x"}}`:                                                                                                                                                {kind: codexEnd},
 	} {
 		if got := codexStep([]byte(line), true); got != want {

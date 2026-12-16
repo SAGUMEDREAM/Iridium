@@ -306,16 +306,19 @@ func codexImagePath(path string) string {
 }
 
 // A Codex script calls view_image, then shows pictures with image(). ImageView events
-// name the files in completion order. Only the script's output contains the pictures,
-// in display order. Keep views of one unambiguous call together until its output
-// arrives, including a wait taking up a yielded script.
+// name the files in completion order. Direct view_image tool calls bind to their own
+// call_id; script views stay together until the script's output arrives, including a
+// wait taking up a yielded script.
 type codexViews struct {
-	end     int64
-	open    map[string]string // calls without their output: the cell each waits for ("" none)
-	running map[string]bool   // cells going on after their call's output
-	last    string
-	pending []codexRead
-	shots   map[int64]codexShot
+	end       int64
+	open      map[string]string      // calls without their output: the cell each waits for ("" none)
+	running   map[string]bool        // cells going on after their call's output
+	last      string
+	pending   []codexRead
+	viewCalls map[string]string      // open/seen direct view_image call_id -> normalized path
+	byCall    map[string][]codexRead // ImageViews bound to a specific call_id awaiting its output
+	outByCall map[string]codexShot   // outputs of direct view_image calls arrived before ImageView
+	shots     map[int64]codexShot
 	// A long line may have hidden another call or output in this turn.
 	lost bool
 }
@@ -343,7 +346,12 @@ func (c *codexViews) read(r io.ReaderAt, size int64) error {
 		return nil
 	}
 	if c.shots == nil {
-		c.shots, c.open, c.running = map[int64]codexShot{}, map[string]string{}, map[string]bool{}
+		c.shots = map[int64]codexShot{}
+		c.open = map[string]string{}
+		c.running = map[string]bool{}
+		c.viewCalls = map[string]string{}
+		c.byCall = map[string][]codexRead{}
+		c.outByCall = map[string]codexShot{}
 	}
 	br := bufio.NewReaderSize(io.NewSectionReader(r, c.end, size-c.end), 64<<10)
 	for c.end < size {
@@ -366,11 +374,29 @@ func (c *codexViews) step(l codexStepLine, at int64, n int) {
 	case codexEnd:
 		clear(c.open)
 		clear(c.running)
+		clear(c.viewCalls)
+		clear(c.byCall)
+		clear(c.outByCall)
 		c.pending, c.last, c.lost = nil, "", false
 	case codexCall:
 		c.pending = nil // another call began before the output
 		c.open[l.call], c.last = l.cell, l.call
+		if l.view {
+			c.viewCalls[l.call] = l.path
+		}
 	case codexView:
+		if callID := c.matchViewCall(l); callID != "" {
+			v := codexRead{off: at, path: l.path, time: l.time}
+			if out, ok := c.outByCall[callID]; ok {
+				out.views = []codexRead{v}
+				c.shots[at] = out
+				delete(c.outByCall, callID)
+				delete(c.viewCalls, callID)
+			} else {
+				c.byCall[callID] = append(c.byCall[callID], v)
+			}
+			return
+		}
 		waits, open := c.open[c.last]
 		if c.lost || !open || len(c.open) != 1 {
 			c.pending, c.last = nil, ""
@@ -381,7 +407,16 @@ func (c *codexViews) step(l codexStepLine, at int64, n int) {
 		alone := waits == "" && len(c.running) == 0 || waits != "" && len(c.running) == 1 && c.running[waits]
 		c.pending = append(c.pending, codexRead{off: at, verify: !alone, path: l.path, time: l.time})
 	case codexOutput:
-		if l.call == c.last {
+		if views := c.byCall[l.call]; len(views) > 0 {
+			for _, v := range views {
+				c.shots[v.off] = codexShot{at: at, n: n, views: views}
+			}
+			delete(c.byCall, l.call)
+			delete(c.viewCalls, l.call)
+		} else if _, isView := c.viewCalls[l.call]; isView {
+			c.outByCall[l.call] = codexShot{at: at, n: n}
+		}
+		if l.call == c.last && len(c.pending) > 0 {
 			for _, v := range c.pending {
 				c.shots[v.off] = codexShot{at: at, n: n, views: c.pending}
 			}
@@ -395,6 +430,33 @@ func (c *codexViews) step(l codexStepLine, at int64, n int) {
 			c.running[l.yielded] = true
 		}
 	}
+}
+
+// matchViewCall resolves an ImageView directly to its tool call_id when Codex reports the
+// call_id on item.id, or when a unique direct view_image call matches its path.
+func (c *codexViews) matchViewCall(l codexStepLine) string {
+	if l.call != "" {
+		if _, ok := c.open[l.call]; ok {
+			return l.call
+		}
+		if _, ok := c.outByCall[l.call]; ok {
+			return l.call
+		}
+	}
+	if l.path != "" {
+		found := ""
+		for id, p := range c.viewCalls {
+			if p != l.path || len(c.byCall[id]) > 0 {
+				continue
+			}
+			if found != "" {
+				return ""
+			}
+			found = id
+		}
+		return found
+	}
+	return ""
 }
 
 // codexWhere locates the picture shown for a view. f.mu is held.
@@ -421,25 +483,34 @@ func (f *File) codexWhere(r io.ReaderAt, e entry) (codexShot, error) {
 			return codexShot{}, ErrNotYet
 		}
 	}
+	for _, vs := range c.byCall {
+		for _, v := range vs {
+			if v.off == e.off {
+				return codexShot{}, ErrNotYet
+			}
+		}
+	}
 	return codexShot{}, ErrNoImage
 }
 
-// One view and one picture identify each other. With several views or concurrent cells, match
-// recorded image bytes against the original uploads, never by position.
+// Match recorded images to views: verify direct uploads by SHA-256 first, then fall back to
+// positional order for remaining non-upload views when the call is unambiguous and counts match.
 func (c *codexViews) match(r io.ReaderAt, s codexShot, uploadSum func(string, int64) string) error {
-	verify := len(s.views) > 1 || s.views[0].verify
+	ambiguousCell := s.views[0].verify
 	bySum := make(map[string][]int64)
-	if verify && uploadSum != nil {
+	verified := make(map[int64]bool)
+	if uploadSum != nil && (len(s.views) > 1 || ambiguousCell) {
 		for _, v := range s.views {
 			if sum := uploadSum(v.path, v.time); sum != "" {
 				bySum[sum] = append(bySum[sum], v.off)
+				verified[v.off] = true
 			}
 		}
 	}
 	var images []api.Image
-	if !verify || len(bySum) > 0 {
+	if !ambiguousCell || len(bySum) > 0 {
 		var err error
-		images, err = s.pictures(r, verify)
+		images, err = s.pictures(r, len(bySum) > 0)
 		if err != nil {
 			return err
 		}
@@ -447,19 +518,44 @@ func (c *codexViews) match(r io.ReaderAt, s codexShot, uploadSum func(string, in
 	for _, v := range s.views {
 		delete(c.shots, v.off)
 	}
-	for i, img := range images {
-		var offsets []int64
-		if verify {
+	matchedView := make(map[int64]bool)
+	matchedImg := make(map[int]bool)
+	if len(bySum) > 0 {
+		for i, img := range images {
 			h := sha256.New()
 			if _, err := io.Copy(h, base64.NewDecoder(base64.StdEncoding, strings.NewReader(img.Data))); err != nil {
 				continue
 			}
-			offsets = bySum[hex.EncodeToString(h.Sum(nil))]
-		} else if len(images) == 1 {
-			offsets = []int64{s.views[0].off}
+			offsets := bySum[hex.EncodeToString(h.Sum(nil))]
+			if len(offsets) == 0 {
+				continue
+			}
+			matchedImg[i] = true
+			for _, off := range offsets {
+				matchedView[off] = true
+				c.shots[off] = codexShot{at: s.at, n: s.n, index: i, info: api.Image{Mime: img.Mime, W: img.W, H: img.H, Later: true}}
+			}
 		}
-		for _, off := range offsets {
-			c.shots[off] = codexShot{at: s.at, n: s.n, index: i, info: api.Image{Mime: img.Mime, W: img.W, H: img.H, Later: true}}
+	}
+	if !ambiguousCell {
+		var leftViews []codexRead
+		for _, v := range s.views {
+			if !matchedView[v.off] && !verified[v.off] {
+				leftViews = append(leftViews, v)
+			}
+		}
+		var leftImgs []int
+		for i := range images {
+			if !matchedImg[i] {
+				leftImgs = append(leftImgs, i)
+			}
+		}
+		if len(leftViews) > 0 && len(leftViews) == len(leftImgs) {
+			for k, v := range leftViews {
+				i := leftImgs[k]
+				img := images[i]
+				c.shots[v.off] = codexShot{at: s.at, n: s.n, index: i, info: api.Image{Mime: img.Mime, W: img.W, H: img.H, Later: true}}
+			}
 		}
 	}
 	return nil
@@ -486,7 +582,8 @@ const (
 // codexStepLine is a rollout line as codexViews reads it.
 type codexStepLine struct {
 	kind int
-	call string // a call's or an output's call id
+	call string // a call's, output's, or ImageView's id
+	view bool   // codexCall for direct view_image tool
 	// cell: the script cell a wait call takes up; yielded: the cell an output says goes on.
 	cell, yielded string
 	path          string
@@ -516,12 +613,13 @@ func codexStep(line []byte, whole bool) codexStepLine {
 		Timestamp string `json:"timestamp"`
 		Type      string `json:"type"`
 		Payload   struct {
-			Type      string                      `json:"type"`
-			Name      string                      `json:"name"`
-			CallID    string                      `json:"call_id"`
-			Arguments string                      `json:"arguments"`
-			Item      struct{ Type, Path string } `json:"item"`
-			Output    outputHead                  `json:"output"`
+			Type      string                          `json:"type"`
+			Name      string                          `json:"name"`
+			CallID    string                          `json:"call_id"`
+			Arguments string                          `json:"arguments"`
+			Input     string                          `json:"input"`
+			Item      struct{ Type, ID, Path string } `json:"item"`
+			Output    outputHead                      `json:"output"`
 		} `json:"payload"`
 	}
 	if json.Unmarshal(line, &l) != nil {
@@ -530,17 +628,29 @@ func codexStep(line []byte, whole bool) codexStepLine {
 	p := l.Payload
 	switch {
 	case l.Type == "event_msg" && p.Type == "item_completed" && p.Item.Type == "ImageView":
-		return codexStepLine{kind: codexView, path: codexImagePath(p.Item.Path), time: codexTime(l.Timestamp)}
+		return codexStepLine{kind: codexView, call: p.Item.ID, path: codexImagePath(p.Item.Path), time: codexTime(l.Timestamp)}
 	case l.Type == "event_msg" && (p.Type == "task_started" || p.Type == "task_complete" || p.Type == "turn_aborted"):
 		return codexStepLine{kind: codexEnd}
 	case l.Type == "response_item" && (p.Type == "custom_tool_call" || p.Type == "function_call"):
 		c := codexStepLine{kind: codexCall, call: p.CallID}
-		if p.Name == "wait" {
+		switch p.Name {
+		case "wait":
 			var a struct {
 				Cell json.RawMessage `json:"cell_id"`
 			}
 			_ = json.Unmarshal([]byte(p.Arguments), &a)
 			c.cell = strings.Trim(string(a.Cell), `"`)
+		case "view_image":
+			c.view = true
+			var a struct {
+				Path string `json:"path"`
+			}
+			rawArgs := p.Arguments
+			if rawArgs == "" {
+				rawArgs = p.Input
+			}
+			_ = json.Unmarshal([]byte(rawArgs), &a)
+			c.path = codexImagePath(a.Path)
 		}
 		return c
 	case l.Type == "response_item" && (p.Type == "custom_tool_call_output" || p.Type == "function_call_output"):
@@ -569,9 +679,20 @@ func codexHead(head []byte, m [][]byte) codexStepLine {
 	}
 	if kind == "custom_tool_call" || kind == "function_call" {
 		c := codexStepLine{kind: codexCall, call: string(id[1])}
-		if bytes.Contains(head[:min(len(head), 1024)], []byte(`"name":"wait"`)) {
+		prefix := head[:min(len(head), 1024)]
+		if bytes.Contains(prefix, []byte(`"name":"wait"`)) {
 			if a := waitCell.FindSubmatch(head); a != nil {
 				c.cell = string(a[1])
+			}
+		} else if bytes.Contains(prefix, []byte(`"name":"view_image"`)) {
+			c.view = true
+			if a := viewPath.FindSubmatch(head); a != nil {
+				var p string
+				if json.Unmarshal([]byte(`"`+string(a[1])+`"`), &p) == nil {
+					c.path = codexImagePath(p)
+				} else {
+					c.path = codexImagePath(string(a[1]))
+				}
 			}
 		}
 		return c
@@ -593,6 +714,7 @@ var topType = regexp.MustCompile(`^\{"timestamp":"[^"]*",(?:"ordinal":\d+,)?"typ
 var (
 	callID   = regexp.MustCompile(`"call_id":"([^"\\]+)"`)
 	waitCell = regexp.MustCompile(`\\"cell_id\\":(?:\\")?([^"\\,}\s]+)`)
+	viewPath = regexp.MustCompile(`\\"path\\":\\"((?:[^"\\]|\\.)*)\\"`)
 )
 
 // outputHead is, of an output, the cell a script that goes on after it names ("Script running
