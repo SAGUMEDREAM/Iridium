@@ -288,7 +288,7 @@ func (s *Server) seesRemote(c caller, app string, a satori.Audience) bool {
 func (s *Server) cachedGuild(app string, group int64) int64 {
 	if v, ok := s.receivedAccess.Load(app); ok {
 		a := v.(api.LinkAccess)
-		if !a.On || !(a.All && !slices.Contains(a.Declined, group) || slices.Contains(a.Groups, group)) {
+		if !a.Shares(group) {
 			return 0
 		}
 	}

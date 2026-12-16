@@ -1,5 +1,7 @@
 package api
 
+import "slices"
+
 // ServerLink is a Link from this Iridium out to another one, B (docs/link.md), as listed (GET
 // /v1/internal/serverlinks, and Apps.Links): never its TOKEN.
 type ServerLink struct {
@@ -80,6 +82,13 @@ type LinkAccess struct {
 	// Declined: of all the groups, those this one declined (Link.Declined): not shared.
 	Declined []int64         `json:"declined,omitempty"`
 	Users    []MachineMember `json:"users"`
+}
+
+// Shares: group g is shared on this Link: on, and g one of its groups, or all shared and g not
+// declined (不接受此共享). The one rule, for the Iridium that shares (link.Link.Shares) and the
+// one shared with (its copy of this, as last told).
+func (a LinkAccess) Shares(g int64) bool {
+	return a.On && g != 0 && (a.All && !slices.Contains(a.Declined, g) || slices.Contains(a.Groups, g))
 }
 
 type LinkScope struct {

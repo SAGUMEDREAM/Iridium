@@ -312,7 +312,7 @@ func (l Link) view() View {
 
 // Shares: l shares folder group g with B.
 func (l Link) Shares(g int64) bool {
-	return l.On && g != 0 && (l.All && !slices.Contains(l.Declined, g) || slices.Contains(l.Groups, g))
+	return api.LinkAccess{On: l.On, All: l.All, Groups: l.Groups, Declined: l.Declined}.Shares(g)
 }
 
 // offer is l's offer of login, if any.
