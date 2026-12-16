@@ -144,7 +144,6 @@ export const zh = {
   "status.needs": "等你",
   "status.needsWho": "{who} {text}",
   "reply.notWoken": "未唤醒",
-  "reply.you": "你",
   "reply.working": "后台进行中",
   "reply.done": "完成",
   "reply.secretPlaceholder": "输入凭据值",

@@ -85,6 +85,9 @@ describe("ReplyActions", () => {
     expect(host.textContent).toContain("确认方案");
     const waitFooter = host.querySelector("[data-wait-footer]")!;
     expect(waitFooter).not.toBeNull();
+    // Waiting on the one looking: its face and name, as everyone sees them, not 你 (kumo #473).
+    expect(waitFooter.textContent).toContain("kumo");
+    expect(waitFooter.textContent).not.toContain("你");
     expect(waitFooter.innerHTML).not.toContain("text-need");
     expect(waitFooter.innerHTML).not.toContain("bg-need");
     expect(waitFooter.innerHTML).not.toContain("border-need");

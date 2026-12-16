@@ -100,10 +100,14 @@ export function ReplyActions({
 
   const viewer = me.data?.id;
   const waitActive = !!wait && active && !!row?.needs && hasPersonTarget;
-  const forMe =
-    waitActive &&
-    (needForMe(row, viewer) ||
-      (!!viewer && people.some((x) => x.id === viewer)));
+  // Who it waits on, faces and names as everyone sees them, the viewer's own too (kumo #473: its
+  // face, not 你); none named, a need for the viewer: the viewer's.
+  const shownPeople: WaitWho[] =
+    people.length > 0
+      ? people
+      : waitActive && viewer && needForMe(row, viewer)
+        ? [{ id: viewer, name: me.data?.name ?? "", avatar: me.data?.avatar, kind: "person" }]
+        : [];
 
   // Read the current subscription at click time. A linked agent may have
   // no local session row, so address the button's author by full member ID.
@@ -324,11 +328,9 @@ export function ReplyActions({
           className="group/wait flex min-w-0 items-center gap-1.5 text-xs leading-snug text-ink-3"
         >
           <CornerDownRight size={12} className="shrink-0 text-ink-4" aria-hidden />
-          {forMe ? (
-            <span className="shrink-0 font-medium text-ink-2">{t("reply.you")}</span>
-          ) : people.length > 0 ? (
+          {shownPeople.length > 0 ? (
             <span className="inline-flex min-w-0 shrink-0 items-center gap-1">
-              {people.slice(0, 3).map((wt, i) => (
+              {shownPeople.slice(0, 3).map((wt, i) => (
                 <span key={`${wt.id ?? wt.name}-${i}`} className="inline-flex min-w-0 items-center gap-1">
                   {i > 0 && <span className="text-ink-4">、</span>}
                   <WaitTargetTag target={wt} agents={agents} />

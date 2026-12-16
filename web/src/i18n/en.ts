@@ -144,7 +144,6 @@ export const en: Dict = {
   "status.needs": "Waiting on you",
   "status.needsWho": "{who} {text}",
   "reply.notWoken": "Not woken",
-  "reply.you": "You",
   "reply.working": "Working in the background",
   "reply.done": "Done",
   "reply.secretPlaceholder": "Enter secret value",
