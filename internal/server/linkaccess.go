@@ -182,6 +182,19 @@ func (s *Server) linkPerson(id gate.Identity) (string, bool) {
 	return id.ID(), !s.hasAllID(id)
 }
 
+// peerChannelCalls are the session calls a channel's people make of its agent (CheckCall). The
+// rest (its context: Rules, ClearRules, Injections; SetMode, SetUltracode; Shell…) the Link's
+// grant still decides.
+var peerChannelCalls = map[string]bool{
+	"State": true, "Where": true, "AskKind": true, "InTurn": true, "RunsItself": true, "IsCommand": true,
+	"End": true, "Messages": true, "Raw": true, "Full": true, "Image": true, "FileRead": true, "Card": true, "Face": true,
+	"SendAs": true, "SendIfRunning": true, "EditQueued": true, "DeleteQueued": true, "Requeue": true, "Continue": true, "Steer": true, "UploadPart": true,
+	"Interrupt": true, "Stop": true, "StopTask": true,
+	"Answer": true, "AnswerCard": true, "Press": true,
+	"SetModel": true, "SetEffort": true, "SetPreset": true, "SessionPresets": true,
+	"Quota": true, "Usage": true, "PatchAgent": true,
+}
+
 func (p linkPeer) CheckCall(m sessions.Msg) error {
 	// PeerUsage only reads rows already counted to the calling peer (p.whose()), so a peer can
 	// always read its own usage even when this Link is off or scoped to specific callers.
@@ -193,24 +206,12 @@ func (p linkPeer) CheckCall(m sessions.Msg) error {
 	if !l.On {
 		return &access.Denied{What: what, Rule: "the Link is off"}
 	}
-	switch m.M {
-	case "Interrupt":
-		// A channel may wake an agent it already has. The same person can
-		// end that call, including via the agent's own ir, without managing
-		// the session or any other turn on the providing node.
-		var id string
-		if len(m.A) == 1 && json.Unmarshal(m.A[0], &id) == nil && id != "" &&
-			p.s.route.Now(id) != "" && p.Drives(id) && p.Theirs(id, "", "") {
-			if o, ok := p.s.originOf(id); ok && o.App == p.whose() && o.Login != "" && m.Who == o.ID() {
-				return nil
-			}
-		}
-	case "SendAs", "EditQueued", "DeleteQueued", "Answer", "AnswerCard", "State", "Where", "AskKind", "InTurn", "RunsItself", "IsCommand":
-		return nil
-	// Its record and what it shows: whoever of that Iridium sees the channel it is in there reads
-	// them, as a local channel's members do (kumo #261; docs/link.md "记录和停"), whatever this
-	// Link gives the person. Only of a session this one runs for that Iridium (Drives, in answer).
-	case "End", "Messages", "Raw", "Full", "Image", "FileRead", "Card", "Face", "Quota", "Usage", "Rules", "Injections", "SessionPresets":
+	// What that Iridium's people in the channel do to the agent there, of a session this one runs
+	// for it (Drives, checked in answer before any of these runs): that Iridium says who (its
+	// channel's people), as a local channel's members (docs/link.md "会话接口": 读、发、停、答、
+	// 选模型和思考强度、文件; "附件"; "额度、用量"; its name and colour, PatchAgent; "记录和停",
+	// #4276: no other line for a Link). The record's calls carry no one (Remote uses bg).
+	if peerChannelCalls[m.M] {
 		return nil
 	}
 	if m.Who == "" {
