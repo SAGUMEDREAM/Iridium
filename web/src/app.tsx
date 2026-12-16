@@ -429,7 +429,7 @@ export function App() {
   // (kumo, 2026-12-07).
   const me = <MeKey open={panel} onOpen={phone ? () => openSettings() : () => setPanel((p) => !p)} dot={(mayUpdate && !!update.data?.available) || confirms.length > 0} code={loadPanels} settings={phone ? undefined : () => openSettings()} />;
   const session = open ? list?.find((s) => s.id === open) : undefined;
-  // Sidebar key and chat folder links share one dialog; bumping filesRound remounts a fresh
+  // The dock and chat folder links share one dialog; bumping filesRound remounts a fresh
   // browser on each open, even if reopened mid-exit.
   const [filesHandle] = useState(() => Dialog.createHandle<BrowseAt>());
   const [filesRound, setFilesRound] = useState(0);
@@ -444,11 +444,11 @@ export function App() {
   const filesMachine = session?.computer ?? "";
   const filesPath = session?.cwd ?? "";
   useEffect(() => {
-    if (!filesAllowed) return;
+    if (!filesAllowed || (!phone && open)) return;
     let current = true;
     void settled().then(() => current && mayPrefetch() && warmFileBrowser({ machine: filesMachine, path: filesPath }));
     return () => { current = false; };
-  }, [filesAllowed, filesMachine, filesPath]);
+  }, [filesAllowed, filesMachine, filesPath, phone, open]);
   // On touch / PHONE layouts there is no hover prefetch before a dock tap: warm Usage data and
   // the Terminal chunk once idle so switching Sheet <-> Usage <-> Terminal <-> Files never flashes.
   useEffect(() => {
@@ -461,9 +461,7 @@ export function App() {
     });
     return () => { current = false; };
   }, [phone]);
-  const files = filesAllowed
-    ? { machine: filesMachine, path: filesPath, open: () => filesHandle.openWithPayload({ machine: filesMachine, path: filesPath }) }
-    : undefined;
+  const openFiles = filesAllowed ? () => filesHandle.openWithPayload({ machine: filesMachine, path: filesPath }) : undefined;
   const filesWindow = filesAllowed ? (
     <Dialog.Root
       handle={filesHandle}
@@ -565,7 +563,6 @@ export function App() {
       onConfirm={onConfirm}
       chatCode={chatCode}
       panelsCode={loadPanels}
-      files={files}
       wsPlus={(w, trigger, o, setO) => <NewHere key={w.key} w={{ id: w.id, name: w.name, path: w.root, node: w.node }} trigger={trigger} open={o} setOpen={setO} opened={(id) => openChat(id)} sub={filesAllowed ? (at) => filesHandle.openWithPayload(at) : undefined} />}
       me={me}
       reveal={phone ? onSheet : undefined}
@@ -766,7 +763,7 @@ export function App() {
           onSheet={onSheet}
           onCloseSheet={() => setSheet(false)}
           filesOpen={filesOpen}
-          onOpenFiles={files?.open}
+          onOpenFiles={openFiles}
           onCloseFiles={() => filesHandle.close()}
           dockExtras={dockExtras}
         />

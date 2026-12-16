@@ -2919,6 +2919,10 @@ export interface DirListing {
    */
   open: boolean;
   /**
+   * AtRoot: this is the computer's home or a filesystem root, not a project directory.
+   */
+  atRoot?: boolean;
+  /**
    * ReadOnly: this user may not make anything in it (kumo, 2026-11-30: 新建 greyed there).
    */
   readOnly?: boolean;

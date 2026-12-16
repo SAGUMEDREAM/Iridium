@@ -796,48 +796,20 @@ export function PeerFace({ src, size, id, name }: { src?: string; size: number; 
   );
 }
 
-/** Editing a card portrait takes a second press on that same portrait. */
-export function CardAvatar({ children, onClick, onSelectFace, ...props }: ComponentProps<"button"> & { onSelectFace?: () => void }) {
-  const [selected, select] = useState(false);
-  const button = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    if (!selected) return;
-    const outside = (e: PointerEvent) => {
-      if (!button.current?.contains(e.target as Node)) select(false);
-    };
-    document.addEventListener("pointerdown", outside, true);
-    return () => document.removeEventListener("pointerdown", outside, true);
-  }, [selected]);
+/** A portrait inside a card. The card owns selection, so opening the picker never depends on focus. */
+export function CardAvatar({ children, className, onClick, ...props }: ComponentProps<"button">) {
   return (
     <button
       {...props}
       type="button"
-      aria-pressed={selected}
-      onBlur={() => select(false)}
-      onKeyDown={(e) => {
-        if (selected && e.key === "Escape") {
-          e.stopPropagation();
-          e.preventDefault();
-          select(false);
-        }
-      }}
+      className={cn("group", className)}
       onClick={(e) => {
         e.stopPropagation();
-        if (selected) {
-          select(false);
-          onClick?.(e);
-        } else {
-          button.current = e.currentTarget;
-          e.currentTarget.focus({ preventScroll: true });
-          select(true);
-          onSelectFace?.();
-        }
+        onClick?.(e);
       }}
     >
       {children}
-      <span aria-hidden className={cn("pointer-events-none absolute inset-0 grid place-items-center rounded-face bg-black/45 text-white transition-opacity duration-(--dur-1)", selected ? "opacity-100" : "opacity-0")}>
-        <Camera size="40%" />
-      </span>
+      <FaceChangeOver />
     </button>
   );
 }
@@ -858,10 +830,10 @@ export function AvatarKey({ label, onClick, ...face }: { label: string; onClick:
 /** What a face that changes the face shows over itself under a pointer: a camera on a dark veil
  *  (AvatarKey's; a channel's or an agent's face in 编辑资料 the same, docs/前端设计规范.md "点头像
  *  就是换头像"). Its parent is a .group, positioned and round. */
-export function FaceChangeOver({ size }: { size: number }) {
+export function FaceChangeOver({ size }: { size?: number }) {
   return (
     <span className="absolute inset-0 grid place-items-center rounded-face bg-[oklch(0_0_0/0.45)] text-[oklch(1_0_0)] opacity-0 transition-opacity duration-(--dur-2) group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden>
-      <Camera size={Math.round(size * 0.4)} strokeWidth={2} />
+      <Camera size={size ? Math.round(size * 0.4) : "40%"} strokeWidth={2} />
     </span>
   );
 }

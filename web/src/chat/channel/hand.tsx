@@ -1672,11 +1672,13 @@ export function CardKey({
       <CardAvatar
         data-card-avatar=""
         disabled={held && !on}
-        onSelectFace={() => { if (!on) press(withState(effort, pickedDir?.place), false); }}
         aria-label={`${title} · ${t("hand.changeAvatar")}`}
         title={t("hand.changeAvatar")}
         onMouseDown={(e) => e.stopPropagation()}
-        onClick={() => avatarInput.current?.click()}
+        onClick={() => {
+          if (on) avatarInput.current?.click();
+          else press(withState(effort, pickedDir?.place), false);
+        }}
         className={cn(
           FACE_RING,
           "g-press grid cursor-pointer place-items-center overflow-hidden rounded-face bg-paper text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink/35",

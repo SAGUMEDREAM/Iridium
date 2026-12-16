@@ -146,8 +146,8 @@ export function InlineName({
 }
 
 /** channel: a channel's card, its face and ring the channels' shape (faceshape.ts). face: 56
- *  across, round; faceEdit: makes the foreground face clickable to change the avatar (with
- *  a second press) and optional extra action beside it; glow: its colours blurred
+ *  across, round; faceEdit: a press on the face opens the picker, with an optional action
+ *  beside it; glow: its colours blurred
  *  over the banner (false: a face of none, as a
  *  command's, whose glow would be a grey haze: the band's colour alone, FaceGlow). title: the name
  *  as drawn, where it is more than its words (an agent's under its colour's stroke); color: its
@@ -172,7 +172,7 @@ export function ProfileCard({ channel, face, faceEdit, glow = true, name, title,
               <CardAvatar
                 aria-label={faceEdit.label}
                 onClick={faceEdit.onClick}
-                className="group g-press relative grid size-15.5 shrink-0 cursor-pointer place-items-center rounded-face bg-paper shadow-[0_1px_3px_var(--edge)] outline-none focus-visible:ring-2 focus-visible:ring-ink/25"
+                className="g-press relative grid size-15.5 shrink-0 cursor-pointer place-items-center rounded-face bg-paper shadow-[0_1px_3px_var(--edge)] outline-none focus-visible:ring-2 focus-visible:ring-ink/25"
               >
                 <span className="relative grid size-14 place-items-center overflow-hidden rounded-face">
                   {face}

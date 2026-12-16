@@ -87,6 +87,8 @@ type DirListing struct {
 	// Open reports whether this directory itself is in the effective open scope. If not,
 	// the entries are only paths leading to open directories.
 	Open bool `json:"open"`
+	// AtRoot: this is the computer's home or a filesystem root, not a project directory.
+	AtRoot bool `json:"atRoot,omitempty"`
 	// ReadOnly: this user may not make anything in it (kumo, 2026-11-30: 新建 greyed there).
 	ReadOnly bool `json:"readOnly,omitempty"`
 }

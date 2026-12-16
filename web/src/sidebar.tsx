@@ -10,14 +10,14 @@
 // on a row fetches its chat ahead.
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
-import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, CornerDownRight, Inbox, ChevronRight, Contact, Copy, Ellipsis, FolderOpen, ListChecks, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus, Trash2, UnfoldVertical, Link2Off, Eye, EyeOff } from "lucide-react";
+import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, CornerDownRight, Inbox, ChevronRight, Contact, Copy, Ellipsis, ListChecks, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus, Trash2, UnfoldVertical, Link2Off, Eye, EyeOff } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle } from "./confirmname";
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { tellSidebarW } from "./irapp";
 import { api } from "./api/client";
 import { openChat } from "./route";
 import { recordAhead, showRecord } from "./chat/recordopen";
-import type { Agent, App, ChannelAgent, Color, Guilds, Me, Need, Session, Side, Status } from "./api/types.gen";
+import type { Agent, ChannelAgent, Color, Guilds, Need, Session, Side, Status } from "./api/types.gen";
 import { freshTaken, NO_GUILDS, placesOf, useFresh, withGroupOrder, withMark, type Places } from "./guilds";
 import { colorName, colorVar, Marked, sessionTags, TagDots, useFolderColors, type Tags } from "./colors";
 import { ahead, behind, mayWarm } from "./chats";
@@ -29,8 +29,8 @@ import { motion, useMoves } from "./motion";
 import { allFolders, parentKey, folderSessions, foldersHolding, FOLD_SHOW, FOLD_STEP, foldMore, groupHolding, machineOf, remotePath, type Folder as FolderNode, type Tree, type WsNode } from "./tree";
 import { createAt, onOpenPlace, type Place } from "./places";
 import { openWindows } from "./file-window";
-import { FileBrowserTrigger, warmFileBrowser } from "./filebrowser-trigger";
-import { mayShell, openTermAt, termAhead } from "./tty/open";
+import { FileBrowserTrigger } from "./filebrowser-trigger";
+import { mayShell, openShell, termAhead } from "./tty/open";
 import { listKept } from "./chat/channel/adding";
 import { Paged } from "./chat/channel/pages";
 import { LinkDot } from "./link";
@@ -47,7 +47,7 @@ import type { SideRow } from "./api/types.gen";
 import { PLACE_DRAG, SESSION_DRAG } from "./chat/refs";
 import { atOf, badge, isQuiet, markAllRead, markRead, setQuiet, unreadOf, useAt, useQuiet, useUnread } from "./unread";
 import { Face, FaceStack, type StackMember } from "./chat/channel/face";
-import { MachineFace, OwnerBadge, remoteOf, shownPath, useAway, useMachine, type Machine } from "./machines";
+import { ComputerFace, MachineFace, OwnerBadge, remoteOf, shownPath, useAway, useMachine, type Machine } from "./machines";
 import { FolderMark, GroupEdit, GroupKey } from "./groupcard";
 import { getCarried, setCarried, useCarried, useCarriedPick, useLink, useList, useListed, type LiveLamps } from "./store";
 import { channelLamp, isMulti, memberLamps } from "./chat/channel/lib";
@@ -83,7 +83,6 @@ type Props = {
   /** What agents' ir asked this panel for (invites, tokens): under 需要你 too. */
   confirms: Need[];
   onConfirm: (c: Need) => void;
-  files?: { machine: string; path: string; open: () => void };
   wsPlus: (ws: WsNode, trigger: ReactElement, open: boolean, setOpen: (o: boolean) => void) => ReactNode;
   me: ReactNode;
   /** The chat's code, fetched as a row is pressed. */
@@ -776,7 +775,7 @@ export function Sidebar(p: Props) {
       ) : (
         p.wsPlus(
           target,
-          <button type="button" onClick={(e) => e.stopPropagation()} aria-label={t("nav.newHere", { ws: name })} className={plusKey(shown)}>
+          <button type="button" onClick={(e) => e.stopPropagation()} aria-label={t("nav.newHere", { ws: name })} className={cn(plusKey(shown), "disabled:opacity-40")}>
             <Plus size={15} />
           </button>,
           plusOpen === key,
@@ -1099,25 +1098,13 @@ function SearchBox({ open, children }: { open: boolean; children: ReactNode }) {
   );
 }
 
-/** Computer ID ("": host) for the sidebar + menu's terminal entry, or null if none may open a shell. */
-export function sidebarTermTarget(apps: readonly App[] | undefined, computer: string | undefined, me: Me | null | undefined): string | null {
-  if (computer) {
-    const m = apps?.find((a) => a.id === computer);
-    if (m && mayShell(m, me)) return m.id;
-  }
-  const host = apps?.find((a) => a.host);
-  if (host ? mayShell(host, me) : !!me?.shell) return "";
-  return null;
-}
-
-/** Inbox and the consolidated + menu (Jump to / Files / Terminal) at the right of the list's head;
- *  on a phone, of the sheet's (app.tsx), the settings and the usage at its left. */
-export function PlusKey(p: Pick<Props, "files" | "panelsCode" | "selected"> & { dock?: boolean; searching?: boolean; onSearch?: () => void }) {
-  const apps = useApps().data?.apps;
+/** New group, search and a new terminal on a computer chosen here. */
+export function PlusKey(p: Pick<Props, "panelsCode"> & { dock?: boolean; searching?: boolean; onSearch?: () => void }) {
+  const apps = useApps().data;
   const me = useMe().data;
-  const everyone = useList();
-  const activeComputer = p.selected ? everyone?.find((s) => s.id === p.selected)?.computer : undefined;
-  const termTarget = sidebarTermTarget(apps, activeComputer, me);
+  const targets = apps?.apps.filter((a) => mayShell(a, me)) ?? [];
+  const [picking, setPicking] = useState(false);
+  if (picking && !targets.length) setPicking(false);
   const [creating, setCreating] = useState(false);
   const plus = useRef<HTMLButtonElement>(null);
   const canCreate = canUseHost(me);
@@ -1125,10 +1112,9 @@ export function PlusKey(p: Pick<Props, "files" | "panelsCode" | "selected"> & { 
   const warm = () => {
     if (canCreate) GroupEdit.ahead();
     p.panelsCode();
-    if (p.files) warmFileBrowser({ machine: p.files.machine, path: p.files.path });
-    if (termTarget !== null) termAhead();
+    if (targets.length) termAhead();
   };
-  const hasPlus = canCreate || !!p.files || termTarget !== null || !!p.onSearch;
+  const hasPlus = canCreate || targets.length > 0 || !!p.onSearch;
   if (!hasPlus) return null;
   return (
     <>
@@ -1176,22 +1162,37 @@ export function PlusKey(p: Pick<Props, "files" | "panelsCode" | "selected"> & { 
                   <span aria-hidden="true" className="ml-auto pl-3 text-xs text-ink-3">{t("nav.searchKey")}</span>
                 </Menu.Item>
               )}
-              {p.files && (
-                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={p.files.open}>
-                  <FolderOpen size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
-                  <span>{t("browse.title")}</span>
-                </Menu.Item>
-              )}
-              {termTarget !== null && (
-                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={() => void openTermAt(termTarget)}>
+              {targets.length > 0 && (
+                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={() => setPicking(true)}>
                   <TerminalIcon size={15} className="text-ink-3" />
-                  <span>{t("tty.title")}</span>
+                  <span>{t("tty.new")}</span>
                 </Menu.Item>
               )}
             </Menu.Popup>
           </Menu.Positioner>
         </MenuPortal>
       </Menu.Root>
+      {targets.length > 0 && (
+        <Popover.Root open={picking} onOpenChange={setPicking}>
+          <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} positionerClassName={p.dock ? "z-60" : undefined} className="no-bar max-h-(--available-height) w-[min(240px,calc(100vw-16px))] overflow-y-auto p-1.5">
+            <Popover.Title className="px-2.5 py-1 text-xs text-ink-3">{t("tty.new")}</Popover.Title>
+            {targets.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                className="g-press flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-base hover:g-picked focus-visible:g-picked pointer-coarse:h-11"
+                onClick={() => {
+                  setPicking(false);
+                  void openShell(a.host ? "" : a.id);
+                }}
+              >
+                <ComputerFace a={a} size={18} />
+                <span className="truncate">{a.host ? apps?.ownName || t("group.here") : a.name}</span>
+              </button>
+            ))}
+          </PopSurface>
+        </Popover.Root>
+      )}
       {canCreate && (
         <Popover.Root open={creating} onOpenChange={(o) => { if (!o && openWindows().length > 0) return; setCreating(o); }}>
           <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(380px,calc(100vw-16px))] overflow-hidden p-0">
@@ -1203,11 +1204,11 @@ export function PlusKey(p: Pick<Props, "files" | "panelsCode" | "selected"> & { 
   );
 }
 
-export function HeadKeys(p: Pick<Props, "files" | "searching" | "onSearch" | "panelsCode" | "selected" | "onSelect" | "onConfirm" | "chatCode">) {
+export function HeadKeys(p: Pick<Props, "searching" | "onSearch" | "panelsCode" | "selected" | "onSelect" | "onConfirm" | "chatCode">) {
   return (
     <span className="flex shrink-0 items-center gap-0.5">
       <InboxKey selected={p.selected} onSelect={p.onSelect} onConfirm={p.onConfirm} chatCode={p.chatCode} />
-      <PlusKey files={p.files} searching={p.searching} onSearch={p.onSearch} panelsCode={p.panelsCode} selected={p.selected} />
+      <PlusKey searching={p.searching} onSearch={p.onSearch} panelsCode={p.panelsCode} />
     </span>
   );
 }

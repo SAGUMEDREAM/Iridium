@@ -102,6 +102,20 @@ test("Back from a preview returns focus to its file after the list scrolls away"
   expect(document.activeElement).toBe(file);
 });
 
+test("a writable home can hold a new project folder, but only the project can start a channel", async () => {
+  const home = "/srv/people/me";
+  const host = { id: "host", host: true, online: true, computer: { home, sep: "/" } };
+  const { list } = draw(home, { [home]: [entry("project", "dir")], [home + "/project"]: [] }, [host]);
+  const create = vi.spyOn(api, "create");
+  const here = () => button(document, t("browse.newHere"));
+  expect(button(document, t("pick.newFolder")).disabled).toBe(false);
+  expect(here().disabled).toBe(true);
+  await act(async () => here().click());
+  expect(create).not.toHaveBeenCalled();
+  await act(async () => button(list, "project").click());
+  expect(here().disabled).toBe(false);
+});
+
 test("no shell key where none may be opened", () => {
   draw("/top", { "/top": [] });
   expect(() => button(document, t("tty.new"))).toThrow();

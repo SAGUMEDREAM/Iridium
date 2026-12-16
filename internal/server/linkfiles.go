@@ -142,6 +142,7 @@ func (p linkPeer) FolderList(ctx context.Context, path string) (api.DirListing, 
 	if err != nil {
 		return api.DirListing{}, linkErr(err)
 	}
+	l.AtRoot = atRoot(x.fold, l.Path)
 	l.Path = x.out(l.Path)
 	return l, nil
 }

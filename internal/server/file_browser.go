@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,6 +24,14 @@ type browserLocation struct {
 // Only directory listings may address the virtual parent of Windows drives.
 func windowsFolder(fold folder.Folder) bool {
 	return fold.Native("/") == "\\"
+}
+
+// The computer that owns the folder knows its home, including when the listing
+// crosses a Link. This is independent of whether a subdirectory can be made.
+func atRoot(fold folder.Folder, path string) bool {
+	dir := fold.Native(path)
+	home := fold.Native("~")
+	return fold.Dir(dir) == "" || dir == home || windowsFolder(fold) && strings.EqualFold(dir, home)
 }
 
 // browserAt resolves the request's computer, path (defaulting to the first allowed root, the
@@ -73,6 +82,7 @@ func (s *Server) browseFiles(w http.ResponseWriter, r *http.Request) {
 		s.browserError(w, r, err)
 		return
 	}
+	out.AtRoot = out.AtRoot || atRoot(at.fold, out.Path)
 	out.Path = s.placeOut(callerOf(r), at.fold, out.Path)
 	reply(w, http.StatusOK, out)
 }

@@ -4,7 +4,7 @@
 // at the right button: 新建子文件夹, the file browser kept in the row's folder. A folder no
 // listed group holds: the file browser too; a channel is made in the folder it shows by its
 // 在此新建 (filebrowser.tsx).
-import { cloneElement, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from "react";
+import { cloneElement, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import type { Agent, Session, Workspace } from "./api/types.gen";
 import { making } from "./pending";
 import { api, queryClient, sat } from "./api/client";
@@ -14,8 +14,8 @@ import { getCarried } from "./store";
 import { askAdd, keepList, madeHere, type AddAt } from "./chat/channel/adding";
 import { useMachines } from "./data";
 import { t } from "./i18n";
-import { agentsAt, pageAt, type Machine } from "./machines";
-import { type BrowseAt } from "./places";
+import { agentsAt, isRootFolder, type Machine } from "./machines";
+import { placeFromKey, type BrowseAt } from "./places";
 import { errText, toast } from "./toast";
 import { cn } from "./ui";
 
@@ -109,10 +109,12 @@ export async function newChannel(path: string, ms: Machine[], workspace?: number
  *  channel made in its folder (or remote node's group) and opened (opened); browse, the file
  *  browser opened in its folder and kept in it (sub). */
 export function useNewHere(w: Pick<Workspace, "id" | "path" | "node">, opened: (id: string) => void, sub?: (at: BrowseAt) => void) {
-  const machines = useMachines();
+  const machines = useMachines(true);
+  const { machine, path } = placeFromKey(w.path);
+  const atRoot = !w.node && !!path && isRootFolder(path, machines.find((m) => m.id === (machine ?? "")));
   const [busy, setBusy] = useState(false);
   const here = async () => {
-    if (busy) return;
+    if (busy || atRoot) return;
     if (w.node) {
       setBusy(true);
       try {
@@ -140,27 +142,24 @@ export function useNewHere(w: Pick<Workspace, "id" | "path" | "node">, opened: (
     }
   };
   /** Where browse opens. */
-  const place = (): BrowseAt => {
-    const there = pageAt(w.path, machines);
-    const path = there ? there.path : w.path;
-    return { machine: there?.m.id, path, within: path, workspace: w.id };
-  };
+  const place = (): BrowseAt => ({ machine, path, within: path, workspace: w.id });
   const browse = () => void (!w.node && w.path && whereOf(w.path, machines) && sub?.(place()));
-  return { busy, here, browse, place };
+  return { busy, atRoot, here, browse, place };
 }
 
 /** The "+" of a group's or a folder's row. Pressed: a channel there, opened (opened). At the right
  *  button, or open set by the row's menu: 新建子文件夹, the file browser opened in the row's
  *  folder and kept in it (sub; kumo, 2026-11-25): a folder there gone into or made, 在此新建. */
 export function NewHere({ w, trigger, open, setOpen, opened, sub }: { w: Pick<Workspace, "id" | "name" | "path" | "node">; trigger: ReactElement; open: boolean; setOpen: (o: boolean) => void; opened: (id: string) => void; sub?: (at: BrowseAt) => void }) {
-  const { busy, here, browse } = useNewHere(w, opened, sub);
+  const { busy, atRoot, here, browse } = useNewHere(w, opened, sub);
   // The row's menu asks by open: answered at once, nothing of this key's stays open.
   useEffect(() => {
     if (!open) return;
     setOpen(false);
     browse();
   }, [open]);
-  return cloneElement(trigger as ReactElement<{ onClick?: (e: MouseEvent) => void; onContextMenu?: (e: MouseEvent) => void; "aria-busy"?: boolean }>, {
+  return cloneElement(trigger as ReactElement<ComponentProps<"button">>, {
+    disabled: atRoot,
     onClick: (e: MouseEvent) => (e.stopPropagation(), void here()),
     "aria-busy": busy || undefined,
     onContextMenu: (e: MouseEvent) => (e.preventDefault(), e.stopPropagation(), browse()),

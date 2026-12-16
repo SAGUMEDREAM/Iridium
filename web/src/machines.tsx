@@ -4,11 +4,11 @@
 // a Mac, a monitor for Linux.
 import { Laptop, Monitor } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { AppOwner, Computer } from "./api/types.gen";
+import type { App, AppOwner, Computer } from "./api/types.gen";
 import { t } from "./i18n";
 import { useApps, useMachines, wasOnline } from "./data";
 import { remotePath } from "./tree";
-import { Avatar, cn, IrMark } from "./ui";
+import { Avatar, cn, IrMark, ServerFace } from "./ui";
 import { personPattern, selfNode } from "./who";
 
 /** An app's computer (GET /v1/internal/apps, its computer) as the page goes by it: its app's ID
@@ -34,6 +34,16 @@ export function pathAtMachine(m: Pick<Machine, "sep">, raw: string): string {
   if (m.sep !== "\\") return raw;
   const p = raw.replaceAll("\\", "/");
   return /^\/[A-Za-z](\/|$)/.test(p) ? (p.length === 2 ? `${p[1]}:/` : `${p[1]}:${p.slice(2)}`) : p;
+}
+
+/** A home or filesystem root in the sidebar or a directory menu. The file
+ *  browser also gets atRoot from the machine that serves the listing. */
+export function isRootFolder(path: string, machine?: Machine): boolean {
+  const dir = (machine ? pathAtMachine(machine, path) : path).replace(/\/+$/, "");
+  if (!dir || dir === "~" || /^[a-z]:$/i.test(dir) || /^\/\/[^/]+\/[^/]+$/.test(dir)) return true;
+  if (!machine?.home) return false;
+  const home = homeAt(machine).replace(/\/+$/, "");
+  return machine.sep === "\\" ? dir.toLowerCase() === home.toLowerCase() : dir === home;
 }
 
 /** "<machine>:<path>" split: the machine and the page's path there; undefined for this machine's. */
@@ -64,6 +74,10 @@ function WindowsMark({ size }: { size: number }) {
       <path fill="currentColor" d="M1 2.6 6.7 1.8v5.6H1zm6.6-.9L15 .7v6.7H7.6zM1 8.3h5.7v5.6L1 13.1zm6.6 0H15V15l-7.4-1z" />
     </svg>
   );
+}
+
+export function ComputerFace({ a, size }: { a: App; size: number }) {
+  return a.host ? <ServerFace size={size} /> : <Avatar src={a.avatar} name={a.name} size={size} icon={Monitor} />;
 }
 
 /** A machine's face: its avatar, else its system's mark. */

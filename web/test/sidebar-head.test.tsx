@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { App, Me, Session } from "../src/api/types.gen";
 import { t } from "../src/i18n";
-import { HeadKeys, sidebarTermTarget } from "../src/sidebar";
+import { HeadKeys } from "../src/sidebar";
 import { setCarried } from "../src/store";
 import * as ttyOpen from "../src/tty/open";
 
@@ -14,17 +14,8 @@ import * as ttyOpen from "../src/tty/open";
 
 const ME_SHELL: Me = { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, admin: true, bash: true, public: false, shell: true, usedToday: 0 };
 const HOST_APP: App = { id: "host", name: "host", host: true, online: true, usedToday: 0 };
-const BOX_APP: App = { id: "box-1", name: "box", owner:{id:"o1",name:"kumo"}, online: true, usedToday: 0, computer: { os: "linux", home: "/home/u", sep: "/", agents: [], shell: true, seenAt: 1 } };
-const WIN_APP: App = { id: "win-1", name: "win", online: true, usedToday: 0, computer: { os: "windows", home: "C:\\Users\\u", sep: "\\", agents: [], shell: true, seenAt: 1 } };
-
-describe("sidebarTermTarget", () => {
-  test("prefers active session computer when shell-enabled, falls back to host, or null", () => {
-    expect(sidebarTermTarget([HOST_APP, BOX_APP, WIN_APP], "box-1", ME_SHELL)).toBe("box-1");
-    expect(sidebarTermTarget([HOST_APP, BOX_APP, WIN_APP], "win-1", ME_SHELL)).toBe("");
-    expect(sidebarTermTarget([HOST_APP, BOX_APP], undefined, ME_SHELL)).toBe("");
-    expect(sidebarTermTarget([HOST_APP, WIN_APP], "win-1", { ...ME_SHELL, shell: false })).toBeNull();
-  });
-});
+const BOX_APP: App = { id: "box-1", name: "box", owner: { id: "o1", name: "kumo" }, online: true, usedToday: 0, computer: { os: "linux", home: "/home/u", sep: "/", agents: [], shell: true, seenAt: 1 } };
+const WIN_APP: App = { id: "win-1", name: "win", owner: BOX_APP.owner, online: true, usedToday: 0, computer: { os: "windows", home: "C:\\Users\\u", sep: "\\", agents: [], shell: true, seenAt: 1 } };
 
 describe("HeadKeys + menu", () => {
   beforeEach(() => {
@@ -36,15 +27,17 @@ describe("HeadKeys + menu", () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  test("consolidates Jump to, Files, and Terminal under + menu with permissions and actions", async () => {
+  test("searches and opens a new shell only on the permitted computer chosen by the user", async () => {
     const sess = { id: "s1", title: "s1", cwd: "/w", updatedAt: 1, agent: "claude", status: "idle", hosted: false, live: false, computer: "box-1", channel: true } as Session;
     setCarried("list", [sess]);
     queryClient.setQueryData(["me"], ME_SHELL);
-    queryClient.setQueryData(["apps"], { apps: [HOST_APP, BOX_APP], logins: [], invites: [] });
-    vi.spyOn(api, "apps").mockResolvedValue({ apps: [HOST_APP, BOX_APP], logins: [], invites: [] });
-    const termSpy = vi.spyOn(ttyOpen, "openTermAt").mockResolvedValue();
+    const other = { ...BOX_APP, id: "private", name: "Private", owner: { id: "o2", name: "Other" } };
+    const shared = { ...other, id: "shared-2", name: "Shared", users: ["o1"] };
+    const apps = { ownName: "Home", apps: [HOST_APP, BOX_APP, WIN_APP, other, shared], logins: [], invites: [] };
+    queryClient.setQueryData(["apps"], apps);
+    vi.spyOn(api, "apps").mockResolvedValue(apps);
+    const termSpy = vi.spyOn(ttyOpen, "openShell").mockResolvedValue();
     const onSearch = vi.fn();
-    const onFiles = vi.fn();
     const panelsCode = vi.fn();
 
     const host = document.createElement("div");
@@ -55,7 +48,6 @@ describe("HeadKeys + menu", () => {
         <QueryClientProvider client={queryClient}>
           <Tooltip.Provider>
             <HeadKeys
-              files={{ machine: "box-1", path: "/w", open: onFiles }}
               searching={false}
               onSearch={onSearch}
               panelsCode={panelsCode}
@@ -76,29 +68,25 @@ describe("HeadKeys + menu", () => {
 
     await act(async () => trigger.click());
     const items = [...document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
-    expect(items.map((el) => el.textContent?.replace("⌘K", "").trim())).toEqual([t("group.new"), t("nav.search"), t("browse.title"), t("tty.title")]);
-    expect(items[1]!.hasAttribute("data-search-key")).toBe(true);
-    expect(items[2]!.hasAttribute("data-search-key")).toBe(false);
-    expect(items[3]!.hasAttribute("data-search-key")).toBe(false);
-    const hint = items[1]!.querySelector("[aria-hidden=true]:last-child");
-    expect(hint?.textContent).toBe("⌘K");
-
-    await act(async () => items[1]!.click());
+    const search = items.find((item) => item.textContent?.includes(t("nav.search")))!;
+    expect(items.some((item) => item.textContent === t("browse.title"))).toBe(false);
+    await act(async () => search.click());
     expect(onSearch).toHaveBeenCalledTimes(1);
 
     await act(async () => trigger.click());
-    await act(async () => document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")[2]!.click());
-    expect(onFiles).toHaveBeenCalledTimes(1);
-
-    await act(async () => trigger.click());
-    await act(async () => document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")[3]!.click());
-    expect(termSpy).toHaveBeenCalledWith("box-1");
+    const newTerm = [...document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((item) => item.textContent === t("tty.new"))!;
+    await act(async () => newTerm.click());
+    expect(termSpy).not.toHaveBeenCalled();
+    const machines = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')];
+    expect(machines.map((b) => b.textContent).sort()).toEqual(["Home", "Shared", "box"]);
+    await act(async () => machines.find((b) => b.textContent === "Shared")!.click());
+    expect(termSpy).toHaveBeenCalledExactlyOnceWith("shared-2");
 
     await act(async () => root.unmount());
     host.remove();
   });
 
-  test("omits Files and Terminal when neither is allowed while keeping Search inside + menu", async () => {
+  test("keeps search available without host or terminal access", async () => {
     queryClient.setQueryData(["me"], { ...ME_SHELL, local: false, bash: false, shell: false });
     queryClient.setQueryData(["apps"], { apps: [HOST_APP], logins: [], invites: [] });
     vi.spyOn(api, "apps").mockResolvedValue({ apps: [HOST_APP], logins: [], invites: [] });

@@ -26,8 +26,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function draw(online: boolean) {
-  const listing: DirListing = { path: "/srv/g", open: true, readOnly: true, entries: [{ name: "a.txt", type: "file", size: 1, mtime: 1 }] };
+function draw(online: boolean, atRoot = false) {
+  const listing: DirListing = { path: "/srv/g", open: true, readOnly: true, atRoot, entries: [{ name: "a.txt", type: "file", size: 1, mtime: 1 }] };
   vi.spyOn(api, "browseFiles").mockResolvedValue(listing);
   queryClient.setQueryData(["me"], LOCAL_ME);
   queryClient.setQueryData(["apps"], { apps: [{ id: "otae1", name: "otae", type: "iridium", online }] });
@@ -47,6 +47,15 @@ function draw(online: boolean) {
 }
 
 const key = (label: string) => Array.from(document.querySelectorAll("button")).find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
+
+test("a linked machine identifies its own home even when the folder is shared", async () => {
+  draw(true, true);
+  const create = vi.spyOn(api, "create");
+  const here = key(t("browse.newHere"))!;
+  expect(here.disabled).toBe(true);
+  await act(async () => here.click());
+  expect(create).not.toHaveBeenCalled();
+});
 
 test("a node's folder: read only, no shell; 在此新建 adds its agents there", async () => {
   draw(true);

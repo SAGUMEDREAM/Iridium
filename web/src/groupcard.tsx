@@ -202,7 +202,7 @@ export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnT
   const keys: CardKey[] = [
     // The file browser at its folder (not kept in it, as 新建子文件夹 is); a channel made there in it.
     ...(g.browses && g.root && !g.node ? [{ key: "open", icon: <FolderOpen size={15} />, label: t("group.openFolder"), run: () => (done(), createAt({ ...place(), within: undefined })), ahead: () => warmFileBrowser(place()) }] : []),
-    ...(g.makes ? [{ key: "new", icon: <Plus size={15} />, label: t("group.newChannel"), run: () => (done(), void here()), disabled: busy || away || g.gone, solid: true }] : []),
+    ...(g.makes ? [{ key: "new", icon: <Plus size={15} />, label: t("group.newChannel"), run: () => (done(), void here()), disabled: busy || made.atRoot || away || g.gone, solid: true }] : []),
   ];
   if (editable && picture) {
     return (

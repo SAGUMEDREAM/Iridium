@@ -21,7 +21,7 @@ import { Choose, type ChooseOption } from "./choose";
 import { systems } from "./apps";
 import { useApps, useMachines, useMe } from "./data";
 import { t } from "./i18n";
-import { MachineFace } from "./machines";
+import { isRootFolder, MachineFace, pathAtMachine } from "./machines";
 import { NODE_TYPE, nodeIn, type NodeInfo } from "./node";
 import { NodeGroupMark } from "./nodebadge";
 import { MenuItems, type MenuItem } from "./sidebar";
@@ -109,7 +109,8 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
   const [typed, setTyped] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const folders = useQuery(filesQ(machine, path));
-  const canCreate = !!folders.data?.path && folders.data.open && !folders.data.readOnly;
+  const inScope = !!folders.data?.path && folders.data.open;
+  const canMkdir = inScope && !folders.data?.readOnly;
   // Derive the open file from the listing so a refresh picks up a new version or drops a deleted
   // file; if a refresh fails, the last listing stays cached so the open preview is kept.
   const file = useMemo(() => selected ? folders.data?.entries.find((entry) => entry.name === selected && entry.type === "file") : undefined, [folders.data, selected]);
@@ -125,8 +126,6 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
   // marked by its node's badge; not connected, greyed, 已断开.
   const nodes = (apps ?? []).filter((a) => a.type === NODE_TYPE && (!a.linkGrant || a.linkGrant.bash)).map((a) => nodeIn(a.id, apps));
   const node = nodes.find((n) => n.id === machine);
-  // At a node: a channel here, its agent from there added in the folder shown (addingAt).
-  const nodeHere = !!node && !!folders.data?.path && folders.data.open && node.online;
   const computers: ChooseOption[] = [
     {
       value: "",
@@ -161,9 +160,10 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
   // Keep the opening computer in the switcher even if it is absent from the machine list.
   if (machine && !computer && !node) computers.splice(1, 0, { value: machine, group: t("browse.myComputers"), label: machine });
   const here = folders.data?.path ?? path;
+  const dir = computer ? pathAtMachine(computer, here) : here;
   // The folder kept in, as the computer itself writes it (its first listing's path).
   const rootAs = useRef<string | undefined>(undefined);
-  if (within && rootAs.current === undefined && folders.data && path === initialPath) rootAs.current = folders.data.path.replaceAll("\\", "/");
+  if (within && rootAs.current === undefined && folders.data && path === initialPath) rootAs.current = dir;
   const root = within ? (rootAs.current ?? within) : undefined;
   const inside = useCallback((p: string) => !root || p === root || p.startsWith(root.replace(/\/+$/, "") + "/"), [root]);
   // A folder being named (新建文件夹), its row at the list's head.
@@ -171,8 +171,11 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
   const [making, setMaking] = useState(false);
   // Keep the row mounted while the first listing loads so within does not flash, then hide if not open.
   const showNaming = naming !== null && folders.data?.open !== false;
-  // Normalize Windows separators to '/' so parent() and join() work uniformly.
-  const dir = computer?.sep === "\\" ? here.replaceAll("\\", "/") : here;
+  // At a node the channel is made here, with its agent added there (addingAt).
+  // The listing there is read-only even when the agent can work in that folder.
+  const atRoot = folders.data?.atRoot || isRootFolder(dir, computer);
+  const canPick = inScope && !atRoot && (!machine || (node ?? computer)?.online);
+  const canCreate = canPick && (!!node || canMkdir);
   const list = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const returnTo = useRef<HTMLButtonElement | null>(null);
@@ -188,7 +191,7 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
   }, [inside, machine, root]);
   const make = () => {
     const name = naming?.trim();
-    if (!canCreate || !name || name === "." || name === ".." || /[/\\\0]/.test(name) || making) return;
+    if (!canMkdir || !name || name === "." || name === ".." || /[/\\\0]/.test(name) || making) return;
     setMaking(true);
     void api
       .mkdir({ path: dir, name }, machine || undefined)
@@ -216,7 +219,7 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
   const group = (path: string) => void makeGroup({ path: nativeAt(computer, path) }).then((g) => g && handle?.close());
   // A folder's chat link names its machine too; an absolute path is plain, as that machine writes it.
   const copyActions = (path: string, directory: boolean): MenuItem[] => [
-    ...(directory && !node && !machine ? [{ icon: <Group size={15} />, label: t("group.make"), run: () => group(path) }] : []),
+    ...(directory && !node && !machine && !isRootFolder(path, computer) ? [{ icon: <Group size={15} />, label: t("group.make"), run: () => group(path) }] : []),
     ...(directory ? [{ icon: <Link2 size={15} />, label: t("browse.copyChatLink"), run: () => copyChatLink(path) }] : []),
     { icon: <Copy size={15} />, label: t("browse.copyAbsolutePath"), run: () => void copyText(nativeAt(computer, path)) },
   ];
@@ -234,9 +237,9 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
   const phone = useMedia(PHONE);
   const folderTools = (
     <>
-      <IconKey label={t("pick.newFolder")} disabled={!canCreate} onClick={() => setNaming((n) => (n === null ? "" : null))}><FolderPlus size={15} /></IconKey>
+      <IconKey label={t("pick.newFolder")} disabled={!canMkdir} onClick={() => setNaming((n) => (n === null ? "" : null))}><FolderPlus size={15} /></IconKey>
       <IconKey label={t("top.reload")} onClick={() => void folders.refetch()}><RefreshCw size={15} /></IconKey>
-      <IconKey label={t("browse.copyChatLink")} disabled={!folders.data?.path || !folders.data.open} onClick={() => copyChatLink(dir)}><Link2 size={15} /></IconKey>
+      <IconKey label={t("browse.copyChatLink")} disabled={!inScope} onClick={() => copyChatLink(dir)}><Link2 size={15} /></IconKey>
     </>
   );
   const lockedTitle = within
@@ -244,7 +247,6 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
     : pick?.lockMachine
       ? (pick.label ?? t("browse.chooseFolder"))
       : null;
-  const pickDisabled = node ? !nodeHere : !folders.data?.path || !folders.data.open || (!!machine && !computer?.online);
   const locationSwitcher = (
     <Choose
       label={t("device.computer")}
@@ -329,7 +331,7 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
             {pick ? (
               <Close
                 type="button"
-                disabled={pickDisabled}
+                disabled={!canPick}
                 onClick={() => void pick.onPick({ machine, path: nativeAt(computer, dir) })}
                 className="g-press flex h-9 items-center gap-1.5 rounded-full bg-ink pr-3.5 pl-2.5 text-sm font-medium text-on-ink shadow-lg disabled:opacity-40 pointer-coarse:h-11"
               >
@@ -343,7 +345,7 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
                     <Close
                       type="button"
                       aria-label={t("tty.new")}
-                      disabled={!folders.data?.path || !folders.data.open}
+                      disabled={!inScope}
                       onPointerEnter={termAhead}
                       onFocus={termAhead}
                       onPointerDown={termAhead}
@@ -356,7 +358,7 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
                 )}
                 <Close
                   type="button"
-                  disabled={node ? !nodeHere : !canCreate || (!!machine && !computer?.online)}
+                  disabled={!canCreate}
                   onClick={() => void (node ? newChannelAt("", undefined, undefined, { node: node.id, cwd: dir }) : newChannelAt(nativeAt(computer, dir), machine || undefined, workspace)).then((id) => id && openChat(id))}
                   className="g-press flex h-9 items-center gap-1.5 rounded-full bg-ink pr-3.5 pl-2.5 text-sm font-medium text-on-ink shadow-lg disabled:opacity-40 pointer-coarse:h-11"
                 >

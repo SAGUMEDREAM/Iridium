@@ -75,6 +75,7 @@ import { errText, nameError, toast } from "./toast";
 import { agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, useSure } from "./ui";
 import { useQuery } from "./api/query";
 import { AccessFields, BindPicker, type BindTo, canEditAccess, grantOfTier, GroupChip, GroupMark, LinkGroupPicker, LoginAccess, tierLabel, useShownGroups } from "./guest";
+import { ComputerFace } from "./machines";
 import { Row as ListRow } from "./sidebar";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
@@ -2310,10 +2311,6 @@ function ComputerRow({ a, owner }: { a: App; owner?: boolean }) {
       extra={a.host ? undefined : ahead(() => void qc.prefetchQuery(accessQ(a.id)))}
     />
   );
-}
-
-function ComputerFace({ a, size }: { a: App; size: number }) {
-  return a.host ? <ServerFace size={size} /> : <Avatar src={a.avatar} name={a.name} size={size} icon={Monitor} />;
 }
 
 export function ComputerDetail({ a }: { a: App }) {

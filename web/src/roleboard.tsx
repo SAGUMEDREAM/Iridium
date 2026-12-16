@@ -923,7 +923,7 @@ function Editor({ role, hue, node, readOnly, kinds, kindName, folders }: { role:
         </>
       ) : (
         <>
-          <ReservedName key={role.id} value={role.agentName ?? ""} save={saveAgentName} onChange={() => setNameErr("")} error={nameErr} />
+          <ReservedName value={role.agentName ?? ""} save={saveAgentName} onChange={() => setNameErr("")} error={nameErr} />
           <AgentPick agent={role.agent} kinds={kinds} kindName={kindName} set={(agent) => void patch({ agent })} />
           {role.agent && (
             <Picks
@@ -938,7 +938,7 @@ function Editor({ role, hue, node, readOnly, kinds, kindName, folders }: { role:
             />
           )}
           <ColourPick value={role.color ?? ""} set={(color) => void patch({ color })} />
-          <FolderLine key={role.id} value={role.folder ?? ""} folders={folders} save={(folder) => patch({ folder })} />
+          <FolderLine value={role.folder ?? ""} folders={folders} save={(folder) => patch({ folder })} />
           {portrait.editor}
           {/* A label kept from before a persona was asked for it shown too, to be cleared. */}
           <Behaviour
