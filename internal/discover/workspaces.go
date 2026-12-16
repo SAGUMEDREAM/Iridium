@@ -411,14 +411,8 @@ func (x *Index) CreateWorkspace(path, name string, color ...api.Color) (api.Work
 			return api.Workspace{}, err
 		}
 		if path != "" && filepath.IsAbs(path) {
-			n, err := x.o.Store.WorkspaceCountByPath(path)
-			if err != nil {
+			if err := x.o.Store.SyncSoleGroupColor(path, string(c), true); err != nil {
 				return api.Workspace{}, err
-			}
-			if n == 1 {
-				if err := x.o.Store.SetFolderColor(path, string(c)); err != nil {
-					return api.Workspace{}, err
-				}
 			}
 		}
 	}
@@ -476,15 +470,8 @@ func (x *Index) SetWorkspaceColor(id int64, c api.Color) error {
 		return err
 	}
 	if w.Path != "" && filepath.IsAbs(w.Path) {
-		clean := filepath.Clean(w.Path)
-		n, err := x.o.Store.WorkspaceCountByPath(clean)
-		if err != nil {
+		if err := x.o.Store.SyncSoleGroupColor(filepath.Clean(w.Path), string(c), true); err != nil {
 			return err
-		}
-		if n == 1 {
-			if err := x.o.Store.SetFolderColor(clean, string(c)); err != nil {
-				return err
-			}
 		}
 	}
 	x.Changed()
@@ -652,14 +639,8 @@ func (x *Index) MarkFolder(path string, p api.FolderPatch) error {
 		if err := st.SetFolderColor(clean, string(*p.Color)); err != nil {
 			return err
 		}
-		n, err := st.WorkspaceCountByPath(clean)
-		if err != nil {
+		if err := st.SyncSoleGroupColor(clean, string(*p.Color), false); err != nil {
 			return err
-		}
-		if n == 1 {
-			if err := st.SetWorkspaceColorByPath(clean, string(*p.Color)); err != nil {
-				return err
-			}
 		}
 	}
 	x.publishGuilds()

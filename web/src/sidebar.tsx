@@ -275,6 +275,9 @@ export function Sidebar(p: Props) {
     },
     [p.onSelect],
   );
+  // Stable callbacks so memoized SessionRow does not re-render on unrelated sidebar updates.
+  const selectFav = useCallback((id: string) => selectRow(id, "fav"), [selectRow]);
+  const selectGroup = useCallback((id: string) => selectRow(id, "group"), [selectRow]);
   const selInFav = favs.some((s) => s.id === p.selected);
   const selFav = inOpenFavorites(p.selected, favOpen, favs.map((s) => s.id));
   // Explicit slot set by a direct click inside the sidebar: decouples favorite and group rows
@@ -635,7 +638,7 @@ export function Sidebar(p: Props) {
         depth={depth}
         flip={flip}
         selected={p.selected === s.id && explicitSlot !== "fav"}
-        onSelect={(id) => selectRow(id, "group")}
+        onSelect={selectGroup}
         chatCode={p.chatCode}
         kidsAt={!!p.tree.kids.get(s.id)?.length || !!p.tree.runs.get(s.id)?.length}
         asked={asked.has(s.id)}
@@ -858,7 +861,7 @@ export function Sidebar(p: Props) {
       depth={0}
       flip={x.k}
       selected={p.selected === x.s.id && explicitSlot !== "group"}
-      onSelect={(id) => selectRow(id, "fav")}
+      onSelect={selectFav}
       chatCode={p.chatCode}
       kidsAt={!!p.tree.kids.get(x.s.id)?.length || !!p.tree.runs.get(x.s.id)?.length}
       asked={asked.has(x.s.id)}

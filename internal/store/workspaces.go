@@ -94,11 +94,6 @@ func workspaceCountByPath(q interface{ QueryRow(string, ...any) *sql.Row }, path
 	return n, err
 }
 
-// WorkspaceCountByPath reports how many groups are currently bound to path.
-func (s *Store) WorkspaceCountByPath(path string) (int, error) {
-	return workspaceCountByPath(s.db, path)
-}
-
 func (s *Store) UpdateWorkspace(id int64, name, path *string) error {
 	r, err := s.db.Exec(`UPDATE workspaces SET name=COALESCE(?1,name), path=COALESCE(?2,path),
         flat=CASE WHEN ?2 IS NOT NULL AND ?2<>path THEN 0 ELSE flat END WHERE id=?3`, name, path, id)
@@ -123,12 +118,17 @@ func (s *Store) SetWorkspaceColor(id int64, color string) error {
 	return nil
 }
 
-// SetWorkspaceColorByPath keeps a bound group's colour in sync when its folder mark changes.
-func (s *Store) SetWorkspaceColorByPath(path, color string) error {
-	if path == "" {
-		return nil
+// SyncSoleGroupColor keeps folder and group colours bidirectionally in sync when path has a single
+// bound group; when multiple groups share path, neither side overwrites the other.
+func (s *Store) SyncSoleGroupColor(path, color string, toFolder bool) error {
+	n, err := workspaceCountByPath(s.db, path)
+	if err != nil || n != 1 {
+		return err
 	}
-	_, err := s.db.Exec(`UPDATE workspaces SET color = ? WHERE path = ?`, color, path)
+	if toFolder {
+		return s.SetFolderColor(path, color)
+	}
+	_, err = s.db.Exec(`UPDATE workspaces SET color = ? WHERE path = ?`, color, path)
 	return err
 }
 
