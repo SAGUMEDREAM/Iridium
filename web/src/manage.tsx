@@ -421,13 +421,24 @@ export function SettingsWindow({
     </div>
   );
 
+  const guideAccess = {
+    ir: manages || bash || !!installHow,
+    computers: !!me,
+    createLink: bash,
+    secrets: seesSecrets,
+  };
+  const openGuideTopic = (id: string) => {
+    setBack(false);
+    setPath(["guide", "g:" + id]);
+  };
+
   const page =
     cur === "me" ? (
       <MeDetail own={own} />
     ) : cur === "computers" ? (
       <ComputersPage own={own ? ownedBy(own.id) : []} shared={computers.filter((a) => !a.host && a.owner?.id !== own?.id)} host={computers.find((a) => a.host)} canAdd={!!own} />
     ) : cur === "guide" ? (
-      <GuidePage Head={Head} onOpen={open} />
+      <GuidePage Head={Head} onOpen={open} onJump={pick} access={guideAccess} />
     ) : cur === "looks" ? (
       <LooksPage theme={theme} setTheme={setTheme} />
     ) : cur === "cache" ? (
@@ -475,7 +486,7 @@ export function SettingsWindow({
     ) : secret ? (
       <SecretDetail key={secret.name} s={secret} />
     ) : guideTopic ? (
-      <GuideTopicPage key={guideTopic} id={guideTopic} Head={Head} />
+      <GuideTopicPage key={guideTopic} id={guideTopic} Head={Head} onTopic={openGuideTopic} onJump={pick} access={guideAccess} />
     ) : desktopServer && appState ? (
       <AppServerDetail key={desktopServer.url} app={appState} s={desktopServer} gone={() => made()} Head={Head} Block={Block} />
     ) : null;

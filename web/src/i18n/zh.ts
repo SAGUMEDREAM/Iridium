@@ -1707,7 +1707,7 @@ export const zh = {
   "browse.linkedNodes": "Link 节点",
   "browse.switchLocation": "切换浏览的电脑或节点",
   "concept.computerAsk": "何为电脑？",
-  "concept.computerDesc": "将个人电脑（macOS / Windows / Linux）接入当前 Iridium，向本机 Agent 开放指定目录与终端能力；该电脑仅作为远程工作环境，不独立运行 Iridium 服务端。",
+  "concept.computerDesc": "将常用电脑（macOS / Windows / Linux）接入当前 Iridium，向本机 Agent 开放授权目录读写、读写工具透传与远程终端能力；该电脑仅作为远程工作环境，不独立运行 Iridium 服务端。",
   "concept.linkAsk": "何为 Link？",
   "concept.linkDesc": "连接另一台独立运行的 Iridium 服务端，实现跨节点共享 Agent、角色卡与群组频道；双向互联后，双方成员可在同一频道内协同工作。",
   "concept.openGuide": "查看完整导览",
@@ -1716,9 +1716,16 @@ export const zh = {
   "computers.mine": "我的电脑",
   "computers.shared": "共享给我的电脑",
   "guide.title": "导览",
-  "guide.copyAi": "复制",
-  "guide.copiedAi": "已复制",
-  "guide.tabAi": "给 AI 的导览",
+  "guide.secConcepts": "核心概念",
+  "guide.secChoose": "电脑还是 Link？",
+  "guide.dim": "维度",
+  "guide.colComputer": "电脑",
+  "guide.colLink": "Link",
+  "guide.goPublic": "公网访问",
+  "guide.goComputers": "电脑",
+  "guide.goNewLink": "新建 Link",
+  "guide.goSecrets": "凭据",
+  "guide.nextChapter": "下一章",
 } as const;
 
 export type Key = keyof typeof zh;
