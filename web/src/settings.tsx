@@ -52,7 +52,7 @@ export function SettingsPanel({ theme, setTheme, done }: { theme: ThemePref; set
           <Item label={t("settings.theme")}>
             <ThemeSwitch theme={theme} setTheme={setTheme} />
           </Item>
-          <Item label={t("me.fun")}>
+          <Item label={<button type="button" className="g-press flex items-center gap-1" onClick={() => (done(), openSettings("fun"))}>{t("me.fun")}<ChevronRight size={14} className="text-ink-4" /></button>}>
             <Switch on={fun} onChange={(v) => (setFun(v), tellFun(v))} label={t("me.fun")} />
           </Item>
           <Item label={t("me.lang")}>

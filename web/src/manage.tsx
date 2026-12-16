@@ -24,6 +24,7 @@ import {
   Plus,
   RefreshCw,
   Server,
+  Sparkles,
   Trash2,
   type LucideIcon,
   Users,
@@ -33,7 +34,7 @@ import { agentsAhead } from "./agentsopen";
 import { WinKeys } from "./appkey";
 import { AppDownloadPage, AppServerDetail, AppSettingsPage } from "./appsettings";
 import { accessQ, HostRoster, isPersonLogin, LinkRoster, linkAccessQ, MachineRoster, TIER_KEY } from "./machineroster";
-import { ask, onAppSettingsOpen, previewLook, takeAppSettingsTarget, tellFrame, tellFun, tellRailTint, tellTint, useApp } from "./irapp";
+import { ask, onAppSettingsOpen, previewLook, takeAppSettingsTarget, tellFrame, tellRailTint, tellTint, useApp } from "./irapp";
 import { setFrame, useFrame } from "./frame";
 import { install, useInstall } from "./install";
 import { api, write } from "./api/client";
@@ -84,7 +85,7 @@ import { ahead as cacheAhead } from "./device/state";
 import { DeviceKey } from "./profile";
 import { LangSwitch, ThemeSwitch, type ThemePref } from "./me";
 import { FaceShapeRows, SizeRows } from "./looks";
-import { setFun, useFun } from "./fun";
+import { FlavorSettings } from "./flavor-settings";
 import { setQuickQuote, useQuickQuote } from "./quickquote";
 import { oldText } from "./nodebadge";
 import { loginID, personPattern, useBinds } from "./who";
@@ -93,10 +94,10 @@ import { loginID, personPattern, useBinds } from "./who";
 const HERE = "manage";
 
 /** The pages of the list (kumo, 2026-12-08: Apple's Settings' order and levels, our own parts):
- *  you; 外观, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 电脑, 凭据; then 成员, Bot, Link.
+ *  you; 外观, 风味装饰, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 电脑, 凭据; then 成员, Bot, Link.
  *  What a page lists, opened, is a page of its own: "l:" a login, "i:" an invite, "p:" an app,
  *  "k:" a Link out to another Iridium, "c:" a computer, or a form making one (NEW_*). */
-type Top = "me" | "looks" | "cache" | "app" | "ir" | "roles" | "agents" | "managed" | "requests" | "machines" | "computers" | "secrets" | "members" | "apps" | "guide";
+type Top = "me" | "looks" | "fun" | "cache" | "app" | "ir" | "roles" | "agents" | "managed" | "requests" | "machines" | "computers" | "secrets" | "members" | "apps" | "guide";
 const AgentsBoardLazy = lazy(() => import("./agentsboard").then((m) => ({ default: m.AgentsBoard })));
 const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
@@ -182,7 +183,7 @@ export function SettingsWindow({
 
   const hasAll = canUseAll(me);
   const seesRoles = hasAll || (me?.guilds?.length ?? 0) > 0;
-  const tops: string[] = ["me", "looks", "cache", "guide", "app"];
+  const tops: string[] = ["me", "looks", "fun", "cache", "guide", "app"];
   if (manages || bash || !!installHow) tops.push("ir");
   if (seesRoles) tops.push("roles");
   if (bash) tops.push("agents");
@@ -371,6 +372,7 @@ export function SettingsWindow({
       )}
       <Group>
         {row("looks", icon(Palette, "looks"), t("settings.looks"))}
+        {row("fun", icon(Sparkles, "fun"), t("me.fun"))}
         {row("cache", icon(HardDrive, "cache"), t("storage.page"), <CacheTotal />, () => (cacheAhead(), adminBash(me) && void qc.prefetchQuery(storageQ)))}
         {row(
           "app",
@@ -442,6 +444,8 @@ export function SettingsWindow({
       <GuidePage Head={Head} onOpen={open} onJump={pick} access={guideAccess} />
     ) : cur === "looks" ? (
       <LooksPage theme={theme} setTheme={setTheme} />
+    ) : cur === "fun" ? (
+      <FlavorSettings Head={Head} />
     ) : cur === "cache" ? (
       <CachePage />
     ) : cur === "app" ? (
@@ -617,6 +621,7 @@ const TONES: Record<Exclude<Top, "me">, string> = {
   agents: tone(295),
   managed: tone(275),
   looks: tone(75),
+  fun: tone(345),
   cache: tone(190),
   app: tone(220, 0.11),
   requests: tone(35, 0.15),
@@ -685,7 +690,6 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
   const tint = useTint();
   const railTint = useRailTint();
   const lang = useLang();
-  const fun = useFun();
   const quick = useQuickQuote();
   return (
     <div className="flex flex-col">
@@ -693,9 +697,6 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
       <Block>
         <Field label={t("settings.theme")}>
           <ThemeSwitch theme={theme} setTheme={setTheme} />
-        </Field>
-        <Field label={t("me.fun")}>
-          <Switch on={fun} onChange={(v) => (setFun(v), tellFun(v))} label={t("me.fun")} />
         </Field>
         <Field label={t("looks.tint")}>
           <TintPicker value={tint} set={(v) => (setTint(v), tellTint(v))} />

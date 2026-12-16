@@ -15,6 +15,7 @@
 import { inviteOnly, sentWith } from "./channel/hand";
 import { HandPickChips } from "./channel/handpicks";
 import { takePicks, usePicks } from "./channel/picks";
+import { SeasonalBackdrop } from "../frost";
 import { ArrowUp, Box, Brain, ChartPie, Circle, CircleCheck, Eraser, FileCode2, FileText, FoldVertical, Gauge, LoaderCircle, Paperclip, PencilLine, RotateCw, ShieldCheck, X, type LucideIcon } from "lucide-react";
 import { QUOTE_LINE, QuoteLine } from "./said";
 import { useQuery } from "../api/query";
@@ -609,7 +610,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
         />
       )}
       <HandPickChips channel={s.id} cards={hand} />
-    <div className={cn(SHELL, SHELL_LINE, "rest relative @container")}>
+    <div className={cn(SHELL, SHELL_LINE, "rest relative isolate @container")}>
+      <SeasonalBackdrop quiet={!!text || composing || !!quote || row || (listeners?.length ?? 0) > 1} burst={snap} />
       {/* The message answered: its row opens and shuts as the attachments' does, no × (docs/
           前端设计规范.md): Esc, a Backspace in an empty box, or a press on it put it away. */}
       <div aria-hidden={!quote || undefined} className={cn("g-reveal", snap && "g-snap")} data-open={quote ? "" : undefined}>

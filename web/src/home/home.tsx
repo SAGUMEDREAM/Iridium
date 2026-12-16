@@ -36,7 +36,7 @@ import { MiniBars } from "../chat/meters";
 import { openTermAt, termAhead } from "../tty/open";
 import { PULL } from "../sheet";
 import { openGame } from "../game/open";
-import { useFun } from "../fun";
+import { useChoices, useFun } from "../fun";
 import { Climbers, type Walker } from "./climbers";
 import { homeQ, useRunning, type Running } from "./data";
 import { LogLines, VersionKey } from "./version";
@@ -358,7 +358,8 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
   const waveShown = !first && days.length > 1;
   // With 风味装饰 (kumo, 2026-12-08: off, none), the people online walk the line, then faces of
   // agents and roles (climbers.tsx, walkersOf).
-  const fun = useFun();
+  const enabled = useFun();
+  const fun = useChoices().walkers && enabled;
   const faces = useCarried<Record<string, string>>("faces");
   const roles = useRoles();
   const [seed] = useState(() => Math.random());
