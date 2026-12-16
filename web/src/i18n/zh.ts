@@ -1719,7 +1719,8 @@ export const zh = {
   "computers.mine": "我的电脑",
   "computers.shared": "共享给我的电脑",
   "guide.title": "导览",
-  "guide.secConcepts": "核心概念",
+  "guide.secWhat": "何为 Iridium",
+  "guide.secHandbook": "指导书章节",
   "guide.secChoose": "电脑还是 Link？",
   "guide.dim": "维度",
   "guide.colComputer": "电脑",
@@ -1729,6 +1730,7 @@ export const zh = {
   "guide.goNewLink": "新建 Link",
   "guide.goSecrets": "凭据",
   "guide.nextChapter": "下一章",
+  "guide.relatedChapter": "延伸阅读",
 } as const;
 
 export type Key = keyof typeof zh;

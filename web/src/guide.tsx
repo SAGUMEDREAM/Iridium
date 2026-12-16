@@ -1,9 +1,24 @@
 // Concept hint popovers (classic circle-exclamation trigger, hover + click) and Settings › 导览:
 // a handbook for users (guidetopics.ts), built in the settings' pure-paper design language.
 import { Popover } from "@base-ui/react/popover";
-import { ArrowRight, BookOpen, ChevronRight, CircleAlert, KeyRound, Link2, Monitor, Server, Terminal, type LucideIcon } from "lucide-react";
+import {
+  ArrowRight,
+  BookOpen,
+  ChevronRight,
+  CircleAlert,
+  Globe,
+  KeyRound,
+  Link2,
+  Monitor,
+  Network,
+  Server,
+  Share2,
+  Smartphone,
+  Terminal,
+  type LucideIcon,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { guideAllTopics, guideContent, type GuideActionTarget, type GuideTopic, type GuideTopicId } from "./guidetopics";
+import { guideContent, guideTopicById, type GuideActionTarget, type GuideTopic, type GuideTopicId } from "./guidetopics";
 import { t, useLang } from "./i18n";
 import { Block, Field, KEY } from "./rows";
 import { cn, PopoverPortal } from "./ui";
@@ -15,6 +30,12 @@ const TOPIC_VISUAL: Record<GuideTopicId, { icon: LucideIcon; color: string }> = 
   computer: { icon: Monitor, color: "oklch(0.66 0.12 205)" },
   link: { icon: Link2, color: "oklch(0.66 0.12 230)" },
   secrets: { icon: KeyRound, color: "oklch(0.66 0.09 115)" },
+  "q-share": { icon: Share2, color: "oklch(0.66 0.12 150)" },
+  "q-where": { icon: Smartphone, color: "oklch(0.66 0.11 220)" },
+  "q-computer": { icon: Monitor, color: "oklch(0.66 0.12 205)" },
+  "q-multiagent": { icon: Network, color: "oklch(0.66 0.12 275)" },
+  "q-remote": { icon: Globe, color: "oklch(0.66 0.12 65)" },
+  "q-secrets": { icon: KeyRound, color: "oklch(0.66 0.09 115)" },
 };
 
 export type GuideAccess = {
@@ -22,6 +43,7 @@ export type GuideAccess = {
   computers?: boolean;
   createLink?: boolean;
   secrets?: boolean;
+  members?: boolean;
 };
 
 /** Classic circle-exclamation concept hint: opens on hover or click (desktop & touch), shows a
@@ -85,6 +107,27 @@ export function ConceptHint({
   );
 }
 
+/** A quick scenario question row under 何为 Iridium: pure paper at rest, lifted on hover. */
+function ScenarioRow({ topic, onOpen }: { topic: GuideTopic; onOpen: () => void }) {
+  const { icon: Icon, color } = TOPIC_VISUAL[topic.id];
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="g-press relative flex w-full min-w-0 items-start gap-3 rounded-md px-2.5 py-2 text-left hover:g-picked-row"
+    >
+      <span className="mt-0.5 grid size-5 shrink-0 place-items-center">
+        <Icon size={15} aria-hidden style={{ color }} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-sm font-medium leading-5 text-ink">{topic.title}</span>
+        <span className="text-xs leading-5 text-ink-3">{topic.summary}</span>
+      </span>
+      <ChevronRight size={15} aria-hidden className="mt-0.5 shrink-0 text-ink-4" />
+    </button>
+  );
+}
+
 /** A handbook chapter row: pure paper at rest, lifted via g-picked-row on hover, with a color-matched
  *  line icon, role tag, concise summary, and optional capability highlights. */
 function TopicRow({ topic, onOpen }: { topic: GuideTopic; onOpen: () => void }) {
@@ -125,11 +168,12 @@ function canOpenTarget(target: GuideActionTarget, access?: GuideAccess): boolean
   if (target === "ir") return !!access.ir;
   if (target === "computers") return !!access.computers;
   if (target === "new:link") return !!access.createLink;
+  if (target === "members") return !!access.members;
   return !!access.secrets;
 }
 
-/** Settings › 导览 (kumo #318, #336, #361): handbook homepage with intro, overview & startup/public
- *  chapters, four core concept chapters, and a Computer-vs-Link comparison with settings shortcuts. */
+/** Settings › 导览 (kumo #318, #336, #361, #394, #396, #398): handbook homepage opening with
+ *  "何为 Iridium" and scenario-based entry questions, followed by full chapters and quick compare. */
 export function GuidePage({
   Head,
   onOpen,
@@ -155,15 +199,18 @@ export function GuidePage({
     <div className="flex flex-1 flex-col">
       <Head name={t("guide.title")} />
 
-      <Block>
-        <p className="m-0 px-2.5 pt-0.5 pb-2.5 text-sm leading-6 text-ink-2 select-text">{content.intro}</p>
-        {content.basics.map((topic) => (
-          <TopicRow key={topic.id} topic={topic} onOpen={() => onOpen("g:" + topic.id)} />
+      <Block title={t("guide.secWhat")}>
+        <div className="mx-2.5 mt-0.5 mb-2.5 pl-3 shadow-[inset_2px_0_0_var(--edge)] select-text">
+          <p className="m-0 text-sm leading-6 text-ink">{content.definition}</p>
+        </div>
+        <p className="m-0 px-2.5 pb-1.5 text-xs leading-5 text-ink-3 select-text">{content.bridge}</p>
+        {content.scenarios.map((sc) => (
+          <ScenarioRow key={sc.id} topic={sc} onOpen={() => onOpen("g:" + sc.id)} />
         ))}
       </Block>
 
-      <Block title={t("guide.secConcepts")}>
-        {content.concepts.map((topic) => (
+      <Block title={t("guide.secHandbook")}>
+        {content.chapters.map((topic) => (
           <TopicRow key={topic.id} topic={topic} onOpen={() => onOpen("g:" + topic.id)} />
         ))}
       </Block>
@@ -204,8 +251,8 @@ export function GuidePage({
   );
 }
 
-/** A handbook chapter page (g:<id>): chapter lead, structured sections with titled points and
- *  hairline syntax callouts, plus a direct settings shortcut and next-chapter entry. */
+/** A handbook chapter or scenario page (g:<id>): lead summary, structured sections with titled
+ *  points and hairline command/path callouts, direct settings shortcuts, and related/next links. */
 export function GuideTopicPage({
   id,
   Head,
@@ -220,13 +267,12 @@ export function GuideTopicPage({
   access?: GuideAccess;
 }) {
   const lang = useLang();
-  const all = guideAllTopics(lang);
-  const idx = all.findIndex((x) => x.id === id);
-  const topic = idx >= 0 ? all[idx] : undefined;
+  const { topic, nextChapter, relatedChapter } = guideTopicById(lang, id);
   if (!topic) return null;
 
-  const next = idx + 1 < all.length ? all[idx + 1] : undefined;
-  const showAction = !!(topic.action && onJump && canOpenTarget(topic.action.target, access));
+  const visibleActions = onJump ? (topic.actions ?? []).filter((a) => canOpenTarget(a.target, access)) : [];
+  const follow = nextChapter ?? relatedChapter;
+  const followLabel = nextChapter ? t("guide.nextChapter") : t("guide.relatedChapter");
 
   return (
     <div className="flex flex-1 flex-col">
@@ -269,16 +315,16 @@ export function GuideTopicPage({
         </Block>
       ))}
 
-      {(showAction || (next && onTopic)) && (
+      {(visibleActions.length > 0 || (follow && onTopic)) && (
         <Block>
-          {showAction && topic.action && onJump && (
-            <Field label={topic.action.label} onClick={() => onJump(topic.action!.target)}>
+          {visibleActions.map((a) => (
+            <Field key={a.target + a.label} label={a.label} onClick={() => onJump!(a.target)}>
               {""}
             </Field>
-          )}
-          {next && onTopic && (
-            <Field label={t("guide.nextChapter")} onClick={() => onTopic(next.id)}>
-              <span className="truncate">{next.title}</span>
+          ))}
+          {follow && onTopic && (
+            <Field label={followLabel} onClick={() => onTopic(follow.id)}>
+              <span className="truncate">{follow.title}</span>
             </Field>
           )}
         </Block>

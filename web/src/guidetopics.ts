@@ -1,7 +1,9 @@
-// Settings › 导览's handbook content (kumo #318, #320, #324, #336, #361): written purely for
-// users. Agents read internal/irhelp/guide.md via `ir api help guide`; nothing AI-facing is shown.
+// Settings › 导览's handbook content (kumo #318, #320, #324, #336, #361, #394, #396, #398):
+// written purely for users. Agents read internal/irhelp/guide.md via `ir api help guide`.
 
-export type GuideTopicId = "home" | "setup" | "node" | "computer" | "link" | "secrets";
+export type GuideChapterId = "home" | "setup" | "node" | "computer" | "link" | "secrets";
+export type GuideScenarioId = "q-share" | "q-where" | "q-computer" | "q-multiagent" | "q-remote" | "q-secrets";
+export type GuideTopicId = GuideChapterId | GuideScenarioId;
 
 export type GuidePoint = {
   title: string;
@@ -21,7 +23,12 @@ export type GuideSection = {
   callouts?: GuideCallout[];
 };
 
-export type GuideActionTarget = "ir" | "computers" | "new:link" | "secrets";
+export type GuideActionTarget = "ir" | "computers" | "new:link" | "secrets" | "members";
+
+export type GuideAction = {
+  target: GuideActionTarget;
+  label: string;
+};
 
 export type GuideTopic = {
   id: GuideTopicId;
@@ -31,7 +38,8 @@ export type GuideTopic = {
   highlights?: string[];
   lead: string;
   sections: GuideSection[];
-  action?: { target: GuideActionTarget; label: string };
+  actions?: GuideAction[];
+  related?: GuideChapterId;
 };
 
 export type GuideCompareRow = {
@@ -41,16 +49,223 @@ export type GuideCompareRow = {
 };
 
 export type GuideContent = {
-  intro: string;
-  basics: GuideTopic[];
-  concepts: GuideTopic[];
+  definition: string;
+  bridge: string;
+  scenarios: GuideTopic[];
+  chapters: GuideTopic[];
   compare: GuideCompareRow[];
 };
 
 const zh: GuideContent = {
-  intro:
-    "Iridium 是多 Agent 协作工作台：将 Claude Code、Codex、pi、DeepSeek Harness 等接入同一套频道与工作空间，在网页、桌面应用、手机端与命令行 ir 中保持一致体验。",
-  basics: [
+  definition:
+    "支持 多位用户 × 多个计算节点 × 多台跨平台电脑 × 多种 Harness 真实 Agent × 多个 Guild / Channel × 任意设备浏览器随时接入——从本地终端到远端节点、从桌面端到手机浏览器，全维度协同收束进同一套 IM 界面。",
+  bridge: "如果这一段看着有点专业，可以先挑一个你最关心的问题，直接看对应的那一部分：",
+  scenarios: [
+    {
+      id: "q-share",
+      title: "刚上手，怎么把 Iridium 分享给朋友一起用？",
+      tag: "场景指引",
+      summary: "发签发链接邀朋友直接登录，或把双方的节点用 Link 连起来。",
+      lead: "取决于朋友自己有没有部署 Iridium：没有就配好公网访问发登录链接，有就用 Link 双向互联。",
+      related: "setup",
+      actions: [
+        { target: "ir", label: "前往「设置 › Iridium」配置公网访问" },
+        { target: "members", label: "前往「设置 › 成员」生成邀请链接" },
+        { target: "new:link", label: "新建 Link（双方都有节点）" },
+      ],
+      sections: [
+        {
+          title: "情况一：朋友没有装 Iridium（最常见）",
+          points: [
+            {
+              title: "第一步：让外网能访问你的节点",
+              tag: "ir public",
+              detail: "在「设置 › Iridium › 公网访问」或终端运行 ir public，按网络条件设好公网地址或监听 0.0.0.0（没有公网 IP 直接选 Cloudflare 隧道即可）。",
+            },
+            {
+              title: "第二步：生成签发链接发给朋友",
+              tag: "ir invite",
+              detail: "在「设置 › 成员 › 邀请」或终端运行 ir invite 创建邀请链接。你可以选择把对方设为「信任成员」（看到全部频道），或设为仅能访问指定群组的「基础成员」，互不打扰。",
+            },
+          ],
+        },
+        {
+          title: "情况二：朋友自己也装了 Iridium",
+          points: [
+            {
+              title: "直接建一条双向 Link",
+              detail: "在「设置 › Link › 新建 Link」填对方节点地址，对方核对配对码并同意后，双方各自保留自己的节点、订阅与额度，同时在共享群组和频道里互相协作，无需再开额外账号。",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "q-where",
+      title: "已经做好共享准备，朋友该在哪里打开和使用 Iridium？",
+      tag: "场景指引",
+      summary: "浏览器点开链接就能用，也支持手机主屏、桌面应用和对方自己的节点。",
+      lead: "共享准备好后，朋友不用折腾命令行，直接用浏览器、手机或桌面应用就能进入同一个工作空间。",
+      related: "home",
+      actions: [{ target: "members", label: "前往「设置 › 成员」管理邀请" }],
+      sections: [
+        {
+          title: "几种进入方式",
+          points: [
+            {
+              title: "浏览器直接打开签发链接（最快捷）",
+              detail: "把你生成的签发链接发给朋友，对方在电脑或手机浏览器里点开、起个名字即可进入频道聊天与 @ Agent，无需安装任何软件。如果你配置了 https 域名，对方还可以在「设置 › 自己」里绑定通行密钥（Passkey），之后免输链接直接登录。",
+            },
+            {
+              title: "桌面应用或手机主屏幕",
+              detail: "朋友也可以安装 macOS / Windows / Linux 桌面应用添加你的节点地址，或在手机浏览器里把网页「添加到主屏幕」，获得更接近原生应用的体验；桌面应用登录的同时还能自动把对方设备接入为「电脑」。",
+            },
+            {
+              title: "通过 Link 共享时：留在对方自己的 Iridium",
+              detail: "如果你们是用 Link 互联的，朋友不用换地址——直接在自己平时打开的 Iridium 侧栏里就能看到共享过来的远端群组，点进去就能一起对话和调用 Agent。",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "q-computer",
+      title: "想让 Iridium 操作自己的电脑，该如何设置？",
+      tag: "场景指引",
+      summary: "把电脑接入节点，通过读写工具透传与远程终端，像操作本机一样安全协作。",
+      lead: "无论是自己还是被邀请的朋友，都可以把常用电脑接进节点；电脑上不用装 Agent，也不用另外登录模型账号。",
+      related: "computer",
+      actions: [{ target: "computers", label: "前往「设置 › 电脑」添加电脑" }],
+      sections: [
+        {
+          title: "三步接好一台电脑",
+          points: [
+            {
+              title: "第一步：获取接入命令（或直接登录桌面应用）",
+              detail: "在「设置 › 电脑」点「添加电脑」，选择要开放的目录权限并复制那一行命令，在要接入的电脑终端里运行即可。如果这台电脑本身装了 Iridium 桌面应用并登录了当前节点，它会自动接入。",
+            },
+            {
+              title: "第二步：在群组里直接开干",
+              detail: "新建或编辑群组时可以把工作目录直接选到这台电脑上；或者在任意频道里直接让 Agent 操作 /@ir/<电脑>@<节点>/<路径>。",
+            },
+            {
+              title: "第三步：像原生一样的读写与终端体验",
+              tag: "工具透传 + ir sh",
+              detail: "Agent 自带的读、改、写文件工具会直接透传到这台电脑（带哈希校验与原子落盘防冲突），执行命令则走 ir sh（Windows 走 ir cmd / ir ps），体验和在本地跑 Agent 一致。",
+            },
+          ],
+        },
+        {
+          title: "为什么不用担心安全",
+          points: [
+            {
+              title: "只归接入账号自己管理",
+              detail: "朋友接入的电脑只归对方自己，只有接入账号自己、对方显式共享的成员以及为其干活的 Agent 才能访问。",
+            },
+            {
+              title: "授权目录 + 终端独立开关 + 越界审批",
+              detail: "只开放授权过的根目录，命令行可随时单独关闭；一旦出现越界路径或关闭终端时的执行请求，会先弹审批卡给电脑归属账号确认。并且电脑主动出站连接节点，本机无需开任何端口。",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "q-multiagent",
+      title: "如何把两台电脑 / 服务器上的 Agent 放进同一个群组协作？",
+      tag: "场景指引",
+      summary: "用 Link 把两个计算节点连起来，在一个频道里同时拉入双方 Agent 协同干活。",
+      lead: "先判断另一台机器是不是独立跑着 Agent：如果两台机器都各自运行 Iridium 和模型订阅，用 Link 互联后就能把两边 Agent 拉进同一个频道。",
+      related: "link",
+      actions: [
+        { target: "new:link", label: "新建 Link 连接另一台节点" },
+        { target: "computers", label: "另一台不跑 Agent？前往「设置 › 电脑」" },
+      ],
+      sections: [
+        {
+          title: "两台都跑 Agent：用 Link 合群",
+          points: [
+            {
+              title: "第一步：建立双向 Link",
+              detail: "在「设置 › Link › 新建 Link」填另一台 Iridium 节点的地址（默认开启双向互联）。另一台节点在「设置 › 请求」里核对配对码并同意，同时勾选要共享出来的 Agent（也可顺带共享群组）。",
+            },
+            {
+              title: "第二步：把对方节点的 Agent 拉进同一个频道",
+              detail: "打开群组里的任意频道，点顶栏的「+」（或空频道卡片），切到对方节点那一栏，把对方的 Agent 邀请进来。",
+            },
+            {
+              title: "第三步：同频道分工接力",
+              detail: "加入后，对方服务器上的 Agent 和本机 Agent 一样是频道成员——可以分别 @ 点名、让它们互相 @ 配合、随时查看工作行、切换模型或中断回合，各自消耗所在节点的算力与额度。",
+            },
+          ],
+        },
+        {
+          title: "如果另一台机器只是放代码、不单独跑 Agent",
+          text: ["这种情况不需要装两套 Iridium 服务端：直接把另一台机器接入为「电脑」，用主节点上的 Agent 跨机器读写代码与跑命令即可。"],
+        },
+      ],
+    },
+    {
+      id: "q-remote",
+      title: "出门在外，怎么用手机连回家里或服务器上的 Iridium？",
+      tag: "场景指引",
+      summary: "常驻后台运行，用 Cloudflare 隧道、frp / Tailscale 或公网 IP 安全接入。",
+      lead: "把 Iridium 跑在常开的主机或云服务器上，配好公网地址或监听 0.0.0.0，再签发一次登录链接，就能随时在手机浏览器里继续工作。",
+      related: "setup",
+      actions: [{ target: "ir", label: "前往「设置 › Iridium」配置公网访问" }],
+      sections: [
+        {
+          title: "推荐搭配",
+          points: [
+            {
+              title: "先启动后台常驻服务",
+              tag: "ir start --headless",
+              detail: "在服务器或常开主机上跑 ir start --headless（带桌面环境直接 ir start），默认只在 127.0.0.1 监听（端口从 7650 起取第一个空闲的）。",
+            },
+            {
+              title: "按网络条件选一种暴露方式",
+              detail: "没有公网 IP 直接跑 ir public cloudflare 一键建托管隧道；已有本机 frpc、Nginx/Caddy 或 tailscale serve/funnel 则保持默认监听并运行 ir public url <地址>（https 域名支持通行密钥）；有公网 IP 或局域网直连则运行 ir public listen all 监听 0.0.0.0。",
+            },
+            {
+              title: "手机打开签发链接登录",
+              tag: "ir invite",
+              detail: "运行 ir invite 拿到登录链接在手机浏览器打开即可；配了 https 域名还可绑定通行密钥并添加到手机主屏，服务更新重启时也会无缝衔接不断连。",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "q-secrets",
+      title: "想让 Agent 帮我部署或调接口，API Key 怎么给才安全？",
+      tag: "场景指引",
+      summary: "加密托管在凭据库中，执行时按需注入并自动打码，明文绝不出现在聊天里。",
+      lead: "永远不需要把 Token、密码或 API Key 直接粘贴进聊天框——用「凭据」交给 Agent，既好用又不泄露。",
+      related: "secrets",
+      actions: [{ target: "secrets", label: "前往「设置 › 凭据」管理凭据" }],
+      sections: [
+        {
+          title: "正确用法",
+          points: [
+            {
+              title: "方式一：提前在「设置 › 凭据」新建",
+              detail: "填好名称（如 GITHUB_TOKEN、CF_API_TOKEN）与明文值，还可限定仅在特定群组生效以及允许使用的成员名单。",
+            },
+            {
+              title: "方式二：点 Agent 在聊天里发出的安全填报按钮",
+              detail: "当 Agent 执行部署、发版或测试时缺少某个凭据，会直接在频道里给你弹出安全填报按钮；点开填写后直接加密落盘到节点，明文不会经过聊天消息。",
+            },
+            {
+              title: "执行时自动注入与输出脱敏",
+              tag: "ir run --secret",
+              detail: "Agent 通过 ir run --secret 把凭据注入命令环境，如果命令输出里不小心打印了密钥明文，系统会自动打码后再回传。",
+            },
+          ],
+        },
+      ],
+    },
+  ],
+  chapters: [
     {
       id: "home",
       title: "Iridium 能做什么",
@@ -135,7 +350,7 @@ const zh: GuideContent = {
       summary: "命令行装好后的启动与状态管理，以及从外网安全访问本机节点的配置方式。",
       highlights: ["ir start", "ir public", "Cloudflare / 反代 / 签发链接"],
       lead: "命令行安装完成后，只需一条命令即可拉起常驻服务；需要从手机或外部网络访问时，再按网络条件设公网地址或监听 0.0.0.0，并生成登录链接。",
-      action: { target: "ir", label: "前往「设置 › Iridium」配置公网访问" },
+      actions: [{ target: "ir", label: "前往「设置 › Iridium」配置公网访问" }],
       sections: [
         {
           title: "装好后如何启动",
@@ -198,8 +413,6 @@ const zh: GuideContent = {
         },
       ],
     },
-  ],
-  concepts: [
     {
       id: "node",
       title: "Iridium 节点",
@@ -207,7 +420,7 @@ const zh: GuideContent = {
       summary: "运行 Agent、承载订阅与额度的核心服务端，负责会话、频道、角色卡与凭据。",
       highlights: ["算力与额度归属", "地点 host@<节点>"],
       lead: "每个运行中的 Iridium 实例都是一台独立的计算节点：Agent 在哪里运行、消耗哪里的模型订阅与额度，就由节点决定。",
-      action: { target: "ir", label: "前往「设置 › Iridium」" },
+      actions: [{ target: "ir", label: "前往「设置 › Iridium」" }],
       sections: [
         {
           title: "什么是计算节点",
@@ -263,7 +476,7 @@ const zh: GuideContent = {
       summary: "把常用电脑接入节点，借助读写工具透传与远程 Bash，像操作本机一样安全使用另一台电脑。",
       highlights: ["授权目录读写", "读写工具透传", "远程终端"],
       lead: "电脑是接入节点的远程工作环境（macOS / Windows / Linux）。它不运行 Agent 进程，而是把目录与终端安全交给节点上的 Agent：思考在节点，动手在电脑。",
-      action: { target: "computers", label: "前往「设置 › 电脑」" },
+      actions: [{ target: "computers", label: "前往「设置 › 电脑」" }],
       sections: [
         {
           title: "像原生一样使用：工具透传与远程 Bash",
@@ -334,7 +547,7 @@ const zh: GuideContent = {
       summary: "连接另一台独立运行的 Iridium 节点，跨节点共享 Agent、角色卡、群组频道与文件。",
       highlights: ["双向互联", "跨节点共享 Agent", "互借额度"],
       lead: "Link 把两台独立运行的 Iridium 节点连在一起。对方节点上的成员与 Agent 直接作为协作方进入当前界面，无需在对方节点重新注册账号。",
-      action: { target: "new:link", label: "新建 Link" },
+      actions: [{ target: "new:link", label: "新建 Link" }],
       sections: [
         {
           title: "可以共享什么",
@@ -388,7 +601,7 @@ const zh: GuideContent = {
       summary: "加密托管 API Key、发布令牌与密码，执行命令时按需注入并自动打码，明文永不进入聊天。",
       highlights: ["ir run 注入", "输出自动脱敏", "名单与群组隔离"],
       lead: "凭据是加密保存在节点上的敏感密钥。Agent 执行命令时按名调用，输出中若出现明文会被自动打码，聊天记录里永远不留存真实值。",
-      action: { target: "secrets", label: "前往「设置 › 凭据」" },
+      actions: [{ target: "secrets", label: "前往「设置 › 凭据」" }],
       sections: [
         {
           title: "工作原理",
@@ -447,9 +660,215 @@ const zh: GuideContent = {
 };
 
 const en: GuideContent = {
-  intro:
-    "Iridium is a multi-agent workspace: bring Claude Code, Codex, pi, DeepSeek Harness and more into the same channels and working folders, synced across web, desktop, mobile and the ir CLI.",
-  basics: [
+  definition:
+    "Multiple users × multiple compute nodes × cross-platform computers × real multi-harness agents × multiple Guilds / Channels × instant access from any browser—bringing local terminals, remote nodes, desktop apps and mobile browsers into one shared IM workspace.",
+  bridge: "If that sounds dense at first glance, pick what you want to do right now and jump straight to the matching part:",
+  scenarios: [
+    {
+      id: "q-share",
+      title: "New to Iridium—how do I share it with a friend?",
+      tag: "Scenario",
+      summary: "Send an invite link to your node, or connect two nodes with a two-way Link.",
+      lead: "It depends on whether your friend already runs Iridium: if not, configure public access and send an invite link; if they do, connect both nodes with a Link.",
+      related: "setup",
+      actions: [
+        { target: "ir", label: "Open Settings › Iridium for public access" },
+        { target: "members", label: "Open Settings › Members to create an invite" },
+        { target: "new:link", label: "New Link (both run Iridium)" },
+      ],
+      sections: [
+        {
+          title: "Option 1: Your friend does not run Iridium (most common)",
+          points: [
+            {
+              title: "Step 1: Make your node reachable",
+              tag: "ir public",
+              detail: "Set a public address or listen on 0.0.0.0 under Settings › Iridium › Public access, or run ir public in a terminal (pick Cloudflare Tunnel if you have no public IP).",
+            },
+            {
+              title: "Step 2: Send an invite link",
+              tag: "ir invite",
+              detail: "Create an invite under Settings › Members › Invite or with ir invite. Choose a trusted member (full workspace) or a basic member limited to specific groups.",
+            },
+          ],
+        },
+        {
+          title: "Option 2: Your friend runs their own Iridium",
+          points: [
+            {
+              title: "Create a two-way Link",
+              detail: "Go to Settings › Link › New Link and enter their node URL. Once they verify the pairing code, both sides keep their own subscriptions and quota while collaborating in shared channels.",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "q-where",
+      title: "Sharing is ready—where does my friend open and use Iridium?",
+      tag: "Scenario",
+      summary: "Any browser via the invite link, the desktop app, phone home screen, or their own node.",
+      lead: "No CLI setup needed on their side—your friend can jump in from a browser, phone, desktop app, or their own linked Iridium.",
+      related: "home",
+      actions: [{ target: "members", label: "Open Settings › Members" }],
+      sections: [
+        {
+          title: "Ways your friend can join",
+          points: [
+            {
+              title: "Open the invite link in any browser (fastest)",
+              detail: "Send the issued link; they open it on desktop or mobile, pick a display name, and join right away. If you configured an https domain, they can also register a passkey under Settings › Me for instant sign-in next time.",
+            },
+            {
+              title: "Desktop app or mobile home screen",
+              detail: "They can install the macOS / Windows / Linux desktop app and add your server URL, or add the web page to their phone's home screen. Signing in via the desktop app also auto-attaches their machine as a computer.",
+            },
+            {
+              title: "Over a Link: stay in their own Iridium",
+              detail: "With a Link, shared groups appear directly in their own Iridium sidebar as remote groups—no second URL or extra account needed.",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "q-computer",
+      title: "How do I let Iridium safely work on my (or my friend's) own computer?",
+      tag: "Scenario",
+      summary: "Attach the machine as a Computer for native-feel file tool passthrough and remote Bash.",
+      lead: "Any signed-in member can attach their own macOS, Windows or Linux computer to the node—no agent install or model login required on that computer.",
+      related: "computer",
+      actions: [{ target: "computers", label: "Open Settings › Computers" }],
+      sections: [
+        {
+          title: "Three steps to connect",
+          points: [
+            {
+              title: "Step 1: Run the one-line connect command (or sign in via desktop app)",
+              detail: "Open Settings › Computers, click Add computer, choose the folders to expose, and run the command on that machine. Signing in with the desktop app connects it automatically.",
+            },
+            {
+              title: "Step 2: Work in a group or by place path",
+              detail: "Bind a group's working folder directly to that computer, or ask an agent in any channel to work on /@ir/<computer>@<node>/<path>.",
+            },
+            {
+              title: "Step 3: Native-feel edits and terminal",
+              tag: "Passthrough + ir sh",
+              detail: "The agent's read, edit and write tools pass straight through with SHA-256 atomic commit checks, while ir sh (ir cmd / ir ps on Windows) runs shell commands remotely.",
+            },
+          ],
+        },
+        {
+          title: "Built-in safety boundaries",
+          points: [
+            {
+              title: "Owned by whoever attached it",
+              detail: "A computer belongs strictly to the account that joined it; only that account, members they explicitly share it with, and agents acting for them can use it.",
+            },
+            {
+              title: "Root folders, shell toggle & out-of-scope approval",
+              detail: "Only granted folders are accessible and remote shell can be turned off completely. Out-of-scope requests trigger an approval card to the computer's owner, and the machine connects outbound with zero open ports.",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "q-multiagent",
+      title: "How do I put agents from two computers or servers into the same group?",
+      tag: "Scenario",
+      summary: "Connect two compute nodes via Link and invite both sides' agents into one channel.",
+      lead: "First check whether both machines run their own agents: if both run Iridium with their own subscriptions, connect them via Link and invite both agents into the same channel.",
+      related: "link",
+      actions: [
+        { target: "new:link", label: "New Link to another node" },
+        { target: "computers", label: "Only need files/shell there? Open Computers" },
+      ],
+      sections: [
+        {
+          title: "Both machines run agents: connect with Link",
+          points: [
+            {
+              title: "Step 1: Create a two-way Link",
+              detail: "Open Settings › Link › New Link and enter the peer node's address. The peer confirms the pairing code under Settings › Requests and selects which agents (and optionally groups) to share.",
+            },
+            {
+              title: "Step 2: Invite the peer's agent into your channel",
+              detail: "Open any channel in the group, press + in the top bar (or pick from the empty channel hand), switch to the peer node tab, and invite its agent.",
+            },
+            {
+              title: "Step 3: Collaborate side by side",
+              detail: "Remote agents behave like local members: @ them directly, let them @ each other, inspect work lines, switch models or stop turns—each using its own node's compute and quota.",
+            },
+          ],
+        },
+        {
+          title: "What if the second machine only holds code?",
+          text: ["Skip running a second Iridium server: attach that machine as a Computer so your main node's agents can edit its files and run commands remotely."],
+        },
+      ],
+    },
+    {
+      id: "q-remote",
+      title: "How do I reach my home or server Iridium from my phone on the go?",
+      tag: "Scenario",
+      summary: "Run headless in the background and expose safely via Cloudflare Tunnel, proxy/frp/Tailscale or IP.",
+      lead: "Keep Iridium running on an always-on host or server, set a public address or listen on 0.0.0.0, and sign in once from your phone browser.",
+      related: "setup",
+      actions: [{ target: "ir", label: "Open Settings › Iridium for public access" }],
+      sections: [
+        {
+          title: "Recommended setup",
+          points: [
+            {
+              title: "Start the background service",
+              tag: "ir start --headless",
+              detail: "Run ir start --headless on a server (or ir start on a desktop machine). By default it listens only on 127.0.0.1 (the first free port from 7650).",
+            },
+            {
+              title: "Pick an exposure method",
+              detail: "No public IP: run ir public cloudflare for a managed tunnel. Local frpc, Nginx/Caddy or tailscale serve/funnel: keep localhost listening and run ir public url <address> (https allows passkeys). Direct public IP or LAN: run ir public listen all for 0.0.0.0.",
+            },
+            {
+              title: "Sign in on your phone",
+              tag: "ir invite",
+              detail: "Run ir invite, open the link on your phone, optionally bind a passkey on https domains, and add it to your home screen. Updates hand off sockets cleanly without dropping your connection.",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "q-secrets",
+      title: "How do I safely give agents API keys or deploy tokens?",
+      tag: "Scenario",
+      summary: "Store them encrypted as Credentials so commands inject them and mask output automatically.",
+      lead: "Never paste tokens or passwords into chat—store them as Credentials so agents can use them without exposing raw values.",
+      related: "secrets",
+      actions: [{ target: "secrets", label: "Open Settings › Credentials" }],
+      sections: [
+        {
+          title: "Safe workflow",
+          points: [
+            {
+              title: "Add in Settings › Credentials",
+              detail: "Create a named credential (e.g. GITHUB_TOKEN) and optionally scope it to specific groups and a member roster.",
+            },
+            {
+              title: "Or use the agent's secure fill button in chat",
+              detail: "When an agent needs a missing secret, it sends a secure button in chat so you store the value directly in encrypted storage without posting it as a message.",
+            },
+            {
+              title: "Injected at runtime & masked in output",
+              tag: "ir run --secret",
+              detail: "Agents inject credentials into commands via ir run --secret, and any accidental echo in command output is masked automatically.",
+            },
+          ],
+        },
+      ],
+    },
+  ],
+  chapters: [
     {
       id: "home",
       title: "What Iridium does",
@@ -534,7 +953,7 @@ const en: GuideContent = {
       summary: "Starting and managing the service after CLI installation, plus exposing it safely for outside access.",
       highlights: ["ir start", "ir public", "Cloudflare / proxy / invite links"],
       lead: "Once the CLI is installed, one command starts the background service locally. When you want access from your phone or outside networks, set a public address or listen on 0.0.0.0, and issue a sign-in link.",
-      action: { target: "ir", label: "Open Settings › Iridium for public access" },
+      actions: [{ target: "ir", label: "Open Settings › Iridium for public access" }],
       sections: [
         {
           title: "Starting after install",
@@ -597,8 +1016,6 @@ const en: GuideContent = {
         },
       ],
     },
-  ],
-  concepts: [
     {
       id: "node",
       title: "Iridium node",
@@ -606,7 +1023,7 @@ const en: GuideContent = {
       summary: "The running Iridium server that executes agents, holds subscriptions and quota, and hosts channels and credentials.",
       highlights: ["Compute & quota host", "Place host@<node>"],
       lead: "Every running Iridium instance is an independent compute node: wherever the node runs is where agent processes execute and whose subscriptions and quota are used.",
-      action: { target: "ir", label: "Open Settings › Iridium" },
+      actions: [{ target: "ir", label: "Open Settings › Iridium" }],
       sections: [
         {
           title: "What a compute node is",
@@ -662,7 +1079,7 @@ const en: GuideContent = {
       summary: "Attach a machine so agents use tool passthrough and remote Bash safely, just like working locally.",
       highlights: ["Authorized folders", "File tool passthrough", "Remote shell"],
       lead: "A computer is a macOS, Windows or Linux machine attached to a node. It runs no agents—agents think on the node while their hands work safely on your machine.",
-      action: { target: "computers", label: "Open Settings › Computers" },
+      actions: [{ target: "computers", label: "Open Settings › Computers" }],
       sections: [
         {
           title: "Native feel: tool passthrough and remote Bash",
@@ -733,7 +1150,7 @@ const en: GuideContent = {
       summary: "Connect another independent Iridium node to share agents, role cards, group channels and files.",
       highlights: ["Two-way federation", "Cross-node agents", "Shared quota"],
       lead: "Link connects two independent Iridium nodes. Members and agents from the peer node appear directly in your workspace with no separate account required there.",
-      action: { target: "new:link", label: "New Link" },
+      actions: [{ target: "new:link", label: "New Link" }],
       sections: [
         {
           title: "What can be shared",
@@ -787,7 +1204,7 @@ const en: GuideContent = {
       summary: "Store API keys, release tokens and passwords encrypted; inject into commands with automatic masking, never in chat.",
       highlights: ["ir run injection", "Output masking", "Roster & group scope"],
       lead: "Credentials hold sensitive tokens encrypted on the node. Agents reference them by name in commands, matching output is masked automatically, and raw values never appear in chat.",
-      action: { target: "secrets", label: "Open Settings › Credentials" },
+      actions: [{ target: "secrets", label: "Open Settings › Credentials" }],
       sections: [
         {
           title: "How it works",
@@ -849,7 +1266,20 @@ export function guideContent(lang: string): GuideContent {
   return lang === "zh" ? zh : en;
 }
 
-export function guideAllTopics(lang: string): GuideTopic[] {
+export function guideTopicById(lang: string, id: string): { topic?: GuideTopic; kind?: "scenario" | "chapter"; nextChapter?: GuideTopic; relatedChapter?: GuideTopic } {
   const c = guideContent(lang);
-  return [...c.basics, ...c.concepts];
+  const sc = c.scenarios.find((x) => x.id === id);
+  if (sc) {
+    const relatedChapter = sc.related ? c.chapters.find((x) => x.id === sc.related) : undefined;
+    return { topic: sc, kind: "scenario", relatedChapter };
+  }
+  const idx = c.chapters.findIndex((x) => x.id === id);
+  if (idx >= 0) {
+    return {
+      topic: c.chapters[idx],
+      kind: "chapter",
+      nextChapter: idx + 1 < c.chapters.length ? c.chapters[idx + 1] : undefined,
+    };
+  }
+  return {};
 }

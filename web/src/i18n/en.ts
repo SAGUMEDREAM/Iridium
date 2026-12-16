@@ -1719,7 +1719,8 @@ export const en: Dict = {
   "computers.mine": "My computers",
   "computers.shared": "Shared with me",
   "guide.title": "Guide",
-  "guide.secConcepts": "Core concepts",
+  "guide.secWhat": "What is Iridium",
+  "guide.secHandbook": "Handbook chapters",
   "guide.secChoose": "Computer or Link?",
   "guide.dim": "Aspect",
   "guide.colComputer": "Computer",
@@ -1729,4 +1730,5 @@ export const en: Dict = {
   "guide.goNewLink": "New Link",
   "guide.goSecrets": "Credentials",
   "guide.nextChapter": "Next chapter",
+  "guide.relatedChapter": "Further reading",
 };

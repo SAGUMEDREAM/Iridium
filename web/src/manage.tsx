@@ -426,6 +426,7 @@ export function SettingsWindow({
     computers: !!me,
     createLink: bash,
     secrets: seesSecrets,
+    members: manages,
   };
   const openGuideTopic = (id: string) => {
     setBack(false);
