@@ -88,9 +88,15 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 			return
 		}
 		turningOff := (req.Enabled != nil && !*req.Enabled) || (req.Enabled == nil && req.ListenAll == nil && req.Origin == "")
-		if turningOff && viaPublic(callerOf(r)) {
-			s.forbid(w, r, errPublicOffThere)
-			return
+		if viaPublic(callerOf(r)) {
+			switch {
+			case turningOff:
+				s.forbid(w, r, errPublicOffThere)
+				return
+			case req.ListenAll != nil: // the way one came in may be the one let go (kumo #297)
+				s.forbid(w, r, errListenThere)
+				return
+			}
 		}
 		s.setPublic(w, r, req)
 	}))
@@ -260,7 +266,12 @@ func (s *Server) publicReader(h http.HandlerFunc) http.HandlerFunc {
 // errPublicOffThere: turning the public address off through itself cuts the one doing it off
 // (kumo #60: the button greyed there).
 var errPublicOffThere = &access.Denied{What: "turning the public address off", Need: access.NeedRule,
-	Rule: "not through the public address itself: from this machine or its own network"}
+	Rule: "not through the public address itself: from this machine"}
+
+// errListenThere: where the daemon listens is changed from this machine alone; through the
+// public address the way in may be the one let go (kumo #297).
+var errListenThere = &access.Denied{What: "changing where this Iridium listens", Need: access.NeedRule,
+	Rule: "not through the public address itself: from this machine"}
 
 // ownTermRule: what this Iridium's own web terminal does not do as the host (kumo #73, #76).
 const ownTermRule = "not from a terminal of this Iridium's own page: use a terminal outside it (ssh, this machine's own)"

@@ -544,7 +544,7 @@ func TestPublicChangedFrom(t *testing.T) {
 	for _, c := range []struct {
 		method string
 		body   any
-	}{{"DELETE", nil}, {"PUT", api.SetPublic{}}} {
+	}{{"DELETE", nil}, {"PUT", api.SetPublic{}}, {"PUT", api.SetPublic{ListenAll: new(bool)}}} {
 		if code := kumo.do(c.method, "/v1/internal/public", c.body, &e); code != 403 || !strings.Contains(e.Message, "public address itself") {
 			t.Fatalf("%s through the public address: %d %+v", c.method, code, e)
 		}

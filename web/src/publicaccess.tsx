@@ -151,6 +151,8 @@ export function PublicAccessView() {
 
   if (!st) return null;
   const enabled = !!st.enabled || !!st.origin;
+  // Through the public address: nothing that may cut this very way in (kumo #297).
+  const via = !!me?.viaPublic;
   const f = st.flow;
   const cfActive = st.method === "cloudflare" && !!st.origin;
   const cfFlow = f?.method === "cloudflare" && !cfActive;
@@ -202,7 +204,7 @@ export function PublicAccessView() {
             on={enabled}
             onChange={toggleEnabled}
             label={t("public.enable")}
-            disabled={working || (enabled && !!me?.viaPublic)}
+            disabled={working || (enabled && via)}
           />
         </div>
 
@@ -284,7 +286,7 @@ export function PublicAccessView() {
                 type="button"
                 role="radio"
                 aria-checked={active}
-                disabled={working}
+                disabled={working || via}
                 onClick={() => !active && void apply(() => api.publicSet({ origin: "", listenAll: opt.all }))}
                 className={cn(
                   "g-press flex flex-col items-start gap-1 rounded-lg border px-3 py-2.5 text-left transition-colors disabled:opacity-50",
@@ -313,7 +315,7 @@ export function PublicAccessView() {
                 label={t("public.removeTunnel")}
                 sure={t("public.confirmRemoveTunnel")}
                 run={() => void apply(api.publicOff)}
-                disabled={!!me?.viaPublic}
+                disabled={via}
               />
             </div>
           ) : cfFlow ? (
