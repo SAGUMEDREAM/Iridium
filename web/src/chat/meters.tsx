@@ -370,12 +370,18 @@ export function showCreditsInline(credits: QuotaCredits | undefined, windows: Qu
   return windows.some((w) => (w.group === "session" || w.group === "weekly") && Math.round(w.percent) >= 100);
 }
 
-/** Formats remaining credits (currency money for Claude spend/extra_usage, plain credits for Codex). */
-export function creditsText(c: QuotaCredits): string {
+/** Formats remaining credits without unit suffix (used in QuotaDetail where the row label already
+ *  says 剩余积分 / Credits); currency amounts still format with their symbol (e.g. $15.20). */
+export function creditsValue(c: QuotaCredits): string {
   if (c.currency) return money(c.currency, c.remaining);
   const rounded = Math.round(c.remaining * 100) / 100;
-  const n = Number.isInteger(rounded) ? rounded.toLocaleString() : rounded.toLocaleString(undefined, { maximumFractionDigits: 1 });
-  return t("quota.creditsUnit", { n });
+  return Number.isInteger(rounded) ? rounded.toLocaleString() : rounded.toLocaleString(undefined, { maximumFractionDigits: 1 });
+}
+
+/** Formats remaining credits with unit for inline display beside quota bars. */
+export function creditsText(c: QuotaCredits): string {
+  if (c.currency) return money(c.currency, c.remaining);
+  return t("quota.creditsUnit", { n: creditsValue(c) });
 }
 
 export function QuotaDetail({ q, windows, live, session, toUsage }: { q: AgentQuota; windows: QuotaWindow[]; live?: boolean; session?: string; toUsage?: () => void }) {
@@ -400,7 +406,7 @@ export function QuotaDetail({ q, windows, live, session, toUsage }: { q: AgentQu
           {credits && (
             <li className="flex items-baseline justify-between gap-3 text-sm">
               <span className="min-w-0 truncate text-ink-2">{t("quota.credits")}</span>
-              <span className="text-base font-semibold tabular-nums">{creditsText(credits)}</span>
+              <span className="text-ink tabular-nums">{creditsValue(credits)}</span>
             </li>
           )}
         </ul>
