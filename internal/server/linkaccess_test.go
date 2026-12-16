@@ -77,7 +77,7 @@ func TestLinkScopeChanges(t *testing.T) {
 		t.Fatal("old agent offer retained")
 	}
 
-	g, err := a.s.st.CreateWorkspace("later", a.work+"/new")
+	g, err := a.s.st.AddWorkspace("later", a.work+"/new")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestPeerChannelAudience(t *testing.T) {
 	pairBoth(t, b, a)
 	node := a.s.self
 	room := a.create(200, "web", api.NewSession{Cwd: atHost(a.work)})
-	group, err := a.s.st.CreateWorkspace("shared", a.work+"/shared")
+	group, err := a.s.st.AddWorkspace("shared", a.work+"/shared")
 	if err != nil {
 		t.Fatal(err)
 	}

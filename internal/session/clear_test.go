@@ -15,7 +15,7 @@ import (
 func TestClear(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, nil)
-	ws, err := r.store.CreateWorkspace("w", r.cwd)
+	ws, err := r.store.AddWorkspace("w", r.cwd)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestClear(t *testing.T) {
 func TestClearedInside(t *testing.T) {
 	t.Parallel()
 	r, _ := clearRig(t, 20*time.Millisecond)
-	ws, err := r.store.CreateWorkspace("w", r.cwd)
+	ws, err := r.store.AddWorkspace("w", r.cwd)
 	if err != nil {
 		t.Fatal(err)
 	}

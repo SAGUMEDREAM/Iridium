@@ -126,13 +126,13 @@ func (s *Server) terminalName(id string) string {
 // secretRights: what c may do with credential name (docs/access.md): the host's own entry uses
 // and manages every one (its agents use them); otherwise its roster says, the turn's login for an
 // agent: Master and admin rows manage, any row uses, "<node>/*" for every person here.
-// An agent never manages.
+// An agent manages as its turn's person (inPerson).
 func (s *Server) secretRights(c caller, name string) (use, manage bool) {
 	if c.Host() {
-		return true, !c.byAgent()
+		return true, s.inPerson(c)
 	}
 	a := s.can(c.Identity, store.SecretMachine(name))
-	return a.Bash, a.Admin && !c.byAgent()
+	return a.Bash, a.Admin && s.inPerson(c)
 }
 
 // secretMaster is who becomes the Master of a credential c stores first: c's login, any login of
@@ -259,7 +259,7 @@ func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 	// composer's 存, chat/savesecret.tsx, too). One there: who manages it.
 	_, manage := s.secretRights(c, name)
 	switch {
-	case c.byAgent() || !c.Host() && !c.Web():
+	case !s.inPerson(c) || !c.Host() && !c.Web():
 		s.forbid(w, r, errHostSecrets)
 		return
 	case exists && !manage:
@@ -336,7 +336,7 @@ func (s *Server) replySecret(w http.ResponseWriter, r *http.Request, c caller, n
 // deleteSecret: a person who manages it (secretRights), with its uses and roster.
 func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
 	c, name := callerOf(r), r.PathValue("name")
-	if c.byAgent() || !c.Host() && !c.Web() {
+	if !s.inPerson(c) || !c.Host() && !c.Web() {
 		s.forbid(w, r, errSecretManage)
 		return
 	}

@@ -151,9 +151,6 @@ type Index struct {
 	termPIDs func() map[int]string
 	onCLI    func([]CLI)
 
-	flatMu sync.Mutex
-	flat   map[string]bool // the folders of groups split (SplitWorkspace), as rootsOf last read them
-
 	sinceOnce sync.Once
 	since     int64 // when Iridium began watching (ms)
 

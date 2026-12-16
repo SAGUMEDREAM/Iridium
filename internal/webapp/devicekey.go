@@ -155,8 +155,10 @@ func (w *Web) apiRenew(rw http.ResponseWriter, r *http.Request, key string) {
 	c, ok := w.challenges[req.Nonce]
 	delete(w.challenges, req.Nonce) // one use, whatever comes of it
 	s, found := w.st.sessions[req.Device]
-	if !ok || c.device != req.Device || !now.Before(c.expires) || !found || len(s.PubKey) == 0 ||
-		!verifyProof(s.PubKey, proofMessage(w.origin, req.Device, req.Nonce), sig) {
+	reqOrigin := r.Header.Get("Origin")
+	proofOK := len(s.PubKey) > 0 && ((w.origin != "" && verifyProof(s.PubKey, proofMessage(w.origin, req.Device, req.Nonce), sig)) ||
+		(reqOrigin != "" && verifyProof(s.PubKey, proofMessage(reqOrigin, req.Device, req.Nonce), sig)))
+	if !ok || c.device != req.Device || !now.Before(c.expires) || !found || !proofOK {
 		w.mu.Unlock()
 		w.failed(rw, key, "device proof", http.StatusForbidden, "bad_proof", nil)
 		return
@@ -177,7 +179,7 @@ func (w *Web) apiRenew(rw http.ResponseWriter, r *http.Request, key string) {
 			writeJSON(rw, http.StatusInternalServerError, apiError{"internal"})
 			return
 		}
-		w.setCookie(rw, token, s, now)
+		w.setCookie(rw, r, token, s, now)
 		writeJSON(rw, http.StatusOK, renewReply{OK: true, Device: s.ID, Until: s.CookieUntil.UnixMilli(), Name: info.Name})
 		return
 	}
@@ -232,7 +234,7 @@ func (w *Web) apiRenew(rw http.ResponseWriter, r *http.Request, key string) {
 	if w.cfg.OnPasskey != nil {
 		w.cfg.OnPasskey(s.Login)
 	}
-	w.setCookie(rw, token, s, now)
+	w.setCookie(rw, r, token, s, now)
 	writeJSON(rw, http.StatusOK, renewReply{OK: true, Device: s.ID, Until: s.CookieUntil.UnixMilli(), Name: info.Name})
 }
 
@@ -276,6 +278,6 @@ func (w *Web) apiBindKey(rw http.ResponseWriter, r *http.Request, key string) {
 	}
 	w.cancel(func(f *inFlight) bool { return f.session == s.ID && f.until.After(s.CookieUntil) })
 	w.log.Info("webapp: device bound its key", "endpoint", s.Login, "device", s.ID, "client", key)
-	w.setCookie(rw, token, s, now)
+	w.setCookie(rw, r, token, s, now)
 	writeJSON(rw, http.StatusOK, renewReply{OK: true, Device: s.ID, Until: s.CookieUntil.UnixMilli()})
 }

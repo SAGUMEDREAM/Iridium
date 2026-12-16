@@ -94,11 +94,11 @@ export function atSections(d: AtData, q: string): AtSection[] {
   const latest = new Map<number, number>();
   for (const s of d.list) if (s.workspace) latest.set(s.workspace, Math.max(latest.get(s.workspace) ?? 0, s.updatedAt));
   const local = d.workspaces
-    .filter((w) => w.id && !remotePath(w.path))
+    .filter((w) => w.id && w.path && !remotePath(w.path))
     .sort((a, b) => (latest.get(b.id) ?? 0) - (latest.get(a.id) ?? 0))
-    .map((w) => ({ p: { path: w.path, name: w.name }, hint: tilde(w.path) }));
+    .map((w) => ({ id: w.id, p: { path: w.path, name: w.name }, hint: tilde(w.path) }));
   const here = rankPlaces(local, q);
-  if (here.length) out.push({ key: "local", head: { kind: "local" }, rows: here.map((x): AtRow => ({ key: `p::${x.p.path}`, kind: "place", ...x })) });
+  if (here.length) out.push({ key: "local", head: { kind: "local" }, rows: here.map(({ id, ...x }): AtRow => ({ key: `p::${id}`, kind: "place", ...x })) });
   const shown = listedRemote(d.list, d.workspaces);
   for (const m of d.machines) {
     const pre = `${m.id}:`;

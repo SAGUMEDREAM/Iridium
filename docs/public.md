@@ -1,24 +1,24 @@
 # 公网访问
 
-把这台电脑的 Iridium 开到公网，手机在外面也能用（otae-c，2026-11-30 定，取代 `plan.md`“Cloudflare 一键上公网”的流程）。开通和关闭只在 `ir public` 和 API；网页的设置里只读（kumo，2026-12-07），桌面应用只跳过去看。登录照旧是 Passkey（`docs/web.md`）。
+让外面的浏览器用上这台电脑的 Iridium。两件事分开设（kumo #158、#165，2026-12-16）：
 
-每台电脑都能各开一个：本机开着公网的同时，也能接入别处的 Iridium，不冲突。
+- **外部访问**（`public.enabled`）：开着时，不是本机窗口的请求都要登录，登录用签发链接（`ir invite`）。任何 Host，HTTP 或 HTTPS，IP 或域名：`http://IP:端口`（frp TCP、局域网、云主机）、反代、隧道都行。关着时只有本机（和局域网直连，见“本机窗口”）。
+- **监听**（`listen`）：`127.0.0.1:<端口>`（默认）给本机的隧道和反代用（Cloudflare Tunnel、本机 frpc、Nginx/Caddy、Tailscale Serve）；`0.0.0.0:<端口>` 给公网 IP 直连、局域网、别的机器上的反代。改了当场换监听，不重启。
 
-## 方式
+公网地址（`public.origin`）可填可不填：填了，签发链接带上它；是 `https://` 域名（或回环名）时还能绑 Passkey（`docs/web.md`），Passkey 只是另一种登录方式，不是门槛。没填时签发链接是 `/_ir/join#…`，登录页认这种写法。只有 `origin` 的配置算开着。
 
-| 方式 | 要什么 | Iridium 做什么 |
-|---|---|---|
-| Cloudflare | 一个托管在 Cloudflare 上的域名 | 下载 cloudflared、浏览器授权、建隧道和 DNS、跑隧道 |
-| 自定义域名 | 已经能从外网到这台电脑的 HTTPS 地址（反代、Tailscale Funnel 等） | 只做外网检查 |
+每台电脑都能各开一个：本机开着外部访问的同时，也能接入别处的 Iridium，不冲突。
+
+## Cloudflare 隧道
+
+没有公网 IP 时可选。Iridium 下载 cloudflared、浏览器授权、建隧道和 DNS、跑隧道，完成后把隧道的 `https://` 地址设为公网地址并开启外部访问。隧道转到 `127.0.0.1`，不用切 `0.0.0.0`。
 
 - 地址必须固定：Passkey 绑在域名上，换了地址全部作废。所以不用 trycloudflare 这类临时地址。
-- 不做：项目方代发子域名（要运营服务、防滥用）；单独一种 Tailscale 方式。Funnel 自己开好（`tailscale funnel 7810`），把 `…ts.net` 地址填进“自定义域名”就行。
+- 不做：项目方代发子域名（要运营服务、防滥用）。
 
 ## 步骤
 
 步骤由 Iridium 记着，做到哪一步记到哪一步：中途离开（关页面、Ctrl+C、换个入口）再回来，从断的那一步接着做。哪一步出错就停在哪一步，重试只重做这一步。
-
-Cloudflare：
 
 1. **cloudflared**：没有就从 GitHub 下最新版，校验后放进状态目录。显示版本，下载中写“下载中 37%”。
 2. **授权**：`cloudflared tunnel login`，在浏览器里选域名。自动打开浏览器，链接同时给出（可复制、再开；远程 ssh 时在自己电脑上开）。完成后显示域名。
@@ -26,11 +26,9 @@ Cloudflare：
 4. **隧道**：建隧道 `iridium-<机器名>`、加 DNS 记录，由 Iridium 跑起来（见“隧道”），连上后写“已连接”。
 5. **外网检查**（见下）。
 
-自定义域名：先给出本机地址 `http://127.0.0.1:<端口>`（反代、Funnel 要指向它，可复制），填公网地址，然后外网检查。
-
 ### 外网检查
 
-两种方式共用。从外网请求 `<地址>/_ir/health?probe=<随机串>`，三关都过才算通：
+只在 Cloudflare 隧道的步骤里做。从外网请求 `<地址>/_ir/health?probe=<随机串>`，三关都过才算通：
 
 - **能到**，而且是 HTTPS。不通写原因：超时、不可达 502、不是 HTTPS。
 - **是这台 Iridium**：回答里带着这次的随机串。否则“不是这台 Iridium”。
@@ -43,67 +41,53 @@ Cloudflare：
 
 ## 网页
 
-设置 › Iridium 里一行“公网访问”，只给管理这台 Iridium 的登录看，只读（kumo，2026-12-07：放前端上基本没有用，而且容易手贱）：关着写“关”；开通中写“开启中”；开着写方式（Cloudflare、自定义域名）、状态（运行中、已断开）和一个复制地址的键，地址本身不写出来。网页上不能开、不能关，不给步骤。
+设置 › Iridium › 公网访问，给本机 Master 和 `Admin[Bash]` 看、改：
 
-- 不放邀请：开通后成员组末尾的“邀请”一行就出现了（它只在有公网地址时有），邀请用它。
+- “启用外部访问”开关；开着时一栏可选的公网地址（`http://IP:端口` 或 `https://域名`）、复制键，能绑时一行 Passkey。
+- 本机监听：仅本机（127.0.0.1）/ 所有网卡（0.0.0.0）两张卡片，写着当前地址。
+- Cloudflare 隧道：没开时一行入口，开通中显示步骤，开着时状态和“停用隧道”。
+- 经公网地址来的，关闭（开关、停用隧道）和切监听都不能做（kumo #60、#297，按钮置灰）：可能断掉自己进来的这条路。
+- 开着时成员组末尾有“邀请”一行。
 
 ## 桌面应用
 
-应用“设置 › 此电脑”的“公网访问”一行只是状态和跳转：开着显示地址和复制键；地球键点了主窗口切到本机的网页（同点“此电脑”那一行），打开设置（`#/settings/ir`，公网访问在 Iridium 那一组；旧的 `#/manage/public` 也到这里）。“在左侧栏显示此电脑”关着也照样切过去。这一页不再自己跑流程，下面授权链接、邀请、出错那几行去掉。
+应用“设置 › 此电脑”的“公网访问”一行只是状态和跳转：开着显示地址和复制键；地球键点了主窗口切到本机的网页，打开设置（`#/settings/ir`）。
 
 ## 命令行
 
 ```
-ir public                                  # 关着：问方式，按步骤走；开着：地址、方式、状态，和一次性本机链接
+ir public                                # 开着：状态和一次性本机链接；关着：问方式
+ir public on [--origin <地址>] [--listen-all]
+ir public listen local|all               # 127.0.0.1 或 0.0.0.0
+ir public url <地址>                     # 开启并设公网地址（没写协议按 https）
 ir public cloudflare [--host ir.example.com]
-ir public url https://ir.example.com
-ir public off
+ir public off                            # 关闭外部访问；有 Cloudflare 隧道时连隧道一起删
 ```
 
-- `ir public -h` 打印用法、步骤和例子（各管理命令都有 `-h`，不会当成参数）。
-- 不带参数是交互的；带了参数不问，直接走。和 API 走同一套步骤、同一份状态：一边做到一半，另一边接着做。
-- 终端里每一步同一行原地更新；不是终端时每步打一行。
-- 出错停在那一步，退出码非 0；再跑一次接着做。
-- 最后打地址和一行 `邀请  ir invite`，不在流程里生成邀请。
-- 开着时，本人跑（不是 agent）还打一行“本机”：本机浏览器用的一次性链接（2 分钟、一次），见“本机窗口”。
-
-```
-$ ir public
-方式
-  1  Cloudflare        Cloudflare 上的域名
-  2  自定义域名        转到本机的 HTTPS 地址（反向代理等）
-     没有域名：Tailscale 的 tailscale serve（组网内）或 funnel（公网）给出 ts.net 地址，选 2
-选择 [1]:
-✓ cloudflared   2026.11.0
-✓ 授权          example.com
-子域名 [ir]:
-✗ 子域名        ir.example.com 已有 DNS 记录
-子域名 [ir]: ir2
-✓ 子域名        ir2.example.com
-✓ 隧道          已连接
-✓ 外网检查
-公网访问  https://ir2.example.com
-邀请      ir invite
-```
-
-- 谁能跑：开、关、换方式只有本机 Master 和 `Admin[Bash]` 本人，在终端里（agent 不能代跑）或经 API，经公网地址来的也行；只有关闭不能经公网地址本身做（kumo #60）。看状态（开着时的 `ir public`）他们回合里的 agent 也能；其他人和应用不能。
-- 这台 Iridium 自己网页里的终端只能看，不能开、关、换方式（kumo #73）：`ir` 把 `IRIDIUM_TERM` 放进请求头 `X-Iridium-Term`，它是这台的终端就拒绝，换到外面的终端（ssh、本机自己的）去做。指向别的 Iridium 的 `ir` 不受影响。
+- `ir public on` 不带 `--origin` 时公网地址不变。
+- 不带参数、关着时问方式：1 开启外部访问，2 Cloudflare 隧道，3 填公网地址并开启。
+- 打印：外部访问（开、关）、监听地址（仅本机、所有网卡）、公网地址、隧道状态；开着时一行 `签发  ir invite`。
+- 开着时，本人跑 `ir public`（不是 agent）还打一行“本机”：本机浏览器用的一次性链接（2 分钟、一次），见“本机窗口”。
+- Cloudflare 隧道的步骤：终端里每一步同一行原地更新，出错停在那一步，退出码非 0，再跑一次接着做。
+- 谁能跑：开、关、改监听只有本机 Master 和 `Admin[Bash]` 本人，在终端里（agent 不能代跑）或经 API，经公网地址来的也行；只有关闭和切监听不能经公网地址本身做（kumo #60、#297）。看状态他们回合里的 agent 也能。
+- 这台 Iridium 自己网页里的终端只能看（kumo #73）：`ir` 把 `IRIDIUM_TERM` 放进请求头 `X-Iridium-Term`，它是这台的终端就拒绝。
 
 ## 本机窗口
 
-开了公网地址，本机的窗口照旧不用登录（otae-c，2026-11-30）：Host 是回环名或本机的这个地址、来源是同一地址、没有转发头的请求，就是本机自己。以前要 `public.localWindow` 这个开关，只有桌面应用开公网时写；用 `ir public` 开的没有它，窗口报 `bad_host`，重启后“此电脑”换成公网地址、没登录，像是不见了。现在规则一直生效，这个字段不再读。
+开着外部访问，本机的窗口照旧不用登录：Host 是回环名、本机地址或私网地址，来源同样，没有转发头，**并且**带着本机 cookie `ir_local`。
 
-- 桌面应用“此电脑”永远是 `http://127.0.0.1:<端口>`（`listen` 是具体地址就用那个地址）。以前换成了公网地址的，启动时换回来；列表里另有一项同一地址的，去掉（移除一项时会连同本机一起删）。
-- 地址和头只是必要条件（otae-c，2026-12-01）：还要本机 cookie `ir_local`。不加转发头、保留 Host 的转发器（socat、`ssh -R`、TCP 模式的 frp、没开 `forwardfor` 的 HAProxy、`proxy_set_header Host $host` 又不加 `X-Forwarded-For` 的 nginx）后面，外网的人写 `Host: 127.0.0.1` 就和本机一样，只凭地址会被当成本机、绕过 Passkey。
-- cookie 的值是状态目录里 `local-window` 文件的密钥（0600，没有就生成）。桌面应用经本机 socket 拿（`POST /v1/internal/public/local`，只给主机自己的 `ir`，agent 不行），在建页面前设好。本机的浏览器（包括 `ssh -L` 过来的）：在这台电脑上运行 `ir public`，打开它打印的“本机”链接（`/_ir/local?code=…`，2 分钟内、只能用一次；错的、用过的、过期的一律 403，不说是哪种），换到 cookie。Passkey 在回环地址上用不了（它只认公网地址），所以只有这条路。
-- 开公网地址时不换密钥：它只给过本机的人（socket、socket 给的码），带不进没当过主机的人；换了反而让正在开公网的桌面窗口掉线。删掉这个文件（下次打开网页层时）就换。
-- 没开公网地址（只本机模式）照旧不要 cookie：回环上的就是本机。在这种模式前面自己接转发器，外网的人就是本机，这是用户自己的事；要从外网用就开公网地址。
-- 外网检查还会挡住这种转发器（见“外网检查”）。
-- `listen` 设成局域网或 Tailscale 地址时，同理：从本机自己的这个地址来的才算本机，局域网里别的机器不算。
+- 只凭地址和头不够（otae-c，2026-12-01）：不加转发头、保留 Host 的转发器（TCP 模式的 frp、socat、`ssh -R`、没开 `forwardfor` 的 HAProxy）后面，外网的人写 `Host: 127.0.0.1` 就和本机一样，而这种转发器正是外部访问的常见用法。
+- 没有 cookie 的，和外面的人一样到登录页。局域网、Tailscale 里别的机器也是：开着外部访问时它们用签发链接登录（kumo #158）。
+- cookie 的值是状态目录里 `local-window` 文件的密钥（0600，没有就生成）。怎么拿到：
+  - 桌面应用经本机 socket 拿（`POST /v1/internal/public/local`，只给主机自己的 `ir`，agent 不行），在建页面前设好。“此电脑”永远是 `http://127.0.0.1:<端口>`。
+  - 外部访问关着时，本机窗口（回环名或本机地址，不含局域网别的机器）访问时顺带拿到：那时它本来就是主机，这样从网页上开启外部访问后不掉线。
+  - 别的本机浏览器（包括 `ssh -L` 过来的）：在这台电脑上运行 `ir public`，打开它打印的“本机”链接（`/_ir/local?code=…`，2 分钟内、只能用一次；错的、用过的、过期的一律 403）。
+- 开启外部访问时不换密钥：带不进没当过主机的人；换了反而让正在开启的窗口掉线。删掉这个文件（下次打开网页层时）就换。
+- 外部访问关着时不要 cookie：回环、本机地址、局域网直连（没有转发头的私网地址之间）都是本机。在这种模式前面自己接转发器，外网的人就是本机，这是用户自己的事；要从外网用就开外部访问。
 
 ## 关闭
 
-停隧道、删隧道和它的 DNS 记录（Cloudflare）、清 `public.origin`。自定义域名只清 `public.origin`，反代那边不动。
+关外部访问、清 `public.origin`；有 Cloudflare 隧道时停隧道、删隧道和它的 DNS 记录。监听不变。
 
 ## 隧道
 
@@ -145,8 +129,8 @@ cloudflared 由 Iridium 跑，不再装成单独的系统服务（以前 Mac 是
 
 步骤在守护进程里跑（`public.Flow`），记在状态目录的 `cloudflared/flow.json`；页面关了照样往下走，停在出错或要回答的那一步。
 
-- `GET /v1/internal/public`：`PublicState`，加了方式（`method`）、隧道在不在跑（`tunnel`）、步骤（`flow`：每一步 `key`、`state`（wait、run、ask、done、fail）、`note`；授权链接 `link`；问子域名时 `ask` 和 `domain`；自定义域名时本机地址 `local`）。事件里的 `public` 是同一份，只给本机 Master 和 `Admin[Bash]`。他们回合里的 agent 可读（`GET`）。
+- `GET /v1/internal/public`：`PublicState`：`enabled`、`origin`、`listen`、`listenAll`、`canPasskey`，加了方式（`method`）、隧道在不在跑（`tunnel`）、步骤（`flow`：每一步 `key`、`state`（wait、run、ask、done、fail）、`note`；授权链接 `link`；问子域名时 `ask` 和 `domain`；自定义域名时本机地址 `local`）。事件里的 `public` 是同一份，只给本机 Master 和 `Admin[Bash]`。他们回合里的 agent 可读（`GET`）。
 - `POST /v1/internal/public/local`：本机窗口的入口（一次性链接和本机 cookie），只限主机自己的 `ir`（socket，本人），非访客的网页登录也不行：经网络要本机 cookie 就又是那个洞。`GET /_ir/local?code=` 换 cookie，只在本机地址、没有转发头时答。
-- `POST /v1/internal/public/flow {method, host?|url?}`：开始或接着做；`POST …/flow/answer {host}`：回答子域名；`POST …/flow/retry`：从停下的那一步接着做；`DELETE /v1/internal/public`：关闭；`PUT /v1/internal/public {origin}`、`POST …/tunnel` 同。只有本机 Master 和 `Admin[Bash]` 本人，哪里来的都行；关闭（`DELETE`、`PUT` 空地址）不能经公网地址本身，`Me.viaPublic` 告诉网页这次请求是不是经公网地址来的（按钮置灰）。这台网页终端里的 `ir` 都不行。
+- `POST /v1/internal/public/flow {method, host?|url?}`：开始或接着做；`POST …/flow/answer {host}`：回答子域名；`POST …/flow/retry`：从停下的那一步接着做；`DELETE /v1/internal/public`：关闭；`PUT /v1/internal/public {enabled?, origin, listenAll?}`：开关外部访问、设公网地址、切监听（只给 `listenAll` 时只切监听；不给 `enabled` 时按 `origin` 是否为空）；`POST …/tunnel` 同。只有本机 Master 和 `Admin[Bash]` 本人，哪里来的都行；关闭（`DELETE`、`PUT` 关）不能经公网地址本身，`Me.viaPublic` 告诉网页这次请求是不是经公网地址来的（按钮置灰）。这台网页终端里的 `ir` 都不行。
 - 外网检查：`/_ir/health?probe=<随机串>`，检查进行中这个串有效，不管 Host 都回答 `{ok, probe, outside}`；`outside` 为否（回环或本机地址、没有转发头）就不通过。
 - 子域名撞名：用授权时拿到的令牌查 Cloudflare 的 DNS 记录，指向本机这条隧道的复用，别的不动、再问名字。关闭时删的也只是指向这条隧道的那条记录。

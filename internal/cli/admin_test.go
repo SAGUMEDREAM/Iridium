@@ -166,8 +166,8 @@ func TestAdmin(t *testing.T) {
 
 	// Invites need a public origin; then a person gets the link and an agent does not: its asks a
 	// person, and --wait hears only how it went.
-	if code, _, errs := apiAs(agent, "POST", "internal/invites", "name=pad"); code != 1 || !strings.Contains(errs, "public origin") {
-		t.Fatalf("invite without an origin: %d %q", code, errs)
+	if code, _, errs := apiAs(agent, "POST", "internal/invites", "name=pad"); code != 1 || !strings.Contains(errs, "ir public") {
+		t.Fatalf("invite without external access: %d %q", code, errs)
 	}
 	if _, err := person.call("PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil); err != nil {
 		t.Fatal(err)
@@ -247,20 +247,25 @@ func TestAdmin(t *testing.T) {
 		}
 	}
 
-	// ir public: looking is anyone's; turning it on or off a person's, at a terminal. A person's
-	// also gets this machine's one-time link; an agent's not.
+	// ir public: looking is anyone's; turning it on or off the daemon decides (an agent as its
+	// turn's person; this one's turn is not known); choosing how, at a terminal. A person's also
+	// gets this machine's one-time link; an agent's not.
 	for _, e := range []adminEnv{agent, func() adminEnv { p := person; p.tty = false; return p }()} {
 		code, out, _ := runAs(e, "public")
-		if code != 0 || !strings.Contains(out, "地址  https://ir.example.com") {
+		if code != 0 || !strings.Contains(out, "地址      https://ir.example.com") {
 			t.Fatalf("public's state without a terminal: %d %q", code, out)
 		}
 		if strings.Contains(out, "/_ir/local?code=") == e.agent {
 			t.Fatalf("this machine's link (agent %v): %q", e.agent, out)
 		}
-		for _, args := range [][]string{{"public", "off"}, {"public", "url", "https://x.example"}, {"public", "cloudflare"}} {
-			if code, _, errs := runAs(e, args...); code != 2 || !strings.Contains(errs, "终端") {
-				t.Fatalf("%v without a terminal: %d %q", args, code, errs)
+		if e.agent {
+			for _, args := range [][]string{{"public", "off"}, {"public", "url", "https://x.example"}, {"public", "cloudflare"}} {
+				if code, _, errs := runAs(e, args...); code != 1 || !strings.Contains(errs, "in person") {
+					t.Fatalf("%v by an agent of no known turn: %d %q", args, code, errs)
+				}
 			}
+		} else if code, out, errs := runAs(e, "public", "listen", "local"); code != 0 || !strings.Contains(out, "仅本机") {
+			t.Fatalf("public listen without a terminal: %d %q %q", code, out, errs)
 		}
 	}
 	// What the daemon's steps work with: Iridium's own directories.

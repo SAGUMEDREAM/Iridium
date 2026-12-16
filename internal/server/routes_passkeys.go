@@ -54,7 +54,7 @@ func (s *Server) passkeyLogin(h func(w http.ResponseWriter, r *http.Request, log
 		if !ok {
 			return
 		}
-		if c.byAgent() || !(s.manager(c) || (c.Web() && c.Login == info.ID)) {
+		if !s.inPerson(c) || !(s.manager(c) || (c.Web() && c.Login == info.ID)) {
 			s.forbid(w, r, errPasskeys)
 			return
 		}

@@ -157,11 +157,11 @@ func TestLinkRemoteGuildEvents(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), startWith(t, withStartedDiscover(t))
 	_, node := pairBoth(t, a, b)
-	g, err := a.s.st.CreateWorkspace("g", a.work+"/g")
+	g, err := a.s.st.AddWorkspace("g", a.work+"/g")
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := a.s.st.CreateWorkspace("h", a.work+"/h")
+	h, err := a.s.st.AddWorkspace("h", a.work+"/h")
 	if err != nil {
 		t.Fatal(err)
 	}

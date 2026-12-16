@@ -197,7 +197,7 @@ func TestLinkRemoteChannelCreate(t *testing.T) {
 	if code := b.sat("web", "channel.create", map[string]any{"guild_id": guild, "_data": map[string]any{"cwd": atHost(a.work)}}, nil); code < 400 {
 		t.Fatalf("a channel in another folder from B: %d", code)
 	}
-	h, err := a.s.st.CreateWorkspace("h", a.work+"/h")
+	h, err := a.s.st.AddWorkspace("h", a.work+"/h")
 	if err != nil {
 		t.Fatal(err)
 	}

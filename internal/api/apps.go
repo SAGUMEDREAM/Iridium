@@ -716,9 +716,13 @@ type Pending struct {
 	Need Need `json:"need"`
 }
 
-// SetPublic sets public.origin ("" turns the public way in off). The gate restarts with it.
+// SetPublic configures external access (login gate + optional origin) and/or TCP listen scope
+// (127.0.0.1 vs 0.0.0.0). When Enabled and ListenAll are both nil, Origin alone toggles external
+// access for backwards compatibility ("" turns it off).
 type SetPublic struct {
-	Origin string `json:"origin"`
+	Origin    string `json:"origin"`
+	Enabled   *bool  `json:"enabled,omitempty"`
+	ListenAll *bool  `json:"listenAll,omitempty"`
 }
 
 // LocalWindow answers POST /v1/internal/public/local (the host's own ir on the socket): the way in
@@ -736,8 +740,16 @@ type LocalWindow struct {
 
 // PublicState is GET /v1/internal/public.
 type PublicState struct {
-	Origin   string `json:"origin,omitempty"`
-	Passkeys bool   `json:"passkeys"` // some login of this node has a passkey
+	// Enabled reports whether external access (issued-link login gate) is on.
+	Enabled bool   `json:"enabled"`
+	Origin  string `json:"origin,omitempty"`
+	// Listen is the current TCP listen address (e.g. "127.0.0.1:7810" or "0.0.0.0:7810").
+	Listen string `json:"listen,omitempty"`
+	// ListenAll reports whether Listen binds all interfaces (0.0.0.0 / :: / "").
+	ListenAll bool `json:"listenAll,omitempty"`
+	// CanPasskey reports whether Origin supports WebAuthn Passkeys (https:// domain or localhost).
+	CanPasskey bool `json:"canPasskey,omitempty"`
+	Passkeys   bool `json:"passkeys"` // some login of this node has a passkey
 	// Method is how the public address is had: "cloudflare" or "url"; "" when off.
 	Method string `json:"method,omitempty"`
 	// Tunnel: Iridium's Cloudflare tunnel runs (Method cloudflare).

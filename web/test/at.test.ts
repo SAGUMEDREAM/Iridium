@@ -73,6 +73,19 @@ describe("the @ list", () => {
       ["Bench", "C:/Code/Bench", "C:\\Code\\Bench"],
     ]);
   });
+  test("local places omit unbound groups and give unique keys to sibling groups on the same path", () => {
+    const shared: Workspace[] = [
+      { id: 10, name: "unbound", path: "" },
+      { id: 11, name: "frontend", path: "/home/k/repo" },
+      { id: 12, name: "release", path: "/home/k/repo" },
+    ] as Workspace[];
+    const out = atSections({ list: [], here: "", workspaces: shared, machines: [] }, "");
+    expect(out).toHaveLength(1);
+    expect(out[0]!.rows.map((r) => [r.key, r.kind === "place" ? r.p.name : ""])).toEqual([
+      ["p::11", "frontend"],
+      ["p::12", "release"],
+    ]);
+  });
   test("a typed path", () => {
     expect(atPath("/home/ot", [win])).toEqual({ dir: "/home", part: "ot" });
     expect(atPath("/", [win])).toEqual({ dir: "/", part: "" });

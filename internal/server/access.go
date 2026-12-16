@@ -213,9 +213,10 @@ func (s *Server) openGate() error {
 	return err
 }
 
-// newWeb opens the web layer for origin ("" is off: this machine only) over the store.
-func (s *Server) newWeb(origin string) (*webapp.Web, error) {
+// newWeb opens the web layer for enabled/origin over the store.
+func (s *Server) newWeb(enabled bool, origin string) (*webapp.Web, error) {
 	return webapp.New(webapp.Config{
+		Public:       enabled,
 		PublicOrigin: origin,
 		Core:         s.g,
 		Token:        s.webToken,

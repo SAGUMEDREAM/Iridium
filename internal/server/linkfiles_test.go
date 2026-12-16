@@ -38,11 +38,11 @@ func TestLinkFolders(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	gid, err := a.s.st.CreateWorkspace("g", g)
+	gid, err := a.s.st.AddWorkspace("g", g)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.s.st.CreateWorkspace("h", h); err != nil {
+	if _, err := a.s.st.AddWorkspace("h", h); err != nil {
 		t.Fatal(err)
 	}
 	node, ok := b.s.gate().Endpoint(rm.App)
@@ -178,7 +178,7 @@ func TestLinkComputerFolders(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	gid, err := a.s.st.CreateWorkspace("boxed", place.Key(place.Place{App: g.id, Path: filepath.ToSlash(proj)}))
+	gid, err := a.s.st.AddWorkspace("boxed", place.Key(place.Place{App: g.id, Path: filepath.ToSlash(proj)}))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -621,9 +621,10 @@ async function startAdd(then) {
 function inviteUrl(v) {
   v = v.trim();
   if (/^[A-Za-z0-9_-]{20,}$/.test(v)) return location.origin + '/_ir/join#' + v;
+  if (v.startsWith('/_ir/join#') && v.length > 10) return location.origin + v;
   let u;
   try { u = new URL(v); } catch { return null; }
-  // https, or this page's own origin (a page on http://localhost).
+  // https, or this page's own origin (a page on http://localhost or http://IP:port).
   if (!(u.protocol === 'https:' || u.origin === location.origin)) return null;
   if (u.pathname !== '/_ir/join' || u.hash.length < 2) return null;
   return u.href;
@@ -661,16 +662,17 @@ function linkField() {
 function showLogin(s, then) {
   view('login');
   clearTimeout(addTimer);
+  const canAdd = !!(window.crypto && crypto.subtle);
   $('login').hidden = !s.passkey;
   $('setup').hidden = !s.setup;
   $('pick').hidden = !!s.setup;
-  $('add-open').hidden = false;
+  $('add-open').hidden = !canAdd;
   $('link-form').hidden = false;
-  $('add').hidden = false;
+  $('add').hidden = !canAdd;
   showAdd(false);
   linkField();
   $('login').onclick = () => busy($('login'), () => login(then));
-  if (!s.setup && !added) askAdd().then((a) => { if (!a.error) (added = a), drawAdd(a); }, () => {});
+  if (canAdd && !s.setup && !added) askAdd().then((a) => { if (!a.error) (added = a), drawAdd(a); }, () => {});
   $('add-open').onclick = () => {
     status('');
     if (added) drawAdd(added);

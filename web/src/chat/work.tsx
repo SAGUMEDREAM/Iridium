@@ -10,6 +10,7 @@ import { Popover } from "@base-ui/react/popover";
 import { ChevronRight, FoldVertical, Image as ImageIcon, Plug } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type MouseEvent, type ReactNode, type RefObject } from "react";
 import type { Block, SessionState } from "../api/types.gen";
+import { ApiError } from "../api/client";
 import { useHostAccess } from "../data";
 import { motion, reduced } from "../motion";
 import { ahead, useAhead } from "../prefetch";
@@ -210,6 +211,8 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   const reveal = useRef<HTMLDivElement>(null);
   // A failed record request must leave the channel summary usable and retryable.
   const [unread, setUnread] = useState(false);
+  // Refused (403): not to be had by trying again; the line says so instead of offering a retry.
+  const [refused, setRefused] = useState(false);
   const [attempt, retry] = useState(0);
   const limit = work && end === undefined ? Math.max(steps, 1) : undefined;
   // The line and its expanded list read the same summaries. Opening or filtering the list
@@ -219,7 +222,11 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
     if (whole && !running) return;
     let active = true;
     void readSteps(session, from, end, work && end === undefined ? steps : undefined)
-      .then(() => { if (active) setUnread(false); }, () => { if (active) setUnread(true); });
+      .then(() => { if (active) setUnread(false); }, (e: unknown) => {
+        if (!active) return;
+        setUnread(true);
+        setRefused(e instanceof ApiError && e.status === 403);
+      });
     return () => { active = false; };
   }, [opens, open, session, from, steps, running, end, thinking, whole, attempt]);
   const recorded = useMemo(() => (end === undefined ? blocks : blocks?.filter((b) => parseInt(b.at) < end)), [blocks, end]);
@@ -356,7 +363,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   const compacted = useMemo(() => (recorded ?? []).filter((b) => b.kind === "system" && b.event === "compact"), [recorded]);
   const parts = did && !work ? didParts(did) : [];
   if (work?.steps && (!rec || (unread && !runs.length))) {
-    return <ChannelSteps channel={channel} n={n} work={work} away={away} retry={rec ? () => retry((x) => x + 1) : undefined}
+    return <ChannelSteps channel={channel} n={n} work={work} away={away} retry={rec && !refused ? () => retry((x) => x + 1) : undefined} refused={refused}
       stopKey={may && can.stop && running && <StopKey session={session} esc={esc} stop={stop} />} />;
   }
   if (!rec || (unread && !running && !blocks?.length)) return <Told away={away} work={work} parts={parts} did={!!did} writing={writing} reached={reached} stopKey={may && can.stop && <StopKey session={session} esc={esc} stop={stop} />} />;
@@ -513,7 +520,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
 
 /** Channel messages announce tool names even when the session record is private.
  *  Older peers only announce the latest name. Keep its actual step number. */
-function ChannelSteps({ channel, n, work, away, retry, stopKey }: { channel: string; n: number; work: Work; away?: AwayPlace; retry?: () => void; stopKey: ReactNode }) {
+function ChannelSteps({ channel, n, work, away, retry, refused, stopKey }: { channel: string; n: number; work: Work; away?: AwayPlace; retry?: () => void; refused?: boolean; stopKey: ReactNode }) {
   const open = useOpen(channel, n);
   const names = !open ? [] : work.tools ? work.tools.split(" ").slice(-work.steps) : work.tool ? [work.tool] : [];
   const thinking = work.running && work.thinking;
@@ -550,7 +557,7 @@ function ChannelSteps({ channel, n, work, away, retry, stopKey }: { channel: str
             </div>
           </div>
           <div className="flex items-center gap-2 py-1 text-xs">
-            {retry ? <button type="button" onClick={retry} className="cursor-pointer hover:text-ink">{t("work.retryRecord")}</button> : t("work.privateRecord")}
+            {retry ? <button type="button" onClick={retry} className="cursor-pointer hover:text-ink">{t("work.retryRecord")}</button> : t(refused ? "work.refusedRecord" : "work.privateRecord")}
             <button type="button" className="cursor-pointer hover:text-ink" onClick={() => setOpen(channel, n, false)}>{t("nav.less")}</button>
           </div>
         </div>

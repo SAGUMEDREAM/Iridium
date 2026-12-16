@@ -63,8 +63,9 @@ func TestCreateGuild(t *testing.T) {
 	if code := otae.do("POST", route, api.NewGuild{Path: atHost(proj)}, &g); code != 200 || g.Path != proj || g.Name != "proj" || g.Computer != "" {
 		t.Fatalf("here, by one who manages: %d %+v", code, g)
 	}
-	if code := l.do("socket", "POST", route, api.NewGuild{Path: atHost(proj)}, nil); code != 409 {
-		t.Errorf("a group of that folder twice: %d, want 409", code)
+	var g2 api.Workspace
+	if code := l.do("socket", "POST", route, api.NewGuild{Path: atHost(proj), Name: "proj-2"}, &g2); code != 200 || g2.ID == g.ID || g2.Path != proj || g2.Name != "proj-2" {
+		t.Errorf("a second group of that folder: %d %+v", code, g2)
 	}
 	if code := l.do("socket", "POST", route, api.NewGuild{Path: atHost(filepath.Join(l.work, "none"))}, nil); code != 422 {
 		t.Errorf("no such folder here: %d, want 422", code)
@@ -158,7 +159,7 @@ func TestCreateGuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ws) != 3 {
+	if len(ws) != 4 {
 		t.Errorf("groups: %+v", ws)
 	}
 
@@ -261,9 +262,10 @@ func TestLogicalGuild(t *testing.T) {
 	if row, ok := l.s.ch.Channel(override); !ok || row.Cwd != custom {
 		t.Fatalf("explicit cwd: %q", row.Cwd)
 	}
-	l.want(409, "web", "PATCH", groups+"/"+strconv.FormatInt(other.ID, 10), api.GuildPatch{Path: new(atHost(l.work)), Name: new("conflict")}, nil)
-	if row, err := l.s.st.Workspace(other.ID); err != nil || row.Name != "two" {
-		t.Fatalf("failed edit: %+v %v", row, err)
+	// Multiple groups may share the same directory.
+	l.want(200, "web", "PATCH", groups+"/"+strconv.FormatInt(other.ID, 10), api.GuildPatch{Path: new(atHost(l.work)), Name: new("shared")}, nil)
+	if row, err := l.s.st.Workspace(other.ID); err != nil || row.Name != "shared" || row.Path != l.work {
+		t.Fatalf("shared folder rebind: %+v %v", row, err)
 	}
 	rebound := t.TempDir()
 	bind(rebound)

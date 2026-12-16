@@ -633,11 +633,13 @@ func TestMoveSticks(t *testing.T) {
 	if err := r.x.Patch(idA, api.SessionPatch{Workspace: &bad}); !errors.Is(err, store.ErrNoWorkspace) {
 		t.Errorf("move to none: %v", err)
 	}
-	if _, err := r.x.CreateWorkspace("/w", ""); err != nil {
+	firstW, err := r.x.CreateWorkspace("/w", "first")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.x.CreateWorkspace("/w", ""); !errors.Is(err, store.ErrWorkspacePath) {
-		t.Errorf("a second workspace of /w: %v", err)
+	secondW, err := r.x.CreateWorkspace("/w", "second")
+	if err != nil || secondW.ID == firstW.ID {
+		t.Errorf("a second workspace of /w: %+v %v", secondW, err)
 	}
 	// The overlay: name, pin.
 	name, yes := "mine", true

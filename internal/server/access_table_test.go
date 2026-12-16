@@ -128,8 +128,8 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/channels/{id}/scripts/{name}":   {who: "HMS"},
 	"GET internal/channels/{id}/scripts/{name}/runs": {who: "HMDSGALK"},
 	"POST internal/channels/{id}/scripts/{name}/run": {who: "HMS"},
-	"GET internal/agents/managed":                    {who: "HMDSGN"},
-	"POST internal/agents/archive":                   {who: "HMDSGN"},
+	"GET internal/agents/managed":                    {who: "HMDSGNA"},
+	"POST internal/agents/archive":                   {who: "HMDSGNA"},
 	"POST internal/channels/archive":                 {who: "HMDS"},
 	"GET internal/agents/{agent}/choices":            {who: "HMDSGNALK"},
 	"GET internal/agents/{agent}/avatar":             {who: "HMDSGNALK", nf: true},
@@ -238,7 +238,7 @@ var accessTable = map[string]accessRow{
 	// Credentials, GitHub.
 	"GET internal/secrets":                             {who: "HMDSGNA"},                       // those its roster gives each: none here
 	"PUT internal/secrets/{name}":                      {who: "HMDSGNA", body: `{"note":"x"}`}, // a new name: any login in person (none valued here: 400 past the guard); A asks a person
-	"DELETE internal/secrets/{name}":                   {who: "HMDSGN"},                        // a person; none by that name: 422 before its roster is asked
+	"DELETE internal/secrets/{name}":                   {who: "HMDSGNA"},                       // a person or an agent of their turn; none by that name: 422 before its roster is asked
 	"POST internal/secrets/use":                        {who: "HA", body: `{"names":["NOSUCH"],"command":"x"}`},
 	"GET internal/github":                              {who: "HMDSGNAPLKR"},
 	"PUT internal/github":                              {who: "HMDSGN"},
@@ -449,7 +449,7 @@ func newAccessWorldWith(t *testing.T, folders bool, ready func(*Server, config.C
 			path     string
 			sessions []string
 		}{{&w.groupA, l.work + "/ga", []string{w.a, w.helperA, w.helperA2}}, {&w.groupB, l.work + "/gb", []string{w.b, w.helperB}}} {
-			id, err := l.s.st.CreateWorkspace(filepath.Base(g.path), g.path)
+			id, err := l.s.st.AddWorkspace(filepath.Base(g.path), g.path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -472,7 +472,7 @@ func newAccessWorldWith(t *testing.T, folders bool, ready func(*Server, config.C
 	// guest has none); its login "mio" made as it first speaks, approved at once.
 	shared := w.groupA
 	if !folders {
-		g, err := l.s.st.CreateWorkspace("linked", l.work+"/linked")
+		g, err := l.s.st.AddWorkspace("linked", l.work+"/linked")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -877,7 +877,7 @@ func testComputerAccess(t *testing.T, tc computerCase) {
 		}
 	}
 	path := place.Key(place.Place{App: b.id, Path: b.root})
-	group, err := s.st.CreateWorkspace("private", path)
+	group, err := s.st.AddWorkspace("private", path)
 	if err != nil {
 		t.Fatal(err)
 	}

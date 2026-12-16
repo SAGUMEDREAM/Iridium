@@ -179,11 +179,22 @@ func decodeJSON(rw http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-// setCookie sets s's cookie token: till its end (CookieUntil) for a device with its key; for one
-// without, the browser's session's alone. The desktop app's is Lax: its window comes to this site
-// from its own page each time it is opened, and a Strict cookie is not sent then (kumo,
-// 2026-11-22); unsafe requests are still checked for their origin (originOK).
-func (w *Web) setCookie(rw http.ResponseWriter, token string, s Session, now time.Time) {
+// setCookie sets s's cookie token: over HTTPS uses __Host-ir (Secure, SameSite=Strict or Lax for
+// desktop app); over plain HTTP uses ir_session (HttpOnly, SameSite=Lax, non-Secure so HTTP IP:port
+// and frp browsers accept it).
+func (w *Web) setCookie(rw http.ResponseWriter, r *http.Request, token string, s Session, now time.Time) {
+	if !w.isHTTPS(r) {
+		c := &http.Cookie{
+			Name:     HTTPCookieName,
+			Value:    token,
+			Path:     "/",
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+			MaxAge:   max(1, int(s.cookieEnd().Sub(now)/time.Second)),
+		}
+		http.SetCookie(rw, c)
+		return
+	}
 	c := &http.Cookie{Name: CookieName, Value: token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode}
 	if len(s.PubKey) > 0 {
 		c.MaxAge = max(1, int(s.CookieUntil.Sub(now)/time.Second))
@@ -199,9 +210,13 @@ func (w *Web) setCookie(rw http.ResponseWriter, token string, s Session, now tim
 	http.SetCookie(rw, c)
 }
 
-func clearedCookie() *http.Cookie {
-	return &http.Cookie{Name: CookieName, Value: "", Path: "/", MaxAge: -1,
-		Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode}
+func (w *Web) clearCookie(rw http.ResponseWriter, r *http.Request) {
+	if w.isHTTPS(r) {
+		http.SetCookie(rw, &http.Cookie{Name: CookieName, Value: "", Path: "/", MaxAge: -1,
+			Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	}
+	http.SetCookie(rw, &http.Cookie{Name: HTTPCookieName, Value: "", Path: "/", MaxAge: -1,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode})
 }
 
 // failed counts a failure against the client (limiter.go) and answers.
@@ -264,7 +279,7 @@ func (w *Web) apiLogout(rw http.ResponseWriter, r *http.Request) {
 		w.mu.Unlock()
 		w.cancel(func(f *inFlight) bool { return f.session == s.ID })
 	}
-	http.SetCookie(rw, clearedCookie())
+	w.clearCookie(rw, r)
 	writeJSON(rw, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -402,7 +417,7 @@ func (w *Web) apiJoinEnter(rw http.ResponseWriter, r *http.Request, key string) 
 			w.cfg.OnPasskey(info.ID)
 		}
 		w.appDevice(info.ID, s)
-		w.setCookie(rw, token, s, now)
+		w.setCookie(rw, r, token, s, now)
 		writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "name": info.Name, "device": s.ID})
 		return
 	}
@@ -444,11 +459,15 @@ func (w *Web) apiJoinEnter(rw http.ResponseWriter, r *http.Request, key string) 
 		w.cfg.OnJoin(Joined{Endpoint: info, Perms: inv.Perms, Setup: inv.Setup})
 	}
 	w.appDevice(info.ID, s)
-	w.setCookie(rw, token, s, now)
+	w.setCookie(rw, r, token, s, now)
 	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "name": info.Name, "device": s.ID})
 }
 
 func (w *Web) apiLoginOptions(rw http.ResponseWriter, r *http.Request) {
+	if w.wa == nil {
+		writeJSON(rw, http.StatusConflict, apiError{"no_passkey"})
+		return
+	}
 	w.mu.Lock()
 	has := w.hasPasskeyLocked()
 	w.mu.Unlock()
@@ -474,6 +493,10 @@ var (
 )
 
 func (w *Web) apiLoginVerify(rw http.ResponseWriter, r *http.Request, key string) {
+	if w.wa == nil {
+		writeJSON(rw, http.StatusConflict, apiError{"no_passkey"})
+		return
+	}
 	var req verifyRequest
 	if !decodeJSON(rw, r, &req) {
 		return
@@ -549,7 +572,7 @@ func (w *Web) apiLoginVerify(rw http.ResponseWriter, r *http.Request, key string
 	if w.cfg.OnPasskey != nil {
 		w.cfg.OnPasskey(login)
 	}
-	w.setCookie(rw, token, s, now)
+	w.setCookie(rw, r, token, s, now)
 	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "name": info.Name, "device": s.ID})
 }
 

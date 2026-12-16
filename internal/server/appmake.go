@@ -32,10 +32,10 @@ func (s *Server) appMakeRoutes(mux *http.ServeMux) {
 // (an agent's ir); anyone else is refused here.
 func (s *Server) madeBy(w http.ResponseWriter, r *http.Request, c caller) (agent, ok bool) {
 	switch {
-	case c.agent:
-		return true, true
 	case s.panel(c):
 		return false, true
+	case c.agent:
+		return true, true
 	}
 	s.forbid(w, r, errApprove)
 	return false, false

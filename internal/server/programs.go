@@ -14,11 +14,11 @@ import (
 )
 
 // Host package installation and permanent storage cleanup belong to Admin[Bash] (or the local
-// host) in person; agents never inherit maintenance.
+// host) in person, or an agent in a turn of theirs (inPerson).
 func (s *Server) maintenance(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
-		if !c.person() || !s.adminBash(c) {
+		if !s.adminBash(c) {
 			s.forbid(w, r, errAdminBashOnly)
 			return
 		}

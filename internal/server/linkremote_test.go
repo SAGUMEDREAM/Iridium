@@ -144,11 +144,11 @@ func TestLinkRemoteChannels(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), startWith(t, withDiscover(t))
 	_, node := pairBoth(t, a, b)
-	g, err := a.s.st.CreateWorkspace("g", a.work+"/g")
+	g, err := a.s.st.AddWorkspace("g", a.work+"/g")
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := a.s.st.CreateWorkspace("h", a.work+"/h")
+	h, err := a.s.st.AddWorkspace("h", a.work+"/h")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +472,7 @@ func mustSeq(t *testing.T, id string) int64 {
 func remoteRoom(t *testing.T, a, b *live) (node, room, whose string) {
 	t.Helper()
 	_, node = pairBoth(t, a, b)
-	g, err := a.s.st.CreateWorkspace("g", a.work+"/g")
+	g, err := a.s.st.AddWorkspace("g", a.work+"/g")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -941,7 +941,7 @@ func TestLinkRemoteAgentStatePreservesRunningNode(t *testing.T) {
 	node := a.s.self
 	aLink := a.s.links.List()[0].ID
 	// Create a folder group + channel on A and share that group with B.
-	g, err := a.s.st.CreateWorkspace("g", a.work+"/g")
+	g, err := a.s.st.AddWorkspace("g", a.work+"/g")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1436,4 +1436,29 @@ func TestNodeRowsSSEPrewarmAndArchive(t *testing.T) {
 			t.Fatalf("expected only ch2 after scope shrink, got %+v", revoked.Channels)
 		}
 	})
+}
+
+// A session this Iridium runs for another: what that one's people do to its agent (sessions.PeerMay;
+// docs/link.md "会话接口") goes whatever the Link gives them (kumo #261, #283); the record's calls
+// carry no one (Remote.Messages).
+func TestLinkChannelCallsWhateverTheGrant(t *testing.T) {
+	a, b := start(t), start(t)
+	pairBoth(t, a, b)
+	l, ok := a.s.links.Get(a.s.links.List()[0].ID)
+	if !ok {
+		t.Fatal("no link at A")
+	}
+	p := linkPeer{s: a.s, l: l}
+	// The Link scoped to people named: that Iridium's everyone given nothing.
+	if err := a.s.st.ChangeAccess("link:"+l.ID, l.App+"/*", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	nobody := ident.PersonOf(p.now().App, "nobody")
+	for m := range sessions.PeerMay {
+		for _, who := range []string{"", nobody} {
+			if err := p.CheckCall(sessions.Msg{M: m, Who: who}); err != nil {
+				t.Errorf("%s by %q: %v", m, who, err)
+			}
+		}
+	}
 }

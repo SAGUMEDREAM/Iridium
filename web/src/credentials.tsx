@@ -5,10 +5,11 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
 import { Menu } from "@base-ui/react/menu";
-import { LoaderCircle, LockKeyhole, Trash2 } from "lucide-react";
+import { LockKeyhole, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { api } from "./api/client";
 import type { SecretInfo, SecretScope } from "./api/types.gen";
+import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { secretsQ, useApps } from "./data";
 import { Disc, ItemRow } from "./itemrow";
@@ -100,19 +101,30 @@ function NewSecret({ done }: { done: () => void }) {
   };
   return (
     <form
-      className="g-pop flex flex-col gap-2"
+      className="g-pop flex flex-col gap-3 rounded-xl border border-edge/70 bg-fill/35 p-3.5"
       onSubmit={(e) => {
         e.preventDefault();
         void store();
       }}
     >
-      <input autoFocus value={name} onChange={(e) => setName(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_"))} placeholder={t("secrets.namePlaceholder")} aria-label={t("secrets.name")} spellCheck={false} className={cn(BOX, "font-mono")} />
-      <input type="password" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="new-password" placeholder={t("secrets.value")} aria-label={t("secrets.value")} className={cn(BOX, "font-mono")} />
-      <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder={t("secrets.notePlaceholder")} aria-label={t("secrets.note")} className={BOX} />
-      <button type="submit" disabled={!ok || busy} className="g-press flex h-9 items-center justify-center gap-1.5 rounded-md bg-ink text-sm font-medium text-on-ink disabled:opacity-40 pointer-coarse:h-11">
-        {busy && <LoaderCircle size={13} className="animate-spin" />}
-        {t("secrets.store")}
-      </button>
+      <label className="flex flex-col gap-1">
+        <span className="px-0.5 text-xs font-medium text-ink-2">{t("secrets.name")}</span>
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_"))} placeholder={t("secrets.namePlaceholder")} aria-label={t("secrets.name")} spellCheck={false} className={cn(BOX, "font-mono")} />
+      </label>
+      <label className="flex flex-col gap-1">
+        <span className="px-0.5 text-xs font-medium text-ink-2">{t("secrets.value")}</span>
+        <input type="password" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="new-password" placeholder={t("secrets.valuePlaceholder")} aria-label={t("secrets.value")} className={cn(BOX, "font-mono")} />
+      </label>
+      <label className="flex flex-col gap-1">
+        <span className="px-0.5 text-xs font-medium text-ink-2">{t("secrets.note")}</span>
+        <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder={t("secrets.notePlaceholder")} aria-label={t("secrets.note")} className={BOX} />
+      </label>
+      <div className="flex items-center justify-end gap-2 pt-1">
+        <SecondKey onClick={done}>{t("me.cancel")}</SecondKey>
+        <MainKey type="submit" busy={busy} disabled={!ok}>
+          {t("secrets.store")}
+        </MainKey>
+      </div>
     </form>
   );
 }

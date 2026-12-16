@@ -66,7 +66,11 @@ type Uploads struct {
 }
 
 type Public struct {
-	// Origin is public.origin, e.g. https://ir.example.com; "" serves this machine only.
+	// Enabled turns on external access (login gate via issued links), independent of Origin or
+	// Listen. Existing configs with Origin set are treated as enabled (IsEnabled).
+	Enabled bool `json:"enabled,omitempty"`
+	// Origin is optional public.origin, e.g. https://ir.example.com or http://47.109.22.66:60810.
+	// Used to format issued links and, when https:// with a domain name, to enable WebAuthn Passkeys.
 	Origin string `json:"origin,omitempty"`
 	// LocalWindow is read no more (otae-c, 2026-11-30): the rule it turned on always holds
 	// (docs/public.md "本机窗口"). Was: with an origin, a request to a loopback name from this machine (not through the
@@ -74,6 +78,9 @@ type Public struct {
 	// in (docs/app.md "公网"). Set by the desktop app only.
 	LocalWindow bool `json:"localWindow,omitempty"`
 }
+
+// IsEnabled reports whether external access (the login gate) is enabled.
+func (p Public) IsEnabled() bool { return p.Enabled || p.Origin != "" }
 
 type Update struct {
 	// URL is where new versions are looked for: a GitHub repository ("github:owner/repo") or a

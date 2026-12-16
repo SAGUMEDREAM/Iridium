@@ -81,15 +81,22 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/internal/quota/refresh", s.admin(s.quotaRefresh))
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/quota", s.manageOrGuest(s.sessionQuota))
 	mux.HandleFunc("GET /v1/internal/public", s.publicReader(s.publicState))
-	// Opening or closing the web layer; "" turns it off (DELETE's rule).
+	// Opening or closing external access / changing listen scope.
 	mux.HandleFunc("PUT /v1/internal/public", s.publicChange(func(w http.ResponseWriter, r *http.Request) {
 		var req api.SetPublic
 		if !readJSON(w, r, &req) {
 			return
 		}
-		if req.Origin == "" && viaPublic(callerOf(r)) {
-			s.forbid(w, r, errPublicOffThere)
-			return
+		turningOff := (req.Enabled != nil && !*req.Enabled) || (req.Enabled == nil && req.ListenAll == nil && req.Origin == "")
+		if viaPublic(callerOf(r)) {
+			switch {
+			case turningOff:
+				s.forbid(w, r, errPublicOffThere)
+				return
+			case req.ListenAll != nil: // the way one came in may be the one let go (kumo #297)
+				s.forbid(w, r, errListenThere)
+				return
+			}
 		}
 		s.setPublic(w, r, req)
 	}))
@@ -259,7 +266,12 @@ func (s *Server) publicReader(h http.HandlerFunc) http.HandlerFunc {
 // errPublicOffThere: turning the public address off through itself cuts the one doing it off
 // (kumo #60: the button greyed there).
 var errPublicOffThere = &access.Denied{What: "turning the public address off", Need: access.NeedRule,
-	Rule: "not through the public address itself: from this machine or its own network"}
+	Rule: "not through the public address itself: from this machine"}
+
+// errListenThere: where the daemon listens is changed from this machine alone; through the
+// public address the way in may be the one let go (kumo #297).
+var errListenThere = &access.Denied{What: "changing where this Iridium listens", Need: access.NeedRule,
+	Rule: "not through the public address itself: from this machine"}
 
 // ownTermRule: what this Iridium's own web terminal does not do as the host (kumo #73, #76).
 const ownTermRule = "not from a terminal of this Iridium's own page: use a terminal outside it (ssh, this machine's own)"
@@ -299,7 +311,7 @@ func (s *Server) finishWelcome(w http.ResponseWriter, r *http.Request) {
 
 var errApprove = &access.Denied{Need: access.NeedAdmin}
 
-func (s *Server) bashUser(c caller) bool { return !c.byAgent() && s.nonGuest(c) }
+func (s *Server) bashUser(c caller) bool { return s.inPerson(c) && s.nonGuest(c) }
 
 func (s *Server) bashPerson(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -314,11 +326,11 @@ func (s *Server) bashPerson(h http.HandlerFunc) http.HandlerFunc {
 
 var errAdminBashOnly = &access.Denied{Need: access.NeedBash}
 
-// adminBash: c is a person (not an agent) with host Admin[Bash]: the Master, the local host, or
-// one granted it.
+// adminBash: c has host Admin[Bash] in person (inPerson): the Master, the local host, or one
+// granted it, or an agent in a turn of theirs.
 func (s *Server) adminBash(c caller) bool {
 	a := s.can(c.Identity, store.Host)
-	return !c.byAgent() && a.Admin && a.Bash
+	return s.inPerson(c) && a.Admin && a.Bash
 }
 
 func (s *Server) adminBashOnly(h http.HandlerFunc) http.HandlerFunc {
@@ -683,7 +695,7 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.web().Public() {
-		refuse(w, http.StatusForbidden, "not_public", "no public origin: passkeys need one (ir public)")
+		refuse(w, http.StatusForbidden, "not_public", "external access is off: enable it in Settings or run ir public on")
 		return
 	}
 	if req.Login != "" { // 签发 again, for a login there or for itself (routes_devices.go)
@@ -694,7 +706,7 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 		s.gateDone(w, r, err)
 		return
 	}
-	if c.agent {
+	if c.agent && !s.panel(c) {
 		cf := s.asks.addNeed(api.Need{Kind: api.NeedInvite, Name: req.Name, Asker: c.Name, Session: c.session, Channels: s.inviteChannels(c.session)})
 		s.logf("server: %s asks a person for an invite (%s), need %s", c.Name, req.Name, cf.ID)
 		reply(w, http.StatusAccepted, api.Pending{Need: cf})
@@ -935,10 +947,46 @@ func (s *Server) publicState(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, s.PublicState(r.Context()))
 }
 
-// PublicState is the public address, how it is had and the way to it.
+// isListenAll reports whether listen binds all network interfaces (0.0.0.0, ::, or empty host).
+func isListenAll(listen string) bool {
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil {
+		return false
+	}
+	if host == "" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsUnspecified()
+}
+
+// listenWithAll switches listen's host between 0.0.0.0 (all interfaces) and 127.0.0.1 (loopback)
+// while preserving its port.
+func listenWithAll(listen string, all bool) (string, error) {
+	_, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return "", err
+	}
+	host := "127.0.0.1"
+	if all {
+		host = "0.0.0.0"
+	}
+	return net.JoinHostPort(host, port), nil
+}
+
+// PublicState is external access status, listen scope, and optional Cloudflare tunnel state.
 func (s *Server) PublicState(ctx context.Context) api.PublicState {
-	st := api.PublicState{Origin: s.origin(), Flow: api.PublicFlow{Steps: []api.PublicStep{}}}
-	st.Passkeys = s.web().HasPasskey()
+	listen := s.listenConfig().Listen
+	web := s.web()
+	st := api.PublicState{
+		Enabled:    web.Public(),
+		Origin:     s.origin(),
+		Listen:     listen,
+		ListenAll:  isListenAll(listen),
+		CanPasskey: web.CanBindPasskey(),
+		Passkeys:   web.HasPasskey(),
+		Flow:       api.PublicFlow{Steps: []api.PublicStep{}},
+	}
 	if s.Flow != nil {
 		st.Flow = s.Flow.State()
 		st.Method = s.Flow.Method()
@@ -973,39 +1021,102 @@ func (s *Server) origin() string {
 	return s.cfg.Public.Origin
 }
 
-// setPublic sets public.origin: a new web layer takes over, every browser request the old one let in
-// is ended (apps' TOKEN traffic stays), and the config file says it for the next start.
+// setPublic applies external access (enabled/origin) and/or listen scope (127.0.0.1 <-> 0.0.0.0).
 func (s *Server) setPublic(w http.ResponseWriter, r *http.Request, req api.SetPublic) {
-	if err := s.SetPublicOrigin(req.Origin); err != nil {
+	req.Origin = strings.TrimSpace(req.Origin)
+	if req.ListenAll != nil && req.Enabled == nil && req.Origin == "" {
+		if err := s.SetListenAll(*req.ListenAll); err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.logf("server: %s set listenAll=%v", callerOf(r).Name, *req.ListenAll)
+		s.publicState(w, r)
+		return
+	}
+	nextEnabled := req.Origin != ""
+	nextOrigin := req.Origin
+	if req.Enabled != nil {
+		nextEnabled = *req.Enabled
+		if !nextEnabled {
+			nextOrigin = ""
+		}
+	}
+	if err := s.SetPublicConfig(nextEnabled, nextOrigin); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.logf("server: %s set public.origin to %q", callerOf(r).Name, req.Origin)
+	if req.ListenAll != nil {
+		if err := s.SetListenAll(*req.ListenAll); err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	s.logf("server: %s set public enabled=%v origin=%q", callerOf(r).Name, nextEnabled, nextOrigin)
 	s.publicState(w, r)
+}
+
+// SetListenAll switches TCP listen between 0.0.0.0:<port> and 127.0.0.1:<port>, rebinding the
+// live listener when served via Front and persisting config.json.
+func (s *Server) SetListenAll(all bool) error {
+	s.gmu.Lock()
+	defer s.gmu.Unlock()
+	cur := s.listenConfig().Listen
+	next, err := listenWithAll(cur, all)
+	if err != nil {
+		return err
+	}
+	if next == cur {
+		return nil
+	}
+	if f := s.front.Load(); f != nil {
+		if err := f.RebindTCP(next); err != nil {
+			return err
+		}
+	}
+	if err := s.SaveConfig(func(c *config.Config) { c.Listen = next }); err != nil {
+		if f := s.front.Load(); f != nil {
+			_ = f.RebindTCP(cur)
+		}
+		return err
+	}
+	go s.PublishPublic()
+	return nil
 }
 
 // SetPublicOrigin opens the web layer for origin ("" is off: this machine only) in place of the one
 // there.
 func (s *Server) SetPublicOrigin(origin string) error {
-	if err := s.setPublicOrigin(origin); err != nil {
+	return s.SetPublicConfig(origin != "", origin)
+}
+
+// SetPublicConfig updates whether external access is enabled and its optional origin, swapping the
+// web layer in place and saving config.json.
+func (s *Server) SetPublicConfig(enabled bool, origin string) error {
+	if err := s.setPublicConfig(enabled, origin); err != nil {
 		return err
 	}
 	s.PublishPublic() // after gmu: it reads the origin under it
 	return nil
 }
 
-func (s *Server) setPublicOrigin(origin string) error {
+func (s *Server) setPublicConfig(enabled bool, origin string) error {
 	s.gmu.Lock()
 	defer s.gmu.Unlock()
+	if !enabled {
+		origin = ""
+	}
 	// newWeb reads cfg.StatePath while other settings can change. SaveConfig
 	// takes cmu itself, after the new web layer has opened successfully.
 	s.cmu.Lock()
-	web, err := s.newWeb(origin)
+	web, err := s.newWeb(enabled, origin)
 	s.cmu.Unlock()
 	if err != nil {
 		return err
 	}
-	if err := s.SaveConfig(func(c *config.Config) { c.Public.Origin = origin }); err != nil {
+	if err := s.SaveConfig(func(c *config.Config) {
+		c.Public.Enabled = enabled
+		c.Public.Origin = origin
+	}); err != nil {
 		web.Close()
 		return err
 	}

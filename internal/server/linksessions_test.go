@@ -1033,7 +1033,7 @@ func TestLinkJoinItself(t *testing.T) {
 	t.Parallel()
 	a, b := start(t), start(t)
 	pairBoth(t, a, b)
-	g, err := b.s.st.CreateWorkspace("g", b.work+"/g")
+	g, err := b.s.st.AddWorkspace("g", b.work+"/g")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1168,5 +1168,35 @@ func TestFarStateRecoversBackgroundCall(t *testing.T) {
 	}
 	if n := b.count(other, "report: "+task); n != 0 {
 		t.Errorf("task report also reached the other channel %d times", n)
+	}
+}
+
+// The record of an agent A runs in B's channel (kumo #261): B's people in the channel read it,
+// whatever A's Link gives B's people.
+func TestFarRecordByChannel(t *testing.T) {
+	t.Parallel()
+	b, a := startWith(t, withStartedDiscover(t)), start(t)
+	rm := pairLink(t, a, b)
+	var group api.Workspace
+	b.want(200, "web", "POST", "/v1/internal/guilds", api.NewGuild{Name: "project", Path: atHost(b.work)}, &group)
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Workspace: group.ID, Text: "first"})
+	b.waitReply("web", ch, "ok: first")
+	own := b.agentOf(ch)
+	var ms api.ChannelMembers
+	b.want(200, "socket", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: rm.App, Nick: "helper"}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session != "" && m.Session != own })
+	if i < 0 {
+		t.Fatalf("members: %+v", ms.Members)
+	}
+	far, nick := ms.Members[i].Session, ms.Members[i].Shown
+	b.send("web", ch, api.Send{Text: "@" + nick + " ping"})
+	b.waitSaid("web", ch, "ok: #", "ping")
+	// A gives B's people nothing on its Link: the record is read all the same.
+	l := a.s.links.List()[0]
+	if err := a.s.st.ChangeAccess("link:"+l.ID, l.App+"/*", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if p := b.page("web", far); len(p.Blocks) == 0 {
+		t.Fatalf("its record: %+v", p)
 	}
 }

@@ -172,7 +172,7 @@ func (s *Server) removeAuthenticator(w http.ResponseWriter, r *http.Request, log
 // from a device that may let others in (not one by 添加设备), a few unused at once.
 func (s *Server) issueFor(w http.ResponseWriter, r *http.Request, req api.NewInvite) {
 	c := callerOf(r)
-	if c.byAgent() {
+	if !s.inPerson(c) {
 		s.forbid(w, r, errApprove)
 		return
 	}

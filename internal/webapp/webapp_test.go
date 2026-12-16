@@ -88,16 +88,25 @@ func TestProbe(t *testing.T) {
 			code                int
 			outside             bool
 		}{
-			{"ir.new.example", "127.0.0.1:5000", "tok1", cf, 200, true},                             // the tunnel, the public Host
-			{"127.0.0.1:7810", "127.0.0.1:5000", "tok1", cf, 200, true},                             // loopback Host, but passed on
-			{"ir.new.example", "203.0.113.1:5000", "tok1", nil, 200, true},                                           // a reverse proxy elsewhere
-			{"127.0.0.1:7810", "127.0.0.1:5000", "tok1", nil, 200, false},                                            // looks like this machine
-			{"192.168.1.5:7810", "192.168.1.9:5000", "tok1", nil, 200, false},                                        // unmarked LAN proxy looks private-direct
+			{"ir.new.example", "127.0.0.1:5000", "tok1", cf, 200, true},                                                      // the tunnel, the public Host
+			{"127.0.0.1:7810", "127.0.0.1:5000", "tok1", cf, 200, true},                                                      // loopback Host, but passed on
+			{"ir.new.example", "203.0.113.1:5000", "tok1", nil, 200, true},                                                   // a reverse proxy elsewhere
+			{"127.0.0.1:7810", "127.0.0.1:5000", "tok1", nil, 200, false},                                                    // looks like this machine
+			{"192.168.1.5:7810", "192.168.1.9:5000", "tok1", nil, 200, false},                                                // unmarked LAN proxy looks private-direct
 			{"192.168.1.5:7810", "192.168.1.9:5000", "tok1", map[string]string{"X-Forwarded-For": "203.0.113.1"}, 200, true}, // marked LAN proxy
-			{"ir.new.example", "127.0.0.1:5000", "other", cf, http.StatusMisdirectedRequest, false},                  // not a check of ours
+			{"ir.new.example", "127.0.0.1:5000", "other", cf, func() int {
+				if origin == "" {
+					return http.StatusMisdirectedRequest
+				}
+				return 200
+			}(), false}, // not a check of ours: 421 in local mode, plain health (empty probe) once public is on
 		} {
 			code, got := ask(c.host, c.remote, c.probe, c.header)
-			if code != c.code || (code == 200 && (got.Probe != c.probe || got.Outside != c.outside)) {
+			wantProbe := c.probe
+			if c.probe == "other" {
+				wantProbe = ""
+			}
+			if code != c.code || (code == 200 && (got.Probe != wantProbe || got.Outside != c.outside)) {
 				t.Errorf("origin %q: %s from %s probe %s %v: %d %+v", origin, c.host, c.remote, c.probe, c.header, code, got)
 			}
 		}
@@ -890,11 +899,11 @@ func TestPublicHostAndOrigin(t *testing.T) {
 	}{
 		{"ok", req{method: "POST", path: "/v1/internal/x"}, "", 200},
 		{"default port", req{path: "/v1/internal/x"}, "ir.example.com:443", 200},
-		{"loopback host", req{path: "/v1/internal/x"}, "127.0.0.1:7810", 421},
-		// A bearer token by a loopback name passes the host check (a local plugin), and is checked.
+		// With external access enabled, requests are authenticated instead of rejected with 421 bad_host.
+		{"loopback host", req{path: "/v1/internal/x"}, "127.0.0.1:7810", 200},
 		{"loopback with a token", req{path: "/v1/internal/x", header: map[string]string{"Authorization": "Bearer ir_nope"}}, "127.0.0.1:7810", 401},
-		{"other host with a token", req{path: "/v1/internal/x", header: map[string]string{"Authorization": "Bearer ir_nope"}}, "evil.example", 421},
-		{"other host", req{path: "/v1/internal/x"}, "evil.example", 421},
+		{"other host with a token", req{path: "/v1/internal/x", header: map[string]string{"Authorization": "Bearer ir_nope"}}, "evil.example", 401},
+		{"other host", req{path: "/v1/internal/x"}, "evil.example", 200},
 		{"no origin", req{method: "POST", path: "/v1/internal/x", header: map[string]string{"Origin": ""}}, "", 403},
 		{"foreign origin", req{method: "POST", path: "/v1/internal/x", header: map[string]string{"Origin": "https://evil.example"}}, "", 403},
 		{"http origin", req{method: "POST", path: "/v1/internal/x", header: map[string]string{"Origin": "http://ir.example.com"}}, "", 403},
@@ -1042,25 +1051,127 @@ func TestOriginConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	for _, bad := range []string{"http://ir.example.com", "https://ir.example.com/path", "ftp://x", "https://user@ir.example.com", "ir.example.com", "https://127.0.0.1"} {
+	for _, bad := range []string{"https://ir.example.com/path", "ftp://x", "https://user@ir.example.com", "ir.example.com"} {
 		if _, err := New(Config{PublicOrigin: bad, Core: core, Token: "ir_x", Store: &JSONStore{cur: newMemState(State{})}}); err == nil {
 			t.Errorf("accepted origin %q", bad)
 		}
 	}
-	for in, want := range map[string]string{
-		"https://IR.Example.com/":     "https://ir.example.com",
-		"https://ir.example.com:443":  "https://ir.example.com",
-		"https://ir.example.com:8443": "https://ir.example.com:8443",
-		"http://localhost:7810":       "http://localhost:7810",
+	for in, want := range map[string]struct {
+		origin  string
+		passkey bool
+	}{
+		"https://IR.Example.com/":     {"https://ir.example.com", true},
+		"https://ir.example.com:443":  {"https://ir.example.com", true},
+		"https://ir.example.com:8443": {"https://ir.example.com:8443", true},
+		"http://localhost:7810":       {"http://localhost:7810", true},
+		"http://ir.example.com":       {"http://ir.example.com", false},
+		"http://47.109.22.66:60810":   {"http://47.109.22.66:60810", false},
+		"https://127.0.0.1":           {"https://127.0.0.1", false},
 	} {
 		g, err := New(Config{PublicOrigin: in, Core: core, Token: "ir_x", Store: &JSONStore{path: filepath.Join(t.TempDir(), "g.json"), cur: newMemState(State{})}})
 		if err != nil {
 			t.Fatalf("%s: %v", in, err)
 		}
-		if g.origin != want {
-			t.Errorf("origin %q → %q, want %q", in, g.origin, want)
+		if g.origin != want.origin || g.CanBindPasskey() != want.passkey {
+			t.Errorf("origin %q → (%q, passkey=%v), want (%q, passkey=%v)", in, g.origin, g.CanBindPasskey(), want.origin, want.passkey)
 		}
 		g.Close()
+	}
+}
+
+// External access works over plain HTTP IP:port (e.g. frp TCP forwarding or VPS direct) with no
+// PublicOrigin configured: no 421 bad_host, redirects to login, issued links sign in with a
+// non-Secure HttpOnly session cookie, and Passkeys remain optional/off without HTTPS.
+func TestOpenAccessHTTP(t *testing.T) {
+	dir := t.TempDir()
+	cs, _ := gate.OpenJSONStore(filepath.Join(dir, "gate.json"))
+	core, err := gate.New(gate.Config{Self: testSelf, Store: cs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	tok, err := AppToken(core, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := New(Config{
+		Public:   true,
+		Core:     core,
+		Token:    tok,
+		Store:    &JSONStore{path: filepath.Join(dir, "web.json"), cur: newMemState(State{})},
+		StateDir: dir,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if !w.Public() || w.CanBindPasskey() {
+		t.Fatalf("Public=%v CanBindPasskey=%v, want true/false", w.Public(), w.CanBindPasskey())
+	}
+	app := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		id, _ := gate.FromContext(r.Context())
+		writeJSON(rw, http.StatusOK, map[string]any{"app": id.App, "user": r.Header.Get(HeaderUser)})
+	})
+	h := w.Handler(core.Wrap(app), app)
+
+	// Unauthenticated frp TCP request (RemoteAddr loopback, public IP Host): 302 to /_ir/login, NOT 421.
+	r := httptest.NewRequest("GET", "http://47.109.22.66:60810/", nil)
+	r.Host, r.RemoteAddr = "47.109.22.66:60810", "127.0.0.1:54321"
+	r.Header.Set("Accept", "text/html")
+	rw := httptest.NewRecorder()
+	h.ServeHTTP(rw, r)
+	if rw.Code != http.StatusFound || !strings.HasPrefix(rw.Header().Get("Location"), "/_ir/login") {
+		t.Fatalf("unauthenticated HTTP frp nav: %d %q", rw.Code, rw.Header().Get("Location"))
+	}
+
+	// Issued link works without fixed Origin (relative /_ir/join#<token>).
+	inv, err := w.CreateInvite("friend", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(inv.URL, "/_ir/join#") {
+		t.Fatalf("relative invite URL = %q, want /_ir/join#...", inv.URL)
+	}
+	token := strings.TrimPrefix(inv.URL, "/_ir/join#")
+
+	// Join over plain HTTP sets ir_session (HttpOnly, non-Secure, SameSite=Lax).
+	body := strings.NewReader(`{"token":"` + token + `","name":"friend"}`)
+	jr := httptest.NewRequest("POST", "http://47.109.22.66:60810/_ir/api/join/enter", body)
+	jr.Host, jr.RemoteAddr = "47.109.22.66:60810", "127.0.0.1:54321"
+	jr.Header.Set("Origin", "http://47.109.22.66:60810")
+	jr.Header.Set("Sec-Fetch-Site", "same-origin")
+	jrw := httptest.NewRecorder()
+	h.ServeHTTP(jrw, jr)
+	if jrw.Code != http.StatusOK {
+		t.Fatalf("join enter: %d %s", jrw.Code, jrw.Body.String())
+	}
+	var sessionCookie *http.Cookie
+	for _, c := range jrw.Result().Cookies() {
+		if c.Name == HTTPCookieName {
+			sessionCookie = c
+		}
+	}
+	if sessionCookie == nil || sessionCookie.Secure || !sessionCookie.HttpOnly || sessionCookie.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("HTTP session cookie = %+v", sessionCookie)
+	}
+
+	// Authenticated request with ir_session succeeds; cross-origin POST is still blocked with 403.
+	ar := httptest.NewRequest("GET", "http://47.109.22.66:60810/v1/x", nil)
+	ar.Host, ar.RemoteAddr = "47.109.22.66:60810", "127.0.0.1:54321"
+	ar.AddCookie(sessionCookie)
+	arw := httptest.NewRecorder()
+	h.ServeHTTP(arw, ar)
+	if arw.Code != http.StatusOK || !strings.Contains(arw.Body.String(), `"app":"`+testSelf+`"`) || strings.Contains(arw.Body.String(), `"user":""`) {
+		t.Fatalf("authenticated HTTP request: %d %s", arw.Code, arw.Body.String())
+	}
+	csrf := httptest.NewRequest("POST", "http://47.109.22.66:60810/v1/x", nil)
+	csrf.Host, csrf.RemoteAddr = "47.109.22.66:60810", "127.0.0.1:54321"
+	csrf.Header.Set("Origin", "http://evil.example")
+	csrf.AddCookie(sessionCookie)
+	crw := httptest.NewRecorder()
+	h.ServeHTTP(crw, csrf)
+	if crw.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin HTTP POST: %d, want 403", crw.Code)
 	}
 }
 
@@ -1137,9 +1248,8 @@ func TestLocalModeOwnAddress(t *testing.T) {
 			t.Errorf("%s from %s %v: %d, want %d", c.host, c.remote, c.header, got, c.want)
 		}
 	}
-	// With a public origin: direct unproxied own-address and private LAN peers remain accessible
-	// so LAN browsers aren't locked out after turning public access on, whereas proxied or public
-	// peers are refused with 421.
+	// With external access on: the machine itself with its local cookie; a LAN peer, a proxy
+	// passing one on, or anyone else logs in.
 	p := newHarness(t, testOrigin)
 	for _, c := range []struct {
 		remote string
@@ -1148,10 +1258,10 @@ func TestLocalModeOwnAddress(t *testing.T) {
 		want   int
 	}{
 		{"192.168.1.5:5000", nil, true, 200},
-		{"192.168.1.5:5000", nil, false, 200},
-		{"192.168.1.9:5000", nil, false, 200},
-		{"192.168.1.9:5000", map[string]string{"X-Forwarded-For": "203.0.113.1"}, true, 421},
-		{"203.0.113.5:5000", nil, true, 421},
+		{"192.168.1.5:5000", nil, false, 401},
+		{"192.168.1.9:5000", nil, false, 401},
+		{"192.168.1.9:5000", map[string]string{"X-Forwarded-For": "203.0.113.1"}, true, 401},
+		{"203.0.113.5:5000", nil, true, 401},
 	} {
 		r := httptest.NewRequest("GET", "/v1/internal/x", nil)
 		r.Host, r.RemoteAddr = "192.168.1.5:7810", c.remote

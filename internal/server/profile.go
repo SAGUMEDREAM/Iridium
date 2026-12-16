@@ -964,7 +964,7 @@ func (s *Server) fallbackWaitToHuman(ch, session, rawNeed string) {
 }
 
 func (s *Server) patchPerson(c caller, p api.ProfilePatch) error {
-	if c.byAgent() {
+	if !s.inPerson(c) {
 		return &access.Denied{What: "changing another person's card", Rule: "a person's card is their own to change"}
 	}
 	if p.Color != nil {
@@ -1116,7 +1116,7 @@ func (s *Server) memberCardPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if person != "" {
-		if c.byAgent() || person != c.ID() {
+		if !s.inPerson(c) || person != c.ID() {
 			s.forbid(w, r, &access.Denied{What: "changing another person's card", Rule: "a person's card is their own to change"})
 			return
 		}

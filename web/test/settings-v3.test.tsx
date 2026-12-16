@@ -247,7 +247,9 @@ describe("Settings v3 (S2)", () => {
     // Neither "名字" nor "在对方的名字" input exists in the simplified form.
     expect(el.querySelector(`input[aria-label="${t("term.name")}"]`)).toBeNull();
     expect(el.querySelector(`input[aria-label="${t("link.as")}"]`)).toBeNull();
-    // Default one-way mode shows its written description line.
+    // Default two-way mode (recommended) shows its written description inside the mode card.
+    expect(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.twoWay")}"]`)?.getAttribute("aria-checked")).toBe("true");
+    expect(el.textContent).toContain(t("link.twoWayDesc"));
     expect(el.textContent).toContain(t("link.oneWayDesc"));
 
     const urlInput = el.querySelector<HTMLInputElement>(`input[aria-label="${t("manage.endpoint")}"]`)!;
@@ -255,8 +257,11 @@ describe("Settings v3 (S2)", () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(urlInput, "peer.example");
       urlInput.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    // Switch to one-way and back to two-way to verify both radio cards work.
+    await click(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.oneWay")}"]`)!);
+    expect(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.oneWay")}"]`)?.getAttribute("aria-checked")).toBe("true");
     await click(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.twoWay")}"]`)!);
-    expect(el.textContent).toContain(t("link.twoWayDesc"));
+    expect(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.twoWay")}"]`)?.getAttribute("aria-checked")).toBe("true");
 
     // The groups flat: 全部 pressed.
     const allBox = [...el.querySelectorAll<HTMLButtonElement>(`[aria-label="${t("link.groups")}"] button[role="checkbox"]`)].find((b) => b.textContent === t("link.groupsAll"))!;
@@ -289,12 +294,15 @@ describe("Settings v3 (S2)", () => {
     expect(el.querySelector(`button[role="switch"][aria-label="${t("machines.on")}"]`)).toBeNull();
   });
 
-  test("deleting a personal computer from Me works in two immediate clicks without 1s lock, and deleting a Link never falls back to SignOut", async () => {
+  test("deleting a personal computer from Computers (under Credentials) works in two immediate clicks without 1s lock, and deleting a Link never falls back to SignOut", async () => {
     const revoke = vi.spyOn(api, "revoke").mockResolvedValue({} as never);
     const removeLink = vi.spyOn(api, "removeLink").mockResolvedValue({} as never);
     const el = await draw(<SettingsWindow theme="auto" setTheme={() => {}} />);
 
-    // Open personal computer from MeDetail.
+    // Personal computers moved from MeDetail to the top-level Computers tab under Credentials.
+    expect(el.querySelector('[data-flip="item:computer:mac"]')).toBeNull();
+    await click(el.querySelector<HTMLElement>('[data-flip="settings:computers"]')!);
+    expect(el.textContent).toContain(t("concept.computerAsk"));
     await click(el.querySelector<HTMLElement>('[data-flip="item:computer:mac"]')!);
     const delBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("apps.deleteComputer"))!;
     expect(delBtn).toBeTruthy();

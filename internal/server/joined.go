@@ -85,7 +85,7 @@ func (s *Server) joinedAdd(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "bad_address", err.Error())
 		return
 	}
-	if c.byAgent() {
+	if !s.inPerson(c) {
 		s.askJoined(w, c, api.NeedComputerJoin, address)
 		return
 	}
@@ -117,7 +117,7 @@ func (s *Server) joinedRemove(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusUnprocessableEntity, "not_joined", ErrNotJoined.Error())
 		return
 	}
-	if c.byAgent() {
+	if !s.inPerson(c) {
 		s.askJoined(w, c, api.NeedComputerLeave, address)
 		return
 	}

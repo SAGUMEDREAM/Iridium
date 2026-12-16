@@ -80,7 +80,7 @@ func (j *joinCodes) give(code string, v joinCode) {
 // joinCodeMake is POST /v1/internal/computers/code.
 func (s *Server) joinCodeMake(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	if !c.person() || c.byAgent() {
+	if !s.actsInPerson(c) {
 		s.forbid(w, r, &access.Denied{What: "making a join code", Need: access.NeedPerson})
 		return
 	}

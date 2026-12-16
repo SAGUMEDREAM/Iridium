@@ -186,7 +186,11 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 	defer func() {
 		if socks == nil {
 			front.Close()
-			kt.Release()
+			if k, ok := front.TCP().(*handoff.Kept); ok {
+				k.Release()
+			} else {
+				_ = front.TCP().Close()
+			}
 			ku.Release()
 		}
 	}()
@@ -307,7 +311,10 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 		return 1, nil
 	}
 	if restarting.Load() {
-		return 0, []handoff.Socket{{Name: "tcp", L: kt}, {Name: "unix", L: ku}}
+		if k, ok := front.TCP().(*handoff.Kept); ok {
+			return 0, []handoff.Socket{{Name: "tcp", L: k}, {Name: "unix", L: ku}}
+		}
+		return 0, []handoff.Socket{{Name: "unix", L: ku}}
 	}
 	return 0, nil
 }

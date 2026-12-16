@@ -17,6 +17,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/webapp"
 )
 
@@ -165,4 +166,10 @@ func TestDevicesAndBind(t *testing.T) {
 	if code := second.do("POST", "/v1/internal/apps/"+l.s.self+"/logins/pad/devices/"+first.ID+"/unlock", nil, nil); code != 403 {
 		t.Fatalf("unlock by itself: %d", code)
 	}
+
+	// An agent whose turn is not known: none of it; of a turn of the host's, as the host (kumo #235).
+	l.want(403, "agent", "GET", "/v1/internal/apps/"+l.s.self+"/logins/pad/passkeys", nil, nil)
+	l.s.noteOrigin(caller{Identity: gate.HostIdentity}, "caller-session", "")
+	l.want(200, "agent", "GET", "/v1/internal/apps/"+l.s.self+"/logins/pad/passkeys", nil, nil)
+	l.want(200, "agent", "GET", "/v1/internal/apps/"+l.s.self+"/logins/pad/devices", nil, nil)
 }

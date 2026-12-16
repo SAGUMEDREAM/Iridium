@@ -61,7 +61,7 @@ func TestSessionRowsLinkOverlaysWorkspace(t *testing.T) {
 	a.s.m.SettleList()
 
 	// Create a second workspace and reassign the channel directly in a's store without waiting for PublishList.
-	otherID, err := a.s.st.CreateWorkspace("other", t.TempDir())
+	otherID, err := a.s.st.AddWorkspace("other", t.TempDir())
 	if err != nil {
 		t.Fatalf("workspace: %v", err)
 	}

@@ -1,7 +1,7 @@
-// 公网访问: host-level public access configuration, for an admin by this machine's own way in, the
-// host's Master and an Admin[Bash]; through the public address, all but turning it off.
+// 公网访问 (docs/public.md): external access (login by issued links, an optional address that also
+// allows passkeys), where the daemon listens (127.0.0.1 or 0.0.0.0), and a Cloudflare tunnel.
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Check, ChevronRight, Cloud, ExternalLink, Globe, KeyRound, LoaderCircle } from "lucide-react";
+import { AlertCircle, Check, ExternalLink, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { api } from "./api/client";
 import { useQuery } from "./api/query";
@@ -11,10 +11,10 @@ import { t, useLang } from "./i18n";
 type TextKey = Parameters<typeof t>[0];
 import { ask, inApp } from "./irapp";
 import { usePasskeyFlow } from "./passkeyflow";
-import { Field, SureFoot } from "./rows";
+import { Field, KEY, SureFoot, Unfold } from "./rows";
 import { useCarried } from "./store";
 import { errText } from "./toast";
-import { cn, CopyKey } from "./ui";
+import { cn, CopyKey, Switch } from "./ui";
 
 export const publicQ = { queryKey: ["public"] as const, queryFn: api.publicState, staleTime: 60_000 };
 
@@ -36,16 +36,18 @@ export function PublicLine({ copy = true }: { copy?: boolean }) {
   useLang();
   const st = usePublic();
   if (!st) return null;
-  if (st.origin) {
-    const up = st.method !== "cloudflare" || !!st.tunnel;
+  if (st.enabled || st.origin) {
+    const cf = st.method === "cloudflare";
+    const up = !cf || !!st.tunnel;
+    const label = cf ? t("public.cloudflare") : st.origin ? t("public.url") : t("public.on");
     return (
       <>
-        <span className="truncate">{t(st.method === "cloudflare" ? "public.cloudflare" : "public.url")}</span>
+        <span className="truncate">{label}</span>
         <span className="flex shrink-0 items-center gap-1.5 text-ink-3">
           <span className={cn("size-1.5 rounded-full", up ? "bg-run" : "bg-ink-4")} />
-          {t(up ? "public.running" : "public.stopped")}
+          {cf ? t(up ? "public.running" : "public.stopped") : t("public.on")}
         </span>
-        {copy && <CopyKey text={st.origin} />}
+        {copy && st.origin && <CopyKey text={st.origin} />}
       </>
     );
   }
@@ -107,8 +109,6 @@ function StepRow({ step }: { step: PublicStep }) {
   );
 }
 
-const KEY = "g-press inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm text-ink-2 hover:g-picked hover:text-ink disabled:opacity-50";
-const PRIMARY_KEY = "g-press g-picked inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 text-sm font-medium text-ink disabled:opacity-50";
 
 /** Interactive 公网访问 configuration view inside 设置 › Iridium › 公网访问. */
 export function PublicAccessView() {
@@ -116,12 +116,12 @@ export function PublicAccessView() {
   const qc = useQueryClient();
   const me = useMe().data;
   const st = usePublic();
-  const [custom, setCustom] = useState(false);
-  const [url, setURL] = useState<string | undefined>();
+  const [originDraft, setOriginDraft] = useState<string | undefined>();
   const [host, setHost] = useState("");
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [bound, setBound] = useState(false);
+  const [tunnelOpen, setTunnelOpen] = useState(false);
 
   const passkey = usePasskeyFlow(me?.login ?? "", () => {
     setBound(true);
@@ -136,9 +136,8 @@ export function PublicAccessView() {
       const next = await fn();
       qc.setQueryData(publicQ.queryKey, next);
       void qc.invalidateQueries({ queryKey: ["me"] });
-      if (!next.origin && !next.flow?.method) {
-        setCustom(false);
-        setURL("");
+      setOriginDraft(undefined);
+      if (!next.enabled && !next.origin) {
         setHost("");
         setBound(false);
       }
@@ -150,151 +149,134 @@ export function PublicAccessView() {
   };
 
   if (!st) return null;
+  const enabled = !!st.enabled || !!st.origin;
+  // Through the public address: nothing that may cut this very way in (kumo #297).
+  const via = !!me?.viaPublic;
   const f = st.flow;
-  const method = f?.method || "";
-  const address = url ?? f?.url ?? "";
+  const cfActive = st.method === "cloudflare" && !!st.origin;
+  const cfFlow = f?.method === "cloudflare" && !cfActive;
+  const address = originDraft ?? st.origin ?? "";
+  const originDirty = originDraft !== undefined && originDraft.trim() !== (st.origin ?? "");
 
-  const submitUrl = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = address.trim();
-    try {
-      const u = new URL(trimmed.includes("://") ? trimmed : "https://" + trimmed);
-      if (u.protocol !== "https:" || !u.hostname || u.username || u.password || u.pathname !== "/" || u.search || u.hash) throw new Error();
-    } catch {
-      setError(t("public.needHttps"));
+  const toggleEnabled = (on: boolean) => {
+    if (!on && cfActive) {
+      void apply(api.publicOff);
       return;
     }
-    const normalized = trimmed.includes("://") ? trimmed : "https://" + trimmed;
-    void apply(() => (f?.method === "url" && normalized === f.url ? api.publicRetry() : api.publicStart({ method: "url", url: normalized })));
+    void apply(() => api.publicSet({ enabled: on, origin: on ? st.origin ?? "" : "" }));
   };
 
-  const localRow = f?.local ? (
-    <Field label={t("public.local")}>
-      <span className="min-w-0 truncate font-mono text-xs text-ink-2 select-text">{f.local}</span>
-      <CopyKey text={f.local} />
-    </Field>
-  ) : null;
+  const saveOrigin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = address.trim();
+    if (!trimmed) {
+      void apply(() => api.publicSet({ enabled: true, origin: "" }));
+      return;
+    }
+    let normalized = trimmed;
+    try {
+      const u = new URL(trimmed);
+      if ((u.protocol !== "https:" && u.protocol !== "http:") || !u.hostname || u.username || u.password || u.pathname !== "/" || u.search || u.hash) {
+        throw new Error();
+      }
+      normalized = `${u.protocol}//${u.host}`;
+    } catch {
+      setError(t("public.badAddress"));
+      return;
+    }
+    void apply(() => api.publicSet({ enabled: true, origin: normalized }));
+  };
 
-  const urlForm = (
-    <form className="mt-1 flex items-center gap-2 px-2" onSubmit={submitUrl}>
-      <input
-        value={address}
-        onChange={(e) => setURL(e.target.value)}
-        placeholder="https://ir.example.com"
-        aria-label={t("public.address")}
-        required
-        className="no-ring h-9 min-w-0 flex-1 rounded-lg g-field px-2.5 font-mono text-sm text-ink select-text placeholder:text-ink-3"
-      />
-      <button type="submit" disabled={working} className={PRIMARY_KEY}>
-        {working && <LoaderCircle size={14} className="animate-spin" />}
-        {t(f?.method === "url" ? "public.retry" : "public.check")}
-      </button>
-    </form>
-  );
+  // The tunnel's state, on its line (folded till pressed, kumo #305).
+  const tunnelState = cfActive ? t(st.tunnel ? "public.running" : "public.stopped") : cfFlow ? t("public.starting") : t("public.off");
 
-  if (st.origin) {
-    return (
-      <div className="flex flex-col pt-1">
-        <Field label={t("public.address")}>
-          <span className="min-w-0 truncate font-mono text-xs text-ink-2 select-text">{st.origin}</span>
-          <CopyKey text={st.origin} />
-        </Field>
-        {me?.login && (
-          <Field label={t("passkey.menu")}>
-            {bound ? (
-              <span className="flex items-center gap-1.5 text-xs text-ink-2">
-                <Check size={14} className="text-run" />
-                {t("passkey.bound")}
-              </span>
+  // One line a setting, its name at the left, its switch or state at the right; no words of
+  // explanation (docs/前端设计规范.md "设置": 一行一项, 不分二级类).
+  return (
+    <>
+      <Field label={t("public.enable")}>
+        <Switch on={enabled} onChange={toggleEnabled} label={t("public.enable")} disabled={working || (enabled && via)} />
+      </Field>
+      {enabled && (
+        <form onSubmit={saveOrigin}>
+          <Field label={t("public.originOptional")}>
+            <input
+              id="public-origin-input"
+              value={address}
+              onChange={(e) => setOriginDraft(e.target.value)}
+              placeholder={t("public.originPlaceholder")}
+              aria-label={t("public.originOptional")}
+              className="no-ring h-8 min-w-0 flex-1 rounded-md g-field px-2 text-right font-mono text-sm text-ink select-text placeholder:text-ink-4"
+            />
+            {originDirty ? (
+              <button type="submit" disabled={working} className={KEY}>
+                {t("public.save")}
+              </button>
             ) : (
-              <div className="flex items-center gap-1">
-                {passkey.link && <CopyKey text={passkey.link} />}
-                <button type="button" disabled={passkey.busy} onClick={() => void passkey.bind()} className={KEY}>
-                  {passkey.busy ? <LoaderCircle size={13} className="animate-spin" /> : <KeyRound size={14} />}
-                  {t(passkey.waiting ? "passkey.reopen" : "public.bindInBrowser")}
-                </button>
-              </div>
+              st.origin && <CopyKey text={st.origin} />
             )}
           </Field>
-        )}
-        {passkey.waiting && !bound && (
-          <div className="flex items-center gap-1.5 px-2.5 pt-1 text-xs text-ink-3" role="status">
-            <LoaderCircle size={12} className="animate-spin" />
-            {t("passkey.wait")}
-          </div>
-        )}
-        {passkey.error && (
-          <p role="alert" className="m-0 px-2.5 pt-1 text-xs text-err">
-            {passkey.error}
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="m-0 px-2.5 pt-1 text-xs text-err">
-            {error}
-          </p>
-        )}
-        {/* Through the public address itself it is not turned off: greyed, there. */}
-        <SureFoot label={t("public.turnOff")} sure={t("public.confirmOff")} run={() => void apply(api.publicOff)} disabled={!!me?.viaPublic} />
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-2 pt-1">
-      {!method ? (
-        custom ? (
-          <div className="flex flex-col gap-2">
-            {localRow}
-            {urlForm}
-          </div>
-        ) : (
-          <div className="flex flex-col gap-1">
-            <button
-              type="button"
-              disabled={working}
-              onClick={() => void apply(() => api.publicStart({ method: "cloudflare" }))}
-              className="g-press flex h-11 w-full items-center gap-2.5 rounded-lg px-2 text-left text-sm text-ink hover:g-picked disabled:opacity-50"
-            >
-              <Cloud size={16} className="shrink-0 text-ink-2" />
-              <span className="min-w-0 flex-1 truncate">{t("public.cloudflare")}</span>
-              <ChevronRight size={15} className="shrink-0 text-ink-4" />
-            </button>
-            <button
-              type="button"
-              disabled={working}
-              onClick={() => (setCustom(true), setError(""))}
-              className="g-press flex h-11 w-full items-center gap-2.5 rounded-lg px-2 text-left text-sm text-ink hover:g-picked disabled:opacity-50"
-            >
-              <Globe size={16} className="shrink-0 text-ink-2" />
-              <span className="min-w-0 flex-1 truncate">{t("public.url")}</span>
-              <ChevronRight size={15} className="shrink-0 text-ink-4" />
-            </button>
-          </div>
-        )
-      ) : (
-        <div className="flex flex-col gap-2">
-          <Field label={t("public.title")}>
-            <span>{t(method === "cloudflare" ? "public.cloudflare" : "public.url")}</span>
-          </Field>
-          {method === "url" && localRow}
-          <div className="flex flex-col">
-            {f?.steps.map((step) => (
+        </form>
+      )}
+      {enabled && st.canPasskey && me?.login && (
+        <Field label={t("passkey.menu")}>
+          {bound ? (
+            <span className="flex items-center gap-1.5">
+              <Check size={14} className="text-run" />
+              {t("passkey.bound")}
+            </span>
+          ) : passkey.waiting ? (
+            <span className="flex items-center gap-1.5" role="status">
+              <LoaderCircle size={13} className="animate-spin" />
+              {t("passkey.wait")}
+            </span>
+          ) : (
+            <>
+              {passkey.link && <CopyKey text={passkey.link} />}
+              <button type="button" disabled={passkey.busy} onClick={() => void passkey.bind()} className={KEY}>
+                {t("public.bindInBrowser")}
+              </button>
+            </>
+          )}
+        </Field>
+      )}
+      <Field label={t("public.listenAll")}>
+        {st.listen && <span className="truncate font-mono text-xs text-ink-3 select-text">{st.listen}</span>}
+        <Switch on={!!st.listenAll} onChange={(all) => void apply(() => api.publicSet({ origin: "", listenAll: all }))} label={t("public.listenAll")} disabled={working || via} />
+      </Field>
+      <Field label={t("public.tunnelTitle")} onClick={() => setTunnelOpen((v) => !v)} open={tunnelOpen}>
+        {tunnelState}
+      </Field>
+      <Unfold open={tunnelOpen} bleed>
+        {cfActive ? (
+          <>
+            {st.origin && (
+              <Field label={t("public.address")}>
+                <span className="truncate font-mono text-xs select-text">{st.origin}</span>
+                <CopyKey text={st.origin} />
+              </Field>
+            )}
+            <SureFoot label={t("public.removeTunnel")} sure={t("public.confirmRemoveTunnel")} run={() => void apply(api.publicOff)} disabled={via} />
+          </>
+        ) : cfFlow ? (
+          <>
+            {f.steps.map((step) => (
               <div key={step.key}>
                 <StepRow step={step} />
                 {step.key === "login" && f.link && (
-                  <div className="flex items-center gap-1.5 px-2 pb-1">
+                  <div className="flex items-center justify-end gap-1.5 px-2 pb-1">
+                    <CopyKey text={f.link} />
                     {inApp() ? (
-                      <button type="button" onClick={() => ask("open", f.link!)} className={PRIMARY_KEY}>
+                      <button type="button" onClick={() => ask("open", f.link!)} className={KEY}>
                         <ExternalLink size={14} />
                         {t("public.openBrowser")}
                       </button>
                     ) : (
-                      <a href={f.link} target="_blank" rel="noreferrer" className={PRIMARY_KEY}>
+                      <a href={f.link} target="_blank" rel="noreferrer" className={KEY}>
                         <ExternalLink size={14} />
                         {t("public.openBrowser")}
                       </a>
                     )}
-                    <CopyKey text={f.link} />
                   </div>
                 )}
                 {step.key === "host" && f.ask && (
@@ -310,32 +292,37 @@ export function PublicAccessView() {
                       onChange={(e) => setHost(e.target.value)}
                       placeholder={f.ask}
                       aria-label={t("public.subdomain")}
-                      className="no-ring h-9 min-w-0 flex-1 rounded-lg g-field px-2.5 font-mono text-sm text-ink select-text placeholder:text-ink-3"
+                      className="no-ring h-8 min-w-0 flex-1 rounded-md g-field px-2 font-mono text-sm text-ink select-text placeholder:text-ink-4"
                     />
                     {f.domain && <span className="shrink-0 font-mono text-xs text-ink-3">.{f.domain}</span>}
-                    <button type="submit" disabled={working} className={PRIMARY_KEY}>
+                    <button type="submit" disabled={working} className={KEY}>
                       {t("welcome.next")}
                     </button>
                   </form>
                 )}
               </div>
             ))}
+            {!f.running && !f.done && (
+              <div className="flex justify-end px-2 pt-1">
+                <button type="button" disabled={working} onClick={() => void apply(api.publicRetry)} className={KEY}>
+                  {t("public.retry")}
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="flex justify-end px-2 pt-1">
+            <button type="button" disabled={working} onClick={() => void apply(() => api.publicStart({ method: "cloudflare" }))} className={KEY}>
+              {t("public.startTunnel")}
+            </button>
           </div>
-          {method === "url" && !f?.running && !f?.done && urlForm}
-          {method !== "url" && !f?.running && !f?.done && (
-            <div className="flex justify-end px-2 pt-1">
-              <button type="button" disabled={working} onClick={() => void apply(api.publicRetry)} className={PRIMARY_KEY}>
-                {t("public.retry")}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-      {error && (
-        <p role="alert" className="m-0 px-2 text-xs text-err">
-          {error}
+        )}
+      </Unfold>
+      {(error || passkey.error) && (
+        <p role="alert" className="m-0 px-2.5 pt-1 text-xs text-err">
+          {error || passkey.error}
         </p>
       )}
-    </div>
+    </>
   );
 }

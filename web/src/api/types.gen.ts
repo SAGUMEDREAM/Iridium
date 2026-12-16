@@ -1798,6 +1798,8 @@ export interface Pending {
  */
 export interface SetPublic {
   origin: string;
+  enabled?: boolean;
+  listenAll?: boolean;
 }
 /**
  * LocalWindow answers POST /v1/internal/public/local (the host's own ir on the socket): the way in
@@ -1821,7 +1823,11 @@ export interface LocalWindow {
  * PublicState is GET /v1/internal/public.
  */
 export interface PublicState {
+  enabled: boolean;
   origin?: string;
+  listen?: string;
+  listenAll?: boolean;
+  canPasskey?: boolean;
   passkeys: boolean; // some login of this node has a passkey
   /**
    * Method is how the public address is had: "cloudflare" or "url"; "" when off.

@@ -141,7 +141,7 @@ func (s *Server) routedAsk(c caller, sessionID, requestID string, approvers []st
 		if !personHit && !(escalated && originMatch) {
 			// A roster change must not strand a pending approval. Keep valid
 			// delegations (including agent-only ones) scoped as configured.
-			if !s.bashUser(c) || slices.ContainsFunc(approvers, s.eligibleApprover) {
+			if c.byAgent() || !s.bashUser(c) || slices.ContainsFunc(approvers, s.eligibleApprover) {
 				return nil, false
 			}
 			return &api.AskEscalated{Name: "Iridium", Reason: "指定审批成员已无审批权限，转交有权限的管理员"}, true

@@ -1,6 +1,6 @@
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
@@ -141,5 +141,129 @@ describe("favorites", () => {
     expect(req).toHaveBeenCalledWith(["ch-a", "ch-b"]);
     finish({ channels: ["ch-a", "ch-b"] });
     await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+  });
+
+  test("clicking a favorite row does not peek its collapsed group or trigger scrollIntoView", async () => {
+    const c1 = { id: "c1", title: "FavChan", cwd: "/w", updatedAt: 10, agent: "claude", status: "idle", hosted: false, live: false, workspace: 1, channel: true } as Session;
+    const c2 = { id: "c2", title: "OtherChan", cwd: "/w", updatedAt: 9, agent: "claude", status: "idle", hosted: false, live: false, workspace: 1, channel: true } as Session;
+    setCarried("list", [c1, c2]);
+    queryClient.setQueryData(["me"], LOCAL_ME);
+    queryClient.setQueryData(["favorites"], { channels: ["c1"] });
+    vi.spyOn(api, "favorites").mockResolvedValue({ channels: ["c1"] });
+    vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [] });
+    vi.spyOn(api, "workspaces").mockResolvedValue([]);
+    vi.spyOn(api, "settings").mockResolvedValue({} as never);
+    const tree = buildTree([c1, c2], [{ id: 1, name: "proj", path: "/w" }], "未归类", 0);
+    const scrollSpy = vi.fn();
+    const origScroll = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollSpy;
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    function Harness() {
+      const [selected, setSelected] = useState("c2");
+      return (
+        <QueryClientProvider client={queryClient}>
+          <Tooltip.Provider>
+            <Sidebar
+              tree={tree}
+              expanded={(k) => k === "fav"}
+              toggle={() => {}}
+              more={() => 0}
+              showMore={() => {}}
+              foldBack={() => {}}
+              selected={selected}
+              onSelect={setSelected}
+              phone={false}
+              searching={false}
+              search={null}
+              onSearch={() => {}}
+              confirms={[]}
+              onConfirm={() => {}}
+              wsPlus={(_w, el) => el}
+              me={null}
+              chatCode={() => {}}
+              panelsCode={() => {}}
+            />
+          </Tooltip.Provider>
+        </QueryClientProvider>
+      );
+    }
+    try {
+      await act(async () => root.render(<Harness />));
+      scrollSpy.mockClear();
+      const favBtn = host.querySelector<HTMLElement>('[data-flip="fav:c1"] [role="treeitem"], [data-flip="fav:c1"]')!;
+      expect(favBtn).toBeTruthy();
+      await act(async () => favBtn.click());
+      await act(async () => void (await new Promise((r) => requestAnimationFrame(() => r(undefined)))));
+      expect(scrollSpy).not.toHaveBeenCalled();
+      expect(host.querySelector('[data-flip="s:c1"]')).toBeNull();
+    } finally {
+      HTMLElement.prototype.scrollIntoView = origScroll;
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
+  test("external navigation clears pickedSlot and clicking an already-selected row does not swallow later external scroll", async () => {
+    const c1 = { id: "c1", title: "FavChan", cwd: "/w", updatedAt: 10, agent: "claude", status: "idle", hosted: false, live: false, workspace: 1, channel: true } as Session;
+    const c2 = { id: "c2", title: "OtherChan", cwd: "/w", updatedAt: 9, agent: "claude", status: "idle", hosted: false, live: false, workspace: 1, channel: true } as Session;
+    setCarried("list", [c1, c2]);
+    queryClient.setQueryData(["me"], LOCAL_ME);
+    queryClient.setQueryData(["favorites"], { channels: ["c1"] });
+    vi.spyOn(api, "favorites").mockResolvedValue({ channels: ["c1"] });
+    vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [] });
+    vi.spyOn(api, "workspaces").mockResolvedValue([]);
+    vi.spyOn(api, "settings").mockResolvedValue({} as never);
+    const tree = buildTree([c1, c2], [{ id: 1, name: "proj", path: "/w" }], "未归类", 0);
+    let jump!: (id: string) => void;
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    function Harness() {
+      const [selected, setSelected] = useState("c2");
+      jump = setSelected;
+      return (
+        <QueryClientProvider client={queryClient}>
+          <Tooltip.Provider>
+            <Sidebar
+              tree={tree}
+              expanded={(k) => k === "fav"}
+              toggle={() => {}}
+              more={() => 0}
+              showMore={() => {}}
+              foldBack={() => {}}
+              selected={selected}
+              onSelect={setSelected}
+              phone={false}
+              searching={false}
+              search={null}
+              onSearch={() => {}}
+              confirms={[]}
+              onConfirm={() => {}}
+              wsPlus={(_w, el) => el}
+              me={null}
+              chatCode={() => {}}
+              panelsCode={() => {}}
+            />
+          </Tooltip.Provider>
+        </QueryClientProvider>
+      );
+    }
+    try {
+      await act(async () => root.render(<Harness />));
+      const favBtn = host.querySelector<HTMLElement>('[data-flip="fav:c1"]')!;
+      // Click favorite c1 -> group copy stays hidden; clicking c1 again while selected must not leave stale click ref.
+      await act(async () => favBtn.click());
+      expect(host.querySelector('[data-flip="s:c1"]')).toBeNull();
+      await act(async () => favBtn.click());
+      // External navigation to c2, then external navigation back to c1: pickedSlot must have cleared so group copy peeks again.
+      await act(async () => jump("c2"));
+      await act(async () => jump("c1"));
+      expect(host.querySelector('[data-flip="s:c1"]')).not.toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
   });
 });

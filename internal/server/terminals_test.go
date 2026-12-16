@@ -314,11 +314,21 @@ func TestPublicOrigin(t *testing.T) {
 	stream := watchStates(t, l.base, nil, "list")
 	firstState(t, stream)
 	l.want(403, "agent", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
-	l.want(400, "web", "PUT", "/v1/internal/public", api.SetPublic{Origin: "http://ir.example.com"}, nil) // this machine's page: past the guard (kumo #60)
-	l.want(400, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "http://ir.example.com"}, nil)
+	l.want(400, "web", "PUT", "/v1/internal/public", api.SetPublic{Origin: "ftp://ir.example.com"}, nil) // this machine's page: past the guard (kumo #60)
+	l.want(400, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "ftp://ir.example.com"}, nil)
+	// Enabling external access without a fixed origin or with plain http:// IP:port works directly.
 	var ps api.PublicState
+	on := true
+	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Enabled: &on}, &ps)
+	if !ps.Enabled || ps.Origin != "" || ps.CanPasskey {
+		t.Fatalf("enabled without origin: %+v", ps)
+	}
+	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Enabled: &on, Origin: "http://47.109.22.66:60810"}, &ps)
+	if !ps.Enabled || ps.Origin != "http://47.109.22.66:60810" || ps.CanPasskey {
+		t.Fatalf("http ip:port origin: %+v", ps)
+	}
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, &ps)
-	if ps.Origin != "https://ir.example.com" || ps.Passkeys {
+	if !ps.Enabled || ps.Origin != "https://ir.example.com" || !ps.CanPasskey || ps.Passkeys {
 		t.Fatalf("public: %+v", ps)
 	}
 	if cfg, err := config.Load(path); err != nil || cfg.Public.Origin != "https://ir.example.com" {
@@ -327,9 +337,12 @@ func TestPublicOrigin(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(l.cfg.StatePath(), "setup-token")); err != nil || !strings.HasPrefix(string(b), "https://ir.example.com/_ir/join#") {
 		t.Fatalf("setup link: %v", err)
 	}
-	// Direct unproxied loopback stays the host's even after public.origin is on, without needing a
-	// CLI one-time link; the same request forwarded by a proxy/tunnel is refused with 421.
+	// This machine's page (its local cookie) stays the host's after external access is on; a
+	// loopback request without the cookie (a forwarder keeping the sender's Host) logs in.
 	l.want(200, "web", "GET", "/v1/internal/agents", nil, nil)
+	if resp, err := http.DefaultClient.Get(l.base + "/v1/internal/agents"); err != nil || resp.StatusCode != 401 {
+		t.Fatalf("loopback without the cookie: %v %v", resp, err)
+	}
 	l.want(200, "web", "GET", "/v1/internal/public", nil, &ps)
 	l.want(403, "agent", "POST", "/v1/internal/public/local", nil, nil)
 	var lw api.LocalWindow
@@ -348,7 +361,7 @@ func TestPublicOrigin(t *testing.T) {
 	for _, c := range []struct {
 		hdr  http.Header
 		want int
-	}{{proxied, 421}, {direct, 200}} {
+	}{{proxied, 401}, {direct, 200}} {
 		if code := l.doWith("web", "GET", "/v1/internal/settings", nil, nil, c.hdr); code != c.want {
 			t.Fatalf("管理, want %d: %d", c.want, code)
 		}
@@ -373,7 +386,7 @@ func TestPublicOrigin(t *testing.T) {
 	}
 	req, _ := http.NewRequest("GET", l.base+"/v1/internal/agents", nil)
 	req.Header.Set("Cf-Connecting-Ip", "203.0.113.9")
-	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 421 {
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 401 {
 		t.Fatalf("passed on: %v %v", resp.StatusCode, err)
 	}
 	req, _ = http.NewRequest("GET", l.base+"/v1/internal/agents", nil)
@@ -531,7 +544,7 @@ func TestPublicChangedFrom(t *testing.T) {
 	for _, c := range []struct {
 		method string
 		body   any
-	}{{"DELETE", nil}, {"PUT", api.SetPublic{}}} {
+	}{{"DELETE", nil}, {"PUT", api.SetPublic{}}, {"PUT", api.SetPublic{ListenAll: new(bool)}}} {
 		if code := kumo.do(c.method, "/v1/internal/public", c.body, &e); code != 403 || !strings.Contains(e.Message, "public address itself") {
 			t.Fatalf("%s through the public address: %d %+v", c.method, code, e)
 		}

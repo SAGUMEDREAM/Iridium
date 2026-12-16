@@ -257,18 +257,19 @@ const ENTRIES: Entry[] = [
   },
 ];
 
-test("settings sidebar omits the Connected Computers section; personal computers live under Me", async () => {
+test("settings sidebar omits the Connected Computers section; personal computers live under Computers", async () => {
   const login = (m: Me): Login => ({ app: m.app, id: m.login!, name: m.name, online: true, usedToday: 0 });
   for (const me of [GUEST, { ...FULL, admin: false }, { ...FULL, bash: false }]) {
     as(me);
     queryClient.setQueryData(["apps"], { apps: [{ id: "host", host: true, name: "home" }], logins: [login(me)], invites: [] });
     const el = await draw(
       <Dialog.Root open>
-        <SettingsWindow theme="auto" setTheme={() => {}} />
+        <SettingsWindow tab="computers" theme="auto" setTheme={() => {}} />
       </Dialog.Root>,
     );
     expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).toBeNull();
-    expect(el.querySelector(`[data-flip="item:computer-add:${me.login}"]`)).not.toBeNull();
+    expect(el.querySelector('[data-flip="settings:computers"]')).not.toBeNull();
+    expect(el.querySelector('[data-flip="item:computer-add:me"]')).not.toBeNull();
   }
 });
 

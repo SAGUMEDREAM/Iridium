@@ -17,15 +17,17 @@ import type { BrowsePick } from "./places";
 import { openChat } from "./route";
 import { size } from "./chat/files";
 import { previewKind } from "./chat/preview-lib";
-import { Choose } from "./choose";
+import { Choose, type ChooseOption } from "./choose";
+import { systems } from "./apps";
 import { useApps, useMachines, useMe } from "./data";
 import { t } from "./i18n";
+import { MachineFace } from "./machines";
 import { NODE_TYPE, nodeIn, type NodeInfo } from "./node";
 import { NodeGroupMark } from "./nodebadge";
 import { MenuItems, type MenuItem } from "./sidebar";
 import { errText, toast } from "./toast";
 import { mayShell, openShell, termAhead } from "./tty/open";
-import { cn, IconKey, PHONE, Spinner, TerminalIcon, Tip, useLongPress, useMedia, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
+import { cn, IconKey, PHONE, ServerFace, Spinner, TerminalIcon, Tip, useLongPress, useMedia, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
 import { useRowHeight, useViewport, virtualRows } from "./virtual";
 
 const preview = () => import("./chat/preview");
@@ -125,17 +127,39 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
   const node = nodes.find((n) => n.id === machine);
   // At a node: a channel here, its agent from there added in the folder shown (addingAt).
   const nodeHere = !!node && !!folders.data?.path && folders.data.open && node.online;
-  const computers: { value: string; label: ReactNode; hint?: ReactNode; disabled?: boolean }[] = [
-    { value: "", label: t("term.local") },
+  const computers: ChooseOption[] = [
+    {
+      value: "",
+      group: t("browse.thisServer"),
+      label: (
+        <span className="flex min-w-0 items-center gap-1.5">
+          <ServerFace size={15} />
+          <span className="truncate font-medium">{t("browse.localServer")}</span>
+        </span>
+      ),
+    },
     ...machines.filter((m) => m.id).map((m) => ({
       value: m.id,
-      label: m.online ? m.name : t("new.offline", { name: m.name }),
+      group: t("browse.myComputers"),
+      label: (
+        <span className="flex min-w-0 items-center gap-1.5">
+          <MachineFace m={m} size={15} />
+          <span className="truncate">{m.name}</span>
+        </span>
+      ),
+      hint: m.online ? (systems[m.os] || m.os) : t("status.offline"),
       disabled: !m.online,
     })),
-    ...nodes.map((n) => ({ value: n.id, label: <NodePlace node={n} />, hint: n.online ? undefined : t("status.offline"), disabled: !n.online })),
+    ...nodes.map((n) => ({
+      value: n.id,
+      group: t("browse.linkedNodes"),
+      label: <NodePlace node={n} />,
+      hint: n.online ? undefined : t("status.offline"),
+      disabled: !n.online,
+    })),
   ];
   // Keep the opening computer in the switcher even if it is absent from the machine list.
-  if (machine && !computer && !node) computers.splice(1, 0, { value: machine, label: machine });
+  if (machine && !computer && !node) computers.splice(1, 0, { value: machine, group: t("browse.myComputers"), label: machine });
   const here = folders.data?.path ?? path;
   // The folder kept in, as the computer itself writes it (its first listing's path).
   const rootAs = useRef<string | undefined>(undefined);
@@ -221,58 +245,43 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
       ? (pick.label ?? t("browse.chooseFolder"))
       : null;
   const pickDisabled = node ? !nodeHere : !folders.data?.path || !folders.data.open || (!!machine && !computer?.online);
+  const locationSwitcher = (
+    <Choose
+      label={t("device.computer")}
+      align="start"
+      prefix={<span className="shrink-0 text-xs font-normal text-ink-3">{t("browse.location")}</span>}
+      options={computers}
+      value={machine}
+      onChange={(id) => visit("", id)}
+      popupClassName="min-w-[max(var(--anchor-width),12rem)]"
+      className={cn(
+        "h-8 rounded-lg g-field border border-edge/80 pr-2 pl-2.5 shadow-2xs pointer-coarse:h-10",
+        phone ? "max-w-[58%]" : "max-w-72",
+      )}
+    />
+  );
   return (
     <>
-      <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-edge px-3 pr-12 pointer-coarse:h-13 pointer-coarse:pr-13">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-edge px-3 pr-12 pointer-coarse:h-13 pointer-coarse:pr-13">
         {file && <IconKey label={t("browse.toFolder")} className="@min-[620px]:hidden" onClick={() => setSelected(null)}><ArrowLeft size={17} /></IconKey>}
-        {phone ? (
-          <>
-            {lockedTitle ? (
-              <Title className="m-0 flex min-w-0 flex-1 items-center gap-1.5 truncate text-sm font-semibold">
-                <span className="truncate">{lockedTitle}</span>
-                {pick?.lockMachine && (node?.name || computer?.name) && (
-                  <span className="min-w-0 truncate font-normal text-ink-3">{node?.name || computer?.name}</span>
-                )}
-              </Title>
-            ) : (
-              <>
-                <Title className="sr-only">{t("browse.title")}</Title>
-                <Choose
-                  label={t("device.computer")}
-                  options={computers}
-                  value={machine}
-                  onChange={(id) => visit("", id)}
-                  className="max-w-[50%] pointer-coarse:h-10"
-                />
-                <span className="flex-1" aria-hidden />
-              </>
+        {lockedTitle ? (
+          <Title className="m-0 flex min-w-0 flex-1 items-center gap-1.5 truncate text-sm font-semibold">
+            <span className="truncate">{lockedTitle}</span>
+            {pick?.lockMachine && (node?.name || computer?.name) && (
+              <span className="min-w-0 truncate font-normal text-ink-3">{node?.name || computer?.name}</span>
             )}
-            {!file && <div className="flex shrink-0 items-center gap-0.5">{folderTools}</div>}
-          </>
+          </Title>
         ) : (
           <>
-            {/* Its name an icon, the one of the key that opens it (kumo, 2026-11-25); said to a reader. */}
-            <Title className="m-0 flex min-w-0 flex-1 items-center gap-1.5 text-sm font-semibold">
-              {lockedTitle ? (
-                <>
-                  <span className="truncate">{lockedTitle}</span>
-                  {pick?.lockMachine && (node?.name || computer?.name) && (
-                    <span className="min-w-0 truncate font-normal text-ink-3">{node?.name || computer?.name}</span>
-                  )}
-                </>
-              ) : (
-                <span className="sr-only">{t("browse.title")}</span>
-              )}
-            </Title>
-            {!lockedTitle && <Choose
-              label={t("device.computer")}
-              options={computers}
-              value={machine}
-              onChange={(id) => visit("", id)}
-              className="pointer-coarse:h-10"
-            />}
+            <Title className="sr-only">{pick?.label ?? t("browse.title")}</Title>
+            {locationSwitcher}
+            {!phone && pick && (
+              <span className="min-w-0 truncate text-xs text-ink-3">{pick.label ?? t("browse.chooseFolder")}</span>
+            )}
+            <span className="flex-1" aria-hidden />
           </>
         )}
+        {phone && !file && <div className="flex shrink-0 items-center gap-0.5">{folderTools}</div>}
       </header>
       <div className={cn("shrink-0 items-center gap-1 border-b border-edge px-2 py-1", file ? "hidden @min-[620px]:flex" : "flex")}>
         <IconKey label={t("browse.start")} onClick={() => visit(root ?? "")}><House size={15} /></IconKey>

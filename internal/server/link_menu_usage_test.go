@@ -57,7 +57,7 @@ func TestPeopleOfIncludesGroupSharedLinks(t *testing.T) {
 	cApp := pairTo(c, "peer-c")
 	dApp := pairTo(d, "peer-d")
 
-	g, err := a.s.st.CreateWorkspace("shared", a.work)
+	g, err := a.s.st.AddWorkspace("shared", a.work)
 	if err != nil {
 		t.Fatal(err)
 	}

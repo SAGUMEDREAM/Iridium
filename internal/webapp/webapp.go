@@ -38,8 +38,9 @@ import (
 )
 
 const (
-	Prefix     = "/_ir/"     // the web layer's own routes
-	CookieName = "__Host-ir" // a login's session cookie
+	Prefix         = "/_ir/"      // the web layer's own routes
+	CookieName     = "__Host-ir"  // a login's session cookie over HTTPS
+	HTTPCookieName = "ir_session" // a login's session cookie over plain HTTP (non-HTTPS)
 	// A device's login (设备登录) holds 180 days from when it was made, used or not, however it
 	// came, in a browser and in the desktop app alike (kumo, 2026-12-02; 180 days before).
 	SessionTTL = 180 * 24 * time.Hour
@@ -84,9 +85,13 @@ var (
 
 // Config configures a Web.
 type Config struct {
-	// PublicOrigin is public.origin, e.g. "https://ir.example.com". Empty: the web layer is off (the
-	// browser on this machine is the host). It must be https, or http on localhost for
-	// development. Its host name is the passkey RP ID: changing it invalidates every passkey.
+	// Public enables the web login gate independently of PublicOrigin (e.g. direct HTTP IP:port
+	// or frp without a fixed domain). Also implied whenever PublicOrigin is non-empty.
+	Public bool
+
+	// PublicOrigin is optional public.origin, e.g. "https://ir.example.com" or
+	// "http://47.109.22.66:60810". When https:// with a domain name (or http://localhost), it also
+	// activates the WebAuthn Passkey relying party.
 	PublicOrigin string
 
 	// Core is the core's registry (this node's logins are rows there). Required.
@@ -217,35 +222,41 @@ func New(cfg Config) (*Web, error) {
 		return nil, fmt.Errorf("webapp: the local window's secret: %w", err)
 	}
 	w.localSecret = secret
-	if cfg.PublicOrigin != "" {
+	if cfg.Public || cfg.PublicOrigin != "" {
 		if cfg.Token == "" {
-			return nil, errors.New("webapp: Config.Token is required with a public origin")
+			return nil, errors.New("webapp: Config.Token is required with public access enabled")
 		}
+		w.public = true
+	}
+	if cfg.PublicOrigin != "" {
 		u, err := parseOrigin(cfg.PublicOrigin)
 		if err != nil {
 			return nil, err
 		}
-		w.public, w.secure = true, u.Scheme == "https"
+		w.secure = u.Scheme == "https"
 		w.origin, w.host = u.Scheme+"://"+u.Host, u.Host
-		w.wa, err = webauthn.New(&webauthn.Config{
-			RPID:                  u.Hostname(),
-			RPDisplayName:         "Iridium",
-			RPOrigins:             []string{w.origin},
-			AttestationPreference: protocol.PreferNoAttestation,
-			AuthenticatorSelection: protocol.AuthenticatorSelection{
-				RequireResidentKey: protocol.ResidentKeyRequired(),
-				ResidentKey:        protocol.ResidentKeyRequirementRequired,
-				UserVerification:   protocol.VerificationRequired,
-			},
-			Timeouts: webauthn.TimeoutsConfig{
-				Login:        webauthn.TimeoutConfig{Timeout: flowTTL},
-				Registration: webauthn.TimeoutConfig{Timeout: flowTTL},
-			},
-			// Some passkey providers add extension outputs nobody asked for; none are used here.
-			ExtensionsUnsolicitedOutputPolicy: protocol.UnsolicitedOutputPolicyIgnore,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("webapp: public origin: %w", err)
+		// WebAuthn Passkeys are an optional add-on requiring HTTPS (or localhost) and a domain RP ID.
+		if (w.secure || loopbackName(u.Hostname())) && net.ParseIP(u.Hostname()) == nil {
+			w.wa, err = webauthn.New(&webauthn.Config{
+				RPID:                  u.Hostname(),
+				RPDisplayName:         "Iridium",
+				RPOrigins:             []string{w.origin},
+				AttestationPreference: protocol.PreferNoAttestation,
+				AuthenticatorSelection: protocol.AuthenticatorSelection{
+					RequireResidentKey: protocol.ResidentKeyRequired(),
+					ResidentKey:        protocol.ResidentKeyRequirementRequired,
+					UserVerification:   protocol.VerificationRequired,
+				},
+				Timeouts: webauthn.TimeoutsConfig{
+					Login:        webauthn.TimeoutConfig{Timeout: flowTTL},
+					Registration: webauthn.TimeoutConfig{Timeout: flowTTL},
+				},
+				// Some passkey providers add extension outputs nobody asked for; none are used here.
+				ExtensionsUnsolicitedOutputPolicy: protocol.UnsolicitedOutputPolicyIgnore,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("webapp: public origin: %w", err)
+			}
 		}
 	}
 	s, err := cfg.Store.Load()
@@ -304,7 +315,8 @@ func (w *Web) CanBindPasskey() bool { return w.public && w.wa != nil }
 // Origin is the public origin ("https://ir.example.com"), "" with the web layer off.
 func (w *Web) Origin() string { return w.origin }
 
-// parseOrigin accepts a bare origin: https, or http on a loopback name.
+// parseOrigin accepts a bare http or https origin (e.g. https://ir.example.com or
+// http://47.109.22.66:60810).
 func parseOrigin(s string) (*url.URL, error) {
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" || u.User != nil || u.Opaque != "" || (u.Path != "" && u.Path != "/") ||
@@ -316,12 +328,9 @@ func parseOrigin(s string) (*url.URL, error) {
 	case "https":
 		u.Host = strings.TrimSuffix(u.Host, ":443")
 	case "http":
-		if !loopbackName(u.Hostname()) {
-			return nil, fmt.Errorf("webapp: public origin %q must be https", s)
-		}
 		u.Host = strings.TrimSuffix(u.Host, ":80")
 	default:
-		return nil, fmt.Errorf("webapp: public origin %q must be https", s)
+		return nil, fmt.Errorf("webapp: public origin %q must be http or https", s)
 	}
 	return &url.URL{Scheme: u.Scheme, Host: u.Host}, nil
 }
@@ -342,14 +351,15 @@ func hostOnly(h string) string {
 	return strings.Trim(h, "[]")
 }
 
-// hostAllowed checks the Host header, which DNS rebinding cannot forge.
+// hostAllowed checks the Host header in local-only mode (no login gate), which DNS rebinding
+// cannot forge. Once external access (w.public) is enabled, every non-local request is protected
+// by authentication instead of Host allowlisting.
 func (w *Web) hostAllowed(h string) bool {
-	h = strings.ToLower(h)
 	if w.public {
-		if h == w.host || (w.secure && h == w.host+":443") || (!w.secure && h == w.host+":80") {
-			return true
-		}
-	} else if loopbackName(hostOnly(h)) {
+		return true
+	}
+	h = strings.ToLower(h)
+	if loopbackName(hostOnly(h)) {
 		return true
 	}
 	for _, a := range w.hosts {
@@ -360,6 +370,41 @@ func (w *Web) hostAllowed(h string) bool {
 	return false
 }
 
+// isHTTPS reports whether request r arrived over HTTPS (or matches a configured https:// origin).
+func (w *Web) isHTTPS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	if strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		return true
+	}
+	if strings.Contains(strings.ToLower(r.Header.Get("Cf-Visitor")), `"https"`) {
+		return true
+	}
+	if w.secure && w.host != "" {
+		h := strings.ToLower(r.Host)
+		if h == w.host || h == w.host+":443" {
+			return true
+		}
+	}
+	return false
+}
+
+// writeBadHost answers a 421 Misdirected Request stating the state and the standard entry point.
+func (w *Web) writeBadHost(rw http.ResponseWriter, r *http.Request) {
+	get := r.Method == http.MethodGet || r.Method == http.MethodHead
+	if get && strings.Contains(r.Header.Get("Accept"), "text/html") {
+		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		rw.WriteHeader(http.StatusMisdirectedRequest)
+		_, _ = rw.Write([]byte("外部访问未开启。在这台主机运行 ir public on，或在设置 › 外部访问中开启。\nExternal access is off. Run ir public on on this machine, or enable it in Settings › Public access.\n"))
+		return
+	}
+	writeJSON(rw, http.StatusMisdirectedRequest, map[string]string{
+		"error":   "bad_host",
+		"message": "external access is off; run ir public on on this machine",
+	})
+}
+
 // originOK checks that an unsafe request or WebSocket upgrade comes from our own page.
 func (w *Web) originOK(r *http.Request) bool {
 	site := r.Header.Get("Sec-Fetch-Site")
@@ -368,7 +413,26 @@ func (w *Web) originOK(r *http.Request) bool {
 	}
 	origin := r.Header.Get("Origin")
 	if w.public {
-		return strings.EqualFold(origin, w.origin)
+		if origin == "" {
+			return false
+		}
+		if w.origin != "" && strings.EqualFold(origin, w.origin) {
+			return true
+		}
+		u, err := url.Parse(origin)
+		if err != nil || u.Host == "" {
+			return false
+		}
+		if w.isHTTPS(r) && u.Scheme != "https" {
+			return false
+		}
+		if strings.EqualFold(u.Host, r.Host) {
+			return true
+		}
+		if xfh := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Host"), ",")[0]); xfh != "" && strings.EqualFold(u.Host, xfh) {
+			return true
+		}
+		return false
 	}
 	if origin == "" {
 		return true // not a browser: local-only mode trusts this machine
@@ -425,21 +489,21 @@ func (w *Web) Handler(core, app http.Handler) http.Handler {
 			writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "probe": p, "outside": !localWindow(r) && !ownAddress(r) && !privateDirect(r)})
 			return
 		}
-		// Direct unproxied local/private access: loopback, own address, or private LAN/Tailscale IP
-		// without proxy headers. Stays on serveLocal even after public.origin is enabled so local
-		// and LAN browsers remain connected right after turning public access on (to bind a passkey
-		// or manage public access) without hitting 421 bad_host or needing a CLI link.
+		// Looks like this machine's own window (or a direct LAN/Tailscale peer): no proxy's header,
+		// to and from such an address. Anyone may write that through a forwarder that keeps the Host
+		// and adds no header (frp TCP, socat, ssh -R): with external access on it is the host's only
+		// with the local cookie too (localwindow.go); without it, the login page as for anyone.
 		looksLocal := localWindow(r) || ownAddress(r) || privateDirect(r)
 		if looksLocal && r.URL.Path == LocalPath {
 			w.localExchange(rw, r)
 			return
 		}
-		if w.public && !token && looksLocal {
+		if w.public && !token && looksLocal && w.hasLocalCookie(r) {
 			w.serveLocal(rw, r, site)
 			return
 		}
 		if !w.hostAllowed(r.Host) && !(token && loopbackName(hostOnly(r.Host))) && !(!w.public && (ownAddress(r) || privateDirect(r))) {
-			writeJSON(rw, http.StatusMisdirectedRequest, apiError{"bad_host"})
+			w.writeBadHost(rw, r)
 			return
 		}
 		if (r.URL.Path == "/_ir" || strings.HasPrefix(r.URL.Path, Prefix)) && !strings.HasPrefix(r.URL.Path, gate.AvatarPrefix) && r.URL.Path != "/_ir/link" {
@@ -460,6 +524,10 @@ func (w *Web) Handler(core, app http.Handler) http.Handler {
 		if !w.public { // the web layer off: the browser on this machine is the host's page
 			switch {
 			case !crossSite:
+				if (localWindow(r) || ownAddress(r)) && !w.hasLocalCookie(r) {
+					// This machine's window keeps being the host's as external access is turned on.
+					w.setLocalCookie(rw)
+				}
 				w.localForward(rw, r, site)
 			case open:
 				site(rw, stripped(r))
@@ -605,7 +673,7 @@ func stripped(r *http.Request) *http.Request {
 	cookies := r.Cookies()
 	r.Header.Del("Cookie")
 	for _, c := range cookies {
-		if c.Name != CookieName && c.Name != LocalLoginCookie {
+		if c.Name != CookieName && c.Name != HTTPCookieName && c.Name != LocalLoginCookie {
 			r.AddCookie(c)
 		}
 	}
@@ -663,6 +731,9 @@ func (w *Web) identify(r *http.Request, now time.Time) (Session, bool) {
 // yet). A session expired (kept for 续期) is no login; one past keeping goes.
 func (w *Web) identifyCookie(r *http.Request, now time.Time) (Session, time.Time, bool) {
 	c, err := r.Cookie(CookieName)
+	if err != nil || !gate.WellFormedSecret(c.Value) {
+		c, err = r.Cookie(HTTPCookieName)
+	}
 	if err != nil || !gate.WellFormedSecret(c.Value) {
 		return Session{}, time.Time{}, false
 	}
@@ -826,8 +897,11 @@ func (w *Web) placeOf(r *http.Request) string {
 	return c
 }
 
-// hasPasskeyLocked: some login of this node there has a passkey: the login page offers it.
+// hasPasskeyLocked: some login of this node there has a passkey and WebAuthn is active on this origin.
 func (w *Web) hasPasskeyLocked() bool {
+	if w.wa == nil {
+		return false
+	}
 	for _, c := range w.st.creds {
 		if len(c.Passkeys) > 0 {
 			if _, ok := w.core.Endpoint(c.Login); ok {
