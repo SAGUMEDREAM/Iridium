@@ -351,7 +351,10 @@ export function Sidebar(p: Props) {
   const collect = (g: Section) => {
     const flat = !full && "rows" in g && g.id === 0;
     if (flat || !p.expanded(g.key)) {
-      const all = "rows" in g ? g.rows.flatMap((r) => (r.kind === "session" ? [r.s] : folderSessions(r.f))) : folderSessions(g);
+      // A group's own, its folders' and, as a folder's are, its subgroups' (kumo #477): the one
+      // open here shown under it folded.
+      const own = (w: WsNode) => w.rows.flatMap((r) => (r.kind === "session" ? [r.s] : folderSessions(r.f)));
+      const all = "rows" in g ? [...own(g), ...(subsOf.get(g.key) ?? []).flatMap(own)] : folderSessions(g);
       const shown = flat ? all : all.filter(peeks);
       const rest = !flat && shown.length > 0 ? all.length - shown.length : 0;
       sections.set(g.key, { shown, rest, less: false });
