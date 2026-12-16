@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -260,8 +261,54 @@ func (s *Server) peerName(name, url string) (string, error) {
 	return "", err
 }
 
-// serverNameKey keeps this Iridium's own name, if it was given one.
-const serverNameKey = "server:name"
+// serverNameKey keeps this Iridium's own name, if it was given one; serverNamesKey its earlier
+// ones (JSON), still found as it till another node here takes one (docs/node.md "名字").
+const (
+	serverNameKey  = "server:name"
+	serverNamesKey = "server:names"
+)
+
+// ownNamed: n is this node's name, or one it went by that no node here has now.
+func (s *Server) ownNamed(n string) bool {
+	k := gate.NameKey(n)
+	if k == gate.NameKey(s.ownName()) {
+		return true
+	}
+	var old []string
+	_ = json.Unmarshal([]byte(s.st.Kept(serverNamesKey)), &old)
+	if !slices.ContainsFunc(old, func(o string) bool { return gate.NameKey(o) == k }) {
+		return false
+	}
+	_, taken := s.gate().FindAppWhere(n, isNode)
+	return !taken
+}
+
+// setOwnName names this node (PUT internal/name): a name no other node here has (gate.CheckName,
+// TypeIridium), the one it had kept as an earlier one. Places written with it, its name at the
+// Iridiums it links to from now on (the next pairing's as) follow.
+func (s *Server) setOwnName(name string) (string, error) {
+	cur := s.ownName()
+	n, err := gate.NormalizeName(name)
+	if err != nil {
+		return "", err
+	}
+	if gate.NameKey(n) != gate.NameKey(cur) {
+		if n, err = s.gate().CheckName(n, gate.TypeIridium); err != nil {
+			return "", err
+		}
+		var old []string
+		_ = json.Unmarshal([]byte(s.st.Kept(serverNamesKey)), &old)
+		old = slices.DeleteFunc(old, func(o string) bool { return gate.NameKey(o) == gate.NameKey(n) || gate.NameKey(o) == gate.NameKey(cur) })
+		b, _ := json.Marshal(append(old, cur))
+		if err := s.st.Keep(serverNamesKey, string(b)); err != nil {
+			return "", err
+		}
+	}
+	if err := s.st.Keep(serverNameKey, n); err != nil {
+		return "", err
+	}
+	return n, nil
+}
 
 // ownName is what this Iridium is called at another: its own name, else this machine's. Never
 // its address, nor the name of the person who linked it: two Iridiums of one person were both
@@ -332,6 +379,9 @@ func (x linkLocal) Peer(app, name string) (string, error) {
 		info, _, err = g.CreateAppID(app, appName(name), linkAppType)
 	} else {
 		info, _, err = g.CreateApp(appName(name), linkAppType)
+	}
+	if errors.Is(err, gate.ErrOwnName) {
+		return "", fmt.Errorf("%w (%w): %w", serverlink.ErrNameTaken, serverlink.ErrOwnName, err)
 	}
 	if errors.Is(err, gate.ErrNameTaken) {
 		return "", fmt.Errorf("%w: %w", serverlink.ErrNameTaken, err)

@@ -323,6 +323,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/nodes/{node}/guilds/{guild}/decline": {who: "HMDS", nf: true},    // no such node: a 422 of its own
 	"PUT internal/face":                                 {who: "HMDS"},
 	"DELETE internal/face":                              {who: "HMDS"},
+	"PUT internal/name":                                 {who: "HMDS", body: `{"name":"x"}`, skip: true}, // renames the node: the table's own name for it changed
 
 	// Passkeys are bound by the login itself in person.
 	"GET internal/apps/{app}/logins/{login}/passkeys":                  {who: "HMDSGN", own: true},

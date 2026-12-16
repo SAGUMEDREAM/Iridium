@@ -1026,6 +1026,9 @@ function InstallField() {
  *  添加到主屏幕 / 安装为应用 when installable. */
 function IrPage() {
   const me = useMe().data;
+  // Its name as a node (docs/node.md "名字": host@<name>, its name at other Iridiums), a manager's
+  // to change; none known yet, Iridium.
+  const own = useApps().data?.ownName;
   const irFace = useFacePick((b) => api.serverFace(b), t("apps.serverFace"));
   return (
     <div className="flex flex-col">
@@ -1041,7 +1044,7 @@ function IrPage() {
             <ServerFace size={40} />
           )
         }
-        name="Iridium"
+        name={own ? <Name id="" name={own} fixed={!me?.admin} save={(n) => api.setOwnName(n)} /> : "Iridium"}
       />
       {irFace.crop}
       {irFace.input}
@@ -1417,9 +1420,9 @@ function AgentLines({ children }: { children: ReactNode }) {
 }
 
 /** A name in the head, its pencil after it renaming it in place. self: one's own (its profile's). */
-function Name({ id, name, fixed, self }: { id: string; name: string; fixed?: boolean; self?: boolean }) {
+function Name({ id, name, fixed, self, save }: { id: string; name: string; fixed?: boolean; self?: boolean; save?: (name: string) => Promise<unknown> }) {
   const [renaming, setRenaming] = useState(false);
-  if (renaming) return <Rename id={id} name={name} self={self} done={() => setRenaming(false)} />;
+  if (renaming) return <Rename id={id} name={name} self={self} save={save} done={() => setRenaming(false)} />;
   return (
     <span className="group flex min-w-0 items-center gap-1.5">
       <span className="break-words">{name}</span>
@@ -1858,6 +1861,7 @@ function LinkState({ l, peer }: { l: ServerLink; peer?: App }) {
   if (l.pairing === "refused" && l.refusal === "bad_name") return <span className="truncate text-err">{t("link.badThere", { name: l.as ?? "" })}</span>;
   if (l.pairing) return <>{t(l.pairing === "denied" ? "github.denied" : l.pairing === "expired" ? "github.expired" : l.pairing === "refused" ? "link.refused" : "top.connecting")}</>;
   if (l.on === false) return <>{t("manage.off")}</>;
+  if (l.taken && l.takenOwn) return <span className="truncate text-err">{t("link.takenOwn", { name: l.name })}</span>;
   if (l.taken) return <span className="truncate text-err">{t("link.takenHere", { name: l.name })}</span>;
   if (peer?.old) return <span className="truncate text-err">{oldText(peer.old)}</span>;
   if (!l.connected) return <>{t(l.error ? "status.offline" : "top.connecting")}</>;

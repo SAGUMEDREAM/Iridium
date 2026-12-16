@@ -102,7 +102,7 @@ func (s *Server) computerRef(ref string) (string, error) {
 func (s *Server) computerInfo(ref string) (gate.EndpointInfo, bool) {
 	ref = strings.TrimSpace(ref)
 	if comp, node, at := place.Ref(ref); at {
-		if gate.NameKey(node) != gate.NameKey(s.ownName()) {
+		if !s.ownNamed(node) {
 			return gate.EndpointInfo{}, false
 		}
 		ref = comp
@@ -207,7 +207,7 @@ func (s *Server) placeRef(c caller, ref string) (placeAt, error) {
 	if ir != "" {
 		own = s.ir.Name(ir)
 	}
-	if gate.NameKey(node) != gate.NameKey(s.ownName()) {
+	if !s.ownNamed(node) {
 		info, ok := s.gate().FindAppWhere(node, isNode)
 		switch {
 		case ok && own != "" && s.callerApp(ir) == info.ID:

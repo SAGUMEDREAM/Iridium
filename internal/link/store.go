@@ -104,6 +104,8 @@ var (
 	ErrNoLink = errors.New("no such link")
 	// ErrNameTaken: B's name here is another app's (Local.Peer's).
 	ErrNameTaken = errors.New("its name here is another app's")
+	// ErrOwnName comes with ErrNameTaken where B's name here is this Iridium's own.
+	ErrOwnName = errors.New("its name here is this Iridium's own")
 )
 
 func bad(format string, a ...any) error {

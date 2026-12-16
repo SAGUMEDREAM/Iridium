@@ -102,6 +102,7 @@ type status struct {
 	streaming bool
 	err       string
 	taken     bool              // B not an app here: its name another's (ErrNameTaken)
+	takenOwn  bool              // that other is this Iridium itself (ErrOwnName)
 	logins    map[string]string // offered login: its state at B
 	made      map[string]string // logins made at B as they spoke (Client.Register): what was carried
 }
@@ -176,7 +177,7 @@ func (m *Manager) List() []View {
 		v := l.view()
 		v.Connected = l.App != "" && m.PeerUp(l.App)
 		if st := m.status[l.ID]; st != nil {
-			v.Taken = st.taken
+			v.Taken, v.TakenOwn = st.taken, st.takenOwn
 			if v.Error == "" {
 				v.Error = st.err
 			}
@@ -1030,6 +1031,7 @@ func (m *Manager) prepareBack(ctx context.Context, id string) (Link, error) {
 func (m *Manager) peerTaken(id string, err error) {
 	m.state(id, func(st *status) {
 		was := st.taken
+		st.takenOwn = errors.Is(err, ErrOwnName)
 		if st.taken = errors.Is(err, ErrNameTaken); st.taken {
 			st.err = "B as an app here: " + err.Error()
 		} else if was {

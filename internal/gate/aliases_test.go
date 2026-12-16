@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -27,7 +28,7 @@ func TestAliases(t *testing.T) {
 	if _, _, err := g.CreateApp("MAC", "computer"); err != ErrNameTaken {
 		t.Fatalf("a second pairing by a name taken: %v", err)
 	}
-	if _, _, err := g.CreateApp("Kumo-2", TypeIridium); err != ErrNameTaken {
+	if _, _, err := g.CreateApp("Kumo-2", TypeIridium); !errors.Is(err, ErrNameTaken) || !errors.Is(err, ErrOwnName) {
 		t.Fatalf("this node's name taken by a node: %v", err)
 	}
 	for _, n := range []string{"studio", "work"} {

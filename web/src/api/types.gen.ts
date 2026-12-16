@@ -1918,6 +1918,13 @@ export interface CallComputer {
   os?: string;
   offline?: boolean;
 }
+/**
+ * OwnName is PUT /v1/internal/name, and its answer: this Iridium's own name as a node
+ * (Apps.ownName, docs/node.md "名字").
+ */
+export interface OwnName {
+  name: string;
+}
 
 //////////
 // source: binds.go
@@ -3095,6 +3102,10 @@ export interface ServerLink {
    * never taken over; that app renamed or removed, B is made at the next dial.
    */
   taken?: boolean;
+  /**
+   * TakenOwn: that other is this Iridium's own name (PUT internal/name renames it).
+   */
+  takenOwn?: boolean;
   /**
    * Groups: the folder groups shared with B (docs/link.md "共享"): B lists the channels in
    * them and reads them, read only; none at first.

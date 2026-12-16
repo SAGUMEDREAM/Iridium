@@ -1,9 +1,11 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/kumoSleeping/iridium/internal/access"
+	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 )
 
@@ -16,6 +18,36 @@ func (s *Server) serverFaceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/face", s.serverFaceGet)
 	mux.HandleFunc("PUT /v1/internal/face", s.serverFacePut)
 	mux.HandleFunc("DELETE /v1/internal/face", s.serverFacePut)
+	mux.HandleFunc("PUT /v1/internal/name", s.ownNamePut)
+}
+
+// ownNamePut is PUT /v1/internal/name {name}: this Iridium's own name as a node (docs/node.md
+// "名字"; Apps.ownName), set by a person who manages it, as its face.
+func (s *Server) ownNamePut(w http.ResponseWriter, r *http.Request) {
+	if !s.panel(callerOf(r)) {
+		refuse(w, http.StatusForbidden, "forbidden", s.told(r, &access.Denied{What: "naming this Iridium", Need: access.NeedAdmin}).Error())
+		return
+	}
+	var req api.OwnName
+	if !readJSON(w, r, &req) {
+		return
+	}
+	n, err := s.setOwnName(req.Name)
+	if err != nil {
+		var ne *gate.NameError
+		switch {
+		case errors.Is(err, gate.ErrNameTaken):
+			reply(w, http.StatusConflict, api.Error{Code: "name_taken", Message: err.Error(), NameError: "taken"})
+		case errors.As(err, &ne):
+			reply(w, http.StatusUnprocessableEntity, api.Error{Code: "bad_name", Message: err.Error(), NameError: ne.Code})
+		default:
+			s.fault(w, r, err)
+		}
+		return
+	}
+	s.logf("server: %s named this Iridium %q", callerOf(r).Name, n)
+	s.facesChanged()
+	reply(w, http.StatusOK, api.OwnName{Name: n})
 }
 
 func (s *Server) serverFaceGet(w http.ResponseWriter, r *http.Request) {

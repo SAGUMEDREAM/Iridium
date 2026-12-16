@@ -23,6 +23,10 @@ var (
 	ErrNameTaken    = &NameError{"taken"}
 )
 
+// ErrOwnName comes with ErrNameTaken where the name taken is this node's own (a node's names are
+// one set, this one's in it): what is to be renamed may be this node.
+var ErrOwnName = errors.New("this node's own name")
+
 // NameError says why a name cannot be used.
 type NameError struct{ Code string }
 

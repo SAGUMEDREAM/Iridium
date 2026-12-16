@@ -741,13 +741,13 @@ type LocalWindow struct {
 type PublicState struct {
 	// Gated: anyone but this machine's window logs in (an address set, or listening past
 	// loopback: config.Gated).
-	Gated bool `json:"gated"`
-	Origin  string `json:"origin,omitempty"`
+	Gated  bool   `json:"gated"`
+	Origin string `json:"origin,omitempty"`
 	// Listen is the current TCP listen address (e.g. "127.0.0.1:7810" or "0.0.0.0:7810").
 	Listen string `json:"listen,omitempty"`
 	// ListenAll reports whether Listen binds all interfaces (0.0.0.0 / :: / "").
 	ListenAll bool `json:"listenAll,omitempty"`
-	Passkeys   bool `json:"passkeys"` // some login of this node has a passkey
+	Passkeys  bool `json:"passkeys"` // some login of this node has a passkey
 	// Method is how the public address is had: "cloudflare" or "url"; "" when off.
 	Method string `json:"method,omitempty"`
 	// Tunnel: Iridium's Cloudflare tunnel runs (Method cloudflare).
@@ -805,4 +805,10 @@ type CallComputer struct {
 	Name    string `json:"name,omitempty"`
 	OS      string `json:"os,omitempty"`
 	Offline bool   `json:"offline,omitempty"`
+}
+
+// OwnName is PUT /v1/internal/name, and its answer: this Iridium's own name as a node
+// (Apps.ownName, docs/node.md "名字").
+type OwnName struct {
+	Name string `json:"name"`
 }

@@ -2,6 +2,7 @@ package gate
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -715,7 +716,7 @@ func (g *Gate) checkNameLocked(raw, kind, typ, exceptEndpoint string) (string, e
 	// This node's own name: a node's is unique among the nodes, this one too.
 	if kind == KindChannel && g.cfg.NodeName != nil {
 		if own := g.cfg.NodeName(); own != "" && nameKey(own) == k {
-			return "", ErrNameTaken
+			return "", fmt.Errorf("%w (%w)", ErrNameTaken, ErrOwnName)
 		}
 	}
 	return n, nil

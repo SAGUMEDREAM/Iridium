@@ -1588,6 +1588,7 @@ export const en: Dict = {
   "link.takenThere": "{name} is taken there",
   "link.badThere": "{name} is not a name there",
   "link.takenHere": "{name} is taken here",
+  "link.takenOwn": "{name} is this Iridium's own name",
   "link.ownName": "Its own name",
   "role.deleteSure": "Confirm delete",
   "channel.archived": "Archived",

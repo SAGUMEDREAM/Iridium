@@ -35,6 +35,7 @@ DELETE internal/channels/{id}/avatar - -> {ok}  take its own face away
 GET internal/face - -> image  this Iridium's own face, where it is one among others (the desktop app's list); anyone, no login; 404 none
 PUT internal/face {avatar} -> {}  give it one: a PNG, JPEG or WebP image in base64 (or the image itself as the body), at most 2 MB; a manager only
 DELETE internal/face - -> {}  take it away; a manager only
+PUT internal/name {name} -> {name}  this Iridium's own name as a node (GET internal/apps ownName; host@<name> in places): one no other node here has; the old one still found as it till another node takes it; a manager only
 GET internal/channels/{id}/reads - -> ChannelReads  how far each member has read the channel: a person as they said, an agent as far as it was given; who read message n: those with seq >= n  view=readers.member,readers.name,readers.nick,readers.seq
 POST internal/channels/{id}/read {seq} -> ChannelReads  you have read the channel up to message seq (never back); person only
 POST internal/channels/{id}/continue {seq} -> {ok}  go on where agents passing message seq on were paused (已暂停): the count begins anew and it is passed on; once each; person only

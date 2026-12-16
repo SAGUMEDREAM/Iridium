@@ -1588,6 +1588,7 @@ export const zh = {
   "link.takenThere": "{name} 在对方已被占用",
   "link.badThere": "{name} 在对方不能用",
   "link.takenHere": "{name} 在此已被占用",
+  "link.takenOwn": "{name} 与本机同名",
   "link.ownName": "对方自己的名字",
   "role.deleteSure": "确认删除",
   "channel.archived": "归档",

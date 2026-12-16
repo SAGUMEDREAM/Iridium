@@ -28,6 +28,8 @@ type ServerLink struct {
 	// Taken: B is no app here yet, Name being another app's here (one a link removed left, say):
 	// never taken over; that app renamed or removed, B is made at the next dial.
 	Taken bool `json:"taken,omitempty"`
+	// TakenOwn: that other is this Iridium's own name (PUT internal/name renames it).
+	TakenOwn bool `json:"takenOwn,omitempty"`
 	// Groups: the folder groups shared with B (docs/link.md "共享"): B lists the channels in
 	// them and reads them, read only; none at first.
 	Groups []int64 `json:"groups"`
