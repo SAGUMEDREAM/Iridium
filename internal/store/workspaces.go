@@ -78,7 +78,7 @@ func (s *Store) Move(session string, workspace int64) error {
 // Workspace is the workspace of id, or ErrNoWorkspace.
 func (s *Store) Workspace(id int64) (Workspace, error) {
 	w := Workspace{ID: id}
-	err := s.db.QueryRow(`SELECT name, path, flat, color FROM workspaces WHERE id = ?`, id).Scan(&w.Name, &w.Path, &w.Flat, &w.Color)
+	err := s.db.QueryRow(`SELECT name, path, flat, color, parent FROM workspaces WHERE id = ?`, id).Scan(&w.Name, &w.Path, &w.Flat, &w.Color, &w.Parent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return w, ErrNoWorkspace
 	}
@@ -104,6 +104,48 @@ func (s *Store) UpdateWorkspace(id int64, name, path *string) error {
 		return ErrNoWorkspace
 	}
 	return nil
+}
+
+// ErrNesting: a group put where groups do not go: in itself, in a subgroup, or holding subgroups
+// itself (one level, kumo #477).
+var ErrNesting = errors.New("a group goes in a group at the top, and one with groups in it in none")
+
+// SetWorkspaceParent puts group id in group parent (0: at the top), one level: parent at the top,
+// id holding none.
+func (s *Store) SetWorkspaceParent(id, parent int64) error {
+	return s.Tx(func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM workspaces WHERE id = ?`, id).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrNoWorkspace
+		}
+		if parent != 0 {
+			if parent == id {
+				return ErrNesting
+			}
+			var up int64
+			err := tx.QueryRow(`SELECT parent FROM workspaces WHERE id = ?`, parent).Scan(&up)
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNoWorkspace
+			}
+			if err != nil {
+				return err
+			}
+			if up != 0 {
+				return ErrNesting
+			}
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM workspaces WHERE parent = ?`, id).Scan(&n); err != nil {
+				return err
+			}
+			if n > 0 {
+				return ErrNesting
+			}
+		}
+		_, err := tx.Exec(`UPDATE workspaces SET parent = ? WHERE id = ?`, parent, id)
+		return err
+	})
 }
 
 // SetWorkspaceColor stores a group's colour tag ("" clears it).
@@ -136,6 +178,10 @@ func GuildAvatarKey(id int64) string { return "guild:" + strconv.FormatInt(id, 1
 
 func deleteGroup(tx *sql.Tx, id int64) error {
 	if err := removeGuild(tx, id); err != nil {
+		return err
+	}
+	// Its subgroups back at the top.
+	if _, err := tx.Exec("UPDATE workspaces SET parent = 0 WHERE parent = ?", id); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("DELETE FROM avatars WHERE key=?", GuildAvatarKey(id)); err != nil {

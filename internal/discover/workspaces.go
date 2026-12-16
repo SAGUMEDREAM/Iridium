@@ -345,9 +345,9 @@ func (x *Index) SetOnline(f func(id string) bool) {
 // whether it is connected; its folder gone by gone (Store.GoneFolders; nil none).
 func (x *Index) workspace(w store.Workspace, gone map[store.GoneFolder]int64) api.Workspace {
 	if w.Path == "" {
-		return api.Workspace{ID: w.ID, Name: w.Name, Color: api.Color(w.Color)}
+		return api.Workspace{ID: w.ID, Name: w.Name, Color: api.Color(w.Color), Parent: w.Parent}
 	}
-	out := api.Workspace{ID: w.ID, Name: w.Name, Path: w.Path, Color: api.Color(w.Color), Only: x.onlyOwn(w), Scratch: x.scratch(w.Path), Gone: x.goneGroup(gone, w.Path)}
+	out := api.Workspace{ID: w.ID, Name: w.Name, Path: w.Path, Color: api.Color(w.Color), Only: x.onlyOwn(w), Scratch: x.scratch(w.Path), Gone: x.goneGroup(gone, w.Path), Parent: w.Parent}
 	if p := place.FromKey(w.Path); p.App != "" {
 		out.Computer, out.ComputerName, out.Folder = p.App, x.computerName(p.App), p.Path
 		// Its computer not connected (none known without executors): 已断开.
@@ -452,6 +452,28 @@ func (x *Index) UpdateWorkspace(id int64, name, path *string) error {
 		if err := x.o.Store.Regrouped(*path); err != nil {
 			return err
 		}
+	}
+	x.Changed()
+	return nil
+}
+
+// SetWorkspaceParent puts group id in group parent (0: at the top; Store.SetWorkspaceParent);
+// a scratch folder's (临时) neither goes in one nor holds one.
+func (x *Index) SetWorkspaceParent(id, parent int64) error {
+	for _, g := range []int64{id, parent} {
+		if g == 0 {
+			continue
+		}
+		w, err := x.o.Store.Workspace(g)
+		if err != nil {
+			return err
+		}
+		if parent != 0 && x.scratch(w.Path) {
+			return store.ErrNesting
+		}
+	}
+	if err := x.o.Store.SetWorkspaceParent(id, parent); err != nil {
+		return err
 	}
 	x.Changed()
 	return nil

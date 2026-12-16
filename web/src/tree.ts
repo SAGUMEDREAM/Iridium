@@ -36,7 +36,7 @@ export type Row = { kind: "session"; s: Session } | { kind: "folder"; f: Folder 
  *  scratch: a computer's scratch folder's (Workspace.scratch): 临时, last, folded at first.
  *  node: another Iridium's (a remote workspace, docs/node.md "Link 共享"), its app's ID (node.ts nodeOf).
  *  offline: its node or computer not connected (Workspace.offline). */
-export type WsNode = { avatar?: string; color?: Color; key: string; id: number; name: string; root: string; rows: Row[]; count: number; machine?: string; only?: boolean; scratch?: boolean; node?: string; offline?: boolean; gone?: boolean };
+export type WsNode = { avatar?: string; color?: Color; key: string; id: number; name: string; root: string; rows: Row[]; count: number; machine?: string; only?: boolean; scratch?: boolean; node?: string; offline?: boolean; gone?: boolean; parent?: number };
 
 /** The groups as the page names them: a computer's scratch folder's (~/Iridium, where an agent
  *  started with no folder chosen works; Workspace.scratch) is scratch ("临时"), at another computer
@@ -310,7 +310,8 @@ export function buildTree(all: Session[], workspaces: Workspace[], unsorted: str
   // last channel is archived, only the archive lists it, until a restore.
   const archivedGroups = new Set(list.filter((s) => s.archived && s.channel).map((s) => s.workspace));
   const byHand = (w: Workspace) => !!w.id && !nodeOf(w) && !archivedGroups.has(w.id) && (!w.path || madeByHand.has(w.id));
-  const nodes = workspaces.filter((w) => byWs.get(w.id)?.length || byHand(w)).map((w) => node(`w${w.id}`, w.id, w.name, w.path, byWs.get(w.id) ?? [], w.only, w.scratch, nodeOf(w), w.gone, w.offline, w.avatar, w.color));
+  // A subgroup (parent, kumo #477) listed as any; the sidebar draws it in its parent (parentKey).
+  const nodes = workspaces.filter((w) => byWs.get(w.id)?.length || byHand(w) || (!!w.id && !nodeOf(w) && workspaces.some((x) => x.parent === w.id))).map((w) => ({ ...node(`w${w.id}`, w.id, w.name, w.path, byWs.get(w.id) ?? [], w.only, w.scratch, nodeOf(w), w.gone, w.offline, w.avatar, w.color), ...(w.parent ? { parent: w.parent } : {}) }));
   // 未归类 has no root: its folders are grouped under the directory all its sessions share, and shown
   // by their whole path (~ for the home directory, not its bare name). One, this machine's: one of
   // another machine's in it only as a person opened it (2026-11-10).
@@ -420,6 +421,10 @@ const drawnIn = (w: WsNode): Session[] => w.rows.flatMap((r) => (r.kind === "ses
 /** The rows as the sidebar shows them from top to bottom, for Alt+↑↓ and the jump box. */
 export const flat = (t: Tree) => t.top.flatMap(drawnIn).flatMap((s) => family(t, s));
 
+/** The key of the group w is in (WsNode.parent, one level, kumo #477): of the same Iridium; "" at
+ *  the top. */
+export const parentKey = (w: WsNode) => (!w.parent ? "" : w.node ? nodeGroupKey(w.node, w.parent) : `w${w.parent}`);
+
 /** The key of a node's group (Workspace.node; WsNode.key): by its ID here, "<node>/<id>", never
  *  one of this Iridium's (w<id>), whose numbers its own may share. */
 export const nodeGroupKey = (node: string, id: number) => `w${node}/${id}`;
@@ -433,8 +438,8 @@ export function withNodes(t: Tree, guilds: readonly Workspace[], channels: reado
     const node = g.node;
     if (!node) return [];
     const ss = channels.filter((s) => (s.node || s.id.slice(0, s.id.indexOf("/"))) === node && s.workspace === g.id && !s.archived && !s.subagent).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.order || b.updatedAt) - (a.order || a.updatedAt));
-    if (!ss.length) return [];
-    return [{ key: nodeGroupKey(node, g.id), id: g.id, name: g.name, root: "", ...(g.avatar ? { avatar: g.avatar } : {}), ...(g.color ? { color: g.color } : {}), rows: ss.map((s): Row => ({ kind: "session", s })), count: ss.length, node, ...(g.offline ? { offline: true } : {}) }];
+    if (!ss.length && !guilds.some((x) => x.node === node && x.parent === g.id)) return [];
+    return [{ key: nodeGroupKey(node, g.id), id: g.id, name: g.name, root: "", ...(g.avatar ? { avatar: g.avatar } : {}), ...(g.color ? { color: g.color } : {}), rows: ss.map((s): Row => ({ kind: "session", s })), count: ss.length, node, ...(g.offline ? { offline: true } : {}), ...(g.parent ? { parent: g.parent } : {}) }];
   });
   if (!groups.length) return t;
   const order = places?.groups ?? [];

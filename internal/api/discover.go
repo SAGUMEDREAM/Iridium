@@ -30,6 +30,8 @@ type Workspace struct {
 	// Gone: its folder is not on disk (its computer connected): the group stays, its channels are
 	// archived one by one (Session.Gone).
 	Gone bool `json:"gone,omitempty"`
+	// Parent: the group it is in (one level, kumo #428, #477), of the same Iridium; 0 at the top.
+	Parent int64 `json:"parent,omitempty"`
 }
 
 // ScratchDir is the scratch folder's name in a computer's home: ~/Iridium, %USERPROFILE%\Iridium.
@@ -86,6 +88,8 @@ type GuildPatch struct {
 	Name     *string `json:"name,omitempty"`
 	Color    *Color  `json:"color,omitempty"`
 	Position *int    `json:"position,omitempty"`
+	// Parent puts it in that group (0: at the top), one level: a group at the top, it holding none.
+	Parent *int64 `json:"parent,omitempty"`
 }
 
 // GuildOrder sets the sidebar's folder group order by key (local "w<id>" and linked "w<node>/<id>").

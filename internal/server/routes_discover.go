@@ -226,6 +226,9 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 	if err == nil && req.Color != nil {
 		err = s.Discover.SetWorkspaceColor(id, *req.Color)
 	}
+	if err == nil && req.Parent != nil {
+		err = s.Discover.SetWorkspaceParent(id, *req.Parent)
+	}
 	if err == nil && req.Position != nil {
 		err = s.Discover.MoveGroup(id, *req.Position)
 	}

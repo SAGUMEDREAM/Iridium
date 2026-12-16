@@ -21,7 +21,7 @@ export type Edge = "top" | "bottom";
 
 /** The row a drop would go to now (its mark, dropMark), the row the line is drawn at (that one,
  *  or the one the drop lands above) and its edge. */
-export type Over = { at: string; line: string; edge: Edge };
+export type Over = { at: string; line: string; edge: Edge; into?: boolean };
 /** A drop a row takes of another kind, or from another lane (lane ANY: from any), and the row
  *  whose top it lands at (dropMark), or its foot (edge). */
 export type Also = { kind: Dragged["kind"]; lane: string; drop: (d: Dragged) => void; line: string; edge?: Edge; accept?: (d: Dragged) => boolean };
@@ -37,7 +37,7 @@ const subs = new Set<() => void>();
 const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f));
 const emit = () => subs.forEach((f) => f());
 const setOver = (o: Over | null) => {
-  if (o?.at === over?.at && o?.line === over?.line && o?.edge === over?.edge) return;
+  if (o?.at === over?.at && o?.line === over?.line && o?.edge === over?.edge && o?.into === over?.into) return;
   over = o;
   emit();
 };
@@ -84,7 +84,7 @@ export const useDragged = (kind: Dragged["kind"], id: string) => useSyncExternal
 export const dropMark = (d: Dragged) => `${d.kind}:${d.lane}:${d.id}`;
 
 /** A row's drop, found by its mark (data-place) under a finger (touchDrag): as it was last drawn. */
-type Target = { pick: () => "own" | "also" | null; aim: (how: "own" | "also", r: DOMRect, y: number) => Over; land: (how: "own" | "also", d: Dragged, edge: Edge) => void };
+type Target = { pick: () => "own" | "also" | null; aim: (how: "own" | "also", r: DOMRect, y: number) => Over; land: (how: "own" | "also", d: Dragged, o: Over) => void };
 const targets = new Map<string, Target>();
 
 /** What a row takes to be dropped on: by one of its kind and lane (any lane: anyLane, a
@@ -108,12 +108,19 @@ export function dropTarget(
       return null;
     },
     aim: (how, r, y) => (how === "also" ? { at, line: also!.line, edge: also!.edge ?? "top" } : { at, line: at, edge: y < r.top + r.height / 2 ? "top" : "bottom" }),
-    land: (how, d, edge) => (how === "also" ? also!.drop(d) : drop(d, edge)),
+    land: (how, d, o) => (how === "also" ? also!.drop(d) : drop(d, o.edge)),
   };
+  return handlers(at, t);
+}
+
+/** A target's mark and the drag's handlers on its row; a row in it that took the drag already
+ *  (a group's own row in its block) leaves it be. */
+function handlers(at: string, t: Target) {
   targets.set(at, t);
   return {
     "data-place": at,
     onDragOver: (e: React.DragEvent<HTMLElement>) => {
+      if (e.defaultPrevented) return;
       const how = t.pick();
       if (!how) return;
       e.preventDefault();
@@ -125,11 +132,35 @@ export function dropTarget(
       if (!how || over?.at !== at) return;
       e.preventDefault();
       const d = dragged!;
-      const edge = over.edge;
+      const o = over;
       endDrag();
-      t.land(how, d, edge);
+      t.land(how, d, o);
     },
   };
+}
+
+/** A group's own row as a drop (kumo #428, #477): a group dragged onto its middle goes in it (into,
+ *  where it may: canInto), the line under its name (inLine, a data-line mark); onto its top or foot
+ *  quarter, before or after the group's whole block (block, its mark; place). A channel dragged on
+ *  it (also) as before. key: the group's (WsNode.key). */
+export function groupHeadTarget(key: string, block: string, inLine: string, place?: (d: Dragged, edge: Edge) => void, into?: { can: (d: Dragged) => boolean; drop: (d: Dragged) => void }, also?: Also) {
+  const at = dropMark({ kind: "ws", id: `${key}#head`, lane: "" });
+  const t: Target = {
+    pick: () => {
+      const d = dragged;
+      if (d?.kind === "ws" && d.lane === "" && d.id !== key && (place || into?.can(d))) return "own";
+      if (also && d?.kind === also.kind && (d.lane === also.lane || (also.lane === ANY && d.lane !== AWAY)) && (!also.accept || also.accept(d))) return "also";
+      return null;
+    },
+    aim: (how, r, y) => {
+      if (how === "also") return { at, line: also!.line, edge: also!.edge ?? "top" };
+      const f = (y - r.top) / Math.max(1, r.height);
+      if (into && dragged && into.can(dragged) && (!place || (f > 0.25 && f < 0.75))) return { at, line: inLine, edge: "bottom", into: true };
+      return { at, line: block, edge: f < 0.5 ? "top" : "bottom" };
+    },
+    land: (how, d, o) => (how === "also" ? also!.drop(d) : o.into ? into?.drop(d) : place?.(d, o.edge)),
+  };
+  return handlers(at, t);
 }
 
 /** The nearest box above el that scrolls up and down (the sidebar's list). */
@@ -230,7 +261,7 @@ export function touchDrag(d: Dragged, row: HTMLElement, from: { x: number; y: nu
     const t = o && targets.get(o.at);
     const how = e.type === "pointerup" ? t?.pick() : null;
     endDrag();
-    if (o && t && how) t.land(how, d, o.edge);
+    if (o && t && how) t.land(how, d, o);
     // A session or a channel let go elsewhere (onto the chat, kumo, 2026-12-01): told to what is
     // under the finger, as a mouse's drop of it is (SESSION_DRAG), named in that chat's composer.
     else if (d.kind === "s" && e.type === "pointerup") document.elementFromPoint(x, y)?.dispatchEvent(new CustomEvent(SESSION_DROP, { bubbles: true, cancelable: true, detail: d.id }));

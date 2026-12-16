@@ -2685,6 +2685,10 @@ export interface Workspace {
    * archived one by one (Session.Gone).
    */
   gone?: boolean;
+  /**
+   * Parent: the group it is in (one level, kumo #428, #477), of the same Iridium; 0 at the top.
+   */
+  parent?: number /* int64 */;
 }
 /**
  * ScratchDir is the scratch folder's name in a computer's home: ~/Iridium, %USERPROFILE%\Iridium.
@@ -2750,6 +2754,10 @@ export interface GuildPatch {
   name?: string;
   color?: Color;
   position?: number /* int */;
+  /**
+   * Parent puts it in that group (0: at the top), one level: a group at the top, it holding none.
+   */
+  parent?: number /* int64 */;
 }
 /**
  * GuildOrder sets the sidebar's folder group order by key (local "w<id>" and linked "w<node>/<id>").

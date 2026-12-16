@@ -26,7 +26,7 @@ import { warmUp } from "./warm";
 import { BUSY, chunkIds, pickRange, WORKING } from "./agentslist";
 import { t, useLang } from "./i18n";
 import { motion, useMoves } from "./motion";
-import { allFolders, folderSessions, foldersHolding, FOLD_SHOW, FOLD_STEP, foldMore, groupHolding, machineOf, remotePath, type Folder as FolderNode, type Tree, type WsNode } from "./tree";
+import { allFolders, parentKey, folderSessions, foldersHolding, FOLD_SHOW, FOLD_STEP, foldMore, groupHolding, machineOf, remotePath, type Folder as FolderNode, type Tree, type WsNode } from "./tree";
 import { createAt, onOpenPlace, type Place } from "./places";
 import { openWindows } from "./file-window";
 import { FileBrowserTrigger, warmFileBrowser } from "./filebrowser-trigger";
@@ -52,7 +52,7 @@ import { FolderMark, GroupEdit, GroupKey } from "./groupcard";
 import { getCarried, setCarried, useCarried, useCarriedPick, useLink, useList, useListed, type LiveLamps } from "./store";
 import { channelLamp, isMulti, memberLamps } from "./chat/channel/lib";
 import { useVoiceItem, VoiceDock, VoiceMark } from "./voice/dock";
-import { ANY, AWAY, dropMark, dropTarget, endDrag, listDrop, pinFolder, placeFolder, placeGroup as placeGroupKey, placeSession, startDrag, touchDrag, useDragged, useOver, type Dragged, type Edge, type Over } from "./reorder";
+import { ANY, AWAY, dropMark, dropTarget, groupHeadTarget, endDrag, listDrop, pinFolder, placeFolder, placeGroup as placeGroupKey, placeSession, startDrag, touchDrag, useDragged, useOver, type Dragged, type Edge, type Over } from "./reorder";
 import { usePx } from "./chat/size";
 import { badgeSize, isFar, nodeIn, nodeOf, type NodeInfo } from "./node";
 import { nodeRowsRead, useNodeRows } from "./noderows";
@@ -221,7 +221,13 @@ export function Sidebar(p: Props) {
   // lists unchanged.
   const hiddenKeys = useHiddenGroups();
   const isHidden = (w: WsNode) => w.id !== 0 && hiddenKeys.includes(hiddenKey(w.id, w.node));
-  const mainTop = p.tree.top.filter((w) => !isHidden(w));
+  // A group in another (kumo #428, #477: one level): drawn in it, under its rows, while it is
+  // open; one hidden goes under 已隐藏 itself.
+  const topKeys = new Set(p.tree.top.map((w) => w.key));
+  const isSub = (w: WsNode) => topKeys.has(parentKey(w));
+  const subsOf = new Map<string, WsNode[]>();
+  for (const w of p.tree.top) if (isSub(w) && !isHidden(w)) subsOf.set(parentKey(w), [...(subsOf.get(parentKey(w)) ?? []), w]);
+  const mainTop = p.tree.top.filter((w) => !isHidden(w) && !isSub(w));
   const hiddenTop = p.tree.top.filter(isHidden);
   const hiddenOpen = hiddenTop.length > 0 && p.expanded(HIDDEN);
   const drawnTop = hiddenOpen ? [...mainTop, ...hiddenTop] : mainTop;
@@ -354,12 +360,13 @@ export function Sidebar(p: Props) {
     sections.set(g.key, slice(g));
     children(g).forEach(collect);
   };
-  drawnTop.forEach(collect);
+  drawnTop.flatMap((w) => [w, ...(p.expanded(w.key) ? (subsOf.get(w.key) ?? []) : [])]).forEach(collect);
   // Rows drawn under it: open, a guest's rows given one by one, or folded with the session open
   // here (or a "还有 N 个") left showing. The gap after it goes by this, so folding a group whose
   // one session is open changes nothing (kumo #428).
   const shown = (w: WsNode) => {
-    if (w.rows.length === 0) return false;
+    const subs = p.expanded(w.key) && !!subsOf.get(w.key)?.length;
+    if (w.rows.length === 0 && !subs) return false;
     if (p.expanded(w.key) || (!full && w.id === 0)) return true;
     const f = sections.get(w.key);
     return !!f && (f.shown.length > 0 || f.rest > 0);
@@ -713,11 +720,39 @@ export function Sidebar(p: Props) {
     );
   };
 
+  // Groups dragged among groups (kumo #428, #477): a group of this Iridium's, not 临时, goes in
+  // one at the top (a subgroup), one level: it holding none itself; another Iridium's not.
+  const movesHere = (w: WsNode) => full && w.id !== 0 && !w.scratch;
+  const groupOf = (key: string) => p.tree.top.find((x) => x.key === key);
+  const nests = (key: string, into: WsNode) => {
+    const g = groupOf(key);
+    return !!g && g.key !== into.key && g.id > 0 && !g.node && !g.scratch && !p.tree.top.some((x) => parentKey(x) === g.key) && into.id > 0 && !into.node && !into.scratch && !isSub(into);
+  };
+  // Put in group parent (0: at the top), drawn so at once, back as it was if refused.
+  const nestGroup = (key: string, parent: number) => {
+    const g = groupOf(key);
+    if (!g || g.node || (g.parent ?? 0) === parent) return;
+    const was = getCarried<Guilds>("guilds") ?? NO_GUILDS;
+    const shown = { ...was, guilds: was.guilds.map((x) => (x.id === g.id ? { ...x, parent: parent || undefined } : x)) };
+    setCarried("guilds", shown);
+    void api.patchGuild(g.id, { parent }).catch((e: unknown) => {
+      if (getCarried("guilds") === shown) setCarried("guilds", was);
+      toast(t("err.action"), { error: true, description: errText(e) });
+    });
+  };
+  // Dropped before or after group w: among those it is among (in w's parent, or at the top).
+  const placeAt = (key: string, w: WsNode, edge: Edge) => {
+    const up = isSub(w) ? groupOf(parentKey(w)) : undefined;
+    if (up && !nests(key, up)) return;
+    nestGroup(key, up?.id ?? 0);
+    placeGroup(key, w.key, edge);
+  };
+
   // At a machine no longer paired: no "+" (nowhere to open it).
   const gone = (path: string) => !!machineOf(path) && !machines.some((m) => m.id === machineOf(path));
   // A group's row and what is in it: every group at the top (kumo, 2026-12-01: none in another).
   // away: its computer not connected (GroupAway).
-  const groupBody = (w: WsNode, away: boolean) => {
+  const groupBody = (w: WsNode, away: boolean, sub = false) => {
     const open = p.expanded(w.key);
     // Its node as the apps have it; the group read as last known (offline) greyed all the same.
     const known = w.node ? nodeIn(w.node, apps) : undefined;
@@ -748,7 +783,7 @@ export function Sidebar(p: Props) {
     // A guest's rows stay where they are (no lane to be dragged in); a node's move among its own.
     const laneOf = (key: string) => (full ? key : undefined);
     // Its rows under its folder at the far left.
-    const base = 0;
+    const base = sub ? 1 : 0;
     // A folder of the group and its sessions; pinned ones above the sessions at the root.
     const firstRoot = roots(w)[0];
     // A folder of the group and its sessions, the folders in it under them, a step in each (none
@@ -815,6 +850,8 @@ export function Sidebar(p: Props) {
           foldBack={foldBackOf(wKeys)}
           newSub={full && w.root && w.id !== 0 && !w.node && !gone(w.root) && !off ? () => setPlusOpen(w.key) : undefined}
           wkey={w.key}
+          depth={base}
+          {...(movesHere(w) ? { place: (d: Dragged, edge: Edge) => placeAt(d.id, w, edge), into: { can: (d: Dragged) => d.kind === "ws" && nests(d.id, w), drop: (d: Dragged) => nestGroup(d.id, w.id) } } : {})}
           onDropChannel={full && w.id > 0 && !w.node ? (id) => dropIntoGroup(id, w) : undefined}
           acceptChannel={full && w.id > 0 && !w.node ? (d) => canMoveChannel(d) && allById.current.get(d.id)?.workspace !== w.id : undefined}
           // Not its count: the "+" that opens a session here, at the row's end (the user,
@@ -833,22 +870,22 @@ export function Sidebar(p: Props) {
         {open && w.rows.flatMap((r) => (r.kind === "folder" && r.f.pinned ? [folderEl(r.f, w.key, base)] : []))}
         {folded(w, base, (s) => row(s, base, !!w.machine || !!w.node, undefined, open ? laneOf(w.key) : undefined, open && full && firstRoot ? dropMark({ kind: "s", id: firstRoot.id, lane: w.key }) : undefined, away, full && w.id > 0 && !w.node ? canMoveChannel : false))}
         {open && w.rows.flatMap((r) => (r.kind === "folder" && !r.f.pinned ? [folderEl(r.f, w.key, base)] : []))}
+        {/* Its subgroups under its rows, a step in (kumo #477). */}
+        {open && !sub && (subsOf.get(w.key) ?? []).map((s, i, ss) => group(s, i, ss, true))}
       </>
     );
   };
-  const group = (w: WsNode, i: number, ws: WsNode[]) => {
+  const group = (w: WsNode, i: number, ws: WsNode[], sub = false) => {
     // A gap after what is open above; folded groups one under another stay close (the user,
     // 2026-11-08).
     const prev = ws[i - 1];
     const apart = prev ? shown(prev) : false;
     // A group moves as a unit, including its expanded rows and the gap before it.
-    const target = full && w.id !== 0 && !w.scratch
-      ? dropTarget("ws", w.key, "", (d, edge) => placeGroup(d.id, w.key, edge))
-      : undefined;
+    const target = movesHere(w) ? dropTarget("ws", w.key, "", (d, edge) => placeAt(d.id, w, edge)) : undefined;
     return (
       <div key={w.key} className={apart ? "pt-4" : "pt-1"} role="group" {...target}>
         {/* A guest's channels given one by one: rows alone, no group's (tree.ts guestTree). */}
-        {!full && w.id === 0 ? sections.get(w.key)!.shown.map((s) => row(s, 0)) : <GroupAway w={w}>{(away) => groupBody(w, away)}</GroupAway>}
+        {!full && w.id === 0 ? sections.get(w.key)!.shown.map((s) => row(s, 0)) : <GroupAway w={w}>{(away) => groupBody(w, away, sub)}</GroupAway>}
       </div>
     );
   };
@@ -1589,7 +1626,8 @@ function DropLine({ list }: { list: RefObject<HTMLDivElement | null> }) {
     // Again as the list scrolls under a drag (its edges scroll it): a row held at its top (收藏)
     // stays where it is on the screen, the line with it.
     const place = (first: boolean) => {
-    const el = over && root?.querySelector<HTMLElement>(`[data-place="${CSS.escape(over.line)}"]`);
+    // Its row's mark, or a line's own mark in it (a group's name: data-line, a drop into it).
+    const el = over && root?.querySelector<HTMLElement>(`[data-place="${CSS.escape(over.line)}"], [data-line="${CSS.escape(over.line)}"]`);
     if (el && root) {
       const pad = parseFloat(getComputedStyle(el).paddingLeft) || 0;
       // Where it is in the list, through what it is in (收藏, held at the top, scrolling in itself).
@@ -1621,7 +1659,7 @@ function DropLine({ list }: { list: RefObject<HTMLDivElement | null> }) {
  *  folder's (the user, 2026-11-08), edit the group, copy its path when bound, open or
  *  folded. No 显示方式 and no 按子文件夹拆开 (kumo, 2026-12-01): groups are one level, the
  *  folders in one drawn in it. 未归类 itself (id 0): its sessions archived. */
-function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machine, remote, node, away, syncing, scratch, folderGone, makes, open, prepare, onToggle, foldBack, newSub, end, wkey, onDropChannel, acceptChannel }: { avatar?: string; groupColor?: Color; flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; node?: NodeInfo; away?: boolean; syncing?: boolean; scratch?: boolean; folderGone?: boolean; makes: boolean; open: boolean; prepare: () => void; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; onDropChannel?: (id: string) => void; acceptChannel?: (d: Dragged) => boolean }) {
+function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machine, remote, node, away, syncing, scratch, folderGone, makes, open, prepare, onToggle, foldBack, newSub, end, wkey, onDropChannel, acceptChannel, depth = 0, place, into }: { avatar?: string; groupColor?: Color; flip: string; id: number; name: string; root: string; sessions: Session[]; hung: Session[]; machine?: Machine; remote?: boolean; node?: NodeInfo; away?: boolean; syncing?: boolean; scratch?: boolean; folderGone?: boolean; makes: boolean; open: boolean; prepare: () => void; onToggle: () => void; foldBack?: () => void; newSub?: () => void; end: ReactNode; wkey: string; onDropChannel?: (id: string) => void; acceptChannel?: (d: Dragged) => boolean; depth?: number; place?: (d: Dragged, edge: Edge) => void; into?: { can: (d: Dragged) => boolean; drop: (d: Dragged) => void } }) {
   // Dragged among all the groups' rows.
   const lane = "";
   const machines = useMachines();
@@ -1689,10 +1727,14 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
   menu.current = items.length > 0 || !!tags;
   // Dragged among the groups' rows, by its key (tree.ts WsNode.key).
   const dim = useDragged("ws", wkey);
+  // Its own row: a channel dropped in it; a group before or after its block, or into it (a
+  // subgroup, kumo #477), the line under its name.
+  const head = dropMark({ kind: "ws", id: `${wkey}#head`, lane: "" });
   const alsoChannel = onDropChannel
-    ? { kind: "s" as const, lane: ANY, line: dropMark({ kind: "ws", id: wkey, lane: "no-ws" }), edge: "bottom" as const, accept: acceptChannel, drop: (d: Dragged) => onDropChannel(d.id) }
+    ? { kind: "s" as const, lane: ANY, line: head, edge: "bottom" as const, accept: acceptChannel, drop: (d: Dragged) => onDropChannel(d.id) }
     : undefined;
-  const channelTarget = alsoChannel ? dropTarget("ws", wkey, "no-ws", () => {}, alsoChannel) : undefined;
+  const inLine = `ws:in:${wkey}`;
+  const channelTarget = alsoChannel || place || into ? groupHeadTarget(wkey, dropMark({ kind: "ws", id: wkey, lane: "" }), inLine, place, into, alsoChannel) : undefined;
   const dragging = movable
     ? {
         draggable: fine(),
@@ -1712,7 +1754,7 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
   return (
     <>
       <Row
-        depth={0}
+        depth={depth}
         flip={flip}
         // No chevron, on a phone either (the user, 2026-11-08): its sessions shown under it, or not.
         expanded={open}
@@ -1739,7 +1781,7 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
           renaming ? (
             <WsRename id={id} name={name} done={() => setRenaming(false)} />
           ) : (
-            <span className="flex min-w-0 items-center">
+            <span data-line={inLine} className="flex min-w-0 items-center">
               {avatar && !node && color ? (
                 <Marked color={color} className="mx-0 font-medium">
                   <span className={jeb(name)}>{name}</span>
