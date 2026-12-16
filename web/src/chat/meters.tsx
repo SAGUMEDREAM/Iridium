@@ -398,9 +398,11 @@ export function QuotaDetail({ q, windows, live, session, toUsage }: { q: AgentQu
             <li key={b.currency} className="grid gap-0.5">
               <div className="flex items-baseline justify-between gap-3 text-sm">
                 <span className="min-w-0 truncate text-ink-2">{t("quota.balance")}</span>
-                <span className="text-base font-semibold tabular-nums">{money(b.currency, b.total)}</span>
+                <span className="text-ink tabular-nums">{money(b.currency, b.total)}</span>
               </div>
-              <span className="text-xs text-ink-3 tabular-nums">{t("quota.balanceParts", { paid: money(b.currency, b.toppedUp), given: money(b.currency, b.granted) })}</span>
+              {b.toppedUp > 0 && b.granted > 0 && (
+                <span className="text-xs text-ink-3 tabular-nums">{t("quota.balanceParts", { paid: money(b.currency, b.toppedUp), given: money(b.currency, b.granted) })}</span>
+              )}
             </li>
           ))}
           {credits && (
