@@ -11,15 +11,8 @@ interface BrowserBinding {
 }
 
 /** Whether passkey binding should hand off to the public origin URL (desktop WebView or local HTTP). */
-export function needsBrowserBind(publicOrigin?: string): boolean {
+export function needsBrowserBind(): boolean {
   if (inApp()) return true;
-  if (publicOrigin) {
-    try {
-      return new URL(publicOrigin).origin !== location.origin;
-    } catch {
-      return false;
-    }
-  }
   return location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1";
 }
 
@@ -28,7 +21,7 @@ export function needsBrowserBind(publicOrigin?: string): boolean {
 export function usePasskeyFlow(
   login: string,
   onBound: () => void,
-  opts?: { onError?: (message: string) => void; publicOrigin?: string },
+  opts?: { onError?: (message: string) => void },
 ) {
   const [handoff, setHandoff] = useState<BrowserBinding | null>(null);
   const [busy, setBusy] = useState(false);
@@ -92,7 +85,7 @@ export function usePasskeyFlow(
     setBusy(true);
     setError("");
     try {
-      if (needsBrowserBind(opts?.publicOrigin)) {
+      if (needsBrowserBind()) {
         const before = handoff?.before ?? new Set((await api.passkeys(login)).passkeys.map((key) => key.id));
         const { url } = await api.passkeyLink(login);
         if (current === visit.current) setHandoff({ before, url });

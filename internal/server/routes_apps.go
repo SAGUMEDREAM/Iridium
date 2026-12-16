@@ -984,7 +984,6 @@ func (s *Server) PublicState(ctx context.Context) api.PublicState {
 		Origin:     s.origin(),
 		Listen:     listen,
 		ListenAll:  isListenAll(listen),
-		CanPasskey: web.CanBindPasskey(),
 		Passkeys:   web.HasPasskey(),
 		Flow:       api.PublicFlow{Steps: []api.PublicStep{}},
 	}

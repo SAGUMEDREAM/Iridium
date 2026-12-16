@@ -268,7 +268,7 @@ func printPublic(w io.Writer, st api.PublicState) {
 	if st.Listen != "" {
 		scope := "仅本机"
 		if st.ListenAll {
-			scope = "所有网卡"
+			scope = "其他设备可直连"
 		}
 		fmt.Fprintf(w, "监听      %s（%s）\n", st.Listen, scope)
 	}

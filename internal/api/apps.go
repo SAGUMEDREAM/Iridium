@@ -747,8 +747,6 @@ type PublicState struct {
 	Listen string `json:"listen,omitempty"`
 	// ListenAll reports whether Listen binds all interfaces (0.0.0.0 / :: / "").
 	ListenAll bool `json:"listenAll,omitempty"`
-	// CanPasskey reports whether Origin supports WebAuthn Passkeys (https:// domain or localhost).
-	CanPasskey bool `json:"canPasskey,omitempty"`
 	Passkeys   bool `json:"passkeys"` // some login of this node has a passkey
 	// Method is how the public address is had: "cloudflare" or "url"; "" when off.
 	Method string `json:"method,omitempty"`

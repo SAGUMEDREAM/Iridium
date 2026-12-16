@@ -10,7 +10,6 @@ import { useMe } from "./data";
 import { t, useLang } from "./i18n";
 type TextKey = Parameters<typeof t>[0];
 import { ask, inApp } from "./irapp";
-import { usePasskeyFlow } from "./passkeyflow";
 import { Field, KEY, SureFoot, Unfold } from "./rows";
 import { useCarried } from "./store";
 import { errText } from "./toast";
@@ -120,13 +119,7 @@ export function PublicAccessView() {
   const [host, setHost] = useState("");
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
-  const [bound, setBound] = useState(false);
   const [tunnelOpen, setTunnelOpen] = useState(false);
-
-  const passkey = usePasskeyFlow(me?.login ?? "", () => {
-    setBound(true);
-    void qc.invalidateQueries({ queryKey: ["apps"] });
-  }, { publicOrigin: st?.origin });
 
   const apply = async (fn: () => Promise<PublicState>) => {
     if (working) return;
@@ -139,7 +132,6 @@ export function PublicAccessView() {
       setOriginDraft(undefined);
       if (!next.enabled && !next.origin) {
         setHost("");
-        setBound(false);
       }
     } catch (e) {
       setError(errText(e));
@@ -217,28 +209,6 @@ export function PublicAccessView() {
             )}
           </Field>
         </form>
-      )}
-      {enabled && st.canPasskey && me?.login && (
-        <Field label={t("passkey.menu")}>
-          {bound ? (
-            <span className="flex items-center gap-1.5">
-              <Check size={14} className="text-run" />
-              {t("passkey.bound")}
-            </span>
-          ) : passkey.waiting ? (
-            <span className="flex items-center gap-1.5" role="status">
-              <LoaderCircle size={13} className="animate-spin" />
-              {t("passkey.wait")}
-            </span>
-          ) : (
-            <>
-              {passkey.link && <CopyKey text={passkey.link} />}
-              <button type="button" disabled={passkey.busy} onClick={() => void passkey.bind()} className={KEY}>
-                {t("public.bindInBrowser")}
-              </button>
-            </>
-          )}
-        </Field>
       )}
       <Field label={t("public.listenAll")}>
         {st.listen && <span className="truncate font-mono text-xs text-ink-3 select-text">{st.listen}</span>}
@@ -318,9 +288,9 @@ export function PublicAccessView() {
           </div>
         )}
       </Unfold>
-      {(error || passkey.error) && (
+      {error && (
         <p role="alert" className="m-0 px-2.5 pt-1 text-xs text-err">
-          {error || passkey.error}
+          {error}
         </p>
       )}
     </>

@@ -1838,10 +1838,6 @@ export interface PublicState {
    * ListenAll reports whether Listen binds all interfaces (0.0.0.0 / :: / "").
    */
   listenAll?: boolean;
-  /**
-   * CanPasskey reports whether Origin supports WebAuthn Passkeys (https:// domain or localhost).
-   */
-  canPasskey?: boolean;
   passkeys: boolean; // some login of this node has a passkey
   /**
    * Method is how the public address is had: "cloudflare" or "url"; "" when off.

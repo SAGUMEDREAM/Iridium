@@ -320,15 +320,15 @@ func TestPublicOrigin(t *testing.T) {
 	var ps api.PublicState
 	on := true
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Enabled: &on}, &ps)
-	if !ps.Enabled || ps.Origin != "" || ps.CanPasskey {
+	if !ps.Enabled || ps.Origin != "" {
 		t.Fatalf("enabled without origin: %+v", ps)
 	}
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Enabled: &on, Origin: "http://47.109.22.66:60810"}, &ps)
-	if !ps.Enabled || ps.Origin != "http://47.109.22.66:60810" || ps.CanPasskey {
+	if !ps.Enabled || ps.Origin != "http://47.109.22.66:60810" {
 		t.Fatalf("http ip:port origin: %+v", ps)
 	}
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, &ps)
-	if !ps.Enabled || ps.Origin != "https://ir.example.com" || !ps.CanPasskey || ps.Passkeys {
+	if !ps.Enabled || ps.Origin != "https://ir.example.com" || ps.Passkeys {
 		t.Fatalf("public: %+v", ps)
 	}
 	if cfg, err := config.Load(path); err != nil || cfg.Public.Origin != "https://ir.example.com" {
