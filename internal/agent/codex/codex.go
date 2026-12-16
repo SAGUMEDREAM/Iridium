@@ -271,7 +271,10 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 	d.pick.model, d.pick.effort = model, effort
 	d.mu.Unlock()
 	env = agent.SetEnv(env, "IRIDIUM_SESSION", o.Session)
-	return hold.Spec{Argv: append(argv, "app-server", "--listen", "stdio://"), Env: env, Cwd: o.Cwd}, nil
+	// Its command lines by sh -c, not a login shell: a login shell's profile sets PATH anew (bash
+	// at Debian's /etc/profile), and Iridium's ir and gh, first on the PATH it is given, are lost
+	// (agents wrote export PATH=… before each ir, kumo 2026-12-16).
+	return hold.Spec{Argv: append(argv, "-c", "allow_login_shell=false", "app-server", "--listen", "stdio://"), Env: env, Cwd: o.Cwd}, nil
 }
 
 // Attach connects agent process proc. One just spawned gets the handshake and its thread; one an

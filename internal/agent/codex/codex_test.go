@@ -600,7 +600,7 @@ func TestSpawn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(spec.Argv[1:], " ") != "app-server --listen stdio://" {
+	if strings.Join(spec.Argv[1:], " ") != "-c allow_login_shell=false app-server --listen stdio://" {
 		t.Errorf("argv %v", spec.Argv)
 	}
 	slices.Sort(spec.Env)

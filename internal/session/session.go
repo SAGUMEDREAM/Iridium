@@ -1305,23 +1305,36 @@ func withHomeBin(path string) string {
 // ShellEnv is what a command line at Iridium's own computer starts from: as its agents.
 func (m *Manager) ShellEnv() []string { return m.agentEnv() }
 
-// githubEnv is env with GitHub as the turn's person (ghenv): git's helper, Iridium's gh. Only
-// from the iridium binary itself (a test's binary is no ir).
+// githubEnv is env with GitHub as the turn's person (ghenv): git's helper, Iridium's gh, and
+// beside it ir, this binary: first on the agents' PATH, whatever the PATH it was started with
+// (an Iridium run as root in a container, its binary in a folder of its own: agents wrote
+// export PATH=… before each ir, kumo 2026-12-16). Only from the iridium binary itself, named
+// iridium or ir (a test's binary is no ir).
 func (m *Manager) githubEnv(env []string) []string {
 	m.ghOnce.Do(func() {
 		exe, err := os.Executable()
 		if err != nil {
 			return
 		}
-		if b := strings.ToLower(filepath.Base(exe)); !strings.HasPrefix(b, "iridium") {
+		if b := strings.TrimSuffix(strings.ToLower(filepath.Base(exe)), ".exe"); b != "ir" && !strings.HasPrefix(b, "iridium") {
 			return
 		}
 		m.ghExe = exe
 		if dir := filepath.Join(m.o.Config.StatePath(), "bin"); ghenv.Shim(dir, exe) {
+			linkTo(filepath.Join(dir, "ir"), exe)
 			m.ghShim = dir
 		}
 	})
 	return ghenv.Env(env, m.ghExe, m.ghShim)
+}
+
+// linkTo makes p a link to exe, unless it is one already.
+func linkTo(p, exe string) bool {
+	if cur, err := os.Readlink(p); err == nil && cur == exe {
+		return true
+	}
+	_ = os.Remove(p)
+	return os.Symlink(exe, p) == nil
 }
 
 // caps is what the session's driver can do (agents.CapsOf).
