@@ -3,13 +3,13 @@ package api
 // ServerLink is a Link from this Iridium out to another one, B (docs/link.md), as listed (GET
 // /v1/internal/serverlinks, and Apps.Links): never its TOKEN.
 type ServerLink struct {
-	Confirm    string            `json:"confirm,omitempty"`
-	On         bool              `json:"on"`
-	All        bool              `json:"all,omitempty"`
-	ID         string            `json:"id"`
-	Name       string            `json:"name"`
-	URL        string            `json:"url"`
-	Offered    []ServerLinkOffer `json:"offered"`
+	Confirm string            `json:"confirm,omitempty"`
+	On      bool              `json:"on"`
+	All     bool              `json:"all,omitempty"`
+	ID      string            `json:"id"`
+	Name    string            `json:"name"`
+	URL     string            `json:"url"`
+	Offered []ServerLinkOffer `json:"offered"`
 	// App: B as an app here (its logins: who spoke there); "" none yet.
 	App string `json:"app,omitempty"`
 	// Connected: its event stream to B is up now; Error: why the last try failed.
@@ -29,6 +29,8 @@ type ServerLink struct {
 	// Groups: the folder groups shared with B (docs/link.md "共享"): B lists the channels in
 	// them and reads them, read only; none at first.
 	Groups []int64 `json:"groups"`
+	// Declined: those of all the groups B declined, All on (不接受此共享): not shared.
+	Declined []int64 `json:"declined,omitempty"`
 }
 
 // ServerLinkOffer is an agent offered to B: a login of this Iridium's app there (Login: its ID
@@ -65,15 +67,19 @@ type ServerLinkPatch struct {
 	On      *bool              `json:"on,omitempty"`
 	All     *bool              `json:"all,omitempty"`
 	Groups  *[]int64           `json:"groups,omitempty"`
+	// Declined: those B declined made these (an Admin ticking one again takes it off).
+	Declined *[]int64 `json:"declined,omitempty"`
 }
 
 type LinkAccess struct {
-	Offered []string        `json:"offered"`
-	Folders []LinkGroup     `json:"folders,omitempty"`
-	On      bool            `json:"on"`
-	All     bool            `json:"all"`
-	Groups  []int64         `json:"groups"`
-	Users   []MachineMember `json:"users"`
+	Offered []string    `json:"offered"`
+	Folders []LinkGroup `json:"folders,omitempty"`
+	On      bool        `json:"on"`
+	All     bool        `json:"all"`
+	Groups  []int64     `json:"groups"`
+	// Declined: of all the groups, those this one declined (Link.Declined): not shared.
+	Declined []int64         `json:"declined,omitempty"`
+	Users    []MachineMember `json:"users"`
 }
 
 type LinkScope struct {
@@ -86,6 +92,7 @@ type ConfirmLink struct {
 	Code  string     `json:"code"`
 	Back  *LinkScope `json:"back,omitempty"`
 }
+
 // LinkGroup is a folder group as a Link shows it to the other node: its avatar (a path at the
 // node that shares it, made one of the receiving node's as it reaches a page there) and its
 // folder colour, as the sidebar draws it.

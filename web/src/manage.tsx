@@ -2019,7 +2019,7 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
               <PartLabel label="Agent" note={`${offered.length} / ${offers.of}`} />
               {bash ? offers.rows : <AgentOfferRows agents={offered} about={about} />}
               <PartLabel label={t("link.groups")} note={scope.all ? t("link.groupsAll") : `${scope.groups?.length ?? 0} / ${groupCount}`} />
-              <LinkGroupPicker all={!!scope.all} picked={scope.groups ?? []} {...(bash ? { onChange: (next: { all: boolean; groups: number[] }) => patch({ all: next.all, groups: next.groups }) } : {})} />
+              <LinkGroupPicker all={!!scope.all} picked={scope.groups ?? []} declined={scope.declined ?? []} {...(bash ? { onChange: (next: { all: boolean; groups: number[] }) => patch({ all: next.all, groups: next.groups }), onTake: (declined: number[]) => patch({ declined }) } : {})} />
             </div>
           </Block>
           <Block title={t("link.whoUses")}>

@@ -11,7 +11,7 @@ import (
 )
 
 // 不接受此共享 (kumo #440): B declines a group A shares, and A's link shares it no more; a link
-// sharing every group gives every one but that.
+// sharing all keeps sharing all (B's grant as it was), that one declined.
 func TestLinkDecline(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
@@ -54,7 +54,28 @@ func TestLinkDecline(t *testing.T) {
 	all := true
 	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+id, api.ServerLinkPatch{All: &all}, nil)
 	decline(h)
-	if gs, all := shared(); all || slices.Contains(gs, h) || !slices.Contains(gs, g) {
-		t.Fatalf("after declining h of all: %v all=%v", gs, all)
+	l, _ := a.s.links.Get(id)
+	if !l.All || !slices.Equal(l.Declined, []int64{h}) || l.Shares(h) || !l.Shares(g) {
+		t.Fatalf("after declining h of all: %+v", l)
+	}
+	// All still all: a group made later is shared; B's grant is not touched.
+	k, err := a.s.st.AddWorkspace("k", filepath.Join(a.work, "k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l, _ = a.s.links.Get(id); !l.Shares(k) {
+		t.Fatalf("a new group not shared: %+v", l)
+	}
+	// Ticked again by A's Admin: shared again.
+	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+id, api.ServerLinkPatch{Declined: &[]int64{}}, nil)
+	if l, _ = a.s.links.Get(id); !l.All || len(l.Declined) != 0 || !l.Shares(h) {
+		t.Fatalf("ticked again: %+v", l)
+	}
+	// Shared all anew (from some): nothing declined.
+	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+id, api.ServerLinkPatch{Declined: &[]int64{h}}, nil)
+	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+id, api.ServerLinkPatch{Groups: &[]int64{g}}, nil)
+	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+id, api.ServerLinkPatch{All: &all}, nil)
+	if l, _ = a.s.links.Get(id); len(l.Declined) != 0 {
+		t.Fatalf("all anew: %+v", l)
 	}
 }

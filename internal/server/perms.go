@@ -367,7 +367,9 @@ func (s *Server) linkShares(l serverlink.Link) ([]linkShare, error) {
 		}
 		groups = nil
 		for _, w := range ws {
-			groups = append(groups, w.ID)
+			if l.Shares(w.ID) {
+				groups = append(groups, w.ID)
+			}
 		}
 	}
 	for _, g := range groups {

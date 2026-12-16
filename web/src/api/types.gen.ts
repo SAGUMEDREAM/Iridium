@@ -3096,6 +3096,10 @@ export interface ServerLink {
    * them and reads them, read only; none at first.
    */
   groups: number /* int64 */[];
+  /**
+   * Declined: those of all the groups B declined, All on (不接受此共享): not shared.
+   */
+  declined?: number /* int64 */[];
 }
 /**
  * ServerLinkOffer is an agent offered to B: a login of this Iridium's app there (Login: its ID
@@ -3137,6 +3141,10 @@ export interface ServerLinkPatch {
   on?: boolean;
   all?: boolean;
   groups?: number /* int64 */[];
+  /**
+   * Declined: those B declined made these (an Admin ticking one again takes it off).
+   */
+  declined?: number /* int64 */[];
 }
 export interface LinkAccess {
   offered: string[];
@@ -3144,6 +3152,10 @@ export interface LinkAccess {
   on: boolean;
   all: boolean;
   groups: number /* int64 */[];
+  /**
+   * Declined: of all the groups, those this one declined (Link.Declined): not shared.
+   */
+  declined?: number /* int64 */[];
   users: MachineMember[];
 }
 export interface LinkScope {

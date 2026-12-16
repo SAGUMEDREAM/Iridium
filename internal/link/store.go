@@ -82,6 +82,10 @@ type Link struct {
 	// Groups: the folder groups shared with B (docs/link.md "共享"): B may list the channels in
 	// them, read them and speak in them, nothing more; none at first. Held to here (the server's linkPeer).
 	Groups []int64 `json:"groups,omitempty"`
+	// Declined: groups B declined (不接受此共享, kumo #440) while this link shares all of them:
+	// shared no more, the grant as it is (B stays what it is here); an Admin's ticking one again,
+	// or sharing all anew, takes it off. Sharing some, a declined one is taken out of Groups.
+	Declined []int64 `json:"declined,omitempty"`
 }
 
 // View is a link as a route gives it: never its TOKEN. OfferState, an offer and how its login
@@ -289,7 +293,7 @@ func save(path string, ls []Link) error {
 func (l Link) view() View {
 	// Offered is a list where nothing is offered too: never null to a page (v0.2.98: a link with
 	// none drew its page blank).
-	v := View{On: l.On, All: l.All, ID: l.ID, Name: l.Name, URL: l.URL, App: l.App, As: l.As, Offered: []OfferState{}, Groups: append([]int64{}, l.Groups...)}
+	v := View{On: l.On, All: l.All, ID: l.ID, Name: l.Name, URL: l.URL, App: l.App, As: l.As, Offered: []OfferState{}, Groups: append([]int64{}, l.Groups...), Declined: l.Declined}
 	if l.Token == "" {
 		v.Pairing = "asking"
 		if p := l.Pair; p != nil {
@@ -307,7 +311,9 @@ func (l Link) view() View {
 }
 
 // Shares: l shares folder group g with B.
-func (l Link) Shares(g int64) bool { return l.On && g != 0 && (l.All || slices.Contains(l.Groups, g)) }
+func (l Link) Shares(g int64) bool {
+	return l.On && g != 0 && (l.All && !slices.Contains(l.Declined, g) || slices.Contains(l.Groups, g))
+}
 
 // offer is l's offer of login, if any.
 func (l Link) offer(login string) (Offer, bool) {

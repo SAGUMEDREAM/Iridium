@@ -680,11 +680,17 @@ export function GroupChip({ face, name, on, onClick, disabled }: { face?: ReactN
 export function LinkGroupPicker({
   all,
   picked,
+  declined = [],
   onChange,
+  onTake,
 }: {
   all: boolean;
   picked: readonly number[];
+  /** Sharing all, those the other Iridium declined (不接受此共享, kumo #440, #484): unlit, the
+   *  rest lit; pressed, shared again (onTake). */
+  declined?: readonly number[];
   onChange?: (next: { all: boolean; groups: number[] }) => void;
+  onTake?: (declined: number[]) => void;
 }) {
   const list = useList() ?? [];
   const groups = useShownGroups();
@@ -697,7 +703,11 @@ export function LinkGroupPicker({
       {options
         .filter((o) => !all || !o.gone)
         .map((o) => (
-          <GroupChip key={o.id} face={o.face} name={o.name} on={!all && picked.includes(ids(o))} disabled={all} {...(onChange ? { onClick: () => flip(ids(o)) } : {})} />
+          all ? (
+            <GroupChip key={o.id} face={o.face} name={o.name} on={!declined.includes(ids(o))} disabled={!declined.includes(ids(o))} {...(onTake && declined.includes(ids(o)) ? { onClick: () => onTake(declined.filter((g) => g !== ids(o))) } : {})} />
+          ) : (
+            <GroupChip key={o.id} face={o.face} name={o.name} on={picked.includes(ids(o))} {...(onChange ? { onClick: () => flip(ids(o)) } : {})} />
+          )
         ))}
     </div>
   );

@@ -72,7 +72,7 @@ func (s *Server) linkAccess(l serverlink.Link) (api.LinkAccess, error) {
 	if err != nil {
 		return api.LinkAccess{}, err
 	}
-	out := api.LinkAccess{On: l.On, All: l.All, Groups: l.Groups, Users: []api.MachineMember{}}
+	out := api.LinkAccess{On: l.On, All: l.All, Groups: l.Groups, Declined: l.Declined, Users: []api.MachineMember{}}
 	out.Offered = []string{}
 	for _, o := range l.Offered {
 		out.Offered = append(out.Offered, o.Login)
@@ -87,7 +87,7 @@ func (s *Server) linkAccess(l serverlink.Link) (api.LinkAccess, error) {
 			return api.LinkAccess{}, err
 		}
 		for _, w := range ws {
-			if l.All || slices.Contains(l.Groups, w.ID) {
+			if l.Shares(w.ID) {
 				g := api.LinkGroup{ID: w.ID, Name: w.Name, Color: api.Color(w.Color)}
 				if v := faces.Versions[store.GuildAvatarKey(w.ID)]; v != "" {
 					g.Avatar = fmt.Sprintf("/v1/internal/guilds/%d/avatar?v=%s", w.ID, v)
@@ -288,7 +288,7 @@ func (s *Server) seesRemote(c caller, app string, a satori.Audience) bool {
 func (s *Server) cachedGuild(app string, group int64) int64 {
 	if v, ok := s.receivedAccess.Load(app); ok {
 		a := v.(api.LinkAccess)
-		if !a.On || !a.All && !slices.Contains(a.Groups, group) {
+		if !a.On || !(a.All && !slices.Contains(a.Declined, group) || slices.Contains(a.Groups, group)) {
 			return 0
 		}
 	}

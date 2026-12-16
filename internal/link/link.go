@@ -443,6 +443,7 @@ func (m *Manager) SetScope(id string, p api.ServerLinkPatch) error {
 		if p.On != nil {
 			l.On = *p.On
 		}
+		was := l.All
 		if p.Groups != nil {
 			l.All = false
 			l.Groups = slices.Clone(*p.Groups)
@@ -450,8 +451,15 @@ func (m *Manager) SetScope(id string, p api.ServerLinkPatch) error {
 		if p.All != nil {
 			l.All = *p.All
 		}
+		if p.Declined != nil {
+			l.Declined = slices.Clone(*p.Declined)
+		}
 		if l.All {
 			l.Groups = nil
+		}
+		// Declined goes with sharing all: none sharing some, none as all is shared anew.
+		if !l.All || !was && p.Declined == nil {
+			l.Declined = nil
 		}
 	})
 }

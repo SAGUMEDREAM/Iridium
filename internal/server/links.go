@@ -108,7 +108,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 			}
 			req.Groups = &gs
 		}
-		if req.Groups != nil || req.All != nil || req.On != nil || req.Offered != nil {
+		if req.Groups != nil || req.All != nil || req.On != nil || req.Offered != nil || req.Declined != nil {
 			if _, ok := s.links.Outgoing(id); !ok {
 				refuse(w, 422, "no_such_link", serverlink.ErrNoLink.Error())
 				return
