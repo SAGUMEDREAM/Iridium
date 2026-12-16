@@ -94,8 +94,9 @@ export function useOwner(m?: Machine): { id: string; name: string; avatar?: stri
  *  (nodebadge.tsx); one nobody owns, its own face; one no more known, a blank disc. size: the
  *  badge's own; off: its computer not connected, greyed (as a node's badge). Its parent is
  *  positioned. */
-export function OwnerBadge({ m, size, label, off }: { m?: Machine; size: number; label?: string; off?: boolean }) {
-  const owner = useOwner(m);
+export function OwnerBadge({ m, person, size, label, off }: { m?: Machine; person?: { id: string; name: string; avatar?: string }; size: number; label?: string; off?: boolean }) {
+  // person: whose it is given as is (收藏, 已隐藏: mine alone, kumo #428), not a computer's owner.
+  const owner = useOwner(m) ?? person;
   const out = -Math.round(size / 4);
   return (
     <span role="img" aria-label={label ?? m?.name} data-owner={owner?.name} data-off={off || undefined} className={cn("face-o absolute grid rounded-full transition-[opacity,filter] duration-(--dur-2)", off && "opacity-50 grayscale")} style={{ right: out, bottom: out, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>

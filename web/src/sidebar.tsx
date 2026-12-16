@@ -11,7 +11,6 @@
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, CornerDownRight, Inbox, ChevronRight, Contact, Copy, Ellipsis, FolderOpen, ListChecks, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus, Trash2, UnfoldVertical, Link2Off, Eye, EyeOff } from "lucide-react";
-import { personPattern } from "./who";
 import { ConfirmIcon, confirmName, confirmTitle } from "./confirmname";
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { tellSidebarW } from "./irapp";
@@ -1381,17 +1380,14 @@ function Count({ n, faint }: { n: number; faint?: boolean }) {
 
 /** The archive's mark: lucide's trash-2 with its lid a group of its own, lifting as the archive
  *  opens (the user, 2026-11-06). motion.css "lid". */
-/** Mine alone (kumo #428): my face at the corner of a part's mark (收藏, 已隐藏), as a computer's
- *  owner's is at its group's (machines.tsx OwnerBadge). */
+/** Mine alone (kumo #428): my face at the corner of a part's mark (收藏, 已隐藏), the badge a
+ *  computer's owner has at its group's (machines.tsx OwnerBadge). */
 function Mine({ children }: { children: ReactNode }) {
   const me = useMe().data;
-  const size = 9;
   return (
     <span className="relative grid">
       {children}
-      <span aria-hidden className="face-o absolute grid rounded-full" style={{ right: -2, bottom: -2, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
-        {me ? <Avatar src={me.avatar} name={me.name} size={size} pattern={personPattern(me.id)} /> : <span className="g-disc rounded-full" style={{ width: size, height: size }} />}
-      </span>
+      <OwnerBadge person={me} size={9} label={me?.name} />
     </span>
   );
 }
