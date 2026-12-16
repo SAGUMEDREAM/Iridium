@@ -506,10 +506,11 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 		return err
 	}
 	in := hold.NewInput(h.dir)
-	for deadline := time.Now().Add(10 * time.Second); !in.Ready(); time.Sleep(20 * time.Millisecond) {
-		if e, _ := hold.ReadExit(h.dir); e != nil || time.Now().After(deadline) {
-			break // the loop below reads its exit
-		}
+	if err := waitHolder(ctx, in, h.dir, h.launcher(), h.unit); err != nil {
+		stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = h.launcher().Stop(stop, h.unit)
+		cancel()
+		return err
 	}
 	ready := make(chan struct{})
 	h.mu.Lock()
@@ -1863,4 +1864,30 @@ func (h *Hosted) ranLocked() func() {
 			_ = st.Keep(key, pick)
 		}
 	}
+}
+
+// holderWait is how long a holder just started has to open its input pipe.
+var holderWait = 10 * time.Second
+
+// waitHolder waits for the holder of unit to read its input (in), or to have ended (its exit file,
+// read after). Neither within holderWait: an error saying how it was run and where what it wrote
+// is (platform.Where), for one that never came up (2026-12-16: a container's ir took hold as one of
+// its own commands and ended, and only "no holder reads the input pipe" was said, later).
+func waitHolder(ctx context.Context, in *hold.Input, dir string, l platform.Launcher, unit string) error {
+	for deadline := time.Now().Add(holderWait); !in.Ready(); time.Sleep(20 * time.Millisecond) {
+		if e, _ := hold.ReadExit(dir); e != nil {
+			return nil // the caller reads its exit
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if time.Now().After(deadline) {
+			where := platform.Where(l, unit)
+			if where == "" {
+				where = unit
+			}
+			return fmt.Errorf("%w: it did not come up in %v: %s", hold.ErrNoHolder, holderWait, where)
+		}
+	}
+	return nil
 }

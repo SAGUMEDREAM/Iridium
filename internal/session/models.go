@@ -259,10 +259,8 @@ func (m *Manager) probeAsk(ctx context.Context, a api.Agent, info agents.Info, t
 			time.Sleep(50 * time.Millisecond)
 		}
 	}()
-	for deadline := time.Now().Add(10 * time.Second); !in.Ready(); time.Sleep(20 * time.Millisecond) {
-		if e, _ := hold.ReadExit(dir); e != nil || time.Now().After(deadline) || ctx.Err() != nil {
-			break
-		}
+	if err := waitHolder(ctx, in, dir, launcher, unit); err != nil {
+		return none, nil, err
 	}
 	drv.Attach(in.WriteLine, 1)
 	defer drv.Detach()

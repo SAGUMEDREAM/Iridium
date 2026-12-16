@@ -110,3 +110,6 @@ func (d *Direct) List(_ context.Context, prefix string) ([]string, error) {
 	}
 	return names, nil
 }
+
+// Where: a child of this daemon; what it wrote went to the daemon's own output.
+func (d *Direct) Where(name string) string { return "holder " + name + ", a child of this daemon" }

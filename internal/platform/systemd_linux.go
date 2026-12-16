@@ -108,3 +108,8 @@ func quote(argv []string) string {
 	}
 	return strings.Join(words, " ")
 }
+
+// Where: a systemd user unit, its output in the user's journal.
+func (Systemd) Where(name string) string {
+	return "systemd user unit " + name + " (journalctl --user -u " + name + ")"
+}

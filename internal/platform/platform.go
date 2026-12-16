@@ -38,3 +38,12 @@ type Launcher interface {
 	// List names the units whose name starts with prefix.
 	List(ctx context.Context, prefix string) ([]string, error)
 }
+
+// Where says how unit name is run and where what it wrote is: for a holder that never came up
+// (session's start). "" for a Launcher that does not say.
+func Where(l Launcher, name string) string {
+	if w, ok := l.(interface{ Where(string) string }); ok {
+		return w.Where(name)
+	}
+	return ""
+}

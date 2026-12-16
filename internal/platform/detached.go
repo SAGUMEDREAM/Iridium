@@ -382,3 +382,8 @@ func writeAtomic(path string, b []byte) error {
 	}
 	return os.Rename(tmp, path)
 }
+
+// Where: under a supervisor of its own, what it and its holder wrote in Dir.
+func (d *Detached) Where(name string) string {
+	return "supervised holder " + name + " (" + d.path(name, ".log") + ")"
+}

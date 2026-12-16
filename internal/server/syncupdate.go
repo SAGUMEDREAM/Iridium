@@ -20,6 +20,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/version"
 )
@@ -58,10 +59,13 @@ func (s *Server) syncPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !theirs {
-		if err := s.syncThere(r, app, req); err != nil && (req.On || !errors.Is(err, errSyncOffline)) {
+		// Off, the other not reached or of an older version: this one's half all the same.
+		if err := s.syncThere(r, app, req); err != nil && (req.On || !errors.Is(err, errSyncOffline) && !errors.Is(err, sessions.ErrOlder)) {
 			switch {
 			case errors.Is(err, errSyncOffline):
 				refuse(w, http.StatusConflict, "node_offline", err.Error())
+			case errors.Is(err, sessions.ErrOlder):
+				refuse(w, http.StatusConflict, "older", s.nodeName(app)+" is of an older version, which takes no 同步更新 from here")
 			case !answerNode(w, err):
 				s.error(w, r, err)
 			}
@@ -111,9 +115,10 @@ func (s *Server) syncThere(r *http.Request, app string, req api.SyncSet) error {
 			return errSyncOffline
 		}
 		rm := s.far.Remote(app)
-		if !rm.Online() || !rm.Has("PeerSync") {
+		if !rm.Online() {
 			return errSyncOffline
 		}
+		// One of a version without PeerSync answers sessions.ErrOlder: told as such (409 older).
 		return rm.PeerSync(r.Context(), req.On)
 	}
 	if !s.linkc.Online(id) {

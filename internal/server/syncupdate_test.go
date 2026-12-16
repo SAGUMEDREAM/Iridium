@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -255,4 +256,38 @@ func TestSyncUpdateDialedSide(t *testing.T) {
 	if at(b, rm.App) || at(a, b.s.self) {
 		t.Fatalf("off: at B %v, at A %v", at(b, rm.App), at(a, b.s.self))
 	}
+}
+
+// The dialing Iridium of a version without PeerSync: turning it on is told as that (409 older),
+// not as 节点离线; off, this one's half all the same.
+func TestSyncUpdateDialedOlder(t *testing.T) {
+	t.Parallel()
+	a, b := start(t), start(t)
+	rm := pairLink(t, a, b)
+	if id, ok := b.s.linkc.Of(rm.App); ok {
+		if err := b.s.links.Remove(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.s.links.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	old := oldQuotaPeer{t: t, in: make(chan sessions.Msg, 1), ready: make(chan struct{})}
+	old.in <- sessions.Msg{Hello: &sessions.Hello{Node: a.s.self, Wire: sessions.WireNow, Methods: []string{"PeerUsage"}}}
+	done := make(chan error, 1)
+	go func() { done <- rm.Attach(ctx, old) }()
+	select {
+	case <-old.ready:
+	case err := <-done:
+		t.Fatalf("old connection: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	var e api.Error
+	if code := b.do("web", "PUT", "/v1/internal/apps/"+rm.App+"/sync", api.SyncSet{On: true}, &e); code != 409 || e.Code != "older" {
+		t.Fatalf("on with an older A: %d %+v", code, e)
+	}
+	b.want(200, "web", "PUT", "/v1/internal/apps/"+rm.App+"/sync", api.SyncSet{On: false}, nil)
+	cancel()
+	<-done
 }
