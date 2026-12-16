@@ -27,7 +27,7 @@ func TestNoAutoGroupAtComputer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	old, err := st.CreateWorkspace("Starmod", "old:C:/Code/Starmod")
+	old, err := st.AddWorkspace("Starmod", "old:C:/Code/Starmod")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestLooseRemote(t *testing.T) {
 	}
 	t.Cleanup(func() { st.Close() })
 	x := New(Options{Store: st, Home: "/home/u", Logf: t.Logf})
-	chats, err := st.CreateWorkspace("新聊天", "m:C:/Users/o/Documents/DSH/2026-11-02/新聊天")
+	chats, err := st.AddWorkspace("新聊天", "m:C:/Users/o/Documents/DSH/2026-11-02/新聊天")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,9 +152,9 @@ func TestGroupForAcrossMachines(t *testing.T) {
 	}
 	t.Cleanup(func() { st.Close() })
 	x := New(Options{Store: st, Home: "/home/u", Logf: t.Logf})
-	remoteGroup, _ := st.CreateWorkspace("Starmod", "m:C:/Code/Starmod")
-	localGroup, _ := st.CreateWorkspace("ir", "/home/u/ir")
-	webGroup, _ := st.CreateWorkspace("web", "/home/u/ir/web")
+	remoteGroup, _ := st.AddWorkspace("Starmod", "m:C:/Code/Starmod")
+	localGroup, _ := st.AddWorkspace("ir", "/home/u/ir")
+	webGroup, _ := st.AddWorkspace("web", "/home/u/ir/web")
 	if got := x.GroupFor("/home/u/ir/docs"); got != localGroup {
 		t.Errorf("here: %d, want %d", got, localGroup)
 	}
@@ -235,7 +235,7 @@ func pathsOf(t *testing.T, st *store.Store) map[string]string {
 func TestNoNestKept(t *testing.T) {
 	x, st, add := nestRig(t, "m")
 	group := func(path string) int64 {
-		id, err := st.CreateWorkspace(filepath.Base(path), path)
+		id, err := st.AddWorkspace(filepath.Base(path), path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -297,7 +297,7 @@ func TestSplitAndFollow(t *testing.T) {
 		}
 		filed[id] = true
 	}
-	otc, _ := st.CreateWorkspace("otc", "/c/Code/otc")
+	otc, _ := st.AddWorkspace("otc", "/c/Code/otc")
 	add("root", "/c/Code", "", api.AgentClaude)
 	add("otc", "/c/Code/otc", "", api.AgentClaude)
 	add("bench", "/c/Code/Ds_Benchmark", "", api.AgentClaude)
@@ -349,7 +349,7 @@ func TestSubagentNotStray(t *testing.T) {
 	}
 	t.Cleanup(func() { st.Close() })
 	x := New(Options{Store: st, Home: "/home/u", Logf: t.Logf})
-	there, _ := st.CreateWorkspace("Starmod", "m:C:/Code/Starmod")
+	there, _ := st.AddWorkspace("Starmod", "m:C:/Code/Starmod")
 	for _, e := range []*entry{
 		{onDisk: onDisk{id: "p", agent: api.AgentClaude}, glimpse: glimpse{cwd: "/home/u/ir"}, mtime: time.Now()},
 		{onDisk: onDisk{id: "s", agent: api.AgentClaude}, glimpse: glimpse{cwd: "/home/u/ir", sub: true, parent: "p"}, mtime: time.Now()},
@@ -390,7 +390,7 @@ func TestWorkspacesOnly(t *testing.T) {
 	x := New(Options{Store: st, Home: "/home/u", Logf: t.Logf})
 	want := map[string]bool{"/": true, "/home/u": true, "/home/u/ir": false, "m:C:/": true, "m:C:/Users/o": true, "m:C:/Code": false, "/srv/split": true}
 	for p := range want {
-		if _, err := st.CreateWorkspace(filepath.Base(p), p); err != nil {
+		if _, err := st.AddWorkspace(filepath.Base(p), p); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -526,11 +526,11 @@ func TestSharedFolderGroups(t *testing.T) {
 	}
 	t.Cleanup(func() { st.Close() })
 	x := New(Options{Store: st, Home: "/home/u", Logf: t.Logf})
-	first, err := st.CreateWorkspace("frontend", "/home/u/repo")
+	first, err := st.AddWorkspace("frontend", "/home/u/repo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := st.CreateWorkspace("release", "/home/u/repo")
+	second, err := st.AddWorkspace("release", "/home/u/repo")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -560,6 +560,91 @@ func TestSharedFolderGroups(t *testing.T) {
 	}
 	if got := x.HolderOf("/home/u/repo"); got != first {
 		t.Fatalf("HolderOf exact path after splitting first = %d, want %d", got, first)
+	}
+}
+
+// Color sync preserves exact bidirectional sync when a directory has a single group, and decouples
+// group colors from the shared folder mark once multiple groups bind the same directory.
+func TestSharedFolderColorSync(t *testing.T) {
+	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	x := New(Options{Store: st, Home: "/home/u", Logf: t.Logf})
+
+	folderColor := func(path string) string {
+		marks, err := x.Marks()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range marks {
+			if m.Path == path {
+				return string(m.Color)
+			}
+		}
+		return ""
+	}
+	wsColor := func(id int64) string {
+		w, err := st.Workspace(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w.Color
+	}
+
+	// Single group on /home/u/solo: full bidirectional sync preserved.
+	solo, err := x.CreateWorkspace("/home/u/solo", "solo", api.Color("green"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := folderColor("/home/u/solo"); got != "green" {
+		t.Fatalf("single CreateWorkspace folder color = %q, want green", got)
+	}
+	if err := x.SetWorkspaceColor(solo.ID, api.Color("blue")); err != nil {
+		t.Fatal(err)
+	}
+	if got := folderColor("/home/u/solo"); got != "blue" {
+		t.Fatalf("single SetWorkspaceColor folder color = %q, want blue", got)
+	}
+	red := api.Color("red")
+	if err := x.MarkFolder("/home/u/solo", api.FolderPatch{Color: &red}); err != nil {
+		t.Fatal(err)
+	}
+	if got := wsColor(solo.ID); got != "red" {
+		t.Fatalf("single MarkFolder group color = %q, want red", got)
+	}
+
+	// Multiple groups on /home/u/shared: first syncs folder, second+ stay decoupled.
+	g1, err := x.CreateWorkspace("/home/u/shared", "frontend", api.Color("green"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := folderColor("/home/u/shared"); got != "green" {
+		t.Fatalf("first group folder color = %q, want green", got)
+	}
+	g2, err := x.CreateWorkspace("/home/u/shared", "release", api.Color("purple"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := folderColor("/home/u/shared"); got != "green" {
+		t.Fatalf("second group CreateWorkspace clobbered folder color = %q, want green", got)
+	}
+	if err := x.SetWorkspaceColor(g2.ID, api.Color("blue")); err != nil {
+		t.Fatal(err)
+	}
+	if got := folderColor("/home/u/shared"); got != "green" {
+		t.Fatalf("multi-group SetWorkspaceColor clobbered folder color = %q, want green", got)
+	}
+	orange := api.Color("red")
+	if err := x.MarkFolder("/home/u/shared", api.FolderPatch{Color: &orange}); err != nil {
+		t.Fatal(err)
+	}
+	if got := folderColor("/home/u/shared"); got != "red" {
+		t.Fatalf("multi-group MarkFolder folder color = %q, want red", got)
+	}
+	if wsColor(g1.ID) != "green" || wsColor(g2.ID) != "blue" {
+		t.Fatalf("multi-group MarkFolder clobbered group colors: g1=%q g2=%q, want green/blue", wsColor(g1.ID), wsColor(g2.ID))
 	}
 }
 

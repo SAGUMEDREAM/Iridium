@@ -163,11 +163,11 @@ func TestBindGrants(t *testing.T) {
 	if !ok {
 		t.Fatal("no Link")
 	}
-	own, err := a.s.st.CreateWorkspace("own", a.work+"/own")
+	own, err := a.s.st.AddWorkspace("own", a.work+"/own")
 	if err != nil {
 		t.Fatal(err)
 	}
-	shared, err := a.s.st.CreateWorkspace("shared", a.work+"/shared")
+	shared, err := a.s.st.AddWorkspace("shared", a.work+"/shared")
 	if err != nil {
 		t.Fatal(err)
 	}

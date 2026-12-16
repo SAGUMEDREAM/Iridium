@@ -85,9 +85,18 @@ func (s *Store) Workspace(id int64) (Workspace, error) {
 	return w, err
 }
 
-// CreateWorkspace makes a workspace of folder path.
-func (s *Store) CreateWorkspace(name, path string) (int64, error) {
-	return s.AddWorkspace(name, path)
+func workspaceCountByPath(q interface{ QueryRow(string, ...any) *sql.Row }, path string) (int, error) {
+	if path == "" {
+		return 0, nil
+	}
+	var n int
+	err := q.QueryRow(`SELECT COUNT(*) FROM workspaces WHERE path = ?`, path).Scan(&n)
+	return n, err
+}
+
+// WorkspaceCountByPath reports how many groups are currently bound to path.
+func (s *Store) WorkspaceCountByPath(path string) (int, error) {
+	return workspaceCountByPath(s.db, path)
 }
 
 func (s *Store) UpdateWorkspace(id int64, name, path *string) error {
@@ -161,8 +170,8 @@ func (s *Store) DeleteWorkspace(id int64, only bool) error {
 			return nil
 		}
 		// Only mark the folder ungrouped when no sibling group still uses it.
-		var remaining int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM workspaces WHERE path = ?`, path).Scan(&remaining); err != nil {
+		remaining, err := workspaceCountByPath(tx, path)
+		if err != nil {
 			return err
 		}
 		if remaining > 0 {

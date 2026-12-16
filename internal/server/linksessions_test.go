@@ -1033,7 +1033,7 @@ func TestLinkJoinItself(t *testing.T) {
 	t.Parallel()
 	a, b := start(t), start(t)
 	pairBoth(t, a, b)
-	g, err := b.s.st.CreateWorkspace("g", b.work+"/g")
+	g, err := b.s.st.AddWorkspace("g", b.work+"/g")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,11 +17,11 @@ func TestLinkSharedGroups(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
 	_, node := pairBoth(t, a, b)
-	ga, err := a.s.st.CreateWorkspace("ga", a.work+"/ga")
+	ga, err := a.s.st.AddWorkspace("ga", a.work+"/ga")
 	if err != nil {
 		t.Fatal(err)
 	}
-	gb, err := a.s.st.CreateWorkspace("gb", a.work+"/gb")
+	gb, err := a.s.st.AddWorkspace("gb", a.work+"/gb")
 	if err != nil {
 		t.Fatal(err)
 	}

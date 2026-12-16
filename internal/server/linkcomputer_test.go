@@ -732,7 +732,7 @@ func TestFarAgentThirdHop(t *testing.T) {
 	r := newFarRig(t)
 	c := start(t)
 	pairBoth(t, c, r.a)
-	g, err := c.s.st.CreateWorkspace("g", c.work+"/g")
+	g, err := c.s.st.AddWorkspace("g", c.work+"/g")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -781,7 +781,7 @@ func TestOwnSessionNotTakenOn(t *testing.T) {
 		}
 	}
 	share := func(l *live) string {
-		g, err := l.s.st.CreateWorkspace("g", l.work+"/g")
+		g, err := l.s.st.AddWorkspace("g", l.work+"/g")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -837,7 +837,7 @@ func TestFarChannelAddsLikeHere(t *testing.T) {
 		b.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": name}, "_data": map[string]any{"cwd": atHost(b.work)}}, &made)
 		return made.ID
 	}
-	g, err := b.s.st.CreateWorkspace("g", b.work+"/g")
+	g, err := b.s.st.AddWorkspace("g", b.work+"/g")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -964,7 +964,7 @@ func TestFarTurnAcrossRestart(t *testing.T) {
 func TestFarTurnJoinsSharedChannel(t *testing.T) {
 	t.Parallel()
 	r := newFarRig(t)
-	g, err := r.a.s.st.CreateWorkspace("g", r.a.work+"/g")
+	g, err := r.a.s.st.AddWorkspace("g", r.a.work+"/g")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1005,11 +1005,11 @@ func TestFarTurnSatoriHere(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	g, err := r.a.s.st.CreateWorkspace("g", filepath.Join(r.a.work, "g"))
+	g, err := r.a.s.st.AddWorkspace("g", filepath.Join(r.a.work, "g"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	gApart, err := r.a.s.st.CreateWorkspace("apart", filepath.Join(r.a.work, "apart"))
+	gApart, err := r.a.s.st.AddWorkspace("apart", filepath.Join(r.a.work, "apart"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1154,7 +1154,7 @@ func (r *farRig) upload(lg satori.Login, queryCh, formCh, data string) (int, map
 func TestFarTurnUploadCreateHere(t *testing.T) {
 	t.Parallel()
 	r := newFarRig(t)
-	g, err := r.a.s.st.CreateWorkspace("g", filepath.Join(r.a.work, "g"))
+	g, err := r.a.s.st.AddWorkspace("g", filepath.Join(r.a.work, "g"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1297,7 +1297,7 @@ func TestOwnAgentListUsesTurnPerson(t *testing.T) {
 	r := newFarRigAt(t, a)
 	waitFarBack(t, r)
 
-	g, err := r.a.s.st.CreateWorkspace("g", r.a.work+"/g")
+	g, err := r.a.s.st.AddWorkspace("g", r.a.work+"/g")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1580,7 +1580,7 @@ func linkedTriangle(t *testing.T) (*farRig, *live, satori.Channel, satori.Channe
 	}
 
 	// Share B's channel r.ch with C so C's person can wake r.far in B's channel (#2412/#2413).
-	gb, err := r.b.s.st.CreateWorkspace("gb", filepath.Join(r.b.work, "gb"))
+	gb, err := r.b.s.st.AddWorkspace("gb", filepath.Join(r.b.work, "gb"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1594,7 +1594,7 @@ func linkedTriangle(t *testing.T) (*farRig, *live, satori.Channel, satori.Channe
 	}
 
 	// Share a channel on A with B, and a channel on C with A.
-	ga, err := r.a.s.st.CreateWorkspace("ga", filepath.Join(r.a.work, "ga"))
+	ga, err := r.a.s.st.AddWorkspace("ga", filepath.Join(r.a.work, "ga"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1609,7 +1609,7 @@ func linkedTriangle(t *testing.T) (*farRig, *live, satori.Channel, satori.Channe
 		}
 	}
 
-	gc, err := c.s.st.CreateWorkspace("gc", filepath.Join(c.work, "gc"))
+	gc, err := c.s.st.AddWorkspace("gc", filepath.Join(c.work, "gc"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1708,7 +1708,7 @@ func TestMultiNodeHoldRefCountAndTeammateMigration(t *testing.T) {
 	c := start(t)
 	pairBoth(t, c, r.a)
 
-	gc, err := c.s.st.CreateWorkspace("gc", filepath.Join(c.work, "gc"))
+	gc, err := c.s.st.AddWorkspace("gc", filepath.Join(c.work, "gc"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1882,7 +1882,7 @@ func TestOwnStandaloneSessionJoinKeepsSidebarAndLiveTurn(t *testing.T) {
 	a, b := start(t), start(t)
 	pairBoth(t, a, b)
 
-	gb, err := b.s.st.CreateWorkspace("gb", filepath.Join(b.work, "gb"))
+	gb, err := b.s.st.AddWorkspace("gb", filepath.Join(b.work, "gb"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2037,7 +2037,7 @@ func TestRemoteSessionsListAndDirectAttach(t *testing.T) {
 	if err := os.MkdirAll(bSharedDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	bGuild, err := b.s.st.CreateWorkspace("b-shared", bSharedDir)
+	bGuild, err := b.s.st.AddWorkspace("b-shared", bSharedDir)
 	if err != nil {
 		t.Fatal(err)
 	}

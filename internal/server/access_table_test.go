@@ -448,7 +448,7 @@ func newAccessWorldWith(t *testing.T, folders bool, ready func(*Server, config.C
 			path     string
 			sessions []string
 		}{{&w.groupA, l.work + "/ga", []string{w.a, w.helperA, w.helperA2}}, {&w.groupB, l.work + "/gb", []string{w.b, w.helperB}}} {
-			id, err := l.s.st.CreateWorkspace(filepath.Base(g.path), g.path)
+			id, err := l.s.st.AddWorkspace(filepath.Base(g.path), g.path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -471,7 +471,7 @@ func newAccessWorldWith(t *testing.T, folders bool, ready func(*Server, config.C
 	// guest has none); its login "mio" made as it first speaks, approved at once.
 	shared := w.groupA
 	if !folders {
-		g, err := l.s.st.CreateWorkspace("linked", l.work+"/linked")
+		g, err := l.s.st.AddWorkspace("linked", l.work+"/linked")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -876,7 +876,7 @@ func testComputerAccess(t *testing.T, tc computerCase) {
 		}
 	}
 	path := place.Key(place.Place{App: b.id, Path: b.root})
-	group, err := s.st.CreateWorkspace("private", path)
+	group, err := s.st.AddWorkspace("private", path)
 	if err != nil {
 		t.Fatal(err)
 	}

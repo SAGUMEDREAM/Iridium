@@ -18,11 +18,11 @@ func TestHostRoster(t *testing.T) {
 	member := l.addGuest("member")
 	other := l.addGuest("other")
 	id := l.s.personID
-	group, err := l.s.st.CreateWorkspace("one", l.work+"/one")
+	group, err := l.s.st.AddWorkspace("one", l.work+"/one")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := l.s.st.CreateWorkspace("two", l.work+"/two")
+	second, err := l.s.st.AddWorkspace("two", l.work+"/two")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestLinkRoster(t *testing.T) {
 	}
 	// Wildcard cannot be given admin.
 	a.want(403, "socket", "PUT", grantPath(machine, b.s.self+"/*"), api.MachineGrant{Admin: true}, nil)
-	group, err := a.s.st.CreateWorkspace("limited", a.work+"/limited")
+	group, err := a.s.st.AddWorkspace("limited", a.work+"/limited")
 	if err != nil {
 		t.Fatal(err)
 	}

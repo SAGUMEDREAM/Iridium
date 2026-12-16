@@ -264,23 +264,17 @@ export function Sidebar(p: Props) {
   // is the sole active row; it never peeks/shifts the other section or auto-scrolls the list.
   const [pickedSlot, setPickedSlot] = useState<{ id: string; slot: "fav" | "group" } | null>(null);
   const [prevSelected, setPrevSelected] = useState(p.selected);
-  const clickedRowRef = useRef<string | null>(null);
-  const selectedRef = useRef(p.selected);
-  selectedRef.current = p.selected;
   if (p.selected !== prevSelected) {
     setPrevSelected(p.selected);
-    if (pickedSlot && clickedRowRef.current !== p.selected) setPickedSlot(null);
+    if (pickedSlot && pickedSlot.id !== p.selected) setPickedSlot(null);
   }
   const selectRow = useCallback(
     (id: string, slot: "fav" | "group") => {
-      if (id !== selectedRef.current) clickedRowRef.current = id;
       setPickedSlot({ id, slot });
       p.onSelect(id);
     },
     [p.onSelect],
   );
-  const selectFav = useCallback((id: string) => selectRow(id, "fav"), [selectRow]);
-  const selectGroup = useCallback((id: string) => selectRow(id, "group"), [selectRow]);
   const selInFav = favs.some((s) => s.id === p.selected);
   const selFav = inOpenFavorites(p.selected, favOpen, favs.map((s) => s.id));
   // Explicit slot set by a direct click inside the sidebar: decouples favorite and group rows
@@ -520,11 +514,9 @@ export function Sidebar(p: Props) {
       target.scrollIntoView({ block: "nearest", behavior: "smooth" });
     });
   useEffect(() => {
-    const clicked = clickedRowRef.current;
-    clickedRowRef.current = null;
-    if (clicked === p.selected) return;
+    if (pickedSlot?.id === p.selected) return;
     if (!selListed || p.searching) return;
-    if (explicitSlot === "fav" || (explicitSlot === null && selFav)) return void toRow(`fav:${p.selected}`);
+    if (selFav) return void toRow(`fav:${p.selected}`);
     // One just made from a row here: the list stays (chat/channel/adding.ts).
     if (listKept(p.selected)) return;
     toRow(`s:${p.selected}`);
@@ -643,7 +635,7 @@ export function Sidebar(p: Props) {
         depth={depth}
         flip={flip}
         selected={p.selected === s.id && explicitSlot !== "fav"}
-        onSelect={selectGroup}
+        onSelect={(id) => selectRow(id, "group")}
         chatCode={p.chatCode}
         kidsAt={!!p.tree.kids.get(s.id)?.length || !!p.tree.runs.get(s.id)?.length}
         asked={asked.has(s.id)}
@@ -866,7 +858,7 @@ export function Sidebar(p: Props) {
       depth={0}
       flip={x.k}
       selected={p.selected === x.s.id && explicitSlot !== "group"}
-      onSelect={selectFav}
+      onSelect={(id) => selectRow(id, "fav")}
       chatCode={p.chatCode}
       kidsAt={!!p.tree.kids.get(x.s.id)?.length || !!p.tree.runs.get(x.s.id)?.length}
       asked={asked.has(x.s.id)}

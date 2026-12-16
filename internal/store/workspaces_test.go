@@ -11,11 +11,11 @@ func TestWorkspaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	ws, err := s.CreateWorkspace("w", "/w")
+	ws, err := s.AddWorkspace("w", "/w")
 	if err != nil {
 		t.Fatal(err)
 	}
-	wsSame, err := s.CreateWorkspace("w2", "/w")
+	wsSame, err := s.AddWorkspace("w2", "/w")
 	if err != nil || wsSame == ws {
 		t.Fatalf("second group on same folder: id=%d err=%v", wsSame, err)
 	}
@@ -66,7 +66,7 @@ func TestWorkspaces(t *testing.T) {
 		t.Errorf("rename gone: %v", err)
 	}
 	// Grouped by discovery: only one in none not moved there by you.
-	ws2, _ := s.CreateWorkspace("w2", "/w2")
+	ws2, _ := s.AddWorkspace("w2", "/w2")
 	if ok, _ := s.AssignAuto("b", ws2); ok {
 		t.Error("b, in none since its group was removed, grouped")
 	}
@@ -109,7 +109,7 @@ func TestWorkspaceMigration86(t *testing.T) {
 		t.Fatalf("assignments after upgrade: %+v %v", a, err)
 	}
 	for _, name := range []string{"a", "b"} {
-		if _, err := db.CreateWorkspace(name, ""); err != nil {
+		if _, err := db.AddWorkspace(name, ""); err != nil {
 			t.Fatal(err)
 		}
 	}

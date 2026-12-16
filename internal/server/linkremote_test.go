@@ -144,11 +144,11 @@ func TestLinkRemoteChannels(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), startWith(t, withDiscover(t))
 	_, node := pairBoth(t, a, b)
-	g, err := a.s.st.CreateWorkspace("g", a.work+"/g")
+	g, err := a.s.st.AddWorkspace("g", a.work+"/g")
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := a.s.st.CreateWorkspace("h", a.work+"/h")
+	h, err := a.s.st.AddWorkspace("h", a.work+"/h")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +472,7 @@ func mustSeq(t *testing.T, id string) int64 {
 func remoteRoom(t *testing.T, a, b *live) (node, room, whose string) {
 	t.Helper()
 	_, node = pairBoth(t, a, b)
-	g, err := a.s.st.CreateWorkspace("g", a.work+"/g")
+	g, err := a.s.st.AddWorkspace("g", a.work+"/g")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -941,7 +941,7 @@ func TestLinkRemoteAgentStatePreservesRunningNode(t *testing.T) {
 	node := a.s.self
 	aLink := a.s.links.List()[0].ID
 	// Create a folder group + channel on A and share that group with B.
-	g, err := a.s.st.CreateWorkspace("g", a.work+"/g")
+	g, err := a.s.st.AddWorkspace("g", a.work+"/g")
 	if err != nil {
 		t.Fatal(err)
 	}

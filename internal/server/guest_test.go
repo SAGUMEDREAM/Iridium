@@ -126,7 +126,7 @@ func TestInviteAsGuest(t *testing.T) {
 	t.Parallel()
 	w := newAccessWorld(t)
 	l := w.l
-	g, err := l.s.st.CreateWorkspace("ga", l.work+"/ga")
+	g, err := l.s.st.AddWorkspace("ga", l.work+"/ga")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +340,7 @@ func TestSharedAppsSingleScan(t *testing.T) {
 	if err := s.ch.SetPeople(room, []string{s.loginID("catalog", "reader")}); err != nil {
 		t.Fatal(err)
 	}
-	group, err := s.st.CreateWorkspace("shared", work)
+	group, err := s.st.AddWorkspace("shared", work)
 	if err != nil {
 		t.Fatal(err)
 	}

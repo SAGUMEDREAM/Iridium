@@ -52,7 +52,7 @@ func TestOwn(t *testing.T) {
 	}
 	sub := filepath.Join(r.cwd, "sub")
 	os.MkdirAll(sub, 0o700)
-	ws, err := r.store.CreateWorkspace("elsewhere", t.TempDir())
+	ws, err := r.store.AddWorkspace("elsewhere", t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

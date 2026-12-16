@@ -46,6 +46,12 @@ func (x *Index) classify() {
 		return
 	}
 	wsList, _ := x.o.Store.Workspaces()
+	hasGroup := make(map[string]bool, len(wsList))
+	for _, w := range wsList {
+		if w.Path != "" {
+			hasGroup[w.Path] = true
+		}
+	}
 	marks, err := x.o.Store.Ungrouped()
 	if err != nil {
 		x.o.Logf("discover: %v", err)
@@ -87,12 +93,12 @@ func (x *Index) classify() {
 			continue // at another computer, no group made there by hand: in none
 		}
 		if ws == 0 {
-			// The outermost folder of this look's sessions holding it: made before those in its
-			// subfolders are put, so they go in it.
+			// The outermost ungrouped folder of this look's sessions holding it: made before those
+			// in its subfolders are put, so they go in it. Folders that already have a group in
+			// wsList were checked by groupOf above (ws == 0 means none of their groups holds n.cwd).
 			dir := n.cwd
 			for _, o := range news {
-				flat := slices.ContainsFunc(wsList, func(w store.Workspace) bool { return w.Path == o.cwd && w.Flat })
-				if !o.remote && len(o.cwd) < len(dir) && x.holdsDir(o.cwd, n.cwd, flat) {
+				if !o.remote && !hasGroup[o.cwd] && len(o.cwd) < len(dir) && x.holdsDir(o.cwd, n.cwd, false) {
 					dir = o.cwd
 				}
 			}
@@ -104,6 +110,9 @@ func (x *Index) classify() {
 			ws = w.ID
 			if !slices.ContainsFunc(wsList, func(existing store.Workspace) bool { return existing.ID == w.ID }) {
 				wsList = append(wsList, w)
+			}
+			if w.Path != "" {
+				hasGroup[w.Path] = true
 			}
 		}
 		ok, err := x.o.Store.AssignAuto(n.id, ws)
@@ -249,7 +258,7 @@ func (x *Index) groupFor(cwd string) (store.Workspace, error) {
 			return w, nil
 		}
 	}
-	id, err := x.o.Store.CreateWorkspace(oneLine(filepath.Base(cwd)), cwd)
+	id, err := x.o.Store.AddWorkspace(oneLine(filepath.Base(cwd)), cwd)
 	if err != nil {
 		return store.Workspace{}, err
 	}
@@ -393,7 +402,7 @@ func (x *Index) CreateWorkspace(path, name string, color ...api.Color) (api.Work
 		}
 		name = folderName(at.Path)
 	}
-	id, err := x.o.Store.CreateWorkspace(name, path)
+	id, err := x.o.Store.AddWorkspace(name, path)
 	if err != nil {
 		return api.Workspace{}, err
 	}
@@ -402,8 +411,14 @@ func (x *Index) CreateWorkspace(path, name string, color ...api.Color) (api.Work
 			return api.Workspace{}, err
 		}
 		if path != "" && filepath.IsAbs(path) {
-			if err := x.o.Store.SetFolderColor(path, string(c)); err != nil {
+			n, err := x.o.Store.WorkspaceCountByPath(path)
+			if err != nil {
 				return api.Workspace{}, err
+			}
+			if n == 1 {
+				if err := x.o.Store.SetFolderColor(path, string(c)); err != nil {
+					return api.Workspace{}, err
+				}
 			}
 		}
 	}
@@ -461,8 +476,15 @@ func (x *Index) SetWorkspaceColor(id int64, c api.Color) error {
 		return err
 	}
 	if w.Path != "" && filepath.IsAbs(w.Path) {
-		if err := x.o.Store.SetFolderColor(filepath.Clean(w.Path), string(c)); err != nil {
+		clean := filepath.Clean(w.Path)
+		n, err := x.o.Store.WorkspaceCountByPath(clean)
+		if err != nil {
 			return err
+		}
+		if n == 1 {
+			if err := x.o.Store.SetFolderColor(clean, string(c)); err != nil {
+				return err
+			}
 		}
 	}
 	x.Changed()
@@ -630,8 +652,14 @@ func (x *Index) MarkFolder(path string, p api.FolderPatch) error {
 		if err := st.SetFolderColor(clean, string(*p.Color)); err != nil {
 			return err
 		}
-		if err := st.SetWorkspaceColorByPath(clean, string(*p.Color)); err != nil {
+		n, err := st.WorkspaceCountByPath(clean)
+		if err != nil {
 			return err
+		}
+		if n == 1 {
+			if err := st.SetWorkspaceColorByPath(clean, string(*p.Color)); err != nil {
+				return err
+			}
 		}
 	}
 	x.publishGuilds()

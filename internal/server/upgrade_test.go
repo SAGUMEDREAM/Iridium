@@ -434,7 +434,7 @@ func TestUpgradeComputerGroups(t *testing.T) {
 	b := start(t)
 	st := b.s.st
 	group := func(path string) int64 {
-		id, err := st.CreateWorkspace(filepath.Base(path), path)
+		id, err := st.AddWorkspace(filepath.Base(path), path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -942,7 +942,7 @@ func TestUpgradeUnbindComputerGroups(t *testing.T) {
 	b := startWith(t, withStartedDiscover(t))
 	st := b.s.st
 
-	remoteG, err := st.CreateWorkspace("nicokara-atlas", "mac123:/Users/kumo/nicokara-atlas")
+	remoteG, err := st.AddWorkspace("nicokara-atlas", "mac123:/Users/kumo/nicokara-atlas")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -950,7 +950,7 @@ func TestUpgradeUnbindComputerGroups(t *testing.T) {
 	if err := os.MkdirAll(localDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	localG, err := st.CreateWorkspace("local-proj", localDir)
+	localG, err := st.AddWorkspace("local-proj", localDir)
 	if err != nil {
 		t.Fatal(err)
 	}

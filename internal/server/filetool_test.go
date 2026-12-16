@@ -19,7 +19,7 @@ func TestFileToolLink(t *testing.T) {
 	if err := os.Mkdir(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	gid, err := a.s.st.CreateWorkspace("shared", root)
+	gid, err := a.s.st.AddWorkspace("shared", root)
 	if err != nil {
 		t.Fatal(err)
 	}
