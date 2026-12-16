@@ -12,7 +12,7 @@ import (
 )
 
 const Prefix = "/@ir/"
-const Unsupported = "Only single-file reads, edits and writes support /@ir/. Use ir sh <place> -- ... for commands, searches and listings."
+const Unsupported = "Only single-file reads, edits and writes support /@ir/. Use ir sh <place> <<'EOF' … EOF for commands, searches and listings."
 const MaxFile = 4 << 20
 
 // EnvVars names the session and its transport for the file MCP server.

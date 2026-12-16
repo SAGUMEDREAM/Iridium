@@ -20,16 +20,20 @@ import (
 // terminal (docs/term.md; kumo, 2026-12-04) and is told its screen as text; at a Windows computer
 // ir cmd and ir ps run it to its end instead (kumo, 2026-12-08).
 
-const shUsage = `usage: ir sh <computer>@<node> | /@ir/<computer>@<node>/<dir> [--pin] [--] <command line>
-  the command line in a terminal of its own at that computer (host@<node> a node's host), in dir
-  (else its home): all it wrote, as a person would see it,
+const shUsage = `usage: ir sh <computer>@<node> | /@ir/<computer>@<node>/<dir> [--pin] <<'EOF'
+       <command line>
+       EOF
+  the command line, from stdin as written (nothing in it quoted or escaped; -- <command line>
+  takes it as words the local shell has read), in a terminal of its own at that computer
+  (host@<node> a node's host), in dir (else its home; ~/x there: /@ir/<computer>@<node>/~/x):
+  all it wrote, as a person would see it,
   and its exit code as ir's. Past 64 KB, its start and end, and a line saying how many lines are
   left out (ir sh <terminal> --full shows them).
   Still running when it goes quiet (it waits to be typed to, or takes long): its screen, a last
   line with the terminal's ID, and exit code 75; it runs on, read and typed to by that ID:
        ir sh <computer>@<node>            no command line: a shell there, left running (75)
        ir sh <terminal>                   its screen, once it has ended or gone quiet
-       ir sh <terminal> -- <text>         text typed into it, then Enter
+       ir sh <terminal> <<'EOF' … EOF     text typed into it, then Enter (-- <text> too)
        ir sh <terminal> --keys <key>...   keys typed: enter tab esc space backspace delete up down
                                           left right home end pageup pagedown ctrl-<letter>
        ir sh <terminal> --full            all it wrote, not its last screen
@@ -52,8 +56,9 @@ const shUsage = `usage: ir sh <computer>@<node> | /@ir/<computer>@<node>/<dir> [
 `
 
 // winUsage is ir cmd's and ir ps's: what runs the line (cmd.exe, PowerShell) and the other's name.
-const winUsage = `usage: ir %[1]s <computer>@<node> | /@ir/<computer>@<node>/<dir> [--wait <seconds>] [--] <command line>
-  at a Windows computer (host@<node> a node's host, when it is Windows): the command line
+const winUsage = `usage: ir %[1]s <computer>@<node> | /@ir/<computer>@<node>/<dir> [--wait <seconds>] <<'EOF' … EOF
+  at a Windows computer (host@<node> a node's host, when it is Windows): the command line, from
+  stdin as written (-- <command line> takes it as words the local shell has read),
   run by %[2]s, in dir (else its home), to its end: all it wrote,
   and its exit code as ir's. Past 64 KB, its start and end. No terminal: nothing is typed into it.
   --wait <seconds>: how long it may run (100); not ended by then, it is stopped.
@@ -91,61 +96,11 @@ func cmdSh(e *env, args []string) int {
 	if len(args) == 0 || len(args) == 1 && args[0] == "--mine" {
 		return shList(e, len(args) == 1)
 	}
-	wait := 0
-	// --wait may come first too.
-	if len(args) >= 3 && args[0] == "--wait" {
-		n, err := strconv.Atoi(args[1])
-		if err != nil || n < 0 {
-			return e.failf("--wait takes seconds")
-		}
-		wait, args = n, args[2:]
+	a, err := parseSh(args)
+	if err != nil {
+		return shArgsFailed(e, err, shUsage)
 	}
-	at, rest := args[0], args[1:]
-	// Its own flags come before the --, or where there is none before anything else.
-	var mode string
-	var keys []string
-	pin := false
-	tail := 0
-	for len(rest) > 0 && strings.HasPrefix(rest[0], "--") && rest[0] != "--" {
-		switch f := rest[0]; f {
-		case "--wait":
-			if len(rest) < 2 {
-				fmt.Fprint(e.err, shUsage)
-				return exitError
-			}
-			n, err := strconv.Atoi(rest[1])
-			if err != nil || n < 0 {
-				return e.failf("--wait takes seconds")
-			}
-			wait, rest = n, rest[2:]
-			continue
-		case "--pin":
-			pin, rest = true, rest[1:]
-			continue
-		case "--full", "--stop":
-			mode, rest = f, rest[1:]
-			continue
-		case "--tail":
-			if len(rest) < 2 {
-				fmt.Fprint(e.err, shUsage)
-				return exitError
-			}
-			n, err := strconv.Atoi(rest[1])
-			if err != nil || n < 1 {
-				return e.failf("--tail takes a number of lines")
-			}
-			mode, tail, rest = f, n, rest[2:]
-			continue
-		case "--keys":
-			mode, keys, rest = f, rest[1:], nil
-			continue
-		}
-		break
-	}
-	typing := len(rest) > 0
-	if typing && rest[0] == "--" {
-		rest = rest[1:]
-	}
+	wait, at, mode, keys, pin, tail, rest, typing := a.wait, a.at, a.mode, a.keys, a.pin, a.tail, a.rest, a.typing
 	if term.IsID(strings.ToLower(at)) {
 		id := url.PathEscape(strings.ToLower(at))
 		if pin {
@@ -230,32 +185,11 @@ func winRun(e *env, args []string, with, usage string) int {
 		fmt.Fprint(e.out, usage)
 		return exitDone
 	}
-	wait := 0
-	var at string
-	var rest []string
-	for i := 0; i < len(args); i++ {
-		switch a := args[i]; {
-		case a == "--wait" && i+1 < len(args):
-			n, err := strconv.Atoi(args[i+1])
-			if err != nil || n < 0 {
-				return e.failf("--wait takes seconds")
-			}
-			wait = n
-			i++
-			continue
-		case a == "--" && at != "":
-			rest = args[i+1:]
-		case at == "" && !strings.HasPrefix(a, "--"):
-			at = a
-			continue
-		case at != "" && !strings.HasPrefix(a, "--"):
-			rest = args[i:]
-		default:
-			fmt.Fprint(e.err, usage)
-			return exitError
-		}
-		break
+	a, err := parseWin(args)
+	if err != nil {
+		return shArgsFailed(e, err, usage)
 	}
+	wait, at, rest := a.wait, a.at, a.rest
 	machine, dir := runPlace(at)
 	if machine == "" && dir == "" || len(rest) == 0 {
 		fmt.Fprint(e.err, usage)
@@ -281,7 +215,7 @@ func shScreen(e *env, s api.TermScreen) int {
 		fmt.Fprintf(e.err, "ir: nothing was typed: %s changed since you read it (its screen now is above). Read it, then type again if that is still right.\n", s.Term)
 		return exitRefused
 	case s.Running:
-		fmt.Fprintf(e.out, "[still running: %s. `ir sh %s` reads its screen, `ir sh %s -- <text>` types into it, `ir sh %s --stop` ends it]\n", s.Term, s.Term, s.Term, s.Term)
+		fmt.Fprintf(e.out, "[still running: %s. `ir sh %s` reads its screen, `ir sh %s <<'EOF'` … `EOF` types into it, `ir sh %s --stop` ends it]\n", s.Term, s.Term, s.Term, s.Term)
 		if s.Open > 1 {
 			fmt.Fprintf(e.out, "[%d terminals you opened still run: `ir sh` lists them. End those you are done with]\n", s.Open)
 		}
@@ -377,11 +311,11 @@ func shList(e *env, mine bool) int {
 	case all == 0 && mine:
 		fmt.Fprintln(e.out, "[none you opened. `ir sh` lists them all]")
 	case all == 0:
-		fmt.Fprintln(e.out, "[no terminals. `ir sh <computer> -- <command line>` runs one; `ir sh <computer>` opens a shell]")
+		fmt.Fprintln(e.out, "[no terminals. `ir sh <computer> <<'EOF'` … `EOF` runs a command line; `ir sh <computer>` opens a shell]")
 	case running == 0:
 		fmt.Fprintf(e.out, "[none running, %d ended (kept ten minutes, the pinned till closed). `ir sh <id>` reads one]\n", all)
 	default:
-		fmt.Fprintf(e.out, "[%d running, %d ended (kept ten minutes, the pinned till closed). `ir sh <id>` reads one, `ir sh <id> -- <text>` types into it, `ir sh <id> --stop` ends it]\n", running, all-running)
+		fmt.Fprintf(e.out, "[%d running, %d ended (kept ten minutes, the pinned till closed). `ir sh <id>` reads one, `ir sh <id> <<'EOF'` … `EOF` types into it, `ir sh <id> --stop` ends it]\n", running, all-running)
 	}
 	return exitDone
 }

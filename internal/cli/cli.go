@@ -28,6 +28,7 @@ func Main(args []string) int {
 			return cmd(args[1:])
 		}
 	}
+	args = withStdinLine(args, os.Stdin) // shargs.go: before it is sent on, as its arguments
 	if url, tok := agents.ForwardEnv(os.Getenv); url != "" && tok != "" {
 		return ForwardAt(url, tok, args, os.Stdout, os.Stderr)
 	}

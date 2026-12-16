@@ -14,7 +14,7 @@
 
 ## 3. Addressing & Agent Conventions
 - **Remote place paths**: `/@ir/<computer>@<node>/<absolute-path>` (use `host@<node>` for a linked node host; Windows `C:\x` as `/C/x`).
-  - Prefer remote `ir` file tools over shell for file access; run commands via `ir sh <computer>@<node> -- <cmd>` (`ir cmd` / `ir ps` on Windows) and transfer files via `ir cp <from> <to>`.
+  - Prefer remote `ir` file tools over shell for file access; run commands via `ir sh <computer>@<node> <<'EOF'` … `EOF` (the command lines as written) (`ir cmd` / `ir ps` on Windows) and transfer files via `ir cp <from> <to>`.
 - **Cross-node resource IDs**: `<node>/<channel_id>`, `<node>/<guild_id>`, and `<node>/agent:<session_id>`.
 - **Groups & folders**: Multiple logical groups may bind to the same working directory (e.g. separate topic groups sharing one repo) or remain unbound without a directory.
 - **Single-hop boundary**: Cross-node calls traverse a single direct Link hop only.
