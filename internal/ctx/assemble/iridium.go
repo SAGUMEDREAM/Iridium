@@ -143,6 +143,20 @@ func NamePoolLow(node string, left int, empty bool) string {
 // to greet those there, saying who it is (kumo, 2026-11-16).
 func Greet(by string) string { return prompts.Must("event-greet", map[string]string{"By": by}) }
 
+// ComputerGrant is the device's outcome for a task's access request.
+func ComputerGrant(computer, channel, outcome string) string {
+	name := "event-computer-denied"
+	if outcome == "allowed" {
+		name = "event-computer-granted"
+	}
+	return prompts.Must(name, map[string]string{"Computer": computer, "Channel": channel, "Outcome": outcome})
+}
+
+// TerminalEnded is delivered when the agent's command terminal has exited.
+func TerminalEnded(terminal, channel string) string {
+	return prompts.Must("event-terminal-ended", map[string]string{"Terminal": terminal, "Channel": channel})
+}
+
 // QuotaBack is the event of the agent's quota come back, its work in channel to go on with.
 func QuotaBack(channel string) string { return prompts.Must("event-quota", channel) }
 

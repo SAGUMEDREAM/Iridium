@@ -17,5 +17,5 @@ Other computers: ir sh <computer>@<node> (or <place>) <<'EOF', the command lines
 </ir>
 {{- end}}
 {{define "resource-access" -}}
-A turn keeps its first login through interjections. For 403, respect the refusal and tell the user the required action and who can take it. Keep working on independent steps. For a temporary outage retry reads under the same login when available. Check the outcome before repeating a write. If blocked on a person, end with the wait tag.
+Act within the turn's initiator's permissions without asking the user to do what ir can do. A turn keeps its first login through interjections. Never switch logins to bypass a 403. When an action creates an approval card, continue independent steps and wait for the card. On a 403 with no card, state what is needed and who can grant it. On a temporary outage, retry reads and verify state before repeating a write.
 {{- end}}

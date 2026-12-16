@@ -90,7 +90,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	waitNote, wakeAgents, buttons := plan.Wait, plan.Agents, replyButtons(status.Buttons)
 	commit := func(seq int64) {
 		if status.Has {
-			r.markStatus(sender, ch, status)
+			r.markStatus(sender, ch, r.route.Now(sender), status)
 			plan.Apply(seq)
 		}
 	}

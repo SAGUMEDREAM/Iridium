@@ -30,6 +30,7 @@ type moreNeeds struct {
 
 // wireNeeds carries the sessions' asks in "needs", published again as asks open and close.
 func (s *Server) wireNeeds() {
+	s.asks.restoreGrants(s.st, s.logf)
 	s.more = &moreNeeds{askSeen: map[string]int64{}}
 	s.asks.more = func() []api.Need { return append(s.askNeeds(), s.bindNeeds()...) }
 	s.asks.escalatedAt = s.escAt.Load
@@ -131,7 +132,9 @@ func (s *Server) mayHandleNeed(c caller, n api.Need) bool {
 		return webPerson(c) && s.panel(c)
 	case api.NeedAppJoin:
 		return s.panel(c) || webPerson(c) && computerJoin(n)
-	case api.NeedInvite, api.NeedLoginJoin:
+	case api.NeedInvite:
+		return c.person() && s.panel(c)
+	case api.NeedLoginJoin:
 		return s.panel(c)
 	case api.NeedLinkBind:
 		return webPerson(c) && n.Bind != nil && c.ID() == n.Bind.Here

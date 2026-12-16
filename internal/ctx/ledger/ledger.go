@@ -51,14 +51,29 @@ type Session struct {
 	Computers map[string]string `json:"computers,omitempty"`
 }
 
-// Back is work a quota cut short: the call it was at (Channel, message Seq; 0 a turn it began
+// Back is work interrupted by a quota or a restart: the call it was at (Channel, message Seq; 0 a turn it began
 // itself; Input, the input that call gave, whose sender the turn that goes on is counted to), and
 // when the quota comes back (ms).
 type Back struct {
-	Channel string `json:"channel"`
-	Seq     int64  `json:"seq,omitempty"`
-	Input   string `json:"input,omitempty"`
-	At      int64  `json:"at"`
+	// Turn pins ownership even when Seq points at a later interjection.
+	Turn         string `json:"turn,omitempty"`
+	ResumeInput  string `json:"resumeInput,omitempty"` // stable across delivery attempts
+	Grant        string `json:"grant,omitempty"`
+	GrantOutcome string `json:"grantOutcome,omitempty"`
+	Computer     string `json:"computer,omitempty"`
+	GrantShell   bool   `json:"grantShell,omitempty"`
+	GrantPath    string `json:"grantPath,omitempty"`
+	Terminal     string `json:"terminal,omitempty"`
+	TermStarted  int64  `json:"termStarted,omitempty"`
+	Restart      bool   `json:"restart,omitempty"`
+	Next         *Back  `json:"next,omitempty"` // another interrupted turn of this session
+	Channel      string `json:"channel"`
+	Seq          int64  `json:"seq,omitempty"`
+	Input        string `json:"input,omitempty"`
+	At           int64  `json:"at"`
+	CheckAt      int64  `json:"checkAt,omitempty"`
+	Attempts     int    `json:"attempts,omitempty"`
+	OfflineSince int64  `json:"offlineSince,omitempty"` // first unreachable check in this outage (ms)
 }
 
 // Channel is a channel's ledger of one agent: the members table it was given (its hash), the

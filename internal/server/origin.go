@@ -38,8 +38,8 @@ type origins struct {
 	mu sync.Mutex
 	// turn: by session, the turn going on, as seen begun.
 	turn map[string]*turnOf
-	// pending: by session, the inputs given with no turn seen going on: they begin the next.
-	pending map[string][]string
+	// Pending inputs have been given to the driver before their turn was seen to start.
+	pending map[string][]takenInput
 	// inputs: by input id, whose it is (noteInput).
 	inputs map[string]noted
 	pruned time.Time
@@ -55,13 +55,24 @@ type origins struct {
 
 // turnOf is a turn going on.
 type turnOf struct {
+	id     string
 	base   *gate.Identity // fixed at turn start; grants are always read at use
 	inputs []string       // all participants, for notification and attribution
 }
 
+type takenInput struct {
+	input string
+	turn  string
+}
+
+func (in takenInput) belongs(turn string) bool {
+	return in.turn == "" || turn == "" || in.turn == turn
+}
+
 type noted struct {
-	o  gate.Identity
-	at time.Time
+	session string
+	o       gate.Identity
+	at      time.Time
 }
 
 // keptOrigin is an identity as the store keeps it.
@@ -70,6 +81,7 @@ type keptOrigin struct {
 	App     string `json:"app"`
 	Login   string `json:"login,omitempty"`
 	Name    string `json:"name,omitempty"`
+	NotedAt int64  `json:"notedAt,omitempty"`
 	// Local: by this machine's own way in, logged in as the login (gate.Identity.Local).
 	Local bool `json:"local,omitempty"`
 }
@@ -78,6 +90,10 @@ func originKey(id string) string             { return "origin:" + id }
 func lastOriginKey(id string) string         { return "lastorigin:" + id }
 func turnOriginKey(id, turn string) string   { return "turnorigin:" + id + ":" + turn }
 func askOriginKey(id, request string) string { return "askorigin:" + id + ":" + request }
+
+const inputOriginPrefix = "inputorigin:"
+
+func inputOriginKey(id, input string) string { return inputOriginPrefix + id + ":" + input }
 
 // noOne is the origin of a turn whose is not known, in a channel a guest enters: a guest
 // login with no channels.
@@ -136,7 +152,18 @@ func (s *Server) originFor(c caller, via string) gate.Identity {
 func (s *Server) noteInput(id, input string, o gate.Identity) {
 	o.Session = ""
 	now := time.Now()
-	changed := false
+	if id != "" && input != "" && s.st != nil && o.App != "" {
+		key := inputOriginKey(id, input)
+		b, _ := json.Marshal(keptOrigin{App: o.App, Login: o.Login, Name: o.Name, Local: o.Local, Limited: o.Limited, NotedAt: now.UnixMilli()})
+		if inserted, err := s.st.KeepFirst(key, string(b)); err != nil {
+			s.logf("server: keeping %s: %v", key, err)
+		} else if !inserted {
+			if saved, ok := s.keptOriginOf(key); ok {
+				o = saved
+			}
+		}
+	}
+	changed, prune := false, false
 	// Kept too as it changes (outside the lock: the store's): a turn it begins itself after a
 	// restart is still that one's (selfBegun), not its opener's (#1164: another Iridium's agent's
 	// became that Iridium's).
@@ -144,12 +171,15 @@ func (s *Server) noteInput(id, input string, o gate.Identity) {
 		if changed {
 			s.keepOrigin(lastOriginKey(id), &o)
 		}
+		if prune {
+			s.pruneInputOrigins(now)
+		}
 	}()
 	s.turns.mu.Lock()
 	defer s.turns.mu.Unlock()
 	s.turns.init()
 	if input != "" {
-		s.turns.inputs[input] = noted{o, now}
+		s.turns.inputs[input] = noted{session: id, o: o, at: now}
 	}
 	// A numbered input is only an offer: it can wait, be cancelled or fail. Only
 	// seeding a new session (no input ID) and starting a turn change its predecessor.
@@ -161,6 +191,7 @@ func (s *Server) noteInput(id, input string, o gate.Identity) {
 	// One never given (a desktop's, one that failed) is let go of after a day.
 	if now.Sub(s.turns.pruned) > time.Hour {
 		s.turns.pruned = now
+		prune = true
 		for k, n := range s.turns.inputs {
 			if now.Sub(n.at) > 24*time.Hour {
 				delete(s.turns.inputs, k)
@@ -169,26 +200,58 @@ func (s *Server) noteInput(id, input string, o gate.Identity) {
 	}
 }
 
+func (s *Server) forgetInputOrigin(id, input string) {
+	if s.st != nil && id != "" && input != "" {
+		if err := s.st.ForgetKept(inputOriginKey(id, input)); err != nil {
+			s.logf("server: forgetting input origin: %v", err)
+		}
+	}
+}
+
+func (s *Server) pruneInputOrigins(now time.Time) {
+	if s.st == nil {
+		return
+	}
+	rows, err := s.st.KeptUnder(inputOriginPrefix)
+	if err != nil {
+		return
+	}
+	for key, raw := range rows {
+		id, input, ok := strings.Cut(strings.TrimPrefix(key, inputOriginPrefix), ":")
+		var o keptOrigin
+		if !ok || json.Unmarshal([]byte(raw), &o) != nil || o.NotedAt > now.Add(-24*time.Hour).UnixMilli() {
+			continue
+		}
+		if _, _, accepted := s.st.InputOf(input); !accepted {
+			s.forgetInputOrigin(id, input)
+		}
+	}
+}
+
 // unnoteInput forgets input, not given after all.
 func (s *Server) unnoteInput(input string) {
 	s.turns.mu.Lock()
+	n := s.turns.inputs[input]
 	delete(s.turns.inputs, input)
 	for id, pending := range s.turns.pending {
-		if i := slices.Index(pending, input); i >= 0 {
-			pending = slices.Delete(pending, i, i+1)
-			if len(pending) == 0 {
-				delete(s.turns.pending, id)
-			} else {
-				s.turns.pending[id] = pending
-			}
+		pending = slices.DeleteFunc(pending, func(t takenInput) bool { return t.input == input })
+		if len(pending) == 0 {
+			delete(s.turns.pending, id)
+		} else {
+			s.turns.pending[id] = pending
 		}
 	}
 	s.turns.mu.Unlock()
+	if s.st != nil {
+		if _, _, accepted := s.st.InputOf(input); !accepted {
+			s.forgetInputOrigin(n.session, input)
+		}
+	}
 }
 
 func (o *origins) init() {
 	if o.turn == nil {
-		o.turn, o.pending, o.inputs = map[string]*turnOf{}, map[string][]string{}, map[string]noted{}
+		o.turn, o.pending, o.inputs = map[string]*turnOf{}, map[string][]takenInput{}, map[string]noted{}
 		o.last, o.ended, o.endedInputs = map[string]gate.Identity{}, map[string]gate.Identity{}, map[string][]string{}
 	}
 }
@@ -199,17 +262,31 @@ func (s *Server) originNotice(n session.Notice) {
 	id := n.Session
 	switch n.Kind {
 	case session.NoticeTaken:
+		if n.Text == "" {
+			return
+		}
 		s.turns.mu.Lock()
 		s.turns.init()
 		t := s.turns.turn[id]
-		if t != nil {
+		if t != nil && (n.Turn == "" || t.id == "" || t.id == n.Turn) {
 			t.inputs = append(t.inputs, n.Text)
 		} else {
-			s.turns.pending[id] = append(s.turns.pending[id], n.Text)
+			s.turns.pending[id] = append(s.turns.pending[id], takenInput{input: n.Text, turn: n.Turn})
 		}
 		s.turns.mu.Unlock()
 	case session.NoticeTurnStart:
-		t := &turnOf{}
+		explicitInput := n.Input
+		if n.Input == "" && n.Reports == "" {
+			s.turns.mu.Lock()
+			for _, in := range s.turns.pending[id] {
+				if in.belongs(n.Turn) {
+					n.Input = in.input
+					break
+				}
+			}
+			s.turns.mu.Unlock()
+		}
+		t := &turnOf{id: n.Turn}
 		if o, ok := s.beginOrigin(n); ok {
 			t.base = &o
 		}
@@ -218,12 +295,25 @@ func (s *Server) originNotice(n session.Notice) {
 		if n.Input != "" {
 			t.inputs = append(t.inputs, n.Input)
 		}
-		for _, in := range s.turns.pending[id] {
-			if in != n.Input {
-				t.inputs = append(t.inputs, in)
+		// An explicit background report keeps the reported task's origin.
+		if n.Reports == "" || explicitInput != "" {
+			var next []takenInput
+			for _, in := range s.turns.pending[id] {
+				if in.input == n.Input {
+					continue
+				}
+				if in.belongs(n.Turn) {
+					t.inputs = append(t.inputs, in.input)
+				} else {
+					next = append(next, in)
+				}
+			}
+			if len(next) == 0 {
+				delete(s.turns.pending, id)
+			} else {
+				s.turns.pending[id] = next
 			}
 		}
-		delete(s.turns.pending, id)
 		s.turns.turn[id] = t
 		carry := t.base != nil && s.isRealInitiator(*t.base) && s.turns.last[id] != *t.base
 		if carry {
@@ -231,6 +321,16 @@ func (s *Server) originNotice(n session.Notice) {
 		}
 		s.turns.mu.Unlock()
 		s.keepOrigin(originKey(id), t.base)
+		// A restart can interrupt this turn before its end is recorded.
+		if n.Turn != "" && t.base != nil {
+			key := turnOriginKey(id, n.Turn)
+			s.keepOrigin(key, t.base)
+			if explicitInput != "" {
+				if _, saved := s.keptOriginOf(key); saved {
+					s.forgetInputOrigin(id, explicitInput)
+				}
+			}
+		}
 		if carry {
 			s.keepOrigin(lastOriginKey(id), t.base)
 		}
@@ -243,7 +343,13 @@ func (s *Server) originNotice(n session.Notice) {
 			lastInputs = slices.Clone(live.inputs)
 		}
 		delete(s.turns.turn, id)
-		delete(s.turns.pending, id)
+		if pending := slices.DeleteFunc(s.turns.pending[id], func(in takenInput) bool {
+			return in.turn == "" || in.turn == n.Turn
+		}); len(pending) == 0 {
+			delete(s.turns.pending, id)
+		} else {
+			s.turns.pending[id] = pending
+		}
 		if ok {
 			s.turns.ended[id] = o
 		}
@@ -262,6 +368,16 @@ func (s *Server) originNotice(n session.Notice) {
 			s.keepOrigin(lastOriginKey(id), &o)
 		}
 		s.keepTurnOrigin(id, n.Turn, o, ok)
+		// The driver can leave an input waiting to start a later turn.
+		if n.Turn != "" {
+			if _, saved := s.keptOriginOf(turnOriginKey(id, n.Turn)); saved {
+				for _, input := range lastInputs {
+					if !slices.Contains(n.Waiting, input) {
+						s.forgetInputOrigin(id, input)
+					}
+				}
+			}
+		}
 	case session.NoticeAsk:
 		if n.Ask == nil {
 			return
@@ -289,6 +405,15 @@ func (s *Server) keepTurnOrigin(id, turn string, o gate.Identity, ok bool) {
 		return
 	}
 	open := s.route.Open(id)
+	if s.asks != nil {
+		for _, t := range s.asks.grantTurns(id) {
+			delete(kept, turnOriginKey(id, t))
+		}
+	}
+	pending, _ := s.st.SessionLedger(id)
+	for b := pending.Back; b != nil; b = b.Next {
+		delete(kept, turnOriginKey(id, b.Turn))
+	}
 	for k := range kept {
 		t := strings.TrimPrefix(k, turnOriginKey(id, ""))
 		if t != turn && !slices.ContainsFunc(open, func(c route.Call) bool { return c.Turn == t }) {
@@ -320,24 +445,13 @@ func (s *Server) beginOrigin(n session.Notice) (gate.Identity, bool) {
 			}
 		}
 	} else {
-		s.turns.mu.Lock()
-		noted, ok := s.turns.inputs[n.Input]
-		s.turns.mu.Unlock()
-		if ok {
-			return noted.o, true
+		if o, ok := s.recordedInputOrigin(id, n.Input); ok {
+			return o, true
 		}
 		if app, far := s.farSelf(id); far {
 			return app, true
 		}
-		// A local command can outlive the server which enqueued it.
-		if s.st != nil {
-			if sid, _, ok := s.st.InputOf(n.Input); ok && sid == id {
-				from, _, _, _ := s.st.Source(n.Input)
-				if o, ok := s.identityOf(from); ok && o.Web() {
-					return o, true
-				}
-			}
-		}
+		return s.noOne(), true
 	}
 	return s.selfBegun(id)
 }
@@ -379,13 +493,10 @@ func (s *Server) originNow(id string, on bool) (gate.Identity, bool) {
 		}
 		return gate.Identity{}, false
 	}
-	// Accepted by the driver, but its turn start has not arrived yet.
-	var accepted *gate.Identity
-	for _, in := range s.turns.pending[id] {
-		if n, ok := s.turns.inputs[in]; ok {
-			accepted = &n.o
-			break
-		}
+	// Only the first input offered for the upcoming turn can own it.
+	input := ""
+	if pending := s.turns.pending[id]; len(pending) > 0 {
+		input = pending[0].input
 	}
 	s.turns.mu.Unlock()
 	if k, ok := s.keptOriginOf(originKey(id)); ok {
@@ -397,8 +508,11 @@ func (s *Server) originNow(id string, on bool) (gate.Identity, bool) {
 		}
 		s.keepOrigin(originKey(id), nil)
 	}
-	if accepted != nil {
-		return *accepted, true
+	if input != "" {
+		if o, ok := s.recordedInputOrigin(id, input); ok {
+			return o, true
+		}
+		return s.noOne(), true
 	}
 	return s.selfBegun(id)
 }
@@ -544,32 +658,55 @@ func (s *Server) isRealInitiator(o gate.Identity) bool {
 	return true
 }
 
-// inputOrigin resolves the turn initiator of input (or session's most recent turn/input) for
-// Iridium-driven continuations (goOn: mark-required nudge, quota-back, restart resume) so the
-// resumed turn keeps the same human initiator chain.
+// inputOrigin resolves a continuation by its call, independently of where the
+// reply goes. A later input (or a different turn in the same session) cannot
+// change whose work is being continued.
 func (s *Server) inputOrigin(id, input string) (gate.Identity, bool) {
+	if input == "" {
+		return gate.Identity{}, false
+	}
+	if s.st != nil {
+		if c, ok := s.st.InputCall(id, input); ok && c.Turn != "" {
+			if o, found := s.keptOriginOf(turnOriginKey(id, c.Turn)); found {
+				return o, true
+			}
+			if cs, err := s.st.TurnCalls(id, c.Turn); err == nil && len(cs) > 0 {
+				input = cs[0].Input
+			}
+		}
+	}
+	return s.recordedInputOrigin(id, input)
+}
+
+// recordedInputOrigin looks up one input. Older local inputs identify their
+// sender by the recorded terminal and login, independent of the usage payer.
+func (s *Server) recordedInputOrigin(id, input string) (gate.Identity, bool) {
+	if input == "" {
+		return gate.Identity{}, false
+	}
 	s.turns.mu.Lock()
-	var candidates []gate.Identity
-	if input != "" {
-		if n, ok := s.turns.inputs[input]; ok {
-			candidates = append(candidates, n.o)
-		}
-	}
-	if o, ok := s.turns.ended[id]; ok {
-		candidates = append(candidates, o)
-	}
-	for _, in := range s.turns.endedInputs[id] {
-		if n, ok := s.turns.inputs[in]; ok {
-			candidates = append(candidates, n.o)
-		}
-	}
+	noted, ok := s.turns.inputs[input]
 	s.turns.mu.Unlock()
-	for _, o := range candidates {
-		if s.isRealInitiator(o) {
-			return o, true
-		}
+	if ok && (noted.session == "" || noted.session == id) {
+		return noted.o, true
 	}
-	return s.previous(id, s.isRealInitiator)
+	if o, ok := s.keptOriginOf(inputOriginKey(id, input)); ok {
+		return o, true
+	}
+	if s.st == nil {
+		return gate.Identity{}, false
+	}
+	if sid, _, ok := s.st.InputOf(input); !ok || sid != id {
+		return gate.Identity{}, false
+	}
+	from, login, _, _ := s.st.Source(input)
+	if from == gate.HostID {
+		return gate.HostIdentity, true
+	}
+	if from == s.self && login != "" {
+		return s.webWho(login, ""), true
+	}
+	return s.noOne(), true
 }
 
 // turnInitiators returns every real initiator associated with session id's current (or most
@@ -602,8 +739,11 @@ func (s *Server) turnInitiators(id string) []gate.Identity {
 				add(*live.base)
 			}
 			inputs = append(inputs, live.inputs...)
+		} else {
+			for _, in := range s.turns.pending[cur] {
+				inputs = append(inputs, in.input)
+			}
 		}
-		inputs = append(inputs, s.turns.pending[cur]...)
 		for _, in := range inputs {
 			if n, ok := s.turns.inputs[in]; ok {
 				add(n.o)

@@ -46,6 +46,7 @@ func (b satoriBackend) Actor(c satori.Caller, ch string) (satori.User, error) {
 // and the list's last words may have been it.
 func (b satoriBackend) Recalled(_ satori.Caller, m channel.Message) {
 	s := b.s
+	s.cancelBotMessage(m.Channel, m.Seq)
 	s.recalls.add(m.Channel)
 	s.atsChanged()
 	s.listSoon()
@@ -54,6 +55,7 @@ func (b satoriBackend) Recalled(_ satori.Caller, m channel.Message) {
 // Amended: a person changed their own message (satori.Acts): its channel is one an agent may be
 // told of a change in (editedFor), and the list's last words may be it.
 func (b satoriBackend) Amended(_ satori.Caller, m channel.Message) {
+	b.s.cancelBotMessage(m.Channel, m.Seq)
 	b.s.edits.add(m.Channel)
 	b.s.listSoon()
 }

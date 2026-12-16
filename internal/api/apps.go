@@ -60,7 +60,8 @@ type App struct {
 	Owner *AppOwner `json:"owner,omitempty"`
 	// Users: the logins of this node (IDs) a computer is shared with besides its owner
 	// through the machine roster ("*": every login with host bash). The owner can see all shares.
-	Users []string `json:"users,omitempty"`
+	Users         []string `json:"users,omitempty"`
+	ManagedLogins bool     `json:"managedLogins,omitempty"`
 }
 
 // AppOwner is a computer's owner: a login of this node, by its ID and its name now.
@@ -479,6 +480,9 @@ const (
 // or what an agent's ir asked for that only a person may give. It waits in the carried state
 // "needs" till the host or a login of this node not a guest answers it. No secrets.
 type Need struct {
+	// Local routing only. Never accept a task binding from a client.
+	GrantTurn   string     `json:"-"`
+	GrantInput  string     `json:"-"`
 	ReturnLink  string     `json:"returnLink,omitempty"`
 	ReturnScope *LinkScope `json:"returnScope,omitempty"`
 	ReturnWho   string     `json:"returnWho,omitempty"`
@@ -802,6 +806,7 @@ type PublicAnswer struct {
 // CallComputer is a place at the Iridium a call came from that the call's person may use there
 // (session.Call's Computers): a computer by its name there, or its host (Name "").
 type CallComputer struct {
+	ID      string `json:"-"` // Stable target within a bound peer. Never part of the agent prompt.
 	Name    string `json:"name,omitempty"`
 	OS      string `json:"os,omitempty"`
 	Offline bool   `json:"offline,omitempty"`

@@ -31,6 +31,7 @@ import { useSecret } from "../../secrets";
 import { AskLine, Asks } from "../asks";
 import { placeDropped } from "../at";
 import { Composer, type ComposerHandle } from "../composer";
+import { BotBadge, ChannelWork } from "../../botwork";
 import { Copyable, Picking, type Pick } from "../copyable";
 import { Crash } from "../crash";
 import { ContextRing, ModeKey, ModelKey, modelView, QuotaBars, useMode } from "../meters";
@@ -692,6 +693,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   const emptyHand = !hold && !sent.length && !agents.length && !farAgents.length && (log.loaded ? !log.msgs.length : justMade(id));
   return (
     <Nicks.Provider value={nicks}>
+     <ChannelWork key={id} channel={isFar(id) ? "" : id}>
      <Picking.Provider value={pickValue}>
      <SeqRefs.Provider value={seqs}>
      <Gallery shots={() => shotsOf(log.msgs.flatMap((m) => saidOf(m, id)), (session, f) => api.fileURL(session, f.ref, false, f.mtime), shownAs)}>
@@ -784,6 +786,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
      </Gallery>
      </SeqRefs.Provider>
      </Picking.Provider>
+     </ChannelWork>
     </Nicks.Provider>
   );
 }
@@ -1205,7 +1208,7 @@ function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, 
     <div data-seq={m.n}>
       <Foldable scope={channel} id={`m${m.n}`} auto={old?.(m) ?? false} lines={linesOf(w.words)}>
         {(wrap) => (
-          <Copyable copy={withForwards(w.words, w.forwards)} who={by.who.name} quote={quote && (() => quote(m))} edit={edit && by.mine && w.words.trim() ? () => edit(m) : undefined} act={{ channel, seq: m.n, may, side: by.mine ? "right" : "left" }}>
+          <Copyable copy={withForwards(w.words, w.forwards)} who={by.who.name} quote={quote && (() => quote(m))} edit={edit && by.mine && w.words.trim() ? () => edit(m) : undefined} act={{ channel, seq: m.n, may, botTask: by.mine && m.kind === "user", side: by.mine ? "right" : "left" }}>
             {by.who.kind === "letter" ? (
               <Letter
                 src={by.who}
@@ -1255,6 +1258,7 @@ function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, 
           </Copyable>
         )}
       </Foldable>
+      {by.mine && m.kind === "user" && <BotBadge seq={m.n} />}
     </div>
   );
 }

@@ -39,13 +39,21 @@ func (s *Server) fileTool(w http.ResponseWriter, r *http.Request) {
 	if fold == nil {
 		return
 	}
+	s.serveFileTool(w, r, fold, p, req, passthrough.MaxFile)
+}
+
+func (s *Server) serveFileTool(w http.ResponseWriter, r *http.Request, fold folder.Folder, p string, req passthrough.FileRequest, limit int) {
+	if len(req.Data) > limit {
+		fail(w, http.StatusRequestEntityTooLarge, passthrough.ErrLarge.Error())
+		return
+	}
 	if req.Base != "" {
 		if s.commitFile(w, r, fold, p, req.Base, req.Data) {
 			reply(w, http.StatusOK, passthrough.FileReply{})
 		}
 		return
 	}
-	data, err := readAll(r.Context(), fold, p, passthrough.MaxFile)
+	data, err := readAll(r.Context(), fold, p, int64(limit))
 	if folder.IsNotExist(err) {
 		reply(w, http.StatusOK, passthrough.FileReply{Missing: true})
 		return
@@ -54,7 +62,7 @@ func (s *Server) fileTool(w http.ResponseWriter, r *http.Request) {
 		s.folderFault(w, r, err)
 		return
 	}
-	if len(data) > passthrough.MaxFile {
+	if len(data) > limit {
 		fail(w, http.StatusRequestEntityTooLarge, passthrough.ErrLarge.Error())
 		return
 	}

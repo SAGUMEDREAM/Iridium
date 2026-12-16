@@ -74,6 +74,7 @@ type TermType struct {
 // Running).
 type TermScreen struct {
 	Term    string `json:"term,omitempty"`
+	Started int64  `json:"started,omitempty"`
 	Text    string `json:"text"`
 	Running bool   `json:"running,omitempty"`
 	Open    int    `json:"open,omitempty"`

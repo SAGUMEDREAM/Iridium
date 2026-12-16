@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/hub"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // NeedTTL is how long a need waits for a person; KeepAnswered how long its outcome stays for the
@@ -21,12 +23,17 @@ const (
 
 // needs are what waits for a person (k_glossary "需要"): apps asking to pair or for other
 // permissions, logins speaking the first time, and what agents' ir asked for that a person must
-// give (plan "ir": the token never enters the agent's conversation). Kept in memory: a restart
-// drops them, and the asker sees expired (a login asks again as it next speaks).
+// give (plan "ir": the token never enters the agent's conversation). Only pending Computer
+// requests survive a restart here. Other kinds may depend on process-local
+// pairing or secret state and must not be replayed.
 type needs struct {
-	hub *hub.Hub
-	mu  sync.Mutex
-	all map[string]*need
+	hub            *hub.Hub
+	grants         *store.Store
+	logf           func(string, ...any)
+	mu             sync.Mutex
+	all            map[string]*need
+	expired        []api.Need
+	onGrantExpired func(api.Need)
 	// more: the needs kept elsewhere (needs_more.go: sessions' asks), carried with these.
 	more        func() []api.Need
 	escalatedAt func() int64
@@ -49,22 +56,142 @@ func newNeeds(h *hub.Hub) *needs {
 	return cs
 }
 
+type savedGrant struct {
+	api.Need
+	Turn  string `json:"turn,omitempty"`
+	Input string `json:"input,omitempty"`
+}
+
+const grantPrefix = "pending-computer-grant:"
+
+// Restore only unanswered cards. A decision is never inferred from a restart,
+// and the original deadline and the current owner's checks still apply.
+func (cs *needs) restoreGrants(st *store.Store, logf func(string, ...any)) {
+	defer cs.publish()
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	cs.grants, cs.logf = st, logf
+	rows, err := st.KeptUnder(grantPrefix)
+	if err != nil {
+		logf("server: restoring grant requests: %v", err)
+		return
+	}
+	now := time.Now().UnixMilli()
+	for k, v := range rows {
+		var n savedGrant
+		if json.Unmarshal([]byte(v), &n) != nil || n.Kind != api.NeedComputerGrant || n.ID == "" || k != grantPrefix+n.ID || n.Computer == "" || n.Session == "" {
+			if err := st.ForgetKept(k); err != nil {
+				logf("server: retiring stale grant request: %v", err)
+			}
+			continue
+		}
+		n.GrantTurn, n.GrantInput = n.Turn, n.Input
+		cs.all[n.ID] = pendingNeed(n.Need)
+	}
+	cs.pruneLocked(time.UnixMilli(now))
+}
+
+func pendingNeed(c api.Need) *need {
+	return &need{c: c, state: api.NeedState{ID: c.ID, Kind: c.Kind, State: "pending", Name: c.Name}, done: make(chan struct{})}
+}
+
+// Retire before a decision can trigger a device-side action.
+func (cs *needs) retireGrant(c api.Need) bool {
+	if cs.grants != nil && c.Kind == api.NeedComputerGrant {
+		if err := cs.grants.ForgetKept(grantPrefix + c.ID); err != nil {
+			cs.logf("server: retiring grant request: %v", err)
+			return false
+		}
+	}
+	return true
+}
+
 func (cs *needs) add(kind api.NeedKind, name, asker, session string) api.Need {
 	return cs.addNeed(api.Need{Kind: kind, Name: name, Asker: asker, Session: session})
 }
 
 // addNeed adds c, given its ID and times.
 func (cs *needs) addNeed(c api.Need) api.Need {
+	n, _ := cs.addUnless(nil, c)
+	return n
+}
+
+func (cs *needs) addUnless(match func(api.Need) bool, c api.Need) (api.Need, bool) {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	now := time.Now()
 	c.ID, c.CreatedAt, c.ExpiresAt = hex.EncodeToString(b), now.UnixMilli(), now.Add(NeedTTL).UnixMilli()
 	cs.mu.Lock()
 	cs.pruneLocked(now)
-	cs.all[c.ID] = &need{c: c, state: api.NeedState{ID: c.ID, Kind: c.Kind, State: "pending", Name: c.Name}, done: make(chan struct{})}
+	if match != nil {
+		for _, o := range cs.all {
+			if (o.state.State == "pending" || o.state.State == "answering" && c.Kind == api.NeedComputerGrant) && match(o.c) {
+				cs.mu.Unlock()
+				return o.c, false
+			}
+		}
+	}
+	if c.Kind == api.NeedComputerGrant && cs.grants != nil {
+		data, err := json.Marshal(savedGrant{c, c.GrantTurn, c.GrantInput})
+		if err == nil {
+			err = cs.grants.Keep(grantPrefix+c.ID, string(data))
+		}
+		if err != nil {
+			cs.logf("server: saving grant request: %v", err)
+		}
+	}
+	cs.all[c.ID] = pendingNeed(c)
 	cs.mu.Unlock()
 	cs.publish()
-	return c
+	return c, true
+}
+
+// A later speaker cannot adopt a pending task. Keep its original turn
+// until the decision and the enqueue of its continuation are both complete.
+func (cs *needs) grantTurns(id string) []string {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	var turns []string
+	for _, n := range cs.all {
+		if n.c.Session == id && n.c.GrantTurn != "" && (n.state.State == "answering" || n.state.State == "pending" && time.Now().UnixMilli() < n.c.ExpiresAt) {
+			turns = append(turns, n.c.GrantTurn)
+		}
+	}
+	return turns
+}
+
+func (cs *needs) grantCanResume(id, turn, grant, outcome string) bool {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	n := cs.all[grant]
+	if n == nil || n.c.Session != id || n.c.GrantTurn != turn {
+		return false
+	}
+	return outcome == "expired" && n.state.State == "expired" || outcome != "expired" && n.state.State == "answering"
+}
+
+func (cs *needs) cancelGrants(id string, matches func(api.Need) bool) {
+	cs.mu.Lock()
+	changed := false
+	for _, n := range cs.all {
+		if n.c.Session != id || n.c.GrantTurn == "" || !matches(n.c) {
+			continue
+		}
+		switch n.state.State {
+		case "pending":
+			if !cs.retireGrant(n.c) {
+				continue
+			}
+			n.state.State, n.ended = "expired", time.Now()
+			close(n.done)
+			changed = true
+		}
+		n.c.GrantTurn, n.c.GrantInput = "", ""
+	}
+	cs.mu.Unlock()
+	if changed {
+		cs.poke()
+	}
 }
 
 // pruneLocked expires what waited too long and forgets what was answered long ago.
@@ -73,6 +200,12 @@ func (cs *needs) pruneLocked(now time.Time) bool {
 	for id, c := range cs.all {
 		switch {
 		case c.state.State == "pending" && now.UnixMilli() >= c.c.ExpiresAt:
+			if !cs.retireGrant(c.c) {
+				continue
+			}
+			if c.c.Kind == api.NeedComputerGrant && c.c.GrantTurn != "" {
+				cs.expired = append(cs.expired, c.c)
+			}
 			c.state.State, c.ended = "expired", now
 			close(c.done)
 			changed = true
@@ -111,8 +244,35 @@ func (cs *needs) everything() api.Needs {
 
 func (cs *needs) publish() {
 	cs.pub.Lock()
-	defer cs.pub.Unlock()
 	cs.hub.Set("needs", cs.everything())
+	cs.mu.Lock()
+	expired := cs.expired
+	cs.expired = nil
+	cs.mu.Unlock()
+	cs.pub.Unlock()
+	if cs.onGrantExpired != nil {
+		for _, n := range expired {
+			cs.onGrantExpired(n)
+		}
+	}
+}
+
+func (cs *needs) expire(ctx context.Context) {
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case now := <-tick.C:
+			cs.mu.Lock()
+			changed := cs.pruneLocked(now) || len(cs.expired) > 0
+			cs.mu.Unlock()
+			if changed {
+				cs.publish()
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // poke publishes soon, off the caller's goroutine (a session's notice): pokes meanwhile make one
@@ -157,18 +317,17 @@ func (cs *needs) take(id string) (api.Need, bool) {
 	cs.mu.Lock()
 	expired := cs.pruneLocked(time.Now())
 	c := cs.all[id]
-	ok := c != nil && c.state.State == "pending"
+	ok := c != nil && c.state.State == "pending" && cs.retireGrant(c.c)
+	var request api.Need
 	if ok {
 		c.state.State = "answering"
+		request = c.c
 	}
 	cs.mu.Unlock()
 	if expired {
 		cs.publish()
 	}
-	if !ok {
-		return api.Need{}, false
-	}
-	return c.c, true
+	return request, ok
 }
 
 // finish ends need id as st says.
@@ -247,23 +406,10 @@ func (cs *needs) count(match func(api.Need) bool) int {
 func (cs *needs) drop(id string) {
 	cs.mu.Lock()
 	if c := cs.all[id]; c != nil && c.state.State == "pending" {
+		cs.retireGrant(c.c)
 		c.state.State, c.ended = "expired", time.Now()
 		close(c.done)
 	}
 	cs.mu.Unlock()
 	cs.publish()
-}
-
-// addUnless adds c unless a pending need matches: that one, and false.
-func (cs *needs) addUnless(match func(api.Need) bool, c api.Need) (api.Need, bool) {
-	cs.mu.Lock()
-	now := time.Now().UnixMilli()
-	for _, o := range cs.all {
-		if o.state.State == "pending" && now < o.c.ExpiresAt && match(o.c) {
-			cs.mu.Unlock()
-			return o.c, false
-		}
-	}
-	cs.mu.Unlock()
-	return cs.addNeed(c), true
 }

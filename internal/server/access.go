@@ -10,6 +10,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -256,6 +257,7 @@ func (s *Server) terminalsChanged() {
 func (s *Server) revoked(id string) {
 	s.forgetBotFaces(id)
 	s.enforce(accessChange{machine: store.Host, who: s.personID(id)})
+	s.enforce(accessChange{machine: store.Host, who: ident.BotLogins(s.self, id)})
 	s.watching.again(id)
 	// A person of this node's ("<self>/<id>"), an app's logins all together and each of them.
 	logins := strings.TrimSuffix(s.appMember(id), "*")
@@ -437,7 +439,7 @@ func (s *Server) appOf(info gate.EndpointInfo) api.App {
 	a := api.App{
 		ID: info.ID, Name: info.Name, Type: info.Type, Avatar: info.Avatar,
 		Online: info.Online > 0 || info.Host(), Connections: info.Online, CreatedAt: ms(info.CreatedAt), LastSeenAt: ms(info.LastSeenAt),
-		UsedToday: s.usedToday(info.ID),
+		UsedToday: s.usedToday(info.ID), ManagedLogins: s.appManagedLogins(info),
 	}
 	if info.Host() {
 		a.Host, a.Device = true, s.deviceOf(info.ID)

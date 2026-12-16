@@ -88,7 +88,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		target.node, target.link = l.App, &l
-	case !c.Host() && !c.Web():
+	case (writing || m != store.Host) && !c.Host() && !c.Web():
 		s.forbid(w, r, access.ErrManage)
 		return
 	case strings.HasPrefix(m, "secret:"):
@@ -228,6 +228,16 @@ func (s *Server) rosterLogin(t roster, who string, wildcard bool) bool {
 	if wildcard && t.machine != store.Host && who == t.node+"/*" {
 		return true
 	}
+	if t.machine == store.Host && wildcard {
+		if node, app, login, ok := ident.BotLogin(who); ok && node == t.node {
+			info, exists := s.gate().Endpoint(app)
+			if !exists || !s.appMayManageLogins(info) {
+				return false
+			}
+			l, exists, err := s.st.Login(app, login)
+			return err == nil && exists && !l.ApprovedAt.IsZero()
+		}
+	}
 	node, id, ok := ident.Login(who)
 	if !ok || node != t.node {
 		return false
@@ -318,7 +328,11 @@ func (s *Server) accessUpdated(machine, who string) {
 		}
 		return
 	case machine == store.Host:
-		s.watching.again(strings.TrimPrefix(who, s.self+"/"))
+		if node, app, _, ok := ident.BotLogin(who); ok && node == s.self {
+			s.watching.again(app)
+		} else {
+			s.watching.again(strings.TrimPrefix(who, s.self+"/"))
+		}
 		s.publishList()
 	case strings.HasPrefix(machine, "link:"):
 		id := strings.TrimPrefix(machine, "link:")

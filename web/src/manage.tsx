@@ -32,11 +32,11 @@ import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, 
 import { agentsAhead } from "./agentsopen";
 import { WinKeys } from "./appkey";
 import { AppDownloadPage, AppServerDetail, AppSettingsPage } from "./appsettings";
-import { accessQ, HostRoster, isPersonLogin, LinkRoster, linkAccessQ, MachineRoster } from "./machineroster";
+import { accessQ, HostRoster, isPersonLogin, LinkRoster, linkAccessQ, MachineRoster, TIER_KEY } from "./machineroster";
 import { ask, onAppSettingsOpen, previewLook, takeAppSettingsTarget, tellFrame, tellFun, tellRailTint, tellTint, useApp } from "./irapp";
 import { setFrame, useFrame } from "./frame";
 import { install, useInstall } from "./install";
-import { api } from "./api/client";
+import { api, write } from "./api/client";
 import type { Agent, AgentQuota, App, Computer, ExecAgent, Joined, Login, MachineGrant, Need, PendingInvite, SecretInfo, ServerLink } from "./api/types.gen";
 import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
@@ -63,6 +63,7 @@ import { ProgramRow, programNewer, programSource, usePrograms } from "./programr
 import type { Program } from "./programs";
 import { planName, useQuota } from "./quota";
 import { StorageRows, storageQ } from "./storage";
+import { BotSettings, botWorkAhead } from "./botwork";
 import { ahead, useAhead } from "./prefetch";
 import { openHome, type SettingsTab } from "./route";
 import { rolePeers, rolesBoardAhead, useRoles } from "./roles";
@@ -74,7 +75,7 @@ import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
 import { agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, useSure } from "./ui";
 import { useQuery } from "./api/query";
-import { AccessFields, BindPicker, type BindTo, canEditAccess, grantOfTier, GroupChip, GroupMark, LinkGroupPicker, LoginAccess, tierLabel, useShownGroups } from "./guest";
+import { AccessFields, AccessPopover, BindPicker, type BindTo, canEditAccess, grantOfTier, GroupChip, GroupMark, LinkGroupPicker, LoginAccess, tierLabel, useShownGroups } from "./guest";
 import { ComputerFace } from "./machines";
 import { Row as ListRow } from "./sidebar";
 import { CacheTotal } from "./device/total";
@@ -365,7 +366,7 @@ export function SettingsWindow({
           {me && row("managed", icon(Bot, "managed"), t("managed.title"), undefined, agentsAhead)}
           {/* 成员 and Bot up beside Agents (kumo #31: "成员 Bot 往上放 agents 页面"). */}
           {manages && row("members", icon(Users, "members"), t("manage.members"), n(logins.length), () => links.forEach((l) => l.app && !l.pairing && void qc.prefetchQuery(linkAccessQ(l.id))))}
-          {(manages || bash) && row("apps", icon(Bot, "apps"), t("settings.apps"), n(apps.length))}
+          {(manages || bash) && row("apps", icon(Bot, "apps"), t("settings.apps"), n(apps.length), () => adminBash(me) && botWorkAhead(me!.id))}
         </Group>
       )}
       <Group>
@@ -1264,7 +1265,10 @@ function SecretDetail({ s }: { s: SecretInfo }) {
 /** Bot: the Satori apps, each opening its page, then the line making one (kumo, 2026-12-02: a Bot
  *  connecting by Satori, its TOKEN filled in there). */
 function AppsList({ apps, appLogins }: { apps: App[]; appLogins: (id: string) => Login[] }) {
-  const manages = managesApps(useMe().data);
+  const me = useMe().data;
+  const manages = managesApps(me);
+  const warm = adminBash(me) ? () => botWorkAhead(me!.id) : undefined;
+  useAhead(warm, [me?.id]);
   const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
@@ -1272,7 +1276,7 @@ function AppsList({ apps, appLogins }: { apps: App[]; appLogins: (id: string) =>
       <Block>
         {apps.map((a) => {
           const n = appLogins(a.id).length;
-          return <ItemRow key={a.id} id={`p:${a.id}`} face={<Avatar src={a.avatar} name={a.name} size={FACE} />} name={<span className="truncate">{a.name}</span>} line={n > 1 ? t("apps.loginCount", { n }) : <Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} end={<ChevronRight size={15} className="shrink-0 text-ink-4" />} onClick={() => nav.open(`p:${a.id}`)} />;
+          return <ItemRow key={a.id} extra={warm ? ahead(warm) : undefined} id={`p:${a.id}`} face={<Avatar src={a.avatar} name={a.name} size={FACE} />} name={<span className="truncate">{a.name}</span>} line={n > 1 ? t("apps.loginCount", { n }) : <Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} end={<ChevronRight size={15} className="shrink-0 text-ink-4" />} onClick={() => nav.open(`p:${a.id}`)} />;
         })}
         {manages && <AddItemRow id="app-new" label={t("manage.new")} onClick={() => nav.open(NEW_APP)} />}
       </Block>
@@ -2215,6 +2219,19 @@ export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
   const me = useMe().data;
   const qc = useQueryClient();
   const face = useFacePick((b) => api.profile({ avatar: b }, a.id).then(() => qc.invalidateQueries({ queryKey: ["apps"] })));
+  const [saving, setSaving] = useState(false);
+  const external = !a.host && !a.web && !isComputer(a) && a.type !== "iridium";
+  const toggleManaged = async (on: boolean) => {
+    setSaving(true);
+    try {
+      await write("PUT", "/v1/internal/apps/" + encodeURIComponent(a.id) + "/managed-logins", { on });
+      await qc.invalidateQueries({ queryKey: ["apps"] });
+    } catch (error) {
+      toast(errText(error), { error: true });
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <div className="flex flex-1 flex-col">
       <Head
@@ -2225,10 +2242,17 @@ export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
       {face.crop}
       {face.input}
       {me?.admin && <AppToken a={a} />}
+      {me?.admin && external && <Block>
+        <Field label={t("apps.managedLogins")}>
+          <Switch label={t("apps.managedLogins")} on={!!a.managedLogins} disabled={saving} onChange={(on) => void toggleManaged(on)} />
+        </Field>
+        <p className="m-0 px-2.5 text-xs text-ink-3">{t("apps.managedLoginTrust")}</p>
+      </Block>}
+      {me && adminBash(me) && a.type !== "iridium" && <BotSettings app={a.id} who={me.id} />}
       {/* One login: the app is one bot, its face and name the head's (kumo, 2026-12-02). Several
           (an app that brought them): each a row, its face changed by pressing it, removed by its
           trash key. */}
-      {me?.admin && logins.length > 1 && (
+      {me?.admin && (logins.length > 1 || external && logins.some((l) => l.approvedAt)) && (
         <Block title={t("manage.logins")}>
           {logins.map((l) => (
             <AppLoginRow key={l.id} a={a} l={l} />
@@ -2251,6 +2275,10 @@ function PeerSeen({ a }: { a: App }) {
 
 function AppLoginRow({ a, l }: { a: App; l: Login }) {
   const qc = useQueryClient();
+  const me = useMe().data;
+  const member = loginID(l, [a]);
+  const external = a.type !== "iridium" && !isComputer(a);
+  const editable = external && !!l.approvedAt && canEditAccess(me, member, l);
   const face = useFacePick((b) => api.loginFace(a.id, l.id, b).then(() => qc.invalidateQueries({ queryKey: ["apps"] })));
   return (
     <>
@@ -2259,14 +2287,14 @@ function AppLoginRow({ a, l }: { a: App; l: Login }) {
         face={<AvatarKey label={t("term.avatar")} onClick={face.open} src={l.avatar} name={l.name} size={FACE} pattern={personPattern(loginID(l, [a]))} />}
         name={<span className="truncate">{l.name}</span>}
         line={<Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />}
-        end={
-          // A linked Iridium's logins go with its link (kumo, 2026-12-08): none removed alone.
-          a.type !== "iridium" && (
-            <SureKey label={t("apps.removeLogin")} sure={t("term.revokeSure")} run={() => void revoke(qc, `${a.id}/${l.id}`, l.name)} className="size-8">
-              <Trash2 size={15} />
-            </SureKey>
-          )
-        }
+        end={external && <>
+          {!!l.approvedAt && <AccessPopover machine="host" who={member} value={l} tiers={editable} disabled={!editable}>
+            {({ triggerProps }) => <button type="button" {...triggerProps} className={TIER_KEY}>{tierLabel(l) || t("access.none")}</button>}
+          </AccessPopover>}
+          {(!l.bash || adminBash(me)) ? <SureKey label={t("apps.removeLogin")} sure={t("term.revokeSure")} run={() => void revoke(qc, `${a.id}/${l.id}`, l.name)} className="size-8">
+            <Trash2 size={15} />
+          </SureKey> : <span className="size-8 shrink-0" aria-hidden />}
+        </>}
       />
       {face.crop}
       {face.input}

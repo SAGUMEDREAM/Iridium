@@ -23,6 +23,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/files"
@@ -58,6 +59,7 @@ type Server struct {
 	receivedAccess sync.Map   // app ID to api.LinkAccess
 	accessMu       sync.Mutex // serialize roster authorization and writes on this node
 	drops          bindDrops  // the pairs ended here, told to the other nodes (binds.go)
+	botWork        botWorkState
 	pairPCs        pairPlaces // the bound pairs' computers at the other nodes (binds.go)
 	// personas: the agents' hosts' personas, kept a while (personas.go).
 	personas      personasCache
@@ -317,6 +319,16 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.relay = relay.New(relay.Deps{Log: s.ch, Sessions: s.ss, Route: s.route, Store: s.st, Events: s.sat, Host: relayHost{s},
 		Facts: relayFacts{s}, Ledger: s.st, Composer: relay.Assembler{}, Logf: logf})
 	s.relay.RequireTurnMark = true
+	s.relay.HasGrant = func(id, turn string) bool { return slices.Contains(s.asks.grantTurns(id), turn) }
+	s.relay.GrantCanResume = s.asks.grantCanResume
+	s.relay.EndGrants = s.cancelComputerGrants
+	s.relay.CheckTerminal = s.continuationTerminalState
+	s.relay.MayResumeGrant = s.mayResumeGrant
+	s.relay.GrantEvent = func(computer, channel, outcome string) string {
+		return assemble.ComputerGrant(s.computerName(computer), channel, outcome)
+	}
+	s.relay.TermEvent = assemble.TerminalEnded
+	s.asks.onGrantExpired = func(n api.Need) { s.relay.GrantResolved(n, "expired") }
 	m.SetChannelOf(s.channelOf)
 	m.SetSpawned(s.markSpawned)
 	m.SetChannels(s.channelRows, s.channelRow)
@@ -363,10 +375,11 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.stopList = lstop
 	s.listWG.Go(func() { s.watchList(lctx) })
 	s.listWG.Go(func() { s.watchSide(lctx) })
+	s.wireNeeds()
+	s.listWG.Go(func() { s.asks.expire(lctx) })
 	go s.cronLoop(lctx)
 	go s.relay.Missed(lctx)
 	go s.loadLoop(lctx)
-	s.wireNeeds()
 	s.upgrade(gatedUpgrades)
 	web, err := s.newWeb(cfg.Gated(), cfg.Public.Origin)
 	if err != nil {
@@ -470,6 +483,7 @@ func (s *Server) Handler(local bool) http.Handler {
 	s.joinedRoutes(mux)   // joined.go
 	s.voiceRoutes(mux)
 	s.termRoutes(mux) // terms.go
+	s.botWorkRoutes(mux)
 	if s.Remote != nil {
 		// A computer that connects: its terminals are heard again, or taken up.
 		s.termsOnce.Do(func() { s.Remote.OnChanged(func(id string) { go s.termsSync(id) }) })
@@ -969,6 +983,9 @@ func (s *Server) interrupt(w http.ResponseWriter, r *http.Request) {
 	marked := c.session != id && s.markStopped(c, id)
 	turn := s.route.Now(id)
 	err := s.ss.Interrupt(ctx, id)
+	if err == nil {
+		s.relay.CancelContinuations(id, turn)
+	}
 	if err == nil && c.session == id {
 		s.route.CloseAnswered(id, turn)
 	}
@@ -998,6 +1015,9 @@ func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	marked := c.session != id && s.markStopped(c, id)
 	err := s.ss.Stop(r.Context(), id)
+	if err == nil {
+		s.relay.CancelContinuations(id, "")
+	}
 	if err != nil && marked {
 		s.relay.Unmark(id)
 	}

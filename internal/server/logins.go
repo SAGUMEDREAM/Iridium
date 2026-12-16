@@ -66,7 +66,8 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 			return
 		}
 		// Let in as an app since renamed to its node ID or removed: no login of it is made.
-		if _, ok := s.gate().Endpoint(id.App); !ok {
+		info, ok := s.gate().Endpoint(id.App)
+		if !ok {
 			refuse(w, http.StatusConflict, "no_such_app", "no such app (renamed or removed): ask again")
 			return
 		}
@@ -110,6 +111,27 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(gate.NewContext(r.Context(), id)))
 			return
 		}
+		if !there && s.appManagedLogins(info) {
+			added, err := s.approveManagedLogin(info, login, now)
+			if err != nil {
+				s.error(w, r, err)
+				return
+			}
+			if added {
+				s.sat.LoginEvent(id.App, "login-added", satori.LoginInfo{ID: login, Name: login})
+				s.terminalsChanged()
+			}
+			l, there, err = s.st.Login(id.App, login)
+			if err != nil {
+				s.error(w, r, err)
+				return
+			}
+			if there && !l.ApprovedAt.IsZero() {
+				id.Login = login
+				next.ServeHTTP(w, r.WithContext(gate.NewContext(r.Context(), id)))
+				return
+			}
+		}
 		if !there {
 			added, err := s.st.AddLogin(id.App, login, login, loginsPending, now)
 			if err != nil {
@@ -120,8 +142,16 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 				refuse(w, http.StatusForbidden, "too_many_pending", "too many logins of this app wait to be approved")
 				return
 			}
+			// A concurrent request may have enrolled this login while AddLogin was waiting.
+			if l, found, err := s.st.Login(id.App, login); err != nil {
+				s.error(w, r, err)
+				return
+			} else if found && !l.ApprovedAt.IsZero() {
+				id.Login = login
+				next.ServeHTTP(w, r.WithContext(gate.NewContext(r.Context(), id)))
+				return
+			}
 		}
-		info, _ := s.gate().Endpoint(id.App)
 		app := s.appOf(info)
 		nd, added := s.asks.addUnless(func(n api.Need) bool {
 			return n.Kind == api.NeedLoginJoin && n.App != nil && n.App.ID == id.App && n.Login == login
@@ -155,4 +185,65 @@ func (s *Server) computerToken(id gate.Identity) bool {
 	}
 	info, ok := s.gate().Endpoint(id.App)
 	return ok && s.isComputer(info)
+}
+
+const managedLoginsPrefix = "app-managed-logins:"
+
+func (s *Server) appMayManageLogins(info gate.EndpointInfo) bool {
+	return info.Kind == gate.KindChannel && !info.Host() && info.ID != s.self && !isNode(info) && !s.isComputer(info)
+}
+
+func (s *Server) appManagedLogins(info gate.EndpointInfo) bool {
+	return s.appMayManageLogins(info) && s.st.Kept(managedLoginsPrefix+info.ID) == "true"
+}
+
+func (s *Server) setAppManagedLogins(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	if c.byAgent() || c.script != "" || !s.manager(c) {
+		s.forbid(w, r, errManageApps)
+		return
+	}
+	var req struct {
+		On *bool `json:"on"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.On == nil {
+		fail(w, http.StatusBadRequest, "on is required")
+		return
+	}
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
+	if !s.manager(c) {
+		s.forbid(w, r, errManageApps)
+		return
+	}
+	info, ok := s.appRef(r.PathValue("id"))
+	if !ok || !s.appMayManageLogins(info) {
+		refuse(w, http.StatusUnprocessableEntity, "no_such_app", "no such app")
+		return
+	}
+	key := managedLoginsPrefix + info.ID
+	var err error
+	if *req.On {
+		err = s.st.Keep(key, "true")
+	} else {
+		err = s.st.ForgetKept(key)
+	}
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	s.terminalsChanged()
+	reply(w, http.StatusOK, s.appOf(info))
+}
+
+func (s *Server) approveManagedLogin(info gate.EndpointInfo, login string, now time.Time) (bool, error) {
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
+	if live, ok := s.gate().Endpoint(info.ID); !ok || !s.appManagedLogins(live) {
+		return false, nil
+	}
+	return s.st.AddApprovedLogin(info.ID, login, login, now)
 }

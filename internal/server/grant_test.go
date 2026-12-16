@@ -355,3 +355,72 @@ func TestLinkAtTheHostFromAComputer(t *testing.T) {
 		t.Fatalf("at the host: %d %s", code, raw)
 	}
 }
+
+// A device decision is delivered to the turn that asked, including a refusal
+// or a timeout. An explicitly stopped session cannot be woken by its card.
+func TestComputerGrantContinuation(t *testing.T) {
+	for _, outcome := range []string{"allowed", "denied", "expired", "stopped"} {
+		t.Run(outcome, func(t *testing.T) {
+			box := startBox(t)
+			l := box.l
+			delivered := make(chan string, 1)
+			event := l.s.relay.GrantEvent
+			l.s.relay.GrantEvent = func(computer, ch, state string) string {
+				select {
+				case delivered <- state:
+				default:
+				}
+				return event(computer, ch, state)
+			}
+			ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
+			l.waitReply("web", ch, "ok: first")
+			id := l.agentOf(ch)
+			l.send("web", ch, api.Send{Text: "HOLD"})
+			for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+				if _, ok := l.s.route.WorkChannel(id); ok {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("waiting for the source task")
+				}
+			}
+			l.want(http.StatusForbidden, "agent-in:"+id, "POST", "/v1/internal/terms/run",
+				api.TermRun{Computer: atRef("box"), Line: "printf ready"}, nil)
+			cards := box.grants()
+			if len(cards) != 1 {
+				t.Fatalf("expected one Computer card, got %d", len(cards))
+			}
+			path := "/v1/internal/needs/" + cards[0].ID
+			if outcome == "stopped" {
+				l.want(200, "web", "POST", "/v1/internal/sessions/"+id+"/stop", nil, nil)
+				l.want(422, "web", "POST", path, api.NeedAnswer{Allow: true}, nil)
+				if ledger, _ := l.s.st.SessionLedger(id); ledger.Back != nil {
+					t.Fatal("a stopped session can still be woken")
+				}
+				return
+			}
+			l.send("web", ch, api.Send{Text: "done"})
+			l.waitReply("web", ch, "ok: done")
+			if outcome == "expired" {
+				l.s.asks.mu.Lock()
+				l.s.asks.pruneLocked(time.UnixMilli(cards[0].ExpiresAt))
+				l.s.asks.mu.Unlock()
+				l.s.asks.publish()
+			} else {
+				var got api.NeedReply
+				l.want(200, "web", "POST", path, api.NeedAnswer{Allow: outcome == "allowed"}, &got)
+				if got.State != outcome {
+					t.Fatalf("device decision %q, want %q", got.State, outcome)
+				}
+			}
+			select {
+			case state := <-delivered:
+				if state != outcome {
+					t.Fatalf("continuation for %q, want %q", state, outcome)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("decision did not wake the source task")
+			}
+		})
+	}
+}

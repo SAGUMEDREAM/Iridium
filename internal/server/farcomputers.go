@@ -130,7 +130,7 @@ func computersOf(apps api.Apps) []api.CallComputer {
 		if a.Host || a.Web || a.Computer == nil && a.Type != api.TypeComputer {
 			continue
 		}
-		c := api.CallComputer{Name: cmp.Or(a.Name, a.ID), Offline: !a.Online}
+		c := api.CallComputer{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Offline: !a.Online}
 		if a.Computer != nil {
 			c.OS = a.Computer.OS
 		}

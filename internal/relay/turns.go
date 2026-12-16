@@ -49,7 +49,8 @@ func (r *Relay) turnEnded(id, turn string, background bool) {
 	over, wait := r.route.Ended(id, turn, running, background)
 	unlock()
 	waiting := r.route.Queued(id)
-	r.closeCalls(id, over, wait || len(waiting) > 0)
+	held := r.showBackground(id) || r.waitingContinuation(id, turn)
+	r.closeCalls(id, over, held || wait || len(waiting) > 0)
 	if wait {
 		r.sweepLater(id)
 	}
@@ -63,6 +64,19 @@ func (r *Relay) turnEnded(id, turn string, background bool) {
 			}
 		}()
 	}
+}
+
+// showBackground derives the work channel from the actual outstanding
+// calls, including those recovered after restart. An explicit working
+// status from an older driver remains valid when it reports no tasks.
+func (r *Relay) showBackground(id string) bool {
+	for _, c := range slices.Backward(r.route.Open(id)) {
+		if c.Held && c.Ir == "" && r.log.In(c.Channel, id) {
+			r.host.GoesOn(id, c.Channel)
+			return true
+		}
+	}
+	return false
 }
 
 // tasksOf are the background tasks of session id's agent that run now.
@@ -108,13 +122,23 @@ func (r *Relay) sweepLater(id string) {
 // With a turn going on, that turn's end settles them (turnEnded).
 func (r *Relay) sweepHeld(id string) {
 	st, err := r.ss.State(id)
-	if err == nil && (st.Status == api.StatusRunning || st.Status == api.StatusCompacting || st.Status == api.StatusStarting) {
+	if err != nil || st.Offline {
+		r.deferredSweep.Store(id, true)
 		return
 	}
-	running := r.tasksOf(id)
+	if busy(st.Status) || len(st.Asks) != 0 {
+		return
+	}
+	running := taskIDs(st.Tasks)
 	unlock := r.Chain.lock(id)
 	over := r.route.Sweep(id, running)
 	unlock()
+	if len(over) > 0 {
+		r.lmu.Lock()
+		l, _ := r.ledger.SessionLedger(id)
+		r.afterTerminal(id, l.Back)
+		r.lmu.Unlock()
+	}
 	r.closeCalls(id, over, true)
 }
 
@@ -260,6 +284,16 @@ func (r *Relay) Tell(ctx context.Context, to string, evs ...string) error {
 // who sent input after, the one that call goes on after (callerOf).
 func (r *Relay) tell(ctx context.Context, to string, c *route.Call, after string, evs ...string) error {
 	defer r.Chain.lock(to)()
+	turn := ""
+	if c != nil {
+		if prev, ok := r.st.InputCall(to, after); ok {
+			turn, after = prev.Turn, r.firstInput(prev)
+		}
+	}
+	return r.tellLocked(ctx, to, c, after, turn, true, evs...)
+}
+
+func (r *Relay) tellLocked(ctx context.Context, to string, c *route.Call, after, turn string, steer bool, evs ...string) error {
 	// Going on with c: a turn of its channel; else the turn it is at, if any.
 	work := workAt{Channel: r.workNow(to)}
 	if c != nil {
@@ -271,6 +305,9 @@ func (r *Relay) tell(ctx context.Context, to string, c *route.Call, after string
 		return nil
 	}
 	id := session.NewInputID()
+	if c != nil && c.Input != "" {
+		id = c.Input
+	}
 	from := session.FromTag(FromIridium)
 	if c == nil {
 		p := r.payerOf(to, nil) // no channel's words: its opener's, else Iridium's own
@@ -282,10 +319,10 @@ func (r *Relay) tell(ctx context.Context, to string, c *route.Call, after string
 		c.Session, c.Input, c.Line = to, id, r.endOf(to)
 		var err error
 		if made, err = r.route.Add(*c); err != nil {
-			r.logf("relay: channel %s: keeping the call of %s: %v", c.Channel, to, err)
+			return fmt.Errorf("keeping the call of %s: %w", to, err)
 		}
-		origin, hasOrigin := r.host.OriginOfInput(to, after)
-		if !hasOrigin && c.Seq > 0 {
+		origin, hasOrigin := r.host.OriginOfInput(to, after, turn)
+		if !hasOrigin && c.Seq > 0 && after == "" && turn == "" {
 			if m, ok := r.log.Get(c.Channel, c.Seq); ok {
 				origin, hasOrigin = r.host.Person(m.Author)
 			}
@@ -304,7 +341,7 @@ func (r *Relay) tell(ctx context.Context, to string, c *route.Call, after string
 			r.logf("relay: keeping what %s was told: %v", to, err)
 		}
 	}
-	if _, _, err := r.ss.SendAs(ctx, to, id, text.String(), from, true); err != nil {
+	if _, _, err := r.ss.SendAs(ctx, to, id, text.String(), from, steer); err != nil {
 		if made.ID != 0 {
 			r.route.Drop(made)
 		}
@@ -539,6 +576,9 @@ func (r *Relay) ObserveState(st api.SessionState) {
 		return
 	}
 	id := st.ID
+	if _, pending := r.deferredSweep.LoadAndDelete(id); pending {
+		r.sweepLater(id)
+	}
 	_, settle := r.startup.LoadAndDelete(id)
 	running := taskIDs(st.Tasks)
 	if settle {
@@ -556,6 +596,7 @@ func (r *Relay) ObserveState(st api.SessionState) {
 		return
 	}
 	r.route.Stale(id, running)
+	r.showBackground(id)
 	end := int64(-1)
 	if st.Status == api.StatusIdle && st.End > 0 {
 		end = st.End
@@ -604,16 +645,22 @@ func (r *Relay) missed(id string, end int64) {
 	}
 	r.answers.add(id, func() {
 		unlock := r.Chain.lock(id)
+		if resume {
+			r.lmu.Lock()
+			l := r.continuationLedger(id)
+			saved := r.enqueueBack(id, l, c, 0, true)
+			r.lmu.Unlock()
+			if !saved {
+				unlock()
+				return
+			}
+		}
 		over := r.route.CloseOld(id)
 		unlock()
 		if resume {
 			over = slices.DeleteFunc(over, func(o route.Call) bool { return o.Channel == c.Channel })
 		}
 		r.closeCalls(id, over, true)
-		if resume {
-			r.logf("relay: channel %s: %s cut short at #%d by a restart, woken to go on", c.Channel, id, c.Seq)
-			go r.goOn(id, c.Channel, c.Seq, c.Input, assemble.Resumed(cmp.Or(r.host.ChannelName(c.Channel), c.Channel)))
-		}
 	})
 }
 
@@ -631,6 +678,9 @@ func (r *Relay) recoverReply(c route.Call, end int64) bool {
 	buttons := replyButtons(status.Buttons)
 	// Check before applying a handoff: recovering it twice must not wake its target twice.
 	if r.saidThere(c, clean, status, buttons) {
+		if c.Turn != "" && status.Has && !status.Working && status.Need == "" && len(status.Waits) == 0 {
+			r.CancelContinuations(c.Session, c.Turn)
+		}
 		if c.Held {
 			r.route.Recovered(c, to)
 		}
@@ -638,7 +688,7 @@ func (r *Relay) recoverReply(c route.Call, end int64) bool {
 	}
 	var waitNote *channel.WaitNote
 	if status.Has {
-		waitNote = r.applyStatus(c.Channel, c.Session, c.Seq, status)
+		waitNote = r.applyStatus(c.Channel, c.Session, c.Turn, c.Seq, status)
 	}
 	if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {
 		if c.Held {

@@ -215,6 +215,10 @@ var accessTable = map[string]accessRow{
 	// is a 422 of its own, to those who may have terminals at all.
 	"GET internal/terms":                          {who: "HMDSGNAL"},
 	"POST internal/terms":                         {who: "HMSL", skip: true}, // it would open a shell
+	"GET internal/bot-work":                       {who: "HMSP"},
+	"POST internal/bot-work":                      {who: "HMS"},
+	"POST internal/bot-work/{id}":                 {who: ""}, // No task granted in this table.
+	"DELETE internal/bot-work/{id}":               {who: "HMS"},
 	"POST internal/terms/run":                     {who: "HMSL", body: `{"computer":"$HOST","line":"true"}`},
 	"GET internal/terms/{id}":                     {who: "HMDSGNAL"},
 	"GET internal/terms/{id}/screen":              {who: "HMDSGNAL"},
@@ -271,6 +275,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/apps/{id}/token":                     {who: "HMDSA"},
 	"DELETE internal/apps/{id}":                         {who: "HMDS"},
 	"DELETE internal/apps/{id}/logins/{login}":          {who: "HMDS"},
+	"PUT internal/apps/{id}/managed-logins":             {who: "HMDS", body: `{"on":true}`},
 	"GET internal/apps/{id}/logins/{login}/avatar":      {who: "HMDSGNAPLKR", nf: true},
 	"PUT internal/apps/{id}/logins/{login}/avatar":      {who: "HMDS"},
 	"DELETE internal/apps/{id}/logins/{login}/avatar":   {who: "HMDS"},

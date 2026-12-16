@@ -22,9 +22,11 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/cmdline"
+	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/pty"
+	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -72,7 +74,9 @@ func (s *Server) termsAt(c caller, computer string) error {
 // termUser: c is of a kind that may have terminals at all: the host, a login of this node (a guest
 // has its own computer's), their agents, another Iridium's logins. Never another app or its
 // logins.
-func (s *Server) termUser(c caller) bool { return c.Host() || c.Web() || s.linkRights(c).Bash }
+func (s *Server) termUser(c caller) bool {
+	return c.Host() || c.Web() || s.nonGuest(c) || s.linkRights(c).Bash
+}
 
 // opener is who c is as a terminal's opener: a login of this node, the host, an app's login (not the
 // app, which every login of it is).
@@ -438,6 +442,21 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "no command")
 		return
 	}
+	if req.Line != "" && c.session != "" && s.relay != nil && s.route != nil && s.relay.TermEvent != nil {
+		if call, ok := s.route.WorkChannel(c.session); ok && call.Ir == "" {
+			buf := &bufWriter{h: make(http.Header)}
+			out := w
+			w = buf
+			defer func() {
+				var result api.TermScreen
+				if r.Context().Err() == nil && buf.code == http.StatusOK &&
+					json.Unmarshal(buf.b.Bytes(), &result) == nil && result.Running && term.IsID(result.Term) {
+					s.relay.WaitTerminal(call, result.Term, result.Started)
+				}
+				buf.to(out)
+			}()
+		}
+	}
 	// A folder with no place (ir sh C:\x): not whole.
 	computer, err := "", error(nil)
 	if req.Computer == "" && req.Cwd != "" {
@@ -498,6 +517,55 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, s.screenOf(t, reader(c), true))
 }
 
+// continuationTerminalState reads status through the same terminal entry point
+// as ir sh, as the source login. It leaves the screen to the resumed agent.
+func (s *Server) continuationTerminalState(id string, b ledger.Back) relay.TerminalState {
+	o, ok := (relayHost{s}).OriginOfInput(id, b.Input, b.Turn)
+	if !ok || !s.isRealInitiator(o) {
+		return relay.TerminalGone
+	}
+	c := caller{Identity: o, agent: true, session: id}
+	app, terminalID, far := strings.Cut(b.Terminal, "/")
+	if !far {
+		t := s.terms.Get(b.Terminal)
+		if t == nil || b.TermStarted != 0 && t.Started.UnixMilli() != b.TermStarted ||
+			!s.openedBy(t, c) || s.termsAt(c, t.Computer) != nil {
+			return relay.TerminalGone
+		}
+		if ended, _, _ := t.Ended(); ended {
+			return relay.TerminalExited
+		}
+		if far, ok := t.Backend().(*farTerm); ok {
+			if _, err := far.mc.Conn(); err != nil {
+				return relay.TerminalUnreachable
+			}
+		}
+		return relay.TerminalRunning
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), remoteWait)
+	defer cancel()
+	req, err := http.NewRequestWithContext(context.WithValue(ctx, callerKey{}, c), http.MethodGet, "/v1/internal/terms/"+url.PathEscape(terminalID), nil)
+	if err != nil {
+		return relay.TerminalGone
+	}
+	out := &bufWriter{h: make(http.Header)}
+	s.nodeTermSend(out, req, app, req.URL.Path)
+	if out.code == http.StatusOK {
+		var t api.Term
+		if json.Unmarshal(out.b.Bytes(), &t) == nil && t.ID == b.Terminal &&
+			(b.TermStarted == 0 || t.Started == b.TermStarted) {
+			if t.Ended != 0 {
+				return relay.TerminalExited
+			}
+			return relay.TerminalRunning
+		}
+	}
+	if out.code == http.StatusConflict || out.code == http.StatusTooManyRequests || out.code >= 500 {
+		return relay.TerminalUnreachable
+	}
+	return relay.TerminalGone
+}
+
 // screenOf is terminal t as rd reads it now. all: everything it wrote (ended: up to term.Whole,
 // kumo 2026-12-07; still running: up to 400 lines; the middle of a longer one left out), else its
 // last screen.
@@ -516,7 +584,7 @@ func (s *Server) screenOf(t *term.Terminal, rd string, all bool) api.TermScreen 
 	if all && !running {
 		text = term.TextBytes(lines, dropped, term.Whole, full)
 	}
-	out := api.TermScreen{Term: t.ID, Text: text, Running: running, Open: s.openBy(rd)}
+	out := api.TermScreen{Term: t.ID, Started: t.Started.UnixMilli(), Text: text, Running: running, Open: s.openBy(rd)}
 	if !running {
 		out.Exit, out.Signal, out.Error = x.Code, x.Signal, x.Error
 	}
@@ -1060,6 +1128,8 @@ func (s *Server) runPlain(w http.ResponseWriter, r *http.Request, computer strin
 			_ = run.Stop(sctx)
 			scancel()
 			if r.Context().Err() != nil {
+				// Server-side cancellation (for example a revoked grant) can leave the HTTP connection open.
+				fail(w, http.StatusConflict, "task ended")
 				return
 			}
 			out.Error = "it had not ended after " + roughly(total) + ": it was stopped (no terminal opens at that computer to leave it running in)"

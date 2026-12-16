@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
@@ -90,14 +91,69 @@ func (s *Server) machineDenied(ctx context.Context, machine string, shell bool, 
 	if c.session == "" || (!shell && dir == "") {
 		return false
 	}
-	for _, n := range s.asks.pending().Pending {
-		if n.Kind == api.NeedComputerGrant && n.Session == c.session && n.Computer == machine && n.Shell == shell && n.Path == dir {
-			return true
+	var turn, input string
+	if s.route != nil {
+		if call, ok := s.route.WorkChannel(c.session); ok && call.Ir == "" && call.Turn != "" {
+			if calls, err := s.st.TurnCalls(c.session, call.Turn); err == nil && len(calls) > 0 && calls[0].Channel == call.Channel && calls[0].Ir == "" {
+				turn, input = call.Turn, calls[0].Input
+			}
 		}
 	}
-	n := s.asks.addNeed(api.Need{Kind: api.NeedComputerGrant, Name: name, Asker: c.Name, Session: c.session, Computer: machine, Shell: shell, Path: dir})
+	n, created := s.asks.addUnless(func(n api.Need) bool {
+		return n.Kind == api.NeedComputerGrant && n.Session == c.session && n.GrantInput == input && n.GrantTurn == turn && n.Computer == machine && n.Shell == shell && n.Path == dir
+	}, api.Need{Kind: api.NeedComputerGrant, GrantInput: input, GrantTurn: turn, Name: name, Asker: c.Name, Session: c.session, Computer: machine, Shell: shell, Path: dir})
+	if !created {
+		return true
+	}
 	s.logf("server: %s was turned down at %s (shell %v, %q): need %s", c.Name, name, shell, dir, n.ID)
 	return true
+}
+
+// Recheck the initiator and device after a successful grant. If its device
+// disconnected after the grant, keep the continuation until it reconnects.
+func (s *Server) mayResumeGrant(id string, b ledger.Back) (ready, waiting bool) {
+	o, ok := (relayHost{s}).OriginOfInput(id, b.Input, b.Turn)
+	if !ok || !s.isRealInitiator(o) || !s.can(o, b.Computer).Bash {
+		return false, false
+	}
+	if _, exists := s.gate().Endpoint(b.Computer); !exists {
+		return false, false
+	}
+	if s.Remote == nil {
+		return false, true
+	}
+	m := s.Remote.Find(b.Computer)
+	if m == nil {
+		return false, true
+	}
+	hi, online := m.Hello()
+	if !online {
+		return false, true
+	}
+	if b.GrantShell {
+		return hi != nil && hi.ShellOn(), false
+	}
+	if b.GrantPath != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), remoteWait)
+		defer cancel()
+		_, err := m.Stat(ctx, b.GrantPath)
+		return err == nil || wire.IsCode(err, wire.CodeNotFound),
+			errors.Is(err, wire.ErrOffline) || errors.Is(err, context.DeadlineExceeded)
+	}
+	return false, false
+}
+
+func (s *Server) cancelComputerGrants(id, turn, channel string, seq int64) {
+	s.asks.cancelGrants(id, func(n api.Need) bool {
+		if turn == "" || turn == n.GrantTurn {
+			return true
+		}
+		if seq <= 0 {
+			return false
+		}
+		c, ok := s.st.InputCall(id, n.GrantInput)
+		return ok && c.Channel == channel && c.Seq == seq
+	})
 }
 
 // computerName is computer id's name, its id if none.
@@ -141,7 +197,10 @@ func (s *Server) grantNeed(ctx context.Context, n api.Need, by string) error {
 	if n.Path != "" {
 		p.Roots = []string{n.Path}
 	}
-	_, err := s.grantAt(ctx, n.Computer, p)
+	g, err := s.grantAt(ctx, n.Computer, p)
+	if err == nil && n.Shell && !g.Shell {
+		return remote.ErrNoGrant
+	}
 	return err
 }
 
@@ -160,7 +219,7 @@ func (s *Server) grantAt(ctx context.Context, machine string, p wire.GrantParams
 	ctx, cancel := context.WithTimeout(ctx, grantWait)
 	defer cancel()
 	g, err := mc.Grant(ctx, p)
-	if wire.IsCode(err, wire.CodeDenied) || errors.Is(err, context.DeadlineExceeded) {
+	if wire.IsCode(err, wire.CodeDenied) {
 		err = errGrantDeclined
 	}
 	if err == nil {

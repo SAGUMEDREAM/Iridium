@@ -1310,6 +1310,16 @@ func (s *Store) Keep(key, value string) error {
 	return s.upsert(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value)
 }
 
+// KeepFirst records a binding once and reports whether this call created it.
+func (s *Store) KeepFirst(key, value string) (bool, error) {
+	r, err := s.db.Exec(`INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)`, key, value)
+	if err != nil {
+		return false, err
+	}
+	n, err := r.RowsAffected()
+	return n > 0, err
+}
+
 // SettleLiveMessages unmarks every message marked as being written or as carrying work that
 // runs (channel.Data): after a restart nothing is.
 func (s *Store) SettleLiveMessages() error {

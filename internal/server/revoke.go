@@ -22,6 +22,7 @@ func (s *Server) enforce(change accessChange) {
 	if s.st == nil || s.ch == nil || s.closed.Load() {
 		return
 	}
+	s.enforceBotWork(change)
 	target := change.machine
 	node, link := strings.CutPrefix(target, "link:")
 	if !link {
@@ -32,14 +33,18 @@ func (s *Server) enforce(change accessChange) {
 		if change.channel != "" && change.channel != ch {
 			return false
 		}
-		if change.who != "" && change.who != who && change.who != ident.People(node) {
+		if change.who != "" && change.who != ident.People(node) && !ident.Matches(change.who, who) {
 			return false
 		}
 		n, login, ok := ident.Login(who)
+		app := n
+		if !ok && !link && !computer {
+			n, app, login, ok = ident.BotLogin(who)
+		}
 		if !ok || n != node || login == unknownOrigin {
 			return false
 		}
-		c := caller{Identity: s.identity(n, login, "")}
+		c := caller{Identity: s.identity(app, login, "")}
 		c.Limited = limited
 		if ch == "" && !computer && machine != "" && machine != gate.HostID {
 			return false
@@ -66,8 +71,10 @@ func (s *Server) enforce(change accessChange) {
 			}
 			return ch == "" && !s.linkRights(c).All
 		}
-		if _, ok := s.gate().Endpoint(login); !ok {
-			return true
+		if app == n {
+			if _, ok := s.gate().Endpoint(login); !ok {
+				return true
+			}
 		}
 		if ch != "" && s.grantable(ch) {
 			if s.inChannel(c, ch) != nil {
@@ -118,7 +125,7 @@ func (s *Server) enforce(change accessChange) {
 				st.Computer = target
 			}
 		}
-		if !affected(o.App+"/"+o.Login, ch, st.Computer, remoteCall, o.Limited) {
+		if !affected(o.ID(), ch, st.Computer, remoteCall, o.Limited) {
 			continue
 		}
 		s.turns.mu.Lock()

@@ -405,3 +405,11 @@ func (s *Service) channelCreate(ctx context.Context, c Caller, body []byte) (any
 	}
 	return s.channelFull(c, st.Session), nil
 }
+
+// BotWorkChanged carries no machine or message data. Even a replay after
+// revocation only tells this login to refresh its current grants.
+func (s *Service) BotWorkChanged(app, login string) {
+	now := time.Now()
+	ev := Event{Type: "internal", Timestamp: now.UnixMilli(), XType: "iridium", XData: &EventData{Type: "bot-work-changed"}}
+	s.out.add(entry{at: now, ev: ev, app: app, login: login})
+}

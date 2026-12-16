@@ -50,7 +50,27 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 	// its computers.
 	bound := ""
 	if !id.Web() {
-		if machine == store.Host || id.Login == "" || !s.isNodeApp(id.App) {
+		if id.Login == "" {
+			return store.Access{}
+		}
+		if machine == store.Host {
+			m, err := s.st.AccessList(store.Host)
+			if err != nil {
+				return store.Access{}
+			}
+			a, granted := m.Users[id.ID()]
+			if granted {
+				info, exists := s.gate().Endpoint(id.App)
+				if exists && s.appMayManageLogins(info) {
+					l, exists, err := s.st.Login(id.App, id.Login)
+					if err == nil && exists && !l.ApprovedAt.IsZero() {
+						return a
+					}
+				}
+			}
+			return store.Access{}
+		}
+		if !s.isNodeApp(id.App) {
 			return store.Access{}
 		}
 		b, ok := s.boundOf(ident.PersonOf(id.App, id.Login))
@@ -279,7 +299,7 @@ func (s *Server) enters(c caller, id string, guild func() (int64, bool)) bool {
 		g, found := guild()
 		return found && s.sharedChannel(c, l, g) || !c.byAgent() && s.returnChannel(c, id)
 	}
-	if c.Web() {
+	if c.Web() || ident.KindOf(c.ID()) == ident.Bot {
 		a := s.can(c.Identity, store.Host)
 		if a.All {
 			return s.grantable(id)
@@ -319,8 +339,8 @@ func (s *Server) guildSeen(c caller, w api.Workspace) bool {
 	if s.hasAll(c) {
 		return true
 	}
-	if c.Web() {
-		return s.can(c.Identity, store.Host).Allows(w.ID)
+	if a := s.can(c.Identity, store.Host); c.Web() || a.Allows(w.ID) {
+		return a.Allows(w.ID)
 	}
 	l, err := s.publishedSessions(context.Background())
 	if err != nil {

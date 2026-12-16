@@ -8,6 +8,7 @@
 package relay
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"sync"
@@ -91,10 +92,11 @@ type Store interface {
 	RemoveInjection(session, input string) error
 	Overlay(id string) store.Overlay
 	Scripts(ch string) ([]store.Script, error)
-	// Source is who sent input id (its terminal, login, tag); LastSource, the last input given to
-	// session's agent; Payer, whom the turn an input of Iridium's own began is counted to.
+	// Source is who sent input id; Payer is whom its turn is counted to.
 	Source(id string) (terminal, login, tag string, ok bool)
-	LastSource(session string) (terminal, login, tag string, ok bool)
+	InputOf(id string) (session, state string, ok bool)
+	InputCall(session, input string) (store.Call, bool)
+	TurnCalls(session, turn string) ([]store.Call, error)
 	Payer(id string) string
 	// Node is this Iridium's node ID (docs/node.md "身份"): its agents "<node>/agent:<session>".
 	Node() string
@@ -136,7 +138,7 @@ type Host interface {
 	NoteInput(session, input string, o gate.Identity)
 	UnnoteInput(input string)
 	SaidOrigin(session string) (gate.Identity, bool)
-	OriginOfInput(session, input string) (gate.Identity, bool)
+	OriginOfInput(session, input, turn string) (gate.Identity, bool)
 	// JoinedOrigin is whose session's turn going on is once an input of o's joins it (its own,
 	// as ir acts in it); none going on, o's: the turn it begins.
 	JoinedOrigin(session string, o gate.Identity) gate.Identity
@@ -193,12 +195,13 @@ type Relay struct {
 	lmu sync.Mutex
 
 	// Chain: each channel's run of agents passing messages on.
-	Chain   Chains
-	startup sync.Map // sessions awaiting their first online state at the startup sweep
-	answers answers
-	goneOn  goOns
-	halts   halts
-	backs   backs
+	Chain         Chains
+	deferredSweep sync.Map // offline held calls to recheck at the next online snapshot
+	startup       sync.Map // sessions awaiting their first online state at the startup sweep
+	answers       answers
+	goneOn        goOns
+	halts         halts
+	backs         backs
 	// stoppedBy: who stopped each session's turn (a satori.User), till its calls are closed (closeCalls).
 	stoppedBy sync.Map
 
@@ -206,6 +209,13 @@ type Relay struct {
 	// calling at least one tool without explicitly marking the channel status (<iridium:done/>,
 	// <iridium:working/> or <at ... wait="..."/>) is sent back once to mark it before stopping.
 	RequireTurnMark bool
+	HasGrant        func(id, turn string) bool
+	GrantCanResume  func(id, turn, grant, outcome string) bool
+	GrantEvent      func(computer, channel, outcome string) string
+	TermEvent       func(terminal, channel string) string
+	CheckTerminal   func(id string, back ledger.Back) TerminalState
+	EndGrants       func(id, turn, channel string, seq int64)
+	MayResumeGrant  func(id string, back ledger.Back) (ready, waiting bool)
 	markMu          sync.Mutex
 	// marked, passedOn, usedTool are by "session\x00turn" (markKey): a turn's end, closed behind
 	// the next turn's first notices (answers), takes its own marks, never the next one's.
@@ -334,9 +344,9 @@ type StatusPlan struct {
 	Apply   func(seq int64)
 }
 
-func (r *Relay) applyStatus(ch, sender string, seq int64, status satori.TurnStatus) *channel.WaitNote {
+func (r *Relay) applyStatus(ch, sender, turn string, seq int64, status satori.TurnStatus) *channel.WaitNote {
 	plan := r.host.PlanStatus(ch, sender, status)
-	r.markStatus(sender, ch, status)
+	r.markStatus(sender, ch, turn, status)
 	plan.Apply(seq)
 	return plan.Wait
 }
@@ -344,7 +354,7 @@ func (r *Relay) applyStatus(ch, sender string, seq int64, status satori.TurnStat
 // markStatus records that session id declared channel ch's turn-end state st (MarkChannelState),
 // and whether its own work goes on past the turn (<iridium:working/>): its lamp lit as it says
 // so, till a status said otherwise or its turn's end with none (turnStatusEnded).
-func (r *Relay) markStatus(id, ch string, st satori.TurnStatus) {
+func (r *Relay) markStatus(id, ch, turn string, st satori.TurnStatus) {
 	if id == "" || ch == "" {
 		return
 	}
@@ -355,7 +365,13 @@ func (r *Relay) markStatus(id, ch string, st satori.TurnStatus) {
 	}
 	r.markMu.Lock()
 	r.goesOn[id] = on
+	turn = cmp.Or(turn, r.markTurn[id])
 	r.markMu.Unlock()
+	if turn != "" && st.Has && !st.Working && st.Need == "" && len(st.Waits) == 0 {
+		if c, ok := r.route.Of(id, turn); ok && c.Channel == ch {
+			r.CancelContinuations(id, turn)
+		}
+	}
 	r.host.GoesOn(id, on)
 }
 

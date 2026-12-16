@@ -1010,6 +1010,7 @@ export interface App {
    * through the machine roster ("*": every login with host bash). The owner can see all shares.
    */
   users?: string[];
+  managedLogins?: boolean;
 }
 /**
  * AppOwner is a computer's owner: a login of this node, by its ID and its name now.
@@ -4061,6 +4062,7 @@ export interface TermType {
  */
 export interface TermScreen {
   term?: string;
+  started?: number /* int64 */;
   text: string;
   running?: boolean;
   open?: number /* int */;

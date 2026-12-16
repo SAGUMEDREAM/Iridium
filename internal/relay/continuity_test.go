@@ -1,0 +1,288 @@
+package relay
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
+	"github.com/kumoSleeping/iridium/internal/route"
+	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/store"
+)
+
+func TestQuotaRetry(t *testing.T) {
+	for _, mode := range []string{"asking", "send-error", "offline"} {
+		t.Run(mode, func(t *testing.T) {
+			g := newRig(t)
+			g.channel("c1", 1, "a")
+			g.withFacts("a")
+			g.r.putLedger("a", ledger.Session{Back: &ledger.Back{Channel: "c1", Seq: 1, Input: "orig", At: 1}})
+			if l, _ := g.r.ledger.SessionLedger("a"); l.Back == nil {
+				t.Fatal("missing fixture")
+			}
+			g.ss.mu.Lock()
+			g.ss.states["a"].Status = api.StatusIdle
+			g.ss.states["a"].Offline = mode == "offline"
+			if mode == "asking" {
+				g.ss.states["a"].Status = api.StatusWaiting
+				g.ss.states["a"].Asks = []api.Ask{{RequestID: "q"}}
+			}
+			if mode == "send-error" {
+				g.ss.fail["a"] = context.DeadlineExceeded
+			}
+			g.ss.mu.Unlock()
+			g.r.quotaBack("a")
+			l, _ := g.r.ledger.SessionLedger("a")
+			if l.Back == nil || l.Back.ResumeInput == "" || len(g.ss.given("a")) != 0 || len(g.rt.Open("a")) != 0 {
+				t.Fatal("continuation lost or delivered too soon")
+			}
+			g.ss.mu.Lock()
+			g.ss.states["a"].Offline = false
+			g.ss.states["a"].Status = api.StatusIdle
+			g.ss.states["a"].Asks = nil
+			delete(g.ss.fail, "a")
+			g.ss.mu.Unlock()
+			g.r.quotaBack("a")
+			g.r.quotaBack("a")
+			if got := g.ss.given("a"); len(got) != 1 || got[0].input != l.Back.ResumeInput {
+				t.Fatal("retry not delivered exactly once with the saved ID")
+			}
+			if cur, _ := g.r.ledger.SessionLedger("a"); cur.Back != nil {
+				t.Error("acknowledged input still pending")
+			}
+		})
+	}
+}
+
+func TestOfflineSweep(t *testing.T) {
+	for _, offline := range []bool{true, false} {
+		g := newRig(t)
+		g.channel("c1", 1, "a")
+		if _, err := g.rt.Add(route.Call{Session: "a", Input: "orig", Channel: "c1", Turn: "t1", Seq: 1, Held: true, Tasks: []string{"job"}}); err != nil {
+			t.Fatal(err)
+		}
+		if !g.rt.Lapsed("a", nil) {
+			t.Fatal("no pending sweep")
+		}
+		g.ss.mu.Lock()
+		g.ss.states["a"].Offline = offline
+		g.ss.states["a"].Status = api.StatusIdle
+		g.ss.mu.Unlock()
+		g.r.sweepHeld("a")
+		t.Logf("offline=%v open=%d", offline, len(g.rt.Open("a")))
+		if offline != g.rt.Holds("a") {
+			t.Error("lost pending report while offline")
+		}
+	}
+}
+
+// A second interrupted task must survive both an interjection and delivery
+// of the first. Use the database ledger as on restart; drive retries by hand.
+func TestContinuationReceipts(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 2, "a")
+	g.withFacts("a")
+	g.r.backs.close()
+	g.r.ledger = g.st
+	for _, c := range []route.Call{
+		{Session: "a", Input: "first", Turn: "t1", Channel: "c1", Seq: 1},
+		{Session: "a", Input: "aside", Turn: "t1", Channel: "c1", Seq: 2},
+		{Session: "a", Input: "next", Turn: "t2", Channel: "c1", Seq: 3},
+	} {
+		if _, err := g.rt.Add(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, turn := range []string{"t1", "t1", "t2"} {
+		g.r.quotaNotice(session.Notice{Session: "a", Turn: turn, Resets: time.Now().Add(-time.Hour).UnixMilli()})
+	}
+	l, _ := g.st.SessionLedger("a")
+	if b := l.Back; b == nil || b.Input != "first" || b.Seq != 2 || b.Next == nil || b.Next.Input != "next" || b.Next.Next != nil {
+		t.Fatalf("lost or duplicate task: %+v", b)
+	}
+	if err := g.st.AddInput(store.Input{Session: "a", ID: l.Back.ResumeInput, State: "sent", Terminal: api.SystemID}); err != nil {
+		t.Fatal(err)
+	}
+	g.r.quotaBack("a")
+	if len(g.ss.given("a")) != 0 {
+		t.Fatal("already accepted input replayed")
+	}
+	g.r.quotaBack("a")
+	if got := g.ss.given("a"); len(got) != 1 || got[0].input != l.Back.Next.ResumeInput {
+		t.Fatal("wrong successor")
+	}
+	if len(g.st.Backs()) != 0 {
+		t.Fatal("pending after receipt")
+	}
+}
+
+func TestUnmarkedBackgroundWork(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a")
+	g.r.RequireTurnMark = true
+	g.call("c1", "a", "build")
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTaken, Text: g.ss.given("a")[0].input})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Agent"})
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: "Running tests."})
+	g.ss.mu.Lock()
+	g.ss.states["a"].Tasks = []api.Task{{ID: "job"}}
+	g.ss.states["a"].Status = api.StatusIdle
+	g.ss.mu.Unlock()
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
+	g.r.Settled(2 * time.Second)
+	if g.h.goingOn("a") != "c1" || len(g.ss.given("a")) != 1 {
+		t.Fatal("unmarked task lost its work channel or got a second input")
+	}
+	g.h.GoesOn("a", "")
+	g.r.startup.Store("a", true)
+	st, _ := g.ss.State("a")
+	g.r.ObserveState(*st)
+	if g.h.goingOn("a") != "c1" {
+		t.Fatal("lost task after restart")
+	}
+	g.ss.mu.Lock()
+	g.ss.states["a"].Tasks = nil
+	g.ss.mu.Unlock()
+	g.rt.Lapsed("a", nil)
+	g.r.sweepHeld("a")
+	if g.h.goingOn("a") != "" || g.rt.Holds("a") {
+		t.Fatal("completed task still shown as running")
+	}
+}
+
+func TestApprovalAndTerminalContinuations(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 2, "a")
+	g.withFacts("a")
+	g.r.backs.close()
+	g.r.ledger = g.st
+	g.r.GrantEvent = func(string, string, string) string { return "granted" }
+	g.r.TermEvent = func(string, string) string { return "ended" }
+	g.r.EndGrants = func(string, string, string, int64) {}
+	g.r.GrantCanResume = func(id, turn, grant, outcome string) bool {
+		return id == "a" && turn == "t1" && grant == "allowed"
+	}
+	mayResume := true
+	g.r.MayResumeGrant = func(id string, b ledger.Back) (bool, bool) {
+		if id != "a" || b.Input != "first" || b.Turn != "t1" || b.Computer != "box" || !b.GrantShell {
+			t.Fatal("approval changed its task or executor")
+		}
+		return mayResume, false
+	}
+	done := false
+	g.r.CheckTerminal = func(id string, b ledger.Back) TerminalState {
+		if id != "a" || b.Input != "first" || b.Terminal != "t-1234" || b.TermStarted != 123 {
+			t.Fatal("terminal changed its source input")
+		}
+		if done {
+			return TerminalExited
+		}
+		return TerminalRunning
+	}
+	c := route.Call{Session: "a", Turn: "t1", Input: "first", Channel: "c1", Seq: 1}
+	g.rt.Watch(session.Notice{Session: "a", Turn: "t1", Kind: session.NoticeTurnStart})
+	if _, err := g.rt.Add(c); err != nil {
+		t.Fatal(err)
+	}
+	g.r.enqueueBack("a", g.r.continuationLedger("a"), c, time.Now().Add(2*time.Hour).UnixMilli(), false)
+	g.r.WaitTerminal(c, "t-1234", 123)
+	grant := api.Need{ID: "canceled", Session: "a", Computer: "box", Shell: true, GrantTurn: "t1", GrantInput: "first"}
+	g.r.GrantResolved(grant, "allowed")
+	grant.ID = "allowed"
+	g.r.GrantResolved(grant, "allowed")
+	g.r.GrantResolved(grant, "allowed")
+	g.r.quotaBack("a")
+	g.r.quotaBack("a")
+	g.r.quotaBack("a")
+	if got := g.ss.given("a"); len(got) != 1 || got[0].steer {
+		t.Fatal("only the active approval should start a turn while the terminal is running")
+	}
+	g.r.GrantResolved(grant, "allowed")
+	mayResume = false
+	done = true
+	l, _ := g.st.SessionLedger("a")
+	for b := l.Back; b != nil; b = b.Next {
+		if b.Terminal != "" {
+			b.CheckAt = 1
+		}
+	}
+	if err := g.st.PutSessionLedger("a", l); err != nil {
+		t.Fatal(err)
+	}
+	g.r.quotaBack("a")
+	g.r.quotaBack("a")
+	if got := g.ss.given("a"); len(got) != 2 || got[1].steer {
+		t.Fatal("terminal should start one turn and the revoked approval should be retired")
+	}
+	g.r.WaitTerminal(c, "t-1234", 123)
+	g.r.CancelContinuations("a", "unrelated")
+	if l, _ := g.st.SessionLedger("a"); l.Back == nil {
+		t.Fatal("canceling another task removed the terminal")
+	}
+	g.r.CancelContinuations("a", "t1")
+	g.r.quotaBack("a")
+	if len(g.ss.given("a")) != 2 || len(g.st.Backs()) != 0 {
+		t.Fatal("canceled task still scheduled")
+	}
+}
+
+func TestTerminalContinuationWaitAcrossRestart(t *testing.T) {
+	g := newRig(t)
+	g.channel("room", 1, "agent")
+	g.r.backs.close()
+	g.r.ledger = g.st
+	g.r.TermEvent = func(string, string) string {
+		t.Fatal("a terminal with no exit result woke the agent")
+		return ""
+	}
+	state := TerminalUnreachable
+	g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return state }
+	if err := g.st.PutSessionLedger("agent", ledger.Session{Back: &ledger.Back{
+		Channel: "room", Seq: 1, Terminal: "peer/t-1234", ResumeInput: session.NewInputID(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	g.r.WaitBacks()
+	if g.h.goingOn("agent") != "room" {
+		t.Fatal("waiting on a remote terminal was not shown after restart")
+	}
+
+	g.r.quotaBack("agent")
+	l, _ := g.st.SessionLedger("agent")
+	if l.Back == nil || l.Back.OfflineSince == 0 {
+		t.Fatal("temporary outage did not preserve a continuation and its offline budget")
+	}
+	makeDue := func() {
+		t.Helper()
+		l.Back.CheckAt = 1
+		l.Back.OfflineSince = time.Now().Add(-backOfflineLimit).UnixMilli()
+		if err := g.st.PutSessionLedger("agent", l); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A reachable command can still be running after an outage. Its runtime
+	// does not count against the next outage's polling budget.
+	makeDue()
+	state = TerminalRunning
+	g.r.quotaBack("agent")
+	l, _ = g.st.SessionLedger("agent")
+	if l.Back == nil || l.Back.OfflineSince != 0 || g.h.goingOn("agent") != "room" {
+		t.Fatal("a reachable running command was treated as timed out")
+	}
+
+	makeDue()
+	state = TerminalUnreachable
+	first := g.ev.count()
+	g.r.quotaBack("agent")
+	g.r.quotaBack("agent")
+	if l, _ := g.st.SessionLedger("agent"); l.Back != nil || g.h.goingOn("agent") != "" {
+		t.Fatal("terminal still scheduled or shown as running after a continuous outage")
+	}
+	if got := g.ev.since(first); len(got) != 1 || got[0].what != "failed" || got[0].m.Channel != "room" {
+		t.Fatalf("expected one failure in the original channel, got %+v", got)
+	}
+}

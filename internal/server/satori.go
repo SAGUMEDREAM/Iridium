@@ -134,6 +134,11 @@ func (b satoriBackend) irCaller(cl caller) (satori.Caller, bool) {
 		// only the Satori speaker name falls back to the host; permissions stay cl's own (Self).
 		id = gate.HostIdentity
 	}
+	if id.Login == unknownOrigin {
+		// The internal sentinel is not a Satori login. Self still carries the
+		// restricted caller, so the transport's speaker grants no permissions.
+		id = gate.HostIdentity
+	}
 	sc := satori.Caller{App: id.App, AppName: b.s.Tag(id.App), Login: id.Login, LoginName: id.Name, Only: true, Direct: true, Self: cl}
 	if cl.byAgent() && cl.session != "" {
 		sc.AgentSession = cl.session

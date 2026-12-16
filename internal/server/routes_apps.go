@@ -47,11 +47,12 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	// The list is public (draft 二「消息」); what manages them only to one that manages (apps).
 	mux.HandleFunc("GET /v1/internal/apps", s.apps)
 	mux.HandleFunc("GET /v1/internal/nodes", s.nodes)
-	mux.HandleFunc("GET /v1/internal/nodes/{node}/avatar", s.nodeAvatarGet) // linknode.go
+	mux.HandleFunc("GET /v1/internal/nodes/{node}/avatar", s.nodeAvatarGet)                // linknode.go
 	mux.HandleFunc("POST /v1/internal/nodes/{node}/guilds/{guild}/decline", s.nodeDecline) // linknode.go
 	s.passkeyRoutes(mux)
 	mux.HandleFunc("DELETE /v1/internal/apps/{id}", s.approverOr(s.owns("id"), s.revoke))
 	mux.HandleFunc("DELETE /v1/internal/apps/{id}/logins/{login}", s.admin(s.removeLogin))
+	mux.HandleFunc("PUT /v1/internal/apps/{id}/managed-logins", s.setAppManagedLogins)
 	// The face of another app's login (this node's are the gate's: PUT apps/{id}/profile): a non-guest
 	// person gives or takes it; anyone sees it where the login speaks.
 	mux.HandleFunc("GET /v1/internal/apps/{id}/logins/{login}/avatar", s.loginAvatarGet)
@@ -500,8 +501,9 @@ func (s *Server) allApps() (api.Apps, error) {
 				face = info.Avatar
 			}
 		}
+		a := s.can(s.identity(l.App, l.ID, name), store.Host)
 		out.Logins = append(out.Logins, api.Login{App: l.App, ID: l.ID, Name: name, Avatar: face, CreatedAt: ms(l.CreatedAt),
-			LastSeenAt: ms(l.LastActive), ApprovedAt: ms(l.ApprovedAt)})
+			LastSeenAt: ms(l.LastActive), ApprovedAt: ms(l.ApprovedAt), Admin: a.Admin, Bash: a.Bash, All: a.All, Guilds: a.Guilds})
 	}
 	for _, i := range s.web().Invites() {
 		out.Invites = append(out.Invites, api.PendingInvite{ID: i.ID, Name: i.Name, Setup: i.Setup,
@@ -590,6 +592,13 @@ func (s *Server) removeRef(c caller, ref string) error {
 			return err
 		}
 	}
+	if s.appMayManageLogins(info) {
+		s.accessMu.Lock()
+		defer s.accessMu.Unlock()
+		if !s.mayChangePrivilegedApp(c, info.ID) {
+			return access.ErrManage
+		}
+	}
 	return s.gate().Revoke(info.ID)
 }
 
@@ -616,6 +625,18 @@ func (s *Server) dropLogin(w http.ResponseWriter, r *http.Request, appRef, login
 		refuse(w, http.StatusUnprocessableEntity, "node_login", "a linked Iridium's logins go with its link: remove the link")
 		return
 	}
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
+	who := s.loginID(info.ID, login)
+	list, err := s.st.AccessList(store.Host)
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	if list.Users[who].Bash && !s.adminBash(callerOf(r)) {
+		s.forbid(w, r, errManageApps)
+		return
+	}
 	gone, err := s.st.DeleteLogin(info.ID, login)
 	if err != nil {
 		s.error(w, r, err)
@@ -629,6 +650,7 @@ func (s *Server) dropLogin(w http.ResponseWriter, r *http.Request, appRef, login
 	if err := s.st.DeleteAvatar(s.loginAvatarKey(info.ID, login)); err != nil {
 		s.logf("server: the face of login %s of %s: %v", login, info.Name, err)
 	}
+	s.accessUpdated(store.Host, who)
 	s.botFaces.Delete(botFaceKey{info.ID, login})
 	s.logf("server: login %s of %s removed", login, info.Name)
 	s.sat.LoginEvent(info.ID, "login-removed", satori.LoginInfo{ID: login, Name: login})
@@ -691,6 +713,10 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
+	if !c.Host() && !c.Web() {
+		s.forbid(w, r, errApprove)
+		return
+	}
 	if req.Login == "" && !s.manager(c) {
 		s.forbid(w, r, errManageApps)
 		return
@@ -912,6 +938,9 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		st.State, st.Error = "failed", err.Error()
 	}
+	if cf.Kind == api.NeedComputerGrant && cf.GrantInput != "" {
+		s.relay.GrantResolved(cf, st.State)
+	}
 	s.asks.finish(id, st)
 	s.logf("server: %s answered need %s (%s): %s", c.Name, id, cf.Kind, st.State)
 	out.NeedState = st
@@ -980,12 +1009,12 @@ func (s *Server) PublicState(ctx context.Context) api.PublicState {
 	listen := s.listenConfig().Listen
 	web := s.web()
 	st := api.PublicState{
-		Gated:      web.Public(),
-		Origin:     s.origin(),
-		Listen:     listen,
-		ListenAll:  isListenAll(listen),
-		Passkeys:   web.HasPasskey(),
-		Flow:       api.PublicFlow{Steps: []api.PublicStep{}},
+		Gated:     web.Public(),
+		Origin:    s.origin(),
+		Listen:    listen,
+		ListenAll: isListenAll(listen),
+		Passkeys:  web.HasPasskey(),
+		Flow:      api.PublicFlow{Steps: []api.PublicStep{}},
 	}
 	if s.Flow != nil {
 		st.Flow = s.Flow.State()

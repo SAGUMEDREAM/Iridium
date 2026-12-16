@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"github.com/kumoSleeping/iridium/internal/ident"
 )
 
 // An app's logins other than this node's (decision 12): a login an app speaks as the first time is
@@ -117,12 +119,22 @@ func (s *Store) ApproveLogin(app, id string, now time.Time) (bool, error) {
 
 // DeleteLogin removes login id of app (not this node's: those are the gate's): false if there was none.
 func (s *Store) DeleteLogin(app, id string) (bool, error) {
-	res, err := s.db.Exec(`DELETE FROM logins WHERE app = ? AND id = ? AND app <> ?`, app, id, s.Node())
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n > 0, err
+	defer s.accessChanged()
+	var gone bool
+	err := s.Tx(func(tx *sql.Tx) error {
+		res, err := tx.Exec(`DELETE FROM logins WHERE app = ? AND id = ? AND app <> ?`, app, id, s.Node())
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil || n == 0 {
+			return err
+		}
+		gone = true
+		_, err = tx.Exec(`DELETE FROM access WHERE machine = ? AND who = ?`, Host, ident.BotOf(s.Node(), app, id))
+		return err
+	})
+	return gone && err == nil, err
 }
 
 // TouchLogin sets when login id of app last spoke.

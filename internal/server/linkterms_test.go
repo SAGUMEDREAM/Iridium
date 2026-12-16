@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -288,4 +289,67 @@ func TestNodeHostTermTheirTurn(t *testing.T) {
 	if code := b.do("agent-in:"+mio, "POST", "/v1/internal/terms", api.NewTerm{Computer: "host@" + b.s.nodeName(whose)}, &raw); code != 403 || !strings.Contains(raw, "an agent runs a command line (ir sh)") {
 		t.Fatalf("its shell at A: %d %s", code, raw)
 	}
+}
+
+// A command left running on a Link must wake the turn that started it.
+func TestTerminalContinuationAcrossLink(t *testing.T) {
+	if args := flag.Args(); len(args) > 0 && args[0] == "continuation-ir" {
+		os.Exit(cli.Main(args[1:]))
+	}
+	b, a := start(t), start(t)
+	_, node := pairBoth(t, a, b)
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "please ASK"})
+	id := b.agentOf(ch)
+	waitFor := func(desc string, ready func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(15 * time.Second)
+		for !ready() {
+			if time.Now().After(deadline) {
+				t.Fatalf("waiting for %s", desc)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	var ask *api.Ask
+	waitFor("the starting turn", func() bool {
+		var approvals api.Approvals
+		b.want(200, "web", "GET", "/v1/internal/approvals", nil, &approvals)
+		for _, pending := range approvals.Pending {
+			if pending.Session == id && pending.Ask != nil && pending.Ask.Card != nil {
+				ask = pending.Ask
+				_, inTurn := b.s.route.WorkChannel(id)
+				return inTurn
+			}
+		}
+		return false
+	})
+	agent := "agent-in:" + id
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$", "--", "continuation-ir",
+		"sh", "host@"+b.s.nodeName(node), "--wait", "1", "--", "printf 'waiting'; read answer; echo \"$answer\"")
+	cmd.Env = append(os.Environ(), "IRIDIUM_URL=", "DSH_IRIDIUM_URL=", "IRIDIUM_TOKEN=", "IRIDIUM_SOCKET="+b.cfg.SocketPath(), "IRIDIUM_SESSION="+id)
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("ir sh ended with success for a running terminal: %s", out)
+	} else if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 75 {
+		t.Fatalf("expected exit 75: %v %s", err, out)
+	}
+	l, _ := b.s.st.SessionLedger(id)
+	if l.Back == nil || !strings.HasPrefix(l.Back.Terminal, node+"/") || l.Back.Channel != ch {
+		t.Fatal("terminal was not associated with its task")
+	}
+	var screen api.TermScreen
+	input := l.Back.ResumeInput
+	if code := b.answer("web", api.CardAnswer{Card: ask.Card.ID, Option: session.OptionAllow}); code != 200 {
+		t.Fatalf("answering the agent's ask: %d", code)
+	}
+	waitFor("the original turn to finish", func() bool { return b.s.route.Now(id) == "" })
+	if _, _, accepted := b.s.st.InputOf(input); accepted {
+		t.Fatal("the terminal is still running")
+	}
+	path := "/v1/internal/terms/" + url.PathEscape(l.Back.Terminal)
+	b.want(200, agent, "GET", path+"/screen?now", nil, &screen)
+	b.want(200, agent, "POST", path+"/input", api.TermType{Text: "finished", Wait: 1}, &screen)
+	waitFor("the original task to resume", func() bool {
+		sessionID, state, accepted := b.s.st.InputOf(input)
+		return accepted && sessionID == id && state == "sent"
+	})
 }

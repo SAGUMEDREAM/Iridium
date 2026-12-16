@@ -16,6 +16,7 @@ import { errText, toast } from "../toast";
 import { Avatar, cn, own, PopSurface, useLongPress, MenuPortal, MENU_ITEM, MENU_KEY, MENU_LABEL } from "../ui";
 import { AgentPic, Face } from "./channel/face";
 import { loginID, personPattern, who } from "../who";
+import { BotMenuItem } from "../botwork";
 import { acts } from "./copyable";
 import { EMOJI, recentEmoji, ROW, usedEmoji } from "./emoji";
 import { refOf, useBlockSeq, useReactions, type BlockOf, type ReactionSum, type Reactor } from "./reactions";
@@ -26,7 +27,7 @@ export { reactionLine, recalls } from "./reactions";
  *  own session's record, the block (key: its place, or a person's input); may: the one looking
  *  is one of the channel's people (it speaks there, so it reacts and takes back). side: under a
  *  bubble with a face beside it (left, right), its reactions under the bubble. */
-export type Act = { channel: string; seq?: number; key?: BlockOf; may: boolean; side?: "left" | "right" };
+export type Act = { botTask?: boolean; channel: string; seq?: number; key?: BlockOf; may: boolean; side?: "left" | "right" };
 
 const ITEM = MENU_ITEM;
 const POPUP = "g-unfold glass thick float rounded-lg text-ink outline-none";
@@ -98,6 +99,8 @@ export function RecallItem({ act }: { act: Act }) {
   const [armed, setArmed] = useState(false);
   if (!act.may || !id) return null;
   return (
+    <>
+    {act.botTask && !!act.seq && <BotMenuItem seq={act.seq} />}
     <Menu.Item
       closeOnClick={armed}
       onClick={() => (armed ? void sat("message.delete", { channel_id: act.channel, message_id: id }).catch(failed) : setArmed(true))}
@@ -108,6 +111,7 @@ export function RecallItem({ act }: { act: Act }) {
       </span>
       {armed ? t("msg.recallSure") : t("msg.takeBack")}
     </Menu.Item>
+    </>
   );
 }
 

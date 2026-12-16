@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/secrets"
@@ -117,7 +118,7 @@ func (s *Server) renewAppToken(w http.ResponseWriter, r *http.Request) {
 		s.askForToken(w, r, c, api.Need{Kind: api.NeedAppToken, Name: info.Name, App: &app}, req.Secret)
 		return
 	}
-	info, tok, err := s.gate().RenewToken(info.ID)
+	info, tok, err := s.renewAppAs(c, info.ID)
 	if err != nil {
 		s.gateDone(w, r, err)
 		return
@@ -125,6 +126,33 @@ func (s *Server) renewAppToken(w http.ResponseWriter, r *http.Request) {
 	s.logf("server: %s renewed %s's TOKEN", c.Name, info.Name)
 	s.terminalsChanged()
 	reply(w, http.StatusOK, api.AppToken{Token: tok})
+}
+
+// Renewing a token also confers access to every role assigned to the app's logins.
+func (s *Server) renewAppAs(c caller, id string) (gate.EndpointInfo, string, error) {
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
+	if !s.mayChangePrivilegedApp(c, id) {
+		return gate.EndpointInfo{}, "", access.ErrManage
+	}
+	return s.gate().RenewToken(id)
+}
+
+func (s *Server) mayChangePrivilegedApp(c caller, app string) bool {
+	if s.adminBash(c) {
+		return true
+	}
+	list, err := s.st.AccessList(store.Host)
+	if err != nil {
+		return false
+	}
+	prefix := s.self + "/" + app + "/"
+	for who, grant := range list.Users {
+		if grant.Bash && strings.HasPrefix(who, prefix) {
+			return false
+		}
+	}
+	return true
 }
 
 // askForToken makes need nd of agent c, its TOKEN to be stored as the credential secret (none:
@@ -162,7 +190,7 @@ func (s *Server) tokenAllowed(nd api.Need, c caller, st *api.NeedState) error {
 		if nd.App == nil {
 			return errors.New("no app")
 		}
-		info, tok, err = s.gate().RenewToken(nd.App.ID)
+		info, tok, err = s.renewAppAs(c, nd.App.ID)
 		s.terminalsChanged()
 	}
 	if err != nil {

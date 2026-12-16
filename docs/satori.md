@@ -75,6 +75,18 @@
 
 `message.create` 的 `_data.members`（kumo，2026-12-07，空频道的角色卡）：形状同 `channel.create` 的 `ChannelSetup`，只收 `agents`（带 `people`、`nick`、`on` 400，改人用 `PUT …/people`）。先把这些 agent 一个个加进频道，同 `POST …/members`：各发一次 `guild-member-added`、写一行“@X 加入了频道”，起不来的写“X 未加入：原因”；都加完了再说这句话，按各自的唤醒叫起。没给 `on` 的同添加面板：频道里原来没有 agent 时，第一个加进来的听请它的人说话（同建频道的第一个）；其余只听 @。这句话照原样说，不加 @（kumo，2026-12-08）：没被点到的这次不叫起。同一个 `_data.id` 再发不会再加。只邀请不说话照旧走 `POST …/members`。没有 `guild.member.add` 这类方法：Satori 标准里没有，扩展只放在 `_data`。
 
+### Bot 的机器授权
+
+Bot 用原有 `/v1/events` 收获准频道的消息，用 `message.get` 读原文，`message.create` 在原频道引用回复。收到消息或被 @ 不会自动获得机器权限。机器操作走 Iridium 的 internal 扩展，同一应用凭据和 `Satori-Platform`、`Satori-User-ID`，不需要管理员的登录凭据。
+
+1. 本机 Admin[Bash] 本人用 `POST /v1/internal/bot-work` 指定一个已批准的 Bot 登录、一台机器和本人在该频道发的消息。例 `{"bot":"node/app/login","target":"box@home","access":"write","channel_id":"room","message_id":"42"}`。Bot 必须获准进入该频道。access 默认 read（只读文件），write 可读写文件，shell 还可执行任意命令。长期授权另传 `{"bot":"node/app/login","target":"box@home","permanent":true}`，不带频道和消息。
+2. 创建、结束或撤销授权时，指定登录收到 `internal` 事件，`_type` 为 `iridium`，`_data.type` 为 `bot-work-changed`。事件不带授权内容，收到后刷新列表。
+3. `GET /v1/internal/bot-work` 返回数组。管理员可查看全部，Bot 只看到当前登录能用的授权。每项含 `id`、`by`、请求字段和临时授权的 `expires`。桥接程序按授权 ID 去重，重连时核对列表。按任务委托只处理对应的频道和消息。补充要求只接收同一频道里原发起人发给该 Bot 的消息。其他人的消息单独处理。
+4. Bot 用 `POST /v1/internal/bot-work/{id}` 操作已绑定的机器。临时授权的每次操作都带原消息的 channel_id 和 message_id，长期授权不带。长期 shell 授权的命令例 `{"op":"run","line":"pwd","cwd":"~"}`，可带 `with`，结果为 TermScreen，不保留交互终端。第 1 步临时授权的文件读取例 `{"channel_id":"room","message_id":"42","op":"read","path":"~/a.txt"}`，返回 Base64 的 `data` 或 `missing:true`。提交用 `{"channel_id":"room","message_id":"42","op":"commit","path":"~/a.txt","base":"new","data":"YQ=="}`，已有文件的 `base` 为原始字节的 SHA-256 小写十六进制，版本冲突返回 409。单文件上限 720 KiB。
+5. 任务结束由 Bot 调 `DELETE /v1/internal/bot-work/{id}`。编辑、撤回原消息或满一小时也失效。重复提交同一授权不续期。更改权限需先撤销原授权。管理员可用同一接口撤销任一种授权。长期授权允许无人值守运行，只有明确开启才生效。
+
+授权覆盖目标机允许访问的文件。限制项目范围时使用独立工作区和受限的系统账号。shell 可执行任意命令，只授给可信应用。Ir 校验授权对应的消息，桥接程序负责隔离不同用户的输入。同一应用能选择它的登录，互不信任的 Bot 应分开注册应用。每次执行检查授权人和目标机的现有权限，Link 由提供端复核。日志记录 Bot、授权人、目标和操作种类。
+
 ## WebSocket `/v1/events`
 
 另有两个 Iridium 自己的信令（不是 EVENT，不存、没有 `sn`）：客户端发 `op 6` WATCH `{keys}`（或在 IDENTIFY 里带 `_watch`），说要哪些携带状态（会话列表、某个会话的整份状态、上下文…，键同 `docs/api.md`“事件流”）；服务端用 `op 7` STATE `{type: "state"|"draft", data}` 推这些状态和草稿。每次 WATCH 取代上一次。只给网页和主机的连接。
