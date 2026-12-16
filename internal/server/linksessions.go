@@ -641,6 +641,11 @@ func (p linkPeer) PeerUsage(_ context.Context, ask sessions.UsageAsk) (api.Usage
 	return u, nil
 }
 
+// PeerSync sets 同步更新 with that Iridium here, as its own PUT apps/{it}/sync does.
+func (p linkPeer) PeerSync(_ context.Context, on bool) error {
+	return p.s.setSync(p.whose(), on, "the Iridium "+p.whose())
+}
+
 // PeerQuota answers with the offered agents' cached windows, with the requesting link as the
 // source. Account names, plans and monetary balances belong to the executor.
 func (p linkPeer) PeerQuota(ctx context.Context, offset int) (api.Quota, error) {

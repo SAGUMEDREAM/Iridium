@@ -68,36 +68,55 @@ func (s *Server) syncPut(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.SaveConfig(func(cf *config.Config) {
-		cf.Update.Sync = slices.DeleteFunc(cf.Update.Sync, func(x string) bool { return x == app })
-		if req.On {
-			cf.Update.Sync = append(cf.Update.Sync, app)
-		}
-	}); err != nil {
+	if err := s.setSync(app, req.On, c.Name); err != nil {
 		s.error(w, r, err)
 		return
 	}
-	s.logf("server: 同步更新 with %s %s (%s)", app, map[bool]string{true: "on", false: "off"}[req.On], c.Name)
-	if req.On && s.Updater != nil {
+	reply(w, http.StatusOK, s.settings())
+}
+
+// syncThere asks Iridium app to set its half of 同步更新 with this one, as this Iridium itself.
+// setSync keeps 同步更新 with app on or off here (update.sync), by who.
+func (s *Server) setSync(app string, on bool, who string) error {
+	if err := s.SaveConfig(func(cf *config.Config) {
+		cf.Update.Sync = slices.DeleteFunc(cf.Update.Sync, func(x string) bool { return x == app })
+		if on {
+			cf.Update.Sync = append(cf.Update.Sync, app)
+		}
+	}); err != nil {
+		return err
+	}
+	s.logf("server: 同步更新 with %s %s (%s)", app, map[bool]string{true: "on", false: "off"}[on], who)
+	if on && s.Updater != nil {
 		s.Updater.Poke()
 	}
-	if !req.On {
+	if !on {
 		s.cmu.Lock()
 		if !slices.Contains(s.cfg.Update.Sync, app) {
 			delete(s.syncTargets, app)
 		}
 		s.cmu.Unlock()
 	}
-	reply(w, http.StatusOK, s.settings())
+	return nil
 }
 
-// syncThere asks Iridium app to set its half of 同步更新 with this one, as this Iridium itself.
 func (s *Server) syncThere(r *http.Request, app string, req api.SyncSet) error {
 	if s.linkc == nil {
 		return errSyncOffline
 	}
 	id, linked := s.linkc.Of(app)
-	if !linked || !s.linkc.Online(id) {
+	if !linked {
+		// The Iridium that dialed this one: reached by the sessions connection it dialed.
+		if s.far == nil {
+			return errSyncOffline
+		}
+		rm := s.far.Remote(app)
+		if !rm.Online() || !rm.Has("PeerSync") {
+			return errSyncOffline
+		}
+		return rm.PeerSync(r.Context(), req.On)
+	}
+	if !s.linkc.Online(id) {
 		return errSyncOffline
 	}
 	body := `{"on":false}`

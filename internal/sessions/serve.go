@@ -75,6 +75,9 @@ type Peer interface {
 	PeerUsage(ctx context.Context, ask UsageAsk) (api.Usage, error)
 	// PeerQuota is the cached quota of the agents offered to this peer. Offset is seconds east of UTC.
 	PeerQuota(ctx context.Context, offset int) (api.Quota, error)
+	// PeerSync: that Iridium turns 同步更新 with it on or off (docs/link.md), here as there: the
+	// way the Iridium a Link was dialed to reaches the one that dialed (it has no link of its own).
+	PeerSync(ctx context.Context, on bool) error
 	// Decline: that Iridium takes no more of group (an ID here) this one shares with it: taken
 	// out of what this Link shares, as its Admin would (docs/link.md "不接受此共享"). Not shared:
 	// nothing to do.
@@ -106,7 +109,7 @@ type Peer interface {
 // it is of: a session, run for that Iridium; a folder's file, in a shared group's folder
 // (PeerFolders).
 var PeerCalls = map[string]bool{
-	"Open": true, "Close": true, "Choices": true, "PeerSessions": true, "PeerUsage": true, "PeerQuota": true, "Decline": true,
+	"Open": true, "Close": true, "Choices": true, "PeerSessions": true, "PeerUsage": true, "PeerQuota": true, "PeerSync": true, "Decline": true,
 	"Folders": true, "FolderList": true, "FolderStat": true, "FolderRead": true, "FolderWritePart": true, "FolderCommit": true, "FolderMkdir": true,
 }
 

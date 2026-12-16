@@ -185,7 +185,8 @@ func (s *Server) linkPerson(id gate.Identity) (string, bool) {
 func (p linkPeer) CheckCall(m sessions.Msg) error {
 	// PeerUsage only reads rows already counted to the calling peer (p.whose()), so a peer can
 	// always read its own usage even when this Link is off or scoped to specific callers.
-	if m.M == "PeerUsage" {
+	// PeerSync is that Iridium's own setting with this one, as PUT apps/{it}/sync by it is.
+	if m.M == "PeerUsage" || m.M == "PeerSync" {
 		return nil
 	}
 	l := p.now()

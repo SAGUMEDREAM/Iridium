@@ -883,6 +883,11 @@ func (r *Remote) Decline(ctx context.Context, group int64) error {
 	return r.call(ctx, "Decline", nil, group)
 }
 
+// PeerSync turns 同步更新 with this peer on or off there (Peer.PeerSync).
+func (r *Remote) PeerSync(ctx context.Context, on bool) error {
+	return r.call(ctx, "PeerSync", nil, on)
+}
+
 // PeerQuota reads the quota this peer shares, using the same clock as its usage buckets.
 func (r *Remote) PeerQuota(ctx context.Context, offset int) (q api.Quota, err error) {
 	err = r.call(ctx, "PeerQuota", []any{&q}, offset)

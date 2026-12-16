@@ -227,3 +227,32 @@ func TestSyncUpdateParallel(t *testing.T) {
 		t.Fatal("manual update did not finish")
 	}
 }
+
+// Turned at the Iridium a Link was dialed to (no link of its own to the other): it reaches the one
+// that dialed by the sessions connection that one dialed, and it is on or off at both (2026-12-16:
+// it was 节点离线 there).
+func TestSyncUpdateDialedSide(t *testing.T) {
+	t.Parallel()
+	a, b := start(t), start(t)
+	rm := pairLink(t, a, b)
+	// One way (B allowed it offering nothing back): no link of B's own to A.
+	if id, ok := b.s.linkc.Of(rm.App); ok {
+		if err := b.s.links.Remove(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for end := time.Now().Add(10 * time.Second); !rm.Online(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("A's sessions connection gone with B's link")
+		}
+	}
+	at := func(l *live, other string) bool { return slices.Contains(l.s.settings().Sync, other) }
+	b.want(200, "web", "PUT", "/v1/internal/apps/"+rm.App+"/sync", api.SyncSet{On: true}, nil)
+	if !at(b, rm.App) || !at(a, b.s.self) {
+		t.Fatalf("on: at B %v, at A %v (%v)", at(b, rm.App), at(a, b.s.self), a.s.settings().Sync)
+	}
+	b.want(200, "web", "PUT", "/v1/internal/apps/"+rm.App+"/sync", api.SyncSet{On: false}, nil)
+	if at(b, rm.App) || at(a, b.s.self) {
+		t.Fatalf("off: at B %v, at A %v", at(b, rm.App), at(a, b.s.self))
+	}
+}
