@@ -55,6 +55,21 @@ describe("a chat at its end", () => {
     expect(c.el.scrollTop).toBe(c.max());
   });
 
+  test("a temporary scroll clamp while replacing cached rows preserves the end until the reader scrolls", () => {
+    const c = open(<p>cached</p>);
+    // The column is back to its measured height before ResizeObserver runs.
+    const clamp = () => {
+      c.el.scrollTop = c.max() - 40;
+      act(() => { c.el.dispatchEvent(new Event("scroll")); });
+    };
+    clamp();
+    expect(c.el.scrollTop).toBe(c.max());
+
+    act(() => void c.el.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 })));
+    clamp();
+    expect(c.el.scrollTop).toBe(c.max() - 40);
+  });
+
   test("a server snapshot opens at the bottom unless the reader has moved away", () => {
     const c = open(<p>cached</p>);
     high += 200;

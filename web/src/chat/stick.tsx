@@ -512,6 +512,10 @@ export function Stick({ tail, older, draw, place, style, children, scroller, bot
     keep(el);
     // The scrollbar dragged up lets go; the end reached again, by any way, follows.
     if (s.following && s.drag && el.scrollTop < s.ours - 1) leave();
+    // On a revisit, replacing a placeholder can briefly shorten the column and
+    // clamp scrollTop. If its height recovers within the same frame there is no
+    // resize to pin it again. Restore only the end we placed on opening.
+    else if (s.following && !s.live && !s.frame && !hands() && el.scrollTop < s.ours - 1 && s.ours === maxOf(el) && document.getSelection()?.isCollapsed !== false) pin(el, "open");
     else if (!s.following && atFoot(el)) follow();
     else syncAway(el);
     mark(el);
