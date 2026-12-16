@@ -7,6 +7,7 @@ import {
   ArrowLeftRight,
   ArrowRight,
   ArrowUpRight,
+  BookOpen,
   Bot,
   ChevronLeft,
   ChevronRight,
@@ -54,6 +55,7 @@ import { AuthenticatorFold, AuthenticatorState, DevicesCount, DevicesFold, devic
 import { AddItemRow, Disc, ItemRow, Seen } from "./itemrow";
 import { BetaSwitch, SyncSwitch, SignOut, UpdateItem } from "./system";
 import { GitHubFold, GitHubWho, githubQ } from "./github";
+import { ConceptHint, GuidePage } from "./guide";
 import { t, useLang } from "./i18n";
 import { PublicAccessView, PublicLine, publicQ, seesPublic, usePublic } from "./publicaccess";
 import { Block, Field, KEY, PartLabel, SureFoot, Unfold } from "./rows";
@@ -92,7 +94,7 @@ const HERE = "manage";
  *  you; 外观, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 电脑, 凭据; then 成员, Bot, Link.
  *  What a page lists, opened, is a page of its own: "l:" a login, "i:" an invite, "p:" an app,
  *  "k:" a Link out to another Iridium, "c:" a computer, or a form making one (NEW_*). */
-type Top = "me" | "looks" | "cache" | "app" | "ir" | "roles" | "agents" | "managed" | "requests" | "machines" | "secrets" | "members" | "apps";
+type Top = "me" | "looks" | "cache" | "app" | "ir" | "roles" | "agents" | "managed" | "requests" | "machines" | "computers" | "secrets" | "members" | "apps" | "guide";
 const AgentsBoardLazy = lazy(() => import("./agentsboard").then((m) => ({ default: m.AgentsBoard })));
 const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
@@ -119,7 +121,7 @@ function useWide() {
 
 /** How a page opens another (a list's item, a form) and goes back: its back key in its head (Head);
  *  none on a page the desktop sidebar shows at its first level. */
-const Nav = createContext<{ open: (x: string) => void; back?: () => void; close?: () => void; compact?: boolean }>({ open: () => {} });
+const Nav = createContext<{ open: (x: string) => void; jump?: (x: string) => void; back?: () => void; close?: () => void; compact?: boolean }>({ open: () => {} });
 
 /** tab: the page the route asks for (none: 你 on desktop, overview list on mobile). fullPage:
  *  mounted directly in the desktop app shell (sidebar + paper pane). On mobile, Settings lives
@@ -178,7 +180,7 @@ export function SettingsWindow({
 
   const hasAll = canUseAll(me);
   const seesRoles = hasAll || (me?.guilds?.length ?? 0) > 0;
-  const tops: string[] = ["me", "looks", "cache"];
+  const tops: string[] = ["me", "looks", "cache", "guide"];
   if (appState) tops.push("app");
   if (manages || bash || !!installHow) tops.push("ir");
   if (seesRoles) tops.push("roles");
@@ -189,6 +191,7 @@ export function SettingsWindow({
     if (needs.length || held) tops.push("requests");
   }
   if (seesSecrets) tops.push("secrets");
+  if (me) tops.push("computers");
   if (manages) tops.push("members");
 
   // Merge outgoing and incoming Links for the same peer node into a single entry with a directional
@@ -222,7 +225,7 @@ export function SettingsWindow({
 
   tops.push(...linkRows.map((m) => m.key));
   const pathOf = (x?: SettingsTab): string[] => {
-    if (x === "machines" || x === "computers") return ["me"];
+    if (x === "machines" || x === "computers") return me ? ["computers"] : ["me"];
     if (x === "links") return linkRows[0] ? [linkRows[0].key] : [];
     return x && tops.includes(x) ? [x] : [];
   };
@@ -371,7 +374,7 @@ export function SettingsWindow({
             appState.update ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
           )}
       </Group>
-      {(seesSecrets || (manages && (needs.length > 0 || held))) && (
+      {(seesSecrets || !!me || (manages && (needs.length > 0 || held))) && (
         <Group>
           {(needs.length > 0 || held) &&
             row(
@@ -381,10 +384,16 @@ export function SettingsWindow({
               needs.length > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10.5px] font-medium text-on-ink">{needs.length}</span>,
             )}
           {seesSecrets && row("secrets", icon(KeyRound, "secrets"), t("manage.secrets"), n(secrets?.length ?? 0))}
+          {me && row("computers", icon(Monitor, "computers"), t("manage.computers"), n(computers.filter((a) => !a.host).length), joinCodeAhead)}
         </Group>
       )}
       {linkRows.length > 0 && (
-        <Group title="Link" open={!folded.links} onToggle={() => toggleGroup("links")}>
+        <Group
+          title="Link"
+          open={!folded.links}
+          onToggle={() => toggleGroup("links")}
+          extra={<ConceptHint compact title={t("concept.linkAsk")} body={t("concept.linkDesc")} onOpenGuide={() => pick("guide")} />}
+        >
           {linkRows.map((m) =>
             row(
               m.key,
@@ -404,12 +413,19 @@ export function SettingsWindow({
           )}
         </Group>
       )}
+      <Group>
+        {row("guide", icon(BookOpen, "guide"), t("guide.title"))}
+      </Group>
     </div>
   );
 
   const page =
     cur === "me" ? (
-      <MeDetail own={own} computers={own ? ownedBy(own.id) : []} add={!!own} />
+      <MeDetail own={own} />
+    ) : cur === "computers" ? (
+      <ComputersPage own={own ? ownedBy(own.id) : []} shared={computers.filter((a) => !a.host && a.owner?.id !== own?.id)} host={computers.find((a) => a.host)} canAdd={!!own} />
+    ) : cur === "guide" ? (
+      <GuidePage Head={Head} onNavigate={(x) => pick(x)} canCreateLink={bash} canSecrets={seesSecrets} />
     ) : cur === "looks" ? (
       <LooksPage theme={theme} setTheme={setTheme} />
     ) : cur === "cache" ? (
@@ -466,6 +482,7 @@ export function SettingsWindow({
   const canBack = wide ? at.length > 1 : at.length > 0;
   const nav = {
     open,
+    jump: pick,
     back: canBack ? goBack : undefined,
     compact: !wide,
   };
@@ -576,6 +593,7 @@ const TONES: Record<Exclude<Top, "me">, string> = {
   ir: tone(255, 0.06),
   roles: tone(10),
   machines: tone(230),
+  computers: tone(205),
   agents: tone(295),
   managed: tone(275),
   looks: tone(75),
@@ -585,27 +603,34 @@ const TONES: Record<Exclude<Top, "me">, string> = {
   secrets: tone(115, 0.09),
   members: tone(150),
   apps: tone(275),
+  guide: tone(165, 0.1),
 };
 
 /** A group in the settings sidebar: matches the session sidebar's collapsible groups when titled,
  *  or uses a quiet hairline separator between untitled blocks. */
-function Group({ first, title, open = true, onToggle, children }: { first?: boolean; title?: string; open?: boolean; onToggle?: () => void; children: ReactNode }) {
+function Group({ first, title, open = true, onToggle, extra, children }: { first?: boolean; title?: string; open?: boolean; onToggle?: () => void; extra?: ReactNode; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex flex-col">
       {!first && <div aria-hidden className="mx-2 my-1.5 h-px bg-edge opacity-70" />}
       {title &&
         (onToggle ? (
-          <button
-            type="button"
-            onClick={onToggle}
-            aria-expanded={open}
-            className="g-press mb-0.5 flex h-6 items-center gap-1 rounded-md px-2 text-left text-[11px] font-medium text-ink-3 hover:text-ink-2"
-          >
-            <ChevronRight size={11} className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-2) ease-(--ease-out)", open && "rotate-90")} />
-            <span className="min-w-0 truncate">{title}</span>
-          </button>
+          <div className="mb-0.5 flex h-6 items-center gap-0.5 pr-1">
+            <button
+              type="button"
+              onClick={onToggle}
+              aria-expanded={open}
+              className="g-press flex h-6 min-w-0 flex-1 items-center gap-1 rounded-md px-2 text-left text-[11px] font-medium text-ink-3 hover:text-ink-2"
+            >
+              <ChevronRight size={11} className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-2) ease-(--ease-out)", open && "rotate-90")} />
+              <span className="min-w-0 truncate">{title}</span>
+            </button>
+            {extra}
+          </div>
         ) : (
-          <span className="mb-1 px-2 text-[11px] font-medium leading-4 text-ink-4">{title}</span>
+          <div className="mb-1 flex items-center justify-between px-2">
+            <span className="text-[11px] font-medium leading-4 text-ink-4">{title}</span>
+            {extra}
+          </div>
         ))}
       {open && children}
     </section>
@@ -1070,19 +1095,50 @@ function Head({ name, figures, keys, avatar, bleed }: { name: ReactNode; figures
 // --- the rows' details ---
 
 /** 你: one's own login as a member's detail draws it (its face and name changed there, its
- *  devices, passkeys, authenticator, GitHub; a guest's, its computers and 添加电脑 too); none
- *  known yet, its face and name. */
-function MeDetail({ own, computers, add }: { own?: Login; computers: App[]; add: boolean }) {
+ *  devices, passkeys, authenticator, GitHub); computers live under Settings › Computers. */
+function MeDetail({ own }: { own?: Login }) {
   const got = useMe().data;
   const me = got ?? NO_ME;
   return (
     <div className="flex flex-col">
-      {own ? <LoginDetail key={own.id} l={own} computers={computers} add={add} /> : <Head name={me.name} />}
+      {own ? <LoginDetail key={own.id} l={own} /> : <Head name={me.name} />}
       {/* Keep SignOut out of the bottom-right foot danger zone so rapid clicks never hit it by accident. */}
       {got && (!got.local || !!got.login) && (
         <div className="flex justify-start pt-4">
           <SignOut local={got.local} />
         </div>
+      )}
+    </div>
+  );
+}
+
+/** 电脑 (top-level Settings page under 凭据): one's own personal computers, computers shared with
+ *  the user, and this host server, with a circle-exclamation concept hint in the header. */
+function ComputersPage({ own, shared, host, canAdd }: { own: App[]; shared: App[]; host?: App; canAdd: boolean }) {
+  const nav = useContext(Nav);
+  return (
+    <div className="flex flex-col">
+      <Head
+        name={t("manage.computers")}
+        keys={<ConceptHint title={t("concept.computerAsk")} body={t("concept.computerDesc")} onOpenGuide={() => nav.jump?.("guide")} />}
+      />
+      <Block title={t("computers.mine")}>
+        {own.length > 0 ? (
+          <ComputerRows computers={own} />
+        ) : (
+          <p className="m-0 px-2.5 py-2 text-xs leading-5 text-ink-3">{t("computers.empty")}</p>
+        )}
+        {canAdd && <AddComputerRow id="computer-add:me" />}
+      </Block>
+      {shared.length > 0 && (
+        <Block title={t("computers.shared")}>
+          <ComputerRows computers={shared} />
+        </Block>
+      )}
+      {host && (
+        <Block title={t("computers.thisHost")}>
+          <ComputerRows computers={[host]} />
+        </Block>
       )}
     </div>
   );
@@ -1120,9 +1176,13 @@ function AddComputerRow({ id }: { id: string }) {
 
 /** 添加电脑's page: options and all OS connect commands on one page. */
 function AddComputerPage() {
+  const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
-      <Head name={t("manage.addComputer")} />
+      <Head
+        name={t("manage.addComputer")}
+        keys={<ConceptHint title={t("concept.computerAsk")} body={t("concept.computerDesc")} onOpenGuide={() => nav.jump?.("guide")} />}
+      />
       <AddComputer />
     </div>
   );
@@ -1652,9 +1712,13 @@ const FIELD_BOX = "no-ring h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm 
  *  TOKEN copied; who allows it there picks what that Iridium offers here in turn, and both are
  *  linked. done: the row made ("k:…"). */
 function NewLinkPage({ done }: { done: (row?: string) => void }) {
+  const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
-      <Head name={t("link.add")} />
+      <Head
+        name={t("link.add")}
+        keys={<ConceptHint title={t("concept.linkAsk")} body={t("concept.linkDesc")} onOpenGuide={() => nav.jump?.("guide")} />}
+      />
       <NewLink done={done} />
     </div>
   );
@@ -1665,7 +1729,7 @@ function NewLink({ done }: { done: (row?: string) => void }) {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const { chosen, rows: offerRows } = useOffers(undefined, undefined, useAgentAbout());
-  const [mode, setMode] = useState<"one" | "two">("one");
+  const [mode, setMode] = useState<"one" | "two">("two");
   const [all, setAll] = useState(false);
   const [groups, setGroups] = useState<number[]>([]);
   const ready = !!hostOf(url);
@@ -1688,6 +1752,10 @@ function NewLink({ done }: { done: (row?: string) => void }) {
       setBusy(false);
     }
   };
+  const modes: { value: "two" | "one"; label: string; desc: string; icon: LucideIcon; recommended?: boolean }[] = [
+    { value: "two", label: t("link.twoWay"), desc: t("link.twoWayDesc"), icon: ArrowLeftRight, recommended: true },
+    { value: "one", label: t("link.oneWay"), desc: t("link.oneWayDesc"), icon: ArrowRight },
+  ];
   return (
     <form
       className="flex flex-col"
@@ -1700,20 +1768,40 @@ function NewLink({ done }: { done: (row?: string) => void }) {
         <Field label={t("manage.endpoint")}>
           <input autoFocus={fine()} value={url} onChange={(e) => setUrl(e.target.value)} aria-label={t("manage.endpoint")} placeholder="https://" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} className={FIELD_BOX} />
         </Field>
-        <Field label={t("link.mode")}>
-          <Pills
-            label={t("link.mode")}
-            value={mode}
-            onChange={setMode}
-            options={[
-              { value: "one", label: t("link.oneWay") },
-              { value: "two", label: t("link.twoWay") },
-            ]}
-          />
-        </Field>
-        <p className="m-0 px-2 pb-1.5 text-xs leading-5 text-ink-3">
-          {t(mode === "two" ? "link.twoWayDesc" : "link.oneWayDesc")}
-        </p>
+        <div className="flex flex-col gap-2 px-2 py-2">
+          <span className="text-xs font-medium text-ink-2">{t("link.mode")}</span>
+          <div role="radiogroup" aria-label={t("link.mode")} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {modes.map((m) => {
+              const Icon = m.icon;
+              const on = mode === m.value;
+              return (
+                <button
+                  key={m.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  aria-label={m.label}
+                  onClick={() => setMode(m.value)}
+                  className={cn(
+                    "g-press flex flex-col gap-1.5 rounded-xl border p-3 text-left transition-colors",
+                    on ? "border-ink/45 bg-fill/75 shadow-2xs" : "border-edge/70 bg-transparent hover:g-picked",
+                  )}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Icon size={14} aria-hidden className={on ? "text-ink" : "text-ink-3"} />
+                    <span className={cn("text-sm font-medium", on ? "text-ink" : "text-ink-2")}>{m.label}</span>
+                    {m.recommended && (
+                      <span className="g-tag ml-auto rounded-sm px-1.5 text-[11px] leading-4.5 font-medium text-ink-2">
+                        {t("link.recommended")}
+                      </span>
+                    )}
+                  </div>
+                  <p className="m-0 text-xs leading-5 text-ink-3">{m.desc}</p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </Block>
       <Block title={t("manage.shared")}>
         <PartLabel label="Agent" />
@@ -1776,6 +1864,7 @@ function LinkState({ l, peer }: { l: ServerLink; peer?: App }) {
  *  offered as cards, the groups as chips), 允许谁用 (the roster), 本机 ← <peer> (what it shares here,
  *  read-only), then 删除 Link. */
 export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?: App; peerLogins?: Login[] }) {
+  const nav = useContext(Nav);
   const me = useMe().data;
   const bash = adminBash(me);
   const qc = useQueryClient();
@@ -1849,6 +1938,7 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
             {peer?.version && <span>{peer.version}</span>}
           </>
         }
+        keys={<ConceptHint title={t("concept.linkAsk")} body={t("concept.linkDesc")} onOpenGuide={nav.jump ? () => nav.jump?.("guide") : undefined} />}
       />
       {face.crop}
       {face.input}
@@ -1880,6 +1970,9 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
                 <span className="font-mono text-xl">{l.code}</span>
               </Field>
             )
+          )}
+          {l?.pairing === "pending" && (
+            <p className="m-0 px-2 pb-1.5 text-xs leading-5 text-ink-3">{t("link.pendingGuide")}</p>
           )}
           {l && (
             <Unfold open={ended}>

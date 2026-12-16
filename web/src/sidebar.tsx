@@ -223,8 +223,6 @@ export function Sidebar(p: Props) {
   // foldRest), opened by hand; only the single session open on this page stays visible under a fold.
   const everyone = useList();
   const makingNow = isMaking();
-  const peeks = (s: Session) => s.id.startsWith(MAKING) || (!makingNow && s.id === p.selected);
-  const stays = (s: Session) => !!s.pinned || peeks(s);
   const roots = (w: WsNode) => w.rows.flatMap((r) => (r.kind === "session" ? [r.s] : []));
   const tops = (w: WsNode) => w.rows.flatMap((r) => (r.kind === "folder" ? [r.f] : []));
   // The keys of what a group's or a folder's row folds: its folders and the groups drawn under it.
@@ -262,6 +260,36 @@ export function Sidebar(p: Props) {
     if (snap.length || (liveLocal && (!favIds.some(isFar) || liveFar))) keepFavoriteRows(snap);
   }, [favIds, everyone, farRows, liveLocal, liveFar]);
   const favOpen = p.expanded(FAV);
+  // Decouple favorite rows (fav:<id>) and group rows (s:<id>): whichever copy the user clicked
+  // is the sole active row; it never peeks/shifts the other section or auto-scrolls the list.
+  const [pickedSlot, setPickedSlot] = useState<{ id: string; slot: "fav" | "group" } | null>(null);
+  const clickedRowRef = useRef<string | null>(null);
+  const selectFav = useCallback(
+    (id: string) => {
+      clickedRowRef.current = id;
+      setPickedSlot({ id, slot: "fav" });
+      p.onSelect(id);
+    },
+    [p.onSelect],
+  );
+  const selectGroup = useCallback(
+    (id: string) => {
+      clickedRowRef.current = id;
+      setPickedSlot({ id, slot: "group" });
+      p.onSelect(id);
+    },
+    [p.onSelect],
+  );
+  const selInFav = favs.some((s) => s.id === p.selected);
+  const selFav = inOpenFavorites(p.selected, favOpen, favs.map((s) => s.id));
+  // Explicit slot set by a direct click inside the sidebar: decouples favorite and group rows
+  // completely so clicking one never highlights, peeks, or scrolls the other. External navigation
+  // leaves explicitSlot null so folded headers can still surface the active session.
+  const explicitSlot: "fav" | "group" | null =
+    pickedSlot?.id === p.selected && (pickedSlot.slot !== "fav" || selInFav) ? pickedSlot.slot : null;
+  const peeksFav = (s: Session) => s.id.startsWith(MAKING) || (!makingNow && explicitSlot !== "group" && s.id === p.selected);
+  const peeks = (s: Session) => s.id.startsWith(MAKING) || (!makingNow && explicitSlot !== "fav" && s.id === p.selected);
+  const stays = (s: Session) => !!s.pinned || peeks(s);
   // 收藏 held over the list (pinned, as at first) or scrolling with it: its head's pin, on hover
   // where a folder's "+" is (otae-c #882), kept on this device.
   const [favPinned, setFavPinned] = useState(() => kept(FAV_PIN) !== "0");
@@ -289,7 +317,7 @@ export function Sidebar(p: Props) {
   });
   // Five shown, the rest folded under "还有 N 个" as a folder's are (FOLD_SHOW, opened FOLD_STEP
   // a press). Only the single open session stays shown when folded.
-  const favRows = favs.map((s) => ({ k: `fav:${s.id}`, stays: peeks(s), peeks: peeks(s), s }));
+  const favRows = favs.map((s) => ({ k: `fav:${s.id}`, stays: peeksFav(s), peeks: peeksFav(s), s }));
   const favMore = p.more(FAV);
   const favCut = (n: number) => {
     if (favRows.length <= n + 1) return { shown: favRows, rest: 0 };
@@ -473,25 +501,30 @@ export function Sidebar(p: Props) {
       }),
     [],
   );
-  // The open session's row in sight as it is opened, or first listed (one just started, say): its
-  // folded ancestors already show the selected row. Scroll only when neither copy is in sight.
+  // The open session's row in sight on external navigation (Cmd+K, deep-link, notification, new
+  // session). Direct clicks inside the sidebar never auto-scroll: the clicked row is already under
+  // the pointer, and favorite/group copies stay completely independent.
   const selListed = listed.has(p.selected) && !hungAt.has(p.selected);
-  // Opened from my favorites (in sight there): its row there in sight, its group left as it is.
-  const selFav = inOpenFavorites(p.selected, favOpen, favs.map((s) => s.id));
-  // Any of its rows in sight (a favorite has two: in my favorites and in its group), none moves:
-  // its group's row pressed, the list went up to the favorite's (kumo, 2026-12-02).
   const toRow = (key: string) =>
     requestAnimationFrame(() => {
       const el = list.current;
       if (!el) return;
       const box = el.getBoundingClientRect();
-      const rows = [`s:${p.selected}`, `fav:${p.selected}`].map((k) => el.querySelector<HTMLElement>(`[data-flip="${CSS.escape(k)}"]`));
-      if (rows.some((r) => r && r.offsetParent !== null && (({ top, bottom }) => top >= box.top && bottom <= box.bottom)(r.getBoundingClientRect()))) return;
-      el.querySelector(`[data-flip="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      const sticky = favBlock.current?.dataset.held !== undefined ? favBlock.current.getBoundingClientRect().bottom : box.top;
+      const topEdge = key.startsWith("fav:") ? box.top : Math.max(box.top, sticky);
+      const target = el.querySelector<HTMLElement>(`[data-flip="${CSS.escape(key)}"]`);
+      if (!target || target.offsetParent === null) return;
+      const rect = target.getBoundingClientRect();
+      if (rect.top >= topEdge && rect.bottom <= box.bottom) return;
+      target.scrollIntoView({ block: "nearest", behavior: "smooth" });
     });
   useEffect(() => {
+    if (clickedRowRef.current === p.selected) {
+      clickedRowRef.current = null;
+      return;
+    }
     if (!selListed || p.searching) return;
-    if (selFav) return void toRow(`fav:${p.selected}`);
+    if (explicitSlot === "fav" || (explicitSlot === null && selFav)) return void toRow(`fav:${p.selected}`);
     // One just made from a row here: the list stays (chat/channel/adding.ts).
     if (listKept(p.selected)) return;
     toRow(`s:${p.selected}`);
@@ -609,8 +642,8 @@ export function Sidebar(p: Props) {
         where={p.tree.where.get(s.id)}
         depth={depth}
         flip={flip}
-        selected={p.selected === s.id}
-        onSelect={p.onSelect}
+        selected={p.selected === s.id && explicitSlot !== "fav"}
+        onSelect={selectGroup}
         chatCode={p.chatCode}
         kidsAt={!!p.tree.kids.get(s.id)?.length || !!p.tree.runs.get(s.id)?.length}
         asked={asked.has(s.id)}
@@ -832,8 +865,8 @@ export function Sidebar(p: Props) {
       s={x.s}
       depth={0}
       flip={x.k}
-      selected={p.selected === x.s.id}
-      onSelect={p.onSelect}
+      selected={p.selected === x.s.id && explicitSlot !== "group"}
+      onSelect={selectFav}
       chatCode={p.chatCode}
       kidsAt={!!p.tree.kids.get(x.s.id)?.length || !!p.tree.runs.get(x.s.id)?.length}
       asked={asked.has(x.s.id)}

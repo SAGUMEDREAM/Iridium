@@ -259,19 +259,16 @@ func (x *Index) HolderOf(cwd string) int64 {
 // groupFor makes the group of folder cwd, named as the folder; the one there if it is.
 func (x *Index) groupFor(cwd string) (store.Workspace, error) {
 	cwd = place.Key(place.Place{Path: cwd})
-	id, err := x.o.Store.CreateWorkspace(oneLine(filepath.Base(cwd)), cwd)
-	if errors.Is(err, store.ErrWorkspacePath) {
-		ws, err := x.o.Store.Workspaces()
-		if err != nil {
-			return store.Workspace{}, err
-		}
-		for _, w := range ws {
-			if w.Path == cwd {
-				return w, nil
-			}
-		}
-		return store.Workspace{}, store.ErrWorkspacePath
+	ws, err := x.o.Store.Workspaces()
+	if err != nil {
+		return store.Workspace{}, err
 	}
+	for _, w := range ws {
+		if w.Path == cwd {
+			return w, nil
+		}
+	}
+	id, err := x.o.Store.CreateWorkspace(oneLine(filepath.Base(cwd)), cwd)
 	if err != nil {
 		return store.Workspace{}, err
 	}

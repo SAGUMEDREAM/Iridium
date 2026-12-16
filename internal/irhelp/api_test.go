@@ -87,6 +87,18 @@ func TestHiddenRoute(t *testing.T) {
 	}
 }
 
+func TestGuideTopic(t *testing.T) {
+	got := Find([]string{"guide"})
+	for _, want := range []string{"Iridium Node", "Computer", "Link", "Credentials", "/@ir/"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Find([guide]) missing %q", want)
+		}
+	}
+	if !strings.Contains(Overview(), "ir api help guide") {
+		t.Error("Overview() does not advertise ir api help guide")
+	}
+}
+
 func TestMatchSlots(t *testing.T) {
 	for _, tc := range []struct {
 		method, path string

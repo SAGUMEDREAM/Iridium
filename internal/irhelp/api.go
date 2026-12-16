@@ -16,6 +16,12 @@ import (
 //go:embed api.txt
 var API string
 
+// Guide is the unified concepts and conventions reference for humans and AI agents
+// (ir api help guide), matching Settings › Guide on the web.
+//
+//go:embed guide.md
+var Guide string
+
 // Usage is how ir api is written, what it shows, how --wait waits: the head of ir api help.
 const Usage = `ir api [METHOD] <path|satori.method> [k=v | k:=json | k@=file | k==query]... [@file|@-] [--pick a,b] [--grep word] [--all] [--clip N] [--json] [--wait]
   path: internal/x is /v1/internal/x (GET without a body, POST with one, else as METHOD says); a bare name is a Satori method, POST /v1/<name>
@@ -43,9 +49,10 @@ func Layers() string {
 		ts = append(ts, fmt.Sprintf("%s %d", h, n))
 	}
 	return `ir api help, a layer at a time: read only what the next call needs.
+  ir api help guide: unified concepts guide (node, computer, Link, credentials, addressing) for humans and AI.
   ir api help <route>[, <route>…] (message.list, sessions/<id>, GET internal/self; METHOD and internal/ may be left out): its line and notes; ` + More + ` on a line in a list: notes on its fields, read them before its first call.
   ir api help <topic>: its routes, a line each; ir api help <words>: the routes and notes they are in; ir api help all: every route.
-  Topics: ` + strings.Join(ts, ", ") + `.
+  Topics: guide, ` + strings.Join(ts, ", ") + `.
 `
 }
 
@@ -305,6 +312,8 @@ func find(words []string) string {
 		return Overview()
 	case len(words) == 1 && words[0] == "all":
 		return all()
+	case len(words) == 1 && strings.EqualFold(words[0], "guide"):
+		return Guide
 	}
 	if r := route(words); r != "" {
 		return r

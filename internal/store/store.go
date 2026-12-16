@@ -716,6 +716,9 @@ var schema = []string{
     INSERT INTO channel_needs (channel, by, need, need_for, seq) SELECT id, '', need, need_for, need_seq FROM channels WHERE need <> '';
     ALTER TABLE channels DROP COLUMN need;
     ALTER TABLE channels DROP COLUMN need_for;`,
+	// 100: allow multiple logical groups to share the same working directory (kumo, 2026-12-16).
+	`DROP INDEX IF EXISTS workspace_folder;
+    CREATE INDEX workspace_folder ON workspaces(path) WHERE path <> '';`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

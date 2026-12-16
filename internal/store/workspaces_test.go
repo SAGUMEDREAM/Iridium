@@ -15,8 +15,15 @@ func TestWorkspaces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateWorkspace("w2", "/w"); err != ErrWorkspacePath {
-		t.Errorf("same folder: %v", err)
+	wsSame, err := s.CreateWorkspace("w2", "/w")
+	if err != nil || wsSame == ws {
+		t.Fatalf("second group on same folder: id=%d err=%v", wsSame, err)
+	}
+	if err := s.DeleteWorkspace(wsSame, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Regrouped("/w"); err != nil {
+		t.Fatal(err)
 	}
 	if err := s.Move("a", ws); err != nil {
 		t.Fatal(err)
