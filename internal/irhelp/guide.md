@@ -19,3 +19,4 @@
 - **Groups & folders**: Multiple logical groups may bind to the same working directory (e.g. separate topic groups sharing one repo) or remain unbound without a directory.
 - **Single-hop boundary**: Cross-node calls traverse a single direct Link hop only.
 - **Credential safety**: Never ask users to paste secrets in chat; direct them to `Settings › Credentials` (or a `secret` button) and consume via `ir run --secret`.
+- **Public access safety**: Never expose an unauthenticated node by adding public IPs or domains to `config.json` `hosts` while `ir public` is off; always configure public access via `ir public` over HTTPS with authentication.

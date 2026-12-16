@@ -94,6 +94,7 @@ const AI_GUIDE_ZH = `# Iridium 协作导览（人类与 AI Agent 通用参考）
 - **同目录多群组**：同一工作目录可绑定多个逻辑群组（或创建不绑定目录的群组）。
 - **CLI 读取入口**：Agent 可直接执行 \`ir api help guide\` 获取本参考。
 - **凭据规范**：切勿要求用户在对话中粘贴密钥；提示通过 \`设置 › 凭据\` 或 \`secret\` 按钮安全录入，并通过受控命令注入使用。
+- **公网安全规范**：公网访问未开启时，严禁通过修改 \`config.json\` 的 \`hosts\` 暴露公网地址；公网接入必须通过 \`ir public\` 配置 HTTPS 并启用登录认证。
 `;
 
 const AI_GUIDE_EN = `# Iridium Guide (Unified Reference for Humans & AI Agents)
@@ -118,6 +119,7 @@ const AI_GUIDE_EN = `# Iridium Guide (Unified Reference for Humans & AI Agents)
 - **Multiple groups per directory**: Multiple logical groups may bind to the same working directory, or remain unbound.
 - **CLI entry**: Agents can read this reference anytime via \`ir api help guide\`.
 - **Credential safety**: Never ask users to paste secrets in chat; store them under Settings › Credentials and consume via masked command injection.
+- **Public access safety**: Never expose an unauthenticated node by adding public IPs or domains to \`config.json\` \`hosts\` while \`ir public\` is off; always enable public access via \`ir public\` over HTTPS with authentication.
 `;
 
 type ConceptCard = {

@@ -1317,15 +1317,31 @@ func (s *Server) upgradeUnbindComputerGroups() error {
 	if len(at) == 0 {
 		return nil
 	}
-	empty := ""
-	for id := range at {
-		if err := s.st.UpdateWorkspace(id, nil, &empty); err != nil {
-			return err
-		}
-	}
 	assigned, err := s.st.Assignments()
 	if err != nil {
 		return err
+	}
+	hasSession := map[int64]bool{}
+	for _, a := range assigned {
+		if a.Workspace != 0 {
+			hasSession[a.Workspace] = true
+		}
+	}
+	empty := ""
+	converted, dropped := 0, 0
+	for id := range at {
+		if !hasSession[id] {
+			if err := s.st.DropWorkspace(id); err != nil {
+				return err
+			}
+			delete(at, id)
+			dropped++
+			continue
+		}
+		if err := s.st.UpdateWorkspace(id, nil, &empty); err != nil {
+			return err
+		}
+		converted++
 	}
 	var scratch string
 	var moved []string
@@ -1350,7 +1366,7 @@ func (s *Server) upgradeUnbindComputerGroups() error {
 	if len(moved) > 0 {
 		s.m.Refresh(moved)
 	}
-	s.logf("server: upgrade: %d computer-bound groups converted to unbound groups (%d channels updated)", len(at), len(moved))
+	s.logf("server: upgrade: %d computer-bound groups converted to unbound groups (%d empty dropped, %d channels updated)", converted, dropped, len(moved))
 	return nil
 }
 
