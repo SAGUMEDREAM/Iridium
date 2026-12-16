@@ -232,6 +232,12 @@ func (h *harness) act(probe map[string]any) {
 		if files["command"] != "ir" || !reflect.DeepEqual(files["args"], []any{"_file", "mcp"}) {
 			h.t.Errorf("%s: missing remote file tools", method)
 		}
+		env, _ := files["env_vars"].([]any)
+		for _, key := range []string{"IRIDIUM_SOCKET", "IRIDIUM_CONFIG", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME"} {
+			if !slices.Contains(env, any(key)) {
+				h.t.Errorf("%s: file MCP missing %s", method, key)
+			}
+		}
 		if method == "thread/resume" && (p["threadId"] != pp["threadId"] || p["excludeTurns"] != true) {
 			h.t.Errorf("resume: %v", p)
 		}
