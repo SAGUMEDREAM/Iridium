@@ -521,9 +521,11 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(rail.querySelector("[data-dock-key='sheet']")).toBeNull();
     expect(cap.querySelector("[data-dock-key='sheet']")).not.toBeNull();
     expect(pagesOf([46, 46, 46, 62, 46, 46, 46, 64], -1, 300)).toEqual([[0, 1, 2, 3, 4, 5], [6, 7]]);
+    // 导览 (later) never on page one, even with room there (kumo #560).
+    expect(pagesOf([46, 46, 46], -1, 300, [1])).toEqual([[0, 2], [1]]);
 
     const keys = [...rail.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
-    expect(keys).toEqual(["inbox", "term", "settings", "quota", "search", "files", "game", "version"]);
+    expect(keys).toEqual(["inbox", "term", "settings", "quota", "search", "files", "game", "version", "guide"]);
     expect(cap.querySelector<HTMLElement>("[data-dock-key='sheet']")?.className).toContain("var(--wave-deep)");
     expect(cap.querySelector("[data-dock-seam]")).not.toBeNull();
 
@@ -568,7 +570,7 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(cap.querySelector("[data-dock-seam]")).not.toBeNull();
 
     const keys = [...rail.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
-    expect(keys).toEqual(["new-group", "inbox", "term", "quota", "search", "files", "game", "version"]);
+    expect(keys).toEqual(["new-group", "inbox", "term", "quota", "search", "files", "game", "version", "guide"]);
 
     act(() => rail.querySelector<HTMLButtonElement>("[data-dock-key='new-group']")!.click());
     expect(openedNewGroup).toBe(1);

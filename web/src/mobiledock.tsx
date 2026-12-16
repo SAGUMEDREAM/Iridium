@@ -3,7 +3,8 @@
 // behavior (pinned [≡], horizontally scrollable priority strip: Inbox, Search, Plus, compact
 // Quota/Usage, Terminal, File Manager, Settings, and low-priority Game + VersionKey at the tail).
 import { waveTint } from "./wavehue";
-import { Gauge, Plus, Search, Settings } from "lucide-react";
+import { BookOpen, Gauge, Plus, Search, Settings } from "lucide-react";
+import { openSettings } from "./route";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Agent, HomeWindow } from "./api/types.gen";
 import { barRows, quotaTone } from "./chat/meters";
@@ -200,23 +201,25 @@ export type MobileDockProps = DockExtras & {
 };
 
 /** A key of the portrait dock's horizontal snap pages: last, optionally kept at the right end of page one. */
-type PagerItem = { k: string; el: ReactNode; last?: boolean };
+type PagerItem = { k: string; el: ReactNode; last?: boolean; later?: boolean };
 
 /** Splits portrait dock keys into width-fitted horizontal snap pages (kumo, 2026-12-08):
  *  optional `last` pinned at the right end of page one, filling before it in priority order;
- *  remaining lower-priority keys spill onto subsequent pages in order. */
-export function pagesOf(widths: number[], last: number, room: number): number[][] {
-  const order = widths.map((_, i) => i).filter((i) => i !== last);
+ *  remaining lower-priority keys spill onto subsequent pages in order; those in later never on
+ *  page one (导览, kumo #560: on the page after). */
+export function pagesOf(widths: number[], last: number, room: number, later: readonly number[] = []): number[][] {
+  const order = widths.map((_, i) => i).filter((i) => i !== last && !later.includes(i));
   const first: number[] = [];
   let used = last >= 0 ? widths[last]! : 0, i = 0;
   for (; i < order.length && used + widths[order[i]!]! <= room; i++) ((used += widths[order[i]!]!), first.push(order[i]!));
   const out = [[...first, ...(last >= 0 ? [last] : [])]];
+  const rest = [...order.slice(i), ...later].sort((a, b) => a - b);
   let page: number[] = [];
   used = 0;
-  for (; i < order.length; i++) {
-    const w = widths[order[i]!]!;
+  for (i = 0; i < rest.length; i++) {
+    const w = widths[rest[i]!]!;
     if (page.length && used + w > room) ((out.push(page), (page = []), (used = 0)));
-    page.push(order[i]!);
+    page.push(rest[i]!);
     used += w;
   }
   if (page.length) out.push(page);
@@ -263,7 +266,7 @@ function DockPager({ items }: { items: PagerItem[] }) {
       el.querySelectorAll<HTMLElement>("[data-key]").forEach((n) => (ro?.observe(n), width.set(n.dataset.key!, n.offsetWidth)));
       const list = itemsNow.current;
       const ws = list.map((x) => width.get(x.k) ?? 40);
-      const out = pagesOf(ws.map((w) => w + MIN_GAP), list.findIndex((x) => x.last), room - MIN_GAP);
+      const out = pagesOf(ws.map((w) => w + MIN_GAP), list.findIndex((x) => x.last), room - MIN_GAP, list.flatMap((x, i) => (x.later ? [i] : [])));
       const one = out[0] ?? [];
       setGap(Math.max(MIN_GAP, Math.floor((room - one.reduce((n, i) => n + ws[i]!, 0)) / (one.length + 1))));
       setPages((was) => (JSON.stringify(was) === JSON.stringify(out) ? was : out));
@@ -483,6 +486,16 @@ export function MobileDockBar({
   items.push({
     k: "version",
     el: <VersionKey version={version} phone big={false} newer={newer} onHistory={onHistory} />,
+  });
+  // 导览 (kumo #554, #560): the settings' guide page, on the page after the first.
+  items.push({
+    k: "guide",
+    later: true,
+    el: (
+      <button type="button" data-dock-key="guide" aria-label={t("guide.title")} title={t("guide.title")} onClick={() => openSettings("guide")} onPointerEnter={onSettingsAhead} onPointerDown={onSettingsAhead} onFocus={onSettingsAhead} className={DOCK_KEY}>
+        <BookOpen size={18} strokeWidth={1.6} />
+      </button>
+    ),
   });
 
   const hasPinned = pinSettings || !!onList;
