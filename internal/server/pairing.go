@@ -195,18 +195,50 @@ func (s *Server) pairAsk(w http.ResponseWriter, r *http.Request) {
 	ps.mu.Lock()
 	s.prunePairsLocked(now)
 	pending, mine := 0, 0
-	for _, q := range ps.reqs {
-		if _, ok := s.asks.lookup(q.need, true); ok || q.v2 != nil {
-			pending++
-			if q.source == source {
-				mine++
-			}
+	var supersede []string
+	var supersedeNeeds []string
+	for id, q := range ps.reqs {
+		nd, ok := s.asks.lookup(q.need, true)
+		if !ok && q.v2 == nil {
+			continue
+		}
+		var pName, pType, pNode string
+		if q.v2 != nil {
+			pName, pType, pNode = q.v2.pair.Name, q.v2.pair.Type, q.v2.pair.Node
+		} else if nd.Pair != nil {
+			pName, pType, pNode = nd.Pair.Name, nd.Pair.Type, nd.Pair.Node
+		} else {
+			pName = nd.Name
+		}
+		// Same node retrying before confirmation: replace its earlier waiting request so the inbox
+		// never accumulates duplicates of the same peer.
+		if m.Node != "" && pNode == m.Node && (q.v2 == nil || !q.v2.busy) {
+			supersede = append(supersede, id)
+			supersedeNeeds = append(supersedeNeeds, q.need)
+			continue
+		}
+		// Another requester already waiting for the same name in the same class: refuse now rather
+		// than letting two conflicting cards into the inbox to fail at confirmation time.
+		if !again && pName != "" && pairNameClass(pType) == pairNameClass(m.Type) && gate.NameKey(pName) == gate.NameKey(m.Name) {
+			ps.mu.Unlock()
+			s.nameRefused(w, r, m.Name, gate.ErrNameTaken)
+			return
+		}
+		pending++
+		if q.source == source {
+			mine++
 		}
 	}
 	if mine >= pairPendingSource || pending >= pairPending {
 		ps.mu.Unlock()
 		refuse(w, http.StatusForbidden, "too_many_pending", "too many pairing requests waiting: try again later")
 		return
+	}
+	for _, id := range supersede {
+		delete(ps.reqs, id)
+	}
+	for _, nid := range supersedeNeeds {
+		s.asks.take(nid)
 	}
 	if v2 != nil {
 		v2.pair = m
@@ -226,6 +258,15 @@ func (s *Server) pairAsk(w http.ResponseWriter, r *http.Request) {
 	ps.mu.Unlock()
 	s.logf("server: %s (%s, %s) asks to pair, need %s", m.Name, cmp.Or(m.OS, m.Program), source, nd.ID)
 	reply(w, http.StatusOK, api.Pairing{Code: code, Request: req})
+}
+
+// pairNameClass mirrors gate.nameClass for pending pairing requests: computers unique among
+// computers, nodes among nodes, other apps among other apps.
+func pairNameClass(typ string) string {
+	if typ == api.TypeComputer || typ == linkAppType {
+		return typ
+	}
+	return ""
 }
 
 // pairName: name may be a new app's of type typ here (a computer's unique among computers, a

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -860,7 +861,7 @@ func (d *Driver) Quota(ctx context.Context) (*agent.Usage, error) {
 	}
 	u := &agent.Usage{Models: map[string]agent.ModelUsage{}}
 	if r, err := d.call(ctx, "account/rateLimits/read", map[string]any{}); err == nil {
-		u.Windows = d.windows(ctx, r)
+		u.Windows, u.Credits = d.rateLimits(ctx, r)
 	}
 	d.mu.Lock()
 	thread, model, usage := d.thread, d.model, d.usage
@@ -909,24 +910,49 @@ func (d *Driver) Quota(ctx context.Context) (*agent.Usage, error) {
 
 // windows is account/rateLimits/read's windows: the main bucket, then a model's.
 func (d *Driver) windows(ctx context.Context, raw json.RawMessage) []api.QuotaWindow {
+	ws, _ := d.rateLimits(ctx, raw)
+	return ws
+}
+
+// rateLimits parses account/rateLimits/read's windows and optional remaining credits balance.
+func (d *Driver) rateLimits(ctx context.Context, raw json.RawMessage) ([]api.QuotaWindow, *api.QuotaCredits) {
 	type win struct {
 		Used    float64  `json:"usedPercent"`
 		Mins    *float64 `json:"windowDurationMins"`
 		ResetAt *float64 `json:"resetsAt"`
 	}
+	type creditInfo struct {
+		HasCredits bool            `json:"hasCredits"`
+		Unlimited  bool            `json:"unlimited"`
+		Balance    json.RawMessage `json:"balance"`
+	}
 	type bucket struct {
-		LimitID   *string `json:"limitId"`
-		LimitName *string `json:"limitName"`
-		ModelSlug *string `json:"normalModelSlug"`
-		Primary   *win    `json:"primary"`
-		Secondary *win    `json:"secondary"`
+		LimitID   *string     `json:"limitId"`
+		LimitName *string     `json:"limitName"`
+		ModelSlug *string     `json:"normalModelSlug"`
+		Primary   *win        `json:"primary"`
+		Secondary *win        `json:"secondary"`
+		Credits   *creditInfo `json:"credits"`
 	}
 	var body struct {
 		Main bucket            `json:"rateLimits"`
 		By   map[string]bucket `json:"rateLimitsByLimitId"`
 	}
 	if json.Unmarshal(raw, &body) != nil {
-		return nil
+		return nil, nil
+	}
+	var credits *api.QuotaCredits
+	if c := body.Main.Credits; c != nil && c.HasCredits && !c.Unlimited && len(c.Balance) > 0 {
+		var val float64
+		var s string
+		if json.Unmarshal(c.Balance, &s) == nil {
+			val, _ = strconv.ParseFloat(strings.TrimSpace(s), 64)
+		} else {
+			_ = json.Unmarshal(c.Balance, &val)
+		}
+		if val > 0 {
+			credits = &api.QuotaCredits{Remaining: val}
+		}
 	}
 	mainID := "codex"
 	if body.Main.LimitID != nil && *body.Main.LimitID != "" {
@@ -976,7 +1002,7 @@ func (d *Driver) windows(ctx context.Context, raw json.RawMessage) []api.QuotaWi
 			out = append(out, q)
 		}
 	}
-	return out
+	return out, credits
 }
 
 // ---- requests ----

@@ -110,6 +110,7 @@ function HubRow({
   kind,
   now,
   asked,
+  onOpen,
   onDone,
   onContextMenu,
 }: {
@@ -118,6 +119,7 @@ function HubRow({
   kind: "inbox" | "favorites";
   now: number;
   asked?: boolean;
+  onOpen: () => void;
   onDone?: () => void;
   onContextMenu: (e: React.MouseEvent) => void;
 }) {
@@ -142,7 +144,7 @@ function HubRow({
     >
       <button
         type="button"
-        onClick={() => hubAsk({ op: "open", server: srv.url, id: row.id })}
+        onClick={onOpen}
         className="g-press flex min-w-0 flex-1 items-center gap-3 py-1.5 pl-2 text-left"
       >
         <SideFace row={row} srv={srv}>
@@ -289,6 +291,33 @@ export function Hub() {
   const openMenu = (entry: RowEntry, kind: HubTab) => (e: React.MouseEvent) => {
     e.preventDefault();
     setMenuAt({ entry, kind, x: e.clientX, y: e.clientY });
+  };
+
+  const clearUnread = (srv: HubServer, ids: Set<string>) => {
+    setSt((prev) => ({
+      ...prev,
+      servers: prev.servers.map((s) => {
+        if (s.url !== srv.url || !s.side) return s;
+        const drop = (list?: SideRow[]) => list?.map((r) => (ids.has(r.id) ? { ...r, unread: 0, at: undefined } : r));
+        return {
+          ...s,
+          side: {
+            ...s.side,
+            needs: s.side.needs
+              ?.filter((r) => !ids.has(r.id) || r.asked || r.mine || r.needs)
+              .map((r) => (ids.has(r.id) ? { ...r, unread: 0, at: undefined } : r)),
+            favs: drop(s.side.favs),
+            done: drop(s.side.done),
+            running: drop(s.side.running),
+          },
+        };
+      }),
+    }));
+  };
+
+  const openRow = (srv: HubServer, row: SideRow) => {
+    if ((row.unread ?? 0) > 0 || row.at) clearUnread(srv, new Set([row.id]));
+    hubAsk({ op: "open", server: srv.url, id: row.id });
   };
 
   const markDone = (srv: HubServer, row: SideRow) => {
@@ -438,6 +467,7 @@ export function Hub() {
                   kind="inbox"
                   now={now}
                   asked={!!e.row.asked}
+                  onOpen={() => openRow(e.srv, e.row)}
                   onDone={e.row.needs ? () => markDone(e.srv, e.row) : undefined}
                   onContextMenu={openMenu(e, "inbox")}
                 />
@@ -495,6 +525,7 @@ export function Hub() {
                   srv={e.srv}
                   kind="inbox"
                   now={now}
+                  onOpen={() => openRow(e.srv, e.row)}
                   onContextMenu={openMenu(e, "inbox")}
                 />
               ))}
@@ -507,6 +538,7 @@ export function Hub() {
                   srv={e.srv}
                   kind="inbox"
                   now={now}
+                  onOpen={() => openRow(e.srv, e.row)}
                   onContextMenu={openMenu(e, "inbox")}
                 />
               ))}
@@ -524,6 +556,7 @@ export function Hub() {
                 kind="favorites"
                 now={now}
                 asked={!!e.row.asked}
+                onOpen={() => openRow(e.srv, e.row)}
                 onDone={e.row.needs ? () => markDone(e.srv, e.row) : undefined}
                 onContextMenu={openMenu(e, "favorites")}
               />

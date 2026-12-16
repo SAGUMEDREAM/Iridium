@@ -107,7 +107,9 @@ export function useRecvGroups(channel: string, skip?: string, wake?: boolean): R
         ),
     });
   }
-  const main: RecvOption[] = wake ? [...agents, ...people] : [{ entry: "*", label: t("channel.recvEveryone"), face: <UsersRound size={16} className="shrink-0 text-ink-2" /> }, ...people, ...agents];
+  const main: RecvOption[] = wake
+    ? [{ entry: "*", label: t("channel.recvEveryone"), face: <UsersRound size={16} className="shrink-0 text-ink-2" /> }, ...agents, ...people]
+    : [{ entry: "*", label: t("channel.recvEveryone"), face: <UsersRound size={16} className="shrink-0 text-ink-2" /> }, ...people, ...agents];
   const apps: RecvApp[] = split.apps.map((a) => ({
     id: a.id,
     name: a.name,

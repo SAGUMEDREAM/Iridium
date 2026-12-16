@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Usage, UsageRow } from "../src/api/types.gen";
 import { OTHER, shares } from "../src/usagequota";
+import { showCreditsInline } from "../src/chat/meters";
 
 const H = 3_600_000;
 const now = new Date("2026-12-08T12:30:00").getTime();
@@ -29,5 +30,20 @@ describe("shares", () => {
     expect(shares("claude", window, u, known, [], now, "")).toEqual([["kumo", 30], [OTHER, 30]]);
     expect(shares("claude", window, u, known, [], now, "jp")).toEqual([["phone", 20], [OTHER, 40]]);
     expect(shares("claude", window, u, known, [], now, "idle")).toEqual([[OTHER, 60]]);
+  });
+});
+
+describe("showCreditsInline", () => {
+  const half = [{ group: "session", percent: 35 }, { group: "weekly", percent: 80 }];
+  const sessionFull = [{ group: "session", percent: 100 }, { group: "weekly", percent: 40 }];
+  const weeklyFull = [{ group: "session", percent: 20 }, { group: "weekly", percent: 99.6 }];
+
+  test("desktop shows remaining credits whenever > 0; portrait only once 5-hour or weekly hits 100%", () => {
+    expect(showCreditsInline({ remaining: 1000 }, half, false)).toBe(true);
+    expect(showCreditsInline({ remaining: 0 }, half, false)).toBe(false);
+    expect(showCreditsInline(undefined, sessionFull, false)).toBe(false);
+    expect(showCreditsInline({ remaining: 1000 }, half, true)).toBe(false);
+    expect(showCreditsInline({ remaining: 1000 }, sessionFull, true)).toBe(true);
+    expect(showCreditsInline({ remaining: 15.2, currency: "USD" }, weeklyFull, true)).toBe(true);
   });
 });

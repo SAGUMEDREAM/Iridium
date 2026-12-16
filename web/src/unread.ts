@@ -45,14 +45,30 @@ let named: ChannelAts = {};
 let server: ChannelUnreads = {};
 /** The chats in front of me now: none of them unread. */
 let inFront = new Set<string>();
+/** Optimistic read watermarks set on open / markRead before the daemon pushes the updated state,
+ *  so badges clear at 0ms and do not flash back if the user switches away within the read round-trip. */
+const readFloor = new Map<string, { end: number; atSeq: number }>();
 const listed = new Set<string>();
+/** Monotonic version for subscribers (InboxKey) that also react to optimistic read clears. */
+let tick = 0;
+const clearedAt = (id: string): ChannelAt | undefined => {
+  const a = named[id];
+  if (!a) return undefined;
+  if (inFront.has(id)) return undefined;
+  const f = readFloor.get(id);
+  if (f && f.atSeq >= a.seq) return undefined;
+  return a;
+};
 /** How much of session id is unread: the daemon's count where it has one (a turn this page saw
  *  end, one more where that is nothing), else this page's; nothing while it is in front. */
 const count = (id: string) => {
   if (inFront.has(id)) return 0;
   const sv = server[id];
+  const f = readFloor.get(id);
   if (!sv) return unread.get(id) ?? 0;
-  return sv.n > 0 ? sv.n : unread.has(id) ? 1 : 0;
+  if (f && sv.end <= f.end) return unread.has(id) ? 1 : 0;
+  const svCount = f && sv.end > f.end ? Math.min(sv.n, sv.end - f.end) : sv.n;
+  return svCount > 0 ? svCount : unread.has(id) ? 1 : 0;
 };
 /** The sessions something is unread in. */
 const unreadIds = () => {
@@ -65,13 +81,14 @@ const unreadIds = () => {
 export const attention = () => {
   let n = 0;
   const ids = unreadIds();
-  for (const id of ids) if (!quiet.has(id) || named[id]) n++;
-  for (const id of Object.keys(named)) if (!ids.has(id) && listed.has(id)) n++;
+  for (const id of ids) if (!quiet.has(id) || clearedAt(id)) n++;
+  for (const id of Object.keys(named)) if (!ids.has(id) && listed.has(id) && clearedAt(id)) n++;
   return n;
 };
 /** Whether anything is unread or names me: 全部已读 is offered. */
-export const anyUnread = () => unreadIds().size > 0 || Object.keys(named).length > 0;
+export const anyUnread = () => unreadIds().size > 0 || Object.keys(named).some((id) => !!clearedAt(id));
 const changed = () => {
+  tick++;
   const n = attention();
   document.title = n ? `(${n}) Iridium` : "Iridium";
   (navigator as { setAppBadge?: (n: number) => Promise<void> }).setAppBadge?.(n).catch(() => {});
@@ -80,6 +97,31 @@ const changed = () => {
 const listen = (f: () => void) => (told.add(f), () => void told.delete(f));
 /** Calls f as the counts change; returns what stops it. */
 export const onUnread = listen;
+/** Subscribes a component to any unread/read-floor change (e.g. InboxKey optimistic badge clear). */
+export const useUnreadTick = () => useSyncExternalStore(listen, () => tick, () => tick);
+
+/** Whether id was just opened or marked read locally before the server's side snapshot caught up. */
+export const isReadLocally = (id: string) => inFront.has(id) || readFloor.has(id);
+
+const recordFloor = (id: string): boolean => {
+  const sv = server[id];
+  const at = named[id];
+  const nextEnd = sv?.end ?? 0;
+  const nextAt = at?.seq ?? 0;
+  const prev = readFloor.get(id);
+  if (prev && prev.end >= nextEnd && prev.atSeq >= nextAt) return false;
+  if (!sv && !at && !prev) return false;
+  readFloor.set(id, { end: Math.max(prev?.end ?? 0, nextEnd), atSeq: Math.max(prev?.atSeq ?? 0, nextAt) });
+  return true;
+};
+
+/** Marks session id opened right now (including non-channel sessions opened in the record window):
+ *  clears its unread badge at 0ms. */
+export function markOpened(id: string) {
+  let any = unread.delete(id);
+  any = recordFloor(id) || any;
+  if (any) changed();
+}
 
 /** How much of session id is unread: 0 none. */
 export function useUnread(id: string): number {
@@ -91,23 +133,47 @@ export const unreadOf = (id: string) => count(id);
 /** 标为已读: session id read to its end, here and on my other devices (the daemon clamps the
  *  number to its last message). */
 export async function markRead(id: string) {
-  await api.read(id, server[id]?.end || 2 ** 40);
-  if (unread.delete(id)) changed();
+  const end = server[id]?.end || 2 ** 40;
+  const hadFloor = readFloor.get(id);
+  const hadUnread = unread.get(id);
+  let any = unread.delete(id);
+  any = recordFloor(id) || any;
+  if (any) changed();
+  try {
+    await api.read(id, end);
+  } catch (e) {
+    if (hadFloor) readFloor.set(id, hadFloor);
+    else readFloor.delete(id);
+    if (hadUnread !== undefined) unread.set(id, hadUnread);
+    changed();
+    throw e;
+  }
 }
 
 /** 全部已读: every channel I see read to its end, on every device; this page's own counts go too. */
 export async function markAllRead() {
-  await api.readAll();
+  const prevUnread = new Map(unread);
+  const prevFloor = new Map(readFloor);
   unread.clear();
+  for (const id of new Set([...Object.keys(server), ...Object.keys(named)])) recordFloor(id);
   changed();
+  try {
+    await api.readAll();
+  } catch (e) {
+    for (const [k, v] of prevUnread) unread.set(k, v);
+    readFloor.clear();
+    for (const [k, v] of prevFloor) readFloor.set(k, v);
+    changed();
+    throw e;
+  }
 }
 
 /** The message of channel id that names me and I have not read; none: undefined. */
 export function useAt(id: string): ChannelAt | undefined {
-  const get = () => named[id];
+  const get = () => clearedAt(id);
   return useSyncExternalStore(listen, get, get);
 }
-export const atOf = (id: string) => named[id];
+export const atOf = (id: string) => clearedAt(id);
 
 /** Whether session id is quiet. */
 export function useQuiet(id: string): boolean {
@@ -217,6 +283,10 @@ export function watchUnread(here: () => Here = page, read: (id: string, seq: num
     const now = getCarried<ChannelAts>("ats") ?? {};
     if (now === named) return;
     named = now;
+    for (const [id, f] of readFloor) {
+      if (!named[id] && (!server[id] || server[id]!.n === 0)) readFloor.delete(id);
+      else if (named[id] && named[id]!.seq > f.atSeq && f.atSeq > 0) f.atSeq = 0;
+    }
     changed();
     see(here());
   };
@@ -224,6 +294,13 @@ export function watchUnread(here: () => Here = page, read: (id: string, seq: num
     const now = getCarried<ChannelUnreads>("unread") ?? {};
     if (now === server) return;
     server = now;
+    for (const [id, f] of readFloor) {
+      const sv = server[id];
+      if (!sv || sv.n === 0 || sv.read >= f.end) {
+        if (!named[id] || (f.atSeq > 0 && named[id]!.seq > f.atSeq)) readFloor.delete(id);
+        else f.end = 0;
+      }
+    }
     changed();
   };
   const off = onCarried((key) => (key === "ats" ? name() : key === "unread" ? counted() : undefined));
@@ -237,6 +314,7 @@ export function watchUnread(here: () => Here = page, read: (id: string, seq: num
     let any = was.size !== inFront.size || [...was].some((id) => !inFront.has(id));
     if (h.visible && h.chat) {
       let gone = false;
+      for (const id of inFront) any = recordFloor(id) || any;
       for (const id of [...unread.keys()]) if (front(h, id)) gone = unread.delete(id) || gone;
       if (gone) (later(), (any = true));
     }
@@ -300,6 +378,7 @@ export function watchUnread(here: () => Here = page, read: (id: string, seq: num
       named = {};
       server = {};
       inFront = new Set();
+      readFloor.clear();
     },
   };
 }

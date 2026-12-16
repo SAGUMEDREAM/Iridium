@@ -23,7 +23,7 @@ import { Menu } from "@base-ui/react/menu";
 import { keepPicBitmap } from "../../piccache";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
-import { Check, ChevronLeft, Folder, Pencil, Plus, RefreshCw, Server, Shuffle, Trash2 } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Folder, Pencil, Plus, RefreshCw, Server, Shuffle, Trash2 } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Color, KindUse, Model, NamePool, NamePoolEntry, NewMember, Role, Session } from "../../api/types.gen";
@@ -261,6 +261,7 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
   const localKindSet = new Set(kinds);
   const farById = new Map((extra?.far ?? []).map((f) => [f.id, { node: f, shared: new Set(f.kinds) }]));
   const seenKeys = new Set<string>();
+  const seenSlots = new Set<string>();
   const recentScoped = new Set<string>();
   for (const u of activeRecent) {
     const isFar = !!u.node;
@@ -291,6 +292,7 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
         : `kind:${u.agent}`;
     if (seenKeys.has(key)) continue;
     seenKeys.add(key);
+    seenSlots.add(modelSlotKey(nodeId, u.agent, model));
     recentScoped.add(`${nodeId}/${u.agent}`);
     entries.push({
       card: {
@@ -317,7 +319,7 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
   }
   for (const k of kinds) {
     const key = `kind:${k}`;
-    if (seenKeys.has(key)) continue;
+    if (seenKeys.has(key) || (canonicalModel(k, "", "") && seenSlots.has(modelSlotKey("", k, "")))) continue;
     // If a specific recent model config was restored for this kind, keep the bare default card
     // at the unused tail so it does not compete with the restored model card.
     const used = recentScoped.has(`/${k}`) ? 0 : (extra?.used?.get(k) ?? 0);
@@ -338,7 +340,7 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
   for (const n of extra?.far ?? []) {
     for (const k of n.kinds) {
       const key = `far:${n.id}:kind:${k}`;
-      if (seenKeys.has(key)) continue;
+      if (seenKeys.has(key) || (canonicalModel(k, n.id, "") && seenSlots.has(modelSlotKey(n.id, k, "")))) continue;
       const used = recentScoped.has(`${n.id}/${k}`) ? 0 : (extra?.farKindsUsed?.[`${n.id}/${k}`] ?? 0);
       if (isHiddenModel(n.id, k, "", used)) continue;
       const plainRole = plainRoleByModel.get(modelSlotKey(n.id, k, ""));
@@ -561,7 +563,7 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
     const shared = new Set(f.kinds);
     for (const r of f.roles) if (shared.has(r.agent) && !r.persona?.trim()) addCatalog(f.id, r.agent);
   }
-  for (const u of recent ?? []) if (u.hidden && !u.role && u.agent) addCatalog(u.node ?? "", u.agent);
+  for (const u of recent ?? []) if (!u.role && u.agent) addCatalog(u.node ?? "", u.agent);
   const catalogResults = useQueries({
     queries: catalogKeys.map(({ node, agent }) => ({
       ...choicesQ(agent, node ? farAt(node, agent, via) : at),
@@ -760,6 +762,17 @@ export function wear(c: Card, p: Card, g: Role | undefined, id: { nick?: string;
   };
 }
 
+type ModelPickState = {
+  cardKey: string;
+  targetIdx: number;
+  agent: Agent;
+  node?: string;
+  /** Provider/group filter ("" = all models). */
+  group: string;
+  prefixSlots: { x: number; y: number; r: number }[];
+  anchorScrollLeft: number;
+};
+
 type ExitingCard = {
   key: string;
   card: Card;
@@ -781,6 +794,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const [drillPreset, setDrillPreset] = useState("");
   const [drillAttach, setDrillAttach] = useState("");
   const [naming, setNaming] = useState<NamingState | null>(null);
+  const [modelPick, setModelPick] = useState<ModelPickState | null>(null);
   const [exiting, setExiting] = useState<ExitingCard | null>(null);
   const exitTimer = useRef(0);
   const { cards, roles, servers, kindName, activeServer, drillChoices, loading } = useHandData(phone, channel, where, drill, drillPreset, drillAttach);
@@ -790,20 +804,24 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   }
   const drillKey = drill.level === "recommended" ? "rec" : drill.level === "server" ? `srv:${drill.node}` : `agt:${drill.node}:${drill.agent}`;
   const exitNaming = useCallback(() => setNaming(null), []);
+  const exitModelPick = useCallback(() => setModelPick(null), []);
   const enterServer = (node: string) => {
     setNaming(null);
+    setModelPick(null);
     setDrillPreset("");
     setDrillAttach("");
     setDrill({ level: "server", node });
   };
   const enterAgent = (node: string, agent: Agent) => {
     setNaming(null);
+    setModelPick(null);
     setDrillPreset("");
     setDrillAttach("");
     setDrill({ level: "agent", node, agent });
   };
   const backToRecommended = () => {
     setNaming(null);
+    setModelPick(null);
     setDrillPreset("");
     setDrillAttach("");
     setDrill({ level: "recommended" });
@@ -827,24 +845,58 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const farPools = useQueries({ queries: farPoolNodes.map((n) => ({ ...namePoolQ(n), enabled: there && canReadPool, placeholderData: keepPreviousData })) });
   const poolFor = (node?: string): NamePool | undefined => (!node || node === basePoolNode ? localPool : (farPools[farPoolNodes.indexOf(node)]?.data as NamePool | undefined));
 
-  // If the card being named was unpicked or vanished, leave naming mode cleanly.
+  // If the card being named or picking a model was unpicked or vanished, leave that mode cleanly.
   const namingTarget = naming ? cards.find((c) => c.key === naming.cardKey) : undefined;
   const namingPicked = naming ? picked.find((p) => p.key === naming.cardKey) : undefined;
   if (naming && (!namingTarget || !namingPicked)) {
     setNaming(null);
   }
+  const modelPickTarget = modelPick ? cards.find((c) => c.key === modelPick.cardKey) : undefined;
+  const modelPickPicked = modelPick ? picked.find((p) => p.key === modelPick.cardKey) : undefined;
+  if (modelPick && (!modelPickTarget || !modelPickPicked)) {
+    setModelPick(null);
+  }
+  const modelPickAt: At = modelPick?.node ? farAt(modelPick.node, modelPick.agent, where.channel) : where;
+  const modelPickChoices = useQuery({
+    ...choicesQ(modelPick?.agent ?? "claude", modelPickAt),
+    enabled: !!modelPick,
+    placeholderData: keepPreviousData,
+  }).data;
+  const modelPickAll = useMemo(
+    () => (modelPick ? defaultFirst(modelPickChoices?.models ?? [], draftDefault(modelPickChoices).def).filter((m) => knownModel(m.value)) : []),
+    [modelPick, modelPickChoices],
+  );
+  const modelPickGroups = useMemo(() => {
+    const out: string[] = [];
+    for (const m of modelPickAll) {
+      if (m.group && !out.includes(m.group)) out.push(m.group);
+    }
+    return out;
+  }, [modelPickAll]);
+  const modelPickShown = useMemo(
+    () => (modelPick?.group ? modelPickAll.filter((m) => m.group === modelPick.group) : modelPickAll),
+    [modelPick?.group, modelPickAll],
+  );
+  const modelPickCurrent = useMemo(() => {
+    if (!modelPick || !modelPickPicked) return "";
+    const raw = modelPickPicked.body.model ?? modelPickTarget?.role?.model ?? "";
+    if (!raw) return draftDefault(modelPickChoices).def?.value ?? "";
+    const hit = modelPickAll.find((m) => m.value === raw || m.resolved === raw || m.name === raw);
+    return hit?.value ?? raw;
+  }, [modelPick, modelPickPicked, modelPickTarget, modelPickChoices, modelPickAll]);
 
   useEffect(() => {
-    if (!naming) return;
+    if (!naming && !modelPick) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
         setNaming(null);
+        setModelPick(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [naming]);
+  }, [naming, modelPick]);
 
   useEffect(() => () => clearTimeout(exitTimer.current), []);
 
@@ -873,7 +925,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const cw = phone ? 140 : 164;
   const ch = phone ? 180 : 212;
   const n = cards.length;
-  const showMore = drill.level !== "agent" && !naming;
+  const showMore = drill.level !== "agent" && !naming && !modelPick;
   const totalSlots = showMore ? n + 1 : n;
   const fan = useMemo(() => fanOf(totalSlots, w, cw), [totalSlots, w, cw]);
 
@@ -914,23 +966,25 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     };
   }, [naming, namingGenerics, namingPicked, namingPool, namingOwn, otherTakenNames, namingNick]);
   const namingItems = naming_.items;
-  const prefixCards = naming ? cards.slice(0, Math.min(cards.length, naming.targetIdx + 1)) : cards;
+  const expand = naming ?? modelPick;
+  const expandCount = naming ? namingItems.length : modelPick ? modelPickShown.length : 0;
+  const prefixCards = expand ? cards.slice(0, Math.min(cards.length, expand.targetIdx + 1)) : cards;
 
-  // Track width expands behind the anchored card during naming mode without shifting its x.
-  const namingLayout = useMemo(() => {
-    if (!naming) return null;
-    const lastPrefix = naming.prefixSlots[naming.prefixSlots.length - 1] ?? { x: 24, y: 0, r: 0 };
+  // Track width expands behind the anchored card during naming or model-pick mode without shifting its x.
+  const expandLayout = useMemo(() => {
+    if (!expand) return null;
+    const lastPrefix = expand.prefixSlots[expand.prefixSlots.length - 1] ?? { x: 24, y: 0, r: 0 };
     const pitch = fan.pitch || Math.round(cw * 0.9);
     const gap = phone ? 12 : 16;
     const startX = lastPrefix.x + pitch + gap;
     const pad = w < 520 ? 20 : 32;
-    const endX = namingItems.length > 0 ? startX + (namingItems.length - 1) * pitch + cw + pad : lastPrefix.x + cw + pad;
+    const endX = expandCount > 0 ? startX + (expandCount - 1) * pitch + cw + pad : lastPrefix.x + cw + pad;
     const track = Math.max(w, fan.track, endX);
     return { pitch, startX, track, overflow: track > w };
-  }, [naming, namingItems.length, fan.pitch, fan.track, cw, w, phone]);
+  }, [expand, expandCount, fan.pitch, fan.track, cw, w, phone]);
 
-  const activeTrack = namingLayout ? namingLayout.track : fan.track;
-  const activeOverflow = namingLayout ? namingLayout.overflow : fan.overflow;
+  const activeTrack = expandLayout ? expandLayout.track : fan.track;
+  const activeOverflow = expandLayout ? expandLayout.overflow : fan.overflow;
 
   const strip = useRef<HTMLDivElement>(null);
   // Key-indexed slot map prevents unmount/reorder ref collisions that previously left replacement
@@ -945,14 +999,17 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const scrollingUntil = useRef(0);
   const prevKeysRef = useRef("");
   const prevDrillRef = useRef(drillKey);
-  const prevNamingKeyRef = useRef<string | null>(null);
+  const prevExpandKeyRef = useRef<string | null>(null);
 
   const orderedKeys = useMemo(() => {
     if (naming) {
       return [...prefixCards.map((c) => c.key), ...namingItems.map((e) => e.key)];
     }
+    if (modelPick) {
+      return [...prefixCards.map((c) => c.key), ...modelPickShown.map((m) => `m:${m.value}`)];
+    }
     return showMore ? [...cards.map((c) => c.key), "__more__"] : cards.map((c) => c.key);
-  }, [naming, prefixCards, namingItems, cards, showMore]);
+  }, [naming, modelPick, prefixCards, namingItems, modelPickShown, cards, showMore]);
   const slotKeysStr = orderedKeys.join("\0");
 
   const clearGlide = useCallback(() => {
@@ -976,20 +1033,21 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
         clearGlide();
       }
       let animated = false;
-      if (naming && namingLayout) {
-        const vx = namingLayout.overflow ? sl + w / 2 : namingLayout.track / 2;
+      if (expand && expandLayout) {
+        const vx = expandLayout.overflow ? sl + w / 2 : expandLayout.track / 2;
         for (let i = 0; i < prefixCards.length; i++) {
           const key = prefixCards[i]!.key;
           const node = slots.current.get(key);
           if (!node) continue;
-          const p = naming.prefixSlots[i] ?? fan.slot(i, sl);
+          const p = expand.prefixSlots[i] ?? fan.slot(i, sl);
           node.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) rotate(${p.r.toFixed(2)}deg)`;
         }
-        for (let j = 0; j < namingItems.length; j++) {
-          const key = namingItems[j]!.key;
+        const tailKeys = naming ? namingItems.map((e) => e.key) : modelPickShown.map((m) => `m:${m.value}`);
+        for (let j = 0; j < tailKeys.length; j++) {
+          const key = tailKeys[j]!;
           const node = slots.current.get(key);
           if (!node) continue;
-          const x = namingLayout.startX + j * namingLayout.pitch;
+          const x = expandLayout.startX + j * expandLayout.pitch;
           const { r, y } = wheelArc(x + cw / 2, vx, fan.radius, fan.maxDeg);
           node.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${r.toFixed(2)}deg)`;
         }
@@ -1011,7 +1069,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
         glideTimer.current = window.setTimeout(clearGlide, 250);
       }
     },
-    [fan, w, naming, namingLayout, prefixCards, namingItems, orderedKeys, cw, clearGlide],
+    [fan, w, expand, expandLayout, naming, prefixCards, namingItems, modelPickShown, orderedKeys, cw, clearGlide],
   );
 
   const onStripScroll = useCallback(() => {
@@ -1057,30 +1115,32 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   }, [activeTrack, w, there]);
 
   // Reset scroll position ONLY on initial mount, viewport width change, or explicit drill-down
-  // transition — never on hover/pick re-renders or naming-mode pixel-locked entries.
+  // transition — never on hover/pick re-renders or behind-card pixel-locked entries.
   useLayoutEffect(() => {
     const el = strip.current;
-    if (!el || !w || naming) return;
+    if (!el || !w || expand) return;
     el.scrollTo({ left: fan.rest, behavior: "instant" });
   }, [fan.rest, w, there, drillKey]);
 
-  // Keep wheel angles aligned synchronously after layout/card-count/card-list/drill/naming updates.
+  // Keep wheel angles aligned synchronously after layout/card-count/card-list/drill/expand updates.
+  const expandId = naming ? `n:${naming.cardKey}` : modelPick ? `m:${modelPick.cardKey}` : null;
   useLayoutEffect(() => {
     const el = strip.current;
-    const enteringNaming = naming && prevNamingKeyRef.current !== naming.cardKey;
-    if (enteringNaming && el) {
-      el.scrollLeft = naming.anchorScrollLeft;
+    const enteringExpand = expand && prevExpandKeyRef.current !== expandId;
+    if (enteringExpand && el) {
+      el.scrollLeft = expand.anchorScrollLeft;
     }
     const keysChanged = prevKeysRef.current !== "" && prevKeysRef.current !== slotKeysStr;
     const sameDrill = prevDrillRef.current === drillKey;
-    const shouldGlide = keysChanged && sameDrill && !naming && prevNamingKeyRef.current === null && performance.now() >= scrollingUntil.current;
+    const shouldGlide = keysChanged && sameDrill && !expand && prevExpandKeyRef.current === null && performance.now() >= scrollingUntil.current;
     prevKeysRef.current = slotKeysStr;
     prevDrillRef.current = drillKey;
-    prevNamingKeyRef.current = naming?.cardKey ?? null;
+    prevExpandKeyRef.current = expandId;
     syncWheel(shouldGlide);
-  }, [syncWheel, there, drillKey, slotKeysStr, naming]);
+  }, [syncWheel, there, drillKey, slotKeysStr, expand, expandId]);
 
   const openNamingFor = (c: Card, idx: number) => {
+    setModelPick(null);
     if (naming?.cardKey === c.key) {
       setNaming(null);
       return;
@@ -1098,6 +1158,85 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       prefixSlots,
       anchorScrollLeft: sl,
     });
+  };
+
+  const lockCard = (as: Card): Card => {
+    const nodePool = poolFor(as.node?.id ?? basePoolNode);
+    const other = picked.map((p) => ({ nick: p.body.nick, color: p.body.color }));
+    const drawn = drawHandIdentity(nodePool, as.role, other);
+    return {
+      ...as,
+      body: {
+        ...as.body,
+        ...(drawn.nick && !as.body.nick ? { nick: drawn.nick } : {}),
+        ...(drawn.color && !as.body.color ? { color: drawn.color } : {}),
+      },
+    };
+  };
+
+  /** Fan out selectable models right behind card c (same pixel-locked wheel pattern as naming). */
+  const openModelPickFor = (c: Card, idx: number, ensurePicked = false) => {
+    setNaming(null);
+    if (modelPick?.cardKey === c.key) {
+      setModelPick(null);
+      return;
+    }
+    if (ensurePicked && !picked.some((x) => x.key === c.key)) {
+      const locked = lockCard(c);
+      setNear(c.node ? null : locked);
+      toggle(channel, locked);
+    }
+    const sl = strip.current?.scrollLeft ?? 0;
+    const prefixSlots = Array.from({ length: idx + 1 }, (_, i) => fan.slot(i, sl));
+    const cardAt = c.node ? farAt(c.node.id, c.agent, where.channel) : where;
+    void qc.prefetchQuery(choicesQ(c.agent, cardAt));
+    setModelPick({
+      cardKey: c.key,
+      targetIdx: idx,
+      agent: c.agent,
+      node: c.node?.id,
+      group: "",
+      prefixSlots,
+      anchorScrollLeft: sl,
+    });
+  };
+
+  /** Apply chosen model m to the anchored picked card and close the model fan. */
+  const pickModelCandidate = (m: Model) => {
+    if (!modelPick || !modelPickPicked) return;
+    const nextEffort = draftEffort(modelPickChoices, m.value, pickedEffort(modelPickChoices, m.value) || modelPickPicked.body.effort || "");
+    const nextBody: NewMember = {
+      ...modelPickPicked.body,
+      model: m.value,
+      ...(nextEffort ? { effort: nextEffort } : {}),
+    };
+    repick(channel, {
+      ...modelPickPicked,
+      name: modelPickPicked.role || modelPickPicked.generic ? modelPickPicked.name : m.name,
+      model: m.name,
+      avatar: modelPickPicked.body.avatar || m.avatar || modelPickPicked.avatar,
+      body: nextBody,
+    });
+    setModelPick(null);
+  };
+
+  const setModelPreset = (preset: string) => {
+    if (!modelPick || !modelPickPicked) return;
+    const nextBody = { ...modelPickPicked.body };
+    if (preset) nextBody.preset = preset;
+    else delete nextBody.preset;
+    if (nextBody.attach && !startKeys(modelPickChoices?.attached, "effort", lang, nextBody.attach, preset || modelPickChoices?.presets?.default || "", (id) => id).fits) {
+      delete nextBody.attach;
+    }
+    repick(channel, { ...modelPickPicked, body: nextBody });
+  };
+
+  const setModelAttach = (attach: string) => {
+    if (!modelPick || !modelPickPicked) return;
+    const nextBody = { ...modelPickPicked.body };
+    if (attach) nextBody.attach = attach;
+    else delete nextBody.attach;
+    repick(channel, { ...modelPickPicked, body: nextBody });
   };
 
   /** The names the cards picked other than c have (lower case), and those and their colours. */
@@ -1136,7 +1275,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   /** The tab of the naming panel shown (another draw under 随机 when it is pressed again). */
   const namingTab = (tab: string) => setNaming((cur) => (cur ? { ...cur, tab } : null));
 
-  const pressCard = (as: Card, pointer: boolean, idx: number) => {
+  const pressCard = (src: Card, as: Card, pointer: boolean, idx: number) => {
     if (!show) return;
     if (naming) {
       if (naming.cardKey === as.key) {
@@ -1148,29 +1287,42 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       }
       return;
     }
+    if (modelPick) {
+      if (modelPick.cardKey === as.key) {
+        setModelPick(null);
+      } else if (picked.some((x) => x.key === as.key)) {
+        openModelPickFor(as, idx);
+      } else {
+        setModelPick(null);
+      }
+      return;
+    }
     const alreadyOn = picked.some((x) => x.key === as.key);
     if (alreadyOn) {
       toggle(channel, as);
     } else {
-      const nodePool = poolFor(as.node?.id ?? basePoolNode);
-      const other = picked.map((p) => ({ nick: p.body.nick, color: p.body.color }));
-      const drawn = drawHandIdentity(nodePool, as.role, other);
-      const locked: Card = {
-        ...as,
-        body: {
-          ...as.body,
-          ...(drawn.nick && !as.body.nick ? { nick: drawn.nick } : {}),
-          ...(drawn.color && !as.body.color ? { color: drawn.color } : {}),
-        },
-      };
+      const locked = lockCard(as);
       setNear(as.node ? null : locked);
       toggle(channel, locked);
+      // Clicking a bare harness card (no fixed role/model on the source deck card) expands its
+      // selectable models right behind the card when multiple models are available (kumo #7, #12);
+      // cards with a specific model or role stay in place for quick multi-picking and open models
+      // via their model line.
+      if (!src.role && !src.body.model && drill.level !== "agent") {
+        const cardAt = src.node ? farAt(src.node.id, src.agent, where.channel) : where;
+        const cached = qc.getQueryData<AgentChoices>(choicesQ(src.agent, cardAt).queryKey);
+        const known = (cached?.models ?? []).filter((m) => knownModel(m.value));
+        if (known.length > 1) {
+          openModelPickFor(src, idx);
+        }
+      }
     }
     if (pointer) keysToComposer(channel);
   };
 
   const startRemoveAnim = (c: Card) => {
     if (naming?.cardKey === c.key) setNaming(null);
+    if (modelPick?.cardKey === c.key) setModelPick(null);
     const el = slots.current.get(c.key);
     if (!el || !el.style.transform) return;
     clearTimeout(exitTimer.current);
@@ -1200,7 +1352,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     setNear((prev) => (c.node ? (prev === null ? prev : null) : prev?.key === c.key ? prev : c));
   };
   const edgeMask: CSSProperties | undefined =
-    naming && activeOverflow
+    expand && activeOverflow
       ? {
           WebkitMaskImage: "linear-gradient(to right, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%)",
           maskImage: "linear-gradient(to right, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%)",
@@ -1231,7 +1383,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
         className="no-bar pointer-events-auto w-full shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden overscroll-x-contain"
         style={{ height: ch + foot + (phone ? 18 : 26), marginTop: phone ? 0 : 8, ...edgeMask }}
       >
-        <div key={drillKey} className={cn("g-fade relative h-full overflow-hidden", phone && !activeOverflow && !naming && "g-drift", picked.length > 0 && "[animation-play-state:paused]")} style={{ width: activeTrack, "--drift-amp": "6px" } as CSSProperties}>
+        <div key={drillKey} className={cn("g-fade relative h-full overflow-hidden", phone && !activeOverflow && !expand && "g-drift", picked.length > 0 && "[animation-play-state:paused]")} style={{ width: activeTrack, "--drift-amp": "6px" } as CSSProperties}>
           {exiting && (
             <div
               aria-hidden
@@ -1261,18 +1413,20 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
           {prefixCards.map((c, i) => {
             const pCard = picked.find((x) => x.key === c.key);
             const isEditingName = naming?.cardKey === c.key;
-            const dimBefore = !!naming && !pCard && i < naming.targetIdx;
+            const isPickingModel = modelPick?.cardKey === c.key;
+            const dimBefore = !!expand && !pCard && i < expand.targetIdx;
             return (
               <div
                 key={c.key}
                 ref={(el) => setSlotRef(c.key, el)}
-                style={{ ...slotBox(i), zIndex: isEditingName ? 20 : i + 1 }}
+                style={{ ...slotBox(i), zIndex: isEditingName || isPickingModel ? 20 : i + 1 }}
                 className={cn("group", WHEEL_SLOT, dimBefore && "opacity-40 transition-opacity duration-(--dur-2)")}
               >
                 <CardKey
                   c={c}
                   pickedCard={pCard}
                   naming={isEditingName}
+                  pickingModel={isPickingModel}
                   channel={channel}
                   at={where}
                   hue={hues.get(c.key) ?? 250}
@@ -1281,9 +1435,10 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
                   inRecommended={drill.level === "recommended"}
                   held={!!c.role?.agentName && nameHeld(poolFor(c.node?.id ?? basePoolNode), c.role.agentName)}
                   near={() => hoverCard(c)}
-                  press={(as, pointer) => pressCard(as, pointer, i)}
+                  press={(as, pointer) => pressCard(c, as, pointer, i)}
                   retune={(as) => repick(channel, as)}
                   onPickName={() => openNamingFor(c, i)}
+                  onPickModel={() => openModelPickFor(c, i, true)}
                   onReroll={() => reroll(c)}
                   onBeforeRemove={() => startRemoveAnim(c)}
                 />
@@ -1305,6 +1460,18 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
                 )}
               </div>
             ))}
+          {modelPick &&
+            modelPickShown.map((m, j) => (
+              <div key={`m:${m.value}`} ref={(el) => setSlotRef(`m:${m.value}`, el)} style={slotBox(prefixCards.length + j)} className={cn("g-fade", WHEEL_SLOT)}>
+                <ModelHandCard
+                  agent={modelPick.agent}
+                  model={m}
+                  current={modelPickCurrent === m.value}
+                  phone={phone}
+                  onPick={() => pickModelCandidate(m)}
+                />
+              </div>
+            ))}
           {showMore && (
             <div ref={(el) => setSlotRef("__more__", el)} style={slotBox(n)} className={WHEEL_SLOT}>
               <MoreCard phone={phone} channel={channel} near={near && !near.node && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
@@ -1319,6 +1486,19 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
           onBack={exitNaming}
           onTab={namingTab}
           onMore={naming_.more ? () => setNaming((cur) => (cur ? { ...cur, seed: cur.seed + 1 } : null)) : undefined}
+        />
+      ) : modelPick ? (
+        <HandModelBar
+          groups={modelPickGroups}
+          group={modelPick.group}
+          choices={modelPickChoices}
+          preset={modelPickPicked?.body.preset ?? ""}
+          attach={modelPickPicked?.body.attach ?? ""}
+          lang={lang}
+          onBack={exitModelPick}
+          onGroup={(group) => setModelPick((cur) => (cur ? { ...cur, group } : null))}
+          onPreset={setModelPreset}
+          onAttach={setModelAttach}
         />
       ) : (
         <HandDrillBar
@@ -1375,6 +1555,7 @@ export function CardKey({
   c,
   pickedCard,
   naming = false,
+  pickingModel = false,
   channel,
   at,
   hue,
@@ -1386,12 +1567,14 @@ export function CardKey({
   press,
   retune,
   onPickName,
+  onPickModel,
   onReroll,
   onBeforeRemove,
 }: {
   c: Card;
   pickedCard?: Card;
   naming?: boolean;
+  pickingModel?: boolean;
   channel: string;
   at: At;
   hue: number;
@@ -1405,6 +1588,8 @@ export function CardKey({
   retune: (as: Card) => void;
   /** The title (the name) pressed: the naming panel. */
   onPickName?: () => void;
+  /** The model line pressed: fan out selectable models behind this card. */
+  onPickModel?: () => void;
   /** The ↻ before the title pressed: another identity at once. */
   onReroll?: () => void;
   onBeforeRemove?: () => void;
@@ -1436,13 +1621,19 @@ export function CardKey({
   // What runs it, a line each: the agent, its model, its effort; no "·" between (kumo,
   // 2026-12-07). A model not known (pi's "unknown/unknown"): none said.
   const def = draftDefault(models).def;
-  const value = c.role?.model ?? c.body.model ?? "";
+  const value = pickedCard?.body.model ?? c.role?.model ?? c.body.model ?? "";
   const entry = value ? models?.models.find((m) => m.value === value || m.resolved === value || m.name === value) : def;
-  const model = c.role
-    ? roleModel(c.role, models?.models)
-    : entry && knownModel(entry.value)
+  const knownModels = (models?.models ?? []).filter((m) => knownModel(m.value));
+  const model =
+    pickedCard?.body.model && entry && knownModel(entry.value)
       ? entry.name
-      : (c.model ?? (def && knownModel(def.value) ? def.name : ""));
+      : pickedCard?.body.model && knownModel(pickedCard.body.model)
+        ? pickedCard.model || pickedCard.body.model
+        : c.role
+          ? roleModel(c.role, models?.models)
+          : entry && knownModel(entry.value)
+            ? entry.name
+            : (c.model ?? (def && knownModel(def.value) ? def.name : ""));
   // A generic card put on it: its reserved name the title, its label and face (a picture uploaded
   // on the card still over it; none, the model's). A role's or generic card's label (职位) under
   // the title (KindLine). A role's reserved name another name took the place of: titled as a role
@@ -1458,16 +1649,16 @@ export function CardKey({
     ? generic.agentName?.trim() || (c.role ? kindTitle : c.name)
     : renamed
       ? kindTitle
-      : !c.role && c.body.model && entry && knownModel(entry.value)
+      : !c.role && (pickedCard?.body.model || c.body.model) && entry && knownModel(entry.value)
         ? entry.name
         : c.name;
   const avatar = pickedAvatar || pickedCard?.body.avatar || (generic ? generic.avatar || entry?.avatar : c.avatar || entry?.avatar);
   // The effort it starts at: the one set on this card, else its role's, else the level last picked
   // for its model, else its last start's, else the agent's default.
   const [mine, setMine] = useState("");
-  const effort = draftEffort(models, value, mine || c.role?.effort || pickedEffort(models, value) || c.body.effort || "");
+  const effort = draftEffort(models, value, mine || pickedCard?.body.effort || c.role?.effort || pickedEffort(models, value) || c.body.effort || "");
   const withState = (level: string, cwdPlace?: string, nextAvatar?: string): Card => {
-    const pickedModel = !c.role && entry && knownModel(entry.value) ? entry.value : c.body.model;
+    const pickedModel = pickedCard?.body.model ?? (!c.role && entry && knownModel(entry.value) ? entry.value : c.body.model);
     const av = nextAvatar ?? pickedAvatar ?? pickedCard?.body.avatar ?? c.body.avatar;
     const body: NewMember = {
       ...c.body,
@@ -1591,23 +1782,33 @@ export function CardKey({
   ];
   const lp = useLongPress((pt) => { if (menuItems.length > 0) setMenuAt(pt); }, { suppressTouchClick: true });
   // A role's (or model card's) dsh mode and start key (UltraCode), beside its model and effort.
-  const preset = c.role?.preset ?? c.body.preset ?? "";
+  const preset = pickedCard?.body.preset ?? c.role?.preset ?? c.body.preset ?? "";
   const mode = preset ? presetName(preset, models?.presets?.presets.find((p) => p.id === preset)) : "";
-  const key = pickedKey(models?.attached, lang, c.role?.attach ?? c.body.attach ?? "", preset || models?.presets?.default || "");
+  const key = pickedKey(models?.attached, lang, pickedCard?.body.attach ?? c.role?.attach ?? c.body.attach ?? "", preset || models?.presets?.default || "");
+  const lockedNick = pickedCard?.body.nick?.trim() || "";
+  const shown = (on && lockedNick) || title;
+  // Model-titled cards allow 2-line titles so long model names (e.g. DeepSeek V4.1-Flash/Pro)
+  // are never cut off; once picked with a nickname, the model name always moves onto runsText.
+  const modelTitle = !(on && lockedNick) && !c.role && !!model && shown === model;
+  const canPickModel = !!onPickModel && !(held && !on) && (knownModels.length > 1 || (!model && knownModels.length > 0));
   const runsText =
-    c.sub !== undefined
-      ? c.sub
-      : !c.role && c.body.model && title === model
-        ? (entry?.group ?? "")
+    on && lockedNick
+      ? model && knownModel(model)
+        ? model
+        : canPickModel
+          ? t("hand.pickModel")
+          : (c.sub ?? "")
+      : modelTitle
+        ? (entry?.group || c.sub || "")
         : model && knownModel(model)
           ? model
-          : "";
+          : canPickModel
+            ? t("hand.pickModel")
+            : (c.sub ?? "");
   // Its own colour (picked colour, else Role.color), else its hue's. Mixed in sRGB: in OKLCH
   // the paper's hue (0) would pull the wash toward red.
   const activeColor = pickedCard?.body.color || c.role?.color;
   const tint = cardTint(hue, activeColor);
-  const lockedNick = pickedCard?.body.nick?.trim() || "";
-  const shown = (on && lockedNick) || title;
   const dotBg = activeColor ? colorVar(activeColor) : tint;
   return (
     // The card's press is a key over the whole of it, under its words (which let a pointer through
@@ -1723,8 +1924,10 @@ export function CardKey({
             <span dir="auto" className="min-w-0 truncate">{lockedNick}</span>
           </button>
         </div>
+      ) : modelTitle ? (
+        <span title={title} className={cn("relative block shrink-0 line-clamp-2 font-semibold break-words", phone ? "mt-1.5 text-[13px] leading-[1.2]" : "mt-2 text-[14.5px] leading-[1.2]")}>{title}</span>
       ) : (
-        <span className={cn("relative block shrink-0 truncate font-semibold", CARD_TITLE[phone ? 1 : 0])}>{title}</span>
+        <span title={title} className={cn("relative block shrink-0 truncate font-semibold", CARD_TITLE[phone ? 1 : 0])}>{title}</span>
       )}
       {held && !on ? (
         <small data-card-held="" className="relative mt-0.5 block min-h-4 truncate text-[11.5px] leading-4 text-ink-3">
@@ -1733,7 +1936,30 @@ export function CardKey({
       ) : (
         <KindLine agent={c.agent} kind={agentName(c.agent)} label={label} titled={(on && !!lockedNick) || titled} logo={11} className="mt-0.5 text-[11.5px] leading-4 text-ink-3" />
       )}
-      <CardRunsLine text={runsText} more={mode} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
+      {canPickModel ? (
+        <button
+          type="button"
+          data-card-model=""
+          aria-pressed={pickingModel}
+          aria-label={`${t("hand.pickModel")} · ${model || kindTitle}`}
+          title={model || t("hand.pickModel")}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onPickModel?.();
+          }}
+          className={cn(
+            "g-press pointer-events-auto relative -mx-1 flex max-w-[calc(100%+0.5rem)] min-h-4 min-w-0 cursor-pointer items-center gap-0.5 rounded-md px-1 text-left text-[11.5px] leading-4 text-ink-3 outline-none hover:g-picked hover:text-ink focus-visible:ring-1 focus-visible:ring-ink/30",
+            pickingModel && "g-picked text-ink",
+          )}
+        >
+          <span dir="auto" className="min-w-0 flex-1 truncate">{runsText || t("hand.pickModel")}</span>
+          {mode && <span className="shrink-0 truncate text-ink-4">{mode}</span>}
+          <ChevronRight size={11} className="shrink-0 text-ink-4" aria-hidden />
+        </button>
+      ) : (
+        <CardRunsLine text={runsText} more={mode} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
+      )}
       <CardEffortLine level={effort} levels={entry?.efforts ?? models?.efforts} name={(l) => effortName(l, entry)} set={setEffort} mark={key} small={phone} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
       {canPickDir ? (
         <button
@@ -1854,13 +2080,14 @@ function nameHue(name: string): number {
  *  (CARD_BOX, its face and title where a hand card has them, so a name taken lands in place); the
  *  one on: its band its colour whole and ticked, as a hand card picked (kumo, 2026-12-15: no
  *  outline, no 当前). */
-function BehindCard({ tint, on, held = false, phone, face, title, lines, ...key }: {
+function BehindCard({ tint, on, held = false, phone, face, title, wrapTitle = false, lines, ...key }: {
   tint: string;
   on: boolean;
   held?: boolean;
   phone: boolean;
   face: ReactNode;
   title: string;
+  wrapTitle?: boolean;
   lines?: ReactNode;
 } & ComponentProps<"button">) {
   return (
@@ -1898,11 +2125,125 @@ function BehindCard({ tint, on, held = false, phone, face, title, lines, ...key 
         <Check size={phone ? 11 : 13} strokeWidth={3} />
       </span>
       {face}
-      <span data-behind-title="" dir="auto" className={cn("relative block shrink-0 truncate font-semibold", CARD_TITLE[phone ? 1 : 0])}>
+      <span
+        data-behind-title=""
+        dir="auto"
+        title={title}
+        className={cn(
+          "relative block shrink-0 font-semibold",
+          wrapTitle ? (phone ? "mt-1.5 line-clamp-2 text-[13px] leading-[1.2] break-words" : "mt-2 line-clamp-2 text-[14.5px] leading-[1.2] break-words") : cn("truncate", CARD_TITLE[phone ? 1 : 0]),
+        )}
+      >
         {title}
       </span>
       {lines}
     </button>
+  );
+}
+
+/** A selectable model fanned out behind a picked card (kumo #7, #12): 2-line readable model title,
+ *  provider/group subtitle, avatar or harness logo, and solid band + tick on the active model. */
+function ModelHandCard({ agent, model, current, phone, onPick }: { agent: Agent; model: Model; current: boolean; phone: boolean; onPick: () => void }) {
+  const sub = model.group || (model.default ? t("effort.default") : "");
+  const line = "relative mt-0.5 block min-h-4 shrink-0 truncate text-[11.5px] leading-4 text-ink-3";
+  return (
+    <BehindCard
+      data-model-card={model.value}
+      onClick={onPick}
+      title={model.name}
+      wrapTitle
+      tint={cardTint(nameHue(`${agent}:${model.value}`))}
+      on={current}
+      phone={phone}
+      face={
+        <span className={cn(FACE_RING, "grid place-items-center overflow-hidden rounded-face bg-paper text-ink", CARD_FACE[phone ? 1 : 0])}>
+          {model.avatar ? <img src={model.avatar} alt="" draggable={false} onLoad={(e) => keepPicBitmap(e.currentTarget, model.avatar!, FACE_PX[phone ? 1 : 0])} className="size-full object-cover" /> : <Logo agent={agent} size={phone ? 26 : 32} />}
+        </span>
+      }
+      lines={sub ? <span data-model-sub="" dir="auto" className={line}>{sub}</span> : undefined}
+    />
+  );
+}
+
+/** Bottom bar while a card's selectable models are fanned out behind it: Back, provider group
+ *  filters (when models span multiple providers such as pi), and optional preset/start-key pills. */
+function HandModelBar({
+  groups,
+  group,
+  choices,
+  preset,
+  attach,
+  lang,
+  onBack,
+  onGroup,
+  onPreset,
+  onAttach,
+}: {
+  groups: readonly string[];
+  group: string;
+  choices?: AgentChoices;
+  preset: string;
+  attach: string;
+  lang: string;
+  onBack: () => void;
+  onGroup: (group: string) => void;
+  onPreset: (preset: string) => void;
+  onAttach: (attach: string) => void;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  const stay = useStayPut(row);
+  const presets = choices?.presets?.presets ?? [];
+  const activePreset = preset || choices?.presets?.default || presets[0]?.id || "";
+  const start = startKeys(choices?.attached, "effort", lang, attach, activePreset, (id) => id);
+  const { feat, featKey, featTag } = featKeys(start.keys, () => {
+    const next = nextPick(start.keys);
+    if (next !== undefined) onAttach(next);
+  });
+  return (
+    <div ref={row} onClickCapture={stay} data-hand-model-bar="" className="no-bar pointer-events-auto mt-3 flex max-w-full shrink-0 items-center gap-1.5 overflow-x-auto px-4 py-1">
+      <button type="button" data-stay="back" data-model-back="" onClick={onBack} className={DRILL_BACK}>
+        <ChevronLeft size={14} className="shrink-0" aria-hidden />
+        <span>{t("hand.back")}</span>
+      </button>
+      {groups.length > 1 && (
+        <>
+          <button type="button" data-stay="grp:" data-model-group="" aria-pressed={group === ""} onClick={() => onGroup("")} className={group === "" ? DRILL_ON : DRILL_CHIP}>
+            <span>{t("hand.allModels")}</span>
+          </button>
+          {groups.map((g) => (
+            <button key={g} type="button" data-stay={"grp:" + g} data-model-group={g} aria-pressed={group === g} onClick={() => onGroup(g)} className={group === g ? DRILL_ON : DRILL_CHIP}>
+              <span className="max-w-32 truncate">{g}</span>
+            </button>
+          ))}
+        </>
+      )}
+      {presets.length > 1 && (
+        <>
+          <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-edge" />
+          {presets.map((pr) => {
+            const active = pr.id === activePreset;
+            return (
+              <button
+                key={pr.id}
+                type="button"
+                data-stay={"preset:" + pr.id}
+                aria-pressed={active}
+                onClick={() => onPreset(pr.id === choices?.presets?.default ? "" : pr.id)}
+                className={active ? DRILL_ON : DRILL_CHIP}
+              >
+                {presetName(pr.id, pr)}
+              </button>
+            );
+          })}
+        </>
+      )}
+      {feat && featKey && (
+        <span data-stay="feat" className="flex shrink-0 items-center gap-1 pl-0.5">
+          {featKey}
+          {featTag}
+        </span>
+      )}
+    </div>
   );
 }
 

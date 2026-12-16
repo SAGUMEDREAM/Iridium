@@ -523,6 +523,8 @@ export const zh = {
   "hand.recommended": "推荐",
   "hand.back": "返回",
   "hand.pickName": "换名称",
+  "hand.pickModel": "选模型",
+  "hand.allModels": "全部",
   "hand.changeAvatar": "换头像",
   "hand.rename": "改名",
   "hand.pickColor": "选颜色",
@@ -845,6 +847,8 @@ export const zh = {
   "quota.none": "暂无额度数据",
   "quota.balance": "余额",
   "quota.balanceParts": "充值 {paid} · 赠送 {given}",
+  "quota.credits": "剩余积分",
+  "quota.creditsUnit": "{n} 积分",
   "quota.stats": "用量统计",
   "quota.reading": "读取中",
 

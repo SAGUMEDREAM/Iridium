@@ -808,6 +808,19 @@ body {
   .steps-scroll::-webkit-scrollbar-thumb {
     border: 0;
   }
+  /* With custom ::-webkit-scrollbar widths, Chromium/WebKit sizes scrollbar-gutter from the wider
+     native scrollbar while non-overflowing, then shrinks to the custom bar width once overflowing —
+     shifting both edges of the chat column when a step list opens (kumo #8). Keep a constant
+     transparent track instead so non-overflowing and overflowing match 1:1. */
+  :where(.classic-bars) [role="log"] {
+    overflow-y: scroll;
+    scrollbar-gutter: auto;
+    padding-left: 8px;
+  }
+  :where(.classic-bars) .steps-scroll {
+    overflow-y: scroll;
+    scrollbar-gutter: auto;
+  }
 }
 
 /* a tool kind's icon in the chat */

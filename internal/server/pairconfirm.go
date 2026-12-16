@@ -141,7 +141,7 @@ func (s *Server) decideLink(w http.ResponseWriter, r *http.Request, req api.Conf
 	}
 	tok, err := s.pairAllowed(nd, c.Login)
 	if err != nil {
-		s.gateDone(w, r, err)
+		s.nameRefused(w, r, v.pair.Name, err)
 		return
 	}
 	name := s.ownName()

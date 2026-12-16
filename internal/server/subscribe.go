@@ -66,6 +66,22 @@ func (s *Server) validateWake(ch string, on []api.Trigger) error {
 				if people[id] {
 					continue
 				}
+				matched := false
+				for p, ok := range people {
+					if !ok || !ident.Wildcard(p) || !ident.Matches(p, id) {
+						continue
+					}
+					if p == s.self+"/*" {
+						if _, exists := s.gate().Endpoint(id); !exists {
+							continue
+						}
+					}
+					matched = true
+					break
+				}
+				if matched {
+					continue
+				}
 			}
 			return fmt.Errorf("%w[%d].message.from: %q is not a member of this channel", channel.ErrOn, i, id)
 		}

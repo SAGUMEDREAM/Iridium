@@ -767,3 +767,26 @@ func TestWindowsDeduplicatesMainAndNamesExtraBucket(t *testing.T) {
 		t.Fatalf("windows = %+v, want %+v", got, want)
 	}
 }
+
+func TestRateLimitsParsesCredits(t *testing.T) {
+	d := New(Options{Logf: t.Logf})
+	withCredits := json.RawMessage(`{
+		"rateLimits": {
+			"primary": {"usedPercent": 35, "windowDurationMins": 10080, "resetsAt": 1767737495},
+			"credits": {"hasCredits": true, "unlimited": false, "balance": "1000.0000000000"}
+		}
+	}`)
+	_, c := d.rateLimits(context.Background(), withCredits)
+	if c == nil || c.Remaining != 1000 || c.Currency != "" {
+		t.Fatalf("credits = %+v, want remaining 1000", c)
+	}
+	noCredits := json.RawMessage(`{
+		"rateLimits": {
+			"primary": {"usedPercent": 100, "windowDurationMins": 10080, "resetsAt": 1767737495},
+			"credits": {"hasCredits": false, "unlimited": false, "balance": "1000.0000000000"}
+		}
+	}`)
+	if _, c := d.rateLimits(context.Background(), noCredits); c != nil {
+		t.Fatalf("hasCredits=false gave %+v, want nil", c)
+	}
+}

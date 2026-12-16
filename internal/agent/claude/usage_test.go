@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -164,5 +165,37 @@ func TestFirstTurnAcrossRestart(t *testing.T) {
 		if delta["opus"].Input != 50 || delta["opus"].CostUSD != 0.5 || delta["haiku"].Output != 5 || delta["haiku"].CostUSD != 0.01 {
 			t.Errorf("first turn: %+v", delta)
 		}
+	}
+}
+
+func TestParseUsageCredits(t *testing.T) {
+	u, err := parseUsage(json.RawMessage(`{
+		"subscription_type": "max",
+		"rate_limits": {
+			"limits": [{"group": "session", "percent": 100, "resets_at": "2026-12-17T00:00:00Z"}],
+			"spend": {
+				"enabled": true,
+				"balance": {"amount_minor": 1525, "currency": "USD", "exponent": 2}
+			}
+		}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Credits == nil || u.Credits.Remaining != 15.25 || u.Credits.Currency != "USD" {
+		t.Fatalf("spend credits = %+v, want 15.25 USD", u.Credits)
+	}
+	u2, err := parseUsage(json.RawMessage(`{
+		"subscription_type": "pro",
+		"rate_limits": {
+			"limits": [{"group": "weekly", "percent": 40}],
+			"extra_usage": {"is_enabled": true, "monthly_limit": 5000, "used_credits": 1250, "currency": "USD", "decimal_places": 2}
+		}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u2.Credits == nil || u2.Credits.Remaining != 37.5 || u2.Credits.Currency != "USD" {
+		t.Fatalf("extra_usage credits = %+v, want 37.5 USD", u2.Credits)
 	}
 }

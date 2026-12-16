@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -1095,6 +1096,11 @@ func parseUsage(raw json.RawMessage) (*agent.Usage, error) {
 		Utilization *float64 `json:"utilization"`
 		ResetsAt    string   `json:"resets_at"`
 	}
+	type moneyAmount struct {
+		AmountMinor *float64 `json:"amount_minor"`
+		Currency    string   `json:"currency"`
+		Exponent    int      `json:"exponent"`
+	}
 	var body struct {
 		Session *struct {
 			TotalCostUSD float64               `json:"total_cost_usd"`
@@ -1118,6 +1124,20 @@ func parseUsage(raw json.RawMessage) (*agent.Usage, error) {
 				DisplayName string `json:"display_name"`
 				window
 			} `json:"model_scoped"`
+			ExtraUsage *struct {
+				IsEnabled         bool     `json:"is_enabled"`
+				MonthlyLimit      *float64 `json:"monthly_limit"`
+				UsedCredits       *float64 `json:"used_credits"`
+				Currency          string   `json:"currency"`
+				DecimalPlaces     *int     `json:"decimal_places"`
+				SpendLimitReached bool     `json:"spend_limit_reached"`
+			} `json:"extra_usage"`
+			Spend *struct {
+				Enabled bool         `json:"enabled"`
+				Used    *moneyAmount `json:"used"`
+				Limit   *moneyAmount `json:"limit"`
+				Balance *moneyAmount `json:"balance"`
+			} `json:"spend"`
 		} `json:"rate_limits"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil {
@@ -1160,6 +1180,43 @@ func parseUsage(raw json.RawMessage) (*agent.Usage, error) {
 				if m.DisplayName != "" && m.Utilization != nil {
 					u.Windows = append(u.Windows, api.QuotaWindow{Group: "weekly", Model: m.DisplayName, Percent: *m.Utilization, ResetsAt: at(m.ResetsAt)})
 				}
+			}
+		}
+		moneyOf := func(m *moneyAmount) (float64, string, bool) {
+			if m == nil || m.AmountMinor == nil {
+				return 0, "", false
+			}
+			scale := math.Pow10(m.Exponent)
+			if scale == 0 {
+				scale = 1
+			}
+			return *m.AmountMinor / scale, m.Currency, true
+		}
+		if sp := rl.Spend; sp != nil && sp.Enabled {
+			if bal, cur, ok := moneyOf(sp.Balance); ok && bal > 0 {
+				u.Credits = &api.QuotaCredits{Remaining: bal, Currency: cur}
+			} else if lim, cur, ok := moneyOf(sp.Limit); ok {
+				used, _, _ := moneyOf(sp.Used)
+				if rem := lim - used; rem > 0 {
+					u.Credits = &api.QuotaCredits{Remaining: rem, Currency: cur}
+				}
+			}
+		}
+		if u.Credits == nil && rl.ExtraUsage != nil && rl.ExtraUsage.IsEnabled && !rl.ExtraUsage.SpendLimitReached && rl.ExtraUsage.MonthlyLimit != nil {
+			dec := 2
+			if rl.ExtraUsage.DecimalPlaces != nil {
+				dec = *rl.ExtraUsage.DecimalPlaces
+			}
+			used := 0.0
+			if rl.ExtraUsage.UsedCredits != nil {
+				used = *rl.ExtraUsage.UsedCredits
+			}
+			scale := math.Pow10(dec)
+			if scale == 0 {
+				scale = 1
+			}
+			if rem := (*rl.ExtraUsage.MonthlyLimit - used) / scale; rem > 0 {
+				u.Credits = &api.QuotaCredits{Remaining: rem, Currency: rl.ExtraUsage.Currency}
 			}
 		}
 	}

@@ -11,7 +11,7 @@ import { useQuery } from "../api/query";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import type { SessionState as LiveSession } from "../api/types.gen";
 import { api } from "../api/client";
-import type { Agent, AgentQuota, Attached, Context, ContextCategory, InputTokens, Model, Preset, QuotaWindow } from "../api/types.gen";
+import type { Agent, AgentQuota, Attached, Context, ContextCategory, InputTokens, Model, Preset, QuotaCredits, QuotaWindow } from "../api/types.gen";
 import { parse, type El } from "../satori";
 import { useAgent, useHostAccess } from "../data";
 import { t, useLang } from "../i18n";
@@ -361,14 +361,32 @@ export function quotaAge(q: AgentQuota, live = false) {
  *  gliding to a new percent, the percent, when it resets), when it was read (读取中 while it is read
  *  again: refreshQuota); toUsage: the key to the usage at its foot. The popover's and Iridium's
  *  card's (AccountsQuota). */
+/** Whether to display remaining extra credits beside the quota bars:
+ *  on desktop whenever remaining > 0; on portrait/phone only once the 5-hour or weekly window is
+ *  full (100%) and credits are actually being consumed (kumo, 2026-12-16 #17). */
+export function showCreditsInline(credits: QuotaCredits | undefined, windows: QuotaWindow[], phone: boolean): boolean {
+  if (!credits || !(credits.remaining > 0)) return false;
+  if (!phone) return true;
+  return windows.some((w) => (w.group === "session" || w.group === "weekly") && Math.round(w.percent) >= 100);
+}
+
+/** Formats remaining credits (currency money for Claude spend/extra_usage, plain credits for Codex). */
+export function creditsText(c: QuotaCredits): string {
+  if (c.currency) return money(c.currency, c.remaining);
+  const rounded = Math.round(c.remaining * 100) / 100;
+  const n = Number.isInteger(rounded) ? rounded.toLocaleString() : rounded.toLocaleString(undefined, { maximumFractionDigits: 1 });
+  return t("quota.creditsUnit", { n });
+}
+
 export function QuotaDetail({ q, windows, live, session, toUsage }: { q: AgentQuota; windows: QuotaWindow[]; live?: boolean; session?: string; toUsage?: () => void }) {
   const lang = useLang();
   const { idle, stale } = quotaAge(q, live);
   const reading = useReading(q.agent, session);
   const balance = q.balance ?? [];
+  const credits = q.credits && q.credits.remaining > 0 ? q.credits : undefined;
   return (
     <>
-      {balance.length > 0 && (
+      {(balance.length > 0 || credits) && (
         <ul className={cn("m-0 grid list-none gap-2 p-0", windows.length > 0 && "mb-3")}>
           {balance.map((b) => (
             <li key={b.currency} className="grid gap-0.5">
@@ -379,6 +397,12 @@ export function QuotaDetail({ q, windows, live, session, toUsage }: { q: AgentQu
               <span className="text-xs text-ink-3 tabular-nums">{t("quota.balanceParts", { paid: money(b.currency, b.toppedUp), given: money(b.currency, b.granted) })}</span>
             </li>
           ))}
+          {credits && (
+            <li className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="min-w-0 truncate text-ink-2">{t("quota.credits")}</span>
+              <span className="text-base font-semibold tabular-nums">{creditsText(credits)}</span>
+            </li>
+          )}
         </ul>
       )}
       <ul className="m-0 grid list-none gap-3 p-0">
@@ -454,8 +478,10 @@ export function QuotaBars({ agent, machine, session, live, using, open, onOpenCh
   const windows = (q ? currentWindows(q) : []).filter((w) => windowFor(w, using)); // all shown: no setting hides one (the user, 2026-11-06)
   // dsh has no windows but money: its balance where the bars would be (the user, 2026-11-08).
   const balance = q?.balance ?? [];
-  if (compact && (!q || (!windows.length && !balance.length))) return null;
-  if (!q || (!windows.length && !balance.length))
+  const credits = q?.credits && q.credits.remaining > 0 ? q.credits : undefined;
+  const inlineCredits = showCreditsInline(credits, windows, phone);
+  if (compact && (!q || (!windows.length && !balance.length && !credits))) return null;
+  if (!q || (!windows.length && !balance.length && !credits))
     // No bars, but /usage still opens the popover, from where they would be.
     return (
       <Popover.Root open={open} onOpenChange={opened}>
@@ -466,8 +492,8 @@ export function QuotaBars({ agent, machine, session, live, using, open, onOpenCh
       </Popover.Root>
     );
   const { stale } = quotaAge(q, live);
-  const title = windows.length ? t("quota.title") : t("quota.balance");
-  const label = `${title}: ${[...windows.map((w) => windowLabel(agent, w, lang)), ...balance.map((b) => money(b.currency, b.total))].join(", ")}`;
+  const title = windows.length ? t("quota.title") : credits && !balance.length ? t("quota.credits") : t("quota.balance");
+  const label = `${title}: ${[...windows.map((w) => windowLabel(agent, w, lang)), ...balance.map((b) => money(b.currency, b.total)), ...(credits ? [creditsText(credits)] : [])].join(", ")}`;
   return (
     <Popover.Root open={open} onOpenChange={opened}>
       <Tip label={title}>
@@ -475,9 +501,12 @@ export function QuotaBars({ agent, machine, session, live, using, open, onOpenCh
           render={
             <button type="button" aria-label={label} {...hold} className={cn("g-press flex shrink-0 items-center rounded-md select-none hover:g-picked data-popup-open:g-picked [-webkit-touch-callout:none]", compact ? "-my-1 h-6 px-1 pointer-coarse:h-8" : "h-7 px-1.5 pointer-coarse:h-9")}>
               {!windows.length ? (
-                <span className={cn("text-xs text-ink-3 tabular-nums transition-opacity", stale && "opacity-50")}>{balance.map((b) => money(b.currency, b.total)).join(" · ")}</span>
+                <span className={cn("text-xs text-ink-3 tabular-nums transition-opacity", stale && "opacity-50")}>{[...balance.map((b) => money(b.currency, b.total)), ...(credits ? [creditsText(credits)] : [])].join(" · ")}</span>
               ) : phone ? (
-                <MiniBars q={q} windows={windows} stale={stale} />
+                <span className={cn("flex items-center gap-1.5 transition-opacity", stale && "opacity-50")}>
+                  <MiniBars q={q} windows={windows} stale={false} />
+                  {inlineCredits && credits && <span data-quota-credits="" className="text-xs text-ink-3 tabular-nums">{creditsText(credits)}</span>}
+                </span>
               ) : (
                 <span className={cn("flex items-center gap-3 transition-opacity @max-md:gap-2", stale && "opacity-50")}>
                   {windows.map((w) => {
@@ -493,6 +522,7 @@ export function QuotaBars({ agent, machine, session, live, using, open, onOpenCh
                       </span>
                     );
                   })}
+                  {inlineCredits && credits && <span data-quota-credits="" className="text-xs text-ink-3 tabular-nums">{creditsText(credits)}</span>}
                 </span>
               )}
             </button>

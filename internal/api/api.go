@@ -424,8 +424,16 @@ type AgentQuota struct {
 	PlanType string        `json:"planType,omitempty"`
 	Windows  []QuotaWindow `json:"windows"`
 	Balance  []Balance     `json:"balance,omitempty"` // dsh: the DeepSeek account's money, by currency
+	Credits  *QuotaCredits `json:"credits,omitempty"` // Codex/Claude: remaining extra credits once plan windows fill
 	At       int64         `json:"at"`                // when they were read
 	Live     bool          `json:"live"`
+}
+
+// QuotaCredits is remaining extra/overflow credits on a subscription account (Codex credits,
+// Claude spend/extra_usage). Currency is empty for plain credit units, or an ISO code (e.g. USD).
+type QuotaCredits struct {
+	Remaining float64 `json:"remaining"`
+	Currency  string  `json:"currency,omitempty"`
 }
 
 // Balance is an account's money in one currency (DeepSeek's /user/balance): Total is Granted (given)

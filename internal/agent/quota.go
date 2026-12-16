@@ -54,6 +54,9 @@ func MergeQuota(was *api.AgentQuota, read api.AgentQuota, partial bool, now time
 	if !partial {
 		return read, ""
 	}
+	if read.Credits == nil {
+		read.Credits = was.Credits
+	}
 	key := func(w api.QuotaWindow) string { return w.Group + "\x00" + w.Model }
 	got := map[string]api.QuotaWindow{}
 	for _, w := range read.Windows {

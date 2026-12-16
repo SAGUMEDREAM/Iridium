@@ -90,3 +90,22 @@ test("a channel the daemon counts: its count on every device; a turn's end one h
   expect(all).toHaveBeenCalled();
   expect(unreadOf("b")).toBe(0);
 });
+
+test("opening a channel clears its server unread immediately and does not flash back on quick switch", () => {
+  let chat = "";
+  w = watchUnread(() => ({ chat, visible: true, focused: true }));
+  w.take([s("a"), s("b")], me);
+  setCarried("unread", { a: { read: 2, end: 3, n: 1 } });
+  expect(unreadOf("a")).toBe(1);
+  // Open "a": clears at 0ms.
+  chat = "a";
+  dispatchEvent(new Event("focus"));
+  expect(unreadOf("a")).toBe(0);
+  // Switch away before the daemon pushes the updated unread snapshot: stays 0.
+  chat = "b";
+  dispatchEvent(new Event("focus"));
+  expect(unreadOf("a")).toBe(0);
+  // New message arrives past the opened end: counts again.
+  setCarried("unread", { a: { read: 2, end: 4, n: 2 } });
+  expect(unreadOf("a")).toBe(1);
+});

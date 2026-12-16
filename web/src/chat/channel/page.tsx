@@ -12,7 +12,7 @@ import { flushSync } from "react-dom";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { api, ApiError, sat } from "../../api/client";
-import type { Ask, Block, ChannelReads, Reader, SessionState as LiveSession, Session } from "../../api/types.gen";
+import type { Ask, Block, ChannelReads, ChannelUnreads, Reader, SessionState as LiveSession, Session } from "../../api/types.gen";
 import { commandDone, firstPending, firstScreen, fresh, freshState, isWhole, nodeStateSoon, QUEUE_LAG, stateAhead, type Sent } from "../../chats";
 import { NO_ME, useApps, useMe, useHostAccess, useWhoList, useWorkspaces } from "../../data";
 import { t, useLang } from "../../i18n";
@@ -557,11 +557,24 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   // Read as far as it has been gone down to: what came under a view not at its end (scrolled up,
   // or come all at once as the page opened) is not read by being there (kumo, 2026-11-26).
   const [atEnd, setAtEnd] = useState(true);
+  const knownEnd = end || getCarried<ChannelUnreads>("unread")?.[id]?.end || 0;
+  const readSent = useRef<{ id: string; end: number }>({ id: "", end: 0 });
   useEffect(() => {
-    if (!end || !may || !seen || !atEnd) return;
-    const timer = setTimeout(() => void api.read(id, end).then((r) => setCarried(`reads:${id}`, r), () => {}), 600);
+    if (!knownEnd || !may || !seen || !atEnd) return;
+    const send = () => {
+      readSent.current = { id, end: knownEnd };
+      void api.read(id, knownEnd).then((r) => setCarried(`reads:${id}`, r), () => {});
+    };
+    // First read after entering a channel fires immediately (even before log.loaded settles, using
+    // the daemon's carried unread.end) so badges clear at 0ms and never bounce back on quick switch.
+    if (readSent.current.id !== id) {
+      send();
+      return;
+    }
+    if (knownEnd <= readSent.current.end) return;
+    const timer = setTimeout(send, 400);
     return () => clearTimeout(timer);
-  }, [id, end, may, seen, atEnd]);
+  }, [id, knownEnd, may, seen, atEnd]);
   // This device's copy goes on with the channel as messages come, not only as a turn ends: loaded
   // again in the middle of one, the page is drawn as it was, not as it was a turn ago (kumo,
   // 2026-11-26).

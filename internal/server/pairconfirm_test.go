@@ -190,3 +190,53 @@ func TestPrivateLinkPairAutoNames(t *testing.T) {
 		time.Sleep(25 * time.Millisecond)
 	}
 }
+
+func TestLinkConfirmDuplicatePendingAndNameTaken(t *testing.T) {
+	b := start(t)
+	b.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
+	req := func(node, name string) (int, api.Pairing, api.Error) {
+		body := map[string]any{
+			"v":    2,
+			"name": name,
+			"type": "iridium",
+			"node": node,
+			"by":   map[string]any{"id": node + "/alice", "name": "Alice"},
+		}
+		var out api.Pairing
+		var errBody api.Error
+		code := b.public("POST", "/v1/internal/pair", "", body, &out)
+		if code != 200 {
+			_ = b.public("POST", "/v1/internal/pair", "", body, &errBody)
+		}
+		return code, out, errBody
+	}
+	// First node requests name "codex" -> accepted.
+	code, _, _ := req("aaaaaaaaaaaaaaaa", "codex")
+	if code != 200 {
+		t.Fatalf("first pairAsk: %d", code)
+	}
+	// Different node asking for the same pending name "codex" -> refused immediately (409 name_taken).
+	if code, _, e := req("bbbbbbbbbbbbbbbb", "codex"); code != 409 || e.Code != "name_taken" {
+		t.Fatalf("duplicate pending name: %d %+v, want 409 name_taken", code, e)
+	}
+	// Same node retrying -> supersedes its earlier waiting card rather than piling up duplicates.
+	if code, _, _ := req("aaaaaaaaaaaaaaaa", "codex"); code != 200 {
+		t.Fatalf("same-node retry: %d", code)
+	}
+	admin := b.addPanel("admin")
+	var inbox api.Needs
+	if code := b.asLogin(b.s.webToken, admin, "GET", "/v1/internal/needs", nil, &inbox); code != 200 {
+		t.Fatalf("inbox: %d", code)
+	}
+	if len(inbox.Pending) != 1 {
+		t.Fatalf("pending count after retry = %d, want 1", len(inbox.Pending))
+	}
+	// If another Link takes the name before confirmation, confirming returns 409 name_taken (not 422 bad_name).
+	if _, _, err := b.s.gate().CreateApp("codex", "iridium"); err != nil {
+		t.Fatal(err)
+	}
+	var conflict api.Error
+	if code := b.asLogin(b.s.webToken, admin, "POST", "/v1/internal/needs/"+inbox.Pending[0].ID, api.NeedAnswer{Allow: true}, &conflict); code != 409 || conflict.Code != "name_taken" {
+		t.Fatalf("confirm with taken name: %d %+v, want 409 name_taken", code, conflict)
+	}
+}

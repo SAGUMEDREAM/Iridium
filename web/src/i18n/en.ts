@@ -523,6 +523,8 @@ export const en: Dict = {
   "hand.recommended": "Recommended",
   "hand.back": "Back",
   "hand.pickName": "Change name",
+  "hand.pickModel": "Pick model",
+  "hand.allModels": "All",
   "hand.changeAvatar": "Change avatar",
   "hand.rename": "Rename",
   "hand.pickColor": "Pick colour",
@@ -845,6 +847,8 @@ export const en: Dict = {
   "quota.none": "No quota data",
   "quota.balance": "Balance",
   "quota.balanceParts": "Paid {paid} · granted {given}",
+  "quota.credits": "Credits",
+  "quota.creditsUnit": "{n} cr",
   "quota.stats": "Usage stats",
   "quota.reading": "Reading",
 

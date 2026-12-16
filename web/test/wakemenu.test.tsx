@@ -141,7 +141,7 @@ describe("唤醒 of a channel of another Iridium (kumo #5108)", () => {
   test("the agents, the people, then each app once by its own name; QQ's logins under QQ", async () => {
     const g = await groupsOf(FAR, "otae/agent:a1");
     expect(shape(g)).toEqual({
-      main: ["otae/agent:a2 @Mio", "otae/agent:a3 @Rin", "home/agent:s9 @Sora", "otae/u1 kumo", "otae/u2 otae", "otae/u3 WindowsSov8"],
+      main: [`* ${EVERYONE()}`, "otae/agent:a2 @Mio", "otae/agent:a3 @Rin", "home/agent:s9 @Sora", "otae/u1 kumo", "otae/u2 otae", "otae/u3 WindowsSov8"],
       apps: [
         { name: "kumo", direct: undefined, all: "home/*", logins: ["home/me1 kumo"] },
         { name: "QQ", direct: undefined, all: "otae/qq/*", logins: ["otae/qq/1 kumo_QQ", "otae/qq/2 otae_QQ"] },
@@ -165,8 +165,8 @@ describe("唤醒 of a channel of another Iridium (kumo #5108)", () => {
     expect(here).toEqual(home);
     expect(home.apps.map((a) => a.name)).toEqual(["kumo", "QQ", "Koishi", "Webhook"]);
     expect(home.main[0]).toBe(`* ${EVERYONE()}`);
-    // 唤醒 there: the one looking (otae) first among the people.
-    expect(shape(await groupsOf(LOCAL, "otae/agent:a1")).main).toEqual(["otae/agent:a2 @Mio", "otae/agent:a3 @Rin", "otae/agent:x9 @Sora", "otae/u2 otae", "otae/u1 kumo", "otae/u3 WindowsSov8"]);
+    // 唤醒 there: everyone first, then other agents, then the one looking (otae) first among the people.
+    expect(shape(await groupsOf(LOCAL, "otae/agent:a1")).main).toEqual([`* ${EVERYONE()}`, "otae/agent:a2 @Mio", "otae/agent:a3 @Rin", "otae/agent:x9 @Sora", "otae/u2 otae", "otae/u1 kumo", "otae/u3 WindowsSov8"]);
   });
 
   test("drawn: the rows in order, QQ one row that unfolds to its two logins", async () => {
@@ -190,7 +190,7 @@ describe("唤醒 of a channel of another Iridium (kumo #5108)", () => {
     // Each by its name (its face may be a letter).
     const label = (x: Element) => x.querySelector(":scope > span.truncate")?.textContent ?? "";
     const seen = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter((x) => !x.closest("[inert]")).map(label);
-    const top = ["@Mio", "@Rin", "@Sora", "otae/kumo", "otae/otae", "otae/WindowsSov8", "kumo", "QQ", "Koishi", "Webhook"];
+    const top = [EVERYONE(), "@Mio", "@Rin", "@Sora", "otae/kumo", "otae/otae", "otae/WindowsSov8", "kumo", "QQ", "Koishi", "Webhook"];
     expect(seen()).toEqual(top);
     // Told apart by text prefix: the person of otae is "otae/kumo", the Link is "kumo", with no corner node badges on member faces.
     expect(document.querySelector(`[data-wake="otae/u1"] [data-node]`)).toBeNull();
@@ -204,7 +204,7 @@ describe("唤醒 of a channel of another Iridium (kumo #5108)", () => {
     expect(head.dataset.on).toBeDefined();
     await act(async () => head.click());
     expect(head.getAttribute("aria-expanded")).toBe("true");
-    expect(seen()).toEqual([...top.slice(0, 8), t("channel.everyone"), "kumo_QQ", "otae_QQ", ...top.slice(8)]);
+    expect(seen()).toEqual([...top.slice(0, 9), t("channel.everyone"), "kumo_QQ", "otae_QQ", ...top.slice(9)]);
     expect([...fold.querySelectorAll<HTMLElement>("[data-wake]")].map((x) => `${x.dataset.wake}${x.dataset.on !== undefined ? " on" : ""}`)).toEqual(["otae/qq/*", "otae/qq/1", "otae/qq/2 on"]);
   });
 });

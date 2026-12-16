@@ -483,3 +483,71 @@ test("recent uses are reused across channels on one linked node", async () => {
   expect(farKindsUsedQ(0, "nb/other").initialData()).toEqual({ "nc/codex": 9 });
   expect(recentKindsQ(0, "nc/other").initialData()).toBeUndefined();
 });
+
+test("clicking a bare harness card expands selectable models with provider filters and updates the picked card", async () => {
+  const RO = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    cb: ResizeObserverCallback;
+    constructor(cb: ResizeObserverCallback) { this.cb = cb; }
+    observe(el: Element) {
+      Object.defineProperty(el, "clientWidth", { configurable: true, get: () => 960 });
+      this.cb([], this as unknown as ResizeObserver);
+    }
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+
+  try {
+    queryClient.setQueryData(["me"], { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, admin: true, bash: true, usedToday: 0 });
+    queryClient.setQueryData(["apps"], { ownName: "Kumo-2", apps: [{ id: "h1", name: "Kumo-2", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
+    queryClient.setQueryData(["agents"], [{ agent: "pi", name: "pi" }]);
+    queryClient.setQueryData(["roles", 0], []);
+    queryClient.setQueryData(["roles", 0, "used", "kinds"], {});
+    queryClient.setQueryData(["roles", 0, "used", "recent"], []);
+    queryClient.setQueryData(["agent-choices", "pi", ""], {
+      efforts: ["low", "high"],
+      models: [
+        { value: "deepseek/v4.1-flash", name: "DeepSeek V4.1-Flash", group: "deepseek", default: true, efforts: ["low", "high"] },
+        { value: "deepseek/v4.1-pro", name: "DeepSeek V4.1-Pro", group: "deepseek", efforts: ["low", "high"] },
+        { value: "mistral/codestral", name: "Codestral (latest)", group: "mistral", efforts: ["low", "high"] },
+      ],
+    });
+    queryClient.setQueryData(["namepool", ""], { entries: [{ name: "Ayami", builtin: true }], total: 1, active: 0, free: 1 });
+    vi.spyOn(api, "namePool").mockResolvedValue({ entries: [{ name: "Ayami", builtin: true }], total: 1, active: 0, free: 1 } as never);
+    setCarried("list", [{ id: "ch-model-expand", title: "", cwd: "/home/kumo/Iridium", updatedAt: 1, agent: "pi", status: "idle", hosted: false, live: false, channel: true } as never]);
+
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Hand channel="ch-model-expand" show />
+        </QueryClientProvider>,
+      );
+    });
+
+    // Click the bare pi harness card -> picks it and fans out its selectable models behind it.
+    const piCard = host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="pi"]')!;
+    expect(piCard).not.toBeNull();
+    act(() => piCard.click());
+
+    expect(host.querySelector("[data-hand-model-bar]")).not.toBeNull();
+    const allModelCards = [...host.querySelectorAll<HTMLButtonElement>("[data-model-card]")];
+    expect(allModelCards.map((b) => b.dataset.modelCard)).toEqual(["deepseek/v4.1-flash", "deepseek/v4.1-pro", "mistral/codestral"]);
+
+    // Filter by provider group "mistral".
+    const mistralChip = host.querySelector<HTMLButtonElement>('[data-model-group="mistral"]')!;
+    expect(mistralChip).not.toBeNull();
+    act(() => mistralChip.click());
+    const filtered = [...host.querySelectorAll<HTMLButtonElement>("[data-model-card]")];
+    expect(filtered.map((b) => b.dataset.modelCard)).toEqual(["mistral/codestral"]);
+
+    // Pick Codestral -> updates picked card body and closes model fan, showing the chosen model name.
+    act(() => filtered[0]!.click());
+    expect(host.querySelector("[data-hand-model-bar]")).toBeNull();
+    const modelBtn = host.querySelector<HTMLButtonElement>("[data-card-model]")!;
+    expect(modelBtn.textContent).toContain("Codestral (latest)");
+    expect(takePicks("ch-model-expand")[0]!.body).toMatchObject({ agent: "pi", model: "mistral/codestral" });
+  } finally {
+    dropPicks("ch-model-expand");
+    globalThis.ResizeObserver = RO;
+  }
+});

@@ -18,7 +18,7 @@ import { t, useLang } from "./i18n";
 import { openChat } from "./route";
 import { showSecret } from "./secrets";
 import { useList } from "./store";
-import { errText, toast } from "./toast";
+import { errText, nameError, toast } from "./toast";
 import { useMe } from "./data";
 import { Avatar, Switch, TerminalIcon, titleOf } from "./ui";
 
@@ -58,7 +58,7 @@ function BindNeedCard({ c }: { c: Need }) {
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
       else toast(allow ? t("toast.allowed") : t("toast.denied"));
     } catch (e) {
-      toast(t("err.confirm"), { error: true, description: errText(e) });
+      toast(t("err.confirm"), { error: true, description: nameError(e) });
     } finally {
       setBusy(null);
     }
@@ -125,7 +125,7 @@ function InviteNeedCard({ c, at: here }: { c: Need; at: string }) {
       else if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
       else toast(allow ? t("toast.allowed") : t("toast.denied"));
     } catch (e) {
-      toast(t("err.confirm"), { error: true, description: errText(e) });
+      toast(t("err.confirm"), { error: true, description: nameError(e) });
     } finally {
       setBusy(null);
     }
@@ -205,7 +205,7 @@ function SecretSetCard({ c }: { c: Need }) {
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
       else toast(allow ? t("secrets.stored", { name: c.name ?? "" }) : t("toast.denied"));
     } catch (e) {
-      toast(t("err.confirm"), { error: true, description: errText(e) });
+      toast(t("err.confirm"), { error: true, description: nameError(e) });
     } finally {
       setBusy(null);
     }
@@ -280,7 +280,7 @@ function JoinedNeedCard({ c }: { c: Need }) {
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
       else toast(allow ? t("toast.allowed") : t("toast.denied"));
     } catch (e) {
-      toast(t("err.confirm"), { error: true, description: errText(e) });
+      toast(t("err.confirm"), { error: true, description: nameError(e) });
     } finally {
       setBusy(null);
     }
@@ -330,7 +330,7 @@ function ComputerGrantCard({ c }: { c: Need }) {
       else if (r.state === "allowed") toast(t("grant.done"));
       else toast(t("grant.declined", { name }), { error: true });
     } catch (e) {
-      toast(t("err.confirm"), { error: true, description: errText(e) });
+      toast(t("err.confirm"), { error: true, description: nameError(e) });
     } finally {
       setBusy(null);
     }
@@ -381,7 +381,7 @@ function SecretUseCard({ c }: { c: Need }) {
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
       else toast(allow ? t("toast.allowed") : t("toast.denied"));
     } catch (e) {
-      toast(t("err.confirm"), { error: true, description: errText(e) });
+      toast(t("err.confirm"), { error: true, description: nameError(e) });
     } finally {
       setBusy(null);
     }
@@ -438,7 +438,7 @@ function AppTokenCard({ c }: { c: Need }) {
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
       else toast(allow ? t("toast.allowed") : t("toast.denied"));
     } catch (e) {
-      toast(t("err.confirm"), { error: true, description: errText(e) });
+      toast(t("err.confirm"), { error: true, description: nameError(e) });
     } finally {
       setBusy(null);
     }
@@ -512,7 +512,7 @@ function PairCard({ c }: { c: Need }) {
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
       else toast(allow ? t("confirm.pairDone", { name: r.name ?? c.name ?? "" }) : t("toast.denied"));
     } catch (e) {
-      toast(t("err.confirm"), { error: true, description: errText(e) });
+      toast(t("err.confirm"), { error: true, description: nameError(e) });
     } finally {
       setBusy(null);
     }
@@ -582,7 +582,7 @@ function AppNeedCard({ c }: { c: Need }) {
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
       else toast(allow ? t("toast.allowed") : t("toast.denied"));
     } catch (e) {
-      toast(t("err.confirm"), { error: true, description: errText(e) });
+      toast(t("err.confirm"), { error: true, description: nameError(e) });
     } finally {
       setBusy(null);
     }

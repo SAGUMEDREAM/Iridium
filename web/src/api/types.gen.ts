@@ -479,8 +479,17 @@ export interface AgentQuota {
   planType?: string;
   windows: QuotaWindow[];
   balance?: Balance[]; // dsh: the DeepSeek account's money, by currency
+  credits?: QuotaCredits; // Codex/Claude: remaining extra credits once plan windows fill
   at: number /* int64 */; // when they were read
   live: boolean;
+}
+/**
+ * QuotaCredits is remaining extra/overflow credits on a subscription account (Codex credits,
+ * Claude spend/extra_usage). Currency is empty for plain credit units, or an ISO code (e.g. USD).
+ */
+export interface QuotaCredits {
+  remaining: number /* float64 */;
+  currency?: string;
 }
 /**
  * Balance is an account's money in one currency (DeepSeek's /user/balance): Total is Granted (given)

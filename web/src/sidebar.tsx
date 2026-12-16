@@ -45,7 +45,7 @@ import { clearFavorites, hiddenKey, setGroupHidden, useHiddenGroups, inOpenFavor
 import { listFromDevice } from "./device/first";
 import type { SideRow } from "./api/types.gen";
 import { PLACE_DRAG, SESSION_DRAG } from "./chat/refs";
-import { atOf, badge, isQuiet, markAllRead, markRead, setQuiet, unreadOf, useAt, useQuiet, useUnread } from "./unread";
+import { atOf, badge, isQuiet, isReadLocally, markAllRead, markOpened, markRead, setQuiet, unreadOf, useAt, useQuiet, useUnread, useUnreadTick } from "./unread";
 import { Face, FaceStack, type StackMember } from "./chat/channel/face";
 import { ComputerFace, MachineFace, OwnerBadge, remoteOf, shownPath, useAway, useMachine, type Machine } from "./machines";
 import { FolderMark, GroupEdit, GroupKey } from "./groupcard";
@@ -1228,6 +1228,7 @@ function setLoose(l: Need[]) {
 /** Shared Inbox data hook used by both desktop popover InboxKey and mobile bottom-sheet InboxList. */
 export function useInboxData() {
   useLang();
+  useUnreadTick();
   const own = useCarried<Side>("side");
   let loose = useLoose();
   if (own && loose.length) {
@@ -1238,13 +1239,13 @@ export function useInboxData() {
   const everyone = useList();
   const byId = new Map((everyone ?? []).map((s) => [s.id, s] as const));
   const here = (rows?: SideRow[] | null) => (rows ?? []).flatMap((r) => byId.get(r.id) ?? []);
-  const needs = here(own?.needs);
+  const needs = here(own?.needs?.filter((r) => r.asked || r.needs || !isReadLocally(r.id)));
   // In 需要你 for an @ alone (otae-c #1042): its lamp its own, not lit amber.
   const askedNow = new Set((own?.needs ?? []).flatMap((r) => (r.asked ? [r.id] : [])));
   const done = here(own?.done);
   const going = here(own?.running);
   const n = (own ? own.asks ?? 0 : loose.length) + needs.length;
-  const doneN = done.length;
+  const doneN = done.filter((s) => !isReadLocally(s.id)).length;
   const unreadDone = done.filter((s) => unreadOf(s.id) > 0);
   const lit = new Set((own?.running ?? []).flatMap((r) => (r.lamp === "running" ? [r.id] : [])));
   return { loose, needs, askedNow, done, going, n, doneN, unreadDone, lit };
@@ -1932,7 +1933,7 @@ function FavRename({ name, done }: { name: string; done: () => void }) {
         else if (e.key === "Escape") end();
       }}
       onBlur={(e) => end(e.currentTarget.value)}
-      className="no-ring h-6 w-full min-w-0 rounded-sm g-field px-1.5 text-md font-medium"
+      className="no-ring h-5.5 w-full min-w-0 rounded-sm g-field px-1.5 text-md leading-5 font-medium"
     />
   );
 }
@@ -1962,7 +1963,7 @@ function WsRename({ id, name, done }: { id: number; name: string; done: () => vo
         else if (e.key === "Escape") void end();
       }}
       onBlur={(e) => void end(e.currentTarget.value)}
-      className="no-ring h-6 w-full min-w-0 rounded-sm g-field px-1.5 text-md font-medium"
+      className="no-ring h-5.5 w-full min-w-0 rounded-sm g-field px-1.5 text-md leading-5 font-medium"
     />
   );
 }
@@ -2209,7 +2210,7 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
           if (!pickDisabled) onTogglePick?.(s.id, e.shiftKey);
           return;
         }
-        if (!renaming && !s.id.startsWith(MAKING)) (record ? showRecord(s.id, title) : onSelect(s.id));
+        if (!renaming && !s.id.startsWith(MAKING)) (record ? (markOpened(s.id), showRecord(s.id, title)) : onSelect(s.id));
       }}
       faded={(picking && pickDisabled) || s.archived || farOff || groupOff}
       aria={`${title}, ${told}${s.color ? `, ${t("color.tagged", { color: colorName(s.color) })}` : ""}${unread ? `, ${t("status.unreadCount", { n: badge(unread) })}` : ""}${at ? `, ${t(at.everyone ? "row.atAll" : "row.atMe")}` : ""}${quiet ? `, ${t("menu.quiet")}` : ""}`}
@@ -2324,7 +2325,7 @@ export function Rename({ s, done, className }: { s: Session; done: () => void; c
         else if (e.key === "Escape") void end();
       }}
       onBlur={(e) => void end(e.currentTarget.value)}
-      className={cn("no-ring h-6 w-full min-w-0 rounded-sm g-field px-1.5 text-base", className)}
+      className={cn("no-ring h-5 w-full min-w-0 rounded-sm g-field px-1.5 text-base leading-5", className)}
     />
   );
 }
