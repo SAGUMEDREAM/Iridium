@@ -36,6 +36,7 @@ func (l *stops) State(context.Context, string) (platform.State, error) {
 	return platform.State{}, nil
 }
 func (l *stops) List(context.Context, string) ([]string, error) { return nil, nil }
+func (l *stops) Where(string) string                            { return "" }
 
 // holdDir writes a hosted session's directory, as an older Iridium left it.
 func holdDir(t *testing.T, state, id, meta string, files map[string]string) string {

@@ -702,3 +702,6 @@ func writeFile(path string, b []byte) error {
 	}
 	return os.Rename(tmp, path)
 }
+
+// Where: at the executor of the computer, what it wrote there.
+func (l Launcher) Where(name string) string { return "holder " + name + " at an executor (computer)" }

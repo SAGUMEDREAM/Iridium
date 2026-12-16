@@ -1870,8 +1870,9 @@ func (h *Hosted) ranLocked() func() {
 var holderWait = 10 * time.Second
 
 // waitHolder waits for the holder of unit to read its input (in), or to have ended (its exit file,
-// read after). Neither within holderWait: an error saying how it was run and where what it wrote
-// is (platform.Where), for one that never came up (2026-12-16: a container's ir took hold as one of
+// read after). Neither within holderWait: its unit still there, nothing (slow, it goes on as
+// before); gone, an error saying how it was run and where what it wrote is (Launcher.Where), for
+// one that never came up (2026-12-16: a container's ir took hold as one of
 // its own commands and ended, and only "no holder reads the input pipe" was said, later).
 func waitHolder(ctx context.Context, in *hold.Input, dir string, l platform.Launcher, unit string) error {
 	for deadline := time.Now().Add(holderWait); !in.Ready(); time.Sleep(20 * time.Millisecond) {
@@ -1882,11 +1883,11 @@ func waitHolder(ctx context.Context, in *hold.Input, dir string, l platform.Laun
 			return err
 		}
 		if time.Now().After(deadline) {
-			where := platform.Where(l, unit)
-			if where == "" {
-				where = unit
+			// Its unit still there: slow to come up (a busy machine), let be; gone, it never will.
+			if st, err := l.State(ctx, unit); err != nil || st.Exists {
+				return nil
 			}
-			return fmt.Errorf("%w: it did not come up in %v: %s", hold.ErrNoHolder, holderWait, where)
+			return fmt.Errorf("%w: it did not come up and its unit is gone: %s", hold.ErrNoHolder, l.Where(unit))
 		}
 	}
 	return nil

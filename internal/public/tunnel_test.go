@@ -48,6 +48,7 @@ func (f *fakeLauncher) State(_ context.Context, name string) (platform.State, er
 }
 
 func (f *fakeLauncher) List(context.Context, string) ([]string, error) { return nil, nil }
+func (f *fakeLauncher) Where(string) string                            { return "" }
 
 func TestTunnelFollowsPublicJSON(t *testing.T) {
 	dir := t.TempDir()
