@@ -210,11 +210,7 @@ func New(cfg Config) (*Web, error) {
 		w.ipHeader = "CF-Connecting-IP"
 	}
 	for _, h := range cfg.Hosts {
-		lh := strings.ToLower(h)
-		w.hosts = append(w.hosts, lh)
-		if !w.public && !isPrivateOrLocalHost(lh) {
-			w.log.Warn("webapp: ignoring non-local config.hosts entry while public access is off; run `ir public` to enable authenticated public access", "host", h)
-		}
+		w.hosts = append(w.hosts, strings.ToLower(h))
 	}
 	secret, err := loadLocalSecret(cfg.StateDir)
 	if err != nil {
@@ -346,20 +342,7 @@ func hostOnly(h string) string {
 	return strings.Trim(h, "[]")
 }
 
-// isPrivateOrLocalHost reports whether Host h names localhost or a private/LAN/Tailscale IP
-// address (safe for unauthenticated local mode; public IPs and public domains are refused).
-func isPrivateOrLocalHost(h string) bool {
-	name := hostOnly(h)
-	if loopbackName(name) {
-		return true
-	}
-	addr, err := netip.ParseAddr(strings.Trim(name, "[]"))
-	return err == nil && isPrivateAddr(addr)
-}
-
-// hostAllowed checks the Host header, which DNS rebinding cannot forge. While public access is
-// off (unauthenticated local mode), config.Hosts never admits public IPs or public domains so
-// editing hosts cannot accidentally expose an unauthenticated host to the internet.
+// hostAllowed checks the Host header, which DNS rebinding cannot forge.
 func (w *Web) hostAllowed(h string) bool {
 	h = strings.ToLower(h)
 	if w.public {
@@ -370,9 +353,6 @@ func (w *Web) hostAllowed(h string) bool {
 		return true
 	}
 	for _, a := range w.hosts {
-		if !w.public && !isPrivateOrLocalHost(a) {
-			continue
-		}
 		if h == a || hostOnly(h) == a {
 			return true
 		}
@@ -380,25 +360,19 @@ func (w *Web) hostAllowed(h string) bool {
 	return false
 }
 
-// writeBadHost answers a 421 Misdirected Request with actionable guidance so users and agents
-// never try to bypass bad_host by putting public addresses into config.json hosts without auth.
+// writeBadHost answers a 421 Misdirected Request stating the state and the standard entry point.
 func (w *Web) writeBadHost(rw http.ResponseWriter, r *http.Request) {
 	get := r.Method == http.MethodGet || r.Method == http.MethodHead
 	if !w.public {
 		if get && strings.Contains(r.Header.Get("Accept"), "text/html") {
 			rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			rw.WriteHeader(http.StatusMisdirectedRequest)
-			_, _ = rw.Write([]byte("公网访问未开启（当前仅限本机或内网直连访问）。\n" +
-				"请勿通过修改 config.json 的 hosts 暴露公网地址（未开启认证会导致节点直接暴露于公网）。\n" +
-				"如需公网访问，请在这台主机上运行 ir public（Cloudflare 隧道或 HTTPS 反向代理）开启认证。\n\n" +
-				"Public access is off (local and private-network access only).\n" +
-				"Do not expose public addresses via config.json \"hosts\" without authentication.\n" +
-				"Run `ir public` on this machine (Cloudflare tunnel or HTTPS reverse proxy) to enable authenticated public access.\n"))
+			_, _ = rw.Write([]byte("公网访问未开启。在这台主机运行 ir public。\nPublic access is off. Run ir public on this machine.\n"))
 			return
 		}
 		writeJSON(rw, http.StatusMisdirectedRequest, map[string]string{
 			"error":   "bad_host",
-			"message": "public access is off; do not add public addresses to config.json hosts — run `ir public` over HTTPS to enable authenticated public access",
+			"message": "public access is off; run ir public on this machine",
 		})
 		return
 	}

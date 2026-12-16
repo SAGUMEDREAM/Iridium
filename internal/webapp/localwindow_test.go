@@ -141,19 +141,8 @@ func TestPrivateDirectBeforePublic(t *testing.T) {
 	}
 	// Browser HTML request gets readable guidance instead of bare JSON.
 	htmlRW := do("203.0.113.10:60810", "127.0.0.1:54321", map[string]string{"Accept": "text/html"})
-	if htmlRW.Code != http.StatusMisdirectedRequest || !strings.Contains(htmlRW.Body.String(), "ir public") || !strings.Contains(htmlRW.Body.String(), "config.json") {
+	if htmlRW.Code != http.StatusMisdirectedRequest || !strings.Contains(htmlRW.Body.String(), "ir public") || strings.Contains(htmlRW.Body.String(), "config.json") {
 		t.Errorf("html bad_host: %d %q", htmlRW.Code, htmlRW.Body.String())
-	}
-	// Adding public IPs or domains to config.Hosts while public access is off must NOT admit unauthenticated access.
-	h.w.hosts = append(h.w.hosts, "47.109.22.66:60810", "47.109.22.66", "pub.example.com", "10.0.0.9:7810")
-	for _, host := range []string{"47.109.22.66:60810", "47.109.22.66", "pub.example.com"} {
-		if rw := do(host, "127.0.0.1:54321", nil); rw.Code != http.StatusMisdirectedRequest {
-			t.Errorf("public config.Hosts %q while !public: got %d, want 421", host, rw.Code)
-		}
-	}
-	// Private IP in config.Hosts remains allowed for local/LAN use.
-	if rw := do("10.0.0.9:7810", "127.0.0.1:54321", nil); !isHost(rw) {
-		t.Errorf("private config.Hosts while !public: got %d %s, want host 200", rw.Code, rw.Body.String())
 	}
 }
 

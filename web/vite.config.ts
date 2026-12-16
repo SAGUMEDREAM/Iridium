@@ -129,6 +129,8 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     port: 7820,
+    // Allow importing the single-source AI guide (../internal/irhelp/guide.md?raw) in dev/vitest.
+    fs: { allow: [".."] },
     // The daemon's own guard takes the page's Host and Origin as they are: keep the Host.
     proxy: {
       "/_ir": { target: api, changeOrigin: false },

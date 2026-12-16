@@ -3,13 +3,12 @@
 import { Popover } from "@base-ui/react/popover";
 import { ArrowRight, BookOpen, Check, CircleAlert, Copy, KeyRound, Link2, Monitor, Server } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import aiGuide from "../../internal/irhelp/guide.md?raw";
 import { t, useLang } from "./i18n";
 import { Pills } from "./pills";
 import { Block } from "./rows";
 import { toast } from "./toast";
-import { cn, popupPortal } from "./ui";
-
-const PopoverPortal = popupPortal(Popover.Portal);
+import { cn, PopoverPortal } from "./ui";
 
 /** Classic circle-exclamation concept hint: opens on hover or click (desktop & touch), shows a
  *  concise formal definition, and optionally links straight to Settings › Guide. */
@@ -72,56 +71,6 @@ export function ConceptHint({
   );
 }
 
-const AI_GUIDE_ZH = `# Iridium 协作导览（人类与 AI Agent 通用参考）
-
-## 1. 核心架构与四个概念
-- **Iridium 节点（Host Node）**：运行 Iridium 服务端的实例，负责托管本机 Agent、会话、权限表、群组与凭据库。
-- **电脑（Computer）**：通过接入脚本连接到当前 Iridium 节点的个人计算机（macOS / Windows / Linux）。它仅向当前节点开放受授权的目录与终端能力，不独立运行 Iridium 服务端。
-- **Link（节点互联）**：两台独立 Iridium 服务端之间的对等或单向连接，用于跨节点共享 Agent、角色卡与群组频道。
-  - **双向互联（推荐）**：双方互为可信对端，互享所选 Agent 与群组，成员可在同一频道内协作（需对方管理员批准一次）。
-  - **单向共享**：仅将本机所选 Agent 与群组开放给对方，不申请对方资源，无需对方批准。
-- **凭据（Credentials）**：由 Iridium 加密保存的密钥与令牌；仅在命令执行时受控注入并对输出自动脱敏，禁止将明文密钥写入聊天内容。
-
-## 2. 电脑 vs Link 抉择原则
-- 仅需让当前 Iridium 的 Agent 读取某台机器的文件、运行命令 → 使用 **电脑（设置 › 电脑 › 添加电脑）**。
-- 目标机器已运行独立 Iridium（自有 Agent / 角色 / 频道），需要跨服务器协作 → 使用 **Link（设置 › Link › 新建 Link）**。
-
-## 3. AI Agent 寻址与协作约定
-- **跨电脑 / 跨节点路径**：\`/@ir/<电脑名>@<节点名>/<绝对路径>\`（主机自身可用 \`host@<节点名>\`）。
-  - 远程文件读写优先使用 \`ir\` 文件工具；执行命令使用 \`ir sh <computer>@<node> -- <cmd>\`（Windows 可用 \`ir cmd\` / \`ir ps\`）；拷贝文件使用 \`ir cp <from> <to>\`。
-- **跨节点频道与群组 ID**：\`<节点 ID>/<频道 ID>\`、\`<节点 ID>/<群组 ID>\`；Agent 成员标识为 \`<节点 ID>/agent:<会话 ID>\`。
-- **单跳边界**：跨节点请求仅支持直连一跳，不经中间节点二次转发。
-- **同目录多群组**：同一工作目录可绑定多个逻辑群组（或创建不绑定目录的群组）。
-- **CLI 读取入口**：Agent 可直接执行 \`ir api help guide\` 获取本参考。
-- **凭据规范**：切勿要求用户在对话中粘贴密钥；提示通过 \`设置 › 凭据\` 或 \`secret\` 按钮安全录入，并通过受控命令注入使用。
-- **公网安全规范**：公网访问未开启时，严禁通过修改 \`config.json\` 的 \`hosts\` 暴露公网地址；公网接入必须通过 \`ir public\` 配置 HTTPS 并启用登录认证。
-`;
-
-const AI_GUIDE_EN = `# Iridium Guide (Unified Reference for Humans & AI Agents)
-
-## 1. Architecture & Four Core Concepts
-- **Iridium Node (Host Server)**: The running Iridium server instance that drives local agents, sessions, access rosters, groups, and credentials.
-- **Computer**: A personal machine (macOS, Windows, or Linux) attached to this Iridium node via the connect script. It exposes permitted directories and shell execution to local agents without running an independent Iridium server.
-- **Link (Node-to-Node Federation)**: A connection between two independent Iridium servers to share agents, role cards, and group channels.
-  - **Two-way link (Recommended)**: Mutual sharing of selected agents and groups so members from both nodes collaborate in the same channels (requires peer admin approval).
-  - **One-way share**: Shares selected local agents and groups to the peer without requesting peer resources or approval.
-- **Credentials**: Encrypted secrets and tokens managed by Iridium, injected only into authorized commands with masked output and never exposed in chat transcripts.
-
-## 2. Choosing Between Computer and Link
-- Need local agents to read/edit files or run shell commands on another machine → Attach it as a **Computer** (Settings › Computers › Add computer).
-- Need two independent Iridium servers to share agents, roles, and group channels → Create a **Link** (Settings › Link › New Link).
-
-## 3. AI Agent Addressing & Conventions
-- **Remote place paths**: \`/@ir/<computer>@<node>/<absolute-path>\` (use \`host@<node>\` for a linked node host).
-  - Prefer remote \`ir\` file tools over shell for file access; use \`ir sh <computer>@<node> -- <cmd>\` for remote commands and \`ir cp <from> <to>\` for transfers.
-- **Cross-node resource IDs**: \`<node>/<channel_id>\`, \`<node>/<guild_id>\`, and \`<node>/agent:<session_id>\`.
-- **Single-hop boundary**: Cross-node calls traverse a single direct Link hop only.
-- **Multiple groups per directory**: Multiple logical groups may bind to the same working directory, or remain unbound.
-- **CLI entry**: Agents can read this reference anytime via \`ir api help guide\`.
-- **Credential safety**: Never ask users to paste secrets in chat; store them under Settings › Credentials and consume via masked command injection.
-- **Public access safety**: Never expose an unauthenticated node by adding public IPs or domains to \`config.json\` \`hosts\` while \`ir public\` is off; always enable public access via \`ir public\` over HTTPS with authentication.
-`;
-
 type ConceptCard = {
   icon: typeof Server;
   title: string;
@@ -130,8 +79,8 @@ type ConceptCard = {
   detail: string;
 };
 
-/** Unified Guide page under Settings: concise structured overview for humans alongside a copyable
- *  machine-ready Markdown specification for AI agents. */
+/** Unified Guide page under Settings: concise structured overview for humans alongside the single
+ *  canonical AI specification shared with `ir api help guide` (internal/irhelp/guide.md). */
 export function GuidePage({
   Head,
   onNavigate,
@@ -147,7 +96,7 @@ export function GuidePage({
   const zh = lang === "zh";
   const [view, setView] = useState<"human" | "ai">("human");
   const [copied, setCopied] = useState(false);
-  const aiDoc = zh ? AI_GUIDE_ZH : AI_GUIDE_EN;
+  const aiDoc = aiGuide.trim();
 
   const copyAi = () => {
     void navigator.clipboard.writeText(aiDoc).then(() => {
