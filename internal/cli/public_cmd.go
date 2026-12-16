@@ -266,11 +266,11 @@ func printPublic(w io.Writer, st api.PublicState) {
 	}
 	fmt.Fprintf(w, "外部访问  %s\n", state)
 	if st.Listen != "" {
-		scope := "仅本机"
 		if st.ListenAll {
-			scope = "其他设备可直连"
+			fmt.Fprintf(w, "监听      %s\n", st.Listen)
+		} else {
+			fmt.Fprintf(w, "监听      %s（仅本机）\n", st.Listen)
 		}
-		fmt.Fprintf(w, "监听      %s（%s）\n", st.Listen, scope)
 	}
 	if st.Origin != "" {
 		fmt.Fprintf(w, "地址      %s\n", st.Origin)

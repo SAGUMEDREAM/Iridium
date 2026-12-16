@@ -44,7 +44,7 @@
 设置 › Iridium › 公网访问，给本机 Master 和 `Admin[Bash]` 看、改：
 
 - “启用外部访问”开关；开着时一栏可选的公网地址（`http://IP:端口` 或 `https://域名`）、复制键，能绑时一行 Passkey。
-- 本机监听：一个开关“允许其他设备直连”（关：127.0.0.1，仅本机；开：0.0.0.0），右边写着当前地址（kumo #573：不说“网卡”）。
+- 本机监听：一个开关“监听 0.0.0.0”（关：127.0.0.1，仅本机），右边写着当前地址（kumo #573、#579：不说“网卡”，直接写地址）。
 - Cloudflare 隧道：没开时一行入口，开通中显示步骤，开着时状态和“停用隧道”。
 - 经公网地址来的，关闭（开关、停用隧道）和切监听都不能做（kumo #60、#297，按钮置灰）：可能断掉自己进来的这条路。
 - 开着时成员组末尾有“邀请”一行。
@@ -66,7 +66,7 @@ ir public off                            # 关闭外部访问；有 Cloudflare �
 
 - `ir public on` 不带 `--origin` 时公网地址不变。
 - 不带参数、关着时问方式：1 开启外部访问，2 Cloudflare 隧道，3 填公网地址并开启。
-- 打印：外部访问（开、关）、监听地址（仅本机、其他设备可直连）、公网地址、隧道状态；开着时一行 `签发  ir invite`。
+- 打印：外部访问（开、关）、监听地址（127.0.0.1 后写“仅本机”）、公网地址、隧道状态；开着时一行 `签发  ir invite`。
 - 开着时，本人跑 `ir public`（不是 agent）还打一行“本机”：本机浏览器用的一次性链接（2 分钟、一次），见“本机窗口”。
 - Cloudflare 隧道的步骤：终端里每一步同一行原地更新，出错停在那一步，退出码非 0，再跑一次接着做。
 - 谁能跑：开、关、改监听只有本机 Master 和 `Admin[Bash]` 本人，在终端里（agent 不能代跑）或经 API，经公网地址来的也行；只有关闭和切监听不能经公网地址本身做（kumo #60、#297）。看状态他们回合里的 agent 也能。
@@ -129,7 +129,7 @@ cloudflared 由 Iridium 跑，不再装成单独的系统服务（以前 Mac 是
 
 步骤在守护进程里跑（`public.Flow`），记在状态目录的 `cloudflared/flow.json`；页面关了照样往下走，停在出错或要回答的那一步。
 
-- `GET /v1/internal/public`：`PublicState`：`enabled`、`origin`、`listen`、`listenAll`、`canPasskey`，加了方式（`method`）、隧道在不在跑（`tunnel`）、步骤（`flow`：每一步 `key`、`state`（wait、run、ask、done、fail）、`note`；授权链接 `link`；问子域名时 `ask` 和 `domain`；自定义域名时本机地址 `local`）。事件里的 `public` 是同一份，只给本机 Master 和 `Admin[Bash]`。他们回合里的 agent 可读（`GET`）。
+- `GET /v1/internal/public`：`PublicState`：`enabled`、`origin`、`listen`、`listenAll`，加了方式（`method`）、隧道在不在跑（`tunnel`）、步骤（`flow`：每一步 `key`、`state`（wait、run、ask、done、fail）、`note`；授权链接 `link`；问子域名时 `ask` 和 `domain`；自定义域名时本机地址 `local`）。事件里的 `public` 是同一份，只给本机 Master 和 `Admin[Bash]`。他们回合里的 agent 可读（`GET`）。
 - `POST /v1/internal/public/local`：本机窗口的入口（一次性链接和本机 cookie），只限主机自己的 `ir`（socket，本人），非访客的网页登录也不行：经网络要本机 cookie 就又是那个洞。`GET /_ir/local?code=` 换 cookie，只在本机地址、没有转发头时答。
 - `POST /v1/internal/public/flow {method, host?|url?}`：开始或接着做；`POST …/flow/answer {host}`：回答子域名；`POST …/flow/retry`：从停下的那一步接着做；`DELETE /v1/internal/public`：关闭；`PUT /v1/internal/public {enabled?, origin, listenAll?}`：开关外部访问、设公网地址、切监听（只给 `listenAll` 时只切监听；不给 `enabled` 时按 `origin` 是否为空）；`POST …/tunnel` 同。只有本机 Master 和 `Admin[Bash]` 本人，哪里来的都行；关闭（`DELETE`、`PUT` 关）不能经公网地址本身，`Me.viaPublic` 告诉网页这次请求是不是经公网地址来的（按钮置灰）。这台网页终端里的 `ir` 都不行。
 - 外网检查：`/_ir/health?probe=<随机串>`，检查进行中这个串有效，不管 Host 都回答 `{ok, probe, outside}`；`outside` 为否（回环或本机地址、没有转发头）就不通过。
