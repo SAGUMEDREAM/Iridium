@@ -480,7 +480,7 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
       release();
       s.hand = performance.now();
       s.expanded = false;
-      if (e.deltaY < 0 && el.scrollTop > 0 && !inner(e.target, el)) leave();
+      if (s.following && e.deltaY < 0 && el.scrollTop > 0 && !inner(e.target, el)) leave();
       else if (e.deltaY > 0 && !s.following && atFoot(el)) follow();
     };
     let y = 0;
@@ -490,7 +490,7 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
       if (e.type === "touchmove") release();
       s.hand = performance.now();
       if (e.type === "touchmove" && Math.abs(p.clientY - y) > 2) s.expanded = false;
-      if (e.type === "touchmove" && p.clientY - y > 2 && el.scrollTop > 0 && !inner(e.target, el)) leave();
+      if (s.following && e.type === "touchmove" && p.clientY - y > 2 && el.scrollTop > 0 && !inner(e.target, el)) leave();
       else if (e.type === "touchmove" && y - p.clientY > 2 && !s.following && atFoot(el)) follow();
       y = p.clientY;
     };
@@ -530,14 +530,21 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
     }
     const el = list.current!;
     keep(el);
-    // The scrollbar dragged up lets go; the end reached again, by any way, follows.
-    if (s.following && s.drag && el.scrollTop < s.ours - 1) leave();
+    // A preview's wheel stays in its document. Only when scrolling chains
+    // out of it does the log move. Treat that move like a scrollbar drag,
+    // before the opening correction can pull the reader back to the end.
+    const movedUp = s.following && el.scrollTop < s.ours - 1;
+    if (movedUp && (s.drag || (el.scrollTop < maxOf(el) - 1 && el.querySelector("iframe:hover")))) leave();
     // On a revisit, replacing a placeholder can briefly shorten the column and
     // clamp scrollTop. If its height recovers within the same frame there is no
     // resize to pin it again. Restore only the end we placed on opening.
-    else if (s.following && !s.live && !s.frame && !hands() && el.scrollTop < s.ours - 1 && s.ours === maxOf(el) && document.getSelection()?.isCollapsed !== false) pin(el, "open");
-    else if (!s.following && atFoot(el)) follow();
-    else syncAway(el);
+    else if (movedUp && !s.live && !s.frame && !hands() && s.ours === maxOf(el) && document.getSelection()?.isCollapsed !== false) pin(el, "open");
+    else if (!s.following && atFoot(el)) {
+      // The end may have grown while we were away. Compare the next
+      // chained scroll with the end reached, not the last one we wrote.
+      s.ours = maxOf(el);
+      follow();
+    } else syncAway(el);
     mark(el);
     // Following, it is at its end (gone up, it lets go first): nothing read for the page before.
     if (!s.following) void back().catch(() => {});

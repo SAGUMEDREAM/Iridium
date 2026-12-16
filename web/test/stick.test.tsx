@@ -70,6 +70,32 @@ describe("a chat at its end", () => {
     expect(c.el.scrollTop).toBe(c.max() - 40);
   });
 
+  test("scrolling out of a preview releases the chat only when the chat itself moves", () => {
+    const c = open(<p>preview</p>);
+    const frame = document.createElement("iframe");
+    // happy-dom has no hover state. The frame's wheel never bubbles to the log.
+    const query = c.el.querySelector.bind(c.el);
+    vi.spyOn(c.el, "querySelector").mockImplementation((selector) => selector === "iframe:hover" ? frame : query(selector));
+    const scroll = (top: number) => {
+      c.el.scrollTop = top;
+      act(() => { c.el.dispatchEvent(new Event("scroll")); });
+    };
+    grew(60);
+    expect(c.el.scrollTop).toBe(c.max());
+    const read = c.max() - 1.5;
+    scroll(read);
+    grew(200);
+    expect(c.el.scrollTop).toBe(read);
+    scroll(c.max());
+    const again = c.max() - 20;
+    scroll(again);
+    grew(80);
+    expect(c.el.scrollTop).toBe(again);
+    scroll(c.max());
+    grew(60);
+    expect(c.el.scrollTop).toBe(c.max());
+  });
+
   test("a server snapshot opens at the bottom unless the reader has moved away", () => {
     const c = open(<p>cached</p>);
     high += 200;
