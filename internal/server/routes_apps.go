@@ -48,6 +48,7 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/apps", s.apps)
 	mux.HandleFunc("GET /v1/internal/nodes", s.nodes)
 	mux.HandleFunc("GET /v1/internal/nodes/{node}/avatar", s.nodeAvatarGet) // linknode.go
+	mux.HandleFunc("POST /v1/internal/nodes/{node}/guilds/{guild}/decline", s.nodeDecline) // linknode.go
 	s.passkeyRoutes(mux)
 	mux.HandleFunc("DELETE /v1/internal/apps/{id}", s.approverOr(s.owns("id"), s.revoke))
 	mux.HandleFunc("DELETE /v1/internal/apps/{id}/logins/{login}", s.admin(s.removeLogin))

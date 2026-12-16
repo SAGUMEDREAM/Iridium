@@ -99,12 +99,17 @@ type Favorites struct {
 	Color Color `json:"color,omitempty"`
 	// Name: what the caller named its favorites (PATCH); none: the page's own (收藏).
 	Name string `json:"name,omitempty"`
+	// Hidden: the groups the caller hid from its own list (PATCH; kumo #428), drawn in 已隐藏:
+	// "<id>" of this Iridium's, "<node>/<id>" of another's. Others' lists unchanged.
+	Hidden []string `json:"hidden,omitempty"`
 }
 
 // FavoritesPatch changes the caller's favorites' colour tag or name ("" takes either off).
 type FavoritesPatch struct {
 	Color *Color  `json:"color,omitempty"`
 	Name  *string `json:"name,omitempty"`
+	// Hidden: the caller's hidden groups made these (Favorites.Hidden); [] shows them all.
+	Hidden *[]string `json:"hidden,omitempty"`
 }
 
 // FavoritesNameMax is the longest name of the favorites, in characters.

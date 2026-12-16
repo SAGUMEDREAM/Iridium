@@ -10,7 +10,8 @@
 // on a row fetches its chat ahead.
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
-import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, CornerDownRight, Inbox, ChevronRight, Contact, Copy, Ellipsis, FolderOpen, ListChecks, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus, Trash2, UnfoldVertical } from "lucide-react";
+import { Archive, ArchiveRestore, RotateCw, Bookmark, BookmarkMinus, BookmarkX, Bot, Check, CheckCheck, CornerDownRight, Inbox, ChevronRight, Contact, Copy, Ellipsis, FolderOpen, ListChecks, ListCollapse, MessageSquarePlus, Moon, Pencil, Pin, PinOff, Plus, Search, Square, FolderPlus, Trash2, UnfoldVertical, Link2Off, Eye, EyeOff } from "lucide-react";
+import { personPattern } from "./who";
 import { ConfirmIcon, confirmName, confirmTitle } from "./confirmname";
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { tellSidebarW } from "./irapp";
@@ -41,7 +42,7 @@ import { jeb } from "./fun";
 import { agentName, ago, Avatar, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needOf, own, sessionStatusText, statusText, TerminalIcon, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, MENU_ROW, PopSurface } from "./ui";
 import { AppLead, AppName } from "./appkey";
 import { change, clearChannelNeed, isMaking, MAKING, moveChannel, patchSessions, wasFlip } from "./pending";
-import { clearFavorites, inOpenFavorites, isFavorite, keepFavoriteRows, keptFavoriteRow, placeFavorite, setFavorite, setFavoritesColor, setFavoritesName, useFavorites, useFavoritesColor, useFavoritesName } from "./favorites";
+import { clearFavorites, hiddenKey, setGroupHidden, useHiddenGroups, inOpenFavorites, isFavorite, keepFavoriteRows, keptFavoriteRow, placeFavorite, setFavorite, setFavoritesColor, setFavoritesName, useFavorites, useFavoritesColor, useFavoritesName } from "./favorites";
 import { listFromDevice } from "./device/first";
 import type { SideRow } from "./api/types.gen";
 import { PLACE_DRAG, SESSION_DRAG } from "./chat/refs";
@@ -168,6 +169,8 @@ function Divider({ width, setWidth }: { width: number; setWidth: (w: number) => 
 /** The favorites' key in the open-or-folded record, and the lane of their row's drop (none of its kind). */
 const FAV = "fav";
 const FAV_HEAD = "fav-head";
+/** My hidden groups' part (已隐藏, kumo #428): at the list's end, above 归档; folded at first. */
+const HIDDEN = "hidden";
 
 export function Sidebar(p: Props) {
   const machines = useMachines();
@@ -215,10 +218,15 @@ export function Sidebar(p: Props) {
   for (const [at, ss] of p.tree.hung) if (ss.some((s) => lampOf(s, viewer) === "waiting")) asked.add(at);
   const loose = p.confirms.filter((c) => !c.session || !listed.has(c.session));
   useEffect(() => setLoose(loose));
-  const last = p.tree.top.at(-1);
-  // Open, or a guest's rows given one by one (always shown).
-  const shown = (w: WsNode) => (p.expanded(w.key) || (!full && w.id === 0)) && w.rows.length > 0;
-  const lastOpen = last ? shown(last) : false;
+  // The groups I hid (kumo #428): out of the list, under 已隐藏 at its end, mine alone; others'
+  // lists unchanged.
+  const hiddenKeys = useHiddenGroups();
+  const isHidden = (w: WsNode) => w.id !== 0 && hiddenKeys.includes(hiddenKey(w.id, w.node));
+  const mainTop = p.tree.top.filter((w) => !isHidden(w));
+  const hiddenTop = p.tree.top.filter(isHidden);
+  const hiddenOpen = hiddenTop.length > 0 && p.expanded(HIDDEN);
+  const drawnTop = hiddenOpen ? [...mainTop, ...hiddenTop] : mainTop;
+  const last = drawnTop.at(-1);
   // A folder, or a group's root, with many sessions: the first few and a row for the rest (tree.ts
   // foldRest), opened by hand; only the single session open on this page stays visible under a fold.
   const everyone = useList();
@@ -347,11 +355,22 @@ export function Sidebar(p: Props) {
     sections.set(g.key, slice(g));
     children(g).forEach(collect);
   };
-  p.tree.top.forEach(collect);
+  drawnTop.forEach(collect);
+  // Rows drawn under it: open, a guest's rows given one by one, or folded with the session open
+  // here (or a "还有 N 个") left showing. The gap after it goes by this, so folding a group whose
+  // one session is open changes nothing (kumo #428).
+  const shown = (w: WsNode) => {
+    if (w.rows.length === 0) return false;
+    if (p.expanded(w.key) || (!full && w.id === 0)) return true;
+    const f = sections.get(w.key);
+    return !!f && (f.shown.length > 0 || f.rest > 0);
+  };
+  // 已隐藏 folded is the last row above 归档.
+  const lastOpen = hiddenTop.length > 0 && !hiddenOpen ? false : last ? shown(last) : false;
   const shape = [
     favShape,
     ...Array.from(sections, ([key, f]) => `${key}:${p.expanded(key)}:${f.shown.map((s) => s.id)}${f.rest ? `+${f.rest}` : f.less ? "-" : ""}`),
-    archOpen, p.tree.archived.length, archShown,
+    hiddenTop.length, hiddenOpen, archOpen, p.tree.archived.length, archShown,
   ].join("|");
   const visible = new Set(shownFavs.flatMap((x) => ("s" in x && x.s ? [x.s.id] : [])));
   for (const f of sections.values()) for (const s of f.shown) visible.add(s.id);
@@ -935,7 +954,13 @@ export function Sidebar(p: Props) {
       <div ref={list} {...listDrop()} data-keep-scroll="sidebar" onScroll={(e) => void (scrolled.current = e.currentTarget.scrollTop)} hidden={p.searching} className="relative min-h-0 flex-1 no-bar overflow-y-auto px-2 pb-3 [overflow-anchor:none]" role="tree" aria-label={t("nav.sessions")}>
         <DropLine list={list} />
         {favPart}
-        {p.tree.top.map(group)}
+        {mainTop.map(group)}
+        {hiddenTop.length > 0 && (
+          <div className={mainTop.length && shown(mainTop.at(-1)!) ? "pt-4" : "pt-1"} role="group" aria-label={t("nav.hidden")}>
+            <Row depth={0} flip={HIDDEN} head expanded={hiddenOpen} onClick={() => p.toggle(HIDDEN)} icon={<Mine><EyeOff size={15} className="text-ink-2" /></Mine>} label={<span className="text-ink-2">{t("nav.hidden")}</span>} end={<Count n={hiddenTop.length} faint />} />
+            {hiddenOpen && hiddenTop.map(group)}
+          </div>
+        )}
         {p.tree.archived.length > 0 && (
           <div className={lastOpen ? "mt-4" : "mt-1"} role="group">
             <Row depth={0} flip="archive" head expanded={p.expanded("archive")} onClick={() => p.toggle("archive")} icon={<TrashLid open={p.expanded("archive")} />} label={<span className="text-ink-2">{t("nav.archive")}</span>} end={<Count n={p.tree.archived.length} faint />} />
@@ -1356,6 +1381,21 @@ function Count({ n, faint }: { n: number; faint?: boolean }) {
 
 /** The archive's mark: lucide's trash-2 with its lid a group of its own, lifting as the archive
  *  opens (the user, 2026-11-06). motion.css "lid". */
+/** Mine alone (kumo #428): my face at the corner of a part's mark (收藏, 已隐藏), as a computer's
+ *  owner's is at its group's (machines.tsx OwnerBadge). */
+function Mine({ children }: { children: ReactNode }) {
+  const me = useMe().data;
+  const size = 9;
+  return (
+    <span className="relative grid">
+      {children}
+      <span aria-hidden className="face-o absolute grid rounded-full" style={{ right: -2, bottom: -2, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
+        {me ? <Avatar src={me.avatar} name={me.name} size={size} pattern={personPattern(me.id)} /> : <span className="g-disc rounded-full" style={{ width: size, height: size }} />}
+      </span>
+    </span>
+  );
+}
+
 function TrashLid({ open }: { open: boolean }) {
   return (
     <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" data-open={open || undefined} className="shrink-0 overflow-visible text-ink-3" aria-hidden>
@@ -1619,6 +1659,8 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
   const failed = (e: unknown) => toast(t("err.action"), { error: true, description: errText(e) });
   // The group's voice, its way in (kumo, 2026-11-16).
   const voice = useVoiceItem(id);
+  const hk = hiddenKey(id, node?.id);
+  const hidden = useHiddenGroups().includes(hk);
   // Its colour tag: directly on the group (works for unbound groups too), falling back to its folder's mark.
   const folderColors = useFolderColors();
   const color = groupColor || (root ? folderColors[root] : undefined);
@@ -1629,7 +1671,7 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
     ...(id > 0 && !node ? [voice] : []),
     // Those hung under its sessions go with them (the server's cascade): counted, not sent. The way
     // a group at another machine is no longer listed (the user, 2026-11-10).
-    ...(full && !node && sessions.length
+    ...(full && sessions.length
       ? [{ icon: <Archive size={15} />, label: t("menu.archiveHere", { n: sessions.length + hung.length }), sure: t("menu.archiveSure"), run: () => void patchSessions(sessions.map((s) => s.id), { archived: true }).then(() => toast(t("toast.archived")), failed) }]
       : []),
     // What was opened of its folded sessions, folded again (the user, 2026-11-22).
@@ -1640,6 +1682,12 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
       : []),
     ...(id > 0 && !node && !scratch && manages(me)
       ? [{ icon: <Trash2 size={15} />, label: t("group.delete"), sure: t("group.deleteSure"), run: () => void api.deleteGuild(id).catch(failed) }]
+      : []),
+    // Hidden from my own list, or shown again (kumo #428): mine alone.
+    ...(id !== 0 ? [{ icon: hidden ? <Eye size={15} /> : <EyeOff size={15} />, label: t(hidden ? "group.unhide" : "group.hide"), run: () => setGroupHidden(hk, !hidden) }] : []),
+    // Another Iridium's share, turned off there over the Link (kumo #440): gone for all here.
+    ...(id > 0 && node && full
+      ? [{ icon: <Link2Off size={15} />, label: t("group.decline"), sure: t("group.declineSure"), run: () => void api.declineGuild(node.id, id).catch(failed) }]
       : []),
   ];
   menu.current = items.length > 0 || !!tags;
@@ -1777,7 +1825,9 @@ function FavHead({ open, prepare, onToggle, first, pinned, onPin }: { open: bool
             className={cn("grid transition-colors duration-(--dur-2)", color ? "[&_svg]:[fill:color-mix(in_oklch,currentColor_24%,transparent)]" : "text-ink-2")}
             style={color ? { color: colorVar(color) } : undefined}
           >
-            <Bookmark size={15} />
+            <Mine>
+              <Bookmark size={15} />
+            </Mine>
           </span>
         }
         label={renaming ? <FavRename name={name} done={() => setRenaming(false)} /> : name}

@@ -34,7 +34,12 @@ func (s *Server) favoritesReply(w http.ResponseWriter, r *http.Request, member s
 		s.fault(w, r, err)
 		return
 	}
-	reply(w, http.StatusOK, api.Favorites{Channels: chs, Color: api.Color(c), Name: n})
+	hidden, err := s.st.HiddenGroups(member)
+	if err != nil {
+		s.fault(w, r, err)
+		return
+	}
+	reply(w, http.StatusOK, api.Favorites{Channels: chs, Color: api.Color(c), Name: n, Hidden: hidden})
 }
 
 // favoritesPatch tags the caller's favorites' folder with a colour, or takes it off.
@@ -63,6 +68,26 @@ func (s *Server) favoritesPatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.st.SetFavoritesName(member, name); err != nil {
+			s.fault(w, r, err)
+			return
+		}
+		s.hub.Set("favorites", s.favoritesSeq.Add(1))
+	}
+	if req.Hidden != nil {
+		if len(*req.Hidden) > store.MaxHidden {
+			refuse(w, http.StatusBadRequest, "bad_request", fmt.Sprintf("hidden: at most %d", store.MaxHidden))
+			return
+		}
+		gs := make([]string, 0, len(*req.Hidden))
+		for _, g := range *req.Hidden {
+			g = strings.TrimSpace(g)
+			if g == "" || len(g) > 200 {
+				refuse(w, http.StatusBadRequest, "bad_request", "hidden: group ids")
+				return
+			}
+			gs = append(gs, g)
+		}
+		if err := s.st.SetHiddenGroups(member, gs); err != nil {
 			s.fault(w, r, err)
 			return
 		}

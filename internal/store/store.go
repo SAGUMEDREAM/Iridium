@@ -719,6 +719,9 @@ var schema = []string{
 	// 100: allow multiple logical groups to share the same working directory (kumo, 2026-12-16).
 	`DROP INDEX IF EXISTS workspace_folder;
     CREATE INDEX workspace_folder ON workspaces(path) WHERE path <> '';`,
+	// 101: the groups each member hid from its own list (favorites.go; kumo #428, 2026-12-16):
+	// "<id>" of this one's, "<node>/<id>" of another Iridium's.
+	`CREATE TABLE IF NOT EXISTS hidden_groups (member TEXT NOT NULL, guild TEXT NOT NULL, PRIMARY KEY (member, guild));`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

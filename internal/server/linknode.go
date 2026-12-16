@@ -26,6 +26,7 @@ import (
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -103,6 +104,50 @@ func (s *Server) nodeAvatarGet(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.nodeAvatar(w, r, app, src)
+}
+
+// nodeDecline is POST internal/nodes/{node}/guilds/{guild}/decline: group guild (its ID there)
+// that Iridium shares with this one, shared no more: that Iridium takes it out of its Link's
+// share (sessions.Peer Decline; kumo #440, 2026-12-16). One who reads that group here asks it.
+func (s *Server) nodeDecline(w http.ResponseWriter, r *http.Request) {
+	// Its share to this whole Iridium: one of this one's not a guest (hasAll), never another's
+	// passing by.
+	c := callerOf(r)
+	if !s.hasAll(c) || s.isLinkCaller(c) || s.viaLink(c) || s.calledAt(c) != "" {
+		s.forbid(w, r, errSharedGuest)
+		return
+	}
+	app, err := s.nodeRef(r.PathValue("node"))
+	if err == nil && app == "" {
+		err = errNoNode
+	}
+	if placeError(w, err) {
+		return
+	}
+	gid, err := strconv.ParseInt(r.PathValue("guild"), 10, 64)
+	if err != nil || gid <= 0 {
+		refuse(w, http.StatusBadRequest, "bad_request", "guild: not a group's ID")
+		return
+	}
+	if !s.seesRemote(c, app, satori.Audience{Guild: s.cachedGuild(app, gid)}) {
+		refuse(w, http.StatusNotFound, "not_found", "no such group shared here")
+		return
+	}
+	rm := s.far.Remote(app)
+	if !rm.Online() {
+		placeError(w, fmt.Errorf("%w: %s", errOffline, s.nodeName(app)))
+		return
+	}
+	if err := rm.Decline(r.Context(), gid); err != nil {
+		if errors.Is(err, sessions.ErrOlder) {
+			refuse(w, http.StatusConflict, "older", s.nodeName(app)+" is of an older version, which takes no decline")
+			return
+		}
+		s.error(w, r, err)
+		return
+	}
+	s.logf("server: %s declined group %d of %s", c.Name, gid, s.nodeName(app))
+	reply(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // nodeAvatar serves face src of Iridium app, the caller let already.

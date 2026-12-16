@@ -82,3 +82,40 @@ func (s *Store) SetFavoritesName(member, name string) error {
 	_, err := s.db.Exec(`INSERT INTO favorite_names (member, name) VALUES (?, ?) ON CONFLICT (member) DO UPDATE SET name = excluded.name`, member, name)
 	return err
 }
+
+// MaxHidden is the most groups one member hides.
+const MaxHidden = 500
+
+// HiddenGroups are the groups member hid from its own list (kumo #428): "<id>", or "<node>/<id>"
+// of another Iridium's; theirs alone.
+func (s *Store) HiddenGroups(member string) ([]string, error) {
+	rows, err := s.db.Query(`SELECT guild FROM hidden_groups WHERE member = ? ORDER BY guild`, member)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var g string
+		if err := rows.Scan(&g); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+// SetHiddenGroups makes member's hidden groups gs; none shows them all again.
+func (s *Store) SetHiddenGroups(member string, gs []string) error {
+	return s.Tx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM hidden_groups WHERE member = ?`, member); err != nil {
+			return err
+		}
+		for _, g := range gs {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO hidden_groups (member, guild) VALUES (?, ?)`, member, g); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

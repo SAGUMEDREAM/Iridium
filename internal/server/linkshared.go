@@ -1,10 +1,12 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/relay"
@@ -118,4 +120,36 @@ func sharedLines(ms []sharedLine) string {
 		fmt.Fprintf(&b, "#%d %s: %s\n", m.Seq, m.Who, m.Text)
 	}
 	return b.String()
+}
+
+// Decline: B takes no more of group g (kumo #440, 2026-12-16: B turns off A's share of it over
+// the Link, not only out of its own sight). Taken out of the groups this link shares, as its
+// Admin's PATCH would; a link sharing every group gives every one but g from now on.
+func (p linkPeer) Decline(ctx context.Context, g int64) error {
+	l := p.now()
+	if p.s.links == nil || !l.On {
+		return nil
+	}
+	var gs []int64
+	if l.All {
+		ws, err := p.s.st.Workspaces()
+		if err != nil {
+			return err
+		}
+		for _, w := range ws {
+			gs = append(gs, w.ID)
+		}
+	} else {
+		gs = slices.Clone(l.Groups)
+	}
+	if !slices.Contains(gs, g) {
+		return nil
+	}
+	gs = slices.DeleteFunc(gs, func(x int64) bool { return x == g })
+	if err := p.s.links.SetScope(l.ID, api.ServerLinkPatch{Groups: &gs}); err != nil {
+		return err
+	}
+	p.s.accessUpdated("link:"+l.ID, "")
+	p.s.logf("server: link %s declined group %d: shared no more", l.ID, g)
+	return nil
 }

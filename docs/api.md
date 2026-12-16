@@ -402,6 +402,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 |---|---|---|
 | `PATCH /v1/internal/serverlinks/{id}` | `ServerLinkPatch {groups?}` → `ServerLink` | 改这条 Link 共享给对方的文件夹组（`[]` 是不共享）；没有的组 400，没有这条 Link 422 `no_such_link`。建 Link（`POST …/serverlinks`）、允许对方的配对（`POST …/needs/{id}`）时也可带 `groups` |
 | `GET /v1/internal/nodes/{node}/avatar?src=<路径>&v=<版本>` | → 图 | 那个 Iridium 用它自己的路径给的头像，经 Link 取、存在这台；远端的用户、频道里的头像已改写成这个地址 |
+| `POST /v1/internal/nodes/{node}/guilds/{guild}/decline` | → `{ok}` | 不接受此共享：经 Link 请那个 Iridium 把组 `guild`（它那边的 ID）从这条 Link 的共享里去掉（`docs/link.md`“不接受此共享”） |
 
 对方共享的频道就是 Satori 里 `channel_id` 为 `<node>/<id>` 的频道（`docs/link.md`“重新设计”）：读、说、表情、成员都用 Satori；消息里的文件 `ir:<node>/<id>` 在 `GET /v1/internal/sessions/{<node>/<频道>}/files/{<node>/<id>}`（`/` 写 `%2F`）。主机、非访客的网页登录，和它们回合里的 agent 能用；访客、应用、访客回合里的 agent 403。对方的人和 agent 同对方的非访客成员（见 `docs/link.md`“Link 互信”）：别人的话也能撤回、别人的表情也能删、`reaction.clear` 都行；改话同本地，只改自己的。
 

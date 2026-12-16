@@ -3354,6 +3354,11 @@ export interface Favorites {
    * Name: what the caller named its favorites (PATCH); none: the page's own (收藏).
    */
   name?: string;
+  /**
+   * Hidden: the groups the caller hid from its own list (PATCH; kumo #428), drawn in 已隐藏:
+   * "<id>" of this Iridium's, "<node>/<id>" of another's. Others' lists unchanged.
+   */
+  hidden?: string[];
 }
 /**
  * FavoritesPatch changes the caller's favorites' colour tag or name ("" takes either off).
@@ -3361,6 +3366,10 @@ export interface Favorites {
 export interface FavoritesPatch {
   color?: Color;
   name?: string;
+  /**
+   * Hidden: the caller's hidden groups made these (Favorites.Hidden); [] shows them all.
+   */
+  hidden?: string[];
 }
 /**
  * FavoritesNameMax is the longest name of the favorites, in characters.

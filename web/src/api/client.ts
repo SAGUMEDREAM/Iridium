@@ -607,6 +607,9 @@ export const api = {
   },
   /** A folder group renamed, moved among the groups (position, 0 first), or taken apart at its
    *  folder (split: its subfolders groups of their own). */
+  /** A group another Iridium shares with this one (its ID there), shared no more: that one takes it
+   *  out of its Link's share (docs/link.md "不接受此共享"). */
+  declineGuild: (node: string, id: number) => write<{ ok: boolean }>("POST", `/v1/internal/nodes/${encodeURIComponent(node)}/guilds/${id}/decline`),
   deleteGuild: (id: number) => write<{ ok: boolean }>("DELETE", `/v1/internal/guilds/${id}`),
   patchGuild: (id: number, p: GuildPatch) => writeAgain<{ ok: boolean }>("PATCH", `/v1/internal/guilds/${id}`, p),
   guildAvatar: (id: number, image: Blob | null) => write<{ ok: boolean }>(image ? "PUT" : "DELETE", "/v1/internal/guilds/" + id + "/avatar", image ?? undefined),

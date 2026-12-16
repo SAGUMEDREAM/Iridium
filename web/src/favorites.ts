@@ -163,6 +163,22 @@ export const setFavoritesColor = (c: Color | "") => patchFavorites({ color: c as
 /** Names my favorites ("" gives them the page's own name back). */
 export const setFavoritesName = (name: string) => patchFavorites({ name }, { name: name.trim() || undefined });
 
+const NO_HIDDEN: string[] = [];
+
+/** The groups I hid from my list (kumo #428), by hiddenKey: drawn under 已隐藏, mine alone. */
+export const useHiddenGroups = (): string[] => useQuery(favQ, queryClient).data?.hidden ?? NO_HIDDEN;
+
+/** A group's key in my hidden list: "<id>" of this Iridium's, "<node>/<id>" of another's. */
+export const hiddenKey = (id: number, node?: string) => (node ? `${node}/${id}` : String(id));
+
+/** A group hidden from my list (on), or shown again. */
+export function setGroupHidden(key: string, on: boolean) {
+  const was = queryClient.getQueryData<Favorites>(KEY)?.hidden ?? NO_HIDDEN;
+  if (on === was.includes(key)) return;
+  const hidden = on ? [...was, key] : was.filter((x) => x !== key);
+  patchFavorites({ hidden }, { hidden });
+}
+
 /** Every favourite taken off at once (全部取消收藏): the block goes. */
 export const clearFavorites = () => put([]);
 

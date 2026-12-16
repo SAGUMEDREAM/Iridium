@@ -202,10 +202,10 @@ function useExpanded(ws: Workspace[] | null | undefined) {
   // "more:<key>" was once here too, all of a folder's rest opened at once: no longer read.
   const [over, setOver] = useState(() => Object.fromEntries(Object.entries(keptRecord<boolean>("expanded")).filter(([k]) => !k.startsWith("more:"))));
   const [opened, setOpened] = useState(() => keptRecord<number>("more"));
-  // Open unless folded, but the archive and the scratch folders' groups (临时; kumo, 2026-12-03):
-  // they wait to be opened.
+  // Open unless folded, but the archive, my hidden groups (已隐藏, kumo #428) and the scratch
+  // folders' groups (临时; kumo, 2026-12-03): they wait to be opened.
   const scratch = scratchKeys(ws);
-  const shut = (k: string) => k === "archive" || scratch.has(k);
+  const shut = (k: string) => k === "archive" || k === "hidden" || scratch.has(k);
   const expanded = (k: string) => over[k] ?? !shut(k);
   const toggle = (k: string) =>
     setOver((o) => {

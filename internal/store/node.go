@@ -202,6 +202,7 @@ var idCols = []struct {
 	{"favorites", "member", false},
 	{"favorite_names", "member", false},
 	{"favorite_colors", "member", false},
+	{"hidden_groups", "member", false},
 	{"role_uses", "login", false},
 	{"inputs", "terminal", false}, // a bot's with its login apart: botInputs
 	{"inputs", "payer", true},

@@ -878,6 +878,11 @@ func (r *Remote) PeerUsage(ctx context.Context, ask UsageAsk) (u api.Usage, err 
 	return
 }
 
+// Decline asks that Iridium to share group (an ID there) with this one no more.
+func (r *Remote) Decline(ctx context.Context, group int64) error {
+	return r.call(ctx, "Decline", nil, group)
+}
+
 // PeerQuota reads the quota this peer shares, using the same clock as its usage buckets.
 func (r *Remote) PeerQuota(ctx context.Context, offset int) (q api.Quota, err error) {
 	err = r.call(ctx, "PeerQuota", []any{&q}, offset)

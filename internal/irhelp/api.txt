@@ -272,6 +272,7 @@ PUT internal/exec/name {name} -> {name}  a computer renames itself here, by its 
 
 # shared
 GET internal/nodes/{node}/avatar?src - -> image  a face another Iridium (node: its name, an old name or its app id) names by a path of its own (src, as its users' avatar was; channel.list, message.list and their events give them already as this address): read there, kept here; not connected, the one kept. Not for guests
+POST internal/nodes/{node}/guilds/{guild}/decline - -> {ok}  group guild (its id there) that Iridium shares with this one, shared no more: that one takes it out of its Link's share. Not for guests
   Another Iridium's channels (it shares folder groups with this one, and links back): Satori with channel_id, guild_id "<node>/<id>" (node: its app ID here), read and spoken in as you (your own name and platform), its users "<node>/<id>" (_data.node), listed after this one's in channel.list and guild.list (_data.node; _data.offline: as last known, that one not connected). Not for guests. Only your own words and reactions changed or taken off there.
   Held to what you read: with more than 10 messages there you have not read (people's words and agents' replies, not an agent's lines on its way; message.list reads them), or one naming you, message.create is refused 409 behind with them in its message (read then).
   Its files (ir:<node>/<id> in its words): GET internal/sessions/{<node>/<channel>}/files/{<node>/<id>} (and /thumb, /info), "/" written %2F, as that one gives them.

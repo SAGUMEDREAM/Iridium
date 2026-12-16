@@ -267,61 +267,62 @@ var accessTable = map[string]accessRow{
 	"PUT internal/apps/{id}/owner":              {who: "HMDS", body: `{"clear":true}`},
 	"PUT internal/apps/{id}/sync":               {who: "HMS", body: `{"on":false}`, id: "$PEER"}, // Sync updates follow POST internal/update (Admin[Bash]).
 
-	"POST internal/apps":                              {who: "HMDSA", body: `{"name":""}`}, // an agent: a need
-	"POST internal/apps/{id}/token":                   {who: "HMDSA"},
-	"DELETE internal/apps/{id}":                       {who: "HMDS"},
-	"DELETE internal/apps/{id}/logins/{login}":        {who: "HMDS"},
-	"GET internal/apps/{id}/logins/{login}/avatar":    {who: "HMDSGNAPLKR", nf: true},
-	"PUT internal/apps/{id}/logins/{login}/avatar":    {who: "HMDS"},
-	"DELETE internal/apps/{id}/logins/{login}/avatar": {who: "HMDS"},
-	"PUT internal/me/logins/{login}/avatar":           {who: "PLKR"},
-	"PUT internal/me/logins/{login}/profile":          {who: "PLKR"},
-	"POST internal/pair/back":                         {who: "LKR"},
-	"GET internal/apps":                               {who: "HMDSGNAPLKR"},
-	"GET internal/nodes":                              {who: "HMDSGNAPLKR"},
-	"GET internal/usage":                              {who: "HMDSGNAPLKR"},
-	"GET internal/home":                               {who: "HMDSGNAPLKR"},
-	"POST internal/quota/refresh":                     {who: "HMDS", body: `{"agent":"pi"}`},
-	"POST internal/usage/reassign":                    {who: "HMDS", body: `{"from":["gone"],"to":"$KUMO"}`},
-	"GET internal/quota":                              {who: "HMDS"},
-	"GET internal/sessions/{id}/quota":                {who: "HMDSGALK", nf: true, agents: "DGALK"},
-	"POST internal/invites":                           {who: "HMDS"}, // a new login; {login} its own: every login in person (TestIssueOwnLink)
-	"GET internal/needs":                              {who: "HMDSGNPLKR"},
-	"GET internal/needs/{id}":                         {who: "HMDSA"},
-	"POST internal/needs/{id}":                        {who: "HMDS", body: `{"allow":false}`},
-	"POST internal/pair":                              {who: "HMDSGNAPLKR", body: `{"name":""}`}, // always open (kumo, 2026-12-02): past the guards, a bad name
-	"GET internal/pair/{request}":                     {who: "HMDSGNAPLKR"},
-	"GET internal/storage":                            {who: "HMS"},
-	"POST internal/storage":                           {who: "HMS"},
-	"GET internal/harness":                            {who: "HMS", skip: true},
-	"POST internal/harness":                           {who: "HMS"},
-	"GET internal/settings":                           {who: "HMS"},
-	"PUT internal/settings":                           {who: "HMS", skip: true},
-	"GET internal/utils/names":                        {who: "HMDSL"},
-	"POST internal/utils/names":                       {who: "HMDSL", body: `{"names":["TestPoolName"]}`},
-	"DELETE internal/utils/names":                     {who: "HMDSL", body: `{"names":["TestPoolName"]}`},
-	"GET internal/public":                             {who: "HMS"},                                                     // the host's Master and Admin[Bash], from anywhere
-	"PUT internal/public":                             {who: "HMS", skip: true},                                         // as POST public/flow; off ("") as DELETE
-	"DELETE internal/public":                          {who: "H"},                                                       // Admin[Bash], not through the public address (M and S come by it here); no flow here: 409 past the guard
-	"POST internal/public/flow":                       {who: "HMS", body: `{"method":"url","url":"https://x.example"}`}, // no flow here: 409 past the guard
-	"POST internal/public/flow/answer":                {who: "HMS", body: `{"host":"x"}`},
-	"POST internal/public/flow/retry":                 {who: "HMS"},
-	"POST internal/public/tunnel":                     {who: "HMS"}, // no tunnel here: 409
-	"POST internal/public/local":                      {who: "H"},   // this machine's cookie: the socket in person, never over the network
-	"GET internal/serverlinks":                        {who: "HMDS"},
-	"POST internal/serverlinks":                       {who: "HMS"}, // a person with bash in person: past the guard, a 400 for no url
-	"DELETE internal/serverlinks/{id}":                {who: "HMS"}, // a 422 of its own: none there
-	"POST internal/serverlinks/{id}/pair":             {who: "HMS"}, // a 422 of its own: none there
-	"PATCH internal/serverlinks/{id}":                 {who: "HMS"}, // a 422 of its own: none there
-	"GET internal/update":                             {who: "HMDSGNAPLKR"},
-	"GET internal/changelog":                          {who: "HMDSGNAPLKR"},
-	"POST internal/update/check":                      {who: "HMS", skip: true},
-	"POST internal/update":                            {who: "HMS", skip: true},
-	"POST internal/link/update":                       {body: `{"version":"v1.2.3"}`}, // L names a login; the bare Link token is tested by TestSyncUpdateNotice
-	"GET internal/face":                               {who: "HMDSGNAPLKR", nf: true},
-	"GET internal/nodes/{node}/avatar":                {who: "HMDSLKR", nf: true}, // no such node: a 422 of its own; another Iridium's person too: a face of a node this one links, its + of a channel here lists it (rule one)
-	"PUT internal/face":                               {who: "HMDS"},
-	"DELETE internal/face":                            {who: "HMDS"},
+	"POST internal/apps":                                {who: "HMDSA", body: `{"name":""}`}, // an agent: a need
+	"POST internal/apps/{id}/token":                     {who: "HMDSA"},
+	"DELETE internal/apps/{id}":                         {who: "HMDS"},
+	"DELETE internal/apps/{id}/logins/{login}":          {who: "HMDS"},
+	"GET internal/apps/{id}/logins/{login}/avatar":      {who: "HMDSGNAPLKR", nf: true},
+	"PUT internal/apps/{id}/logins/{login}/avatar":      {who: "HMDS"},
+	"DELETE internal/apps/{id}/logins/{login}/avatar":   {who: "HMDS"},
+	"PUT internal/me/logins/{login}/avatar":             {who: "PLKR"},
+	"PUT internal/me/logins/{login}/profile":            {who: "PLKR"},
+	"POST internal/pair/back":                           {who: "LKR"},
+	"GET internal/apps":                                 {who: "HMDSGNAPLKR"},
+	"GET internal/nodes":                                {who: "HMDSGNAPLKR"},
+	"GET internal/usage":                                {who: "HMDSGNAPLKR"},
+	"GET internal/home":                                 {who: "HMDSGNAPLKR"},
+	"POST internal/quota/refresh":                       {who: "HMDS", body: `{"agent":"pi"}`},
+	"POST internal/usage/reassign":                      {who: "HMDS", body: `{"from":["gone"],"to":"$KUMO"}`},
+	"GET internal/quota":                                {who: "HMDS"},
+	"GET internal/sessions/{id}/quota":                  {who: "HMDSGALK", nf: true, agents: "DGALK"},
+	"POST internal/invites":                             {who: "HMDS"}, // a new login; {login} its own: every login in person (TestIssueOwnLink)
+	"GET internal/needs":                                {who: "HMDSGNPLKR"},
+	"GET internal/needs/{id}":                           {who: "HMDSA"},
+	"POST internal/needs/{id}":                          {who: "HMDS", body: `{"allow":false}`},
+	"POST internal/pair":                                {who: "HMDSGNAPLKR", body: `{"name":""}`}, // always open (kumo, 2026-12-02): past the guards, a bad name
+	"GET internal/pair/{request}":                       {who: "HMDSGNAPLKR"},
+	"GET internal/storage":                              {who: "HMS"},
+	"POST internal/storage":                             {who: "HMS"},
+	"GET internal/harness":                              {who: "HMS", skip: true},
+	"POST internal/harness":                             {who: "HMS"},
+	"GET internal/settings":                             {who: "HMS"},
+	"PUT internal/settings":                             {who: "HMS", skip: true},
+	"GET internal/utils/names":                          {who: "HMDSL"},
+	"POST internal/utils/names":                         {who: "HMDSL", body: `{"names":["TestPoolName"]}`},
+	"DELETE internal/utils/names":                       {who: "HMDSL", body: `{"names":["TestPoolName"]}`},
+	"GET internal/public":                               {who: "HMS"},                                                     // the host's Master and Admin[Bash], from anywhere
+	"PUT internal/public":                               {who: "HMS", skip: true},                                         // as POST public/flow; off ("") as DELETE
+	"DELETE internal/public":                            {who: "H"},                                                       // Admin[Bash], not through the public address (M and S come by it here); no flow here: 409 past the guard
+	"POST internal/public/flow":                         {who: "HMS", body: `{"method":"url","url":"https://x.example"}`}, // no flow here: 409 past the guard
+	"POST internal/public/flow/answer":                  {who: "HMS", body: `{"host":"x"}`},
+	"POST internal/public/flow/retry":                   {who: "HMS"},
+	"POST internal/public/tunnel":                       {who: "HMS"}, // no tunnel here: 409
+	"POST internal/public/local":                        {who: "H"},   // this machine's cookie: the socket in person, never over the network
+	"GET internal/serverlinks":                          {who: "HMDS"},
+	"POST internal/serverlinks":                         {who: "HMS"}, // a person with bash in person: past the guard, a 400 for no url
+	"DELETE internal/serverlinks/{id}":                  {who: "HMS"}, // a 422 of its own: none there
+	"POST internal/serverlinks/{id}/pair":               {who: "HMS"}, // a 422 of its own: none there
+	"PATCH internal/serverlinks/{id}":                   {who: "HMS"}, // a 422 of its own: none there
+	"GET internal/update":                               {who: "HMDSGNAPLKR"},
+	"GET internal/changelog":                            {who: "HMDSGNAPLKR"},
+	"POST internal/update/check":                        {who: "HMS", skip: true},
+	"POST internal/update":                              {who: "HMS", skip: true},
+	"POST internal/link/update":                         {body: `{"version":"v1.2.3"}`}, // L names a login; the bare Link token is tested by TestSyncUpdateNotice
+	"GET internal/face":                                 {who: "HMDSGNAPLKR", nf: true},
+	"GET internal/nodes/{node}/avatar":                  {who: "HMDSLKR", nf: true}, // no such node: a 422 of its own; another Iridium's person too: a face of a node this one links, its + of a channel here lists it (rule one)
+	"POST internal/nodes/{node}/guilds/{guild}/decline": {who: "HMDS", nf: true},    // no such node: a 422 of its own
+	"PUT internal/face":                                 {who: "HMDS"},
+	"DELETE internal/face":                              {who: "HMDS"},
 
 	// Passkeys are bound by the login itself in person.
 	"GET internal/apps/{app}/logins/{login}/passkeys":                  {who: "HMDSGN", own: true},
