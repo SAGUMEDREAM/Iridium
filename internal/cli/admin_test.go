@@ -166,8 +166,8 @@ func TestAdmin(t *testing.T) {
 
 	// Invites need a public origin; then a person gets the link and an agent does not: its asks a
 	// person, and --wait hears only how it went.
-	if code, _, errs := apiAs(agent, "POST", "internal/invites", "name=pad"); code != 1 || !strings.Contains(errs, "public origin") {
-		t.Fatalf("invite without an origin: %d %q", code, errs)
+	if code, _, errs := apiAs(agent, "POST", "internal/invites", "name=pad"); code != 1 || !strings.Contains(errs, "ir public") {
+		t.Fatalf("invite without external access: %d %q", code, errs)
 	}
 	if _, err := person.call("PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil); err != nil {
 		t.Fatal(err)
@@ -251,7 +251,7 @@ func TestAdmin(t *testing.T) {
 	// also gets this machine's one-time link; an agent's not.
 	for _, e := range []adminEnv{agent, func() adminEnv { p := person; p.tty = false; return p }()} {
 		code, out, _ := runAs(e, "public")
-		if code != 0 || !strings.Contains(out, "地址  https://ir.example.com") {
+		if code != 0 || !strings.Contains(out, "地址      https://ir.example.com") {
 			t.Fatalf("public's state without a terminal: %d %q", code, out)
 		}
 		if strings.Contains(out, "/_ir/local?code=") == e.agent {

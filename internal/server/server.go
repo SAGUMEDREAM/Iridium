@@ -131,6 +131,8 @@ type Server struct {
 	Tunnel *public.Tunnel
 	// Flow turns the public address on (internal/public); nil: not here.
 	Flow *public.Flow
+	// front is the live TCP/unix server passed to ServeOn, used for live listen rebinds.
+	front atomic.Pointer[Front]
 	// Joins is this computer as a computer of other Iridiums (joined.go); nil: it joins none.
 	Joins Joins
 	// Prices, if set, prices the usage the agents gave no cost (GET /v1/internal/usage).
@@ -366,10 +368,10 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	go s.loadLoop(lctx)
 	s.wireNeeds()
 	s.upgrade(gatedUpgrades)
-	web, err := s.newWeb(cfg.Public.Origin)
+	web, err := s.newWeb(cfg.Public.IsEnabled(), cfg.Public.Origin)
 	if err != nil {
 		s.initErr = err
-		web, _ = s.newWeb("")
+		web, _ = s.newWeb(false, "")
 	}
 	s.w.Store(web)
 	s.upgrade(webUpgrades)
@@ -538,6 +540,7 @@ func (s *Server) ServeOn(ctx context.Context, f *Front) error {
 	if s.initErr != nil {
 		return s.initErr
 	}
+	s.front.Store(f)
 	state := s.listenConfig().StatePath()
 	if ws := remote.LocalExecWSURL(f.Addr().String()); ws != "" && state != "" {
 		if a, lerr := remote.WriteLocalExec(state, ws); lerr == nil {

@@ -2,6 +2,9 @@ package server
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -86,6 +89,10 @@ func (t loggedIn) RoundTrip(r *http.Request) (*http.Response, error) {
 		r.Header.Set(HeaderLocalLogin, toks[0])
 	} else {
 		r.AddCookie(&http.Cookie{Name: webapp.LocalLoginCookie, Value: toks[1]})
+		// This machine's page has had the local window's cookie since external access was off.
+		if b, err := os.ReadFile(filepath.Join(t.state, "local-window")); err == nil {
+			r.AddCookie(&http.Cookie{Name: webapp.LocalCookie, Value: strings.TrimSpace(string(b))})
+		}
 	}
 	return t.rt.RoundTrip(r)
 }

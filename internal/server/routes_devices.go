@@ -24,7 +24,7 @@ import (
 )
 
 func (s *Server) deviceRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/internal/apps/{app}/logins/{login}/devices", s.passkeyLogin(s.listDevices))
+	mux.HandleFunc("GET /v1/internal/apps/{app}/logins/{login}/devices", s.passkeyLoginRead(s.listDevices))
 	mux.HandleFunc("DELETE /v1/internal/apps/{app}/logins/{login}/devices/{device}", s.passkeyLogin(s.lockDevice))
 	mux.HandleFunc("POST /v1/internal/apps/{app}/logins/{login}/devices/{device}/unlock", s.managing(s.unlockDevice))
 	mux.HandleFunc("POST /v1/internal/apps/{app}/logins/{login}/authenticator", s.binding(s.beginAuthenticator))

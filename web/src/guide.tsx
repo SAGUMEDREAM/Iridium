@@ -200,6 +200,14 @@ export function GuidePage({
             "在对方 Iridium 的「设置 › 请求」中核对配对码并批准，同时勾选对方回享的资源，双方即完成互联。",
           ],
         },
+        {
+          title: "外部访问",
+          steps: [
+            "「设置 › Iridium › 公网访问」打开「启用外部访问」，或运行 ir public on：外部浏览器用签发链接登录，HTTP、HTTPS、IP、域名均可。",
+            "本机穿透或反代（Cloudflare Tunnel、本机 frpc、Nginx）：监听保持 127.0.0.1。公网 IP、局域网直连：切到「所有网卡 (0.0.0.0)」。",
+            "没有公网 IP：Cloudflare Tunnel 建 HTTPS 隧道。地址为 HTTPS 域名时可绑定通行密钥。",
+          ],
+        },
       ]
     : [
         {
@@ -216,6 +224,14 @@ export function GuidePage({
             "Open Settings › Link › New Link, enter the peer URL, and keep Two-way link (Recommended) selected.",
             "Choose which local agents and groups to share, then create the Link to generate a pairing code or link.",
             "Approve the request under the peer's Settings › Requests and pick reciprocal resources to complete pairing.",
+          ],
+        },
+        {
+          title: "External access",
+          steps: [
+            "Turn on External access under Settings › Iridium › Public access, or run ir public on: outside browsers sign in with issued links, over HTTP or HTTPS, by IP or domain.",
+            "Local tunnels and proxies (Cloudflare Tunnel, local frpc, Nginx): keep listening on 127.0.0.1. A public IP or LAN: switch to All interfaces (0.0.0.0).",
+            "No public IP: Cloudflare Tunnel gives an HTTPS address. With an HTTPS domain, passkeys can be bound.",
           ],
         },
       ];

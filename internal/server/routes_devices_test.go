@@ -165,4 +165,11 @@ func TestDevicesAndBind(t *testing.T) {
 	if code := second.do("POST", "/v1/internal/apps/"+l.s.self+"/logins/pad/devices/"+first.ID+"/unlock", nil, nil); code != 403 {
 		t.Fatalf("unlock by itself: %d", code)
 	}
+
+	// Read-only passkey/device metadata queries allow an agent acting in a manager's turn, while
+	// destructive write routes still block agents.
+	l.want(200, "agent", "GET", "/v1/internal/apps/"+l.s.self+"/logins/pad/passkeys", nil, nil)
+	l.want(200, "agent", "GET", "/v1/internal/apps/"+l.s.self+"/logins/pad/devices", nil, nil)
+	l.want(403, "agent", "DELETE", "/v1/internal/apps/"+l.s.self+"/logins/pad/devices/"+first.ID, nil, nil)
+	l.want(403, "agent", "DELETE", "/v1/internal/apps/"+l.s.self+"/logins/pad/authenticator", nil, nil)
 }

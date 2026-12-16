@@ -11,40 +11,77 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 )
 
-// publicCmd is ir public (docs/public.md "命令行"), a front of the daemon's steps (public.Flow),
-// the same the web page shows:
+// publicCmd is ir public (docs/public.md "命令行"):
 //
-//	ir public                          on: the address, how, the state; off: asks how, then goes
-//	ir public cloudflare [--host <h>]  through a Cloudflare tunnel (--host: the address wanted)
-//	ir public url <address>            one's own address (a reverse proxy, Tailscale Funnel …)
-//	ir public off
+//	ir public                          show status; when off, ask how to enable
+//	ir public on [--origin <url>] [--listen-all]
+//	                                   enable external access (issued-link login) directly
+//	ir public listen <local|all>       switch TCP listen between 127.0.0.1 and 0.0.0.0 live
+//	ir public url <address>            enable external access with an explicit http/https origin
+//	ir public cloudflare [--host <h>]  optional Cloudflare Tunnel add-on (keeps 127.0.0.1)
+//	ir public off                      disable external access (and remove Cloudflare tunnel if any)
 //
 // Looking is anyone's; turning it on or off a person's, at a terminal.
 func publicCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
-	var req *api.StartPublic
+	var flowReq *api.StartPublic
+	var setReq *api.SetPublic
+	keepOrigin := false // ir public on without --origin: the address there stays
 	off := false
 	switch {
 	case len(args) == 0:
 	case len(args) == 1 && args[0] == "off":
 		off = true
+	case args[0] == "on":
+		on := true
+		r := api.SetPublic{Enabled: &on}
+		keepOrigin = true
+		for i := 1; i < len(args); i++ {
+			switch args[i] {
+			case "--listen-all", "-listen-all":
+				all := true
+				r.ListenAll = &all
+			case "--origin", "-origin":
+				if i+1 >= len(args) {
+					fmt.Fprintln(stderr, "用法：ir public on [--origin <地址>] [--listen-all]")
+					return 2
+				}
+				i++
+				r.Origin, keepOrigin = args[i], false
+			default:
+				fmt.Fprintln(stderr, "用法：ir public on [--origin <地址>] [--listen-all]")
+				return 2
+			}
+		}
+		setReq = &r
+	case args[0] == "listen" && len(args) == 2 && (args[1] == "local" || args[1] == "all" || args[1] == "127.0.0.1" || args[1] == "0.0.0.0"):
+		all := args[1] == "all" || args[1] == "0.0.0.0"
+		setReq = &api.SetPublic{ListenAll: &all}
 	case len(args) == 2 && (args[0] == "--host" || args[0] == "-host"): // iridium install -public
-		req = &api.StartPublic{Method: "cloudflare", Host: args[1]}
+		flowReq = &api.StartPublic{Method: "cloudflare", Host: args[1]}
 	case args[0] == "cloudflare" && len(args) == 1:
-		req = &api.StartPublic{Method: "cloudflare"}
+		flowReq = &api.StartPublic{Method: "cloudflare"}
 	case args[0] == "cloudflare" && len(args) == 3 && (args[1] == "--host" || args[1] == "-host"):
-		req = &api.StartPublic{Method: "cloudflare", Host: args[2]}
+		flowReq = &api.StartPublic{Method: "cloudflare", Host: args[2]}
 	case args[0] == "url" && len(args) == 2:
-		req = &api.StartPublic{Method: "url", URL: args[1]}
+		on := true
+		raw := strings.TrimSpace(args[1])
+		if !strings.Contains(raw, "://") {
+			raw = "https://" + raw
+		}
+		setReq = &api.SetPublic{Enabled: &on, Origin: raw}
 	default:
-		fmt.Fprintln(stderr, "用法：ir public | ir public cloudflare [--host <地址>] | ir public url <地址> | ir public off")
+		fmt.Fprintln(stderr, "用法：ir public | ir public on [--origin <地址>] [--listen-all] | ir public listen <local|all> | ir public url <地址> | ir public cloudflare [--host <地址>] | ir public off")
 		return 2
 	}
 	var st api.PublicState
 	if _, err := e.call("GET", "/v1/internal/public", nil, &st); err != nil {
 		return failed(stderr, "public", err)
 	}
+	if keepOrigin {
+		setReq.Origin = st.Origin
+	}
 	person := e.tty && !e.agent
-	if len(args) == 0 && st.Origin != "" {
+	if len(args) == 0 && st.Enabled {
 		printPublic(stdout, st)
 		// This machine's browser: a link of its own, once, for a while (docs/public.md "本机窗口").
 		var lw api.LocalWindow
@@ -56,19 +93,34 @@ func publicCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if !person {
-		fmt.Fprintln(stderr, "公网访问：关。开启、关闭由本人在终端里跑 ir public，agent 不能代跑。")
+		printPublic(stderr, st)
+		fmt.Fprintln(stderr, "开启、关闭由本人在终端里跑 ir public，agent 不能代跑。")
 		return 2
 	}
 	in := bufio.NewReader(e.stdin)
 	switch {
 	case off:
 		if _, err := e.call("DELETE", "/v1/internal/public", nil, nil); err != nil {
+			// Fallback when the daemon has no Cloudflare flow configured.
+			disabled := false
+			if _, err2 := e.call("PUT", "/v1/internal/public", api.SetPublic{Enabled: &disabled}, nil); err2 != nil {
+				return failed(stderr, "public", err)
+			}
+		}
+		fmt.Fprintln(stdout, "外部访问：关")
+		return 0
+	case setReq != nil:
+		var next api.PublicState
+		if _, err := e.call("PUT", "/v1/internal/public", setReq, &next); err != nil {
 			return failed(stderr, "public", err)
 		}
-		fmt.Fprintln(stdout, "公网访问：关")
+		printPublic(stdout, next)
+		if next.Enabled {
+			fmt.Fprintln(stdout, "签发  ir invite")
+		}
 		return 0
-	case req != nil:
-		if _, err := e.call("POST", "/v1/internal/public/flow", req, nil); err != nil {
+	case flowReq != nil:
+		if _, err := e.call("POST", "/v1/internal/public/flow", flowReq, nil); err != nil {
 			return failed(stderr, "public", err)
 		}
 	case st.Flow.Running:
@@ -78,14 +130,37 @@ func publicCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
 			return failed(stderr, "public", err)
 		}
 	default:
-		fmt.Fprint(stdout, "方式\n  1  Cloudflare        Cloudflare 上的域名\n  2  自定义域名        转到本机的 HTTPS 地址（反向代理等）\n     没有域名：Tailscale 的 tailscale serve（组网内）或 funnel（公网）给出 ts.net 地址，选 2\n选择 [1]: ")
-		r := &api.StartPublic{Method: "cloudflare"}
-		if line(in) == "2" {
-			fmt.Fprintf(stdout, "转到      %s\n地址: ", st.Flow.Local)
-			r = &api.StartPublic{Method: "url", URL: line(in)}
-		}
-		if _, err := e.call("POST", "/v1/internal/public/flow", r, nil); err != nil {
-			return failed(stderr, "public", err)
+		fmt.Fprint(stdout, "方式\n  1  开启外部访问       签发链接登录（适配 frp / 反代 / 网卡直连，无需域名或 HTTPS）\n  2  Cloudflare Tunnel  免公网 IP，自动配置 HTTPS 域名（保持 127.0.0.1 监听）\n  3  指定公网地址       填写已有 http:// 或 https:// 地址并开启\n选择 [1]: ")
+		pick := line(in)
+		switch pick {
+		case "", "1":
+			on := true
+			var next api.PublicState
+			if _, err := e.call("PUT", "/v1/internal/public", api.SetPublic{Enabled: &on}, &next); err != nil {
+				return failed(stderr, "public", err)
+			}
+			printPublic(stdout, next)
+			fmt.Fprintln(stdout, "签发  ir invite")
+			return 0
+		case "3":
+			fmt.Fprintf(stdout, "本机  %s\n地址（http:// 或 https://）: ", st.Flow.Local)
+			raw := line(in)
+			if raw != "" && !strings.Contains(raw, "://") {
+				raw = "https://" + raw
+			}
+			on := true
+			var next api.PublicState
+			if _, err := e.call("PUT", "/v1/internal/public", api.SetPublic{Enabled: &on, Origin: raw}, &next); err != nil {
+				return failed(stderr, "public", err)
+			}
+			printPublic(stdout, next)
+			fmt.Fprintln(stdout, "签发  ir invite")
+			return 0
+		default:
+			r := &api.StartPublic{Method: "cloudflare"}
+			if _, err := e.call("POST", "/v1/internal/public/flow", r, nil); err != nil {
+				return failed(stderr, "public", err)
+			}
 		}
 	}
 	return e.followPublic(in, stdout, stderr)
@@ -182,18 +257,28 @@ func (e adminEnv) followPublic(in *bufio.Reader, stdout, stderr io.Writer) int {
 	}
 }
 
-// printPublic says where it is on: the address, how, the tunnel.
+// printPublic says external access, where the daemon listens, the address and the tunnel.
 func printPublic(w io.Writer, st api.PublicState) {
-	how := "自定义域名"
-	if st.Method == "cloudflare" {
-		how = "Cloudflare"
+	state := "关"
+	if st.Enabled {
+		state = "开（签发链接登录）"
 	}
-	fmt.Fprintf(w, "地址  %s\n方式  %s\n", st.Origin, how)
-	if st.Method == "cloudflare" {
-		state := "已断开"
-		if st.Tunnel {
-			state = "运行中"
+	fmt.Fprintf(w, "外部访问  %s\n", state)
+	if st.Listen != "" {
+		scope := "仅本机"
+		if st.ListenAll {
+			scope = "所有网卡"
 		}
-		fmt.Fprintf(w, "状态  %s\n", state)
+		fmt.Fprintf(w, "监听      %s（%s）\n", st.Listen, scope)
+	}
+	if st.Origin != "" {
+		fmt.Fprintf(w, "地址      %s\n", st.Origin)
+	}
+	if st.Method == "cloudflare" || st.Tunnel {
+		ts := "已断开"
+		if st.Tunnel {
+			ts = "运行中"
+		}
+		fmt.Fprintf(w, "穿透      Cloudflare（%s）\n", ts)
 	}
 }

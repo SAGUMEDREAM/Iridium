@@ -365,7 +365,7 @@ func (w *Web) apiAppFinish(rw http.ResponseWriter, r *http.Request, key string) 
 		w.cfg.OnPasskey(found.login)
 	}
 	w.appDevice(found.login, s)
-	w.setCookie(rw, token, s, now)
+	w.setCookie(rw, r, token, s, now)
 	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "name": info.Name, "device": s.ID})
 }
 

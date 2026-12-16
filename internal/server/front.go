@@ -26,7 +26,9 @@ import (
 // there. One http.Server per socket for the whole run: the handler is swapped, nothing listens
 // twice.
 type Front struct {
+	mu        sync.Mutex
 	tcp, unix net.Listener
+	tcpGen    atomic.Uint64
 	h         [2]atomic.Pointer[http.Handler] // tcp, unix; nil: starting
 	ready     chan struct{}                   // closed by Use
 	gone      chan struct{}                   // closed by Close
@@ -47,17 +49,78 @@ func newFront(tcp, unix net.Listener, tcpH, unixH http.Handler) *Front {
 	if tcpH != nil {
 		f.Use(tcpH, unixH)
 	}
-	for i, l := range []net.Listener{tcp, unix} {
+	for i := range 2 {
 		// Requests' contexts end with the run (Close), so event streams close at once rather than
 		// hold the shutdown.
 		f.servers[i] = &http.Server{Handler: f.handler(i), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return base }}
-		go func() { f.errs <- f.servers[i].Serve(l) }()
 	}
+	f.serveTCP(tcp, 0)
+	go func() { f.errs <- f.servers[1].Serve(unix) }()
 	return f
 }
 
-// Addr is the TCP address.
-func (f *Front) Addr() net.Addr { return f.tcp.Addr() }
+func (f *Front) serveTCP(l net.Listener, gen uint64) {
+	go func() {
+		err := f.servers[0].Serve(l)
+		// Ignore listener close caused by RebindTCP replacing this listener.
+		if f.tcpGen.Load() != gen {
+			return
+		}
+		f.errs <- err
+	}()
+}
+
+// Addr is the current TCP address.
+func (f *Front) Addr() net.Addr {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.tcp.Addr()
+}
+
+// TCP is the current TCP listener (for graceful restart handoff / cleanup).
+func (f *Front) TCP() net.Listener {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.tcp
+}
+
+type releasable interface{ Release() error }
+
+// RebindTCP switches the live TCP listener to addr (e.g. 127.0.0.1:7810 <-> 0.0.0.0:7810) without
+// interrupting in-flight HTTP responses. If binding addr fails, it restores the previous listener.
+func (f *Front) RebindTCP(addr string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	old := f.tcp
+	oldAddr := old.Addr().String()
+	if oldAddr == addr {
+		return nil
+	}
+	_, wasKept := old.(*handoff.Kept)
+	nextGen := f.tcpGen.Add(1)
+	_ = old.Close()
+	if rel, ok := old.(releasable); ok {
+		_ = rel.Release()
+	}
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		// Restore the previous listener so the daemon never loses TCP access.
+		if back, berr := net.Listen("tcp", oldAddr); berr == nil {
+			if wasKept {
+				back = handoff.Keep(back)
+			}
+			f.tcp = back
+			f.serveTCP(back, nextGen)
+		}
+		return err
+	}
+	if wasKept {
+		l = handoff.Keep(l)
+	}
+	f.tcp = l
+	f.serveTCP(l, nextGen)
+	return nil
+}
 
 // Use puts the server's handlers in place of starting's, at once for every request after.
 func (f *Front) Use(tcp, unix http.Handler) {

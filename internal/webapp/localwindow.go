@@ -20,13 +20,12 @@ import (
 // forwarder that keeps its Host and adds no header of its own (socat, ssh -R, HAProxy without
 // forwardfor …): they are needed, not enough. What makes a request this machine's is a cookie whose
 // value only this machine's user can have had: a secret kept in the state dir (0600), given out
-// over the unix socket (the desktop app sets it in its window before loading the page), or for a
-// browser for a one-time code that ir prints on this machine (LocalLink), exchanged at LocalPath.
+// over the unix socket (the desktop app sets it in its window before loading the page), for a
+// browser for a one-time code that ir prints on this machine (LocalLink), exchanged at LocalPath,
+// or to this machine's window while external access is off (it is the host then anyway).
 //
-// The secret is not changed as the public address is turned on: nothing but this machine's user
-// ever had it (the socket, a code from the socket), so it carries no one in who was not the host
-// before; changing it would sign the desktop window out in the middle of turning the address on
-// from it. Removing the file (the daemon restarted) changes it.
+// The secret is not changed as external access is turned on: it carries no one in who was not the
+// host before; changing it would sign the window out in the middle of turning access on from it.
 
 const (
 	// LocalCookie is the local window's cookie: HttpOnly, SameSite=Strict, host-only, not Secure
@@ -117,6 +116,11 @@ func (w *Web) useCode(code string) bool {
 	return ok && w.now().Before(t)
 }
 
+// setLocalCookie gives the local window's cookie.
+func (w *Web) setLocalCookie(rw http.ResponseWriter) {
+	http.SetCookie(rw, &http.Cookie{Name: LocalCookie, Value: w.localSecret, Path: "/", MaxAge: int(localCookieAge / time.Second), HttpOnly: true, SameSite: http.SameSiteStrictMode})
+}
+
 // hasLocalCookie: r carries the local window's cookie.
 func (w *Web) hasLocalCookie(r *http.Request) bool {
 	for _, c := range r.Cookies() {
@@ -136,28 +140,8 @@ func (w *Web) localExchange(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, http.StatusForbidden, apiError{"bad_code"})
 		return
 	}
-	http.SetCookie(rw, &http.Cookie{Name: LocalCookie, Value: w.localSecret, Path: "/", MaxAge: int(localCookieAge / time.Second), HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	w.setLocalCookie(rw)
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 	rw.WriteHeader(http.StatusOK)
 	_, _ = rw.Write([]byte(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/"><title>Iridium</title><a href="/">Iridium</a>`))
-}
-
-// notLocal answers a request that looks like this machine's window and has no cookie, a public
-// origin on: what anyone may have of it (/_ir/health, Config.Open's paths as no one), else
-// bad_host; a page asked for says how to get in from this machine.
-func (w *Web) notLocal(rw http.ResponseWriter, r *http.Request, site http.HandlerFunc) {
-	get := r.Method == http.MethodGet || r.Method == http.MethodHead
-	switch {
-	case r.URL.Path == "/_ir/health" && get:
-		w.gateHeaders(rw.Header())
-		writeJSON(rw, http.StatusOK, map[string]bool{"ok": true})
-	case w.cfg.Open != nil && w.cfg.Open(r):
-		site(rw, stripped(r))
-	case get && strings.Contains(r.Header.Get("Accept"), "text/html"):
-		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		rw.WriteHeader(http.StatusMisdirectedRequest)
-		_, _ = rw.Write([]byte("本机打开：在这台电脑上运行 ir public，打开它给出的本机链接。\nOn this computer: run ir public and open the local link it gives.\n"))
-	default:
-		writeJSON(rw, http.StatusMisdirectedRequest, apiError{"bad_host"})
-	}
 }

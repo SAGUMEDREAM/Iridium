@@ -19,3 +19,7 @@
 - **Groups & folders**: Multiple logical groups may bind to the same working directory (e.g. separate topic groups sharing one repo) or remain unbound without a directory.
 - **Single-hop boundary**: Cross-node calls traverse a single direct Link hop only.
 - **Credential safety**: Never ask users to paste secrets in chat; direct them to `Settings › Credentials` (or a `secret` button) and consume via `ir run --secret`.
+
+## 4. External access
+- **Login (`Settings › Iridium › Public access`, `ir public on`)**: outside browsers sign in with issued links (`ir invite`), over HTTP or HTTPS, by IP or domain; any Host. An `https://` domain address also allows passkeys. This machine's own window stays the host by its local cookie (the desktop app's, or `ir public`'s one-time local link).
+- **Listen**: `127.0.0.1` (default) for tunnels and proxies on this machine (Cloudflare Tunnel `ir public cloudflare`, local `frpc`, Nginx/Caddy, Tailscale Serve); `0.0.0.0` (`ir public listen all`) for a public IP, the LAN, or a proxy on another machine.

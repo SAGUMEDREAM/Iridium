@@ -129,3 +129,25 @@ func TestFrontStarting(t *testing.T) {
 		t.Errorf("after Use: %d %q", res.StatusCode, body)
 	}
 }
+
+func TestFrontRebindTCP(t *testing.T) {
+	f, base, _ := frontFor(t)
+	f.Use(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") }),
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "unix") }))
+	_, port, err := net.SplitHostPort(f.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.RebindTCP(net.JoinHostPort("0.0.0.0", port)); err != nil {
+		t.Fatalf("rebind to 0.0.0.0: %v", err)
+	}
+	if res, body := frontAsk(t, http.DefaultClient, "GET", base+"/_ir/health", nil); res.StatusCode != 200 || body != "ok" {
+		t.Fatalf("after rebind 0.0.0.0: %d %q", res.StatusCode, body)
+	}
+	if err := f.RebindTCP(net.JoinHostPort("127.0.0.1", port)); err != nil {
+		t.Fatalf("rebind back to 127.0.0.1: %v", err)
+	}
+	if res, body := frontAsk(t, http.DefaultClient, "GET", base+"/_ir/health", nil); res.StatusCode != 200 || body != "ok" {
+		t.Fatalf("after rebind 127.0.0.1: %d %q", res.StatusCode, body)
+	}
+}

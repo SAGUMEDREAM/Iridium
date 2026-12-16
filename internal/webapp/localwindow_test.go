@@ -36,30 +36,32 @@ func TestLocalWindow(t *testing.T) {
 	}
 	local := "127.0.0.1:50000"
 
-	// Direct loopback and own-address requests without proxy headers are served locally even
-	// when a public origin is configured, without needing a CLI-issued one-time link.
+	// The window with its cookie is the host.
 	if rw := do("GET", "127.0.0.1:7810", local, nil, "/v1/x", cookie); !isHost(rw) {
 		t.Fatalf("window with cookie: %d %s", rw.Code, rw.Body)
 	}
-	if rw := do("GET", "127.0.0.1:7810", local, nil, "/v1/x"); !isHost(rw) {
-		t.Fatalf("direct loopback without cookie: %d %s", rw.Code, rw.Body)
-	}
-	if rw := do("GET", "localhost:7810", "[::1]:50000", nil, "/_ir/api/session"); rw.Code != 200 || !strings.Contains(rw.Body.String(), `"local":true`) {
+	if rw := do("GET", "localhost:7810", "[::1]:50000", nil, "/_ir/api/session", cookie); rw.Code != 200 || !strings.Contains(rw.Body.String(), `"local":true`) {
 		t.Fatalf("session: %d %s", rw.Code, rw.Body)
 	}
 	if rw := do("GET", "127.0.0.1:7810", local, nil, "/_ir/health"); rw.Code != 200 {
 		t.Errorf("health: %d", rw.Code)
 	}
-	// Direct unproxied private LAN / Tailscale requests also remain local after public.origin is
-	// enabled so LAN browsers aren't locked out right after turning public access on.
-	if rw := do("GET", "192.168.1.10:7810", "192.168.1.50:50000", nil, "/v1/x"); !isHost(rw) {
-		t.Fatalf("direct lan peer with public on: %d %s", rw.Code, rw.Body)
+	if rw := do("POST", "192.168.1.10:7810", "192.168.1.50:50000", map[string]string{"Origin": "http://192.168.1.10:7810", "Sec-Fetch-Site": "same-origin"}, "/v1/x", cookie); !isHost(rw) {
+		t.Fatalf("direct lan POST same-origin with cookie: %d %s", rw.Code, rw.Body)
 	}
-	if rw := do("GET", "100.64.0.10:7810", "100.64.0.20:50000", nil, "/v1/x"); !isHost(rw) {
-		t.Fatalf("direct tailscale peer with public on: %d %s", rw.Code, rw.Body)
-	}
-	if rw := do("POST", "192.168.1.10:7810", "192.168.1.50:50000", map[string]string{"Origin": "http://192.168.1.10:7810", "Sec-Fetch-Site": "same-origin"}, "/v1/x"); !isHost(rw) {
-		t.Fatalf("direct lan POST same-origin: %d %s", rw.Code, rw.Body)
+	// Without the cookie, looking local is not enough: a forwarder on this machine that keeps
+	// the sender's Host (frp TCP, socat, ssh -R) makes anyone's request look so. The login page.
+	for name, rw := range map[string]*httptest.ResponseRecorder{
+		"loopback":       do("GET", "127.0.0.1:7810", local, nil, "/v1/x"),
+		"lan peer":       do("GET", "192.168.1.10:7810", "192.168.1.50:50000", nil, "/v1/x"),
+		"tailscale peer": do("GET", "100.64.0.10:7810", "100.64.0.20:50000", nil, "/v1/x"),
+		"forged lan host through a local forwarder": do("GET", "10.0.0.1:7810", local, nil, "/v1/x"),
+	} {
+		if isHost(rw) {
+			t.Errorf("%s without cookie: the host", name)
+		} else if rw.Code != http.StatusUnauthorized {
+			t.Errorf("%s without cookie: %d, want 401", name, rw.Code)
+		}
 	}
 	// Through the tunnel (forwarded), from elsewhere, or with the public Host: never the host,
 	// cookie or not.
@@ -84,16 +86,16 @@ func TestLocalWindow(t *testing.T) {
 	if rw := do("POST", "127.0.0.1:7810", local, map[string]string{"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}, "/v1/x", cookie); rw.Code != http.StatusForbidden {
 		t.Errorf("cross-site: %d", rw.Code)
 	}
-	if rw := do("POST", "127.0.0.1:7810", local, map[string]string{"Origin": "http://127.0.0.1:7810", "Sec-Fetch-Site": "same-origin"}, "/v1/x"); !isHost(rw) {
+	if rw := do("POST", "127.0.0.1:7810", local, map[string]string{"Origin": "http://127.0.0.1:7810", "Sec-Fetch-Site": "same-origin"}, "/v1/x", cookie); !isHost(rw) {
 		t.Errorf("same origin: %d %s", rw.Code, rw.Body)
 	}
-	// The events' websocket the same: allowed on direct loopback, refused when proxied.
+	// The events' websocket the same: allowed on direct loopback with the cookie, refused when proxied.
 	ws := map[string]string{"Upgrade": "websocket", "Connection": "Upgrade", "Origin": "http://127.0.0.1:7810", "Sec-Fetch-Site": "same-origin"}
-	if rw := do("GET", "127.0.0.1:7810", local, ws, "/v1/x"); !isHost(rw) {
+	if rw := do("GET", "127.0.0.1:7810", local, ws, "/v1/x", cookie); !isHost(rw) {
 		t.Errorf("websocket direct loopback: %d %s", rw.Code, rw.Body)
 	}
 	wsProxied := map[string]string{"Upgrade": "websocket", "Connection": "Upgrade", "Origin": "http://127.0.0.1:7810", "Sec-Fetch-Site": "same-origin", "X-Forwarded-For": "203.0.113.9"}
-	if rw := do("GET", "127.0.0.1:7810", local, wsProxied, "/v1/x"); isHost(rw) {
+	if rw := do("GET", "127.0.0.1:7810", local, wsProxied, "/v1/x", cookie); isHost(rw) {
 		t.Errorf("websocket proxied: the host")
 	}
 }
@@ -117,10 +119,10 @@ func TestPrivateDirectBeforePublic(t *testing.T) {
 		return rw.Code == 200 && json.Unmarshal(rw.Body.Bytes(), &a) == nil && a.Host
 	}
 	for name, rw := range map[string]*httptest.ResponseRecorder{
-		"rfc1918":   do("192.168.1.10:7810", "192.168.1.50:54321", nil),
+		"rfc1918":    do("192.168.1.10:7810", "192.168.1.50:54321", nil),
 		"rfc1918-10": do("10.0.0.2:7810", "10.0.0.8:54321", nil),
-		"tailscale": do("100.64.0.10:7810", "100.64.0.20:54321", nil),
-		"ipv6-ula":  do("[fd00::1]:7810", "[fd00::2]:54321", nil),
+		"tailscale":  do("100.64.0.10:7810", "100.64.0.20:54321", nil),
+		"ipv6-ula":   do("[fd00::1]:7810", "[fd00::2]:54321", nil),
 	} {
 		if !isHost(rw) {
 			t.Errorf("%s: %d %s", name, rw.Code, rw.Body)
@@ -222,5 +224,32 @@ func TestLocalSecretKept(t *testing.T) {
 	h.open(testOrigin)
 	if h.w.LocalSecret() != before {
 		t.Fatal("changed as the public origin was set")
+	}
+}
+
+// External access off: this machine's window gets the local cookie, so it stays the host's as
+// access is turned on from it; a LAN peer, the host as well while off, does not.
+func TestLocalCookieWhileOff(t *testing.T) {
+	h := newHarness(t, "")
+	get := func(host, remote string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "http://"+host+"/v1/x", nil)
+		r.Host, r.RemoteAddr = host, remote
+		rw := httptest.NewRecorder()
+		h.h.ServeHTTP(rw, r)
+		return rw
+	}
+	has := func(rw *httptest.ResponseRecorder) bool {
+		for _, c := range rw.Result().Cookies() {
+			if c.Name == LocalCookie && c.Value == h.w.LocalSecret() && c.HttpOnly && c.SameSite == http.SameSiteStrictMode {
+				return true
+			}
+		}
+		return false
+	}
+	if rw := get("127.0.0.1:7810", "127.0.0.1:50000"); rw.Code != 200 || !has(rw) {
+		t.Errorf("loopback window: %d, cookie %v", rw.Code, has(rw))
+	}
+	if rw := get("192.168.1.10:7810", "192.168.1.50:50000"); rw.Code != 200 || has(rw) {
+		t.Errorf("lan peer: %d, cookie %v", rw.Code, has(rw))
 	}
 }
