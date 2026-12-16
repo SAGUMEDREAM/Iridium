@@ -1713,18 +1713,9 @@ export const zh = {
   "computers.mine": "我的电脑",
   "computers.shared": "共享给我的电脑",
   "guide.title": "导览",
-  "guide.subtitle": "面向人类与 AI Agent 的统一概念手册：说明节点、电脑、Link 与凭据的分工及协作约定。",
-  "guide.copyAi": "复制 AI 参考",
-  "guide.copiedAi": "已复制 AI 参考文档",
-  "guide.tabHuman": "人类阅读",
-  "guide.tabAi": "AI 规范",
-  "guide.secConcepts": "核心概念",
-  "guide.secChoose": "电脑与 Link 如何抉择",
-  "guide.secWorkflows": "标准接入流程",
-  "guide.secAiRules": "AI Agent 协作规范",
-  "guide.goComputers": "前往电脑",
-  "guide.goNewLink": "新建 Link",
-  "guide.goSecrets": "前往凭据",
+  "guide.copyAi": "复制",
+  "guide.copiedAi": "已复制",
+  "guide.tabAi": "给 AI 的导览",
 } as const;
 
 export type Key = keyof typeof zh;

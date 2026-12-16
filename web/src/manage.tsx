@@ -55,7 +55,7 @@ import { AuthenticatorFold, AuthenticatorState, DevicesCount, DevicesFold, devic
 import { AddItemRow, Disc, ItemRow, Seen } from "./itemrow";
 import { BetaSwitch, SyncSwitch, SignOut, UpdateItem } from "./system";
 import { GitHubFold, GitHubWho, githubQ } from "./github";
-import { ConceptHint, GuidePage } from "./guide";
+import { ConceptHint, GuidePage, GuideTopicPage } from "./guide";
 import { t, useLang } from "./i18n";
 import { PublicAccessView, publicQ, seesPublic, usePublic } from "./publicaccess";
 import { Block, Field, KEY, PartLabel, SureFoot, Unfold } from "./rows";
@@ -273,9 +273,10 @@ export function SettingsWindow({
   const link = k === "k" ? links.find((l) => l.id === id) : undefined;
   const computer = k === "c" ? computers.find((a) => a.id === id) : undefined;
   const secret = k === "s" ? secrets?.find((x) => x.name === id) : undefined;
+  const guideTopic = k === "g" ? id : "";
   const desktopServer = k === "d" && appState ? appState.servers.find((s) => s.url === decodeURIComponent(id)) : undefined;
   // A credential's page stays while the credentials are still being read.
-  if (path?.length && id && data && !login && !invite && !app && !link && !computer && !desktopServer && !secret && !(k === "s" && !secrets)) {
+  if (path?.length && id && data && !login && !invite && !app && !link && !computer && !desktopServer && !secret && !guideTopic && !(k === "s" && !secrets)) {
     if (path.length > 1) {
       setPath(path.slice(0, -1));
     } else if (!wide) {
@@ -345,6 +346,10 @@ export function SettingsWindow({
           onClick={() => pick("me")}
         />
       </Group>
+      {/* 导览 first (kumo #314). */}
+      <Group>
+        {row("guide", icon(BookOpen, "guide"), t("guide.title"))}
+      </Group>
       {(manages || bash || hasAll || seesRoles || !!installHow || !!me) && (
         <Group>
           {(manages || bash || !!installHow) &&
@@ -413,9 +418,6 @@ export function SettingsWindow({
           )}
         </Group>
       )}
-      <Group>
-        {row("guide", icon(BookOpen, "guide"), t("guide.title"))}
-      </Group>
     </div>
   );
 
@@ -425,7 +427,7 @@ export function SettingsWindow({
     ) : cur === "computers" ? (
       <ComputersPage own={own ? ownedBy(own.id) : []} shared={computers.filter((a) => !a.host && a.owner?.id !== own?.id)} host={computers.find((a) => a.host)} canAdd={!!own} />
     ) : cur === "guide" ? (
-      <GuidePage Head={Head} onNavigate={(x) => pick(x)} canCreateLink={bash} canSecrets={seesSecrets} />
+      <GuidePage Head={Head} onOpen={open} />
     ) : cur === "looks" ? (
       <LooksPage theme={theme} setTheme={setTheme} />
     ) : cur === "cache" ? (
@@ -472,6 +474,8 @@ export function SettingsWindow({
       <ComputerDetail key={computer.id} a={computer} />
     ) : secret ? (
       <SecretDetail key={secret.name} s={secret} />
+    ) : guideTopic ? (
+      <GuideTopicPage key={guideTopic} id={guideTopic} Head={Head} />
     ) : desktopServer && appState ? (
       <AppServerDetail key={desktopServer.url} app={appState} s={desktopServer} gone={() => made()} Head={Head} Block={Block} />
     ) : null;
