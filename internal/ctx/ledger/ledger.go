@@ -40,6 +40,9 @@ type Session struct {
 	// Back: the work its quota cut short, to go on with once the quota is back (docs/inputs.md,
 	// timing 5); nil none.
 	Back *Back `json:"back,omitempty"`
+	// Tasks keep the root input and the delivery budget across resumed turns.
+	Tasks     map[string]ContinuationTask `json:"continuationTasks,omitempty"`
+	StoppedAt int64                       `json:"continuationsStoppedAt,omitempty"`
 	// Work: the work channel of its last turn a call began ("" none yet), to tell it when the
 	// next one's is another (docs/inputs.md "五个时机"); Compacted: its context's compactions
 	// not told yet.
@@ -51,29 +54,41 @@ type Session struct {
 	Computers map[string]string `json:"computers,omitempty"`
 }
 
+// ContinuationTask keeps the deliveries made for an original input.
+type ContinuationTask struct {
+	Inputs []string `json:"inputs,omitempty"`
+	Closed bool     `json:"closed,omitempty"`
+}
+
 // Back is work interrupted by a quota or a restart: the call it was at (Channel, message Seq; 0 a turn it began
 // itself; Input, the input that call gave, whose sender the turn that goes on is counted to), and
 // when the quota comes back (ms).
 type Back struct {
 	// Turn pins ownership even when Seq points at a later interjection.
-	Turn         string `json:"turn,omitempty"`
-	ResumeInput  string `json:"resumeInput,omitempty"` // stable across delivery attempts
-	Grant        string `json:"grant,omitempty"`
-	GrantOutcome string `json:"grantOutcome,omitempty"`
-	Computer     string `json:"computer,omitempty"`
-	GrantShell   bool   `json:"grantShell,omitempty"`
-	GrantPath    string `json:"grantPath,omitempty"`
-	Terminal     string `json:"terminal,omitempty"`
-	TermStarted  int64  `json:"termStarted,omitempty"`
-	Restart      bool   `json:"restart,omitempty"`
-	Next         *Back  `json:"next,omitempty"` // another interrupted turn of this session
-	Channel      string `json:"channel"`
-	Seq          int64  `json:"seq,omitempty"`
-	Input        string `json:"input,omitempty"`
-	At           int64  `json:"at"`
-	CheckAt      int64  `json:"checkAt,omitempty"`
-	Attempts     int    `json:"attempts,omitempty"`
-	OfflineSince int64  `json:"offlineSince,omitempty"` // first unreachable check in this outage (ms)
+	Turn               string `json:"turn,omitempty"`
+	ResumeInput        string `json:"resumeInput,omitempty"` // stable across delivery attempts
+	Grant              string `json:"grant,omitempty"`
+	GrantOutcome       string `json:"grantOutcome,omitempty"`
+	ApprovalKind       string `json:"approvalKind,omitempty"`
+	Ir                 string `json:"ir,omitempty"`       // link that owns a foreign turn
+	Received           bool   `json:"received,omitempty"` // verified on the host of a foreign session
+	Executor           string `json:"executor,omitempty"`
+	Task               string `json:"task,omitempty"`
+	Computer           string `json:"computer,omitempty"`
+	GrantShell         bool   `json:"grantShell,omitempty"`
+	GrantPath          string `json:"grantPath,omitempty"`
+	Terminal           string `json:"terminal,omitempty"`
+	TermStarted        int64  `json:"termStarted,omitempty"`
+	Restart            bool   `json:"restart,omitempty"`
+	Next               *Back  `json:"next,omitempty"` // another interrupted turn of this session
+	Channel            string `json:"channel"`
+	Seq                int64  `json:"seq,omitempty"`
+	Input              string `json:"input,omitempty"`
+	At                 int64  `json:"at"`
+	CheckAt            int64  `json:"checkAt,omitempty"`
+	Attempts           int    `json:"attempts,omitempty"`
+	OfflineSince       int64  `json:"offlineSince,omitempty"`       // first unreachable executor check in this outage (ms)
+	ReturnOfflineSince int64  `json:"returnOfflineSince,omitempty"` // first failed return to the channel host (ms)
 }
 
 // Channel is a channel's ledger of one agent: the members table it was given (its hash), the

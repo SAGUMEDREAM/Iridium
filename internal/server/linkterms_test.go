@@ -20,9 +20,11 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/cli"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/term"
 )
 
@@ -352,4 +354,152 @@ func TestTerminalContinuationAcrossLink(t *testing.T) {
 		sessionID, state, accepted := b.s.st.InputOf(input)
 		return accepted && sessionID == id && state == "sent"
 	})
+}
+
+// A runs the agent and command while B owns the channel and caller. A later
+// speaker in B's channel cannot take ownership of either continuation.
+func TestContinuationReturnsToChannelHost(t *testing.T) {
+	t.Parallel()
+	box := startBoxNamed(t, "runner-box")
+	a := box.l
+	a.s.linkOrigin = a.base
+	if err := a.s.st.Keep(serverNameKey, "Runner"); err != nil {
+		t.Fatal(err)
+	}
+	r := newFarRigAt(t, a)
+	waitFarBack(t, r)
+	waitResume := func(input string) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			sid, state, accepted := a.s.st.InputOf(input)
+			if accepted && sid == r.far && state == "sent" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("original task did not resume: input %s, executor ledger %+v", input, continuationHead(a, r.far))
+			}
+		}
+		if c, ok := r.b.s.st.InputCall(r.far, input); !ok || c.Channel != r.ch || c.Ir != "" {
+			t.Fatalf("resumed in the wrong channel: %+v", c)
+		}
+		if o, ok := (relayHost{a.s}).OriginOfInput(r.far, input, ""); !ok || o.App != r.b.s.self || o.Login != r.kumo {
+			t.Fatalf("resumed as %+v, want the original caller from B", o)
+		}
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if r.seen(false) && a.s.route.Now(r.far) == "" {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("continued turn did not end")
+			}
+		}
+	}
+	agent := "agent-in:" + r.far
+	r.call(r.kumo)
+	var screen api.TermScreen
+	a.want(200, agent, "POST", "/v1/internal/terms/run", api.TermRun{
+		Computer: "host@Runner", Line: "printf 'waiting'; read answer; echo \"$answer\"", Wait: 1,
+	}, &screen)
+	back := continuationHead(a, r.far)
+	if !screen.Running || back == nil || back.Ir == "" || back.Channel != r.ch || back.Terminal != screen.Term {
+		t.Fatalf("running terminal was not associated with the peer channel: %+v, %+v", screen, back)
+	}
+	termID, input := screen.Term, back.ResumeInput
+	r.done(r.other)
+	if _, _, accepted := a.s.st.InputOf(input); accepted {
+		t.Fatal("the terminal is still running")
+	}
+	path := "/v1/internal/terms/" + url.PathEscape(termID)
+	a.want(200, "socket", "GET", path+"/screen?now", nil, &screen)
+	a.want(200, "socket", "POST", path+"/input", api.TermType{Text: "finished", Wait: 1}, &screen)
+	if screen.Refused || screen.Exit == nil || *screen.Exit != 0 || !strings.Contains(screen.Text, "finished") {
+		t.Fatalf("expected the command to finish: %+v", screen)
+	}
+	waitResume(input)
+
+	r.call(r.kumo)
+	var pending api.Pending
+	a.want(202, agent, "PUT", "/v1/internal/secrets/CONTINUATION_FIXTURE", api.SetSecret{Note: ptr("test approval")}, &pending)
+	need, ok := a.s.asks.lookup(pending.Need.ID, false)
+	if !ok || need.ResumeID == "" || need.GrantInput == "" {
+		t.Fatal("approval was not associated with the peer task")
+	}
+	r.done(r.other)
+	a.want(200, "socket", "POST", "/v1/internal/needs/"+need.ID, api.NeedAnswer{Allow: true, Value: "fixture-only"}, nil)
+	waitResume(need.ResumeID)
+
+	owner := a.addPanel("pc-owner")
+	if _, err := a.s.gate().SetOwner(box.id, owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.s.st.PutBind(store.Bind{Here: a.s.personID(owner), Peer: r.b.s.self, There: r.b.s.personID(r.kumo), State: store.BindBound}); err != nil {
+		t.Fatal(err)
+	}
+	r.call(r.kumo)
+	if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: "runner-box@Runner", Line: "true"}); code != 403 || !strings.Contains(raw, "no_shell") {
+		t.Fatalf("expected a Computer approval at the execution node: %d %s", code, raw)
+	}
+	var requests api.Needs
+	if code := a.asLogin(a.s.webToken, owner, "GET", "/v1/internal/needs", nil, &requests); code != 200 {
+		t.Fatalf("the Computer's owner could not list approvals: %d", code)
+	}
+	i := slices.IndexFunc(requests.Pending, func(n api.Need) bool { return n.Kind == api.NeedComputerGrant && n.Computer == box.id })
+	if i < 0 {
+		t.Fatal("the Computer's owner did not receive its approval card")
+	}
+	card, ok := a.s.asks.lookup(requests.Pending[i].ID, false)
+	if !ok || card.Session != r.far || card.GrantInput == "" {
+		t.Fatal("Computer approval was not associated with the peer task")
+	}
+	r.done(r.other)
+	delivered := make(chan string, 1)
+	a.s.ss.Watch(func(n session.Notice) {
+		if n.Session == r.far && n.Kind == session.NoticeTaken {
+			select {
+			case delivered <- n.Text:
+			default:
+			}
+		}
+	})
+	if code := a.asLogin(a.s.webToken, owner, "POST", "/v1/internal/needs/"+card.ID, api.NeedAnswer{Allow: true}, nil); code != 200 {
+		t.Fatalf("the Computer's owner could not approve: %d", code)
+	}
+	select {
+	case input := <-delivered:
+		waitResume(input)
+	case <-time.After(10 * time.Second):
+		t.Fatal("Computer approval did not reach the original channel")
+	}
+}
+
+func continuationHead(l *live, id string) *ledger.Back {
+	s, _ := l.s.st.SessionLedger(id)
+	return s.Back
+}
+
+// The executor already has the channel host's Link token even when the
+// channel host has not connected a reciprocal Link.
+func TestApprovalContinuationOnOneWayLink(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	r.call(r.kumo)
+	var pending api.Pending
+	r.a.want(202, "agent-in:"+r.far, "PUT", "/v1/internal/secrets/ONE_WAY_FIXTURE", api.SetSecret{}, &pending)
+	need, ok := r.a.s.asks.lookup(pending.Need.ID, false)
+	if !ok || need.ResumeID == "" {
+		t.Fatal("approval was not associated with its task")
+	}
+	r.done(r.other)
+	r.a.want(200, "socket", "POST", "/v1/internal/needs/"+need.ID, api.NeedAnswer{}, nil)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if id, state, ok := r.a.s.st.InputOf(need.ResumeID); ok && id == r.far && state == "sent" {
+			if call, ok := r.b.s.st.InputCall(id, need.ResumeID); !ok || call.Channel != r.ch {
+				t.Fatalf("resumed in the wrong channel: %+v", call)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("approval did not reach the channel through the existing Link")
+		}
+	}
 }

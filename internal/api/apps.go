@@ -483,6 +483,7 @@ type Need struct {
 	// Local routing only. Never accept a task binding from a client.
 	GrantTurn   string     `json:"-"`
 	GrantInput  string     `json:"-"`
+	ResumeID    string     `json:"-"` // independent of the card ID and any confirmation token
 	ReturnLink  string     `json:"returnLink,omitempty"`
 	ReturnScope *LinkScope `json:"returnScope,omitempty"`
 	ReturnWho   string     `json:"returnWho,omitempty"`

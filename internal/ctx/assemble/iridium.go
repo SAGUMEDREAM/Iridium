@@ -3,6 +3,7 @@ package assemble
 import (
 	"strings"
 
+	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/prompts"
 )
 
@@ -150,6 +151,26 @@ func ComputerGrant(computer, channel, outcome string) string {
 		name = "event-computer-granted"
 	}
 	return prompts.Must(name, map[string]string{"Computer": computer, "Channel": channel, "Outcome": outcome})
+}
+
+// NeedResolved tells the agent only the kind and outcome of an approval.
+func NeedResolved(kind api.NeedKind, channel, outcome string) string {
+	name := "approval"
+	switch kind {
+	case api.NeedComputerGrant:
+		name = "computer access"
+	case api.NeedSecretSet:
+		name = "credential storage"
+	case api.NeedSecretUse:
+		name = "credential use"
+	case api.NeedAppMake:
+		name = "app creation"
+	case api.NeedAppToken:
+		name = "app token renewal"
+	case api.NeedComputerJoin:
+		name = "computer join"
+	}
+	return prompts.Must("event-need-resolved", map[string]string{"Approval": name, "Channel": channel, "Outcome": outcome})
 }
 
 // TerminalEnded is delivered when the agent's command terminal has exited.

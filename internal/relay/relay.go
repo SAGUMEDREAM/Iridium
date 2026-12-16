@@ -9,6 +9,7 @@ package relay
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"strings"
 	"sync"
@@ -212,6 +213,9 @@ type Relay struct {
 	HasGrant        func(id, turn string) bool
 	GrantCanResume  func(id, turn, grant, outcome string) bool
 	GrantEvent      func(computer, channel, outcome string) string
+	ApprovalEvent   func(kind api.NeedKind, channel, outcome string) string
+	CanContinue     func(id string, back ledger.Back) bool
+	ReturnResult    func(ctx context.Context, ir string, result ContinuationResult) bool
 	TermEvent       func(terminal, channel string) string
 	CheckTerminal   func(id string, back ledger.Back) TerminalState
 	EndGrants       func(id, turn, channel string, seq int64)

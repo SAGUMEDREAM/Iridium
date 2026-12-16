@@ -726,10 +726,9 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 	return w, func() {
 		r.lmu.Lock()
 		defer r.lmu.Unlock()
-		// Its quota's wait as it is now (quotaNotice may have kept one meanwhile), and the notes
-		// kept since these words were made: told next time.
+		// A continuation or note may have been recorded while these words were delivered.
 		if cur, ok := r.ledger.SessionLedger(to); ok {
-			l.Back = cur.Back
+			l.Back, l.Tasks, l.StoppedAt = cur.Back, cur.Tasks, cur.StoppedAt
 			// Compacted again meanwhile: told next time, the computers and update digest too.
 			l.Compacted = max(0, cur.Compacted-compacted)
 			if l.Compacted > 0 {

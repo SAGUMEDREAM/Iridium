@@ -31,6 +31,7 @@ type moreNeeds struct {
 // wireNeeds carries the sessions' asks in "needs", published again as asks open and close.
 func (s *Server) wireNeeds() {
 	s.asks.restoreGrants(s.st, s.logf)
+	s.asks.restoreApprovals(s.relay.RestoreApproval)
 	s.more = &moreNeeds{askSeen: map[string]int64{}}
 	s.asks.more = func() []api.Need { return append(s.askNeeds(), s.bindNeeds()...) }
 	s.asks.escalatedAt = s.escAt.Load

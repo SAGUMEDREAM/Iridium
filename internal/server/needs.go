@@ -27,13 +27,15 @@ const (
 // requests survive a restart here. Other kinds may depend on process-local
 // pairing or secret state and must not be replayed.
 type needs struct {
-	hub            *hub.Hub
-	grants         *store.Store
-	logf           func(string, ...any)
-	mu             sync.Mutex
-	all            map[string]*need
-	expired        []api.Need
-	onGrantExpired func(api.Need)
+	hub                *hub.Hub
+	grants             *store.Store
+	logf               func(string, ...any)
+	mu                 sync.Mutex
+	all                map[string]*need
+	expired            []api.Need
+	onGrantExpired     func(api.Need)
+	bindApproval       func(api.Need) api.Need
+	onApprovalResolved func(api.Need, string) bool
 	// more: the needs kept elsewhere (needs_more.go: sessions' asks), carried with these.
 	more        func() []api.Need
 	escalatedAt func() int64
@@ -121,6 +123,9 @@ func (cs *needs) addUnless(match func(api.Need) bool, c api.Need) (api.Need, boo
 	_, _ = rand.Read(b)
 	now := time.Now()
 	c.ID, c.CreatedAt, c.ExpiresAt = hex.EncodeToString(b), now.UnixMilli(), now.Add(NeedTTL).UnixMilli()
+	if cs.bindApproval != nil {
+		c = cs.bindApproval(c)
+	}
 	cs.mu.Lock()
 	cs.pruneLocked(now)
 	if match != nil {
@@ -140,6 +145,7 @@ func (cs *needs) addUnless(match func(api.Need) bool, c api.Need) (api.Need, boo
 			cs.logf("server: saving grant request: %v", err)
 		}
 	}
+	cs.keepApproval(c, "")
 	cs.all[c.ID] = pendingNeed(c)
 	cs.mu.Unlock()
 	cs.publish()
@@ -164,8 +170,21 @@ func (cs *needs) grantCanResume(id, turn, grant, outcome string) bool {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	n := cs.all[grant]
+	if n == nil && outcome == "allowed" {
+		// Stored credential-use continuations address the process-local card by
+		// its independent receipt ID. The one-use confirmation never went to disk.
+		for _, c := range cs.all {
+			if c.c.Kind == api.NeedSecretUse && c.c.ResumeID == grant {
+				n = c
+				break
+			}
+		}
+	}
 	if n == nil || n.c.Session != id || n.c.GrantTurn != turn {
 		return false
+	}
+	if n.c.ResumeID != "" {
+		return n.state.State == outcome
 	}
 	return outcome == "expired" && n.state.State == "expired" || outcome != "expired" && n.state.State == "answering"
 }
@@ -186,6 +205,7 @@ func (cs *needs) cancelGrants(id string, matches func(api.Need) bool) {
 			close(n.done)
 			changed = true
 		}
+		cs.forgetApproval(n.c.ResumeID)
 		n.c.GrantTurn, n.c.GrantInput = "", ""
 	}
 	cs.mu.Unlock()
@@ -203,7 +223,8 @@ func (cs *needs) pruneLocked(now time.Time) bool {
 			if !cs.retireGrant(c.c) {
 				continue
 			}
-			if c.c.Kind == api.NeedComputerGrant && c.c.GrantTurn != "" {
+			if c.c.GrantTurn != "" {
+				cs.keepApproval(c.c, "expired")
 				cs.expired = append(cs.expired, c.c)
 			}
 			c.state.State, c.ended = "expired", now
@@ -250,9 +271,11 @@ func (cs *needs) publish() {
 	cs.expired = nil
 	cs.mu.Unlock()
 	cs.pub.Unlock()
-	if cs.onGrantExpired != nil {
-		for _, n := range expired {
+	for _, n := range expired {
+		if n.Kind == api.NeedComputerGrant && cs.onGrantExpired != nil {
 			cs.onGrantExpired(n)
+		} else {
+			cs.finishApproval(n, "expired")
 		}
 	}
 }
@@ -332,13 +355,17 @@ func (cs *needs) take(id string) (api.Need, bool) {
 
 // finish ends need id as st says.
 func (cs *needs) finish(id string, st api.NeedState) {
+	var approval api.Need
 	cs.mu.Lock()
 	c := cs.all[id]
 	if c != nil && c.state.State == "answering" {
 		c.state, c.ended = st, time.Now()
+		approval = c.c
+		cs.keepApproval(approval, st.State)
 		close(c.done)
 	}
 	cs.mu.Unlock()
+	cs.finishApproval(approval, st.State)
 	cs.publish()
 }
 

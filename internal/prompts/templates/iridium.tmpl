@@ -67,6 +67,9 @@ Access on {{.Computer}} was granted. Continue your task in channel {{.Channel}}.
 {{define "event-computer-denied" -}}
 {{if eq .Outcome "expired"}}The request for access on {{.Computer}} timed out.{{else if eq .Outcome "failed"}}Iridium could not confirm access on {{.Computer}}.{{else}}Access on {{.Computer}} was denied.{{end}} Skip what requires it and finish remaining steps in channel {{.Channel}}, or report what is blocked.
 {{- end}}
+{{define "event-need-resolved" -}}
+{{if eq .Outcome "allowed"}}Your {{.Approval}} request was approved. Verify the result and continue your task in channel {{.Channel}}.{{else}}{{if eq .Outcome "expired"}}Your {{.Approval}} request timed out.{{else if eq .Outcome "failed"}}Your {{.Approval}} request failed.{{else}}Your {{.Approval}} request was denied.{{end}} Skip what requires it and finish remaining steps in channel {{.Channel}}, or report what is blocked.{{end}}
+{{- end}}
 {{define "event-terminal-ended" -}}
 Command in {{.Terminal}} ended. Run ir sh {{.Terminal}} to read its output and continue your task in channel {{.Channel}}.
 {{- end}}

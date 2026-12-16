@@ -286,3 +286,158 @@ func TestTerminalContinuationWaitAcrossRestart(t *testing.T) {
 		t.Fatalf("expected one failure in the original channel, got %+v", got)
 	}
 }
+
+// A chain can wake repeatedly across turns, up to its own limit. New human
+// input starts with a fresh budget, and a duplicate receipt uses no budget.
+func TestContinuationReceiptBudget(t *testing.T) {
+	g := newRig(t)
+	g.channel("room", 1, "agent")
+	g.withFacts("agent")
+	g.r.backs.close()
+	g.r.ledger = g.st
+	g.r.ApprovalEvent = func(api.NeedKind, string, string) string { return "approved" }
+
+	addCall := func(input, turn string) {
+		t.Helper()
+		if _, err := g.rt.Add(route.Call{Session: "agent", Channel: "room", Seq: 1, Input: input, Turn: turn}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	addCall("first", "original-turn")
+	c := ContinuationResult{Session: "agent", Input: "first", Kind: string(api.NeedSecretSet), Outcome: "allowed"}
+	for range maxTaskResumes {
+		c.ID = session.NewInputID()
+		if !g.r.AcceptContinuation(c, "peer") {
+			t.Fatal("could not accept the receipt")
+		}
+		g.r.quotaBack("agent")
+		if !g.r.AcceptContinuation(c, "peer") {
+			t.Fatal("could not acknowledge the duplicate")
+		}
+		g.r.quotaBack("agent")
+		g.rt.Take("agent", c.ID, c.ID)
+		c.Input = c.ID
+	}
+
+	before := g.ev.count()
+	for range 2 {
+		c.ID = session.NewInputID()
+		g.r.AcceptContinuation(c, "peer")
+		g.r.quotaBack("agent")
+	}
+	if got := g.ev.since(before); len(got) != 1 || got[0].what != "failed" || got[0].m.Channel != "room" {
+		t.Fatalf("expected one limit notice in the original channel, got %+v", got)
+	}
+	if n := len(g.ss.given("agent")); n != maxTaskResumes {
+		t.Fatalf("delivered %d automatic inputs, expected %d", n, maxTaskResumes)
+	}
+	addCall("new-task", "new-turn")
+	c.Input, c.ID = "new-task", session.NewInputID()
+	g.r.AcceptContinuation(c, "peer")
+	g.r.quotaBack("agent")
+	if got := g.ss.given("agent"); len(got) != maxTaskResumes+1 || got[len(got)-1].input != c.ID {
+		t.Fatal("the next human task did not receive its own budget")
+	}
+	g.r.CancelContinuations("agent", "")
+	c.ID = session.NewInputID()
+	g.r.AcceptContinuation(c, "peer")
+	g.r.quotaBack("agent")
+	if len(g.ss.given("agent")) != maxTaskResumes+1 {
+		t.Fatal("a receipt woke the session after an explicit stop")
+	}
+}
+
+func TestTerminalExitSurvivesUndeliveredReceipt(t *testing.T) {
+	g := newRig(t)
+	g.r.backs.close()
+	g.r.ledger = g.st
+	g.r.TermEvent = func(string, string) string { return "ended" }
+	state := TerminalExited
+	g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return state }
+	c := route.Call{Session: "agent", Channel: "peer-room", Seq: 1, Ir: "link", Input: "original", Turn: "peer-turn"}
+	g.rt.Watch(session.Notice{Kind: session.NoticeTurnStart, Session: c.Session, Turn: c.Turn})
+	if _, err := g.rt.Add(c); err != nil {
+		t.Fatal(err)
+	}
+	var attempts []ContinuationResult
+	g.r.ReturnResult = func(_ context.Context, link string, result ContinuationResult) bool {
+		if link != c.Ir || result.Session != c.Session || result.Input != c.Input || result.Terminal != "t-1234" ||
+			result.Kind != TerminalContinuation || result.Outcome != "exited" {
+			t.Fatalf("wrong completion: %s %+v", link, result)
+		}
+		attempts = append(attempts, result)
+		return len(attempts) > 1
+	}
+	g.r.WaitTerminal(c, "t-1234", 123)
+	g.r.quotaBack(c.Session)
+	l, _ := g.st.SessionLedger(c.Session)
+	if l.Back == nil || l.Back.GrantOutcome != "exited" || len(attempts) != 1 {
+		t.Fatal("an undelivered exit result was not kept")
+	}
+
+	state = TerminalGone
+	l.Back.CheckAt = 1
+	if err := g.st.PutSessionLedger(c.Session, l); err != nil {
+		t.Fatal(err)
+	}
+	g.r.WaitBacks()
+	g.r.quotaBack(c.Session)
+	if len(attempts) != 2 || attempts[0] != attempts[1] || len(g.st.Backs()) != 0 {
+		t.Fatal("the same completion should be delivered after the screen is gone")
+	}
+}
+
+func TestContinuationReturnTimesOut(t *testing.T) {
+	g := newRig(t)
+	g.r.backs.close()
+	g.r.ledger = g.st
+	g.r.TermEvent = func(string, string) string { return "ended" }
+	g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return TerminalUnreachable }
+	c := route.Call{Session: "agent", Channel: "peer-room", Seq: 1, Ir: "link", Input: "original", Turn: "peer-turn"}
+	g.rt.Watch(session.Notice{Kind: session.NoticeTurnStart, Session: c.Session, Turn: c.Turn})
+	if _, err := g.rt.Add(c); err != nil {
+		t.Fatal(err)
+	}
+	returns := 0
+	g.r.ReturnResult = func(_ context.Context, link string, result ContinuationResult) bool {
+		if link != c.Ir || result.Kind != TerminalContinuation || result.Outcome != "timed_out" {
+			t.Fatalf("wrong timeout receipt: %s %+v", link, result)
+		}
+		returns++
+		return false
+	}
+	g.r.WaitTerminal(c, "t-1234", 123)
+	g.r.quotaBack(c.Session)
+	l, _ := g.st.SessionLedger(c.Session)
+	if l.Back == nil || l.Back.OfflineSince == 0 {
+		t.Fatal("executor outage was not tracked")
+	}
+	makeDue := func() {
+		t.Helper()
+		l.Back.CheckAt = 1
+		if err := g.st.PutSessionLedger(c.Session, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.Back.OfflineSince = time.Now().Add(-backOfflineLimit).UnixMilli()
+	makeDue()
+	g.r.quotaBack(c.Session)
+	l, _ = g.st.SessionLedger(c.Session)
+	if l.Back == nil || l.Back.GrantOutcome != "timed_out" || l.Back.OfflineSince != 0 || l.Back.Attempts != 0 || returns != 0 {
+		t.Fatal("executor timeout did not leave a receipt ready for its own delivery window")
+	}
+
+	g.r.quotaBack(c.Session)
+	l, _ = g.st.SessionLedger(c.Session)
+	if l.Back == nil || l.Back.ReturnOfflineSince == 0 || l.Back.CheckAt <= l.Back.ReturnOfflineSince || returns != 1 {
+		t.Fatal("the first failed return must schedule a retry with a fresh deadline")
+	}
+	l.Back.ReturnOfflineSince = time.Now().Add(-backOfflineLimit).UnixMilli()
+	makeDue()
+	g.r.WaitBacks()
+	g.r.quotaBack(c.Session)
+	g.r.quotaBack(c.Session)
+	if returns != 2 || len(g.st.Backs()) != 0 {
+		t.Fatalf("the overdue receipt must retire after the failed return: %d attempts, pending %v", returns, g.st.Backs())
+	}
+}

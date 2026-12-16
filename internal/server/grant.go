@@ -93,8 +93,8 @@ func (s *Server) machineDenied(ctx context.Context, machine string, shell bool, 
 	}
 	var turn, input string
 	if s.route != nil {
-		if call, ok := s.route.WorkChannel(c.session); ok && call.Ir == "" && call.Turn != "" {
-			if calls, err := s.st.TurnCalls(c.session, call.Turn); err == nil && len(calls) > 0 && calls[0].Channel == call.Channel && calls[0].Ir == "" {
+		if call, ok := s.route.WorkChannel(c.session); ok && call.Turn != "" {
+			if calls, err := s.st.TurnCalls(c.session, call.Turn); err == nil && len(calls) > 0 && calls[0].Channel == call.Channel && calls[0].Ir == call.Ir {
 				turn, input = call.Turn, calls[0].Input
 			}
 		}
@@ -143,7 +143,7 @@ func (s *Server) mayResumeGrant(id string, b ledger.Back) (ready, waiting bool) 
 	return false, false
 }
 
-func (s *Server) cancelComputerGrants(id, turn, channel string, seq int64) {
+func (s *Server) cancelTaskApprovals(id, turn, channel string, seq int64) {
 	s.asks.cancelGrants(id, func(n api.Need) bool {
 		if turn == "" || turn == n.GrantTurn {
 			return true

@@ -110,6 +110,13 @@ func (r *Relay) enqueueBack(id string, l ledger.Session, c route.Call, at int64,
 }
 
 func (r *Relay) saveBack(id string, l ledger.Session, b *ledger.Back) bool {
+	b.Task = taskRoot(l, b.Input)
+	if r.stoppedBack(id, l, *b) {
+		return true
+	}
+	if b.Received && slices.Contains(l.Tasks[b.Task].Inputs, b.ResumeInput) {
+		return true
+	}
 	link := &l.Back
 	for *link != nil {
 		old := **link
@@ -146,30 +153,50 @@ func (r *Relay) continuationLedger(id string) ledger.Session {
 	return l
 }
 
-// GrantResolved queues a wakeup only. Never replay the original file write
-// or command. The decision is not the authority for the new turn.
-func (r *Relay) GrantResolved(n api.Need, outcome string) {
-	id := n.Session
+// GrantResolved queues a decision notice, without replaying the approved action.
+func (r *Relay) GrantResolved(n api.Need, outcome string) bool {
 	r.lmu.Lock()
 	defer r.lmu.Unlock()
-	if r.GrantEvent == nil || n.GrantTurn == "" || r.GrantCanResume == nil || !r.GrantCanResume(id, n.GrantTurn, n.ID, outcome) {
-		return
+	if n.GrantTurn == "" || r.GrantCanResume == nil || !r.GrantCanResume(n.Session, n.GrantTurn, n.ID, outcome) {
+		return true
 	}
-	c, ok := r.st.InputCall(id, n.GrantInput)
-	if !ok || c.Ir != "" || c.Seq <= 0 || !r.log.In(c.Channel, id) {
-		return
+	return r.queueApproval(n, outcome)
+}
+
+// RestoreApproval queues a stored outcome or expiry without recreating the card.
+func (r *Relay) RestoreApproval(n api.Need, outcome string) bool {
+	r.lmu.Lock()
+	defer r.lmu.Unlock()
+	return r.queueApproval(n, outcome)
+}
+
+func (r *Relay) queueApproval(n api.Need, outcome string) bool {
+	c, ok := r.st.InputCall(n.Session, n.GrantInput)
+	if !ok || !r.ownsBackCall(c) || n.GrantTurn == "" {
+		return true
 	}
-	l := r.continuationLedger(id)
-	r.saveBack(id, l, &ledger.Back{
-		Grant: n.ID, GrantOutcome: outcome, Computer: n.Computer, GrantShell: n.Shell, GrantPath: n.Path,
-		Input: c.Input, Turn: n.GrantTurn, Channel: c.Channel, Seq: c.Seq, ResumeInput: session.NewInputID(),
+	kind := cmp.Or(n.Kind, api.NeedComputerGrant)
+	resume := cmp.Or(n.ResumeID, session.NewInputID())
+	grant := n.ID
+	if kind != api.NeedComputerGrant {
+		grant = resume
+	}
+	l := r.continuationLedger(n.Session)
+	return r.saveBack(n.Session, l, &ledger.Back{
+		Grant: grant, GrantOutcome: outcome, ApprovalKind: string(kind),
+		Computer: n.Computer, GrantShell: n.Shell, GrantPath: n.Path, Ir: c.Ir,
+		Input: c.Input, Turn: n.GrantTurn, Channel: c.Channel, Seq: c.Seq, ResumeInput: resume,
 	})
+}
+
+func (r *Relay) ownsBackCall(c route.Call) bool {
+	return c.Seq > 0 && (c.Ir == "" && r.log.In(c.Channel, c.Session) || c.Ir != "" && r.ReturnResult != nil)
 }
 
 // WaitTerminal keeps the source call and terminal ID when ir sh returns
 // a still-running command. A retry reads its status without executing it again.
 func (r *Relay) WaitTerminal(c route.Call, terminal string, started int64) {
-	if r.TermEvent == nil || c.Ir != "" || c.Seq <= 0 || c.Turn == "" || !r.log.In(c.Channel, c.Session) {
+	if r.TermEvent == nil || c.Turn == "" || !r.ownsBackCall(c) {
 		return
 	}
 	r.lmu.Lock()
@@ -183,7 +210,7 @@ func (r *Relay) WaitTerminal(c route.Call, terminal string, started int64) {
 	}
 	l := r.continuationLedger(c.Session)
 	r.saveBack(c.Session, l, &ledger.Back{
-		Terminal: terminal, TermStarted: started, Input: input, Turn: c.Turn, Channel: c.Channel, Seq: c.Seq,
+		Terminal: terminal, TermStarted: started, Input: input, Turn: c.Turn, Ir: c.Ir, Channel: c.Channel, Seq: c.Seq,
 		ResumeInput: session.NewInputID(),
 	})
 }
@@ -200,11 +227,11 @@ func (r *Relay) waitingContinuation(id, turn string) bool {
 		if b.Turn != turn {
 			continue
 		}
-		if b.Terminal != "" {
+		if b.Terminal != "" && b.Ir == "" {
 			r.host.GoesOn(id, b.Channel)
 			return true
 		}
-		waiting = waiting || b.Grant != ""
+		waiting = waiting || b.Grant != "" || b.Terminal != ""
 	}
 	return waiting || r.HasGrant != nil && r.HasGrant(id, turn)
 }
@@ -214,21 +241,39 @@ func (r *Relay) CancelContinuations(id, turn string) {
 	r.lmu.Lock()
 	defer r.lmu.Unlock()
 	l, _ := r.ledger.SessionLedger(id)
-	var ch string
+	var ch, root string
 	var seq int64
 	if turn != "" {
 		if calls, err := r.st.TurnCalls(id, turn); err == nil && len(calls) > 0 {
 			ch, seq = calls[0].Channel, calls[0].Seq
+			root = taskRoot(l, calls[0].Input)
+		}
+	}
+	changed := false
+	if turn == "" {
+		l.StoppedAt = time.Now().UnixMilli()
+		changed = true
+	} else if root != "" {
+		_, known := l.Tasks[root]
+		_, remote := r.host.Far(id)
+		if known || remote {
+			if l.Tasks == nil {
+				l.Tasks = make(map[string]ledger.ContinuationTask)
+			}
+			task := l.Tasks[root]
+			task.Closed = true
+			l.Tasks[root] = task
+			changed = true
 		}
 	}
 	if r.EndGrants != nil {
 		r.EndGrants(id, turn, ch, seq)
 	}
 	link := &l.Back
-	changed, terminal := false, false
+	terminal := false
 	for *link != nil {
 		b := **link
-		if turn == "" || b.Turn == turn || seq > 0 && b.Seq == seq && b.Channel == ch {
+		if turn == "" || b.Turn == turn || root != "" && b.Task == root || seq > 0 && b.Seq == seq && b.Channel == ch {
 			changed = true
 			terminal = terminal || b.Terminal != ""
 			*link = b.Next
@@ -238,6 +283,7 @@ func (r *Relay) CancelContinuations(id, turn string) {
 		link = &b.Next
 	}
 	if changed {
+		r.pruneTaskLedger(id, l)
 		r.putLedger(id, l)
 		r.scheduleBack(id, l.Back)
 		if terminal {
@@ -248,7 +294,7 @@ func (r *Relay) CancelContinuations(id, turn string) {
 
 func (r *Relay) showWaitingTerminal(id string, back *ledger.Back) bool {
 	for b := back; b != nil; b = b.Next {
-		if b.Terminal != "" && r.log.In(b.Channel, id) {
+		if b.Terminal != "" && b.Ir == "" && r.log.In(b.Channel, id) {
 			r.host.GoesOn(id, b.Channel)
 			return true
 		}
@@ -282,8 +328,6 @@ func (r *Relay) WaitBacks() {
 	for _, id := range r.ledger.Backs() {
 		r.lmu.Lock()
 		if l, ok := r.ledger.SessionLedger(id); ok && l.Back != nil {
-			l.Back = orderBack(l.Back)
-			r.putLedger(id, l)
 			r.showWaitingTerminal(id, l.Back)
 			r.scheduleBack(id, l.Back)
 		}
@@ -394,6 +438,11 @@ func (r *Relay) quotaBack(id string) {
 		return
 	}
 	b := *l.Back
+	if r.stoppedBack(id, l, b) {
+		r.advanceBack(id, l)
+		r.lmu.Unlock()
+		return
+	}
 	if due := backDue(b); due > time.Now().UnixMilli() {
 		r.waitBack(id, due)
 		r.lmu.Unlock()
@@ -411,14 +460,22 @@ func (r *Relay) quotaBack(id string) {
 	}
 	r.lmu.Unlock()
 	eligible := r.log.In(b.Channel, id)
-	if eligible && (b.Grant != "" || b.Terminal != "") {
+	if b.Ir != "" {
+		c, found := r.st.InputCall(id, b.Input)
+		eligible = found && c.Ir == b.Ir && r.ownsBackCall(c)
+	}
+	if eligible && b.Ir == "" && (b.Grant != "" || b.Terminal != "") {
 		_, eligible = r.log.Get(b.Channel, b.Seq)
 	}
 	sid, _, accepted := r.st.InputOf(b.ResumeInput)
-	if !(accepted && sid == id) && eligible {
+	if !b.Received && b.ApprovalKind == string(api.NeedSecretUse) && b.GrantOutcome == "allowed" &&
+		(r.GrantCanResume == nil || !r.GrantCanResume(id, b.Turn, b.Grant, "allowed")) {
+		b.GrantOutcome = "expired" // the approval belonged to a previous process
+	}
+	if !(accepted && sid == id) && eligible && !b.Received && b.GrantOutcome != "timed_out" {
 		var waiting, unreachable bool
 		switch {
-		case b.Grant != "":
+		case b.Grant != "" && (b.ApprovalKind == "" || b.ApprovalKind == string(api.NeedComputerGrant)):
 			eligible = r.GrantEvent != nil
 			if eligible && cmp.Or(b.GrantOutcome, "allowed") == "allowed" {
 				eligible = r.MayResumeGrant != nil
@@ -427,7 +484,7 @@ func (r *Relay) quotaBack(id string) {
 					waiting = unreachable
 				}
 			}
-		case b.Terminal != "":
+		case b.Terminal != "" && b.GrantOutcome != "exited":
 			eligible = r.CheckTerminal != nil && r.TermEvent != nil
 			if eligible {
 				state := r.CheckTerminal(id, b)
@@ -442,37 +499,66 @@ func (r *Relay) quotaBack(id string) {
 		}
 	}
 	defer r.Chain.lock(id)()
-	// An acknowledged input survives a crash before the ledger is cleared.
 	sid, _, accepted = r.st.InputOf(b.ResumeInput)
 	if !(accepted && sid == id) && eligible {
-		st, err := r.ss.State(id)
-		if err != nil || st.Offline || busy(st.Status) || len(st.Asks) > 0 {
-			r.retryBack(id)
-			return
+		if b.Terminal != "" && b.GrantOutcome == "" {
+			if !r.keepTerminalExit(id, b.ResumeInput) {
+				return
+			}
+			b.GrantOutcome = "exited"
 		}
-		name := cmp.Or(r.host.ChannelName(b.Channel), b.Channel)
-		ev := assemble.QuotaBack(name)
-		if b.Grant != "" {
-			ev = r.GrantEvent(b.Computer, name, cmp.Or(b.GrantOutcome, "allowed"))
-		} else if b.Terminal != "" {
-			ev = r.TermEvent(b.Terminal, name)
-		} else if b.Restart {
-			ev = assemble.Resumed(name)
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
-		r.lmu.Lock()
-		current, _ := r.ledger.SessionLedger(id)
-		stillWaiting := current.Back != nil && current.Back.ResumeInput == b.ResumeInput
-		r.lmu.Unlock()
-		if !stillWaiting {
-			return
-		}
-		c := route.Call{Channel: b.Channel, Seq: b.Seq, Input: b.ResumeInput}
-		if err := r.tellLocked(ctx, id, &c, b.Input, b.Turn, false, ev); err != nil {
-			r.logf("relay: channel %s: resuming %s: %v", b.Channel, id, err)
-			r.retryBack(id)
-			return
+		if b.Ir != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			result := ContinuationResult{Session: id, Input: b.Input, ID: b.ResumeInput,
+				Kind: cmp.Or(b.ApprovalKind, string(api.NeedComputerGrant)), Outcome: cmp.Or(b.GrantOutcome, "allowed")}
+			if b.Terminal != "" {
+				result.Kind, result.Outcome, result.Terminal = TerminalContinuation, cmp.Or(b.GrantOutcome, "exited"), b.Terminal
+			}
+			if !r.ReturnResult(ctx, b.Ir, result) {
+				r.deferBackReturn(id, b.ResumeInput)
+				return
+			}
+		} else if r.CanContinue == nil || r.CanContinue(id, b) {
+			if b.GrantOutcome != "timed_out" {
+				st, err := r.ss.State(id)
+				if err != nil || st.Offline || busy(st.Status) || len(st.Asks) > 0 {
+					r.retryBack(id)
+					return
+				}
+			}
+			send, limitReached := r.reserveBack(id, b)
+			if limitReached {
+				r.out.Failed([]string{b.Channel}, id, "Automatic continuation stopped after too many retries. Check the task status before continuing.", "")
+			}
+			if !send {
+				return
+			}
+
+			if b.GrantOutcome == "timed_out" {
+				r.out.Failed([]string{b.Channel}, id, fmt.Sprintf("Timed out checking terminal %s. Exit status unknown.", b.Terminal), "")
+			} else {
+				name := cmp.Or(r.host.ChannelName(b.Channel), b.Channel)
+				ev := assemble.QuotaBack(name)
+				switch {
+				case b.Terminal != "":
+					ev = r.TermEvent(b.Terminal, name)
+				case b.Grant != "" && !b.Received && (b.ApprovalKind == "" || b.ApprovalKind == string(api.NeedComputerGrant)):
+					ev = r.GrantEvent(b.Computer, name, cmp.Or(b.GrantOutcome, "allowed"))
+				case b.Grant != "" && r.ApprovalEvent != nil:
+					ev = r.ApprovalEvent(api.NeedKind(b.ApprovalKind), name, b.GrantOutcome)
+				case b.Restart:
+					ev = assemble.Resumed(name)
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+				defer cancel()
+				c := route.Call{Channel: b.Channel, Seq: b.Seq, Input: b.ResumeInput}
+				if err := r.tellLocked(ctx, id, &c, b.Input, b.Turn, false, ev); err != nil {
+					r.logf("relay: channel %s: resuming %s: %v", b.Channel, id, err)
+					r.retryBack(id)
+					return
+				}
+			}
 		}
 	}
 	r.lmu.Lock()
@@ -500,6 +586,18 @@ func (r *Relay) deferBack(id, input string, unreachable bool) {
 			b.OfflineSince = now.UnixMilli()
 		}
 		if now.UnixMilli()-b.OfflineSince >= backOfflineLimit.Milliseconds() {
+			if b.Ir != "" {
+				b.GrantOutcome = "timed_out"
+				if b.Terminal == "" {
+					b.GrantOutcome = "failed"
+				}
+				b.CheckAt, b.OfflineSince, b.Attempts = 0, 0, 0
+				l.Back = orderBack(&b)
+				r.putLedger(id, l)
+				r.scheduleBack(id, l.Back)
+				r.lmu.Unlock()
+				return
+			}
 			retired := r.advanceBack(id, l)
 			r.lmu.Unlock()
 			if retired && r.log.In(b.Channel, id) {
@@ -518,17 +616,51 @@ func (r *Relay) deferBack(id, input string, unreachable bool) {
 		b.OfflineSince = 0
 	}
 
+	var deadline int64
+	if b.OfflineSince != 0 {
+		deadline = b.OfflineSince + backOfflineLimit.Milliseconds()
+	}
+	r.rescheduleBack(id, l, b, now, deadline)
+	r.lmu.Unlock()
+}
+
+// The channel host has its own delivery deadline, starting with the first failed return.
+func (r *Relay) deferBackReturn(id, input string) {
+	r.lmu.Lock()
+	defer r.lmu.Unlock()
+	l, _ := r.ledger.SessionLedger(id)
+	if l.Back == nil || l.Back.ResumeInput != input {
+		return
+	}
+	b := *l.Back
+	now := time.Now()
+	if b.ReturnOfflineSince == 0 {
+		b.ReturnOfflineSince = now.UnixMilli()
+		b.Attempts = 0
+	}
+	b.OfflineSince = 0
+	deadline := b.ReturnOfflineSince + backOfflineLimit.Milliseconds()
+	if now.UnixMilli() >= deadline {
+		if r.advanceBack(id, l) {
+			r.logf("relay: timed out returning continuation of %s to link %s", id, b.Ir)
+		}
+		return
+	}
+	r.rescheduleBack(id, l, b, now, deadline)
+}
+
+// Caller holds lmu. Keep retries ordered so other due continuations can run.
+func (r *Relay) rescheduleBack(id string, l ledger.Session, b ledger.Back, now time.Time, deadline int64) {
 	delays := [...]time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second}
 	b.Attempts = min(b.Attempts, len(delays)-1)
 	b.CheckAt = now.Add(delays[b.Attempts]).UnixMilli()
-	if b.OfflineSince != 0 {
-		b.CheckAt = min(b.CheckAt, b.OfflineSince+backOfflineLimit.Milliseconds())
+	if deadline != 0 {
+		b.CheckAt = min(b.CheckAt, deadline)
 	}
 	b.Attempts++
 	l.Back = orderBack(&b)
 	r.putLedger(id, l)
 	r.scheduleBack(id, l.Back)
-	r.lmu.Unlock()
 }
 
 // busy: an agent of status s is at work (or one needs it): no wake-up of Iridium's goes in.

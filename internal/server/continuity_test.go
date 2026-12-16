@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -357,5 +358,60 @@ func TestTurnOriginFromEarlyTakenInputs(t *testing.T) {
 	s.originNotice(session.Notice{Kind: session.NoticeTurnStart, Session: id, Turn: next})
 	if got, ok := s.originOf(id); !ok || got.ID() != bob.ID() {
 		t.Fatalf("the queued input did not start a turn for its sender: %+v", got)
+	}
+}
+
+// Continuation recovery has no way to reconstruct a pending card or recover
+// its card ID, command, or one-use confirmation from persisted task data.
+func TestNativeApprovalContinuationAcrossRestart(t *testing.T) {
+	rig := newRestartRig(t)
+	active := newNeeds(hub.New())
+	active.restoreGrants(rig.st, t.Logf)
+	cases := []struct {
+		kind                  api.NeedKind
+		outcome, afterRestart string
+	}{
+		{api.NeedSecretSet, "allowed", "allowed"},
+		{api.NeedSecretUse, "allowed", "expired"},
+		{api.NeedAppMake, "denied", "denied"},
+		{api.NeedAppToken, "failed", "failed"},
+		{api.NeedComputerJoin, "", "expired"},
+	}
+	want := make(map[string]string, len(cases))
+	for _, tc := range cases {
+		n := active.addNeed(api.Need{
+			Kind: tc.kind, Session: "executor", GrantTurn: "source-turn", GrantInput: "source-input",
+			ResumeID: session.NewInputID(),
+			Note:     "private-fixture-marker", Command: "private-fixture-marker", Code: "private-fixture-marker",
+		})
+		if tc.outcome != "" {
+			if _, ok := active.take(n.ID); !ok {
+				t.Fatal("could not claim approval")
+			}
+			active.finish(n.ID, api.NeedState{ID: n.ID, Kind: n.Kind, State: tc.outcome, Error: "private-fixture-marker"})
+		}
+		record := rig.st.Kept(approvalWakePrefix + n.ResumeID)
+		if record == "" || strings.Contains(record, n.ID) || strings.Contains(record, "private-fixture-marker") {
+			t.Fatalf("%s recovery must keep task metadata only", n.Kind)
+		}
+		want[n.ResumeID] = tc.afterRestart
+	}
+
+	recovered := newNeeds(hub.New())
+	recovered.restoreGrants(rig.st, t.Logf)
+	recovered.restoreApprovals(func(n api.Need, outcome string) bool {
+		if outcome != want[n.ResumeID] || n.GrantTurn != "source-turn" || n.GrantInput != "source-input" ||
+			n.Session != "executor" || n.ID != "" {
+			t.Fatalf("unexpected recovered outcome for %s: %q", n.Kind, outcome)
+		}
+		delete(want, n.ResumeID)
+		return true
+	})
+	if len(want) != 0 || len(recovered.pending().Pending) != 0 {
+		t.Fatal("missing outcome or replayed card after restart")
+	}
+	rows, err := rig.st.KeptUnder(approvalWakePrefix)
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("consumed recovery metadata was not removed: %d records, %v", len(rows), err)
 	}
 }

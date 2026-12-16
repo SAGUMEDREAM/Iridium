@@ -321,14 +321,19 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.relay.RequireTurnMark = true
 	s.relay.HasGrant = func(id, turn string) bool { return slices.Contains(s.asks.grantTurns(id), turn) }
 	s.relay.GrantCanResume = s.asks.grantCanResume
-	s.relay.EndGrants = s.cancelComputerGrants
+	s.relay.EndGrants = s.cancelTaskApprovals
 	s.relay.CheckTerminal = s.continuationTerminalState
+	s.relay.CanContinue = s.canContinue
+	s.relay.ReturnResult = s.returnContinuation
 	s.relay.MayResumeGrant = s.mayResumeGrant
 	s.relay.GrantEvent = func(computer, channel, outcome string) string {
 		return assemble.ComputerGrant(s.computerName(computer), channel, outcome)
 	}
 	s.relay.TermEvent = assemble.TerminalEnded
 	s.asks.onGrantExpired = func(n api.Need) { s.relay.GrantResolved(n, "expired") }
+	s.asks.bindApproval = s.bindApproval
+	s.asks.onApprovalResolved = s.relay.GrantResolved
+	s.relay.ApprovalEvent = assemble.NeedResolved
 	m.SetChannelOf(s.channelOf)
 	m.SetSpawned(s.markSpawned)
 	m.SetChannels(s.channelRows, s.channelRow)

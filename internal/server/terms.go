@@ -443,7 +443,7 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Line != "" && c.session != "" && s.relay != nil && s.route != nil && s.relay.TermEvent != nil {
-		if call, ok := s.route.WorkChannel(c.session); ok && call.Ir == "" {
+		if call, ok := s.route.WorkChannel(c.session); ok {
 			buf := &bufWriter{h: make(http.Header)}
 			out := w
 			w = buf

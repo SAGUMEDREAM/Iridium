@@ -108,6 +108,7 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/binds":                          {who: "HMDSGN", nf: true}, // no pair: 404
 	"PUT internal/binds/looks":                       {who: "HMDSGN", nf: true}, // no pair: 404
 	"GET internal/channels/{id}/viewers":             {who: "LKR"},
+	"POST internal/link/continuation":                {},                                              // a bare Link token, tested by TestContinuationReturnsToChannelHost
 	"GET internal/link/sessions":                     {who: "LKR"},                                    // another Iridium's own TOKEN only
 	"GET internal/link/peer":                         {who: "LKR"},                                    // another Iridium's own TOKEN only
 	"GET internal/channels/{id}/avatar":              {who: "HMDSGAPLKR", nf: true, agents: "DGAPLK"}, // an agent of A: its face
