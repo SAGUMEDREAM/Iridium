@@ -57,7 +57,7 @@ import { BetaSwitch, SyncSwitch, SignOut, UpdateItem } from "./system";
 import { GitHubFold, GitHubWho, githubQ } from "./github";
 import { ConceptHint, GuidePage } from "./guide";
 import { t, useLang } from "./i18n";
-import { PublicAccessView, PublicLine, publicQ, seesPublic, usePublic } from "./publicaccess";
+import { PublicAccessView, publicQ, seesPublic, usePublic } from "./publicaccess";
 import { Block, Field, KEY, PartLabel, SureFoot, Unfold } from "./rows";
 import { ProgramRow, programNewer, programSource, usePrograms } from "./programrow";
 import type { Program } from "./programs";
@@ -1039,17 +1039,14 @@ function IrPage() {
             <BetaSwitch />
           </>
         )}
-        {seesPublic(me) && (
-          <>
-            {/* Shown whole, not folded (kumo #274). */}
-            <Field label={t("public.title")}>
-              <PublicLine copy={false} />
-            </Field>
-            <PublicAccessView />
-          </>
-        )}
         <InstallField />
       </Block>
+      {/* Its own block, shown whole (kumo #274); the tunnel's part folded (#305). */}
+      {seesPublic(me) && (
+        <Block title={t("public.title")}>
+          <PublicAccessView />
+        </Block>
+      )}
     </div>
   );
 }
