@@ -5,6 +5,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { INSTALL_PS1, INSTALL_SH, RELEASES_URL } from "../src/appdownload";
 import { api, queryClient } from "../src/api/client";
 import type { Me } from "../src/api/types.gen";
 import { Login } from "../src/appwin/login";
@@ -89,6 +90,42 @@ describe("appwin settings removal & web Settings App page injection", () => {
     expect(header.textContent).not.toContain("客户端设置");
     expect(host.textContent).not.toContain("勿扰模式");
     expect(host.textContent).not.toContain("快捷键");
+
+    await act(async () => root.unmount());
+  });
+
+  test("SettingsWindow keeps App Settings row outside desktop app and shows download & one-click install links", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Tooltip.Provider>
+            <SettingsWindow fullPage tab="app" theme="light" setTheme={() => {}} onClose={() => {}} />
+          </Tooltip.Provider>
+        </QueryClientProvider>,
+      ),
+    );
+
+    expect(host.querySelector('[data-flip="settings:app"]')).not.toBeNull();
+    expect(host.textContent).toContain(t("app.settings"));
+    expect(host.textContent).toContain(t("app.notInApp"));
+
+    const releasesLink = host.querySelector<HTMLAnchorElement>(`a[href="${RELEASES_URL}"]`);
+    expect(releasesLink).not.toBeNull();
+    expect(releasesLink!.target).toBe("_blank");
+
+    // Default macOS/Linux command uses install.sh and offers a direct link to install.sh.
+    expect(host.textContent).toContain(`curl -fsSL ${INSTALL_SH} | sh`);
+    expect(host.querySelector(`a[href="${INSTALL_SH}"]`)).not.toBeNull();
+
+    // Switching OS to Windows updates the one-click install command and script link to install.ps1.
+    const winBtn = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Windows")!;
+    expect(winBtn).toBeTruthy();
+    await act(async () => winBtn.click());
+    expect(host.textContent).toContain(`irm ${INSTALL_PS1} | iex`);
+    expect(host.querySelector(`a[href="${INSTALL_PS1}"]`)).not.toBeNull();
 
     await act(async () => root.unmount());
   });

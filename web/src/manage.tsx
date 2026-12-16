@@ -31,7 +31,7 @@ import {
 import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { agentsAhead } from "./agentsopen";
 import { WinKeys } from "./appkey";
-import { AppServerDetail, AppSettingsPage } from "./appsettings";
+import { AppDownloadPage, AppServerDetail, AppSettingsPage } from "./appsettings";
 import { accessQ, HostRoster, isPersonLogin, LinkRoster, linkAccessQ, MachineRoster } from "./machineroster";
 import { ask, onAppSettingsOpen, previewLook, takeAppSettingsTarget, tellFrame, tellFun, tellRailTint, tellTint, useApp } from "./irapp";
 import { setFrame, useFrame } from "./frame";
@@ -181,8 +181,7 @@ export function SettingsWindow({
 
   const hasAll = canUseAll(me);
   const seesRoles = hasAll || (me?.guilds?.length ?? 0) > 0;
-  const tops: string[] = ["me", "looks", "cache", "guide"];
-  if (appState) tops.push("app");
+  const tops: string[] = ["me", "looks", "cache", "guide", "app"];
   if (manages || bash || !!installHow) tops.push("ir");
   if (seesRoles) tops.push("roles");
   if (bash) tops.push("agents");
@@ -232,8 +231,8 @@ export function SettingsWindow({
   };
   const [path, setPath] = useState<string[] | null>(() => {
     const intent = takeAppSettingsTarget();
-    if (intent?.tab === "app" && appState) {
-      return intent.server ? ["app", "d:" + encodeURIComponent(intent.server)] : ["app"];
+    if (intent?.tab === "app") {
+      return intent.server && appState ? ["app", "d:" + encodeURIComponent(intent.server)] : ["app"];
     }
     return null;
   });
@@ -372,13 +371,12 @@ export function SettingsWindow({
       <Group>
         {row("looks", icon(Palette, "looks"), t("settings.looks"))}
         {row("cache", icon(HardDrive, "cache"), t("storage.page"), <CacheTotal />, () => (cacheAhead(), adminBash(me) && void qc.prefetchQuery(storageQ)))}
-        {appState &&
-          row(
-            "app",
-            icon(MonitorSmartphone, "app"),
-            t("app.settings"),
-            appState.update ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
-          )}
+        {row(
+          "app",
+          icon(MonitorSmartphone, "app"),
+          t("app.settings"),
+          appState?.update ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
+        )}
       </Group>
       {(seesSecrets || !!me || (manages && (needs.length > 0 || held))) && (
         <Group>
@@ -445,8 +443,12 @@ export function SettingsWindow({
       <LooksPage theme={theme} setTheme={setTheme} />
     ) : cur === "cache" ? (
       <CachePage />
-    ) : cur === "app" && appState ? (
-      <AppSettingsPage app={appState} openServer={(url) => open("d:" + encodeURIComponent(url))} Head={Head} Block={Block} />
+    ) : cur === "app" ? (
+      appState ? (
+        <AppSettingsPage app={appState} openServer={(url) => open("d:" + encodeURIComponent(url))} Head={Head} Block={Block} />
+      ) : (
+        <AppDownloadPage Head={Head} Block={Block} />
+      )
     ) : cur === "ir" ? (
       <IrPage />
     ) : cur === "roles" ? (

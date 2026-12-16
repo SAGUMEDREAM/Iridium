@@ -10,6 +10,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, queryClient } from "./api/client";
 import { useQuery } from "./api/query";
 import type { GitHubList, Me } from "./api/types.gen";
+import { appDownload, formatAppSize, type AppDownload } from "./appdownload";
 import { Choice, StepLine, type ChoiceKey } from "./choice";
 import { useMe, useUpdate } from "./data";
 import { githubQ, GitHubMark, useGitHubBind } from "./github";
@@ -22,39 +23,7 @@ import { cn, CopyKey, IrMark } from "./ui";
 
 type Step = "passkey" | "github" | "start";
 
-export type AppDownload = {
-  url: string;
-  os: string;
-  asset: string;
-  fallbackMB: number;
-};
-
-/** The desktop app's download for this computer, from the latest release; null: none fits. */
-export function appDownload(ua = navigator.userAgent, touch = navigator.maxTouchPoints): AppDownload | null {
-  const base = "https://github.com/kumoSleeping/Iridium/releases/latest/download/";
-  const arm = /arm64|aarch64/i.test(ua);
-  if (/Windows/.test(ua)) {
-    const asset = `iridium-app-windows-${arm ? "arm64" : "amd64"}.exe`;
-    return { url: base + asset, os: "Windows", asset, fallbackMB: arm ? 45 : 49 };
-  }
-  // A Mac's browser does not say its chip; Apple silicon is the one sold since 2020.
-  if (/Macintosh/.test(ua) && touch <= 1) {
-    const asset = "iridium-app-darwin-arm64.zip";
-    return { url: base + asset, os: "macOS", asset, fallbackMB: 22 };
-  }
-  if (/Linux/.test(ua) && !/Android/.test(ua)) {
-    const asset = `iridium-app-linux-${arm ? "arm64" : "amd64"}`;
-    return { url: base + asset, os: "Linux", asset, fallbackMB: arm ? 45 : 48 };
-  }
-  return null;
-}
-
-/** Formats the package size synchronously so the button label never shifts asynchronously. */
-export function formatAppSize(d: AppDownload, appSizes?: Record<string, number>): string {
-  const bytes = appSizes?.[d.asset];
-  const mb = bytes && bytes > 0 ? Math.max(1, Math.round(bytes / (1024 * 1024))) : d.fallbackMB;
-  return `${mb} MB`;
-}
+export { appDownload, formatAppSize, type AppDownload };
 
 /** A phone or a tablet, by what its browser says (an iPad's Safari says Macintosh, with touch); a
  *  computer's window however narrow is a computer's: the app's download, not the home screen. */

@@ -38,6 +38,7 @@ import { Disc, ItemRow } from "./itemrow";
 import { Field } from "./rows";
 import { errText, nameError, toast, toasts } from "./toast";
 import { AGENTS as AGENT_MARKS, ago, CopyKey, IconKey, own, Switch, Tip, useLongPress, useMenuAt, usePointAnchor, fine, SureKey, MenuPortal, MENU_ROW } from "./ui";
+import { INSTALL_PS1, INSTALL_SH } from "./appdownload";
 import { MenuItems, type MenuItem } from "./sidebar";
 
 export const systems: Record<string, string> = {
@@ -80,10 +81,7 @@ function word(os: JoinOS, w: string): string {
 
 /** Where the install script is (internal/joinscript): GitHub's latest release (recommended), or
  *  this Iridium's, whose downloads come through it (proxy). */
-export const INSTALL_SH =
-  "https://github.com/kumoSleeping/Iridium/releases/latest/download/install.sh";
-export const INSTALL_PS1 =
-  "https://github.com/kumoSleeping/Iridium/releases/latest/download/install.ps1";
+export { INSTALL_PS1, INSTALL_SH };
 
 /** The line for a computer without ir: the install script, then ir with args. Windows: from cmd or
  *  PowerShell alike. */
