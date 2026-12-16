@@ -23,7 +23,8 @@ import { HomeOnlineMax, type Agent, type HomeLogin, type HomeWindow, type Role, 
 import { t, useLang, type Lang } from "../i18n";
 import { createAt } from "../places";
 import { useQuota } from "../quota";
-import { openUsage } from "../route";
+import { openSettings, openUsage } from "../route";
+import { BookOpen } from "lucide-react";
 import { useCarried, useList } from "../store";
 import { personPattern } from "../who";
 import { useRoles } from "../roles";
@@ -420,6 +421,8 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
       <Seg phone={tight} big={big} open={toUsage} ahead={() => usageAhead()} name={t("home.quota")} pic={tight ? <CompactQuota wins={sums?.quota} small /> : <QuotaGroups wins={sums?.quota} small={tight} big={big} />} />
       {shell && <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<TerminalIcon size={big ? 21 : 18} strokeWidth={1.6} className="text-ink-2 transition-colors duration-(--dur-1) group-hover:text-ink" />} />}
       {!shut && <Seg phone={tight} big={big} open={() => createAt({ path: "" })} name={t("home.files")} pic={<DockFolderIcon big={big} />} />}
+      {/* 导览 (kumo #554): the settings' guide page. */}
+      <Seg phone={tight} big={big} open={() => openSettings("guide")} ahead={dockExtras?.onSettingsAhead} name={t("guide.title")} pic={<BookOpen size={big ? 21 : 18} strokeWidth={1.6} className="text-ink-2 transition-colors duration-(--dur-1) group-hover:text-ink" />} />
       <Seg phone={tight} big={big} bare open={openGame} name={t("game.open")} pic={<DockPadIcon small={tight} big={big} />} />
       <VersionKey version={version} phone={tight} big={big} newer={newer} />
     </div>
