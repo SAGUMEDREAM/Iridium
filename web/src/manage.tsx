@@ -1011,7 +1011,6 @@ function InstallField() {
  *  添加到主屏幕 / 安装为应用 when installable. */
 function IrPage() {
   const me = useMe().data;
-  const [pubOpen, setPubOpen] = useState(false);
   const irFace = useFacePick((b) => api.serverFace(b), t("apps.serverFace"));
   return (
     <div className="flex flex-col">
@@ -1042,12 +1041,11 @@ function IrPage() {
         )}
         {seesPublic(me) && (
           <>
-            <Field label={t("public.title")} onClick={() => setPubOpen((v) => !v)} open={pubOpen}>
+            {/* Shown whole, not folded (kumo #274). */}
+            <Field label={t("public.title")}>
               <PublicLine copy={false} />
             </Field>
-            <Unfold open={pubOpen} bleed>
-              <PublicAccessView />
-            </Unfold>
+            <PublicAccessView />
           </>
         )}
         <InstallField />
