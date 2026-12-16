@@ -1008,7 +1008,7 @@ export const zh = {
   "public.off": "关",
   "public.on": "开",
   "public.enable": "外部访问",
-  "public.listenAll": "监听 0.0.0.0",
+  "public.listen": "监听",
   "public.originOptional": "公网地址",
   "public.originPlaceholder": "http://IP:端口 或 https://域名",
   "public.badAddress": "请输入以 http:// 或 https:// 开头的地址",

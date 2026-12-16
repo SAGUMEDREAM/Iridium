@@ -10,6 +10,7 @@ import { useMe } from "./data";
 import { t, useLang } from "./i18n";
 type TextKey = Parameters<typeof t>[0];
 import { ask, inApp } from "./irapp";
+import { Pills } from "./pills";
 import { Field, KEY, SureFoot, Unfold } from "./rows";
 import { useCarried } from "./store";
 import { errText } from "./toast";
@@ -210,9 +211,13 @@ export function PublicAccessView() {
           </Field>
         </form>
       )}
-      <Field label={t("public.listenAll")}>
-        {st.listen && <span className="truncate font-mono text-xs text-ink-3 select-text">{st.listen}</span>}
-        <Switch on={!!st.listenAll} onChange={(all) => void apply(() => api.publicSet({ origin: "", listenAll: all }))} label={t("public.listenAll")} disabled={working || via} />
+      {/* Where it listens, the address as it is (kumo #591: no words for it): 127.0.0.1 or 0.0.0.0,
+          then its port. */}
+      <Field label={t("public.listen")}>
+        <span className={cn("flex items-center", (working || via) && "pointer-events-none opacity-50")}>
+          <Pills label={t("public.listen")} value={st.listenAll ? "all" : "local"} onChange={(v) => void apply(() => api.publicSet({ origin: "", listenAll: v === "all" }))} options={[{ value: "local", label: "127.0.0.1" }, { value: "all", label: "0.0.0.0" }]} />
+          {st.listen && <span className="font-mono text-xs text-ink-3 select-text">:{st.listen.slice(st.listen.lastIndexOf(":") + 1)}</span>}
+        </span>
       </Field>
       <Field label={t("public.tunnelTitle")} onClick={() => setTunnelOpen((v) => !v)} open={tunnelOpen}>
         {tunnelState}
