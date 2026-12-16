@@ -182,19 +182,6 @@ func (s *Server) linkPerson(id gate.Identity) (string, bool) {
 	return id.ID(), !s.hasAllID(id)
 }
 
-// peerChannelCalls are the session calls a channel's people make of its agent (CheckCall). The
-// rest (its context: Rules, ClearRules, Injections; SetMode, SetUltracode; Shell…) the Link's
-// grant still decides.
-var peerChannelCalls = map[string]bool{
-	"State": true, "Where": true, "AskKind": true, "InTurn": true, "RunsItself": true, "IsCommand": true,
-	"End": true, "Messages": true, "Raw": true, "Full": true, "Image": true, "FileRead": true, "Card": true, "Face": true,
-	"SendAs": true, "SendIfRunning": true, "EditQueued": true, "DeleteQueued": true, "Requeue": true, "Continue": true, "Steer": true, "UploadPart": true,
-	"Interrupt": true, "Stop": true, "StopTask": true,
-	"Answer": true, "AnswerCard": true, "Press": true,
-	"SetModel": true, "SetEffort": true, "SetPreset": true, "SessionPresets": true,
-	"Quota": true, "Usage": true, "PatchAgent": true,
-}
-
 func (p linkPeer) CheckCall(m sessions.Msg) error {
 	// PeerUsage only reads rows already counted to the calling peer (p.whose()), so a peer can
 	// always read its own usage even when this Link is off or scoped to specific callers.
@@ -206,12 +193,10 @@ func (p linkPeer) CheckCall(m sessions.Msg) error {
 	if !l.On {
 		return &access.Denied{What: what, Rule: "the Link is off"}
 	}
-	// What that Iridium's people in the channel do to the agent there, of a session this one runs
-	// for it (Drives, checked in answer before any of these runs): that Iridium says who (its
-	// channel's people), as a local channel's members (docs/link.md "会话接口": 读、发、停、答、
-	// 选模型和思考强度、文件; "附件"; "额度、用量"; its name and colour, PatchAgent; "记录和停",
-	// #4276: no other line for a Link). The record's calls carry no one (Remote uses bg).
-	if peerChannelCalls[m.M] {
+	// What that Iridium's people do to an agent this one runs for it (sessions.PeerMay, Drives
+	// checked in answer before any runs): that Iridium judges by its own rules, this one does it
+	// (docs/link.md "会话接口" :219, :220; "记录和停", #4276). The record's calls carry no one.
+	if sessions.PeerMay[m.M] {
 		return nil
 	}
 	if m.Who == "" {
