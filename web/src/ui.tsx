@@ -673,12 +673,13 @@ export function IrMark({ size = 16, className, ground = "currentColor", round }:
  *  answer comes back (kumo, 2026-11-27). */
 const serverFaces = /* @__PURE__ */ new Map<string, boolean>();
 
-export function ServerFace({ size = 32, over, script }: { size?: number; over?: ReactNode; script?: boolean }) {
+export function ServerFace({ size = 32, over, script, badge }: { size?: number; over?: ReactNode; script?: boolean; badge?: boolean }) {
   const v = useCarried<number>("avatars") ?? 0;
   const src = `/v1/internal/face?v=${v}`;
   const [, seen] = useState(0);
   const known = serverFaces.get(src);
   const mark = Math.max(12, Math.round(size * 0.4));
+  const showBadge = badge ?? size >= 24;
   // Not known yet: Iridium's mark, the picture loading unseen over it, shown once it has come.
   const tell = (ok: boolean) => (serverFaces.set(src, ok), seen((n) => n + 1));
   return (
@@ -691,7 +692,7 @@ export function ServerFace({ size = 32, over, script }: { size?: number; over?: 
       {script ? (
         <Badge icon={ScrollText} size={Math.max(12, Math.round(size * 0.45))} label={t("apps.type.script")} />
       ) : (
-        known === true && (
+        showBadge && known === true && (
           <span className="absolute -right-0.5 -bottom-0.5 grid rounded-[30%] bg-paper p-px">
             <IrMark size={mark} className="text-ink" />
           </span>

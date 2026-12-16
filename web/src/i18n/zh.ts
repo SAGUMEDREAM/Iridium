@@ -456,6 +456,7 @@ export const zh = {
   "shell.ended": "已结束",
 
   "tty.title": "终端",
+  "tty.open": "打开终端",
   "tty.new": "新建终端",
   "tty.shell": "Shell",
   "tty.running": "运行中",
@@ -1717,7 +1718,7 @@ export const zh = {
   // File browser location switcher, concept tooltips, Computers page, and unified Guide.
   "browse.location": "位置",
   "browse.thisServer": "当前主机",
-  "browse.localServer": "本机 · Iridium",
+  "browse.localServer": "主节点",
   "browse.myComputers": "已接入电脑",
   "browse.linkedNodes": "Link 节点",
   "browse.switchLocation": "切换浏览的电脑或节点",

@@ -17,19 +17,75 @@ import "@xterm/xterm/css/xterm.css";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Term } from "../api/types.gen";
+import { Choose, type ChooseOption } from "../choose";
 import { useApps, useMachines, useMe } from "../data";
 import { t, useLang } from "../i18n";
+import { ComputerFace, MachineFace } from "../machines";
 import { reduced, useGlide } from "../motion";
 import { useLeaving } from "../moves";
-import { cn, fine, IconKey, Spinner, useMedia } from "../ui";
-import { closeTab, mayShell, openShell, pickTerm, termExited, termName, termState } from "./open";
+import { cn, fine, IconKey, ServerFace, Spinner, useMedia } from "../ui";
+import { closeTab, mayShell, openShell, openTermAt, pickTerm, termExited, termName, termState } from "./open";
+
+const SYSTEMS: Record<string, string> = { windows: "Windows", darwin: "macOS", linux: "Linux" };
 
 /** Its body: the row of tabs with the head of the one shown, the terminals. */
 export default function TermPage({ tabs, x, active, phone, down, onDown }: { tabs: Term[]; x: Term; active: boolean; phone: boolean; down: boolean; onDown: (id: string, down: boolean) => void }) {
   useLang();
   const me = useMe().data;
-  const app = useApps().data?.apps.find((a) => (x.computer ? a.id === x.computer && !a.host : a.host));
+  const allApps = useApps().data?.apps ?? [];
+  const machines = useMachines(true);
+  const app = allApps.find((a) => (x.computer ? a.id === x.computer && !a.host : a.host));
   const may = !!app && mayShell(app, me);
+  const targets = allApps.filter((a) => mayShell(a, me));
+  const currentMachine = x.computer ?? "";
+  const hasHost = targets.some((a) => a.host);
+  const hasComputers = targets.some((a) => !a.host);
+  const hasBoth = hasHost && hasComputers;
+  const machineOptions: ChooseOption[] = targets.map((a) => {
+    if (a.host) {
+      return {
+        value: "",
+        group: hasBoth ? t("browse.thisServer") : undefined,
+        label: (
+          <span className="flex min-w-0 items-center gap-2">
+            <ServerFace size={20} badge={false} />
+            <span className="truncate font-medium">{t("browse.localServer")}</span>
+          </span>
+        ),
+      };
+    }
+    const m = machines.find((c) => c.id === a.id);
+    const os = a.computer?.os;
+    return {
+      value: a.id,
+      group: hasBoth ? t("browse.myComputers") : undefined,
+      label: (
+        <span className="flex min-w-0 items-center gap-2">
+          {m ? <MachineFace m={m} size={20} /> : <ComputerFace a={a} size={20} />}
+          <span className="truncate">{a.name}</span>
+        </span>
+      ),
+      hint: os ? (SYSTEMS[os] || os) : undefined,
+    };
+  });
+  if (targets.length > 0 && !machineOptions.some((o) => o.value === currentMachine)) {
+    const m = currentMachine ? machines.find((c) => c.id === currentMachine) : undefined;
+    machineOptions.unshift({
+      value: currentMachine,
+      label: currentMachine ? (
+        <span className="flex min-w-0 items-center gap-2">
+          {m && <MachineFace m={m} size={20} />}
+          <span className="truncate">{m?.name ?? currentMachine}</span>
+        </span>
+      ) : (
+        <span className="flex min-w-0 items-center gap-2">
+          <ServerFace size={20} badge={false} />
+          <span className="truncate font-medium">{t("browse.localServer")}</span>
+        </span>
+      ),
+      disabled: true,
+    });
+  }
   // The terminals drawn: each once shown, while its tab is there.
   const [kept, setKept] = useState<string[]>([x.id]);
   const ready = useRef(new Set<string>());
@@ -66,8 +122,21 @@ export default function TermPage({ tabs, x, active, phone, down, onDown }: { tab
           <Plus size={14} />
         </IconKey>
         <span className="min-w-1 flex-1" />
-        {/* On a phone's narrow row, only what the dot does not say (ended, cut off). */}
-        {(!phone || x.ended || down) && <span className="shrink-0 px-1 text-xs whitespace-nowrap text-ink-3 tabular-nums">{down && !x.ended ? t("tty.offline") : termState(x)}</span>}
+        {(x.ended || down) && <span className="shrink-0 px-1 text-xs whitespace-nowrap text-ink-3 tabular-nums">{down && !x.ended ? t("tty.offline") : termState(x)}</span>}
+        {machineOptions.length > 0 && (
+          <Choose
+            label={t("device.computer")}
+            align="end"
+            options={machineOptions}
+            value={currentMachine}
+            onChange={(id) => void openTermAt(id)}
+            popupClassName="min-w-[max(var(--anchor-width),12rem)]"
+            className={cn(
+              "h-8 shrink-0 gap-1.5 rounded-lg g-field border border-edge/80 pr-2 pl-1.5 shadow-2xs pointer-coarse:h-10",
+              phone ? "max-w-36" : "max-w-52",
+            )}
+          />
+        )}
       </header>
       <div className="relative min-h-0 flex-1">
         {drawn.map((v) => (

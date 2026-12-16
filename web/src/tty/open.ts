@@ -225,6 +225,35 @@ export async function openTermAt(computer: string): Promise<void> {
   return openShell(computer);
 }
 
+/** Opens the latest running pinned human shell across any machine, or starts a new one at
+ *  fallbackComputer ("": main node) if none is running. */
+export async function openAnyTerm(fallbackComputer: string): Promise<void> {
+  const cached = queryClient
+    .getQueryData<Term[]>(["terms"])
+    ?.filter((x) => !x.ended && !x.line && !x.session && x.pinned)
+    .sort((a, b) => b.started - a.started)[0];
+  if (cached) {
+    pickTerm(cached);
+    void Promise.all([loadTermWindow(), queryClient.invalidateQueries({ queryKey: ["terms"] })]).catch(() => {});
+    return;
+  }
+  const n = ++asked;
+  if (!opening) {
+    opening = true;
+    tell();
+  }
+  try {
+    const [, list] = await Promise.all([loadTermWindow(), queryClient.fetchQuery({ ...termsQ, staleTime: 0 })]);
+    if (n !== asked) return;
+    const last = list.filter((x) => !x.ended && !x.line && !x.session && x.pinned).sort((a, b) => b.started - a.started)[0];
+    if (last) return pickTerm(last);
+  } catch {
+    /* said as the new one does not open, if it does not */
+  }
+  if (n !== asked) return;
+  return openShell(fallbackComputer);
+}
+
 /** A terminal's name: a command line by its line; a shell as Shell and the four hex digits of its
  *  id, which tell two shells apart (kumo, 2026-12-05). */
 export function termName(x: Term): string {

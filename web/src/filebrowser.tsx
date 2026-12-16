@@ -23,11 +23,10 @@ import { useApps, useMachines, useMe } from "./data";
 import { t } from "./i18n";
 import { isRootFolder, MachineFace, pathAtMachine } from "./machines";
 import { NODE_TYPE, nodeIn, type NodeInfo } from "./node";
-import { NodeGroupMark } from "./nodebadge";
 import { MenuItems, type MenuItem } from "./sidebar";
 import { errText, toast } from "./toast";
 import { mayShell, openShell, termAhead } from "./tty/open";
-import { cn, IconKey, PHONE, ServerFace, Spinner, TerminalIcon, Tip, useLongPress, useMedia, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
+import { cn, IconKey, PeerFace, PHONE, ServerFace, Spinner, TerminalIcon, Tip, useLongPress, useMedia, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
 import { useRowHeight, useViewport, virtualRows } from "./virtual";
 
 const preview = () => import("./chat/preview");
@@ -83,13 +82,13 @@ function pathTrail(dir: string) {
   return parts.reverse();
 }
 
-/** A node as a place in the switcher: a folder with its node's badge, its name. */
+/** A node as a place in the switcher: its own avatar and name. */
 function NodePlace({ node }: { node: NodeInfo }) {
   return (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <NodeGroupMark node={node}>
-        <Folder size={14} className="text-ink-2" />
-      </NodeGroupMark>
+    <span className="flex min-w-0 items-center gap-2">
+      <span data-node={node.id} className={cn("inline-flex shrink-0", !node.online && "opacity-50 grayscale")}>
+        <PeerFace src={node.face} size={20} id={node.id} name={node.name} />
+      </span>
       <span className="truncate">{node.name}</span>
     </span>
   );
@@ -131,8 +130,8 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
       value: "",
       group: t("browse.thisServer"),
       label: (
-        <span className="flex min-w-0 items-center gap-1.5">
-          <ServerFace size={15} />
+        <span className="flex min-w-0 items-center gap-2">
+          <ServerFace size={20} badge={false} />
           <span className="truncate font-medium">{t("browse.localServer")}</span>
         </span>
       ),
@@ -141,8 +140,8 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
       value: m.id,
       group: t("browse.myComputers"),
       label: (
-        <span className="flex min-w-0 items-center gap-1.5">
-          <MachineFace m={m} size={15} />
+        <span className="flex min-w-0 items-center gap-2">
+          <MachineFace m={m} size={20} />
           <span className="truncate">{m.name}</span>
         </span>
       ),
@@ -251,13 +250,12 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
     <Choose
       label={t("device.computer")}
       align="start"
-      prefix={<span className="shrink-0 text-xs font-normal text-ink-3">{t("browse.location")}</span>}
       options={computers}
       value={machine}
       onChange={(id) => visit("", id)}
       popupClassName="min-w-[max(var(--anchor-width),12rem)]"
       className={cn(
-        "h-8 rounded-lg g-field border border-edge/80 pr-2 pl-2.5 shadow-2xs pointer-coarse:h-10",
+        "h-8 gap-1.5 rounded-lg g-field border border-edge/80 pr-2 pl-1.5 shadow-2xs pointer-coarse:h-10",
         phone ? "max-w-[58%]" : "max-w-72",
       )}
     />

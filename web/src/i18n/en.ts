@@ -456,6 +456,7 @@ export const en: Dict = {
   "shell.ended": "Ended",
 
   "tty.title": "Terminals",
+  "tty.open": "Open terminal",
   "tty.new": "New terminal",
   "tty.shell": "Shell",
   "tty.running": "Running",
@@ -1717,7 +1718,7 @@ export const en: Dict = {
   // File browser location switcher, concept tooltips, Computers page, and unified Guide.
   "browse.location": "Location",
   "browse.thisServer": "This server",
-  "browse.localServer": "Local · Iridium",
+  "browse.localServer": "Main node",
   "browse.myComputers": "Connected computers",
   "browse.linkedNodes": "Linked nodes",
   "browse.switchLocation": "Switch computer or node",

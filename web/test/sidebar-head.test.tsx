@@ -27,7 +27,7 @@ describe("HeadKeys + menu", () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  test("searches and opens a new shell only on the permitted computer chosen by the user", async () => {
+  test("searches and opens the terminal window directly without a machine picker popup", async () => {
     const sess = { id: "s1", title: "s1", cwd: "/w", updatedAt: 1, agent: "claude", status: "idle", hosted: false, live: false, computer: "box-1", channel: true } as Session;
     setCarried("list", [sess]);
     queryClient.setQueryData(["me"], ME_SHELL);
@@ -36,7 +36,7 @@ describe("HeadKeys + menu", () => {
     const apps = { ownName: "Home", apps: [HOST_APP, BOX_APP, WIN_APP, other, shared], logins: [], invites: [] };
     queryClient.setQueryData(["apps"], apps);
     vi.spyOn(api, "apps").mockResolvedValue(apps);
-    const termSpy = vi.spyOn(ttyOpen, "openShell").mockResolvedValue();
+    const termSpy = vi.spyOn(ttyOpen, "openAnyTerm").mockResolvedValue();
     const onSearch = vi.fn();
     const panelsCode = vi.fn();
 
@@ -74,13 +74,11 @@ describe("HeadKeys + menu", () => {
     expect(onSearch).toHaveBeenCalledTimes(1);
 
     await act(async () => trigger.click());
-    const newTerm = [...document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((item) => item.textContent === t("tty.new"))!;
-    await act(async () => newTerm.click());
-    expect(termSpy).not.toHaveBeenCalled();
-    const machines = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')];
-    expect(machines.map((b) => b.textContent).sort()).toEqual(["Home", "Shared", "box"]);
-    await act(async () => machines.find((b) => b.textContent === "Shared")!.click());
-    expect(termSpy).toHaveBeenCalledExactlyOnceWith("shared-2");
+    const openTerm = [...document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((item) => item.textContent === t("tty.open"))!;
+    expect(openTerm).toBeTruthy();
+    await act(async () => openTerm.click());
+    expect(termSpy).toHaveBeenCalledExactlyOnceWith("");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
 
     await act(async () => root.unmount());
     host.remove();

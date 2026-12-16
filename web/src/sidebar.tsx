@@ -30,7 +30,7 @@ import { allFolders, parentKey, folderSessions, foldersHolding, FOLD_SHOW, FOLD_
 import { createAt, onOpenPlace, type Place } from "./places";
 import { openWindows } from "./file-window";
 import { FileBrowserTrigger } from "./filebrowser-trigger";
-import { mayShell, openShell, termAhead } from "./tty/open";
+import { mayShell, openAnyTerm, termAhead } from "./tty/open";
 import { listKept } from "./chat/channel/adding";
 import { Paged } from "./chat/channel/pages";
 import { LinkDot } from "./link";
@@ -47,7 +47,7 @@ import type { SideRow } from "./api/types.gen";
 import { PLACE_DRAG, SESSION_DRAG } from "./chat/refs";
 import { atOf, badge, isQuiet, isReadLocally, markAllRead, markOpened, markRead, setQuiet, unreadOf, useAt, useQuiet, useUnread, useUnreadTick } from "./unread";
 import { Face, FaceStack, type StackMember } from "./chat/channel/face";
-import { ComputerFace, MachineFace, OwnerBadge, remoteOf, shownPath, useAway, useMachine, type Machine } from "./machines";
+import { MachineFace, OwnerBadge, remoteOf, shownPath, useAway, useMachine, type Machine } from "./machines";
 import { FolderMark, GroupEdit, GroupKey } from "./groupcard";
 import { getCarried, setCarried, useCarried, useCarriedPick, useLink, useList, useListed, type LiveLamps } from "./store";
 import { channelLamp, isMulti, memberLamps } from "./chat/channel/lib";
@@ -1098,13 +1098,12 @@ function SearchBox({ open, children }: { open: boolean; children: ReactNode }) {
   );
 }
 
-/** New group, search and a new terminal on a computer chosen here. */
+/** New group, search and opening the terminal window. */
 export function PlusKey(p: Pick<Props, "panelsCode"> & { dock?: boolean; searching?: boolean; onSearch?: () => void }) {
   const apps = useApps().data;
   const me = useMe().data;
   const targets = apps?.apps.filter((a) => mayShell(a, me)) ?? [];
-  const [picking, setPicking] = useState(false);
-  if (picking && !targets.length) setPicking(false);
+  const defaultTarget = targets.find((a) => a.host) ? "" : (targets[0]?.id ?? "");
   const [creating, setCreating] = useState(false);
   const plus = useRef<HTMLButtonElement>(null);
   const canCreate = canUseHost(me);
@@ -1163,36 +1162,15 @@ export function PlusKey(p: Pick<Props, "panelsCode"> & { dock?: boolean; searchi
                 </Menu.Item>
               )}
               {targets.length > 0 && (
-                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={() => setPicking(true)}>
+                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={() => void openAnyTerm(defaultTarget)}>
                   <TerminalIcon size={15} className="text-ink-3" />
-                  <span>{t("tty.new")}</span>
+                  <span>{t("tty.open")}</span>
                 </Menu.Item>
               )}
             </Menu.Popup>
           </Menu.Positioner>
         </MenuPortal>
       </Menu.Root>
-      {targets.length > 0 && (
-        <Popover.Root open={picking} onOpenChange={setPicking}>
-          <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} positionerClassName={p.dock ? "z-60" : undefined} className="no-bar max-h-(--available-height) w-[min(240px,calc(100vw-16px))] overflow-y-auto p-1.5">
-            <Popover.Title className="px-2.5 py-1 text-xs text-ink-3">{t("tty.new")}</Popover.Title>
-            {targets.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                className="g-press flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-base hover:g-picked focus-visible:g-picked pointer-coarse:h-11"
-                onClick={() => {
-                  setPicking(false);
-                  void openShell(a.host ? "" : a.id);
-                }}
-              >
-                <ComputerFace a={a} size={18} />
-                <span className="truncate">{a.host ? apps?.ownName || t("group.here") : a.name}</span>
-              </button>
-            ))}
-          </PopSurface>
-        </Popover.Root>
-      )}
       {canCreate && (
         <Popover.Root open={creating} onOpenChange={(o) => { if (!o && openWindows().length > 0) return; setCreating(o); }}>
           <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(380px,calc(100vw-16px))] overflow-hidden p-0">
