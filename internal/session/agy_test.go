@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/testagent"
 	"github.com/kumoSleeping/iridium/internal/transcript"
@@ -201,5 +203,71 @@ func TestAgyTakenUpSteer(t *testing.T) {
 	}
 	if len(seq) < 3 || seq[len(seq)-3] != string(NoticeMessage)+":Here:\n```go\nfunc main() {}\n```" || !strings.HasPrefix(seq[len(seq)-2], string(NoticeUserRecorded)+":") {
 		t.Fatalf("notices %q", seq)
+	}
+}
+
+// SendIfRunning steers internal tool images (ir icm / ir icu / ir see) without emitting
+// NoticeUserRecorded, so the channel's live work carrier is not split into a new message on every
+// screenshot. A real human interjection in the same turn still emits NoticeUserRecorded.
+func TestSendIfRunningSuppressesUserRecorded(t *testing.T) {
+	t.Setenv(testagent.AgyNoEcho, "1")
+	r := newRig(t, nil)
+
+	var mu sync.Mutex
+	var userNotes []string
+	r.m.Watch(func(n Notice) {
+		if n.Kind == NoticeUserRecorded {
+			mu.Lock()
+			userNotes = append(userNotes, n.Text)
+			mu.Unlock()
+		}
+	})
+
+	id, err := r.m.Create(context.Background(), api.NewSession{Agent: api.AgentAgy, Cwd: r.cwd, Text: testagent.AgySteer + " write it"}, "网页")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(id, "running", func(s *api.SessionState) bool {
+		return s.Status == api.StatusRunning
+	})
+	time.Sleep(150 * time.Millisecond)
+
+	// Internal tool image injection via SendIfRunning must not emit NoticeUserRecorded.
+	imgLine := assemble.Of(assemble.IridiumPart(assemble.Iridium{Events: []string{"icm image attached"}}))
+	ok, err := r.m.SendIfRunning(context.Background(), id, "", imgLine, agent.Image{MediaType: "image/webp", Data: []byte("RIFF")})
+	if err != nil || !ok {
+		t.Fatalf("SendIfRunning = (%v, %v), want (true, nil)", ok, err)
+	}
+	r.waitState(id, "done", func(s *api.SessionState) bool {
+		return s.Status == api.StatusIdle && s.Last != nil && s.Last.Text == "ok"
+	})
+	time.Sleep(100 * time.Millisecond)
+
+	mu.Lock()
+	gotOwn := slices.Clone(userNotes)
+	mu.Unlock()
+	if len(gotOwn) != 1 {
+		t.Fatalf("OwnRecord NoticeUserRecorded = %q, want only the initial human turn input (1)", gotOwn)
+	}
+
+	// File-tailed harness path (notifyTailUsers): skip internal injections, keep real user blocks.
+	h, err := r.m.get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.markInternalInput("internal-1", "<iridium>\nicm image attached\n</iridium>")
+	h.notifyTailUsers([]api.Block{
+		{Kind: api.BlockKindUser, ID: "harness-id-1", Text: "<iridium>\nicm image attached\n</iridium>", At: "100"},
+	}, 100, 200)
+	h.notifyTailUsers([]api.Block{
+		{Kind: api.BlockKindUser, ID: "human-2", Text: "real follow-up", At: "200"},
+	}, 200, 300)
+	time.Sleep(50 * time.Millisecond)
+
+	mu.Lock()
+	gotTail := slices.Clone(userNotes)
+	mu.Unlock()
+	if len(gotTail) != 2 || gotTail[1] != "human-2" {
+		t.Fatalf("notifyTailUsers NoticeUserRecorded = %q, want [initial, human-2]", gotTail)
 	}
 }

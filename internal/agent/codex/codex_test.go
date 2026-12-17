@@ -815,3 +815,42 @@ func TestSendImages(t *testing.T) {
 		}
 	}
 }
+
+func TestSendWaitAck(t *testing.T) {
+	d := New(Options{Logf: t.Logf})
+	wrote := make(chan struct{}, 1)
+	d.Attach(func(b []byte) error {
+		select {
+		case wrote <- struct{}{}:
+		default:
+		}
+		return nil
+	}, 1)
+	defer d.Detach()
+	d.thread = "thread"
+
+	done := make(chan error, 1)
+	go func() {
+		done <- d.Send(t.Context(), agent.Message{
+			ID:      "img-1",
+			Text:    assemble.Input("<iridium>\nicm image attached\n</iridium>"),
+			WaitAck: true,
+			Images:  []agent.Image{{MediaType: "image/webp", Data: []byte("RIFF")}},
+		})
+	}()
+	<-wrote
+	select {
+	case err := <-done:
+		t.Fatalf("Send(WaitAck) returned before turn/start ack: %v", err)
+	case <-time.After(40 * time.Millisecond):
+	}
+	d.Feed([]byte(`{"id":"img-1","result":{"turn":{"id":"t1"}}}`), false)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Send(WaitAck): %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Send(WaitAck) did not unblock after turn/start ack")
+	}
+}

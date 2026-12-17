@@ -516,3 +516,35 @@ func TestSendImages(t *testing.T) {
 		h.d.Feed([]byte(fmt.Sprintf(`{"type":"response","id":%q,"command":"prompt","success":true}`, id)), false)
 	}
 }
+
+func TestSendWaitAck(t *testing.T) {
+	h := &harness{t: t, writes: make(chan map[string]any, 4)}
+	h.d = New(Options{Emit: h.record, Logf: t.Logf})
+	h.d.Attach(h.write, 1)
+	defer h.d.Detach()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- h.d.Send(t.Context(), agent.Message{
+			ID:      "img-1",
+			Text:    assemble.Input("<iridium>\nicm image attached\n</iridium>"),
+			WaitAck: true,
+			Images:  []agent.Image{{MediaType: "image/webp", Data: []byte("RIFF")}},
+		})
+	}()
+	h.next()
+	select {
+	case err := <-done:
+		t.Fatalf("Send(WaitAck) returned before prompt ack: %v", err)
+	case <-time.After(40 * time.Millisecond):
+	}
+	h.d.Feed([]byte(`{"type":"response","id":"img-1","command":"prompt","success":true}`), false)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Send(WaitAck): %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Send(WaitAck) did not unblock after prompt ack")
+	}
+}

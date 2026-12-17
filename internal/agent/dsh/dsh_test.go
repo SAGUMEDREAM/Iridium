@@ -833,3 +833,45 @@ func TestStream(t *testing.T) {
 	defer mu.Unlock()
 	t.Errorf("events %q, want %q", got, want)
 }
+
+func TestSendWaitAckInproc(t *testing.T) {
+	d := New(Options{Logf: t.Logf})
+	wrote := make(chan string, 2)
+	d.Attach(func(b []byte) error {
+		var req struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(b, &req) == nil && req.ID != "" {
+			wrote <- req.ID
+		}
+		return nil
+	}, 1)
+	defer d.Detach()
+	d.session = "S"
+	d.state = agent.Running
+
+	done := make(chan error, 1)
+	go func() {
+		done <- d.Send(t.Context(), agent.Message{
+			ID:      "img-1",
+			Text:    assemble.Input("<iridium>\nicm image attached\n</iridium>"),
+			WaitAck: true,
+			Images:  []agent.Image{{MediaType: "image/webp", Data: []byte("RIFF")}},
+		})
+	}()
+	reqID := <-wrote
+	select {
+	case err := <-done:
+		t.Fatalf("Send(WaitAck) returned before session/prompt ack: %v", err)
+	case <-time.After(40 * time.Millisecond):
+	}
+	d.Feed([]byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%q,"result":{"messageId":"m1"}}`, reqID)), false)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Send(WaitAck): %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Send(WaitAck) did not unblock after session/prompt ack")
+	}
+}

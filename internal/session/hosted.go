@@ -237,6 +237,11 @@ type Hosted struct {
 	turnAt        time.Time // when the running or last turn began
 	turnFailed    string    // why this turn failed, as its agent said (agent.TurnFailed); "" it did not
 	deniedTold    bool      // this turn's agent was told a denied step may be confirmed (assemble.AutoDenied)
+	// internalIDs and internalTexts track mid-turn internal injections (SendIfRunning: tool images,
+	// auto-denied hints) so their user blocks do not emit NoticeUserRecorded and split the channel's
+	// work carrier as if a human had interjected mid-turn.
+	internalIDs   map[string]struct{}
+	internalTexts map[string]int
 
 	hadTurn  bool // the agent has the running turn: its end is told when the process ends
 	turnSeen bool // a turn began since this process started
@@ -1137,7 +1142,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 		h.mu.Unlock()
 		if !replay || e.Sent {
 			before, after, wrote := h.record(e.Entry, e.Sent)
-			if !replay && wrote && e.Entry.Kind == string(api.BlockKindUser) {
+			if !replay && wrote && e.Entry.Kind == string(api.BlockKindUser) && !h.consumeInternalInput(e.Entry.ID, e.Entry.Text) {
 				h.m.notify(Notice{Session: h.id, Kind: NoticeUserRecorded, Text: e.Entry.ID, Before: before, After: after})
 			}
 		}
@@ -1277,6 +1282,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 			h.shownAt = h.lastActive
 		}
 		h.hadTurn = false
+		h.internalIDs, h.internalTexts = nil, nil
 		h.turnOverLocked(replay) // payer.go
 		list = true
 		h.ctxAsked = time.Now()
@@ -1618,6 +1624,9 @@ func (h *Hosted) notifyTailUsers(blocks []api.Block, old, size int64) {
 			continue
 		}
 		if line := blockLine(b.At); line >= old {
+			if h.consumeInternalInput(b.ID, b.Text) {
+				continue
+			}
 			idx, before = i, line
 		}
 	}
@@ -1639,6 +1648,61 @@ func (h *Hosted) notifyTailUsers(blocks []api.Block, old, size int64) {
 		}
 	}
 	h.m.notify(Notice{Session: h.id, Kind: NoticeUserRecorded, Text: blocks[idx].ID, Before: before, After: after})
+}
+
+func (h *Hosted) markInternalInput(id, text string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if id != "" {
+		if h.internalIDs == nil {
+			h.internalIDs = map[string]struct{}{}
+		}
+		h.internalIDs[id] = struct{}{}
+	}
+	if key := strings.TrimSpace(text); key != "" {
+		if h.internalTexts == nil {
+			h.internalTexts = map[string]int{}
+		}
+		h.internalTexts[key]++
+	}
+}
+
+func (h *Hosted) unmarkInternalInput(id, text string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if id != "" {
+		delete(h.internalIDs, id)
+	}
+	if key := strings.TrimSpace(text); key != "" {
+		if n := h.internalTexts[key]; n <= 1 {
+			delete(h.internalTexts, key)
+		} else {
+			h.internalTexts[key] = n - 1
+		}
+	}
+}
+
+func (h *Hosted) consumeInternalInput(id, text string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	matched := false
+	if id != "" {
+		if _, ok := h.internalIDs[id]; ok {
+			delete(h.internalIDs, id)
+			matched = true
+		}
+	}
+	if key := strings.TrimSpace(text); key != "" {
+		if n := h.internalTexts[key]; n > 0 {
+			if n == 1 {
+				delete(h.internalTexts, key)
+			} else {
+				h.internalTexts[key] = n - 1
+			}
+			matched = true
+		}
+	}
+	return matched
 }
 
 func (h *Hosted) status() api.Status {

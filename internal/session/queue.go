@@ -167,7 +167,10 @@ func (m *Manager) SendIfRunning(ctx context.Context, id, want string, line assem
 		return false, nil
 	}
 	msgID := cmp.Or(want, newUUID())
-	if err := drv.Send(ctx, agent.Message{ID: msgID, Text: line, Human: false, Images: images}); err != nil {
+	rawText := line.String()
+	h.markInternalInput(msgID, rawText)
+	if err := drv.Send(ctx, agent.Message{ID: msgID, Text: line, Human: false, WaitAck: len(images) > 0, Images: images}); err != nil {
+		h.unmarkInternalInput(msgID, rawText)
 		return false, err
 	}
 	h.m.given(h.id, msgID, line)

@@ -597,6 +597,9 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 		ch <- reply{}
 		return err
 	}
+	if m.WaitAck {
+		agent.WaitAck(ctx, prompted)
+	}
 	return nil
 }
 

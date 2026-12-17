@@ -10,6 +10,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
@@ -37,8 +38,41 @@ type Message struct {
 	ID    string
 	Text  assemble.Injection
 	Human bool
+	// WaitAck asks Send to wait until the agent runtime acknowledges receipt of a mid-turn steer
+	// message before returning, so a calling tool process does not exit before the agent ingests it.
+	WaitAck bool
 	// Images accompany the text, which also names the files for later use.
 	Images []Image
+}
+
+// WaitAckTimeout bounds how long Send waits for a driver's mid-turn steer acknowledgement.
+const WaitAckTimeout = 5 * time.Second
+
+// WaitAck waits until any non-nil channel in chans closes, ctx is cancelled, or WaitAckTimeout elapses.
+func WaitAck(ctx context.Context, chans ...<-chan struct{}) {
+	var a, b <-chan struct{}
+	for _, ch := range chans {
+		if ch == nil {
+			continue
+		}
+		if a == nil {
+			a = ch
+		} else if b == nil {
+			b = ch
+			break
+		}
+	}
+	if a == nil {
+		return
+	}
+	timer := time.NewTimer(WaitAckTimeout)
+	defer timer.Stop()
+	select {
+	case <-a:
+	case <-b:
+	case <-ctx.Done():
+	case <-timer.C:
+	}
 }
 
 // Image is an image the agent sees: its bytes within the agent's limits, and their media type

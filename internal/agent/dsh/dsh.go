@@ -731,6 +731,9 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 	if command {
 		d.Emit(agent.Taken{InputID: m.ID})
 	}
+	if m.WaitAck {
+		agent.WaitAck(ctx, prompted)
+	}
 	return nil
 }
 
