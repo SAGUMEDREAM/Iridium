@@ -1,6 +1,9 @@
 // The sidebar's groups (kumo, 2026-12-01): one level, every group a row at the top, one whose
 // folder is in another's too; the folders in a group by their paths, a/b under a. Plus the
-// local-only recent (time-ordered, group-free, lazy-loaded) display mode (kumo, 2026-12-17).
+// local-only recent (time-ordered, group-free, lazy-loaded) display mode, headerless recent
+// favorites, clickable channel avatar cards, new-channel group picker, and dock/footer toggles
+// (kumo, 2026-12-17).
+import { Dialog } from "@base-ui/react/dialog";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -8,9 +11,14 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { Session, Workspace } from "../src/api/types.gen";
+import { FileWindow } from "../src/file-window";
 import { t } from "../src/i18n";
+import { MeKey } from "../src/me";
+import { MobileDockBar } from "../src/mobiledock";
+import { NewChannelPick, pickableGroups } from "../src/newchannel";
 import { SIDEBAR_MODE_KEY, sidebarMode } from "../src/sidebarmode";
-import { RECENT_STEP, Sidebar } from "../src/sidebar";
+import { HeadKeys, RECENT_STEP, Sidebar } from "../src/sidebar";
+import { setCarried } from "../src/store";
 import { buildTree, flat, flatRecent, recentList, type Folder, type WsNode } from "../src/tree";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -55,11 +63,16 @@ describe("the groups", () => {
 
 describe("recent view (time-ordered, local-only, lazy loaded)", () => {
   beforeEach(() => {
+    localStorage.clear();
     sidebarMode.set("groups");
+    setCarried("list", undefined);
+    queryClient.clear();
     vi.spyOn(api, "favorites").mockResolvedValue({ channels: [] });
     vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [] });
-    vi.spyOn(api, "me").mockResolvedValue({ id: "me", host: true, hostAccess: true } as never);
-    queryClient.setQueryData(["me"], { id: "me", host: true, hostAccess: true });
+    vi.spyOn(api, "me").mockResolvedValue({ id: "me", name: "kumo", host: true, hostAccess: true } as never);
+    queryClient.setQueryData(["me"], { id: "me", name: "kumo", host: true, hostAccess: true });
+    queryClient.setQueryData(["apps"], { apps: [], logins: [], invites: [] });
+    queryClient.setQueryData(["favorites"], { channels: [] });
     vi.spyOn(api, "workspaces").mockResolvedValue([]);
     vi.spyOn(api, "settings").mockResolvedValue({} as never);
   });
@@ -67,6 +80,7 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     vi.restoreAllMocks();
     sidebarMode.set("groups");
     localStorage.removeItem(SIDEBAR_MODE_KEY);
+    setCarried("list", undefined);
     document.body.innerHTML = "";
   });
 
@@ -95,7 +109,7 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     expect(flatRecent(tr, (w) => w.id === 3).map((s) => s.id)).toEqual(["newest", "mid", "old"]);
   });
 
-  test("switches to recent from group context menu locally, and switches back from channel or blank-area menu", async () => {
+  test("switches to recent from group context menu locally, hides group names after titles, and switches back from channel or blank-area menu", async () => {
     const list = [S("a", "/w", 1, { updatedAt: 100, title: "Alpha" }), S("b", "/v", 2, { updatedAt: 200, title: "Beta" })];
     const ws: Workspace[] = [
       { id: 1, name: "projA", path: "/w" },
@@ -124,11 +138,11 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     await act(async () => recentOpt.click());
     expect(localStorage.getItem(SIDEBAR_MODE_KEY)).toBe("recent");
 
-    // Groups hidden; channels ordered newest-first with group labels.
+    // Groups hidden; channels ordered newest-first without group name suffixes after titles.
     const rows = [...host.querySelectorAll<HTMLElement>('[role="treeitem"]')];
     expect(rows.map((r) => r.getAttribute("data-flip"))).toEqual(["s:b", "s:a"]);
-    expect(rows[0]!.textContent).toContain("projB");
-    expect(rows[1]!.textContent).toContain("projA");
+    expect(rows[0]!.textContent).not.toContain("projB");
+    expect(rows[1]!.textContent).not.toContain("projA");
 
     // Channel right-click menu in recent mode exposes Display options.
     await act(async () => void rows[0]!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 12, clientY: 12 })));
@@ -144,6 +158,181 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
 
     expect(localStorage.getItem(SIDEBAR_MODE_KEY)).toBeNull();
     expect([...host.querySelectorAll<HTMLElement>('[role="treeitem"]')].some((el) => el.textContent?.startsWith("projA"))).toBe(true);
+    await act(async () => root.unmount());
+  });
+
+  test("recent view shows headerless top favorites with bookmark icon and deduplicates them from the list below", async () => {
+    sidebarMode.set("recent");
+    const list = [
+      S("f1", "/w", 1, { updatedAt: 100, title: "PinnedFav", pinned: true }),
+      S("r1", "/v", 2, { updatedAt: 300, title: "RecentOne" }),
+      S("r2", "/v", 2, { updatedAt: 200, title: "RecentTwo" }),
+    ];
+    setCarried("list", list);
+    queryClient.setQueryData(["favorites"], { channels: ["f1"] });
+    vi.spyOn(api, "favorites").mockResolvedValue({ channels: ["f1"] });
+    const tree = buildTree(list, [{ id: 1, name: "G1", path: "/w" }, { id: 2, name: "G2", path: "/v" }], "未归类", 0);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Tooltip.Provider>
+            <Sidebar tree={tree} expanded={() => false} toggle={() => {}} more={() => 0} showMore={() => {}} foldBack={() => {}} selected="" onSelect={() => {}} phone={false} searching={false} search={null} onSearch={() => {}} confirms={[]} onConfirm={() => {}} wsPlus={(_w, el) => el} me={null} chatCode={() => {}} panelsCode={() => {}} />
+          </Tooltip.Provider>
+        </QueryClientProvider>,
+      ),
+    );
+
+    // No 收藏 header row in recent mode, even when expanded("fav") is false.
+    expect(host.querySelector('[data-flip="fav"]')).toBeNull();
+    const rows = [...host.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+    // f1 appears once at the top (fav:f1), and is deduplicated from the recent list below.
+    expect(rows.map((r) => r.getAttribute("data-flip"))).toEqual(["fav:f1", "s:r1", "s:r2"]);
+    // Favorite row shows bookmark mark after title instead of pin icon.
+    expect(rows[0]!.querySelector(`[aria-label="${t("nav.favorites")}"]`)).not.toBeNull();
+    expect(rows[0]!.querySelector(`[aria-label="${t("menu.pinned")}"]`)).toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  test("clicking channel avatar opens channel & group status card in both recent and grouped modes without selecting row", async () => {
+    const list = [S("c1", "/w", 1, { updatedAt: 200, title: "DesignChat", status: "running" })];
+    const tree = buildTree(list, [{ id: 1, name: "IridiumDev", path: "/w" }], "未归类", 0);
+    const onSelect = vi.fn();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+
+    for (const mode of ["recent", "groups"] as const) {
+      sidebarMode.set(mode);
+      await act(async () =>
+        root.render(
+          <QueryClientProvider client={queryClient}>
+            <Tooltip.Provider>
+              <Sidebar tree={tree} expanded={() => true} toggle={() => {}} more={() => 0} showMore={() => {}} foldBack={() => {}} selected="" onSelect={onSelect} phone={false} searching={false} search={null} onSearch={() => {}} confirms={[]} onConfirm={() => {}} wsPlus={(_w, el) => el} me={null} chatCode={() => {}} panelsCode={() => {}} />
+            </Tooltip.Provider>
+          </QueryClientProvider>,
+        ),
+      );
+      const faceBtn = host.querySelector<HTMLButtonElement>("[data-channel-face]")!;
+      expect(faceBtn).not.toBeNull();
+      await act(async () => faceBtn.click());
+      expect(onSelect).not.toHaveBeenCalled();
+      const groupBlock = document.body.querySelector<HTMLElement>("[data-card-group]")!;
+      expect(groupBlock).not.toBeNull();
+      expect(groupBlock.textContent).toContain("IridiumDev");
+      expect(groupBlock.textContent).toContain(t("group.channels", { n: 1 }));
+      await act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    }
+    await act(async () => root.unmount());
+  });
+
+  test("desktop PlusKey and mobile NewChannelPick pick a group and create a channel directly", async () => {
+    const createSpy = vi.spyOn(api, "create").mockResolvedValue({ id: "ch-new" });
+    vi.spyOn(api, "place").mockResolvedValue("/@ir/host@local/w");
+    const list = [S("a", "/w", 1, { updatedAt: 100 })];
+    const ws: Workspace[] = [
+      { id: 1, name: "Alpha", path: "/w" },
+      { id: 2, name: "Child", path: "/w/c", parent: 1 },
+    ];
+    const tree = buildTree([...list, S("b", "/w/c", 2, { updatedAt: 90 })], ws, "未归类", 0);
+
+    // Desktop PlusKey -> 新建频道 -> PopSurface -> click Alpha
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Tooltip.Provider>
+            <HeadKeys tree={tree} searching={false} onSearch={() => {}} panelsCode={() => {}} selected="" onSelect={() => {}} onConfirm={() => {}} chatCode={() => {}} />
+          </Tooltip.Provider>
+        </QueryClientProvider>,
+      ),
+    );
+    await act(async () => host.querySelector<HTMLButtonElement>("[data-plus-key]")!.click());
+    const newChItem = [...document.body.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((el) => el.textContent === t("channel.new"))!;
+    expect(newChItem).toBeTruthy();
+    await act(async () => newChItem.click());
+    const pop = document.body.querySelector<HTMLElement>("[data-new-channel-pop]")!;
+    expect(pop).not.toBeNull();
+    const alphaBtn = [...pop.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Alpha"))!;
+    await act(async () => alphaBtn.click());
+    expect(createSpy).toHaveBeenCalledTimes(1);
+
+    // Mobile NewChannelPick inside FileWindow
+    const groups = pickableGroups(tree, [], { id: "me", name: "kumo", host: true, hostAccess: true } as never, [], []);
+    const opened = vi.fn();
+    const done = vi.fn();
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Tooltip.Provider>
+            <Dialog.Root open>
+              <FileWindow>
+                <NewChannelPick groups={groups} mobile done={done} opened={opened} />
+              </FileWindow>
+            </Dialog.Root>
+          </Tooltip.Provider>
+        </QueryClientProvider>,
+      ),
+    );
+    const mob = document.body.querySelector<HTMLElement>("[data-new-channel-mobile]")!;
+    expect(mob).not.toBeNull();
+    const childBtn = [...mob.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Child"))!;
+    await act(async () => childBtn.click());
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(createSpy).toHaveBeenCalledTimes(2);
+    await act(async () => root.unmount());
+  });
+
+  test("MeKey footer toggle and MobileDockBar toggle switch sidebar mode in one click", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Tooltip.Provider>
+            <MeKey open={false} onOpen={() => {}} settings={() => {}} />
+          </Tooltip.Provider>
+        </QueryClientProvider>,
+      ),
+    );
+    const btn = host.querySelector<HTMLButtonElement>("[data-sidebar-mode-key]")!;
+    expect(btn).not.toBeNull();
+    expect(sidebarMode.now()).toBe("groups");
+    await act(async () => btn.click());
+    expect(sidebarMode.now()).toBe("recent");
+    await act(async () => btn.click());
+    expect(sidebarMode.now()).toBe("groups");
+
+    // MobileDockBar places sidebar-mode between quota and search, and new-channel before new-group.
+    const onMode = vi.fn(() => sidebarMode.set(sidebarMode.now() === "recent" ? "groups" : "recent"));
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Tooltip.Provider>
+            <MobileDockBar
+              onNewChannel={() => {}}
+              onNewGroup={() => {}}
+              onSidebarMode={onMode}
+              onSearch={() => {}}
+              onQuota={() => {}}
+              version="0.1.0"
+            />
+          </Tooltip.Provider>
+        </QueryClientProvider>,
+      ),
+    );
+    const keys = [...host.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
+    expect(keys.indexOf("new-channel")).toBeLessThan(keys.indexOf("new-group"));
+    expect(keys.indexOf("sidebar-mode")).toBe(keys.indexOf("quota") + 1);
+    expect(keys.indexOf("search")).toBe(keys.indexOf("sidebar-mode") + 1);
+    await act(async () => host.querySelector<HTMLButtonElement>("[data-dock-key='sidebar-mode']")!.click());
+    expect(onMode).toHaveBeenCalledTimes(1);
+    expect(sidebarMode.now()).toBe("recent");
     await act(async () => root.unmount());
   });
 
@@ -178,6 +367,40 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     // Selecting a session beyond the rendered batches expands to include it immediately.
     await act(async () => render(`s${total - 1}`));
     expect(host.querySelectorAll('[role="treeitem"]').length).toBe(total);
+
+    await act(async () => root.unmount());
+  });
+
+  test("switching to recent scrolls to top and switching back to groups restores the remembered scroll position", async () => {
+    const list = Array.from({ length: 10 }, (_, i) => S(`s${i}`, "/w", 1, { updatedAt: 1000 - i }));
+    const tree = buildTree(list, [{ id: 1, name: "proj", path: "/w" }], "未归类", 0);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Tooltip.Provider>
+            <Sidebar tree={tree} expanded={() => true} toggle={() => {}} more={() => 0} showMore={() => {}} foldBack={() => {}} selected="" onSelect={() => {}} phone={false} searching={false} search={null} onSearch={() => {}} confirms={[]} onConfirm={() => {}} wsPlus={(_w, el) => el} me={null} chatCode={() => {}} panelsCode={() => {}} />
+          </Tooltip.Provider>
+        </QueryClientProvider>,
+      ),
+    );
+    const listEl = host.querySelector<HTMLElement>('[role="tree"]')!;
+    listEl.scrollTop = 320;
+    await act(async () => void listEl.dispatchEvent(new Event("scroll")));
+
+    // Switch to recent -> resets to top (0).
+    await act(async () => sidebarMode.set("recent"));
+    expect(listEl.scrollTop).toBe(0);
+
+    // Scroll inside recent -> does not overwrite remembered groups position.
+    listEl.scrollTop = 140;
+    await act(async () => void listEl.dispatchEvent(new Event("scroll")));
+
+    // Switch back to groups -> restores 320.
+    await act(async () => sidebarMode.set("groups"));
+    expect(listEl.scrollTop).toBe(320);
 
     await act(async () => root.unmount());
   });

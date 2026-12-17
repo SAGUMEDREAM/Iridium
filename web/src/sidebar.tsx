@@ -50,6 +50,8 @@ import { atOf, badge, isQuiet, isReadLocally, markAllRead, markOpened, markRead,
 import { Face, FaceStack, type StackMember } from "./chat/channel/face";
 import { MachineFace, OwnerBadge, remoteOf, shownPath, useAway, useMachine, type Machine } from "./machines";
 import { FolderMark, GroupEdit, GroupKey } from "./groupcard";
+import { ChannelFaceKey } from "./channelrowcard";
+import { NewChannelPick, usePickableGroups } from "./newchannel";
 import { getCarried, setCarried, useCarried, useCarriedPick, useLink, useList, useListed, type LiveLamps } from "./store";
 import { channelLamp, isMulti, memberLamps } from "./chat/channel/lib";
 import { useVoiceItem, VoiceDock, VoiceMark } from "./voice/dock";
@@ -230,7 +232,6 @@ export function Sidebar(p: Props) {
   const recentData = useMemo(() => (recent ? recentList(p.tree, isHidden) : null), [recent, p.tree, hiddenKeys]);
   const [recentShown, setRecentShown] = useState(RECENT_STEP);
   useEffect(() => void (!recent && setRecentShown(RECENT_STEP)), [recent]);
-  const recentAll = recentData?.sessions ?? [];
   // A group in another (kumo #428, #477: one level): drawn in it, under its rows, while it is
   // open; one hidden goes under 已隐藏 itself.
   const topKeys = new Set(p.tree.top.map((w) => w.key));
@@ -283,6 +284,14 @@ export function Sidebar(p: Props) {
     if (snap.length || (liveLocal && (!favIds.some(isFar) || liveFar))) keepFavoriteRows(snap);
   }, [favIds, everyone, farRows, liveLocal, liveFar]);
   const favOpen = p.expanded(FAV);
+  // In recent view, favorites sit at the top without the 收藏 header row (always shown, deduplicated
+  // from the time-ordered list below the divider).
+  const favShownOpen = recent || favOpen;
+  const favIdSet = useMemo(() => new Set(favs.map((s) => s.id)), [favs]);
+  const recentAll = useMemo(
+    () => (recentData ? recentData.sessions.filter((s) => !favIdSet.has(s.id)) : []),
+    [recentData, favIdSet],
+  );
   // Decouple favorite rows (fav:<id>) and group rows (s:<id>): whichever copy the user clicked
   // is the sole active row; it never peeks/shifts the other section or auto-scrolls the list.
   const [pickedSlot, setPickedSlot] = useState<{ id: string; slot: "fav" | "group" } | null>(null);
@@ -366,9 +375,9 @@ export function Sidebar(p: Props) {
     return shown.length >= favRows.length - 1 ? { shown: favRows, rest: 0 } : { shown, rest: favRows.length - shown.length };
   };
   const favFold = { ...favCut(FOLD_SHOW + favMore), less: favMore > 0 && favCut(FOLD_SHOW + favMore).rest === 0 && favCut(FOLD_SHOW).rest > 0 };
-  const shownFavs = favOpen ? favFold.shown : favRows.filter((x) => x.peeks);
-  const favRest = favOpen ? favFold.rest : shownFavs.length > 0 ? favRows.length - shownFavs.length : 0;
-  const favShape = favRows.length ? `${favOpen}:${shownFavs.map((x) => x.k).join(",")}${favRest ? `+${favRest}` : ""}${favOpen && favFold.less ? "-" : ""}` : "";
+  const shownFavs = favShownOpen ? favFold.shown : favRows.filter((x) => x.peeks);
+  const favRest = favShownOpen ? favFold.rest : shownFavs.length > 0 ? favRows.length - shownFavs.length : 0;
+  const favShape = favRows.length ? `${favShownOpen}:${shownFavs.map((x) => x.k).join(",")}${favRest ? `+${favRest}` : ""}${favShownOpen && favFold.less ? "-" : ""}` : "";
 
   // Rendering, warming and the order used for motion share the same rows. A closed head
   // shows only its peeks (plus "还有 N 个" when more rows are hidden underneath), reusing the same
@@ -393,7 +402,7 @@ export function Sidebar(p: Props) {
     sections.set(g.key, slice(g));
     children(g).forEach(collect);
   };
-  drawnTop.flatMap((w) => [w, ...(p.expanded(w.key) ? (subsOf.get(w.key) ?? []) : [])]).forEach(collect);
+  if (!recent) drawnTop.flatMap((w) => [w, ...(p.expanded(w.key) ? (subsOf.get(w.key) ?? []) : [])]).forEach(collect);
   // Rows drawn under it: open, a guest's rows given one by one, or folded with the session open
   // here (or a "还有 N 个") left showing. The gap after it goes by this, so folding a group whose
   // one session is open changes nothing (kumo #428).
@@ -406,7 +415,7 @@ export function Sidebar(p: Props) {
   };
   // 已隐藏 folded is the last row above 归档.
   const lastOpen = recent
-    ? recentVisible.length > 0 || (favs.length > 0 && favOpen)
+    ? recentVisible.length > 0 || favs.length > 0
     : hiddenTop.length > 0 && !hiddenOpen
       ? false
       : last
@@ -458,7 +467,9 @@ export function Sidebar(p: Props) {
       if ("s" in x && x.s && !visible.has(x.s.id)) return prepare(x.s);
     }
   };
-  useMoves(list, true)(shape);
+  // Scope FLIP moves by sidebar mode so switching between groups and recent never runs a cross-view
+  // reflow/flight storm over dozens of rows (kumo, 2026-12-17).
+  useMoves(list, true)(shape, mode);
   // Dragged to a new place (reorder.ts): the sessions beside each other, by the key of their
   // group's root or folder, and the groups, as last drawn. The page shows the new order at once.
   const lanes = useRef(new Map<string, Session[]>());
@@ -541,6 +552,20 @@ export function Sidebar(p: Props) {
     });
   }, []);
   const scrolled = useRef(0);
+  const groupsScroll = useRef(0);
+  const prevMode = useRef(mode);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el || prevMode.current === mode) return;
+    prevMode.current = mode;
+    if (mode === "recent") {
+      el.scrollTop = 0;
+      scrolled.current = 0;
+    } else {
+      el.scrollTop = groupsScroll.current;
+      scrolled.current = groupsScroll.current;
+    }
+  }, [mode]);
   useLayoutEffect(() => void (!p.searching && list.current && (list.current.scrollTop = scrolled.current)), [p.searching]);
   // A group just made from this page (guilds.ts makeGroup), named in its row (WsRow): on a phone
   // the sheet brought out to it.
@@ -707,11 +732,14 @@ export function Sidebar(p: Props) {
   // shown: its machine is said by the group above it (no cloud on its logo, no face after its name).
   // lane: the rows it may be dragged among (reorder.ts), none out of its place.
   // pinLine: at a group's root, a folder dropped on it is pinned, the line at the top of the first.
+  const wsByKey = useMemo(() => new Map(p.tree.workspaces.map((w) => [`${w.node ?? ""}#${w.id}`, w] as const)), [p.tree.workspaces]);
+  const groupFor = (s: Session) => wsByKey.get(`${s.node ?? ""}#${s.workspace ?? 0}`);
   const row = (s: Session, depth: number, shown = false, flip = `s:${s.id}`, lane?: string, pinLine?: string, off = false, acceptOther?: boolean | ((d: Dragged) => boolean), reorder = true) => (
     <Fragment key={wasFlip(flip) ?? flip}>
       <SessionRow
         s={s}
-        where={recent ? (recentData?.where.get(s.id) ?? p.tree.where.get(s.id)) : p.tree.where.get(s.id)}
+        group={groupFor(s)}
+        where={p.tree.where.get(s.id)}
         depth={depth}
         flip={flip}
         selected={p.selected === s.id && explicitSlot !== "fav"}
@@ -967,9 +995,10 @@ export function Sidebar(p: Props) {
     <SessionRow
       key={x.k}
       s={x.s}
+      group={groupFor(x.s)}
       depth={0}
       flip={x.k}
-      selected={p.selected === x.s.id && explicitSlot !== "group"}
+      selected={p.selected === x.s.id && (recent || explicitSlot !== "group")}
       onSelect={selectFav}
       chatCode={p.chatCode}
       kidsAt={!!p.tree.kids.get(x.s.id)?.length || !!p.tree.runs.get(x.s.id)?.length}
@@ -984,18 +1013,22 @@ export function Sidebar(p: Props) {
       onStartPick={startPick}
       swipe={p.phone}
       viewPick={recent ? mode : undefined}
+      favMark={recent}
     />
   );
-  const favMoreShown = favRest > 0 || (favOpen && favFold.less);
+  const favMoreShown = favRest > 0 || (favShownOpen && favFold.less);
   // 收藏's part: hidden completely when empty (no favorites on this server); otherwise shown at
-  // the top of the list (pinned or scrolling with it).
+  // the top of the list (pinned or scrolling with it). In recent view, the 收藏 header row is
+  // omitted and each favorite row carries a bookmark mark after its title above the divider.
   const favPart = favs.length > 0 && (
       <div ref={favBlock} data-held={(favPinned && favFits) || undefined} className={cn("-mx-2 flex flex-col px-2", favPinned && favFits && "sticky top-0 z-[5] bg-[var(--row-bg,var(--paper))]")}>
-        <div className="shrink-0 pt-1">
-          <FavHead open={favOpen} prepare={nextFav} onToggle={() => p.toggle(FAV)} first={favs[0]?.id ?? ""} pinned={favPinned} onPin={pinFavs} />
-        </div>
+        {!recent && (
+          <div className="shrink-0 pt-1">
+            <FavHead open={favOpen} prepare={nextFav} onToggle={() => p.toggle(FAV)} first={favs[0]?.id ?? ""} pinned={favPinned} onPin={pinFavs} />
+          </div>
+        )}
         {(shownFavs.length > 0 || favMoreShown) && (
-          <div role="group" aria-label={t("nav.favorites")} className="pb-1.5">
+          <div role="group" aria-label={t("nav.favorites")} className={cn("pb-1.5", recent && "pt-1")}>
             {shownFavs.map(favRow)}
             {favMoreShown && (
               <MoreRow
@@ -1004,11 +1037,11 @@ export function Sidebar(p: Props) {
                 flip={`more:${FAV}`}
                 expanded={!favRest}
                 prepare={nextFav}
-                onClick={() => (favRest ? (favOpen ? p.showMore(FAV) : p.toggle(FAV)) : p.foldBack([FAV]))}
-                onExpandAll={favRest > 0 ? () => { if (!favOpen) p.toggle(FAV); p.showMore(FAV, favRows.length); } : undefined}
+                onClick={() => (favRest ? (favShownOpen ? p.showMore(FAV) : p.toggle(FAV)) : p.foldBack([FAV]))}
+                onExpandAll={favRest > 0 ? () => { if (!favShownOpen) p.toggle(FAV); p.showMore(FAV, favRows.length); } : undefined}
                 label={<span className="text-ink-3">{favRest ? t("nav.more", { n: favRest }) : t("nav.less")}</span>}
                 end={
-                  favOpen && favFold.rest > 0 && favMore > 0 ? (
+                  favShownOpen && favFold.rest > 0 && favMore > 0 ? (
                     <button type="button" onClick={(e) => (e.stopPropagation(), p.foldBack([FAV]))} onKeyDown={(e) => e.stopPropagation()} className="g-press -mr-1 cursor-pointer rounded-md px-1.5 py-0.5 text-xs text-ink-3 hover:text-ink">
                       {t("nav.less")}
                     </button>
@@ -1049,6 +1082,7 @@ export function Sidebar(p: Props) {
         onScroll={(e) => {
           const el = e.currentTarget;
           scrolled.current = el.scrollTop;
+          if (!recent) groupsScroll.current = el.scrollTop;
           if (hasMoreRecent && el.scrollHeight - el.scrollTop - el.clientHeight < 200) loadMoreRecent();
         }}
         onPointerDown={recent ? (e) => { if (!picking && !(e.target as Element)?.closest?.("[role=treeitem], button, a, input")) listLp.onPointerDown(e); } : undefined}
@@ -1073,24 +1107,26 @@ export function Sidebar(p: Props) {
       >
         <DropLine list={list} />
         {favPart}
-        {recent ? (
-          recentVisible.length > 0 && (
-            <div className="pt-1" role="group">
-              {recentVisible.map((s) => row(s, 0, false, `s:${s.id}`, "recent", undefined, false, false, false))}
-              {hasMoreRecent && <div ref={moreRef} aria-hidden className="h-px shrink-0" />}
-            </div>
-          )
-        ) : (
-          <>
-            {mainTop.map(group)}
-            {hiddenTop.length > 0 && (
-              <div className={mainTop.length && shown(mainTop.at(-1)!) ? "pt-4" : "pt-1"} role="group" aria-label={t("nav.hidden")}>
-                <Row depth={0} flip={HIDDEN} head expanded={hiddenOpen} onClick={() => p.toggle(HIDDEN)} icon={<Mine><EyeOff size={15} className="text-ink-2" /></Mine>} label={<span className="text-ink-2">{t("nav.hidden")}</span>} end={<Count n={hiddenTop.length} faint />} />
-                {hiddenOpen && hiddenTop.map(group)}
+        <div key={mode} className="g-fade">
+          {recent ? (
+            recentVisible.length > 0 && (
+              <div className="pt-1" role="group">
+                {recentVisible.map((s) => row(s, 0, false, `s:${s.id}`, "recent", undefined, false, false, false))}
+                {hasMoreRecent && <div ref={moreRef} aria-hidden className="h-px shrink-0" />}
               </div>
-            )}
-          </>
-        )}
+            )
+          ) : (
+            <>
+              {mainTop.map(group)}
+              {hiddenTop.length > 0 && (
+                <div className={mainTop.length && shown(mainTop.at(-1)!) ? "pt-4" : "pt-1"} role="group" aria-label={t("nav.hidden")}>
+                  <Row depth={0} flip={HIDDEN} head expanded={hiddenOpen} onClick={() => p.toggle(HIDDEN)} icon={<Mine><EyeOff size={15} className="text-ink-2" /></Mine>} label={<span className="text-ink-2">{t("nav.hidden")}</span>} end={<Count n={hiddenTop.length} faint />} />
+                  {hiddenOpen && hiddenTop.map(group)}
+                </div>
+              )}
+            </>
+          )}
+        </div>
         {p.tree.archived.length > 0 && (
           <div className={lastOpen ? "mt-4" : "mt-1"} role="group">
             <Row depth={0} flip="archive" head expanded={p.expanded("archive")} onClick={() => p.toggle("archive")} icon={<TrashLid open={p.expanded("archive")} />} label={<span className="text-ink-2">{t("nav.archive")}</span>} end={<Count n={p.tree.archived.length} faint />} />
@@ -1199,22 +1235,24 @@ function SearchBox({ open, children }: { open: boolean; children: ReactNode }) {
   );
 }
 
-/** New group, search and opening the terminal window. */
-export function PlusKey(p: Pick<Props, "panelsCode"> & { dock?: boolean; searching?: boolean; onSearch?: () => void }) {
+/** New channel, new group, search and opening the terminal window. */
+export function PlusKey(p: Pick<Props, "panelsCode"> & { dock?: boolean; searching?: boolean; onSearch?: () => void; tree?: Tree }) {
   const apps = useApps().data;
   const me = useMe().data;
   const targets = apps?.apps.filter((a) => mayShell(a, me)) ?? [];
   const defaultTarget = targets.find((a) => a.host) ? "" : (targets[0]?.id ?? "");
   const [creating, setCreating] = useState(false);
+  const [pickingChannel, setPickingChannel] = useState(false);
   const plus = useRef<HTMLButtonElement>(null);
   const canCreate = canUseHost(me);
+  const pickable = usePickableGroups(p.tree);
   useAhead(canCreate ? GroupEdit.ahead : undefined, [canCreate]);
   const warm = () => {
     if (canCreate) GroupEdit.ahead();
     p.panelsCode();
     if (targets.length) termAhead();
   };
-  const hasPlus = canCreate || targets.length > 0 || !!p.onSearch;
+  const hasPlus = pickable.count > 0 || canCreate || targets.length > 0 || !!p.onSearch;
   if (!hasPlus) return null;
   return (
     <>
@@ -1249,6 +1287,12 @@ export function PlusKey(p: Pick<Props, "panelsCode"> & { dock?: boolean; searchi
         <MenuPortal>
           <Menu.Positioner side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} sideOffset={p.dock ? 8 : 4} collisionPadding={8} className={p.dock ? "z-60" : "z-50"}>
             <Menu.Popup className="g-unfold glass thick float min-w-40 rounded-lg p-1.5 text-ink outline-none">
+              {pickable.count > 0 && (
+                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={() => setPickingChannel(true)}>
+                  <MessageSquarePlus size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
+                  <span>{t("channel.new")}</span>
+                </Menu.Item>
+              )}
               {canCreate && (
                 <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={() => setCreating(true)} {...prefetch(GroupEdit.ahead)}>
                   <FolderPlus size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
@@ -1272,6 +1316,13 @@ export function PlusKey(p: Pick<Props, "panelsCode"> & { dock?: boolean; searchi
           </Menu.Positioner>
         </MenuPortal>
       </Menu.Root>
+      {pickable.count > 0 && (
+        <Popover.Root open={pickingChannel} onOpenChange={setPickingChannel}>
+          <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(320px,calc(100vw-16px))] overflow-hidden p-0">
+            <NewChannelPick groups={pickable} done={() => setPickingChannel(false)} />
+          </PopSurface>
+        </Popover.Root>
+      )}
       {canCreate && (
         <Popover.Root open={creating} onOpenChange={(o) => { if (!o && openWindows().length > 0) return; setCreating(o); }}>
           <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(380px,calc(100vw-16px))] overflow-hidden p-0">
@@ -1283,11 +1334,11 @@ export function PlusKey(p: Pick<Props, "panelsCode"> & { dock?: boolean; searchi
   );
 }
 
-export function HeadKeys(p: Pick<Props, "searching" | "onSearch" | "panelsCode" | "selected" | "onSelect" | "onConfirm" | "chatCode">) {
+export function HeadKeys(p: Pick<Props, "searching" | "onSearch" | "panelsCode" | "selected" | "onSelect" | "onConfirm" | "chatCode"> & { tree?: Tree }) {
   return (
     <span className="flex shrink-0 items-center gap-0.5">
       <InboxKey selected={p.selected} onSelect={p.onSelect} onConfirm={p.onConfirm} chatCode={p.chatCode} />
-      <PlusKey searching={p.searching} onSearch={p.onSearch} panelsCode={p.panelsCode} />
+      <PlusKey searching={p.searching} onSearch={p.onSearch} panelsCode={p.panelsCode} tree={p.tree} />
     </span>
   );
 }
@@ -2098,7 +2149,7 @@ function RowFace({ s, group, one, unread, quiet, wine }: { s: Session; group?: S
  *  sheet turned drew every row, its menu and its tip, again (the user, 2026-11-08). */
 /** said: a message of it the search found (jump.tsx), under its name and at its time in place
  *  of the last said. */
-export const SessionRow = memo(function SessionRow({ s, where, depth, flip, selected, onSelect, chatCode, kidsAt, asked, machineShown, lane, anyLane, place, pinLine, pinFolder, option, said, groupOff, picking, picked, pickDisabled, onTogglePick, onStartPick, swipe, viewPick }: { s: Session; where?: string; depth: number; flip: string; selected: boolean; onSelect: (id: string) => void; chatCode: () => void; kidsAt?: boolean; asked?: boolean; machineShown?: boolean; lane?: string; anyLane?: boolean | ((d: Dragged) => boolean); place?: (id: string, target: Session, edge: Edge, lane: string) => void; pinLine?: string; pinFolder?: (path: string, lane: string) => void; option?: string; said?: { line: ReactNode; at: number }; groupOff?: boolean; picking?: boolean; picked?: boolean; pickDisabled?: boolean; onTogglePick?: (id: string, shift: boolean) => void; onStartPick?: (s: Session) => void; swipe?: boolean; viewPick?: SidebarMode }) {
+export const SessionRow = memo(function SessionRow({ s, group: wsGroup, where, depth, flip, selected, onSelect, chatCode, kidsAt, asked, machineShown, lane, anyLane, place, pinLine, pinFolder, option, said, groupOff, picking, picked, pickDisabled, onTogglePick, onStartPick, swipe, viewPick, favMark }: { s: Session; group?: WsNode; where?: string; depth: number; flip: string; selected: boolean; onSelect: (id: string) => void; chatCode: () => void; kidsAt?: boolean; asked?: boolean; machineShown?: boolean; lane?: string; anyLane?: boolean | ((d: Dragged) => boolean); place?: (id: string, target: Session, edge: Edge, lane: string) => void; pinLine?: string; pinFolder?: (path: string, lane: string) => void; option?: string; said?: { line: ReactNode; at: number }; groupOff?: boolean; picking?: boolean; picked?: boolean; pickDisabled?: boolean; onTogglePick?: (id: string, shift: boolean) => void; onStartPick?: (s: Session) => void; swipe?: boolean; viewPick?: SidebarMode; favMark?: boolean }) {
   useLang();
   const machines = useMachines();
   const unread = useUnread(s.id);
@@ -2313,22 +2364,36 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
       aria={`${title}, ${told}${s.color ? `, ${t("color.tagged", { color: colorName(s.color) })}` : ""}${unread ? `, ${t("status.unreadCount", { n: badge(unread) })}` : ""}${at ? `, ${t(at.everyone ? "row.atAll" : "row.atMe")}` : ""}${quiet ? `, ${t("menu.quiet")}` : ""}`}
       lead={pickBox}
       icon={
-        <Tip label={[multi ? multi.map((a, i) => `${agentName(members?.[i]?.agent ?? a.agent ?? s.agent)} ${a.nick ?? ""}`.trim()).join(", ") : agentName(one?.agent ?? s.agent), machine?.name, s.subagent && t("row.subagent"), away ? t("status.offline") : status !== "idle" && told].filter(Boolean).join(" · ")} side="bottom">
-          <span className="relative grid">
-            <RowFace s={s} group={multi?.map(faceOf)} one={one} unread={unread} quiet={(quiet && !at) || !!s.archived} wine={status === "compacting"} />
-            {/* At another computer (out of its group): its owner's face on the corner (kumo, 2026-12-08). */}
-            {remote && <OwnerBadge m={machine} size={badgeSize(36)} />}
-            {/* Another Iridium's: its node's badge; a session it runs for this one only out of its
-                group (its group's row says it there), a channel of its in its group too. */}
-            {(!machineShown || far) && !s.subagent && (nodeOf(s) || far) && <NodeOn of={s} size={36} />}
-            {/* A subagent: no word for it, a small agent badge on the logo's corner (the user, 2026-11-06). */}
-            {s.subagent && (
-              <span role="img" aria-label={t("row.subagent")} className="absolute -right-0.5 -bottom-0.5 grid size-3.25 place-items-center rounded-full text-ink-2" style={{ background: "var(--row-bg, var(--paper))" }}>
-                <Bot size={9} strokeWidth={2.5} />
-              </span>
-            )}
-          </span>
-        </Tip>
+        <ChannelFaceKey
+          s={s}
+          group={wsGroup}
+          status={status}
+          statusLabel={told}
+          away={away}
+          whenAt={whenAt}
+          selected={selected}
+          disabled={picking || !!option || s.id.startsWith(MAKING)}
+          members={multi?.map(faceOf)}
+          one={one}
+          onOpen={() => (record ? (markOpened(s.id), showRecord(s.id, title)) : onSelect(s.id))}
+        >
+          <Tip label={[multi ? multi.map((a, i) => `${agentName(members?.[i]?.agent ?? a.agent ?? s.agent)} ${a.nick ?? ""}`.trim()).join(", ") : agentName(one?.agent ?? s.agent), machine?.name, s.subagent && t("row.subagent"), away ? t("status.offline") : status !== "idle" && told].filter(Boolean).join(" · ")} side="bottom">
+            <span className="relative grid">
+              <RowFace s={s} group={multi?.map(faceOf)} one={one} unread={unread} quiet={(quiet && !at) || !!s.archived} wine={status === "compacting"} />
+              {/* At another computer (out of its group): its owner's face on the corner (kumo, 2026-12-08). */}
+              {remote && <OwnerBadge m={machine} size={badgeSize(36)} />}
+              {/* Another Iridium's: its node's badge; a session it runs for this one only out of its
+                  group (its group's row says it there), a channel of its in its group too. */}
+              {(!machineShown || far) && !s.subagent && (nodeOf(s) || far) && <NodeOn of={s} size={36} />}
+              {/* A subagent: no word for it, a small agent badge on the logo's corner (the user, 2026-11-06). */}
+              {s.subagent && (
+                <span role="img" aria-label={t("row.subagent")} className="absolute -right-0.5 -bottom-0.5 grid size-3.25 place-items-center rounded-full text-ink-2" style={{ background: "var(--row-bg, var(--paper))" }}>
+                  <Bot size={9} strokeWidth={2.5} />
+                </span>
+              )}
+            </span>
+          </Tip>
+        </ChannelFaceKey>
       }
       label={
         renaming ? (
@@ -2336,7 +2401,11 @@ export const SessionRow = memo(function SessionRow({ s, where, depth, flip, sele
         ) : (
           <span className="flex min-w-0 items-baseline">
             <Marked color={s.color}>{untitled(s) ? <span className="text-ink-3">{title}</span> : <span className={jeb(title)}>{title}</span>}</Marked>
-            {s.pinned && <Pin size={12} className="ml-1.5 shrink-0 self-center text-ink-4" aria-label={t("menu.pinned")} />}
+            {favMark ? (
+              <Bookmark size={12} className="ml-1.5 shrink-0 self-center text-ink-4" aria-label={t("nav.favorites")} />
+            ) : (
+              s.pinned && <Pin size={12} className="ml-1.5 shrink-0 self-center text-ink-4" aria-label={t("menu.pinned")} />
+            )}
             {/* Its folder gone (docs/channels.md "路径不存在"): said faintly after its name. */}
             {s.gone && <span className="ml-1.5 shrink-0 text-xs font-normal text-ink-4">{t("row.gone")}</span>}
             {/* Lifted to the middle of the name's glyphs (the user, 2026-11-10). */}

@@ -105,6 +105,34 @@ export async function newChannel(path: string, ms: Machine[], workspace?: number
   return at && newChannelAt(at.cwd, at.machine, workspace);
 }
 
+/** Creates an empty channel in workspace w (local or linked node) with an immediate optimistic
+ *  placeholder row, then calls opened(id) once created. Shared by useNewHere and NewChannelPick. */
+export async function createChannelInGroup(
+  w: Pick<Workspace, "id" | "path" | "node">,
+  machines: Machine[],
+  opened: (id: string) => void,
+): Promise<string | null> {
+  const { machine, path } = placeFromKey(w.path);
+  const atRoot = !w.node && !!path && isRootFolder(path, machines.find((m) => m.id === (machine ?? "")));
+  if (atRoot) return null;
+  if (w.node) {
+    const now = Date.now();
+    const row = { agent: "" as Agent, cwd: "", workspace: w.id || undefined, node: w.node, channel: true, status: "idle", hosted: false, live: false, updatedAt: now, createdAt: now } as Omit<Session, "id">;
+    const id = await makingNode(row, () => newChannelThere(w.node!, w.id));
+    if (id) opened(id);
+    return id;
+  }
+  const at = whereOf(w.path, machines);
+  if (!at) return null;
+  // Its row at the top of the folder at once (pending.ts making; kumo, 2026-11-26: the "+"
+  // pressed, nothing till the server had made it, a second or more), opened once made.
+  const now = Date.now();
+  const row = { agent: "" as Agent, cwd: at.cwd, computer: at.machine, workspace: w.id || undefined, channel: true, status: "idle", hosted: false, live: false, updatedAt: now, createdAt: now } as Omit<Session, "id">;
+  const id = await making(row, () => newChannelAt(at.cwd, at.machine, w.id));
+  if (id) opened(id);
+  return id;
+}
+
 /** What a group's or a folder's "+" does (NewHere), for its card too (groupcard.tsx): here, a
  *  channel made in its folder (or remote node's group) and opened (opened); browse, the file
  *  browser opened in its folder and kept in it (sub). */
@@ -115,28 +143,9 @@ export function useNewHere(w: Pick<Workspace, "id" | "path" | "node">, opened: (
   const [busy, setBusy] = useState(false);
   const here = async () => {
     if (busy || atRoot) return;
-    if (w.node) {
-      setBusy(true);
-      try {
-        const now = Date.now();
-        const row = { agent: "" as Agent, cwd: "", workspace: w.id || undefined, node: w.node, channel: true, status: "idle", hosted: false, live: false, updatedAt: now, createdAt: now } as Omit<Session, "id">;
-        const id = await makingNode(row, () => newChannelThere(w.node!, w.id));
-        if (id) opened(id);
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-    const at = whereOf(w.path, machines);
-    if (!at) return;
     setBusy(true);
     try {
-      // Its row at the top of the folder at once (pending.ts making; kumo, 2026-11-26: the "+"
-      // pressed, nothing till the server had made it, a second or more), opened once made.
-      const now = Date.now();
-      const row = { agent: "" as Agent, cwd: at.cwd, computer: at.machine, workspace: w.id || undefined, channel: true, status: "idle", hosted: false, live: false, updatedAt: now, createdAt: now } as Omit<Session, "id">;
-      const id = await making(row, () => newChannelAt(at.cwd, at.machine, w.id));
-      if (id) opened(id);
+      await createChannelInGroup(w, machines, opened);
     } finally {
       setBusy(false);
     }

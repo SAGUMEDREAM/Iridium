@@ -49,6 +49,8 @@ import { follow, opened } from "./stream";
 import { ToastList, toasts } from "./toast";
 import { buildTree, flat, flatRecent, guestTree, FOLD_STEP, scratchKeys, withNodes } from "./tree";
 import { sidebarMode } from "./sidebarmode";
+import { useFavorites } from "./favorites";
+import { NewChannelPick, usePickableGroups } from "./newchannel";
 import { useNodeRows } from "./noderows";
 import { usePlaces } from "./reorder";
 import { SESSION_DROP } from "./chat/refs";
@@ -287,7 +289,21 @@ export function App() {
     return full ? withNodes(tree, far.guilds, far.channels, places) : guestTree(tree);
   }, [list, ws.data, t("nav.unsorted"), minute, places, full, far]);
   const recent = sidebarMode.use() === "recent";
-  const orderOf = (tr: typeof treeNow, isRecent: boolean) => (isRecent ? flatRecent(tr) : flat(tr));
+  const favIds = useFavorites();
+  const orderOf = (tr: typeof treeNow, isRecent: boolean) => {
+    if (!isRecent) return flat(tr);
+    const all = flatRecent(tr);
+    if (!favIds.length) return all;
+    const byId = new Map(all.map((s) => [s.id, s] as const));
+    const favSet = new Set<string>();
+    const head = favIds.flatMap((id) => {
+      const s = byId.get(id);
+      if (!s) return [];
+      favSet.add(id);
+      return [s];
+    });
+    return [...head, ...all.filter((s) => !favSet.has(s.id))];
+  };
   // The list reorders at most once a beat as sessions work (motion.ts usePaced); what you did
   // yourself (a row dragged, a session made) is drawn at once.
   const tree = usePaced(treeNow, orderOf(treeNow, recent).map((s) => s.id).join());
@@ -379,7 +395,7 @@ export function App() {
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [tree, open, recent]);
+  }, [tree, open, recent, favIds]);
   const sheetNow = useRef(sheetIsOut);
   sheetNow.current = sheetIsOut;
   const [sheetView, setSheetView] = useState<"sessions" | "inbox">("sessions");
@@ -509,18 +525,27 @@ export function App() {
       setJumping(true);
     }
   }, []);
+  const pickable = usePickableGroups(tree);
+  const [newChannelOpen, setNewChannelOpen] = useState(false);
+  const onNewChannel = useCallback(() => setNewChannelOpen(true), []);
   const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [newGroupRound, setNewGroupRound] = useState(0);
   const onNewGroup = useCallback(() => {
     setNewGroupRound((n) => n + 1);
     setNewGroupOpen(true);
   }, []);
+  const onSidebarMode = useCallback(() => {
+    sidebarMode.set(sidebarMode.now() === "recent" ? "groups" : "recent");
+  }, []);
   const dockExtras: DockExtras | undefined = phone
     ? {
         inbox: <InboxKey dock selected={open ?? ""} onSelect={onSelect} onConfirm={onConfirm} chatCode={chatCode} active={inboxActive} onToggleSheet={onInboxSheet} />,
+        newChannelOpen,
+        onNewChannel: pickable.count > 0 ? onNewChannel : undefined,
         newGroupOpen,
         onNewGroup: full ? onNewGroup : undefined,
         onNewGroupAhead: full ? () => void GroupEdit.load().catch(() => {}) : undefined,
+        onSidebarMode,
         searching: jumping,
         searchState: {
           query: jumpQuery,
@@ -661,6 +686,21 @@ export function App() {
       onClose={closeSettings}
     />
   );
+  const newChannelWindow = phone && pickable.count > 0 && (
+    <Dialog.Root open={newChannelOpen} onOpenChange={setNewChannelOpen}>
+      <FileWindow className="@container">
+        <NewChannelPick
+          groups={pickable}
+          mobile
+          done={() => setNewChannelOpen(false)}
+          opened={(id) => {
+            setNewChannelOpen(false);
+            openChat(id);
+          }}
+        />
+      </FileWindow>
+    </Dialog.Root>
+  );
   const newGroupWindow = phone && full && (
     <Dialog.Root open={newGroupOpen} onOpenChange={(o) => { if (!o && filesOpen) return; setNewGroupOpen(o); }}>
       <FileWindow className="@container">
@@ -757,6 +797,7 @@ export function App() {
         {filesWindow}
         {usageWindow}
         {settingsWindow}
+        {newChannelWindow}
         {newGroupWindow}
         <MobileCapsule
           under={under}

@@ -88,6 +88,8 @@ import { LangSwitch, ThemeSwitch, type ThemePref } from "./me";
 import { FaceShapeRows, SizeRows } from "./looks";
 import { FlavorSettings } from "./flavor-settings";
 import { setQuickQuote, useQuickQuote } from "./quickquote";
+import { sidebarMode, type SidebarMode } from "./sidebarmode";
+import { Segmented } from "./segmented";
 import { oldText } from "./nodebadge";
 import { loginID, personPattern, useBinds } from "./who";
 
@@ -719,6 +721,17 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
         </Field>
         <SizeRows Row={Field} />
         <FaceShapeRows Row={Field} />
+        <Field label={t("nav.sidebar")}>
+          <Segmented
+            label={t("nav.sidebar")}
+            value={sidebarMode.use()}
+            onChange={(v) => sidebarMode.set(v as SidebarMode)}
+            items={[
+              { v: "groups", label: t("menu.viewGroups"), icon: <span className="px-1 text-xs">{t("menu.viewGroups")}</span> },
+              { v: "recent", label: t("menu.viewRecent"), icon: <span className="px-1 text-xs">{t("menu.viewRecent")}</span> },
+            ]}
+          />
+        </Field>
         {/* A double click beside a message's words, a swipe on a phone: its 引用 (quickquote.ts). */}
         <Field label={t("me.quickQuote")}>
           <Switch on={quick} onChange={setQuickQuote} label={t("me.quickQuote")} />

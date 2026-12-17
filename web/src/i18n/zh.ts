@@ -102,6 +102,8 @@ export const zh = {
   "group.removeFace": "移除头像",
   "group.add": "群组",
   "group.new": "新建群组",
+  "channel.new": "新建频道",
+  "channel.infoOf": "{name} 频道信息",
   "group.edit": "编辑群组",
   "group.name": "群组名称",
   "group.bind": "绑定目录",

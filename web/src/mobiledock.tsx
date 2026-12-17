@@ -3,7 +3,8 @@
 // behavior (pinned [≡], horizontally scrollable priority strip: Inbox, Search, Plus, compact
 // Quota/Usage, Terminal, File Manager, Settings, and low-priority Game + VersionKey at the tail).
 import { waveTint } from "./wavehue";
-import { BookOpen, Gauge, Plus, Search, Settings } from "lucide-react";
+import { BookOpen, Clock, FolderTree, Gauge, MessageSquarePlus, Plus, Search, Settings } from "lucide-react";
+import { sidebarMode } from "./sidebarmode";
 import { openSettings } from "./route";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Agent, HomeWindow } from "./api/types.gen";
@@ -164,7 +165,7 @@ export const DockPadIcon = ({ small, big }: { small?: boolean; big?: boolean }) 
   );
 };
 
-export type DockActive = "sheet" | "newGroup" | "usage" | "files" | "term" | "settings" | null;
+export type DockActive = "sheet" | "newChannel" | "newGroup" | "usage" | "files" | "term" | "settings" | null;
 
 const DOCK_KEY =
   "group g-press relative flex h-8 min-w-8 shrink-0 items-center justify-center rounded-lg px-2 text-ink-2 outline-none transition-colors duration-(--dur-1) hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:h-9 pointer-coarse:min-w-9";
@@ -181,9 +182,12 @@ export type DockSearch = {
 /** Sheet/header tools unified into the horizontally scrollable mobile bottom dock. */
 export type DockExtras = {
   inbox?: ReactNode;
+  newChannelOpen?: boolean;
+  onNewChannel?: () => void;
   newGroupOpen?: boolean;
   onNewGroup?: () => void;
   onNewGroupAhead?: () => void;
+  onSidebarMode?: () => void;
   searching?: boolean;
   searchState?: DockSearch;
   onSearch?: () => void;
@@ -331,8 +335,10 @@ export function MobileDockBar({
   homeTint = false,
   quota,
   inbox,
+  onNewChannel,
   onNewGroup,
   onNewGroupAhead,
+  onSidebarMode,
   searching = false,
   onSearch,
   onSettings,
@@ -348,9 +354,28 @@ export function MobileDockBar({
   onHistory,
 }: MobileDockProps) {
   useLang();
+  const recent = sidebarMode.use() === "recent";
   const listActive = active === "sheet";
   const pinSettings = !homeTint && !!onSettings;
   const items: PagerItem[] = [];
+  if (onNewChannel) {
+    items.push({
+      k: "new-channel",
+      el: (
+        <button
+          type="button"
+          data-dock-key="new-channel"
+          aria-label={t("channel.new")}
+          aria-pressed={active === "newChannel"}
+          title={t("channel.new")}
+          onClick={onNewChannel}
+          className={cn(DOCK_KEY, active === "newChannel" && "g-picked text-ink")}
+        >
+          <MessageSquarePlus size={18} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+      ),
+    });
+  }
   if (onNewGroup) {
     items.push({
       k: "new-group",
@@ -434,6 +459,24 @@ export function MobileDockBar({
       </button>
     ),
   });
+  if (onSidebarMode) {
+    items.push({
+      k: "sidebar-mode",
+      el: (
+        <button
+          type="button"
+          data-dock-key="sidebar-mode"
+          aria-label={t(recent ? "menu.viewGroups" : "menu.viewRecent")}
+          aria-pressed={recent}
+          title={t(recent ? "menu.viewGroups" : "menu.viewRecent")}
+          onClick={onSidebarMode}
+          className={cn(DOCK_KEY, recent && "g-picked text-ink")}
+        >
+          {recent ? <Clock size={17} strokeWidth={1.8} aria-hidden="true" /> : <FolderTree size={17} strokeWidth={1.8} aria-hidden="true" />}
+        </button>
+      ),
+    });
+  }
   if (onSearch) {
     items.push({
       k: "search",

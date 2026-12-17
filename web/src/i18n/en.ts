@@ -102,6 +102,8 @@ export const en: Dict = {
   "group.removeFace": "Remove picture",
   "group.add": "Group",
   "group.new": "New group",
+  "channel.new": "New channel",
+  "channel.infoOf": "{name} channel info",
   "group.edit": "Edit group",
   "group.name": "Group name",
   "group.bind": "Link folder",
