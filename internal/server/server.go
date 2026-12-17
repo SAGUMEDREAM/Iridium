@@ -351,18 +351,24 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.ch.OnAdded(s.channelAdded)
 	s.ch.OnList(s.channelListChanged)
 	m.SetCleared(s.cleared)
-	m.SetCreated(func(ctx context.Context, id string, req api.NewSession) error {
+	m.SetCreated(func(ctx context.Context, id string, req api.NewSession) (func(), error) {
 		card, _ := ctx.Value(cardCaller{}).(sessionCard)
 		c := card.caller
 		if err := s.carded(c, id, req, card.role, card.decor); err != nil {
-			return err
+			return nil, err
 		}
 		// Started for a channel: known as its member before it is first listed (joiningTo).
 		if req.JoinTo != "" {
 			s.keepSpawned(id, api.Spawned{By: cmp.Or(req.Caller, c.session), Channel: req.JoinTo})
 			s.joining.Store(id, req.JoinTo)
+			return func() {
+				s.joining.Delete(id)
+				if err := s.st.ForgetKept(spawnedKey(id)); err != nil {
+					s.logf("server: forgetting failed start %s: %v", id, err)
+				}
+			}, nil
 		}
-		return nil
+		return nil, nil
 	})
 	m.SetSelf(s.selfText)
 	m.SetMember(func(id, ch string) bool { return s.ch.In(ch, id) })
@@ -608,7 +614,7 @@ func (s *Server) ServeOn(ctx context.Context, f *Front) error {
 	return nil
 }
 
-// createError is a session that did not start (the manager's refusal before it had an id).
+// createError is a refusal before a session is available to the caller.
 type createError struct{ err error }
 
 func (e *createError) Error() string { return e.err.Error() }

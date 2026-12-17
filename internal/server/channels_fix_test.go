@@ -5,17 +5,59 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
+
+type failFirstLaunch struct {
+	platform.Launcher
+	tried atomic.Bool
+}
+
+func (l *failFirstLaunch) Start(ctx context.Context, u platform.Unit) error {
+	if !l.tried.Swap(true) {
+		return agent.ErrNoProgram
+	}
+	return l.Launcher.Start(ctx, u)
+}
+
+// An invitation whose process cannot start leaves no agent to manage and
+// does not reserve the requested name against a retry.
+func TestRetryNamedInvitation(t *testing.T) {
+	t.Parallel()
+	s, cfg, work := setupWith(t, func(o *session.Options) {
+		o.Launcher = &failFirstLaunch{Launcher: o.Launcher}
+	})
+	l := serveLive(t, s, cfg, work, nil)
+	ch := l.create(200, "web", api.NewSession{Cwd: atHost(work)})
+	path := "/v1/internal/channels/" + ch + "/members"
+	req := api.NewMember{Agent: api.AgentClaude, Nick: "Mio"}
+	var failure api.Error
+	l.want(500, "web", "POST", path, req, &failure)
+	if !strings.Contains(failure.Message, agent.ErrNoProgram.Error()) {
+		t.Fatalf("start error: %+v", failure)
+	}
+	var agents []api.ManagedAgent
+	l.want(200, "web", "GET", "/v1/internal/agents/managed", nil, &agents)
+	if len(agents) != 0 {
+		t.Errorf("failed invitation left a managed agent: %+v", agents)
+	}
+	l.want(200, "web", "POST", path, req, nil)
+	if got := s.ch.ShownIn(ch, l.agentOf(ch)); got != req.Nick {
+		t.Errorf("retried as %q, want %q", got, req.Nick)
+	}
+}
 
 // An agent woken in a channel acts for whoever woke it: its ir has that login's rights, not
 // those of whoever its last turn was for; the channel's first agent, not woken, is as it was.

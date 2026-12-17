@@ -355,12 +355,54 @@ func (m *Manager) SetCwd(ctx context.Context, id, cwd string) error {
 	return nil
 }
 
+// firstStart makes the session available during launch. Keep a concurrent send
+// from starting it again between a failed launch and its removal.
+func (h *Hosted) firstStart(ctx context.Context) error {
+	h.startMu.Lock()
+	defer h.startMu.Unlock()
+	m := h.m
+	m.mu.Lock()
+	m.hosted[h.id] = h
+	m.mu.Unlock()
+	if err := h.startLocked(ctx); err != nil {
+		// AgentRows can already list this ID. Serialize retirement with
+		// restore's removed check and ShowAll before create hides the name.
+		h.shownMu.Lock()
+		h.pubMu.Lock()
+		h.retireLocked()
+		h.pubMu.Unlock()
+		h.shownMu.Unlock()
+		m.publishList()
+		return err
+	}
+	return nil
+}
+
+// retireLocked removes a failed or purged session from the manager and its
+// published states. The caller holds startMu, shownMu and pubMu, in that order.
+func (h *Hosted) retireLocked() {
+	h.removed.Store(true)
+	h.hidSeq.Add(1)
+	m := h.m
+	m.mu.Lock()
+	delete(m.hosted, h.id)
+	m.mu.Unlock()
+	for _, id := range h.keys() {
+		m.o.Hub.Delete("session:" + id)
+		m.o.Hub.Delete("context:" + id)
+	}
+}
+
 // start starts the session's agent unless it runs: through a holder in its own unit, resuming
 // the session if the agent has it on record. One asked to stop is not running: the next starts
 // once it has ended.
 func (h *Hosted) start(ctx context.Context) error {
 	h.startMu.Lock()
 	defer h.startMu.Unlock()
+	return h.startLocked(ctx)
+}
+
+func (h *Hosted) startLocked(ctx context.Context) error {
 	if h.removed.Load() {
 		return ErrNotFound
 	}

@@ -176,7 +176,7 @@ type Manager struct {
 	faced    atomic.Pointer[func(string, *api.SessionState) string] // SetFaced
 	working  atomic.Pointer[func(string) string]                    // SetWorking
 	cleared  atomic.Pointer[func(old, next string)]
-	created  atomic.Pointer[func(ctx context.Context, id string, req api.NewSession) error]
+	created  atomic.Pointer[func(ctx context.Context, id string, req api.NewSession) (func(), error)]
 	selfOf   atomic.Pointer[func(id string) assemble.Self]
 	chans    atomic.Pointer[channelRows]
 	chanLast atomic.Pointer[func(string, *api.LastSaid) (*api.LastSaid, bool)]
@@ -480,7 +480,7 @@ func (h *Hosted) discoveredAs() string {
 }
 
 // Create starts a hosted session in req.Cwd and, if req.Text is given, sends it as the first
-// message from `from`. The id is the agent's own session id.
+// message from `from`. Only a started session has an ID, even if that first message fails.
 func (m *Manager) Create(ctx context.Context, req api.NewSession, from string) (string, error) {
 	return m.create(ctx, req, from, "", nil, req.Caller == "")
 }
@@ -549,43 +549,49 @@ func (m *Manager) create(ctx context.Context, req api.NewSession, from, name str
 		return "", err
 	}
 	published := false
+	var undo func()
 	defer func() {
-		if !published {
-			if err := h.hide(0); err != nil {
-				h.logf("releasing failed start: %v", err)
-			}
+		if published {
+			return
+		}
+		if undo != nil {
+			undo()
+		}
+		if err := h.hide(0); err != nil {
+			h.logf("releasing failed start: %v", err)
 		}
 	}()
 	if f := m.created.Load(); f != nil {
-		if err := (*f)(ctx, mt.ID, req); err != nil {
+		var err error
+		undo, err = (*f)(ctx, mt.ID, req)
+		if err != nil {
 			return "", err
 		}
 	}
 	if err := os.MkdirAll(h.dir, 0o700); err != nil {
 		return "", err
 	}
-	if err := writeJSON(filepath.Join(h.dir, fileMeta), mt); err != nil {
-		return "", err
-	}
 	m.nameNew(mt.ID, name)
-	m.mu.Lock()
-	m.hosted[mt.ID] = h
-	m.mu.Unlock()
-	h.mu.Lock()
 	h.newSession, h.unborn = true, true
 	h.effortPick = req.Effort // picked as it was started: its model's once it says which
-	h.mu.Unlock()
-	published = true
 	if req.Workspace != 0 {
 		if err := m.o.Store.Assign(mt.ID, req.Workspace, byHand); err != nil {
-			return mt.ID, err
+			return "", err
 		}
 	} else {
 		m.intoGroup(mt.ID, mt.Cwd, req.Caller)
 	}
-	if err := h.start(ctx); err != nil {
-		return mt.ID, err
+	if err := writeJSON(filepath.Join(h.dir, fileMeta), mt); err != nil {
+		return "", err
 	}
+	if err := h.firstStart(ctx); err != nil {
+		// Load discovers hosted sessions by this file, including archived ones.
+		if e := os.Remove(filepath.Join(h.dir, fileMeta)); e != nil && !os.IsNotExist(e) {
+			h.logf("removing failed session metadata: %v", e)
+		}
+		return "", err
+	}
+	published = true
 	if strings.TrimSpace(req.Text) != "" {
 		if _, _, err := m.SendAs(ctx, mt.ID, req.Input, req.Text, FromTag(from), false); err != nil {
 			return mt.ID, err
