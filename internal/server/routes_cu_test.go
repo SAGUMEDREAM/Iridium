@@ -133,6 +133,13 @@ func TestCULink(t *testing.T) {
 		}
 	}
 	lid, _ := provider.s.links.Of(client.s.self)
+	// Calling a Lite Bash computer returns 501 listing available Link hosts and clarifying scripts are unsupported.
+	var unsup api.Error
+	client.want(http.StatusNotImplemented, as, "POST", cuEndpoint, api.CURun{Computer: place.At("laptop", client.s.ownName()), Script: "windows"}, &unsup)
+	wantHost := place.At(place.Host, client.s.nodeName(node))
+	if unsup.Code != "cu_not_supported" || !strings.Contains(unsup.Message, wantHost) || !strings.Contains(unsup.Message, "Lite Bash") {
+		t.Fatalf("expected 501 with available Link host %q, got %+v", wantHost, unsup)
+	}
 	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{All: true}, nil)
 	if code := client.do(as, "POST", cuEndpoint, req, nil); code != http.StatusForbidden {
 		t.Fatalf("after revoking Bash: %d", code)

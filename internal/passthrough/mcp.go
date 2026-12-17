@@ -78,9 +78,9 @@ func tools(workspace bool) []object {
 	}
 	icuSpec := object{
 		"name": ToolICU,
-		"description": "Visual computer use on the local host or host@<linked node> (Lite Bash connections unsupported). " +
+		"description": "Visual computer use ONLY on Link nodes (host@<node>) or a supported local host; computer connect scripts (Lite Bash) are NOT supported. " +
 			"Proxy mode (optional, for multi-step UI tasks): pass goal + accept + stop (optional window, inputs, max_steps, engine) to delegate execution to Iridium's globally configured low-cost proxy model (default qwen/qwen4-35b-a3b; optional Jev; details: ir help icu proxy). " +
-			"Direct mode: pass script (one cu command or multi-line script; zones A-F; zoom A..F only when dense).",
+			"Direct mode: pass script (one cu command or multi-line script; zones A-F; zoom A..F only when dense). Never steal foreground with activate when occluded; use display up + display move.",
 		"inputSchema": object{
 			"type":                 "object",
 			"additionalProperties": false,

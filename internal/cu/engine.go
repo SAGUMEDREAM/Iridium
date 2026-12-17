@@ -777,6 +777,25 @@ func (e *Engine) Scroll(ctx context.Context, target string, dx, dy int, wait Wai
 	if intercepted != nil {
 		return *intercepted, nil
 	}
+	// On the main display, HID scroll events always hit the topmost window under res.Screen.
+	// If the bound target window is covered by another window (e.g. Iridium or another tab window),
+	// intercept instead of silently scrolling the covering window or tempting callers to steal focus.
+	bg := st != nil && st.Background && win != nil
+	if disp.Main && win != nil && !e.opts.Force {
+		if wb, ok := e.backend.(WindowBackend); ok {
+			if liveWins, werr := wb.Windows(); werr == nil && len(liveWins) > 0 {
+				if top := topWindowAt(liveWins, res.Screen); top != nil && top.ID != win.ID {
+					img, capErr := e.captureActive(ctx, disp, win, bg)
+					if capErr != nil {
+						return StepResult{}, capErr
+					}
+					changed := false
+					reason := fmt.Sprintf("window_occluded_by:%s(id=%d); do not steal foreground with activate — use virtual display (display up + display move) or scroll when unobstructed", top.App, top.ID)
+					return e.commitFrame(disp, win, bg, img, image.Rectangle{}, "", st, nil, "", &changed, "intercepted", true, reason, 0)
+				}
+			}
+		}
+	}
 	act := &ActionRecord{Op: "scroll", Target: target, OutPt: &res.OutPt, Screen: res.Screen}
 	restore := e.enterVirtualDisplayContext(disp, win, nil, false)
 	if err := e.backend.Move(res.Screen); err != nil {

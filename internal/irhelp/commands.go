@@ -101,13 +101,15 @@ examples:
   ir computer leave ir.example.com
 `,
 	"icu": `用法：icu（可视化电脑控制）
-  通过本机或 Link 节点（host@<node>）内置的原生 cu 看图与操作（轻量 Bash 连接不支持），支持两种模式：
+  仅支持本机或 Link 节点（host@<node>）内置的原生 cu；不支持电脑连接脚本（轻量 Bash 连接）。
+  报错时会自动列出当前在线可用的 Link 节点。支持两种模式：
   1. 代理执行模式（icu proxy，适合多步骤常规界面操作）：
      传入 goal（任务目标）+ accept（验收边界）+ stop（紧急停止边界），
      由 Iridium 全局配置的低成本视觉/决策模型自动完成多步点击、输入、滚动并交付最终截图。
      详见：ir help icu proxy
   2. 直接脚本模式：
      传入 script（单条或多行 cu 指令，如 shot / click / type / zoom A..F），手动逐步控制。
+  防抢前台：主屏目标窗口被其他窗口遮挡时，scroll/click 会自动拦截并提示；切勿用 osascript activate 强行把应用顶到前台，应改用 display up + display move 虚拟屏隔离操作。
   也可在命令行直接运行 ir cu <子命令> 控制本机。
 `,
 	"icu proxy": `用法：icu proxy（低成本代理模型多步执行）

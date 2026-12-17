@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -701,5 +702,42 @@ func TestDragPreservesWindowBinding(t *testing.T) {
 	}
 	if !res.Background || res.Window == nil || res.Window.ID != 77 {
 		t.Fatalf("Drag dropped --window binding: bg=%v win=%+v", res.Background, res.Window)
+	}
+}
+
+func TestScrollInterceptsWhenWindowOccluded(t *testing.T) {
+	frame := makeUIImage(800, 500, color.RGBA{245, 245, 245, 255}, []image.Rectangle{
+		image.Rect(80, 100, 180, 140),
+	})
+	fb := &fakeWindowBackend{
+		fakeBackend: fakeBackend{
+			frames:  []image.Image{frame, frame, frame, frame},
+			display: Display{Index: 0, Main: true, LogicalW: 1200, LogicalH: 800, PixelW: 1200, PixelH: 800, Scale: 1},
+		},
+		// Frontmost window (index 0) is Iridium covering Zen (index 1) at the scroll target.
+		wins: []Window{
+			{ID: 100, PID: 10, App: "Iridium", OriginX: 0, OriginY: 0, LogicalW: 1000, LogicalH: 700},
+			{ID: 200, PID: 20, App: "Zen", OriginX: 100, OriginY: 50, LogicalW: 800, LogicalH: 500},
+		},
+	}
+	eng, err := NewEngine(fb, Options{SessionDir: t.TempDir(), Format: "jpg", MaxWidth: 800})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	ctx := context.Background()
+	if _, err := eng.ShotWindow(ctx, "Zen"); err != nil {
+		t.Fatalf("ShotWindow: %v", err)
+	}
+	res, err := eng.Scroll(ctx, "E", 0, -10, WaitSpec{Until: WaitChange, Seconds: 0.5})
+	if err != nil {
+		t.Fatalf("Scroll: %v", err)
+	}
+	if !res.Interrupted || !strings.Contains(res.InterruptReason, "window_occluded_by:Iridium(id=100)") {
+		t.Fatalf("expected occlusion intercept, got interrupted=%v reason=%q", res.Interrupted, res.InterruptReason)
+	}
+	for _, ev := range fb.events {
+		if strings.HasPrefix(ev, "scroll") {
+			t.Fatalf("scroll should not have been posted to covering window: events=%v", fb.events)
+		}
 	}
 }

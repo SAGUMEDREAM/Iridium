@@ -45,7 +45,7 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 	ref := strings.TrimSpace(req.Computer)
 	comp, _, whole := place.Ref(ref)
 	if whole && comp != "" && !strings.EqualFold(comp, place.Host) {
-		cuUnsupportedComputer(w)
+		s.cuUnsupportedComputer(w, c)
 		return
 	}
 	at, err := s.placeID(c, ref)
@@ -87,12 +87,40 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 		}
 		s.cuLocal(w, r, c, req)
 	default:
-		cuUnsupportedComputer(w)
+		s.cuUnsupportedComputer(w, c)
 	}
 }
 
-func cuUnsupportedComputer(w http.ResponseWriter) {
-	refuse(w, http.StatusNotImplemented, "cu_not_supported", "cu requires the local host or host@<linked node>. Lite Bash connections do not support screen control.")
+func (s *Server) cuAvailableHosts(c caller) []string {
+	var hosts []string
+	if s.cu.open != nil && s.termsAt(c, "") == nil {
+		hosts = append(hosts, place.At(place.Host, s.ownName()))
+	}
+	var links []string
+	for _, e := range s.gate().Access().Endpoints {
+		if !isNode(e) || !s.nodeOnline(e.ID) {
+			continue
+		}
+		if s.readsShared(c, e.ID) != nil {
+			continue
+		}
+		links = append(links, place.At(place.Host, e.Name))
+	}
+	slices.Sort(links)
+	return append(hosts, links...)
+}
+
+func (s *Server) cuHostsHint(c caller) string {
+	avail := s.cuAvailableHosts(c)
+	if len(avail) == 0 {
+		return "No online Link nodes or supported local host available right now."
+	}
+	return "Available targets (Link/host): " + strings.Join(avail, ", ") + "."
+}
+
+func (s *Server) cuUnsupportedComputer(w http.ResponseWriter, c caller) {
+	msg := "cu only supports Link nodes (host@<node>) or a supported local host; computer connect scripts (Lite Bash) are not supported. " + s.cuHostsHint(c)
+	refuse(w, http.StatusNotImplemented, "cu_not_supported", msg)
 }
 
 // cuHost owns the physical keyboard, pointer and screen. A second script
@@ -144,7 +172,8 @@ func (s *Server) cuLocal(w http.ResponseWriter, r *http.Request, c caller, req a
 		return
 	}
 	if s.cu.open == nil {
-		refuse(w, http.StatusNotImplemented, "cu_not_supported", "native cu requires macOS (this host runs "+runtime.GOOS+")")
+		msg := "native cu requires macOS (this host runs " + runtime.GOOS + "); computer connect scripts (Lite Bash) are not supported, use a linked macOS node (host@<node>). " + s.cuHostsHint(c)
+		refuse(w, http.StatusNotImplemented, "cu_not_supported", msg)
 		return
 	}
 	key := sha256.Sum256([]byte(strings.Join([]string{c.ID(), c.linkFor, c.session, cmp.Or(req.Session, "default")}, "\x00")))
