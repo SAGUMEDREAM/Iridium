@@ -349,9 +349,23 @@ func TestTurnPermissionsDisjointResourcesAndDowngradePush(t *testing.T) {
 	if o, ok := s.actsAs(id); !ok || o.Login != unknownOrigin {
 		t.Fatalf("actsAs after full revoke = %+v %v, want unknownOrigin", o, ok)
 	}
-	if o := s.originFor(caller{Identity: s.noOne(), agent: true, session: id}, id); o.Login != unknownOrigin {
-		t.Fatalf("originFor after full revoke = %+v, want unknownOrigin", o)
+	// Even with a stale HostIdentity caller, originFor returns explicit noOne (never HostIdentity
+	// or empty) so a downstream agent whose selfBegun is alice cannot inherit host/alice rights (#422).
+	downOrigin := s.originFor(caller{Identity: gate.HostIdentity, agent: true, session: id}, id)
+	if downOrigin.Host() || downOrigin.Login != unknownOrigin {
+		t.Fatalf("originFor after full revoke = %+v, want non-host unknownOrigin", downOrigin)
 	}
+	downCh := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)})
+	downID := l.agentOf(downCh)
+	s.noteInput(downID, "", s.webWho(alice, "alice"))
+	downIn := session.NewInputID()
+	s.noteInput(downID, downIn, downOrigin)
+	s.originNotice(session.Notice{Session: downID, Kind: session.NoticeTurnStart, Turn: "down-t1", Input: downIn})
+	if o, ok := s.actsAs(downID); !ok || o.Host() || o.Login != unknownOrigin {
+		t.Fatalf("downstream actsAs after upstream full revoke = %+v %v, want non-host unknownOrigin", o, ok)
+	}
+	l.turnFiles(downID, 403)
+	s.originNotice(session.Notice{Session: downID, Kind: session.NoticeTurnEnd, Turn: "down-t1"})
 	l.turnFiles(id, 403)
 	l.want(200, "web", "POST", "/v1/internal/sessions/"+id+"/interrupt", nil, nil)
 	l.idle(id)

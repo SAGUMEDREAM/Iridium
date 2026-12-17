@@ -199,6 +199,8 @@ func (s *Server) originFor(c caller, via string) gate.Identity {
 				o = x
 			} else if h, has, allRev := s.effectiveTurnHolder(via); allRev || has {
 				o = h
+			} else {
+				o = s.noOne()
 			}
 		}
 	}
