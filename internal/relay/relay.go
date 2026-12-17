@@ -55,6 +55,8 @@ type Log interface {
 	// What an agent writes in a turn, as it writes it (live.go).
 	Begin(ch, session, text string, writing bool, pre int64) (channel.Message, error)
 	BeginWork(ch, session string, w channel.Work) (channel.Message, error)
+	Writing(ch string, seq int64, text string) (channel.Message, bool)
+	DiscardDraft(ch string, seq int64)
 	Wrote(ch string, seq int64, text string) (channel.Message, bool)
 	SetWork(ch string, seq int64, f func(*channel.Work)) (channel.Message, bool)
 	Forget(ch string, seq int64)

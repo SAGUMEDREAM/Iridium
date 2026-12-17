@@ -282,7 +282,7 @@ func (s *Service) withVisualizations(m channel.Message) channel.Message {
 
 // logMessage is m as c reads it: its files as c's login may fetch them.
 func (s *Service) logMessage(c Caller, m channel.Message, ch *Channel, guild *Guild, seen map[string]*User) Message {
-	m = s.withVisualizations(m)
+	m = s.withVisualizations(s.log.WithDraft(m))
 	out := Message{ID: strconv.FormatInt(m.Seq, 10), Content: s.forApp(c.App, m.Channel, s.logContent(m), eventOf(m)), Channel: ch, Guild: guild,
 		User: s.authorOf(m, seen), Member: s.memberOf(m), CreatedAt: m.At, UpdatedAt: m.Edited, Data: logData(m)}
 	out.Content += fileElements(c.App, c.Login, fileOwner(m), s.logFiles(m))

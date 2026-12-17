@@ -451,11 +451,11 @@ func (r *Relay) written(id, origin string) {
 	if st.seq == 0 || r.where(id, st) == "" {
 		return
 	}
-	m, ok := r.log.Get(st.ch, st.seq)
+	shown := satori.StripPendingStatusTail(st.text.String())
+	m, ok := r.log.Writing(st.ch, st.seq, shown)
 	if !ok {
 		return
 	}
-	m.Text, m.D.Writing = satori.StripPendingStatusTail(st.text.String()), true
 	st.told = time.Now()
 	r.out.Live("message-updated", m, true, origin)
 }
@@ -466,6 +466,9 @@ func (r *Relay) written(id, origin string) {
 func (r *Relay) say(id string, st *saying, text, origin string) {
 	ch := r.where(id, st)
 	if ch == "" {
+		if st.seq != 0 {
+			r.log.DiscardDraft(st.ch, st.seq)
+		}
 		st.seq, st.last = 0, text
 		st.text.Reset()
 		return

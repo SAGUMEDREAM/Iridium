@@ -49,15 +49,15 @@ func TestLinkRemoteLive(t *testing.T) {
 
 	// As it is written, at B's page.
 	var seq string
-	writing := func(e satori.Event) bool {
-		d, _ := e.Message.Data.(map[string]any)
+	writing := func(m satori.Message) bool {
+		d, _ := m.Data.(map[string]any)
 		w, _ := d["writing"].(bool)
 		return w
 	}
 	for deadline := time.After(15 * time.Second); seq == ""; {
 		select {
 		case e := <-page:
-			if e.Message == nil || e.Channel == nil || e.Channel.ID != here || !writing(e) {
+			if e.Message == nil || e.Channel == nil || e.Channel.ID != here || !writing(*e.Message) {
 				continue
 			}
 			if u := e.Message.User; u == nil || u.ID != node+"/agent:"+worker || u.XData == nil || u.XData.Node != node {
@@ -71,7 +71,36 @@ func TestLinkRemoteLive(t *testing.T) {
 			t.Fatal("nothing written at B's page")
 		}
 	}
-	note(session.Notice{Kind: session.NoticeWriting, Text: " there"})
+	note(session.Notice{Kind: session.NoticeWriting, Text: " there\n<irid"})
+	for deadline := time.After(15 * time.Second); ; {
+		select {
+		case e := <-page:
+			if e.Message == nil || e.Channel == nil || e.Channel.ID != here || e.Message.ID != seq || !strings.HasPrefix(e.Message.Content, "Hello there") {
+				continue
+			}
+		case <-deadline:
+			t.Fatal("the next words never reached B")
+		}
+		break
+	}
+	// A fresh read sees the words already shown while the turn is still open.
+	checkDraft := func(m satori.Message) {
+		t.Helper()
+		if m.ID != seq || m.Content != "Hello there" || !writing(m) {
+			t.Fatalf("draft read at B: id=%s, writing=%t, content=%q", m.ID, writing(m), m.Content)
+		}
+	}
+	var history satori.BidiList[satori.Message]
+	b.wantSat(200, "web", "message.list", map[string]string{"channel_id": here}, &history)
+	idx := slices.IndexFunc(history.Data, func(m satori.Message) bool { return m.ID == seq })
+	if idx < 0 {
+		t.Fatalf("draft %s missing from history at B", seq)
+	}
+	checkDraft(history.Data[idx])
+	var draft satori.Message
+	b.wantSat(200, "web", "message.get", map[string]string{"channel_id": here, "message_id": seq}, &draft)
+	checkDraft(draft)
+
 	note(session.Notice{Kind: session.NoticeMessage, Text: "Hello there"})
 	note(session.Notice{Kind: session.NoticeTurnEnd})
 
@@ -79,7 +108,7 @@ func TestLinkRemoteLive(t *testing.T) {
 	for deadline := time.After(15 * time.Second); ; {
 		select {
 		case e := <-page:
-			if e.Message == nil || e.Message.ID != seq || e.Type != "message-updated" || writing(e) || !strings.HasPrefix(e.Message.Content, "Hello there") {
+			if e.Message == nil || e.Message.ID != seq || e.Type != "message-updated" || writing(*e.Message) || !strings.HasPrefix(e.Message.Content, "Hello there") {
 				continue
 			}
 		case <-deadline:
@@ -87,6 +116,12 @@ func TestLinkRemoteLive(t *testing.T) {
 		}
 		break
 	}
+	var settled satori.Message
+	b.wantSat(200, "web", "message.get", map[string]string{"channel_id": here, "message_id": seq}, &settled)
+	if settled.Content != "Hello there" || writing(settled) {
+		t.Fatalf("closed message read at B: writing=%t, content=%q", writing(settled), settled.Content)
+	}
+
 	// To an app: once, made whole; nothing as it was written, no work.
 	time.Sleep(500 * time.Millisecond)
 	var told []satori.Event

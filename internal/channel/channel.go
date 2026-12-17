@@ -450,6 +450,11 @@ func EncodeApprovers(a []string) string {
 	return string(b)
 }
 
+type draftKey struct {
+	channel string
+	seq     int64
+}
+
 type Service struct {
 	st   *store.Store
 	ss   Sessions
@@ -477,6 +482,8 @@ type Service struct {
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex // a channel's message is changed by one at a time
+
+	drafts sync.Map // draftKey -> the latest streamed text
 
 	jmu sync.Mutex // one agent joins at a time (Join)
 
@@ -866,7 +873,12 @@ func (s *Service) Edit(channel string, seq int64, text string) error {
 }
 
 func (s *Service) Drop(channel string, seq int64) error {
-	return s.st.DropChannelMessage(channel, seq)
+	defer s.lock(channel)()
+	if err := s.st.DropChannelMessage(channel, seq); err != nil {
+		return err
+	}
+	s.DiscardDraft(channel, seq)
+	return nil
 }
 
 // Unsay takes back a message that was not sent after all: gone, and the same input sent again
@@ -934,12 +946,47 @@ func (s *Service) words(ch string, seq int64, text string, writing bool) (Messag
 	return m, true
 }
 
+// Writing keeps the text shown by a live update available when a reader reloads the channel.
+func (s *Service) Writing(ch string, seq int64, text string) (Message, bool) {
+	defer s.lock(ch)()
+	m, ok := s.Get(ch, seq)
+	if !ok || !m.D.Writing {
+		return Message{}, false
+	}
+	s.drafts.Store(draftKey{ch, seq}, text)
+	m.Text = text
+	return m, true
+}
+
+// WithDraft gives a channel reader the text streamed so far.
+func (s *Service) WithDraft(m Message) Message {
+	if !m.D.Writing {
+		return m
+	}
+	if text, ok := s.drafts.Load(draftKey{m.Channel, m.Seq}); ok {
+		m.Text = text.(string)
+		return m
+	}
+	// Wrote may have saved the whole message and cleared the draft since m was read.
+	if current, ok := s.Get(m.Channel, m.Seq); ok {
+		return current
+	}
+	return m
+}
+
+// DiscardDraft releases the streamed text of a finished or abandoned message.
+func (s *Service) DiscardDraft(ch string, seq int64) {
+	s.drafts.Delete(draftKey{ch, seq})
+}
+
 // Forget takes message seq of ch away as one never said (a message made as a turn began, of a
 // turn that said and did nothing).
 func (s *Service) Forget(ch string, seq int64) {
+	defer s.lock(ch)()
 	if err := s.st.ForgetChannelMessage(ch, seq); err != nil {
 		s.logf("channel %s: message %d: %v", ch, seq, err)
 	}
+	s.DiscardDraft(ch, seq)
 }
 
 // Wrote: message seq of channel ch is written whole, text its words.
@@ -947,6 +994,7 @@ func (s *Service) Wrote(ch string, seq int64, text string) (Message, bool) {
 	unlock := s.lock(ch)
 	m, ok := s.Get(ch, seq)
 	if !ok {
+		s.DiscardDraft(ch, seq)
 		unlock()
 		return Message{}, false
 	}
@@ -962,6 +1010,7 @@ func (s *Service) Wrote(ch string, seq int64, text string) (Message, bool) {
 			s.logf("channel %s: message %d: %v", ch, seq, err)
 		}
 	}
+	s.DiscardDraft(ch, seq)
 	unlock()
 	s.notifyList(m)
 	return m, true
@@ -999,6 +1048,7 @@ func (s *Service) SettleLive() {
 	if err := s.st.SettleLiveMessages(); err != nil {
 		s.logf("channel: settling what was live: %v", err)
 	}
+	s.drafts.Clear()
 }
 
 // Revise changes message seq of channel ch: its words, where text is not nil; its data, by f

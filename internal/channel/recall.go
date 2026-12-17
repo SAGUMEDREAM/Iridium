@@ -42,6 +42,7 @@ func (s *Service) Recall(channel string, seq int64, by string) (Message, error) 
 	if s.OnRecall != nil {
 		s.OnRecall(channel)
 	}
+	defer s.lock(channel)()
 	s.rmu.Lock()
 	if s.recalling != nil {
 		s.recalling()
@@ -54,6 +55,7 @@ func (s *Service) Recall(channel string, seq int64, by string) (Message, error) 
 	if !done {
 		return Message{}, ErrNoMessage
 	}
+	s.DiscardDraft(channel, seq)
 	return m, nil
 }
 
