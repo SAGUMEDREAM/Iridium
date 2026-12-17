@@ -92,9 +92,6 @@ func (s *Store) AccessList(machine string) (MachineAccess, error) {
 		if err := json.Unmarshal([]byte(guilds.String), &a.Guilds); err != nil {
 			return MachineAccess{}, err
 		}
-		if (machine == Host || strings.HasPrefix(machine, "link:")) && (a.Admin || a.Bash) {
-			a.Admin, a.Bash, a.All = true, true, true
-		}
 		m.Users[who] = a
 	}
 	if err := rows.Err(); err != nil {

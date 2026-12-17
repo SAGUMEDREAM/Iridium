@@ -291,3 +291,41 @@ func TestAccessFrom90(t *testing.T) {
 		t.Fatalf("computer bash grant must be preserved: %+v", a)
 	}
 }
+
+func TestAccessFrom103WildcardNotPromoted(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "iridium.db")
+	atSchema(t, path, 103, func(exec func(string, ...any)) {
+		exec(`INSERT INTO meta VALUES(?,?)`, NodeKey, "here")
+		exec(`INSERT INTO access(machine,who,admin,bash,all_groups,guilds) VALUES
+			('link:lk1','peer/*',0,1,1,'[]'),
+			('link:lk1','peer/ad',1,0,0,'[]'),
+			('link:lk1','peer/bo',0,1,0,'[]'),
+			('host','here/bot/*',0,1,1,'[]'),
+			('host','here/ad',1,0,0,'[]')`)
+	})
+	s, err := Open(path)
+	must(t, err)
+	defer s.Close()
+	if v, err := s.Version(); err != nil || v < 104 {
+		t.Fatalf("version %d (%v), want >= 104", v, err)
+	}
+
+	lk := grantsOf(t, s, "link:lk1")
+	if a := lk.Users["peer/*"]; a.Admin {
+		t.Fatalf("link wildcard must not be promoted to Admin: %+v", a)
+	}
+	if a := lk.Users["peer/ad"]; !a.Admin || !a.Bash || !a.All {
+		t.Fatalf("link admin=1,bash=0 must be promoted to Admin+Bash+All: %+v", a)
+	}
+	if a := lk.Users["peer/bo"]; !a.Admin || !a.Bash || !a.All {
+		t.Fatalf("link admin=0,bash=1 must be promoted to Admin+Bash+All: %+v", a)
+	}
+
+	host := grantsOf(t, s, Host)
+	if a := host.Users["here/bot/*"]; a.Admin {
+		t.Fatalf("host wildcard must not be promoted to Admin: %+v", a)
+	}
+	if a := host.Users["here/ad"]; !a.Admin || !a.Bash || !a.All {
+		t.Fatalf("host admin=1,bash=0 must be promoted to Admin+Bash+All: %+v", a)
+	}
+}

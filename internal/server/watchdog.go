@@ -13,17 +13,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
-// Principal is the single resolved identity for authorization and audit logging (#150, #173, #176).
-// It reuses gate.Identity (existing ID format, never rewritten), grants agents no privileges of
-// their own, and tracks only the triggering principal, executing shell, input ID, and Link hops.
-type Principal struct {
-	Identity  gate.Identity // triggering user (reuses gate.Identity / ID() format)
-	ViaAgent  string        // executing session ID ("" for a direct person request)
-	AgentNode string        // node or computer where the agent runs (routing/logging only)
-	InputID   string        // triggering input UUID when known
-	Hops      []string      // traversed Link node IDs (at most 2 for 3-node routing)
-}
-
 // turnIdentity unwraps a Link agent caller's c.linkFor envelope to the person c's turn represents.
 // It returns false when a Link agent speaks for a node other than its peer or is Limited without
 // a peer person. Non-Link callers return c.Identity, true.
@@ -122,26 +111,14 @@ func (s *Server) checkHop(c caller, targetNode string) error {
 	return nil
 }
 
-// resolvePrincipal builds the unified Principal for caller c.
-func (s *Server) resolvePrincipal(c caller) Principal {
-	id, _ := s.turnIdentity(c)
-	return Principal{
-		Identity:  id,
-		ViaAgent:  c.session,
-		AgentNode: c.via,
-		InputID:   s.turnInputID(c.session),
-		Hops:      s.effectiveHops(c),
-	}
-}
-
 // logWatchdogDeny emits one structured line whenever a permission check denies a request (#169).
 func (s *Server) logWatchdogDeny(c caller, what string, err error) {
 	if s == nil || err == nil {
 		return
 	}
-	p := s.resolvePrincipal(c)
+	id, _ := s.turnIdentity(c)
 	s.logf("watchdog: deny what=%q user=%s agent=%s via=%s input=%s hops=%v err=%q",
-		what, p.Identity.ID(), p.ViaAgent, p.AgentNode, p.InputID, p.Hops, err.Error())
+		what, id.ID(), c.session, c.via, s.turnInputID(c.session), s.effectiveHops(c), err.Error())
 }
 
 // copyPrincipal is the stable person/caller identifier for folder.Copies deduplication.

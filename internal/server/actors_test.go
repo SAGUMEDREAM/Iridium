@@ -136,6 +136,67 @@ func TestScriptAndCronUnifiedAccessAndUpgrade(t *testing.T) {
 	}
 }
 
+func TestActorAccessDeleteRevokesWithoutCreatorFallback(t *testing.T) {
+	t.Parallel()
+	l := startIndexed(t)
+	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
+	master := l.addGuest("master")
+	l.want(200, "socket", "PUT", "/v1/internal/machines/host/master", api.SetMaster{Who: l.s.personID(master)}, nil)
+
+	dir := filepath.Join(l.work, "proj")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ch := l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(dir), Text: "hi"})
+	l.waitReply("socket", ch, "ok: hi")
+	sid := l.agentOf(ch)
+
+	if code := l.asLogin(l.s.webToken, master, "POST", "/v1/internal/channels/"+ch+"/scripts", api.NewScript{
+		Name: "deploy",
+		Run:  "echo ok",
+		On:   []api.Trigger{{Command: "deploy"}},
+	}, nil); code != 200 {
+		t.Fatalf("create script: %d", code)
+	}
+	scriptWho := l.s.scriptAccessID(ch, "deploy")
+
+	cronTrig := api.Trigger{Cron: "0 9 * * *", Text: "morning", By: l.s.personID(master)}
+	memberID := ident.AgentOf(l.s.self, sid)
+	if code := l.asLogin(l.s.webToken, master, "PATCH", "/v1/internal/channels/"+ch+"/members/"+url.PathEscape(memberID), api.MemberPatch{
+		On: &[]api.Trigger{cronTrig},
+	}, nil); code != 200 {
+		t.Fatalf("create cron: %d", code)
+	}
+	cronWho := l.s.cronAccessID(ch, sid, cronTrig.Cron, cronTrig.Text)
+
+	if code := l.asLogin(l.s.webToken, master, "DELETE", grantPath(store.Host, scriptWho), nil, nil); code != 200 {
+		t.Fatalf("delete script access: %d", code)
+	}
+	if code := l.asLogin(l.s.webToken, master, "DELETE", grantPath(store.Host, cronWho), nil, nil); code != 200 {
+		t.Fatalf("delete cron access: %d", code)
+	}
+
+	x, ok, err := l.s.st.Script(ch, "deploy")
+	if err != nil || !ok {
+		t.Fatalf("load script: ok=%t err=%v", ok, err)
+	}
+	sc, seeded := l.s.scriptActorCaller(x)
+	if seeded || sc.ID() != scriptWho || sc.Web() {
+		t.Fatalf("deleted script caller unexpected: seeded=%t id=%s want=%s web=%t", seeded, sc.ID(), scriptWho, sc.Web())
+	}
+	if a := l.s.can(sc.Identity, store.Host); a.Admin || a.Bash || a.All || len(a.Guilds) != 0 {
+		t.Fatalf("deleted script still has host access: %+v", a)
+	}
+
+	co := l.s.cronActorOrigin(ch, sid, cronTrig)
+	if co == nil || co.ID() != cronWho || co.Web() {
+		t.Fatalf("deleted cron origin unexpected: %+v want=%s", co, cronWho)
+	}
+	if a := l.s.can(*co, store.Host); a.Admin || a.Bash || a.All || len(a.Guilds) != 0 {
+		t.Fatalf("deleted cron still has host access: %+v", a)
+	}
+}
+
 func TestActorsCrossNodeReadOnly(t *testing.T) {
 	t.Parallel()
 	provider := startIndexed(t)

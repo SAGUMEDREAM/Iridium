@@ -742,7 +742,7 @@ var schema = []string{
 	// with bash=1, all_groups=1) and add master_only on workspaces so the Master can hide a group
 	// completely from all other Admins, Users, and Links (#206).
 	`ALTER TABLE workspaces ADD COLUMN master_only INTEGER NOT NULL DEFAULT 0;
-    UPDATE access SET admin = 1, bash = 1, all_groups = 1 WHERE (admin = 1 OR bash = 1) AND (machine = 'host' OR machine LIKE 'link:%');`,
+    UPDATE access SET admin = 1, bash = 1, all_groups = 1 WHERE (admin = 1 OR bash = 1) AND (machine = 'host' OR machine LIKE 'link:%') AND who NOT LIKE '%/*';`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

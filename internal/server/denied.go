@@ -312,6 +312,10 @@ func deniedCode(err error) string {
 }
 
 func (s *Server) forbid(w http.ResponseWriter, r *http.Request, err error) bool {
+	var d *access.Denied
+	if err != nil && !errors.As(err, &d) {
+		s.logWatchdogDeny(callerOf(r), r.Method+" "+strings.TrimPrefix(r.URL.Path, "/v1/"), err)
+	}
 	refuse(w, http.StatusForbidden, deniedCode(err), s.told(r, err).Error())
 	return false
 }

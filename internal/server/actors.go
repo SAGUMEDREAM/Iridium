@@ -149,40 +149,29 @@ func (s *Server) syncCronAccess(c caller, ch, session string, on, old []api.Trig
 	}
 }
 
-// scriptActorCaller resolves the caller for script x using its unified host access row when present,
-// falling back to scriptCaller (x.Changed) for legacy/unseeded scripts (#80, #200).
+// scriptActorCaller resolves the caller for script x to its own unified host access identity (#200).
+// Never fall back to x.Changed when the row is absent: deleting the row revokes host access instead
+// of restoring the creator's privileges.
 func (s *Server) scriptActorCaller(x store.Script) (caller, bool) {
+	who := s.scriptAccessID(x.Channel, x.Name)
+	seeded := false
 	if s.st != nil {
-		who := s.scriptAccessID(x.Channel, x.Name)
 		if list, err := s.st.AccessList(store.Host); err == nil {
-			if _, ok := list.Users[who]; ok {
-				return caller{Identity: s.actorIdentity(who, x.Name), agent: true, script: x.Channel + "/" + x.Name}, true
-			}
+			_, seeded = list.Users[who]
 		}
 	}
-	return s.scriptCaller(x), false
+	return caller{Identity: s.actorIdentity(who, x.Name), agent: true, script: x.Channel + "/" + x.Name}, seeded
 }
 
-// cronActorOrigin resolves the triggering Origin for a due cron trigger using its unified host
-// access row when present, falling back to t.By for legacy/unseeded triggers (#80, #200).
+// cronActorOrigin resolves the triggering Origin for a due cron trigger to its own unified host
+// access identity (#200). Never fall back to t.By when the row is absent: deleting the row revokes
+// host access instead of restoring the creator's privileges.
 func (s *Server) cronActorOrigin(ch, session string, t api.Trigger) *gate.Identity {
-	if s.st != nil && t.Cron != "" {
-		who := s.cronAccessID(ch, session, t.Cron, t.Text)
-		if list, err := s.st.AccessList(store.Host); err == nil {
-			if _, ok := list.Users[who]; ok {
-				id := s.actorIdentity(who, "定时 "+t.Cron)
-				return &id
-			}
-		}
+	if t.Cron == "" {
+		return nil
 	}
-	if t.By != "" {
-		if app, login, ok := ident.Login(t.By); ok {
-			id := s.identity(app, login, s.Tag(t.By))
-			id.Limited = t.Limited
-			return &id
-		}
-	}
-	return nil
+	id := s.actorIdentity(s.cronAccessID(ch, session, t.Cron, t.Text), "定时 "+t.Cron)
+	return &id
 }
 
 // upgradeActorAccess seeds unified host access rows for existing scripts and cron triggers so

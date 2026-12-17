@@ -39,7 +39,7 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力。给出的 Agent
 
 ## 判断
 
-按目标机器和首位触发用户的完整登录 ID 判权（`internal/server/watchdog.go`）。Agent 本身没有任何独立权限，与所在机器无关；看门狗将调用解析为 5 字段 `Principal`（`Identity`、`ViaAgent`、`AgentNode`、`InputID`、`Hops`，沿用现有 `gate.Identity`），在目标节点实时判权，拒绝时写一行结构化日志。已移除访客回合里本机/托管 Agent 经 `ir` 读写宿主机文件的旁路。极端丢失投递记录时仍按 `recordedInputOrigin` → `selfBegun`（`SaidOrigin` 再落 `gate.HostIdentity`）回退，不无故落为无人拒绝。授权和撤权须由有权的成员亲自操作。
+按目标机器和首位触发用户的完整登录 ID 判权（`internal/server/watchdog.go`）。Agent 本身没有任何独立权限，与所在机器无关；沿用现有 `gate.Identity` 在目标节点实时判权，经 `Server.deny`（含 `forbid`、`satoriBackend.Tell`）与非 `access.Denied` 的 `forbid` 拒绝时写一行结构化 `watchdog: deny` 日志（含首位用户、会话、经由节点、输入 ID 与跳数）。已移除访客回合里本机/托管 Agent 经 `ir` 读写宿主机文件的旁路。极端丢失投递记录时仍按 `recordedInputOrigin` → `selfBegun`（`SaidOrigin` 再落 `gate.HostIdentity`）回退，不无故落为无人拒绝。授权和撤权须由有权的成员亲自操作。
 
 1. 先检查开关与机器实际开放的能力。名单不能扩大这个范围。
 2. Master 在范围内直接通过。其余登录按这台机器的名单判断，`bash` 包含范围内所有组的权限。单有 `admin` 不能使用 shell，单有 `bash` 不能管理名单。
@@ -127,7 +127,7 @@ A 给 B 后，A 上对该 Link 有 `Admin` 的登录可以进入 B 上有 A 的 
 ## 新旧并存
 
 - 不做版本握手。A 升级后立即按名单判权。旧版 B 可能仍显示无权使用的入口，请求会被 A 拒绝。B 升级后隐藏这些入口。
-- 新配对要求 B 支持 `v: 2`。旧版 B 沿用原配对流程，在“请求”里批准；A 在名单为空时默认写入 `<B节点>/*`（`bash=1`），随后由 A 的 `admin` 按需收紧名单。
+- 新配对要求 B 支持 `v: 2`。旧版 B 沿用原配对流程，在“请求”里批准；A 在名单为空时默认写入 `<B节点>/*`（`all=1`，即 `User`，不可为 `Admin`），随后由 A 的 `admin` 按需调整名单。
 - 旧版 B 批准配对时勾选“提供给对方的 Agent”建立的回连，仍作为 B 给 A 的独立 Link 接收。
 
 ## 升级
@@ -139,14 +139,14 @@ A 给 B 后，A 上对该 Link 有 `Admin` 的登录可以进入 B 上有 A 的 
    - 逐条核对 `login_channels`，缺少本人时补入频道成员。升级后仍能进入这些频道，权限只在相应频道生效。
    - 迁移后删除 `logins.guest`、`login_guilds`、`login_channels` 和旧访客缓存。本机 Master 留空，由本机入口用 `ir master <登录>` 或在本机窗口指定。
 2. 单向 Link（`0.3.0-link-access`、`0.3.0-drop-link-master`）
-   - `0.3.0-link-access`：每条原记录保留 `offered` 和 `groups`，设置 `on=true`，并在 `link:<ID>` 名单中给 `<对面节点>/*` 写入 `bash=1`。原有双向连接按两个方向分别迁移，未完成的回连继续交付。
+   - `0.3.0-link-access`：每条原记录保留 `offered` 和 `groups`，设置 `on=true`，并在 `link:<ID>` 名单中给 `<对面节点>/*` 写入 `all=1`（`User`；早于迁移 91 的旧 `bash=1` 通配行已由迁移 91 降回 `all=1, bash=0`）。原有双向连接按两个方向分别迁移，未完成的回连继续交付。
    - `0.3.0-drop-link-master`：将 `links.json` 中残余的非空 `master` 写入 `access`（`machine='link:<ID>'`、`who=<master>`、`bash=1`），随后重写 `links.json` 清除 `master` / `masterName` 字段。
 3. Computer（`0.3.0-personal-computers`）
    - 个人电脑不再在设置左侧保留独立“接入电脑”分组，全部收归至用户个人页（设置 → 「你」），通过服务端下发的原生脚本（`/connect.sh`、`/connect.ps1`）连接并自动停掉同机遗留的 `iridium computer`。
    - `0.3.0-personal-computers`：删除所有无主或归属登录已失效的个人电脑，清空其余有主个人电脑在 `access` 表中的旧共享记录，保留原文件夹组、历史会话和用量记录。之后由 Master 重新按名单共享。
 4. 凭据（迁移 98、`0.3.0-secret-access`）：`secrets` 加 `master` 列。已有凭据的 `by` 是本机的登录时，它就是 Master；`by` 不是本机的登录（终端、Bot 等）时，Master 取本机 Master，本机没有 Master 则空；本机 Master 和本机有 `bash` 的登录逐个写进每个凭据的名单（使用），照旧可用。
 5. 未获主机角色的 Bot 只进点名允许它的频道。可以指定单个登录 `<节点>/<应用>/<登录>`，也可以指定该应用的全部登录 `<节点>/<应用>/*`。Bot 叫起的回合保留应用身份。本机和 Ir Web 的管理员可修改主机权限名单，并给已批准的应用登录分配主机角色。网页登录的邀请和签发也从本机或 Ir Web 发起。`Admin` 本人可以另行委托一个 Bot 登录使用指定机器，默认随任务结束，长期授权单独开启。见 `docs/satori.md`“Bot 的机器授权”。
-6. 权限合并与自动化名单（迁移 104、`0.3.0-actor-access`）：迁移 104 为 `workspaces` 新增 `master_only` 列，并将 `host` 与 `link:*` 上所有 `admin=1` 或 `bash=1` 行统一升为 `admin=1, bash=1, all_groups=1`。`0.3.0-actor-access` 在升级时为已有频道脚本和定时唤醒写入 `host` 名单种子行，保证升级后照常运行；新增脚本/定时唤醒自动建行，改名/删除同步更新，触发唤醒 Agent 时携带其解析后的 `Origin`。
+6. 权限合并与自动化名单（迁移 104、`0.3.0-actor-access`）：迁移 104 为 `workspaces` 新增 `master_only` 列，并将 `host` 与 `link:*` 上所有非通配行（`who NOT LIKE '%/*'`）的 `admin=1` 或 `bash=1` 统一升为 `admin=1, bash=1, all_groups=1`（通配行保持非 `Admin`）。`0.3.0-actor-access` 在升级时为已有频道脚本和定时唤醒写入 `host` 名单种子行，保证升级后照常运行；新增脚本/定时唤醒自动建行，改名/删除同步更新，触发唤醒 Agent 时携带其自身 `actorIdentity`（删除名单行即彻底撤权，不再回退到创建者）。
 
 ## 提交顺序
 

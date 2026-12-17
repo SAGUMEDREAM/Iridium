@@ -1,15 +1,23 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/discover"
@@ -256,5 +264,74 @@ func TestLinkCwdAllowsAdminWithoutSharedFolder(t *testing.T) {
 	code := client.do("web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: node, Agent: api.AgentClaude, Cwd: dir}, &raw)
 	if code == 200 {
 		t.Fatalf("non-admin remote agent with explicit cwd unexpectedly succeeded: %s", raw)
+	}
+}
+
+func TestForbidLogsWatchdogDenyOnce(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var lines []string
+	l := startWith(t, func(s *Server, _ config.Config, _ string) {
+		prev := s.logf
+		s.logf = func(format string, args ...any) {
+			mu.Lock()
+			lines = append(lines, fmt.Sprintf(format, args...))
+			mu.Unlock()
+			prev(format, args...)
+		}
+	})
+	countDeny := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		n := 0
+		for _, line := range lines {
+			if strings.Contains(line, "watchdog: deny") {
+				n++
+			}
+		}
+		return n
+	}
+	reset := func() {
+		mu.Lock()
+		lines = nil
+		mu.Unlock()
+	}
+
+	guest := l.addGuest("guest")
+	c := caller{Identity: l.s.webWho(guest, "guest")}
+	newReq := func(path string) *http.Request {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		return r.WithContext(context.WithValue(r.Context(), callerKey{}, c))
+	}
+
+	reset()
+	rec := httptest.NewRecorder()
+	l.s.forbid(rec, newReq("/v1/internal/plain-check"), errors.New("plain refusal"))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("plain forbid status = %d, want 403", rec.Code)
+	}
+	if n := countDeny(); n != 1 {
+		t.Fatalf("plain forbid logged %d watchdog: deny lines, want 1 (%v)", n, lines)
+	}
+
+	reset()
+	rec = httptest.NewRecorder()
+	l.s.forbid(rec, newReq("/v1/internal/denied-check"), &access.Denied{What: "secret op", Need: access.NeedAdmin})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("access.Denied forbid status = %d, want 403", rec.Code)
+	}
+	if n := countDeny(); n != 1 {
+		t.Fatalf("access.Denied forbid logged %d watchdog: deny lines, want 1 (%v)", n, lines)
+	}
+
+	reset()
+	rec = httptest.NewRecorder()
+	told := l.s.deny(c, &access.Denied{What: "already told", Need: access.NeedAdmin})
+	l.s.forbid(rec, newReq("/v1/internal/told-check"), told)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("told forbid status = %d, want 403", rec.Code)
+	}
+	if n := countDeny(); n != 1 {
+		t.Fatalf("deny+forbid logged %d watchdog: deny lines, want 1 (%v)", n, lines)
 	}
 }
