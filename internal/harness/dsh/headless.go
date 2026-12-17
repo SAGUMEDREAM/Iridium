@@ -35,7 +35,7 @@ var (
 	ErrNoDesktop = errors.New("dsh: no DSH Desktop here with the Iridium plugin")
 	// ErrDesktopRuns: DSH Desktop runs here but is not connected (its plugin off): a second host
 	// would write over its storages.
-	ErrDesktopRuns = errors.New("dsh: DSH Desktop runs here, not connected")
+	ErrDesktopRuns = errors.New("dsh: DSH Desktop is running but disconnected. Check the local Iridium connection in dsh-remote-iridium")
 )
 
 // HeadlessEnv marks the host started here to its plugin: it says so in its hello, and yields
@@ -68,12 +68,19 @@ type HeadlessOptions struct {
 	Logf    func(format string, a ...any)
 }
 
+// Each caller waits for a particular launch. A later invitation may already
+// be starting a new host when the first one's waiters wake.
+type hostRun struct {
+	HeadlessProc
+	failed error // exited before connecting, protected by Headless.mu
+}
+
 // Headless keeps at most one windowless host.
 type Headless struct {
 	o HeadlessOptions
 
 	mu       sync.Mutex
-	proc     HeadlessProc
+	proc     *hostRun
 	up       bool          // its plugin said hello
 	yielding bool          // asked to yield, not ended yet
 	desktop  bool          // DSH Desktop itself is connected
@@ -108,9 +115,9 @@ func (h *Headless) changed() {
 }
 
 // Ensure has a host on this computer for a session: DSH Desktop itself if it is connected, else
-// the windowless one, started and waited for. ErrNoDesktop, ErrDesktopRuns: there is none to be
-// had, the session runs dsh's sdk profile.
+// the windowless one, started and waited for. A failed launch is shared by its waiters.
 func (h *Headless) Ensure(ctx context.Context) error {
+	var waiting *hostRun
 	deadline := time.Now().Add(h.o.Connect)
 	for {
 		h.mu.Lock()
@@ -122,6 +129,10 @@ func (h *Headless) Ensure(ctx context.Context) error {
 			h.touch()
 			h.mu.Unlock()
 			return nil
+		case waiting != nil && waiting.failed != nil:
+			err := waiting.failed
+			h.mu.Unlock()
+			return err
 		case h.proc == nil:
 			if err := h.start(); err != nil {
 				h.mu.Unlock()
@@ -130,6 +141,7 @@ func (h *Headless) Ensure(ctx context.Context) error {
 			deadline = time.Now().Add(h.o.Connect)
 		}
 		// Starting, or yielding (the next one starts once it ended).
+		waiting = h.proc
 		ch, yielding := h.change, h.yielding
 		h.mu.Unlock()
 		wait := time.Until(deadline)
@@ -161,16 +173,25 @@ func (h *Headless) start() error {
 	if h.o.Running != nil && h.o.Running() {
 		return ErrDesktopRuns
 	}
-	p, err := h.o.Start(argv, h.env())
+	proc, err := h.o.Start(argv, h.env())
 	if err != nil {
 		return fmt.Errorf("dsh: starting DSH Desktop's host: %w", err)
 	}
+	p := &hostRun{HeadlessProc: proc}
 	h.proc, h.up, h.yielding = p, false, false
 	h.o.Logf("dsh: DSH Desktop's host started without a window (%s)", argv[0])
 	go func() {
 		err := p.Wait()
 		h.mu.Lock()
 		if h.proc == p {
+			if !h.up && !h.yielding {
+				const reason = "dsh: DSH Desktop's host exited before the plugin connected"
+				if err != nil {
+					p.failed = fmt.Errorf("%s: %w", reason, err)
+				} else {
+					p.failed = errors.New(reason)
+				}
+			}
 			h.proc, h.up, h.yielding = nil, false, false
 			if h.idle != nil {
 				h.idle.Stop()
@@ -352,7 +373,7 @@ func (h *Headless) argv() ([]string, error) {
 	}
 	profile := filepath.Join(h.o.Home, "profiles", "desktop")
 	if !profileHasPlugin(profile) {
-		return nil, fmt.Errorf("%w: %s", ErrNoDesktop, profile)
+		return nil, fmt.Errorf("%w: %s (check that dsh-remote-iridium is installed in DSH Desktop)", ErrNoDesktop, profile)
 	}
 	return hostArgv(exe, res, profile), nil
 }

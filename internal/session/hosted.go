@@ -453,8 +453,17 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 	via := ""
 	if m.o.Remote != nil {
 		if lh, ok := channelOf[harness.LocalHost](m, h.meta.Agent); ok {
-			if id, ok := lh.LocalExecutor(ctx, h.ref()); ok {
+			id, err := lh.LocalExecutor(ctx, h.ref())
+			if err == nil {
 				via = id
+			} else {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if !m.hasProgram(h.meta.Agent) {
+					return err
+				}
+				h.logf("local executor failed: %v. Using %s", err, m.program(h.meta.Agent))
 			}
 		}
 	}

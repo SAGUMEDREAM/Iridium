@@ -1268,9 +1268,14 @@ func (m *Manager) program(a api.Agent) string {
 	return cmp.Or(m.o.Config.Programs[string(a)], string(a))
 }
 
+func (m *Manager) hasProgram(a api.Agent) bool {
+	_, err := agent.LookPath(m.program(a), m.agentEnv())
+	return err == nil
+}
+
 // Missing: agent a's program is not on the agents' PATH, nor provided here otherwise.
 func (m *Manager) Missing(a api.Agent) bool {
-	if _, err := agent.LookPath(m.program(a), m.agentEnv()); err == nil {
+	if m.hasProgram(a) {
 		return false
 	}
 	p, ok := channelOf[harness.Provider](m, a)

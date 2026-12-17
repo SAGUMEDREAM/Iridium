@@ -9,15 +9,19 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/harness"
 )
 
 // fakeHost is a host process that ends when killed or told to.
 type fakeHost struct {
 	end  chan struct{}
 	once sync.Once
+	err  error
 }
 
-func (f *fakeHost) Wait() error { <-f.end; return nil }
+func (f *fakeHost) Wait() error { <-f.end; return f.err }
 func (f *fakeHost) Kill() error { f.once.Do(func() { close(f.end) }); return nil }
 
 // headlessRig is a made-up DSH Desktop install (Windows' layout) and a dsh home whose desktop
@@ -134,6 +138,27 @@ func TestHeadlessStart(t *testing.T) {
 	}
 }
 
+// A host that exits before hello fails this invitation. A fresh invitation can try again.
+func TestHeadlessExitBeforeHello(t *testing.T) {
+	r := newHeadlessRig(t)
+	h := NewHeadless(r.options())
+	defer h.Close()
+	done := make(chan error, 1)
+	go func() { done <- h.Ensure(t.Context()) }()
+	first := r.host(0)
+	first.err = os.ErrPermission
+	first.Kill()
+	if err := <-done; !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("lost host error: %v", err)
+	}
+	go func() { done <- h.Ensure(t.Context()) }()
+	r.host(1)
+	h.Hello(true)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // No host to be had: Desktop not found, not such a one, its profile without the plugin, or
 // running unconnected; one whose plugin never connects is stopped.
 func TestHeadlessNone(t *testing.T) {
@@ -148,15 +173,27 @@ func TestHeadlessNone(t *testing.T) {
 	if err := NewHeadless(o).Ensure(context.Background()); !errors.Is(err, ErrNoDesktop) {
 		t.Errorf("not a DSH Desktop: %v", err)
 	}
+	// The session manager needs the original failure to decide on CLI fallback.
+	launch := func(opts HeadlessOptions) error {
+		c := New(Options{Headless: NewHeadless(opts)})
+		defer c.Close()
+		_, err := c.LocalExecutor(t.Context(), harness.Ref{Agent: api.AgentDsh})
+		return err
+	}
 	r.plugin(false)
-	if err := NewHeadless(r.options()).Ensure(context.Background()); !errors.Is(err, ErrNoDesktop) {
+	if err := launch(r.options()); !errors.Is(err, ErrNoDesktop) {
 		t.Errorf("no plugin in its profile: %v", err)
 	}
 	r.plugin(true)
 	o = r.options()
 	o.Running = func() bool { return true }
-	if err := NewHeadless(o).Ensure(context.Background()); !errors.Is(err, ErrDesktopRuns) {
+	if err := launch(o); !errors.Is(err, ErrDesktopRuns) {
 		t.Errorf("Desktop running, not connected: %v", err)
+	}
+	o = r.options()
+	o.Start = func([]string, []string) (HeadlessProc, error) { return nil, os.ErrPermission }
+	if err := launch(o); !errors.Is(err, os.ErrPermission) {
+		t.Errorf("host launch failed: %v", err)
 	}
 	if n, _ := r.count(); n != 0 {
 		t.Fatalf("started %d", n)

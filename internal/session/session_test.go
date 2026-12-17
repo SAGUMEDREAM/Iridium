@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -73,6 +75,51 @@ func newRig(t *testing.T, edit func(*config.Config, *Options)) *rig {
 	t.Cleanup(func() { testagent.KillAll(r.l, "iridium-test-") })
 	r.start(o)
 	return r
+}
+
+// An installed Desktop can fail to provide a session. Until its CLI is
+// available, callers must see the host error, with no session left behind.
+func TestDesktopCLIFallback(t *testing.T) {
+	t.Parallel()
+	bin := t.TempDir()
+	var cause error
+	r := newRig(t, func(c *config.Config, o *Options) {
+		c.Path, c.Programs["dsh"] = bin, "dsh"
+		o.Remote = &remote.Hub{Logf: t.Logf}
+		if err := hdsh.SaveDesktopInstall(c.StateDir, hdsh.DesktopInstall{Exe: o.Exe, HostEntry: o.Exe}); err != nil {
+			t.Fatal(err)
+		}
+		ch := hdsh.New(hdsh.Options{
+			Remote: o.Remote, StateDir: c.StateDir,
+			EnsureHeadless: func(context.Context) (string, error) { return "", cause },
+		})
+		t.Cleanup(ch.Close)
+		o.Channels = harness.Set{api.AgentDsh: ch}
+	})
+	req := api.NewSession{Agent: api.AgentDsh, Cwd: r.cwd}
+	for _, cause = range []error{hdsh.ErrNoDesktop, os.ErrPermission, hdsh.ErrDesktopRuns} {
+		if id, err := r.m.Create(t.Context(), req, "web"); id != "" || !errors.Is(err, cause) {
+			t.Fatalf("without CLI: id=%q err=%v, want %v", id, err, cause)
+		}
+	}
+
+	// Make a CLI available on the configured PATH, with the driver's fixture presets.
+	pkg, err := filepath.Abs("../agent/dsh/testdata/pkg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"package.json", "node_modules"} {
+		if err := os.Symlink(filepath.Join(pkg, name), filepath.Join(bin, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cli := fmt.Sprintf("#!/bin/sh\nexport IRIDIUM_FAKE_DSH=%q\nexec %q \"$@\"\n", filepath.Join(filepath.Dir(pkg), "turn"), os.Args[0])
+	if err := os.WriteFile(filepath.Join(bin, "dsh"), []byte(cli), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := r.m.Create(t.Context(), req, "web"); err != nil || id == "" {
+		t.Fatalf("with CLI: id=%q err=%v", id, err)
+	}
 }
 
 // options are a manager's on this rig's state: the test's units, quick polls.

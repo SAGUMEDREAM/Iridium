@@ -29,7 +29,7 @@ type Options struct {
 	Logf     func(string, ...any)
 
 	// EnsureHeadless, when set, overrides Headless.Ensure for tests.
-	EnsureHeadless func(ctx context.Context) (string, bool)
+	EnsureHeadless func(ctx context.Context) (string, error)
 
 	// Discovery's hooks: this computer's "sync new sessions" (SetSync: as set here, or as DSH
 	// Desktop's desktop.config tells, in its order) and a session picked in a search (Adopt).

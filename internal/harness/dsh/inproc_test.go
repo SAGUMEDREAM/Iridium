@@ -121,9 +121,9 @@ func TestInprocChannelCatalogPrepareAndEvents(t *testing.T) {
 
 	// 1. LocalExecutor routes local dsh sessions to local-exec.
 	ref := harness.Ref{ID: "s1", As: "s1", Agent: api.AgentDsh}
-	id, ok := ch.LocalExecutor(context.Background(), ref)
-	if !ok || id != remote.LocalExecID {
-		t.Fatalf("LocalExecutor = (%q, %v), want (%q, true)", id, ok, remote.LocalExecID)
+	id, err := ch.LocalExecutor(context.Background(), ref)
+	if err != nil || id != remote.LocalExecID {
+		t.Fatalf("LocalExecutor = (%q, %v), want (%q, nil)", id, err, remote.LocalExecID)
 	}
 	if !ch.ProvidedHere() {
 		t.Fatal("ProvidedHere expected true")

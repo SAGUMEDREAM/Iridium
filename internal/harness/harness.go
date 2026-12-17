@@ -125,11 +125,10 @@ type Provider interface {
 	ProvidedHere() bool
 }
 
-// LocalHost says whether a session on this computer should run through a local executor
-// (its machine ID in remote.Hub, e.g. a local app connected over loopback WS) rather than
-// spawning a local OS child directly.
+// LocalHost selects a local executor for a session. An empty ID with no
+// error leaves it to the CLI. A host error can only fall back to an installed CLI.
 type LocalHost interface {
-	LocalExecutor(ctx context.Context, r Ref) (machineID string, ok bool)
+	LocalExecutor(ctx context.Context, r Ref) (machineID string, err error)
 }
 
 // Models are the models an agent offers, as it says them (a probe), kept by the channel. Warm
