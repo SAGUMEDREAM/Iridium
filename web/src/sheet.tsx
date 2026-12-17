@@ -162,7 +162,7 @@ export function PhoneDragHandle() {
       }}
       className="relative flex h-7 w-full shrink-0 cursor-grab items-center justify-center overflow-hidden [touch-action:none] select-none active:cursor-grabbing"
     >
-      <span aria-hidden className="h-1.5 w-11 rounded-full bg-[linear-gradient(90deg,var(--wave-a),var(--wave-deep))] opacity-75 transition-[opacity,transform] duration-(--dur-1) group-data-[sizing]/sheet:scale-x-115 group-data-[sizing]/sheet:opacity-100 group-data-[sizing]/win:scale-x-115 group-data-[sizing]/win:opacity-100" />
+      <span aria-hidden className="g-tint-grad-x h-1.5 w-11 rounded-full opacity-75 transition-[opacity,transform] duration-(--dur-1) group-data-[sizing]/sheet:scale-x-115 group-data-[sizing]/sheet:opacity-100 group-data-[sizing]/win:scale-x-115 group-data-[sizing]/win:opacity-100" />
     </button>
   );
 }

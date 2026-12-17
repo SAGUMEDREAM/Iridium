@@ -3,28 +3,21 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft,
   ArrowLeftRight,
   ArrowRight,
   ArrowUpRight,
   BookOpen,
-  Bot,
   ChevronLeft,
   ChevronRight,
-  Cpu,
-  HardDrive,
-  IdCard,
   Inbox,
   KeyRound,
   Link2,
   Monitor,
-  MonitorSmartphone,
-  Palette,
   PencilLine,
+  Plug,
   Plus,
   RefreshCw,
   Server,
-  Sparkles,
   Trash2,
   type LucideIcon,
   Users,
@@ -44,7 +37,7 @@ import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { AgentOfferRows, useAgentAbout, useOffers } from "./offers";
 import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credentials";
-import { adminBash, canUseAll, isComputer, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
+import { adminBash, canUseAll, isComputer, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate, versionShown } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { setTint, type Tint, useTint } from "./tint";
@@ -57,6 +50,7 @@ import { AddItemRow, Disc, ItemRow, Seen } from "./itemrow";
 import { BetaSwitch, SyncSwitch, SignOut, UpdateItem } from "./system";
 import { GitHubFold, GitHubWho, githubQ } from "./github";
 import { ConceptHint, GuidePage, GuideTopicPage } from "./guide";
+import type { GuideTopicId } from "./guidetopics";
 import { ICUProxyBlock } from "./icuproxy";
 import { t, useLang } from "./i18n";
 import { PublicAccessView, publicQ, seesPublic, usePublic } from "./publicaccess";
@@ -67,19 +61,18 @@ import { planName, useQuota } from "./quota";
 import { StorageRows, storageQ } from "./storage";
 import { BotSettings, botWorkAhead } from "./botwork";
 import { ahead, useAhead } from "./prefetch";
-import { openHome, type SettingsTab } from "./route";
+import { type SettingsTab } from "./route";
 import { rolePeers, rolesBoardAhead, useRoles } from "./roles";
 import { onRolesOpen, roleShown, showRole, useRoleShown } from "./rolesopen";
 import { RoleBoard } from "./roleboard";
 import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
-import { useConfirms } from "./store";
+import { useConfirms, useList } from "./store";
 import { errText, nameError, toast } from "./toast";
-import { agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, useSure } from "./ui";
+import { agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, IrMark, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, useSure } from "./ui";
 import { useQuery } from "./api/query";
 import { AccessFields, AccessPopover, BindPicker, type BindTo, canEditAccess, grantOfTier, GroupChip, GroupMark, LinkGroupPicker, LoginAccess, tierLabel, useShownGroups } from "./guest";
 import { ComputerFace } from "./machines";
-import { Row as ListRow } from "./sidebar";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
 import { ahead as cacheAhead } from "./device/state";
@@ -87,10 +80,12 @@ import { DeviceKey } from "./profile";
 import { LangSwitch, ThemeSwitch, type ThemePref } from "./me";
 import { FaceShapeRows, SizeRows } from "./looks";
 import { FlavorSettings } from "./flavor-settings";
+import { useChoices as useFunChoices, useFun } from "./fun";
 import { setQuickQuote, useQuickQuote } from "./quickquote";
 import { sidebarMode, type SidebarMode } from "./sidebarmode";
 import { Segmented } from "./segmented";
 import { oldText } from "./nodebadge";
+import { waveTint } from "./wavehue";
 import { loginID, personPattern, useBinds } from "./who";
 
 /** Where a secret made here (an invite's link) shows. */
@@ -127,7 +122,7 @@ function useWide() {
 
 /** How a page opens another (a list's item, a form) and goes back: its back key in its head (Head);
  *  none on a page the desktop sidebar shows at its first level. */
-const Nav = createContext<{ open: (x: string) => void; jump?: (x: string) => void; back?: () => void; close?: () => void; compact?: boolean }>({ open: () => {} });
+const Nav = createContext<{ open: (x: string) => void; jump?: (x: string) => void; guide?: (topic?: GuideTopicId) => void; back?: () => void; close?: () => void; compact?: boolean; icon?: ReactNode; appDrag?: boolean }>({ open: () => {} });
 
 /** tab: the page the route asks for (none: 你 on desktop, overview list on mobile). fullPage:
  *  mounted directly in the desktop app shell (sidebar + paper pane). On mobile, Settings lives
@@ -199,36 +194,39 @@ export function SettingsWindow({
   if (me) tops.push("computers");
   if (manages) tops.push("members");
 
-  // Merge outgoing and incoming Links for the same peer node into a single entry with a directional
-  // arrow icon showing the capability flow relative to this machine (→ out, ← in, ↔ both).
-  const linkDir = (l?: ServerLink, p?: App): { icon: LucideIcon; tip?: string } => {
+  // Merge outgoing and incoming Links for the same peer node into a single entry showing the peer's
+  // circular PeerFace avatar, name, direction subtitle, and a bottom-right corner badge for one-way links.
+  const linkDir = (l?: ServerLink, p?: App): { dir: LinkDir; tip?: string; short: string } => {
     const name = p?.name || l?.name || "";
     const outOn = !!l && !l.pairing && l.on !== false;
     const inOn = !!p?.received?.on || (!l && !!p && p.received === undefined);
-    if (outOn && inOn) return { icon: ArrowLeftRight, tip: t("link.dirBoth", { name }) };
-    if (outOn) return { icon: ArrowRight, tip: t("link.dirOut", { name }) };
-    if (inOn) return { icon: ArrowLeft, tip: t("link.dirIn", { name }) };
-    return { icon: Link2 };
+    if (outOn && inOn) return { dir: "both", tip: t("link.dirBoth", { name }), short: t("link.dirBothShort") };
+    if (outOn) return { dir: "out", tip: t("link.dirOut", { name }), short: t("link.dirOutShort") };
+    if (inOn) return { dir: "in", tip: t("link.dirIn", { name }), short: t("link.dirInShort") };
+    return { dir: "none", short: t("link.dirPausedShort") };
   };
-  const linkRows: { key: string; name: string; icon: LucideIcon; tip?: string; prefetch?: () => void }[] = [];
+  const linkRows: { key: string; peerId: string; name: string; sub: string; avatar?: string; dir: LinkDir; tip?: string; prefetch?: () => void }[] = [];
   for (const l of links) {
     const p = peerOf(l, allApps);
-    const dir = linkDir(l, p);
+    const { dir, tip, short } = linkDir(l, p);
     linkRows.push({
       key: "k:" + l.id,
+      peerId: p?.id || l.app || l.id,
       name: p?.name || l.name,
-      icon: dir.icon,
-      tip: dir.tip,
+      sub: short,
+      avatar: p?.avatar,
+      dir,
+      tip,
       prefetch: l.app && !l.pairing ? () => void qc.prefetchQuery(linkAccessQ(l.id)) : undefined,
     });
   }
   for (const a of incomingPeers) {
-    const dir = linkDir(undefined, a);
-    linkRows.push({ key: "p:" + a.id, name: a.name, icon: dir.icon, tip: dir.tip });
+    const { dir, tip, short } = linkDir(undefined, a);
+    linkRows.push({ key: "p:" + a.id, peerId: a.id, name: a.name, sub: short, avatar: a.avatar, dir, tip });
   }
-  if (bash) linkRows.push({ key: NEW_LINK, name: t("link.add"), icon: Plus });
 
   tops.push(...linkRows.map((m) => m.key));
+  if (bash) tops.push(NEW_LINK);
   const pathOf = (x?: SettingsTab): string[] => {
     if (x === "machines" || x === "computers") return me ? ["computers"] : ["me"];
     if (x === "links") return linkRows[0] ? [linkRows[0].key] : [];
@@ -303,106 +301,203 @@ export function SettingsWindow({
   const open = (x: string) => (setBack(false), setPath([...at, x]));
   const made = (x?: string) => (setBack(false), setPath(x ? [...at.slice(0, -1), x] : at.slice(0, -1)));
   const goBack = () => (setBack(true), setPath(at.slice(0, -1)));
-  const n = (v: number) => (v ? String(v) : "");
+  const tint = useTint();
+  const fun = useFun();
+  const funChoices = useFunChoices();
+  const sessions = useList();
+  const installedKinds = kinds.filter((x) => !x.missing);
+  const remoteComputers = computers.filter((a) => !a.host);
+  const agentStats = (() => {
+    const seen = new Set<string>();
+    let running = 0;
+    const isBusy = (st?: string) => st === "running" || st === "starting" || st === "compacting";
+    for (const s of sessions ?? []) {
+      if (s.archived) continue;
+      if (s.agents?.length) {
+        for (const a of s.agents) {
+          if (seen.has(a.session)) continue;
+          seen.add(a.session);
+          if (isBusy(a.status)) running++;
+        }
+      } else if (s.agent && !seen.has(s.id)) {
+        seen.add(s.id);
+        if (isBusy(s.status)) running++;
+      }
+    }
+    return { active: seen.size, running };
+  })();
 
-  const row = (x: string, iconEl: ReactNode, item: string | { name: string; sub?: string }, value?: ReactNode, more?: () => void) => {
-    const label = typeof item === "string" ? item : item.name;
-    const sub = typeof item === "string" ? undefined : item.sub;
+  const themeLabel = theme === "light" ? t("me.light") : theme === "dark" ? t("me.dark") : t("me.auto");
+  const tintLabel = tint === "wave" ? t("looks.tintWave") : tint === "ink" ? t("looks.tintInk") : t("settings.sub.tintFixed");
+  const irSub =
+    bash && update?.available ? (
+      <span className="text-err">{update.latest ? t("settings.sub.update", { ver: versionShown(update.latest) }) : t("settings.updateReady")}</span>
+    ) : (
+      <SubParts items={[data?.ownName, update?.current ? `v${versionShown(update.current)}` : undefined]} fallback={t("settings.sub.ir")} />
+    );
+  const rolesSub = roles.length ? t("settings.sub.rolesCount", { n: roles.length }) : t("settings.sub.rolesEmpty");
+  const harnessSub = installedKinds.length ? <SubParts items={installedKinds.map((x) => agentName(x.agent))} /> : t("settings.sub.harnessEmpty");
+  const managedSub =
+    agentStats.active > 0 ? (
+      <SubParts items={[t("settings.sub.agentsActive", { n: agentStats.active }), agentStats.running > 0 && t("settings.sub.agentsRunning", { n: agentStats.running })]} />
+    ) : (
+      t("settings.sub.agentsEmpty")
+    );
+  const onlineLogins = logins.filter((l) => l.online).length;
+  const membersSub = <SubParts items={[t("settings.sub.membersCount", { n: logins.length }), onlineLogins > 0 && t("settings.sub.onlineCount", { n: onlineLogins })]} />;
+  const onlineBots = apps.filter((a) => a.online).length;
+  const botsSub = apps.length
+    ? <SubParts items={[t("settings.sub.botsCount", { n: apps.length }), onlineBots > 0 && t("settings.sub.onlineCount", { n: onlineBots })]} />
+    : t("settings.sub.botsEmpty");
+  const looksSub = <SubParts items={[themeLabel, tintLabel]} />;
+  const funSub = fun ? <SubParts items={[t("settings.sub.funOn"), t(`flavor.${funChoices.season}`)]} /> : t("settings.sub.funOff");
+  const cacheSub = (
+    <SubParts items={[t("settings.sub.cache"), <CacheTotal />]} />
+  );
+  const appSub = appState
+    ? appState.update
+      ? <span className="text-err">{t("settings.sub.update", { ver: versionShown(appState.update) })}</span>
+      : <SubParts items={[appState.servers.length > 0 && t("settings.sub.nodesCount", { n: appState.servers.length }), appState.version && `v${versionShown(appState.version)}`]} />
+    : t("app.downloadTitle");
+  const secretsSub = secrets ? t("settings.sub.secretsCount", { n: secrets.length }) : t("settings.sub.secretsEmpty");
+  const onlineComputers = remoteComputers.filter((a) => a.online).length;
+  const computersSub = remoteComputers.length
+    ? <SubParts items={[t("settings.sub.computersCount", { n: remoteComputers.length }), onlineComputers > 0 && t("settings.sub.onlineCount", { n: onlineComputers })]} />
+    : t("settings.sub.computersLocal");
+
+  const row = (x: string, iconEl: ReactNode, label: string, sub: ReactNode, end?: ReactNode, more?: () => void) => {
     const selected = lit === x;
-    const props = { icon: iconEl, onClick: () => pick(x), extra: more ? ahead(more) : undefined };
-    const aria = sub ? label + " · " + sub : label;
     return (
-      <ListRow
+      <NavRow
         key={x}
-        depth={0}
-        bare
         flip={`settings:${x}`}
-        {...props}
-        aria={aria}
-        label={<span className="min-w-0 truncate">{label}</span>}
+        icon={iconEl}
+        label={label}
         sub={sub}
+        aria={label}
         end={
-          value && (
-            <span className="flex shrink-0 items-center gap-1.5 pr-1 text-xs text-ink-3 tabular-nums">
-              {value}
+          end && (
+            <span className="flex shrink-0 items-center gap-1.5 pr-0.5 text-xs text-ink-3 tabular-nums">
+              {end}
             </span>
           )
         }
         selected={selected}
+        onClick={() => pick(x)}
+        extra={more ? ahead(more) : undefined}
       />
     );
   };
 
-  const icon = (I: LucideIcon, x: Exclude<Top, "me">) => <I size={15} className="shrink-0" style={{ color: TONES[x] }} />;
+  const icon = (I: LucideIcon | NavGlyph, key: Top | typeof NEW_LINK) => (
+    <I size={16} strokeWidth={1.7} className={cn("shrink-0 transition-colors", lit === key ? "g-tint-accent" : "text-ink-2 group-hover:text-ink")} />
+  );
 
-  // Shared navigation tree: desktop left sidebar and mobile bottom-popping Sheet render the exact
-  // same collapsible groups and rows as the session sidebar.
+  const showLinks = linkRows.length > 0 || bash;
+
+  // Shared navigation tree: uniform two-line rows with live secondary state, monochrome
+  // ink-on-paper rhythm with universal-tint active accents, and coaxial 24px icon/avatar columns.
   const list = (
     <div className="flex flex-col pb-4">
       <Group first>
-        <ListRow
-          depth={0}
-          bare
-          flip="settings:me"
-          face
-          icon={<Avatar src={me?.avatar} name={me?.name ?? ""} size={32} pattern={me?.id} />}
-          label={<span className="min-w-0 truncate font-medium">{me?.name}</span>}
-          selected={lit === "me"}
+        <button
+          type="button"
+          role="treeitem"
+          data-flip="settings:me"
+          aria-selected={lit === "me"}
+          aria-label={me?.name || t("nav.me")}
           onClick={() => pick("me")}
-        />
+          className={cn(
+            "group relative mb-1 flex w-full cursor-default items-center gap-2.5 rounded-[10px] px-2 py-2 text-left transition-colors select-none pointer-coarse:py-2.5",
+            lit === "me" ? "g-picked-row [--row-bg:var(--picked)]" : "hover:g-picked-row hover:[--row-bg:var(--picked)]",
+          )}
+        >
+          <Avatar src={me?.avatar} name={me?.name ?? ""} size={32} pattern={me?.id} />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate text-base leading-tight font-medium text-ink">{me?.name}</span>
+            {me && (
+              <span className="flex items-center gap-1.5 text-xs leading-tight text-ink-3">
+                <span className="size-1.5 shrink-0 rounded-full bg-run" aria-hidden />
+                <span>{t("term.online")}</span>
+              </span>
+            )}
+          </span>
+        </button>
       </Group>
       {/* 导览 first (kumo #314). */}
-      <Group>
-        {row("guide", icon(BookOpen, "guide"), t("guide.title"))}
+      <Group first>
+        {row("guide", icon(BookOpen, "guide"), t("guide.title"), t("settings.sub.guide"))}
       </Group>
       {(manages || bash || hasAll || seesRoles || !!installHow || !!me) && (
-        <Group>
+        <Group title={t("settings.group.node")}>
           {(manages || bash || !!installHow) &&
             row(
               "ir",
-              icon(Server, "ir"),
+              <IrMark size={16} className={cn("shrink-0 transition-colors", lit === "ir" ? "g-tint-accent" : "text-ink-2 group-hover:text-ink")} />,
               "Iridium",
+              irSub,
               bash && update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
               seesPublic(me) ? () => void qc.prefetchQuery(publicQ) : undefined,
             )}
-          {seesRoles && row("roles", icon(IdCard, "roles"), t("role.title"), n(roles.length), rolesBoardAhead)}
-          {bash && row("agents", icon(Cpu, "agents"), "Harness", n(kinds.filter((x) => !x.missing).length))}
-          {me && row("managed", icon(Bot, "managed"), t("managed.title"), undefined, agentsAhead)}
+          {seesRoles && row("roles", icon(RolesIcon, "roles"), t("role.title"), rolesSub, undefined, rolesBoardAhead)}
+          {bash && row("agents", icon(HarnessIcon, "agents"), "Harness", harnessSub)}
+          {me && row("managed", icon(AgentsHubIcon, "managed"), t("managed.title"), managedSub, undefined, agentsAhead)}
           {/* 成员 and Bot up beside Agents (kumo #31: "成员 Bot 往上放 agents 页面"). */}
-          {manages && row("members", icon(Users, "members"), t("manage.members"), n(logins.length), () => links.forEach((l) => l.app && !l.pairing && void qc.prefetchQuery(linkAccessQ(l.id))))}
-          {(manages || bash) && row("apps", icon(Bot, "apps"), t("settings.apps"), n(apps.length), () => adminBash(me) && botWorkAhead(me!.id))}
+          {manages && row("members", icon(Users, "members"), t("manage.members"), membersSub, undefined, () => links.forEach((l) => l.app && !l.pairing && void qc.prefetchQuery(linkAccessQ(l.id))))}
+          {(manages || bash) && row("apps", icon(Plug, "apps"), t("settings.apps"), botsSub, undefined, () => adminBash(me) && botWorkAhead(me!.id))}
         </Group>
       )}
-      <Group>
-        {row("looks", icon(Palette, "looks"), t("settings.looks"))}
-        {row("fun", icon(Sparkles, "fun"), t("me.fun"))}
-        {row("cache", icon(HardDrive, "cache"), t("storage.page"), <CacheTotal />, () => (cacheAhead(), adminBash(me) && void qc.prefetchQuery(storageQ)))}
+      <Group title={t("settings.group.prefs")}>
+        {row("looks", icon(LooksIcon, "looks"), t("settings.looks"), looksSub)}
+        {row("fun", icon(FlavorIcon, "fun"), t("me.fun"), funSub)}
+        {row("cache", icon(StorageIcon, "cache"), t("storage.page"), cacheSub, undefined, () => (cacheAhead(), adminBash(me) && void qc.prefetchQuery(storageQ)))}
         {row(
           "app",
-          icon(MonitorSmartphone, "app"),
+          icon(AppWindowIcon, "app"),
           t("app.settings"),
+          appSub,
           appState?.update ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
         )}
       </Group>
       {(seesSecrets || !!me || (manages && (needs.length > 0 || held))) && (
-        <Group>
+        <Group title={t("settings.group.device")}>
           {(needs.length > 0 || held) &&
             row(
               "requests",
               icon(Inbox, "requests"),
               t("manage.requests"),
+              needs.length > 0 ? t("settings.sub.requestsCount", { n: needs.length }) : undefined,
               needs.length > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10.5px] font-medium text-on-ink">{needs.length}</span>,
             )}
-          {seesSecrets && row("secrets", icon(KeyRound, "secrets"), t("manage.secrets"), n(secrets?.length ?? 0))}
-          {me && row("computers", icon(Monitor, "computers"), t("manage.computers"), n(computers.filter((a) => !a.host).length), joinCodeAhead)}
+          {seesSecrets && row("secrets", icon(KeyRound, "secrets"), t("manage.secrets"), secretsSub)}
+          {me && row("computers", icon(Monitor, "computers"), t("manage.computers"), computersSub, undefined, joinCodeAhead)}
         </Group>
       )}
-      {linkRows.length > 0 && (
+      {showLinks && (
         <Group
           title="Link"
           open={!folded.links}
           onToggle={() => toggleGroup("links")}
-          extra={<ConceptHint compact title={t("concept.linkAsk")} body={t("concept.linkDesc")} onOpenGuide={() => pick("guide")} />}
+          extra={
+            <span className="flex items-center gap-0.5">
+              {bash && (
+                <Tip label={t("link.add")}>
+                  <button
+                    type="button"
+                    aria-label={t("link.add")}
+                    onClick={() => pick(NEW_LINK)}
+                    className={cn(
+                      "g-press grid size-5.5 place-items-center rounded-md transition-colors hover:g-picked-in",
+                      lit === NEW_LINK ? "g-picked-in g-tint-accent" : "text-ink-3 hover:text-ink",
+                    )}
+                  >
+                    <Plus size={13} strokeWidth={2} />
+                  </button>
+                </Tip>
+              )}
+              <ConceptHint compact title={t("concept.linkAsk")} body={t("concept.linkDesc")} onOpenGuide={() => openGuideTopic("link")} />
+            </span>
+          }
         >
           {linkRows.map((m) =>
             row(
@@ -410,13 +505,14 @@ export function SettingsWindow({
               m.tip ? (
                 <Tip label={m.tip}>
                   <span className="inline-flex shrink-0" aria-label={m.tip}>
-                    {icon(m.icon, "machines")}
+                    <LinkPeerIcon id={m.peerId} avatar={m.avatar} name={m.name} dir={m.dir} selected={lit === m.key} />
                   </span>
                 </Tip>
               ) : (
-                icon(m.icon, "machines")
+                <LinkPeerIcon id={m.peerId} avatar={m.avatar} name={m.name} dir={m.dir} selected={lit === m.key} />
               ),
-              m,
+              m.name,
+              m.sub,
               undefined,
               m.prefetch,
             ),
@@ -427,13 +523,15 @@ export function SettingsWindow({
   );
 
   const guideAccess = {
+    me: !!me,
     ir: manages || bash || !!installHow,
+    roles: seesRoles,
     computers: !!me,
     createLink: bash,
     secrets: seesSecrets,
     members: manages,
   };
-  const openGuideTopic = (id: string) => {
+  const openGuideTopic = (id: GuideTopicId) => {
     setBack(false);
     setPath(["guide", "g:" + id]);
   };
@@ -506,12 +604,33 @@ export function SettingsWindow({
   useEffect(() => void (cur !== "requests" && secretNow()?.at === NEED_HERE && showSecret(null)), [cur]);
   useEffect(() => void (cur !== "roles" && roleShown() && showRole("")), [cur]);
   useEffect(() => () => void (secretNow()?.at === NEED_HERE && showSecret(null)), []);
+  const pageIcon: ReactNode =
+    cur === "guide" ? <BookOpen size={17} strokeWidth={1.65} aria-hidden /> :
+    cur === "roles" ? <RolesIcon size={17} /> :
+    cur === "agents" ? <HarnessIcon size={17} /> :
+    cur === "managed" ? <AgentsHubIcon size={17} /> :
+    cur === "members" || cur === NEW_INVITE ? <Users size={17} strokeWidth={1.65} aria-hidden /> :
+    cur === "apps" ? <Plug size={17} strokeWidth={1.65} aria-hidden /> :
+    cur === "looks" ? <LooksIcon size={17} /> :
+    cur === "fun" ? <FlavorIcon size={17} /> :
+    cur === "cache" ? <StorageIcon size={17} /> :
+    cur === "app" ? <AppWindowIcon size={17} /> :
+    cur === "requests" ? <Inbox size={17} strokeWidth={1.65} aria-hidden /> :
+    cur === "secrets" ? <KeyRound size={17} strokeWidth={1.65} aria-hidden /> :
+    cur === "computers" || cur === NEW_COMPUTER ? <Monitor size={17} strokeWidth={1.65} aria-hidden /> :
+    cur === NEW_LINK ? <Link2 size={17} strokeWidth={1.65} aria-hidden /> :
+    undefined;
+
   const canBack = wide ? at.length > 1 : at.length > 0;
+  const appHead = !!(wide && fullPage && appState?.os);
   const nav = {
     open,
     jump: pick,
+    guide: (topic?: GuideTopicId) => (topic ? openGuideTopic(topic) : pick("guide")),
     back: canBack ? goBack : undefined,
     compact: !wide,
+    icon: pageIcon,
+    appDrag: appHead,
   };
   const fullBleed = cur === "roles";
   const fullHeight = cur === "managed" || fullBleed;
@@ -535,59 +654,24 @@ export function SettingsWindow({
       {fullPage ? <h1 className="sr-only">{t("nav.me")}</h1> : <Dialog.Title className="sr-only">{t("nav.me")}</Dialog.Title>}
       {wide ? (
         fullPage ? (
-          <div data-settings-desktop="" className="flex min-h-0 flex-1 bg-paper">
-            <aside className="relative flex w-[max(220px,var(--sidebar-w,292px))] shrink-0 flex-col border-r border-rail-edge bg-rail select-none [--row-bg:var(--rail)]">
-              <div data-app-drag className="flex h-12 shrink-0 items-center gap-1.5 px-2.5">
+          <div ref={waveTint} data-tint-surface="" data-settings-desktop="" className="flex min-h-0 flex-1 bg-paper">
+            <aside className="relative flex w-[max(220px,var(--sidebar-w,266px))] shrink-0 flex-col border-r border-rail-edge bg-rail select-none [--row-bg:var(--rail)]">
+              <div data-app-drag className="flex h-11 shrink-0 items-center gap-1 px-2.5">
                 {onClose && (
-                  <IconKey label={t("nav.back")} onClick={onClose} className="size-8 shrink-0">
-                    <ChevronLeft size={17} />
+                  <IconKey label={t("nav.back")} onClick={onClose} className="size-7.5 shrink-0">
+                    <ChevronLeft size={16} />
                   </IconKey>
                 )}
                 <span className="min-w-0 truncate text-sm font-semibold text-ink">{t("nav.me")}</span>
               </div>
-              <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-1">{list}</div>
-              {onClose && (
-                <div className="flex h-14 shrink-0 items-center px-2 pointer-coarse:h-16">
-                  <div className="relative flex w-full min-w-0">
-                    <button
-                      type="button"
-                      aria-label={appState ? t("nav.home") : undefined}
-                      onClick={appState ? openHome : () => pick("me")}
-                      className={cn(
-                        "g-press flex h-11 w-full min-w-0 items-center gap-2.5 rounded-full pr-11 pl-1.5 text-left pointer-coarse:h-12 pointer-coarse:pl-2",
-                        !appState && lit === "me" ? "g-picked" : "hover:g-picked",
-                      )}
-                    >
-                      <Avatar src={me?.avatar} name={me?.name ?? ""} size={32} pattern={me?.id} />
-                      <span className="min-w-0 flex-1 truncate text-md text-ink">{me?.name}</span>
-                    </button>
-                    {appState ? (
-                      <ChevronLeft size={17} aria-hidden className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-ink-3" />
-                    ) : (
-                      <IconKey
-                        label={t("nav.back")}
-                        onClick={onClose}
-                        data-settings-return=""
-                        className="absolute top-1/2 right-1.5 size-8 -translate-y-1/2 text-ink-3 hover:text-ink pointer-coarse:size-9"
-                      >
-                        <ChevronLeft size={17} />
-                      </IconKey>
-                    )}
-                  </div>
-                </div>
-              )}
+              <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-0.5">{list}</div>
             </aside>
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
-              {appState?.os && (
-                <div data-app-drag className="flex h-12 shrink-0 items-center justify-end pr-2">
-                  <WinKeys />
-                </div>
-              )}
               {pane}
             </div>
           </div>
         ) : (
-          <div className="grid min-h-0 flex-1 grid-cols-[204px_minmax(0,1fr)]">
+          <div ref={waveTint} data-tint-surface="" className="grid min-h-0 flex-1 grid-cols-[228px_minmax(0,1fr)]">
             <div className="no-bar flex min-h-0 flex-col overflow-y-auto border-r border-rail-edge bg-rail px-2 pt-3 [--row-bg:var(--rail)]">{list}</div>
             {pane}
           </div>
@@ -595,6 +679,8 @@ export function SettingsWindow({
       ) : at.length === 0 ? (
         <div
           key="list"
+          ref={waveTint}
+          data-tint-surface=""
           data-settings-mobile=""
           data-dir={back ? "back" : undefined}
           className={cn("flex min-h-0 flex-1 flex-col bg-paper", back && "g-slide")}
@@ -605,7 +691,7 @@ export function SettingsWindow({
           <div className="no-bar min-h-0 flex-1 overflow-y-auto px-2 pb-4">{list}</div>
         </div>
       ) : (
-        <div data-settings-mobile="" className="flex min-h-0 flex-1 flex-col bg-paper">
+        <div ref={waveTint} data-tint-surface="" data-settings-mobile="" className="flex min-h-0 flex-1 flex-col bg-paper">
           {pane}
         </div>
       )}
@@ -613,50 +699,226 @@ export function SettingsWindow({
   );
 }
 
-/** The lines' icons' colours: calm, apart from each other, as readable on paper as on the dark
- *  theme's (OKLCH at a middle lightness, little chroma; Iridium's a greyed slate-blue). */
-const tone = (h: number, c = 0.12) => `oklch(0.66 ${c} ${h})`;
-const TONES: Record<Exclude<Top, "me">, string> = {
-  ir: tone(255, 0.06),
-  roles: tone(10),
-  machines: tone(230),
-  computers: tone(205),
-  agents: tone(295),
-  managed: tone(275),
-  looks: tone(75),
-  fun: tone(345),
-  cache: tone(190),
-  app: tone(220, 0.11),
-  requests: tone(35, 0.15),
-  secrets: tone(115, 0.09),
-  members: tone(150),
-  apps: tone(275),
-  guide: tone(165, 0.1),
-};
+type LinkDir = "both" | "out" | "in" | "none";
+type NavGlyph = (p: { size?: number; strokeWidth?: number; className?: string }) => ReactNode;
 
-/** A group in the settings sidebar: matches the session sidebar's collapsible groups when titled,
- *  or uses a quiet hairline separator between untitled blocks. */
+function RolesIcon({ size = 15, strokeWidth = 1.65, className }: { size?: number; strokeWidth?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <rect x="4" y="3" width="16" height="18" rx="2.5" />
+      <circle cx="12" cy="9.5" r="2.2" />
+      <path d="M8.5 16.5c.8-1.8 2.1-2.6 3.5-2.6s2.7.8 3.5 2.6" />
+    </svg>
+  );
+}
+
+function HarnessIcon({ size = 15, strokeWidth = 1.65, className }: { size?: number; strokeWidth?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <rect x="4" y="5" width="16" height="14" rx="2.5" />
+      <path d="m8.5 10 2.5 2-2.5 2" />
+      <path d="M13 14h3" />
+    </svg>
+  );
+}
+
+function AgentsHubIcon({ size = 15, strokeWidth = 1.65, className }: { size?: number; strokeWidth?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 3v3" />
+      <path d="M12 18v3" />
+      <path d="m4.9 7.5 2.6 1.5" />
+      <path d="m16.5 15 2.6 1.5" />
+      <path d="m19.1 7.5-2.6 1.5" />
+      <path d="m7.5 15-2.6 1.5" />
+    </svg>
+  );
+}
+
+function LooksIcon({ size = 15, strokeWidth = 1.65, className }: { size?: number; strokeWidth?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 3.5v17" />
+      <path d="M12 8.5 16.5 5.8" />
+      <path d="M12 13 19.8 8.6" />
+      <path d="M12 17.5 19.2 13.4" />
+    </svg>
+  );
+}
+
+function FlavorIcon({ size = 15, strokeWidth = 1.65, className }: { size?: number; strokeWidth?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <path d="M12 4.5c2 0 3 2.5 3 4.5 2 0 4.5 1 4.5 3s-2.5 3-4.5 3c0 2-1 4.5-3 4.5s-3-2.5-3-4.5c-2 0-4.5-1-4.5-3s2.5-3 4.5-3c0-2 1-4.5 3-4.5Z" />
+      <circle cx="12" cy="12" r="1.4" />
+    </svg>
+  );
+}
+
+function StorageIcon({ size = 15, strokeWidth = 1.65, className }: { size?: number; strokeWidth?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <ellipse cx="12" cy="6.5" rx="7.5" ry="3" />
+      <path d="M4.5 6.5v5c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-5" />
+      <path d="M4.5 11.5v5c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-5" />
+    </svg>
+  );
+}
+
+function AppWindowIcon({ size = 15, strokeWidth = 1.65, className }: { size?: number; strokeWidth?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+      <path d="M3.5 9.5h17" />
+      <path d="M8.5 9.5v10" />
+    </svg>
+  );
+}
+
+/** Space-separated secondary items on a sidebar row's second line (never middle-dot separated). */
+function SubParts({ items, fallback }: { items: (ReactNode | false | null | undefined)[]; fallback?: ReactNode }) {
+  const shown = items.filter((x) => x !== false && x !== null && x !== undefined && x !== "");
+  if (!shown.length) return <>{fallback ?? null}</>;
+  return (
+    <span className="flex min-w-0 items-center gap-2 overflow-hidden">
+      {shown.map((x, i) => (
+        <span key={i} className="truncate">
+          {x}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** A uniform two-line settings sidebar navigation row: coaxial 24px icon/avatar column, lifted
+ *  white card on selection/hover (g-picked-row), and live secondary state below the title. */
+function NavRow({
+  flip,
+  icon,
+  label,
+  sub,
+  end,
+  selected,
+  onClick,
+  aria,
+  extra,
+}: {
+  flip: string;
+  icon: ReactNode;
+  label: string;
+  sub?: ReactNode;
+  end?: ReactNode;
+  selected: boolean;
+  onClick: () => void;
+  aria: string;
+  extra?: Record<string, unknown>;
+}) {
+  return (
+    <div
+      data-flip={flip}
+      role="treeitem"
+      aria-selected={selected}
+      aria-label={aria}
+      tabIndex={0}
+      onClick={onClick}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter" || e.key === " ") (e.preventDefault(), onClick());
+      }}
+      className={cn(
+        "group relative flex h-11 cursor-default items-center gap-2.5 rounded-lg px-2 text-ink transition-colors select-none pointer-coarse:h-12.5",
+        selected ? "g-picked-row [--row-bg:var(--picked)]" : "hover:g-picked-row hover:[--row-bg:var(--picked)]",
+      )}
+      {...extra}
+    >
+      <span className="grid size-6 shrink-0 place-items-center">{icon}</span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-base leading-tight text-ink">{label}</span>
+        <span className="mt-0.5 truncate text-xs leading-tight text-ink-3 tabular-nums">{sub}</span>
+      </span>
+      {end}
+    </div>
+  );
+}
+
+/** Custom crisp diagonal SVG glyph for one-way Link corner badges (outbound ↗, inbound ↙, paused –). */
+function OneWayBadgeSvg({ dir }: { dir: Exclude<LinkDir, "both"> }) {
+  if (dir === "out") {
+    return (
+      <svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M3.2 8.8 8.8 3.2" />
+        <path d="M4.3 3.2h4.5v4.5" />
+      </svg>
+    );
+  }
+  if (dir === "in") {
+    return (
+      <svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M8.8 3.2 3.2 8.8" />
+        <path d="M7.7 8.8H3.2V4.3" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" aria-hidden>
+      <path d="M3.2 6h5.6" />
+    </svg>
+  );
+}
+
+/** Link peer avatar (24px round PeerFace) with a 13px bottom-right corner badge for one-way or
+ *  paused Links; two-way Links stay clean without a corner badge. Outbound uses inverted solid
+ *  polarity and inbound uses paper-disc polarity so direction reads at a glance without rainbow colour. */
+function LinkPeerIcon({ id, avatar, name, dir, selected }: { id: string; avatar?: string; name: string; dir: LinkDir; selected: boolean }) {
+  return (
+    <span className="relative inline-flex shrink-0">
+      <span className={cn("inline-flex", dir === "none" && "opacity-45 grayscale-50")}>
+        <PeerFace src={avatar} id={id} name={name} size={24} />
+      </span>
+      {dir !== "both" && (
+        <span
+          className={cn(
+            "absolute -right-[2.5px] -bottom-[2.5px] grid size-[13px] place-items-center rounded-full ring-[1.5px] ring-(--row-bg) transition-colors",
+            dir === "out"
+              ? selected
+                ? "bg-(--wave-deep) text-(--wave-on)"
+                : "bg-ink text-on-ink"
+              : dir === "in"
+                ? cn("bg-disc shadow-[inset_0_0_0_0.5px_var(--disc-edge)]", selected ? "g-tint-accent" : "text-ink-2")
+                : "bg-disc text-ink-4 shadow-[inset_0_0_0_0.5px_var(--disc-edge)]",
+          )}
+        >
+          <OneWayBadgeSvg dir={dir} />
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** A group in the settings sidebar: separated purely by whitespace rhythm (no hairline dividers),
+ *  with quiet micro titles or a collapsible Link header. */
 function Group({ first, title, open = true, onToggle, extra, children }: { first?: boolean; title?: string; open?: boolean; onToggle?: () => void; extra?: ReactNode; children: ReactNode }) {
   return (
-    <section aria-label={title} className="flex flex-col">
-      {!first && <div aria-hidden className="mx-2 my-1.5 h-px bg-edge opacity-70" />}
+    <section aria-label={title} className={cn("flex flex-col", !first && "mt-3")}>
       {title &&
         (onToggle ? (
-          <div className="mb-0.5 flex h-6 items-center gap-0.5 pr-1">
+          <div className="mb-0.5 flex h-5.5 items-center gap-0.5 pr-1">
             <button
               type="button"
               onClick={onToggle}
               aria-expanded={open}
-              className="g-press flex h-6 min-w-0 flex-1 items-center gap-1 rounded-md px-2 text-left text-[11px] font-medium text-ink-3 hover:text-ink-2"
+              className="g-press flex h-5.5 min-w-0 flex-1 items-center gap-1 rounded-md px-2 text-left text-[11.5px] font-medium tracking-[0.02em] text-ink-3 hover:text-ink"
             >
-              <ChevronRight size={11} className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-2) ease-(--ease-out)", open && "rotate-90")} />
+              <ChevronRight size={11} className={cn("shrink-0 text-ink-3 transition-transform duration-(--dur-2) ease-(--ease-out)", open && "rotate-90")} />
               <span className="min-w-0 truncate">{title}</span>
             </button>
             {extra}
           </div>
         ) : (
-          <div className="mb-1 flex items-center justify-between px-2">
-            <span className="text-[11px] font-medium leading-4 text-ink-4">{title}</span>
+          <div className="mb-0.5 flex h-5.5 items-center justify-between px-2.5">
+            <span className="text-[11.5px] leading-4 font-medium tracking-[0.02em] text-ink-3">{title}</span>
             {extra}
           </div>
         ))}
@@ -1098,15 +1360,17 @@ const FACE = 36;
  *  2026-12-08). It stays at the pane's top, the page scrolling under it, its foot fading the page
  *  out (kumo, 2026-12-08: no line; styles.css .page-head). avatar: a face changed here (a key:
  *  pressed, a picture chosen), a line of its own under the head, scrolled with the page. */
-function Head({ name, figures, keys, avatar, bleed }: { name: ReactNode; figures?: ReactNode; keys?: ReactNode; avatar?: ReactNode; bleed?: boolean }) {
+function Head({ name, figures, keys, avatar, icon, bleed }: { name: ReactNode; figures?: ReactNode; keys?: ReactNode; avatar?: ReactNode; icon?: ReactNode; bleed?: boolean }) {
   const nav = useContext(Nav);
+  const badgeIcon = !avatar ? (icon ?? nav.icon) : undefined;
   return (
     <div
+      {...(nav.appDrag ? { "data-app-drag": "" } : undefined)}
       className={cn(
-        "page-head sticky top-0 z-10 flex items-center gap-2.5",
+        "page-head sticky top-0 z-10 flex items-center gap-3",
         nav.compact
-          ? cn("min-h-12 px-4 pr-12 pt-2 pb-2 pointer-coarse:min-h-13 pointer-coarse:pr-13", !bleed && "-mx-4")
-          : cn("min-h-14 px-6 pt-3 pb-2.5", !bleed && "-mx-6"),
+          ? cn("min-h-13 px-4 pr-12 pt-2.5 pb-2.5 pointer-coarse:min-h-14 pointer-coarse:pr-13", !bleed && "-mx-4")
+          : cn("min-h-16 px-6 pt-3.5 pb-3.5", !bleed && "-mx-6"),
       )}
     >
       {nav.back && (
@@ -1115,13 +1379,28 @@ function Head({ name, figures, keys, avatar, bleed }: { name: ReactNode; figures
         </IconKey>
       )}
       {avatar && <span className="grid shrink-0 place-items-center">{avatar}</span>}
+      {badgeIcon && (
+        <span
+          className={cn("g-picked g-tint-accent grid shrink-0 place-items-center rounded-[10px]", nav.compact ? "size-8" : "size-8.5")}
+        >
+          {badgeIcon}
+        </span>
+      )}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 items-center gap-2">
-          <span className={cn("min-w-0 flex-1 leading-tight font-semibold break-words", nav.compact ? "text-base" : "text-[18px]")}>{name}</span>
+          <span
+            className={cn(
+              "min-w-0 flex-1 leading-tight font-semibold tracking-[-0.02em] break-words",
+              nav.compact ? "text-[17px]" : "text-[21px]",
+            )}
+          >
+            {name}
+          </span>
           {keys}
         </div>
         {figures && <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-3 tabular-nums">{figures}</div>}
       </div>
+      {nav.appDrag && <WinKeys className="-mr-4 self-start" />}
     </div>
   );
 }
@@ -1154,7 +1433,7 @@ function ComputersPage({ own, shared, host, canAdd }: { own: App[]; shared: App[
     <div className="flex flex-col">
       <Head
         name={t("manage.computers")}
-        keys={<ConceptHint title={t("concept.computerAsk")} body={t("concept.computerDesc")} onOpenGuide={() => nav.jump?.("guide")} />}
+        keys={<ConceptHint title={t("concept.computerAsk")} body={t("concept.computerDesc")} onOpenGuide={() => nav.guide?.("computer")} />}
       />
       <Block title={t("computers.mine")}>
         {own.length > 0 ? (
@@ -1215,7 +1494,7 @@ function AddComputerPage() {
     <div className="flex flex-col">
       <Head
         name={t("manage.addComputer")}
-        keys={<ConceptHint title={t("concept.computerAsk")} body={t("concept.computerDesc")} onOpenGuide={() => nav.jump?.("guide")} />}
+        keys={<ConceptHint title={t("concept.computerAsk")} body={t("concept.computerDesc")} onOpenGuide={() => nav.guide?.("computer")} />}
       />
       <AddComputer />
     </div>
@@ -1229,7 +1508,10 @@ function SecretsList() {
   const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
-      <Head name={t("manage.secrets")} />
+      <Head
+        name={t("manage.secrets")}
+        keys={<ConceptHint title={t("concept.secretsAsk")} body={t("concept.secretsDesc")} onOpenGuide={() => nav.guide?.("secrets")} />}
+      />
       <div className="flex flex-col gap-2 py-2">
         <SecretsPane adding={adding} done={() => setAdding(false)} open={(name) => nav.open(`s:${name}`)} />
         {!adding && (
@@ -1335,7 +1617,10 @@ function MembersList({
   }));
   return (
     <div className="flex flex-col">
-      <Head name={t("manage.members")} />
+      <Head
+        name={t("manage.members")}
+        keys={<ConceptHint title={t("concept.accessAsk")} body={t("concept.accessDesc")} onOpenGuide={() => nav.guide?.("access")} />}
+      />
       <Block title={<NodeTitle face={<ServerFace size={16} />} name={t("role.local")} />} note={logins.length}>
         <HostRoster open={(id) => nav.open(`l:${id}`)} extra={pending} add={invite && <AddItemRow id="invite-new" label={t("manage.invite")} onClick={() => nav.open(NEW_INVITE)} />} />
       </Block>
@@ -1754,7 +2039,7 @@ function NewLinkPage({ done }: { done: (row?: string) => void }) {
     <div className="flex flex-col">
       <Head
         name={t("link.add")}
-        keys={<ConceptHint title={t("concept.linkAsk")} body={t("concept.linkDesc")} onOpenGuide={() => nav.jump?.("guide")} />}
+        keys={<ConceptHint title={t("concept.linkAsk")} body={t("concept.linkDesc")} onOpenGuide={() => nav.guide?.("link")} />}
       />
       <NewLink done={done} />
     </div>
@@ -1976,7 +2261,7 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
             {peer?.version && <span>{peer.version}</span>}
           </>
         }
-        keys={<ConceptHint title={t("concept.linkAsk")} body={t("concept.linkDesc")} onOpenGuide={nav.jump ? () => nav.jump?.("guide") : undefined} />}
+        keys={<ConceptHint title={t("concept.linkAsk")} body={t("concept.linkDesc")} onOpenGuide={nav.guide ? () => nav.guide?.("link") : undefined} />}
       />
       {face.crop}
       {face.input}

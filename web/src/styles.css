@@ -10,33 +10,39 @@
 @custom-variant motion-safe (&);
 @custom-variant motion-reduce (&:where(.never-reduced-motion));
 
-/* Wave colors inherit only within the elements that draw them. */
-:is([data-sky], [data-mobile-dock], [data-phone-handle]) {
+/* Universal gradient chain (通用渐变, tint.ts + wavehue.ts): shared by the home curve, mobile dock,
+   phone sheet handle, settings page heads, guide hero, and any future [data-tint-surface] block.
+   Uses the exact same oklch stops and wall-clock waveHue phase as internal/desktop/tint.go. */
+:is([data-tint-surface], [data-sky], [data-mobile-dock], [data-phone-handle]) {
   --wave-h: 238;
   --wave-a: oklch(0.76 0.08 var(--wave-h));
   --wave-b: oklch(0.82 0.065 calc(var(--wave-h) + 28));
   --wave-deep: oklch(0.56 0.1 var(--wave-h));
+  --wave-on: #ffffff;
+  --tint-grad: linear-gradient(135deg, var(--wave-a), var(--wave-deep));
+  --tint-grad-x: linear-gradient(90deg, var(--wave-a), var(--wave-deep));
 }
-[data-theme="dark"] :is([data-sky], [data-mobile-dock], [data-phone-handle]) {
+[data-theme="dark"] :is([data-tint-surface], [data-sky], [data-mobile-dock], [data-phone-handle]) {
   --wave-a: oklch(0.78 0.08 var(--wave-h));
   --wave-b: oklch(0.84 0.065 calc(var(--wave-h) + 28));
   --wave-deep: oklch(0.58 0.1 var(--wave-h));
+  --wave-on: #ffffff;
 }
-/* 颜色 (tint.ts; kumo #307): 黑白 by default, ink on paper in either theme, what stands on it
-   the paper's; one fixed colour of the palette, a slight gradient, a little see-through. */
-:root:not([data-tint="wave"], [data-tint="fixed"]) :is([data-sky], [data-mobile-dock], [data-phone-handle]) {
+/* 通用渐变 (tint.ts): 流动 by default, 黑白 ink on paper in either theme, or one fixed colour
+   drawn as a slight gradient, a little see-through. */
+:root:not([data-tint="wave"], [data-tint="fixed"]) :is([data-tint-surface], [data-sky], [data-mobile-dock], [data-phone-handle]) {
   --wave-a: oklch(0.3 0 0);
   --wave-b: oklch(0.5 0 0);
   --wave-deep: oklch(0.16 0 0);
   --wave-on: oklch(1 0 0);
 }
-:root[data-theme="dark"]:not([data-tint="wave"], [data-tint="fixed"]) :is([data-sky], [data-mobile-dock], [data-phone-handle]) {
+:root[data-theme="dark"]:not([data-tint="wave"], [data-tint="fixed"]) :is([data-tint-surface], [data-sky], [data-mobile-dock], [data-phone-handle]) {
   --wave-a: oklch(0.96 0 0);
   --wave-b: oklch(0.78 0 0);
   --wave-deep: oklch(0.84 0 0);
   --wave-on: oklch(0.16 0 0);
 }
-:root[data-tint="fixed"] :is([data-sky], [data-mobile-dock], [data-phone-handle]) {
+:root[data-tint="fixed"] :is([data-tint-surface], [data-sky], [data-mobile-dock], [data-phone-handle]) {
   /* The chosen colour (a tag's: --tag-* already fitted to the theme), a shade lighter and darker,
      a tenth see-through. */
   --wave-a: color-mix(in oklch, color-mix(in oklch, var(--tint) 86%, white) 90%, transparent);
@@ -312,6 +318,22 @@
    its foot, the room under its line, fades the page out (kumo, 2026-12-08: no line). */
 .page-head {
   background: linear-gradient(var(--paper) calc(100% - 1.25rem), transparent);
+}
+.guide-hero-wash {
+  background-color: var(--picked);
+  background-image:
+    radial-gradient(115% 135% at 0% 0%, color-mix(in oklch, var(--wave-a) 20%, transparent), transparent 62%),
+    radial-gradient(95% 125% at 100% 100%, color-mix(in oklch, var(--wave-deep) 14%, transparent), transparent 62%);
+  box-shadow: var(--picked-shadow);
+}
+[data-theme="dark"] .guide-hero-wash {
+  background-image:
+    radial-gradient(115% 135% at 0% 0%, color-mix(in oklch, var(--wave-a) 16%, transparent), transparent 62%),
+    radial-gradient(95% 125% at 100% 100%, color-mix(in oklch, var(--wave-deep) 13%, transparent), transparent 62%);
+}
+:root:not([data-tint="wave"], [data-tint="fixed"]) .guide-hero-wash {
+  background-image:
+    radial-gradient(115% 130% at 0% 0%, color-mix(in oklch, var(--wave-a) 4%, transparent), transparent 60%);
 }
 /* Mobile full-screen floating settings stage: rises out from behind the anchored z-55 bottom
    capsule bar, animating only transform and opacity on the compositor. */
@@ -1447,6 +1469,18 @@ html[data-slicing="1"] * {
 }
 
 /* A list's chosen row: white paper lifted off the rail (see --picked). */
+/* Reusable universal gradient utilities (通用渐变, inside any [data-tint-surface] / waveTint). */
+@utility g-tint-grad {
+  background: var(--tint-grad);
+  color: var(--wave-on, #fff);
+}
+@utility g-tint-grad-x {
+  background: var(--tint-grad-x);
+}
+@utility g-tint-accent {
+  color: var(--wave-deep);
+}
+
 @utility g-picked {
   background-color: var(--picked);
   box-shadow: var(--picked-shadow);

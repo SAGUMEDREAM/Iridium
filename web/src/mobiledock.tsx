@@ -325,7 +325,7 @@ function DockPager({ items }: { items: PagerItem[] }) {
 }
 
 const PINNED_GRADIENT =
-  "g-press relative grid w-13 shrink-0 place-items-center rounded-l-(--phone-dock-radius) bg-[linear-gradient(135deg,var(--wave-a),var(--wave-deep))] text-(--wave-on,#fff) outline-none transition-[filter,opacity] duration-(--dur-1) focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset";
+  "g-press g-tint-grad relative grid w-13 shrink-0 place-items-center rounded-l-(--phone-dock-radius) outline-none transition-[filter,opacity] duration-(--dur-1) focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset";
 
 /** Single-row permanent mobile bottom dock interior:
  *  - Home (`homeTint`): Pinned gradient [≡ Sessions] | [+ New Group] [Inbox] [Terminal] [Settings] [Quota] [Search] [Files] [Game] [Version]

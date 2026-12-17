@@ -1,7 +1,7 @@
 // Settings › 导览's handbook content (kumo #318, #320, #324, #336, #361, #394, #396, #398):
-// written purely for users. Agents read internal/irhelp/guide.md via `ir api help guide`.
+// written purely for users in a clear, approachable tone. Agents read internal/irhelp/guide.md via `ir api help guide`.
 
-export type GuideChapterId = "home" | "setup" | "node" | "computer" | "link" | "secrets";
+export type GuideChapterId = "home" | "setup" | "node" | "access" | "computer" | "link" | "secrets";
 export type GuideScenarioId = "q-share" | "q-where" | "q-computer" | "q-multiagent" | "q-remote" | "q-secrets";
 export type GuideTopicId = GuideChapterId | GuideScenarioId;
 
@@ -23,7 +23,7 @@ export type GuideSection = {
   callouts?: GuideCallout[];
 };
 
-export type GuideActionTarget = "ir" | "computers" | "new:link" | "secrets" | "members";
+export type GuideActionTarget = "me" | "ir" | "roles" | "computers" | "new:link" | "secrets" | "members";
 
 export type GuideAction = {
   target: GuideActionTarget;
@@ -49,6 +49,7 @@ export type GuideCompareRow = {
 };
 
 export type GuideContent = {
+  tagline: string;
   definition: string;
   bridge: string;
   scenarios: GuideTopic[];
@@ -57,6 +58,7 @@ export type GuideContent = {
 };
 
 const zh: GuideContent = {
+  tagline: "Iridium（简称 Ir） 是一款符合你心中 AI 工作流大乱씨。！ 的软件。",
   definition:
     "支持 多位用户 × 多个计算节点 × 多台跨平台电脑 × 多种 Harness 真实 Agent × 多个 Guild / Channel × 任意设备浏览器随时接入——从本地终端到远端节点、从桌面端到手机浏览器，全维度协同收束进同一套 IM 界面。",
   bridge: "如果这一段看着有点专业，可以先挑一个你最关心的问题，直接看对应的那一部分：",
@@ -85,7 +87,8 @@ const zh: GuideContent = {
             {
               title: "第二步：生成签发链接发给朋友",
               tag: "ir invite",
-              detail: "在「设置 › 成员 › 邀请」或终端运行 ir invite 创建邀请链接。你可以选择把对方设为「信任成员」（看到全部频道），或设为仅能访问指定群组的「基础成员」，互不打扰。",
+              detail:
+                "在「设置 › 成员 › 邀请」或终端运行 ir invite 创建邀请链接。你可以按需把对方设为访问全部群组的 User、仅限指定群组的 User[Guild]，或授予 Admin 权限，互不打扰。",
             },
           ],
         },
@@ -94,7 +97,8 @@ const zh: GuideContent = {
           points: [
             {
               title: "直接建一条双向 Link",
-              detail: "在「设置 › Link › 新建 Link」填对方节点地址，对方核对配对码并同意后，双方各自保留自己的节点、订阅与额度，同时在共享群组和频道里互相协作，无需再开额外账号。",
+              detail:
+                "在「设置 › Link › 新建 Link」填对方节点地址，打开生成的确认链接在对方节点登录确认（桌面应用同时登录双方节点时会自动完成）。建立后双方各自保留自己的节点、订阅与额度，同时在共享群组和频道里互相协作，无需再开额外账号。",
             },
           ],
         },
@@ -114,15 +118,18 @@ const zh: GuideContent = {
           points: [
             {
               title: "浏览器直接打开签发链接（最快捷）",
-              detail: "把你生成的签发链接发给朋友，对方在电脑或手机浏览器里点开、起个名字即可进入频道聊天与 @ Agent，无需安装任何软件。如果你配置了 https 域名，对方还可以在「设置 › 自己」里绑定通行密钥（Passkey），之后免输链接直接登录。",
+              detail:
+                "把你生成的签发链接发给朋友，对方在电脑或手机浏览器里点开、起个名字即可进入频道聊天与 @ Agent，无需安装任何软件。如果你配置了 https 域名，对方还可以在个人账号页里绑定通行密钥（Passkey），之后免输链接直接登录。",
             },
             {
               title: "桌面应用或手机主屏幕",
-              detail: "朋友也可以安装 macOS / Windows / Linux 桌面应用添加你的节点地址，或在手机浏览器里把网页「添加到主屏幕」，获得更接近原生应用的体验；桌面应用登录的同时还能自动把对方设备接入为「电脑」。",
+              detail:
+                "朋友也可以安装 macOS / Windows / Linux 桌面应用添加你的节点地址，或在手机浏览器里把网页「添加到主屏幕」，获得更接近原生应用的体验；桌面应用登录的同时还能自动把对方设备接入为「电脑」。",
             },
             {
               title: "通过 Link 共享时：留在对方自己的 Iridium",
-              detail: "如果你们是用 Link 互联的，朋友不用换地址——直接在自己平时打开的 Iridium 侧栏里就能看到共享过来的远端群组，点进去就能一起对话和调用 Agent。",
+              detail:
+                "如果你们是用 Link 互联的，朋友不用换地址——直接在自己平时打开的 Iridium 侧栏里就能看到共享过来的远端群组，点进去就能一起对话和调用 Agent。",
             },
           ],
         },
@@ -187,7 +194,8 @@ const zh: GuideContent = {
           points: [
             {
               title: "第一步：建立双向 Link",
-              detail: "在「设置 › Link › 新建 Link」填另一台 Iridium 节点的地址（默认开启双向互联）。另一台节点在「设置 › 请求」里核对配对码并同意，同时勾选要共享出来的 Agent（也可顺带共享群组）。",
+              detail:
+                "在「设置 › Link › 新建 Link」填另一台 Iridium 节点的地址（默认开启双向连接），打开确认链接在对方节点登录确认即可（若确认账号在对方没有管理权限，回程请求会进入对方「设置 › 请求」待批准）。",
             },
             {
               title: "第二步：把对方节点的 Agent 拉进同一个频道",
@@ -218,16 +226,16 @@ const zh: GuideContent = {
           title: "推荐搭配",
           points: [
             {
-              title: "先启动后台常驻服务",
+              title: "第一步：启动后台常驻服务",
               tag: "ir start --headless",
               detail: "在服务器或常开主机上跑 ir start --headless（带桌面环境直接 ir start），默认只在 127.0.0.1 监听（端口从 7650 起取第一个空闲的）。",
             },
             {
-              title: "按网络条件选一种暴露方式",
+              title: "第二步：按网络条件选一种暴露方式",
               detail: "没有公网 IP 直接跑 ir public cloudflare 一键建托管隧道；已有本机 frpc、Nginx/Caddy 或 tailscale serve/funnel 则保持默认监听并运行 ir public url <地址>（https 域名支持通行密钥）；有公网 IP 或局域网直连则运行 ir public listen all 监听 0.0.0.0。",
             },
             {
-              title: "手机打开签发链接登录",
+              title: "第三步：手机打开签发链接登录",
               tag: "ir invite",
               detail: "运行 ir invite 拿到登录链接在手机浏览器打开即可；配了 https 域名还可绑定通行密钥并添加到手机主屏，服务更新重启时也会无缝衔接不断连。",
             },
@@ -240,16 +248,19 @@ const zh: GuideContent = {
       title: "想让 Agent 帮我部署或调接口，API Key 怎么给才安全？",
       tag: "场景指引",
       summary: "加密托管在凭据库中，执行时按需注入并自动打码，明文绝不出现在聊天里。",
-      lead: "永远不需要把 Token、密码或 API Key 直接粘贴进聊天框——用「凭据」交给 Agent，既好用又不泄露。",
+      lead: "永远不需要把 Token、密码或 API Key 直接粘贴进聊天框——用「凭据」交给 Agent，推代码则直接在个人账号页绑定 GitHub。",
       related: "secrets",
-      actions: [{ target: "secrets", label: "前往「设置 › 凭据」管理凭据" }],
+      actions: [
+        { target: "secrets", label: "前往「设置 › 凭据」管理凭据" },
+        { target: "me", label: "前往个人账号页绑定 GitHub" },
+      ],
       sections: [
         {
           title: "正确用法",
           points: [
             {
               title: "方式一：提前在「设置 › 凭据」新建",
-              detail: "填好名称（如 GITHUB_TOKEN、CF_API_TOKEN）与明文值，还可限定仅在特定群组生效以及允许使用的成员名单。",
+              detail: "填好名称（如 CF_API_TOKEN、NPM_TOKEN）与明文值，还可限定仅在特定群组生效以及允许使用的成员名单。",
             },
             {
               title: "方式二：点 Agent 在聊天里发出的安全填报按钮",
@@ -258,7 +269,7 @@ const zh: GuideContent = {
             {
               title: "执行时自动注入与输出脱敏",
               tag: "ir run --secret",
-              detail: "Agent 通过 ir run --secret 把凭据注入命令环境，如果命令输出里不小心打印了密钥明文，系统会自动打码后再回传。",
+              detail: "Agent 通过 ir run --secret 把凭据注入命令环境，如果命令输出里不小心打印了密钥明文，系统会自动打码后再回传；GitHub 推送则推荐在个人账号页完成绑定，git / gh 会自动以你的身份运行。",
             },
           ],
         },
@@ -271,7 +282,9 @@ const zh: GuideContent = {
       title: "Iridium 能做什么",
       tag: "功能全景",
       summary: "频道协作、角色卡、工作行追踪、文件与终端、公网访问与多端入口。",
+      highlights: ["多 Agent 频道", "角色卡预设", "全端同步"],
       lead: "把不同平台的编程 Agent 放进同一套频道、工作目录与权限体系中协同工作，过程全程透明、状态多端实时同步。",
+      actions: [{ target: "roles", label: "前往「设置 › 角色」" }],
       sections: [
         {
           title: "频道、群组与角色卡",
@@ -282,11 +295,11 @@ const zh: GuideContent = {
             },
             {
               title: "群组与目录",
-              detail: "群组用于组织一组主题频道，可绑定本机或已接入电脑的工作目录（同一目录可建多个群组，也可不绑目录）。",
+              detail: "群组用于组织一组主题频道，可绑定本机或已接入电脑的工作目录（同一目录可建多个群组，也可不绑目录），支持一级子群组。",
             },
             {
               title: "角色卡预设",
-              detail: "把 Agent 种类、模型、思考强度、头像与系统设定保存为角色卡，新建会话或邀请时一键复用。",
+              detail: "把 Agent 种类、模型、思考强度、头像与系统设定保存为角色卡，新建会话或邀请时一键复用；未命名的 Agent 自动从节点命名池取名。",
             },
           ],
         },
@@ -308,36 +321,15 @@ const zh: GuideContent = {
           ],
         },
         {
-          title: "跨设备与安全能力",
-          points: [
-            {
-              title: "内置文件与终端",
-              detail: "直接浏览、编辑本机主机及已接入电脑的文件，并随时打开交互式终端。",
-            },
-            {
-              title: "电脑与 Link",
-              detail: "把常用电脑接进当前节点，或用 Link 连接另一台 Iridium 节点，在同频道跨设备、跨节点协作。",
-            },
-            {
-              title: "凭据与公网访问",
-              detail: "凭据加密保存、按需注入命令且永不落入聊天；外部访问支持签发链接登录与通行密钥，兼容 Cloudflare 隧道、frp 与 Tailscale。",
-            },
-          ],
-        },
-        {
           title: "多端入口",
           points: [
             {
               title: "网页、桌面与手机端",
-              detail: "支持浏览器、macOS / Windows / Linux 桌面应用以及竖屏移动端，实时查看同一份对话与状态。",
+              detail: "支持浏览器、macOS / Windows / Linux 桌面应用以及竖屏移动端，内置文件浏览与交互式终端，实时查看同一份对话与状态。",
             },
             {
-              title: "命令行 ir",
-              detail: "可在终端里直接使用，同时也是 Agent 在回合内读写频道、执行远端命令与调用接口的工具。",
-            },
-            {
-              title: "Bot 接入",
-              detail: "通过 Satori 应用协议将外部聊天平台接入当前节点。",
+              title: "命令行 ir 与 Bot 接入",
+              detail: "命令行 ir 既可日常管理，也是 Agent 在回合内调用接口与远端终端的工具；外部聊天平台可通过 Satori 应用（Bot）接入。",
             },
           ],
         },
@@ -373,7 +365,7 @@ const zh: GuideContent = {
               title: "Cloudflare 隧道（无公网 IP 推荐）",
               tag: "ir public cloudflare",
               detail:
-                "运行后会自动下载 cloudflared、打开浏览器授权域名、创建隧道与 DNS，并在连通检查通过后填好公网地址。流量经隧道转发到 127.0.0.1，无需切 0.0.0.0；也可在「设置 › Iridium › 公网访问」展开 Cloudflare 隧道逐步完成。",
+                "运行后会自动下载 cloudflared、打开浏览器授权域名、创建隧道与 DNS，并在连通检查通过后填好公网地址。流量经隧道转发到 127.0.0.1，无需切 0.0.0.0；也可在「设置 › Iridium › 公网访问」逐步完成。",
             },
             {
               title: "本机反代、frp 或 Tailscale",
@@ -418,7 +410,7 @@ const zh: GuideContent = {
       title: "Iridium 节点",
       tag: "计算节点",
       summary: "运行 Agent、承载订阅与额度的核心服务端，负责会话、频道、角色卡与凭据。",
-      highlights: ["算力与额度归属", "地点 host@<节点>"],
+      highlights: ["算力与工作区分离", "地点 host@<节点>"],
       lead: "每个运行中的 Iridium 实例都是一台独立的计算节点：Agent 在哪里运行、消耗哪里的模型订阅与额度，就由节点决定。",
       actions: [{ target: "ir", label: "前往「设置 › Iridium」" }],
       sections: [
@@ -427,23 +419,6 @@ const zh: GuideContent = {
           text: [
             "节点是实际运行 Iridium 服务端的机器。所有 Agent 进程都在节点上启动与执行，使用的是这台机器上登录的订阅账号、API 额度与本地算力；会话记录、频道、角色卡、权限名单与凭据也由节点统一托管。",
             "理解 Iridium 的关键在于「算力与工作区分离」：节点提供算力、调度和额度，而电脑只提供文件目录与命令行环境，两者不必在同一台机器上。",
-          ],
-        },
-        {
-          title: "节点、电脑与 Link 的分工",
-          points: [
-            {
-              title: "当前节点（本机）",
-              detail: "当前连接的这台 Iridium 服务端，负责驱动本机所有 Agent 并管理成员、群组与凭据。",
-            },
-            {
-              title: "电脑（Computer）",
-              detail: "挂载到节点的远程工作环境，本身不跑 Agent，只把授权目录与命令行交给节点上的 Agent 操作。",
-            },
-            {
-              title: "Link（节点互联）",
-              detail: "把另一台独立节点连入协作网络；对方节点提供的 Agent 可直接加进这边频道，调用体验与本机一致。",
-            },
           ],
         },
         {
@@ -463,8 +438,58 @@ const zh: GuideContent = {
           title: "统一地点表示法",
           text: ["节点与电脑上的路径统一写作「地点」，Agent 的读写工具与 ir 命令行均按这一格式定位目标机器："],
           callouts: [
-            { code: "/@ir/<电脑>@<节点>/<路径>", note: "指向指定节点下某台电脑上的目录或文件" },
+            { code: "/@ir/<电脑>@<节点>/<路径>", note: "指向指定节点下某台电脑上的目录或文件（家目录写作 ~）" },
             { code: "/@ir/host@<节点>/<路径>", note: "指向节点本身所在主机上的路径（Windows 盘符写作 /C/...）" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "access",
+      title: "成员与权限",
+      tag: "五级权限与统一名单",
+      summary: "本机与 Link 共用五级权限体系，电脑与凭据按两级名单授权，权限边界清晰可控。",
+      highlights: ["机主 / Admin[Bash] / Admin", "User / User[Guild]", "统一名单"],
+      lead: "本机、单向 Link、电脑与凭据共用一套名单模型：你可以放心把节点或某台电脑分享给团队与朋友，每一层的操作边界都由服务端严格把关。",
+      actions: [{ target: "members", label: "前往「设置 › 成员」" }],
+      sections: [
+        {
+          title: "本机与 Link 的五级权限",
+          points: [
+            {
+              title: "机主（仅本机）",
+              tag: "Master",
+              detail: "本机唯一的主人，拥有完整 Admin[Bash] 能力，不会被其他管理员修改或移除；仅可在本机终端运行 ir master 变更。",
+            },
+            {
+              title: "Admin[Bash]",
+              detail: "全量管理权限：成员名单、出站 Link 建改删、公网配置、宿主机终端与凭据、服务更新、Harness 安装与存储维护，以及全部群组与 Agent。",
+            },
+            {
+              title: "Admin",
+              detail: "日常协作管理：维护角色卡、命名池、Bot、成员邀请与权限（不可授予超过自身权限）、频道归档与全部开放群组，不含宿主机终端、更新与出站 Link 管理。",
+            },
+            {
+              title: "User",
+              detail: "可使用全部开放群组与共享 Agent、只读角色卡和命名池，正常在频道中协作；不能改节点配置，也没有宿主机终端。",
+            },
+            {
+              title: "User[Guild]",
+              detail: "仅能进入被分配的指定群组及其中频道、只读角色卡；看不到其他群组，也不会影响到别的项目。",
+            },
+          ],
+        },
+        {
+          title: "电脑与凭据的两级名单",
+          points: [
+            {
+              title: "归属者 + 使用 / 管理",
+              detail: "电脑归配对它的账号所有，凭据归第一位创建者所有（机主）。二者都能在详情页里按成员或「本机全部成员」授权「使用」，或向特定成员授予「管理」来共同维护名单。",
+            },
+            {
+              title: "按回合身份判权",
+              detail: "Agent 在回合里自动沿用叫起它的成员身份；遇到需要本人亲自确认的操作或权限不足时，系统会清楚说明缺少什么权限以及谁能在哪里授予。",
+            },
           ],
         },
       ],
@@ -500,8 +525,8 @@ const zh: GuideContent = {
           ],
           callouts: [
             { code: "/@ir/<电脑>@<节点>/<路径>", note: "单文件读 / 改 / 写工具直接透传到目标电脑" },
-            { code: "ir sh <电脑>@<节点> -- <命令>", note: "在目标电脑执行 Bash、检索目录或运行测试（Windows 用 ir cmd / ir ps）" },
-            { code: "ir cp <来源> <目标>", note: "在节点与电脑之间复制文件" },
+            { code: "ir sh <电脑>@<节点> <<'EOF' … EOF", note: "在目标电脑原样执行命令行（Windows 用 ir cmd / ir ps）" },
+            { code: "ir cp <来源> <目标>", note: "在节点与电脑之间复制文件或目录" },
           ],
         },
         {
@@ -512,16 +537,8 @@ const zh: GuideContent = {
               detail: "电脑归接入账号所有，仅自己、显式加入共享名单的成员，以及为这些成员工作的 Agent 可以访问。",
             },
             {
-              title: "授权根目录与终端开关",
-              detail: "仅开放接入时指定的根目录；远程命令行可随时单独关闭，仅保留文件读写。",
-            },
-            {
-              title: "越界动作弹出审批",
-              detail: "访问授权目录以外的路径，或在终端关闭时尝试执行命令，既不会静默放行也不必硬性中断，而是弹出审批卡经确认后再执行。",
-            },
-            {
-              title: "主动出站，无需开端口",
-              detail: "由电脑主动向节点建立连接，本机无需公网 IP，也不必在防火墙暴露任何端口。",
+              title: "授权根目录、终端开关与越界审批",
+              detail: "仅开放授权过的根目录，命令行可随时单独关闭；访问越界路径或终端关闭时尝试执行命令，会先弹审批卡经电脑归属账号确认。电脑主动出站连接节点，无需开任何端口。",
             },
           ],
         },
@@ -529,8 +546,8 @@ const zh: GuideContent = {
           title: "接入方式",
           points: [
             {
-              title: "命令行一键接入",
-              detail: "在「设置 › 电脑」点击「添加电脑」，复制接入命令到目标电脑运行即可。",
+              title: "轻量脚本一键接入",
+              detail: "在「设置 › 电脑」点击「添加电脑」，复制对应系统的接入命令到目标电脑终端运行即可。",
             },
             {
               title: "桌面应用自动接入",
@@ -557,38 +574,22 @@ const zh: GuideContent = {
               detail: "对方共享的 Agent 与角色卡可直接邀请进本地频道，@ 唤醒、查看工作行、中断或切换模型均与本机一致。",
             },
             {
-              title: "群组与频道",
-              detail: "共享出的群组会作为远端群组出现在对方侧栏，双方成员在同一个频道里读写消息、协同推进任务。",
-            },
-            {
-              title: "工作目录文件",
-              detail: "共享群组绑定的文件夹可被对端浏览与读写，遵循各自节点的权限名单。",
+              title: "群组、频道与工作目录",
+              detail: "共享出的群组会作为远端群组出现在对方侧栏，双方成员在同一个频道里协同推进任务，并按各自节点名单读写共享目录。跨节点访问限定在直连单跳内。",
             },
           ],
         },
         {
-          title: "双向互联与单向共享",
+          title: "双向互联与配对确认",
           points: [
             {
               title: "双向互联（推荐）",
-              detail: "在「设置 › Link › 新建 Link」填入对方地址后默认开启双向互联；对方在「设置 › 请求」核对配对码并勾选回享资源，建立后双方可在同频道双向协作。",
+              detail:
+                "在「设置 › Link › 新建 Link」填入对方地址后默认申请双向连接。生成配对码与确认链接后，在对方节点登录确认即可生效（桌面应用同时登录双方时自动完成）；若确认账号在对方没有管理权限，回程请求会进入对方「设置 › 请求」待批准。",
             },
             {
-              title: "单向共享",
-              detail: "仅将选定的本机 Agent 或群组单方面提供给对端使用，不向对端索取资源，也无需对方额外审批。",
-            },
-          ],
-        },
-        {
-          title: "常见协作场景",
-          points: [
-            {
-              title: "团队跨节点协作",
-              detail: "不同成员各自维护自己的 Iridium 节点与模型订阅，通过 Link 接入同一个项目频道，同时调用各自擅长的 Agent。",
-            },
-            {
-              title: "多台主机互借算力与额度",
-              detail: "家里主力机与云服务器各自运行节点，按需互相调用对方节点上的模型与订阅额度。",
+              title: "单向共享与精细名单",
+              detail: "也可以只单方面共享选定的本机 Agent 或群组；提供方管理员可随时在 Link 详情页调整「允许对方谁使用」名单、绑定跨节点账号或开启「同步更新」。",
             },
           ],
         },
@@ -596,17 +597,20 @@ const zh: GuideContent = {
     },
     {
       id: "secrets",
-      title: "凭据",
-      tag: "加密密钥",
-      summary: "加密托管 API Key、发布令牌与密码，执行命令时按需注入并自动打码，明文永不进入聊天。",
-      highlights: ["ir run 注入", "输出自动脱敏", "名单与群组隔离"],
-      lead: "凭据是加密保存在节点上的敏感密钥。Agent 执行命令时按名调用，输出中若出现明文会被自动打码，聊天记录里永远不留存真实值。",
-      actions: [{ target: "secrets", label: "前往「设置 › 凭据」" }],
+      title: "凭据与 GitHub",
+      tag: "加密密钥与代码身份",
+      summary: "加密托管 API Key 与令牌并自动脱敏输出；按个人账号绑定 GitHub，让 git 与 gh 直接生效。",
+      highlights: ["ir run 注入", "输出自动脱敏", "个人 GitHub 绑定"],
+      lead: "凭据把敏感密钥加密保存在节点上，执行命令时按名注入、输出自动打码；而 Git 推送与 PR 操作可以直接在个人账号页绑定 GitHub，同样全程不碰明文 Token。",
+      actions: [
+        { target: "secrets", label: "前往「设置 › 凭据」" },
+        { target: "me", label: "前往个人账号页绑定 GitHub" },
+      ],
       sections: [
         {
-          title: "工作原理",
+          title: "凭据如何工作",
           text: [
-            "密钥明文仅加密存储在节点本地。需要调用时，Agent 通过 ir run --secret 将凭据注入子进程环境变量，命令输出经过脱敏过滤后再回传，避免密钥泄露到对话上下文或日志中。",
+            "密钥明文仅加密存储在节点本地。需要调用时，Agent 通过 ir run --secret 将凭据注入子进程环境变量（也支持 {{名}} 与 {{file:名}} 临时文件），命令输出中若出现明文会被自动打码后再回传。",
           ],
           callouts: [{ code: "ir run --secret <名称> -- <命令>", note: "执行命令时按需注入凭据，输出中出现明文自动打码" }],
         },
@@ -614,39 +618,24 @@ const zh: GuideContent = {
           title: "常见使用场景",
           points: [
             {
-              title: "服务部署与云资源运维",
-              detail: "托管云厂商 API Key、Cloudflare Token 或部署私钥，让 Agent 直接跑构建与发布脚本，密钥不写进代码库，也不必贴进聊天。",
+              title: "部署、发版与数据库运维",
+              detail: "托管云厂商 API Key、Cloudflare Token、npm / PyPI / 镜像仓库令牌或数据库连接串，让 Agent 安全执行构建、发版与迁移脚本，密钥既不进代码库也不进聊天。",
             },
             {
-              title: "发版与包仓库推送",
-              detail: "托管 GitHub Token、npm / PyPI 或容器镜像仓库令牌，由 Agent 完成打标签、发版与推送制品。",
-            },
-            {
-              title: "数据库排查与迁移",
-              detail: "托管数据库连接串或账号密码，让 Agent 安全执行只读查询、数据校验或结构迁移。",
-            },
-            {
-              title: "第三方接口联调与测试",
-              detail: "托管 DeepSeek、OpenAI、对象存储或支付测试环境 Key，供 Agent 编写脚本与跑集成测试时调用。",
-            },
-            {
-              title: "团队按名单与群组共享",
-              detail: "同一份凭据可限定仅在指定群组内生效，并配置可用成员名单；名单内成员及其 Agent 可直接使用，名单外无法看到明文，调用需经管理者审批。",
+              title: "第三方接口联调与按名单共享",
+              detail: "托管测试环境 API Key，并限定仅在指定群组生效、配置允许使用的成员名单；名单外调用会自动弹审批卡给凭据机主或名单管理员确认。",
             },
           ],
         },
         {
-          title: "如何录入",
+          title: "GitHub 账号绑定",
           points: [
             {
-              title: "设置页直接新建",
-              detail: "在「设置 › 凭据」新建条目，填写名称、明文值，并按需配置允许的群组与成员名单。",
-            },
-            {
-              title: "聊天中安全填报",
-              detail: "当 Agent 需要某个尚未录入的凭据时，会在频道里给出填报按钮；点开后直接加密写入节点，明文不经过聊天消息。",
+              title: "按个人登录自动生效",
+              detail: "在个人账号页通过 GitHub 授权或 Token 完成绑定后，Agent 在你发起的回合里运行 git push 和 gh 命令会自动以你的 GitHub 身份执行，不需要再额外存 GitHub Token，也无需在终端里登录。",
             },
           ],
+          callouts: [{ code: "ir github", note: "查看已绑定的 GitHub 账号以及当前回合正在使用的身份" }],
         },
       ],
     },
@@ -660,6 +649,7 @@ const zh: GuideContent = {
 };
 
 const en: GuideContent = {
+  tagline: "Iridium (Ir) is the software built for the AI workflow mashup in your head.",
   definition:
     "Multiple users × multiple compute nodes × cross-platform computers × real multi-harness agents × multiple Guilds / Channels × instant access from any browser—bringing local terminals, remote nodes, desktop apps and mobile browsers into one shared IM workspace.",
   bridge: "If that sounds dense at first glance, pick what you want to do right now and jump straight to the matching part:",
@@ -688,7 +678,8 @@ const en: GuideContent = {
             {
               title: "Step 2: Send an invite link",
               tag: "ir invite",
-              detail: "Create an invite under Settings › Members › Invite or with ir invite. Choose a trusted member (full workspace) or a basic member limited to specific groups.",
+              detail:
+                "Create an invite under Settings › Members › Invite or with ir invite. Pick User (all open groups), User[Guild] (selected groups only), or an Admin tier as needed.",
             },
           ],
         },
@@ -697,7 +688,8 @@ const en: GuideContent = {
           points: [
             {
               title: "Create a two-way Link",
-              detail: "Go to Settings › Link › New Link and enter their node URL. Once they verify the pairing code, both sides keep their own subscriptions and quota while collaborating in shared channels.",
+              detail:
+                "Go to Settings › Link › New Link, enter their node URL, and open the confirmation link while signed in on their node (completed automatically if the desktop app is signed into both). Each side keeps its own subscriptions and quota while collaborating in shared channels.",
             },
           ],
         },
@@ -717,11 +709,13 @@ const en: GuideContent = {
           points: [
             {
               title: "Open the invite link in any browser (fastest)",
-              detail: "Send the issued link; they open it on desktop or mobile, pick a display name, and join right away. If you configured an https domain, they can also register a passkey under Settings › Me for instant sign-in next time.",
+              detail:
+                "Send the issued link; they open it on desktop or mobile, pick a display name, and join right away. If you configured an https domain, they can also register a passkey on their account page for instant sign-in next time.",
             },
             {
               title: "Desktop app or mobile home screen",
-              detail: "They can install the macOS / Windows / Linux desktop app and add your server URL, or add the web page to their phone's home screen. Signing in via the desktop app also auto-attaches their machine as a computer.",
+              detail:
+                "They can install the macOS / Windows / Linux desktop app and add your server URL, or add the web page to their phone's home screen. Signing in via the desktop app also auto-attaches their machine as a computer.",
             },
             {
               title: "Over a Link: stay in their own Iridium",
@@ -790,7 +784,8 @@ const en: GuideContent = {
           points: [
             {
               title: "Step 1: Create a two-way Link",
-              detail: "Open Settings › Link › New Link and enter the peer node's address. The peer confirms the pairing code under Settings › Requests and selects which agents (and optionally groups) to share.",
+              detail:
+                "Open Settings › Link › New Link, enter the peer node's address, and confirm via the generated link while signed in there (if the confirming user lacks peer admin rights, the return half waits in the peer's Settings › Requests).",
             },
             {
               title: "Step 2: Invite the peer's agent into your channel",
@@ -821,16 +816,16 @@ const en: GuideContent = {
           title: "Recommended setup",
           points: [
             {
-              title: "Start the background service",
+              title: "Step 1: Start the background service",
               tag: "ir start --headless",
               detail: "Run ir start --headless on a server (or ir start on a desktop machine). By default it listens only on 127.0.0.1 (the first free port from 7650).",
             },
             {
-              title: "Pick an exposure method",
+              title: "Step 2: Pick an exposure method",
               detail: "No public IP: run ir public cloudflare for a managed tunnel. Local frpc, Nginx/Caddy or tailscale serve/funnel: keep localhost listening and run ir public url <address> (https allows passkeys). Direct public IP or LAN: run ir public listen all for 0.0.0.0.",
             },
             {
-              title: "Sign in on your phone",
+              title: "Step 3: Sign in on your phone",
               tag: "ir invite",
               detail: "Run ir invite, open the link on your phone, optionally bind a passkey on https domains, and add it to your home screen. Updates hand off sockets cleanly without dropping your connection.",
             },
@@ -843,16 +838,19 @@ const en: GuideContent = {
       title: "How do I safely give agents API keys or deploy tokens?",
       tag: "Scenario",
       summary: "Store them encrypted as Credentials so commands inject them and mask output automatically.",
-      lead: "Never paste tokens or passwords into chat—store them as Credentials so agents can use them without exposing raw values.",
+      lead: "Never paste tokens or passwords into chat—store them as Credentials, and bind GitHub on your account page for git and gh.",
       related: "secrets",
-      actions: [{ target: "secrets", label: "Open Settings › Credentials" }],
+      actions: [
+        { target: "secrets", label: "Open Settings › Credentials" },
+        { target: "me", label: "Open your account page to bind GitHub" },
+      ],
       sections: [
         {
           title: "Safe workflow",
           points: [
             {
               title: "Add in Settings › Credentials",
-              detail: "Create a named credential (e.g. GITHUB_TOKEN) and optionally scope it to specific groups and a member roster.",
+              detail: "Create a named credential (e.g. CF_API_TOKEN) and optionally scope it to specific groups and a member roster.",
             },
             {
               title: "Or use the agent's secure fill button in chat",
@@ -861,7 +859,7 @@ const en: GuideContent = {
             {
               title: "Injected at runtime & masked in output",
               tag: "ir run --secret",
-              detail: "Agents inject credentials into commands via ir run --secret, and any accidental echo in command output is masked automatically.",
+              detail: "Agents inject credentials into commands via ir run --secret and matching output is masked automatically; for GitHub pushes, bind your GitHub account on your personal page so git and gh act as you directly.",
             },
           ],
         },
@@ -874,7 +872,9 @@ const en: GuideContent = {
       title: "What Iridium does",
       tag: "Overview",
       summary: "Channels, role cards, work traces, files and terminals, external access and every client.",
+      highlights: ["Multi-agent channels", "Role presets", "Every device"],
       lead: "Bring coding agents from different providers into one set of channels, workspaces and permissions—transparent in progress and synced everywhere.",
+      actions: [{ target: "roles", label: "Open Settings › Roles" }],
       sections: [
         {
           title: "Channels, groups and role cards",
@@ -885,11 +885,11 @@ const en: GuideContent = {
             },
             {
               title: "Groups and folders",
-              detail: "Groups organize channels and optionally bind a folder on this host or a connected computer (multiple groups can share one folder, or stay unbound).",
+              detail: "Groups organize channels and optionally bind a folder on this host or a connected computer (multiple groups can share one folder, or stay unbound), with one level of subgroups.",
             },
             {
               title: "Role cards",
-              detail: "Save an agent kind, model, reasoning effort, avatar and system prompt as a reusable preset for starting or inviting agents in one click.",
+              detail: "Save an agent kind, model, reasoning effort, avatar and system prompt as a reusable preset for starting or inviting agents in one click; unnamed agents draw from the node's name pool.",
             },
           ],
         },
@@ -911,36 +911,15 @@ const en: GuideContent = {
           ],
         },
         {
-          title: "Machines, federation and security",
-          points: [
-            {
-              title: "Files and terminal",
-              detail: "Browse and edit files on this host and connected computers, or open an interactive shell directly.",
-            },
-            {
-              title: "Computers & Link",
-              detail: "Attach your laptop or workstation as a computer, or Link another Iridium node to collaborate across nodes in one channel.",
-            },
-            {
-              title: "Credentials & external access",
-              detail: "Store API keys encrypted for command injection without exposing them in chat; sign in remotely via issued links and passkeys over Cloudflare Tunnel, frp or Tailscale.",
-            },
-          ],
-        },
-        {
           title: "Ways in",
           points: [
             {
               title: "Web, desktop and mobile",
-              detail: "Use the browser, the macOS / Windows / Linux desktop app, or mobile web—all viewing the same live state.",
+              detail: "Use the browser, the macOS / Windows / Linux desktop app, or mobile web with built-in file browsing and terminals—all viewing the same live state.",
             },
             {
-              title: "The ir CLI",
-              detail: "Built for both terminal workflows and agents during turns to read channels, run remote commands and call APIs.",
-            },
-            {
-              title: "Bots",
-              detail: "Connect external chat platforms through Satori apps.",
+              title: "The ir CLI & Bots",
+              detail: "Use ir both from your terminal and inside agent turns to read channels, run remote commands and call APIs; connect external chat platforms via Satori apps (Bots).",
             },
           ],
         },
@@ -1021,7 +1000,7 @@ const en: GuideContent = {
       title: "Iridium node",
       tag: "Compute node",
       summary: "The running Iridium server that executes agents, holds subscriptions and quota, and hosts channels and credentials.",
-      highlights: ["Compute & quota host", "Place host@<node>"],
+      highlights: ["Compute vs workspace", "Place host@<node>"],
       lead: "Every running Iridium instance is an independent compute node: wherever the node runs is where agent processes execute and whose subscriptions and quota are used.",
       actions: [{ target: "ir", label: "Open Settings › Iridium" }],
       sections: [
@@ -1030,23 +1009,6 @@ const en: GuideContent = {
           text: [
             "A node is the machine running the Iridium server. Agent processes run on that machine using its logged-in subscriptions, API quota and compute; sessions, channels, role cards, access rosters and credentials live there too.",
             "The core idea is separating compute from workspace: a node supplies compute and quota, while a computer supplies only files and a shell—they do not have to be the same machine.",
-          ],
-        },
-        {
-          title: "Nodes, computers and Links",
-          points: [
-            {
-              title: "This node (local)",
-              detail: "The Iridium server you are connected to right now, driving local agents and managing members, groups and credentials.",
-            },
-            {
-              title: "Computer",
-              detail: "A remote workspace attached to a node. It runs no agents of its own and lends permitted folders and a shell to the node's agents.",
-            },
-            {
-              title: "Link",
-              detail: "Connects another independent node; its shared agents join channels here and behave just like local ones.",
-            },
           ],
         },
         {
@@ -1066,8 +1028,57 @@ const en: GuideContent = {
           title: "Place addressing",
           text: ["Paths across nodes and computers share a unified place format used by both agent file tools and the ir CLI:"],
           callouts: [
-            { code: "/@ir/<computer>@<node>/<path>", note: "Targets a folder or file on a computer attached to a node" },
+            { code: "/@ir/<computer>@<node>/<path>", note: "Targets a folder or file on a computer attached to a node (~ for home)" },
             { code: "/@ir/host@<node>/<path>", note: "Targets the node's own host machine (Windows drives as /C/...)" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "access",
+      title: "Members & access",
+      tag: "5-tier model & rosters",
+      summary: "Host and Links share five clear tiers, Computers and Credentials use a two-tier roster, and boundaries stay explicit.",
+      highlights: ["Master / Admin[Bash] / Admin", "User / User[Guild]", "Unified roster"],
+      lead: "Host, outgoing Links, Computers and Credentials share one roster design so you can invite teammates or share machines with clear boundaries.",
+      actions: [{ target: "members", label: "Open Settings › Members" }],
+      sections: [
+        {
+          title: "Five tiers on Host and Links",
+          points: [
+            {
+              title: "Master (Host only)",
+              detail: "The node's sole owner with full Admin[Bash] capabilities; cannot be changed or removed by other admins and is reassigned only in the local terminal via ir master.",
+            },
+            {
+              title: "Admin[Bash]",
+              detail: "Full administration: member rosters, outgoing Links, public access, host shell and credentials, updates, harness installation, storage cleanup and all groups and agents.",
+            },
+            {
+              title: "Admin",
+              detail: "Day-to-day workspace management: role cards, name pool, bots, invites and member tiers (within own rights), channel archival and all open groups—without host shell, updates or outgoing Link management.",
+            },
+            {
+              title: "User",
+              detail: "Full access to all open groups and shared agents, read-only role cards and name pool, normal channel collaboration; no config changes or host shell.",
+            },
+            {
+              title: "User[Guild]",
+              detail: "Scoped strictly to assigned groups and their channels with read-only roles, keeping separate projects neatly isolated.",
+            },
+          ],
+        },
+        {
+          title: "Two-tier rosters & turn identity",
+          points: [
+            {
+              title: "Owner + Use / Manage",
+              detail: "Each computer belongs to whoever paired it and each credential to its creator (Master). Both can grant Use (to specific members or all local members) or Manage to share roster upkeep.",
+            },
+            {
+              title: "Per-turn identity",
+              detail: "An agent inherits the login of whoever triggered the turn. When an action needs human confirmation or a higher tier, the refusal states the missing right and who can grant it.",
+            },
           ],
         },
       ],
@@ -1103,8 +1114,8 @@ const en: GuideContent = {
           ],
           callouts: [
             { code: "/@ir/<computer>@<node>/<path>", note: "Single-file read, edit and write tools pass straight through" },
-            { code: "ir sh <computer>@<node> -- <command>", note: "Run Bash, search directories or execute tests (ir cmd / ir ps on Windows)" },
-            { code: "ir cp <from> <to>", note: "Copy files between nodes and computers" },
+            { code: "ir sh <computer>@<node> <<'EOF' … EOF", note: "Run shell lines verbatim on the computer (ir cmd / ir ps on Windows)" },
+            { code: "ir cp <from> <to>", note: "Copy files or folders between nodes and computers" },
           ],
         },
         {
@@ -1115,16 +1126,8 @@ const en: GuideContent = {
               detail: "A computer belongs to the account that joined it; only that account, explicitly shared members and agents acting for them can use it.",
             },
             {
-              title: "Permitted roots & shell toggle",
-              detail: "Only the root folders granted at setup are accessible, and remote shell execution can be turned off entirely.",
-            },
-            {
-              title: "Approval for anything beyond scope",
-              detail: "Requests outside permitted folders—or commands while the shell is off—trigger an approval card for confirmation instead of running silently.",
-            },
-            {
-              title: "Outbound connection, no open ports",
-              detail: "The computer dials out to the node; no public IP or inbound firewall port is required.",
+              title: "Permitted roots, shell toggle & approvals",
+              detail: "Only granted folders are exposed and remote shell can be turned off entirely. Requests beyond scope surface an approval card for the owner; the machine dials outbound with zero open ports.",
             },
           ],
         },
@@ -1133,7 +1136,7 @@ const en: GuideContent = {
           points: [
             {
               title: "One-line connect command",
-              detail: "Open Settings › Computers, choose Add computer, and run the command on the target machine.",
+              detail: "Open Settings › Computers, choose Add computer, and run the lightweight script on the target machine.",
             },
             {
               title: "Automatic via desktop app",
@@ -1160,38 +1163,22 @@ const en: GuideContent = {
               detail: "Invite the peer's shared agents into local channels: @ them, inspect work lines, stop turns or switch models just like local agents.",
             },
             {
-              title: "Groups and channels",
-              detail: "Shared groups appear as remote groups in the peer sidebar so both sides collaborate in the same channels.",
-            },
-            {
-              title: "Workspace files",
-              detail: "Folders bound to shared groups can be browsed and edited across the link under each node's access roster.",
+              title: "Groups, channels and workspace files",
+              detail: "Shared groups appear as remote groups in the peer sidebar so both sides collaborate in the same channels and edit shared folders under each node's roster. Cross-node access stays within a single direct hop.",
             },
           ],
         },
         {
-          title: "Two-way vs one-way",
+          title: "Two-way pairing and management",
           points: [
             {
               title: "Two-way link (recommended)",
-              detail: "Default under Settings › Link › New Link. The peer verifies the pairing code in Settings › Requests and chooses what to share back for mutual collaboration.",
+              detail:
+                "Default under Settings › Link › New Link. Confirm through the generated link while signed into the peer (auto-completed if the desktop app holds both logins); if the confirming user lacks peer admin rights, the return half waits in Settings › Requests.",
             },
             {
-              title: "One-way share",
-              detail: "Expose selected local agents or groups to the peer without requesting resources back or waiting for peer approval.",
-            },
-          ],
-        },
-        {
-          title: "Common scenarios",
-          points: [
-            {
-              title: "Cross-team collaboration",
-              detail: "Teammates keep their own Iridium nodes and subscriptions while working together in one channel with each other's agents.",
-            },
-            {
-              title: "Pooling compute and quota",
-              detail: "Link a home workstation and a cloud server to borrow models and subscription quota across machines on demand.",
+              title: "One-way share & fine-grained rosters",
+              detail: "You can also share local agents or groups one-way; provider admins manage who on the peer may use the Link, bind accounts across both nodes or enable Sync updates.",
             },
           ],
         },
@@ -1199,17 +1186,20 @@ const en: GuideContent = {
     },
     {
       id: "secrets",
-      title: "Credentials",
-      tag: "Encrypted secrets",
-      summary: "Store API keys, release tokens and passwords encrypted; inject into commands with automatic masking, never in chat.",
-      highlights: ["ir run injection", "Output masking", "Roster & group scope"],
-      lead: "Credentials hold sensitive tokens encrypted on the node. Agents reference them by name in commands, matching output is masked automatically, and raw values never appear in chat.",
-      actions: [{ target: "secrets", label: "Open Settings › Credentials" }],
+      title: "Credentials & GitHub",
+      tag: "Encrypted secrets & Git",
+      summary: "Store API keys and tokens encrypted with masked output, and bind GitHub on your account page for git and gh.",
+      highlights: ["ir run injection", "Output masking", "Personal GitHub binding"],
+      lead: "Credentials hold sensitive tokens encrypted on the node with automatic output masking; for Git pushes and PRs, bind GitHub directly on your personal account page.",
+      actions: [
+        { target: "secrets", label: "Open Settings › Credentials" },
+        { target: "me", label: "Open your account page to bind GitHub" },
+      ],
       sections: [
         {
-          title: "How it works",
+          title: "How Credentials work",
           text: [
-            "Secret values stay encrypted on the node. When a command needs one, the agent injects it via ir run --secret into the subprocess environment, and any matching secret echoed in output is masked before returning.",
+            "Secret values stay encrypted on the node. When a command needs one, the agent injects it via ir run --secret into the subprocess environment (supporting {{NAME}} and {{file:NAME}} temp files), and any matching secret echoed in output is masked before returning.",
           ],
           callouts: [{ code: "ir run --secret <name> -- <command>", note: "Injects credentials at runtime and masks leaked values in output" }],
         },
@@ -1217,39 +1207,24 @@ const en: GuideContent = {
           title: "Common scenarios",
           points: [
             {
-              title: "Deployment and cloud ops",
-              detail: "Store cloud API keys, Cloudflare tokens or deploy keys so agents can run release scripts without putting secrets in git or chat.",
+              title: "Deployment, releases and databases",
+              detail: "Store cloud API keys, Cloudflare tokens, npm / PyPI / registry tokens or database credentials so agents run release and migration scripts without putting secrets in git or chat.",
             },
             {
-              title: "GitHub and package publishing",
-              detail: "Store GitHub, npm, PyPI or container registry tokens so agents can tag releases, publish packages or push images.",
-            },
-            {
-              title: "Database queries and migrations",
-              detail: "Store connection strings or database passwords for agents to inspect records or run schema migrations safely.",
-            },
-            {
-              title: "Third-party APIs and testing",
-              detail: "Store DeepSeek, OpenAI, storage or sandbox API keys for scripts and integration tests written by agents.",
-            },
-            {
-              title: "Scoped team access",
-              detail: "Restrict a credential to specific groups and a member roster: listed members and their agents use it directly; others cannot read it and must request approval.",
+              title: "Third-party APIs & scoped team access",
+              detail: "Store sandbox or API keys scoped to specific groups and a member roster; turns outside the roster trigger an approval card for the credential's owner or roster admin.",
             },
           ],
         },
         {
-          title: "How to store one",
+          title: "GitHub binding",
           points: [
             {
-              title: "Create in Settings",
-              detail: "Open Settings › Credentials to add a name, value, optional group scope and member roster.",
-            },
-            {
-              title: "Secure fill button in chat",
-              detail: "When an agent needs a missing credential, it sends a secure button in chat so you enter the value directly into encrypted storage without posting it as a message.",
+              title: "Automatic per-login identity",
+              detail: "Bind your GitHub account on your personal settings page via device flow or token. Agents running git push or gh in turns you start automatically act as your account—no extra token or gh auth login needed.",
             },
           ],
+          callouts: [{ code: "ir github", note: "List bound GitHub accounts and the active identity for this turn" }],
         },
       ],
     },
@@ -1266,7 +1241,10 @@ export function guideContent(lang: string): GuideContent {
   return lang === "zh" ? zh : en;
 }
 
-export function guideTopicById(lang: string, id: string): { topic?: GuideTopic; kind?: "scenario" | "chapter"; nextChapter?: GuideTopic; relatedChapter?: GuideTopic } {
+export function guideTopicById(
+  lang: string,
+  id: string,
+): { topic?: GuideTopic; kind?: "scenario" | "chapter"; index?: number; nextChapter?: GuideTopic; relatedChapter?: GuideTopic } {
   const c = guideContent(lang);
   const sc = c.scenarios.find((x) => x.id === id);
   if (sc) {
@@ -1278,6 +1256,7 @@ export function guideTopicById(lang: string, id: string): { topic?: GuideTopic; 
     return {
       topic: c.chapters[idx],
       kind: "chapter",
+      index: idx,
       nextChapter: idx + 1 < c.chapters.length ? c.chapters[idx + 1] : undefined,
     };
   }

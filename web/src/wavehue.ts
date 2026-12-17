@@ -7,9 +7,6 @@ const ROUND = [...HUES, ...HUES.slice(1, -1).reverse()];
 const HOLD = 16, MOVE = 7;
 export const WAVE_CYCLE_SEC = (HOLD + MOVE) * ROUND.length;
 
-/** Random starting phase per page load so initial tint is evenly spread across the palette. */
-const START_OFFSET_SEC = Math.random() * WAVE_CYCLE_SEC;
-
 /** The line's hue at time t (s): held a while, drifting slowly (a tenth of the way), then going
  *  over a little quicker to the next, eased in and out. Hues past 360 are turned round by oklch. */
 export function waveHue(t: number): number {
@@ -19,8 +16,8 @@ export function waveHue(t: number): number {
   return a + (b - a) * (0.1 * u + 0.9 * e);
 }
 
-/** Current live wave hue (degrees) using this page load's random phase offset. */
-export const liveWaveHue = (nowMs = Date.now(), offsetSec = START_OFFSET_SEC): number => waveHue(nowMs / 1000 + offsetSec);
+/** Wall-clock phase (offset 0) so every web surface stays locked to the desktop rail's waveHue(now). */
+export const liveWaveHue = (nowMs = Date.now(), offsetSec = 0): number => waveHue(nowMs / 1000 + offsetSec);
 
 // Keep the same phase across surfaces, but never invalidate inherited styles
 // across the entire document. Desktop chats have no wave surface or timer.

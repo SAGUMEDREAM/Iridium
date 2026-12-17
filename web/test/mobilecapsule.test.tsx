@@ -526,7 +526,7 @@ describe("MobileCapsule States A, B, and C", () => {
 
     const keys = [...rail.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
     expect(keys).toEqual(["inbox", "term", "settings", "quota", "search", "files", "game", "version", "guide"]);
-    expect(cap.querySelector<HTMLElement>("[data-dock-key='sheet']")?.className).toContain("var(--wave-deep)");
+    expect(cap.querySelector<HTMLElement>("[data-dock-key='sheet']")?.className).toContain("g-tint-grad");
     expect(cap.querySelector("[data-dock-seam]")).not.toBeNull();
 
     act(() => rail.querySelector<HTMLButtonElement>("[data-dock-key='search']")!.click());
@@ -566,7 +566,7 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(rail.querySelector("[data-dock-key='sheet']")).toBeNull();
     const pinnedSettings = cap.querySelector<HTMLButtonElement>("[data-dock-key='settings']")!;
     expect(pinnedSettings).not.toBeNull();
-    expect(pinnedSettings.className).toContain("var(--wave-deep)");
+    expect(pinnedSettings.className).toContain("g-tint-grad");
     expect(cap.querySelector("[data-dock-seam]")).not.toBeNull();
 
     const keys = [...rail.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));

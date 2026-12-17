@@ -16,11 +16,50 @@ import (
 //go:embed api.txt
 var API string
 
-// Guide is the unified concepts and conventions reference for humans and AI agents
-// (ir api help guide), matching Settings › Guide on the web.
+// Guide is the unified concepts and conventions reference for AI agents
+// (ir api help guide [topic]), aligned with Settings › Guide on the web.
 //
 //go:embed guide.md
 var Guide string
+
+// GuideSection returns the full Guide when words is empty, or the matching "## " sections when
+// filtered by topic/keywords (preferring heading matches over body matches).
+func GuideSection(words []string) string {
+	if len(words) == 0 {
+		return Guide
+	}
+	parts := strings.Split("\n"+strings.TrimSpace(Guide), "\n## ")
+	var heads, headHit, bodyHit []string
+	for _, p := range parts[1:] {
+		sec := "## " + strings.TrimSpace(p) + "\n"
+		first, _, _ := strings.Cut(p, "\n")
+		heads = append(heads, strings.TrimSpace(first))
+		lh := strings.ToLower(first)
+		ls := strings.ToLower(sec)
+		allInHead, allInBody := true, true
+		for _, w := range words {
+			lw := strings.ToLower(w)
+			if !strings.Contains(lh, lw) {
+				allInHead = false
+			}
+			if !strings.Contains(ls, lw) {
+				allInBody = false
+			}
+		}
+		if allInHead {
+			headHit = append(headHit, sec)
+		} else if allInBody {
+			bodyHit = append(bodyHit, sec)
+		}
+	}
+	if len(headHit) > 0 {
+		return strings.Join(headHit, "\n")
+	}
+	if len(bodyHit) > 0 {
+		return strings.Join(bodyHit, "\n")
+	}
+	return "no guide section matches " + strings.Join(words, " ") + "; sections: " + strings.Join(heads, " | ") + "\n"
+}
 
 // Usage is how ir api is written, what it shows, how --wait waits: the head of ir api help.
 const Usage = `ir api [METHOD] <path|satori.method> [k=v | k:=json | k@=file | k==query]... [@file|@-] [--pick a,b] [--grep word] [--all] [--clip N] [--json] [--wait]
@@ -49,7 +88,7 @@ func Layers() string {
 		ts = append(ts, fmt.Sprintf("%s %d", h, n))
 	}
 	return `ir api help, a layer at a time: read only what the next call needs.
-  ir api help guide: unified concepts guide (node, computer, Link, credentials, addressing) for humans and AI.
+  ir api help guide [topic]: Iridium concepts, access tiers, UI paths, CLI/API & scenario matrix (workspace, access, node, setup, computer, link, secrets, scenarios).
   ir api help <route>[, <route>…] (message.list, sessions/<id>, GET internal/self; METHOD and internal/ may be left out): its line and notes; ` + More + ` on a line in a list: notes on its fields, read them before its first call.
   ir api help <topic>: its routes, a line each; ir api help <words>: the routes and notes they are in; ir api help all: every route.
   Topics: guide, ` + strings.Join(ts, ", ") + `.
@@ -312,8 +351,8 @@ func find(words []string) string {
 		return Overview()
 	case len(words) == 1 && words[0] == "all":
 		return all()
-	case len(words) == 1 && strings.EqualFold(words[0], "guide"):
-		return Guide
+	case len(words) >= 1 && strings.EqualFold(words[0], "guide"):
+		return GuideSection(words[1:])
 	}
 	if r := route(words); r != "" {
 		return r

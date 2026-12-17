@@ -4,8 +4,10 @@ import { Popover } from "@base-ui/react/popover";
 import {
   ArrowRight,
   BookOpen,
+  Check,
   ChevronRight,
   CircleAlert,
+  Copy,
   Globe,
   KeyRound,
   Link2,
@@ -13,6 +15,7 @@ import {
   Network,
   Server,
   Share2,
+  ShieldCheck,
   Smartphone,
   Terminal,
   type LucideIcon,
@@ -21,33 +24,53 @@ import { useState, type ReactNode } from "react";
 import { guideContent, guideTopicById, type GuideActionTarget, type GuideTopic, type GuideTopicId } from "./guidetopics";
 import { t, useLang } from "./i18n";
 import { Block, Field, KEY } from "./rows";
-import { cn, PopoverPortal } from "./ui";
+import { toast } from "./toast";
+import { cn, IrMark, PopoverPortal } from "./ui";
 
-const TOPIC_VISUAL: Record<GuideTopicId, { icon: LucideIcon; color: string }> = {
-  home: { icon: BookOpen, color: "oklch(0.66 0.1 165)" },
-  setup: { icon: Terminal, color: "oklch(0.66 0.12 65)" },
-  node: { icon: Server, color: "oklch(0.66 0.06 255)" },
-  computer: { icon: Monitor, color: "oklch(0.66 0.12 205)" },
-  link: { icon: Link2, color: "oklch(0.66 0.12 230)" },
-  secrets: { icon: KeyRound, color: "oklch(0.66 0.09 115)" },
-  "q-share": { icon: Share2, color: "oklch(0.66 0.12 150)" },
-  "q-where": { icon: Smartphone, color: "oklch(0.66 0.11 220)" },
-  "q-computer": { icon: Monitor, color: "oklch(0.66 0.12 205)" },
-  "q-multiagent": { icon: Network, color: "oklch(0.66 0.12 275)" },
-  "q-remote": { icon: Globe, color: "oklch(0.66 0.12 65)" },
-  "q-secrets": { icon: KeyRound, color: "oklch(0.66 0.09 115)" },
+const TOPIC_ICON: Record<GuideTopicId, LucideIcon> = {
+  home: BookOpen,
+  setup: Terminal,
+  node: Server,
+  access: ShieldCheck,
+  computer: Monitor,
+  link: Link2,
+  secrets: KeyRound,
+  "q-share": Share2,
+  "q-where": Smartphone,
+  "q-computer": Monitor,
+  "q-multiagent": Network,
+  "q-remote": Globe,
+  "q-secrets": KeyRound,
 };
 
 export type GuideAccess = {
+  me?: boolean;
   ir?: boolean;
+  roles?: boolean;
   computers?: boolean;
   createLink?: boolean;
   secrets?: boolean;
   members?: boolean;
 };
 
+/** Formats the "何为 Iridium" definition verbatim while visually softening the × separators for readability. */
+function DefinitionText({ text }: { text: string }) {
+  const parts = text.split(" × ");
+  if (parts.length <= 1) return <>{text}</>;
+  return (
+    <>
+      {parts.map((part, i) => (
+        <span key={i}>
+          {i > 0 && <span className="mx-1 font-normal text-ink-4">×</span>}
+          {part}
+        </span>
+      ))}
+    </>
+  );
+}
+
 /** Classic circle-exclamation concept hint: opens on hover or click (desktop & touch), shows a
- *  concise formal definition, and optionally links straight to Settings › Guide. */
+ *  concise formal definition, and optionally jumps straight to its Settings › Guide chapter. */
 export function ConceptHint({
   title,
   body,
@@ -107,91 +130,121 @@ export function ConceptHint({
   );
 }
 
-/** A quick scenario question row under 何为 Iridium: pure paper at rest, lifted on hover. */
-function ScenarioRow({ topic, onOpen }: { topic: GuideTopic; onOpen: () => void }) {
-  const { icon: Icon, color } = TOPIC_VISUAL[topic.id];
+/** Quiet typography-first scenario entry under 何为 Iridium: pure paper at rest, lifted on hover. */
+function ScenarioItem({ topic, onOpen }: { topic: GuideTopic; onOpen: () => void }) {
   return (
     <button
       type="button"
       onClick={onOpen}
-      className="g-press relative flex w-full min-w-0 items-start gap-3 rounded-md px-2.5 py-2 text-left hover:g-picked-row"
+      className="group g-press relative flex min-w-0 items-start gap-2.5 rounded-lg px-2.5 py-2.5 text-left hover:g-picked"
     >
-      <span className="mt-0.5 grid size-5 shrink-0 place-items-center">
-        <Icon size={15} aria-hidden style={{ color }} />
-      </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-sm font-medium leading-5 text-ink">{topic.title}</span>
-        <span className="text-xs leading-5 text-ink-3">{topic.summary}</span>
+        <span className="text-[13.5px] font-medium leading-5 text-ink">{topic.title}</span>
+        <span className="text-xs leading-[18px] text-ink-3">{topic.summary}</span>
       </span>
-      <ChevronRight size={15} aria-hidden className="mt-0.5 shrink-0 text-ink-4" />
+      <ChevronRight
+        size={14}
+        aria-hidden
+        className="mt-0.5 shrink-0 text-ink-4 transition-transform duration-(--dur-2) ease-(--ease-out) group-hover:translate-x-0.5 group-hover:text-ink-2"
+      />
     </button>
   );
 }
 
-/** A handbook chapter row: pure paper at rest, lifted via g-picked-row on hover, with a color-matched
- *  line icon, role tag, concise summary, and optional capability highlights. */
+/** Clean native handbook chapter row: monochrome line icon, title, concise summary, no decorative clutter. */
 function TopicRow({ topic, onOpen }: { topic: GuideTopic; onOpen: () => void }) {
-  const { icon: Icon, color } = TOPIC_VISUAL[topic.id];
+  const Icon = TOPIC_ICON[topic.id];
   return (
     <button
       type="button"
       onClick={onOpen}
-      className="g-press relative flex w-full min-w-0 items-start gap-3 rounded-md px-2.5 py-2.5 text-left hover:g-picked-row"
+      className="group g-press relative flex w-full min-w-0 items-start gap-3 rounded-md px-2.5 py-2.5 text-left hover:g-picked-row"
     >
-      <span className="mt-0.5 grid size-5 shrink-0 place-items-center">
-        <Icon size={16} aria-hidden style={{ color }} />
+      <Icon
+        size={15}
+        aria-hidden
+        className="mt-[3px] shrink-0 text-ink-3 transition-colors group-hover:g-tint-accent"
+      />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-sm font-medium leading-5 text-ink">{topic.title}</span>
+        <span className="text-xs leading-[18px] text-ink-3">{topic.summary}</span>
       </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="flex flex-wrap items-center gap-1.5">
-          <span className="text-sm font-medium text-ink">{topic.title}</span>
-          <span className="g-tag rounded-sm px-1.5 text-[11px] leading-4.5 text-ink-3">{topic.tag}</span>
-        </span>
-        <span className="text-xs leading-5 text-ink-2">{topic.summary}</span>
-        {topic.highlights && topic.highlights.length > 0 && (
-          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-ink-3">
-            {topic.highlights.map((h, i) => (
-              <span key={h} className="inline-flex items-center gap-1.5">
-                {i > 0 && <span aria-hidden className="text-ink-4">·</span>}
-                <span>{h}</span>
-              </span>
-            ))}
-          </span>
-        )}
-      </span>
-      <ChevronRight size={15} aria-hidden className="mt-1 shrink-0 text-ink-4" />
+      <ChevronRight
+        size={15}
+        aria-hidden
+        className="mt-1 shrink-0 text-ink-4 transition-transform duration-(--dur-2) ease-(--ease-out) group-hover:translate-x-0.5 group-hover:text-ink-2"
+      />
     </button>
+  );
+}
+
+/** Copyable command / place path strip aligned with the universal gradient accent. */
+function CalloutRow({ code, note }: { code: string; note: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void navigator.clipboard?.writeText(code).then(() => {
+      setCopied(true);
+      toast(t("msg.copied"));
+      setTimeout(() => setCopied(false), 1600);
+    });
+  };
+  return (
+    <div
+      className="group flex items-start gap-2.5 rounded-lg py-2 pr-2 pl-3 transition-colors hover:bg-fill/45"
+      style={{ boxShadow: "inset 2px 0 0 color-mix(in oklch, var(--wave-deep) 55%, var(--edge))" }}
+    >
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <code className="font-mono text-[12.5px] leading-5 break-all text-ink">{code}</code>
+        <span className="text-xs leading-[18px] text-ink-3">{note}</span>
+      </div>
+      <button
+        type="button"
+        onClick={copy}
+        aria-label={copied ? t("msg.copied") : t("msg.copy")}
+        className="g-press mt-0.5 grid size-6 shrink-0 place-items-center rounded-md text-ink-4 opacity-70 transition-opacity hover:g-picked hover:text-ink hover:opacity-100 group-hover:opacity-100"
+      >
+        {copied ? <Check size={13} className="text-ok" aria-hidden /> : <Copy size={13} aria-hidden />}
+      </button>
+    </div>
   );
 }
 
 function canOpenTarget(target: GuideActionTarget, access?: GuideAccess): boolean {
   if (!access) return false;
+  if (target === "me") return !!access.me;
   if (target === "ir") return !!access.ir;
+  if (target === "roles") return !!access.roles;
   if (target === "computers") return !!access.computers;
   if (target === "new:link") return !!access.createLink;
   if (target === "members") return !!access.members;
   return !!access.secrets;
 }
 
-/** Settings › 导览 (kumo #318, #336, #361, #394, #396, #398): handbook homepage opening with
- *  "何为 Iridium" and scenario-based entry questions, followed by full chapters and quick compare. */
+/** Detects numbered step titles ("第一步：...", "Step 1: ...") to render a clean step flow. */
+function isStepTitle(title: string): boolean {
+  return /^(第[一二三四五六七八九十]+步|Step\s+\d+)/i.test(title);
+}
+
+/** Settings › 导览: handbook homepage with synced universal-gradient "何为 Iridium" hero,
+ *  quiet typography-first scenarios, native monochrome handbook rows, and clean comparison. */
 export function GuidePage({
   Head,
   onOpen,
   onJump,
   access,
 }: {
-  Head: (p: { name: ReactNode; figures?: ReactNode; keys?: ReactNode }) => ReactNode;
+  Head: (p: { name: ReactNode; figures?: ReactNode; keys?: ReactNode; icon?: ReactNode }) => ReactNode;
   onOpen: (x: string) => void;
   onJump?: (tab: string) => void;
   access?: GuideAccess;
 }) {
   const lang = useLang();
   const content = guideContent(lang);
-  const allShortcuts: { target: GuideActionTarget; label: string; icon: LucideIcon; color: string }[] = [
-    { target: "ir", label: t("guide.goPublic"), icon: Server, color: TOPIC_VISUAL.node.color },
-    { target: "computers", label: t("guide.goComputers"), icon: Monitor, color: TOPIC_VISUAL.computer.color },
-    { target: "new:link", label: t("guide.goNewLink"), icon: Link2, color: TOPIC_VISUAL.link.color },
-    { target: "secrets", label: t("guide.goSecrets"), icon: KeyRound, color: TOPIC_VISUAL.secrets.color },
+  const allShortcuts: { target: GuideActionTarget; label: string; icon: LucideIcon }[] = [
+    { target: "ir", label: t("guide.goPublic"), icon: Server },
+    { target: "computers", label: t("guide.goComputers"), icon: Monitor },
+    { target: "new:link", label: t("guide.goNewLink"), icon: Link2 },
+    { target: "secrets", label: t("guide.goSecrets"), icon: KeyRound },
   ];
   const shortcuts = allShortcuts.filter((s) => canOpenTarget(s.target, access));
 
@@ -199,33 +252,52 @@ export function GuidePage({
     <div className="flex flex-1 flex-col">
       <Head name={t("guide.title")} />
 
-      <Block title={t("guide.secWhat")}>
-        <div className="mx-2.5 mt-0.5 mb-2.5 pl-3 shadow-[inset_2px_0_0_var(--edge)] select-text">
-          <p className="m-0 text-sm leading-6 text-ink">{content.definition}</p>
+      <Block>
+        <div className="guide-hero-wash relative mx-1 mt-1 mb-3.5 overflow-hidden rounded-xl px-4 py-3.5 select-text">
+          <div className="mb-2 flex items-center gap-2">
+            <IrMark size={17} className="shrink-0 text-ink" />
+            <span className="text-[14px] font-semibold tracking-[-0.01em] text-ink">{t("guide.secWhat")}</span>
+          </div>
+          <p className="m-0 mb-2 text-[15px] font-semibold leading-6 text-ink">{content.tagline}</p>
+          <p className="m-0 text-[13.5px] leading-6 text-ink-2">
+            <DefinitionText text={content.definition} />
+          </p>
         </div>
+
         <p className="m-0 px-2.5 pb-1.5 text-xs leading-5 text-ink-3 select-text">{content.bridge}</p>
-        {content.scenarios.map((sc) => (
-          <ScenarioRow key={sc.id} topic={sc} onOpen={() => onOpen("g:" + sc.id)} />
-        ))}
+
+        <div className="grid grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-2">
+          {content.scenarios.map((sc) => (
+            <ScenarioItem key={sc.id} topic={sc} onOpen={() => onOpen("g:" + sc.id)} />
+          ))}
+        </div>
       </Block>
 
       <Block title={t("guide.secHandbook")}>
-        {content.chapters.map((topic) => (
-          <TopicRow key={topic.id} topic={topic} onOpen={() => onOpen("g:" + topic.id)} />
-        ))}
+        <div className="flex flex-col">
+          {content.chapters.map((topic) => (
+            <TopicRow key={topic.id} topic={topic} onOpen={() => onOpen("g:" + topic.id)} />
+          ))}
+        </div>
       </Block>
 
       <Block title={t("guide.secChoose")}>
-        <div className="flex flex-col px-2.5 pt-1 pb-1.5 select-text">
-          <div className="grid grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-x-3 border-b border-edge pb-1.5 text-xs font-medium">
+        <div className="flex flex-col px-2.5 pt-1.5 pb-1.5 select-text">
+          <div className="grid grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-3 border-b border-edge pb-2 text-xs font-semibold">
             <span className="text-ink-3">{t("guide.dim")}</span>
-            <span className="text-ink">{t("guide.colComputer")}</span>
-            <span className="text-ink">{t("guide.colLink")}</span>
+            <span className="inline-flex items-center gap-1.5 text-ink">
+              <Monitor size={13} aria-hidden className="text-ink-3" />
+              <span>{t("guide.colComputer")}</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-ink">
+              <Link2 size={13} aria-hidden className="text-ink-3" />
+              <span>{t("guide.colLink")}</span>
+            </span>
           </div>
           {content.compare.map((row) => (
             <div
               key={row.dim}
-              className="grid grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-x-3 border-b border-edge/50 py-2 text-xs leading-5 last:border-b-0"
+              className="grid grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-x-3 border-b border-edge/50 py-2.5 text-xs leading-5 last:border-b-0"
             >
               <span className="font-medium text-ink-3">{row.dim}</span>
               <span className="text-ink-2">{row.computer}</span>
@@ -234,12 +306,12 @@ export function GuidePage({
           ))}
         </div>
         {onJump && shortcuts.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1 px-1 pt-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 px-1.5 pt-2">
             {shortcuts.map((s) => {
               const Icon = s.icon;
               return (
                 <button key={s.target} type="button" onClick={() => onJump(s.target)} className={cn(KEY, "px-2.5 text-xs text-ink-2 hover:text-ink")}>
-                  <Icon size={14} aria-hidden style={{ color: s.color }} />
+                  <Icon size={13} aria-hidden className="text-ink-3" />
                   <span>{s.label}</span>
                 </button>
               );
@@ -251,8 +323,8 @@ export function GuidePage({
   );
 }
 
-/** A handbook chapter or scenario page (g:<id>): lead summary, structured sections with titled
- *  points and hairline command/path callouts, direct settings shortcuts, and related/next links. */
+/** A handbook chapter or scenario page (g:<id>): synced universal-gradient lead card, numbered
+ *  step flows or quiet points, copyable command callouts, direct shortcuts, and related/next links. */
 export function GuideTopicPage({
   id,
   Head,
@@ -261,8 +333,8 @@ export function GuideTopicPage({
   access,
 }: {
   id: string;
-  Head: (p: { name: ReactNode; figures?: ReactNode; keys?: ReactNode }) => ReactNode;
-  onTopic?: (nextId: string) => void;
+  Head: (p: { name: ReactNode; figures?: ReactNode; keys?: ReactNode; icon?: ReactNode }) => ReactNode;
+  onTopic?: (nextId: GuideTopicId) => void;
   onJump?: (tab: string) => void;
   access?: GuideAccess;
 }) {
@@ -270,50 +342,65 @@ export function GuideTopicPage({
   const { topic, nextChapter, relatedChapter } = guideTopicById(lang, id);
   if (!topic) return null;
 
+  const Icon = TOPIC_ICON[topic.id];
   const visibleActions = onJump ? (topic.actions ?? []).filter((a) => canOpenTarget(a.target, access)) : [];
   const follow = nextChapter ?? relatedChapter;
   const followLabel = nextChapter ? t("guide.nextChapter") : t("guide.relatedChapter");
 
   return (
     <div className="flex flex-1 flex-col">
-      <Head name={topic.title} figures={topic.tag} />
+      <Head name={topic.title} figures={topic.tag} icon={<Icon size={17} aria-hidden />} />
 
-      <p className="m-0 px-2.5 pt-0.5 pb-2.5 text-sm leading-6 text-ink select-text">{topic.lead}</p>
+      <div className="guide-hero-wash mx-1 mt-0.5 mb-2 rounded-xl px-4 py-3 select-text">
+        <p className="m-0 text-sm leading-6 text-ink">{topic.lead}</p>
+      </div>
 
-      {topic.sections.map((sec) => (
-        <Block key={sec.title} title={sec.title}>
-          <div className="flex flex-col gap-3 px-2.5 py-1 select-text">
-            {sec.text?.map((p) => (
-              <p key={p} className="m-0 text-sm leading-6 text-ink-2">
-                {p}
-              </p>
-            ))}
-            {sec.points && (
-              <div className="flex flex-col gap-3">
-                {sec.points.map((pt) => (
-                  <div key={pt.title} className="flex flex-col gap-0.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-medium text-ink">{pt.title}</span>
-                      {pt.tag && <code className="g-tag rounded-sm px-1.5 font-mono text-[11px] leading-4.5 text-ink-3">{pt.tag}</code>}
+      {topic.sections.map((sec) => {
+        const stepped = !!sec.points && sec.points.length >= 2 && sec.points.every((pt) => isStepTitle(pt.title));
+        return (
+          <Block key={sec.title} title={sec.title}>
+            <div className="flex flex-col gap-3 px-2.5 py-1.5 select-text">
+              {sec.text?.map((p) => (
+                <p key={p} className="m-0 text-sm leading-6 text-ink-2">
+                  {p}
+                </p>
+              ))}
+              {sec.points && (
+                <div className="flex flex-col gap-3.5">
+                  {sec.points.map((pt, i) => (
+                    <div key={pt.title} className="flex items-start gap-3">
+                      {stepped ? (
+                        <div className="flex flex-col items-center self-stretch pt-0.5">
+                          <span className="g-picked g-tint-accent grid size-5 shrink-0 place-items-center rounded-full font-mono text-[11px] font-semibold tabular-nums">
+                            {i + 1}
+                          </span>
+                          {i < sec.points!.length - 1 && <span aria-hidden className="mt-1 w-px flex-1 bg-edge" />}
+                        </div>
+                      ) : (
+                        <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-ink-4" />
+                      )}
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-medium text-ink">{pt.title}</span>
+                          {pt.tag && <code className="g-tag rounded-sm px-1.5 font-mono text-[11px] leading-4.5 text-ink-3">{pt.tag}</code>}
+                        </div>
+                        <p className="m-0 text-sm leading-[21px] text-ink-2">{pt.detail}</p>
+                      </div>
                     </div>
-                    <p className="m-0 text-sm leading-[21px] text-ink-2">{pt.detail}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-            {sec.callouts && (
-              <div className="flex flex-col gap-2 py-0.5 pl-3 shadow-[inset_1px_0_0_var(--edge)]">
-                {sec.callouts.map((c) => (
-                  <div key={c.code} className="flex flex-col gap-0.5">
-                    <code className="font-mono text-xs leading-5 break-all text-ink">{c.code}</code>
-                    <span className="text-xs leading-5 text-ink-3">{c.note}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </Block>
-      ))}
+                  ))}
+                </div>
+              )}
+              {sec.callouts && (
+                <div className="flex flex-col gap-1.5 pt-0.5">
+                  {sec.callouts.map((c) => (
+                    <CalloutRow key={c.code} code={c.code} note={c.note} />
+                  ))}
+                </div>
+              )}
+            </div>
+          </Block>
+        );
+      })}
 
       {(visibleActions.length > 0 || (follow && onTopic)) && (
         <Block>
