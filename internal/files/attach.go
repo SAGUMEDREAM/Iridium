@@ -15,8 +15,8 @@ const (
 )
 
 // Message is text with the attachments (refs of session) added: each one's path on a line of
-// its own, in inline code so the transcript names it and it gets a ref again, and the images
-// Claude can see, within its limits.
+// its own, in inline code so the transcript names it and it gets a ref again, and the inline
+// images that fit the message budget.
 func (s *Service) Message(session, text string, refs []string) (string, []agent.Image, error) {
 	if len(refs) == 0 {
 		return text, nil, nil
@@ -43,7 +43,7 @@ func (s *Service) Message(session, text string, refs []string) (string, []agent.
 		if info.Kind != "image" {
 			continue
 		}
-		if img, ok := ForClaude(p); ok && total+len(img.Data) <= MaxImageBytes {
+		if img, ok := ForAgent(p); ok && total+len(img.Data) <= MaxImageBytes {
 			images = append(images, img)
 			total += len(img.Data)
 		}

@@ -163,9 +163,9 @@ func scaled(f *os.File, format string, side int) (*image.RGBA, error) {
 	return dst, nil
 }
 
-// ForClaude is the image at path as Claude takes it: its own bytes where within Claude's limits,
-// else a copy scaled down. ok false: not a PNG, JPEG, GIF or WebP image, or past decoding.
-func ForClaude(path string) (agent.Image, bool) {
+// ForAgent returns the original image if it fits the shared limits, scaling it
+// down otherwise. Unsupported or undecodable files go by path only.
+func ForAgent(path string) (agent.Image, bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return agent.Image{}, false

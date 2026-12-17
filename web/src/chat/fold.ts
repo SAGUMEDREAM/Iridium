@@ -105,6 +105,15 @@ const NAMES: Record<string, Kind> = {
   exitplanmode: "ask",
 };
 
+/** Codex Apps tool calls use both connector.tool and connector__tool.
+ * Keep the original name for grouping, lookup and tool details. */
+export function toolLabel(name = ""): string {
+  const call = /^mcp__codex_apps__(.+?)(?:\.|__)(.+)$/.exec(name);
+  if (!call) return name;
+  const app = call[1] === "github" ? "GitHub" : call[1]!.replaceAll("_", " ");
+  return `${app} ${call[2]}`;
+}
+
 /** A call's kind by its name; an MCP server's tools are mcp. */
 export const kindOf = (name = ""): Kind => (name.startsWith("mcp__") ? "mcp" : (NAMES[name.toLowerCase()] ?? "other"));
 
@@ -328,7 +337,7 @@ export const diffText = (d: Diff) => [d.added && `+${d.added}`, d.taken && `−$
 /** A fold's line said: "Tool calls: Bash ×2, Thinking, Edit +12 −3, 1 failed". */
 export function foldSaid(runs: Run[]): string {
   const bad = runs.reduce((n, r) => n + r.failed, 0);
-  const said = runs.map((r) => [r.name || t("msg.thinking"), r.n > 1 && `×${r.n}`, r.diff && diffText(r.diff)].filter(Boolean).join(" "));
+  const said = runs.map((r) => [toolLabel(r.name) || t("msg.thinking"), r.n > 1 && `×${r.n}`, r.diff && diffText(r.diff)].filter(Boolean).join(" "));
   if (bad) said.push(t("msg.failedN", { n: bad }));
   return t("msg.toolsSaid", { list: said.join(t("msg.sep")) });
 }

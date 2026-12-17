@@ -101,7 +101,7 @@ func TestDeliveryDuringReconnect(t *testing.T) {
 	} {
 		t.Run(tc.method, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				ctx, cancel := context.WithCancel(t.Context())
+				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 				defer cancel()
 				r := NewRemote("peer")
 				_, gone, done := attachForDelivery(t, ctx, r, WireNow, nil, nil)
@@ -111,7 +111,7 @@ func TestDeliveryDuringReconnect(t *testing.T) {
 				sent := make(chan error, 1)
 				go func() { sent <- tc.send(ctx, r) }()
 				noDeliveryYet(t, sent)
-				<-time.After(26 * time.Second) // A peer adopting its running sessions during an update.
+				<-time.After(38 * time.Second) // A peer adopting its running sessions during an update.
 
 				allowHello := make(chan struct{})
 				a, _, _ := attachForDelivery(t, ctx, r, WireNow, allowHello, nil)
@@ -194,7 +194,7 @@ func TestDeliveryAcrossUpdate(t *testing.T) {
 
 func TestSendAsReconnectBounds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 		defer cancel()
 		r := NewRemote("peer")
 		send := func(ctx context.Context) error {
@@ -233,7 +233,7 @@ func TestSendAsReconnectBounds(t *testing.T) {
 
 		// A replacement stuck before its hello cannot extend the original deadline.
 		attachForDelivery(t, ctx, r, WireNow, make(chan struct{}), nil)
-		check(ctx, 28*time.Second, ErrOffline)
+		check(ctx, 58*time.Second, ErrOffline)
 		check(ctx, 0, ErrOffline)
 	})
 }

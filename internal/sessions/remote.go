@@ -23,7 +23,7 @@ import (
 const callTimeout = 30 * time.Second
 
 // Allow for both nodes restarting in the same update, including session adoption.
-const reconnectGrace = 30 * time.Second
+const reconnectGrace = time.Minute
 
 type reconnectWait struct {
 	done  chan struct{}

@@ -484,8 +484,8 @@ func filesWhole(text string, files []api.FileRef) string {
 	return text + "\n\n" + att
 }
 
-// imagesOf are the images of files Claude can see, before those it has (the call's own), all of
-// them within the bytes one message carries.
+// imagesOf puts earlier attachments before the calling message's own images,
+// within the size limit for one message.
 func imagesOf(fs []api.FileRef, have []agent.Image) []agent.Image {
 	total := 0
 	for _, img := range have {
@@ -496,7 +496,7 @@ func imagesOf(fs []api.FileRef, have []agent.Image) []agent.Image {
 		if f.Kind != api.FileKindImage || f.Path == "" {
 			continue
 		}
-		if img, ok := files.ForClaude(f.Path); ok && total+len(img.Data) <= files.MaxImageBytes {
+		if img, ok := files.ForAgent(f.Path); ok && total+len(img.Data) <= files.MaxImageBytes {
 			out = append(out, img)
 			total += len(img.Data)
 		}

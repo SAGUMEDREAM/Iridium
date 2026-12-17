@@ -502,12 +502,12 @@ func TestThumbAndClaudeImage(t *testing.T) {
 	// Within Claude's limits: the file's own bytes. Past them: a smaller copy.
 	small := filepath.Join(r.work, "small.png")
 	writePNG(t, small, 100, 50)
-	if img, ok := ForClaude(small); !ok || img.MediaType != "image/png" {
+	if img, ok := ForAgent(small); !ok || img.MediaType != "image/png" {
 		t.Errorf("small: %v %s", ok, img.MediaType)
 	}
 	huge := filepath.Join(r.work, "huge.png")
 	writePNG(t, huge, 8200, 100)
-	img, ok := ForClaude(huge)
+	img, ok := ForAgent(huge)
 	if !ok {
 		t.Fatal("huge: not sent")
 	}
@@ -515,7 +515,7 @@ func TestThumbAndClaudeImage(t *testing.T) {
 	if cfg.Width != 1568 {
 		t.Errorf("huge scaled to %d", cfg.Width)
 	}
-	if _, ok := ForClaude(r.file("y.txt", "no")); ok {
+	if _, ok := ForAgent(r.file("y.txt", "no")); ok {
 		t.Error("text as an image")
 	}
 }

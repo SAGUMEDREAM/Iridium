@@ -358,12 +358,19 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 	if err := d.waitPrompted(ctx); err != nil {
 		return err
 	}
+	cmd := map[string]any{"id": m.ID, "type": "prompt", "message": text}
+	if len(m.Images) > 0 {
+		images := make([]map[string]any, 0, len(m.Images))
+		for _, img := range m.Images {
+			images = append(images, map[string]any{"type": "image", "mimeType": img.MediaType, "data": img.Data})
+		}
+		cmd["images"] = images
+	}
 	d.mu.Lock()
 	if d.w == nil {
 		d.mu.Unlock()
 		return ErrNotAttached
 	}
-	cmd := map[string]any{"id": m.ID, "type": "prompt", "message": text}
 	compact := d.RunsItself(text)
 	steer := d.busy()
 	switch {

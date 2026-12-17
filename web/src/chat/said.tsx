@@ -37,7 +37,7 @@ import { openSettings } from "../route";
 import { Files, isLink, Picture, previews, SentFile, shownAs } from "./files";
 import { Pictures } from "./pictures";
 import { cmdOfCall, cpOfCall, isShell, newOfCall, remotePreview, type Cmd, type CpSide } from "./cmd";
-import { argOf, bgLaunch, diffSum, foldLine, foldSaid, foldSpan, inputOf, kindOf, kindOfCall, runCmds, sideText, unifiedDiff, type Diff, type Kind, type Shown, type Step, type Tool } from "./fold";
+import { argOf, bgLaunch, diffSum, foldLine, foldSaid, foldSpan, inputOf, kindOf, kindOfCall, runCmds, toolLabel, sideText, unifiedDiff, type Diff, type Kind, type Shown, type Step, type Tool } from "./fold";
 import { Code } from "./hl";
 import { Markdown, Streamed } from "./markdown";
 import { chatLogoSize, useChatFace, usePx } from "./size";
@@ -914,7 +914,7 @@ export function StepLine({ s, cwd, bare }: { s: Step; cwd?: string; bare?: boole
   return (
     <>
       {!bare && <StepIcon s={s} />}
-      {bg ? <span className="shrink-0 text-ink-2">{t(bg === "agent" ? "work.agentSent" : "work.bgShell")}</span> : !isShell(s.name) && <span className="shrink-0 text-ink-2">{s.name}</span>}
+      {bg ? <span className="shrink-0 text-ink-2">{t(bg === "agent" ? "work.agentSent" : "work.bgShell")}</span> : !isShell(s.name) && <span className="shrink-0 text-ink-2">{toolLabel(s.name)}</span>}
       {cp ? <CpArg from={cp.from} to={cp.to} /> : <span className={cn("min-w-0 truncate", a.code ? "font-mono text-xs" : "text-xs")}>{remote?.command ?? a.arg}</span>}
       {remote && <span className="max-w-[35%] shrink-0 truncate text-xs text-ink-4" title={remote.target}>{remote.label}</span>}
       {a.diff && !failed(s) && <DiffStat d={a.diff} />}
@@ -1029,7 +1029,7 @@ function StepsFold({ steps, session, cwd }: { steps: Step[]; session: string; cw
               {/* A shell's run is its icons alone, each with how many (the user, 2026-11-09): no
                   room after the last for a name, only the gap between runs. The failed calls an
                   icon of their own, red, with how many (the user, 2026-11-13). */}
-              {!isShell(r.name) && <span className="text-ink-2">{r.name || t("msg.thinking")}</span>}
+              {!isShell(r.name) && <span className="text-ink-2">{toolLabel(r.name) || t("msg.thinking")}</span>}
               {!isShell(r.name) && r.n > 1 && runCmds(steps, r.name).length < 2 && <span className="tabular-nums"> ×{r.n}</span>}
             </span>
           ))}
@@ -1432,7 +1432,7 @@ export function Running({ tool, cwd }: { tool: Tool; cwd: string }) {
   return (
     <div className="flex h-7 min-w-0 items-center gap-2 text-sm" aria-live="off">
       <KindIcon kind={kindOfCall(tool)} cmd={cmdOfCall(tool)} shell={isShell(tool.name)} />
-      {!isShell(tool.name) && <span className="shine shrink-0">{tool.name}</span>}
+      {!isShell(tool.name) && <span className="shine shrink-0">{toolLabel(tool.name)}</span>}
       <span className={cn("shine min-w-0 truncate", a.code ? "font-mono text-xs" : "text-xs")}>{a.arg}</span>
       {secs !== null && <span className="ml-auto shrink-0 text-xs text-ink-3 tabular-nums">{secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m${secs % 60}s`}</span>}
     </div>

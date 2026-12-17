@@ -37,7 +37,7 @@ type Message struct {
 	ID    string
 	Text  assemble.Injection
 	Human bool
-	// Images go with the text to an agent that takes them (Claude); the text names their paths.
+	// Images accompany the text, which also names the files for later use.
 	Images []Image
 }
 

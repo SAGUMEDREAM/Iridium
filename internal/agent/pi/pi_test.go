@@ -480,3 +480,23 @@ func TestModelLevels(t *testing.T) {
 		}
 	}
 }
+
+// pi takes images alongside the message, also when a prompt steers a running turn.
+func TestSendImages(t *testing.T) {
+	h := &harness{t: t, writes: make(chan map[string]any, 4)}
+	h.d = New(Options{Emit: h.record, Logf: t.Logf})
+	h.d.Attach(h.write, 1)
+	defer h.d.Detach()
+	for i, id := range []string{"first", "next"} {
+		msg := agent.Message{ID: id, Text: assemble.Input("look"), Images: []agent.Image{{MediaType: "image/png", Data: []byte{0x89, 'P', 'N', 'G'}}}}
+		if err := h.d.Send(t.Context(), msg); err != nil {
+			t.Fatal(err)
+		}
+		got := h.next()
+		want := []any{map[string]any{"type": "image", "mimeType": "image/png", "data": "iVBORw=="}}
+		if got["type"] != "prompt" || got["message"] != "look" || !reflect.DeepEqual(got["images"], want) || (got["streamingBehavior"] == "steer") != (i == 1) {
+			t.Fatalf("%s: %v", id, got)
+		}
+		h.d.Feed([]byte(fmt.Sprintf(`{"type":"response","id":%q,"command":"prompt","success":true}`, id)), false)
+	}
+}

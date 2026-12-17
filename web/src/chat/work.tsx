@@ -25,7 +25,7 @@ import type { AwayPlace } from "./awayof";
 import type { Did, Work } from "./channel/lib";
 import { rememberedWorkRows, rememberWorkRows } from "./channel/rowheights";
 import { cmdOfCall, isShell, type Cmd } from "./cmd";
-import { bgLaunch, diffSum, foldLine, isImageRead, kindOf, runCmds, type Step } from "./fold";
+import { bgLaunch, diffSum, foldLine, isImageRead, kindOf, runCmds, toolLabel, type Step } from "./fold";
 import { StopKey } from "./live";
 import { Pictures } from "./pictures";
 import { DiffStat, KindIcon, lasted, overIt, overRow, ROW, STEP_POP, STEP_POP_MAX, StepCard, StepLine, ThinkingLine, tok, took, tookOf, type Over } from "./said";
@@ -439,7 +439,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
                 {!!steps && !runs.length && (thinksOn || work.tool) && (
                   <span key={thinksOn ? "think" : `t${steps}`} className="g-fade flex min-w-0 items-center gap-1.5">
                     <KindIcon kind={thinksOn ? "thinking" : kindOf(work.tool!)} shell={!thinksOn && isShell(work.tool!)} />
-                    {thinksOn ? <span className="g-breathe shrink-0 text-ink-2">{t("work.thinking")}</span> : <span className="min-w-0 truncate text-ink-2">{work.tool}</span>}
+                    {thinksOn ? <span className="g-breathe shrink-0 text-ink-2">{t("work.thinking")}</span> : <span className="min-w-0 truncate text-ink-2">{toolLabel(work.tool)}</span>}
                   </span>
                 )}
                 {!!work.agents && (
@@ -497,7 +497,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
               return (
                 <button key={r.name} type="button" {...groupKey(o, r.n)} className={cn(key(o), "gap-1.5")}>
                   <KindIcon kind={r.name ? (groups[0]?.image ? "image" : kindOf(r.name)) : "thinking"} cmd={groups[0]?.cmd} failed={groups[0]?.failed} />
-                  <span className="text-ink-2">{r.name || t("msg.thinking")}</span>
+                  <span className="text-ink-2">{toolLabel(r.name) || t("msg.thinking")}</span>
                   {r.n > 1 && <span className="text-xs tabular-nums">×{r.n}</span>}
                 </button>
               );
@@ -534,7 +534,7 @@ function ChannelSteps({ channel, n, work, away, retry, refused, stopKey }: { cha
           {thinking ? <Thinking since={thinking} /> : work.tool && (
             <>
               <KindIcon kind={kindOf(work.tool)} shell={isShell(work.tool)} />
-              <span className="truncate text-ink-2">{work.tool}</span>
+              <span className="truncate text-ink-2">{toolLabel(work.tool)}</span>
             </>
           )}
           {work.running && !!work.at && <Elapsed since={work.at} />}
@@ -551,7 +551,7 @@ function ChannelSteps({ channel, n, work, away, retry, refused, stopKey }: { cha
                 <div key={work.steps - names.length + i} className="flex h-7 items-center gap-1.5 pointer-coarse:h-9">
                   <span className="text-xs text-ink-4 tabular-nums">{work.steps - names.length + i + 1}</span>
                   <KindIcon kind={kindOf(name)} shell={isShell(name)} />
-                  <span className="truncate text-ink-2">{name}</span>
+                  <span className="truncate text-ink-2">{toolLabel(name)}</span>
                 </div>
               ))}
             </div>

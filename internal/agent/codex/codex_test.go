@@ -790,3 +790,37 @@ func TestRateLimitsParsesCredits(t *testing.T) {
 		t.Fatalf("hasCredits=false gave %+v, want nil", c)
 	}
 }
+
+// A path in the message may belong to a different computer from the app server.
+// Both the first message and a mid-turn addition carry the pictures in order.
+func TestSendImages(t *testing.T) {
+	d := New(Options{Logf: t.Logf})
+	var line []byte
+	d.Attach(func(b []byte) error { line = b; return nil }, 1)
+	defer d.Detach()
+	d.thread = "thread"
+	for _, id := range []string{"first", "next"} {
+		msg := agent.Message{ID: id, Text: assemble.Input("compare"), Images: []agent.Image{
+			{MediaType: "image/png", Data: []byte{0x89, 'P', 'N', 'G'}},
+			{MediaType: "image/webp", Data: []byte("RIFF")},
+		}}
+		if err := d.Send(t.Context(), msg); err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Method string
+			Params struct {
+				Input []struct{ Type, Text, URL string }
+			}
+		}
+		if err := json.Unmarshal(line, &got); err != nil {
+			t.Fatal(err)
+		}
+		in := got.Params.Input
+		if got.Method != "turn/start" || len(in) != 3 || in[0].Text != "compare" ||
+			in[1].Type != "image" || in[1].URL != "data:image/png;base64,iVBORw==" ||
+			in[2].Type != "image" || in[2].URL != "data:image/webp;base64,UklGRg==" {
+			t.Fatalf("%s: %s", id, line)
+		}
+	}
+}

@@ -7,6 +7,7 @@ package codex
 import (
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -557,6 +558,13 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 		}
 	}
 	text = d.developer(ctx, m.Text, text)
+	input := []map[string]any{{"type": "text", "text": text, "text_elements": []any{}}}
+	for _, img := range m.Images {
+		// The app server can run on another computer. Give it the same bytes
+		// as a local turn, independent of the paths in the message.
+		url := "data:" + img.MediaType + ";base64," + base64.StdEncoding.EncodeToString(img.Data)
+		input = append(input, map[string]any{"type": "image", "url": url})
+	}
 	d.mu.Lock()
 	if d.w == nil {
 		d.mu.Unlock()
@@ -568,7 +576,7 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 	}
 	params := map[string]any{
 		"threadId":            d.thread,
-		"input":               []map[string]any{{"type": "text", "text": text, "text_elements": []any{}}},
+		"input":               input,
 		"clientUserMessageId": m.ID,
 		"approvalPolicy":      policy(d.mode),
 		"sandboxPolicy":       sandboxPolicy,
