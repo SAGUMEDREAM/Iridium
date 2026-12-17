@@ -618,6 +618,12 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 			as.FaceVersion, as.Face = v, func() []byte { return img }
 		}
 	}
+	linkedCommand := c.linkCommand != nil
+	if linkedCommand {
+		// Keep the original Link identity on another hop. It carries no
+		// grant belonging to this node's host.
+		as.Limited = true
+	}
 	// Never send a session back to the Iridium that runs it as "agent:<session>": there it acts
 	// as the person its turn is for (c.Identity, as linkAgent set it).
 	ownHost := false
@@ -625,9 +631,12 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 		r, ok := s.farOf(c.session)
 		ownHost = ok && r.App == app
 	}
-	if c.session != "" && !ownHost {
+	if c.session != "" && (!ownHost || linkedCommand) {
 		as.ID = ident.AgentPrefix + c.session
 		as.Name = s.linkAgentName(c.session)
+		if c.linkCommand != nil && as.Name == "" {
+			as.Name = s.peerLoginName(c.linkCommand.App, c.linkCommand.Agent, c)
+		}
 		as.FaceVersion, as.Face = "", nil
 		if st, err := s.ss.State(c.session); err == nil {
 			as.Agent, as.Runs = st.Agent, satori.SessionName(*st)

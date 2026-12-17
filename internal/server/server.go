@@ -322,6 +322,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		Facts: relayFacts{s}, Ledger: s.st, Composer: relay.Assembler{}, Logf: logf})
 	s.relay.RequireTurnMark = true
 	s.relay.HasGrant = func(id, turn string) bool { return slices.Contains(s.asks.grantTurns(id), turn) }
+	s.relay.RequestSecret = s.requestSecretForCall
 	s.relay.GrantCanResume = s.asks.grantCanResume
 	s.relay.EndGrants = s.cancelTaskApprovals
 	s.relay.CheckTerminal = s.continuationTerminalState
@@ -336,6 +337,13 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.asks.bindApproval = s.bindApproval
 	s.asks.onApprovalResolved = s.relay.GrantResolved
 	s.relay.ApprovalEvent = assemble.NeedResolved
+	s.relay.CredentialEvent = func(name, executor, channel string) string {
+		node := s.ownName()
+		if executor != "" {
+			node = s.nodeName(executor)
+		}
+		return assemble.CredentialSaved(name, place.At("", node), channel)
+	}
 	m.SetChannelOf(s.channelOf)
 	m.SetSpawned(s.markSpawned)
 	m.SetChannels(s.channelRows, s.channelRow)

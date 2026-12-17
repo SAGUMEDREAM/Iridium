@@ -51,7 +51,10 @@ type caller struct {
 	// shared with it (linkEntry): it sees that session, in this call alone.
 	record string
 	// ownTerm: the local ir runs in a terminal of this Iridium's own (HeaderTerm names one).
-	ownTerm bool
+	ownTerm       bool
+	commandTerm   string
+	commandSocket bool // a host command whose terminal and opener were checked on the unix socket
+	linkCommand   *term.LinkCommand
 }
 
 // person reports whether a person sent it, on a login of this node or at the host (ir, or the page
@@ -137,35 +140,48 @@ func (s *Server) socketHandler(mux http.Handler) http.Handler {
 				c = caller{Identity: gate.HostIdentity, socket: true, agent: true, script: x.Channel + "/" + x.Name}
 			}
 		}
-		// A command in a hosted turn never uses the machine's ir login.
-		// An inherited terminal ID alone does not identify such a command.
 		turn := r.Header.Get(HeaderTurn)
-		if c.script == "" && turn == "" {
-			if _, hosted := s.inTurn(c.session); c.session == "" || !hosted {
-				if id, dev, ok := s.socketLogin(r); ok {
-					c.Identity, c.web = id, dev
-				}
-			}
-		}
 		var t *term.Terminal
 		if tid := r.Header.Get(HeaderTerm); tid != "" && s.terms != nil {
 			t = s.terms.Get(tid)
 			c.ownTerm = t != nil
 		}
-		// An agent's ir acts for its session's turn: as the login that turn is for (origin.go).
-		if c.session != "" {
-			if o, ok := s.actsAs(c.session); ok {
-				c.Identity = o
-				c.agent = true
+		if t != nil && t.LinkCommand != nil {
+			if c.script != "" || !s.linkedCommandCaller(&c, t, turn) {
+				refuse(w, http.StatusForbidden, "no_permission", "the Link command's original caller is unavailable")
+				return
 			}
-		}
-		if turn != "" && c.script == "" && !s.commandCaller(&c, t, turn) {
+		} else if !s.localCommandCaller(r, &c, t, turn) {
 			refuse(w, http.StatusForbidden, "no_permission", "the command no longer belongs to the current turn")
 			return
 		}
 		ctx := context.WithValue(gate.NewContext(r.Context(), c.Identity), callerKey{}, c)
 		mux.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// localCommandCaller resolves an ordinary socket request or a command of a
+// session known here. A bound command always proves its turn.
+func (s *Server) localCommandCaller(r *http.Request, c *caller, t *term.Terminal, turn string) bool {
+	if c.script != "" {
+		return true
+	}
+	if t != nil && t.Turn != "" && turn == "" {
+		return false
+	}
+	if turn == "" {
+		if _, hosted := s.inTurn(c.session); c.session == "" || !hosted {
+			if id, dev, ok := s.socketLogin(r); ok {
+				c.Identity, c.web = id, dev
+			}
+		}
+	}
+	if c.session != "" {
+		if o, ok := s.actsAs(c.session); ok {
+			c.Identity, c.agent = o, true
+		}
+	}
+	return turn == "" || s.commandCaller(c, t, turn) || s.continuedCredentialCaller(r, c, t, turn)
 }
 
 // webHandler serves the TCP address: the web layer (package webapp, whichever is in place now) in

@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -140,7 +141,7 @@ func (s *Server) mayHandleNeed(c caller, n api.Need) bool {
 	case api.NeedLinkBind:
 		return webPerson(c) && n.Bind != nil && c.ID() == n.Bind.Here
 	case api.NeedSecretSet:
-		return s.mayAnswerSecretSet(c, n.Name)
+		return s.mayAnswerSecretSet(c, n.Name) || s.mayStoreForTask(c, n)
 	case api.NeedSecretUse:
 		return s.mayAnswerSecretUse(c, n)
 	case api.NeedAppMake, api.NeedAppToken, api.NeedComputerJoin, api.NeedComputerLeave:
@@ -247,11 +248,25 @@ func (s *Server) mayAnswerSecretSet(c caller, name string) bool {
 	if c.byAgent() {
 		return false
 	}
-	if _, err := s.st.Secret(name); err == nil {
+	_, err := s.st.Secret(name)
+	if err == nil {
 		_, manage := s.secretRights(c, name)
 		return manage
 	}
-	return s.bashUser(c)
+	return errors.Is(err, store.ErrNoSecret) && s.bashUser(c)
+}
+
+// The person who started the task can supply a new credential in its
+// channel, just as they can store one directly. Replacements use the roster.
+func (s *Server) mayStoreForTask(c caller, n api.Need) bool {
+	if !webPerson(c) || n.Origin == "" || n.Origin != c.ID() || n.Replace {
+		return false
+	}
+	if _, err := s.st.Secret(n.Name); !errors.Is(err, store.ErrNoSecret) {
+		return false
+	}
+	call, ok := s.st.InputCall(n.Session, n.GrantInput)
+	return ok && call.Ir == "" && s.inChannel(c, call.Channel) == nil
 }
 
 // mayAnswerSecretUse: c, a person, may allow secret-use need n: for each credential, who manages

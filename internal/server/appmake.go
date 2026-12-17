@@ -132,6 +132,11 @@ func (s *Server) renewAppToken(w http.ResponseWriter, r *http.Request) {
 func (s *Server) renewAppAs(c caller, id string) (gate.EndpointInfo, string, error) {
 	s.accessMu.Lock()
 	defer s.accessMu.Unlock()
+	return s.renewAppLocked(c, id)
+}
+
+// The caller holds accessMu for the role check and token change.
+func (s *Server) renewAppLocked(c caller, id string) (gate.EndpointInfo, string, error) {
 	if !s.mayChangePrivilegedApp(c, id) {
 		return gate.EndpointInfo{}, "", access.ErrManage
 	}
@@ -179,7 +184,8 @@ func (s *Server) askForToken(w http.ResponseWriter, r *http.Request, c caller, n
 
 // tokenAllowed does what an allowed app_make or app_token need nd asks, as person c allowing it:
 // the app made or its TOKEN renewed, the TOKEN stored as the credential, c's as a credential c
-// stored is. st, the need's state, says the app, the credential and the address; never the TOKEN.
+// stored is. The caller holds accessMu. st, the need's state, says the app, the
+// credential and the address; never the TOKEN.
 func (s *Server) tokenAllowed(nd api.Need, c caller, st *api.NeedState) error {
 	var info gate.EndpointInfo
 	var tok string
@@ -190,7 +196,7 @@ func (s *Server) tokenAllowed(nd api.Need, c caller, st *api.NeedState) error {
 		if nd.App == nil {
 			return errors.New("no app")
 		}
-		info, tok, err = s.renewAppAs(c, nd.App.ID)
+		info, tok, err = s.renewAppLocked(c, nd.App.ID)
 		s.terminalsChanged()
 	}
 	if err != nil {

@@ -7,11 +7,12 @@
 import { Link2, LockKeyhole, ShieldQuestion } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle, isPair } from "./confirmname";
 import { useRef, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useOffers } from "./offers";
 import { api } from "./api/client";
 import type { Need } from "./api/types.gen";
 import { CardDetails, CardFrame, CardHead, Facts, MainKey, SecondKey } from "./card";
-import { useWhoList } from "./data";
+import { secretsQ, useWhoList } from "./data";
 import { Unfold } from "./rows";
 import { ChannelPicker, sendable } from "./guest";
 import { t, useLang } from "./i18n";
@@ -189,6 +190,7 @@ function useAsked(c: Need) {
 /** An agent's ir secret set: the value is typed here, goes to the daemon, and is never shown again;
  *  the agent learns only that it is stored. Enter stores it. */
 function SecretSetCard({ c }: { c: Need }) {
+  const qc = useQueryClient();
   const { facts } = useAsked(c);
   const [value, setValue] = useState("");
   const [open, setOpen] = useState(false);
@@ -203,7 +205,10 @@ function SecretSetCard({ c }: { c: Need }) {
       setValue("");
       setLeaving(true);
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
-      else toast(allow ? t("secrets.stored", { name: c.name ?? "" }) : t("toast.denied"));
+      else if (allow) {
+        void qc.invalidateQueries({ queryKey: secretsQ.queryKey });
+        toast(t("secrets.stored", { name: c.name ?? "" }));
+      } else toast(t("toast.denied"));
     } catch (e) {
       toast(t("err.confirm"), { error: true, description: nameError(e) });
     } finally {

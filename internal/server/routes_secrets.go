@@ -170,7 +170,7 @@ func (s *Server) secretUse(u store.SecretUse) api.SecretUse {
 // turn too (it learns which names there are), those its roster gives it.
 func (s *Server) listSecrets(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	if !c.Host() && !c.Web() {
+	if !c.Host() && !c.Web() && !c.commandSocket {
 		s.forbid(w, r, errHostSecrets)
 		return
 	}
@@ -250,7 +250,7 @@ func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 		if req.Note != nil {
 			note = strings.TrimSpace(*req.Note)
 		}
-		cf := s.asks.addNeed(api.Need{Kind: api.NeedSecretSet, Name: name, Note: note, Replace: exists, Asker: c.Name, Session: c.session})
+		cf := s.askToStoreSecret(api.Need{Kind: api.NeedSecretSet, Name: name, Note: note, Replace: exists, Asker: c.Name, Session: c.session})
 		s.logf("server: %s asks a person for the secret %s, need %s", c.Name, name, cf.ID)
 		reply(w, http.StatusAccepted, api.Pending{Need: cf})
 		return
@@ -340,6 +340,8 @@ func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
 		s.forbid(w, r, errSecretManage)
 		return
 	}
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
 	if _, err := s.st.Secret(name); err != nil {
 		s.gateDone(w, r, err)
 		return
@@ -380,8 +382,8 @@ func (s *Server) knownSession(c caller, session string) bool {
 // it is allowed). Each use is recorded. On the unix socket only: values never go over the network.
 func (s *Server) useSecrets(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	if !c.socket {
-		s.forbid(w, r, &access.Denied{What: "using credentials", Need: access.NeedHost, Rule: "values never go over the network"})
+	if !c.socket && !c.commandSocket {
+		s.forbid(w, r, &access.Denied{What: "using credentials", Need: access.NeedHost, Rule: "Use an authorized host command on the credential's node. Credential values stay there"})
 		return
 	}
 	var req api.UseSecrets
@@ -405,6 +407,13 @@ func (s *Server) useSecrets(w http.ResponseWriter, r *http.Request) {
 	session := c.session
 	if session == "" {
 		session = req.Session
+	}
+	if req.Confirm != "" {
+		if n, ok := s.asks.lookup(req.Confirm, false); ok && n.CommandTerm != "" &&
+			(n.CommandTerm != c.commandTerm || n.Origin != c.ID()) {
+			s.forbid(w, r, &access.Denied{Need: access.NeedRule, Rule: "the credential approval belongs to its original command"})
+			return
+		}
 	}
 	command := req.Command
 	if utf8.RuneCountInString(command) > 120 {
@@ -442,7 +451,11 @@ func (s *Server) useSecrets(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(need) > 0 && !s.vault.use(req.Confirm, session, need) {
-		cf := s.asks.addNeed(api.Need{Kind: api.NeedSecretUse, Secrets: need, Command: command, Always: always, Asker: c.Name, Session: session, Origin: c.ID()})
+		n := api.Need{Kind: api.NeedSecretUse, Secrets: need, Command: command, Always: always, Asker: c.Name, Session: session, Origin: c.ID()}
+		if c.commandSocket {
+			n = s.waitForCredentialInCommand(c, n)
+		}
+		cf := s.asks.addNeed(n)
 		s.logf("server: %s asks a person to use %s, need %s", c.Name, strings.Join(need, ", "), cf.ID)
 		reply(w, http.StatusAccepted, api.Pending{Need: cf})
 		return
@@ -537,10 +550,8 @@ func (v *vault) use(id, session string, names []string) bool {
 }
 
 // storeAsked stores the value panel c typed for secret-set confirmation cf: the note it was asked
-// with, the scope it had (a new one: all).
+// with, the scope it had (a new one: all). The caller holds accessMu.
 func (s *Server) storeAsked(cf api.Need, value string, c caller) error {
-	s.accessMu.Lock()
-	defer s.accessMu.Unlock()
 	sec, err := s.st.Secret(cf.Name)
 	if errors.Is(err, store.ErrNoSecret) {
 		sec, err = store.Secret{Name: cf.Name, Scope: string(api.ScopeAll), Master: s.secretMaster(c)}, nil

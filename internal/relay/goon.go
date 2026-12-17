@@ -13,6 +13,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/route"
+	"github.com/kumoSleeping/iridium/internal/secrets"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
@@ -181,9 +182,13 @@ func (r *Relay) queueApproval(n api.Need, outcome string) bool {
 	if kind != api.NeedComputerGrant {
 		grant = resume
 	}
+	var credential string
+	if kind == api.NeedSecretSet && outcome == "allowed" && secrets.ValidName(n.Name) {
+		credential = n.Name
+	}
 	l := r.continuationLedger(n.Session)
 	return r.saveBack(n.Session, l, &ledger.Back{
-		Grant: grant, GrantOutcome: outcome, ApprovalKind: string(kind),
+		Grant: grant, GrantOutcome: outcome, ApprovalKind: string(kind), Credential: credential,
 		Computer: n.Computer, GrantShell: n.Shell, GrantPath: n.Path, Ir: c.Ir,
 		Input: c.Input, Turn: n.GrantTurn, Channel: c.Channel, Seq: c.Seq, ResumeInput: resume,
 	})
@@ -511,7 +516,7 @@ func (r *Relay) quotaBack(id string) {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			result := ContinuationResult{Session: id, Input: b.Input, ID: b.ResumeInput,
-				Kind: cmp.Or(b.ApprovalKind, string(api.NeedComputerGrant)), Outcome: cmp.Or(b.GrantOutcome, "allowed")}
+				Kind: cmp.Or(b.ApprovalKind, string(api.NeedComputerGrant)), Outcome: cmp.Or(b.GrantOutcome, "allowed"), Credential: b.Credential}
 			if b.Terminal != "" {
 				result.Kind, result.Outcome, result.Terminal = TerminalContinuation, cmp.Or(b.GrantOutcome, "exited"), b.Terminal
 			}
@@ -545,6 +550,8 @@ func (r *Relay) quotaBack(id string) {
 					ev = r.TermEvent(b.Terminal, name)
 				case b.Grant != "" && !b.Received && (b.ApprovalKind == "" || b.ApprovalKind == string(api.NeedComputerGrant)):
 					ev = r.GrantEvent(b.Computer, name, cmp.Or(b.GrantOutcome, "allowed"))
+				case b.Credential != "" && r.CredentialEvent != nil:
+					ev = r.CredentialEvent(b.Credential, b.Executor, name)
 				case b.Grant != "" && r.ApprovalEvent != nil:
 					ev = r.ApprovalEvent(api.NeedKind(b.ApprovalKind), name, b.GrantOutcome)
 				case b.Restart:

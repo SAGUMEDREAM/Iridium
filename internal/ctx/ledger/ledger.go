@@ -70,8 +70,9 @@ type Back struct {
 	Grant              string `json:"grant,omitempty"`
 	GrantOutcome       string `json:"grantOutcome,omitempty"`
 	ApprovalKind       string `json:"approvalKind,omitempty"`
-	Ir                 string `json:"ir,omitempty"`       // link that owns a foreign turn
-	Received           bool   `json:"received,omitempty"` // verified on the host of a foreign session
+	Credential         string `json:"credential,omitempty"` // the name of a stored credential
+	Ir                 string `json:"ir,omitempty"`         // link that owns a foreign turn
+	Received           bool   `json:"received,omitempty"`   // verified on the host of a foreign session
 	Executor           string `json:"executor,omitempty"`
 	Task               string `json:"task,omitempty"`
 	Computer           string `json:"computer,omitempty"`

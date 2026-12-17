@@ -387,6 +387,68 @@ func TestTerminalExitSurvivesUndeliveredReceipt(t *testing.T) {
 	}
 }
 
+// Finishing a streamed reply, replaying a missed one, and posting a
+// controls-only reply must all deliver the same native credential request.
+func TestCredentialRequestsSurviveReplyDelivery(t *testing.T) {
+	const ch, id, turn = "room", "agent", "first-turn"
+	const button = "<button type=\"secret\" name=\"TASK_KEY\">Supply the key</button>"
+	const reply = "A credential is needed.\n" + button
+	for _, tc := range []struct {
+		name string
+		run  func(*testing.T, *rig)
+	}{
+		{"streamed reply", func(t *testing.T, g *rig) {
+			g.notice(id, turn, session.Notice{Kind: session.NoticeTurnStart})
+			g.notice(id, turn, session.Notice{Kind: session.NoticeWriting, Text: reply})
+			g.notice(id, turn, session.Notice{Kind: session.NoticeTurnEnd})
+		}},
+		{"recovered reply", func(t *testing.T, g *rig) {
+			g.ss.mu.Lock()
+			g.ss.blocks[id] = []api.Block{{At: "0.0", Kind: api.BlockKindAssistant, Text: reply}}
+			g.ss.states[id].End = 1
+			g.ss.mu.Unlock()
+			call, ok := g.rt.Of(id, turn)
+			if !ok || !g.r.recoverReply(call, 1) || !g.r.recoverReply(call, 1) {
+				t.Fatal("could not recover the reply")
+			}
+		}},
+		{"controls only", func(t *testing.T, g *rig) {
+			g.notice(id, turn, session.Notice{Kind: session.NoticeTurnStart})
+			p := person(ch, button+"\n<iridium:working/>")
+			p.Session = id
+			if _, err := g.r.Post(t.Context(), p); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newRig(t)
+			g.channel(ch, 1, id)
+			g.called(id, turn, ch, 1)
+			g.r.Settled(time.Second)
+			requests := make(chan [4]string, 4)
+			g.r.RequestSecret = func(id, turn, channel, name, _ string) {
+				requests <- [4]string{id, turn, channel, name}
+			}
+
+			tc.run(t, g)
+			select {
+			case got := <-requests:
+				if got != [4]string{id, turn, ch, "TASK_KEY"} {
+					t.Fatalf("wrong credential request: %v", got)
+				}
+			default:
+				t.Fatal("the native credential card was not requested")
+			}
+			select {
+			case duplicate := <-requests:
+				t.Fatalf("duplicate credential request: %v", duplicate)
+			default:
+			}
+		})
+	}
+}
+
 func TestContinuationReturnTimesOut(t *testing.T) {
 	g := newRig(t)
 	g.r.backs.close()

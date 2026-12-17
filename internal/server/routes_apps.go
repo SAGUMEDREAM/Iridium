@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/access"
@@ -843,8 +844,16 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 		s.answerBind(w, r, c, id, a.Allow) // binds.go
 		return
 	}
-	// Check the kind while the request is still available to its authorized audience.
+	// Credential writes share the same lock as roster changes. Recheck
+	// authorization before claiming the card and keep it through the write.
 	cf, ok := s.asks.lookup(id, true)
+	unlock := func() {}
+	switch cf.Kind {
+	case api.NeedSecretSet, api.NeedAppMake, api.NeedAppToken:
+		s.accessMu.Lock()
+		unlock = sync.OnceFunc(s.accessMu.Unlock)
+		defer unlock()
+	}
 	if !s.mayHandleNeed(c, cf) {
 		s.forbid(w, r, needRefusal(c, cf))
 		return
@@ -932,6 +941,7 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 		}
 		s.terminalsChanged()
 	}
+	unlock()
 	if a.Allow {
 		st.State = "allowed"
 	}
@@ -952,7 +962,9 @@ func (s *Server) needState(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	n, found := s.asks.lookup(r.PathValue("id"), false)
 	// An agent can poll its own request but cannot decide it.
-	if !s.mayHandleNeed(c, n) && !(c.socket && c.byAgent() && (!found || c.session == n.Session)) {
+	readsOwn := (c.socket || c.commandSocket) && c.byAgent() &&
+		(!found || c.session == n.Session && (n.CommandTerm == "" || n.CommandTerm == c.commandTerm))
+	if !s.mayHandleNeed(c, n) && !readsOwn {
 		s.forbid(w, r, needRefusal(c, n))
 		return
 	}

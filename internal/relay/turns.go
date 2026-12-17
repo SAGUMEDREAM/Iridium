@@ -690,6 +690,7 @@ func (r *Relay) recoverReply(c route.Call, end int64) bool {
 	if status.Has {
 		waitNote = r.applyStatus(c.Channel, c.Session, c.Turn, c.Seq, status)
 	}
+	r.requestSecrets(c.Session, c.Turn, c.Channel, status)
 	if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {
 		if c.Held {
 			r.route.Recovered(c, to)

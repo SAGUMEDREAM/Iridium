@@ -88,9 +88,10 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		}
 	}
 	waitNote, wakeAgents, buttons := plan.Wait, plan.Agents, replyButtons(status.Buttons)
+	turn := r.route.Now(sender)
 	commit := func(seq int64) {
 		if status.Has {
-			r.markStatus(sender, ch, r.route.Now(sender), status)
+			r.markStatus(sender, ch, turn, status)
 			plan.Apply(seq)
 		}
 	}
@@ -143,8 +144,10 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		}
 		quote = q.Seq
 	}
-	if status.Has && strings.TrimSpace(text) == "" && len(p.Files) == 0 && len(p.Images) == 0 && waitNote == nil && len(buttons) == 0 {
+	if (status.Has || len(status.Buttons) > 0) && strings.TrimSpace(text) == "" &&
+		len(p.Files) == 0 && len(p.Images) == 0 && waitNote == nil && len(buttons) == 0 {
 		commit(0)
+		r.requestSecrets(sender, turn, ch, status)
 		return api.SendReply{}, nil
 	}
 	who := deliver.From{Member: p.Member, Session: sender, Quiet: sender != ""}
@@ -205,6 +208,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	if seq == 0 {
 		return api.SendReply{}, errors.New("the channel did not take the message")
 	}
+	r.requestSecrets(sender, turn, ch, status)
 	// The logins it names have a mark (ats.go).
 	author := ""
 	if sender == "" {
@@ -415,13 +419,32 @@ func handTexts(list []deliver.Agent, sender, said string, wake []string) map[str
 	return out
 }
 
+// Secret buttons declare an approval request. The native card owns the
+// value entry and the continuation of the call that asked for it.
+func (r *Relay) requestSecrets(id, turn, ch string, status satori.TurnStatus) {
+	if r.RequestSecret == nil || id == "" || turn == "" ||
+		status.Has && !status.Working && status.Need == "" && len(status.Waits) == 0 {
+		return
+	}
+	if _, stopped := r.stoppedBy.Load(id); stopped {
+		return
+	}
+	for _, b := range status.Buttons {
+		if b.Type == "secret" {
+			r.RequestSecret(id, turn, ch, b.Name, b.Note)
+		}
+	}
+}
+
 func replyButtons(bs []satori.ReplyButton) []channel.Button {
 	if len(bs) == 0 {
 		return nil
 	}
-	out := make([]channel.Button, len(bs))
-	for i, b := range bs {
-		out[i] = channel.Button{Type: b.Type, Label: b.Label, Text: b.Text, Name: b.Name, Note: b.Note}
+	var out []channel.Button
+	for _, b := range bs {
+		if b.Type == "send" {
+			out = append(out, channel.Button{Type: b.Type, Label: b.Label, Text: b.Text})
+		}
 	}
 	return out
 }

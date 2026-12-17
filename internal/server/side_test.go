@@ -992,8 +992,8 @@ func TestAtWaitAgentHandoffAndButtons(t *testing.T) {
 		t.Errorf("with its words: %v", seen)
 	}
 
-	// 2) Nameless <at wait="确认上线"/> + <button type="send|secret"> after Alice spoke:
-	//    auto-resolves to Alice, lights human Need for Alice, and persists _data.buttons.
+	// 2) A nameless wait targets Alice. Only the ordinary reply button is part
+	// of the message. Credential requests use the native approval card.
 	if code := asWeb(l, alice, "POST", "/v1/message.create", map[string]any{
 		"channel_id": ch,
 		"content":    "@Alpha 准备上线",
@@ -1023,7 +1023,7 @@ func TestAtWaitAgentHandoffAndButtons(t *testing.T) {
 			if m.Data.Wait == nil || m.Data.Wait.Text != "确认上线" || len(m.Data.Wait.Targets) == 0 || m.Data.Wait.Targets[0].Kind != "person" {
 				t.Fatalf("unexpected auto wait note: %+v", m.Data.Wait)
 			}
-			if len(m.Data.Buttons) != 2 || m.Data.Buttons[0].Type != "send" || m.Data.Buttons[0].Text != "立即部署" || m.Data.Buttons[1].Type != "secret" || m.Data.Buttons[1].Name != "CF_TOKEN" {
+			if len(m.Data.Buttons) != 1 || m.Data.Buttons[0].Type != "send" || m.Data.Buttons[0].Text != "立即部署" {
 				t.Fatalf("unexpected buttons: %+v", m.Data.Buttons)
 			}
 		}

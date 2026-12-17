@@ -166,7 +166,17 @@ func (s *Server) actingAs(c caller, at rightsOf) string {
 	case c.script != "":
 		return "script " + c.script + " of " + at.node
 	case c.byAgent():
-		if name := s.agentName(c.session); name != "" {
+		name := ""
+		if s.ch != nil {
+			name = s.ch.Shown(c.session)
+		}
+		if name == "" && c.linkCommand != nil {
+			name = s.peerLoginName(c.linkCommand.App, c.linkCommand.Agent, c)
+		}
+		if name == "" {
+			name = s.agentName(c.session)
+		}
+		if name != "" {
 			return "agent " + name + " in a turn of " + who
 		}
 		return "an agent in a turn of " + who

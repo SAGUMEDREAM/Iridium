@@ -127,12 +127,17 @@ func (cs *needs) addUnless(match func(api.Need) bool, c api.Need) (api.Need, boo
 		c = cs.bindApproval(c)
 	}
 	cs.mu.Lock()
-	cs.pruneLocked(now)
+	expired := cs.pruneLocked(now)
 	if match != nil {
 		for _, o := range cs.all {
-			if (o.state.State == "pending" || o.state.State == "answering" && c.Kind == api.NeedComputerGrant) && match(o.c) {
+			live := o.state.State == "pending" || o.state.State == "answering"
+			if live && match(o.c) {
+				old := o.c
 				cs.mu.Unlock()
-				return o.c, false
+				if expired {
+					cs.publish()
+				}
+				return old, false
 			}
 		}
 	}

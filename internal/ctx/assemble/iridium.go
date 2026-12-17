@@ -173,6 +173,11 @@ func NeedResolved(kind api.NeedKind, channel, outcome string) string {
 	return prompts.Must("event-need-resolved", map[string]string{"Approval": name, "Channel": channel, "Outcome": outcome})
 }
 
+// CredentialSaved identifies the resource available to the original task.
+func CredentialSaved(name, host, channel string) string {
+	return prompts.Must("event-credential-saved", map[string]string{"Name": name, "Host": host, "Channel": channel})
+}
+
 // TerminalEnded is delivered when the agent's command terminal has exited.
 func TerminalEnded(terminal, channel string) string {
 	return prompts.Must("event-terminal-ended", map[string]string{"Terminal": terminal, "Channel": channel})

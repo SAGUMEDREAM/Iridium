@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -469,6 +470,293 @@ func TestContinuationReturnsToChannelHost(t *testing.T) {
 		waitResume(input)
 	case <-time.After(10 * time.Second):
 		t.Fatal("Computer approval did not reach the original channel")
+	}
+}
+
+func TestCredentialButtonContinuesOriginalLinkTask(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	a.s.linkOrigin = a.base
+	r := newFarRigAt(t, a)
+	waitFarBack(t, r)
+	b := r.b
+	event := make(chan [2]string, 1)
+	saved := b.s.relay.CredentialEvent
+	b.s.relay.CredentialEvent = func(name, executor, channel string) string {
+		text := saved(name, executor, channel)
+		select {
+		case event <- [2]string{name, text}:
+		default:
+		}
+		return text
+	}
+
+	r.call(r.kumo)
+	const key = "LINK_TASK_KEY"
+	const button = "<button type=\"secret\" name=\"" + key + "\">Supply the fixture key</button>"
+	b.wantSat(200, "agent-in:"+r.far, "message.create", map[string]any{
+		"channel_id": r.ch,
+		"_data":      map[string]any{"text": "A credential is needed.\n" + button + "\n" + button},
+	}, nil)
+	var approvals api.Needs
+	b.want(200, "web", "GET", "/v1/internal/needs", nil, &approvals)
+	var card api.Need
+	count := 0
+	for _, n := range approvals.Pending {
+		if n.Kind == api.NeedSecretSet && n.Name == key && n.Session == r.far {
+			card, _ = b.s.asks.lookup(n.ID, true)
+			count++
+		}
+	}
+	if count != 1 || card.ResumeID == "" || card.Origin != b.s.personID(r.kumo) {
+		t.Fatalf("expected one approval tied to the original caller, got %d: %+v", count, card)
+	}
+	r.done(r.other)
+	if code := b.asLogin(b.s.webToken, r.other, "PUT", "/v1/internal/secrets/"+key, api.SetSecret{
+		Value: "existing-fixture-key",
+	}, nil); code != 200 {
+		t.Fatalf("the other login could not create the credential: %d", code)
+	}
+	approve := func(login string) int {
+		t.Helper()
+		return b.asLogin(b.s.webToken, login, "POST", "/v1/internal/needs/"+card.ID, api.NeedAnswer{
+			Allow: true, Value: "fixture-only-key",
+		}, nil)
+	}
+	var visible api.Needs
+	if code := b.asLogin(b.s.webToken, r.kumo, "GET", "/v1/internal/needs", nil, &visible); code != 200 ||
+		slices.ContainsFunc(visible.Pending, func(n api.Need) bool { return n.ID == card.ID }) {
+		t.Fatal("the card must follow the current credential's roster")
+	}
+	if code := approve(r.kumo); code != http.StatusForbidden {
+		t.Fatalf("the original task's caller cannot replace the credential: %d", code)
+	}
+	if code := approve(r.other); code != 200 {
+		t.Fatalf("the credential's owner could not answer the original approval: %d", code)
+	}
+	select {
+	case got := <-event:
+		if got[0] != key || !strings.Contains(got[1], "host@Bravo") || strings.Contains(got[1], "fixture-only-key") {
+			t.Fatalf("credential continuation should identify its location: %v", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the native approval did not resume the task")
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if sid, state, ok := a.s.st.InputOf(card.ResumeID); ok && sid == r.far && state == "sent" {
+			o, _ := (relayHost{a.s}).OriginOfInput(r.far, card.ResumeID, "")
+			if o.App != b.s.self || o.Login != r.kumo {
+				t.Fatalf("credential continuation ran as %+v", o)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the approval was not delivered to the agent")
+		}
+	}
+}
+
+// The linked command uses a credential shared with its original person
+// through the bound account. A per-use approval still governs the command.
+func TestSharedCredentialOnLinkedHost(t *testing.T) {
+	if args := flag.Args(); len(args) > 0 && args[0] == "linked-credential-ir" {
+		os.Exit(cli.Main(args[1:]))
+	}
+	t.Parallel()
+	runner, origin := start(t), start(t)
+	_, node := pairBoth(t, runner, origin)
+	person := origin.s.meID()
+	recipient := runner.addGuest("recipient")
+	if err := runner.s.st.PutBind(store.Bind{
+		Here: runner.s.personID(recipient), Peer: origin.s.self,
+		There: origin.s.personID(person), State: store.BindBound,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const key = "SHARED_LINK_KEY"
+	const path = "/v1/internal/secrets/" + key
+	runner.want(200, "web", "PUT", path, api.SetSecret{Value: "fixture-link-secret"}, nil)
+	runner.want(200, "socket", "PUT", grantPath(store.SecretMachine(key), runner.s.personID(recipient)), api.MachineGrant{}, nil)
+	ch := origin.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(origin.work), Text: "first"})
+	origin.waitReply("web", ch, "ok: first")
+	id := origin.agentOf(ch)
+	origin.send("web", ch, api.Send{Text: "HOLD"})
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if c, ok := origin.s.route.WorkChannel(id); ok && c.Turn != "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the source turn did not start")
+		}
+	}
+
+	ir := fmt.Sprintf("%q -test.run=^%s$ -- linked-credential-ir", os.Args[0], t.Name())
+	line := fmt.Sprintf("unset IRIDIUM_URL DSH_IRIDIUM_URL IRIDIUM_TOKEN; %s api GET internal/me --pick app,login && %s run --secret %s -- sh -c 'test -n \"$%s\" && printf credential-used'", ir, ir, key, key)
+	run := func() api.TermScreen {
+		t.Helper()
+		var sc api.TermScreen
+		origin.want(200, "agent-in:"+id, "POST", "/v1/internal/terms/run", api.TermRun{
+			Computer: "host@" + origin.s.nodeName(node), Line: line, Wait: 2,
+		}, &sc)
+		return sc
+	}
+	waitExit := func(terminal string) api.TermScreen {
+		t.Helper()
+		path := "/v1/internal/terms/" + url.PathEscape(terminal) + "/screen?full"
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			var sc api.TermScreen
+			origin.want(200, "agent-in:"+id, "GET", path, nil, &sc)
+			if sc.Exit != nil && !sc.Running {
+				return sc
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("command did not finish: %+v", sc)
+			}
+		}
+	}
+	sc := waitExit(run().Term)
+	if *sc.Exit != 0 || !strings.Contains(sc.Text, origin.s.self) ||
+		!strings.Contains(sc.Text, person) || !strings.Contains(sc.Text, "credential-used") ||
+		strings.Contains(sc.Text, "fixture-link-secret") {
+		t.Fatalf("expected shared credential execution as the Link caller: %+v", sc)
+	}
+
+	runner.want(200, "web", "PUT", path, api.SetSecret{Always: ptr(true)}, nil)
+	sc = run()
+	if !sc.Running {
+		t.Fatalf("command did not wait for the required approval: %+v", sc)
+	}
+	_, localTerm, ok := strings.Cut(sc.Term, "/")
+	if !ok {
+		t.Fatalf("expected a Link terminal: %q", sc.Term)
+	}
+	local := runner.s.terms.Get(localTerm)
+	if local == nil {
+		t.Fatal("the live command is missing from the credential host")
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/internal/needs", runner.s.listNeeds)
+	mux.HandleFunc("/v1/internal/bot-work", runner.s.botWorkList)
+	mux.HandleFunc("/check-command-context", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	socket := runner.s.socketHandler(mux)
+	check := func(path, proof string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set(HeaderTerm, local.ID)
+		req.Header.Set(HeaderSession, id)
+		req.Header.Set(HeaderTurn, proof)
+		out := httptest.NewRecorder()
+		socket.ServeHTTP(out, req)
+		if out.Code != http.StatusForbidden {
+			t.Fatalf("command access to %s: HTTP %d, want 403", path, out.Code)
+		}
+	}
+	check("/v1/internal/needs", local.Turn)
+	check("/v1/internal/bot-work", local.Turn)
+	check("/check-command-context", "")
+	var needID string
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var approvals api.Needs
+		runner.want(200, "web", "GET", "/v1/internal/needs", nil, &approvals)
+		for _, n := range approvals.Pending {
+			if n.Kind == api.NeedSecretUse && n.Session == id && n.Origin == origin.s.personID(person) {
+				needID = n.ID
+				break
+			}
+		}
+		if needID != "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no credential-use card for the Link caller")
+		}
+	}
+	origin.send("web", ch, api.Send{Text: "done"})
+	origin.waitReply("web", ch, "ok: done")
+	runner.want(200, "web", "POST", "/v1/internal/needs/"+needID, api.NeedAnswer{Allow: true}, nil)
+	sc = waitExit(sc.Term)
+	if *sc.Exit != 0 || !strings.Contains(sc.Text, "credential-used") {
+		t.Fatalf("the approved command did not finish: %+v", sc)
+	}
+}
+
+// One real approval belongs to the command that is waiting for it. The
+// original task is resumed by that terminal's completion.
+func TestWaitingCredentialCommandKeepsCaller(t *testing.T) {
+	if args := flag.Args(); len(args) > 0 && args[0] == "waiting-credential-ir" {
+		os.Exit(cli.Main(args[1:]))
+	}
+	t.Parallel()
+	l := start(t)
+	l.want(200, "web", "PUT", "/v1/internal/secrets/AWAITED_KEY", api.SetSecret{Value: "local-fixture", Always: ptr(true)}, nil)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first", Nick: "key-runner"})
+	l.waitReply("web", ch, "ok: first")
+	id := l.agentOf(ch)
+	l.send("web", ch, api.Send{Text: "HOLD"})
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if call, ok := l.s.route.WorkChannel(id); ok && call.Turn != "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the source turn did not start")
+		}
+	}
+
+	if raw := l.wantRaw(http.StatusForbidden, "agent-in:"+id, "GET", "/v1/internal/needs", nil); !strings.Contains(raw, "agent key-runner in a turn") {
+		t.Fatalf("the refusal does not use the channel nickname: %s", raw)
+	}
+	line := fmt.Sprintf("%q -test.run=^%s$ -- waiting-credential-ir run --secret AWAITED_KEY -- sh -c 'test -n \"$AWAITED_KEY\" && printf approval-used'",
+		os.Args[0], t.Name())
+	var screen api.TermScreen
+	l.want(200, "agent-in:"+id, "POST", "/v1/internal/terms/run", api.TermRun{Computer: atRef(""), Line: line, Wait: 1}, &screen)
+	back := continuationHead(l, id)
+	if !screen.Running || back == nil || back.Terminal != screen.Term {
+		t.Fatalf("command was not tracked while it waited: %+v", screen)
+	}
+	var approvals api.Needs
+	l.want(200, "web", "GET", "/v1/internal/needs", nil, &approvals)
+	idx := slices.IndexFunc(approvals.Pending, func(n api.Need) bool {
+		return n.Kind == api.NeedSecretUse && n.Session == id && n.Origin == l.s.personID(l.s.meID())
+	})
+	if idx < 0 {
+		t.Fatal("the command did not raise a credential-use card")
+	}
+	n, _ := l.s.asks.lookup(approvals.Pending[idx].ID, true)
+	if n.CommandTerm != screen.Term || n.ResumeID != "" || n.GrantInput != back.Input {
+		t.Fatalf("the approval is not tied to the waiting command: %+v", n)
+	}
+
+	l.send("web", ch, api.Send{Text: "done"})
+	l.waitReply("web", ch, "ok: done")
+	for deadline := time.Now().Add(10 * time.Second); l.s.route.Now(id) != ""; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the source turn did not end")
+		}
+	}
+	l.want(200, "web", "POST", "/v1/internal/needs/"+n.ID, api.NeedAnswer{Allow: true}, nil)
+	terminal := "/v1/internal/terms/" + screen.Term + "/screen?full"
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var sc api.TermScreen
+		l.want(200, "web", "GET", terminal, nil, &sc)
+		if sc.Exit != nil && !sc.Running {
+			if *sc.Exit != 0 || !strings.Contains(sc.Text, "approval-used") {
+				t.Fatalf("the awaiting command lost its caller: %+v", sc)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the approved terminal did not exit")
+		}
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if sid, state, ok := l.s.st.InputOf(back.ResumeInput); ok && sid == id && state == "sent" {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("terminal completion did not resume the original task")
+		}
 	}
 }
 

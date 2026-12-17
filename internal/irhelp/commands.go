@@ -100,7 +100,7 @@ examples:
   ir computer ls
   ir computer leave ir.example.com
 `,
-	"icu": `用法：icu（可视化电脑控制）
+	"icu": `用法：icu（可视化电脑控制，当前版本仅支持 macOS）
   仅支持本机或 Link 节点（host@<node>）内置的原生 cu；不支持电脑连接脚本（轻量 Bash 连接）。
   报错时会自动列出当前在线可用的 Link 节点。支持两种模式：
   1. 代理执行模式（icu proxy，适合多步骤常规界面操作）：

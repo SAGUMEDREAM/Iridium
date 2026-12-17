@@ -211,6 +211,8 @@ GET internal/sessions/{id}/quota?refresh - -> AgentQuota  the account a session'
 GET internal/secrets - -> Secrets  no values; the ones the caller may use (its roster), every one for the host; in their turns too  view=secrets.name,secrets.note,secrets.scope
 DELETE internal/secrets/{name} - -> {ok}  its Master, an Admin of its roster or the host, person only
 POST internal/secrets/use {names, command, session?, confirm?} -> {values}  ir run only; socket only; may be 202 {need}
+  To request a secret from a person without pasting it in chat, include <button type="secret" name="NAME" [note="…"]>…</button> in your reply or call PUT internal/secrets/{name}: this opens a native credential card and resumes your task once stored.
+  Run credential-dependent steps on the credential's node with ir run --secret NAME -- <cmd>. When authorized, use ir sh or dispatch an agent there under the original caller and return the result to the work channel.
   A Satori app (a Bot) with its TOKEN as a credential, never shown to you: POST internal/apps {name, secret} --wait (# apps (admin)).
 
 # github
@@ -244,7 +246,7 @@ PUT internal/me/device {device} -> {device}  own device: computer|laptop|phone|n
 PUT internal/apps/{id}/profile {name?, avatar?, removeAvatar?} -> EndpointInfo  an app's name, avatar; not a guest (a computer's: its owner too)
 PUT internal/apps/{id}/device {device} -> {device}  a browser's or the host's device (an app has none); not a guest
 GET internal/machines/{m}/access - -> MachineAccess the grants for host, a Computer app ID, link:<ID> or secret:<NAME> (members see their own grant)
-PUT internal/machines/{m}/access/{who} {admin?, bash?, all?, guilds?} -> MachineMember replace a grant for <node>/<login> in person. A Computer's or credential's row is use, admin also manages its roster; <node>/* is use only For host, {who} also accepts an approved app login <node>/<app>/<login>. The app may act with any role granted to its logins.
+PUT internal/machines/{m}/access/{who} {admin?, bash?, all?, guilds?} -> MachineMember replace a grant for <node>/<login> in person. A Computer's or credential's row is use, admin also manages its roster; <node>/* is use only. For host, {who} also accepts an approved app login <node>/<app>/<login>. The app may act with any role granted to its logins.
 DELETE internal/machines/{m}/access/{who} - -> {ok} remove a grant, in person
 PUT internal/machines/{m}/master {who} -> {ok} the host's Master, in the local terminal only; a Computer's or a credential's, by its Master (its roster cleared). Links have none
 PUT internal/apps/{id}/sync {on} -> Settings  同步更新 with linked Iridium {id} on or off, on both sides (asked of it first; on: 409 not reached, neither changed; off: this side's half anyway); not a guest
@@ -339,5 +341,6 @@ POST internal/utils/names {names} -> NamePoolAddResult  add names to the pool (p
 DELETE internal/utils/names {names} -> NamePoolRemoveResult  remove added names; built-in names stay (listed in builtin) (prefer `ir utils names remove`)
 
 # icu
+  macOS only in this version; works ONLY on Link nodes (host@<node>) or a local macOS host (never computer connect scripts / Lite Bash). When a window is occluded, never use osascript/activate to steal foreground—use virtual display (display up + display move). Details: ir help icu / ir help icu proxy.
 POST internal/icu/proxy {computer, goal, accept, stop, window?, inputs?, maxSteps?, engine?} -> ICUProxyReply  delegate multi-step visual computer use on <computer>@<node> to Iridium's globally configured low-cost proxy model (default qwen/qwen4-35b-a3b; optional Jev); returns summary, step trace, and final screenshot (details: ir help icu proxy)
 POST internal/icu/proxy/test {engine?, provider?, model?, baseUrl?, secret?} -> ICUProxyTestReply  verify the configured or patched icu proxy model and credential; Host Bash only

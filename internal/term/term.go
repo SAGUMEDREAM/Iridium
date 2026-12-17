@@ -50,21 +50,31 @@ type Exit struct {
 	Error  string // why it could not start, or what cut it off
 }
 
+// LinkCommand records the authenticated Link login and initiator of a host
+// command. It stays in the terminal registry of the node running the command.
+type LinkCommand struct {
+	App     string
+	Agent   string
+	For     string
+	Session string
+}
+
 // Info is what a terminal is, from its opening.
 type Info struct {
-	Limited  bool // the opener did not have host use on the originating node
-	ID       string
-	Computer string // the computer it is at ("": Iridium's own)
-	Line     string // the command line it runs; "": a person's shell
-	Cwd      string
-	By       string // who opened it, as shown
-	Opener   string // who opened it: the gate ID of the login (or app) it was, or its agent's turn was for
-	Session  string // session whose agent opened the terminal
-	Turn     string // turn and route of a command on this host, for ir in it
-	Via      string
-	Agent    bool   // also true for a command from a linked node without a local session
-	Changed  func() // tell subscribers of an exit or expiry
-	Started  time.Time
+	Limited     bool // the opener did not have host use on the originating node
+	ID          string
+	Computer    string // the computer it is at ("": Iridium's own)
+	Line        string // the command line it runs; "": a person's shell
+	Cwd         string
+	By          string // who opened it, as shown
+	Opener      string // who opened it: the gate ID of the login (or app) it was, or its agent's turn was for
+	Session     string // session whose agent opened the terminal
+	Turn        string // turn and route of a command on this host, for ir in it
+	Via         string
+	LinkCommand *LinkCommand
+	Agent       bool   // also true for a command from a linked node without a local session
+	Changed     func() // tell subscribers of an exit or expiry
+	Started     time.Time
 }
 
 // Terminal is one terminal: its program's bytes as they came (for a page to draw) and the screen

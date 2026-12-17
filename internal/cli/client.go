@@ -160,6 +160,9 @@ func (e *env) request(method, path string, body any, hdr ...string) (*http.Respo
 	if sc != "" && e.at == nil {
 		req.Header.Set(headerScript, sc)
 	}
+	if id := os.Getenv("IRIDIUM_TERM"); id != "" && e.at == nil {
+		req.Header.Set(headerTerm, id)
+	}
 	// ir on this computer's socket speaks as the login ir login made here (locallogin.go); the
 	// daemon takes it but for an agent in a session it hosts.
 	if e.server == "" && e.at == nil && sc == "" {

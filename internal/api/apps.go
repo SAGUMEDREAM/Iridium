@@ -484,6 +484,7 @@ type Need struct {
 	GrantTurn   string     `json:"-"`
 	GrantInput  string     `json:"-"`
 	ResumeID    string     `json:"-"` // independent of the card ID and any confirmation token
+	CommandTerm string     `json:"-"` // a live terminal is waiting for the decision
 	ReturnLink  string     `json:"returnLink,omitempty"`
 	ReturnScope *LinkScope `json:"returnScope,omitempty"`
 	ReturnWho   string     `json:"returnWho,omitempty"`

@@ -213,9 +213,11 @@ type Relay struct {
 	// <iridium:working/> or <at ... wait="..."/>) is sent back once to mark it before stopping.
 	RequireTurnMark bool
 	HasGrant        func(id, turn string) bool
+	RequestSecret   func(id, turn, ch, name, note string)
 	GrantCanResume  func(id, turn, grant, outcome string) bool
 	GrantEvent      func(computer, channel, outcome string) string
 	ApprovalEvent   func(kind api.NeedKind, channel, outcome string) string
+	CredentialEvent func(name, executor, channel string) string
 	CanContinue     func(id string, back ledger.Back) bool
 	ReturnResult    func(ctx context.Context, ir string, result ContinuationResult) bool
 	TermEvent       func(terminal, channel string) string

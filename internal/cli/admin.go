@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -66,8 +67,12 @@ func detect() (adminEnv, error) {
 	e.envAgent = os.Getenv("CLAUDECODE") != "" || caller() != ""
 	e.agent = !tty || e.envAgent
 	e.outTTY = isTerminal(os.Stdout) || isTerminal(os.Stderr)
-	e.client = socketClient(cfg.SocketPath())
+	e.client = socketClient(e.socketPath())
 	return e, nil
+}
+
+func (e adminEnv) socketPath() string {
+	return cmp.Or(os.Getenv("IRIDIUM_SOCKET"), e.cfg.SocketPath())
 }
 
 func socketClient(path string) *http.Client {
@@ -154,12 +159,12 @@ func (e adminEnv) call(method, path string, body any, out any) (int, error) {
 	if t := os.Getenv("IRIDIUM_TERM"); t != "" {
 		req.Header.Set(headerTerm, t)
 	}
-	if l, ok := keptLocal(e.cfg.SocketPath()); ok { // as ir login made it here (locallogin.go)
+	if l, ok := keptLocal(e.socketPath()); ok { // as ir login made it here (locallogin.go)
 		req.Header.Set(headerLocalLogin, l.Token)
 	}
 	resp, err := e.client.Do(req)
 	if err != nil {
-		return 0, fmt.Errorf("Iridium 没在运行（%s）：%w", e.cfg.SocketPath(), err)
+		return 0, fmt.Errorf("Iridium 没在运行（%s）：%w", e.socketPath(), err)
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))

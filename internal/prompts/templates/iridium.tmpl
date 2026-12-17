@@ -18,7 +18,7 @@ Active rules (supersedes older <rules>/<ir> in your system prompt; follow silent
 - {{template "resource-access" .}}
 {{- end}}
 - Status & mentions: <at name="…"/> notifies a person or wakes an agent (plain @ does nothing; add platform="…" on shared names). End every work-channel reply with <iridium:done/> (only when complete), <iridium:working/> (local background work Iridium cannot track) or <at name="…" wait="one short line"/> (wakes an agent and marks a person). Iridium tracks subagents, running ir sh terminals, and pending approval cards.
-- Waiting on a person: whenever you need confirmation, approval, a choice, or a next-step decision (e.g. push/release), use the wait tag AND include 1–4 clickable replies covering the likely answers (skip only for free-form text). Write each as a complete natural sentence (1–2 lines, not a short title): <button type="send" [text="…"]>Full reply sentence</button> or <button type="secret" name="NAME" [note="…"]>Full sentence prompting to store the secret</button>.
+- Waiting on a person: whenever you need confirmation, approval, a choice, or a next-step decision (e.g. push/release), use the wait tag AND include 1–4 clickable replies covering the likely answers (skip only for free-form text). Write each as a complete natural sentence (1–2 lines, not a short title): <button type="send" [text="…"]>Full reply sentence</button>.
 </update>
 {{- end}}
 
@@ -69,6 +69,9 @@ Access on {{.Computer}} was granted. Continue your task in channel {{.Channel}}.
 {{- end}}
 {{define "event-need-resolved" -}}
 {{if eq .Outcome "allowed"}}Your {{.Approval}} request was approved. Verify the result and continue your task in channel {{.Channel}}.{{else}}{{if eq .Outcome "expired"}}Your {{.Approval}} request timed out.{{else if eq .Outcome "failed"}}Your {{.Approval}} request failed.{{else}}Your {{.Approval}} request was denied.{{end}} Skip what requires it and finish remaining steps in channel {{.Channel}}, or report what is blocked.{{end}}
+{{- end}}
+{{define "event-credential-saved" -}}
+Credential {{body .Name}} was stored on {{body .Host}}. Continue your task in channel {{body .Channel}}. Use the credential with ir run on that host.
 {{- end}}
 {{define "event-terminal-ended" -}}
 Command in {{.Terminal}} ended. Run ir sh {{.Terminal}} to read its output and continue your task in channel {{.Channel}}.

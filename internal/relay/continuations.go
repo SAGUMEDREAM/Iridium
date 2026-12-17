@@ -6,6 +6,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
+	"github.com/kumoSleeping/iridium/internal/secrets"
 	"github.com/kumoSleeping/iridium/internal/term"
 )
 
@@ -18,16 +19,20 @@ var continuationID = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 // ContinuationResult is a receipt from the node running a session. The
 // receiving node resolves the channel and caller from its own source input.
 type ContinuationResult struct {
-	Session  string `json:"session"`
-	Input    string `json:"input"`
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Outcome  string `json:"outcome"`
-	Terminal string `json:"terminal,omitempty"`
+	Session    string `json:"session"`
+	Input      string `json:"input"`
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Outcome    string `json:"outcome"`
+	Terminal   string `json:"terminal,omitempty"`
+	Credential string `json:"credential,omitempty"`
 }
 
 func (c ContinuationResult) Valid() bool {
 	if c.Session == "" || c.Input == "" || !continuationID.MatchString(c.ID) {
+		return false
+	}
+	if c.Credential != "" && (c.Kind != string(api.NeedSecretSet) || c.Outcome != "allowed" || !secrets.ValidName(c.Credential)) {
 		return false
 	}
 	if c.Kind == TerminalContinuation {
@@ -70,7 +75,7 @@ func (r *Relay) AcceptContinuation(c ContinuationResult, executor string) bool {
 		return true
 	}
 	b := &ledger.Back{Channel: call.Channel, Seq: call.Seq, Turn: call.Turn, Input: call.Input,
-		ResumeInput: c.ID, Received: true, Executor: executor, GrantOutcome: c.Outcome}
+		ResumeInput: c.ID, Received: true, Executor: executor, GrantOutcome: c.Outcome, Credential: c.Credential}
 	if c.Kind == TerminalContinuation {
 		b.Terminal = c.Terminal
 	} else {
@@ -78,6 +83,20 @@ func (r *Relay) AcceptContinuation(c ContinuationResult, executor string) bool {
 	}
 	l := r.continuationLedger(c.Session)
 	return r.saveBack(c.Session, l, b)
+}
+
+// WaitingTerminal returns the source of a command that the task is waiting
+// to finish. A canceled task no longer lends its identity to that command.
+func (r *Relay) WaitingTerminal(id, terminal, turn string) (ledger.Back, bool) {
+	r.lmu.Lock()
+	defer r.lmu.Unlock()
+	l, _ := r.ledger.SessionLedger(id)
+	for b := l.Back; b != nil; b = b.Next {
+		if b.Terminal == terminal && b.Turn == turn && b.Input != "" && !r.stoppedBack(id, l, *b) {
+			return *b, true
+		}
+	}
+	return ledger.Back{}, false
 }
 
 func (r *Relay) stoppedBack(id string, l ledger.Session, b ledger.Back) bool {

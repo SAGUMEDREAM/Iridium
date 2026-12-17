@@ -478,6 +478,7 @@ func (r *Relay) say(id string, st *saying, text, origin string) {
 	if status.Has {
 		waitNote = r.applyStatus(ch, id, st.turn, st.seq, status)
 	}
+	r.requestSecrets(id, st.turn, ch, status)
 	buttons := replyButtons(status.Buttons)
 	if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {
 		if st.seq != 0 {
@@ -716,6 +717,7 @@ func (r *Relay) rest(id, origin string) {
 		if status.Has {
 			waitNote = r.applyStatus(st.ch, id, st.turn, st.seq, status)
 		}
+		r.requestSecrets(id, st.turn, st.ch, status)
 		buttons := replyButtons(status.Buttons)
 		if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {
 			r.gone(st.ch, st.seq, origin)

@@ -858,10 +858,16 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 	if computer == "" {
 		env := term.Env(s.m.ShellEnv(), in.ID, in.Agent)
 		// The command's ir goes back to this same daemon as the same agent.
-		if c.session != "" && s.route != nil {
-			in.Turn, in.Via = s.route.Now(c.session), c.via
-			env = agent.SetEnv(env, "IRIDIUM_TURN", c.session+"/"+in.Turn)
-			env = agent.SetEnv(env, "IRIDIUM_SESSION", c.session)
+		sid := c.session
+		if link := s.linkCommandOf(c); link != nil {
+			in.LinkCommand, in.Turn = link, randHex(16)
+			sid = link.Session
+		} else if sid != "" && s.route != nil {
+			in.Turn, in.Via = s.route.Now(sid), c.via
+		}
+		if sid != "" {
+			env = agent.SetEnv(env, "IRIDIUM_TURN", sid+"/"+in.Turn)
+			env = agent.SetEnv(env, "IRIDIUM_SESSION", sid)
 			env = agent.SetEnv(env, "IRIDIUM_SOCKET", s.cfg.SocketPath())
 		}
 		t := s.terms.Add(in, cols, rows)
@@ -912,6 +918,10 @@ func (s *Server) commandCaller(c *caller, t *term.Terminal, turn string) bool {
 		c.socket = false
 		c.Identity.Session = c.session
 	}
+	if s.termsAt(*c, "") != nil {
+		return false
+	}
+	c.commandSocket, c.commandTerm = s.isRealInitiator(c.Identity), t.ID
 	return true
 }
 

@@ -56,10 +56,9 @@ describe("msgOf wait & buttons parsing", () => {
 });
 
 describe("ReplyActions", () => {
-  test("send button posts text and secret button stores credential without leaking value in chat", async () => {
+  test("send button posts text and stored secret buttons use the native card", async () => {
     const sendSpy = vi.spyOn(api, "send").mockResolvedValue({ input: "in1", seq: 10 });
     vi.spyOn(api, "members").mockResolvedValue({ channel: "ch1", joined: true, apps: [], logins: [], me: "home/kumo", members: [{ member: "home/agent:s1", on: [{ message: { from: ["home/*"] } }] }] });
-    const secretSpy = vi.spyOn(api, "putSecret").mockResolvedValue({ name: "CF_TOKEN", glimpse: "supe…23", created: 0 } as never);
     vi.spyOn(api, "me").mockResolvedValue({ id: "home/kumo", name: "kumo", host: true } as never);
     setCarried("list", [
       { id: "ch1", channel: true, status: "idle", needs: "确认方案", needsFor: ["home/kumo"] },
@@ -81,7 +80,8 @@ describe("ReplyActions", () => {
     );
 
     expect(host.textContent).toContain("方案 A");
-    expect(host.textContent).toContain("填入 Token");
+    expect(host.textContent).not.toContain("填入 Token");
+    expect(host.querySelector('input[type="password"]')).toBeNull();
     expect(host.textContent).toContain("确认方案");
     const waitFooter = host.querySelector("[data-wait-footer]")!;
     expect(waitFooter).not.toBeNull();
@@ -104,33 +104,7 @@ describe("ReplyActions", () => {
     expect(sendSpy).toHaveBeenCalledWith("ch1", "按方案 A 执行");
     expect(sendBtn.querySelector("span")?.className).not.toContain("underline");
 
-    // Click secret button -> unfolds password input -> submits via api.putSecret & posts safe notice
-    const secBtn = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
-      b.textContent?.includes("填入 Token"),
-    )!;
-    await act(async () => {
-      secBtn.click();
-    });
-    const input = host.querySelector<HTMLInputElement>('input[type="password"]')!;
-    expect(input).not.toBeNull();
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-      setter.call(input, "super-secret-value-123");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    const form = host.querySelector("form")!;
-    await act(async () => {
-      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    });
-
-    expect(secretSpy).toHaveBeenCalledWith("CF_TOKEN", {
-      value: "super-secret-value-123",
-      note: "Cloudflare",
-      session: "ch1",
-    });
-    const sentTexts = sendSpy.mock.calls.map((c) => c[1]);
-    expect(sentTexts.some((txt) => txt.includes("CF_TOKEN"))).toBe(true);
-    expect(sentTexts.some((txt) => txt.includes("super-secret-value-123"))).toBe(false);
+    expect(sendSpy).toHaveBeenCalledTimes(1);
 
     unmount();
   });

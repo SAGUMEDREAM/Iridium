@@ -69,7 +69,7 @@ scripts/deploy.sh                                          # 构建并安装到�
 ### 启动、公网与多端接入
 
 ```sh
-ir start                                      # 注册常驻服务并打开桌面窗口（默认监听 127.0.0.1:7810）
+ir start                                      # 注册常驻服务并打开桌面窗口（新配置从 127.0.0.1:7650 起选择首个可用端口）
 ir start --headless                           # 仅运行后台服务（适用于无头服务器）
 ir public                                     # 交互式开启公网访问与 Passkey 登录门（关闭：ir public off）
 ir public cloudflare --host ir.example.com    # 绑定自定义域名并经 Cloudflare Tunnel 穿透
