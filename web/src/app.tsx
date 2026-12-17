@@ -11,7 +11,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
 import { Toast } from "@base-ui/react/toast";
 import { Tooltip } from "@base-ui/react/tooltip";
-import { BarChart3, Ellipsis, Gamepad2, IdCard, Settings } from "lucide-react";
+import { BarChart3, Ellipsis, Gamepad2, Settings, VenetianMask } from "lucide-react";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { queryClient } from "./api/client";
 import { programsQ } from "./programs";
@@ -899,7 +899,7 @@ function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () =>
     ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []),
     { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() },
     agentsItem(),
-    ...(full ? [{ icon: <IdCard size={15} />, label: t("role.title"), ahead: rolesBoardAhead, run: () => openRoles() }] : []),
+    ...(full ? [{ icon: <VenetianMask size={15} />, label: t("settings.roles"), ahead: rolesBoardAhead, run: () => openRoles() }] : []),
     allReadItem(),
     { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame },
   ];

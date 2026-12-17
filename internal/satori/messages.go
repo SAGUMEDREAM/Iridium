@@ -157,7 +157,27 @@ func (s *Service) blockGet(_ context.Context, c Caller, body []byte) (any, error
 	if err != nil {
 		return nil, err
 	}
+	p = ExpandCodeBlocks("", p)
 	b, ok := p.BlockAt(req.MessageID)
+	if !ok && strings.Count(req.MessageID, ".") >= 2 {
+		// Older Link peers do not expand ir_code before BlockAt; ask for the parent block and expand here.
+		if p1, p2, cut := strings.Cut(req.MessageID, "."); cut {
+			idx, _, _ := strings.Cut(p2, ".")
+			parentAt := p1 + "." + idx
+			if pp, perr := s.b.Messages(st.ID, -1, off, api.RecordView{At: parentAt}); perr == nil {
+				for i := range pp.Blocks {
+					if pp.Blocks[i].Kind == api.BlockKindTool && IsCodeTool(pp.Blocks[i].Name) && pp.Blocks[i].Length > 0 {
+						if full, ferr := s.b.Full(st.ID, pp.Blocks[i].At); ferr == nil && full != "" {
+							pp.Blocks[i].Input = full
+							pp.Blocks[i].Length = 0
+						}
+					}
+				}
+				pp = ExpandCodeBlocks("", pp)
+				b, ok = pp.BlockAt(req.MessageID)
+			}
+		}
+	}
 	if !ok {
 		return nil, noMessage
 	}
@@ -242,8 +262,12 @@ func (s *Service) blockList(_ context.Context, c Caller, body []byte) (any, erro
 	// that returned an ordinary page still must not send bodies to the client.
 	read := func(before, after int64) (api.MessagePage, error) {
 		p, err := s.b.Messages(st.ID, before, after, api.RecordView{Brief: req.Data.Brief})
-		if err != nil || !req.Data.Brief {
+		if err != nil {
 			return p, err
+		}
+		p = ExpandCodeBlocks("", p)
+		if !req.Data.Brief {
+			return p, nil
 		}
 		return BriefPage(p, s.b.Mask), nil
 	}

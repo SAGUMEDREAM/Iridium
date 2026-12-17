@@ -319,22 +319,6 @@
 .page-head {
   background: linear-gradient(var(--paper) calc(100% - 1.25rem), transparent);
 }
-.guide-hero-wash {
-  background-color: var(--picked);
-  background-image:
-    radial-gradient(115% 135% at 0% 0%, color-mix(in oklch, var(--wave-a) 20%, transparent), transparent 62%),
-    radial-gradient(95% 125% at 100% 100%, color-mix(in oklch, var(--wave-deep) 14%, transparent), transparent 62%);
-  box-shadow: var(--picked-shadow);
-}
-[data-theme="dark"] .guide-hero-wash {
-  background-image:
-    radial-gradient(115% 135% at 0% 0%, color-mix(in oklch, var(--wave-a) 16%, transparent), transparent 62%),
-    radial-gradient(95% 125% at 100% 100%, color-mix(in oklch, var(--wave-deep) 13%, transparent), transparent 62%);
-}
-:root:not([data-tint="wave"], [data-tint="fixed"]) .guide-hero-wash {
-  background-image:
-    radial-gradient(115% 130% at 0% 0%, color-mix(in oklch, var(--wave-a) 4%, transparent), transparent 60%);
-}
 /* Mobile full-screen floating settings stage: rises out from behind the anchored z-55 bottom
    capsule bar, animating only transform and opacity on the compositor. */
 .settings-stage {

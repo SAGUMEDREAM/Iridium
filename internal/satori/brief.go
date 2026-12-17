@@ -230,7 +230,7 @@ func briefInput(name, raw string) string {
 			}
 		}
 	}
-	copyStr(240, "file_path", "notebook_path", "path")
+	copyStr(240, "file_path", "notebook_path", "path", "place")
 	copyStr(400, "command", "cmd")
 	switch strings.ToLower(name) {
 	case "ir_code", "mcp__ir__ir_code", "mcp_ir_ir_code":

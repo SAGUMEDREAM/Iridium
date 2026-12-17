@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dop251/goja"
 
@@ -38,17 +39,57 @@ func (p *program) options(v goja.Value, out any) {
 	}
 }
 
-func (p *program) file(req passthrough.Request) passthrough.Result {
+const maxTraceOutput = 32 << 10
+
+func traceJSON(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
+}
+
+func (p *program) recordTrace(st passthrough.TraceStep) int {
+	if st.Error {
+		p.hostErrored = true
+	}
+	st.Output = clip(st.Output, maxTraceOutput)
+	idx := len(p.trace)
+	p.trace = append(p.trace, st)
+	return idx
+}
+
+func (p *program) fileRaw(req passthrough.Request) (passthrough.Result, error) {
 	p.check(p.ctx.Err())
-	result, err := p.host.File(req)
-	p.check(err)
-	return result
+	return p.host.File(req)
 }
 
 func (p *program) read(path string, opts goja.Value) goja.Value {
 	var o struct{ Offset, Limit int }
 	p.options(opts, &o)
-	r := p.file(passthrough.Request{Op: "read", Path: path, Offset: o.Offset, Limit: o.Limit})
+	t0 := time.Now().UnixMilli()
+	r, err := p.fileRaw(passthrough.Request{Op: "read", Path: path, Offset: o.Offset, Limit: o.Limit})
+	t1 := time.Now().UnixMilli()
+	in := map[string]any{"file_path": path}
+	if o.Offset != 0 {
+		in["offset"] = o.Offset
+	}
+	if o.Limit != 0 {
+		in["limit"] = o.Limit
+	}
+	out := r.Text
+	if err != nil {
+		out = err.Error()
+	}
+	idx := p.recordTrace(passthrough.TraceStep{
+		Name: "read", Input: traceJSON(in), Output: out,
+		Error: err != nil, HasImage: r.Image != "", Started: t0, Ended: t1,
+	})
+	if err == nil && r.Image == "" {
+		p.readTexts[path] = r.Text
+		p.readStepIdx[path] = idx
+	}
+	p.check(err)
 	if r.Image != "" {
 		return p.picture(r)
 	}
@@ -57,12 +98,101 @@ func (p *program) read(path string, opts goja.Value) goja.Value {
 
 func (p *program) edit(path, old string, replacement goja.Value, all bool) string {
 	s := p.stringArg(replacement)
-	return p.file(passthrough.Request{Op: "edit", Path: path, Old: old, New: &s, All: all}).Text
+	t0 := time.Now().UnixMilli()
+	r, err := p.fileRaw(passthrough.Request{Op: "edit", Path: path, Old: old, New: &s, All: all})
+	t1 := time.Now().UnixMilli()
+	in := map[string]any{"file_path": path, "old_string": old, "new_string": s}
+	if all {
+		in["replace_all"] = true
+	}
+	out := r.Text
+	if err != nil {
+		out = err.Error()
+	}
+	p.recordTrace(passthrough.TraceStep{
+		Name: "edit", Input: traceJSON(in), Output: out,
+		Error: err != nil, Started: t0, Ended: t1,
+	})
+	if err == nil {
+		delete(p.readTexts, path)
+		delete(p.readStepIdx, path)
+	}
+	p.check(err)
+	return r.Text
+}
+
+// trimEditWindow narrows a full-file read+write pair to the changed span plus
+// up to 3 lines of context so StepCard diffs stay compact and trace lines stay small.
+func trimEditWindow(oldText, newText string) (string, string) {
+	if oldText == newText {
+		return "", ""
+	}
+	ol := strings.Split(oldText, "\n")
+	nl := strings.Split(newText, "\n")
+	pre := 0
+	for pre < len(ol) && pre < len(nl) && ol[pre] == nl[pre] {
+		pre++
+	}
+	suf := 0
+	for suf < len(ol)-pre && suf < len(nl)-pre && ol[len(ol)-1-suf] == nl[len(nl)-1-suf] {
+		suf++
+	}
+	const ctx = 3
+	start := max(0, pre-ctx)
+	oEnd := min(len(ol), len(ol)-suf+ctx)
+	nEnd := min(len(nl), len(nl)-suf+ctx)
+	oldWin := strings.Join(ol[start:oEnd], "\n")
+	newWin := strings.Join(nl[start:nEnd], "\n")
+	const maxSide = 64 << 10
+	if len(oldWin) > maxSide || len(newWin) > maxSide {
+		return "", ""
+	}
+	return oldWin, newWin
 }
 
 func (p *program) write(path string, content goja.Value) string {
 	s := p.stringArg(content)
-	return p.file(passthrough.Request{Op: "write", Path: path, Text: &s}).Text
+	t0 := time.Now().UnixMilli()
+	r, err := p.fileRaw(passthrough.Request{Op: "write", Path: path, Text: &s})
+	t1 := time.Now().UnixMilli()
+	out := r.Text
+	if err != nil {
+		out = err.Error()
+	}
+	// Collapse read+write on the same path (e.g. change(f, fn)) into one native edit with real diff.
+	if oldText, hadRead := p.readTexts[path]; hadRead {
+		if idx, ok := p.readStepIdx[path]; ok && idx >= 0 && idx < len(p.trace) {
+			prev := p.trace[idx]
+			if prev.Name == "read" && !prev.Error && !prev.HasImage {
+				p.trace[idx].Name = ""
+			}
+			p.readStepIdx[path] = -1
+		}
+		in := map[string]any{"file_path": path}
+		if o, n := trimEditWindow(oldText, s); o != "" || n != "" {
+			in["old_string"] = o
+			in["new_string"] = n
+		}
+		p.recordTrace(passthrough.TraceStep{
+			Name: "edit", Input: traceJSON(in), Output: out,
+			Error: err != nil, Started: t0, Ended: t1,
+		})
+	} else {
+		in := map[string]any{"file_path": path}
+		if len(s) <= 64<<10 {
+			in["content"] = s
+		}
+		p.recordTrace(passthrough.TraceStep{
+			Name: "write", Input: traceJSON(in), Output: out,
+			Error: err != nil, Started: t0, Ended: t1,
+		})
+	}
+	if err == nil {
+		p.readTexts[path] = s
+		p.readStepIdx[path] = -1
+	}
+	p.check(err)
+	return r.Text
 }
 
 func (p *program) stringArg(v goja.Value) string {
@@ -80,7 +210,29 @@ func (p *program) cu(computer string, script, opts goja.Value) *goja.Object {
 		Force   bool
 	}
 	p.options(opts, &o)
-	r := p.file(passthrough.Request{Op: passthrough.ToolICU, Computer: computer, Script: p.stringArg(script), Input: o.Input, Session: o.Session, NoZones: o.NoZones, Force: o.Force})
+	req := passthrough.Request{Op: passthrough.ToolICU, Computer: computer, Script: p.stringArg(script), Input: o.Input, Session: o.Session, NoZones: o.NoZones, Force: o.Force}
+	t0 := time.Now().UnixMilli()
+	r, err := p.fileRaw(req)
+	t1 := time.Now().UnixMilli()
+	in := map[string]any{"computer": computer}
+	if req.Script != "" {
+		in["script"] = req.Script
+	}
+	if req.Session != "" {
+		in["session"] = req.Session
+	}
+	if req.Input != "" {
+		in["input"] = req.Input
+	}
+	outText := r.Text
+	if err != nil {
+		outText = err.Error()
+	}
+	p.recordTrace(passthrough.TraceStep{
+		Name: passthrough.ToolICU, Input: traceJSON(in), Output: outText,
+		Error: err != nil, HasImage: r.Image != "", Started: t0, Ended: t1,
+	})
+	p.check(err)
 	out := p.vm.NewObject()
 	out.Set("text", r.Text)
 	if r.Image != "" {
@@ -132,7 +284,36 @@ func (p *program) command(place string, cmd, opts goja.Value) Output {
 		panic(p.vm.NewTypeError("expected a command"))
 	}
 	p.check(p.ctx.Err())
+	t0 := time.Now().UnixMilli()
 	result, err := p.host.Shell(place, c)
+	t1 := time.Now().UnixMilli()
+	cmdLine := c.Line
+	if cmdLine == "" {
+		cmdLine = strings.Join(c.Args, " ")
+	}
+	in := map[string]any{"command": cmdLine}
+	if place != "" {
+		in["place"] = place
+	}
+	if c.With != "" {
+		in["with"] = c.With
+	}
+	var outText string
+	if err != nil {
+		outText = err.Error()
+	} else {
+		outText = result.Stdout
+		if result.Stderr != "" {
+			if outText != "" && !strings.HasSuffix(outText, "\n") {
+				outText += "\n"
+			}
+			outText += result.Stderr
+		}
+	}
+	p.recordTrace(passthrough.TraceStep{
+		Name: "bash", Input: traceJSON(in), Output: outText,
+		Error: err != nil || result.Code != 0, Started: t0, Ended: t1,
+	})
 	p.check(err)
 	return result
 }
@@ -143,7 +324,29 @@ func (p *program) api(method, path string, body goja.Value) any {
 		raw = p.json(body)
 	}
 	p.check(p.ctx.Err())
+	t0 := time.Now().UnixMilli()
 	result, err := p.host.API(method, path, raw)
+	t1 := time.Now().UnixMilli()
+	m := strings.ToUpper(strings.TrimSpace(method))
+	apiCmd := "ir api " + strings.TrimSpace(path)
+	if strings.Contains(path, "/") && m != "" {
+		apiCmd = "ir api " + m + " " + strings.TrimSpace(path)
+	}
+	if len(raw) > 0 && len(raw) <= 200 {
+		apiCmd += " " + string(raw)
+	}
+	var outText string
+	if err != nil {
+		outText = err.Error()
+	} else if result != nil {
+		if b, merr := json.MarshalIndent(result, "", "  "); merr == nil {
+			outText = string(b)
+		}
+	}
+	p.recordTrace(passthrough.TraceStep{
+		Name: "bash", Input: traceJSON(map[string]any{"command": apiCmd}), Output: outText,
+		Error: err != nil, Started: t0, Ended: t1,
+	})
 	p.check(err)
 	return result
 }

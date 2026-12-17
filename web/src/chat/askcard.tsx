@@ -66,7 +66,7 @@ export function Decide({ a, cwd, busy, wait, send, say: t, opened, plan: drawPla
       <CardHead
         icon={icon}
         title={titleOf(a, t)}
-        tag={a.kind === "permission" ? toolLabel(a.tool) : undefined}
+        tag={a.kind === "permission" ? toolLabel(a.tool) || a.tool : undefined}
         summary={arg || a.description || a.tool}
         mono={a.kind === "permission"}
         open={open}

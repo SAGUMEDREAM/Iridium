@@ -326,4 +326,33 @@ describe("Settings v3 (S2)", () => {
     await flush();
     expect(el.textContent).not.toContain(t("me.logout"));
   });
+
+  test("desktop full-page settings keeps single-line rows, non-collapsible Link group, bottom-left return pill, and compact Guide", async () => {
+    const onClose = vi.fn();
+    const el = await draw(<SettingsWindow fullPage onClose={onClose} theme="auto" setTheme={() => {}} />);
+    expect(el.querySelector('[data-settings-desktop]')).toBeTruthy();
+
+    // Roles entry uses the updated Roles & Decor label.
+    expect(el.querySelector('[data-flip="settings:roles"]')?.getAttribute("aria-label")).toBe(t("settings.roles"));
+
+    // Link is a plain non-collapsible group (no collapse toggle button).
+    const linkSection = el.querySelector('section[aria-label="Link"]')!;
+    expect(linkSection).toBeTruthy();
+    expect(linkSection.querySelector("button[aria-expanded]:not([aria-haspopup])")).toBeNull();
+    expect(linkSection.querySelector('[aria-label="StarFX-GServ"]')).toBeTruthy();
+
+    // Desktop full-page sidebar keeps the bottom-left account pill with return control.
+    const ret = el.querySelector<HTMLButtonElement>("[data-settings-return]");
+    expect(ret).toBeTruthy();
+
+    // Header Guide icon opens Guide without an oversized hero wash card.
+    const guideBtn = el.querySelector<HTMLButtonElement>(`button[aria-label="${t("guide.title")}"]`);
+    expect(guideBtn).toBeTruthy();
+    await click(guideBtn);
+    expect(el.querySelector(".guide-hero-wash")).toBeNull();
+    expect(el.textContent).toContain(t("guide.secWhat"));
+
+    await click(ret);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
