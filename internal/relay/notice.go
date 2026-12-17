@@ -56,6 +56,16 @@ func (r *Relay) Notice(n session.Notice) {
 	if r.route != nil {
 		r.route.Watch(n)
 	}
+	switch n.Kind {
+	case session.NoticeTaken:
+		if n.Text != "" {
+			r.clearUnanswered(n.Session, n.Text)
+		}
+	case session.NoticeTurnStart:
+		if n.Input != "" {
+			r.clearUnanswered(n.Session, n.Input)
+		}
+	}
 	r.queue(n)
 	// Each agent turn's tools counted: turns of words alone passed on are paused (deliver.MaxIdle).
 	r.Chain.saw(n)
@@ -148,10 +158,16 @@ func (r *Relay) handle(n session.Notice) {
 		r.answers.add(id, func() { r.turnBegan(id) })
 		st := r.sayingOf(n.Session)
 		st.turn, st.input = n.Turn, n.Input
+		if n.Input != "" {
+			r.clearUnanswered(n.Session, n.Input)
+		}
 		if r.log != nil {
 			r.greet(n.Session, st, n.From)
 		}
 	case session.NoticeTaken:
+		if n.Text != "" {
+			r.clearUnanswered(n.Session, n.Text)
+		}
 		// Where it was called is known now, if it was not as its turn began.
 		r.mu.Lock()
 		st := r.live[n.Session]

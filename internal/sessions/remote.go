@@ -910,6 +910,13 @@ func (r *Remote) UploadPart(ctx context.Context, id, upload, name string, size, 
 	err = r.call(ctx, "UploadPart", []any{&u}, id, upload, name, size, offset, data, sum)
 	return
 }
+// InputState asks the peer for the delivery state of input ("pending", "accepted", "absent", or "unknown").
+func (r *Remote) InputState(ctx context.Context, id, input string) (string, error) {
+	var state string
+	err := r.call(ctx, "InputState", []any{&state}, id, input)
+	return state, err
+}
+
 func (r *Remote) SendAs(ctx context.Context, id, want, text string, call session.Call, steer bool, images ...agent.Image) (input string, queued bool, err error) {
 	// The Iridium it runs at names this one itself (Peer.Ir).
 	call.Ir = ""

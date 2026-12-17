@@ -254,6 +254,9 @@ func (s *Server) folderFor(ctx context.Context, c caller, at placeAt, own bool) 
 	if own && at.ID == s.ownPlace(c) {
 		return s.folder(ctx, c, at)
 	}
+	if at.Kind == placeHere && s.localAgent(c) {
+		return s.folder(ctx, c, at)
+	}
 	machine := cmp.Or(at.ID, store.Host)
 	if _, err := s.uses(c, machine); err != nil {
 		return nil, err

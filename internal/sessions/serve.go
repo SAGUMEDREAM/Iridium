@@ -29,7 +29,7 @@ var PeerMay = map[string]bool{
 	"SetModel": true, "SetEffort": true, "SetPreset": true, "SetUltracode": true,
 	// What works here works the same across a Link.
 	"SetMode": true, "Rules": true, "ClearRules": true, "Injections": true, "Shell": true, "ShellRead": true, "ShellStop": true,
-	"PatchAgent": true, "Card": true, "Face": true,
+	"PatchAgent": true, "Card": true, "Face": true, "InputState": true,
 }
 
 // Open is what another Iridium asks a session of: the login shared with it (a role, a kind of
@@ -132,14 +132,16 @@ func Methods() []string {
 			out = append(out, n)
 		}
 	}
+	out = append(out, "InputState")
 	return out
 }
 
 // Feed is the notices of this Iridium's sessions, for each connection that watches some.
 type Feed struct {
-	mu   sync.Mutex
-	n    int
-	taps map[int]func(session.Notice)
+	mu       sync.Mutex
+	n        int
+	taps     map[int]func(session.Notice)
+	inFlight map[[2]string]int
 }
 
 // NewFeed is the notices of local's sessions.
@@ -170,6 +172,42 @@ func (f *Feed) tap(t func(session.Notice)) (stop func()) {
 		delete(f.taps, n)
 		f.mu.Unlock()
 	}
+}
+
+func (f *Feed) beginInput(id, input string) {
+	if f == nil || id == "" || input == "" {
+		return
+	}
+	f.mu.Lock()
+	if f.inFlight == nil {
+		f.inFlight = map[[2]string]int{}
+	}
+	f.inFlight[[2]string{id, input}]++
+	f.mu.Unlock()
+}
+
+func (f *Feed) endInput(id, input string) {
+	if f == nil || id == "" || input == "" {
+		return
+	}
+	key := [2]string{id, input}
+	f.mu.Lock()
+	if f.inFlight[key] <= 1 {
+		delete(f.inFlight, key)
+	} else {
+		f.inFlight[key]--
+	}
+	f.mu.Unlock()
+}
+
+func (f *Feed) inFlightInput(id, input string) bool {
+	if f == nil || id == "" || input == "" {
+		return false
+	}
+	f.mu.Lock()
+	n := f.inFlight[[2]string{id, input}]
+	f.mu.Unlock()
+	return n > 0
 }
 
 // Serve is A's side of the connection c to peer p till it or ctx ends: its calls answered by
@@ -294,9 +332,20 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 		case m.Sub != nil:
 			watch(*m.Sub)
 		case m.M != "":
+			var inSID, inID string
+			if m.M == "SendAs" && len(m.A) >= 2 {
+				_ = json.Unmarshal(m.A[0], &inSID)
+				_ = json.Unmarshal(m.A[1], &inID)
+				if inSID != "" && inID != "" {
+					feed.beginInput(inSID, inID)
+				}
+			}
 			go func() {
+				if inSID != "" && inID != "" {
+					defer feed.endInput(inSID, inID)
+				}
 				out := Msg{ID: m.ID, part: partFor(c)}
-				r, err := answer(ctx, local, p, m, out.part)
+				r, err := answer(ctx, local, feed, p, m, out.part)
 				out.R = r
 				if err != nil {
 					out = Msg{ID: m.ID, E: errOf(err)}
@@ -341,7 +390,7 @@ func greeted(ctx context.Context, c Conn, p Peer, watch func([]string)) error {
 // answer is call m of p's, made of local if p may: a call of Peer's own (PeerCalls) by its name,
 // each checking at its entry what it is of; else one of Sessions' (PeerMay) of a session p drives
 // (Drives).
-func answer(ctx context.Context, local Sessions, p Peer, m Msg, reply *binaryPart) ([]json.RawMessage, error) {
+func answer(ctx context.Context, local Sessions, feed *Feed, p Peer, m Msg, reply *binaryPart) ([]json.RawMessage, error) {
 	p, err := p.CheckCall(m)
 	if err != nil {
 		return nil, err
@@ -358,6 +407,23 @@ func answer(ctx context.Context, local Sessions, p Peer, m Msg, reply *binaryPar
 	}
 	if !p.Drives(id) {
 		return nil, session.ErrNotFound // none of its: as if there were none
+	}
+	if m.M == "InputState" {
+		if len(m.A) < 2 {
+			return nil, fmt.Errorf("%w: InputState: missing input", session.ErrBadRequest)
+		}
+		var input string
+		if err := json.Unmarshal(m.A[1], &input); err != nil || input == "" {
+			return nil, fmt.Errorf("%w: InputState: bad input", session.ErrBadRequest)
+		}
+		state := "unknown"
+		if feed.inFlightInput(id, input) {
+			state = "pending"
+		} else if c, ok := p.(interface{ InputState(id, input string) string }); ok {
+			state = c.InputState(id, input)
+		}
+		b, _ := json.Marshal(state)
+		return []json.RawMessage{b}, nil
 	}
 	if (m.M == "Answer" || m.M == "AnswerCard") && !p.Theirs(id, "", "") {
 		return nil, session.ErrNotFound // an ask of a turn not its own

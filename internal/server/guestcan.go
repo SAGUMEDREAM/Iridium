@@ -243,7 +243,7 @@ func (s *Server) joinsItself(c caller, ch string, req api.NewMember) (caller, bo
 	} else if r.App != c.App {
 		return caller{}, false
 	}
-	return s.linkAgent(c.Identity, target)
+	return s.linkAgent(c.Identity, target, "")
 }
 
 // guestMember checks a new member c, not Admin[Bash] here, adds to a channel (memberAdd, a new

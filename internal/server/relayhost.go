@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -68,14 +69,30 @@ func (h relayHost) Far(id string) (string, bool) {
 	return app, app != ""
 }
 
-func (h relayHost) NoteInput(id, input string, o gate.Identity)          { h.s.noteInput(id, input, o) }
+func (h relayHost) InputState(ctx context.Context, id, input string) (string, error) {
+	if h.s.far == nil {
+		return "unknown", nil
+	}
+	app := h.s.far.Far(id)
+	if app == "" {
+		return "unknown", nil
+	}
+	return h.s.far.Remote(app).InputState(ctx, id, input)
+}
+
+func (h relayHost) NoteInput(id, input string, o gate.Identity) bool {
+	return h.s.noteInput(id, input, o)
+}
 func (h relayHost) CallBy(c session.Call, o *gate.Identity) session.Call { return h.s.callBy(c, o) }
 
 func (h relayHost) SaidOrigin(id string) (gate.Identity, bool) {
 	if o, ok := h.s.saidOrigin(id); ok {
 		return o, true
 	}
-	return h.s.noOne(), true
+	if o, ok := h.s.selfBegun(id); ok {
+		return o, true
+	}
+	return gate.HostIdentity, true
 }
 func (h relayHost) OriginOfInput(id, input, turn string) (gate.Identity, bool) {
 	if turn != "" {

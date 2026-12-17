@@ -34,7 +34,8 @@ const (
 
 // caller is who sent a request: the gate's identity, and for the socket whether an agent ran ir.
 type caller struct {
-	linkFor string
+	linkFor      string
+	linkCallback string
 
 	gate.Identity
 	socket  bool
@@ -91,7 +92,13 @@ func callerOf(r *http.Request) caller {
 	id, _ := gate.FromContext(r.Context())
 	// A session's own TOKEN: its agent's ir, at the machine (docs/exec.md "远端的 ir").
 	id.Limited = id.Limited || r.Header.Get(serverlink.LimitedHeader) != ""
-	c := caller{Identity: id, agent: id.Session != "", session: id.Session, linkFor: r.Header.Get(serverlink.ForHeader)}
+	c := caller{
+		Identity:     id,
+		agent:        id.Session != "",
+		session:      id.Session,
+		linkFor:      r.Header.Get(serverlink.ForHeader),
+		linkCallback: r.Header.Get(serverlink.CallbackHeader),
+	}
 	if id.Web() {
 		c.web = webapp.SessionOf(r.Context())
 	}
@@ -109,7 +116,7 @@ func (s *Server) withAgent(next http.Handler) http.Handler {
 		// An agent another Iridium runs for this one, its ir sent on from there (agentir.go):
 		// that Iridium's TOKEN, the session named.
 		if sid := r.Header.Get(HeaderSession); ok && id.Session == "" && sid != "" {
-			if c, ok := s.linkAgent(id, sid); ok {
+			if c, ok := s.linkAgent(id, sid, r.Header.Get(serverlink.CallbackHeader)); ok {
 				next.ServeHTTP(w, r.WithContext(context.WithValue(gate.NewContext(r.Context(), c.Identity), callerKey{}, c)))
 				return
 			}
@@ -166,8 +173,13 @@ func (s *Server) localCommandCaller(r *http.Request, c *caller, t *term.Terminal
 	if c.script != "" {
 		return true
 	}
-	if t != nil && t.Turn != "" && turn == "" {
-		return false
+	if t != nil {
+		if ended, _, _ := t.Ended(); ended {
+			return false
+		}
+		if t.Turn != "" && turn == "" {
+			return false
+		}
 	}
 	if turn == "" {
 		if _, hosted := s.inTurn(c.session); c.session == "" || !hosted {

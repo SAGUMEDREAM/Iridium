@@ -254,7 +254,9 @@ type fakeHost struct {
 	// agents: a status tag's targets that are agents (PlanStatus), by name; each is woken.
 	agents map[string]bool
 	// goesOn: each session's channel its work goes on in past its turn (GoesOn).
-	goesOn map[string]string
+	goesOn     map[string]string
+	inputState func(session, input string) (string, error)
+	noted  map[string]gate.Identity
 }
 
 func (h *fakeHost) HasIR(string) bool                 { return true }
@@ -282,8 +284,33 @@ func (h *fakeHost) OnText(ts []api.Trigger) string {
 	}
 	return b.String()
 }
-func (h *fakeHost) NoteInput(string, string, gate.Identity) {}
-func (h *fakeHost) UnnoteInput(string)                      {}
+func (h *fakeHost) InputState(_ context.Context, sid, input string) (string, error) {
+	h.mu.Lock()
+	fn := h.inputState
+	h.mu.Unlock()
+	if fn == nil {
+		return "unknown", nil
+	}
+	return fn(sid, input)
+}
+
+func (h *fakeHost) NoteInput(_ string, input string, o gate.Identity) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.noted == nil {
+		h.noted = map[string]gate.Identity{}
+	}
+	if _, had := h.noted[input]; had {
+		return false
+	}
+	h.noted[input] = o
+	return true
+}
+func (h *fakeHost) UnnoteInput(input string) {
+	h.mu.Lock()
+	delete(h.noted, input)
+	h.mu.Unlock()
+}
 func (h *fakeHost) CallBy(c session.Call, o *gate.Identity) session.Call {
 	if o != nil {
 		c.Who = o.ID()

@@ -99,23 +99,6 @@ func (r *Relay) WaitingTerminal(id, terminal, turn string) (ledger.Back, bool) {
 	return ledger.Back{}, false
 }
 
-// WaitingTerminalPrefix returns the newest unstopped command terminal whose ID
-// starts with prefix (e.g. "<peerApp>/") that session id is currently waiting on.
-func (r *Relay) WaitingTerminalPrefix(id, prefix string) (ledger.Back, bool) {
-	if prefix == "" {
-		return ledger.Back{}, false
-	}
-	r.lmu.Lock()
-	defer r.lmu.Unlock()
-	l, _ := r.ledger.SessionLedger(id)
-	for b := l.Back; b != nil; b = b.Next {
-		if len(b.Terminal) > len(prefix) && b.Terminal[:len(prefix)] == prefix && b.Input != "" && !r.stoppedBack(id, l, *b) {
-			return *b, true
-		}
-	}
-	return ledger.Back{}, false
-}
-
 func (r *Relay) stoppedBack(id string, l ledger.Session, b ledger.Back) bool {
 	if l.Tasks[b.Task].Closed {
 		return true

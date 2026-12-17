@@ -59,15 +59,6 @@ func (s *Server) copyPrincipal(c caller) string {
 // uses reports the live scope c may use on machine ("" or "host" for this Iridium's own host, or
 // a personal Computer's ID or name).
 func (s *Server) uses(c caller, machine string) (machineUse, error) {
-	if c.linkCommand != nil && c.commandTerm != "" && s.terms != nil {
-		t := s.terms.Get(c.commandTerm)
-		if t == nil {
-			return machineUse{}, &access.Denied{What: "using this machine", Rule: "the Link command ended"}
-		}
-		if ended, _, _ := t.Ended(); ended {
-			return machineUse{}, &access.Denied{What: "using this machine", Rule: "the Link command ended"}
-		}
-	}
 	id, valid := s.turnIdentity(c)
 	l, _, linked := s.turnLink(c)
 	if machine == "" || machine == store.Host {
@@ -129,6 +120,12 @@ func (s *Server) uses(c caller, machine string) (machineUse, error) {
 func (s *Server) usesWhole(c caller, machine string) bool {
 	u, err := s.uses(c, machine)
 	return err == nil && u.Whole
+}
+
+// localAgent reports whether c is an agent hosted on this computer itself (its shell already runs
+// here, unlike an executor or viaLink caller; owncomputer.go).
+func (s *Server) localAgent(c caller) bool {
+	return c.byAgent() && c.via == ""
 }
 
 // isBoundLinkCaller reports whether c is a Link caller whose unwrapped turn person is bound to a

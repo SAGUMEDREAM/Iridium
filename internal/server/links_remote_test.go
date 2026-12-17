@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,11 +13,11 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
-	"github.com/kumoSleeping/iridium/internal/sessions"
 )
 
 // A file link of an agent at another computer (docs/api.md "文件链接"): its path a place, a bare
@@ -169,15 +168,17 @@ func TestForwardOwnNodeRefusedAsNoSuchNode(t *testing.T) {
 }
 
 // A SendAs call over Link whose request already reached the peer before the caller's context
-// expired returns sessions.ErrUnanswered: the channel keeps the message, route call, and input
-// origin so the late turn runs as the sender (directory 200), while unrecorded inputs fail closed
-// to noOne rather than falling back to farSelf or HostIdentity.
+// expired returns sessions.ErrUnanswered: Post counts it as sent without returning an error, and
+// the channel keeps the message, route call, and input origin so the late turn runs as the sender
+// (directory 200). Unrecorded inputs fall back to selfBegun (previous turn's person, hosting node
+// app, or opener) per #80/#82.
 func TestUnansweredFarDeliveryPreservesOriginAndMessage(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
 	rm := pairLink(t, a, b)
 	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
 	b.waitReply("web", ch, "ok: first")
+	localSID := b.agentOf(ch)
 	var ms api.ChannelMembers
 	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: rm.App, Agent: "claude", Nick: "helper"}, &ms)
 	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Node == rm.App })
@@ -186,11 +187,16 @@ func TestUnansweredFarDeliveryPreservesOriginAndMessage(t *testing.T) {
 	}
 	far, nick := ms.Members[i].Session, ms.Members[i].Shown
 
-	if o, ok := b.s.beginOrigin(session.Notice{Session: far, Kind: session.NoticeTurnStart, Input: "unrecorded-input"}); !ok || o.Login != unknownOrigin {
-		t.Fatalf("beginOrigin(unrecorded) = %+v %v, want %q", o, ok, unknownOrigin)
+	// Before any turn on far, unrecorded input falls back via selfBegun to farSelf (rm.App);
+	// SaidOrigin falls back via selfBegun, then gate.HostIdentity.
+	if o, ok := b.s.beginOrigin(session.Notice{Session: far, Kind: session.NoticeTurnStart, Input: "unrecorded-input"}); !ok || o.App != rm.App {
+		t.Fatalf("beginOrigin(unrecorded before turn) = %+v %v, want app %q", o, ok, rm.App)
 	}
-	if o, ok := (relayHost{b.s}).SaidOrigin("no-such-session"); !ok || o.Login != unknownOrigin {
-		t.Fatalf("SaidOrigin(unknown) = %+v %v, want %q", o, ok, unknownOrigin)
+	if o, ok := (relayHost{b.s}).SaidOrigin("no-such-session"); !ok || !o.Host() {
+		t.Fatalf("SaidOrigin(unknown) = %+v %v, want HostIdentity", o, ok)
+	}
+	if o, ok := (relayHost{b.s}).SaidOrigin(localSID); !ok || o.Login != b.s.meID() {
+		t.Fatalf("SaidOrigin(localSID) = %+v %v, want %q", o, ok, b.s.meID())
 	}
 
 	// Grant B's user Bash on A as well, so both B's own directory (routed to B via WorkChannel,
@@ -235,8 +241,8 @@ func TestUnansweredFarDeliveryPreservesOriginAndMessage(t *testing.T) {
 	}
 	cancel()
 	got := <-done
-	if !errors.Is(got.err, sessions.ErrUnanswered) {
-		t.Fatalf("sendChannel err = %v, want sessions.ErrUnanswered", got.err)
+	if got.err != nil || !got.rep.Queued || got.rep.Seq == 0 {
+		t.Fatalf("sendChannel on ErrUnanswered = %+v, %v; want queued without error", got.rep, got.err)
 	}
 
 	// Message must remain in the channel on ErrUnanswered.
@@ -254,7 +260,89 @@ func TestUnansweredFarDeliveryPreservesOriginAndMessage(t *testing.T) {
 	if !ok || o.ID() != me.ID() {
 		t.Fatalf("B originOf(%s) = %+v %v, want %s", far, o, ok, me.ID())
 	}
+	// After a turn by me on far, an unrecorded input falls back via selfBegun to me (#82).
+	if fb, ok := b.s.beginOrigin(session.Notice{Session: far, Kind: session.NoticeTurnStart, Input: "unrecorded-after-turn"}); !ok || fb.ID() != me.ID() {
+		t.Fatalf("beginOrigin(unrecorded after turn) = %+v %v, want %s", fb, ok, me.ID())
+	}
 	// Exact #52 path: far on A calls its ir, which A routes to B; B resolves far's turn origin as
 	// B's user and serves B's user's directory with 200 instead of 403.
 	a.want(200, "agent-in:"+far, "GET", "/v1/internal/files?path="+url.QueryEscape(atHost(b.work)), nil, nil)
+}
+
+// TestUnansweredReconcileWaitsForPendingInput verifies #116: when A has received SendAs (blocked on
+// relay.Lock before queueing) and reports an idle SessionState snapshot to B after B's SendAs
+// returned ErrUnanswered, B checks InputState (pending) and keeps both the open route.Call and
+// the new sender's identity instead of dropping them or falling back to the previous user.
+func TestUnansweredReconcileWaitsForPendingInput(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	a, b := r.a.s, r.b.s
+	r.call(r.other)
+	r.done(r.other)
+	b.relay.Settled(2 * time.Second)
+
+	actor := caller{Identity: b.webWho(r.kumo, "kumo")}
+	unblock := a.relay.Lock(r.far)
+	released := false
+	defer func() {
+		if !released {
+			unblock()
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	resp, err := b.sendAs(gate.NewContext(ctx, actor.Identity), actor, b.fromOf(actor, ""), r.ch, api.Send{Text: "@" + r.nick + " HOLD"})
+	cancel()
+	if err != nil || !resp.Queued {
+		t.Fatalf("sendAs on ErrUnanswered = %+v, %v; want queued without error", resp, err)
+	}
+	if before := b.route.Open(r.far); len(before) != 1 {
+		t.Fatalf("open calls BEFORE ObserveState = %+v, want 1", before)
+	}
+	st, err := a.ss.State(r.far)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.relay.ObserveState(*st)
+	// Confirm over the Link RPC that A reports InputState="pending" while blocked on relay.Lock,
+	// and wait briefly for B's asynchronous reconcile to complete without dropping the open call.
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		open := b.route.Open(r.far)
+		if len(open) != 1 {
+			t.Fatalf("open call dropped during pending InputState: %+v", open)
+		}
+		checkCtx, checkCancel := context.WithTimeout(t.Context(), time.Second)
+		gotState, ierr := b.far.Remote(a.self).InputState(checkCtx, r.far, open[0].Input)
+		checkCancel()
+		if ierr == nil && gotState == "pending" {
+			time.Sleep(150 * time.Millisecond)
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("expected A InputState=pending, got %q (err=%v)", gotState, ierr)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	released = true
+	unblock()
+	r.waitTurn()
+	defer r.done(r.kumo)
+
+	gotA, _ := a.originOf(r.far)
+	gotB, _ := b.originOf(r.far)
+	if gotB.ID() != actor.ID() {
+		t.Fatalf("B originOf = %s, want %s (A=%s)", gotB.ID(), actor.ID(), gotA.ID())
+	}
+	call, ok := a.route.WorkChannel(r.far)
+	if !ok {
+		t.Fatal("missing WorkChannel on A")
+	}
+	if _, found := b.st.InputCall(r.far, call.Input); !found {
+		t.Fatalf("B lost InputCall for %s after early idle snapshot", call.Input)
+	}
+	if code, raw := r.ir("GET", "/v1/internal/files?path=/@ir/box@Bravo"+r.g.root, nil); code != 200 {
+		t.Fatalf("owner computer file access = %d (%s), want 200", code, raw)
+	}
 }

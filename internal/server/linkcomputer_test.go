@@ -383,14 +383,10 @@ func TestFarAgentCallersFiles(t *testing.T) {
 		if code, raw := r.ir("GET", listing, nil); code != http.StatusForbidden {
 			t.Fatalf("%s's turn, box listed: %d %s", who, code, raw)
 		}
-		wantReason := "the computer's owner"
-		if who == r.guest {
-			wantReason = "Admin[Bash]"
-		}
-		if code, raw := cp(place.Join("box@Bee", filepath.Join(r.g.root, "note.txt")), r.atA(filepath.Join(here, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, wantReason) {
+		if code, raw := cp(place.Join("box@Bee", filepath.Join(r.g.root, "note.txt")), r.atA(filepath.Join(here, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, "the computer's owner") {
 			t.Fatalf("%s's turn, ir cp from box: %d %s", who, code, raw)
 		}
-		if code, raw := cp(r.atA(filepath.Join(here, "up.txt")), place.Join("box@Bee", filepath.Join(r.g.root, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, wantReason) {
+		if code, raw := cp(r.atA(filepath.Join(here, "up.txt")), place.Join("box@Bee", filepath.Join(r.g.root, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, "the computer's owner") {
 			t.Fatalf("%s's turn, ir cp to box: %d %s", who, code, raw)
 		}
 		if ns := r.grants(); len(ns) != 0 {

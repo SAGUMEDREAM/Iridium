@@ -125,7 +125,7 @@ func (s *Server) copyTree(w http.ResponseWriter, r *http.Request, froms []copyEn
 			continue
 		}
 		// Each file one copy (copyOne's): it goes on if the asker goes away; the rest do not.
-		job := s.copies.Start(ctx, st.from, st.src, st.file, to.fold, st.dst)
+		job := s.copies.Start(ctx, s.copyPrincipal(callerOf(r)), st.from, st.src, st.file, to.fold, st.dst)
 		res, err := waitCopy(ctx, job, func(p api.CopyProgress) { line(api.CopyProgress{Done: done + p.Done, Size: total}) })
 		if err != nil {
 			line(api.CopyProgress{Done: done, Size: total, Error: st.src + ": " + err.Error()})

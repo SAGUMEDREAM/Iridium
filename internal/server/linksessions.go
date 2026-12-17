@@ -233,6 +233,28 @@ func linkWhose(l serverlink.Link) string {
 // Drives: session id is held by B (started here for B, or put into a channel of B's).
 func (p linkPeer) Drives(id string) bool { return p.now().On && p.s.heldBy(p.whose(), id) }
 
+// InputState reports whether input for session id has been accepted, is still pending, or is absent.
+func (p linkPeer) InputState(id, input string) string {
+	s := p.s
+	if s.st != nil {
+		if sid, _, ok := s.st.InputOf(input); ok && sid == id {
+			return "accepted"
+		}
+		if _, ok := s.st.InputCall(id, input); ok {
+			return "accepted"
+		}
+	}
+	if s.route != nil {
+		if _, ok := s.route.OpenInput(id, input); ok {
+			return "accepted"
+		}
+	}
+	if s.hasNotedInput(id, input) {
+		return "pending"
+	}
+	return "absent"
+}
+
 // Theirs: turn of session id ("" the one it is at now), or its input input, is B's (relay.Whose,
 // as a call's Ir).
 func (p linkPeer) Theirs(id, turn, input string) bool {

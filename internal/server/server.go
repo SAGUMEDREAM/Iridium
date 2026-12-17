@@ -61,8 +61,8 @@ type Server struct {
 	drops          bindDrops  // the pairs ended here, told to the other nodes (binds.go)
 	botWork        botWorkState
 	pairPCs        pairPlaces // the bound pairs' computers at the other nodes (binds.go)
-	linkCmdMu      sync.Mutex
-	linkCmds       map[[2]string]int // in-flight nodeTermSend calls by [peerApp, session]
+	linkCbMu       sync.Mutex
+	linkCallbacks  map[string]linkCallback // per-terminal callback secret -> origin (term_link_command.go)
 	// personas: the agents' hosts' personas, kept a while (personas.go).
 	personas      personasCache
 	browserRanges browserRangeLog // recently logged 206 range reads (file_browser.go)
@@ -962,10 +962,14 @@ func (s *Server) command(ctx context.Context, c caller, from, ch, to string, req
 		req.ID = session.NewInputID()
 	}
 	origin := s.originFor(c, via)
-	s.noteInput(to, req.ID, origin)
+	createdOrigin := s.noteInput(to, req.ID, origin)
 	input, queued, err := s.ss.SendAs(ctx, to, req.ID, satori.ForwardWords(text), s.callBy(session.Call{Channel: ch, From: from}, &origin), true, images...)
 	if err != nil {
-		s.relay.UndoSend(relay.Sent{Session: to, Input: req.ID, Origin: true}, err)
+		if errors.Is(err, sessions.ErrUnanswered) {
+			s.relay.NoteUnansweredInput(to, req.ID, err)
+			return api.SendReply{Input: cmp.Or(input, req.ID), Queued: true, To: to, Command: s.ss.RunsItself(to, text)}, nil
+		}
+		s.relay.UndoSend(relay.Sent{Session: to, Input: req.ID, Origin: createdOrigin}, err)
 		return api.SendReply{}, err
 	}
 	return api.SendReply{Input: input, Queued: queued, To: to, Command: s.ss.RunsItself(to, text)}, nil

@@ -56,8 +56,6 @@ var errComputerPerson = &access.Denied{What: "using a computer", Need: access.Ne
 // turn, as it runs there already (its shell reaches it; not one whose ir came by an app, c.via: a
 // computer's executor, or another Iridium that runs it, the person's its turn is for; #4334).
 // What ref names that is no computer: who is no guest, for what comes after to say.
-// usesComputer reports whether c has full (Whole) use of machine ref ("" or "host" for this
-// Iridium's own host, else a personal Computer's ID or name).
 func (s *Server) usesComputer(c caller, ref string) error {
 	u, err := s.uses(c, cmp.Or(ref, store.Host))
 	if err != nil {

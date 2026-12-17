@@ -2,13 +2,19 @@ package relay
 
 import (
 	"context"
+	"errors"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
 	"github.com/kumoSleeping/iridium/internal/route"
+	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -501,5 +507,127 @@ func TestContinuationReturnTimesOut(t *testing.T) {
 	g.r.quotaBack(c.Session)
 	if returns != 2 || len(g.st.Backs()) != 0 {
 		t.Fatalf("the overdue receipt must retire after the failed return: %d attempts, pending %v", returns, g.st.Backs())
+	}
+}
+
+func TestUnansweredPostReconcilesAndSameInputRetryKeepsPriorState(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a")
+	g.h.far = map[string]bool{"a": true}
+
+	// 1. Post hitting sessions.ErrUnanswered counts as sent (no error returned, message & state kept),
+	// and ObserveState cleans it up and writes "未送达" when the peer reports idle with empty Queue.
+	g.ss.mu.Lock()
+	g.ss.fail["a"] = sessions.ErrUnanswered
+	g.ss.mu.Unlock()
+
+	alice := web("alice")
+	rep, err := g.r.Post(context.Background(), Post{
+		Channel: "c1",
+		Text:    "@a hello",
+		Given:   "@a hello",
+		From:    session.From(testNode, "Alice"),
+		User:    satori.User{ID: alice.ID(), Name: "Alice"},
+		Member:  alice.ID(),
+		By:      alice.ID(),
+		Origin:  alice,
+		May:     func(string) error { return nil },
+	})
+	if err != nil || !rep.Queued || rep.Seq == 0 {
+		t.Fatalf("Post on ErrUnanswered = %+v, %v; want queued without error", rep, err)
+	}
+	open := g.rt.Open("a")
+	if len(open) != 1 {
+		t.Fatalf("open calls after ErrUnanswered = %+v, want 1", open)
+	}
+	inID := open[0].Input
+	g.h.mu.Lock()
+	_, hadOrigin := g.h.noted[inID]
+	g.h.mu.Unlock()
+	_, hadInj := g.st.InjectionOf("a", inID)
+	if !hadOrigin || !hadInj {
+		t.Fatalf("origin=%t injection=%t, want both preserved", hadOrigin, hadInj)
+	}
+
+	// While peer reports "pending" (e.g. SendAs received, blocked before queueing), an idle
+	// snapshot must NOT drop the call, injection, or post "未送达" (#116).
+	checked := make(chan struct{}, 2)
+	g.h.mu.Lock()
+	g.h.inputState = func(string, string) (string, error) {
+		checked <- struct{}{}
+		return "pending", nil
+	}
+	g.h.mu.Unlock()
+	g.r.ObserveState(api.SessionState{ID: "a", Status: api.StatusIdle})
+	select {
+	case <-checked:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for InputState pending check")
+	}
+	g.wait("checking cleared", func() bool {
+		g.r.unansweredMu.Lock()
+		defer g.r.unansweredMu.Unlock()
+		return len(g.r.unanswered["a"]) == 1 && !g.r.unanswered["a"][0].checking
+	})
+	if rem := g.rt.Open("a"); len(rem) != 1 {
+		t.Fatalf("open calls after pending InputState = %+v, want 1", rem)
+	}
+	if _, hadInj = g.st.InjectionOf("a", inID); !hadInj {
+		t.Fatal("injection must remain while InputState is pending")
+	}
+	if slices.ContainsFunc(g.ev.since(0), func(x told) bool { return strings.Contains(x.m.Text, "未送达") }) {
+		t.Fatal("unexpected 未送达 while InputState is pending")
+	}
+
+	// Once peer explicitly confirms "absent", call & injection are cleaned up and "未送达" is posted,
+	// while per-UUID input origin stays intact so a late turn never falls back to the previous user.
+	g.h.mu.Lock()
+	g.h.inputState = func(string, string) (string, error) { return "absent", nil }
+	g.h.mu.Unlock()
+	g.r.ObserveState(api.SessionState{ID: "a", Status: api.StatusIdle})
+	g.wait("open call dropped after absent", func() bool { return len(g.rt.Open("a")) == 0 })
+	g.h.mu.Lock()
+	_, hadOrigin = g.h.noted[inID]
+	g.h.mu.Unlock()
+	_, hadInj = g.st.InjectionOf("a", inID)
+	if !hadOrigin || hadInj {
+		t.Fatalf("after idle ObserveState: origin=%t (want true) injection=%t (want false)", hadOrigin, hadInj)
+	}
+	if _, ok := g.log.Get("c1", rep.Seq); !ok {
+		t.Fatal("user's channel message should remain in channel log")
+	}
+	g.wait("未送达 event", func() bool {
+		return slices.ContainsFunc(g.ev.since(0), func(x told) bool { return strings.Contains(x.m.Text, "未送达") })
+	})
+
+	// 2. Same-input tellLocked retry: a definite failure on retry must NOT delete the call,
+	// origin, or injection left by a previous ErrUnanswered attempt for the same input ID.
+	baseMsg, _, err := g.log.Say(channel.Message{ChannelMessage: store.ChannelMessage{
+		Channel: "c1", Author: alice.ID(), Name: "Alice", Kind: channel.KindUser, Text: "continue",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	retryID := session.NewInputID()
+	call := route.Call{Session: "a", Input: retryID, Channel: "c1", Seq: baseMsg.Seq}
+	if err := g.r.tellLocked(context.Background(), "a", &call, "", "", false, "wake-event"); !errors.Is(err, sessions.ErrUnanswered) {
+		t.Fatalf("first tellLocked err = %v, want ErrUnanswered", err)
+	}
+	g.ss.mu.Lock()
+	g.ss.fail["a"] = sessions.ErrOffline
+	g.ss.mu.Unlock()
+	callRetry := route.Call{Session: "a", Input: retryID, Channel: "c1", Seq: baseMsg.Seq}
+	if err := g.r.tellLocked(context.Background(), "a", &callRetry, "", "", false, "wake-event"); !errors.Is(err, sessions.ErrOffline) {
+		t.Fatalf("retry tellLocked err = %v, want ErrOffline", err)
+	}
+	if _, ok := g.rt.OpenInput("a", retryID); !ok {
+		t.Fatal("same-input retry deleted prior unanswered route.Call")
+	}
+	g.h.mu.Lock()
+	_, hadOrigin = g.h.noted[retryID]
+	g.h.mu.Unlock()
+	_, hadInj = g.st.InjectionOf("a", retryID)
+	if !hadOrigin || !hadInj {
+		t.Fatalf("same-input retry deleted prior unanswered state: origin=%t injection=%t", hadOrigin, hadInj)
 	}
 }

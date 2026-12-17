@@ -220,13 +220,20 @@ func (r *Router) Take(session, turn, input string) {
 // Add makes a call: c's message is given to its session's agent now, as c.Input. Where its input
 // was taken already, it is that turn's.
 func (r *Router) Add(c Call) (Call, error) {
+	made, _, err := r.AddOrKeep(c)
+	return made, err
+}
+
+// AddOrKeep returns an existing open call for (c.Session, c.Input) with created=false when one is
+// already open (such as a retry after an unanswered send), or inserts a new call with created=true.
+func (r *Router) AddOrKeep(c Call) (Call, bool, error) {
 	c.Open = true
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if c.Input != "" {
 		for _, have := range r.open[c.Session] {
 			if have.Input == c.Input {
-				return have, nil
+				return have, false, nil
 			}
 		}
 	}
@@ -236,11 +243,26 @@ func (r *Router) Add(c Call) (Call, error) {
 	}
 	id, err := r.st.AddCall(c)
 	if err != nil {
-		return c, err
+		return c, false, err
 	}
 	c.ID = id
 	r.open[c.Session] = append(r.open[c.Session], c)
-	return c, nil
+	return c, true, nil
+}
+
+// OpenInput returns session's open call for input, if any.
+func (r *Router) OpenInput(session, input string) (Call, bool) {
+	if session == "" || input == "" {
+		return Call{}, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, c := range r.open[session] {
+		if c.Input == input {
+			return c, true
+		}
+	}
+	return Call{}, false
 }
 
 // Drop forgets call c: its message was not given after all.

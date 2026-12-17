@@ -4,12 +4,96 @@ import (
 	"cmp"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/term"
 )
+
+type linkCallback struct {
+	peerApp string
+	session string
+	origin  gate.Identity
+	termID  string
+	created time.Time
+}
+
+func (s *Server) registerLinkCallback(peerApp, session string, origin gate.Identity) string {
+	tok := randHex(16)
+	now := time.Now()
+	s.linkCbMu.Lock()
+	if s.linkCallbacks == nil {
+		s.linkCallbacks = map[string]linkCallback{}
+	}
+	for k, v := range s.linkCallbacks {
+		limit := 24 * time.Hour
+		if v.termID == "" {
+			limit = 2 * time.Minute
+		}
+		if now.Sub(v.created) > limit {
+			delete(s.linkCallbacks, k)
+		}
+	}
+	s.linkCallbacks[tok] = linkCallback{peerApp: peerApp, session: session, origin: origin, created: now}
+	s.linkCbMu.Unlock()
+	return tok
+}
+
+func (s *Server) finishLinkRunCallback(tok, termID string, keep bool) {
+	if tok == "" {
+		return
+	}
+	s.linkCbMu.Lock()
+	defer s.linkCbMu.Unlock()
+	cb, ok := s.linkCallbacks[tok]
+	if !ok {
+		return
+	}
+	if !keep || termID == "" {
+		delete(s.linkCallbacks, tok)
+		return
+	}
+	cb.termID = termID
+	s.linkCallbacks[tok] = cb
+}
+
+func (s *Server) dropLinkTermCallback(termID string) {
+	if termID == "" {
+		return
+	}
+	s.linkCbMu.Lock()
+	for k, v := range s.linkCallbacks {
+		if v.termID == termID {
+			delete(s.linkCallbacks, k)
+		}
+	}
+	s.linkCbMu.Unlock()
+}
+
+func (s *Server) lookupLinkCallback(peerApp, session, tok string) (gate.Identity, bool) {
+	if peerApp == "" || session == "" || tok == "" {
+		return gate.Identity{}, false
+	}
+	s.linkCbMu.Lock()
+	cb, ok := s.linkCallbacks[tok]
+	if ok {
+		limit := 24 * time.Hour
+		if cb.termID == "" {
+			limit = 2 * time.Minute
+		}
+		if time.Since(cb.created) > limit {
+			delete(s.linkCallbacks, tok)
+			ok = false
+		}
+	}
+	s.linkCbMu.Unlock()
+	if !ok || cb.peerApp != peerApp || cb.session != session || !s.isRealInitiator(cb.origin) {
+		return gate.Identity{}, false
+	}
+	return cb.origin, true
+}
 
 // linkCommandOf snapshots a Link agent's authenticated opener. Keep this
 // separately from Info.Session, which names sessions managed by this node.
@@ -21,7 +105,7 @@ func (s *Server) linkCommandOf(c caller) *term.LinkCommand {
 	if !agent || id == "" || !s.isLinkCaller(c) {
 		return nil
 	}
-	return &term.LinkCommand{App: c.App, Agent: c.Login, For: c.linkFor, Session: id}
+	return &term.LinkCommand{App: c.App, Agent: c.Login, For: c.linkFor, Session: id, Callback: c.linkCallback}
 }
 
 func (s *Server) linkedCommandCaller(c *caller, t *term.Terminal, turn string) bool {

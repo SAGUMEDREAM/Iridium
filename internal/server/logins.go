@@ -9,6 +9,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/satori"
 )
 
@@ -56,7 +57,7 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 		// Another Iridium's agent's ir, sent on from there: its session's login, not the app's
 		// (withAgent, linkAgent).
 		if sid := r.Header.Get(HeaderSession); sid != "" {
-			if _, ok := s.linkAgent(id, sid); ok {
+			if _, ok := s.linkAgent(id, sid, r.Header.Get(serverlink.CallbackHeader)); ok {
 				next.ServeHTTP(w, r)
 				return
 			}

@@ -148,16 +148,18 @@ func (s *Server) originFor(c caller, via string) gate.Identity {
 }
 
 // noteInput notes that input, about to be given to session id, is o's: the turn it begins or
-// joins is (at most) o's.
-func (s *Server) noteInput(id, input string, o gate.Identity) {
+// joins is (at most) o's. It returns true when input was newly recorded by this call.
+func (s *Server) noteInput(id, input string, o gate.Identity) bool {
 	o.Session = ""
 	now := time.Now()
+	created := input != ""
 	if id != "" && input != "" && s.st != nil && o.App != "" {
 		key := inputOriginKey(id, input)
 		b, _ := json.Marshal(keptOrigin{App: o.App, Login: o.Login, Name: o.Name, Local: o.Local, Limited: o.Limited, NotedAt: now.UnixMilli()})
 		if inserted, err := s.st.KeepFirst(key, string(b)); err != nil {
 			s.logf("server: keeping %s: %v", key, err)
 		} else if !inserted {
+			created = false
 			if saved, ok := s.keptOriginOf(key); ok {
 				o = saved
 			}
@@ -179,7 +181,12 @@ func (s *Server) noteInput(id, input string, o gate.Identity) {
 	defer s.turns.mu.Unlock()
 	s.turns.init()
 	if input != "" {
-		s.turns.inputs[input] = noted{session: id, o: o, at: now}
+		if prev, had := s.turns.inputs[input]; had {
+			created = false
+			o = prev.o
+		} else {
+			s.turns.inputs[input] = noted{session: id, o: o, at: now}
+		}
 	}
 	// A numbered input is only an offer: it can wait, be cancelled or fail. Only
 	// seeding a new session (no input ID) and starting a turn change its predecessor.
@@ -198,6 +205,7 @@ func (s *Server) noteInput(id, input string, o gate.Identity) {
 			}
 		}
 	}
+	return created
 }
 
 func (s *Server) forgetInputOrigin(id, input string) {
@@ -226,6 +234,20 @@ func (s *Server) pruneInputOrigins(now time.Time) {
 			s.forgetInputOrigin(id, input)
 		}
 	}
+}
+
+func (s *Server) hasNotedInput(id, input string) bool {
+	if input == "" {
+		return false
+	}
+	s.turns.mu.Lock()
+	n, ok := s.turns.inputs[input]
+	s.turns.mu.Unlock()
+	if ok && (n.session == "" || n.session == id) {
+		return true
+	}
+	_, ok = s.keptOriginOf(inputOriginKey(id, input))
+	return ok
 }
 
 // unnoteInput forgets input, not given after all.
@@ -444,11 +466,8 @@ func (s *Server) beginOrigin(n session.Notice) (gate.Identity, bool) {
 				return o, true
 			}
 		}
-	} else {
-		if o, ok := s.recordedInputOrigin(id, n.Input); ok {
-			return o, true
-		}
-		return s.noOne(), true
+	} else if o, ok := s.recordedInputOrigin(id, n.Input); ok {
+		return o, true
 	}
 	return s.selfBegun(id)
 }
@@ -509,7 +528,6 @@ func (s *Server) originNow(id string, on bool) (gate.Identity, bool) {
 		if o, ok := s.recordedInputOrigin(id, input); ok {
 			return o, true
 		}
-		return s.noOne(), true
 	}
 	return s.selfBegun(id)
 }

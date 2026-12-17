@@ -235,7 +235,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		}
 	}
 	out := api.SendReply{Input: id, Seq: seq, Said: true, Unseen: unseen}
-	var firstErr, unanswered error
+	var firstErr error
 	var failed []string
 	why := map[string]error{} // each failed one's error
 	sent := 0
@@ -246,10 +246,12 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		queued, err := r.Deliver(ctx, Delivery{Channel: ch, To: t, Seq: seq, Said: words + r.host.OnText(texts[t]), Input: id, From: from, Images: p.Images, Link: r.Chain.Reach(who, lk), Origin: &origin})
 		if err != nil {
 			r.logf("relay: channel %s: message %d to %s: %v", ch, seq, t, err)
-			firstErr = cmp.Or(firstErr, err)
 			if errors.Is(err, sessions.ErrUnanswered) {
-				unanswered = cmp.Or(unanswered, err)
+				sent++
+				out.Queued = true
+				continue
 			}
+			firstErr = cmp.Or(firstErr, err)
 			failed = append(failed, t)
 			why[t] = err
 			continue
@@ -258,17 +260,8 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		out.Queued = out.Queued || queued
 	}
 	if sent == 0 && firstErr != nil {
-		if r.UndoSend(Sent{Channel: ch, Seq: seq, Marked: marked}, cmp.Or(unanswered, firstErr)) {
-			return api.SendReply{}, firstErr
-		}
-		commit(seq)
-		if sender != "" {
-			if seq == given+1 {
-				given = seq
-			}
-			r.seen(ch, sender, given)
-		}
-		return out, firstErr
+		r.UndoSend(Sent{Channel: ch, Seq: seq, Marked: marked}, firstErr)
+		return api.SendReply{}, firstErr
 	}
 	commit(seq)
 	if len(wakeAgents) > 0 {
@@ -560,9 +553,9 @@ func (r *Relay) passOn(m channel.Message, sender string, woken map[string]bool) 
 	r.notePassedOn(sender, m.Channel)
 	from := session.From(api.SystemID, "@"+by[sender].Shown())
 	// Its turn goes on for whom the sender's turn it was said in was for.
-	var origin *gate.Identity
-	if o, ok := r.host.SaidOrigin(sender); ok {
-		origin = &o
+	o, ok := r.host.SaidOrigin(sender)
+	if !ok {
+		o = gate.HostIdentity
 	}
 	saidText := m.Text
 	if strings.TrimSpace(saidText) == "" && m.D.Wait != nil {
@@ -576,10 +569,13 @@ func (r *Relay) passOn(m channel.Message, sender string, woken map[string]bool) 
 		var failed []string
 		for _, t := range wake {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-			_, err := r.Deliver(ctx, Delivery{Channel: m.Channel, To: t, Seq: m.Seq, Said: saidText + r.host.OnText(texts[t]), From: from, Link: r.Chain.Reach(who, lk), Origin: origin})
+			_, err := r.Deliver(ctx, Delivery{Channel: m.Channel, To: t, Seq: m.Seq, Said: saidText + r.host.OnText(texts[t]), From: from, Link: r.Chain.Reach(who, lk), Origin: &o})
 			cancel()
 			if err != nil {
 				r.logf("relay: channel %s: message %d to %s: %v", m.Channel, m.Seq, t, err)
+				if errors.Is(err, sessions.ErrUnanswered) {
+					continue
+				}
 				failed = append(failed, t)
 				r.undelivered(m.Channel, m.Seq, by[t].Shown(), err, lk.Origin)
 				continue

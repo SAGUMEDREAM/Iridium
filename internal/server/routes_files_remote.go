@@ -68,7 +68,7 @@ func (s *Server) copyOne(w http.ResponseWriter, r *http.Request, from copyEnd, s
 			return
 		}
 	}
-	job := s.copies.Start(ctx, from.fold, from.path, src, to.fold, to.path)
+	job := s.copies.Start(ctx, s.copyPrincipal(callerOf(r)), from.fold, from.path, src, to.fold, to.path)
 	line := copyLines(w)
 	res, err := waitCopy(ctx, job, line)
 	if err != nil {

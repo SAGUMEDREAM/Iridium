@@ -24,6 +24,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/cmdline"
 	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/pty"
 	"github.com/kumoSleeping/iridium/internal/relay"
@@ -129,40 +130,48 @@ var errTermPage = &access.Denied{What: "opening a shell", Need: access.NeedPerso
 // ("agent:<session>"), an agent still there (agentAsks). A terminal there is named here as that
 // Iridium's channels are, "<app>/<id>" (remoteID; termHere).
 func (s *Server) nodeTermSend(w http.ResponseWriter, r *http.Request, app, path string) {
-	if c := callerOf(r); c.session != "" && app != "" {
-		done := s.beginLinkCommand(app, c.session)
-		defer done()
-	}
-	s.nodeSend(w, r, app, path, nil, termHere)
-}
-
-func (s *Server) beginLinkCommand(app, session string) func() {
-	key := [2]string{app, session}
-	s.linkCmdMu.Lock()
-	if s.linkCmds == nil {
-		s.linkCmds = map[[2]string]int{}
-	}
-	s.linkCmds[key]++
-	s.linkCmdMu.Unlock()
-	return func() {
-		s.linkCmdMu.Lock()
-		if s.linkCmds[key] <= 1 {
-			delete(s.linkCmds, key)
-		} else {
-			s.linkCmds[key]--
+	var tok string
+	settled := false
+	if r.Method == http.MethodPost && path == "/v1/internal/terms/run" {
+		if c := callerOf(r); c.session != "" && app != "" {
+			origin := c.Identity
+			if o, ok := s.actsAs(c.session); ok {
+				origin = o
+			}
+			if s.isRealInitiator(origin) {
+				tok = s.registerLinkCallback(app, c.session, origin)
+				r = r.Clone(r.Context())
+				r.Header = r.Header.Clone()
+				r.Header.Set(serverlink.CallbackHeader, tok)
+				defer func() {
+					if !settled {
+						s.finishLinkRunCallback(tok, "", false)
+					}
+				}()
+			}
 		}
-		s.linkCmdMu.Unlock()
+	} else if r.Method == http.MethodDelete && strings.HasPrefix(path, "/v1/internal/terms/") {
+		id := strings.TrimPrefix(path, "/v1/internal/terms/")
+		if id != "" && !strings.Contains(id, "/") {
+			if unescaped, err := url.PathUnescape(id); err == nil {
+				defer s.dropLinkTermCallback(nodeTermID(app, unescaped))
+			}
+		}
 	}
-}
-
-func (s *Server) hasInFlightLinkCommand(app, session string) bool {
-	if app == "" || session == "" {
-		return false
+	fix := func(n nodeIDs, raw []byte) []byte {
+		out := termHere(n, raw)
+		var sc api.TermScreen
+		if json.Unmarshal(out, &sc) == nil && sc.Term != "" {
+			if tok != "" {
+				settled = true
+				s.finishLinkRunCallback(tok, sc.Term, sc.Exit == nil)
+			} else if sc.Exit != nil {
+				s.dropLinkTermCallback(sc.Term)
+			}
+		}
+		return out
 	}
-	s.linkCmdMu.Lock()
-	n := s.linkCmds[[2]string{app, session}]
-	s.linkCmdMu.Unlock()
-	return n > 0
+	s.nodeSend(w, r, app, path, nil, fix)
 }
 
 // agentAsks: an agent sent c, not a person: its ir here (byAgent), or another Iridium's agent by

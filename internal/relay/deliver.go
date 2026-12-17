@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -296,8 +297,9 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	}
 	// Whose it is, noted before it is given: the turn it begins or joins is (at most) theirs. None:
 	// no one's (a subscription's event, a script's words), as a turn the agent begins itself.
+	createdOrigin := false
 	if d.Origin != nil {
-		r.host.NoteInput(to, id, *d.Origin)
+		createdOrigin = r.host.NoteInput(to, id, *d.Origin)
 	}
 	// At work: it joins the turn, whatever channel it is at work for (kumo, 2026-12-07: each
 	// message says its channel; it was queued till that turn's end, 2026-12-05), but one another
@@ -306,9 +308,13 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	// a guest's call joining is heard, and changes nothing of whose it is.
 	line := r.endOf(to) // where its record is as it is given this
 	// The call made before it is given: the turn that takes it is told as it is (route.Watch).
-	c, err := r.route.Add(route.Call{Session: to, Input: id, Channel: ch, Seq: seq, Line: line, React: d.React != nil})
+	c, createdCall, err := r.route.AddOrKeep(route.Call{Session: to, Input: id, Channel: ch, Seq: seq, Line: line, React: d.React != nil})
 	if err != nil {
 		r.logf("relay: channel %s: keeping the call of %s: %v", ch, to, err)
+	}
+	undoCall := c
+	if !createdCall {
+		undoCall = route.Call{}
 	}
 	// Iridium's own words: counted to the newest person's message it is given, else (payerOf)
 	// the one it says it is for, its opener, else Iridium's own (system).
@@ -329,7 +335,11 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	}
 	_, queued, err := r.ss.SendAs(ctx, to, id, text.String(), sc, steer, imagesOf(runFiles, d.Images)...)
 	if err != nil {
-		r.UndoSend(Sent{Session: to, Input: id, Call: c, Origin: d.Origin != nil, Injection: addedInj}, err)
+		if errors.Is(err, sessions.ErrUnanswered) {
+			r.noteUnanswered(unansweredSend{session: to, input: id, channel: ch, seq: seq, origin: d.Link.Origin, err: err})
+			return false, err
+		}
+		r.UndoSend(Sent{Session: to, Input: id, Call: undoCall, Origin: createdOrigin, Injection: addedInj}, err)
 		if gone := (*session.FolderGoneError)(nil); errors.As(err, &gone) {
 			r.folderGone(ch, to, gone.Path, d.Link.Origin)
 			return false, nil
@@ -572,4 +582,187 @@ func (r *Relay) UndoSend(s Sent, err error) bool {
 		}
 	}
 	return true
+}
+
+type unansweredSend struct {
+	session  string
+	input    string
+	channel  string
+	seq      int64
+	origin   string
+	err      error
+	checking bool
+}
+
+// NoteUnansweredInput records an input whose delivery over Link returned sessions.ErrUnanswered so
+// ObserveState can clean up its origin if the peer later reports idle without that input.
+func (r *Relay) NoteUnansweredInput(session, input string, err error) {
+	r.noteUnanswered(unansweredSend{session: session, input: input, err: err})
+}
+
+func (r *Relay) noteUnanswered(u unansweredSend) {
+	if u.session == "" || u.input == "" {
+		return
+	}
+	r.unansweredMu.Lock()
+	defer r.unansweredMu.Unlock()
+	if r.unanswered == nil {
+		r.unanswered = map[string][]unansweredSend{}
+	}
+	for i := range r.unanswered[u.session] {
+		if r.unanswered[u.session][i].input == u.input {
+			r.unanswered[u.session][i] = u
+			return
+		}
+	}
+	r.unanswered[u.session] = append(r.unanswered[u.session], u)
+}
+
+func (r *Relay) clearUnanswered(session, input string) {
+	if session == "" || input == "" {
+		return
+	}
+	r.unansweredMu.Lock()
+	defer r.unansweredMu.Unlock()
+	if len(r.unanswered[session]) == 0 {
+		return
+	}
+	next := slices.DeleteFunc(r.unanswered[session], func(u unansweredSend) bool { return u.input == input })
+	if len(next) == 0 {
+		delete(r.unanswered, session)
+	} else {
+		r.unanswered[session] = next
+	}
+}
+
+// reconcileUnanswered verifies inputs whose SendAs returned sessions.ErrUnanswered by asking the
+// peer for each specific input's state (off the reader goroutine, via r.answers) instead of
+// treating a single idle SessionState snapshot as proof of non-delivery (#116).
+func (r *Relay) reconcileUnanswered(st api.SessionState) {
+	checker, ok := r.host.(interface {
+		InputState(ctx context.Context, session, input string) (string, error)
+	})
+	if !ok {
+		return
+	}
+	r.unansweredMu.Lock()
+	list := r.unanswered[st.ID]
+	if len(list) == 0 {
+		r.unansweredMu.Unlock()
+		return
+	}
+	var toCheck []unansweredSend
+	var toDrop []string
+	for i := range list {
+		u := &list[i]
+		if slices.ContainsFunc(st.Queue, func(q api.Queued) bool { return q.ID == u.input }) {
+			continue
+		}
+		if r.inputBound(st.ID, u.input) {
+			toDrop = append(toDrop, u.input)
+			continue
+		}
+		if u.checking {
+			continue
+		}
+		u.checking = true
+		toCheck = append(toCheck, *u)
+	}
+	r.unansweredMu.Unlock()
+	for _, in := range toDrop {
+		r.clearUnanswered(st.ID, in)
+	}
+	if len(toCheck) == 0 {
+		return
+	}
+	sid := st.ID
+	r.answers.add(sid, func() {
+		for _, u := range toCheck {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			state, err := checker.InputState(ctx, sid, u.input)
+			cancel()
+			r.finishUnansweredCheck(u, state, err)
+		}
+	})
+}
+
+func (r *Relay) inputBound(sid, input string) bool {
+	if r.route != nil {
+		if c, ok := r.route.OpenInput(sid, input); ok && c.Turn != "" {
+			return true
+		}
+	}
+	if r.st != nil {
+		if saved, ok := r.st.InputCall(sid, input); ok && saved.Turn != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Relay) finishUnansweredCheck(u unansweredSend, state string, err error) {
+	r.unansweredMu.Lock()
+	list := r.unanswered[u.session]
+	idx := slices.IndexFunc(list, func(x unansweredSend) bool { return x.input == u.input })
+	if idx < 0 {
+		r.unansweredMu.Unlock()
+		return
+	}
+	cur := list[idx]
+	cur.checking = false
+	if r.inputBound(u.session, u.input) || (err == nil && state == "accepted") {
+		list = slices.Delete(list, idx, idx+1)
+		if len(list) == 0 {
+			delete(r.unanswered, u.session)
+		} else {
+			r.unanswered[u.session] = list
+		}
+		r.unansweredMu.Unlock()
+		return
+	}
+	if err != nil || state != "absent" {
+		list[idx] = cur
+		r.unansweredMu.Unlock()
+		return
+	}
+	list = slices.Delete(list, idx, idx+1)
+	if len(list) == 0 {
+		delete(r.unanswered, u.session)
+	} else {
+		r.unanswered[u.session] = list
+	}
+	r.unansweredMu.Unlock()
+
+	var openCall route.Call
+	hasOpen := false
+	if r.route != nil {
+		openCall, hasOpen = r.route.OpenInput(u.session, u.input)
+		if hasOpen {
+			if openCall.Turn != "" {
+				return
+			}
+			r.route.Drop(openCall)
+		}
+	}
+	// Keep the per-UUID input origin (pruned after 24h by pruneInputOrigins) so a late notice
+	// never loses the sender's identity.
+	if r.st != nil {
+		if derr := r.st.RemoveInjection(u.session, u.input); derr != nil {
+			r.logf("relay: forgetting unanswered input %s of %s: %v", u.input, u.session, derr)
+		}
+	}
+	ch, seq := u.channel, u.seq
+	if hasOpen {
+		ch = cmp.Or(ch, openCall.Channel)
+		if seq == 0 {
+			seq = openCall.Seq
+		}
+	}
+	if ch != "" && seq > 0 && r.log != nil && r.log.In(ch, u.session) {
+		why := u.err
+		if why == nil {
+			why = sessions.ErrUnanswered
+		}
+		r.undelivered(ch, seq, r.log.ShownIn(ch, u.session), why, u.origin)
+	}
 }

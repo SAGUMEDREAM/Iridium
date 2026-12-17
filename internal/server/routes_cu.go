@@ -136,12 +136,8 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 			placeError(w, errOffline)
 		}
 	case placeNode:
-		if s.isLinkCaller(c) || s.viaLink(c) {
-			s.forbid(w, r, errThirdHop)
-			return
-		}
-		if !c.Host() && !c.Web() {
-			s.forbid(w, r, errNonGuestOnly)
+		if err := s.mayReachNode(c, at.ID); err != nil {
+			s.forbid(w, r, err)
 			return
 		}
 		req.Computer = ""

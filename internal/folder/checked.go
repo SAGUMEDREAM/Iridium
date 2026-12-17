@@ -5,11 +5,16 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync/atomic"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
 )
+
+// checkQuantum is how many streamed bytes may pass between live ScopeCheck re-evaluations;
+// final commit always re-checks unconditionally via files.WithBeforeCommit.
+const checkQuantum = 4 << 20
 
 // ScopeCheck reports the caller's live machine scope: whole true allows any path the underlying
 // Folder permits; whole false restricts paths to roots. A non-nil error denies access.
@@ -196,7 +201,7 @@ func (c checked) Open(ctx context.Context, path string) (File, error) {
 	if err != nil {
 		return nil, err
 	}
-	cf := checkedFile{File: f, still: func() error { return c.recheckPath(path) }}
+	cf := checkedFile{File: f, pc: &pieceChecker{still: func() error { return c.recheckPath(path) }}}
 	if n := Pieces(f); n > 0 {
 		return checkedPieceFile{cf, n}, nil
 	}
@@ -213,7 +218,7 @@ func (c checked) Write(ctx context.Context, path string, r io.Reader, size int64
 	}
 	still := func() error { return c.recheckPath(path) }
 	ctx = files.WithBeforeCommit(ctx, still)
-	return t.Write(ctx, path, checkedReader{r: r, still: still}, size)
+	return t.Write(ctx, path, checkedReader{r: r, pc: &pieceChecker{still: still}}, size)
 }
 
 func (c checkedResumer) resume(ctx context.Context, path, key string, src io.ReaderAt, size int64, perm os.FileMode, done func(int64)) (string, error) {
@@ -230,26 +235,53 @@ func (c checkedResumer) resume(ctx context.Context, path, key string, src io.Rea
 	}
 	still := func() error { return c.recheckPath(path) }
 	ctx = files.WithBeforeCommit(ctx, still)
-	return tr.resume(ctx, path, key, checkedReaderAt{r: src, still: still}, size, perm, done)
+	return tr.resume(ctx, path, key, checkedReaderAt{r: src, pc: &pieceChecker{still: still}}, size, perm, done)
+}
+
+type pieceChecker struct {
+	still func() error
+	bytes atomic.Int64
+}
+
+func (p *pieceChecker) before() error {
+	for {
+		cur := p.bytes.Load()
+		if cur < checkQuantum {
+			return nil
+		}
+		if p.bytes.CompareAndSwap(cur, cur%checkQuantum) {
+			return p.still()
+		}
+	}
+}
+
+func (p *pieceChecker) add(n int) {
+	if n > 0 {
+		p.bytes.Add(int64(n))
+	}
 }
 
 type checkedFile struct {
 	File
-	still func() error
+	pc *pieceChecker
 }
 
 func (f checkedFile) Read(p []byte) (int, error) {
-	if err := f.still(); err != nil {
+	if err := f.pc.before(); err != nil {
 		return 0, err
 	}
-	return f.File.Read(p)
+	n, err := f.File.Read(p)
+	f.pc.add(n)
+	return n, err
 }
 
 func (f checkedFile) ReadAt(p []byte, off int64) (int, error) {
-	if err := f.still(); err != nil {
+	if err := f.pc.before(); err != nil {
 		return 0, err
 	}
-	return f.File.ReadAt(p, off)
+	n, err := f.File.ReadAt(p, off)
+	f.pc.add(n)
+	return n, err
 }
 
 type checkedPieceFile struct {
@@ -260,34 +292,30 @@ type checkedPieceFile struct {
 func (f checkedPieceFile) Pieces() int { return f.pieces }
 
 type checkedReader struct {
-	r     io.Reader
-	still func() error
+	r  io.Reader
+	pc *pieceChecker
 }
 
 func (r checkedReader) Read(p []byte) (int, error) {
-	if err := r.still(); err != nil {
+	if err := r.pc.before(); err != nil {
 		return 0, err
 	}
 	n, err := r.r.Read(p)
-	if serr := r.still(); serr != nil {
-		return 0, serr
-	}
+	r.pc.add(n)
 	return n, err
 }
 
 type checkedReaderAt struct {
-	r     io.ReaderAt
-	still func() error
+	r  io.ReaderAt
+	pc *pieceChecker
 }
 
 func (r checkedReaderAt) ReadAt(p []byte, off int64) (int, error) {
-	if err := r.still(); err != nil {
+	if err := r.pc.before(); err != nil {
 		return 0, err
 	}
 	n, err := r.r.ReadAt(p, off)
-	if serr := r.still(); serr != nil {
-		return 0, serr
-	}
+	r.pc.add(n)
 	return n, err
 }
 

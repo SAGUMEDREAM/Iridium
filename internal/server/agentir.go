@@ -13,6 +13,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
@@ -65,9 +66,12 @@ func (x linkIr) Serve(w http.ResponseWriter, r *http.Request, ir, id string) boo
 	if !ok {
 		return false
 	}
-	if c := callerOf(r); c.linkCommand != nil && c.linkCommand.App == linkWhose(l) && c.linkCommand.Session == id {
+	if c := callerOf(r); c.linkCommand != nil && c.linkCommand.Callback != "" && c.linkCommand.App == linkWhose(l) && c.linkCommand.Session == id {
 		termID := c.commandTerm
-		return x.s.links.Forward(w, r, ir, id, func() bool {
+		r2 := r.Clone(r.Context())
+		r2.Header = r.Header.Clone()
+		r2.Header.Set(serverlink.CallbackHeader, c.linkCommand.Callback)
+		return x.s.links.Forward(w, r2, ir, id, func() bool {
 			if termID == "" || x.s.terms == nil {
 				return false
 			}
@@ -119,6 +123,9 @@ func (s *Server) calledAt(c caller) string {
 		return ""
 	}
 	if c.linkCommand != nil {
+		if c.linkCommand.Callback == "" {
+			return ""
+		}
 		if l, ok := s.linkOfWhose(c.linkCommand.App); ok && s.ir.Takes(l.ID, sessions.TakesIr) {
 			return l.ID
 		}
@@ -384,10 +391,19 @@ func (s *Server) routeSatori(w http.ResponseWriter, r *http.Request) bool {
 // computers, their class; a turn with words A gave it (farSelf), as its TOKEN says. Its
 // session's either way: what it may do is that session's, a member of the channels it is in;
 // via says it runs at A, not here.
-func (s *Server) linkAgent(id gate.Identity, sid string) (caller, bool) {
+func (s *Server) linkAgent(id gate.Identity, sid, callback string) (caller, bool) {
 	info, ok := s.gate().Endpoint(id.App)
 	if !ok || info.Kind != gate.KindChannel || info.Type != linkAppType {
 		return caller{}, false
+	}
+	if callback != "" {
+		o, ok := s.lookupLinkCallback(id.App, sid, callback)
+		if !ok {
+			return caller{}, false
+		}
+		c := caller{Identity: o, agent: true, session: sid, via: id.App}
+		c.Identity.Session = sid
+		return c, true
 	}
 	if r, ok := s.farOf(sid); ok && r.App == id.App {
 		c := caller{Identity: id, agent: true, session: sid, via: id.App}
@@ -398,38 +414,7 @@ func (s *Server) linkAgent(id gate.Identity, sid string) (caller, bool) {
 		c.Identity.Session = sid
 		return c, true
 	}
-	if o, ok := s.linkCommandOrigin(id.App, sid); ok {
-		c := caller{Identity: o, agent: true, session: sid, via: id.App}
-		c.Identity.Session = sid
-		return c, true
-	}
 	return caller{}, false
-}
-
-// linkCommandOrigin resolves the turn person of local session sid when peerApp calls back from an
-// active command terminal that sid opened on peerApp.
-func (s *Server) linkCommandOrigin(peerApp, sid string) (gate.Identity, bool) {
-	if peerApp == "" || sid == "" {
-		return gate.Identity{}, false
-	}
-	if s.hasInFlightLinkCommand(peerApp, sid) {
-		if _, active := s.inTurn(sid); active {
-			if o, ok := s.actsAs(sid); ok && s.isRealInitiator(o) {
-				return o, true
-			}
-		}
-	}
-	if s.relay != nil {
-		if b, ok := s.relay.WaitingTerminalPrefix(sid, peerApp+"/"); ok {
-			if o, ok := (relayHost{s}).OriginOfInput(sid, b.Input, b.Turn); ok && s.isRealInitiator(o) {
-				return o, true
-			}
-			if o, ok := s.actsAs(sid); ok && s.isRealInitiator(o) {
-				return o, true
-			}
-		}
-	}
-	return gate.Identity{}, false
 }
 
 // peekJSON reads r's JSON body into v and puts it back for what serves r. False: none read.

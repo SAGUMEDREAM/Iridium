@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -313,13 +315,16 @@ func (r *Relay) tellLocked(ctx context.Context, to string, c *route.Call, after,
 		p := r.payerOf(to, nil) // no channel's words: its opener's, else Iridium's own
 		from = r.host.CallBy(from, &p)
 	}
-	var made route.Call
-	var notedOrigin bool
+	var undoCall route.Call
+	var createdOrigin bool
 	if c != nil {
 		c.Session, c.Input, c.Line = to, id, r.endOf(to)
-		var err error
-		if made, err = r.route.Add(*c); err != nil {
+		made, createdCall, err := r.route.AddOrKeep(*c)
+		if err != nil {
 			return fmt.Errorf("keeping the call of %s: %w", to, err)
+		}
+		if createdCall {
+			undoCall = made
 		}
 		origin, hasOrigin := r.host.OriginOfInput(to, after, turn)
 		if !hasOrigin && c.Seq > 0 && after == "" && turn == "" {
@@ -330,23 +335,32 @@ func (r *Relay) tellLocked(ctx context.Context, to string, c *route.Call, after,
 		var origPtr *gate.Identity
 		if hasOrigin {
 			origPtr = &origin
-			r.host.NoteInput(to, id, origin)
-			notedOrigin = true
+			createdOrigin = r.host.NoteInput(to, id, origin)
 		}
 		from = r.callerOf(to, *c, after, origPtr)
 	}
 	in, text := h.give(w, session.CallTell, &from)
 	addedInj := false
 	if rec, err := json.Marshal(in.Record()); err == nil {
-		_ = r.st.RemoveInjection(to, id)
-		if err := r.st.AddInjection(store.Injection{Session: to, Input: id, Record: string(rec)}); err != nil {
-			r.logf("relay: keeping what %s was told: %v", to, err)
-		} else {
-			addedInj = true
+		if _, had := r.st.InjectionOf(to, id); !had {
+			if err := r.st.AddInjection(store.Injection{Session: to, Input: id, Record: string(rec)}); err != nil {
+				r.logf("relay: keeping what %s was told: %v", to, err)
+			} else {
+				addedInj = true
+			}
 		}
 	}
 	if _, _, err := r.ss.SendAs(ctx, to, id, text.String(), from, steer); err != nil {
-		r.UndoSend(Sent{Session: to, Input: id, Call: made, Origin: notedOrigin, Injection: addedInj}, err)
+		if errors.Is(err, sessions.ErrUnanswered) {
+			var ch string
+			var seq int64
+			if c != nil {
+				ch, seq = c.Channel, c.Seq
+			}
+			r.noteUnanswered(unansweredSend{session: to, input: id, channel: ch, seq: seq, err: err})
+			return err
+		}
+		r.UndoSend(Sent{Session: to, Input: id, Call: undoCall, Origin: createdOrigin, Injection: addedInj}, err)
 		return err
 	}
 	keep()
@@ -586,6 +600,7 @@ func (r *Relay) ObserveState(st api.SessionState) {
 	if len(st.Asks) != 0 || busy(st.Status) {
 		return
 	}
+	r.reconcileUnanswered(st)
 	var held route.Call
 	if st.Status == api.StatusIdle {
 		held, _ = r.route.HoldOld(id, running)

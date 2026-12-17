@@ -13,6 +13,10 @@ import (
 // it is of, by B's ID for it: the header the local ir names its session by (server.HeaderSession).
 const HeaderSession = "X-Iridium-Session"
 
+// CallbackHeader carries the per-terminal random secret issued by B on POST internal/terms/run so
+// nested ir inside A's Link terminal can prove it belongs to that live terminal.
+const CallbackHeader = "X-Iridium-Link-Callback"
+
 // Forward serves r at B of link id, as B's session's agent (session: B's ID for it): r's method,
 // path, query and body, with this Iridium's TOKEN for B and HeaderSession alone, B's answer
 // into w. False: no such link (nothing written).
@@ -39,7 +43,7 @@ func (m *Manager) Forward(w http.ResponseWriter, r *http.Request, id, session st
 			// Nothing of the caller here but the body's kind and the login it speaks as (B's, as
 			// B's meta told it): B's own TOKEN, and whose agent.
 			h := http.Header{}
-			for _, k := range []string{"Content-Type", "Accept", "Accept-Encoding", satori.HeaderPlatform, satori.HeaderUser} {
+			for _, k := range []string{"Content-Type", "Accept", "Accept-Encoding", satori.HeaderPlatform, satori.HeaderUser, CallbackHeader} {
 				if v := pr.In.Header.Values(k); len(v) > 0 {
 					h[k] = v
 				}

@@ -91,6 +91,7 @@ type Events interface {
 // what it reads of a channel's overlay, scripts and roles.
 type Store interface {
 	Injections(session string, limit int) ([]store.Injection, error)
+	InjectionOf(session, input string) (store.Injection, bool)
 	AddInjection(in store.Injection) error
 	RemoveInjection(session, input string) error
 	Overlay(id string) store.Overlay
@@ -138,7 +139,7 @@ type Host interface {
 	// previous input (or session's last turn) for Iridium-driven continuations (goOn); CallBy is
 	// call c with whose it is (origin o: its Who and Name), so another Iridium that runs the
 	// session counts its use to them.
-	NoteInput(session, input string, o gate.Identity)
+	NoteInput(session, input string, o gate.Identity) bool
 	UnnoteInput(input string)
 	SaidOrigin(session string) (gate.Identity, bool)
 	OriginOfInput(session, input, turn string) (gate.Identity, bool)
@@ -207,6 +208,9 @@ type Relay struct {
 	backs         backs
 	// stoppedBy: who stopped each session's turn (a satori.User), till its calls are closed (closeCalls).
 	stoppedBy sync.Map
+
+	unansweredMu sync.Mutex
+	unanswered   map[string][]unansweredSend
 
 	// RequireTurnMark: when true, an agent finishing a work-channel reply for a person after
 	// calling at least one tool without explicitly marking the channel status (<iridium:done/>,

@@ -172,6 +172,13 @@ func (s *Server) enforce(change accessChange) {
 				t.Stop()
 			}
 		}
+		s.linkCbMu.Lock()
+		for k, cb := range s.linkCallbacks {
+			if affected(cb.origin.ID(), "", "", true, cb.origin.Limited) {
+				delete(s.linkCallbacks, k)
+			}
+		}
+		s.linkCbMu.Unlock()
 	}
 	for _, m := range s.ch.Subscribers() {
 		if change.channel != "" && change.channel != m.Channel {

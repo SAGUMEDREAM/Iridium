@@ -18,9 +18,10 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/cli"
-	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/folder"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/place"
-	"github.com/kumoSleeping/iridium/internal/remote/wire"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -116,14 +117,15 @@ func TestMachineAccessConsistencyTable(t *testing.T) {
 	}
 
 	type probe struct {
-		name      string
-		srv       *live
-		as        string // "socket", "agent-in:<sid>", or "login:<id>"
-		compRef   string
-		termID    string
-		targetDir string
-		stageDir  string // local staging place the caller already has Whole access to for cp counterpart
-		wantAllow bool
+		name               string
+		srv                *live
+		as                 string // "socket", "agent-in:<sid>", or "login:<id>"
+		compRef            string
+		termID             string
+		targetDir          string
+		stageDir           string // local staging place the caller already has Whole access to for cp counterpart
+		wantAllow          bool
+		localAgentHostFile bool // #82: an agent hosted on this machine can use host files in a guest turn while sh still needs Bash
 	}
 
 	doCall := func(srv *live, as, method, path string, body, out any) int {
@@ -170,26 +172,26 @@ func TestMachineAccessConsistencyTable(t *testing.T) {
 
 	rows := []probe{
 		// 1. Local entry & web logins on A (host@A and alpha@A).
-		{"local-socket/hostA", a, "socket", hostRefA, hostWaitTerm.Term, hostDirA, place.Join(hostRefA, stagingA), true},
-		{"web-ownerA/hostA", a, "login:" + ownerA, hostRefA, hostWaitTerm.Term, hostDirA, "", true},
-		{"web-ownerA/alphaA", a, "login:" + ownerA, alphaRefA, boxWaitTerm.Term, boxA.root, "", true},
-		{"web-otherA/alphaA", a, "login:" + otherA, alphaRefA, boxWaitTerm.Term, boxA.root, "", false},
-		{"web-guestA/hostA", a, "login:" + guestA, hostRefA, hostWaitTerm.Term, hostDirA, "", false},
-		{"web-guestA/guestpcA", a, "login:" + guestA, guestPCRefA, "", guestBoxRoot, "", true},
+		{"local-socket/hostA", a, "socket", hostRefA, hostWaitTerm.Term, hostDirA, place.Join(hostRefA, stagingA), true, false},
+		{"web-ownerA/hostA", a, "login:" + ownerA, hostRefA, hostWaitTerm.Term, hostDirA, "", true, false},
+		{"web-ownerA/alphaA", a, "login:" + ownerA, alphaRefA, boxWaitTerm.Term, boxA.root, "", true, false},
+		{"web-otherA/alphaA", a, "login:" + otherA, alphaRefA, boxWaitTerm.Term, boxA.root, "", false, false},
+		{"web-guestA/hostA", a, "login:" + guestA, hostRefA, hostWaitTerm.Term, hostDirA, "", false, false},
+		{"web-guestA/guestpcA", a, "login:" + guestA, guestPCRefA, "", guestBoxRoot, "", true, false},
 
 		// 2. Agent in turn on A (host@A and alpha@A).
-		{"agent-ownerA/hostA", a, sidOwnerA, hostRefA, hostWaitTerm.Term, hostDirA, place.Join(hostRefA, stagingA), true},
-		{"agent-ownerA/alphaA", a, sidOwnerA, alphaRefA, boxWaitTerm.Term, boxA.root, place.Join(hostRefA, stagingA), true},
-		{"agent-otherA/hostA", a, sidOtherA, hostRefA, hostWaitTerm.Term, hostDirA, place.Join(hostRefA, stagingA), true},
-		{"agent-otherA/alphaA", a, sidOtherA, alphaRefA, boxWaitTerm.Term, boxA.root, place.Join(hostRefA, stagingA), false},
-		{"agent-guestA/hostA", a, sidGuestA, hostRefA, hostWaitTerm.Term, hostDirA, place.Join(guestPCRefA, guestBoxRoot), false},
-		{"agent-guestA/alphaA", a, sidGuestA, alphaRefA, boxWaitTerm.Term, boxA.root, place.Join(guestPCRefA, guestBoxRoot), false},
-		{"agent-guestA/guestpcA", a, sidGuestA, guestPCRefA, "", guestBoxRoot, place.Join(guestPCRefA, guestBoxRoot), true},
+		{"agent-ownerA/hostA", a, sidOwnerA, hostRefA, hostWaitTerm.Term, hostDirA, place.Join(hostRefA, stagingA), true, false},
+		{"agent-ownerA/alphaA", a, sidOwnerA, alphaRefA, boxWaitTerm.Term, boxA.root, place.Join(hostRefA, stagingA), true, false},
+		{"agent-otherA/hostA", a, sidOtherA, hostRefA, hostWaitTerm.Term, hostDirA, place.Join(hostRefA, stagingA), true, false},
+		{"agent-otherA/alphaA", a, sidOtherA, alphaRefA, boxWaitTerm.Term, boxA.root, place.Join(hostRefA, stagingA), false, false},
+		{"agent-guestA/hostA", a, sidGuestA, hostRefA, hostWaitTerm.Term, hostDirA, place.Join(guestPCRefA, guestBoxRoot), false, true},
+		{"agent-guestA/alphaA", a, sidGuestA, alphaRefA, boxWaitTerm.Term, boxA.root, place.Join(guestPCRefA, guestBoxRoot), false, false},
+		{"agent-guestA/guestpcA", a, sidGuestA, guestPCRefA, "", guestBoxRoot, place.Join(guestPCRefA, guestBoxRoot), true, false},
 
 		// 3. Across Link from B to host@A.
-		{"link-ownerB/hostA", b, sidOwnerB, hostAtBForA, aAtB + "/" + hostWaitTerm.Term, hostDirA, place.Join(hostRefB, stagingB), true},
-		{"link-bashGuestB/hostA", b, sidBashGuestB, hostAtBForA, aAtB + "/" + hostWaitTerm.Term, hostDirA, "", true},
-		{"link-emptyGuestB/hostA", b, sidEmptyGuestB, hostAtBForA, aAtB + "/" + hostWaitTerm.Term, hostDirA, place.Join(hostRefB, stagingB), false},
+		{"link-ownerB/hostA", b, sidOwnerB, hostAtBForA, aAtB + "/" + hostWaitTerm.Term, hostDirA, place.Join(hostRefB, stagingB), true, false},
+		{"link-bashGuestB/hostA", b, sidBashGuestB, hostAtBForA, aAtB + "/" + hostWaitTerm.Term, hostDirA, "", true, false},
+		{"link-emptyGuestB/hostA", b, sidEmptyGuestB, hostAtBForA, aAtB + "/" + hostWaitTerm.Term, hostDirA, place.Join(hostRefB, stagingB), false, false},
 	}
 
 	for _, tc := range rows {
@@ -223,11 +225,20 @@ func TestMachineAccessConsistencyTable(t *testing.T) {
 				return
 			}
 
+			wantFile := tc.wantAllow || tc.localAgentHostFile
 			// (c) ls
 			targetPlace := place.Join(tc.compRef, tc.targetDir)
 			lsCode := doCall(tc.srv, tc.as, "GET", "/v1/internal/files?path="+url.QueryEscape(targetPlace), nil, nil)
-			if (lsCode == http.StatusOK) != tc.wantAllow {
-				t.Fatalf("ls: HTTP %d, want allow=%t", lsCode, tc.wantAllow)
+			if (lsCode == http.StatusOK) != wantFile {
+				t.Fatalf("ls: HTTP %d, want allow=%t", lsCode, wantFile)
+			}
+			if tc.localAgentHostFile {
+				toolCode := doCall(tc.srv, tc.as, "POST", "/v1/internal/files/tool", passthrough.FileRequest{
+					Path: "/@ir/" + tc.compRef + "/" + strings.TrimPrefix(filepath.Join(tc.targetDir, "seed.txt"), "/"),
+				}, nil)
+				if toolCode != http.StatusOK {
+					t.Fatalf("files/tool for local agent on host: HTTP %d, want 200", toolCode)
+				}
 			}
 
 			if tc.stageDir == "" {
@@ -240,8 +251,8 @@ func TestMachineAccessConsistencyTable(t *testing.T) {
 				To:   tc.stageDir + "/" + nextName("pulled"),
 			}, &rawRead)
 			cpReadOK := cpReadCode == http.StatusOK && !strings.Contains(rawRead, `"error"`)
-			if cpReadOK != tc.wantAllow {
-				t.Fatalf("cp read: HTTP %d body=%s, want allow=%t", cpReadCode, strings.TrimSpace(rawRead), tc.wantAllow)
+			if cpReadOK != wantFile {
+				t.Fatalf("cp read: HTTP %d body=%s, want allow=%t", cpReadCode, strings.TrimSpace(rawRead), wantFile)
 			}
 
 			// (e) cp write
@@ -251,8 +262,8 @@ func TestMachineAccessConsistencyTable(t *testing.T) {
 				To:   place.Join(tc.compRef, filepath.Join(tc.targetDir, nextName("pushed"))),
 			}, &rawWrite)
 			cpWriteOK := cpWriteCode == http.StatusOK && !strings.Contains(rawWrite, `"error"`)
-			if cpWriteOK != tc.wantAllow {
-				t.Fatalf("cp write: HTTP %d body=%s, want allow=%t", cpWriteCode, strings.TrimSpace(rawWrite), tc.wantAllow)
+			if cpWriteOK != wantFile {
+				t.Fatalf("cp write: HTTP %d body=%s, want allow=%t", cpWriteCode, strings.TrimSpace(rawWrite), wantFile)
 			}
 		})
 	}
@@ -366,17 +377,33 @@ func TestMachineAccessConsistencyTable(t *testing.T) {
 		if got, err := os.ReadFile(dstRevB); err != nil || string(got) != "host-a" {
 			t.Fatalf("nested reverse cp write: %q %v", got, err)
 		}
+		// Forged or expired X-Iridium-Link-Callback with B's live session ID must not adopt liveSID's turn (#76 item 1).
+		linkBA, ok := a.s.linkc.Of(b.s.self)
+		if !ok {
+			t.Fatal("missing outbound Link from A to B")
+		}
+		forgedReq, err := http.NewRequest(http.MethodGet, "/v1/internal/files?path="+url.QueryEscape(place.Join(hostRefB, stagingB)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		forgedReq.Header.Set(HeaderAgent, "1")
+		forgedReq.Header.Set(HeaderSession, liveSID)
+		forgedReq.Header.Set(serverlink.CallbackHeader, "forged-callback-secret")
+		resp, err := a.s.linkc.Send(t.Context(), linkBA, nil, forgedReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("forged Link callback got HTTP %d, want 403", resp.StatusCode)
+		}
 	})
 
-	// 6. Far agent on A in B's guest turn cannot use B's host (TestSeiraFarHost consistency).
+	// 6. Far agent on A in B's guest turn can read its own host A (#82) while B denies B's host.
 	t.Run("far-agent-caller-host-consistency", func(t *testing.T) {
 		r := newFarRig(t)
 		srcA := filepath.Join(r.a.work, "a.txt")
 		_ = os.WriteFile(srcA, []byte("from-a"), 0o600)
-		// Grant r.guest Bash on A's Link so A's side is permitted while B's host remains denied to r.guest.
-		if lid, ok := r.a.s.links.Of(r.b.s.self); ok {
-			r.a.want(200, "socket", "PUT", grantPath("link:"+lid, r.b.s.personID(r.guest)), api.MachineGrant{Bash: true}, nil)
-		}
 		for _, tc := range []struct {
 			who   string
 			allow bool
@@ -404,8 +431,8 @@ func TestMachineAccessConsistencyTable(t *testing.T) {
 }
 
 // TestMidTransferRevocationLeavesNoFile verifies that revoking machine access while a multi-piece
-// copy is in flight aborts the transfer via folder.Checked and leaves neither destination file nor
-// partial commit artifact on disk.
+// (> 8 MB across 4 MB checkQuantum boundaries) copy is in flight aborts the transfer via
+// folder.Checked and leaves neither destination file nor resumable .part artifact on disk.
 func TestMidTransferRevocationLeavesNoFile(t *testing.T) {
 	t.Parallel()
 	ready, resume := make(chan struct{}), make(chan struct{})
@@ -413,26 +440,35 @@ func TestMidTransferRevocationLeavesNoFile(t *testing.T) {
 	unpause := func() { release.Do(func() { close(resume) }) }
 	defer unpause()
 
-	l := startWith(t, func(s *Server, _ config.Config, _ string) {
-		s.copies.Piece = func(done int64) {
-			if done >= wire.MaxRead {
-				pause.Do(func() {
-					close(ready)
-					<-resume
-				})
-			}
+	box := startBoxNamed(t, "vault")
+	box.computer()
+	on := true
+	box.l.want(200, "socket", "POST", "/v1/internal/computers/vault/grant", api.ComputerGrant{Shell: &on}, nil)
+	l := box.l
+	l.s.copies.Piece = func(done int64) {
+		if done >= folder.FarPiece {
+			pause.Do(func() {
+				close(ready)
+				<-resume
+			})
 		}
-	})
+	}
 
 	master := l.addPanel("master")
 	worker := l.addPanel("worker")
 	l.want(200, "socket", "PUT", "/v1/internal/machines/host/master", api.SetMaster{Who: l.s.personID(master)}, nil)
+	if _, err := l.s.gate().SetOwner(box.id, master); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.s.st.ChangeAccess(box.id, l.s.personID(worker), l.s.personID(master), &store.Access{Bash: true}); err != nil {
+		t.Fatal(err)
+	}
 
 	asWorkerAgent := startAgentTurnFor(t, l, "sid-worker", worker)
 
-	src := filepath.Join(l.work, "big-src.bin")
+	src := filepath.Join(box.root, "big-src.bin")
 	dst := filepath.Join(l.work, "big-dst.bin")
-	data := make([]byte, 2*wire.MaxRead+37)
+	data := make([]byte, 2*folder.FarPiece+37)
 	for i := range data {
 		data[i] = byte(i*13 + 5)
 	}
@@ -440,12 +476,13 @@ func TestMidTransferRevocationLeavesNoFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	vaultRef := place.At("vault", l.s.ownName())
 	hostRef := place.At("", l.s.ownName())
 	doneCh := make(chan string, 1)
 	go func() {
 		var raw string
 		l.do(asWorkerAgent, "POST", "/v1/internal/files/copy", api.Copy{
-			From: place.Join(hostRef, src),
+			From: place.Join(vaultRef, src),
 			To:   place.Join(hostRef, dst),
 		}, &raw)
 		doneCh <- raw
@@ -455,20 +492,20 @@ func TestMidTransferRevocationLeavesNoFile(t *testing.T) {
 	case <-ready:
 	case raw := <-doneCh:
 		t.Fatalf("copy finished before pause: %s", raw)
-	case <-time.After(10 * time.Second):
-		t.Fatal("timed out waiting for first piece")
+	case <-time.After(15 * time.Second):
+		t.Fatal("timed out waiting for first 4 MB piece")
 	}
 
-	// Revoke worker's host Bash while the copy is paused mid-stream.
-	if code := l.asLogin(l.s.webToken, master, "PUT", grantPath(store.Host, l.s.personID(worker)), api.MachineGrant{All: true}, nil); code != 200 {
-		t.Fatalf("downgrade worker: %d", code)
+	// Revoke worker's access to vault while the resumable copy to host is paused at 4 MB.
+	if err := l.s.st.ChangeAccess(box.id, l.s.personID(worker), l.s.personID(master), nil); err != nil {
+		t.Fatal(err)
 	}
 	unpause()
 
 	var raw string
 	select {
 	case raw = <-doneCh:
-	case <-time.After(10 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("copy did not terminate after revocation")
 	}
 

@@ -16,7 +16,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/folder"
-	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
 )
 
@@ -41,8 +40,8 @@ func TestCopies(t *testing.T) {
 		var c folder.Copies
 		c.Piece = func(int64) { once.Do(func() { <-release }) }
 		dst := filepath.Join(dir, "big.bin")
-		j := c.Start(gone, from, src, st, to, dst)
-		if again := c.Start(t.Context(), from, src, st, to, dst); again != j {
+		j := c.Start(gone, "self/alice", from, src, st, to, dst)
+		if again := c.Start(t.Context(), "self/alice", from, src, st, to, dst); again != j {
 			t.Error("the same copy asked again: another")
 		}
 		close(release)
@@ -55,7 +54,7 @@ func TestCopies(t *testing.T) {
 		if b, _ := os.ReadFile(dst); !bytes.Equal(b, data) {
 			t.Fatal("there: not the same")
 		}
-		j = c.Start(t.Context(), from, src, st, to, dst)
+		j = c.Start(t.Context(), "self/alice", from, src, st, to, dst)
 		<-j.Done()
 		if _, err := j.Result(); err == nil {
 			t.Error("copied over a file")
@@ -74,7 +73,7 @@ func TestCopiesTakenUp(t *testing.T) {
 	st := api.DirEntry{Name: "a.bin", Type: "file", Size: int64(len(data)), Mtime: 1}
 	dst := filepath.Join(dir, "a.bin")
 	var c folder.Copies
-	j := c.Start(t.Context(), src, "/far/a.bin", st, to, dst)
+	j := c.Start(t.Context(), "self/alice", src, "/far/a.bin", st, to, dst)
 	<-j.Done()
 	if _, err := j.Result(); err == nil {
 		t.Fatal("a source failing: copied")
@@ -90,7 +89,7 @@ func TestCopiesTakenUp(t *testing.T) {
 		t.Fatalf("the part: %v", p)
 	}
 	src.failAt, src.from = -1, -1
-	j = c.Start(t.Context(), src, "/far/a.bin", st, to, dst)
+	j = c.Start(t.Context(), "self/alice", src, "/far/a.bin", st, to, dst)
 	<-j.Done()
 	res, err := j.Result()
 	sum := sha256.Sum256(data)
@@ -194,15 +193,13 @@ func TestCopiesDistinctComputersAndCallers(t *testing.T) {
 	release := make(chan struct{})
 	var c folder.Copies
 	c.Piece = func(int64) { <-release }
-	ctxA := gate.NewContext(t.Context(), gate.Identity{App: "self", Login: "alice", Self: "self", Node: true})
-	ctxB := gate.NewContext(t.Context(), gate.Identity{App: "self", Login: "bob", Self: "self", Node: true})
 
-	jAlpha := c.Start(ctxA, from, src, st, alpha, "/same/out.bin")
-	jBravo := c.Start(ctxA, from, src, st, bravo, "/same/out.bin")
+	jAlpha := c.Start(t.Context(), "self/alice", from, src, st, alpha, "/same/out.bin")
+	jBravo := c.Start(t.Context(), "self/alice", from, src, st, bravo, "/same/out.bin")
 	if jAlpha == jBravo {
 		t.Fatal("two computers on one node merged into the same copy")
 	}
-	jBob := c.Start(ctxB, from, src, st, alpha, "/same/out.bin")
+	jBob := c.Start(t.Context(), "self/bob", from, src, st, alpha, "/same/out.bin")
 	if jBob == jAlpha {
 		t.Fatal("two callers merged into the same copy")
 	}
@@ -300,7 +297,7 @@ func TestCopiesWithinScope(t *testing.T) {
 	to := folder.Host(fsSvc).Within(allowed)
 	dstOutside := filepath.Join(outside, "escaped.txt")
 	var c folder.Copies
-	j := c.Start(t.Context(), from, src, st, to, dstOutside)
+	j := c.Start(t.Context(), "self/alice", from, src, st, to, dstOutside)
 	<-j.Done()
 	if _, err := j.Result(); !errors.Is(err, pathsafe.ErrOutside) {
 		t.Fatalf("copy outside Within scope err = %v, want ErrOutside", err)

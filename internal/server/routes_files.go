@@ -17,7 +17,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/files"
-	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
 	"github.com/kumoSleeping/iridium/internal/place"
@@ -512,8 +511,6 @@ func (s *Server) listDir(w http.ResponseWriter, r *http.Request) {
 // from a place to a place (here, a computer, either way). Each side a place as written
 // (places.go): <computer>@<node>:<path>. A file is one copy (copyOne); its lines as copyOne's.
 func (s *Server) copyFile(w http.ResponseWriter, r *http.Request) {
-	c := callerOf(r)
-	r = r.WithContext(folder.WithPrincipal(r.Context(), s.copyPrincipal(c)))
 	var req api.Copy
 	if !readJSON(w, r, &req) {
 		return
@@ -608,6 +605,9 @@ func (s *Server) computerPath(c caller, r *http.Request) bool {
 	}
 	switch at.Kind {
 	case placeHere:
+		if s.localAgent(c) {
+			return true
+		}
 		_, err := s.uses(c, store.Host)
 		return err == nil
 	case placeComputer:

@@ -205,7 +205,7 @@ var accessTable = map[string]accessRow{
 	"PUT internal/files/write":       {who: ""},
 	"POST internal/files/mkdir":      {who: ""},
 	"PUT internal/files/commit":      {who: ""},
-	"POST internal/files/tool":       {who: "", body: `{"path":"/@ir/$HOST/nonexistent"}`}, // A acts for guest G (no host Bash); covered for Bash turns by uses_test.go
+	"POST internal/files/tool":       {who: "A", body: `{"path":"/@ir/$HOST/nonexistent"}`},
 	"POST internal/files/copy":       {who: "HA", body: `{"from":"/nonexistent","to":"/nonexistent2"}`},
 	"GET internal/web/files":         {who: "MS"},
 	"GET internal/web/files/content": {who: "MS"},
