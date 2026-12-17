@@ -20,9 +20,12 @@ import (
 // A part an earlier write of the same key left, cut off, is taken up again: src is read from
 // where it ends, in pieces of buf bytes. perm is the file's mode. done is told the bytes there
 // so far. It gives the whole file's sha256. key must be one plain name (hex): the same key, the
-// same src and to.
-func (s *Service) WriteResumable(ctx context.Context, to, key string, src io.ReaderAt, size int64, perm os.FileMode, buf int, done func(int64)) (string, error) {
-	p, err := s.Guarded(to)
+// same src and to. When scope is given, the resolved destination must stay within those roots.
+func (s *Service) WriteResumable(ctx context.Context, to, key string, src io.ReaderAt, size int64, perm os.FileMode, buf int, done func(int64), scope ...string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	p, err := s.Guarded(to, scope...)
 	if err != nil {
 		return "", err
 	}
@@ -65,6 +68,12 @@ func (s *Service) WriteResumable(ctx context.Context, to, key string, src io.Rea
 		return "", err
 	}
 	_ = out.Chmod(perm)
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if p, err = s.Guarded(to, scope...); err != nil {
+		return "", err
+	}
 	if err := os.Link(tmp, p); err != nil {
 		return "", fmt.Errorf("%w: %v", ErrExists, err)
 	}
@@ -89,6 +98,9 @@ func (c *counted) Read(p []byte) (int, error) {
 		return 0, err
 	}
 	n, err := c.r.Read(p)
+	if cerr := c.ctx.Err(); cerr != nil {
+		return 0, cerr
+	}
 	if n > 0 {
 		c.n += int64(n)
 		c.done(c.n)

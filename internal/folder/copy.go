@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/gate"
 )
 
 // Copies are the copies of a file from one place to another (here, a computer, either way)
@@ -45,6 +46,31 @@ func (j *Copy) Done() <-chan struct{} { return j.fin }
 // Result is how the copy ended: its path, size and sha256, or the error.
 func (j *Copy) Result() (api.CopyProgress, error) { return j.res, j.err }
 
+type copyPrincipalKey struct{}
+
+// WithPrincipal attaches the resolved initiator ID used to isolate background copies.
+func WithPrincipal(ctx context.Context, who string) context.Context {
+	if who == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, copyPrincipalKey{}, who)
+}
+
+func copyWho(ctx context.Context) string {
+	if who, ok := ctx.Value(copyPrincipalKey{}).(string); ok && who != "" {
+		return who
+	}
+	id, _ := gate.FromContext(ctx)
+	return id.ID()
+}
+
+func computerOf(f Folder) string {
+	if c, ok := f.(interface{ Computer() string }); ok {
+		return c.Computer()
+	}
+	return ""
+}
+
 // Start copies the regular file src in from (st, its Stat) to the new file dst in to, or joins
 // the same copy running. It goes on apart from ctx's end (ctx's values kept). The file is
 // written beside dst and put there whole, never over a file (Folder.Write); where to takes a
@@ -52,7 +78,8 @@ func (j *Copy) Result() (api.CopyProgress, error) { return j.res, j.err }
 // is taken up from where it ended while src is unchanged. A size past to's WriteMax is the
 // caller's to refuse first.
 func (c *Copies) Start(ctx context.Context, from Folder, src string, st api.DirEntry, to Folder, dst string) *Copy {
-	k := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%s\x00%d\x00%d", from.App(), src, to.App(), dst, st.Size, st.Mtime))
+	k := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%d",
+		copyWho(ctx), from.App(), computerOf(from), src, to.App(), computerOf(to), dst, st.Size, st.Mtime))
 	key := hex.EncodeToString(k[:8])
 	c.mu.Lock()
 	if j := c.jobs[key]; j != nil {
@@ -84,7 +111,7 @@ func (h host) resume(ctx context.Context, path, key string, src io.ReaderAt, siz
 	if h.browser {
 		return "", errReadOnly
 	}
-	return h.fs.WriteResumable(ctx, path, key, src, size, perm, piece(size), done)
+	return h.fs.WriteResumable(ctx, path, key, src, size, perm, piece(size), done, h.scope...)
 }
 
 func (c *Copies) run(ctx context.Context, j *Copy, from Folder, src string, to Folder, dst, key string) (api.CopyProgress, error) {

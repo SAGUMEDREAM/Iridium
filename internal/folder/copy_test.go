@@ -16,6 +16,8 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/folder"
+	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/pathsafe"
 )
 
 // A copy to this computer's folder or a computer's: it goes on with its asker gone before it
@@ -142,3 +144,168 @@ type flakyFile struct{ *io.SectionReader }
 
 func (flakyFile) Close() error               { return nil }
 func (flakyFile) Stat() (fs.FileInfo, error) { return nil, errors.New("no info") }
+
+type sinkFar struct {
+	mu    sync.Mutex
+	wrote map[string][]byte
+}
+
+func (s *sinkFar) FolderList(context.Context, string) (api.DirListing, error) {
+	return api.DirListing{}, nil
+}
+func (s *sinkFar) FolderStat(context.Context, string) (api.DirEntry, error) {
+	return api.DirEntry{}, fs.ErrNotExist
+}
+func (s *sinkFar) FolderRead(context.Context, string, int64, int64) ([]byte, error) {
+	return nil, fs.ErrNotExist
+}
+func (s *sinkFar) FolderMkdir(context.Context, string) error { return nil }
+func (s *sinkFar) FolderCommit(context.Context, string, string, []byte) error {
+	return nil
+}
+func (s *sinkFar) FolderWrite(_ context.Context, path string, r io.Reader, _ int64) error {
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.wrote[path] = b
+	s.mu.Unlock()
+	return nil
+}
+
+func TestCopiesDistinctComputersAndCallers(t *testing.T) {
+	t.Parallel()
+	from := folder.Host(files.New(files.Options{State: t.TempDir()}))
+	src := filepath.Join(t.TempDir(), "payload.bin")
+	data := []byte("distinct-computers-and-callers")
+	if err := os.WriteFile(src, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := from.Stat(t.Context(), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alphaSink := &sinkFar{wrote: map[string][]byte{}}
+	bravoSink := &sinkFar{wrote: map[string][]byte{}}
+	alpha := folder.Node("peer", "alpha", alphaSink, nil)
+	bravo := folder.Node("peer", "bravo", bravoSink, nil)
+
+	release := make(chan struct{})
+	var c folder.Copies
+	c.Piece = func(int64) { <-release }
+	ctxA := gate.NewContext(t.Context(), gate.Identity{App: "self", Login: "alice", Self: "self", Node: true})
+	ctxB := gate.NewContext(t.Context(), gate.Identity{App: "self", Login: "bob", Self: "self", Node: true})
+
+	jAlpha := c.Start(ctxA, from, src, st, alpha, "/same/out.bin")
+	jBravo := c.Start(ctxA, from, src, st, bravo, "/same/out.bin")
+	if jAlpha == jBravo {
+		t.Fatal("two computers on one node merged into the same copy")
+	}
+	jBob := c.Start(ctxB, from, src, st, alpha, "/same/out.bin")
+	if jBob == jAlpha {
+		t.Fatal("two callers merged into the same copy")
+	}
+	close(release)
+	for _, j := range []*folder.Copy{jAlpha, jBravo, jBob} {
+		<-j.Done()
+		if _, err := j.Result(); err != nil {
+			t.Fatalf("copy failed: %v", err)
+		}
+	}
+	if !bytes.Equal(alphaSink.wrote["/same/out.bin"], data) || !bytes.Equal(bravoSink.wrote["/same/out.bin"], data) {
+		t.Fatalf("missing payload: alpha=%d bravo=%d", len(alphaSink.wrote["/same/out.bin"]), len(bravoSink.wrote["/same/out.bin"]))
+	}
+}
+
+type cancelReader struct {
+	data   []byte
+	cancel context.CancelFunc
+}
+
+func (c *cancelReader) Read(p []byte) (int, error) {
+	n := copy(p, c.data)
+	c.data = c.data[n:]
+	if len(c.data) == 0 {
+		c.cancel()
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+func (c *cancelReader) ReadAt(p []byte, off int64) (int, error) {
+	if off >= int64(len(c.data)) {
+		c.cancel()
+		return 0, io.EOF
+	}
+	n := copy(p, c.data[off:])
+	if off+int64(n) >= int64(len(c.data)) {
+		c.cancel()
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+func TestWriteCanceledBeforeCommit(t *testing.T) {
+	t.Parallel()
+	fsSvc := files.New(files.Options{State: t.TempDir()})
+	h := folder.Host(fsSvc)
+	dir := t.TempDir()
+	data := bytes.Repeat([]byte("cancel-before-link"), 4096)
+
+	ctx1, cancel1 := context.WithCancel(t.Context())
+	dst1 := filepath.Join(dir, "write.bin")
+	err := h.Write(ctx1, dst1, &cancelReader{data: slicesClone(data), cancel: cancel1}, int64(len(data)))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("host.Write err = %v, want context.Canceled", err)
+	}
+	if _, statErr := os.Stat(dst1); !errors.Is(statErr, fs.ErrNotExist) {
+		t.Fatalf("canceled host.Write committed file: %v", statErr)
+	}
+
+	ctx2, cancel2 := context.WithCancel(t.Context())
+	dst2 := filepath.Join(dir, "resume.bin")
+	_, err = fsSvc.WriteResumable(ctx2, dst2, "cancelkey", &cancelReader{data: slicesClone(data), cancel: cancel2}, int64(len(data)), 0o600, 1024, func(int64) {})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("WriteResumable err = %v, want context.Canceled", err)
+	}
+	if _, statErr := os.Stat(dst2); !errors.Is(statErr, fs.ErrNotExist) {
+		t.Fatalf("canceled WriteResumable committed file: %v", statErr)
+	}
+}
+
+func slicesClone(b []byte) []byte { return append([]byte(nil), b...) }
+
+func TestCopiesWithinScope(t *testing.T) {
+	t.Parallel()
+	fsSvc := files.New(files.Options{State: t.TempDir()})
+	from := folder.Host(fsSvc)
+	root := t.TempDir()
+	allowed := filepath.Join(root, "allowed")
+	outside := filepath.Join(root, "outside")
+	if err := os.MkdirAll(allowed, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(outside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(root, "src.txt")
+	if err := os.WriteFile(src, []byte("scoped"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := from.Stat(t.Context(), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	to := folder.Host(fsSvc).Within(allowed)
+	dstOutside := filepath.Join(outside, "escaped.txt")
+	var c folder.Copies
+	j := c.Start(t.Context(), from, src, st, to, dstOutside)
+	<-j.Done()
+	if _, err := j.Result(); !errors.Is(err, pathsafe.ErrOutside) {
+		t.Fatalf("copy outside Within scope err = %v, want ErrOutside", err)
+	}
+	if _, statErr := os.Stat(dstOutside); !errors.Is(statErr, fs.ErrNotExist) {
+		t.Fatalf("escaped file written: %v", statErr)
+	}
+}

@@ -110,9 +110,12 @@ func (h host) List(_ context.Context, path string) (api.DirListing, error) {
 	return h.fs.List(path, h.scope...)
 }
 
-func (h host) Write(_ context.Context, path string, r io.Reader, size int64) error {
+func (h host) Write(ctx context.Context, path string, r io.Reader, size int64) error {
 	if h.browser {
 		return errReadOnly
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	p, err := h.fs.Guarded(path, h.scope...)
 	if err != nil {
@@ -124,13 +127,35 @@ func (h host) Write(_ context.Context, path string, r io.Reader, size int64) err
 	}
 	defer func() { tmp.Close(); os.Remove(tmp.Name()) }()
 	// A computer's file is read best in its pieces: neither side's own small buffer.
-	if _, err := io.CopyBuffer(struct{ io.Writer }{tmp}, exactly(r, size), make([]byte, piece(size))); err != nil {
+	if _, err := io.CopyBuffer(struct{ io.Writer }{tmp}, ctxReader{ctx: ctx, r: exactly(r, size)}, make([]byte, piece(size))); err != nil {
 		return err
 	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if p, err = h.fs.Guarded(path, h.scope...); err != nil {
+		return err
+	}
 	return os.Link(tmp.Name(), p) // never over a file
+}
+
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	n, err := c.r.Read(p)
+	if cerr := c.ctx.Err(); cerr != nil {
+		return 0, cerr
+	}
+	return n, err
 }
 
 func (h host) Mkdir(_ context.Context, path string) error {
