@@ -25,8 +25,8 @@ import { lendWork, unlendWork, WorkKey } from "../src/chat/channel/workkey";
 import { Assistant } from "../src/chat/said";
 import { fromSatori } from "../src/chat/refs";
 import { t } from "../src/i18n";
-import { setCarried } from "../src/store";
-import { nodeStateAhead } from "../src/chats";
+import { getCarried, setCarried } from "../src/store";
+import { nodeStateAhead, revokeTurnPermission } from "../src/chats";
 import { appsAt, agentsAt } from "../src/data";
 import { appPrefixAt } from "../src/who";
 
@@ -184,6 +184,40 @@ describe("the work key of a node's channel", () => {
     expect(buttons()).toHaveLength(1);
     await act(async () => buttons()[0]!.click());
     expect(revoke).toHaveBeenLastCalledWith("otae/r1");
+  });
+
+  test.each(["old", "new"])("a member joining during withdrawal is shown when the %s read finishes first", async (first) => {
+    const id = "otae/k1";
+    const key = `session:${id}`;
+    const mine = { who: ME.id, name: ME.name, role: "member", initiator: true };
+    const joined = { who: "otae/new", name: "Ren", role: "member" };
+    const old = { ...state(id, "running"), turnHolders: [mine] };
+    const latest = { ...old, turnHolders: [{ ...joined, avatar: "/proxy/new" }] };
+    setCarried(key, old);
+    let finishOld!: (st: SessionState) => void;
+    let finishNew!: (st: SessionState) => void;
+    const read = vi.spyOn(api, "session")
+      .mockReturnValueOnce(new Promise<SessionState>((resolve) => { finishOld = resolve; }))
+      .mockReturnValueOnce(new Promise<SessionState>((resolve) => { finishNew = resolve; }));
+    vi.spyOn(api, "revokeTurnPermission").mockResolvedValue({ ok: true, changed: true, turnHolders: [joined], turnRevoked: false });
+    const pending = nodeStateAhead(id, true);
+    const withdrawing = revokeTurnPermission(id);
+    await Promise.resolve();
+    if (first === "old") {
+      finishOld({ ...old });
+      await pending;
+      // Finishing the old read must not evict the newer one from the in-flight map.
+      void nodeStateAhead(id, true);
+      finishNew(latest);
+    } else {
+      finishNew(latest);
+      expect(read).toHaveBeenCalledTimes(2);
+      await withdrawing;
+      finishOld({ ...old });
+    }
+    await Promise.all([pending, withdrawing]);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(getCarried<SessionState>(key)?.turnHolders).toEqual(latest.turnHolders);
   });
 
   test("its agent at work by its state carried as otae's (session:otae/k1): the key, its count", async () => {

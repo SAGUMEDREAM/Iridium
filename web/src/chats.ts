@@ -490,7 +490,7 @@ export function nodeStateAhead(id: string, again = false): Promise<boolean> {
     .then(
       (st) => {
         // A permission change can have arrived while this read was in flight.
-        if (getCarried(key) === before) {
+        if (nodeAsking.get(id) === p && getCarried(key) === before) {
           nodeCame.set(id, Date.now());
           setCarried(key, st);
         }
@@ -498,7 +498,9 @@ export function nodeStateAhead(id: string, again = false): Promise<boolean> {
       },
       () => !!getCarried(key),
     )
-    .finally(() => nodeAsking.delete(id));
+    .finally(() => {
+      if (nodeAsking.get(id) === p) nodeAsking.delete(id);
+    });
   nodeAsking.set(id, p);
   return p;
 }
@@ -513,6 +515,8 @@ export async function revokeTurnPermission(id: string) {
   // get the current snapshot from that node instead of overwriting it.
   const remaining = before.turnHolders?.filter((h) => turnHolders.some((next) => next.who === h.who && next.role === h.role)) ?? [];
   if (getCarried(key) !== before || remaining.length !== turnHolders.length) {
+    // A read started before the confirmation cannot tell us who joined.
+    nodeAsking.delete(id);
     await nodeStateAhead(id, true);
     return;
   }
