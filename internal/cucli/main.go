@@ -72,7 +72,7 @@ Clicking, Scrolling & Input Guide:
       ir cu scroll E --dx -4              Horizontal scroll
       ir cu key pgdn / ir cu key pgup     Fast full-page jump after focusing a pane
   - Typing & Shortcuts:
-      ir cu click E5 && ir cu type "hello"  Focus field then type (--paste explicitly uses the clipboard)
+      ir cu click E5 && ir cu type "hello"  Focus field then type (--paste replaces the X11 clipboard)
       ir cu key mod+l / mod+a / enter / esc (mod = cmd on macOS, ctrl on Windows/Linux)
   - Waiting (caps single-step wait at 10s):
       --until change (default: returns early once UI updates & settles) | --until fixed (full sleep)
@@ -80,6 +80,7 @@ Clicking, Scrolling & Input Guide:
   - Auto-Safety & Drift Tracking:
       Clicks on marks track small visual shifts. Take a fresh screenshot after a window change.
       Prefer window input. Verify the result before using --input system on a visible target.
+  - Linux uses the host X11 display (including VNC). Some applications ignore window events.
   - Opt-in Background Isolation (macOS virtual display + PiP corner preview):
       ir cu display up && ir cu display move <app> && ir cu shot --window <app>
       Close the PiP window or run 'ir cu display down' to return all windows cleanly.
@@ -166,6 +167,9 @@ func Main(args []string) int {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ir cu: %v\n", err)
 		return 1
+	}
+	if closer, ok := backend.(io.Closer); ok {
+		defer closer.Close()
 	}
 	eng, err := cu.NewEngine(backend, cu.Options{
 		SessionDir: sessDir,

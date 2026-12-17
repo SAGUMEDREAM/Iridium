@@ -157,7 +157,7 @@ POST internal/sessions/{id}/continue - -> {ok}  resume a paused queue
 
 # cu
 GET internal/cu/cap - -> CUCap check whether this host has native screen controls and report its OS
-POST internal/cu/run {computer?, script, input?, session?, format?, maxWidth?, quality?, raw?, noZones?, noOverlay?, force?} -> CUResult run one ir cu command per line on this host or host@<linked node> (macOS, Bash access required). Prefer input=window (default); input=system takes the physical pointer and keyboard for this call. Reuse session to act on the last capture. Returns the marked image, marks and optional raw image in the response.
+POST internal/cu/run {computer?, script, input?, session?, format?, maxWidth?, quality?, raw?, noZones?, noOverlay?, force?} -> CUResult run one ir cu command per line on this host or host@<linked node> (macOS or Linux X11, Bash access required). Prefer input=window (default); input=system takes the physical pointer and keyboard for this call. Reuse session to act on the last capture. Returns the marked image, marks and optional raw image in the response.
 
 # shell
 GET internal/terms?mine - -> [Term]  the terminals at the computers you may run command lines at: people's shells and each ir sh, an ended one for ten minutes (a pinned one till unpinned); of no channel; mine: those you opened (an agent: its session)  view=id,computer,by,line,ended,exit,pinned
@@ -341,4 +341,4 @@ POST internal/utils/names {names} -> NamePoolAddResult  add names to the pool (p
 DELETE internal/utils/names {names} -> NamePoolRemoveResult  remove added names; built-in names stay (listed in builtin) (prefer `ir utils names remove`)
 
 # icu
-  Visual control on a local or linked Mac. Use windows, shot --window ID, then click a screenshot mark or %x,y. Details: ir help icu.
+  Visual control on a local or linked Mac or Linux X11/VNC desktop. Use windows, shot --window ID, then click a screenshot mark or %x,y. Details: ir help icu.

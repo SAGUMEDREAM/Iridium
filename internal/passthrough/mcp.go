@@ -78,7 +78,7 @@ func tools(workspace bool) []object {
 	}
 	icuSpec := object{
 		"name":        ToolICU,
-		"description": "Visual computer use ONLY on Link hosts (host@<node>) or a supported local host; Lite Bash connections are NOT supported. Pass a cu command or multi-line script. Use windows (or windows --all), shot --window ID and screenshot coordinates. Prefer window input. Never activate an app to work around occlusion.",
+		"description": "Visual computer use on macOS or Linux X11/VNC. ONLY on Link hosts (host@<node>) or a supported local host; Lite Bash connections are NOT supported. Pass a cu command or multi-line script. Use windows (or windows --all), shot --window ID and screenshot coordinates. Prefer window input. Never activate an app to work around occlusion.",
 		"inputSchema": object{
 			"type":                 "object",
 			"additionalProperties": false,

@@ -139,7 +139,7 @@ func newCUHost() cuHost {
 	if !cu.Supported() {
 		return cuHost{}
 	}
-	return cuHost{open: sync.OnceValues(cu.NewNativeBackend)}
+	return cuHost{open: cu.NewNativeBackend}
 }
 
 // Keep recent full-resolution captures for zoom and drift checks. A single
@@ -171,7 +171,7 @@ func (s *Server) cuLocal(w http.ResponseWriter, r *http.Request, c caller, req a
 		return
 	}
 	if s.cu.open == nil {
-		msg := "native cu requires macOS (this host runs " + runtime.GOOS + "); Lite Bash connections are not supported, use a linked macOS host (host@<node>). " + s.cuHostsHint(c)
+		msg := "native cu requires macOS or Linux with DISPLAY set to an X11/VNC session (this host runs " + runtime.GOOS + "); Lite Bash connections are not supported, use a supported Link host (host@<node>). " + s.cuHostsHint(c)
 		refuse(w, http.StatusNotImplemented, "cu_not_supported", msg)
 		return
 	}
@@ -202,6 +202,9 @@ func (h *cuHost) run(ctx context.Context, key [sha256.Size]byte, dir string, req
 	backend, err := h.open()
 	if err != nil {
 		return api.CUResult{Error: err.Error()}, nil
+	}
+	if closer, ok := backend.(io.Closer); ok {
+		defer closer.Close()
 	}
 	session := cuSession{key: key}
 	for i, prev := range h.recent {

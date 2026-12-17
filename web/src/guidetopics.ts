@@ -139,7 +139,7 @@ const zh: GuideContent = {
       title: "怎样让 Agent 操作另一台电脑？",
       tag: "场景指引",
       summary: "桌面端用单向 Link。只需文件和终端时，也可以运行连接脚本。",
-      lead: "需要控制 Mac 屏幕时，在这台 Mac 上用桌面应用建立 Link。只登录服务器不会开放本机。",
+      lead: "要控制屏幕，请在目标 Mac 或 Linux 桌面上建立 Link。只登录服务器不会开放本机。",
       related: "computer",
       actions: [{ target: "computers", label: "添加轻量 Bash 连接" }, { target: "new:link", label: "新建 Link" }],
       sections: [
@@ -148,7 +148,7 @@ const zh: GuideContent = {
           points: [
             { title: "从本机共享给服务器", detail: "登录服务器，右键点击服务器栏中的对应图标，选择 Link。按提示启动本机服务并登录本机，核对目标地址和共享范围，点「创建」。已有 Link 会直接打开详情页。" },
             { title: "检查权限", detail: "确认配对的账号可以管理这条 Link、读写本机文件并运行命令。Agent 和群组按需勾选。在本机「设置 › Link」中可调整名单或关闭共享。" },
-            { title: "控制屏幕", detail: "让 Agent 使用 icu 操作 host@<节点名>。首次使用需在这台 Mac 的系统设置中为 Iridium 开启屏幕录制和辅助功能权限。" },
+            { title: "控制屏幕", detail: "让 Agent 使用 icu 操作 host@<节点名>。macOS 需要屏幕录制和辅助功能权限。Linux 请在 X11 或 VNC 会话中启动 Iridium。" },
           ],
         },
         {
@@ -587,7 +587,7 @@ const zh: GuideContent = {
   compare: [
     { dim: "接入", computer: "在目标机运行脚本", link: "桌面应用或独立节点" },
     { dim: "文件与命令", computer: "按连接权限开放", link: "按 Link 名单开放" },
-    { dim: "屏幕控制", computer: "不支持", link: "支持已授权的 macOS 节点" },
+    { dim: "屏幕控制", computer: "不支持", link: "支持已授权的 macOS 和 Linux X11 节点" },
     { dim: "Agent", computer: "在当前节点运行", link: "可共享另一节点的 Agent 和群组" },
   ],
 };
@@ -673,7 +673,7 @@ const en: GuideContent = {
       title: "How can agents work on another machine?",
       tag: "Scenario",
       summary: "Use a one-way Link in the desktop app or a script for files and terminals only.",
-      lead: "For screen control, create a Link from the Mac you want to control. Signing in alone keeps your machine private.",
+      lead: "For screen control, create a Link from the Mac or Linux desktop you want to control. Signing in alone keeps your machine private.",
       related: "computer",
       actions: [{ target: "computers", label: "Add Lite Bash" }, { target: "new:link", label: "New Link" }],
       sections: [
@@ -682,7 +682,7 @@ const en: GuideContent = {
           points: [
             { title: "Share this machine with a server", detail: "Sign in to the server, right-click its icon on the server rail and choose Link. Start the local server and sign in locally if prompted. Review the destination and scope, then create the Link. Existing Links open directly." },
             { title: "Check access", detail: "The confirming account can manage the Link, edit files and run commands on this machine. Agent and group sharing is optional. Manage access or turn off sharing in local Settings › Link." },
-            { title: "Screen control", detail: "Ask the agent to use icu with host@<node>. Grant Iridium Screen Recording and Accessibility permissions in System Settings on the Mac." },
+            { title: "Screen control", detail: "Ask the agent to use icu with host@<node>. On macOS, grant Screen Recording and Accessibility permissions. On Linux, start Iridium in an X11 or VNC session." },
           ],
         },
         {
@@ -1120,7 +1120,7 @@ const en: GuideContent = {
   compare: [
     { dim: "Setup", computer: "Run a script on the machine", link: "Desktop app or another node" },
     { dim: "Files and shell", computer: "Connection permissions", link: "Link access list" },
-    { dim: "Screen control", computer: "Unavailable", link: "Authorized macOS nodes" },
+    { dim: "Screen control", computer: "Unavailable", link: "Authorized macOS and Linux X11 nodes" },
     { dim: "Agents", computer: "Run on this node", link: "Share agents and groups across nodes" },
   ],
 };

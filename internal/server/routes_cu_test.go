@@ -27,7 +27,7 @@ func TestCUHost(t *testing.T) {
 	l := start(t)
 	var cap api.CUCap
 	l.want(200, "socket", "GET", "/v1/internal/cu/cap", nil, &cap)
-	if cap.OS != runtime.GOOS || cap.Supported != (runtime.GOOS == "darwin") {
+	if cap.OS != runtime.GOOS || cap.Supported != cu.Supported() {
 		t.Fatalf("capability: %+v", cap)
 	}
 	refs := []string{place.At("laptop", l.s.ownName())}
