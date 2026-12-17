@@ -17,6 +17,7 @@ func TestFileMCP(t *testing.T) {
 {"jsonrpc":"2.0","id":3,"method":"tools/list"}
 {"jsonrpc":"2.0","id":"pic","method":"tools/call","params":{"name":"read","arguments":{"file_path":"/@ir/pc@A/a.png","op":"write"}}}
 {"jsonrpc":"2.0","id":"edit","method":"tools/call","params":{"name":"edit","arguments":{"file_path":"/@ir/pc@A/a","old_string":"one","new_string":""}}}
+{"jsonrpc":"2.0","id":"cu","method":"tools/call","params":{"name":"icu","arguments":{"computer":"pc@A","script":"shot --window Safari","session":"web","no_zones":true}}}
 `)
 	err := Serve(in, &out, func(r Request) (Result, error) {
 		switch r.Op {
@@ -27,6 +28,11 @@ func TestFileMCP(t *testing.T) {
 				t.Fatalf("edit arguments: %+v", r)
 			}
 			return Result{}, ErrChanged
+		case ToolICU:
+			if r.Computer != "pc@A" || r.Script != "shot --window Safari" || r.Session != "web" || !r.NoZones {
+				t.Fatalf("icu arguments: %+v", r)
+			}
+			return Result{Text: "completed=1/1", Image: "data:image/webp;base64,V0VCUA==", MIME: "image/webp"}, nil
 		}
 		t.Fatalf("unexpected tool %q", r.Op)
 		return Result{}, nil
@@ -52,7 +58,7 @@ func TestFileMCP(t *testing.T) {
 		}
 		got = append(got, msg)
 	}
-	if len(got) != 5 || got[0].Error.Code != -32601 || got[1].Result.ProtocolVersion != "2025-11-25" || len(got[2].Result.Tools) != 3 {
+	if len(got) != 6 || got[0].Error.Code != -32601 || got[1].Result.ProtocolVersion != "2025-11-25" || len(got[2].Result.Tools) != 4 {
 		t.Fatalf("handshake: %s", out.String())
 	}
 	image := got[3].Result.Content[0]
@@ -61,5 +67,17 @@ func TestFileMCP(t *testing.T) {
 	}
 	if !got[4].Result.IsError || got[4].Result.Content[0].Text != ErrChanged.Error() {
 		t.Fatalf("conflict: %s", out.String())
+	}
+	cuContent := got[5].Result.Content
+	if got[5].ID != "cu" || got[5].Result.IsError || len(cuContent) != 2 ||
+		cuContent[0].Type != "text" || cuContent[0].Text != "completed=1/1" ||
+		cuContent[1].Type != "image" || cuContent[1].MimeType != "image/webp" || cuContent[1].Data != "V0VCUA==" {
+		t.Fatalf("icu reply: %s", out.String())
+	}
+	if name, ok := CanonicalTool("mcp__ir__icu"); !ok || name != ToolICU {
+		t.Fatalf("CanonicalTool(mcp__ir__icu) = (%q, %v)", name, ok)
+	}
+	if name, ok := ServerTool(Server, ToolICU); !ok || name != ToolICU {
+		t.Fatalf("ServerTool(ir, icu) = (%q, %v)", name, ok)
 	}
 }

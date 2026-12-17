@@ -28,16 +28,21 @@ type FileReply struct {
 	Missing bool   `json:"missing,omitempty"`
 }
 type Request struct {
-	Op     string  `json:"op"`
-	Mode   string  `json:"mode,omitempty"`
-	Path   string  `json:"path"`
-	Shadow string  `json:"shadow,omitempty"`
-	Text   *string `json:"content,omitempty"`
-	Old    string  `json:"old_string,omitempty"`
-	New    *string `json:"new_string,omitempty"`
-	All    bool    `json:"replace_all,omitempty"`
-	Offset int     `json:"offset,omitempty"`
-	Limit  int     `json:"limit,omitempty"`
+	Op       string  `json:"op"`
+	Mode     string  `json:"mode,omitempty"`
+	Path     string  `json:"path,omitempty"`
+	Shadow   string  `json:"shadow,omitempty"`
+	Text     *string `json:"content,omitempty"`
+	Old      string  `json:"old_string,omitempty"`
+	New      *string `json:"new_string,omitempty"`
+	All      bool    `json:"replace_all,omitempty"`
+	Offset   int     `json:"offset,omitempty"`
+	Limit    int     `json:"limit,omitempty"`
+	Computer string  `json:"computer,omitempty"`
+	Script   string  `json:"script,omitempty"`
+	Session  string  `json:"session,omitempty"`
+	NoZones  bool    `json:"no_zones,omitempty"`
+	Force    bool    `json:"force,omitempty"`
 }
 type Result struct {
 	Text   string `json:"text"`

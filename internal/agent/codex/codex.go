@@ -201,7 +201,7 @@ type Driver struct {
 
 // ToolsHash fingerprints the MCP passthrough server contract attached at thread start/resume.
 func ToolsHash() string {
-	return agent.HashBytes([]byte(passthrough.Server), []byte("ir _file mcp"), []byte(strings.Join(passthrough.EnvVars, ",")))
+	return agent.HashBytes([]byte(passthrough.Server), []byte("ir _file mcp"), []byte(passthrough.ToolsFingerprint()), []byte(strings.Join(passthrough.EnvVars, ",")))
 }
 
 func New(o Options) *Driver {

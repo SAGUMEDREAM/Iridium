@@ -45,6 +45,9 @@ func runFile(args []string, in io.Reader, out io.Writer) error {
 }
 
 func fileCommand(req passthrough.Request) (passthrough.Result, error) {
+	if req.Op == passthrough.ToolICU {
+		return runICU(req)
+	}
 	return (passthrough.Engine{Session: caller(), Exchange: exchangeFile}).Run(req)
 }
 

@@ -10,22 +10,30 @@ import (
 
 // Server is the internal stdio tool provider key used by drivers without native file hooks.
 // Driver and transcript intake strip its host prefix via ServerTool / CanonicalTool so UI and
-// records always see plain read, edit, and write.
+// records always see plain read, edit, write, and icu.
 const Server = "ir"
 
-// ServerTool maps an internal passthrough server+tool pair back to canonical "read", "edit", or "write".
+// ToolICU is the MCP tool name for visual computer use backed by computer-side ir-cu.
+const ToolICU = "icu"
+
+// ToolsFingerprint identifies the MCP tool contract exposed by Serve for driver ToolsHash checks.
+func ToolsFingerprint() string {
+	return "read,edit,write,icu-v1"
+}
+
+// ServerTool maps an internal passthrough server+tool pair back to canonical "read", "edit", "write", or "icu".
 func ServerTool(server, tool string) (string, bool) {
-	if server == Server && isFileOp(tool) {
+	if server == Server && isMCPTool(tool) {
 		return tool, true
 	}
 	return "", false
 }
 
 // CanonicalTool strips a host-prefixed internal passthrough tool name (mcp__ir__* or mcp_ir_*)
-// back to canonical "read", "edit", or "write".
+// back to canonical "read", "edit", "write", or "icu".
 func CanonicalTool(name string) (string, bool) {
 	for _, pre := range []string{"mcp__" + Server + "__", "mcp_" + Server + "_"} {
-		if tool, ok := strings.CutPrefix(name, pre); ok && isFileOp(tool) {
+		if tool, ok := strings.CutPrefix(name, pre); ok && isMCPTool(tool) {
 			return tool, true
 		}
 	}
@@ -36,26 +44,47 @@ func isFileOp(tool string) bool {
 	return tool == "read" || tool == "edit" || tool == "write"
 }
 
+func isMCPTool(tool string) bool {
+	return isFileOp(tool) || tool == ToolICU
+}
+
 type object = map[string]any
 
 func tools() []object {
 	field := func(kind string) object { return object{"type": kind} }
-	spec := func(name, description string, props object, required ...string) object {
+	fileSpec := func(name, description string, props object, required ...string) object {
 		props["file_path"] = object{"type": "string", "description": "/@ir/<computer>@<node>/<path> (works for both personal computers and linked node hosts host@<node>)"}
 		return object{"name": name, "description": description, "inputSchema": object{
 			"type": "object", "additionalProperties": false, "properties": props, "required": append([]string{"file_path"}, required...),
 		}}
 	}
+	icuSpec := object{
+		"name":        ToolICU,
+		"description": "Visual computer use via ir-cu on a connected computer (6 color zones A-F; click directly when clear, zoom A..F only when dense). Accepts one command or a multi-line script and returns both summary text and the marked screenshot.",
+		"inputSchema": object{
+			"type":                 "object",
+			"additionalProperties": false,
+			"properties": object{
+				"computer": object{"type": "string", "description": "Target computer (<computer>@<node>, e.g. kumodeMac@Kumo-2)"},
+				"script":   object{"type": "string", "description": "Single ir-cu command or multi-line script (status, windows, shot, zoom A..F, click, hover, drag, scroll, type, key, wait, sleep, display)"},
+				"session":  object{"type": "string", "description": "Optional ir-cu session name (default \"default\")"},
+				"no_zones": object{"type": "boolean", "description": "Disable 6-zone A-F grid and use flat numeric marks 1..N"},
+				"force":    object{"type": "boolean", "description": "Bypass pre-action cross-app / mouse-takeover guard"},
+			},
+			"required": []string{"computer", "script"},
+		},
+	}
 	return []object{
-		spec("read",
+		fileSpec("read",
 			"Read a remote text or image file (1-based line offset and line limit optional).",
 			object{"offset": field("integer"), "limit": field("integer")}),
-		spec("edit",
+		fileSpec("edit",
 			"Replace exact old_string with new_string in a remote file read earlier (must match uniquely unless replace_all is true).",
 			object{"old_string": field("string"), "new_string": field("string"), "replace_all": field("boolean")}, "old_string", "new_string"),
-		spec("write",
+		fileSpec("write",
 			"Create or overwrite a remote file (read existing files first; parent directories are created).",
 			object{"content": field("string")}, "content"),
+		icuSpec,
 	}
 }
 
@@ -95,14 +124,19 @@ func Serve(in io.Reader, out io.Writer, run func(Request) (Result, error)) error
 			reply["result"] = object{"tools": tools()}
 		case "tools/call":
 			res, err := call(req, run)
-			item := object{"type": "text", "text": res.Text}
+			var content []object
 			if err != nil {
-				item["text"] = err.Error()
-			} else if res.Image != "" {
-				_, data, _ := strings.Cut(res.Image, ",")
-				item = object{"type": "image", "mimeType": res.MIME, "data": data}
+				content = []object{{"type": "text", "text": err.Error()}}
+			} else {
+				if res.Text != "" || res.Image == "" {
+					content = append(content, object{"type": "text", "text": res.Text})
+				}
+				if res.Image != "" {
+					_, data, _ := strings.Cut(res.Image, ",")
+					content = append(content, object{"type": "image", "mimeType": res.MIME, "data": data})
+				}
 			}
-			reply["result"] = object{"content": []object{item}, "isError": err != nil}
+			reply["result"] = object{"content": content, "isError": err != nil}
 		default:
 			reply["error"] = object{"code": -32601, "message": "method not found"}
 		}
@@ -121,24 +155,34 @@ type mcpArgs struct {
 	All      bool    `json:"replace_all,omitempty"`
 	Offset   int     `json:"offset,omitempty"`
 	Limit    int     `json:"limit,omitempty"`
+	Computer string  `json:"computer,omitempty"`
+	Script   string  `json:"script,omitempty"`
+	Session  string  `json:"session,omitempty"`
+	NoZones  bool    `json:"no_zones,omitempty"`
+	Force    bool    `json:"force,omitempty"`
 }
 
 func call(req rpcRequest, run func(Request) (Result, error)) (Result, error) {
-	if !isFileOp(req.Params.Name) {
-		return Result{}, errors.New("unknown file tool")
+	if !isMCPTool(req.Params.Name) {
+		return Result{}, errors.New("unknown tool")
 	}
 	var a mcpArgs
 	if err := json.Unmarshal(req.Params.Args, &a); err != nil {
 		return Result{}, err
 	}
 	return run(Request{
-		Op:     req.Params.Name,
-		Path:   a.FilePath,
-		Text:   a.Content,
-		Old:    a.Old,
-		New:    a.New,
-		All:    a.All,
-		Offset: a.Offset,
-		Limit:  a.Limit,
+		Op:       req.Params.Name,
+		Path:     a.FilePath,
+		Text:     a.Content,
+		Old:      a.Old,
+		New:      a.New,
+		All:      a.All,
+		Offset:   a.Offset,
+		Limit:    a.Limit,
+		Computer: a.Computer,
+		Script:   a.Script,
+		Session:  a.Session,
+		NoZones:  a.NoZones,
+		Force:    a.Force,
 	})
 }
