@@ -29,6 +29,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/kumoSleeping/iridium/internal/axnotice"
+	"github.com/kumoSleeping/iridium/internal/handoff"
 	"github.com/kumoSleeping/iridium/internal/machineid"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
@@ -105,10 +106,6 @@ type Options struct {
 // ErrRefused: the Iridium turned the TOKEN down (401): its Bot is gone, connecting again is no use.
 var ErrRefused = errors.New("the Iridium refuses this TOKEN")
 
-// errStarting: the Iridium is starting (503, Retry-After: 1; server.Front): asked again each
-// second, not later and later.
-var errStarting = errors.New("the Iridium is starting")
-
 // Executor is one running executor.
 type Executor struct {
 	o Options
@@ -168,7 +165,7 @@ func (e *Executor) Run(ctx context.Context) error {
 		if errors.Is(err, ErrRefused) {
 			return err
 		}
-		if time.Since(start) > time.Minute || errors.Is(err, errStarting) {
+		if time.Since(start) > time.Minute || errors.Is(err, handoff.ErrStarting) {
 			wait = time.Second
 		}
 		e.o.Logf("executor: connection ended: %v; again in %v", err, wait)
@@ -225,8 +222,8 @@ func (e *Executor) session(ctx context.Context) error {
 		if resp != nil && resp.StatusCode == http.StatusUnauthorized {
 			return ErrRefused
 		}
-		if resp != nil && resp.StatusCode == http.StatusServiceUnavailable && resp.Header.Get("Retry-After") == "1" {
-			return errStarting
+		if handoff.Starting(resp) {
+			return handoff.ErrStarting
 		}
 		return err
 	}

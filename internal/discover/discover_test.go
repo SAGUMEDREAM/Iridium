@@ -850,8 +850,11 @@ func TestSessionInTwoFiles(t *testing.T) {
 	if err := r.store.Hide(string(api.AgentClaude), idA, st.Size(), 0); err != nil {
 		t.Fatal(err)
 	}
+	// The first full scan can read different sessions in parallel, but
+	// the two copies must still be compared in order.
+	r.x = New(r.x.o)
 	for i := range 3 {
-		r.x.Scan()
+		r.x.scan(i == 0)
 		if _, f, _ := r.x.Found(idA); f.Path() != copied {
 			t.Fatalf("look %d: %s, want the copy, written last", i, f.Path())
 		}

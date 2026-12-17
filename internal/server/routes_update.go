@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
+	"strconv"
 	"time"
 
 	"github.com/kumoSleeping/iridium/changelog"
@@ -58,6 +60,30 @@ func (s *Server) updateRoutes(mux *http.ServeMux) {
 			reply(w, http.StatusOK, st)
 		}
 	}))
+}
+
+// runtimeUpdate is a request over the local socket from the runtime after
+// re-exec. The PID pins the request to the server it inherited.
+func (s *Server) runtimeUpdate(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	if !c.machine() || !c.bare() {
+		fail(w, http.StatusForbidden, "local runtime only")
+		return
+	}
+	q := r.URL.Query()
+	if q.Get("pid") != strconv.Itoa(os.Getpid()) || s.Updater == nil {
+		fail(w, http.StatusConflict, "not the inherited server")
+		return
+	}
+	err := s.Updater.RestartOnDisk(r.Context(), q.Get("version"))
+	switch {
+	case errors.Is(err, update.ErrBusy):
+		fail(w, http.StatusServiceUnavailable, err.Error())
+	case err != nil:
+		fail(w, http.StatusConflict, err.Error())
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func (s *Server) updateState() api.UpdateState {

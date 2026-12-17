@@ -11,12 +11,21 @@ package handoff
 import (
 	"errors"
 	"net"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
+
+// Starting recognizes Front's retry hint during startup. A WebSocket
+// client retries in one second instead of extending its offline backoff.
+func Starting(resp *http.Response) bool {
+	return resp != nil && resp.StatusCode == http.StatusServiceUnavailable && resp.Header.Get("Retry-After") == "1"
+}
+
+var ErrStarting = errors.New("the Iridium is starting")
 
 // Env names the sockets handed over: "name=<descriptor>,…" on Unix, the names on Windows (their
 // protocol information comes on stdin).

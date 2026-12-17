@@ -549,6 +549,7 @@ agent 调 `ir invite`、`ir secret set` 时秘密不进它的对话：变成一�
 | `GET /v1/internal/update` | → `UpdateState` | 现在的版本、最新版本和说明、`size`（下载多大）、`available`、`phase`（`idle`、`checking`、`downloading`（`got` 是下了多少）、`restarting`、`failed`）。携带状态 `update` 是同一份 |
 | `POST /v1/internal/update/check` | → `UpdateState` | 马上查一次，不下载。设置 › Iridium 每次打开都调一次（有管理权、有更新源时） |
 | `POST /v1/internal/update` | `ApplyUpdate` → `UpdateState` | 设置里的“更新”（仅 `admin[bash]` 本人或本机入口）：现在下（核对 sha256、跑一次 `iridium version` 看版本对不对），原子替换二进制（换下的留在旁边，叫 `iridium.prev`）、重启服务。新版要升库时，先把库复制成 `iridium.db.v<旧版本号>.bak`。回滚：放回这两个文件。没有更新的（`force` 除外）回 409。安装已发布的新版本时，同时通知启用了同步更新的在线节点 |
+| `POST /v1/internal/update/runtime?pid=123&version=b.1a2b3c4` | → 204 | 仅本机 socket 的主机身份，限非 agent。运行时接管服务器后请求原地重启。`pid`（整数）须为该服务器进程号，`version`（字符串）须为磁盘上已安装的新版本。更新器忙回 503，不匹配回 409 |
 | `POST /v1/internal/link/update` | `{version}` → 204 | 仅接受已配对节点自己的 TOKEN。这里未对该节点开启同步更新时回 409 `sync_off` |
 
 更新源是配置 `update.url`：不填是 `github:kumoSleeping/Iridium`（GitHub Releases 的最新版），`off` 不查。更新全部手动（kumo，2026-11-26；打开 Beta 更新时的 beta 例外，见下，kumo，2026-12-09）：不定时查、不预先下载，“自动更新”开关去掉（配置里旧的 `update.manual`、`update.every` 读时忽略）；只在请求时查，“更新”时才下到二进制旁边的 `.iridium-update-*` 再替换。守护进程启动时清掉上次剩下的。

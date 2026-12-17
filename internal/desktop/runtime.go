@@ -74,7 +74,11 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 		_ = os.Unsetenv(serverEnv) // not the next children's
 		if pid, err := strconv.Atoi(v); err == nil {
 			srv.adopt = pid
-			go srv.checkVersion(askUpdate(o.Config), 2*time.Second, time.Minute)
+			var handover func() bool
+			if c.serverOn() && version.Tagged() {
+				handover = func() bool { return requestHandover(ctx, o.Config, pid) }
+			}
+			go srv.checkVersion(askUpdate(o.Config), handover, 2*time.Second, time.Minute)
 		}
 	} else if pid := leftServer(askUpdate(o.Config)); pid != 0 {
 		// The runtime before this one ended without a word (the service restarted: schtasks /End
@@ -83,7 +87,7 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 		// hours, the app's version never came).
 		logf("runtime: server %d of a runtime that ended taken over", pid)
 		srv.adopt = pid
-		go srv.checkVersion(askUpdate(o.Config), 2*time.Second, time.Minute)
+		go srv.checkVersion(askUpdate(o.Config), nil, 2*time.Second, time.Minute)
 	}
 	defer srv.stop()
 	defer j.Stop()
@@ -346,6 +350,29 @@ func (c *child) loop() {
 	}
 }
 
+// requestHandover asks only the inherited server to switch in place, keeping
+// its sockets. Retry only a busy updater. Older servers do not have this
+// route and keep the original grace period.
+func requestHandover(ctx context.Context, path string, pid int) bool {
+	cfg, err := config.Load(path)
+	if err != nil {
+		return false
+	}
+	hc := socketClient(cfg.SocketPath(), 12*time.Second)
+	defer hc.CloseIdleConnections()
+	url := "http://ir/v1/internal/update/runtime?pid=" + strconv.Itoa(pid) + "&version=" + version.Version
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
+	if err != nil {
+		return false
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusServiceUnavailable
+}
+
 // checkVersion: the server taken over is to run this binary's version once it has started again
 // on it (its update does that); one that does not (the binary replaced by other means, the server
 // not told) is stopped, and started again on this one. ask is the server's update state, asked
@@ -353,7 +380,7 @@ func (c *child) loop() {
 // starting again: the version still the old one's), nor before another version has been said
 // for hold: stopped then, the gap an update without one closes came back, and a stop landing
 // after the server's restart ended the new one.
-func (c *child) checkVersion(ask func() (api.UpdateState, error), every, hold time.Duration) {
+func (c *child) checkVersion(ask func() (api.UpdateState, error), handover func() bool, every, hold time.Duration) {
 	var since time.Time // another version said, no update going on, since
 	// Asked till it answers: a server starting again holds what is asked till it serves.
 	for end := time.Now().Add(5 * time.Minute); time.Now().Before(end); time.Sleep(every) {
@@ -374,6 +401,12 @@ func (c *child) checkVersion(ask func() (api.UpdateState, error), every, hold ti
 			continue
 		case since.IsZero():
 			since = time.Now()
+		}
+		if handover != nil && st.Current != "" && (st.Phase == "idle" || st.Phase == "failed") {
+			if !handover() {
+				handover = nil
+			}
+			continue
 		}
 		if time.Since(since) >= hold {
 			c.logf("runtime: server taken over runs %s, not %s: starting it again", st.Current, version.Version)

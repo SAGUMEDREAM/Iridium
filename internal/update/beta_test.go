@@ -307,8 +307,12 @@ func TestFollow(t *testing.T) {
 	if dev.autoStep(ctx, idle); restarts != 0 || dev.auto != nil {
 		t.Fatalf("a build from source followed: %d", restarts)
 	}
-	follow = []string{"b.ccccccc", betaB, betaA, "v1.2.1"} // the newest: betaA, published after c
+	// Reconnecting peers already on this release need no tag requests.
+	// Leave the first failure for the real update below.
 	r.fail = 1
+	follow = []string{"v1.2.1", "1.2.1", "dev"}
+	u.autoStep(ctx, idle)
+	follow = []string{"b.ccccccc", betaB, betaA, "v1.2.1"} // the newest: betaA, published after c
 	if u.autoStep(ctx, idle); restarts != 0 || !strings.Contains(strings.Join(logged, "\n"), "500") {
 		t.Fatalf("GitHub not reached: %d %q", restarts, logged)
 	}

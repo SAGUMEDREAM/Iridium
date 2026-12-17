@@ -1,13 +1,45 @@
 package transcript
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 )
+
+// The last message can be behind a long result and split between reads.
+// Each line must be offered once, at its original byte offset. A partial
+// line at the tail limit, even one that looks complete, never counts.
+func TestTailAcrossReads(t *testing.T) {
+	for _, prefix := range []string{"", strings.Repeat("p", TailBytes)} {
+		data := prefix + "\nfirst\n" + strings.Repeat("x", TailBytes-(512<<10)) + "\n" + strings.Repeat("y", 150<<10) + "\n\nlast"
+		f, err := os.CreateTemp(t.TempDir(), "tail")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if _, err := f.WriteString(data); err != nil {
+			t.Fatal(err)
+		}
+		var offsets []int
+		_, err = Tail(f, func(off int64, raw []byte) *bool {
+			i := int(off)
+			if !bytes.Equal(raw, []byte(data[i:i+len(raw)])) || i+len(raw) < len(data) && data[i+len(raw)] != '\n' {
+				t.Fatalf("incomplete line at %d", off)
+			}
+			offsets = append(offsets, i)
+			return nil
+		})
+		want := []int{len(data) - 4, strings.IndexByte(data, 'y'), len(prefix) + 1}
+		if err != nil || !slices.Equal(offsets, want) {
+			t.Fatalf("offsets %v, want %v: %v", offsets, want, err)
+		}
+	}
+}
 
 // A subagent is done once its transcript ends with its final answer, as Claude writes them: a
 // reply that calls no tool, or the tool result that ends the turn (a workflow agent's

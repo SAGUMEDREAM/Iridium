@@ -100,7 +100,7 @@ func (x *Index) adoptLocal(id string) error {
 	e := x.entries[id]
 	x.mu.Unlock()
 	if e == nil {
-		x.scanDisk()
+		x.scanDisk(false)
 		x.mu.Lock()
 		e = x.entries[id]
 		x.mu.Unlock()

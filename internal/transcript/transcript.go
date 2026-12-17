@@ -640,6 +640,12 @@ var (
 // context; but not what you pasted, nor Iridium's words and a channel's), every other kind. A line that is not a JSON object is a
 // system line. max: characters to cut texts to; -1 for none.
 func blocksOf(off int64, raw []byte, max int, sources Sources) []api.Block {
+	return lineBlocks(off, raw, max, sources, false)
+}
+
+// Glance needs only what was said. Share the message and sender rules, but
+// skip rendering tool results (often large), inputs and thinking for it.
+func lineBlocks(off int64, raw []byte, max int, sources Sources, speechOnly bool) []api.Block {
 	if bytes.HasPrefix(raw, blobPrefix) {
 		return nil
 	}
@@ -695,12 +701,15 @@ func blocksOf(off int64, raw []byte, max int, sources Sources) []api.Block {
 			break
 		}
 		for _, r := range items {
-			if r.Type == "tool_result" {
+			if !speechOnly && r.Type == "tool_result" {
 				text, n := clip(joined(r.Content), max)
 				add(api.Block{Kind: api.BlockKindResult, ID: r.ToolUseID, Text: text, Length: n, Error: r.IsError, Images: pictures(r.Content, max < 0)})
 			}
 		}
-		all := texts(l.Message.Content)
+		all := itemTexts(items)
+		if items == nil {
+			all = texts(l.Message.Content) // a plain string
+		}
 		if len(all) == 1 && interrupted.MatchString(all[0]) {
 			add(api.Block{Kind: api.BlockKindSystem, Event: api.SystemEventInterrupted})
 			break
@@ -770,6 +779,9 @@ func blocksOf(off int64, raw []byte, max int, sources Sources) []api.Block {
 		say(said(all), l.UUID)
 	case "assistant":
 		for _, i := range items {
+			if speechOnly && i.Type != "text" {
+				continue
+			}
 			switch i.Type {
 			case "text":
 				if strings.TrimSpace(i.Text) != "" && !(l.Message != nil && NoReply(l.Message.Model, i.Text)) {
@@ -832,6 +844,10 @@ func texts(content json.RawMessage) []string {
 	}
 	var items []contentBlock
 	_ = json.Unmarshal(content, &items)
+	return itemTexts(items)
+}
+
+func itemTexts(items []contentBlock) []string {
 	var out []string
 	for _, i := range items {
 		if i.Type == "text" {

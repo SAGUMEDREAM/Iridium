@@ -323,6 +323,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/changelog":                            {who: "HMDSGNAPLKR"},
 	"POST internal/update/check":                        {who: "HMS", skip: true},
 	"POST internal/update":                              {who: "HMS", skip: true},
+	"POST internal/update/runtime":                      {who: "H", skip: true},         // Host socket without a login, covered by TestRuntimeUpdate.
 	"POST internal/link/update":                         {body: `{"version":"v1.2.3"}`}, // L names a login; the bare Link token is tested by TestSyncUpdateNotice
 	"GET internal/face":                                 {who: "HMDSGNAPLKR", nf: true},
 	"GET internal/nodes/{node}/avatar":                  {who: "HMDSLKR", nf: true}, // no such node: a 422 of its own; another Iridium's person too: a face of a node this one links, its + of a channel here lists it (rule one)

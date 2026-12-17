@@ -59,7 +59,7 @@ func TestTakenOverNotStoppedWhileUpdating(t *testing.T) {
 		st := answers[min(n, len(answers)-1)]
 		n++
 		return st, nil
-	}, 5*time.Millisecond, 50*time.Millisecond)
+	}, nil, 5*time.Millisecond, 50*time.Millisecond)
 	select {
 	case <-ended:
 		t.Fatal("the server taken over was stopped while its update went on")

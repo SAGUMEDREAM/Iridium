@@ -117,9 +117,9 @@ cloudflared 由 Iridium 跑，不再装成单独的系统服务（以前 Mac 是
 新进程拿到锁就接过端口开始答，不等开库和升级步骤（`server.Front`，2026-12-07）：准备好之前是“启动中”，好了原子地换成真正的处理（同一个 `http.Server`，不重新监听）。启动中 TCP 上：
 
 - 浏览器打开任何页面（GET、Accept 含 `text/html`）：一张自带样式和脚本的页（Iridium 的标、一个词“更新中 / Updating”（开机等普通启动也是它）、跟随主题、减少动画时只淡入淡出），不取别的资源，CSP 只放行它自己的内联样式和脚本（哈希），`no-store`，不透露这个实例的任何东西。每 500 ms 问一次 `/_ir/health`，答的不是“启动中”（隧道的 5xx 不算）就重新载入同一地址（保留 `#`）。
-- `/_ir/health`：503 `{"ok":false,"starting":true}`；其余（API、事件流、WebSocket、Bearer）：503 `{"code":"starting"}`；都带 `Retry-After: 1`。执行端见到它每秒重连一次，不加长间隔。
+- `/_ir/health`：503 `{"ok":false,"starting":true}`；其余（API、事件流、WebSocket、Bearer）：503 `{"code":"starting"}`；都带 `Retry-After: 1`。执行端、应用的跨服事件流和 Link 主连接见到它每秒重连一次，不加长间隔。
 - unix socket（`ir`）：请求挂着等，好了就答，同以前在内核里排队一样；启动失败则 503。
-- 开着的网页：事件流断开时问的 `/v1/meta` 答 503 `starting`，连接信号写“更新中”，不写“断开”。
+- 开着的网页：事件流断开时问的 `/v1/meta` 答 503 `starting`，连接信号写“更新中”，不写“断开”，按提示 1 秒后重试。普通断线仍等 3 秒。
 
 限制：在内核里排队的只剩旧进程收尾到新进程拿到锁这一段，超过 cloudflared 等源站的时间（30 秒）才出错页；开库和升级再久，浏览器看到的都是“更新中”。
 

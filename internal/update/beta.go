@@ -31,7 +31,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -102,7 +101,7 @@ func (u *Updater) autoStep(ctx context.Context, idle func() time.Duration) {
 // autoFetch downloads the newest of the releases followed (follow) where it is newer than this
 // binary, else a beta (as Check with Beta on) newer, one never put back.
 func (u *Updater) autoFetch(ctx context.Context, follow []string) {
-	if !u.applying.TryLock() {
+	if !u.begin() {
 		return
 	}
 	defer u.applying.Unlock()
@@ -176,7 +175,9 @@ func (u *Updater) follow() []string {
 // the error.
 func (u *Updater) followRelease(ctx context.Context, vs []string) (Manifest, bool, error) {
 	repo, ok := GitHubRepo(u.o.Source)
-	if len(vs) == 0 || !ok || !version.IsTagged(u.o.Current) {
+	candidate := func(v string) bool { return version.IsTagged(v) && !sameTag(v, u.o.Current) }
+	// A restart usually reconnects peers that already run this version.
+	if !ok || !version.IsTagged(u.o.Current) || !slices.ContainsFunc(vs, candidate) {
 		return Manifest{}, false, nil
 	}
 	api := strings.TrimSuffix(u.o.GitHubAPI, "/") + "/repos/" + repo + "/releases/tags/"
@@ -195,7 +196,7 @@ func (u *Updater) followRelease(ctx context.Context, vs []string) (Manifest, boo
 	rs := []release{own}
 	var newest *release
 	for _, v := range vs {
-		if sameTag(v, u.o.Current) || !version.IsTagged(v) {
+		if !candidate(v) {
 			continue
 		}
 		var it release
@@ -219,14 +220,14 @@ func (u *Updater) followRelease(ctx context.Context, vs []string) (Manifest, boo
 	if err != nil {
 		return Manifest{}, false, err
 	}
-	m.Patches, m.Base = u.patches(ctx, repo, rs, it, m.Platforms[runtime.GOOS+"-"+runtime.GOARCH].Size)
+	u.planPatches(ctx, repo, rs, it, &m)
 	u.o.Logf("update: following %s", it.Tag)
 	return m, true, nil
 }
 
 // autoInstall puts the beta downloaded in place, on trial, and restarts.
 func (u *Updater) autoInstall(ctx context.Context) {
-	if !u.applying.TryLock() {
+	if !u.begin() {
 		return
 	}
 	defer u.applying.Unlock()
@@ -252,7 +253,7 @@ func (u *Updater) autoInstall(ctx context.Context) {
 // Discard drops a beta downloaded and not yet in place, and the desktop app's kept for its next
 // launch: Beta 更新 turned off. One being put in place now is too far along.
 func (u *Updater) Discard() {
-	if !u.applying.TryLock() {
+	if !u.begin() {
 		return
 	}
 	defer u.applying.Unlock()

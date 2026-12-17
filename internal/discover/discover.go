@@ -17,6 +17,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -244,7 +245,7 @@ func (x *Index) Start() error {
 	if x.hub != nil && x.o.State != "" {
 		x.loadRemote()
 	}
-	x.Scan()
+	x.scan(true)
 	x.publishGuilds()
 	x.wg.Add(2)
 	go x.loop()
@@ -265,13 +266,15 @@ func (x *Index) Close() {
 }
 
 // Scan looks at every directory and /proc now, and classifies what is new.
-func (x *Index) Scan() {
+func (x *Index) Scan() { x.scan(false) }
+
+func (x *Index) scan(startup bool) {
 	x.scanMu.Lock()
 	defer x.scanMu.Unlock()
 	// Watching begins with the first look, whether or not it finds anything: a transcript
 	// written after it is activity, however long until a look finds it.
 	x.watchingSince()
-	x.scanDisk()
+	x.scanDisk(startup)
 	x.scanProcs()
 	x.classify()
 }
@@ -392,9 +395,10 @@ func (x *Index) sources() []source {
 }
 
 // scanDisk looks at every directory: transcripts new or changed are read again, gone ones go.
-func (x *Index) scanDisk() {
+func (x *Index) scanDisk(startup bool) {
 	x.watch(filepath.Join(x.o.ClaudeDir, "sessions"))
 	seen := map[string]bool{}
+	var batch []*change
 	for _, s := range x.sources() {
 		for _, r := range s.roots() {
 			x.watch(r)
@@ -402,8 +406,20 @@ func (x *Index) scanDisk() {
 		for _, d := range s.dirs() {
 			x.watch(d)
 			for _, f := range s.files(d) {
+				if !startup {
+					seen[f.id] = true
+					x.look(f)
+					continue
+				}
+				// Another copy of a session must see the first one's result.
+				if seen[f.id] || len(batch) == 128 {
+					x.readBatch(batch)
+					batch = batch[:0]
+				}
 				seen[f.id] = true
-				x.look(f)
+				if c := x.changedFile(f); c != nil {
+					batch = append(batch, c)
+				}
 			}
 			// dsh keeps each session in a directory of its own.
 			if strings.HasPrefix(d, filepath.Join(x.o.DshHome, "sessions")+"/") {
@@ -413,6 +429,7 @@ func (x *Index) scanDisk() {
 			}
 		}
 	}
+	x.readBatch(batch)
 	x.mu.Lock()
 	for id, e := range x.entries {
 		if !seen[id] && e.machine == "" {
@@ -474,28 +491,77 @@ func (x *Index) scanDir(dir string, made bool) (fresh bool) {
 	return false
 }
 
+// Read independent records in parallel only on startup.
+// Publish in scan order: the index and visibility changes stay serial.
+type change struct {
+	f   onDisk
+	st  os.FileInfo
+	old *entry
+	g   glimpse
+}
+
+func (x *Index) readBatch(batch []*change) {
+	if len(batch) == 0 {
+		return
+	}
+	var next atomic.Uint64
+	var wg sync.WaitGroup
+	read := func() {
+		for {
+			i := int(next.Add(1)) - 1
+			if i >= len(batch) {
+				return
+			}
+			c := batch[i]
+			c.g = x.glance(c.f)
+		}
+	}
+	for i := 1; i < min(len(batch), runtime.GOMAXPROCS(0), 4); i++ {
+		wg.Go(read)
+	}
+	read()
+	wg.Wait()
+	for _, c := range batch {
+		x.record(c)
+	}
+}
+
 // look reads a transcript again if it changed since the last look; true if it is new.
 func (x *Index) look(f onDisk) bool {
+	c := x.changedFile(f)
+	if c == nil {
+		return false
+	}
+	c.g = x.glance(f)
+	x.record(c)
+	return c.old == nil
+}
+
+func (x *Index) changedFile(f onDisk) *change {
 	st, err := os.Stat(f.path)
 	if err != nil {
-		return false
+		return nil
 	}
 	x.mu.Lock()
 	e := x.entries[f.id]
 	same := e != nil && e.path == f.path && e.size == st.Size() && e.mtime.Equal(st.ModTime())
 	x.mu.Unlock()
 	if same {
-		return false
+		return nil
 	}
 	// The same session in two files (a project folder copied under another path, the user's,
 	// 2026-11-09): the one written last is it. Else each look would swap them, its folder and
 	// time with them, and the longer one would bring it back from the archive.
 	if e != nil && e.path != f.path {
 		if o, err := os.Stat(e.path); err == nil && !newer(st.ModTime(), f.path, o.ModTime(), e.path) {
-			return false
+			return nil
 		}
 	}
-	g := x.glance(f)
+	return &change{f: f, st: st, old: e}
+}
+
+func (x *Index) record(c *change) {
+	f, st, e, g := c.f, c.st, c.old, c.g
 	if e != nil && e.path == f.path && g.cwd == "" {
 		g.cwd = e.cwd // read before; the head does not change
 	}
@@ -508,7 +574,6 @@ func (x *Index) look(f onDisk) bool {
 	if !x.desktopKept(f, g, st.ModTime(), e == nil) && !(f.agent == api.AgentDsh && g.last == nil && g.title == "") {
 		x.activity(f.agent, f.id, st.Size(), st.ModTime(), e != nil && e.path == f.path && st.Size() > e.size)
 	}
-	return e == nil
 }
 
 // newer says whether a file of path a, changed at ta, comes before one of path b at tb: the

@@ -76,7 +76,7 @@ func Glance(path string, sources Sources) (Glimpse, error) {
 			g.Cwd = l.Cwd
 		}
 		if g.Title == "" {
-			for _, b := range blocksOf(at, raw, Clip, sources) {
+			for _, b := range lineBlocks(at, raw, Clip, sources, true) {
 				if b.Kind == api.BlockKindUser {
 					g.Title = cut(oneLine(withoutChannelContext(b.Text)), TitleLen)
 					break
@@ -96,7 +96,7 @@ func Glance(path string, sources Sources) (Glimpse, error) {
 		g.Ended = end != nil && *end
 	}
 	g.Last, err = Tail(f, func(off int64, raw []byte) *api.LastSaid {
-		blocks := blocksOf(off, raw, Clip, sources)
+		blocks := lineBlocks(off, raw, Clip, sources, true)
 		for j := len(blocks) - 1; j >= 0; j-- {
 			if b := blocks[j]; b.Kind == api.BlockKindUser || b.Kind == api.BlockKindAssistant {
 				s := Said(b.Kind == api.BlockKindUser, b.Text, b.From, b.Time)
@@ -222,26 +222,34 @@ func Tail[T any](f *os.File, pick func(off int64, raw []byte) *T) (*T, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Most transcripts finish with the answer. Read a small suffix first and
+	// grow backwards only as needed. Carry the partial line across reads so
+	// pick sees each whole line once, even when it needs several to decide.
 	end := st.Size()
-	start := max(0, end-TailBytes)
-	buf := make([]byte, end-start)
-	if _, err := f.ReadAt(buf, start); err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
-	}
-	// Lines from the last back; the first may be cut, unless it starts the file.
-	for len(buf) > 0 {
-		buf = bytes.TrimSuffix(buf, []byte("\n"))
-		i := bytes.LastIndexByte(buf, '\n')
-		if i < 0 && start > 0 {
-			break
+	limit := max(0, end-TailBytes)
+	var rest []byte
+	for step := int64(32 << 10); end > limit; step *= 4 {
+		start := max(limit, end-step)
+		n := end - start
+		buf := make([]byte, n+int64(len(rest)))
+		if _, err := f.ReadAt(buf[:n], start); err != nil && !errors.Is(err, io.EOF) {
+			return nil, err
 		}
-		line := buf[i+1:]
-		if len(line) > 0 && len(line) <= maxGlance {
-			if v := pick(start+int64(i+1), line); v != nil {
-				return v, nil
+		copy(buf[n:], rest)
+		for len(buf) > 0 {
+			i := bytes.LastIndexByte(buf, '\n')
+			if i < 0 && start > 0 {
+				break // possibly cut at the start of the window
 			}
+			line := buf[i+1:]
+			if len(line) > 0 && len(line) <= maxGlance {
+				if v := pick(start+int64(i+1), line); v != nil {
+					return v, nil
+				}
+			}
+			buf = buf[:max(i, 0)]
 		}
-		buf = buf[:max(i, 0)]
+		rest, end = buf, start
 	}
 	return nil, nil
 }

@@ -476,6 +476,9 @@ func (s *Server) Handler(local bool) http.Handler {
 	s.githubRoutes(mux)
 	s.approvalRoutes(mux)
 	s.updateRoutes(mux)
+	if local {
+		mux.HandleFunc("POST /v1/internal/update/runtime", s.runtimeUpdate)
+	}
 	s.settingsRoutes(mux)
 	s.namePoolRoutes(mux)
 	s.peerRoutes(mux)

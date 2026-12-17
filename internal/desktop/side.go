@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/handoff"
 	"github.com/kumoSleeping/iridium/internal/satori"
 )
 
@@ -129,7 +130,7 @@ func (u *ui) sideRun(ctx context.Context, address string) {
 		u.side.Unlock()
 		u.dropNotices(address, false)
 		u.hubRefresh()
-		if time.Since(began) > time.Minute {
+		if err == handoff.ErrStarting || time.Since(began) > time.Minute {
 			wait = time.Second
 		}
 		appLog()("side %s: %v (again in %v)", address, err, wait)
@@ -176,9 +177,12 @@ func (u *ui) sideStream(ctx context.Context, address string) error {
 		h.Set("Cookie", ck)
 	}
 	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	ws, _, err := websocket.Dial(dctx, wsOf(address)+"/v1/events", &websocket.DialOptions{HTTPHeader: h, CompressionMode: websocket.CompressionDisabled})
+	ws, resp, err := websocket.Dial(dctx, wsOf(address)+"/v1/events", &websocket.DialOptions{HTTPHeader: h, CompressionMode: websocket.CompressionDisabled})
 	cancel()
 	if err != nil {
+		if handoff.Starting(resp) {
+			return handoff.ErrStarting
+		}
 		return err
 	}
 	defer ws.CloseNow()

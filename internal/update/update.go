@@ -385,9 +385,22 @@ func (u *Updater) githubManifest(ctx context.Context, repo string, beta bool) (M
 	m, err := u.fromRelease(ctx, repo, since[0])
 	m.Notes = releaseNotes(since, u.o.Commit)
 	if err == nil {
-		m.Patches, m.Base = u.patches(ctx, repo, rs, since[0], m.Platforms[runtime.GOOS+"-"+runtime.GOARCH].Size)
+		u.planPatches(ctx, repo, rs, since[0], &m)
 	}
 	return m, err
+}
+
+// A signed Mac app always downloads the zip. Do not request intermediate
+// releases from GitHub to plan binary patches it cannot use.
+func (u *Updater) planPatches(ctx context.Context, repo string, rs []release, to release, m *Manifest) {
+	if appsHere {
+		if exe, err := u.exe(); err == nil {
+			if _, ok := m.appAsset(exe); ok {
+				return
+			}
+		}
+	}
+	m.Patches, m.Base = u.patches(ctx, repo, rs, to, m.Platforms[runtime.GOOS+"-"+runtime.GOARCH].Size)
 }
 
 // listed is how many releases an update's notes go back at most.
@@ -503,6 +516,49 @@ var ErrUpToDate = errors.New("already the latest version")
 // ErrBusy: another Apply or Prepare is going on (a download in the background).
 var ErrBusy = errors.New("an update is already being installed")
 
+// begin serializes replacements through the gap between scheduling a
+// restart and the process actually exiting.
+func (u *Updater) begin() bool {
+	if !u.applying.TryLock() {
+		return false
+	}
+	if u.State().Phase == "restarting" {
+		u.applying.Unlock()
+		return false
+	}
+	return true
+}
+
+// RestartOnDisk hands the server over after its runtime has already switched
+// binaries. Only restart onto our own executable, and only if it reports the
+// exact published version the runtime is running. No install or download.
+func (u *Updater) RestartOnDisk(ctx context.Context, want string) error {
+	if !version.IsTagged(want) || want == u.o.Current || u.o.Restart == nil {
+		return ErrUpToDate
+	}
+	if !u.begin() {
+		return ErrBusy
+	}
+	defer u.applying.Unlock()
+	exe, err := u.exe()
+	if err != nil {
+		return err
+	}
+	out, err := binaryVersion(ctx, exe)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(out)) != "iridium "+want {
+		return errors.New("the binary on disk does not match the runtime")
+	}
+	u.set(func(s *api.UpdateState) { s.Phase, s.Latest, s.Available, s.Error = "restarting", want, false, "" })
+	if err := u.o.Restart(); err != nil {
+		u.set(func(s *api.UpdateState) { s.Phase, s.Error = "failed", err.Error() })
+		return err
+	}
+	return nil
+}
+
 // Apply installs the latest version (as Check finds it): download it (check the sha256, run it
 // once; one an earlier Apply left staged is taken as it is), put it in place, restart. Unless
 // force, only a newer one.
@@ -514,7 +570,7 @@ func (u *Updater) Apply(ctx context.Context, force bool) (api.UpdateState, error
 // and before starting the installation. The callback must return without waiting for its peers.
 func (u *Updater) ApplyWithTarget(ctx context.Context, force bool, target func(string)) (api.UpdateState, error) {
 	pre := u.beta()
-	if !u.applying.TryLock() {
+	if !u.begin() {
 		return u.State(), ErrBusy
 	}
 	defer u.applying.Unlock()
@@ -597,7 +653,7 @@ func (u *Updater) install(ctx context.Context, m Manifest, before func(exe strin
 // the app downloads its own update in the background; a server's updater downloads nothing
 // unasked).
 func (u *Updater) Prepare(ctx context.Context) (string, error) {
-	if !u.applying.TryLock() {
+	if !u.begin() {
 		return "", ErrBusy
 	}
 	defer u.applying.Unlock()
@@ -941,11 +997,15 @@ func (p *progress) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-// runs checks that the new binary runs here and is the version it says.
-func runs(ctx context.Context, path, version string) error {
+func binaryVersion(ctx context.Context, path string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, path, "version").Output()
+	return exec.CommandContext(ctx, path, "version").Output()
+}
+
+// runs checks that the new binary runs here and is the version it says.
+func runs(ctx context.Context, path, version string) error {
+	out, err := binaryVersion(ctx, path)
 	if err != nil {
 		return fmt.Errorf("the new binary does not run: %w", err)
 	}

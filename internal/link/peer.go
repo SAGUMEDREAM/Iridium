@@ -20,6 +20,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/hashicorp/yamux"
+
+	"github.com/kumoSleeping/iridium/internal/handoff"
 )
 
 // PeerPath is where an Iridium dials another for their connection.
@@ -226,6 +228,8 @@ func (m *Manager) drivePeer(ctx context.Context, id string) {
 			said, wait = "", time.Second
 			_ = m.AttachPeer(l.App, m.local.Node(), websocket.NetConn(ctx, ws, websocket.MessageBinary), true)
 			continue
+		case handoff.Starting(resp):
+			wait = time.Second
 		case resp != nil && resp.StatusCode == http.StatusNotFound:
 			wait = time.Minute // an older Iridium: offline until it upgrades
 		default:

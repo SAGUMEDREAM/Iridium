@@ -219,15 +219,23 @@ function connect() {
     link({ live: false, rtt: null }); // back, it is measured afresh
     // A browser does not say why an upgrade failed: one request finds a login that ran out (401),
     // or the daemon starting (503 "starting": an update, drawn as such, not as down).
-    void api.meta().then(starting, () => link({ starting: undefined }));
+    void api.meta().then((r) => starting(sock, r), () => starting(sock));
     retry = setTimeout(connect, 3000);
   };
 }
 
 /** Whether r is the daemon's answer while it starts (server.Front), the stream still down. */
-async function starting(r: Response) {
-  const b = r.status === 503 ? ((await r.json().catch(() => null)) as { code?: string } | null) : null;
-  if (getCarried<Link>("link")?.live === false) link({ starting: b?.code === "starting" || undefined });
+async function starting(sock: WebSocket, r?: Response) {
+  const b = r?.status === 503 ? ((await r.json().catch(() => null)) as { code?: string } | null) : null;
+  if (ws !== sock || getCarried<Link>("link")?.live !== false) return;
+  const updating = b?.code === "starting";
+  link({ starting: updating || undefined });
+  // Front asks us to retry after one second. Keep the ordinary fallback
+  // for an offline server, a slow probe or a failed login.
+  if (updating && performance.now() - since < 2000) {
+    clearTimeout(retry);
+    retry = setTimeout(connect, 1000);
+  }
 }
 
 /** Says on the open stream what it carries now; opens one if there is none. */

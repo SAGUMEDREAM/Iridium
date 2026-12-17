@@ -3,9 +3,13 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +24,45 @@ import (
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/store/storetest"
 	"github.com/kumoSleeping/iridium/internal/testagent"
+	"github.com/kumoSleeping/iridium/internal/update"
 )
+
+// A runtime that inherited the server may request a socket-preserving
+// restart only onto the version already on disk, once.
+func TestRuntimeUpdate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake executable is a shell script")
+	}
+	s, _, dir := setup(t)
+	exe := filepath.Join(dir, "iridium")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\necho iridium v1.2.34\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	restarts := 0
+	s.Updater = update.New(update.Options{Current: "v1.2.0", Exe: exe, Restart: func() error { restarts++; return nil }})
+	local, web := s.Handler(true), s.Handler(false)
+	pid := strconv.Itoa(os.Getpid())
+	post := func(h http.Handler, id, version string, agent bool) int {
+		r := httptest.NewRequest("POST", "/v1/internal/update/runtime?pid="+id+"&version="+version, nil)
+		if agent {
+			r.Header.Set(HeaderAgent, "1")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	const next = "v1.2.34"
+	if post(web, pid, next, false) < 400 || post(local, pid, next, true) < 400 ||
+		post(local, "0", next, false) != 409 || post(local, pid, "v1.2.3", false) != 409 || restarts != 0 {
+		t.Fatalf("invalid handover accepted, %d restarts", restarts)
+	}
+	if got := post(local, pid, next, false); got != 204 || restarts != 1 || s.Updater.State().Phase != "restarting" {
+		t.Fatalf("handover: %d, %d restarts, %+v", got, restarts, s.Updater.State())
+	}
+	if post(local, pid, next, false) != 503 || restarts != 1 {
+		t.Fatal("another restart while handing over")
+	}
+}
 
 // daemon is one run of the daemon on a state that outlives it.
 type daemon struct {

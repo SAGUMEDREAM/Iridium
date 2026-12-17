@@ -309,6 +309,7 @@ GET internal/changelog - -> Release[]  what each release changed, the latest fir
 GET internal/update - -> UpdateState  versions and update progress  view=current,latest,available,phase,error
 POST internal/update/check - -> UpdateState  check for a release now (downloads nothing); Host Bash or their turn's agent
 POST internal/update {force?} -> UpdateState  install the update and restart; Host Admin[Bash] or their turn's agent
+! POST internal/update/runtime?pid&version - -> 204  hand over to the installed runtime version, local host socket only, no agents
 POST internal/link/update {version} -> 204  report the release the linked Iridium is about to install; its own TOKEN only, with sync updates enabled here
 
 # wake
