@@ -23,7 +23,7 @@ import { Menu } from "@base-ui/react/menu";
 import { keepPicBitmap } from "../../piccache";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
-import { Check, ChevronLeft, ChevronRight, Folder, Pencil, Plus, RefreshCw, Server, Shuffle, Sparkles, Trash2 } from "lucide-react";
+import { Check, ChevronLeft, Folder, Pencil, Plus, RefreshCw, Server, Shuffle, Sparkles, Trash2 } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Color, KindUse, Model, NamePool, NamePoolEntry, NewMember, Role, Session } from "../../api/types.gen";
@@ -208,6 +208,44 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
     return rAt !== undefined && rAt >= used;
   };
 
+  // Resolve a fixed concrete model for (node, agent) so recommended cards never appear without a
+  // model (kumo #110): prefers the most recently used known model for that (node, agent), else
+  // local recent for that agent, else the catalog default or first known model.
+  const fixedModelOf = (k: Agent, node: string): { value: string; name: string } | undefined => {
+    const ch = extra?.choices?.(k, node || undefined) ?? (!node ? choicesFor(k) : undefined);
+    const labelOf = (val: string) => {
+      const m = ch?.models.find((x) => x.value === val || x.resolved === val || x.name === val);
+      return m && knownModel(m.value) ? { value: m.value, name: m.name } : { value: val, name: val };
+    };
+    let bestVal = "";
+    let bestAt = -1;
+    for (const u of activeRecent) {
+      if ((u.node ?? "") !== node || u.agent !== k || !u.model || !knownModel(u.model)) continue;
+      const at = u.used ?? 0;
+      if (at >= bestAt) {
+        bestAt = at;
+        bestVal = u.model;
+      }
+    }
+    if (bestVal) return labelOf(bestVal);
+    const def = draftDefault(ch).def;
+    if (def && knownModel(def.value)) return { value: def.value, name: def.name };
+    const first = (ch?.models ?? []).find((m) => knownModel(m.value));
+    if (first) return { value: first.value, name: first.name };
+    if (node) {
+      for (const u of activeRecent) {
+        if (u.node || u.agent !== k || !u.model || !knownModel(u.model)) continue;
+        const at = u.used ?? 0;
+        if (at >= bestAt) {
+          bestAt = at;
+          bestVal = u.model;
+        }
+      }
+      if (bestVal) return labelOf(bestVal);
+    }
+    return undefined;
+  };
+
   const entries: Entry[] = [];
   // Persona-less roles differ from a plain model only by name/avatar; prefer the role card and
   // suppress the duplicate plain model card for the same (node, agent, model) (kumo, 2026-12-14).
@@ -245,14 +283,16 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
     if (isDecor(r)) continue;
     if (!r.agent) {
       if ((!r.persona?.trim() && !r.name.trim()) || !fallbackKind) continue;
+      const fixed = r.model && knownModel(r.model) ? undefined : fixedModelOf(fallbackKind, "");
       entries.push({
         card: {
           key: `role:${r.id}`,
           name: roleTitle(r, name),
           agent: fallbackKind,
           avatar: r.avatar,
+          ...(fixed ? { model: fixed.name } : {}),
           role: r,
-          body: { agent: fallbackKind, role: r.id },
+          body: { agent: fallbackKind, role: r.id, ...(fixed ? { model: fixed.value } : {}) },
         },
         used: r.used ?? 0,
         isRole: true,
@@ -261,8 +301,17 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
       });
       continue;
     }
+    const fixed = r.model && knownModel(r.model) ? undefined : fixedModelOf(r.agent, "");
     const entry: Entry = {
-      card: { key: `role:${r.id}`, name: roleTitle(r, name), agent: r.agent, avatar: r.avatar, role: r, body: { role: r.id } },
+      card: {
+        key: `role:${r.id}`,
+        name: roleTitle(r, name),
+        agent: r.agent,
+        avatar: r.avatar,
+        ...(fixed ? { model: fixed.name } : {}),
+        role: r,
+        body: { role: r.id, ...(fixed ? { model: fixed.value } : {}) },
+      },
       used: r.used ?? 0,
       isRole: true,
       isFar: false,
@@ -277,15 +326,17 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
       if (isDecor(r)) continue;
       if (!shared.has(r.agent)) continue;
       if (isHiddenRole(n.id, r.id, r.used ?? 0)) continue;
+      const fixed = r.model && knownModel(r.model) ? undefined : fixedModelOf(r.agent, n.id);
       const entry: Entry = {
         card: {
           key: `far:${n.id}:role:${r.id}`,
           name: roleTitle(r, name),
           agent: r.agent,
           avatar: r.avatar,
+          ...(fixed ? { model: fixed.name } : {}),
           role: r,
           node: { id: n.id, name: n.name },
-          body: { node: n.id, agent: r.agent, role: r.id },
+          body: { node: n.id, agent: r.agent, role: r.id, ...(fixed ? { model: fixed.value } : {}) },
         },
         used: r.used ?? 0,
         isRole: true,
@@ -314,9 +365,11 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
     } else if (!localKindSet.has(u.agent)) {
       continue;
     }
-    const model = u.model && knownModel(u.model) ? u.model : "";
+    const rawModel = u.model && knownModel(u.model) ? u.model : "";
+    const resolved = rawModel ? undefined : fixedModelOf(u.agent, nodeId);
+    const model = rawModel || resolved?.value || "";
     const used = u.used ?? 0;
-    if (isHiddenModel(nodeId, u.agent, model, used)) continue;
+    if (isHiddenModel(nodeId, u.agent, rawModel, used)) continue;
     const plainRole = plainRoleByModel.get(modelSlotKey(nodeId, u.agent, model));
     if (plainRole) {
       plainRole.used = Math.max(plainRole.used, used);
@@ -324,11 +377,11 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
       continue;
     }
     const key = isFar
-      ? model
-        ? `far:${u.node}:kind:${u.agent}:${model}`
+      ? rawModel
+        ? `far:${u.node}:kind:${u.agent}:${rawModel}`
         : `far:${u.node}:kind:${u.agent}`
-      : model
-        ? `kind:${u.agent}:${model}`
+      : rawModel
+        ? `kind:${u.agent}:${rawModel}`
         : `kind:${u.agent}`;
     if (seenKeys.has(key)) continue;
     seenKeys.add(key);
@@ -337,10 +390,10 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
     entries.push({
       card: {
         key,
-        name: model || name(u.agent),
+        name: resolved?.name || model || name(u.agent),
         agent: u.agent,
         avatar: u.avatar || undefined,
-        model: model || undefined,
+        model: resolved?.name || model || undefined,
         node: nodeInfo,
         body: {
           ...(nodeInfo ? { node: nodeInfo.id } : {}),
@@ -369,8 +422,15 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
       plainRole.used = Math.max(plainRole.used, used);
       continue;
     }
+    const fixed = fixedModelOf(k, "");
     entries.push({
-      card: { key, name: name(k), agent: k, body: { agent: k } },
+      card: {
+        key,
+        name: name(k),
+        agent: k,
+        ...(fixed ? { model: fixed.name } : {}),
+        body: { agent: k, ...(fixed ? { model: fixed.value } : {}) },
+      },
       used,
       isRole: false,
       isFar: false,
@@ -388,13 +448,15 @@ export function handOf(roles: Role[], kinds: Agent[], asked: (k: Agent) => Agent
         plainRole.used = Math.max(plainRole.used, used);
         continue;
       }
+      const fixed = fixedModelOf(k, n.id);
       entries.push({
         card: {
           key,
           name: name(k),
           agent: k,
+          ...(fixed ? { model: fixed.name } : {}),
           node: { id: n.id, name: n.name },
-          body: { node: n.id, agent: k },
+          body: { node: n.id, agent: k, ...(fixed ? { model: fixed.value } : {}) },
         },
         used,
         isRole: false,
@@ -598,10 +660,12 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
     seenCatalog.add(k);
     catalogKeys.push({ node, agent });
   };
-  for (const r of bound) if (!r.persona?.trim()) addCatalog("", r.agent);
+  for (const k of kinds) addCatalog("", k);
+  for (const r of bound) if (!r.persona?.trim() || !r.model) addCatalog("", r.agent);
   for (const f of farHand) {
+    for (const k of f.kinds) addCatalog(f.id, k);
     const shared = new Set(f.kinds);
-    for (const r of f.roles) if (shared.has(r.agent) && !r.persona?.trim()) addCatalog(f.id, r.agent);
+    for (const r of f.roles) if (shared.has(r.agent) && (!r.persona?.trim() || !r.model)) addCatalog(f.id, r.agent);
   }
   for (const u of recent ?? []) if (!u.role && u.agent) addCatalog(u.node ?? "", u.agent);
   const catalogResults = useQueries({
@@ -714,16 +778,16 @@ export function fanOf(all: number, w: number, cw: number) {
 }
 
 /** Split-hand layout when a card is picked and decor cards push out on the right (kumo #1, #7,
- *  #38, #40, #55, #69, #71): two completely independent horizontal scroll regions at the exact
- *  same height (liftY = 0, dropY = 0), hard-clipped at a crisp center divider with a calm, steady
- *  arc and enough card pitch so natural z-order never covers a picked card's check badge. */
+ *  #38, #40, #55, #93): two completely independent horizontal scroll regions sharing the EXACT
+ *  same single continuous fanOf rainbow arc centered at viewport middle (w / 2), same radius and
+ *  maxDeg as fanOf, same vertical height (liftY = 0, dropY = 0). The arc itself never moves. */
 export function stageOf(leftCount: number, rightCount: number, w: number, cw: number, _phone = false) {
   const narrow = w < 520;
   const leftW = w > 0 ? Math.max(Math.min(w, Math.round(cw * 1.18)), Math.round(w * (narrow ? 0.48 : 0.5))) : 0;
   const rightW = Math.max(0, w - leftW);
-  const leftPad = narrow ? 14 : 24;
-  const rightPad = narrow ? 14 : 24;
-  const leftPitch = Math.round(cw * (narrow ? 0.92 : 0.94));
+  const leftPad = narrow ? 16 : 24;
+  const rightPad = narrow ? 12 : 16;
+  const leftPitch = Math.round(cw * (narrow ? 0.90 : 0.92));
   const rightPitch = leftPitch;
   const liftY = 0;
   const dropY = 0;
@@ -733,20 +797,22 @@ export function stageOf(leftCount: number, rightCount: number, w: number, cw: nu
   const rightSpan = rightCount > 0 ? (rightCount - 1) * rightPitch + cw : 0;
   const rightOverflow = rightW > 0 && rightCount > 0 && rightSpan + 2 * rightPad > rightW;
   const rightTrack = Math.max(rightW, rightSpan + 2 * rightPad);
-  const radius = Math.max(narrow ? 2400 : 4200, Math.max(leftW, rightW) * 5.5);
-  const maxDeg = narrow ? 5 : 6;
+  // Exact same continuous arc geometry as fanOf: one unbroken rainbow arc centered at w / 2.
+  const radius = Math.max(narrow ? 1100 : 1800, narrow ? w * 2.8 : w * 2.4);
+  const maxDeg = narrow ? 11 : 12;
+  const arcCenter = w / 2;
 
   const leftSlot = (i: number, leftScrollLeft = 0) => {
     const x = leftPad + i * leftPitch;
-    const vx = leftOverflow ? leftScrollLeft + leftW / 2 : leftPad + leftSpan / 2;
-    const { r, y } = wheelArc(x + cw / 2, vx, radius, maxDeg);
+    const screenCx = x - leftScrollLeft + cw / 2;
+    const { r, y } = wheelArc(screenCx, arcCenter, radius, maxDeg);
     return { x, y: liftY + y, r };
   };
 
   const rightSlot = (j: number, rightScrollLeft = 0) => {
     const x = rightPad + j * rightPitch;
-    const vx = rightOverflow ? rightScrollLeft + rightW / 2 : rightPad + rightSpan / 2;
-    const { r, y } = wheelArc(x + cw / 2, vx, radius, maxDeg);
+    const screenCx = leftW + (x - rightScrollLeft) + cw / 2;
+    const { r, y } = wheelArc(screenCx, arcCenter, radius, maxDeg);
     return { x, y: dropY + y, r };
   };
 
@@ -759,6 +825,8 @@ export function stageOf(leftCount: number, rightCount: number, w: number, cw: nu
     rightPitch,
     liftY,
     dropY,
+    radius,
+    maxDeg,
     leftSpan,
     rightSpan,
     leftTrack,
@@ -942,17 +1010,6 @@ export function wear(c: Card, p: Card, g: Role | undefined, id: { nick?: string;
   };
 }
 
-type ModelPickState = {
-  cardKey: string;
-  targetIdx: number;
-  agent: Agent;
-  node?: string;
-  /** Provider/group filter ("" = all models). */
-  group: string;
-  prefixSlots: { x: number; y: number; r: number }[];
-  anchorScrollLeft: number;
-};
-
 type ExitingCard = {
   key: string;
   card: Card;
@@ -974,38 +1031,37 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const [drillPreset, setDrillPreset] = useState("");
   const [drillAttach, setDrillAttach] = useState("");
   const [naming, setNaming] = useState<NamingState | null>(null);
-  const [modelPick, setModelPick] = useState<ModelPickState | null>(null);
-  const [decorStage, setDecorStage] = useState<DecorStageState | null>(null);
-  const decorSeedRef = useRef(Math.floor(Math.random() * 1e6));
+  const [decorView, setDecorView] = useState<DecorStageState>(() => ({ seed: Math.floor(Math.random() * 1e6), tab: "" }));
   const [fading, setFading] = useState<ExitingCard[]>([]);
   const exitTimer = useRef(0);
   const { cards, roles, servers, kindName, activeServer, drillChoices, loading } = useHandData(phone, channel, where, drill, drillPreset, drillAttach);
-  // All local decor cards: usable on any local or linked-node picked card.
-  const decorCards = useMemo(() => roles.filter(isDecor), [roles]);
+  const { roles: localRoles } = useRoleCatalog(undefined);
+  // All local decor cards (universal across local and linked-node channels/servers).
+  const decorCards = useMemo(() => {
+    const src = far ? [...localRoles, ...roles] : roles;
+    const seen = new Set<string>();
+    return src.filter((r) => isDecor(r) && !seen.has(r.id) && (seen.add(r.id), true));
+  }, [far, localRoles, roles]);
   // If a previously selected server goes offline/disappears, gracefully return to recommended.
   if (drill.level !== "recommended" && !activeServer) {
     setDrill({ level: "recommended" });
   }
   const drillKey = drill.level === "recommended" ? "rec" : drill.level === "server" ? `srv:${drill.node}` : `agt:${drill.node}:${drill.agent}`;
   const exitNaming = useCallback(() => setNaming(null), []);
-  const exitModelPick = useCallback(() => setModelPick(null), []);
   const enterServer = (node: string) => {
     setNaming(null);
-    setModelPick(null);
     setDrillPreset("");
     setDrillAttach("");
     setDrill({ level: "server", node });
   };
   const enterAgent = (node: string, agent: Agent) => {
     setNaming(null);
-    setModelPick(null);
     setDrillPreset("");
     setDrillAttach("");
     setDrill({ level: "agent", node, agent });
   };
   const backToRecommended = () => {
     setNaming(null);
-    setModelPick(null);
     setDrillPreset("");
     setDrillAttach("");
     setDrill({ level: "recommended" });
@@ -1030,69 +1086,30 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const farPools = useQueries({ queries: farPoolNodes.map((n) => ({ ...namePoolQ(n), enabled: there && canReadPool, placeholderData: keepPreviousData })) });
   const poolFor = (node?: string): NamePool | undefined => (!node || node === basePoolNode ? localPool : (farPools[farPoolNodes.indexOf(node)]?.data as NamePool | undefined));
 
-  // If the card being named or picking a model was unpicked or vanished, leave that mode cleanly.
+  // If the card being named was unpicked or vanished, leave naming cleanly.
   const sourceCardOf = useCallback((key: string) => cards.find((c) => c.key === key) ?? picked.find((p) => p.key === key), [cards, picked]);
   const namingTarget = naming ? sourceCardOf(naming.cardKey) : undefined;
   const namingPicked = naming ? picked.find((p) => p.key === naming.cardKey) : undefined;
   if (naming && (!namingTarget || !namingPicked)) {
     setNaming(null);
   }
-  const modelPickTarget = modelPick ? sourceCardOf(modelPick.cardKey) : undefined;
-  const modelPickPicked = modelPick ? picked.find((p) => p.key === modelPick.cardKey) : undefined;
-  if (modelPick && (!modelPickTarget || !modelPickPicked)) {
-    setModelPick(null);
-  }
-  if (decorStage && (picked.length === 0 || decorCards.length === 0)) {
-    setDecorStage(null);
-  }
   const stageTarget = picked.find((p) => p.key === focusedKey) ?? picked[picked.length - 1];
   const stageTargetSrc = stageTarget ? sourceCardOf(stageTarget.key) : undefined;
-  const inStage = !!decorStage && !naming && !modelPick && picked.length > 0 && decorCards.length > 0;
-  const modelPickAt: At = modelPick?.node ? farAt(modelPick.node, modelPick.agent, where.channel) : where;
-  const modelPickChoices = useQuery({
-    ...choicesQ(modelPick?.agent ?? "claude", modelPickAt),
-    enabled: !!modelPick,
-    placeholderData: keepPreviousData,
-  }).data;
-  const modelPickAll = useMemo(
-    () => (modelPick ? defaultFirst(modelPickChoices?.models ?? [], draftDefault(modelPickChoices).def).filter((m) => knownModel(m.value)) : []),
-    [modelPick, modelPickChoices],
-  );
-  const modelPickGroups = useMemo(() => {
-    const out: string[] = [];
-    for (const m of modelPickAll) {
-      if (m.group && !out.includes(m.group)) out.push(m.group);
-    }
-    return out;
-  }, [modelPickAll]);
-  const modelPickShown = useMemo(
-    () => (modelPick?.group ? modelPickAll.filter((m) => m.group === modelPick.group) : modelPickAll),
-    [modelPick?.group, modelPickAll],
-  );
-  const modelPickCurrent = useMemo(() => {
-    if (!modelPick || !modelPickPicked) return "";
-    const raw = modelPickPicked.body.model ?? modelPickTarget?.role?.model ?? "";
-    if (!raw) return draftDefault(modelPickChoices).def?.value ?? "";
-    const hit = modelPickAll.find((m) => m.value === raw || m.resolved === raw || m.name === raw);
-    return hit?.value ?? raw;
-  }, [modelPick, modelPickPicked, modelPickTarget, modelPickChoices, modelPickAll]);
+  // Pure derived split-stage state: whenever any card is picked (across recommended, server, or
+  // detailed agent model views) and decor cards exist, the right decor pane is always shown (kumo #117).
+  const inStage = !naming && picked.length > 0 && decorCards.length > 0;
 
   useEffect(() => {
-    if (!naming && !modelPick && !decorStage) return;
+    if (!naming) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        if (naming || modelPick) {
-          setNaming(null);
-          setModelPick(null);
-        } else {
-          setDecorStage(null);
-        }
+        setNaming(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [naming, modelPick, decorStage]);
+  }, [naming]);
 
   useEffect(() => () => clearTimeout(exitTimer.current), []);
 
@@ -1129,40 +1146,68 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const cw = phone ? 140 : 164;
   const ch = phone ? 180 : 212;
   const n = cards.length;
-  const showMore = drill.level !== "agent" && !naming && !modelPick;
+  const showMore = drill.level !== "agent" && !naming;
   const totalSlots = showMore ? n + 1 : n;
   const fan = useMemo(() => fanOf(totalSlots, w, cw), [totalSlots, w, cw]);
 
-  // Ordered cards in full-fan mode: even with zero decor cards, picking a card smoothly swaps it
-  // into the left front (in pick order, keeping earlier picks steady) with unpicked cards behind it (kumo #71, #78, #80).
+  // Stable deck ordering (kumo #95): only picking an unpicked card inserts it cleanly after the
+  // last currently-picked card (strict 1 -> 2 -> 3 order). Focusing another picked card or unpicking
+  // any card NEVER swaps or shifts card order.
+  const [deckOrder, setDeckOrder] = useState<{ drill: string; keys: string[] }>({ drill: drillKey, keys: [] });
   const displayFanCards = useMemo(() => {
-    if (picked.length === 0) return cards;
     const byKey = new Map(cards.map((c) => [c.key, c]));
-    const pickedFront: Card[] = [];
-    const frontKeys = new Set<string>();
-    for (const p of picked) {
-      const src = byKey.get(p.key);
-      if (!src) continue;
-      pickedFront.push(src);
-      frontKeys.add(src.key);
+    const baseKeys = deckOrder.drill === drillKey ? deckOrder.keys : [];
+    const out: Card[] = [];
+    const seen = new Set<string>();
+    for (const k of baseKeys) {
+      const c = byKey.get(k);
+      if (c && !seen.has(k)) {
+        out.push(c);
+        seen.add(k);
+      }
     }
-    if (pickedFront.length === 0) return cards;
-    return [...pickedFront, ...cards.filter((c) => !frontKeys.has(c.key))];
-  }, [cards, picked]);
+    for (const c of cards) {
+      if (!seen.has(c.key)) {
+        out.push(c);
+        seen.add(c.key);
+      }
+    }
+    return out;
+  }, [cards, deckOrder, drillKey]);
 
-  // Decor stage: focused picked card always swaps smoothly into slot 0 (far left), followed by
-  // other picked cards and all remaining unpicked cards (+ More), while right pane independently
-  // scrolls random/folder decor cards at the exact same height (kumo #38, #40, #55, #71).
+  /** Insert a newly-picked card after the last currently-picked card (1 -> 2 -> 3), returning its
+   *  target index so model-pick expansion anchors accurately. Never moves earlier picked cards. */
+  const promotePickedCard = useCallback(
+    (key: string): number => {
+      const pickedNow = new Set(picked.map((p) => p.key));
+      const curKeys = displayFanCards.map((c) => c.key);
+      const curIdx = curKeys.indexOf(key);
+      if (curIdx < 0) return 0;
+      let lastPickedIdx = -1;
+      for (let i = 0; i < curKeys.length; i++) {
+        if (pickedNow.has(curKeys[i]!)) lastPickedIdx = i;
+      }
+      const insertAt = lastPickedIdx + 1;
+      if (curIdx <= insertAt) {
+        setDeckOrder({ drill: drillKey, keys: curKeys });
+        return curIdx;
+      }
+      const next = curKeys.filter((k) => k !== key);
+      next.splice(insertAt, 0, key);
+      setDeckOrder({ drill: drillKey, keys: next });
+      return insertAt;
+    },
+    [picked, displayFanCards, drillKey],
+  );
+
+  // Decor stage left cards: keep exact stable deck order, prepending any picked cards from other
+  // drill levels so switching server/agent on the left never loses sight of picked cards.
   const stageLeftCards = useMemo(() => {
     if (!inStage) return [] as Card[];
-    const pickedKeys = new Set(picked.map((p) => p.key));
-    const orderedPicked = stageTarget
-      ? [stageTarget, ...picked.filter((p) => p.key !== stageTarget.key)]
-      : [...picked];
-    const pickedFront = orderedPicked.map((p) => sourceCardOf(p.key) ?? p);
-    const rest = cards.filter((c) => !pickedKeys.has(c.key));
-    return [...pickedFront, ...rest];
-  }, [inStage, picked, stageTarget, cards, sourceCardOf]);
+    const inDeck = new Set(displayFanCards.map((c) => c.key));
+    const extraPicked = picked.filter((p) => !inDeck.has(p.key)).map((p) => sourceCardOf(p.key) ?? p);
+    return [...extraPicked, ...displayFanCards];
+  }, [inStage, picked, displayFanCards, sourceCardOf]);
   const stageLeftCount = stageLeftCards.length + (showMore ? 1 : 0);
   const stageTargetPool = stageTarget ? poolFor(stageTarget.node?.id ?? basePoolNode) : localPool;
   const stageOtherTaken = useMemo(() => {
@@ -1175,13 +1220,13 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   }, [picked, stageTarget]);
   const decorHeld = useCallback((d: Role) => genericHeld(d, stageTargetPool, stageOtherTaken), [stageTargetPool, stageOtherTaken]);
   const stageDecorDraw = useMemo(() => {
-    if (!inStage || !decorStage) return { items: [] as Role[], more: false };
-    if (decorStage.tab) {
-      const ds = decorStage.tab === UNGROUPED ? cardsIn(decorCards, "") : decorCards.filter((d) => within(folderOf(d), decorStage.tab));
+    if (!inStage) return { items: [] as Role[], more: false };
+    if (decorView.tab) {
+      const ds = decorView.tab === UNGROUPED ? cardsIn(decorCards, "") : decorCards.filter((d) => within(folderOf(d), decorView.tab));
       return { items: ds, more: false };
     }
-    return drawDecorCards(decorCards, decorHeld, stageTarget?.decor?.id, phone ? DECORS_PHONE : DECORS_DESKTOP, decorStage.seed);
-  }, [inStage, decorStage, decorCards, decorHeld, stageTarget?.decor?.id, phone]);
+    return drawDecorCards(decorCards, decorHeld, stageTarget?.decor?.id, phone ? DECORS_PHONE : DECORS_DESKTOP, decorView.seed);
+  }, [inStage, decorView, decorCards, decorHeld, stageTarget?.decor?.id, phone]);
   const stageDecors = stageDecorDraw.items;
   const stage = useMemo(
     () => (inStage ? stageOf(stageLeftCount, stageDecors.length, w, cw, phone) : null),
@@ -1231,23 +1276,17 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     };
   }, [naming, namingGenerics, namingPicked, namingPool, namingOwn, otherTakenNames, namingNick]);
   const namingItems = naming_.items;
-  const expand = naming ?? modelPick;
-  const expandCount = naming ? namingItems.length : modelPick ? modelPickShown.length : 0;
+  const expand = naming;
+  const expandCount = naming ? namingItems.length : 0;
   const prefixCards = useMemo(() => {
     if (!expand) return inStage ? stageLeftCards : displayFanCards;
-    if (decorStage) {
-      const orderedPicked = stageTarget
-        ? [stageTarget, ...picked.filter((p) => p.key !== stageTarget.key)]
-        : [...picked];
-      const idx = orderedPicked.findIndex((p) => p.key === expand.cardKey);
-      if (idx >= 0) return orderedPicked.slice(0, idx + 1).map((p) => sourceCardOf(p.key) ?? p);
-    }
-    const inCards = displayFanCards.findIndex((c) => c.key === expand.cardKey);
-    if (inCards >= 0) return displayFanCards.slice(0, inCards + 1);
+    const list = picked.length > 0 && decorCards.length > 0 ? stageLeftCards : displayFanCards;
+    const found = list.findIndex((c) => c.key === expand.cardKey);
+    if (found >= 0) return list.slice(0, found + 1);
     const idx = picked.findIndex((p) => p.key === expand.cardKey);
     if (idx >= 0) return picked.slice(0, idx + 1).map((p) => sourceCardOf(p.key) ?? p);
     return displayFanCards.slice(0, Math.min(displayFanCards.length, expand.targetIdx + 1));
-  }, [expand, inStage, stageLeftCards, displayFanCards, decorStage, stageTarget, picked, sourceCardOf]);
+  }, [expand, inStage, stageLeftCards, displayFanCards, picked, decorCards.length, sourceCardOf]);
 
   // Track width expands behind the anchored card during naming or model-pick mode without shifting its x.
   const expandLayout = useMemo(() => {
@@ -1287,11 +1326,13 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const rightAnimRaf2 = useRef(0);
   const leftGlideTimer = useRef(0);
   const rightGlideTimer = useRef(0);
+  const leftAnimatingRef = useRef(false);
+  const rightAnimatingRef = useRef(false);
   const ignoreLeftScrollRef = useRef(false);
   const ignoreRightScrollRef = useRef(false);
   const scrollingUntil = useRef(0);
   const prevKeysRef = useRef("");
-  const prevFocusRef = useRef("");
+  const prevWRef = useRef(0);
   const prevDrillRef = useRef(drillKey);
   const prevExpandKeyRef = useRef<string | null>(null);
   const prevModeRef = useRef<"fan" | "stage" | "expand">("fan");
@@ -1303,14 +1344,11 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     if (naming) {
       return [...prefixCards.map((c) => c.key), ...namingItems.map((e) => e.key)];
     }
-    if (modelPick) {
-      return [...prefixCards.map((c) => c.key), ...modelPickShown.map((m) => `m:${m.value}`)];
-    }
     if (inStage) {
       return showMore ? [...stageLeftCards.map((c) => c.key), "__more__"] : stageLeftCards.map((c) => c.key);
     }
     return showMore ? [...displayFanCards.map((c) => c.key), "__more__"] : displayFanCards.map((c) => c.key);
-  }, [naming, modelPick, inStage, prefixCards, namingItems, modelPickShown, stageLeftCards, displayFanCards, showMore]);
+  }, [naming, inStage, prefixCards, namingItems, stageLeftCards, displayFanCards, showMore]);
   const leftKeysStr = leftOrderedKeys.join("\0");
 
   const clearLeftGlide = useCallback(() => {
@@ -1326,6 +1364,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       clearTimeout(leftGlideTimer.current);
       leftGlideTimer.current = 0;
     }
+    leftAnimatingRef.current = false;
     ignoreLeftScrollRef.current = false;
     for (const node of slots.current.values()) {
       if (node.style.transition) node.style.transition = "";
@@ -1346,6 +1385,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       clearTimeout(rightGlideTimer.current);
       rightGlideTimer.current = 0;
     }
+    rightAnimatingRef.current = false;
     ignoreRightScrollRef.current = false;
     for (const node of rightSlots.current.values()) {
       if (node.style.transition) node.style.transition = "";
@@ -1408,7 +1448,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
           const p = expand.prefixSlots[i] ?? fan.slot(i, sl);
           node.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) rotate(${p.r.toFixed(2)}deg)`;
         }
-        const tailKeys = naming ? namingItems.map((e) => e.key) : modelPickShown.map((m) => `m:${m.value}`);
+        const tailKeys = namingItems.map((e) => e.key);
         for (let j = 0; j < tailKeys.length; j++) {
           const key = tailKeys[j]!;
           const node = slots.current.get(key);
@@ -1455,7 +1495,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
         leftGlideTimer.current = window.setTimeout(clearLeftGlide, 260);
       }
     },
-    [fan, w, expand, expandLayout, naming, prefixCards, namingItems, modelPickShown, inStage, stage, leftOrderedKeys, cw, clearLeftGlide, snapshotLeftPositions],
+    [fan, w, expand, expandLayout, prefixCards, namingItems, inStage, stage, leftOrderedKeys, cw, clearLeftGlide, snapshotLeftPositions],
   );
 
   // Apply independent right decor pane GPU transforms directly from rightStrip.scrollLeft.
@@ -1525,9 +1565,9 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   // Keep wheel angles aligned synchronously after layout/card-list/drill/expand/stage updates,
   // driving pure-GPU FLIP glides on the left pane and staggered decor push-outs on the right pane
   // with zero DOM layout reads and full scroll isolation between both halves.
-  const expandId = naming ? `n:${naming.cardKey}` : modelPick ? `m:${modelPick.cardKey}` : null;
+  const expandId = naming ? `n:${naming.cardKey}` : null;
   const curMode: "fan" | "stage" | "expand" = expand ? "expand" : inStage ? "stage" : "fan";
-  const stageSig = inStage && decorStage ? `${decorStage.seed}:${decorStage.tab}` : "";
+  const stageSig = inStage ? `${decorView.seed}:${decorView.tab}` : "";
   useLayoutEffect(() => {
     const el = strip.current;
     const rightEl = rightStrip.current;
@@ -1543,13 +1583,12 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     const shufflingStage = stayingStage && prevStageSigRef.current !== "" && prevStageSigRef.current !== stageSig;
 
     const leftKeysChanged = prevKeysRef.current !== "" && prevKeysRef.current !== leftKeysStr;
-    const focusKey = stageTarget?.key ?? "";
-    const focusSwapped = focusKey !== "" && focusKey !== prevFocusRef.current;
+    const widthChanged = prevWRef.current !== 0 && prevWRef.current !== w;
     const sameDrill = prevDrillRef.current === drillKey;
     const shouldGlideFan = leftKeysChanged && sameDrill && curMode === "fan" && prevMode === "fan" && performance.now() >= scrollingUntil.current;
 
     prevKeysRef.current = leftKeysStr;
-    prevFocusRef.current = focusKey;
+    prevWRef.current = w;
     prevDrillRef.current = drillKey;
     prevExpandKeyRef.current = expandId;
     prevModeRef.current = curMode;
@@ -1557,8 +1596,8 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
 
     if (!el || !w) return;
 
-    // 1. Entering split stage: double-rAF GPU FLIP glides the picked card smoothly to slot 0 (far
-    //    left) while remaining left cards settle behind it and right decor cards slide out cleanly.
+    // 1. Entering split stage: double-rAF GPU FLIP glides left cards smoothly along the exact same
+    //    original fan arc while right decor cards cascade out along the right half of that arc.
     if (enteringStage && stage) {
       clearLeftGlide();
       clearRightGlide();
@@ -1569,6 +1608,8 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
         syncRightWheel();
         return;
       }
+      leftAnimatingRef.current = true;
+      rightAnimatingRef.current = true;
       const prevMap = prevPosRef.current;
       for (let i = 0; i < leftOrderedKeys.length; i++) {
         const key = leftOrderedKeys[i]!;
@@ -1585,7 +1626,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
         const to = stage.rightSlot(j, 0);
         node.style.transition = "none";
         node.style.opacity = "0";
-        node.style.transform = `translate3d(${(to.x - 28).toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${(to.r - 1.5).toFixed(2)}deg) scale(0.96)`;
+        node.style.transform = `translate3d(${(to.x - 36).toFixed(1)}px, ${(to.y + 6).toFixed(1)}px, 0) rotate(${(to.r - 3).toFixed(2)}deg) scale(0.95)`;
       }
       leftAnimRaf.current = requestAnimationFrame(() => {
         leftAnimRaf.current = 0;
@@ -1616,24 +1657,24 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
             const node = rightSlots.current.get(key);
             if (!node) continue;
             const to = stage.rightSlot(j, rsl);
-            const delay = Math.min(j * 26, 130);
-            node.style.transition = `transform 360ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms, opacity 220ms ease-out ${delay}ms`;
+            const delay = Math.min(j * 28, 140);
+            node.style.transition = `transform 380ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms, opacity 240ms ease-out ${delay}ms`;
             node.style.opacity = "1";
             node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
           }
-          rightGlideTimer.current = window.setTimeout(clearRightGlide, 520);
+          rightGlideTimer.current = window.setTimeout(clearRightGlide, 560);
         });
       });
       return;
     }
 
-    // 2. Staying in split stage: left card swaps/reorders and right decor shuffles animate smoothly
-    //    and completely independently via double-rAF GPU FLIP (kumo #71).
+    // 2. Staying in split stage: left card inserts and right decor shuffles animate independently
+    //    and are protected from routine React re-renders overwriting in-flight GPU transitions.
     if (stayingStage && stage) {
       if (leftKeysChanged && sameDrill && !reduced && performance.now() >= scrollingUntil.current) {
         clearLeftGlide();
+        leftAnimatingRef.current = true;
         const prevMap = prevPosRef.current;
-        if (focusSwapped) setLeftScrollProgrammatic(0);
         const sl = el.scrollLeft;
         for (let i = 0; i < leftOrderedKeys.length; i++) {
           const key = leftOrderedKeys[i]!;
@@ -1662,8 +1703,13 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
             leftGlideTimer.current = window.setTimeout(clearLeftGlide, 400);
           });
         });
-      } else {
-        if (!sameDrill) setLeftScrollProgrammatic(0);
+      } else if (!sameDrill || widthChanged || !leftAnimatingRef.current) {
+        if (!sameDrill) {
+          clearLeftGlide();
+          setLeftScrollProgrammatic(0);
+        } else if (widthChanged) {
+          clearLeftGlide();
+        }
         syncLeftWheel(false);
       }
 
@@ -1673,13 +1719,14 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
         if (reduced) {
           syncRightWheel();
         } else {
+          rightAnimatingRef.current = true;
           for (let j = 0; j < stageDecors.length; j++) {
             const node = rightSlots.current.get(`decor:${stageDecors[j]!.id}`);
             if (!node) continue;
             const to = stage.rightSlot(j, 0);
             node.style.transition = "none";
             node.style.opacity = "0";
-            node.style.transform = `translate3d(${(to.x - 20).toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${(to.r - 1.5).toFixed(2)}deg) scale(0.96)`;
+            node.style.transform = `translate3d(${(to.x - 24).toFixed(1)}px, ${(to.y + 4).toFixed(1)}px, 0) rotate(${(to.r - 2).toFixed(2)}deg) scale(0.96)`;
           }
           rightAnimRaf.current = requestAnimationFrame(() => {
             rightAnimRaf.current = 0;
@@ -1700,14 +1747,15 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
             });
           });
         }
-      } else {
+      } else if (widthChanged || !rightAnimatingRef.current) {
+        if (widthChanged) clearRightGlide();
         syncRightWheel();
       }
       return;
     }
 
     // 3. Exiting decor stage back to full hand: double-rAF GPU FLIP glides all left cards back into
-    //    their full-fan slots smoothly.
+    //    their full-fan arc positions smoothly (protected from routine re-renders).
     if (leavingStage) {
       clearLeftGlide();
       clearRightGlide();
@@ -1716,6 +1764,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
         syncLeftWheel(false);
         return;
       }
+      leftAnimatingRef.current = true;
       const prevMap = prevPosRef.current;
       const sl = el.scrollLeft;
       for (let i = 0; i < leftOrderedKeys.length; i++) {
@@ -1754,10 +1803,11 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       return;
     }
 
-    // 4. Staying in full fan mode with a reorder/swap (e.g. picking or unpicking a card when there
-    //    are no decor cards): double-rAF GPU FLIP glides the picked card smoothly to slot 0 (kumo #71, #78, #80).
+    // 4. Staying in full fan mode with a 1->2->3 insert: double-rAF GPU FLIP glides the picked card
+    //    smoothly along the original arc into its left-front slot (protected from routine re-renders).
     if (shouldGlideFan && !reduced) {
       clearLeftGlide();
+      leftAnimatingRef.current = true;
       const prevMap = prevPosRef.current;
       const sl = el.scrollLeft;
       for (let i = 0; i < leftOrderedKeys.length; i++) {
@@ -1790,22 +1840,13 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       return;
     }
 
-    syncLeftWheel(shouldGlideFan);
-  }, [syncLeftWheel, syncRightWheel, setLeftScrollProgrammatic, setRightScrollProgrammatic, there, drillKey, leftKeysStr, stageTarget?.key, expand, expandId, curMode, stageSig, stage, stageDecors, leftOrderedKeys, fan, w, clearLeftGlide, clearRightGlide, snapshotLeftPositions]);
-
-  /** Enter the split decor stage, snapshotting current left card coordinates for a zero-jump GPU glide. */
-  const openDecorStage = useCallback(() => {
-    if (decorCards.length === 0) return;
-    const sl = strip.current?.scrollLeft ?? 0;
-    if (!inStage && w > 0) {
-      snapshotLeftPositions(sl);
+    if (enteringExpand || !sameDrill || widthChanged || !leftAnimatingRef.current) {
+      if (enteringExpand || !sameDrill || widthChanged) clearLeftGlide();
+      syncLeftWheel(false);
     }
-    decorSeedRef.current += 1;
-    setDecorStage({ seed: decorSeedRef.current, tab: "" });
-  }, [decorCards.length, inStage, w, snapshotLeftPositions]);
+  }, [syncLeftWheel, syncRightWheel, setLeftScrollProgrammatic, setRightScrollProgrammatic, there, drillKey, leftKeysStr, expand, expandId, curMode, stageSig, stage, stageDecors, leftOrderedKeys, fan, w, clearLeftGlide, clearRightGlide, snapshotLeftPositions]);
 
   const openNamingFor = (c: Card, idx: number) => {
-    setModelPick(null);
     if (naming?.cardKey === c.key) {
       setNaming(null);
       return;
@@ -1839,80 +1880,6 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
         ...(drawn.color && !as.body.color ? { color: drawn.color } : {}),
       },
     };
-  };
-
-  /** Fan out selectable models right behind card c (same pixel-locked wheel pattern as naming). */
-  const openModelPickFor = (c: Card, idx: number, ensurePicked = false) => {
-    setNaming(null);
-    if (modelPick?.cardKey === c.key) {
-      setModelPick(null);
-      return;
-    }
-    let anchorIdx = idx;
-    if (ensurePicked && !picked.some((x) => x.key === c.key)) {
-      const locked = lockCard(c);
-      setNear(c.node ? null : locked);
-      toggle(channel, locked);
-      anchorIdx = 0;
-    }
-    const sl = strip.current?.scrollLeft ?? 0;
-    const prefixSlots = inStage && stage
-      ? Array.from({ length: anchorIdx + 1 }, (_, i) => stage.leftSlot(i, sl))
-      : Array.from({ length: anchorIdx + 1 }, (_, i) => fan.slot(i, sl));
-    const cardAt = c.node ? farAt(c.node.id, c.agent, where.channel) : where;
-    void qc.prefetchQuery(choicesQ(c.agent, cardAt));
-    setModelPick({
-      cardKey: c.key,
-      targetIdx: anchorIdx,
-      agent: c.agent,
-      node: c.node?.id,
-      group: "",
-      prefixSlots,
-      anchorScrollLeft: sl,
-    });
-  };
-
-  /** Apply chosen model m to the anchored picked card and close the model fan (entering decor
-   *  stage automatically if decor cards exist). */
-  const pickModelCandidate = (m: Model) => {
-    if (!modelPick || !modelPickPicked) return;
-    const nextEffort = draftEffort(modelPickChoices, m.value, pickedEffort(modelPickChoices, m.value) || modelPickPicked.body.effort || "");
-    const nextBody: NewMember = {
-      ...modelPickPicked.body,
-      model: m.value,
-      ...(nextEffort ? { effort: nextEffort } : {}),
-    };
-    repick(channel, {
-      ...modelPickPicked,
-      name: modelPickPicked.decor || modelPickPicked.role || modelPickPicked.generic ? modelPickPicked.name : m.name,
-      model: m.name,
-      avatar: modelPickPicked.body.avatar || modelPickPicked.decor?.avatar || m.avatar || modelPickPicked.avatar,
-      body: nextBody,
-    });
-    setModelPick(null);
-    if (decorCards.length > 0 && !decorStage) {
-      decorSeedRef.current += 1;
-      setDecorStage({ seed: decorSeedRef.current, tab: "" });
-    }
-  };
-
-  const setModelPreset = (preset: string) => {
-    if (!modelPick || !modelPickPicked) return;
-    const nextBody = { ...modelPickPicked.body };
-    if (preset) nextBody.preset = preset;
-    else delete nextBody.preset;
-    if (nextBody.attach && !startKeys(modelPickChoices?.attached, "effort", lang, nextBody.attach, preset || modelPickChoices?.presets?.default || "", (id) => id).fits) {
-      delete nextBody.attach;
-    }
-    repick(channel, { ...modelPickPicked, body: nextBody });
-  };
-
-  const setModelAttach = (attach: string) => {
-    if (!modelPick || !modelPickPicked) return;
-    const nextBody = { ...modelPickPicked.body };
-    if (attach) nextBody.attach = attach;
-    else delete nextBody.attach;
-    repick(channel, { ...modelPickPicked, body: nextBody });
   };
 
   /** The names the cards picked other than c have (lower case), and those and their colours. */
@@ -1967,9 +1934,9 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
 
   /** The tab of the naming panel shown (another draw under 随机 when it is pressed again). */
   const namingTab = (tab: string) => setNaming((cur) => (cur ? { ...cur, tab } : null));
-  const stageTab = (tab: string) => setDecorStage((cur) => (cur ? { ...cur, tab } : null));
+  const stageTab = (tab: string) => setDecorView((cur) => ({ ...cur, tab }));
 
-  const pressCard = (src: Card, as: Card, pointer: boolean, idx: number) => {
+  const pressCard = (as: Card, pointer: boolean, idx: number) => {
     if (!show) return;
     if (naming) {
       if (naming.cardKey === as.key) {
@@ -1981,16 +1948,6 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       }
       return;
     }
-    if (modelPick) {
-      if (modelPick.cardKey === as.key) {
-        setModelPick(null);
-      } else if (picked.some((x) => x.key === as.key)) {
-        openModelPickFor(as, idx);
-      } else {
-        setModelPick(null);
-      }
-      return;
-    }
     if (inStage) {
       const alreadyOn = picked.some((x) => x.key === as.key);
       if (alreadyOn) {
@@ -1998,21 +1955,13 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
           setFocusPick(channel, as.key);
         } else {
           toggle(channel, as);
-          if (picked.length <= 1) setDecorStage(null);
         }
       } else {
         const locked = lockCard(as);
         setNear(as.node ? null : locked);
+        promotePickedCard(locked.key);
         toggle(channel, locked);
         setFocusPick(channel, locked.key);
-        if (!src.role && !src.body.model && drill.level !== "agent") {
-          const cardAt = src.node ? farAt(src.node.id, src.agent, where.channel) : where;
-          const cached = qc.getQueryData<AgentChoices>(choicesQ(src.agent, cardAt).queryKey);
-          const known = (cached?.models ?? []).filter((m) => knownModel(m.value));
-          if (known.length > 1) {
-            openModelPickFor(src, 0);
-          }
-        }
       }
       if (pointer) keysToComposer(channel);
       return;
@@ -2021,33 +1970,20 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     if (alreadyOn) {
       toggle(channel, as);
     } else {
+      if (decorCards.length > 0 && w > 0) {
+        snapshotLeftPositions(strip.current?.scrollLeft ?? 0);
+        setDecorView((cur) => ({ seed: cur.seed + 1, tab: "" }));
+      }
       const locked = lockCard(as);
       setNear(as.node ? null : locked);
+      promotePickedCard(locked.key);
       toggle(channel, locked);
-      // Clicking a bare harness card (no fixed role/model on the source deck card) expands its
-      // selectable models right behind the card when multiple models are available (kumo #7, #12).
-      let openedModels = false;
-      if (!src.role && !src.body.model && drill.level !== "agent") {
-        const cardAt = src.node ? farAt(src.node.id, src.agent, where.channel) : where;
-        const cached = qc.getQueryData<AgentChoices>(choicesQ(src.agent, cardAt).queryKey);
-        const known = (cached?.models ?? []).filter((m) => knownModel(m.value));
-        if (known.length > 1) {
-          openModelPickFor(src, 0);
-          openedModels = true;
-        }
-      }
-      // Otherwise, when decor cards exist, glide the picked card to the far left and push out
-      // random decor cards on the right (kumo #1, #7).
-      if (!openedModels && decorCards.length > 0) {
-        openDecorStage();
-      }
     }
     if (pointer) keysToComposer(channel);
   };
 
   const startRemoveAnim = (c: Card) => {
     if (naming?.cardKey === c.key) setNaming(null);
-    if (modelPick?.cardKey === c.key) setModelPick(null);
     const el = slots.current.get(c.key);
     if (!el || !el.style.transform) return;
     clearTimeout(exitTimer.current);
@@ -2068,7 +2004,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   // the hand vertically (kumo #38): depends only on viewport width and resting wheel arc.
   const edge = wheelArc(w, w / 2, fan.radius, fan.maxDeg);
   const arcLow = edge.y + (cw / 2) * Math.sin((Math.abs(edge.r) * Math.PI) / 180);
-  const foot = (phone ? 12 : 20) + Math.min(Math.max(arcLow, phone ? 20 : 26), phone ? 40 : 48);
+  const foot = (phone ? 12 : 20) + Math.min(Math.max(arcLow, phone ? 22 : 28), phone ? 44 : 56);
   const stripH = ch + foot + (phone ? 22 : 30);
   // React owns only static positioning on the slot; transform is updated exclusively by syncLeftWheel/syncRightWheel.
   const slotBox = (i: number): CSSProperties => ({ position: "absolute", left: 0, bottom: foot, zIndex: i + 1 });
@@ -2141,7 +2077,6 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
             {prefixCards.map((c, i) => {
               const pCard = picked.find((x) => x.key === c.key);
               const isEditingName = naming?.cardKey === c.key;
-              const isPickingModel = modelPick?.cardKey === c.key;
               const isStageTarget = inStage && stageTarget?.key === c.key;
               const dimBefore = !!expand && !pCard && i < expand.targetIdx;
               return (
@@ -2150,14 +2085,13 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
                   ref={(el) => setSlotRef(c.key, el)}
                   data-stage-left={inStage ? c.key : undefined}
                   data-stage-target={isStageTarget ? "" : undefined}
-                  style={{ ...slotBox(i), zIndex: isEditingName || isPickingModel ? 25 : i + 1 }}
+                  style={{ ...slotBox(i), zIndex: isEditingName ? 25 : i + 1 }}
                   className={cn("group", WHEEL_SLOT, dimBefore && "opacity-70 transition-opacity duration-(--dur-2)")}
                 >
                   <CardKey
                     c={c}
                     pickedCard={pCard}
                     naming={isEditingName}
-                    pickingModel={isPickingModel}
                     channel={channel}
                     at={where}
                     hue={hues.get(c.key) ?? 250}
@@ -2166,10 +2100,9 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
                     inRecommended={drill.level === "recommended"}
                     held={!!c.role?.agentName && nameHeld(poolFor(c.node?.id ?? basePoolNode), c.role.agentName)}
                     near={() => hoverCard(c)}
-                    press={(as, pointer) => pressCard(c, as, pointer, i)}
+                    press={(as, pointer) => pressCard(as, pointer, i)}
                     retune={(as) => repick(channel, as)}
                     onPickName={() => openNamingFor(c, i)}
-                    onPickModel={() => openModelPickFor(c, i, true)}
                     onReroll={() => reroll(c)}
                     onBeforeRemove={() => startRemoveAnim(c)}
                   />
@@ -2191,18 +2124,6 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
                   )}
                 </div>
               ))}
-            {modelPick &&
-              modelPickShown.map((m, j) => (
-                <div key={`m:${m.value}`} ref={(el) => setSlotRef(`m:${m.value}`, el)} style={slotBox(prefixCards.length + j)} className={cn("g-fade", WHEEL_SLOT)}>
-                  <ModelHandCard
-                    agent={modelPick.agent}
-                    model={m}
-                    current={modelPickCurrent === m.value}
-                    phone={phone}
-                    onPick={() => pickModelCandidate(m)}
-                  />
-                </div>
-              ))}
             {showMore && (
               <div ref={(el) => setSlotRef("__more__", el)} style={slotBox(prefixCards.length)} className={WHEEL_SLOT}>
                 <MoreCard phone={phone} channel={channel} near={near && !near.node && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
@@ -2215,7 +2136,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
             aria-hidden
             data-stage-divider=""
             style={{ left: stage.leftW, top: 8, bottom: Math.max(10, foot - 14) }}
-            className="pointer-events-none absolute z-30 w-px -translate-x-1/2 bg-ink/20"
+            className="g-fade pointer-events-none absolute z-30 w-px -translate-x-1/2 bg-ink/20"
           />
         )}
         {inStage && stage && (
@@ -2249,21 +2170,8 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
           onTab={namingTab}
           onMore={naming_.more ? () => setNaming((cur) => (cur ? { ...cur, seed: cur.seed + 1 } : null)) : undefined}
         />
-      ) : modelPick ? (
-        <HandModelBar
-          groups={modelPickGroups}
-          group={modelPick.group}
-          choices={modelPickChoices}
-          preset={modelPickPicked?.body.preset ?? ""}
-          attach={modelPickPicked?.body.attach ?? ""}
-          lang={lang}
-          onBack={exitModelPick}
-          onGroup={(group) => setModelPick((cur) => (cur ? { ...cur, group } : null))}
-          onPreset={setModelPreset}
-          onAttach={setModelAttach}
-        />
-      ) : inStage && stage && decorStage ? (
-        <div data-hand-split-bars="" className="pointer-events-auto relative mt-1 flex h-11 w-full shrink-0 items-center">
+      ) : inStage && stage ? (
+        <div data-hand-split-bars="" className="g-fade pointer-events-auto relative mt-1 flex h-11 w-full shrink-0 items-center">
           <div
             data-hand-left-bar=""
             style={{ width: stage.leftW }}
@@ -2296,10 +2204,10 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
           <div data-hand-right-bar="" className="flex h-full min-w-0 flex-1 items-center justify-center overflow-hidden px-3">
             <HandDecorBar
               compact
-              tab={decorStage.tab}
+              tab={decorView.tab}
               decors={decorCards}
               onTab={stageTab}
-              onMore={stageDecorDraw.more ? () => setDecorStage((cur) => (cur ? { ...cur, seed: cur.seed + 1 } : null)) : undefined}
+              onMore={stageDecorDraw.more ? () => setDecorView((cur) => ({ ...cur, seed: cur.seed + 1 })) : undefined}
             />
           </div>
         </div>
@@ -2359,7 +2267,6 @@ export function CardKey({
   c,
   pickedCard,
   naming = false,
-  pickingModel = false,
   channel,
   at,
   hue,
@@ -2371,14 +2278,12 @@ export function CardKey({
   press,
   retune,
   onPickName,
-  onPickModel,
   onReroll,
   onBeforeRemove,
 }: {
   c: Card;
   pickedCard?: Card;
   naming?: boolean;
-  pickingModel?: boolean;
   channel: string;
   at: At;
   hue: number;
@@ -2392,8 +2297,6 @@ export function CardKey({
   retune: (as: Card) => void;
   /** The title (the name) pressed: the naming panel. */
   onPickName?: () => void;
-  /** The model line pressed: fan out selectable models behind this card. */
-  onPickModel?: () => void;
   /** The ↻ before the title pressed: another identity at once. */
   onReroll?: () => void;
   onBeforeRemove?: () => void;
@@ -2425,19 +2328,21 @@ export function CardKey({
   // What runs it, a line each: the agent, its model, its effort; no "·" between (kumo,
   // 2026-12-07). A model not known (pi's "unknown/unknown"): none said.
   const def = draftDefault(models).def;
-  const value = pickedCard?.body.model ?? c.role?.model ?? c.body.model ?? "";
-  const entry = value ? models?.models.find((m) => m.value === value || m.resolved === value || m.name === value) : def;
   const knownModels = (models?.models ?? []).filter((m) => knownModel(m.value));
+  const fallbackEntry = (def && knownModel(def.value) ? def : undefined) ?? knownModels[0];
+  const value = pickedCard?.body.model ?? c.role?.model ?? c.body.model ?? "";
+  const entry = value ? models?.models.find((m) => m.value === value || m.resolved === value || m.name === value) : fallbackEntry;
+  const roleResolved = c.role ? roleModel(c.role, models?.models) : "";
   const model =
     pickedCard?.body.model && entry && knownModel(entry.value)
       ? entry.name
       : pickedCard?.body.model && knownModel(pickedCard.body.model)
         ? pickedCard.model || pickedCard.body.model
-        : c.role
-          ? roleModel(c.role, models?.models)
+        : roleResolved && knownModel(roleResolved)
+          ? roleResolved
           : entry && knownModel(entry.value)
             ? entry.name
-            : (c.model ?? (def && knownModel(def.value) ? def.name : ""));
+            : (c.model && knownModel(c.model) ? c.model : (fallbackEntry?.name ?? ""));
   // A decor card overlays appearance only (agentName, color, avatar), preserving the role's label
   // (职位) and runtime config. A generic role card put on it replaces label/persona as before.
   const decor = pickedCard?.decor;
@@ -2454,7 +2359,7 @@ export function CardKey({
       ? generic.agentName?.trim() || (c.role ? kindTitle : c.name)
       : renamed
         ? kindTitle
-        : !c.role && (pickedCard?.body.model || c.body.model) && entry && knownModel(entry.value)
+        : !c.role && c.name !== kindTitle && (pickedCard?.body.model || c.body.model) && entry && knownModel(entry.value)
           ? entry.name
           : c.name;
   const avatar =
@@ -2466,7 +2371,7 @@ export function CardKey({
   const [mine, setMine] = useState("");
   const effort = draftEffort(models, value, mine || pickedCard?.body.effort || c.role?.effort || pickedEffort(models, value) || c.body.effort || "");
   const withState = (level: string, cwdPlace?: string, nextAvatar?: string): Card => {
-    const pickedModel = pickedCard?.body.model ?? (!c.role && entry && knownModel(entry.value) ? entry.value : c.body.model);
+    const pickedModel = pickedCard?.body.model ?? c.body.model ?? (c.role?.model || fallbackEntry?.value);
     const av = nextAvatar ?? pickedAvatar ?? pickedCard?.body.avatar ?? c.body.avatar;
     const body: NewMember = {
       ...c.body,
@@ -2602,14 +2507,11 @@ export function CardKey({
   const shown = on ? lockedNick || t("hand.pickName") : title;
   const nameAction = lockedNick ? `${t("hand.pickName")} · ${lockedNick}` : t("hand.pickName");
   const modelTitle = !on && !c.role && !!model && shown === model;
-  const canPickModel = !!onPickModel && !(held && !on) && (knownModels.length > 1 || (!model && knownModels.length > 0));
   const runsText = modelTitle
     ? entry?.group || c.sub || ""
     : knownModel(model)
       ? model
-      : canPickModel
-        ? t("hand.pickModel")
-        : (c.sub ?? "");
+      : (c.sub ?? "");
   // Its own colour (picked colour, else decor colour, else Role.color), else its hue's.
   const activeColor = pickedCard?.body.color || decor?.color || c.role?.color;
   const tint = cardTint(hue, activeColor);
@@ -2738,30 +2640,7 @@ export function CardKey({
       ) : (
         <KindLine agent={c.agent} kind={agentName(c.agent)} label={label} titled={on || titled} logo={11} className="mt-0.5 text-[11.5px] leading-4 text-ink-3" />
       )}
-      {canPickModel ? (
-        <button
-          type="button"
-          data-card-model=""
-          aria-pressed={pickingModel}
-          aria-label={`${t("hand.pickModel")} · ${model || kindTitle}`}
-          title={model || t("hand.pickModel")}
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            onPickModel?.();
-          }}
-          className={cn(
-            "g-press pointer-events-auto relative -mx-1 flex max-w-[calc(100%+0.5rem)] min-h-4 min-w-0 cursor-pointer items-center gap-0.5 rounded-md px-1 text-left text-[11.5px] leading-4 text-ink-3 outline-none hover:g-picked hover:text-ink focus-visible:ring-1 focus-visible:ring-ink/30",
-            pickingModel && "g-picked text-ink",
-          )}
-        >
-          <span dir="auto" className="min-w-0 flex-1 truncate">{runsText || t("hand.pickModel")}</span>
-          {mode && <span className="shrink-0 truncate text-ink-4">{mode}</span>}
-          <ChevronRight size={11} className="shrink-0 text-ink-4" aria-hidden />
-        </button>
-      ) : (
-        <CardRunsLine text={runsText} more={mode} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
-      )}
+      <CardRunsLine text={runsText} more={mode} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
       <CardEffortLine level={effort} levels={entry?.efforts ?? models?.efforts} name={(l) => effortName(l, entry)} set={setEffort} mark={key} small={phone} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
       {canPickDir ? (
         <button
@@ -2938,113 +2817,6 @@ function BehindCard({ tint, on, held = false, phone, face, title, wrapTitle = fa
       </span>
       {lines}
     </button>
-  );
-}
-
-/** A selectable model fanned out behind a picked card (kumo #7, #12): 2-line readable model title,
- *  provider/group subtitle, avatar or harness logo, and solid band + tick on the active model. */
-function ModelHandCard({ agent, model, current, phone, onPick }: { agent: Agent; model: Model; current: boolean; phone: boolean; onPick: () => void }) {
-  const sub = model.group || (model.default ? t("effort.default") : "");
-  const line = "relative mt-0.5 block min-h-4 shrink-0 truncate text-[11.5px] leading-4 text-ink-3";
-  return (
-    <BehindCard
-      data-model-card={model.value}
-      onClick={onPick}
-      title={model.name}
-      wrapTitle
-      tint={cardTint(nameHue(`${agent}:${model.value}`))}
-      on={current}
-      phone={phone}
-      face={
-        <span className={cn(FACE_RING, "grid place-items-center overflow-hidden rounded-face bg-paper text-ink", CARD_FACE[phone ? 1 : 0])}>
-          {model.avatar ? <img src={model.avatar} alt="" draggable={false} onLoad={(e) => keepPicBitmap(e.currentTarget, model.avatar!, FACE_PX[phone ? 1 : 0])} className="size-full object-cover" /> : <Logo agent={agent} size={phone ? 26 : 32} />}
-        </span>
-      }
-      lines={sub ? <span data-model-sub="" dir="auto" className={line}>{sub}</span> : undefined}
-    />
-  );
-}
-
-/** Bottom bar while a card's selectable models are fanned out behind it: Back, provider group
- *  filters (when models span multiple providers such as pi), and optional preset/start-key pills. */
-function HandModelBar({
-  groups,
-  group,
-  choices,
-  preset,
-  attach,
-  lang,
-  onBack,
-  onGroup,
-  onPreset,
-  onAttach,
-}: {
-  groups: readonly string[];
-  group: string;
-  choices?: AgentChoices;
-  preset: string;
-  attach: string;
-  lang: string;
-  onBack: () => void;
-  onGroup: (group: string) => void;
-  onPreset: (preset: string) => void;
-  onAttach: (attach: string) => void;
-}) {
-  const row = useRef<HTMLDivElement>(null);
-  const stay = useStayPut(row);
-  useHorizontalWheel(row);
-  const presets = choices?.presets?.presets ?? [];
-  const activePreset = preset || choices?.presets?.default || presets[0]?.id || "";
-  const start = startKeys(choices?.attached, "effort", lang, attach, activePreset, (id) => id);
-  const { feat, featKey, featTag } = featKeys(start.keys, () => {
-    const next = nextPick(start.keys);
-    if (next !== undefined) onAttach(next);
-  });
-  return (
-    <div ref={row} onClickCapture={stay} data-hand-model-bar="" className="no-bar pointer-events-auto mt-3 flex max-w-full shrink-0 items-center gap-1.5 overflow-x-auto px-4 py-1">
-      <button type="button" data-stay="back" data-model-back="" onClick={onBack} className={DRILL_BACK}>
-        <ChevronLeft size={14} className="shrink-0" aria-hidden />
-        <span>{t("hand.back")}</span>
-      </button>
-      {groups.length > 1 && (
-        <>
-          <button type="button" data-stay="grp:" data-model-group="" aria-pressed={group === ""} onClick={() => onGroup("")} className={group === "" ? DRILL_ON : DRILL_CHIP}>
-            <span>{t("hand.allModels")}</span>
-          </button>
-          {groups.map((g) => (
-            <button key={g} type="button" data-stay={"grp:" + g} data-model-group={g} aria-pressed={group === g} onClick={() => onGroup(g)} className={group === g ? DRILL_ON : DRILL_CHIP}>
-              <span className="max-w-32 truncate">{g}</span>
-            </button>
-          ))}
-        </>
-      )}
-      {presets.length > 1 && (
-        <>
-          <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-edge" />
-          {presets.map((pr) => {
-            const active = pr.id === activePreset;
-            return (
-              <button
-                key={pr.id}
-                type="button"
-                data-stay={"preset:" + pr.id}
-                aria-pressed={active}
-                onClick={() => onPreset(pr.id === choices?.presets?.default ? "" : pr.id)}
-                className={active ? DRILL_ON : DRILL_CHIP}
-              >
-                {presetName(pr.id, pr)}
-              </button>
-            );
-          })}
-        </>
-      )}
-      {feat && featKey && (
-        <span data-stay="feat" className="flex shrink-0 items-center gap-1 pl-0.5">
-          {featKey}
-          {featTag}
-        </span>
-      )}
-    </div>
   );
 }
 

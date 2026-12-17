@@ -526,28 +526,18 @@ test("clicking a bare harness card expands selectable models with provider filte
       );
     });
 
-    // Click the bare pi harness card -> picks it and fans out its selectable models behind it.
-    const piCard = host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="pi"]')!;
+    // Click the recommended pi card -> immediately picks it with its fixed default model,
+    // never rendering "选模型" and never opening a behind-card model picker (kumo #110).
+    expect(host.textContent).not.toContain("选模型");
+    const piCard = host.querySelector<HTMLButtonElement>("[data-card-pick]")!;
     expect(piCard).not.toBeNull();
     act(() => piCard.click());
 
-    expect(host.querySelector("[data-hand-model-bar]")).not.toBeNull();
-    const allModelCards = [...host.querySelectorAll<HTMLButtonElement>("[data-model-card]")];
-    expect(allModelCards.map((b) => b.dataset.modelCard)).toEqual(["deepseek/v4.1-flash", "deepseek/v4.1-pro", "mistral/codestral"]);
-
-    // Filter by provider group "mistral".
-    const mistralChip = host.querySelector<HTMLButtonElement>('[data-model-group="mistral"]')!;
-    expect(mistralChip).not.toBeNull();
-    act(() => mistralChip.click());
-    const filtered = [...host.querySelectorAll<HTMLButtonElement>("[data-model-card]")];
-    expect(filtered.map((b) => b.dataset.modelCard)).toEqual(["mistral/codestral"]);
-
-    // Pick Codestral -> updates picked card body and closes model fan, showing the chosen model name.
-    act(() => filtered[0]!.click());
     expect(host.querySelector("[data-hand-model-bar]")).toBeNull();
-    const modelBtn = host.querySelector<HTMLButtonElement>("[data-card-model]")!;
-    expect(modelBtn.textContent).toContain("Codestral (latest)");
-    expect(takePicks("ch-model-expand")[0]!.body).toMatchObject({ agent: "pi", model: "mistral/codestral" });
+    expect(host.querySelector("[data-model-card]")).toBeNull();
+    expect(host.querySelector("[data-card-model]")).toBeNull();
+    expect(host.textContent).toContain("DeepSeek V4.1-Flash");
+    expect(takePicks("ch-model-expand")[0]!.body).toMatchObject({ agent: "pi", model: "deepseek/v4.1-flash" });
   } finally {
     dropPicks("ch-model-expand");
     globalThis.ResizeObserver = RO;

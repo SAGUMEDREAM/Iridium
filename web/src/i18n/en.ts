@@ -555,8 +555,6 @@ export const en: Dict = {
   "hand.decors": "Decor",
   "hand.clearDecor": "Default look",
   "hand.pickName": "Change name",
-  "hand.pickModel": "Pick model",
-  "hand.allModels": "All",
   "hand.changeAvatar": "Change avatar",
   "hand.rename": "Rename",
   "hand.pickColor": "Pick colour",

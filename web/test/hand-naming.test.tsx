@@ -734,15 +734,17 @@ test("clicking a hand card opens two independent scrollable panes and split bott
     act(() => host.querySelector<HTMLButtonElement>("[data-decor-more]")!.click());
     expect(rightStrip.querySelectorAll("[data-decor-card]").length).toBe(6);
 
-    // Clicking an unselected card in the left pane picks it and swaps it to slot 0 (far left).
+    // Clicking an unselected card in the left pane picks it in 1 -> 2 order (role:r1 stays at slot 0,
+    // kind:codex inserts cleanly at slot 1 behind it and becomes the active decor target).
+    const leftOrder = () => [...leftStrip.querySelectorAll<HTMLElement>("[data-stage-left]")].map((el) => el.getAttribute("data-stage-left"));
     act(() => leftStrip.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Codex"]')!.click());
     expect(takePicksKeep("ch-stage")).toHaveLength(2);
-    expect(host.querySelector("[data-stage-left]")?.getAttribute("data-stage-left")).toBe("kind:codex");
+    expect(leftOrder().slice(0, 2)).toEqual(["role:r1", "kind:codex"]);
     expect(host.querySelector('[data-stage-left="kind:codex"][data-stage-target]')).not.toBeNull();
 
-    // Clicking another picked card (role:r1 at slot 1) swaps it smoothly into slot 0 as the active target.
+    // Clicking another picked card (role:r1 at slot 0) focuses it WITHOUT swapping or moving cards (kumo #95).
     act(() => leftStrip.querySelector<HTMLButtonElement>('[data-stage-left="role:r1"] [data-card-pick]')!.click());
-    expect(host.querySelector("[data-stage-left]")?.getAttribute("data-stage-left")).toBe("role:r1");
+    expect(leftOrder().slice(0, 2)).toEqual(["role:r1", "kind:codex"]);
     expect(host.querySelector('[data-stage-left="role:r1"][data-stage-target]')).not.toBeNull();
 
     // Switching left drill bar to an agent keeps the split stage open.
@@ -752,7 +754,7 @@ test("clicking a hand card opens two independent scrollable panes and split bott
       expect(host.querySelector("[data-hand-mode]")?.getAttribute("data-hand-mode")).toBe("stage");
     }
 
-    // Unpicking slot 0 (role:r1) leaves kind:codex focused; unpicking kind:codex returns to full fan.
+    // Unpicking role:r1 leaves order unchanged (no swap on unpick); unpicking kind:codex returns to full fan.
     act(() => leftStrip.querySelector<HTMLButtonElement>('[data-stage-left="role:r1"] [data-card-pick]')!.click());
     expect(takePicksKeep("ch-stage")).toHaveLength(1);
     act(() => leftStrip.querySelector<HTMLButtonElement>('[data-stage-left="kind:codex"] [data-card-pick]')!.click());
@@ -764,7 +766,7 @@ test("clicking a hand card opens two independent scrollable panes and split bott
   }
 });
 
-test("unnamed picked card still shows selected model on its own line and keeps naming/decor available (58d69d60)", async () => {
+test("unnamed picked card always carries a fixed model without inline model picker and preserves model under decor (58d69d60, #110)", async () => {
   const restoreRO = stubRO(960);
   try {
     const claudeChoices = {
@@ -780,21 +782,21 @@ test("unnamed picked card still shows selected model on its own line and keeps n
     // Empty name pool so the picked card starts with no lockedNick.
     await drawHand("ch-unnamed-model", [decor], poolOf([]), [{ agent: "claude", name: "Claude" }]);
 
-    // Click bare Claude card -> opens model picker behind it; pick Claude Sonnet.
-    const claudeCard = host.querySelector<HTMLButtonElement>('[data-card-pick]')!;
+    // Click recommended Claude card -> immediately enters decor stage with fixed default model "opus" (no model picker!).
+    const claudeCard = host.querySelector<HTMLButtonElement>("[data-card-pick]")!;
     act(() => claudeCard.click());
-    const sonnetBtn = host.querySelector<HTMLButtonElement>('[data-model-card="sonnet"]')!;
-    expect(sonnetBtn).not.toBeNull();
-    act(() => sonnetBtn.click());
+    expect(host.querySelector("[data-hand-model-bar]")).toBeNull();
+    expect(host.querySelector("[data-model-card]")).toBeNull();
+    expect(host.textContent).not.toContain("选模型");
 
-    // After picking Sonnet, automatically enters decor stage, shows "Claude Sonnet" on model line,
-    // keeps [data-card-name] trigger even with empty pool, and applying decor preserves model: "sonnet".
+    // Automatically enters decor stage, shows "Claude Opus" on its runs line, keeps [data-card-name]
+    // trigger even with empty pool, and applying decor preserves model: "opus".
     expect(host.querySelector("[data-hand-mode]")?.getAttribute("data-hand-mode")).toBe("stage");
     expect(host.querySelector("[data-card-name]")).not.toBeNull();
-    expect(host.querySelector("[data-card-model]")?.textContent).toContain("Claude Sonnet");
+    expect(host.textContent).toContain("Claude Opus");
     act(() => host.querySelector<HTMLButtonElement>('[data-decor-card="d1"]')!.click());
     const [picked] = takePicksKeep("ch-unnamed-model");
-    expect(picked!.body).toEqual(expect.objectContaining({ agent: "claude", model: "sonnet", decor: "d1", nick: "Haruka", color: "#e22b30" }));
+    expect(picked!.body).toEqual(expect.objectContaining({ agent: "claude", model: "opus", decor: "d1", nick: "Haruka", color: "#e22b30" }));
   } finally {
     dropPicks("ch-unnamed-model");
     restoreRO();
@@ -830,12 +832,52 @@ test("picking a card with zero decor cards still swaps the picked card to the le
     expect(picks()[1]!.getAttribute("aria-pressed")).toBe("true");
     expect(picks()[2]!.getAttribute("aria-label")).toBe("Claude");
 
-    // Unpick both -> restores original order.
+    // Unpicking does NOT swap or reshuffle cards: cards stay in their current stable order (kumo #95).
     act(() => picks()[1]!.click());
+    expect(picks()[0]!.getAttribute("aria-pressed")).toBe("true");
+    expect(picks()[1]!.getAttribute("aria-label")).toBe("Codex");
+    expect(picks()[2]!.getAttribute("aria-label")).toBe("Claude");
     act(() => picks()[0]!.click());
-    expect(picks().map((b) => b.getAttribute("aria-label"))).toEqual(["Claude", "Codex", "pi"]);
+    expect(picks().map((b) => b.getAttribute("aria-label"))).toEqual(["pi", "Codex", "Claude"]);
   } finally {
     dropPicks("ch-swap-nodecor");
+    restoreRO();
+  }
+});
+
+test("drilling into detailed agent model selection and picking a model still shows right decor cards (#117)", async () => {
+  const restoreRO = stubRO(1024);
+  try {
+    const codexChoices = {
+      efforts: ["low", "high"],
+      models: [
+        { value: "gpt-6.3-astra", name: "GPT-6.3-Astra", default: true },
+        { value: "gpt-6.2-sol", name: "GPT-6.2-Sol" },
+      ],
+    };
+    vi.spyOn(api, "agentChoices").mockResolvedValue(codexChoices);
+    queryClient.setQueryData(choicesQ("codex", HERE).queryKey, codexChoices);
+    const decors: Role[] = [
+      { id: "d1", kind: "decor", name: "", agent: "" as Role["agent"], agentName: "Haruka", color: "#e22b30", folder: "765PRO" },
+      { id: "d2", kind: "decor", name: "", agent: "" as Role["agent"], agentName: "Chihaya", color: "#2743d2", folder: "765PRO" },
+    ];
+    await drawHand("ch-drill-decor", decors, poolOf([{ name: "Ryoichi", builtin: true }]), [{ agent: "codex", name: "Codex" }]);
+
+    // Drill down to Codex's detailed model cards BEFORE picking anything.
+    act(() => host.querySelector<HTMLButtonElement>('[data-drill-agent="codex"]')!.click());
+    expect(host.querySelector("[data-hand-drill]")?.getAttribute("data-hand-drill")).toBe("agent");
+    // Pick GPT-6.2-Sol directly from the detailed model list -> right decor pane opens immediately.
+    const solBtn = host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="GPT-6.2-Sol"]')!;
+    expect(solBtn).not.toBeNull();
+    act(() => solBtn.click());
+    expect(host.querySelector("[data-hand-mode]")?.getAttribute("data-hand-mode")).toBe("stage");
+    expect(host.querySelectorAll("[data-hand-right-strip] [data-decor-card]").length).toBe(2);
+    // Apply decor card d2 onto GPT-6.2-Sol -> preserves model gpt-6.2-sol!
+    act(() => host.querySelector<HTMLButtonElement>('[data-decor-card="d2"]')!.click());
+    const [picked] = takePicksKeep("ch-drill-decor");
+    expect(picked!.body).toEqual(expect.objectContaining({ agent: "codex", model: "gpt-6.2-sol", decor: "d2", nick: "Chihaya", color: "#2743d2" }));
+  } finally {
+    dropPicks("ch-drill-decor");
     restoreRO();
   }
 });

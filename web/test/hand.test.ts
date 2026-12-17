@@ -267,21 +267,30 @@ test("handOf excludes decor cards while including unbound behaviour role cards o
   expect(gen.body).toEqual({ agent: "codex", role: "r-gen" });
 });
 
-test("stageOf splits into two independent scroll panes at equal height", () => {
+test("stageOf preserves the single continuous original fanOf arc across both independent panes", () => {
   const desk = stageOf(6, 6, 1000, 164, false);
+  const fan = fanOf(6, 1000, 164);
   expect(desk.leftW).toBe(500);
   expect(desk.rightW).toBe(500);
   expect(desk.liftY).toBe(0);
   expect(desk.dropY).toBe(0);
+  // Exact same radius and maxDeg as the original full-width fanOf arc.
+  expect(desk.radius).toBe(fan.radius);
+  expect(desk.maxDeg).toBe(fan.maxDeg);
   expect(desk.leftOverflow).toBe(true);
   expect(desk.rightOverflow).toBe(true);
+
   const left0 = desk.leftSlot(0, 0);
   const right0 = desk.rightSlot(0, 0);
   expect(left0.x).toBe(desk.leftPad);
   expect(right0.x).toBe(desk.rightPad);
-  // Both sides sit at the exact same baseline height.
-  expect(right0.y).toBeCloseTo(left0.y, 4);
-  // Scrolling one pane updates only that pane's arc, never the other.
+  // Left half curves up toward screen center (negative tilt), right half curves down from center (positive tilt).
+  expect(left0.r).toBeLessThan(0);
+  expect(right0.r).toBeGreaterThan(0);
+  // Both leftSlot and rightSlot lie on the exact same continuous arc centered at w / 2.
+  expect(desk.leftSlot(2, 0).y).toBeLessThan(left0.y);
+  expect(desk.rightSlot(2, 0).y).toBeGreaterThan(right0.y);
+  // Scrolling one pane slides only that pane along the fixed arc without moving the other.
   const leftScrolled = desk.leftSlot(0, 180);
   expect(leftScrolled.r).not.toBe(left0.r);
   expect(desk.rightSlot(0, 0)).toEqual(right0);
@@ -290,9 +299,10 @@ test("stageOf splits into two independent scroll panes at equal height", () => {
   expect(desk.leftSlot(0, 0)).toEqual(left0);
 
   const phone = stageOf(4, 4, 390, 140, true);
+  const phoneFan = fanOf(4, 390, 140);
   expect(phone.leftW + phone.rightW).toBe(390);
-  expect(phone.liftY).toBe(0);
-  expect(phone.dropY).toBe(0);
+  expect(phone.radius).toBe(phoneFan.radius);
+  expect(phone.maxDeg).toBe(phoneFan.maxDeg);
   expect(phone.leftOverflow).toBe(true);
   expect(phone.rightOverflow).toBe(true);
 });
@@ -310,4 +320,37 @@ test("applyDecor overlays appearance without touching role, agent, model or effo
   const undressed = applyDecor(src, dressed, undefined, { nick: "Yuki", color: "blue" });
   expect(undressed.decor).toBeUndefined();
   expect(undressed.body).toEqual({ role: "r1", model: "sonnet", effort: "medium", nick: "Yuki", color: "#014b13" });
+});
+
+test("handOf always binds a concrete fixed model (last used, else catalog default/first) onto recommended cards", () => {
+  const codexChoices: AgentChoices = {
+    efforts: ["low", "high"],
+    models: [
+      { value: "gpt-6.3-astra", name: "GPT-6.3-Astra", default: true },
+      { value: "gpt-6.2-sol", name: "GPT-6.2-Sol" },
+    ],
+  };
+  const claudeChoices: AgentChoices = {
+    efforts: [],
+    models: [{ value: "claude-sonnet", name: "Claude Sonnet" }],
+  };
+  const cards = handOf(
+    [{ id: "r-nomodel", name: "星辰龙", agent: "codex", persona: "review", used: 50 }],
+    ["codex", "claude"],
+    () => undefined,
+    name,
+    8,
+    {
+      recent: [{ agent: "codex", model: "gpt-6.2-sol", used: 90 }],
+      choices: (k) => (k === "codex" ? codexChoices : k === "claude" ? claudeChoices : undefined),
+    },
+  );
+  // Model-less role card inherits last used model for codex ("gpt-6.2-sol").
+  const roleCard = cards.find((c) => c.key === "role:r-nomodel")!;
+  expect(roleCard.body.model).toBe("gpt-6.2-sol");
+  expect(roleCard.model).toBe("GPT-6.2-Sol");
+  // Unused claude kind card gets its first known model ("claude-sonnet").
+  const claudeCard = cards.find((c) => c.key === "kind:claude")!;
+  expect(claudeCard.body.model).toBe("claude-sonnet");
+  expect(claudeCard.model).toBe("Claude Sonnet");
 });

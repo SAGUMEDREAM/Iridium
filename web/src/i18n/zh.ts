@@ -555,8 +555,6 @@ export const zh = {
   "hand.decors": "装饰",
   "hand.clearDecor": "默认外观",
   "hand.pickName": "换名称",
-  "hand.pickModel": "选模型",
-  "hand.allModels": "全部",
   "hand.changeAvatar": "换头像",
   "hand.rename": "改名",
   "hand.pickColor": "选颜色",
