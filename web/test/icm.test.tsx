@@ -110,10 +110,10 @@ describe("ICM static analyzer & formatting", () => {
     expect(tpl.summary).toBe("web/src/ui.tsx");
     expect(tpl.ops[0]).toMatchObject({ op: "read", offset: 10, limit: 40 });
 
-    const cu = analyzeIcm('const r = ir.cu("host@mac", { goal: "open versions page", accept: "done", stop: "err" }); image(r.image)');
+    const cu = analyzeIcm('const r = ir.cu("host@mac", "shot --window 42"); image(r.image)');
     expect(cu.kind).toBe("computer");
-    expect(cu.summary).toBe("host@mac · open versions page");
-    expect(cu.summaryCode).toBe(false);
+    expect(cu.summary).toBe("host@mac · shot --window 42");
+    expect(cu.summaryCode).toBe(true);
 
     const img = analyzeIcm('const im = ir.read("shot.png"); image(ir.img.crop(im, 0, 0, 200, 100))');
     expect(img.kind).toBe("image");
@@ -169,10 +169,10 @@ describe("ICM static analyzer & formatting", () => {
     const longEdit = 'const pad = "' + "x".repeat(450) + '"; ir.edit("/w/a.go", "a", "b\\nc")';
     const brief = briefBlocks([
       { at: "1.0", kind: "tool", id: "c1", name: "mcp__ir__ir_code", input: JSON.stringify({ code: longEdit }), result: { at: "2.0", text: "big output" } },
-      { at: "3.0", kind: "tool", id: "c2", name: "mcp__ir__icu", input: JSON.stringify({ computer: "mac@n", goal: "open tab" }), result: { at: "4.0", text: "ok" } },
+      { at: "3.0", kind: "tool", id: "c2", name: "mcp__ir__icu", input: JSON.stringify({ computer: "mac@n", script: "key mod+t" }), result: { at: "4.0", text: "ok" } },
     ]);
     expect(JSON.parse(brief[0]!.input!)).toMatchObject({ code: longEdit, _diff: { added: 2, taken: 1 } });
-    expect(JSON.parse(brief[1]!.input!)).toEqual({ computer: "mac@n", goal: "open tab" });
+    expect(JSON.parse(brief[1]!.input!)).toEqual({ computer: "mac@n", script: "key mod+t" });
   });
 });
 

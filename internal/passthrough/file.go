@@ -39,18 +39,12 @@ type Request struct {
 	All      bool    `json:"replace_all,omitempty"`
 	Offset   int     `json:"offset,omitempty"`
 	Limit    int     `json:"limit,omitempty"`
-	Computer string            `json:"computer,omitempty"`
-	Script   string            `json:"script,omitempty"`
-	Session  string            `json:"session,omitempty"`
-	NoZones  bool              `json:"no_zones,omitempty"`
-	Force    bool              `json:"force,omitempty"`
-	Window   string            `json:"window,omitempty"`
-	Goal     string            `json:"goal,omitempty"`
-	Accept   string            `json:"accept,omitempty"`
-	Stop     string            `json:"stop,omitempty"`
-	Inputs   map[string]string `json:"inputs,omitempty"`
-	MaxSteps int               `json:"max_steps,omitempty"`
-	Engine   string            `json:"engine,omitempty"`
+	Computer string  `json:"computer,omitempty"`
+	Script   string  `json:"script,omitempty"`
+	Input    string  `json:"input,omitempty"`
+	Session  string  `json:"session,omitempty"`
+	NoZones  bool    `json:"no_zones,omitempty"`
+	Force    bool    `json:"force,omitempty"`
 }
 type Result struct {
 	Content []Block `json:"content,omitempty"`

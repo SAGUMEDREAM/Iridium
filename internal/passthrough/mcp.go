@@ -77,28 +77,20 @@ func tools(workspace bool) []object {
 		}}
 	}
 	icuSpec := object{
-		"name": ToolICU,
-		"description": "Visual computer use ONLY on Link hosts (host@<node>) or a supported local host; Lite Bash connections are NOT supported. " +
-			"Proxy mode (optional, for multi-step UI tasks): pass goal + accept + stop (optional window, inputs, max_steps, engine) to delegate execution to Iridium's globally configured low-cost proxy model (default qwen/qwen4-35b-a3b; optional Jev; details: ir help icu proxy). " +
-			"Direct mode: pass script (one cu command or multi-line script; zones A-F; zoom A..F only when dense). Never steal foreground with activate when occluded; use display up + display move.",
+		"name":        ToolICU,
+		"description": "Visual computer use ONLY on Link hosts (host@<node>) or a supported local host; Lite Bash connections are NOT supported. Pass a cu command or multi-line script. Use windows (or windows --all), shot --window ID and screenshot coordinates. Prefer window input. Never activate an app to work around occlusion.",
 		"inputSchema": object{
 			"type":                 "object",
 			"additionalProperties": false,
 			"properties": object{
-				"computer":  object{"type": "string", "description": "Target host: empty for local host, or host@<linked node>"},
-				"script":    object{"type": "string", "description": "Direct mode: cu command or multi-line script (status, windows, shot, zoom, click, hover, drag, scroll, type, key, wait, sleep, display)"},
-				"session":   object{"type": "string", "description": "Direct mode: ir-cu session name (default \"default\")"},
-				"no_zones":  object{"type": "boolean", "description": "Direct mode: flat numeric marks 1..N instead of A-F zones"},
-				"force":     object{"type": "boolean", "description": "Direct mode: bypass cross-app / mouse-takeover guard"},
-				"goal":      object{"type": "string", "description": "Proxy mode: natural-language task goal for the proxy model"},
-				"accept":    object{"type": "string", "description": "Proxy mode: acceptance boundary to stop and return success"},
-				"stop":      object{"type": "string", "description": "Proxy mode: emergency-stop boundary to abort immediately"},
-				"window":    object{"type": "string", "description": "Proxy mode: window app/title/ID to focus and capture"},
-				"inputs":    object{"type": "object", "additionalProperties": object{"type": "string"}, "description": "Proxy mode: preset text slots (key -> string)"},
-				"max_steps": object{"type": "integer", "description": "Proxy mode: max steps (default 12, cap 30)"},
-				"engine":    object{"type": "string", "description": "Proxy mode: engine override (\"vlm\" or \"jev\")"},
+				"computer": object{"type": "string", "description": "Target host: empty for local host, or host@<linked node>"},
+				"input":    object{"type": "string", "enum": []string{"window", "system"}, "description": "Prefer window (default): virtual pointer, no foreground activation. Choose system only for this call when needed: takes over the physical mouse and keyboard. Verify before retrying a click."},
+				"script":   object{"type": "string", "description": "cu command or multi-line script (status, windows, shot, zoom, click, hover, drag, scroll, type, key, wait, sleep, display)"},
+				"session":  object{"type": "string", "description": "ir-cu session name (default \"default\")"},
+				"no_zones": object{"type": "boolean", "description": "flat numeric marks 1..N instead of A-F zones"},
+				"force":    object{"type": "boolean", "description": "skip visual drift checks"},
 			},
-			"required": []string{"computer"},
+			"required": []string{"computer", "script"},
 		},
 	}
 	return []object{
@@ -199,18 +191,12 @@ type mcpArgs struct {
 	All      bool    `json:"replace_all,omitempty"`
 	Offset   int     `json:"offset,omitempty"`
 	Limit    int     `json:"limit,omitempty"`
-	Computer string            `json:"computer,omitempty"`
-	Script   string            `json:"script,omitempty"`
-	Session  string            `json:"session,omitempty"`
-	NoZones  bool              `json:"no_zones,omitempty"`
-	Force    bool              `json:"force,omitempty"`
-	Window   string            `json:"window,omitempty"`
-	Goal     string            `json:"goal,omitempty"`
-	Accept   string            `json:"accept,omitempty"`
-	Stop     string            `json:"stop,omitempty"`
-	Inputs   map[string]string `json:"inputs,omitempty"`
-	MaxSteps int               `json:"max_steps,omitempty"`
-	Engine   string            `json:"engine,omitempty"`
+	Computer string  `json:"computer,omitempty"`
+	Script   string  `json:"script,omitempty"`
+	Input    string  `json:"input,omitempty"`
+	Session  string  `json:"session,omitempty"`
+	NoZones  bool    `json:"no_zones,omitempty"`
+	Force    bool    `json:"force,omitempty"`
 }
 
 func call(req rpcRequest, run func(Request) (Result, error), only []string) (Result, error) {
@@ -233,15 +219,9 @@ func call(req rpcRequest, run func(Request) (Result, error), only []string) (Res
 		Limit:    a.Limit,
 		Computer: a.Computer,
 		Script:   a.Script,
+		Input:    a.Input,
 		Session:  a.Session,
 		NoZones:  a.NoZones,
 		Force:    a.Force,
-		Window:   a.Window,
-		Goal:     a.Goal,
-		Accept:   a.Accept,
-		Stop:     a.Stop,
-		Inputs:   a.Inputs,
-		MaxSteps: a.MaxSteps,
-		Engine:   a.Engine,
 	})
 }

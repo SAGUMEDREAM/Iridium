@@ -11,3 +11,6 @@ import (
 func NewNativeBackend() (Backend, error) {
 	return nil, fmt.Errorf("native cu backend is macOS-only in this build (current OS: %s)", runtime.GOOS)
 }
+
+// RunPointer is used only by the macOS input backend.
+func RunPointer() {}

@@ -1493,7 +1493,7 @@ function IcmOpRow({ op, cwd, bases }: { op: IcmOp; cwd?: string; bases?: string[
         <div className="flex min-w-0 items-center gap-1.5 text-xs">
           <KindIcon kind="computer" size={13} />
           {op.computer && <span className="shrink-0 font-mono text-ink-2">{op.computer}</span>}
-          {op.goal && <span className="min-w-0 truncate text-ink-2">{op.goal}</span>}
+          {op.system && <span className="font-mono">--input system</span>}
         </div>
         {op.script && (
           <Lead mark="›">

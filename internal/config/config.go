@@ -53,18 +53,6 @@ type Config struct {
 	Update Update `json:"update,omitzero"`
 	// GitHub is the OAuth App people bind their GitHub accounts through.
 	GitHub GitHub `json:"github,omitzero"`
-	// CUProxy configures the fast sub-model executor behind `icu proxy`.
-	// API keys are never stored here; Secret references a name in Iridium's credentials vault.
-	CUProxy CUProxy `json:"cuProxy,omitzero"`
-}
-
-// CUProxy configures the icu proxy sub-model executor (default: vlm + openrouter + qwen/qwen4-35b-a3b).
-type CUProxy struct {
-	Engine   string `json:"engine,omitempty"`   // "vlm" (default) or "jev"
-	Provider string `json:"provider,omitempty"` // "openrouter" (default), "typesafe", "openai", "custom"
-	Model    string `json:"model,omitempty"`    // model slug; empty uses provider/engine default
-	BaseURL  string `json:"baseUrl,omitempty"`  // optional custom API endpoint
-	Secret   string `json:"secret,omitempty"`   // credentials vault secret name; empty auto-detects
 }
 
 type GitHub struct {
@@ -147,7 +135,7 @@ type Update struct {
 // quotaHidden (2026-12-17: no page reads or writes it since dce48054). One is
 // dropped before decoding only once Config has no field by its name, so it is listed ahead of its
 // removal; any other unknown field is still an error.
-var legacy = []string{"pairClosed", "chatDir", "update.manual", "update.every", "push", "enterInTurn", "crashResume", "quotaResume", "pairing", "update.follow", "public.enabled", "quotaHidden"}
+var legacy = []string{"pairClosed", "chatDir", "update.manual", "update.every", "push", "enterInTurn", "crashResume", "quotaResume", "pairing", "update.follow", "public.enabled", "quotaHidden", "cuProxy"}
 
 // Source is where to look for new versions, "" for nowhere.
 func (u Update) Source(fallback string) string {

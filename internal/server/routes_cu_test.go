@@ -55,7 +55,6 @@ func (b cuScreen) Displays() ([]cu.Display, error) {
 }
 
 func (b cuScreen) Capture(context.Context, cu.Display) (image.Image, error) { return b.img, nil }
-func (b cuScreen) CursorPos() (cu.FloatPoint, error)                        { return cu.FloatPoint{}, nil }
 
 func cuDisplay(img *image.RGBA) func(*Server, config.Config, string) {
 	return func(s *Server, _ config.Config, _ string) {

@@ -120,7 +120,7 @@ function briefInputClient(b: Block): string | undefined {
   copy(240, "file_path", "notebook_path", "path");
   copy(400, "command", "cmd");
   if (kindOf(b.name) === "code") copy(1000, "code");
-  if (kindOf(b.name) === "computer") copy(240, "computer", "script", "goal");
+  if (kindOf(b.name) === "computer") copy(240, "computer", "script", "input");
   if (i.run_in_background === true) out.run_in_background = true;
   copy(200, "pattern", "query", "url");
   copy(160, "description", "prompt", "subject", "plan");

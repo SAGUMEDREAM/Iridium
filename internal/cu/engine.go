@@ -8,6 +8,7 @@ import (
 	"math"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,16 +16,19 @@ import (
 )
 
 const (
+	WindowInput = "window"
+	SystemInput = "system"
+
 	DefaultLimit    = 0 // 0 = unlimited marks; only cap when caller explicitly sets --limit.
 	DefaultMaxWidth = 1600
 	DefaultQuality  = 88
 
-	takeoverThresholdPt  = 45.0 // Abort if human moved real mouse >45pt.
 	globalTurbulenceDiff = 0.35 // Fallback screen-switch threshold when backend lacks window z-order.
 )
 
 // Options configures one Engine instance.
 type Options struct {
+	Input      string         // One call only. Empty selects window-directed input.
 	Memory     *MemorySession // Keep frames here. SessionDir is then only for virtual display metadata.
 	SessionDir string
 	Format     string // "auto", "webp", "jpg", "png"
@@ -34,7 +38,7 @@ type Options struct {
 	KeepRaw    bool // Also save unmarked raw image (default false: marked image only).
 	NoZones    bool // Disable 6-zone (A-F) color partitioning; use plain numeric marks 1..N.
 	NoOverlay  bool // Skip drawing cursor/last-action markers (uimark boxes still drawn).
-	Force      bool // Bypass automatic pre-action turbulence / mouse-takeover interception.
+	Force      bool // Skip visual drift checks, never change the input destination.
 }
 
 // MemorySession holds only the current full-resolution capture and the coordinates
@@ -93,7 +97,9 @@ func (e *Engine) FlushLastFrame() (string, error) {
 		return "", nil
 	}
 	st := e.lastState
-	prev := &FrameState{Seq: st.Seq - 1}
+	prior := *st
+	prior.Seq--
+	prev := &prior
 	res, err := e.commitFrame(st.Display, st.Window, st.Background, e.lastFullImg, st.CropPx.toImage(), st.ZoomZone, prev, st.LastAction, "", nil, "flushed", false, "", 0)
 	return res.Marked, err
 }
@@ -112,6 +118,13 @@ func (e *Engine) loadFullImage(path string) (image.Image, error) {
 
 // NewEngine creates an Engine with normalized defaults.
 func NewEngine(b Backend, opts Options) (*Engine, error) {
+	switch opts.Input {
+	case "":
+		opts.Input = WindowInput
+	case WindowInput, SystemInput:
+	default:
+		return nil, fmt.Errorf("invalid input %q (use window or system)", opts.Input)
+	}
 	if opts.Limit < 0 {
 		opts.Limit = 0
 	}
@@ -152,16 +165,13 @@ func (e *Engine) Status() (StatusResult, error) {
 	if err != nil {
 		return StatusResult{}, err
 	}
-	var cursor *FloatPoint
-	if p, err := e.backend.CursorPos(); err == nil {
-		cursor = &p
-	}
+	st, _ := e.loadState()
 	return StatusResult{
 		OS:          runtime.GOOS,
 		Arch:        runtime.GOARCH,
 		Permissions: e.backend.Permissions(),
 		Displays:    displays,
-		Cursor:      cursor,
+		Cursor:      e.pointer(st),
 		WebPEncoder: FindWebPEncoder(),
 		SessionDir:  e.opts.SessionDir,
 	}, nil
@@ -174,6 +184,29 @@ func (e *Engine) Windows() ([]Window, error) {
 		return nil, fmt.Errorf("background window mode is not supported on %s", runtime.GOOS)
 	}
 	return wb.Windows()
+}
+
+// AllWindows includes offscreen windows for discovery by ID. Screen hit
+// testing always uses Windows, which preserves on-screen stacking order.
+func (e *Engine) AllWindows() ([]Window, error) {
+	if wb, ok := e.backend.(interface{ AllWindows() ([]Window, error) }); ok {
+		return wb.AllWindows()
+	}
+	return e.Windows()
+}
+
+func (e *Engine) findWindow(query string) (Window, error) {
+	var wins []Window
+	var err error
+	if _, numErr := strconv.ParseUint(strings.TrimSpace(query), 10, 32); numErr == nil {
+		wins, err = e.AllWindows()
+	} else {
+		wins, err = e.Windows()
+	}
+	if err != nil {
+		return Window{}, err
+	}
+	return resolveWindowQuery(wins, query)
 }
 
 // DisplayUp starts (or returns) the session's isolated virtual display.
@@ -248,11 +281,7 @@ func (e *Engine) DisplayMove(query string) (Window, error) {
 	if !vd.Active || vd.Display == nil {
 		return Window{}, fmt.Errorf("no active virtual display; run `ir cu display up` first")
 	}
-	wins, err := wb.Windows()
-	if err != nil {
-		return Window{}, err
-	}
-	win, err := resolveWindowQuery(wins, query)
+	win, err := e.findWindow(query)
 	if err != nil {
 		return Window{}, err
 	}
@@ -299,11 +328,7 @@ func (e *Engine) DisplayPull(query string) (Window, error) {
 	if !ok {
 		return Window{}, fmt.Errorf("window listing is not supported on %s", runtime.GOOS)
 	}
-	wins, err := wb.Windows()
-	if err != nil {
-		return Window{}, err
-	}
-	win, err := resolveWindowQuery(wins, query)
+	win, err := e.findWindow(query)
 	if err != nil {
 		return Window{}, err
 	}
@@ -327,8 +352,6 @@ func (e *Engine) moveWindowAndWait(vb VirtualDisplayBackend, wb WindowBackend, w
 		return Window{}, err
 	}
 	deadline := time.Now().Add(600 * time.Millisecond)
-	latest := win
-	latest.OriginX, latest.OriginY, latest.LogicalW, latest.LogicalH = tx, ty, tw, th
 	for time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 		wins, err := wb.Windows()
@@ -336,8 +359,7 @@ func (e *Engine) moveWindowAndWait(vb VirtualDisplayBackend, wb WindowBackend, w
 			continue
 		}
 		for _, w := range wins {
-			if w.ID == win.ID {
-				latest = w
+			if w.ID == win.ID && w.PID == win.PID {
 				if math.Abs(w.OriginX-tx) <= 40 && math.Abs(w.OriginY-ty) <= 60 {
 					return w, nil
 				}
@@ -345,7 +367,7 @@ func (e *Engine) moveWindowAndWait(vb VirtualDisplayBackend, wb WindowBackend, w
 			}
 		}
 	}
-	return latest, nil
+	return Window{}, fmt.Errorf("window %d did not reach the requested display; check windows --all", win.ID)
 }
 
 func windowOnDisplay(w Window, d Display) bool {
@@ -390,11 +412,7 @@ func (e *Engine) ShotWindow(ctx context.Context, query string) (StepResult, erro
 	if !ok {
 		return StepResult{}, fmt.Errorf("background window mode is not supported on %s", runtime.GOOS)
 	}
-	wins, err := wb.Windows()
-	if err != nil {
-		return StepResult{}, err
-	}
-	win, err := resolveWindowQuery(wins, query)
+	win, err := e.findWindow(query)
 	if err != nil {
 		return StepResult{}, err
 	}
@@ -437,11 +455,7 @@ func (e *Engine) Zoom(target string, size int) (StepResult, error) {
 		return e.commitFrame(st.Display, st.Window, st.Background, fullImg, r, z.Name, st, act, "", nil, "zoom", false, "", time.Since(start).Milliseconds())
 	}
 
-	var cur *FloatPoint
-	if p, err := e.backend.CursorPos(); err == nil {
-		cur = &p
-	}
-	res, err := ResolveTarget(st, target, cur)
+	res, err := ResolveTarget(st, target, e.pointer(st))
 	if err != nil {
 		return StepResult{}, err
 	}
@@ -475,11 +489,7 @@ func (e *Engine) Resolve(target string) (ResolveResult, error) {
 	if err != nil {
 		return ResolveResult{}, err
 	}
-	var cur *FloatPoint
-	if p, err := e.backend.CursorPos(); err == nil {
-		cur = &p
-	}
-	res, err := ResolveTarget(st, target, cur)
+	res, err := ResolveTarget(st, target, e.pointer(st))
 	if err != nil {
 		return ResolveResult{}, err
 	}
@@ -496,8 +506,66 @@ func (e *Engine) Resolve(target string) (ResolveResult, error) {
 	}, nil
 }
 
-// Click moves/targets and clicks (left/right/middle, single or double), waits, and captures.
-// Automatically tracks scrolled targets via pixel matching and intercepts cross-app accidents.
+// inputFor resolves a full-screen target against the same window in the
+// screenshot and the live window list. A bound window can be covered: its
+// screenshot and input are both addressed directly to its owner.
+func (e *Engine) inputFor(st *FrameState, win *Window, point *FloatPoint) (Input, error) {
+	if e.opts.Input == SystemInput {
+		if st == nil {
+			return nil, fmt.Errorf("take a screenshot before system input")
+		}
+		var w Window
+		if win != nil {
+			w = *win
+		}
+		return e.backend.Input(w, SystemInput, false)
+	}
+	if win != nil {
+		return e.backend.Input(*win, WindowInput, !e.opts.NoOverlay)
+	}
+	wb, ok := e.backend.(WindowBackend)
+	if !ok {
+		return e.backend.Input(Window{}, WindowInput, false)
+	}
+	if st == nil {
+		return nil, fmt.Errorf("take a screenshot before sending input")
+	}
+	if point == nil {
+		point = st.CursorScr
+		if point == nil {
+			return nil, fmt.Errorf("use shot --window ID or click a target first")
+		}
+	}
+	old := topWindowAt(st.WindowsSnap, *point)
+	live, err := wb.Windows()
+	if err != nil {
+		return nil, err
+	}
+	now := topWindowAt(live, *point)
+	if old == nil || now == nil || !sameFrame(*old, *now) {
+		return nil, fmt.Errorf("no stable window at target; take a fresh shot --window ID")
+	}
+	return e.backend.Input(*now, WindowInput, !e.opts.NoOverlay)
+}
+
+func sameFrame(a, b Window) bool {
+	return a.ID == b.ID && a.PID == b.PID && a.OriginX == b.OriginX && a.OriginY == b.OriginY && a.LogicalW == b.LogicalW && a.LogicalH == b.LogicalH
+}
+
+func (e *Engine) pointer(st *FrameState) *FloatPoint {
+	if e.opts.Input == SystemInput {
+		if p, ok := e.backend.(interface{ SystemPointer() *FloatPoint }); ok {
+			return p.SystemPointer()
+		}
+		return nil
+	}
+	if st == nil {
+		return nil
+	}
+	return st.CursorScr
+}
+
+// Click sends a move and one or two button pairs to a single window.
 func (e *Engine) Click(ctx context.Context, target string, btn Button, double bool, wait WaitSpec) (StepResult, error) {
 	st, res, disp, win, baseImg, baseThumb, track, intercepted, err := e.prepareTargetAction(ctx, target, true, true)
 	if err != nil {
@@ -506,147 +574,41 @@ func (e *Engine) Click(ctx context.Context, target string, btn Button, double bo
 	if intercepted != nil {
 		return *intercepted, nil
 	}
-	if err := e.checkWindowClickAllowed(st, win, &disp); err != nil {
+	in, err := e.inputFor(st, win, &res.Screen)
+	if err != nil {
 		return StepResult{}, err
 	}
-	op := "click"
+	op, count := "click", 1
 	if double {
-		op = "double_click"
+		op, count = "double_click", 2
 	} else if btn == ButtonRight {
 		op = "right_click"
 	} else if btn == ButtonMiddle {
 		op = "middle_click"
 	}
 	act := buildTargetAction(op, target, res, track)
-
-	restore := e.enterVirtualDisplayContext(disp, win, &res.Screen, true)
-	if disp.Main && win != nil {
-		e.ensureWindowFrontmost(ctx, win)
-	}
-	bg := st != nil && st.Background && win != nil
-	if userMoved, err := e.moveHuman(ctx, res.Screen, disp.Main && !bg); err != nil {
-		restore()
-		return StepResult{}, err
-	} else if userMoved {
-		restore()
-		img, capErr := e.captureActive(ctx, disp, win, bg)
-		if capErr != nil {
-			return StepResult{}, capErr
-		}
-		changed := true
-		return e.commitFrame(disp, win, bg, img, image.Rectangle{}, "", st, nil, "", &changed, "intercepted", true, "user_moved_mouse", 0)
-	}
-	if err := e.singleClick(ctx, res.Screen, btn, 1); err != nil {
-		restore()
+	if err = in.Move(res.Screen); err != nil {
 		return StepResult{}, err
 	}
-	if double {
-		if err := sleepCtx(ctx, 60*time.Millisecond); err != nil {
-			restore()
+	for i := 1; i <= count; i++ {
+		if err = sleepCtx(ctx, 35*time.Millisecond); err != nil {
 			return StepResult{}, err
 		}
-		if err := e.singleClick(ctx, res.Screen, btn, 2); err != nil {
-			restore()
+		if err = in.MouseButton(res.Screen, btn, true, i); err != nil {
 			return StepResult{}, err
 		}
+		waitErr := sleepCtx(ctx, 55*time.Millisecond)
+		if err = in.MouseButton(res.Screen, btn, false, i); err != nil {
+			return StepResult{}, err
+		}
+		if waitErr != nil {
+			return StepResult{}, waitErr
+		}
 	}
-	if !disp.Main {
-		_ = sleepCtx(ctx, 80*time.Millisecond)
-	}
-	restore()
-	method := "hid_mouse"
-	if !disp.Main {
-		method = "vdisplay_mouse"
-	}
-	roiPt := res.PixelPt
-	baseROI := ROIThumbnail(baseImg, &roiPt)
-	return e.waitAndCommit(ctx, disp, win, bg, st, baseThumb, baseROI, &roiPt, act, method, wait, false, "")
+	roi := ROIThumbnail(baseImg, &res.PixelPt)
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, roi, &res.PixelPt, act, e.opts.Input+"_mouse", wait, false, "")
 }
 
-// moveHuman moves the cursor along a fast 5-step ease-out quadratic Bezier curve (~60ms total)
-// with a subtle natural arc so game engines and web hover states register naturally while
-// aborting immediately if a human grabs the physical mouse mid-glide.
-func (e *Engine) moveHuman(ctx context.Context, dst FloatPoint, checkTakeover bool) (bool, error) {
-	from, err := e.backend.CursorPos()
-	if err != nil || dist(from, dst) < 8 {
-		if err := e.backend.Move(dst); err != nil {
-			return false, err
-		}
-		return false, sleepCtx(ctx, 35*time.Millisecond)
-	}
-	dx := dst.X - from.X
-	dy := dst.Y - from.Y
-	d := math.Hypot(dx, dy)
-	// Subtle perpendicular arc (3..16pt) for human-like curvature.
-	arc := math.Min(16, math.Max(3, d*0.035))
-	if (int(dst.X)+int(dst.Y))%2 == 0 {
-		arc = -arc
-	}
-	ctrl := FloatPoint{
-		X: (from.X+dst.X)/2 - (dy/d)*arc,
-		Y: (from.Y+dst.Y)/2 + (dx/d)*arc,
-	}
-	const steps = 5
-	expected := from
-	for i := 1; i <= steps; i++ {
-		if checkTakeover && !e.opts.Force && i > 1 {
-			if cur, err := e.backend.CursorPos(); err == nil && dist(cur, expected) > takeoverThresholdPt {
-				return true, nil
-			}
-		}
-		u := float64(i) / float64(steps)
-		// Ease-out cubic: brisk travel, gentle deceleration into the button.
-		t := 1 - (1-u)*(1-u)*(1-u)
-		omt := 1 - t
-		pt := FloatPoint{
-			X: omt*omt*from.X + 2*omt*t*ctrl.X + t*t*dst.X,
-			Y: omt*omt*from.Y + 2*omt*t*ctrl.Y + t*t*dst.Y,
-		}
-		if i == steps {
-			pt = dst
-		}
-		if err := e.backend.Move(pt); err != nil {
-			return false, err
-		}
-		expected = pt
-		delay := 12 * time.Millisecond
-		if i == steps {
-			delay = 35 * time.Millisecond
-		}
-		if err := sleepCtx(ctx, delay); err != nil {
-			return false, err
-		}
-	}
-	return false, nil
-}
-
-func (e *Engine) singleClick(ctx context.Context, pt FloatPoint, btn Button, clickState int) error {
-	if err := e.backend.MouseButton(pt, btn, true, clickState); err != nil {
-		return err
-	}
-	if err := sleepCtx(ctx, 55*time.Millisecond); err != nil {
-		_ = e.backend.MouseButton(pt, btn, false, clickState)
-		return err
-	}
-	return e.backend.MouseButton(pt, btn, false, clickState)
-}
-
-func (e *Engine) ensureWindowFrontmost(ctx context.Context, win *Window) {
-	if win == nil || win.PID <= 0 {
-		return
-	}
-	vb, ok := e.backend.(VirtualDisplayBackend)
-	if !ok {
-		return
-	}
-	if vb.FrontmostPID() != win.PID {
-		_ = vb.ActivatePID(win.PID)
-		_ = sleepCtx(ctx, 70*time.Millisecond)
-	}
-}
-
-// Hover moves to target and waits for hover effects/tooltips without stealing focus or
-// triggering pre-action interception (still retargets visually if the target scrolled).
 func (e *Engine) Hover(ctx context.Context, target string, wait WaitSpec) (StepResult, error) {
 	st, res, disp, win, baseImg, baseThumb, track, intercepted, err := e.prepareTargetAction(ctx, target, false, true)
 	if err != nil {
@@ -655,21 +617,19 @@ func (e *Engine) Hover(ctx context.Context, target string, wait WaitSpec) (StepR
 	if intercepted != nil {
 		return *intercepted, nil
 	}
-	act := buildTargetAction("hover", target, res, track)
-	restore := e.enterVirtualDisplayContext(disp, win, nil, false)
-	if _, err := e.moveHuman(ctx, res.Screen, false); err != nil {
-		restore()
+	in, err := e.inputFor(st, win, &res.Screen)
+	if err != nil {
 		return StepResult{}, err
 	}
-	// Keep cursor on hover target until tooltip screenshot is captured, then restore on virtual display.
-	roiPt := res.PixelPt
-	baseROI := ROIThumbnail(baseImg, &roiPt)
-	out, err := e.waitAndCommit(ctx, disp, win, st != nil && st.Background && win != nil, st, baseThumb, baseROI, &roiPt, act, "hid_mouse", wait, false, "")
-	restore()
-	return out, err
+	if err = in.Move(res.Screen); err != nil {
+		return StepResult{}, err
+	}
+	act := buildTargetAction("hover", target, res, track)
+	roi := ROIThumbnail(baseImg, &res.PixelPt)
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, roi, &res.PixelPt, act, e.opts.Input+"_mouse", wait, false, "")
 }
 
-// Drag smoothly drags from targetA to targetB with linear interpolation and human takeover detection.
+// Drag releases in the same window even when cancellation interrupts a gesture.
 func (e *Engine) Drag(ctx context.Context, targetA, targetB string, wait WaitSpec) (StepResult, error) {
 	st, from, disp, win, _, baseThumb, track, intercepted, err := e.prepareTargetAction(ctx, targetA, true, true)
 	if err != nil {
@@ -678,94 +638,43 @@ func (e *Engine) Drag(ctx context.Context, targetA, targetB string, wait WaitSpe
 	if intercepted != nil {
 		return *intercepted, nil
 	}
-	if err := e.checkWindowClickAllowed(st, win, &disp); err != nil {
+	to, err := ResolveTarget(st, targetB, e.pointer(st))
+	if err != nil {
 		return StepResult{}, err
 	}
-	var cur *FloatPoint
-	if p, err := e.backend.CursorPos(); err == nil {
-		cur = &p
-	}
-	to, err := ResolveTarget(st, targetB, cur)
+	in, err := e.inputFor(st, win, &from.Screen)
 	if err != nil {
+		return StepResult{}, err
+	}
+	if err := in.Move(from.Screen); err != nil {
+		return StepResult{}, err
+	}
+	if err := in.MouseButton(from.Screen, ButtonLeft, true, 1); err != nil {
+		return StepResult{}, err
+	}
+	last := from.Screen
+	const steps = 12
+	for i := 1; i <= steps; i++ {
+		if err := sleepCtx(ctx, 12*time.Millisecond); err != nil {
+			_ = in.MouseButton(last, ButtonLeft, false, 1)
+			return StepResult{}, err
+		}
+		t := float64(i) / steps
+		pt := FloatPoint{X: from.Screen.X + (to.Screen.X-from.Screen.X)*t, Y: from.Screen.Y + (to.Screen.Y-from.Screen.Y)*t}
+		if err := in.DragMove(pt, ButtonLeft); err != nil {
+			_ = in.MouseButton(last, ButtonLeft, false, 1)
+			return StepResult{}, err
+		}
+		last = pt
+	}
+	if err := in.MouseButton(last, ButtonLeft, false, 1); err != nil {
 		return StepResult{}, err
 	}
 	act := buildTargetAction("drag", targetA, to, track)
 	act.Target2 = targetB
-
-	restore := e.enterVirtualDisplayContext(disp, win, &from.Screen, true)
-	if disp.Main && win != nil {
-		e.ensureWindowFrontmost(ctx, win)
-	}
-	if err := e.backend.Move(from.Screen); err != nil {
-		restore()
-		return StepResult{}, err
-	}
-	if err := sleepCtx(ctx, 45*time.Millisecond); err != nil {
-		restore()
-		return StepResult{}, err
-	}
-	if err := e.backend.MouseButton(from.Screen, ButtonLeft, true, 1); err != nil {
-		restore()
-		return StepResult{}, err
-	}
-	if err := sleepCtx(ctx, 45*time.Millisecond); err != nil {
-		_ = e.backend.MouseButton(from.Screen, ButtonLeft, false, 1)
-		restore()
-		return StepResult{}, err
-	}
-
-	const steps = 12
-	expected := from.Screen
-	interrupted := false
-	intReason := ""
-	for i := 1; i <= steps; i++ {
-		if !e.opts.Force {
-			if curPos, err := e.backend.CursorPos(); err == nil {
-				if dist(curPos, expected) > takeoverThresholdPt {
-					interrupted = true
-					intReason = "user_moved_mouse"
-					_ = e.backend.MouseButton(curPos, ButtonLeft, false, 1)
-					break
-				}
-			}
-		}
-		t := float64(i) / float64(steps)
-		pt := FloatPoint{
-			X: from.Screen.X + (to.Screen.X-from.Screen.X)*t,
-			Y: from.Screen.Y + (to.Screen.Y-from.Screen.Y)*t,
-		}
-		if err := e.backend.DragMove(pt, ButtonLeft); err != nil {
-			_ = e.backend.MouseButton(pt, ButtonLeft, false, 1)
-			restore()
-			return StepResult{}, err
-		}
-		expected = pt
-		if err := sleepCtx(ctx, 12*time.Millisecond); err != nil {
-			_ = e.backend.MouseButton(pt, ButtonLeft, false, 1)
-			restore()
-			return StepResult{}, err
-		}
-	}
-	if !interrupted {
-		_ = sleepCtx(ctx, 40*time.Millisecond)
-		if err := e.backend.MouseButton(to.Screen, ButtonLeft, false, 1); err != nil {
-			restore()
-			return StepResult{}, err
-		}
-	}
-	if !disp.Main {
-		_ = sleepCtx(ctx, 80*time.Millisecond)
-	}
-	restore()
-	method := "hid_mouse"
-	if !disp.Main {
-		method = "vdisplay_mouse"
-	}
-	bg := st != nil && st.Background && win != nil
-	return e.waitAndCommit(ctx, disp, win, bg, st, baseThumb, nil, nil, act, method, wait, interrupted, intReason)
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, e.opts.Input+"_mouse", wait, false, "")
 }
 
-// Scroll moves the pointer to target and pulses scroll ticks smoothly.
 func (e *Engine) Scroll(ctx context.Context, target string, dx, dy int, wait WaitSpec) (StepResult, error) {
 	if dx == 0 && dy == 0 {
 		return StepResult{}, fmt.Errorf("at least one of --dx or --dy must be non-zero")
@@ -777,61 +686,20 @@ func (e *Engine) Scroll(ctx context.Context, target string, dx, dy int, wait Wai
 	if intercepted != nil {
 		return *intercepted, nil
 	}
-	// On the main display, HID scroll events always hit the topmost window under res.Screen.
-	// If the bound target window is covered by another window (e.g. Iridium or another tab window),
-	// intercept instead of silently scrolling the covering window or tempting callers to steal focus.
-	bg := st != nil && st.Background && win != nil
-	if disp.Main && win != nil && !e.opts.Force {
-		if wb, ok := e.backend.(WindowBackend); ok {
-			if liveWins, werr := wb.Windows(); werr == nil && len(liveWins) > 0 {
-				if top := topWindowAt(liveWins, res.Screen); top != nil && top.ID != win.ID {
-					img, capErr := e.captureActive(ctx, disp, win, bg)
-					if capErr != nil {
-						return StepResult{}, capErr
-					}
-					changed := false
-					reason := fmt.Sprintf("window_occluded_by:%s(id=%d); do not steal foreground with activate — use virtual display (display up + display move) or scroll when unobstructed", top.App, top.ID)
-					return e.commitFrame(disp, win, bg, img, image.Rectangle{}, "", st, nil, "", &changed, "intercepted", true, reason, 0)
-				}
-			}
-		}
-	}
-	act := &ActionRecord{Op: "scroll", Target: target, OutPt: &res.OutPt, Screen: res.Screen}
-	restore := e.enterVirtualDisplayContext(disp, win, nil, false)
-	if err := e.backend.Move(res.Screen); err != nil {
-		restore()
+	in, err := e.inputFor(st, win, &res.Screen)
+	if err != nil {
 		return StepResult{}, err
 	}
-	if err := sleepCtx(ctx, 30*time.Millisecond); err != nil {
-		restore()
+	if err = in.Move(res.Screen); err != nil {
 		return StepResult{}, err
 	}
-	remX, remY := dx, dy
-	for remX != 0 || remY != 0 {
-		sx := clampStep(remX, 2)
-		sy := clampStep(remY, 2)
-		if err := e.backend.Scroll(res.Screen, sx, sy); err != nil {
-			restore()
-			return StepResult{}, err
-		}
-		remX -= sx
-		remY -= sy
-		if remX != 0 || remY != 0 {
-			if err := sleepCtx(ctx, 25*time.Millisecond); err != nil {
-				restore()
-				return StepResult{}, err
-			}
-		}
+	if err = in.Scroll(res.Screen, dx, dy); err != nil {
+		return StepResult{}, err
 	}
-	restore()
-	method := "hid_scroll"
-	if !disp.Main {
-		method = "vdisplay_scroll"
-	}
-	return e.waitAndCommit(ctx, disp, win, st != nil && st.Background && win != nil, st, baseThumb, nil, nil, act, method, wait, false, "")
+	act := buildTargetAction("scroll", target, res, nil)
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, e.opts.Input+"_scroll", wait, false, "")
 }
 
-// Pinch moves to target and sends in-app zoom steps (Cmd +/- or Ctrl+wheel).
 func (e *Engine) Pinch(ctx context.Context, target string, delta int, wait WaitSpec) (StepResult, error) {
 	if delta == 0 {
 		return StepResult{}, fmt.Errorf("--delta must be non-zero")
@@ -843,60 +711,33 @@ func (e *Engine) Pinch(ctx context.Context, target string, delta int, wait WaitS
 	if intercepted != nil {
 		return *intercepted, nil
 	}
-	act := &ActionRecord{Op: "pinch", Target: target, OutPt: &res.OutPt, Screen: res.Screen}
-	restore := e.enterVirtualDisplayContext(disp, win, &res.Screen, true)
-	if err := e.backend.Move(res.Screen); err != nil {
-		restore()
-		return StepResult{}, err
-	}
-	if err := sleepCtx(ctx, 30*time.Millisecond); err != nil {
-		restore()
-		return StepResult{}, err
-	}
-	if err := e.backend.PinchZoom(res.Screen, delta); err != nil {
-		restore()
-		return StepResult{}, err
-	}
-	restore()
-	return e.waitAndCommit(ctx, disp, win, st != nil && st.Background && win != nil, st, baseThumb, nil, nil, act, "hid_pinch", wait, false, "")
-}
-
-// Type injects text (Unicode/paste), temporarily activating the top window on a virtual display
-// and restoring the user's main-display focus immediately afterward.
-func (e *Engine) Type(ctx context.Context, text string, paste bool, wait WaitSpec) (StepResult, error) {
-	st, disp, win, baseThumb, intercepted, err := e.prepareScreenAction(ctx, true)
+	in, err := e.inputFor(st, win, &res.Screen)
 	if err != nil {
 		return StepResult{}, err
 	}
-	if intercepted != nil {
-		return *intercepted, nil
-	}
-	if err := e.checkWindowClickAllowed(st, win, &disp); err != nil {
+	if err = in.Move(res.Screen); err != nil {
 		return StepResult{}, err
 	}
-	act := &ActionRecord{Op: "type", Text: text}
-	restore := e.enterVirtualDisplayContext(disp, win, nil, true)
-	if disp.Main && win != nil {
-		e.ensureWindowFrontmost(ctx, win)
-	}
-	if err := e.backend.TypeText(text, paste); err != nil {
-		restore()
+	if err = in.PinchZoom(res.Screen, delta); err != nil {
 		return StepResult{}, err
 	}
-	restore()
-	method := "hid_type"
-	if !disp.Main {
-		method = "vdisplay_type"
-	}
-	return e.waitAndCommit(ctx, disp, win, st != nil && st.Background && win != nil, st, baseThumb, nil, nil, act, method, wait, false, "")
+	act := buildTargetAction("pinch", target, res, nil)
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, e.opts.Input+"_pinch", wait, false, "")
 }
 
-// Key presses a key combination such as "mod+l", "cmd+shift+p", or "enter".
+func (e *Engine) Type(ctx context.Context, text string, paste bool, wait WaitSpec) (StepResult, error) {
+	return e.keyboard(ctx, &ActionRecord{Op: "type", Text: text}, wait, func(in Input) error { return in.TypeText(text, paste) })
+}
+
 func (e *Engine) Key(ctx context.Context, combo string, wait WaitSpec) (StepResult, error) {
 	mods, key, err := ParseKeyCombo(combo)
 	if err != nil {
 		return StepResult{}, err
 	}
+	return e.keyboard(ctx, &ActionRecord{Op: "key", Key: combo}, wait, func(in Input) error { return in.PressKey(mods, key) })
+}
+
+func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, wait WaitSpec, send func(Input) error) (StepResult, error) {
 	st, disp, win, baseThumb, intercepted, err := e.prepareScreenAction(ctx, true)
 	if err != nil {
 		return StepResult{}, err
@@ -904,24 +745,14 @@ func (e *Engine) Key(ctx context.Context, combo string, wait WaitSpec) (StepResu
 	if intercepted != nil {
 		return *intercepted, nil
 	}
-	if err := e.checkWindowClickAllowed(st, win, &disp); err != nil {
+	in, err := e.inputFor(st, win, nil)
+	if err != nil {
 		return StepResult{}, err
 	}
-	act := &ActionRecord{Op: "key", Key: combo}
-	restore := e.enterVirtualDisplayContext(disp, win, nil, true)
-	if disp.Main && win != nil {
-		e.ensureWindowFrontmost(ctx, win)
-	}
-	if err := e.backend.PressKey(mods, key); err != nil {
-		restore()
+	if err = send(in); err != nil {
 		return StepResult{}, err
 	}
-	restore()
-	method := "hid_key"
-	if !disp.Main {
-		method = "vdisplay_key"
-	}
-	return e.waitAndCommit(ctx, disp, win, st != nil && st.Background && win != nil, st, baseThumb, nil, nil, act, method, wait, false, "")
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, e.opts.Input+"_"+act.Op, wait, false, "")
 }
 
 // Wait observes the screen without injecting input until change+settle or fixed duration.
@@ -966,20 +797,17 @@ func (e *Engine) prepareTargetAction(ctx context.Context, target string, checkGu
 		return nil, ResolvedTarget{}, Display{}, nil, nil, nil, nil, nil, err
 	}
 	if st != nil && win != nil {
-		cp := *win
-		st.Window = &cp
+		copyState := *st
+		copyState.CursorScr = st.cursorFor(disp, win)
+		copyState.Window = win
+		st = &copyState
 	}
-
-	var cur *FloatPoint
-	if p, err := e.backend.CursorPos(); err == nil {
-		cur = &p
-	}
-	res, err := ResolveTarget(st, target, cur)
+	res, err := ResolveTarget(st, target, e.pointer(st))
 	if err != nil {
 		return nil, ResolvedTarget{}, Display{}, nil, nil, nil, nil, nil, err
 	}
 
-	baseImg, baseThumb, intercepted, err := e.runPreActionGuard(ctx, disp, win, st, cur, &res.Screen, checkGuard)
+	baseImg, baseThumb, intercepted, err := e.runPreActionGuard(ctx, disp, win, st, &res.Screen, checkGuard)
 	if err != nil {
 		return nil, ResolvedTarget{}, Display{}, nil, nil, nil, nil, nil, err
 	}
@@ -1020,45 +848,51 @@ func (e *Engine) prepareScreenAction(ctx context.Context, checkGuard bool) (*Fra
 	if err != nil {
 		return nil, Display{}, nil, nil, nil, err
 	}
-	var cur *FloatPoint
-	if p, err := e.backend.CursorPos(); err == nil {
-		cur = &p
-	}
-	_, baseThumb, intercepted, err := e.runPreActionGuard(ctx, disp, win, st, cur, nil, checkGuard)
+	_, baseThumb, intercepted, err := e.runPreActionGuard(ctx, disp, win, st, nil, checkGuard)
 	if err != nil {
 		return nil, Display{}, nil, nil, nil, err
 	}
 	return st, disp, win, baseThumb, intercepted, nil
 }
 
-// runPreActionGuard automatically intercepts cross-app accidents without false-blocking
-// live in-app updates:
-//  1. Human moved the real mouse (>45pt) on the main display -> user_moved_mouse.
-//  2. The top-most window/PID covering targetScreen changed since the last shot (another app
-//     popped up or focus switched away) -> app_changed_before_action.
-//     Same-app clicks are allowed even if the app is streaming/animating internally.
-func (e *Engine) runPreActionGuard(ctx context.Context, disp Display, win *Window, st *FrameState, cur *FloatPoint, targetScreen *FloatPoint, checkGuard bool) (image.Image, []byte, *StepResult, error) {
+// An unbound display capture can change owners before a click.
+func (e *Engine) runPreActionGuard(ctx context.Context, disp Display, win *Window, st *FrameState, targetScreen *FloatPoint, checkGuard bool) (image.Image, []byte, *StepResult, error) {
 	bg := st != nil && st.Background && win != nil
 
-	// 1. Human mouse takeover check (main display foreground mode only, after at least one previous action).
-	if checkGuard && !e.opts.Force && !bg && disp.Main && st != nil && st.CursorScr != nil && st.LastAction != nil && cur != nil {
-		if dist(*cur, *st.CursorScr) > takeoverThresholdPt {
+	// A system action uses the real pointer. Never click through a covering
+	// window or override a person who took the pointer back mid-script.
+	if e.opts.Input == SystemInput {
+		var reason string
+		if win != nil && targetScreen != nil {
+			wins, err := e.Windows()
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			top := topWindowAt(wins, *targetScreen)
+			if top == nil || !sameFrame(*top, *win) {
+				reason = "window_occluded; use window input"
+				if top != nil {
+					reason = fmt.Sprintf("window_occluded_by:%s(id=%d); use window input", top.App, top.ID)
+				}
+			}
+		}
+		if st != nil && st.SystemCursor != nil && !e.opts.Force && (targetScreen != nil || checkGuard) {
+			if cur := e.pointer(st); cur != nil && math.Hypot(cur.X-st.SystemCursor.X, cur.Y-st.SystemCursor.Y) > 45 {
+				reason = "user_moved_mouse"
+			}
+		}
+		if reason != "" {
 			img, err := e.captureActive(ctx, disp, win, bg)
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			changed := true
-			res, err := e.commitFrame(disp, win, bg, img, image.Rectangle{}, "", st, nil, "", &changed, "intercepted", true, "user_moved_mouse", 0)
-			if err != nil {
-				return nil, nil, nil, err
-			}
-			return nil, nil, &res, nil
+			changed := false
+			ic, err := e.commitFrame(disp, win, bg, img, image.Rectangle{}, "", st, nil, "intercepted", &changed, "intercepted", true, reason, 0)
+			return nil, nil, &ic, err
 		}
 	}
-
-	// 2. Cross-app guard via OS window z-order: only intercept if another app now owns targetScreen.
-	hasWindowGuard := false
-	if checkGuard && !e.opts.Force && targetScreen != nil && st != nil && len(st.WindowsSnap) > 0 {
+	hasWindowGuard := bg
+	if !bg && checkGuard && !e.opts.Force && targetScreen != nil && st != nil && len(st.WindowsSnap) > 0 {
 		if wb, ok := e.backend.(WindowBackend); ok {
 			if liveWins, err := wb.Windows(); err == nil && len(liveWins) > 0 {
 				hasWindowGuard = true
@@ -1123,54 +957,42 @@ func topWindowAt(wins []Window, pt FloatPoint) *Window {
 }
 
 func (e *Engine) resolveContextSpace(st *FrameState) (Display, *Window, error) {
-	dispIdx := 0
-	if st != nil {
-		dispIdx = st.Display.Index
-	}
-	disp, err := e.pickDisplay(dispIdx)
-	if err != nil {
-		return Display{}, nil, err
-	}
 	if st != nil && st.Background && st.Window != nil {
-		wb, ok := e.backend.(WindowBackend)
-		if !ok {
-			return disp, st.Window, nil
-		}
-		wins, err := wb.Windows()
+		wins, err := e.AllWindows()
 		if err != nil {
-			return disp, st.Window, nil
+			return Display{}, nil, err
 		}
-		// Refresh live window geometry by exact ID first; if the app recreated its window
-		// (e.g. splash -> main window or fullscreen transition), re-bind seamlessly by PID/App.
-		var pidFallback, appFallback *Window
-		for i := range wins {
-			w := wins[i]
-			if w.ID == st.Window.ID {
-				w.PixelW = st.Window.PixelW
-				w.PixelH = st.Window.PixelH
-				w.Scale = st.Window.Scale
-				return disp, &w, nil
+		for _, w := range wins {
+			if w.ID != st.Window.ID || w.PID != st.Window.PID {
+				continue
 			}
-			if w.PID == st.Window.PID && (pidFallback == nil || w.LogicalW*w.LogicalH > pidFallback.LogicalW*pidFallback.LogicalH) {
-				cp := w
-				pidFallback = &cp
+			if w.LogicalW != st.Window.LogicalW || w.LogicalH != st.Window.LogicalH {
+				return Display{}, nil, fmt.Errorf("window %d resized; take a fresh shot --window %d", w.ID, w.ID)
 			}
-			if strings.EqualFold(w.App, st.Window.App) && (appFallback == nil || w.LogicalW*w.LogicalH > appFallback.LogicalW*appFallback.LogicalH) {
-				cp := w
-				appFallback = &cp
-			}
+			w.PixelW, w.PixelH, w.Scale = st.Window.PixelW, st.Window.PixelH, st.Window.Scale
+			return e.displayForWindow(w), &w, nil
 		}
-		if fb := pidFallback; fb != nil {
-			fb.PixelW, fb.PixelH, fb.Scale = st.Window.PixelW, st.Window.PixelH, st.Window.Scale
-			return disp, fb, nil
-		}
-		if fb := appFallback; fb != nil {
-			fb.PixelW, fb.PixelH, fb.Scale = st.Window.PixelW, st.Window.PixelH, st.Window.Scale
-			return disp, fb, nil
-		}
-		return disp, nil, fmt.Errorf("bound background window %d (%s) is no longer open; run `ir cu shot --window ...` again", st.Window.ID, st.Window.App)
+		return Display{}, nil, fmt.Errorf("bound window %d (%s) unavailable; take a fresh shot --window ID", st.Window.ID, st.Window.App)
 	}
-	return disp, nil, nil
+	idx := 0
+	if st != nil {
+		idx = st.Display.Index
+	}
+	disp, err := e.pickDisplay(idx)
+	return disp, nil, err
+}
+
+func (st *FrameState) cursorFor(d Display, w *Window) *FloatPoint {
+	if st == nil || st.CursorScr == nil {
+		return nil
+	}
+	if w == nil && st.Window == nil && st.Display.ID == d.ID {
+		return st.CursorScr
+	}
+	if w == nil || st.Window == nil || w.ID != st.Window.ID || w.PID != st.Window.PID {
+		return nil
+	}
+	return &FloatPoint{X: st.CursorScr.X + w.OriginX - st.Window.OriginX, Y: st.CursorScr.Y + w.OriginY - st.Window.OriginY}
 }
 
 func (e *Engine) captureActive(ctx context.Context, disp Display, win *Window, bg bool) (image.Image, error) {
@@ -1392,27 +1214,29 @@ func (e *Engine) commitFrame(
 		}
 	}
 
-	var curOut *Point
-	if p, err := e.backend.CursorPos(); err == nil {
-		pCopy := p
-		st.CursorScr = &pCopy
-		if !bg {
-			op, _ := screenToPoints(st, p)
-			if op.X >= 0 && op.X < ob.Dx() && op.Y >= 0 && op.Y < ob.Dy() {
-				curOut = &op
+	st.CursorScr = prev.cursorFor(disp, winCopy)
+	if e.opts.Input == SystemInput {
+		if act != nil && act.Op != "wait" && act.Op != "zoom" {
+			st.SystemCursor = e.pointer(st)
+		}
+	} else if act != nil && act.OutPt != nil && act.Op != "zoom" {
+		p := act.Screen
+		st.CursorScr = &p
+	}
+	var curOut, actOut *Point
+	if pos := e.pointer(st); pos != nil {
+		op, _ := screenToPoints(st, *pos)
+		if image.Pt(op.X, op.Y).In(ob) {
+			curOut = &op
+			if act != nil && act.OutPt != nil && act.Op != "zoom" {
+				act.OutPt = &op
+				if act.Op != "scroll" && act.Op != "hover" {
+					actOut = &op
+				}
 			}
 		}
 	}
 	st.Cursor = curOut
-
-	var actOut *Point
-	if act != nil && (act.Op == "click" || act.Op == "double_click" || act.Op == "right_click" || act.Op == "middle_click" || act.Op == "drag" || act.Op == "hover") {
-		op, _ := screenToPoints(st, act.Screen)
-		if op.X >= 0 && op.X < ob.Dx() && op.Y >= 0 && op.Y < ob.Dy() {
-			actOut = &op
-			act.OutPt = &op
-		}
-	}
 	if render && !e.opts.NoOverlay && markedImg != nil {
 		DrawMarkers(markedImg, curOut, actOut)
 	}
@@ -1531,7 +1355,7 @@ func resolveWindowQuery(wins []Window, query string) (Window, error) {
 			return w, nil
 		}
 	}
-	return Window{}, fmt.Errorf("no visible window matching %q (run `ir cu windows` to list)", query)
+	return Window{}, fmt.Errorf("no visible window matching %q (use windows --all and select by ID)", query)
 }
 
 func refreshWindowMetrics(w Window, img image.Image) Window {
@@ -1544,93 +1368,4 @@ func refreshWindowMetrics(w Window, img image.Image) Window {
 		}
 	}
 	return w
-}
-
-// checkWindowClickAllowed updates disp to the display currently hosting win (so clicks on a
-// window moved to the virtual display transparently restore main cursor/focus), while allowing
-// direct in-place clicks on the main display by default.
-func (e *Engine) checkWindowClickAllowed(st *FrameState, win *Window, disp *Display) error {
-	if st == nil || !st.Background || win == nil {
-		return nil
-	}
-	displays, err := e.backend.Displays()
-	if err == nil {
-		for _, d := range displays {
-			if windowOnDisplay(*win, d) {
-				*disp = d
-				break
-			}
-		}
-	}
-	return nil
-}
-
-// enterVirtualDisplayContext saves the user's main-display cursor and frontmost app,
-// optionally pre-activates the target window on the virtual display so the very first click
-// lands directly on controls (instead of wasting a click on activation), and returns a single
-// restore function that snaps both cursor and focus back to the main display.
-func (e *Engine) enterVirtualDisplayContext(disp Display, win *Window, pt *FloatPoint, activateTarget bool) func() {
-	if disp.Main {
-		return func() {}
-	}
-	vb, ok := e.backend.(VirtualDisplayBackend)
-	if !ok {
-		return func() {}
-	}
-	origCursor, cursorErr := e.backend.CursorPos()
-	origPID := vb.FrontmostPID()
-
-	var targetPID int32
-	if activateTarget {
-		if win != nil {
-			targetPID = win.PID
-		} else if wb, ok := e.backend.(WindowBackend); ok {
-			if wins, err := wb.Windows(); err == nil {
-				if pt != nil {
-					if top := topWindowAt(wins, *pt); top != nil {
-						targetPID = top.PID
-					}
-				}
-				if targetPID == 0 {
-					for _, w := range wins {
-						if windowOnDisplay(w, disp) {
-							targetPID = w.PID
-							break
-						}
-					}
-				}
-			}
-		}
-		if targetPID > 0 && targetPID != origPID {
-			_ = vb.ActivatePID(targetPID)
-			time.Sleep(50 * time.Millisecond)
-		}
-	}
-
-	return func() {
-		if cursorErr == nil {
-			_ = vb.WarpCursor(origCursor)
-		}
-		if activateTarget && origPID > 0 {
-			if cur := vb.FrontmostPID(); cur != origPID {
-				_ = vb.ActivatePID(origPID)
-			}
-		}
-	}
-}
-
-func dist(a, b FloatPoint) float64 {
-	dx := a.X - b.X
-	dy := a.Y - b.Y
-	return math.Hypot(dx, dy)
-}
-
-func clampStep(rem, maxStep int) int {
-	if rem > maxStep {
-		return maxStep
-	}
-	if rem < -maxStep {
-		return -maxStep
-	}
-	return rem
 }

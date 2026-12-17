@@ -11,7 +11,7 @@ import (
 func TestBriefPageICMAndICU(t *testing.T) {
 	longCode := `const base="/@ir/host@Kumo-2/repo/"; ` + strings.Repeat("x", 500) + `; ir.sh(base, "go test ./...")`
 	codeIn, _ := json.Marshal(map[string]any{"code": longCode, "timeout_ms": 25000})
-	icuIn, _ := json.Marshal(map[string]any{"computer": "mac@n", "goal": "open settings", "accept": "done"})
+	icuIn, _ := json.Marshal(map[string]any{"computer": "mac@n", "script": "shot --window 42"})
 
 	page := BriefPage(api.MessagePage{
 		Blocks: []api.Block{
@@ -34,7 +34,7 @@ func TestBriefPageICMAndICU(t *testing.T) {
 	if err := json.Unmarshal([]byte(page.Blocks[1].Input), &gotICU); err != nil {
 		t.Fatal(err)
 	}
-	if gotICU["computer"] != "mac@n" || gotICU["goal"] != "open settings" {
-		t.Fatalf("expected icu computer+goal preserved, got %+v", gotICU)
+	if gotICU["computer"] != "mac@n" || gotICU["script"] != "shot --window 42" {
+		t.Fatalf("expected icu computer+script preserved, got %+v", gotICU)
 	}
 }

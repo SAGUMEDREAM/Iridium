@@ -102,48 +102,12 @@ examples:
 `,
 	"icu": `用法：icu（可视化电脑控制，当前版本仅支持 macOS）
   仅支持本机或 Link 节点（host@<node>）内置的原生 cu；不支持轻量 Bash 连接。
-  报错时会自动列出当前在线可用的 Link 节点。支持两种模式：
-  1. 代理执行模式（icu proxy，适合多步骤常规界面操作）：
-     传入 goal（任务目标）+ accept（验收边界）+ stop（紧急停止边界），
-     由 Iridium 全局配置的低成本视觉/决策模型自动完成多步点击、输入、滚动并交付最终截图。
-     详见：ir help icu proxy
-  2. 直接脚本模式：
-     传入 script（单条或多行 cu 指令，如 shot / click / type / zoom A..F），手动逐步控制。
-  防抢前台：主屏目标窗口被其他窗口遮挡时，scroll/click 会自动拦截并提示；切勿用 osascript activate 强行把应用顶到前台，应改用 display up + display move 虚拟屏隔离操作。
-  也可在命令行直接运行 ir cu <子命令> 控制本机。
-`,
-	"icu proxy": `用法：icu proxy（低成本代理模型多步执行）
-  主模型给出任务与边界，点击/输入/滚动循环由 Iridium 服务端调用全局配置的低成本代理模型完成，
-  API Key 留在 Iridium 凭据库内，不下发到目标节点；底层走内置原生 /v1/internal/cu/run 内存传图（仅支持本机与 Link 节点，轻量 Bash 连接不支持）。
-
-  调用方式（MCP icu 工具、ir_code 的 ir.cu(host, {...})，或 POST /v1/internal/icu/proxy）：
-    computer   选填  目标节点（空为本机，或 host@<node>）
-    goal       必填  自然语言任务指令
-    accept     必填  验收边界：画面满足即判成功并停止交付
-    stop       必填  紧急停止边界：命中（如登录页/验证码/付款/报错）立即熔断并交回控制权
-    window     选填  绑定窗口名或窗口 ID（留空则全屏）
-    inputs     选填  预设输入槽位 map[string]string（精确文本或 Jev 引擎打字用）
-    max_steps  选填  最大步数（默认 12，上限 30）
-    engine     选填  临时覆盖引擎："vlm"（默认，qwen/qwen4-35b-a3b）或 "jev"（TypeSafe Jev）
-
-  引擎与默认模型：
-    vlm（默认）  OpenRouter / OpenAI 兼容视觉模型，默认 qwen/qwen4-35b-a3b
-    jev         TypeSafe Jev 判别式决策模型（OpenRouter typesafe/jev-1.16 或官方 jev-latest）
-
-  凭据与配置（设置页配置或 AI 代配 Secret）：
-    - 设置页：设置 › Harness › icu proxy（选引擎、提供商、模型、自定义地址、凭据并测试连接）
-    - 自动识别凭据顺序：ICU_PROXY_API_KEY → OPENROUTER_API_KEY → TYPESAFE_API_KEY
-    - AI 代配方式：
-        1. 用 <button type="secret" name="ICU_PROXY_API_KEY" note="icu proxy API Key"> 或
-           ir api PUT internal/secrets/ICU_PROXY_API_KEY note="icu proxy API Key" --wait
-           安全存入 Key（不经聊天明文）；
-        2. 存完自动生效（默认 OpenRouter + qwen/qwen4-35b-a3b），可在设置页调整引擎/模型/地址。
-
-  接口示例：
-    ir api POST internal/icu/proxy computer=host@node window="Google Chrome" \
-      goal="在 pkg.go.dev 搜索 golang.org/x/image 并打开 Versions 列表" \
-      accept="URL 含 tab=versions 或正文列出 v0.x.x 版本列表" \
-      stop="出现登录弹窗、验证码、404 或跳离 pkg.go.dev"
+  用 script 传入一条或多行命令。先用 windows 查看窗口，再用 shot --window ID 截图。找不到窗口时用 windows --all 查看屏幕外窗口。
+  按截图标记或千分比坐标操作，例如 click A2、scroll %650,500 --dy -6。用 zoom A 放大查看。
+  默认 input="window"，用虚拟指针操作窗口。需要辅助功能权限。
+  确认窗口输入无效后，可在单次调用指定 input="system" 接管系统鼠标和键盘（命令行 --input system）。
+  每次操作后核对截图，避免重复提交。请勿强制激活应用。
+  本机命令和参数见 ir cu --help。
 `,
 }
 

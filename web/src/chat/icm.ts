@@ -16,7 +16,7 @@ export type IcmOp =
   | { op: "sh"; place?: string; command?: string; with?: string; cmd?: Cmd; remote?: RemotePlace }
   | { op: "bash"; command?: string; cmd?: Cmd }
   | { op: "api"; method?: string; path?: string; body?: string; cmd?: Cmd }
-  | { op: "cu"; computer?: string; script?: string; goal?: string }
+  | { op: "cu"; computer?: string; script?: string; system?: boolean }
   | { op: "img"; action: "info" | "crop" | "resize" | "diff" | "emit"; detail?: string }
   | { op: "state"; action: "store" | "load" | "help"; key?: string };
 
@@ -605,15 +605,13 @@ function recordIrCall(method: IrMethod, args: Tok[][], vars: Map<string, StrVal>
   }
   if (method === "cu") {
     const host = args[0] ? evalString(args[0], vars)?.value : undefined;
-    const second = args[1];
-    const obj = second ? evalObject(second, vars) : undefined;
-    const script = !obj && second ? evalString(second, vars)?.value : undefined;
-    const goal = typeof obj?.goal === "string" ? obj.goal.replace(/\s+/g, " ").trim() : undefined;
+    const script = args[1] ? evalString(args[1], vars)?.value : undefined;
+    const opts = args[2] ? evalObject(args[2], vars) : undefined;
     ops.push({
       op: "cu",
+      ...(opts?.input === "system" ? { system: true } : {}),
       ...(host ? { computer: host } : {}),
       ...(script ? { script } : {}),
-      ...(goal ? { goal } : {}),
     });
   }
 }
@@ -938,9 +936,9 @@ function summarize(ops: IcmOp[], source: string, cwd: string | undefined, bases:
   }
   if (cus.length) {
     const first = cus[0]!;
-    const head = first.goal ?? first.script?.split("\n")[0]?.trim();
-    const text = [first.computer, head].filter(Boolean).join(" · ");
-    if (text) return { summary: text, summaryCode: !first.goal };
+    const head = first.script?.split("\n")[0]?.trim();
+    const text = [first.computer, first.system && "--input system", head].filter(Boolean).join(" · ");
+    if (text) return { summary: text, summaryCode: true };
   }
   if (shells.length) {
     const cmds = uniq(shells.map((s) => s.command?.replace(/\s+/g, " ").trim() ?? ""));

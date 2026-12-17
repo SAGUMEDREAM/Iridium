@@ -40,7 +40,7 @@ func TestRunICUNativeScriptAndImage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runICUWith: %v", err)
 	}
-	if got.Computer != "host@Alpha" || got.Session != "web" || !got.NoZones || !got.Force || !strings.Contains(got.Script, "click B2") {
+	if got.Computer != "host@Alpha" || got.Session != "web" || got.Input != "window" || !got.NoZones || !got.Force || !strings.Contains(got.Script, "click B2") {
 		t.Fatalf("unexpected CURun: %+v", got)
 	}
 	if res.MIME != "image/webp" || res.Image != "data:image/webp;base64,"+webpB64 {
@@ -73,51 +73,5 @@ func TestRunICUInfoAndUnsupportedError(t *testing.T) {
 	)
 	if err == nil || !strings.Contains(err.Error(), "cu_not_supported") {
 		t.Fatalf("expected cu_not_supported error, got %v", err)
-	}
-}
-
-func TestRunICUProxy(t *testing.T) {
-	tr := true
-	var gotReq api.ICUProxyRequest
-	res, err := runICUProxyWith(
-		passthrough.Request{
-			Op:       passthrough.ToolICU,
-			Computer: "host@Alpha",
-			Window:   "Google Chrome",
-			Goal:     "open versions",
-			Accept:   "tab=versions",
-			Stop:     "login or captcha",
-			MaxSteps: 8,
-		},
-		func(in api.ICUProxyRequest) (api.ICUProxyReply, error) {
-			gotReq = in
-			return api.ICUProxyReply{
-				Status:      "accepted",
-				Engine:      "vlm",
-				Model:       "qwen/qwen4-35b-a3b",
-				Steps:       2,
-				Summary:     "versions list visible",
-				TotalMS:     4200,
-				ModelMS:     1500,
-				TotalCost:   0.00025,
-				Trace:       []api.ICUProxyStep{{Step: 1, Action: "click %80,300", ModelMS: 800, ActMS: 2000, Changed: &tr}},
-				ImageBase64: base64.StdEncoding.EncodeToString([]byte("fakejpg")),
-				ImageMIME:   "image/jpeg",
-			}, nil
-		},
-	)
-	if err != nil {
-		t.Fatalf("runICUProxyWith: %v", err)
-	}
-	if gotReq.Computer != "host@Alpha" || gotReq.Goal != "open versions" || gotReq.MaxSteps != 8 {
-		t.Fatalf("unexpected proxy req: %+v", gotReq)
-	}
-	if !strings.Contains(res.Text, "status=accepted") || !strings.Contains(res.Text, "versions list visible") || res.MIME != "image/jpeg" || !strings.HasPrefix(res.Image, "data:image/jpeg;base64,") {
-		t.Fatalf("unexpected proxy result: %+v", res)
-	}
-
-	_, err = runICUProxyWith(passthrough.Request{Computer: "host@Alpha", Goal: "do something"}, nil)
-	if err == nil || !strings.Contains(err.Error(), "ir help icu proxy") {
-		t.Fatalf("expected missing boundary error, got %v", err)
 	}
 }

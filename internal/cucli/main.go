@@ -35,8 +35,8 @@ Core Workflow (6 Color Zones):
   - 'shot --window <app>' captures one window cleanly and lets you click directly in place.
 
 Commands:
-  status                                  Check permissions, displays, cursor, WebP encoder
-  windows                                 List visible windows
+  status                                  Check permissions, displays, session pointer and encoder
+  windows [--all]                         Include offscreen windows with --all; select by ID
   shot [--display 0|--vdisplay|--window <id|app>]
                                           Capture screen, virtual display, or window & mark
   zoom <A..F|target> [--size 640]         1:1 hi-res crop of a zone (8% overlap) or target
@@ -72,14 +72,14 @@ Clicking, Scrolling & Input Guide:
       ir cu scroll E --dx -4              Horizontal scroll
       ir cu key pgdn / ir cu key pgup     Fast full-page jump after focusing a pane
   - Typing & Shortcuts:
-      ir cu click E5 && ir cu type "hello"  Focus field then type (auto-pastes CJK/long/multiline text)
+      ir cu click E5 && ir cu type "hello"  Focus field then type (--paste explicitly uses the clipboard)
       ir cu key mod+l / mod+a / enter / esc (mod = cmd on macOS, ctrl on Windows/Linux)
   - Waiting (caps single-step wait at 10s):
       --until change (default: returns early once UI updates & settles) | --until fixed (full sleep)
       --wait 0.5 | 2 | 5 | 10             Allowed seconds (click/key default 2; hover/scroll/type default 0.5)
   - Auto-Safety & Drift Tracking:
-      Clicks/hovers on marks auto-retrack small scroll shifts. Cross-app popups or human mouse
-      movement (>45pt) auto-intercept before clicking and return the fresh screenshot (--force overrides).
+      Clicks on marks track small visual shifts. Take a fresh screenshot after a window change.
+      Prefer window input. Verify the result before using --input system on a visible target.
   - Opt-in Background Isolation (macOS virtual display + PiP corner preview):
       ir cu display up && ir cu display move <app> && ir cu shot --window <app>
       Close the PiP window or run 'ir cu display down' to return all windows cleanly.
@@ -92,9 +92,10 @@ Targets:
   E12+20,-5           Offset (dx, dy) in output pixels from mark center
   @640,360            Direct output-image pixel coordinate
   %500,500            Normalized 0..1000 coordinate
-  here                Current cursor position
+  here                Session pointer (set by a previous pointer action)
 
 Global flags:
+  --input <mode>      window (default): virtual pointer. system: take over real mouse/keyboard for this call.
   --session <name>    Session name (default "default")
   --dir <path>        State directory (default: ir-cu in the user cache)
   --format <fmt>      Image format: auto (webp if cwebp present, else jpg), webp, jpg, png
@@ -103,12 +104,13 @@ Global flags:
   --limit <n>         Max detected marks (default 0 = unlimited)
   --no-zones          Disable 6-zone color grid; use plain numeric marks 1..N
   --raw               Also save an unmarked raw image alongside marked output
-  --no-overlay        Omit cursor crosshair and last-click ring on marked image
-  --force             Bypass automatic mouse-takeover / cross-app interception
+  --no-overlay        Hide pointer feedback and the last-click ring
+  --force             Skip visual drift checks, keeping the same window
   --plain             Print compact human-readable lines instead of JSON
 `
 
 type globalOpts struct {
+	input     string
 	session   string
 	dir       string
 	format    string
@@ -130,6 +132,10 @@ func Main(args []string) int {
 	}
 	if args[0] == "version" || args[0] == "--version" {
 		fmt.Println("ir-cu", version.Version)
+		return 0
+	}
+	if args[0] == "_pointer" {
+		cu.RunPointer()
 		return 0
 	}
 	if args[0] == "_vdisplay" {
@@ -163,6 +169,7 @@ func Main(args []string) int {
 	}
 	eng, err := cu.NewEngine(backend, cu.Options{
 		SessionDir: sessDir,
+		Input:      g.input,
 		Format:     g.format,
 		Quality:    g.quality,
 		Limit:      g.limit,
@@ -208,6 +215,12 @@ func dispatchAction(ctx context.Context, eng *cu.Engine, cmd string, rest []stri
 		return eng.Status()
 
 	case "windows":
+		if len(rest) == 1 && rest[0] == "--all" {
+			return eng.AllWindows()
+		}
+		if len(rest) != 0 {
+			return nil, usageError{"usage: ir cu windows [--all]"}
+		}
 		return eng.Windows()
 
 	case "display":
@@ -434,7 +447,7 @@ func parseGlobals(args []string) (globalOpts, string, []string, error) {
 		limit:    cu.DefaultLimit,
 	}
 	boolGlobals := map[string]bool{"raw": true, "no-zones": true, "no-overlay": true, "force": true, "plain": true}
-	valGlobals := map[string]bool{"session": true, "dir": true, "format": true, "quality": true, "max-width": true, "limit": true}
+	valGlobals := map[string]bool{"input": true, "session": true, "dir": true, "format": true, "quality": true, "max-width": true, "limit": true}
 
 	var gFlags, rest []string
 	for i := 0; i < len(args); i++ {
@@ -463,6 +476,7 @@ func parseGlobals(args []string) (globalOpts, string, []string, error) {
 	}
 
 	fs := newFS("")
+	fs.StringVar(&g.input, "input", cu.WindowInput, "")
 	fs.StringVar(&g.session, "session", g.session, "")
 	fs.StringVar(&g.dir, "dir", g.dir, "")
 	fs.StringVar(&g.format, "format", g.format, "")
@@ -552,8 +566,8 @@ func printPlain(w io.Writer, res any) {
 		}
 	case []cu.Window:
 		for _, win := range v {
-			fmt.Fprintf(w, "id=%d pid=%d app=%q title=%q bounds=(%.0f,%.0f %.0fx%.0f)\n",
-				win.ID, win.PID, win.App, win.Title, win.OriginX, win.OriginY, win.LogicalW, win.LogicalH)
+			fmt.Fprintf(w, "id=%d pid=%d app=%q title=%q onscreen=%v bounds=(%.0f,%.0f %.0fx%.0f)\n",
+				win.ID, win.PID, win.App, win.Title, !win.Offscreen, win.OriginX, win.OriginY, win.LogicalW, win.LogicalH)
 		}
 	case cu.Window:
 		fmt.Fprintf(w, "id=%d pid=%d app=%q title=%q bounds=(%.0f,%.0f %.0fx%.0f)\n",
@@ -621,6 +635,9 @@ func printPlain(w io.Writer, res any) {
 			st := ""
 			if s.Changed != nil {
 				st = fmt.Sprintf(" changed=%v(%s)", *s.Changed, s.SettledReason)
+			}
+			if s.InputMethod != "" {
+				st += " method=" + s.InputMethod
 			}
 			if s.Interrupted {
 				st += fmt.Sprintf(" interrupted=%s", s.InterruptReason)

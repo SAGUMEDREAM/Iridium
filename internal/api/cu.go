@@ -10,7 +10,9 @@ type CUCap struct {
 // CURun runs a script on the local host or host@<linked node>.
 // Session names a series of captures and actions by the same caller.
 type CURun struct {
-	Computer  string `json:"computer,omitempty"`
+	Computer string `json:"computer,omitempty"`
+	// Always forward the input mode. Older nodes must reject a request for window input.
+	Input     string `json:"input"`
 	Script    string `json:"script"`
 	Session   string `json:"session,omitempty"`
 	Format    string `json:"format,omitempty"`

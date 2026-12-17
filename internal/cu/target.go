@@ -23,7 +23,7 @@ type ResolvedTarget struct {
 //   - "A".."F"                         -> center of zone A..F (ideal for `scroll E -5`)
 //   - "@x,y"                           -> raw output-image pixel coordinate
 //   - "%x,y"                           -> normalized 0..1000 coordinate on current output image
-//   - "here"                           -> current cursor position
+//   - "here"                           -> session pointer position
 func ResolveTarget(st *FrameState, raw string, cursor *FloatPoint) (ResolvedTarget, error) {
 	t := strings.TrimSpace(raw)
 	if t == "" {
@@ -31,7 +31,7 @@ func ResolveTarget(st *FrameState, raw string, cursor *FloatPoint) (ResolvedTarg
 	}
 	if strings.EqualFold(t, "here") {
 		if cursor == nil {
-			return ResolvedTarget{}, fmt.Errorf("target 'here' requires current cursor position")
+			return ResolvedTarget{}, fmt.Errorf("no virtual pointer yet; specify a target such as %%500,500")
 		}
 		outPt, pxPt := screenToPoints(st, *cursor)
 		return ResolvedTarget{OutPt: outPt, PixelPt: pxPt, Screen: *cursor}, nil

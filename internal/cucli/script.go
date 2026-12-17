@@ -15,6 +15,7 @@ import (
 
 // ScriptStepResult records one executed line in `ir cu run`.
 type ScriptStepResult struct {
+	InputMethod     string `json:"input_method,omitempty"`
 	info            string
 	Index           int    `json:"index"`
 	Line            string `json:"line"`
@@ -172,6 +173,7 @@ func RunScript(ctx context.Context, eng *cu.Engine, r io.Reader, stopNoChange, s
 		}
 		if sr, ok := out.(cu.StepResult); ok {
 			step.Seq = sr.Seq
+			step.InputMethod = sr.InputMethod
 			step.MarksCount = sr.MarksCount
 			step.Marked = sr.Marked
 			step.Changed = sr.Changed

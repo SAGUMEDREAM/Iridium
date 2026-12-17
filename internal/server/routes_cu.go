@@ -123,8 +123,7 @@ func (s *Server) cuUnsupportedComputer(w http.ResponseWriter, c caller) {
 	refuse(w, http.StatusNotImplemented, "cu_not_supported", msg)
 }
 
-// cuHost owns the physical keyboard, pointer and screen. A second script
-// must not move the pointer between the first script's capture and click.
+// Serialize scripts and retain a separate screenshot and pointer per caller.
 type cuHost struct {
 	open   func() (cu.Backend, error)
 	mu     sync.Mutex
@@ -214,7 +213,7 @@ func (h *cuHost) run(ctx context.Context, key [sha256.Size]byte, dir string, req
 	}
 	defer func() { h.remember(session) }()
 	eng, err := cu.NewEngine(backend, cu.Options{
-		Memory: &session.mem, SessionDir: dir, Format: req.Format,
+		Input: req.Input, Memory: &session.mem, SessionDir: dir, Format: req.Format,
 		MaxWidth: req.MaxWidth, Quality: req.Quality, KeepRaw: req.Raw,
 		NoZones: req.NoZones, NoOverlay: req.NoOverlay, Force: req.Force,
 	})

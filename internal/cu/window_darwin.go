@@ -30,6 +30,7 @@ const (
 type darwinWinAPI struct {
 	windowListCopyInfo     func(option uint32, relativeToWindow uint32) uintptr
 	rectMakeWithDict       func(dict uintptr, rect *cgRect) bool
+	cfBooleanGetValue      func(boolean uintptr) bool
 	cfArrayGetCount        func(arr uintptr) int64
 	cfArrayGetValueAtIndex func(arr uintptr, idx int64) uintptr
 	cfDictGetValue         func(dict uintptr, key uintptr) uintptr
@@ -59,6 +60,7 @@ func loadWinAPI() (*darwinWinAPI, error) {
 		api := &darwinWinAPI{}
 		purego.RegisterLibFunc(&api.windowListCopyInfo, cg, "CGWindowListCopyWindowInfo")
 		purego.RegisterLibFunc(&api.rectMakeWithDict, cg, "CGRectMakeWithDictionaryRepresentation")
+		purego.RegisterLibFunc(&api.cfBooleanGetValue, cf, "CFBooleanGetValue")
 		purego.RegisterLibFunc(&api.cfArrayGetCount, cf, "CFArrayGetCount")
 		purego.RegisterLibFunc(&api.cfArrayGetValueAtIndex, cf, "CFArrayGetValueAtIndex")
 		purego.RegisterLibFunc(&api.cfDictGetValue, cf, "CFDictionaryGetValue")
@@ -107,16 +109,23 @@ func (b *darwinBackend) cfInt64(api *darwinWinAPI, cf uintptr) (int64, bool) {
 
 // Windows lists visible layer-0 application windows in z-order via CoreGraphics.
 func (b *darwinBackend) Windows() ([]Window, error) {
+	return b.listWindows(cgWindowListOptionOnScreenOnly)
+}
+
+func (b *darwinBackend) AllWindows() ([]Window, error) { return b.listWindows(0) }
+
+func (b *darwinBackend) listWindows(options uint32) ([]Window, error) {
 	api, err := loadWinAPI()
 	if err != nil {
 		return nil, err
 	}
-	arr := api.windowListCopyInfo(cgWindowListOptionOnScreenOnly|cgWindowListExcludeDesktopElements, 0)
+	arr := api.windowListCopyInfo(options|cgWindowListExcludeDesktopElements, 0)
 	if arr == 0 {
 		return nil, fmt.Errorf("CGWindowListCopyWindowInfo returned null")
 	}
 	defer b.cg.cfRelease(arr)
 
+	kOnscreen := b.cfStr(api, "kCGWindowIsOnscreen")
 	kNumber := b.cfStr(api, "kCGWindowNumber")
 	kPID := b.cfStr(api, "kCGWindowOwnerPID")
 	kOwner := b.cfStr(api, "kCGWindowOwnerName")
@@ -124,7 +133,7 @@ func (b *darwinBackend) Windows() ([]Window, error) {
 	kLayer := b.cfStr(api, "kCGWindowLayer")
 	kBounds := b.cfStr(api, "kCGWindowBounds")
 	defer func() {
-		for _, k := range []uintptr{kNumber, kPID, kOwner, kName, kLayer, kBounds} {
+		for _, k := range []uintptr{kOnscreen, kNumber, kPID, kOwner, kName, kLayer, kBounds} {
 			if k != 0 {
 				b.cg.cfRelease(k)
 			}
@@ -156,16 +165,18 @@ func (b *darwinBackend) Windows() ([]Window, error) {
 		if r.W < 80 || r.H < 60 {
 			continue
 		}
+		on := api.cfDictGetValue(dict, kOnscreen)
 		out = append(out, Window{
-			ID:       uint32(id),
-			PID:      int32(pid),
-			App:      app,
-			Title:    title,
-			Layer:    int(layer),
-			OriginX:  r.X,
-			OriginY:  r.Y,
-			LogicalW: r.W,
-			LogicalH: r.H,
+			Offscreen: options == 0 && (on == 0 || !api.cfBooleanGetValue(on)),
+			ID:        uint32(id),
+			PID:       int32(pid),
+			App:       app,
+			Title:     title,
+			Layer:     int(layer),
+			OriginX:   r.X,
+			OriginY:   r.Y,
+			LogicalW:  r.W,
+			LogicalH:  r.H,
 		})
 	}
 	return out, nil

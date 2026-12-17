@@ -68,11 +68,6 @@ func (e *env) exchangeCURun(in api.CURun) (out api.CUResult, err error) {
 	return
 }
 
-func (e *env) exchangeICUProxy(in api.ICUProxyRequest) (out api.ICUProxyReply, err error) {
-	err = e.do(http.MethodPost, "/v1/internal/icu/proxy", in, &out)
-	return
-}
-
 func (e *env) codeAPI(method, path string, body json.RawMessage) (any, error) {
 	path = strings.TrimPrefix(strings.TrimPrefix(path, "/"), "v1/")
 	route, _, _ := strings.Cut(path, "?")

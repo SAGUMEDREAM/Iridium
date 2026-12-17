@@ -6,7 +6,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -153,6 +153,8 @@ type fakeBackend struct {
 	frames  []image.Image
 	idx     int
 	cursor  FloatPoint
+	target  Window
+	mode    string
 	events  []string
 	display Display
 }
@@ -175,10 +177,10 @@ func (f *fakeBackend) Capture(_ context.Context, _ Display) (image.Image, error)
 	return img, nil
 }
 
-func (f *fakeBackend) CursorPos() (FloatPoint, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.cursor, nil
+func (f *fakeBackend) Input(w Window, mode string, _ bool) (Input, error) {
+	f.target = w
+	f.mode = mode
+	return f, nil
 }
 
 func (f *fakeBackend) Move(pt FloatPoint) error {
@@ -345,7 +347,7 @@ func TestEngineShotClickZoomWait(t *testing.T) {
 	}
 }
 
-func TestAutoInterceptOnTurbulenceAndMouseMove(t *testing.T) {
+func TestScreenTargetChangeAndSessionPointer(t *testing.T) {
 	dir := t.TempDir()
 	frame1 := makeUIImage(800, 500, color.RGBA{245, 245, 245, 255}, []image.Rectangle{
 		image.Rect(60, 60, 180, 100),
@@ -418,33 +420,19 @@ func TestAutoInterceptOnTurbulenceAndMouseMove(t *testing.T) {
 		t.Fatalf("expected 0 injected events on cross-app intercept, got %v", fbWin.events[evBefore:])
 	}
 
-	// 2. Human moves real mouse >45pt after an action -> must intercept with user_moved_mouse.
-	fb2 := &fakeBackend{
-		frames:  []image.Image{frame1, frame1, frame1, frame1, frame1},
-		display: Display{Index: 0, Main: true, LogicalW: 400, LogicalH: 250, PixelW: 800, PixelH: 500, Scale: 2},
-	}
-	eng2, err := NewEngine(fb2, Options{SessionDir: t.TempDir(), Format: "jpg", MaxWidth: 800})
+	// A separate invocation must resolve "here" from the session even after
+	// another controller moves to a different point.
+	pointer := fbWin.cursor
+	fbWin.cursor = FloatPoint{X: 2, Y: 3}
+	resumed, err := NewEngine(fbWin, engWin.opts)
 	if err != nil {
-		t.Fatalf("NewEngine: %v", err)
+		t.Fatal(err)
 	}
-	if _, err := eng2.Shot(ctx, 0); err != nil {
-		t.Fatalf("Shot: %v", err)
+	here, err := resumed.Resolve("here")
+	if err != nil || here.Screen != pointer {
+		t.Fatalf("here=%+v want %+v err=%v", here.Screen, pointer, err)
 	}
-	if _, err := eng2.Click(ctx, "1", ButtonLeft, false, WaitSpec{Until: WaitFixed, Seconds: 0.5}); err != nil {
-		t.Fatalf("first click: %v", err)
-	}
-	evCountBefore := len(fb2.events)
-	fb2.cursor = FloatPoint{X: fb2.cursor.X + 120, Y: fb2.cursor.Y}
-	res2, err := eng2.Click(ctx, "1", ButtonLeft, false, WaitSpec{Until: WaitChange, Seconds: 2})
-	if err != nil {
-		t.Fatalf("second click: %v", err)
-	}
-	if !res2.Interrupted || res2.InterruptReason != "user_moved_mouse" {
-		t.Fatalf("expected user_moved_mouse intercept, got %+v", res2)
-	}
-	if len(fb2.events) != evCountBefore {
-		t.Fatalf("expected no new mouse events after user takeover, got %v", fb2.events[evCountBefore:])
-	}
+
 }
 
 func drawPatternButton(img *image.RGBA, x, y int) {
@@ -705,7 +693,7 @@ func TestDragPreservesWindowBinding(t *testing.T) {
 	}
 }
 
-func TestScrollInterceptsWhenWindowOccluded(t *testing.T) {
+func TestCoveredWindowReceivesOnlyItsOwnInput(t *testing.T) {
 	frame := makeUIImage(800, 500, color.RGBA{245, 245, 245, 255}, []image.Rectangle{
 		image.Rect(80, 100, 180, 140),
 	})
@@ -728,16 +716,40 @@ func TestScrollInterceptsWhenWindowOccluded(t *testing.T) {
 	if _, err := eng.ShotWindow(ctx, "Zen"); err != nil {
 		t.Fatalf("ShotWindow: %v", err)
 	}
-	res, err := eng.Scroll(ctx, "E", 0, -10, WaitSpec{Until: WaitChange, Seconds: 0.5})
+	res, err := eng.Scroll(ctx, "E", 0, -10, WaitSpec{Until: WaitFixed})
+	if err != nil || res.Interrupted || fb.mode != WindowInput || fb.target.ID != 200 || fb.target.PID != 20 || !slices.Contains(fb.events, "scroll") {
+		t.Fatalf("scroll to covered window: target=%+v events=%v err=%v", fb.target, fb.events, err)
+	}
+	// A foreground fallback must not act on the covering window. Once
+	// uncovered it is explicit for one invocation, not the entire session.
+	opts := eng.opts
+	opts.Input = SystemInput
+	physical, err := NewEngine(fb, opts)
 	if err != nil {
-		t.Fatalf("Scroll: %v", err)
+		t.Fatal(err)
 	}
-	if !res.Interrupted || !strings.Contains(res.InterruptReason, "window_occluded_by:Iridium(id=100)") {
-		t.Fatalf("expected occlusion intercept, got interrupted=%v reason=%q", res.Interrupted, res.InterruptReason)
+	first := fb.cursor
+	fb.events = nil
+	blocked, err := physical.Scroll(ctx, "E", 0, -1, WaitSpec{Until: WaitFixed})
+	if err != nil || !blocked.Interrupted || len(fb.events) > 0 {
+		t.Fatalf("covered system scroll: %+v events=%v err=%v", blocked, fb.events, err)
 	}
-	for _, ev := range fb.events {
-		if strings.HasPrefix(ev, "scroll") {
-			t.Fatalf("scroll should not have been posted to covering window: events=%v", fb.events)
-		}
+	fb.wins[0], fb.wins[1] = fb.wins[1], fb.wins[0]
+	if _, err := physical.Scroll(ctx, "B", 0, -1, WaitSpec{Until: WaitFixed}); err != nil || fb.mode != SystemInput {
+		t.Fatalf("system input: mode=%s err=%v", fb.mode, err)
+	}
+	resumed, err := NewEngine(fb, eng.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resumed.Scroll(ctx, "here", 0, -1, WaitSpec{Until: WaitFixed}); err != nil || fb.mode != WindowInput || fb.cursor != first {
+		t.Fatalf("window input: mode=%s cursor=%v want=%v err=%v", fb.mode, fb.cursor, first, err)
+	}
+	fb.wins[0], fb.wins[1] = fb.wins[1], fb.wins[0]
+	// A new window from the same app must not inherit a bound gesture.
+	fb.wins[1].ID = 201
+	fb.events = nil
+	if _, err = eng.Click(ctx, "here", ButtonLeft, false, WaitSpec{Until: WaitFixed}); err == nil || len(fb.events) != 0 {
+		t.Fatalf("input went to replacement window: events=%v err=%v", fb.events, err)
 	}
 }

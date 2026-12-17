@@ -17,31 +17,6 @@ type Settings struct {
 	// Sync: 同步更新, the linked Iridiums (their apps here) this one updates with, both ways (config
 	// update.sync; docs/link.md "同步更新"); set by PUT internal/apps/{id}/sync, never here.
 	Sync []string `json:"sync"`
-	// CUProxy is the icu proxy sub-model configuration (keys live in secrets, never here).
-	CUProxy CUProxySettings `json:"cuProxy"`
-}
-
-// CUProxySettings is the live icu proxy configuration exposed by GET /v1/internal/settings.
-type CUProxySettings struct {
-	Engine           string `json:"engine,omitempty"`
-	Provider         string `json:"provider,omitempty"`
-	Model            string `json:"model,omitempty"`
-	BaseURL          string `json:"baseUrl,omitempty"`
-	Secret           string `json:"secret,omitempty"`
-	Ready            bool   `json:"ready"`
-	ResolvedEngine   string `json:"resolvedEngine"`
-	ResolvedProvider string `json:"resolvedProvider"`
-	ResolvedModel    string `json:"resolvedModel"`
-	ResolvedSecret   string `json:"resolvedSecret,omitempty"`
-}
-
-// CUProxyPatch updates CUProxy fields in config.json.
-type CUProxyPatch struct {
-	Engine   *string `json:"engine,omitempty"`
-	Provider *string `json:"provider,omitempty"`
-	Model    *string `json:"model,omitempty"`
-	BaseURL  *string `json:"baseUrl,omitempty"`
-	Secret   *string `json:"secret,omitempty"`
 }
 
 // SyncSet is PUT /v1/internal/apps/{id}/sync: 同步更新 with that Iridium on or off, on both sides.
@@ -55,5 +30,4 @@ type SettingsPatch struct {
 	Modes    map[string]string `json:"modes,omitempty"`
 	Lang     *string           `json:"lang,omitempty"`
 	Beta     *bool             `json:"beta,omitempty"`
-	CUProxy  *CUProxyPatch     `json:"cuProxy,omitempty"`
 }

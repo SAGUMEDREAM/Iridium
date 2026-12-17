@@ -236,7 +236,7 @@ func briefInput(name, raw string) string {
 	case "ir_code", "mcp__ir__ir_code", "mcp_ir_ir_code":
 		copyStr(1000, "code")
 	case "icu", "mcp__ir__icu", "mcp_ir_icu":
-		copyStr(240, "computer", "script", "goal")
+		copyStr(240, "computer", "script", "input")
 	}
 	if in["run_in_background"] == true {
 		out["run_in_background"] = true

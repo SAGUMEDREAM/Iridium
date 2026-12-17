@@ -93,7 +93,7 @@ func TestLoadLegacy(t *testing.T) {
 	if _, err := Load(path); err == nil {
 		t.Fatal("took a misspelt field beside legacy ones")
 	}
-	os.WriteFile(path, []byte(`{"update":{"manual":true},"chatDir":"/x"}`), 0o600)
+	os.WriteFile(path, []byte(`{"update":{"manual":true},"chatDir":"/x","cuProxy":{"engine":"vlm","secret":"ICU"}}`), 0o600)
 	if c, err := Load(path); err != nil || c.Listen == "" {
 		t.Fatalf("legacy only: %+v %v", c, err)
 	}

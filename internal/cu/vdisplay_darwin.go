@@ -32,7 +32,6 @@ const (
 
 type darwinVDispAPI struct {
 	dispatchQueueCreate   func(label string, attr uintptr) uintptr
-	warpMouseCursor       func(pt cgPoint) int32
 	beginDisplayConfig    func(cfg *uintptr) int32
 	configDisplayMirror   func(cfg uintptr, display uint32, master uint32) int32
 	configDisplayOrigin   func(cfg uintptr, display uint32, x, y int32) int32
@@ -71,7 +70,6 @@ func loadVDispAPI() (*darwinVDispAPI, error) {
 		}
 		api := &darwinVDispAPI{}
 		purego.RegisterLibFunc(&api.dispatchQueueCreate, purego.RTLD_DEFAULT, "dispatch_queue_create")
-		purego.RegisterLibFunc(&api.warpMouseCursor, cg, "CGWarpMouseCursorPosition")
 		purego.RegisterLibFunc(&api.beginDisplayConfig, cg, "CGBeginDisplayConfiguration")
 		purego.RegisterLibFunc(&api.configDisplayMirror, cg, "CGConfigureDisplayMirrorOfDisplay")
 		purego.RegisterLibFunc(&api.configDisplayOrigin, cg, "CGConfigureDisplayOrigin")
@@ -342,17 +340,37 @@ func (b *darwinBackend) StartVirtualDisplay(sessionDir string, width, height int
 	if err := cmd.Start(); err != nil {
 		return VirtualDisplayInfo{}, fmt.Errorf("start virtual display daemon: %w", err)
 	}
-	// A long-running server must reap the holder when its display closes.
-	go func() { _ = cmd.Wait() }()
-
-	deadline := time.Now().Add(4 * time.Second)
-	for time.Now().Before(deadline) {
-		if st, err := b.VirtualDisplayStatus(sessionDir); err == nil && st.Active {
-			return st, nil
-		}
-		time.Sleep(100 * time.Millisecond)
+	// The holder publishes metadata only after WindowServer finishes
+	// configuring the display. Do not abandon a late holder on timeout.
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	ready := func() (VirtualDisplayInfo, bool) {
+		st, err := b.VirtualDisplayStatus(sessionDir)
+		return st, err == nil && st.Active && st.PID == cmd.Process.Pid
 	}
-	return VirtualDisplayInfo{}, fmt.Errorf("timed out waiting for CGVirtualDisplay to come online")
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	timeout := time.NewTimer(15 * time.Second)
+	defer timeout.Stop()
+	for {
+		select {
+		case err := <-exited:
+			if err != nil {
+				return VirtualDisplayInfo{}, fmt.Errorf("virtual display exited before startup: %w", err)
+			}
+			return VirtualDisplayInfo{}, fmt.Errorf("virtual display closed during startup")
+		case <-tick.C:
+			if st, ok := ready(); ok {
+				return st, nil
+			}
+		case <-timeout.C:
+			if st, ok := ready(); ok {
+				return st, nil
+			}
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			return VirtualDisplayInfo{}, fmt.Errorf("timed out waiting for CGVirtualDisplay after 15s")
+		}
+	}
 }
 
 // VirtualDisplayStatus returns live status of the session's virtual display.
@@ -455,9 +473,6 @@ func (b *darwinBackend) MoveWindow(win Window, x, y, w, h float64) error {
 				break
 			}
 		}
-		if target == 0 {
-			target = el
-		}
 	}
 	if target == 0 {
 		return fmt.Errorf("window %d not found in pid %d", win.ID, win.PID)
@@ -493,53 +508,12 @@ func (b *darwinBackend) MoveWindow(win Window, x, y, w, h float64) error {
 	return nil
 }
 
-// WarpCursor immediately moves the hardware cursor back without generating user drag motion.
-func (b *darwinBackend) WarpCursor(pt FloatPoint) error {
-	api, err := loadVDispAPI()
-	if err != nil {
-		return err
-	}
-	api.warpMouseCursor(cgPoint{X: pt.X, Y: pt.Y})
-	return nil
-}
-
-// FrontmostPID returns the PID of the currently active macOS application via NSWorkspace.
-func (b *darwinBackend) FrontmostPID() int32 {
+// Read the active application without activating the input target.
+func foregroundPID() int32 {
 	if _, err := loadVDispAPI(); err != nil {
 		return 0
 	}
-	cls := objc.GetClass("NSWorkspace")
-	if cls == 0 {
-		return 0
-	}
-	ws := objc.Send[objc.ID](objc.ID(cls), objc.RegisterName("sharedWorkspace"))
-	if ws == 0 {
-		return 0
-	}
-	app := objc.Send[objc.ID](ws, objc.RegisterName("frontmostApplication"))
-	if app == 0 {
-		return 0
-	}
+	ws := objc.ID(objc.GetClass("NSWorkspace")).Send(objc.RegisterName("sharedWorkspace"))
+	app := ws.Send(objc.RegisterName("frontmostApplication"))
 	return objc.Send[int32](app, objc.RegisterName("processIdentifier"))
-}
-
-// ActivatePID restores foreground focus to pid via NSRunningApplication.
-func (b *darwinBackend) ActivatePID(pid int32) error {
-	if pid <= 0 {
-		return nil
-	}
-	if _, err := loadVDispAPI(); err != nil {
-		return err
-	}
-	cls := objc.GetClass("NSRunningApplication")
-	if cls == 0 {
-		return nil
-	}
-	app := objc.Send[objc.ID](objc.ID(cls), objc.RegisterName("runningApplicationWithProcessIdentifier:"), pid)
-	if app == 0 {
-		return nil
-	}
-	// NSApplicationActivateIgnoringOtherApps = 1 << 1 (2)
-	objc.Send[bool](app, objc.RegisterName("activateWithOptions:"), uint64(2))
-	return nil
 }

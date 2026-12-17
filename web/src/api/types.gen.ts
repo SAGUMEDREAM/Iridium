@@ -2675,6 +2675,10 @@ export interface CUCap {
  */
 export interface CURun {
   computer?: string;
+  /**
+   * Always forward the input mode. Older nodes must reject a request for window input.
+   */
+  input: string;
   script: string;
   session?: string;
   format?: string;
@@ -3147,76 +3151,6 @@ export interface GitHubPull {
 }
 
 //////////
-// source: icuproxy.go
-
-/**
- * ICUProxyRequest is POST /v1/internal/icu/proxy: runs a bounded natural-language computer-use
- * task via the configured fast sub-model executor (default qwen/qwen4-35b-a3b; optional Jev).
- */
-export interface ICUProxyRequest {
-  computer: string;
-  window?: string;
-  goal: string;
-  accept: string;
-  stop: string;
-  inputs?: { [key: string]: string};
-  maxSteps?: number /* int */;
-  engine?: string; // optional per-call override: "vlm" or "jev"
-}
-/**
- * ICUProxyStep is one step in an icu proxy execution trace.
- */
-export interface ICUProxyStep {
-  step: number /* int */;
-  action: string;
-  modelMs: number /* int64 */;
-  actMs: number /* int64 */;
-  costUsd: number /* float64 */;
-  confidence?: number /* float64 */;
-  refined?: boolean;
-  changed?: boolean;
-  note?: string;
-}
-/**
- * ICUProxyReply is returned by POST /v1/internal/icu/proxy.
- */
-export interface ICUProxyReply {
-  status: string; // accepted, stopped, uncertain, max_steps, error
-  engine: string;
-  model: string;
-  steps: number /* int */;
-  summary: string;
-  totalMs: number /* int64 */;
-  modelMs: number /* int64 */;
-  totalCostUsd: number /* float64 */;
-  trace?: ICUProxyStep[];
-  imageBase64?: string;
-  imageMime?: string;
-}
-/**
- * ICUProxyTestRequest is POST /v1/internal/icu/proxy/test: tests a CUProxy configuration
- * (saved config overlaid with any fields supplied in the request).
- */
-export interface ICUProxyTestRequest {
-  engine?: string;
-  provider?: string;
-  model?: string;
-  baseUrl?: string;
-  secret?: string;
-}
-/**
- * ICUProxyTestReply is returned by POST /v1/internal/icu/proxy/test.
- */
-export interface ICUProxyTestReply {
-  ok: boolean;
-  engine?: string;
-  model?: string;
-  secret?: string;
-  ms?: number /* int64 */;
-  error?: string;
-}
-
-//////////
 // source: links.go
 
 /**
@@ -3319,6 +3253,7 @@ export interface ServerLinkPatch {
   declined?: number /* int64 */[];
 }
 export interface LinkAccess {
+  os?: string; // darwin | linux | windows
   offered: string[];
   folders?: LinkGroup[];
   on: boolean;
@@ -3935,35 +3870,6 @@ export interface Settings {
    * update.sync; docs/link.md "同步更新"); set by PUT internal/apps/{id}/sync, never here.
    */
   sync: string[];
-  /**
-   * CUProxy is the icu proxy sub-model configuration (keys live in secrets, never here).
-   */
-  cuProxy: CUProxySettings;
-}
-/**
- * CUProxySettings is the live icu proxy configuration exposed by GET /v1/internal/settings.
- */
-export interface CUProxySettings {
-  engine?: string;
-  provider?: string;
-  model?: string;
-  baseUrl?: string;
-  secret?: string;
-  ready: boolean;
-  resolvedEngine: string;
-  resolvedProvider: string;
-  resolvedModel: string;
-  resolvedSecret?: string;
-}
-/**
- * CUProxyPatch updates CUProxy fields in config.json.
- */
-export interface CUProxyPatch {
-  engine?: string;
-  provider?: string;
-  model?: string;
-  baseUrl?: string;
-  secret?: string;
 }
 /**
  * SyncSet is PUT /v1/internal/apps/{id}/sync: 同步更新 with that Iridium on or off, on both sides.
@@ -3979,7 +3885,6 @@ export interface SettingsPatch {
   modes?: { [key: string]: string};
   lang?: string;
   beta?: boolean;
-  cuProxy?: CUProxyPatch;
 }
 
 //////////

@@ -51,7 +51,6 @@ import { BetaSwitch, SyncSwitch, SignOut, UpdateItem } from "./system";
 import { GitHubFold, GitHubWho, githubQ } from "./github";
 import { ConceptHint, GuidePage, GuideTopicPage } from "./guide";
 import type { GuideTopicId } from "./guidetopics";
-import { ICUProxyBlock } from "./icuproxy";
 import { t, useLang } from "./i18n";
 import { PublicAccessView, publicQ, seesPublic, usePublic } from "./publicaccess";
 import { Block, Field, KEY, PartLabel, SureFoot, Unfold } from "./rows";
@@ -1105,7 +1104,6 @@ function AgentsPage({ computers }: { computers: App[] }) {
           read={quota?.agents.find((q) => q.agent === x.agent && (q.plan || q.planType || q.account))}
         />
       ))}
-      {me?.bash && s && <ICUProxyBlock />}
     </div>
   );
 }

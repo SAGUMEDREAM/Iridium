@@ -115,46 +115,48 @@ type ActionRecord struct {
 	RetargetScore float64    `json:"retarget_score,omitempty"`
 }
 
-// Window describes one on-screen application window for background targeting.
+// Window describes one application window for background targeting.
 type Window struct {
-	ID       uint32  `json:"id"`
-	PID      int32   `json:"pid"`
-	App      string  `json:"app"`
-	Title    string  `json:"title,omitempty"`
-	Layer    int     `json:"layer"`
-	OriginX  float64 `json:"origin_x"`
-	OriginY  float64 `json:"origin_y"`
-	LogicalW float64 `json:"logical_w"`
-	LogicalH float64 `json:"logical_h"`
-	PixelW   int     `json:"pixel_w,omitempty"`
-	PixelH   int     `json:"pixel_h,omitempty"`
-	Scale    float64 `json:"scale,omitempty"`
+	Offscreen bool    `json:"offscreen,omitempty"`
+	ID        uint32  `json:"id"`
+	PID       int32   `json:"pid"`
+	App       string  `json:"app"`
+	Title     string  `json:"title,omitempty"`
+	Layer     int     `json:"layer"`
+	OriginX   float64 `json:"origin_x"`
+	OriginY   float64 `json:"origin_y"`
+	LogicalW  float64 `json:"logical_w"`
+	LogicalH  float64 `json:"logical_h"`
+	PixelW    int     `json:"pixel_w,omitempty"`
+	PixelH    int     `json:"pixel_h,omitempty"`
+	Scale     float64 `json:"scale,omitempty"`
 }
 
 // FrameState is persisted in session state.json so subsequent commands can
 // resolve box IDs, zoom into the cached raw screenshot, and compare diffs.
 type FrameState struct {
-	Seq         int           `json:"seq"`
-	Display     Display       `json:"display"`
-	Window      *Window       `json:"window,omitempty"`
-	WindowsSnap []Window      `json:"windows_snap,omitempty"`
-	Background  bool          `json:"background,omitempty"`
-	ZoomZone    string        `json:"zoom_zone,omitempty"`
-	CropPx      Rect          `json:"crop_px"`
-	OutSize     Size          `json:"out_size"`
-	Format      string        `json:"format"`
-	Limit       int           `json:"limit"`
-	MaxWidth    int           `json:"max_width"`
-	RawPath     string        `json:"raw_path"`
-	MarkedPath  string        `json:"marked_path"`
-	FullRawPath string        `json:"full_raw_path"`
-	Marks       []Mark        `json:"marks"`
-	Cursor      *Point        `json:"cursor,omitempty"`
-	CursorScr   *FloatPoint   `json:"cursor_screen,omitempty"`
-	LastAction  *ActionRecord `json:"last_action,omitempty"`
-	PrevThumb   []byte        `json:"prev_thumb,omitempty"`
-	PrevThumbW  int           `json:"prev_thumb_w,omitempty"`
-	PrevThumbH  int           `json:"prev_thumb_h,omitempty"`
+	Seq          int           `json:"seq"`
+	Display      Display       `json:"display"`
+	Window       *Window       `json:"window,omitempty"`
+	WindowsSnap  []Window      `json:"windows_snap,omitempty"`
+	Background   bool          `json:"background,omitempty"`
+	ZoomZone     string        `json:"zoom_zone,omitempty"`
+	CropPx       Rect          `json:"crop_px"`
+	OutSize      Size          `json:"out_size"`
+	Format       string        `json:"format"`
+	Limit        int           `json:"limit"`
+	MaxWidth     int           `json:"max_width"`
+	RawPath      string        `json:"raw_path"`
+	MarkedPath   string        `json:"marked_path"`
+	FullRawPath  string        `json:"full_raw_path"`
+	Marks        []Mark        `json:"marks"`
+	Cursor       *Point        `json:"cursor,omitempty"`
+	SystemCursor *FloatPoint   `json:"system_cursor,omitempty"`
+	CursorScr    *FloatPoint   `json:"virtual_cursor,omitempty"`
+	LastAction   *ActionRecord `json:"last_action,omitempty"`
+	PrevThumb    []byte        `json:"prev_thumb,omitempty"`
+	PrevThumbW   int           `json:"prev_thumb_w,omitempty"`
+	PrevThumbH   int           `json:"prev_thumb_h,omitempty"`
 }
 
 // StatusResult is returned by `ir-cu status`.
@@ -207,7 +209,11 @@ type Backend interface {
 	Permissions() Permissions
 	Displays() ([]Display, error)
 	Capture(ctx context.Context, display Display) (image.Image, error)
-	CursorPos() (FloatPoint, error)
+	Input(window Window, mode string, showCursor bool) (Input, error)
+}
+
+// Input retains the destination and mode for the entire gesture.
+type Input interface {
 	Move(pt FloatPoint) error
 	DragMove(pt FloatPoint, btn Button) error
 	MouseButton(pt FloatPoint, btn Button, down bool, clickState int) error
@@ -231,7 +237,4 @@ type VirtualDisplayBackend interface {
 	VirtualDisplayStatus(sessionDir string) (VirtualDisplayInfo, error)
 	StopVirtualDisplay(sessionDir string) error
 	MoveWindow(win Window, x, y, w, h float64) error
-	WarpCursor(pt FloatPoint) error
-	FrontmostPID() int32
-	ActivatePID(pid int32) error
 }
