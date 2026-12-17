@@ -608,19 +608,30 @@ func (s *Server) askOriginOf(id, request string) (gate.Identity, bool) {
 	return s.originOf(id)
 }
 
-// actsAs is who an agent's ir in session id acts as (kumo, 2026-12-09: 谁叫的给谁; 远端和本地一样):
-// the person its turn is for (originOf), for an agent run here and for another Iridium's, its ir
-// sent on from there (linkAgent), alike. False: none known, or the host's: the caller as it came.
+// actsAs is who an agent's ir in session id acts as for authorization (kumo, 2026-12-09: 谁叫的给谁;
+// 远端和本地一样): starts from originOf and resolves the active non-revoked holder through
+// effectiveTurnHolder/turnMay so single-identity host routes see an interjecting Member/Master
+// without shifting turn attribution in originOf (#359, #369, #388). False: none known, or the
+// host's: the caller as it came.
 func (s *Server) actsAs(id string) (gate.Identity, bool) {
 	o, ok := s.originOf(id)
-	if !ok || o.App == gate.HostID {
+	if !ok {
+		return gate.Identity{}, false
+	}
+	if h, has, allRev := s.effectiveTurnHolder(id); allRev {
+		return h, true
+	} else if has {
+		o = h
+	}
+	if o.App == gate.HostID {
 		return gate.Identity{}, false
 	}
 	return o, true
 }
 
-// originOf is whose turn session id runs: of the inputs that began and joined it; with none seen
-// going on, as kept (one going on across a restart), else as one it began itself (selfBegun).
+// originOf is whose turn session id runs (attribution: turnBy, turnMember, askOriginOf, scripts,
+// sidebars, Owner): the initiator while unrevoked, never shifted to an interjecting Member (#388);
+// with none seen going on, as kept (across a restart), else as one it began itself (selfBegun).
 func (s *Server) originOf(id string) (gate.Identity, bool) { return s.originNow(id, false) }
 
 // originNow is originOf; on: a turn is known to go on (a notice of it, its usage), so that one
@@ -629,11 +640,15 @@ func (s *Server) originNow(id string, on bool) (gate.Identity, bool) {
 	s.turns.mu.Lock()
 	if live := s.turns.turn[id]; live != nil {
 		base := live.base
-		checkUnion := len(live.inputs) > 1 || len(live.revoked) > 0
+		hasRevoked := len(live.revoked) > 0
 		s.turns.mu.Unlock()
-		if !on && checkUnion {
-			if h, ok, allRev := s.effectiveTurnHolder(id); allRev || ok {
-				return h, true
+		if !on && hasRevoked {
+			active, allRevoked := s.liveTurnHolders(id)
+			if len(active) > 0 {
+				return active[0], true
+			}
+			if allRevoked {
+				return s.noOne(), true
 			}
 		}
 		if base != nil {
@@ -652,8 +667,14 @@ func (s *Server) originNow(id string, on bool) (gate.Identity, bool) {
 			return k, true
 		}
 		if in, known := s.inTurn(id); in || !known {
-			if h, ok, allRev := s.effectiveTurnHolder(id); allRev || ok {
-				return h, true
+			if st, has := s.keptTurnStateOf(id); has && len(st.Revoked) > 0 {
+				active, allRevoked := s.liveTurnHolders(id)
+				if len(active) > 0 {
+					return active[0], true
+				}
+				if allRevoked {
+					return s.noOne(), true
+				}
 			}
 			return k, true
 		}
@@ -1190,9 +1211,9 @@ func (s *Server) turnMay(c caller, check func(caller) error) (picked caller, err
 	return first, firstErr, true, false
 }
 
-// effectiveTurnHolder picks a single non-revoked holder for originNow (used by host-level routes
-// that inspect caller.Identity directly): prefers the first Member/Master over a Restricted
-// initiator so all host-level checks see an interjecting Member (#359).
+// effectiveTurnHolder picks a single non-revoked holder for actsAs (used by host-level routes that
+// inspect caller.Identity directly): prefers the first Member/Master over a Restricted initiator
+// so host-level authorization sees an interjecting Member without altering originOf (#359, #388).
 func (s *Server) effectiveTurnHolder(id string) (who gate.Identity, ok, allRevoked bool) {
 	picked, _, governed, allRev := s.turnMay(caller{agent: true, session: id}, func(h caller) error {
 		if s.identityRole(h.Identity) != "restricted" {
