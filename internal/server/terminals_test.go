@@ -273,8 +273,9 @@ func TestAppsAndClaude(t *testing.T) {
 
 	var as api.Apps
 	l.want(200, "agent", "GET", "/v1/internal/apps", nil, &as)
-	// The host first; no app of this node's without a public origin.
-	if len(as.Apps) != 3 || !as.Apps[0].Host || as.Apps[0].Name != "Iridium" || as.Apps[1].Web || as.Apps[2].Web {
+	// The host, this login's node, and the two bots.
+	if len(as.Apps) != 4 || !as.Apps[0].Host || as.Apps[0].Name != "Iridium" ||
+		!as.Apps[1].Web || as.Apps[1].ID != l.s.self || as.Apps[2].Web || as.Apps[3].Web {
 		t.Fatalf("apps: %+v", as)
 	}
 
