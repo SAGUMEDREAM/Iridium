@@ -7,12 +7,18 @@ import {
   ArrowRight,
   ArrowUpRight,
   BookOpen,
+  Bot,
   ChevronLeft,
   ChevronRight,
+  Cpu,
+  HardDrive,
   Inbox,
   KeyRound,
+  Leaf,
   Link2,
   Monitor,
+  MonitorSmartphone,
+  Palette,
   PencilLine,
   Plug,
   Plus,
@@ -21,6 +27,7 @@ import {
   Trash2,
   type LucideIcon,
   Users,
+  VenetianMask,
 } from "lucide-react";
 import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { agentsAhead } from "./agentsopen";
@@ -37,7 +44,7 @@ import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { AgentOfferRows, useAgentAbout, useOffers } from "./offers";
 import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credentials";
-import { adminBash, canUseAll, isComputer, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate, versionShown } from "./data";
+import { adminBash, canUseAll, isComputer, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { setTint, type Tint, useTint } from "./tint";
@@ -61,7 +68,7 @@ import { planName, useQuota } from "./quota";
 import { StorageRows, storageQ } from "./storage";
 import { BotSettings, botWorkAhead } from "./botwork";
 import { ahead, useAhead } from "./prefetch";
-import { type SettingsTab } from "./route";
+import { openHome, type SettingsTab } from "./route";
 import { rolePeers, rolesBoardAhead, useRoles } from "./roles";
 import { onRolesOpen, roleShown, showRole, useRoleShown } from "./rolesopen";
 import { RoleBoard } from "./roleboard";
@@ -80,7 +87,6 @@ import { DeviceKey } from "./profile";
 import { LangSwitch, ThemeSwitch, type ThemePref } from "./me";
 import { FaceShapeRows, SizeRows } from "./looks";
 import { FlavorSettings } from "./flavor-settings";
-import { useChoices as useFunChoices, useFun } from "./fun";
 import { setQuickQuote, useQuickQuote } from "./quickquote";
 import { sidebarMode, type SidebarMode } from "./sidebarmode";
 import { oldText } from "./nodebadge";
@@ -129,7 +135,7 @@ function useWide() {
 
 /** How a page opens another (a list's item, a form) and goes back: its back key in its head (Head);
  *  none on a page the desktop sidebar shows at its first level. */
-const Nav = createContext<{ open: (x: string) => void; jump?: (x: string) => void; guide?: (topic?: GuideTopicId) => void; back?: () => void; close?: () => void; compact?: boolean; icon?: ReactNode; appDrag?: boolean }>({ open: () => {} });
+const Nav = createContext<{ open: (x: string) => void; jump?: (x: string) => void; guide?: (topic?: GuideTopicId) => void; back?: () => void; close?: () => void; compact?: boolean; appDrag?: boolean }>({ open: () => {} });
 
 /** tab: the page the route asks for (none: 你 on desktop, overview list on mobile). fullPage:
  *  mounted directly in the desktop app shell (sidebar + paper pane). On mobile, Settings lives
@@ -150,8 +156,6 @@ export function SettingsWindow({
 }) {
   useLang();
   const [root, wide] = useWide();
-  const [folded, setFolded] = useState<Record<string, boolean>>({});
-  const toggleGroup = (key: string) => setFolded((prev) => ({ ...prev, [key]: !prev[key] }));
   const q = useApps();
   const data = q.data;
   const me = useMe().data;
@@ -202,25 +206,24 @@ export function SettingsWindow({
   if (manages) tops.push("members");
 
   // Merge outgoing and incoming Links for the same peer node into a single entry showing the peer's
-  // circular PeerFace avatar, name, direction subtitle, and a bottom-right corner badge for one-way links.
-  const linkDir = (l?: ServerLink, p?: App): { dir: LinkDir; tip?: string; short: string } => {
+  // circular PeerFace avatar, name, and a bottom-right corner badge for one-way links.
+  const linkDir = (l?: ServerLink, p?: App): { dir: LinkDir; tip?: string } => {
     const name = p?.name || l?.name || "";
     const outOn = !!l && !l.pairing && l.on !== false;
     const inOn = !!p?.received?.on || (!l && !!p && p.received === undefined);
-    if (outOn && inOn) return { dir: "both", tip: t("link.dirBoth", { name }), short: t("link.dirBothShort") };
-    if (outOn) return { dir: "out", tip: t("link.dirOut", { name }), short: t("link.dirOutShort") };
-    if (inOn) return { dir: "in", tip: t("link.dirIn", { name }), short: t("link.dirInShort") };
-    return { dir: "none", short: t("link.dirPausedShort") };
+    if (outOn && inOn) return { dir: "both", tip: t("link.dirBoth", { name }) };
+    if (outOn) return { dir: "out", tip: t("link.dirOut", { name }) };
+    if (inOn) return { dir: "in", tip: t("link.dirIn", { name }) };
+    return { dir: "none" };
   };
-  const linkRows: { key: string; peerId: string; name: string; sub: string; avatar?: string; dir: LinkDir; tip?: string; prefetch?: () => void }[] = [];
+  const linkRows: { key: string; peerId: string; name: string; avatar?: string; dir: LinkDir; tip?: string; prefetch?: () => void }[] = [];
   for (const l of links) {
     const p = peerOf(l, allApps);
-    const { dir, tip, short } = linkDir(l, p);
+    const { dir, tip } = linkDir(l, p);
     linkRows.push({
       key: "k:" + l.id,
       peerId: p?.id || l.app || l.id,
       name: p?.name || l.name,
-      sub: short,
       avatar: p?.avatar,
       dir,
       tip,
@@ -228,8 +231,8 @@ export function SettingsWindow({
     });
   }
   for (const a of incomingPeers) {
-    const { dir, tip, short } = linkDir(undefined, a);
-    linkRows.push({ key: "p:" + a.id, peerId: a.id, name: a.name, sub: short, avatar: a.avatar, dir, tip });
+    const { dir, tip } = linkDir(undefined, a);
+    linkRows.push({ key: "p:" + a.id, peerId: a.id, name: a.name, avatar: a.avatar, dir, tip });
   }
 
   tops.push(...linkRows.map((m) => m.key));
@@ -304,13 +307,10 @@ export function SettingsWindow({
   const open = (x: string) => (setBack(false), setPath([...at, x]));
   const made = (x?: string) => (setBack(false), setPath(x ? [...at.slice(0, -1), x] : at.slice(0, -1)));
   const goBack = () => (setBack(true), setPath(at.slice(0, -1)));
-  const tint = useTint();
-  const fun = useFun();
-  const funChoices = useFunChoices();
   const sessions = useList();
   const installedKinds = kinds.filter((x) => !x.missing);
   const remoteComputers = computers.filter((a) => !a.host);
-  const agentStats = (() => {
+  const runningAgents = (() => {
     const seen = new Set<string>();
     let running = 0;
     const isBusy = (st?: string) => st === "running" || st === "starting" || st === "compacting";
@@ -327,48 +327,11 @@ export function SettingsWindow({
         if (isBusy(s.status)) running++;
       }
     }
-    return { active: seen.size, running };
+    return running;
   })();
+  const n = (v: number) => (v ? String(v) : undefined);
 
-  const themeLabel = theme === "light" ? t("me.light") : theme === "dark" ? t("me.dark") : t("me.auto");
-  const tintLabel = tint === "wave" ? t("looks.tintWave") : tint === "ink" ? t("looks.tintInk") : t("settings.sub.tintFixed");
-  const irSub =
-    bash && update?.available ? (
-      <span className="text-err">{update.latest ? t("settings.sub.update", { ver: versionShown(update.latest) }) : t("settings.updateReady")}</span>
-    ) : (
-      <SubParts items={[data?.ownName, update?.current ? `v${versionShown(update.current)}` : undefined]} fallback={t("settings.sub.ir")} />
-    );
-  const rolesSub = roles.length ? t("settings.sub.rolesCount", { n: roles.length }) : t("settings.sub.rolesEmpty");
-  const harnessSub = installedKinds.length ? <SubParts items={installedKinds.map((x) => agentName(x.agent))} /> : t("settings.sub.harnessEmpty");
-  const managedSub =
-    agentStats.active > 0 ? (
-      <SubParts items={[t("settings.sub.agentsActive", { n: agentStats.active }), agentStats.running > 0 && t("settings.sub.agentsRunning", { n: agentStats.running })]} />
-    ) : (
-      t("settings.sub.agentsEmpty")
-    );
-  const onlineLogins = logins.filter((l) => l.online).length;
-  const membersSub = <SubParts items={[t("settings.sub.membersCount", { n: logins.length }), onlineLogins > 0 && t("settings.sub.onlineCount", { n: onlineLogins })]} />;
-  const onlineBots = apps.filter((a) => a.online).length;
-  const botsSub = apps.length
-    ? <SubParts items={[t("settings.sub.botsCount", { n: apps.length }), onlineBots > 0 && t("settings.sub.onlineCount", { n: onlineBots })]} />
-    : t("settings.sub.botsEmpty");
-  const looksSub = <SubParts items={[themeLabel, tintLabel]} />;
-  const funSub = fun ? <SubParts items={[t("settings.sub.funOn"), t(`flavor.${funChoices.season}`)]} /> : t("settings.sub.funOff");
-  const cacheSub = (
-    <SubParts items={[t("settings.sub.cache"), <CacheTotal />]} />
-  );
-  const appSub = appState
-    ? appState.update
-      ? <span className="text-err">{t("settings.sub.update", { ver: versionShown(appState.update) })}</span>
-      : <SubParts items={[appState.servers.length > 0 && t("settings.sub.nodesCount", { n: appState.servers.length }), appState.version && `v${versionShown(appState.version)}`]} />
-    : t("app.downloadTitle");
-  const secretsSub = secrets ? t("settings.sub.secretsCount", { n: secrets.length }) : t("settings.sub.secretsEmpty");
-  const onlineComputers = remoteComputers.filter((a) => a.online).length;
-  const computersSub = remoteComputers.length
-    ? <SubParts items={[t("settings.sub.computersCount", { n: remoteComputers.length }), onlineComputers > 0 && t("settings.sub.onlineCount", { n: onlineComputers })]} />
-    : t("settings.sub.computersLocal");
-
-  const row = (x: string, iconEl: ReactNode, label: string, sub: ReactNode, end?: ReactNode, more?: () => void) => {
+  const row = (x: string, iconEl: ReactNode, label: string, end?: ReactNode, more?: () => void) => {
     const selected = lit === x;
     return (
       <NavRow
@@ -376,11 +339,10 @@ export function SettingsWindow({
         flip={`settings:${x}`}
         icon={iconEl}
         label={label}
-        sub={sub}
         aria={label}
         end={
           end && (
-            <span className="flex shrink-0 items-center gap-1.5 pr-0.5 text-xs text-ink-3 tabular-nums">
+            <span className="flex shrink-0 items-center gap-1 pr-0.5 text-xs text-ink-3 tabular-nums">
               {end}
             </span>
           )
@@ -392,73 +354,75 @@ export function SettingsWindow({
     );
   };
 
-  const icon = (I: LucideIcon | NavGlyph, key: Top | typeof NEW_LINK) => (
-    <I size={16} strokeWidth={1.7} className={cn("shrink-0 transition-colors", lit === key ? "g-tint-accent" : "text-ink-2 group-hover:text-ink")} />
+  const icon = (I: LucideIcon, key: Top | typeof NEW_LINK) => (
+    <I size={15} strokeWidth={1.75} className={cn("shrink-0 transition-colors", lit === key ? "g-tint-accent" : "text-ink-2 group-hover:text-ink")} />
   );
 
   const showLinks = linkRows.length > 0 || bash;
+  const hasFooterMe = wide && fullPage && !!onClose && !appState;
+  const hasHeaderGuide = (wide && fullPage) || !wide;
 
-  // Shared navigation tree: uniform two-line rows with live secondary state, monochrome
-  // ink-on-paper rhythm with universal-tint active accents, and coaxial 24px icon/avatar columns.
+  // Shared navigation tree: single-line rows aligned with the session sidebar's ListRow rhythm,
+  // standard Lucide monochrome icons synced to the universal tint on selection, and flat non-collapsible groups.
   const list = (
     <div className="flex flex-col pb-4">
-      <Group first>
-        <button
-          type="button"
-          role="treeitem"
-          data-flip="settings:me"
-          aria-selected={lit === "me"}
-          aria-label={me?.name || t("nav.me")}
-          onClick={() => pick("me")}
-          className={cn(
-            "group relative mb-1 flex w-full cursor-default items-center gap-2.5 rounded-[10px] px-2 py-2 text-left transition-colors select-none pointer-coarse:py-2.5",
-            lit === "me" ? "g-picked-row [--row-bg:var(--picked)]" : "hover:g-picked-row hover:[--row-bg:var(--picked)]",
-          )}
-        >
-          <Avatar src={me?.avatar} name={me?.name ?? ""} size={32} pattern={me?.id} />
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate text-base leading-tight font-medium text-ink">{me?.name}</span>
-            {me && (
-              <span className="flex items-center gap-1.5 text-xs leading-tight text-ink-3">
-                <span className="size-1.5 shrink-0 rounded-full bg-run" aria-hidden />
-                <span>{t("term.online")}</span>
-              </span>
+      {!hasFooterMe && (
+        <Group first>
+          <button
+            type="button"
+            role="treeitem"
+            data-flip="settings:me"
+            aria-selected={lit === "me"}
+            aria-label={me?.name || t("nav.me")}
+            onClick={() => pick("me")}
+            className={cn(
+              "group relative mb-0.5 flex h-9 w-full cursor-default items-center gap-2 rounded-md px-2 text-left transition-colors select-none pointer-coarse:h-11",
+              lit === "me" ? "g-picked-row [--row-bg:var(--picked)]" : "hover:g-picked-row hover:[--row-bg:var(--picked)]",
             )}
-          </span>
-        </button>
-      </Group>
-      {/* 导览 first (kumo #314). */}
-      <Group first>
-        {row("guide", icon(BookOpen, "guide"), t("guide.title"), t("settings.sub.guide"))}
-      </Group>
+          >
+            <Avatar src={me?.avatar} name={me?.name ?? ""} size={22} pattern={me?.id} />
+            <span className="min-w-0 flex-1 truncate text-base leading-5 font-medium text-ink pointer-coarse:text-md">{me?.name}</span>
+          </button>
+        </Group>
+      )}
       {(manages || bash || hasAll || seesRoles || !!installHow || !!me) && (
-        <Group title={t("settings.group.node")}>
+        <Group first={hasFooterMe} title={t("settings.group.node")}>
           {(manages || bash || !!installHow) &&
             row(
               "ir",
-              <IrMark size={16} className={cn("shrink-0 transition-colors", lit === "ir" ? "g-tint-accent" : "text-ink-2 group-hover:text-ink")} />,
+              <IrMark size={15} className={cn("shrink-0 transition-colors", lit === "ir" ? "g-tint-accent" : "text-ink-2 group-hover:text-ink")} />,
               "Iridium",
-              irSub,
               bash && update?.available ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
               seesPublic(me) ? () => void qc.prefetchQuery(publicQ) : undefined,
             )}
-          {seesRoles && row("roles", icon(RolesIcon, "roles"), t("role.title"), rolesSub, undefined, rolesBoardAhead)}
-          {bash && row("agents", icon(HarnessIcon, "agents"), "Harness", harnessSub)}
-          {me && row("managed", icon(AgentsHubIcon, "managed"), t("managed.title"), managedSub, undefined, agentsAhead)}
+          {seesRoles && row("roles", icon(VenetianMask, "roles"), t("settings.roles"), n(roles.length), rolesBoardAhead)}
+          {bash && row("agents", icon(Cpu, "agents"), "Harness", n(installedKinds.length))}
+          {me &&
+            row(
+              "managed",
+              icon(Bot, "managed"),
+              t("managed.title"),
+              runningAgents > 0 ? (
+                <>
+                  <span className="size-1.5 rounded-full bg-run" aria-hidden />
+                  <span>{runningAgents}</span>
+                </>
+              ) : undefined,
+              agentsAhead,
+            )}
           {/* 成员 and Bot up beside Agents (kumo #31: "成员 Bot 往上放 agents 页面"). */}
-          {manages && row("members", icon(Users, "members"), t("manage.members"), membersSub, undefined, () => links.forEach((l) => l.app && !l.pairing && void qc.prefetchQuery(linkAccessQ(l.id))))}
-          {(manages || bash) && row("apps", icon(Plug, "apps"), t("settings.apps"), botsSub, undefined, () => adminBash(me) && botWorkAhead(me!.id))}
+          {manages && row("members", icon(Users, "members"), t("manage.members"), n(logins.length), () => links.forEach((l) => l.app && !l.pairing && void qc.prefetchQuery(linkAccessQ(l.id))))}
+          {(manages || bash) && row("apps", icon(Plug, "apps"), t("settings.apps"), n(apps.length), () => adminBash(me) && botWorkAhead(me!.id))}
         </Group>
       )}
       <Group title={t("settings.group.prefs")}>
-        {row("looks", icon(LooksIcon, "looks"), t("settings.looks"), looksSub)}
-        {row("fun", icon(FlavorIcon, "fun"), t("me.fun"), funSub)}
-        {row("cache", icon(StorageIcon, "cache"), t("storage.page"), cacheSub, undefined, () => (cacheAhead(), adminBash(me) && void qc.prefetchQuery(storageQ)))}
+        {row("looks", icon(Palette, "looks"), t("settings.looks"))}
+        {row("fun", icon(Leaf, "fun"), t("me.fun"))}
+        {row("cache", icon(HardDrive, "cache"), t("storage.page"), <CacheTotal />, () => (cacheAhead(), adminBash(me) && void qc.prefetchQuery(storageQ)))}
         {row(
           "app",
-          icon(AppWindowIcon, "app"),
+          icon(MonitorSmartphone, "app"),
           t("app.settings"),
-          appSub,
           appState?.update ? <span className="size-1.5 rounded-full bg-err" aria-label={t("settings.updateReady")} /> : undefined,
         )}
       </Group>
@@ -469,18 +433,15 @@ export function SettingsWindow({
               "requests",
               icon(Inbox, "requests"),
               t("manage.requests"),
-              needs.length > 0 ? t("settings.sub.requestsCount", { n: needs.length }) : undefined,
               needs.length > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10.5px] font-medium text-on-ink">{needs.length}</span>,
             )}
-          {seesSecrets && row("secrets", icon(KeyRound, "secrets"), t("manage.secrets"), secretsSub)}
-          {me && row("computers", icon(Monitor, "computers"), t("manage.computers"), computersSub, undefined, joinCodeAhead)}
+          {seesSecrets && row("secrets", icon(KeyRound, "secrets"), t("manage.secrets"), n(secrets?.length ?? 0))}
+          {me && row("computers", icon(Monitor, "computers"), t("manage.computers"), n(remoteComputers.length), joinCodeAhead)}
         </Group>
       )}
       {showLinks && (
         <Group
           title="Link"
-          open={!folded.links}
-          onToggle={() => toggleGroup("links")}
           extra={
             <span className="flex items-center gap-0.5">
               {bash && (
@@ -515,13 +476,13 @@ export function SettingsWindow({
                 <LinkPeerIcon id={m.peerId} avatar={m.avatar} name={m.name} dir={m.dir} selected={lit === m.key} />
               ),
               m.name,
-              m.sub,
               undefined,
               m.prefetch,
             ),
           )}
         </Group>
       )}
+      {!hasHeaderGuide && <Group>{row("guide", icon(BookOpen, "guide"), t("guide.title"))}</Group>}
     </div>
   );
 
@@ -607,22 +568,6 @@ export function SettingsWindow({
   useEffect(() => void (cur !== "requests" && secretNow()?.at === NEED_HERE && showSecret(null)), [cur]);
   useEffect(() => void (cur !== "roles" && roleShown() && showRole("")), [cur]);
   useEffect(() => () => void (secretNow()?.at === NEED_HERE && showSecret(null)), []);
-  const pageIcon: ReactNode =
-    cur === "guide" ? <BookOpen size={17} strokeWidth={1.65} aria-hidden /> :
-    cur === "roles" ? <RolesIcon size={17} /> :
-    cur === "agents" ? <HarnessIcon size={17} /> :
-    cur === "managed" ? <AgentsHubIcon size={17} /> :
-    cur === "members" || cur === NEW_INVITE ? <Users size={17} strokeWidth={1.65} aria-hidden /> :
-    cur === "apps" ? <Plug size={17} strokeWidth={1.65} aria-hidden /> :
-    cur === "looks" ? <LooksIcon size={17} /> :
-    cur === "fun" ? <FlavorIcon size={17} /> :
-    cur === "cache" ? <StorageIcon size={17} /> :
-    cur === "app" ? <AppWindowIcon size={17} /> :
-    cur === "requests" ? <Inbox size={17} strokeWidth={1.65} aria-hidden /> :
-    cur === "secrets" ? <KeyRound size={17} strokeWidth={1.65} aria-hidden /> :
-    cur === "computers" || cur === NEW_COMPUTER ? <Monitor size={17} strokeWidth={1.65} aria-hidden /> :
-    cur === NEW_LINK ? <Link2 size={17} strokeWidth={1.65} aria-hidden /> :
-    undefined;
 
   const canBack = wide ? at.length > 1 : at.length > 0;
   const appHead = !!(wide && fullPage && appState?.os);
@@ -632,7 +577,6 @@ export function SettingsWindow({
     guide: (topic?: GuideTopicId) => (topic ? openGuideTopic(topic) : pick("guide")),
     back: canBack ? goBack : undefined,
     compact: !wide,
-    icon: pageIcon,
     appDrag: appHead,
   };
   const fullBleed = cur === "roles";
@@ -658,23 +602,60 @@ export function SettingsWindow({
       {wide ? (
         fullPage ? (
           <div ref={waveTint} data-tint-surface="" data-settings-desktop="" className="flex min-h-0 flex-1 bg-paper">
-            <aside className="relative flex w-[max(220px,var(--sidebar-w,266px))] shrink-0 flex-col border-r border-rail-edge bg-rail select-none [--row-bg:var(--rail)]">
-              <div data-app-drag className="flex h-11 shrink-0 items-center gap-1 px-2.5">
+            <aside className="relative flex w-[max(220px,var(--sidebar-w,292px))] shrink-0 flex-col border-r border-rail-edge bg-rail select-none [--row-bg:var(--rail)]">
+              <div data-app-drag className="flex h-12 shrink-0 items-center gap-1.5 px-2.5">
                 {onClose && (
-                  <IconKey label={t("nav.back")} onClick={onClose} className="size-7.5 shrink-0">
-                    <ChevronLeft size={16} />
+                  <IconKey label={t("nav.back")} onClick={onClose} className="size-8 shrink-0">
+                    <ChevronLeft size={17} />
                   </IconKey>
                 )}
-                <span className="min-w-0 truncate text-sm font-semibold text-ink">{t("nav.me")}</span>
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{t("nav.me")}</span>
+                <IconKey
+                  label={t("guide.title")}
+                  onClick={() => pick("guide")}
+                  className={cn("size-7.5 shrink-0", lit === "guide" ? "g-picked-in g-tint-accent" : "text-ink-2 hover:text-ink")}
+                >
+                  <BookOpen size={15} strokeWidth={1.75} />
+                </IconKey>
               </div>
               <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-0.5">{list}</div>
+              {onClose && (
+                <div className="flex h-14 shrink-0 items-center px-2 pointer-coarse:h-16">
+                  <div className="relative flex w-full min-w-0">
+                    <button
+                      type="button"
+                      aria-label={appState ? t("nav.home") : undefined}
+                      onClick={appState ? openHome : () => pick("me")}
+                      className={cn(
+                        "g-press flex h-11 w-full min-w-0 items-center gap-2.5 rounded-full pr-11 pl-1.5 text-left pointer-coarse:h-12 pointer-coarse:pl-2",
+                        !appState && lit === "me" ? "g-picked" : "hover:g-picked",
+                      )}
+                    >
+                      <Avatar src={me?.avatar} name={me?.name ?? ""} size={32} pattern={me?.id} />
+                      <span className="min-w-0 flex-1 truncate text-md text-ink">{me?.name}</span>
+                    </button>
+                    {appState ? (
+                      <ChevronLeft size={17} aria-hidden className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-ink-3" />
+                    ) : (
+                      <IconKey
+                        label={t("nav.back")}
+                        onClick={onClose}
+                        data-settings-return=""
+                        className="absolute top-1/2 right-1.5 size-8 -translate-y-1/2 text-ink-3 hover:text-ink pointer-coarse:size-9"
+                      >
+                        <ChevronLeft size={17} />
+                      </IconKey>
+                    )}
+                  </div>
+                </div>
+              )}
             </aside>
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
               {pane}
             </div>
           </div>
         ) : (
-          <div ref={waveTint} data-tint-surface="" className="grid min-h-0 flex-1 grid-cols-[228px_minmax(0,1fr)]">
+          <div ref={waveTint} data-tint-surface="" className="grid min-h-0 flex-1 grid-cols-[212px_minmax(0,1fr)]">
             <div className="no-bar flex min-h-0 flex-col overflow-y-auto border-r border-rail-edge bg-rail px-2 pt-3 [--row-bg:var(--rail)]">{list}</div>
             {pane}
           </div>
@@ -688,8 +669,15 @@ export function SettingsWindow({
           data-dir={back ? "back" : undefined}
           className={cn("flex min-h-0 flex-1 flex-col bg-paper", back && "g-slide")}
         >
-          <div className="page-head sticky top-0 z-10 flex min-h-12 shrink-0 items-center px-4 pr-12 pointer-coarse:min-h-13 pointer-coarse:pr-13">
-            <span className="text-base font-semibold text-ink">{t("nav.me")}</span>
+          <div className="page-head sticky top-0 z-10 flex min-h-12 shrink-0 items-center gap-2 px-4 pr-12 pointer-coarse:min-h-13 pointer-coarse:pr-13">
+            <span className="min-w-0 flex-1 text-base font-semibold text-ink">{t("nav.me")}</span>
+            <IconKey
+              label={t("guide.title")}
+              onClick={() => pick("guide")}
+              className="size-8 shrink-0 text-ink-2 hover:text-ink pointer-coarse:size-9"
+            >
+              <BookOpen size={16} strokeWidth={1.75} />
+            </IconKey>
           </div>
           <div className="no-bar min-h-0 flex-1 overflow-y-auto px-2 pb-4">{list}</div>
         </div>
@@ -703,105 +691,13 @@ export function SettingsWindow({
 }
 
 type LinkDir = "both" | "out" | "in" | "none";
-type NavGlyph = (p: { size?: number; strokeWidth?: number; className?: string }) => ReactNode;
 
-function RolesIcon({ size = 15, strokeWidth = 1.65, className }: { size?: number; strokeWidth?: number; className?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
-      <rect x="4" y="3" width="16" height="18" rx="2.5" />
-      <circle cx="12" cy="9.5" r="2.2" />
-      <path d="M8.5 16.5c.8-1.8 2.1-2.6 3.5-2.6s2.7.8 3.5 2.6" />
-    </svg>
-  );
-}
-
-function HarnessIcon({ size = 15, strokeWidth = 1.65, className }: { size?: number; strokeWidth?: number; className?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
-      <rect x="4" y="5" width="16" height="14" rx="2.5" />
-      <path d="m8.5 10 2.5 2-2.5 2" />
-      <path d="M13 14h3" />
-    </svg>
-  );
-}
-
-function AgentsHubIcon({ size = 15, strokeWidth = 1.65, className }: { size?: number; strokeWidth?: number; className?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M12 3v3" />
-      <path d="M12 18v3" />
-      <path d="m4.9 7.5 2.6 1.5" />
-      <path d="m16.5 15 2.6 1.5" />
-      <path d="m19.1 7.5-2.6 1.5" />
-      <path d="m7.5 15-2.6 1.5" />
-    </svg>
-  );
-}
-
-function LooksIcon({ size = 15, strokeWidth = 1.65, className }: { size?: number; strokeWidth?: number; className?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="M12 3.5v17" />
-      <path d="M12 8.5 16.5 5.8" />
-      <path d="M12 13 19.8 8.6" />
-      <path d="M12 17.5 19.2 13.4" />
-    </svg>
-  );
-}
-
-function FlavorIcon({ size = 15, strokeWidth = 1.65, className }: { size?: number; strokeWidth?: number; className?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
-      <path d="M12 4.5c2 0 3 2.5 3 4.5 2 0 4.5 1 4.5 3s-2.5 3-4.5 3c0 2-1 4.5-3 4.5s-3-2.5-3-4.5c-2 0-4.5-1-4.5-3s2.5-3 4.5-3c0-2 1-4.5 3-4.5Z" />
-      <circle cx="12" cy="12" r="1.4" />
-    </svg>
-  );
-}
-
-function StorageIcon({ size = 15, strokeWidth = 1.65, className }: { size?: number; strokeWidth?: number; className?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
-      <ellipse cx="12" cy="6.5" rx="7.5" ry="3" />
-      <path d="M4.5 6.5v5c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-5" />
-      <path d="M4.5 11.5v5c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-5" />
-    </svg>
-  );
-}
-
-function AppWindowIcon({ size = 15, strokeWidth = 1.65, className }: { size?: number; strokeWidth?: number; className?: string }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
-      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
-      <path d="M3.5 9.5h17" />
-      <path d="M8.5 9.5v10" />
-    </svg>
-  );
-}
-
-/** Space-separated secondary items on a sidebar row's second line (never middle-dot separated). */
-function SubParts({ items, fallback }: { items: (ReactNode | false | null | undefined)[]; fallback?: ReactNode }) {
-  const shown = items.filter((x) => x !== false && x !== null && x !== undefined && x !== "");
-  if (!shown.length) return <>{fallback ?? null}</>;
-  return (
-    <span className="flex min-w-0 items-center gap-2 overflow-hidden">
-      {shown.map((x, i) => (
-        <span key={i} className="truncate">
-          {x}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-/** A uniform two-line settings sidebar navigation row: coaxial 24px icon/avatar column, lifted
- *  white card on selection/hover (g-picked-row), and live secondary state below the title. */
+/** A uniform single-line settings sidebar row aligned with sidebar.tsx ListRow: coaxial 20px icon/avatar
+ *  column, rounded-md lifted white card on selection/hover (g-picked-row), and optional compact trailing state. */
 function NavRow({
   flip,
   icon,
   label,
-  sub,
   end,
   selected,
   onClick,
@@ -811,7 +707,6 @@ function NavRow({
   flip: string;
   icon: ReactNode;
   label: string;
-  sub?: ReactNode;
   end?: ReactNode;
   selected: boolean;
   onClick: () => void;
@@ -831,16 +726,13 @@ function NavRow({
         if (e.key === "Enter" || e.key === " ") (e.preventDefault(), onClick());
       }}
       className={cn(
-        "group relative flex h-11 cursor-default items-center gap-2.5 rounded-lg px-2 text-ink transition-colors select-none pointer-coarse:h-12.5",
+        "group relative flex h-7.5 cursor-default items-center gap-2 rounded-md px-2 text-ink transition-colors select-none pointer-coarse:h-10",
         selected ? "g-picked-row [--row-bg:var(--picked)]" : "hover:g-picked-row hover:[--row-bg:var(--picked)]",
       )}
       {...extra}
     >
-      <span className="grid size-6 shrink-0 place-items-center">{icon}</span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-base leading-tight text-ink">{label}</span>
-        <span className="mt-0.5 truncate text-xs leading-tight text-ink-3 tabular-nums">{sub}</span>
-      </span>
+      <span className="grid size-5 shrink-0 place-items-center">{icon}</span>
+      <span className="min-w-0 flex-1 truncate text-base leading-5 text-ink pointer-coarse:text-md">{label}</span>
       {end}
     </div>
   );
@@ -850,7 +742,7 @@ function NavRow({
 function OneWayBadgeSvg({ dir }: { dir: Exclude<LinkDir, "both"> }) {
   if (dir === "out") {
     return (
-      <svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <svg viewBox="0 0 12 12" width="7.5" height="7.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d="M3.2 8.8 8.8 3.2" />
         <path d="M4.3 3.2h4.5v4.5" />
       </svg>
@@ -858,32 +750,31 @@ function OneWayBadgeSvg({ dir }: { dir: Exclude<LinkDir, "both"> }) {
   }
   if (dir === "in") {
     return (
-      <svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <svg viewBox="0 0 12 12" width="7.5" height="7.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d="M8.8 3.2 3.2 8.8" />
         <path d="M7.7 8.8H3.2V4.3" />
       </svg>
     );
   }
   return (
-    <svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" aria-hidden>
+    <svg viewBox="0 0 12 12" width="7.5" height="7.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden>
       <path d="M3.2 6h5.6" />
     </svg>
   );
 }
 
-/** Link peer avatar (24px round PeerFace) with a 13px bottom-right corner badge for one-way or
- *  paused Links; two-way Links stay clean without a corner badge. Outbound uses inverted solid
- *  polarity and inbound uses paper-disc polarity so direction reads at a glance without rainbow colour. */
+/** Link peer avatar (18px round PeerFace) with a 10.5px bottom-right corner badge for one-way or
+ *  paused Links; two-way Links stay clean without a corner badge. */
 function LinkPeerIcon({ id, avatar, name, dir, selected }: { id: string; avatar?: string; name: string; dir: LinkDir; selected: boolean }) {
   return (
     <span className="relative inline-flex shrink-0">
       <span className={cn("inline-flex", dir === "none" && "opacity-45 grayscale-50")}>
-        <PeerFace src={avatar} id={id} name={name} size={24} />
+        <PeerFace src={avatar} id={id} name={name} size={18} />
       </span>
       {dir !== "both" && (
         <span
           className={cn(
-            "absolute -right-[2.5px] -bottom-[2.5px] grid size-[13px] place-items-center rounded-full ring-[1.5px] ring-(--row-bg) transition-colors",
+            "absolute -right-[2px] -bottom-[2px] grid size-[10.5px] place-items-center rounded-full ring-[1.5px] ring-(--row-bg) transition-colors",
             dir === "out"
               ? selected
                 ? "bg-(--wave-deep) text-(--wave-on)"
@@ -901,31 +792,17 @@ function LinkPeerIcon({ id, avatar, name, dir, selected }: { id: string; avatar?
 }
 
 /** A group in the settings sidebar: separated purely by whitespace rhythm (no hairline dividers),
- *  with quiet micro titles or a collapsible Link header. */
-function Group({ first, title, open = true, onToggle, extra, children }: { first?: boolean; title?: string; open?: boolean; onToggle?: () => void; extra?: ReactNode; children: ReactNode }) {
+ *  with a quiet non-collapsible micro title. */
+function Group({ first, title, extra, children }: { first?: boolean; title?: string; extra?: ReactNode; children: ReactNode }) {
   return (
     <section aria-label={title} className={cn("flex flex-col", !first && "mt-3")}>
-      {title &&
-        (onToggle ? (
-          <div className="mb-0.5 flex h-5.5 items-center gap-0.5 pr-1">
-            <button
-              type="button"
-              onClick={onToggle}
-              aria-expanded={open}
-              className="g-press flex h-5.5 min-w-0 flex-1 items-center gap-1 rounded-md px-2 text-left text-[11.5px] font-medium tracking-[0.02em] text-ink-3 hover:text-ink"
-            >
-              <ChevronRight size={11} className={cn("shrink-0 text-ink-3 transition-transform duration-(--dur-2) ease-(--ease-out)", open && "rotate-90")} />
-              <span className="min-w-0 truncate">{title}</span>
-            </button>
-            {extra}
-          </div>
-        ) : (
-          <div className="mb-0.5 flex h-5.5 items-center justify-between px-2.5">
-            <span className="text-[11.5px] leading-4 font-medium tracking-[0.02em] text-ink-3">{title}</span>
-            {extra}
-          </div>
-        ))}
-      {open && children}
+      {title && (
+        <div className="mb-0.5 flex h-5.5 items-center justify-between pr-1 pl-2">
+          <span className="text-[11px] leading-4 font-medium tracking-[0.02em] text-ink-3">{title}</span>
+          {extra}
+        </div>
+      )}
+      {children}
     </section>
   );
 }
@@ -1034,13 +911,13 @@ function RolesPage() {
           node={peer?.id}
           readOnly={readOnlyOf(peer)}
           offeredAgents={peer ? offered(peer) : undefined}
-          header={() => <Head bleed name={t("role.title")} />}
+          header={() => <Head bleed name={t("settings.roles")} />}
         />
       </div>
     );
   return (
     <div key="all" data-dir={dir === "back" ? "back" : undefined} className={cn("flex min-h-0 flex-1 flex-col", dir && "g-slide")}>
-      <Head bleed name={t("role.title")} />
+      <Head bleed name={t("settings.roles")} />
       <div className="no-bar min-h-0 flex-1 overflow-y-auto pb-6">
         <RoleBoard flat={{ title: <NodeTitle face={<ServerFace size={18} />} name={t("role.local")} />, onOpen: () => setNode(""), create: !readOnlyOf() }} readOnly={readOnlyOf()} />
         {peers.map((p) => (
@@ -1366,17 +1243,16 @@ const FACE = 36;
  *  2026-12-08). It stays at the pane's top, the page scrolling under it, its foot fading the page
  *  out (kumo, 2026-12-08: no line; styles.css .page-head). avatar: a face changed here (a key:
  *  pressed, a picture chosen), a line of its own under the head, scrolled with the page. */
-function Head({ name, figures, keys, avatar, icon, bleed }: { name: ReactNode; figures?: ReactNode; keys?: ReactNode; avatar?: ReactNode; icon?: ReactNode; bleed?: boolean }) {
+function Head({ name, figures, keys, avatar, bleed }: { name: ReactNode; figures?: ReactNode; keys?: ReactNode; avatar?: ReactNode; bleed?: boolean }) {
   const nav = useContext(Nav);
-  const badgeIcon = !avatar ? (icon ?? nav.icon) : undefined;
   return (
     <div
       {...(nav.appDrag ? { "data-app-drag": "" } : undefined)}
       className={cn(
-        "page-head sticky top-0 z-10 flex items-center gap-3",
+        "page-head sticky top-0 z-10 flex items-center gap-2.5",
         nav.compact
-          ? cn("min-h-13 px-4 pr-12 pt-2.5 pb-2.5 pointer-coarse:min-h-14 pointer-coarse:pr-13", !bleed && "-mx-4")
-          : cn("min-h-16 px-6 pt-3.5 pb-3.5", !bleed && "-mx-6"),
+          ? cn("min-h-12 px-4 pr-12 pt-2 pb-2 pointer-coarse:min-h-13 pointer-coarse:pr-13", !bleed && "-mx-4")
+          : cn("min-h-14 px-6 pt-3 pb-2.5", !bleed && "-mx-6"),
       )}
     >
       {nav.back && (
@@ -1385,19 +1261,12 @@ function Head({ name, figures, keys, avatar, icon, bleed }: { name: ReactNode; f
         </IconKey>
       )}
       {avatar && <span className="grid shrink-0 place-items-center">{avatar}</span>}
-      {badgeIcon && (
-        <span
-          className={cn("g-picked g-tint-accent grid shrink-0 place-items-center rounded-[10px]", nav.compact ? "size-8" : "size-8.5")}
-        >
-          {badgeIcon}
-        </span>
-      )}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 items-center gap-2">
           <span
             className={cn(
-              "min-w-0 flex-1 leading-tight font-semibold tracking-[-0.02em] break-words",
-              nav.compact ? "text-[17px]" : "text-[21px]",
+              "min-w-0 flex-1 leading-tight font-semibold break-words",
+              nav.compact ? "text-base" : "text-[18px]",
             )}
           >
             {name}

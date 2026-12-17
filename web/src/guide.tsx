@@ -25,7 +25,7 @@ import { guideContent, guideTopicById, type GuideActionTarget, type GuideTopic, 
 import { t, useLang } from "./i18n";
 import { Block, Field, KEY } from "./rows";
 import { toast } from "./toast";
-import { cn, IrMark, PopoverPortal } from "./ui";
+import { cn, PopoverPortal } from "./ui";
 
 const TOPIC_ICON: Record<GuideTopicId, LucideIcon> = {
   home: BookOpen,
@@ -225,15 +225,15 @@ function isStepTitle(title: string): boolean {
   return /^(第[一二三四五六七八九十]+步|Step\s+\d+)/i.test(title);
 }
 
-/** Settings › 导览: handbook homepage with synced universal-gradient "何为 Iridium" hero,
- *  quiet typography-first scenarios, native monochrome handbook rows, and clean comparison. */
+/** Settings › 导览: handbook homepage in the settings' pure-paper design language,
+ *  opening with "何为 Iridium", concise scenarios, handbook chapters, and quick comparison. */
 export function GuidePage({
   Head,
   onOpen,
   onJump,
   access,
 }: {
-  Head: (p: { name: ReactNode; figures?: ReactNode; keys?: ReactNode; icon?: ReactNode }) => ReactNode;
+  Head: (p: { name: ReactNode; figures?: ReactNode; keys?: ReactNode }) => ReactNode;
   onOpen: (x: string) => void;
   onJump?: (tab: string) => void;
   access?: GuideAccess;
@@ -252,14 +252,10 @@ export function GuidePage({
     <div className="flex flex-1 flex-col">
       <Head name={t("guide.title")} />
 
-      <Block>
-        <div className="guide-hero-wash relative mx-1 mt-1 mb-3.5 overflow-hidden rounded-xl px-4 py-3.5 select-text">
-          <div className="mb-2 flex items-center gap-2">
-            <IrMark size={17} className="shrink-0 text-ink" />
-            <span className="text-[14px] font-semibold tracking-[-0.01em] text-ink">{t("guide.secWhat")}</span>
-          </div>
-          <p className="m-0 mb-2 text-[15px] font-semibold leading-6 text-ink">{content.tagline}</p>
-          <p className="m-0 text-[13.5px] leading-6 text-ink-2">
+      <Block title={t("guide.secWhat")}>
+        <div className="mx-2.5 mt-0.5 mb-2.5 pl-3 shadow-[inset_2px_0_0_var(--edge)] select-text">
+          <p className="m-0 mb-1 text-sm font-medium leading-6 text-ink">{content.tagline}</p>
+          <p className="m-0 text-sm leading-6 text-ink-2">
             <DefinitionText text={content.definition} />
           </p>
         </div>
@@ -323,8 +319,8 @@ export function GuidePage({
   );
 }
 
-/** A handbook chapter or scenario page (g:<id>): synced universal-gradient lead card, numbered
- *  step flows or quiet points, copyable command callouts, direct shortcuts, and related/next links. */
+/** A handbook chapter or scenario page (g:<id>): quiet lead, numbered step flows or
+ *  points, copyable command callouts, direct shortcuts, and related/next links. */
 export function GuideTopicPage({
   id,
   Head,
@@ -333,7 +329,7 @@ export function GuideTopicPage({
   access,
 }: {
   id: string;
-  Head: (p: { name: ReactNode; figures?: ReactNode; keys?: ReactNode; icon?: ReactNode }) => ReactNode;
+  Head: (p: { name: ReactNode; figures?: ReactNode; keys?: ReactNode }) => ReactNode;
   onTopic?: (nextId: GuideTopicId) => void;
   onJump?: (tab: string) => void;
   access?: GuideAccess;
@@ -342,17 +338,16 @@ export function GuideTopicPage({
   const { topic, nextChapter, relatedChapter } = guideTopicById(lang, id);
   if (!topic) return null;
 
-  const Icon = TOPIC_ICON[topic.id];
   const visibleActions = onJump ? (topic.actions ?? []).filter((a) => canOpenTarget(a.target, access)) : [];
   const follow = nextChapter ?? relatedChapter;
   const followLabel = nextChapter ? t("guide.nextChapter") : t("guide.relatedChapter");
 
   return (
     <div className="flex flex-1 flex-col">
-      <Head name={topic.title} figures={topic.tag} icon={<Icon size={17} aria-hidden />} />
+      <Head name={topic.title} figures={topic.tag} />
 
-      <div className="guide-hero-wash mx-1 mt-0.5 mb-2 rounded-xl px-4 py-3 select-text">
-        <p className="m-0 text-sm leading-6 text-ink">{topic.lead}</p>
+      <div className="mx-2.5 mt-0.5 mb-2 pl-3 shadow-[inset_2px_0_0_var(--edge)] select-text">
+        <p className="m-0 text-sm leading-6 text-ink-2">{topic.lead}</p>
       </div>
 
       {topic.sections.map((sec) => {

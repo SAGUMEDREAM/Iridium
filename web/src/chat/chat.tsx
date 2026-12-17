@@ -3,7 +3,7 @@
 // is its record, read-only (TranscriptView).
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
-import { ArrowLeft, BarChart3, Ellipsis, Gamepad2, House, IdCard, Inbox, Settings } from "lucide-react";
+import { ArrowLeft, BarChart3, Ellipsis, Gamepad2, House, Inbox, Settings, VenetianMask } from "lucide-react";
 import { memo, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { AppKey, AppLead, WinKeys } from "../appkey";
 import { chatOf } from "../chats";
@@ -150,7 +150,7 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
     ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []),
     { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() },
     agentsItem(),
-    ...(full ? [{ icon: <IdCard size={15} />, label: t("role.title"), ahead: rolesBoardAhead, run: () => openRoles() }] : []),
+    ...(full ? [{ icon: <VenetianMask size={15} />, label: t("settings.roles"), ahead: rolesBoardAhead, run: () => openRoles() }] : []),
     allReadItem(),
     { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame },
   ];
