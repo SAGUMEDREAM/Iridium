@@ -66,11 +66,16 @@ func (x linkIr) Serve(w http.ResponseWriter, r *http.Request, ir, id string) boo
 	if !ok {
 		return false
 	}
-	if c := callerOf(r); c.linkCommand != nil && c.linkCommand.Callback != "" && c.linkCommand.App == linkWhose(l) && c.linkCommand.Session == id {
+	c := callerOf(r)
+	hops := joinHops(x.s.nextHops(c))
+	if c.linkCommand != nil && c.linkCommand.Callback != "" && c.linkCommand.App == linkWhose(l) && c.linkCommand.Session == id {
 		termID := c.commandTerm
 		r2 := r.Clone(r.Context())
 		r2.Header = r.Header.Clone()
 		r2.Header.Set(serverlink.CallbackHeader, c.linkCommand.Callback)
+		if hops != "" {
+			r2.Header.Set(serverlink.HopsHeader, hops)
+		}
 		return x.s.links.Forward(w, r2, ir, id, func() bool {
 			if termID == "" || x.s.terms == nil {
 				return false
@@ -87,7 +92,12 @@ func (x linkIr) Serve(w http.ResponseWriter, r *http.Request, ir, id string) boo
 		return false
 	}
 	turn := x.s.route.Now(id)
-	return x.s.links.Forward(w, r, ir, id, func() bool {
+	r2 := r.Clone(r.Context())
+	r2.Header = r.Header.Clone()
+	if hops != "" {
+		r2.Header.Set(serverlink.HopsHeader, hops)
+	}
+	return x.s.links.Forward(w, r2, ir, id, func() bool {
 		return turn != "" && x.s.route.Now(id) == turn && x.s.calledIr(id) == ir && x.s.heldBy(linkWhose(l), id)
 	})
 }

@@ -180,10 +180,18 @@ func (s *Server) linkPerson(id gate.Identity) (string, bool) {
 		}
 		return s.personID(id.Login), false
 	}
-	if id.Node && !id.Web() && !id.Limited && s.linkRights(caller{Identity: id}).Bash {
-		// A linked turn can act for this node only on the routes that explicitly
-		// allow it (e.g. joining a teammate). Ordinary forwarding stops at one hop.
-		return s.personID(gate.HostID), false
+	if id.Node && !id.Web() {
+		if id.Login != "" && !id.Limited {
+			if b, ok := s.boundOf(ident.PersonOf(id.App, id.Login)); ok {
+				_, here, _ := ident.Login(b.Here)
+				return b.Here, !s.hasAllID(s.webWho(here, ""))
+			}
+		}
+		if !id.Limited && s.linkRights(caller{Identity: id}).Bash {
+			// A linked Admin without a bound local login still maps to this node's host ID for
+			// explicit routes (e.g. joining a teammate); the destination node decides live.
+			return s.personID(gate.HostID), false
+		}
 	}
 	return id.ID(), !s.hasAllID(id)
 }

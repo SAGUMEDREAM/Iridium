@@ -43,7 +43,7 @@ func (m *Manager) Forward(w http.ResponseWriter, r *http.Request, id, session st
 			// Nothing of the caller here but the body's kind and the login it speaks as (B's, as
 			// B's meta told it): B's own TOKEN, and whose agent.
 			h := http.Header{}
-			for _, k := range []string{"Content-Type", "Accept", "Accept-Encoding", satori.HeaderPlatform, satori.HeaderUser, CallbackHeader} {
+			for _, k := range []string{"Content-Type", "Accept", "Accept-Encoding", satori.HeaderPlatform, satori.HeaderUser, CallbackHeader, HopsHeader} {
 				if v := pr.In.Header.Values(k); len(v) > 0 {
 					h[k] = v
 				}

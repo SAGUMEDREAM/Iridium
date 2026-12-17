@@ -673,11 +673,20 @@ type pairPlacesOf struct {
 // one writes it, <comp>@<its own name> (as last read: pairPlaces); false: c's person is bound to
 // no login there, or that login has no such computer.
 func (s *Server) pairPlace(c caller, node, comp string) (string, bool) {
+	who := c.ID()
 	if !c.Web() || c.Login == "" {
-		return "", false
+		if id, ok := s.turnIdentity(c); ok && id.Node && id.Login != "" && !c.Limited {
+			if b, bound := s.boundOf(ident.PersonOf(id.App, id.Login)); bound {
+				who = b.Here
+			} else {
+				return "", false
+			}
+		} else {
+			return "", false
+		}
 	}
 	s.pairPCs.mu.Lock()
-	k, ok := s.pairPCs.of[[2]string{c.ID(), node}]
+	k, ok := s.pairPCs.of[[2]string{who, node}]
 	s.pairPCs.mu.Unlock()
 	if !ok {
 		return "", false

@@ -129,8 +129,8 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 	}
 	switch at.Kind {
 	case placeCaller:
-		// The node that called the turn holds the person's login.
-		req.Computer = ""
+		// The node that called the turn holds the person's login (and routes 3-node places onward).
+		req.Computer = at.ID
 		setJSON(r, req)
 		if !s.toCaller(w, r) {
 			placeError(w, errOffline)

@@ -1288,7 +1288,7 @@ func (s *Server) error(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, errLoginNeeded):
 		refuse(w, http.StatusForbidden, "login_needed", err.Error())
 	case access.IsDenied(err):
-		refuse(w, http.StatusForbidden, "no_permission", err.Error())
+		refuse(w, http.StatusForbidden, deniedCode(err), err.Error())
 	case errors.Is(err, session.ErrBadRequest), errors.Is(err, discover.ErrColor):
 		refuse(w, http.StatusBadRequest, "bad_request", err.Error())
 	default:

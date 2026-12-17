@@ -99,6 +99,7 @@ func callerOf(r *http.Request) caller {
 		session:      id.Session,
 		linkFor:      r.Header.Get(serverlink.ForHeader),
 		linkCallback: r.Header.Get(serverlink.CallbackHeader),
+		hops:         r.Header.Get(serverlink.HopsHeader),
 	}
 	if id.Web() {
 		c.web = webapp.SessionOf(r.Context())
@@ -118,6 +119,7 @@ func (s *Server) withAgent(next http.Handler) http.Handler {
 		// that Iridium's TOKEN, the session named.
 		if sid := r.Header.Get(HeaderSession); ok && id.Session == "" && sid != "" {
 			if c, ok := s.linkAgent(id, sid, r.Header.Get(serverlink.CallbackHeader)); ok {
+				c.hops = joinHops(appendUnique(parseHops(r.Header.Get(serverlink.HopsHeader)), id.App))
 				next.ServeHTTP(w, r.WithContext(context.WithValue(gate.NewContext(r.Context(), c.Identity), callerKey{}, c)))
 				return
 			}

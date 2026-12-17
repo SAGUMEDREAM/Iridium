@@ -230,7 +230,7 @@ func TestLinkRemoteChannelCreate(t *testing.T) {
 			}
 			if slices.ContainsFunc(apps.Apps, func(app api.App) bool {
 				grant := app.LinkGrant
-				return app.ID == node && grant != nil && !grant.Bash && grant.Admin == tc.grant.Admin && (grant.All || slices.Contains(grant.Guilds, ws[g].ID))
+				return app.ID == node && grant != nil && grant.Bash == tc.grant.Admin && grant.Admin == tc.grant.Admin && (grant.All || slices.Contains(grant.Guilds, ws[g].ID))
 			}) {
 				break
 			}
@@ -251,8 +251,12 @@ func TestLinkRemoteChannelCreate(t *testing.T) {
 			if code := b.asLogin(b.s.webToken, login, "POST", path, api.NewMember{Agent: api.AgentClaude}, nil); code != 200 {
 				t.Fatalf("%s adding agent: %d", tc.login, code)
 			}
-			if code := b.asLogin(b.s.webToken, login, "POST", path, api.NewMember{Agent: api.AgentClaude, Mode: "bypassPermissions"}, nil); code != 403 {
-				t.Fatalf("%s bypass mode: %d", tc.login, code)
+			wantBypass := 403
+			if tc.grant.Admin {
+				wantBypass = 200
+			}
+			if code := b.asLogin(b.s.webToken, login, "POST", path, api.NewMember{Agent: api.AgentClaude, Mode: "bypassPermissions"}, nil); code != wantBypass {
+				t.Fatalf("%s bypass mode: %d, want %d", tc.login, code, wantBypass)
 			}
 		}
 	}

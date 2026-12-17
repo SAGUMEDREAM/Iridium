@@ -304,8 +304,15 @@ func (s *Server) told(r *http.Request, err error) error {
 }
 
 // forbid refuses what r's caller may not do: 403 no_permission, err told for it (told).
+func deniedCode(err error) string {
+	if errors.Is(err, errFourthHop) {
+		return "fourth_hop_refused"
+	}
+	return "no_permission"
+}
+
 func (s *Server) forbid(w http.ResponseWriter, r *http.Request, err error) bool {
-	refuse(w, http.StatusForbidden, "no_permission", s.told(r, err).Error())
+	refuse(w, http.StatusForbidden, deniedCode(err), s.told(r, err).Error())
 	return false
 }
 

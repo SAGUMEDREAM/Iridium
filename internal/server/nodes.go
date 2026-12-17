@@ -215,6 +215,10 @@ func (s *Server) placeRef(c caller, ref string) (placeAt, error) {
 		case ok && ir != "" && s.callerApp(ir) == info.ID:
 			// It said no name of its own: a place there has none to be written with in its turn.
 			return placeAt{Kind: placeNode}, fmt.Errorf("%w: %s (GET internal/nodes lists them)", errNoNode, node)
+		case ok && own != "":
+			// Route third-node places through the calling hub using the target's canonical node ID
+			// so the hub resolves the user's identity and bindings even when display names differ (#129, #135).
+			return callerPlace(comp, info.ID), nil
 		case ok:
 			id = info.ID
 		case own != "" && s.isCallerNode(ir, node, own):
@@ -222,6 +226,10 @@ func (s *Server) placeRef(c caller, ref string) (placeAt, error) {
 		default:
 			if cid, found := s.findComputer(node); found {
 				return placeAt{Kind: placeComputer}, place.Whole(ref, place.At(s.placeName(cid), s.ownName()))
+			}
+			if own != "" {
+				// Node unknown directly here: forward to the calling hub B for 3-node routing (A -> B -> C).
+				return callerPlace(comp, node), nil
 			}
 			return placeAt{Kind: placeNode}, fmt.Errorf("%w: %s (GET internal/nodes lists them)", errNoNode, node)
 		}
@@ -272,6 +280,9 @@ func (s *Server) placeID(c caller, app string) (placeAt, error) {
 	}
 	if info, ok := s.gate().Endpoint(app); ok && info.Kind == gate.KindChannel {
 		if isNode(info) {
+			if ir := s.calledAt(c); ir != "" && app != s.callerApp(ir) && s.ir.Name(ir) != "" {
+				return callerPlace("", app), nil
+			}
 			return placeAt{ID: app, Kind: placeNode}, nil
 		}
 		return placeAt{ID: app, Kind: placeComputer}, nil

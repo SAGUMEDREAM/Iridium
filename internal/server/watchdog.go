@@ -50,6 +50,26 @@ func (s *Server) turnIdentity(c caller) (gate.Identity, bool) {
 	return p, true
 }
 
+// errFourthHop refuses forwarding onto a fourth Iridium node (#135, #169, #176).
+var errFourthHop = &access.Denied{
+	What: "going on to a fourth Iridium",
+	Need: access.NeedRule,
+	Rule: "exceeds 3-node hop limit; connect directly with public auth",
+}
+
+// appendUnique appends s to dst when non-empty and not already present.
+func appendUnique(dst []string, s string) []string {
+	if s == "" || slices.Contains(dst, s) {
+		return dst
+	}
+	return append(dst, s)
+}
+
+// joinHops encodes traversed node IDs as a canonical comma-separated header value.
+func joinHops(hops []string) string {
+	return strings.Join(hops, ",")
+}
+
 // parseHops splits a comma-separated Iridium-Link-Hops header into unique, trimmed node IDs.
 func parseHops(raw string) []string {
 	if raw == "" {
@@ -65,6 +85,43 @@ func parseHops(raw string) []string {
 	return out
 }
 
+// effectiveHops returns the unique Link nodes already traversed before reaching this server.
+// An old peer omitting Iridium-Link-Hops still counts as one hop via its peer app ID (#176).
+func (s *Server) effectiveHops(c caller) []string {
+	hops := parseHops(c.hops)
+	if s != nil {
+		if s.viaLink(c) {
+			hops = appendUnique(hops, c.via)
+		}
+		if s.isLinkCaller(c) && c.App != "" && c.App != s.self {
+			hops = appendUnique(hops, c.App)
+		}
+	}
+	return hops
+}
+
+// nextHops returns the hop list to attach when forwarding caller c onward from this server.
+func (s *Server) nextHops(c caller) []string {
+	hops := s.effectiveHops(c)
+	if s != nil && s.self != "" {
+		hops = appendUnique(hops, s.self)
+	}
+	return hops
+}
+
+// checkHop enforces the 3-Iridium-node (2 Link hop) limit (#135, #169, #176).
+// Computers / Lite Bash attached to a node are not separate Iridiums and do not count as a hop.
+func (s *Server) checkHop(c caller, targetNode string) error {
+	if s == nil || targetNode == "" || targetNode == s.self {
+		return nil
+	}
+	hops := s.effectiveHops(c)
+	if len(hops) >= 2 && !slices.Contains(hops, targetNode) {
+		return errFourthHop
+	}
+	return nil
+}
+
 // resolvePrincipal builds the unified Principal for caller c.
 func (s *Server) resolvePrincipal(c caller) Principal {
 	id, _ := s.turnIdentity(c)
@@ -73,7 +130,7 @@ func (s *Server) resolvePrincipal(c caller) Principal {
 		ViaAgent:  c.session,
 		AgentNode: c.via,
 		InputID:   s.turnInputID(c.session),
-		Hops:      parseHops(c.hops),
+		Hops:      s.effectiveHops(c),
 	}
 }
 

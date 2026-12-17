@@ -607,9 +607,18 @@ func (s *Server) nodeAskFix(w http.ResponseWriter, r *http.Request, path string,
 		}
 		// Read as this Iridium's own (its host): what that one offers this one, no one's own,
 		// and another Iridium's person has no login there.
-		if ch := q.Get("channel"); ch != "" && !s.nonGuest(callerOf(r)) && s.nonGuestAt(callerOf(r), ch) {
+		if ch := q.Get("channel"); ch != "" && !s.nonGuest(callerOf(r)) {
+			c := callerOf(r)
+			if !s.nonGuestAt(c, ch) {
+				s.forbid(w, r, errSharedGuest)
+				return true
+			}
+			if err := s.checkHop(c, node); err != nil {
+				s.forbid(w, r, err)
+				return true
+			}
 			send = s.nodeSent
-			host := caller{Identity: gate.HostIdentity}
+			host := caller{Identity: gate.HostIdentity, hops: joinHops(s.effectiveHops(c))}
 			r = r.WithContext(context.WithValue(gate.NewContext(r.Context(), host.Identity), callerKey{}, host))
 		}
 		q.Del("node")

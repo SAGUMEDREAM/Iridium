@@ -182,7 +182,9 @@ func (b satoriBackend) Who(r *http.Request) (satori.Caller, bool) {
 	}
 	// Another Iridium's login reading the record of an agent of a channel it is shared (linkEntry).
 	if sid, ok := r.Context().Value(linkRecordKey{}).(string); ok {
-		sc.Self = caller{Identity: id, record: sid}
+		cl := callerOf(r)
+		cl.record = sid
+		sc.Self = cl
 	}
 	return sc, true
 }
@@ -609,7 +611,7 @@ func (b satoriBackend) Fault(err error) (int, string) {
 	case errors.Is(err, errLoginNeeded):
 		return http.StatusForbidden, "login_needed"
 	case access.IsDenied(err):
-		return http.StatusForbidden, "no_permission"
+		return http.StatusForbidden, deniedCode(err)
 	case errors.Is(err, pathsafe.ErrDenied), errors.Is(err, pathsafe.ErrOutside):
 		return http.StatusForbidden, "outside"
 	case errors.Is(err, files.ErrTooLarge), errors.Is(err, files.ErrTooLong):

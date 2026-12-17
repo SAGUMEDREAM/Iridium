@@ -200,25 +200,23 @@ func (f relayFacts) Computers(id string, o gate.Identity) (string, []assemble.Co
 		c.via, remote = st.Computer, true
 	}
 	var out []assemble.Computer
-	if !s.viaLink(c) {
-		var links []assemble.Computer
-		for _, e := range s.gate().Access().Endpoints {
-			if !isNode(e) {
-				continue
-			}
-			if err := s.receivedNodeAdmin(c, e.ID); err != nil {
-				continue
-			}
-			links = append(links, assemble.Computer{
-				Name:    place.At(place.Host, e.Name),
-				OS:      s.receivedLinkOS(e.ID),
-				Link:    true,
-				Offline: !s.nodeOnline(e.ID),
-			})
+	var links []assemble.Computer
+	for _, e := range s.gate().Access().Endpoints {
+		if !isNode(e) || e.ID == c.via || s.checkHop(c, e.ID) != nil {
+			continue
 		}
-		slices.SortFunc(links, func(a, b assemble.Computer) int { return cmp.Compare(a.Name, b.Name) })
-		out = append(out, links...)
+		if err := s.receivedNodeAdmin(c, e.ID); err != nil {
+			continue
+		}
+		links = append(links, assemble.Computer{
+			Name:    place.At(place.Host, e.Name),
+			OS:      s.receivedLinkOS(e.ID),
+			Link:    true,
+			Offline: !s.nodeOnline(e.ID),
+		})
 	}
+	slices.SortFunc(links, func(a, b assemble.Computer) int { return cmp.Compare(a.Name, b.Name) })
+	out = append(out, links...)
 	for _, x := range s.usable(c) {
 		out = append(out, assemble.Computer{Name: place.At(x.Name, s.ownName()), OS: x.OS, Offline: x.Offline})
 	}

@@ -141,8 +141,9 @@ func TestLinkRoster(t *testing.T) {
 	callB(localAdmin, "PUT", grantPath(legacyKey, b.s.personID(reader)), grant, nil, 422)
 	callB(localAdmin, "DELETE", grantPath(legacyKey, b.s.personID(reader)), nil, nil, 422)
 	callB(localAdmin, "PUT", legacyBase+"/master", api.SetMaster{Who: b.s.personID(localAdmin)}, nil, 422)
-	// Outgoing Link grants obey the same ceiling as host grants.
-	callA(hostAdminOnly, "PUT", path, api.MachineGrant{Admin: true}, nil, 200)
+	// Outgoing Link grants: only host Master may grant or change Admin rows; Admins may grant User rows (#206, #216).
+	a.want(200, "socket", "PUT", "/v1/internal/machines/host/master", api.SetMaster{Who: a.s.personID(hostFull)}, nil)
+	callA(hostAdminOnly, "PUT", path, api.MachineGrant{Admin: true}, nil, 403)
 	callA(hostAdminOnly, "PUT", path, grant, nil, 403)
 	callA(hostAdminOnly, "PUT", path, api.MachineGrant{All: true}, nil, 200)
 	callA(hostFull, "PUT", path, grant, nil, 200)

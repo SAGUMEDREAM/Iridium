@@ -351,6 +351,9 @@ func (s *Server) remoteID(id string) (app, rest string, ok bool) {
 // (errThirdHop: one hop, never passed on, docs/link.md "Link 互信"); a guest, an app or an agent
 // of their turns (errSharedGuest).
 func (s *Server) readsShared(c caller, app string) error {
+	if err := s.checkHop(c, app); err != nil {
+		return err
+	}
 	if c.Web() {
 		if a, known := s.receivedGrant(c, app); known {
 			if a.All || len(a.Guilds) > 0 || s.hasAll(c) && s.offersTo(app) {
@@ -371,7 +374,22 @@ func (s *Server) readsShared(c caller, app string) error {
 		return errThirdHop
 	}
 	if s.isLinkCaller(c) || s.viaLink(c) {
-		return errThirdHop
+		if id, ok := s.turnIdentity(c); ok && id.Node && id.App != "" && id.Login != "" && !c.Limited {
+			if b, bound := s.boundOf(ident.PersonOf(id.App, id.Login)); bound {
+				_, here, _ := ident.Login(b.Here)
+				local := caller{Identity: s.webWho(here, ""), hops: joinHops(s.effectiveHops(c))}
+				if local.Web() {
+					return s.readsShared(local, app)
+				}
+			}
+			if s.linkRights(c).Bash {
+				return nil
+			}
+		}
+		if c.session != "" && app != "" && app == c.App {
+			return nil
+		}
+		return errSharedGuest
 	}
 	// A session on this host or its Computer may reply to the visiting
 	// login's own node. Forwarded Link requests were handled above.
@@ -630,8 +648,9 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 	// Whom it is for by its whole ID, as IDs cross a Link.
 	as := serverlink.Login{ID: id, Name: name, For: full, ForName: name, Limited: limited}
 	// An app's login (another Iridium's person, whose words here woke an agent): that login, not
-	// its app, which c.ID() is of every login of it.
-	if !c.Web() && !c.Host() && c.Login != "" {
+	// its app, which c.ID() is of every login of it — unless linkPerson already mapped it to a
+	// bound local login of this node.
+	if !c.Web() && !c.Host() && c.Login != "" && !strings.HasPrefix(full, s.self+"/") {
 		as.For, as.ForName = s.loginID(c.App, c.Login), s.shownName(c.App, c.Login, c.Name)
 	}
 	if full != gate.HostID {
@@ -670,6 +689,7 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 			}
 		}
 	}
+	as.Hops = s.nextHops(c)
 	return as
 }
 

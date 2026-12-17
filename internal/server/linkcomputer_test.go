@@ -383,10 +383,14 @@ func TestFarAgentCallersFiles(t *testing.T) {
 		if code, raw := r.ir("GET", listing, nil); code != http.StatusForbidden {
 			t.Fatalf("%s's turn, box listed: %d %s", who, code, raw)
 		}
-		if code, raw := cp(place.Join("box@Bee", filepath.Join(r.g.root, "note.txt")), r.atA(filepath.Join(here, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, "the computer's owner") {
+		wantMsg := "the computer's owner"
+		if who == r.guest {
+			wantMsg = "needs Admin"
+		}
+		if code, raw := cp(place.Join("box@Bee", filepath.Join(r.g.root, "note.txt")), r.atA(filepath.Join(here, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, wantMsg) {
 			t.Fatalf("%s's turn, ir cp from box: %d %s", who, code, raw)
 		}
-		if code, raw := cp(r.atA(filepath.Join(here, "up.txt")), place.Join("box@Bee", filepath.Join(r.g.root, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, "the computer's owner") {
+		if code, raw := cp(r.atA(filepath.Join(here, "up.txt")), place.Join("box@Bee", filepath.Join(r.g.root, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, wantMsg) {
 			t.Fatalf("%s's turn, ir cp to box: %d %s", who, code, raw)
 		}
 		if ns := r.grants(); len(ns) != 0 {
@@ -1670,8 +1674,8 @@ func TestFarTurnDirectSpeakerAndOwnNodeArg(t *testing.T) {
 			t.Fatalf("GET %s: %d %s", p, code, raw)
 		}
 	}
-	if code, raw := r.ir("GET", "/v1/internal/sessions/"+url.PathEscape(c.s.self+"/"+cCh.ID), nil); code != 403 || !strings.Contains(raw, errThirdHop.Rule) {
-		t.Fatalf("GET remote C session in B turn: %d %s", code, raw)
+	if code, raw := r.ir("GET", "/v1/internal/sessions/"+url.PathEscape(c.s.self+"/"+cCh.ID), nil); code != 422 && code != 403 {
+		t.Fatalf("GET unshared remote C session in B turn: %d %s", code, raw)
 	}
 
 	// 2. Real ir api sequence: POST /v1/meta (answered by B), then Satori calls kept on A resolve
@@ -1689,8 +1693,8 @@ func TestFarTurnDirectSpeakerAndOwnNodeArg(t *testing.T) {
 		if code, raw := r.a.irSatori(as, hdrLogin, "message.list", map[string]any{"channel_id": aCh.ID}, &page); code != 200 || len(page.Data) == 0 {
 			t.Fatalf("message.list on A's local channel (headers=%q): %d %s", hdrLogin, code, raw)
 		}
-		if code, raw := r.a.irSatori(as, hdrLogin, "message.list", map[string]any{"channel_id": c.s.self + "/" + cCh.ID}, nil); code != 403 || !strings.Contains(raw, errThirdHop.Rule) {
-			t.Fatalf("message.list on C's channel (headers=%q): %d %s", hdrLogin, code, raw)
+		if code, raw := r.a.irSatori(as, hdrLogin, "message.list", map[string]any{"channel_id": c.s.self + "/" + cCh.ID}, nil); code != 403 && code != 422 {
+			t.Fatalf("message.list on unshared C's channel (headers=%q): %d %s", hdrLogin, code, raw)
 		}
 	}
 
@@ -2136,11 +2140,14 @@ func TestRemoteSessionsListAndDirectAttach(t *testing.T) {
 		t.Fatalf("guest POST remote session = %d, want 403", code)
 	}
 
-	// 3rd-hop caller from D acting in B's shared channel cannot pull A's session through B (403).
-	d.want(403, "web", "POST", "/v1/internal/channels/"+url.PathEscape(bAtD+"/"+bSharedCh)+"/members", api.NewMember{
+	// 3-node caller from D without access to A's standalone session cannot attach it into B's channel.
+	var attachRaw string
+	if code := d.do("web", "POST", "/v1/internal/channels/"+url.PathEscape(bAtD+"/"+bSharedCh)+"/members", api.NewMember{
 		Node:    aAtB,
 		Session: ownStandalone,
-	}, nil)
+	}, &attachRaw); code != 403 && code != 422 {
+		t.Fatalf("D attach A's standalone session via B: %d %s", code, attachRaw)
+	}
 
 	// Prepare B's target channel and verify local {node: "host", session} and {session: "host/<id>"} normalization.
 	bCh := b.create(200, "web", api.NewSession{Cwd: atHost(b.work), Name: "b-room"})

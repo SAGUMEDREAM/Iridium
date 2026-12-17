@@ -206,23 +206,20 @@ func (x nodeFiles) FolderCommit(ctx context.Context, path, base string, data []b
 	return err
 }
 
-// mayReachNode checks single-hop eligibility for c before forwarding a placeNode file request to
-// node; the peer's own uses() performs all permission checks.
+// mayReachNode checks 3-node hop eligibility for c before forwarding a placeNode file request to
+// node; the peer's own checkMachine performs all permission checks.
 func (s *Server) mayReachNode(c caller, node string) error {
-	if s.isLinkCaller(c) || s.viaLink(c) {
-		return errThirdHop
+	if err := s.checkHop(c, node); err != nil {
+		return err
 	}
 	if ir := s.calledAt(c); ir != "" && node != s.callerApp(ir) {
 		return errThirdHop
 	}
-	if c.Host() || c.Web() {
+	if c.Host() || c.Web() || s.viaLink(c) || s.isLinkCaller(c) {
 		return nil
 	}
 	if c.session != "" && node != "" && node == c.App {
 		return nil
-	}
-	if s.isNodeApp(c.App) {
-		return errThirdHop
 	}
 	return errNonGuestOnly
 }

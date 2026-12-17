@@ -31,6 +31,7 @@ import (
 // whole ID), told B with each call (_data.for).
 const ForHeader = "Iridium-Link-For"
 const LimitedHeader = "Iridium-Link-Limited"
+const HopsHeader = "Iridium-Link-Hops"
 
 type Login struct {
 	Limited     bool
@@ -41,6 +42,7 @@ type Login struct {
 	Face        func() []byte
 	For         string
 	ForName     string
+	Hops        []string
 }
 
 // Client is a link as the server's remote channels use it.
@@ -303,5 +305,8 @@ func (l Login) headers(r *http.Request) {
 	}
 	if l.Limited {
 		r.Header.Set(LimitedHeader, "1")
+	}
+	if len(l.Hops) > 0 {
+		r.Header.Set(HopsHeader, strings.Join(l.Hops, ","))
 	}
 }

@@ -89,7 +89,34 @@ func (s *Server) callComputers(id, who string) []api.CallComputer {
 	if s.usesWhole(c, store.Host) {
 		out = append(out, api.CallComputer{OS: hostOS})
 	}
-	return append(out, s.usable(c)...)
+	var links []api.CallComputer
+	for _, e := range s.gate().Access().Endpoints {
+		if !isNode(e) || e.ID == c.via || s.checkHop(c, e.ID) != nil {
+			continue
+		}
+		if s.receivedNodeAdmin(c, e.ID) != nil {
+			continue
+		}
+		links = append(links, api.CallComputer{
+			Name:    place.At(place.Host, e.Name),
+			OS:      s.receivedLinkOS(e.ID),
+			Offline: !s.nodeOnline(e.ID),
+		})
+	}
+	slices.SortFunc(links, func(a, b api.CallComputer) int { return cmp.Compare(a.Name, b.Name) })
+	out = append(out, links...)
+	out = append(out, s.usable(c)...)
+	viaName := ""
+	if c.via != "" {
+		viaName = s.nodeName(c.via)
+	}
+	for _, pc := range s.pairComputers(o) {
+		if _, node, ok := place.Ref(pc.Name); ok && viaName != "" && gate.NameKey(node) == gate.NameKey(viaName) {
+			continue
+		}
+		out = append(out, api.CallComputer{Name: pc.Name, OS: pc.OS, Offline: pc.Offline})
+	}
+	return out
 }
 
 // usable are the computers c may use, by their names here in order: those its ir may run command
@@ -211,7 +238,13 @@ func (s *Server) farComputersFor(id, ir string, o gate.Identity) (string, []asse
 			continue
 		}
 		for _, x := range c.Computers {
-			out = append(out, assemble.Computer{Name: place.At(x.Name, own), OS: x.OS, Link: x.Name == "", Offline: x.Offline})
+			name, link := x.Name, x.Name == ""
+			if strings.Contains(name, "@") {
+				link = strings.HasPrefix(name, place.Host+"@")
+			} else {
+				name = place.At(x.Name, own)
+			}
+			out = append(out, assemble.Computer{Name: name, OS: x.OS, Link: link, Offline: x.Offline})
 		}
 		break
 	}
@@ -273,10 +306,11 @@ func (s *Server) farRoute(w http.ResponseWriter, r *http.Request) (*http.Request
 		return r, s.farRun(w, r, c, ir)
 	case strings.HasPrefix(p, "/v1/internal/terms/"):
 		arg, _ := pathArg(strings.TrimPrefix(r.URL.EscapedPath(), "/v1/internal/terms/"))
-		if at, _ := s.idAtOf(arg, func(id string) bool { return s.terms != nil && s.terms.Get(id) != nil }); at != idCaller {
-			return r, false // here, or at an Iridium linked here (nodeTerm)
+		at, _ := s.turnTarget(ir, arg, func(id string) bool { return s.terms != nil && s.terms.Get(id) != nil })
+		if at != idCaller && at != idViaCaller {
+			return r, false // here, or at an Iridium linked here
 		}
-		return r, s.toCaller(w, r)
+		return r, s.serveTarget(w, r, at)
 	}
 	return r, false
 }

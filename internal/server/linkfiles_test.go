@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -16,12 +15,14 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 func bindLogins(t *testing.T, provider *live, providerLogin string, client *live, clientLogin string) {
@@ -141,14 +142,21 @@ func TestLinkFolders(t *testing.T) {
 	atPlace := func(p string) string { return place.Join("host@"+node.Name, p) }
 	at := func(p string) string { return url.QueryEscape(atPlace(p)) }
 
-	// Nothing shared: refused with 403, never 422 missing.
+	// Without Admin on the Link, file access and explicit cwd are refused even when a folder group
+	// is shared: shared folder groups govern channel visibility only (#112, #198, #208).
 	b.want(403, "socket", "GET", "/v1/internal/files?path="+at(g), nil, nil)
-	if _, err := rm.Open(ctx, sessions.Open{Login: "claude", New: &api.NewSession{Cwd: g}}); !errors.Is(err, session.ErrBadRequest) {
-		t.Fatalf("opened with nothing shared: %v", err)
+	if _, err := rm.Open(ctx, sessions.Open{Login: "claude", New: &api.NewSession{Cwd: g}}); err == nil || !strings.Contains(err.Error(), "refused") {
+		t.Fatalf("opened without Admin: %v", err)
 	}
 
 	links := a.s.links.List()
 	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+links[0].ID, api.ServerLinkPatch{Groups: &[]int64{gid}}, nil)
+	b.want(403, "socket", "GET", "/v1/internal/files?path="+at(g), nil, nil)
+
+	// Grant Admin on the Link: full host file access (both g and unshared h) and explicit cwd work.
+	for _, who := range []string{b.s.personID(b.s.meID()), b.s.personID(gate.HostID)} {
+		a.want(200, "socket", "PUT", grantPath("link:"+links[0].ID, who), api.MachineGrant{Admin: true}, nil)
+	}
 
 	// Listed, by its name, as a folder here is: names with a dot first too, written to, the path
 	// said as it is asked again.
@@ -161,12 +169,6 @@ func TestLinkFolders(t *testing.T) {
 	slices.Sort(names)
 	if !slices.Equal(names, []string{".env", "a.txt", "sub"}) || l.ReadOnly || l.Path != atPlace(filepath.ToSlash(g)) {
 		t.Fatalf("listed: %+v", l)
-	}
-	// The file browser opens at its first shared folder, its dot names hidden as here; a file
-	// read whole.
-	b.want(200, "web", "GET", "/v1/internal/web/files?path="+at(""), nil, &l)
-	if l.Path != atPlace(filepath.ToSlash(g)) || slices.ContainsFunc(l.Entries, func(e api.DirEntry) bool { return e.Name == ".env" }) || len(l.Entries) != 2 {
-		t.Fatalf("opened at: %+v", l)
 	}
 	var body string
 	if code := b.do("web", "GET", "/v1/internal/web/files/content?path="+at(filepath.Join(g, "a.txt")), nil, &body); code != 200 || body != "hello" {
@@ -210,24 +212,8 @@ func TestLinkFolders(t *testing.T) {
 	if !slices.Equal(fs.Folders, []string{"sub", "x"}) {
 		t.Fatalf("folders: %+v", fs)
 	}
-	// Outside the shared folders: neither read nor written, nor beside them.
-	b.want(403, "web", "GET", "/v1/internal/web/files/content?path="+at(filepath.Join(h, "secret.txt")), nil, nil)
-	for _, to := range []string{filepath.Join(h, "c.txt"), filepath.Join(a.work, "c.txt"), filepath.Join(g, "..", "c.txt")} {
-		b.do("socket", "POST", "/v1/internal/files/copy", api.Copy{From: atHost(filepath.Join(b.work, "a.txt")), To: atPlace(to)}, &raw)
-		if _, err := os.Stat(filepath.Clean(to)); err == nil {
-			t.Fatalf("copied outside, to %s: %s", to, raw)
-		}
-	}
-	if code := b.do("socket", "POST", "/v1/internal/folders", api.NewFolder{Path: atPlace(a.work), Name: "y"}, nil); code == 200 {
-		t.Fatal("a folder made beside the shared one")
-	}
-	// No terminal there.
-	b.want(422, "socket", "POST", "/v1/internal/terms", api.NewTerm{Computer: node.Name}, nil)
-
-	// A session opened in a shared folder runs there; in another, refused.
-	if _, err := rm.Open(ctx, sessions.Open{Login: "claude", New: &api.NewSession{Cwd: h}}); !errors.Is(err, session.ErrBadRequest) {
-		t.Fatalf("opened outside: %v", err)
-	}
+	// Admin also reaches unshared folder h (files-only scoping is gone; #198, #208).
+	b.want(200, "web", "GET", "/v1/internal/web/files/content?path="+at(filepath.Join(h, "secret.txt")), nil, nil)
 	// Added to a channel at B by a place at A: A's agent, in that folder.
 	ch := b.create(200, "web", api.NewSession{Cwd: atHost(b.work)})
 	var ms api.ChannelMembers
@@ -279,47 +265,31 @@ func TestLinkComputerFolders(t *testing.T) {
 	here := place.Join(boxAt, filepath.ToSlash(proj))
 	at := func(p string) string { return url.QueryEscape(here + p) }
 
-	var l api.DirListing
-	b.want(200, "web", "GET", "/v1/internal/web/files?path="+url.QueryEscape(place.Join(boxAt, "")), nil, &l)
-	if l.Path != here {
-		t.Fatalf("browser default root: %+v, want %s", l, here)
+	// Sharing a folder group on a personal computer never grants another node access to that
+	// computer (#112, #198, #208); only its owner (or a login granted/bound to it) can access it.
+	b.want(403, "web", "GET", "/v1/internal/web/files?path="+url.QueryEscape(place.Join(boxAt, "")), nil, nil)
+	b.want(403, "socket", "GET", "/v1/internal/files?path="+at(""), nil, nil)
+	// Granting b's owner access to the computer via the bound pair enables file access.
+	if _, err := a.s.gate().SetOwner(g.id, a.s.meID()); err != nil {
+		t.Fatal(err)
 	}
-	b.want(200, "socket", "GET", "/v1/internal/files?path="+at(""), nil, &l)
-	names := []string{}
-	for _, e := range l.Entries {
-		names = append(names, e.Name)
+	if err := a.s.st.ChangeAccess(g.id, "", a.s.personID(a.s.meID()), nil); err != nil {
+		t.Fatal(err)
 	}
-	slices.Sort(names)
-	if !slices.Equal(names, []string{".env", "a.txt"}) || l.Path != here {
-		t.Fatalf("listed: %+v", l)
+	if err := a.s.st.ChangeAccess("link:"+links[0].ID, b.s.personID(b.s.meID()), "", &store.Access{Admin: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.s.st.PutBind(store.Bind{Here: a.s.personID(a.s.meID()), There: b.s.personID(b.s.meID()), Peer: b.s.self, State: store.BindBound}); err != nil {
+		t.Fatal(err)
 	}
 	var body string
 	if code := b.do("web", "GET", "/v1/internal/web/files/content?path="+at("/a.txt"), nil, &body); code != 200 || body != "hello" {
-		t.Fatalf("read: %d %q", code, body)
+		t.Fatalf("read after bind: %d %q", code, body)
 	}
 	var raw string
-	if err := os.WriteFile(filepath.Join(b.work, "b.txt"), []byte("from B"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	b.do("socket", "POST", "/v1/internal/files/copy", api.Copy{From: atHost(filepath.Join(b.work, "b.txt")), To: here + "/b.txt"}, &raw)
-	if got, err := os.ReadFile(filepath.Join(proj, "b.txt")); err != nil || string(got) != "from B" {
-		t.Fatalf("written there: %q %v %s", got, err, raw)
-	}
-	b.want(200, "socket", "POST", "/v1/internal/folders", api.NewFolder{Path: here, Name: "made"}, nil)
-	if st, err := os.Stat(filepath.Join(proj, "made")); err != nil || !st.IsDir() {
-		t.Fatalf("not made there: %v", err)
-	}
-	// Beside it at that computer: neither read nor written.
-	if code := b.do("web", "GET", "/v1/internal/web/files/content?path="+url.QueryEscape(place.Join(boxAt, filepath.ToSlash(filepath.Join(g.root, "c.txt")))), nil, nil); code == 200 {
-		t.Fatal("read beside it")
-	}
-	b.do("socket", "POST", "/v1/internal/files/copy", api.Copy{From: atHost(filepath.Join(b.work, "b.txt")), To: place.Join(boxAt, filepath.ToSlash(filepath.Join(g.root, "b.txt")))}, &raw)
-	if _, err := os.Stat(filepath.Join(g.root, "b.txt")); err == nil {
-		t.Fatalf("written beside it: %s", raw)
-	}
 	// No session there.
-	if _, err := rm.Open(ctx, sessions.Open{Login: "claude", New: &api.NewSession{Cwd: there}}); !errors.Is(err, session.ErrBadRequest) {
-		t.Fatalf("opened at the computer: %v", err)
+	if _, err := rm.Open(ctx, sessions.Open{Login: "claude", New: &api.NewSession{Cwd: there}}); err == nil {
+		t.Fatalf("opened at the computer")
 	}
 	// Nor a member added at B there: the place goes to A as written, and A's answer comes back.
 	ch := b.create(200, "web", api.NewSession{Cwd: atHost(b.work)})
@@ -601,8 +571,8 @@ func TestLinkRolesMidTransferRevocationAndHops(t *testing.T) {
 
 	// Guest with Link Bash reads both shared and private paths on host@A.
 	b.want(200, asBashAgent, "POST", "/v1/internal/files/tool", passthrough.FileRequest{Path: outPlace}, nil)
-	// Guest with Link User reads sharedDir (200) and gets 403 on privateDir (never missing:true).
-	b.want(200, asFilesAgent, "POST", "/v1/internal/files/tool", passthrough.FileRequest{Path: inPlace}, nil)
+	// Guest with Link User (no Admin) gets 403 on both sharedDir and privateDir (no files-only; #198, #208).
+	b.want(403, asFilesAgent, "POST", "/v1/internal/files/tool", passthrough.FileRequest{Path: inPlace}, nil)
 	b.want(403, asFilesAgent, "POST", "/v1/internal/files/tool", passthrough.FileRequest{Path: outPlace}, nil)
 	// Guest with no Link grant gets 403 on both.
 	b.want(403, asNoneAgent, "POST", "/v1/internal/files/tool", passthrough.FileRequest{Path: inPlace}, nil)
@@ -686,9 +656,10 @@ func TestLinkRolesMidTransferRevocationAndHops(t *testing.T) {
 		}
 	}
 	b.want(200, "agent-in:"+visitorSID, "GET", "/v1/internal/files?path="+url.QueryEscape(place.Join(hostA, filepath.ToSlash(sharedDir))), nil, nil)
+	// 3-node hop A -> B -> C is allowed; when A's owner is not bound/granted on C, C itself refuses (403).
 	hostC := place.At("", b.s.nodeName(cAtB))
 	var hopRaw string
-	if code := b.do("agent-in:"+visitorSID, "GET", "/v1/internal/files?path="+url.QueryEscape(place.Join(hostC, filepath.ToSlash(cNode.work))), nil, &hopRaw); code != 403 || !strings.Contains(hopRaw, errThirdHop.Rule) {
-		t.Fatalf("3rd-hop file list to C: got %d %s, want 403 %q", code, hopRaw, errThirdHop.Rule)
+	if code := b.do("agent-in:"+visitorSID, "GET", "/v1/internal/files?path="+url.QueryEscape(place.Join(hostC, filepath.ToSlash(cNode.work))), nil, &hopRaw); code != 403 {
+		t.Fatalf("ungranted 3-node file list to C: got %d %s, want 403", code, hopRaw)
 	}
 }
