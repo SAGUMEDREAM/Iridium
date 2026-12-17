@@ -24,8 +24,8 @@ import { useAway, Where } from "./away";
 import type { AwayPlace } from "./awayof";
 import type { Did, Work } from "./channel/lib";
 import { rememberedWorkRows, rememberWorkRows } from "./channel/rowheights";
-import { cmdOfCall, isShell, type Cmd } from "./cmd";
-import { bgLaunch, diffSum, foldLine, hasScript, isImageRead, kindOf, runCmds, toolLabel, type Step } from "./fold";
+import { isShell, type Cmd } from "./cmd";
+import { bgLaunch, cmdOfStep, diffSum, foldLine, hasScript, isImageRead, kindOf, kindOfCall, runCmds, toolLabel, type Kind, type Step } from "./fold";
 import { StopKey } from "./live";
 import { Pictures, PictureToggle } from "./pictures";
 import { DiffStat, KindIcon, lasted, overIt, overRow, ROW, STEP_POP, STEP_POP_MAX, StepCard, StepLine, ThinkingLine, tok, took, tookOf, type Over } from "./said";
@@ -63,10 +63,16 @@ function Compact({ since, done }: { since?: number; done?: Block[] }) {
 }
 
 /** What a line's steps are narrowed to: the calls by one name ("": thinking), of one sort of
- *  shell command or picture read where its icons are apart, the failed ones apart too. */
-export type Only = { name: string; cmd?: Cmd; image?: boolean; failed?: boolean; sorted?: boolean };
-const sameOnly = (a: Only | null, b: Only | null) => !!a && !!b && a.name === b.name && a.cmd === b.cmd && !!a.image === !!b.image && !!a.failed === !!b.failed && !!a.sorted === !!b.sorted;
-const isOnly = (s: Step, o: Only | null) => !o || (o.name === "" ? s.kind === "thinking" : s.kind === "tool" && s.name === o.name && (!o.sorted || (cmdOfCall(s) === o.cmd && isImageRead(s) === !!o.image && !!s.result?.error === !!o.failed)));
+ *  shell command, ir_code action or picture read where its icons are apart, the failed ones apart too. */
+export type Only = { name: string; kind?: Kind; cmd?: Cmd; image?: boolean; failed?: boolean; sorted?: boolean };
+const sameOnly = (a: Only | null, b: Only | null) => !!a && !!b && a.name === b.name && a.kind === b.kind && a.cmd === b.cmd && !!a.image === !!b.image && !!a.failed === !!b.failed && !!a.sorted === !!b.sorted;
+const isOnly = (s: Step, o: Only | null) =>
+  !o ||
+  (o.name === ""
+    ? s.kind === "thinking"
+    : s.kind === "tool" &&
+      s.name === o.name &&
+      (!o.sorted || (cmdOfStep(s) === o.cmd && (o.kind === undefined || kindOfCall(s) === o.kind) && isImageRead(s) === !!o.image && !!s.result?.error === !!o.failed)));
 
 const useSpan = (session: string | null, from: number | undefined): Block[] | undefined => useSyncExternalStore(spanSub, () => (from === undefined || !session ? undefined : spanBlocks(session, from)));
 const useSpanWhole = (session: string | null, from: number | undefined, to?: number): boolean => useSyncExternalStore(spanSub, () => (from === undefined || !session ? false : spanWhole(session, from, to)));
@@ -477,17 +483,17 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
         {!one && runs.length > 0 && all && (
           <span className="g-fade flex min-w-0 flex-1 items-center gap-3 overflow-hidden whitespace-nowrap">
             {keys.map((r) => {
-              const groups = r.name ? runCmds(all, r.name) : [{ cmd: undefined, image: undefined, n: r.n, failed: false }];
+              const groups = r.name ? runCmds(all, r.name) : [{ kind: undefined, cmd: undefined, image: undefined, n: r.n, failed: false }];
               const apart = groups.length > 1 || isShell(r.name);
               const key = (o: Only) => cn("flex h-7 shrink-0 cursor-pointer items-center gap-0.5 rounded-sm outline-none hover:text-ink-2 focus-visible:text-ink-2 pointer-coarse:h-9", open && sameOnly(o, only) && "text-ink");
               if (apart)
                 return (
                   <span key={r.name} className="flex shrink-0 items-center gap-1.5">
                     {groups.map((g, j) => {
-                      const o: Only = { name: r.name, sorted: true, ...(g.cmd ? { cmd: g.cmd } : {}), ...(g.image ? { image: true } : {}), ...(g.failed ? { failed: true } : {}) };
+                      const o: Only = { name: r.name, sorted: true, ...(g.kind ? { kind: g.kind } : {}), ...(g.cmd ? { cmd: g.cmd } : {}), ...(g.image ? { image: true } : {}), ...(g.failed ? { failed: true } : {}) };
                       return (
                         <button key={j} type="button" {...groupKey(o, g.n)} className={key(o)}>
-                          <KindIcon kind={g.image ? "image" : kindOf(r.name)} cmd={g.cmd} shell={isShell(r.name)} failed={g.failed} />
+                          <KindIcon kind={g.kind ?? (g.image ? "image" : kindOf(r.name))} cmd={g.cmd} shell={isShell(r.name)} failed={g.failed} />
                           {g.n > 1 && <span className={cn("text-xs tabular-nums", g.failed && "text-err")}>×{g.n}</span>}
                         </button>
                       );
@@ -498,7 +504,7 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
               if (!r.name && thinksOn) return <ThinkingKey key="think" pressed={open && sameOnly(o, only)} className={key(o)} onPress={() => toggle(o, thoughts)} />;
               return (
                 <button key={r.name} type="button" {...groupKey(o, r.n)} className={cn(key(o), "gap-1.5")}>
-                  <KindIcon kind={r.name ? (groups[0]?.image ? "image" : kindOf(r.name)) : "thinking"} cmd={groups[0]?.cmd} failed={groups[0]?.failed} />
+                  <KindIcon kind={r.name ? (groups[0]?.kind ?? (groups[0]?.image ? "image" : kindOf(r.name))) : "thinking"} cmd={groups[0]?.cmd} failed={groups[0]?.failed} />
                   <span className="text-ink-2">{toolLabel(r.name) || t("msg.thinking")}</span>
                   {r.n > 1 && <span className="text-xs tabular-nums">×{r.n}</span>}
                 </button>
@@ -857,7 +863,7 @@ function StepList({ reveal, session, cwd, steps, live, held, only, open, reserve
       {card && (
         <Popover.Root key={card.step.at} open={card.open} onOpenChange={(o) => !o && setCard({ ...card, open: false })}>
           <PopSurface anchor={card.over ? overIt(card.over) : aside(card.el)} side={card.over?.side} still sideOffset={4} style={card.over ? { maxHeight: card.over.room } : undefined} className={cn(STEP_POP, card.over ? "bg-(--glass-thick-solid)!" : STEP_POP_MAX)}>
-            <StepCard s={card.step} session={session} />
+            <StepCard s={card.step} session={session} cwd={cwd} />
           </PopSurface>
         </Popover.Root>
       )}

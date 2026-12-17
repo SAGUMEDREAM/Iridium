@@ -90,7 +90,7 @@ function namesSelf(args: string[], sub?: string): boolean {
 
 /** An ir api call's sort, by its Satori method (and what channel.update changes), or by the
  *  path of one of Iridium's own routes (internal/…) and its HTTP method (ir api help all). */
-function irApiOf(verb: string | undefined, method: string | undefined, args: string[]): Cmd | undefined {
+export function irApiOf(verb: string | undefined, method: string | undefined, args: string[] = []): Cmd | undefined {
   const waits = args.includes("--wait");
   if (method?.includes("/")) {
     const p = method.replace(/^\/?(v1\/)?/, "").split("?")[0]!.replace(/\/$/, "");
@@ -109,6 +109,13 @@ function irApiOf(verb: string | undefined, method: string | undefined, args: str
         if (/^(uploads|attach|release)/.test(what)) return "ir-files";
         return "ir-read"; // files, image, commands, presets
       }
+      case "channels":
+        return v === "GET" ? "ir-list" : "ir-settings";
+      case "recall":
+        return "ir-find";
+      case "block.list":
+      case "block.get":
+        return "ir-read";
       case "files":
       case "folders":
       case "uploads":

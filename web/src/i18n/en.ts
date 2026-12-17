@@ -339,6 +339,8 @@ export const en: Dict = {
   "msg.input": "Input",
   "msg.output": "Output",
   "msg.whole": "Show all ({n} chars)",
+  "msg.script": "Script",
+  "msg.lines": "{n} lines",
   "given.chars": "{n} chars",
   "given.system": "System prompt",
   "given.iridium": "Iridium's words",

@@ -4,7 +4,7 @@
 // never pulls UI or Markdown into its chunk.
 import { api } from "../api/client";
 import type { Block } from "../api/types.gen";
-import { diffOf, folded, inputOf, type Step } from "./fold";
+import { diffOf, folded, inputOf, kindOf, type Step } from "./fold";
 
 const lineOf = (b: { at: string }) => parseInt(b.at);
 
@@ -119,8 +119,8 @@ function briefInputClient(b: Block): string | undefined {
   };
   copy(240, "file_path", "notebook_path", "path");
   copy(400, "command", "cmd");
-  if (b.name === "ir_code") copy(400, "code");
-  if (b.name === "icu") copy(240, "computer", "script");
+  if (kindOf(b.name) === "code") copy(1000, "code");
+  if (kindOf(b.name) === "computer") copy(240, "computer", "script", "goal");
   if (i.run_in_background === true) out.run_in_background = true;
   copy(200, "pattern", "query", "url");
   copy(160, "description", "prompt", "subject", "plan");
