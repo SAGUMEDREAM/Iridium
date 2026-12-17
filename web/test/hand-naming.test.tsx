@@ -678,27 +678,41 @@ test("clicking a hand card opens two independent scrollable panes and split bott
     const firstBatch = [...rightStrip.querySelectorAll<HTMLButtonElement>("[data-decor-card]")];
     expect(firstBatch.length).toBe(6);
 
-    // Split bottom selector bar: left has drill bar (agent/server chips), right has decor bar (Random / folder / Shuffle).
+    // Split bottom selector bar: left has drill bar (agent/server chips), right has decor bar (Random / folder / Shuffle), with a crisp divider and no edge fade masks.
     expect(host.querySelector("[data-hand-split-bars]")).not.toBeNull();
+    expect(host.querySelector("[data-split-bar-divider]")).not.toBeNull();
+    expect(leftStrip.style.maskImage).toBe("");
+    expect(rightStrip.style.maskImage).toBe("");
     expect(host.querySelector("[data-hand-left-bar] [data-hand-drill]")).not.toBeNull();
     expect(host.querySelector("[data-hand-right-bar] [data-hand-decor-bar]")).not.toBeNull();
     expect(host.querySelector("[data-decor-back]")).toBeNull();
 
-    // Independent wheel scrolling on right strip does not move left strip (and vice versa).
+    // Independent wheel scrolling (both vertical deltaY and horizontal trackpad deltaX) on right
+    // strip does not move left strip, and vice versa.
     Object.defineProperty(leftStrip, "scrollWidth", { configurable: true, value: 900 });
-    Object.defineProperty(leftStrip, "clientWidth", { configurable: true, value: 492 });
+    Object.defineProperty(leftStrip, "clientWidth", { configurable: true, value: 512 });
     Object.defineProperty(rightStrip, "scrollWidth", { configurable: true, value: 960 });
-    Object.defineProperty(rightStrip, "clientWidth", { configurable: true, value: 532 });
+    Object.defineProperty(rightStrip, "clientWidth", { configurable: true, value: 512 });
     act(() => {
       rightStrip.dispatchEvent(new WheelEvent("wheel", { deltaY: 120, cancelable: true }));
     });
     expect(rightStrip.scrollLeft).toBe(120);
     expect(leftStrip.scrollLeft).toBe(0);
     act(() => {
-      leftStrip.dispatchEvent(new WheelEvent("wheel", { deltaY: 90, cancelable: true }));
+      rightStrip.dispatchEvent(new WheelEvent("wheel", { deltaX: 60, deltaY: -10, cancelable: true }));
+    });
+    expect(rightStrip.scrollLeft).toBe(180);
+    expect(leftStrip.scrollLeft).toBe(0);
+    act(() => {
+      leftStrip.dispatchEvent(new WheelEvent("wheel", { deltaX: 90, cancelable: true }));
     });
     expect(leftStrip.scrollLeft).toBe(90);
-    expect(rightStrip.scrollLeft).toBe(120);
+    expect(rightStrip.scrollLeft).toBe(180);
+    act(() => {
+      leftStrip.dispatchEvent(new WheelEvent("wheel", { deltaY: 30, cancelable: true }));
+    });
+    expect(leftStrip.scrollLeft).toBe(120);
+    expect(rightStrip.scrollLeft).toBe(180);
 
     // Click a decor card on the right -> overlays decor appearance while preserving role:r1.
     const chosenId = firstBatch[0]!.getAttribute("data-decor-card")!;
@@ -720,10 +734,16 @@ test("clicking a hand card opens two independent scrollable panes and split bott
     act(() => host.querySelector<HTMLButtonElement>("[data-decor-more]")!.click());
     expect(rightStrip.querySelectorAll("[data-decor-card]").length).toBe(6);
 
-    // Clicking an unselected card in the left pane picks it directly and focuses it as the decor target.
+    // Clicking an unselected card in the left pane picks it and swaps it to slot 0 (far left).
     act(() => leftStrip.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Codex"]')!.click());
     expect(takePicksKeep("ch-stage")).toHaveLength(2);
+    expect(host.querySelector("[data-stage-left]")?.getAttribute("data-stage-left")).toBe("kind:codex");
     expect(host.querySelector('[data-stage-left="kind:codex"][data-stage-target]')).not.toBeNull();
+
+    // Clicking another picked card (role:r1 at slot 1) swaps it smoothly into slot 0 as the active target.
+    act(() => leftStrip.querySelector<HTMLButtonElement>('[data-stage-left="role:r1"] [data-card-pick]')!.click());
+    expect(host.querySelector("[data-stage-left]")?.getAttribute("data-stage-left")).toBe("role:r1");
+    expect(host.querySelector('[data-stage-left="role:r1"][data-stage-target]')).not.toBeNull();
 
     // Switching left drill bar to an agent keeps the split stage open.
     const drillAgentBtn = host.querySelector<HTMLButtonElement>('[data-hand-left-bar] [data-drill-agent="claude"]');
@@ -732,10 +752,10 @@ test("clicking a hand card opens two independent scrollable panes and split bott
       expect(host.querySelector("[data-hand-mode]")?.getAttribute("data-hand-mode")).toBe("stage");
     }
 
-    // Unpicking all picked cards returns smoothly to full fan mode.
-    act(() => leftStrip.querySelector<HTMLButtonElement>('[data-stage-left="kind:codex"] [data-card-pick]')!.click());
-    expect(takePicksKeep("ch-stage")).toHaveLength(1);
+    // Unpicking slot 0 (role:r1) leaves kind:codex focused; unpicking kind:codex returns to full fan.
     act(() => leftStrip.querySelector<HTMLButtonElement>('[data-stage-left="role:r1"] [data-card-pick]')!.click());
+    expect(takePicksKeep("ch-stage")).toHaveLength(1);
+    act(() => leftStrip.querySelector<HTMLButtonElement>('[data-stage-left="kind:codex"] [data-card-pick]')!.click());
     expect(takePicksKeep("ch-stage")).toHaveLength(0);
     expect(host.querySelector("[data-hand-mode]")?.getAttribute("data-hand-mode")).toBe("fan");
   } finally {
@@ -777,6 +797,45 @@ test("unnamed picked card still shows selected model on its own line and keeps n
     expect(picked!.body).toEqual(expect.objectContaining({ agent: "claude", model: "sonnet", decor: "d1", nick: "Haruka", color: "#e22b30" }));
   } finally {
     dropPicks("ch-unnamed-model");
+    restoreRO();
+  }
+});
+
+test("picking a card with zero decor cards still swaps the picked card to the left front", async () => {
+  const restoreRO = stubRO(960);
+  try {
+    await drawHand(
+      "ch-swap-nodecor",
+      [],
+      poolOf([{ name: "Mina", builtin: true }, { name: "Yuki", builtin: true }]),
+      [
+        { agent: "claude", name: "Claude" },
+        { agent: "codex", name: "Codex" },
+        { agent: "pi", name: "pi" },
+      ],
+    );
+    const picks = () => [...host.querySelectorAll<HTMLButtonElement>("[data-card-pick]")];
+    expect(picks().map((b) => b.getAttribute("aria-label"))).toEqual(["Claude", "Codex", "pi"]);
+
+    // Click the 3rd card (pi) -> stays in fan mode (no decor cards), swaps pi smoothly to slot 0.
+    act(() => host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="pi"]')!.click());
+    expect(host.querySelector("[data-hand-mode]")?.getAttribute("data-hand-mode")).toBe("fan");
+    expect(picks()[0]!.getAttribute("aria-pressed")).toBe("true");
+    expect(picks()[1]!.getAttribute("aria-label")).toBe("Claude");
+    expect(picks()[2]!.getAttribute("aria-label")).toBe("Codex");
+
+    // Click Codex (now slot 2) -> swaps Codex smoothly into slot 1 behind pi, keeping slot 0 steady.
+    act(() => host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Codex"]')!.click());
+    expect(picks()[0]!.getAttribute("aria-pressed")).toBe("true");
+    expect(picks()[1]!.getAttribute("aria-pressed")).toBe("true");
+    expect(picks()[2]!.getAttribute("aria-label")).toBe("Claude");
+
+    // Unpick both -> restores original order.
+    act(() => picks()[1]!.click());
+    act(() => picks()[0]!.click());
+    expect(picks().map((b) => b.getAttribute("aria-label"))).toEqual(["Claude", "Codex", "pi"]);
+  } finally {
+    dropPicks("ch-swap-nodecor");
     restoreRO();
   }
 });

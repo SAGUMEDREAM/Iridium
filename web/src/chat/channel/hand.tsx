@@ -648,6 +648,34 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
   return { cards, roles, servers, kindName, activeServer, drillChoices, loading };
 }
 
+/** Bind a non-passive wheel listener so BOTH horizontal (trackpad two-finger swipe, tilt wheel,
+ *  Shift+wheel) and vertical (mouse wheel / vertical trackpad) gestures smoothly scroll el
+ *  horizontally (kumo #57) without browser back/forward hijack or mid-gesture cancellation. */
+function useHorizontalWheel(ref: RefObject<HTMLElement | null>, active = true, onMove?: () => void) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !active) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return;
+      const max = el.scrollWidth - el.clientWidth;
+      if (max <= 0) return;
+      const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? Math.max(el.clientWidth, 1) : 1;
+      const dx = e.deltaX * scale;
+      const dy = e.deltaY * scale;
+      const delta = Math.abs(dx) > 0 && Math.abs(dx) * 1.5 >= Math.abs(dy) ? dx : dy;
+      if (delta === 0) return;
+      e.preventDefault();
+      const next = Math.max(0, Math.min(max, el.scrollLeft + delta));
+      if (next !== el.scrollLeft) {
+        el.scrollLeft = next;
+        onMove?.();
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [ref, active, onMove]);
+}
+
 /** Wheel geometry for a card centered at cx when the viewport center is at vx along a large
  *  fan-shaped wheel of radius R: returns live tilt angle (deg) and circular-arc drop (px). */
 export function wheelArc(cx: number, vx: number, radius: number, maxDeg = 12) {
@@ -686,40 +714,39 @@ export function fanOf(all: number, w: number, cw: number) {
 }
 
 /** Split-hand layout when a card is picked and decor cards push out on the right (kumo #1, #7,
- *  #38, #40): two completely independent horizontal scroll regions sharing the same baseline
- *  height (liftY = 0, no vertical jump on the left) with a subtle two-tier offset on the right
- *  pane (dropY = 8/12px). Both panes scroll and curve along their own wheel arcs independently. */
-export function stageOf(leftCount: number, rightCount: number, w: number, cw: number, phone: boolean) {
+ *  #38, #40, #55, #69, #71): two completely independent horizontal scroll regions at the exact
+ *  same height (liftY = 0, dropY = 0), hard-clipped at a crisp center divider with a calm, steady
+ *  arc and enough card pitch so natural z-order never covers a picked card's check badge. */
+export function stageOf(leftCount: number, rightCount: number, w: number, cw: number, _phone = false) {
   const narrow = w < 520;
-  const leftW = w > 0 ? Math.max(Math.min(w, Math.round(cw * 1.18)), Math.round(w * (narrow ? 0.46 : 0.48))) : 0;
+  const leftW = w > 0 ? Math.max(Math.min(w, Math.round(cw * 1.18)), Math.round(w * (narrow ? 0.48 : 0.5))) : 0;
   const rightW = Math.max(0, w - leftW);
   const leftPad = narrow ? 14 : 24;
   const rightPad = narrow ? 14 : 24;
-  const leftPitch = Math.round(cw * (narrow ? 0.86 : 0.88));
-  const rightPitch = Math.round(cw * (narrow ? 0.84 : 0.88));
+  const leftPitch = Math.round(cw * (narrow ? 0.92 : 0.94));
+  const rightPitch = leftPitch;
   const liftY = 0;
-  const dropY = phone ? 8 : 12;
+  const dropY = 0;
   const leftSpan = leftCount > 0 ? (leftCount - 1) * leftPitch + cw : 0;
   const leftOverflow = leftW > 0 && leftCount > 0 && leftSpan + 2 * leftPad > leftW;
   const leftTrack = Math.max(leftW, leftSpan + 2 * leftPad);
   const rightSpan = rightCount > 0 ? (rightCount - 1) * rightPitch + cw : 0;
   const rightOverflow = rightW > 0 && rightCount > 0 && rightSpan + 2 * rightPad > rightW;
   const rightTrack = Math.max(rightW, rightSpan + 2 * rightPad);
-  const leftRadius = Math.max(narrow ? 1400 : 2400, leftW * 3.4);
-  const rightRadius = Math.max(narrow ? 1400 : 2400, rightW * 3.4);
-  const maxDeg = narrow ? 8 : 9;
+  const radius = Math.max(narrow ? 2400 : 4200, Math.max(leftW, rightW) * 5.5);
+  const maxDeg = narrow ? 5 : 6;
 
   const leftSlot = (i: number, leftScrollLeft = 0) => {
     const x = leftPad + i * leftPitch;
     const vx = leftOverflow ? leftScrollLeft + leftW / 2 : leftPad + leftSpan / 2;
-    const { r, y } = wheelArc(x + cw / 2, vx, leftRadius, maxDeg);
+    const { r, y } = wheelArc(x + cw / 2, vx, radius, maxDeg);
     return { x, y: liftY + y, r };
   };
 
   const rightSlot = (j: number, rightScrollLeft = 0) => {
     const x = rightPad + j * rightPitch;
     const vx = rightOverflow ? rightScrollLeft + rightW / 2 : rightPad + rightSpan / 2;
-    const { r, y } = wheelArc(x + cw / 2, vx, rightRadius, maxDeg);
+    const { r, y } = wheelArc(x + cw / 2, vx, radius, maxDeg);
     return { x, y: dropY + y, r };
   };
 
@@ -1106,15 +1133,36 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const totalSlots = showMore ? n + 1 : n;
   const fan = useMemo(() => fanOf(totalSlots, w, cw), [totalSlots, w, cw]);
 
-  // Decor stage: left pane keeps picked cards at front followed by all remaining left cards (+ More),
-  // while right pane independently scrolls random/folder decor cards at a subtle lower tier (kumo #38, #40).
+  // Ordered cards in full-fan mode: even with zero decor cards, picking a card smoothly swaps it
+  // into the left front (in pick order, keeping earlier picks steady) with unpicked cards behind it (kumo #71, #78, #80).
+  const displayFanCards = useMemo(() => {
+    if (picked.length === 0) return cards;
+    const byKey = new Map(cards.map((c) => [c.key, c]));
+    const pickedFront: Card[] = [];
+    const frontKeys = new Set<string>();
+    for (const p of picked) {
+      const src = byKey.get(p.key);
+      if (!src) continue;
+      pickedFront.push(src);
+      frontKeys.add(src.key);
+    }
+    if (pickedFront.length === 0) return cards;
+    return [...pickedFront, ...cards.filter((c) => !frontKeys.has(c.key))];
+  }, [cards, picked]);
+
+  // Decor stage: focused picked card always swaps smoothly into slot 0 (far left), followed by
+  // other picked cards and all remaining unpicked cards (+ More), while right pane independently
+  // scrolls random/folder decor cards at the exact same height (kumo #38, #40, #55, #71).
   const stageLeftCards = useMemo(() => {
     if (!inStage) return [] as Card[];
     const pickedKeys = new Set(picked.map((p) => p.key));
-    const pickedFront = picked.map((p) => sourceCardOf(p.key) ?? p);
+    const orderedPicked = stageTarget
+      ? [stageTarget, ...picked.filter((p) => p.key !== stageTarget.key)]
+      : [...picked];
+    const pickedFront = orderedPicked.map((p) => sourceCardOf(p.key) ?? p);
     const rest = cards.filter((c) => !pickedKeys.has(c.key));
     return [...pickedFront, ...rest];
-  }, [inStage, picked, cards, sourceCardOf]);
+  }, [inStage, picked, stageTarget, cards, sourceCardOf]);
   const stageLeftCount = stageLeftCards.length + (showMore ? 1 : 0);
   const stageTargetPool = stageTarget ? poolFor(stageTarget.node?.id ?? basePoolNode) : localPool;
   const stageOtherTaken = useMemo(() => {
@@ -1186,17 +1234,20 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const expand = naming ?? modelPick;
   const expandCount = naming ? namingItems.length : modelPick ? modelPickShown.length : 0;
   const prefixCards = useMemo(() => {
-    if (!expand) return inStage ? stageLeftCards : cards;
+    if (!expand) return inStage ? stageLeftCards : displayFanCards;
     if (decorStage) {
-      const idx = picked.findIndex((p) => p.key === expand.cardKey);
-      if (idx >= 0) return picked.slice(0, idx + 1).map((p) => sourceCardOf(p.key) ?? p);
+      const orderedPicked = stageTarget
+        ? [stageTarget, ...picked.filter((p) => p.key !== stageTarget.key)]
+        : [...picked];
+      const idx = orderedPicked.findIndex((p) => p.key === expand.cardKey);
+      if (idx >= 0) return orderedPicked.slice(0, idx + 1).map((p) => sourceCardOf(p.key) ?? p);
     }
-    const inCards = cards.findIndex((c) => c.key === expand.cardKey);
-    if (inCards >= 0) return cards.slice(0, Math.min(cards.length, expand.targetIdx + 1));
+    const inCards = displayFanCards.findIndex((c) => c.key === expand.cardKey);
+    if (inCards >= 0) return displayFanCards.slice(0, inCards + 1);
     const idx = picked.findIndex((p) => p.key === expand.cardKey);
     if (idx >= 0) return picked.slice(0, idx + 1).map((p) => sourceCardOf(p.key) ?? p);
-    return cards.slice(0, Math.min(cards.length, expand.targetIdx + 1));
-  }, [expand, inStage, stageLeftCards, cards, decorStage, picked, sourceCardOf]);
+    return displayFanCards.slice(0, Math.min(displayFanCards.length, expand.targetIdx + 1));
+  }, [expand, inStage, stageLeftCards, displayFanCards, decorStage, stageTarget, picked, sourceCardOf]);
 
   // Track width expands behind the anchored card during naming or model-pick mode without shifting its x.
   const expandLayout = useMemo(() => {
@@ -1211,7 +1262,6 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     return { pitch, startX, track, overflow: track > w };
   }, [expand, expandCount, fan.pitch, fan.track, cw, w, phone]);
 
-  const leftViewW = inStage && stage ? stage.leftW : w;
   const leftActiveTrack = expandLayout ? expandLayout.track : stage ? stage.leftTrack : fan.track;
   const leftActiveOverflow = expandLayout ? expandLayout.overflow : stage ? stage.leftOverflow : fan.overflow;
 
@@ -1232,12 +1282,16 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const wheelRaf = useRef(0);
   const rightWheelRaf = useRef(0);
   const leftAnimRaf = useRef(0);
+  const leftAnimRaf2 = useRef(0);
   const rightAnimRaf = useRef(0);
+  const rightAnimRaf2 = useRef(0);
   const leftGlideTimer = useRef(0);
   const rightGlideTimer = useRef(0);
+  const ignoreLeftScrollRef = useRef(false);
+  const ignoreRightScrollRef = useRef(false);
   const scrollingUntil = useRef(0);
   const prevKeysRef = useRef("");
-  const prevPickedCountRef = useRef(0);
+  const prevFocusRef = useRef("");
   const prevDrillRef = useRef(drillKey);
   const prevExpandKeyRef = useRef<string | null>(null);
   const prevModeRef = useRef<"fan" | "stage" | "expand">("fan");
@@ -1255,8 +1309,8 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     if (inStage) {
       return showMore ? [...stageLeftCards.map((c) => c.key), "__more__"] : stageLeftCards.map((c) => c.key);
     }
-    return showMore ? [...cards.map((c) => c.key), "__more__"] : cards.map((c) => c.key);
-  }, [naming, modelPick, inStage, prefixCards, namingItems, modelPickShown, stageLeftCards, cards, showMore]);
+    return showMore ? [...displayFanCards.map((c) => c.key), "__more__"] : displayFanCards.map((c) => c.key);
+  }, [naming, modelPick, inStage, prefixCards, namingItems, modelPickShown, stageLeftCards, displayFanCards, showMore]);
   const leftKeysStr = leftOrderedKeys.join("\0");
 
   const clearLeftGlide = useCallback(() => {
@@ -1264,10 +1318,15 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       cancelAnimationFrame(leftAnimRaf.current);
       leftAnimRaf.current = 0;
     }
+    if (leftAnimRaf2.current) {
+      cancelAnimationFrame(leftAnimRaf2.current);
+      leftAnimRaf2.current = 0;
+    }
     if (leftGlideTimer.current) {
       clearTimeout(leftGlideTimer.current);
       leftGlideTimer.current = 0;
     }
+    ignoreLeftScrollRef.current = false;
     for (const node of slots.current.values()) {
       if (node.style.transition) node.style.transition = "";
       if (node.style.opacity) node.style.opacity = "";
@@ -1279,14 +1338,33 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       cancelAnimationFrame(rightAnimRaf.current);
       rightAnimRaf.current = 0;
     }
+    if (rightAnimRaf2.current) {
+      cancelAnimationFrame(rightAnimRaf2.current);
+      rightAnimRaf2.current = 0;
+    }
     if (rightGlideTimer.current) {
       clearTimeout(rightGlideTimer.current);
       rightGlideTimer.current = 0;
     }
+    ignoreRightScrollRef.current = false;
     for (const node of rightSlots.current.values()) {
       if (node.style.transition) node.style.transition = "";
       if (node.style.opacity) node.style.opacity = "";
     }
+  }, []);
+
+  const setLeftScrollProgrammatic = useCallback((left: number) => {
+    const el = strip.current;
+    if (!el || el.scrollLeft === left) return;
+    ignoreLeftScrollRef.current = true;
+    el.scrollLeft = left;
+  }, []);
+
+  const setRightScrollProgrammatic = useCallback((left: number) => {
+    const el = rightStrip.current;
+    if (!el || el.scrollLeft === left) return;
+    ignoreRightScrollRef.current = true;
+    el.scrollLeft = left;
   }, []);
 
   /** Record current left/full slots' viewport-relative coordinates (pure math, zero layout reads). */
@@ -1395,6 +1473,10 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   }, [inStage, stage, stageDecors]);
 
   const onStripScroll = useCallback(() => {
+    if (ignoreLeftScrollRef.current) {
+      ignoreLeftScrollRef.current = false;
+      return;
+    }
     clearLeftGlide();
     scrollingUntil.current = performance.now() + 140;
     if (wheelRaf.current) return;
@@ -1405,6 +1487,10 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   }, [syncLeftWheel, clearLeftGlide]);
 
   const onRightStripScroll = useCallback(() => {
+    if (ignoreRightScrollRef.current) {
+      ignoreRightScrollRef.current = false;
+      return;
+    }
     clearRightGlide();
     if (rightWheelRaf.current) return;
     rightWheelRaf.current = requestAnimationFrame(() => {
@@ -1423,50 +1509,10 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     [clearLeftGlide, clearRightGlide],
   );
 
-  // Non-passive wheel listener for left/full pane: native trackpad deltaX runs at 120Hz while
-  // pure vertical wheel smoothly rotates ONLY the left/full pane.
-  useEffect(() => {
-    const el = strip.current;
-    if (!el || !there) return;
-    const onWheel = (e: WheelEvent) => {
-      if (leftActiveTrack <= leftViewW) return;
-      const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? leftViewW : 1;
-      const dx = e.deltaX * scale;
-      const dy = e.deltaY * scale;
-      if (Math.abs(dx) > 0 && Math.abs(dy) <= Math.abs(dx) * 2.5) return;
-      if (dy === 0) return;
-      const max = el.scrollWidth - el.clientWidth;
-      if (max <= 0) return;
-      if ((dy < 0 && el.scrollLeft <= 0) || (dy > 0 && el.scrollLeft >= max - 1)) return;
-      e.preventDefault();
-      el.scrollLeft += dy;
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [leftActiveTrack, leftViewW, there]);
-
-  // Independent non-passive wheel listener for right decor pane: scrolls ONLY decor cards.
-  const rightActiveTrack = stage?.rightTrack ?? 0;
-  const rightViewW = stage?.rightW ?? 0;
-  useEffect(() => {
-    const el = rightStrip.current;
-    if (!el || !inStage) return;
-    const onWheel = (e: WheelEvent) => {
-      if (rightActiveTrack <= rightViewW) return;
-      const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rightViewW : 1;
-      const dx = e.deltaX * scale;
-      const dy = e.deltaY * scale;
-      if (Math.abs(dx) > 0 && Math.abs(dy) <= Math.abs(dx) * 2.5) return;
-      if (dy === 0) return;
-      const max = el.scrollWidth - el.clientWidth;
-      if (max <= 0) return;
-      if ((dy < 0 && el.scrollLeft <= 0) || (dy > 0 && el.scrollLeft >= max - 1)) return;
-      e.preventDefault();
-      el.scrollLeft += dy;
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [inStage, rightActiveTrack, rightViewW]);
+  // Both panes accept BOTH horizontal (trackpad two-finger swipe / tilt wheel) and vertical
+  // (mouse wheel / vertical trackpad) scroll independently (kumo #40, #57).
+  useHorizontalWheel(strip, there, onStripScroll);
+  useHorizontalWheel(rightStrip, inStage, onRightStripScroll);
 
   // Reset left scroll position ONLY on initial mount, viewport width change, or explicit drill-down
   // transition — never on hover/pick re-renders or behind-card pixel-locked entries.
@@ -1497,12 +1543,13 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     const shufflingStage = stayingStage && prevStageSigRef.current !== "" && prevStageSigRef.current !== stageSig;
 
     const leftKeysChanged = prevKeysRef.current !== "" && prevKeysRef.current !== leftKeysStr;
-    const pickedAdded = picked.length > prevPickedCountRef.current;
+    const focusKey = stageTarget?.key ?? "";
+    const focusSwapped = focusKey !== "" && focusKey !== prevFocusRef.current;
     const sameDrill = prevDrillRef.current === drillKey;
     const shouldGlideFan = leftKeysChanged && sameDrill && curMode === "fan" && prevMode === "fan" && performance.now() >= scrollingUntil.current;
 
     prevKeysRef.current = leftKeysStr;
-    prevPickedCountRef.current = picked.length;
+    prevFocusRef.current = focusKey;
     prevDrillRef.current = drillKey;
     prevExpandKeyRef.current = expandId;
     prevModeRef.current = curMode;
@@ -1510,13 +1557,13 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
 
     if (!el || !w) return;
 
-    // 1. Entering split stage: left cards stay at baseline height and glide smoothly (picked card
-    //    to the far left, unselected cards behind it), while right decor cards cascade out independently.
+    // 1. Entering split stage: double-rAF GPU FLIP glides the picked card smoothly to slot 0 (far
+    //    left) while remaining left cards settle behind it and right decor cards slide out cleanly.
     if (enteringStage && stage) {
       clearLeftGlide();
       clearRightGlide();
-      el.scrollLeft = 0;
-      if (rightEl) rightEl.scrollLeft = 0;
+      setLeftScrollProgrammatic(0);
+      setRightScrollProgrammatic(0);
       if (reduced) {
         syncLeftWheel(false);
         syncRightWheel();
@@ -1538,46 +1585,55 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
         const to = stage.rightSlot(j, 0);
         node.style.transition = "none";
         node.style.opacity = "0";
-        node.style.transform = `translate3d(${(to.x - 24).toFixed(1)}px, ${(to.y + 4).toFixed(1)}px, 0) rotate(${(to.r - 2).toFixed(2)}deg) scale(0.95)`;
+        node.style.transform = `translate3d(${(to.x - 28).toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${(to.r - 1.5).toFixed(2)}deg) scale(0.96)`;
       }
       leftAnimRaf.current = requestAnimationFrame(() => {
         leftAnimRaf.current = 0;
-        const sl = el.scrollLeft;
-        for (let i = 0; i < leftOrderedKeys.length; i++) {
-          const key = leftOrderedKeys[i]!;
-          const node = slots.current.get(key);
-          if (!node) continue;
-          const to = stage.leftSlot(i, sl);
-          node.style.transition = "transform 340ms cubic-bezier(0.22, 1, 0.36, 1)";
-          node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
-        }
-        snapshotLeftPositions(sl);
-        leftGlideTimer.current = window.setTimeout(clearLeftGlide, 400);
+        leftAnimRaf2.current = requestAnimationFrame(() => {
+          leftAnimRaf2.current = 0;
+          ignoreLeftScrollRef.current = false;
+          const sl = el.scrollLeft;
+          for (let i = 0; i < leftOrderedKeys.length; i++) {
+            const key = leftOrderedKeys[i]!;
+            const node = slots.current.get(key);
+            if (!node) continue;
+            const to = stage.leftSlot(i, sl);
+            node.style.transition = "transform 360ms cubic-bezier(0.22, 1, 0.36, 1)";
+            node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
+          }
+          snapshotLeftPositions(sl);
+          leftGlideTimer.current = window.setTimeout(clearLeftGlide, 420);
+        });
       });
       rightAnimRaf.current = requestAnimationFrame(() => {
         rightAnimRaf.current = 0;
-        const rsl = rightEl?.scrollLeft ?? 0;
-        for (let j = 0; j < stageDecors.length; j++) {
-          const key = `decor:${stageDecors[j]!.id}`;
-          const node = rightSlots.current.get(key);
-          if (!node) continue;
-          const to = stage.rightSlot(j, rsl);
-          const delay = Math.min(j * 24, 120);
-          node.style.transition = `transform 340ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms, opacity 200ms ease-out ${delay}ms`;
-          node.style.opacity = "1";
-          node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
-        }
-        rightGlideTimer.current = window.setTimeout(clearRightGlide, 480);
+        rightAnimRaf2.current = requestAnimationFrame(() => {
+          rightAnimRaf2.current = 0;
+          ignoreRightScrollRef.current = false;
+          const rsl = rightEl?.scrollLeft ?? 0;
+          for (let j = 0; j < stageDecors.length; j++) {
+            const key = `decor:${stageDecors[j]!.id}`;
+            const node = rightSlots.current.get(key);
+            if (!node) continue;
+            const to = stage.rightSlot(j, rsl);
+            const delay = Math.min(j * 26, 130);
+            node.style.transition = `transform 360ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms, opacity 220ms ease-out ${delay}ms`;
+            node.style.opacity = "1";
+            node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
+          }
+          rightGlideTimer.current = window.setTimeout(clearRightGlide, 520);
+        });
       });
       return;
     }
 
-    // 2. Staying in split stage: left pane and right pane animate and scroll completely independently.
+    // 2. Staying in split stage: left card swaps/reorders and right decor shuffles animate smoothly
+    //    and completely independently via double-rAF GPU FLIP (kumo #71).
     if (stayingStage && stage) {
       if (leftKeysChanged && sameDrill && !reduced && performance.now() >= scrollingUntil.current) {
         clearLeftGlide();
         const prevMap = prevPosRef.current;
-        if (pickedAdded) el.scrollLeft = 0;
+        if (focusSwapped) setLeftScrollProgrammatic(0);
         const sl = el.scrollLeft;
         for (let i = 0; i < leftOrderedKeys.length; i++) {
           const key = leftOrderedKeys[i]!;
@@ -1590,26 +1646,30 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
         }
         leftAnimRaf.current = requestAnimationFrame(() => {
           leftAnimRaf.current = 0;
-          const curSl = el.scrollLeft;
-          for (let i = 0; i < leftOrderedKeys.length; i++) {
-            const key = leftOrderedKeys[i]!;
-            const node = slots.current.get(key);
-            if (!node) continue;
-            const to = stage.leftSlot(i, curSl);
-            node.style.transition = "transform 300ms cubic-bezier(0.22, 1, 0.36, 1)";
-            node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
-          }
-          snapshotLeftPositions(curSl);
-          leftGlideTimer.current = window.setTimeout(clearLeftGlide, 360);
+          leftAnimRaf2.current = requestAnimationFrame(() => {
+            leftAnimRaf2.current = 0;
+            ignoreLeftScrollRef.current = false;
+            const curSl = el.scrollLeft;
+            for (let i = 0; i < leftOrderedKeys.length; i++) {
+              const key = leftOrderedKeys[i]!;
+              const node = slots.current.get(key);
+              if (!node) continue;
+              const to = stage.leftSlot(i, curSl);
+              node.style.transition = "transform 340ms cubic-bezier(0.22, 1, 0.36, 1)";
+              node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
+            }
+            snapshotLeftPositions(curSl);
+            leftGlideTimer.current = window.setTimeout(clearLeftGlide, 400);
+          });
         });
       } else {
-        if (!sameDrill) el.scrollLeft = 0;
+        if (!sameDrill) setLeftScrollProgrammatic(0);
         syncLeftWheel(false);
       }
 
       if (shufflingStage) {
         clearRightGlide();
-        if (rightEl) rightEl.scrollLeft = 0;
+        setRightScrollProgrammatic(0);
         if (reduced) {
           syncRightWheel();
         } else {
@@ -1619,21 +1679,25 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
             const to = stage.rightSlot(j, 0);
             node.style.transition = "none";
             node.style.opacity = "0";
-            node.style.transform = `translate3d(${(to.x - 18).toFixed(1)}px, ${(to.y + 6).toFixed(1)}px, 0) rotate(${(to.r - 2).toFixed(2)}deg) scale(0.96)`;
+            node.style.transform = `translate3d(${(to.x - 20).toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${(to.r - 1.5).toFixed(2)}deg) scale(0.96)`;
           }
           rightAnimRaf.current = requestAnimationFrame(() => {
             rightAnimRaf.current = 0;
-            const rsl = rightEl?.scrollLeft ?? 0;
-            for (let j = 0; j < stageDecors.length; j++) {
-              const node = rightSlots.current.get(`decor:${stageDecors[j]!.id}`);
-              if (!node) continue;
-              const to = stage.rightSlot(j, rsl);
-              const delay = Math.min(j * 22, 110);
-              node.style.transition = `transform 300ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms, opacity 200ms ease-out ${delay}ms`;
-              node.style.opacity = "1";
-              node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
-            }
-            rightGlideTimer.current = window.setTimeout(clearRightGlide, 450);
+            rightAnimRaf2.current = requestAnimationFrame(() => {
+              rightAnimRaf2.current = 0;
+              ignoreRightScrollRef.current = false;
+              const rsl = rightEl?.scrollLeft ?? 0;
+              for (let j = 0; j < stageDecors.length; j++) {
+                const node = rightSlots.current.get(`decor:${stageDecors[j]!.id}`);
+                if (!node) continue;
+                const to = stage.rightSlot(j, rsl);
+                const delay = Math.min(j * 24, 120);
+                node.style.transition = `transform 320ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms, opacity 200ms ease-out ${delay}ms`;
+                node.style.opacity = "1";
+                node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
+              }
+              rightGlideTimer.current = window.setTimeout(clearRightGlide, 480);
+            });
           });
         }
       } else {
@@ -1642,11 +1706,12 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       return;
     }
 
-    // 3. Exiting decor stage back to full hand: all left cards glide smoothly back into their full fan slots.
+    // 3. Exiting decor stage back to full hand: double-rAF GPU FLIP glides all left cards back into
+    //    their full-fan slots smoothly.
     if (leavingStage) {
       clearLeftGlide();
       clearRightGlide();
-      el.scrollLeft = fan.rest;
+      setLeftScrollProgrammatic(fan.rest);
       if (reduced) {
         syncLeftWheel(false);
         return;
@@ -1664,29 +1729,69 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
           node.style.transform = `translate3d(${prev.x.toFixed(1)}px, ${prev.y.toFixed(1)}px, 0) rotate(${prev.r.toFixed(2)}deg)`;
         } else {
           node.style.opacity = "0";
-          node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${(to.y + 8).toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg) scale(0.96)`;
+          node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg) scale(0.96)`;
         }
       }
       leftAnimRaf.current = requestAnimationFrame(() => {
         leftAnimRaf.current = 0;
-        const curSl = el.scrollLeft;
-        for (let i = 0; i < leftOrderedKeys.length; i++) {
-          const key = leftOrderedKeys[i]!;
-          const node = slots.current.get(key);
-          if (!node) continue;
-          const to = fan.slot(i, curSl);
-          node.style.transition = "transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out";
-          node.style.opacity = "1";
-          node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
-        }
-        snapshotLeftPositions(curSl);
-        leftGlideTimer.current = window.setTimeout(clearLeftGlide, 380);
+        leftAnimRaf2.current = requestAnimationFrame(() => {
+          leftAnimRaf2.current = 0;
+          ignoreLeftScrollRef.current = false;
+          const curSl = el.scrollLeft;
+          for (let i = 0; i < leftOrderedKeys.length; i++) {
+            const key = leftOrderedKeys[i]!;
+            const node = slots.current.get(key);
+            if (!node) continue;
+            const to = fan.slot(i, curSl);
+            node.style.transition = "transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out";
+            node.style.opacity = "1";
+            node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
+          }
+          snapshotLeftPositions(curSl);
+          leftGlideTimer.current = window.setTimeout(clearLeftGlide, 400);
+        });
+      });
+      return;
+    }
+
+    // 4. Staying in full fan mode with a reorder/swap (e.g. picking or unpicking a card when there
+    //    are no decor cards): double-rAF GPU FLIP glides the picked card smoothly to slot 0 (kumo #71, #78, #80).
+    if (shouldGlideFan && !reduced) {
+      clearLeftGlide();
+      const prevMap = prevPosRef.current;
+      const sl = el.scrollLeft;
+      for (let i = 0; i < leftOrderedKeys.length; i++) {
+        const key = leftOrderedKeys[i]!;
+        const node = slots.current.get(key);
+        if (!node) continue;
+        const prev = prevMap.get(key);
+        const from = prev ? { x: prev.x + sl, y: prev.y, r: prev.r } : fan.slot(i, sl);
+        node.style.transition = "none";
+        node.style.transform = `translate3d(${from.x.toFixed(1)}px, ${from.y.toFixed(1)}px, 0) rotate(${from.r.toFixed(2)}deg)`;
+      }
+      leftAnimRaf.current = requestAnimationFrame(() => {
+        leftAnimRaf.current = 0;
+        leftAnimRaf2.current = requestAnimationFrame(() => {
+          leftAnimRaf2.current = 0;
+          ignoreLeftScrollRef.current = false;
+          const curSl = el.scrollLeft;
+          for (let i = 0; i < leftOrderedKeys.length; i++) {
+            const key = leftOrderedKeys[i]!;
+            const node = slots.current.get(key);
+            if (!node) continue;
+            const to = fan.slot(i, curSl);
+            node.style.transition = "transform 340ms cubic-bezier(0.22, 1, 0.36, 1)";
+            node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
+          }
+          snapshotLeftPositions(curSl);
+          leftGlideTimer.current = window.setTimeout(clearLeftGlide, 400);
+        });
       });
       return;
     }
 
     syncLeftWheel(shouldGlideFan);
-  }, [syncLeftWheel, syncRightWheel, there, drillKey, leftKeysStr, picked.length, expand, expandId, curMode, stageSig, stage, stageDecors, leftOrderedKeys, fan, w, clearLeftGlide, clearRightGlide, snapshotLeftPositions]);
+  }, [syncLeftWheel, syncRightWheel, setLeftScrollProgrammatic, setRightScrollProgrammatic, there, drillKey, leftKeysStr, stageTarget?.key, expand, expandId, curMode, stageSig, stage, stageDecors, leftOrderedKeys, fan, w, clearLeftGlide, clearRightGlide, snapshotLeftPositions]);
 
   /** Enter the split decor stage, snapshotting current left card coordinates for a zero-jump GPU glide. */
   const openDecorStage = useCallback(() => {
@@ -1748,7 +1853,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       const locked = lockCard(c);
       setNear(c.node ? null : locked);
       toggle(channel, locked);
-      if (inStage) anchorIdx = picked.length;
+      anchorIdx = 0;
     }
     const sl = strip.current?.scrollLeft ?? 0;
     const prefixSlots = inStage && stage
@@ -1905,7 +2010,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
           const cached = qc.getQueryData<AgentChoices>(choicesQ(src.agent, cardAt).queryKey);
           const known = (cached?.models ?? []).filter((m) => knownModel(m.value));
           if (known.length > 1) {
-            openModelPickFor(src, picked.length);
+            openModelPickFor(src, 0);
           }
         }
       }
@@ -1927,7 +2032,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
         const cached = qc.getQueryData<AgentChoices>(choicesQ(src.agent, cardAt).queryKey);
         const known = (cached?.models ?? []).filter((m) => knownModel(m.value));
         if (known.length > 1) {
-          openModelPickFor(src, idx);
+          openModelPickFor(src, 0);
           openedModels = true;
         }
       }
@@ -1972,14 +2077,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     setNear((prev) => (c.node ? (prev === null ? prev : null) : prev?.key === c.key ? prev : c));
   };
   const leftEdgeMask: CSSProperties | undefined =
-    (expand || inStage) && leftActiveOverflow
-      ? {
-          WebkitMaskImage: "linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 22px), transparent 100%)",
-          maskImage: "linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 22px), transparent 100%)",
-        }
-      : undefined;
-  const rightEdgeMask: CSSProperties | undefined =
-    inStage && stage?.rightOverflow
+    expand && leftActiveOverflow
       ? {
           WebkitMaskImage: "linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 22px), transparent 100%)",
           maskImage: "linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 22px), transparent 100%)",
@@ -2045,14 +2143,14 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
               const isEditingName = naming?.cardKey === c.key;
               const isPickingModel = modelPick?.cardKey === c.key;
               const isStageTarget = inStage && stageTarget?.key === c.key;
-              const dimBefore = (!!expand && !pCard && i < expand.targetIdx) || (inStage && !!pCard && picked.length > 1 && !isStageTarget);
+              const dimBefore = !!expand && !pCard && i < expand.targetIdx;
               return (
                 <div
                   key={c.key}
                   ref={(el) => setSlotRef(c.key, el)}
                   data-stage-left={inStage ? c.key : undefined}
                   data-stage-target={isStageTarget ? "" : undefined}
-                  style={{ ...slotBox(i), zIndex: isEditingName || isPickingModel || isStageTarget ? 25 : i + 1 }}
+                  style={{ ...slotBox(i), zIndex: isEditingName || isPickingModel ? 25 : i + 1 }}
                   className={cn("group", WHEEL_SLOT, dimBefore && "opacity-70 transition-opacity duration-(--dur-2)")}
                 >
                   <CardKey
@@ -2116,8 +2214,8 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
           <span
             aria-hidden
             data-stage-divider=""
-            style={{ left: stage.leftW, bottom: foot + Math.round(ch * 0.16) }}
-            className="pointer-events-none absolute z-30 h-28 w-px -translate-x-1/2 bg-edge/75"
+            style={{ left: stage.leftW, top: 8, bottom: Math.max(10, foot - 14) }}
+            className="pointer-events-none absolute z-30 w-px -translate-x-1/2 bg-ink/20"
           />
         )}
         {inStage && stage && (
@@ -2126,7 +2224,6 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
             data-hand-right-strip=""
             onScroll={onRightStripScroll}
             className="no-bar pointer-events-auto relative z-10 h-full min-w-0 flex-1 touch-pan-x overflow-x-auto overflow-y-hidden overscroll-x-contain"
-            style={rightEdgeMask}
           >
             <div className="relative h-full overflow-hidden" style={{ width: stage.rightTrack }}>
               {stageDecors.map((d, j) => (
@@ -2166,11 +2263,11 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
           onAttach={setModelAttach}
         />
       ) : inStage && stage && decorStage ? (
-        <div data-hand-split-bars="" className="pointer-events-auto mt-1 flex h-11 w-full shrink-0 items-center">
+        <div data-hand-split-bars="" className="pointer-events-auto relative mt-1 flex h-11 w-full shrink-0 items-center">
           <div
             data-hand-left-bar=""
             style={{ width: stage.leftW }}
-            className="flex h-full shrink-0 items-center justify-center overflow-hidden px-2"
+            className="flex h-full shrink-0 items-center justify-center overflow-hidden px-3"
           >
             <HandDrillBar
               compact
@@ -2190,8 +2287,13 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
               onAttach={setDrillAttach}
             />
           </div>
-          <span aria-hidden className="h-4 w-px shrink-0 bg-edge/80" />
-          <div data-hand-right-bar="" className="flex h-full min-w-0 flex-1 items-center justify-center overflow-hidden px-2">
+          <span
+            aria-hidden
+            data-split-bar-divider=""
+            style={{ left: stage.leftW }}
+            className="pointer-events-none absolute top-1.5 bottom-1.5 z-10 w-px -translate-x-1/2 bg-ink/20"
+          />
+          <div data-hand-right-bar="" className="flex h-full min-w-0 flex-1 items-center justify-center overflow-hidden px-3">
             <HandDecorBar
               compact
               tab={decorStage.tab}
@@ -2534,9 +2636,7 @@ export function CardKey({
         CARD_BOX[phone ? 1 : 0],
         CARD_TRANS,
         held && !on && "opacity-40",
-        on
-          ? "shadow-[0_6px_16px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]"
-          : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] group-hover:shadow-[0_6px_16px_rgba(0,0,0,0.14),0_0_0_0.5px_var(--edge)]",
+        "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]",
       )}
     >
       <button
@@ -2804,9 +2904,7 @@ function BehindCard({ tint, on, held = false, phone, face, title, wrapTitle = fa
         CARD_BOX[phone ? 1 : 0],
         CARD_TRANS,
         held && "opacity-50",
-        on
-          ? "shadow-[0_6px_16px_rgba(0,0,0,0.16),0_0_0_0.5px_var(--edge)]"
-          : "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)] enabled:hover:shadow-[0_6px_16px_rgba(0,0,0,0.15),0_0_0_0.5px_var(--edge)]",
+        "shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]",
       )}
     >
       <span
@@ -2894,6 +2992,7 @@ function HandModelBar({
 }) {
   const row = useRef<HTMLDivElement>(null);
   const stay = useStayPut(row);
+  useHorizontalWheel(row);
   const presets = choices?.presets?.presets ?? [];
   const activePreset = preset || choices?.presets?.default || presets[0]?.id || "";
   const start = startKeys(choices?.attached, "effort", lang, attach, activePreset, (id) => id);
@@ -3012,6 +3111,7 @@ function HandDecorBar({ compact, tab, decors, onTab, onMore }: { compact?: boole
   const top = tab && tab !== UNGROUPED ? tab.split("/")[0]! : "";
   const row = useRef<HTMLDivElement>(null);
   const stay = useStayPut(row);
+  useHorizontalWheel(row);
   const tabKey = (key: string, label: string, icon?: ReactNode) => (
     <button key={key || "-"} type="button" data-stay={"dtab:" + key} data-decor-tab={key === UNGROUPED ? "-" : key} aria-pressed={tab === key} onClick={() => onTab(key)} className={tab === key ? DRILL_ON : DRILL_CHIP}>
       {icon}
@@ -3094,6 +3194,7 @@ function HandNameBar({ tab, generics, onBack, onTab, onMore }: { tab: string; ge
   // The key pressed stays where it was (stayput.ts): a folder's tab as its own, back and up as one.
   const row = useRef<HTMLDivElement>(null);
   const stay = useStayPut(row);
+  useHorizontalWheel(row);
   const tabKey = (key: string, label: string, icon?: ReactNode) => (
     <button key={key || "-"} type="button" data-stay={"tab:" + key} data-name-tab={key === UNGROUPED ? "-" : key} aria-pressed={tab === key} onClick={() => onTab(key)} className={tab === key ? DRILL_ON : DRILL_CHIP}>
       {icon}
@@ -3174,6 +3275,7 @@ function HandDrillBar({
   // stands for it on the next level.
   const row = useRef<HTMLDivElement>(null);
   const stay = useStayPut(row);
+  useHorizontalWheel(row);
   const presets = choices?.presets?.presets ?? [];
   const activePreset = preset || choices?.presets?.default || presets[0]?.id || "";
   const start = startKeys(choices?.attached, "effort", lang, attach, activePreset, (id) => id);
@@ -3201,8 +3303,10 @@ function HandDrillBar({
     ));
   // One server alone: its kinds straight away, no row of servers (none to choose among).
   const only = servers.length === 1 ? servers[0] : undefined;
+  const visible = !(servers.length === 0 || (only && only.kinds.length === 0));
+  useHorizontalWheel(row, visible);
   // Hide only if there are literally no servers or agents to browse.
-  if (servers.length === 0 || (only && only.kinds.length === 0)) return null;
+  if (!visible) return null;
 
   return (
     <nav

@@ -267,20 +267,20 @@ test("handOf excludes decor cards while including unbound behaviour role cards o
   expect(gen.body).toEqual({ agent: "codex", role: "r-gen" });
 });
 
-test("stageOf splits into two independent scroll panes with zero left lift and a subtle right-pane drop", () => {
+test("stageOf splits into two independent scroll panes at equal height", () => {
   const desk = stageOf(6, 6, 1000, 164, false);
-  expect(desk.leftW + desk.rightW).toBe(1000);
+  expect(desk.leftW).toBe(500);
+  expect(desk.rightW).toBe(500);
   expect(desk.liftY).toBe(0);
-  expect(desk.dropY).toBe(12);
+  expect(desk.dropY).toBe(0);
   expect(desk.leftOverflow).toBe(true);
   expect(desk.rightOverflow).toBe(true);
   const left0 = desk.leftSlot(0, 0);
   const right0 = desk.rightSlot(0, 0);
   expect(left0.x).toBe(desk.leftPad);
   expect(right0.x).toBe(desk.rightPad);
-  // Subtle two-tier height difference (no big vertical cliff).
-  expect(right0.y - left0.y).toBeGreaterThanOrEqual(8);
-  expect(right0.y - left0.y).toBeLessThanOrEqual(18);
+  // Both sides sit at the exact same baseline height.
+  expect(right0.y).toBeCloseTo(left0.y, 4);
   // Scrolling one pane updates only that pane's arc, never the other.
   const leftScrolled = desk.leftSlot(0, 180);
   expect(leftScrolled.r).not.toBe(left0.r);
@@ -292,7 +292,7 @@ test("stageOf splits into two independent scroll panes with zero left lift and a
   const phone = stageOf(4, 4, 390, 140, true);
   expect(phone.leftW + phone.rightW).toBe(390);
   expect(phone.liftY).toBe(0);
-  expect(phone.dropY).toBe(8);
+  expect(phone.dropY).toBe(0);
   expect(phone.leftOverflow).toBe(true);
   expect(phone.rightOverflow).toBe(true);
 });

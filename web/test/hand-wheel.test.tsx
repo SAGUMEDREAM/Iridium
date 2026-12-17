@@ -79,16 +79,18 @@ test("omits persona prompt text on cards, preserves Mac horizontal wheel, conver
       if (typeof opts === "object" && opts && typeof opts.left === "number") strip.scrollLeft = opts.left;
     });
 
-    // Mac trackpad horizontal swipe (deltaX present) is left to native scrolling (not prevented).
+    // Horizontal trackpad swipe (deltaX) and vertical mouse wheel (deltaY) BOTH smoothly move
+    // scrollLeft horizontally without browser back/forward hijack (kumo #57).
     const macHoriz = new WheelEvent("wheel", { deltaX: 24, deltaY: 6, cancelable: true });
     strip.dispatchEvent(macHoriz);
-    expect(macHoriz.defaultPrevented).toBe(false);
+    expect(macHoriz.defaultPrevented).toBe(true);
+    expect(strip.scrollLeft).toBe(24);
 
     // Pure vertical mouse wheel is prevented and smoothly moves scrollLeft horizontally.
     const mouseVert = new WheelEvent("wheel", { deltaX: 0, deltaY: 120, cancelable: true });
     strip.dispatchEvent(mouseVert);
     expect(mouseVert.defaultPrevented).toBe(true);
-    expect(strip.scrollLeft).toBe(120);
+    expect(strip.scrollLeft).toBe(144);
 
     // Simulate scrolling further and hovering cards with mouse: scrollLeft never resets.
     strip.scrollLeft = 220;
