@@ -558,7 +558,7 @@ func TestSpawn(t *testing.T) {
 	}
 	argv := strings.Join(spec.Argv, " ")
 	wantSettings, _ := json.Marshal(map[string]any{"hooks": passthroughHooks(), "permissions": map[string]any{"allow": []string{titleRule("s1")}}})
-	want := filepath.Join(bin, "claude") + " -p --input-format stream-json --output-format stream-json --verbose --permission-prompt-tool stdio --include-partial-messages --append-system-prompt-file /p.md --system-prompt-snapshot off --model haiku --settings " + string(wantSettings) + " --allow-dangerously-skip-permissions --session-id=s1"
+	want := filepath.Join(bin, "claude") + " -p --input-format stream-json --output-format stream-json --verbose --permission-prompt-tool stdio --include-partial-messages --append-system-prompt-file /p.md --system-prompt-snapshot off --model haiku --settings " + string(wantSettings) + " --mcp-config " + `{"mcpServers":{"ir":{"args":["_file","mcp","--tools","icu,ir_code"],"command":"ir"}}}` + " --allow-dangerously-skip-permissions --session-id=s1"
 	if argv != want {
 		t.Errorf("argv\n  %s\nwant\n  %s", argv, want)
 	}

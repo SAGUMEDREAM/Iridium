@@ -28,6 +28,7 @@ type FileReply struct {
 	Missing bool   `json:"missing,omitempty"`
 }
 type Request struct {
+	CodeArgs
 	Op       string  `json:"op"`
 	Mode     string  `json:"mode,omitempty"`
 	Path     string  `json:"path,omitempty"`
@@ -45,10 +46,11 @@ type Request struct {
 	Force    bool    `json:"force,omitempty"`
 }
 type Result struct {
-	Text   string `json:"text"`
-	Shadow string `json:"shadow,omitempty"`
-	Image  string `json:"image,omitempty"`
-	MIME   string `json:"mime,omitempty"`
+	Content []Block `json:"content,omitempty"`
+	Text    string  `json:"text"`
+	Shadow  string  `json:"shadow,omitempty"`
+	Image   string  `json:"image,omitempty"`
+	MIME    string  `json:"mime,omitempty"`
 }
 
 type Engine struct {
@@ -78,13 +80,73 @@ func (e Engine) Run(req Request) (Result, error) {
 	if !ok {
 		return out, errors.New("invalid shadow path")
 	}
-	dir := filepath.Join(os.TempDir(), "ir-shadow", Hash([]byte(e.Session)), Hash([]byte(req.Path)))
+	dir := filepath.Join(sessionDir(e.Session), Hash([]byte(req.Path)))
 	if finish && req.Shadow != shadow {
 		return out, errors.New("shadow belongs to another session")
 	}
 	if err := privateDirs(filepath.Dir(shadow)); err != nil {
 		return out, err
 	}
+	return e.run(req, dir, shadow)
+}
+
+func sessionDir(session string) string {
+	return filepath.Join(os.TempDir(), "ir-shadow", Hash([]byte(session)))
+}
+
+// RunFile handles the workspace tools. A local file may have just been
+// created or changed by a shell. Use this operation's snapshot as its
+// base and commit against its digest. Remote checkouts keep their read stamp.
+func (e Engine) RunFile(req Request) (Result, error) {
+	if IsVirtual(req.Path) {
+		return e.Run(req)
+	}
+	if !isFileOp(req.Op) || req.Path == "" || e.Session == "" {
+		return Result{}, errors.New("expected a file path in a hosted session")
+	}
+	p, err := filepath.Abs(req.Path)
+	if err != nil {
+		return Result{}, err
+	}
+	dir := filepath.Join(sessionDir(e.Session), "local", Hash([]byte(p)))
+	if err := privateDirs(dir); err != nil {
+		return Result{}, err
+	}
+	e.Exchange = localFile
+	req.Path = p
+	return e.run(req, dir, "")
+}
+
+func localFile(req FileRequest) (FileReply, error) {
+	if req.Base != "" {
+		if req.Base == NewFile {
+			if err := os.MkdirAll(filepath.Dir(req.Path), 0755); err != nil {
+				return FileReply{}, err
+			}
+		}
+		return FileReply{}, Commit(req.Path, req.Base, req.Data)
+	}
+	st, err := os.Stat(req.Path)
+	if errors.Is(err, os.ErrNotExist) {
+		return FileReply{Missing: true}, nil
+	}
+	if err != nil {
+		return FileReply{}, err
+	}
+	if !st.Mode().IsRegular() {
+		return FileReply{}, errors.New("expected a regular file")
+	}
+	f, err := os.Open(req.Path)
+	if err != nil {
+		return FileReply{}, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, MaxFile+1))
+	return FileReply{Data: data}, err
+}
+
+func (e Engine) run(req Request, dir, shadow string) (Result, error) {
+	var out Result
 	unlock, err := platform.TryLock(filepath.Join(dir, "lock"))
 	if err != nil {
 		return out, fmt.Errorf("file in use: %w", err)
@@ -108,7 +170,7 @@ func (e Engine) Run(req Request) (Result, error) {
 		out.Text = "Saved " + req.Path
 		return out, save(Hash(data))
 	}
-	if finish {
+	if req.Op == "commit" || req.Op == "discard" {
 		// The next native edit can check this file's mtime against its read.
 		// Keep the successful editor's version, never a dirty failed write.
 		clean := false
@@ -165,7 +227,7 @@ func (e Engine) Run(req Request) (Result, error) {
 	if current.Missing {
 		hash = NewFile
 	}
-	if mode != "read" {
+	if mode != "read" && shadow != "" {
 		if len(base) > 0 && hash != string(base) {
 			return out, ErrChanged
 		}
@@ -203,8 +265,10 @@ func (e Engine) Run(req Request) (Result, error) {
 		if err != nil {
 			return out, err
 		}
-		if err := refresh(shadow, current); err != nil {
-			return out, err
+		if shadow != "" {
+			if err := refresh(shadow, current); err != nil {
+				return out, err
+			}
 		}
 		return out, save(hash)
 	case "edit":

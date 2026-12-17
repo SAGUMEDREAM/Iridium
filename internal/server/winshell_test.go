@@ -92,6 +92,14 @@ func TestTermRunShells(t *testing.T) {
 	if sc.Text != "sh-2" || sc.Exit == nil || *sc.Exit != 0 {
 		t.Errorf("sh at pc: %+v", sc)
 	}
+	// Noninteractive callers need the two output streams and a final exit.
+	var pipes api.TermScreen
+	l.want(200, "socket", "POST", "/v1/internal/terms/run?pipes=1", api.TermRun{
+		Computer: atRef("pc"), Line: "echo out; echo err >&2; exit 7",
+	}, &pipes)
+	if pipes.Text != "out\n" || pipes.Stderr != "err\n" || pipes.Exit == nil || *pipes.Exit != 7 || pipes.Running {
+		t.Errorf("pipes at pc: %+v", pipes)
+	}
 	// What is not a shell, and cmd or ps with nothing to run.
 	refused(api.TermRun{Computer: atRef("win"), Line: "ls", With: "bash"}, 400, "", "with: sh, cmd or ps")
 	refused(api.TermRun{Computer: atRef("win"), Shell: true, With: "cmd"}, 400, "", "no command")

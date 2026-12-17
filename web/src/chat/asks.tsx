@@ -18,7 +18,7 @@ import { cn } from "../ui";
 import { useHostAccess } from "../data";
 import { useCarried } from "../store";
 import { Decide as DecideCard, ICON_SMALL, Question as QuestionCard, titleOf as cardTitle, type Reply } from "./askcard";
-import { kindOf } from "./fold";
+import { kindOf, toolLabel } from "./fold";
 import { Markdown } from "./markdown";
 
 /** Answering session's asks: the one being answered (busy), the one going away (leaving). */
@@ -111,7 +111,7 @@ export function AskDone({ asked, answer, text }: { asked?: { kind?: string; tool
   return (
     <div className="flex h-7 min-w-0 items-center gap-1.5 text-sm text-ink-3 pointer-coarse:h-9">
       <span className="shrink-0">{icon}</span>
-      <span className="shrink-0 text-ink-2">{a.kind === "permission" && a.tool ? a.tool : titleOf(a)}</span>
+      <span className="shrink-0 text-ink-2">{a.kind === "permission" && a.tool ? toolLabel(a.tool) : titleOf(a)}</span>
       {summary && <span className={cn("min-w-0 flex-1 truncate", a.kind === "permission" && "font-mono text-[length:calc(13px*var(--s))]")}>{summary}</span>}
       {!summary && <span className="flex-1" />}
       <span className={cn("shrink-0 pl-2 text-xs", no ? "text-err" : "text-ink-3")}>{word}</span>

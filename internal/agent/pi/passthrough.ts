@@ -3,8 +3,6 @@
 // mutating event.input.path to the local shadow file and committing back in tool_result.
 // Loaded after approval.ts (when mode is "ask") so approval sees the readable /@ir/... path first.
 
-import { spawn } from "node:child_process";
-
 const PREFIX = "/@ir/";
 const UNSUPPORTED = "Only single-file reads, edits and writes support /@ir/. Use ir sh <place> -- ... for commands, searches and listings.";
 const FILE_MODES: Record<string, "read" | "edit" | "write"> = { read: "read", edit: "edit", write: "write" };
@@ -47,32 +45,17 @@ function shellUsesVirtualPath(cmd: string): boolean {
   return false;
 }
 
-function callIrFile(req: Record<string, unknown>, signal?: AbortSignal): Promise<any> {
-  return new Promise((resolve, reject) => {
-    const child = spawn("ir", ["_file"], { stdio: ["pipe", "pipe", "pipe"], signal });
-    let out = "";
-    let err = "";
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (d) => { out += d; });
-    child.stderr.on("data", (d) => { err += d; });
-    child.on("error", (e) => reject(e));
-    child.on("close", (code) => {
-      if (code !== 0) {
-        reject(new Error(err.trim() || `ir _file exited with status ${code}`));
-        return;
-      }
-      try {
-        resolve(out.trim() ? JSON.parse(out) : {});
-      } catch (e) {
-        reject(new Error(`invalid ir _file response: ${e}`));
-      }
-    });
-    child.stdin.end(JSON.stringify(req));
-  });
-}
-
 export default function (pi: any) {
+  pi.registerTool({
+    name: irCode.name,
+    label: "Iridium",
+    description: irCode.description,
+    parameters: irCode.inputSchema,
+    async execute(_id: string, args: unknown, signal: AbortSignal, _update: unknown, ctx: any) {
+      return { content: await callIrCode(args, signal, ctx.cwd), details: {} };
+    },
+  });
+
   const pending = new Map<string, { origPath: string; shadow: string; writeBack: boolean }>();
 
   pi.on("tool_call", async (event: any, ctx: any) => {

@@ -9,7 +9,7 @@ import { LongWords } from "./longwords";
 import { Forwards } from "./forwardcard";
 import { fwdFileRefs, msgWords, splitForwards } from "./forward";
 import { linesOf } from "./channel/folds";
-import { Archive, ArchiveRestore, ArrowUpRight, BookOpen, Bot, BotMessageSquare, ChartColumn, ChevronRight, CircleStop, CircleX, Clock, CloudDownload, CloudUpload, Cpu, Earth, FileCode, FileDiff, FilePen, Files as FilesIcon, FileText, FlaskConical, FolderGit2, FolderOpen, Folders, FoldVertical, GitBranch, GitCommitHorizontal, GitPullRequest, Globe, Hammer, History, Hourglass, Image as ImageIcon, KeyRound, Laptop, Link2, List, ListChecks, LoaderCircle, LockKeyhole, MessageCircleQuestionMark, MessageSquarePlus, Monitor, MonitorSmartphone, MousePointerClick, Network, Package, PencilLine, Plug, Reply, RotateCcw, RotateCw, Search, Send, ServerCog, SlidersHorizontal, Smartphone, Trash2, type LucideIcon, Undo2, UserRound, Workflow as WorkflowIcon, Wrench, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowUpRight, BookOpen, Bot, BotMessageSquare, ChartColumn, ChevronRight, CircleStop, CircleX, Clock, CloudDownload, CloudUpload, CodeXml, Cpu, Earth, FileCode, FileDiff, FilePen, Files as FilesIcon, FileText, FlaskConical, FolderGit2, FolderOpen, Folders, FoldVertical, GitBranch, GitCommitHorizontal, GitPullRequest, Globe, Hammer, History, Hourglass, Image as ImageIcon, KeyRound, Laptop, Link2, List, ListChecks, LoaderCircle, LockKeyhole, MessageCircleQuestionMark, MessageSquarePlus, Monitor, MonitorSmartphone, MousePointerClick, Network, Package, PencilLine, Plug, Reply, RotateCcw, RotateCw, Search, Send, ServerCog, SlidersHorizontal, Smartphone, Trash2, type LucideIcon, Undo2, UserRound, Workflow as WorkflowIcon, Wrench, X } from "lucide-react";
 import { Copyable } from "./copyable";
 import { Dispatch, Sent as SentTo, TaskBack } from "./dispatched";
 import { handBack, toldOf } from "./dispatch";
@@ -35,9 +35,9 @@ import { useHome, useMachines } from "../data";
 import { SystemMark } from "../me";
 import { openSettings } from "../route";
 import { Files, isLink, Picture, previews, SentFile, shownAs } from "./files";
-import { Pictures } from "./pictures";
+import { Pictures, PictureToggle } from "./pictures";
 import { cmdOfCall, cpOfCall, isShell, newOfCall, remotePreview, type Cmd, type CpSide } from "./cmd";
-import { argOf, bgLaunch, diffSum, foldLine, foldSaid, foldSpan, inputOf, kindOf, kindOfCall, runCmds, toolLabel, sideText, unifiedDiff, type Diff, type Kind, type Shown, type Step, type Tool } from "./fold";
+import { argOf, bgLaunch, diffSum, foldLine, foldSaid, foldSpan, hasScript, inputOf, kindOf, kindOfCall, runCmds, sideText, toolLabel, unifiedDiff, type Diff, type Kind, type Shown, type Step, type Tool } from "./fold";
 import { Code } from "./hl";
 import { Markdown, Streamed } from "./markdown";
 import { chatLogoSize, useChatFace, usePx } from "./size";
@@ -808,6 +808,8 @@ function SystemFold({ b, session }: { b: Block; session: string }) {
 type Glyph = ComponentType<{ size?: number; className?: string; style?: CSSProperties; "aria-hidden"?: boolean }>;
 /** Each kind's icon and its hue, muted (.k-tint); other calls stay grey. */
 const KINDS: Record<Kind, [Glyph, number?]> = {
+  code: [CodeXml, 285],
+  computer: [Monitor, 175],
   read: [FileText, 230],
   image: [ImageIcon, 168],
   search: [Search, 195],
@@ -1107,6 +1109,20 @@ function StepView({ s, session, cwd, lifted, num }: { s: Step; session: string; 
     ) : (
       <StepCall s={s} session={session} cwd={cwd} />
     );
+  // A program can return both a log and pictures. Keep its script and
+  // errors reachable independently of the inline image disclosure.
+  if (hasScript(s.name)) {
+    return (
+      <div className="min-w-0 shrink-0">
+        <div className={cn("flex min-w-0 items-center gap-2", num !== undefined && "px-1.5")}>
+          {num !== undefined && <span className="w-6 shrink-0 text-right text-xs text-ink-4 tabular-nums">{num}</span>}
+          <div className="min-w-0 flex-1"><StepCall s={s} session={session} cwd={cwd} /></div>
+          <PictureToggle step={s} shown={shown} toggle={() => setShown(!shown)} />
+        </div>
+        {shown && <Pictures session={session} s={s} />}
+      </div>
+    );
+  }
   return (
     <div className="min-w-0 shrink-0">
       {/* Touch has no hover: the chevron shows always, the line where it was. */}
@@ -1244,7 +1260,11 @@ export function StepCard({ s, session }: { s: Step; session: string }) {
         <Clipped text={s.text ?? ""} length={s.length} at={s.at} session={session} prose asked />
       ) : (
         <>
-          {rawCmd !== undefined ? (
+          {kindOf(s.name) === "code" ? (
+            <Lead mark="›">
+              <Clipped text={s.input ?? ""} length={s.length} at={s.at} session={session} program asked />
+            </Lead>
+          ) : rawCmd !== undefined ? (
             <Lead mark="$">
               <Clipped text={s.input ?? ""} length={s.length} at={s.at} session={session} shell asked />
             </Lead>
@@ -1252,7 +1272,7 @@ export function StepCard({ s, session }: { s: Step; session: string }) {
             <Clipped text={s.input ?? ""} length={s.length} at={s.at} session={session} fields asked />
           )}
           {hasOut && s.result ? (
-            <Lead mark="⎿" dim>
+            <Lead mark="⎿" dim={!s.result.error}>
               {s.name === "Agent" || s.name === "Task" ? <SubResult r={s.result} session={session} fold={false} /> : <Clipped text={s.result!.text} length={s.result!.length} at={s.result!.at} session={session} error={s.result!.error} asked />}
             </Lead>
           ) : null}
@@ -1378,7 +1398,7 @@ function SubResult({ r, session, fold }: { r: Result; session: string; fold: boo
 /** Text the page may have only the start of (length: the whole's), with a key to bring the whole.
  *  fields: an input, shown field by field; cap: inline in the conversation, scrolled past 20 lines.
  *  asked: in a fold whose opening brings the whole (false till then): no key of its own. */
-function Clipped({ text, length, at, session, error, prose, fields, shell, cap, asked }: { text: string; length?: number; at: string; session: string; error?: boolean; prose?: boolean; fields?: boolean; shell?: boolean; cap?: boolean; asked?: boolean }) {
+function Clipped({ text, length, at, session, error, prose, fields, shell, program, cap, asked }: { text: string; length?: number; at: string; session: string; error?: boolean; prose?: boolean; fields?: boolean; shell?: boolean; program?: boolean; cap?: boolean; asked?: boolean }) {
   const [whole, setWhole] = useState<string | undefined>(() => {
     const b = heldBlock(session, at);
     return b && wholeText(b);
@@ -1394,10 +1414,21 @@ function Clipped({ text, length, at, session, error, prose, fields, shell, cap, 
   const cut = length !== undefined && length > 0 && whole === undefined;
   useEffect(() => void (asked && cut && state === "idle" && more()), [asked]);
   const shown = whole ?? text;
+  const source = program ? inputOf(shown).code : undefined; // Show the source itself, even for a clipped input.
   const cmd = shell ? (() => { const i = inputOf(shown); const v = i.command ?? i.cmd; return typeof v === "string" && v ? v : undefined; })() : undefined;
   return (
     <div className="grid min-w-0 gap-1">
-      {prose ? <Markdown text={shown} className="text-sm text-ink-2" /> : cmd !== undefined ? <Pre text={cmd} cap={cap} lang="bash" /> : fields || shell ? <Fields text={shown} /> : <Pre text={pretty(shown)} error={error} cap={cap} lang="auto" />}
+      {prose ? (
+        <Markdown text={shown} className="text-sm text-ink-2" />
+      ) : typeof source === "string" ? (
+        <Pre text={source} cap={cap} lang="javascript" />
+      ) : cmd !== undefined ? (
+        <Pre text={cmd} cap={cap} lang="bash" />
+      ) : fields || shell ? (
+        <Fields text={shown} />
+      ) : (
+        <Pre text={pretty(shown)} error={error} cap={cap} lang="auto" />
+      )}
       {cut && asked === undefined && (
         <button type="button" onClick={more} disabled={state === "busy"} className="g-press justify-self-start rounded-sm text-xs text-ink-3 underline decoration-ink-4 underline-offset-2 hover:text-ink">
           {state === "busy" ? <LoaderCircle size={12} className="inline animate-spin" /> : t("msg.whole", { n: length })}

@@ -13,7 +13,7 @@ here. Supersedes older <rules>/<ir> in the system prompt. */ -}}
 Active rules (supersedes older <rules>/<ir> in your system prompt; follow silently, never reply to or quote):
 {{- if .IR}}
 - Output: your turn's output posts to work channel{{if .Channel}} {{.Channel}}{{end}}; use message.create only for other channels.
-- Places: /@ir/<computer>@<node>/<path> (both personal computers <computer>@<node> and node hosts host@<node>; no colons); for remote files, prefer {{if eq .Agent "agy"}}remote read/edit/write (read_file/edit_file/write_file are local-only){{else if eq .Agent "codex"}}remote read/edit/write (apply_patch is local-only){{else}}single-file read/edit/write with /@ir/...{{end}} over ir sh.
+- Places: /@ir/<computer>@<node>/<path> or /@ir/host@<node>/<path>. {{template "ir-tools" .}}
 - Utils: ir utils (only check --help when asked or prompted by Iridium).
 - {{template "resource-access" .}}
 {{- end}}

@@ -3,20 +3,55 @@
 // the file as it is now; pressed, it opens whole over the page. Its place is kept as it loads by
 // its size, which the server tells for all but a few (a Codex script still running); one the
 // server cannot give is a faint box with why, pressed to ask again.
-import { ImageOff } from "lucide-react";
+import { Image as ImageIcon, ImageOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { Image as Picture } from "../api/types.gen";
 import { t } from "../i18n";
 import { cn, Spinner, Tip } from "../ui";
 import { pictureBox, Zoom } from "./files";
-import { pictureName, type Step } from "./fold";
+import { hasScript, pictureName, type Step } from "./fold";
+import { Gallery } from "./gallery";
 import { knownPicDims, rememberPicDims } from "./picdims";
+
+export function PictureToggle({ step, shown, toggle }: { step: Step; shown: boolean; toggle: () => void }) {
+  const count = hasScript(step.name) ? step.result?.images?.length ?? 0 : 0;
+  const label = t(shown ? "msg.hidePictures" : "msg.showPictures");
+  return (
+    <button type="button" aria-expanded={shown} aria-label={count ? `${label} (${count})` : label} onClick={toggle}
+      className={cn("g-press grid h-7 min-w-7 shrink-0 place-items-center rounded-sm text-ink-3 hover:g-picked focus-visible:g-picked pointer-coarse:h-9 pointer-coarse:min-w-9", count > 0 && "px-1.5", shown && count > 0 && "g-picked text-ink")}>
+      <span className="inline-flex shrink-0 items-center gap-1 text-xs tabular-nums">
+        <ImageIcon size={14} aria-hidden />
+        {count > 0 && count}
+      </span>
+    </button>
+  );
+}
 
 /** The pictures of step s's result. */
 export function Pictures({ session, s }: { session: string; s: Step }) {
   const r = s.result!;
   const images = r.images ?? [];
+  if (hasScript(s.name)) {
+    // Keep the output order. This gallery belongs to one call, not to
+    // the surrounding conversation's message attachments.
+    const shots = images.map((p, n) => {
+      const full = api.imageURL(session, r.at, n);
+      const name = (images.length > 1 ? `${n + 1}-` : "") + pictureName(s, p.mime);
+      return { full, under: full, name, w: p.w, h: p.h };
+    });
+    return (
+      <Gallery shots={() => shots}>
+        <div className="mt-1 mb-1.5 ml-1.75 min-w-0 pl-3 shadow-[inset_1px_0_0_var(--edge)]">
+          <div className={cn("grid w-full min-w-0 gap-2.5", images.length > 1 ? "max-w-150 grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))]" : "max-w-130 grid-cols-1")}>
+            {shots.map(({ full, name }, n) => (
+              <One key={full} url={full} p={images[n]!} name={name} tile={images.length > 1 ? n + 1 : 0} />
+            ))}
+          </div>
+        </div>
+      </Gallery>
+    );
+  }
   return (
     <div className="mt-0.5 mb-1.5 ml-1.75 flex min-w-0 flex-col items-start gap-2 pl-3 shadow-[inset_1px_0_0_var(--edge)]">
       {images.map((p, n) => (
@@ -37,7 +72,7 @@ const TRIES = 22;
 const MAX_W = 420;
 const MAX_H = 300;
 
-function One({ url, p, name }: { url: string; p: Picture; name: string }) {
+function One({ url, p, name, tile }: { url: string; p: Picture; name: string; tile?: number }) {
   const [fate, setFate] = useState<Fate>("coming");
   const [tries, setTries] = useState(0);
   const [later, setLater] = useState(0); // asked again in this many ms; 0: not
@@ -65,7 +100,10 @@ function One({ url, p, name }: { url: string; p: Picture; name: string }) {
   const [measured, setMeasured] = useState<{ w: number; h: number } | undefined>(() => (p.w && p.h ? undefined : knownPicDims(url)));
   const dims = p.w && p.h ? { w: p.w, h: p.h } : measured;
   const box = pictureBox(dims?.w, dims?.h, MAX_W, MAX_H, 120, 72);
-  const sized = box ? { width: box.w, aspectRatio: `${box.w} / ${box.h}` } : undefined;
+  const framed = tile !== undefined;
+  const sized = framed
+    ? { width: "100%", aspectRatio: tile || !dims ? "16 / 10" : `${dims.w} / ${dims.h}`, maxHeight: "20rem" }
+    : box ? { width: box.w, aspectRatio: `${box.w} / ${box.h}` } : undefined;
   const pos = box?.crop === "top" ? "object-top" : "object-center";
   if (fate === "none") return null;
   if (fate === "unreadable" || fate === "offline") {
@@ -86,9 +124,9 @@ function One({ url, p, name }: { url: string; p: Picture; name: string }) {
     );
   }
   return (
-    <figure className="grid max-w-full grid-cols-1 gap-1">
+    <figure className="grid min-w-0 max-w-full grid-cols-1 content-start gap-1">
       <Zoom full={url} name={name}>
-        <button type="button" aria-label={`${name} · ${t("msg.openImage")}`} style={sized} className={cn("g-press relative block max-w-full overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]", !sized && fate === "coming" && "h-24 w-40")}>
+        <button type="button" aria-label={`${name} · ${t("msg.openImage")}`} style={sized} className={cn("g-press relative block max-w-full overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]", framed && "bg-fill", !sized && fate === "coming" && "h-24 w-40")}>
           {fate === "coming" && <Spinner className="absolute inset-0" />}
           <img
             key={`${asked}.${tries}`}
@@ -106,11 +144,19 @@ function One({ url, p, name }: { url: string; p: Picture; name: string }) {
               setFate("here");
             }}
             onError={lost}
-            className={cn("block max-w-full object-cover transition-opacity duration-(--dur-2) ease-(--ease-out)", pos, sized ? "size-full" : "h-auto max-h-75 w-auto sm:max-w-105", fate === "here" ? (p.unsent ? "opacity-50" : "opacity-100") : "opacity-0")}
+            className={cn("block max-w-full transition-opacity duration-(--dur-2) ease-(--ease-out)", framed ? "object-contain" : "object-cover", !framed && pos, sized ? "size-full" : "h-auto max-h-75 w-auto sm:max-w-105", fate === "here" ? (p.unsent ? "opacity-50" : "opacity-100") : "opacity-0")}
           />
         </button>
       </Zoom>
-      {p.unsent && <figcaption className="text-xs text-ink-4">{t("msg.unsent")}</figcaption>}
+      {framed && (
+        <figcaption className="flex min-w-0 items-center gap-1.5 px-0.5 text-xs text-ink-3 tabular-nums">
+          {!!tile && <span className="font-medium text-ink-2">{tile}</span>}
+          <span className="text-ink-4">{p.mime?.split("/")[1]?.toUpperCase()}</span>
+          {dims && <span className="ml-auto">{dims.w} × {dims.h}</span>}
+          {p.unsent && <span className="truncate">{t("msg.unsent")}</span>}
+        </figcaption>
+      )}
+      {!framed && p.unsent && <figcaption className="text-xs text-ink-4">{t("msg.unsent")}</figcaption>}
     </figure>
   );
 }

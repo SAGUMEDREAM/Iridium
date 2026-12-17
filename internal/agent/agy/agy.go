@@ -54,7 +54,7 @@ const autoCompactMin = 50000
 
 // ToolsHash fingerprints the MCP passthrough server contract attached at session open/resume.
 func ToolsHash() string {
-	return agent.HashBytes([]byte(passthrough.Server), []byte("ir _file mcp"), []byte(passthrough.ToolsFingerprint()), []byte(strings.Join(passthrough.EnvVars, ",")), []byte("read-shadow-v1"))
+	return agent.HashBytes([]byte(passthrough.Server), []byte("ir _file mcp --workspace"), []byte(passthrough.ToolsFingerprint()), []byte(strings.Join(passthrough.EnvVars, ",")), []byte("read-shadow-v1"))
 }
 
 // Modes: auto (agy's default, every ask allowed by the driver), then agy's own.
@@ -435,7 +435,7 @@ func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 			mcpServers = append(mcpServers, map[string]any{
 				"name":    passthrough.Server,
 				"command": "ir",
-				"args":    []string{"_file", "mcp"},
+				"args":    []string{"_file", "mcp", "--workspace"},
 				"env":     envList,
 			})
 		}

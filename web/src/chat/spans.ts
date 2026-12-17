@@ -119,6 +119,8 @@ function briefInputClient(b: Block): string | undefined {
   };
   copy(240, "file_path", "notebook_path", "path");
   copy(400, "command", "cmd");
+  if (b.name === "ir_code") copy(400, "code");
+  if (b.name === "icu") copy(240, "computer", "script");
   if (i.run_in_background === true) out.run_in_background = true;
   copy(200, "pattern", "query", "url");
   copy(160, "description", "prompt", "subject", "plan");

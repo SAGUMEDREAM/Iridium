@@ -1,19 +1,14 @@
 package cli
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
-	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/place"
@@ -41,10 +36,6 @@ type icuStepResult struct {
 	Error           string `json:"error,omitempty"`
 }
 
-func runICU(req passthrough.Request) (passthrough.Result, error) {
-	return runICUWith(req, exchangeTermRun, exchangeFile)
-}
-
 func runICUWith(
 	req passthrough.Request,
 	runTerm func(api.TermRun) (api.TermScreen, error),
@@ -52,7 +43,7 @@ func runICUWith(
 ) (passthrough.Result, error) {
 	comp := normalizeICUComputer(req.Computer)
 	if comp == "" {
-		return passthrough.Result{}, errors.New("icu: computer is required (e.g. kumodeMac@Kumo-2)")
+		return passthrough.Result{}, errors.New("icu: computer is required (<computer>@<node>)")
 	}
 	lines := nonEmptyScriptLines(req.Script)
 	if len(lines) == 0 {
@@ -191,8 +182,7 @@ func buildICUShellCommand(req passthrough.Request, lines []string, infoMode bool
 		return fmt.Sprintf(`%s; "$BIN" %s --plain %s`, locate, flagStr, strings.Join(quoted, " "))
 	}
 
-	b64 := base64.StdEncoding.EncodeToString([]byte(strings.Join(lines, "\n") + "\n"))
-	return fmt.Sprintf(`%s; printf %%s %s | base64 -d | "$BIN" %s run -`, locate, shQuote(b64), flagStr)
+	return fmt.Sprintf(`%s; %s"$BIN" %s run -`, locate, stdinPipe(strings.Join(lines, "\n")+"\n"), flagStr)
 }
 
 func shQuote(s string) string {
@@ -293,40 +283,4 @@ func extractLastJSONObject(s string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-func exchangeTermRun(in api.TermRun) (out api.TermScreen, err error) {
-	const route = "/v1/internal/terms/run"
-	url, tok := agents.ForwardEnv(os.Getenv)
-	if url == "" {
-		e := newEnv(io.Discard, io.Discard)
-		e.hc.Timeout = 2 * time.Minute
-		err = e.do(http.MethodPost, route, in, &out)
-		return
-	}
-	data, err := json.Marshal(in)
-	if err != nil {
-		return out, err
-	}
-	req, err := http.NewRequest(http.MethodPost, strings.TrimRight(url, "/")+route, bytes.NewReader(data))
-	if err != nil {
-		return out, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+tok)
-	client := &http.Client{Timeout: 2 * time.Minute}
-	resp, err := client.Do(req)
-	if err != nil {
-		return out, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		var ae api.Error
-		if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&ae) == nil && ae.Text() != "" {
-			return out, errors.New(ae.Text())
-		}
-		return out, errors.New(resp.Status)
-	}
-	err = json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&out)
-	return
 }

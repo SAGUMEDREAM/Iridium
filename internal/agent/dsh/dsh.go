@@ -30,6 +30,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/hold"
+	"github.com/kumoSleeping/iridium/internal/passthrough"
 )
 
 // MaxLine: longer output lines are skipped with a protocol error.
@@ -41,12 +42,13 @@ var Modes = []string{"read-only", "workspace-write", "danger-full-access", "plan
 // DefaultMode never asks: dsh's danger-full-access (dsh's own default is workspace-write).
 const DefaultMode = "danger-full-access"
 
-// InprocArgv0 is argv[0] for a hold served inside DSH Desktop's own process (no child process,
-// no --profile sdk, no --patch files).
 //go:embed passthrough.mjs
-var passthroughSource []byte
+var pluginSource string
+
+var passthroughSource = passthrough.Extension(pluginSource)
 
 const (
+	// A hold inside DSH Desktop has no sdk child process or patch files.
 	InprocArgv0          = "@dsh-desktop"
 	SystemFile           = "system.md"
 	PassthroughFile      = "dsh-fs.mjs"

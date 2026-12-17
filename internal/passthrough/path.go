@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -54,7 +53,7 @@ func Shadow(session, p string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	dir := filepath.Join(os.TempDir(), "ir-shadow", Hash([]byte(session)), Hash([]byte(canon)))
+	dir := filepath.Join(sessionDir(session), Hash([]byte(canon)))
 	return filepath.Join(dir, filepath.FromSlash(canon)), true
 }
 

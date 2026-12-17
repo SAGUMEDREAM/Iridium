@@ -53,6 +53,10 @@ import fs from "node:fs";
 const input = fs.readFileSync(0, "utf8");
 fs.appendFileSync(` + strconv.Quote(logPath) + `, input + "\n");
 const req = JSON.parse(input);
+if (process.argv[2] === "_code" && req.code === "picture") {
+  process.stdout.write(JSON.stringify({ content: [{type:"text", text:"done"}, {type:"image", mimeType:"image/png", data:"YQ=="}] }));
+  process.exit(0);
+}
 if (req.op === "prepare") {
   if (req.path.includes("conflict")) {
     process.stderr.write("remote changed\n");
@@ -84,7 +88,32 @@ import assert from "node:assert/strict";
 import plugin from ` + strconv.Quote(modPath) + `;
 
 const hooks = {};
-plugin.apply({ on(ev, fn) { hooks[ev] = fn; } });
+let tool, mode = "workspace-write";
+const services = {
+  sandboxPolicy: { resolve() { return { mode }; } },
+  attachments: { async saveImage({ data, mediaType }) {
+    assert.equal(data.toString(), "a");
+    return { attachmentId: "test", mediaType };
+  } },
+};
+plugin.apply({
+  on(ev, fn) { hooks[ev] = fn; }, get(name) { return services[name]; },
+  tools: { register(t) { tool = t; } },
+});
+assert.equal(tool.name, "ir_code");
+const exec = { name: tool.name, signal: new AbortController().signal, agent: { session: { header: {} } } };
+const decide = (kind = "allow") => hooks["tools/pre-execute"](exec, async () => ({ kind }));
+assert.equal((await decide()).kind, "ask");
+mode = "read-only";
+assert.equal((await decide()).kind, "deny");
+mode = "danger-full-access";
+assert.equal((await decide("deny")).kind, "deny");
+assert.equal((await decide()).kind, "allow");
+const value = await tool.execute({ code: "picture" }, exec);
+assert.deepEqual(tool.output.render({}, value), [
+  { type: "text", text: "done" },
+  { type: "image", attachment: { attachmentId: "test", mediaType: "image/png" } },
+]);
 
 // 1. tools/pre-execute blocks grep/glob/bash/apply_patch on /@ir/..., allows git commit prose
 const pre = (name, args) => hooks["tools/pre-execute"]({ name, arguments: args }, () => Promise.resolve({ kind: "allow" }));

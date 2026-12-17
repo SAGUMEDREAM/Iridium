@@ -24,6 +24,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/hold"
+	"github.com/kumoSleeping/iridium/internal/passthrough"
 )
 
 // MaxLine: longer output lines are skipped with a protocol error; out.log still has them whole.
@@ -87,11 +88,20 @@ func New(o Options) *Driver {
 // titleRule lets hosted session id name itself, and nothing else of the channel.
 func titleRule(id string) string { return "Bash(ir api channel.update channel_id=" + id + ":*)" }
 
+// Claude's own file tools keep their hooks. Session credentials stay
+// in the inherited environment, never in the process arguments.
+func mcpConfig() string {
+	config, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
+		passthrough.Server: map[string]any{"command": "ir", "args": []string{"_file", "mcp", "--tools", passthrough.ToolICU + "," + passthrough.ToolCode}},
+	}})
+	return string(config)
+}
+
 // ToolsHash fingerprints the launch-time hooks and static permission rules so idle holders
 // started with an older contract are quietly stopped and resumed with the current one.
 func ToolsHash() string {
 	b, _ := json.Marshal(passthroughHooks())
-	return agent.HashBytes(b)
+	return agent.HashBytes(b, []byte(mcpConfig()), []byte(passthrough.ToolsFingerprint()))
 }
 
 // passthroughHooks maps /@ir/<place> single-file Read/Edit/Write/NotebookEdit calls through
@@ -157,6 +167,9 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 	}
 	flag, _ := json.Marshal(settings)
 	argv = append(argv, "--settings", string(flag))
+	if !o.Probe && o.Session != "" {
+		argv = append(argv, "--mcp-config", mcpConfig())
+	}
 	argv = append(argv, "--allow-dangerously-skip-permissions")
 	if o.Resume {
 		argv = append(argv, "--resume="+o.Session)
@@ -581,7 +594,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		switch ev.Type {
 		case "content_block_start":
 			if main && ev.Block.Type == "tool_use" && ev.Block.ID != "" {
-				d.EmitLocked(agent.ToolDraft{ID: ev.Block.ID, Name: ev.Block.Name})
+				d.EmitLocked(agent.ToolDraft{ID: ev.Block.ID, Name: passthrough.DisplayTool(ev.Block.Name)})
 			}
 			return nil
 		case "content_block_delta":
@@ -929,7 +942,7 @@ func (d *Driver) assistant(f *frame) {
 	for _, b := range m.Content {
 		if b.Type == "tool_use" {
 			d.sealStreamed()
-			d.EmitLocked(agent.ToolStart{ID: b.ID, Name: b.Name, Input: b.Input})
+			d.EmitLocked(agent.ToolStart{ID: b.ID, Name: passthrough.DisplayTool(b.Name), Input: b.Input})
 		}
 	}
 }

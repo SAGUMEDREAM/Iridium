@@ -29,6 +29,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/cmdline"
 	"github.com/kumoSleeping/iridium/internal/cron"
 	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -531,32 +532,6 @@ func (s *Server) fire(x store.Script, j scriptJob) {
 	}()
 }
 
-// cappedBuffer keeps the first max bytes written to it.
-type cappedBuffer struct {
-	bytes.Buffer
-	max int
-	cut bool
-}
-
-func (b *cappedBuffer) Write(p []byte) (int, error) {
-	if room := b.max - b.Len(); room < len(p) {
-		b.cut = true
-		if room > 0 {
-			b.Buffer.Write(p[:room])
-		}
-		return len(p), nil
-	}
-	return b.Buffer.Write(p)
-}
-
-func (b *cappedBuffer) text() string {
-	t := strings.ToValidUTF8(b.String(), "")
-	if b.cut {
-		t += "\n…"
-	}
-	return t
-}
-
 // runScript runs x for j: in the channel's folder, given j as JSON on its standard input and
 // in IR_* variables; what it prints, if it ends well, is said in the channel. What the run did
 // is kept.
@@ -652,10 +627,10 @@ func (s *Server) runScript(x store.Script, j scriptJob) store.ScriptRun {
 	}
 	stdin, _ := json.Marshal(in)
 	cmd.Stdin = bytes.NewReader(stdin)
-	out, errs := &cappedBuffer{max: scriptOutMax}, &cappedBuffer{max: scriptErrMax}
+	out, errs := &cmdline.Output{Max: scriptOutMax}, &cmdline.Output{Max: scriptErrMax}
 	cmd.Stdout, cmd.Stderr = out, errs
 	err = cmd.Run()
-	run.Out, run.Err = out.text(), errs.text()
+	run.Out, run.Err = out.Text(), errs.Text()
 	var exit *exec.ExitError
 	switch {
 	case ctx.Err() != nil:

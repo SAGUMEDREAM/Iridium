@@ -3,14 +3,14 @@
 // desktop app's (appwin/detail.tsx, its own words table), so the app's window draws the same card
 // without the page's dictionaries.
 import { Menu } from "@base-ui/react/menu";
-import { ArrowUp, Check, ChevronDown, ClipboardList, FilePen, Globe, LoaderCircle, MessageCircleQuestionMark, PenLine, ShieldQuestion } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, ClipboardList, CodeXml, Monitor, FilePen, Globe, LoaderCircle, MessageCircleQuestionMark, PenLine, ShieldQuestion } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { Ask } from "../api/types.gen";
 import { CardDetails, CardHead, SecondKey } from "../card";
 import type { Key } from "../i18n/zh";
 import { useOver } from "../keepover";
 import { cn, TerminalIcon, tilde, Tip, MenuPortal, MENU_ITEM } from "../ui";
-import { argOf, inputOf, kindOf } from "./fold";
+import { argOf, inputOf, kindOf, toolLabel } from "./fold";
 
 /** The words of an ask's card, by the page's keys. */
 export type AskSay = (key: Extract<Key, `ask.${string}`>, vars?: Record<string, string | number>) => string;
@@ -21,11 +21,15 @@ type Q = { question: string; header?: string; options: { label: string; descript
 export type Reply = { option?: string; choices?: string[]; words?: string[]; message?: string };
 
 const ICON: Record<string, ReactNode> = {
+  code: <CodeXml size={16} />,
+  computer: <Monitor size={16} />,
   command: <TerminalIcon size={16} />,
   edit: <FilePen size={16} />,
   web: <Globe size={16} />,
 };
 export const ICON_SMALL: Record<string, ReactNode> = {
+  code: <CodeXml size={14} />,
+  computer: <Monitor size={14} />,
   command: <TerminalIcon size={14} />,
   edit: <FilePen size={14} />,
   web: <Globe size={14} />,
@@ -48,14 +52,21 @@ export function Decide({ a, cwd, busy, wait, send, say: t, opened, plan: drawPla
   const plan = a.kind === "plan" ? String(inputOf(input).plan ?? "") : "";
   const { arg } = plan ? { arg: plan.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "") ?? "" } : argOf({ name: a.tool, input }, cwd);
   const icon = a.kind === "plan" ? <ClipboardList size={16} /> : (ICON[kindOf(a.tool)] ?? <ShieldQuestion size={16} />);
-  const details = a.kind === "plan" ? null : JSON.stringify(a.input ?? {}, null, 2);
+  const details = (() => {
+    if (a.kind === "plan") return null;
+    if (kindOf(a.tool) === "code") {
+      const { code, ...options } = inputOf(input);
+      if (typeof code === "string") return Object.keys(options).length ? code + "\n\n" + JSON.stringify(options, null, 2) : code;
+    }
+    return JSON.stringify(a.input ?? {}, null, 2);
+  })();
   const isPlan = a.kind === "plan";
   return (
     <>
       <CardHead
         icon={icon}
         title={titleOf(a, t)}
-        tag={a.kind === "permission" ? a.tool : undefined}
+        tag={a.kind === "permission" ? toolLabel(a.tool) : undefined}
         summary={arg || a.description || a.tool}
         mono={a.kind === "permission"}
         open={open}

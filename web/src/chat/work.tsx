@@ -7,7 +7,7 @@
 // card (input, output, diff) from that row. Which lines are open is kept in this browser.
 import { flushSync } from "react-dom";
 import { Popover } from "@base-ui/react/popover";
-import { ChevronRight, FoldVertical, Image as ImageIcon, Plug } from "lucide-react";
+import { ChevronRight, FoldVertical, Plug } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type MouseEvent, type ReactNode, type RefObject } from "react";
 import type { Block, SessionState } from "../api/types.gen";
 import { ApiError } from "../api/client";
@@ -25,9 +25,9 @@ import type { AwayPlace } from "./awayof";
 import type { Did, Work } from "./channel/lib";
 import { rememberedWorkRows, rememberWorkRows } from "./channel/rowheights";
 import { cmdOfCall, isShell, type Cmd } from "./cmd";
-import { bgLaunch, diffSum, foldLine, isImageRead, kindOf, runCmds, toolLabel, type Step } from "./fold";
+import { bgLaunch, diffSum, foldLine, hasScript, isImageRead, kindOf, runCmds, toolLabel, type Step } from "./fold";
 import { StopKey } from "./live";
-import { Pictures } from "./pictures";
+import { Pictures, PictureToggle } from "./pictures";
 import { DiffStat, KindIcon, lasted, overIt, overRow, ROW, STEP_POP, STEP_POP_MAX, StepCard, StepLine, ThinkingLine, tok, took, tookOf, type Over } from "./said";
 export { overRow, STEP_POP, type Over };
 import { allStepsOf, readSteps, spanBlocks, spanBrief, spanSub, spanWhole, stepsOf } from "./spans";
@@ -268,6 +268,8 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
   // One step done: the step itself on the line, pressed its card; nothing to fold (kumo, 2026-11-25).
   // Running too: its first step is taken for its only one till a second comes, then its sorts' icons (kumo, 2026-11-25).
   const one = !thinksOn && !pending && all?.length === 1 && (!work || steps <= 1) ? all[0] : undefined;
+  const oneWithImages = opens && one && hasScript(one.name) && one.result?.images?.length ? one : undefined;
+  const [previewAt, setPreviewAt] = useState<string | null>(null);
   // A press anywhere outside the open card puts it away; when that press lands on the button that
   // owns the open card (single-step or list row), remember its key so the click that follows (on
   // mouse or touch) does not open it again. Handled in document capture phase so it runs before
@@ -511,8 +513,10 @@ export function WorkLine({ channel, n, session, work, did, span, may, esc, writi
         {/* How long it has been at it, a second at a time (kumo, 2026-11-25); thinking, how long
             it has thought (otae-c, 2026-12-07). */}
         {running && (thinking && !steps ? <Elapsed key="think" since={thinking} /> : !!steps && !!work?.at && <Elapsed since={work.at} />)}
+        {oneWithImages && <PictureToggle step={oneWithImages} shown={previewAt === oneWithImages.at} toggle={() => setPreviewAt((at) => at === oneWithImages.at ? null : oneWithImages.at)} />}
         {running && may && can.stop && <StopKey session={session} esc={esc} />}
       </div>
+      {oneWithImages && previewAt === oneWithImages.at && <Pictures session={session} s={oneWithImages} />}
       {opens && <StepList reveal={reveal} session={session} cwd={cwd} steps={all} live={thinksOn ? (work?.thought ?? "") : undefined} held={heldLast} only={only} open={open} reserve={!whole && !unread ? Math.max(work?.steps ?? 0, rememberedRows ?? 0) : 0} card={card} setCard={setCard} stepKey={stepKey} warm={load} shut={() => toggle()} />}
     </div>
   );
@@ -877,9 +881,7 @@ function WorkStep({ step, session, cwd, button, show, toggle }: { show: boolean;
     <>
       <div className="flex min-w-0 items-center">
         {row}
-        <button type="button" aria-expanded={show} aria-label={t(show ? "msg.hidePictures" : "msg.showPictures")} onClick={toggle} className="g-press grid size-7 shrink-0 place-items-center rounded-sm text-ink-3 hover:g-picked focus-visible:g-picked pointer-coarse:size-9">
-          <ImageIcon size={14} aria-hidden />
-        </button>
+        <PictureToggle step={step} shown={show} toggle={toggle} />
       </div>
       {show && <div data-step-pictures=""><Pictures session={session} s={step} /></div>}
     </>

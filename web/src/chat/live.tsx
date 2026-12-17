@@ -11,7 +11,7 @@ import { cn, IconKey } from "../ui";
 import { cmdOfCall, isShell } from "./cmd";
 import { toldOf } from "./dispatch";
 import { Sent } from "./dispatched";
-import { argOf, kindOfCall } from "./fold";
+import { argOf, kindOfCall, toolLabel } from "./fold";
 import { partialInput, tail } from "./partial";
 import { KindIcon } from "./said";
 
@@ -26,7 +26,7 @@ export function ToolDraft({ name, input, plain }: { name: string; input: string;
     <div className={cn(!plain && "g-fade", "flex h-7 min-w-0 items-center gap-2 text-sm")} aria-live="off">
       <KindIcon kind={kindOfCall(call)} cmd={cmdOfCall(call)} shell={isShell(name)} />
       {/* A shell's name only till its command comes. */}
-      {!(isShell(name) && a.arg) && <span className="shine shrink-0">{name}</span>}
+      {!(isShell(name) && a.arg) && <span className="shine shrink-0">{toolLabel(name)}</span>}
       {a.arg ? (
         <span className={cn("min-w-0 truncate text-ink-3", a.code ? "font-mono text-xs" : "text-xs")}>{tail(a.arg)}</span>
       ) : (

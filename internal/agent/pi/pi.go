@@ -20,13 +20,16 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/hold"
+	"github.com/kumoSleeping/iridium/internal/passthrough"
 )
 
 //go:embed approval.ts
 var approvalSource []byte
 
 //go:embed passthrough.ts
-var passthroughSource []byte
+var pluginSource string
+
+var passthroughSource = passthrough.Extension(pluginSource)
 
 // ExtensionFile is the approval extension's name, written beside the session's system prompt.
 const ExtensionFile = "iridium-approval.ts"

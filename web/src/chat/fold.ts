@@ -67,7 +67,7 @@ export function folded(blocks: Block[], atWork = true): Shown[] {
 export const startsAgent = (t: { name?: string; input?: string }): boolean => STARTS.has((t.name ?? "").toLowerCase()) || opensSession(t);
 const STARTS = new Set(["agent", "task", "workflow", "spawn_agent"]);
 
-export type Kind = "read" | "image" | "search" | "web" | "edit" | "command" | "agent" | "todo" | "ask" | "mcp" | "other" | "thinking";
+export type Kind = "code" | "computer" | "read" | "image" | "search" | "web" | "edit" | "command" | "agent" | "todo" | "ask" | "mcp" | "other" | "thinking";
 
 const NAMES: Record<string, Kind> = {
   read: "read",
@@ -105,17 +105,30 @@ const NAMES: Record<string, Kind> = {
   exitplanmode: "ask",
 };
 
-/** Codex Apps tool calls use both connector.tool and connector__tool.
+/** Approvals can still carry the provider prefix. Keep the original name for dispatch and filtering. */
+export function kindOf(name = ""): Kind {
+  const key = name.toLowerCase();
+  if (key === "ir_code" || key === "mcp__ir__ir_code" || key === "mcp_ir_ir_code") return "code";
+  if (key === "icu" || key === "mcp__ir__icu" || key === "mcp_ir_icu") return "computer";
+  return key.startsWith("mcp__") ? "mcp" : (NAMES[key] ?? "other");
+}
+
+/** Short display labels for ir_code/icu and Codex Apps (connector.tool / connector__tool).
  * Keep the original name for grouping, lookup and tool details. */
 export function toolLabel(name = ""): string {
+  const kind = kindOf(name);
+  if (kind === "code") return "ir cm";
+  if (kind === "computer") return "icu";
   const call = /^mcp__codex_apps__(.+?)(?:\.|__)(.+)$/.exec(name);
   if (!call) return name;
   const app = call[1] === "github" ? "GitHub" : call[1]!.replaceAll("_", " ");
   return `${app} ${call[2]}`;
 }
 
-/** A call's kind by its name; an MCP server's tools are mcp. */
-export const kindOf = (name = ""): Kind => (name.startsWith("mcp__") ? "mcp" : (NAMES[name.toLowerCase()] ?? "other"));
+export function hasScript(name?: string): boolean {
+  const k = kindOf(name);
+  return k === "code" || k === "computer";
+}
 
 /** Whether a call reads a picture: a picture-reading tool by name, or a read call whose path is a
  *  picture (or whose result gave pictures). */
@@ -255,6 +268,12 @@ export function argOf(t: { name?: string; input?: string }, cwd?: string): { arg
   const i = inputOf(t.input);
   const str = (...ks: string[]) => ks.map((k) => i[k]).find((v): v is string => typeof v === "string" && v !== "");
   const name = (t.name ?? "").toLowerCase();
+  if (kindOf(name) === "code") {
+    const source = str("code") ?? "";
+    const first = source.split("\n").map((line) => line.trim()).find((line) => line && !line.startsWith("// @options:") && !line.startsWith("```"));
+    return { arg: first ?? "", code: true };
+  }
+  if (kindOf(name) === "computer") return { arg: [str("computer"), str("script")?.split("\n")[0]].filter(Boolean).join(" · "), code: true };
   const file = str("file_path", "notebook_path", "path");
   if (kindOf(t.name) === "edit") {
     const files = file ? [file] : Array.isArray(i.changes) ? i.changes.flatMap((c: { path?: unknown }) => (typeof c?.path === "string" ? [c.path] : [])) : [];

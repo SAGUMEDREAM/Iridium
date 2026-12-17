@@ -39,7 +39,7 @@ func TestOpenMountsMCPOnlyAndKeepsFSDisabled(t *testing.T) {
 		t.Fatalf("unexpected mcpServer: %+v", srv)
 	}
 	args := srv["args"].([]any)
-	if len(args) != 2 || args[0] != "_file" || args[1] != "mcp" {
+	if len(args) != 3 || args[0] != "_file" || args[1] != "mcp" || args[2] != "--workspace" {
 		t.Fatalf("unexpected mcpServer args: %+v", args)
 	}
 	envMap := map[string]string{}

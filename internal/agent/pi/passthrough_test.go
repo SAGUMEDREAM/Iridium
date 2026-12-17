@@ -31,6 +31,10 @@ import fs from "node:fs";
 const input = fs.readFileSync(0, "utf8");
 fs.appendFileSync(` + "`" + logPath + "`" + `, input + "\n");
 const req = JSON.parse(input);
+if (process.argv[2] === "_code" && req.code === "picture") {
+  process.stdout.write(JSON.stringify({ content: [{type:"text", text:"done"}, {type:"image", mimeType:"image/png", data:"YQ=="}] }));
+  process.exit(0);
+}
 if (req.op === "prepare") {
   if (req.path.includes("conflict")) {
     process.stderr.write("file changed remotely\n");
@@ -63,7 +67,11 @@ import assert from "node:assert/strict";
 import ext from ` + strconv.Quote(extPath) + `;
 
 const handlers = {};
-ext({ on(ev, fn) { handlers[ev] = fn; } });
+let tool;
+ext({ on(ev, fn) { handlers[ev] = fn; }, registerTool(t) { tool = t; } });
+assert.equal(tool.name, "ir_code");
+const reply = await tool.execute("id", { code: "picture" }, new AbortController().signal, undefined, { cwd: process.cwd() });
+assert.deepEqual(reply.content, [{ type: "text", text: "done" }, { type: "image", mimeType: "image/png", data: "YQ==" }]);
 
 // 1. Read virtual path rewrites input.path and restores shadow in result
 const readEv = { toolCallId: "c1", toolName: "read", input: { path: "/@ir/host@Kumo-2/home/a.go" } };

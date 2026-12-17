@@ -23,9 +23,9 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
-
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/passthrough"
 )
 
 const (
@@ -794,7 +794,7 @@ func lineBlocks(off int64, raw []byte, max int, sources Sources, speechOnly bool
 				}
 			case "tool_use":
 				text, n := formatToolInput(i.Input, max)
-				add(api.Block{Kind: api.BlockKindTool, ID: i.ID, Name: i.Name, Input: text, Length: n})
+				add(api.Block{Kind: api.BlockKindTool, ID: i.ID, Name: passthrough.DisplayTool(i.Name), Input: text, Length: n})
 			}
 		}
 	case "system":

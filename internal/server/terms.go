@@ -497,6 +497,13 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 		s.runPlain(w, r, computer, req)
 		return
 	}
+	// Connected computers can send stdout and stderr separately.
+	// On this host keep termOpen's binding to the calling turn: an
+	// ir inside the command must have the same session and login.
+	if computer != "" && r.URL.Query().Get("pipes") == "1" && req.Line != "" {
+		s.runPlain(w, r, computer, req)
+		return
+	}
 	ctx, cancel := agentCtx(r)
 	t, err := s.termOpen(ctx, c, computer, req.Line, req.Cwd, term.AgentCols, term.AgentRows, req.Pin)
 	cancel()
@@ -1116,7 +1123,9 @@ func (s *Server) runPlain(w http.ResponseWriter, r *http.Request, computer strin
 		return
 	}
 	out := api.TermScreen{}
+	pipes := r.URL.Query().Get("pipes") == "1"
 	var text strings.Builder
+	stdout, stderr := cmdline.Output{Max: term.Whole}, cmdline.Output{Max: term.Whole}
 	for {
 		ev, err := run.Next(ctx)
 		if err != nil && ctx.Err() == nil {
@@ -1135,7 +1144,14 @@ func (s *Server) runPlain(w http.ResponseWriter, r *http.Request, computer strin
 			out.Error = "it had not ended after " + roughly(total) + ": it was stopped (no terminal opens at that computer to leave it running in)"
 			break
 		}
-		text.WriteString(ev.Data)
+		switch {
+		case !pipes:
+			text.WriteString(ev.Data)
+		case ev.Err:
+			stderr.Write([]byte(ev.Data))
+		default:
+			stdout.Write([]byte(ev.Data))
+		}
 		if ev.Gone {
 			out.Error = "the computer's connection ended: the command line was stopped"
 			break
@@ -1148,10 +1164,14 @@ func (s *Server) runPlain(w http.ResponseWriter, r *http.Request, computer strin
 			break
 		}
 	}
-	out.Text = strings.TrimRight(text.String(), "\r\n")
-	if len(out.Text) > term.Whole {
-		// No terminal keeps it to read again: its start and end.
-		out.Text = term.TextBytes(strings.Split(out.Text, "\n"), 0, term.Whole, "")
+	if pipes {
+		out.Text, out.Stderr = stdout.Text(), stderr.Text()
+	} else {
+		out.Text = strings.TrimRight(text.String(), "\r\n")
+		if len(out.Text) > term.Whole {
+			// No terminal keeps it to read again: its start and end.
+			out.Text = term.TextBytes(strings.Split(out.Text, "\n"), 0, term.Whole, "")
+		}
 	}
 	reply(w, http.StatusOK, out)
 }

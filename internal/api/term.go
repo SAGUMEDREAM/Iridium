@@ -76,6 +76,7 @@ type TermScreen struct {
 	Term    string `json:"term,omitempty"`
 	Started int64  `json:"started,omitempty"`
 	Text    string `json:"text"`
+	Stderr  string `json:"stderr,omitempty"` // terms/run?pipes=1, when the executor reports separate streams
 	Running bool   `json:"running,omitempty"`
 	Open    int    `json:"open,omitempty"`
 	Exit    *int   `json:"exit,omitempty"`

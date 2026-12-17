@@ -5,12 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 )
 
-// Server is the internal stdio tool provider key used by drivers without native file hooks.
-// Driver and transcript intake strip its host prefix via ServerTool / CanonicalTool so UI and
-// records always see plain read, edit, write, and icu.
+// Server names the internal stdio tool provider.
 const Server = "ir"
 
 // ToolICU is the MCP tool name for visual computer use backed by computer-side ir-cu.
@@ -18,10 +17,11 @@ const ToolICU = "icu"
 
 // ToolsFingerprint identifies the MCP tool contract exposed by Serve for driver ToolsHash checks.
 func ToolsFingerprint() string {
-	return "read,edit,write,icu-v1"
+	b, _ := json.Marshal([][]object{tools(false), tools(true)})
+	return Hash(b)
 }
 
-// ServerTool maps an internal passthrough server+tool pair back to canonical "read", "edit", "write", or "icu".
+// ServerTool maps an internal passthrough server+tool pair back to its tool name.
 func ServerTool(server, tool string) (string, bool) {
 	if server == Server && isMCPTool(tool) {
 		return tool, true
@@ -30,7 +30,7 @@ func ServerTool(server, tool string) (string, bool) {
 }
 
 // CanonicalTool strips a host-prefixed internal passthrough tool name (mcp__ir__* or mcp_ir_*)
-// back to canonical "read", "edit", "write", or "icu".
+// back to its tool name.
 func CanonicalTool(name string) (string, bool) {
 	for _, pre := range []string{"mcp__" + Server + "__", "mcp_" + Server + "_"} {
 		if tool, ok := strings.CutPrefix(name, pre); ok && isMCPTool(tool) {
@@ -40,51 +40,69 @@ func CanonicalTool(name string) (string, bool) {
 	return "", false
 }
 
+// DisplayTool preserves names from other servers and built-in tools.
+func DisplayTool(name string) string {
+	if n, ok := CanonicalTool(name); ok {
+		return n
+	}
+	return name
+}
+
 func isFileOp(tool string) bool {
 	return tool == "read" || tool == "edit" || tool == "write"
 }
 
 func isMCPTool(tool string) bool {
-	return isFileOp(tool) || tool == ToolICU
+	return isFileOp(tool) || tool == ToolICU || tool == ToolCode
 }
 
 type object = map[string]any
 
-func tools() []object {
+func tools(workspace bool) []object {
+	path := "/@ir/<computer>@<node>/<path>"
+	read := "Read a remote text or image file."
+	edit := "Replace exact text in a remote file read earlier."
+	write := "Create or overwrite a remote file. Read existing files first."
+	if workspace {
+		path = "Local path or " + path
+		read = "Read text or an image."
+		edit = "Replace exact text, including after shell writes. Only remote files need a prior read."
+		write = "Create or replace a file. Only existing remote files need a prior read."
+	}
 	field := func(kind string) object { return object{"type": kind} }
 	fileSpec := func(name, description string, props object, required ...string) object {
-		props["file_path"] = object{"type": "string", "description": "/@ir/<computer>@<node>/<path> (works for both personal computers and linked node hosts host@<node>)"}
+		props["file_path"] = object{"type": "string", "description": path}
 		return object{"name": name, "description": description, "inputSchema": object{
 			"type": "object", "additionalProperties": false, "properties": props, "required": append([]string{"file_path"}, required...),
 		}}
 	}
 	icuSpec := object{
 		"name":        ToolICU,
-		"description": "Visual computer use via ir-cu on a connected computer (6 color zones A-F; click directly when clear, zoom A..F only when dense). Accepts one command or a multi-line script and returns both summary text and the marked screenshot.",
+		"description": "Visual computer use via ir-cu on a connected computer (zones A-F; zoom A..F only when dense). Runs one command or multi-line script and returns summary text + marked screenshot.",
 		"inputSchema": object{
 			"type":                 "object",
 			"additionalProperties": false,
 			"properties": object{
-				"computer": object{"type": "string", "description": "Target computer (<computer>@<node>, e.g. kumodeMac@Kumo-2)"},
-				"script":   object{"type": "string", "description": "Single ir-cu command or multi-line script (status, windows, shot, zoom A..F, click, hover, drag, scroll, type, key, wait, sleep, display)"},
-				"session":  object{"type": "string", "description": "Optional ir-cu session name (default \"default\")"},
-				"no_zones": object{"type": "boolean", "description": "Disable 6-zone A-F grid and use flat numeric marks 1..N"},
-				"force":    object{"type": "boolean", "description": "Bypass pre-action cross-app / mouse-takeover guard"},
+				"computer": object{"type": "string", "description": "Target computer (<computer>@<node>)"},
+				"script":   object{"type": "string", "description": "ir-cu command or multi-line script (status, windows, shot, zoom, click, hover, drag, scroll, type, key, wait, sleep, display)"},
+				"session":  object{"type": "string", "description": "ir-cu session name (default \"default\")"},
+				"no_zones": object{"type": "boolean", "description": "Use flat numeric marks 1..N instead of A-F zones"},
+				"force":    object{"type": "boolean", "description": "Bypass cross-app / mouse-takeover guard"},
 			},
 			"required": []string{"computer", "script"},
 		},
 	}
 	return []object{
 		fileSpec("read",
-			"Read a remote text or image file (1-based line offset and line limit optional).",
+			read+" Optional 1-based line offset and line limit.",
 			object{"offset": field("integer"), "limit": field("integer")}),
 		fileSpec("edit",
-			"Replace exact old_string with new_string in a remote file read earlier (must match uniquely unless replace_all is true).",
+			edit+" old_string must be unique unless replace_all is true.",
 			object{"old_string": field("string"), "new_string": field("string"), "replace_all": field("boolean")}, "old_string", "new_string"),
 		fileSpec("write",
-			"Create or overwrite a remote file (read existing files first; parent directories are created).",
+			write+" Creates parent directories.",
 			object{"content": field("string")}, "content"),
-		icuSpec,
+		icuSpec, codeSpec(),
 	}
 }
 
@@ -98,8 +116,19 @@ type rpcRequest struct {
 	} `json:"params"`
 }
 
-// Serve is the stdio adapter shared by drivers without native file hooks.
-func Serve(in io.Reader, out io.Writer, run func(Request) (Result, error)) error {
+type MCP struct {
+	Workspace bool
+	Only      []string
+}
+
+// Serve runs a stdio MCP server. A driver with native file hooks requests
+// a subset. Enforce the same allowlist on discovery and dispatch.
+func (m MCP) Serve(in io.Reader, out io.Writer, run func(Request) (Result, error)) error {
+	only := m.Only
+	catalog := tools(m.Workspace)
+	if len(only) != 0 {
+		catalog = slices.DeleteFunc(catalog, func(t object) bool { return !slices.Contains(only, t["name"].(string)) })
+	}
 	sc := bufio.NewScanner(in)
 	sc.Buffer(nil, 8<<20)
 	send := json.NewEncoder(out)
@@ -121,22 +150,10 @@ func Serve(in io.Reader, out io.Writer, run func(Request) (Result, error)) error
 		case "ping":
 			reply["result"] = object{}
 		case "tools/list":
-			reply["result"] = object{"tools": tools()}
+			reply["result"] = object{"tools": catalog}
 		case "tools/call":
-			res, err := call(req, run)
-			var content []object
-			if err != nil {
-				content = []object{{"type": "text", "text": err.Error()}}
-			} else {
-				if res.Text != "" || res.Image == "" {
-					content = append(content, object{"type": "text", "text": res.Text})
-				}
-				if res.Image != "" {
-					_, data, _ := strings.Cut(res.Image, ",")
-					content = append(content, object{"type": "image", "mimeType": res.MIME, "data": data})
-				}
-			}
-			reply["result"] = object{"content": content, "isError": err != nil}
+			res, err := call(req, run, only)
+			reply["result"] = ToolResponse(res, err)
 		default:
 			reply["error"] = object{"code": -32601, "message": "method not found"}
 		}
@@ -147,7 +164,25 @@ func Serve(in io.Reader, out io.Writer, run func(Request) (Result, error)) error
 	return sc.Err()
 }
 
+func ToolResponse(res Result, err error) object {
+	content := res.Content
+	if content == nil && err == nil {
+		if res.Text != "" || res.Image == "" {
+			content = append(content, TextBlock(res.Text))
+		}
+		if res.Image != "" {
+			_, data, _ := strings.Cut(res.Image, ",")
+			content = append(content, Block{Type: "image", MIME: res.MIME, Data: data})
+		}
+	}
+	if err != nil {
+		content = append(content, TextBlock(err.Error()))
+	}
+	return object{"content": content, "isError": err != nil}
+}
+
 type mcpArgs struct {
+	CodeArgs
 	FilePath string  `json:"file_path"`
 	Content  *string `json:"content,omitempty"`
 	Old      string  `json:"old_string,omitempty"`
@@ -162,8 +197,8 @@ type mcpArgs struct {
 	Force    bool    `json:"force,omitempty"`
 }
 
-func call(req rpcRequest, run func(Request) (Result, error)) (Result, error) {
-	if !isMCPTool(req.Params.Name) {
+func call(req rpcRequest, run func(Request) (Result, error), only []string) (Result, error) {
+	if !isMCPTool(req.Params.Name) || len(only) > 0 && !slices.Contains(only, req.Params.Name) {
 		return Result{}, errors.New("unknown tool")
 	}
 	var a mcpArgs
@@ -171,6 +206,7 @@ func call(req rpcRequest, run func(Request) (Result, error)) (Result, error) {
 		return Result{}, err
 	}
 	return run(Request{
+		CodeArgs: a.CodeArgs,
 		Op:       req.Params.Name,
 		Path:     a.FilePath,
 		Text:     a.Content,

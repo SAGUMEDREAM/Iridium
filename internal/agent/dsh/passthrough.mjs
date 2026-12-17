@@ -2,8 +2,6 @@
 // (read, edit, write, read_image, str_replace_editor) through `ir _file`, and rejects
 // /@ir/... misuse in bash/pwsh/grep/glob/apply_patch.
 
-import { spawn } from "node:child_process";
-
 const PREFIX = "/@ir/";
 const UNSUPPORTED = "Only single-file reads, edits and writes support /@ir/. Use ir sh <place> -- ... for commands, searches and listings.";
 const NON_FILE_PATH_TOOLS = new Set(["grep", "glob"]);
@@ -43,31 +41,6 @@ function shellUsesVirtualPath(cmd) {
     }
   }
   return false;
-}
-
-function callIrFile(req, signal) {
-  return new Promise((resolve, reject) => {
-    const child = spawn("ir", ["_file"], { stdio: ["pipe", "pipe", "pipe"], signal });
-    let out = "";
-    let err = "";
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (d) => { out += d; });
-    child.stderr.on("data", (d) => { err += d; });
-    child.on("error", (e) => reject(e));
-    child.on("close", (code) => {
-      if (code !== 0) {
-        reject(new Error(err.trim() || `ir _file exited with status ${code}`));
-        return;
-      }
-      try {
-        resolve(out.trim() ? JSON.parse(out) : {});
-      } catch (e) {
-        reject(new Error(`invalid ir _file response: ${e}`));
-      }
-    });
-    child.stdin.end(JSON.stringify(req));
-  });
 }
 
 function fileToolSpec(name, args) {
@@ -113,8 +86,52 @@ function restoreResult(result, shadow, origPath) {
 
 export const name = "iridium-fs";
 
+export const inject = ["tools"];
+
 export function apply(ctx) {
+  ctx.tools.register({
+    name: irCode.name,
+    description: irCode.description,
+    parameters: irCode.inputSchema,
+    output: {
+      schema: { type: "array", items: { type: "object" } },
+      render: (_args, blocks) => blocks,
+    },
+    async execute(args, exec) {
+      const blocks = await callIrCode(args, exec.signal, exec.agent?.session.header.cwd);
+      const result = [];
+      for (const block of blocks) {
+        if (block.type !== "image") {
+          result.push(block);
+          continue;
+        }
+        // dsh carries a durable attachment reference, including in PTC results.
+        const store = ctx.get("attachments");
+        if (!store) throw new Error("ir_code needs the dsh attachment service to return images");
+        const attachment = await store.saveImage({
+          data: Buffer.from(block.data, "base64"), mediaType: block.mimeType,
+        });
+        result.push({ type: "image", attachment });
+      }
+      return result;
+    },
+  });
+
   ctx.on("tools/pre-execute", async (exec, next) => {
+    if (exec.name === irCode.name) {
+      const decision = await next();
+      if (decision.kind !== "allow") return decision;
+      const session = exec.agent?.session;
+      const policy = ctx.get("sandboxPolicy")?.resolve({ session });
+      if (!session || policy?.mode === "read-only" || ctx.get("planMode")?.selectedActive(session)) {
+        return { kind: "deny", reason: "ir_code can modify files and run commands" };
+      }
+      // This program runs outside dsh's constrained filesystem backend.
+      if (policy?.mode !== "danger-full-access") {
+        return { kind: "ask", reason: "Run this Iridium script outside the dsh workspace sandbox" };
+      }
+      return decision;
+    }
     const args = exec?.arguments;
     if (NON_FILE_PATH_TOOLS.has(exec?.name)) {
       const p = args?.path ?? args?.file_path;
@@ -181,4 +198,4 @@ export function apply(ctx) {
   });
 }
 
-export default { name, apply };
+export default { name, inject, apply };

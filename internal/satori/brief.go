@@ -232,6 +232,12 @@ func briefInput(name, raw string) string {
 	}
 	copyStr(240, "file_path", "notebook_path", "path")
 	copyStr(400, "command", "cmd")
+	switch name {
+	case "ir_code":
+		copyStr(400, "code")
+	case "icu":
+		copyStr(240, "computer", "script")
+	}
 	if in["run_in_background"] == true {
 		out["run_in_background"] = true
 	}

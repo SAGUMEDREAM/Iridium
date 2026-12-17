@@ -19,7 +19,7 @@ func TestFileMCP(t *testing.T) {
 {"jsonrpc":"2.0","id":"edit","method":"tools/call","params":{"name":"edit","arguments":{"file_path":"/@ir/pc@A/a","old_string":"one","new_string":""}}}
 {"jsonrpc":"2.0","id":"cu","method":"tools/call","params":{"name":"icu","arguments":{"computer":"pc@A","script":"shot --window Safari","session":"web","no_zones":true}}}
 `)
-	err := Serve(in, &out, func(r Request) (Result, error) {
+	err := (MCP{}).Serve(in, &out, func(r Request) (Result, error) {
 		switch r.Op {
 		case "read":
 			return Result{Image: "data:image/png;base64,YQ==", MIME: "image/png"}, nil
@@ -58,7 +58,7 @@ func TestFileMCP(t *testing.T) {
 		}
 		got = append(got, msg)
 	}
-	if len(got) != 6 || got[0].Error.Code != -32601 || got[1].Result.ProtocolVersion != "2025-11-25" || len(got[2].Result.Tools) != 4 {
+	if len(got) != 6 || got[0].Error.Code != -32601 || got[1].Result.ProtocolVersion != "2025-11-25" || len(got[2].Result.Tools) != 5 {
 		t.Fatalf("handshake: %s", out.String())
 	}
 	image := got[3].Result.Content[0]
@@ -79,5 +79,9 @@ func TestFileMCP(t *testing.T) {
 	}
 	if name, ok := ServerTool(Server, ToolICU); !ok || name != ToolICU {
 		t.Fatalf("ServerTool(ir, icu) = (%q, %v)", name, ok)
+	}
+	raw, _ := json.Marshal(tools(false))
+	if strings.Contains(string(raw), "kumodeMac") {
+		t.Fatalf("tools schema leaks private computer name: %s", raw)
 	}
 }

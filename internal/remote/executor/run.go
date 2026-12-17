@@ -50,6 +50,16 @@ func runShell(goos, shell, line string, env []string) ([]string, error) {
 	return []string{"/bin/sh", "-c", line}, nil
 }
 
+// CommandContext runs a local tool with the same process group and tree
+// cancellation as a command on a connected computer.
+func CommandContext(ctx context.Context, argv []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	setGroup(cmd)
+	cmd.Cancel = func() error { killTree(cmd, true); return nil }
+	cmd.WaitDelay = runLinger
+	return cmd
+}
+
 // startRun starts p on c, which hears of it.
 func (e *Executor) startRun(c *wire.Conn, p wire.RunParams) (any, error) {
 	if !e.shellOn() {

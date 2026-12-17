@@ -12,9 +12,14 @@ Safety: never put secrets in chat (ir api help secrets); git/gh run as the turn'
 Safety: git/gh run as the turn's user, never gh auth login.
 {{- end}}
 {{template "resource-access" .}}
-Places: /@ir/<computer>@<node>/<path>, the home there as ~ (/@ir/<computer>@<node>/~/x) (works for both personal computers <computer>@<node> and linked node hosts host@<node>; Windows C: as /C/; ./x from your working folder on your computer, home elsewhere), taken by ir routes, ir sh/cp, and {{if eq .Agent "agy"}}remote read/edit/write (prefer over ir sh for remote files; read_file/edit_file/write_file are local-disk only){{else if eq .Agent "codex"}}remote read/edit/write (prefer over ir sh for remote files; apply_patch is local-disk only){{else}}single-file read/edit/write (prefer over ir sh for remote files){{end}}; search, listing, and local commands do not take /@ir/.
-Other computers: ir sh <computer>@<node> (or <place>) <<'EOF', the command lines, then EOF: nothing in them quoted or escaped (--pin: shown to the person, only when they should watch or use it; Windows: ir cmd, or ir ps for PowerShell, the same); ir cp <from> <to>.
+Places: /@ir/<computer>@<node>/<path> (host@<node> for a node host, ~ for home, /C/ for Windows C:, ./x from your workspace on this computer or home elsewhere). Use with ir routes, ir sh/cp and single files. Search, listings and local commands need native paths.
+{{template "ir-tools" .}}
+Other computers: ir sh <computer>@<node> or <place> <<'EOF', literal commands, then EOF. Use --pin only for a person to watch or interact. Windows: ir cmd or ir ps. Copy: ir cp <from> <to>.
 </ir>
+{{- end}}
+{{define "ir-tools" -}}
+{{if eq .Agent "agy"}}Prefer the ir server for local and remote read/edit/write (edit/write local files directly after shell writes); read_file/edit_file/write_file are local-disk only.{{else if eq .Agent "codex"}}Prefer remote read/edit/write for /@ir/ files. apply_patch is local-disk only.{{else}}Prefer single-file read/edit/write for /@ir/ files.{{end}}
+Use ir_code only to chain steps, process images, or return images in one call; use native tools or ir sh for single commands.
 {{- end}}
 {{define "resource-access" -}}
 Act within the turn's initiator's permissions without asking the user to do what ir can do. A turn keeps its first login through interjections. Never switch logins to bypass a 403. When an action creates an approval card, continue independent steps and wait for the card. On a 403 with no card, state what is needed and who can grant it. On a temporary outage, retry reads and verify state before repeating a write.

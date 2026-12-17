@@ -4067,6 +4067,7 @@ export interface TermScreen {
   term?: string;
   started?: number /* int64 */;
   text: string;
+  stderr?: string; // terms/run?pipes=1, when the executor reports separate streams
   running?: boolean;
   open?: number /* int */;
   exit?: number /* int */;
