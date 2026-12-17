@@ -298,13 +298,25 @@ test("stageOf preserves the single continuous original fanOf arc across both ind
   expect(rightScrolled.r).not.toBe(right0.r);
   expect(desk.leftSlot(0, 0)).toEqual(left0);
 
-  const phone = stageOf(4, 4, 390, 140, true);
-  const phoneFan = fanOf(4, 390, 140);
+  const phone = stageOf(4, 4, 390, 112, true);
+  const phoneFan = fanOf(4, 390, 112);
   expect(phone.leftW + phone.rightW).toBe(390);
   expect(phone.radius).toBe(phoneFan.radius);
   expect(phone.maxDeg).toBe(phoneFan.maxDeg);
   expect(phone.leftOverflow).toBe(true);
   expect(phone.rightOverflow).toBe(true);
+  // Dragging the split ratio resizes leftW/rightW within [minLeftW, maxLeftW] while keeping the
+  // continuous rainbow arc centered at w / 2, and phone compact cards (112px) fit 2 full cards when dragged.
+  const phoneWideLeft = stageOf(4, 4, 390, 112, true, 0.65);
+  expect(phoneWideLeft.leftW).toBeGreaterThanOrEqual(phoneWideLeft.leftPad + phoneWideLeft.leftPitch + 112);
+  expect(phoneWideLeft.leftW + phoneWideLeft.rightW).toBe(390);
+  expect(phoneWideLeft.leftSlot(0, 0)).toEqual(phone.leftSlot(0, 0));
+  // Extreme ratios clamp cleanly within minLeftW..maxLeftW.
+  const clampedLow = stageOf(4, 4, 1000, 164, false, 0.01);
+  const clampedHigh = stageOf(4, 4, 1000, 164, false, 0.99);
+  expect(clampedLow.leftW).toBe(clampedLow.minLeftW);
+  expect(clampedHigh.leftW).toBe(clampedHigh.maxLeftW);
+  expect(clampedLow.leftSlot(0, 0)).toEqual(desk.leftSlot(0, 0));
 });
 
 test("applyDecor overlays appearance without touching role, agent, model or effort", () => {

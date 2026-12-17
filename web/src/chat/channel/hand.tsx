@@ -45,7 +45,7 @@ import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried, useList, useListRow, useSession } from "../../store";
 import { MenuItems, type MenuItem } from "../../sidebar";
-import { agentName, AGENTS, CardAvatar, cn, DialogPortal, fine, Logo, MenuPortal, PeerFace, PHONE, tilde, useLongPress, useMedia, useMenuAt, usePointAnchor } from "../../ui";
+import { agentName, AGENTS, CardAvatar, cn, DialogPortal, fine, keep, kept, Logo, MenuPortal, PeerFace, PHONE, tilde, useLongPress, useMedia, useMenuAt, usePointAnchor } from "../../ui";
 import { type At, choicesQ, draftDefault, draftEffort, HERE, knownModel, notePicked, pickedEffort } from "../choices";
 import { CardEffortLine, CardRunsLine, featKeys, nextPick, pickedKey, presetName, startKeys } from "../meters";
 import { addingAt, pressAdd } from "./adding";
@@ -777,16 +777,35 @@ export function fanOf(all: number, w: number, cw: number) {
   return { track, rest: 0, pitch, radius, maxDeg, overflow, slot };
 }
 
+/** Persisted split ratio for the two-pane hand stage (desktop and phone stored separately so
+ *  resizing on a phone never disturbs desktop layout, matching sidebar.tsx's WIDTH_KEY pattern). */
+export const HAND_SPLIT_KEY = ["ir.handSplit", "ir.handSplit.phone"] as const;
+const DEFAULT_HAND_SPLIT = 0.5;
+const HAND_SPLIT_BOUNDS = { min: 0.15, max: 0.85 } as const;
+
+function readHandSplit(phone: boolean): number {
+  const raw = kept(HAND_SPLIT_KEY[phone ? 1 : 0]);
+  const v = raw ? Number(raw) : NaN;
+  return Number.isFinite(v) && v >= HAND_SPLIT_BOUNDS.min && v <= HAND_SPLIT_BOUNDS.max ? v : DEFAULT_HAND_SPLIT;
+}
+
+function saveHandSplit(phone: boolean, ratio: number) {
+  keep(HAND_SPLIT_KEY[phone ? 1 : 0], ratio.toFixed(4));
+}
+
 /** Split-hand layout when a card is picked and decor cards push out on the right (kumo #1, #7,
- *  #38, #40, #55, #93): two completely independent horizontal scroll regions sharing the EXACT
- *  same single continuous fanOf rainbow arc centered at viewport middle (w / 2), same radius and
- *  maxDeg as fanOf, same vertical height (liftY = 0, dropY = 0). The arc itself never moves. */
-export function stageOf(leftCount: number, rightCount: number, w: number, cw: number, _phone = false) {
+ *  #38, #40, #55, #93, #144): two completely independent horizontal scroll regions sharing the
+ *  EXACT same single continuous fanOf rainbow arc centered at viewport middle (w / 2), same radius
+ *  and maxDeg as fanOf, same vertical height (liftY = 0, dropY = 0). Dragging the unified divider
+ *  changes leftW/rightW within [minLeftW, maxLeftW] while the rainbow arc stays fixed at w / 2. */
+export function stageOf(leftCount: number, rightCount: number, w: number, cw: number, _phone = false, ratio = DEFAULT_HAND_SPLIT) {
   const narrow = w < 520;
-  const leftW = w > 0 ? Math.max(Math.min(w, Math.round(cw * 1.18)), Math.round(w * (narrow ? 0.48 : 0.5))) : 0;
+  const minLeftW = w > 0 ? Math.min(Math.floor(w * 0.44), Math.max(Math.round(cw * 0.95), narrow ? 104 : 180)) : 0;
+  const maxLeftW = Math.max(minLeftW, w - minLeftW);
+  const leftW = w > 0 ? Math.max(minLeftW, Math.min(maxLeftW, Math.round(w * ratio))) : 0;
   const rightW = Math.max(0, w - leftW);
-  const leftPad = narrow ? 16 : 24;
-  const rightPad = narrow ? 12 : 16;
+  const leftPad = narrow ? 10 : 24;
+  const rightPad = narrow ? 10 : 16;
   const leftPitch = Math.round(cw * (narrow ? 0.90 : 0.92));
   const rightPitch = leftPitch;
   const liftY = 0;
@@ -819,6 +838,8 @@ export function stageOf(leftCount: number, rightCount: number, w: number, cw: nu
   return {
     leftW,
     rightW,
+    minLeftW,
+    maxLeftW,
     leftPad,
     rightPad,
     leftPitch,
@@ -1143,8 +1164,25 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   // the room had, its foot on the composer, so the keyboard and the composer push it up whole.
   const roomRef = useRef<HTMLDivElement>(null);
   const room = useSteadyRoom(roomRef, there);
-  const cw = phone ? 140 : 164;
-  const ch = phone ? 180 : 212;
+  // Compact cards on phone (112x152) so at least 2 fit comfortably on a dragged split; desktop unchanged (164x212).
+  const cw = phone ? 112 : 164;
+  const ch = phone ? 152 : 212;
+  // User-dragged split divider ratio, remembered per viewport class (kumo #144).
+  const [splitRatio, setSplitRatio] = useState(() => readHandSplit(phone));
+  const prevPhoneSplitRef = useRef(phone);
+  useEffect(() => {
+    if (prevPhoneSplitRef.current === phone) return;
+    prevPhoneSplitRef.current = phone;
+    setSplitRatio(readHandSplit(phone));
+  }, [phone]);
+  const onSplitResize = useCallback(
+    (ratio: number, done: boolean) => {
+      const clamped = Math.max(HAND_SPLIT_BOUNDS.min, Math.min(HAND_SPLIT_BOUNDS.max, ratio));
+      setSplitRatio(clamped);
+      if (done) saveHandSplit(phone, clamped);
+    },
+    [phone],
+  );
   const n = cards.length;
   const showMore = drill.level !== "agent" && !naming;
   const totalSlots = showMore ? n + 1 : n;
@@ -1229,8 +1267,8 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   }, [inStage, decorView, decorCards, decorHeld, stageTarget?.decor?.id, phone]);
   const stageDecors = stageDecorDraw.items;
   const stage = useMemo(
-    () => (inStage ? stageOf(stageLeftCount, stageDecors.length, w, cw, phone) : null),
-    [inStage, stageLeftCount, stageDecors.length, w, cw, phone],
+    () => (inStage ? stageOf(stageLeftCount, stageDecors.length, w, cw, phone, splitRatio) : null),
+    [inStage, stageLeftCount, stageDecors.length, w, cw, phone, splitRatio],
   );
 
   // Naming: the free names (its own first, then the ones added, then a draw of the built-in ones).
@@ -1333,6 +1371,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const scrollingUntil = useRef(0);
   const prevKeysRef = useRef("");
   const prevWRef = useRef(0);
+  const prevLeftWRef = useRef(0);
   const prevDrillRef = useRef(drillKey);
   const prevExpandKeyRef = useRef<string | null>(null);
   const prevModeRef = useRef<"fan" | "stage" | "expand">("fan");
@@ -1584,11 +1623,14 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
 
     const leftKeysChanged = prevKeysRef.current !== "" && prevKeysRef.current !== leftKeysStr;
     const widthChanged = prevWRef.current !== 0 && prevWRef.current !== w;
+    const curLeftW = stage?.leftW ?? 0;
+    const splitResized = prevLeftWRef.current !== 0 && curLeftW !== 0 && prevLeftWRef.current !== curLeftW;
     const sameDrill = prevDrillRef.current === drillKey;
     const shouldGlideFan = leftKeysChanged && sameDrill && curMode === "fan" && prevMode === "fan" && performance.now() >= scrollingUntil.current;
 
     prevKeysRef.current = leftKeysStr;
     prevWRef.current = w;
+    prevLeftWRef.current = curLeftW;
     prevDrillRef.current = drillKey;
     prevExpandKeyRef.current = expandId;
     prevModeRef.current = curMode;
@@ -1703,11 +1745,11 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
             leftGlideTimer.current = window.setTimeout(clearLeftGlide, 400);
           });
         });
-      } else if (!sameDrill || widthChanged || !leftAnimatingRef.current) {
+      } else if (!sameDrill || widthChanged || splitResized || !leftAnimatingRef.current) {
         if (!sameDrill) {
           clearLeftGlide();
           setLeftScrollProgrammatic(0);
-        } else if (widthChanged) {
+        } else if (widthChanged || splitResized) {
           clearLeftGlide();
         }
         syncLeftWheel(false);
@@ -1747,8 +1789,8 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
             });
           });
         }
-      } else if (widthChanged || !rightAnimatingRef.current) {
-        if (widthChanged) clearRightGlide();
+      } else if (widthChanged || splitResized || !rightAnimatingRef.current) {
+        if (widthChanged || splitResized) clearRightGlide();
         syncRightWheel();
       }
       return;
@@ -2036,201 +2078,285 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       <p className={cn("m-0 px-4 text-center tracking-[0.01em] text-ink-4", phone ? "mb-2 text-[calc(19px*var(--s))]" : "mb-8 text-[calc(26px*var(--s))]")}>
         <b className="font-bold text-ink">I</b>nvite any harness, <b className="font-bold text-ink">r</b>un anywhere.
       </p>
-      {/* Card strip row: full-width wheel in fan/expand mode; two completely independent horizontal
-          scroll panes (left capability hand + right lower-tier decor hand) in split stage (kumo #38, #40). */}
-      <div className="relative flex w-full shrink-0 items-end" style={{ height: stripH, marginTop: phone ? 0 : 8 }}>
-        <div
-          ref={strip}
-          data-hand-left-strip=""
-          onScroll={onStripScroll}
-          className="no-bar pointer-events-auto relative z-20 h-full shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden overscroll-x-contain"
-          style={{ width: inStage && stage ? stage.leftW : "100%", ...leftEdgeMask }}
-        >
-          <div key={drillKey} className={cn("g-fade relative h-full overflow-hidden", phone && !leftActiveOverflow && !expand && !inStage && "g-drift", picked.length > 0 && "[animation-play-state:paused]")} style={{ width: leftActiveTrack, "--drift-amp": "6px" } as CSSProperties}>
-            {fading.map((exiting) => (
-              <div
-                key={`fade:${exiting.key}`}
-                aria-hidden
-                data-card-exiting=""
-                style={{ position: "absolute", left: 0, bottom: foot, zIndex: exiting.zIndex, transform: exiting.transform }}
-                className="pointer-events-none"
-              >
-                <div
-                  style={{
-                    "--tint": cardTint(exiting.hue, exiting.card.body.color || exiting.card.decor?.color || exiting.card.role?.color),
-                    "--pop-from": "scale(0.9) translateY(12px)",
-                    animation: "g-pop-out 180ms var(--ease-out) forwards",
-                  } as CSSProperties}
-                  className={cn(
-                    "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]",
-                    CARD_BOX[phone ? 1 : 0],
-                  )}
-                >
-                  <span className={cn(CARD_BAND, "bg-[color-mix(in_srgb,var(--tint)_22%,var(--paper))]")} />
-                  <span className={cn(FACE_RING, "grid place-items-center overflow-hidden rounded-face bg-paper text-ink", CARD_FACE[phone ? 1 : 0])}>
-                    {exiting.card.avatar ? <img src={exiting.card.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={exiting.card.agent} size={phone ? 26 : 32} />}
-                  </span>
-                  <span className={cn("relative block shrink-0 truncate font-semibold", CARD_TITLE[phone ? 1 : 0])}>{exiting.card.name}</span>
-                </div>
-              </div>
-            ))}
-            {prefixCards.map((c, i) => {
-              const pCard = picked.find((x) => x.key === c.key);
-              const isEditingName = naming?.cardKey === c.key;
-              const isStageTarget = inStage && stageTarget?.key === c.key;
-              const dimBefore = !!expand && !pCard && i < expand.targetIdx;
-              return (
-                <div
-                  key={c.key}
-                  ref={(el) => setSlotRef(c.key, el)}
-                  data-stage-left={inStage ? c.key : undefined}
-                  data-stage-target={isStageTarget ? "" : undefined}
-                  style={{ ...slotBox(i), zIndex: isEditingName ? 25 : i + 1 }}
-                  className={cn("group", WHEEL_SLOT, dimBefore && "opacity-70 transition-opacity duration-(--dur-2)")}
-                >
-                  <CardKey
-                    c={c}
-                    pickedCard={pCard}
-                    naming={isEditingName}
-                    channel={channel}
-                    at={where}
-                    hue={hues.get(c.key) ?? 250}
-                    on={!!pCard}
-                    phone={phone}
-                    inRecommended={drill.level === "recommended"}
-                    held={!!c.role?.agentName && nameHeld(poolFor(c.node?.id ?? basePoolNode), c.role.agentName)}
-                    near={() => hoverCard(c)}
-                    press={(as, pointer) => pressCard(as, pointer, i)}
-                    retune={(as) => repick(channel, as)}
-                    onPickName={() => openNamingFor(c, i)}
-                    onReroll={() => reroll(c)}
-                    onBeforeRemove={() => startRemoveAnim(c)}
-                  />
-                </div>
-              );
-            })}
-            {naming &&
-              namingItems.map((e, j) => (
-                <div key={e.key} ref={(el) => setSlotRef(e.key, el)} style={slotBox(prefixCards.length + j)} className={cn("g-fade", WHEEL_SLOT)}>
-                  {e.generic ? (
-                    <GenericHandCard role={e.generic} current={(namingPicked?.decor?.id ?? namingPicked?.generic?.id) === e.generic.id} held={(namingPicked?.decor?.id ?? namingPicked?.generic?.id) !== e.generic.id && namingHeld(e.generic)} phone={phone} onPick={() => putGeneric(e.generic!)} />
-                  ) : (
-                    <NameHandCard
-                      entry={e.entry!}
-                      current={!namingPicked?.decor && !namingPicked?.generic && !!namingNick && namingNick.toLowerCase() === e.entry!.name.toLowerCase()}
-                      phone={phone}
-                      onPick={() => pickNameCandidate(e.entry!)}
-                    />
-                  )}
-                </div>
-              ))}
-            {showMore && (
-              <div ref={(el) => setSlotRef("__more__", el)} style={slotBox(prefixCards.length)} className={WHEEL_SLOT}>
-                <MoreCard phone={phone} channel={channel} near={near && !near.node && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
-              </div>
-            )}
-          </div>
-        </div>
-        {inStage && stage && (
-          <span
-            aria-hidden
-            data-stage-divider=""
-            style={{ left: stage.leftW, top: 8, bottom: Math.max(10, foot - 14) }}
-            className="g-fade pointer-events-none absolute z-30 w-px -translate-x-1/2 bg-ink/20"
-          />
-        )}
-        {inStage && stage && (
+      {/* Card strip + bottom selector share one wrapper so the split divider connects continuously
+          from top of the cards straight through the bottom selector bar and drags both together (kumo #144). */}
+      <div className="relative flex w-full shrink-0 flex-col items-center">
+        {/* Card strip row: full-width wheel in fan/expand mode; two completely independent horizontal
+            scroll panes (left capability hand + right decor hand) in split stage (kumo #38, #40). */}
+        <div className="relative flex w-full shrink-0 items-end" style={{ height: stripH, marginTop: phone ? 0 : 8 }}>
           <div
-            ref={rightStrip}
-            data-hand-right-strip=""
-            onScroll={onRightStripScroll}
-            className="no-bar pointer-events-auto relative z-10 h-full min-w-0 flex-1 touch-pan-x overflow-x-auto overflow-y-hidden overscroll-x-contain"
+            ref={strip}
+            data-hand-left-strip=""
+            onScroll={onStripScroll}
+            className="no-bar pointer-events-auto relative z-20 h-full shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden overscroll-x-contain"
+            style={{ width: inStage && stage ? stage.leftW : "100%", ...leftEdgeMask }}
           >
-            <div className="relative h-full overflow-hidden" style={{ width: stage.rightTrack }}>
-              {stageDecors.map((d, j) => (
-                <div key={`decor:${d.id}`} ref={(el) => setRightSlotRef(`decor:${d.id}`, el)} style={slotBox(j)} className={WHEEL_SLOT}>
-                  <DecorHandCard
-                    role={d}
-                    current={stageTarget?.decor?.id === d.id}
-                    held={stageTarget?.decor?.id !== d.id && decorHeld(d)}
-                    phone={phone}
-                    onPick={() => pickDecorCandidate(d)}
-                  />
+            <div key={drillKey} className={cn("g-fade relative h-full overflow-hidden", phone && !leftActiveOverflow && !expand && !inStage && "g-drift", picked.length > 0 && "[animation-play-state:paused]")} style={{ width: leftActiveTrack, "--drift-amp": "6px" } as CSSProperties}>
+              {fading.map((exiting) => (
+                <div
+                  key={`fade:${exiting.key}`}
+                  aria-hidden
+                  data-card-exiting=""
+                  style={{ position: "absolute", left: 0, bottom: foot, zIndex: exiting.zIndex, transform: exiting.transform }}
+                  className="pointer-events-none"
+                >
+                  <div
+                    style={{
+                      "--tint": cardTint(exiting.hue, exiting.card.body.color || exiting.card.decor?.color || exiting.card.role?.color),
+                      "--pop-from": "scale(0.9) translateY(12px)",
+                      animation: "g-pop-out 180ms var(--ease-out) forwards",
+                    } as CSSProperties}
+                    className={cn(
+                      "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]",
+                      CARD_BOX[phone ? 1 : 0],
+                    )}
+                  >
+                    <span className={cn(CARD_BAND, "bg-[color-mix(in_srgb,var(--tint)_22%,var(--paper))]")} />
+                    <span className={cn(FACE_RING, "grid place-items-center overflow-hidden rounded-face bg-paper text-ink", CARD_FACE[phone ? 1 : 0])}>
+                      {exiting.card.avatar ? <img src={exiting.card.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={exiting.card.agent} size={phone ? 22 : 32} />}
+                    </span>
+                    <span className={cn("relative block shrink-0 truncate font-semibold", CARD_TITLE[phone ? 1 : 0])}>{exiting.card.name}</span>
+                  </div>
                 </div>
               ))}
+              {prefixCards.map((c, i) => {
+                const pCard = picked.find((x) => x.key === c.key);
+                const isEditingName = naming?.cardKey === c.key;
+                const isStageTarget = inStage && stageTarget?.key === c.key;
+                const dimBefore = !!expand && !pCard && i < expand.targetIdx;
+                return (
+                  <div
+                    key={c.key}
+                    ref={(el) => setSlotRef(c.key, el)}
+                    data-stage-left={inStage ? c.key : undefined}
+                    data-stage-target={isStageTarget ? "" : undefined}
+                    style={{ ...slotBox(i), zIndex: isEditingName ? 25 : i + 1 }}
+                    className={cn("group", WHEEL_SLOT, dimBefore && "opacity-70 transition-opacity duration-(--dur-2)")}
+                  >
+                    <CardKey
+                      c={c}
+                      pickedCard={pCard}
+                      naming={isEditingName}
+                      channel={channel}
+                      at={where}
+                      hue={hues.get(c.key) ?? 250}
+                      on={!!pCard}
+                      phone={phone}
+                      inRecommended={drill.level === "recommended"}
+                      held={!!c.role?.agentName && nameHeld(poolFor(c.node?.id ?? basePoolNode), c.role.agentName)}
+                      near={() => hoverCard(c)}
+                      press={(as, pointer) => pressCard(as, pointer, i)}
+                      retune={(as) => repick(channel, as)}
+                      onPickName={() => openNamingFor(c, i)}
+                      onReroll={() => reroll(c)}
+                      onBeforeRemove={() => startRemoveAnim(c)}
+                    />
+                  </div>
+                );
+              })}
+              {naming &&
+                namingItems.map((e, j) => (
+                  <div key={e.key} ref={(el) => setSlotRef(e.key, el)} style={slotBox(prefixCards.length + j)} className={cn("g-fade", WHEEL_SLOT)}>
+                    {e.generic ? (
+                      <GenericHandCard role={e.generic} current={(namingPicked?.decor?.id ?? namingPicked?.generic?.id) === e.generic.id} held={(namingPicked?.decor?.id ?? namingPicked?.generic?.id) !== e.generic.id && namingHeld(e.generic)} phone={phone} onPick={() => putGeneric(e.generic!)} />
+                    ) : (
+                      <NameHandCard
+                        entry={e.entry!}
+                        current={!namingPicked?.decor && !namingPicked?.generic && !!namingNick && namingNick.toLowerCase() === e.entry!.name.toLowerCase()}
+                        phone={phone}
+                        onPick={() => pickNameCandidate(e.entry!)}
+                      />
+                    )}
+                  </div>
+                ))}
+              {showMore && (
+                <div ref={(el) => setSlotRef("__more__", el)} style={slotBox(prefixCards.length)} className={WHEEL_SLOT}>
+                  <MoreCard phone={phone} channel={channel} near={near && !near.node && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
+                </div>
+              )}
             </div>
           </div>
+          {inStage && stage && (
+            <div
+              ref={rightStrip}
+              data-hand-right-strip=""
+              onScroll={onRightStripScroll}
+              className="no-bar pointer-events-auto relative z-10 h-full min-w-0 flex-1 touch-pan-x overflow-x-auto overflow-y-hidden overscroll-x-contain"
+            >
+              <div className="relative h-full overflow-hidden" style={{ width: stage.rightTrack }}>
+                {stageDecors.map((d, j) => (
+                  <div key={`decor:${d.id}`} ref={(el) => setRightSlotRef(`decor:${d.id}`, el)} style={slotBox(j)} className={WHEEL_SLOT}>
+                    <DecorHandCard
+                      role={d}
+                      current={stageTarget?.decor?.id === d.id}
+                      held={stageTarget?.decor?.id !== d.id && decorHeld(d)}
+                      phone={phone}
+                      onPick={() => pickDecorCandidate(d)}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+        {naming ? (
+          <HandNameBar
+            tab={naming.tab}
+            generics={namingGenerics}
+            onBack={exitNaming}
+            onTab={namingTab}
+            onMore={naming_.more ? () => setNaming((cur) => (cur ? { ...cur, seed: cur.seed + 1 } : null)) : undefined}
+          />
+        ) : inStage && stage ? (
+          <div data-hand-split-bars="" className="g-fade pointer-events-auto relative mt-1 flex h-11 w-full shrink-0 items-center">
+            <div
+              data-hand-left-bar=""
+              style={{ width: stage.leftW }}
+              className={cn("flex h-full shrink-0 items-center justify-center overflow-hidden", phone ? "px-1.5" : "px-3")}
+            >
+              <HandDrillBar
+                compact
+                drill={drill}
+                servers={servers}
+                activeServer={activeServer}
+                kindName={kindName}
+                choices={drillChoices}
+                preset={drillPreset}
+                attach={drillAttach}
+                lang={lang}
+                onRecommended={backToRecommended}
+                onServer={enterServer}
+                onAgent={enterAgent}
+                onPrefetchAgent={(node, agent) => void qc.prefetchQuery(choicesQ(agent, node ? farAt(node, agent, where.channel) : where))}
+                onPreset={setDrillPreset}
+                onAttach={setDrillAttach}
+              />
+            </div>
+            <div data-hand-right-bar="" className={cn("flex h-full min-w-0 flex-1 items-center justify-center overflow-hidden", phone ? "px-1.5" : "px-3")}>
+              <HandDecorBar
+                compact
+                tab={decorView.tab}
+                decors={decorCards}
+                onTab={stageTab}
+                onMore={stageDecorDraw.more ? () => setDecorView((cur) => ({ ...cur, seed: cur.seed + 1 })) : undefined}
+              />
+            </div>
+          </div>
+        ) : (
+          <HandDrillBar
+            drill={drill}
+            servers={servers}
+            activeServer={activeServer}
+            kindName={kindName}
+            choices={drillChoices}
+            preset={drillPreset}
+            attach={drillAttach}
+            lang={lang}
+            onRecommended={backToRecommended}
+            onServer={enterServer}
+            onAgent={enterAgent}
+            onPrefetchAgent={(node, agent) => void qc.prefetchQuery(choicesQ(agent, node ? farAt(node, agent, where.channel) : where))}
+            onPreset={setDrillPreset}
+            onAttach={setDrillAttach}
+          />
+        )}
+        {inStage && stage && w > 0 && (
+          <StageDivider
+            leftW={stage.leftW}
+            minLeftW={stage.minLeftW}
+            maxLeftW={stage.maxLeftW}
+            totalW={w}
+            top={phone ? 8 : 16}
+            onResize={onSplitResize}
+          />
         )}
       </div>
-      {naming ? (
-        <HandNameBar
-          tab={naming.tab}
-          generics={namingGenerics}
-          onBack={exitNaming}
-          onTab={namingTab}
-          onMore={naming_.more ? () => setNaming((cur) => (cur ? { ...cur, seed: cur.seed + 1 } : null)) : undefined}
-        />
-      ) : inStage && stage ? (
-        <div data-hand-split-bars="" className="g-fade pointer-events-auto relative mt-1 flex h-11 w-full shrink-0 items-center">
-          <div
-            data-hand-left-bar=""
-            style={{ width: stage.leftW }}
-            className="flex h-full shrink-0 items-center justify-center overflow-hidden px-3"
-          >
-            <HandDrillBar
-              compact
-              drill={drill}
-              servers={servers}
-              activeServer={activeServer}
-              kindName={kindName}
-              choices={drillChoices}
-              preset={drillPreset}
-              attach={drillAttach}
-              lang={lang}
-              onRecommended={backToRecommended}
-              onServer={enterServer}
-              onAgent={enterAgent}
-              onPrefetchAgent={(node, agent) => void qc.prefetchQuery(choicesQ(agent, node ? farAt(node, agent, where.channel) : where))}
-              onPreset={setDrillPreset}
-              onAttach={setDrillAttach}
-            />
-          </div>
-          <span
-            aria-hidden
-            data-split-bar-divider=""
-            style={{ left: stage.leftW }}
-            className="pointer-events-none absolute top-1.5 bottom-1.5 z-10 w-px -translate-x-1/2 bg-ink/20"
-          />
-          <div data-hand-right-bar="" className="flex h-full min-w-0 flex-1 items-center justify-center overflow-hidden px-3">
-            <HandDecorBar
-              compact
-              tab={decorView.tab}
-              decors={decorCards}
-              onTab={stageTab}
-              onMore={stageDecorDraw.more ? () => setDecorView((cur) => ({ ...cur, seed: cur.seed + 1 })) : undefined}
-            />
-          </div>
-        </div>
-      ) : (
-        <HandDrillBar
-          drill={drill}
-          servers={servers}
-          activeServer={activeServer}
-          kindName={kindName}
-          choices={drillChoices}
-          preset={drillPreset}
-          attach={drillAttach}
-          lang={lang}
-          onRecommended={backToRecommended}
-          onServer={enterServer}
-          onAgent={enterAgent}
-          onPrefetchAgent={(node, agent) => void qc.prefetchQuery(choicesQ(agent, node ? farAt(node, agent, where.channel) : where))}
-          onPreset={setDrillPreset}
-          onAttach={setDrillAttach}
-        />
-      )}
     </div>
     </>
+  );
+}
+
+/** Continuous vertical divider uniting the split card strips and bottom selector bars (kumo #144):
+ *  matches sidebar.tsx's Divider styling and interaction (pointer drag on mouse & touch, double-click
+ *  reset to 50/50, arrow-key step, persisted in localStorage separately for desktop and phone). */
+function StageDivider({
+  leftW,
+  minLeftW,
+  maxLeftW,
+  totalW,
+  top,
+  onResize,
+}: {
+  leftW: number;
+  minLeftW: number;
+  maxLeftW: number;
+  totalW: number;
+  top: number;
+  onResize: (ratio: number, done: boolean) => void;
+}) {
+  const [dragging, setDragging] = useState(false);
+  const from = useRef({ x: 0, w: 0 });
+  const set = (nextW: number, done: boolean) => {
+    if (totalW <= 0) return;
+    const clampedW = Math.max(minLeftW, Math.min(maxLeftW, Math.round(nextW)));
+    onResize(clampedW / totalW, done);
+  };
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t("hand.resize")}
+      aria-valuemin={minLeftW}
+      aria-valuemax={maxLeftW}
+      aria-valuenow={leftW}
+      tabIndex={0}
+      data-stage-divider=""
+      data-dragging={dragging ? "" : undefined}
+      style={{ left: leftW, top, bottom: 4 }}
+      onPointerDown={(e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        from.current = { x: e.clientX, w: leftW };
+        setDragging(true);
+      }}
+      onPointerMove={(e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        set(from.current.w + e.clientX - from.current.x, false);
+      }}
+      onPointerUp={(e) => {
+        if (!dragging) return;
+        setDragging(false);
+        set(from.current.w + e.clientX - from.current.x, true);
+      }}
+      onPointerCancel={() => setDragging(false)}
+      onDoubleClick={() => onResize(DEFAULT_HAND_SPLIT, true)}
+      onKeyDown={(e) => {
+        if (e.key === "Home") {
+          e.preventDefault();
+          onResize(DEFAULT_HAND_SPLIT, true);
+          return;
+        }
+        const by = { ArrowLeft: -16, ArrowRight: 16 }[e.key];
+        if (by) {
+          e.preventDefault();
+          set(leftW + by, true);
+        }
+      }}
+      className="g-fade group pointer-events-auto absolute z-30 w-5 -translate-x-1/2 cursor-col-resize touch-none outline-none pointer-coarse:w-7"
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 transition-[background,width] duration-(--dur-1)",
+          dragging
+            ? "w-[1.5px] bg-[linear-gradient(to_bottom,transparent,var(--ink-3)_8%,var(--ink-3)_92%,transparent)]"
+            : "w-px bg-[linear-gradient(to_bottom,transparent,var(--ink-4)_8%,var(--ink-4)_92%,transparent)] group-hover:bg-[linear-gradient(to_bottom,transparent,var(--ink-3)_8%,var(--ink-3)_92%,transparent)] group-focus-visible:bg-[linear-gradient(to_bottom,transparent,var(--ink-3)_8%,var(--ink-3)_92%,transparent)]",
+        )}
+      />
+    </div>
   );
 }
 
@@ -2248,12 +2374,12 @@ const WHEEL_SLOT = "will-change-transform [contain:layout_style]";
  *  name sits at one height in both (desktop, phone): the card; its band (its colour) the top 34%;
  *  the face (FACE_PX) in a paper ring over the band's lower edge; the title right under the face,
  *  the card's lines after it, none pushed down. */
-const CARD_BOX = ["h-53 w-41 p-3.5", "h-45 w-35 p-3"] as const;
+const CARD_BOX = ["h-53 w-41 p-3.5", "h-38 w-28 p-2.5"] as const;
 const CARD_BAND = "absolute inset-x-0 top-0 h-[34%]";
-const FACE_PX = [64, 52] as const;
-const CARD_FACE = ["mt-1.5 size-16 border-[2.5px]", "mt-1 size-13 border-2"] as const;
+const FACE_PX = [64, 40] as const;
+const CARD_FACE = ["mt-1.5 size-16 border-[2.5px]", "mt-0.5 size-10 border-2"] as const;
 const FACE_RING = "relative shrink-0 border-paper shadow-[0_0_0_0.5px_var(--edge)]";
-const CARD_TITLE = ["mt-2.5 text-[17px] leading-5.5", "mt-2 text-[14.5px] leading-4.5"] as const;
+const CARD_TITLE = ["mt-2.5 text-[17px] leading-5.5", "mt-1.5 text-[13px] leading-4"] as const;
 /** Smooth visual feedback transitions (color, shadow, ring) without vertical movement. */
 const CARD_TRANS = "transition-[background-color,box-shadow,color] duration-(--dur-2) ease-(--ease-out)";
 
@@ -2568,11 +2694,11 @@ export function CardKey({
       <span
         className={cn(
           "absolute grid place-items-center rounded-full bg-[#fff] text-[#111] shadow-sm transition-[opacity,transform] duration-(--dur-2) ease-(--ease-out)",
-          phone ? "top-2 right-2 size-5" : "top-3 right-3 size-5.5",
+          phone ? "top-1.5 right-1.5 size-4.5" : "top-3 right-3 size-5.5",
           on ? "scale-100 opacity-100" : "scale-75 opacity-0",
         )}
       >
-        <Check size={phone ? 11 : 13} strokeWidth={3} />
+        <Check size={phone ? 10 : 13} strokeWidth={3} />
       </span>
       <CardAvatar
         data-card-avatar=""
@@ -2590,13 +2716,13 @@ export function CardKey({
           CARD_FACE[phone ? 1 : 0],
         )}
       >
-        {avatar ? <img src={avatar} alt="" draggable={false} onLoad={(e) => keepPicBitmap(e.currentTarget, avatar, FACE_PX[phone ? 1 : 0])} className="size-full object-cover" /> : <Logo agent={c.agent} size={phone ? 26 : 32} />}
+        {avatar ? <img src={avatar} alt="" draggable={false} onLoad={(e) => keepPicBitmap(e.currentTarget, avatar, FACE_PX[phone ? 1 : 0])} className="size-full object-cover" /> : <Logo agent={c.agent} size={phone ? 22 : 32} />}
       </CardAvatar>
       {/* Picked, the title is the name it starts with, where a card behind it has its own (kumo,
           2026-12-15 #275): a ↻ key in its colour before it (another identity at once), the name
           the naming panel; its kind on the line under it. */}
       {on ? (
-        <div data-card-title="" className={cn("relative flex min-w-0 shrink-0 items-center gap-1.5 font-semibold", CARD_TITLE[phone ? 1 : 0])}>
+        <div data-card-title="" className={cn("relative flex min-w-0 shrink-0 items-center font-semibold", phone ? "gap-1" : "gap-1.5", CARD_TITLE[phone ? 1 : 0])}>
           <button
             type="button"
             data-card-reroll=""
@@ -2608,9 +2734,9 @@ export function CardKey({
               onReroll?.();
             }}
             style={{ backgroundColor: dotBg }}
-            className={cn("g-press pointer-events-auto grid shrink-0 place-items-center rounded-full text-[#fff] shadow-[0_0_0_0.5px_var(--edge)] outline-none focus-visible:ring-2 focus-visible:ring-ink/35", phone ? "size-4.5" : "size-5")}
+            className={cn("g-press pointer-events-auto grid shrink-0 place-items-center rounded-full text-[#fff] shadow-[0_0_0_0.5px_var(--edge)] outline-none focus-visible:ring-2 focus-visible:ring-ink/35", phone ? "size-4" : "size-5")}
           >
-            <RefreshCw size={phone ? 10 : 11} strokeWidth={3} aria-hidden />
+            <RefreshCw size={phone ? 9 : 11} strokeWidth={3} aria-hidden />
           </button>
           <button
             type="button"
@@ -2629,19 +2755,19 @@ export function CardKey({
           </button>
         </div>
       ) : modelTitle ? (
-        <span title={title} className={cn("relative block shrink-0 line-clamp-2 font-semibold break-words", phone ? "mt-1.5 text-[13px] leading-[1.2]" : "mt-2 text-[14.5px] leading-[1.2]")}>{title}</span>
+        <span title={title} className={cn("relative block shrink-0 line-clamp-2 font-semibold break-words", phone ? "mt-1 text-[12px] leading-[1.2]" : "mt-2 text-[14.5px] leading-[1.2]")}>{title}</span>
       ) : (
         <span title={title} className={cn("relative block shrink-0 truncate font-semibold", CARD_TITLE[phone ? 1 : 0])}>{title}</span>
       )}
       {held && !on ? (
-        <small data-card-held="" className="relative mt-0.5 block min-h-4 truncate text-[11.5px] leading-4 text-ink-3">
+        <small data-card-held="" className={cn("relative mt-0.5 block truncate text-ink-3", phone ? "min-h-3.5 text-[10px] leading-3.5" : "min-h-4 text-[11.5px] leading-4")}>
           {t("hand.taken")}
         </small>
       ) : (
-        <KindLine agent={c.agent} kind={agentName(c.agent)} label={label} titled={on || titled} logo={11} className="mt-0.5 text-[11.5px] leading-4 text-ink-3" />
+        <KindLine agent={c.agent} kind={agentName(c.agent)} label={label} titled={on || titled} logo={phone ? 10 : 11} className={cn("mt-0.5 text-ink-3", phone ? "text-[10px] leading-3.5" : "text-[11.5px] leading-4")} />
       )}
-      <CardRunsLine text={runsText} more={mode} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
-      <CardEffortLine level={effort} levels={entry?.efforts ?? models?.efforts} name={(l) => effortName(l, entry)} set={setEffort} mark={key} small={phone} className="min-h-4 text-[11.5px] leading-4 text-ink-3" />
+      <CardRunsLine text={runsText} more={mode} className={cn("text-ink-3", phone ? "min-h-3.5 text-[10px] leading-3.5" : "min-h-4 text-[11.5px] leading-4")} />
+      <CardEffortLine level={effort} levels={entry?.efforts ?? models?.efforts} name={(l) => effortName(l, entry)} set={setEffort} mark={key} small={phone} className={cn("text-ink-3", phone ? "min-h-3.5 text-[10px] leading-3.5" : "min-h-4 text-[11.5px] leading-4")} />
       {canPickDir ? (
         <button
           type="button"
@@ -2653,18 +2779,21 @@ export function CardKey({
             e.stopPropagation();
             openDirPicker();
           }}
-          className="g-press relative mt-0.5 -mx-1 flex max-w-[calc(100%+0.5rem)] min-w-0 cursor-pointer items-center gap-1 rounded-md px-1 py-0.5 text-left text-[11px] leading-4 text-ink-3 outline-none hover:g-picked hover:text-ink focus-visible:ring-1 focus-visible:ring-ink/30"
+          className={cn(
+            "g-press relative mt-0.5 -mx-1 flex max-w-[calc(100%+0.5rem)] min-w-0 cursor-pointer items-center gap-1 rounded-md px-1 text-left text-ink-3 outline-none hover:g-picked hover:text-ink focus-visible:ring-1 focus-visible:ring-ink/30",
+            phone ? "py-0 text-[10px] leading-3.5" : "py-0.5 text-[11px] leading-4",
+          )}
         >
-          <Folder size={11} className="shrink-0" aria-hidden />
+          <Folder size={phone ? 10 : 11} className="shrink-0" aria-hidden />
           <span dir="auto" className="min-w-0 truncate">{locationText}</span>
         </button>
       ) : (
         <small
           data-card-dir=""
           title={fullLocation}
-          className="relative mt-0.5 flex min-w-0 items-center gap-1 py-0.5 text-[11px] leading-4 text-ink-3"
+          className={cn("relative mt-0.5 flex min-w-0 items-center gap-1 text-ink-3", phone ? "py-0 text-[10px] leading-3.5" : "py-0.5 text-[11px] leading-4")}
         >
-          <Folder size={11} className="shrink-0" aria-hidden />
+          <Folder size={phone ? 10 : 11} className="shrink-0" aria-hidden />
           <span dir="auto" className="min-w-0 truncate">{locationText}</span>
         </small>
       )}
@@ -2725,12 +2854,12 @@ export function CardKey({
  *  card small (its face and name in its colour), to edit (kumo, 2026-12-07). */
 function MoreCard({ phone, channel, near, hue }: { phone: boolean; channel: string; near: Card | null; hue: number }) {
   return (
-    <div className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-ink-3 shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]", phone ? "h-45 w-35" : "h-53 w-41", CARD_TRANS)}>
+    <div className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-ink-3 shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]", phone ? "h-38 w-28" : "h-53 w-41", CARD_TRANS)}>
       <button type="button" aria-label={t("hand.add")} onClick={() => pressAdd(channel)} className="g-press grid flex-1 place-items-center bg-[color-mix(in_srgb,var(--run)_16%,var(--paper))] text-[color-mix(in_srgb,var(--run)_80%,var(--ink))] outline-none transition-[background-color] duration-(--dur-2) hover:bg-[color-mix(in_srgb,var(--run)_26%,var(--paper))]">
-        <Plus size={phone ? 44 : 56} strokeWidth={1.2} />
+        <Plus size={phone ? 34 : 56} strokeWidth={1.2} />
       </button>
       {/* A node's roles are its own, not edited here. */}
-      {!isFar(channel) && <button type="button" aria-label={t("hand.edit")} onPointerEnter={rolesBoardAhead} onPointerDown={rolesBoardAhead} onFocus={rolesBoardAhead} onClick={() => openRoles(near?.role?.id)} className="g-press relative h-11 shrink-0 border-t border-edge text-[12px] whitespace-nowrap outline-none hover:text-ink">
+      {!isFar(channel) && <button type="button" aria-label={t("hand.edit")} onPointerEnter={rolesBoardAhead} onPointerDown={rolesBoardAhead} onFocus={rolesBoardAhead} onClick={() => openRoles(near?.role?.id)} className={cn("g-press relative shrink-0 border-t border-edge whitespace-nowrap outline-none hover:text-ink", phone ? "h-9 text-[10.5px]" : "h-11 text-[12px]")}>
         <span className={cn("absolute inset-0 grid place-items-center transition-opacity duration-(--dur-2)", near ? "opacity-0" : "opacity-100")}>{t("hand.edit")}</span>
         <span className={cn("absolute inset-1.5 flex items-center gap-1.5 overflow-hidden rounded-[9px] px-1.5 text-ink transition-[opacity,background-color] duration-(--dur-2)", near ? "opacity-100" : "opacity-0")} style={{ backgroundColor: `color-mix(in srgb, ${cardTint(hue, near?.role?.color)} 22%, var(--paper))` }}>
           {near && (
@@ -2797,11 +2926,11 @@ function BehindCard({ tint, on, held = false, phone, face, title, wrapTitle = fa
       <span
         className={cn(
           "absolute grid place-items-center rounded-full bg-[#fff] text-[#111] shadow-sm transition-[opacity,transform] duration-(--dur-2) ease-(--ease-out)",
-          phone ? "top-2 right-2 size-5" : "top-3 right-3 size-5.5",
+          phone ? "top-1.5 right-1.5 size-4.5" : "top-3 right-3 size-5.5",
           on ? "scale-100 opacity-100" : "scale-75 opacity-0",
         )}
       >
-        <Check size={phone ? 11 : 13} strokeWidth={3} />
+        <Check size={phone ? 10 : 13} strokeWidth={3} />
       </span>
       {face}
       <span
@@ -2810,7 +2939,7 @@ function BehindCard({ tint, on, held = false, phone, face, title, wrapTitle = fa
         title={title}
         className={cn(
           "relative block shrink-0 font-semibold",
-          wrapTitle ? (phone ? "mt-1.5 line-clamp-2 text-[13px] leading-[1.2] break-words" : "mt-2 line-clamp-2 text-[14.5px] leading-[1.2] break-words") : cn("truncate", CARD_TITLE[phone ? 1 : 0]),
+          wrapTitle ? (phone ? "mt-1 line-clamp-2 text-[12px] leading-[1.2] break-words" : "mt-2 line-clamp-2 text-[14.5px] leading-[1.2] break-words") : cn("truncate", CARD_TITLE[phone ? 1 : 0]),
         )}
       >
         {title}
@@ -2833,7 +2962,7 @@ function NameHandCard({ entry, current, phone, onPick }: { entry: NamePoolEntry;
       phone={phone}
       title={entry.name}
       face={
-        <span className={cn(FACE_RING, "grid place-items-center overflow-hidden rounded-face bg-paper font-semibold text-ink", CARD_FACE[phone ? 1 : 0], phone ? "text-[17px]" : "text-[21px]")}>
+        <span className={cn(FACE_RING, "grid place-items-center overflow-hidden rounded-face bg-paper font-semibold text-ink", CARD_FACE[phone ? 1 : 0], phone ? "text-[14px]" : "text-[21px]")}>
           {monogram}
         </span>
       }
@@ -2848,7 +2977,7 @@ function DecorHandCard({ role, current, held, phone, onPick }: { role: Role; cur
   const own = role.agentName?.trim() ?? "";
   const folder = folderOf(role);
   const where = folder ? folder.split("/").join(" / ") : t("role.decor");
-  const line = "relative mt-0.5 block min-h-4 shrink-0 truncate text-[11.5px] leading-4 text-ink-3";
+  const line = cn("relative mt-0.5 block shrink-0 truncate text-ink-3", phone ? "min-h-3.5 text-[10px] leading-3.5" : "min-h-4 text-[11.5px] leading-4");
   return (
     <BehindCard
       data-decor-card={role.id}
@@ -2863,7 +2992,7 @@ function DecorHandCard({ role, current, held, phone, onPick }: { role: Role; cur
           <RoleFace role={role} size={FACE_PX[phone ? 1 : 0]} className={cn(FACE_RING, "bg-paper", CARD_FACE[phone ? 1 : 0])} />
         ) : (
           <span className={cn(FACE_RING, "grid place-items-center overflow-hidden rounded-face bg-paper text-ink-3", CARD_FACE[phone ? 1 : 0])}>
-            <Sparkles size={phone ? 22 : 26} aria-hidden />
+            <Sparkles size={phone ? 18 : 26} aria-hidden />
           </span>
         )
       }
@@ -2936,7 +3065,7 @@ function GenericHandCard({ role, current, held, phone, onPick }: { role: Role; c
   const label = role.name.trim();
   const folder = folderOf(role);
   const where = folder ? folder.split("/").join(" / ") : own ? label : "";
-  const line = "relative mt-0.5 block min-h-4 shrink-0 truncate text-[11.5px] leading-4 text-ink-3";
+  const line = cn("relative mt-0.5 block shrink-0 truncate text-ink-3", phone ? "min-h-3.5 text-[10px] leading-3.5" : "min-h-4 text-[11.5px] leading-4");
   return (
     <BehindCard
       data-generic={role.id}

@@ -550,6 +550,7 @@ export const en: Dict = {
   "hand.changeAvatar": "Change avatar",
   "hand.rename": "Rename",
   "hand.pickColor": "Pick colour",
+  "hand.resize": "Drag to resize split (double-click to reset)",
   "channel.event.leave": "{nick} removed",
   "channel.event.leaveSelf": "{nick} left",
   "channel.event.rename": "{from} is now {nick}",

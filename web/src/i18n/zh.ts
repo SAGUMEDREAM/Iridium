@@ -550,6 +550,7 @@ export const zh = {
   "hand.changeAvatar": "换头像",
   "hand.rename": "改名",
   "hand.pickColor": "选颜色",
+  "hand.resize": "拖动调整左右宽度（双击复原）",
   "channel.event.leave": "{nick} 已移出",
   "channel.event.leaveSelf": "{nick} 已退出",
   "channel.event.rename": "{from} 改名为 {nick}",

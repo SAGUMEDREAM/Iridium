@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { NamePool, Role } from "../src/api/types.gen";
 import { choicesQ, HERE } from "../src/chat/choices";
-import { Hand, type Card } from "../src/chat/channel/hand";
+import { HAND_SPLIT_KEY, Hand, type Card } from "../src/chat/channel/hand";
 import { drawHandIdentity, handNameCandidates, moreNames } from "../src/chat/channel/handname";
 import { HandPickChips } from "../src/chat/channel/handpicks";
 import { dropPicks, takePicks, toggle, undeal, usePicks } from "../src/chat/channel/picks";
@@ -678,9 +678,12 @@ test("clicking a hand card opens two independent scrollable panes and split bott
     const firstBatch = [...rightStrip.querySelectorAll<HTMLButtonElement>("[data-decor-card]")];
     expect(firstBatch.length).toBe(6);
 
-    // Split bottom selector bar: left has drill bar (agent/server chips), right has decor bar (Random / folder / Shuffle), with a crisp divider and no edge fade masks.
+    // Split bottom selector bar: left has drill bar (agent/server chips), right has decor bar (Random / folder / Shuffle), united by one continuous draggable separator and no edge fade masks.
     expect(host.querySelector("[data-hand-split-bars]")).not.toBeNull();
-    expect(host.querySelector("[data-split-bar-divider]")).not.toBeNull();
+    expect(host.querySelector("[data-split-bar-divider]")).toBeNull();
+    const divider = host.querySelector<HTMLElement>('[data-stage-divider][role="separator"]')!;
+    expect(divider).not.toBeNull();
+    expect(divider.getAttribute("aria-orientation")).toBe("vertical");
     expect(leftStrip.style.maskImage).toBe("");
     expect(rightStrip.style.maskImage).toBe("");
     expect(host.querySelector("[data-hand-left-bar] [data-hand-drill]")).not.toBeNull();
@@ -878,6 +881,65 @@ test("drilling into detailed agent model selection and picking a model still sho
     expect(picked!.body).toEqual(expect.objectContaining({ agent: "codex", model: "gpt-6.2-sol", decor: "d2", nick: "Chihaya", color: "#2743d2" }));
   } finally {
     dropPicks("ch-drill-decor");
+    restoreRO();
+  }
+});
+
+test("unified split divider drags both card strip and bottom bar together, resets on double-click, and persists in localStorage (#144)", async () => {
+  const restoreRO = stubRO(1000);
+  try {
+    const decors: Role[] = [
+      { id: "d1", kind: "decor", name: "", agent: "" as Role["agent"], agentName: "Haruka", color: "#e22b30" },
+      { id: "d2", kind: "decor", name: "", agent: "" as Role["agent"], agentName: "Chihaya", color: "#2743d2" },
+    ];
+    await drawHand("ch-split-drag", decors, poolOf([{ name: "Mina", builtin: true }]), [{ agent: "claude", name: "Claude" }]);
+    act(() => host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Claude"]')!.click());
+
+    const divider = host.querySelector<HTMLElement>('[data-stage-divider][role="separator"]')!;
+    const leftStrip = host.querySelector<HTMLElement>("[data-hand-left-strip]")!;
+    const leftBar = host.querySelector<HTMLElement>("[data-hand-left-bar]")!;
+    expect(leftStrip.style.width).toBe("500px");
+    expect(leftBar.style.width).toBe("500px");
+
+    // Drag divider right by +120px -> both left card strip and left bottom bar move in lockstep and persist.
+    act(() => {
+      divider.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientX: 500, button: 0 }));
+    });
+    act(() => {
+      divider.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, cancelable: true, clientX: 620 }));
+    });
+    expect(leftStrip.style.width).toBe("620px");
+    expect(leftBar.style.width).toBe("620px");
+    act(() => {
+      divider.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, cancelable: true, clientX: 620 }));
+    });
+    expect(Number(localStorage.getItem(HAND_SPLIT_KEY[0]))).toBeCloseTo(0.62, 3);
+
+    // Arrow key nudges split width and persists; double-click resets to 50/50.
+    act(() => {
+      divider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+    });
+    expect(leftStrip.style.width).toBe("604px");
+    expect(Number(localStorage.getItem(HAND_SPLIT_KEY[0]))).toBeCloseTo(0.604, 3);
+
+    act(() => {
+      divider.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+    });
+    expect(leftStrip.style.width).toBe("500px");
+    expect(leftBar.style.width).toBe("500px");
+    expect(Number(localStorage.getItem(HAND_SPLIT_KEY[0]))).toBeCloseTo(0.5, 3);
+
+    // Pre-saved ratio is restored on next fresh mount.
+    localStorage.setItem(HAND_SPLIT_KEY[0], "0.6500");
+    act(() => root.unmount());
+    root = createRoot(host);
+    await drawHand("ch-split-drag-2", decors, poolOf([{ name: "Mina", builtin: true }]), [{ agent: "claude", name: "Claude" }]);
+    act(() => host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Claude"]')!.click());
+    expect(host.querySelector<HTMLElement>("[data-hand-left-strip]")!.style.width).toBe("650px");
+    expect(host.querySelector<HTMLElement>("[data-hand-left-bar]")!.style.width).toBe("650px");
+  } finally {
+    dropPicks("ch-split-drag");
+    dropPicks("ch-split-drag-2");
     restoreRO();
   }
 });
