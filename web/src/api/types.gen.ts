@@ -3778,10 +3778,6 @@ export interface Settings {
    */
   idleReap: string;
   /**
-   * QuotaHidden: the quota bars not shown, each "<agent>:<account>:<group>:<model>".
-   */
-  quotaHidden: string[];
-  /**
    * Modes: the approval mode a new session of each agent starts in; an agent left out starts in
    * its own default.
    */
@@ -3813,7 +3809,6 @@ export interface SyncSet {
  */
 export interface SettingsPatch {
   idleReap?: string;
-  quotaHidden?: string[];
   modes?: { [key: string]: string};
   lang?: string;
   beta?: boolean;
