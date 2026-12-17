@@ -479,9 +479,8 @@ func (s *Server) allApps() (api.Apps, error) {
 		}
 		apps = append(apps, app)
 	}
-	// This node's app only with more than one login (or a public origin): one alone is this
-	// machine's person.
-	if s.web().Public() || web.Logins > 1 {
+	// Even a single local login needs its app for mentions and wake lists.
+	if s.web().Public() || web.Logins > 0 {
 		out.Apps = append(out.Apps, web)
 	}
 	out.Apps = append(out.Apps, apps...)
