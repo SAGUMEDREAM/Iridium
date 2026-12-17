@@ -685,51 +685,59 @@ export function fanOf(all: number, w: number, cw: number) {
   return { track, rest: 0, pitch, radius, maxDeg, overflow, slot };
 }
 
-/** Split-hand layout when a card is picked and decor cards push out to its right (kumo #1, #7):
- *  picked capability card(s) sit high on the far left (liftY), separated by splitGap from a lower
- *  fan of random decor cards (dropY) creating a clear left-high / right-low visual hierarchy. */
+/** Split-hand layout when a card is picked and decor cards push out on the right (kumo #1, #7,
+ *  #38, #40): two completely independent horizontal scroll regions sharing the same baseline
+ *  height (liftY = 0, no vertical jump on the left) with a subtle two-tier offset on the right
+ *  pane (dropY = 8/12px). Both panes scroll and curve along their own wheel arcs independently. */
 export function stageOf(leftCount: number, rightCount: number, w: number, cw: number, phone: boolean) {
   const narrow = w < 520;
-  const pad = narrow ? 18 : 32;
-  const leftPitch = Math.round(cw * (leftCount > 2 ? 0.72 : 0.88));
+  const leftW = w > 0 ? Math.max(Math.min(w, Math.round(cw * 1.18)), Math.round(w * (narrow ? 0.46 : 0.48))) : 0;
+  const rightW = Math.max(0, w - leftW);
+  const leftPad = narrow ? 14 : 24;
+  const rightPad = narrow ? 14 : 24;
+  const leftPitch = Math.round(cw * (narrow ? 0.86 : 0.88));
   const rightPitch = Math.round(cw * (narrow ? 0.84 : 0.88));
-  const splitGap = narrow ? 24 : 44;
-  const dropY = phone ? 18 : 26;
-  const liftY = phone ? -4 : -6;
+  const liftY = 0;
+  const dropY = phone ? 8 : 12;
   const leftSpan = leftCount > 0 ? (leftCount - 1) * leftPitch + cw : 0;
-  const rightStartX = pad + leftSpan + (leftCount > 0 ? splitGap : 0);
+  const leftOverflow = leftW > 0 && leftCount > 0 && leftSpan + 2 * leftPad > leftW;
+  const leftTrack = Math.max(leftW, leftSpan + 2 * leftPad);
   const rightSpan = rightCount > 0 ? (rightCount - 1) * rightPitch + cw : 0;
-  const contentWidth = rightCount > 0 ? rightStartX + rightSpan + pad : pad + leftSpan + pad;
-  const track = Math.max(w, contentWidth);
-  const overflow = contentWidth > w;
-  const radius = Math.max(narrow ? 1200 : 2000, narrow ? w * 2.8 : w * 2.5);
-  const maxDeg = narrow ? 9 : 10;
+  const rightOverflow = rightW > 0 && rightCount > 0 && rightSpan + 2 * rightPad > rightW;
+  const rightTrack = Math.max(rightW, rightSpan + 2 * rightPad);
+  const leftRadius = Math.max(narrow ? 1400 : 2400, leftW * 3.4);
+  const rightRadius = Math.max(narrow ? 1400 : 2400, rightW * 3.4);
+  const maxDeg = narrow ? 8 : 9;
 
-  const leftSlot = (i: number) => {
-    const x = pad + i * leftPitch;
-    const r = leftCount <= 1 ? -1.5 : -2.5 + (i / Math.max(1, leftCount - 1)) * 2.5;
-    return { x, y: liftY, r };
+  const leftSlot = (i: number, leftScrollLeft = 0) => {
+    const x = leftPad + i * leftPitch;
+    const vx = leftOverflow ? leftScrollLeft + leftW / 2 : leftPad + leftSpan / 2;
+    const { r, y } = wheelArc(x + cw / 2, vx, leftRadius, maxDeg);
+    return { x, y: liftY + y, r };
   };
 
-  const rightSlot = (j: number, scrollLeft = 0) => {
-    const x = rightStartX + j * rightPitch;
-    const rightCenter = overflow ? scrollLeft + w * 0.62 : rightStartX + rightSpan / 2;
-    const { r, y } = wheelArc(x + cw / 2, rightCenter, radius, maxDeg);
-    return { x, y: dropY + y, r: Math.max(-maxDeg, Math.min(maxDeg, r + 1.5)) };
+  const rightSlot = (j: number, rightScrollLeft = 0) => {
+    const x = rightPad + j * rightPitch;
+    const vx = rightOverflow ? rightScrollLeft + rightW / 2 : rightPad + rightSpan / 2;
+    const { r, y } = wheelArc(x + cw / 2, vx, rightRadius, maxDeg);
+    return { x, y: dropY + y, r };
   };
 
   return {
-    pad,
+    leftW,
+    rightW,
+    leftPad,
+    rightPad,
     leftPitch,
     rightPitch,
-    splitGap,
-    dropY,
     liftY,
+    dropY,
     leftSpan,
-    rightStartX,
-    dividerX: pad + leftSpan + splitGap / 2,
-    track,
-    overflow,
+    rightSpan,
+    leftTrack,
+    rightTrack,
+    leftOverflow,
+    rightOverflow,
     leftSlot,
     rightSlot,
   };
@@ -954,11 +962,9 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const drillKey = drill.level === "recommended" ? "rec" : drill.level === "server" ? `srv:${drill.node}` : `agt:${drill.node}:${drill.agent}`;
   const exitNaming = useCallback(() => setNaming(null), []);
   const exitModelPick = useCallback(() => setModelPick(null), []);
-  const exitDecorStage = useCallback(() => setDecorStage(null), []);
   const enterServer = (node: string) => {
     setNaming(null);
     setModelPick(null);
-    setDecorStage(null);
     setDrillPreset("");
     setDrillAttach("");
     setDrill({ level: "server", node });
@@ -966,7 +972,6 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const enterAgent = (node: string, agent: Agent) => {
     setNaming(null);
     setModelPick(null);
-    setDecorStage(null);
     setDrillPreset("");
     setDrillAttach("");
     setDrill({ level: "agent", node, agent });
@@ -974,7 +979,6 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const backToRecommended = () => {
     setNaming(null);
     setModelPick(null);
-    setDecorStage(null);
     setDrillPreset("");
     setDrillAttach("");
     setDrill({ level: "recommended" });
@@ -1098,12 +1102,20 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const cw = phone ? 140 : 164;
   const ch = phone ? 180 : 212;
   const n = cards.length;
-  const showMore = drill.level !== "agent" && !naming && !modelPick && !inStage;
+  const showMore = drill.level !== "agent" && !naming && !modelPick;
   const totalSlots = showMore ? n + 1 : n;
   const fan = useMemo(() => fanOf(totalSlots, w, cw), [totalSlots, w, cw]);
 
-  // Decor stage: left picked cards + right random/folder decor cards (left-high, right-low).
-  const stageLeftCards = useMemo(() => (inStage ? picked.map((p) => sourceCardOf(p.key) ?? p) : []), [inStage, picked, sourceCardOf]);
+  // Decor stage: left pane keeps picked cards at front followed by all remaining left cards (+ More),
+  // while right pane independently scrolls random/folder decor cards at a subtle lower tier (kumo #38, #40).
+  const stageLeftCards = useMemo(() => {
+    if (!inStage) return [] as Card[];
+    const pickedKeys = new Set(picked.map((p) => p.key));
+    const pickedFront = picked.map((p) => sourceCardOf(p.key) ?? p);
+    const rest = cards.filter((c) => !pickedKeys.has(c.key));
+    return [...pickedFront, ...rest];
+  }, [inStage, picked, cards, sourceCardOf]);
+  const stageLeftCount = stageLeftCards.length + (showMore ? 1 : 0);
   const stageTargetPool = stageTarget ? poolFor(stageTarget.node?.id ?? basePoolNode) : localPool;
   const stageOtherTaken = useMemo(() => {
     const s = new Set<string>();
@@ -1124,8 +1136,8 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   }, [inStage, decorStage, decorCards, decorHeld, stageTarget?.decor?.id, phone]);
   const stageDecors = stageDecorDraw.items;
   const stage = useMemo(
-    () => (inStage ? stageOf(stageLeftCards.length, stageDecors.length, w, cw, phone) : null),
-    [inStage, stageLeftCards.length, stageDecors.length, w, cw, phone],
+    () => (inStage ? stageOf(stageLeftCount, stageDecors.length, w, cw, phone) : null),
+    [inStage, stageLeftCount, stageDecors.length, w, cw, phone],
   );
 
   // Naming: the free names (its own first, then the ones added, then a draw of the built-in ones).
@@ -1175,9 +1187,12 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const expandCount = naming ? namingItems.length : modelPick ? modelPickShown.length : 0;
   const prefixCards = useMemo(() => {
     if (!expand) return inStage ? stageLeftCards : cards;
+    if (decorStage) {
+      const idx = picked.findIndex((p) => p.key === expand.cardKey);
+      if (idx >= 0) return picked.slice(0, idx + 1).map((p) => sourceCardOf(p.key) ?? p);
+    }
     const inCards = cards.findIndex((c) => c.key === expand.cardKey);
-    if (inCards >= 0 && !decorStage) return cards.slice(0, Math.min(cards.length, expand.targetIdx + 1));
-    // Opened from decorStage or for a card outside the current drill deck: anchor picked cards up to target.
+    if (inCards >= 0) return cards.slice(0, Math.min(cards.length, expand.targetIdx + 1));
     const idx = picked.findIndex((p) => p.key === expand.cardKey);
     if (idx >= 0) return picked.slice(0, idx + 1).map((p) => sourceCardOf(p.key) ?? p);
     return cards.slice(0, Math.min(cards.length, expand.targetIdx + 1));
@@ -1196,30 +1211,41 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     return { pitch, startX, track, overflow: track > w };
   }, [expand, expandCount, fan.pitch, fan.track, cw, w, phone]);
 
-  const activeTrack = expandLayout ? expandLayout.track : stage ? stage.track : fan.track;
-  const activeOverflow = expandLayout ? expandLayout.overflow : stage ? stage.overflow : fan.overflow;
+  const leftViewW = inStage && stage ? stage.leftW : w;
+  const leftActiveTrack = expandLayout ? expandLayout.track : stage ? stage.leftTrack : fan.track;
+  const leftActiveOverflow = expandLayout ? expandLayout.overflow : stage ? stage.leftOverflow : fan.overflow;
 
   const strip = useRef<HTMLDivElement>(null);
-  // Key-indexed slot map prevents unmount/reorder ref collisions that previously left replacement
-  // cards stranded upright at (0, 0) after deleting a card from a full hand.
+  const rightStrip = useRef<HTMLDivElement>(null);
+  // Separate key-indexed slot maps for the left/full strip and the independent right decor strip so
+  // scrolling or gliding one pane never cancels or touches transitions in the other pane.
   const slots = useRef(new Map<string, HTMLDivElement>());
   const setSlotRef = useCallback((key: string, el: HTMLDivElement | null) => {
     if (el) slots.current.set(key, el);
     else slots.current.delete(key);
   }, []);
+  const rightSlots = useRef(new Map<string, HTMLDivElement>());
+  const setRightSlotRef = useCallback((key: string, el: HTMLDivElement | null) => {
+    if (el) rightSlots.current.set(key, el);
+    else rightSlots.current.delete(key);
+  }, []);
   const wheelRaf = useRef(0);
-  const animRaf = useRef(0);
-  const glideTimer = useRef(0);
+  const rightWheelRaf = useRef(0);
+  const leftAnimRaf = useRef(0);
+  const rightAnimRaf = useRef(0);
+  const leftGlideTimer = useRef(0);
+  const rightGlideTimer = useRef(0);
   const scrollingUntil = useRef(0);
   const prevKeysRef = useRef("");
+  const prevPickedCountRef = useRef(0);
   const prevDrillRef = useRef(drillKey);
   const prevExpandKeyRef = useRef<string | null>(null);
   const prevModeRef = useRef<"fan" | "stage" | "expand">("fan");
   const prevStageSigRef = useRef("");
-  // Pure-math screen coordinates of each slot before a mode transition (zero DOM reads).
+  // Pure-math viewport-relative coordinates of left/full slots before a transition (zero DOM reads).
   const prevPosRef = useRef(new Map<string, { x: number; y: number; r: number }>());
 
-  const orderedKeys = useMemo(() => {
+  const leftOrderedKeys = useMemo(() => {
     if (naming) {
       return [...prefixCards.map((c) => c.key), ...namingItems.map((e) => e.key)];
     }
@@ -1227,20 +1253,20 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       return [...prefixCards.map((c) => c.key), ...modelPickShown.map((m) => `m:${m.value}`)];
     }
     if (inStage) {
-      return [...stageLeftCards.map((c) => c.key), ...stageDecors.map((d) => `decor:${d.id}`)];
+      return showMore ? [...stageLeftCards.map((c) => c.key), "__more__"] : stageLeftCards.map((c) => c.key);
     }
     return showMore ? [...cards.map((c) => c.key), "__more__"] : cards.map((c) => c.key);
-  }, [naming, modelPick, inStage, prefixCards, namingItems, modelPickShown, stageLeftCards, stageDecors, cards, showMore]);
-  const slotKeysStr = orderedKeys.join("\0");
+  }, [naming, modelPick, inStage, prefixCards, namingItems, modelPickShown, stageLeftCards, cards, showMore]);
+  const leftKeysStr = leftOrderedKeys.join("\0");
 
-  const clearGlide = useCallback(() => {
-    if (animRaf.current) {
-      cancelAnimationFrame(animRaf.current);
-      animRaf.current = 0;
+  const clearLeftGlide = useCallback(() => {
+    if (leftAnimRaf.current) {
+      cancelAnimationFrame(leftAnimRaf.current);
+      leftAnimRaf.current = 0;
     }
-    if (glideTimer.current) {
-      clearTimeout(glideTimer.current);
-      glideTimer.current = 0;
+    if (leftGlideTimer.current) {
+      clearTimeout(leftGlideTimer.current);
+      leftGlideTimer.current = 0;
     }
     for (const node of slots.current.values()) {
       if (node.style.transition) node.style.transition = "";
@@ -1248,41 +1274,51 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     }
   }, []);
 
-  /** Record current slots' viewport-relative coordinates (pure math, zero layout reads). */
-  const snapshotPositions = useCallback(
+  const clearRightGlide = useCallback(() => {
+    if (rightAnimRaf.current) {
+      cancelAnimationFrame(rightAnimRaf.current);
+      rightAnimRaf.current = 0;
+    }
+    if (rightGlideTimer.current) {
+      clearTimeout(rightGlideTimer.current);
+      rightGlideTimer.current = 0;
+    }
+    for (const node of rightSlots.current.values()) {
+      if (node.style.transition) node.style.transition = "";
+      if (node.style.opacity) node.style.opacity = "";
+    }
+  }, []);
+
+  /** Record current left/full slots' viewport-relative coordinates (pure math, zero layout reads). */
+  const snapshotLeftPositions = useCallback(
     (sl: number) => {
       const map = prevPosRef.current;
       map.clear();
       if (inStage && stage) {
-        for (let i = 0; i < stageLeftCards.length; i++) {
-          const p = stage.leftSlot(i);
-          map.set(stageLeftCards[i]!.key, { x: p.x - sl, y: p.y, r: p.r });
-        }
-        for (let j = 0; j < stageDecors.length; j++) {
-          const p = stage.rightSlot(j, sl);
-          map.set(`decor:${stageDecors[j]!.id}`, { x: p.x - sl, y: p.y, r: p.r });
+        for (let i = 0; i < leftOrderedKeys.length; i++) {
+          const p = stage.leftSlot(i, sl);
+          map.set(leftOrderedKeys[i]!, { x: p.x - sl, y: p.y, r: p.r });
         }
         return;
       }
       if (!expand) {
-        for (let i = 0; i < orderedKeys.length; i++) {
+        for (let i = 0; i < leftOrderedKeys.length; i++) {
           const p = fan.slot(i, sl);
-          map.set(orderedKeys[i]!, { x: p.x - sl, y: p.y, r: p.r });
+          map.set(leftOrderedKeys[i]!, { x: p.x - sl, y: p.y, r: p.r });
         }
       }
     },
-    [inStage, stage, stageLeftCards, stageDecors, expand, orderedKeys, fan],
+    [inStage, stage, expand, leftOrderedKeys, fan],
   );
 
-  // Apply each card's live GPU transform directly to its slot element (never via React inline
-  // style) so re-renders never overwrite or fight live wheel rotation during momentum scrolls.
-  const syncWheel = useCallback(
+  // Apply left/full pane GPU transforms directly to slot elements so re-renders never fight scroll.
+  const syncLeftWheel = useCallback(
     (animateMoved = false) => {
       const el = strip.current;
       if (!el || !w) return;
       const sl = el.scrollLeft;
       if (animateMoved) {
-        clearGlide();
+        clearLeftGlide();
       }
       let animated = false;
       if (expand && expandLayout) {
@@ -1306,33 +1342,26 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
         return;
       }
       if (inStage && stage) {
-        for (let i = 0; i < stageLeftCards.length; i++) {
-          const key = stageLeftCards[i]!.key;
+        for (let i = 0; i < leftOrderedKeys.length; i++) {
+          const key = leftOrderedKeys[i]!;
           const node = slots.current.get(key);
           if (!node) continue;
-          const p = stage.leftSlot(i);
+          const p = stage.leftSlot(i, sl);
           const nextTransform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) rotate(${p.r.toFixed(2)}deg)`;
           if (animateMoved && node.style.transform && node.style.transform !== nextTransform) {
-            node.style.transition = "transform 320ms cubic-bezier(0.22, 1, 0.36, 1)";
+            node.style.transition = "transform 300ms cubic-bezier(0.22, 1, 0.36, 1)";
             animated = true;
           }
           node.style.transform = nextTransform;
         }
-        for (let j = 0; j < stageDecors.length; j++) {
-          const key = `decor:${stageDecors[j]!.id}`;
-          const node = slots.current.get(key);
-          if (!node) continue;
-          const p = stage.rightSlot(j, sl);
-          node.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) rotate(${p.r.toFixed(2)}deg)`;
-        }
-        snapshotPositions(sl);
+        snapshotLeftPositions(sl);
         if (animated) {
-          glideTimer.current = window.setTimeout(clearGlide, 360);
+          leftGlideTimer.current = window.setTimeout(clearLeftGlide, 340);
         }
         return;
       }
-      for (let i = 0; i < orderedKeys.length; i++) {
-        const key = orderedKeys[i]!;
+      for (let i = 0; i < leftOrderedKeys.length; i++) {
+        const key = leftOrderedKeys[i]!;
         const node = slots.current.get(key);
         if (!node) continue;
         const p = fan.slot(i, sl);
@@ -1343,44 +1372,67 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
         }
         node.style.transform = nextTransform;
       }
-      snapshotPositions(sl);
+      snapshotLeftPositions(sl);
       if (animated) {
-        glideTimer.current = window.setTimeout(clearGlide, 260);
+        leftGlideTimer.current = window.setTimeout(clearLeftGlide, 260);
       }
     },
-    [fan, w, expand, expandLayout, naming, prefixCards, namingItems, modelPickShown, inStage, stage, stageLeftCards, stageDecors, orderedKeys, cw, clearGlide, snapshotPositions],
+    [fan, w, expand, expandLayout, naming, prefixCards, namingItems, modelPickShown, inStage, stage, leftOrderedKeys, cw, clearLeftGlide, snapshotLeftPositions],
   );
 
+  // Apply independent right decor pane GPU transforms directly from rightStrip.scrollLeft.
+  const syncRightWheel = useCallback(() => {
+    const el = rightStrip.current;
+    if (!el || !inStage || !stage) return;
+    const rsl = el.scrollLeft;
+    for (let j = 0; j < stageDecors.length; j++) {
+      const key = `decor:${stageDecors[j]!.id}`;
+      const node = rightSlots.current.get(key);
+      if (!node) continue;
+      const p = stage.rightSlot(j, rsl);
+      node.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) rotate(${p.r.toFixed(2)}deg)`;
+    }
+  }, [inStage, stage, stageDecors]);
+
   const onStripScroll = useCallback(() => {
-    clearGlide();
+    clearLeftGlide();
     scrollingUntil.current = performance.now() + 140;
     if (wheelRaf.current) return;
     wheelRaf.current = requestAnimationFrame(() => {
       wheelRaf.current = 0;
-      syncWheel(false);
+      syncLeftWheel(false);
     });
-  }, [syncWheel, clearGlide]);
+  }, [syncLeftWheel, clearLeftGlide]);
+
+  const onRightStripScroll = useCallback(() => {
+    clearRightGlide();
+    if (rightWheelRaf.current) return;
+    rightWheelRaf.current = requestAnimationFrame(() => {
+      rightWheelRaf.current = 0;
+      syncRightWheel();
+    });
+  }, [syncRightWheel, clearRightGlide]);
 
   useEffect(
     () => () => {
       if (wheelRaf.current) cancelAnimationFrame(wheelRaf.current);
-      clearGlide();
+      if (rightWheelRaf.current) cancelAnimationFrame(rightWheelRaf.current);
+      clearLeftGlide();
+      clearRightGlide();
     },
-    [clearGlide],
+    [clearLeftGlide, clearRightGlide],
   );
 
-  // Non-passive wheel listener: lets macOS trackpad horizontal swipes (deltaX) run natively at
-  // 120Hz with full momentum, while cleanly turning pure vertical mouse/trackpad scroll into
-  // horizontal wheel rotation without vertical overscroll bounce.
+  // Non-passive wheel listener for left/full pane: native trackpad deltaX runs at 120Hz while
+  // pure vertical wheel smoothly rotates ONLY the left/full pane.
   useEffect(() => {
     const el = strip.current;
     if (!el || !there) return;
     const onWheel = (e: WheelEvent) => {
-      if (activeTrack <= w) return;
-      const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? w : 1;
+      if (leftActiveTrack <= leftViewW) return;
+      const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? leftViewW : 1;
       const dx = e.deltaX * scale;
       const dy = e.deltaY * scale;
-      // Native horizontal scroll (Mac trackpad two-finger swipe, tilt wheel, diagonal swipe).
       if (Math.abs(dx) > 0 && Math.abs(dy) <= Math.abs(dx) * 2.5) return;
       if (dy === 0) return;
       const max = el.scrollWidth - el.clientWidth;
@@ -1391,23 +1443,48 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [activeTrack, w, there]);
+  }, [leftActiveTrack, leftViewW, there]);
 
-  // Reset scroll position ONLY on initial mount, viewport width change, or explicit drill-down
+  // Independent non-passive wheel listener for right decor pane: scrolls ONLY decor cards.
+  const rightActiveTrack = stage?.rightTrack ?? 0;
+  const rightViewW = stage?.rightW ?? 0;
+  useEffect(() => {
+    const el = rightStrip.current;
+    if (!el || !inStage) return;
+    const onWheel = (e: WheelEvent) => {
+      if (rightActiveTrack <= rightViewW) return;
+      const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? rightViewW : 1;
+      const dx = e.deltaX * scale;
+      const dy = e.deltaY * scale;
+      if (Math.abs(dx) > 0 && Math.abs(dy) <= Math.abs(dx) * 2.5) return;
+      if (dy === 0) return;
+      const max = el.scrollWidth - el.clientWidth;
+      if (max <= 0) return;
+      if ((dy < 0 && el.scrollLeft <= 0) || (dy > 0 && el.scrollLeft >= max - 1)) return;
+      e.preventDefault();
+      el.scrollLeft += dy;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [inStage, rightActiveTrack, rightViewW]);
+
+  // Reset left scroll position ONLY on initial mount, viewport width change, or explicit drill-down
   // transition — never on hover/pick re-renders or behind-card pixel-locked entries.
   useLayoutEffect(() => {
     const el = strip.current;
-    if (!el || !w || expand || inStage) return;
-    el.scrollTo({ left: fan.rest, behavior: "instant" });
+    if (!el || !w || expand) return;
+    el.scrollTo({ left: inStage ? 0 : fan.rest, behavior: "instant" });
   }, [fan.rest, w, there, drillKey]);
 
-  // Keep wheel angles aligned synchronously after layout/card-count/card-list/drill/expand/stage updates,
-  // driving pure-GPU FLIP glides and staggered decor-card push-outs with zero DOM layout reads.
+  // Keep wheel angles aligned synchronously after layout/card-list/drill/expand/stage updates,
+  // driving pure-GPU FLIP glides on the left pane and staggered decor push-outs on the right pane
+  // with zero DOM layout reads and full scroll isolation between both halves.
   const expandId = naming ? `n:${naming.cardKey}` : modelPick ? `m:${modelPick.cardKey}` : null;
   const curMode: "fan" | "stage" | "expand" = expand ? "expand" : inStage ? "stage" : "fan";
   const stageSig = inStage && decorStage ? `${decorStage.seed}:${decorStage.tab}` : "";
   useLayoutEffect(() => {
     const el = strip.current;
+    const rightEl = rightStrip.current;
     const prevMode = prevModeRef.current;
     const enteringExpand = expand && prevExpandKeyRef.current !== expandId;
     if (enteringExpand && el) {
@@ -1416,13 +1493,16 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     const reduced = typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const enteringStage = curMode === "stage" && prevMode !== "stage";
     const leavingStage = curMode === "fan" && prevMode === "stage";
-    const shufflingStage = curMode === "stage" && prevMode === "stage" && prevStageSigRef.current !== "" && prevStageSigRef.current !== stageSig;
+    const stayingStage = curMode === "stage" && prevMode === "stage";
+    const shufflingStage = stayingStage && prevStageSigRef.current !== "" && prevStageSigRef.current !== stageSig;
 
-    const keysChanged = prevKeysRef.current !== "" && prevKeysRef.current !== slotKeysStr;
+    const leftKeysChanged = prevKeysRef.current !== "" && prevKeysRef.current !== leftKeysStr;
+    const pickedAdded = picked.length > prevPickedCountRef.current;
     const sameDrill = prevDrillRef.current === drillKey;
-    const shouldGlide = keysChanged && sameDrill && curMode === "fan" && prevMode === "fan" && performance.now() >= scrollingUntil.current;
+    const shouldGlideFan = leftKeysChanged && sameDrill && curMode === "fan" && prevMode === "fan" && performance.now() >= scrollingUntil.current;
 
-    prevKeysRef.current = slotKeysStr;
+    prevKeysRef.current = leftKeysStr;
+    prevPickedCountRef.current = picked.length;
     prevDrillRef.current = drillKey;
     prevExpandKeyRef.current = expandId;
     prevModeRef.current = curMode;
@@ -1430,115 +1510,151 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
 
     if (!el || !w) return;
 
-    // 1. Entering decor stage: clicked card glides smoothly to far left while decor cards deal out right.
+    // 1. Entering split stage: left cards stay at baseline height and glide smoothly (picked card
+    //    to the far left, unselected cards behind it), while right decor cards cascade out independently.
     if (enteringStage && stage) {
-      clearGlide();
+      clearLeftGlide();
+      clearRightGlide();
       el.scrollLeft = 0;
+      if (rightEl) rightEl.scrollLeft = 0;
       if (reduced) {
-        syncWheel(false);
+        syncLeftWheel(false);
+        syncRightWheel();
         return;
       }
       const prevMap = prevPosRef.current;
-      // Frame 0 (before paint): place picked left card(s) at their exact prior screen position and
-      // tuck incoming decor cards behind the left anchor with opacity 0.
-      for (let i = 0; i < stageLeftCards.length; i++) {
-        const key = stageLeftCards[i]!.key;
+      for (let i = 0; i < leftOrderedKeys.length; i++) {
+        const key = leftOrderedKeys[i]!;
         const node = slots.current.get(key);
         if (!node) continue;
-        const from = prevMap.get(key) ?? stage.leftSlot(i);
+        const from = prevMap.get(key) ?? stage.leftSlot(i, 0);
         node.style.transition = "none";
         node.style.transform = `translate3d(${from.x.toFixed(1)}px, ${from.y.toFixed(1)}px, 0) rotate(${from.r.toFixed(2)}deg)`;
       }
       for (let j = 0; j < stageDecors.length; j++) {
         const key = `decor:${stageDecors[j]!.id}`;
-        const node = slots.current.get(key);
-        if (!node) continue;
-        const tuckX = stage.pad + Math.min(28, cw * 0.2);
-        const tuckY = stage.dropY + 12;
-        node.style.transition = "none";
-        node.style.opacity = "0";
-        node.style.transform = `translate3d(${tuckX.toFixed(1)}px, ${tuckY.toFixed(1)}px, 0) rotate(-3.5deg) scale(0.92)`;
-      }
-      // Frame 1: single batched GPU transition into left-high / right-low positions.
-      animRaf.current = requestAnimationFrame(() => {
-        animRaf.current = 0;
-        const sl = el.scrollLeft;
-        for (let i = 0; i < stageLeftCards.length; i++) {
-          const key = stageLeftCards[i]!.key;
-          const node = slots.current.get(key);
-          if (!node) continue;
-          const to = stage.leftSlot(i);
-          node.style.transition = "transform 340ms cubic-bezier(0.22, 1, 0.36, 1)";
-          node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
-        }
-        for (let j = 0; j < stageDecors.length; j++) {
-          const key = `decor:${stageDecors[j]!.id}`;
-          const node = slots.current.get(key);
-          if (!node) continue;
-          const to = stage.rightSlot(j, sl);
-          const delay = Math.min(j * 26, 130);
-          node.style.transition = `transform 360ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms, opacity 220ms ease-out ${delay}ms`;
-          node.style.opacity = "1";
-          node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
-        }
-        snapshotPositions(sl);
-        glideTimer.current = window.setTimeout(clearGlide, 520);
-      });
-      return;
-    }
-
-    // 2. Shuffling / switching folder inside decor stage: left card(s) stay locked, right decors cascade in.
-    if (shufflingStage && stage) {
-      clearGlide();
-      el.scrollLeft = 0;
-      if (reduced) {
-        syncWheel(false);
-        return;
-      }
-      for (let i = 0; i < stageLeftCards.length; i++) {
-        const node = slots.current.get(stageLeftCards[i]!.key);
-        if (!node) continue;
-        const p = stage.leftSlot(i);
-        node.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) rotate(${p.r.toFixed(2)}deg)`;
-      }
-      for (let j = 0; j < stageDecors.length; j++) {
-        const node = slots.current.get(`decor:${stageDecors[j]!.id}`);
+        const node = rightSlots.current.get(key);
         if (!node) continue;
         const to = stage.rightSlot(j, 0);
         node.style.transition = "none";
         node.style.opacity = "0";
-        node.style.transform = `translate3d(${(to.x - 18).toFixed(1)}px, ${(to.y + 10).toFixed(1)}px, 0) rotate(${(to.r - 2).toFixed(2)}deg) scale(0.95)`;
+        node.style.transform = `translate3d(${(to.x - 24).toFixed(1)}px, ${(to.y + 4).toFixed(1)}px, 0) rotate(${(to.r - 2).toFixed(2)}deg) scale(0.95)`;
       }
-      animRaf.current = requestAnimationFrame(() => {
-        animRaf.current = 0;
+      leftAnimRaf.current = requestAnimationFrame(() => {
+        leftAnimRaf.current = 0;
         const sl = el.scrollLeft;
-        for (let j = 0; j < stageDecors.length; j++) {
-          const node = slots.current.get(`decor:${stageDecors[j]!.id}`);
+        for (let i = 0; i < leftOrderedKeys.length; i++) {
+          const key = leftOrderedKeys[i]!;
+          const node = slots.current.get(key);
           if (!node) continue;
-          const to = stage.rightSlot(j, sl);
-          const delay = Math.min(j * 22, 110);
-          node.style.transition = `transform 300ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms, opacity 200ms ease-out ${delay}ms`;
+          const to = stage.leftSlot(i, sl);
+          node.style.transition = "transform 340ms cubic-bezier(0.22, 1, 0.36, 1)";
+          node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
+        }
+        snapshotLeftPositions(sl);
+        leftGlideTimer.current = window.setTimeout(clearLeftGlide, 400);
+      });
+      rightAnimRaf.current = requestAnimationFrame(() => {
+        rightAnimRaf.current = 0;
+        const rsl = rightEl?.scrollLeft ?? 0;
+        for (let j = 0; j < stageDecors.length; j++) {
+          const key = `decor:${stageDecors[j]!.id}`;
+          const node = rightSlots.current.get(key);
+          if (!node) continue;
+          const to = stage.rightSlot(j, rsl);
+          const delay = Math.min(j * 24, 120);
+          node.style.transition = `transform 340ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms, opacity 200ms ease-out ${delay}ms`;
           node.style.opacity = "1";
           node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
         }
-        snapshotPositions(sl);
-        glideTimer.current = window.setTimeout(clearGlide, 450);
+        rightGlideTimer.current = window.setTimeout(clearRightGlide, 480);
       });
       return;
     }
 
-    // 3. Exiting decor stage back to full hand: picked card(s) glide smoothly back into their fan slot.
+    // 2. Staying in split stage: left pane and right pane animate and scroll completely independently.
+    if (stayingStage && stage) {
+      if (leftKeysChanged && sameDrill && !reduced && performance.now() >= scrollingUntil.current) {
+        clearLeftGlide();
+        const prevMap = prevPosRef.current;
+        if (pickedAdded) el.scrollLeft = 0;
+        const sl = el.scrollLeft;
+        for (let i = 0; i < leftOrderedKeys.length; i++) {
+          const key = leftOrderedKeys[i]!;
+          const node = slots.current.get(key);
+          if (!node) continue;
+          const prev = prevMap.get(key);
+          const from = prev ? { x: prev.x + sl, y: prev.y, r: prev.r } : stage.leftSlot(i, sl);
+          node.style.transition = "none";
+          node.style.transform = `translate3d(${from.x.toFixed(1)}px, ${from.y.toFixed(1)}px, 0) rotate(${from.r.toFixed(2)}deg)`;
+        }
+        leftAnimRaf.current = requestAnimationFrame(() => {
+          leftAnimRaf.current = 0;
+          const curSl = el.scrollLeft;
+          for (let i = 0; i < leftOrderedKeys.length; i++) {
+            const key = leftOrderedKeys[i]!;
+            const node = slots.current.get(key);
+            if (!node) continue;
+            const to = stage.leftSlot(i, curSl);
+            node.style.transition = "transform 300ms cubic-bezier(0.22, 1, 0.36, 1)";
+            node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
+          }
+          snapshotLeftPositions(curSl);
+          leftGlideTimer.current = window.setTimeout(clearLeftGlide, 360);
+        });
+      } else {
+        if (!sameDrill) el.scrollLeft = 0;
+        syncLeftWheel(false);
+      }
+
+      if (shufflingStage) {
+        clearRightGlide();
+        if (rightEl) rightEl.scrollLeft = 0;
+        if (reduced) {
+          syncRightWheel();
+        } else {
+          for (let j = 0; j < stageDecors.length; j++) {
+            const node = rightSlots.current.get(`decor:${stageDecors[j]!.id}`);
+            if (!node) continue;
+            const to = stage.rightSlot(j, 0);
+            node.style.transition = "none";
+            node.style.opacity = "0";
+            node.style.transform = `translate3d(${(to.x - 18).toFixed(1)}px, ${(to.y + 6).toFixed(1)}px, 0) rotate(${(to.r - 2).toFixed(2)}deg) scale(0.96)`;
+          }
+          rightAnimRaf.current = requestAnimationFrame(() => {
+            rightAnimRaf.current = 0;
+            const rsl = rightEl?.scrollLeft ?? 0;
+            for (let j = 0; j < stageDecors.length; j++) {
+              const node = rightSlots.current.get(`decor:${stageDecors[j]!.id}`);
+              if (!node) continue;
+              const to = stage.rightSlot(j, rsl);
+              const delay = Math.min(j * 22, 110);
+              node.style.transition = `transform 300ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms, opacity 200ms ease-out ${delay}ms`;
+              node.style.opacity = "1";
+              node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
+            }
+            rightGlideTimer.current = window.setTimeout(clearRightGlide, 450);
+          });
+        }
+      } else {
+        syncRightWheel();
+      }
+      return;
+    }
+
+    // 3. Exiting decor stage back to full hand: all left cards glide smoothly back into their full fan slots.
     if (leavingStage) {
-      clearGlide();
+      clearLeftGlide();
+      clearRightGlide();
       el.scrollLeft = fan.rest;
       if (reduced) {
-        syncWheel(false);
+        syncLeftWheel(false);
         return;
       }
       const prevMap = prevPosRef.current;
       const sl = el.scrollLeft;
-      for (let i = 0; i < orderedKeys.length; i++) {
-        const key = orderedKeys[i]!;
+      for (let i = 0; i < leftOrderedKeys.length; i++) {
+        const key = leftOrderedKeys[i]!;
         const node = slots.current.get(key);
         if (!node) continue;
         const prev = prevMap.get(key);
@@ -1548,14 +1664,14 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
           node.style.transform = `translate3d(${prev.x.toFixed(1)}px, ${prev.y.toFixed(1)}px, 0) rotate(${prev.r.toFixed(2)}deg)`;
         } else {
           node.style.opacity = "0";
-          node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${(to.y + 10).toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg) scale(0.96)`;
+          node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${(to.y + 8).toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg) scale(0.96)`;
         }
       }
-      animRaf.current = requestAnimationFrame(() => {
-        animRaf.current = 0;
+      leftAnimRaf.current = requestAnimationFrame(() => {
+        leftAnimRaf.current = 0;
         const curSl = el.scrollLeft;
-        for (let i = 0; i < orderedKeys.length; i++) {
-          const key = orderedKeys[i]!;
+        for (let i = 0; i < leftOrderedKeys.length; i++) {
+          const key = leftOrderedKeys[i]!;
           const node = slots.current.get(key);
           if (!node) continue;
           const to = fan.slot(i, curSl);
@@ -1563,50 +1679,25 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
           node.style.opacity = "1";
           node.style.transform = `translate3d(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px, 0) rotate(${to.r.toFixed(2)}deg)`;
         }
-        snapshotPositions(curSl);
-        glideTimer.current = window.setTimeout(clearGlide, 380);
+        snapshotLeftPositions(curSl);
+        leftGlideTimer.current = window.setTimeout(clearLeftGlide, 380);
       });
       return;
     }
 
-    syncWheel(shouldGlide);
-  }, [syncWheel, there, drillKey, slotKeysStr, expand, expandId, curMode, stageSig, stage, stageLeftCards, stageDecors, orderedKeys, fan, w, cw, clearGlide, snapshotPositions]);
+    syncLeftWheel(shouldGlideFan);
+  }, [syncLeftWheel, syncRightWheel, there, drillKey, leftKeysStr, picked.length, expand, expandId, curMode, stageSig, stage, stageDecors, leftOrderedKeys, fan, w, clearLeftGlide, clearRightGlide, snapshotLeftPositions]);
 
-  /** Enter the split decor stage, capturing visible unselected fan cards into a lightweight
-   *  GPU fade-out layer so the clicked card glides cleanly to the far left without popping. */
-  const openDecorStage = useCallback(
-    (keepKeys: ReadonlySet<string>) => {
-      if (decorCards.length === 0) return;
-      const el = strip.current;
-      const sl = el?.scrollLeft ?? 0;
-      if (!inStage && w > 0) {
-        snapshotPositions(sl);
-        const ghosts: ExitingCard[] = [];
-        for (let i = 0; i < cards.length; i++) {
-          const c = cards[i]!;
-          if (keepKeys.has(c.key)) continue;
-          const p = fan.slot(i, sl);
-          const vx = p.x - sl;
-          if (vx + cw < -40 || vx > w + 40) continue;
-          ghosts.push({
-            key: c.key,
-            card: c,
-            hue: hues.get(c.key) ?? 250,
-            transform: `translate3d(${vx.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) rotate(${p.r.toFixed(2)}deg)`,
-            zIndex: i + 1,
-          });
-        }
-        if (ghosts.length > 0) {
-          clearTimeout(exitTimer.current);
-          setFading(ghosts);
-          exitTimer.current = window.setTimeout(() => setFading([]), 210);
-        }
-      }
-      decorSeedRef.current += 1;
-      setDecorStage({ seed: decorSeedRef.current, tab: "" });
-    },
-    [decorCards.length, inStage, w, snapshotPositions, cards, fan, cw, hues],
-  );
+  /** Enter the split decor stage, snapshotting current left card coordinates for a zero-jump GPU glide. */
+  const openDecorStage = useCallback(() => {
+    if (decorCards.length === 0) return;
+    const sl = strip.current?.scrollLeft ?? 0;
+    if (!inStage && w > 0) {
+      snapshotLeftPositions(sl);
+    }
+    decorSeedRef.current += 1;
+    setDecorStage({ seed: decorSeedRef.current, tab: "" });
+  }, [decorCards.length, inStage, w, snapshotLeftPositions]);
 
   const openNamingFor = (c: Card, idx: number) => {
     setModelPick(null);
@@ -1616,7 +1707,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     }
     const sl = strip.current?.scrollLeft ?? 0;
     const prefixSlots = inStage && stage
-      ? Array.from({ length: idx + 1 }, (_, i) => stage.leftSlot(i))
+      ? Array.from({ length: idx + 1 }, (_, i) => stage.leftSlot(i, sl))
       : Array.from({ length: idx + 1 }, (_, i) => fan.slot(i, sl));
     const node = c.node?.id ?? basePoolNode;
     if (node && canReadPool) void qc.prefetchQuery(namePoolQ(node));
@@ -1652,20 +1743,22 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       setModelPick(null);
       return;
     }
+    let anchorIdx = idx;
     if (ensurePicked && !picked.some((x) => x.key === c.key)) {
       const locked = lockCard(c);
       setNear(c.node ? null : locked);
       toggle(channel, locked);
+      if (inStage) anchorIdx = picked.length;
     }
     const sl = strip.current?.scrollLeft ?? 0;
     const prefixSlots = inStage && stage
-      ? Array.from({ length: idx + 1 }, (_, i) => stage.leftSlot(i))
-      : Array.from({ length: idx + 1 }, (_, i) => fan.slot(i, sl));
+      ? Array.from({ length: anchorIdx + 1 }, (_, i) => stage.leftSlot(i, sl))
+      : Array.from({ length: anchorIdx + 1 }, (_, i) => fan.slot(i, sl));
     const cardAt = c.node ? farAt(c.node.id, c.agent, where.channel) : where;
     void qc.prefetchQuery(choicesQ(c.agent, cardAt));
     setModelPick({
       cardKey: c.key,
-      targetIdx: idx,
+      targetIdx: anchorIdx,
       agent: c.agent,
       node: c.node?.id,
       group: "",
@@ -1794,11 +1887,27 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       return;
     }
     if (inStage) {
-      if (picked.length > 1 && stageTarget?.key !== as.key) {
-        setFocusPick(channel, as.key);
+      const alreadyOn = picked.some((x) => x.key === as.key);
+      if (alreadyOn) {
+        if (picked.length > 1 && stageTarget?.key !== as.key) {
+          setFocusPick(channel, as.key);
+        } else {
+          toggle(channel, as);
+          if (picked.length <= 1) setDecorStage(null);
+        }
       } else {
-        toggle(channel, as);
-        if (picked.length <= 1) setDecorStage(null);
+        const locked = lockCard(as);
+        setNear(as.node ? null : locked);
+        toggle(channel, locked);
+        setFocusPick(channel, locked.key);
+        if (!src.role && !src.body.model && drill.level !== "agent") {
+          const cardAt = src.node ? farAt(src.node.id, src.agent, where.channel) : where;
+          const cached = qc.getQueryData<AgentChoices>(choicesQ(src.agent, cardAt).queryKey);
+          const known = (cached?.models ?? []).filter((m) => knownModel(m.value));
+          if (known.length > 1) {
+            openModelPickFor(src, picked.length);
+          }
+        }
       }
       if (pointer) keysToComposer(channel);
       return;
@@ -1825,7 +1934,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       // Otherwise, when decor cards exist, glide the picked card to the far left and push out
       // random decor cards on the right (kumo #1, #7).
       if (!openedModels && decorCards.length > 0) {
-        openDecorStage(new Set([...picked.map((p) => p.key), as.key]));
+        openDecorStage();
       }
     }
     if (pointer) keysToComposer(channel);
@@ -1850,26 +1959,30 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   };
 
   if (!there) return null;
-  // Keep enough vertical room under the wheel arc and right-low decor stage so cards curving into
-  // view never clip their lower corners.
+  // Constant vertical baseline across full-fan and split-stage so clicking a card NEVER jumps
+  // the hand vertically (kumo #38): depends only on viewport width and resting wheel arc.
   const edge = wheelArc(w, w / 2, fan.radius, fan.maxDeg);
-  const low = Math.max(
-    edge.y + (cw / 2) * Math.sin((Math.abs(edge.r) * Math.PI) / 180),
-    ...Array.from({ length: totalSlots }, (_, i) => fan.slot(i)).map((p) => p.y + (cw / 2) * Math.sin((Math.abs(p.r) * Math.PI) / 180)),
-  );
-  const stageLow = stage ? stage.dropY + (phone ? 18 : 24) : 0;
-  const foot = (phone ? 10 : 18) + Math.min(Math.max(low, stageLow), phone ? 44 : 56);
-  // React owns only static positioning on the slot; transform is updated exclusively by syncWheel.
+  const arcLow = edge.y + (cw / 2) * Math.sin((Math.abs(edge.r) * Math.PI) / 180);
+  const foot = (phone ? 12 : 20) + Math.min(Math.max(arcLow, phone ? 20 : 26), phone ? 40 : 48);
+  const stripH = ch + foot + (phone ? 22 : 30);
+  // React owns only static positioning on the slot; transform is updated exclusively by syncLeftWheel/syncRightWheel.
   const slotBox = (i: number): CSSProperties => ({ position: "absolute", left: 0, bottom: foot, zIndex: i + 1 });
   const hoverCard = (c: Card) => {
     if (performance.now() < scrollingUntil.current) return;
     setNear((prev) => (c.node ? (prev === null ? prev : null) : prev?.key === c.key ? prev : c));
   };
-  const edgeMask: CSSProperties | undefined =
-    (expand || inStage) && activeOverflow
+  const leftEdgeMask: CSSProperties | undefined =
+    (expand || inStage) && leftActiveOverflow
       ? {
-          WebkitMaskImage: "linear-gradient(to right, transparent 0, #000 20px, #000 calc(100% - 24px), transparent 100%)",
-          maskImage: "linear-gradient(to right, transparent 0, #000 20px, #000 calc(100% - 24px), transparent 100%)",
+          WebkitMaskImage: "linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 22px), transparent 100%)",
+          maskImage: "linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 22px), transparent 100%)",
+        }
+      : undefined;
+  const rightEdgeMask: CSSProperties | undefined =
+    inStage && stage?.rightOverflow
+      ? {
+          WebkitMaskImage: "linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 22px), transparent 100%)",
+          maskImage: "linear-gradient(to right, transparent 0, #000 12px, #000 calc(100% - 22px), transparent 100%)",
         }
       : undefined;
   return (
@@ -1889,139 +2002,147 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       <p className={cn("m-0 px-4 text-center tracking-[0.01em] text-ink-4", phone ? "mb-2 text-[calc(19px*var(--s))]" : "mb-8 text-[calc(26px*var(--s))]")}>
         <b className="font-bold text-ink">I</b>nvite any harness, <b className="font-bold text-ink">r</b>un anywhere.
       </p>
-      {/* A large fan-shaped wheel strip that scrolls sideways where the fan does not fit (native
-          Mac horizontal trackpad, vertical mouse wheel, touch swipe); cards curve smoothly along
-          the wheel arc without mutating scrollWidth. */}
-      <div
-        ref={strip}
-        onScroll={onStripScroll}
-        className="no-bar pointer-events-auto w-full shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden overscroll-x-contain"
-        style={{ height: ch + foot + (phone ? 22 : 30), marginTop: phone ? 0 : 8, ...edgeMask }}
-      >
-        <div key={drillKey} className={cn("g-fade relative h-full overflow-hidden", phone && !activeOverflow && !expand && !inStage && "g-drift", picked.length > 0 && "[animation-play-state:paused]")} style={{ width: activeTrack, "--drift-amp": "6px" } as CSSProperties}>
-          {fading.map((exiting) => (
-            <div
-              key={`fade:${exiting.key}`}
-              aria-hidden
-              data-card-exiting=""
-              style={{ position: "absolute", left: 0, bottom: foot, zIndex: exiting.zIndex, transform: exiting.transform }}
-              className="pointer-events-none"
-            >
+      {/* Card strip row: full-width wheel in fan/expand mode; two completely independent horizontal
+          scroll panes (left capability hand + right lower-tier decor hand) in split stage (kumo #38, #40). */}
+      <div className="relative flex w-full shrink-0 items-end" style={{ height: stripH, marginTop: phone ? 0 : 8 }}>
+        <div
+          ref={strip}
+          data-hand-left-strip=""
+          onScroll={onStripScroll}
+          className="no-bar pointer-events-auto relative z-20 h-full shrink-0 touch-pan-x overflow-x-auto overflow-y-hidden overscroll-x-contain"
+          style={{ width: inStage && stage ? stage.leftW : "100%", ...leftEdgeMask }}
+        >
+          <div key={drillKey} className={cn("g-fade relative h-full overflow-hidden", phone && !leftActiveOverflow && !expand && !inStage && "g-drift", picked.length > 0 && "[animation-play-state:paused]")} style={{ width: leftActiveTrack, "--drift-amp": "6px" } as CSSProperties}>
+            {fading.map((exiting) => (
               <div
-                style={{
-                  "--tint": cardTint(exiting.hue, exiting.card.body.color || exiting.card.decor?.color || exiting.card.role?.color),
-                  "--pop-from": "scale(0.9) translateY(12px)",
-                  animation: "g-pop-out 180ms var(--ease-out) forwards",
-                } as CSSProperties}
-                className={cn(
-                  "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]",
-                  CARD_BOX[phone ? 1 : 0],
-                )}
+                key={`fade:${exiting.key}`}
+                aria-hidden
+                data-card-exiting=""
+                style={{ position: "absolute", left: 0, bottom: foot, zIndex: exiting.zIndex, transform: exiting.transform }}
+                className="pointer-events-none"
               >
-                <span className={cn(CARD_BAND, "bg-[color-mix(in_srgb,var(--tint)_22%,var(--paper))]")} />
-                <span className={cn(FACE_RING, "grid place-items-center overflow-hidden rounded-face bg-paper text-ink", CARD_FACE[phone ? 1 : 0])}>
-                  {exiting.card.avatar ? <img src={exiting.card.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={exiting.card.agent} size={phone ? 26 : 32} />}
-                </span>
-                <span className={cn("relative block shrink-0 truncate font-semibold", CARD_TITLE[phone ? 1 : 0])}>{exiting.card.name}</span>
-              </div>
-            </div>
-          ))}
-          {inStage && stage && stageDecors.length > 0 && (
-            <span
-              aria-hidden
-              data-stage-divider=""
-              style={{
-                position: "absolute",
-                left: 0,
-                bottom: foot + Math.round(ch * 0.2),
-                transform: `translate3d(${stage.dividerX.toFixed(1)}px, 0, 0)`,
-              }}
-              className="pointer-events-none h-24 w-px bg-edge/70 transition-opacity duration-(--dur-2)"
-            />
-          )}
-          {prefixCards.map((c, i) => {
-            const pCard = picked.find((x) => x.key === c.key);
-            const isEditingName = naming?.cardKey === c.key;
-            const isPickingModel = modelPick?.cardKey === c.key;
-            const isStageTarget = inStage && stageTarget?.key === c.key;
-            const dimBefore = (!!expand && !pCard && i < expand.targetIdx) || (inStage && picked.length > 1 && !isStageTarget);
-            return (
-              <div
-                key={c.key}
-                ref={(el) => setSlotRef(c.key, el)}
-                data-stage-left={inStage ? c.key : undefined}
-                data-stage-target={isStageTarget ? "" : undefined}
-                style={{ ...slotBox(i), zIndex: isEditingName || isPickingModel || isStageTarget ? 25 : i + 1 }}
-                className={cn("group", WHEEL_SLOT, dimBefore && "opacity-60 transition-opacity duration-(--dur-2)")}
-              >
-                <CardKey
-                  c={c}
-                  pickedCard={pCard}
-                  naming={isEditingName}
-                  pickingModel={isPickingModel}
-                  channel={channel}
-                  at={where}
-                  hue={hues.get(c.key) ?? 250}
-                  on={!!pCard}
-                  phone={phone}
-                  inRecommended={drill.level === "recommended"}
-                  held={!!c.role?.agentName && nameHeld(poolFor(c.node?.id ?? basePoolNode), c.role.agentName)}
-                  near={() => hoverCard(c)}
-                  press={(as, pointer) => pressCard(c, as, pointer, i)}
-                  retune={(as) => repick(channel, as)}
-                  onPickName={() => openNamingFor(c, i)}
-                  onPickModel={() => openModelPickFor(c, i, true)}
-                  onReroll={() => reroll(c)}
-                  onBeforeRemove={() => startRemoveAnim(c)}
-                />
-              </div>
-            );
-          })}
-          {inStage &&
-            stageDecors.map((d, j) => (
-              <div key={`decor:${d.id}`} ref={(el) => setSlotRef(`decor:${d.id}`, el)} style={slotBox(stageLeftCards.length + j)} className={WHEEL_SLOT}>
-                <DecorHandCard
-                  role={d}
-                  current={stageTarget?.decor?.id === d.id}
-                  held={stageTarget?.decor?.id !== d.id && decorHeld(d)}
-                  phone={phone}
-                  onPick={() => pickDecorCandidate(d)}
-                />
+                <div
+                  style={{
+                    "--tint": cardTint(exiting.hue, exiting.card.body.color || exiting.card.decor?.color || exiting.card.role?.color),
+                    "--pop-from": "scale(0.9) translateY(12px)",
+                    animation: "g-pop-out 180ms var(--ease-out) forwards",
+                  } as CSSProperties}
+                  className={cn(
+                    "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]",
+                    CARD_BOX[phone ? 1 : 0],
+                  )}
+                >
+                  <span className={cn(CARD_BAND, "bg-[color-mix(in_srgb,var(--tint)_22%,var(--paper))]")} />
+                  <span className={cn(FACE_RING, "grid place-items-center overflow-hidden rounded-face bg-paper text-ink", CARD_FACE[phone ? 1 : 0])}>
+                    {exiting.card.avatar ? <img src={exiting.card.avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={exiting.card.agent} size={phone ? 26 : 32} />}
+                  </span>
+                  <span className={cn("relative block shrink-0 truncate font-semibold", CARD_TITLE[phone ? 1 : 0])}>{exiting.card.name}</span>
+                </div>
               </div>
             ))}
-          {naming &&
-            namingItems.map((e, j) => (
-              <div key={e.key} ref={(el) => setSlotRef(e.key, el)} style={slotBox(prefixCards.length + j)} className={cn("g-fade", WHEEL_SLOT)}>
-                {e.generic ? (
-                  <GenericHandCard role={e.generic} current={(namingPicked?.decor?.id ?? namingPicked?.generic?.id) === e.generic.id} held={(namingPicked?.decor?.id ?? namingPicked?.generic?.id) !== e.generic.id && namingHeld(e.generic)} phone={phone} onPick={() => putGeneric(e.generic!)} />
-                ) : (
-                  <NameHandCard
-                    entry={e.entry!}
-                    current={!namingPicked?.decor && !namingPicked?.generic && !!namingNick && namingNick.toLowerCase() === e.entry!.name.toLowerCase()}
+            {prefixCards.map((c, i) => {
+              const pCard = picked.find((x) => x.key === c.key);
+              const isEditingName = naming?.cardKey === c.key;
+              const isPickingModel = modelPick?.cardKey === c.key;
+              const isStageTarget = inStage && stageTarget?.key === c.key;
+              const dimBefore = (!!expand && !pCard && i < expand.targetIdx) || (inStage && !!pCard && picked.length > 1 && !isStageTarget);
+              return (
+                <div
+                  key={c.key}
+                  ref={(el) => setSlotRef(c.key, el)}
+                  data-stage-left={inStage ? c.key : undefined}
+                  data-stage-target={isStageTarget ? "" : undefined}
+                  style={{ ...slotBox(i), zIndex: isEditingName || isPickingModel || isStageTarget ? 25 : i + 1 }}
+                  className={cn("group", WHEEL_SLOT, dimBefore && "opacity-70 transition-opacity duration-(--dur-2)")}
+                >
+                  <CardKey
+                    c={c}
+                    pickedCard={pCard}
+                    naming={isEditingName}
+                    pickingModel={isPickingModel}
+                    channel={channel}
+                    at={where}
+                    hue={hues.get(c.key) ?? 250}
+                    on={!!pCard}
                     phone={phone}
-                    onPick={() => pickNameCandidate(e.entry!)}
+                    inRecommended={drill.level === "recommended"}
+                    held={!!c.role?.agentName && nameHeld(poolFor(c.node?.id ?? basePoolNode), c.role.agentName)}
+                    near={() => hoverCard(c)}
+                    press={(as, pointer) => pressCard(c, as, pointer, i)}
+                    retune={(as) => repick(channel, as)}
+                    onPickName={() => openNamingFor(c, i)}
+                    onPickModel={() => openModelPickFor(c, i, true)}
+                    onReroll={() => reroll(c)}
+                    onBeforeRemove={() => startRemoveAnim(c)}
                   />
-                )}
+                </div>
+              );
+            })}
+            {naming &&
+              namingItems.map((e, j) => (
+                <div key={e.key} ref={(el) => setSlotRef(e.key, el)} style={slotBox(prefixCards.length + j)} className={cn("g-fade", WHEEL_SLOT)}>
+                  {e.generic ? (
+                    <GenericHandCard role={e.generic} current={(namingPicked?.decor?.id ?? namingPicked?.generic?.id) === e.generic.id} held={(namingPicked?.decor?.id ?? namingPicked?.generic?.id) !== e.generic.id && namingHeld(e.generic)} phone={phone} onPick={() => putGeneric(e.generic!)} />
+                  ) : (
+                    <NameHandCard
+                      entry={e.entry!}
+                      current={!namingPicked?.decor && !namingPicked?.generic && !!namingNick && namingNick.toLowerCase() === e.entry!.name.toLowerCase()}
+                      phone={phone}
+                      onPick={() => pickNameCandidate(e.entry!)}
+                    />
+                  )}
+                </div>
+              ))}
+            {modelPick &&
+              modelPickShown.map((m, j) => (
+                <div key={`m:${m.value}`} ref={(el) => setSlotRef(`m:${m.value}`, el)} style={slotBox(prefixCards.length + j)} className={cn("g-fade", WHEEL_SLOT)}>
+                  <ModelHandCard
+                    agent={modelPick.agent}
+                    model={m}
+                    current={modelPickCurrent === m.value}
+                    phone={phone}
+                    onPick={() => pickModelCandidate(m)}
+                  />
+                </div>
+              ))}
+            {showMore && (
+              <div ref={(el) => setSlotRef("__more__", el)} style={slotBox(prefixCards.length)} className={WHEEL_SLOT}>
+                <MoreCard phone={phone} channel={channel} near={near && !near.node && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
               </div>
-            ))}
-          {modelPick &&
-            modelPickShown.map((m, j) => (
-              <div key={`m:${m.value}`} ref={(el) => setSlotRef(`m:${m.value}`, el)} style={slotBox(prefixCards.length + j)} className={cn("g-fade", WHEEL_SLOT)}>
-                <ModelHandCard
-                  agent={modelPick.agent}
-                  model={m}
-                  current={modelPickCurrent === m.value}
-                  phone={phone}
-                  onPick={() => pickModelCandidate(m)}
-                />
-              </div>
-            ))}
-          {showMore && (
-            <div ref={(el) => setSlotRef("__more__", el)} style={slotBox(n)} className={WHEEL_SLOT}>
-              <MoreCard phone={phone} channel={channel} near={near && !near.node && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
-            </div>
-          )}
+            )}
+          </div>
         </div>
+        {inStage && stage && (
+          <span
+            aria-hidden
+            data-stage-divider=""
+            style={{ left: stage.leftW, bottom: foot + Math.round(ch * 0.16) }}
+            className="pointer-events-none absolute z-30 h-28 w-px -translate-x-1/2 bg-edge/75"
+          />
+        )}
+        {inStage && stage && (
+          <div
+            ref={rightStrip}
+            data-hand-right-strip=""
+            onScroll={onRightStripScroll}
+            className="no-bar pointer-events-auto relative z-10 h-full min-w-0 flex-1 touch-pan-x overflow-x-auto overflow-y-hidden overscroll-x-contain"
+            style={rightEdgeMask}
+          >
+            <div className="relative h-full overflow-hidden" style={{ width: stage.rightTrack }}>
+              {stageDecors.map((d, j) => (
+                <div key={`decor:${d.id}`} ref={(el) => setRightSlotRef(`decor:${d.id}`, el)} style={slotBox(j)} className={WHEEL_SLOT}>
+                  <DecorHandCard
+                    role={d}
+                    current={stageTarget?.decor?.id === d.id}
+                    held={stageTarget?.decor?.id !== d.id && decorHeld(d)}
+                    phone={phone}
+                    onPick={() => pickDecorCandidate(d)}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
       {naming ? (
         <HandNameBar
@@ -2044,14 +2165,42 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
           onPreset={setModelPreset}
           onAttach={setModelAttach}
         />
-      ) : inStage && decorStage ? (
-        <HandDecorBar
-          tab={decorStage.tab}
-          decors={decorCards}
-          onBack={exitDecorStage}
-          onTab={stageTab}
-          onMore={stageDecorDraw.more ? () => setDecorStage((cur) => (cur ? { ...cur, seed: cur.seed + 1 } : null)) : undefined}
-        />
+      ) : inStage && stage && decorStage ? (
+        <div data-hand-split-bars="" className="pointer-events-auto mt-1 flex h-11 w-full shrink-0 items-center">
+          <div
+            data-hand-left-bar=""
+            style={{ width: stage.leftW }}
+            className="flex h-full shrink-0 items-center justify-center overflow-hidden px-2"
+          >
+            <HandDrillBar
+              compact
+              drill={drill}
+              servers={servers}
+              activeServer={activeServer}
+              kindName={kindName}
+              choices={drillChoices}
+              preset={drillPreset}
+              attach={drillAttach}
+              lang={lang}
+              onRecommended={backToRecommended}
+              onServer={enterServer}
+              onAgent={enterAgent}
+              onPrefetchAgent={(node, agent) => void qc.prefetchQuery(choicesQ(agent, node ? farAt(node, agent, where.channel) : where))}
+              onPreset={setDrillPreset}
+              onAttach={setDrillAttach}
+            />
+          </div>
+          <span aria-hidden className="h-4 w-px shrink-0 bg-edge/80" />
+          <div data-hand-right-bar="" className="flex h-full min-w-0 flex-1 items-center justify-center overflow-hidden px-2">
+            <HandDecorBar
+              compact
+              tab={decorStage.tab}
+              decors={decorCards}
+              onTab={stageTab}
+              onMore={stageDecorDraw.more ? () => setDecorStage((cur) => (cur ? { ...cur, seed: cur.seed + 1 } : null)) : undefined}
+            />
+          </div>
+        </div>
       ) : (
         <HandDrillBar
           drill={drill}
@@ -2857,9 +3006,9 @@ function DecorHandCard({ role, current, held, phone, onPick }: { role: Role; cur
   );
 }
 
-/** Bottom bar while the split decor stage is open: Continue picking (back to full capability hand),
- *  Random draw tab (with Shuffle when more decors exist), and decor folder filters. */
-function HandDecorBar({ tab, decors, onBack, onTab, onMore }: { tab: string; decors: readonly Role[]; onBack: () => void; onTab: (tab: string) => void; onMore?: () => void }) {
+/** Right-half bottom selector bar in split decor stage (kumo #41, #42): Random draw tab,
+ *  decor folder filters (with subfolder navigation), and Shuffle when more decors exist. */
+function HandDecorBar({ compact, tab, decors, onTab, onMore }: { compact?: boolean; tab: string; decors: readonly Role[]; onTab: (tab: string) => void; onMore?: () => void }) {
   const top = tab && tab !== UNGROUPED ? tab.split("/")[0]! : "";
   const row = useRef<HTMLDivElement>(null);
   const stay = useStayPut(row);
@@ -2872,7 +3021,15 @@ function HandDecorBar({ tab, decors, onBack, onTab, onMore }: { tab: string; dec
   const folderIcon = <Folder size={13} className="shrink-0" aria-hidden />;
   const roots = subfolders(decors, "");
   return (
-    <div ref={row} onClickCapture={stay} data-hand-decor-bar="" className="no-bar pointer-events-auto mt-1 flex h-11 max-w-full shrink-0 items-center gap-1.5 overflow-x-auto overscroll-x-contain px-4 py-1">
+    <div
+      ref={row}
+      onClickCapture={stay}
+      data-hand-decor-bar=""
+      className={cn(
+        "no-bar pointer-events-auto flex max-w-full shrink-0 items-center gap-1.5 overflow-x-auto overscroll-x-contain py-1",
+        compact ? "h-full px-1" : "mt-1 h-11 px-4",
+      )}
+    >
       {top ? (
         <>
           <button type="button" data-stay="back" data-decor-up="" aria-label={t("hand.back")} onClick={() => onTab(parentOf(tab))} className={DRILL_BACK}>
@@ -2883,10 +3040,6 @@ function HandDecorBar({ tab, decors, onBack, onTab, onMore }: { tab: string; dec
         </>
       ) : (
         <>
-          <button type="button" data-stay="back" data-decor-back="" onClick={onBack} className={DRILL_BACK}>
-            <ChevronLeft size={14} className="shrink-0" aria-hidden />
-            <span>{t("hand.continuePick")}</span>
-          </button>
           {tabKey("", t("hand.random"), <Shuffle size={13} className="shrink-0" aria-hidden />)}
           {roots.map((f) => tabKey(f, f, folderIcon))}
           {roots.length > 0 && cardsIn(decors, "").length > 0 && tabKey(UNGROUPED, t("role.folderUngrouped"))}
@@ -2985,6 +3138,7 @@ function HandNameBar({ tab, generics, onBack, onTab, onMore }: { tab: string; ge
  *  - Level 1 (server): back chip to recommended + available agent kinds on that server;
  *  - Level 2 (agent): breadcrumb back to recommended / server + optional preset & start-key pills. */
 function HandDrillBar({
+  compact,
   drill,
   servers,
   activeServer,
@@ -3000,6 +3154,7 @@ function HandDrillBar({
   onPreset,
   onAttach,
 }: {
+  compact?: boolean;
   drill: HandDrill;
   servers: readonly ServerChip[];
   activeServer?: ServerChip;
@@ -3053,7 +3208,10 @@ function HandDrillBar({
     <nav
       aria-label={t("hand.recommended")}
       data-hand-drill={drill.level}
-      className="pointer-events-auto mt-1 flex h-11 w-full shrink-0 items-center justify-center px-3"
+      className={cn(
+        "pointer-events-auto flex w-full shrink-0 items-center justify-center",
+        compact ? "h-full" : "mt-1 h-11 px-3",
+      )}
     >
       <div ref={row} onClickCapture={stay} className="no-bar flex max-w-full items-center gap-1.5 overflow-x-auto overscroll-x-contain px-1 py-1">
         {drill.level === "recommended" &&

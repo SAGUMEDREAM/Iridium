@@ -8,7 +8,7 @@ import { choicesQ, HERE } from "../src/chat/choices";
 import { Hand, type Card } from "../src/chat/channel/hand";
 import { drawHandIdentity, handNameCandidates, moreNames } from "../src/chat/channel/handname";
 import { HandPickChips } from "../src/chat/channel/handpicks";
-import { dropPicks, takePicks, toggle, usePicks } from "../src/chat/channel/picks";
+import { dropPicks, takePicks, toggle, undeal, usePicks } from "../src/chat/channel/picks";
 import { t } from "../src/i18n";
 import { setCarried } from "../src/store";
 
@@ -509,9 +509,10 @@ test("↻ puts a random generic card with an identity on at once, nothing opened
   }
 });
 
-/** The cards picked in ch, left picked. */
+/** The cards picked in ch, left picked (without marking the hand as dealt). */
 function takePicksKeep(ch: string) {
   const out = takePicks(ch);
+  undeal(ch);
   for (const c of out) toggle(ch, c);
   return out;
 }
@@ -630,7 +631,7 @@ test("the naming panel's tabs: 随机, the folders, 未分组; a folder its card
   }
 });
 
-test("clicking a hand card glides it to the far left, pushes out random decor cards, and overlays decor without losing role/model", async () => {
+test("clicking a hand card opens two independent scrollable panes and split bottom bars while keeping left picking live", async () => {
   const restoreRO = stubRO(1024);
   try {
     const decors: Role[] = Array.from({ length: 8 }, (_, i) => ({
@@ -653,18 +654,51 @@ test("clicking a hand card glides it to the far left, pushes out random decor ca
       [{ agent: "claude", name: "Claude" }, { agent: "codex", name: "Codex" }],
     );
 
-    // Initially full fan mode: no decor cards shown yet.
+    // Initially full fan mode: no right strip or split bars yet.
     expect(host.querySelector("[data-hand-mode]")?.getAttribute("data-hand-mode")).toBe("fan");
+    expect(host.querySelector("[data-hand-right-strip]")).toBeNull();
+    expect(host.querySelector("[data-hand-split-bars]")).toBeNull();
     expect(host.querySelectorAll("[data-decor-card]").length).toBe(0);
 
-    // Click the role card -> transitions into split decor stage with role card on far left and random decors on right.
+    // Click the role card -> enters split stage with two independent strips and two split bottom bars.
     const roleBtn = host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Claude · Supervisor"]')!;
     act(() => roleBtn.click());
     expect(host.querySelector("[data-hand-mode]")?.getAttribute("data-hand-mode")).toBe("stage");
-    expect(host.querySelector('[data-stage-left="role:r1"][data-stage-target]')).not.toBeNull();
+    const leftStrip = host.querySelector<HTMLElement>("[data-hand-left-strip]")!;
+    const rightStrip = host.querySelector<HTMLElement>("[data-hand-right-strip]")!;
+    expect(leftStrip).not.toBeNull();
+    expect(rightStrip).not.toBeNull();
     expect(host.querySelector("[data-stage-divider]")).not.toBeNull();
-    const firstBatch = [...host.querySelectorAll<HTMLButtonElement>("[data-decor-card]")];
+    expect(host.querySelector('[data-stage-left="role:r1"][data-stage-target]')).not.toBeNull();
+
+    // Unselected left cards (e.g. Codex) remain in the left strip so the user can keep browsing & picking.
+    expect(leftStrip.querySelector('[data-card-pick][aria-label="Codex"]')).not.toBeNull();
+    // Decor cards live exclusively in the independent right strip.
+    expect(leftStrip.querySelectorAll("[data-decor-card]").length).toBe(0);
+    const firstBatch = [...rightStrip.querySelectorAll<HTMLButtonElement>("[data-decor-card]")];
     expect(firstBatch.length).toBe(6);
+
+    // Split bottom selector bar: left has drill bar (agent/server chips), right has decor bar (Random / folder / Shuffle).
+    expect(host.querySelector("[data-hand-split-bars]")).not.toBeNull();
+    expect(host.querySelector("[data-hand-left-bar] [data-hand-drill]")).not.toBeNull();
+    expect(host.querySelector("[data-hand-right-bar] [data-hand-decor-bar]")).not.toBeNull();
+    expect(host.querySelector("[data-decor-back]")).toBeNull();
+
+    // Independent wheel scrolling on right strip does not move left strip (and vice versa).
+    Object.defineProperty(leftStrip, "scrollWidth", { configurable: true, value: 900 });
+    Object.defineProperty(leftStrip, "clientWidth", { configurable: true, value: 492 });
+    Object.defineProperty(rightStrip, "scrollWidth", { configurable: true, value: 960 });
+    Object.defineProperty(rightStrip, "clientWidth", { configurable: true, value: 532 });
+    act(() => {
+      rightStrip.dispatchEvent(new WheelEvent("wheel", { deltaY: 120, cancelable: true }));
+    });
+    expect(rightStrip.scrollLeft).toBe(120);
+    expect(leftStrip.scrollLeft).toBe(0);
+    act(() => {
+      leftStrip.dispatchEvent(new WheelEvent("wheel", { deltaY: 90, cancelable: true }));
+    });
+    expect(leftStrip.scrollLeft).toBe(90);
+    expect(rightStrip.scrollLeft).toBe(120);
 
     // Click a decor card on the right -> overlays decor appearance while preserving role:r1.
     const chosenId = firstBatch[0]!.getAttribute("data-decor-card")!;
@@ -675,20 +709,35 @@ test("clicking a hand card glides it to the far left, pushes out random decor ca
     expect(dressed!.body.color).toBe("#e22b30");
 
     // Click the same decor card again -> removes decor and restores role's default color.
-    act(() => host.querySelector<HTMLButtonElement>(`[data-decor-card="${chosenId}"]`)!.click());
+    act(() => rightStrip.querySelector<HTMLButtonElement>(`[data-decor-card="${chosenId}"]`)!.click());
     const [undressed] = takePicksKeep("ch-stage");
     expect(undressed!.body.role).toBe("r1");
     expect(undressed!.body.decor).toBeUndefined();
     expect(undressed!.body.color).toBe("#014b13");
 
-    // Shuffle button deals another batch; Continue picking returns to full fan while keeping selection.
+    // Shuffle button deals another batch on the right; left drill bar stays interactive without closing stage.
     expect(host.querySelector("[data-decor-more]")).not.toBeNull();
     act(() => host.querySelector<HTMLButtonElement>("[data-decor-more]")!.click());
-    expect(host.querySelectorAll("[data-decor-card]").length).toBe(6);
+    expect(rightStrip.querySelectorAll("[data-decor-card]").length).toBe(6);
 
-    act(() => host.querySelector<HTMLButtonElement>("[data-decor-back]")!.click());
-    expect(host.querySelector("[data-hand-mode]")?.getAttribute("data-hand-mode")).toBe("fan");
+    // Clicking an unselected card in the left pane picks it directly and focuses it as the decor target.
+    act(() => leftStrip.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Codex"]')!.click());
+    expect(takePicksKeep("ch-stage")).toHaveLength(2);
+    expect(host.querySelector('[data-stage-left="kind:codex"][data-stage-target]')).not.toBeNull();
+
+    // Switching left drill bar to an agent keeps the split stage open.
+    const drillAgentBtn = host.querySelector<HTMLButtonElement>('[data-hand-left-bar] [data-drill-agent="claude"]');
+    if (drillAgentBtn) {
+      act(() => drillAgentBtn.click());
+      expect(host.querySelector("[data-hand-mode]")?.getAttribute("data-hand-mode")).toBe("stage");
+    }
+
+    // Unpicking all picked cards returns smoothly to full fan mode.
+    act(() => leftStrip.querySelector<HTMLButtonElement>('[data-stage-left="kind:codex"] [data-card-pick]')!.click());
     expect(takePicksKeep("ch-stage")).toHaveLength(1);
+    act(() => leftStrip.querySelector<HTMLButtonElement>('[data-stage-left="role:r1"] [data-card-pick]')!.click());
+    expect(takePicksKeep("ch-stage")).toHaveLength(0);
+    expect(host.querySelector("[data-hand-mode]")?.getAttribute("data-hand-mode")).toBe("fan");
   } finally {
     dropPicks("ch-stage");
     restoreRO();

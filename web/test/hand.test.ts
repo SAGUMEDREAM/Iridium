@@ -267,18 +267,34 @@ test("handOf excludes decor cards while including unbound behaviour role cards o
   expect(gen.body).toEqual({ agent: "codex", role: "r-gen" });
 });
 
-test("stageOf places picked left card(s) high on the far left and decor cards lower to the right", () => {
-  const desk = stageOf(1, 5, 1000, 164, false);
-  const left = desk.leftSlot(0);
+test("stageOf splits into two independent scroll panes with zero left lift and a subtle right-pane drop", () => {
+  const desk = stageOf(6, 6, 1000, 164, false);
+  expect(desk.leftW + desk.rightW).toBe(1000);
+  expect(desk.liftY).toBe(0);
+  expect(desk.dropY).toBe(12);
+  expect(desk.leftOverflow).toBe(true);
+  expect(desk.rightOverflow).toBe(true);
+  const left0 = desk.leftSlot(0, 0);
   const right0 = desk.rightSlot(0, 0);
-  expect(left.x).toBe(32);
-  expect(right0.x).toBeGreaterThan(left.x + 164);
-  expect(right0.y).toBeGreaterThan(left.y + 20);
+  expect(left0.x).toBe(desk.leftPad);
+  expect(right0.x).toBe(desk.rightPad);
+  // Subtle two-tier height difference (no big vertical cliff).
+  expect(right0.y - left0.y).toBeGreaterThanOrEqual(8);
+  expect(right0.y - left0.y).toBeLessThanOrEqual(18);
+  // Scrolling one pane updates only that pane's arc, never the other.
+  const leftScrolled = desk.leftSlot(0, 180);
+  expect(leftScrolled.r).not.toBe(left0.r);
+  expect(desk.rightSlot(0, 0)).toEqual(right0);
+  const rightScrolled = desk.rightSlot(0, 180);
+  expect(rightScrolled.r).not.toBe(right0.r);
+  expect(desk.leftSlot(0, 0)).toEqual(left0);
 
-  const phone = stageOf(1, 4, 390, 140, true);
-  expect(phone.leftSlot(0).x).toBe(18);
-  expect(phone.rightSlot(0, 0).y).toBeGreaterThan(phone.leftSlot(0).y + 15);
-  expect(phone.overflow).toBe(true);
+  const phone = stageOf(4, 4, 390, 140, true);
+  expect(phone.leftW + phone.rightW).toBe(390);
+  expect(phone.liftY).toBe(0);
+  expect(phone.dropY).toBe(8);
+  expect(phone.leftOverflow).toBe(true);
+  expect(phone.rightOverflow).toBe(true);
 });
 
 test("applyDecor overlays appearance without touching role, agent, model or effort", () => {

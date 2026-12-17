@@ -545,7 +545,6 @@ export const en: Dict = {
   "hand.delete": "Remove",
   "hand.recommended": "Recommended",
   "hand.back": "Back",
-  "hand.continuePick": "Pick more",
   "hand.decors": "Decor",
   "hand.clearDecor": "Default look",
   "hand.pickName": "Change name",

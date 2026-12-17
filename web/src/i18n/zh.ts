@@ -545,7 +545,6 @@ export const zh = {
   "hand.delete": "删除",
   "hand.recommended": "推荐",
   "hand.back": "返回",
-  "hand.continuePick": "继续选卡",
   "hand.decors": "装饰",
   "hand.clearDecor": "默认外观",
   "hand.pickName": "换名称",
