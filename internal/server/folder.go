@@ -213,7 +213,11 @@ func (s *Server) mayReachNode(c caller, node string) error {
 		return err
 	}
 	if ir := s.calledAt(c); ir != "" && node != s.callerApp(ir) {
-		return errThirdHop
+		local, ok := s.boundLocalCaller(c)
+		if !ok {
+			return errThirdHop
+		}
+		return s.readsShared(local, node)
 	}
 	if c.Host() || c.Web() || s.viaLink(c) || s.isLinkCaller(c) {
 		return nil

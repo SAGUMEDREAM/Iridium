@@ -848,7 +848,17 @@ func (s *Server) termPlaces(ctx context.Context, c caller) string {
 // localPlaces are the Link hosts and Lite Bash connections here c may use, host first, each as it is listed.
 func (s *Server) localPlaces(c caller) []string {
 	var names []string
-	if !s.viaLink(c) && s.calledAt(c) == "" && !s.isLinkCaller(c) {
+	if ir := s.calledAt(c); ir != "" {
+		callerID := s.callerApp(ir)
+		if local, ok := s.boundLocalCaller(c); ok {
+			for _, e := range s.gate().Access().Endpoints {
+				if !isNode(e) || e.ID == callerID || s.receivedNodeAdmin(local, e.ID) != nil {
+					continue
+				}
+				names = append(names, farLabel(place.At(place.Host, e.Name), s.receivedLinkOS(e.ID), !s.nodeOnline(e.ID)))
+			}
+		}
+	} else if !s.viaLink(c) && !s.isLinkCaller(c) {
 		for _, e := range s.gate().Access().Endpoints {
 			if !isNode(e) {
 				continue

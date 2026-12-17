@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"os"
@@ -11,8 +12,10 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -270,4 +273,190 @@ func TestHopLimitAndOldPeerHeader(t *testing.T) {
 		t.Fatalf("web caller with spoofed HopsHeader: got %d %s, want 200", code, raw)
 	}
 	_ = store.Host
+}
+
+// Reproduces #257: Otae (leaf, channel host) <-> Kumo-2 (hub, runs agent) <-> kumodeMac (direct
+// Link on Kumo-2, NOT linked to Otae). A bound user with Admin on kumodeMac can reach host@kumodeMac
+// (files read/write, shell run/screen/stop, computers prompt) with hops [Otae, Kumo-2] so a 4th hop
+// off kumodeMac is still refused; unbound, User-only, and guest callers on Otae are refused (403).
+func TestThreeHopLeafChannelToHubPeer(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	waitFarBack(t, r)
+	hub, otae := r.a, r.b
+	waitLinkOnline(t, hub, otae)
+
+	mac := start(t)
+	if err := mac.s.st.Keep(serverNameKey, "kumodeMac"); err != nil {
+		t.Fatal(err)
+	}
+	pairNamed(t, mac, hub, "Kumo-2", "kumodeMac")
+
+	d := start(t)
+	pairNamed(t, d, mac, "kumodeMac", "fourth")
+
+	kumoHub := hub.s.meID()
+	bindLogins(t, hub, kumoHub, otae, r.kumo)
+
+	lMac, ok := mac.s.links.Of(hub.s.self)
+	if !ok {
+		t.Fatal("missing kumodeMac -> Kumo-2 link")
+	}
+	mac.want(200, "socket", "PUT", grantPath("link:"+lMac, hub.s.personID(kumoHub)), api.MachineGrant{Admin: true}, nil)
+	waitLinkGrant(t, hub, kumoHub, mac.s.self)
+
+	// Bind kumoHub to kumodeMac's owner and grant kumodeMac Admin on 4th node D so the 4th-hop
+	// check below proves hop-limit enforcement rather than a missing grant.
+	bindLogins(t, mac, mac.s.meID(), hub, kumoHub)
+	lD, ok := d.s.links.Of(mac.s.self)
+	if !ok {
+		t.Fatal("missing D -> kumodeMac link")
+	}
+	d.want(200, "socket", "PUT", grantPath("link:"+lD, mac.s.personID(mac.s.meID())), api.MachineGrant{Admin: true}, nil)
+	waitLinkGrant(t, mac, mac.s.meID(), d.s.self)
+
+	// Bound User-only caller: All on Otae, Kumo-2, and kumodeMac, but NOT Admin on kumodeMac.
+	userOtae := otae.addGuest("user-otae")
+	if err := otae.s.setHostAccess(userOtae, store.Access{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	otae.nameLogin(r.ch, userOtae)
+	userHub := hub.addGuest("user-hub")
+	if err := hub.s.setHostAccess(userHub, store.Access{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	bindLogins(t, hub, userHub, otae, userOtae)
+	mac.want(200, "socket", "PUT", grantPath("link:"+lMac, hub.s.personID(userHub)), api.MachineGrant{All: true}, nil)
+	for end := time.Now().Add(8 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		g, known := hub.s.receivedGrant(caller{Identity: hub.s.webWho(userHub, "")}, mac.s.self)
+		if known && g.All && !g.Admin {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("timed out waiting for User grant on kumodeMac")
+		}
+	}
+
+	macFile := filepath.Join(mac.work, "mac.txt")
+	if err := os.WriteFile(macFile, []byte("from-mac"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	macNameOnHub := hub.s.nodeName(mac.s.self)
+	hostMac := place.At("", macNameOnHub)
+	irMacFile := "/@ir/" + hostMac + filepath.ToSlash(macFile)
+
+	// 1. Bound kumo wakes agent on Kumo-2 from Otae's channel.
+	r.call(r.kumo)
+	who, ok := hub.s.actsAs(r.far)
+	if !ok {
+		t.Fatal("missing actsAs for bound kumo turn")
+	}
+	call, ok := hub.s.route.WorkChannel(r.far)
+	if !ok || call.Ir == "" {
+		t.Fatal("missing WorkChannel for bound kumo turn")
+	}
+	_, told, _ := hub.s.farComputersFor(r.far, call.Ir, who)
+	if !slices.ContainsFunc(told, func(x assemble.Computer) bool { return x.Name == hostMac && x.Link }) {
+		t.Fatalf("farComputersFor missing %s: %+v", hostMac, told)
+	}
+
+	// Verify linkLogin forwards as Kumo-2's bound login with Hops [Otae, Kumo-2].
+	turnCaller := caller{Identity: who, socket: true, agent: true, session: r.far}
+	asMac := hub.s.linkLogin(turnCaller, mac.s.self)
+	if asMac.For != hub.s.personID(kumoHub) {
+		t.Fatalf("linkLogin.For = %q, want %q", asMac.For, hub.s.personID(kumoHub))
+	}
+	if len(asMac.Hops) != 2 || !slices.Contains(asMac.Hops, otae.s.self) || !slices.Contains(asMac.Hops, hub.s.self) {
+		t.Fatalf("linkLogin.Hops = %v, want [%s %s]", asMac.Hops, otae.s.self, hub.s.self)
+	}
+
+	// File list, read, and write on host@kumodeMac.
+	if code, raw := r.ir("GET", "/v1/internal/files?path="+url.QueryEscape(place.Join(hostMac, mac.work)), nil); code != 200 {
+		t.Fatalf("ls %s: %d %s", hostMac, code, raw)
+	}
+	var readGot passthrough.FileReply
+	if code, raw := r.ir("POST", "/v1/internal/files/tool", passthrough.FileRequest{Path: irMacFile}); code != 200 || json.Unmarshal([]byte(raw), &readGot) != nil || string(readGot.Data) != "from-mac" {
+		t.Fatalf("read %s: %d %s", irMacFile, code, raw)
+	}
+	if code, raw := r.ir("POST", "/v1/internal/files/tool", passthrough.FileRequest{
+		Path: irMacFile,
+		Base: passthrough.Hash(readGot.Data),
+		Data: []byte("from-mitsunori"),
+	}); code != 200 {
+		t.Fatalf("write %s: %d %s", irMacFile, code, raw)
+	}
+	if got, err := os.ReadFile(macFile); err != nil || string(got) != "from-mitsunori" {
+		t.Fatalf("macFile after write: %q %v", got, err)
+	}
+
+	// Shell run, screen read, and stop on host@kumodeMac.
+	if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: hostMac, Line: "echo mac-ok"}); code != 200 || !strings.Contains(raw, "mac-ok") {
+		t.Fatalf("sh %s: %d %s", hostMac, code, raw)
+	}
+	var sc api.TermScreen
+	if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: hostMac, Line: "printf 'go on? '; read x", Wait: 1}); code != 200 || json.Unmarshal([]byte(raw), &sc) != nil || !sc.Running || !strings.HasPrefix(sc.Term, mac.s.self+"/") {
+		t.Fatalf("start long sh %s: %d %s", hostMac, code, raw)
+	}
+	if code, raw := r.ir("GET", "/v1/internal/terms/"+url.PathEscape(sc.Term)+"/screen?now=1", nil); code != 200 {
+		t.Fatalf("screen %s: %d %s", sc.Term, code, raw)
+	}
+	if code, raw := r.ir("DELETE", "/v1/internal/terms/"+url.PathEscape(sc.Term), nil); code != 200 {
+		t.Fatalf("stop %s: %d %s", sc.Term, code, raw)
+	}
+
+	// 4th hop off kumodeMac (Otae -> Kumo-2 -> kumodeMac -> D) is refused with 403 fourth_hop_refused.
+	lHubMac, ok := hub.s.linkc.Of(mac.s.self)
+	if !ok {
+		t.Fatal("missing Kumo-2 -> kumodeMac client link")
+	}
+	hostD := place.At("", mac.s.nodeName(d.s.self))
+	req4, _ := http.NewRequest(http.MethodGet, "/v1/internal/files?path="+url.QueryEscape(place.Join(hostD, d.work)), nil)
+	resp4, err := hub.s.linkc.Send(t.Context(), lHubMac, &asMac, req4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf [1024]byte
+	n, _ := resp4.Body.Read(buf[:])
+	resp4.Body.Close()
+	if resp4.StatusCode != 403 || !strings.Contains(string(buf[:n]), "fourth_hop_refused") {
+		t.Fatalf("4th hop Otae -> Kumo-2 -> kumodeMac -> D: got %d %s, want 403 fourth_hop_refused", resp4.StatusCode, string(buf[:n]))
+	}
+	r.done(r.kumo)
+
+	// 2. Unbound, User-only, and guest callers on Otae are refused (403) and do not see host@kumodeMac.
+	for _, tc := range []struct {
+		label string
+		login string
+	}{
+		{"unbound", r.other},
+		{"user", userOtae},
+		{"guest", r.guest},
+	} {
+		r.call(tc.login)
+		if o, ok := hub.s.actsAs(r.far); ok {
+			if c, ok := hub.s.route.WorkChannel(r.far); ok {
+				_, list, _ := hub.s.farComputersFor(r.far, c.Ir, o)
+				if slices.ContainsFunc(list, func(x assemble.Computer) bool { return x.Name == hostMac }) {
+					t.Fatalf("%s: farComputersFor leaked %s: %+v", tc.label, hostMac, list)
+				}
+			}
+		}
+		if code, raw := r.ir("GET", "/v1/internal/files?path="+url.QueryEscape(place.Join(hostMac, mac.work)), nil); code != 403 {
+			t.Fatalf("%s ls %s: got %d %s, want 403", tc.label, hostMac, code, raw)
+		}
+		if code, raw := r.ir("POST", "/v1/internal/files/tool", passthrough.FileRequest{
+			Path: irMacFile,
+			Base: passthrough.Hash([]byte("from-mitsunori")),
+			Data: []byte("denied"),
+		}); code != 403 {
+			t.Fatalf("%s write %s: got %d %s, want 403", tc.label, hostMac, code, raw)
+		}
+		if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: hostMac, Line: "echo nope"}); code != 403 {
+			t.Fatalf("%s sh %s: got %d %s, want 403", tc.label, hostMac, code, raw)
+		}
+		r.done(tc.login)
+	}
+	if got, err := os.ReadFile(macFile); err != nil || string(got) != "from-mitsunori" {
+		t.Fatalf("macFile modified after refusals: %q %v", got, err)
+	}
 }

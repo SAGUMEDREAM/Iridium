@@ -215,6 +215,8 @@ func (s *Server) placeRef(c caller, ref string) (placeAt, error) {
 		case ok && ir != "" && s.callerApp(ir) == info.ID:
 			// It said no name of its own: a place there has none to be written with in its turn.
 			return placeAt{Kind: placeNode}, fmt.Errorf("%w: %s (GET internal/nodes lists them)", errNoNode, node)
+		case ok && own != "" && s.directCalledNode(c, info.ID, comp):
+			id = info.ID
 		case ok && own != "":
 			// Route third-node places through the calling hub using the target's canonical node ID
 			// so the hub resolves the user's identity and bindings even when display names differ (#129, #135).
@@ -230,6 +232,11 @@ func (s *Server) placeRef(c caller, ref string) (placeAt, error) {
 			if own != "" {
 				// Node unknown directly here: forward to the calling hub B for 3-node routing (A -> B -> C).
 				return callerPlace(comp, node), nil
+			}
+			if s.viaLink(c) && ident.ValidNode(node) {
+				// A peer sent a canonical node ID that this calling node has no direct Link to (#257;
+				// matches turnTarget in agentir.go): refuse as a disallowed third hop rather than 422.
+				return placeAt{Kind: placeNode}, errThirdHop
 			}
 			return placeAt{Kind: placeNode}, fmt.Errorf("%w: %s (GET internal/nodes lists them)", errNoNode, node)
 		}
@@ -280,7 +287,7 @@ func (s *Server) placeID(c caller, app string) (placeAt, error) {
 	}
 	if info, ok := s.gate().Endpoint(app); ok && info.Kind == gate.KindChannel {
 		if isNode(info) {
-			if ir := s.calledAt(c); ir != "" && app != s.callerApp(ir) && s.ir.Name(ir) != "" {
+			if ir := s.calledAt(c); ir != "" && app != s.callerApp(ir) && s.ir.Name(ir) != "" && !s.directCalledNode(c, app, "") {
 				return callerPlace("", app), nil
 			}
 			return placeAt{ID: app, Kind: placeNode}, nil

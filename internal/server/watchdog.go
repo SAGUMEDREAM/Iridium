@@ -10,6 +10,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -79,11 +80,19 @@ func parseHops(raw string) []string {
 func (s *Server) effectiveHops(c caller) []string {
 	hops := parseHops(c.hops)
 	if s != nil {
-		if s.viaLink(c) {
+		if s.self != "" {
+			hops = slices.DeleteFunc(hops, func(h string) bool { return h == s.self })
+		}
+		if s.viaLink(c) && c.via != s.self {
 			hops = appendUnique(hops, c.via)
 		}
 		if s.isLinkCaller(c) && c.App != "" && c.App != s.self {
 			hops = appendUnique(hops, c.App)
+		}
+		if ir := s.calledAt(c); ir != "" {
+			if app := s.callerApp(ir); app != "" && app != s.self {
+				hops = appendUnique(hops, app)
+			}
 		}
 	}
 	return hops
@@ -248,11 +257,61 @@ func (s *Server) isBoundLinkCaller(c caller) bool {
 	return bound
 }
 
+// boundLocalCaller resolves a non-limited Link/called turn caller whose unwrapped turn person is
+// bound to a local login on this node, carrying c's effective hops (#257). Nested commands running
+// inside a forwarded Link terminal (linkCommand) do not carry incoming hop headers and stay
+// excluded.
+func (s *Server) boundLocalCaller(c caller) (caller, bool) {
+	if s == nil || c.Limited || c.Web() || c.Host() || c.linkCommand != nil {
+		return caller{}, false
+	}
+	id, ok := s.turnIdentity(c)
+	if !ok || !id.Node || id.App == "" || id.Login == "" || id.Limited {
+		return caller{}, false
+	}
+	there := ident.PersonOf(id.App, id.Login)
+	b, bound := s.boundOf(there)
+	if !bound || b.There != there || b.Peer != id.App {
+		return caller{}, false
+	}
+	_, here, ok := ident.Login(b.Here)
+	if !ok || here == "" {
+		return caller{}, false
+	}
+	local := caller{Identity: s.webWho(here, ""), hops: joinHops(s.effectiveHops(c))}
+	if !local.Web() {
+		return caller{}, false
+	}
+	return local, true
+}
+
+// directCalledNode reports whether c, in a turn called by another Iridium, can reach direct peer
+// node (and comp on it, "" or "host" for the peer host) directly via its bound local login with
+// Admin access, within the 3-node hop limit (#257). Unbound or non-Admin callers return false so
+// routing stays with the calling node (#129 triangle and #257 unbound/User isolation).
+func (s *Server) directCalledNode(c caller, node, comp string) bool {
+	if node == "" || s.checkHop(c, node) != nil {
+		return false
+	}
+	local, ok := s.boundLocalCaller(c)
+	if !ok || s.receivedNodeAdmin(local, node) != nil {
+		return false
+	}
+	if comp != "" && !strings.EqualFold(comp, place.Host) {
+		_, ok = s.pairPlace(local, node, comp)
+		return ok
+	}
+	return true
+}
+
 // receivedNodeAdmin reports whether c has cached Admin (full machine) access at peer node app,
 // for prompt and UI display. Actual requests are always authorized live by the peer.
 func (s *Server) receivedNodeAdmin(c caller, app string) error {
 	if err := s.readsShared(c, app); err != nil {
 		return err
+	}
+	if local, ok := s.boundLocalCaller(c); ok {
+		c = local
 	}
 	v, ok := s.receivedAccess.Load(app)
 	if !ok {

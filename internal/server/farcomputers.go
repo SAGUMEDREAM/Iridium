@@ -248,10 +248,31 @@ func (s *Server) farComputersFor(id, ir string, o gate.Identity) (string, []asse
 		}
 		break
 	}
-	// A person bound to one here (docs/link.md "账号绑定"): that one's computers here too.
-	if _, ok := s.boundOf(ident.PersonOf(o.App, o.Login)); ok && o.Login != "" {
-		for _, x := range s.usable(caller{Identity: o, agent: true, session: id}) {
-			out = append(out, assemble.Computer{Name: place.At(x.Name, s.ownName()), OS: x.OS, Offline: x.Offline})
+	// A person bound to one here (docs/link.md "账号绑定"): their reachable direct peer hosts and
+	// computers here too (#257).
+	if o.Login != "" {
+		if _, ok := s.boundOf(ident.PersonOf(o.App, o.Login)); ok {
+			c := caller{Identity: o, agent: true, session: id}
+			callerID := s.callerApp(ir)
+			if callerID != "" && callerID != s.self {
+				c.hops = callerID
+			}
+			var links []assemble.Computer
+			for _, e := range s.gate().Access().Endpoints {
+				if !isNode(e) || e.ID == callerID || !s.directCalledNode(c, e.ID, "") {
+					continue
+				}
+				name := place.At(place.Host, e.Name)
+				if slices.ContainsFunc(out, func(x assemble.Computer) bool { return gate.NameKey(x.Name) == gate.NameKey(name) }) {
+					continue
+				}
+				links = append(links, assemble.Computer{Name: name, OS: s.receivedLinkOS(e.ID), Link: true, Offline: !s.nodeOnline(e.ID)})
+			}
+			slices.SortFunc(links, func(a, b assemble.Computer) int { return cmp.Compare(a.Name, b.Name) })
+			out = append(out, links...)
+			for _, x := range s.usable(c) {
+				out = append(out, assemble.Computer{Name: place.At(x.Name, s.ownName()), OS: x.OS, Offline: x.Offline})
+			}
 		}
 	}
 	return cmp.Or(o.Name, o.Login), out, true
@@ -307,6 +328,11 @@ func (s *Server) farRoute(w http.ResponseWriter, r *http.Request) (*http.Request
 	case strings.HasPrefix(p, "/v1/internal/terms/"):
 		arg, _ := pathArg(strings.TrimPrefix(r.URL.EscapedPath(), "/v1/internal/terms/"))
 		at, _ := s.turnTarget(ir, arg, func(id string) bool { return s.terms != nil && s.terms.Get(id) != nil })
+		if at == idViaCaller {
+			if node, _, ok := s.remoteID(arg); ok && s.directCalledNode(c, node, "") {
+				return r, false // terminal on a direct peer reached via bound local login (#257)
+			}
+		}
 		if at != idCaller && at != idViaCaller {
 			return r, false // here, or at an Iridium linked here
 		}

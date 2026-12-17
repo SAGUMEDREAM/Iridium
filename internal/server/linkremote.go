@@ -371,6 +371,9 @@ func (s *Server) readsShared(c caller, app string) error {
 		if app != "" && app == s.callerApp(ir) {
 			return nil
 		}
+		if local, ok := s.boundLocalCaller(c); ok {
+			return s.readsShared(local, app)
+		}
 		return errThirdHop
 	}
 	if s.isLinkCaller(c) || s.viaLink(c) {
