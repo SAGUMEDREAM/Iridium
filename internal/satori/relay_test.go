@@ -7,6 +7,17 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 )
 
+// A missing close on a session reference must not turn the next mention into a link.
+func TestSessionRefBoundaries(t *testing.T) {
+	const before = `<sharp name="broken" <at id="user"/> <sharp id="room"/>`
+	const after = `<sharp name="broken" <at id="user"/> <sharp id="peer/room"/>`
+	for _, encode := range []func(string) string{func(s string) string { return s }, Escape} {
+		if got := MapSessionRefs(encode(before), func(id string) string { return "peer/" + id }); got != encode(after) {
+			t.Errorf("mapped references: %s", got)
+		}
+	}
+}
+
 // A channel's message given to an agent is Satori's forward and the relay's plain attributes:
 // each message's words as given, nothing of Iridium's standing words.
 func TestRelayContent(t *testing.T) {

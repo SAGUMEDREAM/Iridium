@@ -17,7 +17,7 @@ import { tellSidebarW } from "./irapp";
 import { api } from "./api/client";
 import { openChat } from "./route";
 import { recordAhead, showRecord } from "./chat/recordopen";
-import type { Agent, ChannelAgent, Color, Guilds, Need, Session, Side, Status } from "./api/types.gen";
+import type { Agent, Color, Guilds, Need, Session, Side, Status } from "./api/types.gen";
 import { freshTaken, NO_GUILDS, placesOf, useFresh, withGroupOrder, withMark, type Places } from "./guilds";
 import { colorName, colorVar, Marked, sessionTags, TagDots, useFolderColors, type Tags } from "./colors";
 import { ahead, behind, mayWarm } from "./chats";
@@ -48,7 +48,7 @@ import { listFromDevice } from "./device/first";
 import type { SideRow } from "./api/types.gen";
 import { PLACE_DRAG, SESSION_DRAG } from "./chat/refs";
 import { atOf, badge, isQuiet, isReadLocally, markAllRead, markOpened, markRead, setQuiet, unreadOf, useAt, useQuiet, useUnread, useUnreadTick } from "./unread";
-import { Face, FaceStack, type StackMember } from "./chat/channel/face";
+import { channelFaces, Face, FaceStack, type StackMember } from "./chat/channel/face";
 import { MachineFace, OwnerBadge, remoteOf, shownPath, useAway, useMachine, type Machine } from "./machines";
 import { FolderMark, GroupEdit, GroupKey } from "./groupcard";
 import { ChannelFaceKey } from "./channelrowcard";
@@ -2204,8 +2204,7 @@ export const SessionRow = memo(function SessionRow({ s, group: wsGroup, where, d
   const agIds = useMemo(() => (far ? undefined : ags?.map((a) => a.session)), [ags, far]);
   const allMembers = useListed(agIds);
   const members = multi ? allMembers : undefined;
-  const faceOf = (a: ChannelAgent, i: number): StackMember => ({ id: a.session, agent: allMembers?.[i]?.agent ?? a.agent ?? s.agent, ...(far || a.avatar ? { src: a.avatar ?? "" } : {}) });
-  const one = s.channel && ags?.length === 1 ? faceOf(ags[0], 0) : undefined;
+  const { one, group } = channelFaces(s, (_, i) => allMembers?.[i]?.agent);
   // A channel's agents at work, or a session's subagents (no rows of their own, kumo 2026-11-15):
   // its lamp says so: each agent only where its turn is for, as the row carries it
   // (ChannelAgent.status), this Iridium's and another's alike.
@@ -2371,13 +2370,13 @@ export const SessionRow = memo(function SessionRow({ s, group: wsGroup, where, d
           whenAt={whenAt}
           selected={selected}
           disabled={picking || !!option || s.id.startsWith(MAKING)}
-          members={multi?.map(faceOf)}
+          members={group}
           one={one}
           onOpen={() => (record ? (markOpened(s.id), showRecord(s.id, title)) : onSelect(s.id))}
         >
           <Tip label={[multi ? multi.map((a, i) => `${agentName(members?.[i]?.agent ?? a.agent ?? s.agent)} ${a.nick ?? ""}`.trim()).join(", ") : agentName(one?.agent ?? s.agent), machine?.name, s.subagent && t("row.subagent"), away ? t("status.offline") : status !== "idle" && told].filter(Boolean).join(" · ")} side="bottom">
             <span className="relative grid">
-              <RowFace s={s} group={multi?.map(faceOf)} one={one} unread={unread} quiet={(quiet && !at) || !!s.archived} wine={status === "compacting"} />
+              <RowFace s={s} group={group} one={one} unread={unread} quiet={(quiet && !at) || !!s.archived} wine={status === "compacting"} />
               {/* At another computer (out of its group): its owner's face on the corner (kumo, 2026-12-08). */}
               {remote && <OwnerBadge m={machine} size={badgeSize(36)} />}
               {/* Another Iridium's: its node's badge; a session it runs for this one only out of its

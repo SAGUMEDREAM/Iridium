@@ -19,16 +19,16 @@ import { openChat } from "../route";
 import { useList } from "../store";
 import { useMachines } from "../data";
 import { isFar } from "../node";
-import { useNodeRow } from "../noderows";
+import { useNodeChannels } from "../noderows";
+import { selfNode } from "../who";
 import { FileBrowserTrigger } from "../filebrowser-trigger";
 import { t } from "../i18n";
 import { Folder, MessageSquare, MessagesSquare } from "lucide-react";
 import { MachineFace, OwnerBadge, pathAtMachine, type Machine } from "../machines";
 import type { Place } from "../places";
 import { AGENTS, agentName, cn, Logo, tilde, Tip, titleOf } from "../ui";
-import { Face, FaceStack } from "./channel/face";
-import { isMulti } from "./channel/lib";
-import { mentions, sessionIds, sessionLink, shortId, type Mention } from "./refs";
+import { channelFaces, Face, FaceStack } from "./channel/face";
+import { mentions, sessionIds, sessionLink, sessionOf, shortId, type Mention } from "./refs";
 import { boxed, MARK, type Name } from "./boxed";
 import type { FwdRef } from "./fwdlink";
 import { usePx } from "./size";
@@ -37,14 +37,15 @@ import { usePx } from "./size";
  *  Another Iridium's channel by its whole ID here ("<node>/<id>"), not the start of it. */
 export const mentionOf = (to: Session, list: Session[]) => sessionLink(titleOf(to) || tilde(to.cwd), isFar(to.id) ? to.id : shortId(to.id, list.map((x) => x.id)));
 
-/** The row a named session is: this one's, by its id or the start of it; another Iridium's channel
- *  (its whole ID here), as the node shares it, its agents left out (they are sessions there, none
- *  here: the sidebar draws its row so). */
+/** Resolve a link against visible rows only. A node can name its own channel by its
+ *  whole address; a short ID stays scoped to the node that supplied it. */
 function useNamedRow(id: string | undefined): { s?: Session; list?: Session[] } {
   const list = useList();
-  const far = useNodeRow(id);
-  const farRow = useMemo(() => far && { ...far, agents: undefined }, [far]);
-  return { s: (id && !isFar(id) ? list?.find((x) => x.id.startsWith(id)) : undefined) ?? farRow, list };
+  const channels = useNodeChannels();
+  const here = selfNode();
+  const key = here && id?.startsWith(`${here}/`) ? id.slice(here.length + 1) : id;
+  const rows = isFar(key) ? channels : list;
+  return { s: key && rows ? sessionOf(key, rows) : undefined, list };
 }
 
 /** The machine a mention names: by its ID, else its name in any case. */
@@ -172,10 +173,7 @@ function Mark({ m, size }: { m: Mention | FwdRef; size: number }) {
 
 /** A session's face, size across, as the list draws its row's (sidebar.tsx RowFace). */
 export function SessionFace({ s, list, size }: { s: Session; list: Session[]; size: number }) {
-  const far = isFar(s.id);
-  const faceOf = (a: NonNullable<Session["agents"]>[number]) => ({ id: a.session, agent: (far ? undefined : list.find((x) => x.id === a.session)?.agent) ?? a.agent ?? s.agent, ...(far || a.avatar ? { src: a.avatar ?? "" } : {}) });
-  const group = isMulti(s) ? s.agents!.map(faceOf) : undefined;
-  const one = s.channel && s.agents?.length === 1 ? faceOf(s.agents[0]!) : undefined;
+  const { one, group } = channelFaces(s, (id) => list.find((x) => x.id === id)?.agent);
   const logo = group ? <FaceStack members={group} size={size} /> : one ? <Face id={one.id} agent={one.agent} src={one.src} size={size} logo={Math.round(size * 0.86)} /> : <Logo agent={s.agent} size={Math.round(size * 0.86)} />;
   return (
     <span className={cn("face-c grid shrink-0 place-items-center rounded-face", !group && "g-disc")} style={{ width: size, height: size }}>
