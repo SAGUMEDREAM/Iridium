@@ -32,7 +32,8 @@ import { openChat } from "./route";
 import { useList } from "./store";
 import { errText, toast } from "./toast";
 import { Row, SessionRow } from "./sidebar";
-import { flat, type Tree } from "./tree";
+import { flat, flatRecent, type Tree } from "./tree";
+import { sidebarMode } from "./sidebarmode";
 import { cn, Logo, MENU_LABEL, tilde, titleOf, untitled } from "./ui";
 import { useOver } from "./keepover";
 
@@ -257,7 +258,8 @@ export function Jump({
   });
   const said = useSaid(asked);
 
-  const order = useMemo(() => tree ? flat(tree) : [], [tree]);
+  const recent = sidebarMode.use() === "recent";
+  const order = useMemo(() => (tree ? (recent ? flatRecent(tree) : flat(tree)) : []), [tree, recent]);
   const list = useMemo(() => jumpList((all ?? []).filter((s) => !tree?.unlisted.has(s.id)), order, typed), [all, tree, order, typed, t("session.new")]);
   const byId = useMemo(() => new Map((all ?? []).map((s) => [s.id, s])), [all]);
   const ext = useMemo(() => (asked ? (extQ.data ?? []).filter((s) => !byId.has(s.id)) : []), [asked, extQ.data, byId]);

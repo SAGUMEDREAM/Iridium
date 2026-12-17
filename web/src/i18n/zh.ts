@@ -204,6 +204,9 @@ export const zh = {
   "voice.err.failed": "语音连接失败",
 
   "menu.rename": "改名",
+  "menu.view": "显示方式",
+  "menu.viewGroups": "群组",
+  "menu.viewRecent": "最近",
   "game.open": "Game",
   "game.quit": "退出游戏",
   "menu.newHere": "在这里开新会话",

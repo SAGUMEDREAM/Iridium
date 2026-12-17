@@ -421,6 +421,44 @@ const drawnIn = (w: WsNode): Session[] => w.rows.flatMap((r) => (r.kind === "ses
 /** The rows as the sidebar shows them from top to bottom, for Alt+↑↓ and the jump box. */
 export const flat = (t: Tree) => t.top.flatMap(drawnIn).flatMap((s) => family(t, s));
 
+/** All listed non-archived sessions sorted by latest activity (most recent first), along with a
+ *  muted group/folder label for each row in the group-free recent sidebar view. */
+export function recentList(t: Tree, skip?: (w: WsNode) => boolean): { sessions: Session[]; where: Map<string, string> } {
+  const sessions: Session[] = [];
+  const where = new Map<string, string>();
+  const addFolder = (w: WsNode, f: Folder) => {
+    const r = w.id && w.root && under(f.path, w.root) ? rel(f.path, w.root) : "";
+    const label = w.id ? (r ? `${w.name}/${r}` : w.name) : (f.path.split("/").filter(Boolean).pop() ?? f.path);
+    for (const s of f.sessions) {
+      sessions.push(s);
+      if (label) where.set(s.id, label);
+    }
+    for (const c of f.children) addFolder(w, c);
+  };
+  for (const w of t.workspaces) {
+    if (skip?.(w)) continue;
+    for (const row of w.rows) {
+      if (row.kind === "session") {
+        sessions.push(row.s);
+        if (w.id) where.set(row.s.id, w.name);
+        else {
+          const p = groupPath(row.s);
+          const tail = p.split("/").filter(Boolean).pop() ?? p;
+          if (tail) where.set(row.s.id, tail);
+        }
+      } else {
+        addFolder(w, row.f);
+      }
+    }
+  }
+  sessions.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+  return { sessions, where };
+}
+
+/** The sessions in recent view order from top to bottom (including dispatched/subagent families),
+ *  for Alt+↑↓ and the jump box. */
+export const flatRecent = (t: Tree, skip?: (w: WsNode) => boolean) => recentList(t, skip).sessions.flatMap((s) => family(t, s));
+
 /** The key of the group w is in (WsNode.parent, one level, kumo #477): of the same Iridium; "" at
  *  the top. */
 export const parentKey = (w: WsNode) => (!w.parent ? "" : w.node ? nodeGroupKey(w.node, w.parent) : `w${w.parent}`);

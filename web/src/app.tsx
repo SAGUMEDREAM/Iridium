@@ -47,7 +47,8 @@ import { keepShut, shutKept } from "./sideshut";
 import { useConfirms, useList } from "./store";
 import { follow, opened } from "./stream";
 import { ToastList, toasts } from "./toast";
-import { buildTree, flat, guestTree, FOLD_STEP, scratchKeys, withNodes } from "./tree";
+import { buildTree, flat, flatRecent, guestTree, FOLD_STEP, scratchKeys, withNodes } from "./tree";
+import { sidebarMode } from "./sidebarmode";
 import { useNodeRows } from "./noderows";
 import { usePlaces } from "./reorder";
 import { SESSION_DROP } from "./chat/refs";
@@ -285,9 +286,11 @@ export function App() {
     const tree = buildTree(list ?? [], ws.data ?? [], t("nav.unsorted"), Math.max(minute, Date.now()), undefined, places);
     return full ? withNodes(tree, far.guilds, far.channels, places) : guestTree(tree);
   }, [list, ws.data, t("nav.unsorted"), minute, places, full, far]);
+  const recent = sidebarMode.use() === "recent";
+  const orderOf = (tr: typeof treeNow, isRecent: boolean) => (isRecent ? flatRecent(tr) : flat(tr));
   // The list reorders at most once a beat as sessions work (motion.ts usePaced); what you did
   // yourself (a row dragged, a session made) is drawn at once.
-  const tree = usePaced(treeNow, flat(treeNow).map((s) => s.id).join());
+  const tree = usePaced(treeNow, orderOf(treeNow, recent).map((s) => s.id).join());
 
   useEffect(() => follow(open), [open]);
   // Unread.
@@ -368,7 +371,7 @@ export function App() {
         e.preventDefault();
         setSheet(!sheetNow.current);
       } else if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && open && !e.defaultPrevented) {
-        const all = flat(tree);
+        const all = orderOf(tree, recent);
         const i = all.findIndex((s) => s.id === open);
         const next = all[i + (e.key === "ArrowDown" ? 1 : -1)];
         if (next) (e.preventDefault(), go({ name: "chat", id: next.id }, true));
@@ -376,7 +379,7 @@ export function App() {
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [tree, open]);
+  }, [tree, open, recent]);
   const sheetNow = useRef(sheetIsOut);
   sheetNow.current = sheetIsOut;
   const [sheetView, setSheetView] = useState<"sessions" | "inbox">("sessions");
