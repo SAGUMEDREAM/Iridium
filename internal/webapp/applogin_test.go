@@ -290,7 +290,7 @@ func TestCLILogin(t *testing.T) {
 		t.Helper()
 		v := sha256.Sum256([]byte(secret))
 		w := h.do(req{method: "POST", path: "/_ir/api/app/start", noCookie: true, header: map[string]string{"Origin": "", "Sec-Fetch-Site": ""},
-			body: appStartRequest{Name: "box", CLI: true, Machine: "box-hash", Verifier: base64.RawURLEncoding.EncodeToString(v[:])}})
+			body: appStartRequest{Name: "box", CLI: true, Verifier: base64.RawURLEncoding.EncodeToString(v[:])}})
 		wantStatus(t, w, http.StatusOK)
 		s := decode[appStartReply](t, w)
 		h.secrets = append(h.secrets, s.ID)
@@ -322,9 +322,6 @@ func TestCLILogin(t *testing.T) {
 		return x.ID == cli.id && x.Via == ViaCLI && !x.App && x.Platform == "box · ir"
 	}) {
 		t.Fatalf("devices: %+v", d)
-	}
-	if h.w.AppOn("box-hash") != "" {
-		t.Fatal("a terminal's login taken for the desktop app's")
 	}
 	// What the chat uses, as the login; nothing else.
 	if got, code := h.whoami(); code != http.StatusOK || got.Login != me.Login {

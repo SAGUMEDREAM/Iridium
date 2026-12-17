@@ -102,6 +102,7 @@ test("terminal header hides Running text and renders a right-side machine dropdo
   mockApps = {
     apps: [
       { id: "host", name: "host", host: true, online: true, usedToday: 0 },
+      { id: "peer", name: "studio", type: "iridium", online: true, usedToday: 0, linkGrant: { bash: true } },
       { id: "mac-1", name: "kumodeMac", owner: { id: "o1", name: "kumo" }, online: true, usedToday: 0, computer: { os: "darwin", home: "/Users/kumo", sep: "/", agents: [], shell: true, seenAt: 1 } },
     ],
   };
@@ -117,7 +118,7 @@ test("terminal header hides Running text and renders a right-side machine dropdo
       root.render(<QueryClientProvider client={queryClient}><TermWindow /></QueryClientProvider>);
     });
     expect(document.body.textContent).not.toContain(t("tty.running"));
-    const switcher = document.querySelector<HTMLButtonElement>(`button[aria-label="${t("device.computer")}"]`)!;
+    const switcher = document.querySelector<HTMLButtonElement>(`button[aria-label="${t("browse.switchLocation")}"]`)!;
     expect(switcher).not.toBeNull();
     expect(switcher.textContent).toContain(t("browse.localServer"));
     expect(switcher.textContent).not.toContain(t("browse.location"));
@@ -126,6 +127,7 @@ test("terminal header hides Running text and renders a right-side machine dropdo
     await act(async () => switcher.click());
     const macOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((el) => el.textContent?.includes("kumodeMac"))!;
     expect(macOption).toBeTruthy();
+    expect([...document.querySelectorAll('[role="option"]')].some((el) => el.textContent?.includes("studio"))).toBe(true);
     await act(async () => macOption.click());
     expect(openAt).toHaveBeenCalledWith("mac-1");
   } finally {

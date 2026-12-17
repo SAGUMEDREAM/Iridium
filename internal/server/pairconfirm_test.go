@@ -66,6 +66,14 @@ func TestPrivateLinkPair(t *testing.T) {
 				t.Fatalf("preview: %d", code)
 			}
 			answer := api.ConfirmLink{Code: made.Code}
+			if !tc.back {
+				// The desktop supplies an origin when it has one. A receiving
+				// admin still cannot turn the pairing into a return grant.
+				admin := b.addPanel("admin")
+				if code := b.asLogin(b.s.webToken, admin, "POST", path, api.ConfirmLink{Code: made.Code, Back: &api.LinkScope{All: true}}, nil); code != 403 {
+					t.Fatalf("unsolicited return share: %d", code)
+				}
+			}
 			if tc.admin {
 				approval := api.NeedAnswer{Allow: true, Offered: []api.ServerLinkOffer{{Agent: api.AgentClaude}}}
 				var result api.NeedReply

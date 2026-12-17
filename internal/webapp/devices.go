@@ -392,26 +392,3 @@ func (w *Web) RenewLocked(login string) bool {
 	}
 	return false
 }
-
-// AppOn is the login the desktop app on computer machine (machineid.Hash) is logged in as: its
-// newest device's login not past its days, "" for none. The computer that app joins as is that
-// login's (kumo, 2026-12-02: computers belong to a person).
-func (w *Web) AppOn(machine string) string {
-	if machine == "" {
-		return ""
-	}
-	now := w.now()
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	login, at := "", time.Time{}
-	for _, s := range w.st.sessions {
-		if !s.App || s.Machine != machine || sessionExpired(s, now) || s.CreatedAt.Before(at) {
-			continue
-		}
-		if info, ok := w.core.Endpoint(s.Login); !ok || info.Kind != gate.KindPanel {
-			continue
-		}
-		login, at = s.Login, s.CreatedAt
-	}
-	return login
-}

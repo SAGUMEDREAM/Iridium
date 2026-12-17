@@ -8,13 +8,11 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
-	"maps"
 	"net"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,13 +30,11 @@ import (
 //go:embed assets
 var assets embed.FS
 
-// ui is the windowed app: one window on the Iridium shown, a tray icon with the joins' states and
-// the app's own controls.
+// ui is the desktop window, its server pages, tray and local controls.
 type ui struct {
-	win   *mygo.Window
-	tray  *mygo.Tray
-	joins *Joins
-	icon  []byte // the windows' own (Linux, Windows; a Mac's is its bundle's)
+	win  *mygo.Window
+	tray *mygo.Tray
+	icon []byte // the windows' own (Linux, Windows; a Mac's is its bundle's)
 
 	here        localState // this computer's own Iridium (local.go)
 	cookieWatch sync.Once  // the window's cookie looked at again while the app runs (recookie)
@@ -60,7 +56,6 @@ type ui struct {
 	shows     map[string]string     // each pane's (by name) Iridium, as its page says
 	names     map[*mygo.Page]string // each page's name (picker, ask, w1…): mygo's have none
 	lamps     map[string]railLamps  // what each Iridium's page last said for the rail (rail.go)
-	nameNote  map[string]string     // why this computer's name was last not taken at an Iridium (its 名字 row)
 	nwin      int
 	toldReady bool      // the Iridiums' pages told an update is ready (updateChanged)
 	quitting  bool      // the app quits: its windows of their own are opened again at the next start
@@ -94,8 +89,8 @@ func gui(o Options) int {
 		return err == nil && c.betaOn()
 	}
 	u.upd = newSelfUpdate(update.Options{Beta: beta, Schema: store.Schema()}, version.Tagged(), u.updateChanged, u.restartApp, logf)
-	u.joins = &Joins{Logf: logf, View: true, Record: &Record{Kind: "window"}}
-	u.joins.Record.save(nil)
+	window := &Record{Kind: "window"}
+	window.save(nil)
 	// What the runtime is asked for more of this computer comes here to be answered (askfile.go).
 	go answerAsks(context.Background(), func(ctx context.Context, server, by string, items []executor.Item) []bool {
 		if len(items) == 1 && items[0].Kind == "text" {
@@ -135,7 +130,7 @@ func gui(o Options) int {
 		u.mu.Lock()
 		u.quitting = true
 		u.mu.Unlock()
-		u.joins.Stop()
+		window.remove()
 		u.sideSync()
 	}) // the window's record; the runtime runs on
 
@@ -188,7 +183,7 @@ func gui(o Options) int {
 		// own): a login item left from before is taken away, once, there being no switch for it.
 		go dropLoginItem()
 	})
-	u.joins.Sync(c)
+
 	if l := c.local(); l != nil && c.serverOn() && !o.NoServer {
 		go u.startLocal(l.URL, logf)
 	}
@@ -637,6 +632,7 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 					s.LoggedIn, s.Name, s.Avatar = true, me.Name, smallFace(me.Avatar)
 				}
 			})
+			u.settingsGreeted(p, server, true)
 			u.redraw()
 		}
 	case "home":
@@ -657,26 +653,11 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			}()
 		}
 	case "hello":
-		// arg: what the page can do ("joincode" from every Iridium since v0.2.96; one before it
-		// paired by a card there, set here, none is left).
 		reply(p, u.hello(c, server))
 		u.tellChrome(p)
-		u.settingsGreeted(p, server)
-	case "joincode":
-		// The page, logged in there, got its login a join code (POST internal/computers/code):
-		// this computer comes in as that login's own, nobody asked (kumo, 2026-12-04). The code is
-		// that Iridium's own to give and to take; whether this computer joins it at all stays the
-		// person's here: only while its join, turned on here, has nothing to come in by.
-		if s := c.server(server); s != nil && wantsCode(*s) && joinCodeLike(arg) {
-			if c, err := updateConfig(func(c *Config) {
-				if e := c.server(server); e != nil {
-					e.Code = arg
-				}
-			}); err == nil {
-				u.joins.Sync(c)
-				u.redraw()
-			}
-		}
+		u.settingsGreeted(p, server, false)
+	case "link":
+		go u.openLocalLink(arg, logf)
 	case "switch":
 		for _, s := range c.Servers {
 			if s.URL == arg {
@@ -695,19 +676,10 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 	case "remove":
 		stopLogin(arg)
 		if c, err := updateConfig(func(c *Config) { c.remove(arg) }); err == nil {
-			u.joins.Sync(c)
 			u.gone(arg)
 			u.redraw()
 			u.tellAppState(c)
 		}
-	case "set":
-		go u.set(p, server, arg)
-	case "pickroot":
-		to := server
-		if arg != "" && c.server(arg) != nil {
-			to = arg
-		}
-		go u.pickRoot(p, to, server)
 	case "restart":
 		// A plain app restart must not initiate a download or stop the local server.
 		if v := u.upd.view(); v.Phase == "" || v.Phase == "failed" {
@@ -796,33 +768,6 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		go u.setShortcut(p, arg)
 	case "reminders":
 		go u.reminders(p, arg)
-	case "computer":
-		var n struct{ URL, Name string }
-		if json.Unmarshal([]byte(arg), &n) != nil || n.URL == "" {
-			return
-		}
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			err := RenameAt(ctx, n.URL, n.Name)
-			u.mu.Lock()
-			if u.nameNote == nil {
-				u.nameNote = map[string]string{}
-			}
-			switch {
-			case errors.Is(err, join.ErrNameTaken):
-				u.nameNote[n.URL] = "已被占用"
-			case errors.Is(err, join.ErrBadName):
-				u.nameNote[n.URL] = "不能用"
-			case err != nil:
-				u.nameNote[n.URL] = "未改：" + err.Error()
-			default:
-				delete(u.nameNote, n.URL)
-			}
-			u.mu.Unlock()
-			c, _ := loadConfig()
-			u.tellAppState(c)
-		}()
 	}
 }
 
@@ -893,7 +838,6 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 	case "remove":
 		stopLogin(arg)
 		if c, err := updateConfig(func(c *Config) { c.remove(arg) }); err == nil {
-			u.joins.Sync(c)
 			u.gone(arg)
 			u.redraw()
 			reply(p, state(c))
@@ -947,21 +891,17 @@ func (u *ui) login(p *mygo.Page, arg string) {
 			reply(p, map[string]string{"error": err.Error()})
 			return
 		}
-		// Typed here by the person: in the list, shown; joined only by its switch.
+		// Adding a page does not grant access to this machine.
 		if c, err = updateConfig(func(c *Config) { c.add(a) }); err != nil {
 			reply(p, map[string]string{"error": err.Error()})
 			return
 		}
-		u.joins.Sync(c)
 		u.redraw()
 		st := state(c)
 		st["added"] = true
 		reply(p, st)
 	}
 	name := join.MachineName()
-	if s := c.server(a); s != nil {
-		name = s.computerName()
-	}
 	open := mygo.Shell.OpenExternal
 	if invite != "" {
 		me := ""
@@ -1013,34 +953,29 @@ func (u *ui) login(p *mygo.Page, arg string) {
 	})
 }
 
-// pageState is what the app's own page shows: the Iridiums in the list, with who the window is at
-// each, this computer's own with its state.
-func (u *ui) pageState(c Config) map[string]any {
-	list := []map[string]any{}
-	rec, _ := RuntimeRecord()
-	u.mu.Lock()
-	notes := maps.Clone(u.nameNote)
-	u.mu.Unlock()
+// Both the native picker and Settings show the same servers. Command-line
+// joins and their file grants never cross the page bridge.
+func (u *ui) serverViews(c Config, current string) []map[string]any {
+	list := make([]map[string]any, 0, len(c.Servers))
 	for _, s := range c.Servers {
-		roots := s.Roots
-		if roots == nil {
-			roots = []string{}
-		}
-		e := map[string]any{"url": s.URL, "host": hostOf(s.URL), "loggedIn": s.LoggedIn, "name": s.Name, "title": s.Title, "avatar": s.Avatar, "face": s.Face,
-			"joined": !s.Off && !s.Local, "shell": !s.NoShell, "roots": roots, "said": rec.Joins[s.URL],
-			"computer": s.computerName(), "nameNote": notes[s.URL], "alwaysAllow": s.AlwaysAllow,
-			"approvalReminder": s.ApprovalReminder, "mentionReminder": s.MentionReminder}
-		if l, ok := rec.Links[s.URL]; ok {
-			e["link"] = l // none: not joined yet, or no runtime; the row says 连接中
+		e := map[string]any{
+			"url": s.URL, "host": hostOf(s.URL), "current": s.URL == current, "local": s.Local,
+			"loggedIn": s.LoggedIn || s.Local && loopback(s.URL),
+			"title":    s.Title, "name": s.Name, "avatar": s.Avatar, "face": s.Face,
+			"approvalReminder": s.ApprovalReminder, "mentionReminder": s.MentionReminder,
 		}
 		if s.Local {
-			e["local"], e["status"] = true, u.localStatus()
-			if loopback(s.URL) {
-				e["loggedIn"] = true // no login on loopback
-			}
+			e["status"] = u.localStatus()
 		}
 		list = append(list, e)
 	}
+	return list
+}
+
+// pageState is what the app's own page shows: the Iridiums in the list, with who the window is at
+// each, this computer's own with its state.
+func (u *ui) pageState(c Config) map[string]any {
+	list := u.serverViews(c, c.current())
 	return u.upd.view().fields(map[string]any{"os": runtime.GOOS, "servers": list, "current": c.current(), "theme": c.Theme, "hasLocal": c.local() != nil,
 		"server": c.serverOn(), "hideLocal": c.HideLocal, "hideDock": c.HideDock, "dnd": c.DoNotDisturb,
 		"shortcuts": c.Shortcuts.effective(), "hostName": join.MachineName(),
@@ -1062,45 +997,7 @@ func (u *ui) checkUpdate(p *mygo.Page, st func() map[string]any) {
 // list, and the desktop app's settings state for the injected App Settings page.
 func (u *ui) hello(c Config, server string) map[string]any {
 	name := join.MachineName()
-	if s := c.server(server); s != nil && !s.Local {
-		name = s.computerName()
-	}
-	rec, _ := RuntimeRecord()
-	u.mu.Lock()
-	notes := maps.Clone(u.nameNote)
-	u.mu.Unlock()
-	// Each Iridium in the list, with this computer as joined to it: its state, what it may do here.
-	list := []map[string]any{}
-	for _, s := range c.Servers {
-		status := "未接入"
-		if s.Local {
-			status = u.localStatus()
-		} else if !s.Off {
-			if u.joins != nil {
-				status = brief(u.joins.Status(s.URL))
-			} else {
-				status = brief(rec.Joins[s.URL])
-			}
-		}
-		roots := s.Roots
-		if roots == nil {
-			roots = []string{}
-		}
-		loggedIn := s.LoggedIn || (s.Local && loopback(s.URL))
-		e := map[string]any{
-			"url": s.URL, "host": hostOf(s.URL), "current": s.URL == server, "local": s.Local,
-			"loggedIn": loggedIn, "title": s.Title, "name": s.Name, "avatar": s.Avatar, "face": s.Face,
-			"joined": !s.Off && !s.Local, "status": status, "shell": !s.NoShell, "roots": roots,
-			"said": rec.Joins[s.URL], "computer": s.computerName(), "nameNote": notes[s.URL],
-			"alwaysAllow": s.AlwaysAllow, "approvalReminder": s.ApprovalReminder, "mentionReminder": s.MentionReminder,
-			// wants: its join is on with nothing to come in by; its page gets it a join code.
-			"wants": wantsCode(s),
-		}
-		if l, ok := rec.Links[s.URL]; ok {
-			e["link"] = l
-		}
-		list = append(list, e)
-	}
+	list := u.serverViews(c, server)
 	title := ""
 	if s := c.server(server); s != nil {
 		title = s.Title
@@ -1237,13 +1134,18 @@ func (u *ui) openServerSettings(address, tab, targetServer string) {
 	})
 }
 
-// settingsGreeted delivers a pending openSettings intent once address's web page sends ir:hello.
-func (u *ui) settingsGreeted(p *mygo.Page, address string) {
+// Deliver Link settings after local login. The initial login screen reloads
+// the page, so an intent sent to that screen would be lost.
+func (u *ui) settingsGreeted(p *mygo.Page, address string, signedIn bool) {
 	u.settingsMu.Lock()
 	it, ok := u.settingsDue[address]
+	if ok && it.tab == "links" && !signedIn {
+		u.settingsMu.Unlock()
+		return
+	}
 	delete(u.settingsDue, address)
 	u.settingsMu.Unlock()
-	if !ok || time.Since(it.at) >= 30*time.Second {
+	if !ok || time.Since(it.at) >= 5*time.Minute {
 		return
 	}
 	intent := map[string]any{"tab": it.tab}
@@ -1253,116 +1155,55 @@ func (u *ui) settingsGreeted(p *mygo.Page, address string) {
 	reply(p, map[string]any{"openSettings": intent})
 }
 
-// terms are what a page may ask to change of this computer for its Iridium: narrowing is done at
-// once; widening (joining it, command lines on, a folder more) only once the person here allows it
-// in a dialog of this computer's.
-type terms struct {
-	URL    string   `json:"url"` // the Iridium they are for; "": the page's own
-	Joined *bool    `json:"joined"`
-	Shell  *bool    `json:"shell"`
-	Roots  []string `json:"roots"` // the folders kept: only fewer (a folder more is pickroot's)
-	All    bool     `json:"all"`   // every folder again
-	// AlwaysAllow: 自动允许请求, from the app's own page alone (set, an Iridium's page's, leaves it).
-	AlwaysAllow *bool `json:"alwaysAllow"`
-}
-
-func (u *ui) set(p *mygo.Page, server, arg string) {
-	var t terms
-	if json.Unmarshal([]byte(arg), &t) != nil {
+// openLocalLink hands the selected server to the local Link settings. Only
+// the local page can create the Link, after the person reviews its scope.
+func (u *ui) openLocalLink(target string, logf func(string, ...any)) {
+	c, err := loadConfig()
+	if err != nil {
 		return
 	}
-	page := server
-	if t.URL != "" {
-		server = t.URL
-	}
-	c, _ := loadConfig()
-	s := c.server(server)
-	if s == nil {
+	peer := c.server(target)
+	if peer == nil || peer.Local || !peer.LoggedIn {
 		return
 	}
-	var wider []string
-	if t.Joined != nil && *t.Joined && s.Off {
-		wider = append(wider, "让这台电脑接入 "+hostOf(server))
+	address, err := localAddress()
+	if address == target {
+		return
 	}
-	if t.Shell != nil && *t.Shell && s.NoShell {
-		wider = append(wider, "允许 "+hostOf(server)+" 在这台电脑上执行命令")
+	fail := func(err error) {
+		logf("local Link: %v", err)
+		_, _ = mygo.Dialog.Message(mygo.MessageOptions{Type: mygo.MessageError, Title: "Iridium", Message: say("本机服务未启动")})
 	}
-	if t.All && len(s.Roots) > 0 {
-		wider = append(wider, "允许 "+hostOf(server)+" 访问这台电脑的全部文件夹")
+	if err != nil {
+		fail(err)
+		return
 	}
-	if t.AlwaysAllow != nil && *t.AlwaysAllow && !s.AlwaysAllow {
-		wider = append(wider, "以后自动允许 "+hostOf(server)+" 的全部请求")
-	}
-	if t.Roots != nil {
-		// Only folders it had: a page cannot name a new one.
-		for _, r := range t.Roots {
-			if !slices.Contains(s.Roots, r) {
-				return
-			}
-		}
-		if len(s.Roots) > 0 && len(t.Roots) == 0 {
-			return // none left would be all: that is no narrowing
-		}
-	}
-	if len(wider) > 0 {
+	if !c.serverOn() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		ok := u.confirm(ctx, strings.Join(wider, "；")+"？")
-		cancel()
-		if !ok {
-			reply(p, u.hello(c, page))
+		defer cancel()
+		if !u.confirm(ctx, say("启动本机 Iridium 并打开 Link 设置？")) {
+			return
+		}
+		if err := SetServer(true); err != nil {
+			fail(err)
 			return
 		}
 	}
-	c, err := updateConfig(func(c *Config) {
-		s := c.server(server)
-		if s == nil {
+	if st, _ := u.here.get(); !c.serverOn() || st != localRunning {
+		u.startLocal(address, logf)
+		if st, err := u.here.get(); err != nil || st != localRunning && !waitAnswer(context.Background(), address, startWait) {
+			fail(err)
 			return
 		}
-		if t.Joined != nil {
-			s.Off = !*t.Joined
-		}
-		if t.Shell != nil {
-			s.NoShell = !*t.Shell
-		}
-		if t.Roots != nil {
-			s.Roots = t.Roots
-		}
-		if t.All {
-			s.Roots = nil
-		}
-		if t.AlwaysAllow != nil {
-			s.AlwaysAllow = *t.AlwaysAllow
-		}
-	})
-	if err != nil {
-		return
 	}
-	u.joins.Sync(c)
-	u.redraw()
-	u.tellAppState(c)
-}
-
-// pickRoot: a folder for server, chosen by the person here in this computer's own picker (the
-// choosing is the allowing): one more, or, with all of them open, the only one from now on.
-func (u *ui) pickRoot(p *mygo.Page, server, page string) {
-	dir, err := pickFolder("允许 " + hostOf(server) + " 访问的文件夹")
-	if err != nil || dir == "" {
-		return
+	c, _ = loadConfig()
+	if peer := c.server(target); c.serverOn() && peer != nil && !peer.Local && peer.LoggedIn {
+		u.openServerSettings(c.local().URL, "links", target)
 	}
-	c, err := updateConfig(func(c *Config) {
-		if s := c.server(server); s != nil && !slices.Contains(s.Roots, dir) {
-			s.Roots = append(s.Roots, dir)
-		}
-	})
-	if err != nil {
-		return
-	}
-	u.joins.Sync(c)
-	u.tellAppState(c)
 }
 
 // add checks that address is an Iridium, then (asked by a page, with this computer's dialog)
-// puts it in the list, joins it and shows it.
+// puts it in the list and shows it.
 func (u *ui) add(p *mygo.Page, address string, ask bool) {
 	a, err := normalize(address)
 	if err != nil {
@@ -1384,7 +1225,6 @@ func (u *ui) add(p *mygo.Page, address string, ask bool) {
 		reply(p, map[string]string{"error": err.Error()})
 		return
 	}
-	u.joins.Sync(c)
 	u.redraw()
 	u.switchTo(c.current())
 }
@@ -1475,7 +1315,7 @@ func (u *ui) confirm(ctx context.Context, q string) bool {
 	answer := make(chan bool, 1)
 	go func() {
 		r, err := mygo.Dialog.Message(mygo.MessageOptions{Type: mygo.MessageQuestion, Title: "Iridium", Message: q,
-			Buttons: []string{"允许", "拒绝"}, DefaultButton: 0, CancelButton: 1})
+			Buttons: []string{say("允许"), say("拒绝")}, DefaultButton: 0, CancelButton: 1})
 		answer <- err == nil && r.Button == 0
 	}()
 	select {
@@ -1503,7 +1343,6 @@ func (u *ui) redraw() {
 		u.hubRefresh()
 		u.railRefresh()
 		u.sideSync()
-		u.codeWanted()
 		t1 := time.Now()
 		u.drawMenu(c)
 		if d := time.Since(t1); d > 30*time.Millisecond {
@@ -1533,7 +1372,7 @@ func (u *ui) drawMenu(c Config) {
 		return func(*mygo.MenuItem, *mygo.Window) { f() }
 	}
 	// Short (otae-c, 2026-12-07: it was too long; #1091: the Iridiums listed there said nothing the
-	// rail does not): 打开 Iridium, 设置… (授权操作, 此电脑's service and whether the rail lists it are
+	// rail does not): 打开 Iridium, 设置… (Link, 此电脑's service and whether the rail lists it are
 	// there); the update; 退出. The version is in 设置.
 	var m []*item
 	if n := u.todoN(); n > 0 {
@@ -1574,32 +1413,6 @@ func appLog() func(string, ...any) {
 		}
 	}
 	return log.Printf
-}
-
-// brief is a join's last word as the tray's menu says it: a state, short; the whole line is in
-// the log.
-func brief(line string) string {
-	switch {
-	case line == "":
-		return "连接中"
-	case strings.HasPrefix(line, "已连接"), strings.HasPrefix(line, "可访问"):
-		return "已连接"
-	case strings.HasPrefix(line, "配对码"):
-		code, _, _ := strings.Cut(strings.TrimPrefix(line, "配对码 "), "：")
-		return "配对码 " + code
-	case strings.Contains(line, "runs here"):
-		return "已由其他程序接入"
-	case strings.HasPrefix(line, "已断开"):
-		return "已断开" // its address and why are in the log
-	case strings.HasPrefix(line, "连接中"):
-		return line
-	case strings.Contains(line, "没开配对"):
-		return "未开配对"
-	}
-	if r := []rune(line); len(r) > 16 {
-		return string(r[:16]) + "…"
-	}
-	return line
 }
 
 // pageCSS is put in every page the window shows: the page itself never scrolls or bounces (only

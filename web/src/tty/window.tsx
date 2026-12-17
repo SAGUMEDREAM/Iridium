@@ -20,7 +20,8 @@ import type { Term } from "../api/types.gen";
 import { Choose, type ChooseOption } from "../choose";
 import { useApps, useMachines, useMe } from "../data";
 import { t, useLang } from "../i18n";
-import { ComputerFace, MachineFace } from "../machines";
+import { ComputerFace, MachineFace, NodePlace } from "../machines";
+import { NODE_TYPE, nodeIn } from "../node";
 import { reduced, useGlide } from "../motion";
 import { useLeaving } from "../moves";
 import { cn, fine, IconKey, ServerFace, Spinner, useMedia } from "../ui";
@@ -38,14 +39,17 @@ export default function TermPage({ tabs, x, active, phone, down, onDown }: { tab
   const may = !!app && mayShell(app, me);
   const targets = allApps.filter((a) => mayShell(a, me));
   const currentMachine = x.computer ?? "";
-  const hasHost = targets.some((a) => a.host);
-  const hasComputers = targets.some((a) => !a.host);
-  const hasBoth = hasHost && hasComputers;
-  const machineOptions: ChooseOption[] = targets.map((a) => {
+  const local = targets.filter((a) => a.type !== NODE_TYPE);
+  const linked = targets.filter((a) => a.type === NODE_TYPE);
+  const grouped = linked.length > 0 || (local.some((a) => a.host) && local.some((a) => !a.host));
+  const machineOptions: ChooseOption[] = [...local, ...linked].map((a) => {
+    if (a.type === NODE_TYPE) {
+      return { value: a.id, group: t("browse.linkedNodes"), label: <NodePlace node={nodeIn(a.id, allApps)} /> };
+    }
     if (a.host) {
       return {
         value: "",
-        group: hasBoth ? t("browse.thisServer") : undefined,
+        group: grouped ? t("browse.thisServer") : undefined,
         label: (
           <span className="flex min-w-0 items-center gap-2">
             <ServerFace size={20} badge={false} />
@@ -58,7 +62,7 @@ export default function TermPage({ tabs, x, active, phone, down, onDown }: { tab
     const os = a.computer?.os;
     return {
       value: a.id,
-      group: hasBoth ? t("browse.myComputers") : undefined,
+      group: grouped ? t("browse.myComputers") : undefined,
       label: (
         <span className="flex min-w-0 items-center gap-2">
           {m ? <MachineFace m={m} size={20} /> : <ComputerFace a={a} size={20} />}
@@ -75,7 +79,7 @@ export default function TermPage({ tabs, x, active, phone, down, onDown }: { tab
       label: currentMachine ? (
         <span className="flex min-w-0 items-center gap-2">
           {m && <MachineFace m={m} size={20} />}
-          <span className="truncate">{m?.name ?? currentMachine}</span>
+          <span className="truncate">{app?.name ?? currentMachine}</span>
         </span>
       ) : (
         <span className="flex min-w-0 items-center gap-2">
@@ -125,7 +129,7 @@ export default function TermPage({ tabs, x, active, phone, down, onDown }: { tab
         {(x.ended || down) && <span className="shrink-0 px-1 text-xs whitespace-nowrap text-ink-3 tabular-nums">{down && !x.ended ? t("tty.offline") : termState(x)}</span>}
         {machineOptions.length > 0 && (
           <Choose
-            label={t("device.computer")}
+            label={t("browse.switchLocation")}
             align="end"
             options={machineOptions}
             value={currentMachine}
@@ -153,7 +157,7 @@ export default function TermPage({ tabs, x, active, phone, down, onDown }: { tab
  *  when not Iridium's own; the one shown on paper. Too many: the row scrolls sideways, no bar. A
  *  tab that comes fades in, one that goes fades where it stood, the others glide over. */
 function TermTabs({ tabs, at, phone }: { tabs: Term[]; at: string; phone: boolean }) {
-  const ms = useMachines(true);
+  const apps = useApps().data?.apps;
   const row = useRef<HTMLDivElement>(null);
   useGlide(row);
   // In the row's order (by when each was opened), one going kept where it stood.
@@ -210,7 +214,7 @@ function TermTabs({ tabs, at, phone }: { tabs: Term[]; at: string; phone: boolea
     >
       {list.map(({ item: v, leaving }) => {
         const on = v.id === at && !leaving;
-        const where = v.computer ? (ms.find((c) => c.id === v.computer)?.name ?? "") : "";
+        const where = v.computer ? (apps?.find((a) => a.id === v.computer)?.name ?? "") : "";
         return (
           <div key={v.id} data-tab={leaving ? undefined : v.id} inert={leaving} aria-hidden={leaving || undefined} className={leaving ? "g-depart-x" : "shrink-0 pr-0.5"}>
             <div className={cn("group flex items-center rounded-md transition-colors duration-(--dur-1)", phone ? "h-8 max-w-44" : "h-8 max-w-64 pointer-coarse:h-9", on ? "g-picked text-ink" : "text-ink-3 hover:g-picked hover:text-ink-2")}>

@@ -92,7 +92,7 @@ import { loginID, personPattern, useBinds } from "./who";
 const HERE = "manage";
 
 /** The pages of the list (kumo, 2026-12-08: Apple's Settings' order and levels, our own parts):
- *  you; 外观, 风味装饰, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 电脑, 凭据; then 成员, Bot, Link.
+ *  you; 外观, 风味装饰, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 轻量 Bash 连接, 凭据; then 成员, Bot, Link.
  *  What a page lists, opened, is a page of its own: "l:" a login, "i:" an invite, "p:" an app,
  *  "k:" a Link out to another Iridium, "c:" a computer, or a form making one (NEW_*). */
 type Top = "me" | "looks" | "fun" | "cache" | "app" | "ir" | "roles" | "agents" | "managed" | "requests" | "machines" | "computers" | "secrets" | "members" | "apps" | "guide";
@@ -101,6 +101,14 @@ const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
 const NEW_APP = "new:app";
 const NEW_LINK = "new:link";
+
+// A desktop shortcut points at a server. Resolve it against the local
+// node's current Links once the roster arrives, including pending Links.
+function desktopPath(intent: ReturnType<typeof takeAppSettingsTarget>): string[] | null {
+  if (intent?.tab === "app") return intent.server ? ["app", "d:" + encodeURIComponent(intent.server)] : ["app"];
+  if (intent?.tab === "links" && intent.server) return [NEW_LINK, intent.server];
+  return null;
+}
 /** Two halves from this width of the window on: the list a sidebar at the left, the page chosen at
  *  the right (macOS); narrower, the list alone, a page pushed over it (iOS). */
 const WIDE = 640;
@@ -232,13 +240,7 @@ export function SettingsWindow({
     if (x === "links") return linkRows[0] ? [linkRows[0].key] : [];
     return x && tops.includes(x) ? [x] : [];
   };
-  const [path, setPath] = useState<string[] | null>(() => {
-    const intent = takeAppSettingsTarget();
-    if (intent?.tab === "app") {
-      return intent.server && appState ? ["app", "d:" + encodeURIComponent(intent.server)] : ["app"];
-    }
-    return null;
-  });
+  const [path, setPath] = useState<string[] | null>(() => desktopPath(takeAppSettingsTarget()));
   const [was, setWas] = useState(tab);
   if (tab !== was) (setWas(tab), setPath(null));
   useEffect(
@@ -247,11 +249,10 @@ export function SettingsWindow({
         // Consume the pending target so a remount does not replay it.
         takeAppSettingsTarget();
         setBack(false);
-        if (intent.tab === "app") {
-          setPath(intent.server ? ["app", "d:" + encodeURIComponent(intent.server)] : ["app"]);
-        } else if (intent.tab) {
-          setPath([intent.tab]);
-        }
+        const target = desktopPath(intent);
+        if (target) setPath(target);
+        else if (intent.tab) setPath([intent.tab]);
+        setWas(intent.tab as SettingsTab);
       }),
     [],
   );
@@ -263,7 +264,10 @@ export function SettingsWindow({
       }),
     [],
   );
-  const asked = path ?? pathOf(tab);
+  const target = path?.[0] === NEW_LINK ? path[1] : undefined;
+  const peer = target && me?.local ? appState?.servers.find((s) => !s.local && s.loggedIn && s.url === target) : undefined;
+  const existing = peer && links.find((l) => l.url === peer.url);
+  const asked = target ? (existing ? ["k:" + existing.id] : [NEW_LINK]) : path ?? pathOf(tab);
   // Desktop shows a default page beside the sidebar; mobile starts at the overview list inside
   // the bottom panel and pushes/flips into the selected page in place.
   const at = wide ? (asked.length ? asked : ["me"]) : asked;
@@ -540,7 +544,7 @@ export function SettingsWindow({
     cur === "me" ? (
       <MeDetail own={own} />
     ) : cur === "computers" ? (
-      <ComputersPage own={own ? ownedBy(own.id) : []} shared={computers.filter((a) => !a.host && a.owner?.id !== own?.id)} host={computers.find((a) => a.host)} canAdd={!!own} />
+      <ComputersPage own={own ? ownedBy(own.id) : []} shared={computers.filter((a) => !a.host && a.owner?.id !== own?.id)} canAdd={!!own} />
     ) : cur === "guide" ? (
       <GuidePage Head={Head} onOpen={open} onJump={pick} access={guideAccess} />
     ) : cur === "looks" ? (
@@ -556,7 +560,7 @@ export function SettingsWindow({
         <AppDownloadPage Head={Head} Block={Block} />
       )
     ) : cur === "ir" ? (
-      <IrPage />
+      <IrPage host={computers.find((a) => a.host)} />
     ) : cur === "roles" ? (
       <RolesPage />
     ) : cur === "agents" ? (
@@ -574,7 +578,7 @@ export function SettingsWindow({
     ) : cur === NEW_APP ? (
       <NewApp done={(x) => made(x || undefined)} />
     ) : cur === NEW_LINK ? (
-      <NewLinkPage done={(x) => made(x || undefined)} />
+      !target || (data && peer) ? <NewLinkPage key={target} target={peer?.url} done={made} /> : null
     ) : cur === NEW_INVITE ? (
       <NewInvite done={(x) => made(x ? `i:${x}` : undefined)} />
     ) : cur === NEW_COMPUTER ? (
@@ -598,7 +602,7 @@ export function SettingsWindow({
     ) : guideTopic ? (
       <GuideTopicPage key={guideTopic} id={guideTopic} Head={Head} onTopic={openGuideTopic} onJump={pick} access={guideAccess} />
     ) : desktopServer && appState ? (
-      <AppServerDetail key={desktopServer.url} app={appState} s={desktopServer} gone={() => made()} Head={Head} Block={Block} />
+      <AppServerDetail key={desktopServer.url} s={desktopServer} gone={() => made()} Head={Head} Block={Block} />
     ) : null;
 
   useEffect(() => void (cur !== "requests" && secretNow()?.at === NEED_HERE && showSecret(null)), [cur]);
@@ -1307,7 +1311,7 @@ function InstallField() {
 /** The Iridium this page talks to: its face (pressed, changed), its version and the update, Beta
  *  更新 (betas offered too), 公网访问 (unfolding inline for direct local/LAN admins), and
  *  添加到主屏幕 / 安装为应用 when installable. */
-function IrPage() {
+function IrPage({ host }: { host?: App }) {
   const me = useMe().data;
   // Its name as a node (docs/node.md "名字": host@<name>, its name at other Iridiums), a manager's
   // to change; none known yet, Iridium.
@@ -1342,6 +1346,11 @@ function IrPage() {
         )}
         <InstallField />
       </Block>
+      {host && (
+        <Block title={t("computers.thisHost")}>
+          <ComputerRow a={host} />
+        </Block>
+      )}
       {/* Its own block, shown whole (kumo #274); the tunnel's part folded (#305). */}
       {seesPublic(me) && (
         <Block title={t("public.title")}>
@@ -1408,7 +1417,7 @@ function Head({ name, figures, keys, avatar, icon, bleed }: { name: ReactNode; f
 // --- the rows' details ---
 
 /** 你: one's own login as a member's detail draws it (its face and name changed there, its
- *  devices, passkeys, authenticator, GitHub); computers live under Settings › Computers. */
+ *  devices, passkeys, authenticator, GitHub); script connections live under Settings › Lite Bash. */
 function MeDetail({ own }: { own?: Login }) {
   const got = useMe().data;
   const me = got ?? NO_ME;
@@ -1425,15 +1434,14 @@ function MeDetail({ own }: { own?: Login }) {
   );
 }
 
-/** 电脑 (top-level Settings page under 凭据): one's own personal computers, computers shared with
- *  the user, and this host server, with a circle-exclamation concept hint in the header. */
-function ComputersPage({ own, shared, host, canAdd }: { own: App[]; shared: App[]; host?: App; canAdd: boolean }) {
+/** The script connections visible to this login. The host lives under Iridium. */
+function ComputersPage({ own, shared, canAdd }: { own: App[]; shared: App[]; canAdd: boolean }) {
   const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
       <Head
         name={t("manage.computers")}
-        keys={<ConceptHint title={t("concept.computerAsk")} body={t("concept.computerDesc")} onOpenGuide={() => nav.guide?.("computer")} />}
+        keys={<ConceptHint compact={nav.compact} title={t("concept.computerAsk")} body={t("concept.computerDesc")} onOpenGuide={() => nav.guide?.("computer")} />}
       />
       <Block title={t("computers.mine")}>
         {own.length > 0 ? (
@@ -1446,11 +1454,6 @@ function ComputersPage({ own, shared, host, canAdd }: { own: App[]; shared: App[
       {shared.length > 0 && (
         <Block title={t("computers.shared")}>
           <ComputerRows computers={shared} />
-        </Block>
-      )}
-      {host && (
-        <Block title={t("computers.thisHost")}>
-          <ComputerRows computers={[host]} />
         </Block>
       )}
     </div>
@@ -1479,7 +1482,7 @@ function RequestsList({ needs }: { needs: Need[] }) {
 const NEED_HERE = "settings:requests";
 
 
-/** 添加电脑: a line opening its page (pairing is always open, kumo 2026-12-02), its join code asked
+/** Lite Bash: a line opening its page (pairing is always open, kumo 2026-12-02), its join code asked
  *  for as it is pointed at. */
 function AddComputerRow({ id }: { id: string }) {
   const nav = useContext(Nav);
@@ -1487,14 +1490,14 @@ function AddComputerRow({ id }: { id: string }) {
   return <AddItemRow id={id} label={t("manage.addComputer")} onClick={() => nav.open(NEW_COMPUTER)} extra={codeAhead} />;
 }
 
-/** 添加电脑's page: options and all OS connect commands on one page. */
+/** Lite Bash's page: options and all OS connect commands on one page. */
 function AddComputerPage() {
   const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
       <Head
         name={t("manage.addComputer")}
-        keys={<ConceptHint title={t("concept.computerAsk")} body={t("concept.computerDesc")} onOpenGuide={() => nav.guide?.("computer")} />}
+        keys={<ConceptHint compact={nav.compact} title={t("concept.computerAsk")} body={t("concept.computerDesc")} onOpenGuide={() => nav.guide?.("computer")} />}
       />
       <AddComputer />
     </div>
@@ -1648,10 +1651,7 @@ function NodeTitle({ face, name, mark }: { face: ReactNode; name: ReactNode; mar
   );
 }
 
-/** This computer as a computer of other Iridiums (kumo, 2026-12-04): each it is joined to, how
- *  its join stands, and its removal. It is joined by that Iridium's own line (添加电脑 there),
- *  run here: no adding on this page. None joined: no block. The list comes with the apps; while
- *  one is not connected yet (its code to be allowed there), it is read again every few seconds. */
+/** Explicit CLI joins are managed here even after the desktop app switches to Link. */
 function JoinedRows({ list }: { list: Joined[] }) {
   const qc = useQueryClient();
   const waiting = list.some((j) => !j.connected);
@@ -1841,7 +1841,7 @@ function InviteLink({ id }: { id: string }) {
   );
 }
 
-/** add: one's own, 添加电脑 at the foot of its computers. */
+/** add: one's own, Lite Bash at the foot of its computers. */
 export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: App[]; add?: boolean }) {
   const qc = useQueryClient();
   const me = useMe().data;
@@ -1854,7 +1854,7 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
   const ownName = l.ownName ?? l.name;
   const ownAvatar = l.ownName !== undefined ? l.ownAvatar : l.avatar;
   const gh = bindings.find((b) => b.member === member);
-  // 添加电脑's line has a join code in it: asked for ahead of that page.
+  // Lite Bash's line has a join code in it: asked for ahead of that page.
   const [open, setOpen] = useState<"" | "passkeys" | "github" | "devices" | "auth">("");
   const flip = (x: "passkeys" | "github" | "devices" | "auth") => () => setOpen((o) => (o === x ? "" : x));
   const is = (x: "passkeys" | "github" | "devices" | "auth") => open === x;
@@ -1946,7 +1946,7 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
               <GitHubFold member={b.member} mine={false} />
             </Block>
           ))}
-      {/* Its computers (kumo, 2026-12-02), each opening its detail; one's own ends in 添加电脑. */}
+      {/* Its computers (kumo, 2026-12-02), each opening its detail; one's own ends in Lite Bash. */}
       {(computers.length > 0 || add) && (
         <Block title={t("manage.computers")}>
           <ComputerRows computers={computers} />
@@ -2029,34 +2029,35 @@ function NewApp({ done }: { done: (row?: string) => void }) {
 /** A box typed in on a field's line (新建's address and name). */
 const FIELD_BOX = "no-ring h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm placeholder:text-ink-3";
 
-/** 新建 of Link: a Link to another Iridium: its address, and the kinds of agent of this one
- *  offered there (none: linked all the same, kumo, 2026-12-05). It pairs there by a code, no
- *  TOKEN copied; who allows it there picks what that Iridium offers here in turn, and both are
- *  linked. done: the row made ("k:…"). */
-function NewLinkPage({ done }: { done: (row?: string) => void }) {
+/** A desktop server shortcut supplies a fixed one-way destination. */
+type NewLinkProps = { target?: string; done: (row?: string) => void };
+
+function NewLinkPage({ target, done }: NewLinkProps) {
   const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
       <Head
-        name={t("link.add")}
+        name={target ? t("app.oneWayLink") : t("link.add")}
         keys={<ConceptHint title={t("concept.linkAsk")} body={t("concept.linkDesc")} onOpenGuide={() => nav.guide?.("link")} />}
       />
-      <NewLink done={done} />
+      <NewLink target={target} done={done} />
     </div>
   );
 }
 
-function NewLink({ done }: { done: (row?: string) => void }) {
+function NewLink({ target, done }: NewLinkProps) {
   const qc = useQueryClient();
-  const [url, setUrl] = useState("");
+  const [input, setInput] = useState("");
+  const url = target ?? input;
   const [busy, setBusy] = useState(false);
   const { chosen, rows: offerRows } = useOffers(undefined, undefined, useAgentAbout());
-  const [mode, setMode] = useState<"one" | "two">("two");
+  const desktop = !!useApp();
+  const [mode, setMode] = useState<"one" | "two">(target || desktop ? "one" : "two");
   const [all, setAll] = useState(false);
   const [groups, setGroups] = useState<number[]>([]);
   const ready = !!hostOf(url);
   const make = async () => {
-    if (!ready) return;
+    if (!ready || busy) return;
     setBusy(true);
     try {
       const l = await api.newLink({
@@ -2075,8 +2076,8 @@ function NewLink({ done }: { done: (row?: string) => void }) {
     }
   };
   const modes: { value: "two" | "one"; label: string; desc: string; icon: LucideIcon; recommended?: boolean }[] = [
-    { value: "two", label: t("link.twoWay"), desc: t("link.twoWayDesc"), icon: ArrowLeftRight, recommended: true },
-    { value: "one", label: t("link.oneWay"), desc: t("link.oneWayDesc"), icon: ArrowRight },
+    { value: "two", label: t("link.twoWay"), desc: t("link.twoWayDesc"), icon: ArrowLeftRight, recommended: !desktop },
+    { value: "one", label: t("link.oneWay"), desc: t("link.oneWayDesc"), icon: ArrowRight, recommended: desktop },
   ];
   return (
     <form
@@ -2088,42 +2089,50 @@ function NewLink({ done }: { done: (row?: string) => void }) {
     >
       <Block title={t("link.connection")}>
         <Field label={t("manage.endpoint")}>
-          <input autoFocus={fine()} value={url} onChange={(e) => setUrl(e.target.value)} aria-label={t("manage.endpoint")} placeholder="https://" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} className={FIELD_BOX} />
+          {target ? (
+            <span className="min-w-0 text-right text-sm break-all">{target}</span>
+          ) : (
+            <input autoFocus={fine()} value={url} onChange={(e) => setInput(e.target.value)} aria-label={t("manage.endpoint")} placeholder="https://" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} className={FIELD_BOX} />
+          )}
         </Field>
-        <div className="flex flex-col gap-2 px-2 py-2">
-          <span className="text-xs font-medium text-ink-2">{t("link.mode")}</span>
-          <div role="radiogroup" aria-label={t("link.mode")} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {modes.map((m) => {
-              const Icon = m.icon;
-              const on = mode === m.value;
-              return (
-                <button
-                  key={m.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={on}
-                  aria-label={m.label}
-                  onClick={() => setMode(m.value)}
-                  className={cn(
-                    "g-press flex flex-col gap-1.5 rounded-xl border p-3 text-left transition-colors",
-                    on ? "border-ink/45 bg-fill/75 shadow-2xs" : "border-edge/70 bg-transparent hover:g-picked",
-                  )}
-                >
-                  <div className="flex items-center gap-1.5">
-                    <Icon size={14} aria-hidden className={on ? "text-ink" : "text-ink-3"} />
-                    <span className={cn("text-sm font-medium", on ? "text-ink" : "text-ink-2")}>{m.label}</span>
-                    {m.recommended && (
-                      <span className="g-tag ml-auto rounded-sm px-1.5 text-[11px] leading-4.5 font-medium text-ink-2">
-                        {t("link.recommended")}
-                      </span>
+        {target ? (
+          <p className="m-0 px-2.5 text-sm leading-5 text-ink-2">{t("app.linkScope")}</p>
+        ) : (
+          <div className="flex flex-col gap-2 px-2 py-2">
+            <span className="text-xs font-medium text-ink-2">{t("link.mode")}</span>
+            <div role="radiogroup" aria-label={t("link.mode")} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {modes.map((m) => {
+                const Icon = m.icon;
+                const on = mode === m.value;
+                return (
+                  <button
+                    key={m.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    aria-label={m.label}
+                    onClick={() => setMode(m.value)}
+                    className={cn(
+                      "g-press flex flex-col gap-1.5 rounded-xl border p-3 text-left transition-colors",
+                      on ? "g-picked border-transparent" : "border-transparent hover:g-picked",
                     )}
-                  </div>
-                  <p className="m-0 text-xs leading-5 text-ink-3">{m.desc}</p>
-                </button>
-              );
-            })}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <Icon size={14} aria-hidden className={on ? "text-ink" : "text-ink-3"} />
+                      <span className={cn("text-sm font-medium", on ? "text-ink" : "text-ink-2")}>{m.label}</span>
+                      {m.recommended && (
+                        <span className="g-tag ml-auto rounded-sm px-1.5 text-[11px] leading-4.5 font-medium text-ink-2">
+                          {t("link.recommended")}
+                        </span>
+                      )}
+                    </div>
+                    <p className="m-0 text-xs leading-5 text-ink-3">{m.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
       </Block>
       <Block title={t("manage.shared")}>
         <PartLabel label="Agent" />

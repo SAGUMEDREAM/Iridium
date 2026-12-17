@@ -12,6 +12,31 @@ import (
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 )
 
+// Upgrading the window must neither grant broader permissions via Link
+// nor disconnect a CLI join made independently of the window.
+func TestWindowAndCLIJoins(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.json")
+	t.Setenv("IR_APP_CONFIG", path)
+	const old = `{"servers":[
+  {"url":"https://window.example","loggedIn":true,"noShell":true,"roots":["/project"]},
+  {"url":"https://cli.example","loggedIn":true,"asked":42},
+  {"url":"https://service.example"}
+ ],"imported":["https://service.example"]}`
+	if err := os.WriteFile(path, []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := updateConfig(func(c *Config) { c.add("https://new.example") }); err != nil {
+		t.Fatal(err)
+	}
+	if got := Joined(); len(got) != 2 || got[0] != "https://cli.example" || got[1] != "https://service.example" {
+		t.Fatalf("CLI joins: %v", got)
+	}
+	c, err := loadConfig()
+	if err != nil || !c.server("https://window.example").LoggedIn {
+		t.Fatalf("lost desktop login: %v", err)
+	}
+}
+
 func TestSettings(t *testing.T) {
 	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
 	t.Setenv("IRIDIUM_CONFIG", filepath.Join(t.TempDir(), "config.json"))

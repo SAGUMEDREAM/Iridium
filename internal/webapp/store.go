@@ -101,9 +101,6 @@ type Session struct {
 	LastSeenAt time.Time `json:"lastSeenAt"`
 	ExpiresAt  time.Time `json:"expiresAt"`     // the device's login's end
 	App        bool      `json:"app,omitempty"` // the desktop app's (applogin.go): its cookie is Lax
-	// Machine: the desktop app's computer (appStartRequest.Machine), "" for any other: the
-	// computer it joins as is this login's (AppOn).
-	Machine string `json:"machine,omitempty"`
 }
 
 // legacy: s is from before device keys (its cookie the old long one), till it binds a key.

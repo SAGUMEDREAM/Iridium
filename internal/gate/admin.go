@@ -188,61 +188,42 @@ func (g *Gate) SetType(id, typ string) (EndpointInfo, error) {
 	return infoOf(e), nil
 }
 
-type ownerSource int
-
-const (
-	ownerPairing ownerSource = iota
-	ownerManual
-	ownerDesktop
-)
-
 // SetOwner sets the owner at pairing. An empty login clears the owner.
 func (g *Gate) SetOwner(id, login string) (EndpointInfo, error) {
-	info, _, err := g.setOwner(id, login, ownerPairing, "")
-	return info, err
+	return g.setOwner(id, login, nil)
 }
 
-// SetManualOwner keeps login (including no owner) across desktop logins and reconnects.
+// SetManualOwner updates the owner only if the previous owner still matches.
 func (g *Gate) SetManualOwner(id, previous, login string) (EndpointInfo, error) {
-	info, _, err := g.setOwner(id, login, ownerManual, previous)
-	return info, err
+	return g.setOwner(id, login, &previous)
 }
 
-// SetAutoOwner assigns the desktop login unless the owner was set manually. It reports a change.
-func (g *Gate) SetAutoOwner(id, login string) (EndpointInfo, bool, error) {
-	return g.setOwner(id, login, ownerDesktop, "")
-}
-
-func (g *Gate) setOwner(id, login string, source ownerSource, previous string) (EndpointInfo, bool, error) {
+func (g *Gate) setOwner(id, login string, previous *string) (EndpointInfo, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	e, ok := g.st.endpoints[id]
 	if !ok || e.Kind != KindChannel {
-		return EndpointInfo{}, false, ErrNotFound
+		return EndpointInfo{}, ErrNotFound
 	}
-	if source == ownerManual && e.Owner != previous {
-		return EndpointInfo{}, false, ErrComputerOwner
-	}
-	if source == ownerDesktop && e.OwnerManual {
-		return infoOf(e), false, nil
+	if previous != nil && e.Owner != *previous {
+		return EndpointInfo{}, ErrComputerOwner
 	}
 	if login != "" {
 		if o, ok := g.st.endpoints[login]; !ok || o.Kind != KindPanel {
-			return EndpointInfo{}, false, ErrNotFound
+			return EndpointInfo{}, ErrNotFound
 		}
 	}
-	if e.Owner != login {
-		e.Owner = login
-	} else if source != ownerManual || e.OwnerManual {
-		return infoOf(e), false, nil
+	if e.Owner == login && (previous == nil || e.OwnerManual) {
+		return infoOf(e), nil
 	}
-	if source == ownerManual {
+	e.Owner = login
+	if previous != nil {
 		e.OwnerManual = true
 	}
 	if err := g.commitLocked(Change{Endpoints: []Endpoint{e}}); err != nil {
-		return EndpointInfo{}, false, err
+		return EndpointInfo{}, err
 	}
-	return infoOf(e), true, nil
+	return infoOf(e), nil
 }
 
 // RenewToken gives app id a new TOKEN (an update pairing allowed): the old one stops working and

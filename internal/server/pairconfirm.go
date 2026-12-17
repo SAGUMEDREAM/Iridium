@@ -63,7 +63,7 @@ func (s *Server) decideLink(w http.ResponseWriter, r *http.Request, req api.Conf
 	ps.mu.Unlock()
 	if !submit {
 		view := api.LinkConfirmation{Name: v.pair.Name, By: v.by, Back: v.back, Admin: s.panel(c), Login: c.Name}
-		if view.Admin && (view.Back != nil || v.pair.Back != "") {
+		if view.Admin && view.Back != nil {
 			groups, err := s.st.Workspaces()
 			if err != nil {
 				s.error(w, r, err)
@@ -101,7 +101,9 @@ func (s *Server) decideLink(w http.ResponseWriter, r *http.Request, req api.Conf
 	if need != "" && (answer.All || len(answer.Groups) > 0 || len(answer.Offered) > 0) {
 		req.Back = &api.LinkScope{All: answer.All, Groups: answer.Groups, Offered: answer.Offered}
 	}
-	if req.Back != nil && (!s.panel(c) || (v.back == nil && v.pair.Back == "")) {
+	// The origin is a transport address. Only an explicit return scope
+	// makes this a two-way request, even when the peer has a public URL.
+	if req.Back != nil && (!s.panel(c) || v.back == nil) {
 		s.forbid(w, r, errApprove)
 		return
 	}

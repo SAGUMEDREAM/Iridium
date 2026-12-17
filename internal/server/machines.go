@@ -123,65 +123,11 @@ func (s *Server) machineSeen(id string) {
 				s.logf("server: computer %s: its type: %v", id, err)
 			}
 		}
-		if strings.HasPrefix(hi.Program, desktopProgram) {
-			s.ownByApp(id, hi.MachineID)
-		}
 	}
 	s.terminalsChanged()
 }
 
-// desktopProgram is how the desktop app's executor says itself in its hello, before its version
-// (desktop.prog).
-const desktopProgram = "ir-app "
-
-// ownByApp follows the desktop login until someone explicitly assigns or clears the owner.
-func (s *Server) ownByApp(id, machine string) bool {
-	w := s.web()
-	if w == nil || machine == "" {
-		return false
-	}
-	login := w.AppOn(machine)
-	if login == "" {
-		return false
-	}
-	_, changed, err := s.gate().SetAutoOwner(id, login)
-	if err != nil {
-		s.logf("server: %s's owner, the desktop app's login %s: %v", id, login, err)
-		return false
-	}
-	if changed {
-		s.logf("server: %s is %s's, the login its desktop app is on", id, login)
-	}
-	return changed
-}
-
-// appLoggedIn: the desktop app on machine logged in as login (webapp.Config.OnAppDevice): the
-// computer it joined earlier can now follow that login.
-func (s *Server) appLoggedIn(login, machine string) {
-	if s.st == nil {
-		return
-	}
-	rows, err := s.st.Machines()
-	if err != nil {
-		s.logf("server: machines: %v", err)
-		return
-	}
-	changed := false
-	for _, r := range rows {
-		var k keptComputer
-		if json.Unmarshal(r.Info, &k) == nil && k.MachineID == machine && strings.HasPrefix(k.Program, desktopProgram) && s.ownByApp(r.Terminal, machine) {
-			changed = true
-		}
-	}
-	if changed {
-		s.terminalsChanged()
-	}
-}
-
-// keptComputer is what the store keeps of an executor: the API's Computer and the machine its
-// hello said (a hash, never listed), by which the desktop app's login owns the computer it joins
-// as (ownByApp). Never to tell apps on one machine apart: each pairing is a computer of its own
-// (docs/node.md "名字").
+// The machine hash is kept for session migration (revive.go), never for login ownership.
 type keptComputer struct {
 	api.Computer
 	MachineID string `json:"machineId,omitempty"`

@@ -120,8 +120,6 @@ type Config struct {
 	// OnPasskey runs after a passkey or an authenticator was bound to a login, or its devices
 	// changed (one locked, one's renewal locked).
 	OnPasskey func(login string)
-	// OnAppDevice runs after the desktop app on computer machine logged in as login (AppOn).
-	OnAppDevice func(login, machine string)
 
 	// Open says which requests pass with no login, as no one (gate.Config.Open's).
 	Open func(*http.Request) bool

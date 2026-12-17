@@ -56,7 +56,7 @@
 - `scratch`：执行端自己的一个目录，这边往里写启动用的文件（dsh 的 `--patch`）。
 - `agents`：装了哪些 agent、怎么启动（`argv` 是程序部分，驱动接着加参数）。dsh 直接给 `node` 和 `bin.js`，不经 `.cmd`；`scope` 是它的 `@deepseek-ai` 包目录（这边从里面读预设），`home` 是 `DSH_HOME`。dsh 低于 0.2.2 不给开。Codex 给 `codex` 本身（npm 装的给 `node` 和 `codex.js`），不给 `home`：这边看那边环境里的 `CODEX_HOME`。
 - `holds`：它手上全部进程（`{hold, outSize, inSeq, exit}`，`inSeq` 是写进去的最后一行的序号）。这边据此对账：哪些还在跑、输入从哪儿续；这边起过、它却没有的，算进程没了。
-- `shell`（2026-11-10）：命令行开关，主人定，默认开（kumo，2026-11-18；此前默认关、`--shell` 才开，`--shell` 照收、不起作用），接入后在那台电脑的详情里关（应用里是“授权操作”下的开关）。开着：网页上的人（`$`）和这边 agent 的 `ir sh` 都能在那台机器上执行命令；关着：只启动自己的 agent，`hold.start` 的 `argv` 必须以某个 agent 的 `argv` 开头，否则报 `denied`，`run` 也报 `denied`。v0.2.0 起的执行端和 dsh 插件都报 `shell`；hello 里旧的 `noShell`、`agentShell` 不再看，也不再报（v0.2.109）。
+- `shell`（2026-11-10）：命令行开关，主人定，默认开（kumo，2026-11-18；此前默认关、`--shell` 才开，`--shell` 照收、不起作用），接入后在那台电脑的详情里关。开着：网页上的人（`$`）和这边 agent 的 `ir sh` 都能在那台机器上执行命令；关着：只启动自己的 agent，`hold.start` 的 `argv` 必须以某个 agent 的 `argv` 开头，否则报 `denied`，`run` 也报 `denied`。v0.2.0 起的执行端和 dsh 插件都报 `shell`；hello 里旧的 `noShell`、`agentShell` 不再看，也不再报（v0.2.109）。
 - `roots`（2026-11-17）：可访问的文件夹（那边的完整路径），有 `grant` 能力的执行端才报；不报为不知道。
 - `machineId`（2026-11-10）：这台电脑标识的哈希（Linux `/etc/machine-id`，Mac `IOPlatformUUID`，Windows `MachineGuid`；`sha256("iridium machine " + 标识)` 的前 16 字节，hex）。和这边自己的一样，就是主机上的应用：去掉它报的 agent（主机的 agent 只归主机），连接照收。环境变量 `IRIDIUM_MACHINE_ID` 换掉标识（测试、和主实例在同一台电脑的 ir-test 用；`none` 表示没有）。只防误操作，不防伪造。
 - `caps`（2026-11-09）：会讲的可选部分。`held`：`held.list`、`held.send`、`held.get`、`held.set` 和事件 `held.changed`（见“可选”）；`agent.prepare`：`agent.presets`、`agent.prepare`（2026-11-11，见“dsh 插件”）；`session.attach`：发事件 `session.attach`、收事件 `session.button`（见“挂元素”）。dsh 插件报这三项（`held` 在 dsh 有 `agents` 服务时）；没有的就没有这些功能，旧名（`dsh.*`、`held.features`）不再认。`run`（2026-11-10）：见“命令”；`ir join`、exec-mini 报，dsh 插件不报。`term`（2026-12-04）：见“终端”；Linux、macOS 的执行端报，Windows 不报。
@@ -221,7 +221,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 
 ## 安装（2026-11-22）
 
-电脑一端就是 `ir` 本身（程序文件叫 `iridium`）；代码在 `internal/computer/join`，握手和配对里的 `program` 是 `ir-app <版本>`。电脑归个人，只管文件和命令行（kumo，2026-12-04）。设置是应用的 `app.json`，每台 Iridium 一项；运行时（`ir start`）照着接入。名字每台各一个（`computer`，kumo，2026-12-06），默认主机名，配对时报给那边；那边已有这个名字就当即 409 `name_taken`，这边写“名字已被占用”、不再申请，改了名才再申请。配对后显示的名字是那边的（每次连上那边告诉这边，设置跟着改）；这边再改（窗口的名字行、`computer join --name`）就在那边改名：`PUT /v1/internal/exec/name {name}`（只认电脑自己的 TOKEN），已被占用 409 `name_taken`，这边不改、写“已被占用”。
+桌面端向另一台 Iridium 共享本机时，用[单向 Link](app.md)。只需文件和终端时，可运行下方的轻量 Bash 连接脚本。已安装 `ir` 的机器也可用 `ir computer join`。
 
 **没有窗口的电脑**（kumo，2026-12-06）：`iridium computer` 改同一份设置，不自己接入。
 
@@ -230,19 +230,18 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 - `iridium computer leave <地址>`：不再接入（运行时断开，TOKEN 留着，再 join 不用配对）。
 - 运行时没跑而服务是单独装的服务器（`iridium install` 写的 `serve`）：先把本机服务器在设置里打开，换成运行时后服务器照旧跑，配置文件（`-config`）也沿用。服务的命令行从 systemd 单元、launchd 的 plist、任务计划的 XML 里读；读不出来时一样当它跑着服务器。
 
-**接入码**（kumo，2026-12-04）：一台电脑怎么成为某个人的电脑，不用配对卡。
+**轻量 Bash 连接（Lite Bash）**
 
-- 人在网页上（设置 › 电脑 › 添加电脑；访客在“你”里）拿到一行命令，里面带一次性的接入码：`POST /v1/internal/computers/code` → `{code, expiresAt}`，只有人本人能要（网页登录，访客也行；主机上要到的码不归谁），agent 和应用不行。一次有效，10 分钟，只在内存里。
-- 那台电脑上粘贴这一行：安装脚本装好后跑 `ir computer <地址> <接入码> [--proxy]`（已装 ir 的只跑这一句；这个入口不在帮助里，agent 不能跑）。它把接入写进设置（`app.json` 的 `code`），运行时配对时带上 `PairRequest.joinCode`：不出配对卡、不用谁批，电脑直接归要码的人。名字是这台电脑自己报的（kumo，2026-12-06）：已被占用当即 409 `name_taken`，码不消耗，那边写“名字已被占用”，换个名字前不再申请；同一台机器再接也一样（每次接入都是新的一台，旧的先在服务器上删掉），不加编号、不按机器认回。码用过、过期或不对：403 `bad_code`，那边写“接入码已失效”。
-- 桌面应用：应用登录了哪台服务器、那台的“授权操作”开着，就以那个登录的身份接入，不显示码、不出卡。应用窗口里那台服务器的网页（已登录）发现本机的接入在等（`AppServer.wants`），自己要一个接入码经桥交给应用（`ir:joincode`，只收这个窗口自己那台服务器的、只在接入开着又没有 TOKEN 时）；那台的网页没开着时应用在后台开一个。
-- 在服务器上移除这台电脑：电脑这边 TOKEN 被拒，写“已移除”，设置里那台的接入关掉，不再重新申请。
-- 一台无头的 Iridium（X）接到另一台（Y）当电脑：人在 Y 的网页拿那一行，在 X 上跑。X 的设置 › 电脑列出“已接入”（`GET /v1/internal/joined`，随 `apps` 一起给），每行有移除（`DELETE /v1/internal/joined/{host}`），页面上不能添加。
+- 在「设置 › 轻量 Bash 连接」点「添加轻量 Bash 连接」，选择是否开启命令行、注册后台服务，按需填写名称。
+- 复制对应系统的命令到目标机运行。macOS 和 Linux 需安装 Python 3，Windows 用 PowerShell。命令内含一次性接入码，绑定当前账号，10 分钟内有效。遇到 `bad_code` 请重新获取。
+- 用 `ir sh <电脑>@<节点> -- <命令>` 运行命令，Windows 用 `ir cmd` 或 `ir ps`。文件路径写作 `/@ir/<电脑>@<节点>/<路径>`。屏幕控制需用本机或 Link。
+- 在连接详情调整文件夹与命令行权限，或删除连接。
+- 用 `ir computer join` 接入的机器，可在本机「设置 › Iridium › 当前主机」查看连接，或用 `ir computer ls` 列出、`ir computer leave <地址>` 断开。
 - agent 来办：X 上的 agent `POST /v1/internal/joined {address}` 得到 202 和一条请求（`computer_join`），X 上非访客的人允许后，X 向 Y 发配对请求，Y 上出带配对码的卡，Y 的人核对后允许，电脑归允许的人；状态和配对码在 `GET /v1/internal/joined`。移除同理（`computer_leave`）。agent 拿不到接入码，也跑不了那一行。
 
 - 安装脚本只装程序，之后的参数交给 `ir`（`internal/joinscript` 的 `install.sh`、`install.ps1`）：
   - `curl -fsSL <地址>/install | sh -s -- computer <地址> <接入码>`；Windows `powershell -c "& ([scriptblock]::Create((irm <地址>/install.ps1))) computer <地址> <接入码>"`（cmd、PowerShell 都能粘）。不带参数只安装（GitHub 发布里也有同一份脚本）。
   - 一个 Iridium 也给同一份脚本：`<地址>/install`、`/install.ps1`，免登录，装那个 Iridium 的版本（不是发布版的装 latest）。下载照样从 GitHub；带 `?proxy` 时经那个 Iridium 下载，给连不上 GitHub 的电脑。
-- 设置 › 电脑 › 添加电脑（kumo，2026-12-02，原来是电脑组的“+”；2026-12-04 起带接入码；2026-12-07 起在“电脑”一行）：选系统、经服务器下载（`?proxy` 和 `--proxy`），下面两条命令：未装 ir 的（安装脚本加 `computer <地址> <接入码>`）、已装 ir 的（`ir computer <地址> <接入码>`）。常驻、执行命令、agent、文件夹那几个开关都没有了。接入码进这一页之前就取好，电脑数变了换新的。
 - 脚本做的事：从 GitHub 下 `iridium-<系统>-<架构>.tar.gz` 和同一发布的 `SHA256SUMS`，校验后放到 `~/.local/opt/iridium/iridium`（Windows `%LOCALAPPDATA%\Iridium\iridium.exe`），`ir` 链到 `~/.local/bin`（Windows 旁边的 `ir.cmd`，那个目录加进用户 Path 和这次会话的 Path）；已装的替换（Windows 先把正在运行的改名为 `.old.<时间>`）。
   - Mac 有屏幕（不是 SSH）且发布里有应用时，改下 `iridium-app-darwin-<架构>.zip`，解到 `/Applications`（不可写就 `~/Applications`），`~/.local/opt/iridium/iridium` 链到 `Iridium.app` 里的程序，只有一份。`~/.local/bin` 不在 PATH 上时写进 `~/.zprofile`。
   - Linux 桌面（有 `DISPLAY` 或 `WAYLAND_DISPLAY`）：菜单里加 `iridium.desktop`，图标是压缩包里的 `icon.png`。Windows：开始菜单加 `Iridium.lnk`。
@@ -254,7 +253,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 - 主机上的命令行：`POST /v1/internal/computers/host/shell`，给不在主机上的 agent 用（它自己的工具只够得到它那台电脑）。别的电脑上的会话，提示词的 `Where:` 一行写了这条命令。
 - Mac 用 curl 下载的不带隔离标记，可直接运行；从终端起，文件夹的访问授权算在终端名下。
 
-**ir-computer（已删，kumo，2026-12-04）**：`cmd/ir-computer` 和发布里的 `ir-computer-*` 都没有了。还在跑的旧 ir-computer 不再能自己更新，换成 `ir`（网页上添加电脑的那一行）。已经配对的旧电脑 TOKEN 照旧能连（只连执行端）；启动参数里的 `--join`、`--name`、`--roots`、`--no-shell`、`--agents`（2026-12-04 之前写下的服务的 `iridium serve` 还带着）：启动时每个 `--join` 只读一次（记在设置的 `imported`）：在设置里接入那一台，名字、文件夹、命令行照参数（窗口列表里已有、没接入的那台也接上）；之后再启动不再动它，退出、改名都留着，写进日志，之后这个进程照设置接入（同运行时，记录也是运行时的，`iridium computer ls` 看得到；记录带 `joinsOnly`：本机服务器只照它自己的命令行，不照设置起停，所以窗口打开“此电脑”、`ir server on` 时不等它，直接 `ir start` 换成运行时）；`ir start` 重写服务后就没有这些参数了。帮助里没有，`iridium install` 也不再写（kumo，2026-12-06）。没有这样的旧服务了就删掉。v0.2.112 及更早的 `ir`、应用和 dsh 插件不认 409 `name_taken`，名字被占时照旧隔一会儿再申请，不出卡也不会成功；换了名字或升级才停。
+**ir-computer（已删，kumo，2026-12-04）**：`cmd/ir-computer` 和发布里的 `ir-computer-*` 都没有了。还在跑的旧 ir-computer 不再能自己更新，换成 `ir`。已经配对的旧电脑 TOKEN 照旧能连（只连执行端）；启动参数里的 `--join`、`--name`、`--roots`、`--no-shell`、`--agents`（2026-12-04 之前写下的服务的 `iridium serve` 还带着）：启动时每个 `--join` 只读一次（记在设置的 `imported`）：在设置里接入那一台，名字、文件夹、命令行照参数（窗口列表里已有、没接入的那台也接上）；之后再启动不再动它，退出、改名都留着，写进日志，之后这个进程照设置接入（同运行时，记录也是运行时的，`iridium computer ls` 看得到；记录带 `joinsOnly`：本机服务器只照它自己的命令行，不照设置起停，所以窗口打开“此电脑”、`ir server on` 时不等它，直接 `ir start` 换成运行时）；`ir start` 重写服务后就没有这些参数了。帮助里没有，`iridium install` 也不再写（kumo，2026-12-06）。没有这样的旧服务了就删掉。v0.2.112 及更早的 `ir`、应用和 dsh 插件不认 409 `name_taken`，名字被占时照旧隔一会儿再申请，不出卡也不会成功；换了名字或升级才停。
 
 ## 开发测试用的连接
 

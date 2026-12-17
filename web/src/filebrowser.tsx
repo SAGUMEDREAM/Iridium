@@ -21,12 +21,12 @@ import { Choose, type ChooseOption } from "./choose";
 import { systems } from "./apps";
 import { useApps, useMachines, useMe } from "./data";
 import { t } from "./i18n";
-import { isRootFolder, MachineFace, pathAtMachine } from "./machines";
-import { NODE_TYPE, nodeIn, type NodeInfo } from "./node";
+import { isRootFolder, MachineFace, NodePlace, pathAtMachine } from "./machines";
+import { NODE_TYPE, nodeIn } from "./node";
 import { MenuItems, type MenuItem } from "./sidebar";
 import { errText, toast } from "./toast";
 import { mayShell, openShell, termAhead } from "./tty/open";
-import { cn, IconKey, PeerFace, PHONE, ServerFace, Spinner, TerminalIcon, Tip, useLongPress, useMedia, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
+import { cn, IconKey, PHONE, ServerFace, Spinner, TerminalIcon, Tip, useLongPress, useMedia, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
 import { useRowHeight, useViewport, virtualRows } from "./virtual";
 
 const preview = () => import("./chat/preview");
@@ -80,18 +80,6 @@ function pathTrail(dir: string) {
   const parts: string[] = [];
   for (let folder = dir; folder; folder = parent(folder)) parts.push(folder);
   return parts.reverse();
-}
-
-/** A node as a place in the switcher: its own avatar and name. */
-function NodePlace({ node }: { node: NodeInfo }) {
-  return (
-    <span className="flex min-w-0 items-center gap-2">
-      <span data-node={node.id} className={cn("inline-flex shrink-0", !node.online && "opacity-50 grayscale")}>
-        <PeerFace src={node.face} size={20} id={node.id} name={node.name} />
-      </span>
-      <span className="truncate">{node.name}</span>
-    </span>
-  );
 }
 
 /** Split-pane folder list and file preview; below 620px only one pane shows at a time. */

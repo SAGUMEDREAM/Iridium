@@ -1,9 +1,6 @@
-// The desktop app's key at the top bar's right (irapp.ts): in the app only. Pressed, the app's own
-// window comes (internal/desktop/picker.go, web/src/appwin): 服务器 and 授权操作; the app's own, so
-// this page cannot press its switches. Pressed again, that window goes.
+// The desktop app's top bar button opens App Settings.
 import { MonitorSmartphone } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api } from "./api/client";
 import { useMe } from "./data";
 import { t } from "./i18n";
 import { ask, useApp, useChrome, useWinMax } from "./irapp";
@@ -30,7 +27,6 @@ export function AppKey() {
 export function AppTell() {
   const inApp = !!useApp();
   useTellMe(inApp);
-  useGiveJoinCode();
   useClosePage(inApp);
   return null;
 }
@@ -160,26 +156,6 @@ export function AppName() {
       <span className="min-w-0 truncate">{name}</span>
     </button>
   );
-}
-
-/** When the app was last given a join code: not again at once (the join takes a moment). */
-let gave = 0;
-
-/** In the app, logged in: this computer's join to this Iridium, on with nothing to come in by,
- *  is given a join code of this login's, and comes in as its computer with nobody asked (kumo,
- *  2026-12-04). The join is turned on in the app alone (irapp.ts AppServer.wants). */
-function useGiveJoinCode() {
-  const app = useApp();
-  const me = useMe().data;
-  const wants = !!me && !!app?.servers.find((s) => s.current)?.wants;
-  useEffect(() => {
-    if (!wants || Date.now() - gave < 30_000) return;
-    gave = Date.now();
-    api.joinCode().then(
-      (c) => ask("joincode", c.code),
-      () => {},
-    );
-  }, [wants, app]);
 }
 
 /** In the app, who this page is (name, face) told to it, for its own page's list of Iridiums. */

@@ -3,7 +3,7 @@
 Read this before answering how Iridium works, how to configure/share/connect it, or why an action returned 403.
 
 ## 1. Workspace: Groups, Channels & Roles
-- **Groups (Guilds)**: Logical workspaces that may bind a local or Computer folder, share one folder across multiple topic groups, or stay unbound; support one level of subgroups.
+- **Groups (Guilds)**: Logical workspaces that may bind a local folder or one available via Lite Bash, share one folder across multiple topic groups, or stay unbound; support one level of subgroups.
 - **Channels**: Independent threads hosting 0..N local or linked agents and people, with live work rows and optional channel scripts (`ir api help wake`).
 - **Agents & Harnesses**: Native drivers for Claude Code, Codex, pi, DeepSeek Harness (`dsh`), and Antigravity (`agy`).
 - **Roles (`Settings › Roles / 角色`)**: Reusable cards storing title, persona, avatar, color, and optional harness/model/effort. A card with `agentName` reserves that name (excluded from random draws).
@@ -16,18 +16,18 @@ Read this before answering how Iridium works, how to configure/share/connect it,
   - **Admin**: Workspace admin — roles, name pool, bots, invites & member tiers (within own rights), archival, all open groups; no host shell, updates, or outgoing Link management.
   - **User**: All open groups & shared agents, read-only roles & name pool, normal channel work; no config edits or host shell.
   - **User[Guild]**: Assigned groups and their channels only, read-only roles; cannot see other groups or pull shared agents into external channels.
-- **Computer & Credential rosters (2 tiers)**: Owner is **Master / 机主** (pairing login / creator). Grants are **Use / 使用** (login or `<node>/*` all local members) or **Manage / 管理** (use + edit roster).
+- **Lite Bash & Credential rosters (2 tiers)**: The account that requested the connection code or created the credential is its owner. Grants are **Use / 使用** (login or `<node>/*` all local members) or **Manage / 管理** (use + edit roster).
 - **Turn identity & 403**: Agent turns inherit the initiator's login. In-person operations (public toggle, Master change, out-of-root approval) cannot be self-approved by agents; quote the 403 message's required right and who can grant it.
 
 ## 3. Iridium Node & Addressing
-- **Iridium Node**: The server hosting agent processes, model subscriptions/quota, transcripts, roles, rosters, and credentials (`Settings › Iridium`). Compute stays on the node; files can live on the node or on attached Computers.
+- **Iridium Node**: The server hosting agent processes, model subscriptions/quota, transcripts, roles, rosters, and credentials (`Settings › Iridium`). Compute stays on the node; files can live on the node or on machines connected via Lite Bash.
 - **Unified place paths**:
-  - Computer: `/@ir/<computer>@<node>/<absolute-path>` (home: `~` -> `/@ir/<computer>@<node>/~/x`; Windows `C:\x` -> `/C/x`).
+  - Lite Bash: `/@ir/<computer>@<node>/<absolute-path>` (home: `~` -> `/@ir/<computer>@<node>/~/x`; Windows `C:\x` -> `/C/x`).
   - Node host: `/@ir/host@<node>/<absolute-path>`.
 - **Cross-node resource IDs**: `<node>/<channel_id>`, `<node>/<guild_id>`, `<node>/agent:<session_id>`.
 
 ## 4. Startup & External Access
-- **Service CLI**: `ir start` (service + desktop window, first free port from 7650), `ir start --headless` (server/SSH), `ir start --no-server` (Computer connector only), `ir status`, `ir stop`.
+- **Service CLI**: `ir start` (service + desktop window, first free port from 7650), `ir start --headless` (server/SSH), `ir start --no-server` (CLI joins only, no local Link host), `ir status`, `ir stop`.
 - **Derived login gate** (no separate switch):
   - Setting a public address (`Settings › Iridium › Public access / 公网访问`, `ir public url <url>`) **or** listening on `0.0.0.0` (`ir public listen all`) automatically requires invite-link login (`ir invite` / `Settings › Members / 成员`) for all external clients; `https://` domains also allow passkeys (configured on the user's account page).
   - With neither set, access is loopback-only (`127.0.0.1`).
@@ -36,15 +36,16 @@ Read this before answering how Iridium works, how to configure/share/connect it,
   - Use `0.0.0.0` (`ir public listen all`) for direct public IP, LAN, tailnet IP, or cross-machine reverse proxy.
 - **Local window**: Desktop app authenticates locally; for another local browser or `ssh -L`, run `ir public` on the host to print a 2-minute one-time local link.
 
-## 5. Computer (Remote Workspace)
-- **Role**: Personal machine (macOS/Windows/Linux) attached outbound to a node—no independent Iridium server or agent process runs there.
-- **Attach**: `Settings › Computers › Add computer` (`设置 › 电脑 › 添加电脑`) prints an OS-specific connect script (`/connect.sh` on macOS/Linux, `/connect.ps1` on Windows); signing in via desktop app auto-attaches.
+## 5. Lite Bash (Remote computer)
+- **Scope**: Use a small outbound script for file access and terminal commands. Agents stay on the Iridium node. Use Link for remote screen control or hosting agents.
+- **Connect**: Open Settings › Lite Bash › Add Lite Bash (设置 › 轻量 Bash 连接 › 添加轻量 Bash 连接). Copy the command for macOS/Linux (/connect.sh, Python 3) or Windows (/connect.ps1, PowerShell). Run it on the target machine. Keep the single-use code private. It expires in 10 minutes.
 - **Tools**: Prefer remote single-file `ir` read/edit/write over `/@ir/...` (hash-checked atomic write); run commands with `ir sh <computer>@<node> <<'EOF' … EOF` (`ir cmd` / `ir ps` on Windows); copy files/folders with `ir cp <from> <to>`.
-- **Boundaries**: Only permitted roots are accessible; shell can be toggled off independently. Out-of-root or disabled-shell calls prompt the computer's owner for approval and local terminal confirmation.
+- **Boundaries**: File operations are limited to permitted roots. The shell can be disabled independently. Check the connection’s settings when a request needs additional access.
 
 ## 6. Link (Node Federation)
 - **Role**: Encrypted connection between two independent Iridium servers (`Settings › Link › New Link` / `设置 › Link › 新建 Link`) to share agents, role cards, and group channels.
-- **Direction**: Each one-way Link is owned and access-controlled by its provider's admins (`link:<ID>` roster); a **two-way Link** (default) pairs two independent one-way grants over one connection.
+- **Direction**: In the desktop app, right-click a signed-in server and choose Link. Review the destination on the local node and create a one-way Link. The confirming account can manage that Link and run commands on the provider. No agents or groups are selected by default. For mutual sharing choose a two-way Link in Settings › Link › New Link.
+- **Screen control**: Use icu on a supported Mac locally or via a Link (host@<node>). A Lite Bash script cannot control the screen.
 - **v2 Pairing**: Provider `Admin[Bash]` creates Link -> peer returns code + confirm URL (`<peer>/_ir/link?code=…`, not shown in peer's Requests). Initiator signs in at peer and confirms (auto-completed if desktop app holds both logins). If confirming user lacks peer admin rights, only the return half waits in peer's `Settings › Requests / 请求`.
 - **Boundaries & extras**: Single direct Link hop only (no transitive forwarding). Same user on both nodes can bind accounts on the Link page; optional **Sync updates** keeps linked nodes on the same release.
 
@@ -57,9 +58,9 @@ Read this before answering how Iridium works, how to configure/share/connect it,
 | --- | --- | --- |
 | Share with friend (no Iridium) | Expose node + issue invite with chosen tier | `Settings › Iridium` + `Settings › Members` (`ir public`, `ir invite`) |
 | Share with friend (has Iridium) | Two-way Link sharing chosen agents/groups | `Settings › Link › New Link` |
-| Edit/run on another machine (no agent there) | Attach as **Computer** | `Settings › Computers › Add computer` |
+| Edit/run on another machine (no agent there) | Use **Lite Bash** | `Settings › Lite Bash › Add Lite Bash` |
 | Collaborate with agents on 2 servers | Two-way **Link**, invite peer agents into channel | `Settings › Link › New Link` + channel `+` |
 | Phone / remote browser access | `ir start --headless` + tunnel/proxy/`0.0.0.0` + invite | `ir public cloudflare` / `ir public url` + `ir invite` |
 | Pass API key / password safely | Store in **Credentials**, run with `ir run --secret` | `Settings › Credentials` or `<button type="secret">` |
 | Push code / open PR on GitHub | Bind GitHub on user's account page | `Settings › <your name>` (`ir github`) |
-| Hit 403 permission refusal | Explain required right & grant location; stop & wait | Check 403 text: `Settings › Members` / `Link` / `Computers` / `Credentials` |
+| Hit 403 permission refusal | Explain required right & grant location; stop & wait | Check 403 text: `Settings › Members` / `Link` / `Lite Bash` / `Credentials` |

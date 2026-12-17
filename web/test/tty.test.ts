@@ -23,6 +23,11 @@ test("who may open a shell where", () => {
   expect(mayShell(host, me({ web: true, login: "kumo" }))).toBe(false);
   expect(mayShell(host, me({ web: true, login: "g", admin: false, bash: false }))).toBe(false);
   expect(mayShell(host, undefined)).toBe(false);
+  const peer = { id: "peer", name: "peer", type: "iridium", online: true, usedToday: 0 };
+  const user = me({ web: true, login: "visitor", bash: false });
+  expect(mayShell({ ...peer, linkGrant: { bash: true } }, user)).toBe(true);
+  expect(mayShell({ ...peer, linkGrant: { all: true } }, user)).toBe(false);
+  expect(mayShell(peer, me({ login: "admin", bash: true }))).toBe(false);
   // Another computer: its owner or one it is shared with, connected, command lines on, not Windows.
   expect(mayShell(pc("darwin"), me({ web: true, login: "kumo" }))).toBe(true);
   expect(mayShell(pc("darwin"), me({ web: true, login: "other" }))).toBe(false);

@@ -694,7 +694,8 @@ func (m *Manager) pairAsk(ctx context.Context, l Link) error {
 	}
 	err := m.open(ctx, http.MethodPost, l.URL+"/v1/internal/pair", payload, &got)
 	var old *apiError
-	if l.By != nil && errors.As(err, &old) && old.Status == 400 && strings.Contains(old.Msg, "unknown field") {
+	// Legacy pairing has no one-way mode or private confirmation.
+	if l.By != nil && l.Requested != nil && errors.As(err, &old) && old.Status == 400 && strings.Contains(old.Msg, "unknown field") {
 		req.Back = m.local.Origin()
 		err = m.open(ctx, http.MethodPost, l.URL+"/v1/internal/pair", req, &got)
 	}

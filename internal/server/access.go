@@ -235,7 +235,6 @@ func (s *Server) newWeb(enabled bool, origin string) (*webapp.Web, error) {
 		Probe:        s.probing,
 		OnJoin:       s.joined,
 		OnPasskey:    func(string) { s.terminalsChanged() },
-		OnAppDevice:  s.appLoggedIn,
 		Open:         openPath,
 		Chat:         chatRoute,
 		Logger:       s.gateLog(),

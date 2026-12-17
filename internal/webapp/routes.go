@@ -416,7 +416,6 @@ func (w *Web) apiJoinEnter(rw http.ResponseWriter, r *http.Request, key string) 
 		if w.cfg.OnPasskey != nil {
 			w.cfg.OnPasskey(info.ID)
 		}
-		w.appDevice(info.ID, s)
 		w.setCookie(rw, r, token, s, now)
 		writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "name": info.Name, "device": s.ID})
 		return
@@ -458,7 +457,6 @@ func (w *Web) apiJoinEnter(rw http.ResponseWriter, r *http.Request, key string) 
 	if w.cfg.OnJoin != nil {
 		w.cfg.OnJoin(Joined{Endpoint: info, Perms: inv.Perms, Setup: inv.Setup})
 	}
-	w.appDevice(info.ID, s)
 	w.setCookie(rw, r, token, s, now)
 	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "name": info.Name, "device": s.ID})
 }

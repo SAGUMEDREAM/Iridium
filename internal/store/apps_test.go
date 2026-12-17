@@ -361,8 +361,7 @@ func TestComputerSharesFollowOwnership(t *testing.T) {
 	}
 }
 
-// Explicitly confirming the current owner keeps sharing and prevents later automatic updates,
-// including after the gate reads its state back from SQLite.
+// Confirming the existing owner preserves shares across a reload.
 func TestManualComputerOwner(t *testing.T) {
 	s, _ := open(t)
 	cfg := gate.Config{Self: s.Node(), Store: s.Gate()}
@@ -375,11 +374,8 @@ func TestManualComputerOwner(t *testing.T) {
 	must(t, err)
 	pc, _, err := g.CreateApp("desk", gate.TypeComputer)
 	must(t, err)
-	info, changed, err := g.SetAutoOwner(pc.ID, owner.ID)
+	_, err = g.SetOwner(pc.ID, owner.ID)
 	must(t, err)
-	if !changed || info.OwnerManual || info.Owner != owner.ID {
-		t.Fatalf("initial automatic assignment: %+v, changed %v", info, changed)
-	}
 	must(t, s.ChangeAccess(pc.ID, s.Node()+"/"+friend.ID, s.Node()+"/"+owner.ID, &Access{Bash: true}))
 	_, err = g.SetManualOwner(pc.ID, owner.ID, owner.ID)
 	must(t, err)
@@ -387,10 +383,9 @@ func TestManualComputerOwner(t *testing.T) {
 	reloaded, err := gate.New(cfg)
 	must(t, err)
 	defer reloaded.Close()
-	info, changed, err = reloaded.SetAutoOwner(pc.ID, friend.ID)
-	must(t, err)
-	if changed || !info.OwnerManual || info.Owner != owner.ID || !grantsOf(t, s, pc.ID).Users[s.Node()+"/"+friend.ID].Bash {
-		t.Fatalf("automatic assignment after reload: %+v, changed %v", info, changed)
+	info, ok := reloaded.Endpoint(pc.ID)
+	if !ok || !info.OwnerManual || info.Owner != owner.ID || !grantsOf(t, s, pc.ID).Users[s.Node()+"/"+friend.ID].Bash {
+		t.Fatalf("manual assignment after reload: %+v", info)
 	}
 	must(t, reloaded.Revoke(pc.ID))
 	var count int

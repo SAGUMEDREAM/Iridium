@@ -501,7 +501,7 @@ function PairCard({ c }: { c: Need }) {
   // Another Iridium that said where it is: allowed, this one links back to it, offering what is
   // chosen here (docs/link.md "双向"); nothing chosen, linked all the same.
   const incoming = c.kind === "link_confirm";
-  const back = !!c.returnLink || (incoming && !!c.returnScope) || (c.pair?.type === "iridium" && !!c.pair.back);
+  const back = incoming ? !!c.returnScope : !!c.returnLink || (c.pair?.type === "iridium" && !!c.pair.back);
   const { chosen, groups, rows: offerRows, picker } = useOffers(incoming ? undefined : c.returnScope);
  const [all, setAll] = useState(!incoming && !!c.returnScope?.all);
   const answer = async (allow: boolean) => {

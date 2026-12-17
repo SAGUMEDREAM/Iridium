@@ -28,7 +28,7 @@ type Endpoint struct {
 	Type string `json:"type,omitempty"`
 	// Owner is the ID of the login of this node that owns the app.
 	Owner string `json:"owner,omitempty"`
-	// OwnerManual keeps an explicit assignment or clear across desktop logins and reconnects.
+	// OwnerManual records an explicit assignment or clear.
 	OwnerManual bool `json:"ownerManual,omitempty"`
 	// Aliases: an app's names before it was renamed, oldest first (docs/node.md "名字"): each still
 	// finds it, till another app takes it.

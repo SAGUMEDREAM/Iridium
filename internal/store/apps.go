@@ -307,7 +307,7 @@ func (w webStore) Load() (webapp.State, error) {
 		return st, err
 	}
 	rows, err = db.Query(`SELECT id, hash, cookie_until, pub_key, login, via, platform, place, fails, renew_locked_until, passkey, device,
-		created_at, last_seen_at, expires_at, app, machine FROM web_sessions ORDER BY created_at, id`)
+		created_at, last_seen_at, expires_at, app FROM web_sessions ORDER BY created_at, id`)
 	if err != nil {
 		return st, err
 	}
@@ -316,7 +316,7 @@ func (w webStore) Load() (webapp.State, error) {
 		var l webapp.Session
 		var created, seen, expires, cookie, locked int64
 		if err := rows.Scan(&l.ID, &l.Hash, &cookie, &l.PubKey, &l.Login, &l.Via, &l.Platform, &l.Place, &l.Fails, &locked, &l.Passkey, &l.Device,
-			&created, &seen, &expires, &l.App, &l.Machine); err != nil {
+			&created, &seen, &expires, &l.App); err != nil {
 			return st, err
 		}
 		l.CreatedAt, l.LastSeenAt, l.ExpiresAt = fromNanos(created), fromNanos(seen), fromNanos(expires)
@@ -372,9 +372,9 @@ func (w webStore) Apply(c webapp.Change) error {
 				return err
 			}
 			_, err := tx.Exec(`INSERT INTO web_sessions (id, hash, cookie_until, pub_key, login, via, platform, place, fails, renew_locked_until,
-					passkey, device, created_at, last_seen_at, expires_at, app, machine) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					passkey, device, created_at, last_seen_at, expires_at, app) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				l.ID, l.Hash, nanos(l.CookieUntil), l.PubKey, l.Login, l.Via, l.Platform, l.Place, l.Fails, nanos(l.RenewLockedUntil),
-				l.Passkey, l.Device, nanos(l.CreatedAt), nanos(l.LastSeenAt), nanos(l.ExpiresAt), l.App, l.Machine)
+				l.Passkey, l.Device, nanos(l.CreatedAt), nanos(l.LastSeenAt), nanos(l.ExpiresAt), l.App)
 			if err != nil {
 				return err
 			}

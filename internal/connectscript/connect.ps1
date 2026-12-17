@@ -1674,7 +1674,7 @@ $cfgJson = @{ url = $Origin; token = $token; name = $chosen; shell = $shellEnabl
 [System.IO.File]::WriteAllText($cfgFile, $cfgJson, (New-Object System.Text.UTF8Encoding($false)))
 
 if ($NoService) {
-  Write-Host "Paired as $chosen. Running in foreground (no background service registered; press Ctrl+C to stop)..."
+  Write-Host "Lite Bash paired as $chosen. Running in the foreground. Press Ctrl+C to stop."
   Invoke-AgentLoop $cfgFile
   exit 0
 }
@@ -1687,7 +1687,7 @@ $taskXml = @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Iridium personal computer connector ($(Escape-Xml $Origin))</Description>
+    <Description>Iridium Lite Bash ($(Escape-Xml $Origin))</Description>
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>
@@ -1741,12 +1741,12 @@ try {
     & schtasks.exe /Run /TN $taskName 2>$null | Out-Null
     if ($LASTEXITCODE -eq 0) {
       $registered = $true
-      Write-Host "Started and registered background logon task ($taskName)."
+      Write-Host "Lite Bash started. Registered logon task ($taskName)."
     }
   }
 } catch {}
 
 if (-not $registered) {
   Start-Process -WindowStyle Hidden -FilePath 'powershell.exe' -ArgumentList $argStr
-  Write-Host "Started in background (task registration unavailable)."
+  Write-Host "Lite Bash started in the background (task registration unavailable)."
 }

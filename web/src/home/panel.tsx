@@ -77,7 +77,7 @@ function Status({ has, done }: { has: Has; done: () => void }) {
   return (
     <>
       {section(t("home.stat.computers"), machines.map((m) => (
-        <button key={m.id || "ir"} type="button" className={ROW} onClick={go("computers")}>
+        <button key={m.id || "ir"} type="button" className={ROW} onClick={go(m.id ? "computers" : "ir")}>
           <MachineFace m={m} size={18} />
           <span className="min-w-0 flex-1 truncate">{m.id ? m.name : "Iridium"}</span>
           <span className="shrink-0 text-xs text-ink-3">{m.online || !m.id ? t("home.isOnline") : t("home.isOffline")}</span>

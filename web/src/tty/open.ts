@@ -9,6 +9,7 @@ import { api, ApiError, queryClient } from "../api/client";
 import { useQuery } from "../api/query";
 import type { App, Me, Term } from "../api/types.gen";
 import { t } from "../i18n";
+import { NODE_TYPE } from "../node";
 import { useCarried } from "../store";
 import { errText, toast } from "../toast";
 
@@ -18,7 +19,13 @@ export const termsQ = {
   queryKey: ["terms"],
   queryFn: () =>
     api.terms().then(
-      (l) => (Array.isArray(l) ? l : NONE),
+      (l) => {
+        // The local list does not include Link terminals. Their sockets
+        // report exits and closeTab removes them from the same cache.
+        const linked = queryClient.getQueryData<Term[]>(["terms"])?.filter((x) => x.id.includes("/") && !x.ended);
+        const here = Array.isArray(l) ? l : NONE;
+        return linked?.length ? [...here, ...linked] : here;
+      },
       // A failed refresh is not evidence that all the terminals have gone.
       () => queryClient.getQueryData<Term[]>(["terms"]) ?? NONE,
     ),
@@ -155,12 +162,10 @@ export const useSelectedTerm = () => useSyncExternalStore(hear, () => shown);
 export const useTermOpening = () => useSyncExternalStore(hear, () => opening);
 export const useTermOpen = () => useSyncExternalStore(hear, () => !!shown || opening);
 
-/** Whether who looks (me) may open a shell at app a's computer: Iridium's own, as the server says
- *  it (Me.shell: its own rule, not one drawn after it here); another, its owner or one it is shared
- *  with, while it is connected with command lines on. Not Windows:
- *  no terminal opens there (docs/term.md). */
+/** Shell access comes from this node, the Link grant, or a Lite Bash connection. */
 export function mayShell(a: App, me?: Me | null): boolean {
   if (a.host) return !!me?.shell;
+  if (a.type === NODE_TYPE) return !!me?.login && a.online && !!a.linkGrant?.bash;
   const m = a.computer;
   return !!m?.shell && a.online && m.os !== "windows" && !!me?.login && (a.owner?.id === me.login || !!a.users?.includes(me.login));
 }

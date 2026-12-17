@@ -156,7 +156,7 @@ describe("appwin settings removal & web Settings App page injection", () => {
         beta: false,
         shortcuts: { previous: "Ctrl+Shift+Tab", next: "Ctrl+Tab", digits: "primary" },
         servers: [
-          { url: "http://127.0.0.1:7810", host: "127.0.0.1:7810", current: true, local: true, loggedIn: true, joined: false, status: "运行中", shell: false, roots: [] },
+          { url: "http://127.0.0.1:7810", host: "127.0.0.1:7810", current: true, local: true, loggedIn: true, status: "运行中" },
           {
             url: "https://beta.example",
             host: "beta.example",
@@ -164,14 +164,8 @@ describe("appwin settings removal & web Settings App page injection", () => {
             current: false,
             loggedIn: true,
             name: "kumo",
-            joined: true,
-            status: "已连接",
-            shell: true,
-            alwaysAllow: false,
-            roots: ["/data/repo"],
             approvalReminder: "popup",
             mentionReminder: "notification",
-            link: { up: true, rtt: 42, since: new Date().toISOString() },
           },
         ],
       });
@@ -232,19 +226,31 @@ describe("appwin settings removal & web Settings App page injection", () => {
     await act(async () => betaSwitch.click());
     expect(calls).toContain("ir:beta:on");
 
-    // Simulate desktop rail server menu "授权操作" -> drills straight into Beta detail page.
+    // Open the remote server’s settings, then follow its Link action to the local node.
     await act(async () => {
       tell({ openSettings: { tab: "app", server: "https://beta.example" } });
     });
     expect(host.textContent).toContain("beta.example");
-    expect(host.textContent).toContain("/data/repo");
     expect(host.textContent).toContain(t("app.reminders"));
+    const openLink = host.querySelector<HTMLElement>('[data-flip="item:app-local-link"]')!;
+    await act(async () => openLink.click());
+    expect(calls.at(-1)).toBe("ir:link:https://beta.example");
 
-    const addFolder = Array.from(host.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes(t("app.addFolder")),
-    )!;
-    await act(async () => addFolder.click());
-    expect(calls).toContain("ir:pickroot:https://beta.example");
+    const newLink = vi.spyOn(api, "newLink").mockResolvedValue({ id: "outgoing" } as never);
+    await act(async () => {
+      tell({ openSettings: { tab: "links", server: "https://beta.example" } });
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Tooltip.Provider>
+            <SettingsWindow fullPage tab="links" theme="light" setTheme={() => {}} onClose={() => {}} />
+          </Tooltip.Provider>
+        </QueryClientProvider>,
+      );
+    });
+    expect(newLink).not.toHaveBeenCalled();
+    const create = [...host.querySelectorAll("button")].find((b) => b.textContent === t("manage.create"))!;
+    await act(async () => create.click());
+    expect(newLink).toHaveBeenCalledExactlyOnceWith({ v: 2, url: "https://beta.example", offered: [], all: false, groups: [] });
 
     await act(async () => root.unmount());
   });

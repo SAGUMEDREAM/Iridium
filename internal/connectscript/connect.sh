@@ -82,7 +82,7 @@ mkdir -p "$state_dir"
 chmod 700 "$state_dir"
 
 agent="$state_dir/agent.py"
-echo "下载轻量连接脚本..."
+echo "正在下载轻量 Bash 连接脚本…"
 curl -fsSL "${origin}/connect.py" -o "${agent}.tmp"
 chmod 700 "${agent}.tmp"
 mv -f "${agent}.tmp" "$agent"
@@ -122,7 +122,7 @@ Darwin)
 esac
 
 if [ "$service" -eq 0 ]; then
-	echo "已配对完成，正在前台运行连接（不注册为后台服务；按 Ctrl+C 停止）..."
+	echo "轻量 Bash 连接已配对。正在前台运行，按 Ctrl+C 停止。"
 	exec "$py" "$agent" run "$cfg"
 fi
 
@@ -134,7 +134,7 @@ Linux)
 		unit="iridium-connect-${key}.service"
 		cat >"$unit_dir/$unit" <<EOF
 [Unit]
-Description=Iridium personal computer connector (${origin})
+Description=Iridium Lite Bash (${origin})
 After=network-online.target
 
 [Service]

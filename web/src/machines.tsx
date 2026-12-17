@@ -8,7 +8,8 @@ import type { App, AppOwner, Computer } from "./api/types.gen";
 import { t } from "./i18n";
 import { useApps, useMachines, wasOnline } from "./data";
 import { remotePath } from "./tree";
-import { Avatar, cn, IrMark, ServerFace } from "./ui";
+import type { NodeInfo } from "./node";
+import { Avatar, cn, IrMark, PeerFace, ServerFace } from "./ui";
 import { personPattern, selfNode } from "./who";
 
 /** An app's computer (GET /v1/internal/apps, its computer) as the page goes by it: its app's ID
@@ -78,6 +79,18 @@ function WindowsMark({ size }: { size: number }) {
 
 export function ComputerFace({ a, size }: { a: App; size: number }) {
   return a.host ? <ServerFace size={size} /> : <Avatar src={a.avatar} name={a.name} size={size} icon={Monitor} />;
+}
+
+/** A node as a place in the switcher: its own avatar and name. */
+export function NodePlace({ node }: { node: NodeInfo }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <span data-node={node.id} className={cn("inline-flex shrink-0", !node.online && "opacity-50 grayscale")}>
+        <PeerFace src={node.face} size={20} id={node.id} name={node.name} />
+      </span>
+      <span className="truncate">{node.name}</span>
+    </span>
+  );
 }
 
 /** A machine's face: its avatar, else its system's mark. */

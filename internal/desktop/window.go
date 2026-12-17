@@ -1,37 +1,23 @@
 package desktop
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"slices"
-	"sort"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
 )
 
-// follow draws the tray again when what the runtime says changes (its joins' states, this
-// computer's Iridium's), looked at every few seconds: the runtime is another process.
+// Refresh the tray when the local runtime starts or stops.
 func (u *ui) follow() {
-	last := ""
+	var last string
 	for {
 		time.Sleep(3 * time.Second)
-		r, ok := RuntimeRecord()
-		var b strings.Builder
-		fmt.Fprint(&b, ok, r.Server)
-		keys := make([]string, 0, len(r.Joins))
-		for k := range r.Joins {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			fmt.Fprint(&b, k, r.Joins[k])
-		}
-		if s := b.String(); s != last {
-			last = s
+		r, _ := RuntimeRecord()
+		if r.Server != last {
+			last = r.Server
 			u.redraw()
 		}
 	}

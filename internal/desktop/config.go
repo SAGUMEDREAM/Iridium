@@ -14,13 +14,12 @@ import (
 	"github.com/kumoSleeping/iridium/internal/version"
 )
 
-// Server is an Iridium the app knows: its page in the window when it is the one shown, this
-// computer joined to it while it is on.
+// Server is a page in the desktop app. Only explicit CLI joins run an executor.
 type Server struct {
 	URL string `json:"url"`
 	// Local: this computer's own Iridium (local.go), never joined: it is this computer.
 	Local bool `json:"local,omitempty"`
-	Off   bool `json:"off,omitempty"` // not joined (still shown when chosen)
+	Off   bool `json:"off,omitempty"` // CLI join off
 	// What it may do here (docs/exec.md): no command lines; only these folders ("": all).
 	NoShell bool     `json:"noShell,omitempty"`
 	Roots   []string `json:"roots,omitempty"`
@@ -46,9 +45,7 @@ type Server struct {
 	// each, taken there or not); "": the host name (join.MachineName). Not Name, who the window
 	// is there.
 	Computer string `json:"computer,omitempty"`
-	// Code: a join code of this Iridium, to come in by (the line its page gave, or its page in
-	// the app's window, logged in): used once, then gone from here. Card: with no code, it pairs
-	// by a card a person there allows (an agent here asked to join it).
+	// Code and Card are the two ways an explicit CLI join can pair.
 	Code string `json:"code,omitempty"`
 	Card bool   `json:"card,omitempty"`
 	// Asked: when a join to it was last asked for (Join, Rejoin; Unix ms): one that stopped
@@ -85,7 +82,7 @@ type Config struct {
 	// that every look of before can be had again: "ink" 黑白, as it was (light by day, dark at night),
 	// "" or "wave" 流动 (railTint), a tag's colour (tint.go railGround).
 	RailTint string `json:"railTint,omitempty"`
-	Beta    *bool  `json:"beta,omitempty"` // nil follows the running build until the user chooses a channel
+	Beta     *bool  `json:"beta,omitempty"` // nil follows the running build until the user chooses a channel
 	// SidebarW: the pages' sidebar width, the app's alone (otae-c, 2026-12-07: it was each
 	// Iridium's, and changed as one switched); 0: each page its own.
 	SidebarW int `json:"sidebarW,omitempty"`
@@ -162,11 +159,25 @@ func loadConfig() (Config, error) {
 	}
 	c.migrateName()
 	c.migrateRail()
+	c.migrateWindowJoins()
 	c.migrateFrame()
 	if c.RailAt == "right" { // no rail at the right (kumo #303): at the left
 		c.RailAt = ""
 	}
 	return c, nil
+}
+
+// CLI joins record Asked or come from a service in Imported. Retire old
+// window grants without promoting their folder/shell scope to Link access.
+// The next save persists the change, like the other app.json upgrades.
+func (c *Config) migrateWindowJoins() {
+	for i := range c.Servers {
+		s := &c.Servers[i]
+		if s.Local || s.Asked != 0 || slices.Contains(c.Imported, s.URL) {
+			continue
+		}
+		s.Off, s.Code, s.Card, s.AlwaysAllow = true, "", false, false
+	}
 }
 
 // migrateFrame makes the one frame of before the first window's; the next save leaves it out.
@@ -284,8 +295,7 @@ func (c *Config) local() *Server {
 // add puts address in the list (once), not joined, and makes it the one shown.
 func (c *Config) add(address string) {
 	if !slices.ContainsFunc(c.Servers, func(s Server) bool { return s.URL == address }) {
-		// Shown, not joined: joining is its own switch (kumo, 2026-11-22: only looking at others
-		// runs nothing here).
+		// Signing in to a page never starts a CLI join.
 		c.Servers = append(c.Servers, Server{URL: address, Off: true})
 	}
 	c.Current = address
@@ -311,14 +321,6 @@ func (s Server) label() string {
 		return s.Title
 	}
 	return hostOf(s.URL)
-}
-
-func (c *Config) setOff(address string, off bool) {
-	for i := range c.Servers {
-		if c.Servers[i].URL == address {
-			c.Servers[i].Off = off
-		}
-	}
 }
 
 func (c *Config) remove(address string) {

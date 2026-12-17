@@ -13,10 +13,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 )
 
-// prog is how the app says itself in its pairing and hello: the Iridium marks it as the app's.
-// Update is off: the app updates as itself, not to its Iridium's release (update.go).
-var prog = join.Program{Name: "Iridium", Self: "ir-app"}
-
 // Joins runs this computer's join to each Iridium that is on, each in its own goroutine, keeps
 // the last thing each said for the tray, and sets on each what its owner allows, at once (Sync).
 type Joins struct {
@@ -40,10 +36,7 @@ type Joins struct {
 	// Settings: the joins follow the settings on disk (the runtime): a code used, or a join
 	// taken away at its Iridium, is written back there.
 	Settings bool
-	// View: the window's. The joins run in the runtime (runtime.go), which follows the settings
-	// on disk: Sync does nothing here, Status is the runtime's.
-	View bool
-	Logf func(string, ...any)
+	Logf     func(string, ...any)
 
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
@@ -56,29 +49,9 @@ type Joins struct {
 	links map[string]Link // each join's connection, as last looked at (saveLocked)
 }
 
-// Status is what the join to address said last.
-func (j *Joins) Status(address string) string {
-	if j.View {
-		r, ok := RuntimeRecord()
-		if !ok {
-			return "ir 未运行"
-		}
-		if st, ok := r.Joins[address]; ok {
-			return st
-		}
-		return "连接中"
-	}
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	return j.status[address]
-}
-
 // Sync starts the joins of c's servers that are on and stops the others; on those running it
 // sets their terms (command lines, folders) at once, what runs there kept running.
 func (j *Joins) Sync(c Config) {
-	if j.View {
-		return
-	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.running == nil {
@@ -92,8 +65,7 @@ func (j *Joins) Sync(c Config) {
 		}
 	}
 	for u, stop := range j.running {
-		// A join code that came since (the page's line run again, the app's login there), or a
-		// card to ask for: the join starts again with it.
+		// Restart pairing if a new CLI invocation changed the code or card.
 		s, ok := want[u]
 		// Another name matters only to one that pairs yet (with a TOKEN, the Iridium names it).
 		renamed := ok && j.name[u] != s.computerName() && !hasToken(u)
@@ -272,9 +244,8 @@ func (j *Joins) run(ctx context.Context, s Server) {
 			})
 			<-ctx.Done()
 		case errors.Is(err, join.ErrNoCode):
-			// Nothing to come in by yet: it waits for a code (the app's page there, logged in,
-			// gets it one; Sync starts it again with it).
-			j.set(address, waitingCode)
+			// A fresh command-line join can supply a code or ask for pairing.
+			j.set(address, "待接入")
 			<-ctx.Done()
 		case errors.Is(err, join.ErrBadCode):
 			<-ctx.Done()
@@ -300,11 +271,8 @@ func (j *Joins) run(ctx context.Context, s Server) {
 	}
 }
 
-// waitingCode is a join's state while it is on with nothing to come in by.
-const waitingCode = "待接入"
-
 func (j *Joins) prog() join.Program {
-	p := prog
+	p := join.IRJoin
 	p.Update = j.Update
 	return p
 }

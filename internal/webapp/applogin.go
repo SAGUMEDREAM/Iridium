@@ -61,7 +61,6 @@ type appLogin struct {
 	name     string // the computer's, as the desktop app says; "" a browser's
 	app      bool   // the desktop app's
 	cli      bool   // ir at a terminal's (ir login)
-	machine  string // the desktop app's computer (machineid.Hash, as its executor's hello says it)
 	platform string // the asking browser ("Mac · Chrome"), as it said
 	place    string // its country (placeOf)
 	device   string // what its browser said it is (deviceOfBrowser)
@@ -136,9 +135,6 @@ type appStartRequest struct {
 	Name     string `json:"name"`
 	Device   bool   `json:"device"` // a browser's login page, not the desktop app
 	Verifier string `json:"verifier"`
-	// Machine: the desktop app's computer, as its executor's hello says it: the computer it joins
-	// as is the allowing login's (Session.Machine). Not read for a browser's.
-	Machine string `json:"machine,omitempty"`
 	// CLI: ir at a terminal (ir login), not the desktop app: name is its computer's.
 	CLI bool `json:"cli,omitempty"`
 }
@@ -154,16 +150,12 @@ func (w *Web) apiAppStart(rw http.ResponseWriter, r *http.Request, key string) {
 		return
 	}
 	v, err := base64.RawURLEncoding.DecodeString(req.Verifier)
-	name, machine := strings.TrimSpace(req.Name), strings.TrimSpace(req.Machine)
+	name := strings.TrimSpace(req.Name)
 	if req.Device {
-		name, machine = "", ""
-	}
-	if req.CLI {
-		machine = "" // a terminal's login is not the app's: the computer there is not owned by it
+		name = ""
 	}
 	control := func(r rune) bool { return r < 0x20 || r == 0x7f }
-	if err != nil || len(v) != sha256.Size || (name == "") != req.Device || req.CLI && req.Device || utf8.RuneCountInString(name) > 40 || strings.ContainsFunc(name, control) ||
-		len(machine) > 128 || strings.ContainsFunc(machine, control) {
+	if err != nil || len(v) != sha256.Size || (name == "") != req.Device || req.CLI && req.Device || utf8.RuneCountInString(name) > 40 || strings.ContainsFunc(name, control) {
 		writeJSON(rw, http.StatusBadRequest, apiError{"bad_request"})
 		return
 	}
@@ -203,7 +195,7 @@ func (w *Web) apiAppStart(rw http.ResponseWriter, r *http.Request, key string) {
 		}
 	}
 	number, choices := newNumbers()
-	l := &appLogin{name: name, app: !req.Device && !req.CLI, cli: req.CLI, machine: machine, platform: platformOf(r.UserAgent()), place: w.placeOf(r), device: deviceOfBrowser(r),
+	l := &appLogin{name: name, app: !req.Device && !req.CLI, cli: req.CLI, platform: platformOf(r.UserAgent()), place: w.placeOf(r), device: deviceOfBrowser(r),
 		client: key, verifier: v, code: code, number: number, choices: choices, expires: now.Add(AppLoginTTL)}
 	if l.app {
 		l.platform, l.device = name, DeviceComputer
@@ -247,15 +239,7 @@ func (l *appLogin) mark(s *Session) {
 	if l == nil {
 		return
 	}
-	s.App, s.Platform, s.Device, s.Machine = true, l.platform, l.device, l.machine
-}
-
-// appDevice tells the app's computer is login's now (docs/app.md "登录" 归属) when s is the
-// desktop app's on one.
-func (w *Web) appDevice(login string, s Session) {
-	if s.App && s.Machine != "" && w.cfg.OnAppDevice != nil {
-		w.cfg.OnAppDevice(login, s.Machine)
-	}
+	s.App, s.Platform, s.Device = true, l.platform, l.device
 }
 
 type appPollRequest struct {
@@ -352,7 +336,7 @@ func (w *Web) apiAppFinish(rw http.ResponseWriter, r *http.Request, key string) 
 		via = ViaCLI
 	}
 	token, s := w.newSessionLocked(found.login, via, nil, pub, r, now)
-	s.App, s.Platform, s.Place, s.Device, s.Machine = found.app, found.platform, found.place, found.device, found.machine
+	s.App, s.Platform, s.Place, s.Device = found.app, found.platform, found.place, found.device
 	err = w.commitLocked(Change{Sessions: []Session{s}})
 	w.mu.Unlock()
 	if err != nil {
@@ -364,7 +348,6 @@ func (w *Web) apiAppFinish(rw http.ResponseWriter, r *http.Request, key string) 
 	if w.cfg.OnPasskey != nil {
 		w.cfg.OnPasskey(found.login)
 	}
-	w.appDevice(found.login, s)
 	w.setCookie(rw, r, token, s, now)
 	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "name": info.Name, "device": s.ID})
 }

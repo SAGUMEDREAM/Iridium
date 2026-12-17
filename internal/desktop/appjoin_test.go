@@ -10,12 +10,10 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-
-	"github.com/kumoSleeping/iridium/internal/machineid"
 )
 
 // A pasted issued link opens in the app's own window (kumo, 2026-12-07): the app asks for its
-// login as before (its computer's name and machine, a secret's hash), and the link the window
+// login as before (the device name and a secret's hash), and the link the window
 // opens carries the request and the secret behind the token, in the fragment alone. An Iridium
 // that does not offer it (no join) is left to the browser's way.
 func TestJoinInApp(t *testing.T) {
@@ -41,7 +39,7 @@ func TestJoinInApp(t *testing.T) {
 	if !ok || err != nil {
 		t.Fatalf("join in app: %v %v", ok, err)
 	}
-	if asked["name"] != "kumo-mac" || asked["machine"] != machineid.Hash() || asked["verifier"] == "" {
+	if asked["name"] != "kumo-mac" || asked["machine"] != "" || asked["verifier"] == "" {
 		t.Fatalf("app/start asked %v", asked)
 	}
 	u, _ := url.Parse(link)

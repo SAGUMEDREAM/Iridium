@@ -123,8 +123,7 @@ const zh: GuideContent = {
             },
             {
               title: "桌面应用或手机主屏幕",
-              detail:
-                "朋友也可以安装 macOS / Windows / Linux 桌面应用添加你的节点地址，或在手机浏览器里把网页「添加到主屏幕」，获得更接近原生应用的体验；桌面应用登录的同时还能自动把对方设备接入为「电脑」。",
+              detail: "在桌面应用中添加节点地址，或用手机浏览器将网页添加到主屏幕。要向服务器开放本机，请在桌面应用的服务器栏中右键点击该服务器，选择 Link。",
             },
             {
               title: "通过 Link 共享时：留在对方自己的 Iridium",
@@ -137,43 +136,24 @@ const zh: GuideContent = {
     },
     {
       id: "q-computer",
-      title: "想让 Iridium 操作自己的电脑，该如何设置？",
+      title: "怎样让 Agent 操作另一台电脑？",
       tag: "场景指引",
-      summary: "把电脑接入节点，通过读写工具透传与远程终端，像操作本机一样安全协作。",
-      lead: "无论是自己还是被邀请的朋友，都可以把常用电脑接进节点；电脑上不用装 Agent，也不用另外登录模型账号。",
+      summary: "桌面端用单向 Link。只需文件和终端时，也可以运行连接脚本。",
+      lead: "需要控制 Mac 屏幕时，在这台 Mac 上用桌面应用建立 Link。只登录服务器不会开放本机。",
       related: "computer",
-      actions: [{ target: "computers", label: "前往「设置 › 电脑」添加电脑" }],
+      actions: [{ target: "computers", label: "添加轻量 Bash 连接" }, { target: "new:link", label: "新建 Link" }],
       sections: [
         {
-          title: "三步接好一台电脑",
+          title: "桌面应用",
           points: [
-            {
-              title: "第一步：获取接入命令（或直接登录桌面应用）",
-              detail: "在「设置 › 电脑」点「添加电脑」，选择要开放的目录权限并复制那一行命令，在要接入的电脑终端里运行即可。如果这台电脑本身装了 Iridium 桌面应用并登录了当前节点，它会自动接入。",
-            },
-            {
-              title: "第二步：在群组里直接开干",
-              detail: "新建或编辑群组时可以把工作目录直接选到这台电脑上；或者在任意频道里直接让 Agent 操作 /@ir/<电脑>@<节点>/<路径>。",
-            },
-            {
-              title: "第三步：像原生一样的读写与终端体验",
-              tag: "工具透传 + ir sh",
-              detail: "Agent 自带的读、改、写文件工具会直接透传到这台电脑（带哈希校验与原子落盘防冲突），执行命令则走 ir sh（Windows 走 ir cmd / ir ps），体验和在本地跑 Agent 一致。",
-            },
+            { title: "从本机共享给服务器", detail: "登录服务器，右键点击服务器栏中的对应图标，选择 Link。按提示启动本机服务并登录本机，核对目标地址和共享范围，点「创建」。已有 Link 会直接打开详情页。" },
+            { title: "检查权限", detail: "确认配对的账号可以管理这条 Link、读写本机文件并运行命令。Agent 和群组按需勾选。在本机「设置 › Link」中可调整名单或关闭共享。" },
+            { title: "控制屏幕", detail: "让 Agent 使用 icu 操作 host@<节点名>。首次使用需在这台 Mac 的系统设置中为 Iridium 开启屏幕录制和辅助功能权限。" },
           ],
         },
         {
-          title: "为什么不用担心安全",
-          points: [
-            {
-              title: "只归接入账号自己管理",
-              detail: "朋友接入的电脑只归对方自己，只有接入账号自己、对方显式共享的成员以及为其干活的 Agent 才能访问。",
-            },
-            {
-              title: "授权目录 + 终端独立开关 + 越界审批",
-              detail: "只开放授权过的根目录，命令行可随时单独关闭；一旦出现越界路径或关闭终端时的执行请求，会先弹审批卡给电脑归属账号确认。并且电脑主动出站连接节点，本机无需开任何端口。",
-            },
-          ],
+          title: "轻量 Bash 连接",
+          text: ["在「设置 › 轻量 Bash 连接」选择「添加轻量 Bash 连接」，将对应系统的命令复制到目标机终端运行。此方式只提供文件读写和命令行，Windows 支持 PowerShell 和 CMD。"],
         },
       ],
     },
@@ -186,7 +166,7 @@ const zh: GuideContent = {
       related: "link",
       actions: [
         { target: "new:link", label: "新建 Link 连接另一台节点" },
-        { target: "computers", label: "另一台不跑 Agent？前往「设置 › 电脑」" },
+        { target: "computers", label: "只需要读写文件和运行命令？打开轻量 Bash 连接" },
       ],
       sections: [
         {
@@ -195,7 +175,7 @@ const zh: GuideContent = {
             {
               title: "第一步：建立双向 Link",
               detail:
-                "在「设置 › Link › 新建 Link」填另一台 Iridium 节点的地址（默认开启双向连接），打开确认链接在对方节点登录确认即可（若确认账号在对方没有管理权限，回程请求会进入对方「设置 › 请求」待批准）。",
+                "在「设置 › Link › 新建 Link」填入对方节点的地址并选择「双向互联」，打开确认链接在对方节点登录确认即可（若确认账号在对方没有管理权限，回程请求会进入对方「设置 › 请求」待批准）。",
             },
             {
               title: "第二步：把对方节点的 Agent 拉进同一个频道",
@@ -209,7 +189,7 @@ const zh: GuideContent = {
         },
         {
           title: "如果另一台机器只是放代码、不单独跑 Agent",
-          text: ["这种情况不需要装两套 Iridium 服务端：直接把另一台机器接入为「电脑」，用主节点上的 Agent 跨机器读写代码与跑命令即可。"],
+          text: ["在另一台机器上运行轻量 Bash 连接脚本，主节点的 Agent 就能读写文件和执行命令。"],
         },
       ],
     },
@@ -350,7 +330,7 @@ const zh: GuideContent = {
           callouts: [
             { code: "ir start", note: "注册并启动常驻服务；有图形界面时同时打开桌面窗口" },
             { code: "ir start --headless", note: "仅运行后台节点服务，不开桌面窗口（适合云服务器或 SSH 环境）" },
-            { code: "ir start --no-server", note: "不起本机节点，只作为「电脑」保持与其他 Iridium 的接入" },
+            { code: "ir start --no-server", note: "只运行后台连接，不启动本机节点。使用 Link 需要启动本机节点。" },
             { code: "ir status", note: "查看版本号、服务运行状态、监听地址与已接入节点" },
             { code: "ir stop", note: "停止并移除常驻服务（保留所有配置与会话数据）" },
           ],
@@ -418,15 +398,15 @@ const zh: GuideContent = {
           title: "什么是计算节点",
           text: [
             "节点是实际运行 Iridium 服务端的机器。所有 Agent 进程都在节点上启动与执行，使用的是这台机器上登录的订阅账号、API 额度与本地算力；会话记录、频道、角色卡、权限名单与凭据也由节点统一托管。",
-            "理解 Iridium 的关键在于「算力与工作区分离」：节点提供算力、调度和额度，而电脑只提供文件目录与命令行环境，两者不必在同一台机器上。",
+            "Agent 可以在节点上运行，通过 Link 或轻量 Bash 连接读写另一台机器上的文件。",
           ],
         },
         {
           title: "常见部署方式",
           points: [
             {
-              title: "常驻服务器做主节点 + 笔记本做电脑",
-              detail: "云服务器 24 小时运行 Iridium，随时从手机或外部接入；日常笔记本以「电脑」身份接入，让云端 Agent 直接修改本地代码。",
+              title: "用云端 Agent 修改笔记本上的代码",
+              detail: "在笔记本的桌面应用里登录服务器，从服务器栏打开 Link，向服务器单向共享本机。",
             },
             {
               title: "多节点 Link 协同",
@@ -436,9 +416,9 @@ const zh: GuideContent = {
         },
         {
           title: "统一地点表示法",
-          text: ["节点与电脑上的路径统一写作「地点」，Agent 的读写工具与 ir 命令行均按这一格式定位目标机器："],
+          text: ["地点由机器名、节点名和路径组成。"],
           callouts: [
-            { code: "/@ir/<电脑>@<节点>/<路径>", note: "指向指定节点下某台电脑上的目录或文件（家目录写作 ~）" },
+            { code: "/@ir/<电脑>@<节点>/<路径>", note: "轻量 Bash 连接对应的文件或目录，家目录写作 ~" },
             { code: "/@ir/host@<节点>/<路径>", note: "指向节点本身所在主机上的路径（Windows 盘符写作 /C/...）" },
           ],
         },
@@ -448,9 +428,9 @@ const zh: GuideContent = {
       id: "access",
       title: "成员与权限",
       tag: "五级权限与统一名单",
-      summary: "本机与 Link 共用五级权限体系，电脑与凭据按两级名单授权，权限边界清晰可控。",
+      summary: "本机与 Link 采用分级授权，轻量 Bash 连接与凭据按使用和管理两级授权。",
       highlights: ["机主 / Admin[Bash] / Admin", "User / User[Guild]", "统一名单"],
-      lead: "本机、单向 Link、电脑与凭据共用一套名单模型：你可以放心把节点或某台电脑分享给团队与朋友，每一层的操作边界都由服务端严格把关。",
+      lead: "在本机、Link、轻量 Bash 连接或凭据的名单中选择成员，按需授予权限。",
       actions: [{ target: "members", label: "前往「设置 › 成员」" }],
       sections: [
         {
@@ -480,11 +460,11 @@ const zh: GuideContent = {
           ],
         },
         {
-          title: "电脑与凭据的两级名单",
+          title: "轻量 Bash 连接与凭据的两级名单",
           points: [
             {
               title: "归属者 + 使用 / 管理",
-              detail: "电脑归配对它的账号所有，凭据归第一位创建者所有（机主）。二者都能在详情页里按成员或「本机全部成员」授权「使用」，或向特定成员授予「管理」来共同维护名单。",
+              detail: "轻量 Bash 连接归获取接入码的账号所有，凭据归创建者所有。二者都能在详情页里按成员或「本机全部成员」授权「使用」，或向特定成员授予「管理」来共同维护名单。",
             },
             {
               title: "按回合身份判权",
@@ -496,63 +476,28 @@ const zh: GuideContent = {
     },
     {
       id: "computer",
-      title: "电脑",
-      tag: "远程工作环境",
-      summary: "把常用电脑接入节点，借助读写工具透传与远程 Bash，像操作本机一样安全使用另一台电脑。",
-      highlights: ["授权目录读写", "读写工具透传", "远程终端"],
-      lead: "电脑是接入节点的远程工作环境（macOS / Windows / Linux）。它不运行 Agent 进程，而是把目录与终端安全交给节点上的 Agent：思考在节点，动手在电脑。",
-      actions: [{ target: "computers", label: "前往「设置 › 电脑」" }],
+      title: "轻量 Bash 连接",
+      tag: "连接脚本",
+      summary: "在另一台机器上读写文件、运行命令或打开终端。",
+      highlights: ["文件读写", "远程终端"],
+      lead: "目标机只需运行脚本，Agent 在当前节点运行。需要屏幕控制或共享 Agent 时，请使用 Link。",
+      actions: [{ target: "computers", label: "打开轻量 Bash 连接" }],
       sections: [
         {
-          title: "像原生一样使用：工具透传与远程 Bash",
+          title: "连接机器",
           points: [
-            {
-              title: "读写工具透传",
-              tag: "/@ir/...",
-              detail:
-                "Agent 调用自带的读、改、写文件工具时，只需把路径写成 /@ir/<电脑>@<节点>/<路径>，Iridium 会将操作透明转发到目标电脑，并在写回时校验文件哈希、原子替换以防覆盖并发改动。目标电脑无需安装 Agent，也无需重复登录账号。",
-            },
-            {
-              title: "远程终端执行",
-              tag: "ir sh",
-              detail:
-                "通过 ir sh 在目标电脑上直接运行 Bash 命令（Windows 支持 ir cmd 与 ir ps），标准输出与退出码原样回传，搜索、构建、测试体验与在本地终端一致；跨机器传输文件使用 ir cp。",
-            },
-            {
-              title: "群组目录直绑",
-              detail: "群组可直接将工作目录设在已接入的电脑上，该群组里打开的 Agent 默认就在这台电脑的目录下开展工作。",
-            },
+            { title: "生成命令", detail: "在「设置 › 轻量 Bash 连接」点「添加轻量 Bash 连接」。按需关闭命令行或后台服务。脚本绑定当前登录账号，命令内含一次性接入码，10 分钟内有效，请勿转发。" },
+            { title: "在目标机运行", detail: "复制对应系统的命令。macOS 和 Linux 需要 Python 3，Windows 使用 PowerShell。脚本主动连接节点，目标机无需公网地址。" },
+            { title: "调整权限", detail: "在连接详情中管理可访问的文件夹和命令行权限。关闭命令行后仍可读写已授权的文件。" },
           ],
+        },
+        {
+          title: "指定工作位置",
+          text: ["可在群组中选取远程工作目录，或直接指定路径。把下方的电脑名换成连接列表中的名称。"],
           callouts: [
-            { code: "/@ir/<电脑>@<节点>/<路径>", note: "单文件读 / 改 / 写工具直接透传到目标电脑" },
+            { code: "/@ir/<电脑>@<节点>/<路径>", note: "读写文件，Windows 盘符写作 /C/…" },
             { code: "ir sh <电脑>@<节点> <<'EOF' … EOF", note: "在目标电脑原样执行命令行（Windows 用 ir cmd / ir ps）" },
-            { code: "ir cp <来源> <目标>", note: "在节点与电脑之间复制文件或目录" },
-          ],
-        },
-        {
-          title: "安全边界如何保障",
-          points: [
-            {
-              title: "归属与名单隔离",
-              detail: "电脑归接入账号所有，仅自己、显式加入共享名单的成员，以及为这些成员工作的 Agent 可以访问。",
-            },
-            {
-              title: "授权根目录、终端开关与越界审批",
-              detail: "仅开放授权过的根目录，命令行可随时单独关闭；访问越界路径或终端关闭时尝试执行命令，会先弹审批卡经电脑归属账号确认。电脑主动出站连接节点，无需开任何端口。",
-            },
-          ],
-        },
-        {
-          title: "接入方式",
-          points: [
-            {
-              title: "轻量脚本一键接入",
-              detail: "在「设置 › 电脑」点击「添加电脑」，复制对应系统的接入命令到目标电脑终端运行即可。",
-            },
-            {
-              title: "桌面应用自动接入",
-              detail: "使用 Iridium 桌面应用登录过的节点，会自动把当前设备作为电脑接入。",
-            },
+            { code: "ir cp <来源> <目标>", note: "跨机器复制文件" },
           ],
         },
       ],
@@ -580,16 +525,15 @@ const zh: GuideContent = {
           ],
         },
         {
-          title: "双向互联与配对确认",
+          title: "共享方向与配对确认",
           points: [
             {
-              title: "双向互联（推荐）",
-              detail:
-                "在「设置 › Link › 新建 Link」填入对方地址后默认申请双向连接。生成配对码与确认链接后，在对方节点登录确认即可生效（桌面应用同时登录双方时自动完成）；若确认账号在对方没有管理权限，回程请求会进入对方「设置 › 请求」待批准。",
+              title: "双向互联",
+              detail: "在「设置 › Link › 新建 Link」选择「双向互联」。登录对方节点打开确认链接。若确认账号没有管理权限，反向共享需由对方管理员在「设置 › 请求」批准。",
             },
             {
-              title: "单向共享与精细名单",
-              detail: "也可以只单方面共享选定的本机 Agent 或群组；提供方管理员可随时在 Link 详情页调整「允许对方谁使用」名单、绑定跨节点账号或开启「同步更新」。",
+              title: "单向共享（桌面端默认）",
+              detail: "在服务器栏右键点击目标服务器，选择 Link。确认配对的账号可管理这条 Link、读写文件和执行命令。默认不共享 Agent 和群组。提供方管理员可在 Link 详情调整名单、绑定账号或开启同步更新。",
             },
           ],
         },
@@ -641,10 +585,10 @@ const zh: GuideContent = {
     },
   ],
   compare: [
-    { dim: "定位", computer: "挂载到当前节点的远程工作机（不跑 Agent）", link: "连接另一台独立运行的 Iridium 节点" },
-    { dim: "能力", computer: "授权目录读写 + 读写工具透传 + 远程终端", link: "共享 Agent、角色卡、群组频道与文件" },
-    { dim: "算力", computer: "消耗当前节点的 Agent、订阅与额度", link: "消耗对方节点的 Agent、订阅与额度" },
-    { dim: "场景", computer: "云端节点安全操作本地电脑里的代码与环境", link: "团队跨节点协作、多台主机互借额度" },
+    { dim: "接入", computer: "在目标机运行脚本", link: "桌面应用或独立节点" },
+    { dim: "文件与命令", computer: "按连接权限开放", link: "按 Link 名单开放" },
+    { dim: "屏幕控制", computer: "不支持", link: "支持已授权的 macOS 节点" },
+    { dim: "Agent", computer: "在当前节点运行", link: "可共享另一节点的 Agent 和群组" },
   ],
 };
 
@@ -714,8 +658,7 @@ const en: GuideContent = {
             },
             {
               title: "Desktop app or mobile home screen",
-              detail:
-                "They can install the macOS / Windows / Linux desktop app and add your server URL, or add the web page to their phone's home screen. Signing in via the desktop app also auto-attaches their machine as a computer.",
+              detail: "Add the server to the desktop app or save the page to a phone’s home screen. To share this machine with a server, right-click it in the desktop server rail and select Link.",
             },
             {
               title: "Over a Link: stay in their own Iridium",
@@ -727,43 +670,24 @@ const en: GuideContent = {
     },
     {
       id: "q-computer",
-      title: "How do I let Iridium safely work on my (or my friend's) own computer?",
+      title: "How can agents work on another machine?",
       tag: "Scenario",
-      summary: "Attach the machine as a Computer for native-feel file tool passthrough and remote Bash.",
-      lead: "Any signed-in member can attach their own macOS, Windows or Linux computer to the node—no agent install or model login required on that computer.",
+      summary: "Use a one-way Link in the desktop app or a script for files and terminals only.",
+      lead: "For screen control, create a Link from the Mac you want to control. Signing in alone keeps your machine private.",
       related: "computer",
-      actions: [{ target: "computers", label: "Open Settings › Computers" }],
+      actions: [{ target: "computers", label: "Add Lite Bash" }, { target: "new:link", label: "New Link" }],
       sections: [
         {
-          title: "Three steps to connect",
+          title: "Desktop app",
           points: [
-            {
-              title: "Step 1: Run the one-line connect command (or sign in via desktop app)",
-              detail: "Open Settings › Computers, click Add computer, choose the folders to expose, and run the command on that machine. Signing in with the desktop app connects it automatically.",
-            },
-            {
-              title: "Step 2: Work in a group or by place path",
-              detail: "Bind a group's working folder directly to that computer, or ask an agent in any channel to work on /@ir/<computer>@<node>/<path>.",
-            },
-            {
-              title: "Step 3: Native-feel edits and terminal",
-              tag: "Passthrough + ir sh",
-              detail: "The agent's read, edit and write tools pass straight through with SHA-256 atomic commit checks, while ir sh (ir cmd / ir ps on Windows) runs shell commands remotely.",
-            },
+            { title: "Share this machine with a server", detail: "Sign in to the server, right-click its icon on the server rail and choose Link. Start the local server and sign in locally if prompted. Review the destination and scope, then create the Link. Existing Links open directly." },
+            { title: "Check access", detail: "The confirming account can manage the Link, edit files and run commands on this machine. Agent and group sharing is optional. Manage access or turn off sharing in local Settings › Link." },
+            { title: "Screen control", detail: "Ask the agent to use icu with host@<node>. Grant Iridium Screen Recording and Accessibility permissions in System Settings on the Mac." },
           ],
         },
         {
-          title: "Built-in safety boundaries",
-          points: [
-            {
-              title: "Owned by whoever attached it",
-              detail: "A computer belongs strictly to the account that joined it; only that account, members they explicitly share it with, and agents acting for them can use it.",
-            },
-            {
-              title: "Root folders, shell toggle & out-of-scope approval",
-              detail: "Only granted folders are accessible and remote shell can be turned off completely. Out-of-scope requests trigger an approval card to the computer's owner, and the machine connects outbound with zero open ports.",
-            },
-          ],
+          title: "Lite Bash",
+          text: ["Open Settings › Lite Bash › Add Lite Bash. Copy the command for the target system and run it in a terminal there. The script supports files and shell commands only, including PowerShell and CMD on Windows."],
         },
       ],
     },
@@ -776,7 +700,7 @@ const en: GuideContent = {
       related: "link",
       actions: [
         { target: "new:link", label: "New Link to another node" },
-        { target: "computers", label: "Only need files/shell there? Open Computers" },
+        { target: "computers", label: "Open Lite Bash for files and commands only" },
       ],
       sections: [
         {
@@ -785,7 +709,7 @@ const en: GuideContent = {
             {
               title: "Step 1: Create a two-way Link",
               detail:
-                "Open Settings › Link › New Link, enter the peer node's address, and confirm via the generated link while signed in there (if the confirming user lacks peer admin rights, the return half waits in the peer's Settings › Requests).",
+                "Open Settings › Link › New Link, enter the peer address, select the two-way option and confirm via the generated link while signed in there (if the confirming user lacks peer admin rights, the return half waits in the peer's Settings › Requests).",
             },
             {
               title: "Step 2: Invite the peer's agent into your channel",
@@ -799,7 +723,7 @@ const en: GuideContent = {
         },
         {
           title: "What if the second machine only holds code?",
-          text: ["Skip running a second Iridium server: attach that machine as a Computer so your main node's agents can edit its files and run commands remotely."],
+          text: ["Run the Lite Bash script there so agents on your main node can edit files and run commands."],
         },
       ],
     },
@@ -940,7 +864,7 @@ const en: GuideContent = {
           callouts: [
             { code: "ir start", note: "Register and start the background service; opens the desktop window if a GUI is available" },
             { code: "ir start --headless", note: "Run only the background node service without a window (for servers or SSH)" },
-            { code: "ir start --no-server", note: "Skip running a local node and stay attached as a computer to other Iridiums" },
+            { code: "ir start --no-server", note: "Run background connections without the local node. Link requires the local node to be running." },
             { code: "ir status", note: "Check version, service status, listen address and attached nodes" },
             { code: "ir stop", note: "Stop and remove the background service (keeps settings and history)" },
           ],
@@ -1008,15 +932,15 @@ const en: GuideContent = {
           title: "What a compute node is",
           text: [
             "A node is the machine running the Iridium server. Agent processes run on that machine using its logged-in subscriptions, API quota and compute; sessions, channels, role cards, access rosters and credentials live there too.",
-            "The core idea is separating compute from workspace: a node supplies compute and quota, while a computer supplies only files and a shell—they do not have to be the same machine.",
+            "Agents can run on one node and work on files elsewhere over Link or Lite Bash.",
           ],
         },
         {
           title: "Common setups",
           points: [
             {
-              title: "Always-on server node + laptop computer",
-              detail: "Run Iridium 24/7 on a server reachable from anywhere, and attach your laptop as a computer so server-side agents work directly on local code.",
+              title: "Editing laptop code from a server",
+              detail: "On your laptop, sign in to the server in the desktop app and choose Link on the server rail to share the laptop with that server.",
             },
             {
               title: "Multi-node Link federation",
@@ -1026,9 +950,9 @@ const en: GuideContent = {
         },
         {
           title: "Place addressing",
-          text: ["Paths across nodes and computers share a unified place format used by both agent file tools and the ir CLI:"],
+          text: ["A place combines a machine name, a node name and a path."],
           callouts: [
-            { code: "/@ir/<computer>@<node>/<path>", note: "Targets a folder or file on a computer attached to a node (~ for home)" },
+            { code: "/@ir/<computer>@<node>/<path>", note: "A file or directory on a Lite Bash connection (~ for home)" },
             { code: "/@ir/host@<node>/<path>", note: "Targets the node's own host machine (Windows drives as /C/...)" },
           ],
         },
@@ -1038,9 +962,9 @@ const en: GuideContent = {
       id: "access",
       title: "Members & access",
       tag: "5-tier model & rosters",
-      summary: "Host and Links share five clear tiers, Computers and Credentials use a two-tier roster, and boundaries stay explicit.",
+      summary: "Host and Link permissions use access tiers. Lite Bash and Credentials distinguish Use from Manage.",
       highlights: ["Master / Admin[Bash] / Admin", "User / User[Guild]", "Unified roster"],
-      lead: "Host, outgoing Links, Computers and Credentials share one roster design so you can invite teammates or share machines with clear boundaries.",
+      lead: "Host, outgoing Links, Lite Bash and Credentials share one roster design so you can invite teammates or share machines with clear boundaries.",
       actions: [{ target: "members", label: "Open Settings › Members" }],
       sections: [
         {
@@ -1073,7 +997,7 @@ const en: GuideContent = {
           points: [
             {
               title: "Owner + Use / Manage",
-              detail: "Each computer belongs to whoever paired it and each credential to its creator (Master). Both can grant Use (to specific members or all local members) or Manage to share roster upkeep.",
+              detail: "Each Lite Bash connection belongs to the account that requested its code and each credential to its creator (Master). Both can grant Use (to specific members or all local members) or Manage to share roster upkeep.",
             },
             {
               title: "Per-turn identity",
@@ -1085,63 +1009,28 @@ const en: GuideContent = {
     },
     {
       id: "computer",
-      title: "Computers",
-      tag: "Remote workspace",
-      summary: "Attach a machine so agents use tool passthrough and remote Bash safely, just like working locally.",
-      highlights: ["Authorized folders", "File tool passthrough", "Remote shell"],
-      lead: "A computer is a macOS, Windows or Linux machine attached to a node. It runs no agents—agents think on the node while their hands work safely on your machine.",
-      actions: [{ target: "computers", label: "Open Settings › Computers" }],
+      title: "Lite Bash",
+      tag: "Connection script",
+      summary: "Edit files, run commands or open a terminal on another machine.",
+      highlights: ["File access", "Remote terminals"],
+      lead: "The target machine runs a script. Agents run on the current node. For screen control or sharing agents, use Link.",
+      actions: [{ target: "computers", label: "Open Lite Bash" }],
       sections: [
         {
-          title: "Native feel: tool passthrough and remote Bash",
+          title: "Connect a machine",
           points: [
-            {
-              title: "File tool passthrough",
-              tag: "/@ir/...",
-              detail:
-                "When an agent calls its read, edit or write file tools with /@ir/<computer>@<node>/<path>, Iridium routes the operation straight to that computer and commits atomically with SHA-256 checks to prevent clobbering concurrent edits. Nothing to install or sign in to on the remote machine.",
-            },
-            {
-              title: "Remote terminal execution",
-              tag: "ir sh",
-              detail:
-                "ir sh runs Bash commands directly on the attached computer (ir cmd and ir ps on Windows), streaming output and exit codes back like a local terminal. Use ir cp to transfer files across machines.",
-            },
-            {
-              title: "Group folder binding",
-              detail: "Bind a group's working folder directly to a connected computer so agents opened in that group start working there automatically.",
-            },
+            { title: "Generate a command", detail: "Open Settings › Lite Bash › Add Lite Bash. Turn off the shell or background service if needed. The script belongs to the current account. Keep the command private. Its single-use code expires in 10 minutes." },
+            { title: "Run it on the target", detail: "Copy the command for the target system. macOS and Linux require Python 3. Windows uses PowerShell. The script connects outbound, so the machine needs no public address." },
+            { title: "Manage access", detail: "Open the connection details to adjust folder and shell access. File access still works with the shell disabled." },
           ],
+        },
+        {
+          title: "Choose a working location",
+          text: ["Select a remote folder for the group or use a full path. Replace <computer> with the name in the connection list."],
           callouts: [
-            { code: "/@ir/<computer>@<node>/<path>", note: "Single-file read, edit and write tools pass straight through" },
+            { code: "/@ir/<computer>@<node>/<path>", note: "Read or write files. Use /C/… for Windows drives." },
             { code: "ir sh <computer>@<node> <<'EOF' … EOF", note: "Run shell lines verbatim on the computer (ir cmd / ir ps on Windows)" },
-            { code: "ir cp <from> <to>", note: "Copy files or folders between nodes and computers" },
-          ],
-        },
-        {
-          title: "How safety is enforced",
-          points: [
-            {
-              title: "Owner & roster isolation",
-              detail: "A computer belongs to the account that joined it; only that account, explicitly shared members and agents acting for them can use it.",
-            },
-            {
-              title: "Permitted roots, shell toggle & approvals",
-              detail: "Only granted folders are exposed and remote shell can be turned off entirely. Requests beyond scope surface an approval card for the owner; the machine dials outbound with zero open ports.",
-            },
-          ],
-        },
-        {
-          title: "How to attach",
-          points: [
-            {
-              title: "One-line connect command",
-              detail: "Open Settings › Computers, choose Add computer, and run the lightweight script on the target machine.",
-            },
-            {
-              title: "Automatic via desktop app",
-              detail: "The desktop app automatically attaches the current device to every Iridium node it signs in to.",
-            },
+            { code: "ir cp <from> <to>", note: "Copy files between machines." },
           ],
         },
       ],
@@ -1169,16 +1058,15 @@ const en: GuideContent = {
           ],
         },
         {
-          title: "Two-way pairing and management",
+          title: "Sharing and pairing",
           points: [
             {
-              title: "Two-way link (recommended)",
-              detail:
-                "Default under Settings › Link › New Link. Confirm through the generated link while signed into the peer (auto-completed if the desktop app holds both logins); if the confirming user lacks peer admin rights, the return half waits in Settings › Requests.",
+              title: "Two-way Link",
+              detail: "Choose a two-way Link for mutual sharing. Open the confirmation link while signed in to the peer. If the account lacks administrator access, the peer administrator approves the return scope in Settings › Requests.",
             },
             {
-              title: "One-way share & fine-grained rosters",
-              detail: "You can also share local agents or groups one-way; provider admins manage who on the peer may use the Link, bind accounts across both nodes or enable Sync updates.",
+              title: "One-way sharing (desktop default)",
+              detail: "Right-click the server on the desktop rail and choose Link. The confirming account can manage this Link, edit files and run commands. No agents or groups are selected by default. Provider admins can edit the access list, bind accounts and enable Sync updates on the Link page.",
             },
           ],
         },
@@ -1230,10 +1118,10 @@ const en: GuideContent = {
     },
   ],
   compare: [
-    { dim: "Role", computer: "Remote workspace attached to this node (no agents)", link: "Connects another independent Iridium node" },
-    { dim: "Access", computer: "Authorized folders + tool passthrough + remote shell", link: "Shared agents, role cards, group channels & files" },
-    { dim: "Compute", computer: "Uses this node's agents, subscriptions & quota", link: "Uses the peer node's agents, subscriptions & quota" },
-    { dim: "Best for", computer: "Server agents working safely on your local machine", link: "Cross-node collaboration & sharing quota" },
+    { dim: "Setup", computer: "Run a script on the machine", link: "Desktop app or another node" },
+    { dim: "Files and shell", computer: "Connection permissions", link: "Link access list" },
+    { dim: "Screen control", computer: "Unavailable", link: "Authorized macOS nodes" },
+    { dim: "Agents", computer: "Run on this node", link: "Share agents and groups across nodes" },
   ],
 };
 

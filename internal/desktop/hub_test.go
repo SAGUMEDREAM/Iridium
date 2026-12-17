@@ -72,7 +72,7 @@ func TestHelloIncludesAppSettingsState(t *testing.T) {
 		t.Fatalf("servers len = %d", len(servers))
 	}
 	beta := servers[1]
-	if beta["title"] != "Beta" || beta["alwaysAllow"] != true || beta["approvalReminder"] != "badge" || beta["mentionReminder"] != "silent" || beta["computer"] != "devbox" {
+	if beta["title"] != "Beta" || beta["alwaysAllow"] != nil || beta["approvalReminder"] != "badge" || beta["mentionReminder"] != "silent" || beta["computer"] != nil || beta["joined"] != nil || beta["roots"] != nil {
 		t.Fatalf("server fields in hello: %+v", beta)
 	}
 }
