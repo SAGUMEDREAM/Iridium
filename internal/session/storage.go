@@ -209,15 +209,7 @@ func (m *Manager) purgeOne(ctx context.Context, x archiveEntry) error {
 		}
 		return err
 	}
-	h.removed.Store(true)
-	h.hidSeq.Add(1)
-	m.mu.Lock()
-	delete(m.hosted, h.id)
-	m.mu.Unlock()
-	for id := range x.stamps {
-		m.o.Hub.Delete("session:" + id)
-		m.o.Hub.Delete("context:" + id)
-	}
+	h.retireLocked()
 	for _, p := range staged {
 		err = errors.Join(err, os.RemoveAll(p))
 	}
