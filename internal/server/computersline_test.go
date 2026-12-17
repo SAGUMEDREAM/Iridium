@@ -96,7 +96,19 @@ func TestComputersIncludesLinkHosts(t *testing.T) {
 
 	// With Bash grant on the Link, relayFacts.Computers injects host@<node> with OS and localPlaces lists it.
 	waitUntil("link OS and Bash grant", func() bool {
-		return client.s.receivedLinkOS(node) == hostOS
+		if client.s.receivedLinkOS(node) != hostOS {
+			return false
+		}
+		_, cs, ok := relayFacts{client.s}.Computers("s1", me)
+		if !ok {
+			return false
+		}
+		for _, c := range cs {
+			if c.Name == wantHost && c.Link && c.OS == hostOS && !c.FilesOnly && !c.Offline {
+				return true
+			}
+		}
+		return false
 	})
 	who, cs, ok := relayFacts{client.s}.Computers("s1", me)
 	if !ok {
