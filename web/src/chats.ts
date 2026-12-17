@@ -483,17 +483,42 @@ export function nodeStateAhead(id: string, again = false): Promise<boolean> {
   const key = `session:${id}`;
   const was = nodeAsking.get(id);
   if (was) return was;
+  const before = getCarried(key);
   if (!again && fresh(nodeCame.get(id) ?? 0)) return Promise.resolve(!!getCarried(key));
   const p = api
     .session(id, { priority: "low" } as RequestInit)
     .then(
-      (st) => (nodeCame.set(id, Date.now()), setCarried(key, st), true),
+      (st) => {
+        // A permission change can have arrived while this read was in flight.
+        if (getCarried(key) === before) {
+          nodeCame.set(id, Date.now());
+          setCarried(key, st);
+        }
+        return !!getCarried(key);
+      },
       () => !!getCarried(key),
     )
     .finally(() => nodeAsking.delete(id));
   nodeAsking.set(id, p);
   return p;
 }
+/** Shared channels fetch the agent on demand. A quiet turn may send no more
+ *  messages, so show the confirmed removal even without a new state event. */
+export async function revokeTurnPermission(id: string) {
+  const key = `session:${id}`;
+  const before = getCarried<SessionState>(key);
+  const { turnHolders, turnRevoked } = await api.revokeTurnPermission(id);
+  if (!isFar(id) || !before) return;
+  // Keep the proxied avatars. If another update intervened or a holder joined,
+  // get the current snapshot from that node instead of overwriting it.
+  const remaining = before.turnHolders?.filter((h) => turnHolders.some((next) => next.who === h.who && next.role === h.role)) ?? [];
+  if (getCarried(key) !== before || remaining.length !== turnHolders.length) {
+    await nodeStateAhead(id, true);
+    return;
+  }
+  setCarried(key, { ...before, turnHolders: remaining, turnRevoked });
+}
+
 /** A node's agent said something (its words, its work): its state asked again a moment after,
  *  once for all it says meanwhile, so that its lamp goes out as its turn ends. */
 const nodeSoon = new Map<string, ReturnType<typeof setTimeout>>();

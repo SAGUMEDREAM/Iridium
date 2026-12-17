@@ -14,6 +14,7 @@ import { Menu } from "@base-ui/react/menu";
 import { Bot, ChevronRight, ListChecks, LocateFixed, Square, SquareDashed, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "../../api/client";
+import { revokeTurnPermission } from "../../chats";
 import type { Bind, ChannelMembers, Me, Session, SessionState, Status, TurnHolder } from "../../api/types.gen";
 import { useMe } from "../../data";
 import { useHues } from "../../hues";
@@ -421,7 +422,7 @@ function Group({
   const revoke = async () => {
     setRevoking(true);
     try {
-      await api.revokeTurnPermission(rec);
+      await revokeTurnPermission(rec);
     } catch (e) {
       toast(t("bar.revokePerm"), { error: true, description: errText(e) });
     } finally {

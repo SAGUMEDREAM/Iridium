@@ -26,6 +26,7 @@ import { Assistant } from "../src/chat/said";
 import { fromSatori } from "../src/chat/refs";
 import { t } from "../src/i18n";
 import { setCarried } from "../src/store";
+import { nodeStateAhead } from "../src/chats";
 import { appsAt, agentsAt } from "../src/data";
 import { appPrefixAt } from "../src/who";
 
@@ -66,7 +67,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   for (const r of roots.splice(0)) await act(async () => r.unmount());
-  for (const k of ["session:otae/k1", "session:otae/r1", "session:k1"]) setCarried(k, undefined);
+  for (const k of ["binds", "session:otae/k1", "session:otae/r1", "session:k1"]) setCarried(k, undefined);
   unlendWork(FAR);
   client.clear();
   vi.restoreAllMocks();
@@ -145,6 +146,45 @@ describe("the work key of a node's channel", () => {
     return <WorkKey id={FAR} />;
   }
   const key = () => document.querySelector<HTMLButtonElement>(`button[aria-label^="${t("bar.label")}"]`);
+
+  test("a bound login can withdraw only from its own remote turn, even with names and session ids repeated", async () => {
+    const pair = { here: ME.id, there: "otae/pair" };
+    const mine = { who: pair.there, name: ME.name, role: "member", initiator: true };
+    const other = { ...mine, who: "otae/other" };
+    const run = (id: string) => ({ ...state(id, "running"), node: "otae" });
+    setCarried("session:k1", { ...state("k1", "running"), turnHolders: [{ ...mine, who: ME.id }] });
+    setCarried("session:otae/k1", { ...run("otae/k1"), turnHolders: [mine] });
+    setCarried("session:otae/r1", { ...run("otae/r1"), turnHolders: [other] });
+    setCarried("binds", { binds: [{ ...pair, state: "sent" }] });
+    const revoke = vi.spyOn(api, "revokeTurnPermission").mockResolvedValue({ ok: true, changed: true, turnHolders: [], turnRevoked: true });
+    let finishRead!: (value: SessionState) => void;
+    vi.spyOn(api, "session").mockReturnValueOnce(new Promise<SessionState>((resolve) => { finishRead = resolve; }));
+    const buttons = () => document.querySelectorAll<HTMLButtonElement>(`button[aria-label="${t("bar.revokePerm")}"]`);
+    await draw(
+      <Tooltip.Provider>
+        <Page />
+      </Tooltip.Provider>,
+    );
+    await act(async () => key()!.click());
+    expect(buttons()).toHaveLength(0);
+    await act(async () => setCarried("binds", { binds: [{ ...pair, state: "bound" }] }));
+    expect(buttons()).toHaveLength(1);
+    const pending = nodeStateAhead("otae/k1", true);
+    await act(async () => buttons()[0]!.click());
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("otae/k1");
+    // Shared-channel state is fetched on demand. The agent may stay silent after the response.
+    expect(buttons()).toHaveLength(0);
+    // An older prefetched response must not restore the button.
+    await act(async () => {
+      finishRead({ ...run("otae/k1"), turnHolders: [mine] });
+      await pending;
+    });
+    expect(buttons()).toHaveLength(0);
+    await act(async () => setCarried("session:otae/r1", { ...run("otae/r1"), turnHolders: [other, { ...mine, who: ME.id, initiator: false }] }));
+    expect(buttons()).toHaveLength(1);
+    await act(async () => buttons()[0]!.click());
+    expect(revoke).toHaveBeenLastCalledWith("otae/r1");
+  });
 
   test("its agent at work by its state carried as otae's (session:otae/k1): the key, its count", async () => {
     setCarried("session:otae/k1", { ...state("otae/k1", "running"), node: "otae" } as SessionState);

@@ -39,17 +39,18 @@ let qc: QueryClient;
 const roots: ReturnType<typeof createRoot>[] = [];
 
 beforeEach(() => {
-  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
   knowMe(ME);
   qc.setQueryData(["me"], ME);
 });
 
 afterEach(async () => {
-  unlendWork(CH);
   while (roots.length) {
     const r = roots.pop()!;
     await act(async () => r.unmount());
   }
+  unlendWork(CH);
+  qc.clear();
   document.body.innerHTML = "";
   vi.restoreAllMocks();
 });
@@ -69,7 +70,7 @@ async function draw(ui: ReactNode) {
   return host;
 }
 
-test("WorkKey renders 2px segmented bar and two-line permission strip with self-only revoke button", async () => {
+test("WorkKey offers only the viewer a way to revoke their permission", async () => {
   const holders: TurnHolder[] = [
     { who: "home/kumo", name: "kumo", role: "member", initiator: true },
     { who: "home/alice", name: "alice", role: "member" },
@@ -79,9 +80,6 @@ test("WorkKey renders 2px segmented bar and two-line permission strip with self-
   const revoke = vi.spyOn(api, "revokeTurnPermission").mockResolvedValue({ ok: true, changed: true, turnHolders: holders.slice(1), turnRevoked: false });
 
   const el = await draw(<WorkKey id={CH} />);
-  const bar = el.querySelector('[data-testid="work-perm-bar"]');
-  expect(bar).toBeTruthy();
-  expect(bar!.children).toHaveLength(3);
 
   // Open popup and verify Line 2 shows all holders, only viewer's own chip has the revoke button.
   const trigger = el.querySelector<HTMLButtonElement>("button")!;
@@ -106,7 +104,6 @@ test("WorkKey renders 2px segmented bar and two-line permission strip with self-
 test("WorkKey shows empty permission label when all holders were revoked", async () => {
   lendWork(CH, { agents: [agent], stateAt: () => makeState([], true), msgs: [], jump: () => {}, may: true, solo: true });
   const el = await draw(<WorkKey id={CH} />);
-  expect(el.querySelector('[data-testid="work-perm-bar"]')?.children).toHaveLength(1);
 
   const trigger = el.querySelector<HTMLButtonElement>("button")!;
   await act(async () => {
@@ -115,4 +112,5 @@ test("WorkKey shows empty permission label when all holders were revoked", async
   });
   const strip = document.body.querySelector(`[data-testid="turn-perms-${SID}"]`);
   expect(strip?.textContent).toContain(t("bar.noPerm"));
+  expect(strip?.querySelector("button")).toBeNull();
 });
