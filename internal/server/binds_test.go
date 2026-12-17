@@ -215,7 +215,7 @@ func TestBindGrants(t *testing.T) {
 	if got := a.s.linkGrant(l, gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: "x"}, true); !got.Bash || !got.Admin {
 		t.Fatalf("bound to the Master: %+v", got)
 	}
-	if got := a.s.linkGrant(l, remote, true); !got.Admin || got.Bash {
+	if got := a.s.linkGrant(l, remote, true); !got.Admin || !got.Bash {
 		t.Fatalf("h's own row: %+v", got)
 	}
 	// The Master's computer here is its pair's too (a turn there uses it as here).

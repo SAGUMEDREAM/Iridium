@@ -115,7 +115,9 @@ func TestAdminRemoval(t *testing.T) {
 	if code := l.asLogin(l.s.webToken, bash, "DELETE", "/v1/internal/machines/host/access/"+url.PathEscape(l.s.personID(master)), nil, nil); code != 403 {
 		t.Fatalf("Admin[Bash] revokes the Master's grant: %d, want 403", code)
 	}
-	remove(bash, second, 200)
+	// Admin peers cannot remove each other; only Master can remove an Admin.
+	remove(bash, second, 403)
+	remove(master, second, 200)
 	remove(master, bash, 200)
 }
 

@@ -195,10 +195,16 @@ func TestManagedAppRoles(t *testing.T) {
 			t.Fatalf("ordinary admin granting app role: status %d, want %d", code, want)
 		}
 	}
+	// Non-Master Admin can grant User, not Admin/Bash; Master (socket) grants Admin.
 	put(api.MachineGrant{Bash: true}, 403)
-	put(api.MachineGrant{Admin: true}, 200)
-	if me := get(app.Token, "member", 200); !me.Admin || me.Bash || me.Master {
-		t.Fatal("approved login did not get its assigned role")
+	put(api.MachineGrant{Admin: true}, 403)
+	put(api.MachineGrant{All: true}, 200)
+	if me := get(app.Token, "member", 200); !me.All || me.Admin || me.Bash || me.Master {
+		t.Fatal("approved login did not get its assigned User role")
+	}
+	l.want(200, "socket", "PUT", role, api.MachineGrant{Admin: true}, nil)
+	if me := get(app.Token, "member", 200); !me.Admin || !me.Bash || me.Master {
+		t.Fatal("approved login did not get its merged Admin role")
 	}
 	target := grantPath(store.Host, l.s.personID(l.addGuest("target")))
 	appCannotEditRoster := func() {

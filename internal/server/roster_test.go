@@ -46,9 +46,10 @@ func TestHostRoster(t *testing.T) {
 	call(master, "PUT", grant(other), api.MachineGrant{Guilds: []int64{second + 100}}, nil, 400)
 	call(admin, "PUT", grant(other), api.MachineGrant{}, nil, 403)
 	call(master, "PUT", grant(admin), api.MachineGrant{Admin: true}, nil, 200)
-	call(admin, "PUT", grant(other), api.MachineGrant{Admin: true}, nil, 200)
+	// Non-Master Admin cannot grant Admin/Bash; only Master can.
+	call(admin, "PUT", grant(other), api.MachineGrant{Admin: true}, nil, 403)
 	call(admin, "PUT", grant(other), api.MachineGrant{Bash: true}, nil, 403)
-	// Under the 5-tier model, admin covers all groups (All) and may grant user or any guild.
+	// Admin covers all non-hidden groups and may grant User or specific guilds.
 	call(admin, "PUT", grant(other), api.MachineGrant{All: true}, nil, 200)
 	call(admin, "PUT", grant(other), api.MachineGrant{Guilds: []int64{second}}, nil, 200)
 	call(admin, "DELETE", grant(other), nil, nil, 200)
@@ -89,8 +90,10 @@ func TestHostRoster(t *testing.T) {
 	call(admin, "PUT", grant(member), api.MachineGrant{All: true}, nil, 403)
 	call(admin, "DELETE", grant(member), nil, nil, 403)
 	call(member, "PUT", grant(master), api.MachineGrant{All: true}, nil, 403)
-	call(member, "PUT", grant(other), api.MachineGrant{Bash: true}, nil, 200)
-	call(other, "DELETE", grant(member), nil, nil, 200)
+	call(member, "PUT", grant(other), api.MachineGrant{Bash: true}, nil, 403)
+	call(master, "PUT", grant(other), api.MachineGrant{Admin: true}, nil, 200)
+	call(other, "DELETE", grant(member), nil, nil, 403)
+	call(master, "DELETE", grant(member), nil, nil, 200)
 	call(member, "GET", prefix+"access", nil, nil, 403)
 	l.want(200, "socket", "PUT", prefix+"master", api.SetMaster{Who: id(admin)}, nil)
 	call(admin, "GET", prefix+"access", nil, &list, 200)
@@ -266,13 +269,15 @@ func TestInviteGrantCeiling(t *testing.T) {
 			t.Fatalf("invite by %s: %d, want %d", login, code, want)
 		}
 	}
-	issue(d, api.NewInvite{Admin: true}, 200)
+	// Non-Master Admin cannot invite as Admin; can invite as User.
+	issue(d, api.NewInvite{Admin: true}, 403)
+	issue(d, api.NewInvite{All: true}, 200)
 	issue(m, api.NewInvite{Bash: true, Guilds: []int64{1}}, 400)
 	issue(m, api.NewInvite{Name: "alice", Admin: true}, 200)
 	b := enter(l, invite.URL)
 	var me api.Me
-	if code := b.do("GET", "/v1/internal/me", nil, &me); code != 200 || !me.Admin || me.Bash || me.Master {
-		t.Fatalf("admin-only invite: %d admin=%v bash=%v master=%v", code, me.Admin, me.Bash, me.Master)
+	if code := b.do("GET", "/v1/internal/me", nil, &me); code != 200 || !me.Admin || !me.Bash || me.Master {
+		t.Fatalf("admin invite: %d admin=%v bash=%v master=%v", code, me.Admin, me.Bash, me.Master)
 	}
 	issue(me.Login, api.NewInvite{Bash: true}, 403)
 	pending := l.s.asks.add(api.NeedInvite, "delegation", "agent", "")

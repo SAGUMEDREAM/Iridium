@@ -537,6 +537,8 @@ func TestPublicChangedFrom(t *testing.T) {
 	kumo := enter(l, inv.URL)
 	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "boss", Admin: true}, &inv)
 	boss := enter(l, inv.URL)
+	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "guest", All: true}, &inv)
+	guest := enter(l, inv.URL)
 	var me api.Me
 	if kumo.do("GET", "/v1/internal/me", nil, &me); !me.ViaPublic {
 		t.Fatalf("by the public address, not said: %+v", me)
@@ -544,8 +546,11 @@ func TestPublicChangedFrom(t *testing.T) {
 	if code := kumo.do("GET", "/v1/internal/public", nil, nil); code != 200 {
 		t.Fatalf("looked at by an Admin[Bash]: %d", code)
 	}
-	if code := boss.do("GET", "/v1/internal/public", nil, nil); code != 403 {
+	if code := boss.do("GET", "/v1/internal/public", nil, nil); code != 200 {
 		t.Fatalf("looked at by an Admin: %d", code)
+	}
+	if code := guest.do("GET", "/v1/internal/public", nil, nil); code != 403 {
+		t.Fatalf("looked at by a User: %d", code)
 	}
 	// Past the guard: no flow here (409).
 	if code := kumo.do("POST", "/v1/internal/public/flow/retry", nil, nil); code != 409 {

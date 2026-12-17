@@ -483,7 +483,7 @@ func TestApproverGrantChanges(t *testing.T) {
 	if code := asWeb(l, login, "GET", "/v1/internal/approvals", nil, &picked); code != 200 || len(picked.Pending) != 1 {
 		t.Fatalf("reviewer: %d, %d asks", code, len(picked.Pending))
 	}
-	if err := l.s.setHostAccess(login, store.Access{Admin: true, All: true}); err != nil {
+	if err := l.s.setHostAccess(login, store.Access{All: true}); err != nil {
 		t.Fatal(err)
 	}
 	l.want(422, "web", "PATCH", path, approval, nil)

@@ -50,13 +50,14 @@ func TestAccessRoles(t *testing.T) {
 		get(k, "usage", &usage)
 		for _, who := range []byte("DS") {
 			seen := slices.ContainsFunc(usage.Rows, func(u api.UsageRow) bool { return u.Terminal == id(who) })
-			if seen != (k == 'S' || k == who) {
+			// Admin[Bash] is merged into Admin, so D and S both see all host usage and managed agents.
+			if !seen {
 				t.Errorf("usage by %c: %c visible=%v", k, who, seen)
 			}
 		}
 		var agents []api.ManagedAgent
 		get(k, "agents/managed", &agents)
-		if !slices.ContainsFunc(agents, func(a api.ManagedAgent) bool { return a.ID == mine }) || slices.ContainsFunc(agents, func(a api.ManagedAgent) bool { return a.ID == w.helperB }) != (k == 'S') {
+		if !slices.ContainsFunc(agents, func(a api.ManagedAgent) bool { return a.ID == mine }) || !slices.ContainsFunc(agents, func(a api.ManagedAgent) bool { return a.ID == w.helperB }) {
 			t.Errorf("managed scope by %c", k)
 		}
 	}
@@ -65,9 +66,9 @@ func TestAccessRoles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []byte("DS") {
+	for _, k := range []byte("DSG") {
 		code, _ := w.do(k, "POST", "/v1/internal/agents/archive", archive, "")
-		if k == 'D' && code != 403 || k == 'S' && code != 200 {
+		if k == 'G' && code != 403 || k != 'G' && code != 200 {
 			t.Errorf("archive another's agent by %c: %d", k, code)
 		}
 	}
@@ -76,7 +77,7 @@ func TestAccessRoles(t *testing.T) {
 		yes, no []byte
 	}{
 		{api.NeedInvite, []byte{'D', 'S'}, []byte{'G'}}, {api.NeedAppJoin, []byte{'D', 'S'}, []byte{'G'}}, {api.NeedLoginJoin, []byte{'D', 'S'}, []byte{'G'}},
-		{api.NeedSecretSet, []byte{'S'}, []byte{'D'}}, {api.NeedSecretUse, []byte{'S'}, []byte{'D'}}, {api.NeedAppMake, []byte{'S'}, []byte{'D'}}, {api.NeedAppToken, []byte{'S'}, []byte{'D'}}, {api.NeedComputerJoin, []byte{'S'}, []byte{'D'}}, {api.NeedComputerLeave, []byte{'S'}, []byte{'D'}},
+		{api.NeedSecretSet, []byte{'D', 'S'}, []byte{'G'}}, {api.NeedSecretUse, []byte{'D', 'S'}, []byte{'G'}}, {api.NeedAppMake, []byte{'D', 'S'}, []byte{'G'}}, {api.NeedAppToken, []byte{'D', 'S'}, []byte{'G'}}, {api.NeedComputerJoin, []byte{'D', 'S'}, []byte{'G'}}, {api.NeedComputerLeave, []byte{'D', 'S'}, []byte{'G'}},
 	} {
 		req := api.Need{Kind: tc.kind, Name: "test", Asker: "tester"}
 		if tc.kind == api.NeedSecretUse {

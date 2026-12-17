@@ -144,7 +144,7 @@ func (s *Server) renewAppLocked(c caller, id string) (gate.EndpointInfo, string,
 }
 
 func (s *Server) mayChangePrivilegedApp(c caller, app string) bool {
-	if s.adminBash(c) {
+	if s.isMasterCaller(c) {
 		return true
 	}
 	list, err := s.st.AccessList(store.Host)
@@ -153,7 +153,7 @@ func (s *Server) mayChangePrivilegedApp(c caller, app string) bool {
 	}
 	prefix := s.self + "/" + app + "/"
 	for who, grant := range list.Users {
-		if grant.Bash && strings.HasPrefix(who, prefix) {
+		if (grant.Admin || grant.Bash) && strings.HasPrefix(who, prefix) {
 			return false
 		}
 	}

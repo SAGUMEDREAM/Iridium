@@ -16,8 +16,7 @@ func TestNeedsAsks(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	now := time.Now()
-	// u1 an admin without bash, u2 a login of an app (limited as a guest), u3 a login of this node
-	// not a guest.
+	// u1 a User (no host access), u2 a login of an app (limited as a guest), u3 an Admin.
 	bot := l.newApp("bot")
 	l.s.st.AddLogin(bot.App.ID, "u", "u", 20, now)
 	if ok, err := l.s.st.ApproveLogin(bot.App.ID, "u", now); !ok || err != nil {
@@ -29,7 +28,7 @@ func TestNeedsAsks(t *testing.T) {
 	if err := l.s.setHostAccess(u3.Login, store.Access{Bash: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.setHostAccess(u1.Login, store.Access{Admin: true}); err != nil {
+	if err := l.s.setHostAccess(u1.Login, store.Access{All: true}); err != nil {
 		t.Fatal(err)
 	}
 

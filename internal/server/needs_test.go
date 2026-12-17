@@ -131,6 +131,11 @@ func TestApprovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.s.joined(webapp.Joined{Endpoint: guest, Perms: []byte(`{"bash":true}`)})
+	user, err := l.s.gate().CreateWebLogin("user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.s.joined(webapp.Joined{Endpoint: user, Perms: []byte(`{"all":true}`)})
 	web := func(id string) caller { return caller{Identity: l.s.webWho(id, id)} }
 	for name, c := range map[string]struct {
 		c    caller
@@ -142,7 +147,8 @@ func TestApprovers(t *testing.T) {
 		"agent in web": {caller{Identity: web(owner).Identity, socket: true, agent: true, session: "s"}, false},
 		"owner":        {web(owner), true},
 		"kept":         {web(kept.ID), false},
-		"bash only":    {web(guest.ID), false},
+		"bash merged":  {web(guest.ID), true},
+		"user only":    {web(user.ID), false},
 		"app":          {caller{Identity: gate.Identity{App: "app0000000000000", Name: "bot"}}, false},
 	} {
 		if got := l.s.panel(c.c); got != c.want {

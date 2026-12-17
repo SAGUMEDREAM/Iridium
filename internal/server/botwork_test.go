@@ -229,9 +229,9 @@ func TestBotWorkGrantor(t *testing.T) {
 	token, bot := workBot(t, l)
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
 	user := l.addGuest("operator")
-	set := func(bash bool) {
+	set := func(admin bool) {
 		t.Helper()
-		if err := l.s.setHostAccess(user, store.Access{All: true, Admin: true, Bash: bash}); err != nil {
+		if err := l.s.setHostAccess(user, store.Access{All: true, Admin: admin, Bash: admin}); err != nil {
 			t.Fatal(err)
 		}
 	}
