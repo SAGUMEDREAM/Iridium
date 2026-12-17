@@ -50,7 +50,7 @@ import { ToastList, toasts } from "./toast";
 import { buildTree, flat, flatRecent, guestTree, FOLD_STEP, scratchKeys, withNodes } from "./tree";
 import { sidebarMode } from "./sidebarmode";
 import { useFavorites } from "./favorites";
-import { NewChannelPick, usePickableGroups } from "./newchannel";
+import { usePickableGroups } from "./newchannel";
 import { useNodeRows } from "./noderows";
 import { usePlaces } from "./reorder";
 import { SESSION_DROP } from "./chat/refs";
@@ -521,8 +521,6 @@ export function App() {
     }
   }, []);
   const pickable = usePickableGroups(tree);
-  const [newChannelOpen, setNewChannelOpen] = useState(false);
-  const onNewChannel = useCallback(() => setNewChannelOpen(true), []);
   const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [newGroupRound, setNewGroupRound] = useState(0);
   const onNewGroup = useCallback(() => {
@@ -535,8 +533,8 @@ export function App() {
   const dockExtras: DockExtras | undefined = phone
     ? {
         inbox: <InboxKey dock selected={open ?? ""} onSelect={onSelect} onConfirm={onConfirm} chatCode={chatCode} active={inboxActive} onToggleSheet={onInboxSheet} />,
-        newChannelOpen,
-        onNewChannel: pickable.count > 0 ? onNewChannel : undefined,
+        pickable: pickable.count > 0 ? pickable : undefined,
+        onPickedChannel: (id) => openChat(id),
         newGroupOpen,
         onNewGroup: full ? onNewGroup : undefined,
         onNewGroupAhead: full ? () => void GroupEdit.load().catch(() => {}) : undefined,
@@ -680,21 +678,6 @@ export function App() {
       onClose={closeSettings}
     />
   );
-  const newChannelWindow = phone && pickable.count > 0 && (
-    <Dialog.Root open={newChannelOpen} onOpenChange={setNewChannelOpen}>
-      <FileWindow className="@container">
-        <NewChannelPick
-          groups={pickable}
-          mobile
-          done={() => setNewChannelOpen(false)}
-          opened={(id) => {
-            setNewChannelOpen(false);
-            openChat(id);
-          }}
-        />
-      </FileWindow>
-    </Dialog.Root>
-  );
   const newGroupWindow = phone && full && (
     <Dialog.Root open={newGroupOpen} onOpenChange={(o) => { if (!o && filesOpen) return; setNewGroupOpen(o); }}>
       <FileWindow className="@container">
@@ -791,7 +774,6 @@ export function App() {
         {filesWindow}
         {usageWindow}
         {settingsWindow}
-        {newChannelWindow}
         {newGroupWindow}
         <MobileCapsule
           under={under}

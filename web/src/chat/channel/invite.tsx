@@ -12,7 +12,7 @@ import { Tall } from "../../create";
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
-import { Folder, LoaderCircle, Mail, Plus } from "lucide-react";
+import { Folder, Layers, LoaderCircle, Mail, Plus } from "lucide-react";
 import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, App, ChannelMembers, Login, NewMember, Role, Trigger } from "../../api/types.gen";
@@ -26,7 +26,7 @@ import { useList, useSession } from "../../store";
 import { errText, toast } from "../../toast";
 import { agentName, Avatar, cn, Logo, MenuPortal, tilde, useLongPress, MENU_ITEM } from "../../ui";
 import { joining } from "./joining";
-import { addingAt, pressAdd, setInviteDir, setReopenTab, takeReopenTab, useInviteDir } from "./adding";
+import { addingAt, pressAdd, pressHand, setInviteDir, setReopenTab, takeReopenTab, useInviteDir } from "./adding";
 import { nodeArg } from "../../places";
 import { farNode, isFar, nodeIn } from "../../node";
 import { isAgent } from "../../who";
@@ -37,12 +37,12 @@ import { Deeper, POPUP, usePages } from "./pages";
 import { choicesQ, draftDefault, draftEffort, draftName, HERE, notePickedModel, pickedEffort, intendChoices, useRememberedModel, type At } from "../choices";
 import { ahead } from "../../prefetch";
 import { PagedRow } from "../../pagedrow";
-import { CARD_POP, ProfileCard } from "./profilecard";
+import { ProfileCard } from "./profilecard";
 import { DraftModels, type Draft } from "./pick";
 import { ahead as figAhead } from "../../splash/engine";
 import { panelGone, point, unpoint, type Fig } from "../../splash/figure";
 import { dropPicks } from "./picks";
-import { GenericFolders, genericHeld } from "./generics";
+import { CardPickTrigger, CardPickView, genericHeld } from "./generics";
 
 /** A row pointed at or come to by the keys: the splash draws what it would add (splash/). */
 const pointing = (f: Fig) => ({ onPointerEnter: () => point(f), onFocus: () => point(f) });
@@ -176,6 +176,7 @@ export function AddAgents({ id, wake, setWake, done, tabs = [] }: { id: string; 
   const all = useRoles(farNode(id));
   const roles = all.filter((r) => !isDecor(r) && r.agent);
   const shown = roles;
+  const decors = all.filter(isDecor);
   const generics = all.filter((r) => isDecor(r) || !r.agent);
   const pool = usePoolFor(farNode(id), isFar(id), generics);
   const { busy, add: rawAdd } = useAdd(id, wake, done);
@@ -188,31 +189,51 @@ export function AddAgents({ id, wake, setWake, done, tabs = [] }: { id: string; 
   const intend = () => intendChoices(qc, kinds, own ? HERE : { channel: id });
   // A channel whose folder is at another computer: one added runs at Iridium's, its scratch folder.
   const to = m && own ? m : undefined;
+  const openHand = () => {
+    done?.();
+    pressHand(id);
+  };
+  const handKey = (
+    <button
+      type="button"
+      data-open-hand=""
+      aria-label={t("hand.open")}
+      title={t("hand.open")}
+      onClick={openHand}
+      className={cn(CHIP, "px-2")}
+    >
+      <Layers size={14} aria-hidden />
+      <span className="text-xs">{t("hand.open")}</span>
+    </button>
+  );
   // The panel gone: the splash is the channel's own again. The templates' faces asked for as it
   // is drawn: one pointed at is there to be drawn.
   useEffect(() => () => panelGone(), []);
   useEffect(() => roles.forEach((r) => r.avatar && figAhead({ key: r.id, src: r.avatar })), [roles]);
   return (
     <>
-      {tabs.length > 0 && (
+      {tabs.length > 0 ? (
         // As wide as the menu is without it: the row pages (PagedRow), it does not widen the menu.
         // Room round the keys for a picked one's hairline and shadow, which a scroller clips (kumo,
         // 2026-11-30): padded, and as much taken back outside.
-        <PagedRow className="-mx-1 -mt-1 w-0 min-w-[calc(100%+0.5rem)]" row="gap-1 px-1 pt-1 pb-2" picked={picked} labels={{ back: t("row.back"), on: t("row.on") }}>
-          {host && (
-            <button type="button" aria-pressed={!tab} onClick={() => setPicked("")} className={CHIP} {...ahead(intend)}>
-              <MachineFace m={host} size={14} />
-              <span className="max-w-32 truncate">{t("term.local")}</span>
-            </button>
-          )}
-          {tabs.map((x) => (
-            <button key={x.id} type="button" aria-pressed={tab?.id === x.id} onClick={() => setPicked(x.id)} className={CHIP}>
-              {x.face}
-              <span className="max-w-32 truncate">{x.name}</span>
-            </button>
-          ))}
-        </PagedRow>
-      )}
+        <div className="flex items-start gap-1">
+          <PagedRow className="-ml-1 -mt-1 min-w-0 flex-1" row="gap-1 px-1 pt-1 pb-2" picked={picked} labels={{ back: t("row.back"), on: t("row.on") }}>
+            {host && (
+              <button type="button" aria-pressed={!tab} onClick={() => setPicked("")} className={CHIP} {...ahead(intend)}>
+                <MachineFace m={host} size={14} />
+                <span className="max-w-32 truncate">{t("term.local")}</span>
+              </button>
+            )}
+            {tabs.map((x) => (
+              <button key={x.id} type="button" aria-pressed={tab?.id === x.id} onClick={() => setPicked(x.id)} className={CHIP}>
+                {x.face}
+                <span className="max-w-32 truncate">{x.name}</span>
+              </button>
+            ))}
+          </PagedRow>
+          <span className="shrink-0 pt-0">{handKey}</span>
+        </div>
+      ) : null}
       {/* The tab picked: its own rows, or Iridium's roles with the kinds right under them. The panel as tall as what it shows,
           gliding as another tab is picked (kumo, 2026-12-03: it may change; three faces, then a
           gap, then the kinds). Its clip a little wider than its rows: a raised row's shadow at
@@ -224,7 +245,12 @@ export function AddAgents({ id, wake, setWake, done, tabs = [] }: { id: string; 
           </div>
         ) : (
           <div className="flex min-w-0 flex-col">
-            <AgentLocationRow channel={id} done={done} />
+            <div className="flex items-center gap-1">
+              <div className="min-w-0 flex-1">
+                <AgentLocationRow channel={id} done={done} />
+              </div>
+              {tabs.length === 0 && <span className="shrink-0 pr-1">{handKey}</span>}
+            </div>
             {shown.map((r, i) => (
               <RoleRow
                 key={r.id}
@@ -233,7 +259,9 @@ export function AddAgents({ id, wake, setWake, done, tabs = [] }: { id: string; 
                 i={i}
                 off={off || !kinds.includes(r.agent)}
                 busy={busy === `role:${r.id}`}
-                add={(effort) => void add(r.agent, "", "", "", roleStart(r, { effort }), to, "", r.name)}
+                decors={decors}
+                held={(g) => genericHeld(g, pool)}
+                add={(as, who) => void add(r.agent, "", "", "", as, to, "", who ?? r.name)}
                 {...waking}
               />
             ))}
@@ -248,18 +276,36 @@ export function AddAgents({ id, wake, setWake, done, tabs = [] }: { id: string; 
   );
 }
 
-/** One template's row: its face and name alone (kumo, 2026-11-25: a template, no model to pick
- *  as it is added; its model and effort are changed on the member afterwards). Pressed, it adds
- *  one as the role; pointed at, its card beside it (RolePreview), 添加 there too. In the phone's
- *  layout (Paged): pressed, its card is the panel's next page, added from there. */
-function RoleRow({ role, at, i, off, busy, add, wake, setWake }: { role: Role; at: At; i: number; off: boolean; busy: boolean; add: (effort: string) => void } & Waking) {
+/** One template's row: its face and name alone. Pressed on desktop (when submenu already open),
+ *  adds with its defaults; pointed at on desktop or pressed on mobile (Paged), opens RoleConfirm
+ *  where model, thinking effort, preset, attach, and optional decoration card can be adjusted
+ *  before confirming 添加 (kumo #157, #170). */
+function RoleRow({
+  role,
+  at,
+  i,
+  off,
+  busy,
+  decors = [],
+  held: dHeld = () => false,
+  add,
+  wake,
+  setWake,
+}: {
+  role: Role;
+  at: At;
+  i: number;
+  off: boolean;
+  busy: boolean;
+  decors?: readonly Role[];
+  held?: (r: Role) => boolean;
+  add: (as: RoleAs, who?: string) => void;
+} & Waking) {
   const pages = usePages();
   const held = useHeld();
   const asked = useQuery(choicesQ(role.agent, at)).data;
-  // The role's own level, else the one last picked for its model.
   const effort = draftEffort(asked, role.model ?? "", role.effort || pickedEffort(asked, role.model ?? ""));
-  const shown = effort ? picked(role, { effort }) : role;
-  const addRole = () => add(effort);
+  const addDefault = () => add(roleStart(role, { effort }), role.name);
   const style = { "--i": i } as CSSProperties;
   const cls = cn(ITEM, "data-disabled:opacity-40");
   const of: Fig = { key: `role:${role.id}:${role.avatar ?? ""}`, src: role.avatar || undefined, agent: role.agent };
@@ -273,26 +319,135 @@ function RoleRow({ role, at, i, off, busy, add, wake, setWake }: { role: Role; a
   if (pages)
     return (
       <Deeper row={row} title={roleCalled(role)} i={i} popup="">
-        {/* Its card inside the panel's padding, its corners round as the panel's rows. */}
         <Points fig={of} />
-        <div className="overflow-hidden rounded-md">
-          <RolePreview role={shown} at={at} off={off} busy={busy} add={() => (addRole(), pages.pop())} wake={wake} setWake={setWake} />
-        </div>
+        <RoleConfirm role={role} at={at} decors={decors} held={dHeld} off={off} busy={busy} add={(as, who) => (add(as, who), pages.pop())} wake={wake} setWake={setWake} />
       </Deeper>
     );
   return (
     <Menu.SubmenuRoot open={held.open} onOpenChange={held.set}>
-      <Menu.SubmenuTrigger disabled={off} onClick={held.press(addRole)} style={style} className={cls} {...fig} {...held.keys}>
+      <Menu.SubmenuTrigger disabled={off} onClick={held.press(addDefault)} style={style} className={cls} {...fig} {...held.keys}>
         {row}
       </Menu.SubmenuTrigger>
       <MenuPortal>
         <Menu.Positioner className="z-50" sideOffset={4} collisionPadding={8}>
-          <Menu.Popup className={cn(POPUP, CARD_POP)}>
-            <RolePreview role={shown} at={at} off={off} busy={busy} add={addRole} wake={wake} setWake={setWake} />
+          <Menu.Popup className={cn(POPUP, "flex max-h-[min(calc(560px*var(--s)),var(--available-height))] w-[min(calc(300px*var(--s)),calc(100vw-16px))] flex-col p-1.5")}>
+            <RoleConfirm role={role} at={at} decors={decors} held={dHeld} off={off} busy={busy} add={add} wake={wake} setWake={setWake} />
           </Menu.Popup>
         </Menu.Positioner>
       </MenuPortal>
     </Menu.SubmenuRoot>
+  );
+}
+
+/** Confirmation view for inviting an existing role (kumo #157, #170): top decor card picker button
+ *  (in-box Recommended + Refresh + Folders view), compact role summary, model & thinking effort
+ *  selector (reusing DraftModels), and bottom Wake + Add footer. */
+export function RoleConfirm({
+  role,
+  at,
+  decors = [],
+  held = () => false,
+  off,
+  busy,
+  add,
+  wake,
+  setWake,
+}: {
+  role: Role;
+  at: At;
+  decors?: readonly Role[];
+  held?: (r: Role) => boolean;
+  off: boolean;
+  busy: boolean;
+  add: (as: RoleAs, who?: string) => void;
+} & Waking) {
+  const asked = useQuery(choicesQ(role.agent, at)).data;
+  const [draft, setDraft] = useState<Draft>({});
+  const [decor, setDecor] = useState<Role | undefined>(undefined);
+  const [pickingCard, setPickingCard] = useState(false);
+
+  const activeModel = draft.model !== undefined ? draft.model : (role.model ?? "");
+  const activeEffort = draftEffort(
+    asked,
+    activeModel,
+    draft.effort ?? (draft.model && draft.model !== (role.model ?? "") ? pickedEffort(asked, activeModel) : role.effort || pickedEffort(asked, activeModel)),
+  );
+  const activePreset = draft.preset !== undefined ? draft.preset : (role.preset ?? "");
+  const activeAttach = draft.attach !== undefined ? draft.attach : (role.attach ?? "");
+  const shown = picked(role, { model: activeModel || undefined, effort: activeEffort || undefined, preset: activePreset || undefined, attach: activeAttach || undefined });
+  const faceRole = decor ? { ...role, avatar: decor.avatar || role.avatar, color: decor.color || role.color } : role;
+  const shownTitle = decor?.agentName?.trim() || roleCalled(role);
+
+  if (pickingCard) {
+    return (
+      <CardPickView
+        cards={decors}
+        current={decor}
+        held={held}
+        title={t("invite.pickDecor")}
+        onPick={setDecor}
+        onBack={() => setPickingCard(false)}
+      />
+    );
+  }
+
+  const confirm = () =>
+    add(
+      roleStart(role, {
+        model: draft.model,
+        effort: activeEffort,
+        preset: draft.preset,
+        attach: draft.attach,
+        decor: decor?.id,
+      }),
+      decor?.agentName?.trim() || role.name,
+    );
+
+  return (
+    <div data-role-confirm={role.id} className="flex min-h-0 flex-1 flex-col">
+      <CardPickTrigger
+        cards={decors}
+        current={decor}
+        label={t("invite.pickDecor")}
+        onOpen={() => setPickingCard(true)}
+        onClear={() => setDecor(undefined)}
+      />
+      <div className="flex shrink-0 items-center gap-2.5 px-2 py-1.5">
+        <RoleFace role={faceRole} size={36} />
+        <div className="min-w-0 flex-1">
+          <div dir="auto" className="truncate text-sm font-semibold text-ink">{shownTitle}</div>
+          <div className="truncate text-xs text-ink-3">
+            <RoleLine role={shown} at={at} />
+          </div>
+        </div>
+      </div>
+      {role.persona && (
+        <p className="m-0 line-clamp-2 shrink-0 px-2 pb-1.5 text-xs leading-4 whitespace-pre-wrap text-ink-3 [overflow-wrap:anywhere]">
+          {role.persona}
+        </p>
+      )}
+      {asked?.models.length ? (
+        <div className="flex min-h-0 flex-1 flex-col border-t border-(--edge) pt-1">
+          <DraftModels
+            agent={role.agent}
+            at={at}
+            model={activeModel}
+            preferred={role.model || ""}
+            effort={activeEffort}
+            preset={activePreset}
+            attach={activeAttach}
+            set={(next) =>
+              setDraft((cur) => ({
+                ...cur,
+                ...next,
+                ...(next.model !== undefined && next.effort === undefined ? { effort: undefined } : {}),
+              }))
+            }
+          />
+        </div>
+      ) : null}
+      <AddFoot add={confirm} off={off || busy} wake={wake} setWake={setWake} />
+    </div>
   );
 }
 
@@ -394,8 +549,12 @@ export function FarRows({ id, app, logins, wake, setWake, done }: { id: string; 
   const ch = isFar(id) ? id : undefined;
   const kinds = sharedKinds(app, logins);
   const all = useRoles(app.id, ch);
+  const localDecors = useRoles().filter(isDecor);
   const roles = all.filter((r) => !isDecor(r) && r.agent);
-  const generics = all.filter((r) => isDecor(r) || !r.agent);
+  const remoteExtras = all.filter((r) => isDecor(r) || !r.agent);
+  const seenExtra = new Set(remoteExtras.map((r) => r.id));
+  const generics = [...remoteExtras, ...localDecors.filter((d) => !seenExtra.has(d.id))];
+  const decors = generics.filter(isDecor);
   const pool = usePoolFor(app.id, false, generics);
   const farDir = useInviteDir(id, app.id);
   const { busy, add, addFar: rawAddFar } = useAdd(id, wake, done);
@@ -415,7 +574,9 @@ export function FarRows({ id, app, logins, wake, setWake, done }: { id: string; 
           i={i}
           off={off || !kinds.some((l) => l.id === r.agent)}
           busy={busy === `far:${app.id}/role:${r.id}`}
-          add={(effort) => void addFar(app.id, r.agent, r.name, "", "", "", "", roleStart(r, { effort }))}
+          decors={decors}
+          held={(g) => genericHeld(g, pool)}
+          add={(as, who) => void addFar(app.id, r.agent, who ?? r.name, "", "", "", "", as)}
           wake={wake}
           setWake={setWake}
         />
@@ -465,9 +626,9 @@ export function Kind({ id, k, m, far, i, off, busy, add, generics = [], held: gH
   const q = useQuery({ ...choicesQ(k, at), enabled: !far || !!far.app.far });
   const asked = q.data;
   const shape = kindShape(asked, q.isFetching);
-  // The generic card put on it (GenericChips), sent as its role.
+  // The generic / decor card put on it (CardPickView), sent as its role or decor.
   const [g, setG] = useState<Role>();
-  const putG = (x: Role) => setG((cur) => (cur?.id === x.id ? undefined : x));
+  const [pickingCard, setPickingCard] = useState(false);
   const remember = !far || !!farKind(far.login);
   const pickedModel = useRememberedModel(k, at);
   const preferred = remember ? pickedModel : "";
@@ -547,16 +708,22 @@ export function Kind({ id, k, m, far, i, off, busy, add, generics = [], held: gH
       </Menu.Item>
     );
   return (
-    <Menu.SubmenuRoot open={held.open} onOpenChange={held.set}>
+    <Menu.SubmenuRoot open={held.open} onOpenChange={(o) => (held.set(o), !o && setPickingCard(false))}>
       <Menu.SubmenuTrigger disabled={off} onClick={held.press(plain)} style={style} className={cls} {...fig} {...held.keys}>
         {row}
       </Menu.SubmenuTrigger>
       <MenuPortal>
         <Menu.Positioner className="z-50" sideOffset={4} collisionPadding={8}>
           <Menu.Popup className={cn(POPUP, "flex max-h-[min(calc(560px*var(--s)),var(--available-height))] w-[min(calc(300px*var(--s)),calc(100vw-16px))] flex-col p-1.5")}>
-            <DraftModels agent={k} at={at} model={p.model} preferred={preferred} effort={effort} preset={p.preset} attach={p.attach ?? ""} set={pick} />
-            <GenericRow generics={generics} on={g?.id} held={gHeld} put={putG} />
-            <AddFoot add={plain} off={off} wake={wake} setWake={setWake} />
+            {pickingCard ? (
+              <CardPickView cards={generics} current={g} held={gHeld} title={t("invite.pickCard")} onPick={setG} onBack={() => setPickingCard(false)} />
+            ) : (
+              <>
+                <CardPickTrigger cards={generics} current={g} label={t("invite.pickCard")} onOpen={() => setPickingCard(true)} onClear={() => setG(undefined)} />
+                <DraftModels agent={k} at={at} model={p.model} preferred={preferred} effort={effort} preset={p.preset} attach={p.attach ?? ""} set={pick} />
+                <AddFoot add={plain} off={off} wake={wake} setWake={setWake} />
+              </>
+            )}
           </Menu.Popup>
         </Menu.Positioner>
       </MenuPortal>
@@ -573,11 +740,12 @@ export function kindShape(asked: AgentChoices | undefined, fetching: boolean): "
 }
 
 /** A kind's models as the panel's page (the phone's layout: no menu beside the row): one picked
- *  adds it with that one (add), the effort set first. */
+ *  adds it with that one (add), the effort set first; top button opens in-box card picker. */
 function KindPage({ k, at, preferred = "", add, off, generics = [], held = () => false, wake, setWake }: { k: Agent; at: At; preferred?: string; add: (model: string, effort: string, preset?: string, attach?: string, generic?: Role, picked?: boolean) => void; off: boolean } & Generics & Waking) {
   const asked = useQuery(choicesQ(k, at)).data;
   const [p, setP] = useState<{ model: string } & Draft>({ model: "" });
   const [g, setG] = useState<Role>();
+  const [pickingCard, setPickingCard] = useState(false);
   const { send } = draftDefault(asked, preferred);
   const level = (model: string) => p.effort ?? pickedEffort(asked, model);
   const effort = level(p.model || send);
@@ -588,32 +756,23 @@ function KindPage({ k, at, preferred = "", add, off, generics = [], held = () =>
     }
     setP({ ...p, ...x });
   };
+  if (pickingCard) {
+    return (
+      <CardPickView cards={generics} current={g} held={held} title={t("invite.pickCard")} onPick={setG} onBack={() => setPickingCard(false)} />
+    );
+  }
   return (
     <>
+      <CardPickTrigger cards={generics} current={g} label={t("invite.pickCard")} onOpen={() => setPickingCard(true)} onClear={() => setG(undefined)} />
       <DraftModels agent={k} at={at} model={p.model} preferred={preferred} effort={effort} preset={p.preset} attach={p.attach ?? ""} set={pick} />
-      <GenericRow generics={generics} on={g?.id} held={held} put={(x) => setG((cur) => (cur?.id === x.id ? undefined : x))} />
       <AddFoot add={() => add(p.model, effort, p.preset, p.attach, g)} off={off} wake={wake} setWake={setWake} />
     </>
   );
 }
 
 type Waking = { wake: Wake; setWake: (w: Wake) => void };
-/** The generic role cards a kind's row may put on (GenericChips); held: one whose reserved name is held. */
+/** The generic role cards a kind's row may put on (CardPickView); held: one whose reserved name is held. */
 type Generics = { generics?: readonly Role[]; held?: (g: Role) => boolean };
-
-/** Under a kind's models: the generic role cards by their folders, a chip each (GenericFolders), the one
- *  put on sent as its role with the kind, model and effort; a row that scrolls sideways. */
-function GenericRow({ generics, on, held, put }: { generics: readonly Role[]; on?: string; held: (g: Role) => boolean; put: (g: Role) => void }) {
-  if (!generics.length) return null;
-  return (
-    <>
-      <div role="separator" className="mx-2.5 my-1 shrink-0 border-t border-(--edge)" />
-      <div data-kind-generics="" className="no-bar flex shrink-0 items-center gap-1.5 overflow-x-auto px-1 py-1">
-        <GenericFolders generics={generics} on={on} held={held} put={put} />
-      </div>
-    </>
-  );
-}
 const nextWake = (w: Wake) => WAKES[(WAKES.indexOf(w) + 1) % WAKES.length]!;
 /** "唤醒：仅 @ 时" (kumo, 2026-11-25: a colon after 唤醒). */
 const wakeLabel = (w: Wake) => t("wake.label", { w: t(`wake.${w}`) });

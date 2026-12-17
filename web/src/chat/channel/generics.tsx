@@ -1,13 +1,13 @@
 // The generic role cards (no agent) as chips, put on a kind's row: a kind's model menu in the +
 // panel (invite.tsx Kind), browsed by their folders (GenericFolders; rolefolders.ts).
-import { Check, ChevronLeft, Folder } from "lucide-react";
-import { useState } from "react";
+import { Check, ChevronLeft, ChevronRight, Folder, RefreshCw, Sparkles, X } from "lucide-react";
+import { useMemo, useState } from "react";
 import type { NamePool, Role } from "../../api/types.gen";
 import { t } from "../../i18n";
-import { cardsIn, folderName, parentOf, subfolders } from "../../rolefolders";
-import { roleCalled, RoleFace } from "../../roles";
-import { cn } from "../../ui";
-import { nameHeld } from "./handname";
+import { cardsIn, folderName, folderOf, parentOf, subfolders, within } from "../../rolefolders";
+import { roleCalled, RoleFace, roleTitle } from "../../roles";
+import { cn, MENU_ITEM } from "../../ui";
+import { drawDecorCards, nameHeld } from "./handname";
 
 /** A chip under the hand (HandNameBar, HandDrillBar) and of the generic cards: paper, a hairline
  *  edge, a small shadow; the one picked filled ink, white words, no outline; back the same paper
@@ -88,5 +88,224 @@ export function GenericFolders({ generics, on, held, put }: { generics: readonly
       ))}
       <GenericChips generics={cardsIn(generics, folder)} on={on} held={held} put={put} />
     </>
+  );
+}
+
+const UNGROUPED_FOLDER = "-";
+const CARD_PICK_RECOMMENDED = 6;
+
+/** Top trigger row placed above an invite confirmation/model view (kumo #157, #170): shows the
+ *  applied decor/generic card (with inline clear) or opens the in-box card picker view. */
+export function CardPickTrigger({
+  cards,
+  current,
+  label,
+  onOpen,
+  onClear,
+}: {
+  cards: readonly Role[];
+  current?: Role;
+  label: string;
+  onOpen: () => void;
+  onClear: () => void;
+}) {
+  if (!cards.length) return null;
+  const shownName = current ? current.agentName?.trim() || current.name.trim() || roleTitle(current) : label;
+  return (
+    <div className="mb-1 flex shrink-0 items-center gap-1 border-b border-(--edge) pb-1">
+      <button
+        type="button"
+        data-card-pick-trigger=""
+        onClick={onOpen}
+        className={cn(MENU_ITEM, "min-w-0 flex-1 text-left")}
+      >
+        {current ? <RoleFace role={current} size={18} /> : <Sparkles size={15} className="shrink-0 text-ink-3" aria-hidden />}
+        <span dir="auto" className={cn("min-w-0 flex-1 truncate", current ? "font-medium text-ink" : "text-ink-2")}>
+          {shownName}
+        </span>
+        <ChevronRight size={14} className="shrink-0 text-ink-3" aria-hidden />
+      </button>
+      {current && (
+        <button
+          type="button"
+          data-card-pick-clear=""
+          aria-label={t("hand.clearDecor")}
+          title={t("hand.clearDecor")}
+          onClick={onClear}
+          className="g-press grid size-7 shrink-0 place-items-center rounded-md text-ink-3 outline-none hover:g-picked hover:text-ink pointer-coarse:size-9"
+        >
+          <X size={14} aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** In-box card picker subview for the + invite panel (kumo #157, #170): top "推荐" section with
+ *  a Shuffle/Refresh key using the same drawDecorCards logic as the hand, and bottom "文件夹"
+ *  section for drilling into folders and picking any decor/generic card. */
+export function CardPickView({
+  cards,
+  current,
+  held,
+  title,
+  onPick,
+  onBack,
+}: {
+  cards: readonly Role[];
+  current?: Role;
+  held: (r: Role) => boolean;
+  title: string;
+  onPick: (r: Role | undefined) => void;
+  onBack: () => void;
+}) {
+  const [folder, setFolder] = useState("");
+  const [seed, setSeed] = useState(0);
+  const roots = useMemo(() => subfolders(cards, ""), [cards]);
+  const ungrouped = useMemo(() => cardsIn(cards, ""), [cards]);
+  const draw = useMemo(
+    () => drawDecorCards(cards, held, current?.id, CARD_PICK_RECOMMENDED, seed),
+    [cards, held, current?.id, seed],
+  );
+  const folderSubs = useMemo(() => (folder && folder !== UNGROUPED_FOLDER ? subfolders(cards, folder) : []), [cards, folder]);
+  const folderCards = useMemo(() => {
+    if (!folder) return [] as Role[];
+    return folder === UNGROUPED_FOLDER ? ungrouped : cardsIn(cards, folder);
+  }, [cards, folder, ungrouped]);
+
+  const select = (r: Role) => {
+    onPick(current?.id === r.id ? undefined : r);
+    onBack();
+  };
+
+  const renderCardRow = (r: Role) => {
+    const active = current?.id === r.id;
+    const taken = !active && held(r);
+    const own = r.agentName?.trim() ?? "";
+    const label = r.name.trim();
+    const dir = folderOf(r);
+    const sub = taken ? t("channel.nickTaken") : folder ? (own ? label : "") : dir ? dir.split("/").join(" / ") : own ? label : "";
+    return (
+      <button
+        key={r.id}
+        type="button"
+        data-card-pick-item={r.id}
+        aria-pressed={active}
+        disabled={taken}
+        onClick={() => select(r)}
+        className={cn(MENU_ITEM, "w-full text-left disabled:cursor-default disabled:opacity-40", active && "g-picked")}
+      >
+        <RoleFace role={r} size={20} />
+        <span dir="auto" className="min-w-0 flex-1 truncate font-medium text-ink">
+          {own || label || roleTitle(r)}
+        </span>
+        {sub && (
+          <span dir="auto" className="max-w-28 shrink-0 truncate text-xs text-ink-3">
+            {sub}
+          </span>
+        )}
+        {active && <Check size={14} strokeWidth={2.5} className="shrink-0 text-ink" aria-hidden />}
+      </button>
+    );
+  };
+
+  const headerTitle = !folder ? title : folder === UNGROUPED_FOLDER ? t("role.folderUngrouped") : folderName(folder);
+
+  return (
+    <div data-card-pick-view="" className="g-slide flex min-h-0 flex-1 flex-col">
+      <div className="mb-1 flex shrink-0 items-center gap-1 border-b border-(--edge) pb-1">
+        <button
+          type="button"
+          data-card-pick-back=""
+          aria-label={t("hand.back")}
+          onClick={() => (folder ? setFolder(folder === UNGROUPED_FOLDER ? "" : parentOf(folder)) : onBack())}
+          className="g-press grid size-7 shrink-0 place-items-center rounded-md text-ink-2 outline-none hover:g-picked hover:text-ink pointer-coarse:size-9"
+        >
+          <ChevronLeft size={16} aria-hidden />
+        </button>
+        <span dir="auto" className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
+          {headerTitle}
+        </span>
+      </div>
+      <div className="no-bar flex max-h-[min(360px,56dvh)] min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+        {!folder ? (
+          <>
+            <div data-card-pick-recommended="" className="flex flex-col">
+              <div className="flex items-center justify-between px-2.5 pt-1 pb-0.5">
+                <span className="text-xs font-medium text-ink-3 select-none">{t("hand.recommended")}</span>
+                {cards.length > 1 && (
+                  <button
+                    type="button"
+                    data-card-pick-refresh=""
+                    onClick={() => setSeed((s) => s + 1)}
+                    className="g-press flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-ink-3 outline-none hover:g-picked hover:text-ink"
+                  >
+                    <RefreshCw size={11} aria-hidden />
+                    <span>{t("hand.moreNames")}</span>
+                  </button>
+                )}
+              </div>
+              {draw.items.map(renderCardRow)}
+            </div>
+            {roots.length > 0 && (
+              <div data-card-pick-folders="" className="mt-1 flex flex-col border-t border-(--edge) pt-1">
+                <div className="px-2.5 pt-0.5 pb-0.5 text-xs font-medium text-ink-3 select-none">{t("invite.folders")}</div>
+                {roots.map((f) => {
+                  const count = cards.filter((c) => within(folderOf(c), f)).length;
+                  return (
+                    <button
+                      key={f}
+                      type="button"
+                      data-card-pick-folder={f}
+                      onClick={() => setFolder(f)}
+                      className={cn(MENU_ITEM, "w-full text-left")}
+                    >
+                      <Folder size={15} className="shrink-0 text-ink-3" aria-hidden />
+                      <span dir="auto" className="min-w-0 flex-1 truncate">{folderName(f)}</span>
+                      <span className="shrink-0 text-xs text-ink-3 tabular-nums">{count}</span>
+                      <ChevronRight size={14} className="shrink-0 text-ink-3" aria-hidden />
+                    </button>
+                  );
+                })}
+                {ungrouped.length > 0 && (
+                  <button
+                    type="button"
+                    data-card-pick-folder={UNGROUPED_FOLDER}
+                    onClick={() => setFolder(UNGROUPED_FOLDER)}
+                    className={cn(MENU_ITEM, "w-full text-left")}
+                  >
+                    <Folder size={15} className="shrink-0 text-ink-3" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate">{t("role.folderUngrouped")}</span>
+                    <span className="shrink-0 text-xs text-ink-3 tabular-nums">{ungrouped.length}</span>
+                    <ChevronRight size={14} className="shrink-0 text-ink-3" aria-hidden />
+                  </button>
+                )}
+              </div>
+            )}
+          </>
+        ) : (
+          <div data-card-pick-folder-list="" className="flex flex-col">
+            {folderSubs.map((f) => {
+              const count = cards.filter((c) => within(folderOf(c), f)).length;
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  data-card-pick-folder={f}
+                  onClick={() => setFolder(f)}
+                  className={cn(MENU_ITEM, "w-full text-left")}
+                >
+                  <Folder size={15} className="shrink-0 text-ink-3" aria-hidden />
+                  <span dir="auto" className="min-w-0 flex-1 truncate">{folderName(f)}</span>
+                  <span className="shrink-0 text-xs text-ink-3 tabular-nums">{count}</span>
+                  <ChevronRight size={14} className="shrink-0 text-ink-3" aria-hidden />
+                </button>
+              );
+            })}
+            {folderCards.map(renderCardRow)}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

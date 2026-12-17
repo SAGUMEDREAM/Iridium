@@ -81,7 +81,7 @@ describe("mobile bottom panel maximize and restore", () => {
       expect(panel.querySelector("[data-phone-handle]")).toBeTruthy();
     }
     expect(handle().getAttribute("aria-label")).toBe(t("panel.restore"));
-    expect(winEl.querySelector("[data-window-close]")).toBeTruthy();
+    expect(winEl.querySelector("[data-window-close]")).toBeNull();
     // The window's grip too.
     const winHandle = winEl.querySelector<HTMLElement>("[data-phone-handle]")!;
     tap(winHandle);

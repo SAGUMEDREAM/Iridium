@@ -1,6 +1,6 @@
-// Picking a group to create a new channel directly (kumo, 2026-12-17): vertical scrollable list
-// (no scrollbar) with search and stable frame height inside desktop PopSurface or mobile FileWindow.
-import { Dialog } from "@base-ui/react/dialog";
+// Picking a group to create a new channel directly (kumo, 2026-12-17, #172): single unified
+// vertical scrollable list (no scrollbar) with search and stable frame height inside PopSurface
+// across desktop sidebar "+" and mobile bottom dock "+".
 import { Search, X } from "lucide-react";
 import { memo, useCallback, useDeferredValue, useMemo, useState, type CSSProperties } from "react";
 import type { App, Me } from "./api/types.gen";
@@ -75,11 +75,10 @@ type RowProps = {
   allMachines: Machine[];
   apps: readonly App[] | undefined;
   folderColor?: string;
-  mobile: boolean;
   onPick: (w: WsNode) => void;
 };
 
-const GroupPickRow = memo(function GroupPickRow({ w, machine, allMachines, apps, folderColor, mobile, onPick }: RowProps) {
+const GroupPickRow = memo(function GroupPickRow({ w, machine, allMachines, apps, folderColor, onPick }: RowProps) {
   const away = useAway(w.machine, !!w.offline && !w.node);
   const known = w.node ? nodeIn(w.node, apps) : undefined;
   const node = known && w.offline ? { ...known, online: false } : known;
@@ -119,8 +118,7 @@ const GroupPickRow = memo(function GroupPickRow({ w, machine, allMachines, apps,
       onClick={() => !disabled && onPick(w)}
       className={cn(
         MENU_ITEM,
-        "w-full min-w-0 text-left hover:g-picked-in focus-visible:g-picked-in disabled:opacity-45",
-        mobile ? "h-11 rounded-lg px-3 text-base" : "h-9 px-2.5 text-sm pointer-coarse:h-11 pointer-coarse:text-base",
+        "h-9 w-full min-w-0 px-2.5 text-left text-sm hover:g-picked-in focus-visible:g-picked-in disabled:opacity-45 pointer-coarse:h-11 pointer-coarse:text-base",
         !disabled && "cursor-pointer",
       )}
     >
@@ -150,12 +148,10 @@ const MAX_LIST_PX = 440;
  *  search and a stable height locked to total group count so filtering never resizes the popover. */
 export function NewChannelPick({
   groups,
-  mobile = false,
   done,
   opened = (id) => openChat(id),
 }: {
   groups: PickableGroups;
-  mobile?: boolean;
   done: () => void;
   opened?: (id: string) => void;
 }) {
@@ -188,8 +184,8 @@ export function NewChannelPick({
   );
 
   const searchBar = (
-    <label className={cn("g-field flex min-w-0 shrink-0 items-center gap-2 text-ink-3", mobile ? "mx-4 mb-2 h-10 rounded-lg px-3" : "mx-2 mb-1.5 h-8 rounded-md px-2.5 pointer-coarse:h-10")}>
-      <Search size={mobile ? 16 : 14} aria-hidden className="shrink-0" />
+    <label className="g-field mx-2 mb-1.5 flex h-8 min-w-0 shrink-0 items-center gap-2 rounded-md px-2.5 text-ink-3 pointer-coarse:h-10">
+      <Search size={14} aria-hidden className="shrink-0" />
       <input
         type="text"
         value={query}
@@ -223,27 +219,12 @@ export function NewChannelPick({
         allMachines={allMachines}
         apps={apps}
         folderColor={w.root ? folderColors[w.root] : undefined}
-        mobile={mobile}
         onPick={pick}
       />
     ))
   ) : (
     <div className="flex h-20 items-center justify-center text-sm text-ink-3">{t("managed.noMatch")}</div>
   );
-
-  if (mobile) {
-    return (
-      <div data-new-channel-mobile="" className="face-c flex min-h-0 flex-1 flex-col">
-        <header className="flex shrink-0 items-center px-4 pt-1 pb-2 pr-12">
-          <Dialog.Title className="m-0 text-md font-semibold text-ink">{t("channel.new")}</Dialog.Title>
-        </header>
-        {searchBar}
-        <div className="no-bar flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain px-2.5 pb-4" role="group" aria-label={t("channel.new")}>
-          {rows}
-        </div>
-      </div>
-    );
-  }
 
   // Lock list height to total group count (capped by MAX_LIST_PX and viewport space) so filtering
   // never resizes or shifts the PopSurface frame.

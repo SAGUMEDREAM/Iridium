@@ -7,15 +7,15 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
-import type { AgentChoices } from "../src/api/types.gen";
+import type { AgentChoices, Role } from "../src/api/types.gen";
 import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
 import { FileBrowserHandle } from "../src/filebrowser-trigger";
 import type { BrowseAt } from "../src/places";
-import { clearInviteDirs } from "../src/chat/channel/adding";
-import { AgentLocationRow, kindShape, useAdd } from "../src/chat/channel/invite";
+import { clearInviteDirs, onPressHand } from "../src/chat/channel/adding";
+import { AddAgents, AgentLocationRow, kindShape, RoleConfirm, useAdd } from "../src/chat/channel/invite";
 import { DraftModels } from "../src/chat/channel/pick";
-import { notePickedModel, rememberedModel } from "../src/chat/choices";
+import { choicesQ, notePickedModel, rememberedModel } from "../src/chat/choices";
 import { setCarried } from "../src/store";
 import type { Machine } from "../src/machines";
 
@@ -213,5 +213,117 @@ describe("DraftModels preferred remembered model", () => {
     expect(items[1]?.getAttribute("aria-checked")).toBe("false");
     await act(async () => items[1]!.click());
     expect(picked).toEqual(["gemini-4-hydrogen"]);
+  });
+});
+
+describe("RoleConfirm model, effort and in-box card picker (#157, #170)", () => {
+  test("lets existing roles override model & effort and pick a decor card via Recommended + Refresh + Folders", async () => {
+    const claudeChoices: AgentChoices = {
+      models: [
+        { value: "opus", name: "Opus 5.5", default: true, efforts: ["low", "medium", "high"] },
+        { value: "sonnet", name: "Sonnet 5", efforts: ["low", "medium", "high"] },
+      ],
+      efforts: ["low", "medium", "high"],
+    };
+    queryClient.setQueryData(choicesQ("claude", { channel: "c1" }).queryKey, claudeChoices);
+    const role: Role = { id: "r1", name: "Supervisor", agent: "claude", model: "opus", effort: "high", persona: "Review carefully." };
+    const decors: Role[] = [
+      { id: "d1", kind: "decor", name: "", agent: "" as Role["agent"], agentName: "Haruka", color: "#e22b30", folder: "765PRO" },
+      { id: "d2", kind: "decor", name: "", agent: "" as Role["agent"], agentName: "Chihaya", color: "#2743d2", folder: "765PRO" },
+      { id: "d3", kind: "decor", name: "", agent: "" as Role["agent"], agentName: "Miki", color: "#b4e04b" },
+    ];
+    const added: { as: unknown; who?: string }[] = [];
+
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Menu.Root open>
+            <Menu.Portal>
+              <Menu.Positioner>
+                <Menu.Popup>
+                  <RoleConfirm
+                    role={role}
+                    at={{ channel: "c1" }}
+                    decors={decors}
+                    held={(r) => r.id === "d1"}
+                    off={false}
+                    busy={false}
+                    wake="at"
+                    setWake={() => {}}
+                    add={(as, who) => added.push({ as, who })}
+                  />
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        </QueryClientProvider>,
+      ),
+    );
+
+    // 1. Model list is present and switching model updates draft without prematurely adding.
+    const modelItems = [...document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+    expect(modelItems.map((el) => el.textContent)).toEqual(expect.arrayContaining([expect.stringContaining("Opus 5.5"), expect.stringContaining("Sonnet 5")]));
+    const sonnetItem = modelItems.find((el) => el.textContent?.includes("Sonnet 5"))!;
+    await act(async () => sonnetItem.click());
+    expect(added).toHaveLength(0);
+
+    // 2. Top picker button opens in-box Recommended + Refresh + Folders view.
+    const trigger = document.body.querySelector<HTMLButtonElement>("[data-card-pick-trigger]")!;
+    expect(trigger).not.toBeNull();
+    await act(async () => trigger.click());
+    expect(document.body.querySelector("[data-card-pick-recommended]")).not.toBeNull();
+    expect(document.body.querySelector("[data-card-pick-refresh]")).not.toBeNull();
+    expect(document.body.querySelector("[data-card-pick-folders]")).not.toBeNull();
+    // Refresh shuffles without crashing; held card d1 is disabled.
+    await act(async () => document.body.querySelector<HTMLButtonElement>("[data-card-pick-refresh]")!.click());
+    const d1Btn = document.body.querySelector<HTMLButtonElement>('[data-card-pick-item="d1"]');
+    if (d1Btn) expect(d1Btn.disabled).toBe(true);
+
+    // Drill into folder 765PRO and pick d2 (Chihaya) -> returns to confirm view with Chihaya applied.
+    await act(async () => document.body.querySelector<HTMLButtonElement>('[data-card-pick-folder="765PRO"]')!.click());
+    const d2Btn = document.body.querySelector<HTMLButtonElement>('[data-card-pick-item="d2"]')!;
+    expect(d2Btn).not.toBeNull();
+    await act(async () => d2Btn.click());
+    expect(document.body.querySelector("[data-card-pick-view]")).toBeNull();
+    expect(document.body.querySelector("[data-card-pick-trigger]")!.textContent).toContain("Chihaya");
+
+    // 3. Click Add -> submits role r1 with overridden model sonnet and decor d2.
+    const addBtn = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].at(-1)!;
+    await act(async () => addBtn.click());
+    expect(added).toHaveLength(1);
+    expect(added[0]!.as).toMatchObject({ role: "r1", model: "sonnet", decor: "d2" });
+    expect(added[0]!.who).toBe("Chihaya");
+  });
+
+  test("AddAgents top bar hand button closes the invite popup and triggers pressHand (#167, #170)", async () => {
+    queryClient.setQueryData(["agents"], [{ agent: "claude", name: "Claude", modes: [] }]);
+    queryClient.setQueryData(["roles", 0], []);
+    const done = vi.fn();
+    const opened: string[] = [];
+    const off = onPressHand((id) => opened.push(id));
+    try {
+      await act(async () =>
+        root.render(
+          <QueryClientProvider client={queryClient}>
+            <Menu.Root open>
+              <Menu.Portal>
+                <Menu.Positioner>
+                  <Menu.Popup>
+                    <AddAgents id="c-hand" wake="at" setWake={() => {}} done={done} />
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+          </QueryClientProvider>,
+        ),
+      );
+      const handBtn = document.body.querySelector<HTMLButtonElement>("[data-open-hand]")!;
+      expect(handBtn).not.toBeNull();
+      await act(async () => handBtn.click());
+      expect(done).toHaveBeenCalledTimes(1);
+      expect(opened).toEqual(["c-hand"]);
+    } finally {
+      off();
+    }
   });
 });

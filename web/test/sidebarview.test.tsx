@@ -3,7 +3,6 @@
 // local-only recent (time-ordered, group-free, lazy-loaded) display mode, headerless recent
 // favorites, clickable channel avatar cards, new-channel group picker, and dock/footer toggles
 // (kumo, 2026-12-17).
-import { Dialog } from "@base-ui/react/dialog";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -11,7 +10,6 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { Session, Workspace } from "../src/api/types.gen";
-import { FileWindow } from "../src/file-window";
 import { t } from "../src/i18n";
 import { MeKey } from "../src/me";
 import { MobileDockBar } from "../src/mobiledock";
@@ -292,7 +290,7 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     await act(async () => alphaBtn.click());
     expect(createSpy).toHaveBeenCalledTimes(1);
 
-    // Mobile NewChannelPick inside FileWindow
+    // Unified NewChannelPick reuses the same PopSurface picker across desktop and mobile dock.
     const groups = pickableGroups(tree, [], { id: "me", name: "kumo", host: true, hostAccess: true } as never, [], []);
     const opened = vi.fn();
     const done = vi.fn();
@@ -300,18 +298,15 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
       root.render(
         <QueryClientProvider client={queryClient}>
           <Tooltip.Provider>
-            <Dialog.Root open>
-              <FileWindow>
-                <NewChannelPick groups={groups} mobile done={done} opened={opened} />
-              </FileWindow>
-            </Dialog.Root>
+            <NewChannelPick groups={groups} done={done} opened={opened} />
           </Tooltip.Provider>
         </QueryClientProvider>,
       ),
     );
-    const mob = document.body.querySelector<HTMLElement>("[data-new-channel-mobile]")!;
-    expect(mob).not.toBeNull();
-    const childBtn = [...mob.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Child"))!;
+    const unified = host.querySelector<HTMLElement>("[data-new-channel-pop]")!;
+    expect(unified).not.toBeNull();
+    expect(document.body.querySelector("[data-new-channel-mobile]")).toBeNull();
+    const childBtn = [...unified.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Child"))!;
     await act(async () => childBtn.click());
     expect(done).toHaveBeenCalledTimes(1);
     expect(createSpy).toHaveBeenCalledTimes(2);
@@ -341,16 +336,17 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     await act(async () => btn.click());
     expect(sidebarMode.now()).toBe("groups");
 
-    // MobileDockBar places sidebar-mode between quota and search, and merges new-channel into the + menu.
+    // MobileDockBar places sidebar-mode between quota and search, and opens unified NewChannelPick PopSurface from the + menu.
     const onMode = vi.fn(() => sidebarMode.set(sidebarMode.now() === "recent" ? "groups" : "recent"));
-    const onNewCh = vi.fn();
     const onNewGr = vi.fn();
+    const dockTree = buildTree([S("a", "/a", 1, { updatedAt: 100 })], [{ id: 1, name: "Alpha", path: "/a" }], "未归类", 0);
+    const dockPickable = pickableGroups(dockTree, [], { id: "me", name: "kumo", host: true, hostAccess: true } as never, [], []);
     await act(async () =>
       root.render(
         <QueryClientProvider client={queryClient}>
           <Tooltip.Provider>
             <MobileDockBar
-              onNewChannel={onNewCh}
+              pickable={dockPickable}
               onNewGroup={onNewGr}
               onSidebarMode={onMode}
               onSearch={() => {}}
@@ -370,7 +366,8 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     const mobNewCh = [...document.body.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((el) => el.textContent === t("channel.new"))!;
     expect(mobNewCh).toBeTruthy();
     await act(async () => mobNewCh.click());
-    expect(onNewCh).toHaveBeenCalledTimes(1);
+    expect(document.body.querySelector("[data-new-channel-pop]")).not.toBeNull();
+    expect(document.body.querySelector("[data-new-channel-mobile]")).toBeNull();
     await act(async () => host.querySelector<HTMLButtonElement>("[data-dock-key='sidebar-mode']")!.click());
     expect(onMode).toHaveBeenCalledTimes(1);
     expect(sidebarMode.now()).toBe("recent");

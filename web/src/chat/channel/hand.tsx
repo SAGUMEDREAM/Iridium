@@ -1040,7 +1040,7 @@ type ExitingCard = {
 };
 
 /** The hand, anchored over the resting composer height, while show; it fades as it goes. */
-export function Hand({ channel, show: blank }: { channel: string; show: boolean }) {
+export function Hand({ channel, show: blank, overlay = false, onClose }: { channel: string; show: boolean; overlay?: boolean; onClose?: () => void }) {
   const lang = useLang();
   const qc = useQueryClient();
   const phone = useMedia(PHONE);
@@ -1093,8 +1093,8 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   // None in a channel made at another Iridium's folder (addingAt): its agents are that node's,
   // added through the + on its tab, not this one's roles (2026-12-08).
   const [readyFor, setReadyFor] = useState("");
-  if (blank && !loading && readyFor !== channel) setReadyFor(channel);
-  const show = blank && (!loading || readyFor === channel) && !dealtHere && !addingAt(channel);
+  if ((blank || overlay) && !loading && readyFor !== channel) setReadyFor(channel);
+  const show = overlay ? !loading || readyFor === channel : blank && (!loading || readyFor === channel) && !dealtHere && !addingAt(channel);
   const [there, setThere] = useState(show);
   if (show && !there) setThere(true);
 
@@ -1121,16 +1121,17 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const inStage = !naming && picked.length > 0 && decorCards.length > 0;
 
   useEffect(() => {
-    if (!naming) return;
+    if (!naming && !(overlay && show)) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        setNaming(null);
+        if (naming) setNaming(null);
+        else if (overlay && onClose) onClose();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [naming]);
+  }, [naming, overlay, show, onClose]);
 
   useEffect(() => () => clearTimeout(exitTimer.current), []);
 
@@ -2067,11 +2068,26 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     <div ref={roomRef} aria-hidden className="pointer-events-none invisible absolute inset-x-0 top-0" style={{ bottom: HAND_BOTTOM }}>
       <i className="absolute block h-[30vh] w-0" />
     </div>
+    {/* Mid-channel floating hand overlay scrim (kumo #167, #170): dims live messages behind the
+        cards and dismisses cleanly on backdrop click without blocking the composer underneath. */}
+    {overlay && (
+      <div
+        aria-hidden
+        data-hand-overlay-backdrop=""
+        onClick={onClose}
+        className={cn(
+          "absolute inset-0 z-19 bg-paper/82 backdrop-blur-md transition-opacity duration-(--dur-3) ease-(--ease-out)",
+          !show && "pointer-events-none opacity-0",
+        )}
+      />
+    )}
     <div
       ref={box}
       data-hand-mode={curMode}
+      data-hand-overlay={overlay ? "" : undefined}
+      inert={!show || undefined}
       onTransitionEnd={(e) => e.target === e.currentTarget && !show && setThere(false)}
-      className={cn("pointer-events-none absolute inset-x-0 z-1 flex flex-col items-center justify-center transition-opacity duration-(--dur-3) ease-(--ease-out)", !room && "top-0", phone ? (room ? "" : "pt-[20vh]") : "pt-[2vh]", !show && "opacity-0")}
+      className={cn("pointer-events-none absolute inset-x-0 flex flex-col items-center justify-center transition-opacity duration-(--dur-3) ease-(--ease-out)", overlay ? "z-20" : "z-1", !room && "top-0", phone ? (room ? "" : "pt-[20vh]") : "pt-[2vh]", !show && "opacity-0")}
       style={room ? { bottom: HAND_BOTTOM, height: room.h, paddingTop: phone ? Math.round(room.top * 0.65) : undefined } : { bottom: HAND_BOTTOM }}
     >
       {/* Only the I and the r in the page's ink (kumo, 2026-12-07: in every language as written). */}
@@ -2171,7 +2187,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
                 ))}
               {showMore && (
                 <div ref={(el) => setSlotRef("__more__", el)} style={slotBox(prefixCards.length)} className={WHEEL_SLOT}>
-                  <MoreCard phone={phone} channel={channel} near={near && !near.node && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
+                  <MoreCard phone={phone} channel={channel} near={near && !near.node && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} onAdd={overlay ? () => { onClose?.(); pressAdd(channel); } : undefined} />
                 </div>
               )}
             </div>
@@ -2852,10 +2868,10 @@ export function CardKey({
 /** The last card: most of it the + panel's key (as the bar's +), washed in the green of an agent
  *  at work; its foot the roles' page: 编辑角色卡, or, once a card was pointed at or pressed, that
  *  card small (its face and name in its colour), to edit (kumo, 2026-12-07). */
-function MoreCard({ phone, channel, near, hue }: { phone: boolean; channel: string; near: Card | null; hue: number }) {
+function MoreCard({ phone, channel, near, hue, onAdd }: { phone: boolean; channel: string; near: Card | null; hue: number; onAdd?: () => void }) {
   return (
     <div className={cn("relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-ink-3 shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]", phone ? "h-38 w-28" : "h-53 w-41", CARD_TRANS)}>
-      <button type="button" aria-label={t("hand.add")} onClick={() => pressAdd(channel)} className="g-press grid flex-1 place-items-center bg-[color-mix(in_srgb,var(--run)_16%,var(--paper))] text-[color-mix(in_srgb,var(--run)_80%,var(--ink))] outline-none transition-[background-color] duration-(--dur-2) hover:bg-[color-mix(in_srgb,var(--run)_26%,var(--paper))]">
+      <button type="button" aria-label={t("hand.add")} onClick={() => (onAdd ? onAdd() : pressAdd(channel))} className="g-press grid flex-1 place-items-center bg-[color-mix(in_srgb,var(--run)_16%,var(--paper))] text-[color-mix(in_srgb,var(--run)_80%,var(--ink))] outline-none transition-[background-color] duration-(--dur-2) hover:bg-[color-mix(in_srgb,var(--run)_26%,var(--paper))]">
         <Plus size={phone ? 34 : 56} strokeWidth={1.2} />
       </button>
       {/* A node's roles are its own, not edited here. */}

@@ -19,7 +19,7 @@ import { HERE } from "../choices";
 import { isAway } from "../../stream";
 import { errText, toast } from "../../toast";
 import { change } from "../../pending";
-import { agentName, Avatar, cn, PeerFace, Tip, MenuPortal } from "../../ui";
+import { agentName, Avatar, cn, PeerFace, Tip, MenuPortal, useLongPress } from "../../ui";
 import { Marked, useAgentColor } from "../../colors";
 import { Face, MemberFace, MemberPic } from "./face";
 import { appPrefixAt, isAgent, localSession, oneID, pairOf, personPattern, recordOf } from "../../who";
@@ -30,7 +30,7 @@ import { memberError } from "./key";
 import { farShared } from "../../agentkinds";
 import { AddAgents, farAt, FarRows, ITEM, POPUP, type Wake } from "./invite";
 import { Deeper, PageOf, Paged, SUB, usePaged, usePages } from "./pages";
-import { onAskAdd, onPressAdd, takeAdd } from "./adding";
+import { onAskAdd, onPressAdd, pressHand, takeAdd } from "./adding";
 import { intendChoices, prefetchChoices } from "./pick";
 import { ahead as prefetchAhead, useAhead } from "../../prefetch";
 import { agentRow, farAgentRow, type AgentRow } from "./lib";
@@ -192,6 +192,14 @@ export function TopRight({ id }: { id: string }) {
   }, [id, may, phone]);
   // ⋯'s 添加 Agent on a phone: the computer's + panel, under the members' key.
   useEffect(() => onPressAdd((at) => at === id && may && (ahead(), setAdding(true))));
+  const openHand = () => {
+    if (!may) return;
+    setAdding(false);
+    setListOpen(false);
+    pressHand(id);
+  };
+  const plusLp = useLongPress(openHand, { suppressTouchClick: true });
+  const memberLp = useLongPress(() => phone && openHand(), { suppressTouchClick: true });
   // Asked for as the bar is drawn: the list and each card open whole (a non-guest's).
   useScripts(id);
   return (
@@ -209,6 +217,15 @@ export function TopRight({ id }: { id: string }) {
                 type="button"
                 aria-label={t("channel.ready")}
                 {...keyAhead}
+                {...(phone && may
+                  ? {
+                      ...memberLp,
+                      onPointerDown: (e: React.PointerEvent) => {
+                        ahead();
+                        memberLp.onPointerDown?.(e);
+                      },
+                    }
+                  : {})}
                 className={cn(
                   "g-press flex h-8 items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:h-10",
                   phone ? "gap-0.5 px-1" : "gap-1 px-2",
@@ -257,7 +274,22 @@ export function TopRight({ id }: { id: string }) {
             <Tip label={t("channel.invite")} side="bottom">
               <Menu.Trigger
                 render={
-                  <button type="button" aria-label={t("channel.invite")} {...plusAhead} className="g-press grid size-8 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:size-10">
+                  <button
+                    type="button"
+                    aria-label={t("channel.invite")}
+                    {...plusAhead}
+                    {...plusLp}
+                    onPointerDown={(e) => {
+                      plusAhead.onPointerDown?.();
+                      plusLp.onPointerDown?.(e);
+                    }}
+                    onContextMenu={(e) => {
+                      if (plusLp.onContextMenu(e)) return;
+                      e.preventDefault();
+                      openHand();
+                    }}
+                    className="g-press grid size-8 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:size-10"
+                  >
                     <Plus size={16} />
                   </button>
                 }

@@ -396,10 +396,8 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
   };
   const activeDock: DockActive = filesOpen
     ? "files"
-    : dockExtras?.newChannelOpen
-      ? "newChannel"
-      : dockExtras?.newGroupOpen
-        ? "newGroup"
+    : dockExtras?.newGroupOpen
+      ? "newGroup"
       : r.name === "usage"
         ? "usage"
         : r.name === "settings"
@@ -417,18 +415,14 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
         homeTint={onHome}
         quota={sums?.quota}
         inbox={dockExtras?.inbox}
-        onNewChannel={
-          dockExtras?.onNewChannel
-            ? () => {
-                if (dockExtras.newChannelOpen) {
-                  returnToList(closeTop);
-                  return;
-                }
+        pickable={dockExtras?.pickable}
+        onPickedChannel={
+          dockExtras?.pickable
+            ? (id) => {
                 const prev = openWindows();
-                startSwap();
-                dockExtras.onNewChannel?.();
                 if (sheetOpen) onSheet?.();
                 closeWindows(prev);
+                dockExtras.onPickedChannel?.(id);
               }
             : undefined
         }

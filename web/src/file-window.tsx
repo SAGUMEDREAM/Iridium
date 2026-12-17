@@ -268,16 +268,21 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
           {canMax && <PhoneDragHandle />}
           <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
             {children}
-            {/* Kept last inside the window so opening focus still lands on the content's own first control. */}
-            <Dialog.Close
-              ref={closeBtn}
-              data-window-close=""
-              render={
-                <IconKey label={t("nav.close")} className="absolute top-2 right-2 z-20 pointer-coarse:top-1.5 pointer-coarse:right-1.5">
-                  <X size={17} />
-                </IconKey>
-              }
-            />
+            {/* Kept last inside the window so opening focus still lands on the content's own first control.
+                On phone, panels dismiss via drag handle / swipe / backdrop without an extra top-right × (kumo #165, #170). */}
+            {phone ? (
+              <Dialog.Close ref={closeBtn} hidden aria-hidden tabIndex={-1} />
+            ) : (
+              <Dialog.Close
+                ref={closeBtn}
+                data-window-close=""
+                render={
+                  <IconKey label={t("nav.close")} className="absolute top-2 right-2 z-20 pointer-coarse:top-1.5 pointer-coarse:right-1.5">
+                    <X size={17} />
+                  </IconKey>
+                }
+              />
+            )}
           </div>
         </div>
       </Dialog.Popup>

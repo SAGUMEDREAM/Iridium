@@ -16,7 +16,7 @@ import { managedQ } from "../src/agentsopen";
 import { namePoolQ } from "../src/namepoolopen";
 import { api, queryClient } from "../src/api/client";
 import type { ManagedAgent, Me, Need } from "../src/api/types.gen";
-import { FileWindow } from "../src/file-window";
+import { closeWindows, FileWindow, openWindows } from "../src/file-window";
 import { setLang, t } from "../src/i18n";
 import { ChangelogMount, closeChangelog } from "../src/home/version";
 import { Home } from "../src/home/home";
@@ -113,7 +113,7 @@ afterEach(() => {
 });
 
 describe("FileWindow × close rule and subpage back navigation", () => {
-  test("PHONE FileWindow renders explicit top-right × without data-window-top and closes on click", () => {
+  test("PHONE FileWindow hides visible top-right × without data-window-top and still closes programmatically via closeWindows()", () => {
     stubMedia({ phone: true });
     let closed = 0;
     function Harness() {
@@ -129,11 +129,9 @@ describe("FileWindow × close rule and subpage back navigation", () => {
     draw(<Harness />);
 
     expect(document.querySelector("[data-window-top]")).toBeNull();
-    const closeBtn = document.querySelector<HTMLButtonElement>("[data-window-close]")!;
-    expect(closeBtn).not.toBeNull();
-    expect(closeBtn.getAttribute("aria-label")).toBe(t("nav.close"));
+    expect(document.querySelector("[data-window-close]")).toBeNull();
 
-    act(() => closeBtn.click());
+    act(() => closeWindows(openWindows()));
     expect(closed).toBe(1);
   });
 
@@ -182,8 +180,8 @@ describe("FileWindow × close rule and subpage back navigation", () => {
       </>,
     );
 
-    // Only FileWindow has ×, never PopSurface.
-    expect(document.querySelectorAll("[data-window-close]")).toHaveLength(1);
+    // Neither PHONE FileWindow nor PopSurface renders a visible × close button.
+    expect(document.querySelectorAll("[data-window-close]")).toHaveLength(0);
     const backBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === t("role.title"))!;
     expect(backBtn).not.toBeUndefined();
     act(() => backBtn.click());

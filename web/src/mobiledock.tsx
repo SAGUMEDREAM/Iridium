@@ -3,10 +3,12 @@
 // behavior (pinned [≡], horizontally scrollable priority strip: Inbox, Search, Plus, compact
 // Quota/Usage, Terminal, File Manager, Settings, and low-priority Game + VersionKey at the tail).
 import { Menu } from "@base-ui/react/menu";
+import { Popover } from "@base-ui/react/popover";
 import { waveTint } from "./wavehue";
 import { BookOpen, Clock, FolderPlus, FolderTree, Gauge, MessageSquarePlus, Plus, Search, Settings } from "lucide-react";
 import { sidebarMode } from "./sidebarmode";
-import { openSettings } from "./route";
+import { openChat, openSettings } from "./route";
+import { NewChannelPick, type PickableGroups } from "./newchannel";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Agent, HomeWindow } from "./api/types.gen";
 import { barRows, quotaTone } from "./chat/meters";
@@ -18,7 +20,7 @@ import { VersionKey } from "./home/version";
 import { t, useLang } from "./i18n";
 import { reduced } from "./motion";
 import { mayShell, termAhead } from "./tty/open";
-import { AGENTS, Bars, cn, Logo, MENU_ITEM, MenuPortal, TerminalIcon } from "./ui";
+import { AGENTS, Bars, cn, Logo, MENU_ITEM, MenuPortal, PopSurface, TerminalIcon } from "./ui";
 import { usageAhead } from "./usage";
 
 /** Shared data hook for the Home capsule and MobileCapsule so shell/guest/version/quota state is
@@ -166,7 +168,7 @@ export const DockPadIcon = ({ small, big }: { small?: boolean; big?: boolean }) 
   );
 };
 
-export type DockActive = "sheet" | "newChannel" | "newGroup" | "usage" | "files" | "term" | "settings" | null;
+export type DockActive = "sheet" | "newGroup" | "usage" | "files" | "term" | "settings" | null;
 
 const DOCK_KEY =
   "group g-press relative flex h-8 min-w-8 shrink-0 items-center justify-center rounded-lg px-2 text-ink-2 outline-none transition-colors duration-(--dur-1) hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:h-9 pointer-coarse:min-w-9";
@@ -183,8 +185,8 @@ export type DockSearch = {
 /** Sheet/header tools unified into the horizontally scrollable mobile bottom dock. */
 export type DockExtras = {
   inbox?: ReactNode;
-  newChannelOpen?: boolean;
-  onNewChannel?: () => void;
+  pickable?: PickableGroups;
+  onPickedChannel?: (id: string) => void;
   newGroupOpen?: boolean;
   onNewGroup?: () => void;
   onNewGroupAhead?: () => void;
@@ -336,7 +338,8 @@ export function MobileDockBar({
   homeTint = false,
   quota,
   inbox,
-  onNewChannel,
+  pickable,
+  onPickedChannel,
   onNewGroup,
   onNewGroupAhead,
   onSidebarMode,
@@ -359,21 +362,26 @@ export function MobileDockBar({
   const listActive = active === "sheet";
   const pinSettings = !homeTint && !!onSettings;
   const items: PagerItem[] = [];
-  const plusActive = active === "newGroup" || active === "newChannel";
-  if (onNewGroup || onNewChannel) {
-    const both = !!onNewGroup && !!onNewChannel;
+  const plusBtn = useRef<HTMLButtonElement>(null);
+  const [pickingChannel, setPickingChannel] = useState(false);
+  const canNewChannel = !!pickable && pickable.count > 0;
+  const plusActive = active === "newGroup" || pickingChannel;
+  if (onNewGroup || canNewChannel) {
+    const both = !!onNewGroup && canNewChannel;
+    const openNewChannel = () => setPickingChannel(true);
     const direct = plusActive
-      ? active === "newChannel"
-        ? onNewChannel
+      ? pickingChannel
+        ? () => setPickingChannel(false)
         : onNewGroup
       : !both
-        ? (onNewGroup ?? onNewChannel)
+        ? (onNewGroup ?? openNewChannel)
         : undefined;
     const label = both ? t("nav.new") : onNewGroup ? t("group.new") : t("channel.new");
     items.push({
       k: "new-group",
       el: direct ? (
         <button
+          ref={plusBtn}
           type="button"
           data-dock-key="new-group"
           aria-label={label}
@@ -395,6 +403,7 @@ export function MobileDockBar({
             onFocus={onNewGroupAhead}
             render={
               <button
+                ref={plusBtn}
                 type="button"
                 data-dock-key="new-group"
                 aria-label={label}
@@ -409,7 +418,7 @@ export function MobileDockBar({
           <MenuPortal>
             <Menu.Positioner side="top" align="start" sideOffset={8} collisionPadding={8} className="z-60">
               <Menu.Popup className="g-unfold glass thick float min-w-40 rounded-lg p-1.5 text-ink outline-none">
-                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={onNewChannel}>
+                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={openNewChannel}>
                   <MessageSquarePlus size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
                   <span>{t("channel.new")}</span>
                 </Menu.Item>
@@ -616,6 +625,20 @@ export function MobileDockBar({
         />
       )}
       <DockPager items={items} />
+      {canNewChannel && (
+        <Popover.Root open={pickingChannel} onOpenChange={setPickingChannel}>
+          <PopSurface anchor={plusBtn.current} side="top" align="start" positionerClassName="z-60" className="w-[min(calc(320px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
+            <NewChannelPick
+              groups={pickable}
+              done={() => setPickingChannel(false)}
+              opened={(id) => {
+                setPickingChannel(false);
+                (onPickedChannel ?? openChat)(id);
+              }}
+            />
+          </PopSurface>
+        </Popover.Root>
+      )}
     </div>
   );
 }

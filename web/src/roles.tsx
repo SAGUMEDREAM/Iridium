@@ -179,7 +179,7 @@ export const rolePeers = (apps: readonly App[]) =>
 /** What a start as a role takes for that one session: its model ("" or none: the role's), preset
  *  and the key it starts with pressed (attach: a button's id) (none: the role's; "": the agent's
  *  own, no key), its effort ("" or none: the role's while its model is kept). */
-export type RolePick = { model?: string; effort?: string; preset?: string; attach?: string };
+export type RolePick = { model?: string; effort?: string; preset?: string; attach?: string; decor?: string };
 
 /** A role as it would start: the role, and the effort of that start. */
 export type RoleNow = Role & { effort?: string };
@@ -206,19 +206,20 @@ export const roleLine = (role: RoleNow, models?: Model[], agent = true) => [agen
 const NONE_OF_ROLE = "-";
 
 /** What a start as a role sends: the role, and what pick changes of it. */
-export type RoleAs = { role?: string; model?: string; effort?: string; preset?: string; attach?: string };
+export type RoleAs = { role?: string; model?: string; effort?: string; preset?: string; attach?: string; decor?: string };
 
 /** What starting as role sends, in a new session (NewSession) or an invite (NewMember): the
  *  role, and only what pick changes of it; a preset or key of the role's let go of, "-" (none of
  *  the role's: api.NoneOfRole). */
-export function roleStart(role: Role, pick: RolePick = {}): { role: string; model?: string; effort?: string; preset?: string; attach?: string } {
+export function roleStart(role: Role, pick: RolePick = {}): { role: string; model?: string; effort?: string; preset?: string; attach?: string; decor?: string } {
   const differs = (v: string | undefined, own: string | undefined) => (v && v !== (own ?? "") ? v : undefined);
   const unless = (v: string | undefined, own: string | undefined) => (v === undefined || v === (own ?? "") ? undefined : v || NONE_OF_ROLE);
   const model = differs(pick.model, role.model);
   const effort = pick.effort || undefined;
   const preset = unless(pick.preset, role.preset);
   const attach = unless(pick.attach, role.attach);
-  return { role: role.id, ...(model && { model }), ...(effort && { effort }), ...(preset && { preset }), ...(attach && { attach }) };
+  const decor = pick.decor || undefined;
+  return { role: role.id, ...(model && { model }), ...(effort && { effort }), ...(preset && { preset }), ...(attach && { attach }), ...(decor && { decor }) };
 }
 
 /** A card's title (kumo, 2026-12-15): its reserved name, else 装饰 (decor card) or its kind's name
