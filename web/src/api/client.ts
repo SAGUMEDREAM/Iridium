@@ -41,6 +41,7 @@ import type {
   SessionPatch,
   ChannelPatch,
   SessionState,
+  TurnHolder,
   SetDevice,
   SetMode,
   SetModel,
@@ -561,6 +562,8 @@ export const api = {
   /** Look at once whether the folder of a session or channel is there (docs/channels.md "路径不存在"). */
   recheck: (id: string) => write<{ gone: boolean }>("POST", `${S(id)}/recheck`),
   stop: (id: string) => write<{ ok: boolean }>("POST", `${S(id)}/stop`),
+  /** Revokes only the caller's own permission from the running turn without stopping it. */
+  revokeTurnPermission: (id: string) => write<{ ok: boolean; changed: boolean; turnHolders: TurnHolder[]; turnRevoked: boolean }>("DELETE", `${S(id)}/turn/permission`),
   /** Stops one background task of the session's agent alone (Task.stop). */
   stopTask: (id: string, task: string) => write<{ ok: boolean }>("POST", `${S(id)}/tasks/${enc(task)}/stop`),
   /** The session's public read-only link (docs/api.md "公开链接"): its state; made anew (its URL only

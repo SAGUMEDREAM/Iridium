@@ -112,6 +112,9 @@ func (h relayHost) OriginOfInput(id, input, turn string) (gate.Identity, bool) {
 func (h relayHost) JoinedOrigin(id string, o gate.Identity) gate.Identity {
 	return h.s.joinedOrigin(id, o)
 }
+func (h relayHost) TurnPermLine(id string, speaker gate.Identity) string {
+	return h.s.turnPermLine(id, speaker)
+}
 
 func (h relayHost) Names(ch string, seq int64, text, author string) []string {
 	return h.s.names(ch, seq, text, author)

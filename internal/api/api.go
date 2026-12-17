@@ -327,6 +327,19 @@ type SessionState struct {
 	// model's; GET internal/channels/{id}/avatar?v=), "" none: another that has it in a channel
 	// draws it by it (docs/link.md "会话接口").
 	Face string `json:"face,omitempty"`
+	// TurnHolders lists active (non-revoked) holders on the current turn, initiator first (#253, #320).
+	TurnHolders []TurnHolder `json:"turnHolders,omitempty"`
+	// TurnRevoked is true while a live turn has zero remaining holders after self-revocation.
+	TurnRevoked bool `json:"turnRevoked,omitempty"`
+}
+
+// TurnHolder is one active person holding permissions on a running agent turn (#253, #320).
+type TurnHolder struct {
+	Who       string `json:"who"`
+	Name      string `json:"name"`
+	Avatar    string `json:"avatar,omitempty"`
+	Role      string `json:"role"` // "master", "member", or "restricted"
+	Initiator bool   `json:"initiator,omitempty"`
 }
 
 // Ultracode is a Claude session's ultracode. On: asked for (what the switch shows); Active: asked

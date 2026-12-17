@@ -11,10 +11,12 @@
 // moment, marked done. A stop key asks once (确认停止) before it stops. A chat of one agent has it
 // too, its turn at work (kumo, 2026-12-07).
 import { Menu } from "@base-ui/react/menu";
-import { Bot, ChevronRight, ListChecks, LocateFixed, Square } from "lucide-react";
+import { Bot, ChevronRight, ListChecks, LocateFixed, Square, SquareDashed, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "../../api/client";
-import type { ChannelMembers, Session, SessionState, Status } from "../../api/types.gen";
+import type { Bind, ChannelMembers, Me, Session, SessionState, Status, TurnHolder } from "../../api/types.gen";
+import { useMe } from "../../data";
+import { useHues } from "../../hues";
 import { t } from "../../i18n";
 import { setCapsulePulse } from "../../mobilecapsule";
 import { isFar } from "../../node";
@@ -23,7 +25,7 @@ import { useList } from "../../store";
 import { working } from "../../tree";
 import { errText, toast } from "../../toast";
 import { useAhead } from "../../prefetch";
-import { cn, Lamp, MenuPortal, PHONE, TerminalIcon, Tip, useMedia } from "../../ui";
+import { Avatar, cn, Lamp, MenuPortal, PHONE, TerminalIcon, Tip, useMedia } from "../../ui";
 import { stopTurn } from "../live";
 import { recordAhead, showRecord } from "../recordopen";
 import { subName } from "../subwork";
@@ -31,7 +33,7 @@ import { MemberFace } from "./face";
 import { mayAct, useFarAgents, useStates } from "./gate";
 import { heldLog } from "./log";
 import { seek } from "./seek";
-import { recordOf, selfNode } from "../../who";
+import { oneID, personPattern, recordOf, selfNode, useBinds } from "../../who";
 import { ITEM, POPUP } from "./invite";
 import { agentRow, worksFor, type AgentRow, type Msg } from "./lib";
 import { clockOf, DONE_FOR, folded, looseSubs, phaseOf, settle, settling, stageOf, subOf, taskKind, workers, writingOf, type Stage, type Shown, type Worker } from "./workstate";
@@ -115,8 +117,16 @@ function useWorkers(id: string, l: WorkLent | undefined, list: Session[] | undef
   return { ws, since };
 }
 
+function isSelfHolder(holderWho: string, me: Me | undefined, binds: readonly Bind[]): boolean {
+  if (!me?.id) return false;
+  if (holderWho === me.id || oneID(holderWho) === oneID(me.id)) return true;
+  return binds.some((b) => b.state === "bound" && ((b.here === me.id && b.there === holderWho) || (b.there === me.id && b.here === holderWho)));
+}
+
 /** The key, left of the members' key, and its panel. */
 export function WorkKey({ id, members }: { id: string; members?: ChannelMembers }) {
+  const me = useMe().data;
+  const binds = useBinds();
   const lentDirect = useLent(id);
   const list = useList();
   const phone = useMedia(PHONE);
@@ -213,12 +223,36 @@ export function WorkKey({ id, members }: { id: string; members?: ChannelMembers 
 
   useEffect(() => () => setCapsulePulse(id, null), [id]);
 
+  const { uniqueHolders, anyRevoked } = useMemo(() => {
+    const seen = new Set<string>();
+    const list: TurnHolder[] = [];
+    let revoked = false;
+    if (l) {
+      for (const w of ws) {
+        if (w.phase !== "reply") continue;
+        const st = l.stateAt(recordOf(w.a));
+        if (st?.turnRevoked) revoked = true;
+        for (const h of st?.turnHolders ?? []) {
+          const key = oneID(h.who);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          list.push(h);
+        }
+      }
+    }
+    return { uniqueHolders: list, anyRevoked: revoked };
+  }, [l, ws]);
+  const hueInput = useMemo(() => uniqueHolders.map((h): [string, string | undefined] => [h.who, h.avatar]), [uniqueHolders]);
+  const hues = useHues(hueInput);
+
   if (!l || !on) return null;
   const { shown: faces } = folded(ws, phone ? 2 : 3);
   const label = t("bar.label");
+  const tipLabel = uniqueHolders.length ? `${label} · ${uniqueHolders.map((h) => h.name).join(", ")}` : anyRevoked ? `${label} · ${t("bar.noPerm")}` : label;
+  const showBar = uniqueHolders.length > 0 || anyRevoked;
   return (
     <Menu.Root open={open} onOpenChange={(v) => setOpenId(v ? id : null)}>
-      <Tip label={label} side="bottom">
+      <Tip label={tipLabel} side="bottom">
         <Menu.Trigger
           render={
             <button
@@ -226,7 +260,7 @@ export function WorkKey({ id, members }: { id: string; members?: ChannelMembers 
               aria-label={`${label} ${ws.length}`}
               className={cn(
                 !switched && "g-fade",
-                "g-press flex h-8 items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:h-10",
+                "g-press relative flex h-8 items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:h-10",
                 phone ? "gap-0.5 px-1" : "gap-1 px-2",
               )}
             >
@@ -248,6 +282,28 @@ export function WorkKey({ id, members }: { id: string; members?: ChannelMembers 
                 ))}
               </span>
               <span className="text-xs tabular-nums">{ws.length}</span>
+              {showBar && (
+                <span aria-hidden="true" data-testid="work-perm-bar" className="pointer-events-none absolute right-1.5 bottom-0.5 left-1.5 flex h-[2px] gap-0.5 overflow-hidden rounded-full">
+                  {uniqueHolders.length === 0 ? (
+                    <span className="flex-1 rounded-full bg-ink-4/35" />
+                  ) : uniqueHolders.length === 1 ? (
+                    (() => {
+                      const h = uniqueHolders[0]!;
+                      if (h.role === "restricted") return <span className="flex-1 rounded-full bg-ink-4/45" />;
+                      if (isSelfHolder(h.who, me, binds)) return <span className="flex-1 rounded-full bg-ink-3/55" />;
+                      return <span className="flex-1 rounded-full" style={{ backgroundColor: hues.get(h.who), opacity: 0.72 }} />;
+                    })()
+                  ) : (
+                    uniqueHolders.map((h) =>
+                      h.role === "restricted" ? (
+                        <span key={h.who} className="flex-1 rounded-full bg-ink-4/40" />
+                      ) : (
+                        <span key={h.who} className="flex-1 rounded-full" style={{ backgroundColor: hues.get(h.who), opacity: 0.72 }} />
+                      ),
+                    )
+                  )}
+                </span>
+              )}
             </button>
           }
         />
@@ -258,9 +314,25 @@ export function WorkKey({ id, members }: { id: string; members?: ChannelMembers 
             <div className="g-stagger flex flex-col">
               {ws.map((w) => {
                 const rec = recordOf(w.a);
+                const st = l.stateAt(rec);
                 // Only to the message its turn writes now; none yet, no key (its room kept).
                 const m = writingOf(l.msgs, rec);
-                return <Group key={rec} w={w} now={now} since={since(w)} may={l.may} stage={stageOf(l.stateAt(rec)?.status, m)} jump={m ? () => l.jump(m.n) : undefined} record={(task) => subOf(list, rec, task)} />;
+                return (
+                  <Group
+                    key={rec}
+                    w={w}
+                    now={now}
+                    since={since(w)}
+                    may={l.may}
+                    stage={stageOf(st?.status, m)}
+                    me={me}
+                    binds={binds}
+                    {...(st?.turnHolders ? { holders: st.turnHolders } : {})}
+                    revoked={!!st?.turnRevoked}
+                    {...(m ? { jump: () => l.jump(m.n) } : {})}
+                    record={(task) => subOf(list, rec, task)}
+                  />
+                );
               })}
             </div>
           </Menu.Popup>
@@ -315,10 +387,47 @@ const stageWord = (st: Stage) => (st.kind === "tool" ? st.tool : t(`bar.${st.kin
 /** One agent's group in the panel: its row, then its tasks. The row itself only folds its tasks
  *  (none, it is no key at all); going to its message and stopping it are keys of their own at its
  *  right (kumo + Neon, 2026-11-26: the whole row a jump was too easy to press). */
-function Group({ w, now, since, may, stage, jump, record }: { w: Worker<AgentRow>; now: number; since: number; may: boolean; stage: Stage; jump?: () => void; record: (t: Shown) => Session | undefined }) {
+function Group({
+  w,
+  now,
+  since,
+  may,
+  stage,
+  me,
+  binds,
+  holders,
+  revoked,
+  jump,
+  record,
+}: {
+  w: Worker<AgentRow>;
+  now: number;
+  since: number;
+  may: boolean;
+  stage: Stage;
+  me: Me | undefined;
+  binds: readonly Bind[];
+  holders?: TurnHolder[];
+  revoked?: boolean;
+  jump?: () => void;
+  record: (t: Shown) => Session | undefined;
+}) {
   const replying = w.phase === "reply";
   const [shut, setShut] = useState(false);
+  const [revoking, setRevoking] = useState(false);
   const folds = w.tasks.length > 0;
+  const rec = recordOf(w.a);
+  const showPerms = replying && ((holders?.length ?? 0) > 0 || !!revoked);
+  const revoke = async () => {
+    setRevoking(true);
+    try {
+      await api.revokeTurnPermission(rec);
+    } catch (e) {
+      toast(t("bar.revokePerm"), { error: true, description: errText(e) });
+    } finally {
+      setRevoking(false);
+    }
+  };
   const body = (
     <>
       <MemberFace member={w.a.member} name={w.a.nick || w.a.name} avatar={w.a.avatar} agent={w.a.agent} node={w.a.node} size={18} />
@@ -350,9 +459,47 @@ function Group({ w, now, since, may, stage, jump, record }: { w: Worker<AgentRow
         ) : (
           <NoKey />
         )}
-        {replying && may ? <StopSure label={t("bar.stop")} run={() => stopTurn(recordOf(w.a))} /> : <NoKey />}
+        {replying && may ? <StopSure label={t("bar.stop")} run={() => stopTurn(rec)} /> : <NoKey />}
       </div>
-      {!shut && w.tasks.map((x) => <TaskRow key={x.id} session={recordOf(w.a)} task={x} now={now} may={may} sub={record(x)} />)}
+      {showPerms && (
+        <div className="flex flex-wrap items-center gap-1 pr-1 pb-1.5 pl-8 text-[11px] text-ink-3" data-testid={`turn-perms-${rec}`}>
+          <span className="shrink-0 text-ink-4">{t("bar.perms")}</span>
+          {holders && holders.length > 0 ? (
+            holders.map((h) => {
+              const mine = isSelfHolder(h.who, me, binds);
+              const restricted = h.role === "restricted";
+              return (
+                <span key={h.who} className="g-tag inline-flex max-w-full items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] leading-4 text-ink-2">
+                  {restricted ? (
+                    <SquareDashed size={10} aria-hidden className="shrink-0 text-ink-4" />
+                  ) : (
+                    <Avatar {...(h.avatar ? { src: h.avatar } : {})} name={h.name} size={13} pattern={personPattern(h.who)} />
+                  )}
+                  <span className="truncate">{h.name}</span>
+                  {restricted && <span className="shrink-0 text-ink-4">{t("access.user")}</span>}
+                  {mine && (
+                    <button
+                      type="button"
+                      aria-label={t("bar.revokePerm")}
+                      disabled={revoking}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void revoke();
+                      }}
+                      className="g-press -mr-0.5 grid size-3.5 shrink-0 place-items-center rounded-sm text-ink-4 hover:bg-ink/10 hover:text-ink disabled:opacity-40"
+                    >
+                      <X size={10} aria-hidden />
+                    </button>
+                  )}
+                </span>
+              );
+            })
+          ) : (
+            <span className="text-ink-4">{t("bar.noPerm")}</span>
+          )}
+        </div>
+      )}
+      {!shut && w.tasks.map((x) => <TaskRow key={x.id} session={rec} task={x} now={now} may={may} sub={record(x)} />)}
     </>
   );
 }

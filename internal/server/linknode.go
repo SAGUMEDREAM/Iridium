@@ -351,6 +351,11 @@ func (s *Server) nodeSession(w http.ResponseWriter, r *http.Request, sub string)
 		}
 		// As named here: its id, the node it runs on (else the node it came from); nothing of a place there.
 		st.ID, st.Node, st.Computer, st.Cwd, st.WorkChannel = r.PathValue("id"), cmp.Or(st.Node, app), "", "", ""
+		for i := range st.TurnHolders {
+			if st.TurnHolders[i].Avatar != "" {
+				st.TurnHolders[i].Avatar = nodeFaceURL(app, st.TurnHolders[i].Avatar)
+			}
+		}
 		reply(w, http.StatusOK, st)
 		return true
 	}

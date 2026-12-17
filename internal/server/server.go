@@ -30,6 +30,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/hub"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/joinscript"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
@@ -308,6 +309,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		c, _ := s.route.WorkChannel(id)
 		return c.Channel
 	})
+	m.SetTurnHolders(s.turnHolderInfos)
 	s.loadFar()
 	s.upgrade(upgrades) // upgrade.go
 	// Known to have a message taken back before it is written: an agent given something between
@@ -476,6 +478,7 @@ func (s *Server) Handler(local bool) http.Handler {
 	mux.HandleFunc("POST /v1/internal/sessions/{id}/interrupt", s.stopping(s.inGuestTurn(s.interrupt)))
 	mux.HandleFunc("POST /v1/internal/sessions/{id}/tasks/{task}/stop", s.steers(s.inGuestTurn(s.stopTask)))
 	mux.HandleFunc("POST /v1/internal/sessions/{id}/stop", s.steers(s.inGuestTurn(s.stop)))
+	mux.HandleFunc("DELETE /v1/internal/sessions/{id}/turn/permission", s.steers(s.inGuestTurn(s.revokeTurnPerm)))
 	mux.HandleFunc("POST /v1/internal/sessions/{id}/recheck", s.use(s.recheck))
 	// The session's agent's own commands (an app sets its menu from them).
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/commands", func(w http.ResponseWriter, r *http.Request) {
@@ -1040,6 +1043,37 @@ func (s *Server) stopTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.done(w, r, err)
+}
+
+func (s *Server) revokeTurnPerm(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	if c.byAgent() || c.script != "" || strings.HasPrefix(c.Login, ident.AgentPrefix) {
+		s.forbid(w, r, &access.Denied{What: "revoking turn permission on " + s.ownName(), Need: access.NeedPerson})
+		return
+	}
+	if !c.Web() && !c.Host() && !s.isLinkCaller(c) {
+		s.forbid(w, r, &access.Denied{What: "revoking turn permission on " + s.ownName(), Need: access.NeedLogin})
+		return
+	}
+	id := r.PathValue("id")
+	remaining, allRevoked, changed, actor := s.revokeTurnPermission(id, c)
+	if remaining == nil {
+		remaining = []api.TurnHolder{}
+	}
+	if changed && s.ss != nil {
+		names := make([]string, 0, len(remaining))
+		for _, h := range remaining {
+			names = append(names, h.Name)
+		}
+		now := "none"
+		if len(names) > 0 {
+			now = strings.Join(names, ", ")
+		}
+		note := cmp.Or(actor, c.Name, c.ID()) + " revoked permission; this turn now has: " + now
+		line := assemble.Of(assemble.IridiumPart(assemble.Iridium{Events: []string{note}}))
+		_, _ = s.ss.SendIfRunning(r.Context(), id, "", line)
+	}
+	reply(w, http.StatusOK, map[string]any{"ok": true, "changed": changed, "turnHolders": remaining, "turnRevoked": allRevoked})
 }
 
 func (s *Server) stop(w http.ResponseWriter, r *http.Request) {

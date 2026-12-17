@@ -273,6 +273,11 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 		if now != ch && r.host.HasIR(to) {
 			evs = append(evs, assemble.JoinedFrom(r.channelName(ch), ch, r.channelName(now)))
 		}
+		if d.Origin != nil {
+			if line := r.host.TurnPermLine(to, *d.Origin); line != "" {
+				evs = append(evs, line)
+			}
+		}
 	}
 	// The computers of the person the turn acts as (ir sh): joining one going on, its own
 	// person's, whoever's this input is.

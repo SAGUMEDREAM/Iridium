@@ -250,8 +250,35 @@ func (s *Server) checkVisibleGroups(c caller, gs []int64) error {
 
 // checkMachine enforces live machine authorization for caller c on machine ("" or "host" for this
 // Iridium's own host, else a personal Computer's ID or name). Shared folder groups never confer
-// machine or file access (#112, #121, #204, #208); Admin (merged with Bash) grants full access.
+// machine or file access (#112, #121, #204, #208); Member (merged with Bash) grants full access.
+// For a running agent turn with multiple active non-revoked holders (#253), the initiator is
+// checked first, then interjecting Member/Master holders in order; if all holders revoked, access
+// is refused immediately naming the machine (#320, #324).
 func (s *Server) checkMachine(c caller, machine string) error {
+	if c.byAgent() && c.session != "" && s.turnRevoked(c.session) {
+		return errNonGuestOnly.Doing("using " + s.machineLabel(machine)).Because("all permissions on this turn were revoked")
+	}
+	err := s.checkMachineOne(c, machine)
+	if err == nil || !c.byAgent() || c.session == "" {
+		return err
+	}
+	holders, _ := s.liveTurnHolders(c.session)
+	for _, h := range holders {
+		if h.App == c.App && h.Login == c.Login && h.Limited == c.Limited {
+			continue
+		}
+		alt := c
+		alt.Identity = h
+		alt.Identity.Session = c.session
+		alt.linkFor = ""
+		if s.checkMachineOne(alt, machine) == nil {
+			return nil
+		}
+	}
+	return err
+}
+
+func (s *Server) checkMachineOne(c caller, machine string) error {
 	id, valid := s.turnIdentity(c)
 	l, _, linked := s.turnLink(c)
 	own := s.ownName()

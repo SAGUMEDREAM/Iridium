@@ -645,6 +645,20 @@ func newestOf(raw json.RawMessage) int64 {
 // forwarding to the Iridium app that runs that session, where it goes as the person its turn is
 // for; a person by its login, name and face; each with the person its turn is for (c's identity).
 func (s *Server) linkLogin(c caller, app string) serverlink.Login {
+	if c.byAgent() && c.session != "" && app != "" {
+		if holders, _ := s.liveTurnHolders(c.session); len(holders) > 1 && s.receivedNodeAdmin(c, app) != nil {
+			for _, h := range holders {
+				alt := c
+				alt.Identity = h
+				alt.Identity.Session = c.session
+				alt.linkFor = ""
+				if s.receivedNodeAdmin(alt, app) == nil {
+					c = alt
+					break
+				}
+			}
+		}
+	}
 	full, limited := s.linkPerson(c.Identity)
 	if full == "" {
 		full = gate.HostID

@@ -146,6 +146,9 @@ type Host interface {
 	// JoinedOrigin is whose session's turn going on is once an input of o's joins it (its own,
 	// as ir acts in it); none going on, o's: the turn it begins.
 	JoinedOrigin(session string, o gate.Identity) gate.Identity
+	// TurnPermLine returns a short note when a Restricted speaker interjects into a running turn
+	// that holds higher-privilege permissions; "" when no note is needed (#277, #320).
+	TurnPermLine(session string, speaker gate.Identity) string
 	// Opener is the person who opened session (or whose agent started it), if known.
 	Opener(session string) (gate.Identity, bool)
 	// Same is the one person author is with another login, bound across a Link (docs/link.md

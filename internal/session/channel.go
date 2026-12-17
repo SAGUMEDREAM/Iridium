@@ -110,6 +110,13 @@ func (m *Manager) SetMemberTitle(f func(id string) (string, bool)) { m.titled.St
 // the server's, from its calls (route.WorkChannel).
 func (m *Manager) SetWorking(f func(id string) string) { m.working.Store(&f) }
 
+// SetTurnHolders has f report active turn permission holders and whether all holders were revoked
+// for a running session (api.SessionState.TurnHolders / TurnRevoked). f must not call back into
+// the Manager or any Hosted session.
+func (m *Manager) SetTurnHolders(f func(id string) ([]api.TurnHolder, bool)) {
+	m.turnHolders.Store(&f)
+}
+
 // host is the manager as its channels' Host.
 type host struct{ m *Manager }
 

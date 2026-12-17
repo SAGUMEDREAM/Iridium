@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // The login a turn is for (decision 18, draft 二「权限」): of the input that began it. A person's
@@ -55,9 +57,10 @@ type origins struct {
 
 // turnOf is a turn going on.
 type turnOf struct {
-	id     string
-	base   *gate.Identity // fixed at turn start; grants are always read at use
-	inputs []string       // all participants, for notification and attribution
+	id      string
+	base    *gate.Identity  // fixed at turn start; grants are always read at use
+	inputs  []string        // all participants, for notification and attribution
+	revoked map[string]bool // canonical holder keys revoked on this turn (#253, #320)
 }
 
 type takenInput struct {
@@ -305,12 +308,16 @@ func (s *Server) originNotice(n session.Notice) {
 		s.turns.mu.Lock()
 		s.turns.init()
 		t := s.turns.turn[id]
-		if t != nil && (n.Turn == "" || t.id == "" || t.id == n.Turn) {
+		joined := t != nil && (n.Turn == "" || t.id == "" || t.id == n.Turn)
+		if joined {
 			t.inputs = append(t.inputs, n.Text)
 		} else {
 			s.turns.pending[id] = append(s.turns.pending[id], takenInput{input: n.Text, turn: n.Turn})
 		}
 		s.turns.mu.Unlock()
+		if joined {
+			s.refreshTurnHolders(id)
+		}
 	case session.NoticeTurnStart:
 		explicitInput := n.Input
 		if n.Input == "" && n.Reports == "" {
@@ -371,6 +378,7 @@ func (s *Server) originNotice(n session.Notice) {
 		if carry {
 			s.keepOrigin(lastOriginKey(id), t.base)
 		}
+		s.refreshTurnHolders(id)
 	case session.NoticeTurnEnd, session.NoticeEnded:
 		o, ok := s.originNow(id, true)
 		s.turns.mu.Lock()
@@ -415,6 +423,7 @@ func (s *Server) originNotice(n session.Notice) {
 				}
 			}
 		}
+		s.refreshTurnHolders(id)
 	case session.NoticeAsk:
 		if n.Ask == nil {
 			return
@@ -518,9 +527,20 @@ func (s *Server) originOf(id string) (gate.Identity, bool) { return s.originNow(
 func (s *Server) originNow(id string, on bool) (gate.Identity, bool) {
 	s.turns.mu.Lock()
 	if live := s.turns.turn[id]; live != nil {
+		base := live.base
+		hasRevoked := len(live.revoked) > 0
 		s.turns.mu.Unlock()
-		if live.base != nil {
-			return *live.base, true
+		if !on && hasRevoked {
+			active, allRevoked := s.liveTurnHolders(id)
+			if len(active) > 0 {
+				return active[0], true
+			}
+			if allRevoked {
+				return s.noOne(), true
+			}
+		}
+		if base != nil {
+			return *base, true
 		}
 		return gate.Identity{}, false
 	}
@@ -876,6 +896,273 @@ func (s *Server) TurnFor(id, input string) string {
 		return ch
 	}
 	return ""
+}
+
+func (s *Server) holderKey(o gate.Identity) string {
+	id := o.ID()
+	if id == "" {
+		id = o.App + "\x00" + o.Login
+	}
+	if s != nil && s.st != nil {
+		return s.oneID(id)
+	}
+	return id
+}
+
+func (s *Server) identityRole(o gate.Identity) string {
+	if s == nil {
+		return "restricted"
+	}
+	if o.Host() || (s.st != nil && s.hostMaster(o.ID())) {
+		return "master"
+	}
+	if s.g == nil {
+		return "restricted"
+	}
+	if o.Node && !o.Web() {
+		if l, _, ok := s.turnLink(caller{Identity: o}); ok && l.On && s.linkGrant(l, o, !o.Limited).Bash {
+			return "member"
+		}
+		return "restricted"
+	}
+	if s.can(o, store.Host).Bash {
+		return "member"
+	}
+	return "restricted"
+}
+
+// identityDisplay resolves a holder's display fields without touching s.m or Hosted (safe under h.mu).
+func (s *Server) identityDisplay(o gate.Identity) (who, name, avatar string) {
+	who = o.ID()
+	switch {
+	case o.Host():
+		who = cmp.Or(who, gate.HostID)
+		name = cmp.Or(o.Name, s.ownName())
+		if o.Login != "" && o.Login != gate.HostID && s.g != nil {
+			if info, ok := s.gate().Endpoint(o.Login); ok {
+				name = cmp.Or(info.Name, name)
+				avatar = info.Avatar
+			}
+		}
+	case o.Web():
+		name = cmp.Or(o.Name, o.Login)
+		if s.g != nil {
+			if info, ok := s.gate().Endpoint(o.Login); ok {
+				name = cmp.Or(info.Name, name)
+				avatar = info.Avatar
+			}
+		}
+	case o.Login != "":
+		name = cmp.Or(s.peerLoginName(o.App, o.Login, caller{Identity: o}), o.Name, o.Login)
+		if s.st != nil {
+			avatar = s.loginAvatarURL(o.App, o.Login)
+		}
+	default:
+		name = cmp.Or(o.Name, o.App, "?")
+	}
+	return who, cmp.Or(name, who, "?"), avatar
+}
+
+// liveTurnHolders returns active non-revoked permission holders for session id's running turn
+// (initiator first, plus interjecting Member/Master callers; Restricted interjections never add
+// permissions, #253, #277, #320). allRevoked is true when at least one holder revoked and zero remain.
+func (s *Server) liveTurnHolders(id string) (active []gate.Identity, allRevoked bool) {
+	if s == nil || id == "" {
+		return nil, false
+	}
+	s.turns.mu.Lock()
+	live := s.turns.turn[id]
+	if live == nil {
+		s.turns.mu.Unlock()
+		return nil, false
+	}
+	var base *gate.Identity
+	if live.base != nil {
+		cp := *live.base
+		base = &cp
+	}
+	inputs := slices.Clone(live.inputs)
+	rev := maps.Clone(live.revoked)
+	resolved := make(map[string]gate.Identity, len(inputs))
+	for _, in := range inputs {
+		if n, ok := s.turns.inputs[in]; ok {
+			resolved[in] = n.o
+		}
+	}
+	s.turns.mu.Unlock()
+
+	var candidates []gate.Identity
+	if base != nil && s.isRealInitiator(*base) {
+		candidates = append(candidates, *base)
+	}
+	for _, in := range inputs {
+		o, ok := resolved[in]
+		if !ok {
+			o, ok = s.keptOriginOf(inputOriginKey(id, in))
+		}
+		if ok && s.isRealInitiator(o) {
+			candidates = append(candidates, o)
+		}
+	}
+	seen := map[string]bool{}
+	for i, o := range candidates {
+		key := s.holderKey(o)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if rev[key] || (o.ID() != "" && rev[o.ID()]) {
+			continue
+		}
+		if i > 0 && s.identityRole(o) == "restricted" {
+			continue
+		}
+		active = append(active, o)
+	}
+	return active, len(rev) > 0 && len(active) == 0
+}
+
+func (s *Server) turnRevoked(id string) bool {
+	if s == nil || id == "" {
+		return false
+	}
+	s.turns.mu.Lock()
+	live := s.turns.turn[id]
+	hasRev := live != nil && len(live.revoked) > 0
+	s.turns.mu.Unlock()
+	if !hasRev {
+		return false
+	}
+	_, allRevoked := s.liveTurnHolders(id)
+	return allRevoked
+}
+
+// turnHolderInfos builds api.TurnHolder snapshots for SessionState (safe under Hosted.mu).
+func (s *Server) turnHolderInfos(id string) ([]api.TurnHolder, bool) {
+	active, allRevoked := s.liveTurnHolders(id)
+	if len(active) == 0 {
+		return nil, allRevoked
+	}
+	s.turns.mu.Lock()
+	var baseKey string
+	var baseCopy *gate.Identity
+	if live := s.turns.turn[id]; live != nil && live.base != nil {
+		cp := *live.base
+		baseCopy = &cp
+	}
+	s.turns.mu.Unlock()
+	if baseCopy != nil {
+		baseKey = s.holderKey(*baseCopy)
+	}
+	out := make([]api.TurnHolder, 0, len(active))
+	for i, o := range active {
+		who, name, avatar := s.identityDisplay(o)
+		init := (baseKey != "" && s.holderKey(o) == baseKey) || (baseKey == "" && i == 0)
+		out = append(out, api.TurnHolder{
+			Who:       who,
+			Name:      name,
+			Avatar:    avatar,
+			Role:      s.identityRole(o),
+			Initiator: init,
+		})
+	}
+	return out, false
+}
+
+// turnPermLine returns a short soft-constraint notice when a Restricted caller interjects into a
+// running turn holding higher-privilege permissions (#277, #320).
+func (s *Server) turnPermLine(id string, speaker gate.Identity) string {
+	if s == nil || !s.isRealInitiator(speaker) || s.identityRole(speaker) != "restricted" {
+		return ""
+	}
+	active, allRevoked := s.liveTurnHolders(id)
+	if allRevoked {
+		return "Permissions on this turn: none (revoked)."
+	}
+	var names []string
+	hasPriv := false
+	for _, h := range active {
+		role := s.identityRole(h)
+		if role != "restricted" {
+			hasPriv = true
+		}
+		_, name, _ := s.identityDisplay(h)
+		names = append(names, name)
+	}
+	if !hasPriv {
+		return ""
+	}
+	_, speakerName, _ := s.identityDisplay(speaker)
+	return "Permissions on this turn: " + strings.Join(names, ", ") + ". " + speakerName + " has restricted access here; confirm with a holder before running machine actions for them."
+}
+
+// revokeTurnPermission removes caller c's own permission (and bound pair) from session id's live
+// turn. Another caller cannot revoke someone else's permission (#253, #320).
+func (s *Server) revokeTurnPermission(id string, c caller) (remaining []api.TurnHolder, allRevoked, changed bool, actorName string) {
+	if s == nil || id == "" {
+		return nil, false, false, ""
+	}
+	keys := map[string]bool{}
+	addKey := func(o gate.Identity) {
+		if k := s.holderKey(o); k != "" {
+			keys[k] = true
+		}
+		if oid := o.ID(); oid != "" {
+			keys[oid] = true
+		}
+	}
+	addKey(c.Identity)
+	if tid, ok := s.turnIdentity(c); ok {
+		addKey(tid)
+	}
+	active, _ := s.liveTurnHolders(id)
+	matched := false
+	for _, h := range active {
+		if keys[s.holderKey(h)] || (h.ID() != "" && keys[h.ID()]) {
+			matched = true
+			addKey(h)
+			if actorName == "" {
+				_, actorName, _ = s.identityDisplay(h)
+			}
+		}
+	}
+	if matched {
+		s.turns.mu.Lock()
+		if live := s.turns.turn[id]; live != nil {
+			if live.revoked == nil {
+				live.revoked = map[string]bool{}
+			}
+			for k := range keys {
+				if !live.revoked[k] {
+					live.revoked[k] = true
+					changed = true
+				}
+			}
+		}
+		s.turns.mu.Unlock()
+	}
+	remaining, allRevoked = s.turnHolderInfos(id)
+	if changed {
+		s.refreshTurnHolders(id)
+	}
+	return remaining, allRevoked, changed, actorName
+}
+
+func (s *Server) refreshTurnHolders(id string) {
+	if s == nil || id == "" {
+		return
+	}
+	if s.far != nil && s.far.Far(id) != "" {
+		if st, _ := s.far.FarLast(id); st != nil && s.hub != nil {
+			cp := *st
+			s.farHere(&cp)
+			s.hub.Set("session:"+id, cp)
+		}
+		return
+	}
+	if s.m != nil {
+		s.m.Refresh([]string{id})
+	}
 }
 
 // Owner is the ID usage of session id's turn is counted to: its origin's, and the app it came by

@@ -34,6 +34,7 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 | `POST /v1/internal/sessions/{id}/interrupt` | → `{ok}` | 停掉当前回合（Esc），agent 留着。队列暂停 |
 | `POST /v1/internal/sessions/{id}/tasks/{task}/stop` | → `{ok}` | 停掉一个后台任务（`tasks[].stop` 为真的才行，Claude 的 `stop_task`），回合和别的任务照常 |
 | `POST /v1/internal/sessions/{id}/stop` | → `{ok}` | 停掉 agent 进程（关 stdin，写完记录自己退出）。会话还在，下一条消息再拉起。队列暂停 |
+| `DELETE /v1/internal/sessions/{id}/turn/permission` | → `{ok, changed, turnHolders, turnRevoked}` | 仅本人可调：从当前运行回合撤销自己的权限（含已绑定登录），不停止回合；若全部撤销，后续机器调用立即返回 403 |
 | `POST /v1/internal/sessions/{id}/recheck` | → `{gone}` | 立刻再看一次它的目录在不在（`channels.md`“路径不存在”）：还不在 `gone` 为真；回来了就出归档。访客不能 |
 | `POST /v1/internal/sessions/{id}/confirm` | `ApprovalAsk{reason}` → `ApprovalState` | Claude 的 auto 模式拦下它要的一步时，一条命令：进程立刻切到 manual，只为下一步，交人确认（见“一步确认”）；只有会话自己的 agent 能问，别人 403 |
 | `GET /v1/internal/approvals` | — → `Approvals` | 等这个人批的（`Approval`：`kind` `step` 是会话要跑的一步，`ask` 是它的卡；以后别的种类也进这里）；只给人，只列这个人自己触发的回合提的（`origin.go`；别人触发的不列，会话里的卡照旧能答；kumo，2026-12-04） |

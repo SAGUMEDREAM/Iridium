@@ -341,6 +341,7 @@ func (h *fakeHost) JoinedOrigin(id string, o gate.Identity) gate.Identity {
 	}
 	return o
 }
+func (h *fakeHost) TurnPermLine(string, gate.Identity) string { return "" }
 func (h *fakeHost) Unnames(string, int64, []string) {}
 func (h *fakeHost) NamesPerson(text string) bool {
 	return slices.ContainsFunc(h.people, func(n string) bool { return strings.Contains(text, "@"+n) })

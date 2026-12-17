@@ -226,6 +226,13 @@ func (s *Server) farHere(st *api.SessionState) {
 	st.Archived, st.Own, st.Launcher, st.Opener, st.Subagent, st.Parent, st.Call = kept && !r.Shown, false, "", "", false, "", ""
 	st.Agents, st.In = s.channelOf(st.ID)
 	st.Spawned = s.spawnedOf(st.ID)
+	if st.Status != api.StatusIdle {
+		if holders, rev := s.turnHolderInfos(st.ID); len(holders) > 0 || rev {
+			st.TurnHolders, st.TurnRevoked = holders, rev
+		}
+	} else {
+		st.TurnHolders, st.TurnRevoked = nil, false
+	}
 }
 
 // keepFarState keeps st, a session's state another Iridium said, now and then.

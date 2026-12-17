@@ -174,7 +174,8 @@ type Manager struct {
 	spawned  atomic.Pointer[func([]api.Session)]
 	named    atomic.Pointer[func(string) string]                    // SetNamed
 	faced    atomic.Pointer[func(string, *api.SessionState) string] // SetFaced
-	working  atomic.Pointer[func(string) string]                    // SetWorking
+	working     atomic.Pointer[func(string) string]                    // SetWorking
+	turnHolders atomic.Pointer[func(string) ([]api.TurnHolder, bool)]  // SetTurnHolders
 	cleared  atomic.Pointer[func(old, next string)]
 	created  atomic.Pointer[func(ctx context.Context, id string, req api.NewSession) (func(), error)]
 	selfOf   atomic.Pointer[func(id string) assemble.Self]

@@ -178,6 +178,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/sessions/{id}/interrupt":           {who: "HMS", agents: "GALK"},
 	"POST internal/sessions/{id}/tasks/{task}/stop":   {who: "HMSGALK", skip: true}, // Stopping a task changes it for later callers.
 	"POST internal/sessions/{id}/stop":                {who: "HMSGALK", skip: true}, // Stopping C's agent leaves later callers no process.
+	"DELETE internal/sessions/{id}/turn/permission":   {who: "HMSGLK", skip: true},  // In-person self-revoke only (A/P/C/N/R refused); revoking G's turn drops A's origin for later calls.
 	"POST internal/sessions/{id}/recheck":             {who: "HMSL", agents: "L"},    // a guest: looked at again within a minute anyway
 	"PUT internal/sessions/{id}/model":                {who: "HMS", body: `{"model":"x"}`, agents: "GALK"},
 	"PUT internal/sessions/{id}/mode":                 {who: "HMS", body: `{"mode":"x"}`, agents: "GALK"}, // of a channel, no such session: its agents'; a guest none that asks nobody (TestGuestAgentSettings)

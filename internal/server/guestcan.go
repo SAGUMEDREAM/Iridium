@@ -110,6 +110,8 @@ func guestSub(method, sub string) bool {
 		return slices.Contains([]string{"model", "mode", "effort", "preset", "ultracode"}, sub)
 	case http.MethodPatch:
 		return sub == ""
+	case http.MethodDelete:
+		return sub == "turn/permission"
 	}
 	return false
 }
@@ -451,6 +453,7 @@ func (s *Server) guestView(c caller, st *api.SessionState) *api.SessionState {
 		Asks: []api.Ask{}, Tasks: []api.Task{}, Queue: []api.Queued{},
 		Model: st.Model, Mode: st.Mode, Proc: st.Proc, Pick: st.Pick, Effort: st.Effort, EffortNow: st.EffortNow,
 		Models: st.Models, Efforts: st.Efforts, Preset: st.Preset, Ultracode: st.Ultracode, AgentName: st.AgentName,
+		TurnHolders: slices.Clone(st.TurnHolders), TurnRevoked: st.TurnRevoked,
 	}
 	for _, m := range st.Modes {
 		if !slices.Contains(bypassModes, m) || m == st.Mode {

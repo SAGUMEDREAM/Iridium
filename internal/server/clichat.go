@@ -36,6 +36,7 @@ var chatRoutes = func() *http.ServeMux {
 		"PUT /v1/internal/sessions/{id}/effort",
 		"PUT /v1/internal/sessions/{id}/mode",
 		"POST /v1/internal/sessions/{id}/interrupt",
+		"DELETE /v1/internal/sessions/{id}/turn/permission",
 		"GET /v1/internal/sessions/{id}/files/{ref}",
 		"GET /v1/internal/channels/{id}/members",
 		"POST /v1/internal/channels/{id}/members",

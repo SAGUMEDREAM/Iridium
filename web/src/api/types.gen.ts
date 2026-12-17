@@ -357,6 +357,24 @@ export interface SessionState extends Session {
    * draws it by it (docs/link.md "会话接口").
    */
   face?: string;
+  /**
+   * TurnHolders lists active (non-revoked) holders on the current turn, initiator first (#253, #320).
+   */
+  turnHolders?: TurnHolder[];
+  /**
+   * TurnRevoked is true while a live turn has zero remaining holders after self-revocation.
+   */
+  turnRevoked?: boolean;
+}
+/**
+ * TurnHolder is one active person holding permissions on a running agent turn (#253, #320).
+ */
+export interface TurnHolder {
+  who: string;
+  name: string;
+  avatar?: string;
+  role: string; // "master", "member", or "restricted"
+  initiator?: boolean;
 }
 /**
  * Ultracode is a Claude session's ultracode. On: asked for (what the switch shows); Active: asked
