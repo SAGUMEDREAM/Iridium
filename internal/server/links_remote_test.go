@@ -255,6 +255,7 @@ func TestUnansweredFarDeliveryPreservesOriginAndMessage(t *testing.T) {
 	released = true
 	unlock()
 	waitFarTurn(t, a, b, far)
+	wantRunningHolders(t, b.watchTurn(far), me.ID())
 
 	o, ok := b.s.originOf(far)
 	if !ok || o.ID() != me.ID() {

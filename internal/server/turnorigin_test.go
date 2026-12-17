@@ -2,8 +2,10 @@ package server
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -210,4 +212,158 @@ func TestTurnPermissionUnionAndSelfRevoke(t *testing.T) {
 		t.Fatalf("actsAs after full revoke = %+v %v, want unknownOrigin", o, ok)
 	}
 	s.originNotice(session.Notice{Session: sid, Kind: session.NoticeTurnEnd, Turn: "t2"})
+}
+
+// Verifies Genta #359/#369 & Tsutomu #357/#361: originNow promotes an interjecting Member for
+// host-level routes, turnMay evaluates disjoint computers and credentials per resource across
+// active non-revoked holders (never stale request-start callers), and downgrading an interjecting
+// Member pushes an updated SessionState to online watchers.
+func TestTurnPermissionsDisjointResourcesAndDowngradePush(t *testing.T) {
+	t.Parallel()
+	boxA := startBoxNamed(t, "box-a")
+	boxA.computer()
+	l := boxA.l
+	s := l.s
+	master := l.s.meID()
+	alice := l.addPanel("alice")
+	bob := l.addPanel("bob")
+	guest := l.addGuest("guest")
+	if err := s.setHostAccess(guest, store.Access{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.gate().SetOwner(boxA.id, master); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.st.ChangeAccess(boxA.id, s.personID(alice), s.personID(master), &store.Access{Bash: true}); err != nil {
+		t.Fatal(err)
+	}
+	l.want(200, "socket", "PUT", "/v1/internal/secrets/SEC_A", api.SetSecret{Value: "val-a-fixture"}, nil)
+	l.want(200, "socket", "PUT", grantPath("secret:SEC_A", s.personID(alice)), api.MachineGrant{}, nil)
+	l.want(200, "socket", "PUT", "/v1/internal/secrets/SEC_B", api.SetSecret{Value: "val-b-fixture"}, nil)
+	l.want(200, "socket", "PUT", grantPath("secret:SEC_B", s.personID(bob)), api.MachineGrant{}, nil)
+
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)})
+	id := l.agentOf(ch)
+	states := l.watchTurn(id)
+	l.speakTo(guest, ch, id, "need help BUSY")
+	wantRunningHolders(t, states, s.personID(guest))
+	// Non-checkMachine host route (GET /v1/internal/actors) starts 403 for Restricted initiator.
+	l.want(403, "agent-in:"+id, "GET", "/v1/internal/actors", nil, nil)
+
+	l.speakTo(alice, ch, id, "use box-a and sec-a")
+	wantRunningHolders(t, states, s.personID(guest), s.personID(alice))
+	// Single-path originNow promotion lets non-checkMachine host routes see the interjecting Member.
+	l.want(200, "agent-in:"+id, "GET", "/v1/internal/actors", nil, nil)
+	if o, ok := s.actsAs(id); !ok || o.ID() != s.personID(alice) {
+		t.Fatalf("actsAs after alice interject = %+v %v, want %s", o, ok, s.personID(alice))
+	}
+
+	l.speakTo(bob, ch, id, "use sec-b too")
+	wantRunningHolders(t, states, s.personID(guest), s.personID(alice), s.personID(bob))
+	var listed api.Secrets
+	l.want(200, "agent-in:"+id, "GET", "/v1/internal/secrets", nil, &listed)
+	if len(listed.Secrets) != 2 {
+		t.Fatalf("expected disjoint secrets SEC_A and SEC_B via union, got %+v", listed.Secrets)
+	}
+	staleAlice := caller{Identity: s.webWho(alice, "alice"), agent: true, session: id}
+	if err := s.checkMachine(staleAlice, boxA.id); err != nil {
+		t.Fatalf("box-a denied while alice active: %v", err)
+	}
+
+	// Alice revokes: stale request-start alice caller immediately loses box-a and SEC_A, while bob keeps SEC_B.
+	l.withdraw(alice, id, true, false)
+	wantRunningHolders(t, states, s.personID(guest), s.personID(bob))
+	if err := s.checkMachine(staleAlice, boxA.id); err == nil {
+		t.Fatal("stale alice caller unexpectedly kept box-a access after self-revoke")
+	}
+	l.want(200, "agent-in:"+id, "GET", "/v1/internal/secrets", nil, &listed)
+	if len(listed.Secrets) != 1 || listed.Secrets[0].Name != "SEC_B" {
+		t.Fatalf("expected only SEC_B after alice revoked, got %+v", listed.Secrets)
+	}
+
+	// Downgrading bob from Member to Restricted pushes updated SessionState dropping bob.
+	if err := s.setHostAccess(bob, store.Access{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	wantRunningHolders(t, states, s.personID(guest))
+	l.want(403, "agent-in:"+id, "GET", "/v1/internal/actors", nil, nil)
+
+	l.want(200, "web", "POST", "/v1/internal/sessions/"+id+"/interrupt", nil, nil)
+	l.idle(id)
+}
+
+// Verifies turnstate persists interjecting holders across restart, survives a re-emitted
+// NoticeTurnStart for the same turn ID, and is cleared on NoticeTurnEnd.
+func TestTurnStatePersistsInterjectionAndClearsOnEnd(t *testing.T) {
+	t.Parallel()
+	rig := newRestartRig(t)
+	l, stop := rig.up()
+	defer func() { stop() }()
+	s := l.s
+	alice := s.webWho(l.addPanel("alice"), "alice")
+	guest := s.webWho(l.addGuest("guest"), "guest")
+	const sid = "persist-sid"
+	inG := session.NewInputID()
+	inA := session.NewInputID()
+	s.noteInput(sid, inG, guest)
+	s.originNotice(session.Notice{Session: sid, Kind: session.NoticeTurnStart, Turn: "t1", Input: inG})
+	s.noteInput(sid, inA, alice)
+	s.originNotice(session.Notice{Session: sid, Kind: session.NoticeTaken, Turn: "t1", Text: inA})
+
+	// Restart sharing the same store (no in-memory s.turns).
+	stop()
+	l, stop = rig.up()
+	restarted := l.s
+	holders, rev := restarted.turnHolderInfos(sid)
+	if rev || len(holders) != 2 || holders[0].Who != guest.ID() || !holders[0].Initiator || holders[1].Who != alice.ID() {
+		t.Fatalf("after restart with interjection: %+v rev=%v", holders, rev)
+	}
+	// Revoke after restart (when s.turns.turn[sid] is nil) and ensure re-emitted NoticeTurnStart keeps it.
+	keys, _, _ := restarted.prepareTurnRevoke(sid, caller{Identity: alice})
+	if !restarted.recordTurnRevoke(sid, keys) {
+		t.Fatal("expected post-restart revoke to change persisted turnstate")
+	}
+	restarted.originNotice(session.Notice{Session: sid, Kind: session.NoticeTurnStart, Turn: "t1", Input: inG})
+	holders, rev = restarted.turnHolderInfos(sid)
+	if rev || len(holders) != 1 || holders[0].Who != guest.ID() {
+		t.Fatalf("re-emitted NoticeTurnStart lost revocation: %+v rev=%v", holders, rev)
+	}
+	// Ending t1 clears turnstate so a fresh turn t2 for alice starts clean.
+	restarted.originNotice(session.Notice{Session: sid, Kind: session.NoticeTurnEnd, Turn: "t1"})
+	if _, has := restarted.keptTurnStateOf(sid); has {
+		t.Fatal("turnstate lingered after NoticeTurnEnd")
+	}
+	inA2 := session.NewInputID()
+	restarted.noteInput(sid, inA2, alice)
+	restarted.originNotice(session.Notice{Session: sid, Kind: session.NoticeTurnStart, Turn: "t2", Input: inA2})
+	holders, rev = restarted.turnHolderInfos(sid)
+	if rev || len(holders) != 1 || holders[0].Who != alice.ID() {
+		t.Fatalf("fresh turn t2 did not start clean: %+v rev=%v", holders, rev)
+	}
+}
+
+// Verifies that when the remote execution node A is offline, B refuses the revocation request
+// instead of falsely clearing the holder bar while A may still hold permissions.
+func TestTurnPermissionsFarOfflineKeepsHolder(t *testing.T) {
+	t.Parallel()
+	rig := newRestartRig(t)
+	a, stop := rig.up()
+	aNode := a.s.self
+	r := newFarRigAt(t, a)
+	r.b.speakTo(r.kumo, r.ch, r.far, "start BUSY")
+	r.waitTurn()
+	wantRunningHolders(t, r.b.watchTurn(r.far), r.b.s.personID(r.kumo))
+	stop()
+	deadline := time.Now().Add(5 * time.Second)
+	for r.b.s.far.Remote(aNode).Online() && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	code := asWeb(r.b, r.kumo, http.MethodDelete, "/v1/internal/sessions/"+r.far+"/turn/permission", nil, nil)
+	if code == http.StatusOK {
+		t.Fatal("expected non-200 when remote executor is offline")
+	}
+	holders, rev := r.b.s.turnHolderInfos(r.far)
+	if rev || len(holders) != 1 || holders[0].Who != r.b.s.personID(r.kumo) {
+		t.Fatalf("holder cleared despite offline executor: %+v rev=%v", holders, rev)
+	}
 }

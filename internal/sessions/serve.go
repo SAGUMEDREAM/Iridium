@@ -29,7 +29,7 @@ var PeerMay = map[string]bool{
 	"SetModel": true, "SetEffort": true, "SetPreset": true, "SetUltracode": true,
 	// What works here works the same across a Link.
 	"SetMode": true, "Rules": true, "ClearRules": true, "Injections": true, "Shell": true, "ShellRead": true, "ShellStop": true,
-	"PatchAgent": true, "Card": true, "Face": true, "InputState": true,
+	"PatchAgent": true, "Card": true, "Face": true, "InputState": true, "RevokeTurn": true,
 }
 
 // Open is what another Iridium asks a session of: the login shared with it (a role, a kind of
@@ -132,7 +132,7 @@ func Methods() []string {
 			out = append(out, n)
 		}
 	}
-	out = append(out, "InputState")
+	out = append(out, "InputState", "RevokeTurn")
 	return out
 }
 
@@ -424,6 +424,19 @@ func answer(ctx context.Context, local Sessions, feed *Feed, p Peer, m Msg, repl
 		}
 		b, _ := json.Marshal(state)
 		return []json.RawMessage{b}, nil
+	}
+	if m.M == "RevokeTurn" {
+		if len(m.A) < 2 {
+			return nil, fmt.Errorf("%w: RevokeTurn: missing keys", session.ErrBadRequest)
+		}
+		var keys []string
+		if err := json.Unmarshal(m.A[1], &keys); err != nil {
+			return nil, fmt.Errorf("%w: RevokeTurn: bad keys", session.ErrBadRequest)
+		}
+		if r, ok := p.(interface{ RevokeTurn(id string, keys []string) }); ok {
+			r.RevokeTurn(id, keys)
+		}
+		return nil, nil
 	}
 	if (m.M == "Answer" || m.M == "AnswerCard") && !p.Theirs(id, "", "") {
 		return nil, session.ErrNotFound // an ask of a turn not its own

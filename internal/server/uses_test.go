@@ -437,6 +437,12 @@ func TestMachineAccessConsistencyTable(t *testing.T) {
 // folder.Checked and leaves neither destination file nor resumable .part artifact on disk.
 func TestMidTransferRevocationLeavesNoFile(t *testing.T) {
 	t.Parallel()
+	for _, change := range []string{"roster", "withdraw", "withdraw-with-another-member"} {
+		t.Run(change, func(t *testing.T) { midTransferRevocation(t, change) })
+	}
+}
+
+func midTransferRevocation(t *testing.T, change string) {
 	ready, resume := make(chan struct{}), make(chan struct{})
 	var pause, release sync.Once
 	unpause := func() { release.Do(func() { close(resume) }) }
@@ -466,7 +472,18 @@ func TestMidTransferRevocationLeavesNoFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	asWorkerAgent := startAgentTurnFor(t, l, "sid-worker", worker)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)})
+	id := l.agentOf(ch)
+	l.speakTo(worker, ch, id, "copy the file BUSY")
+	states := l.watchTurn(id)
+	wantRunningHolders(t, states, l.s.personID(worker))
+	if change == "withdraw-with-another-member" {
+		// The second member can use the host but not the source computer.
+		helper := l.addPanel("helper")
+		l.speakTo(helper, ch, id, "check the destination")
+		wantRunningHolders(t, states, l.s.personID(worker), l.s.personID(helper))
+	}
+	asWorkerAgent := "agent-in:" + id
 
 	src := filepath.Join(box.root, "big-src.bin")
 	dst := filepath.Join(l.work, "big-dst.bin")
@@ -499,8 +516,12 @@ func TestMidTransferRevocationLeavesNoFile(t *testing.T) {
 	}
 
 	// Revoke worker's access to vault while the resumable copy to host is paused at 4 MB.
-	if err := l.s.st.ChangeAccess(box.id, l.s.personID(worker), l.s.personID(master), nil); err != nil {
-		t.Fatal(err)
+	if change == "roster" {
+		if code := asWeb(l, master, "DELETE", grantPath(box.id, l.s.personID(worker)), nil, nil); code != 200 {
+			t.Fatalf("revoking the computer grant: HTTP %d", code)
+		}
+	} else {
+		l.withdraw(worker, id, true, change == "withdraw")
 	}
 	unpause()
 

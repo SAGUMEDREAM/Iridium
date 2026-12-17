@@ -917,6 +917,12 @@ func (r *Remote) InputState(ctx context.Context, id, input string) (string, erro
 	return state, err
 }
 
+// RevokeTurn tells the peer running session id that the named caller keys revoked their
+// permissions from its current turn (#352, #357, #359).
+func (r *Remote) RevokeTurn(ctx context.Context, id string, keys []string) error {
+	return r.change(ctx, id, "RevokeTurn", nil, id, keys)
+}
+
 func (r *Remote) SendAs(ctx context.Context, id, want, text string, call session.Call, steer bool, images ...agent.Image) (input string, queued bool, err error) {
 	// The Iridium it runs at names this one itself (Peer.Ir).
 	call.Ir = ""

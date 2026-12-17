@@ -118,6 +118,9 @@ func (x nodeFiles) do(ctx context.Context, method, route, path string, q url.Val
 		req.ContentLength = size
 		req.Header.Set("Content-Type", "application/octet-stream")
 	}
+	if x.c.byAgent() && x.c.session != "" && x.c.linkCommand == nil && x.s.turnRevoked(x.c.session) {
+		return nil, errNonGuestOnly.Doing("using " + x.s.nodeName(x.node)).Because("all permissions on this turn were revoked")
+	}
 	as := x.s.linkLogin(x.c, x.node)
 	resp, err := x.s.linkc.Send(ctx, x.linkID, &as, req)
 	if errors.Is(err, serverlink.ErrOffline) {
@@ -247,8 +250,12 @@ func (s *Server) folderFor(ctx context.Context, c caller, at placeAt, own bool) 
 			return nil, err
 		}
 		return folder.Checked(fold, func() (bool, []string, error) {
-			if s.calledAt(c) == "" {
+			ir := s.calledAt(c)
+			if ir == "" {
 				return false, nil, errOffline
+			}
+			if c.byAgent() && c.session != "" && c.linkCommand == nil && s.turnRevoked(c.session) {
+				return false, nil, errNonGuestOnly.Doing("using " + s.nodeName(s.callerApp(ir))).Because("all permissions on this turn were revoked")
 			}
 			return true, nil, nil
 		}), nil

@@ -128,6 +128,27 @@ func (s *Server) terminalName(id string) string {
 // agent: Master and admin rows manage, any row uses, "<node>/*" for every person here.
 // An agent manages as its turn's person (inPerson).
 func (s *Server) secretRights(c caller, name string) (use, manage bool) {
+	if _, err, governed, allRev := s.turnMay(c, func(h caller) error {
+		if h.Host() || s.can(h.Identity, store.SecretMachine(name)).Bash {
+			return nil
+		}
+		return errSecretManage
+	}); governed {
+		if allRev {
+			return false, false
+		}
+		use = err == nil
+		if s.inPerson(c) {
+			_, merr, _, _ := s.turnMay(c, func(h caller) error {
+				if h.Host() || s.can(h.Identity, store.SecretMachine(name)).Admin {
+					return nil
+				}
+				return errSecretManage
+			})
+			manage = merr == nil
+		}
+		return use, manage
+	}
 	if c.Host() {
 		return true, s.inPerson(c)
 	}

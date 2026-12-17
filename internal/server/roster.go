@@ -365,6 +365,7 @@ func (s *Server) accessUpdated(machine, who string) {
 		s.publishLinkAccess(id)
 		l, ok := s.links.Get(id)
 		if !ok || l.App == "" {
+			s.refreshAllTurnHolders()
 			return
 		}
 		machine = "link:" + l.App

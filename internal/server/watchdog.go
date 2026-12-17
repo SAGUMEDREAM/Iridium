@@ -251,31 +251,21 @@ func (s *Server) checkVisibleGroups(c caller, gs []int64) error {
 // checkMachine enforces live machine authorization for caller c on machine ("" or "host" for this
 // Iridium's own host, else a personal Computer's ID or name). Shared folder groups never confer
 // machine or file access (#112, #121, #204, #208); Member (merged with Bash) grants full access.
-// For a running agent turn with multiple active non-revoked holders (#253), the initiator is
-// checked first, then interjecting Member/Master holders in order; if all holders revoked, access
-// is refused immediately naming the machine (#320, #324).
+// For a running agent turn governed by turnMay (#253, #361, #369), ONLY the current non-revoked
+// holders are checked (never a stale request-start c.Identity captured by folder.Checked) so a
+// mid-transfer self-revoke immediately stops access when remaining holders lack that machine,
+// while distinct holders' personal computers remain usable as a union.
 func (s *Server) checkMachine(c caller, machine string) error {
-	if c.byAgent() && c.session != "" && s.turnRevoked(c.session) {
-		return errNonGuestOnly.Doing("using " + s.machineLabel(machine)).Because("all permissions on this turn were revoked")
-	}
-	err := s.checkMachineOne(c, machine)
-	if err == nil || !c.byAgent() || c.session == "" {
+	_, err, governed, allRev := s.turnMay(c, func(h caller) error {
+		return s.checkMachineOne(h, machine)
+	})
+	if governed {
+		if allRev {
+			return errNonGuestOnly.Doing("using " + s.machineLabel(machine)).Because("all permissions on this turn were revoked")
+		}
 		return err
 	}
-	holders, _ := s.liveTurnHolders(c.session)
-	for _, h := range holders {
-		if h.App == c.App && h.Login == c.Login && h.Limited == c.Limited {
-			continue
-		}
-		alt := c
-		alt.Identity = h
-		alt.Identity.Session = c.session
-		alt.linkFor = ""
-		if s.checkMachineOne(alt, machine) == nil {
-			return nil
-		}
-	}
-	return err
+	return s.checkMachineOne(c, machine)
 }
 
 func (s *Server) checkMachineOne(c caller, machine string) error {

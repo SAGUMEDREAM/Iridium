@@ -42,7 +42,7 @@ export function ConfirmCard({ c, at: here }: { c: Need; at: string }) {
 
 /** A tier as the server names it (access.Tier), as the page writes it. */
 const tierWord = (tier: string) =>
-  tier === "master" ? t("access.owner") : tier === "admin_bash" || tier === "admin" ? t("access.admin") : tier === "user" ? t("access.user") : tier === "guilds" ? t("access.groupsOnly") : t("access.none");
+  tier === "master" ? t("access.owner") : tier === "admin_bash" || tier === "admin" ? t("access.admin") : tier === "user" || tier === "guilds" ? t("access.user") : t("access.none");
 
 /** A login of a linked node asks to be bound to this one (docs/link.md "账号绑定"): the two faces,
  *  each its node and tier; a line for each machine whose tier changes; 拒绝, 确认. */

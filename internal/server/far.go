@@ -227,9 +227,7 @@ func (s *Server) farHere(st *api.SessionState) {
 	st.Agents, st.In = s.channelOf(st.ID)
 	st.Spawned = s.spawnedOf(st.ID)
 	if st.Status != api.StatusIdle {
-		if holders, rev := s.turnHolderInfos(st.ID); len(holders) > 0 || rev {
-			st.TurnHolders, st.TurnRevoked = holders, rev
-		}
+		st.TurnHolders, st.TurnRevoked = s.turnHolderInfos(st.ID)
 	} else {
 		st.TurnHolders, st.TurnRevoked = nil, false
 	}

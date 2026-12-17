@@ -203,7 +203,7 @@ describe("Settings v3 (S2)", () => {
     await flush();
     expect(document.body.textContent).toContain(t("bind.note"));
     expect(el.textContent).toContain("Iridium 开发");
-    expect(el.textContent).toContain(t("access.adminBash"));
+    expect(el.textContent).toContain(t("access.admin"));
     expect(el.textContent).not.toContain("Master");
     expect(el.textContent).not.toContain("/*");
 

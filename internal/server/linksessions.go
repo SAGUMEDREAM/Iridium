@@ -256,6 +256,15 @@ func (p linkPeer) InputState(id, input string) string {
 	return "absent"
 }
 
+// RevokeTurn revokes keys belonging to this peer's callers from session id's current turn when
+// this peer owns that turn (#352, #357, #359).
+func (p linkPeer) RevokeTurn(id string, keys []string) {
+	if len(keys) == 0 || !p.Theirs(id, "", "") {
+		return
+	}
+	p.s.revokePeerTurn(id, p.whose(), keys)
+}
+
 // Theirs: turn of session id ("" the one it is at now), or its input input, is B's (relay.Whose,
 // as a call's Ir).
 func (p linkPeer) Theirs(id, turn, input string) bool {

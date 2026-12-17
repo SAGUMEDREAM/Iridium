@@ -93,10 +93,62 @@ func originKey(id string) string             { return "origin:" + id }
 func lastOriginKey(id string) string         { return "lastorigin:" + id }
 func turnOriginKey(id, turn string) string   { return "turnorigin:" + id + ":" + turn }
 func askOriginKey(id, request string) string { return "askorigin:" + id + ":" + request }
+func turnStateKey(id string) string          { return "turnstate:" + id }
 
 const inputOriginPrefix = "inputorigin:"
 
 func inputOriginKey(id, input string) string { return inputOriginPrefix + id + ":" + input }
+
+// keptTurnState persists multi-input turn participants and self-revoked holder keys across a
+// restart so revocations never silently reappear (#357, #359).
+type keptTurnState struct {
+	Turn    string   `json:"turn,omitempty"`
+	Inputs  []string `json:"inputs,omitempty"`
+	Revoked []string `json:"revoked,omitempty"`
+}
+
+func snapshotTurnStateLocked(t *turnOf) *keptTurnState {
+	if t == nil || (len(t.inputs) <= 1 && len(t.revoked) == 0) {
+		return nil
+	}
+	st := &keptTurnState{Turn: t.id, Inputs: slices.Clone(t.inputs)}
+	if len(t.revoked) > 0 {
+		st.Revoked = slices.Sorted(maps.Keys(t.revoked))
+	}
+	return st
+}
+
+func (s *Server) keepTurnState(id string, st *keptTurnState) {
+	if s == nil || s.st == nil || id == "" {
+		return
+	}
+	key := turnStateKey(id)
+	if st == nil || (len(st.Inputs) <= 1 && len(st.Revoked) == 0) {
+		if err := s.st.ForgetKept(key); err != nil {
+			s.logf("server: forgetting %s: %v", key, err)
+		}
+		return
+	}
+	b, _ := json.Marshal(st)
+	if err := s.st.Keep(key, string(b)); err != nil {
+		s.logf("server: keeping %s: %v", key, err)
+	}
+}
+
+func (s *Server) keptTurnStateOf(id string) (keptTurnState, bool) {
+	if s == nil || s.st == nil || id == "" {
+		return keptTurnState{}, false
+	}
+	v := s.st.Kept(turnStateKey(id))
+	if v == "" {
+		return keptTurnState{}, false
+	}
+	var st keptTurnState
+	if json.Unmarshal([]byte(v), &st) != nil {
+		return keptTurnState{}, false
+	}
+	return st, true
+}
 
 // noOne is the origin of a turn whose is not known, in a channel a guest enters: a guest
 // login with no channels.
@@ -309,13 +361,20 @@ func (s *Server) originNotice(n session.Notice) {
 		s.turns.init()
 		t := s.turns.turn[id]
 		joined := t != nil && (n.Turn == "" || t.id == "" || t.id == n.Turn)
+		var snap *keptTurnState
 		if joined {
-			t.inputs = append(t.inputs, n.Text)
+			if !slices.Contains(t.inputs, n.Text) {
+				t.inputs = append(t.inputs, n.Text)
+			}
+			snap = snapshotTurnStateLocked(t)
 		} else {
 			s.turns.pending[id] = append(s.turns.pending[id], takenInput{input: n.Text, turn: n.Turn})
 		}
 		s.turns.mu.Unlock()
 		if joined {
+			if snap != nil {
+				s.keepTurnState(id, snap)
+			}
 			s.refreshTurnHolders(id)
 		}
 	case session.NoticeTurnStart:
@@ -334,10 +393,38 @@ func (s *Server) originNotice(n session.Notice) {
 		if o, ok := s.beginOrigin(n); ok {
 			t.base = &o
 		}
+		savedState, hasSaved := s.keptTurnStateOf(id)
+		sameTurn := hasSaved && savedState.Turn != "" && n.Turn != "" && savedState.Turn == n.Turn
 		s.turns.mu.Lock()
 		s.turns.init()
 		if n.Input != "" {
 			t.inputs = append(t.inputs, n.Input)
+		}
+		if sameTurn {
+			for _, in := range savedState.Inputs {
+				if in != "" && !slices.Contains(t.inputs, in) {
+					t.inputs = append(t.inputs, in)
+				}
+			}
+			if len(savedState.Revoked) > 0 {
+				t.revoked = make(map[string]bool, len(savedState.Revoked))
+				for _, rk := range savedState.Revoked {
+					t.revoked[rk] = true
+				}
+			}
+		}
+		if prev := s.turns.turn[id]; prev != nil && prev.id != "" && prev.id == n.Turn {
+			for _, in := range prev.inputs {
+				if in != "" && !slices.Contains(t.inputs, in) {
+					t.inputs = append(t.inputs, in)
+				}
+			}
+			if len(prev.revoked) > 0 {
+				if t.revoked == nil {
+					t.revoked = make(map[string]bool, len(prev.revoked))
+				}
+				maps.Copy(t.revoked, prev.revoked)
+			}
 		}
 		// An explicit background report keeps the reported task's origin.
 		if n.Reports == "" || explicitInput != "" {
@@ -347,7 +434,9 @@ func (s *Server) originNotice(n session.Notice) {
 					continue
 				}
 				if in.belongs(n.Turn) {
-					t.inputs = append(t.inputs, in.input)
+					if !slices.Contains(t.inputs, in.input) {
+						t.inputs = append(t.inputs, in.input)
+					}
 				} else {
 					next = append(next, in)
 				}
@@ -359,12 +448,16 @@ func (s *Server) originNotice(n session.Notice) {
 			}
 		}
 		s.turns.turn[id] = t
+		snap := snapshotTurnStateLocked(t)
 		carry := t.base != nil && s.isRealInitiator(*t.base) && s.turns.last[id] != *t.base
 		if carry {
 			s.turns.last[id] = *t.base
 		}
 		s.turns.mu.Unlock()
 		s.keepOrigin(originKey(id), t.base)
+		if snap != nil || hasSaved {
+			s.keepTurnState(id, snap)
+		}
 		// A restart can interrupt this turn before its end is recorded.
 		if n.Turn != "" && t.base != nil {
 			key := turnOriginKey(id, n.Turn)
@@ -409,6 +502,14 @@ func (s *Server) originNotice(n session.Notice) {
 		}
 		s.turns.mu.Unlock()
 		s.keepOrigin(originKey(id), nil)
+		if saved, has := s.keptTurnStateOf(id); has {
+			for _, in := range saved.Inputs {
+				if in != "" && !slices.Contains(lastInputs, in) {
+					lastInputs = append(lastInputs, in)
+				}
+			}
+			s.keepTurnState(id, nil)
+		}
 		if carry {
 			s.keepOrigin(lastOriginKey(id), &o)
 		}
@@ -528,15 +629,11 @@ func (s *Server) originNow(id string, on bool) (gate.Identity, bool) {
 	s.turns.mu.Lock()
 	if live := s.turns.turn[id]; live != nil {
 		base := live.base
-		hasRevoked := len(live.revoked) > 0
+		checkUnion := len(live.inputs) > 1 || len(live.revoked) > 0
 		s.turns.mu.Unlock()
-		if !on && hasRevoked {
-			active, allRevoked := s.liveTurnHolders(id)
-			if len(active) > 0 {
-				return active[0], true
-			}
-			if allRevoked {
-				return s.noOne(), true
+		if !on && checkUnion {
+			if h, ok, allRev := s.effectiveTurnHolder(id); allRev || ok {
+				return h, true
 			}
 		}
 		if base != nil {
@@ -555,9 +652,15 @@ func (s *Server) originNow(id string, on bool) (gate.Identity, bool) {
 			return k, true
 		}
 		if in, known := s.inTurn(id); in || !known {
+			if h, ok, allRev := s.effectiveTurnHolder(id); allRev || ok {
+				return h, true
+			}
 			return k, true
 		}
 		s.keepOrigin(originKey(id), nil)
+		if _, has := s.keptTurnStateOf(id); has {
+			s.keepTurnState(id, nil)
+		}
 	}
 	if input != "" {
 		if o, ok := s.recordedInputOrigin(id, input); ok {
@@ -970,26 +1073,47 @@ func (s *Server) liveTurnHolders(id string) (active []gate.Identity, allRevoked 
 	if s == nil || id == "" {
 		return nil, false
 	}
+	var (
+		base     *gate.Identity
+		inputs   []string
+		rev      map[string]bool
+		resolved map[string]gate.Identity
+		fromLive bool
+	)
 	s.turns.mu.Lock()
-	live := s.turns.turn[id]
-	if live == nil {
-		s.turns.mu.Unlock()
-		return nil, false
-	}
-	var base *gate.Identity
-	if live.base != nil {
-		cp := *live.base
-		base = &cp
-	}
-	inputs := slices.Clone(live.inputs)
-	rev := maps.Clone(live.revoked)
-	resolved := make(map[string]gate.Identity, len(inputs))
-	for _, in := range inputs {
-		if n, ok := s.turns.inputs[in]; ok {
-			resolved[in] = n.o
+	if live := s.turns.turn[id]; live != nil {
+		fromLive = true
+		if live.base != nil {
+			cp := *live.base
+			base = &cp
+		}
+		inputs = slices.Clone(live.inputs)
+		rev = maps.Clone(live.revoked)
+		resolved = make(map[string]gate.Identity, len(inputs))
+		for _, in := range inputs {
+			if n, ok := s.turns.inputs[in]; ok {
+				resolved[in] = n.o
+			}
 		}
 	}
 	s.turns.mu.Unlock()
+
+	if !fromLive {
+		k, ok := s.keptOriginOf(originKey(id))
+		if !ok {
+			return nil, false
+		}
+		base = &k
+		if st, has := s.keptTurnStateOf(id); has {
+			inputs = st.Inputs
+			if len(st.Revoked) > 0 {
+				rev = make(map[string]bool, len(st.Revoked))
+				for _, rk := range st.Revoked {
+					rev[rk] = true
+				}
+			}
+		}
+	}
 
 	var candidates []gate.Identity
 	if base != nil && s.isRealInitiator(*base) {
@@ -1006,6 +1130,11 @@ func (s *Server) liveTurnHolders(id string) (active []gate.Identity, allRevoked 
 	}
 	seen := map[string]bool{}
 	for i, o := range candidates {
+		if o.Web() && s.g != nil {
+			if _, exists := s.gate().Endpoint(o.Login); !exists {
+				continue
+			}
+		}
 		key := s.holderKey(o)
 		if seen[key] {
 			continue
@@ -1022,16 +1151,82 @@ func (s *Server) liveTurnHolders(id string) (active []gate.Identity, allRevoked 
 	return active, len(rev) > 0 && len(active) == 0
 }
 
+// turnMay is the single place that evaluates a running turn's active non-revoked holders as a
+// union against a per-resource check (#253, #359, #361, #369). When governed is true, ONLY current
+// non-revoked holders are tried — never a stale request-start c.Identity. err is nil only when a
+// holder satisfied check; on failure without full revocation, picked is the first holder and err is
+// its error. When allRevoked is true, err is non-nil (errNonGuestOnly) and picked is zero.
+func (s *Server) turnMay(c caller, check func(caller) error) (picked caller, err error, governed, allRevoked bool) {
+	if s == nil || !c.byAgent() || c.session == "" || c.linkCommand != nil {
+		return caller{}, nil, false, false
+	}
+	holders, allRev := s.liveTurnHolders(c.session)
+	if allRev {
+		return caller{}, errNonGuestOnly, true, true
+	}
+	if len(holders) == 0 {
+		return caller{}, nil, false, false
+	}
+	var first caller
+	var firstErr error
+	for i, h := range holders {
+		alt := c
+		if !(h.App == c.App && h.Login == c.Login && h.Limited == c.Limited) {
+			alt.Identity = h
+			alt.Identity.Session = c.session
+			alt.linkFor = ""
+		}
+		if i == 0 {
+			first = alt
+		}
+		e := check(alt)
+		if e == nil {
+			return alt, nil, true, false
+		}
+		if firstErr == nil {
+			firstErr = e
+		}
+	}
+	return first, firstErr, true, false
+}
+
+// effectiveTurnHolder picks a single non-revoked holder for originNow (used by host-level routes
+// that inspect caller.Identity directly): prefers the first Member/Master over a Restricted
+// initiator so all host-level checks see an interjecting Member (#359).
+func (s *Server) effectiveTurnHolder(id string) (who gate.Identity, ok, allRevoked bool) {
+	picked, _, governed, allRev := s.turnMay(caller{agent: true, session: id}, func(h caller) error {
+		if s.identityRole(h.Identity) != "restricted" {
+			return nil
+		}
+		return errNonGuestOnly
+	})
+	if allRev {
+		return s.noOne(), false, true
+	}
+	if !governed {
+		return gate.Identity{}, false, false
+	}
+	return picked.Identity, true, false
+}
+
 func (s *Server) turnRevoked(id string) bool {
 	if s == nil || id == "" {
 		return false
 	}
 	s.turns.mu.Lock()
 	live := s.turns.turn[id]
-	hasRev := live != nil && len(live.revoked) > 0
+	hasLive := live != nil
+	hasRev := hasLive && len(live.revoked) > 0
 	s.turns.mu.Unlock()
-	if !hasRev {
-		return false
+	if hasLive {
+		if !hasRev {
+			return false
+		}
+	} else {
+		st, ok := s.keptTurnStateOf(id)
+		if !ok || len(st.Revoked) == 0 {
+			return false
+		}
 	}
 	_, allRevoked := s.liveTurnHolders(id)
 	return allRevoked
@@ -1051,6 +1246,11 @@ func (s *Server) turnHolderInfos(id string) ([]api.TurnHolder, bool) {
 		baseCopy = &cp
 	}
 	s.turns.mu.Unlock()
+	if baseCopy == nil {
+		if k, ok := s.keptOriginOf(originKey(id)); ok {
+			baseCopy = &k
+		}
+	}
 	if baseCopy != nil {
 		baseKey = s.holderKey(*baseCopy)
 	}
@@ -1096,13 +1296,14 @@ func (s *Server) turnPermLine(id string, speaker gate.Identity) string {
 	return "Permissions on this turn: " + strings.Join(names, ", ") + ". " + speakerName + " has restricted access here; confirm with a holder before running machine actions for them."
 }
 
-// revokeTurnPermission removes caller c's own permission (and bound pair) from session id's live
-// turn. Another caller cannot revoke someone else's permission (#253, #320).
-func (s *Server) revokeTurnPermission(id string, c caller) (remaining []api.TurnHolder, allRevoked, changed bool, actorName string) {
+// prepareTurnRevoke resolves the active-holder revocation keys belonging to caller c on session
+// id (and their wire keys for forwarding to a peer running the session). Returns nil keys when c
+// does not hold a permission on the turn (#253, #320, #352).
+func (s *Server) prepareTurnRevoke(id string, c caller) (keys map[string]bool, remoteKeys []string, actorName string) {
 	if s == nil || id == "" {
-		return nil, false, false, ""
+		return nil, nil, ""
 	}
-	keys := map[string]bool{}
+	keys = map[string]bool{}
 	addKey := func(o gate.Identity) {
 		if k := s.holderKey(o); k != "" {
 			keys[k] = true
@@ -1116,36 +1317,141 @@ func (s *Server) revokeTurnPermission(id string, c caller) (remaining []api.Turn
 		addKey(tid)
 	}
 	active, _ := s.liveTurnHolders(id)
+	remote := map[string]bool{}
+	addRemote := func(k string) {
+		if k != "" {
+			remote[k] = true
+		}
+	}
 	matched := false
 	for _, h := range active {
 		if keys[s.holderKey(h)] || (h.ID() != "" && keys[h.ID()]) {
 			matched = true
 			addKey(h)
+			cp := h
+			addRemote(s.callBy(session.Call{}, &cp).Who)
+			if h.Host() {
+				addRemote(gate.HostID)
+				if s.self != "" {
+					addRemote(s.self + "/" + gate.HostID)
+				}
+			}
 			if actorName == "" {
 				_, actorName, _ = s.identityDisplay(h)
 			}
 		}
 	}
-	if matched {
-		s.turns.mu.Lock()
-		if live := s.turns.turn[id]; live != nil {
-			if live.revoked == nil {
-				live.revoked = map[string]bool{}
-			}
-			for k := range keys {
-				if !live.revoked[k] {
-					live.revoked[k] = true
-					changed = true
-				}
+	if !matched {
+		return nil, nil, ""
+	}
+	for k := range keys {
+		addRemote(k)
+	}
+	if c.Host() {
+		addRemote(gate.HostID)
+		if s.self != "" {
+			addRemote(s.self + "/" + gate.HostID)
+		}
+	}
+	return keys, slices.Sorted(maps.Keys(remote)), actorName
+}
+
+func (s *Server) recordTurnRevoke(id string, keys map[string]bool) bool {
+	if s == nil || id == "" || len(keys) == 0 {
+		return false
+	}
+	changed := false
+	var snap *keptTurnState
+	s.turns.mu.Lock()
+	live := s.turns.turn[id]
+	if live != nil {
+		if live.revoked == nil {
+			live.revoked = make(map[string]bool, len(keys))
+		}
+		for k := range keys {
+			if k != "" && !live.revoked[k] {
+				live.revoked[k] = true
+				changed = true
 			}
 		}
-		s.turns.mu.Unlock()
+		if changed {
+			snap = snapshotTurnStateLocked(live)
+		}
 	}
-	remaining, allRevoked = s.turnHolderInfos(id)
+	s.turns.mu.Unlock()
+	if live != nil {
+		if changed {
+			s.keepTurnState(id, snap)
+		}
+		return changed
+	}
+	if _, ok := s.keptOriginOf(originKey(id)); !ok {
+		return false
+	}
+	st, _ := s.keptTurnStateOf(id)
+	for k := range keys {
+		if k != "" && !slices.Contains(st.Revoked, k) {
+			st.Revoked = append(st.Revoked, k)
+			changed = true
+		}
+	}
+	if changed {
+		slices.Sort(st.Revoked)
+		s.keepTurnState(id, &st)
+	}
+	return changed
+}
+
+// revokePeerTurn applies a self-revocation forwarded by peer whose for session id's active turn,
+// scoped strictly to holders originating from whose (#352, #357, #359).
+func (s *Server) revokePeerTurn(id, whose string, rawKeys []string) bool {
+	if s == nil || id == "" || whose == "" || len(rawKeys) == 0 {
+		return false
+	}
+	want := map[string]bool{}
+	addWant := func(k string) {
+		if k == "" {
+			return
+		}
+		want[k] = true
+		if s.st != nil {
+			if canon := s.oneID(k); canon != "" {
+				want[canon] = true
+			}
+		}
+	}
+	for _, k := range rawKeys {
+		addWant(k)
+		if trimmed, ok := strings.CutPrefix(k, whose+"/"); ok {
+			addWant(trimmed)
+		} else {
+			addWant(whose + "/" + k)
+		}
+	}
+	active, _ := s.liveTurnHolders(id)
+	keys := map[string]bool{}
+	for _, h := range active {
+		if h.App != whose {
+			continue
+		}
+		hk := s.holderKey(h)
+		if want[hk] || (h.ID() != "" && want[h.ID()]) || (h.Login != "" && want[h.Login]) {
+			if hk != "" {
+				keys[hk] = true
+			}
+			if oid := h.ID(); oid != "" {
+				keys[oid] = true
+			}
+		}
+	}
+	if len(keys) == 0 {
+		return false
+	}
+	changed := s.recordTurnRevoke(id, keys)
 	if changed {
 		s.refreshTurnHolders(id)
 	}
-	return remaining, allRevoked, changed, actorName
+	return changed
 }
 
 func (s *Server) refreshTurnHolders(id string) {
@@ -1156,12 +1462,36 @@ func (s *Server) refreshTurnHolders(id string) {
 		if st, _ := s.far.FarLast(id); st != nil && s.hub != nil {
 			cp := *st
 			s.farHere(&cp)
+			if cp.Node == "" {
+				cp.Node = s.far.Far(id)
+			}
 			s.hub.Set("session:"+id, cp)
 		}
 		return
 	}
 	if s.m != nil {
 		s.m.Refresh([]string{id})
+	}
+}
+
+func (s *Server) refreshAllTurnHolders() {
+	if s == nil || s.closed.Load() {
+		return
+	}
+	s.turns.mu.Lock()
+	ids := slices.Collect(maps.Keys(s.turns.turn))
+	s.turns.mu.Unlock()
+	if s.st != nil {
+		if kept, err := s.st.KeptUnder("origin:"); err == nil {
+			for k := range kept {
+				if id := strings.TrimPrefix(k, "origin:"); id != "" && !slices.Contains(ids, id) {
+					ids = append(ids, id)
+				}
+			}
+		}
+	}
+	for _, id := range ids {
+		s.refreshTurnHolders(id)
 	}
 }
 

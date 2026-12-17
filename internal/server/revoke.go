@@ -69,7 +69,7 @@ func (s *Server) enforce(change accessChange) {
 			if !ok || !l.On {
 				return true
 			}
-			if ch != "" && s.grantable(ch) {
+			if ch != "" && s.grantable(ch) && !s.returnChannel(c, ch) {
 				g, ok := s.guildOf(ch)
 				if !ok || !s.linkSharesGuild(l, g) || !s.linkRights(c).Allows(g) {
 					return true
@@ -218,6 +218,7 @@ func (s *Server) enforce(change accessChange) {
 		}
 		s.scriptsChanged(x.Channel)
 	}
+	s.refreshAllTurnHolders()
 }
 
 func (s *Server) ownCron(c caller, on, old []api.Trigger) {

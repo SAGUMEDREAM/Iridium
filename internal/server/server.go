@@ -1056,7 +1056,20 @@ func (s *Server) revokeTurnPerm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	remaining, allRevoked, changed, actor := s.revokeTurnPermission(id, c)
+	keys, remoteKeys, actor := s.prepareTurnRevoke(id, c)
+	if len(keys) > 0 && s.far != nil {
+		if app := s.far.Far(id); app != "" {
+			if err := s.far.Remote(app).RevokeTurn(r.Context(), id, remoteKeys); err != nil {
+				s.error(w, r, err)
+				return
+			}
+		}
+	}
+	changed := s.recordTurnRevoke(id, keys)
+	remaining, allRevoked := s.turnHolderInfos(id)
+	if changed {
+		s.refreshTurnHolders(id)
+	}
 	if remaining == nil {
 		remaining = []api.TurnHolder{}
 	}
