@@ -371,7 +371,7 @@ test("folders: at the root the folders first, then the cards in none; a folder i
   // A filter applies inside.
   press([...host.querySelectorAll("button")].find((b) => b.textContent === "Codex")!);
   expect(cells()).toEqual(["+"]);
-  press([...host.querySelectorAll("button")].find((b) => b.textContent === t("role.roles"))!);
+  press([...host.querySelectorAll("button")].find((b) => b.textContent === t("role.filterAll"))!);
   // Up one, then to the root by the path.
   press(host.querySelector("[data-folder-up]")!);
   expect(cells()).toEqual(["f:BanG Dream/Poppin'Party", "b2", "+"]);
@@ -441,7 +441,7 @@ test("a card's folder: typed (two levels at most) or chosen, saved", async () =>
   expect(patched).toHaveBeenCalledWith("r1", { folder: "Afterglow/Ran" });
 });
 
-test("decor cards live under 装饰卡 alone and omit agent/model/behaviour in maker and editor", async () => {
+test("decor cards stack directly below role cards on the same page (no tab toggle) and omit agent/model/behaviour", async () => {
   choices();
   queryClient.setQueryData(["roles", 0], [
     ...roles,
@@ -449,21 +449,22 @@ test("decor cards live under 装饰卡 alone and omit agent/model/behaviour in m
   ] as Role[]);
   const made = vi.spyOn(api, "newRole").mockImplementation(async (r) => ({ ...r, id: "d2" }) as Role);
   const host = draw(<RoleBoard />);
-  const cards = () => [...host.querySelectorAll(".role-card > button")].map((b) => b.getAttribute("aria-label"));
-  // Default 角色卡 view excludes decor cards.
-  expect(cards()).toEqual(["Claude · Tester", "Claude · Reviewer", "Codex · Planner"]);
-  // Switch to 装饰卡 tab: shows decor folder & card, hides role cards.
-  press([...host.querySelectorAll("button[aria-pressed]")].find((b) => b.textContent === t("role.decors"))!);
-  expect(host.querySelector('[data-folder-tile="765PRO"]')).not.toBeNull();
-  press(host.querySelector('[data-folder-tile="765PRO"]')!);
-  expect(cards()).toEqual(["Haruka"]);
+  const roleCards = () => [...host.querySelectorAll(".role-grid:not([data-decor-grid]) .role-card > button")].map((b) => b.getAttribute("aria-label"));
+  const decorCards = () => [...host.querySelectorAll("[data-decor-grid] .role-card > button")].map((b) => b.getAttribute("aria-label"));
+  // Top role section shows role cards only; bottom decor section shows decor folder simultaneously (no tab switching).
+  expect(roleCards()).toEqual(["Claude · Tester", "Claude · Reviewer", "Codex · Planner"]);
+  expect(host.querySelector('[data-decor-section] [data-folder-tile="765PRO"]')).not.toBeNull();
+  // Enter decor folder directly on the same page without affecting role cards above.
+  press(host.querySelector('[data-decor-section] [data-folder-tile="765PRO"]')!);
+  expect(decorCards()).toEqual(["Haruka"]);
+  expect(roleCards()).toEqual(["Claude · Tester", "Claude · Reviewer", "Codex · Planner"]);
   // Open editor for decor card: no agent picker, no behaviour section.
-  press(host.querySelector('.role-card > button[aria-label="Haruka"]')!);
+  press(host.querySelector('[data-decor-grid] .role-card > button[aria-label="Haruka"]')!);
   expect(host.querySelector(`button[aria-label="${t("role.agent")}"]`)).toBeNull();
   expect(host.querySelector("[data-role-behaviour]")).toBeNull();
-  // Create a new decor card from the + button.
+  // Create a new decor card from the + button in the decor section.
   act(() => showRole(""));
-  press([...host.querySelectorAll("button")].find((b) => b.textContent === t("role.decorNew"))!);
+  press([...host.querySelectorAll("[data-decor-section] button")].find((b) => b.textContent === t("role.decorNew"))!);
   expect(roleShown()).toBe("new:decor");
   expect(host.querySelector(`button[aria-label="${t("role.agent")}"]`)).toBeNull();
   expect(host.querySelector("[data-role-behaviour]")).toBeNull();

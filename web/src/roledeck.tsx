@@ -48,30 +48,32 @@ export function DeckHeading({
         {title ?? label}
         <span className="text-xs font-normal text-ink-3 tabular-nums">{count}</span>
       </h3>
-      <div
-        className="no-bar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overscroll-x-contain py-1"
-        role="group"
-        aria-label={label + " " + t("role.filters")}
-        onWheel={(e) => {
-          if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
-        }}
-      >
-        {filters.map((f) => (
-          <button
-            key={f.key}
-            type="button"
-            aria-pressed={value === f.key}
-            onClick={() => onChange(f.key)}
-            className={cn(
-              "g-press flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs whitespace-nowrap outline-offset-[-2px] transition-colors",
-              value === f.key ? "g-picked font-medium text-ink" : "text-ink-3 hover:bg-fill hover:text-ink",
-            )}
-          >
-            {f.icon}
-            {f.label}
-          </button>
-        ))}
-      </div>
+      {filters.length > 0 && (
+        <div
+          className="no-bar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overscroll-x-contain py-1"
+          role="group"
+          aria-label={label + " " + t("role.filters")}
+          onWheel={(e) => {
+            if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
+          }}
+        >
+          {filters.map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              aria-pressed={value === f.key}
+              onClick={() => onChange(f.key)}
+              className={cn(
+                "g-press flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs whitespace-nowrap outline-offset-[-2px] transition-colors",
+                value === f.key ? "g-picked font-medium text-ink" : "text-ink-3 hover:bg-fill hover:text-ink",
+              )}
+            >
+              {f.icon}
+              {f.label}
+            </button>
+          ))}
+        </div>
+      )}
       {actions}
     </div>
   );

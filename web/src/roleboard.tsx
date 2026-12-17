@@ -37,8 +37,6 @@ const refused = (e: unknown) =>
   e instanceof ApiError && e.status === 409 ? t("channel.nickTaken") : e instanceof ApiError && e.status === 400 && /^name:/.test(e.message) ? t("role.labelBad") : errText(e);
 /** A reserved name another card has reserved (409 agent_name_taken): said under its field. */
 const reservedElsewhere = (e: unknown) => e instanceof ApiError && e.status === 409 && (e.body as { code?: string } | undefined)?.code === "agent_name_taken";
-/** The filter of the decor cards (appearance only). */
-const DECOR = "decor";
 /** The filter of the generic role cards (no agent). */
 const GENERIC = "-";
 /** A generic card's agent: none. */
@@ -73,14 +71,19 @@ export function RoleBoard({
   const roleScroll = useRef(0);
   const decks = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
-  // "": all; GENERIC: the generic cards; else a kind's.
+  const decorGrid = useRef<HTMLDivElement>(null);
+  // "": all role cards; GENERIC: generic role cards; else a kind's role cards.
   const [kind, setKind] = useState("");
-  // The folder browsed ("" the root) and the way it was reached (back: up).
+  // The folder browsed for role cards ("" the root) and the way it was reached (back: up).
   const [folder, setFolder] = useState("");
   const [went, setWent] = useState<"" | "in" | "up">("");
-  // The path said as it folds away, back at the root.
   const shownPath = useRef(folder);
   if (folder) shownPath.current = folder;
+  // Independent folder browsing for the stacked 装饰卡 section below (kumo #135).
+  const [decorFolder, setDecorFolder] = useState("");
+  const [decorWent, setDecorWent] = useState<"" | "in" | "up">("");
+  const shownDecorPath = useRef(decorFolder);
+  if (decorFolder) shownDecorPath.current = decorFolder;
   const small = useMedia(PHONE);
   const short = useMedia("(max-height: 700px)");
   const little = small || short;
@@ -114,24 +117,33 @@ export function RoleBoard({
     CARD_GAP,
   );
   const hueOf = (key: string) => hues.get(key) ?? 250;
-  const visible =
-    kind === DECOR ? decorCards : kind === GENERIC ? roleCards.filter((r) => !r.agent) : kind ? roleCards.filter((r) => r.agent === kind) : roleCards;
-  // A new card: a decor card under 装饰卡, a generic role card under 通用, else of the kind filtered.
+  const visible = kind === GENERIC ? roleCards.filter((r) => !r.agent) : kind ? roleCards.filter((r) => r.agent === kind) : roleCards;
+  // A new role card: generic under 通用, else of the kind filtered.
   const first = kind === GENERIC ? NO_AGENT : (creatable.find((k) => k === kind) ?? creatable[0] ?? NO_AGENT);
   const open = (id: string) => (flat?.onOpen(), showRole(id));
-  const make = readOnly || (flat && !flat.create) ? undefined : () => open(kind === DECOR ? "new:decor" : "new:" + first);
+  const make = readOnly || (flat && !flat.create) ? undefined : () => open("new:" + first);
+  const makeDecor = readOnly || (flat && !flat.create) ? undefined : () => open("new:decor");
   const kindName = (k: Agent) => (!node && infos.find((a) => a.agent === k)?.name) || agentName(k);
-  // The folder's subfolders (of the cards filtered), then its own cards.
+  // Role card folders & cards at current role folder.
   const folders = subfolders(visible, folder);
   const here = cardsIn(visible, folder);
+  // Decor card folders & cards at current decor folder (stacked directly below role cards).
+  const showDecors = !node || decorCards.length > 0;
+  const decorFolders = subfolders(decorCards, decorFolder);
+  const decorHere = cardsIn(decorCards, decorFolder);
   const enter = (path: string) => {
     roleScroll.current = 0;
     if (decks.current) decks.current.scrollTop = 0;
     setWent(within(path, folder) ? "in" : "up");
     setFolder(path);
   };
+  const enterDecor = (path: string) => {
+    setDecorWent(within(path, decorFolder) ? "in" : "up");
+    setDecorFolder(path);
+  };
   // Cards come, go or are filtered: the others glide to their new places (motion.ts useMoves).
   useMoves(grid, true)([...folders.map((f) => "f:" + f), ...here.map((r) => r.id)].join(","), folder);
+  useMoves(decorGrid, true)([...decorFolders.map((f) => "f:" + f), ...decorHere.map((r) => r.id)].join(","), decorFolder);
   // Back from a card: the cards as they were scrolled.
   useLayoutEffect(() => {
     if (decks.current) decks.current.scrollTop = roleScroll.current;
@@ -141,35 +153,13 @@ export function RoleBoard({
       {role ? (
         <Editor role={role} hue={hueOf(`role:${role.id}`)} node={node} readOnly={readOnly} kinds={kinds} kindName={kindName} folders={allFolders(isDecor(role) ? decorCards : roleCards)} />
       ) : freshDecor ? (
-        <Maker decor first={NO_AGENT} kinds={creatable} kindName={kindName} node={node} folder={folder} folders={allFolders(decorCards)} />
+        <Maker decor first={NO_AGENT} kinds={creatable} kindName={kindName} node={node} folder={decorFolder} folders={allFolders(decorCards)} />
       ) : fresh !== null ? (
         <Maker first={fresh} kinds={creatable} kindName={kindName} node={node} folder={folder} folders={allFolders(roleCards)} />
       ) : (
         <>
           {flat ? null : header ? header(roles.length) : <h2 className="m-0 shrink-0 px-4 pt-4 text-xl font-semibold @[520px]:px-6">{t("role.title")}</h2>}
           <div className={cn("role-decks flex flex-col pt-2", !flat && "min-h-0 flex-1", little ? "[--card-w:112px] [--card-h:146px]" : "[--card-w:152px] [--card-h:208px]")}>
-            <DeckHeading
-              label={t("role.templates")}
-              title={flat?.title}
-              count={visible.length}
-              value={kind}
-              onChange={(v) => {
-                // Another filter: its cards from the top; crossing between roles and decors resets folder.
-                roleScroll.current = 0;
-                if (decks.current) decks.current.scrollTop = 0;
-                if ((v === DECOR) !== (kind === DECOR)) setFolder("");
-                setKind(v);
-              }}
-              filters={[
-                { key: "", label: t("role.roles") },
-                { key: DECOR, label: t("role.decors"), icon: <Sparkles size={13} /> },
-                { key: GENERIC, label: t("role.generic"), icon: <UsersRound size={13} /> },
-                ...kinds.map((k) => ({ key: k, label: kindName(k), icon: <Logo agent={k} size={13} /> })),
-              ]}
-            />
-            <Unfold open={!!folder}>
-              <FolderPath folder={shownPath.current} go={enter} />
-            </Unfold>
             <div
               ref={decks}
               onScroll={(e) => {
@@ -178,31 +168,96 @@ export function RoleBoard({
               className={cn(!flat && "no-bar min-h-0 flex-1 overflow-y-auto overscroll-y-contain")}
             >
               <OpenRole.Provider value={open}>
-              <div
-                key={folder}
-                ref={grid}
-                role="region"
-                aria-label={folder ? folderName(folder) : t("role.templates")}
-                data-folder={folder}
-                data-dir={went === "up" ? "back" : undefined}
-                className={cn("role-grid flex flex-wrap content-start gap-3 px-4 pt-2 pb-5 @[520px]:px-6", went && "g-slide")}
-              >
-                {folders.map((f) => (
-                  <div data-flip={"f:" + f} className="h-(--card-h) w-(--card-w) shrink-0" key={"f:" + f}>
-                    <FolderTile path={f} cards={visible} hueOf={hueOf} small={little} open={() => enter(f)} />
-                  </div>
-                ))}
-                {here.map((r) => (
-                  <div data-flip={r.id} className="h-(--card-h) w-(--card-w) shrink-0" key={r.id}>
-                    <RoleCardKey role={r} hue={hueOf(`role:${r.id}`)} small={little} node={node} readOnly={readOnly} />
-                  </div>
-                ))}
-                {(!flat || flat.create) && (
-                  <div data-flip="+" className="shrink-0">
-                    <NewCard small={little} label={readOnly ? t("role.locked") : kind === DECOR ? t("role.decorNew") : t("role.new")} onClick={make} />
+                <DeckHeading
+                  label={t("role.roles")}
+                  title={flat?.title}
+                  count={visible.length}
+                  value={kind}
+                  onChange={(v) => {
+                    roleScroll.current = 0;
+                    if (decks.current) decks.current.scrollTop = 0;
+                    setKind(v);
+                  }}
+                  filters={[
+                    { key: "", label: t("role.filterAll") },
+                    { key: GENERIC, label: t("role.generic"), icon: <UsersRound size={13} /> },
+                    ...kinds.map((k) => ({ key: k, label: kindName(k), icon: <Logo agent={k} size={13} /> })),
+                  ]}
+                />
+                <Unfold open={!!folder}>
+                  <FolderPath folder={shownPath.current} go={enter} />
+                </Unfold>
+                <div
+                  key={folder}
+                  ref={grid}
+                  role="region"
+                  aria-label={folder ? folderName(folder) : t("role.roles")}
+                  data-folder={folder}
+                  data-dir={went === "up" ? "back" : undefined}
+                  className={cn("role-grid flex flex-wrap content-start gap-3 px-4 pt-2 pb-4 @[520px]:px-6", went && "g-slide")}
+                >
+                  {folders.map((f) => (
+                    <div data-flip={"f:" + f} className="h-(--card-h) w-(--card-w) shrink-0" key={"f:" + f}>
+                      <FolderTile path={f} cards={visible} hueOf={hueOf} small={little} open={() => enter(f)} />
+                    </div>
+                  ))}
+                  {here.map((r) => (
+                    <div data-flip={r.id} className="h-(--card-h) w-(--card-w) shrink-0" key={r.id}>
+                      <RoleCardKey role={r} hue={hueOf(`role:${r.id}`)} small={little} node={node} readOnly={readOnly} />
+                    </div>
+                  ))}
+                  {(!flat || flat.create) && (
+                    <div data-flip="+" className="shrink-0">
+                      <NewCard small={little} label={readOnly ? t("role.locked") : t("role.new")} onClick={make} />
+                    </div>
+                  )}
+                </div>
+                {showDecors && (
+                  <div data-decor-section="" className="pt-2">
+                    <DeckHeading
+                      label={t("role.decors")}
+                      title={
+                        <span className="flex items-center gap-1.5">
+                          <Sparkles size={15} className="shrink-0 text-ink-2" aria-hidden />
+                          <span>{t("role.decors")}</span>
+                        </span>
+                      }
+                      count={decorCards.length}
+                      value=""
+                      onChange={() => {}}
+                      filters={[]}
+                    />
+                    <Unfold open={!!decorFolder}>
+                      <FolderPath folder={shownDecorPath.current} go={enterDecor} />
+                    </Unfold>
+                    <div
+                      key={decorFolder}
+                      ref={decorGrid}
+                      role="region"
+                      aria-label={decorFolder ? folderName(decorFolder) : t("role.decors")}
+                      data-decor-grid=""
+                      data-folder={decorFolder}
+                      data-dir={decorWent === "up" ? "back" : undefined}
+                      className={cn("role-grid flex flex-wrap content-start gap-3 px-4 pt-2 pb-5 @[520px]:px-6", decorWent && "g-slide")}
+                    >
+                      {decorFolders.map((f) => (
+                        <div data-flip={"f:" + f} className="h-(--card-h) w-(--card-w) shrink-0" key={"f:" + f}>
+                          <FolderTile path={f} cards={decorCards} hueOf={hueOf} small={little} open={() => enterDecor(f)} />
+                        </div>
+                      ))}
+                      {decorHere.map((r) => (
+                        <div data-flip={r.id} className="h-(--card-h) w-(--card-w) shrink-0" key={r.id}>
+                          <RoleCardKey role={r} hue={hueOf(`role:${r.id}`)} small={little} node={node} readOnly={readOnly} />
+                        </div>
+                      ))}
+                      {(!flat || flat.create) && (
+                        <div data-flip="+" className="shrink-0">
+                          <NewCard small={little} label={readOnly ? t("role.locked") : t("role.decorNew")} onClick={makeDecor} />
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
-              </div>
               </OpenRole.Provider>
             </div>
           </div>
