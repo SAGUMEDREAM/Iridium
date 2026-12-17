@@ -1606,6 +1606,7 @@ func (s *Server) receiveLinkAccess(app string, a api.LinkAccess) {
 	s.hub.Set("channels", s.channelsSeq.Add(1))
 	s.publishNodeRows()
 	s.warmRemoteWatchers(app)
+	s.refreshAllTurnHolders()
 }
 
 // Drop all readers' live views, including unfinished reads, but keep the

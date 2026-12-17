@@ -309,7 +309,6 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		c, _ := s.route.WorkChannel(id)
 		return c.Channel
 	})
-	m.SetTurnHolders(s.turnHolderInfos)
 	s.loadFar()
 	s.upgrade(upgrades) // upgrade.go
 	// Known to have a message taken back before it is written: an agent given something between
@@ -380,6 +379,8 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		s.initErr = err
 		return s
 	}
+	m.SetTurnHolders(s.turnHolderInfos)
+	s.refreshAllTurnHolders()
 	// The calls, what the agents write, their turns' ends (internal/relay).
 	s.ss.Watch(s.relay.Notice)
 	s.ss.Watch(s.faceFollows)

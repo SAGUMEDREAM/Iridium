@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -122,6 +123,26 @@ func (x nodeFiles) do(ctx context.Context, method, route, path string, q url.Val
 		return nil, errNonGuestOnly.Doing("using " + x.s.nodeName(x.node)).Because("all permissions on this turn were revoked")
 	}
 	as := x.s.linkLogin(x.c, x.node)
+	if hasBody && size > 0 && route == "files/write" && x.c.byAgent() && x.c.session != "" && x.c.linkCommand == nil {
+		startedFor := as.For
+		req.GetBody = nil
+		req.Body = io.NopCloser(folder.CheckStream(rd, size, func() error {
+			if x.s.turnRevoked(x.c.session) {
+				return errNonGuestOnly.Doing("using " + x.s.nodeName(x.node)).Because("all permissions on this turn were revoked")
+			}
+			cur := x.s.linkLogin(x.c, x.node)
+			if cur.For == startedFor {
+				return nil
+			}
+			// The active holder behind the Link login changed mid-transfer; confirm live with the
+			// peer that the remaining holder is still allowed before streaming further bytes (#400).
+			if _, err := x.FolderStat(ctx, path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+			startedFor = cur.For
+			return nil
+		}))
+	}
 	resp, err := x.s.linkc.Send(ctx, x.linkID, &as, req)
 	if errors.Is(err, serverlink.ErrOffline) {
 		return nil, fmt.Errorf("%w: %s", errOffline, x.s.nodeName(x.node))

@@ -195,7 +195,11 @@ func (s *Server) originFor(c caller, via string) gate.Identity {
 	}
 	if via != "" && (c.agent || c.socket || c.session != "") {
 		if x, ok := s.originOf(via); ok {
-			o = x
+			if s.turnHolderActive(via, x) {
+				o = x
+			} else if h, has, allRev := s.effectiveTurnHolder(via); allRev || has {
+				o = h
+			}
 		}
 	}
 	o.Session = ""
@@ -629,9 +633,9 @@ func (s *Server) actsAs(id string) (gate.Identity, bool) {
 	return o, true
 }
 
-// originOf is whose turn session id runs (attribution: turnBy, turnMember, askOriginOf, scripts,
-// sidebars, Owner): the initiator while unrevoked, never shifted to an interjecting Member (#388);
-// with none seen going on, as kept (across a restart), else as one it began itself (selfBegun).
+// originOf is whose turn session id runs (attribution: turnBy, askOriginOf, scripts, sidebars,
+// Owner): always the initiator, even if an interjector joins or a holder revokes permissions
+// (#388, #397); with none seen going on, as kept (across a restart), else selfBegun.
 func (s *Server) originOf(id string) (gate.Identity, bool) { return s.originNow(id, false) }
 
 // originNow is originOf; on: a turn is known to go on (a notice of it, its usage), so that one
@@ -640,17 +644,7 @@ func (s *Server) originNow(id string, on bool) (gate.Identity, bool) {
 	s.turns.mu.Lock()
 	if live := s.turns.turn[id]; live != nil {
 		base := live.base
-		hasRevoked := len(live.revoked) > 0
 		s.turns.mu.Unlock()
-		if !on && hasRevoked {
-			active, allRevoked := s.liveTurnHolders(id)
-			if len(active) > 0 {
-				return active[0], true
-			}
-			if allRevoked {
-				return s.noOne(), true
-			}
-		}
 		if base != nil {
 			return *base, true
 		}
@@ -667,15 +661,6 @@ func (s *Server) originNow(id string, on bool) (gate.Identity, bool) {
 			return k, true
 		}
 		if in, known := s.inTurn(id); in || !known {
-			if st, has := s.keptTurnStateOf(id); has && len(st.Revoked) > 0 {
-				active, allRevoked := s.liveTurnHolders(id)
-				if len(active) > 0 {
-					return active[0], true
-				}
-				if allRevoked {
-					return s.noOne(), true
-				}
-			}
 			return k, true
 		}
 		s.keepOrigin(originKey(id), nil)
@@ -1164,12 +1149,31 @@ func (s *Server) liveTurnHolders(id string) (active []gate.Identity, allRevoked 
 		if rev[key] || (o.ID() != "" && rev[o.ID()]) {
 			continue
 		}
-		if i > 0 && s.identityRole(o) == "restricted" {
+		if i > 0 && s.identityRole(o) == "restricted" && !s.holdsFarRole(id, o) {
 			continue
 		}
 		active = append(active, o)
 	}
 	return active, len(rev) > 0 && len(active) == 0
+}
+
+// holdsFarRole reports whether o has Member/Master access on the peer node running session id,
+// so a caller who is Restricted on the channel host B but Member on executor A still appears in
+// B's holder list (preventing B from falsely reporting all-revoked) and can revoke A from B (#404).
+func (s *Server) holdsFarRole(id string, o gate.Identity) bool {
+	if s == nil || s.far == nil || id == "" {
+		return false
+	}
+	app := s.far.Far(id)
+	if app == "" {
+		return false
+	}
+	c := caller{Identity: o}
+	if peer, ok := s.resolvePeerCaller(c); ok {
+		c = peer
+	}
+	g, known := s.receivedGrant(c, app)
+	return known && (g.Admin || g.Bash)
 }
 
 // turnMay is the single place that evaluates a running turn's active non-revoked holders as a
@@ -1209,6 +1213,19 @@ func (s *Server) turnMay(c caller, check func(caller) error) (picked caller, err
 		}
 	}
 	return first, firstErr, true, false
+}
+
+// turnHolderActive reports whether o still holds an unrevoked permission on session id's turn
+// (true when id has no governed turn record). Reuses turnMay so there is only one holder loop.
+func (s *Server) turnHolderActive(id string, o gate.Identity) bool {
+	want := s.holderKey(o)
+	_, err, governed, allRev := s.turnMay(caller{Identity: o, agent: true, session: id}, func(h caller) error {
+		if s.holderKey(h.Identity) == want {
+			return nil
+		}
+		return errNonGuestOnly
+	})
+	return !governed || (!allRev && err == nil)
 }
 
 // effectiveTurnHolder picks a single non-revoked holder for actsAs (used by host-level routes that

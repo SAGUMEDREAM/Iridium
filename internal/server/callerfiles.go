@@ -139,7 +139,8 @@ type callerAnswer struct {
 	exist    bool
 }
 
-func (e *callerAnswer) Error() string { return e.msg }
+func (e *callerAnswer) Error() string   { return e.msg }
+func (e *callerAnswer) HTTPStatus() int { return e.code }
 func (e *callerAnswer) Is(t error) bool {
 	return t == fs.ErrNotExist && e.notExist || t == fs.ErrExist && e.exist
 }

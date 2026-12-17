@@ -58,7 +58,7 @@ func (s *Server) turnMember(c caller, session string) string {
 		return githubMember(c)
 	}
 	o, ok := s.originOf(session)
-	if !ok || !o.Web() {
+	if !ok || !o.Web() || !s.turnHolderActive(session, o) {
 		return ""
 	}
 	return o.ID()

@@ -218,7 +218,7 @@ func (c checked) Write(ctx context.Context, path string, r io.Reader, size int64
 	}
 	still := func() error { return c.recheckPath(path) }
 	ctx = files.WithBeforeCommit(ctx, still)
-	return t.Write(ctx, path, checkedReader{r: r, pc: &pieceChecker{still: still}}, size)
+	return t.Write(ctx, path, CheckStream(r, size, still), size)
 }
 
 func (c checkedResumer) resume(ctx context.Context, path, key string, src io.ReaderAt, size int64, perm os.FileMode, done func(int64)) (string, error) {
@@ -291,17 +291,37 @@ type checkedPieceFile struct {
 
 func (f checkedPieceFile) Pieces() int { return f.pieces }
 
-type checkedReader struct {
-	r  io.Reader
-	pc *pieceChecker
+// CheckStream wraps r so still is re-evaluated every checkQuantum bytes and right before yielding
+// the final byte of size (or EOF), allowing a streaming write to abort before the receiver commits.
+func CheckStream(r io.Reader, size int64, still func() error) io.Reader {
+	if r == nil || still == nil {
+		return r
+	}
+	return &checkedReader{r: r, pc: &pieceChecker{still: still}, size: size}
 }
 
-func (r checkedReader) Read(p []byte) (int, error) {
+type checkedReader struct {
+	r     io.Reader
+	pc    *pieceChecker
+	size  int64
+	total atomic.Int64
+}
+
+func (r *checkedReader) Read(p []byte) (int, error) {
 	if err := r.pc.before(); err != nil {
 		return 0, err
 	}
 	n, err := r.r.Read(p)
 	r.pc.add(n)
+	if n > 0 && r.size > 0 && r.total.Add(int64(n)) >= r.size {
+		if serr := r.pc.still(); serr != nil {
+			return 0, serr
+		}
+	} else if err == io.EOF {
+		if serr := r.pc.still(); serr != nil {
+			return 0, serr
+		}
+	}
 	return n, err
 }
 

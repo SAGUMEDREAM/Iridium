@@ -88,7 +88,9 @@ func (s *Service) WriteResumable(ctx context.Context, to, key string, src io.Rea
 	in := &counted{ctx: ctx, r: io.NewSectionReader(src, have, size-have), n: have, done: done}
 	if _, err := io.CopyBuffer(struct{ io.Writer }{io.MultiWriter(out, h)}, in, make([]byte, max(1, buf))); err != nil {
 		var denied *access.Denied
-		if BeforeCommit(ctx) != nil || errors.Is(err, pathsafe.ErrOutside) || errors.As(err, &denied) {
+		var statusErr interface{ HTTPStatus() int }
+		if BeforeCommit(ctx) != nil || errors.Is(err, pathsafe.ErrOutside) || errors.Is(err, pathsafe.ErrDenied) ||
+			errors.As(err, &denied) || (errors.As(err, &statusErr) && statusErr.HTTPStatus() == 403) {
 			_ = out.Close()
 			_ = os.Remove(tmp)
 		}

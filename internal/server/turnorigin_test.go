@@ -306,6 +306,55 @@ func TestTurnPermissionsDisjointResourcesAndDowngradePush(t *testing.T) {
 
 	l.want(200, "web", "POST", "/v1/internal/sessions/"+id+"/interrupt", nil, nil)
 	l.idle(id)
+
+	// When the initiator itself revokes (#397), attribution (originOf, turnBy, askOriginOf) stays
+	// on the initiator, while actsAs and originFor move to the remaining holder (or unknownOrigin
+	// when all holders revoked) and turnMember refuses to hand out the revoked initiator's GitHub.
+	if err := s.setHostAccess(bob, store.Access{Admin: true, Bash: true, All: true}); err != nil {
+		t.Fatal(err)
+	}
+	l.speakTo(alice, ch, id, "alice starts BUSY")
+	wantRunningHolders(t, states, s.personID(alice))
+	l.speakTo(bob, ch, id, "bob joins as member")
+	wantRunningHolders(t, states, s.personID(alice), s.personID(bob))
+	l.withdraw(alice, id, true, false)
+	if o, ok := s.originOf(id); !ok || o.ID() != s.personID(alice) {
+		t.Fatalf("originOf after initiator revoke = %+v %v, want %s", o, ok, s.personID(alice))
+	}
+	if o, ok := s.turnBy(id, nil); !ok || o.ID() != s.personID(alice) {
+		t.Fatalf("turnBy after initiator revoke = %+v %v, want %s", o, ok, s.personID(alice))
+	}
+	if o, ok := s.askOriginOf(id, "no-such-req"); !ok || o.ID() != s.personID(alice) {
+		t.Fatalf("askOriginOf after initiator revoke = %+v %v, want %s", o, ok, s.personID(alice))
+	}
+	if o, ok := s.actsAs(id); !ok || o.ID() != s.personID(bob) {
+		t.Fatalf("actsAs after initiator revoke = %+v %v, want %s", o, ok, s.personID(bob))
+	}
+	if o := s.originFor(caller{Identity: s.webWho(bob, "bob"), agent: true, session: id}, id); o.ID() != s.personID(bob) {
+		t.Fatalf("originFor after initiator revoke = %+v, want %s", o, s.personID(bob))
+	}
+	if got := s.turnMember(caller{}, id); got != "" {
+		t.Fatalf("turnMember after initiator revoke = %q, want empty", got)
+	}
+	l.withdraw(bob, id, true, true)
+	if o, ok := s.originOf(id); !ok || o.ID() != s.personID(alice) {
+		t.Fatalf("originOf after full revoke = %+v %v, want %s", o, ok, s.personID(alice))
+	}
+	if o, ok := s.turnBy(id, nil); !ok || o.ID() != s.personID(alice) {
+		t.Fatalf("turnBy after full revoke = %+v %v, want %s", o, ok, s.personID(alice))
+	}
+	if o, ok := s.askOriginOf(id, "no-such-req"); !ok || o.ID() != s.personID(alice) {
+		t.Fatalf("askOriginOf after full revoke = %+v %v, want %s", o, ok, s.personID(alice))
+	}
+	if o, ok := s.actsAs(id); !ok || o.Login != unknownOrigin {
+		t.Fatalf("actsAs after full revoke = %+v %v, want unknownOrigin", o, ok)
+	}
+	if o := s.originFor(caller{Identity: s.noOne(), agent: true, session: id}, id); o.Login != unknownOrigin {
+		t.Fatalf("originFor after full revoke = %+v, want unknownOrigin", o)
+	}
+	l.turnFiles(id, 403)
+	l.want(200, "web", "POST", "/v1/internal/sessions/"+id+"/interrupt", nil, nil)
+	l.idle(id)
 }
 
 // Verifies turnstate persists interjecting holders across restart, survives a re-emitted

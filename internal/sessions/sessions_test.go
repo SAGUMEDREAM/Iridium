@@ -402,10 +402,13 @@ func TestRemote(t *testing.T) {
 	// An Iridium before them answers none: older.
 	rm.mu.Lock()
 	was := rm.hello.Methods
-	rm.hello.Methods = slices.DeleteFunc(slices.Clone(was), func(m string) bool { return m == "PatchAgent" })
+	rm.hello.Methods = slices.DeleteFunc(slices.Clone(was), func(m string) bool { return m == "PatchAgent" || m == "RevokeTurn" })
 	rm.mu.Unlock()
 	if err := rm.PatchAgent(ctx, id, AgentPatch{Name: &name}); !errors.Is(err, ErrOlder) {
 		t.Fatalf("older: %v", err)
+	}
+	if err := rm.RevokeTurn(ctx, id, []string{"member"}); !errors.Is(err, ErrOlder) {
+		t.Fatalf("withdrawal from older peer: %v", err)
 	}
 	rm.mu.Lock()
 	rm.hello.Methods = was
