@@ -100,6 +100,15 @@ func TestLinkRemoteLive(t *testing.T) {
 	var draft satori.Message
 	b.wantSat(200, "web", "message.get", map[string]string{"channel_id": here, "message_id": seq}, &draft)
 	checkDraft(draft)
+	checkPreview := func(writing bool) {
+		t.Helper()
+		var ch satori.Channel
+		a.wantSat(200, "web", "channel.get", map[string]string{"channel_id": room}, &ch)
+		if ch.Data == nil || ch.Data.Last == nil || ch.Data.Last.Text != "Hello there" || ch.Data.Last.Writing != writing {
+			t.Fatalf("channel preview while writing=%t: %+v", writing, ch.Data)
+		}
+	}
+	checkPreview(true)
 
 	note(session.Notice{Kind: session.NoticeMessage, Text: "Hello there"})
 	note(session.Notice{Kind: session.NoticeTurnEnd})
@@ -121,6 +130,8 @@ func TestLinkRemoteLive(t *testing.T) {
 	if settled.Content != "Hello there" || writing(settled) {
 		t.Fatalf("closed message read at B: writing=%t, content=%q", writing(settled), settled.Content)
 	}
+
+	checkPreview(false)
 
 	// To an app: once, made whole; nothing as it was written, no work.
 	time.Sleep(500 * time.Millisecond)

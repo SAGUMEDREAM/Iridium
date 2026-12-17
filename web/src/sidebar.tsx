@@ -35,6 +35,7 @@ import { mayShell, openAnyTerm, termAhead } from "./tty/open";
 import { listKept } from "./chat/channel/adding";
 import { Paged } from "./chat/channel/pages";
 import { LinkDot } from "./link";
+import { useLastSaid } from "./livepreview";
 import { errText, toast } from "./toast";
 import { saveAsRole } from "./roles";
 import { canUseAll, canUseHost, manages, useApps, useMachines, useMe, useSaidLine, useHostAccess, useUpdate } from "./data";
@@ -2122,6 +2123,40 @@ function WsRename({ id, name, done }: { id: number; name: string; done: () => vo
  *  drew it: read by the rows as they draw, so that a name changing elsewhere draws none of them. */
 let saidNow: ReturnType<typeof useSaidLine> = () => undefined;
 
+/** Only the preview needs to redraw as the agent writes, independently of the row's face,
+ *  menu, and position. A channel with no messages shows its agents' names. */
+function SessionPreview({ s, one, members }: { s: Session; one?: StackMember; members: ReturnType<typeof useListed> }) {
+  const last = useLastSaid(s);
+  if (last?.role === "user") return saidNow(last, s);
+  const agents = s.agents;
+  const colorAt = (i: number) => (members?.[i] ? members[i].color || undefined : agents?.[i]?.color || undefined);
+  if (!last) {
+    const names = isMulti(s) && agents?.flatMap((a, i) => (a.nick ? [{ nick: a.nick, color: colorAt(i), key: a.session || String(i) }] : []));
+    if (!names || !names.length) return one ? agentName(one.agent) : s.channel ? "" : agentName(s.agent);
+    return names.map((m, i) => (
+      <Fragment key={m.key}>
+        {i > 0 && " · "}
+        <Marked color={m.color} inline className={m.color ? "text-ink-2" : undefined}>
+          {m.nick}
+        </Marked>
+      </Fragment>
+    ));
+  }
+
+  // The local member's current colour wins, including a tag that was just cleared.
+  const index = agents?.findIndex((a) => (last.session ? a.session === last.session : !!last.nick && a.nick === last.nick)) ?? -1;
+  const i = index < 0 && agents?.length === 1 ? 0 : index;
+  const color = colorAt(i) ?? (members?.[i] ? undefined : last.color || undefined);
+  return (
+    <>
+      <Marked color={color} inline className={color ? "text-ink-2" : undefined}>
+        {last.nick || agents?.[i]?.nick || agentName(one?.agent ?? s.agent)}
+      </Marked>
+      {`: ${last.text}`}
+    </>
+  );
+}
+
 /** A session's face in the list (the user, 2026-11-13): its channel's picture, round, else (one of
  *  several agents) their own faces (FaceStack; the user, 2026-11-16: not their logos), else its
  *  agent's; what is unread of it a badge on its top right corner, red, or grey
@@ -2200,44 +2235,7 @@ export const SessionRow = memo(function SessionRow({ s, group: wsGroup, where, d
       {ago(whenAt, now, true)}
     </span>
   );
-  // Under its name, who last spoke and what (the user, 2026-11-13): you, a person by name, its
-  // agent by its nick (with its colour tag stroke, kumo 2026-12-14), else its kind; nothing said
-  // yet, its agents.
-  const agentColorAt = (i: number) => (allMembers?.[i] ? allMembers[i].color || undefined : ags?.[i]?.color || undefined);
-  const namedMulti = multi?.flatMap((a, i) => (a.nick ? [{ nick: a.nick, color: agentColorAt(i), key: a.session || String(i) }] : []));
-  const nicks: ReactNode = namedMulti?.length
-    ? namedMulti.map((m, i) => (
-        <Fragment key={m.key}>
-          {i > 0 && " · "}
-          <Marked color={m.color} inline className={m.color ? "text-ink-2" : undefined}>
-            {m.nick}
-          </Marked>
-        </Fragment>
-      ))
-    : undefined;
-  // A channel's: the agent that spoke there, by its nick (s.last.nick) and colour tag.
-  const speaker = s.last?.nick || agentName(one?.agent ?? s.agent);
-  const lastAgentIdx =
-    s.last && s.last.role !== "user" && ags?.length
-      ? ags.findIndex((a) => (s.last?.session ? a.session === s.last.session : !!s.last?.nick && a.nick === s.last.nick))
-      : -1;
-  const matchedIdx = lastAgentIdx >= 0 ? lastAgentIdx : s.last && s.last.role !== "user" && ags?.length === 1 ? 0 : -1;
-  const speakerColor =
-    s.last && s.last.role !== "user"
-      ? (matchedIdx >= 0 ? agentColorAt(matchedIdx) : undefined) ?? (matchedIdx >= 0 && allMembers?.[matchedIdx] ? undefined : s.last.color || undefined)
-      : undefined;
-  const line: ReactNode = s.last
-    ? s.last.role === "user"
-      ? saidNow(s.last, s)
-      : (
-          <>
-            <Marked color={speakerColor} inline className={speakerColor ? "text-ink-2" : undefined}>
-              {speaker}
-            </Marked>
-            {`: ${s.last.text}`}
-          </>
-        )
-    : nicks || (one ? agentName(one.agent) : s.channel ? "" : agentName(s.agent));
+  const line = <SessionPreview s={s} one={one} members={allMembers} />;
   const [menuAt, setMenuAt] = useMenuAt();
   // Its menu made as it is first opened (ui.tsx useEver), not shut with every row of the list.
   const menuEver = useEver(menuAt !== null);
@@ -2440,7 +2438,7 @@ export const SessionRow = memo(function SessionRow({ s, group: wsGroup, where, d
         ) : at ? (
           <>
             <span className="text-err">{t(at.everyone ? "row.atAll" : "row.atMe")}</span>
-            {line ? <>{" "}{line}</> : null}
+            {" "}{line}
           </>
         ) : (
           line

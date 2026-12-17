@@ -263,6 +263,10 @@ export interface LastSaid {
   fromTerminal?: string;
   at?: number /* int64 */;
   /**
+   * Writing: this preview is still a draft. The final text has the same At.
+   */
+  writing?: boolean;
+  /**
    * Nick: of a channel's row, an agent's words: who said them (its nick).
    */
   nick?: string;

@@ -15,6 +15,7 @@ import type { App, ChannelMembers, Login } from "../src/api/types.gen";
 import { agentRow, msgOf, type AgentRow } from "../src/chat/channel/lib";
 import { AgentBars, GroupView, personWho } from "../src/chat/channel/page";
 import { sessionQuotaQ } from "../src/chats";
+import { channelLog } from "../src/chat/channel/log";
 import { forgetRefreshes } from "../src/quota";
 import { go, route, useUsageAt } from "../src/route";
 import { usePlaceName } from "../src/usage";
@@ -27,10 +28,11 @@ import { WorkLine } from "../src/chat/work";
 import { collectSpans, resetSpans } from "../src/chat/spans";
 import { t } from "../src/i18n";
 import { agentOfRecord, CAN_ALL, CAN_NODE, CAN_NONE, canOf, localSession } from "../src/who";
-import { setCarried } from "../src/store";
+import { setCarried, useCarried } from "../src/store";
+import { events, opened } from "../src/stream";
 import { Dialog } from "@base-ui/react/dialog";
 import { RecordPage } from "../src/chat/recordwindow";
-import type { Session, SessionState } from "../src/api/types.gen";
+import type { NodeRows, Session, SessionState } from "../src/api/types.gen";
 import { useQuery } from "../src/api/query";
 import { agentsAt } from "../src/data";
 import { useRoles } from "../src/roles";
@@ -532,6 +534,39 @@ async function renderHook<T>(f: () => T): Promise<{ value: () => T }> {
   await draw(<Probe />);
   return { value: () => last };
 }
+
+test("a channel preview follows the live reply until the list has its final text", async () => {
+  const row: Session = { id: "otae/room", node: "otae", cwd: "", agent: "claude", status: "idle", channel: true, updatedAt: 10, hosted: false, live: false };
+  const draft = { at: 10, role: "assistant", session: "k1", nick: "Kaede", text: "H", writing: true };
+  const publish = (last: Session["last"]) => setCarried("noderows", { guilds: [], channels: [{ ...row, last }] });
+  const update = (content: string, writing = true, id = "7") => {
+    const message = { id, content, created_at: 10, _data: { session: "k1", kind: "progress", writing } };
+    events.forEach((hear) => hear({ type: "message-updated", channel: { id: row.id }, message }));
+  };
+  function Preview() {
+    const s = useCarried<NodeRows>("noderows")?.channels[0];
+    return s && <SessionRow s={s} depth={0} flip={s.id} selected={false} onSelect={() => {}} chatCode={() => {}} />;
+  }
+  publish(draft);
+  try {
+    const host = await draw(<Preview />);
+    const message = { id: "7", created_at: 10, content: "Hello", user: { id: kaede.member, name: kaede.nick }, _data: { kind: "progress", session: "k1", writing: true } };
+    await act(async () => channelLog(row.id).log.takeLatest({ data: [message], start: 7, end: 7, more: false }, 0));
+    await act(async () => opened.forEach((onOpen) => onOpen()));
+    expect(host.textContent).toContain("Kaede: Hello");
+    await act(async () => update("Hello &amp;\nwelcome"));
+    expect(host.textContent).toContain("Kaede: Hello & welcome");
+    await act(async () => update("older reply", true, "6"));
+    expect(host.textContent).toContain("Hello & welcome");
+    await act(async () => update("Hello &amp; welcome!", false));
+    await act(async () => publish(draft));
+    expect(host.textContent).toContain("Hello & welcome!");
+    await act(async () => publish({ ...draft, text: "Edited", writing: false }));
+    expect(host.textContent).toContain("Kaede: Edited");
+  } finally {
+    await act(async () => setCarried("noderows", undefined));
+  }
+});
 
 test("a node's channel row: its agents' faces and lamps as its row gives them, none of this Iridium's sessions of the same ID", async () => {
   const first = "/v1/internal/nodes/otae/avatar?src=%2Fv1%2Finternal%2Fchannels%2Fk1%2Favatar%3Fv%3D1&v=1";

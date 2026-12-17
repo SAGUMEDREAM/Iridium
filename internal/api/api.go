@@ -268,6 +268,8 @@ type LastSaid struct {
 	// (not Codex's or pi's glance): the page tells it by this, a name being unique only in its scope.
 	FromTerminal string `json:"fromTerminal,omitempty"`
 	At           int64  `json:"at,omitempty"`
+	// Writing: this preview is still a draft. The final text has the same At.
+	Writing bool `json:"writing,omitempty"`
 	// Nick: of a channel's row, an agent's words: who said them (its nick).
 	Nick string `json:"nick,omitempty"`
 	// Session, Color: of a channel's row, the speaking agent's session ID and colour tag.

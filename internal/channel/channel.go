@@ -794,8 +794,7 @@ func (s *Service) List(channel string, before, after int64, limit int) ([]Messag
 	return out, nil
 }
 
-// Latest is channel's last message that someone said (a person's, an agent's; not Iridium's own
-// lines), if any.
+// Latest is the last thing someone said in the channel, including the words streamed so far.
 func (s *Service) Latest(channel string) (Message, bool) {
 	rows, err := s.st.ChannelMessages(channel, 0, -1, 20)
 	if err != nil {
@@ -803,7 +802,7 @@ func (s *Service) Latest(channel string) (Message, bool) {
 	}
 	for i := len(rows) - 1; i >= 0; i-- {
 		if m := read(rows[i]); m.Kind == KindUser || m.Kind == KindSaid {
-			return m, true
+			return s.WithDraft(m), true
 		}
 	}
 	return Message{}, false
