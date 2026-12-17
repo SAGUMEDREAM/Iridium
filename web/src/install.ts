@@ -1,12 +1,13 @@
-// Adding the page to the home screen (plan "网页"): Chrome and Edge offer it by an event the page
-// keeps (beforeinstallprompt) and shows on a key; iOS and Safari on a Mac have no such event, only
-// their own menu, so the row names its steps. Installed, or a browser with neither, no row.
+// Adding the page to the home screen on mobile browsers (kumo, 2026-12-17: desktop browsers use
+// the native desktop app, never a Chrome/Safari PWA): Android Chrome offers it by
+// beforeinstallprompt; iOS has no such event, only its Share menu. Installed, desktop, or a
+// browser with neither: null (no row).
 import { useSyncExternalStore } from "react";
 
 type Prompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 
-/** key: the browser's prompt is ready; ios / mac: the steps in its menu; null: no row. */
-export type Install = "key" | "ios" | "mac" | null;
+/** key: the mobile browser's prompt is ready; ios: the Share menu hint; null: no row. */
+export type Install = "key" | "ios" | null;
 
 let ask: Prompt | null = null;
 const told = new Set<() => void>();
@@ -15,10 +16,11 @@ const changed = () => told.forEach((f) => f());
 const standalone = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 const ua = navigator.userAgent;
 const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-const macSafari = !ios && /Macintosh/.test(ua) && /Safari\//.test(ua) && !/Chrome|Chromium|Edg|Firefox|OPR/.test(ua);
+const mobile = ios || /Android/.test(ua);
 
-/** Keeps the browser's offer for the key; runs at start (main.tsx), as the event comes once. */
+/** Keeps the mobile browser's offer for the key; runs at start (main.tsx), as the event comes once. */
 export function watchInstall() {
+  if (!mobile) return;
   addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     ask = e as Prompt;
@@ -30,7 +32,7 @@ export function watchInstall() {
   });
 }
 
-const now = (): Install => (standalone() ? null : ask ? "key" : ios ? "ios" : macSafari ? "mac" : null);
+const now = (): Install => (!mobile || standalone() ? null : ask ? "key" : ios ? "ios" : null);
 
 export function useInstall(): Install {
   return useSyncExternalStore((f) => (told.add(f), () => void told.delete(f)), now, now);

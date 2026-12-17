@@ -30,7 +30,7 @@ import { allFolders, parentKey, folderSessions, foldersHolding, FOLD_SHOW, FOLD_
 import { sidebarMode, type SidebarMode } from "./sidebarmode";
 import { createAt, onOpenPlace, type Place } from "./places";
 import { openWindows } from "./file-window";
-import { FileBrowserTrigger } from "./filebrowser-trigger";
+import { newChannelAt } from "./create";
 import { mayShell, openAnyTerm, termAhead } from "./tty/open";
 import { listKept } from "./chat/channel/adding";
 import { Paged } from "./chat/channel/pages";
@@ -1144,7 +1144,7 @@ export function Sidebar(p: Props) {
             )}
           </div>
         )}
-        {!(recent ? recentAll.length : p.tree.top.length) && !favs.length && <Empty />}
+        {!(recent ? recentAll.length : p.tree.top.length) && !favs.length && <Empty tree={p.tree} />}
         {listMenuEver && (
           <Menu.Root open={listMenuAt !== null} onOpenChange={(o) => !o && setListMenuAt(null)}>
             <MenuPortal>
@@ -2788,22 +2788,77 @@ export function MenuItems({ lead = [], items, tags, children, foot, label, final
   );
 }
 
-/** The list empty: no sessions, or none come yet because the stream is down (not that there are none). */
-function Empty() {
+/** The list empty: offline notice when disconnected before the list loads, or direct actions to
+ *  create a group or channel once loaded (reusing PlusKey's GroupEdit and NewChannelPick). */
+function Empty({ tree }: { tree: Tree }) {
   const listed = useList() !== undefined;
   const down = useLink().live === false;
-  // The file browser to make one in: a non-guest's (docs/api.md "身份").
-  const full = useHostAccess();
+  const me = useMe().data;
+  const canCreate = canUseHost(me);
+  const pickable = usePickableGroups(tree);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [pickingChannel, setPickingChannel] = useState(false);
+  const [makingChannel, setMakingChannel] = useState(false);
+  const groupKey = useRef<HTMLButtonElement>(null);
+  const chanKey = useRef<HTMLButtonElement>(null);
+  useAhead(canCreate ? GroupEdit.ahead : undefined, [canCreate]);
   if (!listed && !down) return null;
+  if (!listed) {
+    return (
+      <div className="g-fade flex flex-col items-center gap-3 px-2 pt-10 text-center text-sm text-ink-3">
+        {t("nav.offline")}
+      </div>
+    );
+  }
+  const canChannel = pickable.count > 0 || canCreate;
+  if (!canCreate && !canChannel) return null;
+  const onNewChannel = () => {
+    if (pickable.count > 0) return setPickingChannel(true);
+    if (makingChannel) return;
+    setMakingChannel(true);
+    void newChannelAt("")
+      .then((id) => id && openChat(id))
+      .finally(() => setMakingChannel(false));
+  };
   return (
-    <div className="g-fade flex flex-col items-center gap-3 px-2 pt-10 text-center text-sm text-ink-3">
-      {t(listed ? "nav.empty" : "nav.offline")}
-      {/* No row to press a "+" on: the file browser, 在此新建 in it (kumo, 2026-11-25). */}
-      {listed && full && (
-        <FileBrowserTrigger place={{ path: "" }} className="g-press flex h-8 items-center gap-1.5 rounded-md px-3 text-sm text-ink-2 hover:g-picked hover:text-ink pointer-coarse:h-10">
-          <FolderPlus size={15} />
-          {t("browse.title")}
-        </FileBrowserTrigger>
+    <div className="g-fade flex flex-col gap-1.5 px-1 pt-6">
+      {canCreate && (
+        <button
+          ref={groupKey}
+          type="button"
+          onClick={() => setCreatingGroup(true)}
+          {...prefetch(GroupEdit.ahead)}
+          className="g-press g-picked flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-medium text-ink pointer-coarse:h-11"
+        >
+          <FolderPlus size={15} aria-hidden="true" className="shrink-0 text-ink-2" />
+          <span>{t("group.new")}</span>
+        </button>
+      )}
+      {canChannel && (
+        <button
+          ref={chanKey}
+          type="button"
+          disabled={makingChannel}
+          onClick={onNewChannel}
+          className="g-press flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-left text-sm text-ink-2 hover:g-picked hover:text-ink disabled:opacity-50 pointer-coarse:h-11"
+        >
+          <MessageSquarePlus size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
+          <span>{t("channel.new")}</span>
+        </button>
+      )}
+      {canCreate && (
+        <Popover.Root open={creatingGroup} onOpenChange={(o) => { if (!o && openWindows().length > 0) return; setCreatingGroup(o); }}>
+          <PopSurface anchor={groupKey.current} side="bottom" align="start" className="w-[min(calc(380px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
+            <Suspense fallback={null}><GroupEdit done={() => setCreatingGroup(false)} /></Suspense>
+          </PopSurface>
+        </Popover.Root>
+      )}
+      {pickable.count > 0 && (
+        <Popover.Root open={pickingChannel} onOpenChange={setPickingChannel}>
+          <PopSurface anchor={chanKey.current} side="bottom" align="start" className="w-[min(calc(380px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
+            <NewChannelPick groups={pickable} done={() => setPickingChannel(false)} />
+          </PopSurface>
+        </Popover.Root>
       )}
     </div>
   );

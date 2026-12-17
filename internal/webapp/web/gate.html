@@ -36,8 +36,29 @@
       </section>
 
       <!-- Logging in: two ways, the passkey (if any login has one) and 添加设备 from a device logged
-           in; the second pressed, its code in their place (kumo, 2026-12-02). -->
+           in; the second pressed, its code in their place (kumo, 2026-12-02). When no external
+           browser has signed in yet (setup), show the terminal command block above the invite link
+           field so the operator can run `ir invite` and paste the issued link directly. -->
       <section id="v-login" class="view" hidden>
+        <div id="setup" class="setup" hidden>
+          <div class="setup-head">
+            <h1 class="setup-title" data-t="setupTitle"></h1>
+            <p class="note" data-t="setup"></p>
+          </div>
+          <div class="cmdbox">
+            <div class="cmdhead">
+              <span class="cmdhead-label">
+                <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                <span data-t="setupTerm"></span>
+              </span>
+              <button id="setup-copy" class="cmdcopy" type="button">
+                <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                <span id="setup-copy-label" data-t="copy"></span>
+              </button>
+            </div>
+            <div class="cmdbody"><span class="cmdprompt" aria-hidden="true">$</span><code id="setup-cmd">ir invite</code></div>
+          </div>
+        </div>
         <!-- Both in one place, the taller's height: the face above never moves as they change. -->
         <div id="pick" class="pick">
           <div id="ways" class="ways">
@@ -63,7 +84,6 @@
             <button id="add-back" class="btn ghost" type="button" data-t="back"></button>
           </div>
         </div>
-        <p id="setup" class="note" data-t="setup" hidden></p>
       </section>
 
       <!-- 续期: this device's login is over; the authenticator's code renews it here. -->

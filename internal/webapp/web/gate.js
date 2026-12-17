@@ -21,7 +21,11 @@ const S = {
   next: ['继续', 'Continue'],
   noCode: ['没有这个代码，或已过期', 'No such code, or it has expired'],
   backHome: ['回到 Iridium', 'Back to Iridium'],
-  setup: ['还没有登录：在运行它的那个账号里签发链接', 'No login yet: issue a link in the account that runs it'],
+  setupTitle: ['首次登录', 'First sign-in'],
+  setup: ['在运行 Iridium 的终端输入以下命令，获取签发链接', 'Enter this command in the terminal running Iridium to get a sign-in link'],
+  setupTerm: ['终端', 'Terminal'],
+  copy: ['复制', 'Copy'],
+  copied: ['已复制', 'Copied'],
   namePh: ['名字', 'Name'],
   enter: ['进入', 'Enter'],
   addTo: ['以 {name} 登录', 'Sign in as {name}'],
@@ -659,20 +663,55 @@ function linkField() {
   };
 }
 
+let setupCopyTimer;
+function bindSetupCopy() {
+  const btn = $('setup-copy');
+  if (!btn || btn.dataset.bound) return;
+  btn.dataset.bound = '1';
+  btn.onclick = () => {
+    const cmd = ($('setup-cmd')?.textContent || 'ir invite').trim();
+    const done = () => {
+      const label = $('setup-copy-label');
+      if (!label) return;
+      label.textContent = t('copied');
+      clearTimeout(setupCopyTimer);
+      setupCopyTimer = setTimeout(() => { label.textContent = t('copy'); }, 1500);
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(cmd).then(done, () => done());
+      return;
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = cmd;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    } catch { /* clipboard unavailable */ }
+    done();
+  };
+}
+
 function showLogin(s, then) {
   view('login');
   clearTimeout(addTimer);
   const canAdd = !!(window.crypto && crypto.subtle);
-  $('login').hidden = !s.passkey;
-  $('setup').hidden = !s.setup;
-  $('pick').hidden = !!s.setup;
-  $('add-open').hidden = !canAdd;
+  const setup = !!s.setup;
+  $('setup').hidden = !setup;
+  $('pick').hidden = false;
+  $('login').hidden = !s.passkey || setup;
+  $('add-open').hidden = !canAdd || setup;
   $('link-form').hidden = false;
-  $('add').hidden = !canAdd;
+  $('add').hidden = !canAdd || setup;
   showAdd(false);
   linkField();
+  bindSetupCopy();
   $('login').onclick = () => busy($('login'), () => login(then));
-  if (canAdd && !s.setup && !added) askAdd().then((a) => { if (!a.error) (added = a), drawAdd(a); }, () => {});
+  if (canAdd && !setup && !added) askAdd().then((a) => { if (!a.error) (added = a), drawAdd(a); }, () => {});
   $('add-open').onclick = () => {
     status('');
     if (added) drawAdd(added);

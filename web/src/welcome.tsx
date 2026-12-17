@@ -1,69 +1,58 @@
-// Server-driven onboarding (kumo, 2026-12-07 & 2026-12-13): newly created logins (via local/LAN
-// browser, desktop app, or public invite) walk through up to three clean pages over the window:
+// Server-driven onboarding (kumo, 2026-12-07 & 2026-12-17): newly created logins (via local/LAN
+// browser, desktop app, or public invite) walk through up to two clean pages over the window:
 //  1. Passkey (only when public origin is on and this browser/app can bind one)
 //  2. GitHub (when not yet bound)
-//  3. Start using Iridium (always shown last: right white card「开始使用」, left plain text
-//     「下载 Iridium（XX MB）」 on computer browsers with a known package, omitted inside the app).
 // Pages slide in (g-page); StepLine at the foot marks progress. No explanatory prose under titles.
 import { Check, KeyRound, LoaderCircle } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, queryClient } from "./api/client";
 import { useQuery } from "./api/query";
 import type { GitHubList, Me } from "./api/types.gen";
-import { appDownload, formatAppSize, type AppDownload } from "./appdownload";
 import { Choice, StepLine, type ChoiceKey } from "./choice";
-import { useMe, useUpdate } from "./data";
+import { useMe } from "./data";
 import { githubQ, GitHubMark, useGitHubBind } from "./github";
 import { t, useLang } from "./i18n";
-import { install, useInstall } from "./install";
 import { inApp } from "./irapp";
 import { motion } from "./motion";
 import { usePasskeyFlow } from "./passkeyflow";
-import { cn, CopyKey, IrMark } from "./ui";
+import { cn, CopyKey } from "./ui";
 
-type Step = "passkey" | "github" | "start";
-
-export { appDownload, formatAppSize, type AppDownload };
-
-/** A phone or a tablet, by what its browser says (an iPad's Safari says Macintosh, with touch); a
- *  computer's window however narrow is a computer's: the app's download, not the home screen. */
-const phone = () => /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+type Step = "passkey" | "github";
 
 /** gone: it has faded out (the mount takes it away). */
 export default function Welcome({ gone }: { gone: () => void }) {
   useLang();
   const me = useMe().data;
   const gh = useQuery<GitHubList>(githubQ);
-  const updateQ = useUpdate();
-  const needUpdate = !inApp() && !phone();
 
-  // Steps and resolved desktop package size are locked once initial data is known so nothing shifts.
-  const [ready, setReady] = useState<{ steps: Step[]; download: (AppDownload & { size: string }) | null } | null>(null);
-  useEffect(() => {
-    if (ready || !me || gh.isPending || (needUpdate && updateQ.isPending)) return;
-    const s: Step[] = [];
-    if (me.canBindPasskey && (inApp() || window.PublicKeyCredential)) s.push("passkey");
-    if (!gh.data?.bindings.some((b) => b.member === me.id)) s.push("github");
-    s.push("start");
-    const d = needUpdate ? appDownload() : null;
-    setReady({ steps: s, download: d ? { ...d, size: formatAppSize(d, updateQ.data?.appSizes) } : null });
-  }, [ready, me, gh.isPending, gh.data, needUpdate, updateQ.isPending, updateQ.data?.appSizes]);
-
+  // Steps are locked once initial data is known so nothing shifts.
+  const [steps, setSteps] = useState<Step[] | null>(null);
   const [at, setAt] = useState(0);
   const [leaving, setLeaving] = useState(false);
 
-  const finish = () => {
-    if (leaving) return;
-    setLeaving(true);
-    queryClient.setQueryData<Me | undefined>(["me"], (prev) => (prev ? { ...prev, welcome: false } : prev));
-    void api.finishWelcome().catch(() => {});
-    setTimeout(gone, motion.fade() + 50);
-  };
+  const complete = useCallback((immediate: boolean) => {
+    setLeaving((prev) => {
+      if (prev) return prev;
+      queryClient.setQueryData<Me | undefined>(["me"], (cur) => (cur ? { ...cur, welcome: false } : cur));
+      void api.finishWelcome().catch(() => {});
+      if (immediate) gone();
+      else setTimeout(gone, motion.fade() + 50);
+      return true;
+    });
+  }, [gone]);
 
-  if (!me) return <div className="fixed inset-0 z-[60] bg-paper" />;
-  const steps = ready?.steps;
-  const next = () => (steps && at + 1 < steps.length ? setAt(at + 1) : finish());
-  const step = steps?.[at];
+  useEffect(() => {
+    if (steps !== null || !me || gh.isPending) return;
+    const s: Step[] = [];
+    if (me.canBindPasskey && (inApp() || window.PublicKeyCredential)) s.push("passkey");
+    if (!gh.data?.bindings.some((b) => b.member === me.id)) s.push("github");
+    setSteps(s);
+    if (s.length === 0) complete(true);
+  }, [steps, me, gh.isPending, gh.data, complete]);
+
+  if (!me || !steps || steps.length === 0) return null;
+  const next = () => (at + 1 < steps.length ? setAt(at + 1) : complete(false));
+  const step = steps[at];
 
   return (
     <div
@@ -77,11 +66,10 @@ export default function Welcome({ gone }: { gone: () => void }) {
           <div key={step} className="g-page flex w-full max-w-96 flex-col items-center text-center">
             {step === "passkey" && <PasskeyPage login={me.login || me.id} next={next} />}
             {step === "github" && <GitHubPage next={next} />}
-            {step === "start" && <StartPage download={ready?.download ?? null} finish={finish} />}
           </div>
         )}
       </div>
-      {steps && steps.length > 1 && (
+      {steps.length > 1 && (
         <div className="flex shrink-0 justify-center pb-[max(2rem,env(safe-area-inset-bottom))]">
           <StepLine n={steps.length} at={at} />
         </div>
@@ -190,67 +178,6 @@ function GitHubPage({ next }: { next: () => void }) {
           )
         }
       />
-    </>
-  );
-}
-
-/** Final onboarding page: "开始使用 Iridium" with an emblem homologous to the home page's smooth
- *  hairline curve and IrMark on a lifted paper card, followed by Choice. */
-function StartPage({ download, finish }: { download: (AppDownload & { size: string }) | null; finish: () => void }) {
-  const [installed, setInstalled] = useState(false);
-  const [downloaded, setDownloaded] = useState(false);
-  const installs = useInstall();
-  const onPhone = phone();
-
-  const noKey: ChoiceKey | undefined = !inApp()
-    ? onPhone
-      ? installs === "key" && !installed
-        ? { children: t("welcome.home"), onClick: () => void install().then(() => setInstalled(true)) }
-        : undefined
-      : download
-        ? { children: t("welcome.appKey", { size: download.size }), href: download.url, onClick: () => setDownloaded(true) }
-        : undefined
-    : undefined;
-
-  return (
-    <>
-      <div className="relative mb-7 flex h-28 w-full items-center justify-center">
-        {/* Hairline monotone curve homologous to home/home.tsx, softly fading at both ends. */}
-        <svg viewBox="0 0 320 96" aria-hidden className="pointer-events-none absolute inset-x-0 top-1/2 h-24 w-full -translate-y-1/2 overflow-visible">
-          <defs>
-            <linearGradient id="ir-welcome-line" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="currentColor" stopOpacity="0" />
-              <stop offset="22%" stopColor="currentColor" stopOpacity="0.16" />
-              <stop offset="50%" stopColor="currentColor" stopOpacity="0.28" />
-              <stop offset="78%" stopColor="currentColor" stopOpacity="0.16" />
-              <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
-            </linearGradient>
-            <radialGradient id="ir-welcome-halo" cx="50%" cy="50%" r="48%">
-              <stop offset="0%" stopColor="currentColor" stopOpacity="0.09" />
-              <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          <ellipse cx="160" cy="48" rx="92" ry="38" fill="url(#ir-welcome-halo)" className="text-ink" />
-          <path
-            d="M 8 68 C 58 68, 76 58, 112 52 C 136 48, 146 48, 160 48 C 174 48, 186 44, 212 36 C 244 26, 272 28, 312 24"
-            fill="none"
-            stroke="url(#ir-welcome-line)"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            className="text-ink"
-          />
-          <circle cx="160" cy="48" r="2.5" className="fill-ink/30" />
-        </svg>
-        <div className="g-picked relative grid size-17 place-items-center rounded-2xl text-ink">
-          <IrMark size={30} />
-        </div>
-      </div>
-      <h1 className="m-0 text-[20px] font-semibold tracking-tight">{t("welcome.app")}</h1>
-      {onPhone && !inApp() && installs === "ios" && <p className="m-0 mt-2 text-md text-ink-3">{t("welcome.homeIos")}</p>}
-      <Said ok={installed ? t("welcome.homeDone") : downloaded ? t("app.downloaded") : undefined} />
-      <div className="mt-5 flex w-full flex-col items-center gap-3">
-        <Choice no={noKey} go={{ children: t("welcome.start"), onClick: finish }} />
-      </div>
     </>
   );
 }

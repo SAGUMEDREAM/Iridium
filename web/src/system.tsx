@@ -1,44 +1,17 @@
-// The rows about this page and the Iridium it talks to, not about anyone in it: installing the page
-// as an app, the update, signing out. The small panel (settings.tsx) and the settings window
-// (manage.tsx) draw them the same.
+// The rows about this page and the Iridium it talks to, not about anyone in it: the update and
+// signing out. The small panel (settings.tsx) and the settings window (manage.tsx) draw them the
+// same.
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, LoaderCircle, LogOut, MonitorDown, RefreshCw, Share, SquarePlus } from "lucide-react";
+import { ChevronRight, LoaderCircle, LogOut, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api/client";
 import type { UpdateState } from "./api/types.gen";
 import { adminBash, useMe, useSettings, useUpdate } from "./data";
 import { t, useLang } from "./i18n";
-import { install, useInstall } from "./install";
 import { Field, FIELD_LINE, Item } from "./rows";
 import { errText, toast } from "./toast";
 import { cn, IconKey, Switch, Tip } from "./ui";
 import { UpdateAsk } from "./updateask";
-
-/** 添加到主屏幕 (install.ts): the browser's prompt on a key, 安装为应用 on a computer; on iOS and Safari on a Mac, whose
- *  browsers keep it in their own menu, that menu's name. */
-export function InstallItem() {
-  const how = useInstall();
-  if (!how) return null;
-  if (how === "key") {
-    const phone = matchMedia("(pointer: coarse)").matches;
-    const label = t(phone ? "settings.install" : "settings.installApp");
-    return (
-      <Item label={label}>
-        <IconKey label={label} onClick={() => void install()} className="size-7">
-          {phone ? <SquarePlus size={15} /> : <MonitorDown size={15} />}
-        </IconKey>
-      </Item>
-    );
-  }
-  return (
-    <Item label={t(how === "ios" ? "settings.install" : "settings.installDock")}>
-      <span className="flex items-center gap-1 text-xs text-ink-3">
-        {how === "ios" && <Share size={13} />}
-        {t(how === "ios" ? "settings.installIos" : "settings.installMac")}
-      </span>
-    </Item>
-  );
-}
 
 /** 检查更新, the update in one row (the user, 2026-11-09: no notice above the profile). Up to date,
  *  检查更新 with the version now (the user, 2026-11-12: not 已是最新; when it last looked in its tip) and a key that looks; a newer

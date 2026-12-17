@@ -6,10 +6,12 @@
 // height is the same from its first frame to its last (kumo, 2026-12-08); a line with a page in
 // the window opens the window there. A computer's alone: a phone's me key opens the window itself.
 // Each a title and its control, no line explaining it; changed is saved at once.
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Download } from "lucide-react";
+import { appDownload, RELEASES_URL } from "./appdownload";
 import { CacheTotal } from "./device/total";
 import { ahead as cacheAhead } from "./device/state";
-import { tellFun } from "./irapp";
+import { GitHubMark } from "./github";
+import { inApp, tellFun } from "./irapp";
 import { SizeRows } from "./looks";
 import { NO_ME, canUseHost, useMe } from "./data";
 import { t, useLang } from "./i18n";
@@ -17,7 +19,7 @@ import { LangSwitch, ThemeSwitch, type ThemePref } from "./me";
 import { openSettings } from "./route";
 import { useConfirms } from "./store";
 import { FaceGlow } from "./glow";
-import { Avatar, Switch } from "./ui";
+import { Avatar, Switch, Tip } from "./ui";
 import { setFun, useFun } from "./fun";
 import { SignOut, UpdateItem } from "./system";
 import { Item } from "./rows";
@@ -30,6 +32,8 @@ export function SettingsPanel({ theme, setTheme, done }: { theme: ThemePref; set
   const bash = canUseHost(got);
   const confirms = useConfirms();
   const fun = useFun();
+  const showDownload = !inApp();
+  const direct = showDownload ? appDownload() : null;
   return (
     <div className="flex h-full flex-col">
       <div className="no-bar min-h-0 flex-1 overflow-y-auto pt-3 pb-3">
@@ -67,6 +71,41 @@ export function SettingsPanel({ theme, setTheme, done }: { theme: ThemePref; set
           {/* One who manages alone: a row there from the first frame, its words changing, not its
               height (another's would come only with a newer release). */}
           {bash && <UpdateItem manages shown />}
+          {showDownload && (
+            <Item
+              label={
+                <button type="button" className="g-press flex items-center gap-1" onClick={() => (done(), openSettings("app"))}>
+                  {t("settings.downloadApp")}
+                  <ChevronRight size={14} className="text-ink-4" />
+                </button>
+              }
+            >
+              <span className="flex items-center gap-1">
+                <Tip label={t("app.githubReleases")}>
+                  <a
+                    href={RELEASES_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="g-press inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-ink-2 hover:g-picked hover:text-ink pointer-coarse:h-9"
+                  >
+                    <GitHubMark size={13} />
+                    <span>{t("app.githubKey")}</span>
+                  </a>
+                </Tip>
+                {direct && (
+                  <Tip label={t("app.downloadOs", { os: direct.os })}>
+                    <a
+                      href={direct.url}
+                      className="g-press g-picked inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-ink pointer-coarse:h-9"
+                    >
+                      <Download size={13} aria-hidden />
+                      <span>{t("app.downloadKey")}</span>
+                    </a>
+                  </Tip>
+                )}
+              </span>
+            </Item>
+          )}
           <button type="button" onClick={() => (done(), openSettings())} className="g-press -mx-1.5 flex min-h-10 items-center gap-3 rounded-md px-1.5 py-1 text-left hover:g-picked">
             <span className="min-w-0 flex-1 truncate text-sm">{t("nav.me")}</span>
             {confirms.length > 0 && <span className="size-2 shrink-0 rounded-full bg-need" aria-label={t("nav.needsYou")} />}

@@ -1290,26 +1290,24 @@ function ManagedAgentsPage({ close }: { close?: () => void }) {
   );
 }
 
-/** 安装为应用 (install.ts), merged into the Iridium settings page: triggers the browser's install
- *  prompt directly when supported, or shows the browser's Add-to-Home-Screen / Dock hint. */
+/** 添加到主屏幕 (install.ts), mobile browsers only: triggers the browser's prompt directly on
+ *  Android, or shows the Share menu hint on iOS. Desktop browsers never offer PWA install. */
 function InstallField() {
   const how = useInstall();
   if (!how) return null;
-  const phone = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
-  const label = t(how === "key" ? (phone ? "settings.install" : "settings.installApp") : how === "ios" ? "settings.install" : "settings.installDock");
   if (how === "key") {
-    return <Field label={label} onClick={() => void install()}>{null}</Field>;
+    return <Field label={t("settings.install")} onClick={() => void install()}>{null}</Field>;
   }
   return (
-    <Field label={label}>
-      <span className="text-xs text-ink-3">{t(how === "ios" ? "settings.installIos" : "settings.installMac")}</span>
+    <Field label={t("settings.install")}>
+      <span className="text-xs text-ink-3">{t("settings.installIos")}</span>
     </Field>
   );
 }
 
 /** The Iridium this page talks to: its face (pressed, changed), its version and the update, Beta
  *  更新 (betas offered too), 公网访问 (unfolding inline for direct local/LAN admins), and
- *  添加到主屏幕 / 安装为应用 when installable. */
+ *  添加到主屏幕 on mobile browsers when installable. */
 function IrPage({ host }: { host?: App }) {
   const me = useMe().data;
   // Its name as a node (docs/node.md "名字": host@<name>, its name at other Iridiums), a manager's
