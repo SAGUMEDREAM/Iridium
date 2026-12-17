@@ -184,7 +184,7 @@ func TestMachineAccessConsistencyTable(t *testing.T) {
 		{"agent-ownerA/alphaA", a, sidOwnerA, alphaRefA, boxWaitTerm.Term, boxA.root, place.Join(hostRefA, stagingA), true, false},
 		{"agent-otherA/hostA", a, sidOtherA, hostRefA, hostWaitTerm.Term, hostDirA, place.Join(hostRefA, stagingA), true, false},
 		{"agent-otherA/alphaA", a, sidOtherA, alphaRefA, boxWaitTerm.Term, boxA.root, place.Join(hostRefA, stagingA), false, false},
-		{"agent-guestA/hostA", a, sidGuestA, hostRefA, hostWaitTerm.Term, hostDirA, place.Join(guestPCRefA, guestBoxRoot), false, true},
+		{"agent-guestA/hostA", a, sidGuestA, hostRefA, hostWaitTerm.Term, hostDirA, place.Join(guestPCRefA, guestBoxRoot), false, false},
 		{"agent-guestA/alphaA", a, sidGuestA, alphaRefA, boxWaitTerm.Term, boxA.root, place.Join(guestPCRefA, guestBoxRoot), false, false},
 		{"agent-guestA/guestpcA", a, sidGuestA, guestPCRefA, "", guestBoxRoot, place.Join(guestPCRefA, guestBoxRoot), true, false},
 
@@ -232,12 +232,14 @@ func TestMachineAccessConsistencyTable(t *testing.T) {
 			if (lsCode == http.StatusOK) != wantFile {
 				t.Fatalf("ls: HTTP %d, want allow=%t", lsCode, wantFile)
 			}
-			if tc.localAgentHostFile {
+			// Agents inherit only their triggering user's rights (#150, #198, #208, #230):
+			// files/tool on the host is refused in a guest turn just like ls and sh.
+			if tc.name == "agent-guestA/hostA" {
 				toolCode := doCall(tc.srv, tc.as, "POST", "/v1/internal/files/tool", passthrough.FileRequest{
 					Path: "/@ir/" + tc.compRef + "/" + strings.TrimPrefix(filepath.Join(tc.targetDir, "seed.txt"), "/"),
 				}, nil)
-				if toolCode != http.StatusOK {
-					t.Fatalf("files/tool for local agent on host: HTTP %d, want 200", toolCode)
+				if toolCode != http.StatusForbidden {
+					t.Fatalf("files/tool for local agent on guest turn: HTTP %d, want 403", toolCode)
 				}
 			}
 

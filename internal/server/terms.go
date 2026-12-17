@@ -64,8 +64,7 @@ var errNoTerm = errors.New("no terminals at that computer")
 // of another Iridium's (its person's, or its own: what its people may, its agents' turns may; the
 // computers its agent is told list this host for it, #1164).
 func (s *Server) termsAt(c caller, computer string) error {
-	u, err := s.uses(c, cmp.Or(computer, store.Host))
-	if err != nil {
+	if err := s.checkMachine(c, cmp.Or(computer, store.Host)); err != nil {
 		if computer == "" {
 			var d *access.Denied
 			if errors.As(err, &d) && d.What == "" {
@@ -73,9 +72,6 @@ func (s *Server) termsAt(c caller, computer string) error {
 			}
 		}
 		return err
-	}
-	if !u.Whole {
-		return &access.Denied{What: "using this Iridium's terminals", Need: access.NeedBash}
 	}
 	return nil
 }
@@ -857,7 +853,7 @@ func (s *Server) localPlaces(c caller) []string {
 			if !isNode(e) {
 				continue
 			}
-			if u, err := s.receivedNodeUse(c, e.ID); err != nil || !u.Whole {
+			if err := s.receivedNodeAdmin(c, e.ID); err != nil {
 				continue
 			}
 			names = append(names, farLabel(place.At(place.Host, e.Name), s.receivedLinkOS(e.ID), !s.nodeOnline(e.ID)))

@@ -71,7 +71,7 @@ func (s *Server) enforce(change accessChange) {
 			}
 			if ch != "" && s.grantable(ch) {
 				g, ok := s.guildOf(ch)
-				if !ok || !l.Shares(g) || !s.linkRights(c).Allows(g) {
+				if !ok || !s.linkSharesGuild(l, g) || !s.linkRights(c).Allows(g) {
 					return true
 				}
 			}

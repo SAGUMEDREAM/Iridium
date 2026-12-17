@@ -228,7 +228,7 @@ func (s *Server) mayReachNode(c caller, node string) error {
 }
 
 // folderFor is the folder at place at for c, wrapped with folder.Checked so every call, streamed
-// piece and final commit re-verifies s.uses.
+// piece and final commit re-verifies s.checkMachine.
 func (s *Server) folderFor(ctx context.Context, c caller, at placeAt, own bool) (folder.Folder, error) {
 	switch at.Kind {
 	case placeCaller:
@@ -254,11 +254,8 @@ func (s *Server) folderFor(ctx context.Context, c caller, at placeAt, own bool) 
 	if own && at.ID == s.ownPlace(c) {
 		return s.folder(ctx, c, at)
 	}
-	if at.Kind == placeHere && s.localAgent(c) {
-		return s.folder(ctx, c, at)
-	}
 	machine := cmp.Or(at.ID, store.Host)
-	if _, err := s.uses(c, machine); err != nil {
+	if err := s.checkMachine(c, machine); err != nil {
 		return nil, err
 	}
 	fold, err := s.folder(ctx, c, at)
@@ -266,8 +263,10 @@ func (s *Server) folderFor(ctx context.Context, c caller, at placeAt, own bool) 
 		return nil, err
 	}
 	return folder.Checked(fold, func() (bool, []string, error) {
-		u, err := s.uses(c, machine)
-		return u.Whole, u.Roots, err
+		if err := s.checkMachine(c, machine); err != nil {
+			return false, nil, err
+		}
+		return true, nil, nil
 	}), nil
 }
 

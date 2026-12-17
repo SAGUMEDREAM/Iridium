@@ -19,13 +19,14 @@ func accessMember(who string, a store.Access) api.MachineMember {
 	return api.MachineMember{Who: who, Admin: a.Admin, Bash: a.Bash, All: a.All, Guilds: a.Guilds}
 }
 
-// rosterRole returns whether caller c owns machine (a link: Admin[Bash] here; the host and a
-// credential: the Master or local host; a computer: its Master) and c's own access grant
-// governing machine.
+// rosterRole returns whether caller c owns machine (host, credentials, and outgoing links: the
+// host Master or local host entry; a computer: its Master) and c's own access grant governing
+// machine. Inference for outgoing Links (#216, #224): because Links have no Master of their own,
+// the provider's host Master owns Admin rows on the Link so Admins stay peers everywhere.
 func (s *Server) rosterRole(c caller, machine string, list store.MachineAccess) (own bool, grant store.Access) {
 	who := c.ID()
 	if strings.HasPrefix(machine, "link:") {
-		return s.adminBash(c), s.can(c.Identity, store.Host)
+		return s.isMasterCaller(c), s.can(c.Identity, store.Host)
 	}
 	host := machine == store.Host || strings.HasPrefix(machine, "secret:")
 	return c.Host() && host || list.Master != "" && who == list.Master, s.can(c.Identity, machine)
@@ -47,7 +48,7 @@ func (s *Server) canManageAccess(c caller, machine, user string, list store.Mach
 	if machine == store.Host && user == c.ID() && !c.Host() {
 		return false
 	}
-	return own || grant.Admin && (grant.Bash || !list.Users[user].Bash)
+	return own || grant.Admin && (useRoster(machine) || !list.Users[user].Admin)
 }
 
 // The roster is always edited on the node giving access. Links have no
@@ -126,6 +127,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		}
 		for id, a := range target.Users {
 			if own || grant.Admin || id == who {
+				a.Guilds = s.visibleGuildIDs(c, a.Guilds)
 				out.Users = append(out.Users, accessMember(id, a))
 			}
 		}
@@ -140,9 +142,9 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		case user == target.Master:
 			d.Need, d.Rule = access.NeedRule, "the Master's role cannot be changed here"
 		case m == store.Host && user == who:
-			d.Need, d.Rule = access.NeedRule, "ask another administrator to change your role"
-		case grant.Admin && target.Users[user].Bash:
-			d.Need = access.NeedBash
+			d.Need, d.Rule = access.NeedRule, "ask the Master to change your role"
+		case grant.Admin && list.Users[user].Admin:
+			d.Need, d.Rule = access.NeedRule, "only the Master can change another Admin's role"
 		}
 		s.forbid(w, r, d)
 		return
@@ -187,19 +189,16 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, accessMember(user, *next))
 }
 
-// Five-tier model: Master > admin[bash] > admin > user > user[guilds].
-// Bash implies Admin. Only administrators with Bash may delegate it.
-// A delegate can give at most its own rights.
+// Three-tier model: Master > Admin (includes Bash) > User (#206, #208).
+// Only the Master may grant Admin or assign MasterOnly groups.
 func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *serverlink.Link) error {
-	if a.Bash {
-		a.Admin = true
+	if a.Admin || a.Bash {
+		a.Admin, a.Bash, a.All = true, true, true
 	}
 	if !master {
 		switch {
-		case a.Bash && !by.Bash:
-			return &access.Denied{What: "granting Admin[Bash]", Need: access.NeedBash}
-		case a.Admin && !by.Admin:
-			return &access.Denied{What: "granting Admin", Need: access.NeedAdmin}
+		case a.Admin:
+			return &access.Denied{What: "granting Admin", Need: access.NeedRule, Rule: "only the Master can grant Admin"}
 		case a.All && !by.All:
 			return &access.Denied{What: "granting all groups", Need: access.NeedUser}
 		}
@@ -213,7 +212,7 @@ func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *se
 		return fmt.Errorf("%w: %v", session.ErrBadRequest, err)
 	}
 	for _, g := range gs {
-		if !master && !by.Allows(g) || l != nil && !l.Shares(g) {
+		if !master && (s.isMasterOnlyGuild(g) || !by.Allows(g)) || l != nil && !s.linkSharesGuild(*l, g) {
 			return &access.Denied{What: "giving a folder group", Rule: "a group given is one the giver has and, on a Link, one it shares"}
 		}
 	}

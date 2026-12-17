@@ -13,7 +13,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
-	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -74,7 +73,7 @@ func (s *Server) linkAccess(l serverlink.Link) (api.LinkAccess, error) {
 	if err != nil {
 		return api.LinkAccess{}, err
 	}
-	out := api.LinkAccess{OS: hostOS, On: l.On, All: l.All, Groups: l.Groups, Declined: l.Declined, Users: []api.MachineMember{}}
+	out := api.LinkAccess{OS: hostOS, On: l.On, All: l.All, Groups: s.nonMasterOnlyGuildIDs(l.Groups), Declined: s.nonMasterOnlyGuildIDs(l.Declined), Users: []api.MachineMember{}}
 	out.Offered = []string{}
 	for _, o := range l.Offered {
 		out.Offered = append(out.Offered, o.Login)
@@ -89,8 +88,8 @@ func (s *Server) linkAccess(l serverlink.Link) (api.LinkAccess, error) {
 			return api.LinkAccess{}, err
 		}
 		for _, w := range ws {
-			if l.Shares(w.ID) {
-				g := api.LinkGroup{ID: w.ID, Name: w.Name, Color: api.Color(w.Color), NoFolder: place.FromKey(w.Path).Path == ""}
+			if l.Shares(w.ID) && !w.MasterOnly {
+				g := api.LinkGroup{ID: w.ID, Name: w.Name, Color: api.Color(w.Color)}
 				if v := faces.Versions[store.GuildAvatarKey(w.ID)]; v != "" {
 					g.Avatar = fmt.Sprintf("/v1/internal/guilds/%d/avatar?v=%s", w.ID, v)
 				}
@@ -99,13 +98,18 @@ func (s *Server) linkAccess(l serverlink.Link) (api.LinkAccess, error) {
 		}
 	}
 	for who, g := range a.Users {
-		out.Users = append(out.Users, accessMember(who, s.boundLink(l, who, g)))
+		eff := s.boundLink(l, who, g)
+		eff.Guilds = s.nonMasterOnlyGuildIDs(eff.Guilds)
+		out.Users = append(out.Users, accessMember(who, eff))
 	}
 	// A bound pair's login there with no row of its own: by its pair (docs/link.md "账号绑定").
 	for _, b := range s.bindRows() {
 		if _, had := a.Users[b.There]; b.State == store.BindBound && b.Peer == l.App && !had {
 			if g := s.linkGrant(l, gate.Identity{Self: s.self, Node: true, App: l.App, Login: strings.TrimPrefix(b.There, l.App+"/")}, true); g.All || len(g.Guilds) > 0 {
-				out.Users = append(out.Users, accessMember(b.There, g))
+				g.Guilds = s.nonMasterOnlyGuildIDs(g.Guilds)
+				if g.All || len(g.Guilds) > 0 {
+					out.Users = append(out.Users, accessMember(b.There, g))
+				}
 			}
 		}
 	}
@@ -209,11 +213,13 @@ func (p linkPeer) CheckCall(m sessions.Msg) (sessions.Peer, error) {
 			return nil, err
 		}
 		if !m.Limited && a.Users[l.App+"/*"].All {
+			p.callerAdmin = a.Users[l.App+"/*"].Admin || a.Users[l.App+"/*"].Bash
 			return p, nil
 		}
 	} else if node, login, ok := ident.Login(m.Who); ok && node == l.App {
 		id := gate.Identity{Node: true, App: node, Login: login, Self: p.s.self, Limited: m.Limited}
 		if grant := p.s.linkGrant(l, id, !m.Limited); grant.All {
+			p.callerAdmin = grant.Admin || grant.Bash
 			return p, nil
 		}
 		return nil, p.s.deny(caller{Identity: id}, &access.Denied{What: what, Need: access.NeedUser})
@@ -252,7 +258,7 @@ func (s *Server) seesAgentFace(c caller, id string) bool {
 }
 
 func (s *Server) sharedChannel(c caller, l serverlink.Link, g int64) bool {
-	return l.Shares(g) && (c.Login == "" || s.linkRights(c).Allows(g))
+	return s.linkSharesGuild(l, g) && (c.Login == "" || s.linkRights(c).Allows(g))
 }
 
 func (b satoriBackend) PeerAudience(c satori.Caller, id string) *satori.Audience {
@@ -261,7 +267,7 @@ func (b satoriBackend) PeerAudience(c satori.Caller, id string) *satori.Audience
 		return nil
 	}
 	g, _ := b.s.guildOf(id)
-	if !l.Shares(g) {
+	if !b.s.linkSharesGuild(l, g) {
 		g = 0
 	}
 	// Snapshot the peer, independent of the login requesting this page.

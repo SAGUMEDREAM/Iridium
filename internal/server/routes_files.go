@@ -605,14 +605,9 @@ func (s *Server) computerPath(c caller, r *http.Request) bool {
 	}
 	switch at.Kind {
 	case placeHere:
-		if s.localAgent(c) {
-			return true
-		}
-		_, err := s.uses(c, store.Host)
-		return err == nil
+		return s.checkMachine(c, store.Host) == nil
 	case placeComputer:
-		_, err := s.uses(c, at.ID)
-		return err == nil
+		return s.checkMachine(c, at.ID) == nil
 	case placeNode:
 		return s.mayReachNode(c, at.ID) == nil
 	case placeCaller:

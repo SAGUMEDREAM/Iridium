@@ -176,14 +176,12 @@ func ToHost(g Grant, all bool, groups []int64) Grant {
 	return Grant{Guilds: out}
 }
 
-// Tier names a grant's tier as the page does: master, admin_bash, admin, user, guilds, "" none.
+// Tier names a grant's tier as the page does: master, admin, user, guilds, "" none (#206).
 func Tier(master bool, g Grant) string {
 	switch {
 	case master:
 		return "master"
-	case g.Bash:
-		return "admin_bash"
-	case g.Admin:
+	case g.Admin || g.Bash:
 		return "admin"
 	case g.All:
 		return "user"

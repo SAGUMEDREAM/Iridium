@@ -65,10 +65,9 @@ func IridiumPart(w Iridium) Part {
 
 // Computer is a Link host or Lite Bash connection the person a turn is for may use.
 type Computer struct {
-	Name, OS  string
-	Link      bool // true: host@<node> Link host; false: Lite Bash connection
-	FilesOnly bool // Link host without Bash grant
-	Offline   bool
+	Name, OS string
+	Link     bool // true: host@<node> Link host; false: Lite Bash connection
+	Offline  bool
 }
 
 // ComputersLine renders the Link hosts and Lite Bash connections person may use, so that the agent
@@ -83,9 +82,6 @@ func ComputersLine(person string, cs []Computer) string {
 		var about []string
 		if o := systems[c.OS]; o != "" {
 			about = append(about, o)
-		}
-		if c.FilesOnly {
-			about = append(about, "files only")
 		}
 		if c.Offline {
 			about = append(about, "not connected")

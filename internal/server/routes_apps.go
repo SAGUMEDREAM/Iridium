@@ -382,6 +382,11 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 		visible = append(visible, a)
 	}
 	out.Apps = visible
+	if !s.isMasterCaller(c) {
+		for i := range out.Logins {
+			out.Logins[i].Guilds = s.nonMasterOnlyGuildIDs(out.Logins[i].Guilds)
+		}
+	}
 	if !manages {
 		full := out
 		out = publicApps(out, s.self)
@@ -568,7 +573,7 @@ func (s *Server) managesLogin(c caller, login string) bool {
 		return false
 	}
 	who := s.personID(login)
-	return who != m.Master && (!m.Users[who].Admin || s.adminBash(c))
+	return who != m.Master && (!m.Users[who].Admin || s.isMasterCaller(c))
 }
 
 // removeRef removes the app or login of this node ref (gate.Find's), or else the pending invite
@@ -633,7 +638,7 @@ func (s *Server) dropLogin(w http.ResponseWriter, r *http.Request, appRef, login
 		s.error(w, r, err)
 		return
 	}
-	if list.Users[who].Bash && !s.adminBash(callerOf(r)) {
+	if (list.Users[who].Admin || list.Users[who].Bash) && !s.isMasterCaller(callerOf(r)) {
 		s.forbid(w, r, errManageApps)
 		return
 	}

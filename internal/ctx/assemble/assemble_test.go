@@ -74,13 +74,13 @@ func TestComputers(t *testing.T) {
 	t.Parallel()
 	line := ComputersLine("kumo", []Computer{
 		{Name: "host@otae", OS: "linux", Link: true},
-		{Name: "host@mac", OS: "darwin", Link: true, FilesOnly: true},
+		{Name: "host@mac", OS: "darwin", Link: true},
 		{Name: "kumodeMacBoo", OS: "darwin"},
 		{Name: "kumo-win", OS: "windows", Offline: true},
 		{Name: "box"},
 	})
 	got := Of(IridiumPart(Iridium{Computers: line, Events: []string{Resumed("ir 问题")}})).String()
-	want := "<iridium>\nkumo's links: host@otae (Linux), host@mac (macOS, files only)\nkumo's Lite Bash: kumodeMacBoo (macOS), kumo-win (Windows, not connected), box\nIridium restarted"
+	want := "<iridium>\nkumo's links: host@otae (Linux), host@mac (macOS)\nkumo's Lite Bash: kumodeMacBoo (macOS), kumo-win (Windows, not connected), box\nIridium restarted"
 	if !strings.HasPrefix(got, want) {
 		t.Errorf("got:\n%s\nwant prefix:\n%s", got, want)
 	}

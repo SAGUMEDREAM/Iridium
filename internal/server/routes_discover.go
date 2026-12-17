@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,10 +9,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/ident"
@@ -35,6 +38,7 @@ func (s *Server) discoverRoutes(mux *http.ServeMux) {
 	// computer joined here by hand alone (kumo, 2026-12-08). Their names, order: the panels'. A
 	// session's place (Satori's channel.update), a folder's marks (channel.update of
 	// folder:<path>) are Satori's.
+	mux.HandleFunc("GET /v1/internal/guilds/visibility", s.admin(s.guildVisibility))
 	mux.HandleFunc("POST /v1/internal/guilds", s.createGuild)
 	mux.HandleFunc("PATCH /v1/internal/guilds/{id}", s.admin(s.patchGuild))
 	mux.HandleFunc("DELETE /v1/internal/guilds/{id}", s.admin(s.deleteGuild))
@@ -188,6 +192,10 @@ func (s *Server) deleteGuild(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.seesGuild(callerOf(r), id) {
+		refuse(w, http.StatusUnprocessableEntity, "no_such_guild", "no such group")
+		return
+	}
 	s.discoverDone(w, s.Discover.DeleteWorkspace(id))
 }
 
@@ -197,13 +205,26 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	c := callerOf(r)
+	if !s.seesGuild(c, id) {
+		refuse(w, http.StatusUnprocessableEntity, "no_such_guild", "no such group")
+		return
+	}
 	var req api.GuildPatch
 	if !readJSON(w, r, &req) {
 		return
 	}
+	if req.MasterOnly != nil && !s.isMasterCaller(c) {
+		s.forbid(w, r, &access.Denied{What: "changing group visibility", Need: access.NeedRule, Rule: "only the Master can hide a group from other Admins"})
+		return
+	}
+	if req.Parent != nil && *req.Parent > 0 && !s.seesGuild(c, *req.Parent) {
+		refuse(w, http.StatusUnprocessableEntity, "no_such_guild", "no such group")
+		return
+	}
 	var err error
 	if req.Path != nil {
-		if !s.nonGuest(callerOf(r)) {
+		if !s.nonGuest(c) {
 			s.forbid(w, r, errNonGuestOnly)
 			return
 		}
@@ -232,7 +253,122 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 	if err == nil && req.Position != nil {
 		err = s.Discover.MoveGroup(id, *req.Position)
 	}
+	if err == nil && req.MasterOnly != nil {
+		err = s.Discover.SetWorkspaceMasterOnly(id, *req.MasterOnly)
+		if err == nil {
+			s.publishList()
+			s.watching.againAll()
+			if s.links != nil {
+				for _, v := range s.links.List() {
+					if _, out := s.links.Outgoing(v.ID); out {
+						s.publishLinkAccess(v.ID)
+					}
+				}
+			}
+		}
+	}
 	s.discoverDone(w, err)
+}
+
+func (s *Server) guildVisibility(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	master := s.isMasterCaller(c)
+	out := api.GuildVisibility{
+		Master:  master,
+		Guilds:  []api.Workspace{},
+		Members: []api.VisibilityMember{},
+		Links:   []api.VisibilityLink{},
+	}
+	if s.Discover != nil {
+		ws, err := s.Discover.Workspaces()
+		if err != nil {
+			s.fault(w, r, err)
+			return
+		}
+		for _, g := range ws {
+			if master || !g.MasterOnly {
+				out.Guilds = append(out.Guilds, g)
+			}
+		}
+	}
+	apps, err := s.allApps()
+	if err != nil {
+		s.fault(w, r, err)
+		return
+	}
+	list, err := s.st.AccessList(store.Host)
+	if err != nil {
+		s.fault(w, r, err)
+		return
+	}
+	for _, l := range apps.Logins {
+		var who, kind string
+		switch {
+		case l.App == s.self:
+			who, kind = s.personID(l.ID), "user"
+		case l.ApprovedAt > 0:
+			info, ok := s.gate().Endpoint(l.App)
+			if !ok || !s.appMayManageLogins(info) {
+				continue
+			}
+			who, kind = ident.BotOf(s.self, l.App, l.ID), "bot"
+		default:
+			continue
+		}
+		isMaster := list.Master != "" && who == list.Master
+		a := list.Users[who]
+		if isMaster {
+			a = store.Access{Admin: true, Bash: true, All: true}
+		}
+		out.Members = append(out.Members, api.VisibilityMember{
+			Who:     who,
+			Name:    cmp.Or(l.Name, l.ID),
+			Avatar:  l.Avatar,
+			Kind:    kind,
+			Master:  isMaster,
+			Admin:   a.Admin,
+			All:     a.All,
+			Guilds:  s.visibleGuildIDs(c, a.Guilds),
+			CanEdit: s.canManageAccess(c, store.Host, who, list),
+		})
+	}
+	slices.SortFunc(out.Members, func(a, b api.VisibilityMember) int {
+		if a.Master != b.Master {
+			if a.Master {
+				return -1
+			}
+			return 1
+		}
+		if a.Admin != b.Admin {
+			if a.Admin {
+				return -1
+			}
+			return 1
+		}
+		if a.Kind != b.Kind {
+			return strings.Compare(a.Kind, b.Kind)
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	for _, v := range s.linkViews(c) {
+		if v.App == "" {
+			continue
+		}
+		out.Links = append(out.Links, api.VisibilityLink{
+			ID:       v.ID,
+			App:      v.App,
+			Name:     cmp.Or(v.Name, v.App),
+			On:       v.On,
+			All:      v.All,
+			Groups:   s.visibleGuildIDs(c, v.Groups),
+			Declined: s.visibleGuildIDs(c, v.Declined),
+			CanEdit:  true,
+		})
+	}
+	slices.SortFunc(out.Links, func(a, b api.VisibilityLink) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	reply(w, http.StatusOK, out)
 }
 
 func (s *Server) guildAvatar(w http.ResponseWriter, r *http.Request) {
@@ -325,6 +461,9 @@ func (s *Server) patchAs(ctx context.Context, cl caller, id string, p api.Sessio
 	// A channel: whoever manages it, an agent not in it too (managesChannel); a session: inChannel.
 	if err := s.managesChannel(cl, id); err != nil {
 		return err
+	}
+	if p.Workspace != nil && *p.Workspace > 0 && s.isMasterOnlyGuild(*p.Workspace) && !s.isMasterCaller(cl) {
+		return errNoSession
 	}
 	if p.Cwd != nil {
 		if err := s.needNonGuest(cl); err != nil {

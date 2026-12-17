@@ -9,6 +9,7 @@ import (
 	"path"
 	"strconv"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/folder"
@@ -16,7 +17,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
-	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // now is B's link as kept now; taken away, one that shares nothing.
@@ -155,32 +155,32 @@ func (s *Server) overWire(w http.ResponseWriter, r *http.Request) {
 	s.folderFault(w, r, err)
 }
 
-// linkCwd is folder dir, which B asks a session of it opened in (sessions.Open's Cwd): a folder
-// in a shared one here (not at a computer), as a whole path here.
+// linkCwd resolves folder dir when B opens a session here with an explicit Cwd (#99, #121, #208).
+// Shared folder groups do not govern machine access: callers with Admin on this Link may pick any
+// valid absolute directory on this host (guarded by pathsafe); non-admin callers must omit Cwd.
 func (p linkPeer) linkCwd(ctx context.Context, dir string) (string, error) {
+	if !p.callerAdmin {
+		return "", &access.Denied{What: "starting an agent in a folder here", Need: access.NeedBash}
+	}
 	rest := dir
 	if name, sub, ok := place.Split(dir); ok {
 		comp, _, at := place.Ref(name)
 		if !at {
-			return "", fmt.Errorf("%w: cwd %q: not in a folder shared with it (%v)", session.ErrBadRequest, dir, place.Whole(dir, place.At(name, p.s.ownName())))
+			return "", fmt.Errorf("%w: cwd %q: (%v)", session.ErrBadRequest, dir, place.Whole(dir, place.At(name, p.s.ownName())))
 		}
 		if !place.IsHost(comp) {
 			return "", fmt.Errorf("%w: cwd %q: a folder at a computer here; an agent runs on this Iridium's own", session.ErrBadRequest, dir)
 		}
 		rest = sub
 	}
-	roots := p.s.linkMachineRoots(p.now(), store.Access{All: true}, "")
-	if len(roots) == 0 {
-		return "", fmt.Errorf("%w: cwd %q: not in a folder shared with it (no folder shared)", session.ErrBadRequest, dir)
-	}
-	fold := folder.Host(p.s.files).Within(roots...)
+	fold := folder.Host(p.s.files)
 	resolved := fold.Native(rest)
 	if !fold.IsAbs(resolved) {
 		return "", fmt.Errorf("%w: cwd %q: a whole path", session.ErrBadRequest, dir)
 	}
 	st, err := fold.Stat(ctx, resolved)
 	if err != nil {
-		return "", fmt.Errorf("%w: cwd %q: not in a folder shared with it (%v)", session.ErrBadRequest, dir, err)
+		return "", fmt.Errorf("%w: cwd %q: %v", session.ErrBadRequest, dir, err)
 	}
 	if st.Type != "dir" {
 		return "", fmt.Errorf("%w: cwd %q: no folder", session.ErrBadRequest, dir)

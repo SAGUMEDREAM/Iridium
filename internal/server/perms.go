@@ -172,6 +172,20 @@ func (w *watching) again(key string) {
 	}
 }
 
+// againAll signals every open watched stream to re-snapshot with updated group visibility.
+func (w *watching) againAll() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, set := range w.of {
+		for ch := range set {
+			select {
+			case ch <- struct{}{}:
+			default:
+			}
+		}
+	}
+}
+
 // A restricted login can enter by its own name or a folder grant.
 // Everyone and the whole node do not name a person.
 func (s *Server) guestIn(ch string) bool {
@@ -329,8 +343,11 @@ func (s *Server) guildSeen(c caller, w api.Workspace) bool {
 	if w.Node != "" {
 		return s.seesRemote(c, w.Node, satori.Audience{Guild: w.ID})
 	}
+	if (w.MasterOnly || s.isMasterOnlyGuild(w.ID)) && !s.isMasterCaller(c) {
+		return false
+	}
 	if l, _, ok := s.turnLink(c); ok {
-		return l.Shares(w.ID) && (c.Login == "" || s.linkRights(c).Allows(w.ID))
+		return s.linkSharesGuild(l, w.ID) && (c.Login == "" || s.linkRights(c).Allows(w.ID))
 	}
 	if s.hasAll(c) {
 		return true
@@ -364,6 +381,11 @@ func (s *Server) seenBy(c caller, st api.Session) bool {
 			return s.guildOf(st.ID)
 		}
 		return st.Workspace, s.grantable(st.ID)
+	}
+	if !s.isMasterCaller(c) {
+		if g, ok := guild(); ok && s.isMasterOnlyGuild(g) {
+			return false
+		}
 	}
 	return s.nonGuestAtGuild(c, st.ID, guild) || s.enters(c, st.ID, guild) || s.fellow(c, st.ID) || c.record != "" && c.record == st.ID
 }
@@ -451,7 +473,7 @@ func (s *Server) sessionGuard(next http.Handler) http.Handler {
 
 // filterSessions keeps the sessions c sees (seenBy).
 func (s *Server) filterSessions(c caller, l []api.Session) []api.Session {
-	if s.nonGuest(c) {
+	if s.isMasterCaller(c) {
 		return l
 	}
 	out := make([]api.Session, 0, len(l))
@@ -466,21 +488,24 @@ func (s *Server) filterSessions(c caller, l []api.Session) []api.Session {
 // stateFilter is an event stream's hub.Filter for a caller that does not see every session: the
 // list without the others, a session's own states as none.
 func (s *Server) stateFilter(c caller) func(key string, v []byte) []byte {
-	all := s.nonGuest(c)
+	master := s.isMasterCaller(c)
+	admin := s.nonGuest(c)
 	return func(key string, v []byte) []byte {
-		if all {
+		if master {
 			return v
 		}
 		switch {
 		case key == "guilds":
-			// The groups that hold what it sees, and no folder's marks (null before loaded stays null).
+			// Non-Master Admins still keep folder marks and order, with MasterOnly groups removed.
 			var g *api.Guilds
 			if json.Unmarshal(v, &g) != nil || g == nil {
 				return v
 			}
 			g.Guilds = slices.DeleteFunc(g.Guilds, func(w api.Workspace) bool { return !s.guildSeen(c, w) })
-			g.Folders = g.Folders[:0]
-			g.Order = nil
+			if !admin {
+				g.Folders = g.Folders[:0]
+				g.Order = nil
+			}
 			b, _ := json.Marshal(g)
 			return b
 		case key == "list":

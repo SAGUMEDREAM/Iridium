@@ -135,19 +135,20 @@ func TestRoleLinkChainAndAccess(t *testing.T) {
 		}
 	}
 
-	// 5. MemberCard.Access returns accurate tier & manage flag for both local and linked users,
-	//    and non-bash admin cannot read or change host settings (which include default approval modes).
+	// 5. MemberCard.Access returns accurate tier & manage flag for both local and linked users.
+	//    Admin is merged with Bash (kumo #206, #208), so Admin reads and changes host settings,
+	//    while only Master manages other Admins (including on outgoing Links).
 	providerMaster := provider.addPanel("master")
 	provider.want(200, "socket", "PUT", "/v1/internal/machines/host/master", api.SetMaster{Who: provider.s.personID(providerMaster)}, nil)
 	providerAdmin := provider.addGuest("hostadmin")
 	if err := provider.s.setHostAccess(providerAdmin, store.Access{Admin: true, All: true}); err != nil {
 		t.Fatal(err)
 	}
-	if code := provider.asLogin(provider.s.webToken, providerAdmin, "GET", "/v1/internal/settings", nil, nil); code != 403 {
-		t.Fatalf("non-bash admin GET settings: %d, want 403", code)
+	if code := provider.asLogin(provider.s.webToken, providerAdmin, "GET", "/v1/internal/settings", nil, nil); code != 200 {
+		t.Fatalf("admin GET settings: %d, want 200", code)
 	}
-	if code := provider.asLogin(provider.s.webToken, providerAdmin, "PUT", "/v1/internal/settings", api.SettingsPatch{Modes: map[string]string{"claude": "bypassPermissions"}}, nil); code != 403 {
-		t.Fatalf("non-bash admin PUT settings: %d, want 403", code)
+	if code := provider.asLogin(provider.s.webToken, providerAdmin, "PUT", "/v1/internal/settings", api.SettingsPatch{Modes: map[string]string{"claude": "bypassPermissions"}}, nil); code != 200 {
+		t.Fatalf("admin PUT settings: %d, want 200", code)
 	}
 	providerUser := provider.addGuest("hostuser")
 	if err := provider.s.setHostAccess(providerUser, store.Access{All: true}); err != nil {
@@ -185,16 +186,16 @@ func TestRoleLinkChainAndAccess(t *testing.T) {
 	if code := provider.asLogin(provider.s.webToken, providerMaster, "GET", "/v1/internal/members/"+url.PathEscape(viewer.s.personID(viewerAdmin)), nil, &card); code != 200 {
 		t.Fatalf("master GET linked member card: %d", code)
 	}
-	if card.Access == nil || card.Access.Machine != linkMachine || !card.Access.Admin || card.Access.Bash || !card.Access.Manage {
+	if card.Access == nil || card.Access.Machine != linkMachine || !card.Access.Admin || !card.Access.Bash || !card.Access.Manage {
 		t.Fatalf("linked admin card access by master: %+v", card.Access)
 	}
-	// A host admin can edit a linked admin or user without Bash.
+	// A non-Master host Admin cannot edit a linked Admin (only Master manages Admins), but can edit a linked User.
 	card = api.MemberCard{}
 	if code := provider.asLogin(provider.s.webToken, providerAdmin, "GET", "/v1/internal/members/"+url.PathEscape(viewer.s.personID(viewerAdmin)), nil, &card); code != 200 {
 		t.Fatalf("host admin GET linked admin card: %d", code)
 	}
-	if card.Access == nil || !card.Access.Admin || !card.Access.Manage {
-		t.Fatalf("host admin should manage linked admin: %+v", card.Access)
+	if card.Access == nil || !card.Access.Admin || card.Access.Manage {
+		t.Fatalf("non-master host admin must not manage linked admin: %+v", card.Access)
 	}
 	card = api.MemberCard{}
 	if code := provider.asLogin(provider.s.webToken, providerAdmin, "GET", "/v1/internal/members/"+url.PathEscape(viewer.s.personID(viewerUser)), nil, &card); code != 200 {
@@ -204,45 +205,35 @@ func TestRoleLinkChainAndAccess(t *testing.T) {
 		t.Fatalf("host admin should manage linked user: %+v", card.Access)
 	}
 
-	// 6. Update, Link sync, storage and harness: Admin[Bash] (the Master's rights), not admin alone.
-	providerBashAdmin := provider.addGuest("bashadmin")
-	if err := provider.s.setHostAccess(providerBashAdmin, store.Access{Admin: true, Bash: true, All: true}); err != nil {
-		t.Fatal(err)
-	}
-	for _, who := range []string{providerMaster, providerBashAdmin} {
+	// 6. Update, Link sync, storage, harness, and Links: Admin (merged with Bash) matches Master; Users are refused.
+	for _, who := range []string{providerMaster, providerAdmin} {
 		if code := provider.asLogin(provider.s.webToken, who, "POST", "/v1/internal/update", nil, nil); code != 409 {
 			t.Fatalf("%s POST update (no updater): %d, want 409", who, code)
 		}
 		if code := provider.asLogin(provider.s.webToken, who, "GET", "/v1/internal/storage", nil, nil); code != 200 {
 			t.Fatalf("%s GET storage: %d, want 200", who, code)
 		}
+		if code := provider.asLogin(provider.s.webToken, who, "PUT", "/v1/internal/apps/"+url.PathEscape(rm.App)+"/sync", api.SyncSet{On: false}, nil); code == 403 {
+			t.Fatalf("%s PUT sync: %d", who, code)
+		}
 	}
-	if code := provider.asLogin(provider.s.webToken, providerAdmin, "POST", "/v1/internal/update", nil, nil); code != 403 {
-		t.Fatalf("non-bash admin POST update: %d, want 403", code)
+	if code := provider.asLogin(provider.s.webToken, providerUser, "POST", "/v1/internal/update", nil, nil); code != 403 {
+		t.Fatalf("user POST update: %d, want 403", code)
 	}
-	if code := provider.asLogin(provider.s.webToken, providerAdmin, "GET", "/v1/internal/storage", nil, nil); code != 403 {
-		t.Fatalf("non-bash admin GET storage: %d, want 403", code)
-	}
-	if code := provider.asLogin(provider.s.webToken, providerAdmin, "PUT", "/v1/internal/apps/"+url.PathEscape(rm.App)+"/sync", api.SyncSet{On: false}, nil); code != 403 {
-		t.Fatalf("non-bash admin PUT sync: %d, want 403", code)
-	}
-	if code := provider.asLogin(provider.s.webToken, providerBashAdmin, "PUT", "/v1/internal/apps/"+url.PathEscape(rm.App)+"/sync", api.SyncSet{On: false}, nil); code == 403 {
-		t.Fatalf("admin[bash] PUT sync: %d", code)
-	}
-	if code := provider.asLogin(provider.s.webToken, providerAdmin, "POST", "/v1/internal/harness", map[string]any{"agent": "claude", "action": "exec"}, nil); code != 403 {
-		t.Fatalf("non-bash admin POST harness: %d, want 403", code)
+	if code := provider.asLogin(provider.s.webToken, providerUser, "GET", "/v1/internal/storage", nil, nil); code != 403 {
+		t.Fatalf("user GET storage: %d, want 403", code)
 	}
 	if code := provider.asLogin(provider.s.webToken, providerAdmin, "GET", "/v1/internal/serverlinks", nil, nil); code != 200 {
-		t.Fatalf("non-bash admin GET serverlinks: %d, want 200", code)
+		t.Fatalf("admin GET serverlinks: %d, want 200", code)
 	}
 	on := true
-	if code := provider.asLogin(provider.s.webToken, providerAdmin, "PATCH", "/v1/internal/serverlinks/"+linkID, api.ServerLinkPatch{On: &on}, nil); code != 403 {
-		t.Fatalf("non-bash admin PATCH serverlinks: %d, want 403", code)
+	if code := provider.asLogin(provider.s.webToken, providerAdmin, "PATCH", "/v1/internal/serverlinks/"+linkID, api.ServerLinkPatch{On: &on}, nil); code != 200 {
+		t.Fatalf("admin PATCH serverlinks: %d, want 200", code)
 	}
 	if code := provider.asLogin(provider.s.webToken, providerAdmin, "POST", "/v1/internal/apps", api.NewApp{Name: "AdminBot"}, nil); code != 200 {
-		t.Fatalf("non-bash admin POST apps: %d, want 200", code)
+		t.Fatalf("admin POST apps: %d, want 200", code)
 	}
 	if code := provider.asLogin(provider.s.webToken, providerAdmin, "GET", "/v1/internal/quota", nil, nil); code != 200 {
-		t.Fatalf("non-bash admin GET quota: %d, want 200", code)
+		t.Fatalf("admin GET quota: %d, want 200", code)
 	}
 }

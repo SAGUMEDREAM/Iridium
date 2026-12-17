@@ -49,6 +49,10 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 			refuse(w, http.StatusBadRequest, "bad_request", err.Error())
 			return
 		}
+		if err := s.checkVisibleGroups(callerOf(r), l.Groups); err != nil {
+			s.forbid(w, r, err)
+			return
+		}
 		// A name given is what that Iridium is called here (its app's): refused as the gate
 		// refuses an app's name, before anything is made.
 		if l.Named {
@@ -105,6 +109,10 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 			}
 			if err != nil {
 				refuse(w, http.StatusBadRequest, "bad_request", err.Error())
+				return
+			}
+			if err := s.checkVisibleGroups(callerOf(r), gs); err != nil {
+				s.forbid(w, r, err)
 				return
 			}
 			req.Groups = &gs
@@ -241,6 +249,8 @@ func (s *Server) linkViews(c caller) []serverlink.View {
 		if info, ok := g.Endpoint(v.App); v.App != "" && ok {
 			vs[i].Name = info.Name
 		}
+		vs[i].Groups = s.visibleGuildIDs(c, vs[i].Groups)
+		vs[i].Declined = s.visibleGuildIDs(c, vs[i].Declined)
 	}
 	return vs
 }

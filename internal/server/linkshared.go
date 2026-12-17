@@ -128,7 +128,7 @@ func sharedLines(ms []sharedLine) string {
 // groups shared as they come.
 func (p linkPeer) Decline(ctx context.Context, g int64) error {
 	l := p.now()
-	if p.s.links == nil || !l.Shares(g) {
+	if p.s.links == nil || !p.s.linkSharesGuild(l, g) {
 		return nil
 	}
 	patch := api.ServerLinkPatch{}

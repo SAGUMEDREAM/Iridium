@@ -172,7 +172,7 @@ func (s *Server) cuAvailableHosts(c caller) []string {
 		if !isNode(e) || !s.nodeOnline(e.ID) {
 			continue
 		}
-		if u, err := s.receivedNodeUse(c, e.ID); err != nil || !u.Whole {
+		if err := s.receivedNodeAdmin(c, e.ID); err != nil {
 			continue
 		}
 		links = append(links, place.At(place.Host, e.Name))

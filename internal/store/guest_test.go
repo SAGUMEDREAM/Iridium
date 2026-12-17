@@ -249,6 +249,7 @@ func TestAccessFrom90(t *testing.T) {
 			('host','here/gu',0,0,'[7]'),
 			('link:lk1','peer/*',0,1,'[]'),
 			('link:lk1','peer/bob',0,1,'[]'),
+			('link:lk1','peer/ad',1,0,'[]'),
 			('link:lk1','peer/adm',1,1,'[]'),
 			('desk','here/bo',0,1,'[]')`)
 	})
@@ -260,8 +261,9 @@ func TestAccessFrom90(t *testing.T) {
 	if a := host.Users["here/ab"]; !a.Admin || !a.Bash || !a.All {
 		t.Fatalf("host admin+bash: %+v", a)
 	}
-	if a := host.Users["here/ad"]; !a.Admin || a.Bash || !a.All {
-		t.Fatalf("host admin: %+v", a)
+	// Migration 104 promotes old bashless Admin to merged Admin (kumo #208).
+	if a := host.Users["here/ad"]; !a.Admin || !a.Bash || !a.All {
+		t.Fatalf("host admin promoted to admin+bash: %+v", a)
 	}
 	if a := host.Users["here/bo"]; a.Admin || a.Bash || !a.All {
 		t.Fatalf("host bash-only must map to user, not admin: %+v", a)
@@ -276,6 +278,9 @@ func TestAccessFrom90(t *testing.T) {
 	}
 	if a := lk.Users["peer/bob"]; a.Admin || a.Bash || !a.All {
 		t.Fatalf("link bash-only user must map to user, not admin: %+v", a)
+	}
+	if a := lk.Users["peer/ad"]; !a.Admin || !a.Bash || !a.All {
+		t.Fatalf("link admin promoted to admin+bash: %+v", a)
 	}
 	if a := lk.Users["peer/adm"]; !a.Admin || !a.Bash || !a.All {
 		t.Fatalf("link admin+bash: %+v", a)

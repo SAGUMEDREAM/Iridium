@@ -150,7 +150,7 @@ func (s *Server) botTarget(c caller, target string) (node, computer string, ok b
 		return "", at.ID, s.usesWhole(c, at.ID)
 	case placeNode:
 		if at.Computer == "" {
-			return at.ID, "", c.Web() && s.receivedNodeUseQuiet(c, at.ID).Whole
+			return at.ID, "", c.Web() && s.receivedNodeAdmin(c, at.ID) == nil
 		}
 		s.pairPCs.mu.Lock()
 		defer s.pairPCs.mu.Unlock()

@@ -104,7 +104,7 @@ func TestComputersIncludesLinkHosts(t *testing.T) {
 			return false
 		}
 		for _, c := range cs {
-			if c.Name == wantHost && c.Link && c.OS == hostOS && !c.FilesOnly && !c.Offline {
+			if c.Name == wantHost && c.Link && c.OS == hostOS && !c.Offline {
 				return true
 			}
 		}
@@ -122,12 +122,11 @@ func TestComputersIncludesLinkHosts(t *testing.T) {
 		t.Fatalf("localPlaces missing Link host %q: %+v", wantHost, places)
 	}
 
-	// Revoke Bash on the provider's Link with no shared folders: omitted rather than misleadingly
-	// listed as files-only. Once a folder group is shared, prompt marks files only and localPlaces
-	// still omits it.
+	// Revoking Admin on the provider's Link drops host@<node> even when a folder group is shared:
+	// shared groups govern channel visibility only, not files-only machine access (#112, #198, #208).
 	lid, _ := provider.s.links.Of(client.s.self)
 	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{All: true}, nil)
-	waitUntil("empty files-only grant omitted", func() bool {
+	waitUntil("non-admin Link host omitted", func() bool {
 		_, cs, _ := relayFacts{client.s}.Computers("s1", me)
 		return !slices.ContainsFunc(cs, func(c assemble.Computer) bool { return c.Name == wantHost })
 	})
@@ -136,22 +135,15 @@ func TestComputersIncludesLinkHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	provider.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+lid, api.ServerLinkPatch{Groups: &[]int64{gid}}, nil)
-	waitUntil("files-only grant update", func() bool {
-		_, cs, _ := relayFacts{client.s}.Computers("s1", me)
-		for _, c := range cs {
-			if c.Name == wantHost && c.Link && c.FilesOnly {
-				return true
-			}
-		}
-		return false
+	waitUntil("shared group pushed without re-listing host", func() bool {
+		v, ok := client.s.receivedAccess.Load(node)
+		return ok && slices.Contains(v.(api.LinkAccess).Groups, gid)
 	})
-	who, cs, _ = relayFacts{client.s}.Computers("s1", me)
-	line = assemble.ComputersLine(who, cs)
-	if !strings.Contains(line, wantHost) || !strings.Contains(line, "files only") {
-		t.Fatalf("expected files only in links line: %q", line)
+	if _, cs, _ := (relayFacts{client.s}).Computers("s1", me); slices.ContainsFunc(cs, func(c assemble.Computer) bool { return c.Name == wantHost }) {
+		t.Fatalf("shared folder group must not list non-admin Link host: %+v", cs)
 	}
 	if places := client.s.localPlaces(caller{Identity: me, agent: true, session: "s1"}); slices.Contains(places, wantHost) {
-		t.Fatalf("localPlaces should omit files-only Link host %q: %+v", wantHost, places)
+		t.Fatalf("localPlaces should omit non-admin Link host %q: %+v", wantHost, places)
 	}
 
 	// A guest with no grant on the Link does not see host@<node>.

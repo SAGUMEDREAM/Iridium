@@ -64,7 +64,8 @@ func (s *Server) rightsAt(c caller) rightsOf {
 			at.bound = s.loginName(b.Here)
 		}
 		rights := s.linkRights(c)
-		rights.Bash = s.usesWhole(c, store.Host)
+		admin := s.usesWhole(c, store.Host)
+		rights.Admin, rights.Bash = admin, admin
 		at.tier = tierName(rights, false)
 		return at
 	}
@@ -77,7 +78,8 @@ func (s *Server) rightsAt(c caller) rightsOf {
 	case c.Web():
 		at.person = cmp.Or(c.Name, c.Login)
 		rights := s.can(c.Identity, store.Host)
-		rights.Bash = s.usesWhole(c, store.Host)
+		admin := s.usesWhole(c, store.Host)
+		rights.Admin, rights.Bash = admin, admin
 		at.tier = tierName(rights, s.hostMaster(c.ID()))
 	default:
 		info, ok := s.gate().Endpoint(c.App)
@@ -117,18 +119,16 @@ func (s *Server) webName(login string) string {
 	return ""
 }
 
-// tiers are the roles, least first, as the page's 身份 names them (docs/access.md).
-var tiers = []string{"no access", "User[Guild]", "User", "Admin", "Admin[Bash]", "Master"}
+// tiers are the roles, least first, as the page's 身份 names them (docs/access.md, #206).
+var tiers = []string{"no access", "User[Guild]", "User", "Admin", "Master"}
 
 // needTier is the role need asks for; "" a need no role meets.
 func needTier(need access.Need) string {
 	switch need {
 	case access.NeedUser:
 		return "User"
-	case access.NeedAdmin:
+	case access.NeedAdmin, access.NeedBash:
 		return "Admin"
-	case access.NeedBash:
-		return "Admin[Bash]"
 	}
 	return ""
 }
@@ -144,9 +144,7 @@ func tierName(a store.Access, master bool) string {
 	switch {
 	case master:
 		return "Master"
-	case a.Bash:
-		return "Admin[Bash]"
-	case a.Admin:
+	case a.Admin || a.Bash:
 		return "Admin"
 	case a.All:
 		return "User"
@@ -212,10 +210,8 @@ func lacking(need access.Need, at rightsOf) string {
 		return "the channel's folder group given" + on
 	case access.NeedUser:
 		return "User" + on
-	case access.NeedAdmin:
+	case access.NeedAdmin, access.NeedBash:
 		return "Admin" + on
-	case access.NeedBash:
-		return "Admin[Bash]" + on
 	case access.NeedShared:
 		return "the channel's folder group shared with " + at.peer + "'s Link"
 	case access.NeedOwner:
@@ -262,15 +258,10 @@ func granting(c caller, need access.Need, at rightsOf) string {
 		return give("an Admin", "that folder group")
 	case access.NeedUser:
 		return give("an Admin", "User")
-	case access.NeedAdmin:
-		return give("an Admin", "Admin")
-	case access.NeedBash:
-		if at.linked {
-			return give("an Admin[Bash]", "Admin[Bash]")
-		}
-		return give("the Master or an Admin[Bash]", "Admin[Bash]")
+	case access.NeedAdmin, access.NeedBash:
+		return give("the Master", "Admin")
 	case access.NeedShared:
-		return "the Master or an Admin[Bash] of " + at.node + " can share that folder group with " + at.peer + " in Settings › Link › " + at.peer
+		return "the Master or an Admin of " + at.node + " can share that folder group with " + at.peer + " in Settings › Link › " + at.peer
 	}
 	return ""
 }
@@ -295,7 +286,9 @@ func (s *Server) deny(c caller, err error) error {
 	if need == access.NeedRule && d.Need != access.NeedRule {
 		lacks = lacking(d.Need, at) // what it is, said; none to grant
 	}
-	return d.For(lacks, s.actingAs(c, at), grant)
+	told := d.For(lacks, s.actingAs(c, at), grant)
+	s.logWatchdogDeny(c, cmp.Or(d.What, "access"), told)
+	return told
 }
 
 // told is err told for r's caller (deny); a refusal that names no act names r's.

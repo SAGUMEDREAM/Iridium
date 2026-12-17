@@ -236,6 +236,21 @@ func (s *Server) pruneInputOrigins(now time.Time) {
 	}
 }
 
+func (s *Server) turnInputID(id string) string {
+	if s == nil || id == "" {
+		return ""
+	}
+	s.turns.mu.Lock()
+	defer s.turns.mu.Unlock()
+	if live := s.turns.turn[id]; live != nil && len(live.inputs) > 0 {
+		return live.inputs[0]
+	}
+	if pending := s.turns.pending[id]; len(pending) > 0 {
+		return pending[0].input
+	}
+	return ""
+}
+
 func (s *Server) hasNotedInput(id, input string) bool {
 	if input == "" {
 		return false

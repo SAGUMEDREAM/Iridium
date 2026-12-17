@@ -42,14 +42,14 @@ func TestToHost(t *testing.T) {
 }
 
 func TestFromHost(t *testing.T) {
-	if g := FromHost(true, Grant{}); Tier(false, g) != "admin_bash" {
+	if g := FromHost(true, Grant{}); Tier(false, g) != "admin" {
 		t.Fatalf("master: %+v", g)
 	}
 	if g := FromHost(false, Grant{Admin: true, All: true}); Tier(false, g) != "admin" {
 		t.Fatalf("admin: %+v", g)
 	}
 	// The example of docs/link.md "账号绑定": the Master at one node, User by the other's Link.
-	if g := Higher(Grant{All: true}, FromHost(true, Grant{})); Tier(false, g) != "admin_bash" {
+	if g := Higher(Grant{All: true}, FromHost(true, Grant{})); Tier(false, g) != "admin" {
 		t.Fatalf("master and user: %+v", g)
 	}
 }

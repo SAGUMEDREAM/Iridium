@@ -92,6 +92,9 @@ func (s *Store) AccessList(machine string) (MachineAccess, error) {
 		if err := json.Unmarshal([]byte(guilds.String), &a.Guilds); err != nil {
 			return MachineAccess{}, err
 		}
+		if (machine == Host || strings.HasPrefix(machine, "link:")) && (a.Admin || a.Bash) {
+			a.Admin, a.Bash, a.All = true, true, true
+		}
 		m.Users[who] = a
 	}
 	if err := rows.Err(); err != nil {
@@ -153,6 +156,9 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 			if !exists {
 				return gate.ErrNotFound
 			}
+		}
+		if (machine == Host || strings.HasPrefix(machine, "link:")) && (a.Admin || a.Bash) {
+			a.Admin, a.Bash = true, true
 		}
 		a.All = a.All || a.Admin || a.Bash
 		if a.All {

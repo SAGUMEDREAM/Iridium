@@ -206,16 +206,14 @@ func (f relayFacts) Computers(id string, o gate.Identity) (string, []assemble.Co
 			if !isNode(e) {
 				continue
 			}
-			u, err := s.receivedNodeUse(c, e.ID)
-			if err != nil || (!u.Whole && len(u.Roots) == 0) {
+			if err := s.receivedNodeAdmin(c, e.ID); err != nil {
 				continue
 			}
 			links = append(links, assemble.Computer{
-				Name:      place.At(place.Host, e.Name),
-				OS:        s.receivedLinkOS(e.ID),
-				Link:      true,
-				FilesOnly: !u.Whole,
-				Offline:   !s.nodeOnline(e.ID),
+				Name:    place.At(place.Host, e.Name),
+				OS:      s.receivedLinkOS(e.ID),
+				Link:    true,
+				Offline: !s.nodeOnline(e.ID),
 			})
 		}
 		slices.SortFunc(links, func(a, b assemble.Computer) int { return cmp.Compare(a.Name, b.Name) })

@@ -150,7 +150,7 @@ func (s *Server) roleBy(ref string) (store.Role, error) {
 // roleRefFault answers with what roleBy found wrong.
 // errRoleNotOffered: another Iridium's person sets a role here of an agent this Iridium's Link
 // does not offer it.
-var errRoleNotOffered = &access.Denied{What: "a role of an agent this Link does not offer", Rule: "the Master or an Admin[Bash] here offers agents in Settings › Link"}
+var errRoleNotOffered = &access.Denied{What: "a role of an agent this Link does not offer", Rule: "the Master or an Admin here offers agents in Settings › Link"}
 
 func (s *Server) roleRefFault(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, errNoRole) {

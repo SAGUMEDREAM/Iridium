@@ -36,6 +36,7 @@ const (
 type caller struct {
 	linkFor      string
 	linkCallback string
+	hops         string
 
 	gate.Identity
 	socket  bool
@@ -517,7 +518,7 @@ func (s *Server) meOf(c caller, info gate.EndpointInfo) api.Me {
 		m.Name, m.Avatar = s.bindShown(b)
 	}
 	a := s.can(c.Identity, store.Host)
-	m.Master, m.Admin, m.Bash, m.All, m.Guilds = s.hostMaster(c.ID()), a.Admin, a.Bash, a.All, a.Guilds
+	m.Master, m.Admin, m.Bash, m.All, m.Guilds = s.hostMaster(c.ID()), a.Admin, a.Bash, a.All, s.visibleGuildIDs(c, a.Guilds)
 	m.Shell = !c.byAgent() && s.termsAt(c, "") == nil
 	return m
 }

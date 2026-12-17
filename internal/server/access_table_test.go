@@ -33,15 +33,15 @@ import (
 
 // Each irhelp route and passkey route has one row. Letters in who pass its
 // access check. The handler can still reject a missing resource or bad body.
-// H local entry, M host Master, D admin (no bash), S admin[bash], G user[guilds] (guild A),
+// H local entry, M host Master, S admin (merged with Bash), G user[guilds] (guild A),
 // N an unlisted login, A an agent acting for G, P a Bot named in A,
-// C a Computer TOKEN, L Link admin[bash], K Link user[guilds] (guild A), R return access
+// C a Computer TOKEN, L Link admin, K Link user[guilds] (guild A), R return access
 // through a peer agent present in A. B is outside guild A's grant.
 //
 // TestAPICoversRoutes compares irhelp to the server. TestAccessRouteCoverage checks
 // the table against that same inventory, including the passkey routes.
 const (
-	hostCallers   = "HMDSGNAPC"
+	hostCallers   = "HMSGNAPC"
 	linkCallers   = "LK"
 	returnCaller  = "R"
 	accessCallers = hostCallers + linkCallers + returnCaller
@@ -150,7 +150,8 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/roles/{id}":                     {who: "HMDSL", nf: true},
 	"GET internal/roles/{id}/avatar":                 {who: "HMDSGNAPLKR", nf: true},
 	"GET internal/personas":                          {who: "HMDSGNALK"},
-	"POST internal/guilds":                           {who: "HMS", skip: true},       // not there without folder discovery (tests): TestCreateGuild
+	"GET internal/guilds/visibility":                 {who: "HMS", skip: true}, // requires discovery; TestGuildMasterOnlyAndVisibility
+	"POST internal/guilds":                           {who: "HMS", skip: true},  // not there without folder discovery (tests): TestCreateGuild
 	"GET internal/guilds/{id}/avatar":                {who: "HMDSGAPLK", skip: true}, // requires discovery; TestLogicalGuild
 	"PUT internal/guilds/{id}/avatar":                {who: "HMDS", skip: true},
 	"DELETE internal/guilds/{id}/avatar":             {who: "HMDS", skip: true},
@@ -205,7 +206,7 @@ var accessTable = map[string]accessRow{
 	"PUT internal/files/write":       {who: ""},
 	"POST internal/files/mkdir":      {who: ""},
 	"PUT internal/files/commit":      {who: ""},
-	"POST internal/files/tool":       {who: "A", body: `{"path":"/@ir/$HOST/nonexistent"}`},
+	"POST internal/files/tool":       {who: "", body: `{"path":"/@ir/$HOST/nonexistent"}`},
 	"POST internal/files/copy":       {who: "HA", body: `{"from":"/nonexistent","to":"/nonexistent2"}`},
 	"GET internal/web/files":         {who: "MS"},
 	"GET internal/web/files/content": {who: "MS"},

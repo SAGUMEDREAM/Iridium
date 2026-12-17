@@ -25,12 +25,12 @@ func TestDeniedWords(t *testing.T) {
 		c            caller
 		lacks, gives string
 	}{
-		{access.NeedAdmin, here, caller{}, "Admin on otae", "an Admin of otae can give natsu Admin in Settings › 成员"},
-		{access.NeedBash, here, caller{}, "Admin[Bash] on otae", "the Master or an Admin[Bash] of otae can give natsu Admin[Bash] in Settings › 成员"},
-		{access.NeedBash, link, caller{}, "Admin[Bash] on otae's Link for Kumo-2", "an Admin[Bash] of otae can give kumo Admin[Bash] in Settings › Link › Kumo-2"},
-		{access.NeedAdmin, pair, caller{}, "Admin on otae's Link for Kumo-2", "an Admin of otae can give kumo Admin in Settings › Link › Kumo-2, or give natsu (the same person here) Admin in Settings › 成员"},
-		{access.NeedShared, link, caller{}, "the channel's folder group shared with Kumo-2's Link", "the Master or an Admin[Bash] of otae can share that folder group with Kumo-2 in Settings › Link › Kumo-2"},
-		{access.NeedBash, back, caller{}, "Admin[Bash] on otae's Link for Kumo-2", "otae takes no other Iridium's call for its own people: kumo acts on otae directly"},
+		{access.NeedAdmin, here, caller{}, "Admin on otae", "the Master of otae can give natsu Admin in Settings › 成员"},
+		{access.NeedBash, here, caller{}, "Admin on otae", "the Master of otae can give natsu Admin in Settings › 成员"},
+		{access.NeedBash, link, caller{}, "Admin on otae's Link for Kumo-2", "the Master of otae can give kumo Admin in Settings › Link › Kumo-2"},
+		{access.NeedAdmin, pair, caller{}, "Admin on otae's Link for Kumo-2", "the Master of otae can give kumo Admin in Settings › Link › Kumo-2, or give natsu (the same person here) Admin in Settings › 成员"},
+		{access.NeedShared, link, caller{}, "the channel's folder group shared with Kumo-2's Link", "the Master or an Admin of otae can share that folder group with Kumo-2 in Settings › Link › Kumo-2"},
+		{access.NeedBash, back, caller{}, "Admin on otae's Link for Kumo-2", "otae takes no other Iridium's call for its own people: kumo acts on otae directly"},
 		{access.NeedPerson, here, agent, "a person, in person, not an agent's ir", "ask natsu to do it in person"},
 		{access.NeedAdmin, app, caller{}, "Admin on otae", ""},
 		{access.NeedRule, here, caller{}, "", ""},
@@ -42,7 +42,7 @@ func TestDeniedWords(t *testing.T) {
 			t.Errorf("granting %d: %q, want %q", tc.need, got, tc.gives)
 		}
 	}
-	if !has("Admin[Bash]", access.NeedAdmin) || has("User", access.NeedAdmin) || has("Master", access.NeedGroups) || has("", access.NeedUser) {
+	if !has("Admin", access.NeedAdmin) || !has("Admin", access.NeedBash) || has("User", access.NeedAdmin) || has("Master", access.NeedGroups) || has("", access.NeedUser) {
 		t.Fatal("has")
 	}
 }
@@ -82,9 +82,9 @@ func TestLinkAgentJoinRefusalSaysWhy(t *testing.T) {
 	}
 	for _, want := range []string{
 		`"code":"no_permission"`,
-		"Adding an existing session to a channel is refused: it needs Admin[Bash] on " + b.s.ownName() + "'s Link for " + b.s.nodeName(a.s.self),
+		"Adding an existing session to a channel is refused: it needs Admin on " + b.s.ownName() + "'s Link for " + b.s.nodeName(a.s.self),
 		"through its Link, with User",
-		"can give ", "Admin[Bash] in Settings › Link › " + b.s.nodeName(a.s.self),
+		"can give ", "Admin in Settings › Link › " + b.s.nodeName(a.s.self),
 	} {
 		if !strings.Contains(raw, want) {
 			t.Errorf("the refusal says no %q: %s", want, raw)

@@ -269,7 +269,7 @@ func (s *Server) slotOf(c caller, a store.Access, channels []string) (inviteSlot
 		return slot, fmt.Errorf("%w: give all-group access or specific groups", session.ErrBadRequest)
 	}
 	by := s.can(c.Identity, store.Host)
-	if err := s.checkGrant(&a, by, c.Host(), nil); err != nil {
+	if err := s.checkGrant(&a, by, s.isMasterCaller(c), nil); err != nil {
 		return slot, err
 	}
 	slot.Access = a
@@ -455,7 +455,7 @@ func (s *Server) draftsFor(c caller) func(api.DraftEvent) bool {
 	var mu sync.Mutex
 	latest := map[string]at{}
 	return func(d api.DraftEvent) bool {
-		if d.Tool != nil {
+		if d.Tool != nil && !s.nonGuest(c) {
 			return false
 		}
 		// What it thinks: as its record, to one who sees the session itself, not to one only told
@@ -478,7 +478,15 @@ func (s *Server) draftsFor(c caller) func(api.DraftEvent) bool {
 // draftToldIn: what session's agent writes now is said in a channel c enters (draftsFor).
 func (s *Server) draftToldIn(c caller, id string) bool {
 	ch := s.workingFor(id)
-	return ch != "" && s.ch != nil && s.ch.In(ch, id) && s.entersHere(c, ch)
+	if ch == "" || s.ch == nil || !s.ch.In(ch, id) {
+		return false
+	}
+	if !s.isMasterCaller(c) {
+		if g, ok := s.guildOf(ch); ok && s.isMasterOnlyGuild(g) {
+			return false
+		}
+	}
+	return s.entersHere(c, ch)
 }
 
 // Each non-agent stream receives only its own filtered needs.

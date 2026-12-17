@@ -1031,7 +1031,7 @@ func (s *Server) memberAccessOf(c caller, person string) *api.MemberAccess {
 			Admin:   a.Admin,
 			Bash:    a.Bash,
 			All:     a.All,
-			Guilds:  a.Guilds,
+			Guilds:  s.visibleGuildIDs(c, a.Guilds),
 			Manage:  s.canManageAccess(c, store.Host, person, m),
 		}
 	}
@@ -1053,7 +1053,7 @@ func (s *Server) memberAccessOf(c caller, person string) *api.MemberAccess {
 		Admin:   a.Admin,
 		Bash:    a.Bash,
 		All:     a.All,
-		Guilds:  a.Guilds,
+		Guilds:  s.visibleGuildIDs(c, a.Guilds),
 		Manage:  s.canManageAccess(c, machine, person, m),
 	}
 }
