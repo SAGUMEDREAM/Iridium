@@ -11,21 +11,19 @@ type Choices = {
   rainbow: boolean;
   season: Season;
 };
+export function readSeason(raw: string | null): Season {
+  if (raw === "off" || raw === "auto" || raw === "flow" || raw === "spring" || raw === "summer" || raw === "autumn" || raw === "winter") {
+    return raw;
+  }
+  return "flow";
+}
+
 function read(): Choices {
-  const raw = kept("fun:season");
-  const season: Season =
-    raw === "off"
-      ? "off"
-      : raw === "flow" || raw === "spring" || raw === "summer" || raw === "autumn" || raw === "winter"
-        ? raw
-        : raw === "solstice" || raw === "christmas" || raw === "mixed"
-          ? "winter"
-          : "auto";
   return {
     wine: kept("fun:wine") !== "0",
     walkers: kept("fun:walkers") !== "0",
     rainbow: kept("fun:rainbow") !== "0",
-    season,
+    season: readSeason(kept("fun:season")),
   };
 }
 

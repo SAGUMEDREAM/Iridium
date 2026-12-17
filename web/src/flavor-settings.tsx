@@ -82,21 +82,21 @@ export function FlavorSettings({ Head }: { Head: ComponentType<{ name: ReactNode
         <div className="flex flex-wrap items-center gap-1 px-1 pt-2">
           <button
             type="button"
-            aria-pressed={season === "auto"}
-            onClick={() => chooseFun("season", "auto")}
-            className={cn("g-press flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-xs pointer-coarse:min-h-10", season === "auto" ? "g-picked text-ink" : "text-ink-3 hover:g-picked")}
-          >
-            <CalendarDays size={14} />
-            {t("flavor.auto")}
-          </button>
-          <button
-            type="button"
             aria-pressed={season === "flow"}
             onClick={() => chooseFun("season", "flow")}
             className={cn("g-press flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-xs pointer-coarse:min-h-10", season === "flow" ? "g-picked text-ink" : "text-ink-3 hover:g-picked")}
           >
             <Waves size={14} />
             {t("flavor.flow")}
+          </button>
+          <button
+            type="button"
+            aria-pressed={season === "auto"}
+            onClick={() => chooseFun("season", "auto")}
+            className={cn("g-press flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-xs pointer-coarse:min-h-10", season === "auto" ? "g-picked text-ink" : "text-ink-3 hover:g-picked")}
+          >
+            <CalendarDays size={14} />
+            {t("flavor.auto")}
           </button>
           {SEASONS.map((v) => (
             <button

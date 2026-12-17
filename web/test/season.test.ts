@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { readSeason } from "../src/fun";
 import { flowSeason, frost } from "../src/season";
 
 test("auto follows the four solar-term seasons across the year and respects pinned or off modes", () => {
@@ -32,4 +33,19 @@ test("flowSeason holds each season steady then smoothly dissolves into the next"
   expect(wrap.from).toBe("winter");
   expect(wrap.to).toBe("spring");
   expect(wrap.mix).toBeCloseTo(0.5, 5);
+});
+
+test("readSeason defaults unset and legacy values to flow while keeping explicit choices", () => {
+  expect(readSeason(null)).toBe("flow");
+  expect(readSeason("")).toBe("flow");
+  expect(readSeason("solstice")).toBe("flow");
+  expect(readSeason("christmas")).toBe("flow");
+  expect(readSeason("mixed")).toBe("flow");
+  expect(readSeason("auto")).toBe("auto");
+  expect(readSeason("flow")).toBe("flow");
+  expect(readSeason("spring")).toBe("spring");
+  expect(readSeason("summer")).toBe("summer");
+  expect(readSeason("autumn")).toBe("autumn");
+  expect(readSeason("winter")).toBe("winter");
+  expect(readSeason("off")).toBe("off");
 });
