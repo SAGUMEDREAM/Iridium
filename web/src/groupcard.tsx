@@ -110,8 +110,19 @@ export function GroupKey({ g, children }: { g: CardGroup; children: ReactNode })
   );
 }
 
+/** Standalone GroupCard slide (e.g. opened from a channel's card), wiring its own create/link hooks. */
+export function GroupCardView({ g, done, back }: { g: CardGroup; done: () => void; back?: () => void }) {
+  const made = useNewHere({ id: g.id, path: g.root, node: g.node?.id }, (id) => openChat(id), createAt);
+  const link = useLink(g.m ?? HERE);
+  return (
+    <div className="g-slide">
+      <GroupCard g={g} made={made} link={link} done={done} back={back} />
+    </div>
+  );
+}
+
 /** The group's card (ProfileCard). */
-export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnType<typeof useNewHere>; link: ReturnType<typeof useLink>; done: () => void }) {
+export function GroupCard({ g, made, link, done, back }: { g: CardGroup; made: ReturnType<typeof useNewHere>; link: ReturnType<typeof useLink>; done: () => void; back?: () => void }) {
   const { busy, here, place } = made;
   const filesHandle = useContext(FileBrowserHandle);
   const apps = useApps().data?.apps ?? [];
@@ -228,6 +239,7 @@ export function GroupCard({ g, made, link, done }: { g: CardGroup; made: ReturnT
       )}
       <ProfileCard
         channel
+        back={back}
         color={g.color}
         face={<GroupFace g={g} off={away} />}
         faceEdit={

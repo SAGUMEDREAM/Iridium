@@ -47,7 +47,7 @@ export function useFarAgents(id: string, members?: ChannelMembers): { rows: Agen
 
 /** A channel's members (GET …/members), asked again whenever any channel's members change (the
  *  carried "channels") or sig does (what its agents run as). */
-export function useMembers(id: string, sig = "") {
+export function useMembers(id: string, sig = "", enabled = true) {
   const seq = useCarried<number>("channels");
   // An app or a login come, gone or renamed (data.ts useApps): the apps and logins among its
   // people are read with its members.
@@ -70,12 +70,14 @@ export function useMembers(id: string, sig = "") {
     staleTime: 5_000,
     retry: false,
     structuralSharing: !isFar(id),
+    enabled: enabled && !!id,
   });
   const first = useRef(true);
   useEffect(() => {
     if (first.current) return void (first.current = false);
+    if (!enabled || !id) return;
     void qc.invalidateQueries({ queryKey: ["members", id] });
-  }, [seq, terminals, sig, id, qc]);
+  }, [seq, terminals, sig, id, enabled, qc]);
   // Its members' cards asked ahead, its agents' and its people's (and the one looking's, the
   // face of what is said from here): a card pressed open at a face is drawn whole, its intro,
   // background and keys not come a moment after, the card grown (docs/前端设计规范.md "弹窗、页面

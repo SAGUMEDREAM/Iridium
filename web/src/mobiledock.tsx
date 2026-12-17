@@ -2,8 +2,9 @@
 // MobileCapsule so Home, Sheet, and FileWindow overlays keep identical geometry, icons, and
 // behavior (pinned [≡], horizontally scrollable priority strip: Inbox, Search, Plus, compact
 // Quota/Usage, Terminal, File Manager, Settings, and low-priority Game + VersionKey at the tail).
+import { Menu } from "@base-ui/react/menu";
 import { waveTint } from "./wavehue";
-import { BookOpen, Clock, FolderTree, Gauge, MessageSquarePlus, Plus, Search, Settings } from "lucide-react";
+import { BookOpen, Clock, FolderPlus, FolderTree, Gauge, MessageSquarePlus, Plus, Search, Settings } from "lucide-react";
 import { sidebarMode } from "./sidebarmode";
 import { openSettings } from "./route";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
@@ -17,7 +18,7 @@ import { VersionKey } from "./home/version";
 import { t, useLang } from "./i18n";
 import { reduced } from "./motion";
 import { mayShell, termAhead } from "./tty/open";
-import { AGENTS, Bars, cn, Logo, TerminalIcon } from "./ui";
+import { AGENTS, Bars, cn, Logo, MENU_ITEM, MenuPortal, TerminalIcon } from "./ui";
 import { usageAhead } from "./usage";
 
 /** Shared data hook for the Home capsule and MobileCapsule so shell/guest/version/quota state is
@@ -358,42 +359,68 @@ export function MobileDockBar({
   const listActive = active === "sheet";
   const pinSettings = !homeTint && !!onSettings;
   const items: PagerItem[] = [];
-  if (onNewChannel) {
-    items.push({
-      k: "new-channel",
-      el: (
-        <button
-          type="button"
-          data-dock-key="new-channel"
-          aria-label={t("channel.new")}
-          aria-pressed={active === "newChannel"}
-          title={t("channel.new")}
-          onClick={onNewChannel}
-          className={cn(DOCK_KEY, active === "newChannel" && "g-picked text-ink")}
-        >
-          <MessageSquarePlus size={18} strokeWidth={1.8} aria-hidden="true" />
-        </button>
-      ),
-    });
-  }
-  if (onNewGroup) {
+  const plusActive = active === "newGroup" || active === "newChannel";
+  if (onNewGroup || onNewChannel) {
+    const both = !!onNewGroup && !!onNewChannel;
+    const direct = plusActive
+      ? active === "newChannel"
+        ? onNewChannel
+        : onNewGroup
+      : !both
+        ? (onNewGroup ?? onNewChannel)
+        : undefined;
+    const label = both ? t("nav.new") : onNewGroup ? t("group.new") : t("channel.new");
     items.push({
       k: "new-group",
-      el: (
+      el: direct ? (
         <button
           type="button"
           data-dock-key="new-group"
-          aria-label={t("group.new")}
-          aria-pressed={active === "newGroup"}
-          title={t("group.new")}
-          onClick={onNewGroup}
+          aria-label={label}
+          aria-pressed={plusActive}
+          title={label}
+          onClick={direct}
           onPointerEnter={onNewGroupAhead}
           onPointerDown={onNewGroupAhead}
           onFocus={onNewGroupAhead}
-          className={cn(DOCK_KEY, active === "newGroup" && "g-picked text-ink")}
+          className={cn(DOCK_KEY, plusActive && "g-picked text-ink")}
         >
           <Plus size={18} strokeWidth={2} aria-hidden="true" />
         </button>
+      ) : (
+        <Menu.Root>
+          <Menu.Trigger
+            onPointerEnter={onNewGroupAhead}
+            onPointerDown={onNewGroupAhead}
+            onFocus={onNewGroupAhead}
+            render={
+              <button
+                type="button"
+                data-dock-key="new-group"
+                aria-label={label}
+                aria-pressed={plusActive}
+                title={label}
+                className={cn(DOCK_KEY, "data-popup-open:g-picked data-popup-open:text-ink", plusActive && "g-picked text-ink")}
+              />
+            }
+          >
+            <Plus size={18} strokeWidth={2} aria-hidden="true" />
+          </Menu.Trigger>
+          <MenuPortal>
+            <Menu.Positioner side="top" align="start" sideOffset={8} collisionPadding={8} className="z-60">
+              <Menu.Popup className="g-unfold glass thick float min-w-40 rounded-lg p-1.5 text-ink outline-none">
+                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={onNewChannel}>
+                  <MessageSquarePlus size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
+                  <span>{t("channel.new")}</span>
+                </Menu.Item>
+                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={onNewGroup}>
+                  <FolderPlus size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
+                  <span>{t("group.new")}</span>
+                </Menu.Item>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </MenuPortal>
+        </Menu.Root>
       ),
     });
   }

@@ -1319,14 +1319,14 @@ export function PlusKey(p: Pick<Props, "panelsCode"> & { dock?: boolean; searchi
       </Menu.Root>
       {pickable.count > 0 && (
         <Popover.Root open={pickingChannel} onOpenChange={setPickingChannel}>
-          <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(320px,calc(100vw-16px))] overflow-hidden p-0">
+          <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(calc(380px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
             <NewChannelPick groups={pickable} done={() => setPickingChannel(false)} />
           </PopSurface>
         </Popover.Root>
       )}
       {canCreate && (
         <Popover.Root open={creating} onOpenChange={(o) => { if (!o && openWindows().length > 0) return; setCreating(o); }}>
-          <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(380px,calc(100vw-16px))] overflow-hidden p-0">
+          <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "end"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(calc(380px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
             <Suspense fallback={null}><GroupEdit done={() => setCreating(false)} /></Suspense>
           </PopSurface>
         </Popover.Root>

@@ -1,14 +1,17 @@
-// Picking a group to create a new channel directly (kumo, 2026-12-17): shared between the desktop
-// sidebar "+" PopSurface and the mobile FileWindow (same dual-platform containers as GroupEdit).
+// Picking a group to create a new channel directly (kumo, 2026-12-17): reuses GroupEdit's dual
+// containers (Frame inside desktop PopSurface, FileWindow header on mobile) and GroupChip flat
+// group pills (same group presentation as LinkGroupPicker).
 import { Dialog } from "@base-ui/react/dialog";
 import { useMemo } from "react";
 import type { App, Me } from "./api/types.gen";
-import { Marked, useFolderColors } from "./colors";
+import { Frame } from "./popframe";
+import { useFolderColors } from "./colors";
 import { createChannelInGroup } from "./create";
 import { canUseAll, canUseHost, useApps, useMachines, useMe } from "./data";
 import { hiddenKey, useHiddenGroups } from "./favorites";
 import { jeb } from "./fun";
 import { FolderMark } from "./groupcard";
+import { GroupChip } from "./guest";
 import { t, useLang } from "./i18n";
 import { isRootFolder, MachineFace, useAway, type Machine } from "./machines";
 import { nodeIn } from "./node";
@@ -16,16 +19,18 @@ import { NodeGroupMark, NodeGroupState } from "./nodebadge";
 import { placeFromKey } from "./places";
 import { openChat } from "./route";
 import { folderSessions, machineOf, parentKey, type Tree, type WsNode } from "./tree";
-import { Avatar, cn, MENU_ITEM, Tip } from "./ui";
+import { Avatar, cn, Tip } from "./ui";
 
 export type PickableGroups = {
   top: WsNode[];
   subsOf: Map<string, WsNode[]>;
+  /** Flat ordered list (top-level groups with any subgroups placed right after their parent). */
+  all: WsNode[];
   count: number;
 };
 
-/** Groups in which the current user can create a new channel, preserving sidebar group and
- *  one-level subgroup order while skipping 未归类, hidden groups, and unpaired machines. */
+/** Groups in which the current user can create a new channel, preserving sidebar order while
+ *  skipping 未归类, hidden groups, and unpaired machines. */
 export function pickableGroups(
   tree: Tree | undefined,
   apps: readonly App[] | undefined,
@@ -33,7 +38,7 @@ export function pickableGroups(
   hiddenKeys: readonly string[],
   machines: readonly Machine[],
 ): PickableGroups {
-  if (!tree) return { top: [], subsOf: new Map(), count: 0 };
+  if (!tree) return { top: [], subsOf: new Map(), all: [], count: 0 };
   const full = canUseHost(me);
   const makes = (w: WsNode) => {
     if (!w.node) return full || (w.id > 0 && !w.machine);
@@ -53,7 +58,8 @@ export function pickableGroups(
     if (pk && keys.has(pk)) subsOf.set(pk, [...(subsOf.get(pk) ?? []), w]);
     else top.push(w);
   }
-  return { top, subsOf, count: eligible.length };
+  const all = top.flatMap((w) => [w, ...(subsOf.get(w.key) ?? [])]);
+  return { top, subsOf, all, count: eligible.length };
 }
 
 /** Reactive wrapper around pickableGroups for PlusKey and App. */
@@ -65,9 +71,8 @@ export function usePickableGroups(tree: Tree | undefined): PickableGroups {
   return useMemo(() => pickableGroups(tree, apps, me, hiddenKeys, machines), [tree, apps, me, hiddenKeys, machines]);
 }
 
-function GroupPickRow({
+function GroupPickChip({
   w,
-  sub,
   machines,
   allMachines,
   apps,
@@ -75,7 +80,6 @@ function GroupPickRow({
   onPick,
 }: {
   w: WsNode;
-  sub: boolean;
   machines: Machine[];
   allMachines: Machine[];
   apps: readonly App[] | undefined;
@@ -95,50 +99,58 @@ function GroupPickRow({
   const atRoot = !w.node && !!path && isRootFolder(path, allMachines.find((m) => m.id === (placeMachine ?? "")));
   const disabled = off || folderGone || atRoot;
   const color = w.color || (w.root ? folderColors[w.root] : undefined);
-  const mark = <FolderMark server={!!w.node} avatar={w.node ? undefined : w.avatar} name={w.name} open={false} remote={!!w.machine} m={machine} color={color} off={away} className="text-ink-2" />;
+  const mark = (
+    <FolderMark
+      server={!!w.node}
+      avatar={w.node ? undefined : w.avatar}
+      name={w.name}
+      open={false}
+      remote={!!w.machine}
+      m={machine}
+      color={color}
+      off={away}
+      className="text-ink-2"
+    />
+  );
   const groupAvatar = w.node && w.avatar ? <Avatar src={w.avatar} name={w.name} size={18} className="face-c" /> : undefined;
 
   return (
-    <button
-      type="button"
+    <GroupChip
+      kind="action"
+      on={!disabled}
       disabled={disabled}
       onClick={() => !disabled && onPick(w)}
       className={cn(
-        mobile
-          ? "g-press flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-md text-ink hover:g-picked disabled:cursor-default disabled:opacity-45"
-          : cn(MENU_ITEM, "w-full cursor-pointer text-left disabled:cursor-default disabled:opacity-45"),
-        sub && (mobile ? "pl-8" : "pl-7"),
+        mobile ? "h-10 max-w-full gap-2 px-3.5 text-base" : "h-8.5 max-w-full gap-2 px-3 text-sm pointer-coarse:h-10 pointer-coarse:text-base",
+        !disabled && "cursor-pointer",
       )}
-    >
-      <span className="grid w-[18px] shrink-0 place-items-center">
-        <NodeGroupMark node={node} after={groupAvatar}>
-          {mark}
-        </NodeGroupMark>
-      </span>
-      <span className="flex min-w-0 flex-1 items-center">
-        {w.avatar && !node && color ? (
-          <Marked color={color} className="mx-0 font-medium">
-            <span className={jeb(w.name)}>{w.name}</span>
-          </Marked>
-        ) : (
-          <span className={cn("truncate font-medium", jeb(w.name))}>{w.name}</span>
-        )}
-        <NodeGroupState node={node} off={away} syncing={syncing} />
-        {folderGone && <span className="ml-2 shrink-0 text-xs font-normal text-ink-4">{t("row.gone")}</span>}
-        {machine && (
-          <Tip label={machine.name} side="bottom">
-            <span className="ml-2 inline-flex shrink-0">
-              <MachineFace m={machine} size={16} className={cn("transition-[opacity,filter] duration-(--dur-2)", away && "opacity-50 grayscale")} />
-            </span>
-          </Tip>
-        )}
-      </span>
-    </button>
+      face={
+        <span className="grid shrink-0 place-items-center">
+          <NodeGroupMark node={node} after={groupAvatar}>
+            {mark}
+          </NodeGroupMark>
+        </span>
+      }
+      name={
+        <span className="inline-flex min-w-0 items-center">
+          <span className={cn("truncate", jeb(w.name))}>{w.name}</span>
+          <NodeGroupState node={node} off={away} syncing={syncing} />
+          {folderGone && <span className="ml-1.5 shrink-0 text-xs font-normal text-ink-4">{t("row.gone")}</span>}
+          {machine && (
+            <Tip label={machine.name} side="bottom">
+              <span className="ml-1.5 inline-flex shrink-0">
+                <MachineFace m={machine} size={14} className={cn("transition-[opacity,filter] duration-(--dur-2)", away && "opacity-50 grayscale")} />
+              </span>
+            </Tip>
+          )}
+        </span>
+      }
+    />
   );
 }
 
-/** Group picker body for creating a new channel: compact list inside desktop PopSurface, or full
- *  sheet-style list inside mobile FileWindow (matching GroupEdit). */
+/** Group picker body for creating a new channel: flat GroupChip pills inside GroupEdit's Frame
+ *  (desktop PopSurface) or FileWindow header (mobile). */
 export function NewChannelPick({
   groups,
   mobile = false,
@@ -159,12 +171,9 @@ export function NewChannelPick({
     void createChannelInGroup({ id: w.id, path: w.root, node: w.node }, allMachines, opened);
   };
 
-  const rows = groups.top.flatMap((w) => [
-    <GroupPickRow key={w.key} w={w} sub={false} machines={machines} allMachines={allMachines} apps={apps} mobile={mobile} onPick={pick} />,
-    ...(groups.subsOf.get(w.key) ?? []).map((s) => (
-      <GroupPickRow key={s.key} w={s} sub machines={machines} allMachines={allMachines} apps={apps} mobile={mobile} onPick={pick} />
-    )),
-  ]);
+  const chips = groups.all.map((w) => (
+    <GroupPickChip key={w.key} w={w} machines={machines} allMachines={allMachines} apps={apps} mobile={mobile} onPick={pick} />
+  ));
 
   if (mobile) {
     return (
@@ -172,19 +181,18 @@ export function NewChannelPick({
         <header className="flex shrink-0 items-center px-4 pt-1 pb-2 pr-12">
           <Dialog.Title className="m-0 text-md font-semibold text-ink">{t("channel.new")}</Dialog.Title>
         </header>
-        <div className="no-bar flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-4" role="list" aria-label={t("channel.new")}>
-          {rows}
+        <div className="no-bar flex min-h-0 flex-1 flex-wrap content-start gap-2.5 overflow-y-auto px-4 pt-1 pb-4" role="group" aria-label={t("channel.new")}>
+          {chips}
         </div>
       </div>
     );
   }
 
   return (
-    <div data-new-channel-pop="" className="face-c flex min-w-0 flex-col">
-      <div className="px-4 pt-3 pb-1.5 text-md font-semibold text-ink">{t("channel.new")}</div>
-      <div className="no-bar flex max-h-[min(calc(380px*var(--s)),60dvh)] flex-col overflow-y-auto px-1.5 pb-1.5" role="list" aria-label={t("channel.new")}>
-        {rows}
+    <Frame title={t("channel.new")}>
+      <div data-new-channel-pop="" className="face-c flex flex-wrap gap-2 pt-1" role="group" aria-label={t("channel.new")}>
+        {chips}
       </div>
-    </div>
+    </Frame>
   );
 }

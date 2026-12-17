@@ -196,7 +196,9 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     await act(async () => root.unmount());
   });
 
-  test("clicking channel avatar opens channel & group status card in both recent and grouped modes without selecting row", async () => {
+  test("clicking channel avatar opens unified ChannelCard with group slide in both recent and grouped modes without selecting row", async () => {
+    vi.spyOn(api, "channelProfile").mockResolvedValue({ name: "DesignChat" } as never);
+    vi.spyOn(api, "members").mockResolvedValue({ channel: "c1", joined: true, members: [] } as never);
     const list = [S("c1", "/w", 1, { updatedAt: 200, title: "DesignChat", status: "running" })];
     const tree = buildTree(list, [{ id: 1, name: "IridiumDev", path: "/w" }], "未归类", 0);
     const onSelect = vi.fn();
@@ -218,11 +220,22 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
       const faceBtn = host.querySelector<HTMLButtonElement>("[data-channel-face]")!;
       expect(faceBtn).not.toBeNull();
       await act(async () => faceBtn.click());
+      await act(async () => {
+        await import("../src/chat/channel/channelcard");
+      });
       expect(onSelect).not.toHaveBeenCalled();
-      const groupBlock = document.body.querySelector<HTMLElement>("[data-card-group]")!;
+      const groupBlock = document.body.querySelector<HTMLButtonElement>("[data-card-group]")!;
       expect(groupBlock).not.toBeNull();
+      expect(groupBlock.className).not.toContain("border-t");
       expect(groupBlock.textContent).toContain("IridiumDev");
       expect(groupBlock.textContent).toContain(t("group.channels", { n: 1 }));
+      // Clicking the group row slides in-place to GroupCard and back returns to ChannelCard.
+      await act(async () => groupBlock.click());
+      const backBtn = document.body.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.back")}"]`)!;
+      expect(backBtn).not.toBeNull();
+      expect(document.body.textContent).toContain("IridiumDev");
+      await act(async () => backBtn.click());
+      expect(document.body.querySelector("[data-card-group]")).not.toBeNull();
       await act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     }
     await act(async () => root.unmount());
@@ -310,15 +323,17 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     await act(async () => btn.click());
     expect(sidebarMode.now()).toBe("groups");
 
-    // MobileDockBar places sidebar-mode between quota and search, and new-channel before new-group.
+    // MobileDockBar places sidebar-mode between quota and search, and merges new-channel into the + menu.
     const onMode = vi.fn(() => sidebarMode.set(sidebarMode.now() === "recent" ? "groups" : "recent"));
+    const onNewCh = vi.fn();
+    const onNewGr = vi.fn();
     await act(async () =>
       root.render(
         <QueryClientProvider client={queryClient}>
           <Tooltip.Provider>
             <MobileDockBar
-              onNewChannel={() => {}}
-              onNewGroup={() => {}}
+              onNewChannel={onNewCh}
+              onNewGroup={onNewGr}
               onSidebarMode={onMode}
               onSearch={() => {}}
               onQuota={() => {}}
@@ -329,9 +344,15 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
       ),
     );
     const keys = [...host.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
-    expect(keys.indexOf("new-channel")).toBeLessThan(keys.indexOf("new-group"));
+    expect(keys).not.toContain("new-channel");
+    expect(keys).toContain("new-group");
     expect(keys.indexOf("sidebar-mode")).toBe(keys.indexOf("quota") + 1);
     expect(keys.indexOf("search")).toBe(keys.indexOf("sidebar-mode") + 1);
+    await act(async () => host.querySelector<HTMLButtonElement>("[data-dock-key='new-group']")!.click());
+    const mobNewCh = [...document.body.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((el) => el.textContent === t("channel.new"))!;
+    expect(mobNewCh).toBeTruthy();
+    await act(async () => mobNewCh.click());
+    expect(onNewCh).toHaveBeenCalledTimes(1);
     await act(async () => host.querySelector<HTMLButtonElement>("[data-dock-key='sidebar-mode']")!.click());
     expect(onMode).toHaveBeenCalledTimes(1);
     expect(sidebarMode.now()).toBe("recent");

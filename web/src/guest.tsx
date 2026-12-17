@@ -657,9 +657,26 @@ export function GroupPicker({ picked, set, options }: { options?: Shown[]; picke
 }
 
 /** A chip of a group (its face, its name): picked, white and lifted (g-picked); else only fainter
- *  (as Pills). No onClick: read-only, drawn picked. */
-export function GroupChip({ face, name, on, onClick, disabled }: { face?: ReactNode; name: string; on: boolean; onClick?: () => void; disabled?: boolean }) {
-  const look = cn("flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs whitespace-nowrap transition-colors duration-(--dur-2)", on ? "g-picked font-medium text-ink" : "g-tag text-ink-3");
+ *  (as Pills). No onClick: read-only, drawn picked. kind="action" renders a plain action button
+ *  (e.g. picking a group to create a channel) rather than a checkbox. */
+export function GroupChip({
+  face,
+  name,
+  on,
+  onClick,
+  disabled,
+  kind = "toggle",
+  className,
+}: {
+  face?: ReactNode;
+  name: ReactNode;
+  on: boolean;
+  onClick?: () => void;
+  disabled?: boolean;
+  kind?: "toggle" | "action";
+  className?: string;
+}) {
+  const look = cn("flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs whitespace-nowrap transition-colors duration-(--dur-2)", on ? "g-picked font-medium text-ink" : "g-tag text-ink-3", className);
   if (!onClick)
     return (
       <span className={look}>
@@ -668,7 +685,14 @@ export function GroupChip({ face, name, on, onClick, disabled }: { face?: ReactN
       </span>
     );
   return (
-    <button type="button" role="checkbox" aria-checked={on} disabled={disabled} onClick={onClick} className={cn("g-press", look, !on && "enabled:hover:text-ink", "disabled:opacity-60")}>
+    <button
+      type="button"
+      role={kind === "toggle" ? "checkbox" : undefined}
+      aria-checked={kind === "toggle" ? on : undefined}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn("g-press", look, !on && "enabled:hover:text-ink", "disabled:opacity-60")}
+    >
       {face}
       {name}
     </button>

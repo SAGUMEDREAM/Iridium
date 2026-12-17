@@ -267,7 +267,7 @@ export function FaceKey({ s, stack, one, compact, className, ...rest }: { s: Ses
         }
       />
       <PopSurface className={CARD_POP}>
-        <ChannelCard id={s.id} agent={one?.agent ?? s.agent} />
+        <ChannelCard id={s.id} agent={one?.agent ?? s.agent} done={() => setOpenId(null)} />
       </PopSurface>
     </Popover.Root>
   );

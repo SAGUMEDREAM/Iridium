@@ -9,8 +9,8 @@ import { WorkingDirectory } from "../../directory";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
 import { Menu } from "@base-ui/react/menu";
-import { ChevronLeft, Contact, LoaderCircle, Plus } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Contact, LoaderCircle, Plus } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { api } from "../../api/client";
 import { type Agent, type Profile, type ProfilePatch } from "../../api/types.gen";
 import { asDataURL, FacePick, Field } from "../../facepick";
@@ -21,7 +21,9 @@ import { Crop } from "../../profile";
 import { useCarried, useList } from "../../store";
 import { errText, toast } from "../../toast";
 import { isDecor, saveAsDecor, saveAsRole, useRoles } from "../../roles";
-import { cn, FaceChangeOver, IconKey, MENU_ITEM, MenuPortal, Tip } from "../../ui";
+import { cn, FaceChangeOver, MENU_ITEM, MenuPortal, Tip } from "../../ui";
+import { Frame } from "../../popframe";
+export { Frame };
 import type { Editing } from "./editing";
 import { OnSection } from "./onedit";
 import { Face } from "./face";
@@ -40,24 +42,6 @@ function useAgain(state: string, key: unknown[]) {
     if (first.current) return void (first.current = false);
     void qc.invalidateQueries({ queryKey: JSON.parse(k) });
   }, [seq, k, qc]);
-}
-
-/** The popover's frame for 编辑资料 (and the like: a script's editor, title): its head (back to
- *  the card, when it came from one; its name), what scrolls under it. dir: "back", come back to. */
-export function Frame({ back, title = t("profile.edit"), dir, children }: { back?: () => void; title?: string; dir?: "back"; children: ReactNode }) {
-  return (
-    <div data-dir={dir} className="g-slide flex max-h-[min(calc(600px*var(--s)),var(--available-height))] flex-col" role="dialog" aria-label={title}>
-      <header className="flex h-10 shrink-0 items-center gap-0.5 px-1.5 pointer-coarse:h-12">
-        {back && (
-          <IconKey label={t("nav.back")} onClick={back} tipSide="bottom" className="size-7 pointer-coarse:size-9">
-            <ChevronLeft size={16} />
-          </IconKey>
-        )}
-        <h2 className={cn("m-0 min-w-0 flex-1 truncate text-sm font-semibold", !back && "px-2")}>{title}</h2>
-      </header>
-      <div className="no-bar min-h-0 flex-1 overflow-y-auto px-3.5 pb-3.5">{children}</div>
-    </div>
-  );
 }
 
 /** 编辑资料 of a channel's card, or of agent's (editing.agent). back: to the card it came

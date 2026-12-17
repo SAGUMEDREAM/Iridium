@@ -83,7 +83,6 @@ import { FlavorSettings } from "./flavor-settings";
 import { useChoices as useFunChoices, useFun } from "./fun";
 import { setQuickQuote, useQuickQuote } from "./quickquote";
 import { sidebarMode, type SidebarMode } from "./sidebarmode";
-import { Segmented } from "./segmented";
 import { oldText } from "./nodebadge";
 import { waveTint } from "./wavehue";
 import { loginID, personPattern, useBinds } from "./who";
@@ -988,13 +987,13 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
         <SizeRows Row={Field} />
         <FaceShapeRows Row={Field} />
         <Field label={t("nav.sidebar")}>
-          <Segmented
+          <Pills
             label={t("nav.sidebar")}
             value={sidebarMode.use()}
             onChange={(v) => sidebarMode.set(v as SidebarMode)}
-            items={[
-              { v: "groups", label: t("menu.viewGroups"), icon: <span className="px-1 text-xs">{t("menu.viewGroups")}</span> },
-              { v: "recent", label: t("menu.viewRecent"), icon: <span className="px-1 text-xs">{t("menu.viewRecent")}</span> },
+            options={[
+              { value: "groups", label: t("menu.viewGroups") },
+              { value: "recent", label: t("menu.viewRecent") },
             ]}
           />
         </Field>

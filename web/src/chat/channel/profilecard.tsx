@@ -3,7 +3,7 @@
 // own, kumo 2026-11-25), the face on
 // the banner's lower edge, then what it is called, what it runs as and its state, its intro (a
 // person's signature), its keys.
-import { Camera, PencilLine } from "lucide-react";
+import { Camera, ChevronLeft, PencilLine } from "lucide-react";
 import { FaceGlow } from "../../glow";
 import type { Color } from "../../api/types.gen";
 import { useQueryClient } from "@tanstack/react-query";
@@ -13,7 +13,7 @@ import { t } from "../../i18n";
 import { ahead, useAhead } from "../../prefetch";
 import { useCarried } from "../../store";
 import { errText, toast } from "../../toast";
-import { CardAvatar, cn, Tip } from "../../ui";
+import { CardAvatar, cn, IconKey, Tip } from "../../ui";
 import { cardQ } from "./gate";
 
 /** The popover a card is in: no padding of its own (the banner goes edge to edge). */
@@ -154,7 +154,7 @@ export function InlineName({
  *  colour tag, the banner's colour (FaceGlow). sub: the line under the name (what an agent runs as, a person's
  *  app); state: the line after it (an agent's lamp and state). more: what else it shows, before
  *  its keys; after: under that (a script's runs, script.tsx); its keys always last, at the bottom (kumo, 2026-12-08). */
-export function ProfileCard({ channel, face, faceEdit, glow = true, name, title, color, sub, state, note, keys, more, after }: { channel?: boolean; face: ReactNode; faceEdit?: FaceEdit; glow?: boolean; name: string; title?: ReactNode; color?: Color; sub?: ReactNode; state?: ReactNode; note?: string; keys: CardKey[]; more?: ReactNode; after?: ReactNode }) {
+export function ProfileCard({ channel, face, faceEdit, glow = true, name, title, color, sub, state, note, keys, more, after, back }: { channel?: boolean; face: ReactNode; faceEdit?: FaceEdit; glow?: boolean; name: string; title?: ReactNode; color?: Color; sub?: ReactNode; state?: ReactNode; note?: string; keys: CardKey[]; more?: ReactNode; after?: ReactNode; back?: () => void }) {
   const aheads = keys.flatMap((k) => (k.ahead ? [k.ahead] : []));
   useAhead(aheads.length ? () => aheads.forEach((f) => f()) : undefined, [aheads.length]);
   return (
@@ -163,6 +163,11 @@ export function ProfileCard({ channel, face, faceEdit, glow = true, name, title,
         <FaceGlow seed={name} color={color}>
           {glow ? face : null}
         </FaceGlow>
+        {back && (
+          <IconKey label={t("nav.back")} onClick={back} tipSide="bottom" className="absolute top-2 left-2 z-10 size-7 pointer-coarse:size-9">
+            <ChevronLeft size={16} />
+          </IconKey>
+        )}
       </div>
       <div className="flex flex-col px-3.5 pb-3.5">
         {/* On the banner's lower edge, ringed in the card's ground. The words under it set in as far as the rows below (ROW's px-2; kumo, 2026-12-08). */}
