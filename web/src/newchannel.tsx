@@ -181,7 +181,7 @@ export function NewChannelPick({
 
   return (
     <div data-new-channel-pop="" className="face-c flex min-w-0 flex-col">
-      <div className="px-3 pt-2.5 pb-1.5 text-sm font-semibold text-ink">{t("channel.new")}</div>
+      <div className="px-4 pt-3 pb-1.5 text-md font-semibold text-ink">{t("channel.new")}</div>
       <div className="no-bar flex max-h-[min(calc(380px*var(--s)),60dvh)] flex-col overflow-y-auto px-1.5 pb-1.5" role="list" aria-label={t("channel.new")}>
         {rows}
       </div>
