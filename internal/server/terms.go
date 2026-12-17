@@ -80,7 +80,10 @@ func (s *Server) termsAt(c caller, computer string) error {
 // has its own computer's), their agents, another Iridium's logins with host bash or bound to a
 // login here. Never another app or its logins.
 func (s *Server) termUser(c caller) bool {
-	return c.Host() || c.Web() || s.usesWhole(c, store.Host) || s.isBoundLinkCaller(c)
+	if c.Host() || c.Web() || s.usesWhole(c, store.Host) || s.isBoundLinkCaller(c) {
+		return true
+	}
+	return s.isLinkCaller(c) && len(s.usable(c)) > 0
 }
 
 // opener is who c is as a terminal's opener: a login of this node, the host, an app's login (not the
@@ -104,11 +107,18 @@ func (s *Server) termComputer(c caller, ref string) (placeAt, error) {
 	switch {
 	case err != nil:
 	case at.Kind == placeNode && at.Computer != "":
-		// A computer of the pair of c's person there (docs/link.md "账号绑定"): asked there as
-		// c's login (nodeTermSend), there deciding.
+		// Forward to the peer node for live authorization (#295, #300): use the cached bound place
+		// name when present, else <comp>@<peerNodeID> so the peer checks its own computer roster
+		// without requiring an account binding.
 		if p, ok := s.pairPlace(c, at.ID, at.Computer); ok {
 			at.Computer = p
 			break
+		}
+		if s.linkc != nil {
+			if _, linked := s.linkc.Of(at.ID); linked {
+				at.Computer = place.At(at.Computer, at.ID)
+				break
+			}
 		}
 		err = fmt.Errorf("%w: %s is used in its owner's turns at %s only", errNoComputer, place.At(at.Computer, s.nodeName(at.ID)), s.nodeName(at.ID))
 	case at.Kind == placeCaller:
@@ -850,13 +860,11 @@ func (s *Server) localPlaces(c caller) []string {
 	var names []string
 	if ir := s.calledAt(c); ir != "" {
 		callerID := s.callerApp(ir)
-		if local, ok := s.boundLocalCaller(c); ok {
-			for _, e := range s.gate().Access().Endpoints {
-				if !isNode(e) || e.ID == callerID || s.receivedNodeAdmin(local, e.ID) != nil {
-					continue
-				}
-				names = append(names, farLabel(place.At(place.Host, e.Name), s.receivedLinkOS(e.ID), !s.nodeOnline(e.ID)))
+		for _, e := range s.gate().Access().Endpoints {
+			if !isNode(e) || e.ID == callerID || !s.mayDirectPeer(c, e.ID, "") {
+				continue
 			}
+			names = append(names, farLabel(place.At(place.Host, e.Name), s.receivedLinkOS(e.ID), !s.nodeOnline(e.ID)))
 		}
 	} else if !s.viaLink(c) && !s.isLinkCaller(c) {
 		for _, e := range s.gate().Access().Endpoints {

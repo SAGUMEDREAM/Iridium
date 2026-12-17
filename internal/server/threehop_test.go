@@ -460,3 +460,159 @@ func TestThreeHopLeafChannelToHubPeer(t *testing.T) {
 		t.Fatalf("macFile modified after refusals: %q %v", got, err)
 	}
 }
+
+// Verifies Step 3a (#295, #300): personal computer rosters accept explicit remote <node>/<login>
+// entries without account binding, <self>/* wildcard never grants access to unbound remote users,
+// and secret rosters remain strictly local-only.
+func TestUnboundRemoteComputerRoster(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	waitFarBack(t, r)
+	a, b := r.a, r.b
+
+	pc := startBoxNamed(t, "aliyunlinux")
+	pc.computer()
+	c := pc.l
+	if err := c.s.st.Keep(serverNameKey, "Winsov8-2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.s.gate().SetOwner(pc.id, c.s.meID()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.s.st.ChangeAccess(pc.id, "", c.s.personID(c.s.meID()), nil); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	c.want(200, "socket", "POST", "/v1/internal/computers/aliyunlinux/grant", api.ComputerGrant{Shell: &on}, nil)
+	pairNamed(t, c, b, "Bravo", "Winsov8-2")
+
+	// Save a secret on C and verify remote <node>/<login> is rejected on secret rosters.
+	c.want(200, "socket", "PUT", "/v1/internal/secrets/API_KEY", api.SetSecret{Value: "v"}, nil)
+	kumoB := b.s.personID(r.kumo)
+	otherB := b.s.personID(r.other)
+	c.want(422, "socket", "PUT", grantPath("secret:API_KEY", kumoB), api.MachineGrant{Bash: true}, nil)
+
+	// Enable C's local-everyone wildcard on aliyunlinux: must NOT grant access to unbound remote users.
+	c.want(200, "socket", "PUT", grantPath(pc.id, c.s.self+"/*"), api.MachineGrant{Bash: true}, nil)
+	// Grant unbound kumoB explicit access on aliyunlinux (no account binding!).
+	c.want(200, "socket", "PUT", grantPath(pc.id, kumoB), api.MachineGrant{Bash: true}, nil)
+	// Also grant kumoB and otherB Restricted (All) on C's Link to B so B forwards to C.
+	lc, ok := c.s.links.Of(b.s.self)
+	if !ok {
+		t.Fatal("missing C -> B link")
+	}
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, kumoB), api.MachineGrant{All: true}, nil)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, otherB), api.MachineGrant{All: true}, nil)
+	for end := time.Now().Add(8 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		g1, ok1 := b.s.receivedGrant(caller{Identity: b.s.webWho(r.kumo, "")}, c.s.self)
+		g2, ok2 := b.s.receivedGrant(caller{Identity: b.s.webWho(r.other, "")}, c.s.self)
+		if ok1 && ok2 && g1.All && g2.All {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("timed out waiting for Link grants on B")
+		}
+	}
+
+	// kumoB succeeds via direct checkMachine & over B -> C without binding.
+	idKumo := gate.Identity{Self: c.s.self, Node: true, App: b.s.self, Login: r.kumo}
+	idOther := gate.Identity{Self: c.s.self, Node: true, App: b.s.self, Login: r.other}
+	if err := c.s.checkMachine(caller{Identity: idKumo}, pc.id); err != nil {
+		t.Fatalf("unbound kumoB denied on aliyunlinux: %v", err)
+	}
+	if err := c.s.checkMachine(caller{Identity: idOther}, pc.id); err == nil {
+		t.Fatal("unlisted unbound otherB unexpectedly allowed via <self>/* wildcard")
+	}
+	// End-to-end command from agent on A through B to aliyunlinux@Winsov8-2.
+	r.call(r.kumo)
+	if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: "aliyunlinux@Winsov8-2", Line: "echo unbound-pc-ok"}); code != 200 || !strings.Contains(raw, "unbound-pc-ok") {
+		t.Fatalf("unbound kumoB sh aliyunlinux: %d %s", code, raw)
+	}
+	r.done(r.kumo)
+	r.call(r.other)
+	if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: "aliyunlinux@Winsov8-2", Line: "echo nope"}); code != 403 {
+		t.Fatalf("unlisted otherB sh aliyunlinux: %d %s, want 403", code, raw)
+	}
+	r.done(r.other)
+	_ = a
+}
+
+// Verifies Step 3a (#295, #300, Genta #312): in Otae (channel) -> Kumo-2 (agent) -> kumodeMac, an
+// unbound user on Otae explicitly added to kumodeMac's link:Kumo-2 roster reaches host@kumodeMac
+// without binding; Kumo-2/* does not cover unlisted Otae users, Otae/* wildcard is rejected, and a
+// forged kumodeMac/<login> in linkFor is rejected.
+func TestThreeHopUnboundExplicitLinkRoster(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	waitFarBack(t, r)
+	hub, otae := r.a, r.b
+	waitLinkOnline(t, hub, otae)
+
+	mac := start(t)
+	if err := mac.s.st.Keep(serverNameKey, "kumodeMac"); err != nil {
+		t.Fatal(err)
+	}
+	pairNamed(t, mac, hub, "Kumo-2", "kumodeMac")
+
+	lMac, ok := mac.s.links.Of(hub.s.self)
+	if !ok {
+		t.Fatal("missing kumodeMac -> Kumo-2 link")
+	}
+	// Remote node wildcard Otae/* is rejected; own-node entry kumodeMac/<login> is also rejected.
+	mac.want(422, "socket", "PUT", grantPath("link:"+lMac, otae.s.self+"/*"), api.MachineGrant{All: true}, nil)
+	mac.want(422, "socket", "PUT", grantPath("link:"+lMac, mac.s.personID(mac.s.meID())), api.MachineGrant{Admin: true}, nil)
+
+	// Explicitly grant unbound Otae/other Member on kumodeMac's link:Kumo-2 (no bind on Kumo-2!).
+	otherOtae := otae.s.personID(r.other)
+	mac.want(200, "socket", "PUT", grantPath("link:"+lMac, hub.s.self+"/*"), api.MachineGrant{All: true}, nil)
+	mac.want(200, "socket", "PUT", grantPath("link:"+lMac, otherOtae), api.MachineGrant{Admin: true}, nil)
+	for end := time.Now().Add(8 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if hub.s.receivedExact(otherOtae, mac.s.self) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("timed out waiting for explicit Otae/other row in hub receivedAccess")
+		}
+	}
+
+	macFile := filepath.Join(mac.work, "unbound.txt")
+	if err := os.WriteFile(macFile, []byte("ok-unbound"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hostMac := place.At("", hub.s.nodeName(mac.s.self))
+
+	// Unbound r.other reaches host@kumodeMac (prompt list, read file, shell).
+	r.call(r.other)
+	if who, ok := hub.s.actsAs(r.far); ok {
+		if call, ok := hub.s.route.WorkChannel(r.far); ok {
+			_, told, _ := hub.s.farComputersFor(r.far, call.Ir, who)
+			if !slices.ContainsFunc(told, func(x assemble.Computer) bool { return x.Name == hostMac && x.Link }) {
+				t.Fatalf("farComputersFor missing %s for unbound explicit user: %+v", hostMac, told)
+			}
+		}
+	}
+	var readGot passthrough.FileReply
+	if code, raw := r.ir("POST", "/v1/internal/files/tool", passthrough.FileRequest{Path: "/@ir/" + hostMac + filepath.ToSlash(macFile)}); code != 200 || json.Unmarshal([]byte(raw), &readGot) != nil || string(readGot.Data) != "ok-unbound" {
+		t.Fatalf("unbound explicit read %s: %d %s", hostMac, code, raw)
+	}
+	if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: hostMac, Line: "echo unbound-3hop-ok"}); code != 200 || !strings.Contains(raw, "unbound-3hop-ok") {
+		t.Fatalf("unbound explicit sh %s: %d %s", hostMac, code, raw)
+	}
+	r.done(r.other)
+
+	// Unlisted unbound r.kumo does NOT inherit Kumo-2/* and is refused (403).
+	r.call(r.kumo)
+	if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: hostMac, Line: "echo nope"}); code != 403 {
+		t.Fatalf("unlisted unbound r.kumo sh %s: %d %s, want 403", hostMac, code, raw)
+	}
+	r.done(r.kumo)
+
+	// Forged linkFor naming kumodeMac's own login is rejected on kumodeMac.
+	forged := caller{
+		Identity: gate.Identity{Self: mac.s.self, Node: true, App: hub.s.self, Login: "agent:fake", Limited: true},
+		linkFor:  mac.s.personID(mac.s.meID()),
+	}
+	if err := mac.s.checkMachine(forged, store.Host); err == nil {
+		t.Fatal("forged own-node linkFor unexpectedly allowed")
+	}
+}

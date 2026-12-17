@@ -29,8 +29,10 @@ func (s *Server) turnIdentity(c caller) (gate.Identity, bool) {
 		return p, true
 	}
 	if strings.HasPrefix(p.Login, ident.AgentPrefix) {
-		if node, login, ok := ident.Login(c.linkFor); ok && node == peerApp {
+		if node, login, ok := ident.Login(c.linkFor); ok && (node == peerApp || (ident.ValidNode(node) && node != s.self)) {
+			p.App = node
 			p.Login = login
+			p.Node = true
 		} else if c.Limited {
 			return p, false
 		} else {
@@ -319,11 +321,11 @@ func (s *Server) isBoundLinkCaller(c caller) bool {
 	return bound
 }
 
-// boundLocalCaller resolves a non-limited Link/called turn caller whose unwrapped turn person is
-// bound to a local login on this node, carrying c's effective hops (#257). Nested commands running
-// inside a forwarded Link terminal (linkCommand) do not carry incoming hop headers and stay
-// excluded.
-func (s *Server) boundLocalCaller(c caller) (caller, bool) {
+// resolvePeerCaller resolves a non-limited Link/called turn caller to the single identity checked
+// against a direct peer's cached roster: its bound local login if bound, otherwise its unwrapped
+// remote <node>/<login> identity (carrying c's effective hops, #257, #295, #300). Nested commands
+// running inside a forwarded Link terminal (linkCommand) carry no incoming hop headers and return false.
+func (s *Server) resolvePeerCaller(c caller) (caller, bool) {
 	if s == nil || c.Limited || c.Web() || c.Host() || c.linkCommand != nil {
 		return caller{}, false
 	}
@@ -331,49 +333,54 @@ func (s *Server) boundLocalCaller(c caller) (caller, bool) {
 	if !ok || !id.Node || id.App == "" || id.Login == "" || id.Limited {
 		return caller{}, false
 	}
+	hops := joinHops(s.effectiveHops(c))
 	there := ident.PersonOf(id.App, id.Login)
-	b, bound := s.boundOf(there)
-	if !bound || b.There != there || b.Peer != id.App {
-		return caller{}, false
+	if b, bound := s.boundOf(there); bound && b.There == there && b.Peer == id.App {
+		if _, here, ok := ident.Login(b.Here); ok && here != "" {
+			local := caller{Identity: s.webWho(here, ""), hops: hops}
+			if local.Web() {
+				return local, true
+			}
+		}
 	}
-	_, here, ok := ident.Login(b.Here)
-	if !ok || here == "" {
-		return caller{}, false
+	if ident.ValidNode(id.App) && id.App != s.self {
+		return caller{Identity: id, hops: hops}, true
 	}
-	local := caller{Identity: s.webWho(here, ""), hops: joinHops(s.effectiveHops(c))}
-	if !local.Web() {
-		return caller{}, false
-	}
-	return local, true
+	return caller{}, false
 }
 
-// directCalledNode reports whether c, in a turn called by another Iridium, can reach direct peer
-// node (and comp on it, "" or "host" for the peer host) directly via its bound local login with
-// Admin access, within the 3-node hop limit (#257). Unbound or non-Admin callers return false so
-// routing stays with the calling node (#129 triangle and #257 unbound/User isolation).
-func (s *Server) directCalledNode(c caller, node, comp string) bool {
+// mayDirectPeer reports whether c can reach direct peer node (and comp on it, "" or "host" for the
+// peer host) directly within the 3-node hop limit, via either a bound local login or an explicit
+// remote <node>/<login> Member grant in receivedAccess (#257, #295, #300).
+func (s *Server) mayDirectPeer(c caller, node, comp string) bool {
 	if node == "" || s.checkHop(c, node) != nil {
 		return false
 	}
-	local, ok := s.boundLocalCaller(c)
-	if !ok || s.receivedNodeAdmin(local, node) != nil {
+	peer, ok := s.resolvePeerCaller(c)
+	if !ok {
+		return false
+	}
+	if grant, known := s.receivedGrant(peer, node); !known || (!grant.Admin && !grant.Bash) {
 		return false
 	}
 	if comp != "" && !strings.EqualFold(comp, place.Host) {
-		_, ok = s.pairPlace(local, node, comp)
-		return ok
+		if peer.Web() {
+			_, ok = s.pairPlace(peer, node, comp)
+			return ok
+		}
+		return true
 	}
 	return true
 }
 
-// receivedNodeAdmin reports whether c has cached Admin (full machine) access at peer node app,
+// receivedNodeAdmin reports whether c has cached Member (full machine) access at peer node app,
 // for prompt and UI display. Actual requests are always authorized live by the peer.
 func (s *Server) receivedNodeAdmin(c caller, app string) error {
 	if err := s.readsShared(c, app); err != nil {
 		return err
 	}
-	if local, ok := s.boundLocalCaller(c); ok {
-		c = local
+	if peer, ok := s.resolvePeerCaller(c); ok {
+		c = peer
 	}
 	v, ok := s.receivedAccess.Load(app)
 	if !ok {

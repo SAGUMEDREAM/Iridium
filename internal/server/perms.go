@@ -43,8 +43,10 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 		return s.linkGrant(l, id, true)
 	}
 	// A person of a linked node bound to one here (docs/link.md "账号绑定") is that one's on
-	// its computers.
+	// its computers; personal computers also accept explicit remote <node>/<login> entries without
+	// binding (#295, #300), while credentials remain local/bound only.
 	bound := ""
+	isComputer := machine != store.Host && !strings.HasPrefix(machine, "secret:")
 	if !id.Web() {
 		if id.Login == "" {
 			return store.Access{}
@@ -69,14 +71,14 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 			}
 			return store.Access{}
 		}
-		if !s.isNodeApp(id.App) {
+		if s.isNodeApp(id.App) {
+			if b, ok := s.boundOf(ident.PersonOf(id.App, id.Login)); ok {
+				bound = b.Here
+			}
+		}
+		if bound == "" && (!isComputer || !id.Node || !ident.ValidNode(id.App) || id.App == s.self) {
 			return store.Access{}
 		}
-		b, ok := s.boundOf(ident.PersonOf(id.App, id.Login))
-		if !ok {
-			return store.Access{}
-		}
-		bound = b.Here
 	}
 	m, err := s.st.AccessList(machine)
 	if err != nil {
@@ -84,18 +86,25 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 		return store.Access{}
 	}
 	if machine != store.Host {
-		who := cmp.Or(bound, id.ID())
-		if m.Master != "" && who == m.Master {
-			return store.Access{Admin: true, Bash: true, All: true}
+		var best api.MachineGrant
+		if id.Web() || bound != "" {
+			who := cmp.Or(bound, id.ID())
+			if m.Master != "" && who == m.Master {
+				return store.Access{Admin: true, Bash: true, All: true}
+			}
+			if a, ok := m.Users[who]; ok {
+				best = access.Higher(best, api.MachineGrant(a))
+			} else if _, ok := m.Users[ident.People(s.self)]; ok {
+				// Everyone of this node: local (or bound) person logins only, never unbound remote callers.
+				best = access.Higher(best, api.MachineGrant{Bash: true, All: true})
+			}
 		}
-		if a, ok := m.Users[who]; ok {
-			return a
+		if isComputer && !id.Web() && id.Node && id.App != "" && id.Login != "" && id.App != s.self {
+			if a, ok := m.Users[ident.PersonOf(id.App, id.Login)]; ok {
+				best = access.Higher(best, api.MachineGrant(a))
+			}
 		}
-		// Everyone of this node: every person's login here, to use it alone.
-		if _, ok := m.Users[ident.People(s.self)]; ok {
-			return store.Access{Bash: true, All: true}
-		}
-		return store.Access{}
+		return store.Access(best)
 	}
 	who := id.ID()
 	if who == m.Master {

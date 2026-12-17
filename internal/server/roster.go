@@ -152,7 +152,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.rosterLogin(target, user, true) && !(r.Method == http.MethodDelete && hasKey(target.Users, user)) {
-		refuse(w, 422, "no_such_login", "not a login on this machine's node")
+		refuse(w, 422, "no_such_login", "not a valid login for "+s.machineLabel(m))
 		return
 	}
 	var next *store.Access
@@ -252,14 +252,27 @@ func (s *Server) rosterLogin(t roster, who string, wildcard bool) bool {
 		}
 	}
 	node, id, ok := ident.Login(who)
-	if !ok || node != t.node {
+	if !ok {
 		return false
 	}
-	if t.link != nil {
-		return serverlink.ValidLogin(id) && !api.Agent(id).Known()
+	validRemote := func() bool {
+		return serverlink.ValidLogin(id) && !api.Agent(id).Known() && !strings.HasPrefix(id, ident.AgentPrefix)
 	}
-	e, ok := s.gate().Endpoint(id)
-	return ok && e.Kind == gate.KindPanel
+	if t.link != nil {
+		if node == t.node || (wildcard && ident.ValidNode(node) && node != s.self) {
+			return validRemote()
+		}
+		return false
+	}
+	if node == t.node {
+		e, ok := s.gate().Endpoint(id)
+		return ok && e.Kind == gate.KindPanel
+	}
+	// Personal computers accept explicit remote <node>/<login> entries without account binding (#295, #300).
+	if wildcard && t.machine != store.Host && !strings.HasPrefix(t.machine, "secret:") && ident.ValidNode(node) && node != s.self {
+		return validRemote()
+	}
+	return false
 }
 
 func (s *Server) setMaster(w http.ResponseWriter, r *http.Request, c caller, t roster) {

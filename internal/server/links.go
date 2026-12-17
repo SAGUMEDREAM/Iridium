@@ -396,7 +396,7 @@ func (s *Server) openLinks() {
 				if node != l.App && l.App != "" {
 					if (l.Named && gate.NameKey(node) == gate.NameKey(l.Name)) || gate.NameKey(node) == gate.NameKey(s.nodeName(l.App)) {
 						target = l.App + "/" + login
-					} else {
+					} else if !ident.ValidNode(node) || node == s.self || login == "*" {
 						continue
 					}
 				}

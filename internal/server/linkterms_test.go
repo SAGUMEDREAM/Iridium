@@ -144,8 +144,8 @@ func TestNodeHostTerm(t *testing.T) {
 	if code := b.do(own, "GET", "/v1/internal/terms/"+url.PathEscape(node+"/t-0000")+"/screen", nil, &raw); code != 422 || !strings.Contains(raw, "no_such_terminal") {
 		t.Fatalf("no such terminal: %d %s", code, raw)
 	}
-	// A computer at A: its owner's, in the turns called there.
-	if code := b.do(own, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "box@" + b.s.nodeName(node), Line: "true"}, &raw); code != 422 || !strings.Contains(raw, "no_such_computer") || !strings.Contains(raw, "its owner's turns") {
+	// A computer at A is forwarded and resolved live by A (#295, #300): A has no "box", so 422 no_such_computer.
+	if code := b.do(own, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "box@" + b.s.nodeName(node), Line: "true"}, &raw); code != 422 || !strings.Contains(raw, "no_such_computer") {
 		t.Fatalf("a computer at A: %d %s", code, raw)
 	}
 	// A person's shell at A's host, from B's page: opened there, drawn and typed into here. An

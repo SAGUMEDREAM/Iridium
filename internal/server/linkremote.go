@@ -371,23 +371,27 @@ func (s *Server) readsShared(c caller, app string) error {
 		if app != "" && app == s.callerApp(ir) {
 			return nil
 		}
-		if local, ok := s.boundLocalCaller(c); ok {
-			return s.readsShared(local, app)
+		if peer, ok := s.resolvePeerCaller(c); ok {
+			if peer.Web() {
+				return s.readsShared(peer, app)
+			}
+			if a, known := s.receivedGrant(peer, app); known && (a.All || len(a.Guilds) > 0) {
+				return nil
+			}
 		}
 		return s.thirdHopErr(app, s.effectiveHops(c))
 	}
 	if s.isLinkCaller(c) || s.viaLink(c) {
-		if id, ok := s.turnIdentity(c); ok && id.Node && id.App != "" && id.Login != "" && !c.Limited {
-			if b, bound := s.boundOf(ident.PersonOf(id.App, id.Login)); bound {
-				_, here, _ := ident.Login(b.Here)
-				local := caller{Identity: s.webWho(here, ""), hops: joinHops(s.effectiveHops(c))}
-				if local.Web() {
-					return s.readsShared(local, app)
-				}
+		if peer, ok := s.resolvePeerCaller(c); ok {
+			if peer.Web() {
+				return s.readsShared(peer, app)
 			}
-			if s.linkRights(c).Bash {
+			if a, known := s.receivedGrant(peer, app); known && (a.All || len(a.Guilds) > 0) {
 				return nil
 			}
+		}
+		if !c.Limited && s.linkRights(c).Bash {
+			return nil
 		}
 		if c.session != "" && app != "" && app == c.App {
 			return nil
@@ -653,8 +657,14 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 	// An app's login (another Iridium's person, whose words here woke an agent): that login, not
 	// its app, which c.ID() is of every login of it — unless linkPerson already mapped it to a
 	// bound local login of this node.
-	if !c.Web() && !c.Host() && c.Login != "" && !strings.HasPrefix(full, s.self+"/") {
-		as.For, as.ForName = s.loginID(c.App, c.Login), s.shownName(c.App, c.Login, c.Name)
+	if !c.Web() && !c.Host() && c.Login != "" {
+		remoteWho := s.loginID(c.App, c.Login)
+		if !strings.HasPrefix(full, s.self+"/") || (full == s.personID(gate.HostID) && s.receivedExact(remoteWho, app)) {
+			as.For, as.ForName = remoteWho, s.shownName(c.App, c.Login, c.Name)
+			if full == s.personID(gate.HostID) {
+				as.Limited = false
+			}
+		}
 	}
 	if full != gate.HostID {
 		if img, v := s.gate().AvatarOf(full); len(img) > 0 {

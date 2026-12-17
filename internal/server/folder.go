@@ -213,11 +213,17 @@ func (s *Server) mayReachNode(c caller, node string) error {
 		return err
 	}
 	if ir := s.calledAt(c); ir != "" && node != s.callerApp(ir) {
-		local, ok := s.boundLocalCaller(c)
+		peer, ok := s.resolvePeerCaller(c)
 		if !ok {
 			return s.thirdHopErr(node, s.effectiveHops(c))
 		}
-		return s.readsShared(local, node)
+		if peer.Web() {
+			return s.readsShared(peer, node)
+		}
+		if a, known := s.receivedGrant(peer, node); known && (a.All || len(a.Guilds) > 0) {
+			return nil
+		}
+		return s.thirdHopErr(node, s.effectiveHops(c))
 	}
 	if c.Host() || c.Web() || s.viaLink(c) || s.isLinkCaller(c) {
 		return nil

@@ -233,11 +233,17 @@ function GiveKey({ machine, label, to }: { machine: string; label: string; to: C
 /** + 添加成员 at a roster's foot: a login ID typed, or one picked of those known, then its tier
  *  (AccessPopover), which adds it. node: the node its logins are of. */
 function AddMember({ machine, node, isLink, use, groups, known, taken }: { machine: string; node: string; isLink?: boolean; use?: boolean; groups?: Shown[]; known: Choice[]; taken: (who: string) => boolean }) {
+  const meNode = useMe().data?.node ?? "";
   const [adding, setAdding] = useState(false);
   const [input, setInput] = useState("");
   const typed = input.trim();
   const target = typed ? (typed.includes("/") ? typed : node + "/" + typed) : "";
-  const valid = !!target && target.startsWith(node + "/") && !target.endsWith("/*") && !taken(target) && isPersonLogin(node, target.slice(node.length + 1));
+  const slash = target.indexOf("/");
+  const targetNode = slash > 0 ? target.slice(0, slash) : "";
+  const targetLogin = slash > 0 ? target.slice(slash + 1) : "";
+  const allowRemote = !!isLink || (machine !== "host" && !machine.startsWith("secret:"));
+  const nodeOk = targetNode === node || (allowRemote && /^[a-z2-7]{16}$/.test(targetNode) && targetNode !== (isLink ? meNode : node));
+  const valid = !!target && nodeOk && !target.endsWith("/*") && !taken(target) && isPersonLogin(targetNode, targetLogin);
   const choices = known.filter((c) => !taken(node + "/" + c.id));
   return (
     <>
@@ -420,7 +426,7 @@ export function LinkRoster({ link, peerName, candidates }: { link: ServerLink; p
       const login = u.who.startsWith(node + "/") ? u.who.slice(node.length + 1) : u.who;
       const name = l?.name || login;
       const cap = !u.admin && !u.bash && !u.all && u.guilds?.length ? groupNames(u.guilds) || tierCaps(u, true) : tierCaps(u, true);
-      const bind = bindTo(u.who, name, l?.avatar);
+      const bind = u.who.startsWith(node + "/") ? bindTo(u.who, name, l?.avatar) : undefined;
       return { who: u.who, name, avatar: l?.avatar, login, line: line(u.who, l, cap), grant: u, editable: canEditAccess(me, u.who, u), ...(bind ? { bind } : {}) };
     });
   const following: Member[] = people

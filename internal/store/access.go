@@ -148,15 +148,23 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 					node, app, login, ok = ident.BotLogin(who)
 					approved = true
 				}
-				if !ok || node != s.Node() || owner == who {
+				if !ok || owner == who {
 					return gate.ErrNotFound
 				}
-				var exists bool
-				if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM logins WHERE app=? AND id=? AND (NOT ? OR approved_at IS NOT NULL))`, app, login, approved).Scan(&exists); err != nil {
-					return err
-				}
-				if !exists {
-					return gate.ErrNotFound
+				if node != s.Node() {
+					// Personal computers accept explicit remote <node>/<login> entries without requiring
+					// a local account binding (#295, #300); host and credentials stay local-only.
+					if machine == Host || strings.HasPrefix(machine, "secret:") || !ident.ValidNode(node) {
+						return gate.ErrNotFound
+					}
+				} else {
+					var exists bool
+					if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM logins WHERE app=? AND id=? AND (NOT ? OR approved_at IS NOT NULL))`, app, login, approved).Scan(&exists); err != nil {
+						return err
+					}
+					if !exists {
+						return gate.ErrNotFound
+					}
 				}
 			}
 		}

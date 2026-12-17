@@ -31,10 +31,33 @@ func (s *Server) linkRights(c caller) store.Access {
 }
 
 func (s *Server) linkGrant(l serverlink.Link, id gate.Identity, wildcard bool) store.Access {
-	if !l.On || !id.Node || id.App != l.App || !ident.IsPerson(id.ID()) {
+	if !l.On || !id.Node || !ident.IsPerson(id.ID()) {
 		return store.Access{}
 	}
-	return s.boundLink(l, id.ID(), s.linkRow(l, id.ID(), wildcard))
+	if id.App == l.App {
+		return s.boundLink(l, id.ID(), s.linkRow(l, id.ID(), wildcard))
+	}
+	// Forwarded 3-node caller: exact <originNode>/<login> row on this Link only (no wildcard, no binding).
+	if ident.ValidNode(id.App) && id.App != s.self {
+		return s.linkRow(l, id.ID(), false)
+	}
+	return store.Access{}
+}
+
+// receivedExact reports whether peer app's cached active Link roster explicitly lists who.
+func (s *Server) receivedExact(who, app string) bool {
+	if who == "" || app == "" {
+		return false
+	}
+	v, ok := s.receivedAccess.Load(app)
+	if !ok {
+		return false
+	}
+	a := v.(api.LinkAccess)
+	if !a.On {
+		return false
+	}
+	return slices.ContainsFunc(a.Users, func(u api.MachineMember) bool { return u.Who == who })
 }
 
 // The receiving node may hide entries but the provider still checks each request.
@@ -53,7 +76,7 @@ func (s *Server) receivedGrant(c caller, app string) (store.Access, bool) {
 		if u.Who == c.ID() {
 			return g, true
 		}
-		if u.Who == ident.People(s.self) && s.hasAll(c) {
+		if u.Who == ident.People(s.self) && (c.Web() || c.Host()) && s.hasAll(c) {
 			wildcard = g
 		}
 	}
@@ -224,7 +247,7 @@ func (p linkPeer) CheckCall(m sessions.Msg) (sessions.Peer, error) {
 			p.callerAdmin = a.Users[l.App+"/*"].Admin || a.Users[l.App+"/*"].Bash
 			return p, nil
 		}
-	} else if node, login, ok := ident.Login(m.Who); ok && node == l.App {
+	} else if node, login, ok := ident.Login(m.Who); ok && (node == l.App || (ident.ValidNode(node) && node != p.s.self)) {
 		id := gate.Identity{Node: true, App: node, Login: login, Self: p.s.self, Limited: m.Limited}
 		if grant := p.s.linkGrant(l, id, !m.Limited); grant.All {
 			p.callerAdmin = grant.Admin || grant.Bash
