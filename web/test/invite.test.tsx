@@ -9,10 +9,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { AgentChoices } from "../src/api/types.gen";
 import { Dialog } from "@base-ui/react/dialog";
+import { Menu } from "@base-ui/react/menu";
 import { FileBrowserHandle } from "../src/filebrowser-trigger";
 import type { BrowseAt } from "../src/places";
 import { clearInviteDirs } from "../src/chat/channel/adding";
 import { AgentLocationRow, kindShape, useAdd } from "../src/chat/channel/invite";
+import { DraftModels } from "../src/chat/channel/pick";
+import { notePickedModel, rememberedModel } from "../src/chat/choices";
 import { setCarried } from "../src/store";
 import type { Machine } from "../src/machines";
 
@@ -172,5 +175,43 @@ describe("AgentLocationRow and cwd override", () => {
     expect(sent).toHaveBeenCalledTimes(1);
     expect(sent.mock.calls[0]![1]).toMatchObject({ agent: "claude", cwd: "host@Kumo-2:/srv/work" });
     clearInviteDirs();
+  });
+});
+
+describe("DraftModels preferred remembered model", () => {
+  test("places remembered model first and ticks it over catalog default", async () => {
+    const agy: AgentChoices = {
+      models: [
+        { value: "gemini-4-neon", name: "Gemini 4 Neon", efforts: ["low", "medium", "high"] },
+        { value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", default: true, efforts: ["low", "medium", "high"] },
+      ],
+      efforts: ["low", "medium", "high"],
+    };
+    queryClient.setQueryData(["agent-choices", "agy", ""], agy);
+    notePickedModel("agy", {}, "gemini-4-neon", agy);
+    const preferred = rememberedModel("agy", {});
+    const picked: string[] = [];
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Menu.Root open>
+            <Menu.Portal>
+              <Menu.Positioner>
+                <Menu.Popup>
+                  <DraftModels agent="agy" at={{}} model="" preferred={preferred} effort="" attach="" set={(d) => d.model !== undefined && picked.push(d.model)} />
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        </QueryClientProvider>,
+      ),
+    );
+    const items = [...document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+    expect(items[0]?.textContent).toContain("Gemini 4 Neon");
+    expect(items[0]?.getAttribute("aria-checked")).toBe("true");
+    expect(items[1]?.textContent).toContain("Gemini 4 Hydrogen");
+    expect(items[1]?.getAttribute("aria-checked")).toBe("false");
+    await act(async () => items[1]!.click());
+    expect(picked).toEqual(["gemini-4-hydrogen"]);
   });
 });

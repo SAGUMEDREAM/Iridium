@@ -5,7 +5,7 @@
 // and the server answers with what it kept.
 import { type Query, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "../api/query";
-import type { ReactElement } from "react";
+import { useSyncExternalStore, type ReactElement } from "react";
 import { api, catalogScope } from "../api/client";
 import type { Agent, AgentChoices, Model } from "../api/types.gen";
 import { agentName } from "../ui";
@@ -24,6 +24,41 @@ const keyOf = (agent: Agent, at: At) => `ir:choices2:${askOf(agent, at)}::${cata
 /** model's entry among asked's models: by its value, else the id it resolves to; "": the one a
  *  new one given none runs (draftDefault). */
 const entryOf = (asked: AgentChoices, model: string) => (model ? (asked.models.find((x) => x.value === model) ?? asked.models.find((x) => x.resolved === model)) : draftDefault(asked).def);
+
+// A deliberate model pick per agent kind (and remote node/login when linked), kept across visits
+// so picking e.g. Gemini 4 Neon sticks on the next invite instead of reverting to a catalog default.
+const modelKey = (agent: Agent, at: At = HERE) => `ir:model:${askOf(agent, at)}${at.node ? `::${at.node}/${at.login ?? ""}` : ""}`;
+const modelListeners = new Set<() => void>();
+const subscribeModel = (fn: () => void) => (modelListeners.add(fn), () => void modelListeners.delete(fn));
+
+export function rememberedModel(agent: Agent, at: At = HERE): string {
+  try {
+    const v = localStorage.getItem(modelKey(agent, at)) || "";
+    return knownModel(v) ? v : "";
+  } catch {
+    return "";
+  }
+}
+
+export function useRememberedModel(agent: Agent, at: At = HERE): string {
+  return useSyncExternalStore(
+    subscribeModel,
+    () => rememberedModel(agent, at),
+    () => "",
+  );
+}
+
+export function notePickedModel(agent: Agent, at: At, model: string, source?: AgentChoices) {
+  const entry = model && source ? (source.models.find((x) => x.value === model) ?? source.models.find((x) => x.resolved === model)) : undefined;
+  const id = entry?.value || model;
+  try {
+    if (knownModel(id)) localStorage.setItem(modelKey(agent, at), id);
+    else localStorage.removeItem(modelKey(agent, at));
+  } catch {
+    // Ignore storage quota / private-mode failures.
+  }
+  for (const fn of modelListeners) fn();
+}
 
 // A deliberate pick follows the resolved model across cards, roles and nodes.
 // The agent's reported running level and the role's defaults never write here.
@@ -143,22 +178,24 @@ export function intendChoices(qc: QueryClient, kinds: Agent[], at: At) {
     })();
 }
 
-/** Send the model shown on the invite. A catalog default can differ from the local
- *  configuration the agent uses when no model is supplied. */
-export function draftDefault(asked?: AgentChoices): { def?: Model; send: string } {
-  const def = asked?.models.find((m) => m.default) ?? (asked?.ran ? asked.models.find((m) => m.value === asked.ran) : undefined);
+/** Send the model shown on the invite. Prefers a model deliberately picked for this kind (when
+ *  present in the catalog), else the catalog default, else the model last run. */
+export function draftDefault(asked?: AgentChoices, picked?: string): { def?: Model; send: string } {
+  const own = picked && asked ? (asked.models.find((m) => m.value === picked) ?? asked.models.find((m) => m.resolved === picked)) : undefined;
+  const def = own ?? asked?.models.find((m) => m.default) ?? (asked?.ran ? asked.models.find((m) => m.value === asked.ran) : undefined);
   return { def, send: def && knownModel(def.value) ? def.value : "" };
 }
 
 /** A kind by its name and the model a new one of it will run ("Claude · Opus 5.5"); the name
  *  alone while that is not known. */
-export const draftName = (agent: Agent, asked?: AgentChoices) => {
-  const { def } = draftDefault(asked);
+export const draftName = (agent: Agent, asked?: AgentChoices, at: At = HERE) => {
+  const { def } = draftDefault(asked, rememberedModel(agent, at));
   return def ? `${agentName(agent)} · ${def.name}` : agentName(agent);
 };
 
 /** A kind's draftName at at, its choices asked for, given to what it draws (one of a list: each
  *  asks for its own). */
 export function DraftNamed({ agent, at, children }: { agent: Agent; at: At; children: (name: string) => ReactElement }) {
-  return children(draftName(agent, useQuery(choicesQ(agent, at)).data));
+  useRememberedModel(agent, at);
+  return children(draftName(agent, useQuery(choicesQ(agent, at)).data, at));
 }

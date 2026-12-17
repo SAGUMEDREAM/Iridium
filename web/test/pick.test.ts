@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { api } from "../src/api/client";
 import { QueryClient } from "@tanstack/react-query";
 import type { AgentChoices } from "../src/api/types.gen";
-import { draftEffort, draftName, notePicked, pickedEffort } from "../src/chat/choices";
+import { draftEffort, draftName, notePicked, notePickedModel, pickedEffort, rememberedModel } from "../src/chat/choices";
 import { choicesQ, defaultFirst, draftDefault } from "../src/chat/channel/pick";
 
 afterEach(() => (localStorage.clear(), vi.restoreAllMocks()));
@@ -54,6 +54,28 @@ describe("a new agent's model", () => {
     // The kind's row: its name and that model; not known, the name alone.
     expect(draftName("pi", { models: plain, efforts: [], ran: "b/y" })).toBe("pi · Y");
     expect(draftName("pi", undefined)).toBe("pi");
+  });
+  test("a deliberately picked model overrides catalog default and stays scoped per agent/node", () => {
+    const agy = {
+      models: [
+        { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+        { value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", default: true },
+      ],
+      efforts: ["low", "medium", "high"],
+    };
+    expect(draftName("agy", agy)).toBe("Antigravity · Gemini 4 Hydrogen");
+    notePickedModel("agy", {}, "gemini-4-neon", agy);
+    expect(rememberedModel("agy")).toBe("gemini-4-neon");
+    expect(draftDefault(agy, rememberedModel("agy"))).toEqual({ def: agy.models[0], send: "gemini-4-neon" });
+    expect(draftName("agy", agy)).toBe("Antigravity · Gemini 4 Neon");
+    // Remote node pick is kept apart from local.
+    expect(rememberedModel("agy", { node: "ir1", login: "agy" })).toBe("");
+    // Removed model falls back cleanly to catalog default.
+    const trimmed = { models: [agy.models[1]!], efforts: ["low", "medium", "high"] };
+    expect(draftName("agy", trimmed)).toBe("Antigravity · Gemini 4 Hydrogen");
+    // Picking default again switches remembered choice back.
+    notePickedModel("agy", {}, "gemini-4-hydrogen", agy);
+    expect(draftName("agy", agy)).toBe("Antigravity · Gemini 4 Hydrogen");
   });
 });
 

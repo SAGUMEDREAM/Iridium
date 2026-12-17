@@ -103,6 +103,7 @@ export const zh = {
   "group.add": "群组",
   "group.new": "新建群组",
   "channel.new": "新建频道",
+  "group.search": "搜索群组",
   "channel.infoOf": "{name} 频道信息",
   "group.edit": "编辑群组",
   "group.name": "群组名称",

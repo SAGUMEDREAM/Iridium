@@ -1,7 +1,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftRight, Check, ChevronLeft, ChevronRight } from "lucide-react";
-import { useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { ArrowLeftRight, Check, ChevronDown, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { api } from "./api/client";
 import type { Color, Login, MachineGrant, Me, Session, Workspace } from "./api/types.gen";
 import { Face } from "./chat/channel/face";
@@ -656,9 +656,49 @@ export function GroupPicker({ picked, set, options }: { options?: Shown[]; picke
   return <GrantPicker label={t("guest.folders")} none={t("guest.noFolders")} options={folderGrants(options ?? groups, list, { guilds: [...picked], channels: [] })} picked={picked.map((g) => `g:${g}`)} set={(ids) => set(givenOf(ids).guilds)} />;
 }
 
+/** Count children overflowing a single-row flex container's right edge without layout thrash. */
+function useOverflowCount(ref: RefObject<HTMLDivElement | null>, count: number): number {
+  const [hidden, setHidden] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let raf = 0;
+    const measure = () => {
+      raf = 0;
+      const right = el.getBoundingClientRect().right;
+      if (right <= 0) {
+        setHidden((p) => (p === 0 ? p : 0));
+        return;
+      }
+      let n = 0;
+      for (const child of el.children) {
+        if (child.getBoundingClientRect().right > right - 2) n++;
+      }
+      setHidden((p) => (p === n ? p : n));
+    };
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(measure);
+    };
+    schedule();
+    if (typeof ResizeObserver === "undefined") {
+      return () => {
+        if (raf) cancelAnimationFrame(raf);
+      };
+    }
+    const ro = new ResizeObserver(schedule);
+    ro.observe(el);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, [ref, count]);
+  return hidden;
+}
+
 /** A chip of a group (its face, its name): picked, white and lifted (g-picked); else only fainter
- *  (as Pills). No onClick: read-only, drawn picked. kind="action" renders a plain action button
- *  (e.g. picking a group to create a channel) rather than a checkbox. */
+ *  (as Pills). Constant font-medium keeps chip widths stable when toggled so sibling chips never
+ *  jitter horizontally. No onClick: read-only, drawn picked. kind="action" renders a plain action
+ *  button rather than a checkbox. */
 export function GroupChip({
   face,
   name,
@@ -676,7 +716,7 @@ export function GroupChip({
   kind?: "toggle" | "action";
   className?: string;
 }) {
-  const look = cn("flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs whitespace-nowrap transition-colors duration-(--dur-2)", on ? "g-picked font-medium text-ink" : "g-tag text-ink-3", className);
+  const look = cn("flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap transition-[color,background-color,box-shadow] duration-(--dur-2)", on ? "g-picked text-ink" : "g-tag text-ink-3", className);
   if (!onClick)
     return (
       <span className={look}>
@@ -699,8 +739,11 @@ export function GroupChip({
   );
 }
 
-/** The folder groups a Link shares, flat (no second page): 全部 first (every
- *  group, those made later too), then each group as the sidebar draws it, picked by pressing. */
+const LINK_ROW_PX = 34;
+const LINK_MAX_PX = 360;
+
+/** The folder groups a Link shares: single ordered row of chips (no wrap, no scrollbar) with a
+ *  right-side "More" trigger opening a vertical searchable checklist with a stable frame height. */
 export function LinkGroupPicker({
   all,
   picked,
@@ -718,21 +761,245 @@ export function LinkGroupPicker({
 }) {
   const list = useList() ?? [];
   const groups = useShownGroups();
-  const options = folderGrants(groups, list, { guilds: [...picked], channels: [] });
+  const options = useMemo(() => folderGrants(groups, list, { guilds: [...picked], channels: [] }), [groups, list, picked]);
+  const visible = useMemo(() => options.filter((o) => !all || !o.gone), [options, all]);
+  const indexed = useMemo(() => visible.map((o) => ({ o, hay: o.name.toLowerCase() })), [visible]);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const moreKey = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const deferred = useDeferredValue(query);
+  const hidden = useOverflowCount(trackRef, visible.length + 1);
+
   const ids = (o: Grant) => Number(o.id.slice(2));
   const flip = (id: number) => onChange?.({ all: false, groups: picked.includes(id) ? picked.filter((g) => g !== id) : [...picked, id] });
+  const toggleAll = () => onChange?.({ all: !all, groups: all ? [...picked] : [] });
+
+  const needle = deferred.trim().toLowerCase();
+  const shown = useMemo(() => (needle ? indexed.filter((x) => x.hay.includes(needle)).map((x) => x.o) : visible), [indexed, visible, needle]);
+  // Lock vertical list height to total rows so typing in search never resizes or jumps the popover.
+  const fixedPx = Math.min(Math.max((visible.length + 1) * LINK_ROW_PX + 14, 84), LINK_MAX_PX);
+
   return (
-    <div role="group" aria-label={t("link.groups")} className="flex flex-wrap gap-1 px-2.5 py-1">
-      <GroupChip name={t("link.groupsAll")} on={all} {...(onChange ? { onClick: () => onChange({ all: !all, groups: all ? [...picked] : [] }) } : {})} />
-      {options
-        .filter((o) => !all || !o.gone)
-        .map((o) => (
+    <div className="flex min-w-0 items-center gap-1.5 px-2.5 py-1">
+      <div
+        ref={trackRef}
+        role="group"
+        aria-label={t("link.groups")}
+        className={cn(
+          "no-bar flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-hidden py-0.5",
+          hidden > 0 && "[mask-image:linear-gradient(to_right,#000_calc(100%-24px),transparent)]",
+        )}
+      >
+        <GroupChip name={t("link.groupsAll")} on={all} {...(onChange ? { onClick: toggleAll } : {})} />
+        {visible.map((o) =>
           all ? (
             <GroupChip key={o.id} face={o.face} name={o.name} on={!declined.includes(ids(o))} disabled={!declined.includes(ids(o))} {...(onTake && declined.includes(ids(o)) ? { onClick: () => onTake(declined.filter((g) => g !== ids(o))) } : {})} />
           ) : (
             <GroupChip key={o.id} face={o.face} name={o.name} on={picked.includes(ids(o))} {...(onChange ? { onClick: () => flip(ids(o)) } : {})} />
-          )
+          ),
+        )}
+      </div>
+      {visible.length > 0 && (
+        <Popover.Root open={open} onOpenChange={(o) => (setOpen(o), !o && setQuery(""))}>
+          <Popover.Trigger
+            render={
+              <button
+                ref={moreKey}
+                type="button"
+                data-link-groups-more=""
+                aria-label={t("top.more")}
+                className="g-press g-tag group flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-ink-2 whitespace-nowrap transition-[color,background-color,box-shadow] duration-(--dur-2) hover:text-ink data-popup-open:g-picked data-popup-open:text-ink"
+              >
+                <span>{t("top.more")}</span>
+                {hidden > 0 && <span className="text-[11px] font-normal text-ink-3 tabular-nums">+{hidden}</span>}
+                <ChevronDown size={12} aria-hidden className="shrink-0 text-ink-3 transition-transform duration-(--dur-2) group-data-popup-open:rotate-180" />
+              </button>
+            }
+          />
+          <PopSurface anchor={moreKey.current} align="end" side="bottom" className="w-[min(calc(300px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
+            <div className="face-c flex flex-col">
+              <label className="g-field mx-2 mt-2 mb-1.5 flex h-8 min-w-0 shrink-0 items-center gap-2 rounded-md px-2.5 text-ink-3 pointer-coarse:h-10">
+                <Search size={14} aria-hidden className="shrink-0" />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={t("group.search")}
+                  aria-label={t("group.search")}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  className="no-ring min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-3"
+                />
+                {query && (
+                  <button type="button" onClick={() => setQuery("")} aria-label={t("nav.close")} className="grid size-5 shrink-0 place-items-center rounded-sm text-ink-3 hover:text-ink">
+                    <X size={13} aria-hidden />
+                  </button>
+                )}
+              </label>
+              <div
+                data-link-groups-pop=""
+                role="group"
+                aria-label={t("link.groups")}
+                style={{ "--list-h": `${fixedPx}px` } as CSSProperties}
+                className="no-bar flex h-[min(calc(var(--list-h)*var(--s)),calc(var(--available-height,520px)-56px))] min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain px-1.5 pb-1.5"
+              >
+                {!needle && (
+                  <>
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={all}
+                      disabled={!onChange}
+                      onClick={toggleAll}
+                      className={cn(MENU_ITEM, "h-8.5 w-full min-w-0 text-left text-sm hover:g-picked-in focus-visible:g-picked-in disabled:opacity-60 pointer-coarse:h-10")}
+                    >
+                      <span className="min-w-0 flex-1 truncate font-medium">{t("link.groupsAll")}</span>
+                      {check(all)}
+                    </button>
+                    <div className="mx-2 my-1 shrink-0 border-t border-edge" />
+                  </>
+                )}
+                {shown.length ? (
+                  shown.map((o) => {
+                    const id = ids(o);
+                    const isDeclined = declined.includes(id);
+                    const on = all ? !isDeclined : picked.includes(id);
+                    const canClick = all ? !!(onTake && isDeclined) : !!onChange;
+                    const act = () => (all ? onTake?.(declined.filter((g) => g !== id)) : flip(id));
+                    return (
+                      <button
+                        key={o.id}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={on}
+                        disabled={!canClick}
+                        onClick={act}
+                        className={cn(MENU_ITEM, "h-8.5 w-full min-w-0 text-left text-sm hover:g-picked-in focus-visible:g-picked-in disabled:opacity-60 pointer-coarse:h-10")}
+                      >
+                        {o.face}
+                        <span className={cn("min-w-0 flex-1 truncate", o.gone && "text-ink-3")}>{o.name}</span>
+                        {check(on)}
+                      </button>
+                    );
+                  })
+                ) : (
+                  <div className="flex h-20 items-center justify-center text-sm text-ink-3">{t("managed.noMatch")}</div>
+                )}
+              </div>
+            </div>
+          </PopSurface>
+        </Popover.Root>
+      )}
+    </div>
+  );
+}
+
+/** Read-only single-row strip of received Link groups with right-side "More" vertical search view. */
+export function LinkGroupStrip({
+  all,
+  folders = [],
+}: {
+  all?: boolean;
+  folders?: readonly { id: number; name: string; avatar?: string; color?: Color }[];
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const moreKey = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const deferred = useDeferredValue(query);
+  const hidden = useOverflowCount(trackRef, all ? 1 : folders.length);
+  const indexed = useMemo(() => folders.map((g) => ({ g, hay: g.name.toLowerCase() })), [folders]);
+  const needle = deferred.trim().toLowerCase();
+  const shown = useMemo(() => (needle ? indexed.filter((x) => x.hay.includes(needle)).map((x) => x.g) : folders), [indexed, folders, needle]);
+
+  if (all) {
+    return (
+      <div className="flex items-center gap-1 px-2.5 py-1">
+        <GroupChip name={t("link.groupsAll")} on />
+      </div>
+    );
+  }
+  if (!folders.length) {
+    return (
+      <div className="flex items-center gap-1 px-2.5 py-1">
+        <span className="flex h-7 items-center text-xs text-ink-3">{t("link.groupsNone")}</span>
+      </div>
+    );
+  }
+
+  const fixedPx = Math.min(Math.max(folders.length * LINK_ROW_PX + 8, 84), LINK_MAX_PX);
+
+  return (
+    <div className="flex min-w-0 items-center gap-1.5 px-2.5 py-1">
+      <div
+        ref={trackRef}
+        className={cn(
+          "no-bar flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-hidden py-0.5",
+          hidden > 0 && "[mask-image:linear-gradient(to_right,#000_calc(100%-24px),transparent)]",
+        )}
+      >
+        {folders.map((g) => (
+          <GroupChip key={g.id} face={<GroupMark w={{ name: g.name, ...(g.avatar ? { avatar: g.avatar } : {}), ...(g.color ? { color: g.color } : {}) }} />} name={g.name} on />
         ))}
+      </div>
+      {(hidden > 0 || folders.length > 3) && (
+        <Popover.Root open={open} onOpenChange={(o) => (setOpen(o), !o && setQuery(""))}>
+          <Popover.Trigger
+            render={
+              <button
+                ref={moreKey}
+                type="button"
+                aria-label={t("top.more")}
+                className="g-press g-tag group flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-ink-2 whitespace-nowrap transition-[color,background-color,box-shadow] duration-(--dur-2) hover:text-ink data-popup-open:g-picked data-popup-open:text-ink"
+              >
+                <span>{t("top.more")}</span>
+                {hidden > 0 && <span className="text-[11px] font-normal text-ink-3 tabular-nums">+{hidden}</span>}
+                <ChevronDown size={12} aria-hidden className="shrink-0 text-ink-3 transition-transform duration-(--dur-2) group-data-popup-open:rotate-180" />
+              </button>
+            }
+          />
+          <PopSurface anchor={moreKey.current} align="end" side="bottom" className="w-[min(calc(300px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
+            <div className="face-c flex flex-col">
+              <label className="g-field mx-2 mt-2 mb-1.5 flex h-8 min-w-0 shrink-0 items-center gap-2 rounded-md px-2.5 text-ink-3 pointer-coarse:h-10">
+                <Search size={14} aria-hidden className="shrink-0" />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={t("group.search")}
+                  aria-label={t("group.search")}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  className="no-ring min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-3"
+                />
+                {query && (
+                  <button type="button" onClick={() => setQuery("")} aria-label={t("nav.close")} className="grid size-5 shrink-0 place-items-center rounded-sm text-ink-3 hover:text-ink">
+                    <X size={13} aria-hidden />
+                  </button>
+                )}
+              </label>
+              <div
+                style={{ "--list-h": `${fixedPx}px` } as CSSProperties}
+                className="no-bar flex h-[min(calc(var(--list-h)*var(--s)),calc(var(--available-height,520px)-56px))] min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain px-1.5 pb-1.5"
+              >
+                {shown.length ? (
+                  shown.map((g) => (
+                    <div key={g.id} className="flex h-8.5 min-w-0 shrink-0 items-center gap-2.5 rounded-md px-2.5 text-sm text-ink pointer-coarse:h-10">
+                      <GroupMark w={{ name: g.name, ...(g.avatar ? { avatar: g.avatar } : {}), ...(g.color ? { color: g.color } : {}) }} />
+                      <span className="min-w-0 flex-1 truncate">{g.name}</span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="flex h-20 items-center justify-center text-sm text-ink-3">{t("managed.noMatch")}</div>
+                )}
+              </div>
+            </div>
+          </PopSurface>
+        </Popover.Root>
+      )}
     </div>
   );
 }

@@ -34,7 +34,7 @@ import { availableAgents, farKind, sharedKinds } from "../../agentkinds";
 import { useMembers } from "./gate";
 import { memberError } from "./key";
 import { Deeper, POPUP, usePages } from "./pages";
-import { choicesQ, draftDefault, draftEffort, draftName, HERE, pickedEffort, intendChoices, type At } from "../choices";
+import { choicesQ, draftDefault, draftEffort, draftName, HERE, notePickedModel, pickedEffort, intendChoices, useRememberedModel, type At } from "../choices";
 import { ahead } from "../../prefetch";
 import { PagedRow } from "../../pagedrow";
 import { CARD_POP, ProfileCard } from "./profilecard";
@@ -468,15 +468,18 @@ export function Kind({ id, k, m, far, i, off, busy, add, generics = [], held: gH
   // The generic card put on it (GenericChips), sent as its role.
   const [g, setG] = useState<Role>();
   const putG = (x: Role) => setG((cur) => (cur?.id === x.id ? undefined : x));
+  const remember = !far || !!farKind(far.login);
+  const pickedModel = useRememberedModel(k, at);
+  const preferred = remember ? pickedModel : "";
   // Pressed while its models were being asked for: they open as they come (or, none, it is added).
   const [wanted, setWanted] = useState(false);
-  const { send } = draftDefault(asked);
+  const { send } = draftDefault(asked, preferred);
   // The level set in its menu, else the one last picked for the model (each model its own).
   const level = (model: string) => p.effort ?? pickedEffort(asked, model);
   const effort = level(p.model || send);
   // Its name: a kind's, or a role another Iridium shares; with the model a press of it uses.
   const base = far && !farKind(far.login) ? far.login.name : agentName(k);
-  const named = far && !farKind(far.login) ? (draftDefault(asked).def ? `${base} · ${draftDefault(asked).def!.name}` : base) : draftName(k, asked);
+  const named = far && !farKind(far.login) ? (draftDefault(asked).def ? `${base} · ${draftDefault(asked).def!.name}` : base) : draftName(k, asked, at);
   const put = (model: string, eff: string, preset?: string, attach?: string, gen = g) =>
     far
       ? void far.add(far.app.id, far.login.id, gen?.agentName || gen?.name || base, model, eff, preset, attach, undefined, undefined, gen)
@@ -499,6 +502,7 @@ export function Kind({ id, k, m, far, i, off, busy, add, generics = [], held: gH
   const cls = cn(ITEM, "data-disabled:opacity-40");
   const pick = (x: Draft) => {
     if (x.model !== undefined) {
+      if (remember) notePickedModel(k, at, x.model, asked);
       put(x.model, draftEffort(asked, x.model, x.effort ?? level(x.model)), p.preset, p.attach);
       return;
     }
@@ -513,7 +517,21 @@ export function Kind({ id, k, m, far, i, off, busy, add, generics = [], held: gH
     return (
       <Deeper row={row} title={base} i={i} popup="" disabled={off} opened={wanted && shape === "models"} wait={shape === "asking" ? () => setWanted(true) : undefined}>
         <Points fig={of} />
-        <KindPage k={k} at={at} add={(model, eff, preset, attach, gen) => (put(model || send, draftEffort(asked, model || send, eff), preset, attach, gen), pages.pop())} off={off} generics={generics} held={gHeld} wake={wake} setWake={setWake} />
+        <KindPage
+          k={k}
+          at={at}
+          preferred={preferred}
+          add={(model, eff, preset, attach, gen, picked) => {
+            if (picked && remember) notePickedModel(k, at, model, asked);
+            put(model || send, draftEffort(asked, model || send, eff), preset, attach, gen);
+            pages.pop();
+          }}
+          off={off}
+          generics={generics}
+          held={gHeld}
+          wake={wake}
+          setWake={setWake}
+        />
       </Deeper>
     );
   if (shape === "plain")
@@ -536,7 +554,7 @@ export function Kind({ id, k, m, far, i, off, busy, add, generics = [], held: gH
       <MenuPortal>
         <Menu.Positioner className="z-50" sideOffset={4} collisionPadding={8}>
           <Menu.Popup className={cn(POPUP, "flex max-h-[min(calc(560px*var(--s)),var(--available-height))] w-[min(calc(300px*var(--s)),calc(100vw-16px))] flex-col p-1.5")}>
-            <DraftModels agent={k} at={at} model={p.model} effort={effort} preset={p.preset} attach={p.attach ?? ""} set={pick} />
+            <DraftModels agent={k} at={at} model={p.model} preferred={preferred} effort={effort} preset={p.preset} attach={p.attach ?? ""} set={pick} />
             <GenericRow generics={generics} on={g?.id} held={gHeld} put={putG} />
             <AddFoot add={plain} off={off} wake={wake} setWake={setWake} />
           </Menu.Popup>
@@ -556,22 +574,23 @@ export function kindShape(asked: AgentChoices | undefined, fetching: boolean): "
 
 /** A kind's models as the panel's page (the phone's layout: no menu beside the row): one picked
  *  adds it with that one (add), the effort set first. */
-function KindPage({ k, at, add, off, generics = [], held = () => false, wake, setWake }: { k: Agent; at: At; add: (model: string, effort: string, preset?: string, attach?: string, generic?: Role) => void; off: boolean } & Generics & Waking) {
+function KindPage({ k, at, preferred = "", add, off, generics = [], held = () => false, wake, setWake }: { k: Agent; at: At; preferred?: string; add: (model: string, effort: string, preset?: string, attach?: string, generic?: Role, picked?: boolean) => void; off: boolean } & Generics & Waking) {
   const asked = useQuery(choicesQ(k, at)).data;
   const [p, setP] = useState<{ model: string } & Draft>({ model: "" });
   const [g, setG] = useState<Role>();
+  const { send } = draftDefault(asked, preferred);
   const level = (model: string) => p.effort ?? pickedEffort(asked, model);
-  const effort = level(p.model);
+  const effort = level(p.model || send);
   const pick = (x: Draft) => {
     if (x.model !== undefined) {
-      add(x.model, x.effort ?? level(x.model), p.preset, p.attach, g);
+      add(x.model, x.effort ?? level(x.model), p.preset, p.attach, g, true);
       return;
     }
     setP({ ...p, ...x });
   };
   return (
     <>
-      <DraftModels agent={k} at={at} model={p.model} effort={effort} preset={p.preset} attach={p.attach ?? ""} set={pick} />
+      <DraftModels agent={k} at={at} model={p.model} preferred={preferred} effort={effort} preset={p.preset} attach={p.attach ?? ""} set={pick} />
       <GenericRow generics={generics} on={g?.id} held={held} put={(x) => setG((cur) => (cur?.id === x.id ? undefined : x))} />
       <AddFoot add={() => add(p.model, effort, p.preset, p.attach, g)} off={off} wake={wake} setWake={setWake} />
     </>

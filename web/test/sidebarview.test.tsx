@@ -270,6 +270,24 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     await act(async () => newChItem.click());
     const pop = document.body.querySelector<HTMLElement>("[data-new-channel-pop]")!;
     expect(pop).not.toBeNull();
+    expect(pop.className).toContain("no-bar");
+    const lockedHeight = pop.style.getPropertyValue("--list-h");
+    expect(lockedHeight).toMatch(/^\d+px$/);
+    // Searching filters rows while keeping the list container's height locked (no frame jitter).
+    const search = document.body.querySelector<HTMLInputElement>(`input[aria-label="${t("group.search")}"]`)!;
+    expect(search).not.toBeNull();
+    const setVal = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      setVal.call(search, "zzz-no-match");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(pop.textContent).toContain(t("managed.noMatch"));
+    expect(pop.style.getPropertyValue("--list-h")).toBe(lockedHeight);
+    await act(async () => {
+      setVal.call(search, "alp");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(pop.style.getPropertyValue("--list-h")).toBe(lockedHeight);
     const alphaBtn = [...pop.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Alpha"))!;
     await act(async () => alphaBtn.click());
     expect(createSpy).toHaveBeenCalledTimes(1);

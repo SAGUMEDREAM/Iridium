@@ -32,12 +32,14 @@ export type Draft = { model?: string; effort?: string; preset?: string; attach?:
  *  go); at the effort track's right the key it may start with (Claude's UltraCode, OMD's Ultra), as
  *  a session's: a press the next of its modes (attach). set may say whether a change was taken
  *  (a role's page saves each, roleboard.tsx): a level not taken, the slider goes back. */
-export function useDraft({ agent, at, model, effort, preset, attach, set }: { agent: Agent; at: At; model: string; effort: string; preset?: string; attach: string; set: (p: Draft) => void | Promise<boolean> }) {
+export function useDraft({ agent, at, model, effort, preset, attach, set, preferred }: { agent: Agent; at: At; model: string; effort: string; preset?: string; attach: string; set: (p: Draft) => void | Promise<boolean>; preferred?: string }) {
   const lang = useLang();
   const qc = useQueryClient();
   const asked = useQuery(choicesQ(agent, at)).data;
   const known = asked?.models.length ? asked.models : undefined;
-  const v = modelView({ agent, models: known, efforts: asked?.efforts, pick: model, model, effort, ran: asked?.ran });
+  const effective = model || preferred || "";
+  const v = modelView({ agent, models: known, efforts: asked?.efforts, pick: effective, model: effective, effort, ran: asked?.ran });
+  const lead = (preferred ? v.models.find((m) => m.value === preferred || m.resolved === preferred) : undefined) ?? v.def;
   const presets = asked?.presets?.presets ?? [];
   const now = preset || asked?.presets?.default || presets[0]?.id || "";
   // The key's buttons pressed by their ids: a key for some presets alone, off under another.
@@ -52,7 +54,7 @@ export function useDraft({ agent, at, model, effort, preset, attach, set }: { ag
   return {
     asked,
     v,
-    models: defaultFirst(v.models, v.def),
+    models: defaultFirst(v.models, lead),
     pickModel: (x: string) => void set({ model: x === "default" ? "" : x }),
     setEffort: async (e: string) => {
       if ((await set({ effort: e })) === false) return false;
@@ -87,7 +89,7 @@ export function PresetList({ presets, now, set, page, className }: { presets: Pr
 
 /** The model menu for an agent not yet started (invite.tsx): useDraft's parts in one menu, the
  *  models, the effort at their foot, dsh's presets under it when there is more than one. */
-export function DraftModels(props: { agent: Agent; at: At; model: string; effort: string; preset?: string; attach: string; set: (p: Draft) => void }) {
+export function DraftModels(props: { agent: Agent; at: At; model: string; effort: string; preset?: string; attach: string; set: (p: Draft) => void; preferred?: string }) {
   const d = useDraft(props);
   if (!d.v.models.length) return null;
   return (

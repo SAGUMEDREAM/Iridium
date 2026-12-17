@@ -103,6 +103,7 @@ export const en: Dict = {
   "group.add": "Group",
   "group.new": "New group",
   "channel.new": "New channel",
+  "group.search": "Search groups",
   "channel.infoOf": "{name} channel info",
   "group.edit": "Edit group",
   "group.name": "Group name",

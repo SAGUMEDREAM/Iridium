@@ -81,6 +81,33 @@ describe("a Link's 共享", () => {
     expect(patch).toHaveBeenLastCalledWith("l1", { all: true, groups: [] });
   });
 
+  test("single-row track with More button opens a vertical searchable checklist with stable height", async () => {
+    const patch = vi.spyOn(api, "patchLink").mockResolvedValue({ ...LINK, all: false, groups: [2] });
+    const el = await draw(<LinkDetail l={LINK} peer={BEE} />);
+    const track = el.querySelector<HTMLElement>(`[role="group"][aria-label="${t("link.groups")}"]`)!;
+    expect(track.className).toContain("flex-nowrap");
+    expect(track.className).toContain("no-bar");
+    const moreBtn = el.querySelector<HTMLButtonElement>("[data-link-groups-more]")!;
+    expect(moreBtn).not.toBeNull();
+    await click(moreBtn);
+    const pop = document.body.querySelector<HTMLElement>("[data-link-groups-pop]")!;
+    expect(pop).not.toBeNull();
+    expect(pop.className).toContain("no-bar");
+    const lockedHeight = pop.style.getPropertyValue("--list-h");
+    expect(lockedHeight).toMatch(/^\d+px$/);
+    const search = document.body.querySelector<HTMLInputElement>(`input[aria-label="${t("group.search")}"]`)!;
+    const setVal = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      setVal.call(search, "sid");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(pop.style.getPropertyValue("--list-h")).toBe(lockedHeight);
+    const sideRow = [...pop.querySelectorAll<HTMLButtonElement>('button[role="checkbox"]')].find((b) => b.textContent?.includes("side"))!;
+    expect(sideRow).toBeTruthy();
+    await click(sideRow);
+    expect(patch).toHaveBeenLastCalledWith("l1", { all: false, groups: [2] });
+  });
+
   test("group chips show custom group avatar and folder colour tags via FolderMark", async () => {
     setCarried("guilds", {
       guilds: [

@@ -77,7 +77,7 @@ import { useConfirms, useList } from "./store";
 import { errText, nameError, toast } from "./toast";
 import { agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, IrMark, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, useSure } from "./ui";
 import { useQuery } from "./api/query";
-import { AccessFields, AccessPopover, BindPicker, type BindTo, canEditAccess, grantOfTier, GroupChip, GroupMark, LinkGroupPicker, LoginAccess, tierLabel, useShownGroups } from "./guest";
+import { AccessFields, AccessPopover, BindPicker, type BindTo, canEditAccess, grantOfTier, LinkGroupPicker, LinkGroupStrip, LoginAccess, tierLabel, useShownGroups } from "./guest";
 import { ComputerFace } from "./machines";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
@@ -2221,15 +2221,7 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
           <PartLabel label="Agent" />
           <AgentOfferRows agents={(received.offered ?? []) as Agent[]} />
           <PartLabel label={t("link.groups")} />
-          <div className="flex flex-wrap gap-1 px-2.5 py-1">
-            {received.all ? (
-              <GroupChip name={t("link.groupsAll")} on />
-            ) : received.folders?.length ? (
-              received.folders.map((g) => <GroupChip key={g.id} face={<GroupMark w={{ name: g.name, ...(g.avatar ? { avatar: g.avatar } : {}), ...(g.color ? { color: g.color } : {}) }} />} name={g.name} on />)
-            ) : (
-              <span className="flex h-7 items-center text-xs text-ink-3">{t("link.groupsNone")}</span>
-            )}
-          </div>
+          <LinkGroupStrip all={received.all} folders={received.folders} />
           <PartLabel label={t("link.localUsers")} />
           {received.users.length > 0 ? (
             received.users.map((r) => (
