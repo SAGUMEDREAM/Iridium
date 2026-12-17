@@ -11,9 +11,37 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
 )
+
+type beforeCommitKey struct{}
+
+// WithBeforeCommit attaches a check run immediately before final file commit.
+func WithBeforeCommit(ctx context.Context, fn func() error) context.Context {
+	if fn == nil {
+		return ctx
+	}
+	prev, _ := ctx.Value(beforeCommitKey{}).(func() error)
+	if prev == nil {
+		return context.WithValue(ctx, beforeCommitKey{}, fn)
+	}
+	return context.WithValue(ctx, beforeCommitKey{}, func() error {
+		if err := prev(); err != nil {
+			return err
+		}
+		return fn()
+	})
+}
+
+// BeforeCommit runs any pre-commit checks attached to ctx.
+func BeforeCommit(ctx context.Context) error {
+	if fn, _ := ctx.Value(beforeCommitKey{}).(func() error); fn != nil {
+		return fn()
+	}
+	return nil
+}
 
 // WriteResumable makes the new file to (absolute) of the size bytes src has, the guard's way:
 // written to a part beside it (.<name>.<key>.part), then linked into place, never over a file.
@@ -59,6 +87,11 @@ func (s *Service) WriteResumable(ctx context.Context, to, key string, src io.Rea
 	}
 	in := &counted{ctx: ctx, r: io.NewSectionReader(src, have, size-have), n: have, done: done}
 	if _, err := io.CopyBuffer(struct{ io.Writer }{io.MultiWriter(out, h)}, in, make([]byte, max(1, buf))); err != nil {
+		var denied *access.Denied
+		if BeforeCommit(ctx) != nil || errors.Is(err, pathsafe.ErrOutside) || errors.As(err, &denied) {
+			_ = out.Close()
+			_ = os.Remove(tmp)
+		}
 		return "", err
 	}
 	if in.n != size {
@@ -69,6 +102,11 @@ func (s *Service) WriteResumable(ctx context.Context, to, key string, src io.Rea
 	}
 	_ = out.Chmod(perm)
 	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if err := BeforeCommit(ctx); err != nil {
+		_ = out.Close()
+		_ = os.Remove(tmp)
 		return "", err
 	}
 	if p, err = s.Guarded(to, scope...); err != nil {

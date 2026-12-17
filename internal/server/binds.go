@@ -161,15 +161,21 @@ func (s *Server) linkRow(l serverlink.Link, who string, wildcard bool) store.Acc
 // Link to the other node gives the login there, as the host has it (access.ToHost: the groups the
 // Link shares, never admin or bash).
 func (s *Server) boundHost(who string, a store.Access) store.Access {
-	b, ok := s.boundOf(who)
-	if !ok || b.Here != who {
+	if who == "" {
 		return a
 	}
-	l, ok := s.linkOfWhose(b.Peer)
-	if !ok || !l.On || l.App != b.Peer {
-		return a
+	cur := api.MachineGrant(a)
+	for _, b := range s.bindRows() {
+		if b.State != store.BindBound || b.Here != who {
+			continue
+		}
+		l, ok := s.linkOfWhose(b.Peer)
+		if !ok || !l.On || l.App != b.Peer {
+			continue
+		}
+		cur = access.Higher(cur, s.linkAsHost(l, b.There))
 	}
-	return store.Access(access.Higher(api.MachineGrant(a), s.linkAsHost(l, b.There)))
+	return store.Access(cur)
 }
 
 // linkAsHost is what link l's roster gives who, as the host has it (access.ToHost).
@@ -569,22 +575,28 @@ func (s *Server) theirChannel(ch, peer string) string {
 // tellPair tells the other login of reader's pair m (at, read) of channel ch, off the caller's
 // way: what names or is read by one of the pair here, the other's mark there.
 func (s *Server) tellPair(reader, ch string, m api.PeerBind) {
-	b, ok := s.boundOf(reader)
-	if !ok || b.Here != reader {
+	if reader == "" {
 		return
 	}
-	if m.Channel = s.theirChannel(ch, b.Peer); m.Channel == "" {
-		return
-	}
-	_, m.From, _ = ident.Login(b.Here)
-	_, m.To, _ = ident.Login(b.There)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		if err := s.tellPeer(ctx, caller{}, b.Peer, m); err != nil && !errors.Is(err, errBindOffline) {
-			s.logf("server: %s of %s on %s: %v", m.Op, b.There, ch, err)
+	for _, b := range s.bindRows() {
+		if b.State != store.BindBound || b.Here != reader {
+			continue
 		}
-	}()
+		msg := m
+		if msg.Channel = s.theirChannel(ch, b.Peer); msg.Channel == "" {
+			continue
+		}
+		_, msg.From, _ = ident.Login(b.Here)
+		_, msg.To, _ = ident.Login(b.There)
+		peer, there := b.Peer, b.There
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			if err := s.tellPeer(ctx, caller{}, peer, msg); err != nil && !errors.Is(err, errBindOffline) {
+				s.logf("server: %s of %s on %s: %v", msg.Op, there, ch, err)
+			}
+		}()
+	}
 }
 
 // placesChanged: computer id here connected, went or said itself anew (WatchMachines): each pair
@@ -617,28 +629,37 @@ func (s *Server) placesChanged(id string) {
 // place there, as last read (pairPlaces): no network at a turn's start. ir sh, files and
 // terminals at them go there as o (linkLogin), whose they are there (can).
 func (s *Server) pairComputers(o gate.Identity) []assemble.Computer {
+	who := o.ID()
 	s.pairPCs.mu.Lock()
-	k, ok := s.pairPCs.of[o.ID()]
+	var groups []pairPlacesOf
+	for k, v := range s.pairPCs.of {
+		if k[0] == who {
+			groups = append(groups, v)
+		}
+	}
 	s.pairPCs.mu.Unlock()
-	if !ok {
+	if len(groups) == 0 {
 		return nil
 	}
 	s.pairPlacesSoon() // read again for the next turn, not waited on
 	var out []assemble.Computer
-	for _, x := range k.computers {
-		// By the name the other node has here: a place in this node's own turns (placeRef).
-		out = append(out, assemble.Computer{Name: place.At(x.Name, s.nodeName(k.peer)), OS: x.OS, Offline: x.Offline})
+	for _, k := range groups {
+		for _, x := range k.computers {
+			// By the name the other node has here: a place in this node's own turns (placeRef).
+			out = append(out, assemble.Computer{Name: place.At(x.Name, s.nodeName(k.peer)), OS: x.OS, Offline: x.Offline})
+		}
 	}
+	slices.SortFunc(out, func(a, b assemble.Computer) int { return cmp.Compare(a.Name, b.Name) })
 	return out
 }
 
-// pairPlaces keeps, by the login here of each bound pair, its pair's computers at the other node
-// (pairComputers): read there as that node lists them to the login here (GET internal/apps, as
-// callerComputers does; computersOf), in the background as a Link's connection or a pair
-// changes. One read at a time; asked meanwhile, once more.
+// pairPlaces keeps, by (login here, peer node app ID) of each bound pair, its pair's computers at
+// the other node (pairComputers): read there as that node lists them to the login here
+// (GET internal/apps, as callerComputers does; computersOf), in the background as a Link's
+// connection or a pair changes. One read at a time; asked meanwhile, once more.
 type pairPlaces struct {
 	mu          sync.Mutex
-	of          map[string]pairPlacesOf
+	of          map[[2]string]pairPlacesOf
 	busy, again bool
 }
 
@@ -656,9 +677,9 @@ func (s *Server) pairPlace(c caller, node, comp string) (string, bool) {
 		return "", false
 	}
 	s.pairPCs.mu.Lock()
-	k, ok := s.pairPCs.of[c.ID()]
+	k, ok := s.pairPCs.of[[2]string{c.ID(), node}]
 	s.pairPCs.mu.Unlock()
-	if !ok || k.peer != node {
+	if !ok {
 		return "", false
 	}
 	for _, x := range k.computers {
@@ -699,7 +720,7 @@ func (s *Server) pairPlacesSoon() {
 
 // readPairPlaces reads each bound pair's computers there; one not reached keeps what was read.
 func (s *Server) readPairPlaces() {
-	next := map[string]pairPlacesOf{}
+	next := map[[2]string]pairPlacesOf{}
 	s.pairPCs.mu.Lock()
 	was := s.pairPCs.of
 	s.pairPCs.mu.Unlock()
@@ -707,6 +728,7 @@ func (s *Server) readPairPlaces() {
 		if b.State != store.BindBound {
 			continue
 		}
+		key := [2]string{b.Here, b.Peer}
 		_, here, _ := ident.Login(b.Here)
 		o := s.webWho(here, s.loginName(b.Here))
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -714,12 +736,12 @@ func (s *Server) readPairPlaces() {
 		err := s.nodeGet(ctx, caller{Identity: o}, b.Peer, "/v1/internal/apps", &apps)
 		cancel()
 		if err != nil {
-			if k, ok := was[b.Here]; ok {
-				next[b.Here] = k
+			if k, ok := was[key]; ok {
+				next[key] = k
 			}
 			continue
 		}
-		next[b.Here] = pairPlacesOf{peer: b.Peer, node: cmp.Or(apps.OwnName, s.nodeName(b.Peer)), computers: computersOf(apps)}
+		next[key] = pairPlacesOf{peer: b.Peer, node: cmp.Or(apps.OwnName, s.nodeName(b.Peer)), computers: computersOf(apps)}
 	}
 	s.pairPCs.mu.Lock()
 	s.pairPCs.of = next

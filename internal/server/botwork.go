@@ -16,6 +16,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 func (s *Server) botWorkRoutes(mux *http.ServeMux) {
@@ -144,17 +145,17 @@ func (s *Server) botTarget(c caller, target string) (node, computer string, ok b
 	}
 	switch at.Kind {
 	case placeHere:
-		return "", "", true
+		return "", "", s.usesWhole(c, store.Host)
 	case placeComputer:
-		return "", at.ID, s.usesComputer(c, at.ID) == nil
+		return "", at.ID, s.usesWhole(c, at.ID)
 	case placeNode:
 		if at.Computer == "" {
-			return at.ID, "", s.linkedFolder(c, at)
+			return at.ID, "", c.Web() && s.receivedNodeUseQuiet(c, at.ID).Whole
 		}
 		s.pairPCs.mu.Lock()
 		defer s.pairPCs.mu.Unlock()
-		pair := s.pairPCs.of[c.ID()]
-		if pair.peer == at.ID {
+		pair, ok := s.pairPCs.of[[2]string{c.ID(), at.ID}]
+		if ok {
 			for _, pc := range pair.computers {
 				if pc.ID != "" && gate.NameKey(pc.Name) == gate.NameKey(at.Computer) {
 					return at.ID, pc.ID, true
@@ -347,11 +348,18 @@ func (s *Server) botOptions(c caller, ch string, grants []botGrant) (botPanel, e
 			add(place.At("", s.nodeName(info.ID)))
 		}
 	}
+	var pairs []pairPlacesOf
 	s.pairPCs.mu.Lock()
-	pair := s.pairPCs.of[c.ID()]
+	for k, pair := range s.pairPCs.of {
+		if k[0] == c.ID() {
+			pairs = append(pairs, pair)
+		}
+	}
 	s.pairPCs.mu.Unlock()
-	for _, pc := range pair.computers {
-		add(place.At(pc.Name, s.nodeName(pair.peer)))
+	for _, pair := range pairs {
+		for _, pc := range pair.computers {
+			add(place.At(pc.Name, s.nodeName(pair.peer)))
+		}
 	}
 	slices.Sort(out.Targets[1:])
 	out.Targets = slices.Compact(out.Targets)
@@ -542,14 +550,13 @@ type botOperation struct {
 }
 
 func (s *Server) botPeerAllowed(c caller, computer string) bool {
-	l, ok := s.linkOf(c)
-	if !ok || !l.On || c.Login == "" {
+	if _, ok := s.linkOf(c); !ok || c.Login == "" {
 		return false
 	}
 	if computer == "" {
-		return s.linkRights(c).Bash
+		return s.usesWhole(c, store.Host)
 	}
-	return s.can(c.Identity, computer).Bash
+	return s.usesWhole(c, computer)
 }
 
 // A provider can revoke a running command locally even if the originating
@@ -617,7 +624,7 @@ func (s *Server) botWorkUse(w http.ResponseWriter, r *http.Request) {
 	}
 	if op.Computer != "" {
 		info, ok := s.gate().Endpoint(op.Computer)
-		if !ok || !s.isComputer(info) || !s.can(c.Identity, info.ID).Bash {
+		if !ok || !s.isComputer(info) || !s.usesWhole(c, info.ID) {
 			s.forbid(w, r, errNonGuestOnly)
 			return
 		}

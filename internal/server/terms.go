@@ -30,6 +30,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/term"
 )
 
@@ -62,20 +63,27 @@ var errNoTerm = errors.New("no terminals at that computer")
 // of another Iridium's (its person's, or its own: what its people may, its agents' turns may; the
 // computers its agent is told list this host for it, #1164).
 func (s *Server) termsAt(c caller, computer string) error {
-	if computer == "" {
-		if s.nonGuest(c) || s.linkRights(c).Bash || s.hostAgent(c, nil) {
-			return nil
+	u, err := s.uses(c, cmp.Or(computer, store.Host))
+	if err != nil {
+		if computer == "" {
+			var d *access.Denied
+			if errors.As(err, &d) && d.What == "" {
+				return &access.Denied{What: "using this Iridium's terminals", Need: d.Need, Rule: d.Rule}
+			}
 		}
+		return err
+	}
+	if !u.Whole {
 		return &access.Denied{What: "using this Iridium's terminals", Need: access.NeedBash}
 	}
-	return s.usesComputer(c, computer)
+	return nil
 }
 
 // termUser: c is of a kind that may have terminals at all: the host, a login of this node (a guest
-// has its own computer's), their agents, another Iridium's logins. Never another app or its
-// logins.
+// has its own computer's), their agents, another Iridium's logins with host bash or bound to a
+// login here. Never another app or its logins.
 func (s *Server) termUser(c caller) bool {
-	return c.Host() || c.Web() || s.nonGuest(c) || s.linkRights(c).Bash
+	return c.Host() || c.Web() || s.usesWhole(c, store.Host) || s.isBoundLinkCaller(c)
 }
 
 // opener is who c is as a terminal's opener: a login of this node, the host, an app's login (not the
@@ -100,7 +108,7 @@ func (s *Server) termComputer(c caller, ref string) (placeAt, error) {
 	case err != nil:
 	case at.Kind == placeNode && at.Computer != "":
 		// A computer of the pair of c's person there (docs/link.md "账号绑定"): asked there as
-		// that person (nodePairSend), there deciding.
+		// c's login (nodeTermSend), there deciding.
 		if p, ok := s.pairPlace(c, at.ID, at.Computer); ok {
 			at.Computer = p
 			break
@@ -121,17 +129,40 @@ var errTermPage = &access.Denied{What: "opening a shell", Need: access.NeedPerso
 // ("agent:<session>"), an agent still there (agentAsks). A terminal there is named here as that
 // Iridium's channels are, "<app>/<id>" (remoteID; termHere).
 func (s *Server) nodeTermSend(w http.ResponseWriter, r *http.Request, app, path string) {
+	if c := callerOf(r); c.session != "" && app != "" {
+		done := s.beginLinkCommand(app, c.session)
+		defer done()
+	}
 	s.nodeSend(w, r, app, path, nil, termHere)
 }
 
-// nodePairSend sends r, about the terminals at a computer of the pair of r's caller's person at
-// Iridium app (pairPlace), on by this one's link to it as that person, not its agent (docs/link.md
-// "账号绑定": as the login here; there the pair's computers are its), that one deciding.
-func (s *Server) nodePairSend(w http.ResponseWriter, r *http.Request, app, path string) {
-	p := caller{Identity: callerOf(r).Identity}
-	p.Session = ""
-	r = r.WithContext(context.WithValue(gate.NewContext(r.Context(), p.Identity), callerKey{}, p))
-	s.nodeSent(w, r, app, path, nil, termHere)
+func (s *Server) beginLinkCommand(app, session string) func() {
+	key := [2]string{app, session}
+	s.linkCmdMu.Lock()
+	if s.linkCmds == nil {
+		s.linkCmds = map[[2]string]int{}
+	}
+	s.linkCmds[key]++
+	s.linkCmdMu.Unlock()
+	return func() {
+		s.linkCmdMu.Lock()
+		if s.linkCmds[key] <= 1 {
+			delete(s.linkCmds, key)
+		} else {
+			s.linkCmds[key]--
+		}
+		s.linkCmdMu.Unlock()
+	}
+}
+
+func (s *Server) hasInFlightLinkCommand(app, session string) bool {
+	if app == "" || session == "" {
+		return false
+	}
+	s.linkCmdMu.Lock()
+	n := s.linkCmds[[2]string{app, session}]
+	s.linkCmdMu.Unlock()
+	return n > 0
 }
 
 // agentAsks: an agent sent c, not a person: its ir here (byAgent), or another Iridium's agent by
@@ -403,7 +434,7 @@ func (s *Server) termNew(w http.ResponseWriter, r *http.Request) {
 	if at.Kind == placeNode && at.Computer != "" {
 		req.Computer = at.Computer
 		setJSON(r, req)
-		s.nodePairSend(w, r, at.ID, "/v1/internal/terms")
+		s.nodeTermSend(w, r, at.ID, "/v1/internal/terms")
 		return
 	}
 	if at.Kind == placeNode {
@@ -467,7 +498,7 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 		if computer = at.ID; err == nil && at.Kind == placeNode && at.Computer != "" {
 			req.Computer = at.Computer
 			setJSON(r, req)
-			s.nodePairSend(w, r, at.ID, "/v1/internal/terms/run")
+			s.nodeTermSend(w, r, at.ID, "/v1/internal/terms/run")
 			return
 		}
 		if err == nil && at.Kind == placeNode {
@@ -814,24 +845,29 @@ func (s *Server) localPlaces(c caller) []string {
 	var names []string
 	if !s.viaLink(c) && s.calledAt(c) == "" && !s.isLinkCaller(c) {
 		for _, e := range s.gate().Access().Endpoints {
-			if !isNode(e) || s.readsShared(c, e.ID) != nil {
+			if !isNode(e) {
 				continue
 			}
-			if grant, known := s.receivedGrant(c, e.ID); known && !grant.Bash {
+			if u, err := s.receivedNodeUse(c, e.ID); err != nil || !u.Whole {
 				continue
 			}
 			names = append(names, farLabel(place.At(place.Host, e.Name), s.receivedLinkOS(e.ID), !s.nodeOnline(e.ID)))
 		}
+		if c.Web() {
+			for _, x := range s.pairComputers(c.Identity) {
+				names = append(names, farLabel(x.Name, x.OS, x.Offline))
+			}
+		}
 	}
 	for id, m := range s.computers() {
 		info, ok := s.gate().Endpoint(id)
-		if !ok || !s.isComputer(info) || !s.can(c.Identity, info.ID).Bash {
+		if !ok || !s.isComputer(info) || !s.usesWhole(c, info.ID) {
 			continue
 		}
 		names = append(names, farLabel(place.At(cmp.Or(info.Name, id), s.ownName()), m.OS, !m.Online))
 	}
 	slices.Sort(names)
-	if s.termsAt(c, "") == nil {
+	if s.usesWhole(c, store.Host) {
 		host := place.At("", s.ownName())
 		if hostOS == "windows" {
 			host += " (Windows: ir cmd, ir ps)"
@@ -863,15 +899,15 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 	if c.session != "" && s.ch != nil {
 		by = cmp.Or(s.ch.Shown(c.session), by)
 	}
-	in := term.Info{ID: s.terms.NewID(), Computer: computer, Line: line, Cwd: cwd, By: by, Opener: s.opener(c), Limited: c.Limited, Session: c.session}
+	in := term.Info{ID: s.terms.NewID(), Computer: computer, Line: line, Cwd: cwd, By: by, Opener: s.opener(c), Limited: c.Limited, Session: c.session, LinkCommand: s.linkCommandOf(c)}
 	// An agent's (its command line, its shell): nothing pages in it.
 	in.Agent, in.Changed = line != "" || s.agentAsks(c), s.termsChanged
 	if computer == "" {
 		env := term.Env(s.m.ShellEnv(), in.ID, in.Agent)
 		// The command's ir goes back to this same daemon as the same agent.
 		sid := c.session
-		if link := s.linkCommandOf(c); link != nil {
-			in.LinkCommand, in.Turn = link, randHex(16)
+		if link := in.LinkCommand; link != nil {
+			in.Turn = randHex(16)
 			sid = link.Session
 		} else if sid != "" && s.route != nil {
 			in.Turn, in.Via = s.route.Now(sid), c.via
@@ -900,7 +936,7 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 	if !mc.Has(wire.CapTerm) {
 		return nil, errNoTerm
 	}
-	meta, _ := json.Marshal(termMeta{By: in.By, Opener: in.Opener, Limited: in.Limited, Session: in.Session, Pinned: pin})
+	meta, _ := json.Marshal(termMeta{By: in.By, Opener: in.Opener, Limited: in.Limited, Session: in.Session, Pinned: pin, LinkCommand: in.LinkCommand})
 	t := s.terms.Add(in, cols, rows)
 	t.Pin(pin)
 	far := newFarTerm(s, mc, t, -1)
@@ -955,11 +991,12 @@ func (s *Server) termOpened(t *term.Terminal, c caller) {
 // before 2026-12-06 may have a "channel" too: terminals are of no channel now, it is not read.
 // Pinned as it was opened: one pinned or unpinned later is taken up as it opened.
 type termMeta struct {
-	Limited bool   `json:"limited,omitempty"`
-	By      string `json:"by,omitempty"`
-	Opener  string `json:"opener,omitempty"`
-	Session string `json:"session,omitempty"`
-	Pinned  bool   `json:"pinned,omitempty"`
+	Limited     bool              `json:"limited,omitempty"`
+	By          string            `json:"by,omitempty"`
+	Opener      string            `json:"opener,omitempty"`
+	Session     string            `json:"session,omitempty"`
+	Pinned      bool              `json:"pinned,omitempty"`
+	LinkCommand *term.LinkCommand `json:"link_command,omitempty"`
 }
 
 // farTerm is a terminal at another computer: what is typed goes there in order, by a goroutine
@@ -1101,7 +1138,7 @@ func (s *Server) termsSync(id string) {
 		case t == nil && st.Exit == nil:
 			var meta termMeta
 			_ = json.Unmarshal(st.Meta, &meta)
-			t = s.terms.Add(term.Info{ID: st.Term, Computer: id, Line: st.Line, Cwd: st.Cwd, By: meta.By, Opener: meta.Opener, Limited: meta.Limited, Session: meta.Session, Agent: st.Agent, Changed: s.termsChanged, Started: time.UnixMilli(st.Started)}, max(st.Cols, 2), max(st.Rows, 1))
+			t = s.terms.Add(term.Info{ID: st.Term, Computer: id, Line: st.Line, Cwd: st.Cwd, By: meta.By, Opener: meta.Opener, Limited: meta.Limited, Session: meta.Session, LinkCommand: meta.LinkCommand, Agent: st.Agent, Changed: s.termsChanged, Started: time.UnixMilli(st.Started)}, max(st.Cols, 2), max(st.Rows, 1))
 			t.Pin(meta.Pinned)
 			far := newFarTerm(s, mc, t, st.End)
 			t.Start(far)

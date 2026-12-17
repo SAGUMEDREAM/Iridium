@@ -136,6 +136,9 @@ func (h host) Write(ctx context.Context, path string, r io.Reader, size int64) e
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if err := files.BeforeCommit(ctx); err != nil {
+		return err
+	}
 	if p, err = h.fs.Guarded(path, h.scope...); err != nil {
 		return err
 	}

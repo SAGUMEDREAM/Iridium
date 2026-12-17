@@ -6,7 +6,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // A person's own computers (kumo, 2026-12-02): a login of this node, a guest or not, has computers
@@ -56,32 +56,17 @@ var errComputerPerson = &access.Denied{What: "using a computer", Need: access.Ne
 // turn, as it runs there already (its shell reaches it; not one whose ir came by an app, c.via: a
 // computer's executor, or another Iridium that runs it, the person's its turn is for; #4334).
 // What ref names that is no computer: who is no guest, for what comes after to say.
+// usesComputer reports whether c has full (Whole) use of machine ref ("" or "host" for this
+// Iridium's own host, else a personal Computer's ID or name).
 func (s *Server) usesComputer(c caller, ref string) error {
-	if ref == gate.HostID && (c.Host() || s.agentHere(c, nil)) {
-		return nil
+	u, err := s.uses(c, cmp.Or(ref, store.Host))
+	if err != nil {
+		return err
 	}
-	info, ok := s.computerInfo(ref)
-	if !ok {
-		return s.needNonGuest(c)
+	if !u.Whole {
+		return &access.Denied{What: "using this computer", Need: access.NeedBash}
 	}
-	if s.can(c.Identity, info.ID).Bash {
-		return nil
-	}
-	if c.bare() {
-		return errComputerPerson
-	}
-	if info.Owner == "" {
-		return errNotOwner.Because(info.Name + " has no owner. Reconnect it from the intended login")
-	}
-	if c.Login == unknownOrigin {
-		return errNotOwner.Because("this turn is no one's")
-	}
-	// Its owner by name to one who sees them.
-	who := cmp.Or(c.Name, c.ID())
-	if o, ok := s.gate().Endpoint(info.Owner); ok && s.seesUser(c, s.personID(o.ID)) {
-		return errNotOwner.Because(info.Name + " is " + o.Name + "'s, not shared with " + who)
-	}
-	return errNotOwner.Because(info.Name + " is not shared with " + who)
+	return nil
 }
 
 // owns: the request's path value param names a computer c owns.

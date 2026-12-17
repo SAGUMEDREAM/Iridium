@@ -40,10 +40,13 @@ func (s *Server) rightsAt(c caller) rightsOf {
 	}
 	if l, p, ok := s.turnLink(c); ok {
 		at.linked, at.peer = true, s.nodeName(l.App)
-		login, name := p.Login, ""
-		if strings.HasPrefix(login, ident.AgentPrefix) {
-			login = ""
-			if node, lg, ok := ident.Login(c.linkFor); ok {
+		id, valid := s.turnIdentity(c)
+		login, name := id.Login, ""
+		if strings.HasPrefix(p.Login, ident.AgentPrefix) {
+			if !valid {
+				login = ""
+			}
+			if node, lg, ok := ident.Login(c.linkFor); ok && node != l.App {
 				at.back = node == s.self
 				login = lg
 			}
@@ -60,7 +63,9 @@ func (s *Server) rightsAt(c caller) rightsOf {
 		if b, ok := s.boundOf(ident.PersonOf(l.App, login)); ok && !at.back && b.Peer == l.App {
 			at.bound = s.loginName(b.Here)
 		}
-		at.tier = tierName(s.linkRights(c), false)
+		rights := s.linkRights(c)
+		rights.Bash = s.usesWhole(c, store.Host)
+		at.tier = tierName(rights, false)
 		return at
 	}
 	switch {
@@ -71,7 +76,9 @@ func (s *Server) rightsAt(c caller) rightsOf {
 		}
 	case c.Web():
 		at.person = cmp.Or(c.Name, c.Login)
-		at.tier = tierName(s.can(c.Identity, store.Host), s.hostMaster(c.ID()))
+		rights := s.can(c.Identity, store.Host)
+		rights.Bash = s.usesWhole(c, store.Host)
+		at.tier = tierName(rights, s.hostMaster(c.ID()))
 	default:
 		info, ok := s.gate().Endpoint(c.App)
 		name := cmp.Or(info.Name, c.App)

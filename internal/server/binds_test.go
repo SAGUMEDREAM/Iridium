@@ -81,7 +81,7 @@ func TestBindPair(t *testing.T) {
 		t.Helper()
 		for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			a.s.pairPCs.mu.Lock()
-			n := len(a.s.pairPCs.of[aMe].computers)
+			n := len(a.s.pairPCs.of[[2]string{aMe, b.s.self}].computers)
 			a.s.pairPCs.mu.Unlock()
 			if n == want {
 				return

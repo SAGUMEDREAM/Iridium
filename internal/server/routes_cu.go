@@ -23,12 +23,13 @@ import (
 	"github.com/kumoSleeping/iridium/internal/cu"
 	"github.com/kumoSleeping/iridium/internal/cucli"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 func (s *Server) cuRoutes(mux *http.ServeMux) {
 	// A Link login sent by nodeResponse has its own grant on the provider.
 	allowed := func(c caller, r *http.Request) bool {
-		return s.agentHere(c, r) || s.isLinkCaller(c) && s.linkRights(c).Bash
+		return s.agentHere(c, r) || s.isLinkCaller(c) && s.usesWhole(c, store.Host)
 	}
 	mux.HandleFunc("GET /v1/internal/cu/cap", s.nonGuestOr(allowed, s.cuCap))
 	mux.HandleFunc("POST /v1/internal/cu/run", s.nonGuestOr(allowed, s.cuRun))
@@ -135,8 +136,12 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 			placeError(w, errOffline)
 		}
 	case placeNode:
-		if err := s.readsShared(c, at.ID); err != nil {
-			s.forbid(w, r, err)
+		if s.isLinkCaller(c) || s.viaLink(c) {
+			s.forbid(w, r, errThirdHop)
+			return
+		}
+		if !c.Host() && !c.Web() {
+			s.forbid(w, r, errNonGuestOnly)
 			return
 		}
 		req.Computer = ""
@@ -163,7 +168,7 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) cuAvailableHosts(c caller) []string {
 	var hosts []string
-	if s.cu.open != nil && s.termsAt(c, "") == nil {
+	if s.cu.open != nil && s.usesWhole(c, store.Host) {
 		hosts = append(hosts, place.At(place.Host, s.ownName()))
 	}
 	var links []string
@@ -171,7 +176,7 @@ func (s *Server) cuAvailableHosts(c caller) []string {
 		if !isNode(e) || !s.nodeOnline(e.ID) {
 			continue
 		}
-		if s.readsShared(c, e.ID) != nil {
+		if u, err := s.receivedNodeUse(c, e.ID); err != nil || !u.Whole {
 			continue
 		}
 		links = append(links, place.At(place.Host, e.Name))

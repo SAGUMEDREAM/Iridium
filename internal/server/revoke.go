@@ -33,7 +33,7 @@ func (s *Server) enforce(change accessChange) {
 		if change.channel != "" && change.channel != ch {
 			return false
 		}
-		if change.who != "" && change.who != ident.People(node) && !ident.Matches(change.who, who) {
+		if change.who != "" && change.who != ident.People(node) && !ident.Matches(change.who, who) && !(computer && s.samePerson(change.who, who)) {
 			return false
 		}
 		n, login, ok := ident.Login(who)
@@ -41,8 +41,17 @@ func (s *Server) enforce(change accessChange) {
 		if !ok && !link && !computer {
 			n, app, login, ok = ident.BotLogin(who)
 		}
-		if !ok || n != node || login == unknownOrigin {
+		if !ok || login == unknownOrigin {
 			return false
+		}
+		if n != node {
+			if !computer {
+				return false
+			}
+			b, bound := s.boundOf(who)
+			if !bound || b.Peer != n {
+				return false
+			}
 		}
 		c := caller{Identity: s.identity(app, login, "")}
 		c.Limited = limited
@@ -53,7 +62,7 @@ func (s *Server) enforce(change accessChange) {
 			if machine != target {
 				return false
 			}
-			return !s.can(c.Identity, target).Bash
+			return !s.usesWhole(c, target)
 		}
 		if link {
 			l, ok := s.linkOf(c)
@@ -67,7 +76,7 @@ func (s *Server) enforce(change accessChange) {
 				}
 			}
 			if requiresBash {
-				return !s.linkRights(c).Bash
+				return !s.usesWhole(c, store.Host)
 			}
 			return ch == "" && !s.linkRights(c).All
 		}
@@ -85,7 +94,7 @@ func (s *Server) enforce(change accessChange) {
 			}
 		}
 		if requiresBash {
-			return !s.nonGuest(c)
+			return !s.usesWhole(c, store.Host)
 		}
 		return !s.hasAll(c)
 	}
@@ -144,13 +153,21 @@ func (s *Server) enforce(change accessChange) {
 	if change.channel == "" && s.terms != nil {
 		s.termSocks.mu.Lock()
 		for k := range s.termSocks.open {
-			if affected(s.opener(k.c), "", k.computer, true, k.c.Limited) {
+			who := s.opener(k.c)
+			if id, ok := s.turnIdentity(k.c); ok && s.isLinkCaller(k.c) && id.Login != "" {
+				who = s.loginID(id.App, id.Login)
+			}
+			if affected(who, "", k.computer, true, k.c.Limited) {
 				k.end()
 			}
 		}
 		s.termSocks.mu.Unlock()
 		for _, t := range s.terms.List() {
-			if affected(t.Opener, "", t.Computer, true, t.Limited) {
+			who := t.Opener
+			if t.LinkCommand != nil && t.LinkCommand.For != "" {
+				who = t.LinkCommand.For
+			}
+			if affected(who, "", t.Computer, true, t.Limited) {
 				s.terms.Drop(t.ID)
 				t.Stop()
 			}

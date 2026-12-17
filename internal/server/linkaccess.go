@@ -13,28 +13,22 @@ import (
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 func (s *Server) linkRights(c caller) store.Access {
-	l, p, ok := s.turnLink(c)
+	l, _, ok := s.turnLink(c)
 	if !ok || !l.On {
 		return store.Access{}
 	}
-	if strings.HasPrefix(p.Login, ident.AgentPrefix) {
-		if node, login, ok := ident.Login(c.linkFor); ok && node == l.App {
-			p.Login = login
-		} else if c.Limited {
-			// A Limited agent call whose turn origin is not a login of l.App (e.g. a third-party
-			// or return user, TestLinkRemoteFree) must not fall back to gate.HostID's explicit grant.
-			return store.Access{}
-		} else {
-			p.Login = gate.HostID
-		}
+	id, valid := s.turnIdentity(c)
+	if !valid {
+		return store.Access{}
 	}
-	return s.linkGrant(l, p.Identity, !c.Limited)
+	return s.linkGrant(l, id, !c.Limited)
 }
 
 func (s *Server) linkGrant(l serverlink.Link, id gate.Identity, wildcard bool) store.Access {
@@ -96,7 +90,7 @@ func (s *Server) linkAccess(l serverlink.Link) (api.LinkAccess, error) {
 		}
 		for _, w := range ws {
 			if l.Shares(w.ID) {
-				g := api.LinkGroup{ID: w.ID, Name: w.Name, Color: api.Color(w.Color)}
+				g := api.LinkGroup{ID: w.ID, Name: w.Name, Color: api.Color(w.Color), NoFolder: place.FromKey(w.Path).Path == ""}
 				if v := faces.Versions[store.GuildAvatarKey(w.ID)]; v != "" {
 					g.Avatar = fmt.Sprintf("/v1/internal/guilds/%d/avatar?v=%s", w.ID, v)
 				}

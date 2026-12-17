@@ -61,6 +61,8 @@ type Server struct {
 	drops          bindDrops  // the pairs ended here, told to the other nodes (binds.go)
 	botWork        botWorkState
 	pairPCs        pairPlaces // the bound pairs' computers at the other nodes (binds.go)
+	linkCmdMu      sync.Mutex
+	linkCmds       map[[2]string]int // in-flight nodeTermSend calls by [peerApp, session]
 	// personas: the agents' hosts' personas, kept a while (personas.go).
 	personas      personasCache
 	browserRanges browserRangeLog // recently logged 206 range reads (file_browser.go)

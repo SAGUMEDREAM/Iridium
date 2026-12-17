@@ -203,18 +203,18 @@ func (f relayFacts) Computers(id string, o gate.Identity) (string, []assemble.Co
 	if !s.viaLink(c) {
 		var links []assemble.Computer
 		for _, e := range s.gate().Access().Endpoints {
-			if !isNode(e) || s.readsShared(c, e.ID) != nil {
+			if !isNode(e) {
 				continue
 			}
-			grant, known := s.receivedGrant(c, e.ID)
-			if known && !grant.Bash && !grant.All && len(grant.Guilds) == 0 {
+			u, err := s.receivedNodeUse(c, e.ID)
+			if err != nil || (!u.Whole && len(u.Roots) == 0) {
 				continue
 			}
 			links = append(links, assemble.Computer{
 				Name:      place.At(place.Host, e.Name),
 				OS:        s.receivedLinkOS(e.ID),
 				Link:      true,
-				FilesOnly: known && !grant.Bash,
+				FilesOnly: !u.Whole,
 				Offline:   !s.nodeOnline(e.ID),
 			})
 		}
@@ -224,7 +224,7 @@ func (f relayFacts) Computers(id string, o gate.Identity) (string, []assemble.Co
 	for _, x := range s.usable(c) {
 		out = append(out, assemble.Computer{Name: place.At(x.Name, s.ownName()), OS: x.OS, Offline: x.Offline})
 	}
-	if remote && s.termsAt(c, "") == nil {
+	if remote && s.usesWhole(c, store.Host) {
 		out = append([]assemble.Computer{{Name: place.At("", s.ownName()), OS: hostOS, Link: true}}, out...)
 	}
 	out = append(out, s.pairComputers(o)...)

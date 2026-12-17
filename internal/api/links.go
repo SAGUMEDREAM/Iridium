@@ -109,10 +109,11 @@ type ConfirmLink struct {
 // node that shares it, made one of the receiving node's as it reaches a page there) and its
 // folder colour, as the sidebar draws it.
 type LinkGroup struct {
-	ID     int64  `json:"id"`
-	Name   string `json:"name"`
-	Avatar string `json:"avatar,omitempty"`
-	Color  Color  `json:"color,omitempty"`
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Avatar   string `json:"avatar,omitempty"`
+	Color    Color  `json:"color,omitempty"`
+	NoFolder bool   `json:"no_folder,omitempty"`
 }
 type LinkConfirmation struct {
 	Login  string      `json:"login"`

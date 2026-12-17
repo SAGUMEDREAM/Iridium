@@ -17,6 +17,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // An agent working across a Link (kumo, 2026-12-09, #4334) uses every host in the Link, whoever's
@@ -71,10 +72,12 @@ func (s *Server) isCallerNode(ir, name, own string) bool {
 // the computers who (a login of this node's) may use, as a turn here is told them (usable). Told
 // with each call given to that session (farCaller), which writes them by this one's own name.
 func (s *Server) callComputers(id, who string) []api.CallComputer {
-	out := []api.CallComputer{{OS: hostOS}}
+	if who == "" {
+		return []api.CallComputer{{OS: hostOS}}
+	}
 	info, ok := s.gate().Endpoint(who)
 	if !ok || info.Kind != gate.KindPanel {
-		return out
+		return []api.CallComputer{{OS: hostOS}}
 	}
 	o := s.gate().IdentityOf(info)
 	o.Session = id
@@ -82,17 +85,21 @@ func (s *Server) callComputers(id, who string) []api.CallComputer {
 	if r, far := s.farOf(id); far {
 		c.via = r.App
 	}
+	var out []api.CallComputer
+	if s.usesWhole(c, store.Host) {
+		out = append(out, api.CallComputer{OS: hostOS})
+	}
 	return append(out, s.usable(c)...)
 }
 
 // usable are the computers c may use, by their names here in order: those its ir may run command
-// lines at (usesComputer). The one list a turn is told, here (relayFacts.Computers) and with a
+// lines at (uses). The one list a turn is told, here (relayFacts.Computers) and with a
 // call given to another Iridium (callComputers).
 func (s *Server) usable(c caller) []api.CallComputer {
 	var out []api.CallComputer
 	for cid, m := range s.computers() {
 		info, ok := s.gate().Endpoint(cid)
-		if !ok || !s.isComputer(info) || !s.can(c.Identity, info.ID).Bash {
+		if !ok || !s.isComputer(info) || !s.usesWhole(c, info.ID) {
 			continue
 		}
 		out = append(out, api.CallComputer{Name: cmp.Or(info.Name, cid), OS: m.OS, Offline: !m.Online})

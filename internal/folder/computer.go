@@ -174,6 +174,9 @@ func (c *computer) Write(ctx context.Context, path string, r io.Reader, size int
 		if err != nil {
 			return err
 		}
+		if err := files.BeforeCommit(ctx); err != nil {
+			return err
+		}
 		return settle(func(ctx context.Context) error { return c.m.WriteFile(ctx, path, data, false, c.scope...) })
 	}
 	raw := make([]byte, 16)
@@ -209,6 +212,9 @@ func (c *computer) Write(ctx context.Context, path string, r io.Reader, size int
 		if rerr != nil {
 			return rerr
 		}
+	}
+	if err := files.BeforeCommit(ctx); err != nil {
+		return err
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
 	return settle(func(ctx context.Context) error { return c.m.WriteDone(ctx, path, upload, sum, false, c.scope...) })

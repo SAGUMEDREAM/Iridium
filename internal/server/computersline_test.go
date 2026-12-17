@@ -122,9 +122,20 @@ func TestComputersIncludesLinkHosts(t *testing.T) {
 		t.Fatalf("localPlaces missing Link host %q: %+v", wantHost, places)
 	}
 
-	// Revoke Bash on the provider's Link: prompt marks files only and localPlaces omits it.
+	// Revoke Bash on the provider's Link with no shared folders: omitted rather than misleadingly
+	// listed as files-only. Once a folder group is shared, prompt marks files only and localPlaces
+	// still omits it.
 	lid, _ := provider.s.links.Of(client.s.self)
 	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{All: true}, nil)
+	waitUntil("empty files-only grant omitted", func() bool {
+		_, cs, _ := relayFacts{client.s}.Computers("s1", me)
+		return !slices.ContainsFunc(cs, func(c assemble.Computer) bool { return c.Name == wantHost })
+	})
+	gid, err := provider.s.st.AddWorkspace("shared", provider.work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+lid, api.ServerLinkPatch{Groups: &[]int64{gid}}, nil)
 	waitUntil("files-only grant update", func() bool {
 		_, cs, _ := relayFacts{client.s}.Computers("s1", me)
 		for _, c := range cs {

@@ -16,6 +16,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // An agent's ir goes to the Iridium its turn's call came from (docs/route.md "接缝"): this one,
@@ -64,6 +65,20 @@ func (x linkIr) Serve(w http.ResponseWriter, r *http.Request, ir, id string) boo
 	if !ok {
 		return false
 	}
+	if c := callerOf(r); c.linkCommand != nil && c.linkCommand.App == linkWhose(l) && c.linkCommand.Session == id {
+		termID := c.commandTerm
+		return x.s.links.Forward(w, r, ir, id, func() bool {
+			if termID == "" || x.s.terms == nil {
+				return false
+			}
+			t := x.s.terms.Get(termID)
+			if t == nil || t.LinkCommand != c.linkCommand {
+				return false
+			}
+			ended, _, _ := t.Ended()
+			return !ended && x.s.usesWhole(c, store.Host)
+		})
+	}
 	if !x.s.heldBy(linkWhose(l), id) {
 		return false
 	}
@@ -101,6 +116,12 @@ func (s *Server) toCaller(w http.ResponseWriter, r *http.Request) bool {
 // computers are (placeCaller). "": this one.
 func (s *Server) calledAt(c caller) string {
 	if c.session == "" || !c.byAgent() || s.ir == nil {
+		return ""
+	}
+	if c.linkCommand != nil {
+		if l, ok := s.linkOfWhose(c.linkCommand.App); ok && s.ir.Takes(l.ID, sessions.TakesIr) {
+			return l.ID
+		}
 		return ""
 	}
 	ir := s.calledIr(c.session)
@@ -368,16 +389,47 @@ func (s *Server) linkAgent(id gate.Identity, sid string) (caller, bool) {
 	if !ok || info.Kind != gate.KindChannel || info.Type != linkAppType {
 		return caller{}, false
 	}
-	if r, ok := s.farOf(sid); !ok || r.App != id.App {
-		return caller{}, false
+	if r, ok := s.farOf(sid); ok && r.App == id.App {
+		c := caller{Identity: id, agent: true, session: sid, via: id.App}
+		// A login of the node running the agent can itself have started this turn.
+		if o, ok := s.actsAs(sid); ok && (o.App != id.App || o.Login != "") {
+			c.Identity = o
+		}
+		c.Identity.Session = sid
+		return c, true
 	}
-	c := caller{Identity: id, agent: true, session: sid, via: id.App}
-	// A login of the node running the agent can itself have started this turn.
-	if o, ok := s.actsAs(sid); ok && (o.App != id.App || o.Login != "") {
-		c.Identity = o
+	if o, ok := s.linkCommandOrigin(id.App, sid); ok {
+		c := caller{Identity: o, agent: true, session: sid, via: id.App}
+		c.Identity.Session = sid
+		return c, true
 	}
-	c.Identity.Session = sid
-	return c, true
+	return caller{}, false
+}
+
+// linkCommandOrigin resolves the turn person of local session sid when peerApp calls back from an
+// active command terminal that sid opened on peerApp.
+func (s *Server) linkCommandOrigin(peerApp, sid string) (gate.Identity, bool) {
+	if peerApp == "" || sid == "" {
+		return gate.Identity{}, false
+	}
+	if s.hasInFlightLinkCommand(peerApp, sid) {
+		if _, active := s.inTurn(sid); active {
+			if o, ok := s.actsAs(sid); ok && s.isRealInitiator(o) {
+				return o, true
+			}
+		}
+	}
+	if s.relay != nil {
+		if b, ok := s.relay.WaitingTerminalPrefix(sid, peerApp+"/"); ok {
+			if o, ok := (relayHost{s}).OriginOfInput(sid, b.Input, b.Turn); ok && s.isRealInitiator(o) {
+				return o, true
+			}
+			if o, ok := s.actsAs(sid); ok && s.isRealInitiator(o) {
+				return o, true
+			}
+		}
+	}
+	return gate.Identity{}, false
 }
 
 // peekJSON reads r's JSON body into v and puts it back for what serves r. False: none read.

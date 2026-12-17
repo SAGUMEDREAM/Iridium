@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 var errNoExecutors = errors.New("no executors here")
@@ -135,26 +136,48 @@ func (n nodeAt) FolderMkdir(ctx context.Context, path string) error {
 	return n.Far.FolderMkdir(ctx, n.on(path))
 }
 
-// A linked host is authorized by its provider. A personal computer never
-// acquires this grant from a Link with the same name.
-func (s *Server) linkedFolder(c caller, at placeAt) bool {
-	if at.Kind != placeNode || at.Computer != "" || !c.Web() {
-		return false
-	}
-	grant, known := s.receivedGrant(c, at.ID)
-	return known && grant.Bash
-}
-
-// folderFor is the folder at place at for c, one c may use: one at the Iridium that called c's
-// turn as that one says (as the person its turn is for); here as usesComputer says (another
-// node's, one not a guest), but c's own place (own: it is there).
+// folderFor is the folder at place at for c, wrapped with folder.Checked so every call, streamed
+// piece and final commit re-verifies s.uses.
 func (s *Server) folderFor(ctx context.Context, c caller, at placeAt, own bool) (folder.Folder, error) {
-	if at.Kind != placeCaller && !(own && at.ID == s.ownPlace(c)) && !s.linkedFolder(c, at) {
-		if err := s.usesComputer(c, cmp.Or(at.ID, gate.HostID)); err != nil {
+	switch at.Kind {
+	case placeCaller:
+		if s.calledAt(c) == "" {
+			return nil, errOffline
+		}
+		fold, err := s.folder(ctx, c, at)
+		if err != nil {
 			return nil, err
 		}
+		return folder.Checked(fold, func() (bool, []string, error) {
+			if s.calledAt(c) == "" {
+				return false, nil, errOffline
+			}
+			return true, nil, nil
+		}), nil
+	case placeNode:
+		if s.isLinkCaller(c) || s.viaLink(c) {
+			return nil, errThirdHop
+		}
+		if !c.Host() && !c.Web() {
+			return nil, errNonGuestOnly
+		}
+		return s.folder(ctx, c, at)
 	}
-	return s.folder(ctx, c, at)
+	if own && at.ID == s.ownPlace(c) {
+		return s.folder(ctx, c, at)
+	}
+	machine := cmp.Or(at.ID, store.Host)
+	if _, err := s.uses(c, machine); err != nil {
+		return nil, err
+	}
+	fold, err := s.folder(ctx, c, at)
+	if err != nil {
+		return nil, err
+	}
+	return folder.Checked(fold, func() (bool, []string, error) {
+		u, err := s.uses(c, machine)
+		return u.Whole, u.Roots, err
+	}), nil
 }
 
 // folderAt is folderFor's folder at place at for the request's caller; it has answered when nil.

@@ -17,11 +17,13 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/files"
+	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // newFiles is the file service over the manager's sessions, its guard denying the state and
@@ -85,16 +87,17 @@ func (s *Server) fileRoutes(mux *http.ServeMux, local bool) {
 	// computers of the person its turn is for. Each place then as usesComputer says; one at a
 	// computer here by its one rule alone, a guest's at its own too (computerPath).
 	mux.HandleFunc("GET /v1/internal/files", ir(s.nonGuestOr(func(c caller, r *http.Request) bool {
-		return s.hostAgent(c, r) || s.callerAgent(c, r) || s.computerPath(c, r)
+		return s.callerAgent(c, r) || s.computerPath(c, r)
 	}, s.listDir)))
-	mux.HandleFunc("POST /v1/internal/files/tool", ir(s.nonGuestOr(s.agentHere, s.fileTool)))
-	mux.HandleFunc("POST /v1/internal/files/copy", ir(s.nonGuestOr(s.agentHere, s.copyFile)))
+	byAgent := func(c caller, _ *http.Request) bool { return c.byAgent() }
+	mux.HandleFunc("POST /v1/internal/files/tool", ir(s.nonGuestOr(byAgent, s.fileTool)))
+	mux.HandleFunc("POST /v1/internal/files/copy", ir(s.nonGuestOr(byAgent, s.copyFile)))
 	if local {
 		mux.HandleFunc("POST /v1/internal/sessions/{id}/attach", s.use(s.attachPath))
 		return
 	}
 	// files/copy's pieces, the folder over the wire, for an agent another Iridium runs (callerFiles).
-	wire := ir(s.nonGuestOr(s.agentHere, s.overWire))
+	wire := ir(s.nonGuestOr(byAgent, s.overWire))
 	mux.HandleFunc("GET /v1/internal/files/stat", wire)
 	mux.HandleFunc("GET /v1/internal/files/read", wire)
 	mux.HandleFunc("PUT /v1/internal/files/write", wire)
@@ -439,6 +442,8 @@ func (s *Server) listDir(w http.ResponseWriter, r *http.Request) {
 // from a place to a place (here, a computer, either way). Each side a place as written
 // (places.go): <computer>@<node>:<path>. A file is one copy (copyOne); its lines as copyOne's.
 func (s *Server) copyFile(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	r = r.WithContext(folder.WithPrincipal(r.Context(), s.copyPrincipal(c)))
 	var req api.Copy
 	if !readJSON(w, r, &req) {
 		return
@@ -516,22 +521,34 @@ func (s *Server) agentHere(c caller, _ *http.Request) bool {
 	return c.byAgent() && (c.via == "" || s.viaLink(c))
 }
 
-// hostAgent: agentHere, of a turn of one not a guest's where it acts (nonGuestAt: an app's and a
-// Bot's are a guest's, kumo #273/#288; another Iridium's person within what its link shares): it
-// uses the host as one not a guest does, its terminals and folders listed too.
+// hostAgent: agentHere with full host use (usesWhole).
 func (s *Server) hostAgent(c caller, r *http.Request) bool {
-	return s.agentHere(c, r) && s.nonGuestAt(c, c.session)
+	return s.agentHere(c, r) && s.usesWhole(c, store.Host)
 }
 
-// computerPath: the request's ?path is at a computer here that c uses (usesComputer: a turn of
-// one of its users, kumo #4726).
+// computerPath: the request's ?path is at a place c may use (uses).
 func (s *Server) computerPath(c caller, r *http.Request) bool {
 	name, _, ok := place.Split(r.URL.Query().Get("path"))
 	if !ok {
 		return false
 	}
 	at, err := s.placeRef(c, name)
-	return err == nil && (s.linkedFolder(c, at) || at.Kind == placeComputer && s.usesComputer(c, at.ID) == nil)
+	if err != nil {
+		return false
+	}
+	switch at.Kind {
+	case placeHere:
+		_, err := s.uses(c, store.Host)
+		return err == nil
+	case placeComputer:
+		_, err := s.uses(c, at.ID)
+		return err == nil
+	case placeNode:
+		return (c.Host() || c.Web()) && !s.isLinkCaller(c) && !s.viaLink(c)
+	case placeCaller:
+		return s.calledAt(c) != ""
+	}
+	return false
 }
 
 // callerAgent: agentHere, in a turn another Iridium called, the folder asked (?path) at that
