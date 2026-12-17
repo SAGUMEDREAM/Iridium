@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"net/url"
 	"slices"
@@ -16,11 +15,8 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
-	serverlink "github.com/kumoSleeping/iridium/internal/link"
-	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -355,82 +351,6 @@ func (s *Server) guildSeen(c caller, w api.Workspace) bool {
 	return slices.ContainsFunc(l, func(x api.Session) bool {
 		return assigned[x.ID].Workspace == w.ID && s.seenBy(c, api.Session{ID: x.ID})
 	})
-}
-
-// linkShare is a place here whose folders a link shares: this computer (name "") or a computer
-// here, by its name, at its whole prefix (<its name>@<this one's own name>).
-type linkShare struct {
-	name, at string
-	dirs     []string // as the place writes them
-	// fold is what the link's Iridium reads and writes of them, as files here are (Within);
-	// browse, the names on the way to them (the file browser's). nil: a computer not connected.
-	fold, browse folder.Folder
-}
-
-// linkShares are what link l's Iridium reads and writes of this one's files over the sessions
-// connection (linkfiles.go; docs/node.md "目标"): the folders of the groups l shares, here or at
-// a computer here (localFolder), as files here are, names with a dot first too; the one check of
-// them, for its listing, its reading, its writing and a session it opens in a folder. No group of
-// l's with a folder: nothing at all (fs.ErrNotExist). A computer not connected is there, each
-// call of it refused.
-func (s *Server) linkShares(l serverlink.Link) ([]linkShare, error) {
-	at := map[string][]string{}
-	var apps []string
-	if !l.On {
-		return nil, fs.ErrNotExist
-	}
-	groups := l.Groups
-	if l.All {
-		ws, err := s.st.Workspaces()
-		if err != nil {
-			return nil, err
-		}
-		groups = nil
-		for _, w := range ws {
-			if l.Shares(w.ID) {
-				groups = append(groups, w.ID)
-			}
-		}
-	}
-	for _, g := range groups {
-		w, err := s.st.Workspace(g)
-		if err != nil {
-			continue
-		}
-		p := place.FromKey(w.Path)
-		if p.Path == "" {
-			continue
-		}
-		if _, ok := at[p.App]; !ok {
-			apps = append(apps, p.App)
-		}
-		at[p.App] = append(at[p.App], p.Path)
-	}
-	var out []linkShare
-	for _, app := range apps {
-		x := linkShare{dirs: at[app]}
-		if app != "" {
-			x.name = s.computerName(app)
-			x.at = place.At(x.name, s.ownName())
-		}
-		if fold, err := s.localFolder(app); err == nil {
-			var dirs []string
-			for _, d := range at[app] {
-				if d := fold.Native(d); fold.IsAbs(d) && !slices.Contains(dirs, d) {
-					dirs = append(dirs, d)
-				}
-			}
-			if len(dirs) == 0 {
-				continue
-			}
-			x.dirs, x.fold, x.browse = dirs, fold.Within(dirs...), fold.Browser(dirs...)
-		}
-		out = append(out, x)
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("%w: no folder shared", fs.ErrNotExist)
-	}
-	return out, nil
 }
 
 // seenBy: c sees session (or channel) st: one not a guest every one, anyone else the channels it

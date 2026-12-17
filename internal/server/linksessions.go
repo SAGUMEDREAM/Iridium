@@ -213,9 +213,8 @@ func (s *Server) standOf(app string) linkStand {
 
 // linkPeer is B as this Iridium serves it (sessions.Peer).
 type linkPeer struct {
-	hostFiles string // login with Bash on this file request, empty for shared folders only
-	s         *Server
-	l         serverlink.Link
+	s *Server
+	l serverlink.Link
 }
 
 // whose is how the sessions B holds here are kept (heldKey: "held:<whose>/<session>"), and the
@@ -501,7 +500,7 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		if o.New != nil {
 			start = *o.New
 		}
-		// In the folder B asks, if it is in one shared with B (linkShares); else the offer's.
+		// In the folder B asks, if it is in one shared with B; else the offer's.
 		cwd := off.Cwd
 		if start.Cwd != "" {
 			dir, err := p.linkCwd(ctx, start.Cwd)

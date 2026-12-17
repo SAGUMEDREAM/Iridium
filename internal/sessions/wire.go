@@ -131,6 +131,10 @@ const TakesIr = "ir"
 // turns B called in each, as A keeps them (#1255). One that does not would answer all of B's.
 const GivesChannelUsage = "channelusage"
 
+// GivesHTTPFiles: A serves cross-Link file operations over HTTP /v1/internal/files* authorized
+// live by A's own machine access rules (Server.uses).
+const GivesHTTPFiles = "httpfiles"
+
 // TakesLinks: B makes the file links of an agent A runs for it in a turn B called (POST
 // internal/links with the ref of A's link), reading the file from A by FileRead: the channel's
 // Iridium resolves them (docs/link.md "文件链接").

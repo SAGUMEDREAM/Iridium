@@ -214,9 +214,6 @@ func (p linkPeer) CheckCall(m sessions.Msg) (sessions.Peer, error) {
 	} else if node, login, ok := ident.Login(m.Who); ok && node == l.App {
 		id := gate.Identity{Node: true, App: node, Login: login, Self: p.s.self, Limited: m.Limited}
 		if grant := p.s.linkGrant(l, id, !m.Limited); grant.All {
-			if grant.Bash && strings.HasPrefix(m.M, "Folder") {
-				p.hostFiles = m.Who
-			}
 			return p, nil
 		}
 		return nil, p.s.deny(caller{Identity: id}, &access.Denied{What: what, Need: access.NeedUser})

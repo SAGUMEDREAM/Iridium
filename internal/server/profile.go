@@ -247,9 +247,9 @@ func (s *Server) faceValue(c caller, v string, dir place.Place) (glyphOf string,
 		ctx, cancel := context.WithTimeout(context.Background(), folder.BrowseTimeout)
 		defer cancel()
 		var fold folder.Folder
-		pa, serr := s.placeID(caller{}, at.App)
+		pa, serr := s.placeID(c, at.App)
 		if serr == nil {
-			fold, serr = s.folder(ctx, caller{}, pa)
+			fold, serr = s.folder(ctx, c, pa)
 		}
 		var st api.DirEntry
 		if serr == nil {

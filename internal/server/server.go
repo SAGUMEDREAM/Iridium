@@ -71,8 +71,6 @@ type Server struct {
 	choosing sync.Map
 	// copies: the copies of files running (copyOne), each once.
 	copies folder.Copies
-	// linkWrites: the files another Iridium is writing here, a piece a call (linkfiles.go).
-	linkWrites sync.Map
 	// probeWait: how long agentChoices waits for a kind's models asked of the agent itself
 	// (session.ProbeModels) where no session of it said them; 0: probeWait.
 	probeWait time.Duration

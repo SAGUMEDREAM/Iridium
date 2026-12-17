@@ -11,9 +11,12 @@ import (
 	"github.com/kumoSleeping/iridium/internal/folder"
 )
 
-// A file of a session another Iridium runs, either way, in pieces over the connection as the
-// files of a shared folder are (FolderRead, folder.Pieced): as large as a file there or here may
-// be. An Iridium from before FileRead and UploadPart answers ErrOlder.
+// MaxFolderRead is the most one file piece call transfers (4 MiB).
+const MaxFolderRead = 4 << 20
+
+// A file of a session another Iridium runs, either way, in pieces over the connection
+// (folder.Pieced): as large as a file there or here may be. An Iridium from before FileRead and
+// UploadPart answers ErrOlder.
 
 // ReadFile is file ref of session id's record wherever it runs: what it is, and its bytes, each
 // piece asked there as it is read (FileRead, its calls under ctx).

@@ -1,16 +1,21 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
@@ -20,15 +25,15 @@ import (
 var errNoExecutors = errors.New("no executors here")
 
 // folder is the files at place at for c: this computer's (placeHere), a connected computer's
-// through its executor, another Iridium's linked here (what it shares, at its host or a computer
-// there) over the sessions connection, a computer of the Iridium that called c's turn over its
-// file routes (callerFiles). The one place that tells them apart.
+// through its executor, another Iridium's linked here (its host or a bound/shared computer there)
+// over its HTTP file routes (nodeFolder), or a computer of the Iridium that called c's turn over
+// its file routes (callerFiles). The one place that tells them apart.
 func (s *Server) folder(ctx context.Context, c caller, at placeAt) (folder.Folder, error) {
 	switch at.Kind {
 	case placeHere:
 		return s.localFolder("")
 	case placeNode:
-		return s.nodeFolder(ctx, at.ID, at.Computer)
+		return s.nodeFolder(ctx, c, at.ID, at.Computer)
 	case placeCaller:
 		ir := s.calledAt(c)
 		return folder.Node(at.ID, "", callerFiles{s: s, ir: ir, session: c.session, name: at.ID}, nil), nil
@@ -56,84 +61,170 @@ func (s *Server) localFolder(id string) (folder.Folder, error) {
 	return folder.Computer(mc, hi), nil
 }
 
-// nodeFolder is the files node (another Iridium linked here, its app ID) shares with this one at
-// its computer (its name there, "" its host): those of the folders of the groups it shares
-// (docs/node.md "目标"), as it says them now.
-func (s *Server) nodeFolder(ctx context.Context, node, computer string) (folder.Folder, error) {
-	rm := s.far.Remote(node)
-	if !rm.Online() {
+// nodeFolder forwards file operations at node (another Iridium linked here, its app ID) and
+// computer (its name there, "" its host) over Link HTTP to that peer's /v1/internal/files* routes
+// as c's Link login (linkLogin), so the peer authorizes every call live through its own uses().
+func (s *Server) nodeFolder(_ context.Context, c caller, node, computer string) (folder.Folder, error) {
+	if s.far != nil {
+		rm := s.far.Remote(node)
+		if !rm.Online() {
+			return nil, fmt.Errorf("%w: %s", errOffline, s.nodeName(node))
+		}
+		if !rm.Gives(sessions.GivesHTTPFiles) {
+			return nil, fmt.Errorf("%w: %s: 对方版本过旧", errOffline, s.nodeName(node))
+		}
+	}
+	linkID, linked := "", false
+	if s.linkc != nil {
+		linkID, linked = s.linkc.Of(node)
+	}
+	if !linked {
 		return nil, fmt.Errorf("%w: %s", errOffline, s.nodeName(node))
 	}
-	ctx, cancel := context.WithTimeout(ctx, folder.BrowseTimeout)
-	defer cancel()
-	roots, err := rm.Folders(ctx)
-	if errors.Is(err, sessions.ErrOlder) {
-		return nil, fmt.Errorf("%w: %s is of an older version, which shares no folder this way", errOffline, s.nodeName(node))
+	f := nodeFiles{
+		s:      s,
+		c:      c,
+		node:   node,
+		linkID: linkID,
+		pre:    place.At(computer, node),
+	}
+	return folder.Node(node, computer, f, nil), nil
+}
+
+// nodeFiles reaches a linked Iridium's files over Link HTTP (/v1/internal/files*) as c's linkLogin.
+type nodeFiles struct {
+	s      *Server
+	c      caller
+	node   string
+	linkID string
+	pre    string
+}
+
+func (x nodeFiles) do(ctx context.Context, method, route, path string, q url.Values, body io.Reader, size int64) ([]byte, error) {
+	if q == nil {
+		q = url.Values{}
+	}
+	q.Set("path", place.Join(x.pre, path))
+	rd := body
+	hasBody := body != nil
+	if hasBody && size == 0 {
+		rd = http.NoBody
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "/v1/internal/"+route+"?"+q.Encode(), rd)
+	if err != nil {
+		return nil, err
+	}
+	if hasBody {
+		req.ContentLength = size
+		req.Header.Set("Content-Type", "application/octet-stream")
+	}
+	as := x.s.linkLogin(x.c, x.node)
+	resp, err := x.s.linkc.Send(ctx, x.linkID, &as, req)
+	if errors.Is(err, serverlink.ErrOffline) {
+		return nil, fmt.Errorf("%w: %s", errOffline, x.s.nodeName(x.node))
 	}
 	if err != nil {
 		return nil, err
 	}
-	f := nodeAt{rm, ""}
-	if computer != "" {
-		f.pre = place.At(computer, s.nodeName(node))
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, sessions.MaxFolderRead+1<<20))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", errOffline, x.s.nodeName(x.node))
 	}
-	var at []string
-	for _, r := range roots {
-		if p, ok := f.in(r); ok {
-			at = append(at, p)
-		}
+	status := resp.StatusCode
+	if status == http.StatusUnauthorized {
+		status = http.StatusForbidden
 	}
-	return folder.Node(node, computer, f, at), nil
+	if status >= 300 {
+		return nil, callerRefusal(status, raw)
+	}
+	return raw, nil
 }
 
-// nodeAt is another Iridium's files at one place there, its paths bare here: its host's as they
-// cross, a computer's written whole on the wire (pre, <computer>@<node>; that Iridium takes the
-// computer alone and answers <computer>@<its own name>:<path>, linkPeer.share).
-type nodeAt struct {
-	folder.Far
-	pre string
+func (x nodeFiles) FolderList(ctx context.Context, path string) (api.DirListing, error) {
+	return x.list(ctx, path, nil)
 }
 
-// on is path here as it crosses.
-func (n nodeAt) on(path string) string {
-	if n.pre == "" {
-		return path
-	}
-	return place.Join(n.pre, path)
+func (x nodeFiles) FolderBrowse(ctx context.Context, path string) (api.DirListing, error) {
+	return x.list(ctx, path, url.Values{"browse": {"1"}})
 }
 
-// in is path, as that Iridium answers it, here: ok, it is at this place.
-func (n nodeAt) in(path string) (string, bool) {
-	name, rest, whole := place.Split(path)
-	if n.pre == "" {
-		return path, !whole
+func (x nodeFiles) list(ctx context.Context, path string, q url.Values) (api.DirListing, error) {
+	b, err := x.do(ctx, http.MethodGet, "files", path, q, nil, 0)
+	if err != nil {
+		return api.DirListing{}, err
 	}
-	if !whole {
-		return "", false
+	var l api.DirListing
+	if err := json.Unmarshal(b, &l); err != nil {
+		return api.DirListing{}, err
 	}
-	comp, _, _ := place.Ref(name)
-	want, _, _ := place.Ref(n.pre)
-	return rest, gate.NameKey(comp) == gate.NameKey(want)
+	if _, rest, ok := place.Split(l.Path); ok {
+		l.Path = rest
+	}
+	return l, nil
 }
 
-func (n nodeAt) FolderList(ctx context.Context, path string) (api.DirListing, error) {
-	l, err := n.Far.FolderList(ctx, n.on(path))
-	if p, ok := n.in(l.Path); ok {
-		l.Path = p
+func (x nodeFiles) FolderRoots(ctx context.Context) ([]string, error) {
+	b, err := x.do(ctx, http.MethodGet, "files", "", url.Values{"roots": {"1"}}, nil, 0)
+	if err != nil {
+		return nil, err
 	}
-	return l, err
+	var roots []string
+	if err := json.Unmarshal(b, &roots); err != nil {
+		return nil, err
+	}
+	return roots, nil
 }
-func (n nodeAt) FolderStat(ctx context.Context, path string) (api.DirEntry, error) {
-	return n.Far.FolderStat(ctx, n.on(path))
+
+func (x nodeFiles) FolderStat(ctx context.Context, path string) (api.DirEntry, error) {
+	b, err := x.do(ctx, http.MethodGet, "files/stat", path, nil, nil, 0)
+	if err != nil {
+		return api.DirEntry{}, err
+	}
+	var e api.DirEntry
+	return e, json.Unmarshal(b, &e)
 }
-func (n nodeAt) FolderRead(ctx context.Context, path string, offset, length int64) ([]byte, error) {
-	return n.Far.FolderRead(ctx, n.on(path), offset, length)
+
+func (x nodeFiles) FolderRead(ctx context.Context, path string, offset, length int64) ([]byte, error) {
+	q := url.Values{"offset": {strconv.FormatInt(offset, 10)}, "length": {strconv.FormatInt(length, 10)}}
+	return x.do(ctx, http.MethodGet, "files/read", path, q, nil, 0)
 }
-func (n nodeAt) FolderWrite(ctx context.Context, path string, r io.Reader, size int64) error {
-	return n.Far.FolderWrite(ctx, n.on(path), r, size)
+
+func (x nodeFiles) FolderWrite(ctx context.Context, path string, r io.Reader, size int64) error {
+	q := url.Values{"size": {strconv.FormatInt(size, 10)}}
+	_, err := x.do(ctx, http.MethodPut, "files/write", path, q, r, size)
+	return err
 }
-func (n nodeAt) FolderMkdir(ctx context.Context, path string) error {
-	return n.Far.FolderMkdir(ctx, n.on(path))
+
+func (x nodeFiles) FolderMkdir(ctx context.Context, path string) error {
+	_, err := x.do(ctx, http.MethodPost, "files/mkdir", path, nil, nil, 0)
+	return err
+}
+
+func (x nodeFiles) FolderCommit(ctx context.Context, path, base string, data []byte) error {
+	_, err := x.do(ctx, http.MethodPut, "files/commit", path, url.Values{"base": {base}}, bytes.NewReader(data), int64(len(data)))
+	return err
+}
+
+// mayReachNode checks single-hop eligibility for c before forwarding a placeNode file request to
+// node; the peer's own uses() performs all permission checks.
+func (s *Server) mayReachNode(c caller, node string) error {
+	if s.isLinkCaller(c) || s.viaLink(c) {
+		return errThirdHop
+	}
+	if ir := s.calledAt(c); ir != "" && node != s.callerApp(ir) {
+		return errThirdHop
+	}
+	if c.Host() || c.Web() {
+		return nil
+	}
+	if c.session != "" && node != "" && node == c.App {
+		return nil
+	}
+	if s.isNodeApp(c.App) {
+		return errThirdHop
+	}
+	return errNonGuestOnly
 }
 
 // folderFor is the folder at place at for c, wrapped with folder.Checked so every call, streamed
@@ -155,11 +246,8 @@ func (s *Server) folderFor(ctx context.Context, c caller, at placeAt, own bool) 
 			return true, nil, nil
 		}), nil
 	case placeNode:
-		if s.isLinkCaller(c) || s.viaLink(c) {
-			return nil, errThirdHop
-		}
-		if !c.Host() && !c.Web() {
-			return nil, errNonGuestOnly
+		if err := s.mayReachNode(c, at.ID); err != nil {
+			return nil, err
 		}
 		return s.folder(ctx, c, at)
 	}
@@ -303,8 +391,4 @@ func readAll(ctx context.Context, fold folder.Folder, path string, limit int64) 
 	}
 	defer f.Close()
 	return io.ReadAll(io.LimitReader(f, limit+1))
-}
-
-func (n nodeAt) FolderCommit(ctx context.Context, path, base string, data []byte) error {
-	return n.Far.FolderCommit(ctx, n.on(path), base, data)
 }

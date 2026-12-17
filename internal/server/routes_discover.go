@@ -118,7 +118,7 @@ func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) 
 	}
 	fold, err := s.folder(r.Context(), c, at)
 	if err != nil {
-		s.error(w, r, err)
+		s.folderFault(w, r, err)
 		return "", false
 	}
 	p, err := s.pathAt(c, fold, path)
@@ -137,7 +137,7 @@ func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) 
 		refuse(w, http.StatusUnprocessableEntity, "no_such_path", err.Error())
 		return "", false
 	case err != nil:
-		s.fileError(w, r, err)
+		s.folderError(w, r, err)
 		return "", false
 	case st.Type != "dir":
 		fail(w, http.StatusBadRequest, "not a folder: "+p)

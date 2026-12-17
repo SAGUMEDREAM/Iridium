@@ -21,53 +21,8 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
-	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
-
-func bindLogins(t *testing.T, provider *live, providerLogin string, client *live, clientLogin string) {
-	t.Helper()
-	if code := client.asLogin(client.s.webToken, clientLogin, "POST", "/v1/internal/binds", api.NewBind{There: provider.s.personID(providerLogin)}, nil); code != 200 {
-		t.Fatalf("bind ask: %d", code)
-	}
-	var needs api.Needs
-	if code := provider.asLogin(provider.s.webToken, providerLogin, "GET", "/v1/internal/needs", nil, &needs); code != 200 {
-		t.Fatalf("bind needs: %d", code)
-	}
-	for _, n := range needs.Pending {
-		if n.Kind == api.NeedLinkBind {
-			if code := provider.asLogin(provider.s.webToken, providerLogin, "POST", "/v1/internal/needs/"+n.ID, api.NeedAnswer{Allow: true}, nil); code != 200 {
-				t.Fatalf("bind allow: %d", code)
-			}
-			return
-		}
-	}
-	t.Fatal("missing link_bind need")
-}
-
-func waitPairRefresh(t *testing.T, l *live) {
-	t.Helper()
-	l.s.pairPlacesSoon()
-	for deadline := time.Now().Add(8 * time.Second); ; time.Sleep(15 * time.Millisecond) {
-		l.s.pairPCs.mu.Lock()
-		busy := l.s.pairPCs.busy
-		l.s.pairPCs.mu.Unlock()
-		if !busy {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("pairPlaces refresh timed out")
-		}
-	}
-}
-
-func startAgentTurnFor(t *testing.T, l *live, sid, login string) string {
-	t.Helper()
-	in := session.NewInputID()
-	l.s.noteInput(sid, in, l.s.webWho(login, login))
-	l.s.originNotice(session.Notice{Kind: session.NoticeTurnStart, Session: sid, Turn: "turn-" + in, Input: in})
-	return "agent-in:" + sid
-}
 
 // TestMachineAccessConsistencyTable verifies that for the same person and target machine,
 // command execution (sh), terminal screen/input, directory listing (ls), copy-read, and

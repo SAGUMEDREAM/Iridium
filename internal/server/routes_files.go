@@ -78,16 +78,30 @@ func (s *Server) fileRoutes(mux *http.ServeMux, local bool) {
 		}
 		return s.viaOnly(h)
 	}
+	irOrLink := func(h http.HandlerFunc) http.HandlerFunc {
+		if local {
+			return h
+		}
+		return func(w http.ResponseWriter, r *http.Request) {
+			c := callerOf(r)
+			if c.via != "" && c.session != "" || s.isLinkCaller(c) && c.Login != "" {
+				h(w, r)
+				return
+			}
+			refuse(w, http.StatusForbidden, "no_permission", "ir on the host, or an agent's ir at another computer or Iridium")
+		}
+	}
 	// An agent's file links are made where its channels are: here (linkThere, linkFar).
 	mux.HandleFunc("POST /v1/internal/links", ir(s.linkPath))
-	// A folder listed by one not a guest or an agent here of a turn not a guest's (hostAgent), or
-	// one at the Iridium that called the agent's turn, for that one to decide (callerAgent);
-	// copied also by an agent of anyone's turn run here or reached over a Link (agentHere; kumo,
-	// 2026-12-07, 2026-12-09): between the computer it runs at, every host in a Link and the
-	// computers of the person its turn is for. Each place then as usesComputer says; one at a
-	// computer here by its one rule alone, a guest's at its own too (computerPath).
-	mux.HandleFunc("GET /v1/internal/files", ir(s.nonGuestOr(func(c caller, r *http.Request) bool {
-		return s.callerAgent(c, r) || s.computerPath(c, r)
+	// A folder listed by one not a guest or an agent here of a turn not a guest's (hostAgent),
+	// one at the Iridium that called the agent's turn (callerAgent), a place c may use
+	// (computerPath), or a linked Iridium forwarding a place path for live uses() verification;
+	// copied or edited by an agent or non-guest here, each place authorized through folderFor.
+	pathAsk := func(c caller, r *http.Request) bool {
+		return (c.byAgent() || s.isLinkCaller(c)) && r.URL.Query().Get("path") != ""
+	}
+	mux.HandleFunc("GET /v1/internal/files", irOrLink(s.nonGuestOr(func(c caller, r *http.Request) bool {
+		return s.callerAgent(c, r) || s.computerPath(c, r) || pathAsk(c, r)
 	}, s.listDir)))
 	byAgent := func(c caller, _ *http.Request) bool { return c.byAgent() }
 	mux.HandleFunc("POST /v1/internal/files/tool", ir(s.nonGuestOr(byAgent, s.fileTool)))
@@ -96,8 +110,11 @@ func (s *Server) fileRoutes(mux *http.ServeMux, local bool) {
 		mux.HandleFunc("POST /v1/internal/sessions/{id}/attach", s.use(s.attachPath))
 		return
 	}
-	// files/copy's pieces, the folder over the wire, for an agent another Iridium runs (callerFiles).
-	wire := ir(s.nonGuestOr(byAgent, s.overWire))
+	// files/copy's pieces, the folder over the wire, for an agent another Iridium runs (callerFiles)
+	// or a linked Iridium forwarding placeNode operations (nodeFiles).
+	wire := irOrLink(s.nonGuestOr(func(c caller, r *http.Request) bool {
+		return c.byAgent() || s.isLinkCaller(c) && r.URL.Query().Get("path") != ""
+	}, s.overWire))
 	mux.HandleFunc("GET /v1/internal/files/stat", wire)
 	mux.HandleFunc("GET /v1/internal/files/read", wire)
 	mux.HandleFunc("PUT /v1/internal/files/write", wire)
@@ -422,9 +439,62 @@ func (s *Server) linkFar(w http.ResponseWriter, r *http.Request, c caller, ref s
 }
 
 // listDir is GET /v1/internal/files?path=: one level of a folder here or at a computer, path a
-// place (<computer>@<node>:<path>), checked against caller and guard.
+// place (<computer>@<node>:<path>), checked against caller and guard. With ?roots=1 it answers
+// the folder's Roots; with ?browse=1 it answers the web file-browser listing.
 func (s *Server) listDir(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	c := callerOf(r)
+	if q.Get("roots") == "1" {
+		at, _, err := s.placeOf(c, q.Get("path"))
+		if err != nil {
+			s.folderFault(w, r, err)
+			return
+		}
+		fold := s.folderAt(w, r, at)
+		if fold == nil {
+			return
+		}
+		roots := fold.Roots()
+		out := make([]string, 0, len(roots))
+		for _, root := range roots {
+			out = append(out, fold.Page(root))
+		}
+		reply(w, http.StatusOK, out)
+		return
+	}
+	if q.Get("browse") == "1" {
+		at, p, err := s.placeOf(c, q.Get("path"))
+		if err != nil {
+			s.folderFault(w, r, err)
+			return
+		}
+		fold := s.folderAt(w, r, at)
+		if fold == nil {
+			return
+		}
+		if p == "" {
+			p = "~"
+			if roots := fold.Roots(); len(roots) > 0 {
+				p = roots[0]
+			}
+		}
+		if !(p == "/" && windowsFolder(fold)) {
+			if p, err = s.pathAt(c, fold, p); err != nil {
+				s.folderFault(w, r, err)
+				return
+			}
+		}
+		b := fold.Browser()
+		l, err := b.List(r.Context(), p)
+		if err != nil {
+			s.folderError(w, r, err)
+			return
+		}
+		l.AtRoot = l.AtRoot || atRoot(b, l.Path)
+		l.Path = s.placeOut(c, b, l.Path)
+		reply(w, http.StatusOK, l)
+		return
+	}
 	fold, p := s.folderPlace(w, r, q.Get("path"))
 	if fold == nil {
 		return
@@ -434,7 +504,7 @@ func (s *Server) listDir(w http.ResponseWriter, r *http.Request) {
 		s.folderError(w, r, err)
 		return
 	}
-	l.Path = s.placeOut(callerOf(r), fold, l.Path)
+	l.Path = s.placeOut(c, fold, l.Path)
 	reply(w, http.StatusOK, l)
 }
 
@@ -544,7 +614,7 @@ func (s *Server) computerPath(c caller, r *http.Request) bool {
 		_, err := s.uses(c, at.ID)
 		return err == nil
 	case placeNode:
-		return (c.Host() || c.Web()) && !s.isLinkCaller(c) && !s.viaLink(c)
+		return s.mayReachNode(c, at.ID) == nil
 	case placeCaller:
 		return s.calledAt(c) != ""
 	}

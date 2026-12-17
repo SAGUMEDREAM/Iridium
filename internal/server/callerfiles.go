@@ -136,11 +136,12 @@ type callerAnswer struct {
 	body     []byte
 	msg      string
 	notExist bool
+	exist    bool
 }
 
 func (e *callerAnswer) Error() string { return e.msg }
 func (e *callerAnswer) Is(t error) bool {
-	return t == fs.ErrNotExist && e.notExist
+	return t == fs.ErrNotExist && e.notExist || t == fs.ErrExist && e.exist
 }
 
 func callerRefusal(code int, body []byte) error {
@@ -150,7 +151,13 @@ func callerRefusal(code int, body []byte) error {
 	if msg == "" {
 		msg = fmt.Sprintf("%d %s", code, strings.TrimSpace(string(body)))
 	}
-	return &callerAnswer{code: code, body: body, msg: msg, notExist: code == http.StatusUnprocessableEntity && (a.Code == "no_such_path" || a.Code == "no_such_file")}
+	return &callerAnswer{
+		code:     code,
+		body:     body,
+		msg:      msg,
+		notExist: code == http.StatusUnprocessableEntity && (a.Code == "no_such_path" || a.Code == "no_such_file"),
+		exist:    code == http.StatusConflict && a.Code == "exists",
+	}
 }
 
 // callerRefused answers err as the Iridium that called the turn did, if it is its refusal.

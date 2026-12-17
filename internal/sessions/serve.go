@@ -46,7 +46,7 @@ type Open struct {
 	// New: one made anew, as that Iridium starts a session of its own (its role, model, effort,
 	// mode, preset, key, persona, name): made here as one of this one's is, of the kind the login
 	// is, but for what is of that Iridium's place alone. Its Cwd: the folder it is made in here,
-	// within a folder of a group shared with that one (PeerFolders), refused outside them; none,
+	// within a folder of a group shared with that one, refused outside them; none,
 	// the one the login was shared with. Its Avatar: a glyph, or the image that Iridium made of
 	// what it was given (a data: URL). Nil: a start of the kind as it is.
 	New *api.NewSession `json:"new,omitempty"`
@@ -102,17 +102,13 @@ type Peer interface {
 	// (turn) reports on: told it with the turn's start (session.Notice.Reports), so that the turn
 	// is whose that one was there; "" none.
 	Reports(id, turn string) string
-	// The files of the folders shared with it (PeerFolders).
-	PeerFolders
 }
 
 // PeerCalls are the calls of Peer another Iridium may make, made by their names as those of
 // Sessions are (none is written out here); every other is refused. Each checks at its entry what
-// it is of: a session, run for that Iridium; a folder's file, in a shared group's folder
-// (PeerFolders).
+// it is of: a session, run for that Iridium.
 var PeerCalls = map[string]bool{
 	"Open": true, "Close": true, "Choices": true, "PeerSessions": true, "PeerUsage": true, "PeerQuota": true, "PeerSync": true, "Decline": true,
-	"Folders": true, "FolderList": true, "FolderStat": true, "FolderRead": true, "FolderWritePart": true, "FolderCommit": true, "FolderMkdir": true,
 }
 
 var (
@@ -184,7 +180,7 @@ func (f *Feed) tap(t func(session.Notice)) (stop func()) {
 func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, p Peer, node string, logf func(string, ...any)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if err := c.Write(ctx, Msg{Hello: &Hello{Node: node, Methods: Methods(), Gives: []string{TakesIr, GivesChannelUsage}, OwnIDs: true, Wire: WireNow, Version: version.Version}}); err != nil {
+	if err := c.Write(ctx, Msg{Hello: &Hello{Node: node, Methods: Methods(), Gives: []string{TakesIr, GivesChannelUsage, GivesHTTPFiles}, OwnIDs: true, Wire: WireNow, Version: version.Version}}); err != nil {
 		return err
 	}
 	var mu sync.Mutex

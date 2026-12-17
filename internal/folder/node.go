@@ -16,11 +16,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
 )
 
-// Far is what another Iridium linked here gives of its files, read and written as files here
-// are: those in the folders of the groups it shares with this one
-// (sessions.Remote, over the sessions connection; it holds them to those itself,
-// sessions.PeerFolders), a computer at the Iridium that called an agent's turn, as that one
-// serves it to the agent (server's callerFiles).
+// Far is what another Iridium linked here gives of its files over HTTP /v1/internal/files*, read
+// and written as files here are: a linked peer's host or bound computer (server's nodeFiles), or a
+// computer at the Iridium that called an agent's turn (server's callerFiles).
 type Far interface {
 	FolderList(ctx context.Context, path string) (api.DirListing, error)
 	FolderStat(ctx context.Context, path string) (api.DirEntry, error)
@@ -28,6 +26,14 @@ type Far interface {
 	FolderWrite(ctx context.Context, path string, r io.Reader, size int64) error
 	FolderMkdir(ctx context.Context, path string) error
 	FolderCommit(ctx context.Context, path, base string, data []byte) error
+}
+
+// FarBrowser is optionally implemented by Far when the remote node serves web file-browser
+// listings (dot entries omitted, ancestor navigation, and root detection) and lazy shared-folder
+// roots over HTTP.
+type FarBrowser interface {
+	FolderBrowse(ctx context.Context, path string) (api.DirListing, error)
+	FolderRoots(ctx context.Context) ([]string, error)
 }
 
 // farPiece is the most one FolderRead is asked for (sessions.MaxFolderRead).
@@ -56,8 +62,10 @@ func (n *node) App() string { return n.app }
 func (n *node) Computer() string { return n.computer }
 
 func (n *node) Native(p string) string {
-	if p == "" && len(n.roots) > 0 {
-		return n.roots[0]
+	if p == "" {
+		if roots := n.Roots(); len(roots) > 0 {
+			return roots[0]
+		}
 	}
 	return p
 }
@@ -73,7 +81,19 @@ func (n *node) Join(dir, name string) string {
 	return strings.TrimRight(dir, `/\`) + "/" + name
 }
 
-func (n *node) Roots() []string      { return n.roots }
+func (n *node) Roots() []string {
+	if len(n.roots) > 0 {
+		return n.roots
+	}
+	if fb, ok := n.f.(FarBrowser); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), BrowseTimeout)
+		defer cancel()
+		if roots, err := fb.FolderRoots(ctx); err == nil {
+			return roots
+		}
+	}
+	return nil
+}
 func (n *node) Page(p string) string { return p }
 
 // Dir is p's parent as the other writes it, "" at a root (/, a drive's, ~).
@@ -147,6 +167,19 @@ func (n *node) Stat(ctx context.Context, path string) (api.DirEntry, error) {
 func (n *node) List(ctx context.Context, path string) (api.DirListing, error) {
 	if err := n.in(path); err != nil {
 		return api.DirListing{}, err
+	}
+	if n.browser {
+		if fb, ok := n.f.(FarBrowser); ok {
+			l, err := fb.FolderBrowse(ctx, path)
+			if err != nil {
+				return api.DirListing{}, farErr(err)
+			}
+			if l.Entries == nil {
+				l.Entries = []api.DirEntry{}
+			}
+			l.ReadOnly = true
+			return l, nil
+		}
 	}
 	l, err := n.f.FolderList(ctx, path)
 	if err != nil {
