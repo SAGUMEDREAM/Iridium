@@ -7,7 +7,7 @@
 // level and the mode again: agy goes back to its own default for them. Iridium's system prompt goes
 // in at session/new only (agy keeps the one a session began with).
 //
-// agy keeps its conversations in a store Iridium cannot read (SQLite of protobufs), so the driver
+// For hosted sessions the driver records the ACP stream, including the input ids: it
 // hands each piece of the conversation over as a Record once it is whole, for the record Iridium
 // keeps itself (transcript.Own). A session taken up from agy's store, of which Iridium has no
 // record yet, is opened with session/load, whose history, replayed, is recorded the same way.
@@ -1570,4 +1570,11 @@ func mcpEnvOf(env []string) []map[string]string {
 		}
 	}
 	return out
+}
+
+// Subagent reads a child with the same tool names and arguments as ACP.
+func Subagent(path string) *transcript.File {
+	return transcript.OpenAgySubagent(path, func(name string, in json.RawMessage) (string, any) {
+		return toolOf(&update{Name: name, RawInput: in})
+	})
 }

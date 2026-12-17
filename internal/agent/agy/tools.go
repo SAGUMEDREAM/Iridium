@@ -19,6 +19,7 @@ import (
 // names are agy's tools by the names the page knows (Claude's, pi's): seen in agy 1.5.9's
 // run_command, write_file, read_file and edit_file; the others as its binary names them.
 var names = map[string]string{
+	"invoke_subagent":      "spawn_agent",
 	"run_command":          "bash",
 	"write_file":           "write",
 	"write_to_file":        "write",
@@ -85,6 +86,16 @@ func toolOf(u *update) (string, any) {
 			}
 			return "mcp__" + server + "__" + tool, args
 		}
+	}
+	if u.Name == "invoke_subagent" {
+		// ACP acknowledges the dispatch at once. The answer is in the child session.
+		role, _ := in["Role"].(string)
+		kind, _ := in["TypeName"].(string)
+		in["agent_path"] = cmp.Or(role, kind)
+		in["prompt"] = in["Prompt"]
+		delete(in, "Prompt")
+		delete(in, "Role")
+		return name, in
 	}
 	if name != u.Name {
 		for _, a := range aliases {

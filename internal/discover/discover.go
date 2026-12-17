@@ -542,10 +542,21 @@ func (x *Index) changedFile(f onDisk) *change {
 	if err != nil {
 		return nil
 	}
+	// SQLite can append steps for minutes before checkpointing the main file.
+	if f.agent == api.AgentAgy {
+		if wal, err := os.Stat(f.path + "-wal"); err == nil && wal.Size() > 0 && !wal.ModTime().Before(st.ModTime()) {
+			st = wal
+		}
+	}
 	x.mu.Lock()
 	e := x.entries[f.id]
 	same := e != nil && e.path == f.path && e.size == st.Size() && e.mtime.Equal(st.ModTime())
 	x.mu.Unlock()
+	if same && f.agent == api.AgentAgy && (e.sub && !e.done || !e.sub && e.title == "" && e.cwd == "") {
+		// The summary may be created after the first step, or settle after the last.
+		g := x.glanceAgy(onDisk{id: f.id})
+		same = !g.sub || e.sub && e.done == g.done
+	}
 	if same {
 		return nil
 	}
@@ -562,8 +573,14 @@ func (x *Index) changedFile(f onDisk) *change {
 
 func (x *Index) record(c *change) {
 	f, st, e, g := c.f, c.st, c.old, c.g
-	if e != nil && e.path == f.path && g.cwd == "" {
-		g.cwd = e.cwd // read before; the head does not change
+	if e != nil && e.path == f.path {
+		if g.cwd == "" {
+			g.cwd = e.cwd
+		}
+		if e.agent == api.AgentAgy && e.sub && !g.sub {
+			// A momentarily busy summary database must not make a child writable.
+			g = e.glimpse
+		}
 	}
 	x.mu.Lock()
 	x.entries[f.id] = &entry{onDisk: f, glimpse: g, size: st.Size(), mtime: st.ModTime()}
@@ -717,13 +734,20 @@ func (x *Index) Found(id string) (api.Session, *transcript.File, bool) {
 	if e == nil {
 		return api.Session{}, nil, false
 	}
-	var f *transcript.File
-	// One whose record Iridium keeps (agy) has none until it is taken up.
-	if info, ok := agents.Get(e.agent); ok && !info.OwnRecord {
-		if f = x.files[id]; f == nil || f.Path() != e.path {
+	// A regular agy session has no record here until it is taken up.
+	info, ok := agents.Get(e.agent)
+	child := e.sub && info.OpenSubagent != nil
+	if !ok || info.OwnRecord && !child {
+		return x.row(e), nil, true
+	}
+	f := x.files[id]
+	if f == nil || f.Path() != e.path {
+		if child {
+			f = info.OpenSubagent(e.path)
+		} else {
 			f = transcript.OpenAs(e.path, info.Format, x.o.Store.Sender)
-			x.files[id] = f
 		}
+		x.files[id] = f
 	}
 	return x.row(e), f, true
 }

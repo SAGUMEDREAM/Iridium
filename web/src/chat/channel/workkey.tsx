@@ -83,8 +83,10 @@ function useWorkers(id: string, l: WorkLent | undefined, list: Session[] | undef
   const agents = l?.agents ?? [];
   const stateAt = l?.stateAt ?? (() => undefined);
   const own = (s: string) => stateAt(s)?.tasks ?? [];
-  // Its subagents at work no task stands for (not in a chat of one: only its background shows).
-  const loose = l && !l.solo ? looseSubs(list, agents.map(recordOf), own, (s) => working(s, list?.find((x) => x.id === s.parent), at), subName) : new Map();
+  // In a chat of one, show only background tasks. agy reports its background
+  // subagents through discovery alone, without a separate task event.
+  const includeLoose = l && (!l.solo || agents[0]?.agent === "agy");
+  const loose = includeLoose ? looseSubs(list, agents.map(recordOf), own, (s) => working(s, list?.find((x) => x.id === s.parent), at), subName) : new Map();
   const tasksOf = (a: AgentRow) => {
     const rec = recordOf(a);
     const now = [...own(rec), ...(loose.get(rec) ?? [])];

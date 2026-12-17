@@ -701,6 +701,7 @@ func TestToolsAndResults(t *testing.T) {
 		{"write_file", `{"Content":"hello\n","Path":"/w/a.txt"}`, "write", `{"content":"hello\n","file_path":"/w/a.txt"}`},
 		{"read_file", `{"Path":"/w/a.txt"}`, "read", `{"file_path":"/w/a.txt"}`},
 		{"edit_file", `{"Path":"/w/a.txt","Replacement":"there","Target":"world"}`, "edit", `{"file_path":"/w/a.txt","new_string":"there","old_string":"world"}`},
+		{"invoke_subagent", `{"Prompt":"Check imports","Role":"Reviewer","TypeName":"self"}`, "spawn_agent", `{"TypeName":"self","agent_path":"Reviewer","prompt":"Check imports"}`},
 		{"swarm", `{"action":"models"}`, "swarm", `{"action":"models"}`},
 		{"call_mcp_tool", `{"Arguments":{"file_path":"/@ir/host@n/a.go"},"ServerName":"ir","ToolName":"read"}`, "read", `{"file_path":"/@ir/host@n/a.go"}`},
 		{"call_mcp_tool", `{"Arguments":{"Path":"x"},"ServerName":"ida","ToolName":"list"}`, "mcp__ida__list", `{"Path":"x"}`},

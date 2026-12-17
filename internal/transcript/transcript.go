@@ -1,5 +1,6 @@
-// Package transcript reads an agent's own transcript file as message blocks (Rhodium §7.7):
-// Claude's, Codex's, pi's and dsh's JSONL (dsh's zstd-compressed), each by its Format. Read-only. It keeps a byte-offset index of the lines that give blocks,
+// Package transcript reads an agent's own transcript as message blocks (Rhodium §7.7):
+// JSONL (dsh's zstd-compressed) or an agy subagent's SQLite steps. Read-only.
+// It keeps a byte-offset index of the lines that give blocks,
 // read once and then only the new bytes, so a page of a 100 MB file reads only that page.
 package transcript
 
@@ -78,6 +79,7 @@ type File struct {
 	path    string
 	sources Sources
 	format  Format
+	agy     *agyIndex // a subagent's SQLite steps, indexed by step number (agy.go)
 
 	mu    sync.Mutex
 	ino   uint64
@@ -102,7 +104,7 @@ type File struct {
 // entry is a line that gives blocks.
 type entry struct {
 	off    int64
-	n      int32 // its length, without the newline
+	n      int32 // its length without the newline, or an agy step index
 	msgs   uint16
 	blocks uint16
 }
@@ -146,6 +148,9 @@ func (f *File) Size() (int64, error) {
 
 // refresh indexes what was written since the last call. A file replaced or cut short is read anew.
 func (f *File) refresh() error {
+	if f.agy != nil {
+		return f.indexAgy()
+	}
 	st, err := os.Stat(f.path)
 	if err != nil {
 		return err
@@ -295,21 +300,41 @@ func (f *File) read(lines []entry) []api.Block {
 	if len(lines) == 0 {
 		return out
 	}
-	r, done, err := f.text()
+	r, done, err := f.openLines()
 	if err != nil {
 		return out
 	}
 	defer done()
 	for _, e := range lines {
-		buf := make([]byte, e.n)
-		if _, err := r.ReadAt(buf, e.off); err != nil {
+		buf, err := r.line(e)
+		if err != nil {
 			continue
 		}
 		out = append(out, f.format(e.off, buf, Clip, f.sources)...)
 	}
 	out = paired(out)
-	f.settle(r, out)
+	if r.file != nil {
+		f.settle(r.file, out)
+	}
 	return out
+}
+
+// A line is read by byte offset in a file or by step number in a database.
+type lineReader struct {
+	file io.ReaderAt
+	line func(entry) ([]byte, error)
+}
+
+func (f *File) openLines() (lineReader, func() error, error) {
+	if f.agy != nil {
+		return agyLines(f.path)
+	}
+	r, done, err := f.text()
+	return lineReader{file: r, line: func(e entry) ([]byte, error) {
+		buf := make([]byte, e.n)
+		_, err := r.ReadAt(buf, e.off)
+		return buf, err
+	}}, done, err
 }
 
 // text opens what the lines are read from at their offsets: the file, or a zstd file's decoded
@@ -383,14 +408,14 @@ func (f *File) whole(at string) ([]api.Block, int, entry, error) {
 		return nil, 0, entry{}, ErrNoBlock
 	}
 	e := f.lines[k]
-	r, done, err := f.text()
+	r, done, err := f.openLines()
 	f.mu.Unlock()
 	if err != nil {
 		return nil, 0, entry{}, err
 	}
 	defer done()
-	buf := make([]byte, e.n)
-	if _, err := r.ReadAt(buf, e.off); err != nil {
+	buf, err := r.line(e)
+	if err != nil {
 		return nil, 0, entry{}, err
 	}
 	blocks := f.format(e.off, buf, -1, f.sources)
@@ -483,7 +508,7 @@ func (f *File) walk(back bool, ok func(api.Block) bool) (*api.Block, error) {
 		return nil, err
 	}
 	lines := f.lines
-	r, done, err := f.text()
+	r, done, err := f.openLines()
 	f.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -497,8 +522,8 @@ func (f *File) walk(back bool, ok func(api.Block) bool) (*api.Block, error) {
 		if e.msgs == 0 {
 			continue
 		}
-		buf := make([]byte, e.n)
-		if _, err := r.ReadAt(buf, e.off); err != nil {
+		buf, err := r.line(e)
+		if err != nil {
 			return nil, err
 		}
 		blocks := f.format(e.off, buf, Clip, f.sources)

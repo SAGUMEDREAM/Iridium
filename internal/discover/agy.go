@@ -1,7 +1,7 @@
 package discover
 
 import (
-	"database/sql"
+	"cmp"
 	"encoding/json"
 	"net/url"
 	"path/filepath"
@@ -9,14 +9,10 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/transcript"
-
-	_ "modernc.org/sqlite"
 )
 
-// agy: <home>/conversations/<id>.db, a SQLite store of protobufs Iridium does not read; what the
-// list needs of each is in <home>/conversation_summaries.db (agy 1.5.9). A session of agy's own
-// shows no record here until Iridium takes it up, when agy gives its history again
-// (transcript.Own).
+// agy: <home>/conversations/<id>.db. Hosted sessions use the ACP record;
+// subagents have no ACP session here, so Found reads their steps directly.
 func (x *Index) agyDirs() []string {
 	if x.o.AgyHome == "" {
 		return nil
@@ -38,7 +34,7 @@ func (x *Index) agyIn(dir string) []onDisk {
 // if a subagent's.
 func (x *Index) glanceAgy(d onDisk) glimpse {
 	var g glimpse
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(x.o.AgyHome, "conversation_summaries.db")+"?mode=ro&_pragma=busy_timeout(1000)")
+	db, err := transcript.AgyDB(filepath.Join(x.o.AgyHome, "conversation_summaries.db"))
 	if err != nil {
 		return g
 	}
@@ -57,6 +53,13 @@ func (x *Index) glanceAgy(d onDisk) glimpse {
 	}
 	if parent != "" {
 		g.sub, g.parent = true, parent
+		// A background tool can keep working while the model is idle.
+		_ = db.QueryRow(`SELECT killed OR (status='CASCADE_RUN_STATUS_IDLE' AND NOT not_fully_idle) FROM conversation_summaries WHERE conversation_id=?`, d.id).Scan(&g.done)
+		if d.path != "" {
+			call, role := transcript.AgyDispatch(d.path, parent)
+			g.call = call
+			g.title = cmp.Or(g.title, cut(oneLine(role), transcript.TitleLen))
+		}
 	}
 	return g
 }

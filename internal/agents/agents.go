@@ -46,8 +46,8 @@ type Info struct {
 	// OwnID: the agent makes the session's id itself (Codex's thread) and reports it with
 	// Started; the session keeps it as the agent's id, beside its own.
 	OwnID bool
-	// OwnRecord: the agent keeps no transcript Iridium can read (agy), so Iridium keeps one itself
-	// (transcript.Own) from its driver's agent.Record events; Find gives it once it is there.
+	// OwnRecord: Iridium keeps the hosted session's record (transcript.Own)
+	// from its driver's agent.Record events. Find gives it once it is there.
 	OwnRecord bool
 	// KeepsPrompt: a resumed session keeps the system prompt it began with (Codex's thread its
 	// developerInstructions; agy's session/new alone takes one), so what changed since reaches it
@@ -64,6 +64,8 @@ type Info struct {
 	// Find is the transcript of the session, "" if there is none yet.
 	Find   func(w Where) (string, error)
 	Format transcript.Format
+	// OpenSubagent reads a child whose record differs from a hosted session's.
+	OpenSubagent func(path string) *transcript.File
 	// HomeDir is its directory in the user's home (".claude"), HomeVars the variables that move it
 	// elsewhere: what holds its logins and keys, never served nor offered (Homes).
 	HomeDir  string
@@ -156,7 +158,7 @@ var all = []Info{
 	},
 	{
 		// agy acp (1.5.9): the Agent Client Protocol; model, level and mode at once
-		// (session/set_config_option). Its store is SQLite of protobufs: Iridium keeps the record.
+		// (session/set_config_option). Only subagents are read from its SQLite store.
 		Agent: api.AgentAgy, Name: "Antigravity",
 		Caps: agent.Caps{
 			Modes: agy.Modes, DefaultMode: agy.DefaultMode, ModeSwitch: "now", Efforts: agy.Efforts, ModelEfforts: true,
@@ -176,7 +178,7 @@ var all = []Info{
 			}
 			return w.Record, nil
 		},
-		Format:  transcript.Own,
+		Format: transcript.Own, OpenSubagent: agy.Subagent,
 		HomeDir: ".gemini", SessionEnv: []string{"ANTIGRAVITY_CONVERSATION_ID"},
 		Proc: Proc{Programs: []string{"agy"}, Open: agyOpen, Flags: []string{"--conversation"}},
 	},
