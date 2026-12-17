@@ -47,7 +47,7 @@ type ui struct {
 	pageCookies func(address string) string // nil: defaultPageCookies (mygo.Cookies.List)
 
 	mu        sync.Mutex
-	waiting   bool                  // this computer's Iridium is waited for: shown once it runs
+	waiting   *mainWin              // show this computer's Iridium here once it runs, if still open
 	main      *mainWin              // the window with a rail used last (mainwin.go); nil: none open
 	mains     []*mainWin            // every window with a rail
 	hub       *pane                 // standalone mixed Inbox & Favorites window (hub.go); nil: closed
@@ -134,27 +134,14 @@ func gui(o Options) int {
 		u.sideSync()
 	}) // the window's record; the runtime runs on
 
-	c, err := loadConfig()
+	// Link needs the local server even on upgrades from remote-only or stopped
+	// configurations. Set it before restoring windows or syncing the runtime.
+	c, err := setServer(!o.NoServer)
 	if err != nil {
-		logf("config: %v", err)
+		logf("local startup: %v", err)
+		c, _ = loadConfig()
 	}
 	takeLang(c.Lang)
-	// This computer's own Iridium: put in the list and shown at the app's first start (kumo,
-	// 2026-11-22); on later starts the one shown last is, and the local one is kept at its address
-	// (its public one turned on or off).
-	// A first start runs nothing (kumo, 2026-11-22): the app's page offers this computer's own
-	// Iridium and adding another; nothing runs till one is chosen.
-	if addr, err := localAddress(); err != nil {
-		logf("local: %v", err)
-	} else if c.local() != nil {
-		if c2, err := updateConfig(func(c *Config) { c.setLocal(addr, false) }); err == nil {
-			c = c2
-		}
-	}
-	// Each start shows the picker alone (kumo, 2026-11-22). Only ordinary windows, each made as
-	// it is first shown (kumo, 2026-11-22: Wails with what it supports and no more): none made
-	// hidden ahead, none without a frame, none see-through. A window on an Iridium is made once
-	// one is picked (newWindow).
 	// The menu bar, with the zoom keys (⌘= or ⌘+ larger, ⌘- smaller, ⌘0 as it was; Ctrl on
 	// Windows and Linux), kept for the next start (kumo, 2026-11-20). A Mac's is the app's (kumo,
 	// 2026-11-22): ⌘, the control page, ⌘W closes the window (the app stays in the menu bar), ⌘Q
@@ -184,13 +171,10 @@ func gui(o Options) int {
 		go dropLoginItem()
 	})
 
-	if l := c.local(); l != nil && c.serverOn() && !o.NoServer {
-		go u.startLocal(l.URL, logf)
+	if err == nil && c.serverOn() {
+		go u.startLocal(c.local().URL, logf)
 	}
 	go u.syncRuntime(logf)
-	if o.NoServer {
-		_ = SetServer(false)
-	}
 	go u.upd.run()
 	go u.probe()
 	go u.syncFaces()
@@ -324,12 +308,12 @@ func (u *ui) startLocal(address string, logf func(string, ...any)) {
 	u.mu.Lock()
 	waiting := u.waiting
 	if err == nil {
-		u.waiting = false
+		u.waiting = nil
 	}
 	u.mu.Unlock()
 	c, _ := loadConfig()
-	if err == nil && waiting && c.current() == address {
-		u.switchTo(address)
+	if err == nil && waiting != nil && c.current() == address && c.serverOn() {
+		u.switchToIn(waiting, address, "")
 		return
 	}
 	// The app's own page says how it went.
@@ -412,6 +396,8 @@ func (u *ui) openMainIn(m *mainWin) {
 		}
 		return
 	}
+	// Restoring a window is not a request to undo an explicit server stop.
+	c.HideLocal = c.HideLocal || c.NoServer
 	at := c.current()
 	if s := c.server(at); s == nil || c.HideLocal && s.Local {
 		at = ""
@@ -473,7 +459,7 @@ func (u *ui) restoreWindows(c Config, open func(Frame) *mainWin, show func(*main
 // else as a window opened anew (openMainIn).
 func (u *ui) showKept(m *mainWin, address string) {
 	c, _ := loadConfig()
-	if s := c.server(address); s != nil && !(c.HideLocal && s.Local) {
+	if s := c.server(address); s != nil && !(s.Local && (c.HideLocal || c.NoServer)) {
 		u.switchToIn(m, address, "")
 		return
 	}
@@ -1253,12 +1239,15 @@ func (u *ui) switchToIn(m *mainWin, address, link string) {
 		if st, _ := u.here.get(); st != localRunning {
 			// Not running yet: start it in the background and switch to it once up.
 			_, _ = updateConfig(func(c *Config) { c.Current = address; c.NoServer = false })
+			if m == nil {
+				m = u.mainWindow()
+			}
 			u.mu.Lock()
-			u.waiting = true
-			hasShown := u.main != nil && u.main.shown != ""
+			u.waiting = m
+			hasShown := m != nil && m.shown != ""
 			u.mu.Unlock()
 			u.here.set(localStarting, nil)
-			if !hasShown {
+			if m != nil && !hasShown {
 				home("who")
 			}
 			go u.startLocal(address, appLog())

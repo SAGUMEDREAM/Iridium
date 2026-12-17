@@ -18,24 +18,28 @@ import (
 // Fresh: no settings yet (ir has never been started or opened here).
 func Fresh() bool { return !configExists() }
 
-// SetServer turns this computer's own Iridium on (put in the list first, if it is not: it runs
-// only once asked for, kumo 2026-11-22) or off.
+// SetServer turns this computer's own Iridium on (adding it if absent) or off.
 func SetServer(on bool) error {
-	addr := ""
+	_, err := setServer(on)
+	return err
+}
+
+// Refresh the local address in place without switching away from the last remote.
+func setServer(on bool) (Config, error) {
+	var addr string
 	if on {
-		a, err := localAddress()
+		var err error
+		addr, err = localAddress()
 		if err != nil {
-			return err
+			return Config{}, err
 		}
-		addr = a
 	}
-	_, err := updateConfig(func(c *Config) {
+	return updateConfig(func(c *Config) {
 		c.NoServer = !on
-		if on && c.local() == nil {
+		if on {
 			c.setLocal(addr, c.current() == "")
 		}
 	})
-	return err
 }
 
 // ServerOn: is this computer's own Iridium on in the settings?
@@ -51,7 +55,11 @@ func (c Config) serverOn() bool { return c.local() != nil && !c.NoServer }
 // or an Iridium joined? Only showing others in the window needs none.
 func Needed() bool {
 	c, _ := loadConfig()
-	return c.serverOn() || len(Joined()) > 0
+	return c.needed()
+}
+
+func (c Config) needed() bool {
+	return c.serverOn() || slices.ContainsFunc(c.Servers, func(s Server) bool { return !s.Local && !s.Off })
 }
 
 // Join puts t's Iridiums in the settings, joined under t's terms (this computer's name there too,

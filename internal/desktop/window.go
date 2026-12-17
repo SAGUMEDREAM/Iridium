@@ -43,13 +43,18 @@ func (u *ui) restartApp() { mygo.App.Relaunch() }
 // change.
 func (u *ui) syncRuntime(logf func(string, ...any)) {
 	var seen time.Time
-	for {
+	for ; ; time.Sleep(2 * time.Second) {
 		if p, err := configPath(); err == nil {
 			if t := modTime(p); !t.Equal(seen) {
+				// Never interpret a failed settings read as a request to stop Link.
+				c, err := loadConfig()
+				if err != nil {
+					logf("runtime: settings: %v", err)
+					continue
+				}
 				seen = t
 				_, running := RuntimeRecord()
-				c, _ := loadConfig()
-				need := Needed()
+				need := c.needed()
 				self, err := os.Executable()
 				switch {
 				case err != nil:
@@ -66,7 +71,6 @@ func (u *ui) syncRuntime(logf func(string, ...any)) {
 				}
 			}
 		}
-		time.Sleep(2 * time.Second)
 	}
 }
 

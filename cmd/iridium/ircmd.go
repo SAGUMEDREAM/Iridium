@@ -127,7 +127,7 @@ func startCmd(args []string) int {
 		return failedCmd("start", err)
 	}
 	if !*headless && desktop.CanShow() {
-		openWindow()
+		openWindow(rf.noServer)
 	}
 	printStatus(rf.config, *unit)
 	return 0
@@ -154,12 +154,16 @@ func startRuntime(cfg, unit, prefix, bin string) error {
 }
 
 // openWindow starts the window apart (one runs already: it shows that one).
-func openWindow() {
+func openWindow(noServer bool) {
 	self, err := os.Executable()
 	if err != nil {
 		return
 	}
-	cmd := exec.Command(self, "app")
+	// "app" is the public launcher; invoking it here would launch another copy recursively.
+	cmd := exec.Command(self, "window")
+	if noServer {
+		cmd.Args = append(cmd.Args, "--no-server")
+	}
 	desktop.Detach(cmd)
 	if cmd.Start() == nil {
 		_ = cmd.Process.Release()
@@ -168,7 +172,7 @@ func openWindow() {
 
 // appCmd is ir app: the window, as Iridium is opened from the Dock or the Start menu (kumo,
 // 2026-11-23: ir start told of first, one saw nothing come). On a Mac through the system (open), the
-// app as an app; elsewhere this binary, apart. Nothing of the service changes.
+// app as an app; elsewhere this binary, apart.
 func appCmd() int {
 	if !desktop.CanShow() {
 		fmt.Fprintln(os.Stderr, "ir app: 这台电脑没有图形界面（只要服务：ir start --headless）")
@@ -186,7 +190,7 @@ func appCmd() int {
 			return 0
 		}
 	}
-	openWindow()
+	openWindow(false)
 	return 0
 }
 

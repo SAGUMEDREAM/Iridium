@@ -59,7 +59,7 @@ const usage = `usage: ir <command>   (iridium is the same program: iridium ir <c
 
 // daemonOwn are the commands the daemon runs its own binary with (os.Executable), never a
 // person's: they stay the daemon's whatever name the binary goes by.
-var daemonOwn = map[string]bool{"hold": true, "tunnel": true}
+var daemonOwn = map[string]bool{"hold": true, "tunnel": true, "window": true}
 
 var programName = strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe")
 
@@ -113,8 +113,8 @@ func main() {
 	switch args[0] {
 	case "run":
 		os.Exit(runtimeMain(args[1:]))
-	case "app":
-		os.Exit(desktop.Main(desktop.Options{}))
+	case "window":
+		os.Exit(desktop.Main(desktop.Options{NoServer: len(args) > 1 && args[1] == "--no-server"}))
 	case "tunnel":
 		os.Exit(public.RunCloudflared(args[1:]))
 	case "hold":

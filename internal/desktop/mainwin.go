@@ -198,6 +198,10 @@ func (u *ui) newMain(f Frame) *mainWin {
 		delete(u.names, hv.Page())
 		u.panes = slices.DeleteFunc(u.panes, func(x *pane) bool { return x.win == w })
 		u.mains = slices.DeleteFunc(u.mains, func(x *mainWin) bool { return x == m })
+		// Closing cancels only the pending navigation, not the server startup.
+		if u.waiting == m {
+			u.waiting = nil
+		}
 		if u.main == m {
 			u.main = nil
 			if n := len(u.mains); n > 0 {
