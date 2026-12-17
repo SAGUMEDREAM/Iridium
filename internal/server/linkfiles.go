@@ -48,10 +48,6 @@ func (p linkPeer) now() serverlink.Link {
 
 // share is the place of B's path and the whole path there.
 func (p linkPeer) share(path string, listing bool) (linkShare, string, error) {
-	shares, err := p.s.linkShares(p.now())
-	if err != nil {
-		return linkShare{}, "", err
-	}
 	name, rest, ok := place.Split(path)
 	if !ok {
 		name, rest = "", path
@@ -60,11 +56,21 @@ func (p linkPeer) share(path string, listing bool) (linkShare, string, error) {
 	} else if name = comp; place.IsHost(comp) {
 		name = ""
 	}
-	i := slices.IndexFunc(shares, func(x linkShare) bool { return gate.NameKey(x.name) == gate.NameKey(name) })
-	if i < 0 {
-		return linkShare{}, "", fmt.Errorf("%w: %s: no folder shared there", fs.ErrNotExist, path)
+	var x linkShare
+	if name == "" && p.hostFiles != "" {
+		x.fold = folder.Host(p.s.files)
+		x.browse = x.fold.Browser()
+	} else {
+		shares, err := p.s.linkShares(p.now())
+		if err != nil {
+			return linkShare{}, "", err
+		}
+		i := slices.IndexFunc(shares, func(x linkShare) bool { return gate.NameKey(x.name) == gate.NameKey(name) })
+		if i < 0 {
+			return linkShare{}, "", fmt.Errorf("%w: %s: no folder shared there", fs.ErrNotExist, path)
+		}
+		x = shares[i]
 	}
-	x := shares[i]
 	if x.fold == nil {
 		return linkShare{}, "", fmt.Errorf("%w: %s", errOffline, p.s.offlineText(name))
 	}
@@ -182,7 +188,8 @@ func (p linkPeer) FolderWritePart(ctx context.Context, path, write string, size,
 	if write == "" || size < 0 || offset < 0 || offset+int64(len(data)) > size || len(data) > sessions.MaxFolderRead {
 		return fmt.Errorf("%w: a piece of a file: its write, size, offset, at most %d bytes", session.ErrBadRequest, sessions.MaxFolderRead)
 	}
-	key := p.l.ID + "/" + write
+	// A downgraded login cannot finish a write begun with host access.
+	key := [3]string{p.l.ID, p.hostFiles, write}
 	var w *linkWrite
 	if offset == 0 {
 		pr, pw := io.Pipe()

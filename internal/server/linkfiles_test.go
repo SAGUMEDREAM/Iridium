@@ -18,6 +18,45 @@ import (
 	"github.com/kumoSleeping/iridium/internal/sessions"
 )
 
+// A Link login with Bash can copy files to its host without sharing a group.
+// Downgrading that login must take effect on the same connection.
+func TestLinkHostFilesWithBash(t *testing.T) {
+	t.Parallel()
+	a, b := start(t), start(t)
+	rm := pairLink(t, a, b)
+	link, _ := a.s.links.Of(b.s.self)
+	grant := grantPath("link:"+link, b.s.personID(b.s.meID()))
+	a.want(200, "socket", "PUT", grant, api.MachineGrant{Bash: true}, nil)
+
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
+	b.waitReply("web", ch, "ok: first")
+	as := "agent-in:" + b.agentOf(ch)
+	dst := filepath.Join(a.work, "Downloads")
+	remote := place.Join(place.At("", b.s.nodeName(rm.App)), filepath.ToSlash(dst))
+	list := "/v1/internal/files?path=" + url.QueryEscape(remote)
+	req := api.Copy{To: remote}
+	for _, name := range []string{"manual.docx", "source.docx"} {
+		p := filepath.Join(b.work, name)
+		if err := os.WriteFile(p, []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		req.Sources = append(req.Sources, atHost(p))
+	}
+	var raw string
+	if code := b.do(as, "POST", "/v1/internal/files/copy", req, &raw); code != 200 {
+		t.Fatalf("copy: %d %s", code, raw)
+	}
+	for _, src := range req.Sources {
+		name := filepath.Base(src)
+		if got, err := os.ReadFile(filepath.Join(dst, name)); err != nil || string(got) != name {
+			t.Fatalf("copy %s: %q %v (%s)", name, got, err, raw)
+		}
+	}
+	b.want(200, as, "GET", list, nil, nil)
+	a.want(200, "socket", "PUT", grant, api.MachineGrant{All: true}, nil)
+	b.want(422, as, "GET", list, nil, nil)
+}
+
 // A node is a place (docs/node.md "目标"): B reads and writes what A shares of its files, the
 // folders of the groups A's link shares, as "host@<A's name>:<path>", as files here are; nothing
 // outside them, nothing at all while none is shared. A session B opens at A goes in a folder of them, never another.

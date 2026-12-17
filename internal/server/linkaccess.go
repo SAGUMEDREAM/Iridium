@@ -190,41 +190,44 @@ func (s *Server) linkPerson(id gate.Identity) (string, bool) {
 	return id.ID(), !s.hasAllID(id)
 }
 
-func (p linkPeer) CheckCall(m sessions.Msg) error {
+func (p linkPeer) CheckCall(m sessions.Msg) (sessions.Peer, error) {
 	// PeerUsage only reads rows already counted to the calling peer (p.whose()), so a peer can
 	// always read its own usage even when this Link is off or scoped to specific callers.
 	// PeerSync is that Iridium's own setting with this one, as PUT apps/{it}/sync by it is.
 	if m.M == "PeerUsage" || m.M == "PeerSync" {
-		return nil
+		return p, nil
 	}
 	l := p.now()
 	what := "calling " + m.M + " over the Link"
 	if !l.On {
-		return &access.Denied{What: what, Rule: "the Link is off"}
+		return nil, &access.Denied{What: what, Rule: "the Link is off"}
 	}
 	// What that Iridium's people do to an agent this one runs for it (sessions.PeerMay, Drives
 	// checked in answer before any runs): that Iridium judges by its own rules, this one does it
 	// (docs/link.md "会话接口" :219, :220; "记录和停", #4276). The record's calls carry no one.
 	if sessions.PeerMay[m.M] {
-		return nil
+		return p, nil
 	}
 	if m.Who == "" {
 		// A peer predating login-aware calls acts under the migrated wildcard.
 		a, err := p.s.st.AccessList("link:" + l.ID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !m.Limited && a.Users[l.App+"/*"].All {
-			return nil
+			return p, nil
 		}
 	} else if node, login, ok := ident.Login(m.Who); ok && node == l.App {
 		id := gate.Identity{Node: true, App: node, Login: login, Self: p.s.self, Limited: m.Limited}
-		if p.s.linkGrant(l, id, !m.Limited).All {
-			return nil
+		if grant := p.s.linkGrant(l, id, !m.Limited); grant.All {
+			if grant.Bash && strings.HasPrefix(m.M, "Folder") {
+				p.hostFiles = m.Who
+			}
+			return p, nil
 		}
-		return p.s.deny(caller{Identity: id}, &access.Denied{What: what, Need: access.NeedUser})
+		return nil, p.s.deny(caller{Identity: id}, &access.Denied{What: what, Need: access.NeedUser})
 	}
-	return p.s.deny(caller{Identity: gate.Identity{App: l.App, Self: p.s.self, Limited: m.Limited}}, &access.Denied{What: what, Need: access.NeedUser})
+	return nil, p.s.deny(caller{Identity: gate.Identity{App: l.App, Self: p.s.self, Limited: m.Limited}}, &access.Denied{What: what, Need: access.NeedUser})
 }
 
 // A return visit follows an active offer in the opposite direction and

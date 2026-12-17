@@ -1456,7 +1456,7 @@ func TestLinkChannelCallsWhateverTheGrant(t *testing.T) {
 	nobody := ident.PersonOf(p.now().App, "nobody")
 	for m := range sessions.PeerMay {
 		for _, who := range []string{"", nobody} {
-			if err := p.CheckCall(sessions.Msg{M: m, Who: who}); err != nil {
+			if _, err := p.CheckCall(sessions.Msg{M: m, Who: who}); err != nil {
 				t.Errorf("%s by %q: %v", m, who, err)
 			}
 		}

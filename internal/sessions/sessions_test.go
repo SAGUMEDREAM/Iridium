@@ -180,6 +180,7 @@ type peer struct {
 	greeted chan Hello
 }
 
+func (p peer) CheckCall(Msg) (Peer, error)        { return p, nil }
 func (p peer) Drives(id string) bool              { return p.owns[id] }
 func (p peer) Theirs(id string, _, _ string) bool { return p.owns[id] }
 func (p peer) Open(ctx context.Context, o Open) (string, error) {

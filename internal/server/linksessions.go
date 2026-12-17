@@ -213,8 +213,9 @@ func (s *Server) standOf(app string) linkStand {
 
 // linkPeer is B as this Iridium serves it (sessions.Peer).
 type linkPeer struct {
-	s *Server
-	l serverlink.Link
+	hostFiles string // login with Bash on this file request, empty for shared folders only
+	s         *Server
+	l         serverlink.Link
 }
 
 // whose is how the sessions B holds here are kept (heldKey: "held:<whose>/<session>"), and the

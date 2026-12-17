@@ -54,6 +54,8 @@ type Open struct {
 
 // Peer is the other Iridium as this one serves it.
 type Peer interface {
+	// CheckCall authorizes the call and returns the peer scoped to that call alone.
+	CheckCall(Msg) (Peer, error)
 	// Drives: session id is one it drives here: one this Iridium runs for it, or one of this
 	// Iridium's own its agent put in a channel of it (docs/link.md "加入").
 	Drives(id string) bool
@@ -344,10 +346,9 @@ func greeted(ctx context.Context, c Conn, p Peer, watch func([]string)) error {
 // each checking at its entry what it is of; else one of Sessions' (PeerMay) of a session p drives
 // (Drives).
 func answer(ctx context.Context, local Sessions, p Peer, m Msg, reply *binaryPart) ([]json.RawMessage, error) {
-	if a, ok := p.(interface{ CheckCall(Msg) error }); ok {
-		if err := a.CheckCall(m); err != nil {
-			return nil, err
-		}
+	p, err := p.CheckCall(m)
+	if err != nil {
+		return nil, err
 	}
 	if PeerCalls[m.M] {
 		return call(ctx, reflect.ValueOf(p), peerType, m.M, m.A, m.part, reply)
