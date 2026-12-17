@@ -30,6 +30,7 @@ const LIST = [row("c2", "Beta", { grantable: true, workspace: 2, cwd: "/s" }), r
 
 const GUEST: Me = { id: "home/m1", name: "mika", app: "home", node: "home", login: "m1", web: true, admin: false, bash: false, public: true, usedToday: 0 };
 const FULL: Me = { id: "home/k1", name: "kumo", app: "home", node: "home", login: "k1", web: true, public: true, admin: true, bash: true, usedToday: 0 };
+const MASTER: Me = { ...FULL, master: true };
 
 const roots: ReturnType<typeof createRoot>[] = [];
 async function draw(node: ReactNode): Promise<HTMLDivElement> {
@@ -94,7 +95,7 @@ const menuItem = (words: string) =>
   [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.querySelector("span.truncate")?.textContent?.trim() === words);
 
 for (const bash of [false, true]) {
-  test(`settings separate admin and admin[bash] (bash=${bash})`, async () => {
+  test(`settings merge admin and admin[bash] (bash=${bash})`, async () => {
     as({ ...FULL, admin: true, bash, all: true });
     await draw(
       <Dialog.Root open>
@@ -102,8 +103,9 @@ for (const bash of [false, true]) {
       </Dialog.Root>,
     );
     expect(label(t("manage.members"))(document.body)).toBe(true);
+    expect(label(t("settings.groups"))(document.body)).toBe(true);
     expect(label(t("settings.roles"))(document.body)).toBe(true);
-    expect(label("Harness")(document.body)).toBe(bash);
+    expect(label("Harness")(document.body)).toBe(true);
     // 凭据: every login in person (its own and those shared with it).
     expect(label(t("manage.secrets"))(document.body)).toBe(true);
     expect(label("群组管理")(document.body)).toBe(false);
@@ -115,12 +117,12 @@ describe("the invite form", () => {
     expect(sendable(false, { guilds: [], channels: [] })).toBe(true);
     expect(sendable(true, { guilds: [], channels: [] })).toBe(false);
     expect(sendable(true, { guilds: [1], channels: [] })).toBe(true);
-    as(FULL);
+    as(MASTER);
     const invite = vi.spyOn(api, "invite").mockResolvedValue({ id: "i1", url: "http://x/_ir/join#t", expiresAt: 1 });
     const el = await draw(<NewInvite done={() => {}} />);
     const make = () => keyOf(el, t("manage.makeLink"))!;
-    // Admin[Bash], as the Master, starts at its own tier.
-    expect(pillOf(el, t("access.adminBash"))?.getAttribute("aria-checked")).toBe("true");
+    // Master starts at Admin (Admin[Bash] merged into Admin).
+    expect(pillOf(el, t("access.admin"))?.getAttribute("aria-checked")).toBe("true");
     expect(make().disabled).toBe(false);
     await click(pillOf(el, t("access.groupsOnly")));
     expect(make().disabled).toBe(true);
@@ -132,16 +134,27 @@ describe("the invite form", () => {
     expect(make().disabled).toBe(false);
     await click(make());
     expect(invite).toHaveBeenCalledWith("", expect.objectContaining({ bash: false, all: false, guilds: [1] }));
+
+    // A non-Master Admin starts at User and cannot invite as Admin.
+    as(FULL);
+    const elAdmin = await draw(<NewInvite done={() => {}} />);
+    expect(pillOf(elAdmin, t("access.user"))?.getAttribute("aria-checked")).toBe("true");
+    expect(pillOf(elAdmin, t("access.admin"))).toBeUndefined();
   });
 });
 
 describe("a login's host access in 管理", () => {
   const mika: Login = { app: "home", id: "m1", name: "mika", online: false, usedToday: 0, approvedAt: 1, admin: false, bash: true, all: true };
 
-  test("one's own login: no tier picker; another's has it", async () => {
+  test("one's own login: no tier picker; Master can edit another Admin, non-Master can edit Users", async () => {
     as(FULL);
     const own = await draw(<LoginDetail l={{ ...mika, id: "k1", name: "kumo" }} />);
     expect(line(own, t("access.tier"))).toBeUndefined();
+    const peerAdmin = await draw(<LoginDetail l={mika} />);
+    expect(line(peerAdmin, t("access.tier"))).toBeUndefined();
+    const user = await draw(<LoginDetail l={{ ...mika, id: "u2", admin: false, bash: false }} />);
+    expect(line(user, t("access.tier"))).toBeTruthy();
+    as(MASTER);
     const other = await draw(<LoginDetail l={mika} />);
     expect(line(other, t("access.tier"))).toBeTruthy();
   });
@@ -171,31 +184,31 @@ describe("a login's host access in 管理", () => {
   });
 });
 
-test("an admin can appoint peers and can only grant or edit Bash with Bash", async () => {
+test("only Master can grant or edit Admin; Admin peers cannot edit each other", async () => {
   const login: Login = { app: "home", id: "m2", name: "other", online: false, usedToday: 0 };
-  as({ ...FULL, bash: false });
-  const change = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "home/m2", admin: true, bash: false, all: true });
+  as(FULL);
+  const change = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "home/m2", admin: false, bash: false, all: true });
   const el = await draw(<LoginDetail l={login} />);
   await click(line(el, t("access.tier")));
-  expect(menuItem(t("access.adminBash"))).toBeUndefined();
-  await click(menuItem(t("access.admin")));
-  expect(change).toHaveBeenCalledWith("host", "home/m2", expect.objectContaining({ admin: true, bash: false, all: true }));
+  expect(menuItem(t("access.admin"))).toBeUndefined();
+  await click(menuItem(t("access.user")));
+  expect(change).toHaveBeenCalledWith("host", "home/m2", expect.objectContaining({ admin: false, bash: false, all: true }));
   const protectedLogin = { ...login, admin: true, bash: true };
   const restricted = await draw(<LoginDetail l={protectedLogin} />);
   expect(line(restricted, t("access.tier"))).toBeUndefined();
-  as(FULL);
-  const peer = await draw(<LoginDetail l={{ ...login, admin: true }} />);
+  as(MASTER);
+  const peer = await draw(<LoginDetail l={{ ...login, admin: true, bash: true }} />);
   await click(line(peer, t("access.tier")));
-  expect(menuItem(t("access.adminBash"))).toBeTruthy();
   expect(menuItem(t("access.admin"))).toBeTruthy();
   expect(menuItem(t("access.user"))).toBeTruthy();
+  expect([...document.body.querySelectorAll('button[role="menuitemradio"]')].some((b) => b.textContent?.includes("Admin[Bash]"))).toBe(false);
 });
 
 describe("an agent's invite need", () => {
   const need: Need = { id: "n1", kind: "invite", name: "ipad", asker: "builder", session: "a1", createdAt: 1, expiresAt: 2, channels: ["c1"] };
 
   test("host access with the channel it was called in; off sends no channels; none picked, not allowed", async () => {
-    as(FULL);
+    as(MASTER);
     const answer = vi.spyOn(api, "answerConfirm").mockResolvedValue({ id: "n1", kind: "invite", state: "allowed" } as never);
     const el = await draw(<ConfirmCard c={need} at="a1" />);
     expect(toggle(el)!.getAttribute("aria-checked")).toBe("false");
@@ -207,10 +220,15 @@ describe("an agent's invite need", () => {
     const allow = () => keyOf(el, t("confirm.allow"))!;
     await click(allow());
     expect(answer).toHaveBeenLastCalledWith("n1", true, { bash: false, channels: ["c1"] });
+
+    // Non-Master Admin cannot toggle host-access (Admin) on an invite card.
+    as(FULL);
+    const elAdmin = await draw(<ConfirmCard c={need} at="a1" />);
+    expect(toggle(elAdmin)).toBeNull();
   });
 
   test("host access off, or on with none", async () => {
-    as(FULL);
+    as(MASTER);
     const answer = vi.spyOn(api, "answerConfirm").mockResolvedValue({ id: "n1", kind: "invite", state: "allowed" } as never);
     const el = await draw(<ConfirmCard c={need} at="a1" />);
     const allow = () => keyOf(el, t("confirm.allow"))!;

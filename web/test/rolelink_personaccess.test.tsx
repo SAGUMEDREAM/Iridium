@@ -82,7 +82,7 @@ test("PersonCard uses shared AccessMenu for immediate apply and revokes when las
     access: { machine: "link:lk1", admin: false, bash: false, all: false, guilds: [10], manage: true },
   };
   queryClient.setQueryData(["card", "peer/otae"], card);
-  const setAccess = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "peer/otae", admin: true, bash: false, all: true });
+  const setAccess = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "peer/otae", admin: true, bash: true, all: true });
   const revokeAccess = vi.spyOn(api, "revokeAccess").mockResolvedValue({ ok: true });
 
   const el = await draw(<PersonCard user="peer/otae" name="otae" />);
@@ -105,7 +105,7 @@ test("PersonCard uses shared AccessMenu for immediate apply and revokes when las
   await act(async () => editTrigger2.click());
   const adminItem = [...el.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes("Admin") && !b.textContent?.includes("Admin[Bash]"))!;
   await act(async () => adminItem.click());
-  expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/otae", { admin: true, bash: false, all: true });
+  expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/otae", { admin: true, bash: true, all: true });
 });
 
 test("Settings Members and LoginDetail use immediate-apply AccessPopover without transferring host ownership", async () => {
@@ -139,7 +139,7 @@ test("Settings Members and LoginDetail use immediate-apply AccessPopover without
   await act(async () => soraTierBtn.click());
   const localAdminItem = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes("Admin") && !b.textContent?.includes("Admin[Bash]"))!;
   await act(async () => localAdminItem.click());
-  expect(setAccess).toHaveBeenCalledWith("host", "home/u1", { admin: true, bash: false, all: true });
+  expect(setAccess).toHaveBeenCalledWith("host", "home/u1", { admin: true, bash: true, all: true });
 
   // The Otae Link's block, stacked under this Iridium's: grant a peer login following 全体成员.
   expect(el.textContent).toContain(t("link.peerEveryone", { node: "Otae" }));
@@ -150,8 +150,8 @@ test("Settings Members and LoginDetail use immediate-apply AccessPopover without
   const rinBtn = keyOf(el, "rin", t("link.inheritsRule"));
   await act(async () => rinBtn.click());
 
-  const adminBashItem = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes("Admin[Bash]"))!;
-  await act(async () => adminBashItem.click());
+  const adminItem = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes("Admin"))!;
+  await act(async () => adminItem.click());
   expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/rin", { admin: true, bash: true, all: true });
 
   // Open sora's LoginDetail, where ownership is also outside the tier menu.

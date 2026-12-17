@@ -2779,6 +2779,10 @@ export interface Workspace {
    * Parent: the group it is in (one level, kumo #428, #477), of the same Iridium; 0 at the top.
    */
   parent?: number /* int64 */;
+  /**
+   * MasterOnly: visible only to the host Master; hidden from all other Admins, Users, and Links (#206).
+   */
+  masterOnly?: boolean;
 }
 /**
  * ScratchDir is the scratch folder's name in a computer's home: ~/Iridium, %USERPROFILE%\Iridium.
@@ -2848,6 +2852,10 @@ export interface GuildPatch {
    * Parent puts it in that group (0: at the top), one level: a group at the top, it holding none.
    */
   parent?: number /* int64 */;
+  /**
+   * MasterOnly hides or unhides the group from everyone except the host Master (#206).
+   */
+  masterOnly?: boolean;
 }
 /**
  * GuildOrder sets the sidebar's folder group order by key (local "w<id>" and linked "w<node>/<id>").
@@ -2898,6 +2906,69 @@ export interface NewFolder {
  */
 export interface FolderReply {
   path: string;
+}
+/**
+ * GuildVisibility is GET /v1/internal/guilds/visibility: group visibility managed independently of
+ * machine permissions (kumo #206).
+ */
+export interface GuildVisibility {
+  master: boolean;
+  guilds: Workspace[];
+  members: VisibilityMember[];
+  links: VisibilityLink[];
+}
+/**
+ * VisibilityMember is one host principal (user, bot, script, or cron) shown on the group visibility
+ * page. CanEdit is false for the Master and for other Admins when the caller is not the Master.
+ */
+export interface VisibilityMember {
+  who: string;
+  name: string;
+  avatar?: string;
+  kind: string;
+  master?: boolean;
+  admin?: boolean;
+  all?: boolean;
+  guilds?: number /* int64 */[];
+  canEdit: boolean;
+}
+/**
+ * VisibilityLink is one outgoing paired Link shown on the group visibility page.
+ */
+export interface VisibilityLink {
+  id: string;
+  app?: string;
+  name: string;
+  on: boolean;
+  all?: boolean;
+  groups?: number /* int64 */[];
+  declined?: number /* int64 */[];
+  canEdit: boolean;
+}
+/**
+ * ActorList is GET /v1/internal/actors[?node=<ref>]: read-only listing of approved bots, channel
+ * scripts, and cron triggers on a node (kumo #202, #216).
+ */
+export interface ActorList {
+  node: string;
+  name: string;
+  bots: ActorInfo[];
+  scripts: ActorInfo[];
+  crons: ActorInfo[];
+}
+/**
+ * ActorInfo describes one bot login, script, or cron trigger without secrets or script source.
+ */
+export interface ActorInfo {
+  who: string;
+  name: string;
+  app?: string;
+  channel?: string;
+  cron?: string;
+  enabled: boolean;
+  admin?: boolean;
+  all?: boolean;
+  guilds?: number /* int64 */[];
 }
 
 //////////
@@ -3237,6 +3308,11 @@ export interface NewServerLink {
    * Groups: the folder groups shared with B (ServerLink.Groups).
    */
   groups?: number /* int64 */[];
+  /**
+   * Users: optional initial access grants for peer logins applied when pairing finishes (#186, #190).
+   * Coexists with the confirmer auto-getting Admin; if the confirmer is listed, their entry wins.
+   */
+  users?: MachineMember[];
 }
 /**
  * ServerLinkPatch is PATCH /v1/internal/serverlinks/{id}: what is changed of a link (absent:

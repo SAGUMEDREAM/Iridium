@@ -47,16 +47,16 @@
 - 这边：`<节点应用 ID>/<ID>` 的 Satori 调用交给那条 Link；推来的事件改写 ID 再进这边的事件流（只按第一个斜杠切）：频道、组 → `<节点>/<ID>`；用户的 ID 本来就是全写，不改；`ir:` 链接 → 经节点取。这边记远端频道的行和自己用户的已读，算未读和 @；断开时列记着的行，标“已断开”。访客用不了。
 
 ### 会话连接
-只管对方替这边跑的会话（已有），加：开会话带目录（在共享组的文件夹里）。
+只管对方替这边跑的会话（已有），加：开会话带目录（`Open.New.Cwd` 仅要求调用方为 `Admin`，不再检查共享组文件夹）。
 
-文件（2026-12-17 统一）：`host@<节点>` 和 `<电脑>@<节点>` 的列目录、读、写、建目录不再走会话连接，统一以调用方的 `linkLogin` 经 Link HTTP 转给对方的 `/v1/internal/files*`（`nodeFiles` → `folder.Node`），由对方的 `placeFolder` 和 `Server.uses` 实时判权（有 `bash` 给整台机器，无 `bash` 限共享组的文件夹，含对方电脑上的共享文件夹）。对方 `Hello.Gives` 带 `httpfiles`，旧版对方报“对方版本过旧”。
+文件（2026-12-17 统一）：`host@<节点>` 和 `<电脑>@<节点>` 的列目录、读、写、建目录不再走会话连接（已移除 `PeerFolders` 兼容），统一以调用方的 `linkLogin` 经 Link HTTP 转给对方的 `/v1/internal/files*`（`nodeFiles` → `folder.Node`），由对方的 `placeFolder` 和 `watchdog`（`checkMachine`）实时判权：仅 `Admin` 可访问整台机器，共享组不再提供 `files only` 磁盘权限。对方 `Hello.Gives` 带 `httpfiles`，旧版对方报“对方版本过旧”。
 
 ### 模块和依赖注入
 - `internal/link`：连接（配对、拨号、事件流、按登录调对方的 HTTP）。给 server 一个 `Client`：按登录调对方的 Satori 方法、收事件、注册登录。
 - `internal/satori`：可选后端 `Forwarder`（取代 `Sharer`），`<节点>/<ID>` 交给它；server 实现：节点 → 那条 Link 的 `Client`。
 - 一个用户是谁只问一个口：`satori.Users.UserOf(id)`（名字、头像、`is_bot`、`_data {node, agent, runs}`），server 实现（应用唯一的登录按应用名；节点应用的登录按它的资料）。Satori 不认 Link 的 ID 写法；`Peers.Peer(应用)` 只管对方 Iridium 这个应用怎么收事件、读自己登录的 ID。
 - 网页同理：对方的 agent 走这边的组件，传能做什么（见“谁”）。
-- server：`linkPeer`（会话连接上对方调这边）只管会话、开会话；机器与文件判权统一走 `Server.uses`。
+- server：`linkPeer`（会话连接上对方调这边）只管会话、开会话；机器与文件判权统一走 `watchdog`（`checkMachine`），三节点中转（`A → B → C`，第 4 跳回 `403 fourth_hop_refused`）见 `docs/access.md`。
 - `place`：名字查到节点时，文件调用经 Link HTTP 转去（`placeRef`、`Server.nodeFolder`）。
 
 ### 对外接口
@@ -180,8 +180,8 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 - 经 Link 连接发给对方（`POST internal/link/binds`，`op: ask`）。对方的请求里多一条 `link_bind`，只给被问的那个登录看、只由它回答（收件箱冒点）。卡片：「{节点} 的 {名字} 是你？」，两边头像、节点和档，每台档变化的机器一行（「在 Otae · kumo User → Admin」），拒绝 / 确认。
 - 确认后两边都记下这一对（`<A>/<登录>` ↔ `<B>/<登录>`）；一个登录对每个对方节点至多绑一个。确认、改名字头像要两边都在线。
 - 解绑：这边当即解开；对方在线时当即告诉它，不在线时记着（`drop`），连上后再告诉（`op: drop`）。删登录时它的绑定一起解开，照上面告诉对方；删 Link 时先告诉对方（Link 还在），没告诉到的随 Link 一起删；之后同名的新登录与旧绑定无关。
-- 权限：每台机器上这一对算一个人，取这台机器给两个登录中高的（`access.Higher`）。本机给对方 Link 名单上那个登录的档（含 `<对方>/*`）：到本机只算这条 Link 共享的组的 User[Guild]（共享整台即 User），不带 admin、bash（`access.ToHost`）。本机名单给这边登录的档：到 Link 名单时 Master 算 Admin[Bash]，其余同名（`access.FromHost`）；Link 不产生 Master，Link 的开关、给出范围、单跳照旧限制。解绑后各回各的。
-- 电脑：对方的登录也算这边登录的个人电脑的主人；这边登录回合里可用的电脑也列出对方登录在对方的电脑（按（登录，对端节点）索引，写作 `<电脑>@<对方在这边的名字>`；Link 连接或绑定变化、对方那台电脑连上或断开（对方发 `op: places`）、回合开始时在后台重读，回合不等），`ir sh`、终端（`nodeTermSend`，保留会话归属）和文件（`nodeFiles`）经 Link 以这边调用方在对方的 `linkLogin` 发过去，由对方的 `Server.uses` 实时判权。
+- 权限：每台机器上这一对算一个人，取这台机器给两个登录中高的（`access.Higher`）。本机给对方 Link 名单上那个登录的档（含 `<对方>/*`）：到本机只算这条 Link 共享的组的 User[Guild]（共享整台即 User），不带 admin、bash（`access.ToHost`）。本机名单给这边登录的档：到 Link 名单时 Master 算 `Admin`，其余同名（`access.FromHost`）；Link 不产生 Master（`Admin` 行由提供方本机 Master 管理），Link 的开关、给出范围与三节点跳数照旧限制。解绑后各回各的。
+- 电脑：对方的登录也算这边登录的个人电脑的主人；这边登录回合里可用的电脑也列出对方登录在对方的电脑（按（登录，对端节点）索引，写作 `<电脑>@<对方在这边的名字>`；Link 连接或绑定变化、对方那台电脑连上或断开（对方发 `op: places`）、回合开始时在后台重读，回合不等），`ir sh`、终端（`nodeTermSend`，保留会话归属）和文件（`nodeFiles`）经 Link 以这边调用方在对方的 `linkLogin` 发过去，由对方的 `watchdog`（`checkMachine`）实时判权。
 - @ 和已读：这边的消息 @ 到这一对时，对方节点上那个登录也记一个 @（`op: at`，频道按对方的写法 `<本机>/<频道>`）；任一边读过，另一边的也清掉（`op: read`）。wait 标记按同一人算。
 - 没绑定时「我的账号」也在（网页登录的人；kumo #460，不然没人知道能绑）：自己一行写「未绑定 {对方} 的账号」，右边「绑定」原地弹出对方的人，选一个进「这是我」那一页（两边头像、发送），同名单里那一项（`BindPicker`、`BindPage`）；这边还不认识对方的人时写「在 {对方} 的 Link 页绑定」，有对方地址时给 ↗；发出待确认时写「待 {对方} 确认」。
 - 显示：Link 页最上面「我的账号」：这一对、名字和头像各选一边（默认发起的一边，两边共用一份，经 Link 同步：`op: looks`）、解绑。只此一处可选。之后这一对在消息作者、@ 选人、提示词（不写 `platform`）、唤醒、wait、收件箱、成员、观看者、已读、用量（每台机器只合并自己的两行）、人的卡、`internal/me`、应用列表、`ir` 读到的消息作者里都是一个人，用选定的名字和头像，没有节点角标。改自己的资料改的是自己登录的名字头像（`ownName`、`ownAvatar`），显示仍按选定的。
@@ -232,7 +232,7 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
   - 主机：这一轮是那台 Iridium 自己的（没有具体的人，比如它的 agent 自己起的一轮）也一样，那台的人能用的，它的 agent 也能用（`termsAt`，2026-12-11 #1164：之前 `<iridium>` 列出了 `host@<这边>`，一调就 403）。
   - A 的 agent 在 B 叫起的一轮里，它经 A 转来的 `ir` 在 B 算叫它的那个人，同 B 的本机 agent（`actsAs`，同一个 `originOf`）。A 自己起的一轮（后台任务结束、自己定的唤醒）也同本机 agent（`selfBegun`；StarFreedomX，2026-12-14；kumo，2026-12-15）：回应为后台任务挂着的叫起时，算那个叫起所在那一轮的人（A 在这一轮开始的通知里写明回应的是哪一轮，`Notice.Reports`：A 知道任务归谁，B 的任务列表要等那一轮结束后从状态里才知道）；否则接着 B 上一轮的人，频道里有没有访客都一样。这样的一轮没有叫起（自己定的唤醒：ScheduleWakeup、Cron、/loop 都不算任务），A 也把它的 `ir` 交给它为之跑的 B（`calledIr`）。不是 B 给的话开的一轮，或 B 上从没给过它话，算 Link 的应用（`farSelf`）；用量仍记给最后给它话的人。B 上它照本机 agent 解析名字（`placeRef`）：B 的主机、B 的电脑（这一轮的人的，`usesComputer`）、B 连的节点。
   - A 这边名字只在 `placeRef` 一处分，写法同处处（`<电脑>@<节点>`，见 `node.md`“名字”）：`host@<A>` 是 A 的主机，`<电脑>@<A>` 是 A 的电脑（这一轮不是它主人的，`usesComputer` 拒绝，列出能用的）；`host@<B>` 是 B 的主机，`<电脑>@<B>` 是 B 的电脑（`<B>` 是 A 给 B 起的名字或 B 自己的名字；B 自己的名字来自它的 `hello`，交给 B 时一律按它写），交 B 按这一轮的人判断，“没有这台电脑”A 补上能用的（`farPlaces`）。
-  - B 的电脑在 A 是一个文件夹（`Server.folder` 里的 `callerFiles`：`folder.Node` 加写），`ir ls`、`ir cp`（两边在 A 拷，同一个拷贝任务）、`POST internal/links`（A 读来建链接，再照“文件链接”交 B）、选文件夹都走它，每次读、写、建目录、查看问 B 的 `files`、`files/stat`、`files/read`、`files/write`、`files/commit`、`files/mkdir`。B 上这几条和 `nodeFiles` 转来的是同一个服务（`folderWire`），统一按 `Server.uses` 判权（本机跑的 agent 读本机文件照旧放行）。B 的拒绝原样给回（`callerAnswer`），越出文件夹照样出卡给那台电脑的主人。
+  - B 的电脑在 A 是一个文件夹（`Server.folder` 里的 `callerFiles`：`folder.Node` 加写），`ir ls`、`ir cp`（两边在 A 拷，同一个拷贝任务）、`POST internal/links`（A 读来建链接，再照“文件链接”交 B）、选文件夹都走它，每次读、写、建目录、查看问 B 的 `files`、`files/stat`、`files/read`、`files/write`、`files/commit`、`files/mkdir`。B 上这几条和 `nodeFiles` 转来的是同一个服务（`folderWire`），统一按 `watchdog`（`checkMachine`）判权（访客回合不再放行 `ir` 读本机文件）。B 的拒绝原样给回（`callerAnswer`），越出文件夹照样出卡给那台电脑的主人。
   - 在 B 叫起的回合里查队友会话或改它的设置，`internal/sessions/<ID>/…` 和会话本身用同一个 ID。A 找不到的裸 ID 交 B 解析并验权。要限定在 A 上查，用 `<A>/<ID>`。中断仍按 B 频道里的名字或 ID 操作。
   - A 上的分流（`farRoute`）：`GET internal/apps` 交 B，名字改成 A 这边的写法；`GET internal/terms` 是 B 的加它在 A 开的；`terms/{id}` 在 A 有就在 A，否则交 B；`ir sh` 点到 B 的交 B（改成 B 那边的名字），别的在 A。
   - GitHub 交 B（2026-12-10，#159）：`GET internal/github`、`github/token`。GitHub 跟着人：B 照本机 agent 判断，令牌是这一轮的人在 B 绑的（非访客的一轮可指名别人的），经 Link 回到 A，交给 agent 的 git、gh，A 不存；B 上没绑的，git、gh 照旧用 A 这台机器自己的登录。B 没连上时拒绝，不用 A 的。秘密是实例的（`docs/api.md`“凭据”），不交 B：命令在 A 跑，用 A 的，同本机。

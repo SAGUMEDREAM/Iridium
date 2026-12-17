@@ -129,7 +129,9 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
 | `POST /v1/internal/guilds` | `NewGuild{name?, path?}` → `Workspace` | 群名和目录至少填一项。只填群名时，新频道默认用本机 `~/Iridium`。只填目录时，默认用目录名。`path` 仅支持本机现在在的文件夹，写成地点（`/@ir/host@<节点>/<路径>`）；非访客可建，别的 Iridium 或接入电脑上的文件夹均回 403 `outside`。没有这个文件夹 422 `no_such_path`，已有这个文件夹的组 409。清掉这个文件夹“删过组”的标记；未分组里（不是手动放进去的）落在它下面的行归进来。 |
-| `PATCH /v1/internal/guilds/{id}` | `GuildPatch{name?, path?, position?}` → `{ok}` | `path` 可绑定或更换目录，传空串只解绑，组内频道保留。`name` 改名。`position` 移到第几个（0 最前，和 `guilds` 的顺序一致；拖动或菜单上移下移）。以前的 `split`（按子文件夹拆开）去掉了（kumo，2026-12-01），拆开过的组照旧（`flat`）。只有面板和本机 |
+| `PATCH /v1/internal/guilds/{id}` | `GuildPatch{name?, path?, position?, masterOnly?}` → `{ok}` | `path` 可绑定或更换目录，传空串只解绑，组内频道保留。`name` 改名。`position` 移到第几个（0 最前，和 `guilds` 的顺序一致；拖动或菜单上移下移）。`masterOnly` 仅本机 Master 可改，开启后对该机以外的所有账号与出站 Link 隐藏。以前的 `split`（按子文件夹拆开）去掉了（kumo，2026-12-01），拆开过的组照旧（`flat`）。只有面板和本机 |
+| `GET /v1/internal/guilds/visibility` | → `GuildVisibility` | 群组可视总览：返回群组（含 `masterOnly`）、成员/Bot/脚本/定时任务及出站 Link 的可见组范围；`Admin` 可读，非 Master 仅见未隐藏群组 |
+| `GET /v1/internal/actors?node=<节点>` | → `ActorList` | 严格只读列出已批准的 Bot、频道脚本与定时唤醒（不含令牌与脚本源码，按 `MasterOnly` 过滤）；带 `node` 时转发到对应节点（`Admin` 可读，无跨节点写接口） |
 | `GET / PUT / DELETE /v1/internal/guilds/{id}/avatar` | 图片或 JSON 中的 `avatar` | 看得到群组即可读头像，设置和删除头像需要本机使用权。图片格式和大小限制同频道头像。 |
 | `PUT /v1/internal/guilds/order` | `GuildOrder{keys}` → `{ok}` | 侧边栏文件夹组完整排序：支持本机分组 `w<id>` 与 Link 远端分组 `w<node>/<id>` 自由混排，持久化至 `group_order` 并通过 `guilds` 状态 `order` 下发。只有面板和本机 |
 | `GET /v1/internal/folders?path=` | → `Folders` | 选择器：只列文件夹，不列隐藏的，按名字排；链接只在指向能进的文件夹时列。`path` 是地点（`/@ir/<电脑>@<节点>/<路径>`）；路径为空或 `~` 是家目录（本机是第一个根）。`parent` 为空表示到顶了 |
@@ -159,7 +161,7 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 | `POST /v1/internal/sessions/{id}/attach` | `{path}` → `FileRef` | 把本机文件当这个会话的附件（`ir api message.create -a`）：给它一个文件链接（同 `ir attach`，64MB 以内复制），`ref` 是链接 id、`path` 是原路径 |
 | `POST /v1/internal/links` | `{path}` → `FileLink` | 给文件一个文件链接（`ir attach`），见“文件链接”；`path` 是地点（`/@ir/<电脑>@<节点>/<路径>`）；HTTP 上只给别的电脑上 agent 的 `ir`（会话 TOKEN）和别的 Iridium 转来的 agent（`{ref}`，`docs/link.md`“文件链接”） |
 | `GET /v1/internal/files?path=<位置>` | → `DirListing` | 列一层；`path` 是地点 `/@ir/<电脑>@<节点>/<路径>`（电脑上的路径是它自己的写法，空是家目录） |
-| `GET /v1/internal/files/stat`、`files/read`、`PUT files/write`、`PUT files/commit`、`POST files/mkdir`（`?path=/@ir/<电脑>@<节点>/<路径>`） | | 文件夹的读写（`folderWire`），HTTP 上只给经 app 来的 agent 的 `ir`（`callerFiles`）以及连着的节点以 `linkLogin` 转来的文件请求（`nodeFiles`），由本机 `placeFolder` 和 `Server.uses` 实时判权。HTTP 上的 `links`、`files/tool`、`files/copy` 只给经 app 来的 agent 的 `ir` |
+| `GET /v1/internal/files/stat`、`files/read`、`PUT files/write`、`PUT files/commit`、`POST files/mkdir`（`?path=/@ir/<电脑>@<节点>/<路径>`） | | 文件夹的读写（`folderWire`），HTTP 上只给经 app 来的 agent 的 `ir`（`callerFiles`）以及连着的节点以 `linkLogin` 转来的文件请求（`nodeFiles`），由本机 `placeFolder` 和 `watchdog`（`checkMachine`）实时判权（仅 `Admin` 可访问整机，无 `files only`）。HTTP 上的 `links`、`files/tool`、`files/copy` 只给经 app 来的 agent 的 `ir` |
 | `POST /v1/internal/files/copy` | `{from 或 sources, to}` → NDJSON | 拷文件或文件夹（`ir cp`），两边都是地点（`/@ir/<电脑>@<节点>/<路径>`）。文件夹在那边一层层列出、这边逐个建目录写文件，链接不拷，目标已有东西 409，不覆盖；`sources` 是几个，一起放进 `to` 这个文件夹（没有就建），重名 409；最后一行带 `files`（几个文件）、`skipped`（略过的链接等）（kumo，2026-12-07）。单个文件：每 250ms 一行 `CopyProgress`，最后一行带 `path`、`sha256` 或 `error`。不论两边在哪（本机、电脑），都是同一个拷贝任务（`folder.Copies`）：由 Iridium 拷，`ir` 断了也接着拷；同样的请求还在拷时再来就接上。写到本机：先写目标旁的 `.<名字>.<key>.part`，拷断了（重启）再来从分片末尾接着拷；写到电脑：分块写进那边目标旁的分片，完了核对 sha256 再放到目标（不覆盖），断了分片删掉，不接续（执行端 `fs.write.part`）；没有这个能力的旧执行端仍限 4MB（413，开拷前就回）；目标已有文件 409。文件夹里的文件也逐个走这个任务，`ir` 断了，正在拷的那个拷完，后面的不拷 |
 | `POST /v1/internal/cli` | `CLIRun{args, cwd}` → NDJSON `CLIOutput` | 执行端上的会话里 agent 的 `ir`（只认会话 TOKEN，见 `docs/exec.md`“远端的 ir”）：这边照常跑这条 `ir`，算那台机器的 Bot、代表这个会话；输出按行流回（`out`、`err`），最后一行 `exit` |
 
@@ -408,7 +410,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 
 ## 单向配对
 
-- 登录后执行 `ir api POST internal/serverlinks url=https://B`，在 B 打开返回的确认地址。只有发起人能看到地址，确认时使用的 B 登录成为 Master。
+- 登录后执行 `ir api POST internal/serverlinks url=https://B`，在 B 打开返回的确认地址。只有发起人能看到地址，确认时使用的 B 登录自动获得 `Admin`（单向 Link 不设独立 Master）。发起方可附带可选 `users`（`MachineMember[]`）在配对完成后写入初始名单；若含确认登录则以其条目为准。
 - 接口使用 `v: 2`。B 接收 `POST internal/pair` 后，用 `GET internal/link/confirm?code=…` 查看，登录后用 `POST internal/link/confirm {code}` 确认一次。旧版沿用请求审批。
 - 需要回程时带 `back {all | groups, offered}`。B 的管理员可在确认时调整，其他人确认后由管理员另批。替换已有节点凭据需要管理员权限。
 
@@ -519,8 +521,8 @@ agent 调 `ir invite`、`ir secret set` 时秘密不进它的对话：变成一�
 
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
-| `GET /v1/internal/public` | → `PublicState` | `public.origin`，有没有面板注册过 Passkey，方式（`method`：`cloudflare`、`url`），隧道在不在跑，开通的步骤（`flow`，也在事件里的 `public`）。本机 Master 和 `Admin[Bash]`（和他们回合里的 agent），哪里来的都行。见 `docs/public.md` |
-| `POST /v1/internal/public/flow` | `StartPublic` → `PublicState` | 开始或接着开通：`method` `cloudflare`（`host` 想要的地址）或 `url`（`url` 自定义域名）。本机 Master 和 `Admin[Bash]` 本人，哪里来的都行；这台网页里的终端不行 |
+| `GET /v1/internal/public` | → `PublicState` | `public.origin`，有没有面板注册过 Passkey，方式（`method`：`cloudflare`、`url`），隧道在不在跑，开通的步骤（`flow`，也在事件里的 `public`）。本机 Master 和 `Admin`（和他们回合里的 agent），哪里来的都行。见 `docs/public.md` |
+| `POST /v1/internal/public/flow` | `StartPublic` → `PublicState` | 开始或接着开通：`method` `cloudflare`（`host` 想要的地址）或 `url`（`url` 自定义域名）。本机 Master 和 `Admin` 本人，哪里来的都行；这台网页里的终端不行 |
 | `POST /v1/internal/public/flow/answer` | `PublicAnswer` → `PublicState` | 回答问的子域名（`flow.ask`）。同上 |
 | `POST /v1/internal/public/flow/retry` | → `PublicState` | 从停下的那一步接着做。同上 |
 | `DELETE /v1/internal/public` | → `PublicState` | 关闭：清 `public.origin`；Cloudflare 的隧道和它的 DNS 记录一起删。同上，但不能经公网地址本身（`Me.viaPublic`） |
@@ -548,7 +550,7 @@ agent 调 `ir invite`、`ir secret set` 时秘密不进它的对话：变成一�
 |---|---|---|
 | `GET /v1/internal/update` | → `UpdateState` | 现在的版本、最新版本和说明、`size`（下载多大）、`available`、`phase`（`idle`、`checking`、`downloading`（`got` 是下了多少）、`restarting`、`failed`）。携带状态 `update` 是同一份 |
 | `POST /v1/internal/update/check` | → `UpdateState` | 马上查一次，不下载。设置 › Iridium 每次打开都调一次（有管理权、有更新源时） |
-| `POST /v1/internal/update` | `ApplyUpdate` → `UpdateState` | 设置里的“更新”（仅 `admin[bash]` 本人或本机入口）：现在下（核对 sha256、跑一次 `iridium version` 看版本对不对），原子替换二进制（换下的留在旁边，叫 `iridium.prev`）、重启服务。新版要升库时，先把库复制成 `iridium.db.v<旧版本号>.bak`。回滚：放回这两个文件。没有更新的（`force` 除外）回 409。安装已发布的新版本时，同时通知启用了同步更新的在线节点 |
+| `POST /v1/internal/update` | `ApplyUpdate` → `UpdateState` | 设置里的“更新”（仅 `Admin` 本人或本机入口）：现在下（核对 sha256、跑一次 `iridium version` 看版本对不对），原子替换二进制（换下的留在旁边，叫 `iridium.prev`）、重启服务。新版要升库时，先把库复制成 `iridium.db.v<旧版本号>.bak`。回滚：放回这两个文件。没有更新的（`force` 除外）回 409。安装已发布的新版本时，同时通知启用了同步更新的在线节点 |
 | `POST /v1/internal/update/runtime?pid=123&version=b.1a2b3c4` | → 204 | 仅本机 socket 的主机身份，限非 agent。运行时接管服务器后请求原地重启。`pid`（整数）须为该服务器进程号，`version`（字符串）须为磁盘上已安装的新版本。更新器忙回 503，不匹配回 409 |
 | `POST /v1/internal/link/update` | `{version}` → 204 | 仅接受已配对节点自己的 TOKEN。这里未对该节点开启同步更新时回 409 `sync_off` |
 

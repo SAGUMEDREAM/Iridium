@@ -73,7 +73,9 @@ import type {
   Workspace,
   FolderPatch,
   GuildPatch,
+  GuildVisibility,
   NewGuild,
+  ActorList,
 } from "./types.gen";
 import type { AuthenticatorCode, AuthenticatorSetup, BindPasskey, Device, Devices, PasskeyCeremony, Passkeys, PasskeyDevice, ShellOutput, ShellRun, ShellStarted } from "./types.gen";
 import type { Agent, AgentQuota, Quota, QuotaRefresh, SecretInfo, Secrets, SetSecret, Usage } from "./types.gen";
@@ -616,6 +618,8 @@ export const api = {
   declineGuild: (node: string, id: number) => write<{ ok: boolean }>("POST", `/v1/internal/nodes/${encodeURIComponent(node)}/guilds/${id}/decline`),
   deleteGuild: (id: number) => write<{ ok: boolean }>("DELETE", `/v1/internal/guilds/${id}`),
   patchGuild: (id: number, p: GuildPatch) => writeAgain<{ ok: boolean }>("PATCH", `/v1/internal/guilds/${id}`, p),
+  guildVisibility: () => get<GuildVisibility>("/v1/internal/guilds/visibility"),
+  actors: (node?: string) => get<ActorList>(node ? `/v1/internal/actors?node=${enc(node)}` : "/v1/internal/actors"),
   guildAvatar: (id: number, image: Blob | null) => write<{ ok: boolean }>(image ? "PUT" : "DELETE", "/v1/internal/guilds/" + id + "/avatar", image ?? undefined),
   setGuildOrder: (keys: string[]) => writeAgain<{ ok: boolean }>("PUT", "/v1/internal/guilds/order", { keys }),
   /** A folder group made by hand: its folder a place (api.place), there now; answers the group. */

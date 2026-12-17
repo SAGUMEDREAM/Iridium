@@ -6,13 +6,14 @@
 - **单向 Link** 由 A 把本机的部分能力给 B。记录和名单保存在 A，由 A 判权。拨号方向取决于哪一方有公网地址。
 - **轻量 Bash 连接（Lite Bash）**是原生轻量连接脚本（Linux/macOS 由服务端下发 `/connect.sh` + `/connect.py`，Windows 下发 `/connect.ps1`；连接时自动停止同机遗留的 `iridium computer` 进程/服务）。不运行 Agent，给 Master 和名单上的登录提供交互式终端（PTY/ConPTY）、shell 和文件访问。
 - **凭据**（`secret:<NAME>`）的名单决定谁能看见和使用它。
-- **Master** 是本机唯一的主人，权限与 `admin[bash]` 相同；唯一区别是其他管理员不能移除、降级或修改它。其余成员统一按五级权限体系分配（单向 Link 无 Master）。
-- **权限**分五级（本机与单向 Link 齐平，单向 Link 始终受限于 `on`/`offered`/`groups` 与单跳规则，且不设 Master）：
-  - `Master`（仅本机）：机主，权限同 `admin[bash]`，不能被其他管理员移除、降级或修改。
-  - `admin[bash]`（`admin=1, bash=1, all=1`）：配置/名单管理（含移除其他管理员）+ 出站 Link 建/改/删 + 宿主机终端/shell/凭据/默认审批模式/工具审批 + 服务器升级、Link 同步更新、Harness CLI 安装/卸载与永久存储清理 + 全部开放组与共享 Agent。
-  - `admin`（`admin=1, bash=0, all=1`）：配置/名单管理（角色、命名池、Bot、频道归档、分组外观与排序、成员资料/GitHub 解绑/用量归并/配额与成员权限/邀请）+ 全部开放组与共享 Agent；不含出站 Link 建改删、宿主机终端/shell/凭据/默认审批模式与工具审批。
-  - `user`（`admin=0, bash=0, all=1`）：全部开放组与共享 Agent、只读角色与命名池、频道常规操作；不可改配置、无宿主机终端。
-  - `user[guilds]`（`admin=0, bash=0, all=0, guilds=[…]`）：仅限指定组内的频道常规操作与只读角色；不可拉取共享 Agent 到对端频道。
+- **Master** 是本机最高权限（界面称“机主”），权限同 `Admin`；唯一区别是其他管理员不能移除、降级或修改它，且只有 Master 可把群组设为仅自己可见（`masterOnly`）。单向 Link 不设独立 Master，其 `Admin` 行由提供方本机 Master（或本机入口）管理，同级 `Admin` 互不干涉。
+- **权限**分三级（本机与单向 Link 齐平，原 `Admin[Bash]` 已并入 `Admin`；迁移 104 将旧无 Bash 的 `admin=1` 行自动升为 `admin=1, bash=1, all_groups=1`；单向 Link 受限于 `on`/`offered`/`groups` 与三节点路由规则）：
+  - `Master`（仅本机）：机主，权限同 `Admin`，不能被其他管理员移除、降级或修改，可切换群组 `masterOnly`（仅自己可见），并负责授予或修改本机与出站 Link 上的 `Admin` 行。
+  - `Admin`（`admin=1, bash=1, all=1`）：全量管理与机器权限，含宿主机文件与终端/shell/凭据/默认审批模式/工具审批、出站 Link 建改删、公网配置、服务器升级、Link 同步更新、Harness CLI 安装/卸载、永久存储清理、全部未隐藏群组与共享 Agent，以及管理 `User`、Bot、脚本与定时任务权限（不可授予、修改或移除其他 `Admin` 或 `Master`）。
+  - `User`（`admin=0, bash=0, all=1`）：全部未隐藏群组与共享 Agent、只读角色与命名池、频道常规操作；不可改配置，无宿主机文件或终端权限（仍可使用自己名下的轻量 Bash 连接）。
+  - `User[Guild]`（`admin=0, bash=0, all=0, guilds=[…]`）：`User` 的按组限定形态，仅限指定未隐藏组内的频道协作与只读角色；不可拉取共享 Agent 到对端频道。
+
+> **群组与权限分离**：共享文件夹组（`groups` / `guilds`）仅决定频道与侧栏可见范围，不再提供 `files only` 磁盘访问，也不再限制 `Admin` 启动远端 Agent 的工作目录。设置页新增「群组可视」（`GET /v1/internal/guilds/visibility`）统一管理群组隐藏与各成员/自动化/Link 的可见组。
 
 ## 数据
 
@@ -30,21 +31,21 @@
 | 列 | 取值 |
 |---|---|
 | `machine` | 上表的机器键 |
-| `who` | `<节点>/<登录>`。Link 还可以选 `<对面节点>/*`（通配行仅限 `user` / `user[guilds]`，不可授予 `admin` 或 `bash`）。Computer 和凭据可以选 `<本机>/*`：本机全部成员的登录（不含 Bot、应用），只能使用 |
-| `admin`、`bash`、`all_groups` | 0 或 1（迁移 91 引入 `all_groups`；本机和 Link 上 `bash=1` 必然隐含 `admin=1, all_groups=1`，`admin=1` 隐含 `all_groups=1`）。Computer 和凭据的每行都是使用（写入 `bash=1`），`admin=1` 还能管理名单 |
+| `who` | `<节点>/<登录>`。`host` 名单同时接纳 Bot（`<本机>/<应用>/<登录>`）、频道脚本（`<本机>/script:<频道>:<名>`）和定时唤醒（`<本机>/script:cron:<频道>:<会话>:<短哈希>`）。Link 还可以选 `<对面节点>/*`（通配行仅限 `User` / `User[Guild]`，不可授予 `Admin`）。Computer 和凭据可以选 `<本机>/*`：本机全部成员的登录（不含 Bot、应用），只能使用 |
+| `admin`、`bash`、`all_groups` | 0 或 1（迁移 91 引入 `all_groups`；迁移 104 合并 `Admin[Bash]` 后，本机和 Link 上 `admin=1` 与 `bash=1` 等价，统一写入 `admin=1, bash=1, all_groups=1`）。Computer 和凭据的每行都是使用（写入 `bash=1`），`admin=1` 还能管理名单 |
 | `guilds` | 组 ID 的 JSON 数组。写入 `all_groups=1` 时清空 |
 
 Link 的 `on` 关闭时保留记录，停止提供全部能力。给出的 Agent 和组只在 Link 记录里设置一次。“整台”用 `all: true` 表示，包含以后新建的组，写入时清空 `groups`。收回一个组时无需改名单。
 
 ## 判断
 
-按目标机器和调用者的完整登录 ID 判权。同一人在不同节点的登录分开计算。Agent 的 `ir` 使用当前回合所代表的登录。授权和撤权须由有权的成员亲自操作。
+按目标机器和首位触发用户的完整登录 ID 判权（`internal/server/watchdog.go`）。Agent 本身没有任何独立权限，与所在机器无关；看门狗将调用解析为 5 字段 `Principal`（`Identity`、`ViaAgent`、`AgentNode`、`InputID`、`Hops`，沿用现有 `gate.Identity`），在目标节点实时判权，拒绝时写一行结构化日志。已移除访客回合里本机/托管 Agent 经 `ir` 读写宿主机文件的旁路。极端丢失投递记录时仍按 `recordedInputOrigin` → `selfBegun`（`SaidOrigin` 再落 `gate.HostIdentity`）回退，不无故落为无人拒绝。授权和撤权须由有权的成员亲自操作。
 
 1. 先检查开关与机器实际开放的能力。名单不能扩大这个范围。
 2. Master 在范围内直接通过。其余登录按这台机器的名单判断，`bash` 包含范围内所有组的权限。单有 `admin` 不能使用 shell，单有 `bash` 不能管理名单。
 3. 本机允许按频道单独点名。由此取得的组权限只在该频道生效。“全体成员”和“本机所有人”不算点名。
 
-- 本机入口对 `host` 保留原权限，也管理所有凭据。指定本机 Master、初始化与本机登录、直接设置公网地址和原本机专属操作仍限本机入口。全新实例通过本机 `setup-token` 注册首个账号且本机尚无 Master 时，自动成为本机 Master；老实例升级若尚无 Master，自动将最早注册的非访客管理员设为默认机主（仍可由本机入口修改）。公网地址的查看、开启、换方式向本机 Master 和 `Admin[Bash]` 开放，经公网地址来的也行；在本机或本机局域网的 `admin` 照旧可以；关闭不能经公网地址本身（网页按钮置灰，`Me.viaPublic`），这台 Iridium 自己网页里的终端只能看（kumo #60、#73）。
+- 本机入口对 `host` 保留原权限，也管理所有凭据。指定本机 Master、初始化与本机登录、直接设置公网地址和原本机专属操作仍限本机入口。全新实例通过本机 `setup-token` 注册首个账号且本机尚无 Master 时，自动成为本机 Master；老实例升级若尚无 Master，自动将最早注册的非访客管理员设为默认机主（仍可由本机入口修改）。公网地址的查看、开启、换方式向本机 Master 和 `Admin` 开放，经公网地址来的也行；关闭不能经公网地址本身（网页按钮置灰，`Me.viaPublic`），这台 Iridium 自己网页里的终端只能看（kumo #60、#73）。
 - `admin` 管成员与设备、邀请、公网向导、连接列表和 Link 配置。邀请、登录与非电脑应用配对请求由管理员本人审批。
 - `bash` 允许查看全部用量和 Agent、管理应用与凭据、操作 GitHub、设置、更新和本机对外接入。机器、应用、凭据及工具与计划请求由有 `bash` 的人审批。只有 `admin` 时只看自己的用量、管理自己邀请的 Agent。
 - 无主 Computer 认领后才能用。单向 Link 不设 Master，按提供方维护的 `link:<ID>` 名单提供服务。
@@ -54,7 +55,7 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力。给出的 Agent
 - 在 Computer 上新建文件夹组、批准开放 shell 或目录仍由 Master 本人操作。名单上的登录可以在已开放目录内操作文件和文件夹，名单上的 `admin` 还能管理名单。
 - 凭据：谁存了新名字，谁就是它的 Master（网页、聊天里的“存凭据”、输入框的“存”、回答 `secret_set` 的人、批准 Bot TOKEN 入库的人；本机入口存的，Master 是本机 Master）。本机的任一登录本人（访客也是；不是 Bot、应用或 agent）都能存新名字。名单上的行可以看见和使用；Master、`admin` 行和本机入口还能替换值、改说明与范围、改名单和删除。凭据的 Master 同电脑的一样，只能由它本人转让给本机另一个登录（`PUT machines/secret:<名>/master`），转让后清空名单；Master 的登录删除后凭据没有 Master。Master 回合里的 `ir run` 同名单上的行（访客回合和 `always` 的确认照旧）。
 - `ir run` 先查范围，再查回合代表的登录在不在名单上。不在名单上不直接拒绝，而是发出 `secret_use` 请求，只有该凭据的 Master 或 `admin` 行能批，且没有“本会话一直允许”。本机终端里的人照旧直接用。Bot TOKEN 的凭据名已被别人的凭据占用且批准人管不了它时，回 409 `name_taken`，不覆盖。
-- 在本机和出站 Link 名单中，`Admin` 可以授予或撤销其他成员的 `Admin` 权限。`Admin[Bash]` 还可以授予 Bash、调整其他 `Admin[Bash]` 的权限。邀请新成员时也只能授予自己已有的权限。`Admin` 可移除非管理员登录，`Admin[Bash]` 还可移除其他管理员。两类管理员都不能修改自己的权限，也不能修改或移除 Master。
+- 在本机和出站 Link 名单中，只有本机 Master（或本机入口）可以授予、调整或移除 `Admin` 权限。普通 `Admin` 可管理 `User`、Bot、脚本与定时任务的权限并移除非管理员登录，不能修改自己，也不能修改或移除其他 `Admin` 或 `Master`。邀请新成员与配对初始名单（`users`）同样受此约束。
 
 ## 拒绝
 
@@ -66,7 +67,9 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力。给出的 Agent
 - `PUT /v1/internal/machines/{m}/access/{who} {admin?, bash?, guilds?}` 修改权限，`DELETE …/{who}` 撤权。
 - `PUT /v1/internal/machines/{m}/master {who}` 指定 `host` 的 Master，或由 Computer、凭据的 Master 本人转让给本机另一个登录，名单清空（对 `link:*` 返回 400）。Computer 沿用原主人身份，原 `PUT internal/apps/{id}/users` 的共享操作改走机器名单。
 - `POST internal/invites` 用 `{bash | guilds, admin}` 指定权限。移除 `PUT …/logins/{login}/guest`。`GET internal/me` 的 `guest` 换成 `admin`、`bash`。
-- 提供方 A 的管理员直接用 `link:<ID>` 管理发出 Link 的名单，不提供跨节点 `<节点>/link` 写转发。
+- `GET /v1/internal/guilds/visibility` 返回群组隐藏状态与成员、Bot、脚本、定时任务及出站 Link 的可见范围（设置 › 群组可视）。
+- `PATCH /v1/internal/guilds/{id}` 支持 `masterOnly` 字段，仅本机 Master 可设置；隐藏后的群组对所有非 Master（含其他 `Admin`、`User`、出站 Link 与草稿）不可见。
+- `GET /v1/internal/actors[?node=<节点>]` 严格只读列出已批准的 Bot、频道脚本和定时唤醒（不含令牌与脚本源码，按 `MasterOnly` 过滤）；支持跨节点查看，不提供跨节点写操作。
 
 ## 单向 Link
 
@@ -77,7 +80,7 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力。给出的 Agent
 
 ### 新配对
 
-1. A 的 `admin` 填 B 的地址发起创建（`name`、`as` 均可选，默认使用双方节点名），向 B 发 `POST internal/pair`，带 `v: 2` 和发起人的 `by`（`<A>/<登录>` 和名字）。
+1. A 的 `admin` 填 B 的地址发起创建（`name`、`as` 均可选，默认使用双方节点名），向 B 发 `POST internal/pair`，带 `v: 2` 和发起人的 `by`（`<A>/<登录>` 和名字）。发起方可在请求中附带可选初始名单 `users`（仅由发起方指定，不含确认方挑选）；配对完成后写入 A 侧 `link:<ID>` 名单，与确认登录自动获得的 `Admin` 并存（若确认登录也在 `users` 中，以 `users` 的条目为准，不重复）。
 2. B 返回配对码和确认地址 `<B>/_ir/link?code=…`（`confirm`）。A 只给发起人看，B 的“请求”里不显示。
 3. 发起人在 B 登录确认。B 用 A 的节点 ID 建立应用（已有的沿用），并回传本节点名与确认登录。
 4. A 轮询 `GET internal/pair/{request}`，拿到 TOKEN、B 的节点 ID、B 的节点名和确认登录信息后直接开通，并立即将该确认登录写入 A 侧 `link:<ID>` 名单（`bash=1`）。
@@ -99,14 +102,21 @@ A 按给 B 的 Link 范围和名单判断。
 | 将 A 的 Agent 加入或移出 B 的频道、归档、修改模式和模型、读取会话记录 | `bash` |
 | 叫起已在 B 频道的 A 的 Agent、回答自己回合的提问 | 按频道权限，免查 Link 名单 |
 | 在 A 的共享组查看频道、发言、新建频道 | `User[Guild]` 须获该组授权，`User` 及以上可用全部共享组 |
-| 在 A 的共享频道添加 A 的新 Agent | `User` 及以上，未获 Bash 时须使用频道目录并保留审批 |
-| 运行命令、使用终端或文件 | `bash` |
+| 在 A 的共享频道添加 A 的新 Agent | `User` 及以上，非 `Admin` 须使用频道目录并保留审批；`Admin` 可指定任意本机目录，不受共享组限制 |
+| 运行命令、使用终端或文件 | `Admin`（`bash`）；共享组不授予磁盘文件访问 |
 
 A 通过 `GET internal/link/access` 将名单里的 `who` 和三项权限给 B，名单变更时推送。B 据此显示机器和添加入口，实际请求仍由 A 判权。
 
 ### 回程
 
-A 给 B 后，A 上对该 Link 有 `bash` 的登录可以进入 B 上有 A 的 Agent 在场的频道，读消息、发言和 @，无需审批或新增记录。回程不允许添加 Agent、执行命令、使用终端或查看其他频道。B 要共享整个组时，另建给 A 的 Link。跨节点请求只走一跳。
+A 给 B 后，A 上对该 Link 有 `Admin` 的登录可以进入 B 上有 A 的 Agent 在场的频道，读消息、发言和 @，无需审批或新增记录。回程不允许添加 Agent、执行命令、使用终端或查看其他频道。B 要共享整个组时，另建给 A 的 Link。
+
+### 三节点中转与跳数上限
+
+- 支持最多 3 台 Iridium 节点经中枢中转（`A → B → C`，两段 Link，与任务发起节点无关），通过 `Iridium-Link-Hops` 请求头记录已途经节点（`len(hops) < 2` 或回到已途经节点放行）。
+- C 下挂的轻量 Bash 电脑属于 C 自身设备，不计为第 4 跳。
+- 第 4 台 Iridium 节点（`D`）硬性拦截，返回 `403 fourth_hop_refused`，须经公网认证另建直连。
+- 新旧混跑：旧版节点省略 `Iridium-Link-Hops` 时，接收方按第 1 跳计；三节点中转需要目标节点 C 也升至支持本版本后生效（旧版 C 仍拒绝第三跳）。
 
 ## 设置与撤权
 
@@ -135,7 +145,8 @@ A 给 B 后，A 上对该 Link 有 `bash` 的登录可以进入 B 上有 A 的 A
    - 个人电脑不再在设置左侧保留独立“接入电脑”分组，全部收归至用户个人页（设置 → 「你」），通过服务端下发的原生脚本（`/connect.sh`、`/connect.ps1`）连接并自动停掉同机遗留的 `iridium computer`。
    - `0.3.0-personal-computers`：删除所有无主或归属登录已失效的个人电脑，清空其余有主个人电脑在 `access` 表中的旧共享记录，保留原文件夹组、历史会话和用量记录。之后由 Master 重新按名单共享。
 4. 凭据（迁移 98、`0.3.0-secret-access`）：`secrets` 加 `master` 列。已有凭据的 `by` 是本机的登录时，它就是 Master；`by` 不是本机的登录（终端、Bot 等）时，Master 取本机 Master，本机没有 Master 则空；本机 Master 和本机有 `bash` 的登录逐个写进每个凭据的名单（使用），照旧可用。
-5. 未获主机角色的 Bot 只进点名允许它的频道。可以指定单个登录 `<节点>/<应用>/<登录>`，也可以指定该应用的全部登录 `<节点>/<应用>/*`。Bot 叫起的回合保留应用身份。本机和 Ir Web 的管理员可修改主机权限名单，并给已批准的应用登录分配主机角色。网页登录的邀请和签发也从本机或 Ir Web 发起。Admin[Bash] 本人可以另行委托一个 Bot 登录使用指定机器，默认随任务结束，长期授权单独开启。见 `docs/satori.md`“Bot 的机器授权”。
+5. 未获主机角色的 Bot 只进点名允许它的频道。可以指定单个登录 `<节点>/<应用>/<登录>`，也可以指定该应用的全部登录 `<节点>/<应用>/*`。Bot 叫起的回合保留应用身份。本机和 Ir Web 的管理员可修改主机权限名单，并给已批准的应用登录分配主机角色。网页登录的邀请和签发也从本机或 Ir Web 发起。`Admin` 本人可以另行委托一个 Bot 登录使用指定机器，默认随任务结束，长期授权单独开启。见 `docs/satori.md`“Bot 的机器授权”。
+6. 权限合并与自动化名单（迁移 104、`0.3.0-actor-access`）：迁移 104 为 `workspaces` 新增 `master_only` 列，并将 `host` 与 `link:*` 上所有 `admin=1` 或 `bash=1` 行统一升为 `admin=1, bash=1, all_groups=1`。`0.3.0-actor-access` 在升级时为已有频道脚本和定时唤醒写入 `host` 名单种子行，保证升级后照常运行；新增脚本/定时唤醒自动建行，改名/删除同步更新，触发唤醒 Agent 时携带其解析后的 `Origin`。
 
 ## 提交顺序
 
@@ -150,5 +161,5 @@ A 给 B 后，A 上对该 Link 有 `bash` 的登录可以进入 B 上有 A 的 A
 
 ## 本版暂不处理
 
-- 只有组权限的成员仍可能通过免审批 Agent 使用机器。
+- 只有组权限的 `User` / 访客的容器隔离与低权限提示词暂缓，本版仅移除 `ir` 宿主机文件旁路。
 - 网页终端里的 `ir` 仍按本机入口处理。

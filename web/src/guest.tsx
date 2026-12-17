@@ -6,7 +6,7 @@ import { api } from "./api/client";
 import type { Color, Login, MachineGrant, Me, Session, Workspace } from "./api/types.gen";
 import { Face } from "./chat/channel/face";
 import { useFolderColors } from "./colors";
-import { canUseAll, useApps, useMachines, useMe, useWorkspaces } from "./data";
+import { canUseAll, isMaster, useApps, useMachines, useMe, useWorkspaces } from "./data";
 import { MainKey } from "./card";
 import { FolderMark } from "./groupcard";
 import type { FolderColors } from "./guilds";
@@ -43,8 +43,8 @@ export type Given = { guilds: number[]; channels: string[] };
  *  something. */
 export const sendable = (guest: boolean, g: Given) => !guest || g.guilds.length + g.channels.length > 0;
 
-/** Five-tier unified access model (Master on host meta; four grantable tiers on host and Link). */
-export type AccessTier = "admin_bash" | "admin" | "user" | "guilds";
+/** Unified access model (Master on host meta; three grantable options: Admin, User, User[Guild]). */
+export type AccessTier = "admin" | "user" | "guilds";
 
 export const hasGrant = (g?: { admin?: boolean; bash?: boolean; all?: boolean; guilds?: number[] }) =>
   !!(g?.admin || g?.bash || g?.all || g?.guilds?.length);
@@ -70,6 +70,8 @@ export function useAccessWrite(machine: string, onSaved?: () => void) {
         qc.invalidateQueries({ queryKey: ["apps"] }),
         qc.invalidateQueries({ queryKey: ["card"] }),
         qc.invalidateQueries({ queryKey: ["machineAccess", machine] }),
+        qc.invalidateQueries({ queryKey: ["guildVisibility"] }),
+        qc.invalidateQueries({ queryKey: ["actors"] }),
       ]);
     },
     onError: (error) => toast(t("guest.failed"), { error: true, description: errText(error) }),
@@ -84,18 +86,15 @@ export function useAccessActions(machine: string, who: string, onSaved?: () => v
 }
 
 export function tierOf(g?: { admin?: boolean; bash?: boolean; all?: boolean }): AccessTier {
-  if (g?.bash) return "admin_bash";
-  if (g?.admin) return "admin";
+  if (g?.admin || g?.bash) return "admin";
   if (g?.all) return "user";
   return "guilds";
 }
 
 export function grantOfTier(tier: AccessTier, guilds?: number[]): MachineGrant {
   switch (tier) {
-    case "admin_bash":
-      return { admin: true, bash: true, all: true };
     case "admin":
-      return { admin: true, bash: false, all: true };
+      return { admin: true, bash: true, all: true };
     case "user":
       return { admin: false, bash: false, all: true };
     case "guilds":
@@ -106,8 +105,7 @@ export function grantOfTier(tier: AccessTier, guilds?: number[]): MachineGrant {
 export function tierLabel(g?: { master?: boolean; admin?: boolean; bash?: boolean; all?: boolean; guilds?: number[] }): string {
   if (!g) return t("access.none");
   if (g.master) return t("access.owner");
-  if (g.bash) return t("access.adminBash");
-  if (g.admin) return t("access.admin");
+  if (g.admin || g.bash) return t("access.admin");
   if (g.all) return t("access.user");
   if (g.guilds?.length) return `${t("access.groupsOnly")} ${g.guilds.length}`;
   return t("access.none");
@@ -127,8 +125,6 @@ export const useLabel = (g?: { master?: boolean; admin?: boolean; bash?: boolean
 export function tierDesc(tier: AccessTier | "master", isLink = false): string {
   switch (tier) {
     case "master":
-    case "admin_bash":
-      return t(isLink ? "access.capLinkAdminBash" : "access.capAdminBash");
     case "admin":
       return t(isLink ? "access.capLinkAdmin" : "access.capAdmin");
     case "user":
@@ -145,9 +141,9 @@ export function tierCaps(g?: { master?: boolean; admin?: boolean; bash?: boolean
   return tierDesc(tierOf(g), isLink);
 }
 
-export function canEditAccess(me: Me | null | undefined, who: string, target: { master?: boolean; bash?: boolean }) {
+export function canEditAccess(me: Me | null | undefined, who: string, target: { master?: boolean; admin?: boolean; bash?: boolean }) {
   if (!me || who === me.id || target.master) return false;
-  return !!me.admin && (!target.bash || !!me.bash);
+  return !!me.admin && (!(target.admin || target.bash) || isMaster(me));
 }
 
 function accessTierOptions(
@@ -155,11 +151,9 @@ function accessTierOptions(
   current: AccessTier | undefined,
   { wildcard, groups }: { wildcard?: boolean; groups?: Shown[] },
 ): { value: AccessTier; label: string }[] {
-  const allowAdmin = !wildcard && !!me?.admin;
-  const allowBash = allowAdmin && !!me?.bash;
+  const allowAdmin = !wildcard && isMaster(me);
   const allowUser = canUseAll(me);
   const options: { value: AccessTier; label: string }[] = [];
-  if (allowBash) options.push({ value: "admin_bash", label: t("access.adminBash") });
   if (allowAdmin) options.push({ value: "admin", label: t("access.admin") });
   if (allowUser || current === "user") options.push({ value: "user", label: t("access.user") });
   if (!groups || groups.length > 0 || current === "guilds") options.push({ value: "guilds", label: t("access.groupsOnly") });

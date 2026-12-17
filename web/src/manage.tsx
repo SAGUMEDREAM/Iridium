@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Cpu,
+  Eye,
   HardDrive,
   Inbox,
   KeyRound,
@@ -28,6 +29,7 @@ import {
   type LucideIcon,
   Users,
   VenetianMask,
+  X,
 } from "lucide-react";
 import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { agentsAhead } from "./agentsopen";
@@ -38,13 +40,13 @@ import { ask, onAppSettingsOpen, previewLook, takeAppSettingsTarget, tellFrame, 
 import { setFrame, useFrame } from "./frame";
 import { install, useInstall } from "./install";
 import { api, write } from "./api/client";
-import type { Agent, AgentQuota, App, Computer, ExecAgent, Joined, Login, MachineGrant, Need, PendingInvite, SecretInfo, ServerLink } from "./api/types.gen";
+import type { Agent, AgentQuota, App, Computer, ExecAgent, Joined, Login, MachineGrant, MachineMember, Need, PendingInvite, SecretInfo, ServerLink } from "./api/types.gen";
 import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { AgentOfferRows, useAgentAbout, useOffers } from "./offers";
 import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credentials";
-import { adminBash, canUseAll, isComputer, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
+import { adminBash, canUseAll, isComputer, isMaster, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { setTint, type Tint, useTint } from "./tint";
@@ -78,6 +80,7 @@ import { errText, nameError, toast } from "./toast";
 import { agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, IrMark, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, useSure } from "./ui";
 import { useQuery } from "./api/query";
 import { AccessFields, AccessPopover, BindPicker, type BindTo, canEditAccess, grantOfTier, LinkGroupPicker, LinkGroupStrip, LoginAccess, tierLabel, useShownGroups } from "./guest";
+import { actorsQ, GroupsVisibilityPage, guildVisibilityQ, LocalScriptsBlock, PeerActors } from "./groupvisibility";
 import { ComputerFace } from "./machines";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
@@ -99,7 +102,7 @@ const HERE = "manage";
  *  you; 外观, 风味装饰, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 轻量 Bash 连接, 凭据; then 成员, Bot, Link.
  *  What a page lists, opened, is a page of its own: "l:" a login, "i:" an invite, "p:" an app,
  *  "k:" a Link out to another Iridium, "c:" a computer, or a form making one (NEW_*). */
-type Top = "me" | "looks" | "fun" | "cache" | "app" | "ir" | "roles" | "agents" | "managed" | "requests" | "machines" | "computers" | "secrets" | "members" | "apps" | "guide";
+type Top = "me" | "looks" | "fun" | "cache" | "app" | "ir" | "roles" | "agents" | "managed" | "requests" | "machines" | "computers" | "secrets" | "members" | "groups" | "apps" | "guide";
 const AgentsBoardLazy = lazy(() => import("./agentsboard").then((m) => ({ default: m.AgentsBoard })));
 const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
@@ -160,7 +163,7 @@ export function SettingsWindow({
   const me = useMe().data;
   const appState = useApp();
   const manages = managesApps(me);
-  const bash = !!me?.bash;
+  const bash = adminBash(me);
   const needs = useConfirms();
   const update = useUpdate().data;
   const all = useComputers();
@@ -202,7 +205,7 @@ export function SettingsWindow({
   }
   if (seesSecrets) tops.push("secrets");
   if (me) tops.push("computers");
-  if (manages) tops.push("members");
+  if (manages) tops.push("members", "groups");
 
   // Merge outgoing and incoming Links for the same peer node into a single entry showing the peer's
   // circular PeerFace avatar, name, and a bottom-right corner badge for one-way links.
@@ -226,12 +229,26 @@ export function SettingsWindow({
       avatar: p?.avatar,
       dir,
       tip,
-      prefetch: l.app && !l.pairing ? () => void qc.prefetchQuery(linkAccessQ(l.id)) : undefined,
+      prefetch:
+        (l.app && !l.pairing) || (p && p.online && manages)
+          ? () => {
+              if (l.app && !l.pairing) void qc.prefetchQuery(linkAccessQ(l.id));
+              if (p && p.online && manages) void qc.prefetchQuery(actorsQ(p.id));
+            }
+          : undefined,
     });
   }
   for (const a of incomingPeers) {
     const { dir, tip } = linkDir(undefined, a);
-    linkRows.push({ key: "p:" + a.id, peerId: a.id, name: a.name, avatar: a.avatar, dir, tip });
+    linkRows.push({
+      key: "p:" + a.id,
+      peerId: a.id,
+      name: a.name,
+      avatar: a.avatar,
+      dir,
+      tip,
+      prefetch: a.online && manages ? () => void qc.prefetchQuery(actorsQ(a.id)) : undefined,
+    });
   }
 
   tops.push(...linkRows.map((m) => m.key));
@@ -411,7 +428,11 @@ export function SettingsWindow({
             )}
           {/* 成员 and Bot up beside Agents (kumo #31: "成员 Bot 往上放 agents 页面"). */}
           {manages && row("members", icon(Users, "members"), t("manage.members"), n(logins.length), () => links.forEach((l) => l.app && !l.pairing && void qc.prefetchQuery(linkAccessQ(l.id))))}
-          {(manages || bash) && row("apps", icon(Plug, "apps"), t("settings.apps"), n(apps.length), () => adminBash(me) && botWorkAhead(me!.id))}
+          {manages && row("groups", icon(Eye, "groups"), t("settings.groups"), undefined, () => void qc.prefetchQuery(guildVisibilityQ))}
+          {(manages || bash) && row("apps", icon(Plug, "apps"), t("settings.apps"), n(apps.length), () => {
+            if (adminBash(me)) botWorkAhead(me!.id);
+            if (manages) void qc.prefetchQuery(actorsQ());
+          })}
         </Group>
       )}
       <Group title={t("settings.group.prefs")}>
@@ -532,6 +553,8 @@ export function SettingsWindow({
       <SecretsList />
     ) : cur === "members" ? (
       <MembersList logins={logins} invites={invites} invite={!!me?.public} links={links} apps={allApps} appLogins={appLogins} />
+    ) : cur === "groups" ? (
+      <GroupsVisibilityPage Head={Head} />
     ) : cur === "apps" ? (
       <AppsList apps={apps} appLogins={appLogins} />
     ) : cur === NEW_APP ? (
@@ -1445,6 +1468,7 @@ function AppsList({ apps, appLogins }: { apps: App[]; appLogins: (id: string) =>
         })}
         {manages && <AddItemRow id="app-new" label={t("manage.new")} onClick={() => nav.open(NEW_APP)} />}
       </Block>
+      {manages && <LocalScriptsBlock />}
     </div>
   );
 }
@@ -1623,7 +1647,7 @@ export function NewInvite({ done }: { done: (id?: string) => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const me = useMe().data;
-  const [grant, setGrant] = useState<MachineGrant>(() => (adminBash(me) ? grantOfTier("admin_bash") : grantOfTier("user")));
+  const [grant, setGrant] = useState<MachineGrant>(() => (isMaster(me) ? grantOfTier("admin") : grantOfTier("user")));
   const [busy, setBusy] = useState(false);
   const ok = !!grant.admin || !!grant.bash || !!grant.all || !!grant.guilds?.length || (!me?.admin && !me?.bash && !me?.guilds?.length);
   const make = async () => {
@@ -1727,7 +1751,7 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
   const mine = l.id === me?.login;
   const face = useFacePick((b) => api.profile({ avatar: b }, full ? l.id : undefined).then(() => Promise.all([qc.invalidateQueries({ queryKey: ["apps"] }), mine && qc.invalidateQueries({ queryKey: ["me"] })])));
   const editable = canEditAccess(me, member, l);
-  const removable = full && !mine && !l.master && (!l.admin || adminBash(me));
+  const removable = full && !mine && !l.master && (!l.admin || isMaster(me));
   return (
     <div className="flex flex-1 flex-col">
       <Head
@@ -1911,6 +1935,8 @@ function NewLinkPage({ target, done }: NewLinkProps) {
 
 function NewLink({ target, done }: NewLinkProps) {
   const qc = useQueryClient();
+  const me = useMe().data;
+  const master = isMaster(me);
   const [input, setInput] = useState("");
   const url = target ?? input;
   const [busy, setBusy] = useState(false);
@@ -1919,6 +1945,17 @@ function NewLink({ target, done }: NewLinkProps) {
   const [mode, setMode] = useState<"one" | "two">(target || desktop ? "one" : "two");
   const [all, setAll] = useState(false);
   const [groups, setGroups] = useState<number[]>([]);
+  const [initUsers, setInitUsers] = useState<MachineMember[]>([]);
+  const [whoInput, setWhoInput] = useState("");
+  const [roleInput, setRoleInput] = useState<"admin" | "user">(() => (master ? "admin" : "user"));
+  const addInitUser = () => {
+    const who = whoInput.trim();
+    if (!who) return;
+    const isAdmin = master && roleInput === "admin";
+    const entry: MachineMember = { who, admin: isAdmin, bash: isAdmin, all: true };
+    setInitUsers((prev) => [...prev.filter((u) => u.who !== who), entry]);
+    setWhoInput("");
+  };
   const ready = !!hostOf(url);
   const make = async () => {
     if (!ready || busy) return;
@@ -1931,6 +1968,7 @@ function NewLink({ target, done }: NewLinkProps) {
         all,
         groups: all ? [] : groups,
         ...(mode === "two" ? { back: {} } : {}),
+        ...(initUsers.length ? { users: initUsers } : {}),
       });
       await qc.invalidateQueries({ queryKey: ["apps"] });
       done(`k:${l.id}`);
@@ -2010,6 +2048,49 @@ function NewLink({ target, done }: NewLinkProps) {
             setGroups(next.groups);
           }}
         />
+      </Block>
+      <Block title={t("link.initUsers")} note={t("groups.optional")}>
+        {initUsers.map((u) => (
+          <div key={u.who} className="flex min-h-9 items-center gap-2 px-2.5 text-sm">
+            <span className="min-w-0 flex-1 truncate text-ink">{u.who}</span>
+            <span className="shrink-0 text-xs text-ink-3">{tierLabel(u)}</span>
+            <IconKey label={t("grant.takeOff")} onClick={() => setInitUsers((prev) => prev.filter((x) => x.who !== u.who))} className="size-7">
+              <X size={14} />
+            </IconKey>
+          </div>
+        ))}
+        <div className="flex flex-wrap items-center gap-2 px-2.5 py-1">
+          <input
+            value={whoInput}
+            onChange={(e) => setWhoInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && whoInput.trim()) {
+                e.preventDefault();
+                addInitUser();
+              }
+            }}
+            placeholder={t("link.initUserHint")}
+            aria-label={t("link.initUsers")}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            className={cn(FIELD_BOX, "flex-1")}
+          />
+          {master && (
+            <Pills
+              label={t("access.tier")}
+              value={roleInput}
+              onChange={setRoleInput}
+              options={[
+                { value: "admin", label: t("access.admin") },
+                { value: "user", label: t("access.user") },
+              ]}
+            />
+          )}
+          <SecondKey disabled={!whoInput.trim()} onClick={addInitUser}>
+            <Plus size={14} />
+          </SecondKey>
+        </div>
       </Block>
       <div className="flex justify-end gap-2 pt-3">
         <SecondKey onClick={() => done()}>{t("me.cancel")}</SecondKey>
@@ -2235,6 +2316,8 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
         </Block>
       )}
 
+      {peer && !l?.pairing && me?.admin && <PeerActors node={peer.id} enabled={peer.online} />}
+
       {l ? (
         bash && <SureFoot label={t("apps.delete")} sure={t("term.revokeSure")} run={removeOutgoing} />
       ) : (
@@ -2457,7 +2540,7 @@ function AppLoginRow({ a, l }: { a: App; l: Login }) {
           {!!l.approvedAt && <AccessPopover machine="host" who={member} value={l} tiers={editable} disabled={!editable}>
             {({ triggerProps }) => <button type="button" {...triggerProps} className={TIER_KEY}>{tierLabel(l) || t("access.none")}</button>}
           </AccessPopover>}
-          {(!l.bash || adminBash(me)) ? <SureKey label={t("apps.removeLogin")} sure={t("term.revokeSure")} run={() => void revoke(qc, `${a.id}/${l.id}`, l.name)} className="size-8">
+          {(!l.admin && !l.bash || isMaster(me)) ? <SureKey label={t("apps.removeLogin")} sure={t("term.revokeSure")} run={() => void revoke(qc, `${a.id}/${l.id}`, l.name)} className="size-8">
             <Trash2 size={15} />
           </SureKey> : <span className="size-8 shrink-0" aria-hidden />}
         </>}

@@ -20,7 +20,7 @@ import { openChat } from "./route";
 import { showSecret } from "./secrets";
 import { useList } from "./store";
 import { errText, nameError, toast } from "./toast";
-import { useMe } from "./data";
+import { isMaster, useMe } from "./data";
 import { Avatar, Switch, TerminalIcon, titleOf } from "./ui";
 
 export { confirmTitle, confirmName, ConfirmIcon };
@@ -42,7 +42,7 @@ export function ConfirmCard({ c, at: here }: { c: Need; at: string }) {
 
 /** A tier as the server names it (access.Tier), as the page writes it. */
 const tierWord = (tier: string) =>
-  tier === "master" ? t("access.owner") : tier === "admin_bash" ? t("access.adminBash") : tier === "admin" ? t("access.admin") : tier === "user" ? t("access.user") : tier === "guilds" ? t("access.groupsOnly") : t("access.none");
+  tier === "master" ? t("access.owner") : tier === "admin_bash" || tier === "admin" ? t("access.admin") : tier === "user" ? t("access.user") : tier === "guilds" ? t("access.groupsOnly") : t("access.none");
 
 /** A login of a linked node asks to be bound to this one (docs/link.md "账号绑定"): the two faces,
  *  each its node and tier; a line for each machine whose tier changes; 拒绝, 确认. */
@@ -152,7 +152,7 @@ function InviteNeedCard({ c, at: here }: { c: Need; at: string }) {
         }
         extra={
           <div className="flex flex-col">
-            {me?.bash && <div className="flex min-h-8 items-center gap-2">
+            {isMaster(me) && <div className="flex min-h-8 items-center gap-2">
                 <span className="min-w-0 flex-1 text-sm">{t("access.bash")}</span>
                 <Switch label={t("access.bash")} on={bash} onChange={setBash} />
               </div>}

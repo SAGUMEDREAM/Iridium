@@ -85,7 +85,7 @@ describe("HeadKeys + menu", () => {
   });
 
   test("keeps search available without host or terminal access", async () => {
-    queryClient.setQueryData(["me"], { ...ME_SHELL, local: false, bash: false, shell: false });
+    queryClient.setQueryData(["me"], { ...ME_SHELL, local: false, admin: false, bash: false, shell: false });
     queryClient.setQueryData(["apps"], { apps: [HOST_APP], logins: [], invites: [] });
     vi.spyOn(api, "apps").mockResolvedValue({ apps: [HOST_APP], logins: [], invites: [] });
     const onSearch = vi.fn();
