@@ -244,6 +244,7 @@ type Server struct {
 	linkOrigin string
 	// ir: where an agent's ir goes in a turn another Iridium called (agentir.go).
 	ir irAt
+	cu cuHost
 
 	// The channels' voice (routes_voice.go); voiceNow is the state "voice": the members of each
 	// room with someone in it.
@@ -263,6 +264,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.self = s.st.Node()
 	s.used.Store(time.Now().UnixMilli())
 	s.ir = linkIr{s: s, hello: &sync.Map{}}
+	s.cu = newCUHost()
 	s.wireSessions()
 	s.files = newFiles(cfg, s.ss, m.Visualizations, logf)
 	h.Set("terms", 0)
@@ -491,6 +493,7 @@ func (s *Server) Handler(local bool) http.Handler {
 	s.sessionsRoutes(mux) // linksessions.go
 	s.joinedRoutes(mux)   // joined.go
 	s.voiceRoutes(mux)
+	s.cuRoutes(mux)
 	s.termRoutes(mux) // terms.go
 	s.botWorkRoutes(mux)
 	if s.Remote != nil {

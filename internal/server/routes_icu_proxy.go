@@ -15,7 +15,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/cuauto"
-	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/place"
 )
 
@@ -194,10 +193,6 @@ func (s *Server) icuProxyRun(w http.ResponseWriter, r *http.Request) {
 	if machine, _, ok := place.Split(comp); ok {
 		comp = machine
 	}
-	if comp == "" {
-		fail(w, http.StatusBadRequest, "computer is required")
-		return
-	}
 	if strings.TrimSpace(req.Goal) == "" || strings.TrimSpace(req.Accept) == "" || strings.TrimSpace(req.Stop) == "" {
 		fail(w, http.StatusBadRequest, "goal, accept, and stop are all required")
 		return
@@ -221,16 +216,12 @@ func (s *Server) icuProxyRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	backend := &cuauto.IRBackend{
-		Computer:   comp,
-		Session:    "proxy",
-		Dir:        "/tmp/ir-cu-auto",
-		MaxWidth:   1024,
-		NeedMarked: false, // fast path skips marked image fetch; Zoom() fetches marked crop on demand
-		Runner: &serverCURunner{
-			s:      s,
-			caller: r,
-		},
+	backend := &serverNativeCUBackend{
+		s:        s,
+		caller:   r,
+		computer: comp,
+		session:  "proxy",
+		maxWidth: 1024,
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
@@ -246,14 +237,21 @@ func (s *Server) icuProxyRun(w http.ResponseWriter, r *http.Request) {
 		MaxSteps: req.MaxSteps,
 	}, backend)
 
+	target := comp
+	if target == "" {
+		target = "local"
+	}
 	s.logf("server: icu proxy (%s/%s via %s) on %s -> %s (%d steps, %dms, $%.5f)",
-		res.Engine, res.Model, secretName, comp, res.Status, res.Steps, res.TotalMS, res.TotalCost)
+		res.Engine, res.Model, secretName, target, res.Status, res.Steps, res.TotalMS, res.TotalCost)
 
 	if err != nil && res.Status == "error" && len(res.Trace) == 0 {
-		// Propagate permission denials cleanly when the first remote call fails with 403.
 		var pe *inprocHTTPError
-		if errors.As(err, &pe) && pe.Status >= 400 && pe.Status < 500 {
-			fail(w, pe.Status, pe.Message)
+		if errors.As(err, &pe) && (pe.Status >= 400 && pe.Status < 500 || pe.Status == http.StatusNotImplemented) {
+			if pe.Code != "" {
+				refuse(w, pe.Status, pe.Code, pe.Message)
+			} else {
+				fail(w, pe.Status, pe.Message)
+			}
 			return
 		}
 		fail(w, http.StatusBadGateway, res.Summary)
@@ -293,6 +291,7 @@ func (s *Server) icuProxyRun(w http.ResponseWriter, r *http.Request) {
 
 type inprocHTTPError struct {
 	Status  int
+	Code    string
 	Message string
 }
 
@@ -300,73 +299,196 @@ func (e *inprocHTTPError) Error() string {
 	return fmt.Sprintf("HTTP %d: %s", e.Status, e.Message)
 }
 
-// serverCURunner invokes s.termRun and s.fileTool in-process under the caller's exact context,
-// preserving all Iridium computer permissions, roster checks, no_shell enforcement, and Link routing.
-type serverCURunner struct {
-	s      *Server
-	caller *http.Request
+// serverNativeCUBackend implements cuauto.Backend directly on top of s.cuRun
+// (/v1/internal/cu/run), receiving in-memory JPEG frames and UI marks over local
+// execution or Link forwarding without PTY shells or disk round-trips.
+type serverNativeCUBackend struct {
+	s        *Server
+	caller   *http.Request
+	computer string
+	session  string
+	maxWidth int
+	zoomZone string
 }
 
-func (r *serverCURunner) RunShell(ctx context.Context, computer, script string) (string, error) {
-	body, err := json.Marshal(api.TermRun{
-		Computer: computer,
-		Line:     script,
-		Wait:     60,
-	})
-	if err != nil {
-		return "", err
+func (b *serverNativeCUBackend) Shot(ctx context.Context, window string) (cuauto.Frame, error) {
+	b.zoomZone = ""
+	script := "shot"
+	if strings.TrimSpace(window) != "" {
+		script += " --window " + quoteCUScriptArg(window)
 	}
-	req := httptest.NewRequest(http.MethodPost, "/v1/internal/terms/run", bytes.NewReader(body)).WithContext(ctx)
-	req.Header = r.caller.Header.Clone()
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	r.s.termRun(rec, req)
-	if rec.Code != http.StatusOK {
-		return "", parseInprocErr(rec.Code, rec.Body.Bytes())
-	}
-	var sc api.TermScreen
-	if err := json.Unmarshal(rec.Body.Bytes(), &sc); err != nil {
-		return "", err
-	}
-	if sc.Running {
-		return sc.Text, fmt.Errorf("remote command timed out (term %s)", sc.Term)
-	}
-	if sc.Exit != nil && *sc.Exit != 0 {
-		return sc.Text, fmt.Errorf("exit %d: %s", *sc.Exit, strings.TrimSpace(sc.Text))
-	}
-	if sc.Error != "" && strings.TrimSpace(sc.Text) == "" {
-		return "", errors.New(sc.Error)
-	}
-	return sc.Text, nil
+	return b.run(ctx, script)
 }
 
-func (r *serverCURunner) ReadFile(ctx context.Context, computer, remotePath string) ([]byte, error) {
-	vpath := "/@ir/" + computer + "/" + strings.TrimPrefix(remotePath, "/")
-	body, err := json.Marshal(passthrough.FileRequest{
-		Path: vpath,
+func (b *serverNativeCUBackend) Zoom(ctx context.Context, zone string) (cuauto.Frame, error) {
+	z := strings.ToUpper(strings.TrimSpace(zone))
+	if z == "" {
+		return cuauto.Frame{}, errors.New("cuauto: empty zoom zone")
+	}
+	b.zoomZone = z
+	f, err := b.run(ctx, "zoom "+z)
+	f.ZoomZone = z
+	return f, err
+}
+
+func (b *serverNativeCUBackend) Execute(ctx context.Context, window string, act cuauto.Action) (cuauto.Frame, error) {
+	wasZoomed := b.zoomZone != ""
+	var lines []string
+	target := act.Mark
+	if target == "" && act.HasXY {
+		target = fmt.Sprintf("%%%d,%d", act.X, act.Y)
+	}
+
+	switch act.Kind {
+	case "click":
+		if target == "" {
+			return cuauto.Frame{}, errors.New("cuauto: click missing target")
+		}
+		lines = append(lines, fmt.Sprintf("click %s --wait 2", target))
+	case "double_click":
+		if target == "" {
+			return cuauto.Frame{}, errors.New("cuauto: double_click missing target")
+		}
+		lines = append(lines, fmt.Sprintf("click %s --double --wait 2", target))
+	case "right_click":
+		if target == "" {
+			return cuauto.Frame{}, errors.New("cuauto: right_click missing target")
+		}
+		lines = append(lines, fmt.Sprintf("click %s --right --wait 2", target))
+	case "type":
+		if target != "" {
+			lines = append(lines, fmt.Sprintf("click %s --wait 0.5", target))
+		}
+		lines = append(lines, fmt.Sprintf("type %s --wait 0.5", quoteCUScriptArg(act.Text)))
+		if act.Enter {
+			lines = append(lines, "key enter --wait 2")
+		}
+	case "key":
+		if act.Key == "" {
+			return cuauto.Frame{}, errors.New("cuauto: key missing combo")
+		}
+		lines = append(lines, fmt.Sprintf("key %s --wait 2", quoteCUScriptArg(act.Key)))
+	case "scroll":
+		t := target
+		if t == "" {
+			t = "%500,500"
+		}
+		dy := act.DY
+		if dy == 0 {
+			dy = -6
+		}
+		lines = append(lines, fmt.Sprintf("scroll %s --dy %d --wait 0.5", t, dy))
+	case "wait":
+		w := "2"
+		if act.WaitS >= 4 {
+			w = "5"
+		}
+		lines = append(lines, fmt.Sprintf("wait --until fixed --wait %s", w))
+	default:
+		return cuauto.Frame{}, fmt.Errorf("cuauto: unsupported action kind %q", act.Kind)
+	}
+
+	if wasZoomed {
+		if strings.TrimSpace(window) != "" {
+			lines = append(lines, "shot --window "+quoteCUScriptArg(window))
+		} else {
+			lines = append(lines, "shot")
+		}
+		b.zoomZone = ""
+	}
+	return b.run(ctx, strings.Join(lines, "\n"))
+}
+
+func (b *serverNativeCUBackend) run(ctx context.Context, script string) (cuauto.Frame, error) {
+	t0 := time.Now()
+	body, err := json.Marshal(api.CURun{
+		Computer:  b.computer,
+		Script:    script,
+		Session:   b.session,
+		Format:    "jpg",
+		MaxWidth:  b.maxWidth,
+		Quality:   86,
+		Raw:       true,
+		NoOverlay: true,
 	})
 	if err != nil {
-		return nil, err
+		return cuauto.Frame{}, err
 	}
-	req := httptest.NewRequest(http.MethodPost, "/v1/internal/files/tool", bytes.NewReader(body)).WithContext(ctx)
-	req.Header = r.caller.Header.Clone()
+	req := httptest.NewRequest(http.MethodPost, "/v1/internal/cu/run", bytes.NewReader(body)).WithContext(ctx)
+	req.Header = b.caller.Header.Clone()
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
-	r.s.fileTool(rec, req)
+	b.s.cuRun(rec, req)
 	if rec.Code != http.StatusOK {
-		return nil, parseInprocErr(rec.Code, rec.Body.Bytes())
+		return cuauto.Frame{}, parseInprocErr(rec.Code, rec.Body.Bytes())
 	}
-	var fr passthrough.FileReply
-	if err := json.Unmarshal(rec.Body.Bytes(), &fr); err != nil {
-		return nil, err
+	var rep api.CUResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil {
+		return cuauto.Frame{}, fmt.Errorf("cuauto: decode cu result: %w", err)
 	}
-	return fr.Data, nil
+	if !rep.OK && rep.RawBase64 == "" && rep.MarkedBase64 == "" {
+		msg := strings.TrimSpace(rep.Error)
+		if msg == "" {
+			msg = strings.TrimSpace(rep.Text)
+		}
+		if msg == "" {
+			msg = "native cu run failed"
+		}
+		return cuauto.Frame{}, errors.New(msg)
+	}
+
+	var rawBytes, markedBytes []byte
+	if rep.RawBase64 != "" {
+		rawBytes, err = base64.StdEncoding.DecodeString(rep.RawBase64)
+		if err != nil {
+			return cuauto.Frame{}, fmt.Errorf("cuauto: decode raw image: %w", err)
+		}
+	}
+	if rep.MarkedBase64 != "" {
+		markedBytes, err = base64.StdEncoding.DecodeString(rep.MarkedBase64)
+		if err != nil {
+			return cuauto.Frame{}, fmt.Errorf("cuauto: decode marked image: %w", err)
+		}
+	}
+	if len(rawBytes) == 0 {
+		rawBytes = markedBytes
+	}
+
+	marks := make([]cuauto.Mark, 0, len(rep.Marks))
+	for _, m := range rep.Marks {
+		marks = append(marks, cuauto.Mark{
+			Label: m.Label,
+			Zone:  m.Zone,
+			X1:    m.Box.X1,
+			Y1:    m.Box.Y1,
+			X2:    m.Box.X2,
+			Y2:    m.Box.Y2,
+			CX:    m.Center.X,
+			CY:    m.Center.Y,
+		})
+	}
+	return cuauto.Frame{
+		RawJPEG:    rawBytes,
+		MarkedJPEG: markedBytes,
+		OutW:       rep.OutW,
+		OutH:       rep.OutH,
+		Marks:      marks,
+		Changed:    rep.Changed,
+		CaptureMS:  time.Since(t0).Milliseconds(),
+	}, nil
+}
+
+func quoteCUScriptArg(s string) string {
+	s = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(s)
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `"`, `\"`)
+	return `"` + s + `"`
 }
 
 func parseInprocErr(code int, body []byte) error {
 	var ae api.Error
 	if json.Unmarshal(body, &ae) == nil && ae.Text() != "" {
-		return &inprocHTTPError{Status: code, Message: ae.Text()}
+		return &inprocHTTPError{Status: code, Code: ae.Code, Message: ae.Text()}
 	}
 	msg := strings.TrimSpace(string(body))
 	if msg == "" {

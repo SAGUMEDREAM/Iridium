@@ -380,17 +380,18 @@ func (s *Server) nodeSend(w http.ResponseWriter, r *http.Request, app, path stri
 	s.nodeSent(w, r, app, path, body, fix)
 }
 
-// nodeSent is nodeSend, r's caller let already.
-func (s *Server) nodeSent(w http.ResponseWriter, r *http.Request, app, path string, body, fix func(n nodeIDs, raw []byte) []byte) {
+// nodeResponse forwards an authorized request as the caller. A non-nil
+// response belongs to the caller, which may stream a large body directly.
+func (s *Server) nodeResponse(w http.ResponseWriter, r *http.Request, app, path string, body func(nodeIDs, []byte) []byte) *http.Response {
 	c := callerOf(r)
 	if s.linkc == nil {
 		placeError(w, errNoNode)
-		return
+		return nil
 	}
 	id, linked := s.linkc.Of(app)
 	if !linked {
 		placeError(w, errNoNode)
-		return
+		return nil
 	}
 	as := s.linkLogin(c, app)
 	n := s.nodeIDs(app)
@@ -412,7 +413,7 @@ func (s *Server) nodeSent(w http.ResponseWriter, r *http.Request, app, path stri
 		// As large as a face's (avatarBody, in base64).
 		if in, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 6<<20)); err != nil {
 			refuse(w, http.StatusBadRequest, "bad_request", "the body: "+err.Error())
-			return
+			return nil
 		}
 		if body != nil && len(bytes.TrimSpace(in)) > 0 {
 			in = body(n, in)
@@ -425,7 +426,7 @@ func (s *Server) nodeSent(w http.ResponseWriter, r *http.Request, app, path stri
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, path, rd)
 	if err != nil {
 		s.error(w, r, err)
-		return
+		return nil
 	}
 	if in != nil {
 		req.Header.Set("Content-Type", cmp.Or(r.Header.Get("Content-Type"), "application/json"))
@@ -433,10 +434,23 @@ func (s *Server) nodeSent(w http.ResponseWriter, r *http.Request, app, path stri
 	resp, err := s.linkc.Send(r.Context(), id, &as, req)
 	if errors.Is(err, serverlink.ErrOffline) {
 		placeError(w, errOffline)
-		return
+		return nil
 	}
 	if err != nil {
 		s.error(w, r, err)
+		return nil
+	}
+	// A rejected Link token does not expire the user's local login.
+	if resp.StatusCode == http.StatusUnauthorized {
+		resp.StatusCode = http.StatusForbidden
+	}
+	return resp
+}
+
+// nodeSent is nodeSend, r's caller let already.
+func (s *Server) nodeSent(w http.ResponseWriter, r *http.Request, app, path string, body, fix func(n nodeIDs, raw []byte) []byte) {
+	resp := s.nodeResponse(w, r, app, path, body)
+	if resp == nil {
 		return
 	}
 	defer resp.Body.Close()
@@ -446,22 +460,16 @@ func (s *Server) nodeSent(w http.ResponseWriter, r *http.Request, app, path stri
 		return
 	}
 	ok := resp.StatusCode >= 200 && resp.StatusCode < 300
-	if ok && write {
+	if ok && r.Method != http.MethodGet && r.Method != http.MethodHead {
 		s.invalidateRemoteViews(app, nil)
 		s.publishNodeRows()
 		s.warmRemoteWatchers(app)
 	}
 	if ok && fix != nil && json.Valid(raw) {
-		raw = fix(n, raw)
-	}
-	// Its TOKEN there is this one's, not the page's: what it does not take is refused, not a
-	// login gone here.
-	status := resp.StatusCode
-	if status == http.StatusUnauthorized {
-		status = http.StatusForbidden
+		raw = fix(s.nodeIDs(app), raw)
 	}
 	w.Header().Set("Content-Type", cmp.Or(resp.Header.Get("Content-Type"), "application/json"))
-	w.WriteHeader(status)
+	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(raw)
 }
 

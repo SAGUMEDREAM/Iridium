@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -23,6 +24,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/cli"
 	"github.com/kumoSleeping/iridium/internal/computer/join"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/cucli"
 	"github.com/kumoSleeping/iridium/internal/desktop"
 	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/dshhome"
@@ -59,8 +61,26 @@ const usage = `usage: ir <command>   (iridium is the same program: iridium ir <c
 // person's: they stay the daemon's whatever name the binary goes by.
 var daemonOwn = map[string]bool{"hold": true, "tunnel": true}
 
+var programName = strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe")
+
+func init() {
+	// AppKit's virtual display preview needs the process's initial thread.
+	// Pin it before main only for the local cu CLI.
+	if runtime.GOOS == "darwin" && programName != "gh" {
+		args := os.Args[1:]
+		if programName != "ir" && len(args) > 0 && args[0] == "ir" {
+			args = args[1:]
+		}
+		if programName == "ir-cu" || len(args) > 0 && args[0] == "cu" {
+			runtime.LockOSThread()
+		}
+	}
+}
+
 func main() {
-	switch strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe") {
+	switch programName {
+	case "ir-cu":
+		os.Exit(cucli.Main(os.Args[1:]))
 	case "ir":
 		// What the daemon starts with its own binary (os.Executable: hold, tunnel) works whatever
 		// the binary is called: one installed as ir alone (a container's) ran its holders as ir's

@@ -63,6 +63,11 @@ func (e *env) exchangeTermRun(in api.TermRun) (out api.TermScreen, err error) {
 	return
 }
 
+func (e *env) exchangeCURun(in api.CURun) (out api.CUResult, err error) {
+	err = e.do(http.MethodPost, "/v1/internal/cu/run", in, &out)
+	return
+}
+
 func (e *env) exchangeICUProxy(in api.ICUProxyRequest) (out api.ICUProxyReply, err error) {
 	err = e.do(http.MethodPost, "/v1/internal/icu/proxy", in, &out)
 	return

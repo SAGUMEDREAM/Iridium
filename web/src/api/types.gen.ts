@@ -2655,6 +2655,70 @@ export interface CardAnswer {
 }
 
 //////////
+// source: cu.go
+
+/**
+ * CUCap describes the native backend of the node serving the request.
+ * macOS still checks the user's privacy permissions for each operation.
+ */
+export interface CUCap {
+  supported: boolean;
+  os: string;
+}
+/**
+ * CURun runs a script on the local host or host@<linked node>.
+ * Session names a series of captures and actions by the same caller.
+ */
+export interface CURun {
+  computer?: string;
+  script: string;
+  session?: string;
+  format?: string;
+  maxWidth?: number /* int */;
+  quality?: number /* int */;
+  raw?: boolean;
+  noZones?: boolean;
+  noOverlay?: boolean;
+  force?: boolean;
+}
+/**
+ * CUResult includes the last frame even if an action was intercepted.
+ * Changed is absent if no action compared two frames.
+ */
+export interface CUResult {
+  ok: boolean;
+  text: string;
+  rawBase64?: string;
+  markedBase64?: string;
+  mime?: string;
+  outW?: number /* int */;
+  outH?: number /* int */;
+  marks?: CUMark[];
+  changed?: boolean;
+  error?: string;
+}
+/**
+ * CUMark coordinates are pixels of the returned image.
+ */
+export interface CUMark {
+  id: number /* int */;
+  label: string;
+  zone?: string;
+  box: CUBox;
+  center: CUPoint;
+}
+export interface CUPoint {
+  x: number /* int */;
+  y: number /* int */;
+}
+export interface CUBox {
+  x1: number /* int */;
+  y1: number /* int */;
+  x2: number /* int */;
+  y2: number /* int */;
+}
+
+//////////
 // source: discover.go
 
 /**
@@ -3076,6 +3140,76 @@ export interface GitHubPull {
   created: number /* int64 */;
   updated: number /* int64 */;
   url: string;
+}
+
+//////////
+// source: icuproxy.go
+
+/**
+ * ICUProxyRequest is POST /v1/internal/icu/proxy: runs a bounded natural-language computer-use
+ * task via the configured fast sub-model executor (default qwen/qwen4-35b-a3b; optional Jev).
+ */
+export interface ICUProxyRequest {
+  computer: string;
+  window?: string;
+  goal: string;
+  accept: string;
+  stop: string;
+  inputs?: { [key: string]: string};
+  maxSteps?: number /* int */;
+  engine?: string; // optional per-call override: "vlm" or "jev"
+}
+/**
+ * ICUProxyStep is one step in an icu proxy execution trace.
+ */
+export interface ICUProxyStep {
+  step: number /* int */;
+  action: string;
+  modelMs: number /* int64 */;
+  actMs: number /* int64 */;
+  costUsd: number /* float64 */;
+  confidence?: number /* float64 */;
+  refined?: boolean;
+  changed?: boolean;
+  note?: string;
+}
+/**
+ * ICUProxyReply is returned by POST /v1/internal/icu/proxy.
+ */
+export interface ICUProxyReply {
+  status: string; // accepted, stopped, uncertain, max_steps, error
+  engine: string;
+  model: string;
+  steps: number /* int */;
+  summary: string;
+  totalMs: number /* int64 */;
+  modelMs: number /* int64 */;
+  totalCostUsd: number /* float64 */;
+  trace?: ICUProxyStep[];
+  imageBase64?: string;
+  imageMime?: string;
+}
+/**
+ * ICUProxyTestRequest is POST /v1/internal/icu/proxy/test: tests a CUProxy configuration
+ * (saved config overlaid with any fields supplied in the request).
+ */
+export interface ICUProxyTestRequest {
+  engine?: string;
+  provider?: string;
+  model?: string;
+  baseUrl?: string;
+  secret?: string;
+}
+/**
+ * ICUProxyTestReply is returned by POST /v1/internal/icu/proxy/test.
+ */
+export interface ICUProxyTestReply {
+  ok: boolean;
+  engine?: string;
+  model?: string;
+  secret?: string;
+  ms?: number /* int64 */;
+  error?: string;
 }
 
 //////////
@@ -3800,8 +3934,11 @@ export interface Settings {
   /**
    * CUProxy is the icu proxy sub-model configuration (keys live in secrets, never here).
    */
-  cuProxy?: CUProxySettings;
+  cuProxy: CUProxySettings;
 }
+/**
+ * CUProxySettings is the live icu proxy configuration exposed by GET /v1/internal/settings.
+ */
 export interface CUProxySettings {
   engine?: string;
   provider?: string;
@@ -3814,27 +3951,15 @@ export interface CUProxySettings {
   resolvedModel: string;
   resolvedSecret?: string;
 }
+/**
+ * CUProxyPatch updates CUProxy fields in config.json.
+ */
 export interface CUProxyPatch {
   engine?: string;
   provider?: string;
   model?: string;
   baseUrl?: string;
   secret?: string;
-}
-export interface ICUProxyTestRequest {
-  engine?: string;
-  provider?: string;
-  model?: string;
-  baseUrl?: string;
-  secret?: string;
-}
-export interface ICUProxyTestReply {
-  ok: boolean;
-  engine?: string;
-  model?: string;
-  secret?: string;
-  ms?: number;
-  error?: string;
 }
 /**
  * SyncSet is PUT /v1/internal/apps/{id}/sync: 同步更新 with that Iridium on or off, on both sides.

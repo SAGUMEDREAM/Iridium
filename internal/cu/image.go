@@ -1,0 +1,221 @@
+package cu
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/color"
+	stdDraw "image/draw"
+	"image/jpeg"
+	"image/png"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/image/draw"
+)
+
+// FindWebPEncoder locates a cwebp binary for fast lossy WebP compression.
+func FindWebPEncoder() string {
+	if p, err := exec.LookPath("cwebp"); err == nil {
+		return p
+	}
+	for _, cand := range []string{"/opt/homebrew/bin/cwebp", "/usr/local/bin/cwebp", "/usr/bin/cwebp"} {
+		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+			return cand
+		}
+	}
+	return ""
+}
+
+// ResolveFormat resolves "auto" into "webp" (when cwebp is available) or "jpg".
+func ResolveFormat(format string) (string, error) {
+	f := strings.ToLower(strings.TrimSpace(format))
+	switch f {
+	case "", "auto":
+		if FindWebPEncoder() != "" {
+			return "webp", nil
+		}
+		return "jpg", nil
+	case "webp":
+		if FindWebPEncoder() == "" {
+			return "", fmt.Errorf("webp encoding requires cwebp in PATH (or use --format jpg/png)")
+		}
+		return "webp", nil
+	case "jpg", "jpeg":
+		return "jpg", nil
+	case "png":
+		return "png", nil
+	default:
+		return "", fmt.Errorf("unsupported format %q (use auto, webp, jpg, or png)", format)
+	}
+}
+
+// ResizeMaxWidth scales src down proportionally so its width is at most maxWidth using high-quality CatmullRom.
+func ResizeMaxWidth(src image.Image, maxWidth int) *image.RGBA {
+	return resizeMaxWidth(src, maxWidth, draw.CatmullRom)
+}
+
+// ResizeMaxWidthFast scales src down using ApproxBiLinear (~7x faster than CatmullRom),
+// ideal for intermediate script steps where only landmark detection runs.
+func ResizeMaxWidthFast(src image.Image, maxWidth int) *image.RGBA {
+	return resizeMaxWidth(src, maxWidth, draw.ApproxBiLinear)
+}
+
+func resizeMaxWidth(src image.Image, maxWidth int, scaler draw.Scaler) *image.RGBA {
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 {
+		return image.NewRGBA(image.Rect(0, 0, 1, 1))
+	}
+	if maxWidth <= 0 || w <= maxWidth {
+		dst := image.NewRGBA(image.Rect(0, 0, w, h))
+		stdDraw.Draw(dst, dst.Bounds(), src, b.Min, stdDraw.Src)
+		return dst
+	}
+	nw := maxWidth
+	nh := max(1, (h*nw+w/2)/w)
+	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
+	scaler.Scale(dst, dst.Bounds(), src, b, draw.Src, nil)
+	return dst
+}
+
+// CropImage returns a 0-based *image.RGBA cropped to r (clamped to src bounds).
+func CropImage(src image.Image, r image.Rectangle) *image.RGBA {
+	b := src.Bounds()
+	clamped := r.Intersect(b)
+	if clamped.Empty() {
+		clamped = b
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, clamped.Dx(), clamped.Dy()))
+	stdDraw.Draw(dst, dst.Bounds(), src, clamped.Min, stdDraw.Src)
+	return dst
+}
+
+// DrawMarkers adds a subtle cursor crosshair and last-action red ring on top of
+// the uimark overlay so the model can visually verify where the last click landed.
+func DrawMarkers(dst *image.RGBA, cursor *Point, lastAction *Point) {
+	b := dst.Bounds()
+	if lastAction != nil && image.Pt(lastAction.X, lastAction.Y).In(b) {
+		drawRing(dst, lastAction.X, lastAction.Y, 9, color.RGBA{255, 59, 48, 255}, color.RGBA{255, 255, 255, 255})
+	}
+	if cursor != nil && image.Pt(cursor.X, cursor.Y).In(b) {
+		drawCrosshair(dst, cursor.X, cursor.Y, 10, color.RGBA{0, 255, 128, 255}, color.RGBA{12, 18, 28, 255})
+	}
+}
+
+func drawRing(dst *image.RGBA, cx, cy, r int, fg, border color.RGBA) {
+	b := dst.Bounds()
+	set := func(x, y int, c color.RGBA) {
+		if x >= b.Min.X && x < b.Max.X && y >= b.Min.Y && y < b.Max.Y {
+			dst.SetRGBA(x, y, c)
+		}
+	}
+	for dy := -r - 2; dy <= r+2; dy++ {
+		for dx := -r - 2; dx <= r+2; dx++ {
+			d2 := dx*dx + dy*dy
+			if d2 >= (r-1)*(r-1) && d2 <= (r+1)*(r+1) {
+				set(cx+dx, cy+dy, fg)
+			} else if d2 >= (r-2)*(r-2) && d2 <= (r+2)*(r+2) {
+				set(cx+dx, cy+dy, border)
+			}
+		}
+	}
+}
+
+func drawCrosshair(dst *image.RGBA, cx, cy, arm int, fg, border color.RGBA) {
+	b := dst.Bounds()
+	set := func(x, y int, c color.RGBA) {
+		if x >= b.Min.X && x < b.Max.X && y >= b.Min.Y && y < b.Max.Y {
+			dst.SetRGBA(x, y, c)
+		}
+	}
+	// Outer dark outline then bright inner cross.
+	for d := -arm; d <= arm; d++ {
+		if d >= -2 && d <= 2 {
+			continue
+		}
+		set(cx+d, cy-1, border)
+		set(cx+d, cy+1, border)
+		set(cx-1, cy+d, border)
+		set(cx+1, cy+d, border)
+	}
+	for d := -arm; d <= arm; d++ {
+		if d >= -2 && d <= 2 {
+			continue
+		}
+		set(cx+d, cy, fg)
+		set(cx, cy+d, fg)
+	}
+	set(cx, cy, fg)
+}
+
+// EncodeImage atomically writes a CLI screenshot.
+func EncodeImage(img image.Image, path, format string, quality int) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp)
+	err = encodeImage(f, img, format, quality)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func encodeImage(w io.Writer, img image.Image, format string, quality int) error {
+	if quality <= 0 {
+		quality = DefaultQuality
+	}
+	switch format {
+	case "webp":
+		cwebp := FindWebPEncoder()
+		if cwebp == "" {
+			return fmt.Errorf("cwebp not found")
+		}
+		var buf, stderr bytes.Buffer
+		enc := png.Encoder{CompressionLevel: png.NoCompression}
+		if err := enc.Encode(&buf, img); err != nil {
+			return err
+		}
+		cmd := exec.Command(cwebp, "-quiet", "-q", fmt.Sprint(quality), "-m", "1", "-o", "-", "--", "-")
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = &buf, w, &stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("cwebp failed: %w (%s)", err, strings.TrimSpace(stderr.String()))
+		}
+		return nil
+	case "jpg", "jpeg":
+		return jpeg.Encode(w, img, &jpeg.Options{Quality: quality})
+	case "png":
+		enc := png.Encoder{CompressionLevel: png.BestSpeed}
+		return enc.Encode(w, img)
+	default:
+		return fmt.Errorf("unknown image format %q", format)
+	}
+}
+
+// SaveFastCache retains a full-size JPEG for zoom and tracking between CLI invocations.
+func SaveFastCache(img image.Image, path string) error {
+	return EncodeImage(img, path, "jpg", 94)
+}
+
+// LoadImageFile decodes a cached image from disk.
+func LoadImageFile(path string) (image.Image, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	img, _, err := image.Decode(f)
+	return img, err
+}

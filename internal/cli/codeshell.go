@@ -17,6 +17,10 @@ import (
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 )
 
+func shQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 func (e *env) codeShell(ctx context.Context, place string, c codemode.Command) (codemode.Output, error) {
 	if !cmdline.Known(c.With) {
 		return codemode.Output{}, errors.New("with: sh, cmd or ps")

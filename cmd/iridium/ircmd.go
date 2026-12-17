@@ -16,6 +16,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/cucli"
 	"github.com/kumoSleeping/iridium/internal/desktop"
 	"github.com/kumoSleeping/iridium/internal/install"
 	"github.com/kumoSleeping/iridium/internal/irhelp"
@@ -33,6 +34,7 @@ const runtimeUsage = `  ir app                           Iridium's window (the d
                                    unless --headless; --no-server: no Iridium of its own here
   ir stop                          the service stopped and taken away (the settings kept)
   ir server on|off                 this computer's own Iridium on or off
+  ir cu <command>                 capture and control the local screen (macOS)
   ir status                        the version, and what runs here
   ir serve [--no-server]           the same in this terminal, till it closes
 `
@@ -73,6 +75,8 @@ func runtimeCmd(args []string) (int, bool) {
 		}
 	}
 	switch args[0] {
+	case "cu":
+		return cucli.Main(args[1:]), true
 	case "app":
 		return appCmd(), true
 	case "start":

@@ -101,20 +101,21 @@ examples:
   ir computer leave ir.example.com
 `,
 	"icu": `用法：icu（可视化电脑控制）
-  通过已接入电脑上的 ir-cu 看图与操作，支持两种模式：
+  通过本机或 Link 节点（host@<node>）内置的原生 cu 看图与操作（轻量 Bash 连接不支持），支持两种模式：
   1. 代理执行模式（icu proxy，适合多步骤常规界面操作）：
      传入 goal（任务目标）+ accept（验收边界）+ stop（紧急停止边界），
      由 Iridium 全局配置的低成本视觉/决策模型自动完成多步点击、输入、滚动并交付最终截图。
      详见：ir help icu proxy
   2. 直接脚本模式：
-     传入 script（单条或多行 ir-cu 指令，如 shot / click / type / zoom A..F），手动逐步控制。
+     传入 script（单条或多行 cu 指令，如 shot / click / type / zoom A..F），手动逐步控制。
+  也可在命令行直接运行 ir cu <子命令> 控制本机。
 `,
 	"icu proxy": `用法：icu proxy（低成本代理模型多步执行）
   主模型给出任务与边界，点击/输入/滚动循环由 Iridium 服务端调用全局配置的低成本代理模型完成，
-  API Key 留在 Iridium 凭据库内，不下发到被控电脑。
+  API Key 留在 Iridium 凭据库内，不下发到目标节点；底层走内置原生 /v1/internal/cu/run 内存传图（仅支持本机与 Link 节点，轻量 Bash 连接不支持）。
 
-  调用方式（MCP icu 工具、ir_code 的 ir.cu(computer, {...})，或 POST /v1/internal/icu/proxy）：
-    computer   必填  目标电脑（<computer>@<node>，如 mac@node）
+  调用方式（MCP icu 工具、ir_code 的 ir.cu(host, {...})，或 POST /v1/internal/icu/proxy）：
+    computer   选填  目标节点（空为本机，或 host@<node>）
     goal       必填  自然语言任务指令
     accept     必填  验收边界：画面满足即判成功并停止交付
     stop       必填  紧急停止边界：命中（如登录页/验证码/付款/报错）立即熔断并交回控制权
@@ -137,7 +138,7 @@ examples:
         2. 存完自动生效（默认 OpenRouter + qwen/qwen4-35b-a3b），可在设置页调整引擎/模型/地址。
 
   接口示例：
-    ir api POST internal/icu/proxy computer=mac@node window="Google Chrome" \
+    ir api POST internal/icu/proxy computer=host@node window="Google Chrome" \
       goal="在 pkg.go.dev 搜索 golang.org/x/image 并打开 Versions 列表" \
       accept="URL 含 tab=versions 或正文列出 v0.x.x 版本列表" \
       stop="出现登录弹窗、验证码、404 或跳离 pkg.go.dev"

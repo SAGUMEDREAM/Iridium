@@ -155,6 +155,10 @@ DELETE internal/sessions/{id}/rules - -> {ok}  clear them
 POST internal/sessions/{id}/queue/{input}/steer - -> {ok}  send a queued input now, into the running turn
 POST internal/sessions/{id}/continue - -> {ok}  resume a paused queue
 
+# cu
+GET internal/cu/cap - -> CUCap check whether this host has native screen controls and report its OS
+POST internal/cu/run {computer?, script, session?, format?, maxWidth?, quality?, raw?, noZones?, noOverlay?, force?} -> CUResult run one ir cu command per line on this host or host@<linked node> (macOS, Bash access required). Reuse session to act on the last capture. Returns the marked image, marks and optional raw image in the response.
+
 # shell
 GET internal/terms?mine - -> [Term]  the terminals at the computers you may run command lines at: people's shells and each ir sh, an ended one for ten minutes (a pinned one till unpinned); of no channel; mine: those you opened (an agent: its session)  view=id,computer,by,line,ended,exit,pinned
 GET internal/terms/{id} - -> Term  one terminal

@@ -78,15 +78,15 @@ func tools(workspace bool) []object {
 	}
 	icuSpec := object{
 		"name": ToolICU,
-		"description": "Visual computer use via ir-cu on a connected computer. " +
+		"description": "Visual computer use on the local host or host@<linked node> (Lite Bash connections unsupported). " +
 			"Proxy mode (optional, for multi-step UI tasks): pass goal + accept + stop (optional window, inputs, max_steps, engine) to delegate execution to Iridium's globally configured low-cost proxy model (default qwen/qwen4-35b-a3b; optional Jev; details: ir help icu proxy). " +
-			"Direct mode: pass script (one ir-cu command or multi-line script; zones A-F; zoom A..F only when dense).",
+			"Direct mode: pass script (one cu command or multi-line script; zones A-F; zoom A..F only when dense).",
 		"inputSchema": object{
 			"type":                 "object",
 			"additionalProperties": false,
 			"properties": object{
-				"computer":  object{"type": "string", "description": "Target computer (<computer>@<node>)"},
-				"script":    object{"type": "string", "description": "Direct mode: ir-cu command or multi-line script (status, windows, shot, zoom, click, hover, drag, scroll, type, key, wait, sleep, display)"},
+				"computer":  object{"type": "string", "description": "Target host: empty for local host, or host@<linked node>"},
+				"script":    object{"type": "string", "description": "Direct mode: cu command or multi-line script (status, windows, shot, zoom, click, hover, drag, scroll, type, key, wait, sleep, display)"},
 				"session":   object{"type": "string", "description": "Direct mode: ir-cu session name (default \"default\")"},
 				"no_zones":  object{"type": "boolean", "description": "Direct mode: flat numeric marks 1..N instead of A-F zones"},
 				"force":     object{"type": "boolean", "description": "Direct mode: bypass cross-app / mouse-takeover guard"},

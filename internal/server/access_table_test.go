@@ -212,6 +212,8 @@ var accessTable = map[string]accessRow{
 	"GET internal/folders":           {who: "HMS"},
 	"POST internal/folders":          {who: "HMS", body: `{"path":"$WORK","name":"made"}`},
 	"GET internal/shell/{run}":       {who: "HMSL"},
+	"GET internal/cu/cap":            {who: "HMSAL"},
+	"POST internal/cu/run":           {who: "HMSL"}, // Empty script reaches validation only with host Bash.
 	// Terminals: of a computer's, who may run command lines there (terms_test.go); one not there
 	// is a 422 of its own, to those who may have terminals at all.
 	"GET internal/terms":                          {who: "HMDSGNAL"},

@@ -103,7 +103,7 @@ func runTool(parent context.Context, req passthrough.Request, workspace bool) (p
 			if strings.TrimSpace(r.Goal) != "" {
 				return runICUProxyWith(r, e.exchangeICUProxy)
 			}
-			return runICUWith(r, e.exchangeTermRun, e.exchangeFile)
+			return runICUWith(r, e.exchangeCURun)
 		}
 		return engine.RunFile(r)
 	}
