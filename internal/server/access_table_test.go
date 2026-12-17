@@ -303,6 +303,8 @@ var accessTable = map[string]accessRow{
 	"POST internal/harness":                             {who: "HMS"},
 	"GET internal/settings":                             {who: "HMS"},
 	"PUT internal/settings":                             {who: "HMS", skip: true},
+	"POST internal/icu/proxy":                           {who: "HMSA"}, // empty body -> 400 past the guard; per-computer permissions enforced via in-process termRun/fileTool
+	"POST internal/icu/proxy/test":                      {who: "HMS"},  // Host Bash only; no key stored -> 200 {ok:false} past the guard
 	"GET internal/utils/names":                          {who: "HMDSL"},
 	"POST internal/utils/names":                         {who: "HMDSL", body: `{"names":["TestPoolName"]}`},
 	"DELETE internal/utils/names":                       {who: "HMDSL", body: `{"names":["TestPoolName"]}`},

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/irhelp"
@@ -46,9 +47,19 @@ var commands = map[string]func(e *env, args []string) int{
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 && args[0] == "help" && len(args) > 1 && (args[1] == "cli" || args[1] == "chat") {
-		fmt.Fprint(stdout, chatUsage)
-		return 0
+	if len(args) > 0 && args[0] == "help" && len(args) > 1 {
+		if args[1] == "cli" || args[1] == "chat" {
+			fmt.Fprint(stdout, chatUsage)
+			return 0
+		}
+		if h := irhelp.Command(strings.Join(args[1:], " ")); h != "" {
+			fmt.Fprint(stdout, h)
+			return 0
+		}
+		if h := irhelp.Command(args[1]); h != "" {
+			fmt.Fprint(stdout, h)
+			return 0
+		}
 	}
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		fmt.Fprint(stdout, Help)

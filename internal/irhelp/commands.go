@@ -100,6 +100,48 @@ examples:
   ir computer ls
   ir computer leave ir.example.com
 `,
+	"icu": `用法：icu（可视化电脑控制）
+  通过已接入电脑上的 ir-cu 看图与操作，支持两种模式：
+  1. 代理执行模式（icu proxy，适合多步骤常规界面操作）：
+     传入 goal（任务目标）+ accept（验收边界）+ stop（紧急停止边界），
+     由 Iridium 全局配置的低成本视觉/决策模型自动完成多步点击、输入、滚动并交付最终截图。
+     详见：ir help icu proxy
+  2. 直接脚本模式：
+     传入 script（单条或多行 ir-cu 指令，如 shot / click / type / zoom A..F），手动逐步控制。
+`,
+	"icu proxy": `用法：icu proxy（低成本代理模型多步执行）
+  主模型给出任务与边界，点击/输入/滚动循环由 Iridium 服务端调用全局配置的低成本代理模型完成，
+  API Key 留在 Iridium 凭据库内，不下发到被控电脑。
+
+  调用方式（MCP icu 工具、ir_code 的 ir.cu(computer, {...})，或 POST /v1/internal/icu/proxy）：
+    computer   必填  目标电脑（<computer>@<node>，如 mac@node）
+    goal       必填  自然语言任务指令
+    accept     必填  验收边界：画面满足即判成功并停止交付
+    stop       必填  紧急停止边界：命中（如登录页/验证码/付款/报错）立即熔断并交回控制权
+    window     选填  绑定窗口名或窗口 ID（留空则全屏）
+    inputs     选填  预设输入槽位 map[string]string（精确文本或 Jev 引擎打字用）
+    max_steps  选填  最大步数（默认 12，上限 30）
+    engine     选填  临时覆盖引擎："vlm"（默认，qwen/qwen4-35b-a3b）或 "jev"（TypeSafe Jev）
+
+  引擎与默认模型：
+    vlm（默认）  OpenRouter / OpenAI 兼容视觉模型，默认 qwen/qwen4-35b-a3b
+    jev         TypeSafe Jev 判别式决策模型（OpenRouter typesafe/jev-1.16 或官方 jev-latest）
+
+  凭据与配置（设置页配置或 AI 代配 Secret）：
+    - 设置页：设置 › Harness › icu proxy（选引擎、提供商、模型、自定义地址、凭据并测试连接）
+    - 自动识别凭据顺序：ICU_PROXY_API_KEY → OPENROUTER_API_KEY → TYPESAFE_API_KEY
+    - AI 代配方式：
+        1. 用 <button type="secret" name="ICU_PROXY_API_KEY" note="icu proxy API Key"> 或
+           ir api PUT internal/secrets/ICU_PROXY_API_KEY note="icu proxy API Key" --wait
+           安全存入 Key（不经聊天明文）；
+        2. 存完自动生效（默认 OpenRouter + qwen/qwen4-35b-a3b），可在设置页调整引擎/模型/地址。
+
+  接口示例：
+    ir api POST internal/icu/proxy computer=mac@node window="Google Chrome" \
+      goal="在 pkg.go.dev 搜索 golang.org/x/image 并打开 Versions 列表" \
+      accept="URL 含 tab=versions 或正文列出 v0.x.x 版本列表" \
+      stop="出现登录弹窗、验证码、404 或跳离 pkg.go.dev"
+`,
 }
 
 // Command is admin command name's help, "" none.

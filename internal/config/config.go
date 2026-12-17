@@ -53,6 +53,18 @@ type Config struct {
 	Update Update `json:"update,omitzero"`
 	// GitHub is the OAuth App people bind their GitHub accounts through.
 	GitHub GitHub `json:"github,omitzero"`
+	// CUProxy configures the fast sub-model executor behind `icu proxy`.
+	// API keys are never stored here; Secret references a name in Iridium's credentials vault.
+	CUProxy CUProxy `json:"cuProxy,omitzero"`
+}
+
+// CUProxy configures the icu proxy sub-model executor (default: vlm + openrouter + qwen/qwen4-35b-a3b).
+type CUProxy struct {
+	Engine   string `json:"engine,omitempty"`   // "vlm" (default) or "jev"
+	Provider string `json:"provider,omitempty"` // "openrouter" (default), "typesafe", "openai", "custom"
+	Model    string `json:"model,omitempty"`    // model slug; empty uses provider/engine default
+	BaseURL  string `json:"baseUrl,omitempty"`  // optional custom API endpoint
+	Secret   string `json:"secret,omitempty"`   // credentials vault secret name; empty auto-detects
 }
 
 type GitHub struct {

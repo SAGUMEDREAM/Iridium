@@ -77,19 +77,28 @@ func tools(workspace bool) []object {
 		}}
 	}
 	icuSpec := object{
-		"name":        ToolICU,
-		"description": "Visual computer use via ir-cu on a connected computer (zones A-F; zoom A..F only when dense). Runs one command or multi-line script and returns summary text + marked screenshot.",
+		"name": ToolICU,
+		"description": "Visual computer use via ir-cu on a connected computer. " +
+			"Proxy mode (optional, for multi-step UI tasks): pass goal + accept + stop (optional window, inputs, max_steps, engine) to delegate execution to Iridium's globally configured low-cost proxy model (default qwen/qwen4-35b-a3b; optional Jev; details: ir help icu proxy). " +
+			"Direct mode: pass script (one ir-cu command or multi-line script; zones A-F; zoom A..F only when dense).",
 		"inputSchema": object{
 			"type":                 "object",
 			"additionalProperties": false,
 			"properties": object{
-				"computer": object{"type": "string", "description": "Target computer (<computer>@<node>)"},
-				"script":   object{"type": "string", "description": "ir-cu command or multi-line script (status, windows, shot, zoom, click, hover, drag, scroll, type, key, wait, sleep, display)"},
-				"session":  object{"type": "string", "description": "ir-cu session name (default \"default\")"},
-				"no_zones": object{"type": "boolean", "description": "Use flat numeric marks 1..N instead of A-F zones"},
-				"force":    object{"type": "boolean", "description": "Bypass cross-app / mouse-takeover guard"},
+				"computer":  object{"type": "string", "description": "Target computer (<computer>@<node>)"},
+				"script":    object{"type": "string", "description": "Direct mode: ir-cu command or multi-line script (status, windows, shot, zoom, click, hover, drag, scroll, type, key, wait, sleep, display)"},
+				"session":   object{"type": "string", "description": "Direct mode: ir-cu session name (default \"default\")"},
+				"no_zones":  object{"type": "boolean", "description": "Direct mode: flat numeric marks 1..N instead of A-F zones"},
+				"force":     object{"type": "boolean", "description": "Direct mode: bypass cross-app / mouse-takeover guard"},
+				"goal":      object{"type": "string", "description": "Proxy mode: natural-language task goal for the proxy model"},
+				"accept":    object{"type": "string", "description": "Proxy mode: acceptance boundary to stop and return success"},
+				"stop":      object{"type": "string", "description": "Proxy mode: emergency-stop boundary to abort immediately"},
+				"window":    object{"type": "string", "description": "Proxy mode: window app/title/ID to focus and capture"},
+				"inputs":    object{"type": "object", "additionalProperties": object{"type": "string"}, "description": "Proxy mode: preset text slots (key -> string)"},
+				"max_steps": object{"type": "integer", "description": "Proxy mode: max steps (default 12, cap 30)"},
+				"engine":    object{"type": "string", "description": "Proxy mode: engine override (\"vlm\" or \"jev\")"},
 			},
-			"required": []string{"computer", "script"},
+			"required": []string{"computer"},
 		},
 	}
 	return []object{
@@ -190,11 +199,18 @@ type mcpArgs struct {
 	All      bool    `json:"replace_all,omitempty"`
 	Offset   int     `json:"offset,omitempty"`
 	Limit    int     `json:"limit,omitempty"`
-	Computer string  `json:"computer,omitempty"`
-	Script   string  `json:"script,omitempty"`
-	Session  string  `json:"session,omitempty"`
-	NoZones  bool    `json:"no_zones,omitempty"`
-	Force    bool    `json:"force,omitempty"`
+	Computer string            `json:"computer,omitempty"`
+	Script   string            `json:"script,omitempty"`
+	Session  string            `json:"session,omitempty"`
+	NoZones  bool              `json:"no_zones,omitempty"`
+	Force    bool              `json:"force,omitempty"`
+	Window   string            `json:"window,omitempty"`
+	Goal     string            `json:"goal,omitempty"`
+	Accept   string            `json:"accept,omitempty"`
+	Stop     string            `json:"stop,omitempty"`
+	Inputs   map[string]string `json:"inputs,omitempty"`
+	MaxSteps int               `json:"max_steps,omitempty"`
+	Engine   string            `json:"engine,omitempty"`
 }
 
 func call(req rpcRequest, run func(Request) (Result, error), only []string) (Result, error) {
@@ -220,5 +236,12 @@ func call(req rpcRequest, run func(Request) (Result, error), only []string) (Res
 		Session:  a.Session,
 		NoZones:  a.NoZones,
 		Force:    a.Force,
+		Window:   a.Window,
+		Goal:     a.Goal,
+		Accept:   a.Accept,
+		Stop:     a.Stop,
+		Inputs:   a.Inputs,
+		MaxSteps: a.MaxSteps,
+		Engine:   a.Engine,
 	})
 }

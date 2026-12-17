@@ -480,6 +480,7 @@ func (s *Server) Handler(local bool) http.Handler {
 		mux.HandleFunc("POST /v1/internal/update/runtime", s.runtimeUpdate)
 	}
 	s.settingsRoutes(mux)
+	s.icuProxyRoutes(mux)
 	s.namePoolRoutes(mux)
 	s.peerRoutes(mux)
 	s.bindRoutes(mux)

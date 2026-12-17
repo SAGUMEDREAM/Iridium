@@ -12,6 +12,8 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/cuauto"
+	"github.com/kumoSleeping/iridium/internal/secrets"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
@@ -27,6 +29,7 @@ func (s *Server) settings() api.Settings {
 	t := s.m.Tuned()
 	s.cmu.Lock()
 	beta, sync := s.cfg.Update.Beta, slices.Clone(s.cfg.Update.Sync)
+	cp := s.cfg.CUProxy
 	s.cmu.Unlock()
 	if sync == nil {
 		sync = []string{}
@@ -35,7 +38,14 @@ func (s *Server) settings() api.Settings {
 	if modes == nil {
 		modes = map[string]string{}
 	}
-	return api.Settings{IdleReap: shortDuration(t.IdleReap), Modes: modes, Lang: t.Lang, Beta: beta, Sync: sync}
+	return api.Settings{
+		IdleReap: shortDuration(t.IdleReap),
+		Modes:    modes,
+		Lang:     t.Lang,
+		Beta:     beta,
+		Sync:     sync,
+		CUProxy:  s.cuProxySettings(cp),
+	}
 }
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
@@ -67,6 +77,29 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if p.CUProxy != nil {
+		if p.CUProxy.Engine != nil {
+			v := strings.ToLower(strings.TrimSpace(*p.CUProxy.Engine))
+			if v != "" && v != cuauto.EngineVLM && v != cuauto.EngineJev {
+				fail(w, http.StatusBadRequest, `cuProxy.engine: "vlm" or "jev"`)
+				return
+			}
+		}
+		if p.CUProxy.Provider != nil {
+			v := strings.ToLower(strings.TrimSpace(*p.CUProxy.Provider))
+			if v != "" && v != cuauto.ProviderOpenRouter && v != cuauto.ProviderTypeSafe && v != cuauto.ProviderOpenAI && v != cuauto.ProviderCustom {
+				fail(w, http.StatusBadRequest, `cuProxy.provider: "openrouter", "typesafe", "openai", or "custom"`)
+				return
+			}
+		}
+		if p.CUProxy.Secret != nil {
+			v := strings.TrimSpace(*p.CUProxy.Secret)
+			if v != "" && !secrets.ValidName(v) {
+				fail(w, http.StatusBadRequest, "cuProxy.secret: invalid secret name")
+				return
+			}
+		}
+	}
 	err := s.SaveConfig(func(c *config.Config) {
 		if p.IdleReap != nil {
 			c.IdleReap = config.Duration(reap)
@@ -90,6 +123,23 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if p.Beta != nil {
 			c.Update.Beta = *p.Beta
+		}
+		if p.CUProxy != nil {
+			if p.CUProxy.Engine != nil {
+				c.CUProxy.Engine = strings.ToLower(strings.TrimSpace(*p.CUProxy.Engine))
+			}
+			if p.CUProxy.Provider != nil {
+				c.CUProxy.Provider = strings.ToLower(strings.TrimSpace(*p.CUProxy.Provider))
+			}
+			if p.CUProxy.Model != nil {
+				c.CUProxy.Model = strings.TrimSpace(*p.CUProxy.Model)
+			}
+			if p.CUProxy.BaseURL != nil {
+				c.CUProxy.BaseURL = strings.TrimSpace(*p.CUProxy.BaseURL)
+			}
+			if p.CUProxy.Secret != nil {
+				c.CUProxy.Secret = strings.TrimSpace(*p.CUProxy.Secret)
+			}
 		}
 	})
 	if err != nil {

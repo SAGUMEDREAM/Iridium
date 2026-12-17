@@ -3797,6 +3797,44 @@ export interface Settings {
    * update.sync; docs/link.md "同步更新"); set by PUT internal/apps/{id}/sync, never here.
    */
   sync: string[];
+  /**
+   * CUProxy is the icu proxy sub-model configuration (keys live in secrets, never here).
+   */
+  cuProxy?: CUProxySettings;
+}
+export interface CUProxySettings {
+  engine?: string;
+  provider?: string;
+  model?: string;
+  baseUrl?: string;
+  secret?: string;
+  ready: boolean;
+  resolvedEngine: string;
+  resolvedProvider: string;
+  resolvedModel: string;
+  resolvedSecret?: string;
+}
+export interface CUProxyPatch {
+  engine?: string;
+  provider?: string;
+  model?: string;
+  baseUrl?: string;
+  secret?: string;
+}
+export interface ICUProxyTestRequest {
+  engine?: string;
+  provider?: string;
+  model?: string;
+  baseUrl?: string;
+  secret?: string;
+}
+export interface ICUProxyTestReply {
+  ok: boolean;
+  engine?: string;
+  model?: string;
+  secret?: string;
+  ms?: number;
+  error?: string;
 }
 /**
  * SyncSet is PUT /v1/internal/apps/{id}/sync: 同步更新 with that Iridium on or off, on both sides.
@@ -3812,6 +3850,7 @@ export interface SettingsPatch {
   modes?: { [key: string]: string};
   lang?: string;
   beta?: boolean;
+  cuProxy?: CUProxyPatch;
 }
 
 //////////

@@ -13,7 +13,7 @@ import (
 func help(topic string) string {
 	const commands = "ir.bash(cmd, opts?), ir.sh(place, cmd, opts?) -> {code,stdout,stderr}. place is <computer>@<node> or /@ir/<computer>@<node>/<dir>. opts.stdin is literal text. For Windows use opts.with='ps' or 'cmd'."
 	const files = "ir.read(path, {offset,limit}?) -> text or image handle. ir.edit(path,old,new,replaceAll?), ir.write(path,content). Edit local files directly, even after shell writes. Read existing remote files (/@ir/<computer>@<node>/path) first."
-	const cu = "ir.cu(computer, script, {session,no_zones,force}?) -> {text,image,localPath}. Needs ir-cu on that computer. Use shot or a multiline script. Info commands return no image. localPath is a temporary file valid during this call."
+	const cu = "ir.cu(computer, script, {session,no_zones,force}?) or ir.cu(computer, {goal,accept,stop,window?,inputs?,max_steps?,engine?}) -> {text,image,localPath}. Direct mode runs ir-cu scripts; proxy mode delegates multi-step UI tasks to the configured low-cost proxy model (ir help icu proxy). localPath is a temporary file valid during this call."
 	const images = "image(pathOrHandle) emits a picture (up to four). Handles expose .width, .height, .mimeType (also via ir.img.info(img)). ir.img.crop(img,x,y,w,h) (must stay within bounds), ir.img.resize(img,w,h) (pass 0 on one side to keep aspect ratio), ir.img.diff(a,b) (same size) return handles."
 	const extra = "ir.api(method,path,body?) -> JSON from the session's ir api (e.g. ir.api('GET','internal/apps') or ir.api('POST','message.list',{channel_id})). text(value), console.log/info/warn/error(...), store(key,json), load(key), exit()."
 	switch strings.TrimPrefix(topic, "ir.") {
@@ -72,14 +72,49 @@ func (p *program) stringArg(v goja.Value) string {
 	return v.String()
 }
 
-func (p *program) cu(computer, script string, opts goja.Value) *goja.Object {
-	var o struct {
-		Session string
-		NoZones bool `json:"no_zones"`
-		Force   bool
+func (p *program) cu(computer string, scriptOrProxy, opts goja.Value) *goja.Object {
+	req := passthrough.Request{Op: passthrough.ToolICU, Computer: computer}
+	if _, ok := scriptOrProxy.(goja.String); ok {
+		var o struct {
+			Session string
+			NoZones bool `json:"no_zones"`
+			Force   bool
+		}
+		p.options(opts, &o)
+		req.Script = scriptOrProxy.String()
+		req.Session = o.Session
+		req.NoZones = o.NoZones
+		req.Force = o.Force
+	} else if obj, ok := scriptOrProxy.(*goja.Object); ok && obj != nil && obj.ClassName() != "Array" {
+		var o struct {
+			Window      string            `json:"window"`
+			Goal        string            `json:"goal"`
+			Accept      string            `json:"accept"`
+			Stop        string            `json:"stop"`
+			Inputs      map[string]string `json:"inputs"`
+			MaxSteps    int               `json:"max_steps"`
+			MaxStepsAlt int               `json:"maxSteps"`
+			Engine      string            `json:"engine"`
+		}
+		p.options(scriptOrProxy, &o)
+		if strings.TrimSpace(o.Goal) == "" {
+			panic(p.vm.NewTypeError("ir.cu proxy options require goal"))
+		}
+		maxSteps := o.MaxSteps
+		if maxSteps == 0 {
+			maxSteps = o.MaxStepsAlt
+		}
+		req.Window = o.Window
+		req.Goal = o.Goal
+		req.Accept = o.Accept
+		req.Stop = o.Stop
+		req.Inputs = o.Inputs
+		req.MaxSteps = maxSteps
+		req.Engine = o.Engine
+	} else {
+		panic(p.vm.NewTypeError("ir.cu expects a script string or proxy options {goal, accept, stop}"))
 	}
-	p.options(opts, &o)
-	r := p.file(passthrough.Request{Op: passthrough.ToolICU, Computer: computer, Script: script, Session: o.Session, NoZones: o.NoZones, Force: o.Force})
+	r := p.file(req)
 	out := p.vm.NewObject()
 	out.Set("text", r.Text)
 	if r.Image != "" {

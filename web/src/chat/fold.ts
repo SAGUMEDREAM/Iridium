@@ -273,7 +273,11 @@ export function argOf(t: { name?: string; input?: string }, cwd?: string): { arg
     const first = source.split("\n").map((line) => line.trim()).find((line) => line && !line.startsWith("// @options:") && !line.startsWith("```"));
     return { arg: first ?? "", code: true };
   }
-  if (kindOf(name) === "computer") return { arg: [str("computer"), str("script")?.split("\n")[0]].filter(Boolean).join(" · "), code: true };
+  if (kindOf(name) === "computer") {
+    const goal = str("goal")?.replace(/\s+/g, " ").trim();
+    const head = goal ?? str("script")?.split("\n")[0];
+    return { arg: [str("computer"), head].filter(Boolean).join(" · "), code: !goal };
+  }
   const file = str("file_path", "notebook_path", "path");
   if (kindOf(t.name) === "edit") {
     const files = file ? [file] : Array.isArray(i.changes) ? i.changes.flatMap((c: { path?: unknown }) => (typeof c?.path === "string" ? [c.path] : [])) : [];

@@ -48,6 +48,8 @@ import type {
   SetPublic,
   OwnName,
   Presets,
+  ICUProxyTestReply,
+  ICUProxyTestRequest,
   Settings,
   SettingsPatch,
   SyncSet,
@@ -699,6 +701,7 @@ export const api = {
   // --- settings, update ---
   settings: () => get<Settings>("/v1/internal/settings"),
   putSettings: (p: SettingsPatch) => writeAgain<Settings>("PUT", "/v1/internal/settings", p),
+  testICUProxy: (p: ICUProxyTestRequest = {}) => write<ICUProxyTestReply>("POST", "/v1/internal/icu/proxy/test", p),
   setSync: (app: string, on: boolean) => write<Settings>("PUT", `/v1/internal/apps/${enc(app)}/sync`, { on } satisfies SyncSet),
   update: () => get<UpdateState>("/v1/internal/update"),
   publicState: () => get<PublicState>("/v1/internal/public"),

@@ -247,3 +247,16 @@ describe("selfStopped", () => {
     expect(selfStopped(call(stop, said, false))).toBe(false);
   });
 });
+
+describe("icu tool summary", () => {
+  test("shows first script line in direct mode and goal in proxy mode", () => {
+    expect(argOf({ name: "icu", input: JSON.stringify({ computer: "mac@node", script: "shot\nclick A1" }) })).toEqual({
+      arg: "mac@node · shot",
+      code: true,
+    });
+    expect(argOf({ name: "mcp__ir__icu", input: JSON.stringify({ computer: "mac@node", goal: "open versions\npage", accept: "tab=versions", stop: "captcha" }) })).toEqual({
+      arg: "mac@node · open versions page",
+      code: false,
+    });
+  });
+});

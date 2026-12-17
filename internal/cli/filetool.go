@@ -88,7 +88,11 @@ func runTool(parent context.Context, req passthrough.Request, workspace bool) (p
 		req.CodeArgs = parsed
 		timeout = time.Duration(parsed.TimeoutMS) * time.Millisecond
 	} else if req.Op == passthrough.ToolICU {
-		timeout = 2 * time.Minute
+		if strings.TrimSpace(req.Goal) != "" {
+			timeout = 200 * time.Second
+		} else {
+			timeout = 2 * time.Minute
+		}
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
@@ -96,6 +100,9 @@ func runTool(parent context.Context, req passthrough.Request, workspace bool) (p
 	engine := passthrough.Engine{Session: session, Exchange: e.exchangeFile}
 	file := func(r passthrough.Request) (passthrough.Result, error) {
 		if r.Op == passthrough.ToolICU {
+			if strings.TrimSpace(r.Goal) != "" {
+				return runICUProxyWith(r, e.exchangeICUProxy)
+			}
 			return runICUWith(r, e.exchangeTermRun, e.exchangeFile)
 		}
 		return engine.RunFile(r)

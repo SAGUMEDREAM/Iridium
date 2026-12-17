@@ -333,3 +333,7 @@ POST internal/channels/{id}/scripts/{name}/run {text?} -> ScriptRun  run it now,
 GET internal/utils/names - -> NamePool  the name pool on this node or ?node=<name|id>: User to read, Admin to edit. The built-in names and added names, each with who goes by it now (active) and the role card that reserves it (reserved); free: names a new agent may draw (neither active nor reserved). A new agent with no nick and no agentName draws one at random; none free: it starts without a name
 POST internal/utils/names {names} -> NamePoolAddResult  add names to the pool (prefer `ir utils names add`)
 DELETE internal/utils/names {names} -> NamePoolRemoveResult  remove added names; built-in names stay (listed in builtin) (prefer `ir utils names remove`)
+
+# icu
+POST internal/icu/proxy {computer, goal, accept, stop, window?, inputs?, maxSteps?, engine?} -> ICUProxyReply  delegate multi-step visual computer use on <computer>@<node> to Iridium's globally configured low-cost proxy model (default qwen/qwen4-35b-a3b; optional Jev); returns summary, step trace, and final screenshot (details: ir help icu proxy)
+POST internal/icu/proxy/test {engine?, provider?, model?, baseUrl?, secret?} -> ICUProxyTestReply  verify the configured or patched icu proxy model and credential; Host Bash only
