@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -386,7 +387,7 @@ func TestAgentCommands(t *testing.T) {
 	ls := func(more ...string) result { return ir(append([]string{"api", "channel.list"}, more...)...) }
 	// A table of the view's fields: the channel, under its folder's name while it has none; its
 	// agent's session is no line of the list.
-	if r := ls(); r.code != 0 || !strings.HasPrefix(r.out, "id\tname\t_data.cwd\t") || !strings.Contains(r.out, "\n"+ch+"\t"+filepath.Base(work)+"\t"+work+"\t-\n") || strings.Contains(r.out, sid) {
+	if r := ls(); r.code != 0 || !strings.HasPrefix(r.out, "id\tname\t_data.updatedAt\t_data.agents.nick\t_data.cwd\n") || !strings.Contains(r.out, "\n"+ch+"\t"+filepath.Base(work)+"\t") || !strings.Contains(r.out, "\t"+work+"\n") || strings.Contains(r.out, sid) {
 		t.Errorf("channel.list: %+v", r)
 	}
 	// Its folder first (a category channel), then the channel.
@@ -492,7 +493,7 @@ func TestAgentCommands(t *testing.T) {
 	}
 	if r := ir("api", "channel.create", "_data.agent=claude", "_data.cwd="+atHost(work)); r.code != 0 {
 		t.Errorf("place at the host: %+v", r)
-	} else if ls := ls(); strings.Count(ls.out, "\t"+work+"\t") != 2 {
+	} else if ls := ls(); strings.Count(ls.out, "\t"+work+"\n") != 2 {
 		t.Errorf("a folder at the host, as it is: %q", ls.out)
 	}
 }
@@ -588,6 +589,19 @@ func TestLocalLogin(t *testing.T) {
 	// Its device among the person's, as any other.
 	if r := ir("api", "internal/apps/"+nodeOf(t)+"/logins/"+l.Login+"/devices", "--json"); !strings.Contains(r.out, again.Device) || strings.Contains(r.out, l.Device) {
 		t.Errorf("devices: %+v", r)
+	}
+}
+
+func TestRenderTimestamp(t *testing.T) {
+	const ms int64 = 1797478291436
+	want := time.UnixMilli(ms).Format("2006-01-02 15:04 -07:00")
+	raw := []byte(fmt.Sprintf(`{"data":[{"id":"c1","at":%d,"created_at":%d,"_data":{"updatedAt":%d,"count":42},"small":{"at":3}}]}`, ms, ms, ms))
+	var out bytes.Buffer
+	e := &env{out: &out}
+	e.render(&apiCall{clip: clipLen, pick: []string{"id", "at", "created_at", "_data.updatedAt", "_data.count", "small.at"}}, raw)
+	wantOut := fmt.Sprintf("id\tat\tcreated_at\t_data.updatedAt\t_data.count\tsmall.at\nc1\t%s\t%s\t%s\t42\t3\n", want, want, want)
+	if out.String() != wantOut {
+		t.Fatalf("render timestamps:\ngot:  %q\nwant: %q", out.String(), wantOut)
 	}
 }
 

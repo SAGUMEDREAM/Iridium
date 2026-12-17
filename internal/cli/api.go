@@ -931,7 +931,24 @@ func (x kv) text() string {
 		}
 		return s
 	}
+	if n, ok := x.v.(json.Number); ok && isTimeKey(x.k) {
+		if ms, err := n.Int64(); err == nil && ms >= 1_000_000_000_000 {
+			return time.UnixMilli(ms).Format("2006-01-02 15:04 -07:00")
+		}
+	}
 	return fmt.Sprint(x.v)
+}
+
+func isTimeKey(k string) bool {
+	last := k
+	if i := strings.LastIndexByte(k, '.'); i >= 0 {
+		last = k[i+1:]
+	}
+	switch last {
+	case "at", "updatedAt", "createdAt", "created_at", "updated_at", "joined_at":
+		return true
+	}
+	return false
 }
 
 // flat is m's fields, nested objects' with dotted keys (keys sorted), arrays of plain values
