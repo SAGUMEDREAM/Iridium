@@ -1,6 +1,13 @@
 // Iridium: Cordis plugin for dsh that maps /@ir/<place-without-colon> single-file tools
-// (read, edit, write, read_image, str_replace_editor) through `ir _file`, and rejects
-// /@ir/... misuse in bash/pwsh/grep/glob/apply_patch.
+// (read, edit, write, read_image, str_replace_editor) through `ir _file`, rejects
+// /@ir/... misuse in bash/pwsh/grep/glob/apply_patch, and delivers mid-turn tool images
+// into next-step via agent.inject().
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+
+const INJECT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "ir-inject");
 
 const PREFIX = "/@ir/";
 const UNSUPPORTED = "Only single-file reads, edits and writes support /@ir/. Use ir sh <place> -- ... for commands, searches and listings.";
@@ -86,52 +93,8 @@ function restoreResult(result, shadow, origPath) {
 
 export const name = "iridium-fs";
 
-export const inject = ["tools"];
-
 export function apply(ctx) {
-  ctx.tools.register({
-    name: irCode.name,
-    description: irCode.description,
-    parameters: irCode.inputSchema,
-    output: {
-      schema: { type: "array", items: { type: "object" } },
-      render: (_args, blocks) => blocks,
-    },
-    async execute(args, exec) {
-      const blocks = await callIrCode(args, exec.signal, exec.agent?.session.header.cwd);
-      const result = [];
-      for (const block of blocks) {
-        if (block.type !== "image") {
-          result.push(block);
-          continue;
-        }
-        // dsh carries a durable attachment reference, including in PTC results.
-        const store = ctx.get("attachments");
-        if (!store) throw new Error("ir_code needs the dsh attachment service to return images");
-        const attachment = await store.saveImage({
-          data: Buffer.from(block.data, "base64"), mediaType: block.mimeType,
-        });
-        result.push({ type: "image", attachment });
-      }
-      return result;
-    },
-  });
-
   ctx.on("tools/pre-execute", async (exec, next) => {
-    if (exec.name === irCode.name) {
-      const decision = await next();
-      if (decision.kind !== "allow") return decision;
-      const session = exec.agent?.session;
-      const policy = ctx.get("sandboxPolicy")?.resolve({ session });
-      if (!session || policy?.mode === "read-only" || ctx.get("planMode")?.selectedActive(session)) {
-        return { kind: "deny", reason: "ir_code can modify files and run commands" };
-      }
-      // This program runs outside dsh's constrained filesystem backend.
-      if (policy?.mode !== "danger-full-access") {
-        return { kind: "ask", reason: "Run this Iridium script outside the dsh workspace sandbox" };
-      }
-      return decision;
-    }
     const args = exec?.arguments;
     if (NON_FILE_PATH_TOOLS.has(exec?.name)) {
       const p = args?.path ?? args?.file_path;
@@ -155,6 +118,51 @@ export function apply(ctx) {
 
   ctx.on("tools/execute", async (exec, next) => {
     const args = exec?.arguments;
+    if (SHELL_TOOLS.has(exec?.name)) {
+      const result = await next();
+      const dir = INJECT_DIR;
+      if (dir && exec.agent && typeof exec.agent.inject === "function") {
+        let entries = [];
+        try {
+          entries = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
+        } catch {}
+        const store = entries.length > 0 ? ctx.get("attachments") : null;
+        for (const f of entries) {
+          const full = path.join(dir, f);
+          let raw;
+          try {
+            raw = fs.readFileSync(full, "utf8");
+            fs.unlinkSync(full);
+          } catch {
+            continue;
+          }
+          try {
+            const payload = JSON.parse(raw);
+            const content = [];
+            if (payload.text) content.push({ type: "text", text: payload.text });
+            if (store && Array.isArray(payload.images)) {
+              for (const im of payload.images) {
+                if (!im?.data || !im?.mimeType) continue;
+                const attachment = await store.saveImage({
+                  data: Buffer.from(im.data, "base64"),
+                  mediaType: im.mimeType,
+                });
+                content.push({ type: "image", attachment });
+              }
+            }
+            if (content.length > 0) {
+              exec.agent.inject({
+                id: crypto.randomUUID(),
+                role: "user",
+                content,
+                source: { kind: "user" },
+              });
+            }
+          } catch {}
+        }
+      }
+      return result;
+    }
     const spec = fileToolSpec(exec?.name, args);
     if (!spec) return next();
     const origPath = args[spec.key];
@@ -198,4 +206,4 @@ export function apply(ctx) {
   });
 }
 
-export default { name, inject, apply };
+export default { name, apply };

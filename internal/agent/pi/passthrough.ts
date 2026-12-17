@@ -46,16 +46,6 @@ function shellUsesVirtualPath(cmd: string): boolean {
 }
 
 export default function (pi: any) {
-  pi.registerTool({
-    name: irCode.name,
-    label: "Iridium",
-    description: irCode.description,
-    parameters: irCode.inputSchema,
-    async execute(_id: string, args: unknown, signal: AbortSignal, _update: unknown, ctx: any) {
-      return { content: await callIrCode(args, signal, ctx.cwd), details: {} };
-    },
-  });
-
   const pending = new Map<string, { origPath: string; shadow: string; writeBack: boolean }>();
 
   pi.on("tool_call", async (event: any, ctx: any) => {

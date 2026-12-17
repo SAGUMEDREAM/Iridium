@@ -132,10 +132,10 @@ func (m *Manager) SendAs(ctx context.Context, id, want, text string, call Call, 
 	return in.ID, false, nil
 }
 
-// SendIfRunning steers line into session id only if its agent is live and actively running a
-// turn right now. It never starts a stopped process, never queues into an idle session, and
-// leaves turn attribution (lastFrom, queue) untouched.
-func (m *Manager) SendIfRunning(ctx context.Context, id, want string, line assemble.Injection) (bool, error) {
+// SendIfRunning steers line (and optional images) into session id only if its agent is live and
+// actively running a turn right now. It never starts a stopped process, never queues into an idle
+// session, and leaves turn attribution (lastFrom, queue) untouched.
+func (m *Manager) SendIfRunning(ctx context.Context, id, want string, line assemble.Injection, images ...agent.Image) (bool, error) {
 	if want != "" && !inputID.MatchString(want) {
 		return false, fmt.Errorf("%w: an input id is a lowercase UUID", ErrBadRequest)
 	}
@@ -167,7 +167,7 @@ func (m *Manager) SendIfRunning(ctx context.Context, id, want string, line assem
 		return false, nil
 	}
 	msgID := cmp.Or(want, newUUID())
-	if err := drv.Send(ctx, agent.Message{ID: msgID, Text: line, Human: false}); err != nil {
+	if err := drv.Send(ctx, agent.Message{ID: msgID, Text: line, Human: false, Images: images}); err != nil {
 		return false, err
 	}
 	h.m.given(h.id, msgID, line)

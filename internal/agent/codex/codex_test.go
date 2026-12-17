@@ -226,17 +226,8 @@ func (h *harness) act(probe map[string]any) {
 		if p["cwd"] != "/w" || p["sandbox"] != "danger-full-access" || p["developerInstructions"] != prompt || !reflect.DeepEqual(p["approvalPolicy"], policyJSON(h.d.mode)) {
 			h.t.Errorf("%s: %v", method, p)
 		}
-		config, _ := p["config"].(map[string]any)
-		servers, _ := config["mcp_servers"].(map[string]any)
-		files, _ := servers["ir"].(map[string]any)
-		if files["command"] != "ir" || !reflect.DeepEqual(files["args"], []any{"_file", "mcp"}) {
-			h.t.Errorf("%s: missing remote file tools", method)
-		}
-		env, _ := files["env_vars"].([]any)
-		for _, key := range []string{"IRIDIUM_SOCKET", "IRIDIUM_CONFIG", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME"} {
-			if !slices.Contains(env, any(key)) {
-				h.t.Errorf("%s: file MCP missing %s", method, key)
-			}
+		if _, has := p["config"]; has {
+			h.t.Errorf("%s: unexpected MCP config: %v", method, p["config"])
 		}
 		if method == "thread/resume" && (p["threadId"] != pp["threadId"] || p["excludeTurns"] != true) {
 			h.t.Errorf("resume: %v", p)

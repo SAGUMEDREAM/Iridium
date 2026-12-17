@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	stdDraw "image/draw"
+	_ "image/gif"
 	"image/jpeg"
 	"image/png"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"strings"
 
 	"golang.org/x/image/draw"
+	_ "golang.org/x/image/webp"
 )
 
 // FindWebPEncoder locates a cwebp binary for fast lossy WebP compression.
@@ -28,6 +30,76 @@ func FindWebPEncoder() string {
 		}
 	}
 	return ""
+}
+
+// FindFFmpeg locates an ffmpeg binary for WebP compression when cwebp is absent.
+func FindFFmpeg() string {
+	if p, err := exec.LookPath("ffmpeg"); err == nil {
+		return p
+	}
+	for _, cand := range []string{"/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"} {
+		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+			return cand
+		}
+	}
+	return ""
+}
+
+// CompressForTurn scales raw image bytes down to maxWidth and compresses to lossy WebP
+// locally (via cwebp or ffmpeg, falling back to JPEG if neither encoder is installed).
+// Already-compact WebP images within maxWidth and <= 512 KiB are kept as-is.
+func CompressForTurn(raw []byte, maxWidth, quality int) ([]byte, string, int, int, error) {
+	if maxWidth <= 0 {
+		maxWidth = DefaultMaxWidth
+	}
+	if quality <= 0 {
+		quality = 82
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return nil, "", 0, 0, fmt.Errorf("decode image: %w", err)
+	}
+	if format == "webp" && cfg.Width <= maxWidth && len(raw) <= 512<<10 {
+		return raw, "image/webp", cfg.Width, cfg.Height, nil
+	}
+	src, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return nil, "", 0, 0, fmt.Errorf("decode image: %w", err)
+	}
+	scaled := ResizeMaxWidth(src, maxWidth)
+	b := scaled.Bounds()
+	w, h := b.Dx(), b.Dy()
+	var buf bytes.Buffer
+	if FindWebPEncoder() != "" {
+		if err := encodeImage(&buf, scaled, "webp", quality); err == nil && buf.Len() > 0 {
+			return buf.Bytes(), "image/webp", w, h, nil
+		}
+		buf.Reset()
+	}
+	if ff := FindFFmpeg(); ff != "" {
+		if err := encodeWebPFFmpeg(&buf, scaled, ff, quality); err == nil && buf.Len() > 0 {
+			return buf.Bytes(), "image/webp", w, h, nil
+		}
+		buf.Reset()
+	}
+	if err := jpeg.Encode(&buf, scaled, &jpeg.Options{Quality: quality}); err != nil {
+		return nil, "", 0, 0, err
+	}
+	return buf.Bytes(), "image/jpeg", w, h, nil
+}
+
+func encodeWebPFFmpeg(w io.Writer, img image.Image, ffmpegPath string, quality int) error {
+	var in, stderr bytes.Buffer
+	enc := png.Encoder{CompressionLevel: png.NoCompression}
+	if err := enc.Encode(&in, img); err != nil {
+		return err
+	}
+	cmd := exec.Command(ffmpegPath, "-v", "error", "-f", "image2pipe", "-vcodec", "png", "-i", "-", "-c:v", "libwebp", "-quality", fmt.Sprint(quality), "-f", "webp", "-")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = &in, w, &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("ffmpeg webp failed: %w (%s)", err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
 }
 
 // ResolveFormat resolves "auto" into "webp" (when cwebp is available) or "jpg".

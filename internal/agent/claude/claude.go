@@ -88,20 +88,11 @@ func New(o Options) *Driver {
 // titleRule lets hosted session id name itself, and nothing else of the channel.
 func titleRule(id string) string { return "Bash(ir api channel.update channel_id=" + id + ":*)" }
 
-// Claude's own file tools keep their hooks. Session credentials stay
-// in the inherited environment, never in the process arguments.
-func mcpConfig() string {
-	config, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		passthrough.Server: map[string]any{"command": "ir", "args": []string{"_file", "mcp", "--tools", passthrough.ToolICU + "," + passthrough.ToolCode}},
-	}})
-	return string(config)
-}
-
 // ToolsHash fingerprints the launch-time hooks and static permission rules so idle holders
 // started with an older contract are quietly stopped and resumed with the current one.
 func ToolsHash() string {
 	b, _ := json.Marshal(passthroughHooks())
-	return agent.HashBytes(b, []byte(mcpConfig()), []byte(passthrough.ToolsFingerprint()))
+	return agent.HashBytes(b)
 }
 
 // passthroughHooks maps /@ir/<place> single-file Read/Edit/Write/NotebookEdit calls through
@@ -167,9 +158,6 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 	}
 	flag, _ := json.Marshal(settings)
 	argv = append(argv, "--settings", string(flag))
-	if !o.Probe && o.Session != "" {
-		argv = append(argv, "--mcp-config", mcpConfig())
-	}
 	argv = append(argv, "--allow-dangerously-skip-permissions")
 	if o.Resume {
 		argv = append(argv, "--resume="+o.Session)

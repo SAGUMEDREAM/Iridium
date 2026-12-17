@@ -31,24 +31,8 @@ func TestOpenMountsMCPOnlyAndKeepsFSDisabled(t *testing.T) {
 	r.answer(init, `{"protocolVersion":1,"agentInfo":{"version":"1.5.17"}}`)
 	nw := r.next("session/new")
 	servers := nw["params"].(map[string]any)["mcpServers"].([]any)
-	if len(servers) != 1 {
-		t.Fatalf("expected 1 mcpServer, got %+v", servers)
-	}
-	srv := servers[0].(map[string]any)
-	if srv["name"] != "ir" || srv["command"] != "ir" {
-		t.Fatalf("unexpected mcpServer: %+v", srv)
-	}
-	args := srv["args"].([]any)
-	if len(args) != 3 || args[0] != "_file" || args[1] != "mcp" || args[2] != "--workspace" {
-		t.Fatalf("unexpected mcpServer args: %+v", args)
-	}
-	envMap := map[string]string{}
-	for _, item := range srv["env"].([]any) {
-		m := item.(map[string]any)
-		envMap[m["name"].(string)] = m["value"].(string)
-	}
-	if envMap["IRIDIUM_SESSION"] != "s1" || envMap["IRIDIUM_SOCKET"] != "/tmp/ir.sock" || envMap["IRIDIUM_URL"] != "http://127.0.0.1:7810" || envMap["IRIDIUM_TOKEN"] != "tok" {
-		t.Fatalf("unexpected mcpServer env: %+v", envMap)
+	if len(servers) != 0 {
+		t.Fatalf("expected 0 mcpServers, got %+v", servers)
 	}
 	r.answer(nw, `{"sessionId":"a1"}`)
 

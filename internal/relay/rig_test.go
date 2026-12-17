@@ -119,7 +119,7 @@ func (f *fakeSessions) SendAs(_ context.Context, id, want, text string, call ses
 	return want, false, nil
 }
 
-func (f *fakeSessions) SendIfRunning(context.Context, string, string, assemble.Injection) (bool, error) {
+func (f *fakeSessions) SendIfRunning(context.Context, string, string, assemble.Injection, ...agent.Image) (bool, error) {
 	return false, nil
 }
 

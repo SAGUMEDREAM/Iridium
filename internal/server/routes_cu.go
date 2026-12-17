@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,7 +16,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/kumoSleeping/iridium/internal/access"
+	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/cu"
 	"github.com/kumoSleeping/iridium/internal/cucli"
 	"github.com/kumoSleeping/iridium/internal/place"
@@ -28,6 +32,72 @@ func (s *Server) cuRoutes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /v1/internal/cu/cap", s.nonGuestOr(allowed, s.cuCap))
 	mux.HandleFunc("POST /v1/internal/cu/run", s.nonGuestOr(allowed, s.cuRun))
+	mux.HandleFunc("POST /v1/internal/sessions/inject-image", s.nonGuestOr(s.agentHere, s.injectImage))
+}
+
+var allowedInjectMIME = map[string]bool{
+	"image/webp": true,
+	"image/png":  true,
+	"image/jpeg": true,
+	"image/gif":  true,
+}
+
+// injectImage steers compressed images into the calling hosted session's active turn.
+func (s *Server) injectImage(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	if c.session == "" {
+		s.forbid(w, r, &access.Denied{What: "inject-image", Rule: "an agent calls it from its own session"})
+		return
+	}
+	var req api.InjectImages
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 24<<20)).Decode(&req); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if len(req.Images) == 0 || len(req.Images) > 8 {
+		fail(w, http.StatusBadRequest, "inject-image expects 1..8 images")
+		return
+	}
+	const maxTotalBytes = 16 << 20
+	imgs := make([]agent.Image, 0, len(req.Images))
+	total := 0
+	for i, im := range req.Images {
+		mime := strings.ToLower(strings.TrimSpace(im.MIME))
+		if mime == "image/jpg" {
+			mime = "image/jpeg"
+		}
+		if !allowedInjectMIME[mime] {
+			fail(w, http.StatusBadRequest, fmt.Sprintf("image %d: unsupported mimeType %q", i, im.MIME))
+			return
+		}
+		raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(im.Data))
+		if err != nil || len(raw) == 0 {
+			fail(w, http.StatusBadRequest, fmt.Sprintf("image %d: invalid base64 image data", i))
+			return
+		}
+		total += len(raw)
+		if total > maxTotalBytes {
+			fail(w, http.StatusBadRequest, "inject-image payload exceeds 16 MiB")
+			return
+		}
+		imgs = append(imgs, agent.Image{MediaType: mime, Data: raw})
+	}
+	label := strings.TrimSpace(req.Text)
+	if label == "" {
+		tag := cmp.Or(strings.TrimSpace(req.Tag), "tool")
+		if len(imgs) == 1 {
+			label = tag + " image attached"
+		} else {
+			label = fmt.Sprintf("%s: %d images attached", tag, len(imgs))
+		}
+	}
+	line := assemble.Of(assemble.IridiumPart(assemble.Iridium{Events: []string{label}}))
+	ok, err := s.ss.SendIfRunning(r.Context(), c.session, "", line, imgs...)
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	reply(w, http.StatusOK, api.InjectImagesResult{OK: true, Injected: ok})
 }
 
 func (s *Server) cuCap(w http.ResponseWriter, r *http.Request) {

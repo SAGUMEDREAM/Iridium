@@ -160,7 +160,11 @@ func Run(ctx context.Context, args passthrough.CodeArgs, host Host) (res passthr
 		return p.result, fmt.Errorf("ir_code: %w", ctx.Err())
 	}
 	if err != nil && !errors.Is(err, errExit) {
-		return p.result, errors.New(clip(err.Error(), 4096))
+		msg := clip(err.Error(), 4096)
+		if strings.Contains(msg, "SyntaxError") && (strings.Contains(args.Code, "await") || strings.Contains(args.Code, "return")) {
+			msg += " (ir icm runs synchronous JS: omit await and top-level return)"
+		}
+		return p.result, errors.New(msg)
 	}
 	if len(p.result.Content) == 0 {
 		p.result.Content = []passthrough.Block{passthrough.TextBlock("(no output)")}

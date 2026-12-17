@@ -100,15 +100,27 @@ examples:
   ir computer ls
   ir computer leave ir.example.com
 `,
-	"icu": `用法：icu（可视化电脑控制，macOS 或 Linux X11）
-  仅支持本机或 Link 节点（host@<node>）内置的原生 cu；不支持轻量 Bash 连接。
-  用 script 传入一条或多行命令。先用 windows 查看窗口，再用 shot --window ID 截图。找不到窗口时用 windows --all 查看屏幕外窗口。
-  按截图标记或千分比坐标操作，例如 click A2、scroll %650,500 --dy -6。用 zoom A 放大查看。
-  默认 input="window"，用虚拟指针操作窗口。macOS 需要辅助功能权限。
-  Linux 需在 X11 或 VNC 会话中运行，设置 DISPLAY 和 XAUTHORITY。部分应用会忽略窗口事件。
-  确认窗口输入无效后，可在单次调用指定 input="system" 接管系统鼠标和键盘（命令行 --input system）。
-  每次操作后核对截图，避免重复提交。请勿强制激活应用。
-  本机命令和参数见 ir cu --help。
+	"icu": `usage: ir icu [host@<node>] [--no-image] [--input window|system] [--session name] [--no-zones] [--force] [--save path] [<script> | <<'EOF']
+  Iridium Computer Use — desktop control on macOS or Linux X11/VNC (local or host@<node>; not Lite Bash).
+  Auto-injects screenshot into this turn (--no-image to skip). Prefer input=window; use --input system only if needed.
+  Click directly when clear (skip zoom); verify after each action; never force-activate apps.
+  Commands: status, windows [--all], shot [--window ID], zoom A..F, click/hover/drag/scroll/type/key/wait/sleep (ir cu --help).
+examples:
+  ir icu host@mac "windows"
+  ir icu host@mac "shot --window 123"
+  ir icu host@mac --no-image "click A2"
+`,
+	"icm": `usage: ir icm [--no-image] [--timeout ms] [--max-tokens n] [<code> | <<'EOF']
+  Iridium Code Mode — sync JS in workspace (no await/return). text(v) prints; image(x) injects into this turn (--no-image to skip).
+  API: ir.api, ir.bash, ir.sh, ir.read/edit/write, ir.cu, ir.img.{info,crop,resize,diff}, store/load. Full: ir icm 'text(ir.help())'.
+examples:
+  ir icm 'text(ir.api("GET", "internal/nodes"))'
+  ir icm <<'EOF'
+  image(ir.img.crop(ir.cu("host@mac", "shot").image, 0, 0, 800, 600));
+  EOF
+`,
+	"see": `usage: ir see [--max-width N] [--quality Q] <path...>
+  Inject 1..8 local or /@ir/ images into this turn (WebP-compressed locally).
 `,
 }
 

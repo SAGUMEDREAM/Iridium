@@ -30,9 +30,3 @@ function callIr(command, request, signal, cwd) {
 function callIrFile(request, signal) {
   return callIr("_file", request, signal);
 }
-
-async function callIrCode(request, signal, cwd) {
-  const { content, isError } = await callIr("_code", request, signal, cwd);
-  if (isError) throw new Error(content.filter(b => b.type === "text").map(b => b.text).join("\n"));
-  return content;
-}

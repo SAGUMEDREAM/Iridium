@@ -38,7 +38,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/hold"
-	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
 
@@ -52,9 +51,9 @@ const Version = "0.1.0"
 // treated as an automatic compaction (agy ACP emits no explicit auto-compaction event).
 const autoCompactMin = 50000
 
-// ToolsHash fingerprints the MCP passthrough server contract attached at session open/resume.
+// ToolsHash fingerprints the launch-time tool contract attached at session open/resume.
 func ToolsHash() string {
-	return agent.HashBytes([]byte(passthrough.Server), []byte("ir _file mcp --workspace"), []byte(passthrough.ToolsFingerprint()), []byte(strings.Join(passthrough.EnvVars, ",")), []byte("read-shadow-v1"))
+	return agent.HashBytes([]byte("no-mcp-v1"))
 }
 
 // Modes: auto (agy's default, every ask allowed by the driver), then agy's own.
@@ -102,8 +101,6 @@ type Options struct {
 type open struct {
 	cwd, session, prompt string
 	history              bool // session/load: the history comes again, to be recorded
-	files                bool
-	mcpEnv               []map[string]string
 }
 
 type rpcError struct {
@@ -289,7 +286,7 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 	env = agent.SetEnv(env, "AGY_CLI_DISABLE_AUTO_UPDATE", "1")
 	usageEnv := slices.Clone(env)
 	env = agent.SetEnv(env, "IRIDIUM_SESSION", o.Session)
-	w := &open{cwd: o.Cwd, prompt: prompt, files: !o.Probe && o.Session != "", mcpEnv: mcpEnvOf(env)}
+	w := &open{cwd: o.Cwd, prompt: prompt}
 	if o.Resume {
 		w.session, w.history = o.AgentSession, o.History
 	}
@@ -426,20 +423,7 @@ func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 		d.mu.Lock()
 		d.version = hello.Info.Version
 		d.mu.Unlock()
-		mcpServers := []any{}
-		if w.files {
-			envList := w.mcpEnv
-			if envList == nil {
-				envList = []map[string]string{}
-			}
-			mcpServers = append(mcpServers, map[string]any{
-				"name":    passthrough.Server,
-				"command": "ir",
-				"args":    []string{"_file", "mcp", "--workspace"},
-				"env":     envList,
-			})
-		}
-		params := map[string]any{"cwd": w.cwd, "mcpServers": mcpServers}
+		params := map[string]any{"cwd": w.cwd, "mcpServers": []any{}}
 		switch {
 		case w.session != "" && w.history:
 			d.mu.Lock()
@@ -1560,16 +1544,6 @@ func (d *Driver) move(s agent.State, input string) {
 		d.EmitLocked(agent.TurnStart{Input: input})
 	}
 	d.EmitLocked(agent.StateChange{State: s})
-}
-
-func mcpEnvOf(env []string) []map[string]string {
-	out := []map[string]string{}
-	for _, k := range passthrough.EnvVars {
-		if v := agent.GetEnv(env, k); v != "" {
-			out = append(out, map[string]string{"name": k, "value": v})
-		}
-	}
-	return out
 }
 
 // Subagent reads a child with the same tool names and arguments as ACP.

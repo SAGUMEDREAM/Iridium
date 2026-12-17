@@ -173,8 +173,9 @@ type Driver struct {
 	pending map[string]*call
 	spawned bool // the process attaching next was just spawned: hand it the handshake
 	next    launch
-	session string
-	mode    string // the mode the session should be in
+	session   string
+	injectDir string // standalone dsh next-step image injection dir for passthrough.mjs
+	mode      string // the mode the session should be in
 	ready   chan struct{}
 	failed  error         // the handshake failed
 	turnErr string        // why the run's last dsh turn failed (turn/end error, blocked); "" it did not
@@ -305,12 +306,15 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 		}
 	}
 	var fsPatch []byte
+	var injectDir string
 	if !o.Probe {
 		fsMod, err := o.LaunchFile(PassthroughFile, passthroughSource)
 		if err != nil {
 			return hold.Spec{}, fmt.Errorf("dsh: writing the passthrough plugin: %w", err)
 		}
 		fsPatch = passthroughPatch(FileURL(fsMod))
+		injectDir = filepath.Join(filepath.Dir(fsMod), "ir-inject")
+		_ = os.MkdirAll(injectDir, 0o700)
 	}
 	var patches []string
 	if !presetIn {
@@ -364,7 +368,7 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 	d.spawned = true
 	d.catalog = cat
 	d.next = launch{session: o.Session, cwd: cwd, model: model, provider: provider, modelID: id, effort: o.Effort, version: pkg.Version, resume: o.Resume, catalog: cat}
-	d.session, d.mode = o.Session, mode
+	d.session, d.injectDir, d.mode = o.Session, injectDir, mode
 	d.mu.Unlock()
 	env = agent.SetEnv(env, "IRIDIUM_SESSION", o.Session)
 	d.mu.Lock()
@@ -672,6 +676,14 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 		return errEnding
 	}
 	busy := d.busy()
+	if busy && !command && !m.Human && len(m.Images) > 0 && d.injectDir != "" {
+		// Stock standalone dsh-sdk-jsonrpc-server routes session/prompt to followup (next-turn),
+		// ignoring steer:true. Hand mid-turn tool images to our Cordis plugin (passthrough.mjs)
+		// which injects them into next-step via agent.inject() right as the bash tool finishes.
+		dir := d.injectDir
+		d.mu.Unlock()
+		return writeInjectFile(dir, m.ID, text, m.Images)
+	}
 	if command && busy && isCompact(text) {
 		d.mu.Unlock()
 		return errors.New("dsh: a turn is running; stop it before /compact")
@@ -720,6 +732,40 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 		d.Emit(agent.Taken{InputID: m.ID})
 	}
 	return nil
+}
+
+func writeInjectFile(dir, id, text string, images []agent.Image) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	type imgPayload struct {
+		MIME string `json:"mimeType"`
+		Data string `json:"data"`
+	}
+	payload := struct {
+		Text   string       `json:"text,omitempty"`
+		Images []imgPayload `json:"images"`
+	}{
+		Text:   text,
+		Images: make([]imgPayload, 0, len(images)),
+	}
+	for _, im := range images {
+		payload.Images = append(payload.Images, imgPayload{
+			MIME: im.MediaType,
+			Data: base64.StdEncoding.EncodeToString(im.Data),
+		})
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	name := fmt.Sprintf("%020d-%s.json", time.Now().UnixNano(), id)
+	dst := filepath.Join(dir, name)
+	tmp := dst + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, dst)
 }
 
 func isCompact(text string) bool {
