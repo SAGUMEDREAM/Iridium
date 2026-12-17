@@ -15,6 +15,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/cron"
 	"github.com/kumoSleeping/iridium/internal/deliver"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -173,16 +174,16 @@ func (s *Server) eventWakes(ch string, seq int64, ev *channel.Event, text string
 			}
 			continue
 		}
-		go s.wakeFor(ch, a.Session, seq, text+s.onText(texts), s.relay.Chain.Reach(who, lk))
+		go s.wakeFor(ch, a.Session, seq, text+s.onText(texts), s.relay.Chain.Reach(who, lk), nil)
 	}
 }
 
 // wakeFor gives words to agent to in channel ch, at its event seq: Iridium's own, for a
 // subscription (in its <iridium>: relay.Delivery Own).
-func (s *Server) wakeFor(ch, to string, seq int64, words string, lk relay.Link) {
+func (s *Server) wakeFor(ch, to string, seq int64, words string, lk relay.Link, origin *gate.Identity) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	if _, err := s.relay.Deliver(ctx, relay.Delivery{Channel: ch, To: to, Seq: seq, Said: words, Own: true, From: relay.FromIridium, Link: lk}); err != nil {
+	if _, err := s.relay.Deliver(ctx, relay.Delivery{Channel: ch, To: to, Seq: seq, Said: words, Own: true, From: relay.FromIridium, Link: lk, Origin: origin}); err != nil {
 		s.logf("server: channel %s: a subscription of %s: %v", ch, to, err)
 	}
 }
@@ -192,7 +193,12 @@ func (s *Server) wakeFor(ch, to string, seq int64, words string, lk relay.Link) 
 func (s *Server) cronAgents(at time.Time) {
 	r := &s.scripts
 	for _, m := range s.ch.Subscribers() {
-		var texts []api.Trigger
+		type group struct {
+			key    string
+			origin *gate.Identity
+			texts  []api.Trigger
+		}
+		var groups []group
 		due := false
 		for _, t := range m.On() {
 			if t.Cron == "" {
@@ -200,8 +206,18 @@ func (s *Server) cronAgents(at time.Time) {
 			}
 			if sp, err := cron.Parse(t.Cron); err == nil && sp.Match(at) {
 				due = true
+				o := s.cronActorOrigin(m.Channel, m.Session, t)
+				key := ""
+				if o != nil {
+					key = o.ID()
+				}
+				idx := slices.IndexFunc(groups, func(g group) bool { return g.key == key })
+				if idx < 0 {
+					groups = append(groups, group{key: key, origin: o})
+					idx = len(groups) - 1
+				}
 				if t.Text != "" {
-					texts = append(texts, t)
+					groups[idx].texts = append(groups[idx].texts, t)
 				}
 			}
 		}
@@ -228,7 +244,9 @@ func (s *Server) cronAgents(at time.Time) {
 		if seq == 0 {
 			continue
 		}
-		go s.wakeFor(m.Channel, m.Session, seq, text+s.onText(texts), s.relay.Chain.Person(m.Channel, api.SystemID))
+		for _, g := range groups {
+			go s.wakeFor(m.Channel, m.Session, seq, text+s.onText(g.texts), s.relay.Chain.Person(m.Channel, api.SystemID), g.origin)
+		}
 	}
 }
 

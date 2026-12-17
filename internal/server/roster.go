@@ -149,7 +149,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		s.forbid(w, r, d)
 		return
 	}
-	if !s.rosterLogin(target, user, true) {
+	if !s.rosterLogin(target, user, true) && !(r.Method == http.MethodDelete && hasKey(target.Users, user)) {
 		refuse(w, 422, "no_such_login", "not a login on this machine's node")
 		return
 	}
@@ -223,11 +223,19 @@ func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *se
 	return nil
 }
 
+func hasKey(m map[string]store.Access, k string) bool {
+	_, ok := m[k]
+	return ok
+}
+
 func (s *Server) rosterLogin(t roster, who string, wildcard bool) bool {
 	if wildcard && t.machine != store.Host && who == t.node+"/*" {
 		return true
 	}
 	if t.machine == store.Host && wildcard {
+		if ident.KindOf(who) == ident.Script {
+			return s.actorExists(who)
+		}
 		if node, app, login, ok := ident.BotLogin(who); ok && node == t.node {
 			info, exists := s.gate().Endpoint(app)
 			if !exists || !s.appMayManageLogins(info) {

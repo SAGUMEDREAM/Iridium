@@ -86,6 +86,8 @@ type Link struct {
 	// shared no more, the grant as it is (B stays what it is here); an Admin's ticking one again,
 	// or sharing all anew, takes it off. Sharing some, a declined one is taken out of Groups.
 	Declined []int64 `json:"declined,omitempty"`
+	// Users: optional initial access grants provided by the initiator when creating the Link (#186, #190).
+	Users []api.MachineMember `json:"users,omitempty"`
 }
 
 // View is a link as a route gives it: never its TOKEN. OfferState, an offer and how its login
@@ -147,7 +149,17 @@ func check(n NewLink, dialsIn bool) (Link, error) {
 	if n.All {
 		groups = nil
 	}
-	return Link{On: true, All: n.All, ID: newID(), Name: name, Named: named, URL: u.String(), Token: tok, As: strings.TrimSpace(n.As), Offered: offered, Groups: groups}, nil
+	var users []api.MachineMember
+	seenUsers := map[string]bool{}
+	for _, u := range n.Users {
+		u.Who = strings.TrimSpace(u.Who)
+		if u.Who == "" || seenUsers[u.Who] {
+			continue
+		}
+		seenUsers[u.Who] = true
+		users = append(users, u)
+	}
+	return Link{On: true, All: n.All, ID: newID(), Name: name, Named: named, URL: u.String(), Token: tok, As: strings.TrimSpace(n.As), Offered: offered, Groups: groups, Users: users}, nil
 }
 
 // peerHost marks a synthetic address used only on the peer transport.

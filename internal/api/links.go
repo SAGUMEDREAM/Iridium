@@ -62,6 +62,9 @@ type NewServerLink struct {
 	Offered []ServerLinkOffer `json:"offered"`
 	// Groups: the folder groups shared with B (ServerLink.Groups).
 	Groups []int64 `json:"groups,omitempty"`
+	// Users: optional initial access grants for peer logins applied when pairing finishes (#186, #190).
+	// Coexists with the confirmer auto-getting Admin; if the confirmer is listed, their entry wins.
+	Users []MachineMember `json:"users,omitempty"`
 }
 
 // ServerLinkPatch is PATCH /v1/internal/serverlinks/{id}: what is changed of a link (absent:

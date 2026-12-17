@@ -56,6 +56,7 @@ const (
 func (s *Server) scriptRoutes(mux *http.ServeMux) {
 	// A guest of the channel reads its commands and their runs; it adds, changes and runs none
 	// (they run on the host).
+	mux.HandleFunc("GET /v1/internal/actors", s.nonGuestOr(func(c caller, _ *http.Request) bool { return s.canAdmin(c) }, s.actorsGet))
 	mux.HandleFunc("GET /v1/internal/channels/{id}/scripts", s.nonGuestOr(s.guestHere, s.scriptsGet))
 	mux.HandleFunc("POST /v1/internal/channels/{id}/scripts", s.nonGuestOnly(s.scriptAdd))
 	mux.HandleFunc("PATCH /v1/internal/channels/{id}/scripts/{name}", s.nonGuestOnly(s.scriptPatch))
@@ -186,6 +187,7 @@ func (s *Server) scriptAdd(w http.ResponseWriter, r *http.Request) {
 		s.fault(w, r, err)
 		return
 	}
+	s.seedActorAccess(s.scriptAccessID(ch, x.Name), c)
 	s.tellMembers(c, ch, fmt.Sprintf("添加了命令「%s」", x.Name), channel.Event{Type: "script", Name: x.Name, What: []string{"add"}})
 	s.scriptsChanged(ch)
 	x, _, _ = s.st.Script(ch, x.Name)
@@ -272,6 +274,7 @@ func (s *Server) scriptPatch(w http.ResponseWriter, r *http.Request) {
 		s.fault(w, r, err)
 		return
 	}
+	s.renameScriptAccess(ch, was.Name, x.Name)
 	text := fmt.Sprintf("修改了命令「%s」", x.Name)
 	switch {
 	case slices.Equal(what, []string{"enabled"}):
@@ -300,6 +303,7 @@ func (s *Server) removeScript(ch, name string) error {
 	if _, err := s.st.RemoveScript(ch, name); err != nil {
 		return err
 	}
+	s.dropActorAccess(s.scriptAccessID(ch, name))
 	k := scriptKey(ch, name)
 	s.scripts.mu.Lock()
 	defer s.scripts.mu.Unlock()
@@ -708,7 +712,8 @@ func (s *Server) scriptSay(x store.Script, text string, lk relay.Link, quote int
 		before, _, _, _ := s.relay.Wakes(cause.text, deliver.From{Member: cause.member, Session: s.sessionOfMember(cause.member)}, relay.Link{}, list)
 		wake = slices.DeleteFunc(wake, func(t string) bool { return slices.Contains(before, t) })
 	}
-	c := s.scriptCaller(x)
+	c, _ := s.scriptActorCaller(x)
+	o := c.Identity
 	from := session.From(api.SystemID, x.Name)
 	for _, t := range wake {
 		if _, err := s.using(c, t); err != nil {
@@ -719,7 +724,7 @@ func (s *Server) scriptSay(x store.Script, text string, lk relay.Link, quote int
 		go func(t string) {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
-			if _, err := s.relay.Deliver(ctx, relay.Delivery{Channel: ch, To: t, Seq: seq, Said: text, From: from, Link: s.relay.Chain.Reach(who, lk)}); err != nil {
+			if _, err := s.relay.Deliver(ctx, relay.Delivery{Channel: ch, To: t, Seq: seq, Said: text, From: from, Link: s.relay.Chain.Reach(who, lk), Origin: &o}); err != nil {
 				s.logf("server: script %s of %s: message %d to %s: %v", x.Name, ch, seq, t, err)
 			}
 		}(t)

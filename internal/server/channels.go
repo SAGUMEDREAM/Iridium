@@ -613,6 +613,7 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 		}
 		return "", err
 	}
+	s.syncCronAccess(c, ch, id, req.On, nil)
 	s.logf("server: channel %s: %s joined as @%s (%s)", ch, id, s.ch.ShownIn(ch, id), m.Triggers)
 	s.hub.Set(facesKey, s.facesNow())
 	s.m.Refresh([]string{ch, id})
@@ -1771,6 +1772,7 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 	var warn []string
 	if now.Agent() && was.Triggers != now.Triggers {
 		on := now.On()
+		s.syncCronAccess(c, ch, now.Session, on, was.On())
 		shown := s.ch.ShownIn(ch, now.Session)
 		s.tellMembers(c, ch, fmt.Sprintf("@%s 唤醒：%s", shown, s.onWords(on)), channel.Event{Type: "wake", Member: now.Member, Nick: shown, On: on})
 		s.readsChanged(ch) // the channel's own agent: how far it has read depends on it

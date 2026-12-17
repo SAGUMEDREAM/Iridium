@@ -332,6 +332,7 @@ func (s *Server) guildVisibility(w http.ResponseWriter, r *http.Request) {
 			CanEdit: s.canManageAccess(c, store.Host, who, list),
 		})
 	}
+	out.Members = append(out.Members, s.actorVisibilityMembers(c, list)...)
 	slices.SortFunc(out.Members, func(a, b api.VisibilityMember) int {
 		if a.Master != b.Master {
 			if a.Master {

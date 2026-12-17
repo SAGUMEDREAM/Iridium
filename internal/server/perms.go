@@ -56,6 +56,9 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 			}
 			a, granted := m.Users[id.ID()]
 			if granted {
+				if ident.KindOf(id.ID()) == ident.Script {
+					return a
+				}
 				info, exists := s.gate().Endpoint(id.App)
 				if exists && s.appMayManageLogins(info) {
 					l, exists, err := s.st.Login(id.App, id.Login)
@@ -309,7 +312,7 @@ func (s *Server) enters(c caller, id string, guild func() (int64, bool)) bool {
 		g, found := guild()
 		return found && s.sharedChannel(c, l, g) || !c.byAgent() && s.returnChannel(c, id)
 	}
-	if c.Web() || ident.KindOf(c.ID()) == ident.Bot {
+	if c.Web() || ident.KindOf(c.ID()) == ident.Bot || ident.KindOf(c.ID()) == ident.Script {
 		a := s.can(c.Identity, store.Host)
 		if a.All {
 			return s.grantable(id)

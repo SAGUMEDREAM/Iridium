@@ -147,7 +147,8 @@ func (s *Server) socketHandler(mux http.Handler) http.Handler {
 		// A script's ir: no agent's session, whatever the environment it was run in said.
 		if sc := r.Header.Get(HeaderScript); sc != "" {
 			if x, ok := s.scriptOfCaller(caller{script: sc}); ok {
-				c = caller{Identity: gate.HostIdentity, socket: true, agent: true, script: x.Channel + "/" + x.Name}
+				scCaller, _ := s.scriptActorCaller(x)
+				c = caller{Identity: scCaller.Identity, socket: true, agent: true, script: x.Channel + "/" + x.Name}
 			}
 		}
 		turn := r.Header.Get(HeaderTurn)

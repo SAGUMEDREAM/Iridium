@@ -140,21 +140,27 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 			return err
 		}
 		if !strings.HasPrefix(machine, "link:") && (machine == Host || who != ident.People(s.Node())) {
-			node, login, ok := ident.Login(who)
-			app, approved := node, false
-			if machine == Host && !ok {
-				node, app, login, ok = ident.BotLogin(who)
-				approved = true
-			}
-			if !ok || node != s.Node() || owner == who {
-				return gate.ErrNotFound
-			}
-			var exists bool
-			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM logins WHERE app=? AND id=? AND (NOT ? OR approved_at IS NOT NULL))`, app, login, approved).Scan(&exists); err != nil {
-				return err
-			}
-			if !exists {
-				return gate.ErrNotFound
+			if node, _, isScript := ident.ScriptName(who); machine == Host && isScript {
+				if node != s.Node() || owner == who {
+					return gate.ErrNotFound
+				}
+			} else {
+				node, login, ok := ident.Login(who)
+				app, approved := node, false
+				if machine == Host && !ok {
+					node, app, login, ok = ident.BotLogin(who)
+					approved = true
+				}
+				if !ok || node != s.Node() || owner == who {
+					return gate.ErrNotFound
+				}
+				var exists bool
+				if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM logins WHERE app=? AND id=? AND (NOT ? OR approved_at IS NOT NULL))`, app, login, approved).Scan(&exists); err != nil {
+					return err
+				}
+				if !exists {
+					return gate.ErrNotFound
+				}
 			}
 		}
 		if (machine == Host || strings.HasPrefix(machine, "link:")) && (a.Admin || a.Bash) {

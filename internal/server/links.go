@@ -15,9 +15,11 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/computer/join"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -52,6 +54,37 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 		if err := s.checkVisibleGroups(callerOf(r), l.Groups); err != nil {
 			s.forbid(w, r, err)
 			return
+		}
+		if len(l.Users) > 0 {
+			c := callerOf(r)
+			by := s.can(c.Identity, store.Host)
+			master := s.isMasterCaller(c)
+			for i := range l.Users {
+				u := &l.Users[i]
+				u.Who = strings.TrimSpace(u.Who)
+				login := u.Who
+				if node, rest, cut := strings.Cut(u.Who, "/"); cut {
+					if node == "" || rest == "" || strings.Contains(rest, "/") {
+						refuse(w, http.StatusBadRequest, "bad_request", "users: invalid login "+u.Who)
+						return
+					}
+					login = rest
+				}
+				if login != "*" && (!serverlink.ValidLogin(login) || api.Agent(login).Known() || strings.HasPrefix(login, ident.AgentPrefix)) {
+					refuse(w, http.StatusBadRequest, "bad_request", "users: invalid login "+u.Who)
+					return
+				}
+				if login == "*" && (u.Admin || u.Bash) {
+					s.forbid(w, r, &access.Denied{What: "giving Admin to all of an Iridium", Rule: "a row for all of an Iridium gives User or User[Guild] alone"})
+					return
+				}
+				a := store.Access{Admin: u.Admin, Bash: u.Bash, All: u.All, Guilds: u.Guilds}
+				if err := s.checkGrant(&a, by, master, &l); err != nil {
+					s.error(w, r, err)
+					return
+				}
+				u.Admin, u.Bash, u.All, u.Guilds = a.Admin, a.Bash, a.All, a.Guilds
+			}
 		}
 		// A name given is what that Iridium is called here (its app's): refused as the gate
 		// refuses an app's name, before anything is made.
@@ -350,8 +383,41 @@ func (s *Server) openLinks() {
 	m.OnTokens = s.reloadSecrets
 	m.OnChange = func() { s.terminalsChanged(); s.dropsSoon(); s.pairPlacesSoon() }
 	m.InitAccess = func(l serverlink.Link, who string) error {
-		if who != "" {
+		confirmerListed := false
+		for _, u := range l.Users {
+			target := strings.TrimSpace(u.Who)
+			if target == "" {
+				continue
+			}
+			if !strings.Contains(target, "/") {
+				target = l.App + "/" + target
+			} else if node, login, ok := ident.Split(target); ok {
+				if node != l.App && l.App != "" {
+					if (l.Named && gate.NameKey(node) == gate.NameKey(l.Name)) || gate.NameKey(node) == gate.NameKey(s.nodeName(l.App)) {
+						target = l.App + "/" + login
+					} else {
+						continue
+					}
+				}
+			} else {
+				continue
+			}
+			if target == who {
+				confirmerListed = true
+			}
+			a := store.Access{Admin: u.Admin, Bash: u.Bash, All: u.All, Guilds: u.Guilds}
+			if strings.HasSuffix(target, "/*") {
+				a.Admin, a.Bash = false, false
+			}
+			if err := s.st.ChangeAccess("link:"+l.ID, target, "", &a); err != nil {
+				return err
+			}
+		}
+		if who != "" && !confirmerListed {
 			return s.st.ChangeAccess("link:"+l.ID, who, "", &store.Access{Admin: true, Bash: true, All: true})
+		}
+		if len(l.Users) > 0 || confirmerListed {
+			return nil
 		}
 		cur, err := s.st.AccessList("link:" + l.ID)
 		if err != nil || len(cur.Users) > 0 {

@@ -155,7 +155,9 @@ func (id Identity) Host() bool { return id.Local || id.App == HostID }
 
 // Web: a person of this node (a login of the built-in app Self), a browser with a passkey or
 // this machine's way in as that login.
-func (id Identity) Web() bool { return id.Self != "" && id.App == id.Self && id.Login != "" }
+func (id Identity) Web() bool {
+	return id.Self != "" && id.App == id.Self && id.Login != "" && !strings.HasPrefix(id.Login, "script:")
+}
 
 // ID is the identity's ID (docs/node.md "身份"), which permissions, usage and openers are kept
 // by: a login of a node (this one, or a linked Iridium) "<app>/<login>"; a bot's login

@@ -178,3 +178,26 @@ type VisibilityLink struct {
 	Declined []int64 `json:"declined,omitempty"`
 	CanEdit  bool    `json:"canEdit"`
 }
+
+// ActorList is GET /v1/internal/actors[?node=<ref>]: read-only listing of approved bots, channel
+// scripts, and cron triggers on a node (kumo #202, #216).
+type ActorList struct {
+	Node    string      `json:"node"`
+	Name    string      `json:"name"`
+	Bots    []ActorInfo `json:"bots"`
+	Scripts []ActorInfo `json:"scripts"`
+	Crons   []ActorInfo `json:"crons"`
+}
+
+// ActorInfo describes one bot login, script, or cron trigger without secrets or script source.
+type ActorInfo struct {
+	Who     string  `json:"who"`
+	Name    string  `json:"name"`
+	App     string  `json:"app,omitempty"`
+	Channel string  `json:"channel,omitempty"`
+	Cron    string  `json:"cron,omitempty"`
+	Enabled bool    `json:"enabled"`
+	Admin   bool    `json:"admin,omitempty"`
+	All     bool    `json:"all,omitempty"`
+	Guilds  []int64 `json:"guilds,omitempty"`
+}
