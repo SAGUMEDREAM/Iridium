@@ -87,7 +87,7 @@ func (s *Server) fileRoutes(mux *http.ServeMux, local bool) {
 				h(w, r)
 				return
 			}
-			refuse(w, http.StatusForbidden, "no_permission", "ir on the host, or an agent's ir at another computer or Iridium")
+			refuse(w, http.StatusForbidden, "no_permission", "file route on "+s.ownName()+" requires ir on the host, or an agent's ir at another computer or Iridium")
 		}
 	}
 	// An agent's file links are made where its channels are: here (linkThere, linkFar).
@@ -575,7 +575,7 @@ func (s *Server) fileError(w http.ResponseWriter, r *http.Request, err error) {
 func (s *Server) viaOnly(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if c := callerOf(r); c.via == "" || c.session == "" {
-			refuse(w, http.StatusForbidden, "no_permission", "ir on the host, or an agent's ir at another computer or Iridium")
+			refuse(w, http.StatusForbidden, "no_permission", "file route on "+s.ownName()+" requires ir on the host, or an agent's ir at another computer or Iridium")
 			return
 		}
 		h(w, r)

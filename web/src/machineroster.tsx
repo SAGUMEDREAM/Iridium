@@ -145,6 +145,7 @@ function RosterRows({
     ) : (
       <Avatar src={m.avatar} name={m.name} size={36} pattern={personPattern(m.who)} />
     );
+    const hidePassiveMember = !live && !use && !!m.grant && !m.grant.master && !!(m.grant.admin || m.grant.bash);
     const end = m.give?.length ? (
       <GiveKey machine={machine} label={label} to={m.give} />
     ) : live ? (
@@ -161,7 +162,7 @@ function RosterRows({
       >
         {({ triggerProps }) => <TierKey label={label} faint={!m.grant} live props={triggerProps} />}
       </AccessPopover>
-    ) : (
+    ) : hidePassiveMember ? null : (
       <TierKey label={label} faint={!m.grant} live={false} />
     );
     return (

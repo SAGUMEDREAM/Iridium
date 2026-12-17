@@ -87,7 +87,7 @@ test("PersonCard uses shared AccessMenu for immediate apply and revokes when las
 
   const el = await draw(<PersonCard user="peer/otae" name="otae" />);
   expect(el.textContent).toContain(t("access.tier"));
-  expect(el.textContent).toContain(`${t("access.groupsOnly")} 1`);
+  expect(el.textContent).toContain(`${t("access.user")} 1`);
   expect(el.textContent).toContain(t("access.caps"));
   expect(el.textContent).not.toContain("·");
 
@@ -103,7 +103,7 @@ test("PersonCard uses shared AccessMenu for immediate apply and revokes when las
   // Reopen AccessMenu and pick Admin directly.
   const editTrigger2 = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")))!;
   await act(async () => editTrigger2.click());
-  const adminItem = [...el.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes("Admin") && !b.textContent?.includes("Admin[Bash]"))!;
+  const adminItem = [...el.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes(t("access.admin")))!;
   await act(async () => adminItem.click());
   expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/otae", { admin: true, bash: true, all: true });
 });
@@ -134,10 +134,10 @@ test("Settings Members and LoginDetail use immediate-apply AccessPopover without
   const el = await draw(<SettingsWindow fullPage tab="members" theme="auto" setTheme={() => {}} />);
 
   // Local member tier button opens PopSurface and applies immediately with no Save button.
-  expect(el.textContent).toContain("Master");
-  const soraTierBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "User")!;
+  expect(el.textContent).toContain(t("access.owner"));
+  const soraTierBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("access.user"))!;
   await act(async () => soraTierBtn.click());
-  const localAdminItem = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes("Admin") && !b.textContent?.includes("Admin[Bash]"))!;
+  const localAdminItem = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes(t("access.admin")))!;
   await act(async () => localAdminItem.click());
   expect(setAccess).toHaveBeenCalledWith("host", "home/u1", { admin: true, bash: true, all: true });
 
@@ -150,7 +150,7 @@ test("Settings Members and LoginDetail use immediate-apply AccessPopover without
   const rinBtn = keyOf(el, "rin", t("link.inheritsRule"));
   await act(async () => rinBtn.click());
 
-  const adminItem = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes("Admin"))!;
+  const adminItem = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes(t("access.admin")))!;
   await act(async () => adminItem.click());
   expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/rin", { admin: true, bash: true, all: true });
 
@@ -158,11 +158,11 @@ test("Settings Members and LoginDetail use immediate-apply AccessPopover without
   const soraRow = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((b) => b.textContent?.includes("sora"))!;
   await act(async () => soraRow.click());
 
-  const detailTierBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")) && b.textContent?.includes("User"))!;
+  const detailTierBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")) && b.textContent?.includes(t("access.user")))!;
   await act(async () => detailTierBtn.click());
   const tiers = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')];
-  expect(tiers.some((b) => b.textContent?.includes("Admin"))).toBe(true);
-  expect(tiers.some((b) => b.textContent?.includes("Master"))).toBe(false);
+  expect(tiers.some((b) => b.textContent?.includes(t("access.admin")))).toBe(true);
+  expect(tiers.some((b) => b.textContent?.includes(t("access.owner")))).toBe(false);
   expect(setMaster).not.toHaveBeenCalled();
 });
 
@@ -221,14 +221,14 @@ for (const pointerType of ["mouse", "touch"] as const) {
     const el = await draw(<SettingsWindow fullPage tab="members" theme="auto" setTheme={() => {}} />);
 
     // 1. Local MembersList tier button toggles cleanly without navigating away.
-    const soraTierBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "User")!;
+    const soraTierBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("access.user"))!;
     await assertToggle(soraTierBtn);
-    expect(el.textContent).toContain("Master");
+    expect(el.textContent).toContain(t("access.owner"));
 
     // 2. LinkRoster (the Link's block, stacked): a peer login following 全体成员, one given a tier,
     // and the wildcard row: the same tier key on each.
     await assertToggle(keyOf(el, "rin", t("link.inheritsRule")));
-    await assertToggle(keyOf(el, "otae", "Admin"));
+    await assertToggle(keyOf(el, "otae", t("access.admin")));
     await assertToggle(keyOf(el, t("link.peerEveryone", { node: "Otae" })));
 
     // 2b. LinkRoster manual add trigger button toggles cleanly.
@@ -245,12 +245,12 @@ for (const pointerType of ["mouse", "touch"] as const) {
     // 3. LoginDetail LoginAccess Field toggles cleanly.
     const soraRow = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((b) => b.textContent?.includes("sora"))!;
     await act(async () => soraRow.click());
-    const detailTierBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")) && b.textContent?.includes("User"))!;
+    const detailTierBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")) && b.textContent?.includes(t("access.user")))!;
     await assertToggle(detailTierBtn);
 
     // 4. The host roster's member row toggles cleanly.
     const hostRoster = await draw(<HostRoster />);
-    await assertToggle(keyOf(hostRoster, "sora", "User"));
+    await assertToggle(keyOf(hostRoster, "sora", t("access.user")));
 
     expect(setAccess).not.toHaveBeenCalled();
     expect(revokeAccess).not.toHaveBeenCalled();

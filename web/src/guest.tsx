@@ -107,7 +107,7 @@ export function tierLabel(g?: { master?: boolean; admin?: boolean; bash?: boolea
   if (g.master) return t("access.owner");
   if (g.admin || g.bash) return t("access.admin");
   if (g.all) return t("access.user");
-  if (g.guilds?.length) return `${t("access.groupsOnly")} ${g.guilds.length}`;
+  if (g.guilds?.length) return `${t("access.user")} ${g.guilds.length}`;
   return t("access.none");
 }
 

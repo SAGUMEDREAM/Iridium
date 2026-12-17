@@ -24,24 +24,26 @@ type rightsOf struct {
 	node   string // this Iridium's name
 	linked bool   // c's rights are held in this Iridium's Link roster for another Iridium
 	peer   string // that Iridium's name
+	origin string // origin Iridium's name when forwarded across a 3-node Link (origin != peer)
 	back   bool   // a person of this Iridium, come back through that Iridium's Link
 	local  bool   // the person logged in at this machine, the host's rights theirs
 	person string // whose rights: the person of c (of its turn, for an agent)
 	bound  string // of a Link's person, its pair here (docs/link.md "账号绑定"): the higher grant counts
-	tier   string // what that person is here: Master, Admin[Bash], …, no access; "" none of a person's
+	tier   string // what that person is here: Master, Member, Restricted, no access; "" none of a person's
 }
 
 // rightsAt is where c's rights are held (rightsOf).
 func (s *Server) rightsAt(c caller) rightsOf {
 	at := rightsOf{node: s.ownName()}
 	if c.script != "" {
-		at.person = "the host"
+		at.person = "script " + c.script
+		at.tier = tierName(s.can(c.Identity, store.Host), false)
 		return at
 	}
 	if l, p, ok := s.turnLink(c); ok {
 		at.linked, at.peer = true, s.nodeName(l.App)
 		id, valid := s.turnIdentity(c)
-		login, name := id.Login, ""
+		login, name, originNode := id.Login, "", l.App
 		if strings.HasPrefix(p.Login, ident.AgentPrefix) {
 			if !valid {
 				login = ""
@@ -49,13 +51,20 @@ func (s *Server) rightsAt(c caller) rightsOf {
 			if node, lg, ok := ident.Login(c.linkFor); ok && node != l.App {
 				at.back = node == s.self
 				login = lg
+				if !at.back && ident.ValidNode(node) {
+					originNode = node
+					at.origin = s.nodeName(node)
+				}
 			}
 			// Its person by the name that Iridium gave with its calls (keepLinkFor).
 			if f, ok := s.linkForOf(s.botUser(c.App, c.Login)); ok && f.ID == c.linkFor {
 				name = f.Name
 			}
+		} else if id.App != "" && id.App != l.App && id.App != s.self {
+			originNode = id.App
+			at.origin = s.nodeName(id.App)
 		}
-		at.person = cmp.Or(name, s.peerLoginName(l.App, login, p), login)
+		at.person = cmp.Or(name, s.peerLoginName(originNode, login, p), login)
 		if at.back {
 			at.person = cmp.Or(s.webName(login), login)
 		}
@@ -119,16 +128,16 @@ func (s *Server) webName(login string) string {
 	return ""
 }
 
-// tiers are the roles, least first, as the page's 身份 names them (docs/access.md, #206).
-var tiers = []string{"no access", "User[Guild]", "User", "Admin", "Master"}
+// tiers are the roles, least first, as the page's 身份 names them (docs/access.md, #320).
+var tiers = []string{"no access", "Restricted (selected groups)", "Restricted", "Member", "Master"}
 
 // needTier is the role need asks for; "" a need no role meets.
 func needTier(need access.Need) string {
 	switch need {
 	case access.NeedUser:
-		return "User"
+		return "Restricted"
 	case access.NeedAdmin, access.NeedBash:
-		return "Admin"
+		return "Member"
 	}
 	return ""
 }
@@ -145,11 +154,11 @@ func tierName(a store.Access, master bool) string {
 	case master:
 		return "Master"
 	case a.Admin || a.Bash:
-		return "Admin"
+		return "Member"
 	case a.All:
-		return "User"
+		return "Restricted"
 	case len(a.Guilds) > 0:
-		return "User[Guild]"
+		return "Restricted (selected groups)"
 	}
 	return "no access"
 }
@@ -160,16 +169,18 @@ func (s *Server) actingAs(c caller, at rightsOf) string {
 	switch {
 	case at.back:
 		who = at.node + "'s own " + at.person + ", through the Link of " + at.peer
+	case at.linked && at.origin != "":
+		who = at.person + " of " + at.origin + " via " + at.peer + "'s Link, with " + at.tier
 	case at.linked:
 		who = at.person + " of " + at.peer + " through its Link, with " + at.tier
 	case at.local:
-		who += " at this machine (the host)"
+		who += " on " + at.node + " (the host)"
 	case c.Web():
-		who += ", with " + at.tier
+		who += " on " + at.node + ", with " + at.tier
 	}
 	switch {
 	case c.script != "":
-		return "script " + c.script + " of " + at.node
+		return "script " + c.script + " of " + at.node + ", with " + at.tier
 	case c.byAgent():
 		name := ""
 		if s.ch != nil {
@@ -209,11 +220,11 @@ func lacking(need access.Need, at rightsOf) string {
 	case access.NeedGroups:
 		return "the channel's folder group given" + on
 	case access.NeedUser:
-		return "User" + on
+		return "Restricted (all groups) or Member" + on
 	case access.NeedAdmin, access.NeedBash:
-		return "Admin" + on
+		return "Member" + on
 	case access.NeedShared:
-		return "the channel's folder group shared with " + at.peer + "'s Link"
+		return "the channel's folder group shared on " + at.node + "'s Link for " + at.peer
 	case access.NeedOwner:
 		return "the computer's owner"
 	}
@@ -251,17 +262,17 @@ func granting(c caller, need access.Need, at rightsOf) string {
 			return "ask " + at.person + " to do it in person"
 		}
 	case access.NeedOwner:
-		return "ask its owner to act from their login, or to share it with " + at.person + " on its roster (Settings › 你 › the computer)"
+		return "ask the computer's owner on " + at.node + " to act from their login, or to share it with " + at.person + " on its roster (Settings › 你 › the computer)"
 	case access.NeedHost:
 		return "do it at " + at.node + "'s own machine"
 	case access.NeedGroups:
-		return give("an Admin", "that folder group")
+		return give("a Member", "that folder group")
 	case access.NeedUser:
-		return give("an Admin", "User")
+		return give("a Member", "all-group Restricted access")
 	case access.NeedAdmin, access.NeedBash:
-		return give("the Master", "Admin")
+		return give("the Master", "Member")
 	case access.NeedShared:
-		return "the Master or an Admin of " + at.node + " can share that folder group with " + at.peer + " in Settings › Link › " + at.peer
+		return "the Master or a Member of " + at.node + " can share that folder group with " + at.peer + " in Settings › Link › " + at.peer
 	}
 	return ""
 }

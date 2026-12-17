@@ -55,6 +55,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 			s.forbid(w, r, err)
 			return
 		}
+		l.ByMaster = s.isMasterCaller(callerOf(r))
 		if len(l.Users) > 0 {
 			c := callerOf(r)
 			by := s.can(c.Identity, store.Host)
@@ -75,7 +76,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 					return
 				}
 				if login == "*" && (u.Admin || u.Bash) {
-					s.forbid(w, r, &access.Denied{What: "giving Admin to all of an Iridium", Rule: "a row for all of an Iridium gives User or User[Guild] alone"})
+					s.forbid(w, r, &access.Denied{What: "giving Member to all of an Iridium on " + s.ownName(), Rule: "a wildcard row on a Link grants Restricted access alone"})
 					return
 				}
 				a := store.Access{Admin: u.Admin, Bash: u.Bash, All: u.All, Guilds: u.Guilds}
@@ -414,7 +415,11 @@ func (s *Server) openLinks() {
 			}
 		}
 		if who != "" && !confirmerListed {
-			return s.st.ChangeAccess("link:"+l.ID, who, "", &store.Access{Admin: true, Bash: true, All: true})
+			grant := store.Access{All: true}
+			if l.ByMaster || (l.By != nil && s.hostMaster(l.By.ID)) {
+				grant = store.Access{Admin: true, Bash: true, All: true}
+			}
+			return s.st.ChangeAccess("link:"+l.ID, who, "", &grant)
 		}
 		if len(l.Users) > 0 || confirmerListed {
 			return nil

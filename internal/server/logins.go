@@ -40,7 +40,7 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 			r.Header.Set(serverlink.HopsHeader, joinHops(appendUnique(parseHops(r.Header.Get(serverlink.HopsHeader)), id.App)))
 		}
 		if ok && id.Session == "" && s.computerToken(id) && r.URL.Path != execPath && r.URL.Path != execNamePath {
-			refuse(w, http.StatusForbidden, "no_permission", "a computer's TOKEN is its executor's alone ("+execPath+"): a person's ir there logs in (ir login)")
+			refuse(w, http.StatusForbidden, "no_permission", "a computer's TOKEN on "+s.ownName()+" is its executor's alone ("+execPath+"): log in with ir login")
 			return
 		}
 		if ok && id.App == s.self && id.Session == "" && !id.Local {
@@ -48,7 +48,7 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 			// (approved as they did).
 			info, there := s.gate().Seen(login)
 			if login == "" || !there {
-				refuse(w, http.StatusForbidden, "no_such_login", "the node's own app speaks for one of its logins")
+				refuse(w, http.StatusForbidden, "no_such_login", s.ownName()+"'s own app must speak for one of its logins")
 				return
 			}
 			id.Login, id.Name = info.ID, info.Name
@@ -145,7 +145,7 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 				return
 			}
 			if !added {
-				refuse(w, http.StatusForbidden, "too_many_pending", "too many logins of this app wait to be approved")
+				refuse(w, http.StatusForbidden, "too_many_pending", "too many logins of this app wait to be approved on "+s.ownName())
 				return
 			}
 			// A concurrent request may have enrolled this login while AddLogin was waiting.
@@ -166,7 +166,7 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 			s.logf("server: %s speaks as a new login %s, need %s", info.Name, login, nd.ID)
 			s.terminalsChanged()
 		}
-		refuse(w, http.StatusForbidden, "login_pending", "this login waits to be approved")
+		refuse(w, http.StatusForbidden, "login_pending", "this login waits to be approved on "+s.ownName())
 	})
 }
 

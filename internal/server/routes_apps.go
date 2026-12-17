@@ -727,7 +727,7 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.web().Public() {
-		refuse(w, http.StatusForbidden, "not_public", "this machine only: set a public address or listen on 0.0.0.0 (ir public)")
+		refuse(w, http.StatusForbidden, "not_public", "this machine only ("+s.ownName()+"): set a public address or listen on 0.0.0.0 (ir public)")
 		return
 	}
 	if req.Login != "" { // 签发 again, for a login there or for itself (routes_devices.go)
@@ -918,7 +918,7 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 	case cf.Kind == api.NeedSecretUse:
 		s.allowSecretUse(cf, a.ForSession)
 	case cf.Kind == api.NeedAppJoin && cf.ReturnLink != "":
-		err = s.allowReturn(cf, a)
+		err = s.allowReturn(cf, a, s.isMasterCaller(c))
 	case cf.Kind == api.NeedAppJoin:
 		// The TOKEN goes to the asker alone, by its request; the person never sees it.
 		var tok *api.Token

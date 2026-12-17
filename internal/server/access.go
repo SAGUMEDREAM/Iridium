@@ -159,11 +159,11 @@ func (s *Server) socketHandler(mux http.Handler) http.Handler {
 		}
 		if t != nil && t.LinkCommand != nil {
 			if c.script != "" || !s.linkedCommandCaller(&c, t, turn) {
-				refuse(w, http.StatusForbidden, "no_permission", "the Link command's original caller is unavailable")
+				refuse(w, http.StatusForbidden, "no_permission", "the Link command's original caller is unavailable on "+s.ownName())
 				return
 			}
 		} else if !s.localCommandCaller(r, &c, t, turn) {
-			refuse(w, http.StatusForbidden, "no_permission", "the command no longer belongs to the current turn")
+			refuse(w, http.StatusForbidden, "no_permission", "the command on "+s.ownName()+" no longer belongs to the current turn")
 			return
 		}
 		ctx := context.WithValue(gate.NewContext(r.Context(), c.Identity), callerKey{}, c)

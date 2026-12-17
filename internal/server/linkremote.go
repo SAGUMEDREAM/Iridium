@@ -361,7 +361,7 @@ func (s *Server) readsShared(c caller, app string) error {
 			}
 			// Given there, on that Iridium's Link to this one: its Admin's to give.
 			name := s.nodeName(app)
-			return &access.Denied{What: "reading what " + name + " shares", Rule: name + " gives you no role on its Link to " + s.ownName() + "; an Admin of " + name + " gives one in its Settings › Link › " + s.ownName()}
+			return &access.Denied{What: "reading what " + name + " shares", Rule: name + " gives you no role on its Link to " + s.ownName() + "; the Master or a Member of " + name + " can give one in its Settings › Link › " + s.ownName()}
 		}
 	}
 	if s.hasAll(c) {
@@ -374,7 +374,7 @@ func (s *Server) readsShared(c caller, app string) error {
 		if local, ok := s.boundLocalCaller(c); ok {
 			return s.readsShared(local, app)
 		}
-		return errThirdHop
+		return s.thirdHopErr(app, s.effectiveHops(c))
 	}
 	if s.isLinkCaller(c) || s.viaLink(c) {
 		if id, ok := s.turnIdentity(c); ok && id.Node && id.App != "" && id.Login != "" && !c.Limited {
@@ -392,14 +392,14 @@ func (s *Server) readsShared(c caller, app string) error {
 		if c.session != "" && app != "" && app == c.App {
 			return nil
 		}
-		return errSharedGuest
+		return errSharedGuest.Doing("reading what " + s.nodeName(app) + " shares")
 	}
 	// A session on this host or its Computer may reply to the visiting
 	// login's own node. Forwarded Link requests were handled above.
 	if c.session != "" && app != "" && app == c.App {
 		return nil
 	}
-	return errSharedGuest
+	return errSharedGuest.Doing("reading what " + s.nodeName(app) + " shares")
 }
 
 // errSharedGuest: what other Iridiums share is not for this one's guests (docs/node.md "目标").

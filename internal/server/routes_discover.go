@@ -117,7 +117,7 @@ func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) 
 		}
 		targetApp = at.ID
 	default:
-		refuse(w, http.StatusForbidden, "outside", "another Iridium's folders are grouped there")
+		refuse(w, http.StatusForbidden, "outside", "another Iridium's folders are grouped on that Iridium, not on "+s.ownName())
 		return "", false
 	}
 	fold, err := s.folder(r.Context(), c, at)

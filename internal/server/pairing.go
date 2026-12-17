@@ -55,6 +55,7 @@ type pairs struct {
 // pairBack is what an allowed Iridium is owed a link back by: its address, what is offered there.
 type pairBack struct {
 	who          string
+	byMaster     bool
 	receive, all bool
 	pending      *api.LinkScope
 	url          string
@@ -423,6 +424,7 @@ func (s *Server) pairBack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l.App = info.ID
+	l.ByMaster = b.byMaster
 	l.ReceiveOnly = b.receive
 	// One to the same address is replaced as it is added (its mirrors kept); one to another
 	// address for the same app (that Iridium moved) goes.
@@ -443,7 +445,11 @@ func (s *Server) pairBack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !b.receive && b.who != "" {
-		if err := s.st.ChangeAccess("link:"+added.ID, b.who, "", &store.Access{Admin: true, Bash: true, All: true}); err != nil {
+		grant := store.Access{All: true}
+		if b.byMaster {
+			grant = store.Access{Admin: true, Bash: true, All: true}
+		}
+		if err := s.st.ChangeAccess("link:"+added.ID, b.who, "", &grant); err != nil {
 			s.error(w, r, err)
 			return
 		}

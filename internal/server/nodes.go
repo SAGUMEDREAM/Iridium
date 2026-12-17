@@ -236,7 +236,7 @@ func (s *Server) placeRef(c caller, ref string) (placeAt, error) {
 			if s.viaLink(c) && ident.ValidNode(node) {
 				// A peer sent a canonical node ID that this calling node has no direct Link to (#257;
 				// matches turnTarget in agentir.go): refuse as a disallowed third hop rather than 422.
-				return placeAt{Kind: placeNode}, errThirdHop
+				return placeAt{Kind: placeNode}, s.thirdHopErr(node, s.effectiveHops(c))
 			}
 			return placeAt{Kind: placeNode}, fmt.Errorf("%w: %s (GET internal/nodes lists them)", errNoNode, node)
 		}

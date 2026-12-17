@@ -75,7 +75,7 @@ func TestNestedTurnCommand(t *testing.T) {
 	if code := b.doWith("agent-in:"+r.far, "GET", "/v1/internal/me", nil, nil, http.Header{HeaderTerm: {info.ID}, HeaderTurn: {info.Turn}}); code != http.StatusForbidden {
 		t.Errorf("previous turn's command still active: %d", code)
 	}
-	if sc := run(); sc.Exit == nil || *sc.Exit == 0 || !strings.Contains(sc.Text, "Admin") {
+	if sc := run(); sc.Exit == nil || *sc.Exit == 0 || !strings.Contains(sc.Text, "Member") {
 		t.Fatalf("after revoking Bash: %+v", sc)
 	}
 }

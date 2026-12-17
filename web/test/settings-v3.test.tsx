@@ -212,14 +212,14 @@ describe("Settings v3 (S2)", () => {
     const wildKey = () => [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((r) => r.textContent?.includes(wildLabel))!.querySelector<HTMLButtonElement>("button")!;
     expect(wildKey().textContent).toBe(t("access.none"));
     await click(wildKey());
-    const pickUser = () => [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes("User") && !b.textContent?.includes("User[Guild]"))!;
+    const pickUser = () => [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes(t("access.user")) && !b.textContent?.includes(t("access.groupsOnly")))!;
     await click(pickUser());
     expect(setAccess).toHaveBeenCalledWith("link:lk1", "ir_starfx/*", { admin: false, bash: false, all: true });
 
     // Simulate server updating query cache, then take it off -> DELETE.
     act(() => queryClient.setQueryData(linkAccessQ(OUT_LINK.id).queryKey, { master: "", users: [{ who: "ir_starfx/*", admin: false, bash: false, all: true }] }));
     await flush();
-    expect(wildKey().textContent).toBe("User");
+    expect(wildKey().textContent).toBe(t("access.user"));
     await click(wildKey());
     await click([...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find((b) => b.textContent === t("machines.remove"))!);
     expect(revokeAccess).toHaveBeenCalledWith("link:lk1", "ir_starfx/*");
@@ -234,7 +234,7 @@ describe("Settings v3 (S2)", () => {
     });
     const grantBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("link.grantMember")))!;
     await click(grantBtn);
-    const userItem = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes("User") && !b.textContent?.includes("User[Guild]"))!;
+    const userItem = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes(t("access.user")) && !b.textContent?.includes(t("access.groupsOnly")))!;
     await click(userItem);
     expect(setAccess).toHaveBeenCalledWith("link:lk1", "ir_starfx/alice", { admin: false, bash: false, all: true });
   });
@@ -282,7 +282,7 @@ describe("Settings v3 (S2)", () => {
   test("uses Master tier label in MembersList and omits Connected Computers sidebar", async () => {
     const el = await draw(<SettingsWindow tab="members" theme="auto" setTheme={() => {}} />);
     expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).toBeNull();
-    expect(el.textContent).toContain("Master");
+    expect(el.textContent).toContain(t("access.owner"));
   });
 
   test("incoming-only Link renders read-only bottom block without outgoing controls", async () => {

@@ -56,6 +56,7 @@ type Pair struct {
 // pair as As (this Iridium's name there), Pair how that stands.
 type Link struct {
 	By          *api.PairLogin `json:"by,omitempty"`
+	ByMaster    bool           `json:"byMaster,omitempty"`
 	Requested   *api.LinkScope `json:"requested,omitempty"`
 	ReceiveOnly bool           `json:"receiveOnly,omitempty"`
 

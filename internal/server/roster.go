@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"slices"
@@ -137,14 +138,15 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	user := r.PathValue("who")
 	if !s.canManageAccess(c, target.machine, user, target.MachineAccess) {
-		d := &access.Denied{What: "changing a member's role", Need: access.NeedAdmin}
+		label := s.machineLabel(m)
+		d := &access.Denied{What: "changing " + user + "'s role on " + label, Need: access.NeedAdmin}
 		switch {
 		case user == target.Master:
-			d.Need, d.Rule = access.NeedRule, "the Master's role cannot be changed here"
+			d.Need, d.Rule = access.NeedRule, "the Master's role on "+label+" cannot be changed here"
 		case m == store.Host && user == who:
-			d.Need, d.Rule = access.NeedRule, "ask the Master to change your role"
+			d.Need, d.Rule = access.NeedRule, "ask the Master of "+s.ownName()+" to change your role"
 		case grant.Admin && list.Users[user].Admin:
-			d.Need, d.Rule = access.NeedRule, "only the Master can change another Admin's role"
+			d.Need, d.Rule = access.NeedRule, "only the Master of "+s.ownName()+" can change another Member's role on "+label
 		}
 		s.forbid(w, r, d)
 		return
@@ -161,13 +163,13 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		}
 		switch {
 		case useRoster(m) && user == target.node+"/*" && a.Admin:
-			s.forbid(w, r, &access.Denied{What: "giving Admin to everyone here", Rule: "a row for everyone here gives use alone"})
+			s.forbid(w, r, &access.Denied{What: "giving Manage to everyone on " + s.machineLabel(m), Rule: "a wildcard row on a computer or credential gives Use alone"})
 			return
 		case useRoster(m):
 			// A row uses it; admin manages its roster too.
 			a = store.Access{Admin: a.Admin, Bash: true}
 		case user == target.node+"/*" && (a.Admin || a.Bash):
-			s.forbid(w, r, &access.Denied{What: "giving Admin to all of an Iridium", Rule: "a row for all of an Iridium gives User or User[Guild] alone"})
+			s.forbid(w, r, &access.Denied{What: "giving Member to all of an Iridium on " + s.machineLabel(m), Rule: "a wildcard row on a Link gives Restricted access alone"})
 			return
 		default:
 			if err := s.checkGrant(&a, grant, own, target.link); err != nil {
@@ -198,9 +200,13 @@ func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *se
 	if !master {
 		switch {
 		case a.Admin:
-			return &access.Denied{What: "granting Admin", Need: access.NeedRule, Rule: "only the Master can grant Admin"}
+			where := s.ownName()
+			if l != nil {
+				where = "Link " + cmp.Or(s.nodeName(l.App), l.Name, l.ID) + " on " + where
+			}
+			return &access.Denied{What: "granting Member on " + where, Need: access.NeedRule, Rule: "only the Master of " + s.ownName() + " can grant Member"}
 		case a.All && !by.All:
-			return &access.Denied{What: "granting all groups", Need: access.NeedUser}
+			return &access.Denied{What: "granting all groups on " + s.ownName(), Need: access.NeedUser}
 		}
 	}
 	if a.Admin || a.All {

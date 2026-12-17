@@ -88,7 +88,7 @@ const zh: GuideContent = {
               title: "第二步：生成签发链接发给朋友",
               tag: "ir invite",
               detail:
-                "在「设置 › 成员 › 邀请」或终端运行 ir invite 创建邀请链接。你可以按需把对方设为访问全部群组的 User、仅限指定群组的 User[Guild]，或授予 Admin 权限，互不打扰。",
+                "在「设置 › 成员 › 邀请」或终端运行 ir invite 创建邀请链接。你可以按需把对方设为访问全部或指定群组的受限身份，或授予成员身份，互不打扰。",
             },
           ],
         },
@@ -429,29 +429,25 @@ const zh: GuideContent = {
       title: "成员与权限",
       tag: "三级权限与统一名单",
       summary: "本机与 Link 采用三级授权，群组仅管可见范围，轻量 Bash 连接与凭据按使用和管理两级授权。",
-      highlights: ["机主 / Admin / User", "群组可视独立管理", "统一名单"],
+      highlights: ["机主 / 成员 / 受限", "群组可视独立管理", "统一名单"],
       lead: "在本机、Link、轻量 Bash 连接或凭据的名单中选择成员，按需授予权限。",
       actions: [{ target: "members", label: "前往「设置 › 成员」" }],
       sections: [
         {
-          title: "本机与 Link 的三级权限",
+          title: "本机与 Link 的三种身份",
           points: [
             {
               title: "机主（仅本机）",
               tag: "Master",
-              detail: "本机最高权限，拥有完整 Admin 能力，可在「设置 › 群组可视」将群组设为仅自己可见，不会被其他管理员修改或移除；仅可在本机终端运行 ir master 变更。",
+              detail: "本机最高权限，拥有完整成员能力，可在「设置 › 群组可视」将群组设为仅自己可见，不会被其他成员修改或移除；仅可在本机终端运行 ir master 变更。",
             },
             {
-              title: "Admin",
-              detail: "全量管理与机器权限：宿主机文件与终端、凭据、公网配置、服务更新、Harness 安装、存储维护、出站 Link、全部未隐藏群组，以及管理 User、Bot 与脚本权限（不可修改或授予其他 Admin）。",
+              title: "成员",
+              detail: "全量管理与机器权限：宿主机文件与终端、凭据、公网配置、服务更新、Harness 安装、存储维护、出站 Link、全部未隐藏群组，以及管理受限账号、Bot 与脚本权限（不可修改或授予其他成员；非机主发起出站 Link 时，对端确认方默认受限）。",
             },
             {
-              title: "User",
-              detail: "可使用全部未隐藏群组与共享 Agent、只读角色卡和命名池，正常在频道中协作；不能改节点配置，也不可访问宿主机文件或终端（仍可使用自己名下的轻量 Bash 连接）。",
-            },
-            {
-              title: "User[Guild]",
-              detail: "仅能进入被分配的指定群组及其中频道、只读角色卡；群组仅决定可见范围，不授予磁盘文件权限。",
+              title: "受限",
+              detail: "可进入已分配群组（全部或指定）及其中频道、调用共享 Agent、只读角色卡和命名池；不能改节点配置，也不可访问宿主机文件或终端（仍可使用自己名下的轻量 Bash 连接）。群组仅管可见，不开放绑定目录。",
             },
           ],
         },
@@ -619,7 +615,7 @@ const en: GuideContent = {
               title: "Step 2: Send an invite link",
               tag: "ir invite",
               detail:
-                "Create an invite under Settings › Members › Invite or with ir invite. Pick User (all open groups), User[Guild] (selected groups only), or an Admin tier as needed.",
+                "Create an invite under Settings › Members › Invite or with ir invite. Pick Restricted (all open or selected groups) or Member as needed.",
             },
           ],
         },
@@ -959,28 +955,24 @@ const en: GuideContent = {
       title: "Members & access",
       tag: "3-tier model & rosters",
       summary: "Host and Link permissions use three tiers; groups control visibility only. Lite Bash and Credentials distinguish Use from Manage.",
-      highlights: ["Master / Admin / User", "Separate group visibility", "Unified roster"],
+      highlights: ["Master / Member / Restricted", "Separate group visibility", "Unified roster"],
       lead: "Host, outgoing Links, Lite Bash and Credentials share one roster design so you can invite teammates or share machines with clear boundaries.",
       actions: [{ target: "members", label: "Open Settings › Members" }],
       sections: [
         {
-          title: "Three tiers on Host and Links",
+          title: "Three roles on Host and Links",
           points: [
             {
               title: "Master (Host only)",
-              detail: "The node's top authority with full Admin capabilities; can hide groups as visible only to self under Settings › Group visibility, and cannot be changed or removed by other admins. Reassigned only in the local terminal via ir master.",
+              detail: "The node's top authority with full Member capabilities; can hide groups as visible only to self under Settings › Group visibility, and cannot be changed or removed by other members. Reassigned only in the local terminal via ir master.",
             },
             {
-              title: "Admin",
-              detail: "Full administration and machine access: host files and shell, credentials, public access, updates, harness installation, storage cleanup, outgoing Links, all unhidden groups, and managing User, bot, script and cron tiers (cannot grant or edit other Admins).",
+              title: "Member",
+              detail: "Full administration and machine access: host files and shell, credentials, public access, updates, harness installation, storage cleanup, outgoing Links, all unhidden groups, and managing Restricted, bot, script and cron tiers (cannot grant or edit other Members; outgoing Links created by a non-Master default the confirmer to Restricted).",
             },
             {
-              title: "User",
-              detail: "Access to all unhidden groups and shared agents, read-only role cards and name pool, normal channel collaboration; no config changes and no host file or shell access (own Lite Bash connections remain usable).",
-            },
-            {
-              title: "User[Guild]",
-              detail: "Scoped strictly to assigned groups and their channels with read-only roles. Groups govern visibility only, never disk file access.",
+              title: "Restricted",
+              detail: "Access to assigned groups (all unhidden or selected) and their channels, shared agents, and read-only role cards and name pool; no config changes and no host file or shell access (own Lite Bash connections remain usable). Groups govern visibility only; bound folders are not opened.",
             },
           ],
         },

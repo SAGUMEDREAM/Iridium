@@ -47,6 +47,60 @@ var errFourthHop = &access.Denied{
 	Rule: "exceeds 3-node hop limit; connect directly with public auth",
 }
 
+func (s *Server) fourthHopErr(targetNode string, hops []string) error {
+	own := s.ownName()
+	target := s.nodeName(targetNode)
+	names := make([]string, 0, len(hops)+2)
+	for _, h := range hops {
+		names = append(names, s.nodeName(h))
+	}
+	names = append(names, own, target)
+	return errFourthHop.
+		Doing("forwarding from "+own+" to "+target).
+		Because("exceeds 3-node hop limit (path: "+strings.Join(names, " -> ")+"); connect directly with public auth")
+}
+
+func (s *Server) thirdHopErr(targetNode string, hops []string) error {
+	own := s.ownName()
+	target := cmp.Or(s.nodeName(targetNode), targetNode)
+	detail := "at " + own
+	if target != "" {
+		detail += " toward " + target
+	}
+	if len(hops) > 0 {
+		names := make([]string, 0, len(hops))
+		for _, h := range hops {
+			names = append(names, s.nodeName(h))
+		}
+		detail += " from " + strings.Join(names, " -> ")
+	}
+	what := "going on from " + own + " to a third Iridium"
+	if target != "" {
+		what = "going on from " + own + " to " + target
+	}
+	return errThirdHop.Doing(what).Because(errThirdHop.Rule + " (" + detail + ")")
+}
+
+func (s *Server) machineLabel(machine string) string {
+	own := s.ownName()
+	if machine == "" || machine == store.Host {
+		return own
+	}
+	if id, ok := strings.CutPrefix(machine, "link:"); ok {
+		if l, found := s.links.Get(id); found {
+			return "Link " + cmp.Or(s.nodeName(l.App), l.Name, id) + " on " + own
+		}
+		return machine + " on " + own
+	}
+	if strings.HasPrefix(machine, "secret:") {
+		return machine + " on " + own
+	}
+	if info, ok := s.computerInfo(machine); ok {
+		return cmp.Or(info.Name, machine) + " on " + own
+	}
+	return machine + " on " + own
+}
+
 // appendUnique appends s to dst when non-empty and not already present.
 func appendUnique(dst []string, s string) []string {
 	if s == "" || slices.Contains(dst, s) {
@@ -115,7 +169,7 @@ func (s *Server) checkHop(c caller, targetNode string) error {
 	}
 	hops := s.effectiveHops(c)
 	if len(hops) >= 2 && !slices.Contains(hops, targetNode) {
-		return errFourthHop
+		return s.fourthHopErr(targetNode, hops)
 	}
 	return nil
 }
@@ -186,7 +240,7 @@ func (s *Server) checkVisibleGroups(c caller, gs []int64) error {
 	}
 	for _, g := range gs {
 		if s.isMasterOnlyGuild(g) {
-			return &access.Denied{What: "sharing a hidden group", Need: access.NeedRule, Rule: "only the Master can share a Master-only group"}
+			return &access.Denied{What: "sharing a hidden group on " + s.ownName(), Need: access.NeedRule, Rule: "only the Master of " + s.ownName() + " can share a Master-only group"}
 		}
 	}
 	return nil
@@ -198,45 +252,53 @@ func (s *Server) checkVisibleGroups(c caller, gs []int64) error {
 func (s *Server) checkMachine(c caller, machine string) error {
 	id, valid := s.turnIdentity(c)
 	l, _, linked := s.turnLink(c)
+	own := s.ownName()
 	if machine == "" || machine == store.Host {
 		if linked {
+			peer := cmp.Or(s.nodeName(l.App), l.Name, l.App)
 			if !l.On {
-				return &access.Denied{What: "using this Iridium", Rule: "the Link is off"}
+				return &access.Denied{What: "using " + own, Rule: own + "'s Link to " + peer + " is off"}
 			}
 			if valid && s.linkGrant(l, id, !c.Limited).Bash {
 				return nil
 			}
-			return &access.Denied{What: "using this Iridium", Need: access.NeedBash}
+			return &access.Denied{What: "using " + own, Need: access.NeedBash}
 		}
 		if valid && s.can(id, store.Host).Bash {
 			return nil
 		}
-		return errNonGuestOnly
+		return errNonGuestOnly.Doing("using " + own)
 	}
 	info, ok := s.computerInfo(machine)
 	if !ok {
-		return s.needNonGuest(c)
+		err := s.needNonGuest(c)
+		if d, is := err.(*access.Denied); is {
+			return d.Doing("using " + machine + " on " + own)
+		}
+		return err
 	}
+	comp := cmp.Or(info.Name, info.ID) + " on " + own
 	if valid && (!linked || l.On) && s.can(id, info.ID).Bash {
 		return nil
 	}
 	if linked && !l.On {
-		return &access.Denied{What: "using this computer", Rule: "the Link is off"}
+		peer := cmp.Or(s.nodeName(l.App), l.Name, l.App)
+		return &access.Denied{What: "using " + comp, Rule: own + "'s Link to " + peer + " is off"}
 	}
 	if c.bare() {
-		return errComputerPerson
+		return errComputerPerson.Doing("using " + comp)
 	}
 	if info.Owner == "" {
-		return errNotOwner.Because(info.Name + " has no owner. Reconnect it from the intended login")
+		return errNotOwner.Doing("using " + comp).Because(comp + " has no owner. Reconnect it from the intended login")
 	}
 	if id.Login == unknownOrigin {
-		return errNotOwner.Because("this turn is no one's")
+		return errNotOwner.Doing("using " + comp).Because("this turn is no one's")
 	}
 	who := cmp.Or(id.Name, c.Name, id.ID())
 	if o, ok := s.gate().Endpoint(info.Owner); ok && s.seesUser(c, s.personID(o.ID)) {
-		return errNotOwner.Because(info.Name + " is " + o.Name + "'s, not shared with " + who)
+		return errNotOwner.Doing("using " + comp).Because(comp + " is " + o.Name + "'s, not shared with " + who)
 	}
-	return errNotOwner.Because(info.Name + " is not shared with " + who)
+	return errNotOwner.Doing("using " + comp).Because(comp + " is not shared with " + who)
 }
 
 func (s *Server) usesWhole(c caller, machine string) bool {
@@ -318,11 +380,11 @@ func (s *Server) receivedNodeAdmin(c caller, app string) error {
 		if s.hasAll(c) {
 			return nil
 		}
-		return errNonGuestOnly
+		return errNonGuestOnly.Doing("using " + s.nodeName(app))
 	}
 	a := v.(api.LinkAccess)
 	if !a.On {
-		return &access.Denied{What: "using " + s.nodeName(app), Rule: "the Link is off"}
+		return &access.Denied{What: "using " + s.nodeName(app), Rule: s.nodeName(app) + "'s Link to " + s.ownName() + " is off"}
 	}
 	grant, _ := s.receivedGrant(c, app)
 	if grant.Admin || grant.Bash {

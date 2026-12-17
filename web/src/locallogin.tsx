@@ -2,7 +2,7 @@
 // it speaks nowhere till it is someone. Who: one of the logins here, pressed, or a new one by its
 // name and optional cropped avatar; the page then is that login's (本机登录, a device's login of
 // theirs, its cookie set) and newly created logins proceed to server-driven onboarding (welcome.tsx).
-import { UserRound } from "lucide-react";
+import { SquareDashed, UserRound } from "lucide-react";
 import { useRef, useState } from "react";
 import { api } from "./api/client";
 import { ofWeb } from "./apps";
@@ -155,7 +155,12 @@ export function LocalLogin() {
             >
               <Avatar src={l.avatar} name={l.name} size={24} pattern={personPattern(`${l.app}/${l.id}`)} />
               <span className="min-w-0 flex-1 truncate">{l.name}</span>
-              {!l.bash && !l.admin && <span className="text-xs text-ink-3">{t("guest.tag")}</span>}
+              {!l.bash && !l.admin && (
+                <span className="g-tag inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] leading-4 text-ink-3">
+                  <SquareDashed size={11} aria-hidden />
+                  {t("guest.tag")}
+                </span>
+              )}
             </button>
           ))}
         </div>

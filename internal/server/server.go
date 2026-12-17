@@ -1376,7 +1376,7 @@ func (s *Server) execConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.Login != "" || c.Host() || c.socket || c.session != "" {
-		refuse(w, http.StatusForbidden, "no_permission", "an executor connects with a TOKEN")
+		refuse(w, http.StatusForbidden, "no_permission", "an executor connects to "+s.ownName()+" with a TOKEN")
 		return
 	}
 	s.Remote.Serve(w, r, c.App, c.Name)

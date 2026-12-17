@@ -215,7 +215,7 @@ func (s *Server) mayReachNode(c caller, node string) error {
 	if ir := s.calledAt(c); ir != "" && node != s.callerApp(ir) {
 		local, ok := s.boundLocalCaller(c)
 		if !ok {
-			return errThirdHop
+			return s.thirdHopErr(node, s.effectiveHops(c))
 		}
 		return s.readsShared(local, node)
 	}

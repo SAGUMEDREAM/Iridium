@@ -13,11 +13,11 @@ import (
 
 // The words of a refusal at this Iridium: the right it needs, and who can grant it, where.
 func TestDeniedWords(t *testing.T) {
-	here := rightsOf{node: "otae", person: "natsu", tier: "User"}
-	link := rightsOf{node: "otae", linked: true, peer: "Kumo-2", person: "kumo", tier: "User"}
+	here := rightsOf{node: "otae", person: "natsu", tier: "Restricted"}
+	link := rightsOf{node: "otae", linked: true, peer: "Kumo-2", person: "kumo", tier: "Restricted"}
 	back := rightsOf{node: "otae", linked: true, back: true, peer: "Kumo-2", person: "kumo"}
 	app := rightsOf{node: "otae", person: "app bot"}
-	pair := rightsOf{node: "otae", linked: true, peer: "Kumo-2", person: "kumo", bound: "natsu", tier: "User"}
+	pair := rightsOf{node: "otae", linked: true, peer: "Kumo-2", person: "kumo", bound: "natsu", tier: "Restricted"}
 	agent := caller{agent: true, session: "s1"}
 	for _, tc := range []struct {
 		need         access.Need
@@ -25,14 +25,14 @@ func TestDeniedWords(t *testing.T) {
 		c            caller
 		lacks, gives string
 	}{
-		{access.NeedAdmin, here, caller{}, "Admin on otae", "the Master of otae can give natsu Admin in Settings › 成员"},
-		{access.NeedBash, here, caller{}, "Admin on otae", "the Master of otae can give natsu Admin in Settings › 成员"},
-		{access.NeedBash, link, caller{}, "Admin on otae's Link for Kumo-2", "the Master of otae can give kumo Admin in Settings › Link › Kumo-2"},
-		{access.NeedAdmin, pair, caller{}, "Admin on otae's Link for Kumo-2", "the Master of otae can give kumo Admin in Settings › Link › Kumo-2, or give natsu (the same person here) Admin in Settings › 成员"},
-		{access.NeedShared, link, caller{}, "the channel's folder group shared with Kumo-2's Link", "the Master or an Admin of otae can share that folder group with Kumo-2 in Settings › Link › Kumo-2"},
-		{access.NeedBash, back, caller{}, "Admin on otae's Link for Kumo-2", "otae takes no other Iridium's call for its own people: kumo acts on otae directly"},
+		{access.NeedAdmin, here, caller{}, "Member on otae", "the Master of otae can give natsu Member in Settings › 成员"},
+		{access.NeedBash, here, caller{}, "Member on otae", "the Master of otae can give natsu Member in Settings › 成员"},
+		{access.NeedBash, link, caller{}, "Member on otae's Link for Kumo-2", "the Master of otae can give kumo Member in Settings › Link › Kumo-2"},
+		{access.NeedAdmin, pair, caller{}, "Member on otae's Link for Kumo-2", "the Master of otae can give kumo Member in Settings › Link › Kumo-2, or give natsu (the same person here) Member in Settings › 成员"},
+		{access.NeedShared, link, caller{}, "the channel's folder group shared on otae's Link for Kumo-2", "the Master or a Member of otae can share that folder group with Kumo-2 in Settings › Link › Kumo-2"},
+		{access.NeedBash, back, caller{}, "Member on otae's Link for Kumo-2", "otae takes no other Iridium's call for its own people: kumo acts on otae directly"},
 		{access.NeedPerson, here, agent, "a person, in person, not an agent's ir", "ask natsu to do it in person"},
-		{access.NeedAdmin, app, caller{}, "Admin on otae", ""},
+		{access.NeedAdmin, app, caller{}, "Member on otae", ""},
 		{access.NeedRule, here, caller{}, "", ""},
 	} {
 		if got := lacking(tc.need, tc.at); got != tc.lacks {
@@ -42,7 +42,7 @@ func TestDeniedWords(t *testing.T) {
 			t.Errorf("granting %d: %q, want %q", tc.need, got, tc.gives)
 		}
 	}
-	if !has("Admin", access.NeedAdmin) || !has("Admin", access.NeedBash) || has("User", access.NeedAdmin) || has("Master", access.NeedGroups) || has("", access.NeedUser) {
+	if !has("Member", access.NeedAdmin) || !has("Member", access.NeedBash) || has("Restricted", access.NeedAdmin) || has("Restricted (selected groups)", access.NeedUser) || has("Master", access.NeedGroups) || has("", access.NeedUser) {
 		t.Fatal("has")
 	}
 }
@@ -82,9 +82,9 @@ func TestLinkAgentJoinRefusalSaysWhy(t *testing.T) {
 	}
 	for _, want := range []string{
 		`"code":"no_permission"`,
-		"Adding an existing session to a channel is refused: it needs Admin on " + b.s.ownName() + "'s Link for " + b.s.nodeName(a.s.self),
-		"through its Link, with User",
-		"can give ", "Admin in Settings › Link › " + b.s.nodeName(a.s.self),
+		"Adding an existing session to a channel is refused: it needs Member on " + b.s.ownName() + "'s Link for " + b.s.nodeName(a.s.self),
+		"through its Link, with Restricted",
+		"can give ", "Member in Settings › Link › " + b.s.nodeName(a.s.self),
 	} {
 		if !strings.Contains(raw, want) {
 			t.Errorf("the refusal says no %q: %s", want, raw)

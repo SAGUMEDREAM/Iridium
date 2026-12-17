@@ -150,7 +150,7 @@ func (s *Server) setUltracode(w http.ResponseWriter, r *http.Request) {
 func (s *Server) attach(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if c.App == "" || c.Web() || c.Host() || c.socket || c.agent || c.session != "" || s.isLinkCaller(c) {
-		refuse(w, http.StatusForbidden, "no_permission", "apps attach to a session's page")
+		refuse(w, http.StatusForbidden, "no_permission", "only apps can attach to a session's page on "+s.ownName())
 		return
 	}
 	var content map[string]string

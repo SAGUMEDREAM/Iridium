@@ -1,7 +1,7 @@
 // Group visibility managed independently of machine permissions (kumo #206), plus local and
 // read-only cross-node automation rosters (kumo #200, #202, #216).
 import { useQueryClient } from "@tanstack/react-query";
-import { Bot, Clock, EyeOff, FileCode2 } from "lucide-react";
+import { Bot, Clock, EyeOff, FileCode2, SquareDashed } from "lucide-react";
 import { useState, type ComponentType, type ReactNode } from "react";
 import { api } from "./api/client";
 import { useQuery } from "./api/query";
@@ -82,13 +82,13 @@ function MemberFace({ m }: { m: VisibilityMember }) {
   return <Avatar {...(m.avatar ? { src: m.avatar } : {})} name={m.name} size={28} pattern={personPattern(m.who)} />;
 }
 
-function memberRoleTag(m: VisibilityMember): string {
-  if (m.master) return t("access.owner");
-  if (m.admin) return t("access.admin");
-  if (m.kind === "bot") return t("groups.kind.bot");
-  if (m.kind === "script") return t("groups.kind.script");
-  if (m.kind === "cron") return t("groups.kind.cron");
-  return t("access.user");
+function memberRoleTag(m: VisibilityMember): { label: string; restricted?: boolean } | null {
+  if (m.master) return { label: t("access.owner") };
+  if (m.admin) return null;
+  if (m.kind === "bot") return { label: t("groups.kind.bot") };
+  if (m.kind === "script") return { label: t("groups.kind.script") };
+  if (m.kind === "cron") return { label: t("groups.kind.cron") };
+  return { label: t("access.user"), restricted: true };
 }
 
 function GuildChipStrip({
@@ -206,6 +206,7 @@ export function GroupsVisibilityPage({ Head }: { Head: ComponentType<{ name: Rea
     <div className="flex flex-1 flex-col">
       <Head name={t("settings.groups")} />
       <Block title={t("guest.folders")} note={guilds.length || undefined}>
+        <div className="px-2.5 pb-1 text-xs text-ink-3">{t("groups.visibilityNote")}</div>
         {guilds.length === 0 ? (
           <div className="px-2.5 py-2 text-sm text-ink-3">{t("groups.empty")}</div>
         ) : (
@@ -248,7 +249,19 @@ export function GroupsVisibilityPage({ Head }: { Head: ComponentType<{ name: Rea
               <div className="flex min-h-7 items-center gap-2.5">
                 <MemberFace m={m} />
                 <span className="min-w-0 flex-1 truncate text-sm text-ink">{m.name}</span>
-                <span className="shrink-0 text-xs text-ink-3">{memberRoleTag(m)}</span>
+                {(() => {
+                  const tag = memberRoleTag(m);
+                  if (!tag) return null;
+                  if (tag.restricted) {
+                    return (
+                      <span className="g-tag inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] leading-4 text-ink-3">
+                        <SquareDashed size={11} aria-hidden />
+                        {tag.label}
+                      </span>
+                    );
+                  }
+                  return <span className="shrink-0 text-xs text-ink-3">{tag.label}</span>;
+                })()}
                 {full && <span className="shrink-0 text-xs text-ink-3">{t("groups.all")}</span>}
               </div>
               {!full && (

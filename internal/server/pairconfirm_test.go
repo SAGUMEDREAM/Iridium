@@ -93,8 +93,9 @@ func TestPrivateLinkPair(t *testing.T) {
 				l, ok := b.s.links.ByApp(a.s.self)
 				if ok {
 					fwd, err := a.s.st.AccessList("link:" + made.ID)
-					if err != nil || len(fwd.Users) != 1 || !fwd.Users[b.s.personID(receiver)].Bash {
-						t.Fatalf("confirming user not granted bash on provider: %+v err=%v", fwd, err)
+					got := fwd.Users[b.s.personID(receiver)]
+					if err != nil || len(fwd.Users) != 1 || !got.All || got.Admin || got.Bash {
+						t.Fatalf("non-Master initiator should grant confirmer Restricted only: %+v err=%v", fwd, err)
 					}
 					a.want(400, "socket", "PUT", "/v1/internal/machines/link:"+made.ID+"/master", api.SetMaster{Who: b.s.personID(receiver)}, nil)
 					if !tc.admin {
@@ -123,8 +124,10 @@ func TestPrivateLinkPair(t *testing.T) {
 							t.Fatal("wrong return scope")
 						}
 						ret, err := b.s.st.AccessList("link:" + l.ID)
-						if err != nil || !ret.Users[a.s.personID(source)].Bash {
-							t.Fatalf("initiator not granted bash on return Link: %+v err=%v", ret, err)
+						rg := ret.Users[a.s.personID(source)]
+						wantAdmin := !tc.admin // Requested is approved over host socket (Master); Immediate by non-Master panel login.
+						if err != nil || !rg.All || rg.Admin != wantAdmin || rg.Bash != wantAdmin {
+							t.Fatalf("return Link grant = %+v (wantAdmin=%v) err=%v", ret, wantAdmin, err)
 						}
 					}
 					break
@@ -152,6 +155,9 @@ func TestPrivateLinkPairAutoNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := a.addPanel("sender")
+	if err := a.s.st.SetHostMaster(a.s.personID(source)); err != nil {
+		t.Fatal(err)
+	}
 	receiver := b.addGuest("reader")
 	// Both name and as omitted: handshake synchronizes peer node names automatically.
 	req := api.NewServerLink{V: 2, URL: b.base, Offered: []api.ServerLinkOffer{{Agent: api.AgentClaude}}}

@@ -902,7 +902,7 @@ func (s *Server) joinsThere(r *http.Request, c caller, sub string) (string, bool
 		if s.m != nil {
 			if st, err := s.m.State(req.Session); err == nil && !st.Channel {
 				if s.calledAt(c) != "" {
-					return "", false, errThirdHop
+					return "", false, s.thirdHopErr(s.callerApp(s.calledAt(c)), s.effectiveHops(c))
 				}
 				return "", false, errNotMember
 			}

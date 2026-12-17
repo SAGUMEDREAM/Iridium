@@ -72,11 +72,11 @@ func (s *Server) withSatori(next http.Handler) http.Handler {
 		if rest, ok := strings.CutPrefix(r.URL.Path, "/v1/internal/"); ok && rest != "button" && rest != "block.list" && rest != "block.get" && rest != "block.outline" {
 			if c, ok := (satoriBackend{s}).Who(r); ok && !c.Direct {
 				if p := r.Header.Get(satori.HeaderPlatform); p != "" && p != c.App && p != satori.Platform {
-					refuse(w, http.StatusForbidden, "no_such_login", satori.HeaderPlatform+" is not this caller's")
+					refuse(w, http.StatusForbidden, "no_such_login", satori.HeaderPlatform+" does not match this caller on "+s.ownName())
 					return
 				}
 				if u := r.Header.Get(satori.HeaderUser); u != "" && c.Login != "" && u != c.Login {
-					refuse(w, http.StatusForbidden, "no_such_login", satori.HeaderUser+" is not this caller's")
+					refuse(w, http.StatusForbidden, "no_such_login", satori.HeaderUser+" does not match this caller on "+s.ownName())
 					return
 				}
 			}

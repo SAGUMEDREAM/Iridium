@@ -25,7 +25,7 @@ func (s *Server) serverFaceRoutes(mux *http.ServeMux) {
 // "名字"; Apps.ownName), set by a person who manages it, as its face.
 func (s *Server) ownNamePut(w http.ResponseWriter, r *http.Request) {
 	if !s.panel(callerOf(r)) {
-		refuse(w, http.StatusForbidden, "forbidden", s.told(r, &access.Denied{What: "naming this Iridium", Need: access.NeedAdmin}).Error())
+		refuse(w, http.StatusForbidden, "forbidden", s.told(r, &access.Denied{What: "naming " + s.ownName(), Need: access.NeedAdmin}).Error())
 		return
 	}
 	var req api.OwnName
@@ -65,7 +65,7 @@ func (s *Server) serverFaceGet(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) serverFacePut(w http.ResponseWriter, r *http.Request) {
 	if !s.panel(callerOf(r)) {
-		refuse(w, http.StatusForbidden, "forbidden", s.told(r, &access.Denied{What: "setting this Iridium's face", Need: access.NeedAdmin}).Error())
+		refuse(w, http.StatusForbidden, "forbidden", s.told(r, &access.Denied{What: "setting " + s.ownName() + "'s face", Need: access.NeedAdmin}).Error())
 		return
 	}
 	if r.Method == http.MethodDelete {

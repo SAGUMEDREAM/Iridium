@@ -301,7 +301,14 @@ func (s *Server) turnTarget(ir, id string, here func(string) bool) (idAt, string
 func (s *Server) serveTarget(w http.ResponseWriter, r *http.Request, at idAt) bool {
 	switch at {
 	case idUnlinked:
-		s.forbid(w, r, errThirdHop)
+		target := ""
+		if seg, _ := pathArg(strings.TrimPrefix(r.URL.EscapedPath(), "/v1/internal/")); seg != "" {
+			arg, _ := pathArg(strings.TrimPrefix(r.URL.EscapedPath(), "/v1/internal/"+seg+"/"))
+			if node, _, cut := strings.Cut(arg, "/"); cut {
+				target = node
+			}
+		}
+		s.forbid(w, r, s.thirdHopErr(target, s.effectiveHops(callerOf(r))))
 	case idViaCaller:
 		if !s.toCaller(w, r) {
 			placeError(w, errOffline)

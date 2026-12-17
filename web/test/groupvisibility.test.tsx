@@ -117,6 +117,6 @@ test("PeerActors is strictly read-only while LocalScriptsBlock exposes AccessPop
   });
   const localEl = await draw(<LocalScriptsBlock />);
   const buttons = [...localEl.querySelectorAll("button")];
-  expect(buttons.some((b) => b.textContent?.includes("User"))).toBe(true);
-  expect(buttons.some((b) => b.textContent?.includes("Admin"))).toBe(false);
+  expect(buttons.some((b) => b.textContent?.includes(t("access.user")))).toBe(true);
+  expect(buttons.some((b) => b.textContent?.includes(t("access.admin")))).toBe(false);
 });
