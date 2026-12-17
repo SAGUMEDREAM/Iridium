@@ -344,7 +344,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	m.SetCreated(func(ctx context.Context, id string, req api.NewSession) error {
 		card, _ := ctx.Value(cardCaller{}).(sessionCard)
 		c := card.caller
-		if err := s.carded(c, id, req, card.role); err != nil {
+		if err := s.carded(c, id, req, card.role, card.decor); err != nil {
 			return err
 		}
 		// Started for a channel: known as its member before it is first listed (joiningTo).
@@ -624,7 +624,7 @@ func (s *Server) createWith(ctx context.Context, c caller, req api.NewSession) (
 		by = st.Session.ID
 	}
 	first := api.NewMember{Agent: req.Agent, Model: req.Model, Mode: req.Mode, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach,
-		Role: req.Role, Persona: req.Persona, Avatar: req.Avatar, Color: req.Color, Nick: cmp.Or(setup.Nick, req.Nick), On: setup.On}
+		Role: req.Role, Decor: req.Decor, Persona: req.Persona, Avatar: req.Avatar, Color: req.Color, Nick: cmp.Or(setup.Nick, req.Nick), On: setup.On}
 	for _, a := range append([]api.NewMember{first}, setup.Agents...) {
 		if a.Nick != "" && !deliver.NickSyntax(a.Nick) {
 			return "", &createError{fmt.Errorf("%w: %w", session.ErrBadRequest, channel.ErrNick)}
@@ -727,8 +727,8 @@ func (s *Server) create(ctx context.Context, c caller, req api.NewSession) (stri
 	if err := s.where(ctx, c, &req); err != nil {
 		return "", err
 	}
-	// As a role: its agent, model and card, where the request says nothing (roles.go).
-	role, err := s.asRole(&req)
+	// As a role/decor: its agent, model and card, where the request says nothing (roles.go).
+	role, decor, err := s.asRole(&req)
 	if err != nil {
 		return "", err
 	}
@@ -740,7 +740,7 @@ func (s *Server) create(ctx context.Context, c caller, req api.NewSession) (stri
 		}
 		req.Mode = mode
 	}
-	ctx = context.WithValue(ctx, cardCaller{}, sessionCard{caller: c, role: role})
+	ctx = context.WithValue(ctx, cardCaller{}, sessionCard{caller: c, role: role, decor: decor})
 	if req.Agent == "" {
 		return s.createChannel(ctx, c, req)
 	}
@@ -777,13 +777,17 @@ func (s *Server) create(ctx context.Context, c caller, req api.NewSession) (stri
 		}
 		if err == nil && req.Role == "" && req.Agent != "" {
 			if who, ok := s.userOf(c, req.Caller); ok && who != "" {
+				avatar := ""
+				if req.Decor == "" {
+					avatar = s.AgentAvatar(id)
+				}
 				if s.noteKindUse(who, api.KindUse{
 					Agent:  req.Agent,
 					Model:  req.Model,
 					Effort: req.Effort,
 					Preset: req.Preset,
 					Attach: req.Attach,
-					Avatar: s.AgentAvatar(id),
+					Avatar: avatar,
 				}) {
 					s.hub.Set("roles", s.rolesSeq.Add(1))
 				}

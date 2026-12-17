@@ -3,7 +3,7 @@
 // than three, a kind again with another of its models.
 import { expect, test } from "vitest";
 import type { Agent, AgentChoices, Role, Session } from "../src/api/types.gen";
-import { agentModelCards, fanOf, handOf, kindsUsed, serverRoleCards, wheelArc } from "../src/chat/channel/hand";
+import { agentModelCards, applyDecor, fanOf, handOf, kindsUsed, serverRoleCards, stageOf, wheelArc } from "../src/chat/channel/hand";
 
 const role = (id: string, agent: Agent, used?: number, model?: string, persona?: string): Role => ({ id, name: id, agent, used, model, persona });
 const name = (k: Agent) => k;
@@ -245,4 +245,53 @@ test("handOf filters hidden non-role and far-role tombstones unless launched mor
     },
   );
   expect(keys(cards)).toEqual(["far:n1:kind:codex", "kind:claude"]);
+});
+
+test("handOf excludes decor cards while including unbound behaviour role cards on the latest kind", () => {
+  const cards = handOf(
+    [
+      { id: "d1", kind: "decor", name: "", agent: "" as Agent, agentName: "Haruka", color: "#e22b30" },
+      { id: "r-gen", name: "Architect", agent: "" as Agent, persona: "design carefully", used: 50 },
+      role("r-bound", "claude", 10, "opus", "code"),
+    ],
+    ["claude", "codex"],
+    () => undefined,
+    name,
+    8,
+    { used: new Map([["codex", 80], ["claude", 20]]) },
+  );
+  expect(keys(cards)).not.toContain("role:d1");
+  const gen = cards.find((c) => c.key === "role:r-gen")!;
+  expect(gen).toBeDefined();
+  expect(gen.agent).toBe("codex");
+  expect(gen.body).toEqual({ agent: "codex", role: "r-gen" });
+});
+
+test("stageOf places picked left card(s) high on the far left and decor cards lower to the right", () => {
+  const desk = stageOf(1, 5, 1000, 164, false);
+  const left = desk.leftSlot(0);
+  const right0 = desk.rightSlot(0, 0);
+  expect(left.x).toBe(32);
+  expect(right0.x).toBeGreaterThan(left.x + 164);
+  expect(right0.y).toBeGreaterThan(left.y + 20);
+
+  const phone = stageOf(1, 4, 390, 140, true);
+  expect(phone.leftSlot(0).x).toBe(18);
+  expect(phone.rightSlot(0, 0).y).toBeGreaterThan(phone.leftSlot(0).y + 15);
+  expect(phone.overflow).toBe(true);
+});
+
+test("applyDecor overlays appearance without touching role, agent, model or effort", () => {
+  const roleCard: Role = { id: "r1", name: "Supervisor", agent: "claude", model: "opus", effort: "high", color: "#014b13", persona: "review" };
+  const decor: Role = { id: "d1", kind: "decor", name: "", agent: "" as Agent, agentName: "Haruka", color: "#e22b30", avatar: "/v1/internal/roles/d1/avatar" };
+  const src = { key: "role:r1", name: "Claude", agent: "claude" as const, role: roleCard, body: { role: "r1" } };
+  const picked = { ...src, body: { role: "r1", model: "sonnet", effort: "medium", nick: "Mina", color: "#014b13" } };
+
+  const dressed = applyDecor(src, picked, decor);
+  expect(dressed.decor?.id).toBe("d1");
+  expect(dressed.body).toEqual({ role: "r1", decor: "d1", model: "sonnet", effort: "medium", nick: "Haruka", color: "#e22b30" });
+
+  const undressed = applyDecor(src, dressed, undefined, { nick: "Yuki", color: "blue" });
+  expect(undressed.decor).toBeUndefined();
+  expect(undressed.body).toEqual({ role: "r1", model: "sonnet", effort: "medium", nick: "Yuki", color: "#014b13" });
 });

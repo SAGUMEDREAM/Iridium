@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { NamePool, Role } from "../src/api/types.gen";
+import { choicesQ, HERE } from "../src/chat/choices";
 import { Hand, type Card } from "../src/chat/channel/hand";
 import { drawHandIdentity, handNameCandidates, moreNames } from "../src/chat/channel/handname";
 import { HandPickChips } from "../src/chat/channel/handpicks";
@@ -625,6 +626,108 @@ test("the naming panel's tabs: 随机, the folders, 未分组; a folder its card
     expect(card!.body).toEqual(expect.objectContaining({ agent: "claude", role: "g4", nick: "Nagi" }));
   } finally {
     dropPicks("ch-folders");
+    restoreRO();
+  }
+});
+
+test("clicking a hand card glides it to the far left, pushes out random decor cards, and overlays decor without losing role/model", async () => {
+  const restoreRO = stubRO(1024);
+  try {
+    const decors: Role[] = Array.from({ length: 8 }, (_, i) => ({
+      id: `d${i + 1}`,
+      kind: "decor" as const,
+      name: "",
+      agent: "" as Role["agent"],
+      agentName: `Idol${i + 1}`,
+      color: "#e22b30",
+      folder: "765PRO",
+    }));
+    const roleCard: Role = { id: "r1", name: "Supervisor", agent: "claude", model: "opus", color: "#014b13", persona: "review" };
+    await drawHand(
+      "ch-stage",
+      [roleCard, ...decors],
+      poolOf([
+        { name: "Mina", builtin: true },
+        { name: "Yuki", builtin: true },
+      ]),
+      [{ agent: "claude", name: "Claude" }, { agent: "codex", name: "Codex" }],
+    );
+
+    // Initially full fan mode: no decor cards shown yet.
+    expect(host.querySelector("[data-hand-mode]")?.getAttribute("data-hand-mode")).toBe("fan");
+    expect(host.querySelectorAll("[data-decor-card]").length).toBe(0);
+
+    // Click the role card -> transitions into split decor stage with role card on far left and random decors on right.
+    const roleBtn = host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Claude · Supervisor"]')!;
+    act(() => roleBtn.click());
+    expect(host.querySelector("[data-hand-mode]")?.getAttribute("data-hand-mode")).toBe("stage");
+    expect(host.querySelector('[data-stage-left="role:r1"][data-stage-target]')).not.toBeNull();
+    expect(host.querySelector("[data-stage-divider]")).not.toBeNull();
+    const firstBatch = [...host.querySelectorAll<HTMLButtonElement>("[data-decor-card]")];
+    expect(firstBatch.length).toBe(6);
+
+    // Click a decor card on the right -> overlays decor appearance while preserving role:r1.
+    const chosenId = firstBatch[0]!.getAttribute("data-decor-card")!;
+    act(() => firstBatch[0]!.click());
+    const [dressed] = takePicksKeep("ch-stage");
+    expect(dressed!.body.role).toBe("r1");
+    expect(dressed!.body.decor).toBe(chosenId);
+    expect(dressed!.body.color).toBe("#e22b30");
+
+    // Click the same decor card again -> removes decor and restores role's default color.
+    act(() => host.querySelector<HTMLButtonElement>(`[data-decor-card="${chosenId}"]`)!.click());
+    const [undressed] = takePicksKeep("ch-stage");
+    expect(undressed!.body.role).toBe("r1");
+    expect(undressed!.body.decor).toBeUndefined();
+    expect(undressed!.body.color).toBe("#014b13");
+
+    // Shuffle button deals another batch; Continue picking returns to full fan while keeping selection.
+    expect(host.querySelector("[data-decor-more]")).not.toBeNull();
+    act(() => host.querySelector<HTMLButtonElement>("[data-decor-more]")!.click());
+    expect(host.querySelectorAll("[data-decor-card]").length).toBe(6);
+
+    act(() => host.querySelector<HTMLButtonElement>("[data-decor-back]")!.click());
+    expect(host.querySelector("[data-hand-mode]")?.getAttribute("data-hand-mode")).toBe("fan");
+    expect(takePicksKeep("ch-stage")).toHaveLength(1);
+  } finally {
+    dropPicks("ch-stage");
+    restoreRO();
+  }
+});
+
+test("unnamed picked card still shows selected model on its own line and keeps naming/decor available (58d69d60)", async () => {
+  const restoreRO = stubRO(960);
+  try {
+    const claudeChoices = {
+      efforts: ["low", "high"],
+      models: [
+        { value: "opus", name: "Claude Opus", default: true },
+        { value: "sonnet", name: "Claude Sonnet" },
+      ],
+    };
+    vi.spyOn(api, "agentChoices").mockResolvedValue(claudeChoices);
+    queryClient.setQueryData(choicesQ("claude", HERE).queryKey, claudeChoices);
+    const decor: Role = { id: "d1", kind: "decor", name: "", agent: "" as Role["agent"], agentName: "Haruka", color: "#e22b30" };
+    // Empty name pool so the picked card starts with no lockedNick.
+    await drawHand("ch-unnamed-model", [decor], poolOf([]), [{ agent: "claude", name: "Claude" }]);
+
+    // Click bare Claude card -> opens model picker behind it; pick Claude Sonnet.
+    const claudeCard = host.querySelector<HTMLButtonElement>('[data-card-pick]')!;
+    act(() => claudeCard.click());
+    const sonnetBtn = host.querySelector<HTMLButtonElement>('[data-model-card="sonnet"]')!;
+    expect(sonnetBtn).not.toBeNull();
+    act(() => sonnetBtn.click());
+
+    // After picking Sonnet, automatically enters decor stage, shows "Claude Sonnet" on model line,
+    // keeps [data-card-name] trigger even with empty pool, and applying decor preserves model: "sonnet".
+    expect(host.querySelector("[data-hand-mode]")?.getAttribute("data-hand-mode")).toBe("stage");
+    expect(host.querySelector("[data-card-name]")).not.toBeNull();
+    expect(host.querySelector("[data-card-model]")?.textContent).toContain("Claude Sonnet");
+    act(() => host.querySelector<HTMLButtonElement>('[data-decor-card="d1"]')!.click());
+    const [picked] = takePicksKeep("ch-unnamed-model");
+    expect(picked!.body).toEqual(expect.objectContaining({ agent: "claude", model: "sonnet", decor: "d1", nick: "Haruka", color: "#e22b30" }));
+  } finally {
+    dropPicks("ch-unnamed-model");
     restoreRO();
   }
 });

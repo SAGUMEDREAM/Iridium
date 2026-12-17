@@ -84,7 +84,8 @@ func readPool(q poolReader) ([]api.NamePoolEntry, error) {
 	return out, nil
 }
 
-// reservedNames are the role cards' agentNames, by NameKey, each to its card's name.
+// reservedNames are the role/decor cards' agentNames, by NameKey, each to its card's name (or
+// agentName when it has no label, such as a decor card).
 func reservedNames(q poolReader) (map[string]string, error) {
 	rows, err := q.Query(`SELECT agent_name, name FROM roles WHERE agent_name <> ''`)
 	if err != nil {
@@ -97,7 +98,7 @@ func reservedNames(q poolReader) (map[string]string, error) {
 		if err := rows.Scan(&agentName, &name); err != nil {
 			return nil, err
 		}
-		out[gate.NameKey(agentName)] = name
+		out[gate.NameKey(agentName)] = cmp.Or(name, agentName)
 	}
 	return out, rows.Err()
 }

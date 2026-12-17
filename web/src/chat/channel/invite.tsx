@@ -21,7 +21,7 @@ import { namePoolQ } from "../../namepoolopen";
 import { FileBrowserHandle } from "../../filebrowser-trigger";
 import { t, useLang } from "../../i18n";
 import { MachineFace, type Machine } from "../../machines";
-import { picked, roleCalled, RoleFace, RoleLine, roleStart, useRoles, type RoleAs, type RoleNow } from "../../roles";
+import { isDecor, picked, roleCalled, RoleFace, RoleLine, roleStart, useRoles, type RoleAs, type RoleNow } from "../../roles";
 import { useList, useSession } from "../../store";
 import { errText, toast } from "../../toast";
 import { AGENTS, agentName, Avatar, cn, Logo, MenuPortal, tilde, useLongPress, MENU_ITEM } from "../../ui";
@@ -117,18 +117,25 @@ export function useAdd(id: string, wake?: Wake, done?: () => void) {
   };
   /** who: the name said while it joins (a role's; a kind's own by default). cwd: optional place override.
    *  generic: a generic role card's id, put on the kind (its role, with the kind, model and effort). */
-  const add = (agent: Agent, model: string, effort: string, preset = "", as?: RoleAs, m?: Machine, attach = "", who?: string, cwd?: string, generic?: string) =>
-    put(who ?? agentName(agent), as ? `role:${as.role}` : m ? `${m.id}/${agent}` : agent, { ...(as ?? { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}), ...(generic ? { role: generic } : {}) }), ...(attach ? { attach } : {}), ...(cwd ? { cwd } : {}) });
+  const add = (agent: Agent, model: string, effort: string, preset = "", as?: RoleAs, m?: Machine, attach = "", who?: string, cwd?: string, generic?: Pick<Role, "id" | "kind"> | string) => {
+    const extra = generic ? (typeof generic !== "string" && isDecor(generic) ? { decor: generic.id } : { role: typeof generic === "string" ? generic : generic.id }) : {};
+    return put(who ?? agentName(agent), as ? `role:${as.role}` : m ? `${m.id}/${agent}` : agent, {
+      ...(as ?? { agent, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}), ...extra }),
+      ...(attach ? { attach } : {}),
+      ...(cwd ? { cwd } : {}),
+    });
+  };
   /** An agent another Iridium runs (docs/link.md "无转发"): login, what app shares here, with the
    *  model and effort picked of that Iridium's (Kind); its name its own to choose, as a local
    *  one's (docs/channels.md "称呼"); who: the name said while it joins (add's). as: as a role of
    *  that Iridium's, of that kind (what roleStart gives; busy is then "far:<app>/role:<id>"). generic:
-   *  a generic role card's id of that Iridium's, put on the kind (add's). */
+   *  a decor card or generic role card put on the kind (add's). */
   // A channel made at a node's folder (addingAt): its agents from there go in that folder unless overridden.
-  const addFar = (app: string, login: string, who: string, model = "", effort = "", preset = "", attach = "", as?: RoleAs, cwd?: string, generic?: string) => {
+  const addFar = (app: string, login: string, who: string, model = "", effort = "", preset = "", attach = "", as?: RoleAs, cwd?: string, generic?: Pick<Role, "id" | "kind"> | string) => {
     const at = addingAt(id);
     const place = cwd ?? (at?.node === app ? nodeArg(app, at.cwd) : undefined);
-    const pick = as ?? { ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}), ...(generic ? { role: generic } : {}) };
+    const extra = generic ? (typeof generic !== "string" && isDecor(generic) ? { decor: generic.id } : { role: typeof generic === "string" ? generic : generic.id }) : {};
+    const pick = as ?? { ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(preset ? { preset } : {}), ...extra };
     return put(who, as ? `far:${app}/role:${as.role}` : `far:${app}/${login}`, { node: app, agent: login as Agent, ...(place ? { cwd: place } : {}), ...pick, ...(attach ? { attach } : {}) }, () => {
       void qc.invalidateQueries({ queryKey: ["apps"] });
       void qc.invalidateQueries({ queryKey: ["roles"] });
@@ -169,9 +176,9 @@ export function AddAgents({ id, wake, setWake, done, tabs = [] }: { id: string; 
   const kinds = AGENTS.filter((k) => has.includes(k));
   // The bound role cards a row each; the generic ones (no agent) put on a kind in its model menu (Kind).
   const all = useRoles(farNode(id));
-  const roles = all.filter((r) => r.agent);
+  const roles = all.filter((r) => !isDecor(r) && r.agent);
   const shown = roles;
-  const generics = all.filter((r) => !r.agent);
+  const generics = all.filter((r) => isDecor(r) || !r.agent);
   const pool = usePoolFor(farNode(id), isFar(id), generics);
   const { busy, add: rawAdd } = useAdd(id, wake, done);
   const add: typeof rawAdd = (agent, model, effort, preset, as, m, attach, who, cwd, generic) =>
@@ -393,8 +400,8 @@ export function FarRows({ id, app, logins, wake, setWake, done }: { id: string; 
   const ch = isFar(id) ? id : undefined;
   const kinds = farShared(app, logins).filter((l) => !!farKind(l));
   const all = useRoles(app.id, ch);
-  const roles = all.filter((r) => r.agent);
-  const generics = all.filter((r) => !r.agent);
+  const roles = all.filter((r) => !isDecor(r) && r.agent);
+  const generics = all.filter((r) => isDecor(r) || !r.agent);
   const pool = usePoolFor(app.id, false, generics);
   const farDir = useInviteDir(id, app.id);
   const { busy, add, addFar: rawAddFar } = useAdd(id, wake, done);
@@ -480,8 +487,8 @@ export function Kind({ id, k, m, far, i, off, busy, add, generics = [], held: gH
   const named = far && !farKind(far.login) ? (draftDefault(asked).def ? `${base} · ${draftDefault(asked).def!.name}` : base) : draftName(k, asked);
   const put = (model: string, eff: string, preset?: string, attach?: string, gen = g) =>
     far
-      ? void far.add(far.app.id, far.login.id, gen?.name ?? base, model, eff, preset, attach, undefined, undefined, gen?.id)
-      : void add(k, model, eff, preset, undefined, m, attach, gen?.name, undefined, gen?.id);
+      ? void far.add(far.app.id, far.login.id, gen?.agentName || gen?.name || base, model, eff, preset, attach, undefined, undefined, gen)
+      : void add(k, model, eff, preset, undefined, m, attach, gen?.agentName || gen?.name || undefined, undefined, gen);
   const plain = () => put(p.model || send, draftEffort(asked, p.model || send, effort), p.preset, p.attach);
   useEffect(() => {
     if (!wanted || shape === "asking") return;

@@ -411,6 +411,97 @@ func TestMoveAgentProfile(t *testing.T) {
 	}
 }
 
+// Migration 103: appearance-only cards (agent='', name='', empty persona, with agentName/color/avatar)
+// upgrade to kind='decor'; cards with agent, label or persona stay role cards. CopyDecor overlays
+// face only without touching role_name or persona.
+func TestDecorCardMigrationAndCopy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "iridium.db")
+	db := openAt(t, path, 102)
+	for _, q := range []string{
+		// Pure appearance card (name + color + folder) -> decor
+		`INSERT INTO roles (id, name, agent_name, agent, color, folder, created_at) VALUES ('d1', '', 'Haruka', '', '#e22b30', '765PRO', 1)`,
+		// Pure avatar card -> decor
+		`INSERT INTO roles (id, name, agent_name, agent, created_at) VALUES ('d2', '', '', '', 2)`,
+		`INSERT INTO avatars (key, image, version, at) VALUES ('r:d2', x'89504e47', 'v2', 2)`,
+		// Bound role card with color -> stays role
+		`INSERT INTO roles (id, name, agent_name, agent, color, created_at) VALUES ('r1', '', '', 'claude', '#014b13', 3)`,
+		// Generic card with persona -> stays role
+		`INSERT INTO roles (id, name, agent_name, agent, color, created_at) VALUES ('r2', 'Lead', 'Chihaya', '', '#2743d2', 4)`,
+		`INSERT INTO profiles (key, role_name, persona, avatar, at) VALUES ('r:r2', 'Lead', 'steady', '🎵', 4)`,
+		// Completely empty card -> stays role
+		`INSERT INTO roles (id, name, agent_name, agent, created_at) VALUES ('r3', '', '', '', 5)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	db.Close()
+
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	rs, err := st.Roles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]string{}
+	for _, r := range rs {
+		kinds[r.ID] = r.Kind
+	}
+	if kinds["d1"] != RoleKindDecor || kinds["d2"] != RoleKindDecor {
+		t.Fatalf("expected appearance-only cards to upgrade to decor: %+v", kinds)
+	}
+	if kinds["r1"] != "" || kinds["r2"] != "" || kinds["r3"] != "" {
+		t.Fatalf("expected role cards to stay role: %+v", kinds)
+	}
+	// Reserved names include decor cards (even when name is empty).
+	pool, err := st.NamePool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddNamePool([]string{"Haruka"}); err != nil {
+		t.Fatal(err)
+	}
+	pool, err = st.NamePool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundReserved := false
+	for _, e := range pool {
+		if e.Name == "Haruka" && e.Reserved == "Haruka" {
+			foundReserved = true
+		}
+	}
+	if !foundReserved {
+		t.Fatalf("expected decor agentName Haruka to be marked reserved in NamePool")
+	}
+	// CopyRole then CopyDecor preserves role_name and persona while overlaying decor image.
+	var r2, d2 Role
+	for _, r := range rs {
+		if r.ID == "r2" {
+			r2 = r
+		}
+		if r.ID == "d2" {
+			d2 = r
+		}
+	}
+	if err := st.CopyRole(r2, "c:s1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CopyDecor(d2, "c:s1"); err != nil {
+		t.Fatal(err)
+	}
+	p := st.Profile("c:s1")
+	if p.Role != "Lead" || p.Persona != "steady" || p.Avatar != "" {
+		t.Fatalf("profile after CopyDecor: %+v", p)
+	}
+	if img, v, ok, err := st.Avatar("c:s1"); err != nil || !ok || v != "v2" || len(img) == 0 {
+		t.Fatalf("avatar after CopyDecor: ok=%v v=%q len=%d err=%v", ok, v, len(img), err)
+	}
+}
+
 // An agent's receive set becomes its subscriptions (migration 47): one message subscription of
 // those it named, none of none; a person's row as it was.
 func TestReceiveSetsBecomeSubscriptions(t *testing.T) {

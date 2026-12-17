@@ -20,7 +20,7 @@ import { t, useLang } from "../../i18n";
 import { Crop } from "../../profile";
 import { useCarried, useList } from "../../store";
 import { errText, toast } from "../../toast";
-import { saveAsRole, useRoles } from "../../roles";
+import { isDecor, saveAsDecor, saveAsRole, useRoles } from "../../roles";
 import { cn, FaceChangeOver, IconKey, MENU_ITEM, MenuPortal, Tip } from "../../ui";
 import type { Editing } from "./editing";
 import { OnSection } from "./onedit";
@@ -189,7 +189,7 @@ const KEY = "g-press flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 te
  *  it opens. */
 function RoleRow({ session, channel, agent }: { session: string; channel: string; agent: string }) {
   const qc = useQueryClient();
-  const roles = useRoles().filter((r) => r.agent === agent);
+  const roles = useRoles().filter((r) => !isDecor(r) && r.agent === agent);
   const [busy, setBusy] = useState(false);
   const [armed, setArmed] = useState("");
   const keep = (over?: string) => {
@@ -198,9 +198,16 @@ function RoleRow({ session, channel, agent }: { session: string; channel: string
       .then(() => void qc.invalidateQueries({ queryKey: ["members", channel] }))
       .finally(() => setBusy(false));
   };
-  const items: { id: string; label: string; sure?: string }[] = [
+  const keepDecor = () => {
+    setBusy(true);
+    void saveAsDecor(session)
+      .then(() => void qc.invalidateQueries({ queryKey: ["members", channel] }))
+      .finally(() => setBusy(false));
+  };
+  const items: { id: string; label: string; sure?: string; decor?: boolean }[] = [
     { id: "", label: t("profile.roleNew") },
-    ...roles.map((r) => ({ id: r.id, label: r.name, sure: t("profile.roleOver", { name: r.name }) })),
+    { id: "__decor__", label: t("profile.decorSave"), decor: true },
+    ...roles.map((r) => ({ id: r.id, label: r.name || r.agentName || r.agent, sure: t("profile.roleOver", { name: r.name || r.agentName || r.agent }) })),
   ];
   return (
     <div className="flex min-h-10 items-center gap-3 py-1">
@@ -218,8 +225,14 @@ function RoleRow({ session, channel, agent }: { session: string; channel: string
                   const red = !!it.sure && armed === it.id;
                   const asks = !!it.sure && !red;
                   return (
-                    <Menu.Item key={it.id || "new"} closeOnClick={!asks} onClick={asks ? () => setArmed(it.id) : () => keep(it.id || undefined)} style={{ "--i": i } as CSSProperties} className={cn(MENU_ITEM, red && "text-err")}>
-                      <span className={red ? "text-err" : "text-ink-2"}>{it.id ? <Contact size={15} /> : <Plus size={15} />}</span>
+                    <Menu.Item
+                      key={it.id || "new"}
+                      closeOnClick={!asks}
+                      onClick={asks ? () => setArmed(it.id) : it.decor ? keepDecor : () => keep(it.id || undefined)}
+                      style={{ "--i": i } as CSSProperties}
+                      className={cn(MENU_ITEM, red && "text-err")}
+                    >
+                      <span className={red ? "text-err" : "text-ink-2"}>{it.id && !it.decor ? <Contact size={15} /> : <Plus size={15} />}</span>
                       <span className="min-w-0 truncate">{red ? it.sure : it.label}</span>
                     </Menu.Item>
                   );

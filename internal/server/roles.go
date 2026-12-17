@@ -55,15 +55,32 @@ func linkOffersAgent(l serverlink.Link, agent string) bool {
 	})
 }
 
+// roleKind normalizes a card kind: "" / "role" -> "" (role card); "decor" -> "decor" (decor card).
+func roleKind(k api.RoleKind) (string, bool) {
+	switch strings.TrimSpace(string(k)) {
+	case "", string(api.RoleKindRole):
+		return "", true
+	case string(api.RoleKindDecor):
+		return store.RoleKindDecor, true
+	default:
+		return "", false
+	}
+}
+
+const errKind = "kind: role or decor"
+const errDecorFields = "decor card only keeps agentName, color, avatar and folder"
+
 // roleOut is role r as the API gives it.
 func (s *Server) roleOut(r store.Role) api.Role {
 	key := store.RoleProfileKey(r.ID)
-	out := api.Role{ID: r.ID, Name: r.Name, AgentName: r.AgentName, Agent: api.Agent(r.Agent), Model: r.Model, Effort: r.Effort, Preset: r.Preset, Attach: r.Attach, Color: api.Color(r.Color), Folder: r.Folder}
-	out.Persona = s.st.Profile(key).Persona
-	info, _ := agents.Get(out.Agent)
-	out.ModelName = cmp.Or(info.Name, r.Agent)
-	if api.KnownModel(r.Model) {
-		out.ModelName += " " + r.Model
+	out := api.Role{ID: r.ID, Kind: api.RoleKind(r.Kind), Name: r.Name, AgentName: r.AgentName, Agent: api.Agent(r.Agent), Model: r.Model, Effort: r.Effort, Preset: r.Preset, Attach: r.Attach, Color: api.Color(r.Color), Folder: r.Folder}
+	if r.Kind != store.RoleKindDecor {
+		out.Persona = s.st.Profile(key).Persona
+		info, _ := agents.Get(out.Agent)
+		out.ModelName = cmp.Or(info.Name, r.Agent)
+		if api.KnownModel(r.Model) {
+			out.ModelName += " " + r.Model
+		}
 	}
 	if _, v, ok := s.face(key, roleModelKey(r)); ok {
 		out.Avatar = "/v1/internal/roles/" + r.ID + "/avatar?v=" + v
@@ -311,12 +328,17 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		s.error(w, r, errColor)
 		return
 	}
+	kind, ok := roleKind(req.Kind)
+	if !ok {
+		refuse(w, http.StatusBadRequest, "bad_request", errKind)
+		return
+	}
 	folder, ok := roleFolder(req.Folder)
 	if !ok {
 		refuse(w, http.StatusBadRequest, "bad_request", errFolder)
 		return
 	}
-	role := store.Role{Folder: folder, ID: session.NewChannelID(), Name: strings.TrimSpace(req.Name), AgentName: strings.TrimSpace(req.AgentName), Agent: string(req.Agent), Model: req.Model, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Color: string(req.Color),
+	role := store.Role{Kind: kind, Folder: folder, ID: session.NewChannelID(), Name: strings.TrimSpace(req.Name), AgentName: strings.TrimSpace(req.AgentName), Agent: string(req.Agent), Model: req.Model, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Color: string(req.Color),
 		Sort: float64(s.rolesSeq.Add(1))}
 	if rs, err := s.st.Roles(); err == nil && len(rs) > 0 {
 		role.Sort = rs[len(rs)-1].Sort + 1
@@ -355,52 +377,76 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 			}
 			was = &old
 			role.ID, role.Sort, role.Created = old.ID, old.Sort, old.Created
+			if req.Kind == "" {
+				role.Kind = old.Kind
+			}
 			role.Name = cmp.Or(role.Name, old.Name)
 		}
-		if far == nil {
-			if err := s.roleFrom(&role, id); err != nil {
-				s.error(w, r, err)
+		if role.Kind == store.RoleKindDecor {
+			// Saving a session's appearance as a decor card: appearance only (no agent/model/label/persona).
+			if was != nil && was.Kind != store.RoleKindDecor {
+				refuse(w, http.StatusBadRequest, "bad_request", "over: target card is not a decor card")
 				return
 			}
-		}
-		// Over a role: what the session does not say stays the role's (kumo, 2026-12-08): its
-		// colour, a model the session names none of, the effort and preset where the session has
-		// none set (the effort only while the model is the same), a start key where it has none.
-		if was != nil && was.Agent != role.Agent {
-			refuse(w, http.StatusBadRequest, "bad_request", "over: a role keeps its agent ("+was.Agent+"), the session is "+role.Agent)
-			return
-		}
-		if was != nil {
-			role.Color = cmp.Or(role.Color, was.Color)
-			role.Folder = cmp.Or(role.Folder, was.Folder)
-			role.AgentName = cmp.Or(role.AgentName, was.AgentName)
-			if role.Model == "" {
-				role.Model = was.Model
+			role.Name, role.Agent, role.Model, role.Effort, role.Preset, role.Attach = "", "", "", "", "", ""
+			if id != "" && role.Color == "" {
+				role.Color = s.st.SessionColor(id)
 			}
-			if role.Effort == "" && role.Model == was.Model {
-				role.Effort = was.Effort
+			if was != nil {
+				role.Color = cmp.Or(role.Color, was.Color)
+				role.Folder = cmp.Or(role.Folder, was.Folder)
+				role.AgentName = cmp.Or(role.AgentName, was.AgentName)
 			}
-			role.Preset = cmp.Or(role.Preset, was.Preset)
-			role.Attach = cmp.Or(role.Attach, was.Attach)
-		}
-		// The persona the card gets (keepCard, keepNodeCard): the session's, else, over a role,
-		// the role's. A label only with it: none given, the session's name (else its kind) where
-		// there is one, else none; a role's kept over it only so too.
-		if far != nil {
-			pers = far.persona
-		} else if card, err := s.ss.Card(r.Context(), id); err == nil {
-			pers = card.Persona
-		}
-		if strings.TrimSpace(pers) == "" && was != nil {
-			pers = s.st.Profile(store.RoleProfileKey(was.ID)).Persona
-		}
-		switch {
-		case strings.TrimSpace(pers) == "" && !named:
-			role.Name = ""
-		case role.Name == "" && far != nil:
-			role.Name = cmp.Or(roleName(far.name), string(role.Agent))
-		case role.Name == "":
-			role.Name = cmp.Or(roleName(s.ch.Name(id)), string(role.Agent))
+		} else {
+			if far == nil {
+				if err := s.roleFrom(&role, id); err != nil {
+					s.error(w, r, err)
+					return
+				}
+			}
+			// Over a role: what the session does not say stays the role's (kumo, 2026-12-08): its
+			// colour, a model the session names none of, the effort and preset where the session has
+			// none set (the effort only while the model is the same), a start key where it has none.
+			if was != nil && was.Kind == store.RoleKindDecor {
+				refuse(w, http.StatusBadRequest, "bad_request", "over: target card is a decor card")
+				return
+			}
+			if was != nil && was.Agent != role.Agent {
+				refuse(w, http.StatusBadRequest, "bad_request", "over: a role keeps its agent ("+was.Agent+"), the session is "+role.Agent)
+				return
+			}
+			if was != nil {
+				role.Color = cmp.Or(role.Color, was.Color)
+				role.Folder = cmp.Or(role.Folder, was.Folder)
+				role.AgentName = cmp.Or(role.AgentName, was.AgentName)
+				if role.Model == "" {
+					role.Model = was.Model
+				}
+				if role.Effort == "" && role.Model == was.Model {
+					role.Effort = was.Effort
+				}
+				role.Preset = cmp.Or(role.Preset, was.Preset)
+				role.Attach = cmp.Or(role.Attach, was.Attach)
+			}
+			// The persona the card gets (keepCard, keepNodeCard): the session's, else, over a role,
+			// the role's. A label only with it: none given, the session's name (else its kind) where
+			// there is one, else none; a role's kept over it only so too.
+			if far != nil {
+				pers = far.persona
+			} else if card, err := s.ss.Card(r.Context(), id); err == nil {
+				pers = card.Persona
+			}
+			if strings.TrimSpace(pers) == "" && was != nil {
+				pers = s.st.Profile(store.RoleProfileKey(was.ID)).Persona
+			}
+			switch {
+			case strings.TrimSpace(pers) == "" && !named:
+				role.Name = ""
+			case role.Name == "" && far != nil:
+				role.Name = cmp.Or(roleName(far.name), string(role.Agent))
+			case role.Name == "":
+				role.Name = cmp.Or(roleName(s.ch.Name(id)), string(role.Agent))
+			}
 		}
 	} else if req.Over != "" {
 		refuse(w, http.StatusBadRequest, "bad_request", "over: with session alone")
@@ -410,6 +456,12 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		if pers, err = persona(req.Persona); err != nil {
 			s.error(w, r, err)
 			return
+		}
+		if role.Kind == store.RoleKindDecor {
+			if role.Name != "" || strings.TrimSpace(pers) != "" || role.Agent != "" || role.Model != "" || role.Effort != "" || role.Preset != "" || role.Attach != "" {
+				refuse(w, http.StatusBadRequest, "bad_request", errDecorFields)
+				return
+			}
 		}
 	}
 	if role.AgentName != "" && !deliver.ValidNick(role.AgentName) {
@@ -444,6 +496,9 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 	}
 	key := store.RoleProfileKey(role.ID)
 	if far != nil {
+		if role.Kind == store.RoleKindDecor {
+			far.persona = ""
+		}
 		if err := s.keepNodeCard(key, *far, was != nil); err != nil {
 			s.fault(w, r, err)
 			return
@@ -452,6 +507,16 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		if err := s.keepCard(r.Context(), id, key, was != nil); err != nil {
 			s.fault(w, r, err)
 			return
+		}
+		if role.Kind == store.RoleKindDecor {
+			prof := s.st.Profile(key)
+			if prof.Persona != "" || prof.Role != "" {
+				prof.Persona, prof.Role = "", ""
+				if err := s.st.SetProfile(key, prof); err != nil {
+					s.fault(w, r, err)
+					return
+				}
+			}
 		}
 	} else {
 		prof := store.Profile{Persona: pers}
@@ -611,6 +676,25 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := store.RoleProfileKey(role.ID)
+	wasDecor := role.Kind == store.RoleKindDecor
+	if p.Kind != nil {
+		k, ok := roleKind(*p.Kind)
+		if !ok {
+			refuse(w, http.StatusBadRequest, "bad_request", errKind)
+			return
+		}
+		role.Kind = k
+	}
+	if role.Kind == store.RoleKindDecor {
+		nonEmpty := func(s *string) bool { return s != nil && strings.TrimSpace(*s) != "" }
+		if (p.Agent != nil && *p.Agent != "") || nonEmpty(p.Name) || nonEmpty(p.Persona) || nonEmpty(p.Model) || nonEmpty(p.Effort) || nonEmpty(p.Preset) || nonEmpty(p.Attach) {
+			refuse(w, http.StatusBadRequest, "bad_request", errDecorFields)
+			return
+		}
+		if !wasDecor {
+			role.Name, role.Agent, role.Model, role.Effort, role.Preset, role.Attach = "", "", "", "", "", ""
+		}
+	}
 	if p.Agent != nil && string(*p.Agent) != role.Agent {
 		if _, ok := agents.Get(*p.Agent); !ok && *p.Agent != "" {
 			refuse(w, http.StatusBadRequest, "bad_request", "unknown agent")
@@ -680,7 +764,9 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 		role.Sort = *p.Sort
 	}
 	prof := s.st.Profile(key)
-	if p.Persona != nil {
+	if role.Kind == store.RoleKindDecor {
+		prof.Persona, prof.Role = "", ""
+	} else if p.Persona != nil {
 		v, err := persona(*p.Persona)
 		if err != nil {
 			s.error(w, r, err)
@@ -732,54 +818,84 @@ func (s *Server) roleDelete(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// asRole fills what req leaves unsaid from the role it names; the role, if it names one. A generic
-// card (no agent) takes req's agent, model, effort, preset and key alone (req.Agent required). Of a
-// bound card, its effort: req's, else the role's while the start keeps the role's model (another
-// model may have other levels), else the agent's own. Its start key (Attach): req's, else the
-// role's while the agent still has it (a plugin's keys come and go), given as the + panel gives one
-// (create's startPick: Claude's ultracode setting, a dsh pick kept for its launch, dropped there
-// where not for its preset). Its mode: req's or the agent's own (a role keeps none). A model,
-// effort, preset or key given as "-" (api.NoneOfRole): none of the role's, the agent's own (no key).
-func (s *Server) asRole(req *api.NewSession) (*store.Role, error) {
+// decorBy finds a decoration card ref names (by id or agentName).
+func (s *Server) decorBy(ref string) (store.Role, error) {
+	d, err := s.roleBy(ref)
+	if errors.Is(err, errNoRole) {
+		return store.Role{}, fmt.Errorf("%w: no such decor card %q", session.ErrBadRequest, ref)
+	}
+	if err != nil {
+		return store.Role{}, err
+	}
+	if d.Kind != store.RoleKindDecor {
+		return store.Role{}, fmt.Errorf("%w: %q is a role card, not a decor card", session.ErrBadRequest, ref)
+	}
+	return d, nil
+}
+
+// asRole fills what req leaves unsaid from the role and/or decor card it names: the role and the
+// decor card, if any. A generic role card (no agent) takes req's agent, model, effort, preset and
+// key alone (req.Agent required). A decor card overlays appearance only (agentName, color, avatar)
+// and may be paired with any role card or bare agent/model. For backwards compatibility, passing a
+// decor card in req.Role alone (when req.Decor is empty) treats it as a decor card on req.Agent.
+func (s *Server) asRole(req *api.NewSession) (*store.Role, *store.Role, error) {
 	none := map[*string]bool{}
 	for _, f := range []*string{&req.Model, &req.Effort, &req.Preset, &req.Attach} {
 		if *f == api.NoneOfRole {
 			*f, none[f] = "", true
 		}
 	}
-	if req.Role == "" {
-		return nil, nil
-	}
-	role, err := s.roleBy(req.Role)
-	if errors.Is(err, errNoRole) {
-		return nil, fmt.Errorf("%w: %w", session.ErrBadRequest, err)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if role.Agent == "" {
-		if req.Agent == "" {
-			return nil, fmt.Errorf("%w: role %s has no agent; give agent (and model)", session.ErrBadRequest, role.Name)
+	var role, decor *store.Role
+	if req.Role != "" {
+		r, err := s.roleBy(req.Role)
+		if errors.Is(err, errNoRole) {
+			return nil, nil, fmt.Errorf("%w: %w", session.ErrBadRequest, err)
 		}
-		return &role, nil
+		if err != nil {
+			return nil, nil, err
+		}
+		if r.Kind == store.RoleKindDecor {
+			if req.Decor != "" {
+				return nil, nil, fmt.Errorf("%w: %q is a decor card; pass it in decor alone", session.ErrBadRequest, req.Role)
+			}
+			if req.Agent == "" {
+				return nil, nil, fmt.Errorf("%w: decor card %s has no agent; give agent (and model)", session.ErrBadRequest, cmp.Or(r.AgentName, r.ID))
+			}
+			req.Role, req.Decor = "", r.ID
+			decor = &r
+		} else if r.Agent == "" {
+			if req.Agent == "" {
+				return nil, nil, fmt.Errorf("%w: role %s has no agent; give agent (and model)", session.ErrBadRequest, r.Name)
+			}
+			role = &r
+		} else {
+			if req.Agent != "" && string(req.Agent) != r.Agent {
+				return nil, nil, fmt.Errorf("%w: role %s is %s, not %s", session.ErrBadRequest, r.Name, r.Agent, req.Agent)
+			}
+			req.Agent = api.Agent(r.Agent)
+			if req.Effort == "" && !none[&req.Effort] && !none[&req.Model] && (req.Model == "" || req.Model == r.Model) {
+				req.Effort = r.Effort
+			}
+			if req.Model == "" && !none[&req.Model] {
+				req.Model = r.Model
+			}
+			if req.Preset == "" && !none[&req.Preset] {
+				req.Preset = r.Preset
+			}
+			if req.Attach == "" && !none[&req.Attach] && s.m.CheckPick(req.Agent, r.Attach) == nil {
+				req.Attach = r.Attach
+			}
+			role = &r
+		}
 	}
-	if req.Agent != "" && string(req.Agent) != role.Agent {
-		return nil, fmt.Errorf("%w: role %s is %s, not %s", session.ErrBadRequest, role.Name, role.Agent, req.Agent)
+	if req.Decor != "" && decor == nil {
+		d, err := s.decorBy(req.Decor)
+		if err != nil {
+			return nil, nil, err
+		}
+		decor = &d
 	}
-	req.Agent = api.Agent(role.Agent)
-	if req.Effort == "" && !none[&req.Effort] && !none[&req.Model] && (req.Model == "" || req.Model == role.Model) {
-		req.Effort = role.Effort
-	}
-	if req.Model == "" && !none[&req.Model] {
-		req.Model = role.Model
-	}
-	if req.Preset == "" && !none[&req.Preset] {
-		req.Preset = role.Preset
-	}
-	if req.Attach == "" && !none[&req.Attach] && s.m.CheckPick(req.Agent, role.Attach) == nil {
-		req.Attach = role.Attach
-	}
-	return &role, nil
+	return role, decor, nil
 }
 
 // userOf is the member (memberOf) that starts something c asks for: c, or for an agent's ir (via:
@@ -797,15 +913,23 @@ func (s *Server) userOf(c caller, via string) (string, bool) {
 }
 
 // carded gives session id, just made and not yet started, the card req asks for: its role's
-// card (copy; the role's label is not its name, its agentName is, docs/channels.md "角色"), then
-// what req itself gives. Its agent's first system prompt has it.
-func (s *Server) carded(c caller, id string, req api.NewSession, role *store.Role) error {
+// card (copy; the role's label is not its name, its agentName is, docs/channels.md "角色"), its
+// decor card's appearance overlay (agentName, color, avatar), then what req itself gives.
+func (s *Server) carded(c caller, id string, req api.NewSession, role, decor *store.Role) error {
 	key := store.ChannelProfileKey(id)
 	var preferred string
+	var roleColor, decorColor api.Color
 	if role != nil {
 		preferred = role.AgentName
-		req.Color = cmp.Or(req.Color, api.Color(role.Color))
+		roleColor = api.Color(role.Color)
 	}
+	if decor != nil {
+		if decor.AgentName != "" {
+			preferred = decor.AgentName
+		}
+		decorColor = api.Color(decor.Color)
+	}
+	req.Color = cmp.Or(req.Color, decorColor, roleColor)
 	if req.ForChannel && (s.ch.GiveName == nil || req.Nick != "" || preferred != "" || req.Color != "") {
 		if err := s.assignPoolNameAndColor(id, req, preferred); err != nil {
 			return err
@@ -828,6 +952,11 @@ func (s *Server) carded(c caller, id string, req api.NewSession, role *store.Rol
 			}
 		}
 	}
+	if decor != nil {
+		if err := s.st.CopyDecor(*decor, key); err != nil {
+			return err
+		}
+	}
 	if req.Persona == "" && req.Avatar == "" {
 		return nil
 	}
@@ -845,11 +974,12 @@ func (s *Server) carded(c caller, id string, req api.NewSession, role *store.Rol
 	return s.st.SetProfile(key, prof)
 }
 
-// cardCaller carries the template resolved by asRole through session creation.
+// cardCaller carries the template(s) resolved by asRole through session creation.
 type cardCaller struct{}
 type sessionCard struct {
 	caller caller
 	role   *store.Role
+	decor  *store.Role
 }
 
 const (

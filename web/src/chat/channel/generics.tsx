@@ -49,7 +49,7 @@ export function GenericChips({ generics, on, held, put }: { generics: readonly R
       >
         <RoleFace role={g} size={20} />
         <span data-generic-name="" dir="auto" className="max-w-32 truncate">
-          {own || label || t("role.generic")}
+          {own || label || (g.kind === "decor" ? t("role.decor") : t("role.generic"))}
         </span>
         {taken ? (
           <span data-generic-held="" className="max-w-24 truncate font-normal text-ink-3">

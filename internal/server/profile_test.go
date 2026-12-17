@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // A role can be saved before the Codex account that will run it has listed its models.
@@ -247,5 +248,106 @@ func TestRoleFolder(t *testing.T) {
 	l.want(200, "web", "PATCH", path+"/"+role.ID, api.RolePatch{Folder: new("")}, &out)
 	if out.Folder != "" || out.AgentName != "Kasumi" {
 		t.Fatalf("out of its folder: %+v", out)
+	}
+}
+
+// Decor cards keep appearance only (agentName, color, avatar, folder), can be stacked orthogonally
+// onto any role card or bare model at start without overwriting the role's label, persona or
+// runtime config, and cannot be applied via PATCH /v1/internal/self role=.
+func TestDecorCardsAndOverlay(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	const path = "/v1/internal/roles"
+
+	// Validation: decor cards reject role-only fields.
+	l.want(400, "web", "POST", path, api.NewRole{Role: api.Role{Kind: "bogus"}}, nil)
+	l.want(400, "web", "POST", path, api.NewRole{Role: api.Role{Kind: api.RoleKindDecor, Agent: api.AgentClaude}}, nil)
+	l.want(400, "web", "POST", path, api.NewRole{Role: api.Role{Kind: api.RoleKindDecor, Persona: "hi"}}, nil)
+	l.want(400, "web", "POST", path, api.NewRole{Role: api.Role{Kind: api.RoleKindDecor, Name: "Boss", Persona: "hi"}}, nil)
+
+	// Create a role card (with its own default color, avatar, label, persona, agent/model).
+	var role api.Role
+	l.want(200, "web", "POST", path, api.NewRole{Role: api.Role{
+		Name:    "Supervisor",
+		Persona: "review everything carefully",
+		Agent:   api.AgentClaude,
+		Color:   api.ColorGreen,
+		Avatar:  "🍰",
+	}}, &role)
+	if role.Kind != "" {
+		t.Fatalf("expected role kind empty, got %q", role.Kind)
+	}
+
+	// Create a decor card (appearance only).
+	var decor api.Role
+	l.want(200, "web", "POST", path, api.NewRole{Role: api.Role{
+		Kind:      api.RoleKindDecor,
+		AgentName: "Haruka",
+		Color:     "#e22b30",
+		Avatar:    "🎀",
+		Folder:    "765PRO",
+	}}, &decor)
+	if decor.Kind != api.RoleKindDecor || decor.AgentName != "Haruka" || decor.Color != "#e22b30" || decor.Folder != "765PRO" {
+		t.Fatalf("decor created: %+v", decor)
+	}
+	// Patching decor with agent/persona refused.
+	l.want(400, "web", "PATCH", path+"/"+decor.ID, api.RolePatch{Agent: new(api.AgentClaude)}, nil)
+	l.want(400, "web", "PATCH", path+"/"+decor.ID, api.RolePatch{Persona: new("nope")}, nil)
+
+	// Start a channel member with BOTH role + decor: role gives label/persona/agent, decor overrides appearance.
+	ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{
+		Role:  role.ID,
+		Decor: decor.ID,
+	}, nil)
+	ids := l.memberIDs(ch)
+	if len(ids) != 1 {
+		t.Fatalf("expected 1 agent, got %+v", ids)
+	}
+	sid := ids[0]
+	var card api.MemberCard
+	l.want(200, "web", "GET", "/v1/internal/members/"+sid, nil, &card)
+	if card.Name != "Haruka" {
+		t.Fatalf("expected decor name Haruka, got %q", card.Name)
+	}
+	if card.Color != "#e22b30" {
+		t.Fatalf("expected decor color #e22b30, got %q", card.Color)
+	}
+	if card.Role != "Supervisor" || card.Persona != "review everything carefully" {
+		t.Fatalf("expected role label+persona preserved under decor, got role=%q persona=%q", card.Role, card.Persona)
+	}
+	if got := l.s.st.Profile(store.ChannelProfileKey(sid)).Avatar; got != "🎀" || card.Avatar == "" {
+		t.Fatalf("expected decor avatar 🎀, got profile=%q url=%q", got, card.Avatar)
+	}
+
+	// Decor card cannot be passed as PATCH member role=.
+	l.want(400, "web", "PATCH", "/v1/internal/members/"+sid, map[string]any{"role": decor.ID}, nil)
+
+	// Start a bare agent with a second decor card: appearance applied AND recent kind use still recorded.
+	var decor2 api.Role
+	l.want(200, "web", "POST", path, api.NewRole{Role: api.Role{
+		Kind:      api.RoleKindDecor,
+		AgentName: "Chihaya",
+		Color:     "#2743d2",
+		Avatar:    "🎵",
+	}}, &decor2)
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{
+		Agent: api.AgentClaude,
+		Decor: decor2.ID,
+	}, nil)
+	var recent []api.KindUse
+	l.want(200, "web", "GET", "/v1/internal/roles?used=recent", nil, &recent)
+	if len(recent) == 0 || recent[0].Agent != api.AgentClaude {
+		t.Fatalf("expected bare agent + decor to record recent kind use, got %+v", recent)
+	}
+	if recent[0].Avatar == "🎵" {
+		t.Fatalf("expected decor avatar not to bleed into recent kind use: %+v", recent[0])
+	}
+
+	// Saving a session as a decor card keeps appearance only (no agent, label or persona).
+	var savedDecor api.Role
+	l.want(200, "web", "POST", path, api.NewRole{Session: sid, Role: api.Role{Kind: api.RoleKindDecor}}, &savedDecor)
+	if savedDecor.Kind != api.RoleKindDecor || savedDecor.Agent != "" || savedDecor.Name != "" || savedDecor.Persona != "" || savedDecor.Color != "#e22b30" {
+		t.Fatalf("saved decor from session: %+v", savedDecor)
 	}
 }

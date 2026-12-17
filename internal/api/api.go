@@ -657,8 +657,11 @@ type NewSession struct {
 	// Role: start it as this role (its id or name): the role's agent, model, effort (while its
 	// model is kept), preset, key (Attach) and card, where the fields above say nothing; one of
 	// those given as NoneOfRole ("-"): none of the role's, the agent's own. Its mode: Mode or the
-	// agent's own. Nick, Color, Persona, Avatar: its card (ProfilePatch), over the role's.
+	// agent's own. Decor: overlay this decoration card's appearance (agentName, color, avatar) over
+	// the role's without altering its label, persona or runtime settings. Nick, Color, Persona,
+	// Avatar: explicit overrides over both.
 	Role    string `json:"role,omitempty"`
+	Decor   string `json:"decor,omitempty"`
 	Nick    string `json:"nick,omitempty"`
 	Color   Color  `json:"color,omitempty"`
 	Persona string `json:"persona,omitempty"`

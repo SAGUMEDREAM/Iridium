@@ -371,7 +371,7 @@ test("folders: at the root the folders first, then the cards in none; a folder i
   // A filter applies inside.
   press([...host.querySelectorAll("button")].find((b) => b.textContent === "Codex")!);
   expect(cells()).toEqual(["+"]);
-  press([...host.querySelectorAll("button")].find((b) => b.textContent === t("role.filterAll"))!);
+  press([...host.querySelectorAll("button")].find((b) => b.textContent === t("role.roles"))!);
   // Up one, then to the root by the path.
   press(host.querySelector("[data-folder-up]")!);
   expect(cells()).toEqual(["f:BanG Dream/Poppin'Party", "b2", "+"]);
@@ -439,4 +439,39 @@ test("a card's folder: typed (two levels at most) or chosen, saved", async () =>
   expect(input.getAttribute("aria-invalid")).toBe("false");
   await act(async () => input.blur());
   expect(patched).toHaveBeenCalledWith("r1", { folder: "Afterglow/Ran" });
+});
+
+test("decor cards live under 装饰卡 alone and omit agent/model/behaviour in maker and editor", async () => {
+  choices();
+  queryClient.setQueryData(["roles", 0], [
+    ...roles,
+    { id: "d1", kind: "decor", name: "", agent: "", agentName: "Haruka", color: "#e22b30", folder: "765PRO" },
+  ] as Role[]);
+  const made = vi.spyOn(api, "newRole").mockImplementation(async (r) => ({ ...r, id: "d2" }) as Role);
+  const host = draw(<RoleBoard />);
+  const cards = () => [...host.querySelectorAll(".role-card > button")].map((b) => b.getAttribute("aria-label"));
+  // Default 角色卡 view excludes decor cards.
+  expect(cards()).toEqual(["Claude · Tester", "Claude · Reviewer", "Codex · Planner"]);
+  // Switch to 装饰卡 tab: shows decor folder & card, hides role cards.
+  press([...host.querySelectorAll("button[aria-pressed]")].find((b) => b.textContent === t("role.decors"))!);
+  expect(host.querySelector('[data-folder-tile="765PRO"]')).not.toBeNull();
+  press(host.querySelector('[data-folder-tile="765PRO"]')!);
+  expect(cards()).toEqual(["Haruka"]);
+  // Open editor for decor card: no agent picker, no behaviour section.
+  press(host.querySelector('.role-card > button[aria-label="Haruka"]')!);
+  expect(host.querySelector(`button[aria-label="${t("role.agent")}"]`)).toBeNull();
+  expect(host.querySelector("[data-role-behaviour]")).toBeNull();
+  // Create a new decor card from the + button.
+  act(() => showRole(""));
+  press([...host.querySelectorAll("button")].find((b) => b.textContent === t("role.decorNew"))!);
+  expect(roleShown()).toBe("new:decor");
+  expect(host.querySelector(`button[aria-label="${t("role.agent")}"]`)).toBeNull();
+  expect(host.querySelector("[data-role-behaviour]")).toBeNull();
+  const reserved = host.querySelector<HTMLInputElement>(`input[aria-label="${t("role.agentName")}"]`)!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(reserved, "Chihaya");
+    reserved.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === t("role.create"))!.click());
+  expect(made).toHaveBeenCalledWith(expect.objectContaining({ kind: "decor", agentName: "Chihaya", agent: "", name: "" }));
 });

@@ -110,9 +110,11 @@ type NewMember struct {
 	Login string `json:"-"`
 	// FromArchive marks an old nickname, never a choice by the caller.
 	FromArchive bool `json:"-"`
-	// Role: start it as this role (its id or name), as NewSession.Role. Persona, Avatar: its card
+	// Role: start it as this role (its id or name), as NewSession.Role. Decor: overlay this
+	// decoration card's appearance (agentName, color, avatar). Persona, Avatar: its card
 	// (ProfilePatch).
 	Role    string `json:"role,omitempty"`
+	Decor   string `json:"decor,omitempty"`
 	Persona string `json:"persona,omitempty"`
 	Avatar  string `json:"avatar,omitempty"`
 	// Text: its first words, said in the channel by the one inviting it as "@nick text" once it

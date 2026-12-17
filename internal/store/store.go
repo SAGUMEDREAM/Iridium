@@ -724,6 +724,20 @@ var schema = []string{
 	`CREATE TABLE IF NOT EXISTS hidden_groups (member TEXT NOT NULL, guild TEXT NOT NULL, PRIMARY KEY (member, guild));`,
 	// 102: a group in another, one level (kumo #428, #477): 0 at the top.
 	`ALTER TABLE workspaces ADD COLUMN parent INTEGER NOT NULL DEFAULT 0;`,
+	// 103: split role cards from decor cards (kumo, 2026-12-17): cards keeping only appearance
+	// (agentName, color and/or avatar, with no agent, label or persona) upgrade to kind='decor';
+	// the rest stay role cards (kind='').
+	`ALTER TABLE roles ADD COLUMN kind TEXT NOT NULL DEFAULT '';
+    UPDATE roles SET kind = 'decor'
+    WHERE agent = '' AND name = ''
+      AND NOT EXISTS (
+          SELECT 1 FROM profiles p WHERE p.key = 'r:' || roles.id AND TRIM(p.persona) <> ''
+      )
+      AND (
+          agent_name <> '' OR color <> ''
+          OR EXISTS (SELECT 1 FROM profiles p WHERE p.key = 'r:' || roles.id AND p.avatar <> '')
+          OR EXISTS (SELECT 1 FROM avatars a WHERE a.key = 'r:' || roles.id)
+      );`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

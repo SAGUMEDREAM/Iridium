@@ -19,6 +19,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // The sessions another Iridium runs that are members of channels here (docs/link.md "会话接口"):
@@ -336,9 +337,33 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 	if err := s.linkMember(req); err != nil {
 		return "", err
 	}
+	// Resolve any local decor card onto the remote launch request so local decoration cards work
+	// seamlessly across linked nodes without needing the remote peer to know our local decor ID.
+	hadDecor := start.Decor != ""
+	if start.Decor != "" {
+		d, err := s.decorBy(start.Decor)
+		if err != nil {
+			return "", err
+		}
+		start.Decor = ""
+		if start.Nick == "" && d.AgentName != "" {
+			start.Nick = d.AgentName
+		}
+		if start.Color == "" && d.Color != "" {
+			start.Color = api.Color(d.Color)
+		}
+		if start.Avatar == "" {
+			dkey := store.RoleProfileKey(d.ID)
+			if img, _, ok, err := s.st.Avatar(dkey); err == nil && ok && len(img) > 0 {
+				start.Avatar = "data:" + http.DetectContentType(img) + ";base64," + base64.StdEncoding.EncodeToString(img)
+			} else if glyph := s.st.Profile(dkey).Avatar; glyph != "" {
+				start.Avatar = glyph
+			}
+		}
+	}
 	// Its face made here, as c gives it (a file here read here, in dir), as PatchAgent's is: an
 	// image goes as a data: URL.
-	if start.Avatar != "" {
+	if start.Avatar != "" && !strings.HasPrefix(start.Avatar, "data:") {
 		a, err := s.faceMade(c, start.Avatar, dir)
 		if err != nil {
 			return "", err
@@ -380,8 +405,10 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 			}
 		} else {
 			var avatar string
-			if st, ok := s.far.FarLast(id); ok && st != nil {
-				avatar = sessionFaceURL(st)
+			if !hadDecor {
+				if st, ok := s.far.FarLast(id); ok && st != nil {
+					avatar = sessionFaceURL(st)
+				}
 			}
 			if s.noteKindUse(who, api.KindUse{
 				Node:   req.App,

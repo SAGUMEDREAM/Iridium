@@ -9,14 +9,14 @@ import { toast } from "../../toast";
 import { cn, PHONE, PopSurface, useMedia } from "../../ui";
 import type { Card } from "./hand";
 import { validNick } from "./lib";
-import { repick } from "./picks";
+import { repick, setFocusPick, useFocusPick } from "./picks";
 
-function PickChip({ channel, card, hue }: { channel: string; card: Card; hue: number }) {
+function PickChip({ channel, card, hue, focused }: { channel: string; card: Card; hue: number; focused: boolean }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [colorOpen, setColorOpen] = useState(false);
   const nick = card.body.nick ?? "";
-  const color = card.body.color || card.role?.color;
+  const color = card.body.color || card.decor?.color || card.role?.color;
   const tint = cardTint(hue, color);
 
   const startEdit = () => {
@@ -45,7 +45,7 @@ function PickChip({ channel, card, hue }: { channel: string; card: Card; hue: nu
     repick(channel, { ...card, body: nextBody });
   };
 
-  const active = editing || colorOpen;
+  const active = editing || colorOpen || focused;
   return (
     <div
       data-hand-chip={card.key}
@@ -70,7 +70,14 @@ function PickChip({ channel, card, hue }: { channel: string; card: Card; hue: nu
           <ColorDots value={color} onChange={setColor} />
         </PopSurface>
       </Popover.Root>
-      <span className="max-w-24 truncate text-ink-2">{card.name}</span>
+      <button
+        type="button"
+        data-hand-chip-focus=""
+        onClick={() => setFocusPick(channel, card.key)}
+        className="max-w-24 cursor-pointer truncate text-left text-ink-2 outline-none hover:text-ink"
+      >
+        {card.name}
+      </button>
       <span aria-hidden className="text-[11px] text-ink-2">
         →
       </span>
@@ -114,7 +121,8 @@ function PickChip({ channel, card, hue }: { channel: string; card: Card; hue: nu
 /** On phones, keep the composer in place as more cards are picked. */
 export function HandPickChips({ channel, cards }: { channel: string; cards: readonly Card[] }) {
   const phone = useMedia(PHONE);
-  const hues = useHueNumbers(cards.map((c) => [c.key, c.avatar, BRAND[c.agent]]), CARD_GAP);
+  const focusedKey = useFocusPick(channel);
+  const hues = useHueNumbers(cards.map((c) => [c.key, c.decor?.avatar || c.avatar, BRAND[c.agent]]), CARD_GAP);
   if (!cards.length) return null;
   return (
     <div
@@ -122,7 +130,7 @@ export function HandPickChips({ channel, cards }: { channel: string; cards: read
       className={cn("flex min-w-0 items-center gap-1.5 px-2", phone ? "no-bar -mt-1 mb-0.5 touch-pan-x overflow-x-auto overscroll-x-contain py-1" : "mb-1.5 flex-wrap")}
     >
       {cards.map((c) => (
-        <PickChip key={c.key} channel={channel} card={c} hue={hues.get(c.key) ?? 250} />
+        <PickChip key={c.key} channel={channel} card={c} hue={hues.get(c.key) ?? 250} focused={cards.length > 1 && focusedKey === c.key} />
       ))}
     </div>
   );

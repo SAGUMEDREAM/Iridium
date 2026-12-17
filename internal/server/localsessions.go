@@ -321,6 +321,9 @@ func (l localSessions) PatchAgent(ctx context.Context, id string, p sessions.Age
 		if err != nil {
 			return err
 		}
+		if r.Kind == store.RoleKindDecor {
+			return fmt.Errorf("%w: %q is a decor card, not a role card", session.ErrBadRequest, *p.Role)
+		}
 		roleName, rolePersona = r.Name, s.st.Profile(store.RoleProfileKey(r.ID)).Persona
 	}
 	if p.Name != nil && *p.Name != s.ch.Name(id) {

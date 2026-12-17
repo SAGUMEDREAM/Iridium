@@ -725,9 +725,12 @@ export interface NewSession {
    * Role: start it as this role (its id or name): the role's agent, model, effort (while its
    * model is kept), preset, key (Attach) and card, where the fields above say nothing; one of
    * those given as NoneOfRole ("-"): none of the role's, the agent's own. Its mode: Mode or the
-   * agent's own. Nick, Color, Persona, Avatar: its card (ProfilePatch), over the role's.
+   * agent's own. Decor: overlay this decoration card's appearance (agentName, color, avatar) over
+   * the role's without altering its label, persona or runtime settings. Nick, Color, Persona,
+   * Avatar: explicit overrides over both.
    */
   role?: string;
+  decor?: string;
   nick?: string;
   color?: Color;
   persona?: string;
@@ -2185,10 +2188,12 @@ export interface NewMember {
   color?: Color;
   on?: Trigger[];
   /**
-   * Role: start it as this role (its id or name), as NewSession.Role. Persona, Avatar: its card
+   * Role: start it as this role (its id or name), as NewSession.Role. Decor: overlay this
+   * decoration card's appearance (agentName, color, avatar). Persona, Avatar: its card
    * (ProfilePatch).
    */
   role?: string;
+  decor?: string;
   persona?: string;
   avatar?: string;
   /**
@@ -3472,22 +3477,24 @@ export interface MemberCard extends Profile {
   access?: MemberAccess;
 }
 /**
- * Role is a card kept to start sessions from (docs/channels.md "角色"): its name (a label, never
- * its sessions': one line, at most 32 characters, may be empty; cards may share one), what it runs (Agent, its default Model, Effort and dsh's
- * Preset; Agent "": a generic card, none of these, for an agent picked at the start), its card (Persona, Avatar as
- * Profile's; no intro: what it does each of its sessions writes, otae, 2026-11-23). ModelName: the
- * model as shown. Effort: the thinking effort its sessions start at unless the start picks one
- * ("": the agent's own; kumo, 2026-12-08: a role is a quick preset, its effort with it). No mode.
- * Attach: the key its sessions start with pressed, as NewSession.Attach (one button's id of the
- * agent's AgentChoices.attached: Claude's "claude.ultracode", a dsh plugin's; "": none).
- * AgentName: the name its agents go by, reserved for them (no draw gives it; one card alone keeps
- * it); "": drawn from the pool. Color: its card's tag. Folder: where the roles page keeps it, ""
- * none, else "a" or "a/b" (two levels at most; each segment one line, at most 32 characters,
- * trimmed, not empty). Used: when the caller
- * last started a session as it (ms; its own, kumo, 2026-12-07), 0 never.
+ * RoleKind distinguishes a role card (behaviour + optional runtime preset + optional default
+ * appearance) from a decoration card (appearance only: agentName, color, avatar, folder).
+ */
+export const RoleKindRole = "role";
+export const RoleKindDecor = "decor";
+export type RoleKind = typeof RoleKindRole | typeof RoleKindDecor;
+/**
+ * Role is a card kept to start sessions from (docs/channels.md "角色"): Kind ""/"role" is a role
+ * card, Kind "decor" is a decoration card (appearance only, overlayable onto any model or role
+ * card at start). On a role card, Name is its label (职位: one line, at most 32 characters, may be
+ * empty; cards may share one), Agent/Model/Effort/Preset/Attach its optional runtime preset
+ * (Agent "": generic role card), Persona its behaviour prompt, and AgentName/Color/Avatar its
+ * optional default appearance. On a decor card, only AgentName, Color, Avatar and Folder are kept.
+ * Used: when the caller last started a session as it (ms; its own, kumo, 2026-12-07), 0 never.
  */
 export interface Role {
   id: string;
+  kind?: RoleKind;
   name: string;
   agentName?: string;
   agent: Agent;
@@ -3529,9 +3536,10 @@ export interface NewRole extends Role {
   over?: string;
 }
 /**
- * RolePatch changes a role; a nil field stays. Avatar as ProfilePatch's.
+ * RolePatch changes a role or decor card; a nil field stays. Avatar as ProfilePatch's.
  */
 export interface RolePatch {
+  kind?: RoleKind;
   agent?: Agent;
   name?: string;
   agentName?: string;

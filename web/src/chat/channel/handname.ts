@@ -64,3 +64,21 @@ export const seeded = <T,>(list: readonly T[], key: (x: T) => string, seed: numb
 
 /** One of list at random, none where it is empty. */
 export const anyOf = <T,>(list: readonly T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
+
+/** Random draw of decor cards for the right half of the split hand: currently applied decor first
+ *  (if any), then available (unheld) decors in seeded random order up to count, plus whether more
+ *  decors exist for shuffling. */
+export function drawDecorCards(
+  decors: readonly Role[],
+  isHeld: (d: Role) => boolean,
+  currentId: string | undefined,
+  count: number,
+  seed: number,
+): { items: Role[]; more: boolean } {
+  const current = currentId ? decors.find((d) => d.id === currentId) : undefined;
+  const available = decors.filter((d) => d.id !== current?.id && !isHeld(d));
+  const ordered = seeded(available, (d) => d.id, seed);
+  const head = current ? [current] : [];
+  const items = [...head, ...ordered].slice(0, count);
+  return { items, more: head.length + ordered.length > items.length };
+}

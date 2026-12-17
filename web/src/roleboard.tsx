@@ -5,7 +5,7 @@
 // permission checks.
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, Pencil, Trash2, UsersRound } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, Pencil, Sparkles, Trash2, UsersRound } from "lucide-react";
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "./api/client";
 import { useQuery } from "./api/query";
@@ -24,7 +24,7 @@ import { useMoves } from "./motion";
 import { LIFT, LIFT_KEY, LIFT_UNDER, Line, NewCard, Page, PAPER, DeckHeading, usePortrait } from "./roledeck";
 import { allFolders, cardsIn, folderName, normFolder, parentOf, subfolders, within } from "./rolefolders";
 import { HostPersonas, PersonaEditor } from "./persona";
-import { effortName, KindLine, roleCalled, roleListsFor, RoleFace, roleTitle, useRoles } from "./roles";
+import { effortName, isDecor, isRoleCard, KindLine, roleCalled, roleListsFor, RoleFace, roleTitle, useRoles } from "./roles";
 import { showRole, useRoleShown } from "./rolesopen";
 import { SureFoot, Unfold } from "./rows";
 import { errText, toast } from "./toast";
@@ -37,7 +37,9 @@ const refused = (e: unknown) =>
   e instanceof ApiError && e.status === 409 ? t("channel.nickTaken") : e instanceof ApiError && e.status === 400 && /^name:/.test(e.message) ? t("role.labelBad") : errText(e);
 /** A reserved name another card has reserved (409 agent_name_taken): said under its field. */
 const reservedElsewhere = (e: unknown) => e instanceof ApiError && e.status === 409 && (e.body as { code?: string } | undefined)?.code === "agent_name_taken";
-/** The filter of the generic cards (no agent). */
+/** The filter of the decor cards (appearance only). */
+const DECOR = "decor";
+/** The filter of the generic role cards (no agent). */
 const GENERIC = "-";
 /** A generic card's agent: none. */
 const NO_AGENT = "" as Agent;
@@ -87,10 +89,11 @@ export function RoleBoard({
   const roles = useRoles(node);
   const infos = useQuery(agentsQ).data ?? [];
   const role = roles.find((r) => r.id === at);
-  // "new:" a generic card's, "new:<kind>" a bound one's.
-  const fresh = !readOnly && at.startsWith("new:") ? (at.slice(4) as Agent) : null;
+  // "new:decor" a decor card's, "new:" a generic role card's, "new:<kind>" a bound role card's.
+  const freshDecor = !readOnly && at === "new:decor";
+  const fresh = !readOnly && !freshDecor && at.startsWith("new:") ? (at.slice(4) as Agent) : null;
   // A role gone meanwhile (deleted here or elsewhere): the cards.
-  const view = role ? role.id : fresh !== null ? at : "";
+  const view = role ? role.id : freshDecor || fresh !== null ? at : "";
   // Back to the cards: from the right as it came; to a card: in from the right.
   // None as it opens: the window unfolding is its coming.
   const [was, setWas] = useState(view);
@@ -99,8 +102,10 @@ export function RoleBoard({
     setDir(view === "" ? "back" : "fwd");
     setWas(view);
   }
+  const roleCards = roles.filter(isRoleCard);
+  const decorCards = roles.filter(isDecor);
   const kinds = AGENTS.filter((k) =>
-    node ? offeredAgents?.includes(k) || roles.some((r) => r.agent === k) : infos.some((a) => a.agent === k && !a.missing) || roles.some((r) => r.agent === k),
+    node ? offeredAgents?.includes(k) || roleCards.some((r) => r.agent === k) : infos.some((a) => a.agent === k && !a.missing) || roleCards.some((r) => r.agent === k),
   );
   const creatable = node ? (offeredAgents ?? kinds) : kinds.filter((k) => infos.some((a) => a.agent === k && !a.missing));
   // Each its face's colour, a mark's its agent's, only nudged apart from one alike (the hand's).
@@ -109,11 +114,12 @@ export function RoleBoard({
     CARD_GAP,
   );
   const hueOf = (key: string) => hues.get(key) ?? 250;
-  const visible = kind === GENERIC ? roles.filter((r) => !r.agent) : kind ? roles.filter((r) => r.agent === kind) : roles;
-  // A new card: of the kind filtered, a generic one under 通用 (or where no kind is here).
+  const visible =
+    kind === DECOR ? decorCards : kind === GENERIC ? roleCards.filter((r) => !r.agent) : kind ? roleCards.filter((r) => r.agent === kind) : roleCards;
+  // A new card: a decor card under 装饰卡, a generic role card under 通用, else of the kind filtered.
   const first = kind === GENERIC ? NO_AGENT : (creatable.find((k) => k === kind) ?? creatable[0] ?? NO_AGENT);
   const open = (id: string) => (flat?.onOpen(), showRole(id));
-  const make = readOnly || (flat && !flat.create) ? undefined : () => open("new:" + first);
+  const make = readOnly || (flat && !flat.create) ? undefined : () => open(kind === DECOR ? "new:decor" : "new:" + first);
   const kindName = (k: Agent) => (!node && infos.find((a) => a.agent === k)?.name) || agentName(k);
   // The folder's subfolders (of the cards filtered), then its own cards.
   const folders = subfolders(visible, folder);
@@ -133,9 +139,11 @@ export function RoleBoard({
   return (
     <div key={`${node ?? ""}:${view}`} data-dir={dir === "back" ? "back" : undefined} className={cn("flex min-h-0 flex-1 flex-col", dir && "g-slide")}>
       {role ? (
-        <Editor role={role} hue={hueOf(`role:${role.id}`)} node={node} readOnly={readOnly} kinds={kinds} kindName={kindName} folders={allFolders(roles)} />
+        <Editor role={role} hue={hueOf(`role:${role.id}`)} node={node} readOnly={readOnly} kinds={kinds} kindName={kindName} folders={allFolders(isDecor(role) ? decorCards : roleCards)} />
+      ) : freshDecor ? (
+        <Maker decor first={NO_AGENT} kinds={creatable} kindName={kindName} node={node} folder={folder} folders={allFolders(decorCards)} />
       ) : fresh !== null ? (
-        <Maker first={fresh} kinds={creatable} kindName={kindName} node={node} folder={folder} folders={allFolders(roles)} />
+        <Maker first={fresh} kinds={creatable} kindName={kindName} node={node} folder={folder} folders={allFolders(roleCards)} />
       ) : (
         <>
           {flat ? null : header ? header(roles.length) : <h2 className="m-0 shrink-0 px-4 pt-4 text-xl font-semibold @[520px]:px-6">{t("role.title")}</h2>}
@@ -146,13 +154,15 @@ export function RoleBoard({
               count={visible.length}
               value={kind}
               onChange={(v) => {
-                // Another filter: its cards from the top.
+                // Another filter: its cards from the top; crossing between roles and decors resets folder.
                 roleScroll.current = 0;
                 if (decks.current) decks.current.scrollTop = 0;
+                if ((v === DECOR) !== (kind === DECOR)) setFolder("");
                 setKind(v);
               }}
               filters={[
-                { key: "", label: t("role.filterAll") },
+                { key: "", label: t("role.roles") },
+                { key: DECOR, label: t("role.decors"), icon: <Sparkles size={13} /> },
                 { key: GENERIC, label: t("role.generic"), icon: <UsersRound size={13} /> },
                 ...kinds.map((k) => ({ key: k, label: kindName(k), icon: <Logo agent={k} size={13} /> })),
               ]}
@@ -189,7 +199,7 @@ export function RoleBoard({
                 ))}
                 {(!flat || flat.create) && (
                   <div data-flip="+" className="shrink-0">
-                    <NewCard small={little} label={readOnly ? t("role.locked") : t("role.new")} onClick={make} />
+                    <NewCard small={little} label={readOnly ? t("role.locked") : kind === DECOR ? t("role.decorNew") : t("role.new")} onClick={make} />
                   </div>
                 )}
               </div>
@@ -366,6 +376,7 @@ function RoleCard({
   little,
   face,
   setEffort,
+  decor,
 }: {
   /** Its reserved name and label. */
   role: { agentName?: string; name: string };
@@ -378,12 +389,19 @@ function RoleCard({
   little?: boolean;
   face?: { label: string; run: () => void };
   setEffort?: (level: string) => void;
+  decor?: boolean;
 }) {
   const disc = cn(
     "role-face relative mb-auto grid shrink-0 place-items-center overflow-hidden rounded-face bg-paper text-ink shadow-[0_0_0_0.5px_var(--edge)]",
     big ? "size-20" : little ? "size-10" : "size-14",
   );
-  const pic = avatar ? <img src={avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={agent} size={big ? 42 : little ? 22 : 30} />;
+  const pic = avatar ? (
+    <img src={avatar} alt="" draggable={false} className="size-full object-cover" />
+  ) : decor ? (
+    <Sparkles size={big ? 34 : little ? 18 : 24} className="text-ink-3" />
+  ) : (
+    <Logo agent={agent} size={big ? 42 : little ? 22 : 30} />
+  );
   const small = big ? "text-[13px] leading-5" : little ? "text-[11px] leading-4" : "text-[11.5px] leading-4";
   return (
     <>
@@ -412,12 +430,19 @@ function RoleCard({
         dir="auto"
         className={cn("relative block shrink-0 truncate font-semibold", big ? "text-[20px] leading-7" : little ? "text-[13.5px] leading-5" : "text-[15px] leading-5")}
       >
-        {roleTitle({ agentName: role.agentName, agent }, kindLabel)}
+        {roleTitle({ agentName: role.agentName, agent, kind: decor ? "decor" : undefined }, kindLabel)}
       </span>
-      <KindLine agent={agent} kind={kindLabel(agent)} label={role.name.trim()} titled={!!role.agentName?.trim()} logo={big ? 13 : 11} className={cn("mt-0.5 text-ink-3", small)} />
-      {/* A generic card's lines kept, empty: every card as tall. */}
-      <CardRunsLine text={runs.model} more={runs.mode} className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")} />
-      {agent ? (
+      {decor ? (
+        <small data-card-kind="" className={cn("relative mt-0.5 flex min-w-0 items-center gap-1 text-ink-3", small)}>
+          <Sparkles size={big ? 13 : 11} className="shrink-0" aria-hidden />
+          <span className="truncate">{t("role.decor")}</span>
+        </small>
+      ) : (
+        <KindLine agent={agent} kind={kindLabel(agent)} label={role.name.trim()} titled={!!role.agentName?.trim()} logo={big ? 13 : 11} className={cn("mt-0.5 text-ink-3", small)} />
+      )}
+      {/* A generic/decor card's lines kept, empty: every card as tall. */}
+      <CardRunsLine text={decor ? "" : runs.model} more={decor ? "" : runs.mode} className={cn("text-ink-3", small, big ? "min-h-5" : "min-h-4")} />
+      {!decor && agent ? (
         <CardEffortLine
           level={runs.level}
           levels={runs.levels}
@@ -465,9 +490,10 @@ function RoleCardKey({ role, hue, small, node, readOnly }: { role: Role; hue: nu
     }
   };
   const open = useContext(OpenRole);
+  const decor = isDecor(role);
   const menuItems: MenuItem[] = [
-    { icon: <Pencil size={15} />, label: t("hand.edit"), run: () => open(role.id) },
-    { icon: <Trash2 size={15} />, label: t("role.delete"), sure: t("role.deleteSure"), run: () => void remove() },
+    { icon: <Pencil size={15} />, label: decor ? t("hand.editDecor") : t("hand.edit"), run: () => open(role.id) },
+    { icon: <Trash2 size={15} />, label: decor ? t("role.decorDelete") : t("role.delete"), sure: t("role.deleteSure"), run: () => void remove() },
   ];
   const lp = useLongPress(setMenuAt, { suppressTouchClick: true });
   return (
@@ -494,7 +520,8 @@ function RoleCardKey({ role, hue, small, node, readOnly }: { role: Role; hue: nu
           runs={runs}
           intro={introOf(role.persona)}
           little={small}
-          setEffort={readOnly ? undefined : (l) => void setEffort(l)}
+          decor={decor}
+          setEffort={readOnly || decor ? undefined : (l) => void setEffort(l)}
         />
       </div>
       {!readOnly && (
@@ -512,9 +539,9 @@ function RoleCardKey({ role, hue, small, node, readOnly }: { role: Role; hue: nu
 
 /** A phone's head of the page: the face on a square of the card's colour (face: a key that
  *  changes it), and beside it the name (a title, typed in place) over its agent. */
-function Head({ tint, agent, avatar, face, children }: { tint: string; agent: Agent; avatar?: string; face?: { label: string; run: () => void }; children: ReactNode }) {
+function Head({ tint, agent, avatar, face, decor, children }: { tint: string; agent: Agent; avatar?: string; face?: { label: string; run: () => void }; decor?: boolean; children: ReactNode }) {
   const disc = "grid size-13 place-items-center overflow-hidden rounded-face bg-paper shadow-[0_0_0_0.5px_var(--edge)]";
-  const pic = avatar ? <img src={avatar} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={agent} size={26} />;
+  const pic = avatar ? <img src={avatar} alt="" draggable={false} className="size-full object-cover" /> : decor ? <Sparkles size={22} className="text-ink-3" /> : <Logo agent={agent} size={26} />;
   return (
     <div className="flex items-center gap-4 pb-3">
       <span
@@ -536,13 +563,20 @@ function Head({ tint, agent, avatar, face, children }: { tint: string; agent: Ag
 
 /** A phone's head's words: the card's title (its reserved name, else its kind's), its label and
  *  kind under it (KindLine). */
-function HeadTitle({ role, agent }: { role: { agentName?: string; name: string }; agent: Agent }) {
+function HeadTitle({ role, agent, decor }: { role: { agentName?: string; name: string }; agent: Agent; decor?: boolean }) {
   return (
     <>
       <span dir="auto" className="truncate text-[22px] leading-9 font-semibold tracking-[0.005em]">
-        {roleTitle({ agentName: role.agentName, agent }, kindLabel)}
+        {roleTitle({ agentName: role.agentName, agent, kind: decor ? "decor" : undefined }, kindLabel)}
       </span>
-      <KindLine agent={agent} kind={kindLabel(agent)} label={role.name.trim()} titled={!!role.agentName?.trim()} logo={13} className="text-[13.5px] text-ink-3" />
+      {decor ? (
+        <small data-card-kind="" className="flex items-center gap-1 text-[13.5px] text-ink-3">
+          <Sparkles size={13} aria-hidden />
+          <span>{t("role.decor")}</span>
+        </small>
+      ) : (
+        <KindLine agent={agent} kind={kindLabel(agent)} label={role.name.trim()} titled={!!role.agentName?.trim()} logo={13} className="text-[13.5px] text-ink-3" />
+      )}
     </>
   );
 }
@@ -854,10 +888,11 @@ function Editor({ role, hue, node, readOnly, kinds, kindName, folders }: { role:
       toast(t("err.action"), { error: true, description: errText(e) });
     }
   };
-  const asked = useQuery({ ...choicesQ(role.agent, at), enabled: !!role.agent }).data;
+  const decor = isDecor(role);
+  const asked = useQuery({ ...choicesQ(role.agent, at), enabled: !decor && !!role.agent }).data;
   // Another model: its effort let go of where that model has no such level.
   const pick = ({ model, ...p }: Draft) => patch(model === undefined ? p : { ...p, model, ...(role.effort && !draftEffort(asked, model, role.effort) ? { effort: "" } : {}) });
-  const portrait = usePortrait(role.avatar, <Logo agent={role.agent} size={16} />, (avatar) => patch({ avatar }));
+  const portrait = usePortrait(role.avatar, decor ? <Sparkles size={16} className="text-ink-3" /> : <Logo agent={role.agent} size={16} />, (avatar) => patch({ avatar }));
   const face = readOnly ? undefined : portrait.face;
   const tint = cardTint(hue, role.color);
   return (
@@ -865,12 +900,12 @@ function Editor({ role, hue, node, readOnly, kinds, kindName, folders }: { role:
       tail={readOnly ? <span className="ml-auto text-xs text-ink-3">{t("role.readOnly")}</span> : undefined}
       card={
         <div className={cn(PAPER, "p-4")}>
-          <RoleCard big role={role} agent={role.agent} avatar={role.avatar} tint={tint} runs={runs} intro={introOf(role.persona)} face={face} />
+          <RoleCard big decor={decor} role={role} agent={role.agent} avatar={role.avatar} tint={tint} runs={runs} intro={introOf(role.persona)} face={face} />
         </div>
       }
       head={
-        <Head tint={tint} agent={role.agent} avatar={role.avatar} face={face}>
-          <HeadTitle role={role} agent={role.agent} />
+        <Head tint={tint} agent={role.agent} avatar={role.avatar} face={face} decor={decor}>
+          <HeadTitle role={role} agent={role.agent} decor={decor} />
         </Head>
       }
     >
@@ -879,40 +914,44 @@ function Editor({ role, hue, node, readOnly, kinds, kindName, folders }: { role:
           <Line label={t("role.agentName")}>
             <span className="truncate">{role.agentName || t("role.drawName")}</span>
           </Line>
-          <Line label={t("role.agent")}>
-            <span className="truncate">{role.agent ? kindName(role.agent) : t("role.unbound")}</span>
-          </Line>
+          {!decor && (
+            <Line label={t("role.agent")}>
+              <span className="truncate">{role.agent ? kindName(role.agent) : t("role.unbound")}</span>
+            </Line>
+          )}
           {role.folder && (
             <Line label={t("role.folder")}>
               <span className="truncate">{role.folder}</span>
             </Line>
           )}
-          {role.agent && (
+          {!decor && role.agent && (
             <Line label={t("composer.model")}>
               <span className="truncate">{runs.model || t("manage.default")}</span>
             </Line>
           )}
-          {runs.level && (
+          {!decor && runs.level && (
             <Line label={t("composer.effort")}>
               <span>{runs.name(runs.level)}</span>
             </Line>
           )}
-          {runs.mode && (
+          {!decor && runs.mode && (
             <Line label={t("composer.mode")}>
               <span>{runs.mode}</span>
             </Line>
           )}
-          <Behaviour
-            persona={!!role.name.trim()}
-            label={
-              <Line label={t("role.name")}>
-                <span className="truncate">{role.name}</span>
-              </Line>
-            }
-          >
-            <div className="whitespace-pre-wrap text-sm leading-6 text-ink-2">{role.persona || t("manage.none")}</div>
-          </Behaviour>
-          {!!role.used && (
+          {!decor && (
+            <Behaviour
+              persona={!!role.name.trim()}
+              label={
+                <Line label={t("role.name")}>
+                  <span className="truncate">{role.name}</span>
+                </Line>
+              }
+            >
+              <div className="whitespace-pre-wrap text-sm leading-6 text-ink-2">{role.persona || t("manage.none")}</div>
+            </Behaviour>
+          )}
+          {!decor && !!role.used && (
             <>
               <div className="h-3" />
               <Line label={t("role.used")}>
@@ -920,6 +959,14 @@ function Editor({ role, hue, node, readOnly, kinds, kindName, folders }: { role:
               </Line>
             </>
           )}
+        </>
+      ) : decor ? (
+        <>
+          <ReservedName value={role.agentName ?? ""} save={saveAgentName} onChange={() => setNameErr("")} error={nameErr} />
+          <ColourPick value={role.color ?? ""} set={(color) => void patch({ color })} />
+          <FolderLine value={role.folder ?? ""} folders={folders} save={(folder) => patch({ folder })} />
+          {portrait.editor}
+          <SureFoot label={t("role.decorDelete")} sure={t("role.deleteSure")} run={() => void remove()} />
         </>
       ) : (
         <>
@@ -981,11 +1028,11 @@ function AgentPick({ agent, kinds, kindName, set }: { agent: Agent; kinds: Agent
  *  model (the agent's default ticked) and effort, its colour, its face; then its 设定, written or a
  *  host's taken (its name the label where none is typed), and its label (职位) once there is one;
  *  创建 makes it and opens it whole. */
-function Maker({ first, kinds, kindName, node, folder: inFolder, folders }: { first: Agent; kinds: Agent[]; kindName: (k: Agent) => string; node?: string; folder: string; folders: string[] }) {
+function Maker({ decor, first, kinds, kindName, node, folder: inFolder, folders }: { decor?: boolean; first: Agent; kinds: Agent[]; kindName: (k: Agent) => string; node?: string; folder: string; folders: string[] }) {
   const qc = useQueryClient();
   const at: At = node ? { node } : HERE;
   const lists = roleListsFor(node);
-  const [agent, setAgent] = useState<Agent>(!first || kinds.includes(first) ? first : (kinds[0] ?? NO_AGENT));
+  const [agent, setAgent] = useState<Agent>(decor ? NO_AGENT : !first || kinds.includes(first) ? first : (kinds[0] ?? NO_AGENT));
   const [typed, setTyped] = useState("");
   // What it starts with (useDraft's Draft): the agent's own till one is picked.
   const [draft, setDraft] = useState<Draft>({});
@@ -996,15 +1043,21 @@ function Maker({ first, kinds, kindName, node, folder: inFolder, folders }: { fi
   const [preferred, setPreferred] = useState("");
   const [nameErr, setNameErr] = useState("");
   const [avatar, setAvatar] = useState("");
-  const portrait = usePortrait(avatar, <Logo agent={agent} size={16} />, setAvatar);
+  const portrait = usePortrait(avatar, decor ? <Sparkles size={16} className="text-ink-3" /> : <Logo agent={agent} size={16} />, setAvatar);
   const [persona, setPersona] = useState("");
   const [busy, setBusy] = useState(false);
-  const asked = useQuery({ ...choicesQ(agent, at), enabled: !!agent }).data;
-  const runs = useRuns({ agent, model, effort, preset, attach, node });
+  const asked = useQuery({ ...choicesQ(agent, at), enabled: !decor && !!agent }).data;
+  const runs = useRuns({ agent: decor ? NO_AGENT : agent, model, effort, preset, attach, node });
   // A label only with a persona (the two the agent's <role>).
-  const withPersona = !!persona.trim();
+  const withPersona = !decor && !!persona.trim();
   const name = withPersona ? typed.trim() : "";
-  const ok = (!agent || kinds.includes(agent)) && folder !== null && validLabel(name) && (!preferred.trim() || validNick(preferred.trim())) && !busy && !portrait.pending;
+  const ok =
+    (decor || !agent || kinds.includes(agent)) &&
+    folder !== null &&
+    validLabel(name) &&
+    (!preferred.trim() || validNick(preferred.trim())) &&
+    !busy &&
+    !portrait.pending;
   const take = (p: HostPersona) => {
     setPersona(p.text.slice(0, PersonaMax));
     if (!typed.trim() && validLabel(p.name.trim())) setTyped(p.name.trim());
@@ -1013,20 +1066,30 @@ function Maker({ first, kinds, kindName, node, folder: inFolder, folders }: { fi
     if (!ok) return;
     setBusy(true);
     try {
-      const level = agent ? draftEffort(asked, model, effort) : "";
-      const body = {
-        name,
-        agent,
-        ...(avatar && { avatar }),
-        ...(preferred.trim() && { agentName: preferred.trim() }),
-        ...(agent && model && { model }),
-        ...(level && { effort: level }),
-        ...(agent && preset && { preset }),
-        ...(agent && attach && { attach }),
-        ...(color && { color }),
-        ...(folder && { folder }),
-        ...(persona.trim() ? { persona: persona.trim() } : {}),
-      };
+      const level = !decor && agent ? draftEffort(asked, model, effort) : "";
+      const body = decor
+        ? {
+            kind: "decor" as const,
+            name: "",
+            agent: NO_AGENT,
+            ...(avatar && { avatar }),
+            ...(preferred.trim() && { agentName: preferred.trim() }),
+            ...(color && { color }),
+            ...(folder && { folder }),
+          }
+        : {
+            name,
+            agent,
+            ...(avatar && { avatar }),
+            ...(preferred.trim() && { agentName: preferred.trim() }),
+            ...(agent && model && { model }),
+            ...(level && { effort: level }),
+            ...(agent && preset && { preset }),
+            ...(agent && attach && { attach }),
+            ...(color && { color }),
+            ...(folder && { folder }),
+            ...(persona.trim() ? { persona: persona.trim() } : {}),
+          };
       const r = await (node ? api.newRole(body, node) : api.newRole(body));
       qc.setQueriesData<Role[]>(lists, (old) => (old ? [...old.filter((x) => x.id !== r.id), r] : old));
       showRole(r.id);
@@ -1044,6 +1107,7 @@ function Maker({ first, kinds, kindName, node, folder: inFolder, folders }: { fi
         <div className={cn(PAPER, "p-4")}>
           <RoleCard
             big
+            decor={decor}
             role={{ agentName: validNick(preferred.trim()) ? preferred.trim() : "", name }}
             agent={agent}
             avatar={avatar}
@@ -1055,16 +1119,16 @@ function Maker({ first, kinds, kindName, node, folder: inFolder, folders }: { fi
         </div>
       }
       head={
-        <Head tint={tint} agent={agent} avatar={avatar} face={portrait.face}>
-          <HeadTitle role={{ agentName: validNick(preferred.trim()) ? preferred.trim() : "", name }} agent={agent} />
+        <Head tint={tint} agent={agent} avatar={avatar} face={portrait.face} decor={decor}>
+          <HeadTitle role={{ agentName: validNick(preferred.trim()) ? preferred.trim() : "", name }} agent={agent} decor={decor} />
         </Head>
       }
     >
       {/* Typed into at once with a keyboard; a touch screen's keyboard not brought up (docs/前端设计规范.md "打开表单不弹输入法"). */}
       <ReservedName value="" autoFocus={fine()} onChange={(v) => (setPreferred(v), setNameErr(""))} enter={() => void create()} error={nameErr} />
-      <AgentPick agent={agent} kinds={kinds} kindName={kindName} set={(a) => (setAgent(a), setDraft({}))} />
+      {!decor && <AgentPick agent={agent} kinds={kinds} kindName={kindName} set={(a) => (setAgent(a), setDraft({}))} />}
       {/* The effort shown as a start of it would run at: the one picked, else the level last picked for its model. */}
-      {agent && (
+      {!decor && agent && (
         <Picks
           agent={agent}
           model={model}
@@ -1079,27 +1143,29 @@ function Maker({ first, kinds, kindName, node, folder: inFolder, folders }: { fi
       <ColourPick value={color} set={setColor} />
       <FolderLine value={inFolder} folders={folders} onChange={setFolder} />
       {portrait.editor}
-      <Behaviour
-        persona={withPersona}
-        label={
-          <Line label={t("role.name")}>
-            <NameIn value={typed} onChange={setTyped} enter={() => void create()} placeholder={t("role.labelNone")} />
-          </Line>
-        }
-      >
-        <div className="flex items-baseline gap-2 pb-1.5">
-          <span className="min-w-0 flex-1 truncate text-xs text-ink-3">{t("profile.personaHint")}</span>
-          <span className={cn("text-xs tabular-nums", [...persona].length > PersonaMax ? "text-err" : "text-ink-3")}>{`${[...persona].length}/${PersonaMax}`}</span>
-        </div>
-        <textarea
-          aria-label={t("profile.persona")}
-          value={persona}
-          maxLength={PersonaMax}
-          onChange={(e) => setPersona(e.target.value)}
-          className="no-ring no-bar h-56 w-full min-w-0 resize-none overflow-y-auto rounded-md g-field px-3 py-2.5 text-sm leading-6 placeholder:text-ink-3"
-        />
-        {!node && <HostPersonas take={take} />}
-      </Behaviour>
+      {!decor && (
+        <Behaviour
+          persona={withPersona}
+          label={
+            <Line label={t("role.name")}>
+              <NameIn value={typed} onChange={setTyped} enter={() => void create()} placeholder={t("role.labelNone")} />
+            </Line>
+          }
+        >
+          <div className="flex items-baseline gap-2 pb-1.5">
+            <span className="min-w-0 flex-1 truncate text-xs text-ink-3">{t("profile.personaHint")}</span>
+            <span className={cn("text-xs tabular-nums", [...persona].length > PersonaMax ? "text-err" : "text-ink-3")}>{`${[...persona].length}/${PersonaMax}`}</span>
+          </div>
+          <textarea
+            aria-label={t("profile.persona")}
+            value={persona}
+            maxLength={PersonaMax}
+            onChange={(e) => setPersona(e.target.value)}
+            className="no-ring no-bar h-56 w-full min-w-0 resize-none overflow-y-auto rounded-md g-field px-3 py-2.5 text-sm leading-6 placeholder:text-ink-3"
+          />
+          {!node && <HostPersonas take={take} />}
+        </Behaviour>
+      )}
       <div className="mt-auto flex justify-end pt-6">
         <MainKey busy={busy} disabled={!ok} onClick={() => void create()} className="h-9 px-4 text-[15px]">
           {t("role.create")}

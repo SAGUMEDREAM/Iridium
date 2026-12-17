@@ -166,34 +166,38 @@ type MemberCard struct {
 	Access   *MemberAccess `json:"access,omitempty"`
 }
 
-// Role is a card kept to start sessions from (docs/channels.md "角色"): its name (a label, never
-// its sessions': one line, at most 32 characters, may be empty; cards may share one), what it runs (Agent, its default Model, Effort and dsh's
-// Preset; Agent "": a generic card, none of these, for an agent picked at the start), its card (Persona, Avatar as
-// Profile's; no intro: what it does each of its sessions writes, otae, 2026-11-23). ModelName: the
-// model as shown. Effort: the thinking effort its sessions start at unless the start picks one
-// ("": the agent's own; kumo, 2026-12-08: a role is a quick preset, its effort with it). No mode.
-// Attach: the key its sessions start with pressed, as NewSession.Attach (one button's id of the
-// agent's AgentChoices.attached: Claude's "claude.ultracode", a dsh plugin's; "": none).
-// AgentName: the name its agents go by, reserved for them (no draw gives it; one card alone keeps
-// it); "": drawn from the pool. Color: its card's tag. Folder: where the roles page keeps it, ""
-// none, else "a" or "a/b" (two levels at most; each segment one line, at most 32 characters,
-// trimmed, not empty). Used: when the caller
-// last started a session as it (ms; its own, kumo, 2026-12-07), 0 never.
+// RoleKind distinguishes a role card (behaviour + optional runtime preset + optional default
+// appearance) from a decoration card (appearance only: agentName, color, avatar, folder).
+type RoleKind string
+
+const (
+	RoleKindRole  RoleKind = "role"
+	RoleKindDecor RoleKind = "decor"
+)
+
+// Role is a card kept to start sessions from (docs/channels.md "角色"): Kind ""/"role" is a role
+// card, Kind "decor" is a decoration card (appearance only, overlayable onto any model or role
+// card at start). On a role card, Name is its label (职位: one line, at most 32 characters, may be
+// empty; cards may share one), Agent/Model/Effort/Preset/Attach its optional runtime preset
+// (Agent "": generic role card), Persona its behaviour prompt, and AgentName/Color/Avatar its
+// optional default appearance. On a decor card, only AgentName, Color, Avatar and Folder are kept.
+// Used: when the caller last started a session as it (ms; its own, kumo, 2026-12-07), 0 never.
 type Role struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	AgentName string `json:"agentName,omitempty"`
-	Agent     Agent  `json:"agent"`
-	Model     string `json:"model,omitempty"`
-	ModelName string `json:"modelName,omitempty"`
-	Effort    string `json:"effort,omitempty"`
-	Preset    string `json:"preset,omitempty"`
-	Attach    string `json:"attach,omitempty"`
-	Color     Color  `json:"color,omitempty"`
-	Folder    string `json:"folder,omitempty"`
-	Persona   string `json:"persona,omitempty"`
-	Avatar    string `json:"avatar,omitempty"`
-	Used      int64  `json:"used,omitempty"`
+	ID        string   `json:"id"`
+	Kind      RoleKind `json:"kind,omitempty"`
+	Name      string   `json:"name"`
+	AgentName string   `json:"agentName,omitempty"`
+	Agent     Agent    `json:"agent"`
+	Model     string   `json:"model,omitempty"`
+	ModelName string   `json:"modelName,omitempty"`
+	Effort    string   `json:"effort,omitempty"`
+	Preset    string   `json:"preset,omitempty"`
+	Attach    string   `json:"attach,omitempty"`
+	Color     Color    `json:"color,omitempty"`
+	Folder    string   `json:"folder,omitempty"`
+	Persona   string   `json:"persona,omitempty"`
+	Avatar    string   `json:"avatar,omitempty"`
+	Used      int64    `json:"used,omitempty"`
 }
 
 // HostPersona is a persona an agent's host has where it runs, to take as a persona of
@@ -221,18 +225,19 @@ type NewRole struct {
 	Role    `tstype:",extends"`
 }
 
-// RolePatch changes a role; a nil field stays. Avatar as ProfilePatch's.
+// RolePatch changes a role or decor card; a nil field stays. Avatar as ProfilePatch's.
 type RolePatch struct {
-	Agent     *Agent   `json:"agent,omitempty"`
-	Name      *string  `json:"name,omitempty"`
-	AgentName *string  `json:"agentName,omitempty"`
-	Model     *string  `json:"model,omitempty"`
-	Effort    *string  `json:"effort,omitempty"`
-	Preset    *string  `json:"preset,omitempty"`
-	Attach    *string  `json:"attach,omitempty"`
-	Color     *Color   `json:"color,omitempty"`
-	Folder    *string  `json:"folder,omitempty"`
-	Persona   *string  `json:"persona,omitempty"`
-	Avatar    *string  `json:"avatar,omitempty"`
-	Sort      *float64 `json:"sort,omitempty"`
+	Kind      *RoleKind `json:"kind,omitempty"`
+	Agent     *Agent    `json:"agent,omitempty"`
+	Name      *string   `json:"name,omitempty"`
+	AgentName *string   `json:"agentName,omitempty"`
+	Model     *string   `json:"model,omitempty"`
+	Effort    *string   `json:"effort,omitempty"`
+	Preset    *string   `json:"preset,omitempty"`
+	Attach    *string   `json:"attach,omitempty"`
+	Color     *Color    `json:"color,omitempty"`
+	Folder    *string   `json:"folder,omitempty"`
+	Persona   *string   `json:"persona,omitempty"`
+	Avatar    *string   `json:"avatar,omitempty"`
+	Sort      *float64  `json:"sort,omitempty"`
 }

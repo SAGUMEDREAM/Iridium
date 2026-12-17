@@ -95,6 +95,40 @@ func (s *Store) CopyRole(r Role, to string) error {
 	})
 }
 
+// CopyDecor overlays a decor card's face (image or glyph) onto profile key to without touching its
+// role_name (职位) or persona. If the decor card has no face of its own, to's face is left alone.
+func (s *Store) CopyDecor(d Role, to string) error {
+	from := RoleProfileKey(d.ID)
+	img, v, hasImg, err := s.Avatar(from)
+	if err != nil {
+		return err
+	}
+	glyph := s.Profile(from).Avatar
+	if !hasImg && glyph == "" {
+		return nil
+	}
+	defer s.facesChanged()
+	return s.Tx(func(tx *sql.Tx) error {
+		ts := now()
+		if hasImg {
+			if _, err := tx.Exec(`DELETE FROM avatars WHERE key IN (?, ?)`, to, BackgroundKey(to)); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO avatars (key, image, version, at) VALUES (?, ?, ?, ?)`, to, img, v, ts); err != nil {
+				return err
+			}
+			_, err := tx.Exec(`UPDATE profiles SET avatar = '', at = ? WHERE key = ?`, ts, to)
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM avatars WHERE key IN (?, ?)`, to, BackgroundKey(to)); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`INSERT INTO profiles (key, role_name, persona, avatar, at) VALUES (?, '', '', ?, ?)
+			ON CONFLICT (key) DO UPDATE SET avatar = excluded.avatar, at = excluded.at`, to, glyph, ts)
+		return err
+	})
+}
+
 // DropProfile takes away what is kept under key: the profile, the face, a background once kept.
 func (s *Store) DropProfile(key string) error {
 	defer s.facesChanged()
@@ -261,16 +295,20 @@ func (s *Store) SetProfileTold(session, channel, told string) error {
 
 // ---- roles ----
 
-// Role is a card kept to start sessions from: Name is its label (职位; cards may share one); its
-// intro, persona, face and background are the profile under RoleProfileKey(ID). AgentName: the
-// name its agents go by, reserved for them (no draw gives it; one card alone keeps it). Agent ""
-// is a generic card: it names no agent, model, effort, preset or key, and goes on an agent picked
-// elsewhere. Model, Effort and Preset (dsh's) are what a bound card's sessions start with unless
-// told otherwise (kumo, 2026-12-08: the effort too); no mode. Attach: the key they start with
-// pressed (api.NewSession.Attach: Claude's UltraCode, a dsh plugin's; "" none). Color: its card's tag.
-// Folder: where it is kept on the roles page, "" none, else "a" or "a/b" (two levels at most).
+// RoleKindDecor marks a decoration card (appearance only: agentName, color, avatar, folder).
+// An empty Kind is a role card.
+const RoleKindDecor = "decor"
+
+// Role is a card kept to start sessions from: Kind "" is a role card (behaviour + optional runtime
+// preset + optional default appearance), Kind "decor" is a decoration card (appearance only:
+// agentName, color, avatar, folder). Name is a role card's label (职位; cards may share one); its
+// persona and face are the profile under RoleProfileKey(ID). AgentName: the name its agents go by,
+// reserved for them (no draw gives it; one card alone keeps it). Agent "" on a role card is a
+// generic role card (no agent/model/effort/preset/attach). Color: its card's tag. Folder: where it
+// is kept on the roles page, "" none, else "a" or "a/b" (two levels at most).
 type Role struct {
 	ID        string
+	Kind      string
 	Name      string
 	AgentName string
 	Agent     string
@@ -292,10 +330,10 @@ func (s *Store) PutRole(r Role) error {
 	if r.Created == 0 {
 		r.Created = now()
 	}
-	_, err := s.db.Exec(`INSERT INTO roles (id, name, agent_name, agent, model, effort, preset, attach, color, folder, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET name = excluded.name, agent_name = excluded.agent_name, agent = excluded.agent, model = excluded.model,
+	_, err := s.db.Exec(`INSERT INTO roles (id, kind, name, agent_name, agent, model, effort, preset, attach, color, folder, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, agent_name = excluded.agent_name, agent = excluded.agent, model = excluded.model,
 			effort = excluded.effort, preset = excluded.preset, attach = excluded.attach, color = excluded.color, folder = excluded.folder, sort = excluded.sort`,
-		r.ID, r.Name, r.AgentName, r.Agent, r.Model, r.Effort, r.Preset, r.Attach, r.Color, r.Folder, r.Sort, r.Created)
+		r.ID, r.Kind, r.Name, r.AgentName, r.Agent, r.Model, r.Effort, r.Preset, r.Attach, r.Color, r.Folder, r.Sort, r.Created)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return fmt.Errorf("%q: %w", r.AgentName, ErrAgentName)
 	}
@@ -304,7 +342,7 @@ func (s *Store) PutRole(r Role) error {
 
 // Roles are the roles, in their order.
 func (s *Store) Roles() ([]Role, error) {
-	rows, err := s.db.Query(`SELECT id, name, agent_name, agent, model, effort, preset, attach, color, folder, sort, created_at FROM roles ORDER BY sort, created_at, id`)
+	rows, err := s.db.Query(`SELECT id, kind, name, agent_name, agent, model, effort, preset, attach, color, folder, sort, created_at FROM roles ORDER BY sort, created_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -312,7 +350,7 @@ func (s *Store) Roles() ([]Role, error) {
 	var out []Role
 	for rows.Next() {
 		var r Role
-		if err := rows.Scan(&r.ID, &r.Name, &r.AgentName, &r.Agent, &r.Model, &r.Effort, &r.Preset, &r.Attach, &r.Color, &r.Folder, &r.Sort, &r.Created); err != nil {
+		if err := rows.Scan(&r.ID, &r.Kind, &r.Name, &r.AgentName, &r.Agent, &r.Model, &r.Effort, &r.Preset, &r.Attach, &r.Color, &r.Folder, &r.Sort, &r.Created); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

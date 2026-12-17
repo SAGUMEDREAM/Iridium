@@ -124,9 +124,29 @@ export async function saveAsRole(session: string, over?: string): Promise<Role |
   }
 }
 
+/** Whether a card is a decoration card (appearance only: agentName, color, avatar, folder). */
+export const isDecor = (r: Pick<Role, "kind">): boolean => r.kind === "decor";
+
+/** Whether a card is a role card (behaviour + optional runtime preset + optional default appearance). */
+export const isRoleCard = (r: Pick<Role, "kind">): boolean => r.kind !== "decor";
+
+/** 存为装饰: copy a session's appearance (colour, avatar) into a new decoration card. */
+export async function saveAsDecor(session: string): Promise<Role | undefined> {
+  try {
+    const r = await api.roleOf(session, undefined, "decor");
+    queryClient.setQueriesData<Role[]>(localRoleLists, (old) => (Array.isArray(old) ? [...old.filter((x) => x.id !== r.id), r] : old));
+    void queryClient.invalidateQueries({ queryKey: ["roles"] });
+    toast(t("profile.decorSaved"), { description: roleCalled(r), open: () => openRoles(r.id) });
+    return r;
+  } catch (e) {
+    toast(t("err.action"), { error: true, description: errText(e) });
+    return undefined;
+  }
+}
+
 /** The role a session named name of agent would be kept over by its name: one of that agent with
  *  that name (any case), as the server would otherwise name the new one name-2. */
-export const sameRole = (roles: Role[], agent: string, name: string | undefined) => (name ? roles.find((r) => r.agent === agent && r.name.toLowerCase() === name.toLowerCase()) : undefined);
+export const sameRole = (roles: Role[], agent: string, name: string | undefined) => (name ? roles.find((r) => !isDecor(r) && r.agent === agent && r.name.toLowerCase() === name.toLowerCase()) : undefined);
 
 /** The roles' page (roleboard.tsx) whole as it opens (docs/前端设计规范.md "弹窗、页面打开时就是完整的"):
  *  its code, the roles, the kinds of agent, each kind's models (its cards' lines, its model
@@ -201,12 +221,14 @@ export function roleStart(role: Role, pick: RolePick = {}): { role: string; mode
   return { role: role.id, ...(model && { model }), ...(effort && { effort }), ...(preset && { preset }), ...(attach && { attach }) };
 }
 
-/** A card's title (kumo, 2026-12-15): its reserved name, else its kind's name (a generic card's
- *  通用). Its label (职位), where it has one, is said on the line under it (KindLine). */
-export const roleTitle = (r: Pick<Role, "agentName" | "agent">, kind: (k: Agent) => string = agentName) => r.agentName?.trim() || (r.agent ? kind(r.agent) : t("role.generic"));
+/** A card's title (kumo, 2026-12-15): its reserved name, else 装饰 (decor card) or its kind's name
+ *  (a generic role card's 通用). Its label (职位), where it has one, is said on the line under it. */
+export const roleTitle = (r: Pick<Role, "agentName" | "agent" | "kind">, kind: (k: Agent) => string = agentName) =>
+  r.agentName?.trim() || (r.kind === "decor" ? t("role.decor") : r.agent ? kind(r.agent) : t("role.generic"));
 
 /** A card as it is named in a line: its title, its label after it. */
-export const roleCalled = (r: Pick<Role, "agentName" | "agent" | "name">, kind?: (k: Agent) => string) => [roleTitle(r, kind), r.name.trim()].filter(Boolean).join(" · ");
+export const roleCalled = (r: Pick<Role, "agentName" | "agent" | "name" | "kind">, kind?: (k: Agent) => string) =>
+  [roleTitle(r, kind), r.kind === "decor" ? "" : r.name.trim()].filter(Boolean).join(" · ");
 
 /** The line under a card's title: its label (职位), and its kind (its mark and name, a generic
  *  card's 通用) where the title is not that already (titled: the title is its reserved name); no

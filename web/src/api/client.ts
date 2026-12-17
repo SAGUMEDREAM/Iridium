@@ -489,7 +489,8 @@ export const api = {
   patchFavorites: (p: FavoritesPatch) => write<Favorites>("PATCH", "/v1/internal/favorites", p),
   /** 存为角色: copies of the session's card and what it runs kept as a new role, or over
    *  role over (its id); the session is none of the role's. */
-  roleOf: (session: string, over?: string) => write<Role>("POST", "/v1/internal/roles", over ? { session, over } : { session }),
+  roleOf: (session: string, over?: string, kind?: "role" | "decor") =>
+    write<Role>("POST", "/v1/internal/roles", { session, ...(over ? { over } : {}), ...(kind ? { kind } : {}) }),
   /** How far each member has read the channel; read: this login has read it up to message seq. */
   // A node's channel: none told here (how far each has read is the node's).
   reads: (id: string) => (isFar(id) ? Promise.resolve<ChannelReads>({ channel: id, end: 0, readers: [] }) : get<ChannelReads>(`/v1/internal/channels/${enc(id)}/reads`)),
