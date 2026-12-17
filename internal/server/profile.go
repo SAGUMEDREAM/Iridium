@@ -952,17 +952,6 @@ func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.Stat
 	return plan
 }
 
-// fallbackWaitToHuman marks ch as waiting on human recipients when an agent handoff
-// cannot be delivered (paused by hop limit or delivery error).
-func (s *Server) fallbackWaitToHuman(ch, session, rawNeed string) {
-	if chInfo, ok := s.ch.Channel(ch); ok && len(chInfo.Needs) > 0 {
-		return
-	}
-	if err := s.setChannelNeed(caller{session: session}, ch, rawNeed, ""); err != nil {
-		s.logf("channel %s: fallback wait to human: %v", ch, err)
-	}
-}
-
 func (s *Server) patchPerson(c caller, p api.ProfilePatch) error {
 	if !s.inPerson(c) {
 		return &access.Denied{What: "changing another person's card", Rule: "a person's card is their own to change"}

@@ -28,6 +28,7 @@ import (
 const (
 	farPrefix      = "far:"
 	farStatePrefix = "far-state:"
+	linkRestartKey = "link-restart"
 )
 
 // farRow is whose session another Iridium runs: that Iridium (an app here) and the login it
@@ -77,9 +78,33 @@ func (p *farPending) take(app string) bool {
 	return had
 }
 
-// loadFar has the router know each kept one, its last state said while its Iridium is not
-// connected.
-func (s *Server) loadFar() { s.loadFarOf("") }
+// PrepareLinkRestart records the delivery deadlines before the updater stops the daemon.
+func (s *Server) PrepareLinkRestart() {
+	b, err := json.Marshal(s.far.RestartDeadlines())
+	if err == nil {
+		err = s.st.Keep(linkRestartKey, string(b))
+	}
+	if err != nil {
+		s.logf("server: saving Link reconnect deadlines: %v", err)
+	}
+}
+
+// loadFar restores the sessions and the previous daemon's one-shot reconnect windows
+// before the relay can hand off replies from turns still running.
+func (s *Server) loadFar() {
+	s.loadFarOf("")
+	if raw := s.st.Kept(linkRestartKey); raw != "" {
+		if err := s.st.ForgetKept(linkRestartKey); err != nil {
+			s.logf("server: removing Link reconnect deadlines: %v", err)
+		}
+		var until map[string]time.Time
+		if err := json.Unmarshal([]byte(raw), &until); err != nil {
+			s.logf("server: reading Link reconnect deadlines: %v", err)
+			return
+		}
+		s.far.ResumeReconnect(until)
+	}
+}
 
 // loadFarOf is loadFar of the sessions app's Iridium runs ("": every one's): their IDs.
 func (s *Server) loadFarOf(app string) (ids []string) {

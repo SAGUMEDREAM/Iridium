@@ -22,8 +22,8 @@ import (
 // callTimeout bounds a call whose context has no deadline.
 const callTimeout = 30 * time.Second
 
-// reconnectGrace covers a peer restarting in place without delaying other offline calls.
-const reconnectGrace = 15 * time.Second
+// Allow for both nodes restarting in the same update, including session adoption.
+const reconnectGrace = 30 * time.Second
 
 type reconnectWait struct {
 	done  chan struct{}
@@ -404,9 +404,13 @@ func (r *Remote) offErr() error {
 // startReconnect starts the window only after losing a connection that sent both hellos.
 // A replacement failing before its hello leaves the original window in place.
 func (r *Remote) startReconnect() {
-	if r.conn != nil && r.said == nil && r.refused == nil {
+	if r.readyLocked() {
 		r.reconnect = &reconnectWait{done: make(chan struct{}), until: time.Now().Add(reconnectGrace)}
 	}
+}
+
+func (r *Remote) readyLocked() bool {
+	return r.conn != nil && r.said == nil && r.refused == nil
 }
 
 // finishReconnect wakes deliveries when the connection is ready or the peer refused to link.

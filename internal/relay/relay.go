@@ -173,9 +173,9 @@ type Host interface {
 	ReadsChanged(ch string)
 	// Resolve the targets before delivery. Apply only accepted messages.
 	PlanStatus(ch, session string, st satori.TurnStatus) StatusPlan
-	// FallbackWaitToHuman marks ch as waiting on human recipients when an agent handoff
-	// (<at name="agent" wait="..."/>) cannot be delivered (paused by hop limit or delivery error).
-	FallbackWaitToHuman(ch, session, need string)
+	// HandoffNeed asks a person about a failed handoff. A later attempt at the
+	// same message can update or clear just that request.
+	HandoffNeed(ch, session string, seq int64, previous, need string)
 	// GoesOn notes that session's agent's own work goes on past its turn, as it said in channel
 	// ch (<iridium:working/>): its lamp stays lit; "" not, or no more (session.Manager.GoesOn).
 	GoesOn(session, ch string)

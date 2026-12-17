@@ -1027,7 +1027,7 @@ type Channel struct {
 // ChannelNeed is a channel's one-line "needs you" note, when an agent stopped with a request
 // unfinished: By the session whose turn set it ("" a person's, or one from before 0.3.0); For the
 // member IDs it targets (trigger + speakers since the previous mark), empty unscoped; Seq the
-// channel's end when it was set.
+// channel's end when it was set, or the original message for a failed handoff.
 type ChannelNeed struct {
 	By   string
 	Need string

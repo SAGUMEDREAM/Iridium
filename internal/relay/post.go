@@ -455,7 +455,7 @@ func (r *Relay) handoffResult(ch string, seq int64, sender, origin string, note 
 	if note == nil || !slices.ContainsFunc(note.Targets, func(w channel.WaitWho) bool { return w.Kind == "agent" }) {
 		return
 	}
-	var missing []string
+	var previous, missing []string
 	m, ok := r.log.Revise(ch, seq, nil, func(d *channel.Data) {
 		if d.Wait == nil {
 			return
@@ -464,6 +464,9 @@ func (r *Relay) handoffResult(ch string, seq int64, sender, origin string, note 
 			w := &d.Wait.Targets[i]
 			if w.Kind != "agent" {
 				continue
+			}
+			if w.Woken != nil && !*w.Woken {
+				previous = append(previous, w.Name)
 			}
 			id, _ := r.sessionOf(w.ID)
 			woke := slices.Contains(attempted, id) && !slices.Contains(failed, id)
@@ -477,8 +480,14 @@ func (r *Relay) handoffResult(ch string, seq int64, sender, origin string, note 
 		return
 	}
 	r.out.Live("message-updated", m, false, origin)
-	if len(missing) > 0 {
-		r.host.FallbackWaitToHuman(ch, sender, "未唤醒 "+strings.Join(missing, "、")+"。"+note.Text)
+	if len(previous) != 0 || len(missing) != 0 {
+		need := func(names []string) string {
+			if len(names) == 0 {
+				return ""
+			}
+			return "未唤醒 " + strings.Join(names, "、") + "。" + note.Text
+		}
+		r.host.HandoffNeed(ch, sender, m.Seq, need(previous), need(missing))
 	}
 }
 

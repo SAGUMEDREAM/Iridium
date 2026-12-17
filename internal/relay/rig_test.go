@@ -348,7 +348,7 @@ func (h *fakeHost) PlanStatus(ch, sess string, st satori.TurnStatus) StatusPlan 
 	plan.Wait, plan.Agents = &channel.WaitNote{Text: st.Need, Targets: targets}, wake
 	return plan
 }
-func (h *fakeHost) FallbackWaitToHuman(ch, sess, need string) {
+func (h *fakeHost) HandoffNeed(ch, sess string, seq int64, previous, need string) {
 	h.mu.Lock()
 	h.statuses = append(h.statuses, fmt.Sprintf("%s|%s|%s|fallback", ch, sess, need))
 	h.mu.Unlock()

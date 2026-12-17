@@ -111,7 +111,7 @@ func TestDeliveryDuringReconnect(t *testing.T) {
 				sent := make(chan error, 1)
 				go func() { sent <- tc.send(ctx, r) }()
 				noDeliveryYet(t, sent)
-				<-time.After(14 * time.Second) // Advance the virtual clock within the restart window.
+				<-time.After(26 * time.Second) // A peer adopting its running sessions during an update.
 
 				allowHello := make(chan struct{})
 				a, _, _ := attachForDelivery(t, ctx, r, WireNow, allowHello, nil)
@@ -151,6 +151,45 @@ func TestDeliveryDuringReconnect(t *testing.T) {
 			})
 		})
 	}
+}
+
+// During a coordinated update the sender can come back before the peer.
+// Only peers with an established Link may hold a new delivery for reconnect.
+func TestDeliveryAcrossUpdate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		old := NewRouter(new(fake))
+		_, gone, done := attachForDelivery(t, ctx, old.Remote("peer"), WireNow, nil, nil)
+		old.Remote("offline")
+		deadlines := old.RestartDeadlines()
+		close(gone)
+		<-done
+
+		next := NewRouter(new(fake))
+		next.ResumeReconnect(deadlines)
+		next.Put("s1", "peer")
+		if _, _, err := next.Remote("offline").SendAs(ctx, "s2", "id", "work", session.Call{}, false); !errors.Is(err, ErrOffline) {
+			t.Fatalf("unconnected peer: %v", err)
+		}
+		sent := make(chan error, 1)
+		go func() {
+			_, _, err := next.SendAs(ctx, "s1", "id", "work", session.Call{}, false)
+			sent <- err
+		}()
+		noDeliveryYet(t, sent)
+		a, _, _ := attachForDelivery(t, ctx, next.Remote("peer"), WireNow, nil, nil)
+		<-a.in // Sub
+		<-a.in // Hello
+		m := <-a.in
+		if m.M != "SendAs" {
+			t.Fatalf("expected delivery after handshake, got %q", m.M)
+		}
+		a.out <- Msg{ID: m.ID, R: []json.RawMessage{json.RawMessage(`"id"`), json.RawMessage("false")}}
+		if err := <-sent; err != nil || len(a.in) != 0 {
+			t.Fatalf("delivery after restart: %v, extra frames: %d", err, len(a.in))
+		}
+	})
 }
 
 func TestSendAsReconnectBounds(t *testing.T) {
@@ -194,7 +233,7 @@ func TestSendAsReconnectBounds(t *testing.T) {
 
 		// A replacement stuck before its hello cannot extend the original deadline.
 		attachForDelivery(t, ctx, r, WireNow, make(chan struct{}), nil)
-		check(ctx, 13*time.Second, ErrOffline)
+		check(ctx, 28*time.Second, ErrOffline)
 		check(ctx, 0, ErrOffline)
 	})
 }

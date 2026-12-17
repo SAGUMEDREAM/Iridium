@@ -32,8 +32,17 @@ func (h relayHost) ReadsChanged(ch string)               { h.s.readsChanged(ch) 
 func (h relayHost) PlanStatus(ch, session string, st satori.TurnStatus) relay.StatusPlan {
 	return h.s.planStatus(ch, session, st)
 }
-func (h relayHost) FallbackWaitToHuman(ch, session, need string) {
-	h.s.fallbackWaitToHuman(ch, session, need)
+func (h relayHost) HandoffNeed(ch, session string, seq int64, previous, need string) {
+	var recipients []string
+	if need != "" {
+		recipients = h.s.autoNeedRecipients(caller{session: session}, ch)
+	}
+	changed, err := h.s.ch.SetHandoffNeed(ch, session, seq, head(previous, 200), head(need, 200), recipients)
+	if err != nil {
+		h.s.logf("channel %s: handoff #%d: %v", ch, seq, err)
+	} else if changed {
+		h.s.publishNeedNow()
+	}
 }
 func (h relayHost) GoesOn(session, ch string) { h.s.m.GoesOn(session, ch) }
 

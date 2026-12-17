@@ -288,6 +288,7 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 	go func() {
 		select {
 		case <-restartAsk:
+			srv.PrepareLinkRestart()
 			log.Print("update: restarting on the new binary, its sockets kept")
 			restarting.Store(true)
 			stop()

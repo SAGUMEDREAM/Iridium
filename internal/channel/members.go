@@ -413,6 +413,16 @@ func (s *Service) Update(id string, name *string, by string, cwd *string) error 
 // reply being finalized, 0 marks a new action. A nil replySeq clears on a user message without
 // advancing NeedSeq. changed: what shows changed.
 func (s *Service) SetNeed(id, need, by string, needFor []string, replySeq *int64) (bool, error) {
+	return s.setNeed(id, need, by, needFor, replySeq, nil)
+}
+
+// SetHandoffNeed ties a delivery failure to its original message. A delayed result
+// must not replace a person's request or clear a different turn's mark.
+func (s *Service) SetHandoffNeed(id, by string, seq int64, previous, need string, needFor []string) (bool, error) {
+	return s.setNeed(id, need, by, needFor, &seq, &previous)
+}
+
+func (s *Service) setNeed(id, need, by string, needFor []string, replySeq *int64, previous *string) (bool, error) {
 	// Serialize the sequence check and write with the user message's auto-clear.
 	defer s.lock(id)()
 	c, ok := s.Channel(id)
@@ -426,10 +436,20 @@ func (s *Service) SetNeed(id, need, by string, needFor []string, replySeq *int64
 			return false, nil
 		}
 	}
+	markSeq := nextSeq
+	if previous != nil {
+		markSeq = *replySeq
+		match := slices.ContainsFunc(c.Needs, func(n store.ChannelNeed) bool {
+			return n.By == by && n.Seq == markSeq && n.Need == *previous
+		})
+		if !match && (need == "" || len(c.Needs) != 0) {
+			return false, nil
+		}
+	}
 	all := need == "" && by == ""
 	needs := slices.DeleteFunc(slices.Clone(c.Needs), func(n store.ChannelNeed) bool { return all || n.By == by })
 	if need != "" {
-		needs = append([]store.ChannelNeed{{By: by, Need: need, For: slices.Clone(needFor), Seq: nextSeq}}, needs...)
+		needs = append([]store.ChannelNeed{{By: by, Need: need, For: slices.Clone(needFor), Seq: markSeq}}, needs...)
 	}
 	shown := func(l []store.ChannelNeed) []string {
 		var out []string
@@ -440,7 +460,7 @@ func (s *Service) SetNeed(id, need, by string, needFor []string, replySeq *int64
 	}
 	changed := !slices.Equal(shown(c.Needs), shown(needs))
 	same := slices.EqualFunc(c.Needs, needs, func(a, b store.ChannelNeed) bool {
-		return a.By == b.By && a.Need == b.Need && slices.Equal(a.For, b.For)
+		return a.By == b.By && a.Need == b.Need && a.Seq == b.Seq && slices.Equal(a.For, b.For)
 	})
 	if same && c.NeedSeq == nextSeq {
 		return false, nil

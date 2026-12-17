@@ -492,3 +492,45 @@ func TestLeaveUnsubscribes(t *testing.T) {
 		t.Fatalf("after the sweep: %s, want %s", got, want)
 	}
 }
+
+// A handoff can finish after later messages. Only the original failure may
+// be cleared on retry, and a user's response wins over a late failure.
+func TestHandoffNeed(t *testing.T) {
+	s, _, _ := rig(t)
+	if err := s.Create(store.Channel{ID: "room"}); err != nil {
+		t.Fatal(err)
+	}
+	say := func(kind string) int64 {
+		t.Helper()
+		m, _, err := s.Say(Message{ChannelMessage: store.ChannelMessage{Channel: "room", Kind: kind, Text: "work"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.Seq
+	}
+	check := func(seq int64, previous, need string, want bool) {
+		t.Helper()
+		if changed, err := s.SetHandoffNeed("room", "a", seq, previous, need, nil); err != nil || changed != want {
+			t.Fatalf("handoff #%d: changed=%v, want %v, err=%v", seq, changed, want, err)
+		}
+	}
+	first := say(KindSaid)
+	second := say(KindSaid)
+	say(KindEvent)
+	check(second, "", "failed", true)
+	check(first, "failed", "", false)
+	check(second, "failed", "", true)
+	check(second, "", "failed", true)
+	if _, err := s.SetNeed("room", "new request", "a", nil, new(int64)); err != nil {
+		t.Fatal(err)
+	}
+	check(second, "failed", "", false)
+	if c, _ := s.Channel("room"); len(c.Needs) != 1 || c.Needs[0].Need != "new request" {
+		t.Fatalf("lost newer request: %+v", c.Needs)
+	}
+	say(KindUser)
+	if _, err := s.SetNeed("room", "", "", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	check(second, "", "failed", false)
+}

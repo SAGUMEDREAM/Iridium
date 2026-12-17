@@ -2,7 +2,9 @@ package sessions
 
 import (
 	"context"
+	"maps"
 	"sync"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -56,6 +58,45 @@ func (r *Router) Remote(app string) *Remote {
 		r.remotes[app] = rm
 	}
 	return rm
+}
+
+// RestartDeadlines carries the time left for delivery across a daemon update.
+// A live Link is about to disconnect. A peer already restarting keeps its deadline.
+func (r *Router) RestartDeadlines() map[string]time.Time {
+	r.mu.Lock()
+	remotes := maps.Clone(r.remotes)
+	r.mu.Unlock()
+
+	now := time.Now()
+	until := make(map[string]time.Time)
+	for app, rm := range remotes {
+		rm.mu.Lock()
+		switch {
+		case rm.readyLocked():
+			until[app] = now.Add(reconnectGrace)
+		case rm.reconnect != nil && rm.reconnect.until.After(now):
+			until[app] = rm.reconnect.until
+		}
+		rm.mu.Unlock()
+	}
+	return until
+}
+
+// ResumeReconnect restores only unexpired windows, before serving sessions.
+// No RPCs are saved or replayed.
+func (r *Router) ResumeReconnect(until map[string]time.Time) {
+	now := time.Now()
+	for app, end := range until {
+		if !end.After(now) || end.After(now.Add(reconnectGrace)) {
+			continue
+		}
+		rm := r.Remote(app)
+		rm.mu.Lock()
+		if rm.conn == nil && rm.refused == nil && rm.reconnect == nil {
+			rm.reconnect = &reconnectWait{done: make(chan struct{}), until: end}
+		}
+		rm.mu.Unlock()
+	}
 }
 
 // Put says session id runs at app's Iridium; Drop, no more (its last state forgotten). Each
