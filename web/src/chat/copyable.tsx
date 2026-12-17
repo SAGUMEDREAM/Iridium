@@ -39,6 +39,15 @@ const ITEM =
 export type Pick = { on: boolean; has: (n: number) => boolean; toggle: (n: number) => void; start: (n: number) => void };
 export const Picking = createContext<Pick | null>(null);
 
+type MenuPoint = { x: number; y: number; image?: string };
+
+/** A picture inside a message uses that message's menu. Elsewhere the picture
+ *  owns its menu. Only the owner starts a long press or handles a right click. */
+function menuPoint(e: React.MouseEvent): MenuPoint | undefined {
+  const image = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-copy-image]") : null;
+  if (image && (image.closest("[data-message-menu]") ?? image) !== e.currentTarget) return;
+  return { x: e.clientX, y: e.clientY, image: image?.dataset.copyImage };
+}
 
 /** Whether a finger down at el is on something of the message (within) that scrolls across (a wide
  *  table, a long line of code): a swipe there is its scroll, not 引用's (kumo, 2026-12-05: both
@@ -54,8 +63,8 @@ function scrollsAcross(el: EventTarget, within: Element): boolean {
  *  nothing to copy, children alone. who: a message's speaker's name (data-said: its words may be
  *  picked, 选择文字, and copied under it with others'). */
 export function Copyable({ copy, children, className, quote, edit, act, who }: { copy?: string | { image: string }; children: ReactNode; className?: string; quote?: () => void; edit?: () => void; act?: Act; who?: string }) {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  const down = useRef({ x: 0, y: 0 });
+  const [at, setAt] = useState<MenuPoint | null>(null);
+  const down = useRef<MenuPoint>({ x: 0, y: 0 });
   // Words chosen before the right button went down: WebKit (Safari, the desktop app on a Mac)
   // chooses the word under it first, and that one is no choice of the user's.
   const chose = useRef(false);
@@ -79,8 +88,9 @@ export function Copyable({ copy, children, className, quote, edit, act, who }: {
   // A double click: what pressed last (a mouse, a finger), where its first press was.
   const pointer = useRef("mouse");
   const first = useRef<{ x: number; y: number } | null>(null);
-  if (copy === undefined) return <div className={className}>{children}</div>;
   const anchor = usePointAnchor(at);
+  if (copy === undefined) return <div className={className}>{children}</div>;
+  const target = at?.image ? { image: at.image } : copy;
   const seq = act?.seq;
   const picking = !!pick?.on && seq !== undefined;
   pickOn.current = picking;
@@ -110,7 +120,8 @@ export function Copyable({ copy, children, className, quote, edit, act, who }: {
       <div
         ref={self}
         data-said={who}
-        data-copy-image={typeof copy === "object" || undefined}
+        data-message-menu={act || quote ? "" : undefined}
+        data-copy-image={typeof copy === "object" ? copy.image : undefined}
         {...(pick && seq !== undefined ? { [PICK_SEQ]: seq } : {})}
         // Picked: on its plate (pickplates.tsx), its bubble white (styles.css).
         data-picked={(picking && pick.has(seq)) || undefined}
@@ -156,11 +167,12 @@ export function Copyable({ copy, children, className, quote, edit, act, who }: {
           if (picking && !e.defaultPrevented) (e.preventDefault(), e.stopPropagation(), pick.toggle(seq));
         }}
         onPointerDown={(e) => {
-          down.current = { x: e.clientX, y: e.clientY };
+          const point = menuPoint(e);
+          if (!point) return;
+          down.current = point;
           pointer.current = e.pointerType || "mouse";
           if (e.button === 2 || e.ctrlKey) chose.current = !!getSelection()?.toString();
           // Words being picked: a long press is the system's (its own handles).
-          if (typeof copy === "string" && e.target instanceof Element && e.target.closest("[data-copy-image]")) return;
           if (!pickingText()) lp.onPointerDown(e);
           if (swipes && e.pointerType === "touch" && !pickingText() && !scrollsAcross(e.target, e.currentTarget)) swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY, way: null, dx: 0 };
         }}
@@ -169,10 +181,12 @@ export function Copyable({ copy, children, className, quote, edit, act, who }: {
           // Picking: no menu, a press is all it takes.
           if (picking) return void e.preventDefault();
           if (pickingText() || e.defaultPrevented || !own(e) || (chose.current && getSelection()?.toString())) return;
+          const point = menuPoint(e);
+          if (!point) return;
           e.preventDefault();
           caret.current = caretAt(e.clientX, e.clientY);
           if (!chose.current) getSelection()?.removeAllRanges();
-          setAt({ x: e.clientX, y: e.clientY });
+          setAt(point);
         }}
       >
         <FoldMenu.Provider value={null}>{children}</FoldMenu.Provider>
@@ -212,15 +226,15 @@ export function Copyable({ copy, children, className, quote, edit, act, who }: {
                 )}
                 <Menu.Item
                   onClick={() => {
-                    if (typeof copy === "string") void navigator.clipboard.writeText(copy).then(() => toast(t("msg.copied")));
-                    else void copyImage(copy.image);
+                    if (typeof target === "string") void navigator.clipboard.writeText(target).then(() => toast(t("msg.copied")));
+                    else void copyImage(target.image);
                   }}
                   className={ITEM}
                 >
                   <span className="text-ink-2">
                     <Copy size={15} />
                   </span>
-                  {t(typeof copy === "string" ? "msg.copy" : "msg.copyImage")}
+                  {t(typeof target === "string" ? "msg.copy" : "msg.copyImage")}
                 </Menu.Item>
                 {/* Part of it (kumo, 2026-12-03): a finger's long press copied all of it or nothing. */}
                 {who !== undefined && !picking && offerPickText(lastTouched(), matchMedia(PHONE).matches) && (
