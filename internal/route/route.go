@@ -223,6 +223,13 @@ func (r *Router) Add(c Call) (Call, error) {
 	c.Open = true
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if c.Input != "" {
+		for _, have := range r.open[c.Session] {
+			if have.Input == c.Input {
+				return have, nil
+			}
+		}
+	}
 	if t, ok := r.pending[c.Input]; ok && c.Input != "" {
 		c.Turn = t
 		delete(r.pending, c.Input)

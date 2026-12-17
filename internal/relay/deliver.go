@@ -286,9 +286,12 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	id := session.NewInputID()
 	var givenAt int64
 	r.log.Given(func(at int64) { givenAt = at })
+	addedInj := false
 	if rec, err := json.Marshal(in.Record()); err == nil {
 		if err := r.st.AddInjection(store.Injection{Session: to, Channel: ch, Input: id, Seq: seq, At: givenAt, Record: string(rec)}); err != nil {
 			r.logf("relay: channel %s: keeping what %s was given: %v", ch, to, err)
+		} else {
+			addedInj = true
 		}
 	}
 	// Whose it is, noted before it is given: the turn it begins or joins is (at most) theirs. None:
@@ -326,12 +329,7 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	}
 	_, queued, err := r.ss.SendAs(ctx, to, id, text.String(), sc, steer, imagesOf(runFiles, d.Images)...)
 	if err != nil {
-		r.route.Drop(c)
-		r.host.UnnoteInput(id)
-		// Not given: not kept as given.
-		if err := r.st.RemoveInjection(to, id); err != nil {
-			r.logf("relay: channel %s: forgetting what %s was not given: %v", ch, to, err)
-		}
+		r.UndoSend(Sent{Session: to, Input: id, Call: c, Origin: d.Origin != nil, Injection: addedInj}, err)
 		if gone := (*session.FolderGoneError)(nil); errors.As(err, &gone) {
 			r.folderGone(ch, to, gone.Path, d.Link.Origin)
 			return false, nil
@@ -532,4 +530,46 @@ func ScriptTriggers(x store.Script) []api.Trigger {
 func (r *Relay) folderGone(ch, to, path, origin string) {
 	r.logf("relay: channel %s: %s not woken: its folder %s is gone", ch, to, path)
 	r.out.Failed([]string{ch}, to, (&session.FolderGoneError{Path: path}).Error(), origin)
+}
+
+// Sent names the delivery state recorded before SendAs that rolls back only when delivery
+// definitely did not leave this node.
+type Sent struct {
+	Session   string
+	Input     string
+	Call      route.Call
+	Origin    bool
+	Injection bool
+	Channel   string
+	Seq       int64
+	Marked    []string
+}
+
+// UndoSend rolls back s when err is a definite failure before the peer received the request. When
+// err wraps sessions.ErrUnanswered, the peer may still accept and run the input, so the call,
+// input origin, injection and channel message stay intact for late notices.
+func (r *Relay) UndoSend(s Sent, err error) bool {
+	if err == nil || errors.Is(err, sessions.ErrUnanswered) {
+		return false
+	}
+	if s.Call.ID != 0 && r.route != nil {
+		r.route.Drop(s.Call)
+	}
+	if s.Origin && s.Input != "" && r.host != nil {
+		r.host.UnnoteInput(s.Input)
+	}
+	if s.Injection && s.Input != "" && r.st != nil {
+		if derr := r.st.RemoveInjection(s.Session, s.Input); derr != nil {
+			r.logf("relay: forgetting what %s was not given (%s): %v", s.Session, s.Input, derr)
+		}
+	}
+	if s.Seq != 0 && s.Channel != "" {
+		if r.log != nil {
+			r.log.Unsay(s.Channel, s.Seq)
+		}
+		if r.host != nil {
+			r.host.Unnames(s.Channel, s.Seq, s.Marked)
+		}
+	}
+	return true
 }

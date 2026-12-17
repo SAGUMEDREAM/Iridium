@@ -965,7 +965,7 @@ func (s *Server) command(ctx context.Context, c caller, from, ch, to string, req
 	s.noteInput(to, req.ID, origin)
 	input, queued, err := s.ss.SendAs(ctx, to, req.ID, satori.ForwardWords(text), s.callBy(session.Call{Channel: ch, From: from}, &origin), true, images...)
 	if err != nil {
-		s.unnoteInput(req.ID)
+		s.relay.UndoSend(relay.Sent{Session: to, Input: req.ID, Origin: true}, err)
 		return api.SendReply{}, err
 	}
 	return api.SendReply{Input: input, Queued: queued, To: to, Command: s.ss.RunsItself(to, text)}, nil

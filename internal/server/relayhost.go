@@ -71,7 +71,12 @@ func (h relayHost) Far(id string) (string, bool) {
 func (h relayHost) NoteInput(id, input string, o gate.Identity)          { h.s.noteInput(id, input, o) }
 func (h relayHost) CallBy(c session.Call, o *gate.Identity) session.Call { return h.s.callBy(c, o) }
 
-func (h relayHost) SaidOrigin(id string) (gate.Identity, bool) { return h.s.saidOrigin(id) }
+func (h relayHost) SaidOrigin(id string) (gate.Identity, bool) {
+	if o, ok := h.s.saidOrigin(id); ok {
+		return o, true
+	}
+	return h.s.noOne(), true
+}
 func (h relayHost) OriginOfInput(id, input, turn string) (gate.Identity, bool) {
 	if turn != "" {
 		if o, ok := h.s.keptOriginOf(turnOriginKey(id, turn)); ok {

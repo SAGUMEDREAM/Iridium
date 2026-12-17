@@ -448,9 +448,6 @@ func (s *Server) beginOrigin(n session.Notice) (gate.Identity, bool) {
 		if o, ok := s.recordedInputOrigin(id, n.Input); ok {
 			return o, true
 		}
-		if app, far := s.farSelf(id); far {
-			return app, true
-		}
 		return s.noOne(), true
 	}
 	return s.selfBegun(id)

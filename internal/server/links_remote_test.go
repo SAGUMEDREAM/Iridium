@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +18,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 )
 
 // A file link of an agent at another computer (docs/api.md "文件链接"): its path a place, a bare
@@ -163,4 +166,95 @@ func TestForwardOwnNodeRefusedAsNoSuchNode(t *testing.T) {
 	if code == http.StatusForbidden || !strings.Contains(e.Message, "is this one") {
 		t.Fatalf("Forward(%s/ch-1) = %d %+v, want no_such_node 'is this one'", l.s.ownName(), code, e)
 	}
+}
+
+// A SendAs call over Link whose request already reached the peer before the caller's context
+// expired returns sessions.ErrUnanswered: the channel keeps the message, route call, and input
+// origin so the late turn runs as the sender (directory 200), while unrecorded inputs fail closed
+// to noOne rather than falling back to farSelf or HostIdentity.
+func TestUnansweredFarDeliveryPreservesOriginAndMessage(t *testing.T) {
+	t.Parallel()
+	b, a := start(t), start(t)
+	rm := pairLink(t, a, b)
+	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
+	b.waitReply("web", ch, "ok: first")
+	var ms api.ChannelMembers
+	b.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: rm.App, Agent: "claude", Nick: "helper"}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Node == rm.App })
+	if i < 0 {
+		t.Fatalf("members: %+v", ms.Members)
+	}
+	far, nick := ms.Members[i].Session, ms.Members[i].Shown
+
+	if o, ok := b.s.beginOrigin(session.Notice{Session: far, Kind: session.NoticeTurnStart, Input: "unrecorded-input"}); !ok || o.Login != unknownOrigin {
+		t.Fatalf("beginOrigin(unrecorded) = %+v %v, want %q", o, ok, unknownOrigin)
+	}
+	if o, ok := (relayHost{b.s}).SaidOrigin("no-such-session"); !ok || o.Login != unknownOrigin {
+		t.Fatalf("SaidOrigin(unknown) = %+v %v, want %q", o, ok, unknownOrigin)
+	}
+
+	// Grant B's user Bash on A as well, so both B's own directory (routed to B via WorkChannel,
+	// Seira #52) and A's directory succeed in the late turn.
+	linkID, ok := a.s.links.Of(b.s.self)
+	if !ok {
+		t.Fatal("no Link at A for B")
+	}
+	a.want(200, "socket", "PUT", grantPath("link:"+linkID, b.s.personID(b.s.meID())), api.MachineGrant{Bash: true}, nil)
+
+	// Hold A's relay lock on far so A records the input origin upon receiving SendAs and pauses
+	// before replying over the wire; then cancel B's request context after A receives it.
+	unlock := a.s.relay.Lock(far)
+	released := false
+	defer func() {
+		if !released {
+			unlock()
+		}
+	}()
+
+	me := caller{Identity: b.s.webWho(b.s.meID(), meName)}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	type res struct {
+		rep api.SendReply
+		err error
+	}
+	done := make(chan res, 1)
+	go func() {
+		rep, err := b.s.sendChannel(ctx, me, "web", ch, api.Send{Text: "@" + nick + " HOLD"}, nil)
+		done <- res{rep, err}
+	}()
+
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		rows, err := a.s.st.KeptUnder(inputOriginPrefix + far + ":")
+		if err == nil && len(rows) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("A did not record input origin from B's SendAs")
+		}
+	}
+	cancel()
+	got := <-done
+	if !errors.Is(got.err, sessions.ErrUnanswered) {
+		t.Fatalf("sendChannel err = %v, want sessions.ErrUnanswered", got.err)
+	}
+
+	// Message must remain in the channel on ErrUnanswered.
+	said := b.said("web", ch)
+	if !slices.ContainsFunc(said, func(line string) bool { return strings.Contains(line, "@"+nick+" HOLD") }) {
+		t.Fatalf("message lost after ErrUnanswered: %v", said)
+	}
+
+	// Release A's relay lock so A starts the turn and sends NoticeTurnStart back to B.
+	released = true
+	unlock()
+	waitFarTurn(t, a, b, far)
+
+	o, ok := b.s.originOf(far)
+	if !ok || o.ID() != me.ID() {
+		t.Fatalf("B originOf(%s) = %+v %v, want %s", far, o, ok, me.ID())
+	}
+	// Exact #52 path: far on A calls its ir, which A routes to B; B resolves far's turn origin as
+	// B's user and serves B's user's directory with 200 instead of 403.
+	a.want(200, "agent-in:"+far, "GET", "/v1/internal/files?path="+url.QueryEscape(atHost(b.work)), nil, nil)
 }

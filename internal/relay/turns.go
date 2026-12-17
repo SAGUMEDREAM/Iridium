@@ -336,19 +336,17 @@ func (r *Relay) tellLocked(ctx context.Context, to string, c *route.Call, after,
 		from = r.callerOf(to, *c, after, origPtr)
 	}
 	in, text := h.give(w, session.CallTell, &from)
+	addedInj := false
 	if rec, err := json.Marshal(in.Record()); err == nil {
+		_ = r.st.RemoveInjection(to, id)
 		if err := r.st.AddInjection(store.Injection{Session: to, Input: id, Record: string(rec)}); err != nil {
 			r.logf("relay: keeping what %s was told: %v", to, err)
+		} else {
+			addedInj = true
 		}
 	}
 	if _, _, err := r.ss.SendAs(ctx, to, id, text.String(), from, steer); err != nil {
-		if made.ID != 0 {
-			r.route.Drop(made)
-		}
-		if notedOrigin {
-			r.host.UnnoteInput(id)
-		}
-		_ = r.st.RemoveInjection(to, id)
+		r.UndoSend(Sent{Session: to, Input: id, Call: made, Origin: notedOrigin, Injection: addedInj}, err)
 		return err
 	}
 	keep()

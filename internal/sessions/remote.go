@@ -556,15 +556,15 @@ func (r *Remote) call(ctx context.Context, method string, out []any, args ...any
 	// Never replay a call once writing it has begun: the peer may have accepted it.
 	if err := c.Write(ctx, m); err != nil {
 		drop()
-		return cmp.Or(ctx.Err(), ErrOffline)
+		return fmt.Errorf("%w: %w", ErrUnanswered, cmp.Or(ctx.Err(), ErrOffline))
 	}
 	select {
 	case <-ctx.Done():
 		drop()
-		return ctx.Err()
+		return fmt.Errorf("%w: %w", ErrUnanswered, ctx.Err())
 	case got, ok := <-ch:
 		if !ok {
-			return ErrOffline
+			return fmt.Errorf("%w: %w", ErrUnanswered, ErrOffline)
 		}
 		if got.E != nil {
 			return got.E.err()

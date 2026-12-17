@@ -235,6 +235,9 @@ var (
 	ErrOffline = fmt.Errorf("%w: the Iridium it runs at is not connected", session.ErrNotLive)
 	// ErrOlder: it is, but answers no such call (an older version).
 	ErrOlder = fmt.Errorf("%w: the Iridium it runs at is of an older version", session.ErrNotLive)
+	// ErrUnanswered: writing the call to the peer began or succeeded, then no answer came before
+	// the context or connection ended; the peer may still accept and run it.
+	ErrUnanswered = errors.New("the call went out, with no answer before it ended")
 )
 
 // Conn is the connection's end: messages read one at a time, written from any goroutine. Ping
