@@ -9,7 +9,7 @@ import { LongWords } from "./longwords";
 import { Forwards } from "./forwardcard";
 import { fwdFileRefs, msgWords, splitForwards } from "./forward";
 import { linesOf } from "./channel/folds";
-import { Archive, ArchiveRestore, ArrowUpRight, BookOpen, Bot, BotMessageSquare, ChartColumn, Check, ChevronRight, CircleStop, CircleX, Clock, CloudDownload, CloudUpload, CodeXml, Copy, Cpu, Earth, FileCode, FileDiff, FilePen, Files as FilesIcon, FileText, FlaskConical, FolderGit2, FolderOpen, Folders, FoldVertical, GitBranch, GitCommitHorizontal, GitPullRequest, Globe, Hammer, History, Hourglass, Image as ImageIcon, KeyRound, Laptop, Link2, List, ListChecks, LoaderCircle, LockKeyhole, MessageCircleQuestionMark, MessageSquarePlus, Monitor, MonitorSmartphone, MousePointerClick, Network, Package, PencilLine, Plug, Reply, RotateCcw, RotateCw, Search, Send, ServerCog, SlidersHorizontal, Smartphone, Trash2, type LucideIcon, Undo2, UserRound, Workflow as WorkflowIcon, Wrench, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowUpRight, BookOpen, Bot, BotMessageSquare, ChartColumn, ChevronRight, CircleStop, CircleX, Clock, CloudDownload, CloudUpload, CodeXml, Cpu, Earth, FileCode, FileDiff, FilePen, Files as FilesIcon, FileText, FlaskConical, FolderGit2, FolderOpen, Folders, FoldVertical, GitBranch, GitCommitHorizontal, GitPullRequest, Globe, Hammer, History, Hourglass, Image as ImageIcon, KeyRound, Laptop, Link2, List, ListChecks, LoaderCircle, LockKeyhole, MessageCircleQuestionMark, MessageSquarePlus, Monitor, MonitorSmartphone, MousePointerClick, Network, Package, PencilLine, Plug, Reply, RotateCcw, RotateCw, Search, Send, ServerCog, SlidersHorizontal, Smartphone, Trash2, type LucideIcon, Undo2, UserRound, Workflow as WorkflowIcon, Wrench, X } from "lucide-react";
 import { Copyable } from "./copyable";
 import { Dispatch, Sent as SentTo, TaskBack } from "./dispatched";
 import { handBack, toldOf } from "./dispatch";
@@ -36,9 +36,8 @@ import { SystemMark } from "../me";
 import { openSettings } from "../route";
 import { Files, isLink, Picture, previews, SentFile, shownAs } from "./files";
 import { Pictures, PictureToggle } from "./pictures";
-import { cpOfCall, isShell, newOfCall, remotePreview, type Cmd, type CpSide } from "./cmd";
-import { argOf, bgLaunch, cmdOfStep, diffSum, foldLine, foldSaid, foldSpan, hasScript, icmOfCall, inputOf, kindOf, kindOfCall, lineDiff, runCmds, sideText, toolLabel, unifiedDiff, type Diff, type Kind, type Shown, type Step, type Tool } from "./fold";
-import { analyzeIcm, formatIcmCode, shortIcmPath, type IcmOp } from "./icm";
+import { cmdOfCall, cpOfCall, isShell, newOfCall, remotePreview, type Cmd, type CpSide } from "./cmd";
+import { argOf, bgLaunch, diffSum, foldLine, foldSaid, foldSpan, hasScript, inputOf, kindOf, kindOfCall, runCmds, sideText, toolLabel, unifiedDiff, type Diff, type Kind, type Shown, type Step, type Tool } from "./fold";
 import { Code } from "./hl";
 import { Markdown, Streamed } from "./markdown";
 import { chatLogoSize, useChatFace, usePx } from "./size";
@@ -889,9 +888,9 @@ export const DiffStat = ({ d }: { d: Diff }) => (
 );
 const failed = (s: Step) => s.kind === "tool" && !!s.result?.error;
 
-/** A step's icon: its kind's, a shell command's or ir_code action's sort's, red if it failed. */
+/** A step's icon: its kind's, a shell command's sort's, red if it failed. */
 export const StepIcon = ({ s, className }: { s: Step; className?: string }) =>
-  s.kind === "thinking" ? <KindIcon kind="thinking" className={className} /> : <KindIcon kind={kindOfCall(s)} cmd={cmdOfStep(s)} shell={isShell(s.name)} failed={failed(s)} className={className} />;
+  s.kind === "thinking" ? <KindIcon kind="thinking" className={className} /> : <KindIcon kind={kindOfCall(s)} cmd={cmdOfCall(s)} shell={isShell(s.name)} failed={failed(s)} className={className} />;
 
 /** A thinking's line: its icon (bare: none, its row has it), 思考 (now: 思考中, breathing), its
  *  words in one line, markdown's marks left out. A step done and the thinking now alike. */
@@ -911,16 +910,14 @@ export function StepLine({ s, cwd, bare }: { s: Step; cwd?: string; bare?: boole
   if (s.kind === "thinking") return <ThinkingLine text={s.text} bare={bare} />;
   const a = argOf(s, cwd);
   const cp = cpOfCall(s);
-  const remoteShell = remotePreview(s);
-  const remoteIcm = remoteShell ? undefined : icmOfCall(s, cwd)?.remote;
-  const remote = remoteShell ?? remoteIcm;
+  const remote = remotePreview(s);
   // Sent to the background: done here as it began, what it does goes on (the work bar has it).
   const bg = bgLaunch(s);
   return (
     <>
       {!bare && <StepIcon s={s} />}
-      {bg ? <span className="shrink-0 text-ink-2">{t(bg === "agent" ? "work.agentSent" : "work.bgShell")}</span> : !isShell(s.name) && <span className="shrink-0 text-ink-2">{toolLabel(s.name)}</span>}
-      {cp ? <CpArg from={cp.from} to={cp.to} /> : <span className={cn("min-w-0 truncate", a.code ? "font-mono text-xs" : "text-xs")}>{remoteShell?.command ?? a.arg}</span>}
+      {bg ? <span className="shrink-0 text-ink-2">{t(bg === "agent" ? "work.agentSent" : "work.bgShell")}</span> : !isShell(s.name) && toolLabel(s.name) && <span className="shrink-0 text-ink-2">{toolLabel(s.name)}</span>}
+      {cp ? <CpArg from={cp.from} to={cp.to} /> : <span className={cn("min-w-0 truncate", a.code ? "font-mono text-xs" : "text-xs")}>{remote?.command ?? a.arg}</span>}
       {remote && <span className="max-w-[35%] shrink-0 truncate text-xs text-ink-4" title={remote.target}>{remote.label}</span>}
       {a.diff && !failed(s) && <DiffStat d={a.diff} />}
       {failed(s) && <CircleX size={13} className="shrink-0 text-err" aria-label={t("msg.failed")} />}
@@ -1025,9 +1022,9 @@ function StepsFold({ steps, session, cwd }: { steps: Step[]; session: string; cw
         <span className="min-w-0 truncate">
           {runs.map((r, i) => (
             <span key={i} className={cn(i > 0 && "ml-3")}>
-              {(r.name ? runCmds(steps, r.name) : [{ kind: undefined, cmd: undefined, image: undefined, n: 1, failed: false }]).map((g, j, gs) => (
+              {(r.name ? runCmds(steps, r.name) : [{ cmd: undefined, image: undefined, n: 1, failed: false }]).map((g, j, gs) => (
                 <span key={j} className={cn("inline-block", j < gs.length - 1 ? "mr-1.5" : !isShell(r.name) && "mr-2")}>
-                  <KindIcon kind={r.name ? (g.kind ?? (g.image ? "image" : kindOf(r.name))) : "thinking"} cmd={g.cmd} shell={isShell(r.name)} failed={g.failed} className="inline-block align-[-2.5px]" />
+                  <KindIcon kind={r.name ? (g.image ? "image" : kindOf(r.name)) : "thinking"} cmd={g.cmd} shell={isShell(r.name)} failed={g.failed} className="inline-block align-[-2.5px]" />
                   {(gs.length > 1 || isShell(r.name)) && g.n > 1 && <span className={cn("text-xs tabular-nums", g.failed && "text-err")}>×{g.n}</span>}
                 </span>
               ))}
@@ -1249,8 +1246,7 @@ function TermKey({ command, answer }: { command: string; answer?: string }) {
   );
 }
 
-export function StepCard({ s, session, cwd }: { s: Step; session: string; cwd?: string }) {
-  const isCode = s.kind === "tool" && kindOf(s.name) === "code";
+export function StepCard({ s, session }: { s: Step; session: string; cwd?: string }) {
   const rawCmd = (() => {
     if (s.kind !== "tool" || !isShell(s.name)) return undefined;
     const i = inputOf(s.input);
@@ -1265,24 +1261,20 @@ export function StepCard({ s, session, cwd }: { s: Step; session: string; cwd?: 
         <Clipped text={s.text ?? ""} length={s.length} at={s.at} session={session} prose asked />
       ) : (
         <>
-          {isCode ? (
-            <IcmProgram s={s} session={session} cwd={cwd} />
-          ) : rawCmd !== undefined ? (
+          {rawCmd !== undefined ? (
             <Lead mark="$">
               <Clipped text={s.input ?? ""} length={s.length} at={s.at} session={session} shell asked />
             </Lead>
           ) : (
             <Clipped text={s.input ?? ""} length={s.length} at={s.at} session={session} fields asked />
           )}
-          {/* For ir_code, show emitted pictures ahead of long stdout logs so they are seen at once. */}
-          {isCode && hasImages && <Pictures session={session} s={s} />}
           {hasOut && s.result ? (
             <Lead mark="⎿" dim={!s.result.error}>
               {s.name === "Agent" || s.name === "Task" ? <SubResult r={s.result} session={session} fold={false} /> : <Clipped text={s.result!.text} length={s.result!.length} at={s.result!.at} session={session} error={s.result!.error} asked />}
             </Lead>
           ) : null}
           {/* Nothing came back (a cd), or not yet: no line for it, no 暂无结果 (kumo, 2026-11-25). */}
-          {!isCode && hasImages && <Pictures session={session} s={s} />}
+          {hasImages && <Pictures session={session} s={s} />}
           {/* The sessions it names by id, each a card going there (ir send, ir wait); not a list's
               many (ir ls): the sidebar has those. ir new's is under its line (Opened). */}
           {!newOfCall(s) && <NamedCards text={s.input ?? ""} also={s.result?.text} />}
@@ -1290,233 +1282,6 @@ export function StepCard({ s, session, cwd }: { s: Step; session: string; cwd?: 
           {rawCmd !== undefined && <TermKey command={rawCmd} answer={s.result?.text} />}
         </>
       )}
-    </div>
-  );
-}
-
-const ICM_MAX_OPS = 8;
-
-/** Structured detail view for an ir_code call inside StepCard: surfaces extracted ir.* operations
- *  (unified diffs for ir.edit, unescaped bash-highlighted commands for ir.sh/ir.bash, files read,
- *  API calls, computer use) alongside a formatted, copyable JS script block. */
-function IcmProgram({ s, session, cwd }: { s: Step; session: string; cwd?: string }) {
-  const [whole, setWhole] = useState<string | undefined>(() => {
-    const b = heldBlock(session, s.at);
-    return b && wholeText(b);
-  });
-  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
-  const cut = s.length !== undefined && s.length > 0 && whole === undefined;
-  useEffect(() => {
-    if (!cut || state !== "idle") return;
-    setState("busy");
-    wholeBlock(session, s.at).then(
-      (d) => (setWhole(wholeText(d)), setState("idle")),
-      () => setState("failed"),
-    );
-  }, [cut, session, s.at]);
-
-  const shown = whole ?? (s.input ?? "");
-  const inp = useMemo(() => inputOf(shown), [shown]);
-  const code = typeof inp.code === "string" ? inp.code : "";
-  const timeoutMs = typeof inp.timeout_ms === "number" && inp.timeout_ms !== 30_000 ? inp.timeout_ms : undefined;
-  const maxTok = typeof inp.max_output_tokens === "number" && inp.max_output_tokens !== 4000 ? inp.max_output_tokens : undefined;
-  const analysis = useMemo(() => (code ? analyzeIcm(code, cwd, !!s.result?.images?.length) : undefined), [code, cwd, s.result?.images?.length]);
-  const formatted = useMemo(() => (code ? formatIcmCode(code) : ""), [code]);
-  const lineCount = formatted ? formatted.split("\n").length : 0;
-
-  const visibleOps = useMemo(() => {
-    const raw = analysis?.ops ?? [];
-    const io = raw.filter((o) => o.op !== "state");
-    return io.length ? io : raw;
-  }, [analysis]);
-  const shownOps = visibleOps.slice(0, ICM_MAX_OPS);
-  const extraOps = Math.max(0, visibleOps.length - shownOps.length);
-
-  const [manualOpen, setManualOpen] = useState<boolean | null>(null);
-  const [copied, setCopied] = useState(false);
-  useEffect(() => setManualOpen(null), [s.at]);
-  const isErr = s.kind === "tool" && !!s.result?.error;
-  const defaultOpen = shownOps.length === 0 || isErr || (!!analysis?.hasLogic && lineCount <= 12);
-  const scriptOpen = manualOpen ?? defaultOpen;
-
-  const copyCode = () => {
-    if (!code) return;
-    void navigator.clipboard.writeText(code).then(() => {
-      setCopied(true);
-      toast(t("msg.copied"));
-      setTimeout(() => setCopied(false), 1500);
-    });
-  };
-
-  if (!code) return <Fields text={shown} />;
-
-  const metaParts = [timeoutMs !== undefined && lasted(timeoutMs), maxTok !== undefined && `${tok(maxTok)} tok`].filter(Boolean);
-
-  return (
-    <div className="grid min-w-0 gap-1.5">
-      {shownOps.length > 0 && (
-        <div className="grid min-w-0 gap-1.5" data-icm-ops="">
-          {shownOps.map((op, idx) => (
-            <IcmOpRow key={idx} op={op} cwd={cwd} bases={analysis?.bases} />
-          ))}
-          {extraOps > 0 && <span className="pl-5 text-xs text-ink-4 tabular-nums">+{extraOps}</span>}
-        </div>
-      )}
-      {shownOps.length > 0 || metaParts.length > 0 || lineCount > 8 ? (
-        <div className="grid min-w-0 gap-0.5">
-          <div className="flex min-w-0 items-center gap-1.5 text-xs text-ink-3">
-            <button
-              type="button"
-              aria-expanded={scriptOpen}
-              onClick={() => setManualOpen(!scriptOpen)}
-              className="flex h-6 min-w-0 cursor-pointer items-center gap-1 rounded-sm px-1 -ml-1 text-left outline-none hover:g-picked hover:text-ink-2 focus-visible:g-picked"
-            >
-              <ChevronRight size={12} aria-hidden className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-2)", scriptOpen && "rotate-90")} />
-              <span className="shrink-0">{t("msg.script")}</span>
-              <span className="shrink-0 text-ink-4 tabular-nums">{t("msg.lines", { n: lineCount })}</span>
-            </button>
-            {metaParts.length > 0 && <span className="min-w-0 truncate font-mono text-[length:calc(11px*var(--s))] text-ink-4 tabular-nums">{metaParts.join(" · ")}</span>}
-            <Tip label={t("msg.copy")}>
-              <button type="button" aria-label={t("msg.copy")} onClick={copyCode} className="g-press ml-auto grid size-6 shrink-0 cursor-pointer place-items-center rounded-sm text-ink-4 hover:g-picked hover:text-ink-2 focus-visible:g-picked">
-                {copied ? <Check size={12} /> : <Copy size={12} />}
-              </button>
-            </Tip>
-          </div>
-          {scriptOpen && (
-            <Lead mark="›">
-              <Pre text={formatted} lang="javascript" />
-            </Lead>
-          )}
-        </div>
-      ) : (
-        <Lead mark="›">
-          <Pre text={formatted} lang="javascript" />
-        </Lead>
-      )}
-      {state === "failed" && <span className="text-xs text-err">{t("err.whole")}</span>}
-    </div>
-  );
-}
-
-/** One extracted ir.* operation inside an ir_code StepCard. */
-function IcmOpRow({ op, cwd, bases }: { op: IcmOp; cwd?: string; bases?: string[] }) {
-  if (op.op === "edit") {
-    const d = op.exact && op.old !== undefined && op.next !== undefined ? lineDiff(op.old, op.next) : undefined;
-    const path = op.path ? shortIcmPath(op.path, cwd, bases) : "";
-    return (
-      <div className="grid min-w-0 gap-1">
-        <div className="flex min-w-0 items-center gap-1.5 text-xs">
-          <KindIcon kind="edit" size={13} />
-          <span className="min-w-0 truncate font-mono text-ink-2">{path || "ir.edit"}</span>
-          {d && (d.added > 0 || d.taken > 0) && <DiffStat d={d} />}
-          {op.remote && <span className="ml-auto max-w-[40%] shrink-0 truncate text-ink-4">{op.remote.label}</span>}
-        </div>
-        {op.exact && op.old !== undefined && op.next !== undefined && (
-          <div className="ml-1.5 pl-2.5 shadow-[inset_1px_0_0_var(--edge)]">
-            <DiffBlock oldText={op.old} newText={op.next} />
-          </div>
-        )}
-      </div>
-    );
-  }
-  if (op.op === "write") {
-    const added = op.exact && op.content !== undefined ? (op.content ? op.content.replace(/\n$/, "").split("\n").length : 0) : 0;
-    const path = op.path ? shortIcmPath(op.path, cwd, bases) : "";
-    return (
-      <div className="grid min-w-0 gap-1">
-        <div className="flex min-w-0 items-center gap-1.5 text-xs">
-          <KindIcon kind="edit" size={13} />
-          <span className="min-w-0 truncate font-mono text-ink-2">{path || "ir.write"}</span>
-          {added > 0 && <DiffStat d={{ added, taken: 0 }} />}
-          {op.remote && <span className="ml-auto max-w-[40%] shrink-0 truncate text-ink-4">{op.remote.label}</span>}
-        </div>
-        {op.exact && op.content && (
-          <div className="ml-1.5 pl-2.5 shadow-[inset_1px_0_0_var(--edge)]">
-            <Pre text={op.content} lang={op.path} />
-          </div>
-        )}
-      </div>
-    );
-  }
-  if (op.op === "sh" || op.op === "bash") {
-    const remote = op.op === "sh" ? op.remote : undefined;
-    const shellWith = op.op === "sh" ? op.with : undefined;
-    return (
-      <div className="grid min-w-0 gap-0.5">
-        {(remote || shellWith) && (
-          <div className="flex min-w-0 items-center gap-1.5 text-xs text-ink-4">
-            <KindIcon kind="command" cmd={op.cmd} size={13} />
-            {remote && <span className="min-w-0 truncate">{remote.label}</span>}
-            {shellWith && <span className="shrink-0 font-mono">{shellWith}</span>}
-          </div>
-        )}
-        {op.command ? (
-          <Lead mark="$">
-            <Pre text={op.command} lang="bash" />
-          </Lead>
-        ) : (
-          <div className="flex min-w-0 items-center gap-1.5 text-xs text-ink-3">
-            <KindIcon kind="command" cmd={op.cmd} size={13} />
-            <span className="font-mono">{op.op === "sh" ? "ir.sh" : "ir.bash"}</span>
-          </div>
-        )}
-      </div>
-    );
-  }
-  if (op.op === "read") {
-    const path = op.path ? shortIcmPath(op.path, cwd, bases) : "";
-    const range = op.offset || op.limit ? `:${op.offset ?? 1}${op.limit ? `+${op.limit}` : ""}` : "";
-    return (
-      <div className="flex min-w-0 items-center gap-1.5 text-xs">
-        <KindIcon kind={op.isImage ? "image" : "read"} size={13} />
-        <span className="min-w-0 truncate font-mono text-ink-2">
-          {path || "ir.read"}
-          {range && <span className="text-ink-4">{range}</span>}
-        </span>
-        {op.remote && <span className="ml-auto max-w-[40%] shrink-0 truncate text-ink-4">{op.remote.label}</span>}
-      </div>
-    );
-  }
-  if (op.op === "api") {
-    return (
-      <div className="flex min-w-0 items-baseline gap-1.5 text-xs">
-        <KindIcon kind="command" cmd={op.cmd} size={13} className="self-center" />
-        {op.method && op.path?.includes("/") && <span className="shrink-0 font-mono text-ink-4">{op.method}</span>}
-        <span className="shrink-0 font-mono text-ink-2">{op.path || "ir.api"}</span>
-        {op.body && <span className="min-w-0 truncate font-mono text-ink-4">{op.body}</span>}
-      </div>
-    );
-  }
-  if (op.op === "cu") {
-    return (
-      <div className="grid min-w-0 gap-0.5">
-        <div className="flex min-w-0 items-center gap-1.5 text-xs">
-          <KindIcon kind="computer" size={13} />
-          {op.computer && <span className="shrink-0 font-mono text-ink-2">{op.computer}</span>}
-          {op.goal && <span className="min-w-0 truncate text-ink-2">{op.goal}</span>}
-        </div>
-        {op.script && (
-          <Lead mark="›">
-            <Pre text={op.script} />
-          </Lead>
-        )}
-      </div>
-    );
-  }
-  if (op.op === "img") {
-    return (
-      <div className="flex min-w-0 items-center gap-1.5 text-xs">
-        <KindIcon kind="image" size={13} />
-        <span className="shrink-0 font-mono text-ink-2">{op.action === "emit" ? "image" : `ir.img.${op.action}`}</span>
-        {op.detail && <span className="min-w-0 truncate font-mono text-ink-4">{op.detail}</span>}
-      </div>
-    );
-  }
-  return (
-    <div className="flex min-w-0 items-center gap-1.5 text-xs">
-      <KindIcon kind="code" size={13} />
-      <span className="shrink-0 font-mono text-ink-2">{op.action === "help" ? "ir.help" : op.action}</span>
-      {op.key && <span className="min-w-0 truncate font-mono text-ink-4">{op.key}</span>}
     </div>
   );
 }
@@ -1691,7 +1456,7 @@ export function Running({ tool, cwd }: { tool: Tool; cwd: string }) {
   const secs = tool.time ? Math.max(0, Math.round((now - tool.time) / 1000)) : null;
   return (
     <div className="flex h-7 min-w-0 items-center gap-2 text-sm" aria-live="off">
-      <KindIcon kind={kindOfCall(tool)} cmd={cmdOfStep(tool)} shell={isShell(tool.name)} />
+      <KindIcon kind={kindOfCall(tool)} cmd={cmdOfCall(tool)} shell={isShell(tool.name)} />
       {!isShell(tool.name) && <span className="shine shrink-0">{toolLabel(tool.name)}</span>}
       <span className={cn("shine min-w-0 truncate", a.code ? "font-mono text-xs" : "text-xs")}>{a.arg}</span>
       {secs !== null && <span className="ml-auto shrink-0 text-xs text-ink-3 tabular-nums">{secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m${secs % 60}s`}</span>}

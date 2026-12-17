@@ -332,8 +332,6 @@ export const zh = {
   "msg.input": "输入",
   "msg.output": "输出",
   "msg.whole": "看全文（{n} 字）",
-  "msg.script": "脚本",
-  "msg.lines": "{n} 行",
   "given.chars": "{n} 字",
   "given.system": "系统提示",
   "given.iridium": "Ir 的话",

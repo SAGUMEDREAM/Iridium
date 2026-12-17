@@ -317,6 +317,17 @@ func parseWorkTag(content string) (from, to int64, steps int, ok bool) {
 
 // briefSpan selects the blocks in one work span, pairs separate result blocks onto their tool
 // calls, caps by steps when to is unset, and returns their minimal brief forms.
+// parentAt strips the synthetic child suffix from expanded ir_code block IDs
+// ("10.0.2" -> "10.0") so live step limits count top-level tool calls.
+func parentAt(at string) string {
+	if i := strings.IndexByte(at, '.'); i >= 0 {
+		if j := strings.IndexByte(at[i+1:], '.'); j >= 0 {
+			return at[:i+1+j]
+		}
+	}
+	return at
+}
+
 func briefSpan(blocks []api.Block, block string, from *int64, to int64, steps int) []api.Block {
 	var picked []api.Block
 	if from != nil && *from >= 0 {
@@ -328,6 +339,7 @@ func briefSpan(blocks []api.Block, block string, from *int64, to int64, steps in
 			}
 		}
 		calls := 0
+		lastParent := ""
 		for _, b := range blocks {
 			l := line(b.At)
 			if l < *from || (to > 0 && l >= to) {
@@ -343,10 +355,14 @@ func briefSpan(blocks []api.Block, block string, from *int64, to int64, steps in
 					continue
 				}
 			case api.BlockKindTool:
-				if to == 0 && steps > 0 && calls >= steps {
-					return picked
+				p := parentAt(b.At)
+				if p != lastParent {
+					if to == 0 && steps > 0 && calls >= steps {
+						return picked
+					}
+					calls++
+					lastParent = p
 				}
-				calls++
 				if b.Result == nil && b.ID != "" {
 					if r, ok := res[b.ID]; ok {
 						b.Result = &api.Result{At: r.At, Time: r.Time, Error: r.Error, Images: r.Images}
@@ -478,6 +494,7 @@ func firstWorks(self string, ask func(method, path string, body any) (json.RawMe
 						pages = pages[1:]
 					}
 					calls := 0
+					lastParent := ""
 					for hop := 0; hop < 4; hop++ {
 						var page api.MessagePage
 						if hop < len(pages) {
@@ -501,7 +518,10 @@ func firstWorks(self string, ask func(method, path string, body any) (json.RawMe
 						if w.to == 0 {
 							for _, b := range page.Blocks {
 								if b.Kind == api.BlockKindTool && line(b.At) >= *w.from {
-									calls++
+									if p := parentAt(b.At); p != lastParent {
+										calls++
+										lastParent = p
+									}
 								}
 							}
 							if calls >= w.steps {

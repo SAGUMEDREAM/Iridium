@@ -117,7 +117,7 @@ function briefInputClient(b: Block): string | undefined {
       if (typeof v === "string" && v) out[k] = clip(v, limit);
     }
   };
-  copy(240, "file_path", "notebook_path", "path");
+  copy(240, "file_path", "notebook_path", "path", "place");
   copy(400, "command", "cmd");
   if (kindOf(b.name) === "code") copy(1000, "code");
   if (kindOf(b.name) === "computer") copy(240, "computer", "script", "goal");
@@ -213,14 +213,29 @@ export function stepsOf(blocks: Block[], running: boolean): Step[] {
   return folded(blocks, running).flatMap((b) => (b.kind === "fold" ? b.steps.filter((s) => s.kind === "tool") : b.kind === "running" ? [b.tool as Step] : []));
 }
 
+/** The parent block position of a step ("10.0" for both "10.0" and expanded "10.0.2"). */
+function parentAt(at: string): string {
+  const first = at.indexOf(".");
+  if (first < 0) return at;
+  const second = at.indexOf(".", first + 1);
+  return second < 0 ? at : at.slice(0, second);
+}
+
 /** The steps of a span read so far with its thinking, as far as its limit-th call (all, with none). */
 export function allStepsOf(blocks: Block[], running: boolean, limit?: number): Step[] {
   const all = folded(blocks, running).flatMap((b) => (b.kind === "fold" ? b.steps : b.kind === "running" ? [b.tool as Step] : []));
   if (limit === undefined) return all;
   let calls = 0;
+  let prevParent = "";
   const out: Step[] = [];
   for (const s of all) {
-    if (s.kind === "tool" && ++calls > limit) break;
+    if (s.kind === "tool") {
+      const p = parentAt(s.at);
+      if (p !== prevParent) {
+        if (++calls > limit) break;
+        prevParent = p;
+      }
+    }
     out.push(s);
   }
   return out;

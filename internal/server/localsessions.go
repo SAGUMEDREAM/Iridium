@@ -40,9 +40,14 @@ func (l localSessions) Messages(id string, before, after int64, view api.RecordV
 		if err != nil {
 			return api.MessagePage{}, err
 		}
+		page = l.expandCode(id, page, false)
 		return satori.BriefPage(page, l.s.MaskText), nil
 	}
 	page, err := l.Manager.Messages(id, before, after)
+	if err != nil {
+		return page, err
+	}
+	page = l.expandCode(id, page, true)
 	if view.At != "" {
 		b, ok := page.BlockAt(view.At)
 		page.Blocks = nil
@@ -50,7 +55,46 @@ func (l localSessions) Messages(id string, before, after int64, view api.RecordV
 			page.Blocks = []api.Block{b}
 		}
 	}
-	return page, err
+	return page, nil
+}
+
+// expandCode hydrates clipped ir_code inputs (and full results when needed)
+// before projecting them into standard native tool blocks.
+func (l localSessions) expandCode(id string, page api.MessagePage, fullResult bool) api.MessagePage {
+	codeIDs := map[string]bool{}
+	for i := range page.Blocks {
+		b := &page.Blocks[i]
+		if b.Kind != api.BlockKindTool || !satori.IsCodeTool(b.Name) {
+			continue
+		}
+		if b.ID != "" {
+			codeIDs[b.ID] = true
+		}
+		if b.Length > 0 {
+			if full, err := l.Full(id, b.At); err == nil && full != "" {
+				b.Input = full
+				b.Length = 0
+			}
+		}
+		if fullResult && b.Result != nil && b.Result.Length > 0 {
+			if full, err := l.Full(id, b.Result.At); err == nil && full != "" {
+				b.Result.Text = full
+				b.Result.Length = 0
+			}
+		}
+	}
+	if fullResult && len(codeIDs) > 0 {
+		for i := range page.Blocks {
+			b := &page.Blocks[i]
+			if b.Kind == api.BlockKindResult && b.ID != "" && codeIDs[b.ID] && b.Length > 0 {
+				if full, err := l.Full(id, b.At); err == nil && full != "" {
+					b.Text = full
+					b.Length = 0
+				}
+			}
+		}
+	}
+	return satori.ExpandCodeBlocks(id, page)
 }
 
 // fileOf is file ref of session id's record here: what it is, its path.

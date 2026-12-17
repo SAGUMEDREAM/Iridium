@@ -4,7 +4,6 @@ import type { Block } from "../api/types.gen";
 import { t } from "../i18n";
 import { joinPlace, placePath } from "../places";
 import { cmdOfCall, cpOfCall, isShell, opensSession, renameOnly, type Cmd, type CpSide } from "./cmd";
-import { analyzeIcm, icmDiff, type IcmAnalysis } from "./icm";
 
 export type Tool = Block & { kind: "tool" };
 export type Step = Block & { kind: "tool" | "thinking" };
@@ -114,12 +113,12 @@ export function kindOf(name = ""): Kind {
   return key.startsWith("mcp__") ? "mcp" : (NAMES[key] ?? "other");
 }
 
-/** Short display labels for ir_code/icu and Codex Apps (connector.tool / connector__tool).
+/** Short display labels for icu and Codex Apps (connector.tool / connector__tool).
  * Keep the original name for grouping, lookup and tool details. */
 export function toolLabel(name = ""): string {
   const kind = kindOf(name);
-  if (kind === "code") return "ir cm";
   if (kind === "computer") return "icu";
+  if (kind === "code") return "";
   const call = /^mcp__codex_apps__(.+?)(?:\.|__)(.+)$/.exec(name);
   if (!call) return name;
   const app = call[1] === "github" ? "GitHub" : call[1]!.replaceAll("_", " ");
@@ -142,25 +141,8 @@ export function isImageRead(t: { name?: string; input?: string; result?: { image
   return ["file_path", "path"].some((key) => typeof i[key] === "string" && PICTURE.test(i[key]));
 }
 
-/** Static analysis of an ir_code call's script; undefined for other tools or empty code. */
-export function icmOfCall(t: { name?: string; input?: string; result?: { images?: unknown[] } }, cwd?: string): IcmAnalysis | undefined {
-  if (kindOf(t.name) !== "code") return undefined;
-  const code = inputOf(t.input).code;
-  if (typeof code !== "string" || !code.trim()) return undefined;
-  return analyzeIcm(code, cwd, !!t.result?.images?.length);
-}
-
-/** A call's shell/API command sort: for shell tools and ir_code scripts alike. */
-export function cmdOfStep(t: { name?: string; input?: string; result?: { images?: unknown[] } }): Cmd | undefined {
-  return cmdOfCall(t) ?? icmOfCall(t)?.cmd;
-}
-
-/** A call's kind, with a read of a picture classified apart as "image" and ir_code by what its script does. */
-export const kindOfCall = (t: { name?: string; input?: string; result?: { images?: unknown[] } }): Kind => {
-  if (isImageRead(t)) return "image";
-  const k = kindOf(t.name);
-  return k === "code" ? (icmOfCall(t)?.kind ?? "code") : k;
-};
+/** A call's kind, with a read of a picture classified apart as "image". */
+export const kindOfCall = (t: { name?: string; input?: string; result?: { images?: unknown[] } }): Kind => (isImageRead(t) ? "image" : kindOf(t.name));
 export const kindOfStep = (s: Step): Kind => (s.kind === "thinking" ? "thinking" : kindOfCall(s));
 
 /** The input as an object; one cut short (Block.length) is read for its first string fields. */
@@ -240,8 +222,7 @@ function changeDiff(c: unknown): Diff {
  *  NotebookEdit, pi's edit (oldText/newText, or edits of them) and write, Codex's apply_patch. A
  *  write counts its whole text as added. An input cut short counts what the page has. */
 export function diffOf(t: { name?: string; input?: string }): Diff | undefined {
-  const k = kindOf(t.name);
-  if (k !== "edit" && k !== "code") return undefined;
+  if (kindOf(t.name) !== "edit") return undefined;
   const name = (t.name ?? "").toLowerCase();
   const i = inputOf(t.input);
   // Precomputed diff on brief blocks from /first or device cache (no full file/patch body).
@@ -249,10 +230,6 @@ export function diffOf(t: { name?: string; input?: string }): Diff | undefined {
   if (pre && typeof pre === "object" && (typeof pre.added === "number" || typeof pre.taken === "number")) {
     const d = { added: Number(pre.added) || 0, taken: Number(pre.taken) || 0 };
     return d.added || d.taken ? d : undefined;
-  }
-  if (k === "code") {
-    const icm = icmOfCall(t);
-    return icm ? icmDiff(icm.ops, lineDiff) : undefined;
   }
   const pair = (e: unknown): Diff => {
     const o = (e && typeof e === "object" ? e : {}) as Record<string, unknown>;
@@ -292,12 +269,9 @@ export function argOf(t: { name?: string; input?: string }, cwd?: string): { arg
   const str = (...ks: string[]) => ks.map((k) => i[k]).find((v): v is string => typeof v === "string" && v !== "");
   const name = (t.name ?? "").toLowerCase();
   if (kindOf(name) === "code") {
-    const icm = icmOfCall(t, cwd);
-    const diff = diffOf(t);
-    if (icm) return { arg: icm.summary, code: icm.summaryCode, ...(diff ? { diff } : {}) };
     const source = str("code") ?? "";
     const first = source.split("\n").map((line) => line.trim()).find((line) => line && !line.startsWith("// @options:") && !line.startsWith("```"));
-    return { arg: first ?? "", code: true, ...(diff ? { diff } : {}) };
+    return { arg: first ?? "", code: true };
   }
   if (kindOf(name) === "computer") {
     const goal = str("goal")?.replace(/\s+/g, " ").trim();
@@ -353,18 +327,15 @@ export function foldLine(steps: Step[]): Run[] {
  *  each, ×n by it for more than one ("🔍×2 📄 Bash ×3", the user, 2026-11-09). Picture reads are
  *  separated from text reads; the failed ones a group of their own, its icon red (the user,
  *  2026-11-13: pulled out, nothing else red). */
-export function runCmds(steps: Step[], name: string): { kind?: Kind; cmd: Cmd | undefined; image?: true; n: number; failed: boolean }[] {
-  const out: { kind?: Kind; cmd: Cmd | undefined; image?: true; n: number; failed: boolean }[] = [];
-  const isCode = kindOf(name) === "code";
+export function runCmds(steps: Step[], name: string): { cmd: Cmd | undefined; image?: true; n: number; failed: boolean }[] {
+  const out: { cmd: Cmd | undefined; image?: true; n: number; failed: boolean }[] = [];
   for (const s of steps) {
     if (s.kind !== "tool" || s.name !== name) continue;
-    const icm = isCode ? icmOfCall(s) : undefined;
-    const kind = isCode ? (icm?.kind ?? "code") : undefined;
-    const cmd = isCode ? icm?.cmd : cmdOfCall(s);
-    const image = !isCode && isImageRead(s);
+    const cmd = cmdOfCall(s);
+    const image = isImageRead(s);
     const failed = !!s.result?.error;
-    let g = out.find((x) => x.kind === kind && x.cmd === cmd && !!x.image === image && x.failed === failed);
-    if (!g) out.push((g = { ...(kind ? { kind } : {}), cmd, ...(image ? { image: true as const } : {}), n: 0, failed }));
+    let g = out.find((x) => x.cmd === cmd && !!x.image === image && x.failed === failed);
+    if (!g) out.push((g = image ? { cmd, image: true, n: 0, failed } : { cmd, n: 0, failed }));
     g.n++;
   }
   return out;

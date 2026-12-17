@@ -390,11 +390,18 @@ function irShell(args: string[]) {
 }
 
 /** A step preview only. Never hide another local command, a redirection,
- *  or input to a running terminal behind the remote command. */
+ *  or input to a running terminal behind the remote command. Also recognizes
+ *  bash blocks carrying an explicit remote `place` (projected from ir.sh). */
 export function remotePreview(t: { name?: string; input?: string }) {
   const input = shellInput(t);
   if (!input) return;
   const line = commandOf(input).trim();
+  const explicitPlace = typeof input.place === "string" ? input.place.trim() : "";
+  if (explicitPlace) {
+    const place = splitPlace(explicitPlace);
+    const dir = place?.path.split("/").filter(Boolean).at(-1);
+    return { target: explicitPlace, command: line, label: place ? place.name + (dir ? " · " + dir : "") : explicitPlace };
+  }
   if (!/^(?:ir|iridium)\s+sh\s/.test(line)) return;
   const words = segments(line, true)[0]?.words;
   const sh = words && irShell(words.slice(2));

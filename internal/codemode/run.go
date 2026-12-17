@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/dop251/goja"
@@ -47,6 +48,11 @@ type program struct {
 	tempFiles                   []string
 	pixels, emitted, imageBytes int
 	stringify                   goja.Callable
+	started                     int64
+	trace                       []passthrough.TraceStep
+	readTexts                   map[string]string
+	readStepIdx                 map[string]int
+	hostErrored                 bool
 }
 
 // Parse also accepts pi's leading options comment. Tool arguments take precedence.
@@ -96,7 +102,7 @@ var errExit = errors.New("exit")
 
 // Run shares a deadline with all host calls. Disable source maps so their
 // URLs cannot cause implicit file reads.
-func Run(ctx context.Context, args passthrough.CodeArgs, host Host) (passthrough.Result, error) {
+func Run(ctx context.Context, args passthrough.CodeArgs, host Host) (res passthrough.Result, runErr error) {
 	if host.Session == "" {
 		return passthrough.Result{}, errors.New("a hosted Iridium session is required")
 	}
@@ -104,11 +110,36 @@ func Run(ctx context.Context, args passthrough.CodeArgs, host Host) (passthrough
 	vm.SetParserOptions(parser.WithDisableSourceMaps)
 	vm.SetMaxCallStackSize(1024)
 	vm.SetFieldNameMapper(goja.UncapFieldNameMapper())
-	p := &program{vm: vm, ctx: ctx, host: host, remaining: args.MaxOutputTokens * 4, images: make(map[*goja.Object]*picture)}
+	p := &program{
+		vm:          vm,
+		ctx:         ctx,
+		host:        host,
+		remaining:   args.MaxOutputTokens * 4,
+		images:      make(map[*goja.Object]*picture),
+		started:     time.Now().UnixMilli(),
+		readTexts:   make(map[string]string),
+		readStepIdx: make(map[string]int),
+	}
 	defer func() {
 		for _, path := range p.tempFiles {
 			os.Remove(path)
 		}
+		var steps []passthrough.TraceStep
+		for _, st := range p.trace {
+			if st.Name != "" {
+				steps = append(steps, st)
+			}
+		}
+		tr := passthrough.CodeTrace{
+			Hash:    passthrough.CodeHash(args.Code),
+			Started: p.started,
+			Ended:   time.Now().UnixMilli(),
+			Steps:   steps,
+		}
+		if runErr != nil && !p.hostErrored {
+			tr.RunError = runErr.Error()
+		}
+		_ = passthrough.RecordTrace(host.Session, tr)
 	}()
 	p.stringify, _ = goja.AssertFunction(vm.Get("JSON").ToObject(vm).Get("stringify"))
 	vm.Set("ir", map[string]any{
