@@ -482,11 +482,25 @@ func (s *Server) forwardTo(ctx context.Context, c caller, app, method string, bo
 		ChannelID string `json:"channel_id"`
 		Next      any    `json:"next"`
 		Content   string `json:"content"`
+		Data      struct {
+			Text string `json:"text"`
+		} `json:"_data"`
 	}
 	_ = json.Unmarshal(body, &ch)
-	// An agent says only what it has read up to (docs/channels.md "发送检查"): told there.
-	if c.session != "" && method == "message.create" {
-		body = withData(body, "seen", s.remoteRead(c.session, app, ch.ChannelID))
+	// The composer sends content and edits _data.text. Store both relative to
+	// the channel's node, so a later reader can translate them the same way.
+	if method == "message.create" || method == "message.update" {
+		data := map[string]any{}
+		if text := sessionLinks(ch.Data.Text, s.self, app); text != ch.Data.Text {
+			data["text"] = text
+		}
+		// An agent says only what it has read up to (docs/channels.md "发送检查").
+		if c.session != "" && method == "message.create" {
+			data["seen"] = s.remoteRead(c.session, app, ch.ChannelID)
+		}
+		if content := sessionLinks(ch.Content, s.self, app); content != ch.Content || len(data) > 0 {
+			body = withMessageFields(body, content, data)
+		}
 	}
 	as := s.linkLogin(c, app)
 	// The files of this one's it names, sent there first (linkuploads.go).
@@ -549,18 +563,25 @@ func withUnseen(raw json.RawMessage, line string) json.RawMessage {
 	return out
 }
 
-// withData is body with _data.k set to v.
-func withData(body []byte, k string, v any) []byte {
+// withMessageFields applies the Link's content and _data changes in one pass.
+func withMessageFields(body []byte, content string, data map[string]any) []byte {
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(body, &obj) != nil || obj == nil {
-		obj = map[string]json.RawMessage{}
+		return body
 	}
-	var d map[string]json.RawMessage
-	if json.Unmarshal(obj["_data"], &d) != nil || d == nil {
-		d = map[string]json.RawMessage{}
+	if content != "" {
+		obj["content"], _ = json.Marshal(content)
 	}
-	d[k], _ = json.Marshal(v)
-	obj["_data"], _ = json.Marshal(d)
+	if len(data) > 0 {
+		var d map[string]json.RawMessage
+		if json.Unmarshal(obj["_data"], &d) != nil || d == nil {
+			d = map[string]json.RawMessage{}
+		}
+		for k, v := range data {
+			d[k], _ = json.Marshal(v)
+		}
+		obj["_data"], _ = json.Marshal(d)
+	}
 	out, _ := json.Marshal(obj)
 	return out
 }
@@ -785,8 +806,25 @@ func (n nodeIDs) userObj(v any) any {
 	return m
 }
 
-// words is text with its file links made those of Iridium app ("ir:<app>/<id>").
+// Session and channel IDs are relative to the node reading them (docs/node.md).
+// A reference to a third node already has its one prefix.
+func sessionLinks(text, from, to string) string {
+	return satori.MapSessionRefs(text, func(id string) string {
+		node, rest, qualified := strings.Cut(id, "/")
+		switch {
+		case !qualified:
+			return from + "/" + id
+		case node == to:
+			return rest
+		default:
+			return id
+		}
+	})
+}
+
+// words makes the sending node's references local to the reader.
 func (n nodeIDs) words(text string) string {
+	text = sessionLinks(text, n.app, n.self)
 	for _, ref := range files.Links(text) {
 		text = strings.ReplaceAll(text, "ir:"+ref, "ir:"+n.app+"/"+ref)
 	}

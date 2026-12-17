@@ -106,6 +106,43 @@ func MapAts(text string, f func(e Element) string) string {
 	})
 }
 
+// Session references in message content and in plain words (_data.text). A page or
+// agent can also write the Satori element as text, escaped on the wire.
+const sessionRefID = `((?:[\w.-]{1,64}/)?[\w-]{1,64})`
+
+var (
+	sessionLink = regexp.MustCompile(`\]\((?:<|&lt;)?ir:session/` + sessionRefID + `(?:>|&gt;)?\)`)
+	// A broken sharp must not take the next element's ID, even in escaped content.
+	sharpTag = regexp.MustCompile(`(?:<|&lt;)sharp[ \t](?:[^<>&\n]|&(?:quot|amp|apos);)*(?:>|&gt;)`)
+	sharpID  = regexp.MustCompile(`\sid=(?:"|'|&quot;)` + sessionRefID + `(?:"|'|&quot;)`)
+)
+
+// MapSessionRefs rewrites only the target of a session link, leaving its label,
+// surrounding markup and code examples as written.
+func MapSessionRefs(text string, f func(id string) string) string {
+	if !strings.Contains(text, "ir:session/") && !strings.Contains(text, "sharp") {
+		return text
+	}
+	replace := func(s string, re *regexp.Regexp) string {
+		var b strings.Builder
+		last := 0
+		for _, m := range re.FindAllStringSubmatchIndex(s, -1) {
+			b.WriteString(s[last:m[2]])
+			b.WriteString(f(s[m[2]:m[3]]))
+			last = m[3]
+		}
+		if last == 0 {
+			return s
+		}
+		b.WriteString(s[last:])
+		return b.String()
+	}
+	return outsideCode(text, func(s string) string {
+		s = replace(s, sessionLink)
+		return sharpTag.ReplaceAllStringFunc(s, func(tag string) string { return replace(tag, sharpID) })
+	})
+}
+
 // SplitAts is text cut at the <at> written in it (outside code): words, tag, words, tag… (an
 // even index is words, an odd one a tag), for one who writes the words and the tags apart.
 func SplitAts(text string) []string {

@@ -84,14 +84,20 @@ export function useNodeRows(): NodeRows {
   return carried ?? fallback ?? NO_NODE_ROWS;
 }
 
-/** A node's channel's row as last read, drawn again as it is read again; none for this one's own. */
-export function useNodeRow(id: string | null | undefined): Session | undefined {
+/** Linked channels visible to this login, from the same snapshot as the sidebar. */
+export function useNodeChannels(): Session[] {
   const full = useNodeAccess();
   const carried = useCarried<NodeRows>("noderows");
   const pv = useSyncExternalStore(onPending, pendingVersion, pendingVersion);
   const q = useQuery({ ...nodeRowsQ, enabled: false });
   const rows = useMemo(() => carried ?? (q.data ? overNodeRows(q.data) : undefined), [carried, q.data, pv]);
-  return full && isFar(id) ? rows?.channels.find((c) => c.id === id) : undefined;
+  return (full && rows ? rows : NO_NODE_ROWS).channels;
+}
+
+/** A node's channel's row as last read, drawn again as it is read again; none for this one's own. */
+export function useNodeRow(id: string | null | undefined): Session | undefined {
+  const channels = useNodeChannels();
+  return isFar(id) ? channels.find((c) => c.id === id) : undefined;
 }
 
 /** A node's channel's row as last read, at the time asked (a row dropped on a chat); none for this

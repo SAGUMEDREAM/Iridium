@@ -2,13 +2,14 @@
 // id; a channel's as a channel (channel), under the channel's id. One with none of its own has the one last given to a session of its model; with
 // neither, the harness's logo.
 import { useState, useSyncExternalStore, type ReactNode, type SyntheticEvent } from "react";
-import type { Agent } from "../../api/types.gen";
+import type { Agent, ChannelAgent, Session } from "../../api/types.gen";
 import { useApps } from "../../data";
 import { stackShadow, stackSlots, type StackSlot } from "../../facestack";
+import { farNode } from "../../node";
 import { hasPicCame, keepPicBitmap, keptPicAny, keptPicExact, KeptBitmap, notePicCame, picToken } from "../../piccache";
 import { useCarried } from "../../store";
 import { opened } from "../../stream";
-import { appPrefix, loginID, personPattern, who } from "../../who";
+import { appPrefix, loginID, personPattern, recordID, who } from "../../who";
 import { Avatar, cn, Logo } from "../../ui";
 
 const DRAWN = 400;
@@ -203,6 +204,20 @@ export function AgentPic({ member, avatar, agent, size, logo }: { member: string
 /** A channel's agent as FaceStack draws it: its session, its harness, and where its face is when
  *  known otherwise (Face's src: one another Iridium runs, a node's channel's, as its row gives it). */
 export type StackMember = { id: string; agent: Agent; src?: string };
+
+/** Sidebar rows and links use the same face cache. A linked channel supplies
+ *  its own agents' pictures and kinds, including for sessions also hosted here. */
+export function channelFaces(s: Session, local: (id: string, index: number) => Agent | undefined): { one?: StackMember; group?: StackMember[] } {
+  if (!s.agents?.length) return {};
+  const node = farNode(s.id);
+  const faceOf = (a: ChannelAgent, i: number): StackMember => ({
+    id: recordID(a.session, node),
+    agent: (node ? undefined : local(a.session, i)) ?? a.agent ?? s.agent,
+    ...(node || a.avatar ? { src: a.avatar ?? "" } : {}),
+  });
+  if (s.agents.length > 1) return { group: s.agents.map(faceOf) };
+  return s.channel ? { one: faceOf(s.agents[0]!, 0) } : {};
+}
 
 /** Identity key of a stack member's effective face, used to deduplicate identical avatars
  *  (same content-addressed image/glyph version, same explicit URL, or same fallback agent logo). */

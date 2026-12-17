@@ -484,6 +484,37 @@ func remoteRoom(t *testing.T, a, b *live) (node, room, whose string) {
 	return node, made.ID, link.App
 }
 
+// A session link keeps its target when a message crosses a Link in either direction.
+// A channel has a bare ID at its own node, including when the sender picked it elsewhere.
+func TestLinkSessionReferences(t *testing.T) {
+	t.Parallel()
+	a, b := start(t), start(t)
+	node, room, peer := remoteRoom(t, a, b)
+	here := node + "/" + room
+	link := func(id string) string { return "[Room](ir:session/" + id + ")" }
+	// A local short ID, the viewer's own channel, and a third node. A literal example stays put.
+	extra := " " + link("third/12345678") + " `" + link("deadbeef") + "`"
+	atA := link(room[:8]) + " " + link(peer+"/1234abcd") + extra
+	atB := link(node+"/"+room[:8]) + " " + link("1234abcd") + extra
+	var sent []satori.Message
+	a.wantSat(200, "web", "message.create", map[string]any{"channel_id": room, "content": atA}, &sent)
+	read := func(l *live, ch, want string) {
+		t.Helper()
+		var got satori.Message
+		l.wantSat(200, "web", "message.get", map[string]any{"channel_id": ch, "message_id": sent[0].ID}, &got)
+		if got.Content != want {
+			t.Errorf("read in %s: got %q, want %q", ch, got.Content, want)
+		}
+	}
+	read(b, here, atB)
+	b.wantSat(200, "web", "message.create", map[string]any{"channel_id": here, "content": link(here) + ` <sharp id="` + here + `" name="Room"/>`}, &sent)
+	read(a, room, link(room)+" "+link(room))
+	read(b, here, link(here)+" "+link(here))
+	b.wantSat(200, "web", "message.update", map[string]any{"channel_id": here, "message_id": sent[0].ID, "_data": map[string]any{"text": atB}}, nil)
+	read(a, room, atA)
+	read(b, here, atB)
+}
+
 // What of A's channel B reads through its link (docs/link.md "重新设计"): the faces of A's users,
 // their addresses B's (GET internal/nodes/{node}/avatar), kept there to show while A is gone; the
 // files A's words name (ir:<node>/<id>), whole, as thumbnails, their info, by the channel's file

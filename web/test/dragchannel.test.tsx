@@ -10,10 +10,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient, knowMe } from "../src/api/client";
 import type { App, Session, SessionState, Workspace } from "../src/api/types.gen";
 import { Composer, type ComposerHandle } from "../src/chat/composer";
-import { mentionOf } from "../src/chat/mention";
+import { mentionOf, Worded } from "../src/chat/mention";
 import { fromSatori, mentions, SESSION_DRAG } from "../src/chat/refs";
 import { nodeRowOf, nodeRowsQ, type NodeRows } from "../src/noderows";
 import { AWAY, dropTarget, endDrag, startDrag, touchDrag } from "../src/reorder";
+import { route } from "../src/route";
 import { Sidebar } from "../src/sidebar";
 import { setCarried } from "../src/store";
 import { buildTree, withNodes } from "../src/tree";
@@ -165,5 +166,36 @@ describe("dropped on a chat", () => {
     expect(fromSatori('<sharp id="bee/9f1c2d3e-77aa-4b1c-8d2e-0a1b2c3d4e5f" name="远端频道"/>')).toBe("[远端频道](ir:session/bee/9f1c2d3e-77aa-4b1c-8d2e-0a1b2c3d4e5f)");
     expect(nodeRowOf("bee/9f1c2d3e-77aa-4b1c-8d2e-0a1b2c3d4e5f")?.title).toBe("远端频道");
     expect(nodeRowOf(ACCESS.id)).toBeUndefined();
+  });
+
+  test("session links open the visible row at the named node, even with a short ID", async () => {
+    const avatar = "/v1/internal/nodes/bee/avatar?src=remote";
+    const linked = { ...BEE.channels[0]!, agents: [{ session: ACCESS.id, avatar }, { session: OTHER.id }] };
+    queryClient.setQueryData(nodeRowsQ.queryKey, { ...BEE, channels: [linked] });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const text = `[local](ir:session/home/${ACCESS.id}) [linked](ir:session/bee/9f1c2d3e) [unknown](ir:session/bee/88baf9d5)`;
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Tooltip.Provider><Worded text={text} /></Tooltip.Provider>
+        </QueryClientProvider>,
+      ),
+    );
+    try {
+      const links = host.querySelectorAll("button");
+      const images = [...links[1]!.querySelectorAll("img")].map((img) => img.getAttribute("src"));
+      expect(images).toContain(avatar);
+      expect(images.some((url) => url?.startsWith(`/v1/internal/channels/${OTHER.id}/avatar`))).toBe(false);
+      for (const [i, row] of [ACCESS, BEE.channels[0]!].entries()) {
+        expect(links[i]!.textContent).toContain(row.title);
+        await act(async () => links[i]!.click());
+        expect(route()).toEqual({ name: "chat", id: row.id });
+      }
+      expect(links[2]!.disabled).toBe(true);
+    } finally {
+      await act(async () => root.unmount());
+    }
   });
 });
