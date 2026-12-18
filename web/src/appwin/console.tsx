@@ -1,11 +1,24 @@
 // Local Console (#console): process tree telemetry (procmon), single-layer 4-module capability
-// capsule with left-aligned frosted PopSurface popovers, and flat connected servers allocation.
+// capsule with left-aligned frosted PopSurface popovers, flat connected servers allocation with
+// per-server detail PopSurface, and top bar shortcuts for updates, DND, and #prefs.
 import { Popover } from "@base-ui/react/popover";
-import { ChevronDown, Monitor } from "lucide-react";
+import {
+  Bell,
+  BellOff,
+  ChevronDown,
+  ChevronRight,
+  CircleArrowUp,
+  FolderPlus,
+  LoaderCircle,
+  Monitor,
+  RefreshCw,
+  SlidersHorizontal,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Segmented } from "../segmented";
 import { IrMark, PopSurface, Switch, TerminalIcon, cn } from "../ui";
 import { WinKeyPair } from "../winkey";
-import { ask, followTheme, onAnswer, whenReady } from "./bridge";
+import { ask, clipboardKeys, followTheme, onAnswer, whenReady } from "./bridge";
 import { takeAppLang, useWords, w } from "./words";
 
 export type ProcSample = {
@@ -45,14 +58,61 @@ export type ConsoleAgent = {
   ready: boolean;
 };
 
+export type ConsoleShortcuts = {
+  global?: string;
+  previous: string;
+  next: string;
+  digits: string; // "primary" | "alt" | "off"
+};
+
+export type ConsoleUpdate = {
+  available?: string;
+  updating?: boolean;
+  pct?: number;
+  error?: string;
+  notice?: string;
+  canRestart?: boolean;
+  beta?: boolean;
+};
+
+export type ConsolePrefs = {
+  theme: string; // "auto" | "light" | "dark"
+  fun: boolean;
+  lang: string; // "" | "zh" | "en"
+  tint: string; // "" | "ink" | "wave" | tag color
+  railTint: string; // "" | "ink" | "wave" | tag color
+  faceRim: string; // "" | tag color
+  zoom: number;
+  railAt: string; // "left" | "top"
+  railTilt: string; // "left" | "straight" | "right"
+  showLocalInRail: boolean;
+  dnd: boolean;
+  hideDock: boolean;
+  menuBarIcon: boolean;
+  menuBarBadge: string; // "number" | "dot" | "off"
+  shortcuts: ConsoleShortcuts;
+  update: ConsoleUpdate;
+};
+
 export type ConsolePeer = {
   url: string;
   name: string;
+  title?: string;
   host?: string;
   face?: string;
   rtt?: number;
   online?: boolean;
+  loggedIn?: boolean;
+  userName?: string;
+  userAvatar?: string;
+  computer?: string;
+  nameNote?: string;
+  alwaysAllow?: boolean;
+  roots?: string[];
+  approvalReminder?: string; // "popup" | "badge" | "silent"
+  mentionReminder?: string; // "notification" | "badge" | "silent"
   shell: boolean;
+  exec?: boolean;
   icu: boolean;
   agent: boolean;
 };
@@ -93,6 +153,7 @@ export type ConsoleState = {
   agents: ConsoleAgent[];
   peers: ConsolePeer[];
   proc?: ProcSnapshot;
+  prefs?: ConsolePrefs;
 };
 
 type MetricKey = "cpu" | "mem" | "read" | "write";
@@ -116,7 +177,28 @@ const ZERO_SAMPLE: ProcSample = {
   procs: 0,
 };
 
-function emptyState(): ConsoleState {
+export function defaultPrefs(st?: Partial<ConsoleState>): ConsolePrefs {
+  return {
+    theme: st?.theme || "auto",
+    fun: false,
+    lang: st?.lang || "",
+    tint: "ink",
+    railTint: "wave",
+    faceRim: "",
+    zoom: 1,
+    railAt: "left",
+    railTilt: "right",
+    showLocalInRail: st?.mod?.web?.showInRail ?? true,
+    dnd: false,
+    hideDock: false,
+    menuBarIcon: true,
+    menuBarBadge: "number",
+    shortcuts: { previous: "Ctrl+Shift+Tab", next: "Ctrl+Tab", digits: "primary" },
+    update: { canRestart: true },
+  };
+}
+
+export function emptyConsoleState(): ConsoleState {
   return {
     host: "",
     version: "",
@@ -128,6 +210,7 @@ function emptyState(): ConsoleState {
     },
     agents: [],
     peers: [],
+    prefs: defaultPrefs(),
   };
 }
 
@@ -170,13 +253,6 @@ function portOf(addr?: string): string {
 function initialOf(name: string, host?: string): string {
   const s = (name || host || "?").trim();
   return [...s][0]?.toUpperCase() || "?";
-}
-
-function isDarkNow(theme?: string): boolean {
-  if (theme === "dark") return true;
-  if (theme === "light") return false;
-  if (typeof document !== "undefined" && document.documentElement.dataset.theme === "dark") return true;
-  return typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
 }
 
 function Lamp({ tone }: { tone: "on" | "sleep" | "need" | "off" }) {
@@ -316,21 +392,426 @@ function TelemetryChart({
   );
 }
 
+/** Inline-editable text value inside the per-server detail PopSurface. */
+function InlineEditField({
+  value,
+  placeholder,
+  ariaLabel,
+  onSave,
+  alignRight,
+  bold,
+}: {
+  value: string;
+  placeholder: string;
+  ariaLabel: string;
+  onSave: (next: string) => void;
+  alignRight?: boolean;
+  bold?: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+
+  useEffect(() => {
+    if (!editing) setDraft(value);
+  }, [value, editing]);
+
+  const commit = () => {
+    setEditing(false);
+    const trimmed = draft.trim();
+    if (trimmed !== value) onSave(trimmed);
+  };
+
+  if (editing) {
+    return (
+      <input
+        autoFocus
+        aria-label={ariaLabel}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          clipboardKeys(e, setDraft);
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            setDraft(value);
+            setEditing(false);
+          }
+        }}
+        onBlur={commit}
+        placeholder={placeholder}
+        maxLength={40}
+        className={cn(
+          "no-ring h-7 min-w-0 rounded-sm g-field px-1.5 text-[13px] select-text",
+          alignRight ? "w-36 text-right" : "w-full",
+          bold && "font-semibold",
+        )}
+      />
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label={ariaLabel}
+      onClick={() => setEditing(true)}
+      className={cn(
+        "g-press max-w-full truncate rounded-md px-1.5 py-0.5 transition-colors duration-(--dur-1) hover:g-picked",
+        alignRight ? "max-w-[152px] text-right text-[13px] text-ink-2 hover:text-ink" : "-mx-1.5 text-left",
+        bold ? "text-sm font-semibold text-ink" : "text-[13px]",
+      )}
+    >
+      {value || placeholder || "—"}
+    </button>
+  );
+}
+
+/** Per-server desktop detail PopSurface: alias, remote computer name, reminders, exec/alwaysAllow,
+ *  per-server folder roots, and two-step server removal. */
+function PeerDetailContent({
+  peer,
+  hostName,
+  onPatchPeer,
+  onRemoved,
+}: {
+  peer: ConsolePeer;
+  hostName: string;
+  onPatchPeer: (url: string, patch: Partial<ConsolePeer>) => void;
+  onRemoved: () => void;
+}) {
+  const [armedRoot, setArmedRoot] = useState<string>("");
+  const [armedRemove, setArmedRemove] = useState(false);
+
+  useEffect(() => {
+    setArmedRoot("");
+    setArmedRemove(false);
+  }, [peer.url]);
+
+  useEffect(() => {
+    if (!armedRemove) return;
+    const t = setTimeout(() => setArmedRemove(false), 4000);
+    return () => clearTimeout(t);
+  }, [armedRemove]);
+
+  const roots = peer.roots ?? [];
+  const terms = (patch: Record<string, unknown>) => {
+    ask("ir:set:" + JSON.stringify({ url: peer.url, ...patch }));
+  };
+
+  const anyCap = peer.shell || peer.icu || peer.agent;
+  const statText = anyCap
+    ? typeof peer.rtt === "number" && peer.rtt > 0
+      ? `${peer.rtt} ms`
+      : peer.online === false
+        ? w("已断开")
+        : w("已连接")
+    : w("仅浏览");
+
+  return (
+    <div className="flex flex-col gap-1">
+      {/* Header: server face, inline editable alias, host & status */}
+      <div className="flex items-center gap-2.5 px-2 pt-1 pb-1.5">
+        {peer.face ? (
+          <img src={peer.face} alt="" draggable={false} className="size-8 shrink-0 rounded-full object-cover" />
+        ) : (
+          <span className="g-disc grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold text-ink-2">
+            {initialOf(peer.name, peer.host)}
+          </span>
+        )}
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <InlineEditField
+            value={peer.title ?? ""}
+            placeholder={peer.host || peer.name}
+            ariaLabel={w("编辑名称")}
+            bold
+            onSave={(title) => {
+              onPatchPeer(peer.url, { title, name: title || peer.host || peer.url });
+              ask("ir:title:" + JSON.stringify({ url: peer.url, title }));
+            }}
+          />
+          <div className="flex items-center gap-2 text-xs text-ink-3">
+            <span className="truncate">{peer.host || peer.url}</span>
+            <span className="inline-flex shrink-0 items-center gap-1 tabular-nums">
+              <Lamp tone={anyCap ? "on" : "off"} />
+              <span>{statText}</span>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Signed-in identity */}
+      {peer.loggedIn && peer.userName && (
+        <div className={POP_ROW}>
+          <span className="text-ink-2">{w("登录账号")}</span>
+          <span className="flex max-w-[160px] items-center gap-1.5 text-xs text-ink-2">
+            {peer.userAvatar && (
+              <img src={peer.userAvatar} alt="" draggable={false} className="size-4 shrink-0 rounded-full object-cover" />
+            )}
+            <span className="truncate">{peer.userName}</span>
+          </span>
+        </div>
+      )}
+
+      {/* Computer name at this server */}
+      <div className={POP_ROW}>
+        <span className="flex min-w-0 flex-col">
+          <span>{w("电脑名称")}</span>
+          {peer.nameNote && <span className="truncate text-[11px] text-err">{peer.nameNote}</span>}
+        </span>
+        <InlineEditField
+          value={peer.computer || hostName}
+          placeholder={hostName}
+          ariaLabel={w("电脑名称")}
+          alignRight
+          onSave={(name) => {
+            onPatchPeer(peer.url, { computer: name || hostName, nameNote: "" });
+            ask("ir:computer:" + JSON.stringify({ url: peer.url, name }));
+          }}
+        />
+      </div>
+
+      <div className="mx-1.5 my-1 h-px bg-edge" />
+
+      {/* Reminders */}
+      <div className="px-2 pt-0.5 text-[11.5px] font-medium text-ink-3">{w("提醒方式")}</div>
+      <div className={POP_ROW}>
+        <span>{w("审批提醒")}</span>
+        <Segmented
+          label={w("审批提醒")}
+          value={peer.approvalReminder || "popup"}
+          onChange={(v) => {
+            onPatchPeer(peer.url, { approvalReminder: v });
+            ask("ir:reminders:" + JSON.stringify({ url: peer.url, kind: "approval", value: v }));
+          }}
+          items={[
+            { v: "popup", label: w("角落弹窗"), icon: <span className="text-[11.5px]">{w("角落弹窗")}</span> },
+            { v: "badge", label: w("仅角标"), icon: <span className="text-[11.5px]">{w("仅角标")}</span> },
+            { v: "silent", label: w("静默"), icon: <span className="text-[11.5px]">{w("静默")}</span> },
+          ]}
+        />
+      </div>
+      <div className={POP_ROW}>
+        <span>{w("提及提醒")}</span>
+        <Segmented
+          label={w("提及提醒")}
+          value={peer.mentionReminder || "notification"}
+          onChange={(v) => {
+            onPatchPeer(peer.url, { mentionReminder: v });
+            ask("ir:reminders:" + JSON.stringify({ url: peer.url, kind: "mention", value: v }));
+          }}
+          items={[
+            { v: "notification", label: w("系统通知"), icon: <span className="text-[11.5px]">{w("系统通知")}</span> },
+            { v: "badge", label: w("仅角标"), icon: <span className="text-[11.5px]">{w("仅角标")}</span> },
+            { v: "silent", label: w("静默"), icon: <span className="text-[11.5px]">{w("静默")}</span> },
+          ]}
+        />
+      </div>
+
+      <div className="mx-1.5 my-1 h-px bg-edge" />
+
+      {/* Permissions: exec & alwaysAllow */}
+      <div className="px-2 pt-0.5 text-[11.5px] font-medium text-ink-3">{w("权限与命令")}</div>
+      <div className={POP_ROW}>
+        <span>{w("允许执行命令")}</span>
+        <Switch
+          label={w("允许执行命令")}
+          on={peer.exec !== false}
+          onChange={(v) => {
+            onPatchPeer(peer.url, { exec: v });
+            terms({ shell: v });
+          }}
+        />
+      </div>
+      <div className={POP_ROW}>
+        <span>{w("以后都允许")}</span>
+        <Switch
+          label={w("以后都允许")}
+          on={!!peer.alwaysAllow}
+          onChange={(v) => {
+            onPatchPeer(peer.url, { alwaysAllow: v });
+            terms({ alwaysAllow: v });
+          }}
+        />
+      </div>
+
+      <div className="mx-1.5 my-1 h-px bg-edge" />
+
+      {/* Per-server folders */}
+      <div className="flex items-center justify-between px-2 pt-0.5 text-[11.5px] text-ink-3">
+        <span className="font-medium">{w("开放文件夹")}</span>
+        {roots.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => {
+              onPatchPeer(peer.url, { roots: [] });
+              terms({ all: true });
+            }}
+            className="g-press rounded px-1 py-0.5 text-[11.5px] text-ink-3 transition-colors hover:text-ink"
+          >
+            {w("开放全部文件夹")}
+          </button>
+        ) : (
+          <span>{w("全部文件夹")}</span>
+        )}
+      </div>
+      {roots.map((r) => (
+        <button
+          key={r}
+          type="button"
+          className={cn(POP_BTN, "font-mono text-xs")}
+          onClick={() => {
+            if (armedRoot === r) {
+              const nextRoots = roots.filter((x) => x !== r);
+              setArmedRoot("");
+              onPatchPeer(peer.url, { roots: nextRoots });
+              if (nextRoots.length > 0) terms({ roots: nextRoots });
+              else terms({ all: true });
+            } else {
+              setArmedRoot(r);
+            }
+          }}
+        >
+          <span className="truncate">{r}</span>
+          <span className={cn("shrink-0 font-sans text-xs", armedRoot === r ? "text-err" : "text-ink-3")}>
+            {armedRoot === r ? w("确认移除") : w("移除")}
+          </span>
+        </button>
+      ))}
+      <button
+        type="button"
+        className={cn(POP_BTN, "text-[12.5px] text-ink-2")}
+        onClick={() => ask("ir:pickroot:" + peer.url)}
+      >
+        <span className="inline-flex items-center gap-1.5">
+          <FolderPlus size={14} aria-hidden />
+          <span>{w("添加文件夹")}</span>
+        </span>
+      </button>
+
+      <div className="mx-1.5 my-1 h-px bg-edge" />
+
+      {/* Two-step remove server */}
+      <button
+        type="button"
+        onClick={() => {
+          if (!armedRemove) {
+            setArmedRemove(true);
+            return;
+          }
+          setArmedRemove(false);
+          ask("ir:remove:" + peer.url);
+          onRemoved();
+        }}
+        className={cn(POP_BTN, "justify-center text-[13px] font-medium text-err")}
+      >
+        {armedRemove ? w("确认移除") : w("移除服务器")}
+      </button>
+    </div>
+  );
+}
+
+/** Top-bar version & update pill in #console. */
+function ConsoleUpdatePill({ version, update }: { version: string; update?: ConsoleUpdate }) {
+  const [checking, setChecking] = useState(false);
+
+  useEffect(() => {
+    setChecking(false);
+  }, [update?.available, update?.pct, update?.error, update?.notice, update?.updating]);
+
+  if (update?.updating) {
+    return (
+      <span className="inline-flex h-[26px] items-center gap-1 px-2 text-xs text-ink-3 tabular-nums">
+        <LoaderCircle size={12} aria-hidden className="animate-spin" />
+        {typeof update.pct === "number" ? w("更新中 {n}%", { n: update.pct }) : w("更新中")}
+      </span>
+    );
+  }
+  if (update?.available) {
+    return (
+      <button
+        type="button"
+        onClick={() => ask("ir:update:restart")}
+        className="g-press g-picked inline-flex h-[26px] items-center gap-1 rounded-full px-2.5 text-xs font-medium text-ink tabular-nums"
+      >
+        <CircleArrowUp size={12} aria-hidden />
+        <span>{w("重启以更新到 {v}", { v: update.available })}</span>
+      </button>
+    );
+  }
+  if (typeof update?.pct === "number") {
+    return (
+      <span className="inline-flex h-[26px] items-center px-2 text-xs text-ink-3 tabular-nums">
+        {w("下载中 {n}%", { n: update.pct })}
+      </span>
+    );
+  }
+  if (update?.error) {
+    return (
+      <button
+        type="button"
+        title={update.error}
+        onClick={() => {
+          setChecking(true);
+          ask("ir:update");
+        }}
+        className="g-press inline-flex h-[26px] items-center gap-1 rounded-full px-2 text-xs text-err hover:g-picked"
+      >
+        <RefreshCw size={11} aria-hidden />
+        <span>{w("更新失败")}</span>
+      </button>
+    );
+  }
+  if (checking) {
+    return (
+      <span className="inline-flex h-[26px] items-center gap-1 px-2 text-xs text-ink-3">
+        <LoaderCircle size={12} aria-hidden className="animate-spin" />
+        <span>{w("检查中")}</span>
+      </span>
+    );
+  }
+  const label = update?.notice === "已是最新" ? w("已是最新") : version;
+  if (!label) return null;
+  return (
+    <button
+      type="button"
+      title={w("检查更新")}
+      onClick={() => {
+        setChecking(true);
+        ask("ir:update");
+      }}
+      className="g-press inline-flex h-[26px] items-center gap-1 rounded-full px-2 text-xs text-ink-3 tabular-nums transition-colors duration-(--dur-1) hover:g-picked hover:text-ink"
+    >
+      <span>{label}</span>
+    </button>
+  );
+}
+
 export function ConsolePage({
   initial,
   chrome: inheritedChrome,
   full: inheritedFull,
+  focusServer,
+  focusSeq,
+  onOpenPrefs,
+  onStateChange,
 }: {
   initial?: ConsoleState | null;
   chrome?: { keys: string; inset: number } | null;
   full?: boolean;
+  focusServer?: string;
+  focusSeq?: number;
+  onOpenPrefs?: () => void;
+  onStateChange?: (next: ConsoleState) => void;
 }) {
   useWords();
-  const [st, setSt] = useState<ConsoleState>(() => initial ?? emptyState());
+  const [st, setSt] = useState<ConsoleState>(() => initial ?? emptyConsoleState());
   const [metric, setMetric] = useState<MetricKey>("cpu");
   const [target, setTarget] = useState<string>("all");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [openPop, setOpenPop] = useState<ModKey | null>(null);
+  const [detailUrl, setDetailUrl] = useState<string>("");
   const [armedRoot, setArmedRoot] = useState<number>(-1);
   const [full, setFull] = useState<boolean>(inheritedFull ?? false);
   const [chrome, setChrome] = useState<{ keys: string; inset: number } | null>(inheritedChrome ?? null);
@@ -341,6 +822,16 @@ export function ConsolePage({
     agent: null,
     web: null,
   });
+  const peerRowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const peersSecRef = useRef<HTMLElement | null>(null);
+
+  const commitState = (updater: (cur: ConsoleState) => ConsoleState) => {
+    setSt((cur) => {
+      const next = updater(cur);
+      onStateChange?.(next);
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (initial) {
@@ -357,6 +848,13 @@ export function ConsolePage({
   useEffect(() => {
     if (typeof inheritedFull === "boolean") setFull(inheritedFull);
   }, [inheritedFull]);
+
+  useEffect(() => {
+    if (focusServer) {
+      setOpenPop(null);
+      setDetailUrl(focusServer);
+    }
+  }, [focusServer, focusSeq]);
 
   useEffect(() => {
     const stop = onAnswer((d) => {
@@ -378,6 +876,10 @@ export function ConsolePage({
       } else if (typeof d.theme === "string") {
         setSt((cur) => ({ ...cur, theme: d.theme as string }));
       }
+      if (typeof d.focusServer === "string" && d.focusServer) {
+        setOpenPop(null);
+        setDetailUrl(d.focusServer);
+      }
     });
     whenReady(() => ask("ir:console:hello"));
     return stop;
@@ -386,6 +888,17 @@ export function ConsolePage({
   useEffect(() => {
     if (openPop !== "shell") setArmedRoot(-1);
   }, [openPop]);
+
+  const detailPeer = useMemo(
+    () => (detailUrl ? st.peers.find((p) => p.url === detailUrl) ?? null : null),
+    [detailUrl, st.peers],
+  );
+
+  useEffect(() => {
+    if (detailUrl && !detailPeer && st.peers.length > 0) {
+      setDetailUrl("");
+    }
+  }, [detailUrl, detailPeer, st.peers.length]);
 
   const targetsById = useMemo(() => {
     const map = new Map<string, ProcTarget>();
@@ -464,8 +977,20 @@ export function ConsolePage({
   const agTxt = !agOn ? w("关") : w("{n} 项", { n: pickedAgents.length });
   const webTxt = !st.mod.web.on ? w("关") : st.mod.web.publicOn ? w("公网") : portOf(st.mod.web.addr);
 
+  const prefs = st.prefs ?? defaultPrefs(st);
+  const dndOn = !!prefs.dnd;
+
+  const toggleDnd = () => {
+    const next = !dndOn;
+    commitState((cur) => ({
+      ...cur,
+      prefs: { ...(cur.prefs ?? defaultPrefs(cur)), dnd: next },
+    }));
+    ask("ir:dnd:" + (next ? "on" : "off"));
+  };
+
   const toggleMod = (mod: ModKey) => {
-    setSt((cur) => {
+    commitState((cur) => {
       const nextOn = !cur.mod[mod].on;
       const next = { ...cur, mod: { ...cur.mod } };
       if (mod === "shell") {
@@ -488,7 +1013,7 @@ export function ConsolePage({
   };
 
   const updateShell = (patch: Partial<ConsoleMods["shell"]>) => {
-    setSt((cur) => {
+    commitState((cur) => {
       const nextShell = { ...cur.mod.shell, ...patch };
       sendConsoleMod({ mod: "shell", ...patch });
       return { ...cur, mod: { ...cur.mod, shell: nextShell } };
@@ -496,10 +1021,17 @@ export function ConsolePage({
   };
 
   const updateWeb = (patch: Partial<ConsoleMods["web"]>) => {
-    setSt((cur) => {
+    commitState((cur) => {
       const nextWeb = { ...cur.mod.web, ...patch };
       sendConsoleMod({ mod: "web", ...patch });
-      return { ...cur, mod: { ...cur.mod, web: nextWeb } };
+      return {
+        ...cur,
+        mod: { ...cur.mod, web: nextWeb },
+        prefs:
+          patch.showInRail !== undefined
+            ? { ...(cur.prefs ?? defaultPrefs(cur)), showLocalInRail: patch.showInRail }
+            : cur.prefs,
+      };
     });
   };
 
@@ -507,7 +1039,7 @@ export function ConsolePage({
     const every = readyAgentIds.length > 0 && readyAgentIds.every((id) => st.mod.agent.picked.includes(id));
     const picked = every ? [] : [...readyAgentIds];
     const on = picked.length > 0 ? true : st.mod.agent.on;
-    setSt((cur) => ({ ...cur, mod: { ...cur.mod, agent: { ...cur.mod.agent, on, picked } } }));
+    commitState((cur) => ({ ...cur, mod: { ...cur.mod, agent: { ...cur.mod.agent, on, picked } } }));
     sendConsoleMod({ mod: "agent", on, picked });
   };
 
@@ -520,12 +1052,12 @@ export function ConsolePage({
         ? curPicked.filter((k) => k !== id)
         : [...curPicked, id];
     const on = picked.length > 0 ? true : st.mod.agent.on;
-    setSt((cur) => ({ ...cur, mod: { ...cur.mod, agent: { ...cur.mod.agent, on, picked } } }));
+    commitState((cur) => ({ ...cur, mod: { ...cur.mod, agent: { ...cur.mod.agent, on, picked } } }));
     sendConsoleMod({ mod: "agent", on, picked });
   };
 
   const togglePeerCap = (peerUrl: string, cap: CapKey) => {
-    setSt((cur) => {
+    commitState((cur) => {
       const peer = cur.peers.find((p) => p.url === peerUrl);
       if (!peer) return cur;
       const modOn = cap === "agent" ? cur.mod.agent.on && cur.mod.agent.picked.length > 0 : cur.mod[cap].on;
@@ -555,12 +1087,11 @@ export function ConsolePage({
     });
   };
 
-  const dark = isDarkNow(st.theme);
-  const flipTheme = () => {
-    const next = dark ? "light" : "dark";
-    followTheme({ theme: next });
-    setSt((cur) => ({ ...cur, theme: next }));
-    ask("ir:theme:" + next);
+  const patchPeer = (url: string, patch: Partial<ConsolePeer>) => {
+    commitState((cur) => ({
+      ...cur,
+      peers: cur.peers.map((p) => (p.url === url ? { ...p, ...patch } : p)),
+    }));
   };
 
   const winKeys = () => {
@@ -664,7 +1195,7 @@ export function ConsolePage({
             <Switch
               on={st.mod.icu.on}
               onChange={(on) => {
-                setSt((cur) => ({
+                commitState((cur) => ({
                   ...cur,
                   mod: { ...cur.mod, icu: { ...cur.mod.icu, on, activeWindow: on ? cur.mod.icu.activeWindow : "" } },
                 }));
@@ -710,7 +1241,7 @@ export function ConsolePage({
               on={st.mod.agent.on}
               onChange={(on) => {
                 const picked = on && st.mod.agent.picked.length === 0 ? readyAgentIds : st.mod.agent.picked;
-                setSt((cur) => ({ ...cur, mod: { ...cur.mod, agent: { ...cur.mod.agent, on, picked } } }));
+                commitState((cur) => ({ ...cur, mod: { ...cur.mod, agent: { ...cur.mod.agent, on, picked } } }));
                 sendConsoleMod({ mod: "agent", on, picked });
               }}
               label={w("Agent 驱动")}
@@ -800,27 +1331,36 @@ export function ConsolePage({
 
   return (
     <div className="flex h-full flex-col bg-paper text-ink select-none [&_*:focus-visible]:outline-none">
-      {/* Top draggable header */}
-      <header
-        data-app-drag
-        className="flex h-11 shrink-0 items-center justify-between pr-3 pl-7"
-      >
+      {/* Top draggable header: host + version/update pill + DND toggle + App Preferences */}
+      <header data-app-drag className="flex h-11 shrink-0 items-center justify-between pr-3 pl-7">
         <div className="flex min-w-0 items-center gap-2.5 text-[13px] text-ink-3">
           {!!chrome?.inset && <span aria-hidden className="shrink-0" style={{ width: chrome.inset }} />}
           <span className="truncate font-medium text-ink-2">{st.host || "Iridium"}</span>
           <span>{w("控制台")}</span>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
+          <ConsoleUpdatePill version={st.version} update={prefs.update} />
           <button
             type="button"
-            onClick={flipTheme}
-            className="g-press h-[26px] rounded-md px-2 text-[12.5px] text-ink-3 transition-colors duration-(--dur-1) hover:text-ink"
+            aria-pressed={dndOn}
+            aria-label={w("勿扰模式")}
+            onClick={toggleDnd}
+            className={cn(
+              "g-press inline-flex h-[26px] items-center gap-1 rounded-full px-2 text-xs transition-colors duration-(--dur-1)",
+              dndOn ? "g-picked font-medium text-ink" : "text-ink-3 hover:g-picked hover:text-ink",
+            )}
           >
-            {dark ? w("浅色") : w("深色")}
+            {dndOn ? <BellOff size={12} aria-hidden /> : <Bell size={12} aria-hidden />}
+            <span>{w("勿扰")}</span>
           </button>
-          {st.version && (
-            <span className="px-2 text-[12.5px] text-ink-3 tabular-nums">{st.version}</span>
-          )}
+          <button
+            type="button"
+            onClick={() => (onOpenPrefs ? onOpenPrefs() : ask("ir:prefs"))}
+            className="g-press inline-flex h-[26px] items-center gap-1 rounded-full px-2 text-xs text-ink-2 transition-colors duration-(--dur-1) hover:g-picked hover:text-ink"
+          >
+            <SlidersHorizontal size={12} aria-hidden />
+            <span>{w("应用偏好")}</span>
+          </button>
           {winKeys()}
         </div>
       </header>
@@ -1009,7 +1549,7 @@ export function ConsolePage({
                 type="button"
                 onClick={() => toggleMod("shell")}
                 className={cn(
-                  "g-press inline-flex items-center gap-1.5 text-[13.5px] transition-colors duration-(--dur-1) focus-visible:ring-2 focus-visible:ring-ink/20 rounded-full",
+                  "g-press inline-flex items-center gap-1.5 rounded-full text-[13.5px] transition-colors duration-(--dur-1) focus-visible:ring-2 focus-visible:ring-ink/20",
                   st.mod.shell.on ? "font-medium text-ink" : "text-ink-3 hover:text-ink",
                 )}
               >
@@ -1020,7 +1560,10 @@ export function ConsolePage({
               <button
                 type="button"
                 aria-expanded={openPop === "shell"}
-                onClick={() => setOpenPop((p) => (p === "shell" ? null : "shell"))}
+                onClick={() => {
+                  setDetailUrl("");
+                  setOpenPop((p) => (p === "shell" ? null : "shell"));
+                }}
                 className={cn(
                   "g-press inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-xs transition-colors duration-(--dur-1)",
                   openPop === "shell"
@@ -1051,7 +1594,7 @@ export function ConsolePage({
                 type="button"
                 onClick={() => toggleMod("icu")}
                 className={cn(
-                  "g-press inline-flex items-center gap-1.5 text-[13.5px] transition-colors duration-(--dur-1) focus-visible:ring-2 focus-visible:ring-ink/20 rounded-full",
+                  "g-press inline-flex items-center gap-1.5 rounded-full text-[13.5px] transition-colors duration-(--dur-1) focus-visible:ring-2 focus-visible:ring-ink/20",
                   st.mod.icu.on ? "font-medium text-ink" : "text-ink-3 hover:text-ink",
                 )}
               >
@@ -1062,7 +1605,10 @@ export function ConsolePage({
               <button
                 type="button"
                 aria-expanded={openPop === "icu"}
-                onClick={() => setOpenPop((p) => (p === "icu" ? null : "icu"))}
+                onClick={() => {
+                  setDetailUrl("");
+                  setOpenPop((p) => (p === "icu" ? null : "icu"));
+                }}
                 className={cn(
                   "g-press inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-xs transition-colors duration-(--dur-1)",
                   openPop === "icu"
@@ -1093,7 +1639,7 @@ export function ConsolePage({
                 type="button"
                 onClick={() => toggleMod("agent")}
                 className={cn(
-                  "g-press inline-flex items-center gap-1.5 text-[13.5px] transition-colors duration-(--dur-1) focus-visible:ring-2 focus-visible:ring-ink/20 rounded-full",
+                  "g-press inline-flex items-center gap-1.5 rounded-full text-[13.5px] transition-colors duration-(--dur-1) focus-visible:ring-2 focus-visible:ring-ink/20",
                   agOn ? "font-medium text-ink" : "text-ink-3 hover:text-ink",
                 )}
               >
@@ -1118,7 +1664,10 @@ export function ConsolePage({
               <button
                 type="button"
                 aria-expanded={openPop === "agent"}
-                onClick={() => setOpenPop((p) => (p === "agent" ? null : "agent"))}
+                onClick={() => {
+                  setDetailUrl("");
+                  setOpenPop((p) => (p === "agent" ? null : "agent"));
+                }}
                 className={cn(
                   "g-press inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-xs transition-colors duration-(--dur-1)",
                   openPop === "agent"
@@ -1149,7 +1698,7 @@ export function ConsolePage({
                 type="button"
                 onClick={() => toggleMod("web")}
                 className={cn(
-                  "g-press inline-flex items-center gap-1.5 text-[13.5px] transition-colors duration-(--dur-1) focus-visible:ring-2 focus-visible:ring-ink/20 rounded-full",
+                  "g-press inline-flex items-center gap-1.5 rounded-full text-[13.5px] transition-colors duration-(--dur-1) focus-visible:ring-2 focus-visible:ring-ink/20",
                   st.mod.web.on ? "font-medium text-ink" : "text-ink-3 hover:text-ink",
                 )}
               >
@@ -1160,7 +1709,10 @@ export function ConsolePage({
               <button
                 type="button"
                 aria-expanded={openPop === "web"}
-                onClick={() => setOpenPop((p) => (p === "web" ? null : "web"))}
+                onClick={() => {
+                  setDetailUrl("");
+                  setOpenPop((p) => (p === "web" ? null : "web"));
+                }}
                 className={cn(
                   "g-press inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-xs transition-colors duration-(--dur-1)",
                   openPop === "web"
@@ -1181,7 +1733,7 @@ export function ConsolePage({
             </div>
           </section>
 
-          {/* Anchored frosted-glass PopSurface (left-aligned below the clicked segment, Esc / outside click closes, no X button) */}
+          {/* Anchored frosted-glass PopSurface for capsule module settings */}
           <Popover.Root open={openPop !== null} onOpenChange={(o) => !o && setOpenPop(null)}>
             {openPop && (
               <PopSurface
@@ -1197,7 +1749,7 @@ export function ConsolePage({
           </Popover.Root>
 
           {/* 3. Flat Connected Servers Section */}
-          <section className="flex flex-col gap-0.5">
+          <section ref={peersSecRef} className="flex flex-col gap-0.5">
             <div className="flex items-center justify-between px-2.5 pb-1 text-xs text-ink-3">
               <span>{w("接入的服务器")}</span>
               <button
@@ -1226,12 +1778,26 @@ export function ConsolePage({
                       ? w("已断开")
                       : w("已连接")
                   : w("仅浏览");
+                const detailOpen = detailUrl === p.url;
                 return (
                   <div
                     key={p.url}
-                    className="my-px flex h-[46px] items-center justify-between gap-3 rounded-[9px] px-2.5 transition-[background,box-shadow] duration-(--dur-1) hover:g-picked"
+                    ref={(el) => {
+                      peerRowRefs.current[p.url] = el;
+                    }}
+                    className={cn(
+                      "my-px flex h-[46px] items-center justify-between gap-3 rounded-[9px] px-2.5 transition-[background,box-shadow] duration-(--dur-1)",
+                      detailOpen ? "g-picked" : "hover:g-picked",
+                    )}
                   >
-                    <div className="flex min-w-0 items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenPop(null);
+                        setDetailUrl((cur) => (cur === p.url ? "" : p.url));
+                      }}
+                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                    >
                       {p.face ? (
                         <img
                           src={p.face}
@@ -1249,7 +1815,7 @@ export function ConsolePage({
                         <Lamp tone={any ? "on" : "off"} />
                         <span className="tabular-nums">{statText}</span>
                       </span>
-                    </div>
+                    </button>
 
                     <div className="flex shrink-0 items-center gap-1">
                       <button
@@ -1273,12 +1839,48 @@ export function ConsolePage({
                       >
                         {w("Agent 驱动")}
                       </button>
+                      <button
+                        type="button"
+                        aria-label={w("服务器详情")}
+                        aria-expanded={detailOpen}
+                        onClick={() => {
+                          setOpenPop(null);
+                          setDetailUrl((cur) => (cur === p.url ? "" : p.url));
+                        }}
+                        className="g-press grid size-7 place-items-center rounded-md text-ink-3 transition-colors hover:text-ink"
+                      >
+                        <ChevronRight size={14} aria-hidden />
+                      </button>
                     </div>
                   </div>
                 );
               })
             )}
           </section>
+
+          {/* Per-server detail PopSurface (closes on outside click or Esc, zero X button) */}
+          <Popover.Root open={!!detailPeer} onOpenChange={(o) => !o && setDetailUrl("")}>
+            {detailPeer && (
+              <PopSurface
+                anchor={peerRowRefs.current[detailPeer.url] ?? peersSecRef.current}
+                side="bottom"
+                align="start"
+                sideOffset={8}
+                className="no-bar max-h-[min(560px,78vh)] w-[356px] max-w-[calc(100vw-32px)] overflow-y-auto overscroll-contain rounded-[14px] p-3"
+              >
+                <PeerDetailContent
+                  peer={detailPeer}
+                  hostName={st.host}
+                  onPatchPeer={patchPeer}
+                  onRemoved={() => {
+                    const gone = detailPeer.url;
+                    setDetailUrl("");
+                    commitState((cur) => ({ ...cur, peers: cur.peers.filter((p) => p.url !== gone) }));
+                  }}
+                />
+              </PopSurface>
+            )}
+          </Popover.Root>
         </div>
       </main>
     </div>
