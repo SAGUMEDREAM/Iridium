@@ -501,6 +501,9 @@ func (e *Engine) Resolve(target string) (ResolveResult, error) {
 // screenshot and input are both addressed directly to its owner.
 func (e *Engine) inputFor(st *FrameState, win *Window, point *FloatPoint) (Input, error) {
 	if win != nil {
+		if cdpIn, ok := openCDPInput(context.Background(), *win, nil); ok {
+			return cdpIn, nil
+		}
 		return e.backend.Input(*win, !e.opts.NoOverlay)
 	}
 	wb, ok := e.backend.(WindowBackend)
@@ -816,6 +819,9 @@ func (st *FrameState) cursorFor(d Display, w *Window) *FloatPoint {
 
 func (e *Engine) captureActive(ctx context.Context, disp Display, win *Window, bg bool) (image.Image, error) {
 	if bg && win != nil {
+		if img, ok, err := cdpCaptureWindow(ctx, *win); err == nil && ok && img != nil {
+			return img, nil
+		}
 		wb, ok := e.backend.(WindowBackend)
 		if !ok {
 			return nil, fmt.Errorf("background window mode unsupported")

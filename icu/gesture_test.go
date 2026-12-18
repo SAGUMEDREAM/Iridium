@@ -114,3 +114,57 @@ func TestParseModifiers(t *testing.T) {
 		t.Fatal("unknown modifier accepted")
 	}
 }
+
+type routedInput struct {
+	*fakeWindowBackend
+}
+
+func (r routedInput) PressNamed(FloatPoint) (string, bool, error) { return "uia_invoke", true, nil }
+func (r routedInput) ContextMenu(FloatPoint) (string, bool, error) {
+	return "ax_menu", true, nil
+}
+func (r routedInput) TypeAt(FloatPoint, string, bool) (string, bool, error) {
+	return "atspi_text", true, nil
+}
+func (r routedInput) ScrollNamed(FloatPoint, int, int) (string, bool, error) {
+	return "uia_scroll", true, nil
+}
+func (r routedInput) LastInputMethod() string { return "mpx_xtest" }
+
+type routedBackend struct{ *fakeWindowBackend }
+
+func (rb routedBackend) Input(Window, bool) (Input, error) { return routedInput{rb.fakeWindowBackend}, nil }
+
+func TestTransparentChannelRouting(t *testing.T) {
+	frame := makeUIImage(800, 500, color.RGBA{245, 245, 245, 255}, []image.Rectangle{image.Rect(80, 100, 180, 140)})
+	fb := &fakeWindowBackend{
+		fakeBackend: fakeBackend{
+			frames:  []image.Image{frame},
+			display: Display{Index: 0, Main: true, LogicalW: 800, LogicalH: 500, PixelW: 800, PixelH: 500, Scale: 1},
+		},
+		wins: []Window{{ID: 7, PID: 70, App: "TestApp", OriginX: 0, OriginY: 0, LogicalW: 800, LogicalH: 500}},
+	}
+	eng, err := NewEngine(routedBackend{fb}, Options{SessionDir: t.TempDir(), Format: "jpg", MaxWidth: 800})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := eng.ShotWindow(ctx, "TestApp"); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := eng.Click(ctx, "%500,500", Press{}, quick); err != nil || res.InputMethod != "uia_invoke" {
+		t.Fatalf("left click routing: method=%q err=%v", res.InputMethod, err)
+	}
+	if res, err := eng.Click(ctx, "%500,500", Press{Button: ButtonRight}, quick); err != nil || res.InputMethod != "ax_menu" {
+		t.Fatalf("right click routing: method=%q err=%v", res.InputMethod, err)
+	}
+	if res, err := eng.Type(ctx, "hello", false, quick); err != nil || res.InputMethod != "atspi_text" {
+		t.Fatalf("type routing: method=%q err=%v", res.InputMethod, err)
+	}
+	if res, err := eng.Scroll(ctx, "%500,500", 0, -3, quick); err != nil || res.InputMethod != "uia_scroll" {
+		t.Fatalf("scroll routing: method=%q err=%v", res.InputMethod, err)
+	}
+	if res, err := eng.Hover(ctx, "%400,400", quick); err != nil || res.InputMethod != "mpx_xtest" {
+		t.Fatalf("hover method report: method=%q err=%v", res.InputMethod, err)
+	}
+}

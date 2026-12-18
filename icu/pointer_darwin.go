@@ -34,7 +34,7 @@ func showPointer(p FloatPoint, pressed bool) {
 			return
 		}
 		args := []string{"cu", "_pointer"}
-		if filepath.Base(exe) == "ir-cu" {
+		if base := filepath.Base(exe); base == "ir-cu" || base == "icu" {
 			args = args[1:]
 		}
 		cmd := exec.Command(exe, args...)

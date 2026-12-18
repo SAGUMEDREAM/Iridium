@@ -36,7 +36,10 @@ type xDesktop struct {
 
 func NewNativeBackend() (Backend, error) {
 	if os.Getenv("DISPLAY") == "" {
-		return nil, errors.New("no X11 display; run inside an X11 or VNC session with DISPLAY and XAUTHORITY")
+		if os.Getenv("WAYLAND_DISPLAY") != "" {
+			return newWaylandBackend()
+		}
+		return nil, errors.New("no X11 or Wayland display; run inside an X11/VNC or Wayland session")
 	}
 	c, err := xgb.NewConn()
 	if err != nil {

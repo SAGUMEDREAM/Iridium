@@ -1,4 +1,4 @@
-//go:build !darwin
+//go:build !darwin && !linux && !windows
 
 package icu
 
@@ -8,7 +8,7 @@ import (
 	"runtime"
 )
 
-// RunVirtualDisplayDaemon is macOS-only in this build.
+// RunVirtualDisplayDaemon is unsupported on this OS.
 func RunVirtualDisplayDaemon(_ context.Context, _, _ int, _, _ bool, _ string) error {
-	return fmt.Errorf("virtual display is macOS-only in this build (current OS: %s)", runtime.GOOS)
+	return fmt.Errorf("virtual display is unsupported on %s", runtime.GOOS)
 }

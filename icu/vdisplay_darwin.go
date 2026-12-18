@@ -325,7 +325,8 @@ func (b *darwinBackend) StartVirtualDisplay(sessionDir string, width, height int
 	if !pip {
 		args = append(args, "--no-pip")
 	}
-	if strings.TrimSuffix(strings.ToLower(filepath.Base(exe)), ".exe") != "ir-cu" {
+	base := strings.TrimSuffix(strings.ToLower(filepath.Base(exe)), ".exe")
+	if base != "ir-cu" && base != "icu" {
 		args = append([]string{"cu"}, args...)
 	}
 	cmd := exec.Command(exe, args...)
