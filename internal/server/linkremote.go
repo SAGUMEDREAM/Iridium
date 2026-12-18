@@ -1811,6 +1811,12 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 						}
 					}
 				} else {
+					// A person's: by name and whole ID, as this node's rows are (lastSaid), so
+					// the row says 你： for the one looking and the name for another (kumo #118:
+					// "undefined:" as the words came).
+					if m.User != nil {
+						d.Last.From, d.Last.FromTerminal, d.Last.Nick = m.User.Name, m.User.ID, ""
+					}
 					d.Needs = ""
 					d.NeedsFor = nil
 					d.NeedsNames = nil

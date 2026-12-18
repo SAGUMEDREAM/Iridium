@@ -334,3 +334,23 @@ func TestLinkGroupLooks(t *testing.T) {
 		t.Fatal("the stored summary was rewritten")
 	}
 }
+
+// A person's words come to a linked channel's row (kumo #118: "undefined:" as they came): the row
+// says who by name and whole ID, as this node's rows do, so the page can tell the one looking.
+func TestLinkedRowSaysWho(t *testing.T) {
+	w := newAccessWorld(t)
+	s, app := w.l.s, w.peer.App.ID
+	backend := satoriBackend{s: s}
+	s.receivedAccess.Store(app, api.LinkAccess{On: true, Groups: []int64{1}, Users: []api.MachineMember{{Who: s.personID(w.kumo), Guilds: []int64{1}}}})
+	id := app + "/room"
+	s.acceptChannels(app, []satori.Channel{{ID: id, Audience: &satori.Audience{Guild: 1}, Data: &api.Session{ID: id, Workspace: 1}}}, true, false)
+	s.remoteEvent(app, satori.Event{Type: "message-created", Channel: &satori.Channel{ID: "room"}, Audience: &satori.Audience{Guild: 1}, Message: &satori.Message{ID: "1", Content: "hi", CreatedAt: 1, User: &satori.User{ID: "someone", Name: "Someone"}, Data: map[string]string{"kind": "user"}}})
+	rows := backend.RemoteChannels(t.Context(), satori.Caller{App: s.self, Login: w.kumo}, false)
+	if len(rows) != 1 || rows[0].Data == nil || rows[0].Data.Last == nil {
+		t.Fatalf("rows %+v", rows)
+	}
+	l := rows[0].Data.Last
+	if l.Role != "user" || l.From != "Someone" || l.FromTerminal == "" || l.Nick != "" {
+		t.Fatalf("last %+v", *l)
+	}
+}
