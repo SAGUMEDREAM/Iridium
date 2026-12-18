@@ -48,7 +48,7 @@ func TestTermGitHubForwarding(t *testing.T) {
 	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "first"})
 	b.waitReply("web", ch, "ok: first")
 	liveSID := b.agentOf(ch)
-	b.send("web", ch, api.Send{Text: "HOLD"})
+	b.send("web", ch, api.Send{Text: "BUSY"})
 	for end := time.Now().Add(8 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if call, ok := b.s.route.WorkChannel(liveSID); ok && call.Turn != "" {
 			break
@@ -58,8 +58,8 @@ func TestTermGitHubForwarding(t *testing.T) {
 		}
 	}
 	defer func() {
-		b.send("web", ch, api.Send{Text: "done"})
-		b.waitReply("web", ch, "ok: done")
+		b.want(200, "web", "POST", "/v1/internal/sessions/"+liveSID+"/interrupt", nil, nil)
+		b.idle(liveSID)
 	}()
 
 	irCmd := func(home, args string) string {
