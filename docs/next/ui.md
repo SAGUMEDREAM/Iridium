@@ -45,7 +45,7 @@
 
 | 删 | 行数 | 换成 |
 |---|---|---|
-| `chat/stick.tsx` | 695 | 一个滚动模块：浏览器的滚动锚定（`overflow-anchor`）加一根弹簧；屏幕外的行用 `content-visibility` |
+| `chat/stick.tsx` | 695 | 一个滚动模块：浏览器的滚动锚定（`overflow-anchor`）加一根弹簧；离视野两屏外的行换回空盒（`lazyrows.tsx`） |
 | `moves.ts`、`seen.ts`、`reorder.ts`、`places.ts`、`motion.ts` | 657 | React 的 `<ViewTransition>`（侧边栏重排、切换会话）。进行中能否点击和打断，未验证；不行就用 `motion` |
 | `motion.css` 里弹窗的关键帧 | — | Base UI 的 `data-starting-style` / `data-ending-style` 过渡 |
 | `channel/lib.ts` 里的拼合、排位、比文字 | 约 600 | 行表 |
