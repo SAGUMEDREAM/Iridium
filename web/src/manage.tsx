@@ -2126,7 +2126,7 @@ function LinkState({ l, peer }: { l: ServerLink; peer?: App }) {
   if (l.pairing === "pending" && (l.confirm || !l.code)) {
     return (
       <>
-        <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-need" aria-hidden />
+        <span className="size-1.5 shrink-0 g-breathe rounded-full bg-need" aria-hidden />
         {t("apps.pending")}
       </>
     );
@@ -2134,7 +2134,7 @@ function LinkState({ l, peer }: { l: ServerLink; peer?: App }) {
   if (l.pairing === "pending") {
     return (
       <>
-        <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-need" aria-hidden />
+        <span className="size-1.5 shrink-0 g-breathe rounded-full bg-need" aria-hidden />
         {t("confirm.pairCode", { code: l.code ?? "" })}
       </>
     );
@@ -2145,7 +2145,7 @@ function LinkState({ l, peer }: { l: ServerLink; peer?: App }) {
     const failed = l.pairing === "denied" || l.pairing === "expired" || l.pairing === "refused";
     return (
       <>
-        <span className={cn("size-1.5 shrink-0 rounded-full", failed ? "bg-err" : "animate-pulse bg-ink-4")} aria-hidden />
+        <span className={cn("size-1.5 shrink-0 rounded-full", failed ? "bg-err" : "g-breathe bg-ink-4")} aria-hidden />
         {t(l.pairing === "denied" ? "github.denied" : l.pairing === "expired" ? "github.expired" : l.pairing === "refused" ? "link.refused" : "top.connecting")}
       </>
     );

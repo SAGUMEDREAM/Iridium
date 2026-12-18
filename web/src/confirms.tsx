@@ -510,7 +510,7 @@ function PairCard({ c }: { c: Need }) {
   const { chosen, rows: offerRows, count: offerCount, of: offerOf } = useOffers(incoming ? undefined : c.returnScope);
   const [groups, setGroups] = useState<number[]>(() => (!incoming && c.returnScope?.groups ? [...c.returnScope.groups] : []));
   const [all, setAll] = useState(!incoming && !!c.returnScope?.all);
-  const [shareBack, setShareBack] = useState(!incoming);
+  const [shareBack, setShareBack] = useState(true);
   const groupCount = useShownGroups().length;
   const answer = async (allow: boolean) => {
     setBusy(allow ? "allow" : "deny");
