@@ -53,9 +53,12 @@ func wakeATSPISession(session *dbus.Conn) {
 }
 
 func openATSPI() (*atspiClient, error) {
-	addr := strings.TrimSpace(os.Getenv("AT_SPI_BUS_ADDRESS"))
+	addr := strings.TrimSpace(hostEnv("AT_SPI_BUS_ADDRESS"))
 	if addr == "" {
 		session, err := dbus.SessionBusPrivate()
+		if bus := hostEnv("DBUS_SESSION_BUS_ADDRESS"); bus != "" && bus != os.Getenv("DBUS_SESSION_BUS_ADDRESS") {
+			session, err = dbus.Dial(bus) // the desktop's own bus, not this process's
+		}
 		if err != nil {
 			return nil, err
 		}

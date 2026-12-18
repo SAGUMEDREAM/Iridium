@@ -10,7 +10,6 @@ import (
 	"io"
 	"log"
 	"math/bits"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -25,23 +24,24 @@ import (
 // One connection per script. DISPLAY and XAUTHORITY belong to the host,
 // never to the remote caller. No probing other users' displays.
 type xDesktop struct {
-	c                  *xgb.Conn
-	setup              *x.SetupInfo
-	screen             *x.ScreenInfo
-	root               x.Window
-	stack, title, pid  x.Atom
-	composite, shape   bool
-	hasRandr           bool
-	marker             x.Window
-	mpx                *xMPX
-	mpxTried           bool
+	c                 *xgb.Conn
+	setup             *x.SetupInfo
+	screen            *x.ScreenInfo
+	root              x.Window
+	stack, title, pid x.Atom
+	composite, shape  bool
+	hasRandr          bool
+	marker            x.Window
+	mpx               *xMPX
+	mpxTried          bool
 }
 
 var silenceXGBOnce sync.Once
 
 func NewNativeBackend() (Backend, error) {
-	if os.Getenv("DISPLAY") == "" {
-		if os.Getenv("WAYLAND_DISPLAY") != "" {
+	env := desktopEnv()
+	if env["DISPLAY"] == "" {
+		if env["WAYLAND_DISPLAY"] != "" {
 			return newWaylandBackend()
 		}
 		return nil, errors.New("no X11 or Wayland display; run inside an X11/VNC or Wayland session")
@@ -49,7 +49,7 @@ func NewNativeBackend() (Backend, error) {
 	silenceXGBOnce.Do(func() {
 		xgb.Logger = log.New(io.Discard, "", 0)
 	})
-	c, err := xgb.NewConn()
+	c, err := dialX(env)
 	if err != nil {
 		return nil, fmt.Errorf("open X11 display: %w", err)
 	}

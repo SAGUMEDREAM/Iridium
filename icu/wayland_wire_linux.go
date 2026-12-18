@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"time"
 )
@@ -18,8 +17,8 @@ import (
 // zwlr_virtual_pointer_manager_v1 / zwlr_virtual_pointer_v1 to drive an
 // independent virtual cursor without touching the user's primary seat0.
 type wlClient struct {
-	conn   *net.UnixConn
-	nextID uint32
+	conn    *net.UnixConn
+	nextID  uint32
 	globals map[string]wlGlobal
 }
 
@@ -67,14 +66,14 @@ const (
 )
 
 func waylandSocketPath() (string, error) {
-	disp := os.Getenv("WAYLAND_DISPLAY")
+	disp := hostEnv("WAYLAND_DISPLAY")
 	if disp == "" {
 		return "", errors.New("WAYLAND_DISPLAY is not set")
 	}
 	if filepath.IsAbs(disp) {
 		return disp, nil
 	}
-	dir := os.Getenv("XDG_RUNTIME_DIR")
+	dir := hostEnv("XDG_RUNTIME_DIR")
 	if dir == "" {
 		return "", errors.New("XDG_RUNTIME_DIR is not set")
 	}
@@ -213,11 +212,11 @@ func (w *wlClient) bindGlobal(regID uint32, iface string, maxVer uint32) (uint32
 // wlTransientPointer owns an independent transient wl_seat and a wlr virtual
 // pointer bound strictly to that seat, never touching the user's seat0 cursor.
 type wlTransientPointer struct {
-	wl       *wlClient
-	seatObj  uint32
-	vptrID   uint32
-	width    uint32
-	height   uint32
+	wl      *wlClient
+	seatObj uint32
+	vptrID  uint32
+	width   uint32
+	height  uint32
 }
 
 func openWLTransientPointer(sockPath string, width, height uint32) (*wlTransientPointer, error) {

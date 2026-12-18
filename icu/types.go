@@ -5,14 +5,13 @@ package icu
 import (
 	"context"
 	"image"
-	"os"
 	"runtime"
 )
 
 // Supported reports whether this build has a native capture and input backend.
 func Supported() bool {
 	return runtime.GOOS == "darwin" || runtime.GOOS == "windows" ||
-		runtime.GOOS == "linux" && (os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "")
+		runtime.GOOS == "linux" && (hostEnv("DISPLAY") != "" || hostEnv("WAYLAND_DISPLAY") != "")
 }
 
 // Button identifies a mouse button.

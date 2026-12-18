@@ -11,7 +11,6 @@ import (
 	"image"
 	_ "image/png"
 	"math"
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -56,7 +55,7 @@ func (b *waylandBackend) Displays() ([]Display, error) {
 }
 
 func waylandHyprDisplays() []Display {
-	if os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") == "" {
+	if hostEnv("HYPRLAND_INSTANCE_SIGNATURE") == "" {
 		return nil
 	}
 	out, err := exec.Command("hyprctl", "monitors", "-j").Output()
@@ -92,7 +91,7 @@ func waylandHyprDisplays() []Display {
 }
 
 func waylandSwayDisplays() []Display {
-	if os.Getenv("SWAYSOCK") == "" {
+	if hostEnv("SWAYSOCK") == "" {
 		return nil
 	}
 	out, err := exec.Command("swaymsg", "-t", "get_outputs").Output()
@@ -150,7 +149,7 @@ func (b *waylandBackend) listWindows(all bool) ([]Window, error) {
 }
 
 func (b *waylandBackend) hyprWindows(all bool) []Window {
-	if os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") == "" {
+	if hostEnv("HYPRLAND_INSTANCE_SIGNATURE") == "" {
 		return nil
 	}
 	out, err := exec.Command("hyprctl", "clients", "-j").Output()
@@ -199,18 +198,18 @@ func (b *waylandBackend) hyprWindows(all bool) []Window {
 }
 
 type swayNode struct {
-	ID      uint32     `json:"id"`
-	PID     int32      `json:"pid"`
-	Name    string     `json:"name"`
-	AppID   string     `json:"app_id"`
-	Visible bool       `json:"visible"`
+	ID      uint32                            `json:"id"`
+	PID     int32                             `json:"pid"`
+	Name    string                            `json:"name"`
+	AppID   string                            `json:"app_id"`
+	Visible bool                              `json:"visible"`
 	Rect    struct{ X, Y, Width, Height int } `json:"rect"`
-	Nodes   []swayNode `json:"nodes"`
-	Float   []swayNode `json:"floating_nodes"`
+	Nodes   []swayNode                        `json:"nodes"`
+	Float   []swayNode                        `json:"floating_nodes"`
 }
 
 func waylandSwayWindows(all bool) []Window {
-	if os.Getenv("SWAYSOCK") == "" {
+	if hostEnv("SWAYSOCK") == "" {
 		return nil
 	}
 	out, err := exec.Command("swaymsg", "-t", "get_tree").Output()
@@ -415,7 +414,7 @@ func (in *waylandInput) TypeText(_ string, _ bool) error {
 }
 
 func (in *waylandInput) PressKey(mods []Modifier, key KeyCode) error {
-	if in.hyprAddr != "" && os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") != "" {
+	if in.hyprAddr != "" && hostEnv("HYPRLAND_INSTANCE_SIGNATURE") != "" {
 		var ms []string
 		for _, m := range mods {
 			switch m {
