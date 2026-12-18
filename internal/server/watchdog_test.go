@@ -17,16 +17,13 @@ import (
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
-	"github.com/kumoSleeping/iridium/internal/discover"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 func startIndexed(t *testing.T) *live {
 	t.Helper()
-	return startWith(t, func(s *Server, _ config.Config, _ string) {
-		s.Discover = discover.New(discover.Options{Store: s.st, Logf: t.Logf})
-	})
+	return startWith(t, func(_ *Server, _ config.Config, _ string) {})
 }
 
 func TestAdminPeersCanEditEachOther(t *testing.T) {

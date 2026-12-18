@@ -16,7 +16,6 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
-	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/satori"
 )
@@ -106,10 +105,7 @@ func (w *satoriWS) event(ok func(satori.Event) bool) satori.Event {
 // removed closing its stream.
 func TestSatori(t *testing.T) {
 	t.Parallel()
-	l := startWith(t, func(s *Server, cfg config.Config, work string) {
-		empty := t.TempDir()
-		s.Discover = discover.New(discover.Options{ClaudeDir: cfg.ClaudeHome, CodexHome: empty, PiSessions: empty, DshHome: empty, Store: s.st, Hub: s.hub, Procs: discover.ProcFS{Root: empty}, Logf: t.Logf})
-	})
+	l := startWith(t, func(_ *Server, _ config.Config, _ string) {})
 	app := l.newApp("bridge")
 
 	// A login the first time: login_pending, as anywhere; allowed, it speaks.

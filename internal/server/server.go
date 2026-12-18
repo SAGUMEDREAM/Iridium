@@ -25,7 +25,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/deliver"
-	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -162,8 +161,6 @@ type Server struct {
 	// Home is the home folder here, where the scratch folder is (places.go scratchAt); "": the
 	// user's.
 	Home string
-	// Discover, if set, serves the workspaces (routes_discover.go).
-	Discover *discover.Index
 	// FolderRoots are where the folder picker goes here (config folderRoots); none: the home.
 	FolderRoots []string
 	// App is the web app on the TCP address, past the API; nil is the embedded build (webui).
@@ -418,7 +415,13 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	h.Set("terminals", int64(0))
 	s.atsChanged()    // who was named and has not read it (ats.go)
 	s.unreadChanged() // how much each login has not read (unread.go)
-	// Adoption and discovery can already have published snapshots without the server's callbacks.
+	m.SetNodeOnline(func(id string) bool {
+		return s.isNodeApp(id) && s.nodeOnline(id)
+	})
+	m.SetComputerNames(func(id string) string {
+		info, _ := s.gate().Endpoint(id)
+		return info.Name
+	})
 	// Refresh the hosted sessions before a Link subscribes to their first state.
 	m.PublishHosted()
 	s.links.Start()
@@ -603,17 +606,6 @@ func (s *Server) ServeOn(ctx context.Context, f *Front) error {
 		}
 	}
 	go s.files.Janitor(ctx)
-	s.startCLIUsage(ctx)
-	if s.Discover != nil {
-		// A group at a computer or linked node says its name and online state.
-		s.Discover.SetNames(func(id string) string {
-			info, _ := s.gate().Endpoint(id)
-			return info.Name
-		})
-		s.Discover.SetOnline(func(id string) bool {
-			return s.isNodeApp(id) && s.nodeOnline(id)
-		})
-	}
 	if f.h[0].Load() == nil {
 		f.Use(s.Handler(false), s.Handler(true))
 	}
@@ -1347,7 +1339,7 @@ func (s *Server) error(w http.ResponseWriter, r *http.Request, err error) {
 		refuse(w, http.StatusForbidden, "login_needed", err.Error())
 	case access.IsDenied(err):
 		refuse(w, http.StatusForbidden, deniedCode(err), err.Error())
-	case errors.Is(err, session.ErrBadRequest), errors.Is(err, discover.ErrColor):
+	case errors.Is(err, session.ErrBadRequest), errors.Is(err, session.ErrColor):
 		refuse(w, http.StatusBadRequest, "bad_request", err.Error())
 	default:
 		s.logf("server: %v", err)

@@ -82,13 +82,11 @@ func TestInprocChannelCatalogPrepareAndEvents(t *testing.T) {
 	fakeExe, fakeEntry := makeFakeDesktopRoot(t, fakeRoot, "deepseek-harness")
 
 	var modelsCalls atomic.Int32
-	syncCh := make(chan bool, 1)
 
 	ch := New(Options{
 		Remote:   hub,
 		StateDir: stateDir,
 		Logf:     t.Logf,
-		SetSync:  func(on bool) { syncCh <- on },
 	})
 	defer ch.Close()
 
@@ -181,20 +179,11 @@ func TestInprocChannelCatalogPrepareAndEvents(t *testing.T) {
 		t.Fatalf("Freeze: %+v err=%v", fr, err)
 	}
 
-	// 5. desktop.config persists Desktop install path to StateDir, and hands its switch to SetSync.
-	on := true
+	// 5. desktop.config persists Desktop install path to StateDir.
 	if err := conn.Notify(context.Background(), eventDesktopConfig, DesktopConfigEvent{
-		DesktopPath: fakeRoot, SyncNewSessions: &on,
+		DesktopPath: fakeRoot,
 	}); err != nil {
 		t.Fatalf("notify desktop.config: %v", err)
-	}
-	select {
-	case got := <-syncCh:
-		if !got {
-			t.Fatal("SetSync(false), want true")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for SetSync")
 	}
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {

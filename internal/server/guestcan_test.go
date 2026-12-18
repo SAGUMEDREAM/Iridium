@@ -11,7 +11,6 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
-	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -154,11 +153,7 @@ func TestGuestAgentSettings(t *testing.T) {
 // are in.
 func TestGuestMakesChannelInGroup(t *testing.T) {
 	t.Parallel()
-	// Folder groups listed (Satori's guilds): folder discovery.
-	w := newAccessWorldWith(t, true, func(s *Server, cfg config.Config) {
-		empty := t.TempDir()
-		s.Discover = discover.New(discover.Options{ClaudeDir: cfg.ClaudeHome, CodexHome: empty, PiSessions: empty, DshHome: empty, Store: s.st, Hub: s.hub, Procs: discover.ProcFS{Root: empty}, Logf: t.Logf})
-	})
+	w := newAccessWorldWith(t, true, func(_ *Server, _ config.Config) {})
 	l := w.l
 	mk := func(guild int64, ext map[string]any) (int, satori.Channel) {
 		body := map[string]any{"_data": ext}

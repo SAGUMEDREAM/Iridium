@@ -17,19 +17,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 )
 
-// heldFinder is desktopFinder whose session is discovered at m1.
-type heldFinder struct {
-	desktopFinder
-	mu   sync.Mutex
-	held bool
-}
-
-func (f *heldFinder) HeldElsewhere(id string) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.held && id == f.id
-}
-
 // fakeHolder is an in-memory fake executor at m1 for session-layer tests.
 type fakeHolder struct {
 	t         *testing.T

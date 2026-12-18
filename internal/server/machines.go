@@ -29,6 +29,7 @@ func (s *Server) WatchMachines() {
 	if s.Remote == nil {
 		return
 	}
+	s.m.SetRemote(s.Remote)
 	// Found by its app's name now, not the one it connected with (an app renamed since).
 	s.Remote.SetNameOf(func(id string) string {
 		if info, ok := s.gate().Endpoint(id); ok {
@@ -41,6 +42,7 @@ func (s *Server) WatchMachines() {
 		if prev != nil {
 			prev(id)
 		}
+		s.m.PublishGuilds()
 		s.machineSeen(id)
 		s.placesChanged(id) // its owner's pair at another node reads it again (binds.go)
 	}

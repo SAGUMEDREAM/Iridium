@@ -279,10 +279,6 @@ func (c *Channel) Sync(ctx context.Context) error {
 	c.presetMu.Lock()
 	c.presets = nil
 	c.presetMu.Unlock()
-	// Its workspaces and sessions too (the user, 2026-11-09), not at the next look.
-	if err := h.Rescan(ctx); err != nil {
-		return err
-	}
 	if _, err := c.catalogNow(ctx, true); err != nil {
 		return err
 	}

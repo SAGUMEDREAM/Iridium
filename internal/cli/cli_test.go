@@ -21,7 +21,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
-	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/platform"
@@ -158,23 +157,15 @@ func rig(t *testing.T) (config.Config, string) {
 	h := hub.New()
 	l := &platform.Direct{}
 	var s *server.Server
-	// Discovery too: what lies over a session (ir archive) is its routes'.
-	empty := t.TempDir()
-	d := discover.New(discover.Options{ClaudeDir: cfg.ClaudeHome, CodexHome: empty, PiSessions: empty, DshHome: empty, Store: st, Hub: h, Procs: discover.ProcFS{Root: empty}, Logf: t.Logf, Settle: 10 * time.Millisecond})
-	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: t.Logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Discovery: d, Tag: func(id string) string { return s.Tag(id) }})
+	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: t.Logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Tag: func(id string) string { return s.Tag(id) }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.SetOnChange(m.Refresh)
-	if err := d.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(d.Close)
 	if err := m.Start(); err != nil {
 		t.Fatal(err)
 	}
 	s = server.New(cfg, m, h, t.Logf)
-	s.Discover, s.FolderRoots = d, []string{root}
+	s.FolderRoots = []string{root}
 	t.Cleanup(s.Close)
 	tcp, unix, err := s.Listen()
 	if err != nil {

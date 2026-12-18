@@ -19,7 +19,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/deliver"
-	"github.com/kumoSleeping/iridium/internal/discover"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
@@ -352,10 +351,7 @@ func (b satoriBackend) SeesGuild(c satori.Caller, w api.Workspace) bool {
 }
 
 func (b satoriBackend) Workspaces() ([]api.Workspace, error) {
-	if b.s.Discover == nil {
-		return nil, nil
-	}
-	return b.s.Discover.Workspaces()
+	return b.s.m.Workspaces()
 }
 
 // Peer: app is another Iridium linked to this one (satori.Peers): one of Iridium's own, told a
@@ -600,7 +596,7 @@ func (b satoriBackend) Fault(err error) (int, string) {
 		return http.StatusUnprocessableEntity, "no_such_message"
 	case errors.Is(err, store.ErrNoWorkspace):
 		return http.StatusUnprocessableEntity, "no_such_guild"
-	case errors.Is(err, discover.ErrColor):
+	case errors.Is(err, session.ErrColor):
 		return http.StatusBadRequest, "bad_request"
 	case errors.Is(err, access.ErrManage):
 		return http.StatusForbidden, "no_permission"
@@ -614,7 +610,7 @@ func (b satoriBackend) Fault(err error) (int, string) {
 		return http.StatusConflict, "not_live"
 	case errors.Is(err, store.ErrUserNamed):
 		return http.StatusConflict, "named" // an agent's name over one a person gave
-	case errors.Is(err, discover.ErrNoName):
+	case errors.Is(err, session.ErrNoName):
 		return http.StatusBadRequest, "bad_request"
 	case errors.Is(err, context.DeadlineExceeded):
 		return http.StatusGatewayTimeout, "timeout"
@@ -638,10 +634,7 @@ func (b satoriBackend) Create(ctx context.Context, c satori.Caller, req api.NewS
 }
 
 func (b satoriBackend) Marks() []api.FolderMark {
-	if b.s.Discover == nil {
-		return nil
-	}
-	m, err := b.s.Discover.Marks()
+	m, err := b.s.m.Marks()
 	if err != nil {
 		b.s.logf("server: folder marks: %v", err)
 	}
@@ -653,10 +646,7 @@ func (b satoriBackend) MarkFolder(c satori.Caller, path string, p api.FolderPatc
 	if !b.s.nonGuest(b.s.callerAs(c)) {
 		return errNonGuestOnly
 	}
-	if b.s.Discover == nil {
-		return errNotIndexed
-	}
-	return b.s.Discover.MarkFolder(path, p)
+	return b.s.m.MarkFolder(path, p)
 }
 
 // Member: c, an app's login, is one of channel id's people (its own name or its app's; everyone

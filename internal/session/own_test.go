@@ -9,15 +9,10 @@ import (
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/config"
-	"github.com/kumoSleeping/iridium/internal/discover"
 )
 
-// groupRig is a rig whose sessions are grouped as discovery groups them (GroupFor), never scanned.
 func groupRig(t *testing.T) *rig {
-	return newRig(t, func(c *config.Config, o *Options) {
-		o.Discovery = discover.New(discover.Options{ClaudeDir: c.ClaudeHome, CodexHome: t.TempDir(), PiSessions: t.TempDir(), DshHome: t.TempDir(), Store: o.Store, Procs: &procs{}, UID: os.Getuid(), Logf: t.Logf})
-	})
+	return newRig(t, nil)
 }
 
 // row is session id as the list has it.

@@ -1,9 +1,6 @@
 // Package session hosts agent sessions: each runs through a holder (package hold) started by
 // the platform's launcher, spoken to by its agent's driver, its history read from the agent's
 // own transcript. It carries each session's small state to the hub and reaps idle agents.
-//
-// The session list is the disk's (plan "数据"): finding the sessions agents started by
-// themselves is a Discovery's job; the Manager lists the ones it hosts.
 package session
 
 import (
@@ -41,17 +38,6 @@ import (
 // UnitPrefix names the holders' units; tests use iridium-test-.
 const UnitPrefix = "iridium-hold-"
 
-// Discovery finds the sessions on disk that agents started by themselves (agents' record
-// directories, ~/.claude/sessions/, /proc). Another package implements it.
-type Discovery interface {
-	Sessions(ctx context.Context) ([]api.Session, error)
-}
-
-// grouper is a Discovery that puts a new session in its folder's group at once (discover.Index).
-type grouper interface {
-	GroupFor(cwd string) int64
-}
-
 type Options struct {
 	Config config.Config
 	Store  *store.Store
@@ -70,7 +56,6 @@ type Options struct {
 	Channels   harness.Set
 	Exe        string // the binary that runs `hold`; "" is this one
 	UnitPrefix string // "" is UnitPrefix
-	Discovery  Discovery
 	Logf       func(string, ...any)
 	ReapEvery  time.Duration // how often idle agents are looked for; 0 is 30s
 	Poll       time.Duration // how often a live agent's out.log is read; 0 is 50ms
@@ -100,9 +85,6 @@ type Options struct {
 	// QuotaEvery: how often running agents' quota windows are read, on their own, not with a turn
 	// (the user, 2026-11-06); 0 is a minute.
 	QuotaEvery time.Duration
-	// GoneEvery: how often the rows' folders are looked at for being gone (gone.go); 0 is a
-	// minute.
-	GoneEvery time.Duration
 
 	beforeEndedRead func(*Hosted) // tests': readEnded comes to it
 }
@@ -181,8 +163,11 @@ type Manager struct {
 	selfOf   atomic.Pointer[func(id string) assemble.Self]
 	chans    atomic.Pointer[channelRows]
 	chanLast atomic.Pointer[func(string, *api.LastSaid) (*api.LastSaid, bool)]
-	memberOf atomic.Pointer[func(session, channel string) bool]
-	titled   atomic.Pointer[func(string) (string, bool)] // SetMemberTitle
+	memberOf      atomic.Pointer[func(session, channel string) bool]
+	titled        atomic.Pointer[func(string) (string, bool)] // SetMemberTitle
+	remote        atomic.Pointer[remote.Hub]
+	computerNames atomic.Pointer[func(id string) string]
+	nodeOnline    atomic.Pointer[func(id string) bool]
 
 	gone goneState // the folders found gone (gone.go)
 }
@@ -222,10 +207,13 @@ func New(o Options) (*Manager, error) {
 	m.Tune(TunablesOf(o.Config))
 	o.Hub.Provide = m.provide
 	if o.Remote != nil {
+		m.remote.Store(o.Remote)
 		o.Remote.Dir = m.HoldDir
 		o.Remote.Changed = m.machineChanged
 		o.Remote.Handle(eventAttach, m.onAttach)
 	}
+	m.dropStaleColors()
+	m.PublishGuilds()
 	for _, c := range o.Channels {
 		c.Bind(host{m})
 	}
@@ -287,11 +275,11 @@ func (m *Manager) Start() error {
 		}
 	}
 	m.releaseList()
-	m.wg.Add(4)
+	m.PublishGuilds()
+	m.wg.Add(3)
 	go m.reap()
 	go m.quotaLoop()
 	go m.readEnded()
-	go m.goneLoop()
 	m.SettleList() // the list is there before anything is served
 	return nil
 }
@@ -815,8 +803,8 @@ func ParseHeldValue(val string) (forPeer, ok bool) {
 	}
 }
 
-// List is the hosted sessions, then those the Discovery found that Iridium does not host,
-// pinned first, then the most recent: by the key one was dragged to, else its last activity.
+// List is the hosted sessions and channels, pinned first, then the most recent:
+// by the key one was dragged to, else its last activity.
 func (m *Manager) List(ctx context.Context) ([]api.Session, error) {
 	return m.list(ctx, false)
 }
@@ -868,32 +856,20 @@ func (m *Manager) list(ctx context.Context, agentsOnly bool) ([]api.Session, err
 				continue
 			}
 		}
-		out = append(out, m.elsewhere(h.summary(over[h.id], !h.shownIn(vis)), as))
-		// A hosted Codex session is on disk under its thread: listed once, as hosted.
+		out = append(out, h.summary(over[h.id], !h.shownIn(vis)))
 		seen[h.id], seen[as] = true, true
-	}
-	var found []api.Session
-	if m.o.Discovery != nil {
-		found, err = m.o.Discovery.Sessions(ctx)
-		if err != nil {
-			m.o.Logf("session: discovery: %v", err)
-		}
 	}
 	// And the channels (SetChannels).
 	if !agentsOnly {
-		found = append(found, m.channels(over)...)
-	}
-	for _, s := range found {
-		if agentsOnly && (s.Subagent || s.Channel) {
-			continue
-		}
-		if !seen[s.ID] {
-			o := over[s.ID]
-			s.Name, s.Pinned, s.Workspace, s.Color, s.Order = o.Name, o.Pinned, o.Workspace, api.Color(o.Color), o.Order
-			s.Archived = !vis.Shown(string(s.Agent), s.ID)
-			m.parentOf(&s)
-			s.Own = ownOf(s, o)
-			out = append(out, s)
+		for _, s := range m.channels(over) {
+			if !seen[s.ID] {
+				o := over[s.ID]
+				s.Name, s.Pinned, s.Workspace, s.Color, s.Order = o.Name, o.Pinned, o.Workspace, api.Color(o.Color), o.Order
+				s.Archived = !vis.Shown(string(s.Agent), s.ID)
+				m.parentOf(&s)
+				s.Own = ownOf(s, o)
+				out = append(out, s)
+			}
 		}
 	}
 	if agentsOnly {
@@ -951,6 +927,7 @@ func sortKey(s api.Session) float64 {
 
 // State is the open session's carried state.
 func (m *Manager) State(id string) (*api.SessionState, error) {
+	m.TouchFolder(m.ctx, id)
 	h, err := m.get(id)
 	if err != nil {
 		st, err := m.foreignState(id, nil)

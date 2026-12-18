@@ -82,9 +82,9 @@ func (f relayFacts) Guild(ch string) (assemble.Guild, bool) {
 		own = place.Format(place.Place{App: row.Computer, Path: row.Cwd}, name)
 	}
 	id := s.st.Overlay(ch).Workspace
-	if id == 0 && own != "" && s.Discover != nil {
+	if id == 0 && own != "" {
 		// Put in none by hand: the group the list has it under, by its folder.
-		id = s.Discover.HolderOf(place.Key(place.Place{App: row.Computer, Path: row.Cwd}))
+		id = s.m.HolderOf(place.Key(place.Place{App: row.Computer, Path: row.Cwd}))
 	}
 	if id != 0 {
 		if w, err := s.st.Workspace(id); err == nil {

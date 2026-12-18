@@ -116,13 +116,18 @@ func (h *Hosted) mirroredTranscript() string {
 // attaches it again when it is back). Another computer, connected: what an Iridium before this
 // one left running there of a session's agent is stopped, nothing attending to it any more.
 func (m *Manager) machineChanged(id string) {
-	mc := m.o.Remote.Find(id)
+	hub := m.remoteHub()
+	var mc *remote.Machine
+	if hub != nil {
+		mc = hub.Find(id)
+	}
 	online := false
 	if mc != nil {
 		if _, online = mc.Hello(); !online {
 			m.Unattach(FromMachine(id))
 		}
 	}
+	m.PublishGuilds()
 	m.mu.Lock()
 	var hs, left []*Hosted
 	for _, h := range m.hosted {

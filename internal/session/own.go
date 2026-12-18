@@ -310,8 +310,8 @@ func (m *Manager) Detach(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	ws := s.Workspace
-	if g, ok := m.o.Discovery.(grouper); ok && s.Cwd != "" {
-		if w := g.GroupFor(place.Key(place.Place{App: s.Computer, Path: s.Cwd})); w != 0 {
+	if s.Cwd != "" {
+		if w := m.GroupFor(place.Key(place.Place{App: s.Computer, Path: s.Cwd})); w != 0 {
 			ws = w
 		}
 	}
