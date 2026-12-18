@@ -101,7 +101,7 @@ examples:
   ir computer leave ir.example.com
 `,
 	"icu": `usage: ir icu [host@<node>] [--no-image] [--session name] [--no-zones] [--force] [--save path] [<script> | <<'EOF']
-  Iridium Computer Use — desktop control on macOS or Linux X11/VNC (local or host@<node>; not Lite Bash).
+  Iridium Computer Use — desktop control on macOS, Windows or Linux X11/VNC (local or host@<node>; not Lite Bash).
   Agents should call the icu tool to receive screenshots directly; this CLI prints text and saves screenshots with --save.
   Input goes to the target window alone, never to the person's mouse and keyboard. Click directly when clear (skip zoom); verify after each action; never force-activate apps.
   Commands: status, windows [--all], shot [--window ID], zoom A..F, click/hover/drag/down/move/up/scroll/type/key/wait/sleep (ir cu --help).

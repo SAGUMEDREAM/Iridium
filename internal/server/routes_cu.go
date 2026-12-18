@@ -243,7 +243,7 @@ func (s *Server) cuLocal(w http.ResponseWriter, r *http.Request, c caller, req a
 		return
 	}
 	if s.cu.open == nil {
-		msg := "native cu requires macOS or Linux with DISPLAY set to an X11/VNC session (this host runs " + runtime.GOOS + "); Lite Bash connections are not supported, use a supported Link host (host@<node>). " + s.cuHostsHint(c)
+		msg := "native cu requires macOS, Windows, or Linux with DISPLAY set to an X11/VNC session (this host runs " + runtime.GOOS + "); Lite Bash connections are not supported, use a supported Link host (host@<node>). " + s.cuHostsHint(c)
 		refuse(w, http.StatusNotImplemented, "cu_not_supported", msg)
 		return
 	}

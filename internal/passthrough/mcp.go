@@ -69,7 +69,7 @@ type object = map[string]any
 func tools() []object {
 	icuSpec := object{
 		"name":        ToolICU,
-		"description": "Visual computer use on macOS or Linux X11/VNC (Link hosts host@<node> or local host only; Lite Bash is not supported). Pass a cu command or multi-line script; returns text and a compressed screenshot by default. Use windows, shot --window ID and screenshot coordinates. Input goes to the target window alone, even a covered one, never to the person's mouse; never activate an app to work around occlusion. One script runs several steps in one go, e.g. click, then scroll, or down/move/up for a custom drag.",
+		"description": "Visual computer use on macOS, Windows or Linux X11/VNC (Link hosts host@<node> or local host only; Lite Bash is not supported). Pass a cu command or multi-line script; returns text and a compressed screenshot by default. Use windows, shot --window ID and screenshot coordinates. Input goes to the target window alone, even a covered one, never to the person's mouse; never activate an app to work around occlusion. One script runs several steps in one go, e.g. click, then scroll, or down/move/up for a custom drag.",
 		"inputSchema": object{
 			"type":                 "object",
 			"additionalProperties": false,

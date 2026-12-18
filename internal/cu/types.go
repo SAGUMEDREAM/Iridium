@@ -11,7 +11,7 @@ import (
 
 // Supported reports whether this build has a native capture and input backend.
 func Supported() bool {
-	return runtime.GOOS == "darwin" || runtime.GOOS == "linux" && os.Getenv("DISPLAY") != ""
+	return runtime.GOOS == "darwin" || runtime.GOOS == "windows" || runtime.GOOS == "linux" && os.Getenv("DISPLAY") != ""
 }
 
 // Button identifies a mouse button.
