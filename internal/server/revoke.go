@@ -218,7 +218,7 @@ func (s *Server) enforce(change accessChange) {
 		}
 		s.scriptsChanged(x.Channel)
 	}
-	s.refreshAllTurnHolders()
+	s.refreshTurnHoldersIn(change.channel)
 }
 
 func (s *Server) ownCron(c caller, on, old []api.Trigger) {

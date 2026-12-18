@@ -1494,45 +1494,82 @@ func (s *Server) revokePeerTurn(id, whose string, rawKeys []string) bool {
 	return changed
 }
 
-func (s *Server) refreshTurnHolders(id string) {
-	if s == nil || id == "" {
+// refreshTurnHolders publishes the states of sessions ids again (their turn's holders as they
+// are now): one run by another Iridium as last heard from it, those here in one Refresh (each
+// Refresh makes the whole list again: one per session took 3 s at 2026-12-18's channel.create).
+func (s *Server) refreshTurnHolders(ids ...string) {
+	if s == nil {
 		return
 	}
-	if s.far != nil && s.far.Far(id) != "" {
-		if st, _ := s.far.FarLast(id); st != nil && s.hub != nil {
-			cp := *st
-			s.farHere(&cp)
-			if cp.Node == "" {
-				cp.Node = s.far.Far(id)
-			}
-			s.hub.Set("session:"+id, cp)
+	var here []string
+	for _, id := range ids {
+		if id == "" {
+			continue
 		}
-		return
+		if s.far != nil && s.far.Far(id) != "" {
+			if st, _ := s.far.FarLast(id); st != nil && s.hub != nil {
+				cp := *st
+				s.farHere(&cp)
+				if cp.Node == "" {
+					cp.Node = s.far.Far(id)
+				}
+				s.hub.Set("session:"+id, cp)
+			}
+			continue
+		}
+		here = append(here, id)
 	}
-	if s.m != nil {
-		s.m.Refresh([]string{id})
+	if s.m != nil && len(here) > 0 {
+		s.m.Refresh(here)
 	}
 }
 
-func (s *Server) refreshAllTurnHolders() {
+func (s *Server) refreshAllTurnHolders() { s.refreshTurnHoldersIn("") }
+
+// refreshTurnHoldersIn refreshes every session with a turn or an origin kept; ch given, only
+// those that are agents of channel ch (a change to its people reaches no other's turn; a channel
+// just made has none).
+func (s *Server) refreshTurnHoldersIn(ch string) {
 	if s == nil || s.closed.Load() {
 		return
 	}
+	var in map[string]bool
+	if ch != "" {
+		if s.ch == nil {
+			return
+		}
+		ms, _ := s.ch.Members(ch)
+		in = map[string]bool{}
+		for _, m := range ms {
+			if m.Agent() {
+				in[m.Session] = true
+			}
+		}
+		if len(in) == 0 {
+			return
+		}
+	}
+	seen := map[string]bool{}
+	var ids []string
+	add := func(id string) {
+		if id != "" && !seen[id] && (in == nil || in[id]) {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
 	s.turns.mu.Lock()
-	ids := slices.Collect(maps.Keys(s.turns.turn))
+	for id := range s.turns.turn {
+		add(id)
+	}
 	s.turns.mu.Unlock()
 	if s.st != nil {
 		if kept, err := s.st.KeptUnder("origin:"); err == nil {
 			for k := range kept {
-				if id := strings.TrimPrefix(k, "origin:"); id != "" && !slices.Contains(ids, id) {
-					ids = append(ids, id)
-				}
+				add(strings.TrimPrefix(k, "origin:"))
 			}
 		}
 	}
-	for _, id := range ids {
-		s.refreshTurnHolders(id)
-	}
+	s.refreshTurnHolders(ids...)
 }
 
 // Owner is the ID usage of session id's turn is counted to: its origin's, and the app it came by
