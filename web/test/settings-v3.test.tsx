@@ -156,7 +156,9 @@ describe("Settings v3 (S2)", () => {
     await click(backBtn());
     expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
     await click(el.querySelector<HTMLElement>('[data-flip="settings:m:local"]')!);
-    await click(el.querySelector<HTMLElement>(`[data-flip^="item:roster:host:"][data-flip$="/k1"]`)!);
+    const kumoCard = el.querySelector<HTMLElement>('[data-member$="/k1"]')!;
+    await click(kumoCard.querySelector<HTMLElement>('[role="button"]'));
+    await click([...kumoCard.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("members.detail"))));
     expect(backBtn()).not.toBeNull();
     await click(backBtn());
     expect(backBtn()).not.toBeNull();
@@ -165,15 +167,7 @@ describe("Settings v3 (S2)", () => {
   });
 
   test("same peer merges outgoing and incoming Links into one row and single page with direct link:<ID> roster", async () => {
-    const setAccess = vi.spyOn(api, "setAccess").mockImplementation(async (_m, who, g) => {
-      const entry = { who, admin: !!g.admin, bash: !!g.bash, guilds: g.guilds };
-      vi.spyOn(api, "access").mockResolvedValue({ master: "", users: [entry] });
-      return entry;
-    });
-    const revokeAccess = vi.spyOn(api, "revokeAccess").mockImplementation(async () => {
-      vi.spyOn(api, "access").mockResolvedValue({ master: "", users: [] });
-      return { ok: true };
-    });
+    const patchLink = vi.spyOn(api, "patchLink").mockImplementation(async (_id, p) => ({ ...OUT_LINK, ...p }) as typeof OUT_LINK);
     const el = await draw(<SettingsWindow tab="links" theme="auto" setTheme={() => {}} />);
 
     // Exactly ONE row for StarFX-GServ in the Link section with bidirectional arrow tooltip.
@@ -198,36 +192,13 @@ describe("Settings v3 (S2)", () => {
     const cfgMembersBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("link.configInMembers")))!;
     await click(cfgMembersBtn);
 
-    // The other node's 全体成员: its tier key, the same as every row's -> User (PUT …/ir_starfx/*).
-    const wildLabel = t("link.peerEveryone", { node: "StarFX-GServ" });
-    const wildKey = () => [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((r) => r.textContent?.includes(wildLabel))!.querySelector<HTMLButtonElement>("button")!;
-    expect(wildKey().textContent).toBe(t("access.none"));
-    await click(wildKey());
-    const pickUser = () => [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes(t("access.user")) && !b.textContent?.includes(t("access.groupsOnly")))!;
-    await click(pickUser());
-    expect(setAccess).toHaveBeenCalledWith("link:lk1", "ir_starfx/*", { admin: false, bash: false, all: true });
-
-    // Simulate server updating query cache, then take it off -> DELETE.
-    act(() => queryClient.setQueryData(linkAccessQ(OUT_LINK.id).queryKey, { master: "", users: [{ who: "ir_starfx/*", admin: false, bash: false, all: true }] }));
-    await flush();
-    expect(wildKey().textContent).toBe(t("access.user"));
-    await click(wildKey());
-    await click([...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find((b) => b.textContent === t("machines.remove"))!);
-    expect(revokeAccess).toHaveBeenCalledWith("link:lk1", "ir_starfx/*");
-
-    // Add individual peer member via LinkMembersPage -> immediate-apply AccessPopover.
-    const addBtn = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((b) => b.textContent?.includes(t("machines.addUser")))!;
-    await click(addBtn);
-    const loginInput = el.querySelector<HTMLInputElement>(`input[aria-label="${t("machines.login")}"]`)!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(loginInput, "alice");
-      loginInput.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    const grantBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("link.grantMember")))!;
-    await click(grantBtn);
-    const userItem = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes(t("access.user")) && !b.textContent?.includes(t("access.groupsOnly")))!;
-    await click(userItem);
-    expect(setAccess).toHaveBeenCalledWith("link:lk1", "ir_starfx/alice", { admin: false, bash: false, all: true });
+    // Its 全部账号 card, open for good: what the Link shares, each account's default; a group pressed is sent at once.
+    expect(el.textContent).toContain(t("members.everyone", { node: "StarFX-GServ" }));
+    expect(el.textContent).not.toContain("/*");
+    const everyGroup = [...el.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${t("members.groups")}"] button[role="checkbox"]`)][0]!;
+    expect(everyGroup.textContent).toBe(t("members.all"));
+    await click(everyGroup);
+    expect(patchLink).toHaveBeenCalled();
 
     // Account binding lives at the top of 成员与 Bot › 本机.
     await click(el.querySelector<HTMLElement>('[data-flip="settings:m:local"]')!);
@@ -284,10 +255,10 @@ describe("Settings v3 (S2)", () => {
     });
   });
 
-  test("uses Master tier label in MembersList and omits Connected Computers sidebar", async () => {
+  test("crowns the Master's card among the members and omits Connected Computers sidebar", async () => {
     const el = await draw(<SettingsWindow tab="members" theme="auto" setTheme={() => {}} />);
     expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).toBeNull();
-    expect(el.textContent).toContain(t("access.owner"));
+    expect(el.querySelector('[data-member$="/k1"] linearGradient')).toBeTruthy();
   });
 
   test("incoming-only Link renders read-only bottom block without outgoing controls", async () => {

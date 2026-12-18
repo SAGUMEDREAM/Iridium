@@ -10,10 +10,14 @@ Read this before answering how Iridium works, how to configure/share/connect it,
 - **Name pool**: Unnamed new agents draw a free name from the node's pool (`ir utils names`).
 
 ## 2. Access Model & Rosters (0.3.0)
-- **Host & Link (3 tiers)** (`Settings › Members / 成员`, `Settings › Link`):
-  - **Master** (Host only): Sole owner with full `Member` rights; cannot be edited/removed by other members; changed only in local terminal via `ir master`. Also manages `agent:<kind>` `Link` grants and wildcard `<node>/*` rows.
-  - **Member**: Full admin and host access — host shell/files/credentials, rosters (including granting, editing, and removing peer Members), bots, scripts, crons, invites, outgoing Links, public access, updates, harness install, storage cleanup, and all groups/agents.
-  - **Restricted**: All groups or selected groups only, read-only roles & name pool, normal channel work and shared agents (when granted all groups); no config edits or host shell/files. Link wildcard `<peer>/*` defaults here.
+- **Members** (`Settings › 成员与 Bot`: 本机, Bot 和脚本, one page per Link): one row per member, on the host roster (people, Bots, scripts) or a Link's (the other Iridium's people):
+  - **Master** (Host only, crowned): everything; cannot be edited/removed by other members; changed only in local terminal via `ir master`.
+  - **管理成员** (`admin`): edits others' rows; brings Bash and all groups.
+  - **Bash**: host shell, files, credentials, approvals, agents without approval; may come without 管理成员, then only within its own groups (it does not see other groups' sessions).
+  - **ShareLink**: offers the Harness it uses over a Link (new Link, kinds ticked on one). Host people only.
+  - **Harness**: the agent kinds it may start and wake (`*` every kind).
+  - **Groups**: all, or the ones picked.
+  - No row is the default: a login of this node every kind, no group, no Bash; another Iridium's person its Link's 全部账号 (what the Link offers and shares), which is also the most any of its rows gets.
 - **Lite Bash & Credential rosters (2 tiers)**: The account that requested the connection code or created the credential is its owner. Grants are **Use / 使用** (login or `<node>/*` all local members) or **Manage / 管理** (use + edit roster).
 - **Turn identity & 403**: Agent turns inherit the initiator's login. In-person operations (public toggle, Master change, out-of-root approval) cannot be self-approved by agents; quote the 403 message's required right and who can grant it.
 

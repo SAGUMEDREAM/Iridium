@@ -1829,6 +1829,18 @@ export const zh = {
   "guide.goSecrets": "凭据",
   "guide.nextChapter": "下一章",
   "guide.relatedChapter": "延伸阅读",
+  "members.manage": "管理成员",
+  "members.groups": "群组",
+  "members.all": "全部",
+  "members.default": "默认",
+  "members.reset": "恢复默认",
+  "members.everyone": "{node} 全部账号",
+  "members.bound": "已绑定 {n}",
+  "members.noHarness": "无 Harness",
+  "members.noGroups": "无群组",
+  "members.groupCount": "{n} 个群组",
+  "members.detail": "账号详情",
+  "members.allGroups": "全部群组",
 } as const;
 
 export type Key = keyof typeof zh;

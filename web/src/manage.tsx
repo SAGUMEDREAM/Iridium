@@ -33,11 +33,11 @@ import {
   VenetianMask,
   X,
 } from "lucide-react";
-import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { createContext, Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { agentsAhead } from "./agentsopen";
 import { WinKeys } from "./appkey";
 import { AppDownloadPage, AppLocalServerField, AppServerDetail, AppSettingsPage, AppVisualFields } from "./appsettings";
-import { accessQ, HostRoster, isPersonLogin, LinkRoster, linkAccessQ, MachineRoster, TIER_KEY } from "./machineroster";
+import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, TIER_KEY } from "./machineroster";
 import { ask, onAppSettingsOpen, previewLook, takeAppSettingsTarget, tellFrame, tellRailTint, tellTint, useApp } from "./irapp";
 import { setFrame, useFrame } from "./frame";
 import { install, useInstall } from "./install";
@@ -82,7 +82,8 @@ import { errText, nameError, toast } from "./toast";
 import { agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, useSure } from "./ui";
 import { useQuery } from "./api/query";
 import { AccessFields, AccessPopover, BindPicker, type BindTo, canEditAccess, grantOfTier, LinkGroupPicker, LinkGroupStrip, LoginAccess, tierLabel, useShownGroups } from "./guest";
-import { actorsQ, LocalScriptsBlock, PeerActors } from "./actors";
+import { actorsQ, PeerActors } from "./actors";
+import { ActorMembers, LinkMembers, LocalMembers } from "./members";
 import { ComputerFace } from "./machines";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
@@ -605,12 +606,13 @@ export function SettingsWindow({
               {foldRow("members", icon(Users, !fold.members && lit.startsWith("m:")), t("settings.membersAndBots"), lit.startsWith("m:"), {
                 more: () => {
                   links.forEach((l) => l.app && !l.pairing && void qc.prefetchQuery(linkAccessQ(l.id)));
+                  if (manages) void qc.prefetchQuery(accessQ("host"));
                   if (adminBash(me)) botWorkAhead(me!.id);
                   if (manages) void qc.prefetchQuery(actorsQ());
                 },
               })}
               <NavFold open={fold.members}>
-                {manages && row("m:local", <ServerFace size={16} />, t("settings.local"), n(logins.length), undefined, { child: true })}
+                {manages && row("m:local", <ServerFace size={16} />, t("settings.local"), n(logins.length), () => void qc.prefetchQuery(accessQ("host")), { child: true })}
                 {row(
                   "m:bot",
                   icon(Plug, lit === "m:bot", 14),
@@ -618,7 +620,7 @@ export function SettingsWindow({
                   n(apps.length),
                   () => {
                     if (adminBash(me)) botWorkAhead(me!.id);
-                    if (manages) void qc.prefetchQuery(actorsQ());
+                    if (manages) void Promise.all([qc.prefetchQuery(actorsQ()), qc.prefetchQuery(accessQ("host"))]);
                   },
                   { child: true },
                 )}
@@ -1733,7 +1735,11 @@ function AppsList({ apps, appLogins }: { apps: App[]; appLogins: (id: string) =>
         })}
         {manages && <AddItemRow id="app-new" label={t("manage.new")} onClick={() => nav.open(NEW_APP)} />}
       </Block>
-      {manages && <LocalScriptsBlock />}
+      {manages && (
+        <Block title={t("actors.title")}>
+          <ActorMembers />
+        </Block>
+      )}
     </div>
   );
 }
@@ -1796,7 +1802,11 @@ function LocalMembersPage({
         <MyAccount key={peer.id} peer={peer.id} peerName={peer.name} people={appLogins(peer.id)} {...(url ? { url } : {})} />
       ))}
       <Block title={<NodeTitle face={<ServerFace size={16} />} name={t("role.local")} />} note={logins.length}>
-        <HostRoster open={(id) => nav.open(`l:${id}`)} extra={pending} add={invite && <AddItemRow id="invite-new" label={t("manage.invite")} onClick={() => nav.open(NEW_INVITE)} />} />
+        <LocalMembers logins={logins} open={(id) => nav.open(`l:${id}`)} />
+        {pending.map((p) => (
+          <Fragment key={p.key}>{p.node}</Fragment>
+        ))}
+        {invite && <AddItemRow id="invite-new" label={t("manage.invite")} onClick={() => nav.open(NEW_INVITE)} />}
       </Block>
     </div>
   );
@@ -1806,10 +1816,8 @@ function LocalMembersPage({
 export function LinkMembersPage({ l, peer, peerLogins }: { l: ServerLink; peer?: App; peerLogins: Login[] }) {
   const nav = useContext(Nav);
   const me = useMe().data;
-  const bash = adminBash(me);
+  const manage = isMaster(me) || !!me?.admin;
   const qc = useQueryClient();
-  const about = useAgentAbout();
-  const groupCount = useShownGroups().length;
   const [latest, setLatest] = useState<{ source: ServerLink; value: ServerLink }>();
   const scope = latest?.source === l ? latest.value : l;
   const peerName = peer?.name || l.name;
@@ -1821,8 +1829,6 @@ export function LinkMembersPage({ l, peer, peerLogins }: { l: ServerLink; peer?:
       },
       (e) => toast(t("guest.failed"), { error: true, description: errText(e) }),
     );
-  const offers = useOffers(scope, bash ? (offered) => patch({ offered }) : undefined, about);
-  const offered = (scope.offered ?? []).map((o) => o.agent).filter((a): a is Agent => !!a);
   const on = scope.on !== false;
   return (
     <div className="flex flex-col">
@@ -1842,19 +1848,9 @@ export function LinkMembersPage({ l, peer, peerLogins }: { l: ServerLink; peer?:
           )
         }
       />
-      <Block title={<LinkWay text={t("link.dirOut", { name: peerName })} mark={t("link.sharing")} />}>
-        <div inert={!on || undefined} className={cn("flex flex-col transition-opacity duration-(--dur-2)", !on && "opacity-45")}>
-          <PartLabel label="Harness" note={`${offered.length} / ${offers.of}`} />
-          {bash ? offers.rows : <AgentOfferRows agents={offered} about={about} />}
-          <PartLabel label={t("link.groups")} note={scope.all ? t("link.groupsAll") : `${scope.groups?.length ?? 0} / ${groupCount}`} />
-          <LinkGroupPicker all={!!scope.all} picked={scope.groups ?? []} declined={scope.declined ?? []} {...(bash ? { onChange: (next: { all: boolean; groups: number[] }) => patch({ all: next.all, groups: next.groups }), onTake: (declined: number[]) => patch({ declined }) } : {})} />
-        </div>
-      </Block>
-      <Block title={t("link.whoUses")}>
-        <div inert={!on || undefined} className={cn("flex flex-col transition-opacity duration-(--dur-2)", !on && "opacity-45")}>
-          <LinkRoster link={scope} peerName={peerName} candidates={peerLogins} />
-        </div>
-      </Block>
+      <div inert={!on || undefined} className={cn("flex flex-col px-3 transition-opacity duration-(--dur-2)", !on && "opacity-45")}>
+        <LinkMembers l={scope} peerName={peerName} peerFace={<PeerFace src={peer?.avatar} id={peer?.id || l.app || l.id} name={peerName} size={32} />} peerLogins={peerLogins} {...(manage ? { patch } : {})} />
+      </div>
     </div>
   );
 }

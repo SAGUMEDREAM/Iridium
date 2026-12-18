@@ -109,7 +109,7 @@ type MachineMember struct {
 	Bash      bool     `json:"bash"`
 	All       bool     `json:"all,omitempty"`
 	Guilds    []int64  `json:"guilds,omitempty"`
-	Harness   []string `json:"harness"`
+	Harness   []string `json:"harness,omitempty"`
 	ShareLink bool     `json:"shareLink,omitempty"`
 }
 
