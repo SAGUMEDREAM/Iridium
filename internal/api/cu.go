@@ -59,3 +59,22 @@ type CUBox struct {
 	X2 int `json:"x2"`
 	Y2 int `json:"y2"`
 }
+
+// InjectedImage is one compressed image injected into the caller's running turn (used by agy MCP tools).
+type InjectedImage struct {
+	MIME string `json:"mimeType"`
+	Data string `json:"data"`
+}
+
+// InjectImages steers images into the calling hosted session's active turn.
+type InjectImages struct {
+	Tag    string          `json:"tag,omitempty"`
+	Text   string          `json:"text,omitempty"`
+	Images []InjectedImage `json:"images"`
+}
+
+// InjectImagesResult reports whether the running turn accepted the injected images.
+type InjectImagesResult struct {
+	OK       bool `json:"ok"`
+	Injected bool `json:"injected"`
+}

@@ -161,9 +161,15 @@ type Driver struct {
 	starting bool // a prompt went out while idle; its message has not come back yet
 	loading  bool // session/load replays the history: recorded, nothing else
 	// waiting: inputs sent and not yet in the conversation, oldest first; outstanding: prompts
-	// sent by this daemon not yet answered.
+	// sent by this daemon not yet answered. acked: per-outstanding prompt channel closed once agy
+	// answers that prompt (for a mid-turn steer, agy answers the previous outstanding prompt as
+	// soon as it ingests the new prompt).
 	waiting     []string
 	outstanding []string
+	acked       map[string]chan struct{}
+	// toolImages holds mid-turn injected images keyed by tool name ("icu"/"see") so the matching
+	// completed MCP tool call records them as its transcript thumbnails.
+	toolImages map[string][][]agent.Image
 	// echoes: the texts of prompts recorded as they went out whose echo is still to come; agy
 	// before 1.5.10 says each prompt back (user_message_chunk), 1.5.10 no longer does.
 	echoes []string
@@ -226,6 +232,8 @@ func New(o Options) *Driver {
 
 func (d *Driver) reset() {
 	d.pending = map[string]chan reply{}
+	d.acked = map[string]chan struct{}{}
+	d.toolImages = map[string][][]agent.Image{}
 	d.ready = make(chan struct{})
 	d.tools = map[string]tool{}
 	d.state = agent.Idle
@@ -244,6 +252,10 @@ func (d *Driver) resetLocked() {
 	for id, ch := range d.pending {
 		ch <- reply{err: errReplaced}
 		delete(d.pending, id)
+	}
+	for id, ch := range d.acked {
+		close(ch)
+		delete(d.acked, id)
 	}
 	select {
 	case <-d.ready:
@@ -289,6 +301,7 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 	env = agent.SetEnv(env, "AGY_CLI_DISABLE_AUTO_UPDATE", "1")
 	usageEnv := slices.Clone(env)
 	env = agent.SetEnv(env, "IRIDIUM_SESSION", o.Session)
+	env = agent.SetEnv(env, "IRIDIUM_AGENT", "agy")
 	w := &open{cwd: o.Cwd, prompt: prompt, files: !o.Probe && o.Session != "", mcpEnv: mcpEnvOf(env)}
 	if o.Resume {
 		w.session, w.history = o.AgentSession, o.History
@@ -643,6 +656,17 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 		d.starting = true
 		d.sent.id, d.sent.text = m.ID, text
 	}
+	var prevAck, selfAck chan struct{}
+	if d.busy() && len(d.outstanding) > 0 {
+		prevAck = d.acked[d.outstanding[len(d.outstanding)-1]]
+	}
+	selfAck = make(chan struct{})
+	d.acked[m.ID] = selfAck
+	var stashedTag string
+	if !m.Human && m.WaitAck && len(m.Images) > 0 {
+		stashedTag = toolTagForInject(text)
+		d.toolImages[stashedTag] = append(d.toolImages[stashedTag], slices.Clone(m.Images))
+	}
 	d.waiting = append(d.waiting, m.ID)
 	d.outstanding = append(d.outstanding, m.ID)
 	ch := make(chan reply, 1)
@@ -659,6 +683,12 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 		delete(d.inFlight, m.ID)
 		d.waiting = slices.DeleteFunc(d.waiting, func(id string) bool { return id == m.ID })
 		d.outstanding = slices.DeleteFunc(d.outstanding, func(id string) bool { return id == m.ID })
+		d.closeAckedLocked(m.ID)
+		if !m.Human && m.WaitAck && len(m.Images) > 0 {
+			if q := d.toolImages[stashedTag]; len(q) > 0 {
+				d.toolImages[stashedTag] = q[:len(q)-1]
+			}
+		}
 		if d.state == agent.Idle {
 			d.starting = false
 		}
@@ -674,6 +704,9 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 		d.tookLocked(m.ID, text)
 	}
 	d.DrainLocked()
+	if m.WaitAck && prevAck != nil {
+		agent.WaitAck(ctx, prevAck, selfAck)
+	}
 	return nil
 }
 
@@ -1109,8 +1142,61 @@ func (d *Driver) ReplayInput(line []byte) {
 	d.mu.Lock()
 	if !slices.Contains(d.outstanding, id) {
 		d.outstanding = append(d.outstanding, id)
+		d.acked[id] = make(chan struct{})
 	}
 	d.mu.Unlock()
+}
+
+func (d *Driver) closeAckedLocked(id string) {
+	if ch, ok := d.acked[id]; ok {
+		close(ch)
+		delete(d.acked, id)
+	}
+}
+
+func toolTagForInject(text string) string {
+	switch {
+	case strings.Contains(text, "icu image attached") || strings.Contains(text, "icu:"):
+		return passthrough.ToolICU
+	case strings.Contains(text, "see image attached") || strings.Contains(text, "see:"):
+		return passthrough.ToolSee
+	default:
+		return ""
+	}
+}
+
+func (d *Driver) takeToolImagesLocked(name string) json.RawMessage {
+	q := d.toolImages[name]
+	key := name
+	if len(q) == 0 {
+		q = d.toolImages[""]
+		key = ""
+	}
+	if len(q) == 0 {
+		return nil
+	}
+	imgs := q[0]
+	if len(q) == 1 {
+		delete(d.toolImages, key)
+	} else {
+		d.toolImages[key] = q[1:]
+	}
+	out := make([]map[string]string, 0, len(imgs))
+	for _, im := range imgs {
+		if len(im.Data) == 0 {
+			continue
+		}
+		out = append(out, map[string]string{
+			"type":     "image",
+			"data":     base64.StdEncoding.EncodeToString(im.Data),
+			"mimeType": im.MediaType,
+		})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	b, _ := json.Marshal(out)
+	return b
 }
 
 // response: an answer to a request. A prompt's ends the turn when it answers the last prompt sent;
@@ -1153,6 +1239,7 @@ func (d *Driver) response(f *frame, replay bool) {
 			delete(d.inFlight, id)
 			// A prompt refused: it never joins the conversation.
 			d.outstanding = slices.Delete(d.outstanding, i, i+1)
+			d.closeAckedLocked(id)
 			d.take1(id)
 			if !replay {
 				d.EmitLocked(agent.ProtocolError{Reason: "unexpected", Detail: "agy refused a message: " + f.Error.Message})
@@ -1191,6 +1278,7 @@ func (d *Driver) response(f *frame, replay bool) {
 	last := false
 	if i := slices.Index(d.outstanding, id); i >= 0 {
 		d.outstanding = slices.Delete(d.outstanding, i, i+1)
+		d.closeAckedLocked(id)
 		last = len(d.outstanding) == 0
 	} else {
 		last = len(d.outstanding) == 0 && (s.Usage != nil || s.StopReason != "end_turn")
@@ -1224,6 +1312,7 @@ func (d *Driver) response(f *frame, replay bool) {
 
 // settled: the turn is over. What is still asked or running is void.
 func (d *Driver) settled() {
+	clear(d.toolImages)
 	for _, a := range d.asks {
 		d.EmitLocked(agent.AskCancel{RequestID: a.ask.RequestID})
 	}
@@ -1434,8 +1523,14 @@ func (d *Driver) update(raw json.RawMessage, replay bool) {
 			d.withdrawFor(u.ToolCallID)
 			text := resultOf(u)
 			pic := imagesOf(u)
+			if live && pic == nil && (t.name == passthrough.ToolICU || t.name == passthrough.ToolSee) {
+				pic = d.takeToolImagesLocked(t.name)
+			}
 			if live && pic == nil {
 				text, pic = readResult(u, t, text, d.irSession)
+			}
+			if live && pic == nil {
+				pic = offloadedImagesOf(text)
 			}
 			d.record(transcript.Entry{Kind: string(api.BlockKindResult), ID: u.ToolCallID, Text: text, Error: u.Status == "failed", Content: pic})
 			if !d.loading {

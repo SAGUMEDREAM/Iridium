@@ -42,6 +42,16 @@ func TestOpenMountsMCPOnlyAndKeepsFSDisabled(t *testing.T) {
 	if len(args) != 2 || args[0] != "_file" || args[1] != "mcp" {
 		t.Fatalf("unexpected mcpServer args: %+v", args)
 	}
+	var gotAgent string
+	for _, item := range srv["env"].([]any) {
+		kv := item.(map[string]any)
+		if kv["name"] == "IRIDIUM_AGENT" {
+			gotAgent, _ = kv["value"].(string)
+		}
+	}
+	if gotAgent != "agy" {
+		t.Fatalf("expected IRIDIUM_AGENT=agy in mcpServer env, got %+v", srv["env"])
+	}
 	r.answer(nw, `{"sessionId":"a1"}`)
 
 	// Any incoming fs/* request must be refused with -32601 (never touching daemon host disk).

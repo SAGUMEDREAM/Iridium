@@ -61,6 +61,11 @@ func (e *env) exchangeCURun(in api.CURun) (out api.CUResult, err error) {
 	return
 }
 
+func (e *env) exchangeInjectImages(in api.InjectImages) (out api.InjectImagesResult, err error) {
+	err = e.do(http.MethodPost, "/v1/internal/sessions/inject-image", in, &out)
+	return
+}
+
 func (e *env) loadImage(p string) ([]byte, error) {
 	if passthrough.IsVirtual(p) {
 		rep, err := e.exchangeFile(passthrough.FileRequest{Path: p})

@@ -160,6 +160,7 @@ POST internal/sessions/{id}/continue - -> {ok}  resume a paused queue
 # cu
 GET internal/cu/cap - -> CUCap check whether this host has native screen controls and report its OS
 POST internal/cu/run {computer?, script, input?, session?, format?, maxWidth?, quality?, raw?, noZones?, noOverlay?, force?} -> CUResult run one ir cu command per line on this host or host@<linked node> (macOS or Linux X11, Bash access required). Prefer input=window (default); input=system takes the physical pointer and keyboard for this call. Reuse session to act on the last capture. Returns the marked image, marks and optional raw image in the response.
+POST internal/sessions/inject-image {tag?, text?, images} -> InjectImagesResult steer 1..8 images into the calling hosted session's running turn (used by agy icu/see MCP tools)
 
 # shell
 GET internal/terms?mine - -> [Term]  the terminals at the computers you may run command lines at: people's shells and each ir sh, an ended one for ten minutes (a pinned one till unpinned); of no channel; mine: those you opened (an agent: its session)  view=id,computer,by,line,ended,exit,pinned

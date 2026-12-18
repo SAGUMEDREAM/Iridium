@@ -1227,3 +1227,68 @@ func TestQueuedPromptUsage(t *testing.T) {
 		t.Fatalf("second TurnUsage = %+v", u2)
 	}
 }
+
+// WaitAck holds mid-turn Send until agy answers the previous outstanding prompt, and stashes
+// injected images so the completed icu/see MCP tool records them as step thumbnails.
+func TestSendWaitAckAndToolImages(t *testing.T) {
+	r := newRig(t)
+	r.open("")
+	r.take()
+
+	send(t, r.d, "in-1", "take screenshot")
+	r.next("session/prompt")
+
+	// Start an icu MCP tool call (same wire shape as agy's call_mcp_tool).
+	r.feed(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S","update":{"sessionUpdate":"tool_call","toolCallId":"tc-icu","name":"call_mcp_tool","title":"MCP Tool icu","status":"in_progress","rawInput":{"ServerName":"ir","ToolName":"icu","Arguments":{"script":"shot"}}}}}`)
+
+	done := make(chan error, 1)
+	go func() {
+		done <- r.d.Send(t.Context(), agent.Message{
+			ID:      "in-2",
+			Text:    assemble.Input("<iridium>\nicu image attached\n</iridium>"),
+			WaitAck: true,
+			Images:  []agent.Image{{MediaType: "image/webp", Data: []byte("RIFF")}},
+		})
+	}()
+	r.next("session/prompt")
+
+	select {
+	case err := <-done:
+		t.Fatalf("Send(WaitAck) returned before agy answered in-1: %v", err)
+	case <-time.After(40 * time.Millisecond):
+	}
+
+	r.feed(`{"jsonrpc":"2.0","result":{"stopReason":"end_turn"},"id":"in-1"}`)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Send(WaitAck): %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Send(WaitAck) did not unblock after in-1 end_turn")
+	}
+
+	r.take()
+	r.feed(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-icu","status":"completed","content":[{"type":"content","content":{"type":"text","text":"completed=1/1\n[screenshot attached to this turn]"}}]}}}`)
+	evs := r.take()
+	var gotPic json.RawMessage
+	for _, e := range find[agent.Record](evs) {
+		if e.Entry.Kind == string(api.BlockKindResult) && e.Entry.ID == "tc-icu" {
+			gotPic = e.Entry.Content
+		}
+	}
+	if !strings.Contains(string(gotPic), `"mimeType":"image/webp"`) {
+		t.Fatalf("expected injected screenshot attached to icu tool result, got %s", string(gotPic))
+	}
+}
+
+func TestOffloadedImagesOf(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "media_0.png")
+	if err := os.WriteFile(p, []byte("PNGDATA"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := offloadedImagesOf("ok\n[Resource offloaded to file://" + p + "]")
+	if !strings.Contains(string(got), `"mimeType":"image/png"`) {
+		t.Fatalf("expected offloaded image snapshot, got %s", string(got))
+	}
+}

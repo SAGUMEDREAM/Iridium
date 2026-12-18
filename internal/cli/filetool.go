@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
 )
 
@@ -90,11 +91,85 @@ func runTool(parent context.Context, req passthrough.Request) (passthrough.Resul
 	e := newToolEnv(ctx)
 	switch req.Op {
 	case passthrough.ToolICU:
-		return runICUWith(req, e.exchangeCURun)
+		res, err := runICUWith(req, e.exchangeCURun)
+		if err != nil {
+			return res, err
+		}
+		if os.Getenv("IRIDIUM_AGENT") == "agy" {
+			return steerImagesForAgy(req.Op, res, e.exchangeInjectImages), nil
+		}
+		return res, nil
 	case passthrough.ToolSee:
-		return runSeeTool(req, e.loadImage)
+		res, err := runSeeTool(req, e.loadImage)
+		if err != nil {
+			return res, err
+		}
+		if os.Getenv("IRIDIUM_AGENT") == "agy" {
+			return steerImagesForAgy(req.Op, res, e.exchangeInjectImages), nil
+		}
+		return res, nil
 	default:
 		engine := passthrough.Engine{Session: session, Exchange: e.exchangeFile}
 		return engine.Run(req)
 	}
+}
+
+// steerImagesForAgy delivers icu/see images directly into agy's active turn via session/prompt
+// because antigravity-cli unconditionally offloads MCP type:"image" blocks to disk files.
+// On success, image blocks are omitted from the MCP response so agy does not offload or spend a
+// second read_file round; if injection fails or the turn is not running, the original MCP result
+// is returned unchanged as a safe fallback.
+func steerImagesForAgy(
+	op string,
+	res passthrough.Result,
+	inject func(api.InjectImages) (api.InjectImagesResult, error),
+) passthrough.Result {
+	var imgs []api.InjectedImage
+	if res.Content != nil {
+		for _, b := range res.Content {
+			if b.Type == "image" && b.Data != "" {
+				imgs = append(imgs, api.InjectedImage{MIME: b.MIME, Data: b.Data})
+			}
+		}
+	} else if res.Image != "" {
+		_, data, _ := strings.Cut(res.Image, ",")
+		if data != "" {
+			imgs = append(imgs, api.InjectedImage{MIME: res.MIME, Data: data})
+		}
+	}
+	if len(imgs) == 0 {
+		return res
+	}
+	label := fmt.Sprintf("%s image attached", op)
+	if len(imgs) > 1 {
+		label = fmt.Sprintf("%s: %d images attached", op, len(imgs))
+	}
+	rep, err := inject(api.InjectImages{Tag: op, Text: label, Images: imgs})
+	if err != nil || !rep.Injected {
+		return res
+	}
+	note := "[screenshot attached to this turn]"
+	if op != passthrough.ToolICU {
+		if len(imgs) == 1 {
+			note = "[1 image attached to this turn]"
+		} else {
+			note = fmt.Sprintf("[%d images attached to this turn]", len(imgs))
+		}
+	}
+	if res.Content != nil {
+		textOnly := make([]passthrough.Block, 0, len(res.Content))
+		for _, b := range res.Content {
+			if b.Type != "image" {
+				textOnly = append(textOnly, b)
+			}
+		}
+		textOnly = append(textOnly, passthrough.TextBlock(note))
+		return passthrough.Result{Content: textOnly}
+	}
+	text := res.Text
+	if text != "" {
+		text += "\n"
+	}
+	text += note
+	return passthrough.Result{Text: text}
 }

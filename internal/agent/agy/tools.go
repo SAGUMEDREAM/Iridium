@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -180,6 +181,58 @@ func imagesOf(u *update) json.RawMessage {
 			}
 		case "image":
 			take(p)
+		}
+	}
+	if len(imgs) == 0 {
+		return nil
+	}
+	b, _ := json.Marshal(imgs)
+	return b
+}
+
+// offloadedImagesOf snapshots MCP image resources that antigravity-cli offloaded to disk
+// ("[Resource offloaded to file:///.../media_0.webp]") on a live completion so the web UI can
+// render thumbnails on the tool step.
+func offloadedImagesOf(text string) json.RawMessage {
+	const prefix = "[Resource offloaded to file://"
+	if !strings.Contains(text, prefix) {
+		return nil
+	}
+	var imgs []map[string]string
+	for line := range strings.SplitSeq(text, "\n") {
+		line = strings.TrimSpace(line)
+		rest, ok := strings.CutPrefix(line, prefix)
+		if !ok {
+			continue
+		}
+		rawPath, ok := strings.CutSuffix(rest, "]")
+		if !ok || rawPath == "" {
+			continue
+		}
+		p, err := url.PathUnescape(rawPath)
+		if err != nil {
+			p = rawPath
+		}
+		mime := pictureTypes[strings.ToLower(filepath.Ext(p))]
+		if mime == "" {
+			continue
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			continue
+		}
+		data, err := io.ReadAll(io.LimitReader(f, int64(pictureMax)+1))
+		_ = f.Close()
+		if err != nil || len(data) == 0 || len(data) > pictureMax {
+			continue
+		}
+		imgs = append(imgs, map[string]string{
+			"type":     "image",
+			"data":     base64.StdEncoding.EncodeToString(data),
+			"mimeType": mime,
+		})
+		if len(imgs) >= 8 {
+			break
 		}
 	}
 	if len(imgs) == 0 {

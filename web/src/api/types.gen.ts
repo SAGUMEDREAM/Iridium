@@ -2747,6 +2747,28 @@ export interface CUBox {
   x2: number /* int */;
   y2: number /* int */;
 }
+/**
+ * InjectedImage is one compressed image injected into the caller's running turn (used by agy MCP tools).
+ */
+export interface InjectedImage {
+  mimeType: string;
+  data: string;
+}
+/**
+ * InjectImages steers images into the calling hosted session's active turn.
+ */
+export interface InjectImages {
+  tag?: string;
+  text?: string;
+  images: InjectedImage[];
+}
+/**
+ * InjectImagesResult reports whether the running turn accepted the injected images.
+ */
+export interface InjectImagesResult {
+  ok: boolean;
+  injected: boolean;
+}
 
 //////////
 // source: discover.go

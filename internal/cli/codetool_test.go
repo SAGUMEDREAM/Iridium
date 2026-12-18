@@ -228,3 +228,49 @@ func TestSeeCLICropAndSave(t *testing.T) {
 		t.Fatalf("expected saved cropped image: err=%v", err)
 	}
 }
+
+// Under IRIDIUM_AGENT=agy, icu/see MCP calls steer images into the active turn and omit image
+// blocks from the MCP response so agy sees pixels in 1 round without offloading.
+func TestSteerImagesForAgy(t *testing.T) {
+	rawB64 := base64.StdEncoding.EncodeToString(testPNGBytes(t))
+	var got api.InjectImages
+	injectOK := func(in api.InjectImages) (api.InjectImagesResult, error) {
+		got = in
+		return api.InjectImagesResult{OK: true, Injected: true}, nil
+	}
+
+	// icu result: steers screenshot and strips Image from MCP result.
+	icuIn := passthrough.Result{Text: "completed=1/1", MIME: "image/webp", Image: "data:image/webp;base64," + rawB64}
+	icuOut := steerImagesForAgy(passthrough.ToolICU, icuIn, injectOK)
+	if got.Tag != passthrough.ToolICU || len(got.Images) != 1 || got.Images[0].MIME != "image/webp" {
+		t.Fatalf("unexpected icu inject: %+v", got)
+	}
+	if icuOut.Image != "" || !strings.Contains(icuOut.Text, "screenshot attached to this turn") {
+		t.Fatalf("expected text-only icu result after steer: %+v", icuOut)
+	}
+
+	// see result: steers multi-image Content blocks and leaves only text blocks.
+	got = api.InjectImages{}
+	seeIn := passthrough.Result{Content: []passthrough.Block{
+		passthrough.TextBlock("a.png (16x12 webp, 1 KB)"),
+		{Type: "image", MIME: "image/webp", Data: rawB64},
+		{Type: "image", MIME: "image/png", Data: rawB64},
+	}}
+	seeOut := steerImagesForAgy(passthrough.ToolSee, seeIn, injectOK)
+	if got.Tag != passthrough.ToolSee || len(got.Images) != 2 {
+		t.Fatalf("unexpected see inject: %+v", got)
+	}
+	for _, b := range seeOut.Content {
+		if b.Type == "image" {
+			t.Fatalf("expected image blocks stripped after steer: %+v", seeOut.Content)
+		}
+	}
+
+	// Fallback: if session is not running (Injected: false), keep original MCP image result intact.
+	fallback := steerImagesForAgy(passthrough.ToolICU, icuIn, func(api.InjectImages) (api.InjectImagesResult, error) {
+		return api.InjectImagesResult{OK: true, Injected: false}, nil
+	})
+	if fallback.Image != icuIn.Image {
+		t.Fatalf("expected original image kept on fallback: %+v", fallback)
+	}
+}

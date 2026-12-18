@@ -17,7 +17,7 @@ const MaxFile = 4 << 20
 // EnvVars names the session and its transport for the file MCP server.
 // The driver passes names only where supported, never token values in argv.
 var EnvVars = []string{
-	"IRIDIUM_SESSION", "IRIDIUM_SOCKET", "IRIDIUM_CONFIG",
+	"IRIDIUM_SESSION", "IRIDIUM_AGENT", "IRIDIUM_SOCKET", "IRIDIUM_CONFIG",
 	// Without an explicit socket, ir resolves it from the config, runtime or state directory.
 	"XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME",
 	"IRIDIUM_URL", "IRIDIUM_TOKEN", "DSH_IRIDIUM_URL", "DSH_IRIDIUM_TOKEN",
