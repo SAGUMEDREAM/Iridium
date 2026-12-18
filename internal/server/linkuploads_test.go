@@ -87,13 +87,19 @@ func TestLinkRemoteUploads(t *testing.T) {
 		t.Fatalf("at B: %+v", ml.Data)
 	}
 	content := ml.Data[j].Content
-	m := regexp.MustCompile(`<img [^>]*src="internal:[^"]*/([^"/]+)"[^>]*/>`).FindStringSubmatch(content)
+	m := regexp.MustCompile(`<img [^>]*src="(internal:[^"]*/([^"/]+))"[^>]*/>`).FindStringSubmatch(content)
 	if m == nil || !strings.Contains(m[0], `node="`+node+`"`) || strings.Contains(m[0], " path=") {
 		t.Fatalf("its file at B: %s", content)
 	}
-	ref := node + "/" + m[1]
+	// Its URL is B's reader's own, the node in its session and ref (satori nodefiles.go): read
+	// by Satori's proxy as it is given, whole.
+	ref, _ := url.PathUnescape(m[2])
 	if ref != f.Ref {
 		t.Fatalf("ref %s, uploaded as %s", ref, f.Ref)
+	}
+	var proxied string
+	if code := b.do("web", "GET", "/v1/proxy/"+m[1], nil, &proxied); code != 200 || proxied != string(pic) {
+		t.Fatalf("by its URL %s: %d %d bytes", m[1], code, len(proxied))
 	}
 	base := "/v1/internal/sessions/" + esc(here) + "/files/" + esc(ref)
 	var got string

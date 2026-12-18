@@ -99,8 +99,13 @@ function fileOf(e: El): FileRef | undefined {
   // uploaded there, which the server says is the node's (node: "<node>/<ref>", docs/link.md "附件").
   const path = str(e.attrs.path) ?? "";
   const node = str(e.attrs.node);
+  // The src's ref, escaped: another Iridium's is "<node>/<ref>" already (satori nodefiles.go).
+  let last = src.slice(src.lastIndexOf("/") + 1);
+  try {
+    last = decodeURIComponent(last);
+  } catch {}
   const f: FileRef = {
-    ref: path.startsWith("ir:") ? path.slice(3) : (node ? `${node}/` : "") + src.slice(src.lastIndexOf("/") + 1),
+    ref: path.startsWith("ir:") ? path.slice(3) : node && !last.startsWith(`${node}/`) ? `${node}/${last}` : last,
     name: str(e.attrs.title) ?? "",
     path,
     size: int(e.attrs.size) ?? 0,

@@ -82,6 +82,9 @@ func (s *Service) forward(ctx context.Context, c Caller, method string, body []b
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	out, err = f.Forward(ctx, c, node, method, body)
+	if err == nil {
+		out = nodeFilesIn(out, c.App, c.Login)
+	}
 	return out, true, err
 }
 
