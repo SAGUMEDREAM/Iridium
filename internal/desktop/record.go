@@ -81,7 +81,7 @@ func (r *Record) save(joins map[string]string) {
 	b, _ := json.Marshal(r)
 	p := filepath.Join(d, strconv.Itoa(r.PID)+".json")
 	if os.WriteFile(p+".tmp", b, 0o600) == nil {
-		_ = os.Rename(p+".tmp", p)
+		_ = replaceAppFile(p+".tmp", p)
 	}
 }
 
@@ -103,7 +103,7 @@ func Running() []Record {
 	for _, e := range ents {
 		p := filepath.Join(d, e.Name())
 		var r Record
-		b, err := os.ReadFile(p)
+		b, err := readAppFile(p)
 		if err != nil || json.Unmarshal(b, &r) != nil || r.PID == 0 {
 			continue
 		}
