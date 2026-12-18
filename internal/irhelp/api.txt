@@ -218,14 +218,14 @@ POST internal/secrets/use {names, command, session?, confirm?} -> {values}  ir r
   A Satori app (a Bot) with its TOKEN as a credential, never shown to you: POST internal/apps {name, secret} --wait (# apps (admin)).
 
 # github
-GET internal/github - -> GitHubList  for an agent, the GitHub accounts bound to the current turn's active permission holders (local or 1-hop via Link); turn is set only when exactly one is bound (ambiguous=true when >=2; revoked=true when all holders revoked)  view=bindings.name,bindings.login,bindings.node,turn
+GET internal/github - -> GitHubList  for an agent, the GitHub accounts bound to the current turn's active permission holders (local or 1-hop via Link); turn is set only when exactly one is bound and warnings is empty (ambiguous=true when >=2; revoked=true when all holders revoked; warnings lists peer lookup failures)  view=bindings.name,bindings.login,bindings.node,turn,warnings
   Your git (github.com) and gh automatically use the sole bound GitHub account in this turn's active holders. When 2 or more holders have bindings, requests without IR_GITHUB_USER return 409 listing them: run IR_GITHUB_USER=<name or @login> git push … (or gh …). You can only pick from the current turn's active holders. Never gh auth login, never a token in chat. ir github alone prints the same list.
 PUT internal/github {token} -> GitHubBinding  bind your own login to the account of a GitHub token (checked with GitHub first); person only, from a panel or the host
 POST internal/github/device - -> GitHubDevice  begin binding by GitHub's link: a code to type at its uri; person only, from a panel or the host
 POST internal/github/device/{id} - -> GitHubDeviceState  ask whether GitHub allowed it: waiting, done (its binding), expired, denied; every interval seconds
 DELETE internal/github - -> {ok}  unbind your own; person only
 DELETE internal/github/{member} - -> {ok}  unbind another's as an Admin in person
-GET internal/github/token?user - -> GitHubToken  the token your git and gh use (ir github alone), scoped strictly to the current turn's active permission holders. 0 bound: 204 (machine default). 1 bound: 200. >=2 bound without ?user: 409 listing candidates. All holders revoked or ?user outside active holders: 403. A lookup error affects this operation only.
+GET internal/github/token?user - -> GitHubToken  the token your git and gh use (ir github alone), scoped strictly to the current turn's active permission holders. Confirmed 0 bound: 204 (machine default). 1 bound: 200. >=2 bound without ?user: 409 listing candidates. All holders revoked or ?user outside active holders: 403. Cross-node lookup failed (offline/timeout/refused): 503 naming the peer (no fallback). A lookup error affects this operation only.
 GET internal/github/pull/{owner}/{repo}/{number} - -> GitHubPull  a pull request as the caller's own bound account sees it (its card on the page); person only; 204 none bound
 
 # apps (admin)

@@ -3162,6 +3162,7 @@ export interface GitHubList {
   turn?: string;
   ambiguous?: boolean;
   revoked?: boolean;
+  warnings?: string[];
 }
 /**
  * SetGitHub is PUT /v1/internal/github: the caller's login's token, checked with GitHub first.

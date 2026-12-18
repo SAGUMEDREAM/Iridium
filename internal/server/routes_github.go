@@ -19,6 +19,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -153,12 +154,15 @@ func (s *Server) peerGitHub(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, res)
 }
 
-func (s *Server) peerGitHubLookup(ctx context.Context, peer, login string, withToken bool) (api.GitHubPeer, bool) {
+func (s *Server) peerGitHubLookup(ctx context.Context, peer, login string, withToken bool) (api.GitHubPeer, bool, error) {
 	if s == nil || ctx == nil || peer == "" || peer == s.self || login == "" || strings.Contains(login, "/") {
-		return api.GitHubPeer{}, false
+		return api.GitHubPeer{}, false, nil
 	}
+	name := cmp.Or(s.nodeName(peer), peer)
 	qctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
+	var lastErr error
+	sawOlder := false
 	if s.linkc != nil {
 		if id, ok := s.linkc.Of(peer); ok && s.linkc.Online(id) {
 			tok := "0"
@@ -170,15 +174,26 @@ func (s *Server) peerGitHubLookup(ctx context.Context, peer, login string, withT
 				resp, err := s.linkc.Send(qctx, id, nil, req)
 				if err == nil {
 					defer resp.Body.Close()
-					if resp.StatusCode == http.StatusOK {
+					switch resp.StatusCode {
+					case http.StatusOK:
 						var out api.GitHubPeer
-						if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out) == nil && out.Login != "" {
-							return out, true
+						if decErr := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); decErr == nil && out.Login != "" {
+							return out, true, nil
 						}
+						lastErr = fmt.Errorf("%s returned an invalid GitHub lookup response", name)
+					case http.StatusNoContent:
+						return api.GitHubPeer{}, false, nil
+					case http.StatusNotFound:
+						sawOlder = true
+					case http.StatusForbidden:
+						return api.GitHubPeer{}, false, fmt.Errorf("%s refused the GitHub lookup", name)
+					case http.StatusBadRequest:
+						return api.GitHubPeer{}, false, fmt.Errorf("%s rejected the GitHub lookup (HTTP 400)", name)
+					default:
+						lastErr = fmt.Errorf("%s returned HTTP %d for GitHub lookup", name, resp.StatusCode)
 					}
-					if resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusBadRequest {
-						return api.GitHubPeer{}, false
-					}
+				} else {
+					lastErr = fmt.Errorf("%s did not answer GitHub lookup: %v", name, err)
 				}
 			}
 		}
@@ -186,17 +201,33 @@ func (s *Server) peerGitHubLookup(ctx context.Context, peer, login string, withT
 	if s.far != nil {
 		if rm := s.far.Remote(peer); rm.Online() {
 			out, err := rm.PeerGitHub(qctx, login, withToken)
-			if err == nil && out.Login != "" {
-				return out, true
+			if err == nil {
+				if out.Login != "" {
+					return out, true, nil
+				}
+				return api.GitHubPeer{}, false, nil
 			}
+			if errors.Is(err, sessions.ErrOlder) {
+				if lastErr != nil {
+					return api.GitHubPeer{}, false, lastErr
+				}
+				return api.GitHubPeer{}, false, nil
+			}
+			return api.GitHubPeer{}, false, fmt.Errorf("%s did not answer GitHub lookup: %v", name, err)
 		}
 	}
-	return api.GitHubPeer{}, false
+	if sawOlder && lastErr == nil {
+		return api.GitHubPeer{}, false, nil
+	}
+	if lastErr != nil {
+		return api.GitHubPeer{}, false, lastErr
+	}
+	return api.GitHubPeer{}, false, fmt.Errorf("%s is offline", name)
 }
 
-func (s *Server) resolveHolderGitHub(ctx context.Context, h gate.Identity, withToken bool) (resolvedGitHub, bool) {
+func (s *Server) resolveHolderGitHub(ctx context.Context, h gate.Identity, withToken bool) (resolvedGitHub, bool, []string) {
 	if s == nil || s.st == nil {
-		return resolvedGitHub{}, false
+		return resolvedGitHub{}, false, nil
 	}
 	memberID := h.ID()
 	var localID string
@@ -222,11 +253,11 @@ func (s *Server) resolveHolderGitHub(ctx context.Context, h gate.Identity, withT
 					At:     g.At,
 				},
 				token: tok,
-			}, true
+			}, true, nil
 		}
 	}
 	if ctx == nil {
-		return resolvedGitHub{}, false
+		return resolvedGitHub{}, false, nil
 	}
 	type target struct{ peer, login string }
 	var targets []target
@@ -257,8 +288,13 @@ func (s *Server) resolveHolderGitHub(ctx context.Context, h gate.Identity, withT
 	if localID != "" {
 		localName = s.terminalName(localID)
 	}
+	var errs []string
 	for _, t := range targets {
-		res, ok := s.peerGitHubLookup(ctx, t.peer, t.login, withToken)
+		res, ok, err := s.peerGitHubLookup(ctx, t.peer, t.login, withToken)
+		if err != nil {
+			errs = append(errs, err.Error())
+			continue
+		}
 		if !ok {
 			continue
 		}
@@ -280,16 +316,17 @@ func (s *Server) resolveHolderGitHub(ctx context.Context, h gate.Identity, withT
 			},
 			token: tok,
 			node:  t.peer,
-		}, true
+		}, true, nil
 	}
-	return resolvedGitHub{}, false
+	return resolvedGitHub{}, false, errs
 }
 
-func (s *Server) resolveHoldersGitHub(ctx context.Context, holders []gate.Identity, withToken bool) []resolvedGitHub {
+func (s *Server) resolveHoldersGitHub(ctx context.Context, holders []gate.Identity, withToken bool) ([]resolvedGitHub, []string) {
 	if s == nil || len(holders) == 0 {
-		return nil
+		return nil, nil
 	}
 	var out []resolvedGitHub
+	var errs []string
 	seen := map[string]bool{}
 	for _, h := range holders {
 		key := s.holderKey(h)
@@ -297,33 +334,39 @@ func (s *Server) resolveHoldersGitHub(ctx context.Context, holders []gate.Identi
 			continue
 		}
 		seen[key] = true
-		if it, ok := s.resolveHolderGitHub(ctx, h, withToken); ok {
+		it, ok, hErrs := s.resolveHolderGitHub(ctx, h, withToken)
+		if ok {
 			out = append(out, it)
+		} else if len(hErrs) > 0 {
+			errs = append(errs, hErrs...)
 		}
 	}
-	return out
+	return out, errs
 }
 
 // turnGitHubs resolves the GitHub accounts available to c for session's active turn holders
 // (kumo #649, #652): local binding first, then single-hop peer lookup over Link. No session
-// resolves c's own login alone ("" for the host itself).
-func (s *Server) turnGitHubs(ctx context.Context, c caller, session string, withToken bool) ([]resolvedGitHub, bool) {
+// resolves c's own login alone ("" for the host itself). errs lists peer lookups that failed
+// (offline, timeout, refused, error) for any holder without a resolved binding.
+func (s *Server) turnGitHubs(ctx context.Context, c caller, session string, withToken bool) ([]resolvedGitHub, bool, []string) {
 	if session == "" {
 		if githubMember(c) == "" {
-			return nil, false
+			return nil, false, nil
 		}
-		return s.resolveHoldersGitHub(ctx, []gate.Identity{c.Identity}, withToken), false
+		items, errs := s.resolveHoldersGitHub(ctx, []gate.Identity{c.Identity}, withToken)
+		return items, false, errs
 	}
 	holders, allRev := s.liveTurnHolders(session)
 	if allRev {
-		return nil, true
+		return nil, true, nil
 	}
 	if len(holders) == 0 {
 		if o, ok := s.originOf(session); ok && s.isRealInitiator(o) {
 			holders = []gate.Identity{o}
 		}
 	}
-	return s.resolveHoldersGitHub(ctx, holders, withToken), false
+	items, errs := s.resolveHoldersGitHub(ctx, holders, withToken)
+	return items, false, errs
 }
 
 func formatGitHubChoices(items []resolvedGitHub) string {
@@ -365,16 +408,17 @@ func (s *Server) listGitHub(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	out := api.GitHubList{Bindings: []api.GitHubBinding{}}
 	if c.byAgent() || c.session != "" {
-		items, allRev := s.turnGitHubs(r.Context(), c, c.session, false)
+		items, allRev, errs := s.turnGitHubs(r.Context(), c, c.session, false)
 		out.Revoked = allRev
 		for _, it := range items {
 			out.Bindings = append(out.Bindings, it.GitHubBinding)
 		}
-		switch len(items) {
-		case 1:
+		if len(errs) > 0 {
+			out.Warnings = errs
+		}
+		if len(items) == 1 && len(errs) == 0 {
 			out.Turn = items[0].Member
-		case 0:
-		default:
+		} else if len(items) > 1 {
 			out.Ambiguous = true
 		}
 		reply(w, http.StatusOK, out)
@@ -468,7 +512,7 @@ func (s *Server) githubToken(w http.ResponseWriter, r *http.Request) {
 		s.forbid(w, r, errGitHubAgent)
 		return
 	}
-	items, allRev := s.turnGitHubs(r.Context(), c, c.session, true)
+	items, allRev, errs := s.turnGitHubs(r.Context(), c, c.session, true)
 	if allRev {
 		s.forbid(w, r, &access.Denied{What: "using GitHub on this turn", Need: access.NeedRule, Rule: "all permissions on this turn were revoked"})
 		return
@@ -481,6 +525,10 @@ func (s *Server) githubToken(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(hits) > 1 {
 			refuse(w, http.StatusConflict, "multiple_github", fmt.Sprintf("multiple GitHub accounts match %q: %s — pick by @login", u, formatGitHubChoices(hits)))
+			return
+		}
+		if len(errs) > 0 {
+			refuse(w, http.StatusServiceUnavailable, "github_lookup_failed", fmt.Sprintf("cannot resolve GitHub for %q (%s); available: %s", u, strings.Join(errs, "; "), formatGitHubChoices(items)))
 			return
 		}
 		if s.st != nil {
@@ -500,6 +548,14 @@ func (s *Server) githubToken(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		refuse(w, http.StatusUnprocessableEntity, "no_github", fmt.Sprintf("no GitHub bound for %q; available: %s", u, formatGitHubChoices(items)))
+		return
+	}
+	if len(errs) > 0 {
+		msg := "cannot check GitHub binding: " + strings.Join(errs, "; ")
+		if len(items) > 0 {
+			msg += fmt.Sprintf(" (available: %s — set IR_GITHUB_USER=<name or @login> to pick one)", formatGitHubChoices(items))
+		}
+		refuse(w, http.StatusServiceUnavailable, "github_lookup_failed", msg)
 		return
 	}
 	switch len(items) {

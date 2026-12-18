@@ -22,6 +22,7 @@ type GitHubList struct {
 	Turn      string          `json:"turn,omitempty"`
 	Ambiguous bool            `json:"ambiguous,omitempty"`
 	Revoked   bool            `json:"revoked,omitempty"`
+	Warnings  []string        `json:"warnings,omitempty"`
 }
 
 // SetGitHub is PUT /v1/internal/github: the caller's login's token, checked with GitHub first.

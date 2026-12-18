@@ -172,9 +172,55 @@ func TestGitHubTurnHoldersAndCrossNode(t *testing.T) {
 		t.Fatalf("local priority = %+v, want tok-b-local", tok)
 	}
 
-	// Unbound remote speaker a/unbound on b: refused before peerActs, allowed after peerActs.
+	// Unbound remote speaker a/unbound on b: refused before peerActs -> 503 (never silent 204 fallback, Eito #675).
 	b.s.noteOrigin(caller{Identity: gate.Identity{App: a.s.self, Node: true, Login: aUnbound, Name: "unbound"}}, bSID, "")
-	b.want(204, "agent-in:"+bSID, "GET", "/v1/internal/github/token", nil, nil)
+	var lookupErr api.Error
+	b.want(503, "agent-in:"+bSID, "GET", "/v1/internal/github/token", nil, &lookupErr)
+	if lookupErr.Code != "github_lookup_failed" || !strings.Contains(lookupErr.Message, "refused") {
+		t.Fatalf("refused peer lookup = %+v, want 503 github_lookup_failed", lookupErr)
+	}
+	bList = api.GitHubList{}
+	b.want(200, "agent-in:"+bSID, "GET", "/v1/internal/github", nil, &bList)
+	if len(bList.Warnings) == 0 || bList.Turn != "" {
+		t.Fatalf("list warnings when peer refused = %+v", bList)
+	}
+	// With 1 local bound holder (bKumo) and 1 refused remote holder (aUnbound), unspecified returns
+	// 503, while explicitly naming bKumo via ?user still succeeds.
+	b.s.noteOrigin(caller{Identity: b.s.webWho(bKumo, "kumo")}, bSID, "")
+	inID := "00000000-0000-4000-8000-0000000000f1"
+	b.s.noteInput(bSID, inID, gate.Identity{App: a.s.self, Node: true, Login: aUnbound, Name: "unbound"})
+	b.s.turns.mu.Lock()
+	b.s.turns.init()
+	b.s.turns.turn[bSID] = &turnOf{base: ptr(b.s.webWho(bKumo, "kumo")), inputs: []string{inID}}
+	b.s.turns.mu.Unlock()
+	lid, ok := b.s.linkc.Of(a.s.self)
+	if !ok {
+		t.Fatal("missing link to a")
+	}
+	if err := b.s.st.ChangeAccess("link:"+lid, ident.PersonOf(a.s.self, aUnbound), "", &store.Access{Admin: true, Bash: true, All: true}); err != nil {
+		t.Fatal(err)
+	}
+	lookupErr = api.Error{}
+	b.want(503, "agent-in:"+bSID, "GET", "/v1/internal/github/token", nil, &lookupErr)
+	if lookupErr.Code != "github_lookup_failed" || !strings.Contains(lookupErr.Message, "@b-local-gh") {
+		t.Fatalf("mixed local + refused lookup = %+v, want 503 listing @b-local-gh", lookupErr)
+	}
+	if b.want(200, "agent-in:"+bSID, "GET", "/v1/internal/github/token?user=@b-local-gh", nil, &tok); tok.Token != "tok-b-local" {
+		t.Fatalf("explicit local holder while peer refused = %+v", tok)
+	}
+	b.s.turns.mu.Lock()
+	delete(b.s.turns.turn, bSID)
+	b.s.turns.mu.Unlock()
+
+	// Offline/unreachable peer also returns 503 naming the peer (never silent 204 fallback).
+	b.s.noteOrigin(caller{Identity: gate.Identity{App: "offline-peer-id", Node: true, Login: "ghost", Name: "ghost"}}, bSID, "")
+	lookupErr = api.Error{}
+	b.want(503, "agent-in:"+bSID, "GET", "/v1/internal/github/token", nil, &lookupErr)
+	if lookupErr.Code != "github_lookup_failed" || !strings.Contains(lookupErr.Message, "offline") {
+		t.Fatalf("offline peer lookup = %+v, want 503 offline", lookupErr)
+	}
+
+	b.s.noteOrigin(caller{Identity: gate.Identity{App: a.s.self, Node: true, Login: aUnbound, Name: "unbound"}}, bSID, "")
 	a.s.peerActs.Store(b.s.self+"\x00"+a.s.personID(aUnbound), struct{}{})
 	if b.want(200, "agent-in:"+bSID, "GET", "/v1/internal/github/token", nil, &tok); tok.Token != "tok-a-unbound" {
 		t.Fatalf("peerActs lookup = %+v, want tok-a-unbound", tok)

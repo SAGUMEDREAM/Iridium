@@ -43,6 +43,8 @@ func githubCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
 		switch {
 		case l.Revoked:
 			fmt.Fprintln(stdout, "this turn: permissions revoked (GitHub disabled)")
+		case len(l.Warnings) > 0:
+			fmt.Fprintf(stdout, "this turn: lookup incomplete (%s)\n", strings.Join(l.Warnings, "; "))
 		case l.Ambiguous:
 			fmt.Fprintln(stdout, "this turn: multiple GitHub accounts — set IR_GITHUB_USER=<name or @login>")
 		case l.Turn == "":

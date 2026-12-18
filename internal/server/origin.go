@@ -1345,7 +1345,7 @@ func (s *Server) turnPermLine(id string, speaker gate.Identity) string {
 		if !already {
 			next := append(slices.Clone(active), speaker)
 			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-			gh := s.resolveHoldersGitHub(ctx, next, false)
+			gh, _ := s.resolveHoldersGitHub(ctx, next, false)
 			cancel()
 			if len(gh) >= 2 {
 				parts = append(parts, "GitHub accounts in this turn: "+formatGitHubChoices(gh)+". Set IR_GITHUB_USER=<name or @login> when running git or gh.")
