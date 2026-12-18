@@ -78,7 +78,7 @@ func (s *Store) Move(session string, workspace int64) error {
 // Workspace is the workspace of id, or ErrNoWorkspace.
 func (s *Store) Workspace(id int64) (Workspace, error) {
 	w := Workspace{ID: id}
-	err := s.db.QueryRow(`SELECT name, path, flat, color, parent, master_only FROM workspaces WHERE id = ?`, id).Scan(&w.Name, &w.Path, &w.Flat, &w.Color, &w.Parent, &w.MasterOnly)
+	err := s.db.QueryRow(`SELECT name, path, flat, color, parent FROM workspaces WHERE id = ?`, id).Scan(&w.Name, &w.Path, &w.Flat, &w.Color, &w.Parent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return w, ErrNoWorkspace
 	}
@@ -146,18 +146,6 @@ func (s *Store) SetWorkspaceParent(id, parent int64) error {
 		_, err := tx.Exec(`UPDATE workspaces SET parent = ? WHERE id = ?`, parent, id)
 		return err
 	})
-}
-
-// SetWorkspaceMasterOnly toggles whether group id is visible only to the host Master (#206).
-func (s *Store) SetWorkspaceMasterOnly(id int64, hidden bool) error {
-	r, err := s.db.Exec(`UPDATE workspaces SET master_only = ? WHERE id = ?`, hidden, id)
-	if err != nil {
-		return err
-	}
-	if n, _ := r.RowsAffected(); n == 0 {
-		return ErrNoWorkspace
-	}
-	return nil
 }
 
 // SetWorkspaceColor stores a group's colour tag ("" clears it).

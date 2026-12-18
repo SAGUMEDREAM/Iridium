@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/ident"
@@ -214,10 +213,6 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if req.MasterOnly != nil && !s.isMasterCaller(c) {
-		s.forbid(w, r, &access.Denied{What: "changing group visibility", Need: access.NeedRule, Rule: "only the Master can hide a group from other Admins"})
-		return
-	}
 	if req.Parent != nil && *req.Parent > 0 && !s.seesGuild(c, *req.Parent) {
 		refuse(w, http.StatusUnprocessableEntity, "no_such_guild", "no such group")
 		return
@@ -253,20 +248,6 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 	if err == nil && req.Position != nil {
 		err = s.Discover.MoveGroup(id, *req.Position)
 	}
-	if err == nil && req.MasterOnly != nil {
-		err = s.Discover.SetWorkspaceMasterOnly(id, *req.MasterOnly)
-		if err == nil {
-			s.publishList()
-			s.watching.againAll()
-			if s.links != nil {
-				for _, v := range s.links.List() {
-					if _, out := s.links.Outgoing(v.ID); out {
-						s.publishLinkAccess(v.ID)
-					}
-				}
-			}
-		}
-	}
 	s.discoverDone(w, err)
 }
 
@@ -285,11 +266,7 @@ func (s *Server) guildVisibility(w http.ResponseWriter, r *http.Request) {
 			s.fault(w, r, err)
 			return
 		}
-		for _, g := range ws {
-			if master || !g.MasterOnly {
-				out.Guilds = append(out.Guilds, g)
-			}
-		}
+		out.Guilds = append(out.Guilds, ws...)
 	}
 	apps, err := s.allApps()
 	if err != nil {
@@ -328,7 +305,7 @@ func (s *Server) guildVisibility(w http.ResponseWriter, r *http.Request) {
 			Master:  isMaster,
 			Admin:   a.Admin,
 			All:     a.All,
-			Guilds:  s.visibleGuildIDs(c, a.Guilds),
+			Guilds:  a.Guilds,
 			CanEdit: s.canManageAccess(c, store.Host, who, list),
 		})
 	}
@@ -361,8 +338,8 @@ func (s *Server) guildVisibility(w http.ResponseWriter, r *http.Request) {
 			Name:     cmp.Or(v.Name, v.App),
 			On:       v.On,
 			All:      v.All,
-			Groups:   s.visibleGuildIDs(c, v.Groups),
-			Declined: s.visibleGuildIDs(c, v.Declined),
+			Groups:   v.Groups,
+			Declined: v.Declined,
 			CanEdit:  true,
 		})
 	}
@@ -462,9 +439,6 @@ func (s *Server) patchAs(ctx context.Context, cl caller, id string, p api.Sessio
 	// A channel: whoever manages it, an agent not in it too (managesChannel); a session: inChannel.
 	if err := s.managesChannel(cl, id); err != nil {
 		return err
-	}
-	if p.Workspace != nil && *p.Workspace > 0 && s.isMasterOnlyGuild(*p.Workspace) && !s.isMasterCaller(cl) {
-		return errNoSession
 	}
 	if p.Cwd != nil {
 		if err := s.needNonGuest(cl); err != nil {

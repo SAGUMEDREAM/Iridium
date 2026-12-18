@@ -439,11 +439,11 @@ const zh: GuideContent = {
             {
               title: "Master",
               tag: "仅本机",
-              detail: "本机最高权限，拥有完整成员能力，可在「设置 › 群组可视」将群组设为仅自己可见，不会被其他成员修改或移除；仅可在本机终端运行 ir master 变更。",
+              detail: "本机最高权限，拥有完整成员能力，不会被其他成员修改或移除；仅可在本机终端运行 ir master 变更。",
             },
             {
               title: "Member",
-              detail: "全量管理与机器权限：宿主机文件与终端、凭据、公网配置、服务更新、Harness 安装、存储维护、出站 Link、全部未隐藏群组，以及管理 Restricted 账号、Bot 与脚本权限（不可修改或授予其他成员；非 Master 发起出站 Link 时，对端确认方默认 Restricted）。",
+              detail: "全量管理与机器权限：宿主机文件与终端、凭据、公网配置、服务更新、Harness 安装、存储维护、出站 Link、全部群组，以及管理 Restricted 账号、Bot 与脚本权限（不可修改或授予其他成员；非 Master 发起出站 Link 时，对端确认方默认 Restricted）。",
             },
             {
               title: "Restricted",
@@ -964,15 +964,15 @@ const en: GuideContent = {
           points: [
             {
               title: "Master (Host only)",
-              detail: "The node's top authority with full Member capabilities; can hide groups as visible only to self under Settings › Group visibility, and cannot be changed or removed by other members. Reassigned only in the local terminal via ir master.",
+              detail: "The node's top authority with full Member capabilities; cannot be changed or removed by other members. Reassigned only in the local terminal via ir master.",
             },
             {
               title: "Member",
-              detail: "Full administration and machine access: host files and shell, credentials, public access, updates, harness installation, storage cleanup, outgoing Links, all unhidden groups, and managing Restricted, bot, script and cron tiers (cannot grant or edit other Members; outgoing Links created by a non-Master default the confirmer to Restricted).",
+              detail: "Full administration and machine access: host files and shell, credentials, public access, updates, harness installation, storage cleanup, outgoing Links, all groups, and managing Restricted, bot, script and cron tiers (cannot grant or edit other Members; outgoing Links created by a non-Master default the confirmer to Restricted).",
             },
             {
               title: "Restricted",
-              detail: "Access to assigned groups (all unhidden or selected) and their channels, shared agents, and read-only role cards and name pool; no config changes and no host file or shell access (own Lite Bash connections remain usable). Groups govern visibility only; bound folders are not opened.",
+              detail: "Access to assigned groups (all or selected) and their channels, shared agents, and read-only role cards and name pool; no config changes and no host file or shell access (own Lite Bash connections remain usable). Groups govern visibility only; bound folders are not opened.",
             },
           ],
         },

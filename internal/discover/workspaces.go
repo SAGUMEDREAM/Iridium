@@ -345,9 +345,9 @@ func (x *Index) SetOnline(f func(id string) bool) {
 // whether it is connected; its folder gone by gone (Store.GoneFolders; nil none).
 func (x *Index) workspace(w store.Workspace, gone map[store.GoneFolder]int64) api.Workspace {
 	if w.Path == "" {
-		return api.Workspace{ID: w.ID, Name: w.Name, Color: api.Color(w.Color), Parent: w.Parent, MasterOnly: w.MasterOnly}
+		return api.Workspace{ID: w.ID, Name: w.Name, Color: api.Color(w.Color), Parent: w.Parent}
 	}
-	out := api.Workspace{ID: w.ID, Name: w.Name, Path: w.Path, Color: api.Color(w.Color), Only: x.onlyOwn(w), Scratch: x.scratch(w.Path), Gone: x.goneGroup(gone, w.Path), Parent: w.Parent, MasterOnly: w.MasterOnly}
+	out := api.Workspace{ID: w.ID, Name: w.Name, Path: w.Path, Color: api.Color(w.Color), Only: x.onlyOwn(w), Scratch: x.scratch(w.Path), Gone: x.goneGroup(gone, w.Path), Parent: w.Parent}
 	if p := place.FromKey(w.Path); p.App != "" {
 		out.Computer, out.ComputerName, out.Folder = p.App, x.computerName(p.App), p.Path
 		// Its computer not connected (none known without executors): 已断开.
@@ -473,15 +473,6 @@ func (x *Index) SetWorkspaceParent(id, parent int64) error {
 		}
 	}
 	if err := x.o.Store.SetWorkspaceParent(id, parent); err != nil {
-		return err
-	}
-	x.Changed()
-	return nil
-}
-
-// SetWorkspaceMasterOnly toggles whether group id is hidden from everyone except the host Master.
-func (x *Index) SetWorkspaceMasterOnly(id int64, hidden bool) error {
-	if err := x.o.Store.SetWorkspaceMasterOnly(id, hidden); err != nil {
 		return err
 	}
 	x.Changed()

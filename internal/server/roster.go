@@ -142,7 +142,6 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		}
 		for id, a := range target.Users {
 			if own || grant.Admin || id == who {
-				a.Guilds = s.visibleGuildIDs(c, a.Guilds)
 				out.Users = append(out.Users, accessMember(id, a))
 			}
 		}
@@ -209,7 +208,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 }
 
 // Three-tier model: Master > Admin (includes Bash) > User (#206, #208).
-// Only the Master may grant Admin or assign MasterOnly groups.
+// Only the Master may grant Admin.
 func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *serverlink.Link) error {
 	if a.Admin || a.Bash {
 		a.Admin, a.Bash, a.All = true, true, true
@@ -235,7 +234,7 @@ func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *se
 		return fmt.Errorf("%w: %v", session.ErrBadRequest, err)
 	}
 	for _, g := range gs {
-		if !master && (s.isMasterOnlyGuild(g) || !by.Allows(g)) || l != nil && !s.linkSharesGuild(*l, g) {
+		if !master && !by.Allows(g) || l != nil && !l.Shares(g) {
 			return &access.Denied{What: "giving a folder group", Rule: "a group given is one the giver has and, on a Link, one it shares"}
 		}
 	}

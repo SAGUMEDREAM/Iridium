@@ -457,7 +457,7 @@ func (s *Server) draftsFor(c caller) func(api.DraftEvent) bool {
 	var mu sync.Mutex
 	latest := map[string]at{}
 	return func(d api.DraftEvent) bool {
-		if d.Tool != nil && !s.nonGuest(c) {
+		if d.Tool != nil {
 			return false
 		}
 		// What it thinks: as its record, to one who sees the session itself, not to one only told
@@ -480,15 +480,7 @@ func (s *Server) draftsFor(c caller) func(api.DraftEvent) bool {
 // draftToldIn: what session's agent writes now is said in a channel c enters (draftsFor).
 func (s *Server) draftToldIn(c caller, id string) bool {
 	ch := s.workingFor(id)
-	if ch == "" || s.ch == nil || !s.ch.In(ch, id) {
-		return false
-	}
-	if !s.isMasterCaller(c) {
-		if g, ok := s.guildOf(ch); ok && s.isMasterOnlyGuild(g) {
-			return false
-		}
-	}
-	return s.entersHere(c, ch)
+	return ch != "" && s.ch != nil && s.ch.In(ch, id) && s.entersHere(c, ch)
 }
 
 // Each non-agent stream receives only its own filtered needs.

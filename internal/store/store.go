@@ -743,6 +743,8 @@ var schema = []string{
 	// completely from all other Admins, Users, and Links (#206).
 	`ALTER TABLE workspaces ADD COLUMN master_only INTEGER NOT NULL DEFAULT 0;
     UPDATE access SET admin = 1, bash = 1, all_groups = 1 WHERE (admin = 1 OR bash = 1) AND (machine = 'host' OR machine LIKE 'link:%') AND who NOT LIKE '%/*';`,
+	// 105: no group is the Master's alone (kumo, 2026-12-18): master_only goes.
+	`ALTER TABLE workspaces DROP COLUMN master_only;`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
@@ -1071,8 +1073,6 @@ type Workspace struct {
 	Color string `json:"color,omitempty"`
 	// Parent: the group it is in (one level, kumo #477); 0 at the top.
 	Parent int64 `json:"parent,omitempty"`
-	// MasterOnly: hidden completely from all non-Master Admins, Users, and Links (kumo #206).
-	MasterOnly bool `json:"masterOnly,omitempty"`
 }
 
 func (s *Store) AddWorkspace(name, path string) (int64, error) {
@@ -1084,7 +1084,7 @@ func (s *Store) AddWorkspace(name, path string) (int64, error) {
 }
 
 func (s *Store) Workspaces() ([]Workspace, error) {
-	rows, err := s.db.Query(`SELECT id, name, path, flat, color, parent, master_only FROM workspaces ORDER BY sort, id`)
+	rows, err := s.db.Query(`SELECT id, name, path, flat, color, parent FROM workspaces ORDER BY sort, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -1092,7 +1092,7 @@ func (s *Store) Workspaces() ([]Workspace, error) {
 	var out []Workspace
 	for rows.Next() {
 		var w Workspace
-		if err := rows.Scan(&w.ID, &w.Name, &w.Path, &w.Flat, &w.Color, &w.Parent, &w.MasterOnly); err != nil {
+		if err := rows.Scan(&w.ID, &w.Name, &w.Path, &w.Flat, &w.Color, &w.Parent); err != nil {
 			return nil, err
 		}
 		out = append(out, w)

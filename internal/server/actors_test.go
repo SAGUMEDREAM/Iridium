@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -211,8 +210,6 @@ func TestActorsCrossNodeReadOnly(t *testing.T) {
 	var pub, sec api.Workspace
 	provider.want(200, "socket", "POST", "/v1/internal/guilds", api.NewGuild{Name: "pub", Path: atHost(pubDir)}, &pub)
 	provider.want(200, "socket", "POST", "/v1/internal/guilds", api.NewGuild{Name: "sec", Path: atHost(secDir)}, &sec)
-	hide := true
-	provider.want(200, "socket", "PATCH", "/v1/internal/guilds/"+strconv.FormatInt(sec.ID, 10), api.GuildPatch{MasterOnly: &hide}, nil)
 
 	var pubCh, secCh satori.Channel
 	provider.wantSat(200, "socket", "channel.create", map[string]any{"data": map[string]any{"name": "pub"}, "_data": map[string]any{"cwd": atHost(pubDir)}}, &pubCh)
@@ -236,7 +233,7 @@ func TestActorsCrossNodeReadOnly(t *testing.T) {
 	if code := client.do("web", "GET", "/v1/internal/actors?node="+url.QueryEscape(provider.s.self), nil, &raw); code != 200 {
 		t.Fatalf("GET remote actors: %d %s", code, raw)
 	}
-	if !strings.Contains(raw, "pub-job") || !strings.Contains(raw, "mybot") || !strings.Contains(raw, "/worker") || strings.Contains(raw, "sec-job") || strings.Contains(raw, "SECRET_PAYLOAD") {
+	if !strings.Contains(raw, "pub-job") || !strings.Contains(raw, "mybot") || !strings.Contains(raw, "/worker") || !strings.Contains(raw, "sec-job") || strings.Contains(raw, "SECRET_PAYLOAD") {
 		t.Fatalf("unexpected remote actors payload: %s", raw)
 	}
 	// Strictly read-only.

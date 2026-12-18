@@ -32,8 +32,6 @@ type Workspace struct {
 	Gone bool `json:"gone,omitempty"`
 	// Parent: the group it is in (one level, kumo #428, #477), of the same Iridium; 0 at the top.
 	Parent int64 `json:"parent,omitempty"`
-	// MasterOnly: visible only to the host Master; hidden from all other Admins, Users, and Links (#206).
-	MasterOnly bool `json:"masterOnly,omitempty"`
 }
 
 // ScratchDir is the scratch folder's name in a computer's home: ~/Iridium, %USERPROFILE%\Iridium.
@@ -92,8 +90,6 @@ type GuildPatch struct {
 	Position *int    `json:"position,omitempty"`
 	// Parent puts it in that group (0: at the top), one level: a group at the top, it holding none.
 	Parent *int64 `json:"parent,omitempty"`
-	// MasterOnly hides or unhides the group from everyone except the host Master (#206).
-	MasterOnly *bool `json:"masterOnly,omitempty"`
 }
 
 // GuildOrder sets the sidebar's folder group order by key (local "w<id>" and linked "w<node>/<id>").

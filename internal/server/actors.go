@@ -243,7 +243,7 @@ func (s *Server) actorVisibilityMembers(c caller, list store.MachineAccess) []ap
 					Kind:    "script",
 					Admin:   a.Admin,
 					All:     a.All,
-					Guilds:  s.visibleGuildIDs(c, a.Guilds),
+					Guilds:  a.Guilds,
 					CanEdit: s.canManageAccess(c, store.Host, who, list),
 				})
 			}
@@ -273,7 +273,7 @@ func (s *Server) actorVisibilityMembers(c caller, list store.MachineAccess) []ap
 					Kind:    "cron",
 					Admin:   a.Admin,
 					All:     a.All,
-					Guilds:  s.visibleGuildIDs(c, a.Guilds),
+					Guilds:  a.Guilds,
 					CanEdit: s.canManageAccess(c, store.Host, who, list),
 				})
 			}
@@ -331,7 +331,7 @@ func (s *Server) actorsGet(w http.ResponseWriter, r *http.Request) {
 				Enabled: true,
 				Admin:   a.Admin,
 				All:     a.All,
-				Guilds:  s.visibleGuildIDs(c, a.Guilds),
+				Guilds:  a.Guilds,
 			})
 		}
 	}
@@ -349,7 +349,7 @@ func (s *Server) actorsGet(w http.ResponseWriter, r *http.Request) {
 				Enabled: x.Enabled,
 				Admin:   a.Admin,
 				All:     a.All,
-				Guilds:  s.visibleGuildIDs(c, a.Guilds),
+				Guilds:  a.Guilds,
 			})
 		}
 	}
@@ -379,7 +379,7 @@ func (s *Server) actorsGet(w http.ResponseWriter, r *http.Request) {
 					Enabled: true,
 					Admin:   a.Admin,
 					All:     a.All,
-					Guilds:  s.visibleGuildIDs(c, a.Guilds),
+					Guilds:  a.Guilds,
 				})
 			}
 		}

@@ -96,7 +96,7 @@ func (s *Server) linkAccess(l serverlink.Link) (api.LinkAccess, error) {
 	if err != nil {
 		return api.LinkAccess{}, err
 	}
-	out := api.LinkAccess{OS: hostOS, On: l.On, All: l.All, Groups: s.nonMasterOnlyGuildIDs(l.Groups), Declined: s.nonMasterOnlyGuildIDs(l.Declined), Users: []api.MachineMember{}}
+	out := api.LinkAccess{OS: hostOS, On: l.On, All: l.All, Groups: l.Groups, Declined: l.Declined, Users: []api.MachineMember{}}
 	out.Offered = []string{}
 	for _, o := range l.Offered {
 		out.Offered = append(out.Offered, o.Login)
@@ -111,7 +111,7 @@ func (s *Server) linkAccess(l serverlink.Link) (api.LinkAccess, error) {
 			return api.LinkAccess{}, err
 		}
 		for _, w := range ws {
-			if l.Shares(w.ID) && !w.MasterOnly {
+			if l.Shares(w.ID) {
 				g := api.LinkGroup{ID: w.ID, Name: w.Name, Color: api.Color(w.Color)}
 				if v := faces.Versions[store.GuildAvatarKey(w.ID)]; v != "" {
 					g.Avatar = fmt.Sprintf("/v1/internal/guilds/%d/avatar?v=%s", w.ID, v)
@@ -122,17 +122,13 @@ func (s *Server) linkAccess(l serverlink.Link) (api.LinkAccess, error) {
 	}
 	for who, g := range a.Users {
 		eff := s.boundLink(l, who, g)
-		eff.Guilds = s.nonMasterOnlyGuildIDs(eff.Guilds)
 		out.Users = append(out.Users, accessMember(who, eff))
 	}
 	// A bound pair's login there with no row of its own: by its pair (docs/link.md "账号绑定").
 	for _, b := range s.bindRows() {
 		if _, had := a.Users[b.There]; b.State == store.BindBound && b.Peer == l.App && !had {
 			if g := s.linkGrant(l, gate.Identity{Self: s.self, Node: true, App: l.App, Login: strings.TrimPrefix(b.There, l.App+"/")}, true); g.All || len(g.Guilds) > 0 {
-				g.Guilds = s.nonMasterOnlyGuildIDs(g.Guilds)
-				if g.All || len(g.Guilds) > 0 {
-					out.Users = append(out.Users, accessMember(b.There, g))
-				}
+				out.Users = append(out.Users, accessMember(b.There, g))
 			}
 		}
 	}
@@ -289,7 +285,7 @@ func (s *Server) seesAgentFace(c caller, id string) bool {
 }
 
 func (s *Server) sharedChannel(c caller, l serverlink.Link, g int64) bool {
-	return s.linkSharesGuild(l, g) && (c.Login == "" || s.linkRights(c).Allows(g))
+	return l.Shares(g) && (c.Login == "" || s.linkRights(c).Allows(g))
 }
 
 func (b satoriBackend) PeerAudience(c satori.Caller, id string) *satori.Audience {
@@ -298,7 +294,7 @@ func (b satoriBackend) PeerAudience(c satori.Caller, id string) *satori.Audience
 		return nil
 	}
 	g, _ := b.s.guildOf(id)
-	if !b.s.linkSharesGuild(l, g) {
+	if !l.Shares(g) {
 		g = 0
 	}
 	// Snapshot the peer, independent of the login requesting this page.

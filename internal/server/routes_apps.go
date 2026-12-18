@@ -382,11 +382,6 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 		visible = append(visible, a)
 	}
 	out.Apps = visible
-	if !s.isMasterCaller(c) {
-		for i := range out.Logins {
-			out.Logins[i].Guilds = s.nonMasterOnlyGuildIDs(out.Logins[i].Guilds)
-		}
-	}
 	if !manages {
 		full := out
 		out = publicApps(out, s.self)

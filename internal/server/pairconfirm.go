@@ -70,9 +70,6 @@ func (s *Server) decideLink(w http.ResponseWriter, r *http.Request, req api.Conf
 				return
 			}
 			for _, g := range groups {
-				if g.MasterOnly && !s.isMasterCaller(c) {
-					continue
-				}
 				view.Groups = append(view.Groups, api.LinkGroup{ID: g.ID, Name: g.Name})
 			}
 			for _, agent := range agents.Describe() {
@@ -122,10 +119,6 @@ func (s *Server) decideLink(w http.ResponseWriter, r *http.Request, req api.Conf
 	if scope != nil {
 		back.who = v.by.ID
 		if !deferred {
-			if err := s.checkVisibleGroups(c, scope.Groups); err != nil {
-				s.forbid(w, r, err)
-				return
-			}
 			if err := s.mayOffer(c, offerKinds(scope.Offered), nil); err != nil {
 				s.forbid(w, r, err)
 				return

@@ -1,7 +1,7 @@
 // Group visibility managed independently of machine permissions (kumo #206), plus local and
 // read-only cross-node automation rosters (kumo #200, #202, #216).
 import { useQueryClient } from "@tanstack/react-query";
-import { Bot, Clock, EyeOff, FileCode2, SquareDashed } from "lucide-react";
+import { Bot, Clock, FileCode2, SquareDashed } from "lucide-react";
 import { useState, type ComponentType, type ReactNode } from "react";
 import { api } from "./api/client";
 import { useQuery } from "./api/query";
@@ -10,13 +10,12 @@ import { useFolderColors } from "./colors";
 import { useMachines, useMe } from "./data";
 import { FolderMark } from "./groupcard";
 import { AccessPopover, canEditAccess, GroupChip, shownGroup, tierLabel, writeAccess } from "./guest";
-import { refreshGroup } from "./guilds";
 import { t } from "./i18n";
 import { Disc, ItemRow } from "./itemrow";
 import { TIER_KEY } from "./machineroster";
 import { Block, PartLabel } from "./rows";
 import { errText, toast } from "./toast";
-import { Avatar, cn, PeerFace, Switch } from "./ui";
+import { Avatar, cn, PeerFace } from "./ui";
 import { personPattern } from "./who";
 
 export const guildVisibilityQ = {
@@ -166,20 +165,8 @@ export function GroupsVisibilityPage({ Head }: { Head: ComponentType<{ name: Rea
   };
 
   const guilds = (data?.guilds ?? []).filter((g) => g.id !== 0);
-  const shareable = guilds.filter((g) => !g.masterOnly);
   const members = data?.members ?? [];
   const links = data?.links ?? [];
-
-  const toggleMasterOnly = (g: Workspace) =>
-    void run(`g:${g.id}`, async () => {
-      await api.patchGuild(g.id, { masterOnly: !g.masterOnly });
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ["guildVisibility"] }),
-        qc.invalidateQueries({ queryKey: ["workspaces"] }),
-        qc.invalidateQueries({ queryKey: ["apps"] }),
-        refreshGroup(g.id).catch(() => {}),
-      ]);
-    });
 
   const saveMember = (m: VisibilityMember, next: MachineGrant) =>
     void run(`m:${m.who}`, async () => {
@@ -205,39 +192,6 @@ export function GroupsVisibilityPage({ Head }: { Head: ComponentType<{ name: Rea
   return (
     <div className="flex flex-1 flex-col">
       <Head name={t("settings.groups")} />
-      <Block title={t("guest.folders")} note={guilds.length || undefined}>
-        <div className="px-2.5 pb-1 text-xs text-ink-3">{t("groups.visibilityNote")}</div>
-        {guilds.length === 0 ? (
-          <div className="px-2.5 py-2 text-sm text-ink-3">{t("groups.empty")}</div>
-        ) : (
-          guilds.map((g) => (
-            <div key={g.id} className="flex min-h-10 items-center gap-2.5 px-2.5 py-1">
-              <span className="grid size-5 shrink-0 place-items-center">
-                <GuildIcon g={g} />
-              </span>
-              <span className="min-w-0 flex-1 truncate text-sm text-ink">{g.name}</span>
-              {g.masterOnly && (
-                <span className="inline-flex shrink-0 items-center gap-1 text-xs text-ink-3">
-                  <EyeOff size={12} aria-hidden />
-                  {t("groups.hidden")}
-                </span>
-              )}
-              {data?.master && (
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className="text-xs text-ink-3">{t("groups.masterOnly")}</span>
-                  <Switch
-                    label={`${g.name} ${t("groups.masterOnly")}`}
-                    on={!!g.masterOnly}
-                    disabled={busy === `g:${g.id}`}
-                    onChange={() => toggleMasterOnly(g)}
-                  />
-                </div>
-              )}
-            </div>
-          ))
-        )}
-      </Block>
-
       <Block title={t("groups.members")} note={members.length || undefined}>
         {members.map((m) => {
           const full = !!m.master || !!m.admin;
@@ -268,7 +222,7 @@ export function GroupsVisibilityPage({ Head }: { Head: ComponentType<{ name: Rea
                 <div className="pl-9.5">
                   <GuildChipStrip
                     label={m.name}
-                    guilds={shareable}
+                    guilds={guilds}
                     all={!!m.all}
                     picked={picked}
                     disabled={rowBusy}
@@ -312,7 +266,7 @@ export function GroupsVisibilityPage({ Head }: { Head: ComponentType<{ name: Rea
                 <div className="pl-8.5">
                   <GuildChipStrip
                     label={l.name}
-                    guilds={shareable}
+                    guilds={guilds}
                     all={!!l.all}
                     picked={picked}
                     declined={declined}

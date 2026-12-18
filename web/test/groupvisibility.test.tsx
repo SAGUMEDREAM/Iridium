@@ -35,12 +35,12 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-test("Master toggles masterOnly, edits user/link groups, and excludes masterOnly chips from shareables", async () => {
+test("Master edits user and link groups", async () => {
   const data: GuildVisibility = {
     master: true,
     guilds: [
       { id: 1, name: "Public", path: "/pub" },
-      { id: 2, name: "Vault", path: "/vault", masterOnly: true },
+      { id: 2, name: "Vault", path: "/vault" },
     ],
     members: [
       { who: "home/k1", name: "kumo", kind: "user", master: true, admin: true, all: true, canEdit: false },
@@ -51,24 +51,16 @@ test("Master toggles masterOnly, edits user/link groups, and excludes masterOnly
     links: [{ id: "lk1", app: "peer", name: "Otae", on: true, all: false, groups: [], canEdit: true }],
   };
   queryClient.setQueryData(guildVisibilityQ.queryKey, data);
-  const patchGuild = vi.spyOn(api, "patchGuild").mockResolvedValue({ ok: true });
   const setAccess = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "home/u1", admin: false, bash: false, all: false, guilds: [1] });
   const patchLink = vi.spyOn(api, "patchLink").mockResolvedValue({ id: "lk1", name: "Otae", on: true } as never);
   vi.spyOn(api, "guildVisibility").mockResolvedValue(data);
 
   const el = await draw(<GroupsVisibilityPage Head={Head} />);
   expect(el.textContent).toContain("Vault");
-  expect(el.textContent).toContain(t("groups.hidden"));
 
-  // Toggle masterOnly on Public.
-  const sw = el.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="Public ${t("groups.masterOnly")}"]`)!;
-  await act(async () => sw.click());
-  expect(patchGuild).toHaveBeenCalledWith(1, { masterOnly: true });
-
-  // Vault (masterOnly) is not offered as a chip for non-Master user sora.
   const soraGroup = el.querySelector('[role="group"][aria-label="sora"]')!;
   const soraChips = [...soraGroup.querySelectorAll<HTMLButtonElement>('button[role="checkbox"]')];
-  expect(soraChips.map((c) => c.textContent)).toEqual([t("groups.all"), "Public"]);
+  expect(soraChips.map((c) => c.textContent)).toEqual([t("groups.all"), "Public", "Vault"]);
   await act(async () => soraChips[1]!.click());
   expect(setAccess).toHaveBeenCalledWith("host", "home/u1", { admin: false, bash: false, all: false, guilds: [1] });
 
@@ -79,7 +71,7 @@ test("Master toggles masterOnly, edits user/link groups, and excludes masterOnly
   expect(patchLink).toHaveBeenCalledWith("lk1", { all: false, groups: [1] });
 });
 
-test("Non-Master sees no masterOnly switch and cannot edit locked rows", async () => {
+test("Non-Master cannot edit locked rows", async () => {
   queryClient.setQueryData(["me"], ADMIN);
   queryClient.setQueryData(guildVisibilityQ.queryKey, {
     master: false,
@@ -88,7 +80,6 @@ test("Non-Master sees no masterOnly switch and cannot edit locked rows", async (
     links: [],
   } satisfies GuildVisibility);
   const el = await draw(<GroupsVisibilityPage Head={Head} />);
-  expect(el.querySelector('button[role="switch"]')).toBeNull();
   expect(el.querySelector('button[role="checkbox"]')).toBeNull();
 });
 

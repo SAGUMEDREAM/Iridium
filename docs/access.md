@@ -7,13 +7,13 @@
 - **轻量 Bash 连接（Lite Bash）**是原生轻量连接脚本（Linux/macOS 由服务端下发 `/connect.sh` + `/connect.py`，Windows 下发 `/connect.ps1`；连接时自动停止同机遗留的 `iridium computer` 进程/服务）。不运行 Agent，给 Master 和名单上的登录提供交互式终端（PTY/ConPTY）、shell 和文件访问。
 - **凭据**（`secret:<NAME>`）的名单决定谁能看见和使用它。
 - **Agent 种类**（`agent:<kind>`，claude/codex/pi/dsh/agy）的名单决定谁能在本机新建这种 agent（`使用`），谁能经 Link 把它提供给别的 Iridium（`Link`）（kumo #335、#338）。
-- **Master** 是本机最高权限，权限同 `Admin`；唯一区别是其他管理员不能移除、降级或修改它，且只有 Master 可把群组设为仅自己可见（`masterOnly`）。单向 Link 不设独立 Master，其 `Admin` 行由提供方本机 Master（或本机入口）管理，同级 `Admin` 互不干涉。
+- **Master** 是本机最高权限，权限同 `Admin`；唯一区别是其他管理员不能移除、降级或修改它。单向 Link 不设独立 Master，其 `Admin` 行由提供方本机 Master（或本机入口）管理，同级 `Admin` 互不干涉。
 - **权限**分三种身份（本机与单向 Link 齐平，原 `Admin[Bash]` 已并入 `Admin`；迁移 104 将旧无 Bash 的 `admin=1` 行自动升为 `admin=1, bash=1, all_groups=1`；界面统一用英文 **Master / Member / Restricted**，中文界面也不译（kumo #530），被动展示隐藏 Member 标签；单向 Link 受限于 `on`/`offered`/`groups` 与三节点路由规则）：
-  - `机主` / `Master`（仅本机）：最高权限，拥有完整成员能力，不能被其他成员移除、降级或修改，可切换群组 `masterOnly`（仅自己可见），负责授予或修改本机与出站 Link 上的 `成员` 行（及删改含成员登录的 Bot 应用令牌）。
-  - `成员` / `Member`（`admin=1, bash=1, all=1`，原 `Admin`）：全量管理与机器权限，含宿主机文件与终端/shell/凭据/默认审批模式/工具审批、出站 Link 建改删、公网配置、服务器升级、Link 同步更新、Harness CLI 安装/卸载、永久存储清理、全部未隐藏群组与共享 Agent，以及管理 `受限`、Bot、脚本与定时任务权限（不可授予、修改或移除其他 `成员` 或 `机主`；非机主发起或批准出站/回程 Link 时，对端确认方默认仅获 `受限`）。
-  - `受限` / `Restricted`（`admin=0, bash=0`，原 `User` / `User[Guild]`）：按全部未隐藏群组（`all=1`）或指定群组（`guilds=[…]`）限定可见范围，可聊天、叫起共享 Agent（全部组时）与只读角色/命名池；不可改配置，无宿主机文件或终端权限（仍可使用自己名下的轻量 Bash 连接）。Link 通配行 `<对面节点>/*` 默认落在此档。
+  - `机主` / `Master`（仅本机）：最高权限，拥有完整成员能力，不能被其他成员移除、降级或修改，负责授予或修改本机与出站 Link 上的 `成员` 行（及删改含成员登录的 Bot 应用令牌）。
+  - `成员` / `Member`（`admin=1, bash=1, all=1`，原 `Admin`）：全量管理与机器权限，含宿主机文件与终端/shell/凭据/默认审批模式/工具审批、出站 Link 建改删、公网配置、服务器升级、Link 同步更新、Harness CLI 安装/卸载、永久存储清理、全部群组与共享 Agent，以及管理 `受限`、Bot、脚本与定时任务权限（不可授予、修改或移除其他 `成员` 或 `机主`；非机主发起或批准出站/回程 Link 时，对端确认方默认仅获 `受限`）。
+  - `受限` / `Restricted`（`admin=0, bash=0`，原 `User` / `User[Guild]`）：按全部群组（`all=1`）或指定群组（`guilds=[…]`）限定可见范围，可聊天、叫起共享 Agent（全部组时）与只读角色/命名池；不可改配置，无宿主机文件或终端权限（仍可使用自己名下的轻量 Bash 连接）。Link 通配行 `<对面节点>/*` 默认落在此档。
 
-> **群组与权限分离**：共享文件夹组（`groups` / `guilds`）仅决定频道与侧栏可见范围，不再提供 `files only` 磁盘访问，也不再限制 `Admin` 启动远端 Agent 的工作目录。设置页新增「群组可视」（`GET /v1/internal/guilds/visibility`）统一管理群组隐藏与各成员/自动化/Link 的可见组。
+> **群组与权限分离**：共享文件夹组（`groups` / `guilds`）仅决定频道与侧栏可见范围，不再提供 `files only` 磁盘访问，也不再限制 `Admin` 启动远端 Agent 的工作目录。设置页新增「群组可视」（`GET /v1/internal/guilds/visibility`）统一管理各成员/自动化/Link 的可见组。
 
 ## 数据
 
@@ -69,9 +69,8 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力。给出的 Agent
 - `PUT /v1/internal/machines/{m}/access/{who} {admin?, bash?, guilds?}` 修改权限，`DELETE …/{who}` 撤权。
 - `PUT /v1/internal/machines/{m}/master {who}` 指定 `host` 的 Master，或由 Computer、凭据的 Master 本人转让给本机另一个登录，名单清空（对 `link:*` 返回 400）。Computer 沿用原主人身份，原 `PUT internal/apps/{id}/users` 的共享操作改走机器名单。
 - `POST internal/invites` 用 `{bash | guilds, admin}` 指定权限。移除 `PUT …/logins/{login}/guest`。`GET internal/me` 的 `guest` 换成 `admin`、`bash`。
-- `GET /v1/internal/guilds/visibility` 返回群组隐藏状态与成员、Bot、脚本、定时任务及出站 Link 的可见范围（设置 › 群组可视）。
-- `PATCH /v1/internal/guilds/{id}` 支持 `masterOnly` 字段，仅本机 Master 可设置；隐藏后的群组对所有非 Master（含其他 `Admin`、`User`、出站 Link 与草稿）不可见。
-- `GET /v1/internal/actors[?node=<节点>]` 严格只读列出已批准的 Bot、频道脚本和定时唤醒（不含令牌与脚本源码，按 `MasterOnly` 过滤）；支持跨节点查看，不提供跨节点写操作。
+- `GET /v1/internal/guilds/visibility` 返回群组与成员、Bot、脚本、定时任务及出站 Link 的可见范围（设置 › 群组可视）。
+- `GET /v1/internal/actors[?node=<节点>]` 严格只读列出已批准的 Bot、频道脚本和定时唤醒（不含令牌与脚本源码）；支持跨节点查看，不提供跨节点写操作。
 - `DELETE /v1/internal/sessions/{id}/turn/permission` 由本人（含已绑定登录；Agent 与 Bot 返回 403）从当前运行回合撤销**自己的**权限，不停止回合；仅剩 0 个持有方时标记 `turnRevoked=true`，后续 `ir` 机器调用立即 403。
 
 ## 单向 Link
@@ -150,7 +149,7 @@ A 给 B 后，A 上对该 Link 有 `Admin` 的登录可以进入 B 上有 A 的 
    - `0.3.0-personal-computers`：删除所有无主或归属登录已失效的个人电脑，清空其余有主个人电脑在 `access` 表中的旧共享记录，保留原文件夹组、历史会话和用量记录。之后由 Master 重新按名单共享。
 4. 凭据（迁移 98、`0.3.0-secret-access`）：`secrets` 加 `master` 列。已有凭据的 `by` 是本机的登录时，它就是 Master；`by` 不是本机的登录（终端、Bot 等）时，Master 取本机 Master，本机没有 Master 则空；本机 Master 和本机有 `bash` 的登录逐个写进每个凭据的名单（使用），照旧可用。
 5. 未获主机角色的 Bot 只进点名允许它的频道。可以指定单个登录 `<节点>/<应用>/<登录>`，也可以指定该应用的全部登录 `<节点>/<应用>/*`。Bot 叫起的回合保留应用身份。本机和 Ir Web 的管理员可修改主机权限名单，并给已批准的应用登录分配主机角色。网页登录的邀请和签发也从本机或 Ir Web 发起。`Admin` 本人可以另行委托一个 Bot 登录使用指定机器，默认随任务结束，长期授权单独开启。见 `docs/satori.md`“Bot 的机器授权”。
-6. 权限合并与自动化名单（迁移 104、`0.3.0-actor-access`）：迁移 104 为 `workspaces` 新增 `master_only` 列，并将 `host` 与 `link:*` 上所有非通配行（`who NOT LIKE '%/*'`）的 `admin=1` 或 `bash=1` 统一升为 `admin=1, bash=1, all_groups=1`（通配行保持非 `Admin`）。`0.3.0-actor-access` 在升级时为已有频道脚本和定时唤醒写入 `host` 名单种子行，保证升级后照常运行；新增脚本/定时唤醒自动建行，改名/删除同步更新，触发唤醒 Agent 时携带其自身 `actorIdentity`（删除名单行即彻底撤权，不再回退到创建者）。
+6. 权限合并与自动化名单（迁移 104、`0.3.0-actor-access`）：迁移 104 为 `workspaces` 新增 `master_only` 列（迁移 105 去掉，kumo 2026-12-18：没有仅 Master 可见的群组），并将 `host` 与 `link:*` 上所有非通配行（`who NOT LIKE '%/*'`）的 `admin=1` 或 `bash=1` 统一升为 `admin=1, bash=1, all_groups=1`（通配行保持非 `Admin`）。`0.3.0-actor-access` 在升级时为已有频道脚本和定时唤醒写入 `host` 名单种子行，保证升级后照常运行；新增脚本/定时唤醒自动建行，改名/删除同步更新，触发唤醒 Agent 时携带其自身 `actorIdentity`（删除名单行即彻底撤权，不再回退到创建者）。
 
 ## 提交顺序
 

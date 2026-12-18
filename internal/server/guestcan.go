@@ -196,7 +196,7 @@ func (s *Server) nonGuestAtGuild(c caller, id string, guild func() (int64, bool)
 	}
 	if _, is := s.ch.Channel(id); is {
 		g, found := guild()
-		return found && s.linkSharesGuild(l, g)
+		return found && l.Shares(g)
 	}
 	return s.linkRecord(l, id) || linkPeer{s: s, l: l}.Drives(id)
 }
@@ -379,10 +379,7 @@ func (s *Server) guestChannel(c caller, req *api.NewSession) error {
 	// Another Iridium's: in a folder group its link shares.
 	given := func(g int64) bool {
 		if linked {
-			return s.linkSharesGuild(l, g) && s.linkRights(c).Allows(g)
-		}
-		if s.isMasterOnlyGuild(g) && !s.isMasterCaller(c) {
-			return false
+			return l.Shares(g) && s.linkRights(c).Allows(g)
 		}
 		return c.Web() && s.can(c.Identity, store.Host).Allows(g)
 	}

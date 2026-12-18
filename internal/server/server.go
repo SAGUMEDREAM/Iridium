@@ -1246,7 +1246,7 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 				}
 				return filter(key, v)
 			}
-			if !s.isMasterCaller(c) {
+			if !s.nonGuest(c) {
 				sub.Drafts = s.draftsFor(c)
 			}
 		}

@@ -9,7 +9,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
-	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -197,55 +196,6 @@ func (s *Server) copyPrincipal(c caller) string {
 // isMasterCaller reports whether c is the local machine entry or the host's Master login (#206).
 func (s *Server) isMasterCaller(c caller) bool {
 	return c.Host() || s.hostMaster(c.ID())
-}
-
-// isMasterOnlyGuild reports whether workspace id is hidden completely from everyone except Master.
-func (s *Server) isMasterOnlyGuild(id int64) bool {
-	if s == nil || s.st == nil || id <= 0 {
-		return false
-	}
-	w, err := s.st.Workspace(id)
-	return err == nil && w.MasterOnly
-}
-
-// linkSharesGuild reports whether link l shares guild g and g is not hidden by the host Master.
-func (s *Server) linkSharesGuild(l serverlink.Link, g int64) bool {
-	return l.Shares(g) && !s.isMasterOnlyGuild(g)
-}
-
-// nonMasterOnlyGuildIDs returns gs without any MasterOnly guild IDs.
-func (s *Server) nonMasterOnlyGuildIDs(gs []int64) []int64 {
-	if len(gs) == 0 {
-		return gs
-	}
-	var out []int64
-	for _, g := range gs {
-		if !s.isMasterOnlyGuild(g) {
-			out = append(out, g)
-		}
-	}
-	return out
-}
-
-// visibleGuildIDs strips MasterOnly guild IDs unless c is the host Master.
-func (s *Server) visibleGuildIDs(c caller, gs []int64) []int64 {
-	if s.isMasterCaller(c) {
-		return gs
-	}
-	return s.nonMasterOnlyGuildIDs(gs)
-}
-
-// checkVisibleGroups rejects any MasterOnly group ID when c is not the host Master.
-func (s *Server) checkVisibleGroups(c caller, gs []int64) error {
-	if s.isMasterCaller(c) {
-		return nil
-	}
-	for _, g := range gs {
-		if s.isMasterOnlyGuild(g) {
-			return &access.Denied{What: "sharing a hidden group on " + s.ownName(), Need: access.NeedRule, Rule: "only the Master of " + s.ownName() + " can share a Master-only group"}
-		}
-	}
-	return nil
 }
 
 // checkMachine enforces live machine authorization for caller c on machine ("" or "host" for this
