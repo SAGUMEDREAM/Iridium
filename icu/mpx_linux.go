@@ -24,7 +24,7 @@ const (
 
 	xiAddMaster    = 1
 	xiRemoveMaster = 2
-	xiFloating     = 1
+	xiFloating     = 2 // XI2.h: XIAttachToMaster=1, XIFloating=2
 
 	mpxMasterName = "ir-cu"
 )

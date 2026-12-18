@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"io"
+	"log"
 	"math/bits"
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/composite"
@@ -34,6 +37,8 @@ type xDesktop struct {
 	mpxTried           bool
 }
 
+var silenceXGBOnce sync.Once
+
 func NewNativeBackend() (Backend, error) {
 	if os.Getenv("DISPLAY") == "" {
 		if os.Getenv("WAYLAND_DISPLAY") != "" {
@@ -41,6 +46,9 @@ func NewNativeBackend() (Backend, error) {
 		}
 		return nil, errors.New("no X11 or Wayland display; run inside an X11/VNC or Wayland session")
 	}
+	silenceXGBOnce.Do(func() {
+		xgb.Logger = log.New(io.Discard, "", 0)
+	})
 	c, err := xgb.NewConn()
 	if err != nil {
 		return nil, fmt.Errorf("open X11 display: %w", err)

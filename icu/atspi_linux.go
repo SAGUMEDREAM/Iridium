@@ -5,6 +5,7 @@ package icu
 import (
 	"errors"
 	"math"
+	"os"
 	"strings"
 	"sync"
 
@@ -52,25 +53,27 @@ func wakeATSPISession(session *dbus.Conn) {
 }
 
 func openATSPI() (*atspiClient, error) {
-	session, err := dbus.SessionBusPrivate()
-	if err != nil {
-		return nil, err
-	}
-	if err := session.Auth(nil); err != nil {
-		_ = session.Close()
-		return nil, err
-	}
-	if err := session.Hello(); err != nil {
-		_ = session.Close()
-		return nil, err
-	}
-	defer session.Close()
+	addr := strings.TrimSpace(os.Getenv("AT_SPI_BUS_ADDRESS"))
+	if addr == "" {
+		session, err := dbus.SessionBusPrivate()
+		if err != nil {
+			return nil, err
+		}
+		if err := session.Auth(nil); err != nil {
+			_ = session.Close()
+			return nil, err
+		}
+		if err := session.Hello(); err != nil {
+			_ = session.Close()
+			return nil, err
+		}
+		defer session.Close()
 
-	wakeATSPISession(session)
+		wakeATSPISession(session)
 
-	var addr string
-	if err := session.Object(atspiBusName, atspiBusPath).Call("org.a11y.Bus.GetAddress", 0).Store(&addr); err != nil {
-		return nil, err
+		if err := session.Object(atspiBusName, atspiBusPath).Call("org.a11y.Bus.GetAddress", 0).Store(&addr); err != nil {
+			return nil, err
+		}
 	}
 	if addr == "" {
 		return nil, errors.New("empty AT-SPI2 bus address")

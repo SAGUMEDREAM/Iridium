@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -33,9 +34,9 @@ func showPointer(p FloatPoint, pressed bool) {
 		if err != nil {
 			return
 		}
-		args := []string{"cu", "_pointer"}
-		if base := filepath.Base(exe); base == "ir-cu" || base == "icu" {
-			args = args[1:]
+		args := []string{"_pointer"}
+		if base := strings.TrimSuffix(strings.ToLower(filepath.Base(exe)), ".exe"); base == "iridium" || base == "ir" {
+			args = append([]string{"cu"}, args...)
 		}
 		cmd := exec.Command(exe, args...)
 		in, err := cmd.StdinPipe()

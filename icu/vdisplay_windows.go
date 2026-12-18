@@ -120,7 +120,7 @@ func (b *winBackend) StartVirtualDisplay(sessionDir string, width, height int, h
 		args = append(args, "--no-pip")
 	}
 	base := strings.TrimSuffix(strings.ToLower(filepath.Base(exe)), ".exe")
-	if base != "ir-cu" && base != "icu" {
+	if base == "iridium" || base == "ir" {
 		args = append([]string{"cu"}, args...)
 	}
 	cmd := exec.Command(exe, args...)
