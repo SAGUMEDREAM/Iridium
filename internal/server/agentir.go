@@ -94,6 +94,7 @@ func (x linkIr) Serve(w http.ResponseWriter, r *http.Request, ir, id string) boo
 	turn := x.s.route.Now(id)
 	r2 := r.Clone(r.Context())
 	r2.Header = r.Header.Clone()
+	r2.Header.Del(serverlink.CallbackHeader)
 	if hops != "" {
 		r2.Header.Set(serverlink.HopsHeader, hops)
 	}

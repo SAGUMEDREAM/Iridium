@@ -1320,6 +1320,9 @@ func withHomeBin(path string) string {
 // ShellEnv is what a command line at Iridium's own computer starts from: as its agents.
 func (m *Manager) ShellEnv() []string { return m.agentEnv() }
 
+// GithubEnv adds git's credential helper and Iridium's gh shim to env (githubEnv).
+func (m *Manager) GithubEnv(env []string) []string { return m.githubEnv(env) }
+
 // githubEnv is env with GitHub as the turn's person (ghenv): git's helper, Iridium's gh, and
 // beside it ir, this binary: first on the agents' PATH, whatever the PATH it was started with
 // (an Iridium run as root in a container, its binary in a folder of its own: agents wrote

@@ -291,7 +291,7 @@ func callerGitHub(r *http.Request) bool {
 func (s *Server) farRoute(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 	c := callerOf(r)
 	if c.byAgent() && c.session != "" && callerGitHub(r) {
-		if s.calledIr(c.session) != "" {
+		if s.calledIr(c.session) != "" || (c.linkCommand != nil && c.linkCommand.Callback != "") {
 			if !s.toCaller(w, r) {
 				placeError(w, errOffline)
 			}

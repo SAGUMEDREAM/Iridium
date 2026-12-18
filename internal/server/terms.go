@@ -936,6 +936,7 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 			in.Turn, in.Via = s.route.Now(sid), c.via
 		}
 		if sid != "" {
+			env = s.m.GithubEnv(env)
 			env = agent.SetEnv(env, "IRIDIUM_TURN", sid+"/"+in.Turn)
 			env = agent.SetEnv(env, "IRIDIUM_SESSION", sid)
 			env = agent.SetEnv(env, "IRIDIUM_SOCKET", s.cfg.SocketPath())
