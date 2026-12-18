@@ -349,7 +349,7 @@ func (u *ui) openConsolePages() []*pane {
 	defer u.mu.Unlock()
 	var out []*pane
 	for _, m := range u.mains {
-		if m.shown == "" && m.view == "console" && m.home != nil {
+		if m.shown == "" && (m.view == "console" || m.view == "prefs") && m.home != nil {
 			out = append(out, m.home)
 		}
 	}

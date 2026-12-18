@@ -31,6 +31,7 @@ var enWords = map[string]string{
 	"APP 设置":     "App Settings",
 	"APP 设置…":    "App Settings…",
 	"本机控制台":      "Console",
+	"本机控制台…":     "Console…",
 	"选择开放给远端的文件夹": "Choose folder to share",
 	"打开窗口":       "Open",
 	"本机服务":       "Local server",

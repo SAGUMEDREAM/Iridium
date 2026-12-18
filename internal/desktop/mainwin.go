@@ -454,17 +454,29 @@ func (u *ui) showPane(m *mainWin, address string, p *pane) {
 
 // openConsole opens the local console (#console) in the window used last.
 func (u *ui) openConsole() {
+	u.openConsoleServer("")
+}
+
+// openConsoleServer opens #console in the window used last and optionally focuses targetServer's detail sheet.
+func (u *ui) openConsoleServer(targetServer string) {
 	if m := u.mainWindow(); m != nil {
-		u.openConsoleIn(m)
+		u.showHomeWith(m, "console", targetServer)
+	}
+}
+
+// openPrefs opens the local app preferences (#prefs) in the window used last.
+func (u *ui) openPrefs() {
+	if m := u.mainWindow(); m != nil {
+		u.showHomeWith(m, "prefs", "")
 	}
 }
 
 // openConsoleIn shows #console in m with first-frame ConsoleState pre-injected.
 func (u *ui) openConsoleIn(m *mainWin) {
-	u.showHomeIn(m, "console")
+	u.showHomeWith(m, "console", "")
 }
 
-// showHome shows the app's own page in the window used last, at part view (who, add, console).
+// showHome shows the app's own page in the window used last, at part view (who, add, console, prefs).
 func (u *ui) showHome(view string) {
 	if m := u.mainWindow(); m != nil {
 		u.showHomeIn(m, view)
@@ -473,6 +485,10 @@ func (u *ui) showHome(view string) {
 
 // showHomeIn is showHome in m.
 func (u *ui) showHomeIn(m *mainWin, view string) {
+	u.showHomeWith(m, view, "")
+}
+
+func (u *ui) showHomeWith(m *mainWin, view, focusServer string) {
 	u.mu.Lock()
 	m.seq++ // a switch still waiting is overtaken
 	prev := m.shown
@@ -485,8 +501,12 @@ func (u *ui) showHomeIn(m *mainWin, view string) {
 	go u.keepWindows()
 	c, _ := loadConfig()
 	msg := map[string]any{"view": view, "theme": c.Theme, "lang": c.Lang}
-	if view == "console" {
+	isConsole := view == "console" || view == "prefs"
+	if isConsole {
 		msg["console"] = u.consoleState(c)
+		if focusServer != "" {
+			msg["focusServer"] = focusServer
+		}
 	}
 	reply(m.home.page(), msg)
 	m.win.SetTitle("Iridium")
@@ -495,7 +515,7 @@ func (u *ui) showHomeIn(m *mainWin, view string) {
 	m.win.Show()
 	m.win.Focus()
 	m.home.view.Load().Focus()
-	if view != "console" {
+	if !isConsole {
 		reply(m.home.page(), u.pageState(c))
 	}
 }

@@ -812,36 +812,38 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 	case "reminders":
 		go u.reminders(p, arg)
 	case "computer":
-		var n struct{ URL, Name string }
-		if json.Unmarshal([]byte(arg), &n) != nil || n.URL == "" {
-			return
-		}
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			err := RenameAt(ctx, n.URL, n.Name)
-			u.mu.Lock()
-			if u.nameNote == nil {
-				u.nameNote = map[string]string{}
-			}
-			switch {
-			case errors.Is(err, join.ErrNameTaken):
-				u.nameNote[n.URL] = "已被占用"
-			case errors.Is(err, join.ErrBadName):
-				u.nameNote[n.URL] = "不能用"
-			case err != nil:
-				u.nameNote[n.URL] = "未改：" + err.Error()
-			default:
-				delete(u.nameNote, n.URL)
-			}
-			u.mu.Unlock()
-			c, _ := loadConfig()
-			u.tellAppState(c)
-		}()
+		go u.renameComputer(arg)
 	}
 }
 
-// local answers the app's own pages (web/src/appwin: who, add, ask, hub, notice, detail).
+func (u *ui) renameComputer(arg string) {
+	var n struct{ URL, Name string }
+	if json.Unmarshal([]byte(arg), &n) != nil || n.URL == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	err := RenameAt(ctx, n.URL, n.Name)
+	u.mu.Lock()
+	if u.nameNote == nil {
+		u.nameNote = map[string]string{}
+	}
+	switch {
+	case errors.Is(err, join.ErrNameTaken):
+		u.nameNote[n.URL] = "已被占用"
+	case errors.Is(err, join.ErrBadName):
+		u.nameNote[n.URL] = "不能用"
+	case err != nil:
+		u.nameNote[n.URL] = "未改：" + err.Error()
+	default:
+		delete(u.nameNote, n.URL)
+	}
+	u.mu.Unlock()
+	c, _ := loadConfig()
+	u.tellAppState(c)
+}
+
+// local answers the app's own pages (web/src/appwin: who, add, console, prefs, ask, hub, notice, detail).
 func (u *ui) local(p *mygo.Page, verb, arg string) {
 	state := u.pageState
 	switch verb {
@@ -859,7 +861,21 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 	case "detail":
 		u.detailAction(p, arg)
 	case "console":
-		u.consoleAction(p, arg)
+		if arg == "" {
+			if m := u.mainOf(p.Window()); m != nil {
+				go u.showHomeIn(m, "console")
+			} else {
+				go u.showHome("console")
+			}
+		} else {
+			u.consoleAction(p, arg)
+		}
+	case "prefs":
+		if m := u.mainOf(p.Window()); m != nil {
+			go u.showHomeIn(m, "prefs")
+		} else {
+			go u.showHome("prefs")
+		}
 	case "add":
 		if m := u.mainOf(p.Window()); m != nil {
 			go u.showHomeIn(m, "add")
@@ -868,25 +884,111 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 		}
 	case "theme":
 		if arg == "dark" || arg == "light" || arg == "auto" {
-			if _, err := updateConfig(func(c *Config) { c.Theme = arg }); err == nil {
+			if c, err := updateConfig(func(c *Config) { c.Theme = arg }); err == nil {
 				mygo.Theme.SetSource(themeSource(arg))
 				u.railRefresh()
 				go u.tellTheme(p, arg)
 				go u.paintPaper()
+				u.pushConsole(p, c)
+			}
+		}
+	case "preview":
+		u.previewLook(arg)
+	case "fun", "lang", "tint", "railtint", "frame":
+		u.setLook(p, verb, arg)
+		c, _ := loadConfig()
+		u.pushConsole(p, c)
+	case "zoom":
+		step := 0
+		if arg == "in" {
+			step = 1
+		} else if arg == "out" {
+			step = -1
+		}
+		u.zoomAll(step, func() {
+			c, _ := loadConfig()
+			u.tellAppState(c)
+			u.pushConsole(p, c)
+		})
+	case "railat":
+		if arg == "left" || arg == "top" {
+			if c, err := updateConfig(func(c *Config) { c.RailAt = arg }); err == nil {
+				u.veilPages()
+				u.railRefresh()
+				u.tellAppState(c)
+				u.pushConsole(p, c)
+			}
+		}
+	case "railtilt":
+		if arg == "left" || arg == "straight" || arg == "right" {
+			if c, err := updateConfig(func(c *Config) { c.RailTilt = arg }); err == nil {
+				u.railRefresh()
+				u.tellAppState(c)
+				u.pushConsole(p, c)
 			}
 		}
 	case "hidelocal":
-		// AddField's "添加此电脑" key brings this computer back into the rail.
+		// AddField's "添加此电脑" key and #prefs bring this computer back into or hide it from the rail.
 		u.hideLocal(arg == "on")
 		c, _ := loadConfig()
 		reply(p, state(c))
+		u.pushConsole(p, c)
+	case "dnd":
+		go func() {
+			u.setDND(arg == "on")
+			c, _ := loadConfig()
+			u.tellAppState(c)
+			u.pushConsole(p, c)
+		}()
+	case "accessibility":
+		showAccessibility()
+	case "hidedock":
+		if c, err := updateConfig(func(c *Config) { c.HideDock = arg == "on" }); err == nil {
+			go u.syncDock()
+			u.tellAppState(c)
+			u.pushConsole(p, c)
+		}
+	case "menubar":
+		if runtime.GOOS == "darwin" {
+			u.setMenuBar(arg)
+			c, _ := loadConfig()
+			u.pushConsole(p, c)
+		}
+	case "shortcuts":
+		go u.setShortcut(p, arg)
+	case "reminders":
+		go u.reminders(p, arg)
+	case "computer":
+		go u.renameComputer(arg)
+	case "set":
+		go u.set(p, "", arg)
+	case "pickroot":
+		c, _ := loadConfig()
+		if arg != "" && c.server(arg) != nil {
+			go u.pickRoot(p, arg, "")
+		}
+	case "restart":
+		if v := u.upd.view(); v.Phase == "" || v.Phase == "failed" {
+			u.upd.relaunch()
+		}
+	case "beta":
+		if version.Tagged() && (arg == "on" || arg == "off") {
+			on := arg == "on"
+			if c, err := updateConfig(func(c *Config) { c.Beta = &on }); err == nil {
+				u.tellAppState(c)
+				u.pushConsole(p, c)
+				go u.upd.check(true)
+			}
+		}
 	case "title":
 		var t struct{ URL, Title string }
 		if json.Unmarshal([]byte(arg), &t) == nil && t.URL != "" {
 			u.retitle(t.URL, t.Title)
+			go u.tellTitle(t.URL)
 		}
 		c, _ := loadConfig()
 		reply(p, state(c))
+		u.pushConsole(p, c)
 	case "win":
 		u.winKey(p, arg)
 	case "clipboard":
@@ -905,13 +1007,27 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 				reply(p, state(c))
 				u.railRefresh()
 				u.hubRefresh()
+				u.pushAllConsoles(c)
 			}
 		}()
 	case "update":
-		if arg == "restart" {
+		switch arg {
+		case "restart":
 			u.upd.restart()
-		} else {
-			go u.checkUpdate(p, func() map[string]any { c, _ := loadConfig(); return state(c) })
+		case "refresh":
+			go u.upd.check(false)
+		default:
+			go func() {
+				u.upd.check(true)
+				c, _ := loadConfig()
+				h := state(c)
+				if h["update"] == "" && h["updatePct"] == nil && h["updating"] == nil && h["updateError"] == nil {
+					h["notice"] = "已是最新"
+					u.setConsoleUpdateNotice("已是最新", 6*time.Second)
+				}
+				reply(p, h)
+				u.pushConsole(p, c)
+			}()
 		}
 	case "open":
 		go u.switchTo(arg)
@@ -929,6 +1045,7 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 			u.gone(arg)
 			u.redraw()
 			reply(p, state(c))
+			u.pushConsole(p, c)
 		}
 	case "enter-local":
 		// First-launch browser-shell entry: start and open this computer's own Iridium;
@@ -1157,7 +1274,7 @@ func (u *ui) hello(c Config, server string) map[string]any {
 	return out
 }
 
-// tellAppState pushes the latest desktop App Settings state to every open server web page.
+// tellAppState pushes the latest desktop state to open server pages and local #console/#prefs views.
 func (u *ui) tellAppState(c Config) {
 	u.mu.Lock()
 	type target struct {
@@ -1176,6 +1293,7 @@ func (u *ui) tellAppState(c Config) {
 	for _, t := range targets {
 		reply(t.p, u.hello(c, t.server))
 	}
+	u.pushAllConsoles(c)
 }
 
 // settingsTargetServer picks the best server pane to host the popped-up web Settings surface.
@@ -1226,20 +1344,9 @@ func (u *ui) settingsTargetServer(c Config, preferred string) string {
 	return ""
 }
 
-// openAppSettings pops up the web Settings page on the active server and navigates straight to
-// the injected App Settings page (optionally drilling into targetServer's detail page).
+// openAppSettings opens the local desktop console (#console), optionally focusing targetServer's detail sheet.
 func (u *ui) openAppSettings(targetServer string) {
-	c, _ := loadConfig()
-	host := u.settingsTargetServer(c, targetServer)
-	if host == "" {
-		if len(c.Servers) == 0 {
-			u.showHome("who")
-		} else {
-			u.showHome("add")
-		}
-		return
-	}
-	u.openServerSettings(host, "app", targetServer)
+	u.openConsoleServer(targetServer)
 }
 
 // openServerSettings brings address forward and tells its web page to open Settings at tab
@@ -1341,7 +1448,11 @@ func (u *ui) set(p *mygo.Page, server, arg string) {
 		ok := u.confirm(ctx, strings.Join(wider, "\n"))
 		cancel()
 		if !ok {
-			reply(p, u.hello(c, page))
+			if page == "" {
+				u.pushConsole(p, c)
+			} else {
+				reply(p, u.hello(c, page))
+			}
 			return
 		}
 	}
@@ -1372,6 +1483,9 @@ func (u *ui) set(p *mygo.Page, server, arg string) {
 	u.joins.Sync(c)
 	u.redraw()
 	u.tellAppState(c)
+	if page == "" {
+		u.pushConsole(p, c)
+	}
 }
 
 // pickRoot: a folder for server, chosen by the person here in this computer's own picker (the
@@ -1391,6 +1505,9 @@ func (u *ui) pickRoot(p *mygo.Page, server, page string) {
 	}
 	u.joins.Sync(c)
 	u.tellAppState(c)
+	if page == "" {
+		u.pushConsole(p, c)
+	}
 }
 
 // add checks that address is an Iridium, then (asked by a page, with this computer's dialog)
@@ -1577,7 +1694,7 @@ func (u *ui) drawMenu(c Config) {
 	m = append(m,
 		&item{Label: say("打开 Iridium"), Click: click(func() { go u.show() })},
 		&item{Label: say("收件箱与收藏…"), Click: click(func() { go u.openHub("") })},
-		&item{Label: say("APP 设置…"), Click: click(func() { go u.openAppSettings("") })},
+		&item{Label: say("本机控制台…"), Click: click(func() { go u.openAppSettings("") })},
 	)
 	switch v := u.upd.view(); v.Phase {
 	case "ready":

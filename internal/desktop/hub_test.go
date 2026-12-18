@@ -109,9 +109,91 @@ func TestHubStateAndMenuShortcuts(t *testing.T) {
 
 	menu := u.menuBar()
 	if findMenuItem(menu.Items(), "CmdOrCtrl+,") == nil {
-		t.Fatal("missing CmdOrCtrl+, menu entry for App Settings")
+		t.Fatal("missing CmdOrCtrl+, menu entry for Console")
 	}
 	if findMenuItem(menu.Items(), "CmdOrCtrl+Shift+I") == nil {
 		t.Fatal("missing CmdOrCtrl+Shift+I menu entry for standalone Hub")
+	}
+}
+
+func TestConsoleStatePrefsAndPeers(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", home)
+	t.Setenv("HOME", home)
+	t.Setenv("LOCALAPPDATA", home)
+	t.Setenv("IR_APP_CONFIG", filepath.Join(home, "app.json"))
+
+	c := Config{
+		Theme:           "dark",
+		Fun:             true,
+		Lang:            "zh",
+		Tint:            "blue",
+		RailTint:        "ink",
+		FaceRim:         "purple",
+		Zoom:            1.1,
+		RailAt:          "top",
+		RailTilt:        "left",
+		HideLocal:       true,
+		DoNotDisturb:    true,
+		HideDock:        true,
+		HideMenuBarIcon: false,
+		MenuBarBadge:    "dot",
+		Shortcuts:       Shortcuts{Global: "Ctrl+Space", Digits: "alt"},
+		Servers: []Server{
+			{URL: "http://127.0.0.1:7810", Local: true},
+			{
+				URL:              "https://beta.example",
+				Title:            "Beta",
+				LoggedIn:         true,
+				Name:             "kumo",
+				Avatar:           "data:image/png;base64,AAA=",
+				Computer:         "devbox",
+				AlwaysAllow:      true,
+				NoShell:          true,
+				CU:               true,
+				Link:             false,
+				Roots:            []string{"/work/repo"},
+				ApprovalReminder: "badge",
+				MentionReminder:  "silent",
+			},
+		},
+	}
+	u := &ui{
+		nameNote: map[string]string{"https://beta.example": "已被占用"},
+	}
+	u.setConsoleUpdateNotice("已是最新", 10_000_000_000)
+
+	st := u.consoleState(c)
+	if st.Prefs == nil {
+		t.Fatal("expected ConsoleState.Prefs to be populated")
+	}
+	p := st.Prefs
+	if p.Theme != "dark" || !p.Fun || p.Lang != "zh" || p.Tint != "blue" || p.RailTint != "ink" || p.FaceRim != "purple" {
+		t.Fatalf("unexpected visual prefs: %+v", p)
+	}
+	if p.Zoom != 1.1 || p.RailAt != "top" || p.RailTilt != "left" || p.ShowLocalInRail != false {
+		t.Fatalf("unexpected layout prefs: %+v", p)
+	}
+	if !p.DND || !p.HideDock || !p.MenuBarIcon || p.MenuBarBadge != "dot" {
+		t.Fatalf("unexpected tray/dnd prefs: %+v", p)
+	}
+	if p.Shortcuts.Global != "Ctrl+Space" || p.Shortcuts.Digits != "alt" || p.Shortcuts.Next != "Ctrl+Tab" {
+		t.Fatalf("unexpected shortcuts: %+v", p.Shortcuts)
+	}
+	if !p.Update.CanRestart || p.Update.Notice != "已是最新" {
+		t.Fatalf("unexpected update state: %+v", p.Update)
+	}
+	if len(st.Peers) != 1 {
+		t.Fatalf("peers len = %d", len(st.Peers))
+	}
+	peer := st.Peers[0]
+	if peer.Title != "Beta" || !peer.LoggedIn || peer.UserName != "kumo" || peer.Computer != "devbox" || peer.NameNote != "已被占用" {
+		t.Fatalf("unexpected peer identity fields: %+v", peer)
+	}
+	if !peer.AlwaysAllow || peer.Exec || len(peer.Roots) != 1 || peer.Roots[0] != "/work/repo" {
+		t.Fatalf("unexpected peer grant fields: %+v", peer)
+	}
+	if peer.ApprovalReminder != "badge" || peer.MentionReminder != "silent" {
+		t.Fatalf("unexpected peer reminder fields: %+v", peer)
 	}
 }

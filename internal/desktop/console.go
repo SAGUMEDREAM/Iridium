@@ -1,12 +1,15 @@
 package desktop
 
 import (
+	"cmp"
 	"encoding/json"
+	"maps"
 	"net/url"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/kumoSleeping/iridium/internal/computer/join"
@@ -87,19 +90,66 @@ type ConsoleAgent struct {
 	Ready bool   `json:"ready"`
 }
 
-type ConsolePeer struct {
-	URL    string `json:"url"`
-	Name   string `json:"name"`
-	Host   string `json:"host,omitempty"`
-	Face   string `json:"face,omitempty"`
-	RTT    int    `json:"rtt,omitempty"`
-	Online bool   `json:"online,omitempty"`
-	Shell  bool   `json:"shell"`
-	ICU    bool   `json:"icu"`
-	Agent  bool   `json:"agent"`
+type ConsoleShortcuts struct {
+	Global   string `json:"global,omitempty"`
+	Previous string `json:"previous"`
+	Next     string `json:"next"`
+	Digits   string `json:"digits"`
 }
 
-// ConsoleState is the payload pushed to mygo://localhost/#console.
+type ConsoleUpdate struct {
+	Available  string `json:"available,omitempty"`
+	Updating   bool   `json:"updating,omitempty"`
+	Pct        *int   `json:"pct,omitempty"`
+	Error      string `json:"error,omitempty"`
+	Notice     string `json:"notice,omitempty"`
+	CanRestart bool   `json:"canRestart,omitempty"`
+	Beta       *bool  `json:"beta,omitempty"`
+}
+
+type ConsolePrefs struct {
+	Theme           string           `json:"theme"`
+	Fun             bool             `json:"fun"`
+	Lang            string           `json:"lang"`
+	Tint            string           `json:"tint"`
+	RailTint        string           `json:"railTint"`
+	FaceRim         string           `json:"faceRim"`
+	Zoom            float64          `json:"zoom"`
+	RailAt          string           `json:"railAt"`
+	RailTilt        string           `json:"railTilt"`
+	ShowLocalInRail bool             `json:"showLocalInRail"`
+	DND             bool             `json:"dnd"`
+	HideDock        bool             `json:"hideDock"`
+	MenuBarIcon     bool             `json:"menuBarIcon"`
+	MenuBarBadge    string           `json:"menuBarBadge"`
+	Shortcuts       ConsoleShortcuts `json:"shortcuts"`
+	Update          ConsoleUpdate    `json:"update"`
+}
+
+type ConsolePeer struct {
+	URL              string   `json:"url"`
+	Name             string   `json:"name"`
+	Title            string   `json:"title,omitempty"`
+	Host             string   `json:"host,omitempty"`
+	Face             string   `json:"face,omitempty"`
+	RTT              int      `json:"rtt,omitempty"`
+	Online           bool     `json:"online,omitempty"`
+	LoggedIn         bool     `json:"loggedIn,omitempty"`
+	UserName         string   `json:"userName,omitempty"`
+	UserAvatar       string   `json:"userAvatar,omitempty"`
+	Computer         string   `json:"computer,omitempty"`
+	NameNote         string   `json:"nameNote,omitempty"`
+	AlwaysAllow      bool     `json:"alwaysAllow,omitempty"`
+	Roots            []string `json:"roots"`
+	ApprovalReminder string   `json:"approvalReminder,omitempty"`
+	MentionReminder  string   `json:"mentionReminder,omitempty"`
+	Shell            bool     `json:"shell"`
+	Exec             bool     `json:"exec"`
+	ICU              bool     `json:"icu"`
+	Agent            bool     `json:"agent"`
+}
+
+// ConsoleState is the payload pushed to mygo://localhost (#console and #prefs).
 type ConsoleState struct {
 	Host    string               `json:"host"`
 	Version string               `json:"version"`
@@ -110,15 +160,18 @@ type ConsoleState struct {
 	Agents  []ConsoleAgent       `json:"agents"`
 	Peers   []ConsolePeer        `json:"peers"`
 	Proc    *ConsoleProcSnapshot `json:"proc,omitempty"`
+	Prefs   *ConsolePrefs        `json:"prefs,omitempty"`
 }
 
 // consoleMem holds transient console UI state and the procmon telemetry provider.
 // Module and per-peer toggles are persisted directly in app.json (Config) so the runtime
 // service and future starts follow them identically.
 type consoleMem struct {
-	mu       sync.Mutex
-	publicOn bool
-	procFn   func() *ConsoleProcSnapshot
+	mu          sync.Mutex
+	publicOn    bool
+	noticeText  string
+	noticeUntil time.Time
+	procFn      func() *ConsoleProcSnapshot
 }
 
 func defaultConsoleAgents() []ConsoleAgent {
@@ -163,12 +216,20 @@ func deriveShellSummary(c Config) (execOn, allRoots bool, roots []string) {
 	return execOn, allRoots, roots
 }
 
-// consoleState builds the current ConsoleState for #console (pre-injected on open and pushed on updates).
+// consoleState builds the current ConsoleState for #console and #prefs (pre-injected on open and pushed on updates).
 func (u *ui) consoleState(c Config) ConsoleState {
 	u.console.mu.Lock()
 	publicOn := u.console.publicOn
 	procFn := u.console.procFn
+	notice := ""
+	if time.Now().Before(u.console.noticeUntil) {
+		notice = u.console.noticeText
+	}
 	u.console.mu.Unlock()
+
+	u.mu.Lock()
+	notes := maps.Clone(u.nameNote)
+	u.mu.Unlock()
 
 	rec, running := RuntimeRecord()
 	execOn, allRoots, roots := deriveShellSummary(c)
@@ -208,16 +269,33 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		}
 		link := rec.Links[s.URL]
 		online := link.Up || strings.HasPrefix(rec.Joins[s.URL], "已连接") || strings.HasPrefix(rec.Joins[s.URL], "可访问")
+		peerRoots := s.Roots
+		if peerRoots == nil {
+			peerRoots = []string{}
+		} else {
+			peerRoots = slices.Clone(peerRoots)
+		}
 		peers = append(peers, ConsolePeer{
-			URL:    s.URL,
-			Name:   s.label(),
-			Host:   hostOf(s.URL),
-			Face:   s.Face,
-			RTT:    int(link.RTT),
-			Online: online,
-			Shell:  !s.Off && !c.ShellModOff,
-			ICU:    c.icuEnabled() && s.CU,
-			Agent:  c.AgentOn && s.Link,
+			URL:              s.URL,
+			Name:             s.label(),
+			Title:            s.Title,
+			Host:             hostOf(s.URL),
+			Face:             s.Face,
+			RTT:              int(link.RTT),
+			Online:           online,
+			LoggedIn:         s.LoggedIn,
+			UserName:         s.Name,
+			UserAvatar:       s.Avatar,
+			Computer:         s.computerName(),
+			NameNote:         notes[s.URL],
+			AlwaysAllow:      s.AlwaysAllow,
+			Roots:            peerRoots,
+			ApprovalReminder: cmp.Or(s.ApprovalReminder, "popup"),
+			MentionReminder:  cmp.Or(s.MentionReminder, "notification"),
+			Shell:            !s.Off && !c.ShellModOff,
+			Exec:             !s.NoShell,
+			ICU:              c.icuEnabled() && s.CU,
+			Agent:            c.AgentOn && s.Link,
 		})
 	}
 
@@ -226,25 +304,101 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		proc = procFn()
 	}
 
+	theme := c.Theme
+	if theme != "dark" && theme != "light" {
+		theme = "auto"
+	}
+	sc := c.Shortcuts.effective()
+	upd := ConsoleUpdate{CanRestart: true}
+	if version.Tagged() {
+		beta := c.betaOn()
+		upd.Beta = &beta
+	}
+	if u.upd != nil {
+		v := u.upd.view()
+		switch v.Phase {
+		case "ready":
+			upd.Available = version.Short(v.Version)
+		case "downloading":
+			pct := v.Pct
+			upd.Pct = &pct
+		case "applying":
+			upd.Updating = true
+			if v.Pct >= 0 {
+				pct := v.Pct
+				upd.Pct = &pct
+			}
+		case "failed":
+			upd.Error = v.Error
+		default:
+			upd.Notice = notice
+		}
+	} else if notice != "" {
+		upd.Notice = notice
+	}
+
+	prefs := &ConsolePrefs{
+		Theme:           theme,
+		Fun:             c.Fun,
+		Lang:            c.Lang,
+		Tint:            c.Tint,
+		RailTint:        c.railTint(),
+		FaceRim:         c.FaceRim,
+		Zoom:            zoomOf(c),
+		RailAt:          c.railAt(),
+		RailTilt:        c.railTilt(),
+		ShowLocalInRail: !c.HideLocal,
+		DND:             c.DoNotDisturb,
+		HideDock:        c.HideDock,
+		MenuBarIcon:     !c.HideMenuBarIcon,
+		MenuBarBadge:    cmp.Or(c.MenuBarBadge, "number"),
+		Shortcuts: ConsoleShortcuts{
+			Global:   sc.Global,
+			Previous: sc.Previous,
+			Next:     sc.Next,
+			Digits:   sc.Digits,
+		},
+		Update: upd,
+	}
+
 	return ConsoleState{
 		Host:    join.MachineName(),
 		Version: version.Short(version.Version),
 		OS:      runtime.GOOS,
-		Theme:   c.Theme,
+		Theme:   theme,
 		Lang:    c.Lang,
 		Mod:     mod,
 		Agents:  defaultConsoleAgents(),
 		Peers:   peers,
 		Proc:    proc,
+		Prefs:   prefs,
 	}
 }
 
 func (u *ui) pushConsole(p *mygo.Page, c Config) {
+	if p == nil {
+		return
+	}
 	reply(p, map[string]any{
 		"console": u.consoleState(c),
 		"theme":   c.Theme,
 		"lang":    c.Lang,
 	})
+}
+
+func (u *ui) pushAllConsoles(c Config) {
+	for _, hp := range u.openConsolePages() {
+		if p := hp.page(); p != nil {
+			u.pushConsole(p, c)
+		}
+	}
+}
+
+func (u *ui) setConsoleUpdateNotice(text string, d time.Duration) {
+	u.console.mu.Lock()
+	u.console.noticeText = text
+	u.console.noticeUntil = time.Now().Add(d)
+	u.console.mu.Unlock()
 }
 
 // consoleAction handles ir:console:* messages from mygo://localhost/#console.

@@ -803,7 +803,7 @@ func (m *mainWin) railView(c *mui.Context, u *ui, r *railState, lit bool) {
 		m.railKey(c.Key("add"), u, r, iconPlus, say("添加服务器"), "add")
 		mui.Spacer(c).Grow(1)
 		m.railHubKey(c.Key("hub"), u, r)
-		onConsole := r.shown == "" && r.view == "console"
+		onConsole := r.shown == "" && (r.view == "console" || r.view == "prefs")
 		m.railActionKey(c.Key("console"), r, iconSettings, say("本机控制台"), onConsole, func() {
 			go u.openConsoleIn(m)
 		})
@@ -971,7 +971,7 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 	url := it.url
 	// Drawn in the window as the pages' menus (otae-c, 2026-12-03: the system's on Windows).
 	slot.PopoverMenu(func(menu *mui.Menu) {
-		if menu.Item(say("授权操作")).Disabled(it.local || !it.loggedIn).Chosen() {
+		if menu.Item(say("授权操作")).Disabled(it.local).Chosen() {
 			go u.openAppSettings(url)
 		}
 		if menu.Item(say("改名")).Chosen() {
