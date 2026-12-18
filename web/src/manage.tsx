@@ -46,7 +46,7 @@ import type { Agent, AgentQuota, App, Computer, ExecAgent, Joined, Login, Machin
 import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
-import { AgentOfferRows, useAgentAbout, useOffers } from "./offers";
+import { useAgentAbout, useOffers } from "./offers";
 import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credentials";
 import { adminBash, canUseAll, isComputer, isMaster, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useMe, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
@@ -79,11 +79,11 @@ import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
 import { useConfirms, useList } from "./store";
 import { errText, nameError, toast } from "./toast";
-import { agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, useSure } from "./ui";
+import { AGENTS, agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, useSure } from "./ui";
 import { useQuery } from "./api/query";
 import { AccessFields, AccessPopover, BindPicker, type BindTo, canEditAccess, grantOfTier, LinkGroupPicker, LinkGroupStrip, LoginAccess, tierLabel, useShownGroups } from "./guest";
 import { actorsQ, PeerActors } from "./actors";
-import { ActorMembers, LinkMembers, LocalMembers } from "./members";
+import { ActorMembers, FoldCard, KindChip, LinkMembers, LocalMembers, rowOf, Summary } from "./members";
 import { ComputerFace } from "./machines";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
@@ -775,7 +775,7 @@ export function SettingsWindow({
     ) : memberScope === "local" ? (
       <LocalMembersPage logins={logins} invites={invites} invite={!!me?.public} links={links} apps={allApps} appLogins={appLogins} />
     ) : memberScope === "bot" ? (
-      <AppsList apps={apps} appLogins={appLogins} />
+      <AppsList apps={apps} />
     ) : memberScope ? (
       <LinkMembersPage key={memberScope.id} l={memberScope} peer={peerOf(memberScope, allApps)} peerLogins={memberScope.app ? appLogins(memberScope.app) : []} />
     ) : cur === NEW_APP ? (
@@ -1719,7 +1719,7 @@ function SecretDetail({ s }: { s: SecretInfo }) {
 }
 
 /** Bot 和脚本 (child page under 成员与 Bot, kumo #769 & #774). */
-function AppsList({ apps, appLogins }: { apps: App[]; appLogins: (id: string) => Login[] }) {
+function AppsList({ apps }: { apps: App[] }) {
   const me = useMe().data;
   const manages = managesApps(me);
   const warm = adminBash(me) ? () => botWorkAhead(me!.id) : undefined;
@@ -1727,17 +1727,22 @@ function AppsList({ apps, appLogins }: { apps: App[]; appLogins: (id: string) =>
   const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
-      <Head name={t("settings.botAndScripts")} />
-      <Block>
-        {apps.map((a) => {
-          const n = appLogins(a.id).length;
-          return <ItemRow key={a.id} extra={warm ? ahead(warm) : undefined} id={`p:${a.id}`} face={<Avatar src={a.avatar} name={a.name} size={FACE} />} name={<span className="truncate">{a.name}</span>} line={n > 1 ? t("apps.loginCount", { n }) : <Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />} end={<ChevronRight size={15} className="shrink-0 text-ink-4" />} onClick={() => nav.open(`p:${a.id}`)} />;
-        })}
-        {manages && <AddItemRow id="app-new" label={t("manage.new")} onClick={() => nav.open(NEW_APP)} />}
+      <Head
+        name={t("settings.botAndScripts")}
+        keys={
+          manages && (
+            <IconKey label={t("manage.new")} onClick={() => nav.open(NEW_APP)} className="size-8">
+              <Plus size={16} />
+            </IconKey>
+          )
+        }
+      />
+      <Block title="Bot" note={apps.length}>
+        <ActorMembers part="bots" apps={apps} openApp={(id) => nav.open(`p:${id}`)} />
       </Block>
       {manages && (
-        <Block title={t("actors.title")}>
-          <ActorMembers />
+        <Block title={t("actors.scriptsAndCrons")}>
+          <ActorMembers part="scripts" apps={apps} openApp={(id) => nav.open(`p:${id}`)} />
         </Block>
       )}
     </div>
@@ -1798,10 +1803,8 @@ function LocalMembersPage({
         figures={<span>{logins.length}</span>}
         keys={<ConceptHint title={t("concept.accessAsk")} body={t("concept.accessDesc")} onOpenGuide={() => nav.guide?.("access")} />}
       />
-      {boundPeers.map(({ peer, url }) => (
-        <MyAccount key={peer.id} peer={peer.id} peerName={peer.name} people={appLogins(peer.id)} {...(url ? { url } : {})} />
-      ))}
-      <Block title={<NodeTitle face={<ServerFace size={16} />} name={t("role.local")} />} note={logins.length}>
+      <MyAccounts peers={boundPeers.map(({ peer, url }) => ({ peer, people: appLogins(peer.id), ...(url ? { url } : {}) }))} />
+      <Block title={t("manage.members")} note={logins.length}>
         <LocalMembers logins={logins} open={(id) => nav.open(`l:${id}`)} />
         {pending.map((p) => (
           <Fragment key={p.key}>{p.node}</Fragment>
@@ -1855,16 +1858,6 @@ export function LinkMembersPage({ l, peer, peerLogins }: { l: ServerLink; peer?:
   );
 }
 
-/** A node's block's title: its face and its name (成员, 角色). */
-function NodeTitle({ face, name, mark }: { face: ReactNode; name: ReactNode; mark?: ReactNode }) {
-  return (
-    <>
-      <span className="face-o grid shrink-0 place-items-center">{face}</span>
-      <span className="min-w-0 truncate">{name}</span>
-      {mark}
-    </>
-  );
-}
 
 /** Explicit CLI joins are managed here even after the desktop app switches to Link. */
 function JoinedRows({ list }: { list: Joined[] }) {
@@ -2511,7 +2504,6 @@ export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins
   const logins = appsData?.logins ?? [];
   const allApps = appsData?.apps ?? [];
   const source = useUpdate().data?.source;
-  const about = useAgentAbout();
   const shownGroups = useShownGroups();
   const [as, setAs] = useState(l?.as ?? "");
   const [latest, setLatest] = useState<{ source: ServerLink; value: ServerLink }>();
@@ -2673,16 +2665,11 @@ export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins
           end={bash ? <Switch label={t("machines.on")} on={on} onChange={(v) => patch({ on: v })} /> : <span className="text-[11px] text-ink-3">{on ? t("manage.on") : t("manage.off")}</span>}
         >
           {/* Off: what it would share stays, faint. Full permission & default config live in 成员与 Bot. */}
+          {/* What it shares is set on its 全部账号 card (成员与 Bot): here, one line of it. */}
           <div inert={!on || undefined} className={cn("flex flex-col transition-opacity duration-(--dur-2)", !on && "opacity-45")}>
-            <PartLabel label="Harness" />
-            <AgentOfferRows agents={offered} about={about} />
-            <PartLabel label={t("link.groups")} note={scope.all ? t("link.groupsAll") : `${scope.groups?.length ?? 0} / ${shownGroups.length}`} />
-            <LinkGroupStrip all={!!scope.all} folders={outFolders} />
-            {manages && nav.jump && (
-              <Field label={t("link.whoUses")} onClick={() => nav.jump?.(`m:${l.id}`)}>
-                <span className="truncate text-ink-3">{t("link.configInMembers")}</span>
-              </Field>
-            )}
+            <Field label={t("settings.membersAndBots")} {...(manages && nav.jump ? { onClick: () => nav.jump?.(`m:${l.id}`) } : {})}>
+              <Summary row={{ admin: false, bash: false, all: !!scope.all, guilds: outFolders.map((g) => g.id), harness: offered, shareLink: false }} kinds={AGENTS} groups={shownGroups.length} />
+            </Field>
           </div>
         </Block>
       )}
@@ -2690,7 +2677,9 @@ export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins
       {peer && received && (
         <Block title={<LinkWay text={t("link.dirIn", { name: peer.name })} mark={t("link.sharedHere")} />}>
           <PartLabel label="Harness" />
-          <AgentOfferRows agents={(received.offered ?? []) as Agent[]} />
+          <div className="flex flex-wrap gap-1.5 px-2.5 pb-1">
+            {(received.offered ?? []).length ? (received.offered ?? []).map((k) => <KindChip key={k} kind={k} on />) : <span className="text-sm text-ink-3">{t("manage.none")}</span>}
+          </div>
           <PartLabel label={t("link.groups")} />
           <LinkGroupStrip all={received.all} folders={received.folders} />
           {peerHasRoles && nav.jump && (
@@ -2702,7 +2691,7 @@ export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins
           {received.users.length > 0 ? (
             received.users.map((r) => (
               <Field key={r.who} label={localLabel(r.who)}>
-                <span className="truncate text-ink-3">{tierLabel(r)}</span>
+                <Summary row={{ ...rowOf(r)!, harness: r.harness ?? (received.offered ?? []), all: !!(r.all || r.admin) }} kinds={(received.offered ?? []) as string[]} groups={received.folders?.length ?? 0} lead={r.admin ? t("members.manage") : undefined} />
               </Field>
             ))
           ) : (
@@ -2742,45 +2731,78 @@ function LinkWay({ text, mark }: { text: string; mark: string }) {
  *  one knows it can): 未绑定 and 绑定, the peer's people to pick from in place (BindPicker), for a
  *  person signed in here on the web (as the roster's 这是我); none of them known here, where to
  *  (在 {peer} 的 Link 页绑定, ↗ its settings where its address is known); asked, 待 {peer} 确认. */
-function MyAccount({ peer, peerName, people, url }: { peer: string; peerName: string; people: Login[]; url?: string }) {
+/** 我的账号 (docs/link.md "账号绑定"; kumo #739, #858): one card, one's own, a line for each other
+ *  Iridium: bound (whom, 已绑定 N, 解绑, whose name and face are shown), waiting, or 绑定. */
+function MyAccounts({ peers }: { peers: { peer: App; url?: string; people: Login[] }[] }) {
+  const me = useMe().data;
+  const binds = useBinds().filter((x) => x.here === me?.id);
+  if (!me || !peers.length || (!me.web && !binds.length)) return null;
+  const bound = peers.filter(({ peer }) => binds.some((b) => b.peer === peer.id && b.state === "bound"));
+  const rest = peers.length - bound.length;
+  return (
+    <Block title={t("bind.account")}>
+      <FoldCard
+        head={
+          <>
+            <Avatar src={me.avatar} name={me.name} size={32} pattern={me.id} />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-sm leading-5">{me.name}</span>
+              <span className="no-bar flex h-[18px] items-center gap-2 overflow-x-auto text-[11.5px] whitespace-nowrap text-ink-3">
+                {bound.length > 0 && <span>{t("bind.boundTo", { names: bound.map(({ peer }) => peer.name).join(" ") })}</span>}
+                {rest > 0 && <span>{t("bind.unboundCount", { n: rest })}</span>}
+              </span>
+            </span>
+          </>
+        }
+      >
+        {peers.map(({ peer, url, people }) => (
+          <PeerBindLine key={peer.id} peer={peer} people={people} {...(url ? { url } : {})} />
+        ))}
+      </FoldCard>
+    </Block>
+  );
+}
+
+/** 我的账号's line for one other Iridium. */
+function PeerBindLine({ peer, people, url }: { peer: App; people: Login[]; url?: string }) {
   const me = useMe().data;
   const own = useApps().data?.ownName ?? "";
-  const binds = useBinds().filter((x) => x.here === me?.id && x.peer === peer);
+  const binds = useBinds().filter((x) => x.here === me?.id && x.peer === peer.id);
   const b = binds.find((x) => x.state === "bound");
   const sent = binds.find((x) => x.state === "sent");
   const sure = useSure(() => b && void api.dropBind(b.there).catch((e) => toast(t("guest.failed"), { error: true, description: errText(e) })));
   if (!me) return null;
+  const head = (end: ReactNode) => (
+    <div className="flex h-10 items-center gap-2.5">
+      <PeerFace src={peer.avatar} id={peer.id} name={peer.name} size={22} />
+      <span className="min-w-0 flex-1 truncate text-sm">{peer.name}</span>
+      {end}
+    </div>
+  );
   if (!b) {
     if (!me.web || !me.login) return null;
     const there = url ? url.replace(/\/+$/, "") + (sent ? "/#/settings/requests" : "/#/settings") : "";
     const out = there && (
-      <a href={there} target="_blank" rel="noopener noreferrer" aria-label={peerName} className={cn(KEY, "grid size-7 place-items-center px-0 text-ink-3 hover:text-ink")}>
+      <a href={there} target="_blank" rel="noopener noreferrer" aria-label={peer.name} className={cn(KEY, "grid size-7 place-items-center px-0 text-ink-3 hover:text-ink")}>
         <ArrowUpRight size={14} aria-hidden />
       </a>
     );
-    const pick: BindTo[] = people.filter((l) => isPersonLogin(peer, l.id)).map((l) => ({ there: peer + "/" + l.id, name: l.name, ...(l.avatar ? { avatar: l.avatar } : {}), node: peerName }));
-    return (
-      <Block title={t("bind.account")}>
-        <ItemRow
-          id={`bind:none:${peer}`}
-          face={<Avatar src={me.avatar} name={me.name} size={FACE} pattern={me.id} />}
-          name={<span className="truncate">{me.name}</span>}
-          line={<span className="truncate">{sent ? t("bind.waiting", { node: sent.peerName || peerName }) : pick.length ? t("bind.none", { node: peerName }) : t("bind.there", { node: peerName })}</span>}
-          end={
-            sent || !pick.length ? (
-              out
-            ) : (
-              <BindPicker people={pick}>
-                {(props) => (
-                  <button type="button" {...props} className={cn(KEY, "data-popup-open:g-picked")}>
-                    {t("bind.start")}
-                  </button>
-                )}
-              </BindPicker>
-            )
-          }
-        />
-      </Block>
+    const pick: BindTo[] = people.filter((l) => isPersonLogin(peer.id, l.id)).map((l) => ({ there: peer.id + "/" + l.id, name: l.name, ...(l.avatar ? { avatar: l.avatar } : {}), node: peer.name }));
+    return head(
+      <>
+        <span className="truncate text-xs text-ink-3">{sent ? t("bind.waiting", { node: sent.peerName || peer.name }) : pick.length ? t("bind.unbound") : t("bind.thereShort")}</span>
+        {sent || !pick.length ? (
+          out
+        ) : (
+          <BindPicker people={pick}>
+            {(props) => (
+              <button type="button" {...props} className={cn(KEY, "data-popup-open:g-picked")}>
+                {t("bind.start")}
+              </button>
+            )}
+          </BindPicker>
+        )}
+      </>,
     );
   }
   const sides = [
@@ -2789,25 +2811,24 @@ function MyAccount({ peer, peerName, people, url }: { peer: string; peerName: st
   ];
   const set = (looks: { nameNode?: string; faceNode?: string }) => void api.bindLooks({ there: b.there, ...looks }).catch((e) => toast(t("guest.failed"), { error: true, description: errText(e) }));
   return (
-    <Block title={t("bind.account")}>
-      <ItemRow
-        id={`bind:${b.there}`}
-        face={<Avatar src={b.avatar} name={b.name} size={FACE} pattern={b.here} />}
-        name={<span className="truncate">{b.name}</span>}
-        line={<span className="truncate">{t("bind.with", { node: b.peerName, name: b.thereName })}</span>}
-        end={
+    <>
+      {head(
+        <>
+          <span className="truncate text-xs text-ink-2">{b.thereName}</span>
           <button type="button" onClick={sure.press} onBlur={sure.disarm} className={cn(KEY, "text-err", sure.armed && "g-picked")}>
             {sure.armed ? t("bind.unbindSure") : t("bind.unbind")}
           </button>
-        }
-      />
-      <Field label={t("bind.name")}>
+        </>,
+      )}
+      <div className="flex h-8 items-center gap-2.5 pl-8">
+        <span className="min-w-0 flex-1 truncate text-xs text-ink-2">{t("bind.name")}</span>
         <Pills label={t("bind.name")} value={b.nameNode || me.node} onChange={(nameNode) => set({ nameNode })} options={sides} />
-      </Field>
-      <Field label={t("bind.face")}>
+      </div>
+      <div className="flex h-8 items-center gap-2.5 pl-8">
+        <span className="min-w-0 flex-1 truncate text-xs text-ink-2">{t("bind.face")}</span>
         <Pills label={t("bind.face")} value={b.faceNode || me.node} onChange={(faceNode) => set({ faceNode })} options={sides} />
-      </Field>
-    </Block>
+      </div>
+    </>
   );
 }
 

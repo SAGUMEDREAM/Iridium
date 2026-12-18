@@ -6,13 +6,13 @@ import { useQuery } from "./api/query";
 import { useId, useState, type ReactNode } from "react";
 import { ChevronRight, Link2, ShieldCheck, SquareTerminal, Server, Bot as BotIcon, FileCode2, Clock } from "lucide-react";
 import { api } from "./api/client";
-import type { ActorInfo, Agent, Login, MachineMember, ServerLink, ServerLinkOffer } from "./api/types.gen";
+import type { ActorInfo, Agent, App, Login, MachineMember, ServerLink, ServerLinkOffer } from "./api/types.gen";
 import { actorsQ } from "./actors";
-import { useMe, isMaster } from "./data";
+import { useApps, useMe, isMaster } from "./data";
 import { GroupChip, GroupMark, useShownGroups, useAccessWrite, type Shown } from "./guest";
 import { t } from "./i18n";
 import { accessQ, isPersonLogin } from "./machineroster";
-import { AGENTS, agentName, Avatar, cn, Logo, Switch } from "./ui";
+import { AGENTS, agentName, Avatar, cn, Logo, PeerFace, ServerFace, Switch } from "./ui";
 import { useBinds } from "./who";
 
 const ALL = "*";
@@ -20,7 +20,7 @@ const ALL = "*";
 /** A member's row as the page edits it (api.MachineGrant with its Harness and ShareLink said). */
 export type Row = { admin: boolean; bash: boolean; all: boolean; guilds: number[]; harness: string[]; shareLink: boolean };
 
-const rowOf = (m?: MachineMember): Row | undefined =>
+export const rowOf = (m?: MachineMember): Row | undefined =>
   m && { admin: m.admin, bash: m.bash, all: !!m.all, guilds: m.guilds ?? [], harness: m.harness ?? [], shareLink: !!m.shareLink };
 
 /** What the Master has, and what one with no row of its own has here: every kind, no group. */
@@ -120,7 +120,7 @@ function Face({ face, master, admin }: { face: ReactNode; master?: boolean; admi
 }
 
 /** A chip of a kind: its mark, its name; not picked, the mark grey. */
-function KindChip({ kind, on, onClick, disabled }: { kind: string; on: boolean; onClick?: () => void; disabled?: boolean }) {
+export function KindChip({ kind, on, onClick, disabled }: { kind: string; on: boolean; onClick?: () => void; disabled?: boolean }) {
   return (
     <GroupChip
       on={on}
@@ -164,7 +164,7 @@ function SwitchLine({ icon, label, on, set }: { icon: ReactNode; label: string; 
 }
 
 /** What a card says folded: ShareLink, Bash, the kinds' marks, its groups; 默认 where it has no row. */
-function Summary({ row, kinds, groups, deflt, lead }: { row: Row; kinds: string[]; groups: number; deflt?: boolean; lead?: ReactNode }) {
+export function Summary({ row, kinds, groups, deflt, lead }: { row: Row; kinds: string[]; groups: number; deflt?: boolean; lead?: ReactNode }) {
   const used = row.harness.includes(ALL) ? kinds : kinds.filter((k) => row.harness.includes(k));
   const parts: ReactNode[] = [];
   if (lead) parts.push(lead);
@@ -194,6 +194,27 @@ function Summary({ row, kinds, groups, deflt, lead }: { row: Row; kinds: string[
   );
 }
 
+/** A card that folds open where its head is pressed (a member's, 我的账号): paper lifted when
+ *  pointed at or open; what it holds slides open under its head, in line with the name. */
+export function FoldCard({ who, head, children }: { who?: string; head: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div data-member={who} className={cn("rounded-xl transition-[background-color,box-shadow] duration-(--dur-2) hover:g-picked", open && "g-picked")}>
+      <div role="button" tabIndex={0} aria-expanded={open} onClick={() => setOpen((o) => !o)} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setOpen((o) => !o))} className="flex min-h-[50px] cursor-pointer items-center gap-2.5 px-2 py-[7px] select-none">
+        {head}
+        <svg viewBox="0 0 24 24" width={14} height={14} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-2)", open && "rotate-90")}>
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </div>
+      <div className={cn("grid transition-[grid-template-rows] duration-(--dur-2)", open ? "grid-rows-[1fr]" : "grid-rows-[0fr]")} inert={!open || undefined}>
+        <div className="min-h-0 overflow-hidden">
+          <div className={cn("pr-3 pb-3 pl-[52px] transition-opacity duration-(--dur-2)", open ? "opacity-100" : "opacity-0")}>{children}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** One member's card. row: its own (none: deflt, the default it has); kinds and groups: what it may
  *  be given (a Link's member, what the Link shares); write: none, read only. */
 export function MemberCard({
@@ -210,6 +231,7 @@ export function MemberCard({
   reset,
   lead,
   detail,
+  detailLabel,
 }: {
   who: string;
   face: ReactNode;
@@ -225,29 +247,28 @@ export function MemberCard({
   lead?: ReactNode;
   /** Its own page (a login's: passkeys, name, removal). */
   detail?: () => void;
+  detailLabel?: string;
 }) {
-  const [open, setOpen] = useState(false);
   const shown = master ? MASTER : (row ?? deflt);
   const set = master ? undefined : write;
   const put = (p: Partial<Row>) => set?.({ ...shown, ...p });
   const groupIds = groups.map((g) => g.id);
   return (
-    <div data-member={who} className={cn("rounded-xl transition-[background-color,box-shadow] duration-(--dur-2) hover:g-picked", open && "g-picked")}>
-      <div role="button" tabIndex={0} aria-expanded={open} onClick={() => setOpen((o) => !o)} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setOpen((o) => !o))} className="flex min-h-[50px] cursor-pointer items-center gap-2.5 px-2 py-[7px] select-none">
-        <Face face={face} master={!!master} admin={!master && shown.admin} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-sm leading-5">{name}</span>
-          <Summary row={shown} kinds={kinds} groups={groups.length} deflt={!master && !row} lead={lead} />
-        </span>
-        <BindTag who={who} />
-        <svg viewBox="0 0 24 24" width={14} height={14} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-2)", open && "rotate-90")}>
-          <path d="m9 6 6 6-6 6" />
-        </svg>
-      </div>
-      <div className={cn("grid transition-[grid-template-rows] duration-(--dur-2)", open ? "grid-rows-[1fr]" : "grid-rows-[0fr]")} inert={!open || undefined}>
-        <div className="min-h-0 overflow-hidden">
-          <div className={cn("pr-3 pb-3 pl-[52px] transition-opacity duration-(--dur-2)", open ? "opacity-100" : "opacity-0")}>
+    <FoldCard
+      who={who}
+      head={
+        <>
+          <Face face={face} master={!!master} admin={!master && shown.admin && kind !== "actor"} />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-sm leading-5">{name}</span>
+            <Summary row={shown} kinds={kinds} groups={groups.length} deflt={!master && !row} lead={lead} />
+          </span>
+          <BindTag who={who} />
+        </>
+      }
+    >
             <Rights kind={kind} row={shown} put={set && put} kinds={kinds} groups={groups} groupIds={groupIds} />
+            <BoundList who={who} />
             {((reset && row) || detail) && (
               <div className="mt-2.5 flex gap-1.5">
                 {reset && row && (
@@ -257,16 +278,49 @@ export function MemberCard({
                 )}
                 {detail && (
                   <button type="button" onClick={detail} className="g-press flex h-7 items-center gap-0.5 rounded-full pr-2 pl-3 text-xs text-ink-2 shadow-[inset_0_0_0_1px_var(--edge)] hover:text-ink">
-                    {t("members.detail")}
+                    {detailLabel ?? t("members.detail")}
                     <ChevronRight size={13} />
                   </button>
                 )}
               </div>
             )}
-          </div>
-        </div>
-      </div>
-    </div>
+    </FoldCard>
+  );
+}
+
+/** The accounts bound to who (kumo #862): under a line, each its server's face and name, the
+ *  account's name. */
+function BoundList({ who }: { who: string }) {
+  const sets = useBoundSets();
+  const apps = useApps().data;
+  const me = useMe().data;
+  const binds = useBinds();
+  const set = sets.find((s) => s.includes(who));
+  if (!set || !me) return null;
+  const nameOf = (id: string) => {
+    const b = binds.find((x) => x.here === id || x.there === id);
+    return (b?.here === id ? b.hereName : b?.thereName) || id.slice(id.indexOf("/") + 1);
+  };
+  return (
+    <>
+      <div className="mt-2.5 h-px bg-edge" />
+      <Part title={t("members.boundAccounts")}>
+        {set
+          .filter((id) => id !== who)
+          .map((id) => {
+            const node = id.slice(0, id.indexOf("/"));
+            const peer = apps?.apps.find((a) => a.id === node);
+            const here = node === me.node;
+            return (
+              <div key={id} className="flex h-8 items-center gap-2">
+                {here ? <ServerFace size={18} /> : <PeerFace src={peer?.avatar} id={node} name={peer?.name ?? node} size={18} />}
+                <span className="shrink-0 text-xs text-ink-3">{here ? apps?.ownName || "Iridium" : (peer?.name ?? node)}</span>
+                <span className="min-w-0 truncate text-sm">{nameOf(id)}</span>
+              </div>
+            );
+          })}
+      </Part>
+    </>
   );
 }
 
@@ -357,8 +411,10 @@ export function LocalMembers({ logins, open }: { logins: Login[]; open?: (login:
 
 const ACTOR_ICON = { bot: BotIcon, script: FileCode2, cron: Clock } as const;
 
-/** Bot 和脚本: this node's Bots, scripts and timed wakes, their host rows: Bash, Harness, groups. */
-export function ActorMembers() {
+/** Bot 和脚本 (kumo #865): each Bot a card, its app's face and name (an app with several logins, a
+ *  card each, its login's name after); then the scripts and timed wakes. Their host rows: Bash,
+ *  Harness, groups. */
+export function ActorMembers({ apps, openApp, part }: { apps: App[]; openApp: (id: string) => void; part: "bots" | "scripts" }) {
   const me = useMe().data;
   const { data } = useQuery({ ...actorsQ(), enabled: !!me?.admin || isMaster(me) });
   const { data: host } = useQuery(accessQ("host"));
@@ -366,35 +422,52 @@ export function ActorMembers() {
   const rows = useRows("host");
   const may = useEditor();
   const byWho = new Map((host?.users ?? []).map((u) => [u.who, u]));
-  const list: { a: ActorInfo; kind: keyof typeof ACTOR_ICON; line: string }[] = [
-    ...(data?.bots ?? []).map((a) => ({ a, kind: "bot" as const, line: a.app ?? "Bot" })),
-    ...(data?.scripts ?? []).map((a) => ({ a, kind: "script" as const, line: t("actors.scripts") })),
-    ...(data?.crons ?? []).map((a) => ({ a, kind: "cron" as const, line: `${t("actors.crons")} ${a.cron ?? ""}`.trim() })),
-  ];
-  if (!list.length) return null;
+  const appOf = (who: string) => who.split("/")[1] ?? "";
+  const card = (a: ActorInfo, face: ReactNode, name: ReactNode, line: string, detail?: () => void) => (
+    <MemberCard
+      key={a.who}
+      who={a.who}
+      kind="actor"
+      face={face}
+      name={<span className={cn(!a.enabled && "text-ink-3")}>{name}</span>}
+      row={rowOf(byWho.get(a.who))}
+      deflt={{ ...HOST_DEFAULT, admin: !!a.admin, bash: !!a.admin, all: !!a.all, guilds: a.guilds ?? [] }}
+      kinds={AGENTS}
+      groups={groups}
+      lead={line}
+      {...(may(a.who) ? { write: (r: Row) => rows.put(a.who, { ...r, admin: false, shareLink: false }) } : {})}
+      {...(detail ? { detail, detailLabel: t("members.appDetail") } : {})}
+    />
+  );
+  const disc = (kind: keyof typeof ACTOR_ICON) => {
+    const Icon = ACTOR_ICON[kind];
+    return (
+      <span className="grid size-8 place-items-center rounded-full g-disc text-ink-2">
+        <Icon size={16} />
+      </span>
+    );
+  };
+  if (part === "scripts") {
+    const list = [...(data?.scripts ?? []).map((a) => ({ a, kind: "script" as const, line: t("actors.scripts") })), ...(data?.crons ?? []).map((a) => ({ a, kind: "cron" as const, line: `${t("actors.crons")} ${a.cron ?? ""}`.trim() }))];
+    if (!list.length) return null;
+    return <div className="flex flex-col gap-1">{list.map(({ a, kind, line }) => card(a, disc(kind), a.name, line))}</div>;
+  }
+  const bots = data?.bots ?? [];
   return (
     <div className="flex flex-col gap-1">
-      {list.map(({ a, kind, line }) => {
-        const Icon = ACTOR_ICON[kind];
-        return (
-          <MemberCard
-            key={a.who}
-            who={a.who}
-            kind="actor"
-            face={
-              <span className="grid size-8 place-items-center rounded-full g-disc text-ink-2">
-                <Icon size={16} />
-              </span>
-            }
-            name={<span className={cn(!a.enabled && "text-ink-3")}>{a.name}</span>}
-            row={rowOf(byWho.get(a.who))}
-            deflt={{ ...HOST_DEFAULT, admin: !!a.admin, bash: !!a.admin, all: !!a.all, guilds: a.guilds ?? [] }}
-            kinds={AGENTS}
-            groups={groups}
-            lead={line}
-            {...(may(a.who) ? { write: (r: Row) => rows.put(a.who, { ...r, admin: false, shareLink: false }) } : {})}
-          />
-        );
+      {apps.map((app) => {
+        const mine = bots.filter((b) => appOf(b.who) === app.id);
+        const face = <Avatar src={app.avatar} name={app.name} size={32} />;
+        if (!mine.length)
+          return (
+            <FoldCard key={app.id} head={<span className="flex min-w-0 flex-1 items-center gap-2.5">{face}<span className="min-w-0 truncate text-sm">{app.name}</span></span>}>
+              <button type="button" onClick={() => openApp(app.id)} className="g-press flex h-7 items-center gap-0.5 rounded-full pr-2 pl-3 text-xs text-ink-2 shadow-[inset_0_0_0_1px_var(--edge)] hover:text-ink">
+                {t("members.appDetail")}
+                <ChevronRight size={13} />
+              </button>
+            </FoldCard>
+          );
+        return mine.map((b) => card(b, face, mine.length > 1 ? `${app.name} ${b.name}` : app.name, "Bot", () => openApp(app.id)));
       })}
     </div>
   );

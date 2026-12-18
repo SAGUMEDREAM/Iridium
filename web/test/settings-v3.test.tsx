@@ -184,12 +184,13 @@ describe("Settings v3 (S2)", () => {
       t("link.dirIn", { name: "StarFX-GServ" }) + t("link.sharedHere"),
     ]);
     expect(el.textContent).toContain("Iridium 开发");
-    expect(el.textContent).toContain(t("access.admin"));
+    expect(el.textContent).toContain("Bash");
     expect(el.textContent).not.toContain("Master");
+    expect(el.textContent).not.toContain("Restricted");
     expect(el.textContent).not.toContain("/*");
 
-    // Jump straight from LinkDetail to 成员与 Bot › StarFX-GServ for roster & sharing controls.
-    const cfgMembersBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("link.configInMembers")))!;
+    // Its one line of what it shares jumps to 成员与 Bot › StarFX-GServ, where it is set.
+    const cfgMembersBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith(t("settings.membersAndBots")))!;
     await click(cfgMembersBtn);
 
     // Its 全部账号 card, open for good: what the Link shares, each account's default; a group pressed is sent at once.
@@ -202,7 +203,9 @@ describe("Settings v3 (S2)", () => {
 
     // Account binding lives at the top of 成员与 Bot › 本机.
     await click(el.querySelector<HTMLElement>('[data-flip="settings:m:local"]')!);
-    expect(el.textContent).toContain(t("bind.none", { node: "StarFX-GServ" }));
+    const mine = [...el.querySelectorAll<HTMLElement>('[role="button"][aria-expanded]')].find((b) => b.textContent?.includes(t("bind.unboundCount", { n: 1 })))!;
+    await click(mine);
+    expect(el.textContent).toContain(t("bind.unbound"));
     const bindKey = [...el.querySelectorAll("button")].find((b) => b.textContent === t("bind.start"))!;
     await act(async () => bindKey.click());
     await flush();
