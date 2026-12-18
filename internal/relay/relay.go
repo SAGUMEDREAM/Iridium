@@ -156,6 +156,9 @@ type Host interface {
 	Same(author string) (one, name string, ok bool)
 	// Pairs are the logins bound across a Link, each to the other of its pair, both ways.
 	Pairs() map[string]string
+	// NameOf is the name a member (a whole ID: an agent, a person of this Iridium or another)
+	// goes by now; "": none known. What is said is kept with it on each <at id> that has none.
+	NameOf(id string) string
 	// Person is the person a message's author is (its ID as the log has it); not one for
 	// Iridium's own lines, a script's, an agent's.
 	Person(author string) (gate.Identity, bool)

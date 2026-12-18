@@ -50,7 +50,7 @@ func (s *Server) unseenShared(ch, author, who string, seen int64) (missed []shar
 	rows = slices.DeleteFunc(rows, func(m channel.Message) bool { return !sharedShown(m) || m.Author == author })
 	call := "@" + strings.ToLower(who)
 	named := slices.ContainsFunc(rows, func(m channel.Message) bool {
-		return strings.Contains(strings.ToLower(plainAts(m.Text)), call)
+		return strings.Contains(strings.ToLower(satori.AtWords(m.Text, s.nameOfID)), call)
 	})
 	weigh := 0
 	for _, m := range rows {
@@ -60,7 +60,7 @@ func (s *Server) unseenShared(ch, author, who string, seen int64) (missed []shar
 	}
 	behind = named || weigh > relay.BehindMax
 	for _, m := range rows[max(0, len(rows)-sharedPage):] {
-		missed = append(missed, sharedLine{Seq: m.Seq, Who: s.MaskText(m.Name), Text: s.MaskText(plainAts(m.Text))})
+		missed = append(missed, sharedLine{Seq: m.Seq, Who: s.MaskText(m.Name), Text: s.MaskText(satori.AtWords(m.Text, s.nameOfID))})
 	}
 	return missed, behind, nil
 }
@@ -97,15 +97,6 @@ func (s *Server) carriedIn(ch, ref string) (string, bool) {
 // sharedShown: m is one B reads: what a person or an agent said, whole, not taken back.
 func sharedShown(m channel.Message) bool {
 	return (m.Kind == channel.KindUser || m.Kind == channel.KindSaid) && !m.D.Writing && !m.Gone
-}
-
-// plainAts is words with each <at …/> written in them as the name it calls (@name).
-func plainAts(text string) string {
-	parts := satori.SplitAts(text)
-	for i := 1; i < len(parts); i += 2 {
-		parts[i] = satori.Plain(satori.Parse(parts[i]), nil)
-	}
-	return strings.Join(parts, "")
 }
 
 // behindText tells an agent refused for what it has not read (missed) what to do.

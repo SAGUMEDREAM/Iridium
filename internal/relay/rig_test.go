@@ -238,9 +238,10 @@ func (e *fakeEvents) count() int {
 // fakeHost is the rest of Iridium: every agent with ir, no hints, names as given.
 type fakeHost struct {
 	mu    sync.Mutex
-	names []string        // "<ch> <seq> <text>" each Names
-	far   map[string]bool // sessions another Iridium runs
-	heard []string        // "<ch> <seq> <member>" each Heard
+	names []string          // "<ch> <seq> <text>" each Names
+	far   map[string]bool   // sessions another Iridium runs
+	heard []string          // "<ch> <seq> <member>" each Heard
+	known map[string]string // members' names by whole ID (NameOf)
 	// openers: who opened each session (Opener); none, not known.
 	openers map[string]gate.Identity
 	// people: the persons' names "@name" calls (NamesPerson).
@@ -256,7 +257,7 @@ type fakeHost struct {
 	// goesOn: each session's channel its work goes on in past its turn (GoesOn).
 	goesOn     map[string]string
 	inputState func(session, input string) (string, error)
-	noted  map[string]gate.Identity
+	noted      map[string]gate.Identity
 }
 
 func (h *fakeHost) HasIR(string) bool                 { return true }
@@ -276,6 +277,7 @@ func (h *fakeHost) Far(id string) (string, bool) {
 func (h *fakeHost) OwnName() string                    { return "here" }
 func (h *fakeHost) Same(string) (string, string, bool) { return "", "", false }
 func (h *fakeHost) Pairs() map[string]string           { return h.pairs }
+func (h *fakeHost) NameOf(id string) string            { return h.known[id] }
 func (h *fakeHost) TriggerWords([]api.Trigger) string  { return "" }
 func (h *fakeHost) OnText(ts []api.Trigger) string {
 	var b strings.Builder
@@ -342,7 +344,7 @@ func (h *fakeHost) JoinedOrigin(id string, o gate.Identity) gate.Identity {
 	return o
 }
 func (h *fakeHost) TurnPermLine(string, gate.Identity) string { return "" }
-func (h *fakeHost) Unnames(string, int64, []string) {}
+func (h *fakeHost) Unnames(string, int64, []string)           {}
 func (h *fakeHost) NamesPerson(text string) bool {
 	return slices.ContainsFunc(h.people, func(n string) bool { return strings.Contains(text, "@"+n) })
 }

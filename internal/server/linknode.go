@@ -1056,3 +1056,11 @@ func (s *Server) roleFromNode(ctx context.Context, c caller, app, sid string, r 
 	}
 	return out, nil
 }
+
+// ServeNodeFile is a file of another Iridium's channel read by an internal: URL (satori
+// NodeFiler): as GET internal/sessions/{id}/files/{ref} reads it (nodeFile), as the caller.
+func (b satoriBackend) ServeNodeFile(w http.ResponseWriter, r *http.Request, _ satori.Caller, id, ref string) bool {
+	r.SetPathValue("id", id)
+	r.SetPathValue("ref", ref)
+	return b.s.nodeFile(w, r, "")
+}

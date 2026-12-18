@@ -1191,7 +1191,7 @@ func (s *Server) selfChannels(id string, limit int) []api.MeChannel {
 		mc := api.MeChannel{Channel: ch, Name: s.channelName(ch)}
 		if seq := s.st.ChannelLastBy(ch, me); seq > 0 {
 			if m, ok := s.ch.Get(ch, seq); ok {
-				mc.At, mc.Last = m.At, head(satori.AtWords(m.Text, s.ch.Shown), 60)
+				mc.At, mc.Last = m.At, head(satori.AtWords(m.Text, s.nameOfID), 60)
 			}
 			_, by := s.relay.Agents(ch)
 			around, _ := s.ch.Between(ch, max(0, seq-12), seq+6, 40)
@@ -1224,7 +1224,7 @@ func (s *Server) selfBefore(id string, limit int) []api.MeBefore {
 					continue
 				}
 				if mb.Turns == 0 {
-					mb.First = head(satori.AtWords(m.Text, s.ch.Shown), 60)
+					mb.First = head(satori.AtWords(m.Text, s.nameOfID), 60)
 				}
 				mb.Turns++
 			}

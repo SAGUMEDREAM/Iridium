@@ -44,14 +44,21 @@ func parseInternal(u string) (app, login, path string, ok bool) {
 	return parts[0], l, parts[2], true
 }
 
-// fileOf splits a file's path (files/{session}/{ref}).
+// fileOf splits a file's path (files/{session}/{ref}), each escaped: another Iridium's are
+// "<node>/<id>" (nodefiles.go).
 func fileOf(path string) (id, ref string, ok bool) {
 	rest, ok := strings.CutPrefix(path, "files/")
 	if !ok {
 		return "", "", false
 	}
 	id, ref, ok = strings.Cut(rest, "/")
-	return id, ref, ok && id != "" && ref != "" && !strings.Contains(ref, "/")
+	if !ok || id == "" || ref == "" || strings.Contains(ref, "/") {
+		return "", "", false
+	}
+	var err1, err2 error
+	id, err1 = url.PathUnescape(id)
+	ref, err2 = url.PathUnescape(ref)
+	return id, ref, err1 == nil && err2 == nil
 }
 
 // fileElements are files as elements for login: <img>, <video>, <audio> or <file> by its kind,
@@ -710,6 +717,13 @@ func (s *Service) serveProxy(w http.ResponseWriter, r *http.Request, raw string)
 	}
 	c.Login, c.LoginName = login, login
 	id, ref, ok := fileOf(path)
+	if ok && strings.Contains(id, "/") {
+		// Another Iridium's channel's: read through it, as it allows c.
+		if f, has := s.b.(NodeFiler); !has || !f.ServeNodeFile(w, r, c, id, ref) {
+			s.fail(w, notFound)
+		}
+		return
+	}
 	if !ok || !s.b.Sees(c, id) {
 		s.fail(w, notFound)
 		return

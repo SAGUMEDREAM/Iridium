@@ -164,3 +164,6 @@ func (h relayHost) Person(author string) (gate.Identity, bool) {
 	}
 	return gate.Identity{}, false
 }
+
+// NameOf is the name member id goes by here now (nameOfID).
+func (h relayHost) NameOf(id string) string { return h.s.nameOfID(id) }

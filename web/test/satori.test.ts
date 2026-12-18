@@ -20,5 +20,8 @@ describe("blockOf", () => {
     // A link of its keeps its id, the node on it already.
     const l = blockOf({ id: "1.0", content: `<img src="internal:app/kumo/files/ch1/x" title="a" path="ir:east/aaaaaaaaaa" node="east"/>` });
     expect(l.files?.[0]?.ref).toBe("east/aaaaaaaaaa");
+    // Its URL as a reader here is given it (satori nodefiles.go): the node in the escaped ref.
+    const r = blockOf({ id: "1.0", content: `<img src="internal:app/kumo/files/east%2Fch1/east%2Fabcd1234" title="a" node="east"/>` });
+    expect(r.files?.[0]?.ref).toBe("east/abcd1234");
   });
 });

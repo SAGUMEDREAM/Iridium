@@ -159,3 +159,18 @@ func (b satoriBackend) Node() string { return b.s.self }
 
 // ParseID reads an id a Satori call names (satori.IDs): parseID.
 func (b satoriBackend) ParseID(id string) (string, error) { return b.s.parseID(id) }
+
+// nameOfID is the name id (a whole ID) goes by here now, for an <at> of it written as words or
+// given its name (satori.AtWords, WithNames): an agent by its nick, a person by their name (this
+// Iridium's, a bound pair's, another Iridium's login known here); "": none known.
+func (s *Server) nameOfID(id string) string {
+	if _, sid, ok := ident.Session(id); ok {
+		return s.ch.Shown(sid)
+	}
+	if ident.IsPerson(id) {
+		if p, ok := s.personProfile(id); ok {
+			return p.Name
+		}
+	}
+	return ""
+}

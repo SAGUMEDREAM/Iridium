@@ -356,7 +356,8 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveEvents(w, r)
 		return
 	case strings.HasPrefix(path, "proxy/"):
-		s.serveProxy(w, r, strings.TrimPrefix(r.URL.Path, "/v1/proxy/"))
+		// Escaped: a session or ref of another Iridium's is "<node>%2F<id>" in it (nodefiles.go).
+		s.serveProxy(w, r, strings.TrimPrefix(r.URL.EscapedPath(), "/v1/proxy/"))
 		return
 	case path == "meta":
 		if r.Method != http.MethodPost {

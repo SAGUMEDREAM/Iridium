@@ -93,6 +93,12 @@ func cmdAPI(e *env, args []string) int {
 	if code := e.then(c, raw); code >= 0 {
 		return code
 	}
+	// A file (an image, a download): its bytes as they are, for > file; trimmed and given a
+	// newline as words were, a picture was one byte longer and broken.
+	if ct := resp.Header.Get("Content-Type"); ct != "" && !strings.Contains(ct, "json") && !strings.HasPrefix(ct, "text/") {
+		_, _ = e.out.Write(raw)
+		return exitDone
+	}
 	if c.all {
 		if raw, err = e.rest(c, raw); err != nil {
 			return e.fail(err)
@@ -114,7 +120,8 @@ func unknownRoute(c *apiCall, err error) error {
 		return err
 	}
 	path, _, _ := strings.Cut(strings.TrimPrefix(c.path, "/v1/"), "?")
-	if irhelp.Known(c.method, path) {
+	// Satori's proxy (a file by its internal: URL): its own 404, no other route near it.
+	if irhelp.Known(c.method, path) || strings.HasPrefix(path, "proxy/") {
 		return err // a route there is, and a thing it did not find
 	}
 	name := path
