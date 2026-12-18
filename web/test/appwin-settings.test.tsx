@@ -152,13 +152,7 @@ describe("local #console + #prefs & web Settings desktop injection removal", () 
     expect(host.textContent).toContain("网页服务");
     expect(host.textContent).toContain("应用偏好");
 
-    // Top bar DND quick toggle dispatches ir:dnd:on
-    const dndBtn = host.querySelector<HTMLButtonElement>('button[aria-label="勿扰模式"]')!;
-    expect(dndBtn).toBeTruthy();
-    await act(async () => dndBtn.click());
-    expect(calls).toContain("ir:dnd:on");
-
-    // Per-server detail PopSurface opened by focusServer (in portal on document.body)
+    // Per-server detail PopSurface opened immediately by focusServer (in portal on document.body)
     expect(document.body.textContent).toContain("beta.example");
     expect(document.body.textContent).toContain("/data/repo");
     expect(document.body.textContent).toContain("提醒方式");
@@ -187,6 +181,12 @@ describe("local #console + #prefs & web Settings desktop injection removal", () 
     expect(calls.slice(beforeRm)).toEqual([]);
     await act(async () => rmBtn.click());
     expect(calls.slice(beforeRm)).toContain("ir:remove:https://beta.example");
+
+    // Top bar DND quick toggle dispatches ir:dnd:on
+    const dndBtn = host.querySelector<HTMLButtonElement>('button[aria-label="勿扰模式"]')!;
+    expect(dndBtn).toBeTruthy();
+    await act(async () => dndBtn.click());
+    expect(calls).toContain("ir:dnd:on");
 
     await act(async () => root.unmount());
   });

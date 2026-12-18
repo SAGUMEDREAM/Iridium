@@ -825,12 +825,14 @@ export function ConsolePage({
   const peerRowRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const peersSecRef = useRef<HTMLElement | null>(null);
 
+  const stRef = useRef<ConsoleState>(st);
+  stRef.current = st;
+
   const commitState = (updater: (cur: ConsoleState) => ConsoleState) => {
-    setSt((cur) => {
-      const next = updater(cur);
-      onStateChange?.(next);
-      return next;
-    });
+    const next = updater(stRef.current);
+    stRef.current = next;
+    setSt(next);
+    onStateChange?.(next);
   };
 
   useEffect(() => {
@@ -921,14 +923,18 @@ export function ConsolePage({
   const readFmt = formatMetric("read", metricValue(now, "read"));
   const writeFmt = formatMetric("write", metricValue(now, "write"));
 
-  const targetLabel = useMemo(() => {
-    if (target === "all") return w("本机受控进程树总计");
-    if (target === "ir:runtime") return w("监测底座 (iridium run)");
-    if (target === "ir:icu") return "Computer Use (cuhost)";
-    if (target === "ir:agents") return w("Agent 驱动子进程树");
-    if (target === "ir:server") return w("网页服务 (iridium serve)");
-    return activeTarget?.name || target;
-  }, [target, activeTarget]);
+  const targetLabel =
+    target === "all"
+      ? w("本机受控进程树总计")
+      : target === "ir:runtime"
+        ? w("监测底座 (iridium run)")
+        : target === "ir:icu"
+          ? "Computer Use (cuhost)"
+          : target === "ir:agents"
+            ? w("Agent 驱动子进程树")
+            : target === "ir:server"
+              ? w("网页服务 (iridium serve)")
+              : activeTarget?.name || target;
 
   const rtTarget = targetsById.get("ir:runtime");
   const icuTarget = targetsById.get("ir:icu");
@@ -1780,107 +1786,109 @@ export function ConsolePage({
                   : w("仅浏览");
                 const detailOpen = detailUrl === p.url;
                 return (
-                  <div
+                  <Popover.Root
                     key={p.url}
-                    ref={(el) => {
-                      peerRowRefs.current[p.url] = el;
+                    open={detailOpen}
+                    onOpenChange={(o) => {
+                      if (o) setOpenPop(null);
+                      setDetailUrl((cur) => (o ? p.url : cur === p.url ? "" : cur));
                     }}
-                    className={cn(
-                      "my-px flex h-[46px] items-center justify-between gap-3 rounded-[9px] px-2.5 transition-[background,box-shadow] duration-(--dur-1)",
-                      detailOpen ? "g-picked" : "hover:g-picked",
-                    )}
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenPop(null);
-                        setDetailUrl((cur) => (cur === p.url ? "" : p.url));
+                    <div
+                      ref={(el) => {
+                        peerRowRefs.current[p.url] = el;
                       }}
-                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                    >
-                      {p.face ? (
-                        <img
-                          src={p.face}
-                          alt=""
-                          draggable={false}
-                          className="size-7 shrink-0 rounded-full object-cover"
-                        />
-                      ) : (
-                        <span className="g-disc grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold text-ink-2">
-                          {initialOf(p.name, p.host)}
-                        </span>
+                      className={cn(
+                        "my-px flex h-[46px] items-center justify-between gap-3 rounded-[9px] px-2.5 transition-[background,box-shadow] duration-(--dur-1)",
+                        detailOpen ? "g-picked" : "hover:g-picked",
                       )}
-                      <span className="truncate text-sm font-medium text-ink">{p.name || p.host || p.url}</span>
-                      <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-3 max-[680px]:hidden">
-                        <Lamp tone={any ? "on" : "off"} />
-                        <span className="tabular-nums">{statText}</span>
-                      </span>
-                    </button>
+                    >
+                      <Popover.Trigger
+                        render={
+                          <button
+                            type="button"
+                            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                          />
+                        }
+                      >
+                        {p.face ? (
+                          <img
+                            src={p.face}
+                            alt=""
+                            draggable={false}
+                            className="size-7 shrink-0 rounded-full object-cover"
+                          />
+                        ) : (
+                          <span className="g-disc grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold text-ink-2">
+                            {initialOf(p.name, p.host)}
+                          </span>
+                        )}
+                        <span className="truncate text-sm font-medium text-ink">{p.name || p.host || p.url}</span>
+                        <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-3 max-[680px]:hidden">
+                          <Lamp tone={any ? "on" : "off"} />
+                          <span className="tabular-nums">{statText}</span>
+                        </span>
+                      </Popover.Trigger>
 
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => togglePeerCap(p.url, "shell")}
-                        className={cn(TAG_BTN, sOn && "g-picked font-medium text-ink")}
-                      >
-                        {w("终端与文件")}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => togglePeerCap(p.url, "icu")}
-                        className={cn(TAG_BTN, cOn && "g-picked font-medium text-ink")}
-                      >
-                        Computer Use
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => togglePeerCap(p.url, "agent")}
-                        className={cn(TAG_BTN, aOn && "g-picked font-medium text-ink")}
-                      >
-                        {w("Agent 驱动")}
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={w("服务器详情")}
-                        aria-expanded={detailOpen}
-                        onClick={() => {
-                          setOpenPop(null);
-                          setDetailUrl((cur) => (cur === p.url ? "" : p.url));
-                        }}
-                        className="g-press grid size-7 place-items-center rounded-md text-ink-3 transition-colors hover:text-ink"
-                      >
-                        <ChevronRight size={14} aria-hidden />
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => togglePeerCap(p.url, "shell")}
+                          className={cn(TAG_BTN, sOn && "g-picked font-medium text-ink")}
+                        >
+                          {w("终端与文件")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => togglePeerCap(p.url, "icu")}
+                          className={cn(TAG_BTN, cOn && "g-picked font-medium text-ink")}
+                        >
+                          Computer Use
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => togglePeerCap(p.url, "agent")}
+                          className={cn(TAG_BTN, aOn && "g-picked font-medium text-ink")}
+                        >
+                          {w("Agent 驱动")}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={w("服务器详情")}
+                          aria-expanded={detailOpen}
+                          onClick={() => {
+                            setOpenPop(null);
+                            setDetailUrl((cur) => (cur === p.url ? "" : p.url));
+                          }}
+                          className="g-press grid size-7 place-items-center rounded-md text-ink-3 transition-colors hover:text-ink"
+                        >
+                          <ChevronRight size={14} aria-hidden />
+                        </button>
+                      </div>
                     </div>
-                  </div>
+
+                    <PopSurface
+                      side="bottom"
+                      align="start"
+                      sideOffset={8}
+                      className="no-bar max-h-[min(560px,78vh)] w-[356px] max-w-[calc(100vw-32px)] overflow-y-auto overscroll-contain rounded-[14px] p-3"
+                    >
+                      <PeerDetailContent
+                        peer={p}
+                        hostName={st.host}
+                        onPatchPeer={patchPeer}
+                        onRemoved={() => {
+                          const gone = p.url;
+                          setDetailUrl("");
+                          commitState((cur) => ({ ...cur, peers: cur.peers.filter((x) => x.url !== gone) }));
+                        }}
+                      />
+                    </PopSurface>
+                  </Popover.Root>
                 );
               })
             )}
           </section>
-
-          {/* Per-server detail PopSurface (closes on outside click or Esc, zero X button) */}
-          <Popover.Root open={!!detailPeer} onOpenChange={(o) => !o && setDetailUrl("")}>
-            {detailPeer && (
-              <PopSurface
-                anchor={peerRowRefs.current[detailPeer.url] ?? peersSecRef.current}
-                side="bottom"
-                align="start"
-                sideOffset={8}
-                className="no-bar max-h-[min(560px,78vh)] w-[356px] max-w-[calc(100vw-32px)] overflow-y-auto overscroll-contain rounded-[14px] p-3"
-              >
-                <PeerDetailContent
-                  peer={detailPeer}
-                  hostName={st.host}
-                  onPatchPeer={patchPeer}
-                  onRemoved={() => {
-                    const gone = detailPeer.url;
-                    setDetailUrl("");
-                    commitState((cur) => ({ ...cur, peers: cur.peers.filter((p) => p.url !== gone) }));
-                  }}
-                />
-              </PopSurface>
-            )}
-          </Popover.Root>
         </div>
       </main>
     </div>
