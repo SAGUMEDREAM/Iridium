@@ -3,16 +3,16 @@
 // and fed prefetched LinkConfirmation data from App so it opens whole with zero loading flash.
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { api, ApiError } from "./api/client";
-import type { Agent, LinkConfirmation, LinkScope } from "./api/types.gen";
+import type { LinkConfirmation, LinkScope } from "./api/types.gen";
 import { MainKey, SecondKey } from "./card";
-import { useAgents, useApps, useMe } from "./data";
+import { agentsQ, useApps, useMe } from "./data";
 import { LinkGroupPicker, useShownGroups } from "./guest";
 import { t } from "./i18n";
-import { AgentOfferRows, type AgentAbout } from "./offers";
+import { useOffers, type AgentAbout } from "./offers";
 import { Field, PartLabel, Unfold } from "./rows";
-import { toast } from "./toast";
+import { nameError, toast } from "./toast";
 import { Avatar, IrMark, Switch } from "./ui";
 import { personPattern } from "./who";
 
@@ -58,34 +58,20 @@ function LinkConfirmBody({ code, request, onClose }: { code: string; request: Li
   const qc = useQueryClient();
   const me = useMe().data;
   const hostAgents = (useApps().data?.apps ?? []).find((x) => x.host)?.computer?.agents;
-  const catalog = useAgents().data ?? [];
   const groupCount = useShownGroups().length;
   const canShareBack = !!request.admin && !!request.back;
   const [shareBack, setShareBack] = useState(canShareBack);
-  const [selectedAgents, setSelectedAgents] = useState<Agent[]>(() =>
-    (request.back?.offered ?? []).flatMap((o) => (o.agent ? [o.agent] : [])),
-  );
   const [all, setAll] = useState(() => !!request.back?.all);
   const [groups, setGroups] = useState<number[]>(() => [...(request.back?.groups ?? [])]);
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState("");
-
-  const availableAgents = useMemo(() => {
-    const installed = catalog.filter((x) => !x.missing).map((x) => x.agent);
-    const out = [...installed];
-    for (const a of selectedAgents) {
-      if (!out.includes(a)) out.push(a);
-    }
-    return out;
-  }, [catalog, selectedAgents]);
 
   const about: AgentAbout = (a) => {
     const version = hostAgents?.find((y) => y.agent === a)?.version;
     return version ? { version } : {};
   };
 
-  const toggleAgent = (a: Agent) =>
-    setSelectedAgents((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]));
+  const offers = useOffers(request.back, undefined, about);
 
   const submit = async () => {
     if (busy) return;
@@ -99,7 +85,7 @@ function LinkConfirmBody({ code, request, onClose }: { code: string; request: Li
               ? {
                   all,
                   groups: all ? [] : groups,
-                  offered: selectedAgents.map((agent) => ({ login: agent, agent })),
+                  offered: offers.chosen,
                 }
               : null,
           }
@@ -113,7 +99,8 @@ function LinkConfirmBody({ code, request, onClose }: { code: string; request: Li
       onClose();
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
-      setErrMsg(status === 422 ? t("link.confirmInvalid") : t("link.confirmFailed"));
+      if (status === 403) void qc.invalidateQueries({ queryKey: agentsQ.queryKey });
+      setErrMsg(status === 422 ? t("link.confirmInvalid") : nameError(e) || t("link.confirmFailed"));
       setBusy(false);
     }
   };
@@ -164,8 +151,8 @@ function LinkConfirmBody({ code, request, onClose }: { code: string; request: Li
             </div>
             <Unfold open={shareBack}>
               <div className="flex flex-col pt-1.5 pb-1">
-                <PartLabel label={t("link.localAgents")} note={`${selectedAgents.length} / ${availableAgents.length}`} />
-                <AgentOfferRows agents={availableAgents} selected={selectedAgents} onToggle={toggleAgent} about={about} />
+                <PartLabel label={t("link.localAgents")} note={`${offers.count} / ${offers.of}`} />
+                {offers.rows}
                 <PartLabel label={t("link.localGroups")} note={all ? t("link.groupsAll") : `${groups.length} / ${groupCount}`} />
                 <LinkGroupPicker
                   all={all}

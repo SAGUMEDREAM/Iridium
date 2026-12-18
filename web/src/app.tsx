@@ -688,13 +688,14 @@ export function App() {
     retry: false,
     staleTime: 0,
   });
+  const linkAgents = useQuery({ ...agentsQ, enabled: r.name === "link" });
   useEffect(() => {
-    if (r.name === "link") {
-      void LinkConfirmDialog.load().catch(() => {});
-      void queryClient.prefetchQuery(agentsQ);
-    }
+    if (r.name === "link") void LinkConfirmDialog.load().catch(() => {});
   }, [r.name]);
-  const linkOpen = r.name === "link" && (!linkCode || linkConfirm.isSuccess || linkConfirm.isError);
+  const linkNeedsAgents = !!linkConfirm.data?.admin && !!linkConfirm.data?.back;
+  const linkOpen =
+    r.name === "link" &&
+    (!linkCode || linkConfirm.isError || (linkConfirm.isSuccess && (!linkNeedsAgents || linkAgents.dataUpdatedAt > 0 || linkAgents.isError)));
   const closeLinkConfirm = () => {
     if (route().name === "link") go(over(under) ? { name: "home" } : under, true);
   };

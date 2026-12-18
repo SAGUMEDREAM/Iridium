@@ -144,7 +144,8 @@ export function useOffers(scope?: LinkScope, save?: (offers:ServerLinkOffer[])=>
   const locked = (a: Agent) => !infos.find((x) => x.agent === a)?.canLink;
   const [draft, setOn] = useState<Agent[]>(() => scope?.offered?.flatMap(o => o.agent ? [o.agent] : []) ?? []);
   const active=scope?.offered??[];
-  const on=save?active.flatMap(o=>o.agent?[o.agent]:[]):draft;
+  // Existing Links keep their offers. A draft may only include agents this login can still share.
+  const on = save ? active.flatMap((o) => (o.agent ? [o.agent] : [])) : kinds.filter((a) => draft.includes(a) && !locked(a));
   const flip=(a:Agent)=>{
    if(save) save(on.includes(a)?active.filter(o=>o.agent!==a):[...active,{login:a,agent:a}]);
    else setOn(v=>v.includes(a)?v.filter(x=>x!==a):[...v,a]);
