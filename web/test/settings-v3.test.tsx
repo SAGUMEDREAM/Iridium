@@ -247,8 +247,8 @@ describe("Settings v3 (S2)", () => {
     // Neither "名字" nor "在对方的名字" input exists in the simplified form.
     expect(el.querySelector(`input[aria-label="${t("term.name")}"]`)).toBeNull();
     expect(el.querySelector(`input[aria-label="${t("link.as")}"]`)).toBeNull();
-    // Default two-way mode (recommended) shows its written description inside the mode card.
-    expect(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.twoWay")}"]`)?.getAttribute("aria-checked")).toBe("true");
+    // Default one-way mode (recommended) shows its written description inside the mode card.
+    expect(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.oneWay")}"]`)?.getAttribute("aria-checked")).toBe("true");
     expect(el.textContent).toContain(t("link.twoWayDesc"));
     expect(el.textContent).toContain(t("link.oneWayDesc"));
 
@@ -257,7 +257,9 @@ describe("Settings v3 (S2)", () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(urlInput, "peer.example");
       urlInput.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    // Switch to one-way and back to two-way to verify both radio cards work.
+    // Switch to two-way, back to one-way, then to two-way to verify both radio cards work.
+    await click(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.twoWay")}"]`)!);
+    expect(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.twoWay")}"]`)?.getAttribute("aria-checked")).toBe("true");
     await click(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.oneWay")}"]`)!);
     expect(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.oneWay")}"]`)?.getAttribute("aria-checked")).toBe("true");
     await click(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.twoWay")}"]`)!);

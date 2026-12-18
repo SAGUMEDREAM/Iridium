@@ -463,10 +463,11 @@ func toCore(p string) bool {
 func (w *Web) Handler(core, app http.Handler) http.Handler {
 	site := func(rw http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/_ir/link" && r.Method == http.MethodGet {
-			w.gateHeaders(rw.Header())
-			rw.Header().Set("Content-Type", "text/html; charset=utf-8")
-			data, _ := webFS.ReadFile("web/link.html")
-			_, _ = rw.Write(data)
+			target := "/#/link"
+			if code := r.URL.Query().Get("code"); code != "" {
+				target += "?code=" + url.QueryEscape(code)
+			}
+			http.Redirect(rw, r, target, http.StatusFound)
 			return
 		}
 		if toCore(r.URL.Path) {

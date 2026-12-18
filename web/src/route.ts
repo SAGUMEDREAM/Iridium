@@ -13,7 +13,7 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number];
 const OLD_TABS: Record<string, SettingsTab | undefined> = { accounts: undefined, terminals: "apps", public: "ir", names: "roles" };
 const tabOf = (x?: string): SettingsTab | undefined => (x && x in OLD_TABS ? OLD_TABS[x] : (SETTINGS_TABS as readonly string[]).includes(x ?? "") ? (x as SettingsTab) : undefined);
 
-export type Route = { name: "home" } | { name: "chat"; id: string; record?: boolean } | { name: "settings"; tab?: SettingsTab } | { name: "usage" };
+export type Route = { name: "home" } | { name: "chat"; id: string; record?: boolean } | { name: "settings"; tab?: SettingsTab } | { name: "usage" } | { name: "link"; code: string };
 
 export function parse(hash: string): Route {
   const h = hash.replace(/^#/, "");
@@ -29,6 +29,8 @@ export function parse(hash: string): Route {
     }
   }
   if (h.startsWith("/settings/usage")) return { name: "usage" };
+  const lk = /^\/link(?:\?(.*))?$/.exec(h);
+  if (lk) return { name: "link", code: new URLSearchParams(lk[1] ?? "").get("code") ?? "" };
   // 管理's addresses (#/manage/<part>) are the settings' too.
   const at = /^\/(?:settings|manage)(?:\/([a-z]+))?/.exec(h);
   if (at) {
@@ -38,7 +40,18 @@ export function parse(hash: string): Route {
   return { name: "home" };
 }
 
-export const hashOf = (r: Route) => (r.name === "chat" ? `#/s/${encodeURIComponent(r.id)}${r.record ? "?record=1" : ""}` : r.name === "home" ? "#/" : r.name === "settings" ? `#/settings${r.tab ? `/${r.tab}` : ""}` : "#/settings/usage");
+export const hashOf = (r: Route) =>
+  r.name === "chat"
+    ? `#/s/${encodeURIComponent(r.id)}${r.record ? "?record=1" : ""}`
+    : r.name === "home"
+      ? "#/"
+      : r.name === "settings"
+        ? `#/settings${r.tab ? `/${r.tab}` : ""}`
+        : r.name === "link"
+          ? r.code
+            ? `#/link?code=${encodeURIComponent(r.code)}`
+            : "#/link"
+          : "#/settings/usage";
 
 /** The sessions opened lately in this tab, the latest first, for the jump box. */
 export function recent(): string[] {
@@ -137,7 +150,7 @@ export function openUsage(at?: UsageAt) {
   go({ name: "usage" }, over(current));
 }
 /** The settings and the usage: windows over the chat, not pages of their own. */
-export const over = (r: Route) => r.name === "settings" || r.name === "usage";
+export const over = (r: Route) => r.name === "settings" || r.name === "usage" || r.name === "link";
 
 /** The row of the settings where a need waits: a credential's under 凭据, the rest under 请求. */
 export const needTab = (kind: string): SettingsTab => (kind.startsWith("secret_") ? "secrets" : "requests");

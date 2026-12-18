@@ -63,8 +63,8 @@ func TestPrivateLinkPair(t *testing.T) {
 			if code := b.asLogin(b.s.webToken, receiver, "GET", "/v1/internal/needs", nil, &inbox); code != 200 || (len(inbox.Pending) == 1) != tc.admin {
 				t.Fatalf("incoming Link visibility: %d, %d pending", code, len(inbox.Pending))
 			}
-			if tc.admin && (inbox.Pending[0].Kind != api.NeedLinkConfirm || inbox.Pending[0].Code != "" || inbox.Pending[0].Asker != a.s.personID(source)) {
-				t.Fatal("expected incoming Link without the private code")
+			if tc.admin && (inbox.Pending[0].Kind != api.NeedLinkConfirm || inbox.Pending[0].Code != "" || inbox.Pending[0].Asker != a.s.personID(source) || inbox.Pending[0].Pair == nil || inbox.Pending[0].Pair.Login == nil || inbox.Pending[0].Pair.Login.Name != "sender") {
+				t.Fatalf("expected incoming Link without private code and with sender name: %+v", inbox.Pending[0])
 			}
 			var preview api.LinkConfirmation
 			path := "/v1/internal/link/confirm"

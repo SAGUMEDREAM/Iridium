@@ -13,7 +13,8 @@ import { Toast } from "@base-ui/react/toast";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { BarChart3, Ellipsis, Gamepad2, Settings, VenetianMask } from "lucide-react";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
-import { queryClient } from "./api/client";
+import { api, queryClient } from "./api/client";
+import { useQuery } from "./api/query";
 import { programsQ } from "./programs";
 import type { Need, Workspace } from "./api/types.gen";
 import { firstScreen, mayPrefetch} from "./chats";
@@ -101,6 +102,7 @@ const SettingsPanel = part(() => import("./settings").then((m) => m.SettingsPane
 const SettingsWindow = part(() => import("./manage").then((m) => m.SettingsWindow));
 const UsagePage = part(() => import("./usage").then((m) => m.UsagePage));
 const GroupEdit = part(() => import("./groupedit").then((m) => m.GroupEdit));
+const LinkConfirmDialog = part(() => import("./linkconfirm").then((m) => m.LinkConfirmDialog));
 // The ⋯ menu's Game, over the pane (game/overlay.tsx): loaded as it is first opened.
 const GameLayer = lazy(() => import("./game/overlay"));
 // The home page (home/home.tsx): its own part of the code, asked for as the pane with nothing open is drawn.
@@ -678,6 +680,40 @@ export function App() {
       onClose={closeSettings}
     />
   );
+  const linkCode = r.name === "link" ? r.code : "";
+  const linkConfirm = useQuery({
+    queryKey: ["linkConfirm", linkCode] as const,
+    queryFn: () => api.linkConfirm(linkCode),
+    enabled: !!linkCode,
+    retry: false,
+    staleTime: 0,
+  });
+  useEffect(() => {
+    if (r.name === "link") {
+      void LinkConfirmDialog.load().catch(() => {});
+      void queryClient.prefetchQuery(agentsQ);
+    }
+  }, [r.name]);
+  const linkOpen = r.name === "link" && (!linkCode || linkConfirm.isSuccess || linkConfirm.isError);
+  const closeLinkConfirm = () => {
+    if (route().name === "link") go(over(under) ? { name: "home" } : under, true);
+  };
+  const linkConfirmWindow = (
+    <Dialog.Root open={linkOpen} onOpenChange={(o) => !o && closeLinkConfirm()}>
+      <FileWindow size="fit" className="min-[520px]:[--win-w:calc(520px*var(--s))]">
+        <Suspense fallback={<Waiting />}>
+          {r.name === "link" && (
+            <LinkConfirmDialog
+              code={linkCode}
+              request={linkConfirm.data}
+              error={linkConfirm.error}
+              onClose={closeLinkConfirm}
+            />
+          )}
+        </Suspense>
+      </FileWindow>
+    </Dialog.Root>
+  );
   const newGroupWindow = phone && full && (
     <Dialog.Root open={newGroupOpen} onOpenChange={(o) => { if (!o && filesOpen) return; setNewGroupOpen(o); }}>
       <FileWindow className="@container">
@@ -775,6 +811,7 @@ export function App() {
         {usageWindow}
         {settingsWindow}
         {newGroupWindow}
+        {linkConfirmWindow}
         <MobileCapsule
           under={under}
           onConfirm={onConfirm}

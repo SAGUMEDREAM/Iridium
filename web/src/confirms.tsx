@@ -13,8 +13,8 @@ import { api } from "./api/client";
 import type { Need } from "./api/types.gen";
 import { CardDetails, CardFrame, CardHead, Facts, MainKey, SecondKey } from "./card";
 import { secretsQ, useWhoList } from "./data";
-import { Unfold } from "./rows";
-import { ChannelPicker, sendable } from "./guest";
+import { PartLabel, Unfold } from "./rows";
+import { ChannelPicker, LinkGroupPicker, sendable, useShownGroups } from "./guest";
 import { t, useLang } from "./i18n";
 import { openChat } from "./route";
 import { showSecret } from "./secrets";
@@ -507,12 +507,16 @@ function PairCard({ c }: { c: Need }) {
   // chosen here (docs/link.md "双向"); nothing chosen, linked all the same.
   const incoming = c.kind === "link_confirm";
   const back = incoming ? !!c.returnScope : !!c.returnLink || (c.pair?.type === "iridium" && !!c.pair.back);
-  const { chosen, groups, rows: offerRows, picker } = useOffers(incoming ? undefined : c.returnScope);
- const [all, setAll] = useState(!incoming && !!c.returnScope?.all);
+  const { chosen, rows: offerRows, count: offerCount, of: offerOf } = useOffers(incoming ? undefined : c.returnScope);
+  const [groups, setGroups] = useState<number[]>(() => (!incoming && c.returnScope?.groups ? [...c.returnScope.groups] : []));
+  const [all, setAll] = useState(!incoming && !!c.returnScope?.all);
+  const [shareBack, setShareBack] = useState(!incoming);
+  const groupCount = useShownGroups().length;
   const answer = async (allow: boolean) => {
     setBusy(allow ? "allow" : "deny");
     try {
-      const r = await api.answerConfirm(c.id, allow, allow && back ? { offered: chosen, ...(all ? { all: true, groups: [] } : { groups }) } : undefined);
+      const sendBack = allow && back && (!incoming || shareBack);
+      const r = await api.answerConfirm(c.id, allow, sendBack ? { offered: chosen, ...(all ? { all: true, groups: [] } : { groups }) } : undefined);
       setLeaving(true);
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
       else toast(allow ? t("confirm.pairDone", { name: r.name ?? c.name ?? "" }) : t("toast.denied"));
@@ -528,8 +532,23 @@ function PairCard({ c }: { c: Need }) {
       <CardHead
         icon={<ConfirmIcon c={c} size={16} />}
         title={confirmTitle(c)}
-        tag={computer ? machineLine(c) : m?.program || m?.type || t("term.channel")}
-        summary={incoming ? c.asker : c.returnLink ? `${t("link.back")} · ${c.returnWho}` : t("confirm.pairCode", { code: c.code ?? "" })}
+        tag={incoming ? t(back ? "link.twoWay" : "link.oneWay") : computer ? machineLine(c) : m?.program || m?.type || t("term.channel")}
+        summary={
+          incoming ? (
+            m?.login?.name ? (
+              <>
+                <span>{m.login.name}</span>{" "}
+                <span className="font-mono text-[11.5px] text-ink-4">{c.asker}</span>
+              </>
+            ) : (
+              c.asker
+            )
+          ) : c.returnLink ? (
+            `${t("link.back")} · ${c.returnWho}`
+          ) : (
+            t("confirm.pairCode", { code: c.code ?? "" })
+          )
+        }
         open={open}
         setOpen={setOpen}
         keys={
@@ -544,14 +563,54 @@ function PairCard({ c }: { c: Need }) {
         }
         extra={
           <>
-            {m?.login && <p className="m-0 text-xs text-ink-3">{t("confirm.pairLogin", { login: m.login.name || m.login.id })}</p>}
+            {!incoming && m?.login && <p className="m-0 text-xs text-ink-3">{t("confirm.pairLogin", { login: m.login.name || m.login.id })}</p>}
             {back && (
-              <>
-                <span className="text-[length:calc(11px*var(--s))] leading-4 text-ink-4">{t("manage.shared")}</span>
-                {offerRows}
-                {(incoming || c.returnLink) && <label className="flex min-h-12 items-center justify-between">{t("link.all")}<Switch label={t("link.all")} on={all} onChange={setAll} /></label>}
- {!all && <div className="-mx-2">{picker}</div>}
-              </>
+              <div className="-mx-2.5 mt-2 flex flex-col pt-2 shadow-[inset_0_1px_0_var(--edge)]">
+                {incoming ? (
+                  <>
+                    <div className="flex min-h-9 items-center justify-between gap-3 px-2.5">
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-medium text-ink">{t("link.shareBackTo", { name: c.name ?? "" })}</div>
+                        <div className="text-xs text-ink-3">{shareBack ? t("link.shareBackInboxOn", { name: c.name ?? "" }) : t("link.shareBackOff")}</div>
+                      </div>
+                      <Switch label={t("link.shareBackTo", { name: c.name ?? "" })} on={shareBack} onChange={setShareBack} />
+                    </div>
+                    <Unfold open={shareBack}>
+                      <div className="flex flex-col pt-1">
+                        <PartLabel label={t("link.localAgents")} note={`${offerCount} / ${offerOf}`} />
+                        {offerRows}
+                        <PartLabel label={t("link.localGroups")} note={all ? t("link.groupsAll") : `${groups.length} / ${groupCount}`} />
+                        <LinkGroupPicker
+                          all={all}
+                          picked={groups}
+                          onChange={(next) => {
+                            setAll(next.all);
+                            setGroups(next.groups);
+                          }}
+                        />
+                      </div>
+                    </Unfold>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-1.5 px-2.5 pb-1 text-xs font-semibold text-ink-2">
+                      <span className="truncate">{t("link.dirOut", { name: c.name ?? "" })}</span>
+                      <span className="shrink-0 font-normal text-ink-4">{t("link.shareOutTag")}</span>
+                    </div>
+                    <PartLabel label={t("link.localAgents")} note={`${offerCount} / ${offerOf}`} />
+                    {offerRows}
+                    <PartLabel label={t("link.localGroups")} note={all ? t("link.groupsAll") : `${groups.length} / ${groupCount}`} />
+                    <LinkGroupPicker
+                      all={all}
+                      picked={groups}
+                      onChange={(next) => {
+                        setAll(next.all);
+                        setGroups(next.groups);
+                      }}
+                    />
+                  </>
+                )}
+              </div>
             )}
           </>
         }

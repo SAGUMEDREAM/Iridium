@@ -246,7 +246,7 @@ func (s *Server) pairAsk(w http.ResponseWriter, r *http.Request) {
 		key := randHex(16)
 		// Neither the private confirmation code nor the polling key belongs in the inbox.
 		nd := s.asks.addNeed(api.Need{Kind: api.NeedLinkConfirm, Name: m.Name, Asker: v2.by.ID,
-			Pair: &api.PairRequest{Name: m.Name, Type: m.Type, Node: m.Node, Back: m.Back}, ReturnScope: v2.back})
+			Pair: &api.PairRequest{Name: m.Name, Type: m.Type, Node: m.Node, Back: m.Back, Login: &api.PairLogin{ID: v2.by.ID, Name: v2.by.Name}}, ReturnScope: v2.back})
 		ps.reqs[key] = &pairReq{v2: v2, need: nd.ID, source: source, at: now}
 		ps.mu.Unlock()
 		reply(w, 200, api.Pairing{Request: key, Code: v2.code, Confirm: requestOrigin(r) + "/_ir/link?code=" + v2.code})

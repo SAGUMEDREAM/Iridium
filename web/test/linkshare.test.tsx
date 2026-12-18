@@ -39,18 +39,9 @@ const click = async (el: Element | null | undefined) => {
   await act(async () => (el as HTMLElement).click());
 };
 const keyOf = (el: HTMLElement, words: string) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === words);
-// The groups' line (guest.tsx GrantPicker) and its popover's rows, in the page's portal.
-const line = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith(t("guest.folders")));
 // The Link's groups, flat (guest.tsx LinkGroupPicker): 全部 first, then each group.
 const chips = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${t("link.groups")}"] button[role="checkbox"]`)];
 const chipOf = (el: HTMLElement, name: string) => chips(el).find((b) => b.textContent === name);
-const rows = () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="group"] button[role="checkbox"]')];
-const rowOf = (name: string) => rows().find((b) => b.textContent?.includes(name));
-const pick = async (el: HTMLElement, names: string[]) => {
-  await click(line(el));
-  for (const n of names) await click(rowOf(n));
-  await click(keyOf(document.body, t("guest.pick")));
-};
 
 beforeEach(() => {
   queryClient.clear();
@@ -141,7 +132,7 @@ describe("another Iridium's pairing card", () => {
   test("the groups picked go with the answer; none picked, none", async () => {
     const answer = vi.spyOn(api, "answerConfirm").mockResolvedValue({ id: "n1", kind: "app_join", state: "allowed" } as never);
     const el = await draw(<ConfirmCard c={need} at="x" />);
-    await pick(el, ["proj"]);
+    await click(chipOf(el, "proj"));
     await click(keyOf(el, t("confirm.allow")));
     expect(answer).toHaveBeenLastCalledWith("n1", true, { offered: [], groups: [1] });
   });

@@ -8,8 +8,10 @@ import {
   ArrowUpRight,
   BookOpen,
   Bot,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Cpu,
   Eye,
   HardDrive,
@@ -1782,6 +1784,10 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
         </Block>
       )}
       <Block>
+        <Field label={t("machines.login")}>
+          <span className="min-w-0 truncate font-mono text-xs text-ink-2 select-all">{member}</span>
+          <CopyKey text={member} />
+        </Field>
         {me?.public && (
           <>
             <Field label={t("manage.passkeys")} onClick={flip("passkeys")} open={is("passkeys")}>
@@ -1941,8 +1947,7 @@ function NewLink({ target, done }: NewLinkProps) {
   const url = target ?? input;
   const [busy, setBusy] = useState(false);
   const { chosen, rows: offerRows } = useOffers(undefined, undefined, useAgentAbout());
-  const desktop = !!useApp();
-  const [mode, setMode] = useState<"one" | "two">(target || desktop ? "one" : "two");
+  const [mode, setMode] = useState<"one" | "two">("one");
   const [all, setAll] = useState(false);
   const [groups, setGroups] = useState<number[]>([]);
   const [initUsers, setInitUsers] = useState<MachineMember[]>([]);
@@ -1978,8 +1983,8 @@ function NewLink({ target, done }: NewLinkProps) {
     }
   };
   const modes: { value: "two" | "one"; label: string; desc: string; icon: LucideIcon; recommended?: boolean }[] = [
-    { value: "two", label: t("link.twoWay"), desc: t("link.twoWayDesc"), icon: ArrowLeftRight, recommended: !desktop },
-    { value: "one", label: t("link.oneWay"), desc: t("link.oneWayDesc"), icon: ArrowRight, recommended: desktop },
+    { value: "one", label: t("link.oneWay"), desc: t("link.oneWayDesc"), icon: ArrowRight, recommended: true },
+    { value: "two", label: t("link.twoWay"), desc: t("link.twoWayDesc"), icon: ArrowLeftRight },
   ];
   return (
     <form
@@ -2118,11 +2123,33 @@ const hostOf = (v: string) => {
 const peerOf = (l: ServerLink, apps?: App[]) => (l.app ? apps?.find((a) => a.id === l.app) : undefined);
 
 function LinkState({ l, peer }: { l: ServerLink; peer?: App }) {
-  if (l.pairing === "pending" && (l.confirm || !l.code)) return <>{t("apps.pending")}</>;
-  if (l.pairing === "pending") return <>{t("confirm.pairCode", { code: l.code ?? "" })}</>;
+  if (l.pairing === "pending" && (l.confirm || !l.code)) {
+    return (
+      <>
+        <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-need" aria-hidden />
+        {t("apps.pending")}
+      </>
+    );
+  }
+  if (l.pairing === "pending") {
+    return (
+      <>
+        <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-need" aria-hidden />
+        {t("confirm.pairCode", { code: l.code ?? "" })}
+      </>
+    );
+  }
   if (l.pairing === "refused" && l.refusal === "name_taken") return <span className="truncate text-err">{t("link.takenThere", { name: l.as ?? "" })}</span>;
   if (l.pairing === "refused" && l.refusal === "bad_name") return <span className="truncate text-err">{t("link.badThere", { name: l.as ?? "" })}</span>;
-  if (l.pairing) return <>{t(l.pairing === "denied" ? "github.denied" : l.pairing === "expired" ? "github.expired" : l.pairing === "refused" ? "link.refused" : "top.connecting")}</>;
+  if (l.pairing) {
+    const failed = l.pairing === "denied" || l.pairing === "expired" || l.pairing === "refused";
+    return (
+      <>
+        <span className={cn("size-1.5 shrink-0 rounded-full", failed ? "bg-err" : "animate-pulse bg-ink-4")} aria-hidden />
+        {t(l.pairing === "denied" ? "github.denied" : l.pairing === "expired" ? "github.expired" : l.pairing === "refused" ? "link.refused" : "top.connecting")}
+      </>
+    );
+  }
   if (l.on === false) return <>{t("manage.off")}</>;
   if (l.taken && l.takenOwn) return <span className="truncate text-err">{t("link.takenOwn", { name: l.name })}</span>;
   if (l.taken) return <span className="truncate text-err">{t("link.takenHere", { name: l.name })}</span>;
@@ -2133,6 +2160,16 @@ function LinkState({ l, peer }: { l: ServerLink; peer?: App }) {
       <span className="size-1.5 shrink-0 rounded-full bg-run" aria-hidden />
       {t("link.connected")}
     </>
+  );
+}
+
+function CopyConfirmKey({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <MainKey onClick={() => void navigator.clipboard.writeText(text).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1800)))}>
+      {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+      <span>{copied ? t("msg.copied") : t("link.copyConfirm")}</span>
+    </MainKey>
   );
 }
 
@@ -2202,7 +2239,9 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
             ) : (
               <Avatar src={peer.avatar} name={peer.name} size={40} />
             )
-          ) : undefined
+          ) : (
+            <Pending size={40} />
+          )
         }
         name={peer ? <Name id={peer.id} name={peer.name} fixed={!me?.admin} /> : l?.name ?? ""}
         figures={
@@ -2220,13 +2259,43 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
       {face.crop}
       {face.input}
 
+      {l?.pairing === "pending" && (l.confirm || l.code) && (
+        <Block title={t("link.confirm")}>
+          {l.confirm ? (
+            <>
+              <p className="m-0 px-2.5 pb-2 text-xs leading-5 text-ink-3">{t("link.pendingConfirmGuide")}</p>
+              <code className="no-bar mx-2.5 block overflow-x-auto px-3 py-1.5 font-mono text-xs leading-5 whitespace-nowrap text-ink-2 shadow-[inset_2px_0_0_var(--edge)] select-all">
+                {l.confirm}
+              </code>
+              <div className="flex flex-wrap items-center gap-2 px-2.5 pt-3 pb-1">
+                <CopyConfirmKey text={l.confirm} />
+                <a href={l.confirm} target="_blank" rel="noopener noreferrer" className={cn(KEY, "g-tag text-ink-2 hover:text-ink")}>
+                  <span>{t("link.openConfirm")}</span>
+                  <ArrowUpRight size={14} aria-hidden />
+                </a>
+              </div>
+            </>
+          ) : (
+            l.code && (
+              <>
+                <p className="m-0 px-2.5 pb-2 text-xs leading-5 text-ink-3">{t("link.pendingGuide")}</p>
+                <div className="flex items-center gap-3 px-2.5 py-1">
+                  <span className="font-mono text-2xl font-semibold tracking-[0.2em] text-ink tabular-nums select-all">{l.code}</span>
+                  <CopyKey text={l.code} />
+                </div>
+              </>
+            )
+          )}
+        </Block>
+      )}
+
       {(l || (peer && bash && !!source)) && (
         <Block title={t("link.connection")}>
           {l && (
             <Field label={t("manage.endpoint")}>
               {l.url ? (
                 <>
-                  <span className="min-w-0 truncate select-all">{l.url}</span>
+                  <span className="min-w-0 truncate font-mono text-xs text-ink-2 select-all">{l.url}</span>
                   <CopyKey text={l.url} />
                 </>
               ) : (
@@ -2234,22 +2303,19 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
               )}
             </Field>
           )}
-          {l?.confirm ? (
-            <Field label={t("link.confirm")}>
-              <a href={l.confirm} target="_blank" rel="noopener noreferrer" className="truncate text-sm underline">
-                {hostOf(l.confirm)}
-              </a>
-              <CopyKey text={l.confirm} />
-            </Field>
-          ) : (
-            l?.code && (
-              <Field label={t("manage.pairCode")}>
-                <span className="font-mono text-xl">{l.code}</span>
+          {l?.pairing === "pending" && scope && (
+            <>
+              <Field label="Agent">
+                <span className={cn("truncate text-sm", offered.length ? "text-ink" : "text-ink-3")}>
+                  {offered.length ? offered.map(agentName).join("、") : t("manage.none")}
+                </span>
               </Field>
-            )
-          )}
-          {l?.pairing === "pending" && (
-            <p className="m-0 px-2 pb-1.5 text-xs leading-5 text-ink-3">{t("link.pendingGuide")}</p>
+              <Field label={t("link.groups")}>
+                <span className={cn("truncate text-sm", scope.all || scope.groups?.length ? "text-ink" : "text-ink-3")}>
+                  {scope.all ? t("link.groupsAll") : scope.groups?.length ? t("manage.count", { n: scope.groups.length }) : t("link.groupsNone")}
+                </span>
+              </Field>
+            </>
           )}
           {l && (
             <Unfold open={ended}>
@@ -2319,7 +2385,11 @@ export function LinkDetail({ l, peer, peerLogins = [] }: { l?: ServerLink; peer?
       {peer && !l?.pairing && me?.admin && <PeerActors node={peer.id} enabled={peer.online} />}
 
       {l ? (
-        bash && <SureFoot label={t("apps.delete")} sure={t("term.revokeSure")} run={removeOutgoing} />
+        bash && (
+          <div className={cn(l.pairing && "mt-2 shadow-[inset_0_1px_0_var(--edge)]")}>
+            <SureFoot label={t("apps.delete")} sure={t("term.revokeSure")} run={removeOutgoing} />
+          </div>
+        )
       ) : (
         peer && me?.admin && <SureFoot label={t("apps.delete")} sure={t("term.revokeSure")} run={() => void revoke(qc, peer.id, peer.name)} />
       )}
