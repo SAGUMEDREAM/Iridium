@@ -13,6 +13,7 @@ import { Menu } from "@base-ui/react/menu";
 import { FileBrowserHandle } from "../src/filebrowser-trigger";
 import type { BrowseAt } from "../src/places";
 import { clearInviteDirs, onPressHand } from "../src/chat/channel/adding";
+import { genericHeld } from "../src/chat/channel/generics";
 import { AddAgents, AgentLocationRow, kindShape, RoleConfirm, useAdd } from "../src/chat/channel/invite";
 import { DraftModels } from "../src/chat/channel/pick";
 import { choicesQ, notePickedModel, rememberedModel } from "../src/chat/choices";
@@ -267,9 +268,10 @@ describe("RoleConfirm model, effort and in-box card picker (#157, #170)", () => 
     await act(async () => sonnetItem.click());
     expect(added).toHaveLength(0);
 
-    // 2. Top picker button opens in-box Recommended + Refresh + Folders view.
+    // 2. Top picker button has hover styling and opens in-box Recommended + Refresh + Folders view.
     const trigger = document.body.querySelector<HTMLButtonElement>("[data-card-pick-trigger]")!;
     expect(trigger).not.toBeNull();
+    expect(trigger.className).toContain("hover:g-picked-in");
     await act(async () => trigger.click());
     expect(document.body.querySelector("[data-card-pick-recommended]")).not.toBeNull();
     expect(document.body.querySelector("[data-card-pick-refresh]")).not.toBeNull();
@@ -325,5 +327,13 @@ describe("RoleConfirm model, effort and in-box card picker (#157, #170)", () => 
     } finally {
       off();
     }
+  });
+
+  test("genericHeld never blocks cosmetic decor cards even when their name is active (#191, #197)", () => {
+    const pool = { entries: [{ name: "Miki", builtin: false, active: true }], total: 1, active: 1, free: 0 };
+    const decor: Role = { id: "d1", kind: "decor", name: "", agent: "" as Role["agent"], agentName: "Miki" };
+    const generic: Role = { id: "g1", name: "Writer", agent: "" as Role["agent"], agentName: "Miki" };
+    expect(genericHeld(decor, pool, new Set(["miki"]))).toBe(false);
+    expect(genericHeld(generic, pool)).toBe(true);
   });
 });

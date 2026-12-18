@@ -409,10 +409,11 @@ export function RoleConfirm({
         cards={decors}
         current={decor}
         label={t("invite.pickDecor")}
+        kind="decor"
         onOpen={() => setPickingCard(true)}
         onClear={() => setDecor(undefined)}
       />
-      <div className="flex shrink-0 items-center gap-2.5 px-2 py-1.5">
+      <div className="flex shrink-0 items-center gap-2.5 px-2.5 py-1.5">
         <RoleFace role={faceRole} size={36} />
         <div className="min-w-0 flex-1">
           <div dir="auto" className="truncate text-sm font-semibold text-ink">{shownTitle}</div>
@@ -422,29 +423,32 @@ export function RoleConfirm({
         </div>
       </div>
       {role.persona && (
-        <p className="m-0 line-clamp-2 shrink-0 px-2 pb-1.5 text-xs leading-4 whitespace-pre-wrap text-ink-3 [overflow-wrap:anywhere]">
+        <p className="m-0 line-clamp-2 shrink-0 px-2.5 pb-1.5 text-xs leading-4 whitespace-pre-wrap text-ink-3 [overflow-wrap:anywhere]">
           {role.persona}
         </p>
       )}
       {asked?.models.length ? (
-        <div className="flex min-h-0 flex-1 flex-col border-t border-(--edge) pt-1">
-          <DraftModels
-            agent={role.agent}
-            at={at}
-            model={activeModel}
-            preferred={role.model || ""}
-            effort={activeEffort}
-            preset={activePreset}
-            attach={activeAttach}
-            set={(next) =>
-              setDraft((cur) => ({
-                ...cur,
-                ...next,
-                ...(next.model !== undefined && next.effort === undefined ? { effort: undefined } : {}),
-              }))
-            }
-          />
-        </div>
+        <>
+          <div role="separator" className="mx-2.5 my-1 shrink-0 border-t border-(--edge)" />
+          <div className="flex min-h-0 flex-1 flex-col">
+            <DraftModels
+              agent={role.agent}
+              at={at}
+              model={activeModel}
+              preferred={role.model || ""}
+              effort={activeEffort}
+              preset={activePreset}
+              attach={activeAttach}
+              set={(next) =>
+                setDraft((cur) => ({
+                  ...cur,
+                  ...next,
+                  ...(next.model !== undefined && next.effort === undefined ? { effort: undefined } : {}),
+                }))
+              }
+            />
+          </div>
+        </>
       ) : null}
       <AddFoot add={confirm} off={off || busy} wake={wake} setWake={setWake} />
     </div>
@@ -719,7 +723,7 @@ export function Kind({ id, k, m, far, i, off, busy, add, generics = [], held: gH
               <CardPickView cards={generics} current={g} held={gHeld} title={t("invite.pickCard")} onPick={setG} onBack={() => setPickingCard(false)} />
             ) : (
               <>
-                <CardPickTrigger cards={generics} current={g} label={t("invite.pickCard")} onOpen={() => setPickingCard(true)} onClear={() => setG(undefined)} />
+                <CardPickTrigger cards={generics} current={g} label={t("invite.pickCard")} kind="card" onOpen={() => setPickingCard(true)} onClear={() => setG(undefined)} />
                 <DraftModels agent={k} at={at} model={p.model} preferred={preferred} effort={effort} preset={p.preset} attach={p.attach ?? ""} set={pick} />
                 <AddFoot add={plain} off={off} wake={wake} setWake={setWake} />
               </>
@@ -763,7 +767,7 @@ function KindPage({ k, at, preferred = "", add, off, generics = [], held = () =>
   }
   return (
     <>
-      <CardPickTrigger cards={generics} current={g} label={t("invite.pickCard")} onOpen={() => setPickingCard(true)} onClear={() => setG(undefined)} />
+      <CardPickTrigger cards={generics} current={g} label={t("invite.pickCard")} kind="card" onOpen={() => setPickingCard(true)} onClear={() => setG(undefined)} />
       <DraftModels agent={k} at={at} model={p.model} preferred={preferred} effort={effort} preset={p.preset} attach={p.attach ?? ""} set={pick} />
       <AddFoot add={() => add(p.model, effort, p.preset, p.attach, g)} off={off} wake={wake} setWake={setWake} />
     </>

@@ -89,6 +89,16 @@ func TestPoolDraw(t *testing.T) {
 	if d, err := draw("s5", NameRequest{Preferred: "Aika"}); err != nil || d.Name != "Aika" || d.Auto {
 		t.Fatalf("reserved agentName for its role: %+v %v", d, err)
 	}
+	// Cosmetic decor card names auto-suffix -2, -3 instead of failing when taken (#191, #197).
+	if d, err := draw("s6", NameRequest{Nick: "Aika", SuffixOnTaken: true}); err != nil || d.Name != "Aika-2" {
+		t.Fatalf("decor suffix -2: %+v %v", d, err)
+	}
+	if d, err := draw("s7", NameRequest{Preferred: "aika", SuffixOnTaken: true}); err != nil || d.Name != "aika-3" {
+		t.Fatalf("decor suffix -3: %+v %v", d, err)
+	}
+	if got := NumberedNick(strings.Repeat("美", 32), 2); len([]rune(got)) != 32 || !strings.HasSuffix(got, "-2") {
+		t.Fatalf("long numbered nick: %q (len=%d)", got, len([]rune(got)))
+	}
 
 	pool, err := st.NamePool()
 	must(t, err)

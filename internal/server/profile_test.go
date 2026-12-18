@@ -1,6 +1,7 @@
 package server
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -335,6 +336,22 @@ func TestDecorCardsAndOverlay(t *testing.T) {
 		Agent: api.AgentClaude,
 		Decor: decor2.ID,
 	}, nil)
+	// Reusing the same decor card while "Chihaya" is already active succeeds and auto-suffixes to "Chihaya-2" (#191, #197).
+	var msDup api.ChannelMembers
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{
+		Agent: api.AgentClaude,
+		Decor: decor2.ID,
+		Nick:  "Chihaya",
+	}, &msDup)
+	var dupNames []string
+	for _, m := range msDup.Members {
+		if m.Session != "" {
+			dupNames = append(dupNames, m.Nick)
+		}
+	}
+	if !slices.Contains(dupNames, "Chihaya") || !slices.Contains(dupNames, "Chihaya-2") {
+		t.Fatalf("expected reused decor card to auto-suffix Chihaya-2, got %v", dupNames)
+	}
 	var recent []api.KindUse
 	l.want(200, "web", "GET", "/v1/internal/roles?used=recent", nil, &recent)
 	if len(recent) == 0 || recent[0].Agent != api.AgentClaude {

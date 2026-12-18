@@ -23,7 +23,7 @@ import { Menu } from "@base-ui/react/menu";
 import { keepPicBitmap } from "../../piccache";
 import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import { useQueries, useQuery } from "../../api/query";
-import { Check, ChevronLeft, Folder, Pencil, Plus, RefreshCw, Server, Shuffle, Sparkles, Trash2 } from "lucide-react";
+import { Check, ChevronLeft, Folder, Palette, Pencil, Plus, RefreshCw, Server, Shuffle, Trash2 } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Color, KindUse, Model, NamePool, NamePoolEntry, NewMember, Role, Session } from "../../api/types.gen";
@@ -3008,7 +3008,7 @@ function DecorHandCard({ role, current, held, phone, onPick }: { role: Role; cur
           <RoleFace role={role} size={FACE_PX[phone ? 1 : 0]} className={cn(FACE_RING, "bg-paper", CARD_FACE[phone ? 1 : 0])} />
         ) : (
           <span className={cn(FACE_RING, "grid place-items-center overflow-hidden rounded-face bg-paper text-ink-3", CARD_FACE[phone ? 1 : 0])}>
-            <Sparkles size={phone ? 18 : 26} aria-hidden />
+            <Palette size={phone ? 18 : 26} aria-hidden />
           </span>
         )
       }

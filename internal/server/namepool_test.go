@@ -65,7 +65,7 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-auto"); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.assignPoolNameAndColor("sess-auto", api.NewSession{Agent: api.AgentClaude, ForChannel: true}, ""); err != nil {
+	if err := l.s.assignPoolNameAndColor("sess-auto", api.NewSession{Agent: api.AgentClaude, ForChannel: true}, "", false); err != nil {
 		t.Fatal(err)
 	}
 	if got := l.s.ch.Name("sess-auto"); got != "FallbackStar" && got != "Sakura" {
@@ -93,13 +93,13 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-x"); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.assignPoolNameAndColor("sess-x", api.NewSession{Agent: api.AgentClaude, ForChannel: true}, ""); err != nil {
+	if err := l.s.assignPoolNameAndColor("sess-x", api.NewSession{Agent: api.AgentClaude, ForChannel: true}, "", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-empty"); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.assignPoolNameAndColor("sess-empty", api.NewSession{Agent: api.AgentClaude, ForChannel: true}, ""); err != nil {
+	if err := l.s.assignPoolNameAndColor("sess-empty", api.NewSession{Agent: api.AgentClaude, ForChannel: true}, "", false); err != nil {
 		t.Fatal(err)
 	}
 	if got := l.s.ch.Name("sess-empty"); got != "" {

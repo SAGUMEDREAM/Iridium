@@ -128,14 +128,14 @@ func (s *Server) removeNamePool(w http.ResponseWriter, r *http.Request) {
 // assignPoolNameAndColor gives session id req's nick, else its role's agentName (preferred), else a
 // name drawn from the pool; and req's colour, else one of those not used. Only a draw can bring a
 // low-pool reminder.
-func (s *Server) assignPoolNameAndColor(id string, req api.NewSession, preferred string) error {
+func (s *Server) assignPoolNameAndColor(id string, req api.NewSession, preferred string, suffixOnTaken bool) error {
 	if req.Nick != "" && !deliver.NickSyntax(req.Nick) {
 		return channel.ErrNick
 	}
 	if !req.Color.Normalize() {
 		return errColor
 	}
-	draw, err := s.st.AssignPoolName(store.NameRequest{Session: id, Nick: req.Nick, Preferred: preferred})
+	draw, err := s.st.AssignPoolName(store.NameRequest{Session: id, Nick: req.Nick, Preferred: preferred, SuffixOnTaken: suffixOnTaken})
 	if err != nil {
 		return err
 	}

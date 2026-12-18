@@ -1,11 +1,11 @@
 // The generic role cards (no agent) as chips, put on a kind's row: a kind's model menu in the +
 // panel (invite.tsx Kind), browsed by their folders (GenericFolders; rolefolders.ts).
-import { Check, ChevronLeft, ChevronRight, Folder, RefreshCw, Sparkles, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Check, ChevronLeft, ChevronRight, Contact, Folder, Palette, RefreshCw, X } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
 import type { NamePool, Role } from "../../api/types.gen";
 import { t } from "../../i18n";
 import { cardsIn, folderName, folderOf, parentOf, subfolders, within } from "../../rolefolders";
-import { roleCalled, RoleFace, roleTitle } from "../../roles";
+import { isDecor, roleCalled, RoleFace, roleTitle } from "../../roles";
 import { cn, MENU_ITEM } from "../../ui";
 import { drawDecorCards, nameHeld } from "./handname";
 
@@ -19,9 +19,11 @@ export const DRILL_CHIP = chip("gap-1.5 px-3", `${PAPER} text-ink-2`);
 export const DRILL_ON = chip("gap-1.5 px-3", "border-ink bg-ink text-paper shadow-[0_1px_5px_rgba(0,0,0,0.18)]");
 export const DRILL_BACK = chip("gap-1 pr-3 pl-2.5", `${PAPER} text-ink`);
 
-/** A generic card whose reserved name an agent holds now (pool), or another card picked has
- *  (taken, lower case): it cannot be put on. */
+/** A generic role card whose reserved name an agent holds now (pool), or another card picked has
+ *  (taken, lower case): it cannot be put on. Cosmetic decor cards are never blocked as 已占用 —
+ *  the server atomically suffixes "-2", "-3", ... on active-name collisions (kumo #191, #197). */
 export const genericHeld = (g: Role, pool: NamePool | undefined, taken: ReadonlySet<string> = new Set()) => {
+  if (isDecor(g)) return false;
   const own = g.agentName?.trim();
   return !!own && (nameHeld(pool, own) || taken.has(own.toLowerCase()));
 };
@@ -93,51 +95,63 @@ export function GenericFolders({ generics, on, held, put }: { generics: readonly
 
 const UNGROUPED_FOLDER = "-";
 const CARD_PICK_RECOMMENDED = 6;
+/** Standard menu row styling for native buttons inside Menu.Popup / Paged (matches newchannel.tsx
+ *  and guest.tsx: MENU_ITEM + hover/focus-visible highlight, kumo #193). */
+const PICK_ROW = cn(MENU_ITEM, "w-full cursor-pointer text-left hover:g-picked-in focus-visible:g-picked-in");
+const MENU_SEP = "mx-2.5 my-1 shrink-0 border-t border-(--edge)";
 
-/** Top trigger row placed above an invite confirmation/model view (kumo #157, #170): shows the
- *  applied decor/generic card (with inline clear) or opens the in-box card picker view. */
+/** Top trigger row placed above an invite confirmation/model view (kumo #157, #170, #193): shows
+ *  the applied decor/generic card (with inline clear) or opens the in-box card picker view. */
 export function CardPickTrigger({
   cards,
   current,
   label,
+  kind = "decor",
+  icon,
   onOpen,
   onClear,
 }: {
   cards: readonly Role[];
   current?: Role;
   label: string;
+  kind?: "decor" | "card";
+  icon?: ReactNode;
   onOpen: () => void;
   onClear: () => void;
 }) {
   if (!cards.length) return null;
   const shownName = current ? current.agentName?.trim() || current.name.trim() || roleTitle(current) : label;
+  const fallbackIcon = icon ?? (kind === "decor" ? <Palette size={15} className="shrink-0 text-ink-3" aria-hidden /> : <Contact size={15} className="shrink-0 text-ink-3" aria-hidden />);
   return (
-    <div className="mb-1 flex shrink-0 items-center gap-1 border-b border-(--edge) pb-1">
-      <button
-        type="button"
-        data-card-pick-trigger=""
-        onClick={onOpen}
-        className={cn(MENU_ITEM, "min-w-0 flex-1 text-left")}
-      >
-        {current ? <RoleFace role={current} size={18} /> : <Sparkles size={15} className="shrink-0 text-ink-3" aria-hidden />}
-        <span dir="auto" className={cn("min-w-0 flex-1 truncate", current ? "font-medium text-ink" : "text-ink-2")}>
-          {shownName}
-        </span>
-        <ChevronRight size={14} className="shrink-0 text-ink-3" aria-hidden />
-      </button>
-      {current && (
+    <>
+      <div className="flex shrink-0 items-center gap-0.5">
         <button
           type="button"
-          data-card-pick-clear=""
-          aria-label={t("hand.clearDecor")}
-          title={t("hand.clearDecor")}
-          onClick={onClear}
-          className="g-press grid size-7 shrink-0 place-items-center rounded-md text-ink-3 outline-none hover:g-picked hover:text-ink pointer-coarse:size-9"
+          data-card-pick-trigger=""
+          onClick={onOpen}
+          className={cn(PICK_ROW, "min-w-0 flex-1")}
         >
-          <X size={14} aria-hidden />
+          {current ? <RoleFace role={current} size={18} /> : fallbackIcon}
+          <span dir="auto" className={cn("min-w-0 flex-1 truncate", current ? "font-medium text-ink" : "text-ink-2")}>
+            {shownName}
+          </span>
+          <ChevronRight size={14} className="shrink-0 text-ink-3" aria-hidden />
         </button>
-      )}
-    </div>
+        {current && (
+          <button
+            type="button"
+            data-card-pick-clear=""
+            aria-label={t("hand.clearDecor")}
+            title={t("hand.clearDecor")}
+            onClick={onClear}
+            className="g-press grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-ink-3 outline-none hover:g-picked-in hover:text-ink focus-visible:g-picked-in pointer-coarse:size-9"
+          >
+            <X size={14} aria-hidden />
+          </button>
+        )}
+      </div>
+      <div role="separator" className={MENU_SEP} />
+    </>
   );
 }
 
@@ -193,7 +207,7 @@ export function CardPickView({
         aria-pressed={active}
         disabled={taken}
         onClick={() => select(r)}
-        className={cn(MENU_ITEM, "w-full text-left disabled:cursor-default disabled:opacity-40", active && "g-picked")}
+        className={cn(PICK_ROW, "disabled:cursor-default disabled:opacity-40", active && "g-picked-in")}
       >
         <RoleFace role={r} size={20} />
         <span dir="auto" className="min-w-0 flex-1 truncate font-medium text-ink">
@@ -213,13 +227,13 @@ export function CardPickView({
 
   return (
     <div data-card-pick-view="" className="g-slide flex min-h-0 flex-1 flex-col">
-      <div className="mb-1 flex shrink-0 items-center gap-1 border-b border-(--edge) pb-1">
+      <div className="flex shrink-0 items-center gap-1">
         <button
           type="button"
           data-card-pick-back=""
           aria-label={t("hand.back")}
           onClick={() => (folder ? setFolder(folder === UNGROUPED_FOLDER ? "" : parentOf(folder)) : onBack())}
-          className="g-press grid size-7 shrink-0 place-items-center rounded-md text-ink-2 outline-none hover:g-picked hover:text-ink pointer-coarse:size-9"
+          className="g-press grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-ink-2 outline-none hover:g-picked-in hover:text-ink focus-visible:g-picked-in pointer-coarse:size-9"
         >
           <ChevronLeft size={16} aria-hidden />
         </button>
@@ -227,6 +241,7 @@ export function CardPickView({
           {headerTitle}
         </span>
       </div>
+      <div role="separator" className={MENU_SEP} />
       <div className="no-bar flex max-h-[min(360px,56dvh)] min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
         {!folder ? (
           <>
@@ -238,7 +253,7 @@ export function CardPickView({
                     type="button"
                     data-card-pick-refresh=""
                     onClick={() => setSeed((s) => s + 1)}
-                    className="g-press flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-ink-3 outline-none hover:g-picked hover:text-ink"
+                    className="g-press flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-ink-3 outline-none hover:g-picked-in hover:text-ink focus-visible:g-picked-in"
                   >
                     <RefreshCw size={11} aria-hidden />
                     <span>{t("hand.moreNames")}</span>
@@ -248,39 +263,42 @@ export function CardPickView({
               {draw.items.map(renderCardRow)}
             </div>
             {roots.length > 0 && (
-              <div data-card-pick-folders="" className="mt-1 flex flex-col border-t border-(--edge) pt-1">
-                <div className="px-2.5 pt-0.5 pb-0.5 text-xs font-medium text-ink-3 select-none">{t("invite.folders")}</div>
-                {roots.map((f) => {
-                  const count = cards.filter((c) => within(folderOf(c), f)).length;
-                  return (
+              <>
+                <div role="separator" className={MENU_SEP} />
+                <div data-card-pick-folders="" className="flex flex-col">
+                  <div className="px-2.5 pt-0.5 pb-0.5 text-xs font-medium text-ink-3 select-none">{t("invite.folders")}</div>
+                  {roots.map((f) => {
+                    const count = cards.filter((c) => within(folderOf(c), f)).length;
+                    return (
+                      <button
+                        key={f}
+                        type="button"
+                        data-card-pick-folder={f}
+                        onClick={() => setFolder(f)}
+                        className={PICK_ROW}
+                      >
+                        <Folder size={15} className="shrink-0 text-ink-3" aria-hidden />
+                        <span dir="auto" className="min-w-0 flex-1 truncate">{folderName(f)}</span>
+                        <span className="shrink-0 text-xs text-ink-3 tabular-nums">{count}</span>
+                        <ChevronRight size={14} className="shrink-0 text-ink-3" aria-hidden />
+                      </button>
+                    );
+                  })}
+                  {ungrouped.length > 0 && (
                     <button
-                      key={f}
                       type="button"
-                      data-card-pick-folder={f}
-                      onClick={() => setFolder(f)}
-                      className={cn(MENU_ITEM, "w-full text-left")}
+                      data-card-pick-folder={UNGROUPED_FOLDER}
+                      onClick={() => setFolder(UNGROUPED_FOLDER)}
+                      className={PICK_ROW}
                     >
                       <Folder size={15} className="shrink-0 text-ink-3" aria-hidden />
-                      <span dir="auto" className="min-w-0 flex-1 truncate">{folderName(f)}</span>
-                      <span className="shrink-0 text-xs text-ink-3 tabular-nums">{count}</span>
+                      <span className="min-w-0 flex-1 truncate">{t("role.folderUngrouped")}</span>
+                      <span className="shrink-0 text-xs text-ink-3 tabular-nums">{ungrouped.length}</span>
                       <ChevronRight size={14} className="shrink-0 text-ink-3" aria-hidden />
                     </button>
-                  );
-                })}
-                {ungrouped.length > 0 && (
-                  <button
-                    type="button"
-                    data-card-pick-folder={UNGROUPED_FOLDER}
-                    onClick={() => setFolder(UNGROUPED_FOLDER)}
-                    className={cn(MENU_ITEM, "w-full text-left")}
-                  >
-                    <Folder size={15} className="shrink-0 text-ink-3" aria-hidden />
-                    <span className="min-w-0 flex-1 truncate">{t("role.folderUngrouped")}</span>
-                    <span className="shrink-0 text-xs text-ink-3 tabular-nums">{ungrouped.length}</span>
-                    <ChevronRight size={14} className="shrink-0 text-ink-3" aria-hidden />
-                  </button>
-                )}
-              </div>
+                  )}
+                </div>
+              </>
             )}
           </>
         ) : (
@@ -293,7 +311,7 @@ export function CardPickView({
                   type="button"
                   data-card-pick-folder={f}
                   onClick={() => setFolder(f)}
-                  className={cn(MENU_ITEM, "w-full text-left")}
+                  className={PICK_ROW}
                 >
                   <Folder size={15} className="shrink-0 text-ink-3" aria-hidden />
                   <span dir="auto" className="min-w-0 flex-1 truncate">{folderName(f)}</span>

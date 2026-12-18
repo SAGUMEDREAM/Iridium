@@ -5,7 +5,7 @@
 // permission checks.
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, Pencil, Sparkles, Trash2, UsersRound } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, Palette, Pencil, Trash2, UsersRound } from "lucide-react";
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "./api/client";
 import { useQuery } from "./api/query";
@@ -218,7 +218,7 @@ export function RoleBoard({
                       label={t("role.decors")}
                       title={
                         <span className="flex items-center gap-1.5">
-                          <Sparkles size={15} className="shrink-0 text-ink-2" aria-hidden />
+                          <Palette size={15} className="shrink-0 text-ink-2" aria-hidden />
                           <span>{t("role.decors")}</span>
                         </span>
                       }
@@ -453,7 +453,7 @@ function RoleCard({
   const pic = avatar ? (
     <img src={avatar} alt="" draggable={false} className="size-full object-cover" />
   ) : decor ? (
-    <Sparkles size={big ? 34 : little ? 18 : 24} className="text-ink-3" />
+    <Palette size={big ? 34 : little ? 18 : 24} className="text-ink-3" />
   ) : (
     <Logo agent={agent} size={big ? 42 : little ? 22 : 30} />
   );
@@ -489,7 +489,7 @@ function RoleCard({
       </span>
       {decor ? (
         <small data-card-kind="" className={cn("relative mt-0.5 flex min-w-0 items-center gap-1 text-ink-3", small)}>
-          <Sparkles size={big ? 13 : 11} className="shrink-0" aria-hidden />
+          <Palette size={big ? 13 : 11} className="shrink-0" aria-hidden />
           <span className="truncate">{t("role.decor")}</span>
         </small>
       ) : (
@@ -596,7 +596,7 @@ function RoleCardKey({ role, hue, small, node, readOnly }: { role: Role; hue: nu
  *  changes it), and beside it the name (a title, typed in place) over its agent. */
 function Head({ tint, agent, avatar, face, decor, children }: { tint: string; agent: Agent; avatar?: string; face?: { label: string; run: () => void }; decor?: boolean; children: ReactNode }) {
   const disc = "grid size-13 place-items-center overflow-hidden rounded-face bg-paper shadow-[0_0_0_0.5px_var(--edge)]";
-  const pic = avatar ? <img src={avatar} alt="" draggable={false} className="size-full object-cover" /> : decor ? <Sparkles size={22} className="text-ink-3" /> : <Logo agent={agent} size={26} />;
+  const pic = avatar ? <img src={avatar} alt="" draggable={false} className="size-full object-cover" /> : decor ? <Palette size={22} className="text-ink-3" /> : <Logo agent={agent} size={26} />;
   return (
     <div className="flex items-center gap-4 pb-3">
       <span
@@ -626,7 +626,7 @@ function HeadTitle({ role, agent, decor }: { role: { agentName?: string; name: s
       </span>
       {decor ? (
         <small data-card-kind="" className="flex items-center gap-1 text-[13.5px] text-ink-3">
-          <Sparkles size={13} aria-hidden />
+          <Palette size={13} aria-hidden />
           <span>{t("role.decor")}</span>
         </small>
       ) : (
@@ -947,7 +947,7 @@ function Editor({ role, hue, node, readOnly, kinds, kindName, folders }: { role:
   const asked = useQuery({ ...choicesQ(role.agent, at), enabled: !decor && !!role.agent }).data;
   // Another model: its effort let go of where that model has no such level.
   const pick = ({ model, ...p }: Draft) => patch(model === undefined ? p : { ...p, model, ...(role.effort && !draftEffort(asked, model, role.effort) ? { effort: "" } : {}) });
-  const portrait = usePortrait(role.avatar, decor ? <Sparkles size={16} className="text-ink-3" /> : <Logo agent={role.agent} size={16} />, (avatar) => patch({ avatar }));
+  const portrait = usePortrait(role.avatar, decor ? <Palette size={16} className="text-ink-3" /> : <Logo agent={role.agent} size={16} />, (avatar) => patch({ avatar }));
   const face = readOnly ? undefined : portrait.face;
   const tint = cardTint(hue, role.color);
   return (
@@ -1098,7 +1098,7 @@ function Maker({ decor, first, kinds, kindName, node, folder: inFolder, folders 
   const [preferred, setPreferred] = useState("");
   const [nameErr, setNameErr] = useState("");
   const [avatar, setAvatar] = useState("");
-  const portrait = usePortrait(avatar, decor ? <Sparkles size={16} className="text-ink-3" /> : <Logo agent={agent} size={16} />, setAvatar);
+  const portrait = usePortrait(avatar, decor ? <Palette size={16} className="text-ink-3" /> : <Logo agent={agent} size={16} />, setAvatar);
   const [persona, setPersona] = useState("");
   const [busy, setBusy] = useState(false);
   const asked = useQuery({ ...choicesQ(agent, at), enabled: !decor && !!agent }).data;

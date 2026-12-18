@@ -381,7 +381,20 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 	start.Agent, start.Cwd = api.Agent(req.Login), req.Cwd
 	rm := s.far.Remote(req.App)
 	ctx = gate.NewContext(ctx, c.Identity)
-	id, err := rm.Open(ctx, sessions.Open{Login: req.Login, Channel: s.channelName(ch), UsedColors: start.UsedColors, New: &start})
+	// A cosmetic decor card never fails joining because its name is already active on the remote
+	// node (kumo #191, #197): retry with "-2", "-3", ... so it also works against older Link peers.
+	baseNick := start.Nick
+	var id string
+	var err error
+	for attempt := 1; attempt <= 64; attempt++ {
+		if attempt > 1 {
+			start.Nick = store.NumberedNick(baseNick, attempt)
+		}
+		id, err = rm.Open(ctx, sessions.Open{Login: req.Login, Channel: s.channelName(ch), UsedColors: start.UsedColors, New: &start})
+		if err == nil || !hadDecor || baseNick == "" || !errors.Is(err, store.ErrNickTaken) {
+			break
+		}
+	}
 	if err != nil {
 		return "", err
 	}

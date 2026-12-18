@@ -931,7 +931,7 @@ func (s *Server) carded(c caller, id string, req api.NewSession, role, decor *st
 	}
 	req.Color = cmp.Or(req.Color, decorColor, roleColor)
 	if req.ForChannel && (s.ch.GiveName == nil || req.Nick != "" || preferred != "" || req.Color != "") {
-		if err := s.assignPoolNameAndColor(id, req, preferred); err != nil {
+		if err := s.assignPoolNameAndColor(id, req, preferred, decor != nil); err != nil {
 			return err
 		}
 	} else if req.Nick != "" {

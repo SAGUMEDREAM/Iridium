@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -151,8 +153,39 @@ func (s *Store) RemoveNamePool(names []string) (removed int, builtin []string, e
 }
 
 // NameRequest assigns a new session's name. Nick is a choice, Preferred its role's agentName.
+// SuffixOnTaken appends -2, -3, ... when the requested name is already active (cosmetic decor cards).
 type NameRequest struct {
 	Session, Nick, Preferred string
+	SuffixOnTaken            bool
+}
+
+// NumberedNick appends "-<n>" to base while keeping the result within a nick's 32-rune limit.
+func NumberedNick(base string, n int) string {
+	tail := "-" + strconv.Itoa(n)
+	runes := []rune(base)
+	if limit := 32 - len([]rune(tail)); len(runes) > limit {
+		runes = runes[:max(limit, 1)]
+	}
+	return string(runes) + tail
+}
+
+func (s *Store) nextFreeNick(tx *sql.Tx, member, base string) (string, error) {
+	active, err := s.activeNames(tx)
+	if err != nil {
+		return "", err
+	}
+	taken := make(map[string]bool, len(active))
+	for _, a := range active {
+		if a.Member != member {
+			taken[gate.NameKey(a.Name)] = true
+		}
+	}
+	for n := 2; ; n++ {
+		cand := NumberedNick(base, n)
+		if !deliver.Reserved(cand) && deliver.ValidNick(cand) && !taken[gate.NameKey(cand)] {
+			return cand, nil
+		}
+	}
 }
 
 // PoolDraw is the name given (Name; "" none free) and, for a draw (Auto), how many stay free.
@@ -162,8 +195,9 @@ type PoolDraw struct {
 	Remaining int
 }
 
-// AssignPoolName gives session Nick, else Preferred (ErrNickTaken where another goes by it), else a
-// free name drawn at random, under the same lock as visibility and manual renames.
+// AssignPoolName gives session Nick, else Preferred (ErrNickTaken where another goes by it, or
+// "-2"/"-3"… when SuffixOnTaken is set for cosmetic decor cards), else a free name drawn at random,
+// under the same lock as visibility and manual renames.
 func (s *Store) AssignPoolName(req NameRequest) (PoolDraw, error) {
 	var draw PoolDraw
 	member := ident.AgentOf(s.Node(), req.Session)
@@ -173,7 +207,14 @@ func (s *Store) AssignPoolName(req NameRequest) (PoolDraw, error) {
 				return fmt.Errorf("%q: %w", name, ErrNickTaken)
 			}
 			if err := s.checkName(tx, member, name); err != nil {
-				return err
+				if !req.SuffixOnTaken || !errors.Is(err, ErrNickTaken) {
+					return err
+				}
+				chosen, err2 := s.nextFreeNick(tx, member, name)
+				if err2 != nil {
+					return err2
+				}
+				name = chosen
 			}
 			draw.Name = name
 			return putAgentName(tx, req.Session, name)
