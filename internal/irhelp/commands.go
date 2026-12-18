@@ -31,9 +31,9 @@ examples:
   ir run -- curl -H "Authorization: Bearer {{API_KEY}}" https://api.example.com
 `,
 	"github": `usage: ir github [credential get|store|erase | gh …]
-  The GitHub logins bound here, * the one this turn uses. What an agent's git and gh run
-  through (Iridium puts them in its environment): git's credential helper, and gh as the person
-  the turn is for. IR_GITHUB_USER=<member> asks for another's.
+  The GitHub logins available to this turn's active permission holders (* the sole active one).
+  What an agent's git and gh run through (Iridium puts them in its environment): git's credential
+  helper, and gh. When 2 or more holders have bindings, set IR_GITHUB_USER=<name or @login>.
 examples:
   ir github                    the bound logins, * this turn's
   ir github gh pr list         gh as this turn's person

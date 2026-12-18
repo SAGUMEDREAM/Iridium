@@ -103,6 +103,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/link/confirm":                      {who: "HMSGN"},
 	"POST internal/link/confirm":                     {who: "HMSGN"},
 	"GET internal/link/access":                       {},
+	"GET internal/link/github":                       {},                                              // bare Link token, single-hop lookup
 	"POST internal/link/binds":                       {who: "LKR"},              // another Iridium's own: of its logins
 	"POST internal/binds":                            {who: "HMSGN"},           // a person of this node
 	"DELETE internal/binds":                          {who: "HMSGN", nf: true}, // no pair: 404

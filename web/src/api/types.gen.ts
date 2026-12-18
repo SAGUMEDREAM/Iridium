@@ -3149,16 +3149,19 @@ export interface GitHubBinding {
   id: number /* int64 */;
   avatar?: string;
   at: number /* int64 */;
+  node?: string;
 }
 /**
  * GitHubList is GET /v1/internal/github: the bindings; Mine, the caller's own login (whose a
- * bind or unbind is); Turn, whose git and gh an agent's turn now runs as ("" none: the machine's
- * own).
+ * bind or unbind is); Turn, whose git and gh an agent's turn now runs as ("" when none bound,
+ * Ambiguous when two or more active holders have bindings, or Revoked when all holders revoked).
  */
 export interface GitHubList {
   bindings: GitHubBinding[];
   mine?: string;
   turn?: string;
+  ambiguous?: boolean;
+  revoked?: boolean;
 }
 /**
  * SetGitHub is PUT /v1/internal/github: the caller's login's token, checked with GitHub first.
@@ -3174,6 +3177,19 @@ export interface GitHubToken {
   member: string;
   login: string;
   token: string;
+}
+/**
+ * GitHubPeer is returned by GET /v1/internal/link/github and PeerGitHub RPC for a single-hop
+ * lookup of a local login's GitHub binding by a linked peer node (Token is omitted unless asked).
+ */
+export interface GitHubPeer {
+  member: string;
+  name?: string;
+  login: string;
+  id: number /* int64 */;
+  avatar?: string;
+  at: number /* int64 */;
+  token?: string;
 }
 /**
  * GitHubDevice is POST /v1/internal/github/device: a binding begun by GitHub's device flow. The

@@ -528,6 +528,9 @@ func (s *Server) forwardTo(ctx context.Context, c caller, app, method string, bo
 		}
 	}
 	as := s.linkLogin(c, app)
+	if method == "message.create" || method == "message.update" || method == "channel.create" {
+		s.notePeerAct(app, c, as)
+	}
 	// The files of this one's it names, sent there first (linkuploads.go).
 	if method == "message.create" {
 		var err error

@@ -58,6 +58,7 @@ type Server struct {
 
 	linkFeed       *hub.Hub
 	receivedAccess sync.Map   // app ID to api.LinkAccess
+	peerActs       sync.Map   // "<peer>\x00<self>/<login>" recorded when a local person writes to peer
 	accessMu       sync.Mutex // serialize roster authorization and writes on this node
 	drops          bindDrops  // the pairs ended here, told to the other nodes (binds.go)
 	botWork        botWorkState

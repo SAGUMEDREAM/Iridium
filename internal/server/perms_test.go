@@ -299,17 +299,16 @@ func TestNonGuestOnly(t *testing.T) {
 		t.Errorf("a login not a guest issues another a link: %d", code)
 	}
 
-	// Another's GitHub token: in a non-guest's turn only; one's own (none here) as before.
+	// GitHub tokens are scoped strictly to the current turn's active holders (#649, #652).
 	agent := "agent-in:" + ch
 	l.s.noteOrigin(caller{Identity: guest}, ch, "")
 	l.want(403, agent, "GET", "/v1/internal/github/token?user=@otae-1204", nil, nil)
 	l.want(204, agent, "GET", "/v1/internal/github/token", nil, nil)
 	l.s.noteOrigin(caller{Identity: nonGuest}, ch, "")
-	var got api.GitHubToken
-	if l.want(200, agent, "GET", "/v1/internal/github/token?user=@otae-1204", nil, &got); got.Token != tok {
-		t.Errorf("a non-guest turn names another: %+v", got)
-	}
+	l.want(403, agent, "GET", "/v1/internal/github/token?user=@otae-1204", nil, nil)
+	l.want(204, agent, "GET", "/v1/internal/github/token", nil, nil)
 	l.s.noteOrigin(caller{Identity: l.s.meIdentity()}, ch, "")
+	var got api.GitHubToken
 	if l.want(200, agent, "GET", "/v1/internal/github/token", nil, &got); got.Token != tok {
 		t.Errorf("the host's turn: %+v", got)
 	}

@@ -49,7 +49,7 @@ Read this before answering how Iridium works, how to configure/share/connect it,
 
 ## 7. Credentials & GitHub
 - **Credentials (`Settings › Credentials / 凭据`)**: Encrypted secrets consumed on the credential's node via `ir run --secret <NAME> -- <cmd>` (`{{NAME}}`, `{{file:NAME}}`, env var); plaintext (including base64/URL-encoded) is masked as `[secret:NAME]` in output. Never ask users to paste secrets in chat—use `<button type="secret" name="NAME" note="…">…</button>` (or `PUT internal/secrets/{name}`) to open a native credential approval card, or direct them to `Settings › Credentials`.
-- **GitHub (`Settings › <your name>`)**: Per-login device-flow or token binding. `git` and `gh` automatically act as the turn initiator's bound account (`ir github` lists bindings; `IR_GITHUB_USER=<member>` overrides). Never run `gh auth login`.
+- **GitHub (`Settings › <your name>`)**: Per-login device-flow or token binding, scoped to the current turn's active permission holders (local first, 1-hop via Link for remote/bound holders). 0 bound falls back to the machine's own login (`204`); 1 bound is used automatically; 2+ bound returns `409` so the agent picks with `IR_GITHUB_USER=<name or @login>`; full turn revocation returns `403`. Never run `gh auth login`.
 
 ## 8. Scenarios (Quick Decision Matrix)
 | User goal | Recommended path | Entry / Command |
