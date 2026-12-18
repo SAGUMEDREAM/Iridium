@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -86,7 +87,44 @@ func physical(f func()) {
 	f()
 }
 
-type winBackend struct{}
+type winBackend struct {
+	wgcMu   sync.Mutex
+	wgcSess *wgcWindowSession
+}
+
+// Close releases any cached Windows.Graphics.Capture session.
+func (b *winBackend) Close() error {
+	b.wgcMu.Lock()
+	defer b.wgcMu.Unlock()
+	if b.wgcSess != nil {
+		b.wgcSess.Close()
+		b.wgcSess = nil
+	}
+	return nil
+}
+
+func (b *winBackend) captureWGC(h windows.HWND) (*image.RGBA, error) {
+	b.wgcMu.Lock()
+	defer b.wgcMu.Unlock()
+	if b.wgcSess != nil && (b.wgcSess.hwnd != h || !b.wgcSess.sameSize()) {
+		b.wgcSess.Close()
+		b.wgcSess = nil
+	}
+	if b.wgcSess == nil {
+		sess, err := openWGCWindowSession(h)
+		if err != nil {
+			return nil, err
+		}
+		b.wgcSess = sess
+	}
+	img, err := b.wgcSess.grab()
+	if err != nil {
+		b.wgcSess.Close()
+		b.wgcSess = nil
+		return nil, err
+	}
+	return img, nil
+}
 
 // NewNativeBackend creates the Windows backend: GDI capture and input posted
 // to one window, never to the person's own mouse and keyboard.
@@ -279,7 +317,7 @@ func (b *winBackend) CaptureWindow(ctx context.Context, w Window) (image.Image, 
 		var full winRect
 		procGetWindowRect.Call(uintptr(h), uintptr(unsafe.Pointer(&full)))
 		vis, _ := frame(h)
-		if wgcImg, werr := captureWindowWGC(h); werr == nil && wgcImg != nil {
+		if wgcImg, werr := b.captureWGC(h); werr == nil && wgcImg != nil {
 			img = wgcImg
 		} else {
 			img, err = blit(int(full.w()), int(full.h()), func(dc uintptr) bool {

@@ -4,6 +4,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { blockOf, type SatoriMessage } from "../satori";
 import { knowApps, ownNode, placeArg, placePath } from "../places";
 import type {
+  CUHostInfo,
   ComputerAgentConfig,
   ComputerAgentState,
   DirListing,
@@ -862,6 +863,18 @@ export const api = {
   githubDevice: () => write<GitHubDevice>("POST", "/v1/internal/github/device"),
   githubDeviceState: (id: string) => write<GitHubDeviceState>("POST", `/v1/internal/github/device/${enc(id)}`),
   unbindGitHub: (member?: string) => write<{ ok: boolean }>("DELETE", member ? `/v1/internal/github/${enc(member)}` : "/v1/internal/github"),
+
+  // --- ICU live screen preview ---
+  cuHosts: () => get<CUHostInfo[]>("/v1/internal/cu/hosts"),
+  cuStreamURL: (opts: { computer?: string; channel?: string; window?: number; tier?: "mini" | "large" }) => {
+    const p = new URLSearchParams();
+    if (opts.computer) p.set("computer", opts.computer);
+    if (opts.channel) p.set("channel", opts.channel);
+    if (opts.window) p.set("window", String(opts.window));
+    if (opts.tier) p.set("tier", opts.tier);
+    const qs = p.toString();
+    return qs ? `/v1/internal/cu/stream?${qs}` : "/v1/internal/cu/stream";
+  },
 };
 
 /** Whether an error is the route not being there (an older daemon, a part turned off): the page

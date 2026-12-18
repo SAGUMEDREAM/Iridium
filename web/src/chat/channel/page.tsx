@@ -47,6 +47,7 @@ import { ReplyActions } from "./actions";
 import { EntryJump, useEntryUnread } from "./entryjump";
 import { justMade, onPressHand } from "./adding";
 import { Hand } from "./hand";
+import { CUScreenOverlay } from "./cuscreen";
 import { dropPicks, onTakePicks } from "./picks";
 import { isOpen, WorkLine } from "../work";
 import { agentRow, askQueue, atWords, plain, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Author, type Did, type Msg, type Work, eventParts, eventBy, eventSelf, isEvent, personName, type EventWords } from "./lib";
@@ -726,6 +727,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
             setHandOpen(false);
           }}
         />
+        <CUScreenOverlay id={id} />
         <Stick key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} ahead={log.behind ? () => log.ahead() : undefined} latest={log.behind ? toLatest : undefined} draw={changed} snapshot={log.snapshot} onFollow={setAtEnd} bottom={stackH} quiet={asking} style={{ paddingTop: padTop, paddingBottom: stackH + 20 }}>
           <div data-column className="chat-scope relative isolate mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 [--depart-gap:1.25rem] sm:px-6">
             {/* What is picked: a plate under each run of it (pickplates.tsx). */}

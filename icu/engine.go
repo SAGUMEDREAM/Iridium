@@ -44,6 +44,47 @@ type MemorySession struct {
 	full  image.Image
 }
 
+// SessionSnapshot is a read-only summary of the latest captured target and action
+// in a MemorySession, safe for callers to inspect without touching internal state.
+type SessionSnapshot struct {
+	Seq        int
+	Display    Display
+	Window     *Window
+	OutSize    Size
+	LastAction *ActionRecord
+	Cursor     *Point
+}
+
+// Snapshot returns a shallow copy of the current target and latest action state.
+func (m *MemorySession) Snapshot() (SessionSnapshot, bool) {
+	if m == nil || m.state == nil {
+		return SessionSnapshot{}, false
+	}
+	st := m.state
+	snap := SessionSnapshot{
+		Seq:     st.Seq,
+		Display: st.Display,
+		OutSize: st.OutSize,
+	}
+	if st.Window != nil {
+		w := *st.Window
+		snap.Window = &w
+	}
+	if st.LastAction != nil {
+		a := *st.LastAction
+		if a.OutPt != nil {
+			pt := *a.OutPt
+			a.OutPt = &pt
+		}
+		snap.LastAction = &a
+	}
+	if st.Cursor != nil {
+		c := *st.Cursor
+		snap.Cursor = &c
+	}
+	return snap, true
+}
+
 // ImageBytes estimates the retained pixel storage for the server's cache.
 func (m *MemorySession) ImageBytes() int {
 	if m.full == nil {

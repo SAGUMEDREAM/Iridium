@@ -4,14 +4,21 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"image"
+	"image/color"
 	"image/draw"
+	"image/jpeg"
+	"io"
 	"math/rand"
 	"net/http"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
@@ -164,4 +171,187 @@ func TestCUCallingNode(t *testing.T) {
 	if code, _ := r.ir("POST", cuEndpoint, req); code != http.StatusForbidden {
 		t.Fatalf("guest turn: %d", code)
 	}
+}
+
+type liveTestScreen struct {
+	cu.Backend
+	mu       sync.Mutex
+	img      *image.RGBA
+	captures atomic.Int64
+}
+
+func (b *liveTestScreen) Displays() ([]cu.Display, error) {
+	b.mu.Lock()
+	size := b.img.Bounds().Size()
+	b.mu.Unlock()
+	return []cu.Display{{Main: true, LogicalW: float64(size.X), LogicalH: float64(size.Y), Scale: 1}}, nil
+}
+
+func (b *liveTestScreen) Capture(context.Context, cu.Display) (image.Image, error) {
+	b.captures.Add(1)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	cp := image.NewRGBA(b.img.Bounds())
+	copy(cp.Pix, b.img.Pix)
+	return cp, nil
+}
+
+func (b *liveTestScreen) setPatch(r image.Rectangle, c color.RGBA) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	draw.Draw(b.img, r, &image.Uniform{C: c}, image.Point{}, draw.Src)
+}
+
+func readOneCUPacket(t *testing.T, rd io.Reader) (api.CUStreamHeader, [][]byte) {
+	t.Helper()
+	var lenBuf [4]byte
+	if _, err := io.ReadFull(rd, lenBuf[:]); err != nil {
+		t.Fatalf("read packet header len: %v", err)
+	}
+	hdrLen := binary.BigEndian.Uint32(lenBuf[:])
+	hdrBytes := make([]byte, hdrLen)
+	if _, err := io.ReadFull(rd, hdrBytes); err != nil {
+		t.Fatalf("read packet header: %v", err)
+	}
+	var hdr api.CUStreamHeader
+	if err := json.Unmarshal(hdrBytes, &hdr); err != nil {
+		t.Fatalf("unmarshal header: %v", err)
+	}
+	slices := make([][]byte, len(hdr.Patches))
+	for i, p := range hdr.Patches {
+		buf := make([]byte, p.Len)
+		if _, err := io.ReadFull(rd, buf); err != nil {
+			t.Fatalf("read patch %d: %v", i, err)
+		}
+		slices[i] = buf
+	}
+	return hdr, slices
+}
+
+// Verifies single-producer fan-out, dirty-tile delta patching, channel activity
+// recording, and clean producer shutdown when all viewers disconnect.
+func TestCULiveStreamDeltaAndFanout(t *testing.T) {
+	t.Parallel()
+	img := image.NewRGBA(image.Rect(0, 0, 640, 400))
+	draw.Draw(img, img.Bounds(), &image.Uniform{C: color.RGBA{245, 245, 245, 255}}, image.Point{}, draw.Src)
+	scr := &liveTestScreen{img: img}
+	l := startWith(t, func(s *Server, _ config.Config, _ string) {
+		s.cu.open = func() (cu.Backend, error) { return scr, nil }
+		s.cu.ready = nil
+	})
+
+	// 1. Hosts endpoint reports local host supported.
+	var hosts []api.CUHostInfo
+	l.want(200, "socket", "GET", "/v1/internal/cu/hosts", nil, &hosts)
+	if len(hosts) == 0 || !hosts[0].Local || !hosts[0].Supported {
+		t.Fatalf("expected local supported host, got %+v", hosts)
+	}
+
+	// 2. Open two concurrent viewers on the same tier -> single producer, both get full keyframe.
+	ctx1, cancel1 := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel1()
+	req1, _ := http.NewRequestWithContext(ctx1, "GET", l.base+"/v1/internal/cu/stream?tier=mini", nil)
+	req1.Header.Set("Cookie", pageCookie(l.s))
+	resp1, err := http.DefaultClient.Do(req1)
+	if err != nil || resp1.StatusCode != 200 {
+		t.Fatalf("stream1: err=%v status=%v", err, resp1)
+	}
+	defer resp1.Body.Close()
+
+	h1, p1 := readOneCUPacket(t, resp1.Body)
+	if h1.Kind != "full" || len(p1) != 1 || h1.W != 480 {
+		t.Fatalf("stream1 first packet: %+v", h1)
+	}
+	if _, err := jpeg.Decode(bytes.NewReader(p1[0])); err != nil {
+		t.Fatalf("stream1 invalid jpeg: %v", err)
+	}
+
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel2()
+	req2, _ := http.NewRequestWithContext(ctx2, "GET", l.base+"/v1/internal/cu/stream?tier=mini", nil)
+	req2.Header.Set("Cookie", pageCookie(l.s))
+	resp2, err := http.DefaultClient.Do(req2)
+	if err != nil || resp2.StatusCode != 200 {
+		t.Fatalf("stream2: err=%v status=%v", err, resp2)
+	}
+	defer resp2.Body.Close()
+	h2, _ := readOneCUPacket(t, resp2.Body)
+	if h2.Kind != "full" || h2.W != 480 {
+		t.Fatalf("stream2 late-join packet should be full keyframe: %+v", h2)
+	}
+
+	// Verify only 1 producer exists for 2 subscribers.
+	l.s.cu.live.mu.Lock()
+	prodCount := len(l.s.cu.live.producers)
+	l.s.cu.live.mu.Unlock()
+	if prodCount != 1 {
+		t.Fatalf("expected 1 shared producer for 2 viewers, got %d", prodCount)
+	}
+
+	// 3. Mutate a localized region -> subscriber receives a compact dirty patch.
+	scr.setPatch(image.Rect(64, 64, 160, 128), color.RGBA{20, 120, 240, 255})
+	l.s.cu.live.notifyAllProducers()
+	var patchHdr api.CUStreamHeader
+	var patchSlices [][]byte
+	for range 4 {
+		patchHdr, patchSlices = readOneCUPacket(t, resp1.Body)
+		if patchHdr.Kind == "patch" {
+			break
+		}
+	}
+	if patchHdr.Kind != "patch" || len(patchSlices) == 0 {
+		t.Fatalf("expected dirty patch after localized change, got %+v", patchHdr)
+	}
+	if _, err := jpeg.Decode(bytes.NewReader(patchSlices[0])); err != nil {
+		t.Fatalf("patch jpeg decode: %v", err)
+	}
+
+	// 4. Close both viewers -> producer tears down cleanly and stops capturing.
+	cancel1()
+	cancel2()
+	resp1.Body.Close()
+	resp2.Body.Close()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		l.s.cu.live.mu.Lock()
+		prodCount = len(l.s.cu.live.producers)
+		l.s.cu.live.mu.Unlock()
+		if prodCount == 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if prodCount != 0 {
+		t.Fatalf("producer leaked after all viewers closed: %d", prodCount)
+	}
+}
+
+// Verifies binary live stream forwarding across a Link pair and permission enforcement.
+func TestCULiveStreamLink(t *testing.T) {
+	t.Parallel()
+	img := image.NewRGBA(image.Rect(0, 0, 640, 400))
+	draw.Draw(img, img.Bounds(), &image.Uniform{C: color.RGBA{220, 235, 250, 255}}, image.Point{}, draw.Src)
+	provider := startWith(t, cuDisplay(img))
+	client := start(t)
+	_, node := pairBoth(t, provider, client)
+
+	hostRef := place.At(place.Host, client.s.nodeName(node))
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", client.base+"/v1/internal/cu/stream?computer="+hostRef+"&tier=mini", nil)
+	req.Header.Set("Cookie", pageCookie(client.s))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("linked stream: err=%v resp=%v", err, resp)
+	}
+	defer resp.Body.Close()
+	hdr, slices := readOneCUPacket(t, resp.Body)
+	if hdr.Kind != "full" || len(slices) != 1 || hdr.W != 480 {
+		t.Fatalf("unexpected linked stream packet: %+v", hdr)
+	}
+	if _, err := jpeg.Decode(bytes.NewReader(slices[0])); err != nil {
+		t.Fatalf("linked stream invalid jpeg: %v", err)
+	}
+	cancel()
 }

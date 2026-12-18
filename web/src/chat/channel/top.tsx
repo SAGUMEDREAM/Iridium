@@ -39,6 +39,7 @@ import { ScriptFace, ScriptPop, scriptState, useScripts, type ScriptPage } from 
 import { ruleLine } from "./scripts";
 import { triggerWords, useRecvName } from "./recv";
 import { WorkKey } from "./workkey";
+import { CUScreenKey } from "./cuscreen";
 import { actsOf } from "./menu";
 import { appAll, hasApp, hasLogin, isLinkPerson, loginOf, peopleOf, pressApp, pressLogin } from "./setup";
 import { farNode, isFar, NODE_TYPE, type Placed } from "../../node";
@@ -205,6 +206,7 @@ export function TopRight({ id }: { id: string }) {
   return (
     <span className={cn("flex shrink-0 items-center", phone ? "gap-0" : "gap-0.5")}>
       {/* Who works, a key left of the members' (kumo + Neon, 2026-11-26). */}
+      <CUScreenKey id={id} />
       <WorkKey id={id} members={members} />
       {/* Each kind's models asked for once idle and as the key is pointed at, pressed or opened,
           for 邀请's menus to pop at once (pick.tsx). */}

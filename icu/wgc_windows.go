@@ -42,6 +42,8 @@ var (
 	iidD3D11Texture2D = windows.GUID{Data1: 0x6f15aaf2, Data2: 0xd208, Data3: 0x4e89, Data4: [8]byte{0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c}}
 	// IClosable {30d5a829-7fa4-4026-83bb-d75bae4ea99e}
 	iidClosable = windows.GUID{Data1: 0x30d5a829, Data2: 0x7fa4, Data3: 0x4026, Data4: [8]byte{0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e}}
+	// IGraphicsCaptureSession3 {f2cdd966-22ae-5ea1-9596-3a289344c3be} (Win11+: IsBorderRequired)
+	iidCaptureSession3 = windows.GUID{Data1: 0xf2cdd966, Data2: 0x22ae, Data3: 0x5ea1, Data4: [8]byte{0x95, 0x96, 0x3a, 0x28, 0x93, 0x44, 0xc3, 0xbe}}
 )
 
 const (
@@ -63,6 +65,7 @@ const (
 	slotFramePoolTryGetNextFrame    = 7
 	slotFramePoolCreateSession      = 10
 	slotCaptureSessionStart         = 6
+	slotCaptureSession3PutBorder    = 7
 	slotCaptureFrameGetSurface      = 6
 	slotDXGIAccessGetInterface      = 3
 	slotClosableClose               = 6
@@ -122,42 +125,56 @@ func makeHString(s string) (uintptr, error) {
 	return hs, nil
 }
 
-// captureWindowWGC captures a non-minimized window via Windows.Graphics.Capture
-// (DWM composition frame), handling occluded GPU/Chromium/DirectX windows cleanly.
-// Callers fall back to PrintWindow when WGC is unavailable or returns an error.
-func captureWindowWGC(h windows.HWND) (*image.RGBA, error) {
+func disableWGCBorder(sess uiaObj) {
+	var sess3 uiaObj
+	if callUIA(sess, slotQueryInterface, uintptr(unsafe.Pointer(&iidCaptureSession3)), uintptr(unsafe.Pointer(&sess3))) == 0 && sess3 != nil {
+		callUIA(sess3, slotCaptureSession3PutBorder, 0)
+		releaseUIA(sess3)
+	}
+}
+
+// wgcWindowSession keeps one D3D11 + WGC frame pool alive for an HWND across
+// repeated live-preview ticks, avoiding per-frame session recreation and yellow
+// border flicker while returning the last frame immediately when static.
+type wgcWindowSession struct {
+	hwnd    windows.HWND
+	w, h    int32
+	dev     uiaObj
+	ctx     uiaObj
+	dxgiDev uiaObj
+	rtDev   uiaObj
+	item    uiaObj
+	pool    uiaObj
+	sess    uiaObj
+	last    *image.RGBA
+}
+
+func openWGCWindowSession(h windows.HWND) (*wgcWindowSession, error) {
 	if procRoGetActivationFactory.Find() != nil || procCreateDirect3D11DeviceFromDXGIDevice.Find() != nil {
 		return nil, fmt.Errorf("WGC unavailable on this Windows build")
 	}
-	if hr, _, _ := procRoInitialize.Call(roInitMultithreaded); hr == 0 || hr == 1 {
-		defer procRoUninitialize.Call()
-	}
+	procRoInitialize.Call(roInitMultithreaded)
 
-	// 1. Create D3D11 device + WinRT IDirect3DDevice wrapper.
-	var dev, ctx uiaObj
-	hr, _, _ := procD3D11CreateDevice.Call(0, d3dDriverTypeHardware, 0, d3dCreateDeviceBGRA, 0, 0, 7 /* D3D11_SDK_VERSION */, uintptr(unsafe.Pointer(&dev)), 0, uintptr(unsafe.Pointer(&ctx)))
-	if hr != 0 || dev == nil || ctx == nil {
-		releaseUIA(ctx)
-		releaseUIA(dev)
+	s := &wgcWindowSession{hwnd: h}
+	ok := false
+	defer func() {
+		if !ok {
+			s.Close()
+		}
+	}()
+
+	hr, _, _ := procD3D11CreateDevice.Call(0, d3dDriverTypeHardware, 0, d3dCreateDeviceBGRA, 0, 0, 7, uintptr(unsafe.Pointer(&s.dev)), 0, uintptr(unsafe.Pointer(&s.ctx)))
+	if hr != 0 || s.dev == nil || s.ctx == nil {
 		return nil, fmt.Errorf("D3D11CreateDevice: %#x", hr)
 	}
-	defer releaseUIA(dev)
-	defer releaseUIA(ctx)
-
-	var dxgiDev uiaObj
-	if callUIA(dev, slotQueryInterface, uintptr(unsafe.Pointer(&iidDXGIDevice)), uintptr(unsafe.Pointer(&dxgiDev))) != 0 || dxgiDev == nil {
+	if callUIA(s.dev, slotQueryInterface, uintptr(unsafe.Pointer(&iidDXGIDevice)), uintptr(unsafe.Pointer(&s.dxgiDev))) != 0 || s.dxgiDev == nil {
 		return nil, fmt.Errorf("QueryInterface(IDXGIDevice) failed")
 	}
-	defer releaseUIA(dxgiDev)
-
-	var rtDev uiaObj
-	hr, _, _ = procCreateDirect3D11DeviceFromDXGIDevice.Call(uintptr(unsafe.Pointer(dxgiDev)), uintptr(unsafe.Pointer(&rtDev)))
-	if hr != 0 || rtDev == nil {
+	hr, _, _ = procCreateDirect3D11DeviceFromDXGIDevice.Call(uintptr(unsafe.Pointer(s.dxgiDev)), uintptr(unsafe.Pointer(&s.rtDev)))
+	if hr != 0 || s.rtDev == nil {
 		return nil, fmt.Errorf("CreateDirect3D11DeviceFromDXGIDevice: %#x", hr)
 	}
-	defer releaseUIA(rtDev)
 
-	// 2. Create GraphicsCaptureItem for HWND.
 	itemName, err := makeHString("Windows.Graphics.Capture.GraphicsCaptureItem")
 	if err != nil {
 		return nil, err
@@ -171,18 +188,15 @@ func captureWindowWGC(h windows.HWND) (*image.RGBA, error) {
 	}
 	defer releaseUIA(interop)
 
-	var item uiaObj
-	if callUIA(interop, slotInteropCreateForWindow, uintptr(h), uintptr(unsafe.Pointer(&iidGraphicsCaptureItem)), uintptr(unsafe.Pointer(&item))) != 0 || item == nil {
+	if callUIA(interop, slotInteropCreateForWindow, uintptr(h), uintptr(unsafe.Pointer(&iidGraphicsCaptureItem)), uintptr(unsafe.Pointer(&s.item))) != 0 || s.item == nil {
 		return nil, fmt.Errorf("CreateForWindow failed")
 	}
-	defer releaseUIA(item)
-
 	var sz wgcSizeInt32
-	if callUIA(item, slotCaptureItemGetSize, uintptr(unsafe.Pointer(&sz))) != 0 || sz.W < 1 || sz.H < 1 || int64(sz.W)*int64(sz.H) > 64<<20 {
+	if callUIA(s.item, slotCaptureItemGetSize, uintptr(unsafe.Pointer(&sz))) != 0 || sz.W < 1 || sz.H < 1 || int64(sz.W)*int64(sz.H) > 64<<20 {
 		return nil, fmt.Errorf("invalid WGC item size %dx%d", sz.W, sz.H)
 	}
+	s.w, s.h = sz.W, sz.H
 
-	// 3. Create free-threaded frame pool and start capture session.
 	poolName, err := makeHString("Windows.Graphics.Capture.Direct3D11CaptureFramePool")
 	if err != nil {
 		return nil, err
@@ -196,38 +210,80 @@ func captureWindowWGC(h windows.HWND) (*image.RGBA, error) {
 	}
 	defer releaseUIA(poolStatics)
 
-	var pool uiaObj
 	packedSize := uintptr(uint32(sz.W)) | uintptr(uint32(sz.H))<<32
-	if callUIA(poolStatics, slotFramePoolCreateFreeThreaded, uintptr(unsafe.Pointer(rtDev)), dxgiFormatB8G8R8A8Unorm, 1, packedSize, uintptr(unsafe.Pointer(&pool))) != 0 || pool == nil {
+	if callUIA(poolStatics, slotFramePoolCreateFreeThreaded, uintptr(unsafe.Pointer(s.rtDev)), dxgiFormatB8G8R8A8Unorm, 2, packedSize, uintptr(unsafe.Pointer(&s.pool))) != 0 || s.pool == nil {
 		return nil, fmt.Errorf("CreateFreeThreaded failed")
 	}
-	defer closeAndRelease(pool)
-
-	var sess uiaObj
-	if callUIA(pool, slotFramePoolCreateSession, uintptr(unsafe.Pointer(item)), uintptr(unsafe.Pointer(&sess))) != 0 || sess == nil {
+	if callUIA(s.pool, slotFramePoolCreateSession, uintptr(unsafe.Pointer(s.item)), uintptr(unsafe.Pointer(&s.sess))) != 0 || s.sess == nil {
 		return nil, fmt.Errorf("CreateCaptureSession failed")
 	}
-	defer closeAndRelease(sess)
-
-	if callUIA(sess, slotCaptureSessionStart) != 0 {
+	disableWGCBorder(s.sess)
+	if callUIA(s.sess, slotCaptureSessionStart) != 0 {
 		return nil, fmt.Errorf("StartCapture failed")
 	}
+	ok = true
+	return s, nil
+}
 
-	// 4. Poll briefly for the first composed frame.
-	var frame uiaObj
-	deadline := time.Now().Add(400 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		if callUIA(pool, slotFramePoolTryGetNextFrame, uintptr(unsafe.Pointer(&frame))) == 0 && frame != nil {
+func (s *wgcWindowSession) Close() {
+	if s == nil {
+		return
+	}
+	closeAndRelease(s.sess)
+	closeAndRelease(s.pool)
+	releaseUIA(s.item)
+	releaseUIA(s.rtDev)
+	releaseUIA(s.dxgiDev)
+	releaseUIA(s.ctx)
+	releaseUIA(s.dev)
+	s.sess, s.pool, s.item, s.rtDev, s.dxgiDev, s.ctx, s.dev = nil, nil, nil, nil, nil, nil, nil
+	s.last = nil
+}
+
+func (s *wgcWindowSession) sameSize() bool {
+	var sz wgcSizeInt32
+	return callUIA(s.item, slotCaptureItemGetSize, uintptr(unsafe.Pointer(&sz))) == 0 && sz.W == s.w && sz.H == s.h
+}
+
+func (s *wgcWindowSession) grab() (*image.RGBA, error) {
+	// Drain queued frames so we always decode the latest composed frame.
+	var latest uiaObj
+	for {
+		var next uiaObj
+		if callUIA(s.pool, slotFramePoolTryGetNextFrame, uintptr(unsafe.Pointer(&next))) != 0 || next == nil {
 			break
 		}
-		time.Sleep(10 * time.Millisecond)
+		if latest != nil {
+			closeAndRelease(latest)
+		}
+		latest = next
 	}
-	if frame == nil {
-		return nil, fmt.Errorf("WGC timed out waiting for frame")
+	if latest == nil {
+		if s.last != nil {
+			return s.last, nil
+		}
+		deadline := time.Now().Add(400 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			if callUIA(s.pool, slotFramePoolTryGetNextFrame, uintptr(unsafe.Pointer(&latest))) == 0 && latest != nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if latest == nil {
+			return nil, fmt.Errorf("WGC timed out waiting for frame")
+		}
 	}
-	defer closeAndRelease(frame)
+	defer closeAndRelease(latest)
 
-	// 5. Extract ID3D11Texture2D, copy to CPU staging texture, and convert BGRA -> RGBA.
+	img, err := readWGCFrame(s.dev, s.ctx, latest)
+	if err != nil {
+		return nil, err
+	}
+	s.last = img
+	return img, nil
+}
+
+func readWGCFrame(dev, ctx, frame uiaObj) (*image.RGBA, error) {
 	var surf uiaObj
 	if callUIA(frame, slotCaptureFrameGetSurface, uintptr(unsafe.Pointer(&surf))) != 0 || surf == nil {
 		return nil, fmt.Errorf("frame.Surface failed")
@@ -290,6 +346,18 @@ func captureWindowWGC(h windows.HWND) (*image.RGBA, error) {
 		}
 	}
 	return img, nil
+}
+
+// captureWindowWGC captures a non-minimized window via Windows.Graphics.Capture
+// (DWM composition frame), handling occluded GPU/Chromium/DirectX windows cleanly.
+// Callers fall back to PrintWindow when WGC is unavailable or returns an error.
+func captureWindowWGC(h windows.HWND) (*image.RGBA, error) {
+	sess, err := openWGCWindowSession(h)
+	if err != nil {
+		return nil, err
+	}
+	defer sess.Close()
+	return sess.grab()
 }
 
 // Keep syscall referenced on all Windows builds even if helper changes.

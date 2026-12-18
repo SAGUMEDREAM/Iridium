@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -32,6 +33,8 @@ func (s *Server) cuRoutes(mux *http.ServeMux) {
 		return s.agentHere(c, r) || s.isLinkCaller(c) && s.usesWhole(c, store.Host)
 	}
 	mux.HandleFunc("GET /v1/internal/cu/cap", s.nonGuestOr(allowed, s.cuCap))
+	mux.HandleFunc("GET /v1/internal/cu/hosts", s.nonGuestOr(allowed, s.cuHosts))
+	mux.HandleFunc("GET /v1/internal/cu/stream", s.nonGuestOr(allowed, s.cuStream))
 	mux.HandleFunc("POST /v1/internal/cu/run", s.nonGuestOr(allowed, s.cuRun))
 	mux.HandleFunc("POST /v1/internal/sessions/inject-image", s.nonGuestOr(s.agentHere, s.injectImage))
 }
@@ -141,6 +144,8 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 			s.forbid(w, r, err)
 			return
 		}
+		origReq := req
+		targetHost := place.At(place.Host, s.nodeName(at.ID))
 		req.Computer = ""
 		setJSON(r, req)
 		resp := s.nodeResponse(w, r, at.ID, "/v1/internal/cu/run", nil)
@@ -151,7 +156,16 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", cmp.Or(resp.Header.Get("Content-Type"), "application/json"))
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(resp.StatusCode)
-		_, _ = io.Copy(w, resp.Body)
+		if resp.StatusCode == http.StatusOK && c.session != "" {
+			var capBuf bytes.Buffer
+			_, _ = io.Copy(w, io.TeeReader(resp.Body, &capBuf))
+			var parsed api.CUResult
+			if json.Unmarshal(capBuf.Bytes(), &parsed) == nil {
+				s.recordCUActivity(c, origReq, targetHost, parsed, nil, 0, 0)
+			}
+		} else {
+			_, _ = io.Copy(w, resp.Body)
+		}
 	case placeHere:
 		if err := s.termsAt(c, ""); err != nil {
 			s.forbid(w, r, err)
@@ -201,6 +215,7 @@ type cuHost struct {
 	ready  func() bool
 	mu     sync.Mutex
 	recent []cuSession
+	live   cuLive
 }
 
 type cuSession struct {
@@ -267,6 +282,9 @@ func (s *Server) cuLocal(w http.ResponseWriter, r *http.Request, c caller, req a
 	}
 	result.Text = s.MaskText(result.Text)
 	result.Error = s.MaskText(result.Error)
+	if c.session != "" {
+		s.recordCUActivity(c, req, place.At(place.Host, s.ownName()), result, nil, 0, 0)
+	}
 	reply(w, http.StatusOK, result)
 }
 
@@ -309,13 +327,28 @@ func (h *cuHost) run(ctx context.Context, key [sha256.Size]byte, dir string, req
 	if run.Total == 0 {
 		return api.CUResult{}, errors.New("empty cu script")
 	}
-	out := api.CUResult{OK: run.StoppedReason == "", Text: run.Text(), Error: run.StoppedReason}
+	out := api.CUResult{OK: run.StoppedReason == "", Text: run.Text(), Error: run.StoppedReason, HostOS: runtime.GOOS}
 	for _, step := range run.Steps {
 		if step.Error != "" {
 			out.Error = step.Error
 		}
 		if step.Changed != nil && (out.Changed == nil || *step.Changed) {
 			out.Changed = step.Changed
+		}
+	}
+	if snap, ok := session.mem.Snapshot(); ok {
+		out.Target = cuTargetLabel(snap.Window, snap.Display)
+		if snap.Window != nil {
+			out.WindowID = snap.Window.ID
+		}
+		out.DisplayID = snap.Display.ID
+		if snap.LastAction != nil {
+			out.ActionOp = snap.LastAction.Op
+			if snap.LastAction.OutPt != nil && snap.OutSize.W > 0 && snap.OutSize.H > 0 {
+				out.ActionX = float64(snap.LastAction.OutPt.X) / float64(snap.OutSize.W)
+				out.ActionY = float64(snap.LastAction.OutPt.Y) / float64(snap.OutSize.H)
+				out.ActionHasPt = true
+			}
 		}
 	}
 	frame := eng.Frame()

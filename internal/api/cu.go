@@ -35,6 +35,84 @@ type CUResult struct {
 	Marks        []CUMark `json:"marks,omitempty"`
 	Changed      *bool    `json:"changed,omitempty"`
 	Error        string   `json:"error,omitempty"`
+	HostOS       string   `json:"hostOs,omitempty"`
+	Target       string   `json:"target,omitempty"`
+	WindowID     uint32   `json:"windowId,omitempty"`
+	DisplayID    uint32   `json:"displayId,omitempty"`
+	ActionOp     string   `json:"actionOp,omitempty"`
+	ActionX      float64  `json:"actionX,omitempty"`
+	ActionY      float64  `json:"actionY,omitempty"`
+	ActionHasPt  bool     `json:"actionHasPt,omitempty"`
+}
+
+// CUHostInfo describes one host reachable for ICU live preview.
+type CUHostInfo struct {
+	Host      string `json:"host"`
+	Name      string `json:"name"`
+	OS        string `json:"os,omitempty"`
+	Supported bool   `json:"supported"`
+	Local     bool   `json:"local,omitempty"`
+}
+
+// CUAction is one recorded model action displayed in a channel's live mini-screen.
+type CUAction struct {
+	Seq     int64   `json:"seq"`
+	At      int64   `json:"at"`
+	Agent   string  `json:"agent,omitempty"`
+	Session string  `json:"session,omitempty"`
+	Op      string  `json:"op"`
+	Summary string  `json:"summary"`
+	OK      bool    `json:"ok"`
+	Error   string  `json:"error,omitempty"`
+	Host    string  `json:"host,omitempty"`
+	Target  string  `json:"target,omitempty"`
+	X       float64 `json:"x,omitempty"`
+	Y       float64 `json:"y,omitempty"`
+	HasPt   bool    `json:"hasPt,omitempty"`
+}
+
+// CULiveState is the lightweight ICU activity metadata carried on hub key "cu:<channel>".
+// It never carries image bytes; frames travel over the binary GET /v1/internal/cu/stream endpoint.
+type CULiveState struct {
+	Channel   string     `json:"channel,omitempty"`
+	Active    bool       `json:"active"`
+	Host      string     `json:"host,omitempty"`
+	OS        string     `json:"os,omitempty"`
+	LiveCap   bool       `json:"liveCap"`
+	WindowID  uint32     `json:"windowId,omitempty"`
+	DisplayID uint32     `json:"displayId,omitempty"`
+	Target    string     `json:"target,omitempty"`
+	OutW      int        `json:"outW,omitempty"`
+	OutH      int        `json:"outH,omitempty"`
+	Seq       int64      `json:"seq"`
+	UpdatedAt int64      `json:"updatedAt,omitempty"`
+	Actions   []CUAction `json:"actions,omitempty"`
+}
+
+// CUStreamPatch describes one raw JPEG slice inside a binary CU stream packet.
+type CUStreamPatch struct {
+	X   int `json:"x"`
+	Y   int `json:"y"`
+	W   int `json:"w"`
+	H   int `json:"h"`
+	Len int `json:"len"`
+}
+
+// CUStreamHeader is the JSON header preceding raw image bytes in GET /v1/internal/cu/stream.
+type CUStreamHeader struct {
+	Seq      int64           `json:"seq"`
+	Kind     string          `json:"kind"` // "full", "patch", "keepalive", "error"
+	MIME     string          `json:"mime,omitempty"`
+	W        int             `json:"w,omitempty"`
+	H        int             `json:"h,omitempty"`
+	Host     string          `json:"host,omitempty"`
+	OS       string          `json:"os,omitempty"`
+	Target   string          `json:"target,omitempty"`
+	WindowID uint32          `json:"windowId,omitempty"`
+	FPS      float64         `json:"fps,omitempty"`
+	Bytes    int             `json:"bytes,omitempty"`
+	Patches  []CUStreamPatch `json:"patches,omitempty"`
+	Error    string          `json:"error,omitempty"`
 }
 
 // CUMark coordinates are pixels of the returned image.
