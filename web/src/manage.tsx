@@ -620,8 +620,11 @@ export function SettingsWindow({
       </Nav.Provider>
     </div>
   );
+  // min-w-0: the full page is a flex row's item (app.tsx's settings-backdrop); without it a page's
+  // widest unbreakable line (a Link's address, a row of group chips) set the whole window's width
+  // and cut its right side off.
   return (
-    <div ref={root} className="settings-scope relative flex min-h-0 flex-1 flex-col bg-paper">
+    <div ref={root} className="settings-scope relative flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
       {fullPage ? <h1 className="sr-only">{t("nav.me")}</h1> : <Dialog.Title className="sr-only">{t("nav.me")}</Dialog.Title>}
       {wide ? (
         fullPage ? (
