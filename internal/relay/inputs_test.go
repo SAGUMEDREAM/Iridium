@@ -232,6 +232,9 @@ func TestMentions(t *testing.T) {
 		_, err := g.r.Post(context.Background(), p)
 		return err
 	}
+	// An <at id> is kept with the name its member goes by (Satori's <at id name>): every reader
+	// shows the name without knowing the id.
+	g.h.known = map[string]string{"n1/agent:b": "b"}
 	for _, text := range []string{`<at name="b"/> by name`, `<at id="n1/agent:b"/> by id`} {
 		if err := send(text); err != nil {
 			t.Fatal(err)
@@ -241,7 +244,7 @@ func TestMentions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ms) < 2 || !strings.HasPrefix(ms[0].Text, `<at id="n1/agent:b" name="b"/> by name`) || !strings.HasPrefix(ms[1].Text, `<at id="n1/agent:b"`) {
+	if len(ms) < 2 || !strings.HasPrefix(ms[0].Text, `<at id="n1/agent:b" name="b"/> by name`) || !strings.HasPrefix(ms[1].Text, `<at id="n1/agent:b" name="b"/> by id`) {
 		t.Errorf("kept as: %+v", ms)
 	}
 	if got := g.ss.given("b"); len(got) != 2 || !strings.Contains(got[0].text, `<author name="a"/><at name="b"/> by name`) {

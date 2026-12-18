@@ -444,7 +444,7 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 			if _, ok := ats[m.Channel]; !ok || !seen(m.Channel) || m.Seq <= unread[m.Channel].Read {
 				continue
 			}
-			text := transcript.FilesAsWords(satori.AtWords(satori.ForwardWords(m.Text), s.ch.Shown))
+			text := transcript.FilesAsWords(satori.AtWords(satori.ForwardWords(m.Text), s.nameOfID))
 			out.Mentions = append(out.Mentions, api.SideMention{Channel: m.Channel, Seq: m.Seq, Sender: m.Name, Text: head(strings.Join(strings.Fields(text), " "), 160)})
 		}
 	}

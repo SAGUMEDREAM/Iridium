@@ -101,6 +101,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 			return api.SendReply{}, err
 		}
 		text, words = satori.WithIDs(text, t.rows), satori.WithIDs(words, t.rows)
+		text, words = satori.WithNames(text, r.host.NameOf), satori.WithNames(words, r.host.NameOf)
 	}
 	if sender != "" {
 		u = satori.User{ID: ident.AgentOf(r.st.Node(), sender)}

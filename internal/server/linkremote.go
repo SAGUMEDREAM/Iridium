@@ -1797,7 +1797,7 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 		for i, c := range n.Channels {
 			if c.ID == ch && c.Data != nil {
 				d := *c.Data
-				d.Last = &api.LastSaid{Role: "user", Text: satori.Plain(satori.Parse(m.Content), nil), At: m.CreatedAt}
+				d.Last = &api.LastSaid{Role: "user", Text: satori.Plain(satori.Parse(satori.WithNames(m.Content, s.nameOfID)), nil), At: m.CreatedAt}
 				if m.User != nil {
 					d.Last.Nick = cmp.Or(m.User.Name, m.User.ID)
 				}

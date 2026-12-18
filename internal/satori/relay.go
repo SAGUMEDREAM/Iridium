@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/ident"
 )
 
 // A channel's message as an agent of it was given it, in that agent's own record (docs/channels.md
@@ -72,10 +71,11 @@ func relayContent(b api.Block, r Relay, mask func(string) string) string {
 var atTag = regexp.MustCompile(`<at(\s[^<>]*?)?\s*(?:/>|>([^<]*)</at>)`)
 
 // AtWords is text with each <at> written in it (outside code) as the words that call it: "@"
-// and its name, "@全体成员" for <at type="all"/>, "@全体Agent" for <at role="agent"/>; an
-// agent's (id "agent:<session>") by nick when nick knows it (docs/channels.md "叫起谁": Markdown
-// and Satori's elements may be mixed in what is said, Iridium reads both).
-func AtWords(text string, nick func(session string) string) string {
+// and its name, "@全体成员" for <at type="all"/>, "@全体Agent" for <at role="agent"/>; one whose
+// id name knows (an agent by its nick, a person by their name, of this Iridium or another) by
+// that name now (docs/channels.md "叫起谁": Markdown and Satori's elements may be mixed in what
+// is said, Iridium reads both).
+func AtWords(text string, name func(id string) string) string {
 	if !strings.Contains(text, "<at") {
 		return text
 	}
@@ -85,7 +85,7 @@ func AtWords(text string, nick func(session string) string) string {
 			if len(els) != 1 || els[0].Type != "at" {
 				return tag
 			}
-			return Plain([]Element{atNick(els[0], nick)}, nil)
+			return Plain([]Element{atName(els[0], name)}, nil)
 		})
 	})
 }
@@ -173,19 +173,29 @@ func Ats(text string) []Element {
 	return out
 }
 
-// atNick is e, if it is an <at> of an agent (id "<node>/agent:<session>") that nick knows, named by
-// that nick: as text it is then "@nick". The one place an <at> becomes a nick, for the
-// elements of a message (atNicks) and for those written in its words (AtWords).
-func atNick(e Element, nick func(session string) string) Element {
-	if e.Type != "at" || nick == nil {
+// atName is e, if it is an <at> whose id name knows, named so: as text it is then "@name". The
+// one place an <at> takes its name, for what is said (WithNames) and as words (AtWords).
+func atName(e Element, name func(id string) string) Element {
+	if e.Type != "at" || name == nil || e.Attr("id") == "" {
 		return e
 	}
-	if _, id, ok := ident.Session(e.Attr("id")); ok {
-		if n := nick(id); n != "" {
-			e.Attrs = append([]Attr{{Key: "name", Value: n}}, slices.DeleteFunc(slices.Clone(e.Attrs), func(a Attr) bool { return a.Key == "name" })...)
-		}
+	if n := name(e.Attr("id")); n != "" {
+		e.Attrs = append(slices.DeleteFunc(slices.Clone(e.Attrs), func(a Attr) bool { return a.Key == "name" }), Attr{Key: "name", Value: n})
 	}
 	return e
+}
+
+// WithNames is text with each <at id> that has no name (outside code) named as name knows it:
+// Satori's <at id name>, so every reader, here, on another Iridium or a platform's bot, shows the
+// name without knowing the id (an <at> of another Iridium's person was "@<node>/<login>" in the
+// list's last words).
+func WithNames(text string, name func(id string) string) string {
+	return MapAts(text, func(e Element) string {
+		if e.Attr("name") == "" {
+			e = atName(e, name)
+		}
+		return String([]Element{e})
+	})
 }
 
 // outsideCode applies f to the parts of Markdown text outside fenced blocks and inline code.

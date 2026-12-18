@@ -688,7 +688,7 @@ func (s *Server) rowOf(c store.Channel, over map[string]store.Overlay) api.Sessi
 func (s *Server) lastSaid(m channel.Message, over map[string]store.Overlay) *api.LastSaid {
 	// Render forwards before clipping the preview, while their closing tags are still present.
 	// Files are shown by kind ([图片], [文件]), never by path.
-	text := transcript.FilesAsWords(satori.AtWords(satori.ForwardWords(m.Text), s.ch.Shown))
+	text := transcript.FilesAsWords(satori.AtWords(satori.ForwardWords(m.Text), s.nameOfID))
 	for _, f := range m.D.Files {
 		word := "[文件]"
 		if f.Kind == api.FileKindImage {
