@@ -93,6 +93,7 @@ var gatedUpgrades = []upgradeStep{
 	{"0.3.0-personal-computers", (*Server).upgradePersonalComputers},
 	{"0.3.0-unbind-computer-groups", (*Server).upgradeUnbindComputerGroups},
 	{"0.3.0-archive-released-peer-sessions", (*Server).upgradeArchiveReleasedPeerSessions},
+	{"0.3.0-archive-orphan-channel-agents", (*Server).upgradeArchiveOrphanChannelAgents},
 	{"0.3.0-secret-access", func(s *Server) error { return s.st.UpgradeSecretAccess() }},
 	{"0.3.0-actor-access", (*Server).upgradeActorAccess},
 }
@@ -1422,6 +1423,99 @@ func (s *Server) upgradeArchiveReleasedPeerSessions() error {
 		}
 	}
 	s.logf("server: upgrade: %d released peer sessions archived", archived)
+	return nil
+}
+
+// upgradeArchiveOrphanChannelAgents archives legacy channel-spawned agents (spawned:<id> present)
+// that are no longer in any unarchived channel and not held by a remote Link, so no orphan agents
+// survive outside channels after removing the Agents settings page (kumo #871, #881).
+func (s *Server) upgradeArchiveOrphanChannelAgents() error {
+	kept, err := s.st.KeptUnder(spawnedKey(""))
+	if err != nil {
+		return err
+	}
+	if len(kept) == 0 {
+		return nil
+	}
+	vis, err := s.st.Visibility()
+	if err != nil {
+		return err
+	}
+	shared, err := s.sharedAgents()
+	if err != nil {
+		return err
+	}
+	shown := func(ch string) bool {
+		row, ok := vis.Row("", ch)
+		return !ok || row.Shown
+	}
+	var hide []store.HideItem
+	var refreshed []string
+	archived := 0
+	for k, v := range kept {
+		sp := parseSpawned(v)
+		if sp == nil {
+			continue
+		}
+		id := strings.TrimPrefix(k, spawnedKey(""))
+		if id == "" || shared[id] {
+			continue
+		}
+		chs := s.ch.Of(id)
+		if slices.ContainsFunc(chs, shown) {
+			continue
+		}
+		did := false
+		if s.m != nil {
+			if st, err := s.m.State(id); err == nil {
+				if !st.Archived {
+					if err := s.m.ArchiveTree(context.Background(), id, true); err != nil {
+						return err
+					}
+					did = true
+				}
+			} else {
+				for vk, row := range vis {
+					if vk[1] == id && row.Shown {
+						hide = append(hide, store.HideItem{Agent: vk[0], Session: vk[1], Size: row.Size})
+						did = true
+					}
+				}
+				if did {
+					refreshed = append(refreshed, id)
+				}
+			}
+		} else {
+			for vk, row := range vis {
+				if vk[1] == id && row.Shown {
+					hide = append(hide, store.HideItem{Agent: vk[0], Session: vk[1], Size: row.Size})
+					did = true
+				}
+			}
+		}
+		// Clean up memberships in already-archived channels so they remain recoverable there.
+		for _, ch := range chs {
+			member := ident.AgentOf(s.self, id)
+			if was, ok := s.memberRow(ch, member); ok {
+				if err := s.ch.Leave(ch, member); err != nil {
+					return err
+				}
+				s.keepArchived(ch, was)
+			}
+		}
+		if did {
+			archived++
+		}
+	}
+	if len(hide) > 0 {
+		if err := s.st.HideAll(hide); err != nil {
+			return err
+		}
+		if s.m != nil {
+			s.m.Refresh(refreshed)
+		}
+	}
+	s.logf("server: upgrade: %d orphan channel agents archived", archived)
 	return nil
 }
 

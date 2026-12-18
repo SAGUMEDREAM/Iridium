@@ -35,7 +35,6 @@ import { applyTheme, initialTheme, keepTheme, keepThemeHere, MeKey, useTellLang,
 import { movesAhead, pageTurn, usePaced } from "./motion";
 import { prefetch, settled } from "./prefetch";
 import { rolesBoardAhead } from "./roles";
-import { AgentsMount, agentsItem } from "./agentsopen";
 import { openRoles, roleShown, showRole } from "./rolesopen";
 import { quotaQ } from "./quota";
 import { publicQ } from "./publicaccess";
@@ -603,7 +602,6 @@ export function App() {
         )}
       </Suspense>
       <GameMount />
-      <AgentsMount />
       <TermMount />
       <ChangelogMount />
       <Suspense fallback={null}>
@@ -909,7 +907,6 @@ function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () =>
   const lead = [
     ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []),
     { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() },
-    agentsItem(),
     ...(full ? [{ icon: <VenetianMask size={15} />, label: t("settings.roles"), ahead: rolesBoardAhead, run: () => openRoles() }] : []),
     allReadItem(),
     { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame },

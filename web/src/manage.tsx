@@ -7,7 +7,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   BookOpen,
-  Bot,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -32,8 +31,7 @@ import {
   VenetianMask,
   X,
 } from "lucide-react";
-import { createContext, Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
-import { agentsAhead } from "./agentsopen";
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { WinKeys } from "./appkey";
 import { AppDownloadPage, AppLocalServerField, AppServerDetail, AppSettingsPage, AppVisualFields } from "./appsettings";
 import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, TIER_KEY } from "./machineroster";
@@ -76,9 +74,9 @@ import { onRolesOpen, roleShown, showRole } from "./rolesopen";
 import { RoleBoard } from "./roleboard";
 import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
-import { useConfirms, useList } from "./store";
+import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
-import { AGENTS, agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, useSure } from "./ui";
+import { AGENTS, agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useLongPress, useMedia, useSure } from "./ui";
 import { useQuery } from "./api/query";
 import { AccessFields, AccessPopover, BindPicker, type BindTo, canEditAccess, grantOfTier, LinkGroupPicker, LinkGroupStrip, LoginAccess, tierLabel, useShownGroups } from "./guest";
 import { actorsQ, PeerActors } from "./actors";
@@ -96,6 +94,9 @@ import { setCUScreenAuto, useCUScreenAuto } from "./chat/channel/custream";
 import { sidebarMode, type SidebarMode } from "./sidebarmode";
 import { oldText } from "./nodebadge";
 import { waveTint } from "./wavehue";
+import { orderByLink, placeLink, saveLinkOrder } from "./linkorder";
+import { useMoves } from "./motion";
+import { dropTarget, endDrag, listDrop, startDrag, touchDrag, useDragged, useOver, type Edge, type Over } from "./reorder";
 import { loginID, personPattern, useBinds } from "./who";
 
 /** Where a secret made here (an invite's link) shows. */
@@ -105,7 +106,6 @@ const HERE = "manage";
  *  you; 外观, 风味装饰, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 轻量 Bash 连接, 凭据; then 成员, Bot, Link.
  *  What a page lists, opened, is a page of its own: "l:" a login, "i:" an invite, "p:" an app,
  *  "k:" a Link out to another Iridium, "c:" a computer, or a form making one (NEW_*). */
-const AgentsBoardLazy = lazy(() => import("./agentsboard").then((m) => ({ default: m.AgentsBoard })));
 const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
 const NEW_APP = "new:app";
@@ -196,8 +196,13 @@ export function SettingsWindow({
 
   const hasAll = canUseAll(me);
   const seesRoles = hasAll || (me?.guilds?.length ?? 0) > 0;
-  const rolePeerList = seesRoles ? rolePeers(allApps) : [];
-  const pairedLinks = links.filter((l) => !l.pairing && !!l.app);
+  const linkOrder = useSettings().data?.linkOrder;
+  const rolePeerList = seesRoles ? orderByLink(rolePeers(allApps), linkOrder, (p) => p.id) : [];
+  const pairedLinks = orderByLink(
+    links.filter((l) => !l.pairing && !!l.app),
+    linkOrder,
+    (l) => l.app || l.id,
+  );
   const hasLocalDesktopServer = !!(appState && (appState.hasLocal || appState.servers.some((s) => s.local)));
   const seesIr = manages || bash || hasLocalDesktopServer;
   const seesMembersGroup = manages || bash;
@@ -210,7 +215,6 @@ export function SettingsWindow({
     tops.push("r:local", ...rolePeerList.map((p) => "r:" + p.id));
   }
   if (bash) tops.push(...kinds.map((x) => "h:" + x.agent));
-  if (me) tops.push("managed");
   if (manages) {
     tops.push("m:local", ...pairedLinks.map((l) => "m:" + l.id));
   }
@@ -232,11 +236,11 @@ export function SettingsWindow({
     if (inOn) return { dir: "in", tip: t("link.dirIn", { name }) };
     return { dir: "none" };
   };
-  const linkRows: { key: string; peerId: string; name: string; avatar?: string; online?: boolean; dir: LinkDir; tip?: string; prefetch?: () => void }[] = [];
+  const rawLinkRows: { key: string; peerId: string; name: string; avatar?: string; online?: boolean; dir: LinkDir; tip?: string; prefetch?: () => void }[] = [];
   for (const l of links) {
     const p = peerOf(l, allApps);
     const { dir, tip } = linkDir(l, p);
-    linkRows.push({
+    rawLinkRows.push({
       key: "k:" + l.id,
       peerId: p?.id || l.app || l.id,
       name: p?.name || l.name,
@@ -255,7 +259,7 @@ export function SettingsWindow({
   }
   for (const a of incomingPeers) {
     const { dir, tip } = linkDir(undefined, a);
-    linkRows.push({
+    rawLinkRows.push({
       key: "p:" + a.id,
       peerId: a.id,
       name: a.name,
@@ -266,6 +270,19 @@ export function SettingsWindow({
       prefetch: a.online && manages ? () => void qc.prefetchQuery(actorsQ(a.id)) : undefined,
     });
   }
+  const linkRows = orderByLink(rawLinkRows, linkOrder, (r) => r.peerId);
+  const linkListRef = useRef<HTMLDivElement>(null);
+  const linkMoves = useMoves(linkListRef);
+  const linkRowOrder = linkRows.map((r) => r.peerId).join(",");
+  const canReorderLinks = bash && linkRows.length > 1;
+  const reorderLink = (fromId: string, toId: string, edge: Edge) => {
+    if (!canReorderLinks || fromId === toId) return;
+    const shown = linkRows.map((r) => r.peerId);
+    const next = placeLink(linkOrder ?? [], shown, fromId, toId, edge);
+    linkMoves(next.join(","));
+    void saveLinkOrder(qc, next);
+  };
+  linkMoves(linkRowOrder);
 
   tops.push(...linkRows.map((m) => m.key));
   if (bash) tops.push(NEW_LINK);
@@ -408,28 +425,8 @@ export function SettingsWindow({
   const open = (x: string) => (setBack(false), setPath([...at, x]));
   const made = (x?: string) => (setBack(false), setPath(x ? [...at.slice(0, -1), x] : at.slice(0, -1)));
   const goBack = () => (setBack(true), setPath(at.slice(0, -1)));
-  const sessions = useList();
   const installedKinds = kinds.filter((x) => !x.missing);
   const remoteComputers = computers.filter((a) => !a.host);
-  const runningAgents = (() => {
-    const seen = new Set<string>();
-    let running = 0;
-    const isBusy = (st?: string) => st === "running" || st === "starting" || st === "compacting";
-    for (const s of sessions ?? []) {
-      if (s.archived) continue;
-      if (s.agents?.length) {
-        for (const a of s.agents) {
-          if (seen.has(a.session)) continue;
-          seen.add(a.session);
-          if (isBusy(a.status)) running++;
-        }
-      } else if (s.agent && !seen.has(s.id)) {
-        seen.add(s.id);
-        if (isBusy(s.status)) running++;
-      }
-    }
-    return running;
-  })();
   const n = (v: number) => (v ? String(v) : undefined);
 
   const row = (
@@ -502,7 +499,7 @@ export function SettingsWindow({
   const showLinks = linkRows.length > 0 || bash;
   const hasFooterMe = wide && fullPage && !!onClose && !appState;
   const hasHeaderGuide = (wide && fullPage) || !wide;
-  const hasWorkGroup = !!me || bash || seesRoles;
+  const hasWorkGroup = bash || seesRoles;
   const hasCollabGroup = seesMembersGroup || showLinks || !!me;
   const hasNodeGroup = seesIr || seesSecrets || bash;
   const ownName = data?.ownName;
@@ -542,19 +539,6 @@ export function SettingsWindow({
       )}
       {hasWorkGroup && (
         <Group first={hasFooterMe && needs.length === 0 && !held} title={t("settings.group.work")}>
-          {me &&
-            row(
-              "managed",
-              icon(Bot, lit === "managed"),
-              t("managed.title"),
-              runningAgents > 0 ? (
-                <>
-                  <span className="size-1.5 rounded-full bg-run" aria-hidden />
-                  <span>{runningAgents}</span>
-                </>
-              ) : undefined,
-              agentsAhead,
-            )}
           {bash && (
             <div role="group" aria-label="Harness">
               {foldRow("harness", icon(Cpu, !fold.harness && lit.startsWith("h:")), "Harness", lit.startsWith("h:"), {
@@ -667,24 +651,35 @@ export function SettingsWindow({
                 ),
               })}
               <NavFold open={fold.link}>
-                {linkRows.map((m) =>
-                  row(
-                    m.key,
-                    m.tip ? (
-                      <Tip label={m.tip}>
-                        <span className="inline-flex shrink-0" aria-label={m.tip}>
+                <div ref={linkListRef} className="relative flex flex-col" {...(canReorderLinks ? listDrop() : undefined)}>
+                  {canReorderLinks && <LinkDropLine list={linkListRef} />}
+                  {linkRows.map((m) => (
+                    <DraggableLinkRow
+                      key={m.key}
+                      rowKey={m.key}
+                      peerId={m.peerId}
+                      name={m.name}
+                      selected={lit === m.key}
+                      faint={m.dir === "none"}
+                      movable={canReorderLinks}
+                      icon={
+                        m.tip ? (
+                          <Tip label={m.tip}>
+                            <span className="inline-flex shrink-0" aria-label={m.tip}>
+                              <LinkPeerIcon id={m.peerId} avatar={m.avatar} name={m.name} dir={m.dir} selected={lit === m.key} />
+                            </span>
+                          </Tip>
+                        ) : (
                           <LinkPeerIcon id={m.peerId} avatar={m.avatar} name={m.name} dir={m.dir} selected={lit === m.key} />
-                        </span>
-                      </Tip>
-                    ) : (
-                      <LinkPeerIcon id={m.peerId} avatar={m.avatar} name={m.name} dir={m.dir} selected={lit === m.key} />
-                    ),
-                    m.name,
-                    m.online ? <span className="size-1.5 rounded-full bg-run" aria-hidden /> : undefined,
-                    m.prefetch,
-                    { child: true, faint: m.dir === "none" },
-                  ),
-                )}
+                        )
+                      }
+                      end={m.online ? <span className="size-1.5 rounded-full bg-run" aria-hidden /> : undefined}
+                      prefetch={m.prefetch}
+                      onSelect={() => pick(m.key)}
+                      onReorder={reorderLink}
+                    />
+                  ))}
+                </div>
               </NavFold>
             </section>
           )}
@@ -766,8 +761,6 @@ export function SettingsWindow({
       <HarnessPage key={harnessKind.agent} kind={harnessKind} computers={all} />
     ) : roleNode ? (
       <RolesNodePage key={roleNode === "local" ? "local" : roleNode.id} peer={roleNode === "local" ? undefined : roleNode} ownName={ownName} links={links} />
-    ) : cur === "managed" ? (
-      <ManagedAgentsPage close={onClose} />
     ) : cur === "requests" ? (
       <RequestsList needs={needs} />
     ) : cur === "secrets" ? (
@@ -823,7 +816,7 @@ export function SettingsWindow({
     appDrag: appHead,
   };
   const fullBleed = k === "r";
-  const fullHeight = cur === "managed" || fullBleed;
+  const fullHeight = fullBleed;
   const pane = (
     <div key={at.join(" ")} className={cn("flex min-h-0 flex-1 flex-col", (at.length > (wide ? 1 : 0) || back) && "g-slide")} data-dir={back ? "back" : undefined}>
       <Nav.Provider value={nav}>
@@ -1017,6 +1010,100 @@ function NavFold({ open, children }: { open: boolean; children: ReactNode }) {
         <div className={cn("flex flex-col", open && "pb-1.5")}>{children}</div>
       </div>
     </div>
+  );
+}
+
+const LINK_DRAG_LANE = "settings-links";
+
+/** Drag-to-reorder child row under Settings › Link (mouse drag + touch long-press drag). */
+function DraggableLinkRow({
+  rowKey,
+  peerId,
+  name,
+  icon,
+  end,
+  selected,
+  faint,
+  movable,
+  prefetch,
+  onSelect,
+  onReorder,
+}: {
+  rowKey: string;
+  peerId: string;
+  name: string;
+  icon: ReactNode;
+  end?: ReactNode;
+  selected: boolean;
+  faint?: boolean;
+  movable: boolean;
+  prefetch?: () => void;
+  onSelect: () => void;
+  onReorder: (fromId: string, toId: string, edge: Edge) => void;
+}) {
+  const dragging = useDragged("link", peerId);
+  const lp = useLongPress(() => {}, {
+    onHeldMove: movable ? (el, from, pid) => touchDrag({ kind: "link", id: peerId, lane: LINK_DRAG_LANE }, el, from, pid) : undefined,
+  });
+  const pref = prefetch ? ahead(prefetch) : undefined;
+  const target = movable ? dropTarget("link", peerId, LINK_DRAG_LANE, (d, edge) => onReorder(d.id, peerId, edge)) : undefined;
+  const extra: Record<string, unknown> = {
+    ...(pref ?? {}),
+    ...(movable ? lp : {}),
+    ...(target ?? {}),
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      pref?.onPointerDown?.();
+      if (movable) lp.onPointerDown(e);
+    },
+    ...(movable
+      ? {
+          draggable: true,
+          onDragStart: (e: React.DragEvent<HTMLElement>) => {
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", peerId);
+            startDrag({ kind: "link", id: peerId, lane: LINK_DRAG_LANE }, e.currentTarget);
+          },
+          onDragEnd: endDrag,
+        }
+      : {}),
+  };
+  return (
+    <NavRow
+      flip={`settings:${rowKey}`}
+      icon={icon}
+      label={name}
+      aria={name}
+      selected={selected}
+      child
+      faint={faint || dragging}
+      end={end && <span className="flex shrink-0 items-center gap-1 pr-0.5 text-xs text-ink-3 tabular-nums">{end}</span>}
+      onClick={onSelect}
+      extra={extra}
+    />
+  );
+}
+
+/** Insertion indicator gliding across the Settings › Link list during drag-to-reorder. */
+function LinkDropLine({ list }: { list: RefObject<HTMLDivElement | null> }) {
+  const over = useOver();
+  const [at, setAt] = useState({ x: 0, y: 0, w: 0, glide: false, on: false });
+  const was = useRef<Over | null>(null);
+  useLayoutEffect(() => {
+    const root = list.current;
+    const el = over && root?.querySelector<HTMLElement>(`[data-place="${CSS.escape(over.line)}"]`);
+    if (el && root) {
+      const pad = parseFloat(getComputedStyle(el).paddingLeft) || 0;
+      const line = { x: el.offsetLeft + pad, y: el.offsetTop + (over.edge === "bottom" ? el.offsetHeight : 0) - 1, w: el.offsetWidth - pad, on: true };
+      setAt((a) => ({ ...line, glide: was.current !== null && a.on }));
+    } else if (over) setAt((a) => (a.on ? { ...a, on: false } : a));
+    was.current = over;
+  }, [over, list]);
+  return (
+    <div
+      aria-hidden
+      className={cn("pointer-events-none absolute top-0 left-0 z-10 h-0.5 rounded-full bg-ink-2 duration-(--dur-2) ease-(--ease-out) motion-reduce:transition-none", at.glide ? "transition-[transform,width,opacity]" : "transition-opacity")}
+      style={{ transform: `translate(${at.x}px, ${at.y}px)`, width: at.w, opacity: over && at.on ? 1 : 0 }}
+    />
   );
 }
 
@@ -1432,22 +1519,6 @@ function ServerStoragePage() {
   );
 }
 
-/** Agent 管理 embedded directly in Settings (agentsboard.tsx), sharing the unified Settings Head. */
-function ManagedAgentsPage({ close }: { close?: () => void }) {
-  const me = useMe().data;
-  if (!me) return null;
-  return (
-    <Suspense fallback={<div className="flex min-h-0 flex-1 flex-col"><Head name={t("managed.title")} /><p className="py-10 text-center text-sm text-ink-3">{t("msg.loading")}</p></div>}>
-      <AgentsBoardLazy
-        embedded
-        me={me}
-        close={() => close?.()}
-        header={(multiBtn) => <Head name={t("managed.title")} keys={multiBtn} />}
-      />
-    </Suspense>
-  );
-}
-
 /** 添加到主屏幕 (install.ts), mobile browsers only: triggers the browser's prompt directly on
  *  Android, or shows the Share menu hint on iOS. Desktop browsers never offer PWA install. */
 function InstallField() {
@@ -1774,21 +1845,23 @@ function LocalMembersPage({
   appLogins: (id: string) => Login[];
 }) {
   const nav = useContext(Nav);
-  const boundPeers: { peer: App; url?: string }[] = [];
+  const linkOrder = useSettings().data?.linkOrder;
+  const rawBoundPeers: { peer: App; url?: string }[] = [];
   const seenPeer = new Set<string>();
   for (const l of links) {
     const p = peerOf(l, apps);
     if (p && !l.pairing && !seenPeer.has(p.id)) {
       seenPeer.add(p.id);
-      boundPeers.push({ peer: p, url: l.url });
+      rawBoundPeers.push({ peer: p, url: l.url });
     }
   }
   for (const a of apps) {
     if (a.type === "iridium" && !seenPeer.has(a.id)) {
       seenPeer.add(a.id);
-      boundPeers.push({ peer: a });
+      rawBoundPeers.push({ peer: a });
     }
   }
+  const boundPeers = orderByLink(rawBoundPeers, linkOrder, (x) => x.peer.id);
   const pending = invites.map((i) => ({
     key: `i:${i.id}`,
     node: (

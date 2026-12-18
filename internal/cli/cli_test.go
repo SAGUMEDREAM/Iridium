@@ -426,6 +426,16 @@ func TestAgentCommands(t *testing.T) {
 	if r := person(t, "api", "channel.update", "channel_id="+cid, "_data.archived:=false"); r.code != 0 {
 		t.Errorf("_data.archived false: %+v", r)
 	}
+	// Archiving the channel also archived its sole agent; restore it back into the channel as a person.
+	wasAgent := runByAgent
+	runByAgent = func() bool { return false }
+	archLines := strings.Split(strings.TrimSpace(person(t, "api", "GET", "internal/channels/"+cid+"/members", "--pick", "archived.member").out), "\n")
+	if m := strings.TrimSpace(archLines[len(archLines)-1]); !strings.Contains(m, "/agent:") {
+		t.Errorf("no archived member to restore: %q", archLines)
+	} else if r := person(t, "api", "POST", "internal/channels/"+cid+"/archived/"+m); r.code != 0 {
+		t.Errorf("restore archived agent %s: %+v", m, r)
+	}
+	runByAgent = wasAgent
 	if r := ls(); !strings.Contains(r.out, cid) {
 		t.Errorf("channel.list after it came back: %+v", r)
 	}

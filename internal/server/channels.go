@@ -2162,18 +2162,36 @@ func (s *Server) memberRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	archive := r.URL.Query().Get("archive") == "1"
+	sp := s.spawnedOf(id)
+	sole := false
+	if sp != nil {
+		vis, err := s.st.Visibility()
+		if err != nil {
+			s.fault(w, r, err)
+			return
+		}
+		shared, err := s.sharedAgents()
+		if err != nil {
+			s.fault(w, r, err)
+			return
+		}
+		sole = followsArchive(sp, ch, shared[id], s.ch.Of(id), nil, func(other string) bool {
+			row, ok := vis.Row("", other)
+			return !ok || row.Shown
+		})
+	}
 	// ?archive=1: its session archived with it, in the one step (移出并归档, kumo, 2026-11-26):
 	// archived first, so the list never has it out of the channel and not yet archived (shown in
-	// its folder a moment, then gone).
+	// its folder a moment, then gone). Channel-owned agents cannot survive outside channels
+	// (kumo #871, #881): removing from their last unarchived channel always archives them.
 	if archive {
-		// One not started for this channel (brought in from elsewhere: by an ir, or another
+		// One not started for a channel here (brought in from elsewhere: by an ir, or another
 		// Iridium's own agent putting itself in) is only taken out (docs/channels.md "移出").
-		sp := s.spawnedOf(id)
 		if c.byAgent() && (c.session == "" || sp == nil || sp.By != c.session) {
 			s.forbid(w, r, &access.Denied{What: "archiving this agent", Rule: "an agent's ir archives only a session it started itself; without archive it is only taken out"})
 			return
 		}
-		if sp == nil || sp.Channel != ch {
+		if sp == nil || (sp.Channel != ch && !sole) {
 			s.forbid(w, r, &access.Denied{What: "archiving this agent", Rule: "an agent not started for this channel is only taken out"})
 			return
 		}
@@ -2181,11 +2199,13 @@ func (s *Server) memberRemove(w http.ResponseWriter, r *http.Request) {
 			s.error(w, r, err)
 			return
 		}
-		// A guest archives an agent started for this channel and in no other.
-		if !s.nonGuest(c) && !c.byAgent() && (s.homeOf(id) != ch) {
-			s.forbid(w, r, &access.Denied{What: "archiving this agent", Need: access.NeedBash, Rule: "without it, only an agent started for this channel and in no other is archived; without archive it is only taken out"})
+		// A guest archives an agent in no other unarchived channel.
+		if !s.nonGuest(c) && !c.byAgent() && !sole {
+			s.forbid(w, r, &access.Denied{What: "archiving this agent", Need: access.NeedBash, Rule: "without it, only an agent in no other channel is archived; without archive it is only taken out"})
 			return
 		}
+	} else if sole && s.far.Far(id) == "" {
+		archive = true
 	}
 	if _, err := s.removeAgents(r.Context(), c, []string{id}, ch, archive); err != nil {
 		s.memberFault(w, r, err)

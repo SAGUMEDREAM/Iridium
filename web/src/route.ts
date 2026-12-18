@@ -6,11 +6,11 @@ import { useSyncExternalStore } from "react";
 
 /** The settings' pages a row pushes (kumo, 2026-12-07: one column, the settings and 管理 in one
  *  window); "ir" (公网访问, the update) is the column itself, at its Iridium group. */
-export const SETTINGS_TABS = ["me", "looks", "fun", "cache", "storage", "app", "ir", "requests", "machines", "computers", "agents", "managed", "roles", "secrets", "links", "apps", "members", "guide"] as const;
+export const SETTINGS_TABS = ["me", "looks", "fun", "cache", "storage", "app", "ir", "requests", "machines", "computers", "agents", "roles", "secrets", "links", "apps", "members", "guide"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 /** The old parts' names (管理's, the settings' pages'), still in links and bookmarks: accounts, 管理
  *  itself, is the column. */
-const OLD_TABS: Record<string, SettingsTab | undefined> = { accounts: undefined, terminals: "apps", public: "ir", names: "roles" };
+const OLD_TABS: Record<string, SettingsTab | undefined> = { accounts: undefined, terminals: "apps", public: "ir", names: "roles", managed: undefined };
 const tabOf = (x?: string): SettingsTab | undefined => (x && x in OLD_TABS ? OLD_TABS[x] : (SETTINGS_TABS as readonly string[]).includes(x ?? "") ? (x as SettingsTab) : undefined);
 
 export type Route = { name: "home" } | { name: "chat"; id: string; record?: boolean } | { name: "settings"; tab?: SettingsTab } | { name: "usage" } | { name: "link"; code: string };

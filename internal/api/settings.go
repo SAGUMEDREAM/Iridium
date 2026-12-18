@@ -17,6 +17,9 @@ type Settings struct {
 	// Sync: 同步更新, the linked Iridiums (their apps here) this one updates with, both ways (config
 	// update.sync; docs/link.md "同步更新"); set by PUT internal/apps/{id}/sync, never here.
 	Sync []string `json:"sync"`
+	// LinkOrder: preferred display order of linked Iridiums (peer app IDs, or link IDs before
+	// pairing), applied across settings, invite panels, role pickers, and file browser.
+	LinkOrder []string `json:"linkOrder"`
 }
 
 // SyncSet is PUT /v1/internal/apps/{id}/sync: 同步更新 with that Iridium on or off, on both sides.
@@ -26,8 +29,9 @@ type SyncSet struct {
 
 // SettingsPatch changes what it gives and nothing else. A mode "" goes back to the agent's own.
 type SettingsPatch struct {
-	IdleReap *string           `json:"idleReap,omitempty"`
-	Modes    map[string]string `json:"modes,omitempty"`
-	Lang     *string           `json:"lang,omitempty"`
-	Beta     *bool             `json:"beta,omitempty"`
+	IdleReap  *string           `json:"idleReap,omitempty"`
+	Modes     map[string]string `json:"modes,omitempty"`
+	Lang      *string           `json:"lang,omitempty"`
+	Beta      *bool             `json:"beta,omitempty"`
+	LinkOrder *[]string         `json:"linkOrder,omitempty"`
 }

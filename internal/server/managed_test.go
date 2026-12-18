@@ -199,19 +199,58 @@ func TestArchiveChannelMembers(t *testing.T) {
 			break
 		}
 	}
-	if st, err := s.ss.State(shared); err != nil || st.Archived || !s.ch.In(a, shared) {
-		t.Fatalf("borrowed agent: %+v %v", st, err)
+	if st, err := s.ss.State(shared); err != nil || !st.Archived || s.ch.In(a, shared) || s.ch.In(b, shared) {
+		t.Fatalf("moved agent not archived with its last active channel: %+v %v", st, err)
 	}
 	if st, err := s.ss.State(child); err != nil || !st.Archived {
 		t.Fatalf("launched child: %+v %v", st, err)
 	}
 	patch(a, false)
-	if ms := s.archivedOf(a); len(ms) != 1 || ms[0].Session != own {
+	ms := s.archivedOf(a)
+	if len(ms) != 2 || !slices.ContainsFunc(ms, func(m api.ChannelMember) bool { return m.Session == own }) ||
+		!slices.ContainsFunc(ms, func(m api.ChannelMember) bool { return m.Session == shared }) {
 		t.Fatalf("recoverable agents: %+v", ms)
 	}
 	l.want(200, "web", "POST", "/v1/internal/channels/"+a+"/archived/"+ident.AgentOf(s.self, own), nil, nil)
 	if st, err := s.ss.State(own); err != nil || st.Archived || !s.ch.In(a, own) {
 		t.Fatalf("restored agent: %+v %v", st, err)
+	}
+}
+
+// upgradeArchiveOrphanChannelAgents archives legacy channel-spawned agents with no remaining
+// unarchived channel while leaving active-channel agents and standalone sessions untouched.
+func TestUpgradeArchiveOrphanChannelAgents(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	s := l.s
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "active"})
+	l.waitReply("web", ch, "ok: active")
+	active := l.agentOf(ch)
+
+	// Legacy orphan: channel-spawned agent detached from every channel and still unarchived.
+	orphan, err := s.m.Create(t.Context(), api.NewSession{Agent: api.AgentClaude, Cwd: l.work}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.keepSpawned(orphan, api.Spawned{Channel: "deleted-channel"})
+
+	// Standalone session: never spawned for a channel.
+	standalone, err := s.m.Create(t.Context(), api.NewSession{Agent: api.AgentClaude, Cwd: l.work}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.upgradeArchiveOrphanChannelAgents(); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := s.ss.State(orphan); err != nil || !st.Archived {
+		t.Fatalf("orphan agent should be archived: %+v %v", st, err)
+	}
+	if st, err := s.ss.State(active); err != nil || st.Archived {
+		t.Fatalf("active channel agent should remain unarchived: %+v %v", st, err)
+	}
+	if st, err := s.ss.State(standalone); err != nil || st.Archived {
+		t.Fatalf("standalone session should remain unarchived: %+v %v", st, err)
 	}
 }
 

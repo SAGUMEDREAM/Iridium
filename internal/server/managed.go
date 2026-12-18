@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // The management window lists sessions by opener, including archived agents
@@ -202,13 +203,13 @@ func (s *Server) archiveChannels(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// A channel owns only agents started for it. A subscription elsewhere (including
-// a peer holding a local session) must never lose its agent as a side effect.
+// Any channel-owned agent with no other unarchived channel (and not held by a
+// remote Link) is archived with the channel so agents cannot survive outside channels.
 // Restore the channel alone: its archived members are individually recoverable.
 func (s *Server) archiveChannelSet(ctx context.Context, c caller, channels []string, on bool) error {
 	var refresh []string
 	defer func() { s.membersChanged(refresh...) }()
-	if !on || !s.nonGuest(c) || c.byAgent() || !c.person() {
+	if !on {
 		return s.m.ArchiveBatch(ctx, channels, on)
 	}
 	vis, err := s.st.Visibility()
@@ -227,6 +228,9 @@ func (s *Server) archiveChannelSet(ctx context.Context, c caller, channels []str
 	leave := map[string][]string{}
 	for _, ch := range channels {
 		for _, id := range s.ch.Agents(ch) {
+			if leave[id] != nil {
+				continue
+			}
 			chs := s.ch.Of(id)
 			if !followsArchive(s.spawnedOf(id), ch, shared[id], chs, selected, func(other string) bool {
 				row, ok := vis.Row("", other)
@@ -334,13 +338,30 @@ func (s *Server) removeAgents(ctx context.Context, c caller, ids []string, only 
 	}
 	byID := make(map[string][]string, len(uniq))
 	affectedCh := make(map[string]bool)
+	alreadyArchivedCh := map[string]bool{}
+	var vis store.Visibility
+	if archive {
+		vis, _ = s.st.Visibility()
+	}
 	for _, id := range uniq {
 		chs := s.ch.Of(id)
 		if only != "" {
 			if !slices.Contains(chs, only) {
 				return nil, channel.ErrNoMember
 			}
-			chs = []string{only}
+			leaveChs := []string{only}
+			// When archiving a member out of its last active channel, also clean up
+			// memberships in any already-archived channels silently (recording it in
+			// their archived member list so restoring those channels can recover it).
+			if archive {
+				for _, ch := range chs {
+					if ch != only && !vis.Shown("", ch) {
+						leaveChs = append(leaveChs, ch)
+						alreadyArchivedCh[ch] = true
+					}
+				}
+			}
+			chs = leaveChs
 		}
 		byID[id] = chs
 		for _, ch := range chs {
@@ -351,10 +372,8 @@ func (s *Server) removeAgents(ctx context.Context, c caller, ids []string, only 
 	// has no remaining agents (and skip posting a leave event into it or into
 	// channels that are already archived).
 	autoArchiveCh := map[string]bool{}
-	alreadyArchivedCh := map[string]bool{}
 	var archivedChList []string
 	if only == "" && archive && len(affectedCh) > 0 {
-		vis, _ := s.st.Visibility()
 		canManage := s.nonGuest(c)
 		for ch := range affectedCh {
 			if !vis.Shown("", ch) {
@@ -386,8 +405,24 @@ func (s *Server) removeAgents(ctx context.Context, c caller, ids []string, only 
 	// memberships so the list never flashes an agent outside its channel.
 	alreadyRefreshed := map[string]bool{}
 	if archive {
-		toArchive := make([]string, 0, len(uniq)+len(archivedChList))
-		toArchive = append(toArchive, uniq...)
+		agentIDs := uniq
+		if only != "" {
+			// Also archive channel-less, unshared sessions hung under the removed agent.
+			if rows, err := s.m.AgentRows(ctx); err == nil {
+				shared, _ := s.sharedAgents()
+				for i, row := range rows {
+					if row.Launcher == "" || seenID[row.ID] {
+						continue
+					}
+					if shared[row.ID] || len(s.ch.Of(row.ID)) > 0 {
+						rows[i].Launcher = ""
+					}
+				}
+				agentIDs = session.ArchiveIDs(rows, uniq, true)
+			}
+		}
+		toArchive := make([]string, 0, len(agentIDs)+len(archivedChList))
+		toArchive = append(toArchive, agentIDs...)
 		toArchive = append(toArchive, archivedChList...)
 		if err := s.archiveSessionsBatch(ctx, toArchive, true); err != nil {
 			return nil, err
@@ -461,7 +496,7 @@ func (s *Server) sharedAgents() (map[string]bool, error) {
 }
 
 func followsArchive(sp *api.Spawned, ch string, shared bool, channels []string, selected map[string]bool, shown func(string) bool) bool {
-	return sp != nil && sp.Channel == ch && !shared && !slices.ContainsFunc(channels, func(other string) bool {
+	return sp != nil && !shared && !slices.ContainsFunc(channels, func(other string) bool {
 		return other != ch && !selected[other] && shown(other)
 	})
 }

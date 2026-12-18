@@ -136,3 +136,69 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("the file lost its own field: %s", b)
 	}
 }
+
+// LinkOrder persists via PUT /v1/internal/settings, bumps the terminals stream key,
+// and orders both linked-Iridium apps and outgoing links in GET /v1/internal/apps.
+func TestLinkOrderSettingsAndApps(t *testing.T) {
+	t.Parallel()
+	b, a1, a2 := start(t), start(t), start(t)
+	pairNamed(t, a1, b, "Hub", "Peer1")
+	pairNamed(t, a2, b, "Hub", "Peer2")
+	n1, n2 := a1.s.self, a2.s.self
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg := config.Default()
+	if err := cfg.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	b.s.ConfigPath = path
+	seqBefore := b.s.terminalsSeq.Load()
+
+	// Set order to [n2, n1] with duplicates and blanks to verify normalization.
+	wantOrder := []string{n2, n1}
+	rawOrder := []string{" " + n2 + " ", "", n1, n2}
+	var st api.Settings
+	b.want(200, "web", "PUT", "/v1/internal/settings", api.SettingsPatch{LinkOrder: &rawOrder}, &st)
+	if !slices.Equal(st.LinkOrder, wantOrder) {
+		t.Fatalf("settings linkOrder: got %v, want %v", st.LinkOrder, wantOrder)
+	}
+	if b.s.terminalsSeq.Load() <= seqBefore {
+		t.Fatal("terminals sequence did not advance after LinkOrder change")
+	}
+	if saved, err := config.Load(path); err != nil || !slices.Equal(saved.LinkOrder, wantOrder) {
+		t.Fatalf("saved config linkOrder: %v (%v)", saved.LinkOrder, err)
+	}
+
+	var apps api.Apps
+	b.want(200, "web", "GET", "/v1/internal/apps", nil, &apps)
+	var peerIDs []string
+	for _, a := range apps.Apps {
+		if a.Type == linkAppType {
+			peerIDs = append(peerIDs, a.ID)
+		}
+	}
+	if !slices.Equal(peerIDs, wantOrder) {
+		t.Fatalf("apps iridium order: got %v, want %v", peerIDs, wantOrder)
+	}
+	var linkIDs []string
+	for _, l := range apps.Links {
+		linkIDs = append(linkIDs, l.App)
+	}
+	if !slices.Equal(linkIDs, wantOrder) {
+		t.Fatalf("links order: got %v, want %v", linkIDs, wantOrder)
+	}
+
+	// Flip order to [n1, n2] and verify GET /v1/internal/apps reflects it immediately.
+	flipped := []string{n1, n2}
+	b.want(200, "web", "PUT", "/v1/internal/settings", api.SettingsPatch{LinkOrder: &flipped}, &st)
+	apps = api.Apps{}
+	b.want(200, "web", "GET", "/v1/internal/apps", nil, &apps)
+	peerIDs = nil
+	for _, a := range apps.Apps {
+		if a.Type == linkAppType {
+			peerIDs = append(peerIDs, a.ID)
+		}
+	}
+	if !slices.Equal(peerIDs, flipped) {
+		t.Fatalf("flipped apps iridium order: got %v, want %v", peerIDs, flipped)
+	}
+}

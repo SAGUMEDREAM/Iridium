@@ -14,7 +14,6 @@ import { LinkDot } from "../link";
 import { back as goBack, go, openChat, openUsage } from "../route";
 import { openRoles } from "../rolesopen";
 import { rolesBoardAhead } from "../roles";
-import { agentsItem } from "../agentsopen";
 import { allReadItem, MenuItems, Rename, sessionActions, SideKey, useInboxData } from "../sidebar";
 import { badge } from "../unread";
 import { sessionTags } from "../colors";
@@ -149,7 +148,6 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
     { icon: <House size={15} />, label: t("nav.home"), run: () => go({ name: "home" }) },
     ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []),
     { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() },
-    agentsItem(),
     ...(full ? [{ icon: <VenetianMask size={15} />, label: t("settings.roles"), ahead: rolesBoardAhead, run: () => openRoles() }] : []),
     allReadItem(),
     { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame },

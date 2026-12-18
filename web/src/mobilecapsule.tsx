@@ -2,7 +2,7 @@
 // composer and home bar (styles.css --phone-dock-*) so opening any sheet, settings page, or
 // FileWindow never changes the bottom bar's width, height, position, corners, or controls.
 // Strictly two mobile bottom states exist: the chat composer, or this fixed unified dock.
-import { Archive, ArchiveRestore, ArrowLeft, ArrowUp } from "lucide-react";
+import { ArrowLeft, ArrowUp } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Need, Status } from "./api/types.gen";
@@ -15,7 +15,7 @@ import { createAt } from "./places";
 import { openUsage, useRoute, type Route } from "./route";
 import { useList } from "./store";
 import { hideTerm, openTermAt, useTermOpen } from "./tty/open";
-import { cn, IconKey, PHONE, useMedia, usePresence, useSure } from "./ui";
+import { cn, IconKey, PHONE, useMedia, usePresence } from "./ui";
 import { fingersUp, wheelBegan } from "./wheelway";
 
 export const SWIPE_CLOSE_PX = 36;
@@ -29,95 +29,9 @@ export type CapsulePulse = {
   work?: { status: Status; who: string; stage: string; steps?: number; more?: number; jump?: () => void };
 };
 
-export type CapsuleBatch = {
-  selectionKey: string;
-  picked: number;
-  affected: number;
-  channels: number;
-  archived: boolean;
-  busy: boolean;
-  progress?: { done: number; total: number };
-  cancel: () => void;
-  apply: () => void;
-};
-
-/** No-op compatibility exports: the mobile bottom dock stays fixed and never gets hijacked by
- *  channel pulses, approval banners, or multi-select footers (kumo, 2026-12-13). */
+/** No-op compatibility export: the mobile bottom dock stays fixed and never gets hijacked by
+ *  channel pulses or approval banners (kumo, 2026-12-13). */
 export function setCapsulePulse(_channel: string, _pulse: CapsulePulse | null) {}
-export function setCapsuleBatch(_batch: CapsuleBatch | null) {}
-export const useCapsuleMounted = () => false;
-
-/** Shared multi-select action bar rendered inline in AgentsBoard on desktop and inside MobileCapsule on PHONE. */
-export function AgentBatchActions({ batch, capsule, phone }: { batch: CapsuleBatch; capsule?: boolean; phone?: boolean }) {
-  const { armed, disarm, press } = useSure(batch.apply, batch.archived, batch.selectionKey);
-  const btn = capsule
-    ? "g-press min-h-10 shrink-0 rounded-full px-3 text-sm font-medium"
-    : "g-press h-10 shrink-0 rounded-lg px-3 text-[15px] font-medium pointer-coarse:h-11";
-  const pct = batch.progress && batch.progress.total > 0 ? Math.min(100, Math.round((batch.progress.done / batch.progress.total) * 100)) : 0;
-  const busyText =
-    batch.progress && batch.progress.total > 0
-      ? `${t(batch.archived ? "managed.restoring" : "managed.archiving")} ${batch.progress.done}/${batch.progress.total}`
-      : t(batch.archived ? "managed.restoring" : "managed.archiving");
-  return (
-    <div
-      data-agent-actions=""
-      data-capsule-state={capsule ? "batch" : undefined}
-      className={
-        capsule
-          ? "g-pop flex min-w-0 flex-1 items-center gap-1.5 px-2.5 py-1"
-          : "flex min-h-16 shrink-0 flex-col justify-center gap-1.5 py-2 text-sm"
-      }
-    >
-      {batch.busy && !capsule && (
-        <div
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={batch.progress?.total ?? 100}
-          aria-valuenow={batch.progress?.done ?? 0}
-          aria-label={busyText}
-          className="h-1 w-full overflow-hidden rounded-full bg-edge"
-        >
-          <div
-            className={cn("h-full rounded-full bg-ink transition-[width] duration-200 ease-out", !batch.progress?.done && "animate-pulse")}
-            style={{ width: `${Math.max(pct, batch.progress?.done ? pct : 12)}%` }}
-          />
-        </div>
-      )}
-      <div className={cn("flex min-w-0 items-center", capsule ? "flex-1 gap-1.5" : "flex-wrap gap-x-3 gap-y-2")}>
-        <span aria-live="polite" className={cn("mr-auto min-w-0 truncate text-ink-2 tabular-nums", capsule && "pl-1.5 text-sm font-medium")}>
-          {t("managed.picked", { n: batch.picked })}
-        </span>
-        <button type="button" disabled={batch.busy} onClick={batch.cancel} className={cn(btn, "text-ink-2 hover:g-picked hover:text-ink disabled:opacity-40")}>
-          {t("me.cancel")}
-        </button>
-        <button
-          type="button"
-          disabled={batch.busy}
-          onBlur={disarm}
-          onClick={press}
-          className={cn(
-            btn,
-            "g-picked flex items-center justify-center text-ink disabled:opacity-40",
-            capsule ? "max-w-[62%] gap-1.5 px-3.5" : cn("gap-2", phone && "w-full"),
-            armed && "text-err! hover:text-err!",
-          )}
-        >
-          {batch.archived ? <ArchiveRestore size={capsule ? 15 : 16} aria-hidden className="shrink-0" /> : <Archive size={capsule ? 15 : 16} aria-hidden className="shrink-0" />}
-          <span className="truncate tabular-nums">
-            {batch.busy
-              ? busyText
-              : batch.archived
-                ? t("menu.unarchive")
-                : armed
-                  ? t("managed.confirm", { n: batch.affected })
-                  : t("managed.archive")}
-          </span>
-          {armed && !batch.busy && batch.channels > 0 && <span className="shrink-0 text-xs font-normal">{t("managed.impact", { n: batch.channels })}</span>}
-        </button>
-      </div>
-    </div>
-  );
-}
 
 const prefersReducedMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 

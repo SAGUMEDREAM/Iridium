@@ -4029,6 +4029,11 @@ export interface Settings {
    * update.sync; docs/link.md "同步更新"); set by PUT internal/apps/{id}/sync, never here.
    */
   sync: string[];
+  /**
+   * LinkOrder: preferred display order of linked Iridiums (peer app IDs, or link IDs before
+   * pairing), applied across settings, invite panels, role pickers, and file browser.
+   */
+  linkOrder: string[];
 }
 /**
  * SyncSet is PUT /v1/internal/apps/{id}/sync: 同步更新 with that Iridium on or off, on both sides.
@@ -4044,6 +4049,7 @@ export interface SettingsPatch {
   modes?: { [key: string]: string};
   lang?: string;
   beta?: boolean;
+  linkOrder?: string[];
 }
 
 //////////

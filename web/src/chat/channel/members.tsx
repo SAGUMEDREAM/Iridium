@@ -746,9 +746,19 @@ export function RemoveAsk({ channel, member, nick, anchor, open, onOpenChange }:
   // One another Iridium runs for this one: no row in the list, its state (the channel's agents',
   // carried) says where it was started.
   const st = useSession(id && !s ? id : null);
-  // A node's channel's agent: whether it was started for it is the node's to say (its refusal told).
-  const forHere = isFar(channel) || (!!s && s.spawned?.channel === channel) || (!!st?.node && st.spawned?.channel === channel);
-  const hung = forHere && list ? hungUnder(id, list) : 0;
+  const spawned = s?.spawned ?? st?.spawned;
+  // Whether this agent also belongs to another unarchived channel (so plain 移出 keeps it alive there).
+  const inOtherChannel = (() => {
+    if (!id) return false;
+    const channels = s?.in ?? st?.in ?? [];
+    if (channels.some((c) => c !== channel && !(list?.find((x) => x.id === c)?.archived))) return true;
+    return !!list?.some((c) => c.channel && !c.archived && c.id !== channel && c.agents?.some((a) => a.session === id));
+  })();
+  // Channel-owned agents cannot survive outside channels (kumo #871, #881):
+  // when this is its only unarchived channel, only offer 移出并归档 (no 仅移出).
+  const mustArchive = !!spawned && !inOtherChannel && (!isFar(channel) || (st?.in?.length ?? 0) <= 1);
+  const canArchive = isFar(channel) || mustArchive || (!!spawned && spawned.channel === channel);
+  const hung = canArchive && list ? hungUnder(id, list) : 0;
   const out = async (archive: boolean) => {
     setBusy(archive ? "archive" : "out");
     try {
@@ -772,14 +782,16 @@ export function RemoveAsk({ channel, member, nick, anchor, open, onOpenChange }:
         <CardHead
           icon={<UserMinus size={16} />}
           title={title}
-          summary={forHere ? (hung ? t("channel.removeArchiveHintN", { n: hung }) : t("channel.removeArchiveHint")) : t("channel.removeHint")}
+          summary={canArchive ? (hung ? t("channel.removeArchiveHintN", { n: hung }) : t("channel.removeArchiveHint")) : t("channel.removeHint")}
           keys={
-            forHere ? (
+            canArchive ? (
               <>
                 <SecondKey onClick={done}>{t("me.cancel")}</SecondKey>
-                <SecondKey disabled={!!busy} onClick={() => void out(false)}>
-                  {t("channel.removeOnly")}
-                </SecondKey>
+                {!mustArchive && (
+                  <SecondKey disabled={!!busy} onClick={() => void out(false)}>
+                    {t("channel.removeOnly")}
+                  </SecondKey>
+                )}
                 <MainKey busy={busy === "archive"} disabled={!!busy} onClick={() => void out(true)}>
                   {t("channel.removeArchive")}
                 </MainKey>

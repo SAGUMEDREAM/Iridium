@@ -53,6 +53,8 @@ type Config struct {
 	Update Update `json:"update,omitzero"`
 	// GitHub is the OAuth App people bind their GitHub accounts through.
 	GitHub GitHub `json:"github,omitzero"`
+	// LinkOrder is the preferred display order of linked Iridiums (peer app IDs, or link IDs before pairing).
+	LinkOrder []string `json:"linkOrder,omitempty"`
 }
 
 type GitHub struct {

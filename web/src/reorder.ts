@@ -14,8 +14,8 @@ import { SESSION_DROP } from "./chat/refs";
 import { NO_GUILDS, placesOf, useGuilds, type Places } from "./guilds";
 import { folderKey, type Folder } from "./tree";
 
-/** What is dragged: a group (its ID), a folder or a session, and the rows it may be dropped among. */
-export type Dragged = { kind: "ws" | "f" | "s"; id: string; lane: string };
+/** What is dragged: a group (its ID), a folder, a session, or a Link row, and the rows it may be dropped among. */
+export type Dragged = { kind: "ws" | "f" | "s" | "link"; id: string; lane: string };
 /** The row's edge it goes to: above it or under it. */
 export type Edge = "top" | "bottom";
 

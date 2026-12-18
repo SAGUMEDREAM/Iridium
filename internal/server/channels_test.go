@@ -442,15 +442,15 @@ func TestChannelOfSeveral(t *testing.T) {
 	if code := l.sat("agent-in:"+second, "message.list", map[string]any{"channel_id": ch}, nil); code != 200 {
 		t.Errorf("an agent reading a channel it is in: %d", code)
 	}
-	// An agent leaves: the channel one agent's again; its session stays as it is.
+	// An agent leaves its only channel: archived automatically so no orphan agent survives outside channels.
 	ms = api.ChannelMembers{}
 	l.want(200, "web", "DELETE", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, second), nil, &ms)
 	if len(ms.Members) != 2 {
 		t.Fatalf("after it left: %+v", ms)
 	}
 	var st api.SessionState
-	if l.want(200, "web", "GET", "/v1/internal/sessions/"+second, nil, &st); st.Archived {
-		t.Errorf("the session of the agent that left: %+v", st.Session)
+	if l.want(200, "web", "GET", "/v1/internal/sessions/"+second, nil, &st); !st.Archived {
+		t.Errorf("the session of the agent that left its last channel should be archived: %+v", st.Session)
 	}
 	// Out of it, it is no member to take out.
 	l.want(422, "web", "DELETE", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, second), nil, nil)
@@ -1096,11 +1096,25 @@ func TestArchivedBack(t *testing.T) {
 	if got := l.s.ch.ShownIn(ch, second); !l.s.ch.In(ch, second) || got != "Mio" || l.s.ch.ShownIn(ch, other) != "kiri" {
 		t.Fatalf("saved nickname conflict: %q", got)
 	}
-	// Out again without archiving: not in the 归档.
+	// While also in another unarchived channel, removing without ?archive=1 keeps it active and out of 归档.
+	otherCh := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
+	l.want(200, "web", "POST", "/v1/internal/channels/"+otherCh+"/members", api.NewMember{Session: second}, nil)
 	ms = api.ChannelMembers{}
 	l.want(200, "web", "DELETE", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, second), nil, &ms)
 	if len(ms.Archived) != 0 {
-		t.Fatalf("listed without being archived: %+v", ms.Archived)
+		t.Fatalf("listed without being archived while active in another channel: %+v", ms.Archived)
+	}
+	if st, err := l.s.ss.State(second); err != nil || st.Archived {
+		t.Fatalf("archived despite still belonging to another channel: %+v %v", st, err)
+	}
+	// Removing from its last remaining unarchived channel automatically archives it and lists it in 归档.
+	ms = api.ChannelMembers{}
+	l.want(200, "web", "DELETE", "/v1/internal/channels/"+otherCh+"/members/"+ident.AgentOf(l.s.self, second), nil, &ms)
+	if len(ms.Archived) != 1 || ms.Archived[0].Session != second {
+		t.Fatalf("not archived on leaving last channel: %+v", ms.Archived)
+	}
+	if st, err := l.s.ss.State(second); err != nil || !st.Archived {
+		t.Fatalf("not archived after leaving last channel: %+v %v", st, err)
 	}
 }
 

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -413,6 +414,7 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 	} else {
 		if s.links != nil {
 			out.Links = s.linkViews(c)
+			sortServerLinks(out.Links, s.linkOrder())
 		}
 	}
 	// This node's own name: a place here is written <computer>@<it> (docs/node.md "名字").
@@ -480,6 +482,7 @@ func (s *Server) allApps() (api.Apps, error) {
 	if s.web().Public() || web.Logins > 0 {
 		out.Apps = append(out.Apps, web)
 	}
+	sortLinkApps(apps, s.linkOrder())
 	out.Apps = append(out.Apps, apps...)
 	others, err := s.st.Logins()
 	if err != nil {
@@ -514,6 +517,68 @@ func (s *Server) allApps() (api.Apps, error) {
 		}
 	}
 	return out, nil
+}
+
+// sortLinkApps reorders only the linked-Iridium entries in apps according to order,
+// preserving non-Iridium positions and the relative order of unlisted peers.
+func sortLinkApps(apps []api.App, order []string) {
+	if len(order) == 0 {
+		return
+	}
+	rank := make(map[string]int, len(order))
+	for i, id := range order {
+		rank[id] = i
+	}
+	var idxs []int
+	var peers []api.App
+	for i, a := range apps {
+		if a.Type == linkAppType {
+			idxs = append(idxs, i)
+			peers = append(peers, a)
+		}
+	}
+	if len(peers) < 2 {
+		return
+	}
+	slices.SortStableFunc(peers, func(a, b api.App) int {
+		ra, oka := rank[a.ID]
+		if !oka {
+			ra = len(order)
+		}
+		rb, okb := rank[b.ID]
+		if !okb {
+			rb = len(order)
+		}
+		return cmp.Compare(ra, rb)
+	})
+	for i, idx := range idxs {
+		apps[idx] = peers[i]
+	}
+}
+
+// sortServerLinks orders outgoing links by their peer app ID (or link ID before pairing).
+func sortServerLinks(links []api.ServerLink, order []string) {
+	if len(order) == 0 || len(links) < 2 {
+		return
+	}
+	rank := make(map[string]int, len(order))
+	for i, id := range order {
+		rank[id] = i
+	}
+	key := func(l api.ServerLink) int {
+		if l.App != "" {
+			if r, ok := rank[l.App]; ok {
+				return r
+			}
+		}
+		if r, ok := rank[l.ID]; ok {
+			return r
+		}
+		return len(order)
+	}
+	slices.SortStableFunc(links, func(a, b api.ServerLink) int {
+		return cmp.Compare(key(a), key(b))
+	})
 }
 
 // publicApps is what every caller sees of the list: the apps and the approved logins, who they

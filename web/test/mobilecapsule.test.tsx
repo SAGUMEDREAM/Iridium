@@ -11,18 +11,16 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, useRef, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { AgentsBoard } from "../src/agentsboard";
-import { managedQ } from "../src/agentsopen";
 import { namePoolQ } from "../src/namepoolopen";
-import { api, queryClient } from "../src/api/client";
-import type { ManagedAgent, Me, Need } from "../src/api/types.gen";
+import { queryClient } from "../src/api/client";
+import type { Me, Need } from "../src/api/types.gen";
 import { closeWindows, FileWindow, openWindows } from "../src/file-window";
 import { setLang, t } from "../src/i18n";
 import { ChangelogMount, closeChangelog } from "../src/home/version";
 import { Home } from "../src/home/home";
 import { CompactQuota, compactQuotaBars, pagesOf } from "../src/mobiledock";
 import { GroupEdit } from "../src/groupedit";
-import { MobileCapsule, setCapsuleBatch, setCapsulePulse } from "../src/mobilecapsule";
+import { MobileCapsule, setCapsulePulse } from "../src/mobilecapsule";
 import { PhoneDragHandle, usePhonePanelDrag } from "../src/sheet";
 import { RoleBoard } from "../src/roleboard";
 import { showRole } from "../src/rolesopen";
@@ -58,18 +56,6 @@ function draw(node: ReactNode) {
   return host;
 }
 
-function makeAgents(): ManagedAgent[] {
-  const now = new Date();
-  const baseToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0).getTime();
-  const hour = 3_600_000;
-  return [
-    { id: "w1", name: "Runner", status: "running", agent: "claude", updatedAt: baseToday - hour, in: [{ id: "c1", name: "Dev" }] },
-    { id: "t1", name: "TodayOne", status: "idle", agent: "claude", updatedAt: baseToday - 2 * hour, in: [{ id: "c2", name: "General" }] },
-    { id: "t2", name: "TodayTwo", status: "idle", agent: "codex", updatedAt: baseToday - 3 * hour, in: [{ id: "c2", name: "General" }] },
-    { id: "old1", name: "OldYear", status: "idle", agent: "claude", updatedAt: new Date("2024-06-01T10:00").getTime() },
-  ];
-}
-
 function pointer(target: EventTarget, type: string, clientX: number, clientY: number, pointerId = 1) {
   const ev = new PointerEvent(type, {
     bubbles: true,
@@ -95,7 +81,6 @@ beforeEach(() => {
   ]);
   setCarried("needs", null);
   setCapsulePulse("ch1", null);
-  setCapsuleBatch(null);
   showRole("");
 });
 
@@ -106,7 +91,6 @@ afterEach(() => {
   setCarried("list", null);
   setCarried("needs", null);
   setCapsulePulse("ch1", null);
-  setCapsuleBatch(null);
   showRole("");
   document.documentElement.removeAttribute("data-dock-swap");
   document.body.innerHTML = "";
@@ -239,66 +223,6 @@ describe("MobileCapsule States A, B, and C", () => {
       setCarried("needs", { pending: [need] });
     });
     expect(cap.querySelector("[data-capsule-state='approval']")).toBeNull();
-    expect(cap.querySelector("[data-capsule-state='idle']")).not.toBeNull();
-  });
-
-  test("AgentsBoard keeps inline multi-select footer with SureKey confirmation while MobileCapsule stays fixed", async () => {
-    stubMedia({ phone: true });
-    queryClient.setQueryData(managedQ(ME).queryKey, makeAgents());
-    vi.spyOn(api, "managedAgents").mockResolvedValue(makeAgents());
-    const archiveSpy = vi.spyOn(api, "archiveAgents").mockResolvedValue({ ids: ["t2", "old1"] } as never);
-
-    draw(
-      <>
-        <Dialog.Root open>
-          <FileWindow size="s">
-            <AgentsBoard me={ME} close={() => {}} />
-          </FileWindow>
-        </Dialog.Root>
-        <MobileCapsule under={{ name: "chat", id: "ch1" }} onConfirm={() => {}} />
-      </>,
-    );
-
-    const dialog = document.querySelector<HTMLElement>("[role='dialog']")!;
-    const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
-
-    // Enter multi-select and pick TodayTwo + older (2 rows across 1 channel).
-    const multiBtn = [...dialog.querySelectorAll("button")].find((b) => b.textContent === t("msg.pick"))!;
-    act(() => multiBtn.click());
-    const olderBtn = dialog.querySelector<HTMLButtonElement>(`button[aria-label="${t("managed.pickOlder")} TodayTwo"]`)!;
-    act(() => olderBtn.click());
-
-    // MobileCapsule stays on the fixed dock; AgentsBoard renders its own inline [data-agent-actions].
-    expect(cap.querySelector("[data-agent-actions]")).toBeNull();
-    expect(cap.querySelector("[data-capsule-state='idle']")).not.toBeNull();
-    const actions = dialog.querySelector<HTMLElement>("[data-agent-actions]")!;
-    expect(actions).not.toBeNull();
-    expect(actions.textContent).toContain(t("managed.picked", { n: 2 }));
-
-    const archiveBtn = () => [...dialog.querySelectorAll<HTMLButtonElement>("[data-agent-actions] button")].at(-1)!;
-    expect(archiveBtn().textContent).toContain(t("managed.archive"));
-
-    // First click arms confirmation in place without calling API.
-    act(() => {
-      archiveBtn().focus();
-      archiveBtn().click();
-    });
-    expect(archiveSpy).not.toHaveBeenCalled();
-    expect(archiveBtn().textContent).toContain(t("managed.confirm", { n: 2 }));
-
-    // Blurring the armed button disarms it back to the initial action label.
-    act(() => {
-      archiveBtn().blur();
-    });
-    expect(archiveBtn().textContent).toContain(t("managed.archive"));
-
-    // Re-arm and confirm on second press -> executes archiveAgents cleanly.
-    act(() => archiveBtn().click());
-    expect(archiveBtn().textContent).toContain(t("managed.confirm", { n: 2 }));
-    await act(async () => {
-      archiveBtn().click();
-    });
-    expect(archiveSpy).toHaveBeenCalledWith(["t2", "old1"], true);
     expect(cap.querySelector("[data-capsule-state='idle']")).not.toBeNull();
   });
 

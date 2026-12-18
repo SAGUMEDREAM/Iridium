@@ -26,16 +26,40 @@ func (s *Server) settingsRoutes(mux *http.ServeMux) {
 func (s *Server) settings() api.Settings {
 	t := s.m.Tuned()
 	s.cmu.Lock()
-	beta, sync := s.cfg.Update.Beta, slices.Clone(s.cfg.Update.Sync)
+	beta, sync, linkOrder := s.cfg.Update.Beta, slices.Clone(s.cfg.Update.Sync), slices.Clone(s.cfg.LinkOrder)
 	s.cmu.Unlock()
 	if sync == nil {
 		sync = []string{}
+	}
+	if linkOrder == nil {
+		linkOrder = []string{}
 	}
 	modes := t.Modes
 	if modes == nil {
 		modes = map[string]string{}
 	}
-	return api.Settings{IdleReap: shortDuration(t.IdleReap), Modes: modes, Lang: t.Lang, Beta: beta, Sync: sync}
+	return api.Settings{IdleReap: shortDuration(t.IdleReap), Modes: modes, Lang: t.Lang, Beta: beta, Sync: sync, LinkOrder: linkOrder}
+}
+
+// linkOrder returns a copy of the configured Link display order.
+func (s *Server) linkOrder() []string {
+	s.cmu.Lock()
+	defer s.cmu.Unlock()
+	return slices.Clone(s.cfg.LinkOrder)
+}
+
+func cleanLinkOrder(ids []string) []string {
+	seen := make(map[string]bool, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, raw := range ids {
+		id := strings.TrimSpace(raw)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out
 }
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
@@ -91,10 +115,16 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		if p.Beta != nil {
 			c.Update.Beta = *p.Beta
 		}
+		if p.LinkOrder != nil {
+			c.LinkOrder = cleanLinkOrder(*p.LinkOrder)
+		}
 	})
 	if err != nil {
 		s.error(w, r, err)
 		return
+	}
+	if p.LinkOrder != nil {
+		s.terminalsChanged()
 	}
 	// Beta 更新 turned: what is offered looked for again (a beta found with it on is not offered
 	// once it is off), as the settings' look would.

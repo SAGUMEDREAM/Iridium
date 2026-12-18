@@ -15,7 +15,7 @@ import { BetaSwitch } from "../src/system";
 
 const me: Me = { id: "home/o1", name: "otae", app: "home", node: "home", login: "o1", web: true, admin: true, bash: true, public: true, usedToday: 0 };
 let settings: Settings = {
-  idleReap: "1h", modes: {}, lang: "zh", beta: false, sync: [],
+  idleReap: "1h", modes: {}, lang: "zh", beta: false, sync: [], linkOrder: [],
 };
 const base = settings;
 let puts: unknown[] = [];
