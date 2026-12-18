@@ -114,9 +114,8 @@ func (f *fake) SendAs(ctx context.Context, id, want, text string, call session.C
 	f.images = len(images)
 	return want, true, nil
 }
-func (f *fake) SendIfRunning(ctx context.Context, id, want string, line assemble.Injection, images ...agent.Image) (bool, error) {
+func (f *fake) SendIfRunning(ctx context.Context, id, want string, line assemble.Injection) (bool, error) {
 	f.line = line.String()
-	f.images = len(images)
 	return true, nil
 }
 func (f *fake) Interrupt(ctx context.Context, id string) error {

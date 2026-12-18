@@ -237,6 +237,19 @@ func briefInput(name, raw string) string {
 		copyStr(1000, "code")
 	case "icu", "mcp__ir__icu", "mcp_ir_icu":
 		copyStr(240, "computer", "script", "input")
+	case "see", "mcp__ir__see", "mcp_ir_see":
+		copyStr(64, "crop")
+		if ps, ok := in["paths"].([]any); ok {
+			var paths []string
+			for _, x := range ps {
+				if s, ok := x.(string); ok && s != "" {
+					paths = append(paths, clipRunes(s, 240))
+				}
+			}
+			if len(paths) > 0 {
+				out["paths"] = paths
+			}
+		}
 	}
 	if in["run_in_background"] == true {
 		out["run_in_background"] = true

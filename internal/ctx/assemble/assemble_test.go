@@ -95,7 +95,7 @@ func TestComputers(t *testing.T) {
 func TestUpdateAndTakePrompt(t *testing.T) {
 	t.Parallel()
 	upd := UpdateBlock(Update{Reason: "compacted", Agent: "agy", IR: true, Channel: "dev", ChannelID: "c1"})
-	if !strings.Contains(upd, `<update reason="compacted">`) || !strings.Contains(upd, "/@ir/ files: ir icm or ir cp") || !strings.Contains(upd, "<iridium:done/>") {
+	if !strings.Contains(upd, `<update reason="compacted">`) || !strings.Contains(upd, "/@ir/ files: ir cp or ir sh") || !strings.Contains(upd, "<iridium:done/>") {
 		t.Fatalf("unexpected update block:\n%s", upd)
 	}
 	// Alone inside <iridium> before <channel>: empty <iridium> wrapper is stripped cleanly.
@@ -153,11 +153,11 @@ func TestSystemPromptRemoteFilePassthrough(t *testing.T) {
 		t.Errorf("claude prompt:\n%s", claude)
 	}
 	agy := System(Self{Session: "s1", Name: "agent", Agent: "agy", IR: true}).String()
-	if !strings.Contains(agy, "read_file/edit_file/write_file are local-disk only") || !strings.Contains(agy, "/@ir/ files: ir icm or ir cp") {
+	if !strings.Contains(agy, "read_file/edit_file/write_file are local-disk only") || !strings.Contains(agy, "/@ir/ files: ir cp or ir sh") {
 		t.Errorf("agy prompt:\n%s", agy)
 	}
 	codex := System(Self{Session: "s1", Name: "agent", Agent: "codex", IR: true}).String()
-	if !strings.Contains(codex, "apply_patch is local-disk only") || !strings.Contains(codex, "/@ir/ files: ir icm or ir cp") {
+	if !strings.Contains(codex, "apply_patch is local-disk only") || !strings.Contains(codex, "/@ir/ files: ir cp or ir sh") {
 		t.Errorf("codex prompt:\n%s", codex)
 	}
 	for _, s := range []string{claude, agy, codex} {

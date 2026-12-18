@@ -102,25 +102,17 @@ examples:
 `,
 	"icu": `usage: ir icu [host@<node>] [--no-image] [--input window|system] [--session name] [--no-zones] [--force] [--save path] [<script> | <<'EOF']
   Iridium Computer Use — desktop control on macOS or Linux X11/VNC (local or host@<node>; not Lite Bash).
-  Auto-injects screenshot into this turn (--no-image to skip). Prefer input=window; use --input system only if needed.
-  Click directly when clear (skip zoom); verify after each action; never force-activate apps.
+  Agents should call the icu tool to receive screenshots directly; this CLI prints text and saves screenshots with --save.
+  Prefer input=window; use --input system only if needed. Click directly when clear (skip zoom); verify after each action; never force-activate apps.
   Commands: status, windows [--all], shot [--window ID], zoom A..F, click/hover/drag/scroll/type/key/wait/sleep (ir cu --help).
 examples:
   ir icu host@mac "windows"
-  ir icu host@mac "shot --window 123"
+  ir icu host@mac --save /tmp/shot.webp "shot --window 123"
   ir icu host@mac --no-image "click A2"
 `,
-	"icm": `usage: ir icm [--no-image] [--timeout ms] [--max-tokens n] [<code> | <<'EOF']
-  Iridium Code Mode — sync JS in workspace (no await/return). text(v) prints; image(x) injects into this turn (--no-image to skip).
-  API: ir.api, ir.bash, ir.sh, ir.read/edit/write, ir.cu, ir.img.{info,crop,resize,diff}, store/load. Full: ir icm 'text(ir.help())'.
-examples:
-  ir icm 'text(ir.api("GET", "internal/nodes"))'
-  ir icm <<'EOF'
-  image(ir.img.crop(ir.cu("host@mac", "shot").image, 0, 0, 800, 600));
-  EOF
-`,
-	"see": `usage: ir see [--max-width N] [--quality Q] <path...>
-  Inject 1..8 local or /@ir/ images into this turn (WebP-compressed locally).
+	"see": `usage: ir see [--crop x,y,w,h] [--save path] [--max-width N] [--quality Q] <path...>
+  Inspect or save 1..8 local or /@ir/ images (WebP-compressed locally).
+  Agents should call the see tool to receive images directly in tool results.
 `,
 }
 

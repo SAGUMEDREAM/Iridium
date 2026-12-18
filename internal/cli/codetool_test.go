@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"image"
@@ -11,14 +10,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/cu"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
 )
 
-func codeWorkspace(t *testing.T) {
+func toolWorkspace(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
 	t.Chdir(dir)
@@ -44,67 +45,75 @@ func testPNGBytes(t *testing.T) []byte {
 	return b.Bytes()
 }
 
-// ir icm executes JS in the workspace, prints text(), and injects WebP-compressed
-// image() outputs into the running turn unless --no-image is set.
-func TestICMCLI(t *testing.T) {
-	codeWorkspace(t)
-	if err := os.WriteFile("screen.png", testPNGBytes(t), 0600); err != nil {
-		t.Fatal(err)
-	}
-	var got api.InjectImages
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/internal/sessions/inject-image" {
-			http.NotFound(w, r)
-			return
+// icu tool returns compressed screenshot by default and skips it when NoImage is true.
+func TestICUToolImageAndNoImage(t *testing.T) {
+	pngB64 := base64.StdEncoding.EncodeToString(testPNGBytes(t))
+	call := func(req api.CURun) (api.CUResult, error) {
+		if req.Computer != "host@mac" || req.Script != "shot --window 42" || req.Input != "window" {
+			t.Fatalf("unexpected CURun: %+v", req)
 		}
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Error(err)
-			http.Error(w, "bad", 400)
-			return
-		}
-		json.NewEncoder(w).Encode(api.InjectImagesResult{OK: true, Injected: true})
-	}))
-	defer server.Close()
-	t.Setenv("IRIDIUM_URL", server.URL)
-	t.Setenv("IRIDIUM_TOKEN", "irs_test")
-
-	var out bytes.Buffer
-	code := `const s=ir.read('screen.png'); const a=ir.img.crop(s,0,0,8,6); image(a); text(ir.img.info(s).width); image(ir.img.resize(ir.img.diff(a,a),4,4))`
-	if err := runICMCLI(context.Background(), []string{code}, nil, &out); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "16\n") || !strings.Contains(out.String(), "2 image(s) injected") {
-		t.Fatalf("unexpected output: %q", out.String())
-	}
-	if got.Tag != "icm" || len(got.Images) != 2 {
-		t.Fatalf("injected: %+v", got)
-	}
-	for i, im := range got.Images {
-		if im.MIME != "image/webp" && im.MIME != "image/jpeg" {
-			t.Errorf("image %d mime = %q", i, im.MIME)
-		}
-		raw, err := base64.StdEncoding.DecodeString(im.Data)
-		if err != nil || len(raw) == 0 {
-			t.Errorf("image %d invalid data: %v", i, err)
-		}
+		return api.CUResult{OK: true, Text: "completed=1/1", MarkedBase64: pngB64, MIME: "image/png", OutW: 16, OutH: 12}, nil
 	}
 
-	// --no-image suppresses injection.
-	got = api.InjectImages{}
-	out.Reset()
-	if err := runICMCLI(context.Background(), []string{"--no-image"}, strings.NewReader(code), &out); err != nil {
+	res, err := runICUWith(passthrough.Request{Op: passthrough.ToolICU, Computer: "host@mac", Script: "shot --window 42"}, call)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Images) != 0 || strings.Contains(out.String(), "injected") {
-		t.Fatalf("expected no injection with --no-image: got=%+v out=%q", got, out.String())
+	if res.Text != "completed=1/1" || res.Image == "" {
+		t.Fatalf("expected text and image: %+v", res)
+	}
+	if res.MIME != "image/webp" && res.MIME != "image/jpeg" {
+		t.Fatalf("expected compressed webp/jpeg, got %q", res.MIME)
+	}
+
+	resNoImg, err := runICUWith(passthrough.Request{Op: passthrough.ToolICU, Computer: "host@mac", Script: "shot --window 42", NoImage: true}, call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resNoImg.Text != "completed=1/1" || resNoImg.Image != "" {
+		t.Fatalf("expected text only with NoImage: %+v", resNoImg)
 	}
 }
 
-// The agent may run away from the daemon. API, shell and remote file
-// access must all use its session credential, never a local login.
-func TestCodeAtComputer(t *testing.T) {
-	codeWorkspace(t)
+// see tool returns compressed images (and supports crop on a single image).
+func TestSeeToolAndCrop(t *testing.T) {
+	raw := testPNGBytes(t)
+	load := func(p string) ([]byte, error) { return raw, nil }
+
+	res, err := runSeeTool(passthrough.Request{Op: passthrough.ToolSee, Paths: []string{"a.png"}, Crop: "2,2,8,6"}, load)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Content) != 2 || res.Content[0].Type != "text" || res.Content[1].Type != "image" {
+		t.Fatalf("unexpected content: %+v", res.Content)
+	}
+	if !strings.Contains(*res.Content[0].Text, "crop 2,2,8,6 from 16x12 -> 8x6") {
+		t.Fatalf("unexpected summary: %q", *res.Content[0].Text)
+	}
+	if res.Content[1].MIME != "image/webp" && res.Content[1].MIME != "image/jpeg" {
+		t.Fatalf("unexpected mime: %q", res.Content[1].MIME)
+	}
+	decoded, err := base64.StdEncoding.DecodeString(res.Content[1].Data)
+	if err != nil || len(decoded) == 0 {
+		t.Fatalf("invalid base64 image: %v", err)
+	}
+
+	// crop with multiple paths must be rejected.
+	if _, err := runSeeTool(passthrough.Request{Op: passthrough.ToolSee, Paths: []string{"a.png", "b.png"}, Crop: "0,0,4,4"}, load); err == nil {
+		t.Fatal("expected error for crop with multiple paths")
+	}
+
+	// out-of-bounds crop must be rejected.
+	if _, err := runSeeTool(passthrough.Request{Op: passthrough.ToolSee, Paths: []string{"a.png"}, Crop: "100,100,4,4"}, load); err == nil {
+		t.Fatal("expected error for out-of-bounds crop")
+	}
+}
+
+// MCP server forwards session credentials cleanly for remote see and icu calls.
+func TestMCPAtComputer(t *testing.T) {
+	toolWorkspace(t)
 	const credential = "irs_test"
+	raw := testPNGBytes(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+credential || r.Header.Get(headerLocalLogin) != "" || r.Header.Get(headerSession) != "" {
 			t.Error("wrong caller on", r.URL.Path)
@@ -112,20 +121,18 @@ func TestCodeAtComputer(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
-		case "/v1/internal/example":
-			json.NewEncoder(w).Encode(map[string]string{"target": "mac@node"})
-		case "/v1/internal/terms/run":
-			var req api.TermRun
-			if json.NewDecoder(r.Body).Decode(&req) != nil || req.Computer != "mac@node" || req.Cwd != "/src" {
-				t.Errorf("unexpected command: %+v", req)
-			}
-			json.NewEncoder(w).Encode(map[string]any{"exit": 0, "text": "answer"})
 		case "/v1/internal/files/tool":
 			var req passthrough.FileRequest
-			if json.NewDecoder(r.Body).Decode(&req) != nil || req.Path != "/@ir/mac@node/src/answer" || req.Base != "" {
-				t.Errorf("unexpected file: %+v", req)
+			if json.NewDecoder(r.Body).Decode(&req) != nil || req.Path != "/@ir/host@mac/tmp/a.png" {
+				t.Errorf("unexpected file request: %+v", req)
 			}
-			http.Error(w, "access denied", 403)
+			json.NewEncoder(w).Encode(passthrough.FileReply{Data: raw})
+		case "/v1/internal/cu/run":
+			var req api.CURun
+			if json.NewDecoder(r.Body).Decode(&req) != nil || req.Computer != "host@mac" || req.Script != "shot" {
+				t.Errorf("unexpected cu request: %+v", req)
+			}
+			json.NewEncoder(w).Encode(api.CUResult{OK: true, Text: "shot ok", MarkedBase64: base64.StdEncoding.EncodeToString(raw), MIME: "image/png"})
 		default:
 			t.Errorf("unexpected route: %s", r.URL.Path)
 			http.NotFound(w, r)
@@ -134,84 +141,90 @@ func TestCodeAtComputer(t *testing.T) {
 	defer server.Close()
 	t.Setenv("IRIDIUM_URL", server.URL)
 	t.Setenv("IRIDIUM_TOKEN", credential)
+
+	in := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"see","arguments":{"paths":["/@ir/host@mac/tmp/a.png"]}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"icu","arguments":{"computer":"host@mac","script":"shot"}}}`,
+	}, "\n") + "\n"
 	var out bytes.Buffer
-	err := runICMCLI(context.Background(), []string{`
-        const dir='/@ir/'+ir.api('GET','internal/example').target+'/src'
-        const run=ir.sh(dir,'echo answer')
-        text(run.code)
-        text(ir.read(dir+'/'+run.stdout))
-    `}, nil, &out)
-	if err == nil || !strings.Contains(err.Error(), "access denied") {
-		t.Fatalf("expected denial: err=%v out=%q", err, out.String())
+	if err := runFile([]string{"mcp"}, strings.NewReader(in), &out); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("got %d lines, want 2:\n%s", len(lines), out.String())
+	}
+	for i, line := range lines {
+		var resp struct {
+			Result struct {
+				IsError bool                `json:"isError"`
+				Content []passthrough.Block `json:"content"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(line), &resp); err != nil {
+			t.Fatalf("line %d decode: %v", i, err)
+		}
+		if resp.Result.IsError || len(resp.Result.Content) < 2 || resp.Result.Content[1].Type != "image" {
+			t.Fatalf("line %d unexpected result: %s", i, line)
+		}
 	}
 }
 
-// ir icu injects the screenshot by default and skips injection with --no-image.
-func TestICUCLIInjectAndNoImage(t *testing.T) {
+// ir icu CLI prints text and saves screenshot when --save is given (never injects into a turn).
+func TestICUCLISaveAndNoImage(t *testing.T) {
 	pngB64 := base64.StdEncoding.EncodeToString(testPNGBytes(t))
 	call := func(req api.CURun) (api.CUResult, error) {
-		if req.Computer != "host@mac" || req.Script != "shot --window 42" || req.Input != "window" {
-			t.Fatalf("unexpected CURun: %+v", req)
-		}
 		return api.CUResult{OK: true, Text: "completed=1/1", MarkedBase64: pngB64, MIME: "image/png", OutW: 16, OutH: 12}, nil
 	}
-	var injected []api.InjectImages
-	inject := func(in api.InjectImages) (api.InjectImagesResult, error) {
-		injected = append(injected, in)
-		return api.InjectImagesResult{OK: true, Injected: true}, nil
-	}
-
-	o, err := parseICUArgs([]string{"host@mac", "shot", "--window", "42"}, nil)
+	savePath := filepath.Join(t.TempDir(), "shot.png")
+	o, err := parseICUArgs([]string{"--save", savePath, "host@mac", "shot", "--window", "42"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := runICUCLIWith(o, call, inject, true, &out); err != nil {
+	if err := runICUCLIWith(o, call, &out); err != nil {
 		t.Fatal(err)
 	}
-	if len(injected) != 1 || injected[0].Tag != "icu" || len(injected[0].Images) != 1 {
-		t.Fatalf("expected 1 injected screenshot: %+v", injected)
-	}
-	if !strings.Contains(out.String(), "screenshot injected into this turn") {
+	if !strings.Contains(out.String(), "screenshot saved to "+savePath) {
 		t.Fatalf("unexpected out: %q", out.String())
 	}
+	if _, err := os.Stat(savePath); err != nil {
+		t.Fatalf("expected saved file: %v", err)
+	}
 
-	o2, err := parseICUArgs([]string{"--no-image", "host@mac", "shot", "--window", "42"}, nil)
+	o2, err := parseICUArgs([]string{"--no-image", "host@mac", "shot"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := runICUCLIWith(o2, call, inject, true, &out); err != nil {
+	if err := runICUCLIWith(o2, call, &out); err != nil {
 		t.Fatal(err)
 	}
-	if len(injected) != 1 || !strings.Contains(out.String(), "skipped (--no-image)") {
-		t.Fatalf("expected skipped injection: injected=%d out=%q", len(injected), out.String())
+	if !strings.Contains(out.String(), "skipped (--no-image)") {
+		t.Fatalf("unexpected out: %q", out.String())
 	}
 }
 
-// ir see compresses images locally to WebP (or JPEG fallback) and injects them into the turn.
-func TestSeeCLI(t *testing.T) {
+// ir see CLI inspects/crops/saves images locally without injecting into a turn.
+func TestSeeCLICropAndSave(t *testing.T) {
 	raw := testPNGBytes(t)
-	var got api.InjectImages
+	crop, err := cu.ParseCrop("0,0,8,6")
+	if err != nil {
+		t.Fatal(err)
+	}
+	savePath := filepath.Join(t.TempDir(), "cropped.webp")
 	var out bytes.Buffer
-	err := runSeeWith([]string{"pic.png"}, 1600, 82,
+	err = runSeeCLIWith([]string{"pic.png"}, &crop, 1600, 82, savePath,
 		func(p string) ([]byte, error) { return raw, nil },
-		func(in api.InjectImages) (api.InjectImagesResult, error) {
-			got = in
-			return api.InjectImagesResult{OK: true, Injected: true}, nil
-		},
 		&out,
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Tag != "see" || len(got.Images) != 1 {
-		t.Fatalf("unexpected inject payload: %+v", got)
-	}
-	if got.Images[0].MIME != "image/webp" && got.Images[0].MIME != "image/jpeg" {
-		t.Fatalf("unexpected mime %q", got.Images[0].MIME)
-	}
-	if !strings.Contains(out.String(), "injected 1 image(s)") {
+	if !strings.Contains(out.String(), "saved pic.png -> "+savePath) || !strings.Contains(out.String(), "16x12 -> 8x6") {
 		t.Fatalf("unexpected stdout: %q", out.String())
+	}
+	if st, err := os.Stat(savePath); err != nil || st.Size() == 0 {
+		t.Fatalf("expected saved cropped image: err=%v", err)
 	}
 }

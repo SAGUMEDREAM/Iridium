@@ -50,9 +50,19 @@ func TestPassthroughPatchAndRuntime(t *testing.T) {
 	}
 	fakeIr := `#!/usr/bin/env node
 import fs from "node:fs";
+const sub = process.argv[2];
 const input = fs.readFileSync(0, "utf8");
-fs.appendFileSync(` + strconv.Quote(logPath) + `, input + "\n");
+fs.appendFileSync(` + strconv.Quote(logPath) + `, sub + " " + input + "\n");
 const req = JSON.parse(input);
+if (sub === "_tool") {
+  process.stdout.write(JSON.stringify({
+    content: [
+      { type: "text", text: "ok:" + req.name },
+      { type: "image", mimeType: "image/webp", data: Buffer.from("RIFF").toString("base64") },
+    ],
+  }));
+  process.exit(0);
+}
 if (req.op === "prepare") {
   if (req.path.includes("conflict")) {
     process.stderr.write("remote changed\n");
@@ -84,15 +94,46 @@ import assert from "node:assert/strict";
 import plugin from ` + strconv.Quote(modPath) + `;
 
 const hooks = {};
-let registered = false;
+const tools = new Map();
+let savedImages = [];
+let sandboxMode = "danger-full-access";
+let planActive = false;
 plugin.apply({
   on(ev, fn) { hooks[ev] = fn; },
-  tools: { register() { registered = true; } },
+  tools: { register(t) { tools.set(t.name, t); } },
+  get(name) {
+    if (name === "attachments") return { async saveImage(img) { savedImages.push(img); return { id: "att-" + savedImages.length }; } };
+    if (name === "sandboxPolicy") return { resolve() { return { mode: sandboxMode }; } };
+    if (name === "planMode") return { selectedActive() { return planActive; } };
+    return null;
+  },
 });
-assert.equal(registered, false);
+assert.deepEqual([...tools.keys()].sort(), ["icu", "see"]);
 
-// 1. tools/pre-execute blocks grep/glob/bash/apply_patch on /@ir/..., allows git commit prose
-const pre = (name, args) => hooks["tools/pre-execute"]({ name, arguments: args }, () => Promise.resolve({ kind: "allow" }));
+// 0. Registered icu & see tools invoke ir _tool and persist returned images as dsh attachments.
+const icuOut = await tools.get("icu").execute({ computer: "host@mac", script: "shot" }, { signal: new AbortController().signal, agent: { session: { header: { cwd: process.cwd() } } } });
+assert.equal(icuOut.length, 2);
+assert.equal(icuOut[0].text, "ok:icu");
+assert.equal(icuOut[1].type, "image");
+assert.equal(icuOut[1].attachment.id, "att-1");
+
+const seeOut = await tools.get("see").execute({ paths: ["a.png"], crop: "0,0,10,10" }, { signal: new AbortController().signal, agent: { session: { header: { cwd: process.cwd() } } } });
+assert.equal(seeOut[0].text, "ok:see");
+assert.equal(seeOut[1].attachment.id, "att-2");
+
+// 1. tools/pre-execute gates icu on sandbox/plan mode, leaves see read-only, blocks grep/glob/bash/apply_patch on /@ir/...
+const pre = (name, args) => hooks["tools/pre-execute"]({ name, arguments: args, agent: { session: {} } }, () => Promise.resolve({ kind: "allow" }));
+assert.equal((await pre("icu", { script: "shot" })).kind, "allow");
+sandboxMode = "workspace-write";
+assert.equal((await pre("icu", { script: "shot" })).kind, "ask");
+sandboxMode = "read-only";
+assert.equal((await pre("icu", { script: "shot" })).kind, "deny");
+assert.equal((await pre("see", { paths: ["a.png"] })).kind, "allow");
+sandboxMode = "danger-full-access";
+planActive = true;
+assert.equal((await pre("icu", { script: "shot" })).kind, "deny");
+assert.equal((await pre("see", { paths: ["a.png"] })).kind, "allow");
+planActive = false;
 assert.equal((await pre("grep", { path: "/@ir/host@Kumo-2/src" })).kind, "deny");
 assert.equal((await pre("glob", { path: "/@ir/host@Kumo-2/src" })).kind, "deny");
 assert.equal((await pre("bash", { command: "cat /@ir/host@Kumo-2/etc/hosts" })).kind, "deny");

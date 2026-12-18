@@ -1,4 +1,4 @@
-// Inlined into each native extension, alongside the server's tool schema.
+// Inlined into each native extension, alongside the server's tool schemas.
 import { spawn } from "node:child_process";
 
 function callIr(command, request, signal, cwd) {
@@ -29,4 +29,10 @@ function callIr(command, request, signal, cwd) {
 
 function callIrFile(request, signal) {
   return callIr("_file", request, signal);
+}
+
+async function callIrTool(name, args, signal, cwd) {
+  const { content, isError } = await callIr("_tool", { name, arguments: args ?? {} }, signal, cwd);
+  if (isError) throw new Error((content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("\n"));
+  return content ?? [];
 }

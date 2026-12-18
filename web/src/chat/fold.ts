@@ -110,15 +110,18 @@ export function kindOf(name = ""): Kind {
   const key = name.toLowerCase();
   if (key === "ir_code" || key === "mcp__ir__ir_code" || key === "mcp_ir_ir_code") return "code";
   if (key === "icu" || key === "mcp__ir__icu" || key === "mcp_ir_icu") return "computer";
+  if (key === "see" || key === "mcp__ir__see" || key === "mcp_ir_see") return "image";
   return key.startsWith("mcp__") ? "mcp" : (NAMES[key] ?? "other");
 }
 
-/** Short display labels for icu and Codex Apps (connector.tool / connector__tool).
+/** Short display labels for icu, see, and Codex Apps (connector.tool / connector__tool).
  * Keep the original name for grouping, lookup and tool details. */
 export function toolLabel(name = ""): string {
+  const key = name.toLowerCase();
   const kind = kindOf(name);
   if (kind === "computer") return "icu";
   if (kind === "code") return "";
+  if (key === "see" || key === "mcp__ir__see" || key === "mcp_ir_see") return "see";
   const call = /^mcp__codex_apps__(.+?)(?:\.|__)(.+)$/.exec(name);
   if (!call) return name;
   const app = call[1] === "github" ? "GitHub" : call[1]!.replaceAll("_", " ");
@@ -274,6 +277,13 @@ export function argOf(t: { name?: string; input?: string }, cwd?: string): { arg
     return { arg: first ?? "", code: true };
   }
   if (kindOf(name) === "computer") return { arg: [str("computer"), str("input") === "system" && "--input system", str("script")?.split("\n")[0]].filter(Boolean).join(" · "), code: true };
+  if (toolLabel(t.name) === "see" && Array.isArray(i.paths)) {
+    const paths = i.paths.filter((p): p is string => typeof p === "string" && p !== "").map((p) => rel(p, cwd));
+    if (paths.length) {
+      const crop = str("crop");
+      return { arg: [paths.join(", "), crop && `crop ${crop}`].filter(Boolean).join(" · "), code: true };
+    }
+  }
   const file = str("file_path", "notebook_path", "path");
   if (kindOf(t.name) === "edit") {
     const files = file ? [file] : Array.isArray(i.changes) ? i.changes.flatMap((c: { path?: unknown }) => (typeof c?.path === "string" ? [c.path] : [])) : [];
@@ -339,11 +349,15 @@ export function runCmds(steps: Step[], name: string): { cmd: Cmd | undefined; im
 
 /** The name a step's picture of type mime is downloaded by: the picture file the step read, else
  *  its tool's, with mime's extension. */
-export function pictureName(t: { name?: string; input?: string }, mime?: string): string {
+export function pictureName(t: { name?: string; input?: string }, mime?: string, index = 0): string {
   const ext = { "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" }[mime ?? ""] ?? "png";
   const i = inputOf(t.input);
-  const path = ["file_path", "path"].map((k) => i[k]).find((v): v is string => typeof v === "string" && PICTURE.test(v));
-  return (path ? path.split(/[\\/]/).pop()!.replace(PICTURE, "") : t.name || "picture") + "." + ext;
+  let path = ["file_path", "path"].map((k) => i[k]).find((v): v is string => typeof v === "string" && PICTURE.test(v));
+  if (!path && Array.isArray(i.paths)) {
+    const cand = i.paths[index] ?? i.paths[0];
+    if (typeof cand === "string" && PICTURE.test(cand)) path = cand;
+  }
+  return (path ? path.split(/[\\/]/).pop()!.replace(PICTURE, "") : toolLabel(t.name) || t.name || "picture") + "." + ext;
 }
 const PICTURE = /\.(png|jpe?g|gif|webp|bmp|avif)$/i;
 

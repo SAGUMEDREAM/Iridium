@@ -121,6 +121,13 @@ function briefInputClient(b: Block): string | undefined {
   copy(400, "command", "cmd");
   if (kindOf(b.name) === "code") copy(1000, "code");
   if (kindOf(b.name) === "computer") copy(240, "computer", "script", "input");
+  if (kindOf(b.name) === "image") {
+    copy(64, "crop");
+    if (Array.isArray(i.paths)) {
+      const paths = i.paths.filter((p): p is string => typeof p === "string" && !!p).map((p) => clip(p, 240));
+      if (paths.length) out.paths = paths;
+    }
+  }
   if (i.run_in_background === true) out.run_in_background = true;
   copy(200, "pattern", "query", "url");
   copy(160, "description", "prompt", "subject", "plan");

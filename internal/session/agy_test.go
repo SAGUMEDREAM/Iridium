@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/hold"
@@ -232,9 +231,9 @@ func TestSendIfRunningSuppressesUserRecorded(t *testing.T) {
 	})
 	time.Sleep(150 * time.Millisecond)
 
-	// Internal tool image injection via SendIfRunning must not emit NoticeUserRecorded.
-	imgLine := assemble.Of(assemble.IridiumPart(assemble.Iridium{Events: []string{"icm image attached"}}))
-	ok, err := r.m.SendIfRunning(context.Background(), id, "", imgLine, agent.Image{MediaType: "image/webp", Data: []byte("RIFF")})
+	// Internal hint injection via SendIfRunning must not emit NoticeUserRecorded.
+	hintLine := assemble.Of(assemble.IridiumPart(assemble.Iridium{Events: []string{"auto-denied hint"}}))
+	ok, err := r.m.SendIfRunning(context.Background(), id, "", hintLine)
 	if err != nil || !ok {
 		t.Fatalf("SendIfRunning = (%v, %v), want (true, nil)", ok, err)
 	}

@@ -940,12 +940,8 @@ func (r *Remote) SendAs(ctx context.Context, id, want, text string, call session
 	}
 	return
 }
-func (r *Remote) SendIfRunning(ctx context.Context, id, want string, line assemble.Injection, images ...agent.Image) (ok bool, err error) {
-	if len(images) == 0 {
-		err = r.change(ctx, id, "SendIfRunning", []any{&ok}, id, want, line)
-		return
-	}
-	err = r.change(ctx, id, "SendIfRunning", []any{&ok}, id, want, line, images)
+func (r *Remote) SendIfRunning(ctx context.Context, id, want string, line assemble.Injection) (ok bool, err error) {
+	err = r.change(ctx, id, "SendIfRunning", []any{&ok}, id, want, line)
 	return
 }
 func (r *Remote) change(ctx context.Context, id, method string, out []any, args ...any) error {

@@ -280,17 +280,21 @@ function shellInput(t: { name?: string; input?: string }): Record<string, unknow
  *  what the description says. */
 export function cmdOf(command: string, description?: string): Cmd | undefined {
   const segs = segments(command);
+  let noop = false;
   for (let n = 0; n < segs.length; n++) {
     const words = strip(segs[n]!.words);
     if (!words) continue;
     const base = name(words[0]!);
-    if (SKIP.has(base) || base.startsWith("#")) continue;
+    if (SKIP.has(base) || base.startsWith("#")) {
+      if (base === "true" || base === ":") noop = true;
+      continue;
+    }
     if ((base === "echo" || base === "printf") && !segs[n]!.out && n < segs.length - 1) continue;
     const sh = shellArg(words);
     if (sh !== undefined) return cmdOf(sh, description);
     return sortOf(base, words.slice(1), segs[n]!.out) ?? said(description);
   }
-  return said(description);
+  return noop ? undefined : said(description);
 }
 
 /** What `bash -c "..."` and its kin run. */

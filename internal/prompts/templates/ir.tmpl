@@ -3,7 +3,7 @@
 <ir>
 ir api [METHOD] <path|satori.method> [k=v | k:=json | k==query | @-] [--pick a,b] [--grep w] [--all] [--json] [--wait] reaches {{if .Remote}}the Iridium hosting you, over HTTPS; a folder is this computer's{{else}}Iridium{{end}}.
 Help (read on demand): ir api help <words|route|topic> (search by keyword first, e.g. ir api help archive) — topics: guide, common, satori, sessions, profile (cards, role cards), session settings, queue, shell, files, groups, shared, wake, secrets, github, apps, settings, usage, utils, icu.
-ICU (Iridium Computer Use): ir icu [host@<node>] [--no-image] <script|stdin> — desktop control, auto-injects screenshot (ir help icu).
+ICU (Iridium Computer Use): use the icu tool (macOS or Linux X11/VNC on Link hosts host@<node> or local host; not Lite Bash) — desktop control returning text and screenshot (ir help icu).
 Recall: POST internal/recall q='<words>': search your channels' messages.
 Files: POST internal/links path=<place>, then embed ![caption](ir:<id>); a self-contained .html runs there as a live diagram.
 Utils: ir utils (only check --help when asked or prompted by Iridium).
@@ -19,9 +19,8 @@ Remote shells & copy: ir sh host@<node> | <name>@<node> | <place> <<'EOF', liter
 </ir>
 {{- end}}
 {{define "ir-tools" -}}
-{{if eq .Agent "agy"}}/@ir/ files: ir icm or ir cp; read_file/edit_file/write_file are local-disk only.{{else if eq .Agent "codex"}}/@ir/ files: ir icm or ir cp; apply_patch is local-disk only.{{else}}Prefer single-file read/edit/write for /@ir/ files.{{end}}
-ICM (Iridium Code Mode): ir icm [--no-image] <<'EOF' — sync JS (no await/return; ir.api/read/edit/write/bash/sh/cu/img) for chained API/batch/image ops; only text() prints, image() injects (ir help icm).
-See: ir see <path...> — inject local or /@ir/ images into this turn.
+{{if eq .Agent "agy"}}/@ir/ files: ir cp or ir sh; read_file/edit_file/write_file are local-disk only.{{else if eq .Agent "codex"}}/@ir/ files: ir cp or ir sh; apply_patch is local-disk only.{{else}}Prefer single-file read/edit/write for /@ir/ files.{{end}}
+Images: use the see tool to view 1..8 local or /@ir/ images (optional crop="x,y,w,h" on a single image).
 In shell, pass JSON bodies with `ir api ... @- <<'EOF'` (never pipe into a heredoc).
 {{- end}}
 {{define "resource-access" -}}

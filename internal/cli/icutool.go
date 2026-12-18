@@ -2,11 +2,13 @@ package cli
 
 import (
 	"cmp"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/cu"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/place"
 )
@@ -52,14 +54,14 @@ func runICUWith(
 		text += "error: " + rep.Error
 	}
 	out := passthrough.Result{Text: text}
-	imgB64 := rep.MarkedBase64
-	if imgB64 == "" {
-		imgB64 = rep.RawBase64
-	}
-	if imgB64 != "" {
-		mime := rep.MIME
-		if mime == "" {
-			mime = "image/webp"
+	imgB64 := cmp.Or(rep.MarkedBase64, rep.RawBase64)
+	if imgB64 != "" && !req.NoImage {
+		mime := cmp.Or(rep.MIME, "image/webp")
+		if raw, err := base64.StdEncoding.DecodeString(imgB64); err == nil && len(raw) > 0 {
+			if compressed, cmime, _, _, cerr := cu.CompressForTurn(raw, cu.DefaultMaxWidth, cu.DefaultQuality); cerr == nil {
+				mime = cmime
+				imgB64 = base64.StdEncoding.EncodeToString(compressed)
+			}
 		}
 		out.MIME = mime
 		out.Image = "data:" + mime + ";base64," + imgB64

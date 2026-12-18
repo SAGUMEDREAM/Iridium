@@ -217,7 +217,6 @@ var accessTable = map[string]accessRow{
 	"GET internal/shell/{run}":       {who: "HMSL"},
 	"GET internal/cu/cap":            {who: "HMSAL"},
 	"POST internal/cu/run":           {who: "HMSL"}, // Empty script reaches validation only with host Bash.
-	"POST internal/sessions/inject-image": {who: "A", body: `{"images":[{"mimeType":"image/png","data":"iVBORw0KGgo="}]}`},
 	// Terminals: of a computer's, who may run command lines there (terms_test.go); one not there
 	// is a 422 of its own, to those who may have terminals at all.
 	"GET internal/terms":                          {who: "HMSGNAL"},

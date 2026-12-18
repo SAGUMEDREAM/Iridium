@@ -226,8 +226,11 @@ func (h *harness) act(probe map[string]any) {
 		if p["cwd"] != "/w" || p["sandbox"] != "danger-full-access" || p["developerInstructions"] != prompt || !reflect.DeepEqual(p["approvalPolicy"], policyJSON(h.d.mode)) {
 			h.t.Errorf("%s: %v", method, p)
 		}
-		if _, has := p["config"]; has {
-			h.t.Errorf("%s: unexpected MCP config: %v", method, p["config"])
+		cfg, _ := p["config"].(map[string]any)
+		servers, _ := cfg["mcp_servers"].(map[string]any)
+		irSrv, _ := servers["ir"].(map[string]any)
+		if irSrv == nil || irSrv["command"] != "ir" {
+			h.t.Errorf("%s: missing ir MCP config: %v", method, p["config"])
 		}
 		if method == "thread/resume" && (p["threadId"] != pp["threadId"] || p["excludeTurns"] != true) {
 			h.t.Errorf("resume: %v", p)
@@ -813,44 +816,5 @@ func TestSendImages(t *testing.T) {
 			in[2].Type != "image" || in[2].URL != "data:image/webp;base64,UklGRg==" {
 			t.Fatalf("%s: %s", id, line)
 		}
-	}
-}
-
-func TestSendWaitAck(t *testing.T) {
-	d := New(Options{Logf: t.Logf})
-	wrote := make(chan struct{}, 1)
-	d.Attach(func(b []byte) error {
-		select {
-		case wrote <- struct{}{}:
-		default:
-		}
-		return nil
-	}, 1)
-	defer d.Detach()
-	d.thread = "thread"
-
-	done := make(chan error, 1)
-	go func() {
-		done <- d.Send(t.Context(), agent.Message{
-			ID:      "img-1",
-			Text:    assemble.Input("<iridium>\nicm image attached\n</iridium>"),
-			WaitAck: true,
-			Images:  []agent.Image{{MediaType: "image/webp", Data: []byte("RIFF")}},
-		})
-	}()
-	<-wrote
-	select {
-	case err := <-done:
-		t.Fatalf("Send(WaitAck) returned before turn/start ack: %v", err)
-	case <-time.After(40 * time.Millisecond):
-	}
-	d.Feed([]byte(`{"id":"img-1","result":{"turn":{"id":"t1"}}}`), false)
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("Send(WaitAck): %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("Send(WaitAck) did not unblock after turn/start ack")
 	}
 }

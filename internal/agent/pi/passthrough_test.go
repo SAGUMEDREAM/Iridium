@@ -28,9 +28,19 @@ func TestPassthroughExtensionRuntime(t *testing.T) {
 	}
 	fakeIr := `#!/usr/bin/env node
 import fs from "node:fs";
+const sub = process.argv[2];
 const input = fs.readFileSync(0, "utf8");
-fs.appendFileSync(` + "`" + logPath + "`" + `, input + "\n");
+fs.appendFileSync(` + "`" + logPath + "`" + `, sub + " " + input + "\n");
 const req = JSON.parse(input);
+if (sub === "_tool") {
+  process.stdout.write(JSON.stringify({
+    content: [
+      { type: "text", text: "ok:" + req.name },
+      { type: "image", mimeType: "image/webp", data: Buffer.from("RIFF").toString("base64") },
+    ],
+  }));
+  process.exit(0);
+}
 if (req.op === "prepare") {
   if (req.path.includes("conflict")) {
     process.stderr.write("file changed remotely\n");
@@ -63,9 +73,17 @@ import assert from "node:assert/strict";
 import ext from ` + strconv.Quote(extPath) + `;
 
 const handlers = {};
-let registered = false;
-ext({ on(ev, fn) { handlers[ev] = fn; }, registerTool() { registered = true; } });
-assert.equal(registered, false);
+const tools = new Map();
+ext({ on(ev, fn) { handlers[ev] = fn; }, registerTool(t) { tools.set(t.name, t); } });
+assert.deepEqual([...tools.keys()].sort(), ["icu", "see"]);
+
+// 0. Registered icu & see tools invoke ir _tool and return content blocks
+const icuRes = await tools.get("icu").execute("t1", { script: "shot" }, new AbortController().signal, null, { cwd: process.cwd() });
+assert.equal(icuRes.content[0].text, "ok:icu");
+assert.equal(icuRes.content[1].type, "image");
+const seeRes = await tools.get("see").execute("t2", { paths: ["a.png"] }, new AbortController().signal, null, { cwd: process.cwd() });
+assert.equal(seeRes.content[0].text, "ok:see");
+assert.equal(seeRes.content[1].type, "image");
 
 // 1. Read virtual path rewrites input.path and restores shadow in result
 const readEv = { toolCallId: "c1", toolName: "read", input: { path: "/@ir/host@Kumo-2/home/a.go" } };

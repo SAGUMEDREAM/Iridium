@@ -38,6 +38,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/hold"
+	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
 
@@ -51,9 +52,9 @@ const Version = "0.1.0"
 // treated as an automatic compaction (agy ACP emits no explicit auto-compaction event).
 const autoCompactMin = 50000
 
-// ToolsHash fingerprints the launch-time tool contract attached at session open/resume.
+// ToolsHash fingerprints the MCP tool contract attached at session open/resume.
 func ToolsHash() string {
-	return agent.HashBytes([]byte("no-mcp-v1"))
+	return agent.HashBytes([]byte(passthrough.Server), []byte("ir _file mcp"), []byte(passthrough.ToolsFingerprint()), []byte(strings.Join(passthrough.EnvVars, ",")))
 }
 
 // Modes: auto (agy's default, every ask allowed by the driver), then agy's own.
@@ -101,6 +102,8 @@ type Options struct {
 type open struct {
 	cwd, session, prompt string
 	history              bool // session/load: the history comes again, to be recorded
+	files                bool
+	mcpEnv               []map[string]string
 }
 
 type rpcError struct {
@@ -158,12 +161,9 @@ type Driver struct {
 	starting bool // a prompt went out while idle; its message has not come back yet
 	loading  bool // session/load replays the history: recorded, nothing else
 	// waiting: inputs sent and not yet in the conversation, oldest first; outstanding: prompts
-	// sent by this daemon not yet answered. acked: per-outstanding prompt channel closed once agy
-	// answers that prompt (for a mid-turn steer, agy answers the previous outstanding prompt as
-	// soon as it ingests the new prompt).
+	// sent by this daemon not yet answered.
 	waiting     []string
 	outstanding []string
-	acked       map[string]chan struct{}
 	// echoes: the texts of prompts recorded as they went out whose echo is still to come; agy
 	// before 1.5.10 says each prompt back (user_message_chunk), 1.5.10 no longer does.
 	echoes []string
@@ -226,7 +226,6 @@ func New(o Options) *Driver {
 
 func (d *Driver) reset() {
 	d.pending = map[string]chan reply{}
-	d.acked = map[string]chan struct{}{}
 	d.ready = make(chan struct{})
 	d.tools = map[string]tool{}
 	d.state = agent.Idle
@@ -245,10 +244,6 @@ func (d *Driver) resetLocked() {
 	for id, ch := range d.pending {
 		ch <- reply{err: errReplaced}
 		delete(d.pending, id)
-	}
-	for id, ch := range d.acked {
-		close(ch)
-		delete(d.acked, id)
 	}
 	select {
 	case <-d.ready:
@@ -294,7 +289,7 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 	env = agent.SetEnv(env, "AGY_CLI_DISABLE_AUTO_UPDATE", "1")
 	usageEnv := slices.Clone(env)
 	env = agent.SetEnv(env, "IRIDIUM_SESSION", o.Session)
-	w := &open{cwd: o.Cwd, prompt: prompt}
+	w := &open{cwd: o.Cwd, prompt: prompt, files: !o.Probe && o.Session != "", mcpEnv: mcpEnvOf(env)}
 	if o.Resume {
 		w.session, w.history = o.AgentSession, o.History
 	}
@@ -431,7 +426,20 @@ func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 		d.mu.Lock()
 		d.version = hello.Info.Version
 		d.mu.Unlock()
-		params := map[string]any{"cwd": w.cwd, "mcpServers": []any{}}
+		mcpServers := []any{}
+		if w.files {
+			envList := w.mcpEnv
+			if envList == nil {
+				envList = []map[string]string{}
+			}
+			mcpServers = append(mcpServers, map[string]any{
+				"name":    passthrough.Server,
+				"command": "ir",
+				"args":    []string{"_file", "mcp"},
+				"env":     envList,
+			})
+		}
+		params := map[string]any{"cwd": w.cwd, "mcpServers": mcpServers}
 		switch {
 		case w.session != "" && w.history:
 			d.mu.Lock()
@@ -635,12 +643,6 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 		d.starting = true
 		d.sent.id, d.sent.text = m.ID, text
 	}
-	var prevAck, selfAck chan struct{}
-	if d.busy() && len(d.outstanding) > 0 {
-		prevAck = d.acked[d.outstanding[len(d.outstanding)-1]]
-	}
-	selfAck = make(chan struct{})
-	d.acked[m.ID] = selfAck
 	d.waiting = append(d.waiting, m.ID)
 	d.outstanding = append(d.outstanding, m.ID)
 	ch := make(chan reply, 1)
@@ -657,7 +659,6 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 		delete(d.inFlight, m.ID)
 		d.waiting = slices.DeleteFunc(d.waiting, func(id string) bool { return id == m.ID })
 		d.outstanding = slices.DeleteFunc(d.outstanding, func(id string) bool { return id == m.ID })
-		d.closeAckedLocked(m.ID)
 		if d.state == agent.Idle {
 			d.starting = false
 		}
@@ -673,9 +674,6 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 		d.tookLocked(m.ID, text)
 	}
 	d.DrainLocked()
-	if m.WaitAck && prevAck != nil {
-		agent.WaitAck(ctx, prevAck, selfAck)
-	}
 	return nil
 }
 
@@ -1111,16 +1109,8 @@ func (d *Driver) ReplayInput(line []byte) {
 	d.mu.Lock()
 	if !slices.Contains(d.outstanding, id) {
 		d.outstanding = append(d.outstanding, id)
-		d.acked[id] = make(chan struct{})
 	}
 	d.mu.Unlock()
-}
-
-func (d *Driver) closeAckedLocked(id string) {
-	if ch, ok := d.acked[id]; ok {
-		close(ch)
-		delete(d.acked, id)
-	}
 }
 
 // response: an answer to a request. A prompt's ends the turn when it answers the last prompt sent;
@@ -1163,7 +1153,6 @@ func (d *Driver) response(f *frame, replay bool) {
 			delete(d.inFlight, id)
 			// A prompt refused: it never joins the conversation.
 			d.outstanding = slices.Delete(d.outstanding, i, i+1)
-			d.closeAckedLocked(id)
 			d.take1(id)
 			if !replay {
 				d.EmitLocked(agent.ProtocolError{Reason: "unexpected", Detail: "agy refused a message: " + f.Error.Message})
@@ -1202,7 +1191,6 @@ func (d *Driver) response(f *frame, replay bool) {
 	last := false
 	if i := slices.Index(d.outstanding, id); i >= 0 {
 		d.outstanding = slices.Delete(d.outstanding, i, i+1)
-		d.closeAckedLocked(id)
 		last = len(d.outstanding) == 0
 	} else {
 		last = len(d.outstanding) == 0 && (s.Usage != nil || s.StopReason != "end_turn")
@@ -1572,6 +1560,16 @@ func (d *Driver) move(s agent.State, input string) {
 		d.EmitLocked(agent.TurnStart{Input: input})
 	}
 	d.EmitLocked(agent.StateChange{State: s})
+}
+
+func mcpEnvOf(env []string) []map[string]string {
+	out := []map[string]string{}
+	for _, k := range passthrough.EnvVars {
+		if v := agent.GetEnv(env, k); v != "" {
+			out = append(out, map[string]string{"name": k, "value": v})
+		}
+	}
+	return out
 }
 
 // Subagent reads a child with the same tool names and arguments as ACP.

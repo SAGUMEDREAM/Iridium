@@ -94,6 +94,7 @@ type Options struct {
 // open is what a process just spawned opens: a thread to resume, or a new one.
 type open struct {
 	cwd, thread, instructions string
+	files                     bool
 }
 
 type rpcError struct {
@@ -198,9 +199,9 @@ type Driver struct {
 	compactedTurn bool // emitted Compacted in the current turn (dedups item vs thread/compacted)
 }
 
-// ToolsHash fingerprints the launch-time tool contract attached at thread start/resume.
+// ToolsHash fingerprints the MCP tool contract attached at thread start/resume.
 func ToolsHash() string {
-	return agent.HashBytes([]byte("no-mcp-v1"))
+	return agent.HashBytes([]byte(passthrough.Server), []byte("ir _file mcp"), []byte(passthrough.ToolsFingerprint()), []byte(strings.Join(passthrough.EnvVars, ",")))
 }
 
 func New(o Options) *Driver {
@@ -259,7 +260,7 @@ func (d *Driver) Spawn(o agent.SpawnOptions) (hold.Spec, error) {
 		}
 		instructions = string(b)
 	}
-	w := &open{cwd: o.Cwd, instructions: instructions}
+	w := &open{cwd: o.Cwd, instructions: instructions, files: !o.Probe && o.Session != ""}
 	if o.Resume {
 		w.thread = o.AgentSession
 	}
@@ -345,6 +346,14 @@ func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 			}
 		}
 		params := map[string]any{"cwd": w.cwd, "approvalPolicy": policy(d.mode), "sandbox": "danger-full-access", "developerInstructions": w.instructions}
+		// Dynamic tools persist on threads created with them, but thread/resume
+		// cannot add them to an existing thread. MCP config works for both.
+		if w.files {
+			params["config"] = map[string]any{"mcp_servers": map[string]any{
+				passthrough.Server: map[string]any{"command": "ir", "args": []string{"_file", "mcp"},
+					"env_vars": passthrough.EnvVars},
+			}}
+		}
 		if d.pick.model != "" {
 			params["model"] = d.pick.model
 		}
@@ -596,9 +605,6 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 		d.mu.Unlock()
 		ch <- reply{}
 		return err
-	}
-	if m.WaitAck {
-		agent.WaitAck(ctx, prompted)
 	}
 	return nil
 }

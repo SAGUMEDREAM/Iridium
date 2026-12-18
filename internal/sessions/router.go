@@ -256,8 +256,8 @@ func (r *Router) UploadPart(ctx context.Context, id, upload, name string, size, 
 func (r *Router) SendAs(ctx context.Context, id, want, text string, call session.Call, steer bool, images ...agent.Image) (string, bool, error) {
 	return r.at(id).SendAs(ctx, id, want, text, call, steer, images...)
 }
-func (r *Router) SendIfRunning(ctx context.Context, id, want string, line assemble.Injection, images ...agent.Image) (bool, error) {
-	return r.at(id).SendIfRunning(ctx, id, want, line, images...)
+func (r *Router) SendIfRunning(ctx context.Context, id, want string, line assemble.Injection) (bool, error) {
+	return r.at(id).SendIfRunning(ctx, id, want, line)
 }
 func (r *Router) EditQueued(id, input, text string) error {
 	return r.at(id).EditQueued(id, input, text)

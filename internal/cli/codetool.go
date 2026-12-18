@@ -2,8 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -58,47 +56,21 @@ func (e *env) exchangeFile(in passthrough.FileRequest) (out passthrough.FileRepl
 	return
 }
 
-func (e *env) exchangeTermRun(in api.TermRun) (out api.TermScreen, err error) {
-	err = e.do(http.MethodPost, "/v1/internal/terms/run", in, &out)
-	return
-}
-
 func (e *env) exchangeCURun(in api.CURun) (out api.CUResult, err error) {
 	err = e.do(http.MethodPost, "/v1/internal/cu/run", in, &out)
 	return
 }
 
-func (e *env) exchangeInjectImages(in api.InjectImages) (out api.InjectImagesResult, err error) {
-	err = e.do(http.MethodPost, "/v1/internal/sessions/inject-image", in, &out)
-	return
-}
-
-func (e *env) codeAPI(method, path string, body json.RawMessage) (any, error) {
-	path = strings.TrimPrefix(strings.TrimPrefix(path, "/"), "v1/")
-	route, _, _ := strings.Cut(path, "?")
-	if path == "" || strings.HasPrefix(path, "/") || strings.Contains(route, "://") {
-		return nil, errors.New("expected an ir api path or Satori method")
+func (e *env) loadImage(p string) ([]byte, error) {
+	if passthrough.IsVirtual(p) {
+		rep, err := e.exchangeFile(passthrough.FileRequest{Path: p})
+		if err != nil {
+			return nil, err
+		}
+		if rep.Missing {
+			return nil, os.ErrNotExist
+		}
+		return rep.Data, nil
 	}
-	c := &apiCall{method: strings.ToUpper(method), path: "/v1/" + path, raw: body,
-		satori: !strings.Contains(route, "/"), body: map[string]any{}}
-	resp, err := e.send(c)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, (6<<20)+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > 6<<20 {
-		return nil, errors.New("ir.api response exceeds 6 MiB")
-	}
-	if len(data) == 0 {
-		return nil, nil
-	}
-	var out any
-	if err = json.Unmarshal(data, &out); err != nil {
-		return nil, errors.New("ir.api expected a JSON response")
-	}
-	return out, nil
+	return readLocalImage(p)
 }

@@ -10,12 +10,13 @@ import type { Image as Picture } from "../api/types.gen";
 import { t } from "../i18n";
 import { cn, Spinner, Tip } from "../ui";
 import { pictureBox, Zoom } from "./files";
-import { hasScript, pictureName, type Step } from "./fold";
+import { hasScript, kindOf, pictureName, type Step } from "./fold";
 import { Gallery } from "./gallery";
 import { knownPicDims, rememberPicDims } from "./picdims";
 
 export function PictureToggle({ step, shown, toggle }: { step: Step; shown: boolean; toggle: () => void }) {
-  const count = hasScript(step.name) ? step.result?.images?.length ?? 0 : 0;
+  const n = step.result?.images?.length ?? 0;
+  const count = hasScript(step.name) || (kindOf(step.name) === "image" && n > 1) ? n : 0;
   const label = t(shown ? "msg.hidePictures" : "msg.showPictures");
   return (
     <button type="button" aria-expanded={shown} aria-label={count ? `${label} (${count})` : label} onClick={toggle}
@@ -32,12 +33,12 @@ export function PictureToggle({ step, shown, toggle }: { step: Step; shown: bool
 export function Pictures({ session, s }: { session: string; s: Step }) {
   const r = s.result!;
   const images = r.images ?? [];
-  if (hasScript(s.name)) {
+  if (hasScript(s.name) || (kindOf(s.name) === "image" && images.length > 1)) {
     // Keep the output order. This gallery belongs to one call, not to
     // the surrounding conversation's message attachments.
     const shots = images.map((p, n) => {
       const full = api.imageURL(session, r.at, n);
-      const name = (images.length > 1 ? `${n + 1}-` : "") + pictureName(s, p.mime);
+      const name = (images.length > 1 ? `${n + 1}-` : "") + pictureName(s, p.mime, n);
       return { full, under: full, name, w: p.w, h: p.h };
     });
     return (
@@ -55,7 +56,7 @@ export function Pictures({ session, s }: { session: string; s: Step }) {
   return (
     <div className="mt-0.5 mb-1.5 ml-1.75 flex min-w-0 flex-col items-start gap-2 pl-3 shadow-[inset_1px_0_0_var(--edge)]">
       {images.map((p, n) => (
-        <One key={n} url={api.imageURL(session, r.at, n)} p={p} name={(images.length > 1 ? `${n + 1}-` : "") + pictureName(s, p.mime)} />
+        <One key={n} url={api.imageURL(session, r.at, n)} p={p} name={(images.length > 1 ? `${n + 1}-` : "") + pictureName(s, p.mime, n)} />
       ))}
     </div>
   );

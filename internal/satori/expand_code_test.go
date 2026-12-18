@@ -1,17 +1,12 @@
 package satori
 
 import (
-	"bytes"
-	"encoding/base64"
 	"encoding/json"
-	"image"
-	"image/png"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/codemode"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
 )
 
@@ -21,47 +16,19 @@ func TestExpandCodeBlocksFromRuntimeTrace(t *testing.T) {
 	t.Setenv("TMP", dir)
 
 	session := "sess-trace-1"
-	files := map[string]string{
-		"/@ir/host@Kumo-2/repo/internal/cu/engine.go": "package cu\n\nfunc old() {}\n",
-	}
-	var pngBuf bytes.Buffer
-	if err := png.Encode(&pngBuf, image.NewNRGBA(image.Rect(0, 0, 8, 8))); err != nil {
-		t.Fatal(err)
-	}
-	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBuf.Bytes())
+	t0 := time.Now().UnixMilli()
 
-	host := codemode.Host{
-		Session: session,
-		File: func(req passthrough.Request) (passthrough.Result, error) {
-			switch req.Op {
-			case "read":
-				return passthrough.Result{Text: files[req.Path]}, nil
-			case "write":
-				if req.Text != nil {
-					files[req.Path] = *req.Text
-				}
-				return passthrough.Result{Text: "ok"}, nil
-			case passthrough.ToolICU:
-				return passthrough.Result{Text: "status=accepted", Image: dataURI, MIME: "image/png"}, nil
-			default:
-				return passthrough.Result{}, nil
-			}
-		},
-		Shell: func(place string, cmd codemode.Command) (codemode.Output, error) {
-			return codemode.Output{Code: 0, Stdout: "line1\nline2\n"}, nil
-		},
-		API: func(method, path string, body json.RawMessage) (any, error) {
-			return map[string]any{"ok": true}, nil
-		},
-	}
-
-	// 1. Pure store bookkeeping call: should produce 0 user-facing blocks.
+	// 1. Pure store bookkeeping call: recorded trace has 0 steps, so it produces 0 user-facing blocks.
 	storeCode := `store('dev', '/@ir/host@Kumo-2/repo')`
-	if _, err := codemode.Run(t.Context(), passthrough.CodeArgs{Code: storeCode}, host); err != nil {
+	if err := passthrough.RecordTrace(session, passthrough.CodeTrace{
+		Hash:    passthrough.CodeHash(storeCode),
+		Started: t0 - 10,
+		Ended:   t0 - 5,
+	}); err != nil {
 		t.Fatal(err)
 	}
 
-	// 2. Real multi-step script: read+write collapsed to edit, ir.sh with place, ir.api, and ir.cu.
+	// 2. Historical multi-step trace: read+write collapsed to edit, ir.sh with place, ir.api, and ir.cu.
 	workCode := `
 		const dir = load('dev') + '/';
 		function change(f, fn) {
@@ -76,8 +43,38 @@ func TestExpandCodeBlocksFromRuntimeTrace(t *testing.T) {
 		text(sh);
 		image(cu.image);
 	`
-	t0 := time.Now().UnixMilli()
-	if _, err := codemode.Run(t.Context(), passthrough.CodeArgs{Code: workCode}, host); err != nil {
+	mustJSON := func(v any) string {
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+	if err := passthrough.RecordTrace(session, passthrough.CodeTrace{
+		Hash:    passthrough.CodeHash(workCode),
+		Started: t0,
+		Ended:   t0 + 50,
+		Steps: []passthrough.TraceStep{
+			{
+				Name:   "edit",
+				Input:  mustJSON(map[string]any{"file_path": "/@ir/host@Kumo-2/repo/internal/cu/engine.go", "old_string": "package cu\n\nfunc old() {}\n", "new_string": "package cu\n\nfunc updated()\nfunc extra() {}\n"}),
+				Output: "ok",
+			},
+			{
+				Name:   "bash",
+				Input:  mustJSON(map[string]any{"place": "/@ir/host@Kumo-2/repo", "command": "git grep -n updated"}),
+				Output: "line1\nline2\n",
+			},
+			{
+				Name:   "bash",
+				Input:  mustJSON(map[string]any{"command": `ir api message.list channel_id=c1`}),
+				Output: `{"ok":true}`,
+			},
+			{
+				Name:     passthrough.ToolICU,
+				Input:    mustJSON(map[string]any{"computer": "host@Kumo-2", "script": "click E1", "input": "system"}),
+				Output:   "status=accepted",
+				HasImage: true,
+			},
+		},
+	}); err != nil {
 		t.Fatal(err)
 	}
 

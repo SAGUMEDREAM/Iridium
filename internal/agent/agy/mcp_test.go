@@ -31,8 +31,16 @@ func TestOpenMountsMCPOnlyAndKeepsFSDisabled(t *testing.T) {
 	r.answer(init, `{"protocolVersion":1,"agentInfo":{"version":"1.5.17"}}`)
 	nw := r.next("session/new")
 	servers := nw["params"].(map[string]any)["mcpServers"].([]any)
-	if len(servers) != 0 {
-		t.Fatalf("expected 0 mcpServers, got %+v", servers)
+	if len(servers) != 1 {
+		t.Fatalf("expected 1 mcpServer, got %+v", servers)
+	}
+	srv := servers[0].(map[string]any)
+	if srv["name"] != "ir" || srv["command"] != "ir" {
+		t.Fatalf("unexpected mcpServer: %+v", srv)
+	}
+	args := srv["args"].([]any)
+	if len(args) != 2 || args[0] != "_file" || args[1] != "mcp" {
+		t.Fatalf("unexpected mcpServer args: %+v", args)
 	}
 	r.answer(nw, `{"sessionId":"a1"}`)
 

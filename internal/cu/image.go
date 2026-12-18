@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"golang.org/x/image/draw"
@@ -45,10 +46,31 @@ func FindFFmpeg() string {
 	return ""
 }
 
-// CompressForTurn scales raw image bytes down to maxWidth and compresses to lossy WebP
-// locally (via cwebp or ffmpeg, falling back to JPEG if neither encoder is installed).
-// Already-compact WebP images within maxWidth and <= 512 KiB are kept as-is.
-func CompressForTurn(raw []byte, maxWidth, quality int) ([]byte, string, int, int, error) {
+// ParseCrop parses a pixel crop rectangle "x,y,w,h" (non-negative x,y; positive w,h).
+func ParseCrop(s string) (image.Rectangle, error) {
+	parts := strings.Split(strings.TrimSpace(s), ",")
+	if len(parts) != 4 {
+		return image.Rectangle{}, fmt.Errorf("invalid crop %q: expected x,y,w,h", s)
+	}
+	var vals [4]int
+	for i, p := range parts {
+		n, err := strconv.Atoi(strings.TrimSpace(p))
+		if err != nil {
+			return image.Rectangle{}, fmt.Errorf("invalid crop %q: expected integer x,y,w,h", s)
+		}
+		vals[i] = n
+	}
+	x, y, w, h := vals[0], vals[1], vals[2], vals[3]
+	if x < 0 || y < 0 || w <= 0 || h <= 0 {
+		return image.Rectangle{}, fmt.Errorf("invalid crop %q: x,y must be >= 0 and w,h must be > 0", s)
+	}
+	return image.Rect(x, y, x+w, y+h), nil
+}
+
+// CropAndCompressForTurn optionally crops raw image bytes to crop, scales down to maxWidth,
+// and compresses to lossy WebP (or JPEG fallback). Returns compressed bytes, MIME type,
+// output width/height, and original width/height.
+func CropAndCompressForTurn(raw []byte, crop *image.Rectangle, maxWidth, quality int) ([]byte, string, int, int, int, int, error) {
 	if maxWidth <= 0 {
 		maxWidth = DefaultMaxWidth
 	}
@@ -57,35 +79,57 @@ func CompressForTurn(raw []byte, maxWidth, quality int) ([]byte, string, int, in
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(raw))
 	if err != nil {
-		return nil, "", 0, 0, fmt.Errorf("decode image: %w", err)
+		return nil, "", 0, 0, 0, 0, fmt.Errorf("decode image: %w", err)
 	}
-	if format == "webp" && cfg.Width <= maxWidth && len(raw) <= 512<<10 {
-		return raw, "image/webp", cfg.Width, cfg.Height, nil
+	if crop == nil {
+		if format == "webp" && cfg.Width <= maxWidth && len(raw) <= 512<<10 {
+			return raw, "image/webp", cfg.Width, cfg.Height, cfg.Width, cfg.Height, nil
+		}
 	}
 	src, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
-		return nil, "", 0, 0, fmt.Errorf("decode image: %w", err)
+		return nil, "", 0, 0, 0, 0, fmt.Errorf("decode image: %w", err)
 	}
-	scaled := ResizeMaxWidth(src, maxWidth)
+	var work image.Image = src
+	if crop != nil {
+		b := src.Bounds()
+		shifted := crop.Add(b.Min)
+		clamped := shifted.Intersect(b)
+		if clamped.Empty() {
+			return nil, "", 0, 0, cfg.Width, cfg.Height, fmt.Errorf("crop %d,%d,%d,%d is outside image bounds %dx%d", crop.Min.X, crop.Min.Y, crop.Dx(), crop.Dy(), b.Dx(), b.Dy())
+		}
+		dst := image.NewRGBA(image.Rect(0, 0, clamped.Dx(), clamped.Dy()))
+		stdDraw.Draw(dst, dst.Bounds(), src, clamped.Min, stdDraw.Src)
+		work = dst
+	}
+	scaled := ResizeMaxWidth(work, maxWidth)
 	b := scaled.Bounds()
 	w, h := b.Dx(), b.Dy()
 	var buf bytes.Buffer
 	if FindWebPEncoder() != "" {
 		if err := encodeImage(&buf, scaled, "webp", quality); err == nil && buf.Len() > 0 {
-			return buf.Bytes(), "image/webp", w, h, nil
+			return buf.Bytes(), "image/webp", w, h, cfg.Width, cfg.Height, nil
 		}
 		buf.Reset()
 	}
 	if ff := FindFFmpeg(); ff != "" {
 		if err := encodeWebPFFmpeg(&buf, scaled, ff, quality); err == nil && buf.Len() > 0 {
-			return buf.Bytes(), "image/webp", w, h, nil
+			return buf.Bytes(), "image/webp", w, h, cfg.Width, cfg.Height, nil
 		}
 		buf.Reset()
 	}
 	if err := jpeg.Encode(&buf, scaled, &jpeg.Options{Quality: quality}); err != nil {
-		return nil, "", 0, 0, err
+		return nil, "", 0, 0, cfg.Width, cfg.Height, err
 	}
-	return buf.Bytes(), "image/jpeg", w, h, nil
+	return buf.Bytes(), "image/jpeg", w, h, cfg.Width, cfg.Height, nil
+}
+
+// CompressForTurn scales raw image bytes down to maxWidth and compresses to lossy WebP
+// locally (via cwebp or ffmpeg, falling back to JPEG if neither encoder is installed).
+// Already-compact WebP images within maxWidth and <= 512 KiB are kept as-is.
+func CompressForTurn(raw []byte, maxWidth, quality int) ([]byte, string, int, int, error) {
+	out, mime, w, h, _, _, err := CropAndCompressForTurn(raw, nil, maxWidth, quality)
+	return out, mime, w, h, err
 }
 
 func encodeWebPFFmpeg(w io.Writer, img image.Image, ffmpegPath string, quality int) error {

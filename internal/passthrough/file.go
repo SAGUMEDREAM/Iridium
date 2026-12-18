@@ -28,23 +28,25 @@ type FileReply struct {
 	Missing bool   `json:"missing,omitempty"`
 }
 type Request struct {
-	CodeArgs
-	Op       string  `json:"op"`
-	Mode     string  `json:"mode,omitempty"`
-	Path     string  `json:"path,omitempty"`
-	Shadow   string  `json:"shadow,omitempty"`
-	Text     *string `json:"content,omitempty"`
-	Old      string  `json:"old_string,omitempty"`
-	New      *string `json:"new_string,omitempty"`
-	All      bool    `json:"replace_all,omitempty"`
-	Offset   int     `json:"offset,omitempty"`
-	Limit    int     `json:"limit,omitempty"`
-	Computer string  `json:"computer,omitempty"`
-	Script   string  `json:"script,omitempty"`
-	Input    string  `json:"input,omitempty"`
-	Session  string  `json:"session,omitempty"`
-	NoZones  bool    `json:"no_zones,omitempty"`
-	Force    bool    `json:"force,omitempty"`
+	Op       string   `json:"op"`
+	Mode     string   `json:"mode,omitempty"`
+	Path     string   `json:"path,omitempty"`
+	Paths    []string `json:"paths,omitempty"`
+	Crop     string   `json:"crop,omitempty"`
+	Shadow   string   `json:"shadow,omitempty"`
+	Text     *string  `json:"content,omitempty"`
+	Old      string   `json:"old_string,omitempty"`
+	New      *string  `json:"new_string,omitempty"`
+	All      bool     `json:"replace_all,omitempty"`
+	Offset   int      `json:"offset,omitempty"`
+	Limit    int      `json:"limit,omitempty"`
+	Computer string   `json:"computer,omitempty"`
+	Script   string   `json:"script,omitempty"`
+	Input    string   `json:"input,omitempty"`
+	Session  string   `json:"session,omitempty"`
+	NoZones  bool     `json:"no_zones,omitempty"`
+	Force    bool     `json:"force,omitempty"`
+	NoImage  bool     `json:"no_image,omitempty"`
 }
 type Result struct {
 	Content []Block `json:"content,omitempty"`

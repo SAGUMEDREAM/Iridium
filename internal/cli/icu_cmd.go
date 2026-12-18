@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/cu"
 	"github.com/kumoSleeping/iridium/internal/irhelp"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/tui"
@@ -90,7 +89,7 @@ func parseICUArgs(args []string, stdin io.Reader) (icuCLIOpts, error) {
 				rest = append(rest, args[i+1:]...)
 				i = len(args)
 				continue
-			case a == "--no-image" || a == "--no-inject":
+			case a == "--no-image":
 				o.noImage = true
 				continue
 			case a == "--no-zones":
@@ -166,14 +165,12 @@ func runICUCLI(parent context.Context, args []string, stdin io.Reader, out io.Wr
 	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
 	defer cancel()
 	e := newToolEnv(ctx)
-	return runICUCLIWith(o, e.exchangeCURun, e.exchangeInjectImages, caller() != "", out)
+	return runICUCLIWith(o, e.exchangeCURun, out)
 }
 
 func runICUCLIWith(
 	o icuCLIOpts,
 	callCU func(api.CURun) (api.CUResult, error),
-	inject func(api.InjectImages) (api.InjectImagesResult, error),
-	hasSession bool,
 	out io.Writer,
 ) error {
 	rep, err := callCU(api.CURun{
@@ -207,38 +204,22 @@ func runICUCLIWith(
 		if err != nil {
 			return fmt.Errorf("ir icu: decode screenshot: %w", err)
 		}
-		if o.save != "" {
+		if o.noImage {
+			note = "[screenshot skipped (--no-image)]"
+		} else if o.save != "" {
 			if err := os.MkdirAll(filepath.Dir(o.save), 0755); err != nil {
 				return fmt.Errorf("ir icu: save %s: %w", o.save, err)
 			}
 			if err := os.WriteFile(o.save, raw, 0644); err != nil {
 				return fmt.Errorf("ir icu: save %s: %w", o.save, err)
 			}
-		}
-		if o.noImage {
-			note = "[screenshot skipped (--no-image)]"
-		} else if hasSession {
-			comp, mime, w, h, err := cu.CompressForTurn(raw, cu.DefaultMaxWidth, cu.DefaultQuality)
-			if err != nil {
-				comp, mime = raw, cmp.Or(rep.MIME, "image/webp")
-				w, h = rep.OutW, rep.OutH
-			}
-			target := cmp.Or(o.computer, "local")
-			res, err := inject(api.InjectImages{
-				Tag:  "icu",
-				Text: fmt.Sprintf("icu screenshot (%s, %dx%d)", target, w, h),
-				Images: []api.InjectedImage{{
-					MIME: mime,
-					Data: base64.StdEncoding.EncodeToString(comp),
-				}},
-			})
-			if err != nil {
-				return fmt.Errorf("ir icu: inject screenshot: %w", err)
-			}
-			if res.Injected {
-				note = fmt.Sprintf("[screenshot injected into this turn (%dx%d %s, %d KB)]", w, h, strings.TrimPrefix(mime, "image/"), (len(comp)+1023)/1024)
+			note = fmt.Sprintf("[screenshot saved to %s (%d KB)]", o.save, (len(raw)+1023)/1024)
+		} else {
+			ext := strings.TrimPrefix(cmp.Or(rep.MIME, "image/webp"), "image/")
+			if rep.OutW > 0 && rep.OutH > 0 {
+				note = fmt.Sprintf("[screenshot captured (%dx%d %s, %d KB); pass --save <path> to write to disk]", rep.OutW, rep.OutH, ext, (len(raw)+1023)/1024)
 			} else {
-				note = "[session not running; screenshot not injected]"
+				note = fmt.Sprintf("[screenshot captured (%s, %d KB); pass --save <path> to write to disk]", ext, (len(raw)+1023)/1024)
 			}
 		}
 	}

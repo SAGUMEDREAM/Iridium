@@ -1,24 +1,24 @@
 package passthrough
 
-import _ "embed"
+import (
+	_ "embed"
+	"encoding/json"
+)
 
 //go:embed invoke.js
 var invokeSource string
 
-// Extension assembles the standalone remote-file module each driver writes at launch.
+// Extension assembles the standalone remote-file and tool plugin module each driver writes at launch.
+// Keep tool schemas and the JS entry point identical across providers.
 func Extension(source string) []byte {
-	return []byte(invokeSource + "\n" + source)
+	spec, _ := json.Marshal(tools())
+	return []byte(invokeSource + "\nconst irTools = " + string(spec) + ";\n" + source)
 }
 
+// ToolCode is the historical internal tool name for Code Mode (retained for transcript display).
 const ToolCode = "ir_code"
 
-type CodeArgs struct {
-	Code            string `json:"code"`
-	TimeoutMS       int    `json:"timeout_ms,omitempty"`
-	MaxOutputTokens int    `json:"max_output_tokens,omitempty"`
-}
-
-// Block is one item of the ordered Code Mode result.
+// Block is one item of an ordered MCP / native plugin result.
 type Block struct {
 	Type string  `json:"type"`
 	Text *string `json:"text,omitempty"`

@@ -7,8 +7,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { knowMe, queryClient } from "../src/api/client";
 import type { Block } from "../src/api/types.gen";
-import { remotePreview } from "../src/chat/cmd";
-import { foldLine, runCmds, toolLabel, type Step } from "../src/chat/fold";
+import { cmdOf, remotePreview } from "../src/chat/cmd";
+import { argOf, foldLine, kindOf, pictureName, runCmds, toolLabel, type Step } from "../src/chat/fold";
 import { ToolDraft } from "../src/chat/live";
 import { StepCard } from "../src/chat/said";
 import { allStepsOf, briefBlocks, resetSpans, seedSpans } from "../src/chat/spans";
@@ -43,11 +43,21 @@ afterEach(() => {
 });
 
 describe("Code Mode hidden from user UI; ICU and native projections preserved", () => {
-  test("hides ir_code label while preserving icu label", () => {
+  test("hides ir_code label while preserving icu and see labels", () => {
     expect(toolLabel("ir_code")).toBe("");
     expect(toolLabel("mcp__ir__ir_code")).toBe("");
     expect(toolLabel("icu")).toBe("icu");
     expect(toolLabel("mcp__ir__icu")).toBe("icu");
+    expect(toolLabel("see")).toBe("see");
+    expect(toolLabel("mcp__ir__see")).toBe("see");
+    expect(kindOf("mcp__ir__see")).toBe("image");
+    expect(argOf({ name: "mcp__ir__see", input: JSON.stringify({ paths: ["/@ir/host@otae/tmp/a.png"], crop: "0,0,800,600" }) })).toEqual({
+      arg: "/tmp/a.png · crop 0,0,800,600",
+      code: true,
+    });
+    expect(pictureName({ name: "mcp__ir__see", input: JSON.stringify({ paths: ["/tmp/a.png", "/tmp/b.png"] }) }, "image/webp", 1)).toBe("b.webp");
+    expect(cmdOf("true", "搜索结果")).toBeUndefined();
+    expect(cmdOf(":", "search files")).toBeUndefined();
   });
 
   test("remotePreview reads explicit place on expanded ir.sh bash blocks (including pipelines)", () => {
