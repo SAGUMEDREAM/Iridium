@@ -7,7 +7,6 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -50,7 +49,7 @@ func (s *Server) execUpgrade(w http.ResponseWriter, r *http.Request) {
 		s.forbid(w, r, &access.Denied{What: "upgrading an unowned computer", Rule: "only a computer with an owner on this Iridium can upgrade in-place"})
 		return
 	}
-	ownerIdent := gate.Identity{App: s.self, Login: info.Owner}
+	ownerIdent := s.webWho(info.Owner, "")
 	if !s.can(ownerIdent, store.Host).Bash {
 		s.forbid(w, r, &access.Denied{What: "upgrading a computer to a Link node", Need: access.NeedBash, Rule: "computer owner requires Bash access on this Iridium"})
 		return
@@ -74,10 +73,6 @@ func (s *Server) execUpgrade(w http.ResponseWriter, r *http.Request) {
 		s.logf("server: exec upgrade %s -> %s: set owner: %v", info.ID, app, err)
 	}
 	ownerPerson := s.personID(info.Owner)
-	grant := store.Access{Admin: true, Bash: true, All: true}
-	if err := s.st.ChangeAccess(app, ownerPerson, "", &grant); err != nil {
-		s.logf("server: exec upgrade %s -> %s: grant owner access: %v", info.ID, app, err)
-	}
 	s.logf("server: computer %s (%s) upgraded in-place to Link node %s for %s", info.Name, info.ID, app, ownerPerson)
 	s.terminalsChanged()
 	reply(w, http.StatusOK, ExecUpgradeReply{

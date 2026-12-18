@@ -222,8 +222,6 @@ func (m *Manager) ArchiveBatch(ctx context.Context, ids []string, on bool) error
 	for _, it := range hosted {
 		if it.live {
 			live = append(live, it.h)
-		} else {
-			it.h.trimOutLog()
 		}
 	}
 	if len(live) == 0 {
@@ -290,7 +288,6 @@ func (h *Hosted) endedHidden() {
 		h.logf("noting its size: %v", err)
 	}
 	h.shownMu.Unlock()
-	h.trimOutLog()
 }
 
 // adoptShown: a session an earlier daemon hosted, taken up. It is Iridium's, so shown, unless

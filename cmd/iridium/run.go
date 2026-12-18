@@ -18,6 +18,7 @@ import (
 // service written before 2026-12-04 (legacy).
 type runFlags struct {
 	config   string
+	mode     string
 	noServer bool
 	legacy   legacyJoins
 }
@@ -42,6 +43,7 @@ func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 // registerOwn: the options of this computer's own Iridium alone (ir start, iridium install).
 func (f *runFlags) registerOwn(fs *flag.FlagSet) {
 	fs.StringVar(&f.config, "config", config.DefaultPath(), "this computer's Iridium's config file")
+	fs.StringVar(&f.mode, "mode", "full", "daemon mode: full or link")
 	fs.BoolVar(&f.noServer, "no-server", false, "no Iridium of this computer's own")
 }
 
@@ -109,8 +111,12 @@ func run(args []string) int {
 		fmt.Fprint(os.Stderr, "iridium: nothing to run: --no-server (ir start --no-server, iridium computer join)\n\n"+usage)
 		return 2
 	}
+	if f.mode != "" && f.mode != "full" && f.mode != "link" {
+		fmt.Fprintf(os.Stderr, "iridium: --mode must be full or link (got %q)\n", f.mode)
+		return 2
+	}
 	if !joins {
-		return serve(f.config)
+		return serve(f.config, f.mode)
 	}
 	// Joins beside (or instead of) this computer's Iridium: they end when it does. With no server
 	// here to update the binary, each follows its Iridium's release.
@@ -125,7 +131,7 @@ func run(args []string) int {
 	if f.noServer {
 		<-ctx.Done()
 	} else {
-		code = serve(f.config)
+		code = serve(f.config, f.mode)
 	}
 	stop()
 	<-done

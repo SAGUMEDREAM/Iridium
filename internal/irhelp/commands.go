@@ -73,42 +73,51 @@ examples:
 examples:
   ir status
 `,
-	"server": `usage: ir server on|off
-  This computer's own Iridium on or off; the service follows at once.
+	"server": `usage: ir server on|link|off
+  This computer's own Iridium mode; the service follows at once:
+    on    full server (local web UI + Link + Unix socket)
+    link  headless Agent Link daemon (Unix socket + outbound yamux Link, zero TCP/web)
+    off   no local daemon (lightweight computer connections / Computer Use only)
 examples:
-  ir server off            joins only, no Iridium of its own
-  ir server on
+  ir server off            lightweight connections only, zero SQLite daemon
+  ir server link           host local Agents via Link with no web server
+  ir server on             full web server
 `,
-	"serve": `usage: ir serve [--no-server]
-  What ir start runs, in this terminal, till it closes.
+	"serve": `usage: ir serve [--mode full|link] [--no-server]
+  What ir start runs, in this terminal, till it closes. --mode link serves the Unix socket
+  and outbound Agent Links only, opening no TCP port or web UI.
 examples:
   ir serve
+  ir serve --mode link
 `,
 	"app": `usage: ir app
   Iridium's window (the desktop app); one open already comes forward.
 examples:
   ir app
 `,
-	"computer": `usage: ir computer join <address> [--name <name>] [--roots a,b] [--no-shell] [--proxy] | ls | leave <address>
-  join: connect this machine to that Iridium as a Lite Bash connection (files and shell only): it
-  prints a code, a person there allows it; --name its name there (default: the host name),
-  --roots the folders it gives, --no-shell no command lines, --proxy its updates through that
-  Iridium. ls: the Iridiums joined. leave: not joined there any more.
+	"computer": `usage: ir computer join <address> [--name <name>] [--roots a,b] [--no-shell] [--cu] [--proxy] | ls | leave <address>
+  join: connect this machine to that Iridium as a lightweight computer connection (files, shell,
+  and/or Computer Use with --cu, requiring no local server): it prints a code, a person there
+  allows it; --name its name there (default: the host name), --roots the folders it gives,
+  --no-shell no command lines, --cu enable Computer Use, --proxy its updates through that Iridium.
+  ls: the Iridiums joined. leave: not joined there any more.
 examples:
   ir computer join ir.example.com
+  ir computer join ir.example.com --no-shell --cu
   ir computer join ir.example.com --name mac --roots ~/code
   ir computer ls
   ir computer leave ir.example.com
 `,
-	"icu": `usage: ir icu [host@<node>] [--no-image] [--session name] [--no-zones] [--force] [--save path] [<script> | <<'EOF']
-  Iridium Computer Use — desktop control on macOS, Windows or Linux X11/VNC (local or host@<node>; not Lite Bash).
+	"icu": `usage: ir icu [on|off] | ir icu [host@<node>|<name>@<node>] [--no-image] [--session name] [--no-zones] [--force] [--save path] [<script> | <<'EOF']
+  Iridium Computer Use — toggle local Computer Use module (ir icu on|off) or run desktop control on macOS, Windows or Linux X11/VNC (local, host@<node>, or <name>@<node> with Computer Use enabled).
   Agents should call the icu tool to receive screenshots directly; this CLI prints text and saves screenshots with --save.
   Input goes to the target window alone, never to the person's mouse and keyboard. Click directly when clear (skip zoom); verify after each action; never force-activate apps.
   Commands: status, windows [--all], shot [--window ID], zoom A..F, click/hover/drag/down/move/up/scroll/type/key/wait/sleep (ir cu --help).
   A multi-line script runs its steps in one go: click then scroll, a drag through several points, down/move/up.
 examples:
+  ir icu on
   ir icu host@mac "windows"
-  ir icu host@mac --save /tmp/shot.webp "shot --window 123"
+  ir icu macbook@ir "--save" /tmp/shot.webp "shot --window 123"
   ir icu host@mac --no-image "click A2"
   ir icu host@mac "drag E3 C4 F9"
 `,

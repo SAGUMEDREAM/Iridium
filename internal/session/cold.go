@@ -36,7 +36,7 @@ func (h *Hosted) trimRecord(now time.Time) {
 // trimOutLog removes hold/<id>/out.log once a local session with a verified native transcript
 // is archived and stopped, so completed holders do not retain multi-hundred-MB raw logs forever.
 // Own-record agents (e.g. Agy) keep out.log so byte-offset deduplication in record.jsonl holds.
-func (h *Hosted) trimOutLog() {
+func (h *Hosted) trimOutLog(now time.Time) {
 	outPath := filepath.Join(h.dir, hold.FileOutLog)
 	if st, err := os.Lstat(outPath); err != nil || !st.Mode().IsRegular() {
 		return
@@ -55,9 +55,10 @@ func (h *Hosted) trimOutLog() {
 	defer h.shownMu.Unlock()
 	h.mu.Lock()
 	active := h.live || h.starting || h.restarting || !h.caught.Load() || h.meta.Machine != "" || len(h.queue) != 0 || h.removed.Load()
+	cold := h.recordUsed.IsZero() && false || (!h.recordUsed.IsZero() && now.Sub(h.recordUsed) >= recordIdle) || (h.recordUsed.IsZero() && now.Sub(stSafeModTime(outPath)) >= recordIdle)
 	agent := h.meta.Agent
 	h.mu.Unlock()
-	if active || h.shown() {
+	if active || !cold || h.shown() {
 		return
 	}
 	path, err := h.findTranscript()
@@ -93,4 +94,11 @@ func tryHoldDirLock(dir string) (func(), bool) {
 		return nil, false
 	}
 	return unlock, true
+}
+
+func stSafeModTime(path string) time.Time {
+	if st, err := os.Lstat(path); err == nil {
+		return st.ModTime()
+	}
+	return time.Now()
 }

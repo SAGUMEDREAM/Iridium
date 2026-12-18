@@ -23,11 +23,10 @@ import (
 // one with no window. It changes the settings the runtime follows (internal/desktop, the same the
 // app's page changes) and reads what the runtime says of each join; the joining is the runtime's.
 
-const computerUsage = `  ir computer join <address> [--name <name>] [--roots a,b] [--no-shell] [--proxy]
-                                   this computer as a computer of that Iridium (its files and
-                                   command lines there): a person there allows it by the code
-                                   shown; --name: its name there (default: the host name);
-                                   --proxy: its updates through that Iridium, not GitHub
+const computerUsage = `  ir computer join <address> [--name <name>] [--roots a,b] [--no-shell] [--cu] [--proxy]
+                                   this computer as a computer of that Iridium (its files,
+                                   command lines, or Computer Use there): a person there allows
+                                   it by the code shown; --cu: enable Computer Use
   ir computer ls                   the Iridiums joined: this computer's name, state, terms at each
   ir computer leave <address>      not joined there any more
 `
@@ -89,6 +88,7 @@ func computerJoin(args []string, stdout, stderr io.Writer) int {
 	name := fs.String("name", "", "")
 	roots := fs.String("roots", "", "")
 	noShell := fs.Bool("no-shell", false, "")
+	cu := fs.Bool("cu", false, "")
 	proxy := fs.Bool("proxy", false, "")
 	pos, err := parseAll(fs, args)
 	if err != nil || len(pos) != 1 {
@@ -110,14 +110,14 @@ func computerJoin(args []string, stdout, stderr io.Writer) int {
 	}
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	for k, f := range map[string]string{"roots": "roots", "shell": "no-shell", "proxy": "proxy"} {
+	for k, f := range map[string]string{"roots": "roots", "shell": "no-shell", "cu": "cu", "proxy": "proxy"} {
 		if !set[f] {
 			t.Unset = append(t.Unset, k)
 		}
 	}
 	a := t.Addrs[0]
 	paired := desktop.Paired(a)
-	t.Proxy, t.Card = *proxy, !paired
+	t.CU, t.Proxy, t.Card = *cu, *proxy, !paired
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	if paired && *name != "" {
@@ -203,16 +203,19 @@ func computerLs(stdout io.Writer) int {
 		return 0
 	}
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "地址\t名字\t状态\t命令行\t文件夹")
+	fmt.Fprintln(tw, "地址\t名字\t状态\t命令行\tCU\t文件夹")
 	for _, s := range all {
-		shell, roots := "关", "全部"
+		shell, cuWord, roots := "关", "关", "全部"
 		if s.Shell {
 			shell = "开"
+		}
+		if s.CU {
+			cuWord = "开"
 		}
 		if len(s.Roots) > 0 {
 			roots = strings.Join(s.Roots, ",")
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", s.URL, s.Name, joinWord(s, running), shell, roots)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", s.URL, s.Name, joinWord(s, running), shell, cuWord, roots)
 	}
 	_ = tw.Flush()
 	return 0

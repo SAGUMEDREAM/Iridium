@@ -33,10 +33,11 @@ const runtimeUsage = `  ir app                           Iridium's window (the d
                                    ir as this computer's service (at login, too), and its window
                                    unless --headless; --no-server: no Iridium of its own here
   ir stop                          the service stopped and taken away (the settings kept)
-  ir server on|off                 this computer's own Iridium on or off
-  ir cu <command>                 capture and control the local screen (macOS)
+  ir server on|link|off            this computer's own Iridium: full web, headless Agent link, or off
+  ir icu on|off                    Computer Use (icu) module on or off on this computer
+  ir cu <command>                  capture and control the local screen
   ir status                        the version, and what runs here
-  ir serve [--no-server]           the same in this terminal, till it closes
+  ir serve [--mode full|link]      the same in this terminal, till it closes
 `
 
 // byAgent: does an agent run this (a session's ir), not a person at a terminal? What starts at
@@ -68,7 +69,7 @@ func runtimeCmd(args []string) (int, bool) {
 	}
 	// Its help (irhelp.Command): -h is never one of its arguments.
 	switch args[0] {
-	case "app", "start", "stop", "server", "computer", "status", "serve":
+	case "app", "start", "stop", "server", "icu", "computer", "status", "serve":
 		if irhelp.Wants(args[1:]) {
 			fmt.Print(irhelp.Command(args[0]))
 			return 0, true
@@ -77,6 +78,8 @@ func runtimeCmd(args []string) (int, bool) {
 	switch args[0] {
 	case "cu":
 		return cucli.Main(args[1:]), true
+	case "icu":
+		return icuCmd(args[1:]), true
 	case "app":
 		return appCmd(), true
 	case "start":
@@ -210,19 +213,38 @@ func stopCmd(args []string) int {
 	return 0
 }
 
-// serverCmd is ir server on|off.
+// serverCmd is ir server on|link|off.
 func serverCmd(args []string) int {
-	if len(args) != 1 || (args[0] != "on" && args[0] != "off") {
-		fmt.Fprintln(os.Stderr, "usage: ir server on|off")
+	if len(args) != 1 || (args[0] != "on" && args[0] != "link" && args[0] != "off") {
+		fmt.Fprintln(os.Stderr, "usage: ir server on|link|off")
 		return 2
 	}
 	if refuseAgent("server") {
 		return 2
 	}
-	if err := desktop.SetServer(args[0] == "on"); err != nil {
+	mode := args[0]
+	if mode == "on" {
+		mode = "full"
+	}
+	if err := desktop.SetServerMode(mode); err != nil {
 		return failedCmd("server", err)
 	}
 	return applied("server", config.DefaultPath())
+}
+
+// icuCmd is ir icu on|off.
+func icuCmd(args []string) int {
+	if len(args) != 1 || (args[0] != "on" && args[0] != "off") {
+		fmt.Fprintln(os.Stderr, "usage: ir icu on|off")
+		return 2
+	}
+	if refuseAgent("icu") {
+		return 2
+	}
+	if err := desktop.SetICU(args[0] == "on"); err != nil {
+		return failedCmd("icu", err)
+	}
+	return applied("icu", config.DefaultPath())
 }
 
 // applied: the runtime takes the settings at once; one not running is started; with nothing left

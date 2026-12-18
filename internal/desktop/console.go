@@ -112,52 +112,13 @@ type ConsoleState struct {
 	Proc    *ConsoleProcSnapshot `json:"proc,omitempty"`
 }
 
-// consoleMem holds in-memory console module flags and optional telemetry provider.
+// consoleMem holds transient console UI state and the procmon telemetry provider.
+// Module and per-peer toggles are persisted directly in app.json (Config) so the runtime
+// service and future starts follow them identically.
 type consoleMem struct {
 	mu       sync.Mutex
-	inited   bool
-	shellOn  bool
-	execOn   bool
-	allRoots bool
-	roots    []string
-	icuOn    bool
-	icuWin   string
-	agentOn  bool
-	picked   []string
 	publicOn bool
-	peerICU  map[string]bool
-	peerAg   map[string]bool
 	procFn   func() *ConsoleProcSnapshot
-}
-
-func (m *consoleMem) initLocked(c Config) {
-	if m.inited {
-		return
-	}
-	m.inited = true
-	m.execOn = true
-	m.allRoots = true
-	m.peerICU = map[string]bool{}
-	m.peerAg = map[string]bool{}
-	for _, s := range c.Servers {
-		if s.Local {
-			continue
-		}
-		if !s.Off {
-			m.shellOn = true
-			if s.NoShell {
-				m.execOn = false
-			}
-			if len(s.Roots) > 0 {
-				m.allRoots = false
-				for _, r := range s.Roots {
-					if !slices.Contains(m.roots, r) {
-						m.roots = append(m.roots, r)
-					}
-				}
-			}
-		}
-	}
 }
 
 func defaultConsoleAgents() []ConsoleAgent {
@@ -179,68 +140,84 @@ func localAddrHost(c Config) string {
 	return "127.0.0.1:7810"
 }
 
+func deriveShellSummary(c Config) (execOn, allRoots bool, roots []string) {
+	execOn = true
+	allRoots = true
+	roots = []string{}
+	for _, s := range c.Servers {
+		if s.Local {
+			continue
+		}
+		if s.NoShell {
+			execOn = false
+		}
+		if len(s.Roots) > 0 {
+			allRoots = false
+			for _, r := range s.Roots {
+				if !slices.Contains(roots, r) {
+					roots = append(roots, r)
+				}
+			}
+		}
+	}
+	return execOn, allRoots, roots
+}
+
 // consoleState builds the current ConsoleState for #console (pre-injected on open and pushed on updates).
 func (u *ui) consoleState(c Config) ConsoleState {
 	u.console.mu.Lock()
-	u.console.initLocked(c)
-	roots := slices.Clone(u.console.roots)
-	if roots == nil {
-		roots = []string{}
+	publicOn := u.console.publicOn
+	procFn := u.console.procFn
+	u.console.mu.Unlock()
+
+	rec, running := RuntimeRecord()
+	execOn, allRoots, roots := deriveShellSummary(c)
+	icuWin := ""
+	if running && rec.ICUState == "running" {
+		icuWin = rec.ICUTarget
 	}
-	picked := slices.Clone(u.console.picked)
-	if picked == nil {
-		picked = []string{}
-	}
+
 	mod := ConsoleMods{
 		Shell: ConsoleShellMod{
-			On:       u.console.shellOn,
-			Exec:     u.console.execOn,
-			AllRoots: u.console.allRoots,
+			On:       !c.ShellModOff,
+			Exec:     execOn,
+			AllRoots: allRoots,
 			Roots:    roots,
 		},
 		ICU: ConsoleICUMod{
-			On:           u.console.icuOn,
-			ActiveWindow: u.console.icuWin,
+			On:           c.icuEnabled(),
+			ActiveWindow: icuWin,
 			TCCOk:        tccGranted(),
 		},
 		Agent: ConsoleAgentMod{
-			On:     u.console.agentOn,
-			Picked: picked,
+			On:     c.AgentOn || c.ServerMode == "link",
+			Picked: c.pickedAgents(),
 		},
 		Web: ConsoleWebMod{
 			On:         c.serverOn(),
 			Addr:       localAddrHost(c),
 			ShowInRail: !c.HideLocal,
-			PublicOn:   u.console.publicOn,
+			PublicOn:   publicOn,
 		},
 	}
-	peerICU := make(map[string]bool, len(u.console.peerICU))
-	for k, v := range u.console.peerICU {
-		peerICU[k] = v
-	}
-	peerAg := make(map[string]bool, len(u.console.peerAg))
-	for k, v := range u.console.peerAg {
-		peerAg[k] = v
-	}
-	procFn := u.console.procFn
-	u.console.mu.Unlock()
 
-	rec, _ := RuntimeRecord()
 	peers := make([]ConsolePeer, 0, len(c.Servers))
 	for _, s := range c.Servers {
 		if s.Local {
 			continue
 		}
-		online := strings.HasPrefix(rec.Joins[s.URL], "已连接") || strings.HasPrefix(rec.Joins[s.URL], "可访问")
+		link := rec.Links[s.URL]
+		online := link.Up || strings.HasPrefix(rec.Joins[s.URL], "已连接") || strings.HasPrefix(rec.Joins[s.URL], "可访问")
 		peers = append(peers, ConsolePeer{
 			URL:    s.URL,
 			Name:   s.label(),
 			Host:   hostOf(s.URL),
 			Face:   s.Face,
+			RTT:    int(link.RTT),
 			Online: online,
-			Shell:  !s.Off,
-			ICU:    peerICU[s.URL],
-			Agent:  peerAg[s.URL],
+			Shell:  !s.Off && !c.ShellModOff,
+			ICU:    c.icuEnabled() && s.CU,
+			Agent:  c.AgentOn && s.Link,
 		})
 	}
 
@@ -294,20 +271,12 @@ func (u *ui) consolePickFolder(p *mygo.Page) {
 	if err != nil || dir == "" {
 		return
 	}
-	u.console.mu.Lock()
-	c, _ := loadConfig()
-	u.console.initLocked(c)
-	u.console.allRoots = false
-	if !slices.Contains(u.console.roots, dir) {
-		u.console.roots = append(u.console.roots, dir)
-	}
-	roots := slices.Clone(u.console.roots)
-	u.console.mu.Unlock()
-
 	if c2, err := updateConfig(func(cfg *Config) {
 		for i := range cfg.Servers {
-			if !cfg.Servers[i].Local && !cfg.Servers[i].Off {
-				cfg.Servers[i].Roots = slices.Clone(roots)
+			if !cfg.Servers[i].Local {
+				if !slices.Contains(cfg.Servers[i].Roots, dir) {
+					cfg.Servers[i].Roots = append(cfg.Servers[i].Roots, dir)
+				}
 			}
 		}
 	}); err == nil {
@@ -315,7 +284,7 @@ func (u *ui) consolePickFolder(p *mygo.Page) {
 		u.pushConsole(p, c2)
 		return
 	}
-	c, _ = loadConfig()
+	c, _ := loadConfig()
 	u.pushConsole(p, c)
 }
 
@@ -334,34 +303,23 @@ func (u *ui) consoleSetMod(p *mygo.Page, body string) {
 		return
 	}
 	c, _ := loadConfig()
-	u.console.mu.Lock()
-	u.console.initLocked(c)
 	switch req.Mod {
 	case "shell":
-		if req.On != nil {
-			u.console.shellOn = *req.On
-		}
-		if req.Exec != nil {
-			u.console.execOn = *req.Exec
-		}
-		if req.AllRoots != nil {
-			u.console.allRoots = *req.AllRoots
-		}
-		if req.Roots != nil {
-			u.console.roots = slices.Clone(req.Roots)
-		}
-		execOn, allRoots, roots := u.console.execOn, u.console.allRoots, slices.Clone(u.console.roots)
-		u.console.mu.Unlock()
 		if c2, err := updateConfig(func(cfg *Config) {
+			if req.On != nil {
+				cfg.ShellModOff = !*req.On
+			}
 			for i := range cfg.Servers {
 				if cfg.Servers[i].Local {
 					continue
 				}
-				cfg.Servers[i].NoShell = !execOn
-				if allRoots {
+				if req.Exec != nil {
+					cfg.Servers[i].NoShell = !*req.Exec
+				}
+				if req.AllRoots != nil && *req.AllRoots {
 					cfg.Servers[i].Roots = nil
-				} else {
-					cfg.Servers[i].Roots = slices.Clone(roots)
+				} else if req.Roots != nil {
+					cfg.Servers[i].Roots = slices.Clone(req.Roots)
 				}
 			}
 		}); err == nil {
@@ -369,34 +327,51 @@ func (u *ui) consoleSetMod(p *mygo.Page, body string) {
 			c = c2
 		}
 	case "icu":
-		if req.On != nil {
-			u.console.icuOn = *req.On
-			if !*req.On {
-				u.console.icuWin = ""
+		if c2, err := updateConfig(func(cfg *Config) {
+			if req.On != nil {
+				v := *req.On
+				cfg.ICUOn = &v
 			}
+		}); err == nil {
+			u.joins.Sync(c2)
+			c = c2
 		}
-		u.console.mu.Unlock()
 	case "agent":
-		if req.On != nil {
-			u.console.agentOn = *req.On
+		if c2, err := updateConfig(func(cfg *Config) {
+			if req.On != nil {
+				cfg.AgentOn = *req.On
+				if !*req.On && cfg.ServerMode == "link" {
+					cfg.ServerMode = "off"
+				}
+			}
+			if req.Picked != nil {
+				cfg.PickedAgents = slices.Clone(req.Picked)
+			}
+		}); err == nil {
+			c = c2
 		}
-		if req.Picked != nil {
-			u.console.picked = slices.Clone(req.Picked)
-		}
-		u.console.mu.Unlock()
 	case "web":
 		if req.PublicOn != nil {
+			u.console.mu.Lock()
 			u.console.publicOn = *req.PublicOn
+			u.console.mu.Unlock()
 		}
-		u.console.mu.Unlock()
 		if req.On != nil {
-			if err := SetServer(*req.On); err == nil && *req.On {
-				if c2, _ := loadConfig(); c2.local() != nil {
-					if st, _ := u.here.get(); st != localRunning {
-						u.here.set(localStarting, nil)
+			if *req.On {
+				if err := SetServer(true); err == nil {
+					if c2, _ := loadConfig(); c2.local() != nil {
+						if st, _ := u.here.get(); st != localRunning {
+							u.here.set(localStarting, nil)
+						}
+						go u.startLocal(c2.local().URL, appLog())
 					}
-					go u.startLocal(c2.local().URL, appLog())
 				}
+			} else {
+				mode := "off"
+				if c.AgentOn && slices.ContainsFunc(c.Servers, func(s Server) bool { return !s.Local && s.Link }) {
+					mode = "link"
+				}
+				_ = SetServerMode(mode)
 			}
 		}
 		if req.ShowInRail != nil {
@@ -405,7 +380,6 @@ func (u *ui) consoleSetMod(p *mygo.Page, body string) {
 		c, _ = loadConfig()
 		u.redraw()
 	default:
-		u.console.mu.Unlock()
 		return
 	}
 	u.pushConsole(p, c)
@@ -421,24 +395,14 @@ func (u *ui) consoleSetPeer(p *mygo.Page, body string) {
 		return
 	}
 	c, _ := loadConfig()
-	u.console.mu.Lock()
-	u.console.initLocked(c)
 	switch req.Cap {
 	case "shell":
-		if req.On {
-			u.console.shellOn = true
-		}
-		execOn, allRoots, roots := u.console.execOn, u.console.allRoots, slices.Clone(u.console.roots)
-		u.console.mu.Unlock()
 		if c2, err := updateConfig(func(cfg *Config) {
+			if req.On {
+				cfg.ShellModOff = false
+			}
 			if s := cfg.server(req.URL); s != nil && !s.Local {
 				s.Off = !req.On
-				s.NoShell = !execOn
-				if allRoots {
-					s.Roots = nil
-				} else {
-					s.Roots = slices.Clone(roots)
-				}
 			}
 		}); err == nil {
 			u.joins.Sync(c2)
@@ -446,19 +410,30 @@ func (u *ui) consoleSetPeer(p *mygo.Page, body string) {
 			c = c2
 		}
 	case "icu":
-		if req.On {
-			u.console.icuOn = true
+		if c2, err := updateConfig(func(cfg *Config) {
+			if req.On {
+				v := true
+				cfg.ICUOn = &v
+			}
+			if s := cfg.server(req.URL); s != nil && !s.Local {
+				s.CU = req.On
+			}
+		}); err == nil {
+			u.joins.Sync(c2)
+			c = c2
 		}
-		u.console.peerICU[req.URL] = req.On
-		u.console.mu.Unlock()
 	case "agent":
-		if req.On {
-			u.console.agentOn = true
+		if c2, err := updateConfig(func(cfg *Config) {
+			if req.On {
+				cfg.AgentOn = true
+			}
+			if s := cfg.server(req.URL); s != nil && !s.Local {
+				s.Link = req.On
+			}
+		}); err == nil {
+			c = c2
 		}
-		u.console.peerAg[req.URL] = req.On
-		u.console.mu.Unlock()
 	default:
-		u.console.mu.Unlock()
 		return
 	}
 	u.pushConsole(p, c)

@@ -50,11 +50,18 @@ func printStatus(path, unit string) {
 		fmt.Println("ir      未运行")
 	}
 	cfg, err := config.Load(path)
+	mode := desktop.ServerMode()
 	switch {
 	case err != nil:
 		fmt.Printf("服务器  配置读不了：%v\n", err)
-	case !desktop.ServerOn():
-		fmt.Println("服务器  已关闭（ir server on）")
+	case mode == "off":
+		fmt.Println("服务器  已关闭（ir server on | ir server link）")
+	case mode == "link":
+		state := "未运行"
+		if running && rt.Server != "" {
+			state = rt.Server
+		}
+		fmt.Printf("服务器  %s（仅 Agent 驱动）  %s\n", state, cfg.SocketPath())
 	default:
 		addr := "http://" + cfg.Listen
 		if h, p, err := net.SplitHostPort(cfg.Listen); err == nil && (h == "" || h == "0.0.0.0" || h == "::") {
@@ -72,6 +79,18 @@ func printStatus(path, unit string) {
 		}
 		fmt.Println(line)
 	}
+	icuWord := "已关闭（ir icu on）"
+	if desktop.ICUOn() {
+		icuWord = "休眠待命"
+		if running && rt.ICUState == "running" {
+			if rt.ICUTarget != "" {
+				icuWord = "操控中 " + rt.ICUTarget
+			} else {
+				icuWord = "操控中"
+			}
+		}
+	}
+	fmt.Printf("ICU     %s\n", icuWord)
 	window := false
 	for _, r := range desktop.Running() {
 		if r.Kind == "window" {

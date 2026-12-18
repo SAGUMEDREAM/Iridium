@@ -155,13 +155,13 @@ func irMain(args []string) int {
 // serve is this computer's Iridium, the daemon, with its config file at path, till a signal; or
 // till an update asks for the new binary (restart), which then takes its sockets over (handover,
 // docs/public.md "更新不断连").
-func serve(cfgPath string) int {
+func serve(cfgPath, mode string) int {
 	// A beta installed by itself that did not stay up: the binary before put back, which the
 	// service manager starts (update.StartTrial).
 	if exe, err := update.OwnExe(); err == nil && update.StartTrial(exe, version.Version, log.Printf) {
 		return 1
 	}
-	code, socks := serveOnce(cfgPath)
+	code, socks := serveOnce(cfgPath, mode == "link")
 	if socks == nil {
 		return code
 	}
@@ -182,7 +182,7 @@ func restart() error {
 
 // serveOnce is one run of the daemon. socks: an update asked for the new binary; everything is
 // closed but these, still open, to hand over.
-func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
+func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket) {
 	path := &cfgPath
 	cfg, err := config.Load(*path)
 	if err != nil {
@@ -204,25 +204,40 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 	// The sockets served at once, before the store opens and the upgrade steps run: a browser
 	// loading the page meanwhile gets one that waits for it, not a tunnel's error after a
 	// while in the kernel's queue (docs/public.md "更新不断连").
-	tcp, sock, err := server.Listen(cfg)
+	tcp, sock, err := server.ListenMode(cfg, linkOnly)
 	if err != nil {
 		log.Print(err)
 		return 1, nil
 	}
-	kt, ku := handoff.Keep(tcp), handoff.Keep(sock)
-	front := server.NewFront(kt, ku)
+	var kt *handoff.Kept
+	if tcp != nil {
+		kt = handoff.Keep(tcp)
+	}
+	ku := handoff.Keep(sock)
+	var front *server.Front
+	if kt != nil {
+		front = server.NewFront(kt, ku)
+	} else {
+		front = server.NewFront(nil, ku)
+	}
 	defer func() {
 		if socks == nil {
 			front.Close()
-			if k, ok := front.TCP().(*handoff.Kept); ok {
-				k.Release()
-			} else {
-				_ = front.TCP().Close()
+			if ft := front.TCP(); ft != nil {
+				if k, ok := ft.(*handoff.Kept); ok {
+					k.Release()
+				} else {
+					_ = ft.Close()
+				}
 			}
 			ku.Release()
 		}
 	}()
-	log.Printf("iridium %s: starting on http://%s and %s", version.Version, tcp.Addr(), cfg.SocketPath())
+	if linkOnly {
+		log.Printf("iridium %s: starting link-only on %s", version.Version, cfg.SocketPath())
+	} else {
+		log.Printf("iridium %s: starting on http://%s and %s", version.Version, tcp.Addr(), cfg.SocketPath())
+	}
 
 	st, err := store.Open(filepath.Join(state, "iridium.db"))
 	if err != nil {
@@ -269,7 +284,9 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 	defer srv.Close()
 	srv.Remote = executors
 	srv.WatchMachines()
-	srv.PrefetchBinaries()
+	if !linkOnly {
+		srv.PrefetchBinaries()
+	}
 	srv.ConfigPath = *path
 	srv.CLI = func(args []string, stdout, stderr io.Writer, hc *http.Client, machine, session, cwd string) int {
 		return cli.RunAt(args, stdout, stderr, hc, cli.At{Machine: machine, Session: session, Cwd: cwd})
@@ -280,7 +297,11 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 	srv.Prices = pricing.Open(state)
 	srv.FolderRoots = cfg.FolderRoots
 	var restarting atomic.Bool
-	log.Printf("iridium %s: serving http://%s and %s", version.Version, tcp.Addr(), cfg.SocketPath())
+	if linkOnly {
+		log.Printf("iridium %s: serving link-only on %s", version.Version, cfg.SocketPath())
+	} else {
+		log.Printf("iridium %s: serving http://%s and %s", version.Version, tcp.Addr(), cfg.SocketPath())
+	}
 	dumpStacksOn(state)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -303,17 +324,19 @@ func serveOnce(cfgPath string) (code int, socks []handoff.Socket) {
 		defer t.Stop()
 	}
 	go srv.Prices.Run(ctx)
-	srv.Tunnel = newTunnel(cfgPath, cfg, launcher(state))
-	srv.Tunnel.Changed = srv.PublishPublic
-	go srv.Tunnel.Run(ctx)
-	if o, err := cli.PublicOptions(cfgPath, io.Discard); err != nil {
-		log.Printf("public: %v", err)
-	} else {
-		srv.Flow = &public.Flow{O: o, Logf: log.Printf, Tunnel: srv.Tunnel.Check,
-			SetOrigin: func(_ context.Context, origin string) error { return srv.SetPublicOrigin(origin) },
-			Publish:   func(api.PublicFlow) { srv.PublishPublic() }}
-		srv.Flow.Load(cfg.Public.Origin)
-		srv.PublishPublic()
+	if !linkOnly {
+		srv.Tunnel = newTunnel(cfgPath, cfg, launcher(state))
+		srv.Tunnel.Changed = srv.PublishPublic
+		go srv.Tunnel.Run(ctx)
+		if o, err := cli.PublicOptions(cfgPath, io.Discard); err != nil {
+			log.Printf("public: %v", err)
+		} else {
+			srv.Flow = &public.Flow{O: o, Logf: log.Printf, Tunnel: srv.Tunnel.Check,
+				SetOrigin: func(_ context.Context, origin string) error { return srv.SetPublicOrigin(origin) },
+				Publish:   func(api.PublicFlow) { srv.PublishPublic() }}
+			srv.Flow.Load(cfg.Public.Origin)
+			srv.PublishPublic()
+		}
 	}
 	if err := srv.ServeOn(ctx, front); err != nil {
 		log.Print(err)

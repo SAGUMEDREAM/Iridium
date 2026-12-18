@@ -21,8 +21,11 @@ type Server struct {
 	// Local: this computer's own Iridium (local.go), never joined: it is this computer.
 	Local bool `json:"local,omitempty"`
 	Off   bool `json:"off,omitempty"` // not joined (still shown when chosen)
-	// What it may do here (docs/exec.md): no command lines; only these folders ("": all).
+	// What it may do here (docs/exec.md): no command lines; only these folders ("": all);
+	// CU: allow Computer Use over this lightweight join; Link: offer local Agents via headless Link.
 	NoShell bool     `json:"noShell,omitempty"`
+	CU      bool     `json:"cu,omitempty"`
+	Link    bool     `json:"link,omitempty"`
 	Roots   []string `json:"roots,omitempty"`
 	// LoggedIn: the window was logged in to it (its cookie there); till its page says otherwise,
 	// it is opened at once, not the app's login page.
@@ -105,8 +108,13 @@ type Config struct {
 	// Imported records addresses already handled for legacy --join flags.
 	// Later starts must respect the user's current grants.
 	Imported []string `json:"imported,omitempty"`
-	// NoServer: no Iridium of this computer's own (ir server off, ir start --no-server).
-	NoServer        bool      `json:"noServer,omitempty"`
+	// NoServer: no full web Iridium of this computer's own (ir server off, ir start --no-server).
+	NoServer     bool     `json:"noServer,omitempty"`
+	ServerMode   string   `json:"serverMode,omitempty"` // "", "off", "link", "full"
+	ShellModOff  bool     `json:"shellModOff,omitempty"`
+	ICUOn        *bool    `json:"icuOn,omitempty"`
+	AgentOn      bool     `json:"agentOn,omitempty"`
+	PickedAgents []string `json:"pickedAgents,omitempty"`
 	DoNotDisturb    bool      `json:"doNotDisturb,omitempty"`
 	HideDock        bool      `json:"hideDock,omitempty"`
 	HideMenuBarIcon bool      `json:"hideMenuBarIcon,omitempty"`

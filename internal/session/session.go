@@ -1196,7 +1196,6 @@ func (m *Manager) readEnded() {
 		h.readEndedBefore()
 		h.caught.Store(true)
 		h.notifyCaught()
-		h.trimOutLog()
 	}
 	m.publishList()
 }
@@ -1241,7 +1240,7 @@ func (m *Manager) reapOnce() {
 	for _, h := range hosted {
 		if !h.isLive() {
 			h.trimRecord(now)
-			h.trimOutLog()
+			h.trimOutLog(now)
 			continue
 		}
 		after := m.tuned().IdleReap

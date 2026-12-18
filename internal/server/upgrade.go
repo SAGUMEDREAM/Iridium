@@ -591,12 +591,13 @@ func (s *Server) upgradeDshPlugin() error {
 	if err != nil {
 		return err
 	}
+	const legacyRemoteAgent = "dsh"
 	n := 0
 	for id, size := range ids {
-		if row, ok, err := s.st.ShownRow(string(api.AgentDsh), id); err == nil && ok && !row.Shown {
+		if row, ok, err := s.st.ShownRow(legacyRemoteAgent, id); err == nil && ok && !row.Shown {
 			continue
 		}
-		if err := s.st.Hide(string(api.AgentDsh), id, size, 0); err != nil {
+		if err := s.st.Hide(legacyRemoteAgent, id, size, 0); err != nil {
 			return err
 		}
 		n++

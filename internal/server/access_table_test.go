@@ -159,8 +159,8 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/guilds/{id}":                    {who: "HMS", skip: true}, // TestLogicalGuild
 	"PATCH internal/guilds/{id}":                     {who: "HMS", skip: true}, // not there without folder discovery (tests): manages() refuses the rest; Path stays bash-only
 	"PUT internal/guilds/order":                      {who: "HMS", skip: true}, // not there without folder discovery (tests): manages() refuses the rest
-	"GET internal/guilds/{id}/voice":                 {who: "HMS", skip: true},  // no folder group here to see
-	"GET internal/guilds/{id}/voice/members":         {who: "HMS", skip: true},
+	"GET internal/guilds/{id}/voice":                 {who: "HMSGPLK", skip: true},
+	"GET internal/guilds/{id}/voice/members":         {who: "HMSGAPLK", skip: true},
 
 	// Sessions, by a channel's id: a guest reads the channel it enters and adds a file.
 	"GET internal/sessions":                           {who: "HMSGNAPLKR"},

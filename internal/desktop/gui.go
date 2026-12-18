@@ -23,6 +23,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/kumoSleeping/iridium/internal/computer/join"
 	"github.com/kumoSleeping/iridium/internal/macapp"
+	"github.com/kumoSleeping/iridium/internal/procmon"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/update"
@@ -71,6 +72,8 @@ type ui struct {
 	settingsMu  sync.Mutex
 	settingsDue map[string]settingsIntent
 	console     consoleMem
+	proc        *procmon.Registry
+	procStop    context.CancelFunc
 }
 
 type settingsIntent struct {
@@ -90,6 +93,7 @@ func gui(o Options) int {
 		icon = macapp.Icon
 	}
 	u := &ui{icon: icon}
+	u.initProcmon()
 	beta := func() bool {
 		c, err := loadConfig()
 		return err == nil && c.betaOn()
@@ -136,13 +140,21 @@ func gui(o Options) int {
 		u.mu.Lock()
 		u.quitting = true
 		u.mu.Unlock()
+		if u.procStop != nil {
+			u.procStop()
+		}
 		u.joins.Stop()
 		u.sideSync()
 	}) // the window's record; the runtime runs on
 
 	// Link needs the local server even on upgrades from remote-only or stopped
-	// configurations. Set it before restoring windows or syncing the runtime.
-	c, err := setServer(!o.NoServer)
+	// configurations, unless the user explicitly chose off or link-only mode in #console / ir server.
+	c, err := loadConfig()
+	if o.NoServer {
+		c, err = setServer(false)
+	} else if c.ServerMode != "off" && c.ServerMode != "link" {
+		c, err = setServer(true)
+	}
 	if err != nil {
 		logf("local startup: %v", err)
 		c, _ = loadConfig()
