@@ -151,12 +151,13 @@ describe("the work key of a node's channel", () => {
     const pair = { here: ME.id, there: "otae/pair" };
     const mine = { who: pair.there, name: ME.name, role: "member", initiator: true };
     const other = { ...mine, who: "otae/other" };
+    const peer = { who: "otae/peer", name: "Peer", role: "member" };
     const run = (id: string) => ({ ...state(id, "running"), node: "otae" });
-    setCarried("session:k1", { ...state("k1", "running"), turnHolders: [{ ...mine, who: ME.id }] });
-    setCarried("session:otae/k1", { ...run("otae/k1"), turnHolders: [mine] });
+    setCarried("session:k1", { ...state("k1", "running"), turnHolders: [{ ...mine, who: ME.id }, peer] });
+    setCarried("session:otae/k1", { ...run("otae/k1"), turnHolders: [mine, peer] });
     setCarried("session:otae/r1", { ...run("otae/r1"), turnHolders: [other] });
     setCarried("binds", { binds: [{ ...pair, state: "sent" }] });
-    const revoke = vi.spyOn(api, "revokeTurnPermission").mockResolvedValue({ ok: true, changed: true, turnHolders: [], turnRevoked: true });
+    const revoke = vi.spyOn(api, "revokeTurnPermission").mockResolvedValue({ ok: true, changed: true, turnHolders: [peer], turnRevoked: false });
     let finishRead!: (value: SessionState) => void;
     vi.spyOn(api, "session").mockReturnValueOnce(new Promise<SessionState>((resolve) => { finishRead = resolve; }));
     const buttons = () => document.querySelectorAll<HTMLButtonElement>(`button[aria-label="${t("bar.revokePerm")}"]`);
@@ -176,7 +177,7 @@ describe("the work key of a node's channel", () => {
     expect(buttons()).toHaveLength(0);
     // An older prefetched response must not restore the button.
     await act(async () => {
-      finishRead({ ...run("otae/k1"), turnHolders: [mine] });
+      finishRead({ ...run("otae/k1"), turnHolders: [mine, peer] });
       await pending;
     });
     expect(buttons()).toHaveLength(0);

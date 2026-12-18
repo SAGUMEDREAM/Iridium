@@ -462,34 +462,37 @@ function Group({
         {replying && may ? <StopSure label={t("bar.stop")} run={() => stopTurn(rec)} /> : <NoKey />}
       </div>
       {showPerms && (
-        <div className="flex flex-wrap items-center gap-1 pr-1 pb-1.5 pl-8 text-[11px] text-ink-3" data-testid={`turn-perms-${rec}`}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pr-2 pb-1.5 pl-8 text-xs leading-4 text-ink-3" data-testid={`turn-perms-${rec}`}>
           <span className="shrink-0 text-ink-4">{t("bar.perms")}</span>
           {holders && holders.length > 0 ? (
             holders.map((h) => {
               const mine = isSelfHolder(h.who, me, binds);
               const restricted = h.role === "restricted";
+              const canRevoke = mine && holders.length > 1;
               return (
-                <span key={h.who} className="g-tag inline-flex max-w-full items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] leading-4 text-ink-2">
+                <span key={h.who} className="inline-flex min-w-0 max-w-full items-center gap-1 text-ink-2">
                   {restricted ? (
-                    <SquareDashed size={10} aria-hidden className="shrink-0 text-ink-4" />
+                    <SquareDashed size={11} aria-hidden className="shrink-0 text-ink-4" />
                   ) : (
-                    <Avatar {...(h.avatar ? { src: h.avatar } : {})} name={h.name} size={13} pattern={personPattern(h.who)} />
+                    <Avatar {...(h.avatar ? { src: h.avatar } : {})} name={h.name} size={14} pattern={personPattern(h.who)} />
                   )}
                   <span className="truncate">{h.name}</span>
-                  {restricted && <span className="shrink-0 text-ink-4">{t("access.user")}</span>}
-                  {mine && (
-                    <button
-                      type="button"
-                      aria-label={t("bar.revokePerm")}
-                      disabled={revoking}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void revoke();
-                      }}
-                      className="g-press -mr-0.5 grid size-3.5 shrink-0 place-items-center rounded-sm text-ink-4 hover:bg-ink/10 hover:text-ink disabled:opacity-40"
-                    >
-                      <X size={10} aria-hidden />
-                    </button>
+                  {restricted && <span className="shrink-0 text-[11px] text-ink-4">{t("access.user")}</span>}
+                  {canRevoke && (
+                    <Tip label={t("bar.revokePerm")} side="top">
+                      <button
+                        type="button"
+                        aria-label={t("bar.revokePerm")}
+                        disabled={revoking}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void revoke();
+                        }}
+                        className="g-press -mr-0.5 grid size-4 shrink-0 place-items-center rounded-sm text-ink-4 hover:g-picked-in hover:text-ink disabled:opacity-40"
+                      >
+                        <X size={10} aria-hidden />
+                      </button>
+                    </Tip>
                   )}
                 </span>
               );

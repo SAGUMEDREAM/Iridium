@@ -114,3 +114,19 @@ test("WorkKey shows empty permission label when all holders were revoked", async
   expect(strip?.textContent).toContain(t("bar.noPerm"));
   expect(strip?.querySelector("button")).toBeNull();
 });
+
+test("WorkKey hides revoke button and chip border when only one holder remains", async () => {
+  const holders: TurnHolder[] = [{ who: "home/kumo", name: "kumo", role: "member", initiator: true }];
+  lendWork(CH, { agents: [agent], stateAt: () => makeState(holders), msgs: [], jump: () => {}, may: true, solo: true });
+  const el = await draw(<WorkKey id={CH} />);
+
+  const trigger = el.querySelector<HTMLButtonElement>("button")!;
+  await act(async () => {
+    trigger.click();
+    await Promise.resolve();
+  });
+  const strip = document.body.querySelector(`[data-testid="turn-perms-${SID}"]`);
+  expect(strip?.textContent).toContain("kumo");
+  expect(strip?.querySelector("button")).toBeNull();
+  expect(strip?.querySelector(".g-tag")).toBeNull();
+});
