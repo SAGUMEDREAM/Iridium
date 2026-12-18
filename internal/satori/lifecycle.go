@@ -2,6 +2,8 @@ package satori
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -55,7 +57,7 @@ func (s *Service) Keep(k Keeper) {
 		if json.Unmarshal(b, &x) != nil || x.SN == 0 {
 			return true
 		}
-		e := entry{sn: x.SN, at: time.UnixMilli(x.At), session: x.Session, of: x.Of, ev: x.Ev, files: x.Files, app: x.App, login: x.Login}
+		e := entry{sn: x.SN, at: time.UnixMilli(x.At), session: x.Session, of: x.Of, ev: clearAvatarDigest(x.Ev), files: x.Files, app: x.App, login: x.Login}
 		e.shareAvatar()
 		es = append(es, e)
 		return len(es) < KeepMax
@@ -77,19 +79,43 @@ func (s *Service) Keep(k Keeper) {
 	o.keep = k
 }
 
-// stripDataAvatar returns a shallow copy of ev without inline data: URIs on login/user avatars,
-// so persisted outbox rows do not embed ~80 KB base64 PNGs per login-updated event.
+func dataAvatarDigest(avatar string) string {
+	sum := sha256.Sum256([]byte(avatar))
+	return "sha256:" + hex.EncodeToString(sum[:8])
+}
+
+// stripDataAvatar returns a shallow copy of ev replacing inline data: URIs on login/user avatars
+// with a short deterministic digest so persisted outbox rows do not embed ~80 KB base64 PNGs.
 func stripDataAvatar(ev Event) Event {
 	if ev.Login != nil && ev.Login.User != nil && strings.HasPrefix(ev.Login.User.Avatar, "data:") {
 		lg := *ev.Login
 		u := *lg.User
-		u.Avatar = ""
+		u.Avatar = dataAvatarDigest(u.Avatar)
 		lg.User = &u
 		ev.Login = &lg
 		if ev.User != nil && strings.HasPrefix(ev.User.Avatar, "data:") {
 			ev.User = &u
 		}
 	} else if ev.User != nil && strings.HasPrefix(ev.User.Avatar, "data:") {
+		u := *ev.User
+		u.Avatar = dataAvatarDigest(u.Avatar)
+		ev.User = &u
+	}
+	return ev
+}
+
+// clearAvatarDigest clears synthetic sha256: placeholders when reloading persisted outbox events.
+func clearAvatarDigest(ev Event) Event {
+	if ev.Login != nil && ev.Login.User != nil && strings.HasPrefix(ev.Login.User.Avatar, "sha256:") {
+		lg := *ev.Login
+		u := *lg.User
+		u.Avatar = ""
+		lg.User = &u
+		ev.Login = &lg
+		if ev.User != nil && strings.HasPrefix(ev.User.Avatar, "sha256:") {
+			ev.User = &u
+		}
+	} else if ev.User != nil && strings.HasPrefix(ev.User.Avatar, "sha256:") {
 		u := *ev.User
 		u.Avatar = ""
 		ev.User = &u
