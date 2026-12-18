@@ -59,13 +59,16 @@ export async function writeAccess(machine: string, who: string, grant: MachineGr
  *  triggers non-blocking cache invalidation, and surfaces errors as toasts. */
 export function useAccessWrite(machine: string, onSaved?: () => void) {
   const qc = useQueryClient();
+  const mutationKey = ["accessWrite", machine] as const;
   return useMutation({
+    mutationKey,
     scope: { id: "machine:" + machine },
     mutationFn: async (op: () => Promise<unknown>) => {
       await op();
     },
     onSuccess: () => {
       onSaved?.();
+      if (qc.isMutating({ mutationKey }) > 1) return;
       void Promise.all([
         qc.invalidateQueries({ queryKey: ["apps"] }),
         qc.invalidateQueries({ queryKey: ["card"] }),
@@ -729,7 +732,14 @@ export function GroupChip({
       aria-checked={kind === "toggle" ? on : undefined}
       disabled={disabled}
       onClick={onClick}
-      className={cn("g-press", look, !on && "enabled:hover:text-ink", "disabled:opacity-60")}
+      className={cn(
+        "group g-press enabled:cursor-pointer",
+        look,
+        on
+          ? "enabled:hover:bg-fill enabled:hover:shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--ink)_20%,transparent)]"
+          : "enabled:hover:bg-(--wash) enabled:hover:text-ink enabled:hover:shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--ink)_22%,transparent)]",
+        "disabled:opacity-60",
+      )}
     >
       {face}
       {name}

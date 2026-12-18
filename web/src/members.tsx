@@ -2,11 +2,12 @@
 // one card a member, its row's rights on it. A card folds open where it is pressed outside its
 // keys: 管理成员, ShareLink, then its Harness and groups as chips. A Link's 全部账号 card is open
 // for good: what the Link shares, the default of each of its accounts and the most any of them gets.
+import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
 import { useId, useState, type ReactNode } from "react";
 import { ChevronRight, Link2, ShieldCheck, Server, Bot as BotIcon, FileCode2, Clock } from "lucide-react";
 import { api } from "./api/client";
-import type { ActorInfo, Agent, App, Login, MachineMember, ServerLink, ServerLinkOffer } from "./api/types.gen";
+import type { ActorInfo, Agent, App, Login, MachineAccess, MachineMember, ServerLink, ServerLinkOffer } from "./api/types.gen";
 import { actorsQ } from "./actors";
 import { useApps, useMe, isMaster } from "./data";
 import { GroupChip, GroupMark, useShownGroups, useAccessWrite, type Shown } from "./guest";
@@ -119,14 +120,18 @@ function Face({ face, master, admin }: { face: ReactNode; master?: boolean; admi
   );
 }
 
-/** A chip of a kind: its mark, its name; not picked, the mark grey. */
+/** A chip of a kind: its mark, its name; not picked, the mark grey (waking on hover). */
 export function KindChip({ kind, on, onClick, disabled }: { kind: string; on: boolean; onClick?: () => void; disabled?: boolean }) {
   return (
     <GroupChip
       on={on}
       {...(onClick ? { onClick } : {})}
       {...(disabled ? { disabled } : {})}
-      face={<span className={cn("grid transition-[filter,opacity] duration-(--dur-2)", !on && "opacity-55 grayscale")}>{kind === ALL ? null : <Logo agent={kind as Agent} size={14} />}</span>}
+      face={
+        <span className={cn("grid transition-[filter,opacity] duration-(--dur-2)", !on && "opacity-55 grayscale group-enabled:group-hover:opacity-90 group-enabled:group-hover:grayscale-0")}>
+          {kind === ALL ? null : <Logo agent={kind as Agent} size={14} />}
+        </span>
+      }
       name={kind === ALL ? t("members.all") : agentName(kind as Agent)}
     />
   );
@@ -363,12 +368,76 @@ function Rights({ kind, row, put, kinds, groups, groupIds }: { kind: Kind; row: 
   );
 }
 
-/** Writes rows of machine: put a whole row, or take it (back to the default). */
+type PendingEdit = { seq: number; member: MachineMember | null };
+const pendingEdits = new Map<string, Map<string, PendingEdit>>();
+let editSeq = 0;
+
+function applyPending(old: MachineAccess | undefined, edits: Map<string, PendingEdit>): MachineAccess {
+  let users = [...(old?.users ?? [])];
+  for (const [who, { member }] of edits) {
+    users = users.filter((u) => u.who !== who);
+    if (member) users.push(member);
+  }
+  return { master: old?.master ?? "", users };
+}
+
+/** Writes rows of machine: overlays pending writes synchronously on click (0ms) and updates the
+ *  shared query cache optimistically without waiting for the round-trip, rolling back if a write
+ *  fails (kumo #950). */
 function useRows(machine: string) {
+  const qc = useQueryClient();
+  const key = accessQ(machine).queryKey;
+  const { data } = useQuery(accessQ(machine));
+  const [, bump] = useState(0);
   const save = useAccessWrite(machine);
+  const edits = pendingEdits.get(machine);
+  const merged = edits?.size ? applyPending(data, edits).users : (data?.users ?? []);
+  const byWho = new Map(merged.map((u) => [u.who, u]));
+  const stage = (who: string, member: MachineMember | null, op: () => Promise<unknown>) => {
+    const prev = qc.getQueryData<MachineAccess>(key);
+    let map = pendingEdits.get(machine);
+    if (!map) {
+      map = new Map();
+      pendingEdits.set(machine, map);
+    }
+    const seq = ++editSeq;
+    map.set(who, { seq, member });
+    void qc.cancelQueries({ queryKey: key }, { revert: false, silent: true });
+    qc.setQueryData<MachineAccess>(key, (old) => applyPending(old, map!));
+    bump((n) => n + 1);
+    save.mutate(op, {
+      onSuccess: () => {
+        if (map!.get(who)?.seq === seq) {
+          map!.delete(who);
+          bump((n) => n + 1);
+        }
+      },
+      onError: () => {
+        if (map!.get(who)?.seq === seq) {
+          map!.delete(who);
+          if (prev !== undefined) qc.setQueryData(key, applyPending(prev, map!));
+          bump((n) => n + 1);
+        }
+      },
+    });
+  };
   return {
-    put: (who: string, r: Row) => save.mutate(() => api.setAccess(machine, who, r)),
-    drop: (who: string) => save.mutate(() => api.revokeAccess(machine, who)),
+    get: (who: string) => byWho.get(who),
+    put: (who: string, r: Row) =>
+      stage(
+        who,
+        {
+          who,
+          admin: r.admin,
+          bash: machine === "host" ? r.admin || r.harness.length > 0 : r.admin,
+          all: r.all,
+          guilds: r.all ? [] : r.guilds,
+          harness: r.harness,
+          shareLink: r.shareLink,
+        },
+        () => api.setAccess(machine, who, r),
+      ),
+    drop: (who: string) => stage(who, null, () => api.revokeAccess(machine, who)),
   };
 }
 
@@ -382,11 +451,9 @@ function useEditor() {
 
 /** 本机: this node's people, their host rows. */
 export function LocalMembers({ logins, open }: { logins: Login[]; open?: (login: string) => void }) {
-  const { data } = useQuery(accessQ("host"));
   const groups = useShownGroups();
   const rows = useRows("host");
   const may = useEditor();
-  const byWho = new Map((data?.users ?? []).map((u) => [u.who, u]));
   const ordered = [...logins.filter((l) => l.master), ...logins.filter((l) => !l.master)];
   return (
     <div className="flex flex-col gap-1">
@@ -400,7 +467,7 @@ export function LocalMembers({ logins, open }: { logins: Login[]; open?: (login:
             face={<Avatar src={l.avatar} name={l.name} size={32} />}
             name={l.name}
             master={!!l.master}
-            row={rowOf(byWho.get(who))}
+            row={rowOf(rows.get(who))}
             deflt={HOST_DEFAULT}
             kinds={AGENTS}
             groups={groups}
@@ -421,11 +488,9 @@ const ACTOR_ICON = { bot: BotIcon, script: FileCode2, cron: Clock } as const;
 export function ActorMembers({ apps, openApp, part }: { apps: App[]; openApp: (id: string) => void; part: "bots" | "scripts" }) {
   const me = useMe().data;
   const { data } = useQuery({ ...actorsQ(), enabled: !!me?.admin || isMaster(me) });
-  const { data: host } = useQuery(accessQ("host"));
   const groups = useShownGroups();
   const rows = useRows("host");
   const may = useEditor();
-  const byWho = new Map((host?.users ?? []).map((u) => [u.who, u]));
   const appOf = (who: string) => who.split("/")[1] ?? "";
   const card = (a: ActorInfo, face: ReactNode, name: ReactNode, line: string, detail?: () => void) => (
     <MemberCard
@@ -434,7 +499,7 @@ export function ActorMembers({ apps, openApp, part }: { apps: App[]; openApp: (i
       kind="actor"
       face={face}
       name={<span className={cn(!a.enabled && "text-ink-3")}>{name}</span>}
-      row={rowOf(byWho.get(a.who))}
+      row={rowOf(rows.get(a.who))}
       deflt={{ ...HOST_DEFAULT, admin: !!a.admin, all: !!a.all, guilds: a.guilds ?? [] }}
       kinds={AGENTS}
       groups={groups}
@@ -489,13 +554,11 @@ const offeredKinds = (l: ServerLink) => [...new Set((l.offered ?? []).map((o) =>
 export function LinkMembers({ l, peerName, peerFace, peerLogins, patch }: { l: ServerLink; peerName: string; peerFace: ReactNode; peerLogins: Login[]; patch?: (p: Parameters<typeof api.patchLink>[1]) => void }) {
   const manage = !!patch;
   const machine = "link:" + l.id;
-  const { data } = useQuery(accessQ(machine));
   const all = useShownGroups();
   const rows = useRows(machine);
   const may = useEditor();
   const kinds = offeredKinds(l);
   const shared = l.all ? all : all.filter((g) => (l.groups ?? []).includes(g.id));
-  const byWho = new Map((data?.users ?? []).map((u) => [u.who, u]));
   const ceiling: Row = { admin: false, all: true, guilds: [], harness: kinds.length ? [ALL] : [], shareLink: false };
   const setKinds = (next: string[]) => {
     const keep = (l.offered ?? []).filter((o) => o.agent && next.includes(o.agent));
@@ -541,7 +604,7 @@ export function LinkMembers({ l, peerName, peerFace, peerLogins, patch }: { l: S
       </div>
       {peerLogins.filter((p) => isPersonLogin(l.app ?? "", p.id)).map((p) => {
         const who = `${l.app}/${p.id}`;
-        const row = rowOf(byWho.get(who));
+        const row = rowOf(rows.get(who));
         const editable = manage && may(who);
         return (
           <MemberCard

@@ -1916,16 +1916,29 @@ export function LinkMembersPage({ l, peer, peerLogins }: { l: ServerLink; peer?:
   const manage = isMaster(me) || !!me?.admin;
   const qc = useQueryClient();
   const [latest, setLatest] = useState<{ source: ServerLink; value: ServerLink }>();
+  const pending = useRef(0);
   const scope = latest?.source === l ? latest.value : l;
   const peerName = peer?.name || l.name;
-  const patch = (p: Parameters<typeof api.patchLink>[1]) =>
+  const patch = (p: Parameters<typeof api.patchLink>[1]) => {
+    const prev = latest;
+    const optimistic: ServerLink = { ...scope, ...p } as ServerLink;
+    setLatest({ source: l, value: optimistic });
+    pending.current += 1;
     void api.patchLink(l.id, p).then(
       (value) => {
-        setLatest({ source: l, value });
-        return qc.invalidateQueries({ queryKey: ["apps"] });
+        pending.current -= 1;
+        if (pending.current === 0) {
+          setLatest({ source: l, value });
+          return qc.invalidateQueries({ queryKey: ["apps"] });
+        }
       },
-      (e) => toast(t("guest.failed"), { error: true, description: errText(e) }),
+      (e) => {
+        pending.current -= 1;
+        if (pending.current === 0) setLatest(prev);
+        toast(t("guest.failed"), { error: true, description: errText(e) });
+      },
     );
+  };
   const on = scope.on !== false;
   const connected = on && (!!l.connected || !!peer?.online);
   return (
@@ -2559,6 +2572,7 @@ export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins
   const shownGroups = useShownGroups();
   const [as, setAs] = useState(l?.as ?? "");
   const [latest, setLatest] = useState<{ source: ServerLink; value: ServerLink }>();
+  const pendingPatch = useRef(0);
   const scope = l ? (latest?.source === l ? latest.value : l) : undefined;
   const peerName = peer?.name || l?.name || "";
   const face = useFacePick((b) => (peer ? api.profile({ avatar: b }, peer.id).then(() => qc.invalidateQueries({ queryKey: ["apps"] })) : Promise.resolve()));
@@ -2574,15 +2588,26 @@ export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins
       () => qc.invalidateQueries({ queryKey: ["apps"] }),
       (e) => toast(t("apps.delete"), { error: true, description: errText(e) }),
     );
-  const patch = (p: Parameters<typeof api.patchLink>[1]) =>
-    l &&
+  const patch = (p: Parameters<typeof api.patchLink>[1]) => {
+    if (!l || !scope) return;
+    const prev = latest;
+    setLatest({ source: l, value: { ...scope, ...p } as ServerLink });
+    pendingPatch.current += 1;
     void api.patchLink(l.id, p).then(
       (value) => {
-        setLatest({ source: l, value });
-        return qc.invalidateQueries({ queryKey: ["apps"] });
+        pendingPatch.current -= 1;
+        if (pendingPatch.current === 0) {
+          setLatest({ source: l, value });
+          return qc.invalidateQueries({ queryKey: ["apps"] });
+        }
       },
-      (e) => toast(t("guest.failed"), { error: true, description: errText(e) }),
+      (e) => {
+        pendingPatch.current -= 1;
+        if (pendingPatch.current === 0) setLatest(prev);
+        toast(t("guest.failed"), { error: true, description: errText(e) });
+      },
     );
+  };
   const offered = (scope?.offered ?? []).map((o) => o.agent).filter((a): a is Agent => !!a);
   const outFolders = shownGroups.filter((g) => (scope?.groups ?? []).includes(g.id));
   const peerHasRoles = !!peer && rolePeers(allApps).some((p) => p.id === peer.id);
