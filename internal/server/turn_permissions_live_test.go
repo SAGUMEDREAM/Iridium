@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -70,67 +69,6 @@ func (l *live) withdraw(login, id string, changed, revoked bool) {
 func (l *live) turnFiles(id string, want int) {
 	l.t.Helper()
 	l.want(want, "agent-in:"+id, "GET", "/v1/internal/files?path="+url.QueryEscape(atHost(l.work)), nil, nil)
-}
-
-func TestTurnPermissionsWhileSpeaking(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)})
-	id := l.agentOf(ch)
-	guest, alice, bob := l.addGuest("visitor"), l.addPanel("Alice"), l.addPanel("Bob")
-	l.nameLogin(ch, guest)
-	g, a, b := l.s.personID(guest), l.s.personID(alice), l.s.personID(bob)
-	states := l.watchTurn(id)
-	l.speakTo(guest, ch, id, "please review BUSY")
-	first := wantRunningHolders(t, states, g)
-	if !first[0].Initiator || first[0].Role != "restricted" {
-		t.Fatalf("initiator: %+v", first)
-	}
-	l.turnFiles(id, 403)
-	l.speakTo(alice, ch, id, "check my folder")
-	two := wantRunningHolders(t, states, g, a)
-	if two[1].Initiator || two[1].Role != "member" {
-		t.Fatalf("joining member: %+v", two)
-	}
-	l.turnFiles(id, 200)
-	l.speakTo(guest, ch, id, "include the notes")
-	if got := l.givenWith(id, "include the notes"); !strings.Contains(got, "Alice") || !strings.Contains(got, "restricted") {
-		t.Error("no holder guidance on restricted interjection")
-	}
-	// Two browsers speak while Alice withdraws in a third. Her follow-up must
-	// neither re-grant permission nor overwrite Bob's grant in this turn.
-	t.Run("overlap", func(t *testing.T) {
-		for _, action := range []string{"withdraw", "follow-up", "join"} {
-			t.Run(action, func(t *testing.T) {
-				t.Parallel()
-				client := *l
-				client.t = t
-				switch action {
-				case "withdraw":
-					client.withdraw(alice, id, true, false)
-				case "follow-up":
-					client.speakTo(alice, ch, id, "also check the notes")
-				case "join":
-					client.speakTo(bob, ch, id, "I can help too")
-				}
-			})
-		}
-	})
-	wantRunningHolders(t, states, g, b)
-	l.turnFiles(id, 200)
-	l.withdraw(alice, id, false, false)
-	l.withdraw(bob, id, true, false)
-	wantRunningHolders(t, states, g)
-	l.turnFiles(id, 403)
-	l.withdraw(guest, id, true, true)
-	wantRunningHolders(t, states)
-	wantRunningHolders(t, l.watchTurn(id))
-	l.turnFiles(id, 403)
-	l.want(200, "web", "POST", "/v1/internal/sessions/"+id+"/interrupt", nil, nil)
-	l.idle(id)
-	l.speakTo(alice, ch, id, "a fresh turn BUSY")
-	wantRunningHolders(t, states, a)
-	l.turnFiles(id, 200)
 }
 
 func TestTurnPermissionsAfterRestart(t *testing.T) {

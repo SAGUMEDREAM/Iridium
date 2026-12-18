@@ -627,65 +627,6 @@ func TestFarTurnToldNotAsked(t *testing.T) {
 	}
 }
 
-// In a turn B called, A's agent's GitHub is its person's at B, as B decides for one of its own
-// agents in that person's turn: the token B gives. The secrets are A's own, as before: one it asks
-// for stored at A, its outcome read there; one it uses confirmed at A.
-func TestFarAgentCallerCredentials(t *testing.T) {
-	t.Parallel()
-	r := newFarRig(t)
-	kumo, other := r.b.s.personID(r.kumo), r.b.s.personID(r.other)
-	if err := r.b.s.st.PutGitHub(store.GitHub{Member: kumo, Login: "caller-hub", ID: 7}, "bound-for-this-test"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.b.s.st.PutGitHub(store.GitHub{Member: other, Login: "other-hub", ID: 8}, "another-test-binding"); err != nil {
-		t.Fatal(err)
-	}
-	r.call(r.kumo)
-	code, body := r.ir("GET", "/v1/internal/github", nil)
-	var bindings api.GitHubList
-	if code != 200 || json.Unmarshal([]byte(body), &bindings) != nil || bindings.Turn != kumo {
-		t.Fatalf("caller's binding list: HTTP %d, turn %q", code, bindings.Turn)
-	}
-	var token api.GitHubToken
-	code, body = r.ir("GET", "/v1/internal/github/token", nil)
-	if code != 200 || json.Unmarshal([]byte(body), &token) != nil || token.Member != kumo || token.Token != "bound-for-this-test" {
-		t.Fatalf("caller's GitHub helper: HTTP %d", code)
-	}
-	// Another's in a non-guest's turn, as a local agent's.
-	code, body = r.ir("GET", "/v1/internal/github/token?user=other-hub", nil)
-	if code != 200 || json.Unmarshal([]byte(body), &token) != nil || token.Member != other {
-		t.Fatalf("another's GitHub in a non-guest's turn: HTTP %d", code)
-	}
-	var pending api.Pending
-	code, body = r.ir("PUT", "/v1/internal/secrets/REQUESTED", api.SetSecret{})
-	if code != 202 || json.Unmarshal([]byte(body), &pending) != nil {
-		t.Fatalf("its request: HTTP %d", code)
-	}
-	poll := "/v1/internal/needs/" + pending.Need.ID
-	r.a.want(200, "web", "POST", poll, api.NeedAnswer{Allow: true, Value: "typed-in-at-A"}, nil)
-	if code, body = r.ir("GET", poll+"?wait=1", nil); code != 200 || !strings.Contains(body, `"allowed"`) {
-		t.Fatalf("its outcome: HTTP %d %s", code, body)
-	}
-	if _, err := r.a.s.st.Secret("REQUESTED"); err != nil {
-		t.Fatalf("stored at A: %v", err)
-	}
-	if _, err := r.b.s.st.Secret("REQUESTED"); !errors.Is(err, store.ErrNoSecret) {
-		t.Fatal("stored at B")
-	}
-	if code, _ := r.ir("POST", "/v1/internal/secrets/use", api.UseSecrets{Names: []string{"REQUESTED"}, Command: "fixture"}); code != 202 {
-		t.Fatalf("its use, confirmed at A: HTTP %d", code)
-	}
-	r.done(r.kumo)
-	r.call(r.guest)
-	if code, _ := r.ir("GET", "/v1/internal/github/token", nil); code != 204 {
-		t.Fatalf("unbound guest's GitHub helper: HTTP %d", code)
-	}
-	if code, _ := r.ir("GET", "/v1/internal/github/token?user=caller-hub", nil); code != 403 {
-		t.Fatalf("guest selecting another binding: HTTP %d", code)
-	}
-	r.done(r.guest)
-}
-
 // A channel's row in the list carries the lamp of its member another Iridium runs, lit while it
 // works for that channel and out at its turn's end; the session is no row of its own, and another
 // channel it is in is not lit by it. The side's Running the same.

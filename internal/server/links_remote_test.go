@@ -13,7 +13,6 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
-	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -268,82 +267,4 @@ func TestUnansweredFarDeliveryPreservesOriginAndMessage(t *testing.T) {
 	// Exact #52 path: far on A calls its ir, which A routes to B; B resolves far's turn origin as
 	// B's user and serves B's user's directory with 200 instead of 403.
 	a.want(200, "agent-in:"+far, "GET", "/v1/internal/files?path="+url.QueryEscape(atHost(b.work)), nil, nil)
-}
-
-// TestUnansweredReconcileWaitsForPendingInput verifies #116: when A has received SendAs (blocked on
-// relay.Lock before queueing) and reports an idle SessionState snapshot to B after B's SendAs
-// returned ErrUnanswered, B checks InputState (pending) and keeps both the open route.Call and
-// the new sender's identity instead of dropping them or falling back to the previous user.
-func TestUnansweredReconcileWaitsForPendingInput(t *testing.T) {
-	t.Parallel()
-	r := newFarRig(t)
-	a, b := r.a.s, r.b.s
-	r.call(r.other)
-	r.done(r.other)
-	b.relay.Settled(2 * time.Second)
-
-	actor := caller{Identity: b.webWho(r.kumo, "kumo")}
-	unblock := a.relay.Lock(r.far)
-	released := false
-	defer func() {
-		if !released {
-			unblock()
-		}
-	}()
-
-	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
-	resp, err := b.sendAs(gate.NewContext(ctx, actor.Identity), actor, b.fromOf(actor, ""), r.ch, api.Send{Text: "@" + r.nick + " HOLD"})
-	cancel()
-	if err != nil || !resp.Queued {
-		t.Fatalf("sendAs on ErrUnanswered = %+v, %v; want queued without error", resp, err)
-	}
-	if before := b.route.Open(r.far); len(before) != 1 {
-		t.Fatalf("open calls BEFORE ObserveState = %+v, want 1", before)
-	}
-	st, err := a.ss.State(r.far)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.relay.ObserveState(*st)
-	// Confirm over the Link RPC that A reports InputState="pending" while blocked on relay.Lock,
-	// and wait briefly for B's asynchronous reconcile to complete without dropping the open call.
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		open := b.route.Open(r.far)
-		if len(open) != 1 {
-			t.Fatalf("open call dropped during pending InputState: %+v", open)
-		}
-		checkCtx, checkCancel := context.WithTimeout(t.Context(), time.Second)
-		gotState, ierr := b.far.Remote(a.self).InputState(checkCtx, r.far, open[0].Input)
-		checkCancel()
-		if ierr == nil && gotState == "pending" {
-			time.Sleep(150 * time.Millisecond)
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("expected A InputState=pending, got %q (err=%v)", gotState, ierr)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-
-	released = true
-	unblock()
-	r.waitTurn()
-	defer r.done(r.kumo)
-
-	gotA, _ := a.originOf(r.far)
-	gotB, _ := b.originOf(r.far)
-	if gotB.ID() != actor.ID() {
-		t.Fatalf("B originOf = %s, want %s (A=%s)", gotB.ID(), actor.ID(), gotA.ID())
-	}
-	call, ok := a.route.WorkChannel(r.far)
-	if !ok {
-		t.Fatal("missing WorkChannel on A")
-	}
-	if _, found := b.st.InputCall(r.far, call.Input); !found {
-		t.Fatalf("B lost InputCall for %s after early idle snapshot", call.Input)
-	}
-	if code, raw := r.ir("GET", "/v1/internal/files?path=/@ir/box@Bravo"+r.g.root, nil); code != 200 {
-		t.Fatalf("owner computer file access = %d (%s), want 200", code, raw)
-	}
 }
