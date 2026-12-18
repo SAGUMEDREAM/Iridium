@@ -226,6 +226,8 @@ func (m *Manager) ArchiveBatch(ctx context.Context, ids []string, on bool) error
 	for _, it := range hosted {
 		if it.live {
 			live = append(live, it.h)
+		} else {
+			it.h.trimOutLog()
 		}
 	}
 	if len(live) == 0 {
@@ -284,13 +286,15 @@ func (h *Hosted) hide(quietUntil int64) error {
 func (h *Hosted) endedHidden() {
 	// With a bringing back kept out meanwhile: seen hidden, then brought back, it was hidden again.
 	h.shownMu.Lock()
-	defer h.shownMu.Unlock()
 	if h.shown() {
+		h.shownMu.Unlock()
 		return
 	}
 	if err := h.hide(0); err != nil {
 		h.logf("noting its size: %v", err)
 	}
+	h.shownMu.Unlock()
+	h.trimOutLog()
 }
 
 // sizeOf is how long discovery saw session id's transcript; false if it did not.

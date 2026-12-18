@@ -1,6 +1,7 @@
 package store
 
 import (
+	"maps"
 	"slices"
 	"sync"
 )
@@ -56,6 +57,18 @@ func (c *msgCache) version(channel string) (all, gen uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.all, c.gen[channel]
+}
+
+func (c *msgCache) allVersion() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.all
+}
+
+func (c *msgCache) snapshotVersions() (uint64, map[string]uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.all, maps.Clone(c.gen)
 }
 
 func (c *msgCache) getTail(channel string, limit int) ([]ChannelMessage, bool) {

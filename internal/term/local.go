@@ -141,6 +141,8 @@ func (l *local) Resize(cols, rows int) error { return l.p.Resize(cols, rows) }
 // Pid is its program's process (Terminal.Pid).
 func (l *local) Pid() int { return l.p.Pid() }
 
+func (l *local) waitDone() <-chan struct{} { return l.done }
+
 func (l *local) Stop() {
 	l.stop.Do(func() {
 		l.p.Hangup()

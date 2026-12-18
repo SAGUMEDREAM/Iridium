@@ -1219,6 +1219,7 @@ func (m *Manager) readEnded() {
 		h.readEndedBefore()
 		h.caught.Store(true)
 		h.notifyCaught()
+		h.trimOutLog()
 	}
 	m.publishList()
 }
@@ -1252,6 +1253,7 @@ func (m *Manager) reap() {
 
 // reapOnce is one look of reap at every hosted session.
 func (m *Manager) reapOnce() {
+	m.sweepShells()
 	m.mu.Lock()
 	hosted := make([]*Hosted, 0, len(m.hosted))
 	for _, h := range m.hosted {
@@ -1262,6 +1264,7 @@ func (m *Manager) reapOnce() {
 	for _, h := range hosted {
 		if !h.isLive() {
 			h.trimRecord(now)
+			h.trimOutLog()
 			continue
 		}
 		after := m.tuned().IdleReap

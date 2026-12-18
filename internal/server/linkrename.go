@@ -112,6 +112,8 @@ func (r *remotes) forget(apps ...string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, a := range apps {
+		r.dropPendingLocked(a)
+		delete(r.saved, a)
 		delete(r.nodes, a)
 	}
 }

@@ -730,6 +730,9 @@ func (s *Store) SetChannelRead(channel, reader, name string, seq int64) (moved b
 		return false, err
 	}
 	n, _ := res.RowsAffected()
+	if n > 0 {
+		s.unread.noteRead(channel, reader, seq)
+	}
 	return n > 0, nil
 }
 
@@ -775,6 +778,10 @@ type Unread struct {
 // channel it never read is not in it). mine: the authors that are reader itself (its member, its
 // login's ID: a person's words are written under either).
 func (s *Store) UnreadOf(reader string, mine ...string) ([]Unread, error) {
+	return s.unreadOfCached(reader, mine...)
+}
+
+func (s *Store) unreadOfSQL(reader string, mine ...string) ([]Unread, error) {
 	not := append([]string{reader}, mine...)
 	marks := strings.TrimSuffix(strings.Repeat("?, ", len(not)), ", ")
 	args := []any{}
@@ -814,21 +821,39 @@ func (s *Store) SetChannelReadsToEnd(reader, name string, channels []string) ([]
 		return nil, err
 	}
 	defer tx.Rollback()
+	type movedRead struct {
+		ch  string
+		seq int64
+	}
 	var moved []string
+	var movedReads []movedRead
 	at := now()
 	for _, ch := range channels {
-		res, err := tx.Exec(`INSERT INTO channel_reads (channel, reader, name, seq, at)
-			SELECT ?, ?, ?, MAX(seq), ? FROM channel_messages WHERE channel = ? HAVING MAX(seq) IS NOT NULL
+		var end sql.NullInt64
+		if err := tx.QueryRow(`SELECT MAX(seq) FROM channel_messages WHERE channel = ?`, ch).Scan(&end); err != nil {
+			return nil, err
+		}
+		if !end.Valid {
+			continue
+		}
+		res, err := tx.Exec(`INSERT INTO channel_reads (channel, reader, name, seq, at) VALUES (?, ?, ?, ?, ?)
 			ON CONFLICT (channel, reader) DO UPDATE SET seq = excluded.seq, name = excluded.name, at = excluded.at WHERE excluded.seq > channel_reads.seq`,
-			ch, reader, name, at, ch)
+			ch, reader, name, end.Int64, at)
 		if err != nil {
 			return nil, err
 		}
 		if n, _ := res.RowsAffected(); n > 0 {
 			moved = append(moved, ch)
+			movedReads = append(movedReads, movedRead{ch: ch, seq: end.Int64})
 		}
 	}
-	return moved, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	for _, mr := range movedReads {
+		s.unread.noteRead(mr.ch, reader, mr.seq)
+	}
+	return moved, nil
 }
 
 // ---- faces ----
