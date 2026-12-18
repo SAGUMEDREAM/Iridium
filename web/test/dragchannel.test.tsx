@@ -193,7 +193,10 @@ describe("dropped on a chat", () => {
         await act(async () => links[i]!.click());
         expect(route()).toEqual({ name: "chat", id: row.id });
       }
-      expect(links[2]!.disabled).toBe(true);
+      // One the node does not share here: opened all the same, that node deciding by who looks.
+      expect(links[2]!.disabled).toBe(false);
+      await act(async () => links[2]!.click());
+      expect(route()).toEqual({ name: "chat", id: "bee/88baf9d5" });
     } finally {
       await act(async () => root.unmount());
     }

@@ -39,13 +39,16 @@ export const mentionOf = (to: Session, list: Session[]) => sessionLink(titleOf(t
 
 /** Resolve a link against visible rows only. A node can name its own channel by its
  *  whole address; a short ID stays scoped to the node that supplied it. */
-function useNamedRow(id: string | undefined): { s?: Session; list?: Session[] } {
+function useNamedRow(id: string | undefined): { s?: Session; list?: Session[]; far?: string } {
   const list = useList();
   const channels = useNodeChannels();
   const here = selfNode();
   const key = here && id?.startsWith(`${here}/`) ? id.slice(here.length + 1) : id;
   const rows = isFar(key) ? channels : list;
-  return { s: key && rows ? sessionOf(key, rows) : undefined, list };
+  // Another Iridium's channel not among those it shares here: still opened, that Iridium deciding
+  // by who looks (a bound pair's person sees their own; kumo, 2026-12-18: one of kumo's said in
+  // otae's channel was faint there, even to kumo).
+  return { s: key && rows ? sessionOf(key, rows) : undefined, list, far: isFar(key) ? key : undefined };
 }
 
 /** The machine a mention names: by its ID, else its name in any case. */
@@ -187,7 +190,7 @@ export function SessionFace({ s, list, size }: { s: Session; list: Session[]; si
  *  not known, is its words faint. */
 export function NamedLink({ m }: { m: Mention }) {
   const inQuote = useContext(InQuote);
-  const { s, list } = useNamedRow(m.kind === "session" ? m.id : undefined);
+  const { s, list, far } = useNamedRow(m.kind === "session" ? m.id : undefined);
   const ms = useMachines();
   const at = m.kind === "place" ? placeOf(m, ms) : undefined;
   const name = m.kind === "place" ? m.name : (s && (titleOf(s) || tilde(s.cwd))) || m.title || m.id;
@@ -204,7 +207,8 @@ export function NamedLink({ m }: { m: Mention }) {
       </span>
     );
   }
-  const tip = m.kind === "place" ? `${m.at}:${m.path}` : s ? `${agentName(s.agent)} · ${isFar(s.id) ? s.id : shortId(s.id, (list ?? []).map((x) => x.id))}` : t("composer.goneSession");
+  const tip = m.kind === "place" ? `${m.at}:${m.path}` : s ? `${agentName(s.agent)} · ${isFar(s.id) ? s.id : shortId(s.id, (list ?? []).map((x) => x.id))}` : far ?? t("composer.goneSession");
+  const to = s?.id ?? far;
   const button = {
     className: "inline-flex max-w-full items-baseline gap-1 rounded-sm align-baseline text-ink underline decoration-ink-4 underline-offset-2 enabled:hover:decoration-ink-2 disabled:text-ink-3 disabled:no-underline",
     children: inner,
@@ -214,7 +218,7 @@ export function NamedLink({ m }: { m: Mention }) {
       {m.kind === "place" ? (
         <FileBrowserTrigger place={at} {...button} />
       ) : (
-        <button type="button" disabled={!s} onClick={() => s && openChat(s.id)} {...button} />
+        <button type="button" disabled={!to} onClick={() => to && openChat(to)} {...button} />
       )}
     </Tip>
   );
@@ -251,14 +255,15 @@ function PlaceCard({ m }: { m: Extract<Mention, { kind: "place" }> }) {
 
 function SessionCard({ m }: { m: Extract<Mention, { kind: "session" }> }) {
   const px = usePx("chat");
-  const { s, list } = useNamedRow(m.id);
+  const { s, list, far } = useNamedRow(m.id);
+  const to = s?.id ?? far;
   const agent: Agent | undefined = s?.agent ?? AGENTS.find((a) => a === m.agent || agentName(a) === m.agent);
   const title = (s && (titleOf(s) || tilde(s.cwd))) || m.title;
   return (
     <button
       type="button"
-      disabled={!s}
-      onClick={() => s && openChat(s.id)}
+      disabled={!to}
+      onClick={() => to && openChat(to)}
       className={CARD}
     >
       {s ? <SessionFace s={s} list={list ?? []} size={px(20)} /> : agent ? <Logo agent={agent} size={px(16)} className="shrink-0" /> : <MessageSquare size={16} className="shrink-0 text-ink-3" />}

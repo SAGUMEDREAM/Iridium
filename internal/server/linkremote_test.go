@@ -203,6 +203,12 @@ func TestLinkSessionReferences(t *testing.T) {
 	b.wantSat(200, "web", "message.update", map[string]any{"channel_id": here, "message_id": sent[0].ID, "_data": map[string]any{"text": atB}}, nil)
 	read(a, room, atA)
 	read(b, here, atB)
+	// A channel of B's by the start of its id (the composer's short id): said there by its whole id,
+	// which A can find (a start is no id there).
+	var mine satori.Channel
+	b.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "mine"}, "_data": map[string]any{"cwd": atHost(b.work)}}, &mine)
+	b.wantSat(200, "web", "message.create", map[string]any{"channel_id": here, "content": link(mine.ID[:8])}, &sent)
+	read(a, room, link(peer+"/"+mine.ID))
 }
 
 // What of A's channel B reads through its link (docs/link.md "重新设计"): the faces of A's users,

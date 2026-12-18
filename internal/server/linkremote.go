@@ -516,14 +516,14 @@ func (s *Server) forwardTo(ctx context.Context, c caller, app, method string, bo
 	// the channel's node, so a later reader can translate them the same way.
 	if method == "message.create" || method == "message.update" {
 		data := map[string]any{}
-		if text := sessionLinks(ch.Data.Text, s.self, app); text != ch.Data.Text {
+		if text := sessionLinks(s.wholeLinks(ctx, ch.Data.Text), s.self, app); text != ch.Data.Text {
 			data["text"] = text
 		}
 		// An agent says only what it has read up to (docs/channels.md "发送检查").
 		if c.session != "" && method == "message.create" {
 			data["seen"] = s.remoteRead(c.session, app, ch.ChannelID)
 		}
-		if content := sessionLinks(ch.Content, s.self, app); content != ch.Content || len(data) > 0 {
+		if content := sessionLinks(s.wholeLinks(ctx, ch.Content), s.self, app); content != ch.Content || len(data) > 0 {
 			body = withMessageFields(body, content, data)
 		}
 	}
@@ -854,6 +854,31 @@ func (n nodeIDs) userObj(v any) any {
 		}
 	}
 	return m
+}
+
+// wholeLinks is text with each link to a session of this Iridium's by the start of its id (the
+// composer's short ids) by its whole id: read at another Iridium, a start is no id it can find
+// (kumo, 2026-12-18: one of kumo's channels said in otae's was faint there).
+func (s *Server) wholeLinks(ctx context.Context, text string) string {
+	if !strings.Contains(text, "ir:session/") {
+		return text
+	}
+	var rows []api.Session
+	return satori.MapSessionRefs(text, func(id string) string {
+		if strings.Contains(id, "/") || len(id) >= fullID {
+			return id
+		}
+		if rows == nil {
+			var err error
+			if rows, err = s.publishedSessions(ctx); err != nil {
+				return id
+			}
+		}
+		if whole, ok, err := matchSessionPrefix(id, rows, func(api.Session) bool { return true }); err == nil && ok {
+			return whole
+		}
+		return id
+	})
 }
 
 // Session and channel IDs are relative to the node reading them (docs/node.md).
