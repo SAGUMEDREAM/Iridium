@@ -31,6 +31,17 @@ describe("an agent kind's choices", () => {
     expect(choicesQ("claude", {}).initialData()).toBeUndefined();
     expect(choicesQ("codex", { node: "ir1", login: "claude" }).initialData()).toEqual(got);
   });
+  test("only the latest 12 places are kept (kumo, 2026-12-18: they had filled the browser's store)", async () => {
+    const got = { models: [{ value: "haiku", name: "Haiku" }], efforts: [] };
+    vi.spyOn(api, "agentChoices").mockResolvedValue(got as never);
+    for (let i = 0; i < 14; i++) await choicesQ("claude", { channel: `c${i}` }).queryFn();
+    // c2 asked again: the latest; c0, c1 let go.
+    await choicesQ("claude", { channel: "c2" }).queryFn();
+    await choicesQ("claude", { channel: "c14" }).queryFn();
+    const kept = (i: number) => choicesQ("claude", { channel: `c${i}` }).initialData() !== undefined;
+    expect([0, 1, 2, 3, 4, 14].map(kept)).toEqual([false, false, true, false, true, true]);
+    expect(Object.keys(localStorage).filter((k) => k.startsWith("ir:choices3:"))).toHaveLength(12);
+  });
 });
 
 describe("a new agent's model", () => {

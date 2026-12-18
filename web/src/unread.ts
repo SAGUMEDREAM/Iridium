@@ -338,6 +338,8 @@ export function watchUnread(here: () => Here = page, read: (id: string, seq: num
     changed();
     see(here());
   };
+  // The list as it came before the daemon's count did: taken once that comes.
+  let early: [Session[], Pick<Me, "id">] | undefined;
   const counted = () => {
     const now = getCarried<ChannelUnreads>("unread") ?? {};
     if (now === server) return;
@@ -350,6 +352,9 @@ export function watchUnread(here: () => Here = page, read: (id: string, seq: num
       }
     }
     changed();
+    const e = early;
+    early = undefined;
+    if (e) take(...e);
   };
   const off = onCarried((key) => (key === "ats" ? name() : key === "unread" ? counted() : undefined));
   name();
@@ -369,6 +374,9 @@ export function watchUnread(here: () => Here = page, read: (id: string, seq: num
     if (any) changed();
   };
   const take = (list: Session[], me: Pick<Me, "id"> = { id: "" }) => {
+    // Not before the daemon's count: a channel read on another device, or here before the
+    // page was loaded again, spoke since this browser last saw it, and was counted one here.
+    if (getCarried("unread") === undefined) return void (early = [list, me]);
     const h = here();
     const by = new Map(list.map((s) => [s.id, s]));
     const byHand = hand();

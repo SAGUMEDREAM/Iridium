@@ -19,8 +19,30 @@ const askOf = (agent: Agent, at: At) => (at.node ? ((at.login ?? agent) as Agent
 /** Asked by no channel. */
 export const HERE: At = {};
 
-// 2: no model called "default" in them (the user, 2026-11-16); what was kept before is not read.
-const keyOf = (agent: Agent, at: At) => `ir:choices2:${askOf(agent, at)}::${catalogScope(at.channel)}${at.node ? `::${at.node}/${at.login ?? ""}` : ""}`;
+// 2: no model called "default" in them (the user, 2026-11-16). 3: no more than KEPT of them, the
+// latest asked (kumo, 2026-12-18: one per channel and kind, a pi's 64 KB, had filled the
+// browser's 5 MB, and nothing else it keeps was written any more: a chat read was unread again
+// as the page was loaded again); the 2s let go.
+const PREFIX = "ir:choices3:";
+const ORDER = "ir:choices3";
+const KEPT = 12;
+const keyOf = (agent: Agent, at: At) => `${PREFIX}${askOf(agent, at)}::${catalogScope(at.channel)}${at.node ? `::${at.node}/${at.login ?? ""}` : ""}`;
+try {
+  for (const k of Object.keys(localStorage)) if (k.startsWith("ir:choices2:")) localStorage.removeItem(k);
+} catch {}
+
+/** Keeps got as key's, the latest; those past KEPT let go. */
+function keepChoices(key: string, got: AgentChoices) {
+  try {
+    const order = (JSON.parse(localStorage.getItem(ORDER) ?? "[]") as string[]).filter((k) => k !== key);
+    order.push(key);
+    for (const k of order.splice(0, Math.max(0, order.length - KEPT))) localStorage.removeItem(k);
+    localStorage.setItem(ORDER, JSON.stringify(order));
+    localStorage.setItem(key, JSON.stringify(got));
+  } catch {
+    // A full or closed store: asked again next time.
+  }
+}
 /** model's entry among asked's models: by its value, else the id it resolves to; "": the one a
  *  new one given none runs (draftDefault). */
 const entryOf = (asked: AgentChoices, model: string) => (model ? (asked.models.find((x) => x.value === model) ?? asked.models.find((x) => x.resolved === model)) : draftDefault(asked).def);
@@ -138,11 +160,7 @@ export const choicesQ = (agent: Agent, at: At, probe = false) => ({
   queryKey: ["agent-choices", askOf(agent, at), catalogScope(at.channel), ...(at.node ? [at.node, at.login ?? ""] : [])],
   queryFn: async () => {
     const got = named(await api.agentChoices(askOf(agent, at), { channel: at.channel, node: at.node }, probe));
-    try {
-      if (got.models.length) localStorage.setItem(keyOf(agent, at), JSON.stringify(got));
-    } catch {
-      // A full or closed store: asked again next time.
-    }
+    if (got.models.length) keepChoices(keyOf(agent, at), got);
     return got;
   },
   initialData: () => stored(agent, at),

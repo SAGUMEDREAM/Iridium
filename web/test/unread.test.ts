@@ -1,6 +1,6 @@
 // Unread counts and 免打扰 (src/unread.ts): what is said off screen is counted, yours is not;
 // another's session is quiet unless said otherwise.
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api } from "../src/api/client";
 import type { Session } from "../src/api/types.gen";
 import { setCarried } from "../src/store";
@@ -18,6 +18,8 @@ const shelf = () => {
 setUnreadShelf(shelf());
 afterEach(() => (w?.stop(), setUnreadShelf(shelf()), localStorage.clear(), setCarried("ats", null), setCarried("unread", null), vi.restoreAllMocks()));
 const tick = () => new Promise((r) => setTimeout(r, 0));
+// The daemon's count as the stream brings it, before the list but for the test that says otherwise.
+beforeEach(() => setCarried("unread", {}));
 
 test("what is said off screen is counted, a turn's end once, yours never", () => {
   let chat = "b";
@@ -158,4 +160,18 @@ test("opening a channel clears its server unread immediately and does not flash 
   // New message arrives past the opened end: counts again.
   setCarried("unread", { a: { read: 2, end: 4, n: 2 } });
   expect(unreadOf("a")).toBe(1);
+});
+
+test("loaded again, the list before the daemon's count: a channel read meanwhile is not one (kumo, 2026-12-18)", () => {
+  // This browser last saw c speak at 1; it spoke at 2 and was read to its end on another device.
+  w = watchUnread(() => ({ chat: "", visible: true, focused: true }));
+  w.take([s("c", { last: { role: "assistant", text: "x", at: 1 } }), s("d", { last: { role: "assistant", text: "x", at: 1 } })], me);
+  w.stop();
+  setCarried("unread", null);
+  w = watchUnread(() => ({ chat: "", visible: true, focused: true }));
+  w.take([s("c", { last: { role: "assistant", text: "y", at: 2 } }), s("d", { last: { role: "assistant", text: "y", at: 2 } })], me);
+  expect([unreadOf("c"), unreadOf("d")]).toEqual([0, 0]);
+  // The count comes: c the daemon's (none), d never read there, this page's (one).
+  setCarried("unread", { c: { read: 2, end: 2, n: 0 } });
+  expect([unreadOf("c"), unreadOf("d")]).toEqual([0, 1]);
 });
