@@ -1,7 +1,7 @@
 // Who may use a machine (docs/access.md): one roster for every machine — this Iridium (host), an
 // outgoing Link (link:<id>), a computer, a credential (secret:<NAME>). Each row a face, a name, a
-// faint line and its tier on the same key; a Link's first row is the other node's 全体成员
-// (<node>/*), and its logins with no row of their own follow it (同全体). The first rows shown, the
+// faint line and its tier on the same key; a Link's first row is the other node's default access
+// (<node>/*), and its logins with no row of their own inherit its tier. The first rows shown, the
 // rest under the sidebar's "还有 N 个"; at its foot, adding one.
 import { useQuery } from "./api/query";
 import { Menu } from "@base-ui/react/menu";
@@ -113,7 +113,7 @@ export type Member = {
 };
 
 /** The roster drawn: the wildcard row (a Link's), the first rows, the rest under "还有 N 个", then
- *  what is added at its foot. inherit: what a row with no grant of its own says (同全体, or 无权限). */
+ *  what is added at its foot. inherit: label for a row without its own grant (inherited tier, or none). */
 function RosterRows({
   machine,
   isLink,
@@ -418,7 +418,7 @@ export function LinkRoster({ link, peerName, candidates }: { link: ServerLink; p
   const wild: Member = {
     who: wildcard,
     name: t("link.peerEveryone", { node: peerName }),
-    line: t("link.peerEveryoneLine"),
+    line: <span className="whitespace-normal text-balance">{t("link.peerEveryoneLine")}</span>,
     ...(wildGrant ? { grant: wildGrant } : {}),
     editable: manages && (groups.length > 0 || mayUser),
     wildcard: true,
@@ -440,6 +440,8 @@ export function LinkRoster({ link, peerName, candidates }: { link: ServerLink; p
       const bind = bindTo(id, l.name, l.avatar);
       return { who: id, name: l.name, avatar: l.avatar, line: line(id, l, ""), editable: manages, ...(bind ? { bind } : {}) };
     });
+  const wildTier = wildGrant ? tierLabel(wildGrant) : "";
+  const inherit = wildTier && wildTier !== t("access.none") ? t("link.inheritsRule", { tier: wildTier }) : t("access.none");
   return (
     <RosterRows
       machine={machine}
@@ -447,7 +449,7 @@ export function LinkRoster({ link, peerName, candidates }: { link: ServerLink; p
       groups={groups}
       wild={wild}
       rows={[...given, ...following]}
-      inherit={wildGrant ? t("link.inheritsRule") : t("access.none")}
+      inherit={inherit}
       foot={manages && <AddMember machine={machine} node={node} isLink groups={groups} known={people.map((l) => ({ id: l.id, name: l.name }))} taken={(id) => users.some((u) => u.who === id)} />}
     />
   );

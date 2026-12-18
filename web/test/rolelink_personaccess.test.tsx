@@ -147,7 +147,7 @@ test("Settings Members and LoginDetail use immediate-apply AccessPopover without
   expect(el.textContent).toContain("rin");
   expect(el.textContent).not.toContain("·");
 
-  const rinBtn = keyOf(el, "rin", t("link.inheritsRule"));
+  const rinBtn = keyOf(el, "rin", t("link.inheritsRule", { tier: t("access.user") }));
   await act(async () => rinBtn.click());
 
   const adminItem = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes(t("access.admin")))!;
@@ -227,7 +227,7 @@ for (const pointerType of ["mouse", "touch"] as const) {
 
     // 2. LinkRoster (the Link's block, stacked): a peer login following 全体成员, one given a tier,
     // and the wildcard row: the same tier key on each.
-    await assertToggle(keyOf(el, "rin", t("link.inheritsRule")));
+    await assertToggle(keyOf(el, "rin", t("link.inheritsRule", { tier: t("access.user") })));
     await assertToggle(keyOf(el, "otae", t("access.admin")));
     await assertToggle(keyOf(el, t("link.peerEveryone", { node: "Otae" })));
 
