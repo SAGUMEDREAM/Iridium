@@ -314,35 +314,15 @@ func (b *darwinInput) Done() {
 	}
 }
 
-// prime readies a background window for its first press: the window becomes
-// key inside its own app, unraised, then one off-screen press at (-1,-1)
-// (Cua Driver's primer) passes Chromium's user-activation gate without
-// touching the page.
+// prime readies a background window for its first press: it becomes key
+// inside its own app, unraised. No activation primer click: one at (-1,-1)
+// raised the window over the person's (Maps, measured on the Mac).
 func (b *darwinInput) prime() {
 	if b.primed {
 		return
 	}
 	b.primed = true
 	b.keyed = b.keyWithoutRaise()
-	for i, kind := range []uint32{cgEventLeftMouseDown, cgEventLeftMouseUp} {
-		ev := b.cg.eventCreateMouseEvent(0, kind, cgPoint{X: -1, Y: -1}, cgMouseButtonLeft)
-		if ev == 0 {
-			return
-		}
-		b.cg.eventSetIntField(ev, 0, int64(i+1)) // primer down 1, up 2
-		b.cg.eventSetIntField(ev, cgMouseEventClickState, 1)
-		b.cg.eventSetIntField(ev, 7, 3)
-		b.cg.eventSetFlags(ev, 0)
-		b.cg.setWindowLocation(ev, -1, -1)
-		for _, field := range []uint32{51, 91, 92} {
-			b.cg.eventSetIntField(ev, field, int64(b.window.ID))
-		}
-		b.cg.eventSetIntField(ev, 58, b.group)
-		b.post(ev)
-		b.cg.cfRelease(ev)
-		time.Sleep(time.Millisecond)
-	}
-	time.Sleep(50 * time.Millisecond)
 }
 
 // Keyboard events are delivered by PID. Do not send a shortcut to a different
