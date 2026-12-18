@@ -39,7 +39,7 @@ func (s *Server) withLogin(next http.Handler) http.Handler {
 		} else {
 			r.Header.Set(serverlink.HopsHeader, joinHops(appendUnique(parseHops(r.Header.Get(serverlink.HopsHeader)), id.App)))
 		}
-		if ok && id.Session == "" && s.computerToken(id) && r.URL.Path != execPath && r.URL.Path != execNamePath {
+		if ok && id.Session == "" && s.computerToken(id) && r.URL.Path != execPath && r.URL.Path != execNamePath && r.URL.Path != execUpgradePath {
 			refuse(w, http.StatusForbidden, "no_permission", "a computer's TOKEN on "+s.ownName()+" is its executor's alone ("+execPath+"): log in with ir login")
 			return
 		}
@@ -180,8 +180,9 @@ func validLogin(id string) bool {
 
 // execPath is where an executor connects; execNamePath, where a computer renames itself.
 const (
-	execPath     = "/v1/internal/exec"
-	execNamePath = "/v1/internal/exec/name"
+	execPath        = "/v1/internal/exec"
+	execNamePath    = "/v1/internal/exec/name"
+	execUpgradePath = "/v1/internal/exec/upgrade"
 )
 
 // computerToken reports whether id is a computer's own TOKEN (an app that is a computer).

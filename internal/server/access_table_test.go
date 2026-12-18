@@ -247,6 +247,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/cli":                           {who: ""},
 	"GET internal/exec":                           {who: "C"}, // an executor: an app's own TOKEN
 	"PUT internal/exec/name":                      {who: "C", body: `{"name":"pc"}`},
+	"POST internal/exec/upgrade":                  {who: "C", body: `{"node":""}`},
 
 	// Credentials, GitHub.
 	"GET internal/secrets":                             {who: "HMSGNA"},                       // those its roster gives each: none here

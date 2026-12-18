@@ -17,6 +17,7 @@ import (
 // What it turned down (Denial.What).
 const (
 	DeniedShell  = "shell"  // a command line, command lines being off here
+	DeniedCU     = "cu"     // Computer Use, screen control being off here
 	DeniedPath   = "path"   // a file or folder outside its roots
 	DeniedSecret = "secret" // a path it never serves (keys and logins)
 )
@@ -135,8 +136,8 @@ func (e *Executor) event(name string, params json.RawMessage) {
 		return
 	}
 	var d wire.DeniedEvent
-	if json.Unmarshal(params, &d) == nil && d.What == DeniedShell {
-		e.deny(Denial{What: DeniedShell, By: d.By})
+	if json.Unmarshal(params, &d) == nil && (d.What == DeniedShell || d.What == DeniedCU) {
+		e.deny(Denial{What: d.What, By: d.By})
 	}
 }
 
@@ -147,9 +148,10 @@ var askFor = 80 * time.Second
 // p.Only: p.Roots are all its folders after (none: all of them); else they are added.
 func (e *Executor) grant(ctx context.Context, p wire.GrantParams) (any, error) {
 	e.mu.Lock()
-	shell, roots := e.shell, slices.Clone(e.roots)
+	shell, cu, roots := e.shell, e.cu, slices.Clone(e.roots)
 	e.mu.Unlock()
 	wantShell := p.Shell != nil && *p.Shell && !shell
+	wantCU := p.CU != nil && *p.CU && !cu
 	// want: its folders after, as asked; more: those of them wider than it has, asked there
 	// (all of them: ItemAll).
 	var want, more []string
@@ -169,10 +171,13 @@ func (e *Executor) grant(ctx context.Context, p wire.GrantParams) (any, error) {
 	if !p.Only {
 		want = append(roots, more...)
 	}
-	if wantShell || len(more) > 0 || all {
+	if wantShell || wantCU || len(more) > 0 || all {
 		var items []Item
 		if wantShell {
 			items = append(items, Item{Kind: ItemShell})
+		}
+		if wantCU {
+			items = append(items, Item{Kind: ItemCU})
 		}
 		if all {
 			items = append(items, Item{Kind: ItemAll})
@@ -185,11 +190,13 @@ func (e *Executor) grant(ctx context.Context, p wire.GrantParams) (any, error) {
 			return nil, &wire.Error{Code: wire.CodeDenied, Message: "declined at that computer"}
 		}
 		// What was allowed of it, item by item: a folder declined is not served.
-		wantShell, all = false, false
+		wantShell, wantCU, all = false, false, false
 		for i, it := range items {
 			switch {
 			case it.Kind == ItemShell:
 				wantShell = yes[i]
+			case it.Kind == ItemCU:
+				wantCU = yes[i]
 			case it.Kind == ItemAll:
 				all = yes[i]
 			case !yes[i]:
@@ -210,15 +217,25 @@ func (e *Executor) grant(ctx context.Context, p wire.GrantParams) (any, error) {
 	if p.Shell != nil && !*p.Shell {
 		e.shell = false
 	}
+	if wantCU {
+		e.cu = true
+	}
+	if p.CU != nil && !*p.CU {
+		e.cu = false
+	}
 	if p.Only && all {
 		want = nil
 	}
-	changed := e.shell != shell || !slices.Equal(want, roots)
+	changed := e.shell != shell || e.cu != cu || !slices.Equal(want, roots)
+	cuOff := cu && !e.cu
 	e.roots = want
-	out := wire.Grant{Shell: e.shell, Roots: slices.Clone(e.roots)}
+	out := wire.Grant{Shell: e.shell, CU: e.cu, Roots: slices.Clone(e.roots)}
 	e.mu.Unlock()
+	if cuOff {
+		e.dropCUStreams(nil)
+	}
 	if changed {
-		e.o.Logf("executor: granted: shell %v, roots %s", out.Shell, strings.Join(out.Roots, ", "))
+		e.o.Logf("executor: granted: shell %v, cu %v, roots %s", out.Shell, out.CU, strings.Join(out.Roots, ", "))
 		e.widened()
 	}
 	return out, nil
@@ -227,6 +244,7 @@ func (e *Executor) grant(ctx context.Context, p wire.GrantParams) (any, error) {
 // What a request asks for, one thing at a time (Item.Kind).
 const (
 	ItemShell  = "shell"  // command lines
+	ItemCU     = "cu"     // Computer Use
 	ItemFolder = "folder" // a folder more (Value)
 	ItemAll    = "all"    // all its folders, where it served some
 )
@@ -242,6 +260,8 @@ func (it Item) String() string {
 	switch it.Kind {
 	case ItemShell:
 		return "开启命令行"
+	case ItemCU:
+		return "开启 Computer Use"
 	case ItemFolder:
 		return "访问 " + it.Value
 	case ItemAll:
@@ -286,13 +306,16 @@ func (e *Executor) askEach(ctx context.Context, by string, items []Item) []bool 
 
 // widened tells its owner what it allows now (Options.Widened), after a grant changed it.
 func (e *Executor) widened() {
-	if e.o.Widened == nil {
+	e.mu.Lock()
+	shell, cu, roots := e.shell, e.cu, slices.Clone(e.roots)
+	e.mu.Unlock()
+	if e.o.WidenedCU != nil {
+		e.o.WidenedCU(shell, cu, roots)
 		return
 	}
-	e.mu.Lock()
-	shell, roots := e.shell, slices.Clone(e.roots)
-	e.mu.Unlock()
-	e.o.Widened(shell, roots)
+	if e.o.Widened != nil {
+		e.o.Widened(shell, roots)
+	}
 }
 
 // ask asks the person at its terminal q, one question at a time: no one there (Options.Ask nil),
@@ -337,6 +360,8 @@ func (d Denial) String() string {
 	switch d.What {
 	case DeniedShell:
 		return "已拒绝执行命令" + by + "：命令行未开"
+	case DeniedCU:
+		return "已拒绝屏幕操控" + by + "：Computer Use 未开"
 	case DeniedSecret:
 		return fmt.Sprintf("已拒绝访问 %s%s：密钥和登录信息不提供", d.Path, by)
 	}

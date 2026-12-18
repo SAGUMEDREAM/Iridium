@@ -251,7 +251,7 @@ func (s *Server) postGrant(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	c := callerOf(r)
-	p := wire.GrantParams{Shell: req.Shell, Roots: req.Roots, Only: req.Only, By: c.Name}
+	p := wire.GrantParams{Shell: req.Shell, CU: req.CU, Roots: req.Roots, Only: req.Only, By: c.Name}
 	if p.Only && s.Remote != nil {
 		p, err = onlyAsAdded(s.Remote.Find(id), p)
 	}

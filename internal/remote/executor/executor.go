@@ -29,6 +29,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/kumoSleeping/iridium/internal/axnotice"
+	"github.com/kumoSleeping/iridium/internal/cuhost"
 	"github.com/kumoSleeping/iridium/internal/handoff"
 	"github.com/kumoSleeping/iridium/internal/machineid"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
@@ -52,6 +53,9 @@ type Options struct {
 	// nothing (docs/exec.md). Roots and Shell are where it begins: a grant the person here allows
 	// widens them while it runs.
 	Shell bool
+	// CU: Computer Use (icu) scripts and live preview streams run here over this connection.
+	CU     bool
+	CUHost *cuhost.Host
 	// Ask asks the person at its terminal question, a grant from the Iridium's page: true, they
 	// allowed it. nil: no one to ask, and grants of more are declined.
 	// It gives up as ctx ends (no answer in time: no).
@@ -61,7 +65,8 @@ type Options struct {
 	AskEach func(ctx context.Context, by string, items []Item) []bool
 	// Widened is told what it allows after a request changed it (a grant, wider or narrower), so
 	// that its owner's settings keep it.
-	Widened func(shell bool, roots []string)
+	Widened   func(shell bool, roots []string)
+	WidenedCU func(shell, cu bool, roots []string)
 	// Denied tells the person at its terminal of something it turned down (Denial), each once a
 	// minute at most.
 	Denied func(Denial)
@@ -115,9 +120,12 @@ type Executor struct {
 	up    *wire.Conn // conn, once its hello is answered
 	holds map[string]*holder
 	runs  map[string]*running  // run's, by their ID
-	terms map[string]*terminal // terminals, by their ID
-	// shell and roots are what it has now: Options' widened by grants.
+	terms     map[string]*terminal // terminals, by their ID
+	cuStreams map[string]*cuStream
+	cuh       *cuhost.Host
+	// shell, cu and roots are what it has now: Options' widened by grants.
 	shell bool
+	cu    bool
 	roots []string
 	told  map[Denial]time.Time // Denied, by when it was last told
 	asked sync.Mutex           // one question at its terminal at a time
@@ -142,7 +150,7 @@ func New(o Options) (*Executor, error) {
 	if o.MachineID == "" {
 		o.MachineID = machineid.Hash()
 	}
-	e := &Executor{o: o, holds: map[string]*holder{}, runs: map[string]*running{}, terms: map[string]*terminal{}, shell: o.Shell, roots: slices.Clone(o.Roots), told: map[Denial]time.Time{}}
+	e := &Executor{o: o, holds: map[string]*holder{}, runs: map[string]*running{}, terms: map[string]*terminal{}, cuh: o.CUHost, shell: o.Shell, cu: o.CU, roots: slices.Clone(o.Roots), told: map[Denial]time.Time{}}
 	if err := e.load(); err != nil {
 		return nil, err
 	}
@@ -251,6 +259,7 @@ func (e *Executor) session(ctx context.Context) error {
 		e.mu.Unlock()
 		e.dropRuns(c)
 		e.dropTerms(c)
+		e.dropCUStreams(c)
 	}()
 	var named wire.HelloReply
 	h := e.hello()
@@ -307,6 +316,7 @@ func (e *Executor) Close() {
 		killTree(cmd, true)
 	}
 	e.endTerms()
+	e.dropCUStreams(nil)
 	// Each killed hold's exit is written as its process is reaped: wait for that, so that
 	// nothing is written into the state folder after Close.
 	end := time.After(5 * time.Second)
@@ -365,6 +375,9 @@ func (e *Executor) hello() wire.Hello {
 		caps = append(caps, wire.CapIdle)
 	}
 	caps = append(caps, wire.CapWriteScope)
+	if e.cuUsable() {
+		caps = append(caps, wire.CapCU)
+	}
 	e.mu.Lock()
 	shell, roots := e.shell, slices.Clone(e.roots)
 	var holds []wire.HoldState
@@ -443,13 +456,25 @@ func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) 
 // with them.
 func (e *Executor) Set(shell bool, roots []string) {
 	e.mu.Lock()
-	same := e.shell == shell && slices.Equal(e.roots, roots)
-	e.shell, e.roots = shell, slices.Clone(roots)
+	cu := e.cu
+	e.mu.Unlock()
+	e.SetWithCU(shell, cu, roots)
+}
+
+// SetWithCU updates shell, Computer Use, and allowed roots at once and reconnects so the server
+// receives an updated hello.
+func (e *Executor) SetWithCU(shell, cu bool, roots []string) {
+	e.mu.Lock()
+	same := e.shell == shell && e.cu == cu && slices.Equal(e.roots, roots)
+	e.shell, e.cu, e.roots = shell, cu, slices.Clone(roots)
 	e.mu.Unlock()
 	if !same {
-		e.o.Logf("executor: set: shell %v, roots %s", shell, strings.Join(roots, ", "))
+		e.o.Logf("executor: set: shell %v, cu %v, roots %s", shell, cu, strings.Join(roots, ", "))
 		if !shell {
 			e.endTerms() // a terminal is a command line that goes on
+		}
+		if !cu {
+			e.dropCUStreams(nil)
 		}
 		e.Drop()
 	}
@@ -478,6 +503,9 @@ func (e *Executor) handle(ctx context.Context, method string, params json.RawMes
 	read := fileRead{scope: p.Scope, browser: strings.HasSuffix(method, ".browser")}
 	if strings.HasPrefix(method, "term.") {
 		return e.termCall(method, params)
+	}
+	if strings.HasPrefix(method, "cu.") {
+		return e.cuCall(ctx, method, params)
 	}
 	switch method {
 	case "run":

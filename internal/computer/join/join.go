@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/cuhost"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 	"github.com/kumoSleeping/iridium/internal/version"
@@ -39,7 +40,9 @@ type Options struct {
 	// Shell: command lines run here, a person's on that Iridium's page and agents' (ir sh); else
 	// none (docs/exec.md). The command line's default (kumo,
 	// 2026-11-18): off with --no-shell.
-	Shell bool
+	Shell  bool
+	CU     bool
+	CUHost *cuhost.Host
 	// Code: a join code of that Iridium (its page's line, or the desktop app's login there): it
 	// pairs with it and is the code's maker's computer, nobody asked. Used once: CodeDone is told
 	// when the Iridium answered it, taken or not. Card: with no code it pairs by a card a person
@@ -67,8 +70,9 @@ type Options struct {
 	Ask func(context.Context, string) bool
 	// AskEach, Widened: the executor's (executor.Options): a request asked item by item, and
 	// what it allows after one widened it.
-	AskEach func(ctx context.Context, by string, items []executor.Item) []bool
-	Widened func(shell bool, roots []string)
+	AskEach   func(ctx context.Context, by string, items []executor.Item) []bool
+	Widened   func(shell bool, roots []string)
+	WidenedCU func(shell, cu bool, roots []string)
 	// Named is told the name the Iridium has this computer by, each time it connects (renamed
 	// there, it is that one).
 	Named func(string)
@@ -239,7 +243,7 @@ func (o *Options) Run(ctx context.Context) error {
 		var ex *executor.Executor
 		ex, err = executor.New(executor.Options{
 			URL: wsURL(o.URL), Token: tok, State: o.stateDir(), Roots: o.Roots, Deny: []string{o.tokenDir()},
-			Shell: o.Shell, Program: o.program(), HTTPClient: o.HTTP, Logf: o.logf, IR: selfExe(),
+			Shell: o.Shell, CU: o.CU, CUHost: o.CUHost, Program: o.program(), HTTPClient: o.HTTP, Logf: o.logf, IR: selfExe(),
 			Connected: func(name string) {
 				up = true
 				if o.Named != nil {
@@ -260,7 +264,7 @@ func (o *Options) Run(ctx context.Context) error {
 					o.say("已断开 %s：%v", o.URL, err)
 				}
 			},
-			Denied: o.denied, Ask: o.ask(), AskEach: o.AskEach, Widened: o.Widened,
+			Denied: o.denied, Ask: o.ask(), AskEach: o.AskEach, Widened: o.Widened, WidenedCU: o.WidenedCU,
 			Replied: func(r wire.HelloReply) {
 				o.newer(rctx, ex, r, func() { restarting.Store(true); rcancel() })
 			},

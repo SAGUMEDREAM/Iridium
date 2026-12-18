@@ -111,7 +111,7 @@ func (s *Server) machineSeen(id string) {
 		hi, ok = mc.Hello()
 	}
 	if ok && hi != nil {
-		m := keptComputer{Computer: api.Computer{OS: hi.OS, Arch: hi.Arch, Program: hi.Program, Home: hi.Home, Sep: hi.Sep, Agents: []api.ExecAgent{}, Shell: hi.ShellOn(), Roots: hi.Roots, Grant: slices.Contains(hi.Caps, wire.CapGrant)}, MachineID: hi.MachineID}
+		m := keptComputer{Computer: api.Computer{OS: hi.OS, Arch: hi.Arch, Program: hi.Program, Home: hi.Home, Sep: hi.Sep, Agents: []api.ExecAgent{}, Shell: hi.ShellOn(), CU: slices.Contains(hi.Caps, wire.CapCU), Roots: hi.Roots, Grant: slices.Contains(hi.Caps, wire.CapGrant)}, MachineID: hi.MachineID}
 		if b, err := json.Marshal(m); err == nil {
 			if err := s.st.SetMachine(id, b); err != nil {
 				s.logf("server: keeping machine %s: %v", id, err)
@@ -202,7 +202,7 @@ func (s *Server) pairedBefore(a, b string) bool {
 func (s *Server) hostComputer() *api.Computer {
 	home, _ := os.UserHomeDir()
 	m := &api.Computer{OS: runtime.GOOS, Arch: runtime.GOARCH, Home: home, Sep: string(filepath.Separator), Agents: []api.ExecAgent{},
-		Online: true, SeenAt: time.Now().UnixMilli(), Shell: true, Program: "iridium " + version.Version}
+		Online: true, SeenAt: time.Now().UnixMilli(), Shell: true, CU: s.cu.usable(), Program: "iridium " + version.Version}
 	if s.m == nil {
 		return m
 	}

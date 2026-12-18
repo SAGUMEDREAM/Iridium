@@ -173,6 +173,8 @@ type Computer struct {
 	// Shell: command lines run there, a person's on the page ($) and agents' (ir sh); else it
 	// starts only its agents (docs/exec.md). Its owner's switch.
 	Shell bool `json:"shell,omitempty"`
+	// CU: Computer Use (CapCU) is enabled on this computer connection.
+	CU bool `json:"cu,omitempty"`
 	// Roots: the folders it serves files under (its own paths); none: all but its keys and logins,
 	// or not known (Grant false).
 	Roots []string `json:"roots,omitempty"`
@@ -564,6 +566,7 @@ type Needs struct {
 // is wider asked there, what is narrower not.
 type ComputerGrant struct {
 	Shell *bool    `json:"shell,omitempty"`
+	CU    *bool    `json:"cu,omitempty"`
 	Roots []string `json:"roots,omitempty"`
 	Only  bool     `json:"only,omitempty"`
 }

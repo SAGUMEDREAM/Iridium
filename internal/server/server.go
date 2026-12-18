@@ -521,6 +521,7 @@ func (s *Server) Handler(local bool) http.Handler {
 	}
 	mux.HandleFunc("GET /v1/internal/exec", s.execConnect)
 	mux.HandleFunc("PUT /v1/internal/exec/name", s.execRename)
+	mux.HandleFunc("POST /v1/internal/exec/upgrade", s.execUpgrade)
 	s.pairRoutes(mux)
 	s.serverFaceRoutes(mux)
 	s.machineRoutes(mux)
@@ -587,7 +588,11 @@ func (s *Server) ServeOn(ctx context.Context, f *Front) error {
 	}
 	s.front.Store(f)
 	state := s.listenConfig().StatePath()
-	if ws := remote.LocalExecWSURL(f.Addr().String()); ws != "" && state != "" {
+	var tcpAddr string
+	if a := f.Addr(); a != nil {
+		tcpAddr = a.String()
+	}
+	if ws := remote.LocalExecWSURL(tcpAddr); ws != "" && state != "" {
 		if a, lerr := remote.WriteLocalExec(state, ws); lerr == nil {
 			s.localExec.Store(a)
 		} else {
