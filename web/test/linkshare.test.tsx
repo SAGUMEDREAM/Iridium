@@ -10,7 +10,7 @@ import { api, queryClient } from "../src/api/client";
 import type { App, Me, Need, ServerLink, Session } from "../src/api/types.gen";
 import { ConfirmCard } from "../src/confirms";
 import { t } from "../src/i18n";
-import { LinkDetail } from "../src/manage";
+import { LinkDetail, LinkMembersPage } from "../src/manage";
 import { setCarried } from "../src/store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -63,7 +63,7 @@ afterEach(() => {
 describe("a Link's 共享", () => {
   test("none shared at first: the groups flat as chips, 全部 first, every group unpicked; pressed, sent at once", async () => {
     const patch = vi.spyOn(api, "patchLink").mockResolvedValue({ ...LINK, all: false, groups: [1] });
-    const el = await draw(<LinkDetail l={LINK} peer={BEE} />);
+    const el = await draw(<LinkMembersPage l={LINK} peer={BEE} peerLogins={[]} />);
     expect(chips(el).map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([[t("link.groupsAll"), "false"], ["proj", "false"], ["side", "false"]]);
     await click(chipOf(el, "proj"));
     expect(patch).toHaveBeenLastCalledWith("l1", { all: false, groups: [1] });
@@ -74,7 +74,7 @@ describe("a Link's 共享", () => {
 
   test("single-row track with More button opens a vertical searchable checklist with stable height", async () => {
     const patch = vi.spyOn(api, "patchLink").mockResolvedValue({ ...LINK, all: false, groups: [2] });
-    const el = await draw(<LinkDetail l={LINK} peer={BEE} />);
+    const el = await draw(<LinkMembersPage l={LINK} peer={BEE} peerLogins={[]} />);
     const track = el.querySelector<HTMLElement>(`[role="group"][aria-label="${t("link.groups")}"]`)!;
     expect(track.className).toContain("flex-nowrap");
     expect(track.className).toContain("no-bar");
@@ -107,7 +107,7 @@ describe("a Link's 共享", () => {
       ],
       folders: [{ path: "/s", color: "blue" }],
     });
-    const el = await draw(<LinkDetail l={LINK} peer={BEE} />);
+    const el = await draw(<LinkMembersPage l={LINK} peer={BEE} peerLogins={[]} />);
     const projRow = chipOf(el, "proj")!;
     const sideRow = chipOf(el, "side")!;
     expect(projRow.querySelector<HTMLImageElement>("img")?.getAttribute("src")).toBe("/v1/internal/guilds/1/avatar?v=1");
