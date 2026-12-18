@@ -88,7 +88,7 @@ func TestLinkScopeChanges(t *testing.T) {
 	if err := a.s.st.DropAccess("link:" + id); err != nil {
 		t.Fatal(err)
 	}
-	a.want(200, "socket", "PUT", grantPath("link:"+id, who), api.MachineGrant{Bash: true}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+id, who), api.MachineGrant{Admin: true, Bash: true}, nil)
 	cli := gate.HostIdentity
 	cli.Login = b.s.meID()
 	if _, err := rm.Choices(gate.NewContext(t.Context(), cli), "codex"); err != nil {
@@ -118,7 +118,7 @@ func TestLinkScopeChanges(t *testing.T) {
 
 func testReturnVisit(t *testing.T, a, b *live, id, source, receiver string) {
 	t.Helper()
-	if err := b.s.setHostAccess(receiver, store.Access{Bash: true}); err != nil {
+	if err := b.s.setHostAccess(receiver, store.Access{Admin: true, Bash: true}); err != nil {
 		t.Fatal(err)
 	}
 	for until := time.Now().Add(12 * time.Second); ; time.Sleep(20 * time.Millisecond) {

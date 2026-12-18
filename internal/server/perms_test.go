@@ -210,7 +210,7 @@ func TestInviteGuest(t *testing.T) {
 		l.s.joined(j)
 		return l.s.nonGuest(caller{Identity: l.s.webWho(info.ID, "")})
 	}
-	if _, err := l.s.makeInvite("pad", inviteSlot{Access: store.Access{Bash: true}}); err != nil {
+	if _, err := l.s.makeInvite("pad", inviteSlot{Access: store.Access{Admin: true, Bash: true}}); err != nil {
 		t.Fatal(err)
 	}
 	var slot []byte

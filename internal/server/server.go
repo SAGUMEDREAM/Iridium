@@ -283,7 +283,6 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.vault = newVault()
 	s.openLinks()
 	s.reloadSecrets()
-	s.seedAgentAccess()
 	m.SetUploadSum(s.files.UploadSum)
 	m.SetAnnotate(s.files.AnnotateBlocks) // a page of messages and a state's tail name files
 	s.ch = channel.New(s.st, s.ss, logf)
