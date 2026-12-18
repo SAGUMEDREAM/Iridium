@@ -51,6 +51,10 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 			refuse(w, http.StatusBadRequest, "bad_request", err.Error())
 			return
 		}
+		if err := s.mayOffer(callerOf(r), offerKinds(l.Offered), nil); err != nil {
+			s.forbid(w, r, err)
+			return
+		}
 		if err := s.checkVisibleGroups(callerOf(r), l.Groups); err != nil {
 			s.forbid(w, r, err)
 			return
@@ -152,9 +156,16 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 			req.Groups = &gs
 		}
 		if req.Groups != nil || req.All != nil || req.On != nil || req.Offered != nil || req.Declined != nil {
-			if _, ok := s.links.Outgoing(id); !ok {
+			l, ok := s.links.Outgoing(id)
+			if !ok {
 				refuse(w, 422, "no_such_link", serverlink.ErrNoLink.Error())
 				return
+			}
+			if req.Offered != nil {
+				if err := s.mayOffer(callerOf(r), offerKinds(*req.Offered), offerKinds(l.Offered)); err != nil {
+					s.forbid(w, r, err)
+					return
+				}
 			}
 			if err := s.links.SetScope(id, req); err != nil {
 				if errors.Is(err, serverlink.ErrBad) {
@@ -362,6 +373,20 @@ func (s *Server) ownName() string {
 }
 
 // checkOffers: each offer is a kind of agent this Iridium runs (never a role).
+// offerKinds are the kinds of agent offers offer.
+func offerKinds[O serverlink.Offer | api.ServerLinkOffer](offers []O) []api.Agent {
+	out := make([]api.Agent, 0, len(offers))
+	for _, o := range offers {
+		switch o := any(o).(type) {
+		case serverlink.Offer:
+			out = append(out, o.Agent)
+		case api.ServerLinkOffer:
+			out = append(out, o.Agent)
+		}
+	}
+	return out
+}
+
 func (s *Server) checkOffers(os []serverlink.Offer) error {
 	for _, o := range os {
 		if !slices.ContainsFunc(agents.Describe(), func(a api.AgentInfo) bool { return a.Agent == o.Agent }) {

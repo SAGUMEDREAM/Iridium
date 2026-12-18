@@ -46,7 +46,7 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 	// its computers; personal computers also accept explicit remote <node>/<login> entries without
 	// binding (#295, #300), while credentials remain local/bound only.
 	bound := ""
-	isComputer := machine != store.Host && !strings.HasPrefix(machine, "secret:")
+	isComputer := machine != store.Host && !strings.HasPrefix(machine, "secret:") && !store.IsAgentMachine(machine)
 	if !id.Web() {
 		if id.Login == "" {
 			return store.Access{}

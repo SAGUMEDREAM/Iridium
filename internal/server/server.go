@@ -282,6 +282,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.vault = newVault()
 	s.openLinks()
 	s.reloadSecrets()
+	s.seedAgentAccess()
 	m.SetUploadSum(s.files.UploadSum)
 	m.SetAnnotate(s.files.AnnotateBlocks) // a page of messages and a state's tail name files
 	s.ch = channel.New(s.st, s.ss, logf)
@@ -468,6 +469,7 @@ func (s *Server) Handler(local bool) http.Handler {
 		l := agents.Describe()
 		for i := range l {
 			l[i].Missing = s.m.Missing(l[i].Agent)
+			_, l[i].CanLink = s.agentRights(callerOf(r), l[i].Agent)
 		}
 		reply(w, http.StatusOK, l)
 	})

@@ -70,7 +70,7 @@ func (s *Store) AccessList(machine string) (MachineAccess, error) {
 		return m, nil
 	}
 	rows, err := s.db.Query(`SELECT who,admin,bash,all_groups,guilds FROM access WHERE machine=?1
- UNION ALL SELECT value,0,0,0,NULL FROM meta WHERE ?1='host' AND key='master' AND value<>''
+ UNION ALL SELECT value,0,0,0,NULL FROM meta WHERE (?1='host' OR ?1 GLOB 'agent:*') AND key='master' AND value<>''
  UNION ALL SELECT ?2 || '/' || owner,0,0,0,NULL FROM apps WHERE id=?1 AND type='computer' AND owner<>''
  UNION ALL SELECT master,0,0,0,NULL FROM secrets WHERE 'secret:' || name=?1 AND master<>''`, machine, s.Node())
 	if err != nil {
@@ -123,6 +123,8 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 			if current != owner {
 				return gate.ErrComputerOwner
 			}
+		case IsAgentMachine(machine):
+			// Its Master is the host's: the server checks who changes it.
 		case machine != Host && !strings.HasPrefix(machine, "link:"):
 			var current string
 			if err := tx.QueryRow(`SELECT owner FROM apps WHERE id=? AND type='computer'`, machine).Scan(&current); err != nil {
@@ -154,7 +156,7 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 				if node != s.Node() {
 					// Personal computers accept explicit remote <node>/<login> entries without requiring
 					// a local account binding (#295, #300); host and credentials stay local-only.
-					if machine == Host || strings.HasPrefix(machine, "secret:") || !ident.ValidNode(node) {
+					if machine == Host || strings.HasPrefix(machine, "secret:") || IsAgentMachine(machine) || !ident.ValidNode(node) {
 						return gate.ErrNotFound
 					}
 				} else {
@@ -185,6 +187,34 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 		}
 		_, err = tx.Exec(`INSERT OR REPLACE INTO access(machine,who,admin,bash,all_groups,guilds) VALUES(?,?,?,?,?,?)`, machine, who, a.Admin, a.Bash, a.All, string(data))
 		return err
+	})
+}
+
+// AgentMachine is agent kind's machine key in the access roster: who may use it here (a row) and
+// offer it over a Link (admin). Its Master is the host's.
+func AgentMachine(kind string) string { return "agent:" + kind }
+
+// IsAgentMachine: machine is an agent kind's roster.
+func IsAgentMachine(machine string) bool { return strings.HasPrefix(machine, "agent:") }
+
+// SeedAgentAccess gives each kind not seeded before the row "<node>/*" (every login of this node
+// uses it), once: a roster its Master has emptied stays so.
+func (s *Store) SeedAgentAccess(kinds []string) error {
+	defer s.accessChanged()
+	return s.Tx(func(tx *sql.Tx) error {
+		for _, k := range kinds {
+			res, err := tx.Exec(`INSERT OR IGNORE INTO meta(key,value) VALUES(?, '1')`, "seeded:"+AgentMachine(k))
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				continue
+			}
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO access(machine,who,admin,bash,all_groups,guilds) VALUES(?,?,0,1,1,'[]')`, AgentMachine(k), ident.People(s.Node())); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

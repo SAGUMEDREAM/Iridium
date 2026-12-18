@@ -26,7 +26,7 @@ func accessMember(who string, a store.Access) api.MachineMember {
 // the provider's host Master owns Admin rows on the Link so Admins stay peers everywhere.
 func (s *Server) rosterRole(c caller, machine string, list store.MachineAccess) (own bool, grant store.Access) {
 	who := c.ID()
-	if strings.HasPrefix(machine, "link:") {
+	if strings.HasPrefix(machine, "link:") || store.IsAgentMachine(machine) {
 		return s.isMasterCaller(c), s.can(c.Identity, store.Host)
 	}
 	host := machine == store.Host || strings.HasPrefix(machine, "secret:")
@@ -48,6 +48,10 @@ func (s *Server) canManageAccess(c caller, machine, user string, list store.Mach
 	own, grant := s.rosterRole(c, machine, list)
 	if machine == store.Host && user == c.ID() && !c.Host() {
 		return false
+	}
+	if store.IsAgentMachine(machine) {
+		// An Admin here that uses it gives and takes Use; Link is the Master's to give (kumo #335).
+		return own || grant.Admin && !list.Users[user].Admin && s.can(c.Identity, machine).Bash
 	}
 	return own || grant.Admin && (useRoster(machine) || !list.Users[user].Admin)
 }
@@ -96,6 +100,15 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(m, "secret:"):
 		if _, err := s.st.Secret(strings.TrimPrefix(m, "secret:")); err != nil {
 			s.gateDone(w, r, err)
+			return
+		}
+	case store.IsAgentMachine(m):
+		if !api.Agent(strings.TrimPrefix(m, "agent:")).Known() {
+			refuse(w, 422, "no_such_agent", "no such agent (GET internal/agents)")
+			return
+		}
+		if setMaster {
+			fail(w, 400, "an agent's Master is this Iridium's")
 			return
 		}
 	case m != store.Host:
@@ -164,6 +177,9 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case useRoster(m) && user == target.node+"/*" && a.Admin:
 			s.forbid(w, r, &access.Denied{What: "giving Manage to everyone on " + s.machineLabel(m), Rule: "a wildcard row on a computer or credential gives Use alone"})
+			return
+		case store.IsAgentMachine(m) && a.Admin && !own:
+			s.forbid(w, r, &access.Denied{What: "giving Link on " + s.machineLabel(m), Need: access.NeedRule, Rule: "only the Master of " + s.ownName() + " gives Link"})
 			return
 		case useRoster(m):
 			// A row uses it; admin manages its roster too.
@@ -269,7 +285,7 @@ func (s *Server) rosterLogin(t roster, who string, wildcard bool) bool {
 		return ok && e.Kind == gate.KindPanel
 	}
 	// Personal computers accept explicit remote <node>/<login> entries without account binding (#295, #300).
-	if wildcard && t.machine != store.Host && !strings.HasPrefix(t.machine, "secret:") && ident.ValidNode(node) && node != s.self {
+	if wildcard && t.machine != store.Host && !strings.HasPrefix(t.machine, "secret:") && !store.IsAgentMachine(t.machine) && ident.ValidNode(node) && node != s.self {
 		return validRemote()
 	}
 	return false
@@ -347,6 +363,9 @@ func (s *Server) transferMaster(w http.ResponseWriter, r *http.Request, c caller
 
 func (s *Server) accessUpdated(machine, who string) {
 	switch {
+	case store.IsAgentMachine(machine):
+		// Asked as each starts or offers one: nothing running changes.
+		return
 	case strings.HasPrefix(machine, "secret:"):
 		// What it lets each one use is asked as each uses it; the needs waiting on it change.
 		if s.asks != nil {

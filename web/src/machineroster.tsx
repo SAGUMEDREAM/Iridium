@@ -16,8 +16,8 @@ import { isSeat } from "./chat/channel/setup";
 import { CHOOSE_KEY } from "./choose";
 import { personPattern, useBinds, who } from "./who";
 import { useFolderColors } from "./colors";
-import { canUseAll, useApps, useMachines, useMe } from "./data";
-import { AccessPopover, canEditAccess, shownGroup, tierCaps, tierLabel, useLabel, type BindTo, type Shown } from "./guest";
+import { canUseAll, isMaster, useApps, useMachines, useMe } from "./data";
+import { AccessPopover, canEditAccess, shownGroup, tierCaps, tierLabel, useLabel, type BindTo, type Shown, type UseRoster } from "./guest";
 import { useGuilds } from "./guilds";
 import { t } from "./i18n";
 import { AddItemRow, Disc, ItemRow, Seen } from "./itemrow";
@@ -127,7 +127,7 @@ function RosterRows({
   machine: string;
   isLink?: boolean;
   /** A computer's or a credential's: 使用 and 管理 (useTiers). */
-  use?: boolean;
+  use?: UseRoster;
   groups?: Shown[];
   wild?: Member;
   rows: (Member | { key: string; node: ReactNode })[];
@@ -136,7 +136,7 @@ function RosterRows({
 }) {
   const [open, setOpen] = useState(false);
   const row = (m: Member) => {
-    const label = m.grant ? (use ? useLabel(m.grant) : tierLabel(m.grant)) : inherit;
+    const label = m.grant ? (use ? useLabel(m.grant, use) : tierLabel(m.grant)) : inherit;
     const live = m.editable || !!m.bind;
     const face = m.wildcard ? (
       <Disc>
@@ -232,7 +232,7 @@ function GiveKey({ machine, label, to }: { machine: string; label: string; to: C
 
 /** + 添加成员 at a roster's foot: a login ID typed, or one picked of those known, then its tier
  *  (AccessPopover), which adds it. node: the node its logins are of. */
-function AddMember({ machine, node, isLink, use, groups, known, taken }: { machine: string; node: string; isLink?: boolean; use?: boolean; groups?: Shown[]; known: Choice[]; taken: (who: string) => boolean }) {
+function AddMember({ machine, node, isLink, use, groups, known, taken }: { machine: string; node: string; isLink?: boolean; use?: UseRoster; groups?: Shown[]; known: Choice[]; taken: (who: string) => boolean }) {
   const meNode = useMe().data?.node ?? "";
   const [adding, setAdding] = useState(false);
   const [input, setInput] = useState("");
@@ -241,7 +241,7 @@ function AddMember({ machine, node, isLink, use, groups, known, taken }: { machi
   const slash = target.indexOf("/");
   const targetNode = slash > 0 ? target.slice(0, slash) : "";
   const targetLogin = slash > 0 ? target.slice(slash + 1) : "";
-  const allowRemote = !!isLink || (machine !== "host" && !machine.startsWith("secret:"));
+  const allowRemote = !!isLink || (machine !== "host" && !machine.startsWith("secret:") && !machine.startsWith("agent:"));
   const nodeOk = targetNode === node || (allowRemote && /^[a-z2-7]{16}$/.test(targetNode) && targetNode !== (isLink ? meNode : node));
   const valid = !!target && nodeOk && !target.endsWith("/*") && !taken(target) && isPersonLogin(targetNode, targetLogin);
   const choices = known.filter((c) => !taken(node + "/" + c.id));
@@ -309,10 +309,12 @@ export function HostRoster({ open, extra = [], add }: { open?: (login: string) =
   return <RosterRows machine="host" rows={[...rows, ...extra]} inherit={t("access.none")} foot={add} />;
 }
 
-/** A computer's or a credential's roster (machine: its app ID, secret:<NAME>; docs/access.md):
- *  本机全体成员 first (<本机>/*, those here with Bash: 使用 alone), its Master, then each login
- *  given it, 使用 or 管理; manage: the caller may change it. */
+/** A computer's, a credential's or an agent kind's roster (machine: its app ID, secret:<NAME>,
+ *  agent:<kind>; docs/access.md): 本机全体成员 first (<本机>/*: 使用 alone), its Master, then each
+ *  login given it, 使用 or 管理 (an agent kind's: 使用 or Link, Link the Master's to give and take);
+ *  manage: the caller may change it. */
 export function MachineRoster({ machine, manage }: { machine: string; manage: boolean }) {
+  const use: UseRoster = machine.startsWith("agent:") ? "agent" : true;
   const me = useMe().data;
   const people = (useApps().data?.logins ?? []).filter(ofWeb);
   const { data } = useQuery(accessQ(machine));
@@ -329,8 +331,9 @@ export function MachineRoster({ machine, manage }: { machine: string; manage: bo
       login: l ? undefined : id,
       line: l ? <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} /> : undefined,
       grant,
-      // Who may change it is the roster's own rule (its Master, a 管理 row, the host's own way in: manage).
-      editable: manage && !grant?.master,
+      // Who may change it is the roster's own rule (its Master, a 管理 row, the host's own way in:
+      // manage); an agent kind's Link row, its Master alone.
+      editable: manage && !grant?.master && !(use === "agent" && grant?.admin && !isMaster(me)),
     };
   };
   const wildGrant = data?.users.find((u) => u.who === wildcard);
@@ -343,18 +346,18 @@ export function MachineRoster({ machine, manage }: { machine: string; manage: bo
     wildcard: true,
   };
   // Its Master sees its own row's key: given to another login here (docs/access.md).
-  const give = data?.master && data.master === me.id ? people.filter((l) => `${l.app}/${l.id}` !== data.master).map((l) => ({ id: `${l.app}/${l.id}`, name: l.name })) : undefined;
+  const give = use !== "agent" && data?.master && data.master === me.id ? people.filter((l) => `${l.app}/${l.id}` !== data.master).map((l) => ({ id: `${l.app}/${l.id}`, name: l.name })) : undefined;
   const master = data?.master ? [{ ...member(data.master, { master: true }), ...(give ? { give } : {}) }] : [];
   const users = (data?.users ?? []).filter((u) => u.who !== data?.master && u.who !== wildcard).map((u) => member(u.who, u));
   const taken = (id: string) => id === data?.master || users.some((u) => u.who === id);
   return (
     <RosterRows
       machine={machine}
-      use
+      use={use}
       wild={wild}
       rows={[...master, ...users]}
       inherit={t("access.none")}
-      foot={manage && <AddMember machine={machine} node={me.node} use known={people.map((l) => ({ id: l.id, name: l.name }))} taken={taken} />}
+      foot={manage && <AddMember machine={machine} node={me.node} use={use} known={people.map((l) => ({ id: l.id, name: l.name }))} taken={taken} />}
     />
   );
 }

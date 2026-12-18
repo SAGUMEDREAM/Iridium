@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 func TestPrivateLinkPair(t *testing.T) {
@@ -26,9 +27,16 @@ func TestPrivateLinkPair(t *testing.T) {
 			a.s.linkOrigin = a.base
 			source := a.addPanel("sender")
 			other := a.addPanel("other")
+			// Offering claude: its Link, given by the Master (agent:claude).
+			if err := a.s.st.ChangeAccess(store.AgentMachine("claude"), a.s.personID(source), "", &store.Access{Admin: true, Bash: true}); err != nil {
+				t.Fatal(err)
+			}
 			receiver := b.addGuest("reader")
 			if tc.admin {
 				receiver = b.addPanel("approver")
+				if err := b.s.st.ChangeAccess(store.AgentMachine("claude"), b.s.personID(receiver), "", &store.Access{Admin: true, Bash: true}); err != nil {
+					t.Fatal(err)
+				}
 			}
 			req := api.NewServerLink{V: 2, Name: "Destination", URL: b.base, As: "Source", Offered: []api.ServerLinkOffer{{Agent: api.AgentClaude}}}
 			if tc.back {

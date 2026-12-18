@@ -33,7 +33,7 @@ import {
   VenetianMask,
   X,
 } from "lucide-react";
-import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { createContext, Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { agentsAhead } from "./agentsopen";
 import { WinKeys } from "./appkey";
 import { AppDownloadPage, AppServerDetail, AppSettingsPage } from "./appsettings";
@@ -996,15 +996,22 @@ function AgentsPage({ computers }: { computers: App[] }) {
         </Block>
       )}
       {kinds.map((x) => (
-        <AgentKind
-          key={x.agent}
-          program={programs?.find((p) => p.agent === x.agent)}
-          a={x.agent}
-          missing={x.missing}
-          modes={x.modes}
-          at={host?.find((y) => y.agent === x.agent)}
-          read={quota?.agents.find((q) => q.agent === x.agent && (q.plan || q.planType || q.account))}
-        />
+        <Fragment key={x.agent}>
+          <AgentKind
+            program={programs?.find((p) => p.agent === x.agent)}
+            a={x.agent}
+            missing={x.missing}
+            modes={x.modes}
+            at={host?.find((y) => y.agent === x.agent)}
+            read={quota?.agents.find((q) => q.agent === x.agent && (q.plan || q.planType || q.account))}
+          />
+          {/* Who uses it here and who may offer it over a Link: its roster (agent:<kind>, kumo #335). */}
+          {bash && !x.missing && (
+            <Block title={t("link.whoUses")}>
+              <MachineRoster machine={`agent:${x.agent}`} manage={bash} />
+            </Block>
+          )}
+        </Fragment>
       ))}
     </div>
   );

@@ -885,6 +885,9 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 			return
 		case cf.Kind == api.NeedAppJoin && !s.checkBackOffer(w, cf, a):
 			return
+		case cf.Kind == api.NeedAppJoin && a.Allow && s.mayOffer(c, offerKinds(a.Offered), nil) != nil:
+			s.forbid(w, r, s.mayOffer(c, offerKinds(a.Offered), nil))
+			return
 		case cf.Kind == api.NeedAppMake || cf.Kind == api.NeedAppToken:
 			// Its TOKEN goes in place of a credential by that name only for who manages it.
 			if !s.mayAnswerSecretSet(c, cf.Secrets[0]) {

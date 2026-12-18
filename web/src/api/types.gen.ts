@@ -49,6 +49,10 @@ export interface AgentInfo {
    * Missing: its program is not on the daemon's PATH (not installed): a new session is refused.
    */
   missing?: boolean;
+  /**
+   * CanLink: the caller may offer it over a Link (its roster's Link, agent:<kind>).
+   */
+  canLink?: boolean;
 }
 /**
  * Presets are the agent presets a session may run with: those its agent registers where it runs

@@ -6,7 +6,7 @@ import { api } from "./api/client";
 import type { Color, Login, MachineGrant, Me, Session, Workspace } from "./api/types.gen";
 import { Face } from "./chat/channel/face";
 import { useFolderColors } from "./colors";
-import { canUseAll, isMaster, useApps, useMachines, useMe, useWorkspaces } from "./data";
+import { agentsQ, canUseAll, isMaster, useApps, useMachines, useMe, useWorkspaces } from "./data";
 import { MainKey } from "./card";
 import { FolderMark } from "./groupcard";
 import type { FolderColors } from "./guilds";
@@ -72,6 +72,7 @@ export function useAccessWrite(machine: string, onSaved?: () => void) {
         qc.invalidateQueries({ queryKey: ["machineAccess", machine] }),
         qc.invalidateQueries({ queryKey: ["guildVisibility"] }),
         qc.invalidateQueries({ queryKey: ["actors"] }),
+        machine.startsWith("agent:") && qc.invalidateQueries({ queryKey: agentsQ.queryKey }),
       ]);
     },
     onError: (error) => toast(t("guest.failed"), { error: true, description: errText(error) }),
@@ -111,16 +112,20 @@ export function tierLabel(g?: { master?: boolean; admin?: boolean; bash?: boolea
   return t("access.none");
 }
 
-/** A computer's or a credential's roster's two tiers (docs/access.md): each row uses it; 管理
- *  manages its roster too. Its wildcard row (<本机>/*) uses it alone. */
-export const useTiers = (wildcard?: boolean) => [
+/** A use roster: a computer's, a credential's (true), an agent kind's ("agent", agent:<kind>). */
+export type UseRoster = boolean | "agent";
+
+/** A use roster's two tiers (docs/access.md): each row uses it; 管理 manages its roster too (an
+ *  agent kind's: Link, offered to another Iridium, given by the Master alone). Its wildcard row
+ *  (<本机>/*) uses it alone. */
+export const useTiers = (wildcard?: boolean, use?: UseRoster, master?: boolean) => [
   { label: t("access.use"), cap: t("access.useCap"), admin: false },
-  ...(wildcard ? [] : [{ label: t("access.manage"), cap: t("access.manageCap"), admin: true }]),
+  ...(wildcard || (use === "agent" && !master) ? [] : [use === "agent" ? { label: t("access.link"), cap: t("access.linkCap"), admin: true } : { label: t("access.manage"), cap: t("access.manageCap"), admin: true }]),
 ];
 
-/** A row of such a roster, in a word: Master, 管理 or 使用. */
-export const useLabel = (g?: { master?: boolean; admin?: boolean; bash?: boolean }) =>
-  !g ? t("access.none") : g.master ? t("access.owner") : g.admin ? t("access.manage") : g.bash ? t("access.use") : t("access.none");
+/** A row of such a roster, in a word: Master, 管理 (Link) or 使用. */
+export const useLabel = (g?: { master?: boolean; admin?: boolean; bash?: boolean }, use?: UseRoster) =>
+  !g ? t("access.none") : g.master ? t("access.owner") : g.admin ? t(use === "agent" ? "access.link" : "access.manage") : g.bash ? t("access.use") : t("access.none");
 
 export function tierDesc(tier: AccessTier | "master", isLink = false): string {
   switch (tier) {
@@ -230,7 +235,7 @@ export function AccessMenu({
   bind?: BindTo;
   /** A computer's or a credential's roster (docs/access.md): 使用, or 管理 its roster too; its
    *  wildcard row, 使用 alone. */
-  use?: boolean;
+  use?: UseRoster;
 }) {
   const me = useMe().data;
   const list = useList() ?? [];
@@ -324,7 +329,7 @@ export function AccessMenu({
         </div>
       )}
       <div role="menu" aria-label={t("access.tier")} className="flex flex-col">
-        {tiers && use && useTiers(wildcard).map((opt) => {
+        {tiers && use && useTiers(wildcard, use, isMaster(me)).map((opt) => {
           const selected = granted && !!value?.admin === opt.admin;
           return (
             <button
@@ -503,7 +508,7 @@ export function AccessPopover({
   machine: string;
   who: string;
   tiers?: boolean;
-  use?: boolean;
+  use?: UseRoster;
   bind?: BindTo;
   value?: MachineGrant;
   wildcard?: boolean;

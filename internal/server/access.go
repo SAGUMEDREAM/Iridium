@@ -429,6 +429,9 @@ func (s *Server) stopping(h http.HandlerFunc) http.HandlerFunc {
 // checkCreate checks a new session: made by one not a guest, or by an agent of a turn of a guest
 // into the channel it works for (launches).
 func (s *Server) checkCreate(c caller, req *api.NewSession) error {
+	if err := s.mayStart(c, req.Agent); err != nil {
+		return err
+	}
 	if !s.nonGuest(c) && s.launches(c, req) {
 		return nil
 	}

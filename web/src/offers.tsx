@@ -65,11 +65,14 @@ export function AgentOfferRows({
   selected,
   onToggle,
   about,
+  locked,
 }: {
   agents: readonly Agent[];
   selected?: readonly Agent[];
   onToggle?: (a: Agent) => void;
   about?: AgentAbout;
+  /** Not to be ticked: its Link not given to this login (Settings › Harness). */
+  locked?: (a: Agent) => boolean;
 }) {
   if (!agents.length) {
     return <div className="flex h-9 items-center px-2.5 text-sm text-ink-3">{t("manage.none")}</div>;
@@ -98,7 +101,17 @@ export function AgentOfferRows({
         );
         const card = cn("flex min-w-0 flex-col gap-1 rounded-lg px-3 py-2.5 text-left transition-colors duration-(--dur-2)", lit ? "g-picked text-ink" : "g-tag text-ink-3");
         return onToggle ? (
-          <button key={a} type="button" role="checkbox" aria-checked={lit} aria-label={agentName(a)} onClick={() => onToggle(a)} className={cn("g-press", card, !lit && "hover:text-ink-2")}>
+          <button
+            key={a}
+            type="button"
+            role="checkbox"
+            aria-checked={lit}
+            aria-label={agentName(a)}
+            disabled={!lit && locked?.(a)}
+            title={!lit && locked?.(a) ? t("offer.noLink") : undefined}
+            onClick={() => onToggle(a)}
+            className={cn("g-press", card, !lit && "hover:text-ink-2 disabled:pointer-events-none disabled:opacity-50")}
+          >
             {body}
           </button>
         ) : (
@@ -126,7 +139,9 @@ export function useAgentAbout(): AgentAbout {
  *  the folder groups chosen to share, and their picker (a field's line of its own). */
 export function useOffers(scope?: LinkScope, save?: (offers:ServerLinkOffer[])=>void, about?: AgentAbout) {
   const [groups, setGroups] = useState<number[]>(scope?.groups ?? []);
-  const kinds = (useAgents().data ?? []).filter((x) => !x.missing).map((x) => x.agent);
+  const infos = (useAgents().data ?? []).filter((x) => !x.missing);
+  const kinds = infos.map((x) => x.agent);
+  const locked = (a: Agent) => !infos.find((x) => x.agent === a)?.canLink;
   const [draft, setOn] = useState<Agent[]>(() => scope?.offered?.flatMap(o => o.agent ? [o.agent] : []) ?? []);
   const active=scope?.offered??[];
   const on=save?active.flatMap(o=>o.agent?[o.agent]:[]):draft;
@@ -135,7 +150,7 @@ export function useOffers(scope?: LinkScope, save?: (offers:ServerLinkOffer[])=>
    else setOn(v=>v.includes(a)?v.filter(x=>x!==a):[...v,a]);
   };
   const chosen: ServerLinkOffer[] = kinds.filter((k) => on.includes(k)).map((a) => ({ login: a, agent: a }));
-  const rows = <AgentOfferRows agents={kinds} selected={on} onToggle={flip} about={about} />;
+  const rows = <AgentOfferRows agents={kinds} selected={on} onToggle={flip} about={about} locked={locked} />;
   const picker = <GroupPicker picked={groups} set={setGroups} />;
   return { chosen, groups, rows, picker, count: on.length, of: kinds.length };
 }

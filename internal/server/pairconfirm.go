@@ -126,6 +126,10 @@ func (s *Server) decideLink(w http.ResponseWriter, r *http.Request, req api.Conf
 				s.forbid(w, r, err)
 				return
 			}
+			if err := s.mayOffer(c, offerKinds(scope.Offered), nil); err != nil {
+				s.forbid(w, r, err)
+				return
+			}
 			a := api.NeedAnswer{Offered: scope.Offered, Groups: scope.Groups, All: scope.All}
 			l, _, err := s.backOffer(nd, a)
 			if err != nil {
